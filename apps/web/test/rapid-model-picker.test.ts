@@ -4,24 +4,20 @@ import {
   devinSubscriptionModelSchema,
   type ProviderRecord,
 } from '@cairn/shared';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   act,
   cloneElement,
   createElement as h,
   type ComponentProps,
-  type MouseEvent,
   type ReactElement,
   type ReactNode,
   useLayoutEffect,
 } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { TeamProviderEditor } from '../src/resources/provider-editors.js';
-import { ProvidersSection } from '../src/resources/providers-page.js';
 import { groupAntigravityUpstream, groupDevinUpstream } from '../src/resources/upstream-model-groups.js';
 import { deriveModelSource, UpstreamModelPicker } from '../src/resources/upstream-model-picker.js';
 
@@ -52,7 +48,6 @@ vi.mock('../src/components/ui/dialog.js', () => ({
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
 vi.mock('../src/api/client.js', () => ({ api, ApiError: class ApiError extends Error {} }));
 vi.mock('../src/api/provider.js', () => ({ useLiveData: () => ({ live: true, teamId: 'test-team' }) }));
-vi.mock('../src/resources/add-provider-flow.js', () => ({ AddProviderFlow: () => null }));
 vi.mock('../src/components/icon-tooltip.js', () => ({
   IconTooltip: ({ trigger }: { trigger: ReactNode }) => trigger,
 }));
@@ -87,19 +82,11 @@ vi.mock('../src/components/providers/provider-panel.js', async (importOriginal) 
 }));
 const quotaCalls = vi.hoisted(() => ({ sections: [] as { id: string; kind: string }[] }));
 vi.mock('../src/resources/subscription-quota.js', () => ({
-  QuotaSummary: () => null,
   QuotaSection: (props: { id: string; kind: string }) => {
     quotaCalls.sections.push({ id: props.id, kind: props.kind });
     return null;
   },
 }));
-vi.mock('../src/resources/subscription-detail.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../src/resources/subscription-detail.js')>()),
-  SubscriptionDetail: ({ actions }: ComponentProps<
-    typeof import('../src/resources/subscription-detail.js').SubscriptionDetail
-  >) => h('button', { onClick: (event: MouseEvent<HTMLButtonElement>) => actions.onPickUpstream?.(event.currentTarget) }, 'Pick models'),
-}));
-
 vi.mock('../src/components/ui/input.js', () => ({
   Input: ({ onChange, ...props }: ComponentProps<'input'>) =>
     h('input', { ...props, onInput: onChange as ComponentProps<'input'>['onInput'] }),
@@ -1285,69 +1272,32 @@ const customProvider: ProviderRecord = {
   compat: {}, models: [configuredModel], createdBy: 'test-user', createdAt: 0, updatedAt: 0,
 };
 
-const pickerPaths = ['custom', 'claude', 'devin', 'antigravity'] as const;
-
-async function openConfiguredPicker(path: typeof pickerPaths[number]) {
-  const prefix = '/api/teams/test-team';
+async function openConfiguredPicker() {
   const patch = api.patch.mockImplementation(async (...args: unknown[]) => ({
     ...customProvider,
     ...(args.at(-1) as Partial<ProviderRecord>),
     updatedAt: 1,
   }));
   const load = vi.fn<PickerProps['load']>().mockResolvedValue({ status: 'ok', models });
-  let picker: Awaited<ReturnType<typeof mount>>;
-  let pickerLabel: string;
-  let patchArgs: string[];
-  if (path === 'custom') {
-    picker = await mount(h(TeamProviderEditor, {
-      record: customProvider, deadModels: new Set<string>(), actions: { patch, listUpstream: load },
-    }));
-    pickerLabel = 'Choose from upstream';
-    patchArgs = [];
-  } else {
-    const subscriptionPath = `${prefix}/${path}-subscriptions/subscription`;
-    const queryData = [
-      ...(['claude', 'devin', 'antigravity'] as const).map((vendor) => [
-        `${vendor}-subscriptions`, vendor === path
-          ? [{ id: 'subscription', label: 'Subscription', expiresAt: null, createdAt: 0, hasToken: true, models: [models[0]!] }]
-          : [],
-      ] as const),
-      ['providers', { providers: [] }], ['model-sources', { sources: [] }],
-      ['model-routing', { connections: [] }],
-    ] as const;
-    api.get.mockImplementation(async (url: string) => {
-      const entry = queryData.find(([key]) => url === `${prefix}/${key}`);
-      if (entry) return entry[1];
-      throw new Error(`Unexpected GET ${url}`);
-    });
-    api.post.mockImplementation(async (url: string) => {
-      if (url === `${prefix}/claude-subscriptions/quota`) return [];
-      if (url === `${prefix}/antigravity-subscriptions/quota`) return [];
-      if (url === `${subscriptionPath}/upstream-models`) return load();
-      throw new Error(`Unexpected POST ${url}`);
-    });
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: Infinity } } });
-    for (const [key, data] of queryData) client.setQueryData([key, 'test-team'], data);
-    picker = await mount(h(QueryClientProvider, { client }, h(MemoryRouter, null, h(ProvidersSection))));
-    pickerLabel = 'Pick models';
-    patchArgs = [subscriptionPath];
-  }
-  const opener = picker.nodes().find((node) => node.tagName === 'BUTTON' && node.textContent === pickerLabel)!;
-  return { ...picker, opener, patch, patchArgs, load, open: () => picker.click(opener) };
+  const picker = await mount(h(TeamProviderEditor, {
+    record: customProvider, deadModels: new Set<string>(), actions: { patch, listUpstream: load },
+  }));
+  const opener = picker.nodes().find((node) => node.tagName === 'BUTTON' && node.textContent === 'Choose from upstream')!;
+  return { ...picker, opener, patch, load, open: () => picker.click(opener) };
 }
 
-it.each(pickerPaths)('saves an empty model array after unchecking the last %s model', async (path) => {
-  const picker = await openConfiguredPicker(path);
+it('saves an empty model array after unchecking the last model', async () => {
+  const picker = await openConfiguredPicker();
   await picker.open();
   expect(picker.checked()).toEqual([configuredModel.id]);
   await picker.click(picker.box(picker.row(configuredModel.id)));
   expect(picker.checked()).toEqual([]);
   await picker.click(picker.byTestId('upstream-save')[0]!);
-  expect(picker.patch).toHaveBeenCalledExactlyOnceWith(...picker.patchArgs, { models: [] });
+  expect(picker.patch).toHaveBeenCalledExactlyOnceWith({ models: [] });
 });
 
 it('saves the latest custom model name with its configured capabilities in check order', async () => {
-  const picker = await openConfiguredPicker('custom');
+  const picker = await openConfiguredPicker();
   const renamed = { id: configuredModel.id, name: 'Sonnet Extended' };
   picker.load
     .mockResolvedValueOnce({ status: 'fallback', models: [configuredModel], failure: 'timeout', httpStatus: 504 })
@@ -1364,8 +1314,8 @@ it('saves the latest custom model name with its configured capabilities in check
   });
 });
 
-it.each(['custom', 'claude'] as const)('returns focus without scrolling to the actual %s picker opener', async (path) => {
-  const picker = await openConfiguredPicker(path);
+it('returns focus without scrolling to the actual picker opener', async () => {
+  const picker = await openConfiguredPicker();
   const doc = picker.opener.ownerDocument!;
   doc.activeElement = doc.body;
   await picker.open();
@@ -1375,102 +1325,6 @@ it.each(['custom', 'claude'] as const)('returns focus without scrolling to the a
   expect(picker.byTestId('dialog-body')).toHaveLength(0);
   expect(doc.activeElement).toBe(picker.opener);
   expect(picker.opener.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
-});
-
-it.each([
-  ['claude', 'custom model'],
-  ['claude', '!custom'],
-  ['claude', 'x'.repeat(257)],
-  ['devin', 'x'.repeat(257)],
-  ['antigravity', 'x'.repeat(257)],
-] as const)('excludes an invalid manual ID from the %s PATCH while valid picks stay saveable (%#)', async (vendor, invalidId) => {
-  const prefix = '/api/teams/test-team';
-  const subscription = { id: 'subscription', label: 'Subscription', expiresAt: null, createdAt: 0, hasToken: true, models: [] };
-  const subscriptionPath = `${prefix}/${vendor}-subscriptions`;
-  api.post.mockImplementation(async (path: string) => {
-    if (path === `${prefix}/claude-subscriptions/quota`) return [];
-    if (path === `${prefix}/antigravity-subscriptions/quota`) return [];
-    if (path === `${subscriptionPath}/subscription/upstream-models`) return { status: 'ok', models: [models[0]!] };
-    throw new Error(`Unexpected POST ${path}`);
-  });
-  const queryData = [
-    ...(['claude', 'devin', 'antigravity'] as const).map((kind) => [
-      `${kind}-subscriptions`, kind === vendor ? [subscription] : [],
-    ] as const),
-    ['providers', { providers: [] }], ['model-sources', { sources: [] }],
-    ['model-routing', { connections: [] }],
-  ] as const;
-  api.get.mockImplementation(async (path: string) => {
-    const entry = queryData.find(([key]) => path === `${prefix}/${key}`);
-    if (entry) return entry[1];
-    throw new Error(`Unexpected GET ${path}`);
-  });
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: Infinity } } });
-  for (const [key, data] of queryData) client.setQueryData([key, 'test-team'], data);
-  api.patch.mockResolvedValue({});
-  const picker = await mount(h(QueryClientProvider, { client }, h(MemoryRouter, null, h(ProvidersSection))));
-  await picker.button('Pick models');
-  await picker.add(invalidId);
-  expect(picker.field('Model ID').value).toBe(invalidId);
-  expect(picker.field('Model ID').getAttribute('aria-invalid')).toBe('true');
-  const errorId = picker.field('Model ID').getAttribute('aria-describedby');
-  expect(errorId).toBeTruthy();
-  expect(picker.nodes().find((node) => node.id === errorId)?.textContent).toBe('Enter a valid model ID from the provider.');
-  expect(picker.order()).toEqual([models[0]!.id]);
-  expect(picker.byTestId('upstream-save')[0]!.hasAttribute('disabled')).toBe(true);
-  await picker.click(picker.byTestId('upstream-save')[0]!);
-  expect(api.patch).not.toHaveBeenCalled();
-  await picker.click(picker.row(models[0]!.id));
-  expect(picker.byTestId('upstream-save')[0]!.hasAttribute('disabled')).toBe(false);
-  await picker.click(picker.byTestId('upstream-save')[0]!);
-  expect(api.patch).toHaveBeenCalledExactlyOnceWith(`${subscriptionPath}/subscription`, { models: [models[0]!] });
-});
-
-it.each(['settled', 'late'] as const)('does not reuse a %s catalog from another subscription', async (timing) => {
-  const shared = { ...models[0]!, contextTokens: 200_000 };
-  const subscriptions = ['first', 'second'].map((id) => ({
-    id, label: id, expiresAt: null, createdAt: 0, hasToken: true,
-    models: [{ id: shared.id, name: shared.id }],
-  }));
-  const prefix = '/api/teams/test-team';
-  const first = deferredCatalog();
-  api.get.mockImplementation(async (path: string) => {
-    if (path === `${prefix}/antigravity-subscriptions`) return subscriptions;
-    if (path === `${prefix}/providers`) return { providers: [] };
-    if (path === `${prefix}/model-sources`) return { sources: [] };
-    if (path === `${prefix}/model-routing`) return { connections: [] };
-    if (path === `${prefix}/devin-subscriptions` || path === `${prefix}/claude-subscriptions`) return [];
-    throw new Error(`Unexpected GET ${path}`);
-  });
-  api.post.mockImplementation(async (path: string) => {
-    if (path === `${prefix}/claude-subscriptions/quota`) return [];
-    if (path === `${prefix}/antigravity-subscriptions/quota`) return [];
-    if (path === `${prefix}/antigravity-subscriptions/first/upstream-models`) return first.promise;
-    if (path === `${prefix}/antigravity-subscriptions/second/upstream-models`) {
-      return { status: 'failed', failure: 'network', httpStatus: null };
-    }
-    throw new Error(`Unexpected POST ${path}`);
-  });
-  api.patch.mockResolvedValue({});
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
-  for (const [key, data] of [
-    ['antigravity-subscriptions', subscriptions], ['claude-subscriptions', []], ['devin-subscriptions', []],
-    ['providers', { providers: [] }], ['model-sources', { sources: [] }],
-    ['model-routing', { connections: [] }],
-  ] as const) client.setQueryData([key, 'test-team'], data);
-  const picker = await mount(h(QueryClientProvider, { client }, h(MemoryRouter, null, h(ProvidersSection))));
-  await picker.button('Pick models');
-  const settleFirst = () => act(async () => first.resolve({ status: 'ok', models: [shared] }));
-  if (timing === 'settled') await settleFirst();
-  await picker.button('Cancel');
-  await picker.button('second');
-  await picker.button('Pick models');
-  expect(picker.byTestId('upstream-error')).toHaveLength(1);
-  if (timing === 'late') await settleFirst();
-  await picker.click(picker.byTestId('upstream-save')[0]!);
-  expect(api.patch).toHaveBeenCalledExactlyOnceWith(`${prefix}/antigravity-subscriptions/second`, {
-    models: [{ id: shared.id, name: shared.id }],
-  });
 });
 
 describe('provider usage reading', () => {

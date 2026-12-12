@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -27,13 +26,6 @@ const MIME_BY_EXT = {
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
 };
-
-const BROWSER_FALLBACK_RE =
-  /open this page in the cairn desktop app|在 Cairn 桌面 App 中打开这一页/i;
-const LOGIN_STARTED_RE =
-  /The Antigravity sign-in page is open in your browser|已在浏览器中打开 Antigravity 登录页/;
-const UPDATE_CAIRN_RE = /Update Cairn|更新 Cairn/;
-const CANCEL_LABEL_RE = /^(?:Cancel|取消)$/;
 
 function remoteApiPayload(pathname) {
   if (pathname === '/api/auth/clerk/config') return { enabled: false };
@@ -120,19 +112,6 @@ function remoteApiPayload(pathname) {
       providers: [{ id: 'p1', providerId: 'r3-gw', label: 'r3-gw', models: [] }],
     };
   }
-  if (pathname === '/api/teams/t1/antigravity-subscriptions') {
-    return [
-      {
-        id: 'ag-expired-1',
-        label: 'expired-ag',
-        kind: 'oauth-personal',
-        expiresAt: Date.now() - 3_600_000,
-        createdAt: 1,
-      },
-    ];
-  }
-  if (pathname === '/api/teams/t1/claude-subscriptions') return [];
-  if (pathname === '/api/teams/t1/devin-subscriptions') return [];
   if (pathname === '/api/server/backup') return { state: 'none' };
   return [];
 }
@@ -197,51 +176,9 @@ function startRemoteBundleServer(publicDir) {
   });
 }
 
-function createFakeAgyBinary(dir) {
-  const scriptPath = join(dir, 'fake-agy.sh');
-  writeFileSync(
-    scriptPath,
-    [
-      '#!/bin/sh',
-      'while IFS= read -r line; do',
-      '  case "$line" in',
-      '    *\'"id":1\'*) printf \'{"jsonrpc":"2.0","id":1,"result":{"authMethods":[{"id":"oauth-personal"}]}}\\n\' ;;',
-      '  esac',
-      'done',
-      '',
-    ].join('\n'),
-    'utf8',
-  );
-  chmodSync(scriptPath, 0o755);
-  return scriptPath;
-}
-
-function createSkewPreload(dir) {
-  const preloadPath = join(dir, 'skew-preload.cjs');
-  writeFileSync(
-    preloadPath,
-    [
-      "const { contextBridge } = require('electron');",
-      "contextBridge.exposeInMainWorld('cairnDesktop', {",
-      '  update: {',
-      "    state: async () => ({ status: 'current', version: '0.1.0' }),",
-      '    check: async () => {},',
-      '    install: async () => {},',
-      '    rollbackNotice: async () => null,',
-      '    subscribe: () => () => {},',
-      '  },',
-      '});',
-      '',
-    ].join('\n'),
-    'utf8',
-  );
-  return preloadPath;
-}
-
-export async function runAntigravityRemoteAndSkewSmoke({
+export async function runRemoteShellSmoke({
   appPath,
   appRoot,
-  screenshotDir,
   launchTimeoutMs,
   quitTimeoutMs,
   withDeadline,
@@ -252,12 +189,9 @@ export async function runAntigravityRemoteAndSkewSmoke({
     true,
     `missing web bundle at ${publicDir}`,
   );
-  mkdirSync(screenshotDir, { recursive: true });
-  const tempRoot = mkdtempSync(join(tmpdir(), 'cairn-ag-remote-smoke-'));
+  const tempRoot = mkdtempSync(join(tmpdir(), 'cairn-remote-shell-smoke-'));
   const userDataDir = join(tempRoot, 'user-data');
   mkdirSync(userDataDir, { recursive: true });
-  const fakeAgyPath = createFakeAgyBinary(tempRoot);
-  const skewPreloadPath = createSkewPreload(tempRoot);
   const remoteServer = await startRemoteBundleServer(publicDir);
   writeFileSync(
     join(userDataDir, 'connections.json'),
@@ -271,7 +205,6 @@ export async function runAntigravityRemoteAndSkewSmoke({
   const remoteApp = await electron.launch({
     executablePath: join(resolve(appPath), 'Contents', 'MacOS', 'Cairn'),
     args: [`--user-data-dir=${userDataDir}`],
-    env: { ...process.env, CAIRN_AGY_PATH: fakeAgyPath },
     timeout: launchTimeoutMs,
   });
   const remoteChild = remoteApp.process();
@@ -297,77 +230,7 @@ export async function runAntigravityRemoteAndSkewSmoke({
       `cairnDesktop.shell descriptor missing in packaged remote mode: ${JSON.stringify({ ...shellDiag, rendererLogs })}`,
     );
     assert.equal(shell.bridgeVersion, 1, `unexpected bridgeVersion: ${JSON.stringify(shell)}`);
-    assert.equal(shell.capabilities?.antigravitySignIn, true);
-    const banner = win.getByTestId('antigravity-login-banner');
-    await banner.waitFor({ state: 'visible', timeout: 20_000 });
-    await win.getByTestId('antigravity-login-relogin').click();
-    const stateBox = win.getByTestId('antigravity-relogin-state');
-    await stateBox.waitFor({ state: 'visible', timeout: 10_000 });
-    await win
-      .waitForFunction(
-        (re) => {
-          const el = document.querySelector('[data-testid="antigravity-relogin-state"]');
-          return el !== null && new RegExp(re).test(el.textContent ?? '');
-        },
-        LOGIN_STARTED_RE.source,
-        { timeout: 15_000 },
-      )
-      .catch(() => {});
-    await win.screenshot({ path: join(screenshotDir, 'smoke-ag-relogin.png') });
-    const reloginText = (await stateBox.textContent()) ?? '';
-    assert.match(reloginText, LOGIN_STARTED_RE, `remote sign-in did not start: ${reloginText}`);
-    assert.equal(
-      BROWSER_FALLBACK_RE.test(reloginText),
-      false,
-      `unexpected browser fallback copy in remote relogin: ${reloginText}`,
-    );
-    assert.equal(
-      await win.getByTestId('antigravity-relogin-start').count(),
-      0,
-      'unexpected dead primary sign-in button while sign-in is active',
-    );
-    await win.getByRole('button', { name: CANCEL_LABEL_RE }).click();
-
-    const openedSkew = remoteApp.waitForEvent('window', { timeout: 15_000 });
-    await remoteApp.evaluate(
-      ({ BrowserWindow }, { preload, url }) => {
-        const skewWindow = new BrowserWindow({
-          show: true,
-          width: 1280,
-          height: 800,
-          webPreferences: {
-            contextIsolation: true,
-            sandbox: true,
-            nodeIntegration: false,
-            preload,
-          },
-        });
-        void skewWindow.loadURL(url);
-      },
-      { preload: skewPreloadPath, url: `${remoteServer.origin}/app` },
-    );
-    const skewWin = await openedSkew;
-    await skewWin.waitForLoadState('load');
-    await skewWin
-      .getByTestId('antigravity-login-banner')
-      .waitFor({ state: 'visible', timeout: 20_000 });
-    await skewWin.getByTestId('antigravity-login-relogin').click();
-    const skewState = skewWin.getByTestId('antigravity-relogin-state');
-    await skewState.waitFor({ state: 'visible', timeout: 10_000 });
-    await skewWin.waitForTimeout(300);
-    await skewWin.screenshot({ path: join(screenshotDir, 'smoke-ag-skew.png') });
-    const skewDialogText = (await skewWin.getByRole('dialog').textContent()) ?? '';
-    assert.equal(
-      BROWSER_FALLBACK_RE.test(skewDialogText),
-      false,
-      `unexpected browser fallback copy in skew dialog: ${skewDialogText}`,
-    );
-    assert.match(
-      skewDialogText,
-      UPDATE_CAIRN_RE,
-      `missing Update Cairn CTA when antigravity bridge is absent: ${skewDialogText}`,
-    );
-    console.log('remote antigravity re-sign-in and version-skew checks passed');
+    console.log('remote shell descriptor check passed');
   } finally {
     if (remoteChild.exitCode === null && remoteChild.signalCode === null) {
       await withDeadline(

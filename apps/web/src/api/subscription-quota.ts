@@ -1,6 +1,5 @@
 import type { SubscriptionQuota, SubscriptionQuotaBalance } from '@cairn/shared';
 import { useQuery } from '@tanstack/react-query';
-import type { AccountVendor } from './claude-accounts.js';
 import { api } from './client.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -74,7 +73,7 @@ export function parseSubscriptionQuota(value: unknown): SubscriptionQuota {
 
 export function useSubscriptionQuota(
   teamId: string,
-  kind: AccountVendor | string,
+  kind: string,
   id: string,
   revision: string | number | null,
 ) {

@@ -6,6 +6,8 @@ const NOW = Date.now();
 
 const instance = (page: Page, id: string) =>
   page.locator(`[data-testid="provider-instance"][data-instance-id="${id}"]`);
+const providerRows = (page: Page) =>
+  page.locator('[data-testid="provider-instance"][data-instance-id^="provider:"]');
 const editor = (page: Page) => page.getByTestId('provider-editor');
 
 test('one provider list for every Runner: no scope menu, no checked stamp', async ({ page }) => {
@@ -13,7 +15,7 @@ test('one provider list for every Runner: no scope menu, no checked stamp', asyn
   await expect(page.getByRole('combobox', { name: '设置作用于' })).toHaveCount(0);
   await expect(page.getByTestId('settings-scope')).toHaveCount(0);
   await expect(page.getByTestId('settings-checked')).toHaveCount(0);
-  await expect(page.getByTestId('provider-instance')).toHaveCount(3);
+  await expect(providerRows(page)).toHaveCount(3);
   await expect(instance(page, 'claude-code')).toHaveCount(0);
 });
 
@@ -21,9 +23,8 @@ test('provider rows open an editor; the selection lives in the URL and survives 
   page,
 }) => {
   await page.goto(FLEET);
-  const rows = page.getByTestId('provider-instance');
-  await expect(rows).toHaveCount(3);
-  await expect(rows.first()).toHaveAttribute('aria-current', 'true');
+  await expect(providerRows(page)).toHaveCount(3);
+  await expect(instance(page, 'provider:prov-relay')).not.toHaveAttribute('aria-current', 'true');
   await instance(page, 'provider:prov-relay')
     .locator('button')
     .first()
@@ -164,7 +165,7 @@ test('live: provider edits send the agreed requests and touch no Runner', async 
     }
     return undefined;
   });
-  await page.goto('/app/resources/providers');
+  await page.goto('/app/resources/providers?item=provider%3Ap1');
 
   await editor(page).getByTestId('provider-rename').click();
   const name = editor(page).getByTestId('provider-rename-input');
@@ -244,7 +245,7 @@ test('live: a second model edit waits for the first and keeps its result', async
     }
     return undefined;
   });
-  await page.goto('/app/resources/providers');
+  await page.goto('/app/resources/providers?item=provider%3Ap1');
 
   await editor(page).getByRole('button', { name: '移除 claude-opus-5-5' }).click();
   await expect.poll(() => bodies.length).toBe(1);
@@ -290,7 +291,7 @@ test('live: a finished save does not wipe a draft typed into another field', asy
     }
     return undefined;
   });
-  await page.goto('/app/resources/providers');
+  await page.goto('/app/resources/providers?item=provider%3Ap1');
 
   await editor(page).getByTestId('provider-rename').click();
   const name = editor(page).getByTestId('provider-rename-input');
@@ -308,34 +309,10 @@ test('the sample data shows the owner controls, so design screenshots match the 
   page,
 }) => {
   await page.goto('/app/settings/routing?scenario=model-routing');
-  await page.locator('[data-testid="provider-instance"]:not([data-instance-id^="subscription:"])').first().click();
+  await providerRows(page).first().click();
   await expect(editor(page).getByRole('button', { name: '从上游选择' })).toBeVisible();
   await expect(editor(page).getByTestId('provider-test-all')).toBeVisible();
   const chip = editor(page).getByTestId('provider-model').first();
   await expect(chip.getByRole('button', { name: /^测试 / })).toBeVisible();
   await expect(chip.getByRole('button', { name: /^移除 / })).toBeVisible();
-  await page.locator('[data-instance-id="subscription:sub-personal"]').click();
-  await expect(page.getByTestId('subscription-detail').getByTestId('subscription-verify')).toBeVisible();
-});
-
-test('a subscription shows no standing sentences: the test cost sits on Test all, the remove consequence in its confirm', async ({
-  page,
-}) => {
-  await page.goto('/app/settings/routing?scenario=model-routing');
-  await page.locator('[data-instance-id="subscription:sub-personal"]').click();
-  const detail = page.getByTestId('subscription-detail');
-  await expect(detail.getByTestId('subscription-test-all')).toBeVisible();
-  await expect(detail).not.toContainText('算在订阅额度里');
-  await expect(detail).not.toContainText('后续步骤不再使用这个订阅');
-  await detail.getByTestId('subscription-test-all').hover();
-  await expect(page.getByTestId('subscription-test-cost')).toHaveText(
-    '每个模型测试会发一次很短的请求，算在订阅额度里。',
-  );
-  await detail.getByTestId('provider-more-actions').click();
-  await page.getByRole('menuitem', { name: '移除', exact: true }).click();
-  await expect(page.getByRole('alertdialog')).toContainText('移除后，后续步骤不再使用这个订阅。');
-  await page.keyboard.press('Escape');
-  await page.locator('[data-instance-id="subscription:sub-old-laptop"]').click();
-  await expect(detail.getByTestId('subscription-quota')).toHaveCount(0);
-  await expect(detail).not.toContainText(/5 小时和每周额度|Cairn 记录/);
 });

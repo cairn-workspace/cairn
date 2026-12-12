@@ -270,46 +270,14 @@ test('a Runner that reports no CPU utilization falls back to memory pressure alo
   expect(meta).toMatchObject({ percent: 40, level: 'normal' });
 });
 
-test('usage is hidden before anything ran today and reports the tightest Claude window', () => {
+test('usage is hidden before anything ran today and reports the tokens used today', () => {
   const day = (coordinator: number, tasks: number) => ({
     days: [{ date: '2026-11-18', coordinator, tasks, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, models: {}, projects: {}, todos: [], cost: null }],
     models: [],
     projects: [],
   });
-  const sub = (utilization: number[], extra = {}) => ({
-    id: String(utilization),
-    kind: 'claude-subscription' as const,
-    label: 'x',
-    expiresAt: null,
-    createdAt: 0,
-    windows: utilization.map((u) => ({ name: 'w', utilization: u, resetsAt: null, observedAt: 0 })),
-    ...extra,
-  });
-  expect(trayUsage(day(0, 0), [sub([0.5])], 0)).toBeNull();
-  expect(trayUsage(day(240_000, 1_000_000), [sub([0.2, 0.38]), sub([0.1])], 0)).toEqual({
-    tokens: '1.2M',
-    quota: { key: 'Claude 额度 {pct}%', vars: { pct: 38 } },
-  });
-  expect(trayUsage(day(1, 0), [sub([1], { state: 'exhausted', cooldownUntil: 50 })], 10)?.quota?.key).toBe(
-    'Claude 额度用完 · {at} 恢复',
-  );
-  const agy = (utilization: number[]) => ({
-    id: 'agy-1',
-    kind: 'antigravity-subscription' as const,
-    label: 'Antigravity',
-    hasToken: true,
-    expiresAt: null,
-    createdAt: 0,
-    windows: utilization.map((u) => ({ name: 'gemini-5h', utilization: u, resetsAt: null, observedAt: 0 })),
-  });
-  expect(trayUsage(day(100_000, 0), [], 0, [agy([0.12, 0.44])])?.quota).toEqual({
-    key: 'Antigravity 额度 {pct}%',
-    vars: { pct: 44 },
-  });
-  expect(trayUsage(day(100_000, 0), [sub([0.2])], 0, [agy([0.44])])?.quota).toEqual({
-    key: 'Antigravity 额度 {pct}%',
-    vars: { pct: 44 },
-  });
+  expect(trayUsage(day(0, 0))).toBeNull();
+  expect(trayUsage(day(240_000, 1_000_000))).toEqual({ tokens: '1.2M' });
 });
 
 test('every computer reports its total memory in whole gigabytes, rounding up what the OS keeps back', () => {

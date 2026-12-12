@@ -98,24 +98,6 @@ export const EN: Record<string, string> = {
   去看: 'Open',
   '去{channel}': 'Open {channel}',
   进度: 'Progress',
-  订阅账户未能加载: 'Subscriptions could not be loaded',
-  移除订阅: 'Remove subscription',
-  '移除后，后续步骤不再使用这个订阅。':
-    'After removal, later steps no longer use this subscription.',
-  '这个订阅的登录已失效。在「凭据」里换上新的 token（在终端运行 `claude setup-token` 获取），无需移除订阅。':
-    'This subscription is no longer signed in. Paste a new token under Credential (run `claude setup-token` in a terminal to get one); no need to remove the subscription.',
-  '验证超时，请重试': 'Verification timed out. Try again.',
-  '请确认执行机在线并已更新。请重试。': 'Make sure the Runner is online and up to date. Try again.',
-  '暂时无法连接 Claude 服务，请检查网络后重试。':
-    'Cannot connect to the Claude service right now. Check your network and try again.',
-  '服务器上找不到 codex 命令': 'The codex command was not found on the server.',
-  '服务器上找不到可执行的 agent': 'No runnable agent was found on the server.',
-  '验证没有通过，请重试': 'Verification did not pass. Try again.',
-  '这台设备的登录已失效，这次没有验证，订阅状态没有改变。请重新配对或在运行 Cairn 的电脑上验证。':
-    'This device is no longer signed in, so nothing was checked and the subscription status is unchanged. Pair it again, or verify on the computer running Cairn.',
-  '未连接到服务器，本次未验证，订阅状态未改变。服务器可能正在重启，请稍后重试。':
-    'Cannot connect to the server, so nothing was checked and the subscription status is unchanged. The server may be restarting; try again later.',
-  '验证太频繁，这次没有运行。': 'Checked too often, so this check did not run.',
   结果: 'Result',
   用时: 'Took',
   '{n} 分钟后重置': 'Resets in {n#1 minute|# minutes}',
@@ -134,182 +116,21 @@ export const EN: Record<string, string> = {
   订阅额度: 'Subscription allowance',
   账户余额: 'Account balance',
   余额: 'Balance',
-  验证命令: 'Command',
-  验证方式: 'Checked',
-  'Antigravity 账号接口': 'Antigravity account API',
-  'Claude 账号接口': 'Claude account API',
-  账号接口: 'Account API',
-  '服务器未能运行本次验证，订阅状态未改变。请重试。':
-    'The server could not run this check. The subscription status is unchanged. Try again.',
-  验证失败: 'Verification failed',
   使用: 'Usage',
   '无法归档任务。': 'Could not archive the task.',
   'Claude 订阅': 'Claude subscription',
   '添加 Claude 订阅': 'Add Claude subscription',
-  'Coordinator 和任务都会用这个订阅。保存后无法再查看。':
-    'The Coordinator and tasks both use this subscription. It cannot be viewed after saving.',
-  '保存失败，请检查填写内容后重试。':
-    'Could not save the connection. Check the fields and try again.',
-  '{name}：已过期，使用它的任务暂时无法运行。在终端运行 `claude setup-token`，把新的 token 添加到「设置 → 模型」。':
-    '{name}: expired, so tasks that use it cannot run for now. Run `claude setup-token` in a terminal and add the new token under Settings → Model.',
-  '{name}：已过期，Coordinator 和任务暂时无法使用。在终端运行 `claude setup-token`，把新的 token 添加到「设置 → 模型」。':
-    '{name}: expired, so the Coordinator and tasks cannot run for now. Run `claude setup-token` in a terminal and add the new token under Settings → Model.',
-  '{name}：将在 {days} 天后过期。到期前在终端运行 `claude setup-token`，把新的 token 添加到「设置 → 模型」。':
-    '{name}: expires in {days## day|# days}. Before then, run `claude setup-token` in a terminal and add the new token under Settings → Model.',
   'Devin 订阅': 'Devin subscription',
   '添加 Devin 订阅': 'Add Devin subscription',
-  '在登录过 Devin 的电脑上运行这条命令，把整段输出粘贴到下方。':
-    'On a computer signed in to Devin, run this command and paste its whole output below.',
-  '保存后无法再查看。': 'It cannot be viewed after saving.',
-  '也可以粘贴 token': 'Or paste a token',
-  '这台 Mac 已登录 Devin。': 'This Mac is signed in to Devin.',
-  '从这台 Mac 导入': 'Import from this Mac',
-  '在这台 Mac 上登录 Devin': 'Sign in to Devin on this Mac',
-  '会打开浏览器完成登录。': 'A browser opens to finish signing in.',
-  '已在浏览器中打开 Devin 登录页，完成后会自动继续。':
-    'The Devin sign-in page is open in your browser; this continues automatically when it finishes.',
-  '等待 Devin 登录超时。请重试，或改用下方粘贴。':
-    'Signing in to Devin timed out. Try again, or paste below instead.',
-  'Devin 登录未完成。请重试，或改用下方粘贴。':
-    'Devin sign-in did not finish. Try again, or paste below instead.',
-  '没有读到这台 Mac 上的 Devin 登录，请改用下方粘贴。':
-    'Could not read a Devin sign-in on this Mac. Paste below instead.',
-  '服务器上找不到 devin 命令': 'The devin command was not found on the server.',
-  '{name}：已过期，使用它的任务暂时无法运行。在已登录 Devin 的电脑上运行 `cat ~/.local/share/devin/credentials.toml`，把完整输出添加到「设置 → 模型」。':
-    '{name}: expired, so tasks that use it cannot run for now. Run `cat ~/.local/share/devin/credentials.toml` on a computer signed in to Devin and add the whole output under Settings → Model.',
-  '{name}：已过期，Coordinator 和任务暂时无法使用。在已登录 Devin 的电脑上运行 `cat ~/.local/share/devin/credentials.toml`，把完整输出添加到「设置 → 模型」。':
-    '{name}: expired, so the Coordinator and tasks cannot run for now. Run `cat ~/.local/share/devin/credentials.toml` on a computer signed in to Devin and add the whole output under Settings → Model.',
-  '{name}：将在 {days} 天后过期。到期前在已登录 Devin 的电脑上运行 `cat ~/.local/share/devin/credentials.toml`，把完整输出添加到「设置 → 模型」。':
-    '{name}: expires in {days## day|# days}. Before then, run `cat ~/.local/share/devin/credentials.toml` on a computer signed in to Devin and add the whole output under Settings → Model.',
   'Antigravity 订阅': 'Antigravity subscription',
   'ChatGPT 订阅': 'ChatGPT subscription',
   'GitHub Copilot 订阅': 'GitHub Copilot subscription',
   '添加 Antigravity 订阅': 'Add Antigravity subscription',
   重新登录: 'Sign in again',
-  '重新登录 Antigravity': 'Sign in to Antigravity again',
-  '重新登录 Claude': 'Sign in to Claude again',
-  '重新登录 Devin': 'Sign in to Devin again',
-  '这个订阅已过期。点击「重新登录」更新凭据。':
-    'This subscription has expired. Click Sign in again to renew it.',
-  '这个订阅的登录已失效。点击「重新登录」更新凭据。':
-    'This subscription is no longer signed in. Click Sign in again to renew it.',
-  '等待 Antigravity 登录超时。请重试，或改用下方粘贴。':
-    'Signing in to Antigravity timed out. Try again, or paste below instead.',
-  'Antigravity 登录未完成。请重试，或改用下方粘贴。':
-    'Antigravity sign-in did not finish. Try again, or paste below instead.',
-  'Antigravity 登录未完成。请重试。': 'Antigravity sign-in did not finish. Try again.',
-  '等待 Antigravity 登录超时。请重试。': 'Signing in to Antigravity timed out. Try again.',
-  'Antigravity 未能安装。请检查网络后重试。':
-    'Antigravity could not be installed. Check your network and try again.',
-  '登录的 Google 账号和这个订阅原来的账号不同。请用原来的账号重试。':
-    'That Google account is not the one this subscription was created with. Try again with the original account.',
-  '这个订阅上还有任务在运行。等任务结束或停止后再重试。':
-    'Tasks are still running on this subscription. Try again once they finish or are stopped.',
-  '已完成 Google 登录，但未能保存到服务器。请重试。':
-    'Google sign-in finished, but the server did not save it. Try again.',
-  '会在浏览器中打开 Google 登录，完成后自动更新「{label}」。':
-    'Google sign-in opens in your browser; “{label}” updates when it finishes.',
-  '这台电脑无法安装 Antigravity。': 'Antigravity cannot be installed on this computer.',
-  '更新 Cairn 后即可重新登录 Antigravity。': 'Update Cairn to sign in to Antigravity again.',
-  '更新 Cairn 后即可在这里直接登录。': 'Update Cairn to sign in directly from here.',
   '请下载安装最新版 Cairn。': 'Download and install the latest Cairn.',
-  '已在浏览器中打开 Antigravity 登录页，完成后会自动继续。':
-    'The Antigravity sign-in page is open in your browser; this continues automatically when it finishes.',
-  '这台 Mac 已登录 Antigravity。': 'This Mac is signed in to Antigravity.',
-  '{machine} 已登录 Antigravity。': '{machine} is signed in to Antigravity.',
-  '在这台 Mac 上登录 Antigravity': 'Sign in to Antigravity on this Mac',
-  '在 {machine} 上登录 Antigravity': 'Sign in to Antigravity on {machine}',
-  '安装并登录 Antigravity': 'Install and sign in to Antigravity',
-  '在 {machine} 上安装并登录 Antigravity': 'Install and sign in to Antigravity on {machine}',
-  '正在检查 Antigravity 登录状态': 'Checking Antigravity sign-in status',
-  '会打开浏览器完成 Google 账号登录。': 'A browser opens to sign in with your Google account.',
-  '正在下载安装 Antigravity，完成后会打开浏览器登录。':
-    'Downloading and installing Antigravity; a browser opens to sign in when it finishes.',
-  'Antigravity 未能安装。请重试，或改用下方粘贴。':
-    'Antigravity could not be installed. Try again, or paste below instead.',
-  '另一个 Antigravity 登录正在进行，结束后请重试。':
-    'Another Antigravity sign-in is in progress. Try again when it finishes.',
-  '使用这台 Mac 的登录': 'Use this Mac sign-in',
-  '绑定这台 Mac 并立即验证。': 'Binds this Mac and verifies now.',
-  '登录完成后会重新验证。': 'Re-verifies after sign-in.',
-  '{name}：执行机上没有可用的 Antigravity 登录，使用它的任务暂时无法运行。重新登录后即可恢复。':
-    '{name}: no usable Antigravity sign-in on the Runner, so tasks that use it cannot run for now. Sign in again to resume.',
-  '{name}：执行机上没有可用的 Antigravity 登录，Coordinator 和任务暂时无法使用。重新登录后即可恢复。':
-    '{name}: no usable Antigravity sign-in on the Runner, so the Coordinator and tasks cannot run for now. Sign in again to resume.',
-  '{count} 处已过期': '{count} expired',
-  '{count} 处登录失效': '{count} signed out',
-  '{count} 处即将过期': '{count} about to expire',
-  '默认使用执行机上已登录的 Antigravity。':
-    'Uses the Antigravity sign-in on your Runner by default.',
-  '未能导入登录凭据，请在这台 Mac 上重新登录 Antigravity。':
-    'Unable to import the sign-in credential. Sign in to Antigravity again on this Mac.',
-  '改用 API key': 'Use an API key instead',
-  '粘贴 `GEMINI_API_KEY` 或 `.env` 片段。保存后无法再查看。':
-    'Paste a `GEMINI_API_KEY` or `.env` snippet. It cannot be viewed after saving.',
-  '执行机尚未登录 Antigravity，请先运行 `agy acp --login` 或改用 API key':
-    'Antigravity is not signed in on the Runner; run `agy acp --login` or paste an API key',
-  '{machine} 尚未登录 Antigravity，请先运行 `agy acp --login` 或改用 API key':
-    'Antigravity is not signed in on {machine}; run `agy acp --login` or paste an API key',
-  '{machine} 上的 Antigravity 接受了这个凭据。':
-    'Antigravity on {machine} accepted these credentials.',
-  '正在让 {machine} 上的 Antigravity 检查这个凭据…':
-    'Asking Antigravity on {machine} to check these credentials…',
-  '{machine} 上的 Antigravity 验证超时，请重试':
-    'Antigravity verification timed out on {machine}. Retry.',
-  '这个订阅绑定在 {machine}。请在 {machine} 上登录 Antigravity，或改用 API key。':
-    'This subscription is bound to {machine}. Sign in to Antigravity on {machine}, or use an API key.',
-  '{machine} 尚未安装 Antigravity，或暂不可用。请确认执行机在线后重试，或改用 API key。':
-    'Antigravity is not installed or is temporarily unavailable on {machine}. Confirm the Runner is online and retry, or use an API key.',
-  '无法在 {machine} 上运行 Antigravity 检查，请确认执行机已安装 Antigravity 且在线后重试。':
-    'Could not run the Antigravity check on {machine}. Confirm Antigravity is installed and the Runner is online, then retry.',
-  '这个订阅尚未绑定执行机。请先在目标执行机登录 Antigravity，或改用 API key。':
-    'This subscription is not bound to a Runner yet. Sign in to Antigravity on the target Runner, or use an API key.',
-  '已在 {machine} 登录': 'Signed in on {machine}',
-  '在 {machine} 登录': 'Sign in on {machine}',
-  '在 {machine} 登录 Antigravity': 'Sign in to Antigravity on {machine}',
-  '正在向 {machine} 请求 Google 登录链接…': 'Requesting Google sign-in link from {machine}…',
-  '在浏览器中打开 Google 授权，完成登录后将回调页面链接或授权码粘贴到下方：':
-    'Authorize with Google in your browser, then paste the callback URL or authorization code below:',
-  '打开 Google 登录页面': 'Open Google sign-in',
-  授权码或回调链接: 'Authorization code or callback URL',
-  '粘贴 Google 回调页面链接或授权码': 'Paste Google callback URL or authorization code',
   完成登录: 'Complete sign-in',
-  '提交中…': 'Submitting…',
-  '请粘贴完整的回调页面链接（https://antigravity.google/oauth-callback?…）或有效授权码。':
-    'Paste the full callback URL (https://antigravity.google/oauth-callback?…) or a valid authorization code.',
-  '这台执行机尚未安装 Antigravity，请确认执行机在线后再试。':
-    'Antigravity is not installed on this Runner yet; verify it is online and retry.',
-  '这台执行机正在进行另一项 Antigravity 登录，请稍后重试。':
-    'Another Antigravity sign-in is already running on this Runner; retry shortly.',
-  '请求过于频繁，请一分钟后重试。': 'Too many login attempts; try again in a minute.',
-  '返回了不受信任的登录链接，已安全中止。':
-    'The Runner returned an untrusted sign-in URL; sign-in stopped.',
-  '执行机登录超时，请重试。': 'Remote Antigravity sign-in timed out; please retry.',
-  '执行机已离线或连接断开，请重试。': 'Runner went offline or disconnected; please retry.',
   所在执行机: 'Runner',
   已不存在: 'No longer exists',
-  '授权验证未通过，请确认使用最新的授权码后重试。':
-    'Authorization failed; retry with a fresh authorization code.',
-  '执行机上没有可用的 Antigravity 登录。请在任意在线执行机上登录 Antigravity，或改用 API key。':
-    'No Runner has an active Antigravity login. Sign in on any online Runner, or use an API key.',
-  '仅在 {machine} 可用': 'Only available on {machine}',
-  '{count} 台执行机可用': 'Available on {count## runner|# runners}',
-  '{machine} 未登录': 'Not signed in on {machine}',
-  '{machine} 无法验证': 'Could not verify on {machine}',
-  '{name}：已过期，使用它的任务暂时无法运行。重新登录后即可恢复。':
-    '{name}: expired, so tasks that use it cannot run for now. Sign in again to resume.',
-  '{name}：已过期，Coordinator 和任务暂时无法使用。重新登录后即可恢复。':
-    '{name}: expired, so the Coordinator and tasks cannot run for now. Sign in again to resume.',
-  '{name}：将在 {days} 天后过期。到期前重新登录，任务才不会中断。':
-    '{name}: expires in {days## day|# days}. Sign in again before then so tasks do not stall.',
-  'Antigravity 登录需要处理': 'Antigravity sign-in needs attention',
-  '{count} 处 Antigravity 登录已过期': '{count} Antigravity logins have expired',
-  '{count} 处 Antigravity 登录即将过期': '{count} Antigravity logins are about to expire',
-  '到期前更新登录或 API key，任务才不会中断。':
-    'Refresh your sign-in or API key before expiry so tasks do not stall.',
-  '更新登录或 API key 之前，这些订阅不会接收新任务。':
-    'These subscriptions will not take new tasks until you refresh the sign-in or API key.',
-  '所有 Antigravity 模型': 'All Antigravity models',
   '排队中：团队暂无可用的 Antigravity 订阅——在执行机运行 agy acp --login 登录 Google 账号，并在「设置 → 模型」中添加 Antigravity 订阅':
     'Queued: the team has no usable Antigravity subscription. Run agy acp --login on your Runner and add an Antigravity subscription under Settings → Model',
   Archived: 'Archived',
@@ -358,7 +179,6 @@ export const EN: Record<string, string> = {
   正在搜索: 'Searching',
   正在运行: 'Running',
   正在准备: 'Preparing',
-  模型额度已用尽: 'Model quota used up',
   模型不可用: 'Model unavailable',
   '撤销失败，请重试。': 'Undo failed. Please try again.',
   'PR #{n}': 'PR #{n}',
@@ -515,7 +335,6 @@ export const EN: Record<string, string> = {
   开启推送: 'Turn on push',
   '未能接管，电脑没有响应': 'Could not take control; the computer did not respond',
   尚未连接电脑: 'No computer connected',
-  你的电脑: 'Your computers',
   等你处理: 'Needs you',
   接下来: 'Up next',
   已暂停: 'Paused',
@@ -1177,8 +996,6 @@ export const EN: Record<string, string> = {
   '定：': 'A:',
   '请将这台执行机重新上线。这一步不会改派到其他执行机。':
     'Bring this Runner back online. This step is not reassigned.',
-  '模型额度已用尽，请等待额度恢复后重试。':
-    'Model quota exhausted — wait for it to recover, then retry.',
   重试: 'Retry',
   失败: 'Failed',
   默认: 'Default',
@@ -1753,10 +1570,6 @@ export const EN: Record<string, string> = {
   '还有 {n} 个，在 Cairn 里看': '{n} more, see them in Cairn',
   '今天用了 {tokens} tokens': 'Used today: {tokens}',
   '{n} tokens': '{n#1 token|# tokens}',
-  'Claude 额度用完 · {at} 恢复': 'Claude quota used up · back at {at}',
-  'Claude 额度用完': 'Claude quota used up',
-  'Claude 额度 {pct}%': 'Claude quota {pct}%',
-  'Antigravity 额度 {pct}%': 'Antigravity quota {pct}%',
   复盘: 'Retro',
   执行: 'Build',
   合并: 'Merge',
@@ -1779,8 +1592,6 @@ export const EN: Record<string, string> = {
   '在 {name} 里发消息': 'Message in {name}',
   '{name}，你想在 {project} 里做什么？': '{name}, what would you like to do in {project}?',
   首页: 'Home',
-  'Claude 登录需要处理': 'Claude sign-in needs attention',
-  'Devin 登录需要处理': 'Devin sign-in needs attention',
   '{time} 重置': 'Resets {time}',
   '冷却至 {time}': 'Cooling until {time}',
   暂不支持: 'Not supported yet',
@@ -1788,7 +1599,6 @@ export const EN: Record<string, string> = {
   在这台执行机上运行: 'Run on this Runner:',
   已登录: 'Signed in',
   已过期: 'Expired',
-  最近使用: 'Last used',
   构建: 'Build',
   状态未知: 'Unknown',
   评审: 'Review',
@@ -1808,9 +1618,7 @@ export const EN: Record<string, string> = {
   'Claude / GPT · 5 小时': 'Claude / GPT · 5-hour',
   'Claude / GPT · 每周': 'Claude / GPT · Weekly',
   计费周期: 'Billing period',
-  全部模型: 'All models',
   按量计费: 'Pay as you go',
-  暂无读数: 'No reading',
   '{window} 剩余': '{window} left',
   未上报: 'not reported',
   不可用: 'Unavailable',
@@ -1834,25 +1642,18 @@ export const EN: Record<string, string> = {
   确认设置: 'Confirm settings',
   正在加载模型: 'Loading models',
   模型未能加载: 'Models did not load',
-  '所有 Claude 模型': 'All Claude models',
-  '所有 Devin 模型': 'All Devin models',
   '{model} · 默认': '{model} · default',
   '{use} 的模型': '{use} model',
   '{use} 的思考强度': '{use} thinking level',
   '先给 Coordinator 选模型': 'Pick a model for the Coordinator',
-  '这个订阅的登录有效。': 'This subscription’s sign-in is valid.',
-  'Devin 接受了这个凭据。': 'Devin accepted these credentials.',
-  'Antigravity 接受了这个凭据。': 'Antigravity accepted these credentials.',
   '重命名失败，请重试。': 'Could not rename. Try again.',
   '移除服务商？': 'Remove provider?',
-  '移除订阅？': 'Remove subscription?',
   '移除失败，请重试。': 'Could not remove. Try again.',
   'API key': 'API key',
   订阅: 'Subscription',
   实现: 'Implementation',
   评测: 'Eval',
   周: 'Week',
-  订阅账户: 'Subscription accounts',
   '直接发给这个任务，插进它这一轮。': 'Goes straight to this task, into its current turn.',
   '作为改计划的意见发给这个任务，不算批准。': 'Plan feedback for this task, not an approval.',
   '这个任务会带着这句话重新运行。': 'Reruns this task with this note.',
@@ -1880,7 +1681,6 @@ export const EN: Record<string, string> = {
   配置: 'Config',
   服务商: 'Providers',
   '{n} 个模型': '{n#1 model|# models}',
-  '暂无执行机上报 {runtime} 模型': 'No Runner has reported models for {runtime}',
   范围: 'Scope',
   '{online}/{total} 台执行机在线': '{online} of {total#1 Runner|# Runners} online',
   设置分区: 'Settings sections',
@@ -2002,11 +1802,6 @@ export const EN: Record<string, string> = {
   管理: 'Manage',
   登录已过期: 'Sign-in expired',
   已接入的执行机: 'Connected Runners',
-  '{n} 分钟后恢复': 'Back in {n#1 minute|# minutes}',
-  '{n} 小时后恢复': 'Back in {n#1 hour|# hours}',
-  '{n} 天后恢复': 'Back in {n#1 day|# days}',
-  '最近使用 {ago}': 'Last used {ago}',
-  尚未使用: 'Not used',
   额度: 'Quota',
   正在加载应用: 'Loading apps',
   应用未能加载: 'Apps did not load',
@@ -2058,15 +1853,6 @@ export const EN: Record<string, string> = {
   '选择 {title}': 'Select {title}',
   系统未知: 'Unknown OS',
   查看: 'View',
-  '{count} 处 Claude 登录已过期': '{count} Claude logins have expired',
-  '{count} 处 Claude 登录即将过期': '{count} Claude logins are about to expire',
-  '{count} 处 Devin 登录已过期': '{count} Devin logins have expired',
-  '{count} 处 Devin 登录即将过期': '{count} Devin logins are about to expire',
-  '{expired} 处已过期，{expiring} 处即将过期': '{expired} expired, {expiring} about to expire',
-  '到期前换上新的 token，任务才不会中断。':
-    'Add a new token before they expire so tasks are not interrupted.',
-  '换上新的 token 之前，这些订阅不会接新任务。':
-    'Until you add a new token, these subscriptions take no new tasks.',
   待你回答: 'Needs input',
   已解决: 'Resolved',
   'PR #{n} 已合并': 'PR #{n} merged',
@@ -2320,7 +2106,6 @@ export const EN: Record<string, string> = {
     'Create a fine-grained token, pick the repositories, and give Contents, Issues and Pull requests read and write access.',
   未知版本: 'Unknown version',
   '开发版 · {commit}': 'Dev · {commit}',
-  当前版本: 'Version',
   当前主机版本: 'Current host version',
   '远程主机正忙，空闲后会自动更新到 {version}。':
     'The remote host is busy; it will update to {version} when idle.',
@@ -2413,9 +2198,6 @@ export const EN: Record<string, string> = {
   没有运行: 'Did not run',
   '正在测试 {id}…': 'Testing {id}…',
   '正在测试 {done}/{n} 个模型…': 'Testing models, {done} of {n} done…',
-  '正在检查这个订阅的登录…': 'Checking this subscription’s sign-in…',
-  '正在让 Devin 检查这个凭据…': 'Asking Devin to check these credentials…',
-  '正在让 Antigravity 检查这个凭据…': 'Asking Antigravity to check these credentials…',
   '测试 {name}': 'Test {name}',
   '{id} 回复了，能用。': '{id} answered; it works.',
   '{n} 个模型都回复了，能用。':
@@ -2473,10 +2255,6 @@ export const EN: Record<string, string> = {
     'The upstream did not respond within 10 seconds, so the model list is unavailable.',
   '无法连接上游，未能获取模型清单。请检查网络后重试。':
     'Cannot connect to the upstream, so the model list is unavailable. Check the network and retry.',
-  '该订阅未启用或登录凭据不可用。请启用订阅，或重新添加账号并登录。':
-    'This subscription is disabled or its sign-in credential is unavailable. Enable it, or add the account again and sign in.',
-  '没有获准查询该订阅的在线执行机。请检查执行机连接与模型设置。':
-    'No online Runner is authorized to query this subscription. Check the Runner connection and model settings.',
   '筛选{noun}': 'Filter {noun}',
   '没有匹配「{query}」的{noun}': 'Nothing matches “{query}”',
   '暂无可选的{noun}': 'Nothing to pick yet',
@@ -2560,28 +2338,13 @@ export const EN: Record<string, string> = {
   邮件: 'Mail',
   断开: 'Disconnect',
   登录失效: 'Sign-in expired',
-  验证超时: 'Check timed out',
-  无法验证: 'Cannot check',
-  执行机未登录: 'Runner not signed in',
   未验证: 'Not checked',
   '{window} 剩 {left}%': '{window} {left}% left',
   '剩 {left}%': '{left}% left',
   通过: 'Passed',
   '未通过 · {reason}': 'Failed · {reason}',
-  '{s} 秒': '{s}s',
-  '每个模型测试会发一次很短的请求，算在订阅额度里。':
-    'Each model test sends one short request, counted against the subscription quota.',
-  '尚未勾选模型。从上游获取模型清单后勾选。':
-    'No models picked. Fetch the upstream list and pick some.',
   手机: 'Phone',
   配对: 'Pair',
-  '账号访问令牌加密保存，到期后需重新接入':
-    'The account access token is stored encrypted. Connect the account again after it expires.',
-  '账号访问令牌加密保存，到期后需重新接入。个人 Google 账号仅供单人使用；多人协作或高频后台编排建议改用 API key 或其他服务商。':
-    'The account access token is stored encrypted; connect again after it expires. Personal Google accounts are for individual use; for shared teams or high-frequency background orchestration, use an API key or another provider.',
-  'Token 加密保存': 'The token is stored encrypted',
-  '不用再配 API key，Token 加密保存': 'No API key needed; the token is stored encrypted',
-  仅提取所需的访问凭据并加密保存: 'Only the needed credential is extracted and stored encrypted',
   让另一台电脑帮你运行任务: 'Let another computer run tasks for you',
   '因为团队有 Anthropic API key': 'Because the team has an Anthropic API key',
   '因为这是最早添加、Coordinator 能直接用的服务商':
@@ -2638,17 +2401,10 @@ export const EN: Record<string, string> = {
   该服务商: 'the provider',
   更新: 'Update',
   立即更新: 'Update now',
-  '更新中…': 'Updating…',
-  '有新版本 v{version} 可用': 'Version v{version} is available',
-  '更新未能通过验证，仍在使用当前版本。':
-    'The update failed validation; the current version remains in use.',
-  '正在后台下载并验证新版本，运行中的会话不受影响。':
-    'Downloading and validating the new version in the background; running sessions are not interrupted.',
   '更新未能启动，请检查执行机连接后重试。':
     'Could not start the update. Check that a Runner is online and try again.',
   立即重试: 'Retry now',
   '即将自动重试（第 {attempt} 次）': 'Retrying automatically soon (attempt {attempt})',
-  额度已用尽: 'Quota exhausted',
   '自动重试中，重新运行后才能完成': 'Retrying automatically; rerun it before marking it done',
   '环境初始化失败，已停止自动重试': 'Setup hook failed; automatic retries stopped',
   '请修复项目的环境初始化脚本后重试。': 'Fix the workspace setup hook or environment, then retry.',
@@ -2901,17 +2657,8 @@ export const EN: Record<string, string> = {
   参数: 'Arguments',
   报错: 'Error',
   步骤: 'Step',
-  '刷新 Antigravity 用量': 'Refresh Antigravity usage',
-  '移除 Antigravity 订阅': 'Remove the Antigravity subscription',
-  重命名订阅: 'Rename the subscription',
-  更新订阅凭据: 'Update the subscription credentials',
-  更新订阅模型: 'Update the subscription models',
-  '刷新 Claude 用量': 'Refresh Claude usage',
-  '移除 Claude 订阅': 'Remove the Claude subscription',
-  '移除 Devin 订阅': 'Remove the Devin subscription',
   保存常用模型: 'Save frequent models',
   保存服务商顺序: 'Save the provider order',
-  更新运行时: 'Update the runtime',
   发送反馈: 'Send feedback',
   '开启 Tailscale 访问': 'Turn on Tailscale access',
   开始安装执行机: 'Start Runner setup',
@@ -2982,8 +2729,6 @@ export const EN: Record<string, string> = {
   '正在获取验证码…': 'Getting a code…',
   '正在等你在浏览器里完成登录…': 'Waiting for you to finish signing in in the browser…',
   打开登录页: 'Open sign-in page',
-  '在你的电脑上运行这条命令，把输出的 token 粘贴到下方。':
-    'Run this command on your computer and paste the token it prints below.',
   本机模式: 'Local mode',
   命令面板: 'Command palette',
   使用文档: 'Documentation',
@@ -3084,9 +2829,6 @@ export const EN: Record<string, string> = {
   '仅显示前 50 个技能，其余可切到「路径或链接」指定子目录导入。':
     'Showing the first 50 skills; import others by subdirectory URL under Path or link.',
   凭据: 'Credentials',
-  '新的 Token': 'New token',
-  已更新凭据: 'Credentials updated',
-  '更新凭据失败，请重试。': 'Could not update credentials. Try again.',
   '再按一次 Esc 停止并发送当前草稿': 'Press Esc again to stop and send your draft',
   '再按一次 Esc 停止当前回复': 'Press Esc again to stop the reply',
   屏幕录制: 'Screen Recording',
@@ -3119,10 +2861,6 @@ export const EN: Record<string, string> = {
   '服务商 ({count})': 'Providers ({count})',
   路由与常用: 'Routing & frequent',
   更换凭据: 'Replace credential',
-  '{n} 台执行机未登录': '{n#1 runner|# runners} signed out',
-  '查看并登录 ({n})': 'View & sign in ({n})',
-  '搜索执行机…': 'Search runners…',
-  没有匹配的执行机: 'No matching runners',
   设置路径: 'Settings breadcrumb',
   锁定: 'Lock',
   解锁: 'Remove lock',

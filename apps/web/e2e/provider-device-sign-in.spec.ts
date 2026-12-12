@@ -33,9 +33,6 @@ async function serve(page: Page, base: string, server: DeviceServer) {
           : [],
       });
     }
-    if (path === '/api/teams/t1/claude-subscriptions') return json([]);
-    if (path === '/api/teams/t1/devin-subscriptions') return json([]);
-    if (path === '/api/teams/t1/antigravity-subscriptions') return json([]);
     if (path === base) {
       server.starts += 1;
       const attempt = server.starts;

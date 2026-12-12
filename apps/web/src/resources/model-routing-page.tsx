@@ -1,13 +1,6 @@
 import type { RouteUse, TeamRoutingSettings } from '@cairn/shared';
 import type { ReactNode } from 'react';
 import { Navigate, useLocation, useSearchParams } from 'react-router';
-import {
-  toAntigravityAccount,
-  useAntigravitySubscriptions,
-} from '../api/antigravity-subscriptions.js';
-import { toClaudeAccount } from '../api/claude-accounts.js';
-import { useClaudeSubscriptions } from '../api/claude-subscriptions.js';
-import { toDevinAccount, useDevinSubscriptions } from '../api/devin-subscriptions.js';
 import { useModelSources, useProjects, useProviders } from '../api/hooks.js';
 import { toModelOptions } from '../api/mappers.js';
 import {
@@ -21,7 +14,6 @@ import { useLiveData } from '../api/provider.js';
 import { useRoutingSettings } from '../api/routing-settings.js';
 import { useAccountHosts } from '../api/runner-accounts.js';
 import { listedVendors } from '../components/accounts/account-vendors.js';
-import { AntigravityMark, ClaudeMark, DevinMark } from '../components/brand-marks.js';
 import { QueryBoundary } from '../components/query-state.js';
 import { RouteUseGlyph } from '../components/route-use-glyph.js';
 import { RoutingGraph } from '../components/settings/routing-graph.js';
@@ -58,12 +50,6 @@ const EMPTY_SETTINGS: TeamRoutingSettings = { rules: [], policies: [] };
 
 const GRAPH_LEAD_USES: readonly RouteUse[] = ['coordinator', 'session', 'review'];
 
-const SUBSCRIPTION_MARKS = {
-  'claude-code': ClaudeMark,
-  devin: DevinMark,
-  antigravity: AntigravityMark,
-} as const;
-
 function RoutingContent() {
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -71,51 +57,27 @@ function RoutingContent() {
   const fixture = resolveScenario(searchParams);
   const fixtureAccounts = fixture.resources?.accounts;
   const { live, teamId } = useLiveData();
-  const now = live ? Date.now() : fixture.now;
   const activeTab = resolveModelRoutingTab(searchParams, location.hash);
 
-  const subscriptionsQ = useClaudeSubscriptions(teamId, live);
-  const devinSubscriptionsQ = useDevinSubscriptions(teamId, live);
-  const antigravitySubscriptionsQ = useAntigravitySubscriptions(teamId, live);
   const providersQ = useProviders(teamId, live);
   const routingQ = useModelRouting(teamId, live);
   const settingsQ = useRoutingSettings(teamId, live);
   const sourcesQ = useModelSources(teamId, live);
   const projectsQ = useProjects(teamId, live);
 
-  const subscriptions = live
-    ? (subscriptionsQ.data ?? []).map((wire) => toClaudeAccount(wire, now))
-    : (fixtureAccounts?.subscriptions ?? []);
-  const devinSubscriptions = live
-    ? (devinSubscriptionsQ.data ?? []).map((wire) => toDevinAccount(wire, now))
-    : (fixtureAccounts?.devinSubscriptions ?? []);
-  const antigravitySubscriptions = live
-    ? (antigravitySubscriptionsQ.data ?? []).map((wire) => toAntigravityAccount(wire, now))
-    : (fixtureAccounts?.antigravitySubscriptions ?? []);
   const providers = live
     ? (providersQ.data?.providers ?? [])
     : (fixture.resources?.providers ?? []);
   const { hosts: accountHosts } = useAccountHosts();
   const accountVendors = listedVendors(accountHosts).length;
-  const providerCount =
-    accountVendors +
-    subscriptions.length +
-    devinSubscriptions.length +
-    antigravitySubscriptions.length +
-    providers.length;
+  const providerCount = accountVendors + providers.length;
 
   const routing: ModelRouting | undefined = live
     ? Array.isArray(routingQ.data?.connections)
       ? routingQ.data
       : undefined
     : fixtureAccounts?.routing;
-  const targets = routingTargets({
-    subscriptions,
-    devinSubscriptions,
-    antigravitySubscriptions,
-    providers,
-    routing,
-  });
+  const targets = routingTargets({ providers, routing });
   const settings = live
     ? Array.isArray(settingsQ.data?.rules)
       ? settingsQ.data
@@ -236,12 +198,7 @@ function RoutingContent() {
                     targets={targets.map((target) => ({
                       id: target.id,
                       name: target.name,
-                      Mark:
-                        target.record === undefined
-                          ? SUBSCRIPTION_MARKS[
-                              target.runtime === 'pi' ? 'claude-code' : target.runtime
-                            ]
-                          : providerMark(target.record),
+                      Mark: providerMark(target.record),
                       unavailable: target.unavailable,
                     }))}
                   />

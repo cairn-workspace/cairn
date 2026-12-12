@@ -60,13 +60,15 @@ vi.mock('@tanstack/react-query', async (original) => ({
   useQuery: () => ({ data: [] }),
   useMutation: () => ({}),
 }));
-vi.mock('react-router', () => ({ useSearchParams: () => [new URLSearchParams(), vi.fn()] }));
+vi.mock('react-router', () => ({
+  useSearchParams: () => [new URLSearchParams({ item: 'provider:prov-relay' }), vi.fn()],
+}));
 vi.mock('../src/api/provider.js', () => ({ useLiveData: () => ({ live: true, teamId: 't1' }) }));
 vi.mock('../src/api/hooks.js', () => ({
   useModelSources: () => ({ data: { sources: requests.sources } }),
   useProviders: () => ({ data: { providers: requests.providers, canTestConnection: true } }),
+  useMachines: () => ({ data: [], isPending: false, isError: false, isFetching: false, refetch: vi.fn() }),
   useSaveProviderOrder: () => ({}),
-  useUpdateRuntime: () => ({ mutateAsync: vi.fn() }),
   useApiMutations: () => ({
     patchProvider: { mutateAsync: requests.patch },
     testProvider: { mutateAsync: requests.test },

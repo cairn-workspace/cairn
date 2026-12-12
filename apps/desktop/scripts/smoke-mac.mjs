@@ -14,7 +14,7 @@ import {
 } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, extname, join, resolve } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 import { _electron as electron } from '@playwright/test';
 import {
   DESKTOP_MANIFEST_URL,
@@ -23,7 +23,7 @@ import {
 import { isServerHelper } from '../src/server-process.ts';
 import { TRAY_POPOVER_WIDTH } from '../src/tray-popover.ts';
 import { isTrayPage, mainWindow } from './main-window.mjs';
-import { runAntigravityRemoteAndSkewSmoke } from './smoke-remote-antigravity.mjs';
+import { runRemoteShellSmoke } from './smoke-remote-shell.mjs';
 import {
   compileTrayDriver,
   matchingPopover,
@@ -132,10 +132,9 @@ const builtSnapshotDir = realpathSync(mkdtempSync(join(tmpdir(), 'cairn-built-sm
 const builtAppSnapshot = join(builtSnapshotDir, 'Cairn.app');
 execFileSync('/usr/bin/ditto', [appRoot, builtAppSnapshot]);
 
-await runAntigravityRemoteAndSkewSmoke({
+await runRemoteShellSmoke({
   appPath,
   appRoot,
-  screenshotDir: dirname(resolve(screenshotPath)),
   launchTimeoutMs: LAUNCH_TIMEOUT_MS,
   quitTimeoutMs: QUIT_TIMEOUT_MS,
   withDeadline,

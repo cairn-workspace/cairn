@@ -51,12 +51,10 @@ const provider = (id: string) => ({
 });
 
 const PROVIDER_IDS = ['p-a', 'p-b', 'p-c', 'p-d'];
+const PROVIDER_ROWS = '[data-testid="provider-instance"][data-instance-id^="provider:"]';
 
 function mountProviders(page: Page) {
   return mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
-    if (path === '/api/teams/t1/devin-subscriptions') return json([]);
-    if (path === '/api/teams/t1/claude-subscriptions') return json([]);
-    if (path === '/api/teams/t1/antigravity-subscriptions') return json([]);
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
     if (path === '/api/teams/t1/providers')
       return json({ presets: [], providers: PROVIDER_IDS.map(provider), order: null });
@@ -73,7 +71,7 @@ test('provider list: presses 50ms apart while the hand moves select the last one
   const rows = PROVIDER_IDS.map((id) =>
     page.locator(`[data-instance-id="provider:${id}"] button`).first(),
   );
-  await expect(page.getByTestId('provider-instance')).toHaveCount(PROVIDER_IDS.length);
+  await expect(page.locator(PROVIDER_ROWS)).toHaveCount(PROVIDER_IDS.length);
   await rapidPresses(page, rows, ORDER);
   const selected = page.locator('[data-testid="provider-instance"][aria-current="true"]');
   await expect(selected).toHaveAttribute('data-instance-id', 'provider:p-b');
@@ -84,7 +82,7 @@ test('provider list: a press that drifts does not reorder the list', async ({ pa
   await mountProviders(page);
   await slowNetwork(page);
   await page.goto('/app/resources/providers');
-  await expect(page.getByTestId('provider-instance')).toHaveCount(PROVIDER_IDS.length);
+  await expect(page.locator(PROVIDER_ROWS)).toHaveCount(PROVIDER_IDS.length);
   await rapidPresses(
     page,
     PROVIDER_IDS.map((id) => page.locator(`[data-instance-id="provider:${id}"] button`).first()),
@@ -93,7 +91,7 @@ test('provider list: a press that drifts does not reorder the list', async ({ pa
   await expect
     .poll(() =>
       page
-        .getByTestId('provider-instance')
+        .locator(PROVIDER_ROWS)
         .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-instance-id'))),
     )
     .toEqual(PROVIDER_IDS.map((id) => `provider:${id}`));

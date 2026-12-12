@@ -206,7 +206,6 @@ export function trayMenuModel({
       id: 'usage',
       title: clampText(t('今天用了 {tokens} tokens', { tokens: usage.tokens })),
       image: 'usage',
-      ...(usage.quota === null ? {} : { status: clampText(say(usage.quota)) }),
       open: { kind: 'path', path: USAGE_PATH },
     });
   }

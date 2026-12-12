@@ -302,9 +302,8 @@ const json = (p, glob, body, status = 200) =>
 
 // The desktop app's host bridge (window.cairnDesktop), as apps/web/e2e/desktop-host.spec.ts
 // stands it in: screens that exist only inside the desktop shell.
-// `antigravity`: a local Antigravity CLI is installed and its browser sign-in is under way.
-const desktopShell = (activeId, { antigravity = false } = {}) =>
-  `(${(active, withAntigravity) => {
+const desktopShell = (activeId) =>
+  `(${(active) => {
     const status = {
       activeId: active,
       connections: [
@@ -327,48 +326,8 @@ const desktopShell = (activeId, { antigravity = false } = {}) =>
       },
       boot: { onError: () => {}, getError: async () => null, retry: async () => {} },
     };
-    if (withAntigravity)
-      window.cairnDesktop.antigravity = {
-        status: async () => ({ installed: true, loggedIn: false, canLogin: true, source: 'managed' }),
-        import: async () => ({ ok: false, reason: 'failed' }),
-        signIn: () => new Promise(() => {}),
-        cancelLogin: async () => {},
-      };
-  }})(${JSON.stringify(activeId)}, ${JSON.stringify(antigravity)})`;
+  }})(${JSON.stringify(activeId)})`;
 
-// One Antigravity subscription, unbound, whose three online Runners are all signed out.
-async function antigravityAccount(p, { expired = false } = {}) {
-  const runners = [
-    ['m-mini', 'Studio-Mac-mini'],
-    ['m-mac', 'studioMac'],
-    ['m-linux', 'linux-box'],
-  ].map(([runnerId, name]) => ({ runnerId, name, online: true, status: 'missing_local_login' }));
-  await json(p, '**/api/teams/*/antigravity-subscriptions', [
-    {
-      id: 'ag-sub-1',
-      kind: 'antigravity-subscription',
-      label: 'Antigravity 订阅',
-      hasToken: expired,
-      runnerId: null,
-      runnerName: null,
-      runnerLogin: 'missing_local_login',
-      runnerModels: [],
-      runnerLogins: runners,
-      expiresAt: expired ? Date.now() - 86_400_000 : null,
-      enabled: true,
-      createdAt: 1,
-    },
-  ]);
-  await json(p, '**/api/teams/*/antigravity-subscriptions/ag-sub-1/steps', { steps: [], hasEarlier: false });
-  await json(p, '**/api/teams/*/machines/*/antigravity/login/start', {
-    status: 'awaiting_code',
-    loginId: 'login-1',
-    // Passes validateAntigravityAuthUrl (packages/shared/src/antigravity-login-url.ts).
-    authUrl:
-      'https://accounts.google.com/o/oauth2/v2/auth?client_id=inventory&response_type=code&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&state=inventory',
-  });
-}
-const openAntigravity = async (p) => click(p.locator('[data-instance-id="subscription:ag-sub-1"]'));
 
 // Tailnet discovery and one runner bootstrap job, after the states in
 // apps/web/e2e/machine-tailnet-add.spec.ts.
@@ -463,34 +422,8 @@ const repoInput = (p) => p.getByRole('dialog').getByLabel('GitHub 仓库（owner
 
 const LIVE = [
   // 订阅登录
-  { group: '订阅登录', id: 'sub-claude', name: 'Claude 订阅 · 粘贴 token', live: 'installed', url: '/app/settings/routing', root: DLG,
-    steps: (p) => openPreset(p, 'claude-subscription'),
-    covers: [S('resources/claude-subscriptions.tsx', 'AddClaudeSubscriptionDialog', 'CliSubscriptionDialog')] },
   { group: '订阅登录', id: 'sub-chatgpt', name: 'ChatGPT 订阅 · 设备码登录', live: 'installed', url: '/app/settings/routing', root: DLG,
     steps: (p) => openPreset(p, 'openai-codex', 5000), covers: [] },
-  { group: '订阅登录', id: 'sub-devin', name: 'Devin 订阅', live: 'installed', url: '/app/settings/routing', root: DLG,
-    steps: (p) => openPreset(p, 'devin-subscription'),
-    covers: [S('resources/devin-subscriptions.tsx', 'AddDevinSubscriptionDialog', 'CliSubscriptionDialog')] },
-  { group: '订阅登录', id: 'sub-antigravity', name: 'Antigravity 订阅', live: 'installed', url: '/app/settings/routing', root: DLG,
-    steps: (p) => openPreset(p, 'antigravity-subscription', 1500),
-    covers: [S('resources/antigravity-subscriptions.tsx', 'AddAntigravitySubscriptionDialog', 'CliSubscriptionDialog')] },
-  { group: '订阅登录', id: 'sub-antigravity-relogin', name: 'Antigravity · 重新登录', live: 'installed', url: '/app/settings/routing', root: DLG,
-    init: desktopShell('local', { antigravity: true }), before: (p) => antigravityAccount(p, { expired: true }),
-    steps: async (p) => { await openAntigravity(p); await click(p.getByRole('button', { name: '重新登录' }).first()); },
-    covers: [S('resources/antigravity-subscriptions.tsx', 'AntigravityReloginDialog', 'CliSubscriptionDialog')] },
-  { group: '订阅登录', id: 'sub-antigravity-runners', name: 'Antigravity · 未登录的执行机', live: 'installed', url: '/app/settings/routing', root: POP,
-    before: antigravityAccount,
-    steps: async (p) => { await openAntigravity(p); await click(tid(p, 'antigravity-remote-login-list-trigger')); },
-    covers: [S('resources/antigravity-subscriptions.tsx', 'AntigravityRemoteLogin', 'Popover')] },
-  { group: '订阅登录', id: 'sub-antigravity-remote', name: 'Antigravity · 在执行机上登录', live: 'installed', url: '/app/settings/routing', root: DLG,
-    before: antigravityAccount,
-    steps: async (p) => {
-      await openAntigravity(p);
-      await click(tid(p, 'antigravity-remote-login-list-trigger'));
-      await click(tid(p, 'antigravity-remote-login-m-linux'));
-      await p.waitForTimeout(1500);
-    },
-    covers: [S('resources/antigravity-subscriptions.tsx', 'AntigravityRemoteLoginDialog', 'DialogShell')] },
 
   // 聊天应用
   { group: '聊天应用', id: 'set-im-live', name: '设置 · 聊天应用（已连接一个）', live: 'installed', url: '/app/settings/im', root: DLG, covers: [] },

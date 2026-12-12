@@ -1,34 +1,26 @@
 import { expect, type Page, test } from '@playwright/test';
-import type { ClaudeSubscriptionListEntry, DevinSubscriptionListEntry } from '@cairn/shared';
 import { mockLive } from './chief-home-mock';
 
-const NOW = Date.now();
-
-const DEVIN: DevinSubscriptionListEntry = {
-  id: 'sub-d1',
-  kind: 'devin-subscription',
-  label: 'Devin 订阅',
-  expiresAt: null,
-  createdAt: NOW - 86_400_000,
-  lastUsedAt: null,
-  stepsLast24h: 0,
-  models: [],
-};
-
-const provider = (id: string, label: string) => ({
+const provider = (id: string, label: string, models = [{ id: 'glm', name: 'glm' }]) => ({
   id,
   providerId: label,
   label,
   kind: 'custom',
   baseUrl: 'http://127.0.0.1:8798/v1',
   api: 'openai-completions',
-  models: [{ id: 'glm', name: 'glm' }],
+  models,
 });
 
+const PROVIDERS = [
+  provider('p-c', 'r3-gateway'),
+  provider('p-a', 'workbuddy'),
+  provider('p-b', 'anthropic-max'),
+];
+
 const names = (page: Page) =>
-  page.getByTestId('provider-instance').evaluateAll((rows) =>
-    rows.map((row) => row.getAttribute('data-instance-id')),
-  );
+  page
+    .locator('[data-testid="provider-instance"][data-instance-id^="provider:"]')
+    .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-instance-id')));
 
 async function waitForKeyboardDragReady(page: Page) {
   await expect(page.locator('[id^="DndLiveRegion-"]')).toContainText('移到第');
@@ -40,23 +32,15 @@ function mount(
   saved: string[][],
   failSave = false,
   options?: {
-    devin?: DevinSubscriptionListEntry[];
-    claude?: ClaudeSubscriptionListEntry[];
+    providers?: ReturnType<typeof provider>[];
     initialOrder?: string[] | null;
   },
 ) {
   let order: string[] | null = options?.initialOrder ?? null;
   return mockLive(page, { threads: [], messages: [] }, (path, route, json) => {
-    if (path === '/api/teams/t1/devin-subscriptions') return json(options?.devin ?? [DEVIN]);
-    if (path === '/api/teams/t1/claude-subscriptions') return json(options?.claude ?? []);
-    if (path === '/api/teams/t1/antigravity-subscriptions') return json([]);
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
     if (path === '/api/teams/t1/providers')
-      return json({
-        presets: [],
-        providers: [provider('p-a', 'workbuddy'), provider('p-b', 'anthropic-max')],
-        order,
-      });
+      return json({ presets: [], providers: options?.providers ?? PROVIDERS, order });
     if (path === '/api/teams/t1/provider-order' && route.request().method() === 'PUT') {
       const body = route.request().postDataJSON() as { order: string[] };
       saved.push(body.order);
@@ -68,7 +52,7 @@ function mount(
   });
 }
 
-const DEFAULT = ['subscription:sub-d1', 'provider:p-a', 'provider:p-b'];
+const DEFAULT = ['provider:p-c', 'provider:p-a', 'provider:p-b'];
 
 test('dragging a provider row moves it and the order survives a reload', async ({ page }) => {
   const saved: string[][] = [];
@@ -76,7 +60,7 @@ test('dragging a provider row moves it and the order survives a reload', async (
   await page.goto('/app/resources/providers');
   await expect.poll(() => names(page)).toEqual(DEFAULT);
 
-  const target = await page.locator('[data-instance-id="subscription:sub-d1"]').boundingBox();
+  const target = await page.locator('[data-instance-id="provider:p-c"]').boundingBox();
   const from = await page.locator('[data-instance-id="provider:p-b"]').boundingBox();
   if (target === null || from === null) throw new Error('rows not laid out');
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
@@ -87,7 +71,7 @@ test('dragging a provider row moves it and the order survives a reload', async (
   expect(held?.y ?? 0, 'the dragged row stops at the top of the list').toBeCloseTo(target.y, 0);
   await page.mouse.up();
 
-  const moved = ['provider:p-b', 'subscription:sub-d1', 'provider:p-a'];
+  const moved = ['provider:p-b', 'provider:p-c', 'provider:p-a'];
   await expect.poll(() => names(page)).toEqual(moved);
   expect(saved).toEqual([moved]);
   await page.reload();
@@ -109,7 +93,7 @@ test('small pointer jitter at a row boundary does not reverse the displaced row'
     target.__dragOrderRecording = true;
     const tick = () => {
       if (!target.__dragOrderRecording) return;
-      const first = document.querySelector('[data-instance-id="subscription:sub-d1"]');
+      const first = document.querySelector('[data-instance-id="provider:p-c"]');
       target.__dragOrderSamples.push({
         firstTransform: first instanceof HTMLElement ? first.style.transform : '',
       });
@@ -118,7 +102,7 @@ test('small pointer jitter at a row boundary does not reverse the displaced row'
     requestAnimationFrame(tick);
   });
 
-  const first = await page.locator('[data-instance-id="subscription:sub-d1"]').boundingBox();
+  const first = await page.locator('[data-instance-id="provider:p-c"]').boundingBox();
   const second = await page.locator('[data-instance-id="provider:p-a"]').boundingBox();
   const dragged = await page.locator('[data-instance-id="provider:p-b"]').boundingBox();
   if (first === null || second === null || dragged === null) throw new Error('rows not laid out');
@@ -165,7 +149,7 @@ test('the keyboard moves a provider with Space and the arrow keys', async ({ pag
   await expect.poll(() => names(page)).toEqual(DEFAULT);
 
   await page
-    .locator('[data-instance-id="subscription:sub-d1"]')
+    .locator('[data-instance-id="provider:p-c"]')
     .locator('button')
     .first()
     .focus();
@@ -177,7 +161,7 @@ test('the keyboard moves a provider with Space and the arrow keys', async ({ pag
   await expect.poll(() => dragged.getAttribute('style')).toMatch(/translate3d\(0px, -/);
   await page.keyboard.press('Space');
 
-  const moved = ['provider:p-a', 'subscription:sub-d1', 'provider:p-b'];
+  const moved = ['provider:p-a', 'provider:p-c', 'provider:p-b'];
   await expect.poll(() => names(page)).toEqual(moved);
   expect(saved).toEqual([moved]);
 });
@@ -196,7 +180,7 @@ test('a failed save puts the previous order back and says so', async ({ page }) 
   await page.keyboard.press('Space');
   await expect(page.locator('[data-dragging="true"]')).toHaveCount(1);
   await waitForKeyboardDragReady(page);
-  const shifted = page.locator('[data-instance-id="subscription:sub-d1"]');
+  const shifted = page.locator('[data-instance-id="provider:p-c"]');
   await page.keyboard.press('ArrowUp');
   await expect.poll(() => shifted.getAttribute('style')).toMatch(/translate3d\(0px, [1-9]/);
   await page.keyboard.press('Space');
@@ -206,35 +190,26 @@ test('a failed save puts the previous order back and says so', async ({ page }) 
   expect(saved).toHaveLength(1);
 });
 
-test('A10: hovering or focusing a provider row adds no move buttons and leaves quota and status unobstructed', async ({
+test('A10: hovering or focusing a provider row adds no move buttons and leaves its status unobstructed', async ({
   page,
 }) => {
   const saved: string[][] = [];
-  const claude: ClaudeSubscriptionListEntry = {
-    id: 'sub-claude',
-    kind: 'claude-subscription',
-    label: 'Claude 订阅',
-    expiresAt: null,
-    createdAt: NOW - 86_400_000,
-    windows: [{ name: 'billing_period', utilization: 0.3, resetsAt: null, observedAt: NOW }],
-    lastUsedAt: null,
-    stepsLast24h: 0,
-  };
   await mount(page, saved, false, {
-    devin: [],
-    claude: [claude],
-    initialOrder: ['provider:p-a', 'subscription:sub-claude', 'provider:p-b'],
+    providers: [
+      provider('p-a', 'workbuddy'),
+      provider('p-b', 'anthropic-max'),
+      provider('p-empty', 'no-models', []),
+    ],
+    initialOrder: ['provider:p-a', 'provider:p-empty', 'provider:p-b'],
   });
   await page.goto('/app/settings/routing');
 
-  const row = page.locator('[data-instance-id="subscription:sub-claude"]');
-  await expect(row.getByTestId('subscription-quota-value')).toHaveText('70%');
+  const row = page.locator('[data-instance-id="provider:p-empty"]');
   await expect(row.getByTestId('provider-status-mark')).toBeVisible();
 
   await row.hover();
   await expect(row.getByTestId('sortable-move-up')).toHaveCount(0);
   await expect(row.getByTestId('sortable-move-down')).toHaveCount(0);
-  await expect(row.getByTestId('subscription-quota-summary')).toBeVisible();
   await expect(row.getByTestId('provider-status-mark')).toBeVisible();
   const overflow = await row.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
   expect(overflow).toBe(false);
@@ -249,7 +224,7 @@ test('A10: hovering or focusing a provider row adds no move buttons and leaves q
   await expect.poll(() => shifted.getAttribute('style')).toMatch(/translate3d\(0px, [1-9]/);
   await page.keyboard.press('Space');
 
-  const moved = ['subscription:sub-claude', 'provider:p-a', 'provider:p-b'];
+  const moved = ['provider:p-empty', 'provider:p-a', 'provider:p-b'];
   await expect.poll(() => names(page)).toEqual(moved);
   expect(saved).toEqual([moved]);
   await page.reload();

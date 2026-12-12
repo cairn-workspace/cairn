@@ -1,7 +1,10 @@
-import { currentQuotaWindows, type SubscriptionQuotaBalance } from '@cairn/shared';
+import {
+  currentQuotaWindows,
+  type SubscriptionQuotaWindow as QuotaWindow,
+  type SubscriptionQuotaBalance,
+} from '@cairn/shared';
 import { cn } from 'cn';
 import { useEffect, useState } from 'react';
-import type { AccountVendor, QuotaWindow } from '../api/claude-accounts.js';
 import { useLiveData } from '../api/provider.js';
 import { useSubscriptionQuota } from '../api/subscription-quota.js';
 import { useClock } from '../components/accounts/account-parts.js';
@@ -9,7 +12,6 @@ import { isLowQuota } from '../components/settings/quota-row.js';
 import { SettingsCard, SettingsSection } from '../components/settings-list.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
-import { poolReading, type QuotaPool, type QuotaPoolKey } from './quota-pools.js';
 
 const DAY = 86_400_000;
 
@@ -49,108 +51,6 @@ function quotaReading(window: QuotaWindow, t: TFunc) {
   };
 }
 
-export type QuotaSummaryState =
-  | { kind: 'pools'; pools: readonly QuotaPool[] }
-  | { kind: 'loading' | 'unknown'; keys: readonly QuotaPoolKey[] };
-
-export function poolLabel(key: QuotaPoolKey, t: TFunc): string {
-  if (key === 'gemini') return 'Gemini';
-  if (key === '3p') return 'Claude / GPT';
-  return t('全部模型');
-}
-
-export function useCompactClock(): (ts: number, now: number) => string {
-  const { locale } = useI18n();
-  const tag = locale === 'en' ? 'en-US' : 'zh-CN';
-  return (ts, now) =>
-    new Intl.DateTimeFormat(
-      tag,
-      ts - now < DAY
-        ? { hour: '2-digit', minute: '2-digit', hour12: false }
-        : { month: 'numeric', day: 'numeric' },
-    ).format(ts);
-}
-
-export function QuotaSummary({ state, now }: { state: QuotaSummaryState; now: number }) {
-  const { t } = useI18n();
-  const clock = useCompactClock();
-  const rows =
-    state.kind === 'pools'
-      ? state.pools.map((pool) => {
-          const reading = poolReading(pool);
-          const label = poolLabel(pool.key, t);
-          const value =
-            reading.kind === 'left'
-              ? `${reading.left}%`
-              : reading.resumesAt === null
-                ? t('额度用尽')
-                : t('{time} 恢复', { time: clock(reading.resumesAt, now) });
-          const warn = reading.kind === 'blocked' || reading.low;
-          const name =
-            reading.kind === 'left'
-              ? t('{window} 剩 {left}%', { window: label, left: reading.left })
-              : `${label} ${value}`;
-          return { key: pool.key, label, value, warn, left: reading.left, name };
-        })
-      : state.keys.map((key) => {
-          const label = poolLabel(key, t);
-          const name = state.kind === 'unknown' ? `${label} ${t('暂无读数')}` : label;
-          return { key, label, value: null, warn: false, left: 0, name };
-        });
-  return (
-    <span
-      data-testid="subscription-quota-summary"
-      data-state={state.kind}
-      className="flex w-38 flex-none flex-col justify-center gap-2"
-    >
-      {rows.map((row) => (
-        <span
-          key={row.key}
-          data-testid="subscription-quota-pool"
-          data-pool={row.key}
-          role="img"
-          aria-label={row.name}
-          title={row.name}
-          className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 text-caption leading-4 tabular-nums"
-        >
-          <span className="truncate font-normal text-content-secondary">{row.label}</span>
-          {state.kind === 'loading' ? (
-            <span
-              data-testid="subscription-quota-placeholder"
-              className="h-2.5 w-8 justify-self-end rounded-(--radius-tile) bg-secondary"
-            />
-          ) : (
-            <span
-              data-testid="subscription-quota-value"
-              className={cn(
-                'whitespace-nowrap',
-                row.value === null
-                  ? 'font-normal text-content-secondary'
-                  : row.warn
-                    ? 'font-medium text-tint-wait-ink'
-                    : 'font-medium text-foreground',
-              )}
-            >
-              {row.value ?? t('暂无读数')}
-            </span>
-          )}
-          <span className="col-span-full h-0.5 overflow-hidden rounded-full bg-secondary">
-            {state.kind === 'pools' && (
-              <span
-                className={cn(
-                  'block h-full rounded-full',
-                  row.warn ? 'bg-(--card-button)' : 'bg-content-secondary',
-                )}
-                style={{ width: `${row.left}%` }}
-              />
-            )}
-          </span>
-        </span>
-      ))}
-    </span>
-  );
-}
-
 const HOUR = 3_600_000;
 
 function resetsIn(
@@ -175,7 +75,7 @@ export function QuotaSection({
   revision = null,
 }: {
   id: string;
-  kind: AccountVendor | string;
+  kind: string;
   now: number;
   windows?: readonly QuotaWindow[];
   revision?: string | number | null;
@@ -249,7 +149,7 @@ function LiveQuota({
   revision,
 }: {
   teamId: string;
-  kind: AccountVendor | string;
+  kind: string;
   id: string;
   now: number;
   revision: string | number | null;

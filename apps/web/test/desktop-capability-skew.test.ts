@@ -8,12 +8,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { desktopUpdateSkewView } from '../src/board/desktop-update.js';
 import { runnerStep } from '../src/board/setup-prompt.js';
 import {
-  antigravityBridge,
-  antigravityCapabilityState,
   desktopCapabilityState,
   desktopShellDescriptor,
-  devinBridge,
-  devinCapabilityState,
   isDesktopShell,
   localProviderBridge,
   localRunnerBridge,
@@ -69,22 +65,17 @@ describe('desktop shell descriptor & capability negotiation', () => {
     vi.stubGlobal('window', {});
     vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 Chrome/156.0 Safari/537.36' });
     expect(isDesktopShell()).toBe(false);
-    expect(antigravityCapabilityState()).toBe('hidden');
-    expect(devinCapabilityState()).toBe('hidden');
     expect(localRunnerCapabilityState()).toBe('hidden');
     expect(ownComputerCapabilityState()).toBe('hidden');
-    expect(antigravityBridge()).toBeNull();
+    expect(localRunnerBridge()).toBeNull();
+    expect(localProviderBridge()).toBeNull();
   });
 
   it('treats desktop UA or cairnDesktop object without methods as needs-update (E1/E2)', () => {
     vi.stubGlobal('window', { cairnDesktop: {} });
     expect(isDesktopShell()).toBe(true);
-    expect(antigravityCapabilityState()).toBe('needs-update');
-    expect(devinCapabilityState()).toBe('needs-update');
     expect(localRunnerCapabilityState()).toBe('needs-update');
     expect(ownComputerCapabilityState()).toBe('needs-update');
-    expect(antigravityBridge()).toBeNull();
-    expect(devinBridge()).toBeNull();
     expect(localProviderBridge()).toBeNull();
     expect(localRunnerBridge()).toBeNull();
     expect(ownComputerBridge()).toBeUndefined();
@@ -94,22 +85,21 @@ describe('desktop shell descriptor & capability negotiation', () => {
       userAgent: `Mozilla/5.0 ${DESKTOP_SHELL_USER_AGENT}`,
     });
     expect(isDesktopShell()).toBe(true);
-    expect(antigravityCapabilityState()).toBe('needs-update');
+    expect(localRunnerCapabilityState()).toBe('needs-update');
   });
 
-  it('requires signIn on antigravityBridge when transitional shell lacks descriptor (E1/E7)', () => {
-    const signIn = vi.fn();
-    vi.stubGlobal('window', { cairnDesktop: { antigravity: { status: vi.fn() } } });
-    expect(antigravityCapabilityState()).toBe('needs-update');
-    expect(antigravityBridge()).toBeNull();
+  it('requires reconnect on localRunnerBridge when transitional shell lacks descriptor (E1/E7)', () => {
+    const reconnect = vi.fn();
+    vi.stubGlobal('window', { cairnDesktop: { localRunner: {} } });
+    expect(localRunnerCapabilityState()).toBe('needs-update');
+    expect(localRunnerBridge()).toBeNull();
 
-    vi.stubGlobal('window', { cairnDesktop: { antigravity: { signIn } } });
-    expect(antigravityCapabilityState()).toBe('allowed');
-    expect(antigravityBridge()?.signIn).toBe(signIn);
+    vi.stubGlobal('window', { cairnDesktop: { localRunner: { reconnect } } });
+    expect(localRunnerCapabilityState()).toBe('allowed');
+    expect(localRunnerBridge()?.reconnect).toBe(reconnect);
   });
 
   it('prompts Update Cairn when shell descriptor bridgeVersion is below floor (E11)', () => {
-    const signIn = vi.fn();
     const descriptor = {
       ...createDesktopShellDescriptor({ shellVersion: '0.1.720', localMode: true, isMac: true }),
       bridgeVersion: MIN_SUPPORTED_BRIDGE_VERSION - 1,
@@ -117,33 +107,32 @@ describe('desktop shell descriptor & capability negotiation', () => {
     vi.stubGlobal('window', {
       cairnDesktop: {
         shell: descriptor,
-        antigravity: { signIn },
         localRunner: { reconnect: vi.fn() },
       },
     });
-    expect(antigravityCapabilityState()).toBe('needs-update');
     expect(localRunnerCapabilityState()).toBe('needs-update');
-    expect(antigravityBridge()).toBeNull();
+    expect(localRunnerBridge()).toBeNull();
   });
 
-  it('keeps own-computer permissions available in remote mode while Devin stays local-only, without false Update Cairn', () => {
-    const descriptor = createDesktopShellDescriptor({
-      shellVersion: '0.1.730',
-      localMode: false,
-      isMac: true,
-    });
+  it('keeps own-computer permissions available in remote mode on a Mac and hides them off a Mac, without false Update Cairn', () => {
+    const ownComputer = { permissions: vi.fn(), guide: vi.fn() };
     vi.stubGlobal('window', {
       cairnDesktop: {
-        shell: descriptor,
-        antigravity: { signIn: vi.fn() },
-        devin: { login: vi.fn(), status: vi.fn(), import: vi.fn(), cancelLogin: vi.fn() },
-        ownComputer: { permissions: vi.fn(), guide: vi.fn() },
+        shell: createDesktopShellDescriptor({ shellVersion: '0.1.730', localMode: false, isMac: true }),
+        ownComputer,
       },
     });
-    expect(antigravityCapabilityState()).toBe('allowed');
-    expect(devinCapabilityState()).toBe('hidden');
     expect(ownComputerCapabilityState()).toBe('allowed');
     expect(desktopCapabilityState('hostSwitch', true)).toBe('allowed');
+
+    vi.stubGlobal('window', {
+      cairnDesktop: {
+        shell: createDesktopShellDescriptor({ shellVersion: '0.1.730', localMode: false, isMac: false }),
+        ownComputer,
+      },
+    });
+    expect(ownComputerCapabilityState()).toBe('hidden');
+    expect(ownComputerBridge()).toBeUndefined();
   });
 
   it('offers local provider import when the desktop is connected to a remote server', () => {
@@ -158,29 +147,17 @@ describe('desktop shell descriptor & capability negotiation', () => {
   });
 
   it('returns each bridge when shell descriptor allows it', () => {
-    const ag = {
-      status: vi.fn(),
-      import: vi.fn(),
-      signIn: vi.fn(),
-      cancelLogin: vi.fn(),
-      onLoginProgress: vi.fn(),
-    };
-    const devin = { status: vi.fn(), import: vi.fn(), login: vi.fn(), cancelLogin: vi.fn() };
     const localProviders = { scan: vi.fn(), import: vi.fn() };
     const localRunner = { reconnect: vi.fn() };
     const ownComputer = { guide: vi.fn(), permissions: vi.fn() };
     vi.stubGlobal('window', {
       cairnDesktop: {
         shell: createDesktopShellDescriptor({ shellVersion: '0.1.730', localMode: true, isMac: true }),
-        antigravity: ag,
-        devin,
         localProviders,
         localRunner,
         ownComputer,
       },
     });
-    expect(antigravityBridge()).toBe(ag);
-    expect(devinBridge()).toBe(devin);
     expect(localProviderBridge()).toBe(localProviders);
     expect(localRunnerBridge()).toBe(localRunner);
     expect(ownComputerBridge()).toBe(ownComputer);
@@ -246,15 +223,15 @@ describe('desktopUpdateSkewView and i18n cleanup', () => {
   });
 
   it('coexists with fullscreen hooks on cairnDesktop.shell', () => {
-    const signIn = vi.fn();
+    const localRunner = { reconnect: vi.fn() };
     vi.stubGlobal('window', {
       cairnDesktop: {
         shell: { isFullScreen: vi.fn(), onFullScreenChange: vi.fn() },
-        antigravity: { signIn },
+        localRunner,
       },
     });
     expect(desktopShellDescriptor()).toBeNull();
-    expect(antigravityCapabilityState()).toBe('allowed');
+    expect(localRunnerCapabilityState()).toBe('allowed');
 
     const descriptor = createDesktopShellDescriptor({
       shellVersion: '0.1.735',
@@ -268,10 +245,10 @@ describe('desktopUpdateSkewView and i18n cleanup', () => {
           isFullScreen: vi.fn(),
           onFullScreenChange: vi.fn(),
         },
-        antigravity: { signIn },
+        localRunner,
       },
     });
     expect(desktopShellDescriptor()).toEqual(descriptor);
-    expect(antigravityCapabilityState()).toBe('allowed');
+    expect(localRunnerCapabilityState()).toBe('allowed');
   });
 });

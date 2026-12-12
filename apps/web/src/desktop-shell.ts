@@ -1,8 +1,4 @@
 import {
-  type AntigravityLocalStatus,
-  type AntigravityLoginOutcome,
-  type AntigravityLoginPhase,
-  type AntigravitySignInOutcome,
   DESKTOP_SHELL_USER_AGENT,
   DESKTOP_TRAY_PATH,
   type DesktopActivity,
@@ -14,13 +10,10 @@ import {
   type DesktopRollbackNotice,
   type DesktopShellCapabilities,
   type DesktopShellDescriptor,
-  type DesktopSubscriptionInput,
   type DesktopTrayOpen,
   type DesktopTrayState,
   type DesktopUpdateInstallResult,
   type DesktopUpdateState,
-  type DevinLocalStatus,
-  type DevinLoginOutcome,
   type HostPermissions,
   type KeepAwakeMode,
   MIN_SUPPORTED_BRIDGE_VERSION,
@@ -220,8 +213,6 @@ interface CairnDesktopWindow extends Window {
     notify?: DesktopNotifyBridge;
     presence?: DesktopPresenceBridge;
     update?: DesktopUpdateBridge;
-    antigravity?: AntigravityBridge;
-    devin?: DevinBridge;
     localProviders?: LocalProviderBridge;
     localRunner?: LocalRunnerBridge;
     ownComputer?: OwnComputerBridge;
@@ -292,50 +283,6 @@ export interface DesktopUpdateBridge {
 export function desktopUpdates(): DesktopUpdateBridge | null {
   if (typeof window === 'undefined') return null;
   return (window as CairnDesktopWindow).cairnDesktop?.update ?? null;
-}
-
-export interface AntigravityBridge {
-  status: () => Promise<AntigravityLocalStatus>;
-  import: (input: DesktopSubscriptionInput) => Promise<AntigravityLoginOutcome>;
-  signIn: () => Promise<AntigravitySignInOutcome>;
-  cancelLogin: () => Promise<void>;
-  onLoginProgress?: (listener: (phase: AntigravityLoginPhase) => void) => () => void;
-}
-
-export function antigravityCapabilityState(minBridgeVersion?: number): DesktopCapabilityState {
-  const bridge =
-    typeof window === 'undefined'
-      ? undefined
-      : (window as CairnDesktopWindow).cairnDesktop?.antigravity;
-  return desktopCapabilityState('antigravitySignIn', typeof bridge?.signIn === 'function', {
-    minBridgeVersion,
-  });
-}
-
-export function antigravityBridge(): AntigravityBridge | null {
-  if (antigravityCapabilityState() !== 'allowed') return null;
-  return (window as CairnDesktopWindow).cairnDesktop?.antigravity ?? null;
-}
-
-export interface DevinBridge {
-  status: () => Promise<DevinLocalStatus>;
-  import: (input: DesktopSubscriptionInput) => Promise<DevinLoginOutcome>;
-  login: (input: DesktopSubscriptionInput) => Promise<DevinLoginOutcome>;
-  cancelLogin: () => Promise<void>;
-}
-
-export function devinCapabilityState(minBridgeVersion?: number): DesktopCapabilityState {
-  const bridge =
-    typeof window === 'undefined' ? undefined : (window as CairnDesktopWindow).cairnDesktop?.devin;
-  return desktopCapabilityState('devinSignIn', typeof bridge?.login === 'function', {
-    localOnly: true,
-    minBridgeVersion,
-  });
-}
-
-export function devinBridge(): DevinBridge | null {
-  if (devinCapabilityState() !== 'allowed') return null;
-  return (window as CairnDesktopWindow).cairnDesktop?.devin ?? null;
 }
 
 export interface LocalProviderBridge {

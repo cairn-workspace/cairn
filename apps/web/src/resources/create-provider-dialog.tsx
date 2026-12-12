@@ -1,4 +1,5 @@
 import {
+  type AccountVendor,
   OAUTH_FAMILIES,
   PROVIDER_CODEX_PRESET,
   PROVIDER_OAUTH_PRESET_IDS,
@@ -78,9 +79,6 @@ const API_OPTIONS: readonly { value: ProviderApi; label: string }[] = [
 ];
 
 const PRESET_LABELS = PROVIDER_PRESET_LABELS;
-
-const matchesQuery = (label: string, query: string) =>
-  query.trim() === '' || label.includes(query.trim().toLowerCase());
 
 const BASE_URL_PLACEHOLDER = /\{[A-Za-z_]+\}/;
 
@@ -209,11 +207,10 @@ interface CreateProviderDialogProps {
   oauthSignIn: boolean;
   connectPending?: boolean;
   connectError?: string | null;
-  onPickClaudeSubscription?: () => void;
-  onPickDevinSubscription?: () => void;
-  onPickAntigravitySubscription?: () => void;
   onXaiSignIn?: () => void;
   onCodexSignIn?: () => void;
+  /** Signs a subscription account in on a runner (the accounts login dialog). */
+  onPickAccount?: (vendor: AccountVendor) => void;
   signIn?: SignInParts | null;
   probeModels?: (body: ProbeProviderModelsRequest) => Promise<ProbeProviderModelsResult>;
 }
@@ -231,11 +228,9 @@ export function CreateProviderDialog({
   oauthSignIn,
   connectPending,
   connectError,
-  onPickClaudeSubscription,
-  onPickDevinSubscription,
-  onPickAntigravitySubscription,
   onXaiSignIn,
   onCodexSignIn,
+  onPickAccount,
   signIn = null,
   probeModels,
 }: CreateProviderDialogProps) {
@@ -293,6 +288,16 @@ export function CreateProviderDialog({
   const q = query.trim().toLowerCase();
   const shownLabel = (row: (typeof PRESET_ROWS)[number]) =>
     row.group === 'subscription' ? t(row.label) : row.label;
+  const accountTiles =
+    onPickAccount === undefined
+      ? []
+      : (
+          [
+            ['claude', t('Claude 订阅'), ClaudeMark],
+            ['devin', t('Devin 订阅'), DevinMark],
+            ['antigravity', t('Antigravity 订阅'), AntigravityMark],
+          ] as const
+        ).filter(([, tileLabel]) => q === '' || tileLabel.toLowerCase().includes(q));
   const foundRows = (found?.rows ?? []).filter(
     (row) => q === '' || row.label.toLowerCase().includes(q) || row.providerId.includes(q),
   );
@@ -525,61 +530,25 @@ export function CreateProviderDialog({
           )}
           {PROVIDER_PICKER_SECTIONS.map((section) => {
             const sectionRows = rows.filter((row) => pickerSectionForGroup(row.group) === section);
-            const claudeRow =
-              section === 'subscription' &&
-              onPickClaudeSubscription !== undefined &&
-              matchesQuery(t('Claude 订阅').toLowerCase(), query);
-            const devinRow =
-              section === 'subscription' &&
-              onPickDevinSubscription !== undefined &&
-              matchesQuery(t('Devin 订阅').toLowerCase(), query);
-            const antigravityRow =
-              section === 'subscription' &&
-              onPickAntigravitySubscription !== undefined &&
-              matchesQuery(t('Antigravity 订阅').toLowerCase(), query);
-            if (sectionRows.length === 0 && !claudeRow && !devinRow && !antigravityRow) return null;
+            const tiles = section === 'subscription' ? accountTiles : [];
+            if (sectionRows.length === 0 && tiles.length === 0) return null;
             return (
               <fieldset key={section} className={PICKER_GROUP_CLS}>
                 <GroupLegend group={section} inline={inline} />
-                {claudeRow && (
+                {tiles.map(([vendor, tileLabel, Mark]) => (
                   <Button
+                    key={vendor}
                     variant="ghost"
-                    data-preset-id="claude-subscription"
+                    data-preset-id={`${vendor}-subscription`}
                     className={PICKER_ROW_CLS}
-                    onClick={onPickClaudeSubscription}
+                    onClick={() => onPickAccount?.(vendor)}
                   >
                     <span aria-hidden className={PICKER_TILE_CLS}>
-                      <ClaudeMark width={16} height={16} />
+                      <Mark width={16} height={16} />
                     </span>
-                    <span className="min-w-0 truncate">{t('Claude 订阅')}</span>
+                    <span className="min-w-0 truncate">{tileLabel}</span>
                   </Button>
-                )}
-                {devinRow && (
-                  <Button
-                    variant="ghost"
-                    data-preset-id="devin-subscription"
-                    className={PICKER_ROW_CLS}
-                    onClick={onPickDevinSubscription}
-                  >
-                    <span aria-hidden className={PICKER_TILE_CLS}>
-                      <DevinMark width={16} height={16} />
-                    </span>
-                    <span className="min-w-0 truncate">{t('Devin 订阅')}</span>
-                  </Button>
-                )}
-                {antigravityRow && (
-                  <Button
-                    variant="ghost"
-                    data-preset-id="antigravity-subscription"
-                    className={PICKER_ROW_CLS}
-                    onClick={onPickAntigravitySubscription}
-                  >
-                    <span aria-hidden className={PICKER_TILE_CLS}>
-                      <AntigravityMark width={16} height={16} />
-                    </span>
-                    <span className="min-w-0 truncate">{t('Antigravity 订阅')}</span>
-                  </Button>
-                )}
+                ))}
                 {sectionRows.map((row) => renderPresetRow(row))}
               </fieldset>
             );

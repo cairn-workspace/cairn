@@ -1,5 +1,4 @@
 import { expect, type Page, test } from '@playwright/test';
-import type { ClaudeSubscriptionListEntry } from '@cairn/shared';
 
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -28,9 +27,6 @@ const PANES = [
 const ROUTING_PAGE_OK: Record<string, unknown> = {
   'model-routing': { connections: [] },
   providers: { providers: [] },
-  'claude-subscriptions': [],
-  'devin-subscriptions': [],
-  'antigravity-subscriptions': [],
 };
 
 async function stub(page: Page, endpoint: string, state: { fail: boolean; ok: unknown }) {
@@ -91,92 +87,6 @@ test('machines: a slow list fetch shows a skeleton, not the empty state', async 
   await expect(settings.getByTestId('query-loading')).toBeVisible();
   await expect(settings.getByTestId('resource-empty')).toHaveCount(0);
   await expect(settings.getByTestId('resource-empty')).toBeVisible();
-});
-
-test('providers: a failed Claude subscriptions fetch still lists the API providers', async ({
-  page,
-}) => {
-  const state = { fail: true, ok: [] as unknown };
-  await stub(page, 'claude-subscriptions', state);
-  await page.route('**/api/teams/team-1/providers', (route) =>
-    route.fulfill({
-      json: {
-        providers: [
-          {
-            id: 'p-codex',
-            kind: 'preset',
-            providerId: 'openai-codex',
-            label: 'Codex main',
-            baseUrl: 'https://example.invalid',
-            api: 'openai-responses',
-            models: [],
-            createdAt: 0,
-          },
-        ],
-      },
-    }),
-  );
-  await page.route('**/api/teams/team-1/model-sources', (route) =>
-    route.fulfill({ json: { sources: [] } }),
-  );
-  await page.goto('/app/settings/routing');
-  const settings = page.getByRole('dialog', { name: '设置' });
-  await expect(settings.getByTestId('provider-instance')).toContainText('Codex main');
-  await expect(settings.getByTestId('provider-instance').getByTestId('provider-subtitle')).toHaveCount(0);
-  await expect(settings.getByTestId('provider-editor')).toContainText('订阅');
-  await expect(settings.getByTestId('providers-partial-error')).toContainText('订阅账户未能加载');
-  state.fail = false;
-  await settings.getByTestId('providers-partial-error').getByRole('button', { name: '重试' }).click();
-  await expect(settings.getByTestId('providers-partial-error')).toHaveCount(0);
-});
-
-test('providers: a failed API providers fetch next to a loaded subscription still shows an error and retries', async ({
-  page,
-}) => {
-  const state = { fail: true, ok: { providers: [] } as unknown };
-  await stub(page, 'providers', state);
-  await page.route('**/api/teams/team-1/claude-subscriptions', (route) =>
-    route.fulfill({
-      json: [
-        {
-          id: 's1',
-          kind: 'claude-subscription',
-          label: 'Fresh',
-          expiresAt: null,
-          createdAt: 0,
-        } satisfies ClaudeSubscriptionListEntry,
-      ],
-    }),
-  );
-  await page.route('**/api/teams/team-1/model-sources', (route) =>
-    route.fulfill({ json: { sources: [] } }),
-  );
-  await page.goto('/app/settings/routing');
-  const settings = page.getByRole('dialog', { name: '设置' });
-  await expect(settings.getByTestId('provider-instance')).toContainText('Fresh');
-  await expect(settings.getByTestId('providers-partial-error')).toContainText('服务商未能加载');
-  state.fail = false;
-  await settings.getByTestId('providers-partial-error').getByRole('button', { name: '重试' }).click();
-  await expect(settings.getByTestId('providers-partial-error')).toHaveCount(0);
-});
-
-test('providers: a team whose only data is a failed subscriptions fetch sees an error, not the empty state', async ({
-  page,
-}) => {
-  const state = { fail: true, ok: [] as unknown };
-  await stub(page, 'claude-subscriptions', state);
-  await page.route('**/api/teams/team-1/providers', (route) =>
-    route.fulfill({ json: { providers: [] } }),
-  );
-  await page.route('**/api/teams/team-1/model-sources', (route) =>
-    route.fulfill({ json: { sources: [] } }),
-  );
-  await page.goto('/app/settings/routing');
-  const settings = page.getByRole('dialog', { name: '设置' });
-  await expect(
-    settings.getByTestId('query-error').filter({ hasText: '服务商未能加载' }),
-  ).toBeVisible();
-  await expect(settings.getByTestId('providers-empty')).toHaveCount(0);
 });
 
 for (const width of [768, 1024]) {

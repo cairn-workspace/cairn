@@ -1,10 +1,24 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import type { ClaudeSubscriptionListEntry } from '@cairn/shared';
+import type { ProviderRecord } from '@cairn/shared';
 import { mockLive } from './chief-home-mock';
 
 test.use({ viewport: { width: 800, height: 500 } });
 
 const CAP = 500 - 48;
+
+const UPSTREAM_PATH = '/api/teams/t1/providers/prov-relay/upstream-models';
+const PROVIDER_PAGE = '/app/resources/providers?item=provider:prov-relay';
+
+function upstreamProvider(models: ProviderRecord['models'] = []): ProviderRecord {
+  return {
+    id: 'prov-relay', label: 'Relay', kind: 'custom', providerId: 'relay-fixture',
+    baseUrl: 'https://models.example.test/v1', api: 'openai-completions', authHeader: false,
+    compat: {}, models, createdBy: 'fixture-owner', createdAt: 0, updatedAt: 0,
+  };
+}
+
+const openUpstream = (page: Page) =>
+  page.getByTestId('provider-editor').getByRole('button', { name: '从上游选择' });
 
 async function expectShellCapped(dialog: Locator) {
   const box = await dialog.boundingBox();
@@ -64,29 +78,21 @@ test('C23: a retry that makes the dialog body scroll keeps both row edges and th
     const id = `claude-sonnet-preview-${index + 1}`;
     return { id, name: id };
   });
-  const subscription: ClaudeSubscriptionListEntry = {
-    id: 'subscription-1',
-    kind: 'claude-subscription',
-    label: 'Personal Claude',
-    expiresAt: Date.now() + 300 * 24 * 60 * 60 * 1000,
-    createdAt: Date.now(),
-    models: null,
-  };
+  const provider = upstreamProvider();
   let calls = 0;
   const retry = Promise.withResolvers<void>();
   await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
-    if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [] });
-    if (path === '/api/teams/t1/claude-subscriptions') return json([subscription]);
-    if (path !== '/api/teams/t1/claude-subscriptions/subscription-1/upstream-models') return;
+    if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [provider] });
+    if (path !== UPSTREAM_PATH) return;
     if (++calls === 1) {
       return json({ status: 'fallback', failure: 'auth', httpStatus: 401, models: [model] });
     }
     return retry.promise.then(() => json({ status: 'ok', models: [model, ...extra] }));
   });
-  await page.goto('/app/resources/providers');
+  await page.goto(PROVIDER_PAGE);
   await page.addStyleTag({ content: '[data-testid="dialog-body"]::-webkit-scrollbar { width: 24px; }' });
-  await page.getByTestId('subscription-detail').getByTestId('subscription-pick-upstream').click();
+  await openUpstream(page).click();
   const dialog = page.getByRole('dialog', { name: '从上游选择模型' });
   const body = dialog.getByTestId('dialog-body');
   const rows = body.getByTestId('upstream-model');
@@ -133,28 +139,20 @@ for (const anchor of ['visible row', 'pressed row with the manual field visible'
       id: `claude-extra-${index + 1}`,
       name: `Claude Extra ${index + 1}`,
     }));
-    const subscription: ClaudeSubscriptionListEntry = {
-      id: 'subscription-1',
-      kind: 'claude-subscription',
-      label: 'Personal Claude',
-      expiresAt: Date.now() + 300 * 24 * 60 * 60 * 1000,
-      createdAt: Date.now(),
-      models: null,
-    };
+    const provider = upstreamProvider();
     let calls = 0;
     const retry = Promise.withResolvers<void>();
     await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
       if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
-      if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [] });
-      if (path === '/api/teams/t1/claude-subscriptions') return json([subscription]);
-      if (path !== '/api/teams/t1/claude-subscriptions/subscription-1/upstream-models') return;
+      if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [provider] });
+      if (path !== UPSTREAM_PATH) return;
       if (++calls === 1) {
         return json({ status: 'fallback', failure: 'auth', httpStatus: 401, models });
       }
       return retry.promise.then(() => json({ status: 'ok', models: [...models, ...extra] }));
     });
-    await page.goto('/app/resources/providers');
-    await page.getByTestId('subscription-detail').getByTestId('subscription-pick-upstream').click();
+    await page.goto(PROVIDER_PAGE);
+    await openUpstream(page).click();
     const dialog = page.getByRole('dialog', { name: '从上游选择模型' });
     const body = dialog.getByTestId('dialog-body');
     const rows = body.getByTestId('upstream-model');
@@ -209,28 +207,20 @@ test('C23: retry does not anchor to a focused manual field when new models appen
     id: `claude-extra-${index + 1}`,
     name: `Claude Extra ${index + 1}`,
   }));
-  const subscription: ClaudeSubscriptionListEntry = {
-    id: 'subscription-1',
-    kind: 'claude-subscription',
-    label: 'Personal Claude',
-    expiresAt: Date.now() + 300 * 24 * 60 * 60 * 1000,
-    createdAt: Date.now(),
-    models: null,
-  };
+  const provider = upstreamProvider();
   let calls = 0;
   const retry = Promise.withResolvers<void>();
   await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
-    if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [] });
-    if (path === '/api/teams/t1/claude-subscriptions') return json([subscription]);
-    if (path !== '/api/teams/t1/claude-subscriptions/subscription-1/upstream-models') return;
+    if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [provider] });
+    if (path !== UPSTREAM_PATH) return;
     if (++calls === 1) {
       return json({ status: 'fallback', failure: 'auth', httpStatus: 401, models });
     }
     return retry.promise.then(() => json({ status: 'ok', models: [...models, ...extra] }));
   });
-  await page.goto('/app/resources/providers');
-  await page.getByTestId('subscription-detail').getByTestId('subscription-pick-upstream').click();
+  await page.goto(PROVIDER_PAGE);
+  await openUpstream(page).click();
   const dialog = page.getByRole('dialog', { name: '从上游选择模型' });
   const body = dialog.getByTestId('dialog-body');
   const rows = body.getByTestId('upstream-model');
@@ -266,26 +256,18 @@ for (const opening of ['mouse', 'keyboard'] as const) {
         { id: 'claude-opus', name: 'Claude Opus' },
         { id: 'claude-haiku', name: 'Claude Haiku' },
       ];
-      const subscription: ClaudeSubscriptionListEntry = {
-        id: 'subscription-1',
-        kind: 'claude-subscription',
-        label: 'Personal Claude',
-        expiresAt: null,
-        createdAt: 0,
-        models: [],
-      };
+      const provider = upstreamProvider();
       const requested = Promise.withResolvers<void>();
       const response = Promise.withResolvers<void>();
       await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
         if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
-        if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [] });
-        if (path === '/api/teams/t1/claude-subscriptions') return json([subscription]);
-        if (path !== '/api/teams/t1/claude-subscriptions/subscription-1/upstream-models') return;
+        if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [provider] });
+        if (path !== UPSTREAM_PATH) return;
         requested.resolve();
         return response.promise.then(() => json({ status: 'ok', models }));
       });
-      await page.goto('/app/resources/providers');
-      const trigger = page.getByTestId('subscription-detail').getByTestId('subscription-pick-upstream');
+      await page.goto(PROVIDER_PAGE);
+      const trigger = openUpstream(page);
       if (opening === 'mouse') {
         await trigger.click();
       } else {
@@ -334,27 +316,19 @@ for (const opening of ['mouse', 'keyboard'] as const) {
 async function openNarrowUpstreamPicker(
   page: Page,
   models: Promise<{ id: string; name: string }[]>,
-  selected: ClaudeSubscriptionListEntry['models'] = [],
+  selected: ProviderRecord['models'] = [],
 ) {
   await page.setViewportSize({ width: 568, height: 320 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  const subscription: ClaudeSubscriptionListEntry = {
-    id: 'subscription-1',
-    kind: 'claude-subscription',
-    label: 'Personal Claude',
-    expiresAt: null,
-    createdAt: 0,
-    models: selected,
-  };
+  const provider = upstreamProvider(selected);
   await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
-    if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [] });
-    if (path === '/api/teams/t1/claude-subscriptions') return json([subscription]);
-    if (path !== '/api/teams/t1/claude-subscriptions/subscription-1/upstream-models') return;
+    if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [provider] });
+    if (path !== UPSTREAM_PATH) return;
     return models.then((result) => json({ status: 'ok', models: result }));
   });
-  await page.goto('/app/resources/providers');
-  await page.getByTestId('subscription-detail').getByTestId('subscription-pick-upstream').click();
+  await page.goto(PROVIDER_PAGE);
+  await openUpstream(page).click();
   return page.getByRole('dialog', { name: '从上游选择模型' }).getByTestId('dialog-body');
 }
 

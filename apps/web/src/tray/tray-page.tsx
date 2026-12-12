@@ -25,11 +25,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import {
-  useAntigravitySubscriptions,
-  useRefreshAntigravityQuota,
-} from '../api/antigravity-subscriptions.js';
-import { useClaudeSubscriptions, useRefreshClaudeQuota } from '../api/claude-subscriptions.js';
 import { useChiefThreads, useMachines, useTasks } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useDailyUsage } from '../api/usage-daily.js';
@@ -73,10 +68,6 @@ function useTrayData(onOpened: (refresh: () => void) => () => void): {
   const tasksQ = useTasks(teamId, live);
   const machinesQ = useMachines(teamId, live);
   const usageQ = useDailyUsage(teamId, 1, TIME_ZONE, live);
-  const subscriptionsQ = useClaudeSubscriptions(teamId, live);
-  const refreshQuota = useRefreshClaudeQuota(teamId).mutate;
-  const antigravitySubscriptionsQ = useAntigravitySubscriptions(teamId, live);
-  const refreshAntigravityQuota = useRefreshAntigravityQuota(teamId).mutate;
   const threadsQ = useChiefThreads(teamId, live);
 
   useEffect(() => {
@@ -84,26 +75,9 @@ function useTrayData(onOpened: (refresh: () => void) => () => void): {
       setNow(Date.now());
       void client.invalidateQueries({ queryKey: ['machines', teamId] });
       void client.invalidateQueries({ queryKey: ['usage-daily', teamId] });
-      if (live && teamId !== undefined && document.visibilityState === 'visible') {
-        refreshQuota();
-        refreshAntigravityQuota();
-      }
     }, TRAY_REFRESH_MS);
     return () => window.clearInterval(timer);
-  }, [client, live, teamId, refreshQuota, refreshAntigravityQuota]);
-
-  useEffect(() => {
-    if (!live || teamId === undefined) return;
-    const onShow = () => {
-      if (document.visibilityState === 'visible') {
-        refreshQuota();
-        refreshAntigravityQuota();
-      }
-    };
-    onShow();
-    document.addEventListener('visibilitychange', onShow);
-    return () => document.removeEventListener('visibilitychange', onShow);
-  }, [live, teamId, refreshQuota, refreshAntigravityQuota]);
+  }, [client, teamId]);
 
   useEffect(
     () =>
@@ -112,22 +86,15 @@ function useTrayData(onOpened: (refresh: () => void) => () => void): {
         void client.invalidateQueries({ queryKey: ['tasks', teamId] });
         void client.invalidateQueries({ queryKey: ['machines', teamId] });
         void client.invalidateQueries({ queryKey: ['usage-daily', teamId] });
-        if (live && teamId !== undefined) {
-          refreshQuota();
-          refreshAntigravityQuota();
-        }
       }),
-    [onOpened, client, live, teamId, refreshQuota, refreshAntigravityQuota],
+    [onOpened, client, teamId],
   );
 
   const groups = useMemo(
     () => trayGroups(tasksFromQuery(tasksQ.data), machinesQ.data, now),
     [tasksQ.data, machinesQ.data, now],
   );
-  const usage = useMemo(
-    () => trayUsage(usageQ.data, subscriptionsQ.data, now, antigravitySubscriptionsQ.data),
-    [usageQ.data, subscriptionsQ.data, now, antigravitySubscriptionsQ.data],
-  );
+  const usage = useMemo(() => trayUsage(usageQ.data), [usageQ.data]);
   return {
     groups,
     usage,
@@ -339,7 +306,6 @@ export function TrayPage() {
               keepLabel
               glyph={<ChartColumn className="size-4" aria-hidden="true" />}
               label={t('今天用了 {tokens} tokens', { tokens: usage.tokens })}
-              hint={usage.quota === null ? undefined : say(usage.quota)}
               onClick={() => open({ kind: 'path', path: USAGE_PATH })}
             />
           </div>

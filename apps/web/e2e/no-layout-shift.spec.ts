@@ -261,7 +261,7 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
     );
   });
 
-  test('settings routing: subscription verify, provider test-all and rule save failure never shift rows below', async ({
+  test('settings routing: provider test-all and rule save failure never shift rows below', async ({
     page,
   }) => {
     const providerRecord = {
@@ -279,18 +279,7 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
       updatedAt: 1,
       configurationFingerprint: 'a'.repeat(32),
     };
-    const subRecord = {
-      id: 's1',
-      kind: 'claude-subscription',
-      label: 'Claude subscription',
-      expiresAt: null,
-      createdAt: Date.now() - 3_600_000,
-      windows: [{ name: 'five_hour', utilization: 0.38, resetsAt: Date.now() + 3_600_000, observedAt: Date.now() }],
-      lastUsedAt: Date.now() - 120_000,
-      stepsLast24h: 7,
-    };
     await mockLive(page, { threads: [], messages: [] }, (path, route, json) => {
-      if (path === '/api/teams/t1/claude-subscriptions') return json([subRecord]);
       if (path === '/api/teams/t1/providers') {
         return json({ presets: [], providers: [providerRecord], canTestConnection: true });
       }
@@ -306,9 +295,6 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
             },
           ],
         });
-      }
-      if (path === '/api/teams/t1/claude-subscriptions/s1/verify') {
-        return delay(650).then(() => json({ ok: false, reason: 'timeout' }));
       }
       if (path === '/api/teams/t1/providers/prov-relay/test') {
         return delay(650).then(() =>
@@ -330,15 +316,6 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
     });
 
     await page.goto('/app/settings/routing');
-    const subModels = page.getByTestId('subscription-models');
-    await expect(subModels).toBeVisible();
-
-    await expectNoLayoutShift(page, subModels, 'routing subscription verify loading -> failed popover', async () => {
-      await page.getByTestId('subscription-verify').click();
-      await expect(page.getByTestId('subscription-verify-feedback')).toHaveAttribute('data-phase', 'failed');
-    });
-    await page.keyboard.press('Escape');
-
     await page.getByTestId('provider-instance').filter({ hasText: 'Relay connection' }).click();
     const editor = page.getByTestId('provider-editor');
     await expect(editor.getByTestId('provider-test-all')).toBeVisible();

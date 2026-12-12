@@ -171,7 +171,6 @@ export function streamEventQueryEffect(
     case 'machine_presence':
       return id === event.teamId &&
         (kind === 'machines' ||
-          kind === 'antigravity-subscriptions' ||
           kind === 'model-sources' ||
           kind === 'computers' ||
           kind === 'model-routing' ||

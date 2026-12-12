@@ -16,7 +16,6 @@ import type {
 } from '@cairn/shared';
 import type { QueryClient } from '@tanstack/react-query';
 import { BOOTSTRAP_QUERY_KEY } from './bootstrap-key.js';
-import { cliSubscriptionQueryKey } from './cli-subscriptions.js';
 import { FREQUENT_MODELS_KEY } from './frequent-models.js';
 import {
   INSTANCE_QUERY_KEY,
@@ -51,9 +50,6 @@ export interface BootstrapPayload {
   routingSettings: TeamRoutingSettings;
   topModels: TopModelsEnvelope;
   skills: SkillRecord[];
-  claudeSubscriptions: unknown[];
-  devinSubscriptions: unknown[];
-  antigravitySubscriptions: unknown[];
   prs: PrPanelRow[];
   notifications: NotificationsResponse;
   imPairingRequests: ImPairingRequestRecord[];
@@ -110,13 +106,6 @@ export function hydrateBootstrapCache(
   qc.setQueryData([ROUTING_SETTINGS_KEY, teamId], payload.routingSettings, opts);
   qc.setQueryData([FREQUENT_MODELS_KEY, teamId], payload.topModels, opts);
   qc.setQueryData(['skills', teamId], payload.skills, opts);
-  qc.setQueryData(cliSubscriptionQueryKey('claude', teamId), payload.claudeSubscriptions, opts);
-  qc.setQueryData(cliSubscriptionQueryKey('devin', teamId), payload.devinSubscriptions, opts);
-  qc.setQueryData(
-    cliSubscriptionQueryKey('antigravity', teamId),
-    payload.antigravitySubscriptions,
-    opts,
-  );
   qc.setQueryData(['prs', teamId, null], payload.prs, opts);
   qc.setQueryData(['notifications', teamId], payload.notifications, opts);
   qc.setQueryData(['imPairingRequests', teamId], { requests: payload.imPairingRequests }, opts);

@@ -251,7 +251,7 @@ test('without a provider, step 1 lists the providers on the page, and Claude Pro
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page).toHaveURL(/\/app(\?|$)/);
   await picker.locator('[data-preset-id="claude-subscription"]').click();
-  await expect(page.getByRole('dialog', { name: '添加 Claude 订阅' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: '添加 Claude 账号' })).toBeVisible();
 });
 
 test('the provider list starts below the language switch', async ({ page }) => {

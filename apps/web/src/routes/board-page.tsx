@@ -12,14 +12,8 @@ import {
 } from '../api/hooks.js';
 import { mapMachines, toDisplayTodo } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
-import {
-  AntigravityLoginBanner,
-  useAntigravityLoginWarnings,
-} from '../board/antigravity-login-banner.js';
 import { AppSidebar } from '../board/app-sidebar.js';
 import type { ArchivedProjectState } from '../board/archived-project-bar.js';
-import { ClaudeLoginBanner, useClaudeLoginWarnings } from '../board/claude-login-banner.js';
-import { DevinLoginBanner, useDevinLoginWarnings } from '../board/devin-login-banner.js';
 import { holdFirstRunFrame, setupShown } from '../board/first-run-checklist-model.js';
 import {
   FirstRunFrame,
@@ -167,25 +161,10 @@ export function BoardPage() {
       ),
     [projectsQ.data],
   );
+  // Work that cannot run waits above the composer (C32).
   const quotaInfos = quotaNoticeInfo(todos, archivedProjectIds);
-  const loginWarnings = useClaudeLoginWarnings(now);
-  const devinLoginWarnings = useDevinLoginWarnings(now);
-  const antigravityLoginWarnings = useAntigravityLoginWarnings(now);
   const setup = useFirstRunSetup({ onlyWhenEmpty: true });
   const [setupSkipped, setSetupSkipped] = useState(firstRunSkipped);
-  // Work that cannot run waits above the composer (C32): a sign-in its account needs, then quota.
-  const waitNotices = [
-    ...(loginWarnings.length > 0
-      ? [<ClaudeLoginBanner key="claude" warnings={loginWarnings} />]
-      : []),
-    ...(devinLoginWarnings.length > 0
-      ? [<DevinLoginBanner key="devin" warnings={devinLoginWarnings} />]
-      : []),
-    ...(antigravityLoginWarnings.length > 0
-      ? [<AntigravityLoginBanner key="antigravity" warnings={antigravityLoginWarnings} />]
-      : []),
-    ...(quotaInfos != null ? [<QuotaNotice key="quota" infos={quotaInfos} />] : []),
-  ];
   const homeBanner = notifyBanner.visible ? (
     <NotificationBanner onEnable={notifyBanner.enable} onDismiss={notifyBanner.dismiss} />
   ) : undefined;
@@ -301,7 +280,7 @@ export function BoardPage() {
                 draftProjectId={resolvedProjectId}
                 projectName={resolvedProjectName}
                 banner={homeBanner}
-                waitNotice={waitNotices.length === 0 ? undefined : waitNotices}
+                waitNotice={quotaInfos != null ? <QuotaNotice infos={quotaInfos} /> : undefined}
                 machines={machines}
                 coordinatorMachineId={live ? (chiefQ.data?.agentActor?.machineId ?? null) : null}
                 defaultMachineId={

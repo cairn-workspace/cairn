@@ -380,16 +380,6 @@ test.describe('C35: INP <= 200ms across interactions under 400ms slow network', 
       updatedAt: 1,
       configurationFingerprint: 'a'.repeat(32),
     };
-    const subRecord = {
-      id: 's1',
-      kind: 'claude-subscription',
-      label: 'Claude subscription',
-      expiresAt: null,
-      createdAt: Date.now() - 3_600_000,
-      windows: [{ name: 'five_hour', utilization: 0.38, resetsAt: Date.now() + 3_600_000, observedAt: Date.now() }],
-      lastUsedAt: Date.now() - 120_000,
-      stepsLast24h: 7,
-    };
 
     await mockLive(
       page,
@@ -403,14 +393,10 @@ test.describe('C35: INP <= 200ms across interactions under 400ms slow network', 
         ],
       },
       (path, route, json) => {
-        if (path === '/api/teams/t1/claude-subscriptions') return json([subRecord]);
         if (path === '/api/teams/t1/providers') {
           return json({ presets: [], providers: [providerRecord], canTestConnection: true });
         }
         if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
-        if (path === '/api/teams/t1/claude-subscriptions/s1/verify') {
-          return json({ ok: true, check: { at: Date.now(), ok: true, reason: null, check: 'sign-in', command: 'GET', model: null, durationMs: 120 } });
-        }
         if (path === '/api/teams/t1/providers/prov-relay/test') {
           return json({
             configurationFingerprint: providerRecord.configurationFingerprint,
@@ -464,15 +450,8 @@ test.describe('C35: INP <= 200ms across interactions under 400ms slow network', 
     allSamples.push(...(await assertInpBudget(page, 'Coordinator composer', inpBudget)));
 
     await page.goto('/app/settings/routing');
-    await expect(page.getByTestId('subscription-verify')).toBeVisible();
     await expect(page.getByTestId('provider-instance').filter({ hasText: 'Relay connection' })).toBeVisible();
     await resetInpCounter(page);
-    await page.getByTestId('subscription-verify').click();
-    await expect(
-      page.getByTestId('subscription-verify-feedback'),
-      'C35: verify checking popover must paint within 200ms',
-    ).toHaveAttribute('data-phase', 'checking', { timeout: 200 });
-    await page.keyboard.press('Escape');
     await page.getByTestId('provider-instance').filter({ hasText: 'Relay connection' }).click();
     await page.getByTestId('provider-test-all').click();
     await expect(

@@ -67,7 +67,6 @@ test.each([
   ['Coordinator terminal refreshes other channel settings', { ...step, conversationId: 'chief-a' }, ['chief', TEAM, 'chief-b'], undefined, 'cancel'],
   ['Coordinator claim', { ...step, conversationId: 'chief-a', status: 'claimed' }, ['messages', 'chief-a', 'pages'], undefined, 'cancel'],
   ['Coordinator saved question', { ...message, conversationId: 'chief-a', targetId: 'chief-a' }, ['tasks', TEAM], undefined, 'cancel'],
-  ['machine presence refreshes antigravity subscriptions', { type: 'machine_presence', teamId: TEAM }, ['antigravity-subscriptions', TEAM], undefined, 'cancel'],
   ['machine presence refreshes model sources', { type: 'machine_presence', teamId: TEAM }, ['model-sources', TEAM], undefined, 'cancel'],
   ['reconnect', { type: 'reconnect' }, ['session'], undefined, 'cancel'],
   ['reconcile search', { type: 'reconcile', teamId: TEAM }, ['search', 'release'], undefined, 'cancel'],

@@ -252,15 +252,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Upload the remote Antigravity smoke screenshots
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ag-remote-smoke
-          path: apps/desktop/release/smoke-ag-*.png
-          if-no-files-found: ignore
-          retention-days: 7
-
       - name: Upload the remote update smoke screenshot
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

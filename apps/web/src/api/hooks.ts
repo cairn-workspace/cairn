@@ -600,22 +600,6 @@ export const useModelSources = (teamId: string | undefined, enabled: boolean) =>
   });
 };
 
-export function useUpdateRuntime(teamId: string | undefined) {
-  const qc = useQueryClient();
-  return useMutation({
-    meta: { action: '更新运行时' },
-    mutationFn: (runtime: ManagedUpdateRuntime) =>
-      unwrapRpc(
-        rpcClient.api.teams[':id'].providers.runtimes[':runtime'].update.$post({
-          param: { id: teamId ?? '', runtime },
-        }),
-      ),
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: ['model-sources', teamId] });
-    },
-  });
-}
-
 export function useCheckRuntimeUpdates(teamId: string | undefined) {
   const qc = useQueryClient();
   return useMutation({

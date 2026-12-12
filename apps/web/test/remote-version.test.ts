@@ -174,8 +174,7 @@ describe('remoteUpdatePresentation', () => {
     );
   });
 
-  it('provides singular Version translation key and preserves DraftSync text on immediate flush', async () => {
-    expect(EN['当前版本']).toBe('Version');
+  it('preserves DraftSync text on immediate flush', async () => {
     const store = new Map<string, string>();
     const saves: Array<{ text: string; keepalive?: boolean }> = [];
     const sync = new DraftSync({

@@ -1,37 +1,23 @@
-import type { ModelSourceModel, ProviderRecord } from '@cairn/shared';
+import type { ProviderRecord } from '@cairn/shared';
 import { KeyRound, Layers, Monitor, Server, User } from 'lucide-react';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
-import type { Verification } from '../api/account-verification.js';
-import type { MachineWithProviders, SubscriptionAccount } from '../api/claude-accounts.js';
-import { MachineProvidersCard, useClock } from '../components/accounts/account-parts.js';
+import type { MachineWithProviders } from '../api/claude-accounts.js';
+import { MachineProvidersCard } from '../components/accounts/account-parts.js';
 import { ClaudeMark } from '../components/brand-marks.js';
 import { EmptyState } from '../components/empty-state.js';
 import { type ProviderItem, ProviderPanel } from '../components/providers/provider-panel.js';
 import { QueryBoundary, type QueryLike } from '../components/query-state.js';
 import { SettingsNav } from '../components/settings/settings-nav.js';
 import { SettingsSearch } from '../components/settings/settings-search.js';
-import { ACCOUNT_SUBSCRIPTIONS, PROVIDER_MACHINES } from '../fixtures/accounts.js';
+import { PROVIDER_MACHINES } from '../fixtures/accounts.js';
 import { r7 } from '../fixtures/core.js';
 import { useI18n } from '../i18n/provider.js';
 import { OnlineStatus } from '../resources/parts.js';
 import { TeamProviderEditor } from '../resources/provider-editors.js';
-import { quotaPools } from '../resources/quota-pools.js';
-import {
-  providerRowStatus,
-  SubscriptionDetail,
-  subscriptionStatusView,
-} from '../resources/subscription-detail.js';
-import { QuotaSummary } from '../resources/subscription-quota.js';
 import { Section, Specimen } from './specimen.js';
 
 const NOW = r7(13, 14);
-
-const SPECIMEN_SUBSCRIPTION_MODELS: ModelSourceModel[] = [
-  { id: 'claude-opus-5-5', name: 'claude-opus-5-5', slot: 'default' },
-  { id: 'claude-sonnet-5-5', name: 'claude-sonnet-5-5', slot: 'sonnet' },
-  { id: 'claude-haiku-5-5', name: 'claude-haiku-5-5', slot: 'haiku' },
-];
 
 const settledQuery: QueryLike = {
   isPending: false,
@@ -45,131 +31,6 @@ const QUERY_PHASES = [
   { phase: 'error', query: { ...settledQuery, isError: true } },
   { phase: 'empty', query: settledQuery },
 ] as const;
-
-function fixtureAccount(label: string): SubscriptionAccount {
-  const account = ACCOUNT_SUBSCRIPTIONS.find((candidate) => candidate.label === label);
-  if (account === undefined) throw new Error(`no fixture subscription named ${label}`);
-  return account;
-}
-
-const FRESH_SUBSCRIPTION: SubscriptionAccount = {
-  id: 'fresh',
-  vendor: 'claude',
-  label: 'Spare laptop',
-  expiresAt: null,
-  createdAt: NOW - 60_000,
-  plan: null,
-  state: 'ok',
-  cooldownUntil: null,
-  windows: [],
-  lastUsedAt: null,
-  stepsLast24h: null,
-};
-
-function subscriptionStates(): {
-  account: SubscriptionAccount;
-  verification?: Verification;
-}[] {
-  const personal = fixtureAccount('Personal');
-  const work = fixtureAccount('Work');
-  const legacy = fixtureAccount('Old laptop');
-  return [
-    { account: personal },
-    {
-      account: { ...personal, id: 'verifying', label: 'Verifying' },
-      verification: { phase: 'verifying' },
-    },
-    {
-      account: { ...personal, id: 'network', label: 'After restart' },
-      verification: { phase: 'not-run', cause: 'network' },
-    },
-    { account: work },
-    { account: { ...legacy, state: 'expired' } },
-    { account: FRESH_SUBSCRIPTION },
-  ];
-}
-
-function SubscriptionPanelSpecimen() {
-  const { t } = useI18n();
-  const clock = useClock();
-  const states = subscriptionStates();
-  const [selected, setSelected] = useState('network');
-  const views = states.map(({ account, verification }) => ({
-    account,
-    verification,
-    view: subscriptionStatusView(account, NOW, t, clock),
-  }));
-  const items: ProviderItem[] = [
-    ...views.map(({ account, view }) => {
-      const status = providerRowStatus(view, SPECIMEN_SUBSCRIPTION_MODELS, t);
-      return {
-        id: account.id,
-        name: account.label,
-        Mark: ClaudeMark,
-        ...status,
-        aside:
-          account.windows.length === 0 ? undefined : (
-            <QuotaSummary state={{ kind: 'pools', pools: quotaPools(account.windows) }} now={NOW} />
-          ),
-      };
-    }),
-    {
-      id: 'anthropic',
-      name: 'Anthropic',
-      Mark: ClaudeMark,
-      statusLabel: t('可用'),
-      tone: 'ok',
-      statusGlyph: 'ok',
-    },
-  ];
-  const current = views.find(({ account }) => account.id === selected) ?? views[0];
-  return (
-    <ProviderPanel
-      items={items}
-      selectedId={selected}
-      onSelect={setSelected}
-      header={<h2 className="m-0 text-body font-semibold text-foreground">{t('服务商')}</h2>}
-    >
-      {current !== undefined && (
-        <SubscriptionDetail
-          account={current.account}
-          models={SPECIMEN_SUBSCRIPTION_MODELS}
-          now={NOW}
-          view={current.view}
-          verification={current.verification}
-          actions={{
-            onVerify: () => undefined,
-            onRename: () => undefined,
-            onRemove: () => undefined,
-          }}
-        />
-      )}
-    </ProviderPanel>
-  );
-}
-
-function SubscriptionDetailSpecimen({ state }: { state: 'ok' }) {
-  const { t } = useI18n();
-  const clock = useClock();
-  const account = fixtureAccount('Personal');
-  const view = subscriptionStatusView(account, NOW, t, clock);
-  return (
-    <div data-state={state} className="flex flex-col gap-6">
-      <SubscriptionDetail
-        account={account}
-        models={SPECIMEN_SUBSCRIPTION_MODELS}
-        now={NOW}
-        view={view}
-        verification={undefined}
-        actions={{
-          onVerify: () => undefined,
-          onRename: () => undefined,
-          onRemove: () => undefined,
-        }}
-      />
-    </div>
-  );
-}
 
 const SPECIMEN_PROVIDER: ProviderRecord = {
   kind: 'custom',
@@ -289,30 +150,8 @@ export function AccountsSection() {
     <Section
       id="accounts"
       title="Accounts"
-      lede="Subscriptions sit next to API keys in the Providers list. The row shows the kind, model count and tightest quota window. The detail shows each quota window, usage and account status."
+      lede="The Providers list beside the selected provider's editor, the settings nav, a live list's loading states and the runtimes one machine reports."
     >
-      <Specimen
-        id="subscription-provider-list"
-        title="Subscriptions in the provider list"
-        note="One row per account: kind, model count, status glyph and quota when reported. Select a row for account status, last use and quota resets."
-        stage="sheet"
-        code={`<ProviderPanel items={subscriptionItems} selectedId={id} onSelect={select}><SubscriptionDetail account={account} view={view} /></ProviderPanel>`}
-      >
-        <div className="w-full">
-          <SubscriptionPanelSpecimen />
-        </div>
-      </Specimen>
-      <Specimen
-        id="subscription-detail-quota"
-        title="Subscription detail with quota"
-        note="status, last use and 24 hour steps, then one bar per quota window"
-        stage="sheet"
-        code={`<SubscriptionDetail account={account} now={now} view={view} verifying={false} actions={actions} />`}
-      >
-        <div className="flex w-full max-w-160 flex-col gap-6">
-          <SubscriptionDetailSpecimen state="ok" />
-        </div>
-      </Specimen>
       <Specimen
         id="provider-panel"
         title="Provider panel"

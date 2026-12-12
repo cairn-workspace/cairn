@@ -11,7 +11,6 @@ import { translate } from '../src/i18n/translate.js';
 import { trayGroups, type TrayMachine, type TrayGroup } from '../src/tray/tray-groups.js';
 import { machineReading, trayMenuForHost, trayMenuModel } from '../src/tray/tray-native.js';
 
-const quotaShare = 72;
 const NOW = 1_000 * 60 * 60_000;
 
 const t = (locale: Locale) => (key: string, vars?: Record<string, string | number>) =>
@@ -50,7 +49,7 @@ const groups: TrayGroup[] = [
 const model = (locale: Locale, extra: Partial<Parameters<typeof trayMenuModel>[0]> = {}): NativeTrayMenu =>
   trayMenuModel({
     groups,
-    usage: { tokens: '1.2M', quota: { key: 'Claude 额度 {n}%', vars: { n: quotaShare } } },
+    usage: { tokens: '1.2M' },
     coordinatorBusy: true,
     state: state(),
     userName: '本地用户',
@@ -116,7 +115,7 @@ test('the native menu carries the tray content in order and passes the schema ma
     title: '还有 2 个，在 Cairn 里看',
     open: { kind: 'path', path: '/app' },
   });
-  expect(byId(menu, 'usage')).toMatchObject({ title: '今天用了 1.2M tokens', status: `Claude 额度 ${quotaShare}%` });
+  expect(byId(menu, 'usage')).toMatchObject({ title: '今天用了 1.2M tokens' });
   expect(byId(menu, 'user')).toEqual({ kind: 'row', id: 'user', title: '本地用户', image: 'user' });
   expect(byId(menu, 'settings')).toMatchObject({ title: '设置', key: ',' });
   expect(byId(menu, 'quit')).toMatchObject({ title: '退出 Cairn', key: 'q' });
@@ -293,7 +292,7 @@ test('trayMenuModel clamps oversized titles, tips, ids and item counts to stay s
   ];
   const menu = trayMenuModel({
     groups: oversizedGroups,
-    usage: { tokens: '9.9M', quota: { key: longText } },
+    usage: { tokens: '9.9M' },
     coordinatorBusy: true,
     state: state(),
     userName: longText,

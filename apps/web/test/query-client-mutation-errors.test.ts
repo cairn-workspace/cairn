@@ -1,7 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 import { toast as sonnerToast } from 'sonner';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { refreshCliQuotaOptions } from '../src/api/cli-subscriptions.js';
 import { ApiError, api } from '../src/api/client.js';
 import { createProductQueryClient } from '../src/api/provider.js';
 import { toast, toastError } from '../src/components/ui/toaster.js';
@@ -151,26 +150,4 @@ test('a mutation hook handler overrides the product default instead of duplicati
 
 test('plain test QueryClients stay quiet and unchanged', () => {
   expect(new QueryClient().getDefaultOptions().mutations?.onError).toBeUndefined();
-});
-
-test('a background quota refresh that cannot reach the server raises no toast, other failures still do', async () => {
-  const client = createProductQueryClient();
-  const post = vi.spyOn(api, 'post');
-  const refresh = () =>
-    client
-      .getMutationCache()
-      .build(client, refreshCliQuotaOptions(client, 'claude', 'team-1'))
-      .execute(undefined)
-      .catch(() => {});
-  post.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-  await refresh();
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(shownToasts()).toEqual([]);
-  post.mockRejectedValueOnce(new ApiError(500, 'upstream refused'));
-  await refresh();
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(shownToasts().map(({ description }) => description)).toEqual([
-    '服务暂时异常，请稍后重试。',
-  ]);
-  post.mockRestore();
 });

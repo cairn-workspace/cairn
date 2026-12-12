@@ -115,9 +115,6 @@ async function open(page: Page, state: World) {
     });
   }, state.found);
   await mockLive(page, { threads: [], messages: [] }, (path, route, json) => {
-    if (path === '/api/teams/t1/claude-subscriptions') return json([]);
-    if (path === '/api/teams/t1/devin-subscriptions') return json([]);
-    if (path === '/api/teams/t1/antigravity-subscriptions') return json([]);
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
     if (path === '/api/teams/t1/model-routing') return json({ connections: [] });
     if (path === '/api/teams/t1/providers') {
@@ -246,9 +243,6 @@ test('nothing found on this Mac leaves Add provider without the group', async ({
 
 test('a browser build with no local file access shows nothing', async ({ page }) => {
   await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
-    if (path === '/api/teams/t1/claude-subscriptions') return json([]);
-    if (path === '/api/teams/t1/devin-subscriptions') return json([]);
-    if (path === '/api/teams/t1/antigravity-subscriptions') return json([]);
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
     if (path === '/api/teams/t1/model-routing') return json({ connections: [] });
     if (path === '/api/teams/t1/providers')

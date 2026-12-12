@@ -49,52 +49,26 @@ for (const theme of ['light', 'dark'] as const) {
     { utilization: 0.93, percent: '7%' },
     { utilization: 0.4, percent: '60%' },
   ]) {
-  test(`${theme}: provider ${percent} quota text meets AA contrast in normal, hover and selected rows`, async ({ page }) => {
+  test(`${theme}: provider ${percent} quota detail text meets AA contrast`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
+    const now = Date.now();
     await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
-      if (path !== '/api/teams/t1/claude-subscriptions') return undefined;
-      return json([
-        {
-          id: 'other-account',
-          kind: 'claude-subscription',
-          label: 'Other subscription',
-          expiresAt: null,
-          createdAt: Date.now(),
-          windows: [],
-          lastUsedAt: null,
-          stepsLast24h: 0,
-        },
-        {
-          id: 'quota-account',
-          kind: 'claude-subscription',
-          label: 'Claude subscription',
-          expiresAt: null,
-          createdAt: Date.now(),
-          windows: [
-            { name: 'billing_period', utilization, resetsAt: null, observedAt: Date.now() },
-          ],
-          lastUsedAt: null,
-          stepsLast24h: 0,
-        },
-      ]);
-    });
-    await page.goto('/app/settings/routing');
-    const row = page.locator('[data-instance-id="subscription:quota-account"]');
-    const badge = row.getByTestId('subscription-quota-value');
-    await expect(badge).toHaveText(percent);
-    await expect(row).not.toHaveAttribute('aria-current');
-    for (const state of ['normal', 'hover', 'selected'] as const) {
-      if (state === 'hover') await row.hover();
-      if (state === 'selected') {
-        await row.getByRole('button').first().click();
-        await expect(row).toHaveAttribute('aria-current', 'true');
+      if (path === '/api/teams/t1/providers') {
+        return json({ presets: [], providers: [{
+          id: 'chatgpt', label: 'ChatGPT', kind: 'custom', providerId: 'openai-codex',
+          baseUrl: 'https://chatgpt.com/backend-api', api: 'openai-responses', authHeader: false,
+          compat: {}, models: [], createdBy: 'fixture-owner', createdAt: now, updatedAt: now,
+        }] });
       }
-      await expect(row.getByTestId('provider-subtitle')).toHaveCount(0);
-      expect(
-        await findLowContrast(page, '[data-instance-id="subscription:quota-account"] [data-testid="subscription-quota-pool"]'),
-        `A3: ${theme} ${state} ${percent} text meets WCAG 1.4.3`,
-      ).toEqual([]);
-    }
+      if (path.includes('/subscription-quota/')) {
+        return json({
+          windows: [{ name: 'billing_period', utilization, resetsAt: null, observedAt: now }],
+          activity: { fiveHour: { runs: 0, limited: 0 }, sevenDay: { runs: 0, limited: 0 }, resetsAt: null },
+        });
+      }
+      return undefined;
+    });
+    await page.goto('/app/settings/routing?item=provider:chatgpt');
     const remaining = page.getByTestId('subscription-quota-remaining');
     await expect(remaining).toHaveText(`剩 ${percent}`);
     expect(
@@ -123,12 +97,12 @@ for (const theme of ['light', 'dark'] as const) {
 
   test(`${theme}: the selected provider's secondary text meets AA contrast`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
-    await page.goto('/app/settings/routing?scenario=model-routing');
+    await page.goto('/app/settings/routing?scenario=model-routing&item=provider:prov-anthropic');
     const selected = page.locator('[data-instance-id][aria-current="true"]');
-    const quota = selected.getByTestId('subscription-quota-value').first();
+    await expect(selected).toHaveAttribute('data-instance-id', 'provider:prov-anthropic');
     await expect(selected.getByTestId('provider-subtitle')).toHaveCount(0);
-    await expect(quota).toHaveText(/^\d+%$|恢复$/);
-    expect(await findLowContrast(page, '[data-instance-id][aria-current="true"] [data-testid="subscription-quota-pool"]')).toEqual([]);
+    await expect(selected.getByTestId('provider-secondary')).toHaveText('按量计费');
+    expect(await findLowContrast(page, '[data-instance-id][aria-current="true"] [data-testid="provider-secondary"]')).toEqual([]);
   });
 }
 

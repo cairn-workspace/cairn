@@ -1,21 +1,11 @@
 import { DEFAULT_DEVIN_MODELS, type ModelSource, type RoutingRuleRecord } from '@cairn/shared';
-import type {
-  AccountMachine,
-  MachineWithProviders,
-  SubscriptionAccount,
-} from '../api/claude-accounts.js';
+import type { MachineWithProviders } from '../api/claude-accounts.js';
 import type { ModelRouting } from '../api/model-routing.js';
 import { MACHINE_ID, MACHINE_NAME, MACHINE_REMOTE_ID, MACHINE_REMOTE_NAME, r7 } from './core.js';
 import type { FixtureSet } from './records.js';
 import { RESOURCES, resourcesDefault } from './resources.js';
 
 export interface AccountsContent {
-  subscriptions: SubscriptionAccount[];
-  devinSubscriptions: SubscriptionAccount[];
-  antigravitySubscriptions?: SubscriptionAccount[];
-  otherAccounts: SubscriptionAccount[];
-  machines: AccountMachine[];
-  providers: { id: string; label: string }[];
   routing: ModelRouting;
 }
 
@@ -23,178 +13,6 @@ const NOW = r7(13, 14);
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-
-export const ACCOUNT_OK_ID = 'sub-personal';
-export const ACCOUNT_COOLING_ID = 'sub-work';
-export const ACCOUNT_EXPIRED_ID = 'sub-old-laptop';
-
-export const ACCOUNT_SUBSCRIPTIONS: SubscriptionAccount[] = [
-  {
-    id: ACCOUNT_OK_ID,
-    vendor: 'claude',
-    label: 'Personal',
-    expiresAt: NOW + 300 * DAY,
-    createdAt: NOW - 40 * DAY,
-    plan: 'Max',
-    state: 'ok',
-    cooldownUntil: null,
-    windows: [
-      {
-        name: 'five_hour',
-        utilization: 0.42,
-        resetsAt: NOW + 2 * HOUR + 26 * MINUTE,
-        observedAt: NOW - MINUTE,
-      },
-      { name: 'seven_day', utilization: 0.61, resetsAt: NOW + 3 * DAY, observedAt: NOW - MINUTE },
-    ],
-    lastUsedAt: NOW - 2 * MINUTE,
-    stepsLast24h: 37,
-  },
-  {
-    id: ACCOUNT_COOLING_ID,
-    vendor: 'claude',
-    label: 'Work',
-    expiresAt: null,
-    createdAt: NOW - 12 * DAY,
-    plan: 'Pro',
-    state: 'cooling',
-    cooldownUntil: NOW + 51 * MINUTE,
-    windows: [
-      {
-        name: 'five_hour',
-        utilization: 1.04,
-        resetsAt: NOW + 51 * MINUTE,
-        observedAt: NOW - 3 * MINUTE,
-      },
-      {
-        name: 'seven_day',
-        utilization: 0.83,
-        resetsAt: NOW + 5 * DAY,
-        observedAt: NOW - 3 * MINUTE,
-      },
-    ],
-    lastUsedAt: NOW - 48 * MINUTE,
-    stepsLast24h: 112,
-  },
-  {
-    id: ACCOUNT_EXPIRED_ID,
-    vendor: 'claude',
-    label: 'Old laptop',
-    expiresAt: NOW - 2 * DAY,
-    createdAt: NOW - 400 * DAY,
-    plan: 'Pro',
-    state: 'expired',
-    cooldownUntil: null,
-    windows: [],
-    lastUsedAt: NOW - 5 * DAY,
-    stepsLast24h: 0,
-  },
-];
-
-export const DEVIN_SUBSCRIPTION_ID = 'sub-devin';
-
-export const DEVIN_SUBSCRIPTIONS: SubscriptionAccount[] = [
-  {
-    id: DEVIN_SUBSCRIPTION_ID,
-    vendor: 'devin',
-    label: 'Devin',
-    expiresAt: NOW + 180 * DAY,
-    createdAt: NOW - 6 * DAY,
-    plan: null,
-    state: 'ok',
-    cooldownUntil: null,
-    windows: [],
-    lastUsedAt: NOW - 3 * HOUR,
-    stepsLast24h: 4,
-    models: [
-      {
-        id: 'swe-2-high',
-        name: 'SWE-2',
-        contextTokens: 262_144,
-        costTier: 'High cost',
-      },
-      {
-        id: 'swe-2-flash-medium',
-        name: 'SWE-2 Flash',
-        contextTokens: 262_144,
-        costTier: 'Free',
-      },
-      {
-        id: 'adaptive',
-        name: 'Adaptive',
-        contextTokens: 262_144,
-        costTier: 'Free',
-      },
-      {
-        id: 'claude-opus-5-5-medium',
-        name: 'Claude Opus 5.5',
-        contextTokens: 1_000_000,
-        costTier: 'High cost',
-        costSummary: '$4 / 1M Input · $0.2 / 1M Cached input · $20 / 1M Output',
-      },
-      {
-        id: 'gemini-4-carbon',
-        name: 'Gemini 4 Carbon',
-        contextTokens: 1_000_000,
-        costTier: 'Med cost',
-      },
-    ],
-  },
-];
-
-export const OTHER_ACCOUNTS: SubscriptionAccount[] = [
-  {
-    id: 'codex-main',
-    vendor: 'codex',
-    label: 'Personal',
-    expiresAt: null,
-    createdAt: NOW - 30 * DAY,
-    plan: 'Pro',
-    state: 'ok',
-    cooldownUntil: null,
-    windows: [
-      {
-        name: 'five_hour',
-        utilization: 0.18,
-        resetsAt: NOW + 3 * HOUR + 40 * MINUTE,
-        observedAt: NOW - 2 * MINUTE,
-      },
-      {
-        name: 'seven_day',
-        utilization: 0.47,
-        resetsAt: NOW + 4 * DAY,
-        observedAt: NOW - 2 * MINUTE,
-      },
-    ],
-    lastUsedAt: NOW - 20 * MINUTE,
-    stepsLast24h: null,
-  },
-  {
-    id: 'grok-main',
-    vendor: 'grok',
-    label: 'Personal',
-    expiresAt: null,
-    createdAt: NOW - 9 * DAY,
-    plan: 'SuperGrok',
-    state: 'ok',
-    cooldownUntil: null,
-    windows: [
-      {
-        name: 'billing_period',
-        utilization: 0.12,
-        resetsAt: NOW + 21 * DAY,
-        observedAt: NOW - 5 * MINUTE,
-      },
-    ],
-    lastUsedAt: NOW - 6 * HOUR,
-    stepsLast24h: null,
-  },
-];
-
-export const ACCOUNT_MACHINES: AccountMachine[] = [
-  { id: MACHINE_REMOTE_ID, name: MACHINE_REMOTE_NAME },
-  { id: MACHINE_ID, name: MACHINE_NAME },
-];
 
 export const PROVIDER_MACHINES: MachineWithProviders[] = [
   {
@@ -269,38 +87,8 @@ export const PROVIDER_MACHINES: MachineWithProviders[] = [
   },
 ];
 
-const CLAUDE_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'];
-
-export const ACCOUNT_ROUTING: ModelRouting = {
+const ACCOUNT_ROUTING: ModelRouting = {
   connections: [
-    {
-      id: ACCOUNT_OK_ID,
-      vendor: 'anthropic',
-      kind: 'subscription',
-      models: CLAUDE_MODELS,
-      available: true,
-    },
-    {
-      id: ACCOUNT_COOLING_ID,
-      vendor: 'anthropic',
-      kind: 'subscription',
-      models: CLAUDE_MODELS,
-      available: true,
-    },
-    {
-      id: ACCOUNT_EXPIRED_ID,
-      vendor: 'anthropic',
-      kind: 'subscription',
-      models: CLAUDE_MODELS,
-      available: false,
-    },
-    {
-      id: 'codex-main',
-      vendor: 'openai',
-      kind: 'subscription',
-      models: ['gpt-6.1-sol'],
-      available: true,
-    },
     {
       id: 'prov-copilot',
       vendor: 'openai',
@@ -309,19 +97,6 @@ export const ACCOUNT_ROUTING: ModelRouting = {
       available: false,
     },
   ],
-};
-
-export const ACCOUNTS: AccountsContent = {
-  subscriptions: ACCOUNT_SUBSCRIPTIONS,
-  devinSubscriptions: DEVIN_SUBSCRIPTIONS,
-  antigravitySubscriptions: [],
-  otherAccounts: OTHER_ACCOUNTS,
-  machines: ACCOUNT_MACHINES,
-  providers: [
-    { id: 'codex-main', label: 'ChatGPT · Personal' },
-    { id: 'grok-main', label: 'SuperGrok' },
-  ],
-  routing: ACCOUNT_ROUTING,
 };
 
 const routingRule = (
@@ -376,7 +151,7 @@ export const accountsDefault: FixtureSet = {
       const providers = PROVIDER_MACHINES.find((m) => m.id === machine.id)?.providers;
       return providers === undefined ? machine : { ...machine, providers };
     }),
-    accounts: ACCOUNTS,
+    accounts: { routing: ACCOUNT_ROUTING },
   },
 };
 
@@ -395,16 +170,6 @@ export const accountsEmpty: FixtureSet = {
   now: NOW,
   resources: {
     ...RESOURCES,
-    accounts: {
-      subscriptions: [],
-      devinSubscriptions: [],
-      antigravitySubscriptions: [],
-      otherAccounts: [],
-      machines: [],
-      providers: [],
-      routing: {
-        connections: [],
-      },
-    },
+    accounts: { routing: { connections: [] } },
   },
 };

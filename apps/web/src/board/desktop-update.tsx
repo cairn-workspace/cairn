@@ -220,37 +220,6 @@ export function UpdateCairnButton({
   );
 }
 
-export function UpdateCairnNotice({
-  message,
-  className,
-  testId = 'desktop-skew-notice',
-  buttonTestId = 'desktop-skew-update',
-}: {
-  message: string;
-  className?: string;
-  testId?: string;
-  buttonTestId?: string;
-}) {
-  const { t } = useI18n();
-  const [bridge] = useState(desktopUpdates);
-  if (bridge === null) {
-    return (
-      <p data-testid={testId} className={cn('m-0 text-ui text-content-secondary', className)}>
-        {t('请下载安装最新版 Cairn。')}
-      </p>
-    );
-  }
-  return (
-    <div
-      data-testid={testId}
-      className={cn('flex min-w-0 flex-wrap items-center justify-between gap-2', className)}
-    >
-      <p className="m-0 min-w-0 flex-1 text-ui text-content-secondary">{message}</p>
-      <UpdateCairnButton testId={buttonTestId} />
-    </div>
-  );
-}
-
 const BLOCKER_HINTS: Record<DesktopUpdateBlocker, string> = {
   development: '开发版不检查更新',
   'not-in-applications': '把 Cairn 移到「应用程序」后才能自动更新',

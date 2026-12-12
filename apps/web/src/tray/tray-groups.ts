@@ -1,6 +1,4 @@
 import {
-  type AntigravitySubscriptionListEntry,
-  type ClaudeSubscriptionListEntry,
   type DailyUsage,
   isRegisteredMachine,
   isStalled,
@@ -310,46 +308,11 @@ export function popoverGroups(groups: readonly TrayGroup[]): TrayGroup[] {
 
 export interface TrayUsage {
   tokens: string;
-  quota: TrayText | null;
 }
 
-export function trayUsage(
-  usage: DailyUsage | undefined,
-  subscriptions: readonly ClaudeSubscriptionListEntry[] | undefined,
-  now: number,
-  antigravitySubscriptions?: readonly AntigravitySubscriptionListEntry[],
-): TrayUsage | null {
+export function trayUsage(usage: DailyUsage | undefined): TrayUsage | null {
   const today = usage?.days.at(-1);
   const total = today === undefined ? 0 : today.coordinator + today.tasks;
   if (total === 0) return null;
-  const live = (subscriptions ?? []).filter((sub) => sub.enabled !== false);
-  const exhausted = live.filter(
-    (sub) => sub.state === 'exhausted' && (sub.cooldownUntil ?? Number.POSITIVE_INFINITY) > now,
-  );
-  let quota: TrayText | null = null;
-  if (live.length > 0 && exhausted.length === live.length) {
-    const back = Math.min(...exhausted.map((sub) => sub.cooldownUntil ?? Number.POSITIVE_INFINITY));
-    quota = Number.isFinite(back)
-      ? { key: 'Claude 额度用完 · {at} 恢复', vars: { at: clockTime(back) } }
-      : { key: 'Claude 额度用完' };
-  } else {
-    const claudeUsed = live.flatMap((sub) => (sub.windows ?? []).map((w) => w.utilization));
-    const agyUsed = (antigravitySubscriptions ?? [])
-      .filter((sub) => sub.enabled !== false && (sub.expiresAt === null || sub.expiresAt > now))
-      .flatMap((sub) => (sub.windows ?? []).map((w) => w.utilization));
-    const claudeMax = claudeUsed.length > 0 ? Math.max(...claudeUsed) : null;
-    const agyMax = agyUsed.length > 0 ? Math.max(...agyUsed) : null;
-    if (agyMax !== null && (claudeMax === null || agyMax > claudeMax)) {
-      quota = {
-        key: 'Antigravity 额度 {pct}%',
-        vars: { pct: Math.round(Math.min(1, agyMax) * 100) },
-      };
-    } else if (claudeMax !== null) {
-      quota = {
-        key: 'Claude 额度 {pct}%',
-        vars: { pct: Math.round(Math.min(1, claudeMax) * 100) },
-      };
-    }
-  }
-  return { tokens: formatTokens(total), quota };
+  return { tokens: formatTokens(total) };
 }

@@ -53,42 +53,8 @@ async function expectCleanCorners(locator: Locator, label: string) {
   expect(report.clippedSides, `${label} outer ring clipped by overflow ancestor`).toEqual([]);
 }
 
-async function setupBannerAndArtifact(page: Page) {
-  const now = Date.now();
-  await mockLive(page, { threads: [THREAD], messages: [], todos: [TASK], projects: [PROJECT] }, (path, route, json) => {
-    if (path === '/api/teams/t1/routing-settings') {
-      return json({
-        rules: [
-          {
-            id: 'rule-session',
-            teamId: 't1',
-            use: 'session',
-            provider: 'antigravity',
-            modelId: 'gemini-3-pro',
-            thinkingLevel: null,
-            machineId: null,
-            requiredCapabilities: null,
-            seededFromAgentId: null,
-            createdAt: 1,
-            updatedAt: 1,
-          },
-        ],
-        policies: [],
-      });
-    }
-    if (path === '/api/teams/t1/antigravity-subscriptions') {
-      return json([
-        {
-          id: 'ag-1',
-          kind: 'antigravity-subscription',
-          label: 'main-ag',
-          hasToken: true,
-          expiresAt: now - 3_600_000,
-          enabled: true,
-          createdAt: 1,
-        },
-      ]);
-    }
+async function setupArtifact(page: Page) {
+  await mockLive(page, { threads: [THREAD], messages: [], todos: [TASK], projects: [PROJECT] }, (path, route) => {
     if (path === '/api/attachments/att-1.png') {
       return route.fulfill({
         status: 200,
@@ -103,12 +69,11 @@ async function setupBannerAndArtifact(page: Page) {
   });
 }
 
-test('home login banner and artifact head button corners are neither skewed nor clipped by overflow ancestors', async ({
+test('artifact head button and composer corners are neither skewed nor clipped by overflow ancestors', async ({
   page,
 }) => {
-  await setupBannerAndArtifact(page);
+  await setupArtifact(page);
   await page.goto('/app?artifact=att-1.png&artifactName=pasted-image-1.png');
-  await expectCleanCorners(page.getByTestId('antigravity-login-banner'), 'antigravity-login-banner');
   await expectCleanCorners(page.getByTestId('artifact-name'), 'artifact-name');
   await expectCleanCorners(page.locator('.chief-composer'), 'chief-composer');
 });

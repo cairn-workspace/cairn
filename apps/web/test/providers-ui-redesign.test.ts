@@ -4,7 +4,6 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { QuotaWindow, SubscriptionAccount } from '../src/api/claude-accounts.js';
 import {
   type DragCollisionMemory,
   isVisibleProviderStatus,
@@ -19,10 +18,8 @@ import { RoutingGraph } from '../src/components/settings/routing-graph.js';
 import { resolveScenario } from '../src/fixtures/scenario.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { type TFunc, translate } from '../src/i18n/translate.js';
-import { remoteLoginPresentation } from '../src/resources/antigravity-subscriptions.js';
 import { resolveModelRoutingTab } from '../src/resources/model-routing-page.js';
 import { ProvidersSection } from '../src/resources/providers-page.js';
-import { subscriptionStatusView } from '../src/resources/subscription-detail.js';
 import { QuotaSection } from '../src/resources/subscription-quota.js';
 
 vi.mock('../src/fixtures/scenario.js', { spy: true });
@@ -110,70 +107,6 @@ describe('providers UI redesign invariants', () => {
     expect(memory.overId).toBe('first');
   });
 
-  it('hides runner status copy when all online runners are signed in', () => {
-    const account: SubscriptionAccount = {
-      id: 'agy-1',
-      vendor: 'antigravity',
-      label: 'Antigravity 订阅',
-      accountName: 'xmon235@gmail.com',
-      expiresAt: null,
-      createdAt: NOW,
-      plan: null,
-      state: 'ok',
-      cooldownUntil: null,
-      windows: [],
-      lastUsedAt: null,
-      stepsLast24h: 0,
-      hasToken: false,
-      runnerId: 'tw-dev',
-      runnerName: 'tw-dev',
-      runnerLogin: 'ok',
-      runnerLogins: [
-        { runnerId: 'tw-dev', name: 'tw-dev', online: true, status: 'ok' },
-        { runnerId: 'mac', name: 'xmonsMac-3574.local', online: true, status: 'ok' },
-      ],
-    };
-    expect(subscriptionStatusView(account, NOW, t, () => '')).toEqual({
-      tone: 'ok',
-      label: null,
-      reason: null,
-    });
-  });
-
-  it('keeps runner warning copy when any online runner needs sign-in', () => {
-    const account: SubscriptionAccount = {
-      id: 'agy-2',
-      vendor: 'antigravity',
-      label: 'Antigravity 订阅',
-      expiresAt: null,
-      createdAt: NOW,
-      plan: null,
-      state: 'ok',
-      cooldownUntil: null,
-      windows: [],
-      lastUsedAt: null,
-      stepsLast24h: 0,
-      hasToken: false,
-      runnerId: null,
-      runnerName: null,
-      runnerLogin: 'missing_local_login',
-      runnerLogins: [
-        { runnerId: 'tw-dev', name: 'tw-dev', online: true, status: 'missing_local_login' },
-        { runnerId: 'mac', name: 'xmonsMac-3574.local', online: true, status: 'ok' },
-      ],
-    };
-    const view = subscriptionStatusView(account, NOW, t, () => '');
-    expect(view.tone).toBe('warn');
-    expect(view.label).toBe('仅在 xmonsMac-3574.local 可用');
-  });
-
-  it('switches AntigravityRemoteLogin from inline buttons to searchable popover at 3+ targets', () => {
-    expect(remoteLoginPresentation(1)).toBe('inline');
-    expect(remoteLoginPresentation(2)).toBe('inline');
-    expect(remoteLoginPresentation(3)).toBe('popover');
-    expect(remoteLoginPresentation(14)).toBe('popover');
-  });
-
   it('resolves model-routing tabs from search params and routing hash anchors', () => {
     expect(resolveModelRoutingTab(new URLSearchParams(), '')).toBe('providers');
     expect(resolveModelRoutingTab(new URLSearchParams('scenario=model-routing'), '')).toBe(
@@ -212,50 +145,24 @@ describe('providers UI redesign invariants', () => {
             createdAt: NOW,
             updatedAt: NOW,
           },
+          {
+            id: 'p-codex',
+            providerId: 'openai-codex',
+            label: 'ChatGPT',
+            accountName: 'xmon235@gmail.com',
+            kind: 'custom',
+            baseUrl: 'https://chatgpt.com/backend-api/codex',
+            api: 'openai-responses',
+            authHeader: false,
+            compat: {},
+            models: [{ id: 'gpt-5-codex', name: 'GPT-5 Codex' }],
+            createdBy: 'owner-test',
+            createdAt: NOW,
+            updatedAt: NOW,
+          },
         ],
         providerSources: [],
-        accounts: {
-          subscriptions: [
-            {
-              id: 'claude-1',
-              vendor: 'claude',
-              label: 'Claude 订阅',
-              expiresAt: null,
-              createdAt: NOW,
-              plan: 'Max',
-              state: 'ok',
-              cooldownUntil: null,
-              windows: [],
-              lastUsedAt: null,
-              stepsLast24h: 0,
-              models: [{ id: 'claude-opus-5-5', name: 'Claude Opus 5.5' }],
-            },
-          ],
-          devinSubscriptions: [],
-          antigravitySubscriptions: [
-            {
-              id: 'agy-row',
-              vendor: 'antigravity',
-              label: 'Antigravity 订阅',
-              accountName: 'xmon235@gmail.com',
-              expiresAt: null,
-              createdAt: NOW,
-              plan: null,
-              state: 'ok',
-              cooldownUntil: null,
-              windows: [],
-              lastUsedAt: null,
-              stepsLast24h: 0,
-              hasToken: false,
-              models: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon' }],
-              runnerLogins: [{ runnerId: 'tw-dev', name: 'tw-dev', online: true, status: 'ok' }],
-            },
-          ],
-          otherAccounts: [],
-          machines: [],
-          providers: [],
-          routing: { connections: [] },
-        },
+        accounts: { routing: { connections: [] } },
       },
     });
     const html = renderToStaticMarkup(
@@ -271,7 +178,7 @@ describe('providers UI redesign invariants', () => {
     );
     const listHtml = html.slice(0, html.indexOf('data-testid="routing-add-provider"'));
     expect(listHtml).not.toContain('data-testid="provider-subtitle"');
-    expect(listHtml).not.toMatch(/(订阅|自定义端点|API key) · \d+ 个模型/);
+    expect(listHtml).not.toMatch(/(订阅|OAuth|自定义端点|API key) · \d+ 个模型/);
     expect(listHtml).toContain('xmon235@gmail.com');
   });
 
@@ -315,57 +222,7 @@ describe('providers UI redesign invariants', () => {
     expect(rowHtml).not.toContain('flex-col items-end');
   });
 
-  it('hides QuotaSection when no upstream windows exist and omits Cairn 记录 / 近 24 小时', () => {
-    vi.mocked(resolveScenario).mockReturnValue({
-      todos: [],
-      now: NOW,
-      resources: {
-        skills: [],
-        mcpServers: [],
-        machines: [],
-        providers: [],
-        providerSources: [],
-        accounts: {
-          subscriptions: [],
-          devinSubscriptions: [
-            {
-              id: 'devin-1',
-              vendor: 'devin',
-              label: 'Devin 订阅',
-              expiresAt: null,
-              createdAt: NOW,
-              plan: null,
-              state: 'ok',
-              cooldownUntil: null,
-              windows: [],
-              lastUsedAt: null,
-              stepsLast24h: 9,
-              models: [{ id: 'swe-2', name: 'SWE-2' }],
-            },
-          ],
-          antigravitySubscriptions: [],
-          otherAccounts: [],
-          machines: [],
-          providers: [],
-          routing: { connections: [] },
-        },
-      },
-    });
-    const devinHtml = renderToStaticMarkup(
-      createElement(I18nProvider, {
-        initialLocale: 'zh',
-        children: createElement(QueryClientProvider, {
-          client: new QueryClient(),
-          children: createElement(MemoryRouter, {
-            children: createElement(TooltipProvider, null, createElement(ProvidersSection)),
-          }),
-        }),
-      }),
-    );
-    expect(devinHtml).not.toContain('data-testid="subscription-quota"');
-    expect(devinHtml).not.toContain('Cairn 记录');
-    expect(devinHtml).not.toContain('近 24 小时');
-
+  it('shows QuotaSection readings without Cairn 记录 / 近 24 小时', () => {
     const withWindow = renderToStaticMarkup(
       createElement(I18nProvider, {
         initialLocale: 'zh',
@@ -380,77 +237,6 @@ describe('providers UI redesign invariants', () => {
     expect(withWindow).toContain('订阅额度');
     expect(withWindow).not.toContain('Cairn 记录');
     expect(withWindow).not.toContain('近 24 小时');
-  });
-
-  it('omits redundant exhausted status block in SubscriptionDetail when a live zero window already shows', () => {
-    const mockScenarioWithClaude = (windows: QuotaWindow[]) => {
-      vi.mocked(resolveScenario).mockReturnValue({
-        todos: [],
-        now: NOW,
-        resources: {
-          skills: [],
-          mcpServers: [],
-          machines: [],
-          providers: [],
-          providerSources: [],
-          accounts: {
-            subscriptions: [
-              {
-                id: 'claude-exhausted-live',
-                vendor: 'claude',
-                label: 'Claude 订阅',
-                expiresAt: null,
-                createdAt: NOW - 3_600_000,
-                plan: null,
-                state: 'exhausted',
-                cooldownUntil: NOW + 4 * 3_600_000,
-                windows,
-                lastUsedAt: NOW - 3_600_000,
-                stepsLast24h: 0,
-              },
-            ],
-            devinSubscriptions: [],
-            antigravitySubscriptions: [],
-            otherAccounts: [],
-            machines: [],
-            providers: [],
-            routing: { connections: [] },
-          },
-        },
-      });
-      return renderToStaticMarkup(
-        createElement(I18nProvider, {
-          initialLocale: 'zh',
-          children: createElement(QueryClientProvider, {
-            client: new QueryClient(),
-            children: createElement(MemoryRouter, {
-              children: createElement(TooltipProvider, null, createElement(ProvidersSection)),
-            }),
-          }),
-        }),
-      );
-    };
-
-    const withZeroWindow = mockScenarioWithClaude([
-      {
-        name: 'seven_day',
-        utilization: 1,
-        resetsAt: NOW + 4 * 3_600_000,
-        observedAt: NOW,
-      },
-    ]);
-    expect(withZeroWindow).toContain('data-testid="subscription-quota"');
-    expect(withZeroWindow).not.toContain('data-testid="subscription-status"');
-    expect(withZeroWindow).not.toContain('data-testid="subscription-reason"');
-    expect(withZeroWindow).toContain('aria-label="Claude 订阅 额度用尽"');
-    expect(withZeroWindow).toContain('lucide-circle-minus');
-
-    const withoutWindow = mockScenarioWithClaude([]);
-    expect(withoutWindow).not.toContain('data-testid="subscription-quota"');
-    expect(withoutWindow).toContain('data-testid="subscription-status"');
-    expect(withoutWindow).toContain('额度用尽');
-    expect(withoutWindow).toContain('data-testid="subscription-reason"');
-    expect(withoutWindow).toContain('4 小时后恢复');
   });
 
   it('centers vendor icon with two-line provider text instead of top-aligning with mt-0.5', () => {
@@ -479,68 +265,6 @@ describe('providers UI redesign invariants', () => {
     expect(html).toContain('flex min-w-0 flex-1 items-center gap-2 p-px');
     expect(html).not.toContain('items-start gap-2 p-px');
     expect(html).not.toContain('mt-0.5 size-4 flex-none');
-  });
-
-  it('places the 免费 badge beside the Devin model name while keeping context size right-aligned', () => {
-    vi.mocked(resolveScenario).mockReturnValue({
-      todos: [],
-      now: NOW,
-      resources: {
-        skills: [],
-        mcpServers: [],
-        machines: [],
-        providers: [],
-        providerSources: [],
-        accounts: {
-          subscriptions: [],
-          devinSubscriptions: [
-            {
-              id: 'devin-free',
-              vendor: 'devin',
-              label: 'Devin 订阅',
-              expiresAt: null,
-              createdAt: NOW,
-              plan: null,
-              state: 'ok',
-              cooldownUntil: null,
-              windows: [],
-              lastUsedAt: null,
-              stepsLast24h: 0,
-              models: [
-                {
-                  id: 'swe-2-high',
-                  name: 'SWE-2',
-                  costTier: 'Free',
-                  contextTokens: 262_144,
-                },
-              ],
-            },
-          ],
-          antigravitySubscriptions: [],
-          otherAccounts: [],
-          machines: [],
-          providers: [],
-          routing: { connections: [] },
-        },
-      },
-    });
-    const html = renderToStaticMarkup(
-      createElement(I18nProvider, {
-        initialLocale: 'zh',
-        children: createElement(QueryClientProvider, {
-          client: new QueryClient(),
-          children: createElement(MemoryRouter, {
-            children: createElement(TooltipProvider, null, createElement(ProvidersSection)),
-          }),
-        }),
-      }),
-    );
-    const badgeIndex = html.indexOf('data-testid="subscription-model-free"');
-    const nameIndex = html.indexOf('SWE-2');
-    const ctxIndex = html.indexOf('262K');
-    expect(badgeIndex).toBeGreaterThan(nameIndex);
-    expect(ctxIndex).toBeGreaterThan(badgeIndex);
-    expect(html).not.toContain('免费 · 262K');
   });
 
   it('gives ModelPicker and RoutingGraph room to avoid double-truncating Coordinator labels', () => {
