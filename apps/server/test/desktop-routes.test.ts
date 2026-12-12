@@ -124,7 +124,7 @@ describe('POST /api/machines/:id/desktop/install & permission-settings', () => {
               ready: false,
               reason: 'needs-permission',
               detail: 'Missing macOS Screen Recording permission for CuaDriver.app',
-              permissions: { accessibility: true, screenRecording: false },
+              permissions: { accessibility: 'granted', screenRecording: 'denied' },
             },
           },
         },
@@ -220,7 +220,7 @@ describe('POST /api/machines/:id/desktop/install & permission-settings', () => {
         runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
         desktop: {
           ready: true,
-          permissions: { accessibility: true, screenRecording: true },
+          permissions: { accessibility: 'granted', screenRecording: 'granted' },
         },
         machineTools: [launchAppTool],
       },
@@ -236,7 +236,7 @@ describe('POST /api/machines/:id/desktop/install & permission-settings', () => {
           ready: false,
           reason: 'needs-permission',
           detail: 'Missing macOS Accessibility permission for CuaDriver.app',
-          permissions: { accessibility: false, screenRecording: true },
+          permissions: { accessibility: 'denied', screenRecording: 'granted' },
         },
         machineTools: [
           {

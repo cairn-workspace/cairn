@@ -35,8 +35,9 @@ describe('s112 cua-driver lifecycle, macOS TCC preservation & Linux auto-provisi
       }),
     );
     expect(parsedModern).toEqual({
-      accessibility: false,
-      screenRecording: false,
+      accessibility: 'unknown',
+      screenRecording: 'unknown',
+      daemonRunning: false,
       detail: 'No CuaDriver daemon is running under com.trycua.driver',
     });
     expect(parsedModern?.needsUpgrade).toBeUndefined();
@@ -63,8 +64,8 @@ describe('s112 cua-driver lifecycle, macOS TCC preservation & Linux auto-provisi
       cuaBinaryOverride: '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
       fetchImpl: fetchSpy as unknown as typeof fetch,
       readMacPermissions: async () => ({
-        accessibility: false,
-        screenRecording: false,
+        accessibility: 'unknown',
+        screenRecording: 'unknown',
         detail: 'No CuaDriver daemon is running',
       }),
       execCommand: async (cmd, args) => {

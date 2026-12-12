@@ -164,12 +164,12 @@ describe('desktop probe across Linux, macOS, and unsupported platforms', () => {
       platform: 'darwin',
       env: {},
       cuaBinary: '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
-      macPermissions: { accessibility: true, screenRecording: false },
+      macPermissions: { accessibility: 'granted', screenRecording: 'denied' },
     });
     expect(missingScreen).toMatchObject({
       ready: false,
       reason: 'needs-permission',
-      permissions: { accessibility: true, screenRecording: false },
+      permissions: { accessibility: 'granted', screenRecording: 'denied' },
     });
     expect(missingScreen.detail).toMatch(/Screen Recording/i);
 
@@ -177,12 +177,12 @@ describe('desktop probe across Linux, macOS, and unsupported platforms', () => {
       platform: 'darwin',
       env: {},
       cuaBinary: '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
-      macPermissions: { accessibility: false, screenRecording: false },
+      macPermissions: { accessibility: 'denied', screenRecording: 'denied' },
     });
     expect(missingBoth).toMatchObject({
       ready: false,
       reason: 'needs-permission',
-      permissions: { accessibility: false, screenRecording: false },
+      permissions: { accessibility: 'denied', screenRecording: 'denied' },
     });
     expect(missingBoth.detail).toMatch(/Accessibility/i);
     expect(missingBoth.detail).toMatch(/Screen Recording/i);
@@ -192,11 +192,12 @@ describe('desktop probe across Linux, macOS, and unsupported platforms', () => {
         platform: 'darwin',
         env: {},
         cuaBinary: '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
-        macPermissions: { accessibility: true, screenRecording: true },
+        macPermissions: { accessibility: 'granted', screenRecording: 'granted' },
       }),
-    ).toEqual({
+    ).toMatchObject({
       ready: true,
-      permissions: { accessibility: true, screenRecording: true },
+      permissions: { accessibility: 'granted', screenRecording: 'granted' },
+      nextStep: null,
     });
   });
 
@@ -315,7 +316,7 @@ describe('DesktopController install & permission-settings lifecycle', () => {
       arch: 'arm64',
       env: {},
       cuaBinaryOverride: '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
-      readMacPermissions: async () => ({ accessibility: true, screenRecording: false }),
+      readMacPermissions: async () => ({ accessibility: 'granted', screenRecording: 'denied' }),
       execCommand: async (cmd, args) => {
         opened.push({ cmd, args });
         return { stdout: '', stderr: '' };
@@ -325,7 +326,7 @@ describe('DesktopController install & permission-settings lifecycle', () => {
     expect(ctrl.current()).toMatchObject({
       ready: false,
       reason: 'needs-permission',
-      permissions: { accessibility: true, screenRecording: false },
+      permissions: { accessibility: 'granted', screenRecording: 'denied' },
     });
     await ctrl.openPermissionSettings();
     expect(opened).toEqual([
@@ -341,7 +342,7 @@ describe('DesktopController install & permission-settings lifecycle', () => {
   test('macOS polls TCC grants read-only while needs-permission and reports the grant change once', async () => {
     vi.useFakeTimers();
     try {
-      let grants = { accessibility: true, screenRecording: false };
+      let grants: MacDesktopPermissions = { accessibility: 'granted', screenRecording: 'denied' };
       const reads: MacDesktopPermissions[] = [];
       const seen: string[] = [];
       const ctrl = createDesktopController({
@@ -370,7 +371,7 @@ describe('DesktopController install & permission-settings lifecycle', () => {
       expect(reads).toHaveLength(2);
       expect(seen).toEqual([]);
 
-      grants = { accessibility: true, screenRecording: true };
+      grants = { accessibility: 'granted', screenRecording: 'granted' };
       await vi.advanceTimersByTimeAsync(3_000);
       expect(reads).toHaveLength(3);
       expect(seen).toEqual(['ready']);
@@ -485,7 +486,7 @@ describe('desktop RFB stream & view-only input filtering', () => {
         platform: 'darwin',
         env: {},
         cuaBinary: '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
-        macPermissions: { accessibility: true, screenRecording: true },
+        macPermissions: { accessibility: 'granted', screenRecording: 'granted' },
         captureDesktopFrame: async () => ({
           width: 2,
           height: 2,

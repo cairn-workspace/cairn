@@ -718,12 +718,51 @@ describe('machineDesktopSchema & desktop stream control frames (s112 shared cont
       ready: false,
       reason: 'needs-permission' as const,
       detail: 'Missing macOS Screen Recording permission for CuaDriver.app',
-      permissions: { accessibility: true, screenRecording: false },
+      permissions: { accessibility: 'granted' as const, screenRecording: 'denied' as const },
+      grantTarget: {
+        appName: 'CuaDriver',
+        bundleId: 'com.trycua.driver',
+        path: '/Applications/CuaDriver.app',
+        version: '0.73.7',
+      },
+      nextStep: 'grant-screen-recording' as const,
       install: { auto: true, command: 'cua-driver update --apply' },
     };
     expect(parseReportedCapabilities({ ...base, desktop: macNeedsPerm })?.desktop).toEqual(
       macNeedsPerm,
     );
+
+    const macUnknown = {
+      ready: false,
+      reason: 'needs-permission' as const,
+      permissions: { accessibility: 'unknown' as const, screenRecording: 'unknown' as const },
+      grantTarget: {
+        appName: 'CuaDriver',
+        bundleId: 'com.trycua.driver',
+        path: '/Applications/CuaDriver.app',
+        version: '0.38.0',
+      },
+      nextStep: 'upgrade' as const,
+    };
+    expect(parseReportedCapabilities({ ...base, desktop: macUnknown })?.desktop).toEqual(
+      macUnknown,
+    );
+
+    // Rolling-deploy compatibility: legacy boolean permissions normalize to granted/denied
+    expect(
+      parseReportedCapabilities({
+        ...base,
+        desktop: {
+          ready: false,
+          reason: 'needs-permission',
+          permissions: { accessibility: true, screenRecording: false },
+        },
+      })?.desktop,
+    ).toEqual({
+      ready: false,
+      reason: 'needs-permission',
+      permissions: { accessibility: 'granted', screenRecording: 'denied' },
+    });
   });
 
   it('preprocesses legacy protocol-6 reason no-vnc-server to not-installed during rolling deploy', () => {

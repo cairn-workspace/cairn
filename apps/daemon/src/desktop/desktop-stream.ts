@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -17,7 +18,13 @@ import { createServer, connect as netConnect, type Socket } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
-import type { ComputerScreenRequest, MachineDesktop } from '@cairn/shared';
+import type {
+  ComputerScreenRequest,
+  DesktopNextStep,
+  DesktopPermissionState,
+  MachineDesktop,
+  MachineDesktopGrantTarget,
+} from '@cairn/shared';
 import {
   DOWNLOAD_TIMEOUT_MS,
   isMuslLinux,
@@ -49,6 +56,12 @@ const MAC_PERMISSIONS_DENIED_TTL_MS = 5_000;
 const MAC_PERMISSIONS_POLL_MS = 4_000;
 
 export const CUA_DRIVER_VERSION = '0.73.7';
+export const CUA_DRIVER_MIN_SELF_CHECK_VERSION = '0.70.0';
+const DEFAULT_MAC_GRANT_TARGET: MachineDesktopGrantTarget = {
+  appName: 'CuaDriver',
+  bundleId: 'com.trycua.driver',
+  path: '/Applications/CuaDriver.app',
+};
 export const CUA_DRIVER_INSTALL_COMMAND = 'curl -fsSL https://cua.ai/driver/install.sh | bash';
 const CUA_RELEASE_BASE = `https://github.com/trycua/cua/releases/download/cua-driver-rs-v${CUA_DRIVER_VERSION}`;
 
@@ -110,8 +123,9 @@ export const CUA_DRIVER_RELEASES: Readonly<Record<string, CuaReleaseAsset>> = {
 };
 
 export interface MacDesktopPermissions {
-  readonly accessibility: boolean;
-  readonly screenRecording: boolean;
+  readonly accessibility: DesktopPermissionState;
+  readonly screenRecording: DesktopPermissionState;
+  readonly daemonRunning?: boolean;
   readonly detail?: string;
   readonly needsUpgrade?: boolean;
 }
@@ -128,8 +142,10 @@ export interface DesktopStreamDeps {
   hasBinary?: (name: string) => boolean;
   /** Explicit resolved cua-driver path (`null` forces absent in tests; `undefined` probes disk/PATH). */
   cuaBinary?: string | null;
-  /** Pre-probed macOS TCC permission booleans for synchronous `probeDesktop` calls. */
+  /** Pre-probed macOS TCC permission states for synchronous `probeDesktop` calls. */
   macPermissions?: MacDesktopPermissions;
+  /** Pre-probed macOS grant target metadata for deterministic tests. */
+  macGrantTarget?: MachineDesktopGrantTarget;
   socketExists?: (path: string) => boolean;
   readOsRelease?: () => string;
   passwordlessSudo?: () => boolean;
@@ -219,6 +235,80 @@ export function resolveCuaDriverBinary(options: {
   return null;
 }
 
+function parseSemverCore(version: string): [number, number, number] | null {
+  const cleaned = version.trim().replace(/^v/i, '').split(/[+-]/, 1)[0] ?? '';
+  if (cleaned === '') return null;
+  const parts = cleaned.split('.');
+  if (parts.length === 0 || parts.length > 3) return null;
+  const nums: number[] = [];
+  for (const part of parts) {
+    if (!/^\d+$/.test(part)) return null;
+    nums.push(Number(part));
+  }
+  return [nums[0] ?? 0, nums[1] ?? 0, nums[2] ?? 0];
+}
+
+export function compareSemver(a: string, b: string): number {
+  const pa = parseSemverCore(a);
+  const pb = parseSemverCore(b);
+  if (pa === null || pb === null) return 0;
+  for (let i = 0; i < 3; i += 1) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff < 0 ? -1 : 1;
+  }
+  return 0;
+}
+
+export function isOutdatedCuaDriverVersion(version: string): boolean {
+  if (parseSemverCore(version) === null) return false;
+  return compareSemver(version, CUA_DRIVER_MIN_SELF_CHECK_VERSION) < 0;
+}
+
+function readPlistString(plistXml: string, key: string): string | undefined {
+  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = new RegExp(
+    `<key>\\s*${escapedKey}\\s*</key>\\s*<string>([^<]*)</string>`,
+    'm',
+  ).exec(plistXml);
+  const raw = match?.[1]?.trim();
+  if (raw === undefined || raw === '') return undefined;
+  return raw
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'");
+}
+
+export function readMacAppGrantTarget(binaryPath: string): MachineDesktopGrantTarget {
+  const suffix = '/Contents/MacOS/cua-driver';
+  const appPath = binaryPath.endsWith(suffix)
+    ? binaryPath.slice(0, -suffix.length) || DEFAULT_MAC_GRANT_TARGET.path
+    : DEFAULT_MAC_GRANT_TARGET.path;
+  try {
+    const xml = readFileSync(`${appPath}/Contents/Info.plist`, 'utf8');
+    const appName =
+      readPlistString(xml, 'CFBundleDisplayName') ??
+      readPlistString(xml, 'CFBundleName') ??
+      DEFAULT_MAC_GRANT_TARGET.appName;
+    const bundleId =
+      readPlistString(xml, 'CFBundleIdentifier') ?? DEFAULT_MAC_GRANT_TARGET.bundleId;
+    const version = readPlistString(xml, 'CFBundleShortVersionString');
+    return {
+      appName,
+      bundleId,
+      path: appPath,
+      ...(version !== undefined ? { version } : {}),
+    };
+  } catch {
+    return {
+      appName: DEFAULT_MAC_GRANT_TARGET.appName,
+      bundleId: DEFAULT_MAC_GRANT_TARGET.bundleId,
+      path: appPath,
+    };
+  }
+}
+
 export function parseCuaPermissionsStatus(stdout: string): MacDesktopPermissions | null {
   let raw: unknown;
   try {
@@ -230,14 +320,16 @@ export function parseCuaPermissionsStatus(stdout: string): MacDesktopPermissions
   const rec = raw as Record<string, unknown>;
   if (typeof rec.accessibility === 'boolean' && typeof rec.screen_recording === 'boolean') {
     return {
-      accessibility: rec.accessibility,
-      screenRecording: rec.screen_recording,
+      accessibility: rec.accessibility ? 'granted' : 'denied',
+      screenRecording: rec.screen_recording ? 'granted' : 'denied',
+      ...(typeof rec.daemon_running === 'boolean' ? { daemonRunning: rec.daemon_running } : {}),
     };
   }
   if (rec.status === 'unknown' || rec.daemon_running === false) {
     return {
-      accessibility: false,
-      screenRecording: false,
+      accessibility: 'unknown',
+      screenRecording: 'unknown',
+      ...(typeof rec.daemon_running === 'boolean' ? { daemonRunning: rec.daemon_running } : {}),
       ...(typeof rec.reason === 'string' && rec.reason.trim() !== '' ? { detail: rec.reason } : {}),
       ...(rec.status === 'unknown' && rec.daemon_running === undefined
         ? { needsUpgrade: true }
@@ -247,16 +339,54 @@ export function parseCuaPermissionsStatus(stdout: string): MacDesktopPermissions
   return null;
 }
 
-export function missingMacPermissionsDetail(perms: {
-  readonly accessibility: boolean;
-  readonly screenRecording: boolean;
-  readonly detail?: string;
-}): string {
+export function resolveMacNextStep(input: {
+  readonly installed: boolean;
+  readonly perms: MacDesktopPermissions | null;
+  readonly version?: string;
+}): DesktopNextStep | null {
+  if (!input.installed) return 'install';
+  const { perms, version } = input;
+  if (perms !== null && perms.accessibility === 'granted' && perms.screenRecording === 'granted') {
+    return null;
+  }
+  if (
+    perms?.needsUpgrade === true ||
+    (version !== undefined && isOutdatedCuaDriverVersion(version))
+  ) {
+    return 'upgrade';
+  }
+  if (perms === null || perms.accessibility === 'unknown' || perms.screenRecording === 'unknown') {
+    return 'start-driver';
+  }
+  if (perms.accessibility === 'denied') return 'grant-accessibility';
+  if (perms.screenRecording === 'denied') return 'grant-screen-recording';
+  return 'grant-accessibility';
+}
+
+export function missingMacPermissionsDetail(
+  perms: {
+    readonly accessibility: DesktopPermissionState;
+    readonly screenRecording: DesktopPermissionState;
+    readonly detail?: string;
+  },
+  grantTarget: MachineDesktopGrantTarget = DEFAULT_MAC_GRANT_TARGET,
+  nextStep?: DesktopNextStep | null,
+): string {
   if (perms.detail !== undefined && perms.detail.trim() !== '') return perms.detail;
+  if (nextStep === 'upgrade') {
+    const ver = grantTarget.version !== undefined ? ` (${grantTarget.version})` : '';
+    return `${grantTarget.appName}${ver} needs to be upgraded to ${CUA_DRIVER_MIN_SELF_CHECK_VERSION}+ to verify macOS permissions`;
+  }
+  if (nextStep === 'start-driver') {
+    return `Could not read macOS TCC permissions for ${grantTarget.appName} (${grantTarget.bundleId}); start ${grantTarget.appName} and recheck`;
+  }
   const missing: string[] = [];
-  if (!perms.accessibility) missing.push('Accessibility');
-  if (!perms.screenRecording) missing.push('Screen Recording');
-  return `Missing macOS ${missing.join(' and ')} permission${missing.length > 1 ? 's' : ''} for CuaDriver.app`;
+  if (perms.accessibility === 'denied') missing.push('Accessibility');
+  if (perms.screenRecording === 'denied') missing.push('Screen Recording');
+  if (missing.length > 0) {
+    return `Missing macOS ${missing.join(' and ')} permission${missing.length > 1 ? 's' : ''} for ${grantTarget.appName}.app`;
+  }
+  return `Could not verify macOS permissions for ${grantTarget.appName}.app`;
 }
 
 function probeMacPermissionsSync(binary: string): MacDesktopPermissions {
@@ -268,15 +398,15 @@ function probeMacPermissionsSync(binary: string): MacDesktopPermissions {
     });
     return (
       parseCuaPermissionsStatus(stdout) ?? {
-        accessibility: false,
-        screenRecording: false,
+        accessibility: 'unknown',
+        screenRecording: 'unknown',
         detail: 'Could not read CuaDriver.app permission status',
       }
     );
   } catch {
     return {
-      accessibility: false,
-      screenRecording: false,
+      accessibility: 'unknown',
+      screenRecording: 'unknown',
       detail: 'Could not read CuaDriver.app permission status',
     };
   }
@@ -317,27 +447,39 @@ export function probeDesktop(deps: DesktopStreamDeps = {}): MachineDesktop {
         ready: false,
         reason: 'not-installed',
         detail: 'CuaDriver.app is not installed in /Applications',
+        grantTarget: deps.macGrantTarget ?? DEFAULT_MAC_GRANT_TARGET,
+        nextStep: 'install',
         install: { auto: autoSupported, command: CUA_DRIVER_INSTALL_COMMAND },
       };
     }
+    const grantTarget = deps.macGrantTarget ?? readMacAppGrantTarget(cuaBin);
     const perms = deps.macPermissions ?? probeMacPermissionsSync(cuaBin);
-    if (!perms.accessibility || !perms.screenRecording) {
+    const nextStep = resolveMacNextStep({
+      installed: true,
+      perms,
+      ...(grantTarget.version !== undefined ? { version: grantTarget.version } : {}),
+    });
+    if (perms.accessibility !== 'granted' || perms.screenRecording !== 'granted') {
       return {
         ready: false,
         reason: 'needs-permission',
-        detail: missingMacPermissionsDetail(perms),
+        detail: missingMacPermissionsDetail(perms, grantTarget, nextStep),
         permissions: {
           accessibility: perms.accessibility,
           screenRecording: perms.screenRecording,
         },
-        ...(perms.needsUpgrade === true
+        grantTarget,
+        nextStep,
+        ...(nextStep === 'upgrade'
           ? { install: { auto: autoSupported, command: CUA_DRIVER_INSTALL_COMMAND } }
           : {}),
       };
     }
     return {
       ready: true,
-      permissions: { accessibility: true, screenRecording: true },
+      permissions: { accessibility: 'granted', screenRecording: 'granted' },
+      grantTarget,
+      nextStep: null,
     };
   }
 
@@ -391,6 +533,7 @@ export interface DesktopControllerOptions {
   readonly releaseOverride?: CuaReleaseAsset | null;
   readonly fetchImpl?: typeof fetch;
   readonly readMacPermissions?: (binary: string) => Promise<MacDesktopPermissions>;
+  readonly macGrantTarget?: MachineDesktopGrantTarget;
   /** Interval for the read-only TCC grant watcher while macOS reports needs-permission. */
   readonly permissionPollMs?: number;
   readonly execCommand?: (
@@ -492,15 +635,15 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
       });
       return (
         parseCuaPermissionsStatus(String(stdout)) ?? {
-          accessibility: false,
-          screenRecording: false,
+          accessibility: 'unknown',
+          screenRecording: 'unknown',
           detail: 'Could not read CuaDriver.app permission status',
         }
       );
     } catch (error) {
       return {
-        accessibility: false,
-        screenRecording: false,
+        accessibility: 'unknown',
+        screenRecording: 'unknown',
         detail:
           error instanceof Error && error.message !== ''
             ? error.message
@@ -595,7 +738,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
       : null;
 
   const macPermsTtl = (): number =>
-    cachedMacPerms?.accessibility === true && cachedMacPerms.screenRecording === true
+    cachedMacPerms?.accessibility === 'granted' && cachedMacPerms.screenRecording === 'granted'
       ? MAC_PERMISSIONS_GRANTED_TTL_MS
       : MAC_PERMISSIONS_DENIED_TTL_MS;
 
@@ -608,7 +751,11 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
   const macPermsMissing = (): boolean => {
     if (platform !== 'darwin' || resolveBinary() === null) return false;
     const perms = cachedMacPerms;
-    return perms === undefined || !perms.accessibility || !perms.screenRecording;
+    return (
+      perms === undefined ||
+      perms.accessibility !== 'granted' ||
+      perms.screenRecording !== 'granted'
+    );
   };
 
   /** Watches TCC grants while macOS reports needs-permission so a grant reaches the
@@ -699,6 +846,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
       ...(options.hasBinary !== undefined ? { hasBinary: options.hasBinary } : {}),
       cuaBinary: resolveBinary(),
       ...(cachedMacPerms !== undefined ? { macPermissions: cachedMacPerms } : {}),
+      ...(options.macGrantTarget !== undefined ? { macGrantTarget: options.macGrantTarget } : {}),
     });
   };
 
@@ -762,14 +910,20 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
       };
     }
     if (platform === 'darwin') {
+      const grantTarget = options.macGrantTarget ?? readMacAppGrantTarget(bin);
       const perms = cachedMacPerms ?? probeMacPermissionsSync(bin);
       cachedMacPerms = perms;
-      if (!perms.accessibility || !perms.screenRecording) {
+      if (perms.accessibility !== 'granted' || perms.screenRecording !== 'granted') {
+        const nextStep = resolveMacNextStep({
+          installed: true,
+          perms,
+          ...(grantTarget.version !== undefined ? { version: grantTarget.version } : {}),
+        });
         return {
           binary: null,
           platform,
           env: driverEnv,
-          unavailableReason: missingMacPermissionsDetail(perms),
+          unavailableReason: missingMacPermissionsDetail(perms, grantTarget, nextStep),
         };
       }
     }
@@ -972,14 +1126,17 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
       targetUrl = MACOS_ACCESSIBILITY_SETTINGS_URL;
     } else if (permission === 'screenRecording') {
       targetUrl = MACOS_SCREEN_RECORDING_SETTINGS_URL;
-    } else if (cachedMacPerms?.accessibility === true && !cachedMacPerms.screenRecording) {
+    } else if (
+      cachedMacPerms?.accessibility === 'granted' &&
+      cachedMacPerms.screenRecording !== 'granted'
+    ) {
       targetUrl = MACOS_SCREEN_RECORDING_SETTINGS_URL;
     } else {
       targetUrl = MACOS_ACCESSIBILITY_SETTINGS_URL;
     }
     // Never invoke raw `cua-driver serve` on macOS: open the exact System Settings Privacy pane.
     await execCmd('/usr/bin/open', [targetUrl]);
-    for (const delay of [2_000, 6_000, 15_000]) {
+    for (const delay of [1_500, 3_500, 6_000, 10_000, 15_000]) {
       const t = setTimeout(() => {
         void refreshMacPerms(true);
       }, delay);

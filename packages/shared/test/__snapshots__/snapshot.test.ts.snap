@@ -16079,6 +16079,33 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                 "detail": {
                   "type": "string",
                 },
+                "grantTarget": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "appName": {
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "bundleId": {
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "path": {
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "version": {
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "appName",
+                    "bundleId",
+                    "path",
+                  ],
+                  "type": "object",
+                },
                 "install": {
                   "additionalProperties": false,
                   "properties": {
@@ -16094,14 +16121,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                   ],
                   "type": "object",
                 },
+                "nextStep": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "install",
+                        "upgrade",
+                        "start-driver",
+                        "grant-accessibility",
+                        "grant-screen-recording",
+                      ],
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
                 "permissions": {
                   "additionalProperties": false,
                   "properties": {
                     "accessibility": {
-                      "type": "boolean",
+                      "enum": [
+                        "granted",
+                        "denied",
+                        "unknown",
+                      ],
+                      "type": "string",
                     },
                     "screenRecording": {
-                      "type": "boolean",
+                      "enum": [
+                        "granted",
+                        "denied",
+                        "unknown",
+                      ],
+                      "type": "string",
                     },
                   },
                   "required": [
