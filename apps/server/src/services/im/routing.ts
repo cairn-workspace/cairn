@@ -353,6 +353,20 @@ export function createImRouting(ctx: ImRoutingDeps) {
     let coalescedRow: ReturnType<typeof writeUserRow> = null;
     let coalescedStepId: string | null = null;
     const coalescePending = () => {
+      const threadState = deps.db
+        .select({ activeRun: chiefThread.activeRun })
+        .from(chiefThread)
+        .where(eq(chiefThread.id, threadRow.id))
+        .get();
+      const activeRun = threadState?.activeRun;
+      const activeStepId =
+        typeof activeRun === 'object' &&
+        activeRun !== null &&
+        'stepId' in activeRun &&
+        typeof activeRun.stepId === 'string' &&
+        activeRun.stepId !== ''
+          ? activeRun.stepId
+          : null;
       const pendingRows = deps.db
         .select()
         .from(coordinatorInput)
@@ -361,11 +375,19 @@ export function createImRouting(ctx: ImRoutingDeps) {
             eq(coordinatorInput.threadId, threadRow.id),
             eq(coordinatorInput.state, 'pending'),
             eq(coordinatorInput.kind, 'initial'),
+            isNull(coordinatorInput.conversationId),
           ),
         )
         .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
         .all();
       for (const candidate of pendingRows) {
+        if (candidate.conversationId !== null) continue;
+        if (
+          activeStepId !== null &&
+          (candidate.stepId === activeStepId || candidate.id === activeStepId)
+        ) {
+          continue;
+        }
         const origin = originOf(candidate.stepId);
         if (
           origin === undefined ||
@@ -388,7 +410,13 @@ export function createImRouting(ctx: ImRoutingDeps) {
         const res = deps.db
           .update(coordinatorInput)
           .set({ content: updatedPrompt, ownerMessageIds })
-          .where(and(eq(coordinatorInput.id, candidate.id), eq(coordinatorInput.state, 'pending')))
+          .where(
+            and(
+              eq(coordinatorInput.id, candidate.id),
+              eq(coordinatorInput.state, 'pending'),
+              isNull(coordinatorInput.conversationId),
+            ),
+          )
           .run();
         if (res.changes === 1) {
           coalescedRow = written;
