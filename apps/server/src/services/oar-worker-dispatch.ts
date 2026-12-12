@@ -781,6 +781,7 @@ function resolveFreshProjectPlacement(db: Db, projectId: string): OarWorkerPlace
         'project_repo_unusable',
       );
     }
+    const { landingMode } = projectMergeConfigSchema.parse(projectRow.autonomy ?? {});
     return {
       kind: 'repo-worktree',
       workspace: {
@@ -788,6 +789,7 @@ function resolveFreshProjectPlacement(db: Db, projectId: string): OarWorkerPlace
         projectId,
         cloneUrl: repo.cloneUrl,
         baseBranch,
+        ...(landingMode !== 'branch' ? { landingMode } : {}),
       },
     };
   }
@@ -812,7 +814,7 @@ export function resolveOarWorkerPlacement(
   if (metadata?.workspace !== undefined) {
     return { kind: 'repo-worktree', workspace: metadata.workspace };
   }
-  if (metadata !== null) return { kind: 'scratch' };
+  if (metadata?.prompt !== undefined) return { kind: 'scratch' };
   if (input.projectId !== null) {
     return resolveFreshProjectPlacement(deps.db, input.projectId);
   }
@@ -845,7 +847,9 @@ export function buildOarWorkerEvent(
   const resolved =
     input.model !== undefined || input.accountId !== undefined
       ? { model: input.model, accountId: input.accountId }
-      : existingMeta !== null
+      : existingMeta?.model !== undefined ||
+          existingMeta?.accountId !== undefined ||
+          existingMeta?.prompt !== undefined
         ? { model: existingMeta.model, accountId: existingMeta.accountId }
         : resolveWorkerRoute(deps.db, row.teamId, input.runtime);
   const placement = resolveOarWorkerPlacement(deps, {

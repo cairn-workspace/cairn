@@ -663,7 +663,9 @@ export async function connectOarMachineRunner(
             appendSystemPrompt: nextAppendSystemPrompt,
             worktreeBoundary: {
               worktreeCwd: prepared.cwd,
-              ...(isLocal ? { forbiddenRoots: [workspace.localPath] } : {}),
+              forbiddenRoots: isLocal
+                ? [workspace.localPath, options.paths.workspacesDir]
+                : [options.paths.workspacesDir],
             },
           };
         } catch (error) {
@@ -698,7 +700,10 @@ export async function connectOarMachineRunner(
           ...eventWithoutWorkspace,
           cwd: sessionDir,
           appendSystemPrompt,
-          worktreeBoundary: { worktreeCwd: sessionDir },
+          worktreeBoundary: {
+            worktreeCwd: sessionDir,
+            forbiddenRoots: [options.paths.workspacesDir],
+          },
         };
       }
       return await innerRunSession(resolvedEvent, observedCtx);
