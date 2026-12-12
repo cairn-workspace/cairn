@@ -1,7 +1,5 @@
-import type { ModelRef, StreamRecord } from '@cairn/shared';
-import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
-import { useLiveData } from '../api/provider.js';
+import type { ModelControl } from '../api/conversation-model.js';
 import {
   ChiefConversation,
   ChiefScrollProvider,
@@ -12,11 +10,11 @@ import type { UnsentSends } from '../chief/outbox.js';
 import { COMPOSER_NOTICE_WRAP_CLS } from '../components/chat/composer-notice.js';
 import { NoticeLine } from '../components/chat/notice-line.js';
 import { Button } from '../components/ui/button.js';
-import { toast } from '../components/ui/toaster.js';
+import { toast, toastError } from '../components/ui/toaster.js';
 import type { ChiefStreamItem } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { randomId } from '../lib/random-id.js';
-import { readOarSessionRecords } from './api.js';
+import { stopOarWorker } from './api.js';
 import {
   type OarWorkerControlCapabilities,
   type OarWorkerTerminalStatus,
@@ -29,7 +27,6 @@ import {
   settleStreamToolItems,
   streamBadgeStatusOf,
   workerContextOf,
-  workerModelOf,
 } from './stream-model.js';
 import {
   type OarWorkerStreamControllerHandle,
@@ -144,23 +141,6 @@ export function useWorkerSends(
   return { rows, send, unsent };
 }
 
-const NO_RECORDS: readonly StreamRecord[] = [];
-
-/**
- * The first records of a worker session, which hold the `model` record of its first run. The stream itself opens on
- * its newest page, so for a long session that record is not among the records it has read.
- */
-function useWorkerSessionHead(sessionId: string): readonly StreamRecord[] {
-  const { live } = useLiveData();
-  const head = useQuery({
-    queryKey: ['oar-worker-head', sessionId],
-    queryFn: () => readOarSessionRecords(sessionId, { viewKind: 'worker', afterSeq: 0, limit: 10 }),
-    enabled: live,
-    staleTime: Number.POSITIVE_INFINITY,
-  });
-  return head.data?.records ?? NO_RECORDS;
-}
-
 export interface WorkerConversationProps extends OarWorkerStreamDependencies {
   sessionId: string;
   /** Where the unsent draft is kept (`todo:<id>`). */
@@ -171,8 +151,8 @@ export interface WorkerConversationProps extends OarWorkerStreamDependencies {
   onTerminalStatus?: ((status: OarWorkerTerminalStatus | null) => void) | undefined;
   /** Lifecycle and error records feed the header status chip, never chat rows. */
   onStreamStatus?: ((status: OarStreamBadgeStatus | null) => void) | undefined;
-  /** The model the task runs on, for the head's model chip. */
-  onModel?: ((model: ModelRef | null) => void) | undefined;
+  /** The task's model picker (its override); null where the conversation belongs to no task. */
+  model?: ModelControl | null | undefined;
 }
 
 /** A task's conversation: the Coordinator's own conversation component at the `steps` disclosure. */
@@ -183,7 +163,7 @@ export function WorkerConversation({
   rateLimited = false,
   onTerminalStatus,
   onStreamStatus,
-  onModel,
+  model = null,
   createController,
   createClientMessageId,
 }: WorkerConversationProps) {
@@ -194,26 +174,20 @@ export function WorkerConversation({
     createClientMessageId,
   });
   const { state } = stream;
-  const head = useWorkerSessionHead(sessionId);
   const badge = streamBadgeStatusOf({ items: state.items, connection: state.status });
   const terminal = terminalStatusOfRecords(state.records);
-  const model = useMemo(() => workerModelOf([...head, ...state.records]), [head, state.records]);
-  const provider = model?.provider ?? null;
-  const modelId = model?.modelId ?? null;
   useEffect(() => {
     onTerminalStatus?.(terminal);
   }, [onTerminalStatus, terminal]);
   useEffect(() => {
     onStreamStatus?.(badge);
   }, [onStreamStatus, badge]);
-  useEffect(() => {
-    onModel?.(provider === null || modelId === null ? null : { provider, modelId });
-  }, [onModel, provider, modelId]);
   return (
     <WorkerConversationView
       sessionId={sessionId}
       draftScope={draftScope}
       stream={stream}
+      model={model}
       rateLimited={rateLimited || terminal === 'rate_limited'}
     />
   );
@@ -223,11 +197,13 @@ export function WorkerConversationView({
   sessionId,
   draftScope,
   stream: { state, sendInput, loadOlder },
+  model = null,
   rateLimited = false,
 }: {
   sessionId: string;
   draftScope: string;
   stream: OarWorkerStreamControllerHandle;
+  model?: ModelControl | null;
   rateLimited?: boolean;
 }) {
   const { t } = useI18n();
@@ -237,24 +213,25 @@ export function WorkerConversationView({
   const sends = useWorkerSends(sendInput, recorded);
   const stream = [...recorded, ...sends.rows];
   const context = useMemo(() => workerContextOf(state.records), [state.records]);
-  // A task keeps the model it started on: the head names it, the composer offers no picker.
   const composerFacts: ComposerFacts = {
-    model: null,
+    model,
     context,
     loading: state.status === 'loading',
   };
 
   const unsupported = unsupportedOperationsOf(state.capabilities);
   const steerUnsupported = unsupported.includes('steer');
-  const sideUnsupported = unsupported.filter((operation) => operation !== 'steer');
-  const sideReason =
-    sideUnsupported.length === 0
-      ? null
-      : sideUnsupported.length === 2
-        ? t('当前运行方式不支持停止与恢复')
-        : sideUnsupported[0] === 'abort'
-          ? t('当前运行方式不支持停止')
-          : t('当前运行方式不支持恢复运行');
+  const resumeUnsupported = unsupported.includes('resume');
+  // The server stops any worker's turn; an answer that stopped nothing says what the turn is doing instead.
+  const stop = () => {
+    stopOarWorker(sessionId).then(
+      (result) => {
+        if (!result.aborted)
+          toast(result.status === 'stopping' ? t('正在停止') : t('这次运行已结束'));
+      },
+      (error: unknown) => toastError(t('停止失败，请重试。'), error),
+    );
+  };
   const settled = badge === 'done' || badge === 'failed' || badge === 'cancelled';
   const placeholder = steerUnsupported
     ? t('当前运行方式不支持追问')
@@ -306,13 +283,16 @@ export function WorkerConversationView({
         data-request-id={state.controlRejection.requestId ?? undefined}
       />
     ),
-    sideReason !== null && (
+    resumeUnsupported && (
       <NoticeLine
         key="capability"
         testId="oar-worker-capability-disabled"
         tone="neutral"
-        label={<span data-testid="oar-worker-capability-disabled-label">{sideReason}</span>}
-        data-operations={sideUnsupported.join(',')}
+        label={
+          <span data-testid="oar-worker-capability-disabled-label">
+            {t('当前运行方式不支持恢复运行')}
+          </span>
+        }
       />
     ),
   ].filter(Boolean);
@@ -334,10 +314,9 @@ export function WorkerConversationView({
           running: badge === 'running',
         }}
         composerFacts={composerFacts}
-        attachBlocked={t('任务暂不支持附件')}
         mentionGroups={mentionGroups}
         onSend={steerUnsupported ? undefined : sends.send}
-        onStop={() => toast(t('任务暂不支持停止当前回复'))}
+        onStop={stop}
         unsent={sends.unsent}
         earlier={{
           loading: state.loadingOlder === true,

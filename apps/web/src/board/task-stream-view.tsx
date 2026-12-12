@@ -1,11 +1,9 @@
-import type { ModelRef } from '@cairn/shared';
 import { ArrowLeft } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
-import { useModelCatalog } from '../api/conversation-model.js';
-import { modelNameOf, optionOf } from '../chief/model-pane-data.js';
+import { useTaskModelControl } from '../api/conversation-model.js';
+import { useComposerModel } from '../chief/composer-model-chip.js';
 import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip, PANE_ICON_BTN, TOOLBAR_GLYPH_OPEN } from '../components/icon-tooltip.js';
-import { modelMarkFor } from '../components/model-identity.js';
 import { Button } from '../components/ui/button.js';
 import { StatusChip } from '../components/ui/status-chip.js';
 import type { TodoRecord } from '../fixtures/records.js';
@@ -53,42 +51,10 @@ function statusChipOf(
 }
 
 /**
- * The model a task runs on, in its head on a desktop: its mark, named by the tooltip, read-only, since a task keeps the
- * model it started on (C25). The drawer's head row leaves no room for the name beside the title; a phone head has none
- * for the mark either, and 详情 lists the models there.
- */
-function TaskModel({ model }: { model: ModelRef }) {
-  const { t } = useI18n();
-  const { options } = useModelCatalog();
-  const narrow = useNarrow();
-  if (narrow) return null;
-  const name = modelNameOf(model, options) ?? model.modelId;
-  const Mark = modelMarkFor(
-    optionOf(model, options) ?? { runtime: model.provider, modelId: model.modelId },
-  );
-  return (
-    <IconTooltip
-      label={t('任务的模型：{model}', { model: name })}
-      side="bottom"
-      trigger={
-        <span
-          data-testid="task-model"
-          role="img"
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users reach the name the tooltip shows.
-          tabIndex={0}
-          className="grid size-7 flex-none place-items-center rounded-(--radius-control) text-content-secondary outline-none focus-visible:ring-2 focus-visible:ring-(--focus-ring)"
-        />
-      }
-    >
-      <Mark aria-hidden className="size-4" />
-    </IconTooltip>
-  );
-}
-
-/**
  * An opened task in the drawer (C14): the drawer's one head row with back, the task's title, its model, its status and
  * 详情, then the task's conversation, the Coordinator's own one at the steps disclosure, its composer docked at the
- * bottom.
+ * bottom. The model is the Coordinator's model picker on the task's override: on a desktop it opens from the model's
+ * mark in the head (the head row leaves no room for its name), on a phone from the composer's + menu.
  */
 export function TaskStreamView({
   todo,
@@ -101,8 +67,10 @@ export function TaskStreamView({
 }: TaskStreamViewProps) {
   const { t } = useI18n();
   const [streamStatus, setStreamStatus] = useState<OarStreamBadgeStatus | null>(null);
-  const [model, setModel] = useState<ModelRef | null>(null);
   const sessionId = oarSessionIdOfTodo(todo);
+  const narrow = useNarrow();
+  const model = useTaskModelControl(sessionId === null ? null : todo.id);
+  const headModel = useComposerModel(narrow ? null : model, narrow, { mark: true }).chip;
   const chip = statusChipOf(streamStatus);
   // The 详情 link opens the one global RunTrace dialog on this OAR session,
   // exactly as the Coordinator's run links do.
@@ -138,7 +106,7 @@ export function TaskStreamView({
         >
           {todo.title}
         </h2>
-        {sessionId !== null && model !== null && <TaskModel model={model} />}
+        {headModel}
         {sessionId !== null ? (
           chip !== null && (
             <span
@@ -171,7 +139,7 @@ export function TaskStreamView({
             sessionId={sessionId}
             draftScope={`todo:${todo.id}`}
             onStreamStatus={setStreamStatus}
-            onModel={setModel}
+            model={model}
             {...(capabilities !== undefined ? { capabilities } : {})}
             {...(createController !== undefined ? { createController } : {})}
             {...(createClientMessageId !== undefined ? { createClientMessageId } : {})}

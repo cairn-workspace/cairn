@@ -44,6 +44,13 @@ vi.mock('../src/oar/worker-conversation.js', () => ({
   },
 }));
 
+// The head's model picker reads the task's model over the API; this wiring test has no query client or media queries.
+vi.mock('../src/api/conversation-model.js', () => ({ useTaskModelControl: () => null }));
+vi.mock('../src/chief/composer-model-chip.js', () => ({
+  useComposerModel: () => ({ chip: null, menuRow: null }),
+}));
+vi.mock('../src/board/use-narrow.js', () => ({ useNarrow: () => false }));
+
 vi.mock('../src/components/icon-tooltip.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/components/icon-tooltip.js')>()),
   IconTooltip: ({ trigger, children }: { trigger: ReactElement; children: unknown }) =>

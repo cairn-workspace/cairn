@@ -607,6 +607,17 @@ describe('worker header status and context-shaped usage', () => {
     expect(streamBadgeStatusOf({ items: [lifecycle('open_requested')] })).toBe('running');
     expect(streamBadgeStatusOf({ items: [lifecycle('turn_ended')] })).toBe('done');
     expect(streamBadgeStatusOf({ items: [lifecycle('dispose_requested')] })).toBe('cancelled');
+    // The record `POST /api/oar/sessions/:id/stop` writes when the owner stops a turn.
+    expect(
+      streamBadgeStatusOf({
+        items: [
+          lifecycle('open_requested'),
+          displayItemOfStreamRecord(
+            record('lifecycle', { event: 'turn_aborted', reason: 'owner_abort' }, 2),
+          ),
+        ],
+      }),
+    ).toBe('cancelled');
     expect(
       streamBadgeStatusOf({
         items: [lifecycle('open_requested'), displayItemOfStreamRecord(record('error', {}))],

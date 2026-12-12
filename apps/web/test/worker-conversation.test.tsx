@@ -335,14 +335,10 @@ describe('task conversation capability gating', () => {
     expect(html).not.toContain('当前运行方式不支持追问');
   });
 
-  test('says which side controls are unavailable with an honest reason', () => {
-    const html = renderView(
-      streamState({ capabilities: { abort: 'unsupported', resume: 'unsupported' } }),
-    );
-    expect(tagWith(html, 'oar-worker-capability-disabled')).toContain(
-      'data-operations="abort,resume"',
-    );
-    expect(html).toContain('当前运行方式不支持停止与恢复');
+  test('says resume is unavailable with an honest reason', () => {
+    const html = renderView(streamState({ capabilities: { resume: 'unsupported' } }));
+    expect(html).toContain('data-testid="oar-worker-capability-disabled"');
+    expect(html).toContain('当前运行方式不支持恢复运行');
   });
 
   test('surfaces a typed control rejection with its raw code and reason', () => {
@@ -426,7 +422,6 @@ describe('useOarWorkerStreamController', () => {
     const { host } = installPresenceDom();
     const fake = fakeController(streamState());
     const capabilities: OarWorkerControlCapabilities = {
-      abort: 'unsupported',
       steer: 'supported',
       resume: 'unprobed',
     };

@@ -3,8 +3,10 @@ import { cn } from 'cn';
 import { ChevronRight, ChevronsUpDown } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { type ModelControl, useModelCatalog } from '../api/conversation-model.js';
+import { IconTooltip, PANE_ICON_BTN } from '../components/icon-tooltip.js';
 import { KeyedMenuItem } from '../components/menu-keys.js';
 import { modelMarkFor } from '../components/model-identity.js';
+import { Button } from '../components/ui/button.js';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../components/ui/dialog.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import { useI18n } from '../i18n/provider.js';
@@ -14,9 +16,9 @@ import { ModelPanes, type PaneColumn, PaneFooter } from './model-panes.js';
 const SHEET_CLS =
   'top-auto bottom-0 left-0 flex max-h-4/5 w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-t-(--radius-sheet) rounded-b-none p-0 sm:max-w-none data-open:slide-in-from-bottom data-open:zoom-in-100 data-closed:slide-out-to-bottom data-closed:zoom-out-100';
 
-// The picker opens from a labelled value row (the drawer's 高级 → 模型) as a popover beside it, or on a phone as the
-// bottom sheet, from that row or from the composer's + menu.
-type PickerFace = { sheet: true; row: ModelRow | null } | { sheet: false; row: ModelRow };
+// The picker opens from a labelled value row (the drawer's 高级 → 模型) or the model's mark alone (a task's head) as a
+// popover beside it, or on a phone as the bottom sheet, from that row or from the composer's + menu.
+type PickerFace = { sheet: true; row: ModelRow | null } | { sheet: false; row: ModelRow | null };
 
 function ModelPicker({
   control,
@@ -130,8 +132,22 @@ function ModelPicker({
       </Dialog>
     );
   }
-  return (
-    <Popover open={open} onOpenChange={change}>
+  // With no row the trigger is the model's mark, named by its tooltip (C4).
+  const trigger =
+    row === null ? (
+      <IconTooltip
+        label={label}
+        side="bottom"
+        trigger={
+          <PopoverTrigger
+            data-testid="composer-model-chip"
+            render={<Button variant="ghost" size="icon" className={PANE_ICON_BTN} />}
+          />
+        }
+      >
+        <Mark aria-hidden className="size-4" />
+      </IconTooltip>
+    ) : (
       <PopoverTrigger
         data-slot="drawer-row"
         data-testid="composer-model-chip"
@@ -140,6 +156,10 @@ function ModelPicker({
       >
         {rowFace(row)}
       </PopoverTrigger>
+    );
+  return (
+    <Popover open={open} onOpenChange={change}>
+      {trigger}
       <PopoverContent
         side="bottom"
         align="end"
@@ -162,13 +182,13 @@ export interface ModelRow {
 }
 
 /**
- * The model picker for `control`: `row` draws its trigger as a labelled value row; on a phone the picker is the bottom
- * sheet, opened from that row or from the + menu's 模型 row (`menuRow`).
+ * The model picker for `control`: `row` draws its trigger as a labelled value row, `mark` as the model's mark alone; on
+ * a phone the picker is the bottom sheet, opened from that row or from the + menu's 模型 row (`menuRow`).
  */
 export function useComposerModel(
   control: ModelControl | null,
   narrow: boolean,
-  { row = null }: { row?: ModelRow | null } = {},
+  { row = null, mark = false }: { row?: ModelRow | null; mark?: boolean } = {},
 ): { chip: ReactNode; menuRow: ReactNode } {
   const { t } = useI18n();
   const { options, ready } = useModelCatalog();
@@ -181,7 +201,8 @@ export function useComposerModel(
   const picker = (face: PickerFace) => (
     <ModelPicker control={control} model={model} open={open} onOpenChange={setOpen} face={face} />
   );
-  if (!narrow) return { chip: row === null ? null : picker({ sheet: false, row }), menuRow: null };
+  if (!narrow)
+    return { chip: row === null && !mark ? null : picker({ sheet: false, row }), menuRow: null };
   const Mark = modelMarkFor(
     optionOf(model.next, options) ?? {
       runtime: model.next?.provider ?? '',

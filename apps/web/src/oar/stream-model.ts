@@ -1,4 +1,4 @@
-import type { ModelRef, StreamRecord } from '@cairn/shared';
+import type { StreamRecord } from '@cairn/shared';
 
 type UnknownObject = Record<string, unknown>;
 
@@ -689,7 +689,13 @@ function badgeStatusOfLifecycle(item: UnknownObject): OarStreamBadgeStatus | nul
   if (state === 'turn_ended' || state === 'exited' || state === 'done' || state === 'completed') {
     return 'done';
   }
-  if (state === 'dispose_requested' || state === 'cancelled' || state === 'canceled') {
+  // `turn_aborted` is the record the server writes when the owner stops a worker's turn.
+  if (
+    state === 'dispose_requested' ||
+    state === 'turn_aborted' ||
+    state === 'cancelled' ||
+    state === 'canceled'
+  ) {
     return 'cancelled';
   }
   if (state === 'failed' || state === 'error') return 'failed';
@@ -746,22 +752,6 @@ function latestRootReading<T>(
     if (value !== null) found = { seq: record.globalSeq, value };
   }
   return found?.value ?? null;
-}
-
-/**
- * The model a worker runs on, from its latest `model` lifecycle record: `provider/modelId` on pi, a bare model id on
- * runtimes that name no provider.
- */
-export function workerModelOf(records: readonly StreamRecord[]): ModelRef | null {
-  return latestRootReading(records, 'lifecycle', (payload) => {
-    if (safeGet(payload, 'event') !== 'model') return null;
-    const model = nonEmptyString(safeGet(payload, 'model'));
-    if (model === null) return null;
-    const slash = model.indexOf('/');
-    return slash <= 0 || slash === model.length - 1
-      ? { provider: '', modelId: model }
-      : { provider: model.slice(0, slash), modelId: model.slice(slash + 1) };
-  });
 }
 
 /** How full the worker's context was when its latest turn settled, from its latest `usage.context` record. */

@@ -1,5 +1,5 @@
 import type { ChiefGetResponse, ConversationModel, TopModel } from '@cairn/shared';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import type { ModelOption } from '../fixtures/records.js';
@@ -127,4 +127,40 @@ export function useThreadModelControl(
     noModel,
     choose: (choice) => save.mutate(choice),
   };
+}
+
+/**
+ * A task's model, picked in the same picker as a Coordinator thread's: its override (`todo.routeOverride.model`) is
+ * read from and saved to `/api/todos/:id/model`, and the task's next turn runs on it.
+ */
+export function useTaskModelControl(todoId: string | null): ModelControl | null {
+  const { live, teamId } = useLiveData();
+  const qc = useQueryClient();
+  const fixture = useFixtureModel(!live && todoId !== null);
+  const key = ['task-model', teamId, todoId];
+  const path = `/api/todos/${encodeURIComponent(todoId ?? '')}/model`;
+  const modelQ = useQuery({
+    queryKey: key,
+    queryFn: () => api.get<ConversationModel>(path),
+    enabled: live && todoId !== null,
+  });
+  const save = useMutation({
+    meta: { action: '切换模型' },
+    mutationFn: (choice: TopModel | null) => api.put<ConversationModel>(path, { model: choice }),
+    onMutate: async (choice) => {
+      await qc.cancelQueries({ queryKey: key });
+      const prior = qc.getQueryData<ConversationModel>(key);
+      if (prior !== undefined) qc.setQueryData(key, optimistic(prior, choice));
+      return { prior };
+    },
+    onError: (_error, _choice, context) => {
+      if (context?.prior !== undefined) qc.setQueryData(key, context.prior);
+    },
+    onSuccess: (saved) => qc.setQueryData(key, saved),
+  });
+  if (todoId === null) return null;
+  if (!live) return { model: fixture.model, noModel: false, choose: fixture.choose };
+  const model = modelQ.data ?? null;
+  if (model === null) return null;
+  return { model, noModel: false, choose: (choice) => save.mutate(choice) };
 }

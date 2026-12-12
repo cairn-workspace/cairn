@@ -87,11 +87,12 @@ export function terminalStatusOfRecords(
   return latest;
 }
 
-export const OAR_WORKER_CONTROL_OPERATIONS = ['abort', 'steer', 'resume'] as const;
+// Stop is not a runtime capability: the server stops any worker turn itself (`POST /api/oar/sessions/:id/stop`).
+export const OAR_WORKER_CONTROL_OPERATIONS = ['steer', 'resume'] as const;
 export type OarWorkerControlOperation = (typeof OAR_WORKER_CONTROL_OPERATIONS)[number];
 /**
- * Session/runtime capability flags for the three controls the worker panel
- * can offer. `unprobed` is not a denial: only `unsupported` disables a control.
+ * Session/runtime capability flags for the controls the worker panel can
+ * offer. `unprobed` is not a denial: only `unsupported` disables a control.
  */
 export type OarWorkerControlCapabilities = Partial<
   Record<OarWorkerControlOperation, CapabilityState>

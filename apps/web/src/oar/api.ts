@@ -137,3 +137,34 @@ export async function sendOarWorkerInput(
   }
   return { ok: true };
 }
+
+/** What `POST /api/oar/sessions/:id/stop` did: `aborted` is false when the turn had already settled or is stopping. */
+export interface StopOarWorkerResponse {
+  aborted: boolean;
+  status: string;
+}
+
+export async function stopOarWorker(
+  sessionId: string,
+  fetcher: FetchWithSession = fetchWithSession,
+): Promise<StopOarWorkerResponse> {
+  const path = `/api/oar/sessions/${encodeURIComponent(sessionId)}/stop`;
+  const body = await responseJson(path, fetcher, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+  });
+  const record =
+    typeof body === 'object' && body !== null && !Array.isArray(body)
+      ? (body as Record<string, unknown>)
+      : null;
+  if (
+    record === null ||
+    record.ok !== true ||
+    typeof record.aborted !== 'boolean' ||
+    typeof record.status !== 'string'
+  ) {
+    throw new Error('Malformed OAR worker stop response');
+  }
+  return { aborted: record.aborted, status: record.status };
+}

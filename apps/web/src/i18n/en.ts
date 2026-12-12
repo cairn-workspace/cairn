@@ -56,7 +56,6 @@ export const EN: Record<string, string> = {
   运行记录流: 'Build transcript',
   正在重连: 'Reconnecting',
   暂无记录: 'No records',
-  '任务的模型：{model}': 'Task model: {model}',
   'Coordinator 开始回复后，它的每一步会出现在这里。':
     'Each step the Coordinator takes shows here once it starts replying.',
   '任务开始运行后，它的每一步会出现在这里。':
@@ -67,11 +66,9 @@ export const EN: Record<string, string> = {
   '给这个任务补充说明…': 'Add a note to this task…',
   操作被运行方式拒绝: 'The runtime rejected this action',
   当前运行方式不支持追问: 'Follow-up is unavailable with this runtime',
-  当前运行方式不支持停止: 'Stop is unavailable with this runtime',
   当前运行方式不支持恢复运行: 'Resume is unavailable with this runtime',
-  当前运行方式不支持停止与恢复: 'Stop and resume are unavailable with this runtime',
-  任务暂不支持附件: 'Tasks do not take attachments yet',
-  任务暂不支持停止当前回复: 'Tasks cannot stop the current reply yet',
+  正在停止: 'Stopping',
+  这次运行已结束: 'This run has already ended',
   '继续这个任务…': 'Continue this task…',
   属于: 'Part of',
   没有结束: 'Not finished',
