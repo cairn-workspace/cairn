@@ -44,14 +44,15 @@ function latestReceipt(
   return null;
 }
 
-// Work the server would ship: commits on the task's own branch that the base branch does not have yet.
-function unshipped(receipt: GitReceipt, sessionId: string): boolean {
+// What POST /ship accepts (apps/server task-ship.ts, its no-git-workspace and nothing-to-ship checks): the button is
+// offered exactly when the server would take it.
+function serverWouldShip(receipt: GitReceipt, ship: TaskShip | null | undefined): boolean {
   return (
     receipt.headSha !== null &&
-    receipt.ahead > 0 &&
     receipt.reason !== 'no_changes' &&
     receipt.reason !== 'repo_missing' &&
-    receipt.branch === `cairn/task-${sessionId}`
+    !(receipt.ahead === 0 && receipt.ship === undefined) &&
+    !(ship?.state === 'shipped' && ship.headSha === receipt.headSha && ship.prUrl === undefined)
   );
 }
 
@@ -64,12 +65,11 @@ function shipViewOf(ship: TaskShip): TaskShipView {
 }
 
 export function taskShipView(input: {
-  sessionId: string;
   ship: TaskShip | null | undefined;
   project: ShipProject | undefined;
   records: readonly Pick<StreamRecord, 'kind' | 'payload' | 'at'>[];
 }): TaskShipView | null {
-  const { project, ship, sessionId } = input;
+  const { project, ship } = input;
   if (project?.repoKind !== 'github' && project?.repoKind !== 'local') return null;
   const custom = (project.shipInstruction ?? '').trim() !== '';
   const latest = latestReceipt(input.records);
@@ -85,7 +85,7 @@ export function taskShipView(input: {
     latest !== null &&
     latest.receipt.ship === undefined &&
     (ship == null || latest.at > ship.at) &&
-    unshipped(latest.receipt, sessionId);
+    serverWouldShip(latest.receipt, ship);
   if (fresh)
     return { state: 'ready', receipt: latest.receipt, target: project.baseBranch ?? null, custom };
   return ship == null ? null : shipViewOf(ship);

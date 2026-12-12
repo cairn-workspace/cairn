@@ -148,7 +148,7 @@ export function TaskStreamView({
             onStreamStatus={setStreamStatus}
             model={model}
             changes={({ records, running }) => {
-              const view = taskShipView({ sessionId, ship: todo.ship, project, records });
+              const view = taskShipView({ ship: todo.ship, project, records });
               return (
                 view !== null && (
                   <TaskShipBar

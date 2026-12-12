@@ -129,6 +129,28 @@ test('a finished task offers 合并 with its changes, and its ship shows shippin
   await expect(shipButton(page)).toHaveCount(0);
 });
 
+test('a later turn that adds no commits keeps 已合并, without 合并 again', async ({ page }) => {
+  const shipped = { state: 'shipped', target: 'main', headSha: SHIPPED_SHA, at: at + 7_000 };
+  await mount(page, {
+    todo: { ...FINISHED, ship: shipped },
+    records: [
+      ...FINISHED_RECORDS,
+      record(5, 'user', { text: 'Ship the changes.', clientMessageId: 'ship-ship_1' }, 2),
+      receiptRecord(6, { headSha: SHIPPED_SHA, ship: shipped }, 2),
+      record(7, 'lifecycle', { event: 'turn_ended' }, 2),
+      record(8, 'user', { text: '只回复 ok', clientMessageId: 'cm-2' }, 3),
+      record(9, 'assistant', { text: 'ok', messageId: 'reply-3' }, 3),
+      // the runner's receipt still counts the commit against the task's original base
+      receiptRecord(10, { headSha: SHIPPED_SHA, ahead: 1 }, 3),
+      record(11, 'lifecycle', { event: 'turn_ended' }, 3),
+    ],
+  });
+  await openTask(page);
+  await expect(page.getByText('ok', { exact: true })).toBeVisible();
+  await expect(ship(page)).toHaveAttribute('data-state', 'shipped');
+  await expect(ship(page).getByTestId('task-ship-button')).toHaveCount(0);
+});
+
 test('a ship that fell back to a pull request links the PR and says why', async ({ page }) => {
   await mount(page, {
     todo: {
@@ -156,9 +178,11 @@ test('the ship turn reads as 开始合并, not as a message the owner wrote', as
     todo: { ...FINISHED, ship: { state: 'shipped', target: BRANCH, headSha: HEAD, at: Date.now() } },
     records: [
       ...FINISHED_RECORDS,
-      record(5, 'user', { text: prompt, clientMessageId: 'ship-ship_1' }, 2),
-      record(6, 'assistant', { text: '已推送到 main。', messageId: 'reply-2' }, 2),
-      record(7, 'lifecycle', { event: 'turn_ended' }, 2),
+      record(5, 'user', { text: prompt, clientMessageId: 'ship-ship_1' }, 1),
+      // the resumed runtime echoes the instruction it was given
+      record(6, 'user', { event: 'user_message', frameType: 'message_start', input: prompt, evidence: 'acknowledged' }, 2),
+      record(7, 'assistant', { text: '已推送到 main。', messageId: 'reply-2' }, 2),
+      record(8, 'lifecycle', { event: 'turn_ended' }, 2),
     ],
   });
   await openTask(page);
