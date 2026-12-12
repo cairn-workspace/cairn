@@ -1,16 +1,24 @@
 import { expect, type Page, test } from '@playwright/test';
 import { TASK, THREAD } from './chief-home-mock';
-import { type AccountsServer, accountsServer, callsTo, mountAccounts, OMARCHY } from './runner-accounts-fixture';
+import {
+  type AccountsServer,
+  accountsServer,
+  callsTo,
+  emitTeam,
+  mountAccounts,
+  OMARCHY,
+} from './runner-accounts-fixture';
 
 // A task names where it runs (执行机 · 服务商 · 账号) under its head. Out of quota, its notice says when it can go on
 // and offers the way out: 切换账号 opens that runner's accounts for the vendor; with no other account it offers
-// 添加账号. While an automatic switch waits for the turn to end it says so, and a finished switch leaves a note.
+// 添加账号. While an automatic switch waits for the turn to end it says so (s125 announces that only as the team
+// stream's `account_switch` event), and a finished switch leaves a note and ends the limit: the task goes on.
 
 const SESSION = TASK.latestBuildId;
 const at = Date.now() - 60_000;
-const record = (globalSeq: number, kind: string, payload: Record<string, unknown>) => ({
+const record = (globalSeq: number, kind: string, payload: Record<string, unknown>, runEpoch = 1) => ({
   sessionId: SESSION,
-  runEpoch: 1,
+  runEpoch,
   oarSeq: globalSeq,
   globalSeq,
   at: at + globalSeq * 1000,
@@ -32,11 +40,11 @@ const sw = (globalSeq: number, over: Record<string, unknown>) =>
     ...over,
   });
 
-const session = (account: { vendor: string; accountId: string } | null) => ({
+const session = (account: { vendor: string; accountId: string } | null, runtime = 'claude') => ({
   id: SESSION,
   teamId: 't1',
   kind: 'worker',
-  runtime: 'claude',
+  runtime,
   runtimeSessionId: 'rt-1',
   machineId: OMARCHY.id,
   ...(account === null ? {} : { account }),
@@ -56,6 +64,7 @@ async function openTask(
   server: AccountsServer,
   records: unknown[],
   account: { vendor: string; accountId: string } | null = { vendor: 'claude', accountId: 'personal' },
+  runtime = 'claude',
 ) {
   await mountAccounts(
     page,
@@ -63,7 +72,7 @@ async function openTask(
     (path, _route, json) => {
       if (path === `/api/oar/sessions/${SESSION}/records`)
         return json({ sessionId: SESSION, records, checkpoint: null, latestGlobalSeq: records.length, nextBeforeSeq: null });
-      if (path === `/api/oar/sessions/${SESSION}`) return json({ session: session(account) });
+      if (path === `/api/oar/sessions/${SESSION}`) return json({ session: session(account, runtime) });
       return undefined;
     },
     { threads: [THREAD] },
@@ -93,16 +102,59 @@ test('the task names its runner, vendor and account; out of quota it offers to s
   ]);
 });
 
-test('an automatic switch in progress says so', async ({ page }) => {
-  await openTask(page, accountsServer(), [...BASE, LIMITED, sw(4, { state: 'switching' })]);
-  await expect(notice(page)).toHaveAttribute('data-variant', 'switching');
-  await expect(notice(page)).toContainText('个人 额度用完，正在自动切换账号');
+const switchEvent = (over: Record<string, unknown>) => ({
+  type: 'account_switch',
+  machineId: OMARCHY.id,
+  vendor: 'claude',
+  fromAccountId: 'personal',
+  automatic: true,
+  sessionIds: [SESSION],
+  ...over,
 });
 
-test('a finished switch leaves a note and the account line names the new account', async ({ page }) => {
+test('an automatic switch in progress says so', async ({ page }) => {
+  await openTask(page, accountsServer(), [...BASE, LIMITED]);
+  await expect(notice(page)).toHaveAttribute('data-variant', 'waiting');
+  // Another task's switch on the same runner leaves this one alone.
+  await emitTeam(page, switchEvent({ state: 'switching', sessionIds: ['other-session'] }));
+  await emitTeam(page, switchEvent({ state: 'switching' }));
+  await expect(notice(page)).toHaveAttribute('data-variant', 'switching');
+  await expect(notice(page)).toContainText('个人 额度用完，正在自动切换账号');
+  // The owner switched by hand before the turn ended: the task waits for quota again.
+  await emitTeam(page, switchEvent({ state: 'aborted', reason: 'owner-changed-selection' }));
+  await expect(notice(page)).toHaveAttribute('data-variant', 'waiting');
+});
+
+test('a finished switch leaves a note, names the new account and ends the limit', async ({ page }) => {
   await openTask(page, accountsServer(), [...BASE, LIMITED, sw(4, { state: 'switched', toAccountId: 'work' })]);
   await expect(page.getByText('个人 额度用完，已自动切换到 工作，接着原来的对话继续')).toBeVisible();
   await expect(page.getByTestId('task-account-line')).toHaveText('omarchy · Claude · 工作');
+  // The task restarts on 工作: no notice says it is out of quota, and the head no longer reads 额度用完.
+  await expect(notice(page)).toHaveCount(0);
+  await expect(page.getByTestId('task-stream-status')).not.toHaveText('额度用完');
+});
+
+test('a task that goes on after its quota comes back drops the limit notice', async ({ page }) => {
+  await openTask(page, accountsServer(), [
+    ...BASE,
+    LIMITED,
+    record(4, 'assistant', { text: '额度恢复了，继续改计数。', messageId: 'reply-2' }, 2),
+  ]);
+  await expect(page.getByText('额度恢复了，继续改计数。')).toBeVisible();
+  await expect(notice(page)).toHaveCount(0);
+  await expect(page.getByTestId('task-stream-status')).not.toHaveText('额度用完');
+});
+
+test('an OpenCode task names its runner, vendor and account', async ({ page }) => {
+  const server = accountsServer();
+  const omarchy = server.machines.find((machine) => machine.id === OMARCHY.id);
+  if (omarchy?.capabilities?.accounts !== undefined)
+    omarchy.capabilities.accounts.opencode = {
+      activeAccountId: 'zen',
+      accounts: [{ id: 'zen', label: 'Zen 订阅', state: 'signed-in', paused: false }],
+    };
+  await openTask(page, server, [...BASE], { vendor: 'opencode', accountId: 'zen' }, 'opencode');
+  await expect(page.getByTestId('task-account-line')).toHaveText('omarchy · OpenCode · Zen 订阅');
 });
 
 test('with no other account the notice offers to add one on that runner', async ({ page }) => {

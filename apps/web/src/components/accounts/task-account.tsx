@@ -1,5 +1,7 @@
 import {
+  ACCOUNT_SWITCH_EVENT,
   ACCOUNT_VENDORS,
+  type AccountSwitchEvent,
   type AccountSwitchRecord,
   type AccountVendor,
   accountSwitchRecordSchema,
@@ -11,7 +13,7 @@ import { type AccountHost, oarSessionQuery, useAccountHosts } from '../../api/ru
 import type { ChiefStreamItem } from '../../fixtures/records.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
-import type { OarStreamDisplayItem } from '../../oar/stream-model.js';
+import { type OarStreamDisplayItem, terminalStatusValue } from '../../oar/stream-model.js';
 import { NOTICE_ACTION_CLS, NoticeLine } from '../chat/notice-line.js';
 import { Button } from '../ui/button.js';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '../ui/dropdown-menu.js';
@@ -69,12 +71,32 @@ function accountSwitchOf(item: OarStreamDisplayItem): AccountSwitchRecord | null
   return accountSwitchRecordSchema.safeParse(item.payload).data ?? null;
 }
 
-export function latestAccountSwitch(
+/**
+ * The task's account switch as its notice reads it: the stream's latest switch record, or the automatic switch the team
+ * stream says waits for the turn to end, until a switch record lands after the task's latest limit.
+ */
+export function taskAccountSwitch(
   items: readonly OarStreamDisplayItem[],
+  live: AccountSwitchEvent | null,
 ): AccountSwitchRecord | null {
   let latest: AccountSwitchRecord | null = null;
-  for (const item of items) latest = accountSwitchOf(item) ?? latest;
-  return latest;
+  let settled = false;
+  for (const item of items) {
+    const record = accountSwitchOf(item);
+    if (record !== null) {
+      latest = record;
+      settled = true;
+    } else if (item.kind === 'error' && terminalStatusValue(item.code) === 'rate_limited')
+      settled = false;
+  }
+  if (live?.state !== 'switching' || settled) return latest;
+  return {
+    event: ACCOUNT_SWITCH_EVENT,
+    state: 'switching',
+    vendor: live.vendor,
+    fromAccountId: live.fromAccountId,
+    automatic: live.automatic,
+  };
 }
 
 function labelIn(host: AccountHost | null, vendor: AccountVendor, id: string, t: TFunc) {
@@ -173,7 +195,7 @@ export function AccountLimitNotice({
   const { host, vendor, accountId } = account;
   if (vendor === null || host === null) return null;
   const vendorName = VENDOR_MARKS[vendor].name;
-  // Until the session names its account (escalation item 7), the notice names the vendor.
+  // A session started before its runner reported accounts names no account: the notice names the vendor.
   const from = accountId === null ? vendorName : labelIn(host, vendor, accountId, t);
   if (record?.state === 'switching')
     return (

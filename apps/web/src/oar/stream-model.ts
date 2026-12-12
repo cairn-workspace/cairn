@@ -1,4 +1,4 @@
-import type { StreamRecord } from '@cairn/shared';
+import { accountSwitchRecordSchema, type StreamRecord } from '@cairn/shared';
 
 type UnknownObject = Record<string, unknown>;
 
@@ -730,19 +730,40 @@ function badgeStatusOfLifecycle(item: UnknownObject): OarStreamBadgeStatus | nul
  * Reads lifecycle/error records only to drive the compact header status pill.
  * The records themselves stay out of the conversation stream.
  */
+/**
+ * True when a record shows the worker went on after an outcome settled in run epoch `outcomeEpoch`: any record of a
+ * later epoch, or the account switch (s125 `account_switch`, `switched`) that restarts it on another account.
+ */
+export function outlivesOutcome(
+  record: { kind: string; runEpoch: number; payload: unknown },
+  outcomeEpoch: number,
+): boolean {
+  if (record.runEpoch > outcomeEpoch) return true;
+  return (
+    record.kind === 'lifecycle' &&
+    accountSwitchRecordSchema.safeParse(record.payload).data?.state === 'switched'
+  );
+}
+
 export function streamBadgeStatusOf(input: {
   items: readonly OarStreamDisplayItem[];
   connection?: 'loading' | 'live' | 'reconnecting' | 'error' | null;
 }): OarStreamBadgeStatus | null {
   let found: OarStreamBadgeStatus | null = null;
+  let foundEpoch = 0;
   for (const entry of input.items) {
     if (!isObject(entry)) continue;
+    if (found !== null && outlivesOutcome(entry, foundEpoch)) found = null;
     const kind = nonEmptyString(safeGet(entry, 'kind'));
     if (kind === 'error') {
       found = terminalStatusValue(safeGet(entry, 'code')) === 'rate_limited' ? 'limited' : 'failed';
+      foundEpoch = entry.runEpoch;
     } else if (kind === 'lifecycle') {
       const status = badgeStatusOfLifecycle(entry);
-      if (status !== null) found = status;
+      if (status !== null) {
+        found = status;
+        foundEpoch = entry.runEpoch;
+      }
     }
   }
   if (found !== null) return found;

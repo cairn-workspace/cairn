@@ -37,6 +37,7 @@ import {
   nextStreamAfterSeq,
   type OarStreamDisplayItem,
   type OarWorkerTerminalStatus,
+  outlivesOutcome,
   terminalStatusValue,
 } from './stream-model.js';
 
@@ -63,14 +64,19 @@ function recordTerminalStatus(record: StreamRecord): OarWorkerTerminalStatus | n
   return null;
 }
 
-/** The last terminal outcome carried by a worker stream, read from its records. */
+/** The last terminal outcome carried by a worker stream, read from its records, until the worker goes on past it. */
 export function terminalStatusOfRecords(
   records: readonly StreamRecord[],
 ): OarWorkerTerminalStatus | null {
   let latest: OarWorkerTerminalStatus | null = null;
+  let latestEpoch = 0;
   for (const record of records) {
+    if (latest !== null && outlivesOutcome(record, latestEpoch)) latest = null;
     const found = recordTerminalStatus(record);
-    if (found !== null) latest = found;
+    if (found !== null) {
+      latest = found;
+      latestEpoch = record.runEpoch;
+    }
   }
   return latest;
 }

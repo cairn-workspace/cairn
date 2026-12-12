@@ -1,5 +1,6 @@
 import {
   type AccountLoginPayload,
+  type AccountSwitchEvent,
   type AccountSwitchRunningSessionsMode,
   type AccountVendor,
   type MachineAccountEntry,
@@ -15,6 +16,7 @@ import { INSTANCE_QUERY_KEY, type InstanceEnvelope, useInstance, useMachines } f
 import { useLiveData } from './provider.js';
 
 export const ACCOUNT_LOGIN_KEY = 'account-login';
+const ACCOUNT_SWITCH_KEY = 'account-switch';
 
 /** A task still on the previous account after a switch (s119 `listRunningVendorSessions`). */
 export interface AccountRunningSession {
@@ -101,13 +103,6 @@ export function useAccountHosts(): AccountHosts {
   };
 }
 
-/** s125's team setting: read only once the team record carries it; until then the toggle stays out of the page. */
-function automaticSwitching(instance: TeamRecord | null): boolean | null {
-  const value: unknown = (instance as { automaticAccountSwitching?: unknown } | null)
-    ?.automaticAccountSwitching;
-  return typeof value === 'boolean' ? value : null;
-}
-
 export interface AccountSwitchSettings {
   runningSessions: AccountSwitchRunningSessionsMode;
   automatic: boolean | null;
@@ -119,7 +114,8 @@ export function useAccountSwitchSettings(): AccountSwitchSettings {
   const instance = useInstance(live).data?.instance ?? null;
   return {
     runningSessions: instance?.accountSwitchRunningSessions ?? 'ask',
-    automatic: automaticSwitching(instance),
+    // Null while the team record does not carry the s125 setting: the toggle stays out of the page.
+    automatic: instance?.automaticAccountSwitching ?? null,
   };
 }
 
@@ -299,4 +295,24 @@ export function useAccountLogin(target: { hostId: string; loginId: string } | nu
 
 export function applyAccountLoginEvent(client: QueryClient, login: AccountLoginPayload) {
   client.setQueryData<AccountLoginPayload | null>([ACCOUNT_LOGIN_KEY, login.loginId], login);
+}
+
+/**
+ * The latest `account_switch` team event naming a task. s125 announces an automatic switch that waits for the turn to
+ * end only here; the outcome (`switched`, `blocked`, `aborted`) also lands in the task's stream.
+ */
+export function useAccountSwitchEvent(sessionId: string | null): AccountSwitchEvent | null {
+  return (
+    useQuery({
+      queryKey: [ACCOUNT_SWITCH_KEY, sessionId] as const,
+      queryFn: () => null,
+      enabled: sessionId !== null,
+      staleTime: Number.POSITIVE_INFINITY,
+    }).data ?? null
+  );
+}
+
+export function applyAccountSwitchEvent(client: QueryClient, event: AccountSwitchEvent) {
+  for (const sessionId of event.sessionIds ?? [])
+    client.setQueryData<AccountSwitchEvent | null>([ACCOUNT_SWITCH_KEY, sessionId], event);
 }

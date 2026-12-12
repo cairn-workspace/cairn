@@ -5,6 +5,7 @@ import {
 } from '@cairn/shared';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import type { ModelControl } from '../api/conversation-model.js';
+import { useAccountSwitchEvent } from '../api/runner-accounts.js';
 import {
   ChiefConversation,
   ChiefScrollProvider,
@@ -16,8 +17,8 @@ import {
   AccountLimitNotice,
   accountKnown,
   accountSwitchNotes,
-  latestAccountSwitch,
   type TaskAccount,
+  taskAccountSwitch,
 } from '../components/accounts/task-account.js';
 import { COMPOSER_NOTICE_WRAP_CLS } from '../components/chat/composer-notice.js';
 import { NoticeLine } from '../components/chat/notice-line.js';
@@ -225,7 +226,11 @@ export function WorkerConversation({
   useEffect(() => {
     onStreamStatus?.(badge);
   }, [onStreamStatus, badge]);
-  const accountSwitch = useMemo(() => latestAccountSwitch(state.items), [state.items]);
+  const liveSwitch = useAccountSwitchEvent(sessionId);
+  const accountSwitch = useMemo(
+    () => taskAccountSwitch(state.items, liveSwitch),
+    [state.items, liveSwitch],
+  );
   useEffect(() => {
     onAccountSwitch?.(accountSwitch);
   }, [onAccountSwitch, accountSwitch]);
