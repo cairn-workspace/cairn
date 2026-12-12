@@ -5,7 +5,6 @@ import {
 } from '@cairn/shared';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import type { ModelControl } from '../api/conversation-model.js';
-import { useAccountSwitchEvent } from '../api/runner-accounts.js';
 import {
   ChiefConversation,
   ChiefScrollProvider,
@@ -17,9 +16,10 @@ import {
   AccountLimitNotice,
   accountKnown,
   accountSwitchNotes,
+  latestAccountSwitch,
   limitResetsAt,
+  limitUnsettled,
   type TaskAccount,
-  taskAccountSwitch,
 } from '../components/accounts/task-account.js';
 import { COMPOSER_NOTICE_WRAP_CLS } from '../components/chat/composer-notice.js';
 import { NoticeLine } from '../components/chat/notice-line.js';
@@ -227,11 +227,7 @@ export function WorkerConversation({
   useEffect(() => {
     onStreamStatus?.(badge);
   }, [onStreamStatus, badge]);
-  const liveSwitch = useAccountSwitchEvent(sessionId);
-  const accountSwitch = useMemo(
-    () => taskAccountSwitch(state.items, liveSwitch),
-    [state.items, liveSwitch],
-  );
+  const accountSwitch = useMemo(() => latestAccountSwitch(state.items), [state.items]);
   useEffect(() => {
     onAccountSwitch?.(accountSwitch);
   }, [onAccountSwitch, accountSwitch]);
@@ -272,6 +268,9 @@ export function WorkerConversationView({
   const mentionGroups = useMentionGroups();
   const badge = streamBadgeStatusOf({ items: state.items, connection: state.status });
   const accountHost = account?.host ?? null;
+  const switching =
+    accountSwitch?.state === 'switching' ||
+    (account?.autoSwitch === true && limitUnsettled(state.items));
   const recorded = useMemo(
     () => workerChiefStream(state.items, badge, accountSwitchNotes(state.items, accountHost, t)),
     [state.items, badge, accountHost, t],
@@ -328,12 +327,13 @@ export function WorkerConversationView({
       />
     ),
     account !== null && accountKnown(account)
-      ? (rateLimited || accountSwitch?.state === 'switching') && (
+      ? (rateLimited || switching) && (
           <AccountLimitNotice
             key="rate-limited"
             account={account}
             record={accountSwitch}
             rateLimited={rateLimited}
+            switching={switching}
             resetsAt={limitResetsAt(state.items)}
           />
         )

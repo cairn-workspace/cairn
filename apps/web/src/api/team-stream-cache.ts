@@ -1,6 +1,5 @@
 import {
   accountLoginEventSchema,
-  accountSwitchEventSchema,
   type NotificationRecord,
   notificationRecordSchema,
   projectUpdatedEventSchema,
@@ -10,7 +9,7 @@ import {
 } from '@cairn/shared';
 import type { QueryClient } from '@tanstack/react-query';
 import { invalidateEventQueries, patchQueryData } from './invalidate.js';
-import { applyAccountLoginEvent, applyAccountSwitchEvent } from './runner-accounts.js';
+import { applyAccountLoginEvent } from './runner-accounts.js';
 import { hasPendingTodoPatch, holdTodoPatch, withPendingTodoPatch } from './todo-freshness.js';
 
 function patchTodo(records: TodoRecord[] | undefined, doc: TodoRecord): TodoRecord[] | undefined {
@@ -181,11 +180,6 @@ export function applyTeamStreamEvent(
     case 'account_login': {
       const { data } = accountLoginEventSchema.safeParse(ev);
       if (data !== undefined) applyAccountLoginEvent(qc, data);
-      break;
-    }
-    case 'account_switch': {
-      const { data } = accountSwitchEventSchema.safeParse(ev);
-      if (data !== undefined) applyAccountSwitchEvent(qc, data);
       break;
     }
     case 'project.updated': {

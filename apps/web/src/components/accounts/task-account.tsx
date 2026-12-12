@@ -1,7 +1,5 @@
 import {
-  ACCOUNT_SWITCH_EVENT,
   ACCOUNT_VENDORS,
-  type AccountSwitchEvent,
   type AccountSwitchRecord,
   type AccountVendor,
   accountSwitchRecordSchema,
@@ -9,7 +7,12 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { useMachines } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
-import { type AccountHost, oarSessionQuery, useAccountHosts } from '../../api/runner-accounts.js';
+import {
+  type AccountHost,
+  oarSessionQuery,
+  useAccountHosts,
+  useAccountSwitchSettings,
+} from '../../api/runner-accounts.js';
 import type { ChiefStreamItem } from '../../fixtures/records.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
@@ -28,6 +31,11 @@ export interface TaskAccount {
   host: AccountHost | null;
   vendor: AccountVendor | null;
   accountId: string | null;
+  /**
+   * The team switches accounts automatically and the session is not parked on its limit: s125 then holds a confirmed
+   * limit until the turn ends and switches, or writes why it could not.
+   */
+  autoSwitch: boolean;
 }
 
 /** The session's host and account (`OarSession.account`); a later switch in its stream wins over the session's start. */
@@ -42,6 +50,7 @@ export function useTaskAccount(
   });
   const machines = useMachines(teamId, live).data ?? [];
   const { hosts } = useAccountHosts();
+  const automatic = useAccountSwitchSettings().automatic === true;
   const session = sessionQ.data;
   if (session == null) return null;
   const host = hosts.find((row) => row.id === session.machineId) ?? null;
@@ -56,6 +65,7 @@ export function useTaskAccount(
     host,
     vendor: session.account?.vendor ?? vendorOfRuntime(session.runtime),
     accountId,
+    autoSwitch: automatic && session.status !== 'rate_limited',
   };
 }
 
@@ -71,31 +81,22 @@ function accountSwitchOf(item: OarStreamDisplayItem): AccountSwitchRecord | null
   return accountSwitchRecordSchema.safeParse(item.payload).data ?? null;
 }
 
-/**
- * The task's account switch as its notice reads it: the stream's latest switch record, or the automatic switch the team
- * stream says waits for the turn to end, until a switch record lands after the task's latest limit.
- */
-export function taskAccountSwitch(
+export function latestAccountSwitch(
   items: readonly OarStreamDisplayItem[],
-  live: AccountSwitchEvent | null,
 ): AccountSwitchRecord | null {
   let latest: AccountSwitchRecord | null = null;
-  let settled = false;
+  for (const item of items) latest = accountSwitchOf(item) ?? latest;
+  return latest;
+}
+
+/** True when the task's latest usage limit has no account switch record after it: no switch outcome yet. */
+export function limitUnsettled(items: readonly OarStreamDisplayItem[]): boolean {
+  let unsettled = false;
   for (const item of items) {
-    const record = accountSwitchOf(item);
-    if (record !== null) {
-      latest = record;
-      settled = true;
-    } else if (item.kind === 'error' && isUsageLimitPayload(item.payload)) settled = false;
+    if (accountSwitchOf(item) !== null) unsettled = false;
+    else if (item.kind === 'error' && isUsageLimitPayload(item.payload)) unsettled = true;
   }
-  if (live?.state !== 'switching' || settled) return latest;
-  return {
-    event: ACCOUNT_SWITCH_EVENT,
-    state: 'switching',
-    vendor: live.vendor,
-    fromAccountId: live.fromAccountId,
-    automatic: live.automatic,
-  };
+  return unsettled;
 }
 
 /** When the task's latest usage limit resets, as the runtime reported it (OAR `resetsAt`); the server resumes it then. */
@@ -199,12 +200,15 @@ export function AccountLimitNotice({
   account,
   record,
   rateLimited,
+  switching,
   resetsAt,
 }: {
   account: TaskAccount;
   /** The stream's latest account switch. */
   record: AccountSwitchRecord | null;
   rateLimited: boolean;
+  /** An automatic switch waits for the turn to end. */
+  switching: boolean;
   /** When the limit resets, from the limit record itself. */
   resetsAt: number | null;
 }) {
@@ -215,16 +219,14 @@ export function AccountLimitNotice({
   const vendorName = VENDOR_MARKS[vendor].name;
   // A session started before its runner reported accounts names no account: the notice names the vendor.
   const from = accountId === null ? vendorName : labelIn(host, vendor, accountId, t);
-  if (record?.state === 'switching')
+  if (switching)
     return (
       <NoticeLine
         testId="account-limit-notice"
         data-variant="switching"
         tone="waiting"
         waiting
-        label={t('{from} 额度用完，正在自动切换账号', {
-          from: labelIn(host, vendor, record.fromAccountId, t),
-        })}
+        label={t('{from} 额度用完，正在自动切换账号', { from })}
       />
     );
   if (!rateLimited) return null;
