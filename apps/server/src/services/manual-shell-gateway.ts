@@ -86,9 +86,15 @@ function parseUpgradePath(
   | null {
   const viewerMatch = VIEWER_PATH_RE.exec(pathname);
   if (viewerMatch) {
+    let machineId: string;
+    try {
+      machineId = decodeURIComponent(viewerMatch[1] ?? '');
+    } catch {
+      return null;
+    }
     return {
       side: 'viewer',
-      machineId: decodeURIComponent(viewerMatch[1] ?? ''),
+      machineId,
       channelId: viewerMatch[2] ?? '',
     };
   }
@@ -189,14 +195,27 @@ export class ManualShellGateway {
       throw new HttpError(429, 'too many manual shell channels');
     }
 
-    const now = opts?.now ?? Date.now();
+    const now = typeof opts?.now === 'number' && Number.isFinite(opts.now) ? opts.now : Date.now();
+    const rawTtl = opts?.ttlMs;
     const ttlMs = Math.min(
-      Math.max(Math.trunc(opts?.ttlMs ?? MANUAL_SHELL_TOKEN_TTL_MS), 50),
+      Math.max(
+        Math.trunc(
+          typeof rawTtl === 'number' && Number.isFinite(rawTtl)
+            ? rawTtl
+            : MANUAL_SHELL_TOKEN_TTL_MS,
+        ),
+        50,
+      ),
       300_000,
     );
+    const rawWarmIdle = parsed.data.warmIdleMs;
     const warmIdleMs = Math.min(
       Math.max(
-        Math.trunc(parsed.data.warmIdleMs ?? DEFAULT_MANUAL_SHELL_WARM_IDLE_MS),
+        Math.trunc(
+          typeof rawWarmIdle === 'number' && Number.isFinite(rawWarmIdle)
+            ? rawWarmIdle
+            : DEFAULT_MANUAL_SHELL_WARM_IDLE_MS,
+        ),
         MIN_MANUAL_SHELL_WARM_IDLE_MS,
       ),
       MAX_MANUAL_SHELL_WARM_IDLE_MS,
@@ -284,7 +303,12 @@ export class ManualShellGateway {
         continue;
       }
       if (!channel.viewer || !channel.machine) {
-        if (channel.request.expiresAt <= now || now - channel.openedAt >= PAIR_TIMEOUT_MS) {
+        if (
+          !Number.isFinite(channel.request.expiresAt) ||
+          !Number.isFinite(channel.openedAt) ||
+          channel.request.expiresAt <= now ||
+          now - channel.openedAt >= PAIR_TIMEOUT_MS
+        ) {
           this.revoke(channel, 'handshake_expired');
         }
       }
