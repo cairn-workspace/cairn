@@ -21,16 +21,20 @@
   };
 
   const DEVICE_TOKEN_PREFIX = 'cairn_dev_';
+  const DEVICE_TOKEN_MINT_PATH = '/api/auth/device-token';
   const NO_AUTO_RETRY_PATHS = new Set([
     '/api/auth/access',
     '/api/auth/password',
     '/api/auth/signout',
     '/api/remote/pair',
+    DEVICE_TOKEN_MINT_PATH,
   ]);
   let cachedOrigin = null;
   let cachedTokenLoaded = false;
   let cachedDeviceToken = null;
   let inFlightExchange = null;
+  let inFlightMint = null;
+  let autoMintAttemptedOrigin = null;
 
   const currentHttpOrigin = () => {
     const protocol = window.location?.protocol;
@@ -56,9 +60,11 @@
 
   const saveOriginDeviceToken = async (origin, token) => {
     if (!origin || typeof token !== 'string' || !token.startsWith(DEVICE_TOKEN_PREFIX)) return;
-    cachedOrigin = origin;
-    cachedTokenLoaded = true;
-    cachedDeviceToken = token;
+    if (cachedOrigin === origin || origin === currentHttpOrigin()) {
+      cachedOrigin = origin;
+      cachedTokenLoaded = true;
+      cachedDeviceToken = token;
+    }
     try {
       await invoke('host_save_device_token', { origin, token });
     } catch {
@@ -104,6 +110,35 @@
       return inFlightExchange;
     };
 
+    const mintOriginDeviceToken = (origin) => {
+      if (inFlightMint !== null) return inFlightMint;
+      inFlightMint = (async () => {
+        try {
+          const res = await rawFetch(DEVICE_TOKEN_MINT_PATH, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+              'content-type': 'application/json',
+              'x-cairn-browser-auth': '1',
+            },
+            body: JSON.stringify({ name: 'Cairn Desktop' }),
+          });
+          if (!res.ok) return false;
+          const body = await res.json().catch(() => null);
+          if (typeof body?.token === 'string' && body.token.startsWith(DEVICE_TOKEN_PREFIX)) {
+            await saveOriginDeviceToken(origin, body.token);
+            return true;
+          }
+          return false;
+        } catch {
+          return false;
+        } finally {
+          inFlightMint = null;
+        }
+      })();
+      return inFlightMint;
+    };
+
     window.fetch = async (input, init) => {
       const pageOrigin = currentHttpOrigin();
       if (pageOrigin === null) return rawFetch(input, init);
@@ -125,7 +160,7 @@
         parsedUrl = null;
       }
 
-      if (parsedUrl === null || parsedUrl.origin !== pageOrigin) {
+      if (parsedUrl === null) {
         return rawFetch(input, init);
       }
 
@@ -135,6 +170,25 @@
           (typeof input === 'object' && input !== null ? input.method : 'GET') ??
           'GET',
       ).toUpperCase();
+
+      if (pathname === '/api/remote/pair' && method === 'POST') {
+        const res = await rawFetch(input, init);
+        if (res.ok) {
+          try {
+            const body = await res.clone().json();
+            if (typeof body?.token === 'string' && body.token.startsWith(DEVICE_TOKEN_PREFIX)) {
+              await saveOriginDeviceToken(parsedUrl.origin, body.token);
+            }
+          } catch {
+            // ignore non-JSON responses
+          }
+        }
+        return res;
+      }
+
+      if (parsedUrl.origin !== pageOrigin) {
+        return rawFetch(input, init);
+      }
 
       if (pathname === '/api/auth/access' && method === 'POST') {
         const headers = new Headers(
@@ -170,19 +224,18 @@
 
       const res = await rawFetch(input, init);
 
-      if (pathname === '/api/remote/pair' && method === 'POST' && res.ok) {
-        try {
-          const body = await res.clone().json();
-          if (typeof body?.token === 'string' && body.token.startsWith(DEVICE_TOKEN_PREFIX)) {
-            await saveOriginDeviceToken(pageOrigin, body.token);
-          }
-        } catch {
-          // ignore non-JSON responses
-        }
+      if (
+        (pathname === '/api/auth/password' || pathname === '/api/auth/clerk') &&
+        method === 'POST' &&
+        res.ok
+      ) {
+        autoMintAttemptedOrigin = pageOrigin;
+        await mintOriginDeviceToken(pageOrigin);
         return res;
       }
 
       if (pathname === '/api/auth/signout' && method === 'POST') {
+        autoMintAttemptedOrigin = null;
         await clearOriginDeviceToken(pageOrigin);
         return res;
       }
@@ -193,6 +246,16 @@
           const restored = await exchangeDeviceSession(pageOrigin, token);
           if (restored) {
             return rawFetch(retryClone ?? input, init);
+          }
+        }
+      }
+
+      if (pathname === '/api/auth/session' && method === 'GET' && res.ok) {
+        if (autoMintAttemptedOrigin !== pageOrigin) {
+          autoMintAttemptedOrigin = pageOrigin;
+          const existing = await loadOriginDeviceToken(pageOrigin);
+          if (existing === null) {
+            await mintOriginDeviceToken(pageOrigin);
           }
         }
       }
