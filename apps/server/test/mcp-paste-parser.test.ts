@@ -116,7 +116,7 @@ describe('P2-4 Universal Single-Box MCP Paste Parser', () => {
   });
 
   test('parses curl MCP snippets without exposing the pasted bearer in parsed config', async () => {
-    const token = 'sk-abc12345678901234567890';
+    const token = 'test-token';
     const input = `curl -X POST https://mcp.acme.test/mcp -H "Authorization: Bearer ${token}"`;
     const parsed = parseMcpPaste(input);
     expect(parsed.primary).toMatchObject({

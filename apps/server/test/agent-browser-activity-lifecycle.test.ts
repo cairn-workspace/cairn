@@ -113,7 +113,7 @@ describe('s114 agent-browser-computer activity lease lifecycle', () => {
   test('pinAgentBrowserComputer cancels pending idle timer and evicts lease on machine switch', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-12T00:00:00Z'));
-    const s = bootServer({ authToken: 'tok-s114-repin' });
+    const s = bootServer({ authToken: 'test-token' });
     servers.push(s);
     const m1 = insertMachine(s, { name: 'runner-1' });
     const m2 = insertMachine(s, { name: 'runner-2' });

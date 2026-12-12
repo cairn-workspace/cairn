@@ -268,7 +268,9 @@ describe('s123 unified account login relay', () => {
     );
     expect(cancelRes.status).toBe(200);
     expect(
-      runner.seenEvents.some((e) => e.type === 'machine.account.login.cancel' && e.loginId === loginId),
+      runner.seenEvents.some(
+        (e) => e.type === 'machine.account.login.cancel' && e.loginId === loginId,
+      ),
     ).toBe(true);
 
     const getRes = await s.app.request(

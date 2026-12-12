@@ -166,7 +166,7 @@ describe('OAR stream store', () => {
       sessionId: session.id,
       runEpoch: 1,
       records: [
-        input(0, 'token sk-12345678901234567890'),
+        input(0, 'token test-secret'),
         {
           oarSeq: 1,
           at: 2,
@@ -187,7 +187,7 @@ describe('OAR stream store', () => {
       .split('\n');
     expect(lines).toHaveLength(3);
     expect(lines[0]).toContain('"globalSeq":1');
-    expect(lines.join('\n')).not.toContain('sk-12345678901234567890');
+    expect(lines.join('\n')).not.toContain('test-secret');
     expect(lines.join('\n')).not.toContain('Bearer abcdef');
     expect(lines.join('\n')).toContain('[REDACTED]');
     expect((await import('node:fs')).statSync(join(dir, `${session.id}.jsonl`)).mode & 0o777).toBe(
@@ -1285,9 +1285,9 @@ describe('OAR stream store', () => {
         runEpoch: session.runEpoch,
         globalSeq: 2,
         viewKind: 'worker',
-        state: { secret: 'sk-12345678901234567890' },
+        state: { secret: 'test-secret' },
       });
-      expect(JSON.stringify(manual.state)).not.toContain('sk-12345678901234567890');
+      expect(JSON.stringify(manual.state)).not.toContain('test-secret');
       expect(JSON.stringify(manual.state)).toContain('[REDACTED]');
       expect(received).toHaveLength(3);
       expect(received[2]).toMatchObject({

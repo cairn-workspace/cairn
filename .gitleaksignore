@@ -2,3 +2,8 @@
 59493f0ca3b2df949785a705d418736b7c2d2e25:site/src/components/CloudflareBeacon.astro:generic-api-key:1
 56130a160076f925e52a0c570a2045b0c9cb5982:site/src/components/CloudflareBeacon.astro:generic-api-key:1
 e18339e31bdebc5fe5819b07bf10e17064694b8d:eval/harness/world.ts:generic-api-key:35
+5e6b101963131fbd2ce660fba06618c27a2b9b21:apps/server/test/agent-browser-activity-lifecycle.test.ts:generic-api-key:116
+878dd5981a971760fd3d88d03a63c14a65d8d6fd:apps/server/test/mcp-connectors.test.ts:generic-api-key:141
+878dd5981a971760fd3d88d03a63c14a65d8d6fd:apps/server/test/mcp-paste-parser.test.ts:generic-api-key:109
+23fd9bf5f3c6fec63fdd67bc11f14c48df7403c7:apps/server/test/single-user-instance.test.ts:generic-api-key:141
+76660c7ce8c866548f8355b5bf6cbdad875163b9:apps/server/test/oar-stream-store.test.ts:generic-api-key:1277
