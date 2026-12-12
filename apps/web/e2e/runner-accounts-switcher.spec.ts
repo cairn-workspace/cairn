@@ -34,7 +34,7 @@ test('the dot marks a runner whose current account is out of quota; one click sw
   await expect(item(page, 'claude', 'personal')).toContainText('额度用完');
   await expect(item(page, 'claude', 'work')).toContainText('剩 18%');
   await expect(item(page, 'claude', 'old')).toHaveAttribute('aria-disabled', 'true');
-  await expect(item(page, 'codex', 'system')).toContainText('系统默认');
+  await expect(item(page, 'codex', 'codex-main')).toContainText('codex@example.com');
 
   await item(page, 'claude', 'work').click();
   await expect(page.getByTestId('sidebar-place-menu')).toHaveCount(0);

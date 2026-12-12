@@ -661,8 +661,8 @@ function tryWorkerDispatchRunner(
   }
 
   if (eligible.length === 0) {
-    if (limited.length > 0) {
-      const firstLimited = limited[0]!;
+    const firstLimited = limited[0];
+    if (firstLimited !== undefined) {
       const finite = limited
         .map((entry) => entry.limitedUntil)
         .filter((ts): ts is number => ts !== null && Number.isFinite(ts));
@@ -1286,7 +1286,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
       const runtimeVendor = accountVendorForRuntime(row.runtime);
       const runnerActiveAccountId =
         runtimeVendor !== null
-          ? runner?.capabilities?.accounts?.[runtimeVendor]?.activeAccountId
+          ? (runner?.capabilities?.accounts?.[runtimeVendor]?.activeAccountId ?? undefined)
           : undefined;
       const effectiveAccountId = route.accountId ?? runnerActiveAccountId;
       const event = buildOarWorkerEvent(deps, {

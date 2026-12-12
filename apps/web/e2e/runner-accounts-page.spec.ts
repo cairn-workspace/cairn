@@ -19,12 +19,12 @@ test('each runner lists its accounts with state, usage left in bands, and the cu
 
   await expect(page.getByText('订阅', { exact: true })).toBeVisible();
   const lead = page.getByTestId('provider-list-lead');
-  await expect(lead.locator('[data-instance-id="account:codex"]')).toContainText('1 台执行机 · 系统默认');
+  await expect(lead.locator('[data-instance-id="account:codex"]')).toContainText('1 台执行机 · 1 个账号');
   const entry = lead.locator('[data-instance-id="account:claude"]');
   await expect(entry).toContainText('Claude');
   await expect(entry).toContainText('额度用完');
 
-  await expect(host(page, OMARCHY.id).getByTestId('account-row')).toHaveCount(7);
+  await expect(host(page, OMARCHY.id).getByTestId('account-row')).toHaveCount(6);
   await expect(row(page, OMARCHY.id, 'personal')).toHaveAttribute('data-active', 'true');
   await expect(page.locator('[data-testid="account-row"][data-active="true"]')).toHaveCount(2);
 
@@ -48,10 +48,7 @@ test('each runner lists its accounts with state, usage left in bands, and the cu
   // Paused only matters to automatic switching, which this team has not turned on.
   await expect(row(page, OMARCHY.id, 'held').getByTestId('account-tag')).toHaveCount(0);
   await expect(row(page, OMARCHY.id, 'fresh')).toContainText('未检查');
-  const system = row(page, OMARCHY.id, 'system');
-  await expect(system).toContainText('系统默认');
-  await expect(system).toContainText('执行机自己的登录');
-  await expect(system.getByTestId('account-more')).toHaveCount(0);
+  await expect(page.getByText('系统默认')).toHaveCount(0);
 
   await expect(host(page, MINI.id)).toContainText('离线');
   await expect(host(page, 'm-build')).toHaveCount(0);
@@ -76,12 +73,12 @@ test('a click makes an account current at once; a failed switch puts the old one
   ]);
 
   server.fail.active = 409;
-  await row(page, OMARCHY.id, 'system').getByTestId('account-pick').click();
-  await expect(page.getByText('未能切换到 系统默认，仍用 工作')).toBeVisible();
+  await row(page, OMARCHY.id, 'held').getByTestId('account-pick').click();
+  await expect(page.getByText('未能切换到 留着，仍用 工作')).toBeVisible();
   await expect(row(page, OMARCHY.id, 'work')).toHaveAttribute('data-active', 'true');
 });
 
-test('rename saves at once; removing the current account switches to the system default first', async ({ page }) => {
+test('rename saves at once; removing the current account moves to the next managed account', async ({ page }) => {
   const server = accountsServer();
   await mountAccounts(page, server);
   await page.goto(PAGE);
@@ -97,15 +94,14 @@ test('rename saves at once; removing the current account switches to the system 
   await row(page, OMARCHY.id, 'personal').getByTestId('account-more').click();
   await page.getByTestId('account-remove').click();
   const confirm = page.getByRole('alertdialog', { name: '移除账号' });
-  await expect(confirm).toContainText('它是当前账号，移除后 omarchy 改用系统默认。');
+  await expect(confirm).toContainText('它是当前账号，移除后 omarchy 自动改用 公司。');
   await confirm.getByRole('button', { name: '移除' }).click();
   await expect(row(page, OMARCHY.id, 'personal')).toHaveCount(0);
-  await expect(row(page, OMARCHY.id, 'system')).toHaveAttribute('data-active', 'true');
+  await expect(row(page, OMARCHY.id, 'work')).toHaveAttribute('data-active', 'true');
   const order = server.calls
     .filter((call) => call.path.includes('/m-omarchy/accounts/claude/'))
     .map((call) => `${call.method} ${call.path.split('/claude/')[1]}`);
-  expect(order.slice(-2)).toEqual(['PUT active', 'DELETE personal']);
-  expect(callsTo(server, 'PUT', '/claude/active').at(-1)?.body).toEqual({ accountId: 'system' });
+  expect(order.at(-1)).toBe('DELETE personal');
 });
 
 test('the switch setting saves on the team; automatic switching asks before it turns on', async ({ page }) => {
@@ -124,6 +120,7 @@ test('the switch setting saves on the team; automatic switching asks before it t
   ]);
 
   await row(page, OMARCHY.id, 'work').getByTestId('account-more').click();
+  await expect(page.getByTestId('account-more-menu')).toBeVisible();
   await expect(page.getByTestId('account-pause')).toHaveCount(0);
   await page.keyboard.press('Escape');
 

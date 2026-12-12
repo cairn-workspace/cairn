@@ -95,7 +95,9 @@ export function createRuntimeEnvResolver(
       }
       if (options.accounts !== undefined && isRunnerAccountVendor(input.runtime)) {
         const resolved = options.accounts.resolveLaunchEnv(input.runtime, input.accountId);
-        Object.assign(env, resolved.env);
+        if (resolved !== null) {
+          Object.assign(env, resolved.env);
+        }
       }
       return env;
     }

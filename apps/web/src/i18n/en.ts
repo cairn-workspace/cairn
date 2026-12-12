@@ -3087,8 +3087,10 @@ export const EN: Record<string, string> = {
   '在这台设备上打开这个页面并登录。账号保存在 {host} 上。':
     'Open this page on this device and sign in. The account is kept on {host}.',
   '在那个页面输入这个代码：': 'Enter this code on that page:',
-  '它是当前账号，移除后 {host} 改用系统默认。':
-    'It is the current account; after removal, the system default is used on {host}.',
+  '它是当前账号，移除后 {host} 自动改用 {next}。':
+    'It is the current account; after removal, {host} will switch to {next}.',
+  '它是当前账号，移除后 {host} 将没有可用的 {vendor} 账号。':
+    'It is the current account; after removal, {host} will have no {vendor} account.',
   尚未勾选任务: 'No task selected',
   尚未在执行机上安装: 'Not installed on a Runner yet',
   '尚未在执行机上安装 {vendor}': '{vendor} is not installed on a Runner yet',
@@ -3108,13 +3110,12 @@ export const EN: Record<string, string> = {
   当前账号: 'Current account',
   总是重启: 'Always restart',
   恢复自动切换: 'Resume automatic switching',
-  执行机自己的登录: "The Runner's own sign-in",
-  'Coordinator 自己的登录': "The Coordinator's own sign-in",
   尚未登录: 'Not signed in',
   保存在: 'Saved on',
   无法转移: 'Cannot move',
   暂停自动切换: 'Pause automatic switching',
   '更新于 {time}': 'Updated {time}',
+  '未能切换到 {next}': 'Could not switch to {next}',
   '未能切换到 {next}，仍用 {prev}': 'Could not switch to {next}; still using {prev}',
   '未能取消登录，请重试。': 'Sign-in was not cancelled. Try again.',
   未能登录: 'Sign-in failed',
@@ -3139,7 +3140,6 @@ export const EN: Record<string, string> = {
   '等待你在浏览器里完成登录…': 'Waiting for you to finish signing in in the browser…',
   '管理账号…': 'Manage accounts…',
   粘贴代码: 'Paste code',
-  系统默认: 'System default',
   订阅账号登录在执行机上: 'Subscription accounts sign in on a Runner',
   设为当前: 'Make current',
   '设为当前：{name}': 'Make current: {name}',

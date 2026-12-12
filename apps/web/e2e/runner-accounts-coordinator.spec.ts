@@ -23,9 +23,9 @@ const entry = (page: Page, vendor: string) =>
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name });
 const step = (page: Page) => page.getByTestId('account-login');
 
-const resting = (): Slot => ({
-  activeAccountId: 'system',
-  accounts: [{ id: 'system', label: '系统默认', state: 'signed-out', paused: false }],
+const emptySlot = (): Slot => ({
+  activeAccountId: null,
+  accounts: [],
 });
 
 /** One runner whose accounts need nothing, so only the Coordinator could raise the switcher's dot. */
@@ -34,11 +34,11 @@ function coordinatorServer() {
   if (runner.capabilities?.accounts !== undefined) delete runner.capabilities.accounts.claude;
   return accountsServer({
     machines: [runner],
-    serverAccounts: { codex: resting(), xai: resting(), copilot: resting() },
+    serverAccounts: { codex: emptySlot(), xai: emptySlot(), copilot: emptySlot() },
   });
 }
 
-test('the Coordinator is an account host beside the runners, and its unsigned default asks nothing', async ({ page }) => {
+test('the Coordinator is an account host beside the runners, and an empty vendor shows 未登录 + 添加账号', async ({ page }) => {
   const server = coordinatorServer();
   await mountAccounts(page, server);
   await page.goto('/app/settings/routing?item=account%3Acodex');
@@ -46,18 +46,15 @@ test('the Coordinator is an account host beside the runners, and its unsigned de
   await expect(page.getByTestId('account-host')).toHaveCount(2);
   await expect(page.getByTestId('account-host').first()).toHaveAttribute('data-host-id', 'server');
   await expect(host(page, 'server').getByTestId('account-host-title')).toContainText('Coordinator');
-  const system = row(page, 'server', 'system');
-  await expect(system).toHaveAttribute('data-active', 'true');
-  await expect(system).toContainText('Coordinator 自己的登录');
-  await expect(system.getByTestId('account-relogin')).toBeVisible();
-  await expect(system.getByTestId('account-tag')).toHaveAttribute('data-needs-you', 'false');
-  await expect(system.getByTestId('account-tag')).toHaveText('尚未登录');
+  await expect(host(page, 'server').getByTestId('account-host-empty')).toContainText('未登录');
+  await expect(host(page, 'server').getByTestId('account-host-add')).toBeVisible();
+  await expect(page.getByText('系统默认')).toHaveCount(0);
 
   // The list counts runners as runners and names the Coordinator; nothing there needs the owner.
-  await expect(entry(page, 'codex')).toContainText('Coordinator · 1 台执行机 · 系统默认');
+  await expect(entry(page, 'codex')).toContainText('Coordinator · 1 台执行机 · 1 个账号');
   await expect(entry(page, 'xai')).toContainText('xAI');
-  await expect(entry(page, 'xai')).toContainText('Coordinator · 尚未登录');
-  await expect(entry(page, 'copilot')).toContainText('Coordinator · 尚未登录');
+  await expect(entry(page, 'xai')).toContainText('Coordinator · 未登录');
+  await expect(entry(page, 'copilot')).toContainText('Coordinator · 未登录');
   await expect(page.getByTestId('provider-list-lead')).not.toContainText('需要登录');
 
   // 切换执行机 lists the runners; the Coordinator's accounts are kept here, so it raises no dot there.
@@ -109,9 +106,11 @@ test('an account added on the Coordinator signs in through the relay and becomes
   await expect(row(page, 'server', 'acct_1')).toHaveAttribute('data-active', 'true');
   await expect(entry(page, 'xai')).toContainText('Coordinator · 1 个账号');
 
-  // The 系统默认 row signs in again in its own place.
-  await row(page, 'server', 'system').getByTestId('account-relogin').click();
-  const relogin = dialog(page, '重新登录 xAI 账号');
-  await relogin.getByTestId('account-login-start').click();
-  expect(callsTo(server, 'POST', '/machines/server/accounts/xai/login').at(-1)?.body).toEqual({ accountId: 'system' });
+  // Removing the only Coordinator account warns that Coordinator will have no xAI account.
+  await row(page, 'server', 'acct_1').getByTestId('account-more').click();
+  await page.getByTestId('account-remove').click();
+  const confirm = page.getByRole('alertdialog', { name: '移除账号' });
+  await expect(confirm).toContainText('它是当前账号，移除后 Coordinator 将没有可用的 xAI 账号。');
+  await confirm.getByRole('button', { name: '移除' }).click();
+  await expect(host(page, 'server').getByTestId('account-host-empty')).toContainText('未登录');
 });

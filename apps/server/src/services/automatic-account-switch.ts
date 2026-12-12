@@ -16,7 +16,6 @@ import {
   parseStoredCapabilities,
   redactSecrets,
   type StreamRecord,
-  SYSTEM_ACCOUNT_ID,
 } from '@cairn/shared';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { AppContext } from '../context.js';
@@ -454,7 +453,7 @@ function resolveSessionFromAccountId(
   if (fromMeta) return fromMeta;
   const fromActive = caps?.accounts?.[vendor]?.activeAccountId?.trim();
   if (fromActive) return fromActive;
-  return SYSTEM_ACCOUNT_ID;
+  return caps?.accounts?.[vendor]?.accounts[0]?.id ?? '';
 }
 
 /**
@@ -730,6 +729,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
   const now = nowMs();
   const vendorAccounts = caps?.accounts?.[vendor];
   const currentActiveEntry =
+    vendorAccounts?.activeAccountId !== null &&
     vendorAccounts?.activeAccountId !== undefined &&
     vendorAccounts.activeAccountId !== fromAccountId
       ? vendorAccounts.accounts.find((a) => a.id === vendorAccounts.activeAccountId)

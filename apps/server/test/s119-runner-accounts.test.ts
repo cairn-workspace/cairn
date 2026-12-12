@@ -23,9 +23,9 @@ describe('s119 runner accounts server routes & presence', () => {
             skills: [],
             accounts: {
               codex: {
-                activeAccountId: 'system',
+                activeAccountId: 'personal',
                 accounts: [
-                  { id: 'system', label: '系统默认', state: 'signed-in', paused: false },
+                  { id: 'personal', label: 'Personal', state: 'signed-in', paused: false },
                   { id: 'work', label: 'Work', state: 'signed-in', paused: false },
                 ],
               },
@@ -109,19 +109,11 @@ describe('s119 runner accounts server routes & presence', () => {
         srv.app,
         'PUT',
         `/api/teams/${teamId}/machines/${machineId}/accounts/codex/order`,
-        { accountIds: ['work', 'system'] },
+        { accountIds: ['work', 'personal'] },
       );
       expect(orderRes.status).toBe(200);
 
-      // Refuse deleting system account
-      const delSystemRes = await req(
-        srv.app,
-        'DELETE',
-        `/api/teams/${teamId}/machines/${machineId}/accounts/codex/system`,
-      );
-      expect(delSystemRes.status).toBe(400);
-
-      // Delete non-system account
+      // Delete account
       const delWorkRes = await req(
         srv.app,
         'DELETE',

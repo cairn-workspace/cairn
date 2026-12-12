@@ -64,9 +64,9 @@ export function useSwitchAccount() {
     if (slot === undefined || slot.activeAccountId === accountId) return;
     const labelOf = (id: string) => {
       const account = slot.accounts.find((row) => row.id === id);
-      return account === undefined ? id : accountLabel(account, t);
+      return account === undefined ? id : accountLabel(account);
     };
-    const prev = labelOf(slot.activeAccountId);
+    const prev = slot.activeAccountId === null ? '' : labelOf(slot.activeAccountId);
     const next = labelOf(accountId);
     const vendorName = VENDOR_MARKS[vendor].name;
     calls.setActive(host.id, vendor, accountId).then(
@@ -144,7 +144,13 @@ export function useSwitchAccount() {
           () => {},
         );
       },
-      (error: unknown) => toastError(t('未能切换到 {next}，仍用 {prev}', { next, prev }), error),
+      (error: unknown) =>
+        toastError(
+          prev === ''
+            ? t('未能切换到 {next}', { next })
+            : t('未能切换到 {next}，仍用 {prev}', { next, prev }),
+          error,
+        ),
     );
   };
 }

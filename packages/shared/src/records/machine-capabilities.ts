@@ -343,9 +343,6 @@ export const ACCOUNT_STATES = ['signed-in', 'signed-out', 'expired', 'limited', 
 export type AccountState = (typeof ACCOUNT_STATES)[number];
 export const accountStateSchema = z.enum(ACCOUNT_STATES);
 
-export const SYSTEM_ACCOUNT_ID = 'system';
-export const SYSTEM_ACCOUNT_LABEL = '系统默认';
-
 export const machineAccountUsageWindowScopeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('account') }),
   z.object({ kind: z.literal('model'), name: z.string().min(1).max(64) }),
@@ -383,7 +380,7 @@ export const machineAccountEntrySchema = z.object({
 export type MachineAccountEntry = z.infer<typeof machineAccountEntrySchema>;
 
 export const machineVendorAccountsSchema = z.object({
-  activeAccountId: z.string().min(1).max(64),
+  activeAccountId: z.string().min(1).max(64).nullable(),
   accounts: z.array(machineAccountEntrySchema).max(32),
 });
 export type MachineVendorAccounts = z.infer<typeof machineVendorAccountsSchema>;

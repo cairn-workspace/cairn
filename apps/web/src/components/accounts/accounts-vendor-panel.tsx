@@ -65,10 +65,8 @@ import {
   accountLabel,
   accountNeedsYou,
   activeAccountOf,
-  isSystemAccount,
   needsSignIn,
   pickBlocked,
-  restsSignedOut,
   tightestWindow,
   VENDOR_MARKS,
   windowLabel,
@@ -83,26 +81,18 @@ function vendorHosts(hosts: AccountHost[], vendor: AccountVendor) {
   });
 }
 
-const ownAccounts = (slot: MachineVendorAccounts) =>
-  slot.accounts.filter((account) => !isSystemAccount(account)).length;
-
 const runnerHosts = (hosts: AccountHost[]) => hosts.filter((host) => !isCoordinatorHost(host));
 
 /**
- * Where a vendor's accounts are and how many: the Coordinator by name, runners by count, then the accounts, or 系统默认
- * while each host uses its own login, or 尚未登录 while only the Coordinator lists it and nobody has signed it in.
+ * Where a vendor's accounts are and how many: the Coordinator by name, runners by count, then the accounts or 未登录.
  */
 function vendorSummary(rows: { host: AccountHost; slot: MachineVendorAccounts }[], t: TFunc) {
   const runners = rows.filter(({ host }) => !isCoordinatorHost(host)).length;
-  const accounts = rows.reduce((sum, row) => sum + ownAccounts(row.slot), 0);
-  const resting = rows.every(({ host, slot }) => {
-    const active = activeAccountOf(slot);
-    return active !== null && restsSignedOut(host, active);
-  });
+  const accounts = rows.reduce((sum, row) => sum + row.slot.accounts.length, 0);
   return [
     ...(rows.some(({ host }) => isCoordinatorHost(host)) ? ['Coordinator'] : []),
     ...(runners === 0 ? [] : [t('{n} 台执行机', { n: runners })]),
-    accounts > 0 ? t('{n} 个账号', { n: accounts }) : resting ? t('尚未登录') : t('系统默认'),
+    accounts > 0 ? t('{n} 个账号', { n: accounts }) : t('未登录'),
   ];
 }
 
@@ -288,12 +278,8 @@ function AccountRow({ host, vendor, slot, account, automatic, onRemove, grip, bi
   const now = Date.now();
   const active = account.id === slot.activeAccountId;
   const blocked = pickBlocked(host, account);
-  const system = isSystemAccount(account);
-  const label = accountLabel(account, t);
-  // The Coordinator's own default resting signed out asks nothing, so it reads as a fact.
-  const word = restsSignedOut(host, account)
-    ? t('尚未登录')
-    : accountStateWord(account, t, (ts) => clock(ts, now), now);
+  const label = accountLabel(account);
+  const word = accountStateWord(account, t, (ts) => clock(ts, now), now);
   const relogin = () =>
     openAccountDialog({ kind: 'login', vendor, hostId: host.id, reloginAccountId: account.id });
   const tags: ReactNode[] = [];
@@ -313,11 +299,7 @@ function AccountRow({ host, vendor, slot, account, automatic, onRemove, grip, bi
     tags.push(
       <Tag key="cooldown">{t('冷却至 {time}', { time: clock(account.cooldownUntil, now) })}</Tag>,
     );
-  const detail = system
-    ? isCoordinatorHost(host)
-      ? t('Coordinator 自己的登录')
-      : t('执行机自己的登录')
-    : [account.identity, account.plan].filter(Boolean).join(' · ');
+  const detail = [account.identity, account.plan].filter(Boolean).join(' · ');
   const usage = needsSignIn(account) ? (
     host.online ? (
       <Button
@@ -406,20 +388,16 @@ function AccountRow({ host, vendor, slot, account, automatic, onRemove, grip, bi
       </span>
       <span className="relative ml-auto flex flex-none items-center gap-1 pl-6 @lg:pl-0">
         {usage}
-        {system ? (
-          <span aria-hidden className="size-7 flex-none" />
-        ) : (
-          <AccountRowMenu
-            host={host}
-            account={account}
-            label={label}
-            automatic={automatic}
-            onRename={() => setRenaming(true)}
-            onRelogin={relogin}
-            onTogglePause={togglePause}
-            onRemove={() => onRemove(account)}
-          />
-        )}
+        <AccountRowMenu
+          host={host}
+          account={account}
+          label={label}
+          automatic={automatic}
+          onRename={() => setRenaming(true)}
+          onRelogin={relogin}
+          onTogglePause={togglePause}
+          onRemove={() => onRemove(account)}
+        />
       </span>
     </div>
   );
@@ -516,29 +494,48 @@ function HostGroup({
       className="flex min-w-0 flex-col gap-1"
     >
       <HostGroupTitle host={host} />
-      <SortableList
-        items={slot.accounts}
-        getId={(account) => account.id}
-        getName={(account) => accountLabel(account, t)}
-        onReorder={(ids) =>
-          calls
-            .reorder(host.id, vendor, ids)
-            .catch((error: unknown) => toastError(t('顺序未能保存，已恢复原来的顺序。'), error))
-        }
-        className="@container flex flex-col gap-0.5"
-        renderItem={(account, bind) => (
-          <AccountRow
-            host={host}
-            vendor={vendor}
-            slot={slot}
-            account={account}
-            automatic={automatic}
-            onRemove={(target) => onRemove(host, target)}
-            grip={<SortableGrip dragging={bind.dragging} testId="account-drag-grip" />}
-            bind={bind}
-          />
-        )}
-      />
+      {slot.accounts.length === 0 ? (
+        <div
+          data-testid="account-host-empty"
+          className="flex min-h-12 items-center justify-between gap-3 rounded-(--radius-control) px-2.5 py-2 text-ui text-content-secondary"
+        >
+          <span>{t('未登录')}</span>
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid="account-host-add"
+            disabled={!host.online}
+            onClick={() => openAccountDialog({ kind: 'login', vendor, hostId: host.id })}
+          >
+            <Plus aria-hidden data-icon="inline-start" />
+            {t('添加账号')}
+          </Button>
+        </div>
+      ) : (
+        <SortableList
+          items={slot.accounts}
+          getId={(account) => account.id}
+          getName={(account) => accountLabel(account)}
+          onReorder={(ids) =>
+            calls
+              .reorder(host.id, vendor, ids)
+              .catch((error: unknown) => toastError(t('顺序未能保存，已恢复原来的顺序。'), error))
+          }
+          className="@container flex flex-col gap-0.5"
+          renderItem={(account, bind) => (
+            <AccountRow
+              host={host}
+              vendor={vendor}
+              slot={slot}
+              account={account}
+              automatic={automatic}
+              onRemove={(target) => onRemove(host, target)}
+              grip={<SortableGrip dragging={bind.dragging} testId="account-drag-grip" />}
+              bind={bind}
+            />
+          )}
+        />
+      )}
     </section>
   );
 }
@@ -606,8 +603,12 @@ export function AccountVendorDetail({
     );
   }
   const target = removing;
-  const targetActive =
-    target !== null && target.host.accounts[vendor]?.activeAccountId === target.account.id;
+  const targetSlot = target === null ? undefined : target.host.accounts[vendor];
+  const targetActive = target !== null && targetSlot?.activeAccountId === target.account.id;
+  const nextActive =
+    target !== null && targetActive && targetSlot !== undefined
+      ? (targetSlot.accounts.find((row) => row.id !== target.account.id) ?? null)
+      : null;
   return (
     <>
       {head}
@@ -640,7 +641,15 @@ export function AccountVendorDetail({
                   vendor: name,
                 }),
                 targetActive
-                  ? t('它是当前账号，移除后 {host} 改用系统默认。', { host: target.host.name })
+                  ? nextActive !== null
+                    ? t('它是当前账号，移除后 {host} 自动改用 {next}。', {
+                        host: target.host.name,
+                        next: accountLabel(nextActive),
+                      })
+                    : t('它是当前账号，移除后 {host} 将没有可用的 {vendor} 账号。', {
+                        host: target.host.name,
+                        vendor: name,
+                      })
                   : '',
               ].join('')
         }
@@ -651,15 +660,10 @@ export function AccountVendorDetail({
           setRemoving(null);
           if (target === null) return;
           const { host, account } = target;
-          const first = targetActive
-            ? calls.setActive(host.id, vendor, 'system').then(() => undefined)
-            : Promise.resolve();
-          first
-            .then(() => calls.remove(host.id, vendor, account.id))
-            .then(
-              () => toastSuccess(t('已移除 {name}', { name: account.label })),
-              (error: unknown) => toastError(t('未能移除账号，请重试。'), error),
-            );
+          calls.remove(host.id, vendor, account.id).then(
+            () => toastSuccess(t('已移除 {name}', { name: account.label })),
+            (error: unknown) => toastError(t('未能移除账号，请重试。'), error),
+          );
         }}
       />
     </>

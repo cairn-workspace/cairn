@@ -109,13 +109,8 @@ describe('s127: server-host accounts for Coordinator pi runtime (codex, xai, cop
     expect(Object.keys(body.accounts).sort()).toEqual(['codex', 'copilot', 'xai']);
     for (const vendor of ['codex', 'xai', 'copilot'] as const) {
       const slot = body.accounts[vendor];
-      expect(slot?.activeAccountId).toBe('system');
-      expect(slot?.accounts).toHaveLength(1);
-      expect(slot?.accounts[0]).toMatchObject({
-        id: 'system',
-        state: 'signed-out',
-        paused: false,
-      });
+      expect(slot?.activeAccountId).toBeNull();
+      expect(slot?.accounts).toEqual([]);
     }
 
     const claudeRes = await s.app.request(
@@ -448,16 +443,6 @@ describe('s127: server-host accounts for Coordinator pi runtime (codex, xai, cop
         },
       );
       expect(patchRes.status).toBe(200);
-
-      const switchSystemRes = await s.app.request(
-        `/api/teams/${s.team.id}/machines/server/accounts/codex/active`,
-        {
-          method: 'PUT',
-          headers: ownerHeaders(),
-          body: JSON.stringify({ accountId: 'system' }),
-        },
-      );
-      expect(switchSystemRes.status).toBe(200);
 
       const delRes = await s.app.request(
         `/api/teams/${s.team.id}/machines/server/accounts/codex/${accountId}`,

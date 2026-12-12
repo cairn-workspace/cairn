@@ -39,7 +39,7 @@ describe('s123 RunnerAccountsManager login relay', () => {
       ): Promise<LoginResult> => {
         capturedOpenBrowser = opts?.openBrowser;
         capturedConfigDir = opts?.env?.CLAUDE_CONFIG_DIR ?? undefined;
-        expect(mgr.listVendorAccounts('claude').map((a) => a.id)).toEqual(['system']);
+        expect(mgr.listVendorAccounts('claude').map((a) => a.id)).toEqual([]);
         interaction.onEvent({
           kind: 'auth_url',
           url: 'https://example.test/authorize?state=test',
@@ -138,7 +138,7 @@ describe('s123 RunnerAccountsManager login relay', () => {
     expect(events.map((e) => e.state)).toEqual(['starting', 'open-url', 'enter-code', 'cancelled']);
     expect(freshDir).toBeDefined();
     expect(existsSync(freshDir!)).toBe(false);
-    expect(mgr.listVendorAccounts('codex').map((a) => a.id)).toEqual(['system']);
+    expect(mgr.listVendorAccounts('codex').map((a) => a.id)).toEqual([]);
     const codexRoot = join(home, 'accounts', 'codex');
     if (existsSync(codexRoot)) {
       expect(readdirSync(codexRoot).filter((entry) => entry !== '_shared')).toEqual([]);

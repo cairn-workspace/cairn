@@ -5,7 +5,6 @@ import {
   type MachineAccountsCapabilities,
   type MachineCapabilities,
   parseStoredCapabilities,
-  SYSTEM_ACCOUNT_ID,
 } from '@cairn/shared';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { AppContext } from '../context.js';
@@ -251,7 +250,9 @@ export function moveMachineVendorSessions(
       clientMessageId: shipRestart?.clientMessageId ?? newRecordId(),
       projectId,
       ...(typeof priorMeta?.model === 'string' ? { model: priorMeta.model } : {}),
-      ...(activeAccountId !== undefined ? { accountId: activeAccountId } : {}),
+      ...(typeof activeAccountId === 'string' && activeAccountId !== ''
+        ? { accountId: activeAccountId }
+        : {}),
       ...(shipRestart !== undefined ? { ship: shipRestart.ship } : {}),
     });
     if (priorMeta?.prompt !== undefined) {
@@ -259,7 +260,9 @@ export function moveMachineVendorSessions(
       dispatchDeps.store.writeSessionMetadata(s.id, {
         ...latestMeta,
         prompt: priorMeta.prompt,
-        ...(activeAccountId !== undefined ? { accountId: activeAccountId } : {}),
+        ...(typeof activeAccountId === 'string' && activeAccountId !== ''
+          ? { accountId: activeAccountId }
+          : {}),
       });
     }
     if (!ctx.machineHub.sendToMachine(row.id, event)) {
@@ -394,9 +397,6 @@ export function deleteMachineVendorAccount(
   ctx: AppContext,
   input: { teamId: string; machineId: string; vendor: AccountVendor; accountId: string },
 ): { ok: true } {
-  if (input.accountId === SYSTEM_ACCOUNT_ID) {
-    throw new HttpError(400, 'Cannot delete the system default account.');
-  }
   if (isServerHostMachineId(input.machineId)) {
     if (ctx.serverAccounts === undefined) throw notFound('server accounts');
     return ctx.serverAccounts.deleteAccount(input.teamId, input.vendor, input.accountId);
@@ -416,7 +416,7 @@ export function deleteMachineVendorAccount(
     const remaining = existingVendor.accounts.filter((a) => a.id !== input.accountId);
     const nextActive =
       existingVendor.activeAccountId === input.accountId
-        ? SYSTEM_ACCOUNT_ID
+        ? (remaining[0]?.id ?? null)
         : existingVendor.activeAccountId;
     return {
       ...caps,

@@ -25,8 +25,6 @@ import {
   PROVIDER_PRESET_LABELS,
   type ProviderApi,
   type ProviderModel,
-  SYSTEM_ACCOUNT_ID,
-  SYSTEM_ACCOUNT_LABEL,
 } from '@cairn/shared';
 import { isLoopbackHost } from '@cairn/shared/loopback';
 import { HttpError, notFound } from '../lib/errors.js';
@@ -129,7 +127,7 @@ interface StoredAccountMeta {
 }
 
 interface StoredVendorState {
-  readonly activeAccountId: string;
+  readonly activeAccountId: string | null;
   readonly order: readonly string[];
   readonly accounts: Readonly<Record<string, StoredAccountMeta>>;
 }
@@ -196,34 +194,57 @@ function readJsonRecord(filePath: string): Record<string, unknown> {
   return {};
 }
 
+const LEGACY_SYSTEM_ACCOUNT_ID = 'system';
+
 function defaultVendorState(): StoredVendorState {
   return {
-    activeAccountId: SYSTEM_ACCOUNT_ID,
-    order: [SYSTEM_ACCOUNT_ID],
-    accounts: {
-      [SYSTEM_ACCOUNT_ID]: {
-        id: SYSTEM_ACCOUNT_ID,
-        label: SYSTEM_ACCOUNT_LABEL,
-        paused: false,
-      },
-    },
+    activeAccountId: null,
+    order: [],
+    accounts: {},
   };
 }
 
-function normalizeVendorState(raw: StoredVendorState | undefined): StoredVendorState {
+function normalizeVendorState(
+  raw: StoredVendorState | undefined,
+  legacyMigrate?: {
+    vendor: ServerHostVendor;
+    rootDir: string;
+    now: number;
+  },
+): { state: StoredVendorState; migrated: boolean } {
   const base = raw ?? defaultVendorState();
   const accounts: Record<string, StoredAccountMeta> = {};
+  let migrated = false;
+  let legacySystemMeta: StoredAccountMeta | undefined;
+
   if (base.accounts && typeof base.accounts === 'object') {
     for (const [id, entry] of Object.entries(base.accounts)) {
       if (!entry || typeof entry !== 'object') continue;
+      if (id === LEGACY_SYSTEM_ACCOUNT_ID) {
+        migrated = true;
+        legacySystemMeta = {
+          id,
+          label:
+            typeof entry.label === 'string' &&
+            entry.label.trim() !== '' &&
+            entry.label.trim() !== '系统默认'
+              ? entry.label.trim()
+              : '',
+          ...(typeof entry.identity === 'string' && entry.identity.trim() !== ''
+            ? { identity: entry.identity.trim() }
+            : {}),
+          paused: Boolean(entry.paused),
+          ...(typeof entry.limitedUntil === 'number' ? { limitedUntil: entry.limitedUntil } : {}),
+          ...(typeof entry.cooldownUntil === 'number'
+            ? { cooldownUntil: entry.cooldownUntil }
+            : {}),
+        };
+        continue;
+      }
       accounts[id] = {
         id,
         label:
-          typeof entry.label === 'string' && entry.label.trim() !== ''
-            ? entry.label.trim()
-            : id === SYSTEM_ACCOUNT_ID
-              ? SYSTEM_ACCOUNT_LABEL
-              : id,
+          typeof entry.label === 'string' && entry.label.trim() !== '' ? entry.label.trim() : id,
         ...(typeof entry.identity === 'string' && entry.identity.trim() !== ''
           ? { identity: entry.identity.trim() }
           : {}),
@@ -233,17 +254,52 @@ function normalizeVendorState(raw: StoredVendorState | undefined): StoredVendorS
       };
     }
   }
-  if (accounts[SYSTEM_ACCOUNT_ID] === undefined) {
-    accounts[SYSTEM_ACCOUNT_ID] = {
-      id: SYSTEM_ACCOUNT_ID,
-      label: SYSTEM_ACCOUNT_LABEL,
-      paused: false,
-    };
+
+  let migratedAccountId: string | null = null;
+  if (legacyMigrate !== undefined) {
+    const legacyDir = join(legacyMigrate.rootDir, legacyMigrate.vendor, LEGACY_SYSTEM_ACCOUNT_ID);
+    const legacyAuthPath = join(legacyDir, 'auth.json');
+    if (existsSync(legacyDir)) {
+      const piProviderId = SERVER_VENDOR_CATALOG[legacyMigrate.vendor].piProviderId;
+      const parsedAuth = readJsonRecord(legacyAuthPath);
+      if (isStoredEntryConfigured(parsedAuth[piProviderId], legacyMigrate.now)) {
+        const newId = `acct_${randomBytes(6).toString('hex')}`;
+        const newDir = join(legacyMigrate.rootDir, legacyMigrate.vendor, newId);
+        renameSync(legacyDir, newDir);
+        const label =
+          legacySystemMeta?.identity ||
+          legacySystemMeta?.label ||
+          SERVER_VENDOR_CATALOG[legacyMigrate.vendor].label;
+        accounts[newId] = {
+          id: newId,
+          label,
+          ...(legacySystemMeta?.identity !== undefined
+            ? { identity: legacySystemMeta.identity }
+            : {}),
+          paused: legacySystemMeta?.paused ?? false,
+          ...(legacySystemMeta?.limitedUntil !== undefined
+            ? { limitedUntil: legacySystemMeta.limitedUntil }
+            : {}),
+          ...(legacySystemMeta?.cooldownUntil !== undefined
+            ? { cooldownUntil: legacySystemMeta.cooldownUntil }
+            : {}),
+        };
+        migratedAccountId = newId;
+        migrated = true;
+      } else {
+        rmSync(legacyDir, { recursive: true, force: true });
+        migrated = true;
+      }
+    }
   }
+
   const seen = new Set<string>();
   const order: string[] = [];
   for (const id of [
-    ...(Array.isArray(base.order) ? base.order : [SYSTEM_ACCOUNT_ID]),
+    ...(Array.isArray(base.order)
+      ? base.order.map((item) => (item === LEGACY_SYSTEM_ACCOUNT_ID ? migratedAccountId : item))
+      : []),
+    ...(migratedAccountId !== null ? [migratedAccountId] : []),
     ...Object.keys(accounts),
   ]) {
     if (typeof id === 'string' && accounts[id] !== undefined && !seen.has(id)) {
@@ -251,11 +307,13 @@ function normalizeVendorState(raw: StoredVendorState | undefined): StoredVendorS
       order.push(id);
     }
   }
+  const rawActive =
+    base.activeAccountId === LEGACY_SYSTEM_ACCOUNT_ID ? migratedAccountId : base.activeAccountId;
   const activeAccountId =
-    typeof base.activeAccountId === 'string' && accounts[base.activeAccountId] !== undefined
-      ? base.activeAccountId
-      : SYSTEM_ACCOUNT_ID;
-  return { activeAccountId, order, accounts };
+    typeof rawActive === 'string' && accounts[rawActive] !== undefined
+      ? rawActive
+      : (order[0] ?? null);
+  return { state: { activeAccountId, order, accounts }, migrated };
 }
 
 function isTerminal(state: AccountLoginPayload['state']): boolean {
@@ -447,11 +505,15 @@ export class ServerAccountsManager {
     const loaded = this.loadState();
     this.deviceId = loaded.deviceId;
     this.vendors = loaded.vendors;
+    if (loaded.migrated) {
+      this.saveState();
+    }
   }
 
   private loadState(): {
     deviceId: string;
     vendors: Record<ServerHostVendor, StoredVendorState>;
+    migrated: boolean;
   } {
     let parsed: PersistedServerAccountsFile | undefined;
     if (existsSync(this.statePath)) {
@@ -461,20 +523,37 @@ export class ServerAccountsManager {
           parsed = raw;
         }
       } catch {
-        // Corrupt state falls back cleanly to default system accounts.
+        // Corrupt state falls back cleanly to empty managed accounts.
       }
     }
     const deviceId =
       typeof parsed?.deviceId === 'string' && parsed.deviceId.trim() !== ''
         ? parsed.deviceId.trim()
         : randomUUID();
+    const now = this.now();
+    const codex = normalizeVendorState(parsed?.vendors?.codex, {
+      vendor: 'codex',
+      rootDir: this.rootDir,
+      now,
+    });
+    const xai = normalizeVendorState(parsed?.vendors?.xai, {
+      vendor: 'xai',
+      rootDir: this.rootDir,
+      now,
+    });
+    const copilot = normalizeVendorState(parsed?.vendors?.copilot, {
+      vendor: 'copilot',
+      rootDir: this.rootDir,
+      now,
+    });
     return {
       deviceId,
       vendors: {
-        codex: normalizeVendorState(parsed?.vendors?.codex),
-        xai: normalizeVendorState(parsed?.vendors?.xai),
-        copilot: normalizeVendorState(parsed?.vendors?.copilot),
+        codex: codex.state,
+        xai: xai.state,
+        copilot: copilot.state,
       },
+      migrated: codex.migrated || xai.migrated || copilot.migrated,
     };
   }
 
@@ -577,8 +656,7 @@ export class ServerAccountsManager {
       paused: false,
     };
     const autoActivate =
-      cur.activeAccountId === SYSTEM_ACCOUNT_ID &&
-      !this.isAccountConfiguredSync(vendor, SYSTEM_ACCOUNT_ID);
+      cur.activeAccountId === null || cur.accounts[cur.activeAccountId] === undefined;
     this.vendors[vendor] = {
       activeAccountId: autoActivate ? accountId : cur.activeAccountId,
       order: [...cur.order, accountId],
@@ -938,16 +1016,14 @@ export class ServerAccountsManager {
 
   deleteAccount(teamId: string, rawVendor: AccountVendor, accountId: string): { ok: true } {
     const vendor = requireServerHostVendor(rawVendor);
-    if (accountId === SYSTEM_ACCOUNT_ID) {
-      throw new HttpError(400, 'Cannot delete the system default account.');
-    }
     const cur = this.vendors[vendor];
     if (cur.accounts[accountId] === undefined) {
       throw notFound(`Account ${accountId}`);
     }
     const { [accountId]: _removed, ...restAccounts } = cur.accounts;
     const nextOrder = cur.order.filter((id) => id !== accountId);
-    const nextActive = cur.activeAccountId === accountId ? SYSTEM_ACCOUNT_ID : cur.activeAccountId;
+    const nextActive =
+      cur.activeAccountId === accountId ? (nextOrder[0] ?? null) : cur.activeAccountId;
     this.vendors[vendor] = {
       activeAccountId: nextActive,
       order: nextOrder,
@@ -965,6 +1041,7 @@ export class ServerAccountsManager {
     const active: ActiveServerPiProvider[] = [];
     for (const vendor of SERVER_HOST_VENDORS) {
       const cur = this.vendors[vendor];
+      if (cur.activeAccountId === null) continue;
       const meta = cur.accounts[cur.activeAccountId];
       if (meta === undefined || meta.paused) continue;
       if (meta.limitedUntil !== undefined && meta.limitedUntil > now) continue;

@@ -60,7 +60,7 @@ export function hostSummary(host: AccountHost, t: TFunc, now: number): string {
           left: Math.max(0, Math.round(100 - window.usedPercent)),
         }),
       });
-    else facts.push({ rank: 5, text: `${name} ${accountLabel(active, t)}` });
+    else facts.push({ rank: 5, text: `${name} ${accountLabel(active)}` });
   }
   return facts
     .sort((a, b) => a.rank - b.rank)
@@ -103,8 +103,8 @@ function SwitchItem({
         {active && <Check aria-hidden className="size-4" />}
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate" title={accountLabel(account, t)}>
-          {accountLabel(account, t)}
+        <span className="truncate" title={accountLabel(account)}>
+          {accountLabel(account)}
         </span>
         {account.plan !== undefined && (
           <span className="truncate text-caption text-content-secondary">{account.plan}</span>
@@ -147,15 +147,27 @@ export function AccountSwitchGroup({
         <span className="min-w-0 flex-1">{name}</span>
         {leftCaption && <span className="font-normal">{t('剩余')}</span>}
       </DropdownMenuLabel>
-      {slot.accounts.map((account) => (
-        <SwitchItem
-          key={account.id}
-          host={host}
-          vendor={vendor}
-          account={account}
-          active={account.id === slot.activeAccountId}
-        />
-      ))}
+      {slot.accounts.length === 0 ? (
+        <DropdownMenuItem
+          data-testid="account-switch-empty"
+          disabled={!host.online}
+          onClick={() => openAccountDialog({ kind: 'login', vendor, hostId: host.id })}
+          className="h-auto min-h-8 gap-2 py-1.5 text-content-secondary"
+        >
+          <span className="size-4 flex-none" />
+          <span className="truncate">{t('未登录')}</span>
+        </DropdownMenuItem>
+      ) : (
+        slot.accounts.map((account) => (
+          <SwitchItem
+            key={account.id}
+            host={host}
+            vendor={vendor}
+            account={account}
+            active={account.id === slot.activeAccountId}
+          />
+        ))
+      )}
     </DropdownMenuGroup>
   );
 }

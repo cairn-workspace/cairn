@@ -316,10 +316,17 @@ export function useAccountCalls() {
         team,
         hostId,
         vendor,
-        (slot) => ({
-          ...slot,
-          accounts: slot.accounts.filter((account) => account.id !== accountId),
-        }),
+        (slot) => {
+          const remaining = slot.accounts.filter((account) => account.id !== accountId);
+          return {
+            ...slot,
+            accounts: remaining,
+            activeAccountId:
+              slot.activeAccountId === accountId
+                ? (remaining[0]?.id ?? null)
+                : slot.activeAccountId,
+          };
+        },
         () => api.del<unknown>(`${base(team, hostId, vendor)}/${encodeURIComponent(accountId)}`),
       ),
     startLogin: (hostId: string, vendor: AccountVendor, body: StartAccountLoginBody) =>

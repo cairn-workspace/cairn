@@ -115,22 +115,22 @@ export function limitResetsAt(items: readonly OarStreamDisplayItem[]): number | 
   return resetsAt;
 }
 
-function labelIn(host: AccountHost | null, vendor: AccountVendor, id: string, t: TFunc) {
+function labelIn(host: AccountHost | null, vendor: AccountVendor, id: string) {
   const account = host?.accounts[vendor]?.accounts.find((row) => row.id === id);
-  return account === undefined ? id : accountLabel(account, t);
+  return account === undefined ? id : accountLabel(account);
 }
 
 /** The conversation's marker rows for each finished account switch, at the time the switch happened. */
 export function accountSwitchNotes(
   items: readonly OarStreamDisplayItem[],
   host: AccountHost | null,
-  t: TFunc,
+  _t: TFunc,
 ): { at: number; row: ChiefStreamItem }[] {
   return items.flatMap((item) => {
     const record = accountSwitchOf(item);
     if (record?.state !== 'switched' || record.toAccountId === undefined) return [];
-    const to = labelIn(host, record.vendor, record.toAccountId, t);
-    const from = labelIn(host, record.vendor, record.fromAccountId, t);
+    const to = labelIn(host, record.vendor, record.toAccountId);
+    const from = labelIn(host, record.vendor, record.fromAccountId);
     return [
       {
         at: item.at,
@@ -153,13 +153,13 @@ export function accountKnown(account: TaskAccount): boolean {
 }
 
 /** The host, vendor and account line under the head of a task. */
-export function taskAccountLine(account: TaskAccount | null, t: TFunc): string {
+export function taskAccountLine(account: TaskAccount | null, _t: TFunc): string {
   if (account === null) return '';
   const parts = [account.hostName ?? ''];
   if (account.vendor !== null) {
     parts.push(VENDOR_MARKS[account.vendor].name);
     if (account.accountId !== null)
-      parts.push(labelIn(account.host, account.vendor, account.accountId, t));
+      parts.push(labelIn(account.host, account.vendor, account.accountId));
   }
   return parts.filter((part) => part !== '').join(' · ');
 }
@@ -218,7 +218,7 @@ export function AccountLimitNotice({
   if (vendor === null || host === null) return null;
   const vendorName = VENDOR_MARKS[vendor].name;
   // A session started before its runner reported accounts names no account: the notice names the vendor.
-  const from = accountId === null ? vendorName : labelIn(host, vendor, accountId, t);
+  const from = accountId === null ? vendorName : labelIn(host, vendor, accountId);
   if (switching)
     return (
       <NoticeLine

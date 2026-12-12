@@ -34,7 +34,7 @@ export interface Account {
 }
 
 export interface Slot {
-  activeAccountId: string;
+  activeAccountId: string | null;
   accounts: Account[];
 }
 
@@ -91,7 +91,6 @@ const iso = (ms: number) => new Date(ms).toISOString();
 export const omarchyClaude = (): Slot => ({
   activeAccountId: 'personal',
   accounts: [
-    { id: 'system', label: '系统默认', state: 'signed-in', paused: false },
     {
       id: 'work',
       label: '工作',
@@ -147,11 +146,12 @@ export const OMARCHY: Machine = {
     accounts: {
       claude: omarchyClaude(),
       codex: {
-        activeAccountId: 'system',
+        activeAccountId: 'codex-main',
         accounts: [
           {
-            id: 'system',
-            label: '系统默认',
+            id: 'codex-main',
+            label: 'codex@example.com',
+            identity: 'codex@example.com',
             state: 'signed-in',
             paused: false,
             usage: { windows: [{ name: 'five_hour', usedPercent: 20 }], updatedAt: NOW },
@@ -171,11 +171,8 @@ export const MINI: Machine = {
   capabilities: {
     accounts: {
       claude: {
-        activeAccountId: 'system',
-        accounts: [
-          { id: 'system', label: '系统默认', state: 'signed-in', paused: false },
-          { id: 'team', label: '团队号', state: 'signed-in', paused: false },
-        ],
+        activeAccountId: 'team',
+        accounts: [{ id: 'team', label: '团队号', state: 'signed-in', paused: false }],
       },
     },
   },
@@ -279,6 +276,9 @@ export function accountsRoutes(
   if (method === 'DELETE') {
     if (server.fail.delete !== undefined) return json({ error: 'boom' }, server.fail.delete);
     slot.accounts = slot.accounts.filter((a) => a.id !== action);
+    if (slot.activeAccountId === action) {
+      slot.activeAccountId = slot.accounts[0]?.id ?? null;
+    }
     return json({ ok: true });
   }
   return json({ error: 'unhandled' }, 404);

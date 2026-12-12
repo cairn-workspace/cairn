@@ -2,7 +2,6 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SYSTEM_ACCOUNT_ID, SYSTEM_ACCOUNT_LABEL } from '@cairn/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createRuntimeEnvResolver } from '../src/oar-runtime-env.js';
 import {
@@ -25,11 +24,19 @@ afterEach(() => {
 });
 
 describe('s119 RunnerAccountsManager', () => {
-  it('always includes non-removable system default account and persists state.json with 0600', () => {
+  it('manages explicit accounts without a system default slot and persists state.json with 0600', () => {
     const home = makeTempHome();
     const mgr = new RunnerAccountsManager({ home });
+    expect(mgr.listVendorAccounts('codex')).toEqual([]);
+    expect(mgr.activeAccountId('codex')).toBeNull();
+    expect(mgr.resolveLaunchEnv('codex')).toBeNull();
+
     const added = mgr.ensureAccount('codex', 'work', 'Work Codex');
     expect(added.id).toBe('work');
+    expect(mgr.activeAccountId('codex')).toBe('work');
+
+    const second = mgr.ensureAccount('codex', 'personal', 'Personal Codex');
+    expect(second.id).toBe('personal');
 
     const statePath = join(home, 'accounts', 'state.json');
     const mode = statSync(statePath).mode & 0o777;
@@ -38,25 +45,25 @@ describe('s119 RunnerAccountsManager', () => {
     // Reload from disk preserves order & accounts
     const reloaded = new RunnerAccountsManager({ home });
     const list = reloaded.listVendorAccounts('codex');
-    expect(list.map((a) => a.id)).toEqual([SYSTEM_ACCOUNT_ID, 'work']);
-    expect(list[0]?.label).toBe(SYSTEM_ACCOUNT_LABEL);
-
-    expect(reloaded.deleteAccount('codex', SYSTEM_ACCOUNT_ID)).toBe(false);
-    expect(reloaded.listVendorAccounts('codex').map((a) => a.id)).toContain(SYSTEM_ACCOUNT_ID);
+    expect(list.map((a) => a.id)).toEqual(['work', 'personal']);
+    expect(list[0]?.label).toBe('Work Codex');
 
     reloaded.patchAccount('codex', 'work', { label: 'Work 2', paused: true });
-    reloaded.setOrder('codex', ['work', SYSTEM_ACCOUNT_ID]);
+    reloaded.setOrder('codex', ['personal', 'work']);
     const afterOrder = reloaded.listVendorAccounts('codex');
-    expect(afterOrder.map((a) => a.id)).toEqual(['work', SYSTEM_ACCOUNT_ID]);
-    expect(afterOrder[0]?.label).toBe('Work 2');
-    expect(afterOrder[0]?.paused).toBe(true);
+    expect(afterOrder.map((a) => a.id)).toEqual(['personal', 'work']);
+    expect(afterOrder[1]?.label).toBe('Work 2');
+    expect(afterOrder[1]?.paused).toBe(true);
 
     reloaded.setActive('codex', 'work');
     expect(reloaded.activeAccountId('codex')).toBe('work');
 
-    reloaded.deleteAccount('codex', 'work');
-    expect(reloaded.activeAccountId('codex')).toBe(SYSTEM_ACCOUNT_ID);
-    expect(reloaded.listVendorAccounts('codex').map((a) => a.id)).toEqual([SYSTEM_ACCOUNT_ID]);
+    // Deleting active account promotes the next managed account, then null when none remain
+    expect(reloaded.deleteAccount('codex', 'work')).toBe(true);
+    expect(reloaded.activeAccountId('codex')).toBe('personal');
+    expect(reloaded.deleteAccount('codex', 'personal')).toBe(true);
+    expect(reloaded.activeAccountId('codex')).toBeNull();
+    expect(reloaded.listVendorAccounts('codex')).toEqual([]);
   });
 
   it('isolates per-vendor account dirs and strips ambient Claude API keys in createRuntimeEnvResolver', async () => {
@@ -95,14 +102,15 @@ describe('s119 RunnerAccountsManager', () => {
     }
 
     const opencodeLaunch = mgr.resolveLaunchEnv('opencode');
-    expect(opencodeLaunch.accountId).toBe('oc-2');
-    expect(opencodeLaunch.env.XDG_DATA_HOME).toBe(
+    expect(opencodeLaunch).not.toBeNull();
+    expect(opencodeLaunch?.accountId).toBe('oc-2');
+    expect(opencodeLaunch?.env.XDG_DATA_HOME).toBe(
       join(home, 'accounts', 'opencode', 'oc-2', 'data'),
     );
-    expect(opencodeLaunch.env.XDG_STATE_HOME).toBe(
+    expect(opencodeLaunch?.env.XDG_STATE_HOME).toBe(
       join(home, 'accounts', 'opencode', 'oc-2', 'state'),
     );
-    expect(opencodeLaunch.env.XDG_CONFIG_HOME).toBe(
+    expect(opencodeLaunch?.env.XDG_CONFIG_HOME).toBe(
       join(home, 'accounts', 'opencode', 'oc-2', 'config'),
     );
   });
@@ -114,12 +122,12 @@ describe('s119 RunnerAccountsManager', () => {
     mgr.ensureAccount('codex', 'acct-b', 'Codex B');
     mgr.setActive('codex', 'acct-a');
 
-    const envA = { ...process.env, ...mgr.resolveLaunchEnv('codex').env };
+    const envA = { ...process.env, ...mgr.resolveLaunchEnv('codex')?.env };
     const childA = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], { env: envA });
     try {
       // Switch active while childA is still running
       mgr.setActive('codex', 'acct-b');
-      const envB = { ...process.env, ...mgr.resolveLaunchEnv('codex').env };
+      const envB = { ...process.env, ...mgr.resolveLaunchEnv('codex')?.env };
       const childB = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], { env: envB });
       try {
         expect(childA.pid).toBeDefined();

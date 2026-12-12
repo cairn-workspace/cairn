@@ -5,9 +5,8 @@ import {
   type MachineAccountEntry,
   type MachineAccountUsageWindow,
   type MachineVendorAccounts,
-  SYSTEM_ACCOUNT_ID,
 } from '@cairn/shared';
-import { type AccountHost, isCoordinatorHost } from '../../api/runner-accounts.js';
+import type { AccountHost } from '../../api/runner-accounts.js';
 import type { TFunc } from '../../i18n/translate.js';
 import { createColoredLobeMark } from '../../icons/lobehub-brand-colors.js';
 import { AntigravityMark, ClaudeMark, DevinMark, OpenAIMark } from '../brand-marks.js';
@@ -50,30 +49,21 @@ export function listedVendors(hosts: readonly AccountHost[]): AccountVendor[] {
   ];
 }
 
-export const isSystemAccount = (account: Pick<MachineAccountEntry, 'id'>) =>
-  account.id === SYSTEM_ACCOUNT_ID;
-
-export function accountLabel(account: MachineAccountEntry, t: TFunc): string {
-  return isSystemAccount(account) ? t('系统默认') : account.label;
+export function accountLabel(account: Pick<MachineAccountEntry, 'label'>): string {
+  return account.label;
 }
 
 export function activeAccountOf(slot: MachineVendorAccounts): MachineAccountEntry | null {
+  if (slot.activeAccountId === null) return null;
   return slot.accounts.find((account) => account.id === slot.activeAccountId) ?? null;
 }
 
 export const needsSignIn = (account: MachineAccountEntry) =>
   account.state === 'signed-out' || account.state === 'expired';
 
-/**
- * The Coordinator's 系统默认 before anyone signs it in: a Coordinator without a subscription account rests there and
- * uses its API keys, so nothing waits on the owner (a runner's 系统默认 signed out does: its tasks need that login).
- */
-export const restsSignedOut = (host: AccountHost, account: MachineAccountEntry) =>
-  isCoordinatorHost(host) && isSystemAccount(account) && account.state === 'signed-out';
-
-/** An account that waits on the owner: out of quota, or signed out where its host needs it. */
-export const accountNeedsYou = (host: AccountHost, account: MachineAccountEntry) =>
-  (account.state === 'limited' || needsSignIn(account)) && !restsSignedOut(host, account);
+/** An account that waits on the owner: out of quota or needs sign-in. */
+export const accountNeedsYou = (_host: AccountHost, account: MachineAccountEntry) =>
+  account.state === 'limited' || needsSignIn(account);
 
 /** A host's accounts can change only while it is online; a signed-out or expired account cannot be made current. */
 export function pickBlocked(host: AccountHost, account: MachineAccountEntry): boolean {
