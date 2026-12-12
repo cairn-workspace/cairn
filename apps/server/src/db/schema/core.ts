@@ -43,6 +43,7 @@ export const team = sqliteTable('team', {
   avatarStyle: text('avatarStyle'),
   defaultMachineId: text('defaultMachineId'),
   providerOrder: json<string[]>('providerOrder'),
+  accountSwitchRunningSessions: text('accountSwitchRunningSessions').notNull().default('ask'),
 });
 
 export const project = sqliteTable('project', {

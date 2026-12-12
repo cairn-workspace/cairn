@@ -6,6 +6,11 @@ import type {
   MachineOarWorkerCredentialRequest,
   MachineOarWorkerCredentialResponse,
 } from '@cairn/shared';
+import {
+  CLAUDE_STRIPPED_ENV_KEYS,
+  isRunnerAccountVendor,
+  type RunnerAccountsManager,
+} from './runtime/oar/runner-accounts.js';
 
 export type FetchOarWorkerCredential = (
   input: MachineOarWorkerCredentialRequest,
@@ -15,6 +20,7 @@ export interface RuntimeEnvResolverOptions {
   readonly home: string;
   readonly userHome?: string;
   readonly fetchCredential: FetchOarWorkerCredential;
+  readonly accounts?: RunnerAccountsManager;
 }
 
 function readJsonRecord(filePath: string): Record<string, unknown> {
@@ -149,7 +155,19 @@ export function createRuntimeEnvResolver(
   dispatchedEnv?: Readonly<Record<string, string>>;
 }) => Promise<Readonly<Record<string, string>>> {
   return async (input) => {
-    if (input.runtime !== 'pi') return {};
+    if (input.runtime !== 'pi') {
+      const env: Record<string, string> = {};
+      if (input.runtime === 'claude') {
+        for (const key of CLAUDE_STRIPPED_ENV_KEYS) {
+          env[key] = '';
+        }
+      }
+      if (options.accounts !== undefined && isRunnerAccountVendor(input.runtime)) {
+        const resolved = options.accounts.resolveLaunchEnv(input.runtime, input.accountId);
+        Object.assign(env, resolved.env);
+      }
+      return env;
+    }
 
     const dispatched = input.dispatchedEnv ?? {};
     // Preserve an explicit user env secret grant that points PI_CODING_AGENT_DIR

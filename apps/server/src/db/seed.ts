@@ -197,6 +197,7 @@ const teamRecordColumns = {
   plan: team.plan,
   avatarStyle: team.avatarStyle,
   defaultMachineId: team.defaultMachineId,
+  accountSwitchRunningSessions: team.accountSwitchRunningSessions,
 };
 
 export function toUserRecord(row: {
@@ -217,6 +218,10 @@ export function toUserRecord(row: {
 export function toTeamRecord(
   row: Pick<typeof team.$inferSelect, keyof typeof teamRecordColumns>,
 ): TeamRecord {
+  const switchPolicy =
+    row.accountSwitchRunningSessions === 'restart' || row.accountSwitchRunningSessions === 'keep'
+      ? row.accountSwitchRunningSessions
+      : 'ask';
   return {
     id: row.id,
     name: row.name,
@@ -224,5 +229,6 @@ export function toTeamRecord(
     plan: row.plan,
     avatarStyle: row.avatarStyle,
     defaultMachineId: row.defaultMachineId,
+    accountSwitchRunningSessions: switchPolicy,
   };
 }

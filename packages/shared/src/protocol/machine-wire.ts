@@ -685,6 +685,28 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('machine.pty.open'), channel: manualShellRequestSchema }),
   z.object({ type: z.literal('machine.pty.close'), sessionKey: z.string().min(1).max(256) }),
+  z.object({
+    type: z.literal('machine.account.set_active'),
+    vendor: z.enum(['claude', 'codex', 'devin', 'opencode', 'antigravity', 'xai', 'copilot']),
+    accountId: z.string().min(1).max(64),
+  }),
+  z.object({
+    type: z.literal('machine.account.patch'),
+    vendor: z.enum(['claude', 'codex', 'devin', 'opencode', 'antigravity', 'xai', 'copilot']),
+    accountId: z.string().min(1).max(64),
+    label: z.string().min(1).max(120).optional(),
+    paused: z.boolean().optional(),
+  }),
+  z.object({
+    type: z.literal('machine.account.order'),
+    vendor: z.enum(['claude', 'codex', 'devin', 'opencode', 'antigravity', 'xai', 'copilot']),
+    accountIds: z.array(z.string().min(1).max(64)).max(32),
+  }),
+  z.object({
+    type: z.literal('machine.account.delete'),
+    vendor: z.enum(['claude', 'codex', 'devin', 'opencode', 'antigravity', 'xai', 'copilot']),
+    accountId: z.string().min(1).max(64),
+  }),
 ]);
 export type MachineStreamEvent = z.infer<typeof machineStreamEventSchema>;
 

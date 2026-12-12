@@ -2255,6 +2255,13 @@
       "when": 1796993500000,
       "tag": "0329_project_ship_instruction",
       "breakpoints": true
+    },
+    {
+      "idx": 330,
+      "version": "6",
+      "when": 1797062300000,
+      "tag": "0330_team_account_switch_running_sessions",
+      "breakpoints": true
     }
   ]
 }

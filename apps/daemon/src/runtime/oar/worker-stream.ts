@@ -388,6 +388,18 @@ export interface OarWorkerStreamEventHandlerOptions {
   readonly onWorkerInput?: (
     event: Extract<MachineStreamEvent, { type: 'oar.worker.input' }>,
   ) => void | Promise<void>;
+  readonly onAccountSetActive?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.set_active' }>,
+  ) => void | Promise<void>;
+  readonly onAccountPatch?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.patch' }>,
+  ) => void | Promise<void>;
+  readonly onAccountOrder?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.order' }>,
+  ) => void | Promise<void>;
+  readonly onAccountDelete?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.delete' }>,
+  ) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
   /** Receives normalized computer calls; malformed calls are reported through `onError`. */
@@ -476,6 +488,18 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'machine.pty.close':
         runAsync(() => options.onPtyClose?.(event));
+        return;
+      case 'machine.account.set_active':
+        runAsync(() => options.onAccountSetActive?.(event));
+        return;
+      case 'machine.account.patch':
+        runAsync(() => options.onAccountPatch?.(event));
+        return;
+      case 'machine.account.order':
+        runAsync(() => options.onAccountOrder?.(event));
+        return;
+      case 'machine.account.delete':
+        runAsync(() => options.onAccountDelete?.(event));
         return;
       case 'oar.worker':
         options.dispatcher.enqueue(event);
@@ -576,6 +600,18 @@ export interface OarWorkerMachineStreamOptions {
   ) => void | Promise<void>;
   readonly onWorkerInput?: (
     event: Extract<MachineStreamEvent, { type: 'oar.worker.input' }>,
+  ) => void | Promise<void>;
+  readonly onAccountSetActive?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.set_active' }>,
+  ) => void | Promise<void>;
+  readonly onAccountPatch?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.patch' }>,
+  ) => void | Promise<void>;
+  readonly onAccountOrder?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.order' }>,
+  ) => void | Promise<void>;
+  readonly onAccountDelete?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.delete' }>,
   ) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
@@ -721,6 +757,12 @@ export function startOarWorkerMachineStream(
       : {}),
     ...(options.onPtyOpen !== undefined ? { onPtyOpen: options.onPtyOpen } : {}),
     ...(options.onPtyClose !== undefined ? { onPtyClose: options.onPtyClose } : {}),
+    ...(options.onAccountSetActive !== undefined
+      ? { onAccountSetActive: options.onAccountSetActive }
+      : {}),
+    ...(options.onAccountPatch !== undefined ? { onAccountPatch: options.onAccountPatch } : {}),
+    ...(options.onAccountOrder !== undefined ? { onAccountOrder: options.onAccountOrder } : {}),
+    ...(options.onAccountDelete !== undefined ? { onAccountDelete: options.onAccountDelete } : {}),
     ...(options.onWake !== undefined ? { onWake: options.onWake } : {}),
     onShutdown: () => {
       shutdown.abort(new Error('the server told this Runner to stop'));

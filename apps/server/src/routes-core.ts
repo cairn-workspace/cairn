@@ -461,6 +461,24 @@ export function createCoreRoutes(ctx: AppContext) {
         'Cairn runs in single-user mode and does not support creating multiple teams.',
       );
     })
+    .patch('/api/teams/:id', async (c) => {
+      const id = requireTeam(ctx, c.req.param('id'));
+      const raw = (await jsonBody(c)) as { accountSwitchRunningSessions?: unknown } | undefined;
+      if (raw?.accountSwitchRunningSessions !== undefined) {
+        const policy = raw.accountSwitchRunningSessions;
+        if (policy !== 'ask' && policy !== 'restart' && policy !== 'keep') {
+          throw new HttpError(400, 'accountSwitchRunningSessions must be ask, restart, or keep');
+        }
+        ctx.db
+          .update(team)
+          .set({ accountSwitchRunningSessions: policy })
+          .where(eq(team.id, id))
+          .run();
+      }
+      const updated = ctx.db.select().from(team).where(eq(team.id, id)).get();
+      if (!updated) throw new HttpError(404, `team ${id} not found`);
+      return c.json(toTeamRecord(updated));
+    })
     .get('/api/teams/:id/model-routing', conditionalGet(), (c) => {
       const id = requireTeam(ctx, c.req.param('id'));
       return c.json(getModelRouting(ctx.db, id));

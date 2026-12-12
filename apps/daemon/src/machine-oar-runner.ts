@@ -43,6 +43,7 @@ import {
   type OarPresenceCapabilities,
   withOarPresenceProbeGrace,
 } from './runtime/oar/presence-capabilities.js';
+import { isRunnerAccountVendor, RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
 import { createAgySessionlessOperations } from './runtime/oar/sessionless.js';
 import {
   type OarWorkerAdapterOptions,
@@ -106,6 +107,7 @@ export interface OarMachineRunnerOptions {
   readonly machineTools: MachineToolService;
   readonly desktop?: DesktopController;
   readonly bindDesktopStateChange?: (onChange: () => void) => void;
+  readonly accounts?: RunnerAccountsManager;
   readonly fetchImpl?: typeof fetch;
   readonly presenceIntervalMs?: number;
   readonly diskFloorMb?: number;
@@ -141,6 +143,7 @@ function presenceCapabilities(input: {
   readonly release: OarRunnerRelease;
   readonly machineTools: MachineCapabilities['machineTools'];
   readonly desktop: MachineCapabilities['desktop'];
+  readonly accounts?: MachineCapabilities['accounts'];
 }): MachineCapabilities {
   return {
     mcpServers: [],
@@ -154,6 +157,7 @@ function presenceCapabilities(input: {
     workspaceDisk: input.disk,
     ...(input.machineTools !== undefined ? { machineTools: input.machineTools } : {}),
     ...(input.desktop !== undefined ? { desktop: input.desktop } : {}),
+    ...(input.accounts !== undefined ? { accounts: input.accounts } : {}),
   };
 }
 
@@ -431,6 +435,14 @@ export async function connectOarMachineRunner(
   options.bindDesktopStateChange?.(() => {
     if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
   });
+  const accounts =
+    options.accounts ??
+    new RunnerAccountsManager({
+      home: options.paths.home,
+      onChange: () => {
+        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+      },
+    });
 
   const stopPresenceTimer = (): void => {
     if (presenceTimer === undefined) return;
@@ -460,10 +472,19 @@ export async function connectOarMachineRunner(
           return {};
         }
       };
-      const [disk, runtimes, desktopState] = await Promise.all([
+      const probeAccounts = async (): Promise<MachineCapabilities['accounts']> => {
+        try {
+          return await accounts.snapshot();
+        } catch (error) {
+          options.logger.machine(`account probe failed: ${messageOf(error)}`);
+          return undefined;
+        }
+      };
+      const [disk, runtimes, desktopState, reportedAccounts] = await Promise.all([
         diskGuard.check(),
         probeRuntimes(),
         desktop.refresh(),
+        probeAccounts(),
       ]);
       const held = dispatcherRef?.heldSessions?.() ?? [];
       const presence = await authenticated.client.presence(
@@ -476,6 +497,7 @@ export async function connectOarMachineRunner(
             release: options.release,
             machineTools: options.machineTools.list(),
             desktop: desktopState,
+            ...(reportedAccounts !== undefined ? { accounts: reportedAccounts } : {}),
           }),
           ...(hostKey !== undefined ? { hostKey } : {}),
           ...(legacyHostKeys.length > 0 ? { legacyHostKeys } : {}),
@@ -1150,6 +1172,49 @@ export async function connectOarMachineRunner(
     },
     onPtyClose: async (event) => {
       await ptySessions.closeSession(event.sessionKey, 'server_requested');
+    },
+    onAccountSetActive: async (event) => {
+      if (!isRunnerAccountVendor(event.vendor)) return;
+      try {
+        accounts.setActive(event.vendor, event.accountId);
+      } catch (error) {
+        options.logger.machine(`account set_active failed: ${messageOf(error)}`);
+      } finally {
+        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+      }
+    },
+    onAccountPatch: async (event) => {
+      if (!isRunnerAccountVendor(event.vendor)) return;
+      try {
+        accounts.patchAccount(event.vendor, event.accountId, {
+          ...(event.label !== undefined ? { label: event.label } : {}),
+          ...(event.paused !== undefined ? { paused: event.paused } : {}),
+        });
+      } catch (error) {
+        options.logger.machine(`account patch failed: ${messageOf(error)}`);
+      } finally {
+        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+      }
+    },
+    onAccountOrder: async (event) => {
+      if (!isRunnerAccountVendor(event.vendor)) return;
+      try {
+        accounts.setOrder(event.vendor, event.accountIds);
+      } catch (error) {
+        options.logger.machine(`account order failed: ${messageOf(error)}`);
+      } finally {
+        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+      }
+    },
+    onAccountDelete: async (event) => {
+      if (!isRunnerAccountVendor(event.vendor)) return;
+      try {
+        accounts.deleteAccount(event.vendor, event.accountId);
+      } catch (error) {
+        options.logger.machine(`account delete failed: ${messageOf(error)}`);
+      } finally {
+        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+      }
     },
     onError: (error, sessionId) =>
       options.logger.machine(`OAR worker ${sessionId} failed: ${messageOf(error)}`),

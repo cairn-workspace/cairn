@@ -57,6 +57,7 @@ import {
   type MachineToolServiceOptions,
 } from './machine-tools/service.js';
 import { createRuntimeEnvResolver, type FetchOarWorkerCredential } from './oar-runtime-env.js';
+import { RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
 import { yieldToServer } from './priority.js';
 import { ensurePrivateDir } from './private-fs.js';
 import { applyServiceEnv, realServiceHost } from './runner-service.js';
@@ -152,6 +153,8 @@ export interface OarWorkerRuntimeOptions {
   readonly createTools?: OarWorkerHostToolsBridgeOptions['createTools'];
   readonly fetchCredential?: FetchOarWorkerCredential;
   readonly resolveRuntimeEnv?: OarWorkerAdapterOptions['resolveRuntimeEnv'];
+  /** Runner-local per-vendor account manager; supplies account dir env and strips ambient claude API keys. */
+  readonly accounts?: RunnerAccountsManager;
   /** The machine's ACP runtime (`<home>/acp.json`); defaults to the one reading this home. */
   readonly acpRuntime?: Parameters<typeof createAcpOarClient>[0];
 }
@@ -174,6 +177,7 @@ export function buildOarWorkerRuntime(options: OarWorkerRuntimeOptions): OarWork
       ? createRuntimeEnvResolver({
           home: options.home,
           fetchCredential: options.fetchCredential,
+          ...(options.accounts !== undefined ? { accounts: options.accounts } : {}),
         })
       : undefined);
   const acpClient = createAcpOarClient(options.acpRuntime ?? createHomeAcpRuntime(options.home));
@@ -652,6 +656,9 @@ export function foregroundRunnerOptions(
       });
   const credentialTransport = workerToolTransport(input.config, input.paths, input.fetchImpl);
   const acpRuntime = createHomeAcpRuntime(input.paths.home);
+  const accounts = new RunnerAccountsManager({
+    home: input.paths.home,
+  });
   return {
     config: input.config,
     paths: input.paths,
@@ -680,9 +687,11 @@ export function foregroundRunnerOptions(
     bindDesktopStateChange(onChange) {
       onDesktopChangeImpl = onChange;
     },
+    accounts,
     ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
     worker: buildOarWorkerRuntime({
       home: input.paths.home,
+      accounts,
       acpRuntime,
       runnerCommand: runner.command,
       runnerArgs: runner.args,

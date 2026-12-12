@@ -157,6 +157,14 @@ import {
 import { revokeMachineToken } from './services/machine-revoke.js';
 import { machineRunningCount, toMachineRecord } from './services/machines.js';
 import {
+  deleteMachineVendorAccount,
+  moveMachineVendorSessions,
+  parseAccountVendor,
+  patchMachineVendorAccount,
+  reorderMachineVendorAccounts,
+  setMachineVendorActiveAccount,
+} from './services/machine-accounts.js';
+import {
   bindGithubConnector,
   cancelGithubConnectorDevice,
   githubConnectorAvailability,
@@ -1027,6 +1035,92 @@ export function createResourceRoutes(ctx: AppContext) {
           c.req.param('mid'),
           body.loginId,
         ),
+      );
+    })
+
+    .put('/api/teams/:id/machines/:mid/accounts/:vendor/active', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      const body = (await jsonBody(c)) as { accountId?: unknown } | undefined;
+      if (typeof body?.accountId !== 'string' || body.accountId.trim() === '') {
+        throw new HttpError(400, 'accountId is required');
+      }
+      return c.json(
+        setMachineVendorActiveAccount(ctx, {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          accountId: body.accountId.trim(),
+        }),
+      );
+    })
+
+    .post('/api/teams/:id/machines/:mid/accounts/:vendor/move-sessions', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      const body = (await jsonBody(c)) as { sessionIds?: unknown } | undefined;
+      if (!Array.isArray(body?.sessionIds) || !body.sessionIds.every((s) => typeof s === 'string')) {
+        throw new HttpError(400, 'sessionIds must be an array of strings');
+      }
+      return c.json(
+        moveMachineVendorSessions(ctx, {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          sessionIds: body.sessionIds,
+        }),
+      );
+    })
+
+    .put('/api/teams/:id/machines/:mid/accounts/:vendor/order', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      const body = (await jsonBody(c)) as { accountIds?: unknown } | undefined;
+      if (!Array.isArray(body?.accountIds) || !body.accountIds.every((s) => typeof s === 'string')) {
+        throw new HttpError(400, 'accountIds must be an array of strings');
+      }
+      return c.json(
+        reorderMachineVendorAccounts(ctx, {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          accountIds: body.accountIds,
+        }),
+      );
+    })
+
+    .patch('/api/teams/:id/machines/:mid/accounts/:vendor/:accountId', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      const body = (await jsonBody(c)) as { label?: unknown; paused?: unknown } | undefined;
+      if (body?.label !== undefined && typeof body.label !== 'string') {
+        throw new HttpError(400, 'label must be a string');
+      }
+      if (body?.paused !== undefined && typeof body.paused !== 'boolean') {
+        throw new HttpError(400, 'paused must be a boolean');
+      }
+      return c.json(
+        patchMachineVendorAccount(ctx, {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          accountId: c.req.param('accountId'),
+          ...(typeof body?.label === 'string' ? { label: body.label } : {}),
+          ...(typeof body?.paused === 'boolean' ? { paused: body.paused } : {}),
+        }),
+      );
+    })
+
+    .delete('/api/teams/:id/machines/:mid/accounts/:vendor/:accountId', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      return c.json(
+        deleteMachineVendorAccount(ctx, {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          accountId: c.req.param('accountId'),
+        }),
       );
     });
 
