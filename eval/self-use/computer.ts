@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readdirSync, statSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { join, relative } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { machine as machineTable } from '../../apps/server/src/db/schema.js';
@@ -218,7 +218,65 @@ sock.on('error', (err) => {
 });
 `;
 
-function sshBaseArgs(proxyScriptPath: string | null): string[] {
+const DEFAULT_SSH_IDENTITY_FILES = ['id_ed25519', 'id_ecdsa', 'id_rsa'] as const;
+
+function passwdHomeDir(): string | null {
+  try {
+    return userInfo().homedir || null;
+  } catch {
+    return null;
+  }
+}
+
+const INITIAL_SSH_DIR = join(process.env.HOME || passwdHomeDir() || homedir(), '.ssh');
+
+function isDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function hasSshConfigOrIdentity(dir: string): boolean {
+  if (isFile(join(dir, 'config'))) return true;
+  return DEFAULT_SSH_IDENTITY_FILES.some((file) => isFile(join(dir, file)));
+}
+
+export function resolveSshDir(sshDir?: string): string | null {
+  if (sshDir !== undefined) {
+    return isDirectory(sshDir) ? sshDir : null;
+  }
+  const passwdHome = passwdHomeDir();
+  const rawCandidates = [
+    process.env.HOME ? join(process.env.HOME, '.ssh') : undefined,
+    INITIAL_SSH_DIR,
+    passwdHome ? join(passwdHome, '.ssh') : undefined,
+    join(homedir(), '.ssh'),
+  ];
+  const existingDirs: string[] = [];
+  for (const candidate of rawCandidates) {
+    if (!candidate || existingDirs.includes(candidate)) continue;
+    if (isDirectory(candidate)) {
+      existingDirs.push(candidate);
+    }
+  }
+  return existingDirs.find(hasSshConfigOrIdentity) ?? existingDirs[0] ?? null;
+}
+
+function formatKnownHostsPath(filePath: string): string {
+  return /\s/.test(filePath) ? `"${filePath}"` : filePath;
+}
+
+export function sshBaseArgs(proxyScriptPath: string | null, sshDir?: string): string[] {
   const args = [
     '-o',
     'ConnectTimeout=20',
@@ -227,6 +285,25 @@ function sshBaseArgs(proxyScriptPath: string | null): string[] {
     '-o',
     'StrictHostKeyChecking=accept-new',
   ];
+  const resolvedSshDir = resolveSshDir(sshDir);
+  if (resolvedSshDir !== null) {
+    const configPath = join(resolvedSshDir, 'config');
+    if (isFile(configPath)) {
+      args.push('-F', configPath);
+    }
+    const knownHostsPath = join(resolvedSshDir, 'known_hosts');
+    if (isFile(knownHostsPath)) {
+      args.push('-o', `UserKnownHostsFile=${formatKnownHostsPath(knownHostsPath)} /dev/null`);
+    } else {
+      args.push('-o', 'UserKnownHostsFile=/dev/null');
+    }
+    for (const keyName of DEFAULT_SSH_IDENTITY_FILES) {
+      const keyPath = join(resolvedSshDir, keyName);
+      if (isFile(keyPath)) {
+        args.push('-i', keyPath);
+      }
+    }
+  }
   if (proxyScriptPath !== null) {
     args.push('-o', `ProxyCommand=${process.execPath} ${proxyScriptPath} %h %p`);
   }

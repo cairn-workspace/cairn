@@ -1,7 +1,13 @@
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import { isIP } from 'node:net';
 import { isPrivateAddress } from '@cairn/shared/private-address';
+import { Agent, type RequestInit as UndiciRequestInit, fetch as undiciFetch } from 'undici';
 import { HttpError } from '../lib/errors.js';
+
+// Direct dispatcher for explicitly authorized loopback/private/tailnet MCP hosts
+// so ambient HTTP_PROXY / HTTPS_PROXY / NODE_USE_ENV_PROXY never hijack local
+// or tailnet connections after assertBrokerUrlSafe approves them.
+const directPrivateAgent = new Agent();
 
 export const OFFICIAL_SAAS_MCP_HOSTS = [
   'mcp.linear.app',
@@ -162,6 +168,45 @@ export function createBrokerFetch(opts: BrokerFetchOptions = {}): typeof fetch {
       ...(opts.env !== undefined ? { env: opts.env } : {}),
       ...(opts.dnsLookupFn !== undefined ? { dnsLookupFn: opts.dnsLookupFn } : {}),
     });
+    if (!hasTestFetch && isPrivateOrTailnetHost(url.hostname)) {
+      const reqHeaders = new Headers(input instanceof Request ? input.headers : undefined);
+      if (init?.headers) {
+        new Headers(init.headers).forEach((value, key) => {
+          reqHeaders.set(key, value);
+        });
+      }
+      const method = init?.method ?? (input instanceof Request ? input.method : undefined);
+      const isBodylessMethod =
+        method === undefined || method.toUpperCase() === 'GET' || method.toUpperCase() === 'HEAD';
+      const rawBody = isBodylessMethod
+        ? undefined
+        : init?.body !== undefined
+          ? init.body
+          : input instanceof Request && input.body !== null
+            ? await input.arrayBuffer()
+            : undefined;
+      const signal =
+        init?.signal !== undefined
+          ? init.signal
+          : input instanceof Request
+            ? input.signal
+            : undefined;
+      const directInit: UndiciRequestInit = {
+        headers: [...reqHeaders.entries()],
+        redirect: 'manual',
+        dispatcher: directPrivateAgent,
+        ...(method !== undefined ? { method } : {}),
+        ...(rawBody !== undefined && rawBody !== null
+          ? {
+              body: rawBody as NonNullable<UndiciRequestInit['body']>,
+              duplex: 'half',
+            }
+          : {}),
+        ...(signal ? { signal } : {}),
+      };
+      return (await undiciFetch(url.toString(), directInit)) as unknown as Response;
+    }
+
     const forwarded = input instanceof Request ? new Request(url, input) : url.toString();
     return baseFetch(forwarded, { ...init, redirect: 'manual' });
   }) as typeof fetch;

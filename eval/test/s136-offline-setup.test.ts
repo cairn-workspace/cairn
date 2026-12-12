@@ -1,0 +1,212 @@
+import { execFileSync } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createProjectBodySchema } from '@cairn/shared';
+import { afterEach, describe, expect, it } from 'vitest';
+import { prepareProjectRepo } from '../self-use/code-task.js';
+
+const THIS_DIR = dirname(fileURLToPath(import.meta.url));
+const WECHAT_FILE = resolve(THIS_DIR, '../self-use/wechat.ts');
+
+const tempDirs: string[] = [];
+
+function makeTempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function runGit(cwd: string, args: string[]): string {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('s136 offline setup hook & wechat local repo seeding', () => {
+  it('prepareProjectRepo replaces online .agents/setup with an offline symlink hook and leaves worktrees clean', () => {
+    const fakeRepoRoot = makeTempDir('s136-src-repo-');
+    const preparedDest = join(makeTempDir('s136-dest-'), 'project');
+    const worktreeDir = join(makeTempDir('s136-wt-'), 'task-1');
+
+    mkdirSync(join(fakeRepoRoot, '.agents'), { recursive: true });
+    mkdirSync(join(fakeRepoRoot, 'apps', 'server'), { recursive: true });
+    mkdirSync(join(fakeRepoRoot, 'packages', 'core'), { recursive: true });
+    mkdirSync(join(fakeRepoRoot, 'packages', 'no-deps'), { recursive: true });
+    mkdirSync(join(fakeRepoRoot, 'eval'), { recursive: true });
+
+    writeFileSync(join(fakeRepoRoot, '.gitignore'), 'node_modules/\n', 'utf8');
+    writeFileSync(join(fakeRepoRoot, 'package.json'), '{"name":"fixture-root"}\n', 'utf8');
+    writeFileSync(
+      join(fakeRepoRoot, 'apps', 'server', 'package.json'),
+      '{"name":"@fixture/server"}\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(fakeRepoRoot, 'packages', 'core', 'package.json'),
+      '{"name":"@fixture/core"}\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(fakeRepoRoot, 'packages', 'no-deps', 'package.json'),
+      '{"name":"@fixture/no-deps"}\n',
+      'utf8',
+    );
+    writeFileSync(join(fakeRepoRoot, 'AGENTS.md'), '# internal instructions\n', 'utf8');
+    writeFileSync(join(fakeRepoRoot, 'eval', 'leak.txt'), 'must be stripped\n', 'utf8');
+
+    const onlineSetup = [
+      '#!/usr/bin/env bash',
+      'set -euo pipefail',
+      'pnpm install --frozen-lockfile',
+      'pnpm exec playwright install chromium',
+      '',
+    ].join('\n');
+    const srcSetupPath = join(fakeRepoRoot, '.agents', 'setup');
+    writeFileSync(srcSetupPath, onlineSetup, 'utf8');
+    chmodSync(srcSetupPath, 0o755);
+
+    runGit(fakeRepoRoot, ['init', '-q', '-b', 'main']);
+    runGit(fakeRepoRoot, ['add', '-A']);
+    runGit(fakeRepoRoot, [
+      '-c',
+      'user.email=test@example.com',
+      '-c',
+      'user.name=test',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-qm',
+      'parent',
+    ]);
+    const parentCommit = runGit(fakeRepoRoot, ['rev-parse', 'HEAD']);
+
+    mkdirSync(join(fakeRepoRoot, 'node_modules', '.bin'), { recursive: true });
+    writeFileSync(join(fakeRepoRoot, 'node_modules', '.marker'), 'root-nm', 'utf8');
+    mkdirSync(join(fakeRepoRoot, 'apps', 'server', 'node_modules'), { recursive: true });
+    writeFileSync(
+      join(fakeRepoRoot, 'apps', 'server', 'node_modules', '.marker'),
+      'server-nm',
+      'utf8',
+    );
+    mkdirSync(join(fakeRepoRoot, 'packages', 'core', 'node_modules'), { recursive: true });
+    writeFileSync(
+      join(fakeRepoRoot, 'packages', 'core', 'node_modules', '.marker'),
+      'core-nm',
+      'utf8',
+    );
+    mkdirSync(join(fakeRepoRoot, 'packages', 'future-only', 'node_modules'), { recursive: true });
+    writeFileSync(
+      join(fakeRepoRoot, 'packages', 'future-only', 'node_modules', '.marker'),
+      'future-nm',
+      'utf8',
+    );
+
+    const codeCase = { parentCommit } as unknown as Parameters<typeof prepareProjectRepo>[1];
+    const baselineSha = prepareProjectRepo(fakeRepoRoot, codeCase, preparedDest);
+
+    expect(existsSync(join(preparedDest, 'eval'))).toBe(false);
+    expect(existsSync(join(preparedDest, 'AGENTS.md'))).toBe(false);
+
+    const preparedSetupPath = join(preparedDest, '.agents', 'setup');
+    expect(existsSync(preparedSetupPath)).toBe(true);
+    expect(statSync(preparedSetupPath).mode & 0o111).not.toBe(0);
+
+    const preparedSetupText = readFileSync(preparedSetupPath, 'utf8');
+    expect(preparedSetupText).not.toContain('pnpm install');
+    expect(preparedSetupText).not.toContain('playwright install');
+    expect(runGit(preparedDest, ['status', '--porcelain'])).toBe('');
+
+    runGit(preparedDest, [
+      'worktree',
+      'add',
+      '-q',
+      '-b',
+      'cairn/task-test',
+      worktreeDir,
+      baselineSha,
+    ]);
+
+    const worktreeSetupPath = join(worktreeDir, '.agents', 'setup');
+    execFileSync(worktreeSetupPath, [], {
+      cwd: worktreeDir,
+      env: { PATH: '/usr/bin:/bin', HOME: worktreeDir },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    execFileSync(worktreeSetupPath, [], {
+      cwd: worktreeDir,
+      env: { PATH: '/usr/bin:/bin', HOME: worktreeDir },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    expect(lstatSync(join(worktreeDir, 'node_modules')).isSymbolicLink()).toBe(true);
+    expect(readFileSync(join(worktreeDir, 'node_modules', '.marker'), 'utf8')).toBe('root-nm');
+    expect(lstatSync(join(worktreeDir, 'apps', 'server', 'node_modules')).isSymbolicLink()).toBe(
+      true,
+    );
+    expect(
+      readFileSync(join(worktreeDir, 'apps', 'server', 'node_modules', '.marker'), 'utf8'),
+    ).toBe('server-nm');
+    expect(lstatSync(join(worktreeDir, 'packages', 'core', 'node_modules')).isSymbolicLink()).toBe(
+      true,
+    );
+    expect(
+      readFileSync(join(worktreeDir, 'packages', 'core', 'node_modules', '.marker'), 'utf8'),
+    ).toBe('core-nm');
+    expect(existsSync(join(worktreeDir, 'packages', 'no-deps', 'node_modules'))).toBe(false);
+    expect(existsSync(join(worktreeDir, 'packages', 'future-only'))).toBe(false);
+
+    expect(runGit(worktreeDir, ['status', '--porcelain'])).toBe('');
+    expect(runGit(worktreeDir, ['diff', baselineSha])).toBe('');
+  });
+
+  it('wechat.ts seeds release-notes with repoKind === "local", localPath === projectDir, and db-scoped setImRuntime', () => {
+    const wechatSrc = readFileSync(WECHAT_FILE, 'utf8');
+    const sampleProjectDir = join(makeTempDir('s136-release-notes-'), 'release-notes');
+    mkdirSync(sampleProjectDir, { recursive: true });
+
+    expect(wechatSrc).toContain("repoKind: 'local'");
+    expect(wechatSrc).not.toContain("kind: 'local'");
+
+    const parsed = createProjectBodySchema.safeParse({
+      name: 'release-notes',
+      repoKind: 'local',
+      localPath: sampleProjectDir,
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.repoKind).toBe('local');
+      expect(parsed.data.localPath).toBe(sampleProjectDir);
+    }
+
+    const runtimeCalls = [...wechatSrc.matchAll(/\bsetImRuntime\(([^)]*)\)/g)].map((m) =>
+      (m[1] ?? '').trim(),
+    );
+    expect(runtimeCalls.length).toBeGreaterThanOrEqual(3);
+    for (const args of runtimeCalls) {
+      const parts = args.split(',').map((p) => p.trim());
+      expect(parts).toHaveLength(2);
+      expect(parts[1]).toBe('s.db');
+    }
+  });
+});

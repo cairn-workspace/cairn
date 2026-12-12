@@ -279,7 +279,7 @@ export async function openImWorld(spec: WorldSpec): Promise<ImWorld> {
     );
     const created = await req(s.app, 'POST', '/api/projects', {
       name: RELEASE_PROJECT_NAME,
-      kind: 'local',
+      repoKind: 'local',
       localPath: projectDir,
     });
     if (created.status >= 300) throw new Error(`creating the project answered ${created.status}`);
@@ -323,7 +323,7 @@ export async function openImWorld(spec: WorldSpec): Promise<ImWorld> {
       reposDir: s.reposDir,
       adapters: { wechat: adapter },
     });
-    setImRuntime(im.runtime);
+    setImRuntime(im.runtime, s.db);
     await im.createConnection(stack.teamId, 'wechat', { token: 'wx-token', ilinkBotId: 'wx-bot' });
     session.handlers?.onMessage(inbound('hi'));
     const request = im.listPairingRequests(stack.teamId)[0];
@@ -345,14 +345,14 @@ export async function openImWorld(spec: WorldSpec): Promise<ImWorld> {
       releaseProjectId,
       daemon: opened,
       close: async () => {
-        setImRuntime(null);
+        setImRuntime(null, s.db);
         await im.shutdown();
         await opened?.close();
         await stack.close();
       },
     };
   } catch (error) {
-    setImRuntime(null);
+    setImRuntime(null, s.db);
     await daemon?.close();
     await stack.close();
     throw error;

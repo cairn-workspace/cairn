@@ -1,5 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { latestGitReceipt } from '@cairn/shared';
@@ -231,12 +240,45 @@ const REMOVED_FROM_PROJECT = ['eval', 'AGENTS.md', 'CLAUDE.md', '.claude', '.cur
  * The parent commit's tree as a one-commit git repository on `main`, without the files that
  * would tell the task how this repository is judged or landed. Returns the baseline sha.
  */
+export function renderOfflineSetupScript(repoRoot: string): string {
+  const escapedRoot = resolve(repoRoot).replace(/'/g, "'\\''");
+  return [
+    '#!/bin/sh',
+    'set -eu',
+    '',
+    `SRC_ROOT='${escapedRoot}'`,
+    '',
+    'if [ -d "$SRC_ROOT/node_modules" ] && [ ! -e "node_modules" ]; then',
+    '  ln -sfn "$SRC_ROOT/node_modules" "node_modules"',
+    'fi',
+    '',
+    'for pkg_dir in apps/* packages/*; do',
+    '  [ -d "$pkg_dir" ] || continue',
+    '  rel="$pkg_dir/node_modules"',
+    '  if [ -d "$SRC_ROOT/$rel" ] && [ ! -e "$rel" ]; then',
+    '    ln -sfn "$SRC_ROOT/$rel" "$rel"',
+    '  fi',
+    'done',
+    '',
+  ].join('\n');
+}
+
 export function prepareProjectRepo(repoRoot: string, c: CodeCase, dest: string): string {
   mkdirSync(dest, { recursive: true });
   materializeCommitTree(repoRoot, c.parentCommit, dest);
   for (const name of REMOVED_FROM_PROJECT)
     rmSync(join(dest, name), { recursive: true, force: true });
+  const agentsDir = join(dest, '.agents');
+  const setupPath = join(agentsDir, 'setup');
+  if (existsSync(setupPath) || existsSync(join(repoRoot, 'node_modules'))) {
+    mkdirSync(agentsDir, { recursive: true });
+    writeFileSync(setupPath, renderOfflineSetupScript(repoRoot), 'utf8');
+    chmodSync(setupPath, 0o755);
+  }
   git(dest, ['init', '-q', '-b', 'main']);
+  const excludeDir = join(dest, '.git', 'info');
+  mkdirSync(excludeDir, { recursive: true });
+  appendFileSync(join(excludeDir, 'exclude'), '\nnode_modules\n', 'utf8');
   git(dest, ['add', '-A']);
   git(dest, [
     '-c',

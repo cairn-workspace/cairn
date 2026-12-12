@@ -15,19 +15,30 @@ import {
   chiefIdFormat,
   derivePlaceholderTitle,
   type GitIdentity,
+  imPlatformOfTranscriptRow,
   latestGitReceipt,
   localCommitIdentity,
   PLACEHOLDER_TITLE_FALLBACK,
   type SecretBox,
   SLICE1_ACTIONS,
+  type TaskRequest,
   type TodoRecord,
   type UserRecord,
 } from '@cairn/shared';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { BUNDLED_FORM } from '../bundle-form.js';
 import type { Db } from '../db/client.js';
-import { chiefThread, machine, project, session, todo, user } from '../db/schema.js';
+import {
+  chiefMessage,
+  chiefThread,
+  coordinatorInput,
+  machine,
+  project,
+  session,
+  todo,
+  user,
+} from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { proposalCardId } from './action-proposals.js';
@@ -45,6 +56,7 @@ import {
   connectorToolDefsForTeam,
   executeConnectorToolCall,
 } from './connector-broker.js';
+import { liveCoordinatorInputs } from './coordinator-inputs.js';
 import {
   describeDispatchOutcome,
   describeInspectStatus,
@@ -81,6 +93,7 @@ import {
 } from './skills.js';
 import { getTodo } from './todo-read.js';
 import { createAutonomousTodo } from './todos.js';
+import { turnProvenance } from './turn-provenance.js';
 
 // A release has no workspace packages on disk: build.mjs bundles the bridge next to dist/index.mjs. From source it is the
 // package's own bin.
@@ -363,6 +376,145 @@ function resolveDispatchProject(
   }
 }
 
+function extractChiefMessageText(content: unknown, fallback: string): string {
+  if (typeof content === 'string') {
+    return content.trim().length > 0 ? content : fallback;
+  }
+  if (Array.isArray(content)) {
+    const joined = content
+      .flatMap((part) =>
+        part !== null &&
+        typeof part === 'object' &&
+        'text' in part &&
+        typeof (part as { text?: unknown }).text === 'string'
+          ? [(part as { text: string }).text]
+          : [],
+      )
+      .join('\n')
+      .trim();
+    return joined.length > 0 ? joined : fallback;
+  }
+  if (
+    content !== null &&
+    typeof content === 'object' &&
+    'text' in content &&
+    typeof (content as { text?: unknown }).text === 'string'
+  ) {
+    const text = (content as { text: string }).text;
+    return text.trim().length > 0 ? text : fallback;
+  }
+  return fallback;
+}
+
+function resolveDispatchTodoOrigin(
+  deps: CoordinatorMcpDeps,
+  fallbackText: string,
+): {
+  readonly turnOrigin: 'typed' | 'woken';
+  readonly request?: TaskRequest;
+} {
+  const threadId = deps.threadId;
+  if (!threadId) return { turnOrigin: 'typed' };
+
+  const pickLatest = <
+    T extends {
+      readonly ownerMessageIds: readonly string[];
+      readonly createdAt: number;
+    },
+  >(
+    items: readonly T[],
+  ): T | undefined => {
+    let best: T | undefined;
+    for (const item of items) {
+      if (!best || item.createdAt >= best.createdAt) {
+        best = item;
+      }
+    }
+    return best;
+  };
+
+  const live = liveCoordinatorInputs(deps.db, threadId);
+  let matchedInput:
+    | {
+        readonly ownerMessageIds: readonly string[];
+        readonly createdAt: number;
+      }
+    | undefined;
+
+  if (live.length > 0) {
+    const activeWithOwner = live
+      .filter((entry) => entry.active && entry.input.ownerMessageIds.length > 0)
+      .map((entry) => entry.input);
+    matchedInput =
+      pickLatest(activeWithOwner) ??
+      pickLatest(
+        live.filter((entry) => entry.input.ownerMessageIds.length > 0).map((entry) => entry.input),
+      );
+  } else {
+    const rows = deps.db
+      .select({
+        ownerMessageIds: coordinatorInput.ownerMessageIds,
+        content: coordinatorInput.content,
+        createdAt: coordinatorInput.createdAt,
+        state: coordinatorInput.state,
+      })
+      .from(coordinatorInput)
+      .where(eq(coordinatorInput.threadId, threadId))
+      .all();
+    matchedInput = pickLatest(
+      rows.filter(
+        (row) =>
+          (row.state === 'pending' || row.state === 'consumed') &&
+          row.ownerMessageIds.length > 0 &&
+          (turnProvenance(row.content)?.startsWith('im:') ?? false),
+      ),
+    );
+  }
+
+  if (!matchedInput || matchedInput.ownerMessageIds.length === 0) {
+    return { turnOrigin: 'typed' };
+  }
+
+  const ownerMessageIds = [...matchedInput.ownerMessageIds];
+  const transcriptRows = deps.db
+    .select({
+      id: chiefMessage.id,
+      content: chiefMessage.content,
+      createdAt: chiefMessage.createdAt,
+    })
+    .from(chiefMessage)
+    .where(inArray(chiefMessage.id, ownerMessageIds))
+    .all();
+  const transcriptById = new Map(transcriptRows.map((row) => [row.id, row]));
+
+  const request: TaskRequest = {
+    segments: ownerMessageIds.map((messageId) => {
+      const row = transcriptById.get(messageId);
+      return {
+        author: 'owner',
+        sourceRef: null,
+        text: extractChiefMessageText(row?.content, fallbackText),
+        source: {
+          kind: 'chat',
+          threadId,
+          messageId,
+          span: 'whole',
+        },
+      };
+    }),
+    siblings: [],
+    difficulty: null,
+    titleSource: 'coordinator',
+    titleSourceRef: null,
+  };
+
+  const isImOrigin = ownerMessageIds.every((id) => imPlatformOfTranscriptRow(id) !== null);
+  return {
+    turnOrigin: isImOrigin ? 'woken' : 'typed',
+    request,
+  };
+}
+
 function linkWorkerTodoAndWatch(
   deps: CoordinatorMcpDeps,
   args: {
@@ -386,6 +538,7 @@ function linkWorkerTodoAndWatch(
   const hub = deps.hub ?? ({ publishTodoDoc: () => {} } as unknown as TeamStreamHub);
   const resolvedUser = resolveCoordinatorUser(deps);
   const title = args.title ?? (derivePlaceholderTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
+  const origin = resolveDispatchTodoOrigin(deps, args.prompt);
   const created = createAutonomousTodo(
     { db: deps.db, hub, user: resolvedUser },
     {
@@ -395,7 +548,8 @@ function linkWorkerTodoAndWatch(
       spec: args.prompt,
       createdBy: deps.user?.id ?? null,
       ownerId: deps.user?.id ?? null,
-      turnOrigin: 'typed',
+      turnOrigin: origin.turnOrigin,
+      ...(origin.request !== undefined ? { request: origin.request } : {}),
       output: projectRow.repoKind === null ? 'info' : 'code',
       publish: false,
       ...(deps.threadId?.startsWith('chief-')
