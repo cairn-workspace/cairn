@@ -4,7 +4,8 @@ import { type MockState, mockLive, TEAM } from './chief-home-mock';
 // A fake Cairn server that plays the runner accounts contract: s119 (`capabilities.accounts` on each machine, the
 // `…/accounts/:vendor/{active,move-sessions,order,:accountId}` routes, the team's `accountSwitchRunningSessions`) and
 // s123 (the login relay under `…/accounts/:vendor/login` and `…/accounts/logins/:loginId`, pushed as `account_login`
-// team stream events). `automaticAccountSwitching` on the team record is the s125 proposal.
+// team stream events). `automaticAccountSwitching` on the team record is the s125 proposal. The server is an account
+// host too (s127): `serverAccounts` answers `GET …/machines/server/accounts`, and the same routes take `server` as the id.
 
 export const NOW = Date.now();
 const HOUR = 3_600_000;
@@ -64,6 +65,8 @@ export interface Call {
 
 export interface AccountsServer {
   machines: Machine[];
+  /** The Coordinator's own accounts on the server (s127); absent, the route answers as an older server does. */
+  serverAccounts?: Partial<Record<Vendor, Slot>>;
   team: { accountSwitchRunningSessions: 'ask' | 'restart' | 'keep'; automaticAccountSwitching?: boolean };
   /** Sessions still on the previous account when a vendor's active account changes, by `machineId:vendor`. */
   running: Record<string, RunningSession[]>;
@@ -192,6 +195,7 @@ export function accountsServer(over: Partial<AccountsServer> = {}): AccountsServ
 const ACCOUNTS = /^\/api\/teams\/t1\/machines\/([^/]+)\/accounts\/(.+)$/;
 
 function slotOf(server: AccountsServer, machineId: string, vendor: string): Slot | undefined {
+  if (machineId === 'server') return server.serverAccounts?.[vendor as Vendor];
   return server.machines.find((m) => m.id === machineId)?.capabilities?.accounts?.[vendor as Vendor];
 }
 
@@ -213,6 +217,8 @@ export function accountsRoutes(
     return json({ ...TEAM, ...server.team });
   }
   if (path === '/api/teams/t1/machines') return json(server.machines);
+  if (path === '/api/teams/t1/machines/server/accounts' && server.serverAccounts !== undefined)
+    return json({ accounts: server.serverAccounts });
   const match = ACCOUNTS.exec(path);
   if (match === null) return undefined;
   const machineId = decodeURIComponent(match[1] ?? '');

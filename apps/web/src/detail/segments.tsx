@@ -16,7 +16,11 @@ import { useI18n } from '../i18n/provider.js';
 import { mentionChipClass } from '../overlay/mention-chip.js';
 import { PHASE_UI } from '../phase.js';
 import { AttachmentChip } from './attachment-chip.js';
-import { WorkspaceFileLink, WorkspaceFileSourceContext } from './workspace-file-link.js';
+import {
+  WorkspaceFileImage,
+  WorkspaceFileLink,
+  WorkspaceFileSourceContext,
+} from './workspace-file-link.js';
 
 const CODE_SKIN: Record<string, string> = {
   'chat-code': CODE_PILL_CLS,
@@ -321,6 +325,11 @@ function fileReferenceParts(text: string): { text: string; path?: string }[] {
   return parts;
 }
 
+/** A Markdown image's own words, else its file name. */
+function imageAlt({ path, label }: { path: string; label: string }): string {
+  return label === path ? path.slice(path.lastIndexOf('/') + 1) : label;
+}
+
 function decorate(seg: DocSegment, key: number, node: ReactNode): ReactNode {
   if (seg.em !== true && seg.del !== true) return node;
   const struck = seg.del === true ? <del className="text-(--text-secondary)">{node}</del> : node;
@@ -408,10 +417,17 @@ export function Segments({
         decorate(
           seg,
           j,
-          seg.workspaceFile !== undefined &&
-            fileSource !== null &&
-            fileSource.mentions.has(seg.workspaceFile.path) ? (
-            fileLink(seg.workspaceFile.path, j, leafText(seg.workspaceFile.label))
+          seg.workspaceFile && fileSource?.mentions.has(seg.workspaceFile.path) ? (
+            seg.workspaceFile.image === true ? (
+              <WorkspaceFileImage
+                key={j}
+                source={fileSource}
+                path={seg.workspaceFile.path}
+                alt={imageAlt(seg.workspaceFile)}
+              />
+            ) : (
+              fileLink(seg.workspaceFile.path, j, leafText(seg.workspaceFile.label))
+            )
           ) : seg.style === 'code' && wholeFileReference(seg.text, fileSource !== null) ? (
             fileLink(
               seg.text,

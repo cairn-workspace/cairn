@@ -125,7 +125,7 @@ async function world(page: Page, rows: Row[], files: Record<string, Answer> = {}
   const raw = {
     calls: [] as string[],
     ranges: [] as (string | undefined)[],
-    answer: (_path: string, _range: string | undefined): Answer => ({ status: 404, body: '' }),
+    answer: (_path: string, _range: string | undefined): Answer | Promise<Answer> => ({ status: 404, body: '' }),
   };
   const fileReads: string[] = [];
   await mockLive(page, { threads: [THREAD], messages: [...HISTORY, ...rows] }, (path, route) => {
@@ -136,7 +136,7 @@ async function world(page: Page, rows: Row[], files: Record<string, Answer> = {}
       const range = route.request().headers().range;
       raw.calls.push(url.search);
       raw.ranges.push(range);
-      return route.fulfill(raw.answer(url.searchParams.get('path') ?? '', range));
+      return Promise.resolve(raw.answer(url.searchParams.get('path') ?? '', range)).then((answer) => route.fulfill(answer));
     }
     if (path.endsWith('/file')) fileReads.push(path);
     return undefined;
@@ -434,6 +434,83 @@ test('an image a reply names opens in the overlay from the runner and says why w
     await expect(box).toHaveCount(0);
   }
   expect(w.fileReads).toEqual([]);
+});
+
+// s147: a reply that writes a runner file as a Markdown image shows the picture where it stands, as an attached image
+// does, and the picture opens in the overlay. While the bytes are on their way the frame holds its place; a file the
+// runner cannot hand over says why, in the same frame.
+test('a reply’s Markdown image of a runner file shows in the reply and opens in the overlay', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const w = await world(page, [
+    reply('r-md', 'The home page loads again:\n\n![Home page](shots/home.png)\n\nNothing else changed.', ['shots/home.png']),
+  ]);
+  w.raw.answer = (path) => (path === 'shots/home.png' ? svg : { status: 404, body: '' });
+  await page.goto('/app');
+  const shot = page.getByTestId('message-file-image');
+  await expect(shot).toHaveAttribute('data-state', 'ready');
+  const picture = shot.getByRole('img', { name: 'Home page' });
+  await expect.poll(() => naturalWidth(picture)).toBe(1600);
+  await expect(picture).toHaveAttribute('src', /\/messages\/r-md\/file\/raw\?path=shots%2Fhome\.png$/);
+  // A picture on its own line stands outside the reply bubble, as an attached one does, and no Markdown is left.
+  await expect(page.getByTestId('chief-reply-bubble').getByTestId('message-file-image')).toHaveCount(0);
+  await expect(page.getByText('![Home page]')).toHaveCount(0);
+  const trigger = shot.getByRole('button', { name: 'Open Home page' });
+  await trigger.click();
+  const box = lightbox(page);
+  await expect(box).toHaveAttribute('data-kind', 'image');
+  await expect(box.getByTestId('media-lightbox-name')).toHaveText('shots/home.png');
+  await expect.poll(() => naturalWidth(box.getByTestId('media-lightbox-image'))).toBe(1600);
+  await expect(panel(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(box).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
+
+test('a reply’s Markdown image holds its frame while it loads and says why when it cannot show', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const paths = ['shots/before.png', 'shots/gone.png', 'shots/slow.png'];
+  const w = await world(page, [
+    reply('r-md', 'Screens:\n\n- Before: ![](shots/before.png)\n\n![](shots/gone.png)\n\n![](shots/slow.png)', paths),
+  ]);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  w.raw.answer = async (path) => {
+    if (path === 'shots/gone.png') return { status: 404, contentType: 'application/json', body: '{"status":"gone"}' };
+    if (path === 'shots/slow.png') await held;
+    return svg;
+  };
+  await page.goto('/app');
+  const shot = (path: string) => page.locator(`[data-testid="message-file-image"][data-workspace-file="${path}"]`);
+
+  // Loading: the frame is there at its final place before a byte arrives, and nothing moves when the picture lands.
+  const slow = shot('shots/slow.png');
+  await expect(slow).toHaveAttribute('data-state', 'loading');
+  const frame = await slow.boundingBox();
+  expect(frame?.width ?? 0).toBeGreaterThan(200);
+  expect(frame?.height ?? 0).toBeGreaterThan(100);
+  const gone = shot('shots/gone.png');
+  await expect(gone).toHaveAttribute('data-state', 'broken');
+  await expect(gone).toContainText('This file is no longer in the step’s workspace');
+  await expect(gone).toContainText('gone.png');
+  const brokenFrame = await gone.boundingBox();
+  expect(Math.round(brokenFrame?.height ?? 0)).toBe(Math.round(frame?.height ?? -1));
+
+  // A picture inside a line of text shows in that line, inside the reply bubble.
+  const before = shot('shots/before.png');
+  await expect(before).toHaveAttribute('data-state', 'ready');
+  await expect(page.getByTestId('chief-reply-bubble').locator('[data-workspace-file="shots/before.png"]')).toHaveCount(1);
+
+  release();
+  await expect(slow).toHaveAttribute('data-state', 'ready');
+  await expect.poll(() => naturalWidth(slow.getByRole('img'))).toBe(1600);
+
+  // A picture that cannot show still opens the overlay, which says the same thing.
+  await gone.getByRole('button').click();
+  await expect(lightbox(page).getByTestId('media-lightbox-notice')).toHaveText('This file is no longer in the step’s workspace');
+  await page.keyboard.press('Escape');
+  await expect(lightbox(page)).toHaveCount(0);
 });
 
 // s120: a video a reply names streams from the runner through the raw route, and seeking asks it for the bytes at the new

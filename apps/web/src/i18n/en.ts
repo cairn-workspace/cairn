@@ -3042,9 +3042,6 @@ export const EN: Record<string, string> = {
   '{from} 额度用完，正在自动切换账号': '{from} is out of quota; switching accounts automatically',
   '{from} 额度用完，这个任务的对话无法转到其他账号，{when}':
     "{from} is out of quota and this task's conversation cannot move to another account; {when}",
-  '{hosts} 台执行机 · 系统默认': '{hosts#1 Runner|# Runners} · System default',
-  '{hosts} 台执行机 · {accounts} 个账号':
-    '{hosts#1 Runner|# Runners} · {accounts#1 account|# accounts}',
   '{host} 上的 {vendor} 登录未完成，请重试。账号没有变化。':
     'Sign-in to {vendor} on {host} did not finish. Try again. The account is unchanged.',
   '{host} 上的 {vendor} 登录未完成，请重试。账号没有添加。':
@@ -3112,6 +3109,9 @@ export const EN: Record<string, string> = {
   总是重启: 'Always restart',
   恢复自动切换: 'Resume automatic switching',
   执行机自己的登录: "The Runner's own sign-in",
+  'Coordinator 自己的登录': "The Coordinator's own sign-in",
+  尚未登录: 'Not signed in',
+  保存在: 'Saved on',
   无法转移: 'Cannot move',
   暂停自动切换: 'Pause automatic switching',
   '更新于 {time}': 'Updated {time}',

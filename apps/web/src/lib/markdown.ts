@@ -1,4 +1,10 @@
-import { type AgentTodoItem, ATTACHMENT_KEY_SOURCE, workspaceFilePathSchema } from '@cairn/shared';
+import {
+  type AgentTodoItem,
+  ATTACHMENT_KEY_SOURCE,
+  attachmentExtOf,
+  isImageAttachmentExt,
+  workspaceFilePathSchema,
+} from '@cairn/shared';
 import { Lexer, Marked, type MarkedExtension, type Token, Tokenizer, type Tokens } from 'marked';
 import markedCjkFriendly from 'marked-cjk-friendly';
 import type { DocSegment } from '../fixtures/records.js';
@@ -31,6 +37,8 @@ export type ChatBlock =
       offset?: number;
     }
   | { kind: 'attachment'; name: string; key: string }
+  /** A paragraph of nothing but Markdown images of runner files: each segment carries `workspaceFile.image`. */
+  | { kind: 'images'; segments: DocSegment[] }
   | { kind: 'rule' }
   | {
       kind: 'table';
@@ -198,7 +206,13 @@ function fileNameOf(path: string): string {
   return trimmed.slice(Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\')) + 1);
 }
 
-function linkSegment(target: string, label: string, raw: string, flags: Flags): DocSegment {
+function linkSegment(
+  target: string,
+  label: string,
+  raw: string,
+  flags: Flags,
+  image = false,
+): DocSegment {
   const mention = MENTION_TARGET.exec(target);
   if (mention !== null && label !== '')
     return {
@@ -240,7 +254,13 @@ function linkSegment(target: string, label: string, raw: string, flags: Flags): 
   if (fileTarget.success)
     return {
       ...textSegment(raw, flags),
-      workspaceFile: { path: fileTarget.data, label: label !== '' ? label : target },
+      workspaceFile: {
+        path: fileTarget.data,
+        label: label !== '' ? label : target,
+        ...(image && isImageAttachmentExt(attachmentExtOf(fileTarget.data))
+          ? { image: true as const }
+          : {}),
+      },
     };
   return textSegment(raw, flags);
 }
@@ -280,7 +300,7 @@ function collectSegments(tokens: Token[], flags: Flags, out: DocSegment[]): void
       }
       case 'image': {
         const image = token as Tokens.Image;
-        out.push(linkSegment(image.href, image.text, image.raw, flags));
+        out.push(linkSegment(image.href, image.text, image.raw, flags, true));
         break;
       }
       case 'text': {
@@ -344,6 +364,21 @@ function attachmentOf(paragraph: Tokens.Paragraph): ChatBlock | null {
   const target = ATTACHMENT_TARGET.exec((only as Tokens.Image).href);
   if (target === null) return null;
   return { kind: 'attachment', name: (only as Tokens.Image).text, key: target[1] ?? '' };
+}
+
+/** A paragraph that holds only Markdown images of runner pictures stands as a block, as an attached image does. */
+function workspaceImagesOf(paragraph: Tokens.Paragraph): ChatBlock | null {
+  const tokens = paragraph.tokens.filter(
+    (token) => token.type !== 'br' && !(token.type === 'text' && token.raw.trim() === ''),
+  );
+  if (tokens.length === 0 || tokens.some((token) => token.type !== 'image')) return null;
+  const segments = tokens.map((token) => {
+    const image = token as Tokens.Image;
+    return linkSegment(image.href, image.text, image.raw, PLAIN, true);
+  });
+  return segments.every((seg) => seg.workspaceFile?.image === true)
+    ? { kind: 'images', segments }
+    : null;
 }
 
 function itemHead(item: Tokens.ListItem): Token | undefined {
@@ -432,10 +467,11 @@ function blockOf(token: Token, offset?: number): ChatBlock[] {
   switch (token.type) {
     case 'paragraph':
       return [
-        attachmentOf(token as Tokens.Paragraph) ?? {
-          kind: 'para',
-          segments: segmentsOf((token as Tokens.Paragraph).tokens),
-        },
+        attachmentOf(token as Tokens.Paragraph) ??
+          workspaceImagesOf(token as Tokens.Paragraph) ?? {
+            kind: 'para',
+            segments: segmentsOf((token as Tokens.Paragraph).tokens),
+          },
       ];
     case 'text': {
       const text = token as Tokens.Text;
@@ -552,7 +588,14 @@ export function parseChatMarkdown(text: string): ChatBlock[] {
   return topBlocks(text).map((top) => top.block);
 }
 
-const UNBUBBLED = new Set<ChatBlock['kind']>(['code', 'table', 'attachment', 'tasks', 'rule']);
+const UNBUBBLED = new Set<ChatBlock['kind']>([
+  'code',
+  'table',
+  'attachment',
+  'images',
+  'tasks',
+  'rule',
+]);
 
 export function chatBubbleGroups(text: string): ChatBubbleGroup[] {
   const groups: ChatBubbleGroup[] = [];

@@ -445,6 +445,12 @@ function MarkdownBlock({ block, depth }: { block: ChatBlock; depth: number }) {
     }
     case 'attachment':
       return <AttachmentBlock name={block.name} attachmentKey={block.key} />;
+    case 'images':
+      return (
+        <div className="flex flex-col items-start gap-2">
+          <Segments segments={block.segments} codeClassName="chat-code" />
+        </div>
+      );
     case 'table':
       return <MarkdownTable block={block} />;
     case 'list':
