@@ -110,7 +110,7 @@ export const PROJECT_ICONS = [
 export const projectIconSchema = z.enum(PROJECT_ICONS);
 export type ProjectIcon = z.infer<typeof projectIconSchema>;
 
-const AUTO_ICON_DOMAIN = PROJECT_ICONS.filter((name) => name !== 'box');
+const AUTO_ICON_DOMAIN = PROJECT_ICONS.filter((name) => name !== 'box' && name !== 'hash');
 
 export function projectIconForName(name: string): ProjectIcon {
   let state = 2166136261;

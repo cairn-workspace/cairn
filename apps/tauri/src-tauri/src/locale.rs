@@ -7,6 +7,44 @@ use tauri_plugin_store::StoreExt;
 
 const STORE_FILE: &str = "cairn-shell.json";
 const LOCALE_KEY: &str = "locale";
+const THEME_KEY: &str = "theme";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ThemePreference {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl ThemePreference {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "system" => Some(Self::System),
+            "light" => Some(Self::Light),
+            "dark" => Some(Self::Dark),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct ThemeState(pub Mutex<Option<ThemePreference>>);
+
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppPreferences {
+    pub locale: &'static str,
+    pub theme: &'static str,
+}
 
 /// The app language the menu bar and the tray speak: the one the page runs in (Settings → 语言), never the system's
 /// alone. The page reports it on load and on every change; the last one reported is kept for the next launch.
@@ -96,6 +134,76 @@ pub fn set_app_locale(app: AppHandle, locale: String) -> Result<(), String> {
         crate::tray::relabel(&app);
     }
     Ok(())
+}
+
+pub fn current_theme(app: &AppHandle) -> ThemePreference {
+    let state = app.state::<ThemeState>();
+    let mut guard = state.0.lock().expect("theme mutex poisoned");
+    if let Some(theme) = *guard {
+        return theme;
+    }
+    let stored = app
+        .store(STORE_FILE)
+        .ok()
+        .and_then(|store| store.get(THEME_KEY))
+        .and_then(|value| value.as_str().and_then(ThemePreference::parse));
+    let theme = stored.unwrap_or_default();
+    *guard = Some(theme);
+    theme
+}
+
+#[tauri::command]
+pub fn set_app_theme(app: AppHandle, theme: String) -> Result<(), String> {
+    let parsed = ThemePreference::parse(&theme)
+        .ok_or_else(|| format!("Unknown app theme '{theme}'"))?;
+    let state = app.state::<ThemeState>();
+    let mut guard = state.0.lock().expect("theme mutex poisoned");
+    if *guard == Some(parsed) {
+        return Ok(());
+    }
+    *guard = Some(parsed);
+    if let Ok(store) = app.store(STORE_FILE) {
+        store.set(THEME_KEY, serde_json::Value::String(parsed.as_str().to_string()));
+        let _ = store.save();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_app_preferences(app: AppHandle) -> AppPreferences {
+    AppPreferences {
+        locale: current(&app).as_str(),
+        theme: current_theme(&app).as_str(),
+    }
+}
+
+pub fn seed_preferences_script_for(locale: Locale, theme: ThemePreference) -> String {
+    let locale_code = locale.as_str();
+    let theme_code = theme.as_str();
+    format!(
+        r#"(() => {{
+  try {{
+    const locale = '{locale_code}';
+    const theme = '{theme_code}';
+    window.localStorage.setItem('cairn.locale', locale);
+    window.localStorage.setItem('cairn-locale', locale);
+    window.localStorage.setItem('cairn-theme', theme);
+    const resolved = theme === 'system'
+      ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+      : theme;
+    const root = document.documentElement;
+    if (root) {{
+      root.dataset.theme = resolved;
+      root.classList.toggle('light', resolved === 'light');
+      root.style.colorScheme = resolved;
+    }}
+  }} catch (_) {{}}
+}})();"#,
+    )
+}
+
+pub fn seed_preferences_script(app: &AppHandle) -> String {
+    seed_preferences_script_for(current(app), current_theme(app))
 }
 
 /// Every word the shell itself shows, in both app languages. The menu follows the Electron app's labels
@@ -562,5 +670,18 @@ mod tests {
         for bundle_language in ["<string>en</string>", "<string>zh-Hans</string>"] {
             assert!(declared.contains(bundle_language), "{bundle_language}");
         }
+    }
+
+    #[test]
+    fn theme_preference_parse_and_seed_script_preserve_app_preferences() {
+        assert_eq!(ThemePreference::parse("system"), Some(ThemePreference::System));
+        assert_eq!(ThemePreference::parse("LIGHT"), Some(ThemePreference::Light));
+        assert_eq!(ThemePreference::parse("dark"), Some(ThemePreference::Dark));
+        assert_eq!(ThemePreference::parse("sepia"), None);
+        let script = seed_preferences_script_for(Locale::Zh, ThemePreference::Light);
+        assert!(script.contains("const locale = 'zh';"));
+        assert!(script.contains("const theme = 'light';"));
+        assert!(script.contains("'cairn.locale'"));
+        assert!(script.contains("'cairn-theme'"));
     }
 }

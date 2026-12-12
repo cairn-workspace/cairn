@@ -32,6 +32,7 @@ interface HostTransition {
   current: number;
   startedAtMs: number;
   stepStartedAtMs: number;
+  seconds?: string;
 }
 
 // The desktop shell's own bridge (apps/tauri/src-tauri/src/bridge.js) over a stand-in for Tauri's IPC, so the pages
@@ -615,4 +616,92 @@ test('a saved host, or a new address without a pairing link, only connects: noth
   await expect.poll(() => hostCalls(page)).toEqual(['switch remote-ian']);
   expect(seen.pairs).toEqual([]);
   expect(seen.moves).toEqual([]);
+});
+
+test('s154 Tail #1: Step::Open transition keeps localized seconds unit from shell before localStorage hydration', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ locale: 'en-US' });
+  const page = await context.newPage();
+  const now = Date.now();
+  await fakeShell(page, {
+    transition: {
+      switching: true,
+      title: '正在更换到 Cairn 最新界面',
+      hostName: 'Cairn 最新界面',
+      hostOrigin: ORIGIN,
+      steps: [{ key: 'open', label: '打开 Cairn 最新界面', waiting: '仍在等待 Cairn 最新界面 的页面' }],
+      current: 0,
+      startedAtMs: now,
+      stepStartedAtMs: now,
+      seconds: '{n} 秒',
+    },
+  });
+  await page.addInitScript(() => {
+    window.localStorage.clear();
+  });
+  await page.route(
+    (url) => url.pathname !== '/app',
+    () => {},
+  );
+  await page.goto('/app', { waitUntil: 'commit' });
+  const boot = page.locator('#boot');
+  await expect(boot).toContainText('打开 Cairn 最新界面');
+  await expect(boot).toContainText(/\d+\s*秒/);
+  await expect(boot).not.toContainText(/\d+\s*s\b/);
+  await context.close();
+});
+
+test('s154 Tail #3: new host origin inherits shell locale and theme without overwriting shell with browser default', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ locale: 'en-US', colorScheme: 'dark' });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    const shellStore = { locale: 'zh', theme: 'light' };
+    (window as unknown as { __SHELL_STORE__: { locale: string; theme: string } }).__SHELL_STORE__ =
+      shellStore;
+    window.localStorage.clear();
+    window.__TAURI__ = {
+      core: {
+        invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
+          if (cmd === 'get_app_preferences') {
+            return { locale: shellStore.locale, theme: shellStore.theme };
+          }
+          if (cmd === 'set_app_locale' && typeof args.locale === 'string') {
+            shellStore.locale = args.locale;
+            return null;
+          }
+          if (cmd === 'set_app_theme' && typeof args.theme === 'string') {
+            shellStore.theme = args.theme;
+            return null;
+          }
+          return null;
+        },
+      },
+      event: { listen: async () => () => {} },
+    };
+  });
+  await page.addInitScript({ path: BRIDGE });
+  await page.goto('/app?scenario=01');
+  await expect
+    .poll(() =>
+      page.evaluate(() => ({
+        storedLocale: window.localStorage.getItem('cairn.locale'),
+        storedTheme: window.localStorage.getItem('cairn-theme'),
+        domTheme: document.documentElement.dataset.theme,
+        isLight: document.documentElement.classList.contains('light'),
+        shell: (
+          window as unknown as { __SHELL_STORE__: { locale: string; theme: string } }
+        ).__SHELL_STORE__,
+      })),
+    )
+    .toEqual({
+      storedLocale: 'zh',
+      storedTheme: 'light',
+      domTheme: 'light',
+      isLight: true,
+      shell: { locale: 'zh', theme: 'light' },
+    });
+  await context.close();
 });

@@ -196,6 +196,7 @@ pub struct Transition {
     pub current: usize,
     pub started_at_ms: u64,
     pub step_started_at_ms: u64,
+    pub seconds: String,
 }
 
 struct Live {

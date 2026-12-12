@@ -305,6 +305,7 @@ fn transition_view(
         current: 0,
         started_at_ms,
         step_started_at_ms: host_switch::now_ms(),
+        seconds: crate::locale::copy(locale).boot_seconds.to_string(),
     }
 }
 

@@ -50,7 +50,9 @@ interface DesktopWindowControlsBridge {
 export interface DesktopShellBridge {
   isFullScreen?: () => Promise<boolean>;
   onFullScreenChange?: (listener: (fullScreen: boolean) => void) => () => void;
+  preferences?: () => Promise<{ locale: 'zh' | 'en'; theme: 'system' | 'light' | 'dark' }>;
   setLocale?: (locale: 'zh' | 'en') => void;
+  setTheme?: (theme: 'system' | 'light' | 'dark') => void;
 }
 
 export function useDesktopLocaleSync(locale: 'zh' | 'en'): void {

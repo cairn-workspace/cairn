@@ -136,7 +136,12 @@
         for (const node of boot.querySelectorAll('[data-line]')) lines[node.dataset.line] = node;
       }
       const seconds = Math.max(0, Math.floor((Date.now() - shown.startedAtMs) / 1000));
-      const unit = locale === 'zh' ? `${seconds} 秒` : `${seconds} s`;
+      const unit =
+        typeof shown.seconds === 'string' && shown.seconds.includes('{n}')
+          ? shown.seconds.replace('{n}', String(seconds))
+          : locale === 'zh'
+            ? `${seconds} 秒`
+            : `${seconds} s`;
       const stalled = Date.now() - shown.stepStartedAtMs > 20000;
       const text = {
         title: shown.title,

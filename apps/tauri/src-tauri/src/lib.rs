@@ -68,6 +68,7 @@ pub fn run() {
         .manage(presence::PresenceState::default())
         .manage(tray::TrayState::default())
         .manage(locale::LocaleState::default())
+        .manage(locale::ThemeState::default())
         .manage(menu::MenuState::default())
         .invoke_handler(tauri::generate_handler![
             host::host_status,
@@ -81,6 +82,8 @@ pub fn run() {
             host::host_set_resident,
             host::host_transition,
             locale::set_app_locale,
+            locale::set_app_theme,
+            locale::get_app_preferences,
             locale::get_boot_copy,
             awake::toggle_keep_awake,
             presence::get_presence_state,
@@ -108,6 +111,11 @@ pub fn run() {
             // The window's page loads carry a host change through its last step (host_switch.rs).
             .on_page_load(|window, payload| {
                 let finished = matches!(payload.event(), PageLoadEvent::Finished);
+                let scheme = payload.url().scheme();
+                if !finished && (scheme == "http" || scheme == "https") {
+                    let script = locale::seed_preferences_script(window.app_handle());
+                    let _ = window.eval(&script);
+                }
                 if host_switch::page_loaded(window.app_handle(), payload.url(), finished) {
                     host::finish_change(window.app_handle());
                 }

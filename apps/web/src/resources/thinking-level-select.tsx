@@ -11,7 +11,34 @@ import { useI18n } from '../i18n/provider.js';
 
 const DEFAULT_LEVEL = 'default';
 
-const levelLabel = (level: string) => level.charAt(0).toUpperCase() + level.slice(1);
+type TFunc = ReturnType<typeof useI18n>['t'];
+
+const THINKING_LEVEL_COPY: Readonly<Record<string, string>> = {
+  off: '关',
+  none: '关',
+  minimal: '极低',
+  low: '低',
+  medium: '中',
+  high: '高',
+  xhigh: '极高',
+  max: '最大',
+};
+
+function translateRawLevel(level: string, t: TFunc): string {
+  const copyKey = THINKING_LEVEL_COPY[level.toLowerCase()];
+  if (copyKey !== undefined) return t(copyKey);
+  return level.charAt(0).toUpperCase() + level.slice(1);
+}
+
+export function thinkingLevelLabel(
+  level: string,
+  resolvesTo: ThinkingLevel | undefined,
+  t: TFunc,
+): string {
+  if (level !== DEFAULT_LEVEL) return translateRawLevel(level, t);
+  if (resolvesTo === undefined) return t('默认');
+  return t('默认（{level}）', { level: translateRawLevel(resolvesTo, t) });
+}
 
 export function ThinkingLevelSelect({
   levels,
@@ -31,12 +58,7 @@ export function ThinkingLevelSelect({
   const { t } = useI18n();
   const offered = levels ?? [];
   if (new Set<string>([resolvesTo ?? DEFAULT_LEVEL, ...offered]).size < 2) return null;
-  const nameOf = (level: string) =>
-    level !== DEFAULT_LEVEL
-      ? levelLabel(level)
-      : resolvesTo === undefined
-        ? 'Default'
-        : `Default (${levelLabel(resolvesTo)})`;
+  const nameOf = (level: string) => thinkingLevelLabel(level, resolvesTo, t);
   const shown = offered.find((level) => level === value) ?? DEFAULT_LEVEL;
   return (
     <Select

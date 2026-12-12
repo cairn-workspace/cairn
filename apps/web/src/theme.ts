@@ -69,15 +69,30 @@ export function applyTheme(
   } catch (error) {
     console.debug('cairn: recoverable operation failed', error);
   }
+  if (typeof window !== 'undefined') {
+    (
+      window as Window & {
+        cairnDesktop?: { shell?: { setTheme?: (theme: ThemePreference) => void } };
+      }
+    ).cairnDesktop?.shell?.setTheme?.(preference);
+  }
 }
 
 export function followSystemTheme(storage: Storage | null = safeLocalStorage()): () => void {
   const query = window.matchMedia?.(LIGHT_SCHEME_QUERY);
-  if (query === undefined) return () => {};
   const onChange = () => {
     const preference = readStoredTheme(storage);
     if (preference === 'system') paintTheme(preference);
   };
-  query.addEventListener('change', onChange);
-  return () => query.removeEventListener('change', onChange);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === THEME_STORAGE_KEY) {
+      paintTheme(readStoredTheme(storage));
+    }
+  };
+  query?.addEventListener('change', onChange);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    query?.removeEventListener('change', onChange);
+    window.removeEventListener('storage', onStorage);
+  };
 }

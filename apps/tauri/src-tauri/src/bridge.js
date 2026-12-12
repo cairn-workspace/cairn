@@ -336,6 +336,48 @@
     return menu.items.length > 0 && items.length === 0 ? null : items;
   };
 
+  let prefsHydrated = false;
+  let pendingLocale = null;
+  let userChangedThemeEarly = false;
+
+  const applyShellPreferences = (prefs) => {
+    if (!prefs || typeof prefs !== 'object') return;
+    try {
+      if (prefs.locale === 'zh' || prefs.locale === 'en') {
+        const prevLocale = window.localStorage.getItem('cairn.locale');
+        window.localStorage.setItem('cairn-locale', prefs.locale);
+        if (prevLocale !== prefs.locale) {
+          window.localStorage.setItem('cairn.locale', prefs.locale);
+          window.dispatchEvent(
+            new StorageEvent('storage', {
+              key: 'cairn.locale',
+              oldValue: prevLocale,
+              newValue: prefs.locale,
+            }),
+          );
+        }
+      }
+      if (
+        !userChangedThemeEarly &&
+        (prefs.theme === 'system' || prefs.theme === 'light' || prefs.theme === 'dark')
+      ) {
+        const prevTheme = window.localStorage.getItem('cairn-theme');
+        if (prevTheme !== prefs.theme) {
+          window.localStorage.setItem('cairn-theme', prefs.theme);
+          window.dispatchEvent(
+            new StorageEvent('storage', {
+              key: 'cairn-theme',
+              oldValue: prevTheme,
+              newValue: prefs.theme,
+            }),
+          );
+        }
+      }
+    } catch {
+      // ignore storage errors on restricted origins
+    }
+  };
+
   window.cairnDesktop = {
     shell: {
       platform: 'darwin',
@@ -356,8 +398,19 @@
       isFullScreen: async () =>
         (await tauri()?.window?.getCurrentWindow()?.isFullscreen()) ?? false,
       // The menu bar and the tray speak the page's language.
+      preferences: () => invoke('get_app_preferences'),
       setLocale: (locale) => {
+        if (!prefsHydrated && currentHttpOrigin() !== null) {
+          pendingLocale = locale;
+          return;
+        }
         invoke('set_app_locale', { locale }).catch(() => {});
+      },
+      setTheme: (theme) => {
+        if (!prefsHydrated) {
+          userChangedThemeEarly = true;
+        }
+        invoke('set_app_theme', { theme }).catch(() => {});
       },
       onFullScreenChange: () => () => {},
     },
@@ -444,4 +497,27 @@
       onError: (listener) => listen('cairn:boot-error', listener),
     },
   };
+
+  if (currentHttpOrigin() !== null) {
+    invoke('get_app_preferences')
+      .then((prefs) => {
+        prefsHydrated = true;
+        if (prefs && (prefs.locale === 'zh' || prefs.locale === 'en')) {
+          pendingLocale = null;
+          applyShellPreferences(prefs);
+        } else if (pendingLocale) {
+          const fallback = pendingLocale;
+          pendingLocale = null;
+          invoke('set_app_locale', { locale: fallback }).catch(() => {});
+        }
+      })
+      .catch(() => {
+        prefsHydrated = true;
+        if (pendingLocale) {
+          const fallback = pendingLocale;
+          pendingLocale = null;
+          invoke('set_app_locale', { locale: fallback }).catch(() => {});
+        }
+      });
+  }
 })();

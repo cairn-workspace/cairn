@@ -15,7 +15,6 @@ pub enum Native {
     Hide,
     HideOthers,
     ShowAll,
-    Quit,
     CloseWindow,
     Undo,
     Redo,
@@ -95,6 +94,14 @@ pub fn update_entry(locale: Locale, status: &UpdateStatus) -> Entry {
 /// The menu bar: what the Electron app's menu carries (apps/desktop/src/app-menu.ts). 更换主机… opens the page's one
 /// 更换主机 dialog, as the tray does; no menu lists hosts to switch to.
 pub fn app_menu(locale: Locale, updates: Option<&UpdateStatus>) -> Vec<Section> {
+    app_menu_for(locale, updates, cfg!(debug_assertions))
+}
+
+pub fn app_menu_for(
+    locale: Locale,
+    updates: Option<&UpdateStatus>,
+    include_devtools: bool,
+) -> Vec<Section> {
     let c: &Copy = locale::copy(locale);
     let mut app = vec![Entry::Native(Native::About, c.about)];
     if let Some(status) = updates {
@@ -112,7 +119,22 @@ pub fn app_menu(locale: Locale, updates: Option<&UpdateStatus>) -> Vec<Section> 
         Entry::Native(Native::HideOthers, c.hide_others),
         Entry::Native(Native::ShowAll, c.show_all),
         Entry::Separator,
-        Entry::Native(Native::Quit, c.quit),
+        item("quit", c.quit, Some("CmdOrCtrl+Q")),
+    ]);
+    let mut view_entries = vec![
+        item("reload", c.reload, Some("CmdOrCtrl+R")),
+        item("force-reload", c.force_reload, Some("CmdOrCtrl+Shift+R")),
+    ];
+    if include_devtools {
+        view_entries.push(item("devtools", c.toggle_dev_tools, Some("Alt+CmdOrCtrl+I")));
+    }
+    view_entries.extend([
+        Entry::Separator,
+        item("actual-size", c.actual_size, Some("CmdOrCtrl+0")),
+        item("zoom-in", c.zoom_in, Some("CmdOrCtrl+=")),
+        item("zoom-out", c.zoom_out, Some("CmdOrCtrl+-")),
+        Entry::Separator,
+        Entry::Native(Native::Fullscreen, c.enter_full_screen),
     ]);
     vec![
         Section {
@@ -145,17 +167,7 @@ pub fn app_menu(locale: Locale, updates: Option<&UpdateStatus>) -> Vec<Section> 
         },
         Section {
             title: c.view,
-            entries: vec![
-                item("reload", c.reload, Some("CmdOrCtrl+R")),
-                item("force-reload", c.force_reload, Some("CmdOrCtrl+Shift+R")),
-                item("devtools", c.toggle_dev_tools, Some("Alt+CmdOrCtrl+I")),
-                Entry::Separator,
-                item("actual-size", c.actual_size, Some("CmdOrCtrl+0")),
-                item("zoom-in", c.zoom_in, Some("CmdOrCtrl+=")),
-                item("zoom-out", c.zoom_out, Some("CmdOrCtrl+-")),
-                Entry::Separator,
-                Entry::Native(Native::Fullscreen, c.enter_full_screen),
-            ],
+            entries: view_entries,
         },
         Section {
             title: c.history,
@@ -231,7 +243,6 @@ fn native_item(app: &AppHandle, kind: Native, label: &str) -> tauri::Result<Pred
         Native::Hide => PredefinedMenuItem::hide(app, text),
         Native::HideOthers => PredefinedMenuItem::hide_others(app, text),
         Native::ShowAll => PredefinedMenuItem::show_all(app, text),
-        Native::Quit => PredefinedMenuItem::quit(app, text),
         Native::CloseWindow => PredefinedMenuItem::close_window(app, text),
         Native::Undo => PredefinedMenuItem::undo(app, text),
         Native::Redo => PredefinedMenuItem::redo(app, text),
@@ -389,6 +400,7 @@ pub fn on_menu_event(app: &AppHandle, id: &str) {
             }
         }
         "devtools" => {
+            #[cfg(debug_assertions)]
             if let Some(win) = win {
                 if win.is_devtools_open() {
                     win.close_devtools();
@@ -559,5 +571,37 @@ mod tests {
         );
         let with_feed = app_menu(Locale::En, Some(&UpdateStatus::Idle));
         assert_eq!(labels(&with_feed[0])[..2], ["About Cairn", "Check for Updates…"]);
+    }
+
+    #[test]
+    fn quit_uses_custom_menu_item_instead_of_native_appkit_quit() {
+        for locale in [Locale::Zh, Locale::En] {
+            let menu = app_menu(locale, None);
+            assert_eq!(accelerator_of(&menu, "quit"), Some("CmdOrCtrl+Q"));
+            let quit = menu[0]
+                .entries
+                .iter()
+                .find(|entry| matches!(entry, Entry::Item { id, .. } if *id == "quit"));
+            assert!(quit.is_some(), "expected custom 'quit' item in app menu");
+        }
+    }
+
+    #[test]
+    fn release_menu_omits_devtools_in_view_section() {
+        for (locale, forbidden) in [
+            (Locale::Zh, "切换开发者工具"),
+            (Locale::En, "Toggle Developer Tools"),
+        ] {
+            let release_menu = app_menu_for(locale, None, false);
+            let view = &release_menu[3];
+            assert!(
+                !labels(view).iter().any(|l| l == forbidden),
+                "release view menu must not expose {forbidden}"
+            );
+            assert!(!view
+                .entries
+                .iter()
+                .any(|entry| matches!(entry, Entry::Item { id, .. } if *id == "devtools")));
+        }
     }
 }

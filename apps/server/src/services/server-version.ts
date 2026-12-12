@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -77,27 +77,76 @@ function readBundleShortVersion(execPath: string): string | null {
   }
 }
 
+const SERVER_PACKAGE_NAMES = new Set(['@xiechimon/cairn', '@cairn/server', 'cairn-server']);
+const GIT_SHA_RE = /^[0-9a-f]{7,40}$/i;
+
 let cachedPackageVersion: string | null | undefined;
+let cachedGitHeadCommit: string | null | undefined;
+
+export function findServerPackageVersionFrom(startDir: string): string | null {
+  let dir = resolve(startDir);
+  let fallbackVersion: string | null = null;
+  for (let depth = 0; depth < 6; depth += 1) {
+    try {
+      const raw = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as {
+        name?: unknown;
+        version?: unknown;
+      };
+      const version = typeof raw.version === 'string' ? raw.version.trim() : '';
+      if (version !== '' && version !== '0.0.0') {
+        const pkgName = typeof raw.name === 'string' ? raw.name.trim() : '';
+        if (SERVER_PACKAGE_NAMES.has(pkgName)) {
+          return version;
+        }
+        fallbackVersion ??= version;
+      }
+    } catch {
+      // Directory has no readable package.json; continue walking upward.
+    }
+    const parent = resolve(dir, '..');
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return fallbackVersion;
+}
 
 function readServerPackageVersion(): string | null {
   if (cachedPackageVersion !== undefined) return cachedPackageVersion;
-  try {
-    const here = resolve(fileURLToPath(import.meta.url), '../../..');
-    const raw = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8')) as {
-      version?: unknown;
-    };
-    const version = typeof raw.version === 'string' ? raw.version.trim() : '';
-    cachedPackageVersion = version !== '' && version !== '0.0.0' ? version : null;
-  } catch {
-    cachedPackageVersion = null;
-  }
+  cachedPackageVersion = findServerPackageVersionFrom(dirname(fileURLToPath(import.meta.url)));
   return cachedPackageVersion;
+}
+
+export function readGitHeadCommit(startDir?: string): string | null {
+  if (startDir === undefined && cachedGitHeadCommit !== undefined) {
+    return cachedGitHeadCommit;
+  }
+  const cwd = startDir ?? dirname(fileURLToPath(import.meta.url));
+  let resolved: string | null = null;
+  try {
+    const res = spawnSync('git', ['rev-parse', '--short=7', 'HEAD'], {
+      cwd,
+      encoding: 'utf8',
+      timeout: 1_500,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const out = typeof res.stdout === 'string' ? res.stdout.trim() : '';
+    if (res.status === 0 && GIT_SHA_RE.test(out)) {
+      resolved = out.slice(0, 7);
+    }
+  } catch {
+    resolved = null;
+  }
+  if (startDir === undefined) {
+    cachedGitHeadCommit = resolved;
+  }
+  return resolved;
 }
 
 export function readServerVersionInfo(opts: {
   env?: NodeJS.ProcessEnv;
   deployRecordPath?: string;
   execPath?: string;
+  allowGitFallback?: boolean;
 }): { version: string | null; commit: string | null } {
   const env = opts.env ?? process.env;
   const envVersion = cleanEnvValue(env.CAIRN_SERVER_VERSION);
@@ -108,7 +157,11 @@ export function readServerVersionInfo(opts: {
     readBundleShortVersion(opts.execPath ?? process.execPath) ??
     readServerPackageVersion();
   const deploySha = readDeployStatus(opts.deployRecordPath).deployed?.sha ?? null;
-  const rawCommit = envCommit ?? SERVER_BUILD_COMMIT ?? deploySha;
+  const baseCommit = envCommit ?? SERVER_BUILD_COMMIT ?? deploySha;
+  const useGitFallback =
+    opts.allowGitFallback ??
+    (opts.deployRecordPath === undefined && env.VITEST === undefined && env.NODE_ENV !== 'test');
+  const rawCommit = baseCommit ?? (useGitFallback ? readGitHeadCommit() : null);
   const commit = rawCommit === null ? null : rawCommit.slice(0, 7);
   return { version, commit };
 }

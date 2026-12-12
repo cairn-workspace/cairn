@@ -3156,4 +3156,12 @@ export const EN: Record<string, string> = {
   额度用完时自动切换账号: 'Switch accounts automatically when quota runs out',
   '{count} 台执行机': '{count#1 Runner|# Runners}',
   '尚未接入执行机，请先添加一台执行机。': 'No Runners connected yet. Add a Runner first.',
+  关: 'Off',
+  极低: 'Minimal',
+  低: 'Low',
+  中: 'Medium',
+  高: 'High',
+  极高: 'Extra high',
+  最大: 'Max',
+  '默认（{level}）': 'Default ({level})',
 };

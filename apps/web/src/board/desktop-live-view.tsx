@@ -13,6 +13,36 @@ export type DesktopLiveStatus = 'connecting' | 'live' | 'lost';
 
 // A dropped stream comes back by itself, sooner for a blip than for a runner that stays away.
 const RETRY_MS = [2_000, 5_000, 10_000, 30_000] as const;
+const FIRST_FRAME_POLL_MS = 80;
+
+export function canvasHasPaintedFrame(canvas: HTMLCanvasElement | null): boolean {
+  if (canvas === null || canvas.width <= 0 || canvas.height <= 0) return false;
+  if (canvas.dataset?.hasFrame === 'true') return true;
+  const ctx = canvas.getContext('2d');
+  if (ctx === null) {
+    return canvas.width !== 300 || canvas.height !== 150;
+  }
+  const w = canvas.width;
+  const h = canvas.height;
+  const samplePoints: readonly [number, number][] = [
+    [Math.floor(w / 2), Math.floor(h / 2)],
+    [0, 0],
+    [w - 1, 0],
+    [0, h - 1],
+    [w - 1, h - 1],
+    [Math.floor(w / 4), Math.floor(h / 4)],
+    [Math.floor((w * 3) / 4), Math.floor((h * 3) / 4)],
+  ];
+  try {
+    for (const [x, y] of samplePoints) {
+      const pixel = ctx.getImageData(x, y, 1, 1).data;
+      if ((pixel[3] ?? 0) > 0) return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
 
 function frameOf(canvas: HTMLCanvasElement | null): string | null {
   if (canvas === null || canvas.width === 0 || canvas.height === 0) return null;
@@ -69,6 +99,13 @@ export function DesktopLiveView({
     let rfb: Rfb | null = null;
     let canvas: HTMLCanvasElement | null = null;
     let retry: number | undefined;
+    let frameTimer: number | null = null;
+    const clearFrameTimer = () => {
+      if (frameTimer !== null) {
+        window.clearInterval(frameTimer);
+        frameTimer = null;
+      }
+    };
     if (!quietRetry.current) setStatus('connecting');
     quietRetry.current = false;
     const keepFrame = () => {
@@ -106,16 +143,36 @@ export function DesktopLiveView({
         next.resizeSession = false;
         next.scaleViewport = true;
         next.background = 'transparent';
+        const markLive = () => {
+          if (cancelled) return;
+          clearFrameTimer();
+          setEverLive(true);
+          setStatus('live');
+          if (leaseId !== null) next.focus({ preventScroll: true });
+        };
         next.addEventListener('connect', () => {
           if (cancelled) return;
           failures.current = 0;
           canvas = target.querySelector('canvas');
-          setEverLive(true);
-          setStatus('live');
-          if (leaseId !== null) next.focus({ preventScroll: true });
+          if (canvas === null || canvasHasPaintedFrame(canvas)) {
+            markLive();
+            return;
+          }
+          clearFrameTimer();
+          frameTimer = window.setInterval(() => {
+            if (cancelled) {
+              clearFrameTimer();
+              return;
+            }
+            canvas = target.querySelector('canvas');
+            if (canvasHasPaintedFrame(canvas)) {
+              markLive();
+            }
+          }, FIRST_FRAME_POLL_MS);
         });
         next.addEventListener('disconnect', () => {
           if (cancelled) return;
+          clearFrameTimer();
           keepFrame();
           rfb = null;
           lose();
@@ -127,6 +184,7 @@ export function DesktopLiveView({
     void connect();
     return () => {
       cancelled = true;
+      clearFrameTimer();
       window.clearTimeout(retry);
       keepFrame();
       rfb?.disconnect();
