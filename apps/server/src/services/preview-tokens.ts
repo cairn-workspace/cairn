@@ -4,6 +4,7 @@ import { DESIGN_PAGE_SANDBOX } from './artifact-versions.js';
 export const DEFAULT_PREVIEW_TOKEN_TTL_MS = 5 * 60_000;
 export const MAX_PREVIEW_TOKEN_TTL_MS = 15 * 60_000;
 export const MIN_PREVIEW_TOKEN_TTL_MS = 1_000;
+export const MAX_PREVIEW_TOKENS = 2_048;
 
 export interface PreviewTokenPayload {
   readonly teamId: string;
@@ -26,19 +27,32 @@ export interface PreviewTokenBook {
 
 export function createPreviewTokenBook(
   defaultTtlMs: number = DEFAULT_PREVIEW_TOKEN_TTL_MS,
+  maxEntries: number = MAX_PREVIEW_TOKENS,
 ): PreviewTokenBook {
   const entries = new Map<string, PreviewTokenRecord>();
+  const safeDefaultTtl = Number.isFinite(defaultTtlMs)
+    ? defaultTtlMs
+    : DEFAULT_PREVIEW_TOKEN_TTL_MS;
+  const capacity =
+    Number.isFinite(maxEntries) && maxEntries >= 1 ? Math.trunc(maxEntries) : MAX_PREVIEW_TOKENS;
   return {
     issue(payload, opts) {
-      const now = opts?.now ?? Date.now();
+      const now = opts?.now !== undefined && Number.isFinite(opts.now) ? opts.now : Date.now();
       for (const [key, rec] of entries) {
         if (rec.expiresAt <= now) entries.delete(key);
       }
-      const requestedTtl = opts?.ttlMs ?? defaultTtlMs;
+      const rawTtl = opts?.ttlMs;
+      const requestedTtl =
+        rawTtl !== undefined && Number.isFinite(rawTtl) ? rawTtl : safeDefaultTtl;
       const clampedTtl = Math.min(
         Math.max(Math.trunc(requestedTtl), MIN_PREVIEW_TOKEN_TTL_MS),
         MAX_PREVIEW_TOKEN_TTL_MS,
       );
+      while (entries.size >= capacity) {
+        const oldest = entries.keys().next().value;
+        if (oldest === undefined) break;
+        entries.delete(oldest);
+      }
       const token = randomBytes(24).toString('base64url');
       const expiresAt = now + clampedTtl;
       entries.set(token, { ...payload, expiresAt });
@@ -46,9 +60,10 @@ export function createPreviewTokenBook(
     },
     verify(token, now = Date.now()) {
       if (!token) return null;
+      const checkNow = Number.isFinite(now) ? now : Date.now();
       const rec = entries.get(token);
       if (rec === undefined) return null;
-      if (rec.expiresAt <= now) {
+      if (rec.expiresAt <= checkNow) {
         entries.delete(token);
         return null;
       }
