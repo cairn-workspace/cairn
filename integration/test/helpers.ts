@@ -470,10 +470,19 @@ export function projectTasksUrl(serverUrl: string, projectId: string): string {
 export async function openPanelTask(page: Page, title: string): Promise<void> {
   const row = page.locator('[data-slot="task-row"]').filter({ hasText: title });
   await pexpect(async () => {
-    for (const tab of ['进行中', '接下来', '已完成']) {
-      await page.getByRole('tab', { name: tab, exact: true }).click();
+    if (await row.isVisible()) return;
+    const panel = page.locator('aside.side-panel').first();
+    if (!(await panel.isVisible())) {
+      const toggle = page.getByTestId('drawer-toggle');
+      if (await toggle.isVisible()) await toggle.click();
+    }
+    const collapsedFolds = page.locator('[data-testid^="details-fold-"][aria-expanded="false"]');
+    const foldCount = await collapsedFolds.count();
+    for (let i = 0; i < foldCount; i += 1) {
+      await collapsedFolds.nth(i).click();
       if (await row.isVisible()) return;
     }
+    if (await row.isVisible()) return;
     throw new Error(`no Tasks panel row for ${title}`);
   }).toPass({ timeout: 30_000 });
   await row.click();

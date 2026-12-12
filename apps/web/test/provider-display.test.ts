@@ -90,6 +90,7 @@ it.each([false, true].flatMap((metadata) =>
     user: { displayName: 'Test user', avatarUrl: null }, instanceQuery: undefined,
   });
   client.setQueryData(['machines', teamId], []);
+  client.setQueryData(['server-accounts', teamId], null);
   client.setQueryData(['model-sources', teamId], { sources: [] });
   client.setQueryData(['providers', teamId], { providers: [], presets: [], order: null });
   const record = {
@@ -143,6 +144,7 @@ it('a failed providers fetch beside loaded subscription accounts still says so, 
     user: { displayName: 'Test user', avatarUrl: null }, instanceQuery: undefined,
   });
   client.setQueryData(['machines', teamId], []);
+  client.setQueryData(['server-accounts', teamId], null);
   client.setQueryData(['model-sources', teamId], { sources: [] });
   const error = new Error('Providers request failed');
   try {

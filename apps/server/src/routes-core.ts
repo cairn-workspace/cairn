@@ -546,12 +546,16 @@ export function createCoreRoutes(ctx: AppContext) {
     })
     .patch('/api/teams/:id', async (c) => {
       const id = requireTeam(ctx, c.req.param('id'));
-      const raw = (await jsonBody(c)) as
-        | {
-            accountSwitchRunningSessions?: unknown;
-            automaticAccountSwitching?: unknown;
-          }
-        | undefined;
+      const raw = (await jsonBody(c)) as Record<string, unknown> | undefined;
+      if (raw !== undefined && (typeof raw !== 'object' || raw === null || Array.isArray(raw))) {
+        throw new HttpError(400, 'invalid team settings payload');
+      }
+      const allowedKeys = new Set(['accountSwitchRunningSessions', 'automaticAccountSwitching']);
+      for (const key of Object.keys(raw ?? {})) {
+        if (!allowedKeys.has(key)) {
+          throw new HttpError(400, `unknown or retired team setting: ${key}`);
+        }
+      }
       if (raw?.accountSwitchRunningSessions !== undefined) {
         const policy = raw.accountSwitchRunningSessions;
         if (policy !== 'ask' && policy !== 'restart' && policy !== 'keep') {

@@ -301,7 +301,7 @@ export function ConnectAppsView({
               type="button"
               data-testid="connect-apps-catalog-retry"
               onClick={onRetryCatalog}
-              className="inline-flex h-7 items-center rounded-(--radius-control) px-2 text-meta font-medium text-content-secondary select-none pointer-coarse:h-11 hover:bg-menu-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)"
+              className="inline-flex h-7 items-center rounded-(--radius-control) px-2 text-caption font-medium text-content-secondary select-none pointer-coarse:h-11 hover:bg-menu-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)"
             >
               {t('未能加载，重试')}
             </button>

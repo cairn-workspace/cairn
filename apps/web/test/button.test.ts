@@ -9,7 +9,8 @@ const markup = (props: Parameters<typeof Button>[0]) =>
   renderToStaticMarkup(createElement(Button, props));
 
 const appCss = readFileSync(new URL('../src/styles/app.css', import.meta.url), 'utf8');
-const typeKeys = [...appCss.matchAll(/^\s*--text-([a-z]+(?:-[a-z]+)*):/gm)].map((m) => m[1]);
+const themeBlock = appCss.match(/@theme inline \{[\s\S]*?\n\}/)?.[0] ?? '';
+const typeKeys = [...themeBlock.matchAll(/^\s*--text-([a-z]+(?:-[a-z]+)*):/gm)].map((m) => m[1]);
 
 describe('ghost icon buttons', () => {
   it.each(['icon', 'icon-xs', 'icon-sm', 'icon-lg'] as const)(

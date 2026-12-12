@@ -242,12 +242,13 @@ describe('enroll confirm owner auth (#2053)', () => {
       { code },
     );
     expect(again.status).toBe(409);
-    expect(
-      (
-        await reqWith(s, 'GET', `/api/teams/${s.team.id}/machine-enrollments`, {
-          authorization: `Bearer ${OWNER_TOKEN}`,
-        })
-      ).status,
-    ).toBe(404);
+    const pendingList = await reqWith(s, 'GET', `/api/teams/${s.team.id}/machine-enrollments`, {
+      authorization: `Bearer ${OWNER_TOKEN}`,
+    });
+    expect(pendingList.status).toBe(200);
+    const { enrollments } = (await pendingList.json()) as {
+      enrollments: Array<{ enrollId: string }>;
+    };
+    expect(enrollments.map((item) => item.enrollId)).toEqual([decoyId]);
   });
 });

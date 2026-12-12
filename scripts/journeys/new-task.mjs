@@ -7,7 +7,7 @@ export default async function newTask({ window, mode, evidenceDir }) {
     const response = await fetch('/api/projects', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'packaged journey', repoKind: 'hosted' }),
+      body: JSON.stringify({ name: 'packaged journey' }),
     });
     return { status: response.status, body: await response.text() };
   });

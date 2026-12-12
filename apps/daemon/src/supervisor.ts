@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { openSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { createRequire as createTsxRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { sleep } from '@cairn/shared';
@@ -26,7 +26,7 @@ function nextBackoffMs(currentMs: number): number {
 
 function resolveTsxLoaderArgs(resolvedCli: string): string[] {
   try {
-    return ['--import', pathToFileURL(createRequire(resolvedCli).resolve('tsx')).href];
+    return ['--import', pathToFileURL(createTsxRequire(resolvedCli).resolve('tsx')).href];
   } catch {
     return ['--import', 'tsx'];
   }

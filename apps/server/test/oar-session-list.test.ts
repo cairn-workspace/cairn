@@ -157,7 +157,7 @@ describe('GET /api/oar/sessions (owner OAR session list)', () => {
     }
   });
 
-  test('requires an owner caller', async () => {
+  test('requires authentication and grants paired devices equal team access', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const unauthenticated = await s.app.request('/api/oar/sessions');
@@ -169,6 +169,6 @@ describe('GET /api/oar/sessions (owner OAR session list)', () => {
     const asDevice = await s.app.request('/api/oar/sessions', {
       headers: { authorization: `Bearer ${deviceToken}` },
     });
-    expect(asDevice.status).toBe(403);
+    expect(asDevice.status).toBe(200);
   });
 });

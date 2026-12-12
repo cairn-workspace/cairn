@@ -58,15 +58,17 @@ async function sessionIds(response: Response): Promise<string[]> {
 }
 
 describe('GET /api/oar/sessions route', () => {
-  test('rejects a paired device caller with 403', async () => {
+  test('allows a paired device caller under s96 equal team access and rejects unauthenticated callers', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
+    const unauthenticated = await s.app.request('/api/oar/sessions');
+    expect(unauthenticated.status).toBe(401);
     const { token } = createPairedDevice(s.db, { teamId: s.team.id, name: 'Phone' });
 
     const response = await s.app.request('/api/oar/sessions', {
       headers: { authorization: `Bearer ${token}` },
     });
-    expect(response.status).toBe(403);
+    expect(response.status).toBe(200);
   });
 
   test('isolates sessions by the caller team', async () => {

@@ -1150,6 +1150,7 @@ describe('OAR worker dispatch', () => {
         teamId: s.team.id,
         name: 'Coord Local Repo',
         repoKind: 'local',
+        localMachineId: machineId,
         localPath: '/repos/coord-app',
         baseBranch: 'develop',
       })
@@ -1340,6 +1341,7 @@ describe('OAR worker dispatch', () => {
         teamId: s.team.id,
         name: 'Supervisor Local Repo',
         repoKind: 'local',
+        localMachineId: machineId,
         localPath: '/repos/supervisor-app',
         baseBranch: 'main',
       })

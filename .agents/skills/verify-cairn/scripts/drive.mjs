@@ -172,7 +172,7 @@ async function main() {
       // The drawer has no add field (bdbb65f0f): a task is saved through the todos API, as the Coordinator does, and
       // must show in the drawer's Details tab under the 接下来 fold.
       const title = `验证任务 ${Date.now() % 100000}`;
-      const project = await postJson(`${API}/api/projects`, { name: '验证项目', repoKind: 'hosted' });
+      const project = await postJson(`${API}/api/projects`, { name: '验证项目' });
       await waitForBoardWithProjects(page, gotoBoard);
       await page.getByTestId('home-c').waitFor({ state: 'visible', timeout: 15_000 });
       check(true, '首页工作台渲染(抽屉开关在顶栏)', 'home');
@@ -180,7 +180,7 @@ async function main() {
 
       await postJson(`${API}/api/projects/${project.id}/todos`, { title, spec: title, start: false });
       await page.getByTestId('drawer-toggle').click();
-      const panel = page.getByRole('complementary', { name: '任务' });
+      const panel = page.locator('aside.side-panel').first();
       await panel.waitFor({ state: 'visible', timeout: 15_000 });
       await panel.getByTestId('details-fold-next-toggle').click();
 

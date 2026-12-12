@@ -7,7 +7,7 @@ const PROVIDER_SOURCE = readFileSync(new URL('../src/api/provider.tsx', import.m
 describe('the app shell owns render failures inside the router', () => {
   test('the outermost route element renders through the app subtree error boundary', () => {
     expect(APP_SOURCE).toMatch(
-      /element:\s*\(\s*<RouteBoundary>\s*<LiveDataBridge \/>\s*<\/RouteBoundary>\s*\)/,
+      /element:\s*\(\s*<RouteBoundary>\s*<LiveDataBridge\b[^>]*\/>\s*<\/RouteBoundary>\s*\)/,
     );
   });
 

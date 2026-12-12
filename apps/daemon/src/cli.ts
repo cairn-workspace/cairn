@@ -8,7 +8,7 @@ import {
   realpathSync,
   statSync,
 } from 'node:fs';
-import { createRequire } from 'node:module';
+import { createRequire as createTsxRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
@@ -217,7 +217,7 @@ export function buildOarWorkerRuntime(options: OarWorkerRuntimeOptions): OarWork
 
 function resolveTsxLoaderArgs(resolvedCli: string): string[] {
   try {
-    return ['--import', pathToFileURL(createRequire(resolvedCli).resolve('tsx')).href];
+    return ['--import', pathToFileURL(createTsxRequire(resolvedCli).resolve('tsx')).href];
   } catch {
     return ['--import', 'tsx'];
   }

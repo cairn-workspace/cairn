@@ -6,6 +6,7 @@ import { asc, eq, sql } from 'drizzle-orm';
 import {
   chiefMessage,
   coordinatorInput,
+  machine,
   project,
   session as sessionTable,
   todo,
@@ -277,10 +278,12 @@ export async function openImWorld(spec: WorldSpec): Promise<ImWorld> {
       ],
       { cwd: projectDir },
     );
+    const runnerId = s.db.select({ id: machine.id }).from(machine).get()?.id;
     const created = await req(s.app, 'POST', '/api/projects', {
       name: RELEASE_PROJECT_NAME,
       repoKind: 'local',
       localPath: projectDir,
+      ...(runnerId !== undefined ? { localMachineId: runnerId } : {}),
     });
     if (created.status >= 300) throw new Error(`creating the project answered ${created.status}`);
     const releaseProjectId = s.db

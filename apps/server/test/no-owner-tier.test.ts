@@ -174,6 +174,7 @@ describe('s96: one access level for every signed-in member and paired device of 
         name: `Local-${label}`,
         kind: 'local',
         localPath: realLocalDir,
+        localMachineId: 'runner-1',
       });
       expect(createLocal.status, `${label} POST /api/projects local`).toBe(201);
       expect(((await createLocal.json()) as { localPath?: string }).localPath).toBe(realLocalDir);

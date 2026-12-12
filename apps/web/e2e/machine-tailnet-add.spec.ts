@@ -257,8 +257,9 @@ async function stubStack(page: Page, options: Partial<StubState> = {}): Promise<
 
 async function openDialog(page: Page): Promise<ReturnType<Page['getByRole']>> {
   await page.goto(ROUTE);
+  await page.waitForURL(/\/app\/settings\/machines/);
   await page.getByRole('button', { name: '添加执行机' }).click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.getByRole('dialog', { name: /执行机/ });
   await expect(dialog).toBeVisible();
   return dialog;
 }

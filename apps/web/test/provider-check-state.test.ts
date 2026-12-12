@@ -72,6 +72,7 @@ vi.mock('../src/api/hooks.js', () => ({
   useApiMutations: () => ({
     patchProvider: { mutateAsync: requests.patch },
     testProvider: { mutateAsync: requests.test },
+    deleteProvider: { mutateAsync: vi.fn(), isPending: false },
   }),
 }));
 vi.mock('../src/api/model-routing.js', () => ({

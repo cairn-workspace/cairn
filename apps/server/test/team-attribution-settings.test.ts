@@ -23,7 +23,7 @@ test('retired team settings stay absent from the wire and reject writes', async 
       { maxAutonomousMergesPerDay: 3 },
       { autonomyPaused: true },
     ]) {
-      expect((await req(s.app, 'PATCH', `/api/teams/${s.team.id}`, body)).status).toBe(404);
+      expect((await req(s.app, 'PATCH', `/api/teams/${s.team.id}`, body)).status).toBe(400);
     }
   } finally {
     s.dispose();

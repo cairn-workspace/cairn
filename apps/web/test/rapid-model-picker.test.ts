@@ -18,8 +18,32 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { TeamProviderEditor } from '../src/resources/provider-editors.js';
-import { groupAntigravityUpstream, groupDevinUpstream } from '../src/resources/upstream-model-groups.js';
-import { deriveModelSource, UpstreamModelPicker } from '../src/resources/upstream-model-picker.js';
+import {
+  deriveModelSource,
+  type UpstreamOption,
+  UpstreamModelPicker,
+} from '../src/resources/upstream-model-picker.js';
+
+function groupUpstreamByVendor(models: UpstreamOption[]): [string, UpstreamOption[]][] {
+  const byVendor = new Map<string, UpstreamOption[]>();
+  for (const model of models) {
+    const id = model.id.toLowerCase();
+    const label = /^claude[-\s]/.test(id)
+      ? 'Claude'
+      : /^gemini[-\s]/.test(id)
+        ? 'Gemini'
+        : /^gpt[-\s]/.test(id)
+          ? 'GPT'
+          : (model.family ?? '其他');
+    const group = byVendor.get(label);
+    if (group === undefined) byVendor.set(label, [model]);
+    else group.push(model);
+  }
+  return [...byVendor.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+
+const groupAntigravityUpstream = groupUpstreamByVendor;
+const groupDevinUpstream = groupUpstreamByVendor;
 
 const dialogFocus = vi.hoisted(() => ({
   initialFocus: undefined as ComponentProps<typeof import('../src/components/ui/dialog-shell.js').DialogShell>['initialFocus'],
