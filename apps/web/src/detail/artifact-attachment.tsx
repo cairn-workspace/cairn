@@ -1,4 +1,4 @@
-import { attachmentExtOf } from '@cairn/shared';
+import { attachmentExtOf, isVideoExt } from '@cairn/shared';
 import { cn } from 'cn';
 import { Maximize2 } from 'lucide-react';
 import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -21,7 +21,6 @@ import {
   isImageAttachmentKey,
 } from './attachment-chip.js';
 
-const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov']);
 const HTML_EXTS = new Set(['html', 'htm']);
 const INLINE_HTML_MIN_HEIGHT = 320;
 const INLINE_HTML_DEFAULT_HEIGHT = 560;
@@ -114,7 +113,7 @@ const MEDIA_FRAME =
   'block max-h-[min(28rem,60dvh)] max-w-full rounded-(--radius-tile) shadow-(--e1) bg-(--surface-1)';
 
 export function isVideoAttachmentKey(key: string, name = ''): boolean {
-  return VIDEO_EXTS.has(attachmentDisplayExt(key, name));
+  return isVideoExt(attachmentDisplayExt(key, name));
 }
 
 export function isHtmlAttachmentKey(key: string, name = ''): boolean {

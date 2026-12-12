@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0. Modified by Cairn from nexu-io/open-design@07258801 apps/daemon/src/projects.ts
-import { isImageAttachmentExt } from '@cairn/shared';
+import { isAudioExt, isImageAttachmentExt, isVideoExt } from '@cairn/shared';
 
 export type FileViewerKind =
   | 'markdown'
@@ -63,8 +63,6 @@ const TEXT_EXTS = new Set([
   'excalidraw',
 ]);
 
-const VIDEO_EXTS = new Set(['mp4', 'mov', 'webm']);
-const AUDIO_EXTS = new Set(['mp3', 'wav', 'm4a', 'ogg']);
 const DOCUMENT_EXTS = new Set(['docx', 'pptx', 'xlsx']);
 
 export function fileExtOf(name: string): string {
@@ -78,8 +76,8 @@ export function kindFor(name: string): FileViewerKind {
   if (ext === 'md' || ext === 'markdown') return 'markdown';
   if (ext === 'svg') return 'svg';
   if (isImageAttachmentExt(ext)) return 'image';
-  if (VIDEO_EXTS.has(ext)) return 'video';
-  if (AUDIO_EXTS.has(ext)) return 'audio';
+  if (isVideoExt(ext)) return 'video';
+  if (isAudioExt(ext)) return 'audio';
   if (ext === 'pdf') return 'pdf';
   if (DOCUMENT_EXTS.has(ext)) return 'document';
   if (TEXT_EXTS.has(ext)) return 'text';
