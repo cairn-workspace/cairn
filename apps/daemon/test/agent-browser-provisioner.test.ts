@@ -34,10 +34,15 @@ describe('agent-browser-provisioner standalone lifecycle', () => {
         versionDir: root,
         source: 'managed' as const,
       };
+      const status = { phase: 'idle' as const, version: '1.0.0' };
       return {
         current: () => install,
+        acquire: () => ({ ...install, release: () => {} }),
+        ensure: async () => install,
         update: async () => install,
-        status: () => ({ phase: 'idle', version: '1.0.0' }),
+        checkForUpdate: async () => status,
+        autoUpdate: async () => status,
+        status: () => status,
         lastError: () => null,
       };
     };
