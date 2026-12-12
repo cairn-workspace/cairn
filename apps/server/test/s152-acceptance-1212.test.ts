@@ -575,7 +575,7 @@ describe('s152 #1: OAR runner workspace token is persisted on status and stamped
 
     const store = oarStreamStoreOf(s.ctx);
     const sealedToken = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-';
-    store.updateSessionMetadata(sessionId, { workspaceFileInstance: sealedToken });
+    store.writeSessionMetadata(sessionId, { workspaceFileInstance: sealedToken });
 
     const source = resolveCoordinatorReplyFileSource(
       s.db,
