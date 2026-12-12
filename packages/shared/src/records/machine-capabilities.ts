@@ -220,6 +220,69 @@ export const machineWorkspaceDiskSchema = z.object({
 });
 export type MachineWorkspaceDisk = z.infer<typeof machineWorkspaceDiskSchema>;
 
+export const DESKTOP_UNAVAILABLE_REASONS = [
+  'unsupported-platform',
+  'no-display',
+  'not-installed',
+  'installing',
+  'install-failed',
+  'needs-permission',
+] as const;
+export const desktopUnavailableReasonSchema = z.preprocess(
+  (v) => (v === 'no-vnc-server' ? 'not-installed' : v),
+  z.enum(DESKTOP_UNAVAILABLE_REASONS),
+);
+export type DesktopUnavailableReason = z.infer<typeof desktopUnavailableReasonSchema>;
+
+export const DESKTOP_PERMISSION_STATES = ['granted', 'denied', 'unknown'] as const;
+export const desktopPermissionStateSchema = z.preprocess(
+  (v) => (v === true ? 'granted' : v === false ? 'denied' : v),
+  z.enum(DESKTOP_PERMISSION_STATES),
+);
+export type DesktopPermissionState = z.infer<typeof desktopPermissionStateSchema>;
+
+export const machineDesktopPermissionsSchema = z.strictObject({
+  accessibility: desktopPermissionStateSchema,
+  screenRecording: desktopPermissionStateSchema,
+});
+export type MachineDesktopPermissions = z.infer<typeof machineDesktopPermissionsSchema>;
+
+export const machineDesktopGrantTargetSchema = z.strictObject({
+  appName: z.string().min(1),
+  bundleId: z.string().min(1),
+  path: z.string().min(1),
+  version: z.string().min(1).optional(),
+});
+export type MachineDesktopGrantTarget = z.infer<typeof machineDesktopGrantTargetSchema>;
+
+export const DESKTOP_NEXT_STEPS = [
+  'install',
+  'upgrade',
+  'start-driver',
+  'grant-accessibility',
+  'grant-screen-recording',
+] as const;
+export const desktopNextStepSchema = z.enum(DESKTOP_NEXT_STEPS);
+export type DesktopNextStep = z.infer<typeof desktopNextStepSchema>;
+
+export const machineDesktopInstallSchema = z.strictObject({
+  auto: z.boolean(),
+  command: z.string().optional(),
+});
+export type MachineDesktopInstall = z.infer<typeof machineDesktopInstallSchema>;
+
+/** Whether this runner can serve its own desktop; `reason` says why not when `ready` is false. */
+export const machineDesktopSchema = z.strictObject({
+  ready: z.boolean(),
+  reason: desktopUnavailableReasonSchema.optional(),
+  detail: z.string().optional(),
+  permissions: machineDesktopPermissionsSchema.optional(),
+  grantTarget: machineDesktopGrantTargetSchema.optional(),
+  nextStep: desktopNextStepSchema.nullable().optional(),
+  install: machineDesktopInstallSchema.optional(),
+});
+export type MachineDesktop = z.infer<typeof machineDesktopSchema>;
+
 export const ACCOUNT_VENDORS = [
   'claude',
   'codex',

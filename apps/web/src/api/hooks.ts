@@ -776,8 +776,8 @@ export function useTailnetBootstrap() {
   };
 }
 
-// The 电脑 tab's two desktop fixes (s112/s113): install a desktop on a runner, or open the System Settings pane a
-// missing grant lives in on that Mac. Progress comes back through the runner's `capabilities.desktop`, so an install
+// The 电脑 tab's two desktop fixes (s112/s113): install (or upgrade) a desktop on a runner, or open the System Settings
+// pane of one missing grant on that Mac. Progress comes back through the runner's `capabilities.desktop`, so an install
 // stays pending until the runners list is fetched again and shows it running.
 export function useDesktopSetup(teamId: string | undefined) {
   const queryClient = useQueryClient();
@@ -791,8 +791,13 @@ export function useDesktopSetup(teamId: string | undefined) {
     }),
     openPermissionSettings: useMutation({
       meta: { action: '打开系统设置' },
-      mutationFn: (machineId: string) =>
-        api.post<unknown>(desktopPath(machineId, 'permission-settings')),
+      mutationFn: ({
+        machineId,
+        permission,
+      }: {
+        machineId: string;
+        permission: 'accessibility' | 'screenRecording';
+      }) => api.post<unknown>(desktopPath(machineId, 'permission-settings'), { permission }),
     }),
   };
 }

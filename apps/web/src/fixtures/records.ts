@@ -341,21 +341,8 @@ export interface MachineTool {
   unavailableReason?: string;
 }
 
-// A runner's own report of its desktop: the web half of the s112/s113 contract (BACKEND-LEAD.md). The shared schema
-// that carries it lands with those rows; until then this is the shape the 电脑 tab reads.
-export interface RunnerDesktop {
-  ready: boolean;
-  reason?:
-    | 'unsupported-platform'
-    | 'no-display'
-    | 'not-installed'
-    | 'installing'
-    | 'install-failed'
-    | 'needs-permission';
-  detail?: string;
-  permissions?: { accessibility: boolean; screenRecording: boolean };
-  install?: { auto: boolean; command?: string };
-}
+// A runner's own report of its desktop (`capabilities.desktop`), as the shared contract carries it.
+export type RunnerDesktop = import('@cairn/shared').MachineDesktop;
 
 export interface ResourcesContent {
   skills: SkillRow[];

@@ -36,6 +36,8 @@ One word per state across all surfaces.
 | needs sign-in | `需要登录` | Needs sign-in | |
 | needs authorization | `需要授权` | Needs authorization | |
 | waiting for authorization | `等待授权` | Waiting for authorization | |
+| a macOS grant on / off | `已允许` / `未允许` | Allowed / Not allowed | |
+| state that could not be read | `无法读取` | Cannot read | |
 | authorization revoked | `授权已撤销` | Authorization revoked | `授权已收回` |
 | checking | `正在检查` | Checking | |
 | not checked | `未检查` | Not checked | `还没检查`, `Not checked yet` |

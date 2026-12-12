@@ -12,11 +12,11 @@ The tab follows DuskBot's computer tab (principles, not values): one 16:10 scree
 
 ## Desktop setup
 
-A runner reports its desktop in `capabilities.desktop` (BACKEND-LEAD s112/s113). When it is not ready, the frame says why and fixes it in place (`board/desktop-setup.tsx`). It shows the OS mark, one title, at most one line, and at most one action, which is the primary one. The frame keeps 16:10: the OS mark gives way to an install command or an open `详情`, the command comes before `详情`, and anything that still does not fit scrolls inside the frame. Each state clears by itself once the runner reports the change.
+A runner reports its desktop in `capabilities.desktop` (BACKEND-LEAD s112/s113). When it is not ready, the frame says why and fixes it in place (`board/desktop-setup.tsx`). It shows the OS mark, one title, at most one line, and at most one action, which is the primary one; a Mac's grants (below) take the OS mark's place. The frame keeps 16:10: the OS mark gives way to an install command or an open `详情`, the command comes before `详情`, and anything that still does not fit scrolls inside the frame. Each state clears by itself once the runner reports the change.
 
 | `reason` | Frame |
 |---|---|
-| `needs-permission` (a Mac) | The missing grants (`需要允许辅助功能和屏幕录制`, or one of them), `系统设置会在 <name> 上打开`, and `打开系统设置`, which opens that pane on that Mac and toasts `已在 <name> 上打开系统设置` |
+| `needs-permission` (a Mac) | No OS mark. The title names the app to allow (`在 系统设置 › 隐私与安全性 里允许 <grantTarget.appName>`), then one `MacPermissionRows` row per grant with its own state: `已允许` with a check, `未允许` with `打开系统设置`, which opens that grant's pane on that Mac (`permission-settings` with `{ permission }`) and toasts `已在 <name> 上打开系统设置`, or `无法读取`, which is never shown as `未允许`. The runner's `nextStep` is the one primary action: the grant it names (`grant-accessibility`, `grant-screen-recording`; other missing grants keep a secondary button), `start-driver` (`在 <name> 上打开 <app>`), or `upgrade` (`<app> <version> 需要升级` and `升级 <app>`, which runs the install, or the command with where to run it). Each row turns by itself when the runner reports the grant (`e2e/computers-desktop-setup.spec.ts`) |
 | `not-installed`, `install.auto` | `桌面尚未安装` and `安装桌面`; the button stays pending until the runner reports `installing` |
 | `not-installed`, a command | `桌面尚未安装`, `在 <name> 的终端里运行这条命令`, and the command with a copy button (the composer notice's `CommandLine`) |
 | `installing` | A spinner and `正在安装桌面` |

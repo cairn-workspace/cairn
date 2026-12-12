@@ -38,54 +38,149 @@ async function pushRunnerChange(page: Page, machineId: string) {
   }, machineId);
 }
 
-test('a Mac missing grants names them, opens System Settings on that Mac, and clears by itself once they arrive', async ({
+// A Mac's grants (12-12): the card names the app to allow, gives each grant its own row and state, and never shows a
+// grant it cannot read as missing. Its one primary action follows the runner's `nextStep`.
+const CUA = {
+  appName: 'CuaDriver',
+  bundleId: 'com.trycua.driver',
+  path: '/Applications/CuaDriver.app',
+  version: '0.73.7',
+};
+const macSetup = (permissions: Desktop, nextStep: string, extra: Desktop = {}) => ({
+  ready: false,
+  reason: 'needs-permission',
+  permissions,
+  grantTarget: CUA,
+  nextStep,
+  ...extra,
+});
+const grant = (page: Page, id: 'accessibility' | 'screenRecording') =>
+  setup(page).getByTestId(`mac-permission-${id}`);
+
+test('a Mac names the app to allow, opens each missing grant’s own pane, and each row turns 已允许 by itself', async ({
   page,
 }) => {
   const state = {
     threads: [THREAD],
     messages: [],
     machines: [
-      runner('m-mini', 'Ians-Mac-mini', 'darwin', {
-        ready: false,
-        reason: 'needs-permission',
-        permissions: { accessibility: false, screenRecording: false },
-      }),
+      runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup({ accessibility: 'denied', screenRecording: 'denied' }, 'grant-accessibility')),
     ],
   };
-  const opened: string[] = [];
+  const opened: unknown[] = [];
   await mockLive(page, state, (path, route, json) => {
     if (path === '/api/machines/m-mini/desktop/permission-settings') {
-      opened.push(route.request().method());
-      return json({ ok: true });
+      opened.push(route.request().postDataJSON());
+      return json({ ok: true }, 202);
     }
     return undefined;
   });
   await page.goto('/app?pane=machines');
   await expect(screen(page)).toHaveAttribute('data-state', 'needs-permission');
-  await expect(setup(page).locator('h2')).toHaveText('需要允许辅助功能和屏幕录制');
-  await expect(setup(page).locator('p')).toHaveText('系统设置会在 Ians-Mac-mini 上打开');
-  const open = setup(page).getByTestId('desktop-permission-open');
-  await expect(open).toHaveText('打开系统设置');
-  await expect(open).toHaveAttribute('data-variant', 'primary');
+  await expect(setup(page).locator('h2')).toHaveText('在 系统设置 › 隐私与安全性 里允许 CuaDriver');
+  await expect(grant(page, 'accessibility')).toContainText('辅助功能');
+  await expect(grant(page, 'accessibility')).toContainText('未允许');
+  await expect(grant(page, 'screenRecording')).toContainText('屏幕录制');
+  await expect(grant(page, 'screenRecording')).toContainText('未允许');
+  await expect(setup(page)).not.toContainText('无法读取');
+  // The runner's next step is the one primary action; the other missing grant still opens its own pane.
+  const openAccessibility = setup(page).getByTestId('mac-permission-open-accessibility');
+  const openScreen = setup(page).getByTestId('mac-permission-open-screenRecording');
+  await expect(openAccessibility).toHaveAttribute('data-variant', 'primary');
+  await expect(openScreen).toHaveAttribute('data-variant', 'secondary');
+  await expect(setup(page).locator('[data-variant="primary"]')).toHaveCount(1);
 
-  await open.click();
-  await expect.poll(() => opened).toEqual(['POST']);
+  await openScreen.click();
+  await expect.poll(() => opened).toEqual([{ permission: 'screenRecording' }]);
   await expect(page.getByText('已在 Ians-Mac-mini 上打开系统设置')).toBeVisible();
+  await openAccessibility.click();
+  await expect.poll(() => opened).toEqual([{ permission: 'screenRecording' }, { permission: 'accessibility' }]);
 
+  // Accessibility arrives: its row turns 已允许 with no button, and screen recording becomes the next step.
+  state.machines = [
+    runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup({ accessibility: 'granted', screenRecording: 'denied' }, 'grant-screen-recording')),
+  ];
+  await pushRunnerChange(page, 'm-mini');
+  await expect(grant(page, 'accessibility')).toContainText('已允许');
+  await expect(grant(page, 'accessibility').getByRole('button', { name: '打开系统设置' })).toHaveCount(0);
+  await expect(grant(page, 'screenRecording')).toContainText('未允许');
+  await expect(openScreen).toHaveAttribute('data-variant', 'primary');
+
+  // Both granted: the runner reports its desktop ready and the card is gone.
   state.machines = [
     runner('m-mini', 'Ians-Mac-mini', 'darwin', {
-      ready: false,
-      reason: 'needs-permission',
-      permissions: { accessibility: true, screenRecording: false },
+      ready: true,
+      permissions: { accessibility: 'granted', screenRecording: 'granted' },
+      grantTarget: CUA,
+      nextStep: null,
     }),
   ];
   await pushRunnerChange(page, 'm-mini');
-  await expect(setup(page).locator('h2')).toHaveText('需要允许屏幕录制');
-
-  state.machines = [runner('m-mini', 'Ians-Mac-mini', 'darwin', { ready: true })];
-  await pushRunnerChange(page, 'm-mini');
   await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
   await expect(setup(page)).toHaveCount(0);
+});
+
+test('a Mac whose grants cannot be read says 无法读取, never 未允许, and offers the runner’s next step', async ({
+  page,
+}) => {
+  const unknown = { accessibility: 'unknown', screenRecording: 'unknown' };
+  const command = 'curl -fsSL https://cairn.example/cua-driver-install.sh | sh';
+  const state = {
+    threads: [THREAD],
+    messages: [],
+    machines: [runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup(unknown, 'start-driver'))],
+  };
+  const installs: string[] = [];
+  const opened: unknown[] = [];
+  await mockLive(page, state, (path, route, json) => {
+    if (path === '/api/machines/m-mini/desktop/permission-settings') opened.push(route.request().postDataJSON());
+    if (path === '/api/machines/m-mini/desktop/install') {
+      installs.push(route.request().method());
+      state.machines = [runner('m-mini', 'Ians-Mac-mini', 'darwin', { ready: false, reason: 'installing' })];
+      return json({ ok: true }, 202);
+    }
+    return undefined;
+  });
+  await page.goto('/app?pane=machines');
+  await expect(screen(page)).toHaveAttribute('data-state', 'needs-permission');
+  await expect(setup(page).locator('h2')).toHaveText('在 系统设置 › 隐私与安全性 里允许 CuaDriver');
+  await expect(grant(page, 'accessibility')).toContainText('无法读取');
+  await expect(grant(page, 'screenRecording')).toContainText('无法读取');
+  await expect(setup(page)).not.toContainText('未允许');
+  await expect(setup(page).getByRole('button', { name: '打开系统设置' })).toHaveCount(0);
+  // start-driver: the driver must run before it can read the grants.
+  await expect(setup(page).getByTestId('desktop-next-step')).toHaveText('在 Ians-Mac-mini 上打开 CuaDriver');
+
+  // upgrade, where the runner cannot install on its own: the command and where to run it.
+  state.machines = [
+    runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup(unknown, 'upgrade', {
+      grantTarget: { ...CUA, version: '0.38.0' },
+      install: { auto: false, command },
+    })),
+  ];
+  await pushRunnerChange(page, 'm-mini');
+  await expect(setup(page).getByTestId('desktop-next-step')).toHaveText('CuaDriver 0.38.0 需要升级，在 Ians-Mac-mini 的终端里运行这条命令');
+  await expect(setup(page).getByTestId('desktop-install-command').locator('code')).toHaveText(`$ ${command}`);
+  await expect(setup(page).getByTestId('desktop-upgrade')).toHaveCount(0);
+  await expect(grant(page, 'accessibility')).toContainText('无法读取');
+
+  // upgrade, where it can: one primary 升级 CuaDriver that runs the install on that Mac.
+  state.machines = [
+    runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup(unknown, 'upgrade', {
+      grantTarget: { ...CUA, version: '0.38.0' },
+      install: { auto: true, command },
+    })),
+  ];
+  await pushRunnerChange(page, 'm-mini');
+  await expect(setup(page).getByTestId('desktop-next-step')).toHaveText('CuaDriver 0.38.0 需要升级');
+  const upgrade = setup(page).getByTestId('desktop-upgrade');
+  await expect(upgrade).toHaveText('升级 CuaDriver');
+  await expect(upgrade).toHaveAttribute('data-variant', 'primary');
+  await expect(setup(page).getByTestId('desktop-install-command')).toHaveCount(0);
+  await upgrade.click();
+  await expect.poll(() => installs).toEqual(['POST']);
+  await expect(screen(page)).toHaveAttribute('data-state', 'installing');
+  expect(opened).toEqual([]);
 });
 
 test('a Linux runner without a desktop installs one from one click, shows the install running, then its desktop', async ({
@@ -315,7 +410,9 @@ test('this runner missing a grant while its browser is open shows the grant on �
         runner('m-mac', 'xmonsMac', 'darwin', {
           ready: false,
           reason: 'needs-permission',
-          permissions: { accessibility: false, screenRecording: true },
+          permissions: { accessibility: 'denied', screenRecording: 'granted' },
+          grantTarget: CUA,
+          nextStep: 'grant-accessibility',
         }),
       ],
       hereMachineId: 'm-mac',
@@ -328,7 +425,7 @@ test('this runner missing a grant while its browser is open shows the grant on �
   await page.goto('/app?pane=machines');
   await expect(panel(page).getByTestId('computer-view-desktop')).toHaveAttribute('aria-selected', 'true');
   await expect(screen(page)).toHaveAttribute('data-state', 'needs-permission');
-  await expect(setup(page).locator('h2')).toHaveText('需要允许辅助功能');
+  await expect(grant(page, 'accessibility')).toContainText('未允许');
 
   await panel(page).getByTestId('computer-view-browser').click();
   await expect(screen(page)).toHaveAttribute('data-state', 'browser');

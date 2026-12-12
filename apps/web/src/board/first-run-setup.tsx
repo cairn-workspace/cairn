@@ -17,7 +17,12 @@ import { useRoutingSettings, useRoutingSettingsMutations } from '../api/routing-
 import { BrandGlyph } from '../components/brand-glyph.js';
 import { InkSpiral } from '../components/ink-spiral.js';
 import { DelayedFirstRunBody } from '../components/loading-frames.js';
-import { MacPermissionRows, macPermissionsComplete } from '../components/mac-permission-rows.js';
+import {
+  hostPermissionStates,
+  MacPermissionOpenButton,
+  MacPermissionRows,
+  macPermissionsComplete,
+} from '../components/mac-permission-rows.js';
 import { ModelLabel } from '../components/model-identity.js';
 import { SegmentedRadio } from '../components/segmented.js';
 import { ModelPicker } from '../components/settings/model-picker.js';
@@ -508,7 +513,14 @@ function MacBody({ mac }: { mac: MacPermissionsStep }) {
       <p className="m-0 text-ui text-content-secondary">
         {t('屏幕录制让 Coordinator 看到屏幕，辅助功能让它读取并操作应用')}
       </p>
-      <MacPermissionRows permissions={mac.permissions} onOpen={() => void mac.bridge?.guide()} />
+      <MacPermissionRows
+        states={hostPermissionStates(mac.permissions)}
+        action={(id, state) =>
+          state === 'granted' ? null : (
+            <MacPermissionOpenButton id={id} onClick={() => void mac.bridge?.guide()} />
+          )
+        }
+      />
       <div className="flex min-h-10 flex-wrap items-center gap-3">
         {complete ? (
           <Button
