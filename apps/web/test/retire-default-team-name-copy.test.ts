@@ -113,6 +113,9 @@ class DomEl {
   get firstChild(): DomEl | DomText | null {
     return this.childNodes[0] ?? null;
   }
+  get children(): DomEl[] {
+    return this.childNodes.filter((child): child is DomEl => child instanceof DomEl);
+  }
   get textContent(): string {
     return this.childNodes.map((child) => child.textContent).join('');
   }
