@@ -67,6 +67,16 @@ function bootScreenFirst(): Plugin {
 export default defineConfig(({ mode }) => ({
   plugins: [react(), previewApiReject(), bootScreenFirst()],
   build: {
+    modulePreload: {
+      resolveDependencies(_filename, deps, { hostType }) {
+        if (hostType !== 'html') return deps;
+        // Never preload heavy on-demand libraries (terminal, PDF, DOCX, noVNC, GenUI parser) in index.html.
+        return deps.filter(
+          (dep) =>
+            !/(?:^|\/)(?:xterm-vendor|pdf-vendor|docx-vendor|novnc-vendor|genui-parser)-/.test(dep),
+        );
+      },
+    },
     rollupOptions: {
       output: {
         manualChunks(id) {
@@ -76,6 +86,21 @@ export default defineConfig(({ mode }) => ({
             id.includes('/node_modules/scheduler/')
           ) {
             return 'react-vendor';
+          }
+          if (id.includes('/node_modules/@xterm/')) {
+            return 'xterm-vendor';
+          }
+          if (id.includes('/node_modules/pdfjs-dist/')) {
+            return 'pdf-vendor';
+          }
+          if (id.includes('/node_modules/docx-preview/')) {
+            return 'docx-vendor';
+          }
+          if (id.includes('/node_modules/@novnc/')) {
+            return 'novnc-vendor';
+          }
+          if (id.includes('/node_modules/acorn') || id.includes('/node_modules/acorn-jsx/')) {
+            return 'genui-parser';
           }
         },
       },

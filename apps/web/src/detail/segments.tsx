@@ -1,6 +1,6 @@
 import { workspaceFileReferences } from '@cairn/shared';
 import { cn } from 'cn';
-import { createContext, Fragment, type ReactNode, useContext, useRef } from 'react';
+import { createContext, Fragment, lazy, type ReactNode, Suspense, useContext, useRef } from 'react';
 import { Link } from 'react-router';
 import { OpenFileContext } from '../board/file-pane.js';
 import { useOpenTaskClick } from '../board/open-task-context.js';
@@ -11,7 +11,6 @@ import { MachineName } from '../components/machine-label.js';
 import { type GlyphKind, StatusGlyph } from '../components/status-glyph.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import type { DocSegment, Phase } from '../fixtures/records.js';
-import { GENUI_CATALOG } from '../genui/catalog.js';
 import { useI18n } from '../i18n/provider.js';
 import { mentionChipClass } from '../overlay/mention-chip.js';
 import { PHASE_UI } from '../phase.js';
@@ -21,6 +20,32 @@ import {
   WorkspaceFileLink,
   WorkspaceFileSourceContext,
 } from './workspace-file-link.js';
+
+const LazyGenuiInline = lazy(async () => {
+  const { GENUI_CATALOG } = await import('../genui/catalog.js');
+  return {
+    default: function GenuiInlineElement({
+      tag,
+      props,
+      text,
+      fallback,
+    }: {
+      tag: string;
+      props?: Record<string, unknown>;
+      text?: string;
+      fallback: string;
+    }) {
+      return (
+        <>
+          {GENUI_CATALOG[tag]?.({
+            ...(props ?? {}),
+            ...(text !== undefined ? { children: text } : {}),
+          }) ?? fallback}
+        </>
+      );
+    },
+  };
+});
 
 const CODE_SKIN: Record<string, string> = {
   'chat-code': CODE_PILL_CLS,
@@ -439,12 +464,14 @@ export function Segments({
           ) : seg.style === 'break' ? (
             <br key={j} />
           ) : seg.style === 'genui-inline' && seg.genuiTag !== undefined ? (
-            <Fragment key={j}>
-              {GENUI_CATALOG[seg.genuiTag]?.({
-                ...(seg.genuiProps ?? {}),
-                ...(seg.genuiText !== undefined ? { children: seg.genuiText } : {}),
-              }) ?? seg.text}
-            </Fragment>
+            <Suspense key={j} fallback={seg.text}>
+              <LazyGenuiInline
+                tag={seg.genuiTag}
+                props={seg.genuiProps}
+                text={seg.genuiText}
+                fallback={seg.text}
+              />
+            </Suspense>
           ) : seg.style === 'mention' ? (
             <MentionChip key={j} seg={seg} />
           ) : seg.style === 'attachment' && seg.attachmentKey != null ? (

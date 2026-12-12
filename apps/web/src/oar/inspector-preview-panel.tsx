@@ -1,6 +1,7 @@
 import { cn } from 'cn';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { withPreviewCsp } from '../board/design/srcdoc.js';
+import { compileTsxInParentWorker } from './tsx-preview-client.js';
 
 export type OarArtifactKind = 'html' | 'tsx';
 
@@ -160,7 +161,75 @@ export function OarInspectorPreviewPanel({
       ? selectedVersionId
       : (internalSelectedId ?? versions[versions.length - 1]?.id ?? null);
   const selected = versions.find((version) => version.id === activeId) ?? null;
-  const preview = useMemo(() => (selected === null ? null : buildPreview(selected)), [selected]);
+  const needsWorkerCompile =
+    selected !== null &&
+    selected.kind === 'tsx' &&
+    (selected.compiledHtml == null || selected.compiledHtml.trim() === '') &&
+    selected.source.trim() !== '';
+  const tsxSource = selected?.kind === 'tsx' ? selected.source : null;
+  const tsxVersionId = selected?.kind === 'tsx' ? selected.id : null;
+  const [compiledMap, setCompiledMap] = useState<
+    Record<string, { source: string; html: string | null; error: string | null }>
+  >({});
+
+  useEffect(() => {
+    if (!needsWorkerCompile || tsxVersionId === null || tsxSource === null) return;
+    const cached = compiledMap[tsxVersionId];
+    if (cached !== undefined && cached.source === tsxSource) return;
+    let cancelled = false;
+    void compileTsxInParentWorker(tsxSource).then((result) => {
+      if (cancelled) return;
+      setCompiledMap((prev) => ({
+        ...prev,
+        [tsxVersionId]: result.ok
+          ? { source: tsxSource, html: result.html, error: null }
+          : { source: tsxSource, html: null, error: result.error },
+      }));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsWorkerCompile, tsxVersionId, tsxSource, compiledMap]);
+
+  const workerEntry =
+    needsWorkerCompile && tsxVersionId !== null ? compiledMap[tsxVersionId] : undefined;
+  const canUseWorker = typeof Worker !== 'undefined';
+  const workerCompiling =
+    canUseWorker &&
+    needsWorkerCompile &&
+    (workerEntry === undefined || workerEntry.source !== tsxSource);
+  const workerError =
+    needsWorkerCompile && workerEntry !== undefined && workerEntry.source === tsxSource
+      ? workerEntry.error
+      : null;
+
+  const effectiveSelected = useMemo<OarArtifactVersion | null>(() => {
+    if (selected === null) return null;
+    if (
+      needsWorkerCompile &&
+      selected.kind === 'tsx' &&
+      workerEntry !== undefined &&
+      workerEntry.source === selected.source &&
+      workerEntry.html !== null
+    ) {
+      return { ...selected, compiledHtml: workerEntry.html };
+    }
+    return selected;
+  }, [selected, needsWorkerCompile, workerEntry]);
+
+  const preview = useMemo(
+    () => (effectiveSelected === null ? null : buildPreview(effectiveSelected)),
+    [effectiveSelected],
+  );
+  const effectiveStatus: OarPreviewStatus =
+    status !== 'ready'
+      ? status
+      : workerCompiling
+        ? 'loading'
+        : workerError !== null
+          ? 'error'
+          : 'ready';
+  const effectiveErrorMessage = status === 'error' ? errorMessage : (workerError ?? errorMessage);
 
   const selectVersion = (id: string) => {
     setInternalSelectedId(id);
@@ -172,7 +241,7 @@ export function OarInspectorPreviewPanel({
   return (
     <div
       data-testid="oar-inspector-preview-panel"
-      data-status={status}
+      data-status={effectiveStatus}
       data-kind={selected?.kind}
       className={cn(
         'flex min-w-0 flex-col overflow-hidden rounded-(--radius-card) bg-card text-foreground shadow-(--e1)',
@@ -214,42 +283,46 @@ export function OarInspectorPreviewPanel({
         )}
       </div>
 
-      {status === 'loading' && <StateLine testId="oar-preview-loading">{labels.loading}</StateLine>}
+      {effectiveStatus === 'loading' && (
+        <StateLine testId="oar-preview-loading">{labels.loading}</StateLine>
+      )}
 
-      {status === 'error' && (
+      {effectiveStatus === 'error' && (
         <div
           data-testid="oar-preview-error"
           className="flex min-h-24 flex-1 flex-col items-center justify-center px-4 py-8 text-center"
         >
           <p className="m-0 text-ui text-content-secondary">{labels.error}</p>
-          {errorMessage !== undefined && errorMessage !== null && errorMessage !== '' && (
-            <p
-              data-testid="oar-preview-error-message"
-              className="m-0 mt-1 text-caption text-tint-fail-ink"
-            >
-              {errorMessage}
-            </p>
-          )}
+          {effectiveErrorMessage !== undefined &&
+            effectiveErrorMessage !== null &&
+            effectiveErrorMessage !== '' && (
+              <p
+                data-testid="oar-preview-error-message"
+                className="m-0 mt-1 text-caption text-tint-fail-ink"
+              >
+                {effectiveErrorMessage}
+              </p>
+            )}
         </div>
       )}
 
-      {status === 'ready' && versions.length === 0 && (
+      {effectiveStatus === 'ready' && versions.length === 0 && (
         <StateLine testId="oar-preview-empty">{labels.empty}</StateLine>
       )}
 
-      {status === 'ready' && versions.length > 0 && selected === null && (
+      {effectiveStatus === 'ready' && versions.length > 0 && selected === null && (
         <StateLine testId="oar-preview-no-version">{labels.noVersion}</StateLine>
       )}
 
-      {status === 'ready' && preview !== null && preview.reason === 'uncompiled' && (
+      {effectiveStatus === 'ready' && preview !== null && preview.reason === 'uncompiled' && (
         <StateLine testId="oar-preview-uncompiled">{labels.uncompiled}</StateLine>
       )}
 
-      {status === 'ready' && preview !== null && preview.reason === 'empty' && (
+      {effectiveStatus === 'ready' && preview !== null && preview.reason === 'empty' && (
         <StateLine testId="oar-preview-empty-version">{labels.emptyVersion}</StateLine>
       )}
 
-      {status === 'ready' && preview !== null && preview.reason === 'external' && (
+      {effectiveStatus === 'ready' && preview !== null && preview.reason === 'external' && (
         <div
           data-testid="oar-preview-blocked"
           data-external-count={preview.external.length}
@@ -259,7 +332,7 @@ export function OarInspectorPreviewPanel({
         </div>
       )}
 
-      {status === 'ready' &&
+      {effectiveStatus === 'ready' &&
         preview !== null &&
         preview.reason === 'ok' &&
         preview.srcDoc !== null && (

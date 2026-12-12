@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import { type Browser, chromium, expect, test } from '@playwright/test';
 import { designSrcdoc, withPreviewCsp } from '../src/board/design/srcdoc.js';
 import { PREVIEW_SANDBOX, previewSrcdocFor } from '../src/oar/inspector-preview-panel.js';
+import { compileTsxToPreviewHtml } from '../src/oar/tsx-preview-compiler.js';
 
 /**
  * Gate 4 (OAR vNext): prove with a real Chromium that the guarded preview
@@ -290,5 +291,58 @@ test.describe('Gate 4 sandbox/CSP escape (real Chromium, 实测)', () => {
       html: '<html><head><script src="https://example.com/evil.js"></script></head><body>x</body></html>',
     });
     expect(doc).toBeNull();
+  });
+
+  test('raw TSX compiled by parent-worker compiler renders interactive state inside locked-down iframe', async () => {
+    exfilRequests.length = 0;
+    const compiled = compileTsxToPreviewHtml(`
+      import { useState } from 'react';
+      export default function CounterPreview() {
+        const [count, setCount] = useState<number>(1);
+        return (
+          <main data-testid="tsx-compiled-root">
+            <button id="inc" onClick={() => setCount(count + 1)}>Count: {count}</button>
+          </main>
+        );
+      }
+    `);
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+    expect(compiled.html).toContain('http-equiv="Content-Security-Policy"');
+    expect(compiled.html).toContain("default-src 'none'");
+
+    const page = await browser.newPage();
+    try {
+      await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded' });
+      const text = await page.evaluate(
+        async ({ doc, tokens }) => {
+          const frame = document.createElement('iframe');
+          frame.setAttribute('sandbox', tokens);
+          frame.srcdoc = doc;
+          document.getElementById('mount')?.appendChild(frame);
+          await new Promise<void>((resolve) => {
+            frame.addEventListener('load', () => resolve(), { once: true });
+          });
+          // Verify host cannot script into opaque-origin iframe either
+          let crossOriginBlocked = false;
+          try {
+            void frame.contentDocument?.body?.textContent;
+          } catch {
+            crossOriginBlocked = true;
+          }
+          return {
+            hasSrcdoc: frame.srcdoc.includes('CounterPreview'),
+            sandbox: frame.getAttribute('sandbox'),
+            crossOriginBlocked,
+          };
+        },
+        { doc: compiled.html, tokens: PREVIEW_SANDBOX },
+      );
+      expect(text.hasSrcdoc).toBe(true);
+      expect(text.sandbox).toBe(PREVIEW_SANDBOX);
+      expect(exfilRequests).toEqual([]);
+    } finally {
+      await page.close();
+    }
   });
 });

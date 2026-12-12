@@ -4,7 +4,9 @@ import {
   type CSSProperties,
   createContext,
   Fragment,
+  lazy,
   type ReactNode,
+  Suspense,
   useContext,
   useLayoutEffect,
   useMemo,
@@ -21,7 +23,6 @@ import { Checkbox } from '../components/ui/checkbox.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
 import { Separator } from '../components/ui/separator.js';
 import type { DocSegment } from '../fixtures/records.js';
-import { GenuiSurface } from '../genui/surface.js';
 import { scrollFadeClassName, useScrollFade } from '../hooks/use-scroll-fade.js';
 import { SCROLL_REGION_FOCUS_CLS, useScrollRegion } from '../hooks/use-scroll-region.js';
 import { useI18n } from '../i18n/provider.js';
@@ -39,8 +40,15 @@ import {
 import { ArtifactAttachment, isHtmlAttachmentKey } from './artifact-attachment.js';
 import { attachmentIdFromKey, COMPOSER_CHIP_LABEL } from './attachment-chip.js';
 import { type CodeToken, useCodeTokens } from './code-highlight.js';
-import { MermaidBlock } from './mermaid-block.js';
 import { Segments } from './segments.js';
+
+const LazyGenuiSurface = lazy(() =>
+  import('../genui/surface.js').then((m) => ({ default: m.GenuiSurface })),
+);
+const LazyMermaidBlock = lazy(() =>
+  import('./mermaid-block.js').then((m) => ({ default: m.MermaidBlock })),
+);
+
 import {
   WorkspaceFileConversationContext,
   WorkspaceFileSourceContext,
@@ -433,15 +441,23 @@ function MarkdownBlock({ block, depth }: { block: ChatBlock; depth: number }) {
       if (block.lang === 'genui') {
         const surfaceId = messageId !== undefined ? `${messageId}:${block.offset ?? 0}` : undefined;
         return (
-          <GenuiSurface
-            code={block.text}
-            {...(surfaceId !== undefined ? { surfaceId } : {})}
-            {...(block.incomplete ? { streaming: true } : {})}
-            fallback={code}
-          />
+          <Suspense fallback={code}>
+            <LazyGenuiSurface
+              code={block.text}
+              {...(surfaceId !== undefined ? { surfaceId } : {})}
+              {...(block.incomplete ? { streaming: true } : {})}
+              fallback={code}
+            />
+          </Suspense>
         );
       }
-      return block.lang === 'mermaid' ? <MermaidBlock text={block.text} source={code} /> : code;
+      return block.lang === 'mermaid' ? (
+        <Suspense fallback={code}>
+          <LazyMermaidBlock text={block.text} source={code} />
+        </Suspense>
+      ) : (
+        code
+      );
     }
     case 'attachment':
       return <AttachmentBlock name={block.name} attachmentKey={block.key} />;
