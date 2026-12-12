@@ -78,3 +78,80 @@ export const accountSwitchedContentSchema = z.object({
   moved: z.number().int().nonnegative(),
 });
 export type AccountSwitchedContent = z.infer<typeof accountSwitchedContentSchema>;
+
+const QUOTA_OR_RATE_LIMIT_TEXT = /quota|\brate.?limit|usage limit|too many requests/i;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function ownField(record: Record<string, unknown>, key: string): unknown {
+  return Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
+function epochOf(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return Math.trunc(value);
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+/**
+ * Shared classifier for OAR usage-limit / rate-limit failure records (for example `turn_ended`
+ * with `failure: 'quota' | 'rate_limited'`) across server and web consumers. Auth failures always
+ * take precedence over HTTP 429 or free-text quota tokens, and plain words ending in "rate" (such
+ * as "generate") never match.
+ */
+export function isQuotaOrRateLimitError(payload: unknown): boolean {
+  if (!isPlainRecord(payload)) return false;
+
+  const failure = ownField(payload, 'failure');
+  const outcome = ownField(payload, 'outcome');
+  const code = ownField(payload, 'code');
+  const status = ownField(payload, 'status');
+  const outcomeRecord = isPlainRecord(outcome) ? outcome : null;
+  const outcomeFailure = outcomeRecord !== null ? ownField(outcomeRecord, 'failure') : undefined;
+  const outcomeCode = outcomeRecord !== null ? ownField(outcomeRecord, 'code') : undefined;
+
+  if (failure === 'auth' || outcomeFailure === 'auth') return false;
+
+  if (
+    failure === 'quota' ||
+    failure === 'rate_limited' ||
+    outcome === 'rate_limited' ||
+    code === 'quota' ||
+    code === 'rate_limited' ||
+    status === 429 ||
+    outcomeFailure === 'quota' ||
+    outcomeFailure === 'rate_limited' ||
+    outcomeCode === 'quota' ||
+    outcomeCode === 'rate_limited'
+  ) {
+    return true;
+  }
+
+  const haystack = [
+    ownField(payload, 'reason'),
+    ownField(payload, 'message'),
+    ownField(payload, 'error'),
+    code,
+  ]
+    .filter((value): value is string => typeof value === 'string')
+    .join('\n');
+
+  return haystack !== '' && QUOTA_OR_RATE_LIMIT_TEXT.test(haystack);
+}
+
+/** Extract an epoch-millisecond reset timestamp from a usage-limit or rate-limit record. */
+export function quotaResetsAtOf(payload: unknown): number | null {
+  if (!isPlainRecord(payload)) return null;
+  return (
+    epochOf(ownField(payload, 'resetsAt')) ??
+    epochOf(ownField(payload, 'retryAt')) ??
+    epochOf(ownField(payload, 'resumesAt')) ??
+    epochOf(ownField(payload, 'resetAt')) ??
+    epochOf(ownField(payload, 'retry_at'))
+  );
+}
