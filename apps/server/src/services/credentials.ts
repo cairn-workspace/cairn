@@ -1,30 +1,11 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import {
-  BRAND,
-  maskApiKey,
-  type ProviderApi,
-  type ProviderCompat,
-  type ProviderModel,
-  type SecretBox,
-} from '@cairn/shared';
+import { BRAND, maskApiKey } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { apiKey, chief, chiefThread, session, todo } from '../db/schema.js';
-import { notFound } from '../lib/errors.js';
+import { apiKey, session, todo } from '../db/schema.js';
 import { hashCredential } from '../lib/hash.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import type { KeySecretBox } from '../lib/secret-box.js';
-import { openAntigravitySubscription } from './antigravity-subscriptions.js';
-import { openClaudeSubscription } from './claude-subscriptions.js';
-import { openDevinSubscription } from './devin-subscriptions.js';
-import { openProviderKey, type ProviderDeps } from './providers.js';
-import { coordinatorProfile } from './routing-rules.js';
-import type { SecretDeps } from './secrets.js';
-
-export interface CredentialsDeps {
-  db: Db;
-  box: SecretBox;
-}
 
 export interface StepGitScope {
   projectId: string;
@@ -121,94 +102,4 @@ export function resolveGitAuth(db: Db, secretHash: Buffer): ResolvedGitAuth | nu
     }
     return { keyId: row.id, stepScope: { projectId: scoped.projectId, buildId: stepId } };
   });
-}
-
-export interface StepCredentialBundle {
-  claudeSubscriptionToken?: string;
-  devinToken?: string;
-  antigravityToken?: string;
-  provider: {
-    providerId: string;
-    label: string;
-    baseUrl: string;
-    api: ProviderApi;
-    authHeader: boolean;
-    compat: ProviderCompat;
-    apiKey: string | null;
-    models: ProviderModel[];
-    modelId: string | null;
-  } | null;
-  secrets: Record<string, string>;
-  git: null;
-}
-
-export interface ChiefBoundSubscriptions {
-  claudeSubscriptionId?: string | null;
-  devinSubscriptionId?: string | null;
-  antigravitySubscriptionId?: string | null;
-}
-
-export function resolveChiefStepCredentials(
-  deps: CredentialsDeps,
-  threadId: string,
-  model?: { provider: string; modelId: string } | null,
-  boundSubscriptionId?: string | null | ChiefBoundSubscriptions,
-): StepCredentialBundle {
-  const threadRow = deps.db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
-  if (!threadRow) throw notFound(`chief thread ${threadId}`);
-  const chiefRow = deps.db.select().from(chief).where(eq(chief.id, threadRow.chiefId)).get();
-  if (!chiefRow) throw notFound(`chief ${threadRow.chiefId}`);
-  const agentRow = coordinatorProfile(deps.db, threadRow.teamId, threadRow.projectId, threadRow.id);
-  if (!agentRow) throw notFound(`coordinator routing rule for ${threadId}`);
-
-  const effectiveProvider = model === undefined ? agentRow.provider : model?.provider;
-  const boundClaudeId =
-    typeof boundSubscriptionId === 'object' && boundSubscriptionId !== null
-      ? boundSubscriptionId.claudeSubscriptionId
-      : boundSubscriptionId;
-  const boundDevinId =
-    typeof boundSubscriptionId === 'object' && boundSubscriptionId !== null
-      ? boundSubscriptionId.devinSubscriptionId
-      : undefined;
-  const boundAntigravityId =
-    typeof boundSubscriptionId === 'object' && boundSubscriptionId !== null
-      ? boundSubscriptionId.antigravitySubscriptionId
-      : undefined;
-
-  const boxDeps: ProviderDeps & SecretDeps = deps;
-  let provider: StepCredentialBundle['provider'] = null;
-  if (effectiveProvider) {
-    const opened = openProviderKey(boxDeps, threadRow.teamId, effectiveProvider);
-    if (opened) {
-      provider = {
-        providerId: opened.row.providerId,
-        label: opened.row.label,
-        baseUrl: opened.row.baseUrl,
-        api: opened.row.api,
-        authHeader: opened.row.authHeader,
-        compat: opened.row.compat,
-        apiKey: opened.apiKey,
-        models: opened.row.models,
-        modelId: model?.modelId ?? agentRow.modelId,
-      };
-    }
-  }
-  return {
-    provider,
-    secrets: {},
-    git: null,
-    claudeSubscriptionToken: openClaudeSubscription(
-      deps,
-      threadRow.teamId,
-      effectiveProvider,
-      boundClaudeId,
-    ),
-    devinToken: openDevinSubscription(deps, threadRow.teamId, effectiveProvider, boundDevinId),
-    antigravityToken: openAntigravitySubscription(
-      deps,
-      threadRow.teamId,
-      effectiveProvider,
-      boundAntigravityId,
-    ),
-  };
 }

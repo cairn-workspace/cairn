@@ -332,22 +332,6 @@ export function enabledDevinSubscriptionModels(
   }));
 }
 
-export function openDevinSubscription(
-  deps: Deps,
-  teamId: string,
-  provider: string | null | undefined,
-  boundSubscriptionId: string | null | undefined,
-): string | undefined {
-  return subscriptions.openBoundToken(
-    deps.db,
-    deps.box,
-    teamId,
-    provider,
-    'devin',
-    boundSubscriptionId,
-  );
-}
-
 export function enabledDevinSubscriptionId(
   deps: { db: Pick<Db, 'select'> },
   teamId: string,
