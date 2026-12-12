@@ -1061,6 +1061,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onAntigravityLoginStart: () => {
         handled.push('antigravity.login.start');
       },
+      onWorkspaceFileRaw: () => {
+        handled.push('workspace.file.raw');
+      },
       onAntigravityLoginCode: () => {
         handled.push('antigravity.login.code');
       },
@@ -1111,6 +1114,12 @@ describe('foreground OAR machine presence heartbeat', () => {
         requestId: '00000000-0000-4000-8000-000000000003',
         workspace: 'w'.repeat(40),
         path: 'a.txt',
+      },
+      'workspace.file.raw': {
+        type: 'workspace.file.raw',
+        requestId: '00000000-0000-4000-8000-000000000006',
+        workspace: 'w'.repeat(40),
+        path: 'a.png',
       },
       'machine.tool': {
         type: 'machine.tool',

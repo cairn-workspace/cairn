@@ -380,4 +380,54 @@ describe('workspace file reader', () => {
       status: 'unavailable',
     });
   });
+
+  test('openRaw streams binary files in 256 KiB chunks and supports byte ranges', async () => {
+    const payload = Buffer.alloc(600 * 1024);
+    for (let i = 0; i < payload.byteLength; i++) payload[i] = i % 251;
+    writeFileSync(join(root, 'clip.mp4'), payload);
+    const service = await ready();
+    const instance = bound(service);
+
+    const full = await service.openRaw(instance, 'clip.mp4');
+    expect(full.status).toBe('ok');
+    if (full.status !== 'ok') throw new Error('expected ok');
+    expect(full.totalSize).toBe(payload.byteLength);
+    expect(full.start).toBe(0);
+    expect(full.end).toBe(payload.byteLength - 1);
+    expect(full.partial).toBe(false);
+    const chunks: Buffer[] = [];
+    for await (const chunk of full.stream) {
+      expect(chunk.byteLength).toBeLessThanOrEqual(LIMIT);
+      chunks.push(Buffer.from(chunk));
+    }
+    expect(chunks.length).toBeGreaterThanOrEqual(3);
+    expect(Buffer.concat(chunks).equals(payload)).toBe(true);
+
+    const slice = await service.openRaw(instance, 'clip.mp4', { rangeStart: 0, rangeEnd: 1023 });
+    expect(slice.status).toBe('ok');
+    if (slice.status !== 'ok') throw new Error('expected ok');
+    expect(slice.partial).toBe(true);
+    expect(slice.start).toBe(0);
+    expect(slice.end).toBe(1023);
+    const sliceChunks: Buffer[] = [];
+    for await (const chunk of slice.stream) sliceChunks.push(Buffer.from(chunk));
+    expect(Buffer.concat(sliceChunks).equals(payload.subarray(0, 1024))).toBe(true);
+
+    const bad = await service.openRaw(instance, 'clip.mp4', { rangeStart: payload.byteLength });
+    expect(bad).toEqual({ status: 'range-not-satisfiable', totalSize: payload.byteLength });
+  });
+
+  test('openRaw refuses missing files, symlinks, and files over 200 MiB', async () => {
+    symlinkSync(join(outside, 'secret.txt'), join(root, 'escape.png'));
+    const service = await ready();
+    const instance = bound(service);
+    expect(await service.openRaw(instance, 'missing.png')).toEqual({ status: 'gone' });
+    expect(await service.openRaw(instance, 'escape.png')).toEqual({ status: 'unsupported' });
+
+    const { truncateSync } = await import('node:fs');
+    const hugePath = join(root, 'huge.mp4');
+    writeFileSync(hugePath, Buffer.alloc(0));
+    truncateSync(hugePath, 200 * 1024 * 1024 + 1);
+    expect(await service.openRaw(instance, 'huge.mp4')).toEqual({ status: 'unsupported' });
+  });
 });

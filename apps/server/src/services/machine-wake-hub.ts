@@ -4,6 +4,7 @@ import type {
   ComputerScreenRequest,
   MachineStreamEvent,
   ManagedUpdateRuntime,
+  WorkspaceFileRawReadEvent,
   WorkspaceFileReadEvent,
 } from '@cairn/shared';
 
@@ -274,6 +275,20 @@ export class MachineWakeHub {
     machineId: string,
     connectionId: string,
     event: WorkspaceFileReadEvent,
+  ): boolean {
+    const entry = this.streamsByMachine.get(machineId);
+    return (
+      entry?.teamId === teamId &&
+      entry.connectionId === connectionId &&
+      this.sendToMachine(machineId, event)
+    );
+  }
+
+  pushWorkspaceFileRawRead(
+    teamId: string,
+    machineId: string,
+    connectionId: string,
+    event: WorkspaceFileRawReadEvent,
   ): boolean {
     const entry = this.streamsByMachine.get(machineId);
     return (

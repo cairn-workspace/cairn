@@ -54,7 +54,11 @@ import { computerPresenceListSchema } from './computer-presence.js';
 import { computerScreenRequestSchema } from './computer-screen.js';
 import { machineJsonSchema } from './executor.js';
 import { machineToolCallEventSchema } from './machine-tool.js';
-import { workspaceFileInstanceSchema, workspaceFileReadEventSchema } from './workspace-file.js';
+import {
+  workspaceFileInstanceSchema,
+  workspaceFileRawReadEventSchema,
+  workspaceFileReadEventSchema,
+} from './workspace-file.js';
 
 const legacyHostKeysSchema = z.array(hostKeySchema).max(8);
 const retireMachineTokenSchema = z.string().regex(MACHINE_TOKEN_PATTERN);
@@ -619,6 +623,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('provider.model-test'), requestId: z.string().uuid() }),
   z.object({ type: z.literal('antigravity.usage'), requestId: z.string().uuid() }),
   workspaceFileReadEventSchema,
+  workspaceFileRawReadEventSchema,
   machineToolCallEventSchema,
   z.object({ type: z.literal('antigravity.verify'), checkId: antigravityCheckIdSchema }),
   z.object({ type: z.literal('antigravity.login.start'), loginId: antigravityLoginIdSchema }),

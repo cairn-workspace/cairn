@@ -872,6 +872,45 @@ export async function connectOarMachineRunner(
         options.signal,
       );
     },
+    onWorkspaceFileRaw: async (event) => {
+      const connectionId = activeConnectionId;
+      if (connectionId === undefined) return;
+      const opened = await workspaceFiles.openRaw(
+        event.workspace,
+        event.path,
+        {
+          ...(event.rangeStart !== undefined ? { rangeStart: event.rangeStart } : {}),
+          ...(event.rangeEnd !== undefined ? { rangeEnd: event.rangeEnd } : {}),
+          ...(event.rangeSuffix !== undefined ? { rangeSuffix: event.rangeSuffix } : {}),
+        },
+        options.signal,
+      );
+      if (opened.status !== 'ok') {
+        await authenticated.client.workspaceFileRawError(
+          event.requestId,
+          { connectionId, result: opened },
+          options.signal,
+        );
+        return;
+      }
+      try {
+        await authenticated.client.workspaceFileRawStream(
+          event.requestId,
+          {
+            connectionId,
+            totalSize: opened.totalSize,
+            start: opened.start,
+            end: opened.end,
+            partial: opened.partial,
+          },
+          opened.stream,
+          options.signal,
+        );
+      } catch (error) {
+        await opened.stream.cancel().catch(() => {});
+        throw error;
+      }
+    },
     onAntigravityUsage: async (event) => {
       const connectionId = activeConnectionId;
       if (connectionId === undefined) return;

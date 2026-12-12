@@ -346,6 +346,9 @@ export interface OarWorkerStreamEventHandlerOptions {
   readonly onWorkspaceFileRead?: (
     event: Extract<MachineStreamEvent, { type: 'workspace.file.read' }>,
   ) => void | Promise<void>;
+  readonly onWorkspaceFileRaw?: (
+    event: Extract<MachineStreamEvent, { type: 'workspace.file.raw' }>,
+  ) => void | Promise<void>;
   readonly onAntigravityUsage?: (
     event: Extract<MachineStreamEvent, { type: 'antigravity.usage' }>,
   ) => void | Promise<void>;
@@ -425,6 +428,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'workspace.file.read':
         runAsync(() => options.onWorkspaceFileRead?.(event));
+        return;
+      case 'workspace.file.raw':
+        runAsync(() => options.onWorkspaceFileRaw?.(event));
         return;
       case 'antigravity.usage':
         runAsync(() => options.onAntigravityUsage?.(event));
@@ -512,6 +518,9 @@ export interface OarWorkerMachineStreamOptions {
   readonly onMachineTool?: (event: MachineToolCallEvent) => void | Promise<void>;
   readonly onWorkspaceFileRead?: (
     event: Extract<MachineStreamEvent, { type: 'workspace.file.read' }>,
+  ) => void | Promise<void>;
+  readonly onWorkspaceFileRaw?: (
+    event: Extract<MachineStreamEvent, { type: 'workspace.file.raw' }>,
   ) => void | Promise<void>;
   readonly onAntigravityUsage?: (
     event: Extract<MachineStreamEvent, { type: 'antigravity.usage' }>,
@@ -652,6 +661,9 @@ export function startOarWorkerMachineStream(
     ...(options.onMachineTool !== undefined ? { onMachineTool: options.onMachineTool } : {}),
     ...(options.onWorkspaceFileRead !== undefined
       ? { onWorkspaceFileRead: options.onWorkspaceFileRead }
+      : {}),
+    ...(options.onWorkspaceFileRaw !== undefined
+      ? { onWorkspaceFileRaw: options.onWorkspaceFileRaw }
       : {}),
     ...(options.onAntigravityUsage !== undefined
       ? { onAntigravityUsage: options.onAntigravityUsage }

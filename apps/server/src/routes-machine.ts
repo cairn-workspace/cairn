@@ -18,6 +18,7 @@ import {
   machineOfflineBodySchema,
   machinePresenceBodySchema,
   machineToolResultBodySchema,
+  machineWorkspaceFileRawErrorSchema,
   machineWorkspaceFileReplySchema,
   machineWorkspaceReclaimResponseSchema,
   parseReportedCapabilities,
@@ -93,7 +94,11 @@ import { readRunnerPackages } from './services/runner-packages.js';
 import { readServerVersionInfo } from './services/server-version.js';
 import { modelTurnQueue } from './services/subscription-model-turn.js';
 import { localeOfTeam } from './services/user-locale.js';
-import { acceptWorkspaceFile } from './services/workspace-file-read.js';
+import {
+  acceptWorkspaceFile,
+  acceptWorkspaceFileRawError,
+  acceptWorkspaceFileRawStream,
+} from './services/workspace-file-read.js';
 
 function resolvePresenceTargetVersion(
   latestRelease: string | null,
@@ -556,6 +561,55 @@ export function createMachineRoutes(ctx: AppContext) {
           return c.json({ ok: true as const });
         },
       );
+    })
+
+    .post('/api/machine/workspace-file-raw/:requestId', async (c) => {
+      const requestId = c.req.param('requestId');
+      const contentType = c.req.header('content-type') ?? '';
+      if (contentType.includes('application/json')) {
+        return executeMachineCommand(
+          c,
+          () => jsonBody(c),
+          (row, decoded) => {
+            const body = parseWith(machineWorkspaceFileRawErrorSchema, decoded, 'body');
+            if (!acceptWorkspaceFileRawError(ctx.machineHub, row.id, requestId, body)) {
+              throw new HttpError(404, 'Workspace file raw request not found');
+            }
+            return c.json({ ok: true as const });
+          },
+        );
+      }
+      const token = bearer(c) ?? '';
+      const row = me(c);
+      const connectionId = c.req.header('x-cairn-connection-id') ?? '';
+      const totalSize = Number(c.req.header('x-cairn-total-size'));
+      const start = Number(c.req.header('x-cairn-range-start'));
+      const end = Number(c.req.header('x-cairn-range-end'));
+      const partial = c.req.header('x-cairn-partial') === '1';
+      if (
+        !connectionId ||
+        !Number.isSafeInteger(totalSize) ||
+        totalSize < 0 ||
+        !Number.isSafeInteger(start) ||
+        start < 0 ||
+        !Number.isSafeInteger(end) ||
+        end < -1
+      ) {
+        throw new HttpError(400, 'Invalid workspace file raw stream headers');
+      }
+      if (!machineStillAuthorized(ctx, token, row.id)) throw unauthorized();
+      const accepted = acceptWorkspaceFileRawStream(
+        ctx.machineHub,
+        row.id,
+        requestId,
+        { connectionId, totalSize, start, end, partial },
+        c.req.raw.body,
+      );
+      if (!accepted.accepted) {
+        throw new HttpError(404, 'Workspace file raw request not found');
+      }
+      await accepted.done;
+      return c.json({ ok: true as const });
     })
 
     .post('/api/machine/tool/:requestId', async (c) => {
