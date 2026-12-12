@@ -27,7 +27,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { BUNDLED_FORM } from '../bundle-form.js';
 import type { Db } from '../db/client.js';
-import { chiefThread, project, session, todo, user } from '../db/schema.js';
+import { chiefThread, machine, project, session, todo, user } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { proposalCardId } from './action-proposals.js';
@@ -45,6 +45,12 @@ import {
   connectorToolDefsForTeam,
   executeConnectorToolCall,
 } from './connector-broker.js';
+import {
+  describeDispatchOutcome,
+  describeInspectStatus,
+  describeSteerOutcome,
+  describeStopOutcome,
+} from './coordinator-tool-summary.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import {
   callMachineTool,
@@ -716,6 +722,17 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
   };
 
+  const machineNameOf = (id: string | null | undefined): string | null => {
+    if (!id) return null;
+    return (
+      deps.db
+        .select({ name: machine.name })
+        .from(machine)
+        .where(and(eq(machine.id, id), eq(machine.teamId, deps.teamId)))
+        .get()?.name ?? null
+    );
+  };
+
   const memorySearch = deps.memorySearch ?? defaultMemorySearch(deps);
   const memoryWrite = deps.memoryWrite ?? defaultMemoryWrite(deps);
   const automations = deps.automations ?? defaultAutomations(deps);
@@ -812,11 +829,18 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             deps.convHub?.publishMessage(deps.threadId, storedCall);
           }
         }
+        const resolvedMachineName = machineNameOf(dispatched.machineId ?? machineId);
+        const plain = describeDispatchOutcome({
+          status: dispatched.status,
+          machineName: resolvedMachineName,
+        });
         return {
           ...dispatched,
           ...todoResult,
+          ...(resolvedMachineName !== null ? { machineName: resolvedMachineName } : {}),
           asyncDispatch: true,
-          note: 'Worker dispatched asynchronously; briefly confirm dispatch to the user and end your turn now. Cairn will wake you automatically when the Worker finishes.',
+          summary: plain.summary,
+          note: plain.note,
         };
       },
     },
@@ -861,7 +885,15 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             },
             { origin: 'coordinator' },
           );
-          return { ok: true, mode: 'live_steer', sessionId: targetSessionId };
+          return {
+            ok: true,
+            mode: 'live_steer',
+            sessionId: targetSessionId,
+            summary: describeSteerOutcome({
+              mode: 'live_steer',
+              machineName: machineNameOf(row.machineId),
+            }),
+          };
         }
 
         // Finished / disposed follow-up: advance runEpoch and resume on an online runner.
@@ -952,6 +984,10 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           sessionId: row.id,
           runEpoch: nextEpoch,
           machineId: runner.id,
+          summary: describeSteerOutcome({
+            mode: 'followup_resume',
+            machineName: machineNameOf(runner.id),
+          }),
         };
       },
     },
@@ -987,6 +1023,10 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           sessionId: row.id,
           delivered: stopped.delivered,
           status: stopped.status,
+          summary: describeStopOutcome({
+            status: stopped.status,
+            delivered: stopped.delivered,
+          }),
         };
       },
     },
@@ -1022,6 +1062,10 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         });
         const metadata = deps.store.readSessionMetadata(row.id);
         return {
+          summary: describeInspectStatus({
+            status: row.status,
+            machineName: machineNameOf(row.machineId),
+          }),
           session: {
             id: row.id,
             kind: row.kind,
