@@ -114,7 +114,11 @@ export function BulkSecretDialog({
         <FormActions
           className="pt-0"
           primary={{
-            label: entries.length > 1 ? t('添加 {n} 条', { n: entries.length }) : t('添加'),
+            label: busy
+              ? t('添加中…')
+              : entries.length > 1
+                ? t('添加 {n} 条', { n: entries.length })
+                : t('添加'),
             onClick: () => void submit(),
             disabled: !canSubmit || busy,
           }}

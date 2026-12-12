@@ -366,6 +366,7 @@ export function DialogShell({
                       variant="ghost"
                       size="icon-sm"
                       data-testid="dialog-back"
+                      disabled={busy}
                       className="-ml-2 flex-none text-content-secondary"
                       onClick={onBack}
                     />
@@ -400,7 +401,12 @@ export function DialogShell({
           data-testid="dialog-body"
           className={cn(DIALOG_BODY_CLS, (footer != null || hint != null) && 'pb-2')}
         >
-          {children}
+          <fieldset
+            disabled={busy}
+            className="m-0 min-w-0 border-0 p-0 disabled:pointer-events-none disabled:opacity-60"
+          >
+            {children}
+          </fieldset>
         </div>
         {(footer != null || hint != null) && <DialogFootRow hint={hint}>{footer}</DialogFootRow>}
         {dismissible && (
