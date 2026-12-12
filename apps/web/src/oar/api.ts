@@ -5,6 +5,10 @@ import {
   oarSessionListResponseSchema,
   type StreamReadResponse,
   streamReadResponseSchema,
+  type TaskShipConflictReason,
+  type TaskShipResponse,
+  taskShipConflictReasonSchema,
+  taskShipResponseSchema,
 } from '@cairn/shared';
 import { fetchWithSession } from '../api/auth.js';
 
@@ -34,11 +38,14 @@ export interface SendOarWorkerInputResponse {
 
 export class OarApiError extends Error {
   readonly status: number;
+  /** The server's machine-readable `reason`, when its error body names one. */
+  readonly reason: string | null;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, reason: string | null = null) {
     super(message);
     this.name = 'OarApiError';
     this.status = status;
+    this.reason = reason;
   }
 }
 
@@ -53,6 +60,12 @@ function queryString(
   }
   const query = params.toString();
   return query === '' ? '' : `?${query}`;
+}
+
+function errorReasonOf(body: unknown): string | null {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return null;
+  const reason = (body as Record<string, unknown>).reason;
+  return typeof reason === 'string' && reason !== '' ? reason : null;
 }
 
 function errorMessageOf(body: unknown): string | null {
@@ -73,8 +86,11 @@ async function responseJson(
   const response = await fetcher(path, { cache: 'no-store', ...init });
   if (!response.ok) {
     let message: string | null = null;
+    let reason: string | null = null;
     try {
-      message = errorMessageOf(await response.json());
+      const body: unknown = await response.json();
+      message = errorMessageOf(body);
+      reason = errorReasonOf(body);
     } catch {
       message = null;
     }
@@ -82,7 +98,7 @@ async function responseJson(
       response.statusText.trim() === ''
         ? `OAR request failed with status ${response.status}`
         : response.statusText;
-    throw new OarApiError(response.status, message ?? fallback);
+    throw new OarApiError(response.status, message ?? fallback, reason);
   }
   return response.json();
 }
@@ -167,4 +183,25 @@ export async function stopOarWorker(
     throw new Error('Malformed OAR worker stop response');
   }
   return { aborted: record.aborted, status: record.status };
+}
+
+/** Why `POST /api/oar/sessions/:id/ship` refused (its 409 `reason`), or null for any other failure. */
+export function taskShipConflictOf(error: unknown): TaskShipConflictReason | null {
+  if (!(error instanceof OarApiError) || error.status !== 409) return null;
+  const parsed = taskShipConflictReasonSchema.safeParse(error.reason);
+  return parsed.success ? parsed.data : null;
+}
+
+/** Starts a finished task's ship turn (s133): its progress arrives as the task's `ship` on the team stream. */
+export async function shipOarSession(
+  sessionId: string,
+  fetcher: FetchWithSession = fetchWithSession,
+): Promise<TaskShipResponse> {
+  const path = `/api/oar/sessions/${encodeURIComponent(sessionId)}/ship`;
+  const body = await responseJson(path, fetcher, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+  });
+  return taskShipResponseSchema.parse(body);
 }

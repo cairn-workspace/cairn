@@ -38,6 +38,136 @@ export const streamFileRecordSchema = streamRecordSchema.extend({
 });
 export type StreamFileRecord = z.infer<typeof streamFileRecordSchema>;
 
+export const TASK_SHIP_STATES = ['shipping', 'shipped', 'failed'] as const;
+export const taskShipStateSchema = z.enum(TASK_SHIP_STATES);
+export type TaskShipState = z.infer<typeof taskShipStateSchema>;
+
+export const TASK_SHIP_CONFLICT_REASONS = [
+  'not-a-project-task',
+  'no-git-workspace',
+  'nothing-to-ship',
+  'already-shipping',
+  'session-running',
+] as const;
+export const taskShipConflictReasonSchema = z.enum(TASK_SHIP_CONFLICT_REASONS);
+export type TaskShipConflictReason = z.infer<typeof taskShipConflictReasonSchema>;
+
+export const taskShipSchema = z.object({
+  state: taskShipStateSchema,
+  target: z.string().min(1).max(256).optional(),
+  headSha: z
+    .string()
+    .regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/)
+    .optional(),
+  prUrl: z.string().min(1).max(2048).optional(),
+  reason: z.string().min(1).max(2000).optional(),
+  at: epochMs,
+});
+export type TaskShip = z.infer<typeof taskShipSchema>;
+
+export const taskShipResponseSchema = z.object({
+  shipId: z.string().min(1).max(128),
+});
+export type TaskShipResponse = z.infer<typeof taskShipResponseSchema>;
+
+export const gitReceiptReasonSchema = z.enum([
+  'no_changes',
+  'push_refused',
+  'repo_missing',
+  'commit_failed',
+  'receipt_failed',
+]);
+export type GitReceiptReason = z.infer<typeof gitReceiptReasonSchema>;
+
+/** Upper bound on `files` in one receipt; longer lists are cut and counted in `omittedFiles`. */
+export const GIT_RECEIPT_MAX_FILES = 10_000;
+
+export const gitReceiptSchema = z.object({
+  branch: z.string().min(1).max(256),
+  headSha: z
+    .string()
+    .regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/)
+    .nullable(),
+  ahead: z.number().int().min(0),
+  files: z.array(z.string().min(1)).max(GIT_RECEIPT_MAX_FILES),
+  /** Entries cut from `files` to stay within the bound; absent when nothing was cut. */
+  omittedFiles: z.number().int().min(1).optional(),
+  pushed: z.boolean(),
+  reason: gitReceiptReasonSchema.nullable(),
+  detail: z.string().max(2000).optional(),
+  ship: taskShipSchema.optional(),
+});
+export type GitReceipt = z.infer<typeof gitReceiptSchema>;
+
+export const GIT_RECEIPT_STREAM_TYPE = 'git_receipt';
+
+/** Machine-readable one-line receipt used in Coordinator wakes and stream detail text. */
+export function formatGitReceiptLine(receipt: GitReceipt): string {
+  const files = receipt.files.join(',');
+  const omitted = receipt.omittedFiles === undefined ? '' : ` omittedFiles=${receipt.omittedFiles}`;
+  const base = `Git receipt: branch=${receipt.branch} headSha=${receipt.headSha ?? 'none'} ahead=${receipt.ahead} files=${files}${omitted} pushed=${receipt.pushed}`;
+  return receipt.reason === null ? base : `${base} reason=${receipt.reason}`;
+}
+
+/** Payload shape intentionally uses the existing visible `tool` stream kind. */
+export function gitReceiptStreamPayload(receipt: GitReceipt): Record<string, unknown> {
+  const clean = gitReceiptSchema.parse(receipt);
+  const successful = gitReceiptDelivered(clean);
+  return {
+    type: GIT_RECEIPT_STREAM_TYPE,
+    name: 'git_receipt',
+    title: 'Git receipt',
+    stage: 'ended',
+    result: successful ? 'ok' : 'failed',
+    output: clean,
+    text: formatGitReceiptLine(clean),
+  };
+}
+
+export function gitReceiptOfStreamPayload(payload: unknown): GitReceipt | null {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return null;
+  const object = payload as { type?: unknown; output?: unknown; receipt?: unknown };
+  if (object.type !== GIT_RECEIPT_STREAM_TYPE) return null;
+  const direct = gitReceiptSchema.safeParse(object.output);
+  if (direct.success) return direct.data;
+  const nested = gitReceiptSchema.safeParse(object.receipt);
+  return nested.success ? nested.data : null;
+}
+
+/**
+ * True when everything the worker did is in the owner's repo, or there was nothing to deliver.
+ * A pushed receipt that still names a reason (failed auto-commit) left work behind.
+ */
+export function gitReceiptDelivered(receipt: GitReceipt): boolean {
+  return receipt.reason === 'no_changes' || (receipt.pushed && receipt.reason === null);
+}
+
+/** The receipt a given epoch recorded, or null when that epoch has none. */
+export function gitReceiptOfEpoch(
+  records: readonly Pick<StreamRecord, 'kind' | 'payload' | 'runEpoch'>[],
+  runEpoch: number,
+): GitReceipt | null {
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    const record = records[index];
+    if (record?.kind !== 'tool' || record.runEpoch !== runEpoch) continue;
+    const receipt = gitReceiptOfStreamPayload(record.payload);
+    if (receipt !== null) return receipt;
+  }
+  return null;
+}
+
+export function latestGitReceipt(
+  records: readonly Pick<StreamRecord, 'kind' | 'payload'>[],
+): GitReceipt | null {
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    const record = records[index];
+    if (record?.kind !== 'tool') continue;
+    const receipt = gitReceiptOfStreamPayload(record.payload);
+    if (receipt !== null) return receipt;
+  }
+  return null;
+}
+
 export const streamAppendRequestSchema = z.object({
   sessionId: recordId,
   runEpoch: z.number().int().positive(),
@@ -170,6 +300,7 @@ export const oarSessionSchema = z.object({
   createdAt: epochMs,
   updatedAt: epochMs,
   closedAt: epochMs.nullable(),
+  ship: taskShipSchema.nullable().optional(),
 });
 export type OarSession = z.infer<typeof oarSessionSchema>;
 

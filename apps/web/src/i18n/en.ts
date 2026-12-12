@@ -3258,4 +3258,29 @@ export const EN: Record<string, string> = {
   收起浏览器宽度: 'Narrow browser',
   切换执行机: 'Switch computer',
   '连接电脑或服务器…': 'Connect a computer or server…',
+  '这个任务不属于带仓库的项目，无法合并':
+    "This task isn't in a project with a repository, so it can't be merged",
+  '这个任务的 Git 工作区已不存在，无法合并':
+    "This task's Git workspace no longer exists, so it can't be merged",
+  暂无需要合并的改动: 'No changes to merge',
+  这个任务已在合并中: 'This task is already merging',
+  任务运行结束后才能合并: 'Merge is available once the task stops running',
+  '另有 {n} 个文件': '{n#1 more file|# more files}',
+  按项目的合并方式: "By the project's merge method",
+  '合并到 {target}': 'Merge into {target}',
+  '未能开始合并，请重试。': 'Could not start the merge. Try again.',
+  '{n} 个文件': '{n#1 file|# files}',
+  '{n} 个提交': '{n#1 commit|# commits}',
+  '已合并到 {target}': 'Merged into {target}',
+  已创建: 'Opened',
+  未能合并: 'Could not merge',
+  '未能合并到 {target}': 'Could not merge into {target}',
+  正在合并: 'Merging',
+  合并方式: 'Merge method',
+  '留空时按默认方式：提交改动，变基到最新的目标分支并解决冲突，重新运行相关测试，再合并进目标分支；目标分支拒绝推送时，推送任务分支并创建 PR，说明原因。':
+    'Empty uses the default: commit the changes, rebase onto the latest target branch and resolve conflicts, rerun the affected tests, then merge into the target branch; when the target branch refuses the push, push the task branch, open a PR and say why.',
+  '合并方式保存失败，请重试。': 'Could not save the merge method. Try again.',
+  '点击任务的「合并」时，这段文字原样发给该任务；留空时按默认方式合并。':
+    "When you click a task's Merge, this text is sent to that task as written; empty uses the default method.",
+  'PR 链接': 'PR link',
 };

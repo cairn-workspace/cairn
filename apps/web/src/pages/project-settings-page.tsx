@@ -29,6 +29,7 @@ import { MemoryPanel } from '../chief/memory-panel.js';
 import { EmptyState } from '../components/empty-state.js';
 import { FORM_CONTROL_CLS } from '../components/form-layout.js';
 import { ICON_BTN } from '../components/icon-tooltip.js';
+import { InfoTip } from '../components/info-tip.js';
 import { MachineIcon, machineDisplayName } from '../components/machine-label.js';
 import { NoticeBanner } from '../components/notice-banner.js';
 import {
@@ -103,11 +104,24 @@ function LocalProjectMachineRow({
   );
 }
 
-// A titled group, as Settings draws them: the group-title voice over its card.
-function Section({ title, children }: { title?: string; children: ReactNode }) {
+// A titled group, as Settings draws them: the group-title voice over its card; `info` is its InfoTip (T4).
+function Section({
+  title,
+  info,
+  children,
+}: {
+  title?: string;
+  info?: string;
+  children: ReactNode;
+}) {
   return (
     <section className="flex flex-col gap-2">
-      {title !== undefined && <h3 className={cn(SETTINGS_SECTION_TITLE_CLS, 'px-1')}>{title}</h3>}
+      {title !== undefined && (
+        <h3 className={cn(SETTINGS_SECTION_TITLE_CLS, 'flex items-center gap-1 px-1')}>
+          {title}
+          {info !== undefined && <InfoTip info={info} />}
+        </h3>
+      )}
       {children}
     </section>
   );
@@ -531,6 +545,20 @@ export function ProjectSettingsPage() {
               </SettingsRow>
             )}
           </SettingsCard>
+        </Section>
+      )}
+      {live && (wireProject?.repoKind === 'github' || wireProject?.repoKind === 'local') && (
+        <Section
+          title={t('合并方式')}
+          info={t('点击任务的「合并」时，这段文字原样发给该任务；留空时按默认方式合并。')}
+        >
+          <ProjectInstructionsField
+            key={`ship-${wireProject.id}`}
+            field="shipInstruction"
+            project={wireProject}
+            teamId={teamId}
+            testId="project-ship-instruction"
+          />
         </Section>
       )}
       <SettingsCard>

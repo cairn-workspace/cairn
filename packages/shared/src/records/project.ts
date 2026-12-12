@@ -277,6 +277,7 @@ export const projectRecordSchema = z.object({
   githubRepo: z.string().optional(),
   localPath: z.string().optional(),
   baseBranch: z.string().nullable().optional(),
+  shipInstruction: z.string().nullable().optional(),
   icon: projectIconSchema.nullable().optional(),
   color: projectColorSchema.nullable().optional(),
   archivedAt: epochMs.nullable().optional(),
@@ -341,6 +342,7 @@ export const patchProjectBodySchema = z
     evidenceStore: evidenceStoreSchema.optional(),
     description: z.string().max(PROJECT_GOAL_MAX).nullish(),
     instructions: workerBriefTextSchema.nullish(),
+    shipInstruction: workerBriefTextSchema.nullish(),
     modelOverrides: z
       .object({
         coordinator: projectModelChoiceSchema.nullable().optional(),

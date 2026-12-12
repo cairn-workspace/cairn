@@ -10140,6 +10140,55 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
               "minimum": -9007199254740991,
               "type": "integer",
             },
+            "ship": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "at": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer",
+                    },
+                    "headSha": {
+                      "pattern": "^[0-9a-f]{40}(?:[0-9a-f]{24})?$",
+                      "type": "string",
+                    },
+                    "prUrl": {
+                      "maxLength": 2048,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "reason": {
+                      "maxLength": 2000,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "state": {
+                      "enum": [
+                        "shipping",
+                        "shipped",
+                        "failed",
+                      ],
+                      "type": "string",
+                    },
+                    "target": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "state",
+                    "at",
+                  ],
+                  "type": "object",
+                },
+                {
+                  "type": "null",
+                },
+              ],
+            },
             "sourceBuildId": {
               "type": [
                 "string",
@@ -15566,6 +15615,12 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > pro
     "repoName": {
       "type": "string",
     },
+    "shipInstruction": {
+      "type": [
+        "string",
+        "null",
+      ],
+    },
     "teamId": {
       "type": "string",
     },
@@ -17235,6 +17290,55 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
       "maximum": 9007199254740991,
       "minimum": -9007199254740991,
       "type": "integer",
+    },
+    "ship": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer",
+            },
+            "headSha": {
+              "pattern": "^[0-9a-f]{40}(?:[0-9a-f]{24})?$",
+              "type": "string",
+            },
+            "prUrl": {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string",
+            },
+            "reason": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string",
+            },
+            "state": {
+              "enum": [
+                "shipping",
+                "shipped",
+                "failed",
+              ],
+              "type": "string",
+            },
+            "target": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string",
+            },
+          },
+          "required": [
+            "state",
+            "at",
+          ],
+          "type": "object",
+        },
+        {
+          "type": "null",
+        },
+      ],
     },
     "sourceBuildId": {
       "type": [

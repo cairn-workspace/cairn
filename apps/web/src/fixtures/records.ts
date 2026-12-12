@@ -35,6 +35,7 @@ import {
   type StepPromptOrigin,
   type StepQueueBlocked,
   type TaskRequest,
+  type TaskShip,
   type ThinkingLevel,
   type ThreadMessageContent,
   type ThreadReportContent,
@@ -112,6 +113,8 @@ export interface TodoRecord {
   previewUrl?: string;
   visibility?: 'private' | 'team';
   routeOverride?: RouteOverride | null;
+  /** How 「合并」 went for this task's changes (s133). */
+  ship?: TaskShip | null;
 }
 
 export interface UsageCostContent {

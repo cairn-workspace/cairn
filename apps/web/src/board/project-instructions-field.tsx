@@ -12,6 +12,13 @@ const FIELDS = {
     placeholder: '例如：仓库内容用英文；改动后运行 pnpm lint；不要 force push。',
     failed: '项目说明保存失败，请重试。',
   },
+  shipInstruction: {
+    max: PROJECT_INSTRUCTIONS_MAX,
+    label: '合并方式',
+    placeholder:
+      '留空时按默认方式：提交改动，变基到最新的目标分支并解决冲突，重新运行相关测试，再合并进目标分支；目标分支拒绝推送时，推送任务分支并创建 PR，说明原因。',
+    failed: '合并方式保存失败，请重试。',
+  },
   description: {
     max: PROJECT_GOAL_MAX,
     label: '想做什么',
@@ -27,7 +34,7 @@ export function ProjectInstructionsField({
   field = 'instructions',
   textareaClassName = 'min-h-28 w-full',
 }: {
-  project: Pick<ProjectRecord, 'id' | 'instructions' | 'description'>;
+  project: Pick<ProjectRecord, 'id' | 'instructions' | 'description' | 'shipInstruction'>;
   teamId: string | undefined;
   testId?: string;
   field?: keyof typeof FIELDS;

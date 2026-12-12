@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { gitReceiptOfStreamPayload, type StreamRecord } from '@cairn/shared';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import type { ModelControl } from '../api/conversation-model.js';
 import {
   ChiefConversation,
@@ -52,8 +53,11 @@ export function workerChiefStream(
           return [{ kind: 'user', id: item.id, text: item.markdown || item.text, createdAt }];
         case 'assistant':
           return [{ kind: 'robot', id: item.id, markdown: item.markdown, seconds: '', createdAt }];
-        case 'thinking':
         case 'tool':
+          // The git receipt is the task's changes, shown above its composer with 「合并」, not a step.
+          if (gitReceiptOfStreamPayload(item.payload) !== null) return [];
+          return [{ kind: 'step', id: item.id, step: item, createdAt }];
+        case 'thinking':
         case 'question':
         case 'approval':
           return [{ kind: 'step', id: item.id, step: item, createdAt }];
@@ -153,6 +157,10 @@ export interface WorkerConversationProps extends OarWorkerStreamDependencies {
   onStreamStatus?: ((status: OarStreamBadgeStatus | null) => void) | undefined;
   /** The task's model picker (its override); null where the conversation belongs to no task. */
   model?: ModelControl | null | undefined;
+  /** What sits above the composer for this task's changes (`TaskShipBar`), from the stream it reads. */
+  changes?:
+    | ((stream: { records: readonly StreamRecord[]; running: boolean }) => ReactNode)
+    | undefined;
 }
 
 /** A task's conversation: the Coordinator's own conversation component at the `steps` disclosure. */
@@ -164,6 +172,7 @@ export function WorkerConversation({
   onTerminalStatus,
   onStreamStatus,
   model = null,
+  changes,
   createController,
   createClientMessageId,
 }: WorkerConversationProps) {
@@ -189,6 +198,7 @@ export function WorkerConversation({
       stream={stream}
       model={model}
       rateLimited={rateLimited || terminal === 'rate_limited'}
+      changes={changes?.({ records: state.records, running: badge === 'running' })}
     />
   );
 }
@@ -199,12 +209,14 @@ export function WorkerConversationView({
   stream: { state, sendInput, loadOlder },
   model = null,
   rateLimited = false,
+  changes = null,
 }: {
   sessionId: string;
   draftScope: string;
   stream: OarWorkerStreamControllerHandle;
   model?: ModelControl | null;
   rateLimited?: boolean;
+  changes?: ReactNode;
 }) {
   const { t } = useI18n();
   const mentionGroups = useMentionGroups();
@@ -362,9 +374,10 @@ export function WorkerConversationView({
         placeholder={placeholder}
         steeringPlaceholder={placeholder}
         notice={
-          notices.length > 0 ? (
+          notices.length > 0 || changes != null ? (
             <div data-testid="oar-worker-notices" className={COMPOSER_NOTICE_WRAP_CLS}>
               {notices}
+              {changes}
             </div>
           ) : undefined
         }

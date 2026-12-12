@@ -1,4 +1,5 @@
 import { act, cloneElement, createElement, type ReactElement, useState } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
@@ -131,11 +132,14 @@ function fakeController(options: OarWorkerStreamControllerOptions): OarWorkerStr
 }
 
 function providers(children: unknown): unknown {
-  return createElement(I18nProvider, {
-    initialLocale: 'zh',
-    children: createElement(MemoryRouter, {
-      initialEntries: ['/app'],
-      children: createElement(TooltipProvider, { children: children as never }),
+  return createElement(QueryClientProvider, {
+    client: new QueryClient(),
+    children: createElement(I18nProvider, {
+      initialLocale: 'zh',
+      children: createElement(MemoryRouter, {
+        initialEntries: ['/app'],
+        children: createElement(TooltipProvider, { children: children as never }),
+      }),
     }),
   });
 }

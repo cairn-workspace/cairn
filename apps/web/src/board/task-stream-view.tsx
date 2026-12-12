@@ -1,6 +1,8 @@
 import { ArrowLeft } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useTaskModelControl } from '../api/conversation-model.js';
+import { useProjects } from '../api/hooks.js';
+import { useLiveData } from '../api/provider.js';
 import { useComposerModel } from '../chief/composer-model-chip.js';
 import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip, PANE_ICON_BTN, TOOLBAR_GLYPH_OPEN } from '../components/icon-tooltip.js';
@@ -17,6 +19,7 @@ import { WorkerConversation } from '../oar/worker-conversation.js';
 import { PHASE_UI } from '../phase.js';
 import { RunTraceLink } from '../runs/run-trace-link.js';
 import { DrawerHead } from './drawer-head.js';
+import { TaskShipBar, taskShipView } from './task-ship.js';
 import { useNarrow } from './use-narrow.js';
 
 interface StreamDependencies extends OarWorkerStreamDependencies {
@@ -75,6 +78,10 @@ export function TaskStreamView({
   // The 详情 link opens the one global RunTrace dialog on this OAR session,
   // exactly as the Coordinator's run links do.
   const traceId = sessionId ?? todo.id;
+  const { live, teamId } = useLiveData();
+  const project = useProjects(teamId, live, { includeArchived: true }).data?.find(
+    (row) => row.id === todo.projectId,
+  );
   useKeyCommand('task.back', () => onBack());
   return (
     <div
@@ -140,6 +147,19 @@ export function TaskStreamView({
             draftScope={`todo:${todo.id}`}
             onStreamStatus={setStreamStatus}
             model={model}
+            changes={({ records, running }) => {
+              const view = taskShipView({ sessionId, ship: todo.ship, project, records });
+              return (
+                view !== null && (
+                  <TaskShipBar
+                    sessionId={sessionId}
+                    view={view}
+                    running={running}
+                    shipAt={todo.ship?.at ?? null}
+                  />
+                )
+              );
+            }}
             {...(capabilities !== undefined ? { capabilities } : {})}
             {...(createController !== undefined ? { createController } : {})}
             {...(createClientMessageId !== undefined ? { createClientMessageId } : {})}
