@@ -107,6 +107,7 @@ export function BulkSecretDialog({
       title={t('批量添加密钥和环境变量')}
       subtitle={t('粘贴 NAME=VALUE，每行一条。')}
       open={open}
+      busy={busy}
       onClose={close}
       size="s"
       footer={

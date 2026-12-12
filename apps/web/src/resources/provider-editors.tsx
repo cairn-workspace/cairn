@@ -572,6 +572,7 @@ export function ProviderMoreActionsMenu({
           title={t('更换凭据')}
           size="s"
           open={replacing}
+          busy={saving}
           onClose={closeReplace}
           footer={
             <DialogFootRow>

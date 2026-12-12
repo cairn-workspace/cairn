@@ -123,7 +123,7 @@ function isRequest(message: IncomingMessage): boolean {
 export function acpChildEnv(
   extra: Readonly<Record<string, string>> | undefined,
 ): NodeJS.ProcessEnv {
-  return { ...process.env, ...extra };
+  return { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0', ...extra };
 }
 
 export class AcpProcess {

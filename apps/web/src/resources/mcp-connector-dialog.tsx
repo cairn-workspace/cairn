@@ -976,6 +976,7 @@ export function McpSignInDialog({
     <DialogShell
       title={t('前往 {host} 登录', { host: signIn.host })}
       size={relay !== undefined ? 'm' : 's'}
+      busy={submitting}
       onClose={onClose}
       footer={
         relay !== undefined ? (
