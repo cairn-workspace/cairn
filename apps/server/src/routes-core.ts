@@ -47,6 +47,7 @@ import {
 } from './lib/token-auth.js';
 import { t } from './lib/ui.js';
 import { jsonBody, requireTeam, SESSION_COOKIE, zodJson, zodQuery } from './routes-helpers.js';
+import { noteAutomaticAccountSwitchingChanged } from './services/automatic-account-switch.js';
 import { readTeamRoutingSettings } from './services/bootstrap.js';
 import {
   AUTH_COOKIE,
@@ -463,7 +464,12 @@ export function createCoreRoutes(ctx: AppContext) {
     })
     .patch('/api/teams/:id', async (c) => {
       const id = requireTeam(ctx, c.req.param('id'));
-      const raw = (await jsonBody(c)) as { accountSwitchRunningSessions?: unknown } | undefined;
+      const raw = (await jsonBody(c)) as
+        | {
+            accountSwitchRunningSessions?: unknown;
+            automaticAccountSwitching?: unknown;
+          }
+        | undefined;
       if (raw?.accountSwitchRunningSessions !== undefined) {
         const policy = raw.accountSwitchRunningSessions;
         if (policy !== 'ask' && policy !== 'restart' && policy !== 'keep') {
@@ -474,6 +480,17 @@ export function createCoreRoutes(ctx: AppContext) {
           .set({ accountSwitchRunningSessions: policy })
           .where(eq(team.id, id))
           .run();
+      }
+      if (raw?.automaticAccountSwitching !== undefined) {
+        if (typeof raw.automaticAccountSwitching !== 'boolean') {
+          throw new HttpError(400, 'automaticAccountSwitching must be a boolean');
+        }
+        ctx.db
+          .update(team)
+          .set({ automaticAccountSwitching: raw.automaticAccountSwitching })
+          .where(eq(team.id, id))
+          .run();
+        noteAutomaticAccountSwitchingChanged(id, raw.automaticAccountSwitching);
       }
       const updated = ctx.db.select().from(team).where(eq(team.id, id)).get();
       if (!updated) throw new HttpError(404, `team ${id} not found`);

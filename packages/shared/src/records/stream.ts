@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { epochMs, recordId } from './common.js';
+import { oarSessionAccountSchema } from './runner-accounts.js';
 
 export const STREAM_RECORD_FORMAT_VERSION = 1;
 export const DEFAULT_CHECKPOINT_EVERY_RECORDS = 1000;
@@ -324,6 +325,7 @@ export const harnessRuntimeSchema = z.enum([
   'codex',
   'antigravity',
   'devin',
+  'opencode',
   'pi',
   'acp',
 ]);
@@ -336,6 +338,7 @@ export const oarSessionSchema = z.object({
   runtime: harnessRuntimeSchema,
   runtimeSessionId: z.string().min(1).nullable(),
   machineId: recordId.nullable(),
+  account: oarSessionAccountSchema.nullable().optional(),
   parentChiefThreadId: z.string().min(1).nullable().optional(),
   status: oarSessionStatusSchema,
   runEpoch: z.number().int().positive(),
@@ -388,6 +391,7 @@ export type StreamCreateSessionResponse = z.infer<typeof streamCreateSessionResp
 
 export const oarWorkerDispatchRequestSchema = z.object({
   machineId: recordId.optional(),
+  runtime: harnessRuntimeSchema.optional(),
   prompt: z.string().min(1).max(100_000),
   clientMessageId: z.string().min(1).max(200).optional(),
 });

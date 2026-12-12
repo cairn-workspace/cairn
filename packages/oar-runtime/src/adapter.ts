@@ -42,6 +42,7 @@ import {
   type DeliverOptions,
   devinRuntime,
   type InstallationSnapshot,
+  opencodeRuntime,
   type RawEvent,
   type Runtime,
   type SessionOptions,
@@ -365,6 +366,8 @@ export function createOarRuntimeClientFor(
       return wrapOarRuntime(codexRuntime, runtime);
     case 'devin':
       return wrapOarRuntime(devinRuntime, runtime);
+    case 'opencode':
+      return wrapOarRuntime(opencodeRuntime, runtime);
     case 'pi':
       return wrapOarRuntime(opts?.piRuntime ?? resolveDefaultPiRuntime(), runtime);
     case 'acp':
@@ -1063,14 +1066,18 @@ export async function runOarWorkerSession(
       ? (binding?.unackedBuffer ?? unackedBufferFor?.(input.sessionId) ?? [])
       : (binding?.unackedBuffer ?? []);
 
-    const canDirectResumeDisposed =
+    const isNewEpochAfterDisposed =
       persistedState !== undefined &&
-      persistedState.nativeSessionId !== '' &&
-      reopenSession !== undefined &&
       (persistedState.phase === 'disposed' || persistedState.cleanupPending === true) &&
       initialEpoch > persistedState.runEpoch;
 
+    const canDirectResumeDisposed =
+      isNewEpochAfterDisposed &&
+      persistedState.nativeSessionId !== '' &&
+      reopenSession !== undefined;
+
     let directResumed = false;
+    let coldFallbackForNewEpoch = false;
     if (canDirectResumeDisposed) {
       try {
         openedSession = await reopenSession(persistedState.nativeSessionId, {
@@ -1082,15 +1089,19 @@ export async function runOarWorkerSession(
         resumedSession = openedSession;
         directResumed = true;
       } catch {
-        // Native transcript may be missing/corrupt; fall back to a cold open.
+        // Native transcript may be missing/corrupt (e.g. switched account dir); fall back to a cold open.
         openedSession = await openOarRuntimeSession(client, installation, sessionOptions, (parts) =>
           openDropParts.push(...parts),
         );
+        coldFallbackForNewEpoch = true;
       }
     } else {
       openedSession = await openOarRuntimeSession(client, installation, sessionOptions, (parts) =>
         openDropParts.push(...parts),
       );
+      if (isNewEpochAfterDisposed && reopenSession === undefined) {
+        coldFallbackForNewEpoch = true;
+      }
     }
 
     lifecycle = createOarWorkerLifecycle(openedSession, {
@@ -1100,6 +1111,7 @@ export async function runOarWorkerSession(
         if (transition.to === 'disposed') resolveWarmExpired();
       },
       ...(persistedState !== undefined ? { persistedState } : {}),
+      ...(coldFallbackForNewEpoch ? { initialNativeSessionId: openedSession.id } : {}),
       ...(restoredUnacked.length > 0 ? { unackedBuffer: restoredUnacked } : {}),
       ...(persistUnacked !== undefined
         ? { persistUnacked: (records) => persistUnacked(input.sessionId, records) }
@@ -1131,13 +1143,14 @@ export async function runOarWorkerSession(
       lifecycle.reuse();
     } else if (lifecycle.phase === 'disposed') {
       // Restart re-entry resumes the persisted native session at the dispatched epoch.
-      // When we direct-resumed above, pass the already-opened handle so lifecycle.resume()
-      // does not reopen a second time.
-      const resumeHandle = directResumed
-        ? oarWorkerSessionHandle(openedSession)
-        : lifecycle.nativeSessionId === openedSession.id
+      // When we direct-resumed or cold-opened a new-epoch fallback above, pass the already-opened
+      // handle so lifecycle.resume() adopts it without reopening a second time.
+      const resumeHandle =
+        directResumed || coldFallbackForNewEpoch
           ? oarWorkerSessionHandle(openedSession)
-          : undefined;
+          : lifecycle.nativeSessionId === openedSession.id
+            ? oarWorkerSessionHandle(openedSession)
+            : undefined;
       await lifecycle.resume(resumeHandle);
       currentSession = resumedSession ?? (resumeHandle !== undefined ? openedSession : undefined);
       if (currentSession === undefined) {
@@ -1154,13 +1167,13 @@ export async function runOarWorkerSession(
     const session = currentSession;
     options.control?.attach(session);
     runtimeSessionId = session.id;
-    const pendingReplay = lifecycle!.unackedBuffer
-      .filter((record) => record.runEpoch === lifecycle!.runEpoch)
+    const pendingReplay = lifecycle?.unackedBuffer
+      .filter((record) => record.runEpoch === lifecycle?.runEpoch)
       .map(({ oarSeq, at, kind, payload }) => ({ oarSeq, at, kind, payload }));
     pump = new OarStreamRecordPump({
       sessionId: input.sessionId,
-      runEpoch: lifecycle!.runEpoch,
-      initialOarSeq: lifecycle!.snapshot().nextOarSeq,
+      runEpoch: lifecycle?.runEpoch,
+      initialOarSeq: lifecycle?.snapshot().nextOarSeq,
       ...(pendingReplay.length > 0 ? { initialPending: pendingReplay } : {}),
       append: (appendInput) =>
         options.append(appendInput).then((response) => {

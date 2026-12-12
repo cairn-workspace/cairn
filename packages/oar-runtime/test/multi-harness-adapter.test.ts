@@ -162,8 +162,15 @@ function makeAdapterCallbacks() {
 }
 
 describe('multi-harness OAR adapter', () => {
-  test('createOarRuntimeClientFor supports all 5 OAR runtimes and rejects acp', async () => {
-    const runtimes: HarnessRuntime[] = ['antigravity', 'claude', 'codex', 'devin', 'pi'];
+  test('createOarRuntimeClientFor supports all 6 OAR runtimes and rejects acp', async () => {
+    const runtimes: HarnessRuntime[] = [
+      'antigravity',
+      'claude',
+      'codex',
+      'devin',
+      'opencode',
+      'pi',
+    ];
     for (const runtime of runtimes) {
       const client = createOarRuntimeClientFor(runtime);
       expect(typeof client.probeInstallation).toBe('function');
@@ -191,7 +198,7 @@ describe('multi-harness OAR adapter', () => {
     expect(opened).toBe(fakeSession);
     expect(openedWith).toEqual([{ cwd: '/tmp/pi', model: 'pi-1' }]);
 
-    expect(() => createOarRuntimeClientFor('acp')).toThrow(/acp.*not supported/i);
+    expect(() => createOarRuntimeClientFor('acp')).toThrow(/opts\.acpClient/i);
   });
 
   test('forwards model onto SessionOptions when provided and omits it when absent', () => {
@@ -220,6 +227,7 @@ describe('multi-harness OAR adapter', () => {
       'codex',
       'antigravity',
       'devin',
+      'opencode',
       'pi',
     ]);
 
@@ -229,6 +237,7 @@ describe('multi-harness OAR adapter', () => {
       'claude',
       'codex',
       'devin',
+      'opencode',
       'pi',
     ];
 

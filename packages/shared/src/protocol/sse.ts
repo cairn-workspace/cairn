@@ -5,6 +5,7 @@ import { recordId } from '../records/common.js';
 import { accountVendorSchema } from '../records/machine-capabilities.js';
 import { transcriptRowSchema } from '../records/message.js';
 import { notificationRecordSchema } from '../records/notification.js';
+import { accountSwitchReasonSchema, accountSwitchStateSchema } from '../records/runner-accounts.js';
 import { stepActivitySchema, stepJournalRowSchema } from '../records/step.js';
 import { todoRecordSchema } from '../records/todo.js';
 
@@ -189,6 +190,19 @@ export const accountLoginEventSchema = accountLoginPayloadSchema.extend({
 });
 export type AccountLoginEvent = z.infer<typeof accountLoginEventSchema>;
 
+export const accountSwitchEventSchema = z.object({
+  type: z.literal('account_switch'),
+  machineId: z.string().min(1).max(128),
+  vendor: accountVendorSchema,
+  fromAccountId: z.string().min(1).max(64),
+  toAccountId: z.string().min(1).max(64).optional(),
+  state: accountSwitchStateSchema,
+  automatic: z.boolean(),
+  sessionIds: z.array(z.string().min(1).max(128)).max(500).optional(),
+  reason: accountSwitchReasonSchema.optional(),
+});
+export type AccountSwitchEvent = z.infer<typeof accountSwitchEventSchema>;
+
 export const teamStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ping') }),
   machinePresenceEventSchema,
@@ -199,6 +213,7 @@ export const teamStreamEventSchema = z.discriminatedUnion('type', [
   computerStateEventSchema,
   chiefUpdatedEventSchema,
   accountLoginEventSchema,
+  accountSwitchEventSchema,
   streamHelloEventSchema,
   conversationEnvelopeEventSchema,
 ]);

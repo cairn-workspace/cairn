@@ -9,6 +9,7 @@ export {
   devinRuntime,
   type InstallationSnapshot,
   type McpServer,
+  opencodeRuntime,
   type RawEvent,
   type Runtime,
   type Session,

@@ -36,6 +36,11 @@ import { jsonBody, svcOf } from './routes-helpers.js';
 import { proposalCardId } from './services/action-proposals.js';
 import { attachOarWorkerFile } from './services/agent-attachments.js';
 import { normalizeAttachmentIdRef } from './services/attachment-authorization.js';
+import {
+  noteConfirmedQuotaLimitOnAppend,
+  settleAutomaticAccountSwitchOnTurnEnd,
+  withOarSessionAccount,
+} from './services/automatic-account-switch.js';
 import { settleAutomationRun } from './services/automation-pipeline.js';
 import { readQuestion } from './services/chief-question-store.js';
 import { openClaudeSubscription } from './services/claude-subscriptions.js';
@@ -604,44 +609,55 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         if (record.kind === 'error' && isPlainObject(record.payload)) {
           const payload = redactSecrets(record.payload).value as Record<string, unknown>;
           if (isQuotaOrRateLimitError(payload)) {
-            const resetsAt = quotaResetsAtOf(payload);
-            try {
-              const applied = applyOarQuotaWait(oarControlPlaneDepsOf(ctx), {
-                sessionId,
-                teamId: row.teamId,
-                ...(resetsAt !== null ? { resetsAt } : {}),
-                block: {
-                  kind: 'quota',
-                  providerId:
-                    typeof payload.providerId === 'string' ? payload.providerId : row.runtime,
-                  ...(typeof payload.label === 'string' ? { label: payload.label } : {}),
-                  reason: String(payload.reason ?? payload.failure ?? 'rate limited').slice(0, 500),
-                  ...(typeof payload.retryAfterMs === 'number'
-                    ? { retryAfterMs: payload.retryAfterMs }
-                    : {}),
-                },
-              });
-              // Park on quota immediately. A parked worker may be handed off, stopped, or
-              // resumed without ever reporting a terminal `/status` failed, so recording here
-              // is the only point that reliably latches usage_limit. recordFailure is idempotent.
-              if (applied !== null) {
-                const evidence = providerFailureEvidenceOf(payload);
-                recordWorkerFailure(
-                  ctx,
-                  row,
-                  evidence.failure === 'auth' ? evidence : { ...evidence, failure: 'quota' },
+            const autoQueued = noteConfirmedQuotaLimitOnAppend(ctx, {
+              row,
+              runEpoch: record.runEpoch,
+              store: oarStreamStoreOf(ctx),
+              payload,
+            });
+            if (!autoQueued.handledByAutomaticSwitch) {
+              const resetsAt = quotaResetsAtOf(payload);
+              try {
+                const applied = applyOarQuotaWait(oarControlPlaneDepsOf(ctx), {
+                  sessionId,
+                  teamId: row.teamId,
+                  ...(resetsAt !== null ? { resetsAt } : {}),
+                  block: {
+                    kind: 'quota',
+                    providerId:
+                      typeof payload.providerId === 'string' ? payload.providerId : row.runtime,
+                    ...(typeof payload.label === 'string' ? { label: payload.label } : {}),
+                    reason: String(payload.reason ?? payload.failure ?? 'rate limited').slice(
+                      0,
+                      500,
+                    ),
+                    ...(typeof payload.retryAfterMs === 'number'
+                      ? { retryAfterMs: payload.retryAfterMs }
+                      : {}),
+                  },
+                });
+                // Park on quota immediately. A parked worker may be handed off, stopped, or
+                // resumed without ever reporting a terminal `/status` failed, so recording here
+                // is the only point that reliably latches usage_limit. recordFailure is idempotent.
+                if (applied !== null) {
+                  const evidence = providerFailureEvidenceOf(payload);
+                  recordWorkerFailure(
+                    ctx,
+                    row,
+                    evidence.failure === 'auth' ? evidence : { ...evidence, failure: 'quota' },
+                  );
+                }
+              } catch (error) {
+                ctx.logger?.warn(
+                  {
+                    component: 'oar-control-plane',
+                    event: 'quota_wait_failed',
+                    err: error,
+                    sessionId,
+                  },
+                  'OAR quota wait failed after append committed',
                 );
               }
-            } catch (error) {
-              ctx.logger?.warn(
-                {
-                  component: 'oar-control-plane',
-                  event: 'quota_wait_failed',
-                  err: error,
-                  sessionId,
-                },
-                'OAR quota wait failed after append committed',
-              );
             }
           }
         }
@@ -846,8 +862,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       assertTurnClaim: () => {
         const fresh = sessionRow(ctx, bound.id);
         if (
-          !fresh ||
-          fresh.kind !== 'worker' ||
+          fresh?.kind !== 'worker' ||
           fresh.teamId !== runner.teamId ||
           fresh.machineId !== runner.id
         ) {
@@ -1206,7 +1221,35 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
           'OAR follow-up drain after stop failed',
         );
       }
-      return c.json(streamCreateSessionResponseSchema.parse({ session: stopped }));
+      return c.json(
+        streamCreateSessionResponseSchema.parse({
+          session: withOarSessionAccount(oarStreamStoreOf(ctx), stopped),
+        }),
+      );
+    }
+    const autoSwitched = await settleAutomaticAccountSwitchOnTurnEnd(ctx, {
+      row,
+      runEpoch: body.runEpoch,
+      reportedStatus: body.status,
+      ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
+      store: oarStreamStoreOf(ctx),
+      dispatchDeps: oarWorkerDispatchOf(ctx),
+      quotaDeps: oarControlPlaneDepsOf(ctx),
+      recordFailure: (targetRow, payload) => {
+        const evidence = providerFailureEvidenceOf(payload);
+        recordWorkerFailure(
+          ctx,
+          targetRow,
+          evidence.failure === 'auth' ? evidence : { ...evidence, failure: 'quota' },
+        );
+      },
+    });
+    if (autoSwitched !== null) {
+      return c.json(
+        streamCreateSessionResponseSchema.parse({
+          session: withOarSessionAccount(oarStreamStoreOf(ctx), autoSwitched.session),
+        }),
+      );
     }
     const updated = await oarStreamStoreOf(ctx).updateSessionStatus({
       sessionId,
@@ -1392,7 +1435,11 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       }
     }
     const finalSession = sessionRow(ctx, sessionId) ?? updated;
-    return c.json(streamCreateSessionResponseSchema.parse({ session: finalSession }));
+    return c.json(
+      streamCreateSessionResponseSchema.parse({
+        session: withOarSessionAccount(oarStreamStoreOf(ctx), finalSession),
+      }),
+    );
   });
 }
 
@@ -1451,12 +1498,15 @@ export function createOarStreamRoutes(ctx: AppContext) {
     .get('/api/oar/sessions', async (c) => {
       reconcileOpeningWorkerSessions(oarWorkerDispatchOf(ctx), { teamId: ctx.team.id });
       const query = parseWith(oarSessionListQuerySchema, c.req.query(), 'query');
-      const sessions = await oarStreamStoreOf(ctx).listSessions({
-        teamId: ctx.team.id,
-        ...(query.kind !== undefined ? { kind: query.kind } : {}),
-        ...(query.status !== undefined ? { status: query.status } : {}),
-        limit: query.limit,
-      });
+      const store = oarStreamStoreOf(ctx);
+      const sessions = (
+        await store.listSessions({
+          teamId: ctx.team.id,
+          ...(query.kind !== undefined ? { kind: query.kind } : {}),
+          ...(query.status !== undefined ? { status: query.status } : {}),
+          limit: query.limit,
+        })
+      ).map((s) => withOarSessionAccount(store, s));
       return c.json(oarSessionListResponseSchema.parse({ sessions }));
     })
 
@@ -1563,7 +1613,11 @@ export function createOarStreamRoutes(ctx: AppContext) {
       reconcileOpeningWorkerSessions(oarWorkerDispatchOf(ctx), { teamId: ctx.team.id });
       const row = sessionRow(ctx, sessionId);
       if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
-      return c.json(streamCreateSessionResponseSchema.parse({ session: row }));
+      return c.json(
+        streamCreateSessionResponseSchema.parse({
+          session: withOarSessionAccount(oarStreamStoreOf(ctx), row),
+        }),
+      );
     })
 
     .get('/api/oar/sessions/:id/records', async (c) => {

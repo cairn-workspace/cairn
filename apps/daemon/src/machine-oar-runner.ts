@@ -1195,6 +1195,8 @@ export async function connectOarMachineRunner(
         accounts.patchAccount(event.vendor, event.accountId, {
           ...(event.label !== undefined ? { label: event.label } : {}),
           ...(event.paused !== undefined ? { paused: event.paused } : {}),
+          ...(event.limitedUntil !== undefined ? { limitedUntil: event.limitedUntil } : {}),
+          ...(event.cooldownUntil !== undefined ? { cooldownUntil: event.cooldownUntil } : {}),
         });
       } catch (error) {
         options.logger.machine(`account patch failed: ${messageOf(error)}`);

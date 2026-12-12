@@ -12,6 +12,7 @@ import { machine, session, team, todo } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { oarWorkerDispatchOf } from '../routes-oar-streams.js';
+import { noteManualAccountSelection } from './automatic-account-switch.js';
 import { buildOarWorkerEvent } from './oar-worker-dispatch.js';
 
 export interface RunningVendorSession {
@@ -22,8 +23,8 @@ export interface RunningVendorSession {
   readonly reason?: string;
 }
 
-type SessionRuntime = typeof session.$inferSelect['runtime'];
-type SessionStatus = typeof session.$inferSelect['status'];
+type SessionRuntime = (typeof session.$inferSelect)['runtime'];
+type SessionStatus = (typeof session.$inferSelect)['status'];
 const ACTIVE_WORKER_STATUSES: readonly SessionStatus[] = ['opening', 'active', 'warm_idle'];
 
 export function parseAccountVendor(raw: string): AccountVendor {
@@ -110,6 +111,7 @@ export function setMachineVendorActiveAccount(
   if (!sent) {
     throw new HttpError(409, 'Runner is offline.');
   }
+  noteManualAccountSelection(input.teamId, row.id, input.vendor);
 
   updateStoredAccounts(ctx, row, (caps) => {
     const existingVendor = caps.accounts?.[input.vendor];
@@ -153,7 +155,12 @@ export function setMachineVendorActiveAccount(
 
 export function moveMachineVendorSessions(
   ctx: AppContext,
-  input: { teamId: string; machineId: string; vendor: AccountVendor; sessionIds: readonly string[] },
+  input: {
+    teamId: string;
+    machineId: string;
+    vendor: AccountVendor;
+    sessionIds: readonly string[];
+  },
 ): { ok: true; moved: string[]; skipped: string[] } {
   const row = requireActiveMachine(ctx, input.teamId, input.machineId);
   if (!ctx.machineHub.isConnected(row.id)) {
@@ -177,10 +184,7 @@ export function moveMachineVendorSessions(
         ),
       )
       .get();
-    if (
-      !s ||
-      !(ACTIVE_WORKER_STATUSES as readonly string[]).includes(s.status)
-    ) {
+    if (!s || !(ACTIVE_WORKER_STATUSES as readonly string[]).includes(s.status)) {
       skipped.push(sessionId);
       continue;
     }
@@ -202,6 +206,8 @@ export function moveMachineVendorSessions(
 
     const nextEpoch = s.runEpoch + 1;
     const priorMeta = dispatchDeps.store.readSessionMetadata(s.id);
+    const activeAccountId = parseStoredCapabilities(row.capabilities)?.accounts?.[input.vendor]
+      ?.activeAccountId;
     const linkedTodo = ctx.db
       .select({ projectId: todo.projectId })
       .from(todo)
@@ -216,8 +222,16 @@ export function moveMachineVendorSessions(
       clientMessageId: newRecordId(),
       projectId,
       ...(typeof priorMeta?.model === 'string' ? { model: priorMeta.model } : {}),
-      // Omit accountId so the runner resolves the newly active account for this vendor.
+      ...(activeAccountId !== undefined ? { accountId: activeAccountId } : {}),
     });
+    if (priorMeta?.prompt !== undefined) {
+      const latestMeta = dispatchDeps.store.readSessionMetadata(s.id) ?? {};
+      dispatchDeps.store.writeSessionMetadata(s.id, {
+        ...latestMeta,
+        prompt: priorMeta.prompt,
+        ...(activeAccountId !== undefined ? { accountId: activeAccountId } : {}),
+      });
+    }
     if (!ctx.machineHub.sendToMachine(row.id, event)) {
       skipped.push(sessionId);
       continue;
@@ -286,7 +300,12 @@ export function patchMachineVendorAccount(
 
 export function reorderMachineVendorAccounts(
   ctx: AppContext,
-  input: { teamId: string; machineId: string; vendor: AccountVendor; accountIds: readonly string[] },
+  input: {
+    teamId: string;
+    machineId: string;
+    vendor: AccountVendor;
+    accountIds: readonly string[];
+  },
 ): { ok: true } {
   const row = requireActiveMachine(ctx, input.teamId, input.machineId);
   const sent = ctx.machineHub.sendToMachine(row.id, {
@@ -337,6 +356,7 @@ export function deleteMachineVendorAccount(
     accountId: input.accountId,
   });
   if (!sent) throw new HttpError(409, 'Runner is offline.');
+  noteManualAccountSelection(input.teamId, row.id, input.vendor);
 
   updateStoredAccounts(ctx, row, (caps) => {
     const existingVendor = caps.accounts?.[input.vendor];

@@ -43,6 +43,14 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       isolatesConfigDir: false,
       supportsModelSelection: true,
     }),
+    opencode: Object.freeze({
+      id: 'opencode',
+      label: 'OpenCode',
+      cliCommand: 'opencode',
+      executionEnvironment: 'host-local',
+      isolatesConfigDir: false,
+      supportsModelSelection: true,
+    }),
     pi: Object.freeze({
       id: 'pi',
       label: 'Pi',
@@ -66,6 +74,7 @@ export const OAR_MANAGED_HARNESSES: readonly OarHarnessDescriptor[] = Object.fre
   OAR_HARNESS_CATALOG.codex,
   OAR_HARNESS_CATALOG.antigravity,
   OAR_HARNESS_CATALOG.devin,
+  OAR_HARNESS_CATALOG.opencode,
   OAR_HARNESS_CATALOG.pi,
 ]);
 

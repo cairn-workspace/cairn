@@ -44,6 +44,7 @@ export function harnessRuntimeForProvider(
   agentProvider: string | null | undefined,
 ): HarnessRuntime {
   if (agentProvider === 'codex') return 'codex';
+  if (agentProvider === 'opencode' || agentProvider === 'opencode-go') return 'opencode';
   const runtime = stepRuntimeFor(agentProvider);
   return runtime === 'claude-code' ? 'claude' : runtime;
 }

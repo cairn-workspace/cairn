@@ -14,6 +14,7 @@ export const teamRecordSchema = z.object({
   avatarStyle: z.string().nullable(),
   defaultMachineId: recordId.nullable().optional(),
   accountSwitchRunningSessions: accountSwitchRunningSessionsSchema.optional(),
+  automaticAccountSwitching: z.boolean().optional(),
 });
 export type TeamRecord = z.infer<typeof teamRecordSchema>;
 

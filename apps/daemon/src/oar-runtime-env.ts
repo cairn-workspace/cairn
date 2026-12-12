@@ -162,6 +162,14 @@ export function createRuntimeEnvResolver(
           env[key] = '';
         }
       }
+      if (input.runtime === 'opencode') {
+        if (input.dispatchedEnv?.OPENCODE_AUTH_CONTENT === undefined) {
+          env.OPENCODE_AUTH_CONTENT = '';
+        }
+        const noProxy = mergeNoProxy(input.dispatchedEnv?.NO_PROXY ?? process.env.NO_PROXY);
+        env.NO_PROXY = noProxy;
+        env.no_proxy = noProxy;
+      }
       if (options.accounts !== undefined && isRunnerAccountVendor(input.runtime)) {
         const resolved = options.accounts.resolveLaunchEnv(input.runtime, input.accountId);
         Object.assign(env, resolved.env);

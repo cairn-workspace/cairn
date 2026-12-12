@@ -198,6 +198,7 @@ const teamRecordColumns = {
   avatarStyle: team.avatarStyle,
   defaultMachineId: team.defaultMachineId,
   accountSwitchRunningSessions: team.accountSwitchRunningSessions,
+  automaticAccountSwitching: team.automaticAccountSwitching,
 };
 
 export function toUserRecord(row: {
@@ -230,5 +231,6 @@ export function toTeamRecord(
     avatarStyle: row.avatarStyle,
     defaultMachineId: row.defaultMachineId,
     accountSwitchRunningSessions: switchPolicy,
+    automaticAccountSwitching: row.automaticAccountSwitching === true,
   };
 }

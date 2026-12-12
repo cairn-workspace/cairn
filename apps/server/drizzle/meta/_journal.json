@@ -2262,6 +2262,13 @@
       "when": 1797062300000,
       "tag": "0330_team_account_switch_running_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 331,
+      "version": "6",
+      "when": 1797066600000,
+      "tag": "0331_team_automatic_account_switching",
+      "breakpoints": true
     }
   ]
 }

@@ -705,6 +705,8 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     accountId: z.string().min(1).max(64),
     label: z.string().min(1).max(120).optional(),
     paused: z.boolean().optional(),
+    limitedUntil: z.number().int().nonnegative().nullable().optional(),
+    cooldownUntil: z.number().int().nonnegative().nullable().optional(),
   }),
   z.object({
     type: z.literal('machine.account.order'),

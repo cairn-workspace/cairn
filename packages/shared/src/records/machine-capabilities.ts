@@ -2,6 +2,7 @@ import semver from 'semver';
 import { z } from 'zod';
 import { THINKING_LEVELS, thinkingLevelSchema } from '../thinking-levels.js';
 import { reportedModelSchema, runtimeUpdateStatusSchema } from './model-source.js';
+import { ACCOUNT_VENDORS, type AccountVendor, accountVendorSchema } from './runner-accounts.js';
 import { harnessCapabilityMatrixSchema } from './stream.js';
 
 export const machineHardwareSchema = z.object({
@@ -336,17 +337,7 @@ export const machineToolSchema = z.strictObject({
 });
 export type MachineTool = z.infer<typeof machineToolSchema>;
 
-export const ACCOUNT_VENDORS = [
-  'claude',
-  'codex',
-  'devin',
-  'opencode',
-  'antigravity',
-  'xai',
-  'copilot',
-] as const;
-export type AccountVendor = (typeof ACCOUNT_VENDORS)[number];
-export const accountVendorSchema = z.enum(ACCOUNT_VENDORS);
+export { ACCOUNT_VENDORS, type AccountVendor, accountVendorSchema };
 
 export const ACCOUNT_STATES = ['signed-in', 'signed-out', 'expired', 'limited', 'unknown'] as const;
 export type AccountState = (typeof ACCOUNT_STATES)[number];

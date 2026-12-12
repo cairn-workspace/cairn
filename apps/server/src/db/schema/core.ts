@@ -44,6 +44,7 @@ export const team = sqliteTable('team', {
   defaultMachineId: text('defaultMachineId'),
   providerOrder: json<string[]>('providerOrder'),
   accountSwitchRunningSessions: text('accountSwitchRunningSessions').notNull().default('ask'),
+  automaticAccountSwitching: bool('automaticAccountSwitching').notNull().default(false),
 });
 
 export const project = sqliteTable('project', {

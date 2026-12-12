@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import {
+  type AccountVendor,
   capabilityMissingLabels,
   type GitIdentity,
   type HarnessRuntime,
@@ -18,7 +19,6 @@ import {
   PROVIDER_OAUTH_PRESET_IDS,
   projectMergeConfigSchema,
   type RequiredCapabilities,
-  type AccountVendor,
   RUNNER_OUT_OF_WINDOW,
   runnerOutOfWindow,
   runnerProtocolOf,
@@ -408,6 +408,7 @@ function accountVendorForRuntime(runtime: HarnessRuntime): AccountVendor | null 
     runtime === 'claude' ||
     runtime === 'codex' ||
     runtime === 'devin' ||
+    runtime === 'opencode' ||
     runtime === 'antigravity'
   ) {
     return runtime;
@@ -417,7 +418,11 @@ function accountVendorForRuntime(runtime: HarnessRuntime): AccountVendor | null 
 
 type RunnerAccountEligibility =
   | { readonly kind: 'eligible' }
-  | { readonly kind: 'limited'; readonly vendor: AccountVendor; readonly limitedUntil: number | null }
+  | {
+      readonly kind: 'limited';
+      readonly vendor: AccountVendor;
+      readonly limitedUntil: number | null;
+    }
   | { readonly kind: 'not_signed_in'; readonly vendor: AccountVendor };
 
 function runnerAccountEligibility(
@@ -506,7 +511,13 @@ function runnerReportsRuntime(runner: FullMachineRow, runtime: HarnessRuntime): 
   if (runtime === 'claude') return runner.claudeCodeReport?.installed === true;
   if (runtime === 'devin') return runner.capabilities?.devin?.installed === true;
   if (runtime === 'antigravity') return runner.capabilities?.antigravity?.installed === true;
-  if (runtime === 'codex') return runner.capabilities?.codexLogin?.state === 'ok';
+  if (runtime === 'codex') {
+    return (
+      runner.capabilities?.codexLogin?.state === 'ok' ||
+      runner.capabilities?.accounts?.codex !== undefined
+    );
+  }
+  if (runtime === 'opencode') return runner.capabilities?.accounts?.opencode !== undefined;
   if (runtime === 'acp') {
     return runner.capabilities?.acp?.agents.some((a) => a.status === 'available') === true;
   }
@@ -1201,12 +1212,15 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         explicitRuntime: body.runtime,
         overrideModel: body.routeOverrideModel ?? null,
       });
-      const { runner, workspaceOverride, rateLimited } = await resolveLocalProjectDispatchTarget(deps, {
-        projectId,
-        requestedMachineId: body.machineId,
-        runtime: route.runtime,
-        requiredCapabilities: body.requiredCapabilities,
-      });
+      const { runner, workspaceOverride, rateLimited } = await resolveLocalProjectDispatchTarget(
+        deps,
+        {
+          projectId,
+          requestedMachineId: body.machineId,
+          runtime: route.runtime,
+          requiredCapabilities: body.requiredCapabilities,
+        },
+      );
       const created = await deps.store.createSessionIfAbsent({
         teamId: deps.teamId,
         kind: 'worker',
@@ -1231,6 +1245,12 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
       } catch {
         // Attachment grants are best-effort; dispatch must not fail on grant scan.
       }
+      const runtimeVendor = accountVendorForRuntime(row.runtime);
+      const runnerActiveAccountId =
+        runtimeVendor !== null
+          ? runner?.capabilities?.accounts?.[runtimeVendor]?.activeAccountId
+          : undefined;
+      const effectiveAccountId = route.accountId ?? runnerActiveAccountId;
       const event = buildOarWorkerEvent(deps, {
         sessionId: row.id,
         runtime: row.runtime,
@@ -1240,7 +1260,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         projectId,
         ...(workspaceOverride !== undefined ? { workspaceOverride } : {}),
         model: route.model,
-        accountId: route.accountId,
+        accountId: effectiveAccountId,
       });
       if (rateLimited !== undefined) {
         if (deps.applyQuotaWait !== undefined) {
@@ -1250,7 +1270,10 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
             vendor: rateLimited.vendor,
             limitedUntil: rateLimited.limitedUntil,
           });
-          const refreshed = sessionRow(deps.db, row.id) ?? { ...row, status: 'rate_limited' as const };
+          const refreshed = sessionRow(deps.db, row.id) ?? {
+            ...row,
+            status: 'rate_limited' as const,
+          };
           return { row: refreshed, created: true };
         }
         const parked = await deps.store.updateSessionStatus({
@@ -1277,12 +1300,20 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
   if (row.machineId === null && row.status !== 'parked_offline' && row.status !== 'rate_limited') {
     throw new Error(`OAR worker session ${row.id} has no runner`);
   }
+  const dispatchedVendor = accountVendorForRuntime(row.runtime);
+  const dispatchedAccountId =
+    dispatchedVendor !== null
+      ? deps.store.readSessionMetadata(row.id)?.accountId?.trim()
+      : undefined;
   return oarWorkerDispatchResponseSchema.parse({
     requestId: body.clientMessageId ?? row.id,
     workerSessionId: row.id,
     machineId: row.machineId,
     status: row.status,
-    session: row,
+    session:
+      dispatchedVendor !== null && dispatchedAccountId
+        ? { ...row, account: { vendor: dispatchedVendor, accountId: dispatchedAccountId } }
+        : row,
   });
 }
 

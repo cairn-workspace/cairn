@@ -1,6 +1,18 @@
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import {
   type AvailableInstallation,
   antigravityRuntime,
@@ -23,7 +35,7 @@ import {
   SYSTEM_ACCOUNT_ID,
   SYSTEM_ACCOUNT_LABEL,
 } from '@cairn/shared';
-import { type SessionlessRuntime } from './sessionless.js';
+import type { SessionlessRuntime } from './sessionless.js';
 
 export type RunnerAccountRuntime = SessionlessRuntime & Partial<Pick<Runtime, 'login'>>;
 
@@ -162,11 +174,194 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: 
   }
 }
 
+function linkSharedHistorySubdir(sharedRoot: string, accountDir: string, subdir: string): void {
+  ensureDir0700(sharedRoot);
+  const linkPath = join(accountDir, subdir);
+  try {
+    if (lstatSync(linkPath)) return;
+  } catch {
+    // linkPath does not exist yet; link it to the shared history folder.
+  }
+  try {
+    symlinkSync(sharedRoot, linkPath, 'dir');
+  } catch {
+    // Best-effort on filesystems without directory symlinks.
+  }
+}
+
+function probeOpenCodeLocalAuth(
+  probeEnv: Readonly<Record<string, string>>,
+  nowMs: number,
+): {
+  kind: 'logged_in' | 'logged_out';
+  account?: { email?: string; displayName?: string; plan?: string; expiresAt?: string };
+} {
+  const dataHome =
+    typeof probeEnv.XDG_DATA_HOME === 'string' && probeEnv.XDG_DATA_HOME.trim() !== ''
+      ? probeEnv.XDG_DATA_HOME.trim()
+      : join(homedir(), '.local', 'share');
+  const opencodeDir = join(dataHome, 'opencode');
+
+  // 1. Check OpenCode v2.4+ SQLite store (`opencode.db`: `credential` and `account` tables).
+  const dbPath = join(opencodeDir, 'opencode.db');
+  if (existsSync(dbPath)) {
+    let db: DatabaseSync | undefined;
+    try {
+      db = new DatabaseSync(dbPath, { open: true, readOnly: true });
+      const tables = new Set(
+        (
+          db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{
+            name?: string;
+          }>
+        )
+          .map((row) => row.name)
+          .filter((name): name is string => typeof name === 'string'),
+      );
+      if (tables.has('credential')) {
+        const rows = db
+          .prepare('SELECT integration_id, label, value, active FROM credential WHERE active = 1')
+          .all() as Array<{
+          integration_id?: string;
+          label?: string;
+          value?: string;
+          active?: number;
+        }>;
+        for (const row of rows) {
+          let parsed: Record<string, unknown> = {};
+          if (typeof row.value === 'string') {
+            try {
+              const raw = JSON.parse(row.value);
+              if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+                parsed = raw as Record<string, unknown>;
+              }
+            } catch {
+              // Non-JSON value; presence of active row still counts as credentialed.
+            }
+          }
+          const expires =
+            typeof parsed.expires === 'number' && Number.isFinite(parsed.expires)
+              ? parsed.expires
+              : undefined;
+          const hasRefresh = typeof parsed.refresh === 'string' && parsed.refresh.trim() !== '';
+          const expiresIso =
+            expires !== undefined && expires > 0 && !hasRefresh && expires <= nowMs
+              ? new Date(expires).toISOString()
+              : undefined;
+          const email =
+            typeof parsed.email === 'string' && parsed.email.trim() !== ''
+              ? parsed.email.trim()
+              : undefined;
+          const displayName =
+            typeof row.label === 'string' && row.label.trim() !== ''
+              ? row.label.trim()
+              : typeof row.integration_id === 'string'
+                ? row.integration_id
+                : undefined;
+          return {
+            kind: 'logged_in',
+            account: {
+              ...(email !== undefined ? { email } : {}),
+              ...(displayName !== undefined ? { displayName } : {}),
+              ...(expiresIso !== undefined ? { expiresAt: expiresIso } : {}),
+            },
+          };
+        }
+      }
+      if (tables.has('account')) {
+        const acctRows = db
+          .prepare('SELECT email, access_token, refresh_token, token_expiry FROM account')
+          .all() as Array<{
+          email?: string;
+          access_token?: string;
+          refresh_token?: string;
+          token_expiry?: number;
+        }>;
+        for (const acct of acctRows) {
+          if (
+            (typeof acct.access_token === 'string' && acct.access_token.trim() !== '') ||
+            (typeof acct.refresh_token === 'string' && acct.refresh_token.trim() !== '')
+          ) {
+            const hasRefresh =
+              typeof acct.refresh_token === 'string' && acct.refresh_token.trim() !== '';
+            const expiresIso =
+              typeof acct.token_expiry === 'number' &&
+              acct.token_expiry > 0 &&
+              !hasRefresh &&
+              acct.token_expiry <= nowMs
+                ? new Date(acct.token_expiry).toISOString()
+                : undefined;
+            return {
+              kind: 'logged_in',
+              account: {
+                ...(typeof acct.email === 'string' && acct.email.trim() !== ''
+                  ? { email: acct.email.trim() }
+                  : {}),
+                ...(expiresIso !== undefined ? { expiresAt: expiresIso } : {}),
+              },
+            };
+          }
+        }
+      }
+    } catch {
+      // Fall through to auth.json check if SQLite database is locked or uninitialized.
+    } finally {
+      try {
+        db?.close();
+      } catch {}
+    }
+  }
+
+  // 2. Check OpenCode `auth.json` credential store (`<XDG_DATA_HOME>/opencode/auth.json`).
+  const authPath = join(opencodeDir, 'auth.json');
+  if (existsSync(authPath)) {
+    try {
+      const parsed = JSON.parse(readFileSync(authPath, 'utf8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        for (const [providerId, rawEntry] of Object.entries(parsed as Record<string, unknown>)) {
+          if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) continue;
+          const entry = rawEntry as Record<string, unknown>;
+          const hasToken =
+            (typeof entry.access === 'string' && entry.access.trim() !== '') ||
+            (typeof entry.key === 'string' && entry.key.trim() !== '') ||
+            (typeof entry.token === 'string' && entry.token.trim() !== '') ||
+            (typeof entry.refresh === 'string' && entry.refresh.trim() !== '');
+          if (!hasToken) continue;
+          const expires =
+            typeof entry.expires === 'number' && Number.isFinite(entry.expires)
+              ? entry.expires
+              : undefined;
+          const hasRefresh = typeof entry.refresh === 'string' && entry.refresh.trim() !== '';
+          const expiresIso =
+            expires !== undefined && expires > 0 && !hasRefresh && expires <= nowMs
+              ? new Date(expires).toISOString()
+              : undefined;
+          return {
+            kind: 'logged_in',
+            account: {
+              ...(typeof entry.email === 'string' && entry.email.trim() !== ''
+                ? { email: entry.email.trim() }
+                : { displayName: providerId }),
+              ...(expiresIso !== undefined ? { expiresAt: expiresIso } : {}),
+            },
+          };
+        }
+      }
+    } catch {
+      // Malformed auth.json treated as logged out.
+    }
+  }
+
+  return { kind: 'logged_out' };
+}
 export function isRunnerAccountVendor(vendor: string): vendor is RunnerAccountVendor {
   return (RUNNER_ACCOUNT_VENDORS as readonly string[]).includes(vendor);
 }
 
-export function accountDirFor(home: string, vendor: RunnerAccountVendor, accountId: string): string {
+export function accountDirFor(
+  home: string,
+  vendor: RunnerAccountVendor,
+  accountId: string,
+): string {
   return join(home, 'accounts', vendor, accountId);
 }
 
@@ -184,8 +379,18 @@ export function accountEnvFor(
   ensureDir0700(dir);
   switch (vendor) {
     case 'claude':
+      linkSharedHistorySubdir(
+        join(home, 'accounts', 'claude', '_shared', 'projects'),
+        dir,
+        'projects',
+      );
       return { CLAUDE_CONFIG_DIR: dir };
     case 'codex':
+      linkSharedHistorySubdir(
+        join(home, 'accounts', 'codex', '_shared', 'sessions'),
+        dir,
+        'sessions',
+      );
       return { CODEX_HOME: dir };
     case 'devin':
     case 'opencode': {
@@ -330,7 +535,10 @@ export class RunnerAccountsManager {
     const cur = this.vendors[vendor];
     if (cur.accounts[accountId] === undefined) {
       // Allow activating an existing directory on disk (e.g. pre-populated account dir).
-      if (accountId !== SYSTEM_ACCOUNT_ID && existsSync(accountDirFor(this.home, vendor, accountId))) {
+      if (
+        accountId !== SYSTEM_ACCOUNT_ID &&
+        existsSync(accountDirFor(this.home, vendor, accountId))
+      ) {
         this.ensureAccount(vendor, accountId);
       } else {
         return false;
@@ -347,7 +555,12 @@ export class RunnerAccountsManager {
   patchAccount(
     vendor: RunnerAccountVendor,
     accountId: string,
-    patch: { label?: string; paused?: boolean; limitedUntil?: number | null; cooldownUntil?: number | null },
+    patch: {
+      label?: string;
+      paused?: boolean;
+      limitedUntil?: number | null;
+      cooldownUntil?: number | null;
+    },
   ): StoredAccountMeta {
     const cur = this.vendors[vendor];
     const existing = cur.accounts[accountId];
@@ -357,7 +570,9 @@ export class RunnerAccountsManager {
     const next: StoredAccountMeta = {
       id: existing.id,
       label:
-        patch.label !== undefined && patch.label.trim() !== '' ? patch.label.trim() : existing.label,
+        patch.label !== undefined && patch.label.trim() !== ''
+          ? patch.label.trim()
+          : existing.label,
       paused: patch.paused !== undefined ? patch.paused : existing.paused,
       ...(patch.limitedUntil === null
         ? {}
@@ -411,8 +626,7 @@ export class RunnerAccountsManager {
     if (cur.accounts[accountId] === undefined) return false;
     const { [accountId]: _removed, ...restAccounts } = cur.accounts;
     const nextOrder = cur.order.filter((id) => id !== accountId);
-    const nextActive =
-      cur.activeAccountId === accountId ? SYSTEM_ACCOUNT_ID : cur.activeAccountId;
+    const nextActive = cur.activeAccountId === accountId ? SYSTEM_ACCOUNT_ID : cur.activeAccountId;
     this.vendors[vendor] = {
       activeAccountId: nextActive,
       order: nextOrder,
@@ -479,7 +693,9 @@ export class RunnerAccountsManager {
             this.probeTimeoutMs,
             null,
           )
-        : Promise.resolve(null);
+        : instAvailable && vendor === 'opencode'
+          ? Promise.resolve(probeOpenCodeLocalAuth(probeEnv, this.now()))
+          : Promise.resolve(null);
 
     const usagePromise =
       instAvailable && typeof runtime.accountUsage === 'function'
@@ -742,11 +958,10 @@ export class RunnerAccountsManager {
     };
 
     try {
-      const result: LoginResult = await runtime.login(
-        inst as AvailableInstallation,
-        interaction,
-        { env: loginEnv, openBrowser: false },
-      );
+      const result: LoginResult = await runtime.login(inst as AvailableInstallation, interaction, {
+        env: loginEnv,
+        openBrowser: false,
+      });
       if (result.kind === 'logged_in') {
         const resolvedLabel = label?.trim() || result.account?.email?.trim();
         if (isFresh) {
