@@ -40,13 +40,13 @@ describe('brand assets match scripts/brand/generate-logo.mjs', () => {
   });
 
   it('the macOS icns holds every slot exported from the app icon', () => {
-    const slots = decodeIcns(readFileSync(resolve(ROOT, 'apps/desktop/assets/AppIcon.icns')));
+    const slots = decodeIcns(readFileSync(resolve(ROOT, 'apps/tauri/src-tauri/icons/icon.icns')));
     expect(slots.map(([type]) => type)).toEqual(ICNS_SLOTS.map(([type]) => type));
     slots.forEach(([, png], i) => {
       const { width, height } = decodePng(png);
       expect([width, height]).toEqual([ICNS_SLOTS[i]?.[1], ICNS_SLOTS[i]?.[1]]);
     });
-    const { width } = decodePng(readFileSync(resolve(ROOT, 'apps/desktop/assets/AppIcon-1024.png')));
+    const { width } = decodePng(readFileSync(resolve(ROOT, 'apps/tauri/src-tauri/icons/icon.png')));
     expect(width).toBe(1024);
   });
 

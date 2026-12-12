@@ -41,7 +41,7 @@ export function writeRunnerManifest(outDir: string, version: string, keys: reado
   return manifest;
 }
 
-/** Cross-packs every platform on this machine with the desktop app's own stage-runner (--ignore-scripts). */
+/** Cross-packs every platform on this machine with scripts/ops/stage-runner.mjs (--ignore-scripts). */
 export function buildRunnerPackages(input: { repoRoot: string; outDir: string; version: string }) {
   const { repoRoot, outDir, version } = input;
   mkdirSync(outDir, { recursive: true });
@@ -55,7 +55,7 @@ export function buildRunnerPackages(input: { repoRoot: string; outDir: string; v
   const keys: string[] = [];
   for (const { os, arch } of RUNNER_PACKAGE_PLATFORMS) {
     const key = `${os}-${arch}`;
-    execFileSync('node', ['apps/desktop/scripts/stage-runner.mjs'], {
+    execFileSync('node', ['scripts/ops/stage-runner.mjs'], {
       cwd: repoRoot,
       env: { ...env, PLATFORM: os, ARCH: arch },
       stdio: 'inherit',
@@ -67,7 +67,7 @@ export function buildRunnerPackages(input: { repoRoot: string; outDir: string; v
         '--owner=0',
         '--group=0',
         '-C',
-        join(repoRoot, 'apps/desktop/runner'),
+        join(repoRoot, 'apps/daemon/.staged-runner'),
         '-czf',
         join(outDir, runnerArchiveName(version, key)),
         '.',

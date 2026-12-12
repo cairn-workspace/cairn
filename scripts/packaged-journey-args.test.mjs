@@ -4,7 +4,7 @@ import { parsePackagedJourneyArgs } from './packaged-journey.mjs';
 
 test('copyServerLogs keeps the packaged server log with the failure evidence', async () => {
   const { copyServerLogs } = await import('./packaged-journey.mjs');
-  const { makeTestTempDir, releaseTestTempDir } = await import('../../../scripts/test-tmpdir.mjs');
+  const { makeTestTempDir, releaseTestTempDir } = await import('./test-tmpdir.mjs');
   const { mkdirSync, writeFileSync, readFileSync, existsSync } = await import('node:fs');
   const { join } = await import('node:path');
   const scratch = makeTestTempDir('packaged-journey-logs-');
@@ -64,7 +64,7 @@ test('parsePackagedJourneyArgs rejects missing appPath or unknown mode', () => {
 
 test('packagedAppVersion reads the version the packaged app announces, so the remote host matches it', async () => {
   const { packagedAppVersion } = await import('./packaged-journey.mjs');
-  const { makeTestTempDir, releaseTestTempDir } = await import('../../../scripts/test-tmpdir.mjs');
+  const { makeTestTempDir, releaseTestTempDir } = await import('./test-tmpdir.mjs');
   const { mkdirSync, writeFileSync } = await import('node:fs');
   const { join } = await import('node:path');
   const scratch = makeTestTempDir('packaged-journey-version-');

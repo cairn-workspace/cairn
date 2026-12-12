@@ -46,20 +46,6 @@
       ],
       "vitest": false
     },
-    "apps/desktop": {
-      "entry": [
-        "src/main.ts!",
-        "src/credential-login-worker.ts!",
-        "src/background-updater.ts!",
-        "src/preload.ts!",
-        "scripts/**/*.mjs!",
-        "!scripts/**/*.test.mjs"
-      ],
-      "project": [
-        "src/**/*.{ts,mts}!"
-      ],
-      "vitest": false
-    },
     "apps/tauri": {
       "entry": [
         "scripts/**/*.mjs!",

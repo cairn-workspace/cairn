@@ -56,14 +56,7 @@ function fixture(t) {
     releaseTestTempDir(root);
   });
   mkdirSync(join(root, 'scripts'));
-  for (const dir of [
-    'apps/server',
-    'apps/web',
-    'apps/daemon',
-    'apps/desktop',
-    'integration',
-    'eval',
-  ])
+  for (const dir of ['apps/server', 'apps/web', 'apps/daemon', 'integration', 'eval'])
     mkdirSync(join(root, dir), { recursive: true });
   for (const name of [
     'heavy-slots.mjs',
@@ -268,7 +261,6 @@ for (const [dir, config] of [
   ['apps/server', 'vitest.config.ts'],
   ['apps/web', 'vitest.config.ts'],
   ['apps/daemon', 'vitest.config.ts'],
-  ['apps/desktop', 'vitest.config.ts'],
   ['integration', 'vitest.config.ts'],
   ['eval', 'vitest.config.ts'],
 ]) {
@@ -471,7 +463,6 @@ test('every vitest project config and the Playwright config invoke the local hea
   for (const file of [
     'vitest.config.ts',
     'apps/daemon/vitest.config.ts',
-    'apps/desktop/vitest.config.ts',
     'apps/server/vitest.config.ts',
     'apps/web/vitest.config.ts',
     'integration/vitest.config.ts',

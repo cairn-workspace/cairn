@@ -161,7 +161,7 @@ test('release-manifest --runner-only writes runner-latest.json with tag, sha, an
   execFileSync(
     process.execPath,
     [
-      resolve(repoRoot, 'apps/desktop/scripts/release-manifest.mjs'),
+      resolve(repoRoot, 'scripts/ops/release-manifest.mjs'),
       '0.1.1250',
       dir,
       '--runner-only',

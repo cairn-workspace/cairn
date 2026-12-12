@@ -99,6 +99,6 @@ Prefer newcomer calm when standards conflict:
 |---|---|---|
 | Vercel Web Interface Guidelines & Rauno `interfaces.rauno.me` | `foundation.md` (`C38`–`C42`, `C44`, `A7`, `T6`, `V31`) | `test/design-vocabulary-rules.test.ts`, `test/anti-slop-foundations.test.ts` |
 | W3C WCAG 2.2 AA (`target-size`, `focus`, dragging, `error`, `labels`) | `foundation.md` (`A3`, `A8`–`A10`), `settings.md` | `e2e/a11y-axe.spec.ts`, `e2e/providers-order.spec.ts`, `test/anti-slop-foundations.test.ts` |
-| Apple macOS HIG (window, menu, tray, notifications, offline) | `computers.md` (`V26`, `C45`) | `test/design-vocabulary-rules.test.ts`, `apps/desktop/scripts/app-menu.test.mjs` |
+| Apple macOS HIG (window, menu, tray, notifications, offline) | `computers.md` (`V26`, `C45`) | `test/design-vocabulary-rules.test.ts`, `apps/tauri/` |
 | W3C `clreq` & Chinese Copywriting Guidelines (`T1`, `T7`) | `foundation.md`, `apps/web/src/i18n/en.ts` | `test/design-vocabulary-rules.test.ts`, `test/anti-slop-foundations.test.ts` |
 | Emil Kowalski & Jakub Krehel craft skills | `motion.md` (`V24`), `apps/web/src/` | `test/anti-slop-foundations.test.ts` |

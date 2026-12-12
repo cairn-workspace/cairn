@@ -10,7 +10,7 @@ const SHIPPED_PATHS = [
   'apps/web',
   'apps/server',
   'apps/daemon',
-  'apps/desktop',
+  'apps/tauri',
   'apps/tsnet-sidecar',
   'packages/shared',
   'packages/oar-runtime',

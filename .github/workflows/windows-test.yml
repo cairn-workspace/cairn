@@ -4,14 +4,12 @@ on:
   pull_request:
     paths:
       - apps/daemon/**
-      - apps/desktop/**
       - packages/shared/**
       - .github/workflows/windows-test.yml
   push:
     branches: [main]
     paths:
       - apps/daemon/**
-      - apps/desktop/**
       - packages/shared/**
       - .github/workflows/windows-test.yml
   workflow_dispatch:
@@ -48,14 +46,3 @@ jobs:
       - name: Run Windows runner hook tests
         shell: pwsh
         run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/workspace-hooks.test.ts
-
-      - name: Run desktop tests on Windows
-        shell: pwsh
-        run: >
-          pnpm exec vitest run --project @cairn/desktop
-          --exclude '**/antigravity-auth.test.ts'
-          --exclude '**/background-update.test.ts'
-          --exclude '**/devin-auth.test.ts'
-          --exclude '**/host-restart.test.ts'
-          --exclude '**/local-provider-import.test.ts'
-          --exclude '**/update-relaunch.test.ts'

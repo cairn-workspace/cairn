@@ -187,7 +187,7 @@ Delete `<HcTerminalPane>` (`apps/web/src/board/hc-terminal-pane.tsx`), `apps/web
   - Rate-limited OAR sessions read `accountUsage()` reset timestamp where available (or turn error text on `devin`) -> enter `rate_limited` with countdown + one-click Wait-for-Reset or Switch-Profile/Runtime relay.
 - **Node 24 Baseline**: Align `package.json` `engines.node` to `>=24.0.0` across workspace packages (`.nvmrc` and CI workflows already run Node 24) and verify `better-sqlite3` / `sharp` native builds across `tw-dev` (Linux), `Mac mini` (macOS), and `MacBook` (macOS).
 
-### 6.2 Tauri 2 Desktop Shell (`Phase 5`, Replacing Electron `apps/desktop`)
+### 6.2 Tauri 2 Desktop Shell (`Phase 5`, Replacing Legacy Electron Shell)
 
 - **Dual Mode**:
   1. **Remote Thin Client (Default)**: Connects to `tw-dev` `cairn-server` over HTTPS/WS/Tailscale; embeds zero server/Node/SQLite processes; macOS idle RAM target **< 120 MB** (active WebView + tray + native notifications + global shortcuts + `tauri-plugin-updater`).
@@ -195,7 +195,7 @@ Delete `<HcTerminalPane>` (`apps/web/src/board/hc-terminal-pane.tsx`), `apps/web
 - **Mandatory Risk Gates Before Retiring Electron**:
   - Verify Linux Wayland WebKitGTK stability (explicitly handling `WEBKIT_DISABLE_DMABUF_RENDERER` if needed and measuring real PSS);
   - Verify `apps/web` Chromium CSS features (`field-sizing`, `@container`, `color-mix`, `popover`, Tailwind v4 `oklch`) render cleanly on WKWebView and WebKitGTK;
-  - Verify `better-sqlite3` (or `node:sqlite` migration) inside standalone local-mode sidecar before deleting `apps/desktop`.
+  - Verify `better-sqlite3` (or `node:sqlite` migration) inside standalone local-mode sidecar before retiring the Electron shell.
 
 ---
 
@@ -241,7 +241,7 @@ Delete `<HcTerminalPane>` (`apps/web/src/board/hc-terminal-pane.tsx`), `apps/web
   - `T4.3`: Implement IndexedDB query/checkpoint hydration + strict lazy chunking + `@tanstack/react-virtual` backward paging and pass full 8-hour live-in E2E.
 - **Phase 5 — Tauri 2 Desktop Shell & Electron Retirement**:
   - `T5.1`: Build Tauri 2 shell (`connect remote` + `local embedded` dual mode, tray, native notifications, global shortcut, auto-updater).
-  - `T5.2`: Pass macOS idle memory check, Linux Wayland WebKitGTK check, WKWebView CSS check, and 8-hour live-in verification; retire `apps/desktop` (Electron).
+  - `T5.2`: Pass macOS idle memory check, Linux Wayland WebKitGTK check, WKWebView CSS check, and 8-hour live-in verification; retire the legacy Electron desktop shell.
 
 ### Quantified Acceptance Gates (Gates 1–7)
 
@@ -369,7 +369,7 @@ Benchmarked systematically across **`stablyai/orca` (v1.4.300)** (Bot mode, Conn
 | Subsystem | Measured Cairn LOC | Benchmark Evidence (`stablyai/orca` & `0xfe-project/eta`) | Locked Cairn Action (2026-12-09) |
 |---|---|---|---|
 | **Static Model Catalog** (`provider-preset-data.ts`) | 14,977 (+ ~277 glue) | Eta uses `@earendil-works/pi-ai` built-in/dynamic registry; Orca queries native CLI model pickers. | **Replace** with `@earendil-works/pi-ai` (~120 LOC). |
-| **Desktop Shell & Updaters** (`apps/desktop` Electron + `update-*.ts` + Swift tray) | ~14,158 | Electron + 15 custom updater files is heavy; Tauri 2 official plugins hit `< 120 MB` idle RAM. | **Migrate** to **Tauri 2** + `tauri-plugin-updater` (~450 LOC). |
+| **Desktop Shell & Updaters** (legacy Electron shell + `update-*.ts` + Swift tray) | ~14,158 | Electron + 15 custom updater files is heavy; Tauri 2 official plugins hit `< 120 MB` idle RAM. | **Migrate** to **Tauri 2** + `tauri-plugin-updater` (~450 LOC). |
 | **Full-Desktop VNC/WebRTC Stack** (`computer/*`, `machine-computer*.ts`, `webrtc-*.ts`) | ~9,496 | Both Orca (`orca#19267`) and Eta have **0 LOC** of VNC/WebRTC remote desktop; web tasks use CDP browser + persistent profiles (`https://orca.dev/docs/browser/profiles`). | **DELETE OUTRIGHT** (drop `noVNC`, `rfb2`, `werift`); keep only CDP `Playwright`/`agent-browser` + 3A preview sandbox (~300 LOC). |
 | **External IM & Email Channels** (`services/im/*` 4,170 + `mail-*.ts` 1,339) | 5,509 | Orca supports Slack/GitHub/Linear/Webhook (`https://orca.dev/docs/bots/connectors`, Gmail draft-only); Eta core supports Telegram/Discord/WeChat official iLink (`eta#1156`, `#1168`); OpenClaw uses `@slack/bolt` Socket Mode (`https://docs.openclaw.ai/channels/slack/transports`); neither streams body tokens into IMs (`orca#59096`, `orca#45757`). | **Keep WeChat** (`im/wechat.ts` 738 LOC official iLink long-polling); **Keep Slack** via `@slack/bolt` Socket Mode (replace 898-LOC `im/slack.ts`); **DELETE `mail-*.ts`** (1,339 LOC; use external MCP on demand). Web/Desktop streams live tokens; IMs send status receipt + 1 final reply. |
 | **Skills & Silent Auto-Learning** (`skill-*.ts` 3,397, incl. `skill-learning.ts` 1,096) | 3,397 | Zero silent background `SKILL.md` rewriters in Orca, Eta, Claude Code, or Codex. Orca uses `.agents/skills` + SHA-256 tamper protection (`Left alone`, `https://orca.dev/docs/cli/skills`). Silent auto-generated skills degrade accuracy ~3% & raise cost +20–23% (ETH Zurich `https://arxiv.org/html/2602.11988v1`), invalidate Prompt Cache (`eta#1259`), and risk persistent poisoning (CSA `https://labs.cloudsecurityalliance.org/research/csa-research-note-skill-md-agent-context-poisoning-20260506/`). | **DELETE `skill-learning.ts`** (1,096 LOC); keep `.agents/skills` loader + shallow Git import + SHA-256 user-edit guard + foreground on-demand `skill-creator`. |
@@ -470,7 +470,7 @@ The background process running on `tw-dev` is **`rex` (`v1.0.1`, PID `3495132`, 
   1. **Slice W2-A (Delete 9,496-LOC VNC/WebRTC Full-Desktop Stack, Keep CDP Browser)**:
      - *Delete in `apps/daemon`*: `src/computer-skills.ts` and all 25 desktop/RFB/capture files in `src/computer/*` (`rfb-server.ts`, `rfb-refusal.ts`, `desktop-screen.ts`, `desktop-accessibility.ts`, `real-display.ts`, `real-screen.ts`, `capture-helper.ts`, `capture-protocol.ts`, `contained-spawn.ts`, `control-pty.ts`, `dispatch.ts`, `frame-poster.ts`, `host.ts`, `host-screen*.ts`, `input-fence.ts`, `own-browser.ts`, `presence.ts`, `provider.ts`, `screen-*.ts`, `staging.ts`, `user-idle.ts`, `view-input.ts`) + their `test/computer-*.test.ts` & `test/own-computer-daemon.test.ts`; **KEEP** `src/computer/agent-browser.ts` & `src/computer/agent-browser-stream.ts` (relocating to `src/browser/` cleanly).
      - *Delete in `apps/server`*: `routes-computers.ts`, `routes-computer-screen.ts`, `services/machine-computer.ts`, `services/machine-computer-presence.ts`, `services/webrtc-host.ts`, `services/webrtc-signal.ts`, `services/computer-access.ts`, `services/computer-activity.ts`, `services/computer-call-store.ts`, `services/computer-control.ts`, `services/computer-feed.ts`, `services/computer-handoff.ts`, `services/computer-screen.ts`, `services/computer-skills.ts`, `services/computer-steps.ts`, `services/computer-thread.ts`, `services/own-computer.ts` (+ associated `test/*computer*.test.ts`), while keeping lightweight CDP `agent-browser` wiring.
-     - *Delete in `apps/web` & `apps/desktop`*: `computer-screen.tsx`/noVNC viewer components, `apps/desktop/src/own-computer.ts`, `apps/desktop/native/capture/measure/novnc-measure.mts`, and remove `@novnc/novnc`, `rfb2`, `werift` from `package.json`.
+     - *Delete in `apps/web` & legacy Electron shell*: `computer-screen.tsx`/noVNC viewer components, legacy `own-computer.ts` and `novnc-measure.mts`, and remove `@novnc/novnc`, `rfb2`, `werift` from `package.json`.
   2. **Slice W2-B (Channels & Resident Mail Pruning)**:
      - *Delete Mail Daemon (1,339 LOC)*: `apps/server/src/routes-mail.ts`, `services/mail-accounts.ts`, `services/mail-connector.ts`, `services/mail-imap.ts`, `services/mail-smtp.ts`, `services/mail.ts`, `test/mail-*.test.ts`, and Mail settings UI.
      - *Keep & Harden IMs*: Keep `services/im/wechat.ts` (738 LOC official Tencent iLink long-polling + persistent `context_token`); replace 898-LOC `services/im/slack.ts` with official `@slack/bolt` Socket Mode; enforce Owner allowlist / 8-char Pairing Code + 3-step non-streaming IM reply contract.

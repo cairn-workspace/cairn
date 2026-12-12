@@ -65,7 +65,7 @@ export function parsePackagedJourneyArgs(argv, cwd = process.cwd()) {
 }
 
 const REMOTE_PASSWORD = 'packaged-journey-password';
-const REPO_ROOT = resolve(import.meta.dirname, '..', '..', '..');
+const REPO_ROOT = resolve(import.meta.dirname, '..');
 
 function freePort() {
   return new Promise((resolvePort, reject) => {

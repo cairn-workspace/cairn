@@ -66,12 +66,12 @@ function web({ px, rendition, shape }) {
 
 const sizes = [...new Set(ICNS_SLOTS.map(([, px]) => px))];
 const mac = new Map(sizes.map((px) => [px, macos(px)]));
-writeFileSync(join(ROOT, 'apps/desktop/assets/AppIcon-1024.png'), mac.get(1024));
+writeFileSync(join(ROOT, 'apps/tauri/src-tauri/icons/icon.png'), mac.get(1024));
 writeFileSync(
-  join(ROOT, 'apps/desktop/assets/AppIcon.icns'),
+  join(ROOT, 'apps/tauri/src-tauri/icons/icon.icns'),
   encodeIcns(ICNS_SLOTS.map(([type, px]) => [type, mac.get(px)])),
 );
 for (const icon of WEB_ICONS) writeFileSync(join(ROOT, icon.path), web(icon));
 console.log(
-  `wrote apps/desktop/assets/AppIcon-1024.png, apps/desktop/assets/AppIcon.icns and ${WEB_ICONS.length} web icons`,
+  `wrote apps/tauri/src-tauri/icons/icon.png, apps/tauri/src-tauri/icons/icon.icns and ${WEB_ICONS.length} web icons`,
 );

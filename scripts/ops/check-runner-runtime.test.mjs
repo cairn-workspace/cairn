@@ -4,11 +4,11 @@ import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'nod
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
 
-const repo = resolve(import.meta.dirname, '..', '..', '..');
-const RELEASE_WORKFLOWS = ['runner-release.yml', 'desktop-release.yml', 'desktop-mac.yml'];
-const RUNNER_GATE = /\bnode\s+(\S*scripts\/check-runner-[\w-]+\.mjs)\s/g;
+const repo = resolve(import.meta.dirname, '..', '..');
+const RELEASE_WORKFLOWS = ['runner-release.yml'];
+const RUNNER_GATE = /\bnode\s+(\S*scripts\/(?:ops\/)?check-runner-[\w-]+\.mjs)\s/g;
 
 function writeFile(root, rel, content) {
   mkdirSync(dirname(join(root, rel)), { recursive: true });
@@ -86,7 +86,7 @@ function runGate(script, runner) {
 test('the runner gate of every release workflow passes a staged OAR runner', (t) => {
   const runner = stageOarRunner(t);
   const gates = releaseRunnerGates();
-  assert.equal(gates.length, 8, 'runner-release x4, desktop-release x3, desktop-mac x1');
+  assert.equal(gates.length, 4, 'runner-release x4');
   for (const gate of gates) {
     const result = runGate(gate.script, runner);
     assert.equal(result.status, 0, `${gate.where} rejects an OAR runner: ${result.stderr.trim()}`);

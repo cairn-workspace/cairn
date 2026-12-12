@@ -5,9 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { checkVirtualStore } from './check-virtual-store.mjs';
 import { countFiles, pruneStagedRunner } from './prune-staged-runner.mjs';
 
-const desktopDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const daemonDir = resolve(desktopDir, '..', 'daemon');
-const target = join(desktopDir, 'runner');
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const daemonDir = join(repoRoot, 'apps', 'daemon');
+const target = resolve(process.env.RUNNER_STAGE_DIR ?? join(daemonDir, '.staged-runner'));
 const platform = process.env.PLATFORM ?? process.platform;
 const arch = process.env.ARCH ?? process.arch;
 
@@ -33,7 +33,7 @@ execFileSync(
     `--cpu=${arch}`,
     target,
   ],
-  { cwd: desktopDir, stdio: 'inherit', shell: process.platform === 'win32' },
+  { cwd: repoRoot, stdio: 'inherit', shell: process.platform === 'win32' },
 );
 
 for (const leftover of ['node_modules/.bin', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']) {

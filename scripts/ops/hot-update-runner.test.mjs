@@ -379,7 +379,7 @@ function makeHarness({
     if (cmd === 'git' && args[0] === 'worktree' && args[1] === 'add') {
       silently(() => {
         fs.mkdirSync(args[3], { recursive: true });
-        const stageScript = posix.join(args[3], 'apps/desktop/scripts/stage-runner.mjs');
+        const stageScript = posix.join(args[3], 'scripts/ops/stage-runner.mjs');
         fs.mkdirSync(posix.dirname(stageScript), { recursive: true });
         fs.writeFileSync(stageScript, stageRunnerScript);
       });
@@ -389,8 +389,8 @@ function makeHarness({
       silently(() => fs.rmSync(args[3], { recursive: true, force: true }));
       return { stdout: '', stderr: '' };
     }
-    if (cmd === 'pnpm' && args.includes('stage-runner')) {
-      const staged = posix.join(opts.cwd, 'apps/desktop/runner/dist/cli.mjs');
+    if (cmd === 'node' && args.includes('scripts/ops/stage-runner.mjs')) {
+      const staged = posix.join(opts.cwd, 'apps/daemon/.staged-runner/dist/cli.mjs');
       silently(() => fs.mkdirSync(posix.dirname(staged), { recursive: true }));
       silently(() => fs.writeFileSync(staged, `var DAEMON_BUILD_RELEASE_VERSION = "${STAMP}";\n`));
       return { stdout: '', stderr: '' };
@@ -946,7 +946,7 @@ test('tw-dev install performs snapshot, local copy, atomic rename swap, pointer 
       (effect) => effect.cmd === 'pnpm' && effect.args.includes('build'),
     );
     const stageEffect = harness.effects.find(
-      (effect) => effect.cmd === 'pnpm' && effect.args.includes('stage-runner'),
+      (effect) => effect.cmd === 'node' && effect.args.includes('scripts/ops/stage-runner.mjs'),
     );
     assert.equal(buildEffect?.env?.CAIRN_BUILD_VERSION, STAMP);
     assert.equal(stageEffect?.env?.PLATFORM, 'linux');
@@ -1023,7 +1023,7 @@ test('macmini install uses the real install dir, an rsync seeded from the live i
     const result = await runHotUpdate(baseOpts('macmini', api.url), hotDeps(harness));
     assert.equal(result.ok, true);
     const stageEffect = harness.effects.find(
-      (effect) => effect.cmd === 'pnpm' && effect.args.includes('stage-runner'),
+      (effect) => effect.cmd === 'node' && effect.args.includes('scripts/ops/stage-runner.mjs'),
     );
     const rsyncEffect = harness.effects.find((effect) => effect.cmd === 'rsync');
     assert.equal(stageEffect?.env?.PLATFORM, 'darwin');

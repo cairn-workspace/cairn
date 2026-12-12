@@ -7,7 +7,7 @@
 | `apps/server/` | Control plane: API, Coordinator, tasks, persistence, channels | `apps/server/AGENTS.md` |
 | `apps/daemon/` | Runner: execution, machines, workspaces, computer tools | `apps/daemon/AGENTS.md` |
 | `apps/web/` | Shared UI for browser/PWA/desktop | `apps/web/AGENTS.md`, `apps/web/DESIGN.md` |
-| `apps/desktop/` | Desktop shell and native integration only | `apps/desktop/README.md` |
+| `apps/tauri/` | Tauri 2 desktop shell and native integration only | `apps/tauri/README.md` |
 | `packages/shared/` | Cross-package types and utilities | — |
 | `workers/` | Small edge workers used by the product | — |
 | `integration/` | Cross-process integration tests | — |
@@ -23,7 +23,7 @@
 
 Cairn is a personal agent desktop environment: one always-on control plane coordinates work, and one or more runners execute that work close to the repositories, browsers, files and devices they need.
 
-- Presentation: `apps/web`, `apps/desktop` — rendering, interaction, notifications.
+- Presentation: `apps/web`, `apps/tauri` — rendering, interaction, notifications.
 - Control plane: `apps/server` — Coordinator, tasks, schedules, memory, channels, machine registry, stored state, API and realtime fan-out. It is the only coordination point; runners connect outward to it and never coordinate directly with one another.
 - Execution plane: `apps/daemon` — workspace preparation, runtime processes, git operations, computer/browser tools, upload of results.
 - Shared contracts: `packages/*`, `workers/*`.

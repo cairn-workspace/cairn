@@ -711,8 +711,8 @@ function buildStepPlan(targetConfig, stamp) {
       env: { CAIRN_BUILD_VERSION: stamp },
     },
     {
-      cmd: 'pnpm',
-      args: ['--filter', '@cairn/desktop', 'stage-runner'],
+      cmd: 'node',
+      args: ['scripts/ops/stage-runner.mjs'],
       cwd: '<worktree>',
       env: { PLATFORM: targetConfig.platform, ARCH: targetConfig.arch },
     },
@@ -788,7 +788,7 @@ async function cleanupBuildWorktree(build, deps) {
 async function buildRunner({ sha, stamp, targetConfig, deps }) {
   const tempDir = deps.makeTempDir();
   const worktree = targetJoin(tempDir, `hot-${sha.slice(0, 7)}`);
-  const stagedRunner = targetJoin(worktree, 'apps', 'desktop', 'runner');
+  const stagedRunner = targetJoin(worktree, 'apps', 'daemon', '.staged-runner');
   const stagedCli = targetJoin(stagedRunner, 'dist', 'cli.mjs');
   const build = {
     tempDir,
@@ -802,13 +802,7 @@ async function buildRunner({ sha, stamp, targetConfig, deps }) {
     await deps.exec('git', ['worktree', 'add', '--detach', worktree, sha], { cwd: deps.repoRoot });
     build.worktreeAdded = true;
     if (targetConfig.platform !== deps.platform) {
-      const stageRunnerScript = targetJoin(
-        worktree,
-        'apps',
-        'desktop',
-        'scripts',
-        'stage-runner.mjs',
-      );
+      const stageRunnerScript = targetJoin(worktree, 'scripts', 'ops', 'stage-runner.mjs');
       let script = '';
       try {
         script = deps.fs.readFileSync(stageRunnerScript, 'utf8');
@@ -827,7 +821,7 @@ async function buildRunner({ sha, stamp, targetConfig, deps }) {
       cwd: worktree,
       env: { ...deps.env, CAIRN_BUILD_VERSION: stamp },
     });
-    await deps.exec('pnpm', ['--filter', '@cairn/desktop', 'stage-runner'], {
+    await deps.exec('node', ['scripts/ops/stage-runner.mjs'], {
       cwd: worktree,
       env: {
         ...deps.env,

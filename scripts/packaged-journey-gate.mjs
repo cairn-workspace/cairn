@@ -11,15 +11,11 @@ const REGISTRY = '.agents/skills/verify-cairn/packaged-journeys.json';
 const BASELINE = '.agents/skills/verify-cairn/packaged-journey-baseline.json';
 const PACKAGED_MODES = ['local-server', 'remote-server'];
 const JOURNEY_MODES = [...PACKAGED_MODES, 'browser'];
-const JOURNEY_DIR = 'apps/desktop/scripts/journeys';
+const JOURNEY_DIR = 'scripts/journeys';
 const RUNNER_CALL = 'scripts/packaged-journey.mjs';
 const BUILT_APP_WALK = `${RUNNER_CALL} release/mac-arm64/Cairn.app`;
 const LIVE_SMOKE_STEP = 'run: pnpm smoke';
-const JOURNEY_WORKFLOWS = [
-  '.github/workflows/ci.yml',
-  '.github/workflows/desktop-mac.yml',
-  '.github/workflows/desktop-release.yml',
-];
+const JOURNEY_WORKFLOWS = ['.github/workflows/ci.yml'];
 const UI_ACTION =
   /\.(goto|reload|click|dblclick|fill|press|type|check|uncheck|selectOption|hover|setInputFiles)\(/;
 const ASSERTION = /\bassert(\.\w+)?\(|\.waitFor\(/;
