@@ -23,6 +23,7 @@ export const LINUX_DESKTOP_INSTALL_PACKAGES = [
   'picom',
   'hsetroot',
   'xterm',
+  'dbus-user-session',
   'dbus-x11',
   'at-spi2-core',
   'libxkbcommon0',
@@ -65,6 +66,9 @@ export const UNSUPPORTED_DISTRO_DETAIL = (distro: string): string =>
 
 export const CAIRN_DESKTOP_SESSION_SCRIPT = `#!/bin/sh
 # Cairn server desktop: openbox + picom, with Cairo-Dock when it is installed.
+if [ -z "$DBUS_SESSION_BUS_ADDRESS" ] && command -v dbus-run-session >/dev/null 2>&1; then
+  exec dbus-run-session -- "$0" "$@"
+fi
 D="$HOME/.local/share/cairn-desktop"
 export GTK_THEME=Arc-Dark
 if [ -f "$D/wallpaper.png" ]; then
@@ -106,6 +110,7 @@ export interface LinuxDesktopDeps {
   home?: string;
   hasBinary?: (name: string) => boolean;
   socketExists?: (path: string) => boolean;
+  cleanStaleLock?: (display: string) => boolean;
   readOsRelease?: () => string;
   passwordlessSudo?: () => boolean;
   run?: (
@@ -589,9 +594,8 @@ export function createLinuxDesktopController(deps: LinuxDesktopDeps = {}): Linux
 
   const startDirectly = async (): Promise<void> => {
     if (!displayRunning(display, deps)) {
-      if (deps.socketExists === undefined && deps.spawnDetached === undefined) {
-        cleanStaleX11Lock(display);
-      }
+      const cleanLock = deps.cleanStaleLock ?? ((d: string) => cleanStaleX11Lock(d));
+      cleanLock(display);
       spawnDetached('Xvfb', [display, '-screen', '0', '1920x1080x24', '-nolisten', 'tcp'], {
         ...env,
         DISPLAY: display,
