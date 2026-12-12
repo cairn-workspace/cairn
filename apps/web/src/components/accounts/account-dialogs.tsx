@@ -192,7 +192,7 @@ function SessionRow({
       data-session-id={session.sessionId}
       data-disabled={disabled ? 'true' : undefined}
       className={cn(
-        'flex min-h-9 min-w-0 items-center gap-2.5 rounded-(--radius-control) px-1 text-ui pointer-coarse:min-h-11',
+        'flex min-h-9 min-w-0 items-center gap-2 rounded-(--radius-control) px-1 text-ui pointer-coarse:min-h-11',
         disabled ? 'text-content-faint' : 'cursor-pointer text-foreground hover:bg-(--menu-hover)',
       )}
     >
@@ -654,7 +654,7 @@ function Outcome({
   children?: ReactNode;
 }) {
   return (
-    <div data-testid={testId} className="flex min-w-0 items-start gap-2.5">
+    <div data-testid={testId} className="flex min-w-0 items-start gap-2">
       <span className="flex h-5 flex-none items-center">{icon}</span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-ui font-medium text-foreground">{title}</span>

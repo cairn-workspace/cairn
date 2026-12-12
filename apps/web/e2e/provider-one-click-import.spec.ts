@@ -250,7 +250,7 @@ test('a browser build with no local file access shows nothing', async ({ page })
     return undefined;
   });
   await page.goto('/app/resources/providers');
-  await expect(page.getByTestId('providers-empty')).toBeVisible();
+  await expect(page.getByTestId('provider-list-lead')).toBeVisible();
   await expect(page.getByTestId('local-provider-found')).toHaveCount(0);
   const dialog = await openAddProvider(page);
   await expect(dialog.locator('[data-preset-id="deepseek"]')).toBeVisible();

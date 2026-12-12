@@ -1,21 +1,12 @@
 import { cn } from 'cn';
 import type { ComponentType, ReactNode, SVGProps } from 'react';
 import type {
-  AccountVendor,
   MachineProvider,
   MachineWithProviders,
   ProviderRuntime,
 } from '../../api/claude-accounts.js';
 import { useI18n } from '../../i18n/provider.js';
-import {
-  AntigravityMark,
-  ClaudeCodeMark,
-  ClaudeMark,
-  DevinMark,
-  GrokMark,
-  OpenAIMark,
-  PiMark,
-} from '../brand-marks.js';
+import { AntigravityMark, ClaudeCodeMark, DevinMark, OpenAIMark, PiMark } from '../brand-marks.js';
 import { CODE_PILL_CLS } from '../code-pill.js';
 import { MachineName } from '../machine-label.js';
 import { SETTINGS_ROW_CLS, SettingsCard } from '../settings-list.js';
@@ -24,14 +15,6 @@ import { StatusChip, type StatusTone } from '../ui/status-chip.js';
 const DAY = 86_400_000;
 
 type Mark = ComponentType<SVGProps<SVGSVGElement>>;
-
-export const VENDORS: Record<AccountVendor, { label: string; short: string; Mark: Mark }> = {
-  claude: { label: 'Claude', short: 'Claude', Mark: ClaudeMark },
-  codex: { label: 'ChatGPT', short: 'ChatGPT', Mark: OpenAIMark },
-  grok: { label: 'Grok', short: 'Grok', Mark: GrokMark },
-  devin: { label: 'Devin', short: 'Devin', Mark: DevinMark },
-  antigravity: { label: 'Antigravity', short: 'Antigravity', Mark: AntigravityMark },
-};
 
 export const PROVIDERS: Record<ProviderRuntime, { label: string; Mark: Mark }> = {
   'claude-code': { label: 'Claude Code', Mark: ClaudeCodeMark },

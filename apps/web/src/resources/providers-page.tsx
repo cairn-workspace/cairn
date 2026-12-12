@@ -10,7 +10,7 @@ import {
   type TeamProviderTestResult,
 } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { Cpu, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
@@ -31,7 +31,6 @@ import {
   AccountVendorDetail,
   accountVendorItem,
 } from '../components/accounts/accounts-vendor-panel.js';
-import { EmptyState } from '../components/empty-state.js';
 import { useFoundProviderImport } from '../components/providers/found-providers.js';
 import { type ProviderItem, ProviderPanel } from '../components/providers/provider-panel.js';
 import { mergeQueries, QueryBoundary } from '../components/query-state.js';
@@ -440,19 +439,8 @@ export function ProvidersSection() {
               isEmpty
               loadingLabel={t('正在加载服务商')}
               errorTitle={t('服务商未能加载')}
-              empty={
-                <EmptyState
-                  testId="providers-empty"
-                  icon={Cpu}
-                  className="[&_p]:break-keep"
-                  title={t('尚未添加服务商')}
-                  action={{
-                    label: t('添加服务商'),
-                    onClick: () => setAddView('picker'),
-                    testId: 'routing-add-provider',
-                  }}
-                />
-              }
+              // Once accounts load, the subscription vendors are always listed, so this slot only ever loads or fails.
+              empty={null}
             >
               {null}
             </QueryBoundary>

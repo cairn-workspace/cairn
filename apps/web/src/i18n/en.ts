@@ -1042,7 +1042,6 @@ export const EN: Record<string, string> = {
   '服务商没有提供模型列表。': 'The provider has no model list.',
   '服务商返回错误。': 'The provider returned an error.',
   未登录: 'Not signed in',
-  尚未添加服务商: 'No providers yet',
   '授权已被取消。': 'Authorization was cancelled.',
   '令牌交换失败，请稍后重试。': 'Token exchange failed — please try again.',
   '连接已过期，请重新发起。': 'Connection expired — please start it again.',

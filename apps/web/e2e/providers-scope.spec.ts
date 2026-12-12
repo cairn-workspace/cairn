@@ -71,10 +71,12 @@ test('an unknown item and a leftover scope param fall back to the first row', as
   );
 });
 
-test('empty team: the list offers to add a provider and opens the picker', async ({ page }) => {
+test('empty team: the subscription vendors still list, API key lists none, and 添加服务商 opens the picker', async ({
+  page,
+}) => {
   await page.goto('/app/resources/providers?scenario=providers-empty');
-  await expect(page.getByTestId('provider-instance')).toHaveCount(0);
-  await expect(page.getByTestId('providers-empty')).toBeVisible();
+  await expect(page.getByTestId('provider-list-lead')).toBeVisible();
+  await expect(page.locator('[data-testid="provider-instance"][data-instance-id^="provider:"]')).toHaveCount(0);
   await page.getByTestId('routing-add-provider').click();
   await expect(page.getByRole('dialog', { name: '添加服务商' })).toBeVisible();
 });
