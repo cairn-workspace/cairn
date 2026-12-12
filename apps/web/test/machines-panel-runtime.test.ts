@@ -43,11 +43,13 @@ describe('machine-scoped manual terminal surface', () => {
       "t('手动终端')",
       '<OarInspectorShellPanel',
       'createMachineShellAdapter(',
-      '<BrowserPane />',
       '<ScreenFrame',
     ]) {
       expect(source).toContain(needle);
     }
+    // The browser pane takes its state from the tab (so its controls can sit on the runner's name row).
+    expect(source).toMatch(/<BrowserPane\s+pane=\{browserPane\}[^>]*\/>/);
+    expect(source).toContain('useBrowserPane()');
     expect(source).not.toContain('useAgyRuntimeInventory');
     expect(source).not.toContain('summarizeAgyRuntime');
     expect(source).not.toContain('useComputerSteps');

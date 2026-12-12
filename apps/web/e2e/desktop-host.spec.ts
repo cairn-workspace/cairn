@@ -18,7 +18,11 @@ interface ShellOptions {
   bootError?: { message: string; hostUrl: string } | null;
 }
 
-// A stand-in for the desktop shell's host bridge; every call that would restart the app lands in window.hostCalls.
+// The desktop shell's own bridge (apps/tauri/src-tauri/src/bridge.js) over a stand-in for Tauri's IPC, so the pages
+// here meet the same window.cairnDesktop the Mac app gives them; every command that would restart the app lands in
+// window.hostCalls.
+const BRIDGE = resolve(import.meta.dirname, '..', '..', 'tauri', 'src-tauri', 'src', 'bridge.js');
+
 async function fakeShell(page: Page, { activeId = 'remote-ian', bootError = null }: ShellOptions = {}) {
   await page.addInitScript(
     ({ link, mini, active, error }) => {
@@ -35,25 +39,37 @@ async function fakeShell(page: Page, { activeId = 'remote-ian', bootError = null
         residentInstalled: false,
         attachedToResident: false,
       };
-      (window as unknown as { cairnDesktop: unknown }).cairnDesktop = {
-        host: {
-          status: async () => status,
-          addRemote: async (input: { url: string }) => {
-            calls.push(`add ${input.url}`);
-            return status;
-          },
-          removeRemote: async () => status,
-          switch: async (id: string) => {
-            calls.push(`switch ${id}`);
-            return new Promise(() => {});
-          },
-          setResident: async () => status,
+      // The shell's answers (apps/tauri/src-tauri/src/lib.rs, locale.rs); a command not listed answers null.
+      const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
+        host_status: () => status,
+        host_add_remote: (args) => {
+          calls.push(`add ${String(args.url)}`);
+          return status;
         },
-        boot: { onError: () => {}, getError: async () => error, retry: async () => {} },
+        host_remove_remote: () => status,
+        host_switch: (args) => {
+          calls.push(`switch ${String(args.id)}`);
+          return new Promise(() => {});
+        },
+        host_set_resident: () => status,
+        get_boot_error: () => error,
+        get_boot_copy: () => ({
+          lang: 'en',
+          starting: 'Starting Cairn…',
+          title: 'Cannot connect to the Cairn host',
+          connect: 'Connect',
+          retry: 'Retry',
+          useLocal: 'Use this computer',
+        }),
+      };
+      (window as unknown as { __TAURI__: unknown }).__TAURI__ = {
+        core: { invoke: async (cmd: string, args: Record<string, unknown> = {}) => (answers[cmd] ?? (() => null))(args) },
+        event: { listen: async () => () => {} },
       };
     },
     { link: PAIRING_LINK, mini: MINI, active: activeId, error: bootError },
   );
+  await page.addInitScript({ path: BRIDGE });
 }
 
 const hostCalls = (page: Page) =>
@@ -77,6 +93,7 @@ test('the desktop shell’s boot error shows the origin only', async ({ page }) 
     },
   });
   await page.goto(TAURI_PAGE);
+  await expect(page.locator('#error-title')).toHaveText('Cannot connect to the Cairn host');
   await expect(page.locator('#error-msg')).toHaveText(
     `Cannot reach remote host ${ORIGIN}: connection refused`,
   );

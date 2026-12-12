@@ -40,7 +40,9 @@ describe('settings-trim', () => {
         /id:\s*'([^']+)'[\s\S]*?label:\s*'([^']+)'[\s\S]*?element:\s*\(\)\s*=>\s*<([A-Za-z0-9_]+)\s*\/>/g,
       ),
     ];
-    expect(sections.length).toBe(9);
+    // Every section in GROUPS is parsed, so the heading check below reaches each one (the daily backup section left
+    // Settings on 12-11).
+    expect(sections.map(([, id]) => id)).toEqual(['account', 'routing', 'machines', 'skills', 'mcp', 'im', 'remote', 'secrets']);
 
     for (const [, id, label, component] of sections) {
       const filePath = component ? importMap.get(component) : undefined;
