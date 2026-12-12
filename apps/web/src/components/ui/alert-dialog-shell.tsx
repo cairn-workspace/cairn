@@ -67,7 +67,11 @@ export function AlertDialogShell({
           forceRender
           data-slot="alert-dialog-overlay"
           className="overlay-backdrop fixed inset-0 duration-200 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0"
-          onClick={canDismiss ? onClose : undefined}
+          style={{ zIndex: 'calc(var(--z-dialog) + 1)' }}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (canDismiss) onClose();
+          }}
         />
         <AlertDialogPrimitive.Popup
           finalFocus={finalFocus}
@@ -76,11 +80,11 @@ export function AlertDialogShell({
           data-size={size}
           aria-busy={busy || undefined}
           className={cn(
-            'delete-confirm fixed top-1/2 left-1/2 z-(--z-dialog) grid-rows-[auto_minmax(0,1fr)_auto] -translate-x-1/2 -translate-y-1/2 outline-none [transition:visibility_0s_linear_var(--dur-overlay)] duration-200 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-[ending-style]:invisible',
+            'delete-confirm fixed top-1/2 left-1/2 grid-rows-[auto_minmax(0,1fr)_auto] -translate-x-1/2 -translate-y-1/2 outline-none [transition:visibility_0s_linear_var(--dur-overlay)] duration-200 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-[ending-style]:invisible',
             DIALOG_PANEL_CLS,
             className,
           )}
-          style={{ width: dialogWidth(size) }}
+          style={{ width: dialogWidth(size), zIndex: 'calc(var(--z-dialog) + 2)' }}
           aria-label={ariaLabel}
         >
           <div data-testid="dialog-head" className={DIALOG_HEAD_CLS}>
@@ -112,7 +116,10 @@ export function AlertDialogShell({
                       className={DIALOG_CLOSE_CLS}
                     />
                   }
-                  onClick={canDismiss ? onClose : undefined}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (canDismiss) onClose();
+                  }}
                 />
               }
             >

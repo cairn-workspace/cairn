@@ -7,6 +7,7 @@ interface DeleteConfirmProps {
   summary: ReactNode;
   ariaLabel: string;
   open: boolean;
+  busy?: boolean;
   onClose: () => void;
   onConfirm: () => void;
 }
@@ -16,6 +17,7 @@ export function DeleteConfirm({
   summary,
   ariaLabel,
   open,
+  busy = false,
   onClose,
   onConfirm,
 }: DeleteConfirmProps) {
@@ -25,11 +27,15 @@ export function DeleteConfirm({
       title={title}
       ariaLabel={ariaLabel}
       open={open}
-      onClose={onClose}
+      busy={busy}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
       footer={
         <AlertDialogActions
           cancelLabel={t('取消')}
-          confirmLabel={t('删除')}
+          confirmLabel={busy ? t('删除中…') : t('删除')}
+          busy={busy}
           onCancel={onClose}
           onConfirm={onConfirm}
         />
