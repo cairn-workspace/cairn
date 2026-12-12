@@ -620,3 +620,229 @@ describe('mcp sdk v2 migration', () => {
     }
   });
 });
+
+describe('zero type escapes and query_result runtime argument validation', () => {
+  const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+
+  const createJsonRpcLineReader = (output: NodeJS.ReadableStream) => {
+    let buffer = '';
+    const queued: Record<string, unknown>[] = [];
+    const waiters: Array<(message: Record<string, unknown>) => void> = [];
+
+    output.on('data', (chunk: Buffer | string) => {
+      buffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+      let newlineIndex = buffer.indexOf('\n');
+      while (newlineIndex !== -1) {
+        const line = buffer.slice(0, newlineIndex).trim();
+        buffer = buffer.slice(newlineIndex + 1);
+        if (line !== '') {
+          const parsed: unknown = JSON.parse(line);
+          if (isRecord(parsed)) {
+            const waiter = waiters.shift();
+            if (waiter) {
+              waiter(parsed);
+            } else {
+              queued.push(parsed);
+            }
+          }
+        }
+        newlineIndex = buffer.indexOf('\n');
+      }
+    });
+
+    return {
+      nextMessage: (): Promise<Record<string, unknown>> => {
+        const immediate = queued.shift();
+        if (immediate) {
+          return Promise.resolve(immediate);
+        }
+        return new Promise<Record<string, unknown>>((resolve) => {
+          waiters.push(resolve);
+        });
+      },
+    };
+  };
+
+  test('packages/oar-runtime/src contains zero as-any and zero as-unknown-as type escapes', async () => {
+    const { readdir, readFile } = await import('node:fs/promises');
+    const srcRoot = fileURLToPath(new URL('../src', import.meta.url));
+    const collectTsFiles = async (dir: string): Promise<string[]> => {
+      const entries = await readdir(dir, { withFileTypes: true });
+      const files: string[] = [];
+      for (const entry of entries) {
+        const fullPath = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          files.push(...(await collectTsFiles(fullPath)));
+        } else if (entry.isFile() && entry.name.endsWith('.ts')) {
+          files.push(fullPath);
+        }
+      }
+      return files.sort();
+    };
+
+    const tsFiles = await collectTsFiles(srcRoot);
+    expect(tsFiles.length).toBeGreaterThan(0);
+
+    const violations: string[] = [];
+    for (const filePath of tsFiles) {
+      const content = await readFile(filePath, 'utf8');
+      const relPath = filePath.slice(srcRoot.length + 1);
+      if (/\bas\s+any\b/.test(content)) {
+        violations.push(`${relPath}: as any`);
+      }
+      if (/\bas\s+unknown\s+as\b/.test(content)) {
+        violations.push(`${relPath}: as unknown as`);
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
+
+  test('query_result rejects invalid parameter types with InvalidParams (-32602) instead of NaN slicing or InternalError', async () => {
+    const { PassThrough } = await import('node:stream');
+    const directory = shortTempDir('oar-runtime-qr-');
+    const largeMultilineText = Array.from(
+      { length: 400 },
+      (_, index) => `line-${index + 1}: ${'x'.repeat(32)}`,
+    ).join('\n');
+
+    const hostBridge = await startHostToolsBridge({
+      directory,
+      sessionId: 'query-result-validation',
+      tools: [
+        {
+          name: 'dump_large_lines',
+          description: 'Return >10KB multiline output to trigger resultGate truncation',
+          inputSchema: {
+            type: 'object',
+            properties: {},
+            additionalProperties: false,
+          },
+          invoke: () => largeMultilineText,
+        },
+      ],
+    });
+
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const reader = createJsonRpcLineReader(output);
+    const bridgeTask = runStdioMcpBridge({
+      socketPath: hostBridge.socketPath,
+      input,
+      output,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const sendRpc = (id: number, method: string, params: Record<string, unknown>) => {
+      input.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+    };
+
+    try {
+      sendRpc(1, 'tools/call', { name: 'dump_large_lines', arguments: {} });
+      const initialResp = await reader.nextMessage();
+      expect(initialResp.id).toBe(1);
+      expect(initialResp.error).toBeUndefined();
+      expect(isRecord(initialResp.result)).toBe(true);
+
+      const contentBlocks = isRecord(initialResp.result) ? initialResp.result.content : undefined;
+      expect(Array.isArray(contentBlocks)).toBe(true);
+      const firstBlock = Array.isArray(contentBlocks) ? contentBlocks[0] : undefined;
+      const gatedText =
+        isRecord(firstBlock) && typeof firstBlock.text === 'string' ? firstBlock.text : '';
+      const match = /resultId["'`:\s=]+([A-Za-z0-9_.-]+)/.exec(gatedText);
+      expect(match).not.toBeNull();
+      const resultId = match?.[1] ?? '';
+
+      const invalidPayloads: ReadonlyArray<Record<string, unknown>> = [
+        { resultId, startLine: 'not-a-number' },
+        { resultId, jmespath: 123 },
+        { resultId, caseSensitive: 'yes' },
+      ];
+
+      for (const [offset, invalidArgs] of invalidPayloads.entries()) {
+        const reqId = 10 + offset;
+        sendRpc(reqId, 'tools/call', {
+          name: 'query_result',
+          arguments: invalidArgs,
+        });
+        const errResp = await reader.nextMessage();
+        expect(errResp.id).toBe(reqId);
+        expect(errResp.result).toBeUndefined();
+        expect(isRecord(errResp.error)).toBe(true);
+        if (isRecord(errResp.error)) {
+          expect(errResp.error.code).toBe(-32602);
+        }
+      }
+
+      sendRpc(20, 'tools/call', {
+        name: 'query_result',
+        arguments: { resultId, startLine: 10, endLine: 12 },
+      });
+      const validResp = await reader.nextMessage();
+      expect(validResp.id).toBe(20);
+      expect(validResp.error).toBeUndefined();
+      const validContent = isRecord(validResp.result) ? validResp.result.content : undefined;
+      const validFirst = Array.isArray(validContent) ? validContent[0] : undefined;
+      const slicedText =
+        isRecord(validFirst) && typeof validFirst.text === 'string' ? validFirst.text : '';
+      expect(slicedText).toContain('line-10:');
+      expect(slicedText).toContain('line-11:');
+      expect(slicedText).toContain('line-12:');
+      expect(slicedText).not.toContain('line-9:');
+      expect(slicedText).not.toContain('line-13:');
+    } finally {
+      input.end();
+      await bridgeTask;
+      await hostBridge.close();
+      cleanupTempDir(directory);
+    }
+  });
+
+  test('runStdioMcpBridge emits a JSON-RPC 2.0 ParseError (-32700) with id: null on invalid JSON-RPC frames', async () => {
+    const { PassThrough } = await import('node:stream');
+    const directory = shortTempDir('oar-runtime-parse-');
+    const hostBridge = await startHostToolsBridge({
+      directory,
+      sessionId: 'parse-error-session',
+      tools: [],
+    });
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const reader = createJsonRpcLineReader(output);
+    const bridgeTask = runStdioMcpBridge({
+      socketPath: hostBridge.socketPath,
+      input,
+      output,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    try {
+      input.write('{"jsonrpc":"1.0"}\n');
+      const parseErrResp = await reader.nextMessage();
+      expect(parseErrResp.jsonrpc).toBe('2.0');
+      expect(parseErrResp.id).toBeNull();
+      expect(isRecord(parseErrResp.error)).toBe(true);
+      if (isRecord(parseErrResp.error)) {
+        expect(parseErrResp.error.code).toBe(-32700);
+      }
+
+      input.write(
+        `${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })}\n`,
+      );
+      const listResp = await reader.nextMessage();
+      expect(listResp.jsonrpc).toBe('2.0');
+      expect(listResp.id).toBe(2);
+      expect(listResp.error).toBeUndefined();
+      expect(isRecord(listResp.result)).toBe(true);
+      if (isRecord(listResp.result)) {
+        expect(Array.isArray(listResp.result.tools)).toBe(true);
+      }
+    } finally {
+      input.end();
+      await bridgeTask;
+      await hostBridge.close();
+      cleanupTempDir(directory);
+    }
+  });
+});

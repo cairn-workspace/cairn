@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import test from 'node:test';
 import { evaluate } from './packaged-journey-gate.mjs';
 
@@ -184,5 +186,54 @@ test('a walk file the registry does not name is refused, because the runner neve
   assert.match(
     run({ baseline: ['providers', 'step-claim'], strayWalks: ['coordinator-chat.mjs'] }),
     /journeys\/coordinator-chat\.mjs is not registered .* never runs/,
+  );
+});
+
+test('without feature-map.json, evaluate validates journeys, selectors, modes, and baseline ratchet', () => {
+  const runWithoutMap = ({
+    walk = REAL_WALK,
+    claims = ['providers'],
+    baseline = ['step-claim'],
+  } = {}) => {
+    const files = {
+      [REGISTRY]: JSON.stringify({
+        journeys: {
+          probe: {
+            features: claims,
+            modes: ['local-server', 'remote-server', 'browser'],
+          },
+        },
+      }),
+      [BASELINE]: JSON.stringify({ features: baseline }),
+      [WALK]: walk,
+      '.github/workflows/ci.yml': RUNNER,
+    };
+    return evaluate({
+      read: (path) => files[path] ?? null,
+      walkFiles: ['probe.mjs'],
+    });
+  };
+
+  const ok = runWithoutMap();
+  assert.deepEqual(ok.errors, []);
+  assert.deepEqual(ok.covered, ['providers']);
+
+  const badWalk = runWithoutMap({ walk: 'await window.reload();\nassert.equal(1, 1);\n' });
+  assert.ok(badWalk.errors.some((err) => err.includes('drives no UI selector or /app route')));
+
+  const stale = runWithoutMap({ baseline: ['step-claim', 'providers'] });
+  assert.ok(stale.errors.some((err) => err.includes('remove providers; it now has a journey')));
+});
+
+test('the packaged-journey-gate CLI exits 0 on the checked-in repository', () => {
+  const result = spawnSync(
+    process.execPath,
+    [resolve(import.meta.dirname, 'packaged-journey-gate.mjs'), '--base', 'HEAD'],
+    { encoding: 'utf8' },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(
+    result.stdout,
+    /packaged-journey-gate: ok \(\d+ feature\(s\) walked, \d+ on the baseline\)/,
   );
 });

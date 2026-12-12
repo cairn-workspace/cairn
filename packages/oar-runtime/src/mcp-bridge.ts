@@ -247,16 +247,16 @@ export async function runStdioMcpBridge(options: StdioMcpBridgeOptions): Promise
   };
 
   transport.onerror = (error) => {
-    void transport
-      .send({
+    output.write(
+      `${JSON.stringify({
         jsonrpc: '2.0',
-        id: null as unknown as string,
+        id: null,
         error: {
           code: ProtocolErrorCode.ParseError,
           message: messageOf(error),
         },
-      })
-      .catch(() => {});
+      })}\n`,
+    );
   };
 
   await transport.start();
