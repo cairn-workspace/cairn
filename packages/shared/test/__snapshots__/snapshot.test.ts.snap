@@ -16817,6 +16817,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
               "const": true,
               "type": "boolean",
             },
+            "openBrowsers": {
+              "items": {
+                "pattern": "^cairn-[0-9a-f]{10}$",
+                "type": "string",
+              },
+              "maxItems": 64,
+              "type": "array",
+            },
             "osDistribution": {
               "maxLength": 64,
               "minLength": 1,
