@@ -542,7 +542,11 @@ export function AccountVendorDetail({
       kind={
         rows.length === 0
           ? [t('订阅')]
-          : [t('订阅'), t('{n} 台执行机', { n: rows.length }), t('{n} 个账号', { n: accounts })]
+          : [
+              t('订阅'),
+              t('{n} 台执行机', { n: rows.length }),
+              accounts === 0 ? t('系统默认') : t('{n} 个账号', { n: accounts }),
+            ]
       }
       aside={
         rows.length === 0 ? undefined : (
