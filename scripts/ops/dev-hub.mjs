@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import net from 'node:net';
 import { homedir, hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { spawnOwned } from '../owned-process.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '../..');
@@ -166,19 +167,6 @@ function safeResetHome(cairnHome) {
   }
 }
 
-function killProcessGroup(child, signal) {
-  if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
-  try {
-    process.kill(-child.pid, signal);
-  } catch {
-    try {
-      child.kill(signal);
-    } catch {
-      // Ignore already exited child.
-    }
-  }
-}
-
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help) {
@@ -214,58 +202,38 @@ async function main() {
     `[dev-hub] web:    http://127.0.0.1:${opts.webPort} / http://${hostname()}:${opts.webPort}`,
   );
 
-  const children = [];
+  const managed = [];
   let shuttingDown = false;
-  let forceKillTimer = null;
 
-  const shutdown = (exitCode = 0, reason = '') => {
+  const shutdown = async (exitCode = 0, reason = '') => {
     if (shuttingDown) return;
     shuttingDown = true;
     if (reason) console.error(`[dev-hub] shutting down: ${reason}`);
-    for (const child of children) {
-      killProcessGroup(child, 'SIGTERM');
-    }
-    forceKillTimer = setTimeout(() => {
-      for (const child of children) {
-        killProcessGroup(child, 'SIGKILL');
-      }
-      process.exit(exitCode);
-    }, 5000);
-    forceKillTimer.unref?.();
-
-    const checkDone = () => {
-      const alive = children.some((c) => c.exitCode === null && c.signalCode === null);
-      if (!alive) {
-        if (forceKillTimer) clearTimeout(forceKillTimer);
-        process.exit(exitCode);
-      }
-    };
-    for (const child of children) {
-      child.once('exit', checkDone);
-    }
-    checkDone();
+    await Promise.allSettled(managed.map((owned) => owned.stop()));
+    process.exit(exitCode);
   };
 
-  process.on('SIGINT', () => shutdown(0));
-  process.on('SIGTERM', () => shutdown(0));
+  process.on('SIGINT', () => void shutdown(0));
+  process.on('SIGTERM', () => void shutdown(0));
 
   const spawnManaged = (label, cmd, args, cwd, env) => {
-    const child = spawn(cmd, args, {
+    const owned = spawnOwned(cmd, args, {
       cwd,
       env: { ...process.env, ...env },
       stdio: 'inherit',
-      detached: true,
+      name: `dev-hub-${label}`,
+      graceMs: 5_000,
     });
-    children.push(child);
-    child.on('exit', (code, signal) => {
+    managed.push(owned);
+    owned.exited.then(({ code, signal, error }) => {
       if (shuttingDown) return;
-      shutdown(code ?? 1, `${label} exited (${signal ?? `code ${code}`})`);
+      if (error) {
+        void shutdown(1, `${label} failed to spawn: ${error.message}`);
+        return;
+      }
+      void shutdown(code ?? 1, `${label} exited (${signal ?? `code ${code}`})`);
     });
-    child.on('error', (err) => {
-      if (shuttingDown) return;
-      shutdown(1, `${label} failed to spawn: ${err.message}`);
-    });
-    return child;
+    return owned;
   };
 
   spawnManaged('server', tsxBin, ['watch', 'apps/server/src/index.ts'], REPO_ROOT, {
