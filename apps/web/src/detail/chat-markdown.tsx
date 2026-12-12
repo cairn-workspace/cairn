@@ -23,6 +23,7 @@ import { Separator } from '../components/ui/separator.js';
 import type { DocSegment } from '../fixtures/records.js';
 import { GenuiSurface } from '../genui/surface.js';
 import { scrollFadeClassName, useScrollFade } from '../hooks/use-scroll-fade.js';
+import { SCROLL_REGION_FOCUS_CLS, useScrollRegion } from '../hooks/use-scroll-region.js';
 import { useI18n } from '../i18n/provider.js';
 import { ChiefExpand } from '../icons/index.js';
 import {
@@ -232,18 +233,7 @@ function MarkdownTable({ block }: { block: Extract<ChatBlock, { kind: 'table' }>
     const scroller = scrollerRef.current;
     const table = tableRef.current;
     if (scroller === null || table === null) return;
-    const sync = () => {
-      fitTable(scroller, table, block.header.length);
-      if (scroller.scrollWidth > scroller.clientWidth) {
-        scroller.setAttribute('tabindex', '0');
-        scroller.setAttribute('role', 'region');
-        scroller.setAttribute('aria-label', scrollLabel);
-      } else {
-        scroller.removeAttribute('tabindex');
-        scroller.removeAttribute('role');
-        scroller.removeAttribute('aria-label');
-      }
-    };
+    const sync = () => fitTable(scroller, table, block.header.length);
     sync();
     if (typeof ResizeObserver === 'undefined') return;
     let frame = 0;
@@ -257,13 +247,15 @@ function MarkdownTable({ block }: { block: Extract<ChatBlock, { kind: 'table' }>
       cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [block, scrollLabel]);
+  }, [block]);
+  useScrollRegion(scrollerRef, scrollLabel);
 
   return (
     <div
       ref={scrollerRef}
       className={cn(
-        'w-fit max-w-full overflow-x-auto overscroll-x-contain rounded-(--radius-card) border border-border bg-card dark:bg-background focus-visible:outline-2 focus-visible:outline-(--focus-ring) focus-visible:outline-offset-0',
+        'w-fit max-w-full overflow-x-auto overscroll-x-contain rounded-(--radius-card) border border-border bg-card dark:bg-background',
+        SCROLL_REGION_FOCUS_CLS,
         scrollFadeClassName('horizontal'),
       )}
       data-testid="md-table"
@@ -534,6 +526,9 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
   const dialogCodeScrollerRef = useRef<HTMLDivElement>(null);
   useScrollFade(codeScrollerRef, { orientation: 'horizontal' });
   useScrollFade(dialogCodeScrollerRef, { orientation: 'horizontal', enabled: expanded });
+  const scrollLabel = t('可横向滚动的代码');
+  useScrollRegion(codeScrollerRef, scrollLabel);
+  useScrollRegion(dialogCodeScrollerRef, scrollLabel, expanded);
   const lines = useCodeTokens(text, lang);
   const label = name ?? lang ?? t('代码');
   const title =
@@ -569,7 +564,12 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
       </div>
       <div
         ref={codeScrollerRef}
-        className={cn('overflow-x-auto overscroll-x-contain', scrollFadeClassName('horizontal'))}
+        className={cn(
+          'overflow-x-auto overscroll-x-contain rounded-b-(--radius-card)',
+          SCROLL_REGION_FOCUS_CLS,
+          'focus-visible:-outline-offset-2',
+          scrollFadeClassName('horizontal'),
+        )}
       >
         <pre
           translate="no"
@@ -592,6 +592,8 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
             ref={dialogCodeScrollerRef}
             className={cn(
               'overflow-x-auto overscroll-x-contain',
+              SCROLL_REGION_FOCUS_CLS,
+              'focus-visible:-outline-offset-2',
               scrollFadeClassName('horizontal'),
             )}
           >

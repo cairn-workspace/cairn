@@ -2889,6 +2889,8 @@ export const EN: Record<string, string> = {
   正在加载聊天应用: 'Loading chat apps',
   聊天应用未能加载: 'Could not load chat apps',
   可横向滚动的表格: 'Horizontally scrollable table',
+  可横向滚动的命令: 'Horizontally scrollable command',
+  可横向滚动的代码: 'Horizontally scrollable code',
   未能定位到这条消息: 'Could not locate that message',
   '运行记录，{n} 条异常': 'Run log, {n#1 problem|# problems}',
   切换对话范围: 'Switch conversation',

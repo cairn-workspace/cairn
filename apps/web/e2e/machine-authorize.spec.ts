@@ -187,3 +187,22 @@ test('the commands stay on one line each and the page buttons are full-size', as
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(32);
   }
 });
+
+test('a command wider than its field is a labelled stop that Tab reaches and the arrow keys scroll', async ({
+  page,
+}) => {
+  await page.route(TAILSCALE, (route) =>
+    route.fulfill({ status: 200, json: { state: 'ready', url: TAILSCALE_URL, consentUrl: null } }),
+  );
+  await page.goto(AUTHORIZE);
+  const field = card(page).getByRole('region', { name: '可横向滚动的命令' }).first();
+  await expect(field).toContainText('curl');
+  await expect(field).toHaveAttribute('tabindex', '0');
+  for (let press = 0; press < 12; press += 1) {
+    if (await field.evaluate((node) => node === document.activeElement)) break;
+    await page.keyboard.press('Tab');
+  }
+  await expect(field).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => field.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+});

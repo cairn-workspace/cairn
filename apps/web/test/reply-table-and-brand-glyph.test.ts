@@ -36,7 +36,7 @@ describe('reply tables, code scroll-fade, and ⌘K BrandGlyph (S5)', () => {
     expect(html).toMatch(/class="[^"]*scroll-fade-h[^"]*"[^>]*data-testid="md-table"/);
     expect(html).toContain('<em><span>强调/<wbr/>斜杠</span></em>');
     expect(html).toContain('其他（web/<wbr/>test/<wbr/>ci/<wbr/>daemon/<wbr/>ui/<wbr/>server/<wbr/>coordinator）');
-    expect(html).toMatch(/class="overflow-x-auto overscroll-x-contain scroll-fade-h"><pre/);
+    expect(html).toMatch(/class="overflow-x-auto overscroll-x-contain[^"]* scroll-fade-h"><pre/);
 
     const src = readFileSync(join(WEB_ROOT, 'src/detail/chat-markdown.tsx'), 'utf8');
     expect(src).toContain('useScrollFade');

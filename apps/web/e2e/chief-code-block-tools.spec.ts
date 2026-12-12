@@ -79,3 +79,19 @@ for (const scheme of ['light', 'dark'] as const) {
     });
   }
 }
+
+test('a code block wider than the reply is a labelled stop the keyboard reaches and scrolls; one that fits is not', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto(ROUTE);
+  const block = page.getByTestId('home-c').getByTestId('md-code-block').first();
+  const scroller = block.getByTestId('md-code').locator('..');
+  await expect(scroller).toHaveAttribute('role', 'region');
+  await expect(scroller).toHaveAttribute('aria-label', '可横向滚动的代码');
+  await scroller.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => scroller.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(scroller).not.toHaveAttribute('tabindex');
+});

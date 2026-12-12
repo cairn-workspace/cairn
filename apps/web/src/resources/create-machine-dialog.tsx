@@ -1,6 +1,6 @@
 import { PUBLISHED_PACKAGES, type TailscaleAccess } from '@cairn/shared';
 import { cn } from 'cn';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import {
   useApproveMachineEnrollment,
@@ -17,6 +17,7 @@ import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
 import { Separator } from '../components/ui/separator.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
+import { SCROLL_REGION_FOCUS_CLS, useScrollRegion } from '../hooks/use-scroll-region.js';
 import { useI18n } from '../i18n/provider.js';
 import { copyTextWithFeedback } from '../lib/clipboard.js';
 import { hostAddresses } from '../lib/pairing-origin.js';
@@ -71,9 +72,15 @@ const pageOrigin = () =>
 
 export function CopyCommand({ command }: { command: string }) {
   const { t } = useI18n();
+  const fieldRef = useRef<HTMLDivElement>(null);
+  useScrollRegion(fieldRef, t('可横向滚动的命令'));
   return (
     <div className={CMD_CLS}>
-      <div className={CMD_FIELD_CLS}>
+      <div
+        ref={fieldRef}
+        data-slot="copy-command-field"
+        className={cn(CMD_FIELD_CLS, SCROLL_REGION_FOCUS_CLS)}
+      >
         <code className={CMD_CODE_CLS}>{command}</code>
       </div>
       <Button
