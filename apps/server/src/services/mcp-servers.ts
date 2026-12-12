@@ -1888,11 +1888,36 @@ class DetachedStdioTransport implements Transport {
   }
 
   send(message: JSONRPCMessage): Promise<void> {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const stdin = this.child?.stdin;
-      if (!stdin) throw new Error('Not connected');
-      if (stdin.write(serializeMessage(message))) resolve();
-      else stdin.once('drain', () => resolve());
+      if (!stdin || stdin.destroyed || stdin.writableEnded) {
+        reject(new Error('Not connected'));
+        return;
+      }
+      if (stdin.write(serializeMessage(message))) {
+        resolve();
+        return;
+      }
+      const cleanup = () => {
+        stdin.off('drain', onDrain);
+        stdin.off('error', onError);
+        stdin.off('close', onClose);
+      };
+      const onDrain = () => {
+        cleanup();
+        resolve();
+      };
+      const onError = (err: Error) => {
+        cleanup();
+        reject(err);
+      };
+      const onClose = () => {
+        cleanup();
+        reject(new Error('Not connected'));
+      };
+      stdin.once('drain', onDrain);
+      stdin.once('error', onError);
+      stdin.once('close', onClose);
     });
   }
 

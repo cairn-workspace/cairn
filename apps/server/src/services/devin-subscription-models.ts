@@ -1,4 +1,9 @@
 import { spawn } from 'node:child_process';
+import { StringDecoder } from 'node:string_decoder';
+
+const MAX_DEVIN_STDOUT_BUFFER_BYTES = 1024 * 1024;
+const MAX_DEVIN_STDERR_CHARS = 64 * 1024;
+
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -111,6 +116,7 @@ function acpModelOptions(
     let updateDeadline: ReturnType<typeof setTimeout> | undefined;
     let output = '';
     let buffer = '';
+    const stderrDecoder = new StringDecoder('utf8');
     const byValue = new Map<string, AcpModelOption>();
     const bufferedUpdates = new Map<string, AcpModelOption[]>();
     const merge = (options: AcpModelOption[]) => {
@@ -124,7 +130,9 @@ function acpModelOptions(
       settled = true;
       clearTimeout(timer);
       clearTimeout(updateDeadline);
-      child.kill('SIGKILL');
+      try {
+        child.kill('SIGKILL');
+      } catch {}
       resolve(result);
     };
     const finishOptions = () =>
@@ -134,6 +142,7 @@ function acpModelOptions(
           : { ok: false, reason: 'failed' },
       );
     const timer = setTimeout(() => finish({ ok: false, reason: 'timeout' }), timeoutMs);
+    timer.unref?.();
     const write = (id: number, method: string, params: unknown) => {
       try {
         child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
@@ -216,6 +225,7 @@ function acpModelOptions(
         const earlier = bufferedUpdates.get(sessionId);
         if (earlier !== undefined) merge(earlier);
         updateDeadline = setTimeout(finishOptions, updateWaitMs);
+        updateDeadline.unref?.();
       }
     };
     child.on('error', (error: NodeJS.ErrnoException) => {
@@ -230,11 +240,22 @@ function acpModelOptions(
         if (settled) return;
         if (line.trim() !== '') onMessage(line);
       }
+      if (Buffer.byteLength(buffer, 'utf8') > MAX_DEVIN_STDOUT_BUFFER_BYTES) {
+        finish({ ok: false, reason: 'failed' });
+      }
     });
     child.stderr.on('data', (chunk: Buffer) => {
-      output += chunk.toString('utf8');
+      if (settled) return;
+      const text = stderrDecoder.write(chunk);
+      if (output.length < MAX_DEVIN_STDERR_CHARS) {
+        output = (output + text).slice(0, MAX_DEVIN_STDERR_CHARS);
+      }
     });
     child.on('close', (code) => {
+      const tailStderr = stderrDecoder.end();
+      if (tailStderr !== '' && output.length < MAX_DEVIN_STDERR_CHARS) {
+        output = (output + tailStderr).slice(0, MAX_DEVIN_STDERR_CHARS);
+      }
       if (sessionId !== undefined && code === 0) {
         finishOptions();
         return;
