@@ -275,11 +275,11 @@ export function ImConnectionsPage() {
   const connectionName = (conn: ImConnectionRecord) =>
     conn.accountLabel ?? (conn.platform === 'wechat' ? t('微信账号') : 'Slack');
   const remove = () => {
-    if (deleting === null) return;
+    if (deleting === null || mutations.deleteConnection.isPending) return;
     mutations.deleteConnection.mutate(deleting.id, {
+      onSuccess: () => setDeleting(null),
       onError: (error) => toastError(t('删除失败，请重试。'), error),
     });
-    setDeleting(null);
   };
 
   const pairingRow = (request: (typeof requests)[number]) => (
@@ -547,10 +547,13 @@ export function ImConnectionsPage() {
       )}
       <DeleteConfirm
         open={deleting !== null}
+        busy={mutations.deleteConnection.isPending}
         title={t('删除后，配对的联系人就不能再通过它找 Coordinator')}
         summary={deleting === null ? '' : connectionName(deleting)}
         ariaLabel={t('删除 {name}', { name: deleting === null ? '' : connectionName(deleting) })}
-        onClose={() => setDeleting(null)}
+        onClose={() => {
+          if (!mutations.deleteConnection.isPending) setDeleting(null);
+        }}
         onConfirm={remove}
       />
     </PageShell>

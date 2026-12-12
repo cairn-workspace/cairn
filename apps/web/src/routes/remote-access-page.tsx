@@ -532,15 +532,17 @@ export function RemoteAccessPage() {
       {settingPassword && <SignInPasswordDialog onClose={() => setSettingPassword(false)} />}
       <DeleteConfirm
         open={revokingDevice !== null}
+        busy={mutations.revokeDevice.isPending}
         title={t('撤销后，这台已配对设备需要重新扫码配对才能访问')}
         summary={revokingDevice?.name ?? ''}
         ariaLabel={t('撤销设备')}
-        onClose={() => setRevokingDevice(null)}
+        onClose={() => {
+          if (!mutations.revokeDevice.isPending) setRevokingDevice(null);
+        }}
         onConfirm={() => {
-          if (revokingDevice === null) return;
-          const target = revokingDevice;
-          setRevokingDevice(null);
-          mutations.revokeDevice.mutate(target.id, {
+          if (revokingDevice === null || mutations.revokeDevice.isPending) return;
+          mutations.revokeDevice.mutate(revokingDevice.id, {
+            onSuccess: () => setRevokingDevice(null),
             onError: (error) => toastError(t('撤销设备失败，请重试。'), error),
           });
         }}

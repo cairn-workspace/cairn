@@ -141,12 +141,14 @@ export function TaskRowMenu({
     );
   };
   const remove = () => {
-    setDialog(null);
+    if (mutations.deleteTodo.isPending) return;
     if (!live) {
+      setDialog(null);
       blockDemoWrite();
       return;
     }
     mutations.deleteTodo.mutate(todo.id, {
+      onSuccess: () => setDialog(null),
       onError: (error) => toastError(t('删除任务失败，请重试。'), error),
     });
   };
@@ -244,10 +246,13 @@ export function TaskRowMenu({
       {dialog === 'rename' && <RenameDialog todo={todo} open onClose={() => setDialog(null)} />}
       <DeleteConfirm
         open={dialog === 'delete'}
+        busy={mutations.deleteTodo.isPending}
         title={t('确定删除该任务？此操作不可撤销。')}
         summary={todo.title}
         ariaLabel={t('删除任务')}
-        onClose={() => setDialog(null)}
+        onClose={() => {
+          if (!mutations.deleteTodo.isPending) setDialog(null);
+        }}
         onConfirm={remove}
       />
     </>

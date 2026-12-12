@@ -699,11 +699,20 @@ function ManageConnectorDialog({
   const showProblem = () =>
     setReport({ phase: 'done', record: current, anchor: primaryRef.current, open: true });
   const remove = () => {
-    setConfirmDelete(false);
-    if (!live) return onClose();
+    if (mutations.deleteMcpConnector.isPending) return;
+    if (!live) {
+      setConfirmDelete(false);
+      return onClose();
+    }
     mutations.deleteMcpConnector.mutate(current.id, {
-      onSuccess: onClose,
-      onError: (error) => setSaveError(submitError(t, error)),
+      onSuccess: () => {
+        setConfirmDelete(false);
+        onClose();
+      },
+      onError: (error) => {
+        setConfirmDelete(false);
+        setSaveError(submitError(t, error));
+      },
     });
   };
   const signIn = {
@@ -724,10 +733,13 @@ function ManageConnectorDialog({
     return (
       <DeleteConfirm
         open
+        busy={mutations.deleteMcpConnector.isPending}
         title={t('确定删除这个连接？此操作不可撤销。')}
         summary={t('{name}：删除后任务不能再用它的工具。', { name: current.label })}
         ariaLabel={t('删除连接')}
-        onClose={() => setConfirmDelete(false)}
+        onClose={() => {
+          if (!mutations.deleteMcpConnector.isPending) setConfirmDelete(false);
+        }}
         onConfirm={remove}
       />
     );

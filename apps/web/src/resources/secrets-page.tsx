@@ -100,22 +100,28 @@ export function SecretsPage() {
   };
 
   const convert = () => {
-    if (converting === null) return;
-    const id = converting.id;
-    setConverting(null);
-    if (!live) return;
+    if (converting === null || mutations.updateSecret.isPending) return;
+    if (!live) {
+      setConverting(null);
+      return;
+    }
     mutations.updateSecret.mutate(
-      { id, body: { kind: 'secret' } },
-      { onError: (error) => toastError(t('未能转为机密，请重试。'), error) },
+      { id: converting.id, body: { kind: 'secret' } },
+      {
+        onSuccess: () => setConverting(null),
+        onError: (error) => toastError(t('未能转为机密，请重试。'), error),
+      },
     );
   };
 
   const remove = () => {
-    if (deleting === null) return;
-    const id = deleting.id;
-    setDeleting(null);
-    if (!live) return;
-    mutations.deleteSecret.mutate(id, {
+    if (deleting === null || mutations.deleteSecret.isPending) return;
+    if (!live) {
+      setDeleting(null);
+      return;
+    }
+    mutations.deleteSecret.mutate(deleting.id, {
+      onSuccess: () => setDeleting(null),
       onError: (error) => toastError(t('未能删除，请重试。'), error),
     });
   };
@@ -358,12 +364,16 @@ export function SecretsPage() {
         title={t('把 {name} 转为机密？', { name: converting?.name ?? '' })}
         ariaLabel={t('转为机密')}
         open={converting !== null}
-        onClose={() => setConverting(null)}
+        busy={mutations.updateSecret.isPending}
+        onClose={() => {
+          if (!mutations.updateSecret.isPending) setConverting(null);
+        }}
         footer={
           <>
             <Button
               variant="ghost"
               className={cn(DIALOG_TEXT_BUTTON, 'pointer-coarse:h-11')}
+              disabled={mutations.updateSecret.isPending}
               onClick={() => setConverting(null)}
             >
               {t('取消')}
@@ -371,10 +381,11 @@ export function SecretsPage() {
             <Button
               variant="outline"
               className={cn(DIALOG_PRIMARY_BUTTON, 'pointer-coarse:h-11')}
+              disabled={mutations.updateSecret.isPending}
               onClick={convert}
               data-testid="secret-convert-confirm"
             >
-              {t('转为机密')}
+              {mutations.updateSecret.isPending ? t('正在转换…') : t('转为机密')}
             </Button>
           </>
         }
@@ -387,10 +398,13 @@ export function SecretsPage() {
       </AlertDialogShell>
       <DeleteConfirm
         open={deleting !== null}
+        busy={mutations.deleteSecret.isPending}
         title={t('删除后，使用它的任务将无法获取这个值')}
         summary={deleting?.name ?? ''}
         ariaLabel={t('删除 {name}', { name: deleting?.name ?? '' })}
-        onClose={() => setDeleting(null)}
+        onClose={() => {
+          if (!mutations.deleteSecret.isPending) setDeleting(null);
+        }}
         onConfirm={remove}
       />
     </PageShell>

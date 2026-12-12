@@ -941,6 +941,7 @@ export const EN: Record<string, string> = {
   最后更新: 'Last updated',
   '没有名称包含「{q}」的条目': 'No entries whose name contains “{q}”',
   转为机密: 'Convert to secret',
+  '正在转换…': 'Converting…',
   '未能添加，请重试。': 'Could not add it. Try again.',
   '未能保存，请重试。': 'Could not save. Try again.',
   '未能转为机密，请重试。': 'Could not convert it to a secret. Try again.',
