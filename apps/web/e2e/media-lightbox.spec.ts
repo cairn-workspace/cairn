@@ -481,3 +481,24 @@ test('at 390px the overlay fills the screen and its controls stay on it', async 
   await expect(box).toHaveCount(0);
   await expect(panel(page)).toHaveCount(0);
 });
+
+test.describe('in the Mac desktop window', () => {
+  test.use({
+    userAgent:
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/136.0.0.0 Safari/537.36 CairnDesktop/mac',
+  });
+
+  test('the file name starts after the traffic lights', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await world(page, [sent('m9', '![wallpaper.png](attachment:team-files/att-shot.png)\nlook')], {
+      '/api/attachments/att-shot': svg,
+    });
+    await page.goto('/app');
+    await expect(page.locator('html')).toHaveAttribute('data-shell', 'mac-desktop');
+    await tile(page, 'wallpaper.png').click();
+    const name = lightbox(page).getByTestId('media-lightbox-name');
+    await expect(name).toHaveText('wallpaper.png');
+    // The traffic lights end at x 72 (app.css, --titlebar-inset-left).
+    expect((await name.boundingBox())?.x ?? 0).toBeGreaterThanOrEqual(80);
+  });
+});

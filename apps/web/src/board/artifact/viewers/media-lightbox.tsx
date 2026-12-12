@@ -161,11 +161,12 @@ function LightboxBody({
         onPointerMove={controls.wake}
         onPointerUp={onScrimUp}
       >
+        {/* In the Mac desktop window the name starts after the traffic lights, as the sidebar's toolbar does. */}
         <div
           data-slot="lightbox-controls"
           data-testid="media-lightbox-controls"
           className={cn(
-            'pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-3 p-2 pt-[max(0.5rem,env(safe-area-inset-top))] pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(0.5rem,env(safe-area-inset-left))] text-content-secondary',
+            'pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-3 p-2 pt-[max(0.5rem,env(safe-area-inset-top))] pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(0.5rem,env(safe-area-inset-left),var(--titlebar-inset-left))] text-content-secondary',
             !controls.shown &&
               'opacity-0 transition-opacity duration-(--dur-overlay) ease-(--ease-out-strong)',
           )}
