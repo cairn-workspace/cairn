@@ -27,18 +27,15 @@ import type { ChiefStreamItem } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { randomId } from '../lib/random-id.js';
 import { stopOarWorker } from './api.js';
-import {
-  type OarWorkerControlCapabilities,
-  type OarWorkerTerminalStatus,
-  terminalStatusOfRecords,
-  terminalStatusValue,
-} from './stream-controller.js';
+import { type OarWorkerControlCapabilities, terminalStatusOfRecords } from './stream-controller.js';
 import {
   coalesceStreamDisplayItems,
   type OarStreamBadgeStatus,
   type OarStreamDisplayItem,
+  type OarWorkerTerminalStatus,
   settleStreamToolItems,
   streamBadgeStatusOf,
+  terminalStatusValue,
   workerContextOf,
 } from './stream-model.js';
 import {
@@ -295,7 +292,7 @@ export function WorkerConversationView({
       (error: unknown) => toastError(t('停止失败，请重试。'), error),
     );
   };
-  const settled = badge === 'done' || badge === 'failed' || badge === 'cancelled';
+  const settled = badge !== null && badge !== 'running';
   const placeholder = steerUnsupported
     ? t('当前运行方式不支持追问')
     : settled

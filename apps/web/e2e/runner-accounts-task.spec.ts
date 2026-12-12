@@ -81,6 +81,8 @@ test('the task names its runner, vendor and account; out of quota it offers to s
   await expect(notice(page)).toHaveAttribute('data-variant', 'waiting');
   await expect(notice(page)).toContainText(/个人 额度用完，\d{2}:\d{2} 恢复后继续/);
   await expect(page.getByText('已限流，请稍后重试。')).toHaveCount(0);
+  // Out of quota is a wait: the head chip says so instead of 失败.
+  await expect(page.getByTestId('task-stream-status')).toHaveText('额度用完');
 
   await notice(page).getByTestId('account-limit-switch').click();
   const menu = page.getByTestId('account-limit-switch-menu');

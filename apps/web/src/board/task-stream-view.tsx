@@ -50,6 +50,8 @@ function statusChipOf(
       return { tone: 'failed', label: '失败' };
     case 'cancelled':
       return { tone: 'idle', label: '已取消' };
+    case 'limited':
+      return { tone: 'idle', label: '额度用完' };
     default:
       return null;
   }

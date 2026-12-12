@@ -36,25 +36,13 @@ import {
   mergeStreamRecords,
   nextStreamAfterSeq,
   type OarStreamDisplayItem,
+  type OarWorkerTerminalStatus,
+  terminalStatusValue,
 } from './stream-model.js';
 
 export type OarWorkerStreamStatus = 'loading' | 'live' | 'reconnecting' | 'error';
 
-/** Outcomes a worker page can honestly badge as settled. */
-export type OarWorkerTerminalStatus = 'completed' | 'failed' | 'rate_limited';
-
 const TERMINAL_STATUS_KEYS = ['status', 'state', 'outcome', 'phase', 'failure', 'code'] as const;
-
-export function terminalStatusValue(value: unknown): OarWorkerTerminalStatus | null {
-  if (typeof value !== 'string') return null;
-  const raw = value.trim().toLowerCase();
-  if (raw === 'completed' || raw === 'complete' || raw === 'done') return 'completed';
-  if (raw === 'failed' || raw === 'failure' || raw === 'error') return 'failed';
-  if (raw === 'rate_limited' || raw === 'rate-limited' || raw === 'ratelimited') {
-    return 'rate_limited';
-  }
-  return null;
-}
 
 function recordTerminalStatus(record: StreamRecord): OarWorkerTerminalStatus | null {
   if (record.kind !== 'error' && record.kind !== 'lifecycle') return null;

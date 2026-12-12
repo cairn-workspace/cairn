@@ -9,8 +9,8 @@ import { OarInspectorContainer } from './inspector-container.js';
 import type {
   OarWorkerStreamController,
   OarWorkerStreamControllerOptions,
-  OarWorkerTerminalStatus,
 } from './stream-controller.js';
+import type { OarWorkerTerminalStatus } from './stream-model.js';
 import { WorkerConversation } from './worker-conversation.js';
 
 /** Session metadata is terminal only when the run cannot continue on its own. */

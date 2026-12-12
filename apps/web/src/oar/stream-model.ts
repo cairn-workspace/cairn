@@ -662,7 +662,22 @@ function errorCodeOf(payload: unknown): string | null {
   return firstString(payload, ['type']);
 }
 
-export type OarStreamBadgeStatus = 'running' | 'done' | 'failed' | 'cancelled';
+/** Outcomes a worker page can honestly badge as settled. */
+export type OarWorkerTerminalStatus = 'completed' | 'failed' | 'rate_limited';
+
+export function terminalStatusValue(value: unknown): OarWorkerTerminalStatus | null {
+  if (typeof value !== 'string') return null;
+  const raw = value.trim().toLowerCase();
+  if (raw === 'completed' || raw === 'complete' || raw === 'done') return 'completed';
+  if (raw === 'failed' || raw === 'failure' || raw === 'error') return 'failed';
+  if (raw === 'rate_limited' || raw === 'rate-limited' || raw === 'ratelimited') {
+    return 'rate_limited';
+  }
+  return null;
+}
+
+/** `limited`: the turn stopped on a usage limit and goes on once quota is back or the account is switched. */
+export type OarStreamBadgeStatus = 'running' | 'done' | 'failed' | 'cancelled' | 'limited';
 
 const INTERNAL_LIFECYCLE_STATES = new Set([
   'open_requested',
@@ -724,7 +739,7 @@ export function streamBadgeStatusOf(input: {
     if (!isObject(entry)) continue;
     const kind = nonEmptyString(safeGet(entry, 'kind'));
     if (kind === 'error') {
-      found = 'failed';
+      found = terminalStatusValue(safeGet(entry, 'code')) === 'rate_limited' ? 'limited' : 'failed';
     } else if (kind === 'lifecycle') {
       const status = badgeStatusOfLifecycle(entry);
       if (status !== null) found = status;
@@ -1000,10 +1015,12 @@ export function settleStreamToolItems(
   items: readonly OarStreamDisplayItem[],
   status: OarStreamBadgeStatus | null,
 ): OarStreamDisplayItem[] {
-  if (status !== 'done' && status !== 'failed' && status !== 'cancelled') return [...items];
+  if (status === null || status === 'running') return [...items];
+  // A usage limit ends the turn mid-call: the tool was stopped, it did not fail.
+  const toolStatus = status === 'limited' ? 'cancelled' : status;
   return items.map((item) =>
     item.kind === 'tool' && (item.status === 'running' || item.status === 'streaming')
-      ? { ...item, status }
+      ? { ...item, status: toolStatus }
       : item,
   );
 }

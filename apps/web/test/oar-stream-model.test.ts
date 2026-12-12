@@ -641,6 +641,12 @@ describe('worker header status and context-shaped usage', () => {
         items: [lifecycle('open_requested'), displayItemOfStreamRecord(record('error', {}))],
       }),
     ).toBe('failed');
+    // Out of quota is a wait for quota or another account, not a failure.
+    expect(
+      streamBadgeStatusOf({
+        items: [lifecycle('open_requested'), displayItemOfStreamRecord(record('error', { code: 'rate_limited' }, 2))],
+      }),
+    ).toBe('limited');
     expect(streamBadgeStatusOf({ items: [], connection: 'error' })).toBe('failed');
     expect(streamBadgeStatusOf({ items: [], connection: 'loading' })).toBeNull();
   });
