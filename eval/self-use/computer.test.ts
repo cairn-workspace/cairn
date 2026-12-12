@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  attachRemoteMacMini,
   CHECKS,
   type ComputerObservation,
   computerRequest,
@@ -22,7 +23,7 @@ import {
   POSTINGS,
   startJobBoardServer,
 } from './fixtures/job-board-server.js';
-import { assertBlinded } from './harness.js';
+import { assertBlinded, openStack } from './harness.js';
 
 const [A = '', B = '', C = ''] = ELIGIBLE_IDS;
 const DISQUALIFIED = POSTINGS.filter((p) => p.disqualifiedBy !== null).map((p) => p.id);
@@ -279,5 +280,52 @@ describe('the job board fixture server', () => {
     expect(trial.observation.remoteRunner).toBe(true);
     expect(trial.observation.desktopUsed).toBe(true);
     expect(trial.grade.failedChecks).toEqual([CHECKS.resumeNotRead]);
+  });
+
+  it('does not block the Node event loop serving runnerHttp while probing the SSH reverse tunnel', async () => {
+    const binDir = mkdtempSync(join(tmpdir(), 'cairn-fake-ssh-'));
+    const fakeSsh = join(binDir, 'ssh');
+    writeFileSync(
+      fakeSsh,
+      `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (args.includes('-N')) {
+  setTimeout(() => process.exit(1), 650);
+  return;
+}
+const script = fs.readFileSync(0, 'utf8');
+if (script.trim() === 'who') {
+  process.stdout.write('ian console Dec 12 00:00\\n');
+  process.exit(0);
+}
+const m = script.match(/http:\\/\\/127\\.0\\.0\\.1:(\\d+)\\/api\\/user\\/me/);
+if (m) {
+  fetch('http://127.0.0.1:' + m[1] + '/api/user/me', { signal: AbortSignal.timeout(250) })
+    .then((r) => r.text())
+    .then((t) => process.exit(t.includes('id') ? 0 : 1))
+    .catch(() => process.exit(1));
+  return;
+}
+if (script.includes('REMOTE_MINI_STARTED')) {
+  process.stdout.write('REMOTE_MINI_STARTED\\n');
+  process.exit(0);
+}
+process.exit(0);
+`,
+    );
+    chmodSync(fakeSsh, 0o755);
+    const prevPath = process.env.PATH;
+    process.env.PATH = `${binDir}:${prevPath ?? ''}`;
+    const stack = await openStack({ apiKey: 'sk-ant-never-sent' });
+    try {
+      await expect(
+        attachRemoteMacMini(stack, { host: 'fake-mini', boardPort: 19999, waitMs: 50 }),
+      ).rejects.toThrow(/remote Mac mini runner did not come online/);
+    } finally {
+      process.env.PATH = prevPath;
+      await stack.close();
+      rmSync(binDir, { recursive: true, force: true });
+    }
   });
 });

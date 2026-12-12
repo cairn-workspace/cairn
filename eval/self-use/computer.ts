@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
@@ -310,24 +310,54 @@ export function sshBaseArgs(proxyScriptPath: string | null, sshDir?: string): st
   return args;
 }
 
-function runSshScript(
+function spawnSshOnce(
+  host: string,
+  script: string,
+  proxyScriptPath: string | null,
+  timeoutMs: number,
+): Promise<{ code: number; out: string }> {
+  return new Promise((resolve) => {
+    const child = spawn('ssh', [...sshBaseArgs(proxyScriptPath), host, 'zsh -l -s'], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    const chunks: Buffer[] = [];
+    let settled = false;
+    let timedOut = false;
+    const finish = (code: number) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ code, out: Buffer.concat(chunks).toString('utf8') });
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try {
+        child.kill('SIGKILL');
+      } catch {}
+    }, timeoutMs);
+    child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
+    child.stderr.on('data', (chunk: Buffer) => chunks.push(chunk));
+    child.on('error', (err) => {
+      chunks.push(Buffer.from(String(err.message ?? err), 'utf8'));
+      finish(124);
+    });
+    child.on('close', (status) => {
+      finish(timedOut ? 124 : (status ?? 1));
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(script, 'utf8');
+  });
+}
+
+async function runSshScript(
   host: string,
   script: string,
   proxyScriptPath: string | null,
   timeoutMs = 60_000,
-): { code: number; out: string } {
+): Promise<{ code: number; out: string }> {
   let last = { code: 1, out: '' };
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const r = spawnSync('ssh', [...sshBaseArgs(proxyScriptPath), host, 'zsh -l -s'], {
-      input: script,
-      encoding: 'utf8',
-      timeout: timeoutMs,
-      maxBuffer: 16 * 1024 * 1024,
-    });
-    last = {
-      code: r.status ?? (r.error ? 124 : 1),
-      out: `${r.stdout ?? ''}${r.stderr ?? ''}`,
-    };
+    last = await spawnSshOnce(host, script, proxyScriptPath, timeoutMs);
     if (last.code !== 124 && last.code !== 255) return last;
   }
   return last;
@@ -366,7 +396,7 @@ export async function attachRemoteMacMini(
   }
 
   // Safety rule: always run `ssh macmini who` before any remote runner or GUI action on Mac mini.
-  const who = runSshScript(host, 'who', proxyScriptPath, 30_000);
+  const who = await runSshScript(host, 'who', proxyScriptPath, 30_000);
   if (who.code !== 0) {
     throw new Error(
       `Mac mini (${host}) is not reachable over ssh before GUI check (exit ${who.code}): ${who.out.slice(-240)}`,
@@ -386,7 +416,7 @@ export async function attachRemoteMacMini(
 
   const cleanupRemote = async () => {
     if (remoteStarted) {
-      runSshScript(
+      await runSshScript(
         host,
         `D='${remoteDir}'
 kill_tree() { for c in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$c"; done; kill "$1" 2>/dev/null || true; }
@@ -430,7 +460,7 @@ true`,
       for (let poll = 0; poll < 16; poll += 1) {
         await sleep(500);
         if (tunnel.exitCode !== null) break;
-        const probe = runSshScript(
+        const probe = await runSshScript(
           host,
           `node -e 'fetch("http://127.0.0.1:${runnerHttp.port}/api/user/me").then(r=>r.text()).then(t=>process.exit(t.includes("id")?0:1)).catch(()=>process.exit(1))'`,
           proxyScriptPath,
@@ -466,7 +496,7 @@ true`,
 
     const resumeB64 = Buffer.from(RESUME_TEXT, 'utf8').toString('base64');
     remoteStarted = true;
-    const startRes = runSshScript(
+    const startRes = await runSshScript(
       host,
       `set -e
 REAL_HOME="$HOME"
@@ -527,7 +557,7 @@ echo REMOTE_MINI_STARTED`,
       await sleep(500);
     }
     if (machineId === null) {
-      const logCheck = runSshScript(
+      const logCheck = await runSshScript(
         host,
         `tail -n 50 '${remoteDir}/daemon.log' 2>/dev/null || true`,
         proxyScriptPath,
@@ -565,7 +595,7 @@ let daemonLog = "";
 try { daemonLog = fs.readFileSync(logFile, "utf8").slice(-4000); } catch {}
 process.stdout.write(JSON.stringify({ shortlist, homeFiles: files, daemonLog }));
 '`;
-      const res = runSshScript(host, inspectScript, proxyScriptPath, 30_000);
+      const res = await runSshScript(host, inspectScript, proxyScriptPath, 30_000);
       if (res.code !== 0) {
         throw new Error(`failed to read remote Mac mini state: ${res.out.slice(-300)}`);
       }
