@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0. Modified by Cairn from nexu-io/open-design@07258801 apps/daemon/src/projects.ts
 import { isAudioExt, isImageAttachmentExt, isVideoExt } from '@cairn/shared';
 
+export interface DocumentPreview {
+  kind: string;
+  title: string;
+  sections: Array<{ heading?: string; lines: string[] }>;
+}
+
 export type FileViewerKind =
   | 'markdown'
   | 'text'

@@ -10,14 +10,15 @@ import {
 import { attachmentIdFromKey } from '../detail/attachment-chip.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { isInlineArtifactKey } from './artifact/inline-artifact.js';
-import { type FileViewerKind, fileExtOf, kindFor } from './artifact/viewers/file-kind.js';
+import {
+  type DocumentPreview,
+  type FileViewerKind,
+  fileExtOf,
+  kindFor,
+} from './artifact/viewers/file-kind.js';
 import { attachmentUrl } from './file-pane.js';
 
-export interface DocumentPreview {
-  kind: string;
-  title: string;
-  sections: Array<{ heading?: string; lines: string[] }>;
-}
+export type { DocumentPreview };
 
 const TILE_PREVIEW_LINES = 8;
 

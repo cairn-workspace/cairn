@@ -1,4 +1,5 @@
 import {
+  type AccountLoginPayload,
   accountLoginEventSchema,
   type NotificationRecord,
   notificationRecordSchema,
@@ -9,8 +10,13 @@ import {
 } from '@cairn/shared';
 import type { QueryClient } from '@tanstack/react-query';
 import { invalidateEventQueries, patchQueryData } from './invalidate.js';
-import { applyAccountLoginEvent } from './runner-accounts.js';
 import { hasPendingTodoPatch, holdTodoPatch, withPendingTodoPatch } from './todo-freshness.js';
+
+export const ACCOUNT_LOGIN_KEY = 'account-login';
+
+export function applyAccountLoginEvent(client: QueryClient, login: AccountLoginPayload) {
+  client.setQueryData<AccountLoginPayload | null>([ACCOUNT_LOGIN_KEY, login.loginId], login);
+}
 
 function patchTodo(records: TodoRecord[] | undefined, doc: TodoRecord): TodoRecord[] | undefined {
   if (records === undefined) return records;

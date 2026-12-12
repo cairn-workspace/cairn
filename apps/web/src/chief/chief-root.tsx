@@ -1,4 +1,5 @@
 import {
+  type ComponentType,
   createContext,
   Suspense,
   useContext,
@@ -15,13 +16,13 @@ import { coordinatorSearch, useOpenComposer } from '../board/open-composer.js';
 import { RemoteUpdateToasts } from '../board/remote-update-toast.js';
 import { AccountDialogsHost } from '../components/accounts/account-dialogs.js';
 import { DelayedDialogFallback, DelayedRouteFrame } from '../components/loading-frames.js';
-import { retryableLazy, SubtreeErrorBoundary } from '../components/subtree-error-boundary.js';
+import { SubtreeErrorBoundary } from '../components/subtree-error-boundary.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { useKeyCommand } from '../keymap/keymap.js';
-import { scheduleWorkbenchChunkWarmup } from '../lib/route-prefetch.js';
+import { scheduleWorkbenchChunkWarmup } from '../lib/route-prefetch-bus.js';
 import { RouteDialogCloseProvider } from '../overlay/route-dialog.js';
 import { USAGE_PATH } from '../resources/hrefs.js';
 import { SETTINGS_HREF, settingsSectionOf } from '../settings/settings-href.js';
@@ -35,9 +36,11 @@ export interface ChiefRootApi {
   pendingQuestions: OriginChiefQuestion[];
 }
 
-const SettingsDialog = retryableLazy(() =>
-  import('../settings/settings-page.js').then((m) => ({ default: m.SettingsDialog })),
-);
+export interface SettingsDialogProps {
+  open?: boolean;
+  section: string;
+  onClose: () => void;
+}
 
 function useOverlayFocusRestore(open: boolean): void {
   const openerRef = useRef<HTMLElement | null>(null);
@@ -108,9 +111,11 @@ function routeDialogFallbackMeta(
 export function ChiefRoot({
   routes,
   dialogRoutes,
+  SettingsDialog,
 }: {
   routes: RouteObject[];
   dialogRoutes: RouteObject[];
+  SettingsDialog: ComponentType<SettingsDialogProps>;
 }) {
   const { t } = useI18n();
   const routeLocation = useLocation();

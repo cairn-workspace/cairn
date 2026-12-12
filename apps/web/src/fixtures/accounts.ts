@@ -1,6 +1,6 @@
 import { DEFAULT_DEVIN_MODELS, type ModelSource, type RoutingRuleRecord } from '@cairn/shared';
 import type { MachineWithProviders } from '../api/claude-accounts.js';
-import type { ModelRouting } from '../api/model-routing.js';
+import type { ModelRouting } from '../api/model-routing-types.js';
 import { MACHINE_ID, MACHINE_NAME, MACHINE_REMOTE_ID, MACHINE_REMOTE_NAME, r7 } from './core.js';
 import type { FixtureSet } from './records.js';
 import { RESOURCES, resourcesDefault } from './resources.js';

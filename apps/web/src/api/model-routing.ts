@@ -2,19 +2,33 @@ import type {
   ProjectModelChoice,
   ProviderRecord,
   RouteUse,
-  RoutingConnection,
   RuleFix,
   RuleIssue,
   TeamRoutingSettings,
 } from '@cairn/shared';
 import { useQuery } from '@tanstack/react-query';
-import type { RoutingSourceGroup } from '../components/settings/routing-graph.js';
+import type { ReactNode } from 'react';
 import type { ModelOption } from '../fixtures/records.js';
 import type { TFunc } from '../i18n/translate.js';
 import { api } from './client.js';
+import type { ModelRouting } from './model-routing-types.js';
 
-export interface ModelRouting {
-  connections: RoutingConnection[];
+export type { ModelRouting };
+
+export interface RoutingSource {
+  id: string;
+  name: string;
+  tag?: string;
+  target?: string;
+  broken?: boolean;
+  /** The 修复 control a broken rule shows in place of its tag. */
+  fix?: ReactNode;
+  lead?: ReactNode;
+}
+
+export interface RoutingSourceGroup {
+  label: string;
+  nodes: RoutingSource[];
 }
 
 export const MODEL_ROUTING_KEY = 'model-routing';

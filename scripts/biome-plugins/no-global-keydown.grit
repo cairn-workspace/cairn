@@ -1,5 +1,11 @@
 `$target.addEventListener($type, $...)` as $listen where {
-  $target <: or { `window`, `document` },
-  $type <: or { `'keydown'`, `"keydown"` },
+  $target <: or {
+    `window`,
+    `document`
+  },
+  $type <: or {
+    `'keydown'`,
+    `"keydown"`
+  },
   register_diagnostic(span=$listen, message="bind global keys in keymap/bindings.ts and handle them with useKeyCommand", severity="error")
 }

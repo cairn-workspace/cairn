@@ -9,24 +9,11 @@ import {
   useRef,
   useState,
 } from 'react';
+import type { RoutingSource, RoutingSourceGroup } from '../../api/model-routing.js';
 import { useI18n } from '../../i18n/provider.js';
 import { SETTINGS_SECTION_TITLE_CLS } from '../settings-list.js';
 
-export interface RoutingSource {
-  id: string;
-  name: string;
-  tag?: string;
-  target?: string;
-  broken?: boolean;
-  /** The 修复 control a broken rule shows in place of its tag. */
-  fix?: ReactNode;
-  lead?: ReactNode;
-}
-
-export interface RoutingSourceGroup {
-  label: string;
-  nodes: RoutingSource[];
-}
+export type { RoutingSource, RoutingSourceGroup };
 
 export interface RoutingTarget {
   id: string;

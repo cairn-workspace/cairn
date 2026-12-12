@@ -72,7 +72,7 @@ import {
   prefetchProjectChannel,
   prefetchProjectSettingsRoute,
   prefetchSettingsShell,
-} from '../lib/route-prefetch.js';
+} from '../lib/route-prefetch-bus.js';
 import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
 import { SETTINGS_HREF } from '../settings/settings-href.js';
 import { DesktopUpdateButton } from './desktop-update.js';
@@ -1109,7 +1109,6 @@ export function BoardSidebar({
     </SidebarTip>
   );
   const settingsIntent = () => {
-    void import('../settings/settings-page.js');
     prefetchSettingsShell(qc, live ? teamId : undefined);
   };
 

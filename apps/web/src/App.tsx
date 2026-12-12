@@ -17,6 +17,15 @@ import { retryableLazy, SubtreeErrorBoundary } from './components/subtree-error-
 import { Toaster } from './components/ui/toaster.js';
 import { TooltipProvider } from './components/ui/tooltip.js';
 import { I18nProvider } from './i18n/provider.js';
+import {
+  prefetchNewProjectRoute,
+  prefetchProjectChannel,
+  prefetchProjectSettingsRoute,
+  prefetchSettingsShell,
+  scheduleIdlePrefetch,
+  scheduleWorkbenchChunkWarmup,
+} from './lib/route-prefetch.js';
+import { registerRoutePrefetchHandlers } from './lib/route-prefetch-bus.js';
 import { ImPairingRequestBanner } from './overlay/im-pairing-request-banner.js';
 import { TokenGate } from './overlay/token-gate.js';
 import { ProjectHomeRedirect } from './pages/project-redirect.js';
@@ -117,12 +126,24 @@ const PAGE_ROUTES = withBoundary([
   { path: '*', element: <Navigate to="/app" replace /> },
 ]);
 
+registerRoutePrefetchHandlers({
+  prefetchSettingsShell,
+  prefetchNewProjectRoute,
+  prefetchProjectChannel,
+  prefetchProjectSettingsRoute,
+  scheduleWorkbenchChunkWarmup,
+});
+
+const SettingsDialog = retryableLazy(() =>
+  import('./settings/settings-page.js').then((m) => ({ default: m.SettingsDialog })),
+);
+
 export const router = createBrowserRouter([
   {
     HydrateFallback: DelayedRouteFrame,
     element: (
       <RouteBoundary>
-        <LiveDataBridge />
+        <LiveDataBridge onLiveReady={scheduleIdlePrefetch} />
       </RouteBoundary>
     ),
     children: [
@@ -143,7 +164,13 @@ export const router = createBrowserRouter([
         ),
         children: [
           {
-            element: <ChiefRoot routes={PAGE_ROUTES} dialogRoutes={DIALOG_ROUTES} />,
+            element: (
+              <ChiefRoot
+                routes={PAGE_ROUTES}
+                dialogRoutes={DIALOG_ROUTES}
+                SettingsDialog={SettingsDialog}
+              />
+            ),
             children: [{ path: '*', element: null }],
           },
         ],

@@ -19,7 +19,6 @@ import { activeLocale } from '../i18n/locale.js';
 import { useI18n } from '../i18n/provider.js';
 import { translate } from '../i18n/translate.js';
 import { errorWasSurfaced } from '../lib/mutation-error-report.js';
-import { scheduleIdlePrefetch } from '../lib/route-prefetch.js';
 import { useClientPresence } from '../pwa/thread-presence.js';
 import { settingsSectionOf } from '../settings/settings-href.js';
 import { BOOTSTRAP_QUERY_KEY, hydrateBootstrapCache, isBootstrapPayload } from './bootstrap.js';
@@ -117,7 +116,11 @@ export function ApiProvider({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }
 
-export function LiveDataBridge() {
+export function LiveDataBridge({
+  onLiveReady,
+}: {
+  onLiveReady?: (qc: QueryClient, teamId: string) => (() => void) | undefined;
+} = {}) {
   const { pathname, search } = useLocation();
   const searchParams = useMemo(() => new URLSearchParams(search), [search]);
   const live = useMemo(() => !isFixtureMode(searchParams), [searchParams]);
@@ -154,8 +157,8 @@ export function LiveDataBridge() {
   useTeamStream(teamId, live);
   useClientPresence(teamId, live);
   useEffect(
-    () => (live && teamId !== undefined ? scheduleIdlePrefetch(qc, teamId) : undefined),
-    [live, qc, teamId],
+    () => (live && teamId !== undefined ? onLiveReady?.(qc, teamId) : undefined),
+    [live, onLiveReady, qc, teamId],
   );
   const outage = useConnectionOutage();
   const { t } = useI18n();

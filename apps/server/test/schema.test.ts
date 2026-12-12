@@ -145,6 +145,45 @@ describe('the schema and migration journal (the 01 §6 list)', () => {
       migrate(db, { migrationsFolder: directory });
       db.run(sql`INSERT INTO team (id, name, createdAt) VALUES ('legacy', 'Legacy', 0)`);
       db.run(sql`INSERT INTO user (id, displayName) VALUES ('legacy-user', 'Legacy Owner')`);
+      migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+      seed(db);
+      const remainingTables = (
+        db.all(sql`SELECT name FROM sqlite_master WHERE type = 'table'`) as { name: string }[]
+      ).map((r) => r.name);
+      expect(remainingTables).not.toContain('antigravity_subscription');
+      expect(remainingTables).not.toContain('claude_subscription');
+      expect(remainingTables).not.toContain('devin_subscription');
+      expect(db.select().from(schema.pushDelivery).all()).toEqual([]);
+    } finally {
+      sqlite.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('upgrades a pre-0332 database with legacy antigravity_subscription rows into provider', () => {
+    const journal = JSON.parse(
+      readFileSync(resolve(MIGRATIONS_FOLDER, 'meta/_journal.json'), 'utf8'),
+    ) as { entries: { tag: string; when: number }[] };
+    const dropIdx = journal.entries.findIndex((entry) => entry.tag.startsWith('0332_'));
+    expect(dropIdx).toBeGreaterThan(0);
+    const beforeDrop = journal.entries.slice(0, dropIdx);
+    const directory = makeTestTempDir('cairn-migration-pre-0332-');
+    const sqlite = new Database(':memory:');
+    try {
+      mkdirSync(resolve(directory, 'meta'));
+      writeFileSync(
+        resolve(directory, 'meta/_journal.json'),
+        JSON.stringify({ ...journal, entries: beforeDrop }),
+      );
+      for (const entry of beforeDrop)
+        copyFileSync(
+          resolve(MIGRATIONS_FOLDER, `${entry.tag}.sql`),
+          resolve(directory, `${entry.tag}.sql`),
+        );
+      const db = drizzle(sqlite, { schema });
+      migrate(db, { migrationsFolder: directory });
+      db.run(sql`INSERT INTO team (id, name, createdAt) VALUES ('legacy', 'Legacy', 0)`);
+      db.run(sql`INSERT INTO user (id, displayName) VALUES ('legacy-user', 'Legacy Owner')`);
       db.run(
         sql`INSERT INTO antigravity_subscription (id, teamId, label, tokenCipher, enabledAt, createdAt) VALUES ('legacy-agy-key', 'legacy', 'Gemini Key', 'v1:sealed', 1, 1)`,
       );
@@ -168,7 +207,6 @@ describe('the schema and migration journal (the 01 §6 list)', () => {
         providerId: 'google',
         apiKeyCipher: 'v1:sealed',
       });
-      expect(db.select().from(schema.pushDelivery).all()).toEqual([]);
     } finally {
       sqlite.close();
       rmSync(directory, { recursive: true, force: true });

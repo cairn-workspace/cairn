@@ -50,7 +50,7 @@ import {
   type UsageCost,
 } from '@cairn/shared';
 import type { MachineProvider } from '../api/claude-accounts.js';
-import type { DocumentPreview } from '../board/file-data.js';
+import type { DocumentPreview } from '../board/artifact/viewers/file-kind.js';
 import type { OarStreamDisplayItem } from '../oar/stream-model.js';
 import type { AccountsContent } from './accounts.js';
 
