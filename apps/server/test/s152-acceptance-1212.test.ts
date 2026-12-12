@@ -5,6 +5,7 @@ import { formatGitReceiptLine, type GitReceipt } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { resolveCoordinatorReplyFileSource } from '../src/coordinator/index.js';
 import { openDbWithHandle } from '../src/db/client.js';
 import {
   browserSession,
@@ -18,7 +19,6 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { runGit } from '../src/lib/git.js';
-import { resolveCoordinatorReplyFileSource } from '../src/coordinator/index.js';
 import { hashCredential } from '../src/lib/hash.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
