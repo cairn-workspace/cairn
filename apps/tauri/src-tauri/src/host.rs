@@ -1,11 +1,14 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_store::StoreExt;
 use url::Url;
 
 const STORE_FILE: &str = "cairn-host.json";
 const HOSTS_KEY: &str = "hosts";
 const LOCAL_ID: &str = "local";
+const DEVICE_TOKEN_PREFIX: &str = "cairn_dev_";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -20,6 +23,8 @@ pub struct RemoteHost {
 pub struct PersistedHosts {
     pub active_id: String,
     pub remotes: Vec<RemoteHost>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub device_tokens: BTreeMap<String, String>,
 }
 
 impl Default for PersistedHosts {
@@ -27,7 +32,44 @@ impl Default for PersistedHosts {
         Self {
             active_id: LOCAL_ID.to_string(),
             remotes: Vec::new(),
+            device_tokens: BTreeMap::new(),
         }
+    }
+}
+
+impl PersistedHosts {
+    pub fn set_device_token(&mut self, origin: &str, token: &str) -> Result<(), String> {
+        let key = origin_key(origin)?;
+        let validated = validate_device_token(token)?;
+        self.device_tokens.insert(key, validated);
+        Ok(())
+    }
+
+    pub fn get_device_token(&self, origin: &str) -> Result<Option<String>, String> {
+        let key = origin_key(origin)?;
+        Ok(self.device_tokens.get(&key).cloned())
+    }
+
+    pub fn clear_device_token(&mut self, origin: &str) -> Result<bool, String> {
+        let key = origin_key(origin)?;
+        Ok(self.device_tokens.remove(&key).is_some())
+    }
+
+    pub fn remove_remote_by_id(&mut self, id: &str) -> Result<bool, String> {
+        if id == LOCAL_ID {
+            return Err("Cannot remove the local host.".into());
+        }
+        let was_active = self.active_id == id;
+        for remote in self.remotes.iter().filter(|r| r.id == id) {
+            if let Ok(key) = origin_key(&remote.url) {
+                self.device_tokens.remove(&key);
+            }
+        }
+        self.remotes.retain(|r| r.id != id);
+        if was_active {
+            self.active_id = LOCAL_ID.to_string();
+        }
+        Ok(was_active)
     }
 }
 
@@ -70,6 +112,26 @@ pub fn validate_remote_url(raw: &str) -> Result<Url, String> {
         return Err("Remote host URL must include a hostname.".into());
     }
     Ok(parsed)
+}
+
+pub fn origin_key(raw: &str) -> Result<String, String> {
+    let parsed = validate_remote_url(raw)?;
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "Remote host URL must include a hostname.".to_string())?;
+    let port_suffix = match parsed.port() {
+        Some(port) => format!(":{port}"),
+        None => String::new(),
+    };
+    Ok(format!("{}://{}{}", parsed.scheme(), host, port_suffix))
+}
+
+pub fn validate_device_token(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if !trimmed.starts_with(DEVICE_TOKEN_PREFIX) || trimmed.len() <= DEVICE_TOKEN_PREFIX.len() {
+        return Err("Invalid paired device token.".into());
+    }
+    Ok(trimmed.to_string())
 }
 
 pub fn normalize_origin(raw: &str) -> Result<String, String> {
@@ -122,7 +184,21 @@ pub fn save_persisted(app: &AppHandle, hosts: &PersistedHosts) -> Result<(), Str
     let store = app.store(STORE_FILE).map_err(|e| e.to_string())?;
     let value = serde_json::to_value(hosts).map_err(|e| e.to_string())?;
     store.set(HOSTS_KEY, value);
-    store.save().map_err(|e| e.to_string())
+    store.save().map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(app_data_dir) = app.path().app_data_dir() {
+            let store_path = app_data_dir.join(STORE_FILE);
+            if store_path.exists() {
+                let _ = std::fs::set_permissions(
+                    &store_path,
+                    std::fs::Permissions::from_mode(0o600),
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 pub fn status_from_persisted(hosts: &PersistedHosts) -> DesktopHostStatus {
@@ -208,21 +284,40 @@ pub async fn host_remove_remote(
     app: AppHandle,
     id: String,
 ) -> Result<DesktopHostStatus, String> {
-    if id == LOCAL_ID {
-        return Err("Cannot remove the local host.".into());
-    }
     let mut hosts = load_persisted(&app);
-    let was_active = hosts.active_id == id;
-    hosts.remotes.retain(|r| r.id != id);
-    if was_active {
-        hosts.active_id = LOCAL_ID.to_string();
-    }
+    let was_active = hosts.remove_remote_by_id(&id)?;
     save_persisted(&app, &hosts)?;
     if was_active {
         crate::sidecar::shutdown_all(&app);
         crate::sidecar::boot_host(&app, &BootTarget::Local).await?;
     }
     Ok(status_from_persisted(&hosts))
+}
+
+#[tauri::command]
+pub fn host_save_device_token(
+    app: AppHandle,
+    origin: String,
+    token: String,
+) -> Result<(), String> {
+    let mut hosts = load_persisted(&app);
+    hosts.set_device_token(&origin, &token)?;
+    save_persisted(&app, &hosts)
+}
+
+#[tauri::command]
+pub fn host_get_device_token(app: AppHandle, origin: String) -> Result<Option<String>, String> {
+    let hosts = load_persisted(&app);
+    hosts.get_device_token(&origin)
+}
+
+#[tauri::command]
+pub fn host_clear_device_token(app: AppHandle, origin: String) -> Result<(), String> {
+    let mut hosts = load_persisted(&app);
+    if hosts.clear_device_token(&origin)? {
+        save_persisted(&app, &hosts)?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -297,6 +392,7 @@ mod tests {
                 name: "gcloud".to_string(),
                 url: "http://100.106.216.59:5173".to_string(),
             }],
+            device_tokens: BTreeMap::new(),
         };
         assert_eq!(
             resolve_target(&persisted),
@@ -320,6 +416,35 @@ mod tests {
         assert_eq!(
             slug_for_remote("http://100.106.216.59:8788", &existing),
             "remote-100-106-216-59-2"
+        );
+    }
+
+    #[test]
+    fn legacy_json_and_device_token_lifecycle() {
+        let raw = r#"{"activeId":"remote-box","remotes":[{"id":"remote-box","name":"Remote","url":"https://cairn.example.com:8443/app"}]}"#;
+        let mut hosts: PersistedHosts = serde_json::from_str(raw).unwrap();
+        assert!(hosts.device_tokens.is_empty());
+        assert!(hosts
+            .set_device_token("https://cairn.example.com:8443", "invalid")
+            .is_err());
+        hosts
+            .set_device_token(
+                "https://cairn.example.com:8443/app/#pair",
+                " cairn_dev_token12345 ",
+            )
+            .unwrap();
+        assert_eq!(
+            hosts
+                .get_device_token("https://cairn.example.com:8443")
+                .unwrap(),
+            Some("cairn_dev_token12345".to_string())
+        );
+        assert!(hosts.remove_remote_by_id("remote-box").unwrap());
+        assert_eq!(
+            hosts
+                .get_device_token("https://cairn.example.com:8443")
+                .unwrap(),
+            None
         );
     }
 }

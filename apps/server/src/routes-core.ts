@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import {
   BROWSER_AUTH_HEADER,
   type ClerkAuthConfigResponse,
+  DEVICE_TOKEN_PREFIX,
   dailyUsageQuerySchema,
   hostMigrationDeleteBodySchema,
   hostMigrationMoveBodySchema,
@@ -78,7 +79,11 @@ import {
   markNotificationUnread,
 } from './services/notifications.js';
 import { createPasswordAttempts } from './services/owner-password.js';
-import { pairedDeviceExists, pairedDeviceIdOfToken } from './services/paired-devices.js';
+import {
+  deviceStreamsOf,
+  pairedDeviceExists,
+  pairedDeviceIdOfToken,
+} from './services/paired-devices.js';
 import {
   coordinatorProfile,
   upsertRoutingRule,
@@ -122,11 +127,36 @@ export function createCoreRoutes(ctx: AppContext) {
       await next();
     })
     .post('/api/auth/access', async (c) => {
-      if (ctx.accessVerifier == null) return c.json({ error: 'Not found' }, 404);
       const site = c.req.header('sec-fetch-site');
       if (site !== undefined && site !== 'same-origin' && site !== 'none') {
         return c.json({ error: 'same-origin proof required' }, 403);
       }
+      const bearerMatch = /^Bearer\s+(.+)$/i.exec(c.req.header('authorization') ?? '');
+      const bearerToken = bearerMatch?.[1]?.trim() ?? null;
+      if (bearerToken?.startsWith(DEVICE_TOKEN_PREFIX)) {
+        if (ctx.authToken === null) {
+          return c.json({ error: 'pairing needs token auth, which is turned off' }, 409);
+        }
+        const deviceId = pairedDeviceIdOfToken(ctx.db, bearerToken);
+        if (
+          deviceId === null ||
+          deviceStreamsOf(ctx.db).isRevoked(deviceId) ||
+          !pairedDeviceExists(ctx.db, deviceId)
+        ) {
+          ctx.logger?.info({ outcome: 'invalid-device', status: 401 }, 'device access exchange');
+          return c.json({ error: 'Unauthorized' }, 401);
+        }
+        ctx.logger?.info({ outcome: 'device', deviceId, status: 200 }, 'device access exchange');
+        const session = issueBrowserSession(ctx.db, 'device', deviceId);
+        setAuthCookie(
+          c,
+          session.token,
+          requestIsSecure(c, ctx.webOrigin, ctx.trustedProxies),
+          session.expiresAt,
+        );
+        return c.json({ ok: true });
+      }
+      if (ctx.accessVerifier == null) return c.json({ error: 'Not found' }, 404);
       const verdict = await ctx.accessVerifier(c.req.header('cf-access-jwt-assertion'));
       if (verdict.kind !== 'owner') {
         const refusal = ACCESS_REFUSALS[verdict.kind];
