@@ -462,6 +462,16 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'ChatGPT Codex device-code poll; stores the sealed OAuth secret as the openai-codex provider',
   },
   {
+    method: 'POST',
+    path: '/api/machines/{id}/pty-token',
+    note: 'mints a short-lived PTY WebSocket token for on-demand manual shell (/api/machines/{id}/pty/{channelId}) with 2–5 min warm-idle keepalive',
+  },
+  {
+    method: 'DELETE',
+    path: '/api/machines/{id}/pty/{sessionKey}',
+    note: 'explicitly closes a manual shell PTY session and tears down its process tree',
+  },
+  {
     method: 'GET',
     path: '/api/oauth/callback',
     query: ['code', 'state', 'error'],

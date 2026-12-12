@@ -379,6 +379,12 @@ export interface OarWorkerStreamEventHandlerOptions {
   readonly onDesktopPermissionSettings?: (
     event: Extract<MachineStreamEvent, { type: 'machine.desktop.permission_settings' }>,
   ) => void | Promise<void>;
+  readonly onPtyOpen?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.pty.open' }>,
+  ) => void | Promise<void>;
+  readonly onPtyClose?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.pty.close' }>,
+  ) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
   /** Receives normalized computer calls; malformed calls are reported through `onError`. */
@@ -461,6 +467,12 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'machine.desktop.permission_settings':
         runAsync(() => options.onDesktopPermissionSettings?.(event));
+        return;
+      case 'machine.pty.open':
+        runAsync(() => options.onPtyOpen?.(event));
+        return;
+      case 'machine.pty.close':
+        runAsync(() => options.onPtyClose?.(event));
         return;
       case 'oar.worker':
         options.dispatcher.enqueue(event);
@@ -551,6 +563,12 @@ export interface OarWorkerMachineStreamOptions {
   ) => void | Promise<void>;
   readonly onDesktopPermissionSettings?: (
     event: Extract<MachineStreamEvent, { type: 'machine.desktop.permission_settings' }>,
+  ) => void | Promise<void>;
+  readonly onPtyOpen?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.pty.open' }>,
+  ) => void | Promise<void>;
+  readonly onPtyClose?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.pty.close' }>,
   ) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
@@ -693,6 +711,8 @@ export function startOarWorkerMachineStream(
     ...(options.onDesktopPermissionSettings !== undefined
       ? { onDesktopPermissionSettings: options.onDesktopPermissionSettings }
       : {}),
+    ...(options.onPtyOpen !== undefined ? { onPtyOpen: options.onPtyOpen } : {}),
+    ...(options.onPtyClose !== undefined ? { onPtyClose: options.onPtyClose } : {}),
     ...(options.onWake !== undefined ? { onWake: options.onWake } : {}),
     onShutdown: () => {
       shutdown.abort(new Error('the server told this Runner to stop'));

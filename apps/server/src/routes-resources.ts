@@ -560,6 +560,34 @@ export function createResourceRoutes(ctx: AppContext) {
       return c.json({ ok: true as const }, 202);
     })
 
+    .post('/api/machines/:id/pty-token', async (c) => {
+      const id = c.req.param('id');
+      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
+      if (!row || row.retiredAt !== null) throw notFound(`machine ${id}`);
+      const teamId = requireTeam(ctx, row.teamId);
+      if (!ctx.manualShells) throw new HttpError(503, 'manual shell gateway unavailable');
+      const rawBody = await c.req.json().catch(() => ({}));
+      const opened = ctx.manualShells.open(
+        teamId,
+        ctx.user.id,
+        row.id,
+        rawBody,
+        pairedDeviceIdOf(c),
+      );
+      return c.json(opened, 201);
+    })
+
+    .delete('/api/machines/:id/pty/:sessionKey', (c) => {
+      const id = c.req.param('id');
+      const sessionKey = c.req.param('sessionKey');
+      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
+      if (!row || row.retiredAt !== null) throw notFound(`machine ${id}`);
+      const teamId = requireTeam(ctx, row.teamId);
+      if (!ctx.manualShells) throw new HttpError(503, 'manual shell gateway unavailable');
+      ctx.manualShells.closeSession(teamId, row.id, sessionKey);
+      return c.body(null, 204);
+    })
+
     .get('/api/capabilities', async (c) => {
       return c.json(
         capabilitiesResponseSchema.parse({

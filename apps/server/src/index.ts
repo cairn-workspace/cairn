@@ -73,6 +73,7 @@ import { backfillInfoReportVersions } from './services/info-handoff.js';
 import { createLocalApiService } from './services/local-api.js';
 import { MachineWakeHub } from './services/machine-wake-hub.js';
 import { demoteMigratedLocalMachines, seedLocalMachine } from './services/machines.js';
+import { manualShellsOf } from './services/manual-shell-gateway.js';
 import { adoptGithubConnectorGrants } from './services/mcp-github-connector.js';
 import {
   hydrateMissingConnectorTools,
@@ -326,6 +327,12 @@ const ctx: AppContext = {
   claimHoldMs: config.claimHoldMs,
   streamTickets: createStreamTicketBook(),
   previewTokens: createPreviewTokenBook(),
+  manualShells: manualShellsOf({
+    db,
+    machineHub,
+    secretBox,
+    trustedProxies: new Set(config.trustedProxies),
+  }),
   ...(process.env.CAIRN_PREVIEW_ORIGIN?.trim()
     ? { previewOrigin: process.env.CAIRN_PREVIEW_ORIGIN.trim().replace(/\/+$/, '') }
     : {}),
@@ -552,7 +559,14 @@ void reconcileEffects(db, effectRegistry)
   .catch((error: unknown) => {
     logger.warn({ err: error }, 'external effects could not be reconciled');
   });
+const manualShells = manualShellsOf({
+  db,
+  machineHub,
+  secretBox,
+  trustedProxies: new Set(config.trustedProxies),
+});
 browserScreens.attach(server);
+manualShells.attach(server);
 const stopTeamStreams = attachTeamStreamSockets(server, ctx);
 const stopUnclaimedUpgrades = closeUnclaimedUpgrades(server);
 
@@ -588,6 +602,7 @@ async function shutdown(): Promise<void> {
     drain: drainHttp,
     release: () => {
       browserScreens.close();
+      manualShells.close();
       stopTeamStreams();
       stopUnclaimedUpgrades();
     },

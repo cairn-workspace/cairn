@@ -17,6 +17,7 @@ import type { ImService } from './services/im/core.js';
 import type { LocalApiController } from './services/local-api.js';
 import type { EnrollmentEntry } from './services/machine-enrollment.js';
 import type { MachineWakeHub } from './services/machine-wake-hub.js';
+import type { ManualShellGateway } from './services/manual-shell-gateway.js';
 import type { GithubAppRegistration, McpOAuthState } from './services/mcp-servers.js';
 import type { OarCoordinatorSupervisor } from './services/oar-coordinator-supervisor.js';
 import type { OarHandoffSummarize } from './services/oar-session-handoff.js';
@@ -68,8 +69,7 @@ export interface AppContext {
   streamTickets: StreamTicketBook;
   previewTokens?: PreviewTokenBook;
   previewOrigin?: string;
-  previewTokens?: PreviewTokenBook;
-  previewOrigin?: string;
+  manualShells?: ManualShellGateway;
   enrollments: Map<string, EnrollmentEntry>;
   reposDir: string;
   workspacesDir?: string | undefined;

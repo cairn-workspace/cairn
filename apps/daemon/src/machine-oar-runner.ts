@@ -35,6 +35,7 @@ import {
   workspaceGitReceipt,
 } from './oar-git-receipt.js';
 import { cleanupPiAgentDir } from './oar-runtime-env.js';
+import { PtySessionManager } from './pty/pty-session-manager.js';
 import {
   type OarPresenceCapabilities,
   withOarPresenceProbeGrace,
@@ -409,6 +410,11 @@ export async function connectOarMachineRunner(
     ...(options.diskFloorMb !== undefined ? { floorMb: options.diskFloorMb } : {}),
   });
   const ownedDesktop = options.desktop === undefined;
+  const ptySessions = new PtySessionManager({
+    defaultWorkspacesDir: options.paths.workspacesDir,
+    log: (line) => options.logger.machine(line),
+  });
+  let activePtyRelays = 0;
   const desktop =
     options.desktop ??
     createDesktopController({
@@ -1036,6 +1042,87 @@ export async function connectOarMachineRunner(
     onDesktopPermissionSettings: async (event) => {
       await desktop.openPermissionSettings(event.permission);
     },
+    onPtyOpen: async (event) => {
+      const channel = event.channel;
+      activePtyRelays += 1;
+      let relayFinished = false;
+      let detachHook: (() => void) | undefined;
+      const finishRelay = () => {
+        if (relayFinished) return;
+        relayFinished = true;
+        activePtyRelays -= 1;
+        detachHook?.();
+        detachHook = undefined;
+      };
+      try {
+        const wsOrigin = authenticated.serverUrl.replace(/^http/i, 'ws').replace(/\/$/, '');
+        const wsUrl = `${wsOrigin}/api/machine/pty/${channel.id}`;
+        const ws = new WebSocket(wsUrl, {
+          protocols: ['binary'],
+          headers: { Authorization: authenticated.authHeader() },
+        });
+        ws.binaryType = 'arraybuffer';
+        ws.addEventListener('open', () => {
+          void ptySessions
+            .attach(
+              {
+                sessionKey: channel.sessionKey,
+                ...(channel.cwd !== undefined ? { cwd: channel.cwd } : {}),
+                ...(channel.cols !== undefined ? { cols: channel.cols } : {}),
+                ...(channel.rows !== undefined ? { rows: channel.rows } : {}),
+                warmIdleMs: channel.warmIdleMs,
+              },
+              {
+                get readyState() {
+                  return ws.readyState;
+                },
+                send(data) {
+                  ws.send(typeof data === 'string' ? data : new Uint8Array(data));
+                },
+                close(code, reason) {
+                  try {
+                    ws.close(code, reason);
+                  } catch {}
+                },
+              },
+            )
+            .then((attached) => {
+              if (ws.readyState !== WebSocket.OPEN) {
+                attached.handleDetach();
+                finishRelay();
+                return;
+              }
+              detachHook = attached.handleDetach;
+              ws.addEventListener('message', (ev) => {
+                const isBinary = typeof ev.data !== 'string';
+                const payload = isBinary
+                  ? Buffer.from(ev.data as ArrayBuffer)
+                  : (ev.data as string);
+                attached.handleMessage(payload, isBinary);
+              });
+            })
+            .catch((err: unknown) => {
+              options.logger.machine(`PTY attach failed: ${messageOf(err)}`);
+              try {
+                ws.close(1011, 'pty_attach_failed');
+              } catch {}
+              finishRelay();
+            });
+        });
+        ws.addEventListener('close', () => {
+          finishRelay();
+        });
+        ws.addEventListener('error', () => {
+          finishRelay();
+        });
+      } catch (error) {
+        finishRelay();
+        throw error;
+      }
+    },
+    onPtyClose: async (event) => {
+      await ptySessions.closeSession(event.sessionKey, 'server_requested');
+    },
     onError: (error, sessionId) =>
       options.logger.machine(`OAR worker ${sessionId} failed: ${messageOf(error)}`),
     onShutdown: () => {
@@ -1064,6 +1151,7 @@ export async function connectOarMachineRunner(
       isIdle: () =>
         stream.dispatcher.inFlightCount === 0 &&
         activeScreenRelays === 0 &&
+        activePtyRelays === 0 &&
         activeBrowserActions === 0 &&
         activeMachineTools === 0,
       pauseClaims: () => undefined,
@@ -1113,6 +1201,7 @@ export async function connectOarMachineRunner(
             .catch(() => {});
         }
         keepAwake.stop();
+        await ptySessions.disposeAll().catch(() => {});
         if (ownedDesktop) await desktop.close().catch(() => {});
         await options.machineTools.close?.().catch(() => {});
         await stream.dispose();

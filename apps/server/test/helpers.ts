@@ -44,6 +44,7 @@ import { createDevinSubscription } from '../src/services/devin-subscriptions.js'
 import { ConversationStreamHub, TeamStreamHub } from '../src/services/events.js';
 import type { MachineDeps } from '../src/services/machine-deps.js';
 import { MachineWakeHub } from '../src/services/machine-wake-hub.js';
+import { manualShellsOf } from '../src/services/manual-shell-gateway.js';
 import { newMcpOAuthState } from '../src/services/mcp-servers.js';
 import { type CapturePage, createPageThumbnails } from '../src/services/page-thumbnails.js';
 import { createPreviewTokenBook } from '../src/services/preview-tokens.js';
@@ -256,6 +257,11 @@ export function bootServer(
       claimHoldMs: opts.claimHoldMs ?? 250,
       streamTickets: createStreamTicketBook(),
       previewTokens: createPreviewTokenBook(),
+      manualShells: manualShellsOf({
+        db,
+        machineHub,
+        secretBox,
+      }),
       enrollments: new Map(),
       oauthStates,
       mcpOAuthRelayFlows: new Map(),

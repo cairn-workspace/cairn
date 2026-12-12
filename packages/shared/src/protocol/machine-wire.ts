@@ -611,6 +611,29 @@ export const browserActionSchema = z.object({
 });
 export type BrowserActionBody = z.infer<typeof browserActionSchema>;
 
+export const manualShellRequestSchema = z.object({
+  id: z.string().regex(/^[a-f0-9]{64}$/),
+  machineId: recordId,
+  sessionKey: z.string().min(1).max(256),
+  cwd: z.string().min(1).max(4096).optional(),
+  cols: z.number().int().min(10).max(500).optional(),
+  rows: z.number().int().min(4).max(300).optional(),
+  warmIdleMs: z.number().int().min(100).max(300_000),
+  expiresAt: z.number().int().nonnegative(),
+});
+export type ManualShellRequest = z.infer<typeof manualShellRequestSchema>;
+
+export const openManualShellBodySchema = z
+  .object({
+    sessionKey: z.string().max(256).optional(),
+    cwd: z.string().max(4096).optional(),
+    cols: z.number().int().min(10).max(500).optional(),
+    rows: z.number().int().min(4).max(300).optional(),
+    warmIdleMs: z.number().int().min(100).max(300_000).optional(),
+  })
+  .strict();
+export type OpenManualShellBody = z.infer<typeof openManualShellBodySchema>;
+
 export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('wake') }),
   machineOarWorkerEventSchema,
@@ -651,6 +674,8 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     type: z.literal('machine.desktop.permission_settings'),
     permission: z.enum(['accessibility', 'screenRecording']).optional(),
   }),
+  z.object({ type: z.literal('machine.pty.open'), channel: manualShellRequestSchema }),
+  z.object({ type: z.literal('machine.pty.close'), sessionKey: z.string().min(1).max(256) }),
 ]);
 export type MachineStreamEvent = z.infer<typeof machineStreamEventSchema>;
 
