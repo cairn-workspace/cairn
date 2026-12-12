@@ -1341,11 +1341,16 @@ export async function runOarWorkerSession(
         },
       ]);
       await pump.waitForIdle();
-      const followUpDelivery = await session.deliver(followUp.text, {
-        ...(followUp.clientMessageId !== undefined
-          ? { inputId: runtimeInputIdForClientMessage(followUp.clientMessageId) }
-          : {}),
-      });
+      const racedFollowUpDelivery = await raceTerminal(
+        session.deliver(followUp.text, {
+          ...(followUp.clientMessageId !== undefined
+            ? { inputId: runtimeInputIdForClientMessage(followUp.clientMessageId) }
+            : {}),
+        }),
+        terminalSeen,
+      );
+      if (racedFollowUpDelivery.terminal) break;
+      const followUpDelivery = racedFollowUpDelivery.value;
       if (followUp.clientMessageId !== undefined) {
         const outcome =
           followUpDelivery.landed === 'rejected'

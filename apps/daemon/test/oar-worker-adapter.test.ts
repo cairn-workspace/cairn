@@ -28,6 +28,7 @@ import type { OarRuntimeClient, OarRuntimeSession } from '../src/runtime/oar/wor
 import {
   createOarWorkerLifecycle,
   mapOarRawEvent,
+  OarWorkerControl,
   runOarWorkerSession,
 } from '../src/runtime/oar/worker-adapter.js';
 import type {
@@ -116,10 +117,46 @@ class FakeOarSession implements OarRuntimeSession {
   async deliver(input: string, options?: DeliverOptions): Promise<DeliverResult> {
     const inputId = options?.inputId ?? 'deliver-1';
     this.deliverCalls.push({ input, inputId: options?.inputId });
-    const outcome = await this.prompt(input);
-    return outcome.kind === 'rejected'
-      ? { landed: 'rejected', inputId, code: outcome.code, reason: outcome.reason, result: outcome }
-      : { landed: 'prompted', inputId, result: outcome };
+    this.promptCalls.push(input);
+    const request = this.request(`deliver-${this.deliverCalls.length}`, 'toRuntime', {
+      kind: 'prompt',
+      input,
+    });
+    if (this.promptBehavior === 'reject') {
+      const response = this.responseRecord(request.id, {
+        kind: 'rejected',
+        code: 'runtime_refused',
+        reason: 'fake prompt refusal',
+      });
+      setTimeout(() => this.emit(response), 0);
+      return {
+        landed: 'rejected',
+        inputId,
+        code: 'runtime_refused',
+        reason: 'fake prompt refusal',
+        result: {
+          kind: 'rejected',
+          seq: request.seq,
+          requestId: request.id,
+          code: 'runtime_refused',
+          reason: 'fake prompt refusal',
+          request,
+          response,
+        },
+      };
+    }
+    const response = this.respond(request.id, { kind: 'accepted' });
+    setTimeout(() => {
+      this.frame([
+        { kind: 'text_delta', text: 'done', messageId: `message-${request.id}` },
+        { kind: 'turn_ended', outcome: { kind: 'completed' } },
+      ]);
+    }, 0);
+    return {
+      landed: 'prompted',
+      inputId,
+      result: { kind: 'accepted', seq: request.seq, requestId: request.id, request, response },
+    };
   }
 
   async abort(): Promise<ControlOutcome> {
@@ -158,9 +195,9 @@ class FakeOarSession implements OarRuntimeSession {
     return this.emit(record);
   }
 
-  private respond(requestId: string, body: ResponseRecord['body']): ResponseRecord {
+  private responseRecord(requestId: string, body: ResponseRecord['body']): ResponseRecord {
     const seq = this.nextSeq++;
-    const record: ResponseRecord = {
+    return {
       sessionId: this.id,
       agentPath: [],
       seq,
@@ -169,7 +206,10 @@ class FakeOarSession implements OarRuntimeSession {
       requestId,
       body,
     };
-    return this.emit(record);
+  }
+
+  private respond(requestId: string, body: ResponseRecord['body']): ResponseRecord {
+    return this.emit(this.responseRecord(requestId, body));
   }
 
   private frame(events: Frame['body']['events']): Frame {
@@ -1326,6 +1366,43 @@ describe('OAR worker session lifecycle wiring', () => {
               'client-follow-up',
         ),
       ).toMatchObject([{ payload: { outcome: 'rejected' } }]);
+    });
+
+    test('a warm follow-up delivery losing to terminal settles without delivery confirmation', async () => {
+      const fake = createFakeClock();
+      const harness = createHarness();
+      const inputs = new OarWorkerInputQueue();
+      const control = new OarWorkerControl();
+      const running = runOarWorkerSession(DISPATCH, {
+        ...adapterOptions(harness),
+        inputs,
+        control,
+        lifecycle: { keepaliveTtlMs: 1_000, clock: fake.clock },
+      });
+
+      await until(() => harness.statuses.some((status) => status.status === 'warm_idle'));
+      harness.session.deliver = async (inputText, deliverOptions) => {
+        harness.session.deliverCalls.push({ input: inputText, inputId: deliverOptions?.inputId });
+        return new Promise<never>(() => {});
+      };
+      inputs.push({ text: 'Now add tests', clientMessageId: 'client-follow-up' });
+      await until(() => harness.session.deliverCalls.length === 1);
+      void control.dispose();
+
+      const outcome = await Promise.race([
+        running.then(() => 'settled'),
+        new Promise((resolve) => setTimeout(() => resolve('still-running'), 500)),
+      ]);
+      expect(outcome).toBe('settled');
+      expect(
+        appendedRecords(harness).some(
+          (record) =>
+            record.kind === 'lifecycle' &&
+            (record.payload as { event?: unknown }).event === 'input_delivery' &&
+            (record.payload as { clientMessageId?: unknown }).clientMessageId ===
+              'client-follow-up',
+        ),
+      ).toBe(false);
     });
 
     test('a throwing warm follow-up delivery writes no delivery confirmation', async () => {

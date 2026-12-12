@@ -305,6 +305,51 @@ describe('oar follow-up resume lifecycle', () => {
     },
   );
 
+  test('a durable runner echo without delivery proof retries once without a duplicate user bubble', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = 'm-retry-echo';
+    const token = registerMachine(s, machineId);
+    const { events } = connectMachine(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    seedProjectTodo(s, sessionId, machineId, 'retry-echo');
+    await setStatus(s, sessionId, token, 'active', 1);
+
+    const res = await postFollowup(s, sessionId, 'retry this exact input', 'cm-retry-echo');
+    expect(res.status).toBe(200);
+    expect(
+      events.some(
+        (e) =>
+          e.type === 'oar.worker.input' &&
+          e.runEpoch === 1 &&
+          e.clientMessageId === 'cm-retry-echo',
+      ),
+    ).toBe(true);
+
+    await appendRecords(s, sessionId, token, 1, [
+      {
+        oarSeq: 0,
+        at: Date.now(),
+        kind: 'user',
+        payload: { text: 'retry this exact input', clientMessageId: 'cm-retry-echo' },
+      },
+    ]);
+    await setStatus(s, sessionId, token, 'failed', 1);
+
+    expect(
+      events.some(
+        (e) => e.type === 'oar.worker' && e.runEpoch === 2 && e.prompt === 'retry this exact input',
+      ),
+    ).toBe(true);
+    const bubbles = oarStreamStoreOf(s.ctx)
+      .readAll(sessionId)
+      .filter(
+        (record) =>
+          record.kind === 'user' &&
+          (record.payload as { clientMessageId?: string })?.clientMessageId === 'cm-retry-echo',
+      );
+    expect(bubbles).toHaveLength(1);
+  });
+
   test('boundary race: follow-up relayed into warm_idle right as runner disposes recovers into runEpoch + 1', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     const machineId = 'm-race';

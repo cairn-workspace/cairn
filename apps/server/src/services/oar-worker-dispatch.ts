@@ -2839,29 +2839,46 @@ export async function drainOarSessionFollowups(
   }
 }
 
-/**
- * A runner `input_delivery` landed/queued outcome proves what the server's own send
- * could not. User echoes are transcript correlation only, never delivery proof.
- */
-export function markOarFollowupDeliveredFromRecord(db: Db, record: StreamRecord): void {
+function followupRecordPayload(
+  record: StreamRecord,
+): { readonly clientMessageId: string; readonly payload: Record<string, unknown> } | undefined {
   if (
     record.payload === null ||
     typeof record.payload !== 'object' ||
     Array.isArray(record.payload)
   ) {
-    return;
+    return undefined;
   }
   const payload = record.payload as Record<string, unknown>;
-  const clientMessageId =
-    typeof payload.clientMessageId === 'string' ? payload.clientMessageId : undefined;
-  if (clientMessageId === undefined) return;
+  return typeof payload.clientMessageId === 'string'
+    ? { clientMessageId: payload.clientMessageId, payload }
+    : undefined;
+}
+
+export function noteOarFollowupUserEchoFromRecord(db: Db, record: StreamRecord): void {
+  if (record.kind !== 'user') return;
+  const parsed = followupRecordPayload(record);
+  if (parsed === undefined) return;
+  const row = getFollowup(db, record.sessionId, parsed.clientMessageId);
+  if (!row || row.userRecordEmitted === 1) return;
+  if (row.targetEpoch !== null && row.targetEpoch !== record.runEpoch) return;
+  updateFollowup(db, row.id, { userRecordEmitted: 1 });
+}
+
+/**
+ * A runner `input_delivery` landed/queued outcome proves what the server's own send
+ * could not. User echoes are transcript correlation only, never delivery proof.
+ */
+export function markOarFollowupDeliveredFromRecord(db: Db, record: StreamRecord): void {
+  const parsed = followupRecordPayload(record);
+  if (parsed === undefined) return;
 
   if (
     record.kind === 'lifecycle' &&
-    payload.event === 'input_delivery' &&
-    (payload.outcome === 'landed' || payload.outcome === 'queued')
+    parsed.payload.event === 'input_delivery' &&
+    (parsed.payload.outcome === 'landed' || parsed.payload.outcome === 'queued')
   ) {
-    markFollowupDelivered(db, record.sessionId, clientMessageId, record.runEpoch);
+    markFollowupDelivered(db, record.sessionId, parsed.clientMessageId, record.runEpoch);
   }
 }
 

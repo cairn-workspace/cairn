@@ -2,7 +2,10 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { oarSessionFollowup } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { markOarFollowupDeliveredFromRecord } from '../src/services/oar-worker-dispatch.js';
+import {
+  markOarFollowupDeliveredFromRecord,
+  noteOarFollowupUserEchoFromRecord,
+} from '../src/services/oar-worker-dispatch.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-followup-delivery';
@@ -43,14 +46,17 @@ describe('OAR follow-up delivery proof', () => {
           updatedAt: at,
         })
         .run();
-      const state = () =>
+      const ledger = () =>
         s.db
-          .select({ state: oarSessionFollowup.state })
+          .select({
+            state: oarSessionFollowup.state,
+            userRecordEmitted: oarSessionFollowup.userRecordEmitted,
+          })
           .from(oarSessionFollowup)
           .where(eq(oarSessionFollowup.id, 'followup-delivery-proof'))
-          .get()?.state;
+          .get();
 
-      markOarFollowupDeliveredFromRecord(s.db, {
+      noteOarFollowupUserEchoFromRecord(s.db, {
         oarSeq: 1,
         at,
         kind: 'user',
@@ -59,7 +65,7 @@ describe('OAR follow-up delivery proof', () => {
         runEpoch: 1,
         globalSeq: 1,
       });
-      expect(state()).toBe('relayed');
+      expect(ledger()).toMatchObject({ state: 'relayed', userRecordEmitted: 1 });
 
       markOarFollowupDeliveredFromRecord(s.db, {
         oarSeq: 2,
@@ -74,7 +80,7 @@ describe('OAR follow-up delivery proof', () => {
         runEpoch: 1,
         globalSeq: 2,
       });
-      expect(state()).toBe('delivered');
+      expect(ledger()).toMatchObject({ state: 'delivered', userRecordEmitted: 1 });
     } finally {
       unsubscribe();
       s.dispose();

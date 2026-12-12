@@ -83,6 +83,7 @@ import {
   followUpRejectedOarWorkerInput,
   markOarFollowupDeliveredFromRecord,
   markOarFollowupsDeliveredForEpoch,
+  noteOarFollowupUserEchoFromRecord,
   providerIdOfModel,
   reconcileOpeningWorkerSessions,
   relayOarWorkerInput,
@@ -560,8 +561,10 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         ) {
           break;
         }
-        // Durable follow-up ledger: mark delivered on user echo / landed|queued delivery.
+        // Durable follow-up ledger: user echoes only dedupe the owner bubble;
+        // landed|queued delivery is the delivery proof.
         try {
+          noteOarFollowupUserEchoFromRecord(ctx.db, record);
           markOarFollowupDeliveredFromRecord(ctx.db, record);
         } catch (error) {
           ctx.logger?.warn({ err: error, sessionId }, 'OAR follow-up delivery mark failed');

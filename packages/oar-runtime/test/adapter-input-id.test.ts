@@ -96,6 +96,7 @@ describe('worker follow-up input identity', () => {
 
     expect(session.deliverOptions).toHaveLength(1);
     expect(session.deliverOptions[0]?.inputId).toMatch(UUID);
+    expect(session.deliverOptions[0]?.inputId).toBe('4df02ad9-e1f3-5a1e-8753-affec3fe8cd1');
     expect(session.deliverOptions[0]?.inputId).not.toBe(input.clientMessageId);
     expect(order).toEqual(['user echo', 'deliver', 'input_delivery']);
     const user = appended.find((part) => part.kind === 'user');
