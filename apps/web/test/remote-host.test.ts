@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DesktopHostBridge, DesktopHostStatus } from '../src/desktop-shell.js';
 import {
-  addAndSwitchRemoteHost,
-  connectRemoteHostWithPairing,
+  addRemoteHost,
+  pairAndAddRemoteHost,
   parseRemoteHostOrigin,
   remoteHostAddressError,
 } from '../src/resources/remote-host.js';
@@ -52,8 +52,8 @@ describe('remoteHostAddressError', () => {
   });
 });
 
-describe('addAndSwitchRemoteHost', () => {
-  it('saves with the derived host name when omitted and switches immediately', async () => {
+describe('addRemoteHost', () => {
+  it('saves with the derived host name when omitted and returns the saved host for 更换 to switch to', async () => {
     const remoteStatus: DesktopHostStatus = {
       activeId: 'local',
       connections: [
@@ -70,21 +70,20 @@ describe('addAndSwitchRemoteHost', () => {
       attachedToResident: false,
     };
     const addRemote = vi.fn().mockResolvedValue(remoteStatus);
-    const switchHost = vi.fn().mockResolvedValue({ ...remoteStatus, activeId: 'remote-1234' });
     const bridge: DesktopHostBridge = {
       status: vi.fn(),
       addRemote,
       removeRemote: vi.fn(),
-      switch: switchHost,
       setResident: vi.fn(),
     };
 
-    await addAndSwitchRemoteHost(bridge, { url: 'https://studio-mac.tail4c2a.ts.net/app' });
+    await expect(
+      addRemoteHost(bridge, { url: 'https://studio-mac.tail4c2a.ts.net/app' }),
+    ).resolves.toBe('remote-1234');
     expect(addRemote).toHaveBeenCalledWith({
       name: 'studio-mac',
       url: 'https://studio-mac.tail4c2a.ts.net',
     });
-    expect(switchHost).toHaveBeenCalledWith('remote-1234');
   });
 
   it('prefers the explicit host name when provided and throws on invalid URLs', async () => {
@@ -99,27 +98,23 @@ describe('addAndSwitchRemoteHost', () => {
       attachedToResident: false,
     };
     const addRemote = vi.fn().mockResolvedValue(remoteStatus);
-    const switchHost = vi.fn().mockResolvedValue(remoteStatus);
     const bridge: DesktopHostBridge = {
       status: vi.fn(),
       addRemote,
       removeRemote: vi.fn(),
-      switch: switchHost,
       setResident: vi.fn(),
     };
 
-    await expect(addAndSwitchRemoteHost(bridge, { url: 'not-a-url' })).rejects.toThrow(
+    await expect(addRemoteHost(bridge, { url: 'not-a-url' })).rejects.toThrow(
       'Invalid remote host URL',
     );
-    await addAndSwitchRemoteHost(bridge, {
-      name: '  Work Mac ',
-      url: 'http://mac-mini.local:8787',
-    });
+    await expect(
+      addRemoteHost(bridge, { name: '  Work Mac ', url: 'http://mac-mini.local:8787' }),
+    ).resolves.toBe('remote-9');
     expect(addRemote).toHaveBeenCalledWith({
       name: 'Work Mac',
       url: 'http://mac-mini.local:8787',
     });
-    expect(switchHost).toHaveBeenCalledWith('remote-9');
   });
 
   it('extracts pairing fragment and redeems grant before adding host', async () => {
@@ -144,7 +139,6 @@ describe('addAndSwitchRemoteHost', () => {
       status: vi.fn(),
       addRemote: vi.fn().mockResolvedValue(remoteStatus),
       removeRemote: vi.fn(),
-      switch: vi.fn().mockResolvedValue(remoteStatus),
       setResident: vi.fn(),
     };
     const originalFetch = globalThis.fetch;
@@ -174,12 +168,10 @@ describe('addAndSwitchRemoteHost', () => {
       ) as typeof fetch;
 
     try {
-      const result = await connectRemoteHostWithPairing(bridge, {
-        url: 'https://host.example/app#pair=code123&env=env-9',
-      });
-      expect(result.mode).toBe('http');
+      await expect(
+        pairAndAddRemoteHost(bridge, { url: 'https://host.example/app#pair=code123&env=env-9' }),
+      ).resolves.toBe('remote-7');
       expect(bridge.addRemote).toHaveBeenCalledWith({ name: 'host', url: 'https://host.example' });
-      expect(bridge.switch).toHaveBeenCalledWith('remote-7');
     } finally {
       globalThis.fetch = originalFetch;
     }

@@ -8,18 +8,19 @@ import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
 import { toastError } from '../components/ui/toaster.js';
-import type {
-  DesktopHostBridge,
-  DesktopHostConnection,
-  DesktopHostStatus,
+import {
+  type DesktopHostBridge,
+  type DesktopHostConnection,
+  type DesktopHostStatus,
+  switchDesktopHost,
 } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
 import { X } from '../icons/index.js';
 import { hostChangeCopy } from './desktop-host-confirm.js';
 import {
-  addAndSwitchRemoteHost,
-  connectRemoteHostWithPairing,
+  addRemoteHost,
   moveDataToHost,
+  pairAndAddRemoteHost,
   pairRemoteHost,
   parseRemoteHostOrigin,
   remoteHostAddressError,
@@ -55,9 +56,15 @@ export function hostChangeTargets(status: DesktopHostStatus): {
   };
 }
 
+// Restarts the app on a saved host. 更换 below is the only caller (biome plugin no-host-switch).
+const switchTo = async (id: string | null) => {
+  if (id !== null) await switchDesktopHost(id);
+};
+
 /**
  * The one way the desktop app moves to another host: pick a saved host, this computer or a new address, then 更换.
- * Nothing else switches hosts, so a stray click never restarts the app somewhere else.
+ * Nothing else switches hosts, so a stray click never restarts the app somewhere else. `overGate`: opened from the
+ * sign-in gate, it sits over the gate and dims it.
  */
 export function HostChangeDialog({
   open,
@@ -65,12 +72,14 @@ export function HostChangeDialog({
   bridge,
   onClose,
   onStatus,
+  overGate = false,
 }: {
   open: boolean;
   status: DesktopHostStatus;
   bridge: DesktopHostBridge;
   onClose: () => void;
   onStatus: (next: DesktopHostStatus) => void;
+  overGate?: boolean;
 }) {
   const { t } = useI18n();
   const copy = hostChangeCopy(t);
@@ -133,7 +142,7 @@ export function HostChangeDialog({
         }
       }
       failure = t('更换主机失败，请重试。');
-      await addAndSwitchRemoteHost(bridge, { url: parsed.origin, name: parsed.defaultName });
+      await switchTo(await addRemoteHost(bridge, { url: parsed.origin, name: parsed.defaultName }));
     } catch (err) {
       toastError(failure, err);
       setBusy(false);
@@ -156,8 +165,9 @@ export function HostChangeDialog({
       return;
     }
     try {
-      if (choice === NEW_ADDRESS) await connectRemoteHostWithPairing(bridge, { url: address });
-      else await bridge.switch(choice);
+      await switchTo(
+        choice === NEW_ADDRESS ? await pairAndAddRemoteHost(bridge, { url: address }) : choice,
+      );
     } catch (err) {
       toastError(
         choice === NEW_ADDRESS
@@ -256,6 +266,7 @@ export function HostChangeDialog({
       title={copy.title}
       size="s"
       onClose={close}
+      {...(overGate ? { zIndex: 'calc(var(--z-gate) + 2)', stacked: true } : {})}
       footer={
         <>
           <Button variant="secondary" className={DIALOG_BUTTON} disabled={busy} onClick={close}>

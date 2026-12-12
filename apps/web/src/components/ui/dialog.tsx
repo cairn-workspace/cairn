@@ -39,14 +39,16 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  overlayStyle,
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean;
+  overlayStyle?: React.CSSProperties;
 }) {
   const { t } = useI18n();
   return (
     <DialogPortal>
-      <DialogOverlay />
+      <DialogOverlay {...(overlayStyle === undefined ? {} : { style: overlayStyle })} />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(

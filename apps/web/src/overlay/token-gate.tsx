@@ -13,9 +13,10 @@ import { DialogShell } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { Separator } from '../components/ui/separator.js';
-import { desktopHost } from '../desktop-shell.js';
+import { type DesktopHostStatus, desktopHost } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
 import { type ClerkBrowserGlobal, loadClerkScript } from '../lib/clerk-loader.js';
+import { HostChangeDialog } from '../resources/host-change-dialog.js';
 
 const stayOpen = () => undefined;
 
@@ -24,11 +25,11 @@ type ClerkPhase = 'loading' | 'ready' | 'exchanging' | 'not-allowed' | 'invalid'
 function ClerkSignInCard({
   config,
   onUsePassword,
-  switchLocalButton,
+  switchLocal,
 }: {
   config: ClerkAuthConfigResponse;
   onUsePassword: (() => void) | null;
-  switchLocalButton: ReactNode;
+  switchLocal: ReactNode;
 }) {
   const { t } = useI18n();
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -186,7 +187,7 @@ function ClerkSignInCard({
         className={cn('flex min-h-0 justify-center overflow-x-auto', phase !== 'ready' && 'hidden')}
       />
 
-      {(onUsePassword !== null || switchLocalButton !== null) && <Separator />}
+      {onUsePassword !== null && <Separator />}
       {onUsePassword !== null && (
         <Button
           type="button"
@@ -199,10 +200,12 @@ function ClerkSignInCard({
           {t('用密码登录')}
         </Button>
       )}
-      {switchLocalButton}
-      <p className="m-0 text-center text-caption leading-normal text-content-secondary">
-        {t('服务器地址 {host}', { host: window.location.host })}
-      </p>
+      <div className="flex flex-col items-center gap-1">
+        <p className="m-0 text-center text-caption leading-normal text-content-secondary">
+          {t('服务器地址 {host}', { host: window.location.host })}
+        </p>
+        {switchLocal}
+      </div>
     </div>
   );
 }
@@ -212,11 +215,11 @@ type PasswordError = 'wrong-password' | 'rate-limited' | 'unavailable';
 function PasswordSignInCard({
   passwordSet,
   onUseAccount,
-  switchLocalButton,
+  switchLocal,
 }: {
   passwordSet: boolean;
   onUseAccount: (() => void) | null;
-  switchLocalButton: ReactNode;
+  switchLocal: ReactNode;
 }) {
   const { t } = useI18n();
   const auth = useAuth();
@@ -314,7 +317,7 @@ function PasswordSignInCard({
           {t('配对链接无效或已过期。')}
         </p>
       )}
-      {(onUseAccount !== null || switchLocalButton !== null) && <Separator />}
+      {onUseAccount !== null && <Separator />}
       {onUseAccount !== null && (
         <Button
           type="button"
@@ -326,13 +329,15 @@ function PasswordSignInCard({
           {t('返回账号登录')}
         </Button>
       )}
-      {switchLocalButton}
-      <p className="m-0 text-center text-caption leading-normal text-content-secondary">
-        <span className="block" role="status">
-          {auth.retrying ? t('正在连接…') : null}
-        </span>
-        {t('服务器地址 {host}', { host: window.location.host })}
-      </p>
+      <div className="flex flex-col items-center gap-1">
+        <p className="m-0 text-center text-caption leading-normal text-content-secondary">
+          <span className="block" role="status">
+            {auth.retrying ? t('正在连接…') : null}
+          </span>
+          {t('服务器地址 {host}', { host: window.location.host })}
+        </p>
+        {switchLocal}
+      </div>
     </div>
   );
 }
@@ -341,8 +346,8 @@ export function TokenGate() {
   const { t } = useI18n();
   const auth = useAuth();
   const hostBridge = desktopHost();
-  const [canSwitchToLocal, setCanSwitchToLocal] = useState(false);
-  const [switchingToLocal, setSwitchingToLocal] = useState(false);
+  const [remoteStatus, setRemoteStatus] = useState<DesktopHostStatus | null>(null);
+  const [changingHost, setChangingHost] = useState(false);
   const [clerkConfig, setClerkConfig] = useState<ClerkAuthConfigResponse | null>(null);
   const [usePassword, setUsePassword] = useState(false);
 
@@ -368,9 +373,7 @@ export function TokenGate() {
     if (!auth.gateOpen || hostBridge === null) return;
     let active = true;
     void hostBridge.status().then((status) => {
-      if (active && status !== null && status.activeId !== 'local') {
-        setCanSwitchToLocal(true);
-      }
+      if (active && status !== null && status.activeId !== 'local') setRemoteStatus(status);
     });
     return () => {
       active = false;
@@ -381,21 +384,18 @@ export function TokenGate() {
   const passwordSet = clerkConfig?.passwordSet !== false;
   const showClerk = clerkConfig?.enabled === true && !usePassword;
 
-  const switchLocalButton =
-    canSwitchToLocal && hostBridge !== null ? (
+  // The way out when this host will not let you in: a quiet link at the foot of the card, away from the password and
+  // 登录. It opens the 更换主机 confirm; only that dialog's 更换 restarts the app on this computer.
+  const switchLocal =
+    remoteStatus !== null ? (
       <Button
         type="button"
-        variant="secondary"
-        size="sm"
-        className="w-full text-ui font-normal pointer-coarse:h-11"
+        variant="link"
+        className="h-auto min-h-6 px-1 py-0 text-caption text-content-secondary hover:text-foreground pointer-coarse:min-h-11"
         data-testid="desktop-host-switch-local"
-        disabled={switchingToLocal}
-        onClick={() => {
-          setSwitchingToLocal(true);
-          void hostBridge.switch('local').catch(() => setSwitchingToLocal(false));
-        }}
+        onClick={() => setChangingHost(true)}
       >
-        {switchingToLocal ? t('正在切回本机…') : t('切回本机')}
+        {t('切回本机')}
       </Button>
     ) : null;
 
@@ -416,14 +416,24 @@ export function TokenGate() {
         <ClerkSignInCard
           config={clerkConfig}
           onUsePassword={passwordSet ? () => setUsePassword(true) : null}
-          switchLocalButton={switchLocalButton}
+          switchLocal={switchLocal}
         />
       ) : (
         <PasswordSignInCard
           key={String(passwordSet)}
           passwordSet={passwordSet}
           onUseAccount={clerkConfig?.enabled === true ? () => setUsePassword(false) : null}
-          switchLocalButton={switchLocalButton}
+          switchLocal={switchLocal}
+        />
+      )}
+      {hostBridge !== null && remoteStatus !== null && (
+        <HostChangeDialog
+          open={changingHost}
+          status={remoteStatus}
+          bridge={hostBridge}
+          onClose={() => setChangingHost(false)}
+          onStatus={setRemoteStatus}
+          overGate
         />
       )}
     </DialogShell>

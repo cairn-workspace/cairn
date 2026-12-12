@@ -31,7 +31,7 @@ import { LOCALE_NAMES, LOCALES } from '../i18n/locale.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { AddProviderFlow, type AddProviderView } from '../resources/add-provider-flow.js';
-import { ConnectRemoteHostDialog } from '../resources/connect-remote-host-dialog.js';
+import { HostChangeDialog } from '../resources/host-change-dialog.js';
 import { safeLocalStorage } from '../safe-storage.js';
 import {
   canSelectSetupStep,
@@ -851,11 +851,13 @@ export function FirstRunSetup({
           )}
         </section>
       </div>
-      {hostBridge !== null && (
-        <ConnectRemoteHostDialog
+      {hostBridge !== null && hostStatus !== null && (
+        <HostChangeDialog
           open={connectHostOpen}
-          onClose={() => setConnectHostOpen(false)}
+          status={hostStatus}
           bridge={hostBridge}
+          onClose={() => setConnectHostOpen(false)}
+          onStatus={setHostStatus}
         />
       )}
     </main>

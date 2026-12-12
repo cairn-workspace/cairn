@@ -143,6 +143,31 @@ test('the account menu changes the host through the same dialog, and from a remo
   await expect.poll(() => hostCalls(page)).toEqual(['switch local']);
 });
 
+// 12-12: the sign-in gate's 切回本机 sat under the password field and restarted the app on one click.
+test('on the sign-in gate, 切回本机 opens the 更换主机 confirm: the click never switches, 取消 stays, 更换 switches', async ({
+  page,
+}) => {
+  await fakeShell(page);
+  await page.route('**/api/**', (route) => route.fulfill({ status: 401, body: '' }));
+  await page.goto('/app');
+  const gate = page.getByTestId('password-sign-in-gate');
+  const way = gate.getByRole('button', { name: '切回本机' });
+  const dialog = page.getByTestId('host-change-dialog');
+
+  await way.click();
+  expect(await hostCalls(page)).toEqual([]);
+  await expect(dialog.getByTestId('host-change-target')).toHaveText(['本机']);
+
+  await page.getByRole('dialog', { name: '更换主机' }).getByRole('button', { name: '取消' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(gate.getByTestId('password-input')).toBeVisible();
+  expect(await hostCalls(page)).toEqual([]);
+
+  await way.click();
+  await page.getByTestId('host-change-confirm').click();
+  await expect.poll(() => hostCalls(page)).toEqual(['switch local']);
+});
+
 test('a new address is checked in the dialog before anything restarts, and a remote one has to be https', async ({
   page,
 }) => {

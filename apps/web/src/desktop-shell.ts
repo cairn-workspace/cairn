@@ -186,15 +186,30 @@ export interface DesktopHostBridge {
   status: () => Promise<DesktopHostStatus | null>;
   addRemote: (input: { name: string; url: string }) => Promise<DesktopHostStatus | null>;
   removeRemote: (id: string) => Promise<DesktopHostStatus | null>;
-  switch: (id: string) => Promise<DesktopHostStatus | null>;
   setResident: (enabled: boolean) => Promise<DesktopHostStatus | null>;
 }
 
-export function desktopHost(): DesktopHostBridge | null {
+// The shell's host bridge also restarts the app on another host. Only switchDesktopHost reads that, and only
+// HostChangeDialog's 更换 calls it (biome plugin scripts/biome-plugins/no-host-switch.grit).
+interface DesktopHostShell extends DesktopHostBridge {
+  switch: (id: string) => Promise<DesktopHostStatus | null>;
+}
+
+function desktopHostShell(): DesktopHostShell | null {
   if (typeof window === 'undefined') return null;
   return (
-    (window as Window & { cairnDesktop?: { host?: DesktopHostBridge } }).cairnDesktop?.host ?? null
+    (window as Window & { cairnDesktop?: { host?: DesktopHostShell } }).cairnDesktop?.host ?? null
   );
+}
+
+export function desktopHost(): DesktopHostBridge | null {
+  return desktopHostShell();
+}
+
+export function switchDesktopHost(id: string): Promise<DesktopHostStatus | null> {
+  const shell = desktopHostShell();
+  if (shell === null) return Promise.reject(new Error('desktop host bridge unavailable'));
+  return shell.switch(id);
 }
 
 export type DesktopCapabilityState = 'allowed' | 'needs-update' | 'hidden';

@@ -2743,12 +2743,10 @@ export const EN: Record<string, string> = {
   切换: 'Switch',
   '更新常驻主机设置失败，请重试。': 'Could not update resident host setting. Try again.',
   '移除远程主机失败，请重试。': 'Could not remove remote host. Try again.',
-  主机名称: 'Host name',
   '主机地址，例如 https://studio-mac.tail4c2a.ts.net':
     'Host URL, e.g. https://studio-mac.tail4c2a.ts.net',
   主机地址: 'Host URL',
   切回本机: 'Switch back to this computer',
-  '正在切回本机…': 'Switching back to this computer…',
   正在生成改动: 'Preparing the change',
   '图表画不出来，下面是同一份数据。': 'The chart could not be drawn. Here is the same data.',
   '降了 {n}%': 'Down {n}%',
@@ -2861,13 +2859,6 @@ export const EN: Record<string, string> = {
   'Coordinator 正在运行，请停止后再重试。': 'Coordinator is running. Stop it before retrying.',
   '其他范围有一条记忆修改正在进行。': 'A memory edit is running in another scope.',
   '连接已有 Cairn 主机': 'Connect existing Cairn host',
-  '连接到另一台运行中的 Cairn 主机，登录后本机自动注册为执行机。':
-    'Connect to another running Cairn host. After sign-in, this computer registers as a Runner automatically.',
-  连接并重启: 'Connect and restart',
-  '保存后应用会重启并打开该主机。完成登录后，这台电脑会自动作为执行机接入。':
-    'Saving restarts the app and opens that host. After sign-in, this computer enrolls as a Runner automatically.',
-  '主机名称（可选）': 'Host name (optional)',
-  留空时自动使用地址中的主机名: 'Uses the hostname from the URL when blank',
   '请输入以 https:// 开头的完整主机地址。': 'Enter a full host URL starting with https://.',
   '请使用主机的 https:// 地址。': "Use the host's https:// URL.",
   '连接远程主机失败，请检查地址后重试。':
@@ -3124,7 +3115,6 @@ export const EN: Record<string, string> = {
   切换本地脚本接口: 'Toggle local scripts API',
   由环境变量控制: 'Managed by env',
   正在连接: 'Connecting',
-  '版本不兼容，请先更新后重试。': 'Version mismatch; update and try again.',
   模型设置分区: 'Model settings sections',
   '服务商 ({count})': 'Providers ({count})',
   路由与常用: 'Routing & frequent',

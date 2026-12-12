@@ -220,7 +220,7 @@ export function DialogShell({
   width,
   height,
   bare = false,
-  zIndex = 'var(--z-dialog)',
+  zIndex,
   onBackdropClick,
   onEscapeWhileNested,
   viewportRoot = false,
@@ -246,8 +246,10 @@ export function DialogShell({
     onClose(details);
   };
 
+  // A dialog sits on the dialog layer unless it names another; the backdrop is one step under the dialog.
+  const layer = zIndex ?? 'var(--z-dialog)';
+  const backdropZ = typeof layer === 'number' ? layer - 1 : `calc(${layer} - 1)`;
   if (viewportRoot || bare) {
-    const backdropZ = typeof zIndex === 'number' ? zIndex - 1 : `calc(${zIndex} - 1)`;
     const customSheetMotion = className?.includes('settings-sheet-panel') === true;
     const customBackdropMotion = backdropClassName?.includes('settings-sheet-backdrop') === true;
     const backdropClass = viewportRoot
@@ -286,10 +288,10 @@ export function DialogShell({
             }
             style={
               viewportRoot
-                ? { zIndex }
+                ? { zIndex: layer }
                 : {
                     width: width ?? dialogWidth(size),
-                    zIndex,
+                    zIndex: layer,
                     ...(height == null ? {} : { height }),
                   }
             }
@@ -308,7 +310,10 @@ export function DialogShell({
     <Dialog open={open} onOpenChange={handleOpenChange} modal>
       {stacked && (
         <DialogPortal>
-          <DialogOverlay forceRender />
+          <DialogOverlay
+            forceRender
+            {...(zIndex === undefined ? {} : { style: { zIndex: backdropZ } })}
+          />
         </DialogPortal>
       )}
       <DialogContent
@@ -318,7 +323,8 @@ export function DialogShell({
         showCloseButton={false}
         aria-label={title}
         data-size={size}
-        style={{ width: width ?? dialogWidth(size) }}
+        style={{ width: width ?? dialogWidth(size), ...(zIndex === undefined ? {} : { zIndex }) }}
+        {...(zIndex === undefined ? {} : { overlayStyle: { zIndex: backdropZ } })}
         className={cn(
           DIALOG_PANEL_CLS,
           footer != null || hint != null

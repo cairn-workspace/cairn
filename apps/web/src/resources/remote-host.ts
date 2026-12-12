@@ -9,7 +9,7 @@ import {
   parsePairFragment,
 } from '@cairn/shared';
 import { api } from '../api/client.js';
-import type { DesktopHostBridge, DesktopHostStatus } from '../desktop-shell.js';
+import type { DesktopHostBridge } from '../desktop-shell.js';
 import type { TFunc } from '../i18n/translate.js';
 import { isLoopbackOrigin } from '../lib/pairing-origin.js';
 
@@ -18,8 +18,6 @@ export interface ParsedRemoteHost {
   defaultName: string;
   pairing?: ParsedPairFragment | null;
 }
-
-export type ConnectRemoteHostResult = { mode: 'http'; status: DesktopHostStatus | null };
 
 const DIRECT_PAIR_TIMEOUT_MS = 2_000;
 
@@ -55,10 +53,12 @@ export function remoteHostAddressError(raw: string, t: TFunc): string | null {
   return isSecureHostOrigin(parsed.origin) ? null : t('请使用主机的 https:// 地址。');
 }
 
-export async function addAndSwitchRemoteHost(
+// Saves a remote host and returns the id the shell gave it, for HostChangeDialog to switch to; null when the shell did
+// not save it.
+export async function addRemoteHost(
   bridge: DesktopHostBridge,
   input: { url: string; name?: string },
-): Promise<DesktopHostStatus | null> {
+): Promise<string | null> {
   const parsed = parseRemoteHostOrigin(input.url);
   if (parsed === null) throw new Error('Invalid remote host URL');
   const trimmedName = input.name?.trim() ?? '';
@@ -67,8 +67,7 @@ export async function addAndSwitchRemoteHost(
   const target = status?.connections.find(
     (conn) => conn.kind === 'remote' && conn.url === parsed.origin,
   );
-  if (target === undefined) return status;
-  return bridge.switch(target.id);
+  return target?.id ?? null;
 }
 
 // Redeems a pairing link's one-time code with the host and returns the device token the host issues for this app.
@@ -118,20 +117,20 @@ export async function pairRemoteHost(
   return token;
 }
 
-export async function connectRemoteHostWithPairing(
+// Redeems the address's pairing link, if it carries one, then saves the host; returns its id as addRemoteHost does.
+export async function pairAndAddRemoteHost(
   bridge: DesktopHostBridge,
   input: {
     url: string;
     name?: string;
   },
-): Promise<ConnectRemoteHostResult> {
+): Promise<string | null> {
   const parsed = parseRemoteHostOrigin(input.url);
   if (parsed === null) throw new Error('Invalid remote host URL');
   const trimmedName = input.name?.trim() ?? '';
   const deviceName = trimmedName === '' ? parsed.defaultName : trimmedName;
   if (parsed.pairing) await pairRemoteHost({ ...parsed, pairing: parsed.pairing }, deviceName);
-  const status = await addAndSwitchRemoteHost(bridge, { url: parsed.origin, name: deviceName });
-  return { mode: 'http', status };
+  return addRemoteHost(bridge, { url: parsed.origin, name: deviceName });
 }
 
 // m1: this host moves its data to the new host when that host has none yet, and enrolls this computer's runner there.

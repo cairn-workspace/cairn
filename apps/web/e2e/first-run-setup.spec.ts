@@ -557,21 +557,22 @@ test('desktop first run lets a new machine connect directly to an existing Cairn
   await expect(entry).toBeVisible();
   await entry.click();
 
-  const dialog = page.getByRole('dialog', { name: '连接已有 Cairn 主机' });
+  // The same 更换主机 dialog as everywhere else: from this computer with nothing saved, it asks for the new address.
+  const dialog = page.getByRole('dialog', { name: '更换主机' });
   await expect(dialog).toBeVisible();
   // Plain http reaches another computer only as an insecure page, where copy buttons stop working.
-  await dialog.getByTestId('connect-remote-host-url').fill('http://100.64.0.12:8787');
-  await dialog.getByTestId('connect-remote-host-submit').click();
+  await dialog.getByTestId('host-change-address').fill('http://100.64.0.12:8787');
+  await dialog.getByTestId('host-change-confirm').click();
   await expect(dialog.getByRole('alert')).toHaveText('请使用主机的 https:// 地址。');
   expect(calls.filter((c) => c.method === 'addRemote')).toHaveLength(0);
 
-  await dialog.getByTestId('connect-remote-host-url').fill('');
-  await dialog.getByTestId('connect-remote-host-submit').click();
+  await dialog.getByTestId('host-change-address').fill('');
+  await dialog.getByTestId('host-change-confirm').click();
   await expect(dialog.getByRole('alert')).toHaveText('请输入以 https:// 开头的完整主机地址。');
   expect(calls.filter((c) => c.method === 'addRemote')).toHaveLength(0);
 
-  await dialog.getByTestId('connect-remote-host-url').fill('https://studio-mac.tail4c2a.ts.net/app');
-  await dialog.getByTestId('connect-remote-host-submit').click();
+  await dialog.getByTestId('host-change-address').fill('https://studio-mac.tail4c2a.ts.net/app');
+  await dialog.getByTestId('host-change-confirm').click();
   await expect
     .poll(() => calls.filter((c) => c.method !== 'status'))
     .toEqual([
