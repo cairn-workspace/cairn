@@ -27,8 +27,6 @@ import type {
   McpOAuthRelayCompleteBody,
   McpOAuthRelayResult,
   McpOAuthRelayStartResponse,
-  McpServerRecord,
-  MemoryCorrectionsResponse,
   MemoryEditBody,
   MemoryEditRecord,
   MemoryImportBody,
