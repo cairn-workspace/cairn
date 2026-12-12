@@ -1,8 +1,18 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { assertGateScope, resolveRepoGateMin } from './lib/gate-scope.mjs';
 
 const journal = 'apps/server/drizzle/meta/_journal.json';
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+
+const localEntries = existsSync(journal)
+  ? (JSON.parse(readFileSync(journal, 'utf8')).entries ?? [])
+  : [];
+const minEntries = resolveRepoGateMin({
+  envVar: 'MIGRATION_GATE_MIN_ENTRIES',
+  repoMin: 200,
+});
+assertGateScope('migration-main-gate', localEntries.length, minEntries, 'journal entries');
 
 try {
   const main = JSON.parse(git('show', `origin/main:${journal}`)).entries;

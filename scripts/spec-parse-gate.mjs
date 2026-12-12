@@ -3,6 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import { readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { assertGateScope, resolveRepoGateMin } from './lib/gate-scope.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 const WEB_DIR = join(REPO_ROOT, 'apps/web');
@@ -41,13 +42,12 @@ function dumpCaptured(output) {
 }
 
 const diskSpecs = walk(WEB_E2E_DIR);
-if (diskSpecs.length === 0) {
-  console.log(
-    `[spec-parse-gate] FAIL: no spec files found under ${WEB_E2E_DIR} — ` +
-      'either the directory moved (update this gate) or the checkout is broken.',
-  );
-  process.exit(1);
-}
+const minWebSpecs = resolveRepoGateMin({
+  targetDir: REPO_ROOT,
+  envVar: 'SPEC_PARSE_MIN_WEB_SPECS',
+  repoMin: 100,
+});
+assertGateScope('spec-parse-gate', diskSpecs.length, minWebSpecs, 'web e2e specs');
 
 const web = run('pnpm', ['exec', 'playwright', 'test', '--list'], WEB_DIR);
 if (web.res.status !== 0) {
@@ -99,13 +99,17 @@ console.log(
 );
 
 const integrationSpecs = walk(INTEGRATION_TEST_DIR);
-if (integrationSpecs.length === 0) {
-  console.log(
-    `[spec-parse-gate] FAIL: no test files found under ${INTEGRATION_TEST_DIR} — ` +
-      'either the directory moved (update this gate) or the checkout is broken.',
-  );
-  process.exit(1);
-}
+const minIntegrationSpecs = resolveRepoGateMin({
+  targetDir: REPO_ROOT,
+  envVar: 'SPEC_PARSE_MIN_INTEGRATION_SPECS',
+  repoMin: 5,
+});
+assertGateScope(
+  'spec-parse-gate',
+  integrationSpecs.length,
+  minIntegrationSpecs,
+  'integration test files',
+);
 
 const integ = run('pnpm', ['exec', 'tsc', '--noEmit'], INTEGRATION_DIR);
 if (integ.res.status !== 0) {

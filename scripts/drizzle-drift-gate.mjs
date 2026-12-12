@@ -1,4 +1,17 @@
 import { spawnSync } from 'node:child_process';
+import { existsSync, readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { assertGateScope, resolveRepoGateMin } from './lib/gate-scope.mjs';
+
+const drizzleDir = resolve(process.cwd(), 'apps/server/drizzle');
+const sqlFiles = existsSync(drizzleDir)
+  ? readdirSync(drizzleDir).filter((f) => f.endsWith('.sql'))
+  : [];
+const minMigrations = resolveRepoGateMin({
+  envVar: 'DRIZZLE_DRIFT_MIN_MIGRATIONS',
+  repoMin: 200,
+});
+assertGateScope('drizzle-drift-gate', sqlFiles.length, minMigrations, 'drizzle migrations');
 
 const status = spawnSync('git', ['status', '--porcelain', '--', 'apps/server/drizzle'], {
   encoding: 'utf8',

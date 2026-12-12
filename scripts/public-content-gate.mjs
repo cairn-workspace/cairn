@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { matchesGlob, resolve } from 'node:path';
 import { mergeBase } from './diff-base.mjs';
+import { evaluateGateScope, resolveRepoGateMin } from './lib/gate-scope.mjs';
 
 const allowlist = JSON.parse(
   readFileSync(new URL('./public-content-allowlist.json', import.meta.url), 'utf8'),
@@ -166,6 +167,22 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
       )
     )
       throw new Error('Usage: public-content-gate.mjs [--staged | --base <ref>]');
+    const trackedCount = git('ls-files', '-z').split('\0').filter(Boolean).length;
+    const minTracked = resolveRepoGateMin({
+      envVar: 'PUBLIC_CONTENT_MIN_FILES',
+      repoMin: 500,
+    });
+    const scope = evaluateGateScope(
+      'public-content-gate',
+      trackedCount,
+      minTracked,
+      'tracked files',
+    );
+    console.log(scope.line);
+    if (!scope.ok) {
+      console.error(scope.error);
+      process.exit(scope.code);
+    }
     const hits = scanDiff({
       staged: args[0] === '--staged',
       base: args[0] === '--base' ? args[1] : process.env.PREPUSH_BASE_SHA,
