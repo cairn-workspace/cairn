@@ -1,4 +1,5 @@
-import { expect, type Locator, type Page, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { type Browser, expect, type Locator, type Page, test } from '@playwright/test';
 import { HISTORY, mockLive, type Row, THREAD } from './chief-home-mock';
 
 // Owner decision 2026-12-12 (C58): an image, video or audio file opened from a conversation opens in place in one
@@ -15,7 +16,7 @@ const EDGE = 16;
 const IDLE = 4000;
 const RAW_ROUTE = /^\/api\/conversations\/([^/]+)\/messages\/([^/]+)\/file\/raw$/;
 
-type Answer = { status: number; contentType?: string; body: string | Buffer };
+type Answer = { status: number; contentType?: string; headers?: Record<string, string>; body: string | Buffer };
 const svg: Answer = { status: 200, contentType: 'image/svg+xml', body: SHOT_SVG };
 
 /** One second of a quiet 440 Hz tone as 8 kHz mono WAV, which every Chromium plays. */
@@ -37,6 +38,46 @@ function toneWav(): Buffer {
   head.write('data', 36);
   head.writeUInt32LE(samples.length, 40);
   return Buffer.concat([head, samples]);
+}
+
+/**
+ * A 6-second WebM with a duration and cues, so a player can seek in it: Playwright records a page that counts seconds,
+ * and its encoder writes a seekable file (a MediaRecorder clip has neither duration nor cues).
+ */
+async function recordSeekableClip(browser: Browser, dir: string): Promise<Buffer> {
+  const size = { width: 320, height: 180 };
+  const context = await browser.newContext({ viewport: size, recordVideo: { dir, size } });
+  const page = await context.newPage();
+  await page.setContent(
+    '<body style="margin:0;height:180px;display:flex;align-items:center;justify-content:center;font:700 96px sans-serif;color:#fff;background:#5379a0"><span id="n">0.0</span><script>const t0=performance.now();setInterval(()=>{const s=(performance.now()-t0)/1000;n.textContent=s.toFixed(1);document.body.style.background=Math.floor(s)%2?"#5379a0":"#a0535f"},50)</script></body>',
+  );
+  await page.waitForTimeout(6000);
+  const video = page.video();
+  await context.close();
+  if (video === null) throw new Error('no recording');
+  return readFileSync(await video.path());
+}
+
+/**
+ * The raw route as the server answers it: `Accept-Ranges: bytes`, and a Range answered 206 with `Content-Range`. An
+ * open range gets at most `chunk` bytes, as a streamed answer the player cancels would, so reaching a later byte takes
+ * its own Range request.
+ */
+function rangeAnswer(bytes: Buffer, range: string | undefined, chunk: number): Answer {
+  const base = { contentType: 'video/webm', headers: { 'accept-ranges': 'bytes', 'cache-control': 'no-store' } };
+  const match = range === undefined ? null : /^bytes=(\d+)-(\d*)$/.exec(range);
+  if (match === null) return { ...base, status: 200, body: bytes };
+  const start = Number(match[1]);
+  const end = Math.min(match[2] === '' ? start + chunk - 1 : Number(match[2]), bytes.length - 1);
+  if (start >= bytes.length) {
+    return { status: 416, headers: { 'content-range': `bytes */${bytes.length}` }, body: '' };
+  }
+  return {
+    ...base,
+    status: 206,
+    headers: { ...base.headers, 'content-range': `bytes ${start}-${end}/${bytes.length}` },
+    body: bytes.subarray(start, end + 1),
+  };
 }
 
 /** A short WebM recorded from a canvas in the browser itself, so the overlay has a real video to play. */
@@ -83,7 +124,8 @@ async function world(page: Page, rows: Row[], files: Record<string, Answer> = {}
   await page.addInitScript(() => localStorage.setItem('cairn.locale', 'en'));
   const raw = {
     calls: [] as string[],
-    answer: (_path: string): Answer => ({ status: 404, body: '' }),
+    ranges: [] as (string | undefined)[],
+    answer: (_path: string, _range: string | undefined): Answer => ({ status: 404, body: '' }),
   };
   const fileReads: string[] = [];
   await mockLive(page, { threads: [THREAD], messages: [...HISTORY, ...rows] }, (path, route) => {
@@ -91,8 +133,10 @@ async function world(page: Page, rows: Row[], files: Record<string, Answer> = {}
     if (file !== undefined) return route.fulfill(file);
     if (RAW_ROUTE.test(path)) {
       const url = new URL(route.request().url());
+      const range = route.request().headers().range;
       raw.calls.push(url.search);
-      return route.fulfill(raw.answer(url.searchParams.get('path') ?? ''));
+      raw.ranges.push(range);
+      return route.fulfill(raw.answer(url.searchParams.get('path') ?? '', range));
     }
     if (path.endsWith('/file')) fileReads.push(path);
     return undefined;
@@ -362,6 +406,45 @@ test('an image a reply names opens in the overlay from the runner and says why w
     await expect(box).toHaveCount(0);
   }
   expect(w.fileReads).toEqual([]);
+});
+
+// s120: a video a reply names streams from the runner through the raw route, and seeking asks it for the bytes at the new
+// position with a Range request (206), so a long clip seeks without downloading what lies before.
+test('a video a reply names plays from the runner and seeks with byte ranges', async ({ page, browser }, testInfo) => {
+  const clip = await recordSeekableClip(browser, testInfo.outputPath('clip'));
+  const w = await world(page, [reply('r-clip', 'Recorded the walkthrough as clips/walkthrough.webm', ['clips/walkthrough.webm'])]);
+  w.raw.answer = (path, range) =>
+    path === 'clips/walkthrough.webm' ? rangeAnswer(clip, range, 32 * 1024) : { status: 404, body: '' };
+  await page.goto('/app');
+  await page.getByTestId('message-file-link').filter({ hasText: 'clips/walkthrough.webm' }).click();
+
+  const box = lightbox(page);
+  await expect(box).toHaveAttribute('data-kind', 'video');
+  const video = box.getByTestId('media-lightbox-video');
+  await expect(video).toHaveAttribute(
+    'src',
+    `/api/conversations/${THREAD.id}/messages/r-clip/file/raw?path=clips%2Fwalkthrough.webm`,
+  );
+  await expect.poll(() => video.evaluate((el) => (el as HTMLVideoElement).duration)).toBeGreaterThan(5);
+  expect(w.raw.ranges.length).toBeGreaterThan(0);
+  expect(w.raw.ranges.every((range) => range !== undefined && /^bytes=\d+-\d*$/.test(range))).toBe(true);
+  expect(w.fileReads).toEqual([]);
+
+  // Drag the playhead to 4.5 s, as the scrubber does: the player asks for bytes past the first chunk and plays on there.
+  const before = w.raw.ranges.length;
+  const landed = await video.evaluate(
+    (el) =>
+      new Promise<number>((resolve) => {
+        const v = el as HTMLVideoElement;
+        v.addEventListener('seeked', () => resolve(v.currentTime), { once: true });
+        v.currentTime = 4.5;
+      }),
+  );
+  expect(landed).toBeCloseTo(4.5, 0);
+  const starts = w.raw.ranges.slice(before).map((range) => Number(/^bytes=(\d+)-/.exec(range ?? '')?.[1] ?? -1));
+  expect(Math.max(...starts)).toBeGreaterThan(32 * 1024);
+  await expect.poll(() => video.evaluate((el) => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(4.5);
+  await expect(box.getByTestId('media-lightbox-notice')).toHaveCount(0);
 });
 
 test('an audio file a reply names plays in the overlay', async ({ page }) => {
