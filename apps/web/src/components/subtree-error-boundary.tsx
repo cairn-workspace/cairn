@@ -10,6 +10,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
 } from 'react';
 import { useConnectionOutage } from '../api/connection-state.js';
 import { useI18n } from '../i18n/provider.js';
@@ -57,7 +58,12 @@ export function retryableLazy<T extends ComponentType<any>>(
   if (options?.warmup !== false) {
     registeredLazyPreloaders.add(loadFresh);
   }
-  return (props: ComponentProps<T>) => createElement(resolved ?? LazyComponent, props);
+  return function RetryableLazyWrapper(props: ComponentProps<T>) {
+    // Pin the element type for the lifetime of this mounted instance so resolving `loadFresh`
+    // never swaps `LazyComponent` -> `resolved` on a subsequent re-render and remounts the subtree.
+    const [{ Target }] = useState(() => ({ Target: resolved ?? LazyComponent }));
+    return createElement(Target, props);
+  };
 }
 
 interface BoundaryProps {
