@@ -118,7 +118,7 @@ function LocalProjectMachineRow({
       testId="project-local-machine"
       className={SETTINGS_FIELD_ROW_CLS}
     >
-      <SettingsFieldSlot>
+      <SettingsFieldSlot error={null}>
         <FilterPicker
           options={options}
           value={machineId}

@@ -668,7 +668,7 @@ export function ProjectNewPage() {
             )}
           </FormField>
           {live && repoSel === 'local' && availableMachines.length > 0 && (
-            <FormField label={t('所在执行机')}>
+            <FormField label={t('所在执行机')} htmlFor="prj-new-local-machine">
               <FilterPicker
                 options={availableMachines.map((machine) => ({
                   value: machine.id,
@@ -681,6 +681,7 @@ export function ProjectNewPage() {
                 placeholder={t('选择执行机')}
                 noun={t('执行机')}
                 countLabel={(count) => t('{count} 台执行机', { count })}
+                triggerId="prj-new-local-machine"
                 triggerTestId="project-new-local-machine"
                 triggerClassName={cn(FORM_CONTROL_CLS, 'w-full')}
               />
@@ -690,8 +691,9 @@ export function ProjectNewPage() {
             repoSel === 'local' &&
             machinesQ.data !== undefined &&
             availableMachines.length === 0 && (
-              <FormField label={t('所在执行机')}>
+              <FormField label={t('所在执行机')} htmlFor="prj-new-no-machines">
                 <div
+                  id="prj-new-no-machines"
                   data-testid="project-new-no-machines"
                   className={`${FIELD_NOTE_CLS} text-content-secondary`}
                 >
