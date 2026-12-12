@@ -15,6 +15,7 @@ Spins up an isolated Hono + Vite dev stack (ephemeral loopback ports in `<worktr
 
 - Never kill existing stacks (`8787` / `5173` / `8399`). `VERIFY_PORT` / `VERIFY_WEB_PORT` pins are refused; scripts validate worktree ownership via `ports.json`.
 - Always run scripts from the worktree being tested (`node <worktree>/.claude/skills/verify-cairn/scripts/...` with `VERIFY_REPO_ROOT=<worktree>`).
+- Split server/web sources only when the journey requires it: launch from the server/daemon worktree with `VERIFY_WEB_ROOT=<web-worktree>`. The server worktree still owns `ports.json`, SQLite/CAIRN_HOME, daemon processes and cleanup; only the Vite process cwd and web source come from `<web-worktree>`. Example: `VERIFY_WEB_ROOT=/path/to/feat-ui-ux-clean node .claude/skills/verify-cairn/scripts/launch.mjs`; stop it with the normal `cleanup.mjs` in the server worktree.
 - **Re-launch after code edits**: Vite ignores `**/.claude/**` (`apps/web/vite.config.ts`), so worktrees under `.claude/worktrees/` must run `cleanup.mjs` then `launch.mjs` after edits.
 - Shared live-stack slot (`CAIRN_LIVE_STACK_SLOTS`); idle stacks stop after 5 min (`VERIFY_IDLE_TIMEOUT_MS`), max age 15 min (`VERIFY_MAX_AGE_MS`).
 - Read logs with `read_file`, not `tail`.

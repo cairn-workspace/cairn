@@ -2126,6 +2126,41 @@ function isStoppingOarStatus(status: string): boolean {
   return status === 'stopping';
 }
 
+function pendingShipForFollowup(
+  deps: Pick<OarWorkerDispatchDeps, 'store'>,
+  sessionId: string,
+  clientMessageId: string,
+): { startRunEpoch?: number | undefined } | null {
+  const pendingShip = deps.store.readSessionMetadata(sessionId)?.pendingShip;
+  return pendingShip != null && clientMessageId === `ship-${pendingShip.shipId}`
+    ? pendingShip
+    : null;
+}
+
+function isPreShipLiveEpoch(
+  pendingShip: { startRunEpoch?: number | undefined },
+  runEpoch: number,
+  followup?: { state: string; targetEpoch: number | null },
+): boolean {
+  if (pendingShip.startRunEpoch !== undefined) return runEpoch <= pendingShip.startRunEpoch;
+  return !(followup?.state === 'resuming' && followup.targetEpoch === runEpoch);
+}
+
+function disposeWarmIdleForShip(
+  deps: Pick<OarWorkerDispatchDeps, 'machineHub'>,
+  row: { id: string; machineId: string | null; runEpoch: number },
+): void {
+  if (row.machineId === null) return;
+  deps.machineHub.sendToMachine(
+    row.machineId,
+    machineOarWorkerDisposeEventSchema.parse({
+      type: 'oar.worker.dispose',
+      sessionId: row.id,
+      runEpoch: row.runEpoch,
+    }),
+  );
+}
+
 /**
  * `OarStreamStore` numbers `oarSeq` per `(sessionId, runEpoch)` and requires a gapless run.
  * Server-authored records therefore continue the settled epoch's own sequence; the next
@@ -2598,6 +2633,15 @@ export async function drainOarSessionFollowups(
       return;
     }
     if (isLiveOarInputStatus(row.status)) {
+      const shipFollowup = pendingShipForFollowup(deps, sessionId, followup.clientMessageId);
+      if (shipFollowup !== null && isPreShipLiveEpoch(shipFollowup, row.runEpoch, followup)) {
+        updateFollowup(deps.db, followup.id, {
+          state: 'queued_offline',
+          targetEpoch: null,
+        });
+        if (row.status === 'warm_idle') disposeWarmIdleForShip(deps, row);
+        return;
+      }
       if (followup.state === 'resuming' && followup.targetEpoch === row.runEpoch) {
         if (
           options.resendInFlight === true &&
@@ -2855,6 +2899,22 @@ export async function relayOarWorkerInput(
       userRecordEmitted: false,
     });
     return queueFollowupOffline(deps, row, followup);
+  }
+
+  const shipFollowup = pendingShipForFollowup(deps, sessionId, clientMessageId);
+  if (shipFollowup !== null && isPreShipLiveEpoch(shipFollowup, row.runEpoch)) {
+    insertFollowup(deps.db, {
+      sessionId,
+      teamId: row.teamId,
+      machineId: row.machineId,
+      clientMessageId,
+      text: body.text,
+      state: 'queued_offline',
+      targetEpoch: null,
+      userRecordEmitted: false,
+    });
+    if (row.status === 'warm_idle') disposeWarmIdleForShip(deps, row);
+    return { ok: true, queued: true };
   }
 
   const followup = insertFollowup(deps.db, {

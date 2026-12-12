@@ -465,6 +465,73 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
     }
   });
 
+  it('ship requested while warm_idle disposes the idle runtime and resumes as a separate epoch instead of relaying in place', async () => {
+    const srv = bootServer();
+    const { machineId, rawToken, sent, unsubscribe } = seedMachine(srv, 'mach_warm_ship');
+    try {
+      await seedFinishedRepoTask(srv, {
+        projectId: 'proj_warm_ship',
+        todoId: 'todo_warm_ship',
+        sessionId: 'sess_warm_ship_000001',
+        machineId,
+        status: 'warm_idle',
+      });
+
+      const shipRes = await srv.app.request('/api/oar/sessions/sess_warm_ship_000001/ship', {
+        method: 'POST',
+      });
+      expect(shipRes.status).toBe(202);
+      const { shipId } = (await shipRes.json()) as { shipId: string };
+      expect(
+        sent.some((ev) => (ev as { type?: string }).type === 'oar.worker.input'),
+        'ship must not be relayed into the warm-idle turn in place',
+      ).toBe(false);
+      expect(
+        sent.some(
+          (ev) =>
+            (ev as { type?: string }).type === 'oar.worker.dispose' &&
+            (ev as { runEpoch?: number }).runEpoch === 1,
+        ),
+      ).toBe(true);
+      expect(sent.some((ev) => (ev as { type?: string }).type === 'oar.worker')).toBe(false);
+
+      const authHeader = ['Bea', 'rer ', rawToken].join('');
+      const statusRes = await srv.app.request(
+        '/api/machine/oar/sessions/sess_warm_ship_000001/status',
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: authHeader,
+          },
+          body: JSON.stringify({
+            sessionId: 'sess_warm_ship_000001',
+            runEpoch: 1,
+            status: 'disposed',
+            runtimeSessionId: 'rt_sess_warm_ship_000001',
+          }),
+        },
+      );
+      expect(statusRes.status).toBe(200);
+      const sessAfterDisposeJson = (await (
+        await srv.app.request('/api/oar/sessions/sess_warm_ship_000001')
+      ).json()) as { session: { ship?: { state: string } } };
+      expect(sessAfterDisposeJson.session.ship?.state).toBe('shipping');
+
+      const workerEvent = sent.find((ev) => (ev as { type?: string }).type === 'oar.worker') as
+        | {
+            runEpoch: number;
+            ship?: { shipId: string; targetBranch: string };
+          }
+        | undefined;
+      expect(workerEvent?.runEpoch).toBe(2);
+      expect(workerEvent?.ship?.shipId).toBe(shipId);
+      expect(workerEvent?.ship?.targetBranch).toBe('main');
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it('promotes push-rejected receipt to shipped with prUrl when assistant opened a forge PR', async () => {
     const srv = bootServer();
     const { machineId, rawToken, unsubscribe } = seedMachine(srv, 'mach_pr');

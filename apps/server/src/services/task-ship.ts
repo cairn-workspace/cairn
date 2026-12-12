@@ -257,7 +257,7 @@ export async function startOarSessionShip(
     .run();
   deps.store.writeSessionMetadata(sessionId, {
     ...(metadata ?? {}),
-    pendingShip: { ...shipSpec, startedAt: at },
+    pendingShip: { ...shipSpec, startedAt: at, startRunEpoch: row.runEpoch },
   });
   publishLinkedTodoForSession(deps.db, deps.hub, sessionId);
 
@@ -301,6 +301,9 @@ export function settleOarSessionShipIfPending(input: {
 
   const metadata = input.store.readSessionMetadata(input.sessionId);
   const pendingShip = metadata?.pendingShip ?? null;
+  if (pendingShip?.startRunEpoch !== undefined && input.runEpoch <= pendingShip.startRunEpoch) {
+    return null;
+  }
   const records = input.store.readAll(input.sessionId);
   const receipt = latestEpochReceipt(records, input.runEpoch);
   const assistantText = latestAssistantTextForEpoch(records, input.runEpoch);
