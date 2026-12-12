@@ -13,31 +13,36 @@ import {
 import { mcpConnectorUrlSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir, releaseTestTempDirs } from '../../../scripts/test-tmpdir.mjs';
-import { createOarHostTools } from '../../daemon/src/cli.js';
-import { actionProposal, chief, chiefThread, mcpConnector } from '../src/db/schema.js';
-import { nowMs } from '../src/lib/ids.js';
+import { createOarHostTools } from '../../apps/daemon/src/cli.js';
+import {
+  actionProposal,
+  chief,
+  chiefThread,
+  mcpConnector,
+} from '../../apps/server/src/db/schema.js';
+import { nowMs } from '../../apps/server/src/lib/ids.js';
 import {
   connectorToolDefsForTeam,
   executeConnectorToolCall,
-} from '../src/services/connector-broker.js';
-import * as mcpServers from '../src/services/mcp-servers.js';
+} from '../../apps/server/src/services/connector-broker.js';
+import * as mcpServers from '../../apps/server/src/services/mcp-servers.js';
 import {
   checkMcpConnector,
   createMcpConnector,
   mcpConnectorDepsOf,
-} from '../src/services/mcp-servers.js';
+} from '../../apps/server/src/services/mcp-servers.js';
 import {
   COORDINATOR_CORE_TOOL_NAMES,
   mountCoordinatorMcpServers,
-} from '../src/services/oar-coordinator-mcp.js';
+} from '../../apps/server/src/services/oar-coordinator-mcp.js';
 import {
   createCoordinatorLifecycleStore,
   createCoordinatorRuntimeRegistry,
   openCoordinatorOarSession,
-} from '../src/services/oar-coordinator-runtime.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import { bootServer } from './helpers.js';
+} from '../../apps/server/src/services/oar-coordinator-runtime.js';
+import { OarStreamStore } from '../../apps/server/src/services/oar-stream-store.js';
+import { bootServer } from '../../apps/server/test/helpers.js';
+import { makeTestTempDir, releaseTestTempDirs } from '../../scripts/test-tmpdir.mjs';
 
 let server: ReturnType<typeof bootServer> | undefined;
 const tempDirs: string[] = [];

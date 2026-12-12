@@ -605,6 +605,9 @@ importers:
 
   integration:
     devDependencies:
+      '@cairn/oar-runtime':
+        specifier: workspace:*
+        version: link:../packages/oar-runtime
       '@cairn/shared':
         specifier: workspace:*
         version: link:../packages/shared
@@ -617,6 +620,9 @@ importers:
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.63.0
+      '@types/ws':
+        specifier: 8.18.2
+        version: 8.18.2
       '@xiechimon/cairn':
         specifier: workspace:*
         version: link:../apps/server
@@ -638,6 +644,9 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.10.0)(@types/node@26.6.2)(vite@8.3.8(@types/node@26.6.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.0))
+      ws:
+        specifier: 8.23.1
+        version: 8.23.1
       zod:
         specifier: 'catalog:'
         version: 4.6.7

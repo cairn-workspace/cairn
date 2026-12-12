@@ -11,10 +11,12 @@
     "test": "vitest run"
   },
   "devDependencies": {
+    "@cairn/oar-runtime": "workspace:*",
+    "@cairn/shared": "workspace:*",
     "@hono/node-server": "2.1.11",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@playwright/test": "catalog:",
-    "@cairn/shared": "workspace:*",
+    "@types/ws": "8.18.2",
     "@xiechimon/cairn": "workspace:*",
     "@xiechimon/cairn-cli": "workspace:*",
     "drizzle-orm": "0.45.2",
@@ -22,6 +24,7 @@
     "tsx": "4.23.15",
     "typescript": "catalog:",
     "vitest": "catalog:",
+    "ws": "8.23.1",
     "zod": "catalog:"
   }
 }
