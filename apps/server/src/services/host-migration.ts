@@ -72,7 +72,6 @@ const CREDENTIAL_COLUMNS: Array<{ table: string; id: string; columns: string[] }
   { table: 'mcp_connector', id: 'id', columns: ['valuesCipher', 'oauthCipher'] },
   { table: 'im_connection', id: 'id', columns: ['secretCipher'] },
   { table: 'secret', id: 'id', columns: ['valueCipher', 'usernameCipher', 'envSeal'] },
-  { table: 'antigravity_subscription', id: 'id', columns: ['tokenCipher'] },
 ];
 
 function countTable(db: Db, table: string, where = ''): number {

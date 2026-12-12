@@ -1,12 +1,8 @@
 import {
   bindGithubConnectorBodySchema,
   capabilitiesResponseSchema,
-  claudeSubscriptionTestSchema,
   composioConnectBodySchema,
   composioKeyBodySchema,
-  createAntigravitySubscriptionSchema,
-  createClaudeSubscriptionSchema,
-  createDevinSubscriptionSchema,
   createMcpConnectorBodySchema,
   createProviderBodySchema,
   createScheduleBodySchema,
@@ -28,9 +24,6 @@ import {
   REMOTE_MCP_DIRECTORY,
   refreshSkillBodySchema,
   registerSecretValue,
-  renameAntigravitySubscriptionSchema,
-  renameClaudeSubscriptionSchema,
-  renameDevinSubscriptionSchema,
   type SecretListEntry,
   SKILL_ENTRY_FILE,
   secretRequestAnswerSchema,
@@ -73,36 +66,9 @@ import {
   zodJson,
   zodQuery,
 } from './routes-helpers.js';
-import { apiKeyProbeRunnerGrant } from './services/antigravity-model-probe-authorization.js';
-import {
-  antigravitySubscriptionUpstreamModels,
-  createAntigravitySubscription,
-  deleteAntigravitySubscription,
-  disableAntigravitySubscription,
-  enableAntigravitySubscription,
-  listAntigravitySubscriptionSteps,
-  listAntigravitySubscriptions,
-  patchAntigravitySubscription,
-  refreshAntigravityQuota,
-  testAntigravitySubscriptionModel,
-  verifyAntigravitySubscriptionConnection,
-} from './services/antigravity-subscriptions.js';
 import { listAutomationRuns } from './services/automation-pipeline.js';
 import { listTeamMachines, listTeamSkills, withSkillSource } from './services/bootstrap.js';
 import { AUTH_COOKIE } from './services/browser-session.js';
-import {
-  claudeSubscriptionUpstreamModels,
-  createClaudeSubscription,
-  deleteClaudeSubscription,
-  disableClaudeSubscription,
-  enableClaudeSubscription,
-  listClaudeSubscriptions,
-  refreshClaudeQuota,
-  testClaudeSubscriptionModel,
-  updateClaudeSubscription,
-  verifySubscriptionConnection,
-} from './services/claude-subscriptions.js';
-import { pollCodexDeviceLogin, startCodexDeviceLogin } from './services/codex-device-login.js';
 import {
   deleteComposioKey,
   readComposioKey,
@@ -116,17 +82,6 @@ import {
   listComposioApps,
   removeComposioApp,
 } from './services/composio-connectors.js';
-import {
-  createDevinSubscription,
-  deleteDevinSubscription,
-  devinSubscriptionUpstreamModels,
-  disableDevinSubscription,
-  enableDevinSubscription,
-  listDevinSubscriptions,
-  testDevinSubscriptionModel,
-  updateDevinSubscription,
-  verifyDevinSubscriptionConnection,
-} from './services/devin-subscriptions.js';
 import { planDocumentDiff } from './services/documents.js';
 import { probeGuiSession } from './services/fs-pick.js';
 import {
@@ -202,7 +157,6 @@ import {
   startGithubConnectionAuthorize,
   startMcpConnectorAuthorize,
   startMcpOAuthRelay,
-  startOAuthAuthorize,
 } from './services/oauth.js';
 import { outsideArchivedProject } from './services/project-visibility.js';
 import { probeProviderModels } from './services/provider-probe-models.js';
@@ -219,7 +173,7 @@ import {
   updateProvider,
   writeProviderOrder,
 } from './services/providers.js';
-import { clearTeamRuleMachinePins, seedClaudeCodeRules } from './services/routing-rules.js';
+import { clearTeamRuleMachinePins } from './services/routing-rules.js';
 import { runScheduleNow } from './services/schedule-run.js';
 import {
   createSchedule,
@@ -260,7 +214,6 @@ import {
   updateLocalSkill,
 } from './services/skills.js';
 import { getSubscriptionQuota } from './services/subscription-quota.js';
-import { pollXaiDeviceLogin, startXaiDeviceLogin } from './services/xai-device-login.js';
 
 export function createResourceRoutes(ctx: AppContext) {
   const svc = svcOf(ctx);
@@ -805,223 +758,8 @@ export function createResourceRoutes(ctx: AppContext) {
     });
 
   const keysvc = { db: ctx.db, box: ctx.secretBox };
-  const antigravitySvc = {
-    ...keysvc,
-    machineHub: ctx.machineHub,
-    fetchImpl: ctx.providerTestFetch ?? globalThis.fetch,
-    ...(ctx.antigravityVerifyTimeoutMs !== undefined
-      ? { verifyTimeoutMs: ctx.antigravityVerifyTimeoutMs }
-      : {}),
-  };
-  const claudeUpstreamSvc = () => ({
-    ...keysvc,
-    fetch: ctx.providerTestFetch ?? globalThis.fetch,
-    ...(ctx.providerTestTimeoutMs !== undefined ? { timeoutMs: ctx.providerTestTimeoutMs } : {}),
-  });
 
-  interface SubscriptionHandlerConfig<TCreate, TPatch> {
-    notFoundLabel: string;
-    parseCreate: (raw: unknown) => TCreate;
-    parsePatch: (raw: unknown) => TPatch;
-    list: (teamId: string) => unknown;
-    create: (c: Context, teamId: string, body: TCreate) => unknown;
-    remove: (teamId: string, cid: string) => boolean;
-    patch: (teamId: string, cid: string, body: TPatch) => unknown;
-    enable: (c: Context, teamId: string, cid: string) => Promise<unknown>;
-    disable: (teamId: string, cid: string) => unknown;
-    verify: (c: Context, teamId: string, cid: string) => Promise<unknown>;
-    upstreamModels: (c: Context, teamId: string, cid: string) => Promise<unknown>;
-    testModel: (
-      teamId: string,
-      cid: string,
-      model: string,
-      signal: AbortSignal,
-    ) => Promise<unknown>;
-    refreshQuota?: (c: Context, teamId: string) => Promise<unknown>;
-  }
-
-  function subscriptionHandlers<TCreate, TPatch>(spec: SubscriptionHandlerConfig<TCreate, TPatch>) {
-    const param = (c: Context, key: string) => c.req.param(key) ?? '';
-    return {
-      list: (c: Context) => {
-        const teamId = requireTeam(ctx, param(c, 'id'));
-        return c.json(spec.list(teamId));
-      },
-      quota: async (c: Context) => {
-        const teamId = requireTeam(ctx, param(c, 'id'));
-        if (!spec.refreshQuota) throw notFound(spec.notFoundLabel);
-        return c.json(await spec.refreshQuota(c, teamId));
-      },
-      create: async (c: Context) => {
-        const teamId = requireTeam(ctx, param(c, 'id'));
-        const body = spec.parseCreate(await jsonBody(c));
-        return c.json(spec.create(c, teamId, body), 201);
-      },
-      remove: (c: Context) => {
-        const teamId = requireTeam(ctx, param(c, 'id'));
-        if (!spec.remove(teamId, param(c, 'cid'))) throw notFound(spec.notFoundLabel);
-        return c.body(null, 204);
-      },
-      patch: async (c: Context) => {
-        const teamId = requireTeam(ctx, param(c, 'id'));
-        const body = spec.parsePatch(await jsonBody(c));
-        return c.json(spec.patch(teamId, param(c, 'cid'), body));
-      },
-      upstreamModels: async (c: Context) => {
-        const teamId = requireTeam(ctx, param(c, 'id'));
-        return c.json(await spec.upstreamModels(c, teamId, param(c, 'cid')));
-      },
-      testModel: async (c: Context) => {
-        const teamId = requireTeam(ctx, param(c, 'id'));
-        const { model } = parseWith(claudeSubscriptionTestSchema, await jsonBody(c), 'body');
-        return c.json(await spec.testModel(teamId, param(c, 'cid'), model, c.req.raw.signal));
-      },
-      enable: async (c: Context) => {
-        const teamId = requireTeam(ctx, param(c, 'id'));
-        return c.json(await spec.enable(c, teamId, param(c, 'cid')));
-      },
-      disable: (c: Context) => {
-        const teamId = requireTeam(ctx, param(c, 'id'));
-        return c.json(spec.disable(teamId, param(c, 'cid')));
-      },
-      verify: async (c: Context) => {
-        const teamId = requireTeam(ctx, param(c, 'id'));
-        return c.json(await spec.verify(c, teamId, param(c, 'cid')));
-      },
-    };
-  }
-
-  const claudeSub = subscriptionHandlers({
-    notFoundLabel: 'Claude subscription connection',
-    parseCreate: (raw) => parseWith(createClaudeSubscriptionSchema, raw, 'body'),
-    parsePatch: (raw) => parseWith(renameClaudeSubscriptionSchema, raw, 'body'),
-    list: (teamId) => listClaudeSubscriptions(keysvc, teamId),
-    refreshQuota: (_c, teamId) => refreshClaudeQuota(claudeUpstreamSvc(), teamId),
-    create: (_c, teamId, body) => {
-      const created = createClaudeSubscription(keysvc, teamId, body);
-      if (created.enabled) seedClaudeCodeRules(ctx.db, teamId);
-      return created;
-    },
-    remove: (teamId, cid) => deleteClaudeSubscription(keysvc, teamId, cid),
-    patch: (teamId, cid, body) => updateClaudeSubscription(keysvc, teamId, cid, body),
-    upstreamModels: (_c, teamId, cid) =>
-      claudeSubscriptionUpstreamModels(claudeUpstreamSvc(), teamId, cid),
-    testModel: (teamId, cid, model) =>
-      testClaudeSubscriptionModel(claudeUpstreamSvc(), teamId, cid, model),
-    enable: (_c, teamId, cid) => enableClaudeSubscription(claudeUpstreamSvc(), teamId, cid),
-    disable: (teamId, cid) => disableClaudeSubscription(keysvc, teamId, cid),
-    verify: async (_c, teamId, subscriptionId) => {
-      const started = performance.now();
-      const result = await verifySubscriptionConnection(
-        claudeUpstreamSvc(),
-        teamId,
-        subscriptionId,
-      );
-      ctx.logger?.info(
-        {
-          teamId,
-          subscriptionId,
-          ok: result.ok,
-          reason: result.reason ?? null,
-          durationMs: Math.round(performance.now() - started),
-        },
-        'Claude subscription verification completed',
-      );
-      return result;
-    },
-  });
-  const sub4 = new Hono()
-    .get('/api/teams/:id/claude-subscriptions', conditionalGet(), claudeSub.list)
-    .post('/api/teams/:id/claude-subscriptions/quota', claudeSub.quota)
-    .post('/api/teams/:id/claude-subscriptions', claudeSub.create)
-    .delete('/api/teams/:id/claude-subscriptions/:cid', claudeSub.remove)
-    .patch('/api/teams/:id/claude-subscriptions/:cid', claudeSub.patch)
-    .post('/api/teams/:id/claude-subscriptions/:cid/upstream-models', claudeSub.upstreamModels)
-    .post('/api/teams/:id/claude-subscriptions/:cid/test', claudeSub.testModel)
-    .post('/api/teams/:id/claude-subscriptions/:cid/enable', claudeSub.enable)
-    .post('/api/teams/:id/claude-subscriptions/:cid/disable', claudeSub.disable)
-    .post('/api/teams/:id/claude-subscriptions/:cid/verify', claudeSub.verify);
-
-  const devinSub = subscriptionHandlers({
-    notFoundLabel: 'Devin subscription connection',
-    parseCreate: (raw) => parseWith(createDevinSubscriptionSchema, raw, 'body'),
-    parsePatch: (raw) => parseWith(renameDevinSubscriptionSchema, raw, 'body'),
-    list: (teamId) => listDevinSubscriptions(keysvc, teamId),
-    create: (_c, teamId, body) => createDevinSubscription(keysvc, teamId, body),
-    remove: (teamId, cid) => deleteDevinSubscription(keysvc, teamId, cid),
-    patch: (teamId, cid, body) => updateDevinSubscription(keysvc, teamId, cid, body),
-    upstreamModels: (_c, teamId, cid) => devinSubscriptionUpstreamModels(keysvc, teamId, cid),
-    testModel: (teamId, cid, model, signal) =>
-      testDevinSubscriptionModel(
-        { ...keysvc, machineHub: ctx.machineHub },
-        teamId,
-        cid,
-        model,
-        signal,
-      ),
-    enable: (_c, teamId, cid) => enableDevinSubscription(keysvc, teamId, cid),
-    disable: (teamId, cid) => disableDevinSubscription(keysvc, teamId, cid),
-    verify: (_c, teamId, cid) => verifyDevinSubscriptionConnection(keysvc, teamId, cid),
-  });
-  const sub5 = new Hono()
-    .get('/api/teams/:id/devin-subscriptions', conditionalGet(), devinSub.list)
-    .post('/api/teams/:id/devin-subscriptions', devinSub.create)
-    .delete('/api/teams/:id/devin-subscriptions/:cid', devinSub.remove)
-    .patch('/api/teams/:id/devin-subscriptions/:cid', devinSub.patch)
-    .post('/api/teams/:id/devin-subscriptions/:cid/upstream-models', devinSub.upstreamModels)
-    .post('/api/teams/:id/devin-subscriptions/:cid/test', devinSub.testModel);
-  const sub6 = new Hono()
-    .post('/api/teams/:id/devin-subscriptions/:cid/enable', devinSub.enable)
-    .post('/api/teams/:id/devin-subscriptions/:cid/disable', devinSub.disable)
-    .post('/api/teams/:id/devin-subscriptions/:cid/verify', devinSub.verify);
-
-  const antigravitySub = subscriptionHandlers({
-    notFoundLabel: 'Antigravity subscription connection',
-    parseCreate: (raw) => parseWith(createAntigravitySubscriptionSchema, raw, 'body'),
-    parsePatch: (raw) => parseWith(renameAntigravitySubscriptionSchema, raw, 'body'),
-    list: (teamId) => listAntigravitySubscriptions(keysvc, teamId),
-    refreshQuota: (c, teamId) =>
-      refreshAntigravityQuota(antigravitySvc, teamId, { signal: c.req.raw.signal }),
-    create: (_c, teamId, body) => createAntigravitySubscription(keysvc, teamId, body),
-    remove: (teamId, cid) => deleteAntigravitySubscription(keysvc, teamId, cid),
-    patch: (teamId, cid, body) => patchAntigravitySubscription(keysvc, teamId, cid, body),
-    upstreamModels: (c, teamId, cid) =>
-      antigravitySubscriptionUpstreamModels(antigravitySvc, teamId, cid, c.req.raw.signal),
-    testModel: (teamId, cid, model, signal) =>
-      testAntigravitySubscriptionModel(
-        {
-          ...antigravitySvc,
-          machineHub: ctx.machineHub,
-          apiKeyProbeRunnerGrant: (machineId) => apiKeyProbeRunnerGrant(ctx.db, teamId, machineId),
-        },
-        teamId,
-        cid,
-        model,
-        signal,
-      ),
-    enable: (c, teamId, cid) =>
-      enableAntigravitySubscription(antigravitySvc, teamId, cid, { signal: c.req.raw.signal }),
-    disable: (teamId, cid) => disableAntigravitySubscription(keysvc, teamId, cid),
-    verify: (c, teamId, cid) =>
-      verifyAntigravitySubscriptionConnection(antigravitySvc, teamId, cid, {
-        signal: c.req.raw.signal,
-      }),
-  });
   const sub7 = new Hono()
-    .get('/api/teams/:id/antigravity-subscriptions', conditionalGet(), antigravitySub.list)
-    .post('/api/teams/:id/antigravity-subscriptions/quota', antigravitySub.quota)
-    .post('/api/teams/:id/antigravity-subscriptions', antigravitySub.create)
-    .delete('/api/teams/:id/antigravity-subscriptions/:cid', antigravitySub.remove)
-    .patch('/api/teams/:id/antigravity-subscriptions/:cid', antigravitySub.patch)
-    .post(
-      '/api/teams/:id/antigravity-subscriptions/:cid/upstream-models',
-      antigravitySub.upstreamModels,
-    )
-    .post('/api/teams/:id/antigravity-subscriptions/:cid/test', antigravitySub.testModel)
-    .post('/api/teams/:id/antigravity-subscriptions/:cid/enable', antigravitySub.enable)
-    .post('/api/teams/:id/antigravity-subscriptions/:cid/disable', antigravitySub.disable)
-    .post('/api/teams/:id/antigravity-subscriptions/:cid/verify', antigravitySub.verify)
-
     .post('/api/teams/:id/machines/:mid/accounts/:vendor/login', async (c) => {
       if (pairedDeviceIdOf(c) !== null) throw new HttpError(403, 'Owner access required');
       const teamId = requireTeam(ctx, c.req.param('id'));
@@ -1181,15 +919,6 @@ export function createResourceRoutes(ctx: AppContext) {
     });
 
   const sub8 = new Hono()
-    .get('/api/teams/:id/antigravity-subscriptions/:cid/steps', (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const limit = Math.min(
-        Math.max(Math.trunc(Number(c.req.query('limit') ?? 20)) || 20, 1),
-        100,
-      );
-      return c.json(listAntigravitySubscriptionSteps(keysvc, teamId, c.req.param('cid'), limit));
-    })
-
     .get('/api/teams/:id/subscription-quota/:kind/:accountId', async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       c.header('Cache-Control', 'no-store');
@@ -1408,77 +1137,7 @@ export function createResourceRoutes(ctx: AppContext) {
     return `caller:${ctx.user.id}:${c.get('callerAuth')?.via ?? 'local'}`;
   };
 
-  const xaiDeviceDeps = () => ({
-    db: ctx.db,
-    box: ctx.secretBox,
-    fetch: ctx.oauthFetch ?? globalThis.fetch,
-    states: ctx.xaiDeviceStates,
-  });
-
-  const sub10 = new Hono()
-    .post('/api/teams/:id/providers/oauth/xai/device', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const started = await startXaiDeviceLogin(xaiDeviceDeps(), {
-        teamId,
-        createdBy: ctx.user.id,
-      });
-      return c.json(started);
-    })
-
-    .post('/api/teams/:id/providers/oauth/xai/device/poll', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const body = (await jsonBody(c)) as { state?: unknown };
-      if (typeof body.state !== 'string' || body.state === '') {
-        throw new HttpError(400, 'state required');
-      }
-      return c.json(await pollXaiDeviceLogin(xaiDeviceDeps(), { teamId, state: body.state }));
-    });
-
-  const codexDeviceDeps = () => ({
-    db: ctx.db,
-    box: ctx.secretBox,
-    fetch: ctx.oauthFetch ?? globalThis.fetch,
-    states: ctx.codexDeviceStates,
-  });
-
-  const sub11 = new Hono().post('/api/teams/:id/providers/oauth/openai-codex/device', async (c) => {
-    const teamId = requireTeam(ctx, c.req.param('id'));
-    const started = await startCodexDeviceLogin(codexDeviceDeps(), {
-      teamId,
-      createdBy: ctx.user.id,
-    });
-    return c.json(started);
-  });
-
   const sub12 = new Hono()
-    .post('/api/teams/:id/providers/oauth/openai-codex/device/poll', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const body = (await jsonBody(c)) as { state?: unknown };
-      if (typeof body.state !== 'string' || body.state === '') {
-        throw new HttpError(400, 'state required');
-      }
-      return c.json(await pollCodexDeviceLogin(codexDeviceDeps(), { teamId, state: body.state }));
-    })
-
-    .post('/api/teams/:id/providers/oauth/:preset/authorize', (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const origin = c.req.header('origin') ?? requestOrigin(c);
-      try {
-        const { authorizationUrl } = startOAuthAuthorize(oauthDeps(), {
-          teamId,
-          presetId: c.req.param('preset'),
-          origin,
-        });
-        return c.json({ authorizationUrl });
-      } catch (err) {
-        if (err instanceof OAuthFlowError) {
-          if (err.reason === 'unknown-family') throw new HttpError(404, err.message);
-          if (err.reason === 'not-configured') throw new HttpError(400, err.message);
-        }
-        throw err;
-      }
-    })
-
     .get('/api/oauth/callback', async (c) => {
       const code = c.req.query('code');
       if (code !== undefined && code !== '') registerSecretValue(code);
@@ -1519,11 +1178,9 @@ export function createResourceRoutes(ctx: AppContext) {
         });
         if (outcome.kind === 'github-connection') adoptGithubProfile(ctx, ctx.team.id);
         const result =
-          outcome.kind === 'provider'
-            ? `oauth=connected&provider=${outcome.presetId}`
-            : outcome.kind === 'mcp-connector'
-              ? `oauth=connected&connector=${outcome.connectorId}`
-              : 'oauth=connected';
+          outcome.kind === 'mcp-connector'
+            ? `oauth=connected&connector=${outcome.connectorId}`
+            : 'oauth=connected';
         return landing(outcome.origin, outcome.kind, result);
       } catch (err) {
         if (err instanceof OAuthFlowError) {
@@ -1921,14 +1578,9 @@ export function createResourceRoutes(ctx: AppContext) {
   return new Hono()
     .route('/', sub1)
     .route('/', sub2)
-    .route('/', sub4)
-    .route('/', sub5)
-    .route('/', sub6)
     .route('/', sub7)
     .route('/', sub8)
     .route('/', sub9)
-    .route('/', sub10)
-    .route('/', sub11)
     .route('/', sub12)
     .route('/', sub13)
     .route('/', sub14);

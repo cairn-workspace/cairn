@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest';
 import * as credentialsMod from '../src/services/credentials.js';
-import * as devinSubsMod from '../src/services/devin-subscriptions.js';
 
 function mulberry32(seed: number): () => number {
   let t = seed >>> 0;
@@ -13,9 +12,8 @@ function mulberry32(seed: number): () => number {
 }
 
 describe('s118 dead step-era credential code removal & StepGitKeyScope invariants', () => {
-  test('removes resolveChiefStepCredentials and openDevinSubscription while preserving step git auth exports', () => {
+  test('removes resolveChiefStepCredentials while preserving step git auth exports', () => {
     expect('resolveChiefStepCredentials' in credentialsMod).toBe(false);
-    expect('openDevinSubscription' in devinSubsMod).toBe(false);
     expect(typeof credentialsMod.issueStepGitCredential).toBe('function');
     expect(typeof credentialsMod.resolveGitAuth).toBe('function');
     expect(typeof credentialsMod.stepIdOfGitKey).toBe('function');

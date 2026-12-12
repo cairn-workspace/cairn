@@ -476,7 +476,11 @@ export async function connectOarMachineRunner(
       };
       const probeAccounts = async (): Promise<MachineCapabilities['accounts']> => {
         try {
-          return await accounts.snapshot();
+          const probe = accounts.snapshot().catch((error: unknown) => {
+            options.logger.machine(`account probe failed: ${messageOf(error)}`);
+            return undefined;
+          });
+          return await withOarPresenceProbeGrace(probe);
         } catch (error) {
           options.logger.machine(`account probe failed: ${messageOf(error)}`);
           return undefined;
@@ -511,6 +515,15 @@ export async function connectOarMachineRunner(
       const updater = options.selfUpdate?.updater;
       updater?.markBooted();
       updater?.recordPresenceResult(true);
+      if (presence.devinStaticToken !== undefined) {
+        const seeded = accounts.seedDevinStaticToken(
+          presence.devinStaticToken.token,
+          presence.devinStaticToken.label,
+        );
+        if (seeded && activeConnectionId === connectionId) {
+          presenceQueuedConnectionId = connectionId;
+        }
+      }
       if (presence.update?.targetVersion !== undefined && updater !== undefined) {
         void updater
           .notifyUpdateAvailable(presence.update.targetVersion)
@@ -1060,27 +1073,6 @@ export async function connectOarMachineRunner(
     },
     onAccountLoginCancel: async (event) => {
       accounts.cancelLogin(event.loginId);
-    },
-    onProviderModelTest: async (event) => {
-      const connectionId = activeConnectionId;
-      if (connectionId === undefined) return;
-      await authenticated.client.postModelTest(
-        event.requestId,
-        { phase: 'claim', connectionId },
-        options.signal,
-      );
-      await authenticated.client.postModelTest(
-        event.requestId,
-        {
-          phase: 'result',
-          connectionId,
-          result: {
-            status: 'failed',
-            failure: 'upstream',
-          },
-        },
-        options.signal,
-      );
     },
     onRuntimeUpdate: async () => {
       options.machineTools.retryProvisioning?.();

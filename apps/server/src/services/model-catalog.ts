@@ -8,13 +8,7 @@ import {
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import {
-  antigravitySubscription,
-  claudeSubscription,
-  devinSubscription,
-  machine,
-  provider,
-} from '../db/schema.js';
+import { machine, provider } from '../db/schema.js';
 import { stepRuntimeFor } from './dispatch-eligibility.js';
 
 export interface TeamModelCatalog {
@@ -66,26 +60,9 @@ export function loadTeamModelCatalog(
     addModels(claudeModels, row.claudeCodeReport?.models ?? []);
   }
 
-  for (const row of db
-    .select({ models: devinSubscription.models })
-    .from(devinSubscription)
-    .where(eq(devinSubscription.teamId, teamId))
-    .all()) {
-    addModels(devinModels, row.models);
-  }
-  for (const row of db
-    .select({ models: antigravitySubscription.models })
-    .from(antigravitySubscription)
-    .where(eq(antigravitySubscription.teamId, teamId))
-    .all()) {
-    addModels(antigravityModels, row.models);
-  }
-  for (const row of db
-    .select({ models: claudeSubscription.models })
-    .from(claudeSubscription)
-    .where(eq(claudeSubscription.teamId, teamId))
-    .all()) {
-    addModels(claudeModels, row.models ?? []);
+  const migratedDevin = providers.get('devin');
+  if (migratedDevin !== undefined) {
+    for (const [id, name] of migratedDevin.models) devinModels.set(id, name);
   }
 
   return { providers, devinModels, antigravityModels, claudeModels };

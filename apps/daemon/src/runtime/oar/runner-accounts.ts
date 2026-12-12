@@ -189,6 +189,40 @@ function linkSharedHistorySubdir(sharedRoot: string, accountDir: string, subdir:
   }
 }
 
+const STATIC_DEVIN_ACCOUNT_ID = 'static-devin';
+
+function extractDevinStaticToken(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  for (const line of trimmed.split(/\r?\n/)) {
+    const match = /^\s*(?:devin_)?api_token\s*=\s*(?:"([^"]+)"|'([^']+)')\s*$/.exec(line);
+    const val = (match?.[1] ?? match?.[2])?.trim();
+    if (val) return val;
+  }
+  return trimmed.includes('\n') ? null : trimmed;
+}
+
+function devinCredentialsPathForEnv(env: Readonly<Record<string, string | undefined>>): string {
+  const dataHome =
+    typeof env.XDG_DATA_HOME === 'string' && env.XDG_DATA_HOME.trim() !== ''
+      ? env.XDG_DATA_HOME.trim()
+      : join(homedir(), '.local', 'share');
+  return join(dataHome, 'devin', 'credentials.toml');
+}
+
+function probeDevinLocalAuth(probeEnv: Readonly<Record<string, string>>): {
+  kind: 'logged_in' | 'logged_out';
+} {
+  const credPath = devinCredentialsPathForEnv(probeEnv);
+  if (!existsSync(credPath)) return { kind: 'logged_out' };
+  try {
+    const token = extractDevinStaticToken(readFileSync(credPath, 'utf8'));
+    return token ? { kind: 'logged_in' } : { kind: 'logged_out' };
+  } catch {
+    return { kind: 'logged_out' };
+  }
+}
+
 function probeOpenCodeLocalAuth(
   probeEnv: Readonly<Record<string, string>>,
   nowMs: number,
@@ -638,6 +672,54 @@ export class RunnerAccountsManager {
     return true;
   }
 
+  /**
+   * Materializes a migrated static Devin token into the runner's devin account
+   * directory as `credentials.toml` (0600), matching Orca's static Devin copy.
+   */
+  seedDevinStaticToken(rawToken: string, label?: string): boolean {
+    const clean = extractDevinStaticToken(rawToken);
+    if (!clean) return false;
+    const extraEnv = accountEnvFor(this.home, 'devin', STATIC_DEVIN_ACCOUNT_ID);
+    const credPath = devinCredentialsPathForEnv(extraEnv);
+    const desired = `api_token = ${JSON.stringify(clean)}\n`;
+    let changed = false;
+    let existing = '';
+    if (existsSync(credPath)) {
+      try {
+        existing = readFileSync(credPath, 'utf8');
+      } catch {
+        existing = '';
+      }
+    }
+    if (existing !== desired) {
+      ensureDir0700(join(credPath, '..'));
+      const tmpPath = `${credPath}.tmp-${process.pid}-${Date.now()}`;
+      writeFileSync(tmpPath, desired, { mode: 0o600 });
+      try {
+        chmodSync(tmpPath, 0o600);
+      } catch {
+        // Best-effort on filesystems without POSIX modes.
+      }
+      renameSync(tmpPath, credPath);
+      changed = true;
+    }
+    const hadAccount = this.vendors.devin.accounts[STATIC_DEVIN_ACCOUNT_ID] !== undefined;
+    this.ensureAccount('devin', STATIC_DEVIN_ACCOUNT_ID, label?.trim() || 'Devin');
+    if (!hadAccount) changed = true;
+
+    const activeId = this.vendors.devin.activeAccountId;
+    const activeEnv = accountEnvFor(this.home, 'devin', activeId);
+    const activeCredState = probeDevinLocalAuth({
+      ...(process.env as Record<string, string>),
+      ...activeEnv,
+    });
+    if (activeId !== STATIC_DEVIN_ACCOUNT_ID && activeCredState.kind !== 'logged_in') {
+      this.setActive('devin', STATIC_DEVIN_ACCOUNT_ID);
+      changed = true;
+    }
+    return changed;
+  }
+
   resolveLaunchEnv(
     vendor: RunnerAccountVendor,
     explicitAccountId?: string,
@@ -692,10 +774,28 @@ export class RunnerAccountsManager {
             )(inst, { env: probeEnv }),
             this.probeTimeoutMs,
             null,
-          )
-        : instAvailable && vendor === 'opencode'
-          ? Promise.resolve(probeOpenCodeLocalAuth(probeEnv, this.now()))
-          : Promise.resolve(null);
+          ).then((res) => {
+            if (vendor !== 'devin') return res;
+            const unwrapped =
+              res && typeof res === 'object' && 'kind' in res && res.kind === 'ok'
+                ? (res as { value: unknown }).value
+                : res;
+            if (
+              unwrapped &&
+              typeof unwrapped === 'object' &&
+              'kind' in unwrapped &&
+              unwrapped.kind === 'logged_in'
+            ) {
+              return res;
+            }
+            const local = probeDevinLocalAuth(probeEnv);
+            return local.kind === 'logged_in' ? local : res;
+          })
+        : vendor === 'devin'
+          ? Promise.resolve(probeDevinLocalAuth(probeEnv))
+          : instAvailable && vendor === 'opencode'
+            ? Promise.resolve(probeOpenCodeLocalAuth(probeEnv, this.now()))
+            : Promise.resolve(null);
 
     const usagePromise =
       instAvailable && typeof runtime.accountUsage === 'function'

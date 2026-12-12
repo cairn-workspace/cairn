@@ -281,7 +281,7 @@ describe('managed-runtime sources follow the subscription, not a transient insta
     s.dispose();
   });
 
-  test('antigravity: a provisionable Runner lists API key models before installation', () => {
+  test('antigravity: a migrated Gemini API key surfaces as a google provider while an uninstalled Runner stays hidden', () => {
     const s = bootServer();
     insertAntigravitySubscription(s, { token: `AIzaSyA${'t'.repeat(28)}` });
     insertMachine(s, {
@@ -294,15 +294,14 @@ describe('managed-runtime sources follow the subscription, not a transient insta
     });
     const env = getModelSources({ db: s.db, box: s.secretBox }, s.team.id);
     expect(modelSourcesEnvelopeSchema.safeParse(env).success).toBe(true);
-    const ag = env.sources.find((src) => src.runtime === 'antigravity');
-    expect(ag).toBeDefined();
-    expect(ag?.installed).toBe(false);
-    expect(ag?.hostname).toBe('exec-ag');
-    expect(ag?.models.length).toBeGreaterThan(0);
+    expect(env.sources.some((src) => src.runtime === 'antigravity')).toBe(false);
+    const google = env.sources.find((src) => src.runtime === 'pi' && src.provider === 'google');
+    expect(google).toBeDefined();
+    expect(google?.models.length).toBeGreaterThan(0);
     s.dispose();
   });
 
-  test('antigravity: shares a signed-in peer Runner catalog without exposing an uninstalled Runner', async () => {
+  test('antigravity: exposes a signed-in peer Runner catalog without exposing an uninstalled Runner', () => {
     const s = bootServer();
     try {
       const runnerId = insertMachine(s, {
@@ -321,39 +320,17 @@ describe('managed-runtime sources follow the subscription, not a transient insta
           },
         },
       });
-      const created = await req(
-        s.app,
-        'POST',
-        `/api/teams/${s.team.id}/antigravity-subscriptions`,
-        {
-          label: 'Host',
-        },
-      );
-      expect(created.status).toBe(201);
-      const { id: subId } = (await created.json()) as { id: string };
       const env = getModelSources({ db: s.db, box: s.secretBox }, s.team.id);
       const agSources = env.sources.filter((src) => src.runtime === 'antigravity');
       expect(agSources).toHaveLength(1);
       expect(agSources[0]).toMatchObject({
         runtime: 'antigravity',
         installed: true,
+        runnable: true,
         machineId: peerId,
         models: [{ id: 'other-model', name: 'Other Model', slot: 'builtin' }],
       });
       expect(agSources.some((src) => src.machineId === runnerId)).toBe(false);
-
-      const bound = await req(
-        s.app,
-        'PATCH',
-        `/api/teams/${s.team.id}/antigravity-subscriptions/${subId}`,
-        { runnerId },
-      );
-      expect(bound.status).toBe(200);
-      const boundSources = getModelSources(
-        { db: s.db, box: s.secretBox },
-        s.team.id,
-      ).sources.filter((src) => src.runtime === 'antigravity');
-      expect(boundSources).toEqual([]);
     } finally {
       s.dispose();
     }

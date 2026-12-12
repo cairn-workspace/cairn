@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SecretBox } from '@cairn/shared';
 import { isLoopbackHost } from '@cairn/shared/loopback';
@@ -71,18 +71,6 @@ export function buildPiAgentCredential(args: {
   };
 }
 
-function readJsonRecord(filePath: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(readFileSync(filePath, 'utf8'));
-    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    // Ignore missing or unreadable host Pi config files.
-  }
-  return {};
-}
-
 function writePrivateJsonAtomic(filePath: string, value: unknown): void {
   const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
   writeFileSync(tmpPath, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
@@ -145,36 +133,8 @@ export function syncCoordinatorPiAgentDir(args: {
   readonly allowedProviderIds: ReadonlySet<string>;
 }): Record<string, string> {
   const rows = args.db.select().from(provider).where(eq(provider.teamId, args.teamId)).all();
-
-  const hostAgentDir = process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), '.pi', 'agent');
-  const hostModels = readJsonRecord(join(hostAgentDir, 'models.json'));
-  const hostProviders =
-    hostModels.providers !== null &&
-    typeof hostModels.providers === 'object' &&
-    !Array.isArray(hostModels.providers)
-      ? { ...(hostModels.providers as Record<string, unknown>) }
-      : {};
-  const hostAuth = readJsonRecord(join(hostAgentDir, 'auth.json'));
-  for (const [providerId, entry] of Object.entries(hostAuth)) {
-    const isApiKey =
-      entry !== null &&
-      typeof entry === 'object' &&
-      (entry as { type?: unknown }).type === 'api_key';
-    if (isApiKey && !args.allowedProviderIds.has(providerId)) delete hostAuth[providerId];
-  }
-  for (const [providerId, entry] of Object.entries(hostProviders)) {
-    if (
-      !args.allowedProviderIds.has(providerId) &&
-      entry !== null &&
-      typeof entry === 'object' &&
-      !Array.isArray(entry) &&
-      'apiKey' in entry
-    ) {
-      const { apiKey: _hostKey, ...rest } = entry as Record<string, unknown>;
-      hostProviders[providerId] = rest;
-    }
-  }
-
+  const providers: Record<string, unknown> = {};
+  const auth: Record<string, unknown> = {};
   let hasLoopback = false;
   for (const row of rows) {
     if (isLoopbackUrl(row.baseUrl)) hasLoopback = true;
@@ -197,7 +157,7 @@ export function syncCoordinatorPiAgentDir(args: {
       ...(m.maxTokens !== undefined ? { maxTokens: m.maxTokens } : {}),
       ...(m.cost !== undefined ? { cost: m.cost } : {}),
     }));
-    hostProviders[row.providerId] = {
+    providers[row.providerId] = {
       baseUrl: row.baseUrl,
       api: row.api,
       authHeader: row.authHeader,
@@ -206,7 +166,7 @@ export function syncCoordinatorPiAgentDir(args: {
       models,
     };
     if (apiKey && allowed) {
-      hostAuth[row.providerId] = { type: 'api_key', key: apiKey };
+      auth[row.providerId] = { type: 'api_key', key: apiKey };
     }
   }
 
@@ -216,10 +176,9 @@ export function syncCoordinatorPiAgentDir(args: {
   chmodSync(teamDir, 0o700);
 
   writePrivateJsonAtomic(join(teamDir, 'models.json'), {
-    ...hostModels,
-    providers: hostProviders,
+    providers,
   });
-  writePrivateJsonAtomic(join(teamDir, 'auth.json'), hostAuth);
+  writePrivateJsonAtomic(join(teamDir, 'auth.json'), auth);
   installCoordinatorPiTurnLockExtension(teamDir);
 
   return {

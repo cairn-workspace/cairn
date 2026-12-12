@@ -26,7 +26,6 @@ import { CODEX_PROVIDER_ID } from '../coordinator/codex-login.js';
 import type { Db } from '../db/client.js';
 import { machine, type project, provider, session, type todo } from '../db/schema.js';
 import { t } from '../lib/ui.js';
-import { activeAntigravitySource } from './antigravity-subscriptions.js';
 import { githubRepoOfProject } from './git.js';
 import { type MachineRuntimeFacts, machineRuntimeAvailable } from './runtime-availability.js';
 
@@ -100,8 +99,55 @@ export function runnerCannotConnect(
   return sandboxBlocksTls && runsLegacyMacSandbox(capabilities);
 }
 
+export function hasDevinStaticProvider(db: Pick<Db, 'select'>, teamId: string): boolean {
+  return (
+    db
+      .select({ id: provider.id })
+      .from(provider)
+      .where(
+        and(
+          eq(provider.teamId, teamId),
+          eq(provider.providerId, 'devin'),
+          isNotNull(provider.apiKeyCipher),
+        ),
+      )
+      .get() !== undefined
+  );
+}
+
+export function runnerVendorSignedIn(
+  machineRow: {
+    claudeCodeReport?: ClaudeCodeReport | null;
+    capabilities?: MachineCapabilities | null;
+  },
+  vendor: 'claude' | 'devin' | 'antigravity',
+  opts?: { devinStaticKeyed?: boolean },
+): boolean {
+  const vendorAccounts = machineRow.capabilities?.accounts?.[vendor];
+  if (vendorAccounts !== undefined) {
+    const signedIn = vendorAccounts.accounts.some(
+      (entry) => !entry.paused && (entry.state === 'signed-in' || entry.state === 'limited'),
+    );
+    if (signedIn) return true;
+    return vendor === 'devin' && opts?.devinStaticKeyed === true;
+  }
+  if (vendor === 'claude') {
+    if (machineRow.claudeCodeReport?.login !== undefined) {
+      return machineRow.claudeCodeReport.login.loggedIn === true;
+    }
+    if (machineRow.claudeCodeReport?.auth !== undefined) {
+      return machineRow.claudeCodeReport.auth.state === 'logged-in';
+    }
+    return false;
+  }
+  if (vendor === 'antigravity') {
+    return machineRow.capabilities?.antigravity?.authenticated === true;
+  }
+  return opts?.devinStaticKeyed === true || machineRow.capabilities?.devin?.installed === true;
+}
+
 export function antigravityUsesHostLogin(db: Pick<Db, 'select'>, teamId: string): boolean {
-  return activeAntigravitySource(db, teamId).kind === 'host';
+  return antigravityUsable(db, teamId);
 }
 
 export function runtimeGatePasses(
@@ -122,28 +168,36 @@ export function claudeCodeUsable(db: Pick<Db, 'select'>, teamId: string): boolea
     .from(machine)
     .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
     .all()
-    .some((row) => machineRuntimeAvailable(row, 'claude-code'));
+    .some(
+      (row) => machineRuntimeAvailable(row, 'claude-code') && runnerVendorSignedIn(row, 'claude'),
+    );
 }
 
 export function devinUsable(db: Pick<Db, 'select'>, teamId: string): boolean {
+  const devinStaticKeyed = hasDevinStaticProvider(db, teamId);
   return db
     .select({ claudeCodeReport: machine.claudeCodeReport, capabilities: machine.capabilities })
     .from(machine)
     .where(and(eq(machine.teamId, teamId), eq(machine.online, true), isNull(machine.retiredAt)))
     .all()
-    .some((row) => machineRuntimeAvailable(row, 'devin'));
+    .some(
+      (row) =>
+        (machineRuntimeAvailable(row, 'devin') ||
+          (devinStaticKeyed && row.capabilities?.devin !== undefined)) &&
+        runnerVendorSignedIn(row, 'devin', { devinStaticKeyed }),
+    );
 }
 
 export function antigravityUsable(db: Pick<Db, 'select'>, teamId: string): boolean {
-  const source = activeAntigravitySource(db, teamId);
-  if (source.kind === 'none') return false;
-  if (source.kind === 'host') return source.login.status === 'ok';
   return db
     .select({ claudeCodeReport: machine.claudeCodeReport, capabilities: machine.capabilities })
     .from(machine)
     .where(and(eq(machine.teamId, teamId), eq(machine.online, true), isNull(machine.retiredAt)))
     .all()
-    .some((row) => machineRuntimeAvailable(row, 'antigravity'));
+    .some(
+      (row) =>
+        machineRuntimeAvailable(row, 'antigravity') && runnerVendorSignedIn(row, 'antigravity'),
+    );
 }
 
 export function codexProviderKeyed(db: Pick<Db, 'select'>, teamId: string): boolean {

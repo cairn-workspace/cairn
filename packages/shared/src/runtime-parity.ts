@@ -52,7 +52,12 @@ const SHARED_WAIT = same(
 const SHARED_QUOTA_COUNT = same(
   'the vendor has no first-party usage endpoint; shows the runs and rate limits Cairn recorded',
 );
-const SHARED_USE = same('stored once on the server and injected per run; no second sign-in');
+const SERVER_STORED_API_KEY = same(
+  'static API keys stored sealed on the server and injected per run',
+);
+const RUNNER_NATIVE_SIGN_IN = same(
+  'signed in once per runner host; stored and refreshed natively on the runner, never copied from the server',
+);
 const SHARED_POPOVER = same(
   'engine from the turn record, model from the catalog, tokens in k/M/B, cache hit as the cache-read share',
 );
@@ -68,7 +73,7 @@ function runtimeCells(input: {
     quota: input.quota,
     isolatedHome:
       input.isolation ?? gap('isolated task-step HOMEs belong to that lane', ISOLATION_OWNER),
-    signInCarryOver: SHARED_USE,
+    signInCarryOver: RUNNER_NATIVE_SIGN_IN,
     ownerMcp: gap(
       'reading MCP servers from the owner real HOME belongs to that lane',
       ISOLATION_OWNER,
@@ -85,7 +90,7 @@ function runtimeCells(input: {
 const apiCells = (quota: ParityCell): Record<RuntimeParityColumn, ParityCell> => ({
   quota,
   isolatedHome: na('an API provider runs no harness on this machine, so it has no agent home'),
-  signInCarryOver: SHARED_USE,
+  signInCarryOver: SERVER_STORED_API_KEY,
   ownerMcp: na('an API provider runs no agent, so it reads no MCP configuration'),
   modelList: same('the provider catalog or /models'),
   failureAction: SHARED_FAILURE,

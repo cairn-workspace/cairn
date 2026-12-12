@@ -2,7 +2,6 @@ import type { ModelSourceModel, SecretBox } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { provider } from '../db/schema.js';
-import { providerAccessToken } from './provider-access-token.js';
 import { openProviderKey } from './provider-store.js';
 
 interface CachedModel {
@@ -33,10 +32,7 @@ export async function refreshRelayCatalog(
 ): Promise<void> {
   let apiKey: string | null = null;
   try {
-    apiKey =
-      openProviderKey(deps, teamId, providerId)?.apiKey == null
-        ? null
-        : await providerAccessToken({ ...deps, fetch: globalThis.fetch }, teamId, providerId);
+    apiKey = openProviderKey(deps, teamId, providerId)?.apiKey ?? null;
   } catch {
     return;
   }

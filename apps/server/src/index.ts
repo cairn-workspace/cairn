@@ -339,8 +339,6 @@ const ctx: AppContext = {
   enrollments: new Map(),
   oauthStates: new Map(),
   mcpOAuthRelayFlows: new Map(),
-  xaiDeviceStates: new Map(),
-  codexDeviceStates: new Map(),
   githubConnectionDeviceStates: new Map(),
   mcpOAuthState,
   oauthClient: config.githubOauth,

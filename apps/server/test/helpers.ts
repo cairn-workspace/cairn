@@ -36,11 +36,8 @@ import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { createAntigravitySubscription } from '../src/services/antigravity-subscriptions.js';
 import { createStreamTicketBook } from '../src/services/browser-session.js';
 import type { BuildDeps } from '../src/services/builds.js';
-import { createClaudeSubscription } from '../src/services/claude-subscriptions.js';
-import { createDevinSubscription } from '../src/services/devin-subscriptions.js';
 import { ConversationStreamHub, TeamStreamHub } from '../src/services/events.js';
 import type { MachineDeps } from '../src/services/machine-deps.js';
 import { MachineWakeHub } from '../src/services/machine-wake-hub.js';
@@ -49,6 +46,7 @@ import { newMcpOAuthState } from '../src/services/mcp-servers.js';
 import { type CapturePage, createPageThumbnails } from '../src/services/page-thumbnails.js';
 import { createPreviewTokenBook } from '../src/services/preview-tokens.js';
 import { ProviderCredentialStateMachine } from '../src/services/provider-state-machine.js';
+import { createProvider } from '../src/services/providers.js';
 import type { VapidKeys } from '../src/services/push.js';
 import { rejectingGithubFetch } from './network-guard.js';
 
@@ -160,7 +158,6 @@ export function bootServer(
     oauthFetch?: AppContext['oauthFetch'];
     providerTestFetch?: AppContext['providerTestFetch'];
     providerTestTimeoutMs?: number;
-    antigravityVerifyTimeoutMs?: number;
     authToken?: string | null;
     loopbackOwner?: boolean;
     ownerChannel?: AppContext['ownerChannel'];
@@ -223,8 +220,6 @@ export function bootServer(
     releaseTestTempDirs(ownedDirs.splice(0));
   };
   const oauthStates: AppContext['oauthStates'] = new Map();
-  const xaiDeviceStates: AppContext['xaiDeviceStates'] = new Map();
-  const codexDeviceStates: AppContext['codexDeviceStates'] = new Map();
   const mcpOAuthState = newMcpOAuthState();
   const githubConnectionDeviceStates: AppContext['githubConnectionDeviceStates'] = new Map();
   liveCleanups.add(dispose);
@@ -266,8 +261,6 @@ export function bootServer(
       oauthStates,
       mcpOAuthRelayFlows: new Map(),
       ...(opts.oauthRelayFetch !== undefined ? { oauthRelayFetch: opts.oauthRelayFetch } : {}),
-      xaiDeviceStates,
-      codexDeviceStates,
       githubConnectionDeviceStates,
       mcpOAuthState,
       oauthClient: opts.oauthClient ?? null,
@@ -278,9 +271,6 @@ export function bootServer(
       ...(opts.providerTestTimeoutMs === undefined
         ? {}
         : { providerTestTimeoutMs: opts.providerTestTimeoutMs }),
-      ...(opts.antigravityVerifyTimeoutMs === undefined
-        ? {}
-        : { antigravityVerifyTimeoutMs: opts.antigravityVerifyTimeoutMs }),
       githubFetch: opts.githubFetch ?? rejectingGithubFetch,
       ...(opts.githubBaseFetch !== undefined ? { githubBaseFetch: opts.githubBaseFetch } : {}),
       ...(opts.githubAppTokenSocket !== undefined
@@ -375,8 +365,6 @@ export function bootServer(
       oauthStates,
       mcpOAuthRelayFlows: new Map(),
       ...(opts.oauthRelayFetch !== undefined ? { oauthRelayFetch: opts.oauthRelayFetch } : {}),
-      xaiDeviceStates,
-      codexDeviceStates,
       githubConnectionDeviceStates,
       mcpOAuthState,
       discloseLocalPath: true,
@@ -637,36 +625,128 @@ export const subscriptionClaudeReport = {
 } satisfies import('@cairn/shared').ClaudeCodeReport;
 
 export function insertClaudeSubscription(
-  s: Pick<TestServer, 'db' | 'secretBox' | 'team'>,
+  s: Pick<TestServer, 'db' | 'secretBox' | 'team'> & Partial<Pick<TestServer, 'user'>>,
   opts: { label?: string; expiresAt?: number | null } = {},
 ): string {
-  return createClaudeSubscription({ db: s.db, box: s.secretBox }, s.team.id, {
-    label: opts.label ?? 'Team subscription',
-    token: `test-subscription-token-${randomUUID()}`,
-    ...(opts.expiresAt !== undefined ? { expiresAt: opts.expiresAt } : {}),
-  }).id;
+  const signedIn =
+    opts.expiresAt === undefined || opts.expiresAt === null || opts.expiresAt > nowMs();
+  const rows = s.db
+    .select()
+    .from(machineTable)
+    .where(eq(machineTable.teamId, s.team.id))
+    .all();
+  const accountId = `acct-${randomUUID().slice(0, 8)}`;
+  if (rows.length === 0) {
+    const id = `machine-claude-${randomUUID().slice(0, 8)}`;
+    s.db
+      .insert(machineTable)
+      .values({
+        id,
+        teamId: s.team.id,
+        name: opts.label ?? 'claude-runner',
+        online: true,
+        tokenHash: sha256Hex(`tok-${id}`),
+        latestCliVersion: '0.2.0',
+        kind: 'remote',
+        claudeCodeReport: {
+          installed: true,
+          hostname: 'claude-runner',
+          models: [{ id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }],
+        },
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          accounts: {
+            claude: {
+              activeAccountId: accountId,
+              accounts: [
+                {
+                  id: accountId,
+                  label: opts.label ?? 'Team subscription',
+                  state: signedIn ? 'signed-in' : 'expired',
+                  paused: false,
+                },
+              ],
+            },
+          },
+        },
+      })
+      .run();
+    return accountId;
+  }
+  for (const row of rows) {
+    s.db
+      .update(machineTable)
+      .set({
+        capabilities: {
+          ...(row.capabilities ?? { mcpServers: [], skills: [] }),
+          accounts: {
+            ...row.capabilities?.accounts,
+            claude: {
+              activeAccountId: accountId,
+              accounts: [
+                {
+                  id: accountId,
+                  label: opts.label ?? 'Team subscription',
+                  state: signedIn ? 'signed-in' : 'expired',
+                  paused: false,
+                },
+              ],
+            },
+          },
+        },
+      })
+      .where(eq(machineTable.id, row.id))
+      .run();
+  }
+  return accountId;
 }
 
 export function insertDevinSubscription(
-  s: Pick<TestServer, 'db' | 'secretBox' | 'team'>,
+  s: Pick<TestServer, 'db' | 'secretBox' | 'team'> & Partial<Pick<TestServer, 'user'>>,
   opts: { label?: string; expiresAt?: number | null; token?: string } = {},
 ): string {
-  return createDevinSubscription({ db: s.db, box: s.secretBox }, s.team.id, {
-    label: opts.label ?? 'Devin subscription',
-    token: opts.token ?? `wsk-test-subscription-${randomUUID()}`,
-    ...(opts.expiresAt !== undefined ? { expiresAt: opts.expiresAt } : {}),
-  }).id;
+  return createProvider(
+    { db: s.db, box: s.secretBox },
+    {
+      teamId: s.team.id,
+      createdBy: s.user?.id ?? 'test-user',
+      body: {
+        providerId: 'devin',
+        label: opts.label ?? 'Devin subscription',
+        baseUrl: 'https://api.cognition.ai/v1',
+        api: 'openai-completions',
+        authHeader: true,
+        models: [],
+        apiKey: opts.token ?? `cog_test_${randomUUID()}`,
+      },
+    },
+  ).id;
 }
 
 export function insertAntigravitySubscription(
-  s: Pick<TestServer, 'db' | 'secretBox' | 'team'>,
+  s: Pick<TestServer, 'db' | 'secretBox' | 'team'> & Partial<Pick<TestServer, 'user'>>,
   opts: { label?: string; expiresAt?: number | null; token?: string | null } = {},
 ): string {
-  return createAntigravitySubscription({ db: s.db, box: s.secretBox }, s.team.id, {
-    label: opts.label ?? 'Antigravity Host',
-    ...(opts.token !== undefined ? { token: opts.token } : {}),
-    ...(opts.expiresAt !== undefined ? { expiresAt: opts.expiresAt } : {}),
-  }).id;
+  if (opts.token && !opts.token.startsWith('oauth-personal:')) {
+    return createProvider(
+      { db: s.db, box: s.secretBox },
+      {
+        teamId: s.team.id,
+        createdBy: s.user?.id ?? 'test-user',
+        body: {
+          providerId: 'google',
+          label: opts.label ?? 'Gemini Key',
+          baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+          api: 'google-generative-ai',
+          authHeader: false,
+          models: [{ id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro' }],
+          apiKey: opts.token,
+        },
+      },
+    ).id;
+  }
+  return `ag-${randomUUID().slice(0, 8)}`;
 }
 
 export function deliverCodeStep(

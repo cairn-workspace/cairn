@@ -4,92 +4,9 @@ import { bootServer, insertDevinSubscription, req, type TestServer } from './hel
 
 const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 10, 28, 4);
-const ACCESS = 'fixture-access-not-a-secret';
-const RESET = NOW + HOUR;
+const API_KEY = 'fixture-api-key-not-a-secret';
 const endpoint = (s: TestServer, kind: string, id: string) =>
   `/api/teams/${s.team.id}/subscription-quota/${kind}/${id}`;
-
-function chatgpt(s: TestServer, expires = NOW + 7 * HOUR) {
-  s.db
-    .insert(provider)
-    .values({
-      id: 'chatgpt',
-      teamId: s.team.id,
-      providerId: 'openai-codex',
-      label: 'ChatGPT',
-      baseUrl: 'https://invalid.invalid',
-      api: 'openai-responses',
-      compat: {},
-      apiKeyCipher: s.secretBox.seal(
-        JSON.stringify({
-          kind: 'codex-oauth',
-          access: ACCESS,
-          refresh: 'fixture-refresh',
-          expires,
-          accountId: 'fixture-account',
-        }),
-      ),
-      createdBy: s.user.id,
-      createdAt: NOW,
-      updatedAt: NOW,
-    })
-    .run();
-}
-
-const weekly = {
-  used_percent: 39,
-  limit_window_seconds: 604800,
-  reset_after_seconds: 3600,
-  reset_at: RESET / 1000,
-};
-const empty = {
-  fiveHour: { runs: 0, limited: 0 },
-  sevenDay: { runs: 0, limited: 0 },
-  resetsAt: null,
-};
-
-test.each([null, { ...weekly, used_percent: 100, limit_window_seconds: 18000 }])(
-  'ChatGPT recorded response uses the selected login and real window durations (secondary %j)',
-  async (secondary) => {
-    const fetch = vi.fn(async () =>
-      Response.json({
-        rate_limit: { primary_window: weekly, secondary_window: secondary },
-      }),
-    );
-    const s = bootServer({ oauthFetch: fetch });
-    chatgpt(s, Date.now() + HOUR);
-    const res = await req(s.app, 'GET', endpoint(s, 'codex', 'chatgpt'));
-    expect(res.status).toBe(200);
-    expect(res.headers.get('cache-control')).toBe('no-store');
-    expect(fetch).toHaveBeenCalledWith(
-      'https://chatgpt.com/backend-api/wham/usage',
-      expect.objectContaining({
-        redirect: 'error',
-        headers: { authorization: `Bearer ${ACCESS}`, 'chatgpt-account-id': 'fixture-account' },
-      }),
-    );
-    const data = await res.json();
-    expect(data).toEqual({
-      source: 'vendor',
-      balances: [],
-      activity: empty,
-      windows: [
-        { name: 'seven_day', utilization: 0.39, resetsAt: RESET, observedAt: expect.any(Number) },
-        ...(secondary === null
-          ? []
-          : [
-              {
-                name: 'five_hour',
-                utilization: 1,
-                resetsAt: RESET,
-                observedAt: expect.any(Number),
-              },
-            ]),
-      ],
-    });
-    expect(JSON.stringify(data)).not.toMatch(/fixture-(access|account|refresh)/);
-  },
-);
 
 function insertTeamThread(s: TestServer, id: string, teamId: string, at: number): void {
   s.db
@@ -104,6 +21,43 @@ function insertTeamThread(s: TestServer, id: string, teamId: string, at: number)
       updatedAt: at,
       sessionId: id,
       sessionOpenedAt: at,
+    })
+    .run();
+}
+
+function apiProvider(
+  s: TestServer,
+  values: { id: string; providerId: string; baseUrl: string },
+): void {
+  s.db
+    .insert(provider)
+    .values({
+      id: values.id,
+      teamId: s.team.id,
+      providerId: values.providerId,
+      label: values.providerId,
+      baseUrl: values.baseUrl,
+      api: 'openai-completions',
+      compat: {},
+      apiKeyCipher: s.secretBox.seal(API_KEY),
+      createdBy: s.user.id,
+      createdAt: NOW,
+      updatedAt: NOW,
+    })
+    .run();
+}
+
+function countedTurn(s: TestServer, providerId: string): void {
+  const now = Date.now();
+  insertTeamThread(s, 'counted-thread', s.team.id, now);
+  s.db
+    .insert(chiefTurnUsage)
+    .values({
+      stepId: 'counted-turn',
+      threadId: 'counted-thread',
+      model: `${providerId}/fixture`,
+      createdAt: now,
+      firstReportAt: now,
     })
     .run();
 }
@@ -148,146 +102,23 @@ test('devin recorded activity is scoped and uses rolling turn times', async () =
   expect(fetch).not.toHaveBeenCalled();
 });
 
-test('ChatGPT counts Coordinator turns from the selected team', async () => {
-  const s = bootServer();
-  chatgpt(s, 1);
-  const now = Date.now();
-  insertTeamThread(s, 'local-chief', s.team.id, now);
-  insertTeamThread(s, 'foreign-chief', 'foreign-team', now);
-  for (const threadId of ['local-chief', 'foreign-chief']) {
-    s.db
-      .insert(chiefTurnUsage)
-      .values({
-        stepId: `turn-${threadId}`,
-        threadId,
-        model: 'openai-codex/fixture',
-        createdAt: now,
-        firstReportAt: now,
-      })
-      .run();
-  }
-  const res = await req(s.app, 'GET', endpoint(s, 'codex', 'chatgpt'));
-  expect(res.status).toBe(200);
-  expect(await res.json()).toEqual({
-    source: 'cairn',
-    balances: [],
-    windows: [],
-    activity: {
-      fiveHour: { runs: 1, limited: 0 },
-      sevenDay: { runs: 1, limited: 0 },
-      resetsAt: null,
-    },
-  });
-});
-
-test('usage deadline preserves confirmed local activity', async () => {
-  const deadline = vi.spyOn(AbortSignal, 'timeout');
-  try {
-    const s = bootServer({
-      oauthFetch: async (_url, options) => {
-        const signal = options?.signal;
-        if (!signal) throw new Error('Missing timeout signal');
-        return new Promise<Response>((_resolve, reject) => {
-          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-        });
-      },
-    });
-    chatgpt(s, Date.now() + HOUR);
-    const res = await req(s.app, 'GET', endpoint(s, 'codex', 'chatgpt'));
-    expect(res.status).toBe(200);
-    expect(deadline).toHaveBeenCalledWith(6000);
-    expect(await res.json()).toEqual({
-      source: 'cairn',
-      balances: [],
-      windows: [],
-      activity: empty,
-    });
-  } finally {
-    deadline.mockRestore();
-  }
-}, 12_000);
-
 test('scoped read refuses an unknown team, record, or kind and does not touch upstream', async () => {
   const fetch = vi.fn();
   const s = bootServer({ oauthFetch: fetch });
-  chatgpt(s);
+  apiProvider(s, {
+    id: 'go',
+    providerId: 'opencode-go',
+    baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+  });
   for (const path of [
-    endpoint(s, 'codex', 'foreign'),
-    endpoint(s, 'custom', 'chatgpt'),
-    endpoint(s, 'codex', 'chatgpt').replace(s.team.id, 'unknown-team'),
+    endpoint(s, 'opencode-go', 'foreign'),
+    endpoint(s, 'custom', 'go'),
+    endpoint(s, 'opencode-go', 'go').replace(s.team.id, 'unknown-team'),
   ]) {
     expect((await req(s.app, 'GET', path)).status).toBe(404);
   }
   expect(fetch).not.toHaveBeenCalled();
 });
-
-test('confirmed empty: an expired login keeps local counts without sending a credential', async () => {
-  const fetch = vi.fn();
-  const s = bootServer({ oauthFetch: fetch });
-  chatgpt(s, 1);
-  const res = await req(s.app, 'GET', endpoint(s, 'codex', 'chatgpt'));
-  expect(res.status).toBe(200);
-  expect(await res.json()).toEqual({
-    source: 'cairn',
-    balances: [],
-    windows: [],
-    activity: empty,
-  });
-  expect(fetch).not.toHaveBeenCalled();
-});
-
-test.each([401, 429, 502, 200])(
-  'upstream failures: status %s or bad body still returns local activity',
-  async (status) => {
-    const s = bootServer({ oauthFetch: async () => new Response('bad body', { status }) });
-    chatgpt(s, Date.now() + HOUR);
-    const res = await req(s.app, 'GET', endpoint(s, 'codex', 'chatgpt'));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
-      source: 'cairn',
-      balances: [],
-      windows: [],
-      activity: empty,
-    });
-  },
-);
-
-function apiProvider(
-  s: TestServer,
-  values: { id: string; providerId: string; baseUrl: string },
-): void {
-  s.db
-    .insert(provider)
-    .values({
-      id: values.id,
-      teamId: s.team.id,
-      providerId: values.providerId,
-      label: values.providerId,
-      baseUrl: values.baseUrl,
-      api: 'openai-completions',
-      compat: {},
-      apiKeyCipher: s.secretBox.seal('fixture-api-key-not-a-secret'),
-      createdBy: s.user.id,
-      createdAt: NOW,
-      updatedAt: NOW,
-    })
-    .run();
-}
-
-function countedTurn(s: TestServer, providerId: string): void {
-  const now = Date.now();
-  insertTeamThread(s, 'counted-thread', s.team.id, now);
-  s.db
-    .insert(chiefTurnUsage)
-    .values({
-      stepId: 'counted-turn',
-      threadId: 'counted-thread',
-      model: `${providerId}/fixture`,
-      createdAt: now,
-      firstReportAt: now,
-    })
-    .run();
-}
 
 test('a provider with no vendor usage endpoint answers with Cairn counts, not a read failure', async () => {
   const fetch = vi.fn();
@@ -336,7 +167,7 @@ test('OpenCode Go reads its official usage meters with the saved key', async () 
     'https://opencode.ai/inference/go/v1/usage',
     expect.objectContaining({
       redirect: 'error',
-      headers: { authorization: 'Bearer fixture-api-key-not-a-secret' },
+      headers: { authorization: `Bearer ${API_KEY}` },
     }),
   );
   const data = (await res.json()) as Record<string, unknown>;

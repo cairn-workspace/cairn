@@ -33,12 +33,11 @@ import {
   type WorkPolicyRecord,
   withPlatform,
 } from '@cairn/shared';
-import { and, asc, eq, isNotNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
   chief,
   chiefThread,
-  devinSubscription,
   machine,
   project,
   provider,
@@ -50,7 +49,6 @@ import {
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { t } from '../lib/ui.js';
-import { activeAntigravitySource } from './antigravity-subscriptions.js';
 import { coordinatorRunsOnPi } from './coordinator-mode.js';
 import { coordinatorToolDefs } from './coordinator-tool-defs.js';
 import {
@@ -58,6 +56,7 @@ import {
   claudeCodeUsable,
   devinUsable,
   machineRuntimeAvailable,
+  runnerVendorSignedIn,
   stepRuntimeFor,
 } from './dispatch-eligibility.js';
 import { builtinModelIds } from './provider-catalog.js';
@@ -196,32 +195,28 @@ function providerSessionChoice(
 
 function antigravityDefaultModelId(db: Pick<Db, 'select'>, teamId: string): string | null {
   if (!antigravityUsable(db, teamId)) return null;
-  const source = activeAntigravitySource(db, teamId);
-  if (source.kind === 'none') return null;
-  const raw =
-    source.models.length > 0
-      ? source.models
-      : source.kind === 'host' && source.login.status === 'ok' && source.login.models.length > 0
-        ? source.login.models
-        : DEFAULT_ANTIGRAVITY_MODELS;
+  const reported = db
+    .select({ capabilities: machine.capabilities, claudeCodeReport: machine.claudeCodeReport })
+    .from(machine)
+    .where(and(eq(machine.teamId, teamId), eq(machine.online, true), isNull(machine.retiredAt)))
+    .all()
+    .filter((row) => runnerVendorSignedIn(row, 'antigravity'))
+    .flatMap((row) => row.capabilities?.antigravity?.models ?? []);
+  const raw = reported.length > 0 ? reported : DEFAULT_ANTIGRAVITY_MODELS;
   const usable = raw.filter((model) => model.id !== '' && !isInternalAntigravityModelId(model.id));
   return usable.find((model) => model.id === 'gemini-3.8-flash')?.id ?? usable[0]?.id ?? null;
 }
 
 function devinDefaultModelId(db: Pick<Db, 'select'>, teamId: string): string | null {
   if (!devinUsable(db, teamId)) return null;
-  const now = nowMs();
   const row = db
-    .select({ models: devinSubscription.models })
-    .from(devinSubscription)
+    .select({ models: provider.models })
+    .from(provider)
     .where(
       and(
-        eq(devinSubscription.teamId, teamId),
-        isNotNull(devinSubscription.enabledAt),
-        or(
-          sql`${devinSubscription.expiresAt} is null`,
-          sql`${devinSubscription.expiresAt} > ${now}`,
-        ),
+        eq(provider.teamId, teamId),
+        eq(provider.providerId, 'devin'),
+        isNotNull(provider.apiKeyCipher),
       ),
     )
     .get();
@@ -946,50 +941,6 @@ export function clearTeamRuleMachinePins(db: Db, teamId: string): void {
       ),
     )
     .run();
-}
-
-export function seedClaudeCodeRules(db: Db, teamId: string): void {
-  const stored = new Set(
-    db
-      .select({ use: routingRule.use })
-      .from(routingRule)
-      .where(eq(routingRule.teamId, teamId))
-      .all()
-      .map((row) => row.use),
-  );
-  const coordinator = defaultCoordinatorChoice(db, teamId);
-  if (!stored.has('coordinator') && coordinator?.reason === 'claude-code') {
-    const machines = db
-      .select({
-        id: machine.id,
-        kind: machine.kind,
-        online: machine.online,
-        retiredAt: machine.retiredAt,
-        tokenHash: machine.tokenHash,
-        claudeCodeReport: machine.claudeCodeReport,
-        capabilities: machine.capabilities,
-      })
-      .from(machine)
-      .where(eq(machine.teamId, teamId))
-      .orderBy(asc(machine.id))
-      .all()
-      .filter((row) => row.retiredAt === null && isRegisteredMachine(row));
-    const capable = machines.filter((row) => machineRuntimeAvailable(row, 'claude-code'));
-    const defaultMachineId =
-      db.select({ id: team.defaultMachineId }).from(team).where(eq(team.id, teamId)).get()?.id ??
-      null;
-    const defaultCapable =
-      defaultMachineId !== null && capable.some((row) => row.id === defaultMachineId);
-    const home =
-      !defaultCapable && machines.length > 1
-        ? (capable.find((row) => row.online) ?? capable[0])
-        : undefined;
-    upsertRoutingRule(db, teamId, 'coordinator', {
-      provider: coordinator.provider,
-      modelId: coordinator.modelId,
-      ...(home !== undefined ? { machineId: home.id } : {}),
-    });
-  }
 }
 
 export function upsertWorkPolicy(

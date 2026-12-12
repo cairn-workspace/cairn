@@ -29,18 +29,6 @@ function matching(pattern: RegExp, skip = new Set<string>()): string[] {
 }
 
 describe('server service deduplication guards', () => {
-  test('claimRateWindow lives only in subscription-helpers.ts', () => {
-    expect(matching(/\bfunction\s+claimRateWindow\b/)).toEqual([
-      'apps/server/src/services/subscription-helpers.ts',
-    ]);
-  });
-
-  test('refuseWhileRunning lives only in subscription-helpers.ts', () => {
-    expect(matching(/\bfunction\s+refuseWhileRunning\b/)).toEqual([
-      'apps/server/src/services/subscription-helpers.ts',
-    ]);
-  });
-
   test('tool guard helpers live in tool-guards.ts', () => {
     expect(
       matching(

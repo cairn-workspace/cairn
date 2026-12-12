@@ -1052,26 +1052,17 @@ describe('foreground OAR machine presence heartbeat', () => {
       onWorkspaceFileRead: () => {
         handled.push('workspace.file.read');
       },
-      onAntigravityUsage: () => {
-        handled.push('antigravity.usage');
-      },
-      onAntigravityVerify: () => {
-        handled.push('antigravity.verify');
-      },
-      onAntigravityLoginStart: () => {
-        handled.push('antigravity.login.start');
+      onAccountLoginStart: () => {
+        handled.push('machine.account.login.start');
       },
       onWorkspaceFileRaw: () => {
         handled.push('workspace.file.raw');
       },
-      onAntigravityLoginCode: () => {
-        handled.push('antigravity.login.code');
+      onAccountLoginCode: () => {
+        handled.push('machine.account.login.code');
       },
-      onAntigravityLoginCancel: () => {
-        handled.push('antigravity.login.cancel');
-      },
-      onProviderModelTest: () => {
-        handled.push('provider.model-test');
+      onAccountLoginCancel: () => {
+        handled.push('machine.account.login.cancel');
       },
       onRuntimeUpdate: () => {
         handled.push('runtime.update');
@@ -1104,14 +1095,6 @@ describe('foreground OAR machine presence heartbeat', () => {
       },
       hello: { type: 'hello', connectionId: 'c1' },
       shutdown: { type: 'shutdown' },
-      'provider.model-test': {
-        type: 'provider.model-test',
-        requestId: '00000000-0000-4000-8000-000000000001',
-      },
-      'antigravity.usage': {
-        type: 'antigravity.usage',
-        requestId: '00000000-0000-4000-8000-000000000002',
-      },
       'workspace.file.read': {
         type: 'workspace.file.read',
         requestId: '00000000-0000-4000-8000-000000000003',
@@ -1131,7 +1114,6 @@ describe('foreground OAR machine presence heartbeat', () => {
         args: {},
         scopeKey: 'scope-1',
       },
-      'antigravity.verify': { type: 'antigravity.verify', checkId: 'chk-1' },
       'machine.account.login.start': {
         type: 'machine.account.login.start',
         loginId: 'log-1',
@@ -1196,7 +1178,7 @@ describe('foreground OAR machine presence heartbeat', () => {
     }
   });
 
-  test('s33: workspace.file.read posts file text and antigravity.usage posts usage claim', async () => {
+  test('s33: workspace.file.read posts file text', async () => {
     const home = testTempDir('s33-runner-frames');
     const paths = statePaths(home, join(home, 'workspaces'));
     const workRoot = testTempDir('s33-work-root');
@@ -1218,7 +1200,6 @@ describe('foreground OAR machine presence heartbeat', () => {
 
     const posts: Array<{ path: string; body: unknown }> = [];
     const reqWs = '00000000-0000-4000-8000-000000000101';
-    const reqUsage = '00000000-0000-4000-8000-000000000102';
     const fetchImpl: typeof fetch = async (input, init) => {
       const url = new URL(String(input));
       if (url.pathname === '/api/machine/credential/bind') {
@@ -1250,7 +1231,6 @@ describe('foreground OAR machine presence heartbeat', () => {
                     workspace: instance,
                     path: 'a.txt',
                   },
-                  { type: 'antigravity.usage', requestId: reqUsage },
                 ]),
               ),
             );
@@ -1318,13 +1298,6 @@ describe('foreground OAR machine presence heartbeat', () => {
         profilesRoot: join(home, 'browser-profiles'),
       }),
       fetchImpl,
-      agyOps: {
-        accountUsage: async () => ({
-          kind: 'unavailable',
-          operation: 'accountUsage',
-          reason: 'test stub',
-        }),
-      } as unknown as Parameters<typeof connectOarMachineRunner>[0]['agyOps'],
       presenceIntervalMs: 60_000,
       worker: { sleep: async () => {}, initialBackoffMs: 1, maxBackoffMs: 1 },
     });
@@ -1333,9 +1306,6 @@ describe('foreground OAR machine presence heartbeat', () => {
       await vi.waitFor(
         () => {
           expect(posts.some((p) => p.path === `/api/machine/workspace-file/${reqWs}`)).toBe(true);
-          expect(
-            posts.some((p) => p.path === `/api/machine/antigravity/usage/${reqUsage}/claim`),
-          ).toBe(true);
         },
         { timeout: 3_000, interval: 20 },
       );
@@ -1345,11 +1315,6 @@ describe('foreground OAR machine presence heartbeat', () => {
         connectionId: 'conn-s33',
         result: { status: 'ok', text: 'hello from s33\n' },
       });
-
-      const usageClaim = posts.find(
-        (p) => p.path === `/api/machine/antigravity/usage/${reqUsage}/claim`,
-      );
-      expect(usageClaim?.body).toEqual({ connectionId: 'conn-s33' });
     } finally {
       controller.abort();
       await runner.dispose();

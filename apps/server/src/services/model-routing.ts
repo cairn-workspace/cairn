@@ -5,11 +5,10 @@ import {
   isInternalAntigravityModelId,
   type RoutingConnection,
 } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { claudeSubscription, devinSubscription, provider } from '../db/schema.js';
-import { nowMs } from '../lib/ids.js';
-import { listAntigravitySubscriptions } from './antigravity-subscriptions.js';
+import { machine, provider } from '../db/schema.js';
+import { hasDevinStaticProvider, runnerVendorSignedIn } from './dispatch-eligibility.js';
 
 const CLAUDE_ROUTING_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'];
 
@@ -20,63 +19,72 @@ export function isClaudeModel(providerId: string | null, modelId: string | null)
 }
 
 export function getModelRouting(db: Db, teamId: string) {
-  const now = nowMs();
   const connections: RoutingConnection[] = [];
-  for (const row of db
+  const machines = db
     .select()
-    .from(claudeSubscription)
-    .where(eq(claudeSubscription.teamId, teamId))
-    .all()) {
-    connections.push({
-      id: row.id,
-      vendor: 'anthropic',
-      kind: 'subscription',
-      models: CLAUDE_ROUTING_MODELS,
-      available: row.expiresAt === null || row.expiresAt > now,
-    });
-  }
-  for (const row of listAntigravitySubscriptions({ db }, teamId)) {
-    const listedModels = row.models ?? [];
-    const runnerModels = row.runnerModels ?? [];
-    const rawModels =
-      listedModels.length > 0
-        ? listedModels
-        : runnerModels.length > 0
-          ? runnerModels
+    .from(machine)
+    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+    .all();
+
+  for (const row of machines) {
+    if (row.claudeCodeReport?.installed) {
+      connections.push({
+        id: `claude:${row.id}`,
+        vendor: 'anthropic',
+        kind: 'subscription',
+        models: CLAUDE_ROUTING_MODELS,
+        available: runnerVendorSignedIn(row, 'claude'),
+      });
+    }
+    if (row.capabilities?.antigravity?.installed) {
+      const rawModels =
+        (row.capabilities.antigravity.models?.length ?? 0) > 0
+          ? (row.capabilities.antigravity.models ?? [])
           : DEFAULT_ANTIGRAVITY_MODELS;
-    const models = rawModels
-      .map((model) => model.id)
-      .filter((id) => id !== '' && !isInternalAntigravityModelId(id));
-    if (models.length === 0) continue;
-    const available = row.hasToken
-      ? row.expiresAt === null || row.expiresAt > now
-      : row.runnerLogin === 'ok';
-    connections.push({
-      id: row.id,
-      vendor: 'antigravity',
-      kind: 'subscription',
-      models,
-      available,
-    });
+      const models = rawModels
+        .map((model) => model.id)
+        .filter((id) => id !== '' && !isInternalAntigravityModelId(id));
+      if (models.length > 0) {
+        connections.push({
+          id: `antigravity:${row.id}`,
+          vendor: 'antigravity',
+          kind: 'subscription',
+          models,
+          available: runnerVendorSignedIn(row, 'antigravity'),
+        });
+      }
+    }
   }
-  for (const row of db
+
+  const devinStaticKeyed = hasDevinStaticProvider(db, teamId);
+  const devinProviderRow = db
     .select()
-    .from(devinSubscription)
-    .where(eq(devinSubscription.teamId, teamId))
-    .all()) {
-    const models = (row.models.length > 0 ? row.models : DEFAULT_DEVIN_MODELS)
+    .from(provider)
+    .where(and(eq(provider.teamId, teamId), eq(provider.providerId, 'devin')))
+    .get();
+  if (devinStaticKeyed || machines.some((m) => m.capabilities?.devin?.installed)) {
+    const models = (
+      devinProviderRow && devinProviderRow.models.length > 0
+        ? devinProviderRow.models
+        : DEFAULT_DEVIN_MODELS
+    )
       .map((model) => model.id)
       .filter((id) => id !== '');
-    if (models.length === 0) continue;
-    connections.push({
-      id: row.id,
-      vendor: 'devin',
-      kind: 'subscription',
-      models,
-      available: row.expiresAt === null || row.expiresAt > now,
-    });
+    if (models.length > 0) {
+      connections.push({
+        id: devinProviderRow?.id ?? 'devin:runners',
+        vendor: 'devin',
+        kind: 'subscription',
+        models,
+        available:
+          devinStaticKeyed ||
+          machines.some((m) => runnerVendorSignedIn(m, 'devin', { devinStaticKeyed })),
+      });
+    }
   }
+
   for (const row of db.select().from(provider).where(eq(provider.teamId, teamId)).all()) {
+    if (row.providerId === 'devin') continue;
     for (const vendor of ['anthropic', 'openai'] as const) {
       const models = row.models
         .filter(

@@ -33,10 +33,6 @@ import {
 import { nowMs } from '../lib/ids.js';
 import { emitLangfuseScore, emitRuntimeStepSpan } from '../runtime-otel.js';
 import {
-  antigravitySubscriptionAllowsRunner,
-  enabledAntigravitySubscriptionId,
-} from './antigravity-subscriptions.js';
-import {
   finishChiefTurn,
   notifyChiefTurn,
   promoteSilentResultReply,
@@ -120,16 +116,7 @@ export function claimPendingChiefStep(
   const claimed = db.transaction((tx) => {
     const claimedAt = Math.max(nowMs(), (stepRow.claimedAt ?? 0) + 1);
     if (options.stillAuthorized !== undefined && !options.stillAuthorized()) return null;
-    const antigravitySubscriptionId =
-      bind?.runtime === 'antigravity'
-        ? enabledAntigravitySubscriptionId({ db }, bind.teamId, Math.max(claimedAt, nowMs()))
-        : null;
-    if (
-      bind?.runtime === 'antigravity' &&
-      (antigravitySubscriptionId === null ||
-        options.machineId === null ||
-        !antigravitySubscriptionAllowsRunner(db, bind.teamId, options.machineId))
-    ) {
+    if (bind?.runtime === 'antigravity') {
       return null;
     }
     if (options.machineId === null) {

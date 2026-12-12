@@ -7,7 +7,7 @@ test.describe.configure({ mode: 'serial' });
 let server: LiveServer;
 let api: APIRequestContext;
 let teamId: string;
-let claudeSubscriptionId: string;
+let machineToken: string;
 
 test.setTimeout(120_000);
 
@@ -26,11 +26,29 @@ test.beforeAll(async () => {
   const confirmed = await api.post('/api/machine/enroll/confirm', { data: { enrollId } });
   expect(confirmed.status()).toBe(200);
   const { machine } = (await confirmed.json()) as { machine: { token: string } };
+  machineToken = machine.token;
 
   const presence = await api.post('/api/machine/presence', {
-    headers: { authorization: `Bearer ${machine.token}` },
+    headers: { authorization: `Bearer ${machineToken}` },
     data: {
-      capabilities: { mcpServers: [], skills: [], devin: { installed: false } },
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        devin: { installed: false },
+        accounts: {
+          claude: {
+            activeAccountId: 'e2e-claude',
+            accounts: [
+              {
+                id: 'e2e-claude',
+                label: 'e2e claude',
+                state: 'signed-in',
+                paused: false,
+              },
+            ],
+          },
+        },
+      },
       claudeCode: {
         installed: true,
         hostname: 'e2e-runner',
@@ -40,21 +58,18 @@ test.beforeAll(async () => {
   });
   expect(presence.status()).toBe(200);
 
-  const claude = await api.post(`/api/teams/${teamId}/claude-subscriptions`, {
-    data: { label: 'e2e claude', token: `sk-ant-oat01-${'e2e'.repeat(24)}` },
-  });
-  expect(claude.status()).toBe(201);
-  claudeSubscriptionId = ((await claude.json()) as { id: string }).id;
-
-  const created = await api.post(`/api/teams/${teamId}/devin-subscriptions`, {
-    data: { label: 'e2e devin', token: 'e2e-devin-subscription-token' },
+  const created = await api.post(`/api/teams/${teamId}/providers`, {
+    headers: { origin: server.base },
+    data: {
+      providerId: 'devin',
+      label: 'e2e devin',
+      baseUrl: 'https://api.cognition.ai/v1',
+      api: 'openai-completions',
+      apiKey: 'e2e-devin-static-token',
+      models: [{ id: 'swe-2-high', name: 'SWE-2' }],
+    },
   });
   expect(created.status()).toBe(201);
-  const { id: subscriptionId } = (await created.json()) as { id: string };
-  const renamed = await api.patch(`/api/teams/${teamId}/devin-subscriptions/${subscriptionId}`, {
-    data: { models: [{ id: 'swe-2-high', name: 'SWE-2' }] },
-  });
-  expect(renamed.status()).toBe(200);
 
   const put = await api.put(`/api/teams/${teamId}/top-models`, {
     headers: { origin: server.base },
@@ -123,13 +138,31 @@ test('a stored Claude Sonnet 5.5 row resolves against the live model sources', a
   ]);
 });
 
-test('without a Claude subscription in providers the stored Claude Code row is not offered as usable', async ({
+test('without a signed-in Claude account on the runner the stored Claude Code row is not offered as usable', async ({
   page,
 }) => {
-  const removed = await api.delete(`/api/teams/${teamId}/claude-subscriptions/${claudeSubscriptionId}`, {
-    headers: { origin: server.base },
+  const updated = await api.post('/api/machine/presence', {
+    headers: { authorization: `Bearer ${machineToken}` },
+    data: {
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        devin: { installed: false },
+        accounts: {
+          claude: {
+            activeAccountId: null,
+            accounts: [],
+          },
+        },
+      },
+      claudeCode: {
+        installed: true,
+        hostname: 'e2e-runner',
+        models: [{ id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }],
+      },
+    },
   });
-  expect(removed.ok()).toBe(true);
+  expect(updated.ok()).toBe(true);
   await page.goto(`${server.base}/app/settings/routing?tab=routing`);
   const rows = page.getByRole('dialog', { name: '设置' }).getByTestId('frequent-model-row');
   await expect(rows.filter({ hasText: 'SWE-2' })).toBeVisible();

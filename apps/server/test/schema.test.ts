@@ -33,6 +33,9 @@ const RETIRED_TABLES = [
   'memory_consolidation',
   'skill_learning_event',
   'skill_learning_suppression',
+  'claude_subscription',
+  'devin_subscription',
+  'antigravity_subscription',
 ];
 
 const RETIRED_TABLE_SET = new Set(RETIRED_TABLES);
@@ -139,16 +142,29 @@ describe('the schema and migration journal (the 01 §6 list)', () => {
       const db = drizzle(sqlite, { schema });
       migrate(db, { migrationsFolder: directory });
       db.run(sql`INSERT INTO team (id, name, createdAt) VALUES ('legacy', 'Legacy', 0)`);
+      db.run(sql`INSERT INTO user (id, displayName) VALUES ('legacy-user', 'Legacy Owner')`);
       db.run(
-        sql`INSERT INTO antigravity_subscription (id, teamId, label, enabledAt, createdAt) VALUES ('legacy-agy', 'legacy', 'Antigravity', 1, 1)`,
+        sql`INSERT INTO antigravity_subscription (id, teamId, label, tokenCipher, enabledAt, createdAt) VALUES ('legacy-agy-key', 'legacy', 'Gemini Key', 'v1:sealed', 1, 1)`,
       );
       migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
       seed(db);
-      expect(db.select().from(schema.antigravitySubscription).get()).toMatchObject({
-        id: 'legacy-agy',
+      const remainingTables = (
+        db.all(sql`SELECT name FROM sqlite_master WHERE type = 'table'`) as { name: string }[]
+      ).map((r) => r.name);
+      expect(remainingTables).not.toContain('antigravity_subscription');
+      expect(remainingTables).not.toContain('claude_subscription');
+      expect(remainingTables).not.toContain('devin_subscription');
+      expect(
+        db
+          .select()
+          .from(schema.provider)
+          .all()
+          .find((p) => p.id === 'legacy-agy-key'),
+      ).toMatchObject({
+        id: 'legacy-agy-key',
         teamId: 'legacy',
-        enabledAt: 1,
-        runnerId: null,
+        providerId: 'google',
+        apiKeyCipher: 'v1:sealed',
       });
       expect(db.select().from(schema.pushDelivery).all()).toEqual([]);
     } finally {

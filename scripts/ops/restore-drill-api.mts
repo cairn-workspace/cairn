@@ -30,7 +30,7 @@ const app = createApp({
   streamTickets: createStreamTicketBook(),
   enrollments: new Map(),
   oauthStates: new Map(),
-  xaiDeviceStates: new Map(),
+  githubConnectionDeviceStates: new Map(),
   mcpOAuthState: newMcpOAuthState(),
   oauthClient: null,
   authToken: null,
