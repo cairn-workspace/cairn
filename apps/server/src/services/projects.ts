@@ -79,7 +79,13 @@ export interface ProjectPatchDeps {
   skillsDir?: string;
   homeDir?: string;
   dataDir?: string;
-  workspacesDir?: string;
+  /**
+   * Lazy workspace-root resolver: production resolves the workspace root on
+   * every read and that read can fail when the workspace-root state is broken,
+   * so the service must only invoke this when a github→local conversion
+   * actually validates a local path — never for ordinary patches.
+   */
+  resolveWorkspacesDir?: () => string | undefined;
   reposDir?: string;
   attachmentsDir?: string;
   logger?: { info(obj: object, msg: string): void };
@@ -652,7 +658,7 @@ export async function updateProject(
           skillsDir: deps.skillsDir,
           homeDir: deps.homeDir,
           dataDir: deps.dataDir,
-          workspacesDir: deps.workspacesDir,
+          workspacesDir: deps.resolveWorkspacesDir?.(),
           reposDir: deps.reposDir,
           attachmentsDir: deps.attachmentsDir,
         },
@@ -685,9 +691,6 @@ export async function updateProject(
     }
   }
 
-  if (conversion !== undefined) {
-    await assertNoInFlightBuilds(db, id);
-  }
   let bindingPin: GithubConnectionPin | null = null;
   const githubConversion = conversion?.kind === 'github' ? conversion : undefined;
   if (githubConversion !== undefined || retarget !== undefined) {
@@ -780,6 +783,11 @@ export async function updateProject(
   db.transaction(
     (tx) => {
       assertProjectGithubBindingCurrent(tx, row.teamId, bindingPin, pairedDeviceId);
+      // The in-flight check must live inside this immediate write transaction:
+      // the reachability probe above suspends the conversion for a network
+      // round-trip, and a worker session inserted in that window is invisible
+      // to any check performed outside the transaction.
+      if (conversion !== undefined) assertNoInFlightBuilds(tx, id);
       tx.update(project).set(values).where(eq(project.id, id)).run();
     },
     { behavior: 'immediate' },
@@ -826,12 +834,12 @@ function mergedModelOverrides(
   return Object.keys(next).length > 0 ? next : null;
 }
 
-async function assertNoInFlightBuilds(db: Db, projectId: string): Promise<void> {
+function assertNoInFlightBuilds(tx: ProjectTx, projectId: string): void {
   // OAR worker sessions are linked back to their task through `latestBuildId`.
   // `disposed` is not terminal in the OAR lifecycle (a runner may resume or a
   // native turn may still be finishing), so an unclosed runner session is live
   // work even when its last status heartbeat is stale.
-  const inflight = db
+  const inflight = tx
     .select({ sessionId: session.id, status: session.status })
     .from(session)
     .innerJoin(todo, eq(todo.latestBuildId, session.id))
@@ -843,7 +851,7 @@ async function assertNoInFlightBuilds(db: Db, projectId: string): Promise<void> 
       ),
     )
     .all();
-  const liveRunnerWork = db
+  const liveRunnerWork = tx
     .select({ sessionId: session.id, status: session.status })
     .from(session)
     .innerJoin(todo, eq(todo.latestBuildId, session.id))

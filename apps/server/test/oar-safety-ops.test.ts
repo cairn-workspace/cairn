@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { apiKey, build, buildFeedback, machine, project, session, todo } from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
 import { newRecordId } from '../src/lib/ids.js';
@@ -13,8 +14,10 @@ import { upsertGithubConnection } from '../src/services/github-connection.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];
+const tempDirs: string[] = [];
 afterEach(() => {
   for (const dispose of disposables.splice(0)) dispose();
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function server(): TestServer {
@@ -181,6 +184,95 @@ describe('OAR session safety guards', () => {
       localMachineId: 'runner',
     });
     expect(allowed.status).toBe(200);
+  });
+
+  // Regression probe for the conversion check-then-act race: the in-flight
+  // worker is inserted through `queueMicrotask` while the real `updateProject`
+  // is suspended mid-conversion. The microtask lands ahead of the conversion's
+  // commit continuation deterministically because every continuation of the
+  // conversion is queued behind it. Post-fix the check runs inside the
+  // conversion's immediate write transaction, so the worker is visible and the
+  // conversion must be refused with the row unchanged.
+  //
+  // Direction note: only local→github has a fail-on-parent probe (below). Its
+  // reachability probe suspends the conversion for a network round-trip AFTER
+  // the pre-fix out-of-transaction check, so an insertion in that window is
+  // missed pre-fix but caught post-fix. github→local has no such suspension:
+  // post-fix the whole post-validation conversion is one synchronous atom, so
+  // no interleaving can land between check and commit at all — the race class
+  // is structurally closed, and any worker inserted before the commit atom is
+  // caught. This test proves that atomicity contract directly: the insertion
+  // interleaves inside the conversion (during the server-local validation
+  // await) and must still be refused.
+  test('github to local conversion is refused when a worker session appears mid-conversion', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    s.db.insert(machine).values({ id: 'runner', teamId: s.team.id, name: 'runner' }).run();
+    const { todoId, projectId } = insertTodo(s);
+    s.db
+      .update(project)
+      .set({ repoKind: 'github', githubRepo: 'octo/conv', localPath: null })
+      .where(eq(project.id, projectId))
+      .run();
+    // A server-local path that exists on disk takes the `validateLocalRepoPath`
+    // branch, so target validation suspends for a microtask tick inside
+    // `validateLocalProjectTarget`. The queued insertion is then guaranteed to
+    // run after validation started but before the conversion's commit
+    // continuation — inside the conversion, before the commit atom.
+    const localTarget = makeTestTempDir('cairn-s141-conversion-target-');
+    tempDirs.push(localTarget);
+
+    const { updateProject } = await import('../src/services/projects.js');
+    const promise = updateProject({ db: s.db, box: s.secretBox }, projectId, {
+      repoKind: 'local',
+      localPath: localTarget,
+    });
+    queueMicrotask(() => {
+      insertWorkerSession(s, { id: newRecordId(), status: 'active', todoId });
+    });
+    await expect(promise).rejects.toThrow(/in-flight builds/);
+    const row = s.db.select().from(project).where(eq(project.id, projectId)).get();
+    expect(row?.repoKind).toBe('github');
+    expect(row?.githubRepo).toBe('octo/conv');
+    expect(row?.localPath).toBeNull();
+    expect(row?.localMachineId).toBeNull();
+  });
+
+  test('local to github conversion is refused when a worker session appears between check and commit', async () => {
+    const githubFetch = async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      json: async () => ({ id: 1, full_name: 'octo/conv' }),
+      text: async () => '{"id":1}',
+    });
+    const s = bootServer({ githubFetch });
+    disposables.push(() => s.dispose());
+    upsertGithubConnection(
+      { db: s.db, box: s.secretBox },
+      { teamId: s.team.id, login: 'octo', accessToken: 'ghp_test', scope: 'repo' },
+    );
+    s.db.insert(machine).values({ id: 'runner', teamId: s.team.id, name: 'runner' }).run();
+    const { todoId, projectId } = insertTodo(s);
+    s.db
+      .update(project)
+      .set({ repoKind: 'local', localPath: '/tmp/project' })
+      .where(eq(project.id, projectId))
+      .run();
+
+    const { updateProject } = await import('../src/services/projects.js');
+    const promise = updateProject({ db: s.db, box: s.secretBox, githubFetch }, projectId, {
+      repoKind: 'github',
+      githubRepo: 'octo/conv',
+    });
+    queueMicrotask(() => {
+      insertWorkerSession(s, { id: newRecordId(), status: 'active', todoId });
+    });
+    await expect(promise).rejects.toThrow(/in-flight builds/);
+    const row = s.db.select().from(project).where(eq(project.id, projectId)).get();
+    expect(row?.repoKind).toBe('local');
+    expect(row?.githubRepo).toBeNull();
+    expect(row?.localPath).toBe('/tmp/project');
   });
 
   test('project kind conversion is blocked by active OAR worker sessions and allowed after they finish', async () => {

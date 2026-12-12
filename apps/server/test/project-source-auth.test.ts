@@ -155,6 +155,14 @@ describe('project repository source authorization', () => {
         const created = await req(s.app, 'POST', '/api/projects', body);
         expect.soft(created.status, `${body.name} project`).toBe(201);
       }
+      // A plain PATCH (no conversion, no local path validation) must not touch
+      // the workspace root resolver at all.
+      const plain = await req(s.app, 'POST', '/api/projects', { name: 'patch-me' });
+      expect(plain.status).toBe(201);
+      const plainId = String(((await plain.json()) as { id?: string }).id);
+      const renamed = await req(s.app, 'PATCH', `/api/projects/${plainId}`, { name: 'renamed' });
+      expect(renamed.status, 'plain name PATCH').toBe(200);
+      expect(((await renamed.json()) as { name?: string }).name).toBe('renamed');
       const skills = `/api/teams/${s.team.id}/skills`;
       const imported = await req(s.app, 'POST', `${skills}/import`, {
         url: 'https://github.com/octo/demo',

@@ -221,7 +221,10 @@ export function createProjectRoutes(ctx: AppContext) {
           dataDir: ctx.dataDir,
           reposDir: ctx.reposDir,
           attachmentsDir: ctx.attachmentsDir,
-          ...(ctx.workspacesDir !== undefined ? { workspacesDir: ctx.workspacesDir } : {}),
+          // Lazy on purpose: the workspace-root getter re-resolves (and can
+          // fail) on every read, and only a github→local conversion validates
+          // a local path — ordinary patches must never touch it.
+          resolveWorkspacesDir: () => ctx.workspacesDir,
           ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
         },
         row.id,
