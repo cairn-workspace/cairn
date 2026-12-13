@@ -25,7 +25,7 @@ import {
   type TodoRecord,
   type UserRecord,
 } from '@cairn/shared';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { BUNDLED_FORM } from '../bundle-form.js';
 import type { Db } from '../db/client.js';
@@ -93,6 +93,7 @@ import {
   readSkillFile,
   scanLocalSkills,
 } from './skills.js';
+import { setOarSessionAutoShip, userMessageRequestsAutoShip } from './task-ship.js';
 import { getTodo } from './todo-read.js';
 import { createAutonomousTodo } from './todos.js';
 import { turnProvenance } from './turn-provenance.js';
@@ -935,6 +936,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Optional Agent Profile name or ID to select runtime, model, and notes for this Worker.',
           },
+          autoShip: {
+            type: 'boolean',
+            description:
+              'Enable automatic merge when the task completes and passes verification. Set true ONLY when the user explicitly asked to auto-merge/ship on completion in their message; never enable on your own judgment.',
+          },
           clientMessageId: { type: 'string' },
         },
         required: ['prompt'],
@@ -952,7 +958,29 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const projectId = resolvedProject?.id ?? rawProjectId;
         const machineId = str(args, 'machineId');
         const profileArg = str(args, 'profile');
+        const autoShipArg = args.autoShip === true;
         const clientMessageId = str(args, 'clientMessageId');
+        let latestUserMessage: string | null = null;
+        if (autoShipArg) {
+          if (deps.threadId !== undefined && deps.threadId !== null) {
+            const lastUserRow = deps.db
+              .select({ content: chiefMessage.content })
+              .from(chiefMessage)
+              .where(and(eq(chiefMessage.threadId, deps.threadId), eq(chiefMessage.role, 'user')))
+              .orderBy(desc(chiefMessage.createdAt))
+              .limit(1)
+              .get();
+            const content = lastUserRow?.content as { kind?: unknown; text?: unknown } | undefined;
+            latestUserMessage = typeof content?.text === 'string' ? content.text : null;
+          }
+          if (!userMessageRequestsAutoShip(latestUserMessage)) {
+            throw new HttpError(
+              403,
+              'Coordinator may enable auto-merge only when the user explicitly asked for it.',
+              'auto-ship-not-requested',
+            );
+          }
+        }
         const selectedProfile =
           profileArg !== undefined ? getAgentProfile(deps.db, deps.teamId, profileArg) : null;
         if (profileArg !== undefined && selectedProfile === null) {
@@ -979,6 +1007,13 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           // The Coordinator's prompt is model-authored: it never authorizes attachments.
           grantPromptAttachments: false,
         });
+        if (autoShipArg) {
+          setOarSessionAutoShip(dispatchDeps, dispatched.workerSessionId, {
+            enabled: true,
+            setBy: 'coordinator',
+            userMessage: latestUserMessage,
+          });
+        }
         const linkedTodo = linkWorkerTodoAndWatch(deps, {
           workerSessionId: dispatched.workerSessionId,
           prompt,

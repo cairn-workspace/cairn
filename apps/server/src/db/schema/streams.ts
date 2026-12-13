@@ -5,6 +5,7 @@ import type {
   HelperReportOutcome,
   HelperWorkspaceMode,
   StreamViewCheckpoint,
+  TaskAutoShip,
   TaskShip,
 } from '@cairn/shared';
 import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
@@ -58,6 +59,7 @@ export const session = sqliteTable(
     updatedAt: epochMs('updatedAt').notNull(),
     closedAt: epochMs('closedAt'),
     ship: json<TaskShip | null>('ship'),
+    autoShip: json<TaskAutoShip | null>('autoShip'),
   },
   (t) => [
     index('session_team_kind_status_idx').on(t.teamId, t.kind, t.status),
