@@ -84,7 +84,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: cairn-tauri-macos-${{ inputs.arch || 'arm64' }}
-          path: apps/tauri/src-tauri/target/*/release/bundle/dmg/*.dmg
+          path: apps/tauri/src-tauri/target/${{ inputs.arch == 'x64' && 'x86_64-apple-darwin' || 'aarch64-apple-darwin' }}/release/bundle/dmg/*.dmg
           if-no-files-found: error
 
   publish-release:
@@ -115,6 +115,13 @@ jobs:
           short_sha="$(git rev-parse --short=9 HEAD)"
           pkg_ver="$(node -e "console.log(JSON.parse(require('fs').readFileSync('apps/tauri/src-tauri/tauri.conf.json','utf8')).version)")"
           tag="${INPUT_TAG:-desktop-v${pkg_ver}-${short_sha}}"
+          shopt -s nullglob
+          dmgs=(release-assets/*.dmg)
+          if [ "${#dmgs[@]}" -eq 0 ]; then
+            echo "ERROR: no .dmg files found directly under release-assets/" >&2
+            find release-assets -maxdepth 4 >&2
+            exit 1
+          fi
           (cd release-assets && sha256sum *.dmg > SHA256SUMS.txt)
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" release-assets/*.dmg release-assets/SHA256SUMS.txt --clobber
