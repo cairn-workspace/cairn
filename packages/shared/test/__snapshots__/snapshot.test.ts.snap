@@ -10219,6 +10219,43 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
               ],
               "type": "object",
             },
+            "failureError": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "detail": {
+                      "maxLength": 8000,
+                      "type": "string",
+                    },
+                    "message": {
+                      "maxLength": 4000,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                  ],
+                  "type": "object",
+                },
+                {
+                  "type": "null",
+                },
+              ],
+            },
+            "failureReason": {
+              "type": [
+                "string",
+                "null",
+              ],
+            },
             "githubLabelIds": {
               "items": {
                 "type": "string",
@@ -19455,6 +19492,43 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         "skipped",
       ],
       "type": "object",
+    },
+    "failureError": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string",
+            },
+            "detail": {
+              "maxLength": 8000,
+              "type": "string",
+            },
+            "message": {
+              "maxLength": 4000,
+              "minLength": 1,
+              "type": "string",
+            },
+          },
+          "required": [
+            "code",
+            "message",
+          ],
+          "type": "object",
+        },
+        {
+          "type": "null",
+        },
+      ],
+    },
+    "failureReason": {
+      "type": [
+        "string",
+        "null",
+      ],
     },
     "githubLabelIds": {
       "items": {
