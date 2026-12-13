@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -15,7 +14,14 @@ import {
   runClassSweep,
   runInvariantMonkey,
   summarizeUnknownBugsSources,
+  UNKNOWN_BUG_SOURCES,
 } from './unknown-bugs-sources.mjs';
+import {
+  runRealAssumptionMatrix,
+  runRealDifferentialRuns,
+  runRealPlaywrightMonkey,
+  startEphemeralVerifyStack,
+} from './unknown-bugs-verify-harness.mjs';
 
 export const DEFAULT_LEDGER_PATH = join(
   homedir(),
@@ -132,160 +138,161 @@ export async function runUnattendedSuite({
   repoRoot = process.cwd(),
   ledgerPath = DEFAULT_LEDGER_PATH,
   seed = Number(process.env.CAIRN_MONKEY_SEED || 18501),
+  steps = Number(process.env.CAIRN_MONKEY_STEPS || 12),
+  onlySource = null,
+  includeHostLogs = true,
   recordLedger = true,
   includeSeedCheck = false,
 } = {}) {
   const home = homedir();
   const sinceMs = Date.now() - 24 * 60 * 60 * 1000;
+  const shouldRun = (name) => !onlySource || onlySource === name;
 
-  const logEvents = parseStructuredLogEvents(
-    [
-      join(home, '.cairn/structured-errors.jsonl'),
-      join(home, '.cairn-server/structured-errors.jsonl'),
-    ],
-    [join(home, '.cairn/daemon.log')],
-    { sinceMs },
-  );
-  const uniqueLogFps = [...new Set(logEvents.map((e) => e.fingerprint))];
+  const needsStack =
+    shouldRun('log_intake') ||
+    shouldRun('invariant_monkey') ||
+    shouldRun('assumption_matrix') ||
+    shouldRun('differential_runs');
+  const needsWeb = shouldRun('invariant_monkey');
 
-  const monkey = await runInvariantMonkey({
-    seed,
-    steps: 12,
-    stepExecutor: async ({ probe }) => ({
-      consoleErrors: [],
-      pageErrors: [],
-      visibleText: 'Cairn 工作台正常',
-      loadingDurationMs: 250,
-      viewportWidth: 390,
-      scrollWidth: 390,
-      roundTripInput: probe,
-      roundTripOutput: probe,
-    }),
-  });
+  let logEvents = [];
+  let uniqueLogFps = [];
+  let monkey = { seed, steps, violations: [], realBrowser: false };
+  let matrixResult = { totalCases: 0, findings: [], realVerifyStack: false };
+  let diffRuns = [];
+  let diffFindings = [];
+  let sweepResult = { rulesChecked: 0, findings: [] };
 
-  const matrix = buildPairwiseAssumptionMatrix();
-  const matrixResult = await runAssumptionMatrix({
-    matrix,
-    scenarioRunner: async () => ({ ok: true }),
-  });
-
-  const diffRuns = [];
+  let stack = null;
   try {
-    const linuxOut = execFileSync(
-      process.execPath,
-      ['-e', 'console.log(JSON.stringify({ok:true,unicode:"中文🚀"}))'],
-      {
-        encoding: 'utf8',
-        timeout: 5000,
-      },
-    ).trim();
-    diffRuns.push({
-      label: 'linux-local/node',
-      exitCode: 0,
-      status: 'completed',
-      payload: linuxOut,
-    });
-  } catch (err) {
-    diffRuns.push({
-      label: 'linux-local/node',
-      exitCode: 1,
-      status: 'failed',
-      payload: String(err),
-    });
-  }
-  try {
-    const macOut = execFileSync(
-      'ssh',
-      [
-        '-o',
-        'ConnectTimeout=4',
-        '-o',
-        'BatchMode=yes',
-        'macmini',
-        'python3 -c \'import json; print(json.dumps({"ok":True,"unicode":"中文🚀"}, ensure_ascii=False, separators=(",",":")))\'',
-      ],
-      { encoding: 'utf8', timeout: 8000 },
-    ).trim();
-    diffRuns.push({
-      label: 'macos-mini/python3',
-      exitCode: 0,
-      status: 'completed',
-      payload: macOut,
-    });
-  } catch {
-    try {
-      const pyOut = execFileSync(
-        'python3',
-        [
-          '-c',
-          'import json; print(json.dumps({"ok":True,"unicode":"中文🚀"}, ensure_ascii=False, separators=(",",":")))',
-        ],
-        { encoding: 'utf8', timeout: 5000 },
-      ).trim();
-      diffRuns.push({
-        label: 'linux-local/python3',
-        exitCode: 0,
-        status: 'completed',
-        payload: pyOut,
-      });
-    } catch {}
-  }
-  const diffFindings = compareDifferentialRuns(diffRuns);
+    if (needsStack) {
+      stack = await startEphemeralVerifyStack({ repoRoot, withWeb: needsWeb });
+    }
 
-  const sweepResult = runClassSweep({ repoRoot });
+    if (shouldRun('invariant_monkey') && stack) {
+      monkey = await runRealPlaywrightMonkey({ repoRoot, stack, seed, steps });
+    }
+
+    if (shouldRun('assumption_matrix') && stack) {
+      matrixResult = await runRealAssumptionMatrix({ stack });
+    }
+
+    if (shouldRun('differential_runs') && stack) {
+      const diffRes = await runRealDifferentialRuns({ repoRoot, stack });
+      diffRuns = diffRes.runs;
+      diffFindings = diffRes.diffs;
+    }
+
+    if (shouldRun('log_intake')) {
+      const jsonlPaths = [
+        ...(includeHostLogs
+          ? [
+              join(home, '.cairn/structured-errors.jsonl'),
+              join(home, '.cairn-server/structured-errors.jsonl'),
+            ]
+          : []),
+        ...(stack ? [stack.structuredErrorLogPath] : []),
+      ];
+      const rawPaths = includeHostLogs ? [join(home, '.cairn/daemon.log')] : [];
+      logEvents = parseStructuredLogEvents(jsonlPaths, rawPaths, { sinceMs });
+      uniqueLogFps = [...new Set(logEvents.map((e) => e.fingerprint))];
+    }
+  } finally {
+    if (stack) await stack.stop();
+  }
+
+  if (shouldRun('class_sweep')) {
+    sweepResult = runClassSweep({ repoRoot });
+  }
 
   const seeded = includeSeedCheck ? await runSeededVerification(repoRoot) : null;
 
   if (recordLedger) {
     const entries = [
-      {
-        source: 'log_intake',
-        bugsFound: uniqueLogFps.length,
-        seededCaught: seeded?.log_intake?.caught ? 1 : 0,
-        fingerprints: uniqueLogFps,
-      },
-      {
-        source: 'invariant_monkey',
-        bugsFound: monkey.violations.length,
-        seededCaught: seeded?.invariant_monkey?.caught ? 1 : 0,
-        fingerprints: monkey.violations.map((v) => v.fingerprint),
-      },
-      {
-        source: 'assumption_matrix',
-        bugsFound: matrixResult.findings.length,
-        seededCaught: seeded?.assumption_matrix?.caught ? 1 : 0,
-        fingerprints: matrixResult.findings.map((f) => f.fingerprint),
-      },
-      {
-        source: 'differential_runs',
-        bugsFound: diffFindings.length,
-        seededCaught: seeded?.differential_runs?.caught ? 1 : 0,
-        fingerprints: diffFindings.map((d) => d.fingerprint),
-      },
-      {
-        source: 'class_sweep',
-        bugsFound: sweepResult.findings.length,
-        seededCaught: seeded?.class_sweep?.caught ? 1 : 0,
-        fingerprints: sweepResult.findings.map((f) => f.fingerprint),
-      },
+      ...(shouldRun('log_intake')
+        ? [
+            {
+              source: 'log_intake',
+              bugsFound: uniqueLogFps.length,
+              seededCaught: seeded?.log_intake?.caught ? 1 : 0,
+              fingerprints: uniqueLogFps,
+            },
+          ]
+        : []),
+      ...(shouldRun('invariant_monkey')
+        ? [
+            {
+              source: 'invariant_monkey',
+              bugsFound: monkey.violations.length,
+              seededCaught: seeded?.invariant_monkey?.caught ? 1 : 0,
+              fingerprints: monkey.violations.map((v) => v.fingerprint),
+            },
+          ]
+        : []),
+      ...(shouldRun('assumption_matrix')
+        ? [
+            {
+              source: 'assumption_matrix',
+              bugsFound: matrixResult.findings.length,
+              seededCaught: seeded?.assumption_matrix?.caught ? 1 : 0,
+              fingerprints: matrixResult.findings.map((f) => f.fingerprint),
+            },
+          ]
+        : []),
+      ...(shouldRun('differential_runs')
+        ? [
+            {
+              source: 'differential_runs',
+              bugsFound: diffFindings.length,
+              seededCaught: seeded?.differential_runs?.caught ? 1 : 0,
+              fingerprints: diffFindings.map((d) => d.fingerprint),
+            },
+          ]
+        : []),
+      ...(shouldRun('class_sweep')
+        ? [
+            {
+              source: 'class_sweep',
+              bugsFound: sweepResult.findings.length,
+              seededCaught: seeded?.class_sweep?.caught ? 1 : 0,
+              fingerprints: sweepResult.findings.map((f) => f.fingerprint),
+            },
+          ]
+        : []),
     ];
     for (const e of entries) appendUnknownBugLedger(ledgerPath, e);
   }
 
   const summary = summarizeUnknownBugsSources(readUnknownBugLedger(ledgerPath));
   return {
-    logIntake: { events: logEvents.length, uniqueCauses: uniqueLogFps.length },
+    logIntake: {
+      events: logEvents.length,
+      uniqueCauses: uniqueLogFps.length,
+      samples: logEvents.slice(0, 5).map((e) => ({ level: e.level, message: e.message })),
+    },
     invariantMonkey: {
       seed: monkey.seed,
       steps: monkey.steps,
+      realBrowser: monkey.realBrowser,
       violations: monkey.violations.length,
+      details: monkey.violations.slice(0, 5),
     },
     assumptionMatrix: {
       totalCases: matrixResult.totalCases,
+      realVerifyStack: matrixResult.realVerifyStack,
       findings: matrixResult.findings.length,
+      details: matrixResult.findings.slice(0, 5),
     },
-    differentialRuns: { compared: diffRuns.map((r) => r.label), diffs: diffFindings.length },
-    classSweep: { rulesChecked: sweepResult.rulesChecked, findings: sweepResult.findings.length },
+    differentialRuns: {
+      compared: diffRuns.map((r) => r.label),
+      diffs: diffFindings.length,
+      details: diffFindings.slice(0, 5),
+    },
+    classSweep: {
+      rulesChecked: sweepResult.rulesChecked,
+      findings: sweepResult.findings.length,
+      details: sweepResult.findings.slice(0, 5),
+    },
     seeded,
     summary,
   };
@@ -297,6 +304,9 @@ async function main() {
       'repo-root': { type: 'string', default: process.cwd() },
       ledger: { type: 'string', default: DEFAULT_LEDGER_PATH },
       seed: { type: 'string', default: '18501' },
+      steps: { type: 'string', default: '12' },
+      source: { type: 'string' },
+      'no-host-logs': { type: 'boolean', default: false },
       'seed-check': { type: 'boolean', default: false },
       'no-record': { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
@@ -304,10 +314,20 @@ async function main() {
     strict: false,
   });
 
+  const onlySource = values.source ? String(values.source) : null;
+  if (onlySource && !UNKNOWN_BUG_SOURCES.includes(onlySource)) {
+    throw new Error(
+      `Unknown source "${onlySource}"; expected one of ${UNKNOWN_BUG_SOURCES.join(', ')}`,
+    );
+  }
+
   const out = await runUnattendedSuite({
     repoRoot: resolve(values['repo-root']),
     ledgerPath: resolve(values.ledger),
     seed: Number(values.seed) || 18501,
+    steps: Number(values.steps) || 12,
+    onlySource,
+    includeHostLogs: !values['no-host-logs'],
     recordLedger: !values['no-record'],
     includeSeedCheck: Boolean(values['seed-check']),
   });
