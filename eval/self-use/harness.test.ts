@@ -485,6 +485,33 @@ describe('a model id outside the two assigned ids is a product red', () => {
       await tap.close();
     }
   });
+
+  it('ignores non-inference GET/HEAD probes so a 404 model discovery probe is not recorded as model:null', async () => {
+    const upstream = (async (url: string | URL | Request, init?: RequestInit) => {
+      if ((init?.method ?? 'GET') === 'GET') {
+        return new Response('not found', { status: 404 });
+      }
+      return new Response(JSON.stringify({ usage: { input_tokens: 5, output_tokens: 2 } }), {
+        status: 200,
+      });
+    }) as typeof fetch;
+    const tap = await startProviderTap('https://opencode.ai/zen/go/v1', upstream);
+    try {
+      const probe = await fetch(`${tap.baseUrl}/models`, { method: 'GET' });
+      expect(probe.status).toBe(404);
+      const res = await fetch(`${tap.baseUrl}/messages`, {
+        method: 'POST',
+        body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+      });
+      await res.text();
+      const calls = await tap.calls();
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.model).toBe('deepseek-v4.1-flash');
+      expect(calls[0]?.status).toBe(200);
+    } finally {
+      await tap.close();
+    }
+  });
 });
 
 describe('a call through the stack provider is the Coordinator side, whatever model it asked for', () => {

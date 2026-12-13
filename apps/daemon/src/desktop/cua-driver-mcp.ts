@@ -131,7 +131,8 @@ export const CUA_DRIVER_TOOL_SPECS: readonly CuaDriverToolSpec[] = [
         },
         screenshot_out_file: {
           type: 'string',
-          description: 'Optional local file path to write the PNG screenshot.',
+          description:
+            'Optional local file path to write the PNG screenshot (omit unless a saved file is needed; if used, write under /tmp, never inside user folders like Documents).',
         },
         session: { type: 'string', description: 'Optional session label.' },
       },

@@ -395,19 +395,21 @@ export async function startProviderTap(
   };
   const server: Server = createServer((request, response) => {
     const routed = parseTapRequestPath(request.url);
-    pending.push(
-      relay(request, response).catch(() => {
-        if (!response.headersSent) response.writeHead(502);
-        response.end();
-        return {
-          url: `${upstream}${routed.upstreamPath}`,
-          model: null,
-          origin: routed.origin,
-          status: null,
-          ...empty,
-        };
-      }),
-    );
+    const isProbe = request.method === 'GET' || request.method === 'HEAD';
+    const promise = relay(request, response).catch(() => {
+      if (!response.headersSent) response.writeHead(502);
+      response.end();
+      return {
+        url: `${upstream}${routed.upstreamPath}`,
+        model: null,
+        origin: routed.origin,
+        status: null,
+        ...empty,
+      };
+    });
+    // Non-inference GET/HEAD probes (e.g. /models discovery) carry no request model and
+    // should not be classified as off-assignment model calls.
+    if (!isProbe) pending.push(promise);
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const address = server.address();

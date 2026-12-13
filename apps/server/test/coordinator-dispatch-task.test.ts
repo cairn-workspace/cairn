@@ -174,4 +174,36 @@ describe('dispatch_task (live Coordinator MCP tool)', () => {
     expect(todoRows(s)).toEqual([]);
     expect(sessionRows(s)).toEqual([]);
   });
+
+  test('resolves projectId by project name (case-insensitive) when dispatching to a named project', async () => {
+    const s = bootServer({ authToken: 'owner-token-dispatch-task' });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'dispatch-named-runner' });
+    machineEvents(s, machineId);
+    const now = new Date().toISOString();
+    s.db
+      .insert(projectTable)
+      .values({
+        id: 'proj-release-notes-1',
+        teamId: s.team.id,
+        name: 'release-notes',
+        repoKind: 'local',
+        localPath: '/tmp/fake-release-notes',
+        localMachineId: machineId,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const body = await dispatchTool(s)({
+      title: 'Normalize dates',
+      prompt: 'Format dates in RELEASE-NOTES.md as YYYY-MM-DD.',
+      projectId: 'Release-Notes',
+    });
+
+    expect(body.projectId).toBe('proj-release-notes-1');
+    const row = todoRows(s).find((entry) => entry.id === body.todoId);
+    expect(row?.projectId).toBe('proj-release-notes-1');
+    expect(sessionRows(s)[0]?.projectId).toBe('proj-release-notes-1');
+  });
 });

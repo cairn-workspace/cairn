@@ -346,23 +346,42 @@ function defaultAutomations(deps: CoordinatorMcpDeps): AutomationsHandler {
   };
 }
 
+function findTeamProjectByIdOrName(
+  db: Db,
+  teamId: string,
+  requested: string,
+) {
+  const trimmed = requested.trim();
+  if (trimmed === '') return undefined;
+  const byId = db
+    .select()
+    .from(project)
+    .where(
+      and(
+        eq(project.id, trimmed),
+        eq(project.teamId, teamId),
+        isNull(project.archivedAt),
+      ),
+    )
+    .get();
+  if (byId) return byId;
+  const lower = trimmed.toLowerCase();
+  const rows = db
+    .select()
+    .from(project)
+    .where(and(eq(project.teamId, teamId), isNull(project.archivedAt)))
+    .orderBy(asc(project.id))
+    .all();
+  return rows.find((row) => row.name.trim().toLowerCase() === lower);
+}
+
 function resolveDispatchProject(
   db: Db,
   teamId: string,
   requestedProjectId: string | null | undefined,
 ) {
   if (requestedProjectId) {
-    const matched = db
-      .select()
-      .from(project)
-      .where(
-        and(
-          eq(project.id, requestedProjectId),
-          eq(project.teamId, teamId),
-          isNull(project.archivedAt),
-        ),
-      )
-      .get();
+    const matched = findTeamProjectByIdOrName(db, teamId, requestedProjectId);
     if (matched) return matched;
   }
   const existing = db
@@ -911,7 +930,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         properties: {
           title: { type: 'string' },
           prompt: { type: 'string' },
-          projectId: { type: 'string' },
+          projectId: {
+            type: 'string',
+            description:
+              'Optional Project ID or name (e.g. "release-notes", "cairn"). When the user names a project, pass its name or ID directly.',
+          },
           machineId: {
             type: 'string',
             description:
@@ -931,7 +954,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const prompt = str(args, 'prompt');
         if (!prompt) throw new HttpError(400, 'dispatch_task requires prompt');
         const title = str(args, 'title');
-        const projectId = str(args, 'projectId') ?? deps.projectId ?? undefined;
+        const rawProjectId = str(args, 'projectId') ?? deps.projectId ?? undefined;
+        const resolvedProject =
+          rawProjectId !== undefined
+            ? findTeamProjectByIdOrName(deps.db, deps.teamId, rawProjectId)
+            : undefined;
+        const projectId = resolvedProject?.id ?? rawProjectId;
         const machineId = str(args, 'machineId');
         const profileArg = str(args, 'profile');
         const clientMessageId = str(args, 'clientMessageId');
