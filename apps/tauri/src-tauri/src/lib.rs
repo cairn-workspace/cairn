@@ -70,6 +70,7 @@ pub fn run() {
         .manage(locale::LocaleState::default())
         .manage(locale::ThemeState::default())
         .manage(menu::MenuState::default())
+        .manage(updater::UpdaterState::default())
         .invoke_handler(tauri::generate_handler![
             host::host_status,
             host::host_add_remote,
@@ -138,6 +139,7 @@ pub fn run() {
             menu::rebuild(app.handle());
             tray::setup_tray(app)?;
             presence::start_listener(app.handle().clone());
+            updater::start_background_loop(app.handle().clone());
 
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {

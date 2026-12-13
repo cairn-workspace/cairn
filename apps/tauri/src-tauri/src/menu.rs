@@ -67,6 +67,8 @@ pub enum UpdateStatus {
     Checking,
     Current(String),
     Available(String),
+    Downloading(String, u8),
+    Ready(String),
     Installing(String),
 }
 
@@ -78,8 +80,12 @@ pub fn update_entry(locale: Locale, status: &UpdateStatus) -> Entry {
         UpdateStatus::Checking => (copy.checking_updates.to_string(), false),
         UpdateStatus::Current(v) if zh => (format!("已是最新版本 {v}"), true),
         UpdateStatus::Current(v) => (format!("Up to Date ({v})"), true),
-        UpdateStatus::Available(v) if zh => (format!("安装更新 {v}…"), true),
-        UpdateStatus::Available(v) => (format!("Install Update {v}…"), true),
+        UpdateStatus::Available(v) if zh => (format!("下载更新 {v}…"), true),
+        UpdateStatus::Available(v) => (format!("Download Update {v}…"), true),
+        UpdateStatus::Downloading(v, pct) if zh => (format!("正在下载更新 {v} ({pct}%)…"), false),
+        UpdateStatus::Downloading(v, pct) => (format!("Downloading Update {v} ({pct}%)…"), false),
+        UpdateStatus::Ready(v) if zh => (format!("重启并更新 {v}"), true),
+        UpdateStatus::Ready(v) => (format!("Restart to Update {v}"), true),
         UpdateStatus::Installing(v) if zh => (format!("正在安装更新 {v}…"), false),
         UpdateStatus::Installing(v) => (format!("Installing Update {v}…"), false),
     };
@@ -338,6 +344,10 @@ fn reload_from_origin(win: &tauri::WebviewWindow) {
     let _ = win.reload();
 }
 
+pub fn sync_update_status(app: &AppHandle, status: UpdateStatus) {
+    set_update_status(app, status);
+}
+
 fn set_update_status(app: &AppHandle, status: UpdateStatus) {
     *app.state::<MenuState>()
         .updates
@@ -351,29 +361,20 @@ fn run_update_item(app: &AppHandle) {
     let current = update_status(app).unwrap_or_default();
     let handle = app.clone();
     match current {
-        UpdateStatus::Checking | UpdateStatus::Installing(_) => {}
-        UpdateStatus::Available(version) => {
+        UpdateStatus::Checking | UpdateStatus::Downloading(_, _) | UpdateStatus::Installing(_) => {}
+        UpdateStatus::Ready(version) | UpdateStatus::Available(version) => {
             set_update_status(app, UpdateStatus::Installing(version.clone()));
             tauri::async_runtime::spawn(async move {
                 let installed = crate::updater::install_update(handle.clone()).await;
                 if !matches!(installed, Ok(ref result) if result.ok) {
-                    set_update_status(&handle, UpdateStatus::Available(version));
+                    set_update_status(&handle, UpdateStatus::Ready(version));
                 }
             });
         }
         UpdateStatus::Idle | UpdateStatus::Current(_) => {
             set_update_status(app, UpdateStatus::Checking);
             tauri::async_runtime::spawn(async move {
-                let next = match crate::updater::check_for_updates(handle.clone()).await {
-                    Ok(crate::updater::DesktopUpdateState::Available { version }) => {
-                        UpdateStatus::Available(version)
-                    }
-                    Ok(crate::updater::DesktopUpdateState::Current { version }) => {
-                        UpdateStatus::Current(version)
-                    }
-                    _ => UpdateStatus::Idle,
-                };
-                set_update_status(&handle, next);
+                let _ = crate::updater::check_for_updates(handle).await;
             });
         }
     }
@@ -564,7 +565,9 @@ mod tests {
         assert_eq!(zh(UpdateStatus::Idle), ("检查更新…".to_string(), true));
         assert_eq!(zh(UpdateStatus::Checking), ("正在检查更新…".to_string(), false));
         assert_eq!(zh(UpdateStatus::Current("0.2.0".into())), ("已是最新版本 0.2.0".to_string(), true));
-        assert_eq!(zh(UpdateStatus::Available("0.3.0".into())), ("安装更新 0.3.0…".to_string(), true));
+        assert_eq!(zh(UpdateStatus::Available("0.3.0".into())), ("下载更新 0.3.0…".to_string(), true));
+        assert_eq!(zh(UpdateStatus::Downloading("0.3.0".into(), 42)), ("正在下载更新 0.3.0 (42%)…".to_string(), false));
+        assert_eq!(zh(UpdateStatus::Ready("0.3.0".into())), ("重启并更新 0.3.0".to_string(), true));
         assert_eq!(
             zh(UpdateStatus::Installing("0.3.0".into())),
             ("正在安装更新 0.3.0…".to_string(), false)

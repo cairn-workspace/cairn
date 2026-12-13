@@ -424,7 +424,11 @@ pub async fn open_host(app: &AppHandle, target: &BootTarget) -> Result<(), HostP
             .ok_or_else(|| failed("this computer's service is not running".into()))?;
             let parsed_origin = Url::parse(&origin).map_err(|e| failed(e.to_string()))?;
             grant_remote_capability(app, &parsed_origin).map_err(&failed)?;
-            navigate_main_window(app, &origin).map_err(&failed)?;
+            let target_url = match crate::updater::take_restore_route(app) {
+                Some(path) => format!("{origin}{path}"),
+                None => origin.clone(),
+            };
+            navigate_main_window(app, &target_url).map_err(&failed)?;
             crate::tray::sync_host_mode(app, true, None);
             tauri::async_runtime::spawn(start_local_runner(app.clone(), origin));
             Ok(())
@@ -463,7 +467,11 @@ pub async fn open_host(app: &AppHandle, target: &BootTarget) -> Result<(), HostP
                     guard.runner = Some(runner);
                 }
             }
-            navigate_main_window(app, &origin).map_err(&failed)?;
+            let target_url = match crate::updater::take_restore_route(app) {
+                Some(path) => format!("{origin}{path}"),
+                None => origin.clone(),
+            };
+            navigate_main_window(app, &target_url).map_err(&failed)?;
             let host_label = parsed.host_str().map(|s| s.to_string());
             crate::tray::sync_host_mode(app, false, host_label.as_deref());
             Ok(())

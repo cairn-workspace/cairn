@@ -20,8 +20,8 @@ tauri_dir="$(cd "$(dirname "$0")/.." && pwd)"
 target_dir="${CARGO_TARGET_DIR:-$tauri_dir/src-tauri/target}"
 dmg_dir="$target_dir/$target/release/bundle/dmg"
 
-rm -rf "$dmg_dir"
-(cd "$tauri_dir" && npx -y @tauri-apps/cli@2 build --target "$target" --bundles dmg)
+rm -rf "$dmg_dir" "$target_dir/$target/release/bundle/macos"
+(cd "$tauri_dir" && npx -y @tauri-apps/cli@2 build --target "$target" --bundles dmg,app)
 
 dmgs=("$dmg_dir"/*.dmg)
 if [ "${#dmgs[@]}" -ne 1 ] || [ ! -f "${dmgs[0]}" ]; then

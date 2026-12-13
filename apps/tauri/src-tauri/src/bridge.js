@@ -469,7 +469,7 @@
       check: () => invoke('check_for_updates'),
       install: () => invoke('install_update'),
       rollbackNotice: async () => null,
-      subscribe: () => () => {},
+      subscribe: (listener) => listen('cairn:update-state', listener),
       remoteState: async () => null,
       retryRemote: async () => {},
       subscribeRemote: () => () => {},
