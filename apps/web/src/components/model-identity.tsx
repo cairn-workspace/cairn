@@ -1,4 +1,4 @@
-import { formatModelDisplayName, parseModelKey } from '@cairn/shared';
+import { formatModelDisplayName, isHarnessRuntime, parseModelKey } from '@cairn/shared';
 import { cn } from 'cn';
 import { Box } from 'lucide-react';
 import type { ComponentType, SVGProps } from 'react';
@@ -15,6 +15,7 @@ import {
   OpenAIMark,
   PiMark,
 } from './brand-marks.js';
+import { runtimeBrandMarkFor } from './runtime-brand-icon.js';
 
 export type MarkComponent = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -37,6 +38,7 @@ export function engineRuntimeOf(engineOrRuntime: string | null | undefined): str
   if (norm === 'gemini') return 'gemini';
   if (norm === 'codex') return 'codex';
   if (norm === 'pi' || norm === 'cairn') return 'pi';
+  if (isHarnessRuntime(norm)) return norm;
   return null;
 }
 
@@ -48,6 +50,10 @@ export function engineMarkFor(engineOrRuntime: string | null | undefined): MarkC
   if (runtime === 'gemini') return GeminiMark;
   if (runtime === 'codex') return OpenAIMark;
   if (runtime === 'pi') return PiMark;
+  if (runtime !== null) {
+    const oarMark = runtimeBrandMarkFor(runtime);
+    if (oarMark !== null) return oarMark;
+  }
   return Box;
 }
 
@@ -107,6 +113,10 @@ export function modelMarkFor({
   if (effectiveRuntime === 'claude-code') return ClaudeCodeMark;
   if (effectiveRuntime === 'gemini') return GeminiMark;
   if (effectiveRuntime === 'codex') return OpenAIMark;
+  if (effectiveRuntime !== null) {
+    const oarMark = runtimeBrandMarkFor(effectiveRuntime);
+    if (oarMark !== null) return oarMark;
+  }
 
   if (effectiveProvider !== '') {
     const providerMark = markFromProviderId(effectiveProvider);

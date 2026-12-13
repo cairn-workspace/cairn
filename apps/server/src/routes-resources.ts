@@ -1,4 +1,6 @@
 import {
+  ACP_PUBLIC_REGISTRY_PRESETS,
+  acpAgentSpecSchema,
   bindGithubConnectorBodySchema,
   capabilitiesResponseSchema,
   composioConnectBodySchema,
@@ -1038,15 +1040,54 @@ export function createResourceRoutes(ctx: AppContext) {
       return c.json({ ok: true, machines: pushed });
     })
 
-    .post('/api/teams/:id/providers/runtimes/:runtime/update', (c) => {
+    .post('/api/teams/:id/providers/runtimes/:runtime/update', async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const parsed = managedUpdateRuntimeSchema.safeParse(c.req.param('runtime'));
       if (!parsed.success) throw notFound(`runtime ${c.req.param('runtime')}`);
-      const onlineMachines = ctx.db
-        .select({ id: machine.id })
-        .from(machine)
-        .where(and(eq(machine.teamId, teamId), eq(machine.online, true), isNull(machine.retiredAt)))
-        .all();
+      const rawBody = await c.req.text();
+      let machineId: string | undefined;
+      if (rawBody.trim() !== '') {
+        let bodyValue: unknown;
+        try {
+          bodyValue = JSON.parse(rawBody);
+        } catch {
+          throw new HttpError(400, 'Invalid JSON body');
+        }
+        const bodyParsed = parseWith(
+          z.object({ machineId: z.string().min(1).max(128).optional() }).strict(),
+          bodyValue,
+          'body',
+        );
+        machineId = bodyParsed.machineId;
+      }
+      const onlineMachines =
+        machineId !== undefined
+          ? (() => {
+              const target = ctx.db
+                .select({ id: machine.id, online: machine.online })
+                .from(machine)
+                .where(
+                  and(
+                    eq(machine.id, machineId),
+                    eq(machine.teamId, teamId),
+                    isNull(machine.retiredAt),
+                  ),
+                )
+                .get();
+              if (!target) throw notFound(`machine ${machineId}`);
+              return target.online ? [{ id: target.id }] : [];
+            })()
+          : ctx.db
+              .select({ id: machine.id })
+              .from(machine)
+              .where(
+                and(
+                  eq(machine.teamId, teamId),
+                  eq(machine.online, true),
+                  isNull(machine.retiredAt),
+                ),
+              )
+              .all();
       const pushed: string[] = [];
       for (const row of onlineMachines) {
         if (ctx.machineHub.pushRuntimeUpdate(row.id, parsed.data)) pushed.push(row.id);
@@ -1055,6 +1096,50 @@ export function createResourceRoutes(ctx: AppContext) {
         throw new HttpError(409, 'No online machine is connected to update this runtime');
       }
       return c.json({ ok: true, machines: pushed });
+    })
+
+    .get('/api/teams/:id/acp/registry', (c) => {
+      requireTeam(ctx, c.req.param('id'));
+      return c.json({ presets: ACP_PUBLIC_REGISTRY_PRESETS });
+    })
+
+    .post('/api/teams/:id/machines/:machineId/acp/agents', zodJson(acpAgentSpecSchema), (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const machineId = c.req.param('machineId');
+      const target = ctx.db
+        .select({ id: machine.id, online: machine.online })
+        .from(machine)
+        .where(
+          and(eq(machine.id, machineId), eq(machine.teamId, teamId), isNull(machine.retiredAt)),
+        )
+        .get();
+      if (!target) throw notFound(`machine ${machineId}`);
+      const agent = c.req.valid('json');
+      if (!target.online || !ctx.machineHub.pushAcpAgentAdd(target.id, agent)) {
+        throw new HttpError(409, 'Target machine is offline and cannot update ACP agents');
+      }
+      return c.json({ ok: true, machineId: target.id, agent }, 202);
+    })
+
+    .delete('/api/teams/:id/machines/:machineId/acp/agents/:agentId', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const machineId = c.req.param('machineId');
+      const agentId = c.req.param('agentId').trim();
+      if (!agentId || agentId.length > 100) {
+        throw new HttpError(400, 'Invalid ACP agent id');
+      }
+      const target = ctx.db
+        .select({ id: machine.id, online: machine.online })
+        .from(machine)
+        .where(
+          and(eq(machine.id, machineId), eq(machine.teamId, teamId), isNull(machine.retiredAt)),
+        )
+        .get();
+      if (!target) throw notFound(`machine ${machineId}`);
+      if (!target.online || !ctx.machineHub.pushAcpAgentRemove(target.id, agentId)) {
+        throw new HttpError(409, 'Target machine is offline and cannot update ACP agents');
+      }
+      return c.json({ ok: true, machineId: target.id, agentId }, 202);
     })
 
     .post('/api/teams/:id/providers', zodJson(createProviderBodySchema), (c) => {

@@ -364,6 +364,12 @@ export interface OarWorkerStreamEventHandlerOptions {
   readonly onRuntimeCheckUpdates?: (
     event: Extract<MachineStreamEvent, { type: 'runtime.check-updates' }>,
   ) => void | Promise<void>;
+  readonly onAcpAgentAdd?: (
+    event: Extract<MachineStreamEvent, { type: 'acp.agent.add' }>,
+  ) => void | Promise<void>;
+  readonly onAcpAgentRemove?: (
+    event: Extract<MachineStreamEvent, { type: 'acp.agent.remove' }>,
+  ) => void | Promise<void>;
   readonly onDesktopInstall?: (
     event: Extract<MachineStreamEvent, { type: 'machine.desktop.install' }>,
   ) => void | Promise<void>;
@@ -461,6 +467,12 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'runtime.check-updates':
         runAsync(() => options.onRuntimeCheckUpdates?.(event));
+        return;
+      case 'acp.agent.add':
+        runAsync(() => options.onAcpAgentAdd?.(event));
+        return;
+      case 'acp.agent.remove':
+        runAsync(() => options.onAcpAgentRemove?.(event));
         return;
       case 'machine.desktop.install':
         runAsync(() => options.onDesktopInstall?.(event));
@@ -564,6 +576,12 @@ export interface OarWorkerMachineStreamOptions {
   ) => void | Promise<void>;
   readonly onRuntimeCheckUpdates?: (
     event: Extract<MachineStreamEvent, { type: 'runtime.check-updates' }>,
+  ) => void | Promise<void>;
+  readonly onAcpAgentAdd?: (
+    event: Extract<MachineStreamEvent, { type: 'acp.agent.add' }>,
+  ) => void | Promise<void>;
+  readonly onAcpAgentRemove?: (
+    event: Extract<MachineStreamEvent, { type: 'acp.agent.remove' }>,
   ) => void | Promise<void>;
   readonly onDesktopInstall?: (
     event: Extract<MachineStreamEvent, { type: 'machine.desktop.install' }>,
@@ -721,6 +739,10 @@ export function startOarWorkerMachineStream(
     ...(options.onRuntimeUpdate !== undefined ? { onRuntimeUpdate: options.onRuntimeUpdate } : {}),
     ...(options.onRuntimeCheckUpdates !== undefined
       ? { onRuntimeCheckUpdates: options.onRuntimeCheckUpdates }
+      : {}),
+    ...(options.onAcpAgentAdd !== undefined ? { onAcpAgentAdd: options.onAcpAgentAdd } : {}),
+    ...(options.onAcpAgentRemove !== undefined
+      ? { onAcpAgentRemove: options.onAcpAgentRemove }
       : {}),
     ...(options.onDesktopInstall !== undefined
       ? { onDesktopInstall: options.onDesktopInstall }

@@ -21,6 +21,7 @@ import type { MachineRow } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
+import { RunnerRuntimesPanel } from './runner-runtimes-panel.js';
 
 export interface RunnerUpdateSummary {
   text: string;
@@ -334,6 +335,7 @@ export function MachineRowView({
           </KeyedMenuContent>
         </DropdownMenu>
       </div>
+      <RunnerRuntimesPanel machine={machine} online={online} />
       <DeleteConfirm
         open={confirmOpen}
         busy={mutations.deleteMachine.isPending}

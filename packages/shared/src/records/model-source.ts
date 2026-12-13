@@ -1,5 +1,6 @@
 import semver from 'semver';
 import { z } from 'zod';
+import type { OarManagedHarnessRuntime } from '../oar-harnesses.js';
 import { thinkingLevelSchema } from '../thinking-levels.js';
 import { claudeLoginSchema } from './claude-login.js';
 
@@ -7,9 +8,35 @@ export const MODEL_SOURCE_RUNTIMES = ['pi', 'claude-code', 'devin', 'antigravity
 export const modelSourceRuntimeSchema = z.enum(MODEL_SOURCE_RUNTIMES);
 export type ModelSourceRuntime = z.infer<typeof modelSourceRuntimeSchema>;
 
-export const MANAGED_UPDATE_RUNTIMES = ['claude-code', 'devin'] as const;
+export const MANAGED_UPDATE_RUNTIMES = [
+  'claude-code',
+  'claude',
+  'codex',
+  'antigravity',
+  'devin',
+  'opencode',
+  'pi',
+  'cursor',
+  'kimi',
+  'grok',
+  'qwen',
+  'qoder',
+  'codebuddy',
+  'factory',
+  'bottega',
+  'dsh',
+  'morph',
+  'cybion',
+  'dim',
+] as const;
 export const managedUpdateRuntimeSchema = z.enum(MANAGED_UPDATE_RUNTIMES);
 export type ManagedUpdateRuntime = z.infer<typeof managedUpdateRuntimeSchema>;
+
+export function normalizeManagedUpdateRuntime(
+  runtime: ManagedUpdateRuntime,
+): OarManagedHarnessRuntime {
+  return runtime === 'claude-code' ? 'claude' : runtime;
+}
 
 export const runtimeUpdateStatusSchema = z
   .object({

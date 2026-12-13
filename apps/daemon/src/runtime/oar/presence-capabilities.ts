@@ -4,6 +4,7 @@ import {
   type AntigravityReport,
   type DevinReport,
   type MachineCapabilities,
+  type OarRuntimeInventoryEntry,
   THINKING_LEVELS,
   type ThinkingLevel,
 } from '@cairn/shared';
@@ -31,7 +32,7 @@ const MAX_ANTIGRAVITY_MODELS = 500;
 const MAX_DEVIN_MODELS = 500;
 export type OarPresenceCapabilities = Pick<
   MachineCapabilities,
-  'antigravity' | 'codexLogin' | 'devin' | 'acp'
+  'antigravity' | 'codexLogin' | 'devin' | 'acp' | 'runtimes'
 >;
 
 export interface OarPresenceCapabilitiesOptions {
@@ -40,6 +41,8 @@ export interface OarPresenceCapabilitiesOptions {
   readonly devin?: SessionlessRuntime;
   /** The machine's configured ACP agents; absent or empty reports no `acp` capability. */
   readonly acp?: { catalog(): Promise<{ readonly agents: readonly AcpAgentCatalogEntry[] }> };
+  /** Override for probing all 18 managed OAR runtimes; defaults to `probeAllManagedRuntimes`. */
+  readonly probeRuntimes?: () => Promise<OarRuntimeInventoryEntry[]>;
   readonly cacheTtlMs?: number;
   readonly probeTimeoutMs?: number;
   readonly now?: () => number;
@@ -280,6 +283,8 @@ export function createOarPresenceCapabilitiesCollector(
 
   let cached: { value: OarPresenceCapabilities; expiresAt: number } | undefined;
   let inFlight: Promise<OarPresenceCapabilities> | undefined;
+  let cachedRuntimes: OarRuntimeInventoryEntry[] | undefined;
+  let runtimesInFlight: Promise<void> | undefined;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
   const clearRefreshTimer = (): void => {
@@ -293,14 +298,46 @@ export function createOarPresenceCapabilitiesCollector(
     signal.addEventListener('abort', clearRefreshTimer, { once: true });
   }
 
+  const startRuntimesProbe = (): void => {
+    if (options.probeRuntimes === undefined || signal?.aborted || runtimesInFlight !== undefined) {
+      return;
+    }
+    const probeFn = options.probeRuntimes;
+    runtimesInFlight = withTimeout<OarRuntimeInventoryEntry[] | undefined>(
+      probeFn(),
+      probeTimeoutMs,
+      undefined,
+    )
+      .then((runtimes) => {
+        if (runtimes !== undefined && runtimes.length > 0) {
+          cachedRuntimes = runtimes;
+          if (cached !== undefined) {
+            cached = { ...cached, value: { ...cached.value, runtimes } };
+          }
+        }
+      })
+      .finally(() => {
+        runtimesInFlight = undefined;
+      });
+  };
+
   const probeAll = async (): Promise<OarPresenceCapabilities> => {
+    startRuntimesProbe();
     const [antigravity, codexLogin, devin, acp] = await Promise.all([
       probeAntigravity(antigravityRt, probeTimeoutMs),
       probeCodex(codexRt, probeTimeoutMs, now),
       probeDevin(devinRt, probeTimeoutMs),
       options.acp === undefined ? undefined : probeAcp(options.acp, probeTimeoutMs),
     ]);
-    return { antigravity, codexLogin, devin, ...(acp !== undefined ? { acp } : {}) };
+    return {
+      antigravity,
+      codexLogin,
+      devin,
+      ...(acp !== undefined ? { acp } : {}),
+      ...(cachedRuntimes !== undefined && cachedRuntimes.length > 0
+        ? { runtimes: cachedRuntimes }
+        : {}),
+    };
   };
 
   const scheduleRefresh = (): void => {

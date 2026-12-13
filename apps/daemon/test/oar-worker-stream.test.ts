@@ -1070,6 +1070,12 @@ describe('foreground OAR machine presence heartbeat', () => {
       onRuntimeCheckUpdates: () => {
         handled.push('runtime.check-updates');
       },
+      onAcpAgentAdd: () => {
+        handled.push('acp.agent.add');
+      },
+      onAcpAgentRemove: () => {
+        handled.push('acp.agent.remove');
+      },
       onDesktopInstall: () => {
         handled.push('machine.desktop.install');
       },
@@ -1175,6 +1181,11 @@ describe('foreground OAR machine presence heartbeat', () => {
       },
       'runtime.update': { type: 'runtime.update', runtime: 'claude-code' },
       'runtime.check-updates': { type: 'runtime.check-updates', runtime: 'claude-code' },
+      'acp.agent.add': {
+        type: 'acp.agent.add',
+        agent: { id: 'dim-acp', name: 'Dim (ACP)', command: 'dima', args: ['acp'] },
+      },
+      'acp.agent.remove': { type: 'acp.agent.remove', agentId: 'dim-acp' },
       'machine.desktop.install': { type: 'machine.desktop.install' },
       'machine.desktop.permission_settings': {
         type: 'machine.desktop.permission_settings',

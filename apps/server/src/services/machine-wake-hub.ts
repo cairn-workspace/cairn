@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type {
   AccountVendor,
+  AcpAgentSpec,
   ComputerCall,
   ComputerScreenRequest,
   MachineStreamEvent,
@@ -382,6 +383,28 @@ export class MachineWakeHub {
         type: 'runtime.check-updates',
         ...(runtime !== undefined ? { runtime } : {}),
       });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  pushAcpAgentAdd(machineId: string, agent: AcpAgentSpec): boolean {
+    const entry = this.streamsByMachine.get(machineId);
+    if (!entry) return false;
+    try {
+      entry.send({ type: 'acp.agent.add', agent });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  pushAcpAgentRemove(machineId: string, agentId: string): boolean {
+    const entry = this.streamsByMachine.get(machineId);
+    if (!entry) return false;
+    try {
+      entry.send({ type: 'acp.agent.remove', agentId });
       return true;
     } catch {
       return false;

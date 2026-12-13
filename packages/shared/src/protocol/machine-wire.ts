@@ -4,6 +4,7 @@ import { agentTodoReportSchema } from '../agent-todo.js';
 import { ANTIGRAVITY_TOKEN_REGEX } from '../antigravity-subscription.js';
 import { backgroundTaskSchema } from '../background-task.js';
 import { MACHINE_DEVICE_KEY_PATTERN, MACHINE_TOKEN_PATTERN } from '../brand.js';
+import { acpAgentSpecSchema } from '../oar-harnesses.js';
 import { epochMs, recordId } from '../records/common.js';
 import { hostKeySchema, machineRecordSchema } from '../records/machine.js';
 import { antigravityModelSchema, GITHUB_PUSH_MAX_REPOS } from '../records/machine-capabilities.js';
@@ -690,6 +691,8 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     type: z.literal('runtime.check-updates'),
     runtime: managedUpdateRuntimeSchema.optional(),
   }),
+  z.object({ type: z.literal('acp.agent.add'), agent: acpAgentSpecSchema }),
+  z.object({ type: z.literal('acp.agent.remove'), agentId: z.string().min(1).max(100) }),
   z.object({ type: z.literal('machine.desktop.install') }),
   z.object({
     type: z.literal('machine.desktop.permission_settings'),

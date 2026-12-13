@@ -1,0 +1,397 @@
+import type {
+  InstallationSnapshot,
+  InstallOptions,
+  InstallPlan,
+  InstallResult,
+  Runtime,
+  UpgradeOptions,
+  UpgradeResult,
+} from '@botiverse/oar';
+import {
+  OAR_MANAGED_HARNESSES,
+  type OarManagedHarnessRuntime,
+  type OarRuntimeAuthState,
+  type OarRuntimeInstallState,
+  type OarRuntimeInventoryEntry,
+  type OarRuntimeModel,
+  redactText,
+  THINKING_LEVELS,
+  type ThinkingLevel,
+} from '@cairn/shared';
+import { resolveDefaultPiRuntime } from './adapter.js';
+import {
+  antigravityRuntime,
+  bottegaRuntime,
+  claudeRuntime,
+  codebuddyRuntime,
+  codexRuntime,
+  cursorRuntime,
+  cybionRuntime,
+  devinRuntime,
+  dimRuntime,
+  dshRuntime,
+  factoryRuntime,
+  grokRuntime,
+  kimiRuntime,
+  morphRuntime,
+  opencodeRuntime,
+  qoderRuntime,
+  qwenRuntime,
+} from './runtimes.js';
+
+const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
+const MAX_VERSION_LEN = 64;
+const MAX_REASON_LEN = 400;
+const MAX_ACCOUNT_LEN = 200;
+const MAX_MODELS = 200;
+
+export interface ManagedRuntimeRegistryOverrides {
+  readonly piRuntime?: ManagedRuntimeLike;
+  readonly runtimes?: Readonly<Partial<Record<OarManagedHarnessRuntime, ManagedRuntimeLike>>>;
+}
+
+export interface ProbeManagedRuntimeOptions extends ManagedRuntimeRegistryOverrides {
+  readonly timeoutMs?: number;
+  readonly now?: () => number;
+  readonly includeModels?: boolean;
+}
+
+export interface InstallManagedRuntimeOptions extends ManagedRuntimeRegistryOverrides {
+  readonly line?: string;
+  readonly installOptions?: InstallOptions;
+  readonly timeoutMs?: number;
+  readonly now?: () => number;
+}
+
+export interface ManagedRuntimeInstallOutcome {
+  readonly ok: boolean;
+  readonly runtime: OarManagedHarnessRuntime;
+  readonly action: 'installed' | 'updated' | 'already_available' | 'unsupported' | 'failed';
+  readonly before: OarRuntimeInventoryEntry;
+  readonly after: OarRuntimeInventoryEntry;
+  readonly plan?: InstallPlan;
+  readonly result?: InstallResult | UpgradeResult;
+  readonly error?: string;
+}
+
+export type ManagedRuntimeLike = Pick<Runtime, 'id' | 'installation'> &
+  Partial<
+    Pick<Runtime, 'install' | 'installPlan' | 'upgrade' | 'authStatus' | 'listModels' | 'session'>
+  >;
+
+function scrubReason(text: string): string {
+  return redactText(text).trim().slice(0, MAX_REASON_LEN);
+}
+
+function boundedVersion(version: string | undefined): string | undefined {
+  if (version === undefined) return undefined;
+  const trimmed = version.trim().slice(0, MAX_VERSION_LEN);
+  return trimmed === '' ? undefined : trimmed;
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise.catch(() => fallback),
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+function mapThinkingLevels(levels: readonly string[] | undefined): ThinkingLevel[] | undefined {
+  if (levels === undefined || levels.length === 0) return undefined;
+  const out: ThinkingLevel[] = [];
+  const seen = new Set<ThinkingLevel>();
+  for (const level of levels) {
+    if ((THINKING_LEVELS as readonly string[]).includes(level)) {
+      const typed = level as ThinkingLevel;
+      if (!seen.has(typed)) {
+        seen.add(typed);
+        out.push(typed);
+      }
+    }
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+export function getManagedOarRuntime(
+  runtime: OarManagedHarnessRuntime,
+  opts?: ManagedRuntimeRegistryOverrides,
+): ManagedRuntimeLike {
+  const override = opts?.runtimes?.[runtime];
+  if (override !== undefined) return override;
+  switch (runtime) {
+    case 'antigravity':
+      return antigravityRuntime;
+    case 'bottega':
+      return bottegaRuntime;
+    case 'claude':
+      return claudeRuntime;
+    case 'codebuddy':
+      return codebuddyRuntime;
+    case 'codex':
+      return codexRuntime;
+    case 'cursor':
+      return cursorRuntime;
+    case 'cybion':
+      return cybionRuntime;
+    case 'devin':
+      return devinRuntime;
+    case 'dim':
+      return dimRuntime;
+    case 'dsh':
+      return dshRuntime;
+    case 'factory':
+      return factoryRuntime;
+    case 'grok':
+      return grokRuntime;
+    case 'kimi':
+      return kimiRuntime;
+    case 'morph':
+      return morphRuntime;
+    case 'opencode':
+      return opencodeRuntime;
+    case 'pi':
+      return opts?.piRuntime ?? resolveDefaultPiRuntime();
+    case 'qoder':
+      return qoderRuntime;
+    case 'qwen':
+      return qwenRuntime;
+  }
+}
+
+function snapshotInstallState(snapshot: InstallationSnapshot | undefined): {
+  installState: OarRuntimeInstallState;
+  version?: string;
+  reason?: string;
+} {
+  if (snapshot === undefined) {
+    return { installState: 'failed', reason: 'installation probe timed out' };
+  }
+  if (snapshot.kind === 'available') {
+    const version = 'version' in snapshot ? boundedVersion(snapshot.version) : undefined;
+    return {
+      installState: 'available',
+      ...(version !== undefined ? { version } : {}),
+    };
+  }
+  if (snapshot.kind === 'not_found') {
+    return {
+      installState: 'not_found',
+    };
+  }
+  const reason =
+    'reason' in snapshot && typeof snapshot.reason === 'string'
+      ? scrubReason(snapshot.reason)
+      : undefined;
+  return {
+    installState: 'unsupported',
+    ...(reason !== undefined ? { reason } : {}),
+  };
+}
+
+export async function probeManagedRuntime(
+  runtime: OarManagedHarnessRuntime,
+  opts?: ProbeManagedRuntimeOptions,
+): Promise<OarRuntimeInventoryEntry> {
+  const rt = getManagedOarRuntime(runtime, opts);
+  const timeoutMs = opts?.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+  const now = opts?.now ?? (() => Date.now());
+  const installable = typeof rt.install === 'function' || typeof rt.upgrade === 'function';
+
+  const snapshot =
+    typeof rt.installation === 'function'
+      ? await withTimeout<InstallationSnapshot | undefined>(rt.installation(), timeoutMs, undefined)
+      : undefined;
+  const { installState, version, reason } = snapshotInstallState(snapshot);
+
+  let authState: OarRuntimeAuthState = 'unsupported';
+  let accountLabel: string | undefined;
+  if (typeof rt.authStatus === 'function') {
+    if (snapshot !== undefined && snapshot.kind === 'available') {
+      const auth = await withTimeout(rt.authStatus(snapshot), timeoutMs, undefined);
+      if (auth === undefined) {
+        authState = 'unknown';
+      } else if (auth.kind === 'logged_in') {
+        authState = 'logged_in';
+        const acct = auth.account as
+          | { displayName?: string; label?: string; email?: string }
+          | undefined;
+        const raw = acct?.displayName ?? acct?.label ?? acct?.email;
+        if (raw !== undefined) {
+          const cleaned = redactText(raw).trim();
+          if (cleaned !== '') accountLabel = cleaned.slice(0, MAX_ACCOUNT_LEN);
+        }
+      } else if (auth.kind === 'logged_out') {
+        authState = 'logged_out';
+      } else {
+        authState = 'unknown';
+      }
+    } else {
+      authState = 'unknown';
+    }
+  }
+
+  let models: OarRuntimeModel[] | undefined;
+  if (
+    opts?.includeModels === true &&
+    snapshot !== undefined &&
+    snapshot.kind === 'available' &&
+    typeof rt.listModels === 'function'
+  ) {
+    const rawResult = await withTimeout(rt.listModels(snapshot), timeoutMs, undefined);
+    const rawModels = Array.isArray(rawResult)
+      ? rawResult
+      : rawResult !== undefined && 'models' in rawResult && Array.isArray(rawResult.models)
+        ? rawResult.models
+        : undefined;
+    if (rawModels !== undefined) {
+      const mapped: OarRuntimeModel[] = [];
+      for (const m of rawModels) {
+        if (mapped.length >= MAX_MODELS) break;
+        const id = m.id?.trim().slice(0, 256);
+        if (!id) continue;
+        const name = (m.displayName ?? m.id).trim().slice(0, 256) || id;
+        const thinkingLevels = mapThinkingLevels(m.effortLevels);
+        mapped.push({
+          id,
+          name,
+          ...(thinkingLevels !== undefined ? { thinkingLevels } : {}),
+        });
+      }
+      models = mapped;
+    }
+  }
+
+  return {
+    runtime,
+    installState,
+    ...(version !== undefined ? { version } : {}),
+    installable,
+    authState,
+    ...(accountLabel !== undefined ? { accountLabel } : {}),
+    ...(models !== undefined ? { models } : {}),
+    ...(reason !== undefined ? { reason } : {}),
+    probedAt: now(),
+  };
+}
+
+export async function probeAllManagedRuntimes(
+  opts?: ProbeManagedRuntimeOptions,
+): Promise<OarRuntimeInventoryEntry[]> {
+  return Promise.all(
+    OAR_MANAGED_HARNESSES.map((descriptor) =>
+      probeManagedRuntime(descriptor.id as OarManagedHarnessRuntime, opts),
+    ),
+  );
+}
+
+/**
+ * Cairn-managed own-runtime-only installer/updater.
+ * Calls OAR's `update()` (when already installed and supported) or `install()`,
+ * then re-probes installation so callers always receive verified post-install state.
+ */
+export async function installManagedRuntime(
+  runtime: OarManagedHarnessRuntime,
+  opts?: InstallManagedRuntimeOptions,
+): Promise<ManagedRuntimeInstallOutcome> {
+  const rt = getManagedOarRuntime(runtime, opts);
+  const timeoutMs = opts?.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+  const beforeSnapshot =
+    typeof rt.installation === 'function'
+      ? await withTimeout<InstallationSnapshot | undefined>(rt.installation(), timeoutMs, undefined)
+      : undefined;
+  const before = await probeManagedRuntime(runtime, {
+    ...opts,
+    includeModels: false,
+  });
+
+  const canUpgrade =
+    beforeSnapshot !== undefined &&
+    beforeSnapshot.kind === 'available' &&
+    typeof rt.upgrade === 'function';
+  const canInstall = typeof rt.install === 'function';
+  if (!canUpgrade && !canInstall) {
+    return {
+      ok: before.installState === 'available',
+      runtime,
+      action: before.installState === 'available' ? 'already_available' : 'unsupported',
+      before,
+      after: before,
+      ...(before.installState !== 'available'
+        ? { error: `runtime '${runtime}' does not expose an OAR install() or upgrade() method` }
+        : {}),
+    };
+  }
+
+  const installOpts: InstallOptions | undefined =
+    opts?.installOptions !== undefined
+      ? opts.installOptions
+      : opts?.line !== undefined
+        ? ({ line: opts.line } as InstallOptions)
+        : undefined;
+
+  let plan: InstallPlan | undefined;
+  if (typeof rt.installPlan === 'function') {
+    try {
+      plan = await rt.installPlan(installOpts);
+    } catch {
+      plan = undefined;
+    }
+  }
+
+  try {
+    const upgradeFn = rt.upgrade;
+    const installFn = rt.install;
+    const result =
+      canUpgrade &&
+      upgradeFn !== undefined &&
+      beforeSnapshot !== undefined &&
+      beforeSnapshot.kind === 'available'
+        ? await upgradeFn(beforeSnapshot, {} as UpgradeOptions)
+        : installFn !== undefined
+          ? await installFn(installOpts)
+          : undefined;
+    const after = await probeManagedRuntime(runtime, {
+      ...opts,
+      includeModels: false,
+    });
+    const ok = after.installState === 'available';
+    return {
+      ok,
+      runtime,
+      action: ok ? (before.installState === 'available' ? 'updated' : 'installed') : 'failed',
+      before,
+      after,
+      ...(plan !== undefined ? { plan } : {}),
+      ...(result !== undefined ? { result } : {}),
+      ...(!ok
+        ? {
+            error:
+              after.reason ??
+              `OAR install() finished for '${runtime}' but installation probe still returned ${after.installState}`,
+          }
+        : {}),
+    };
+  } catch (err) {
+    const after = await probeManagedRuntime(runtime, {
+      ...opts,
+      includeModels: false,
+    });
+    return {
+      ok: false,
+      runtime,
+      action: 'failed',
+      before,
+      after,
+      ...(plan !== undefined ? { plan } : {}),
+      error: scrubReason(err instanceof Error ? err.message : String(err)),
+    };
+  }
+}

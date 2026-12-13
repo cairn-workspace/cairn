@@ -46,8 +46,10 @@ import {
   codexRuntime,
   createPiRuntime,
   cursorRuntime,
+  cybionRuntime,
   type DeliverOptions,
   devinRuntime,
+  dimRuntime,
   dshRuntime,
   factoryRuntime,
   grokRuntime,
@@ -55,6 +57,7 @@ import {
   type InstallationSnapshot,
   kimiRuntime,
   ModelConfirmationError,
+  morphRuntime,
   opencodeRuntime,
   type PromptOptions,
   qoderRuntime,
@@ -426,8 +429,12 @@ export function createOarRuntimeClientFor(
       return wrapOarRuntime(codexRuntime, runtime);
     case 'cursor':
       return wrapOarRuntime(cursorRuntime, runtime);
+    case 'cybion':
+      return wrapOarRuntime(cybionRuntime, runtime);
     case 'devin':
       return wrapOarRuntime(devinRuntime, runtime);
+    case 'dim':
+      return wrapOarRuntime(dimRuntime, runtime);
     case 'dsh':
       return wrapOarRuntime(dshRuntime, runtime);
     case 'factory':
@@ -436,6 +443,8 @@ export function createOarRuntimeClientFor(
       return wrapOarRuntime(grokRuntime, runtime);
     case 'kimi':
       return wrapOarRuntime(kimiRuntime, runtime);
+    case 'morph':
+      return wrapOarRuntime(morphRuntime, runtime);
     case 'opencode':
       return wrapOarRuntime(opencodeRuntime, runtime);
     case 'pi':

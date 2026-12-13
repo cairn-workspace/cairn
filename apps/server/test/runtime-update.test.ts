@@ -56,7 +56,7 @@ describe('managed runtime updates (server)', () => {
     const unknown = await req(
       s.app,
       'POST',
-      `/api/teams/${s.team.id}/providers/runtimes/antigravity/update`,
+      `/api/teams/${s.team.id}/providers/runtimes/not-a-runtime/update`,
     );
     expect(unknown.status).toBe(404);
 
@@ -200,5 +200,49 @@ describe('managed runtime updates (server)', () => {
       {},
     );
     expect(offlineRes.status).toBe(409);
+  });
+
+  test('supports per-machine OAR runtime install/update and ACP registry + add/remove routes', async () => {
+    const s = bootServer();
+    const m1 = insertMachine(s, { name: 'runner-1' });
+    const events: object[] = [];
+    const unsub = s.machineHub.subscribeMachine(s.team.id, m1, (ev) => events.push(ev));
+    try {
+      const regRes = await req(s.app, 'GET', `/api/teams/${s.team.id}/acp/registry`);
+      expect(regRes.status).toBe(200);
+      const regBody = (await regRes.json()) as { presets: Array<{ id: string }> };
+      expect(regBody.presets.some((p) => p.id === 'dim-acp')).toBe(true);
+
+      const installRes = await req(
+        s.app,
+        'POST',
+        `/api/teams/${s.team.id}/providers/runtimes/codebuddy/update`,
+        { machineId: m1 },
+      );
+      expect(installRes.status).toBe(200);
+      expect(events).toContainEqual({ type: 'runtime.update', runtime: 'codebuddy' });
+
+      const addRes = await req(s.app, 'POST', `/api/teams/${s.team.id}/machines/${m1}/acp/agents`, {
+        id: 'custom-acp',
+        name: 'Custom ACP',
+        command: 'my-agent',
+        args: ['acp'],
+      });
+      expect(addRes.status).toBe(202);
+      expect(events).toContainEqual({
+        type: 'acp.agent.add',
+        agent: { id: 'custom-acp', name: 'Custom ACP', command: 'my-agent', args: ['acp'] },
+      });
+
+      const delRes = await req(
+        s.app,
+        'DELETE',
+        `/api/teams/${s.team.id}/machines/${m1}/acp/agents/custom-acp`,
+      );
+      expect(delRes.status).toBe(202);
+      expect(events).toContainEqual({ type: 'acp.agent.remove', agentId: 'custom-acp' });
+    } finally {
+      unsub();
+    }
   });
 });

@@ -1,4 +1,6 @@
-import type { HarnessRuntime } from './records/stream.js';
+import { z } from 'zod';
+import { type HarnessRuntime, harnessRuntimeSchema } from './records/stream.js';
+import { thinkingLevelSchema } from './thinking-levels.js';
 
 export type OarManagedHarnessRuntime = Exclude<HarnessRuntime, 'acp'>;
 
@@ -9,6 +11,7 @@ export interface OarHarnessDescriptor {
   readonly executionEnvironment: 'host-local';
   readonly isolatesConfigDir: false;
   readonly supportsModelSelection: boolean;
+  readonly community?: true;
 }
 
 export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDescriptor>> =
@@ -133,6 +136,33 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       isolatesConfigDir: false,
       supportsModelSelection: true,
     }),
+    morph: Object.freeze({
+      id: 'morph',
+      label: 'Morph',
+      cliCommand: null,
+      executionEnvironment: 'host-local',
+      isolatesConfigDir: false,
+      supportsModelSelection: true,
+      community: true,
+    }),
+    cybion: Object.freeze({
+      id: 'cybion',
+      label: 'Cybion',
+      cliCommand: null,
+      executionEnvironment: 'host-local',
+      isolatesConfigDir: false,
+      supportsModelSelection: true,
+      community: true,
+    }),
+    dim: Object.freeze({
+      id: 'dim',
+      label: 'Dim',
+      cliCommand: 'dima',
+      executionEnvironment: 'host-local',
+      isolatesConfigDir: false,
+      supportsModelSelection: true,
+      community: true,
+    }),
     acp: Object.freeze({
       id: 'acp',
       label: 'ACP',
@@ -159,6 +189,108 @@ export const OAR_MANAGED_HARNESSES: readonly OarHarnessDescriptor[] = Object.fre
   OAR_HARNESS_CATALOG.factory,
   OAR_HARNESS_CATALOG.bottega,
   OAR_HARNESS_CATALOG.dsh,
+  OAR_HARNESS_CATALOG.morph,
+  OAR_HARNESS_CATALOG.cybion,
+  OAR_HARNESS_CATALOG.dim,
+]);
+
+export const oarRuntimeInstallStateSchema = z.enum([
+  'available',
+  'not_found',
+  'unsupported',
+  'installing',
+  'failed',
+]);
+export type OarRuntimeInstallState = z.infer<typeof oarRuntimeInstallStateSchema>;
+
+export const oarRuntimeAuthStateSchema = z.enum([
+  'logged_in',
+  'logged_out',
+  'unknown',
+  'unsupported',
+]);
+export type OarRuntimeAuthState = z.infer<typeof oarRuntimeAuthStateSchema>;
+
+export const oarRuntimeModelSchema = z.object({
+  id: z.string().min(1).max(256),
+  name: z.string().min(1).max(256),
+  thinkingLevels: z.array(thinkingLevelSchema).max(12).optional(),
+});
+export type OarRuntimeModel = z.infer<typeof oarRuntimeModelSchema>;
+
+export const oarRuntimeInventoryEntrySchema = z.object({
+  runtime: harnessRuntimeSchema,
+  installState: oarRuntimeInstallStateSchema,
+  version: z.string().min(1).max(64).optional(),
+  installable: z.boolean(),
+  authState: oarRuntimeAuthStateSchema,
+  accountLabel: z.string().min(1).max(200).optional(),
+  models: z.array(oarRuntimeModelSchema).max(500).optional(),
+  reason: z.string().min(1).max(400).optional(),
+  probedAt: z.number().int().nonnegative(),
+});
+export type OarRuntimeInventoryEntry = z.infer<typeof oarRuntimeInventoryEntrySchema>;
+
+export const acpAgentSpecSchema = z.object({
+  id: z.string().min(1).max(100),
+  name: z.string().min(1).max(200),
+  command: z.string().min(1).max(4096),
+  args: z.array(z.string().max(4096)).max(100).optional(),
+  env: z.record(z.string(), z.string()).optional(),
+});
+export type AcpAgentSpec = z.infer<typeof acpAgentSpecSchema>;
+
+export interface AcpPublicRegistryPreset {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly command: string;
+  readonly args: readonly string[];
+}
+
+export const ACP_PUBLIC_REGISTRY_PRESETS: readonly AcpPublicRegistryPreset[] = Object.freeze([
+  Object.freeze({
+    id: 'claude-agent-acp',
+    name: 'Claude Agent (ACP)',
+    description: 'Zed ACP adapter for Claude Code',
+    command: 'npx',
+    args: ['-y', '@zed-industries/claude-agent-acp'],
+  }),
+  Object.freeze({
+    id: 'codex-acp',
+    name: 'Codex (ACP)',
+    description: 'Zed ACP adapter for OpenAI Codex',
+    command: 'npx',
+    args: ['-y', '@zed-industries/codex-acp'],
+  }),
+  Object.freeze({
+    id: 'gemini-acp',
+    name: 'Gemini CLI (ACP)',
+    description: 'Google Gemini CLI in ACP mode',
+    command: 'gemini',
+    args: ['--experimental-acp'],
+  }),
+  Object.freeze({
+    id: 'opencode-acp',
+    name: 'OpenCode (ACP)',
+    description: 'OpenCode native ACP server',
+    command: 'opencode',
+    args: ['acp'],
+  }),
+  Object.freeze({
+    id: 'kimi-acp',
+    name: 'Kimi CLI (ACP)',
+    description: 'Kimi Code CLI in ACP mode',
+    command: 'kimi',
+    args: ['acp'],
+  }),
+  Object.freeze({
+    id: 'dim-acp',
+    name: 'Dim (ACP)',
+    description: 'Dim community agent in ACP mode',
+    command: 'dima',
+    args: ['acp'],
+  }),
 ]);
 
 export function isHarnessRuntime(value: string | null | undefined): value is HarnessRuntime {

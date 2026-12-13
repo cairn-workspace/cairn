@@ -12,6 +12,7 @@ import { createRequire as createTsxRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
+import { probeAllManagedRuntimes } from '@cairn/oar-runtime';
 import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
 import {
   askUserQuestionSchema,
@@ -686,7 +687,11 @@ export function foregroundRunnerOptions(
       : {}),
     probeCapabilities:
       input.probeCapabilities ??
-      createOarPresenceCapabilitiesCollector({ signal: input.signal, acp: acpRuntime }),
+      createOarPresenceCapabilitiesCollector({
+        signal: input.signal,
+        acp: acpRuntime,
+        probeRuntimes: () => probeAllManagedRuntimes({ timeoutMs: 10_000, includeModels: false }),
+      }),
     machineTools,
     desktop,
     bindDesktopStateChange(onChange) {

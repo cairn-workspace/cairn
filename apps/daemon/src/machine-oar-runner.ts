@@ -3,12 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { cpus, freemem, hostname, loadavg, totalmem } from 'node:os';
 import { join } from 'node:path';
-import type { OarStreamRecordPart } from '@cairn/oar-runtime';
+import { installManagedRuntime, type OarStreamRecordPart } from '@cairn/oar-runtime';
 import {
   archOf,
   gitReceiptStreamPayload,
   type MachineCapabilities,
   type MachineWorkspaceDisk,
+  normalizeManagedUpdateRuntime,
   type OarWorkerShipSpec,
   osPlatformOf,
   RUNNER_PROTOCOL_VERSION,
@@ -43,6 +44,7 @@ import {
 } from './oar-git-receipt.js';
 import { cleanupPiAgentDir } from './oar-runtime-env.js';
 import { PtySessionManager } from './pty/pty-session-manager.js';
+import { acpConfigPath, removeAcpAgent, upsertAcpAgent } from './runtime/acp/config.js';
 import {
   type OarPresenceCapabilities,
   withOarPresenceProbeGrace,
@@ -1047,13 +1049,45 @@ export async function connectOarMachineRunner(
     onAccountLoginCancel: async (event) => {
       accounts.cancelLogin(event.loginId);
     },
-    onRuntimeUpdate: async () => {
-      options.machineTools.retryProvisioning?.();
-      if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+    onRuntimeUpdate: async (event) => {
+      const target = normalizeManagedUpdateRuntime(event.runtime);
+      try {
+        const outcome = await installManagedRuntime(target);
+        options.logger.machine(
+          `managed runtime ${target} ${outcome.action} (ok=${outcome.ok}${outcome.after.version ? ` v${outcome.after.version}` : ''}${outcome.error ? ` err=${outcome.error}` : ''})`,
+        );
+      } catch (err) {
+        options.logger.machine(
+          `managed runtime ${target} install/update failed: ${messageOf(err)}`,
+        );
+      } finally {
+        options.machineTools.retryProvisioning?.();
+        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+      }
     },
     onRuntimeCheckUpdates: async () => {
       options.machineTools.retryProvisioning?.();
       if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+    },
+    onAcpAgentAdd: async (event) => {
+      try {
+        upsertAcpAgent(acpConfigPath(options.paths.home), event.agent);
+        options.logger.machine(`added ACP agent ${event.agent.id} (${event.agent.command})`);
+      } catch (err) {
+        options.logger.machine(`failed to add ACP agent ${event.agent.id}: ${messageOf(err)}`);
+      } finally {
+        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+      }
+    },
+    onAcpAgentRemove: async (event) => {
+      try {
+        removeAcpAgent(acpConfigPath(options.paths.home), event.agentId);
+        options.logger.machine(`removed ACP agent ${event.agentId}`);
+      } catch (err) {
+        options.logger.machine(`failed to remove ACP agent ${event.agentId}: ${messageOf(err)}`);
+      } finally {
+        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+      }
     },
     onDesktopInstall: async () => {
       try {

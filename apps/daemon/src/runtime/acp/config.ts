@@ -1,5 +1,5 @@
-import { readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { z } from 'zod';
 
 /**
@@ -96,4 +96,33 @@ export function acpConfigVersion(path: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** Atomically validate and persist `<cairnHome>/acp.json`. */
+export function saveAcpConfig(path: string, config: AcpConfig): AcpConfig {
+  const serialized = `${JSON.stringify(config, null, 2)}\n`;
+  const validated = parseAcpConfig(serialized, path);
+  mkdirSync(dirname(path), { recursive: true });
+  const tmpPath = `${path}.tmp.${process.pid}.${Date.now()}`;
+  writeFileSync(tmpPath, serialized, 'utf8');
+  renameSync(tmpPath, path);
+  return validated;
+}
+
+/** Add or update one ACP agent in `<cairnHome>/acp.json` by `id`. */
+export function upsertAcpAgent(path: string, agent: AcpAgentConfig): AcpConfig {
+  const validatedAgent = acpAgentConfigSchema.parse(agent);
+  const current = loadAcpConfig(path);
+  const nextAgents = [
+    ...current.agents.filter((entry) => entry.id !== validatedAgent.id),
+    validatedAgent,
+  ];
+  return saveAcpConfig(path, { agents: nextAgents });
+}
+
+/** Remove one ACP agent from `<cairnHome>/acp.json` by `id`. */
+export function removeAcpAgent(path: string, agentId: string): AcpConfig {
+  const current = loadAcpConfig(path);
+  const nextAgents = current.agents.filter((entry) => entry.id !== agentId);
+  return saveAcpConfig(path, { agents: nextAgents });
 }

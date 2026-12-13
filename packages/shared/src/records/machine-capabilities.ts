@@ -1,5 +1,6 @@
 import semver from 'semver';
 import { z } from 'zod';
+import { oarRuntimeInventoryEntrySchema } from '../oar-harnesses.js';
 import { THINKING_LEVELS, thinkingLevelSchema } from '../thinking-levels.js';
 import { reportedModelSchema, runtimeUpdateStatusSchema } from './model-source.js';
 import { ACCOUNT_VENDORS, type AccountVendor, accountVendorSchema } from './runner-accounts.js';
@@ -457,6 +458,7 @@ export const machineCapabilitiesSchema = z.object({
   githubPush: githubPushReportSchema.optional(),
   workspaceDisk: machineWorkspaceDiskSchema.optional(),
   harnesses: z.array(harnessCapabilityMatrixSchema).optional(),
+  runtimes: z.array(oarRuntimeInventoryEntrySchema).max(64).optional(),
   accounts: machineAccountsCapabilitiesSchema.optional(),
 });
 export type MachineCapabilities = z.infer<typeof machineCapabilitiesSchema>;
@@ -501,6 +503,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const desktop = machineDesktopSchema.safeParse(rec.desktop);
   const openBrowsers = machineCapabilitiesSchema.shape.openBrowsers.safeParse(rec.openBrowsers);
   const harnesses = machineCapabilitiesSchema.shape.harnesses.safeParse(rec.harnesses);
+  const runtimes = machineCapabilitiesSchema.shape.runtimes.safeParse(rec.runtimes);
   const accounts = machineAccountsCapabilitiesSchema.safeParse(rec.accounts);
   return {
     ...base.data,
@@ -539,6 +542,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
       ? { openBrowsers: openBrowsers.data }
       : {}),
     ...(harnesses.success && harnesses.data !== undefined ? { harnesses: harnesses.data } : {}),
+    ...(runtimes.success && runtimes.data !== undefined ? { runtimes: runtimes.data } : {}),
     ...(runnerProtocolVersion.success && runnerProtocolVersion.data !== undefined
       ? { runnerProtocolVersion: runnerProtocolVersion.data }
       : {}),
