@@ -28,6 +28,7 @@ import {
   type TrialOutcome,
   taskCalls,
 } from './classify.js';
+import { scorerCommandEnv } from './code-task.js';
 import {
   assertBlinded,
   assertIsolatedStack,
@@ -954,6 +955,34 @@ describe('the daemon shell sees the virtual date', () => {
     } finally {
       clock.restore();
       shim.restore();
+    }
+  });
+});
+
+describe('openStack throwaway HOME preserves Corepack cache for offline scorer', () => {
+  it('pins COREPACK_HOME to the pre-stack HOME cache and restores it on close', async () => {
+    const prevHome = process.env.HOME;
+    const prevCorepack = process.env.COREPACK_HOME;
+    expect(prevHome).toBeTruthy();
+    delete process.env.COREPACK_HOME;
+    try {
+      const stack = await openStack({ apiKey: 'sk-ant-never-sent' });
+      try {
+        expect(process.env.HOME).toBe(stack.ownerHome);
+        expect(process.env.HOME).not.toBe(prevHome);
+        const expectedCorepack = join(prevHome as string, '.cache', 'node', 'corepack');
+        expect(process.env.COREPACK_HOME).toBe(expectedCorepack);
+        expect(scorerCommandEnv('/tmp/scorer').COREPACK_HOME).toBe(expectedCorepack);
+      } finally {
+        await stack.close();
+      }
+      expect(process.env.HOME).toBe(prevHome);
+      expect(process.env.COREPACK_HOME).toBeUndefined();
+    } finally {
+      if (prevHome === undefined) delete process.env.HOME;
+      else process.env.HOME = prevHome;
+      if (prevCorepack === undefined) delete process.env.COREPACK_HOME;
+      else process.env.COREPACK_HOME = prevCorepack;
     }
   });
 });
