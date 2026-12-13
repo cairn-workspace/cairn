@@ -68,6 +68,10 @@ node scripts/ops/gate2-real-run.mjs --out /tmp/gate2-logs
 node scripts/ops/gate2-real-run.mjs --audit-only --home /tmp/cairn-isolated-home
 ```
 
+## Single-trunk deploy and wait-retry front proxy
+
+Production serves both API and UI from `cairn-proxy.service` (`:8787`, wait-retry front proxy) forwarding to `cairn-server.service` (`127.0.0.1:8786`) so restarts queue in-flight requests instead of returning connection errors. Deployments follow green `origin/main` via `scripts/ops/deploy-watch.sh`; the retired `:5174` latest-UI follower is no longer part of production.
+
 ## Related
 
 - Agent-passage commands: `.agents/skills/verify-cairn/features/agent-passages.md`.
