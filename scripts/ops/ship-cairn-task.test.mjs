@@ -207,3 +207,53 @@ test('integrate-slice refuses missing or mismatched gate-e2e.json', () => {
     fixture.cleanup();
   }
 });
+
+test('ships a cairn/task-* worktree from a separate clone of integration/local and handles rebase', () => {
+  const root = mkdtempSync(join(tmpdir(), 'ship-cairn-task-clone-'));
+  const intWt = join(root, 'integration');
+  const cloneRepo = join(root, 'clone-repo');
+  const taskWt = join(root, 'task-wt');
+  const evidence = join(root, 'evidence');
+  const lock = join(root, 'state', 'integrate.lock');
+
+  try {
+    mkdirSync(intWt, { recursive: true });
+    git(intWt, ['init', '-b', 'integration/local']);
+    mkdirSync(join(intWt, 'scripts'), { recursive: true });
+    writeFileSync(
+      join(intWt, 'scripts', 'e2e-affected.mjs'),
+      "console.log('[e2e:affected] ok');\n",
+    );
+    git(intWt, ['add', 'scripts/e2e-affected.mjs']);
+    git(intWt, ['commit', '-m', 'chore: seed integration']);
+
+    // Production topology: project has a separate clone whose origin is integration worktree,
+    // and the task runs in a worktree of that clone on branch cairn/task-*.
+    git(root, ['clone', intWt, cloneRepo]);
+    git(cloneRepo, [
+      'worktree',
+      'add',
+      '-b',
+      'cairn/task-clone-1',
+      taskWt,
+      'origin/integration/local',
+    ]);
+
+    writeFileSync(join(taskWt, 'from-clone.txt'), 'clone fix\n');
+    git(taskWt, ['add', 'from-clone.txt']);
+    git(taskWt, ['commit', '-m', 'fix: change inside separate clone']);
+
+    // Advance integration/local independently so ship-cairn-task must also rebase & re-sync.
+    writeFileSync(join(intWt, 'upstream.txt'), 'upstream advance\n');
+    git(intWt, ['add', 'upstream.txt']);
+    git(intWt, ['commit', '-m', 'chore: advance integration']);
+
+    const res = runShip({ taskWt, intWt, evidence, lock });
+    assert.equal(res.status, 0, `stdout=${res.stdout}\nstderr=${res.stderr}`);
+    assert.equal(existsSync(join(intWt, 'from-clone.txt')), true);
+    assert.equal(existsSync(join(intWt, 'upstream.txt')), true);
+    assert.equal(git(intWt, ['rev-parse', 'HEAD']), git(taskWt, ['rev-parse', 'HEAD']));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -86,18 +86,52 @@ export function resolveHeavyCommand() {
   return { cmd: process.execPath, args: ['scripts/e2e-affected.mjs'] };
 }
 
-export function resolveBaseRef(cwd, baseBranch = BASE_BRANCH) {
-  if (git(['remote', 'get-url', 'origin'], { cwd }).code === 0) {
+export function sharesGitCommonDir(dirA, dirB) {
+  if (!existsSync(dirB)) return false;
+  const a = git(['rev-parse', '--git-common-dir'], { cwd: dirA });
+  const b = git(['rev-parse', '--git-common-dir'], { cwd: dirB });
+  if (a.code !== 0 || b.code !== 0) return false;
+  try {
+    return realpathSync(resolve(dirA, a.out.trim())) === realpathSync(resolve(dirB, b.out.trim()));
+  } catch {
+    return false;
+  }
+}
+
+export function resolveBaseRef(cwd, baseBranch = BASE_BRANCH, intWt = INT_WT) {
+  const hasOrigin = git(['remote', 'get-url', 'origin'], { cwd }).code === 0;
+  if (hasOrigin) {
     git(['fetch', 'origin'], { cwd });
+  }
+  const remoteRef = `origin/${baseBranch}`;
+  const sameRepo = sharesGitCommonDir(cwd, intWt);
+  if (
+    !sameRepo &&
+    hasOrigin &&
+    git(['rev-parse', '--verify', '--quiet', `${remoteRef}^{commit}`], { cwd }).code === 0
+  ) {
+    return remoteRef;
   }
   if (git(['rev-parse', '--verify', '--quiet', `${baseBranch}^{commit}`], { cwd }).code === 0) {
     return baseBranch;
   }
-  const remoteRef = `origin/${baseBranch}`;
   if (git(['rev-parse', '--verify', '--quiet', `${remoteRef}^{commit}`], { cwd }).code === 0) {
     return remoteRef;
   }
   fail(`base branch ${baseBranch} does not exist locally or on origin`);
+}
+
+function syncBranchToIntegrationRepo(cwd, intWt, branch, testedHead) {
+  if (sharesGitCommonDir(cwd, intWt)) return;
+  const fetched = git(['fetch', '--quiet', cwd, `+${testedHead}:refs/heads/${branch}`], {
+    cwd: intWt,
+  });
+  if (fetched.code !== 0) {
+    fail(
+      `failed to sync ${branch} (${testedHead.slice(0, 9)}) into integration repo ${intWt}`,
+      fetched.out,
+    );
+  }
 }
 
 const SKIP_NM_ENTRIES = new Set(['.pnpm', '.vite', '.vite-temp', '.vitest-cache']);
@@ -249,9 +283,10 @@ async function main() {
         2,
       )}\n`,
     );
+    syncBranchToIntegrationRepo(cwd, INT_WT, branch, testedHead);
     const integrated = run(
       process.execPath,
-      [INTEGRATE, '--slice', slice, '--branch', branch, '--base', baseRef],
+      [INTEGRATE, '--slice', slice, '--branch', branch, '--base', BASE_BRANCH],
       {
         cwd,
         timeout: 15 * 60_000,
