@@ -1400,6 +1400,7 @@
           "scripts/ops/cairn-ops/install.test.mjs",
           "scripts/ops/cairn-ops/run.test.mjs",
           "scripts/ops/check-runner-runtime.test.mjs",
+          "scripts/ops/desktop-preview-decide.test.mjs",
           "scripts/ops/merge-queue-invariants.test.mjs",
           "scripts/ops/preflight-rework.test.mjs",
           "scripts/ops/push-queue.test.mjs",
