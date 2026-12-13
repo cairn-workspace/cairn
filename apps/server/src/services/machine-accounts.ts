@@ -14,7 +14,7 @@ import { newRecordId, nowMs } from '../lib/ids.js';
 import { oarWorkerDispatchOf } from '../routes-oar-streams.js';
 import { noteManualAccountSelection } from './automatic-account-switch.js';
 import {
-  buildOarWorkerEvent,
+  buildOarWorkerEventPlan,
   markShipEpochRestarted,
   shipEpochRestartFor,
 } from './oar-worker-dispatch.js';
@@ -242,7 +242,7 @@ export function moveMachineVendorSessions(
       .get();
     const projectId = priorMeta?.projectId ?? linkedTodo?.projectId ?? null;
     const shipRestart = shipEpochRestartFor(dispatchDeps, s.id, s.runEpoch);
-    const event = buildOarWorkerEvent(dispatchDeps, {
+    const eventPlan = buildOarWorkerEventPlan(dispatchDeps, {
       sessionId: s.id,
       runtime: s.runtime,
       prompt: shipRestart?.prompt ?? 'Continue on the newly selected account.',
@@ -255,21 +255,6 @@ export function moveMachineVendorSessions(
         : {}),
       ...(shipRestart !== undefined ? { ship: shipRestart.ship } : {}),
     });
-    if (priorMeta?.prompt !== undefined) {
-      const latestMeta = dispatchDeps.store.readSessionMetadata(s.id) ?? {};
-      dispatchDeps.store.writeSessionMetadata(s.id, {
-        ...latestMeta,
-        prompt: priorMeta.prompt,
-        ...(typeof activeAccountId === 'string' && activeAccountId !== ''
-          ? { accountId: activeAccountId }
-          : {}),
-      });
-    }
-    if (!ctx.machineHub.sendToMachine(row.id, event)) {
-      if (priorMeta !== null) dispatchDeps.store.writeSessionMetadata(s.id, priorMeta);
-      skipped.push(sessionId);
-      continue;
-    }
     ctx.db.transaction(
       () => {
         ctx.db
@@ -286,6 +271,18 @@ export function moveMachineVendorSessions(
       },
       { behavior: 'immediate' },
     );
+    eventPlan.recordMetadata();
+    if (priorMeta?.prompt !== undefined) {
+      const latestMeta = dispatchDeps.store.readSessionMetadata(s.id) ?? {};
+      dispatchDeps.store.writeSessionMetadata(s.id, {
+        ...latestMeta,
+        prompt: priorMeta.prompt,
+        ...(typeof activeAccountId === 'string' && activeAccountId !== ''
+          ? { accountId: activeAccountId }
+          : {}),
+      });
+    }
+    ctx.machineHub.sendToMachine(row.id, eventPlan.event);
     moved.push(sessionId);
   }
 

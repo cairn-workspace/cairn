@@ -22,7 +22,7 @@ import { createLightweightModels, summarizerFor } from './lightweight-model.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import {
-  buildOarWorkerEvent,
+  buildOarWorkerEventPlan,
   markShipEpochRestarted,
   resolveOarWorkerRunner,
   shipEpochRestartFor,
@@ -375,7 +375,7 @@ export async function handoffOarSession(
 
   const nextEpoch = row.runEpoch + 1;
   const shipRestart = shipEpochRestartFor(deps, input.sessionId, row.runEpoch);
-  const event = buildOarWorkerEvent(deps, {
+  const eventPlan = buildOarWorkerEventPlan(deps, {
     sessionId: input.sessionId,
     runtime: row.runtime,
     prompt: shipRestart?.prompt ?? brief,
@@ -384,8 +384,6 @@ export async function handoffOarSession(
     projectId,
     ...(shipRestart !== undefined ? { ship: shipRestart.ship } : {}),
   });
-  if (!deps.machineHub.sendToMachine(runner.id, event))
-    throw new HttpError(409, 'Runner is offline.');
   deps.db.transaction(() => {
     deps.db
       .update(session)
@@ -402,6 +400,8 @@ export async function handoffOarSession(
     if (shipRestart !== undefined) markShipEpochRestarted(deps.db, shipRestart, nextEpoch);
     releaseOarQuotaWaitForHandoff({ db: deps.db, hub: deps.hub, user: deps.user }, input.sessionId);
   });
+  eventPlan.recordMetadata();
+  deps.machineHub.sendToMachine(runner.id, eventPlan.event);
   deps.hub.publish(deps.teamId, () => ({ type: 'session.updated' }));
   return oarHandoffResponseSchema.parse({
     sessionId: input.sessionId,

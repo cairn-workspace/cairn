@@ -76,12 +76,13 @@ import {
 } from './services/oar-stream-store.js';
 import {
   allowedPiProviderIds,
+  clearPendingOarWorkerInput,
   confirmPendingOarWorkerInput,
   dispatchOarWorker,
   disposeWarmWorkersWithoutRunner,
   drainOarSessionFollowups,
-  followUpRejectedOarWorkerInput,
   markOarFollowupDeliveredFromRecord,
+  markOarFollowupInputRejected,
   markOarFollowupsDeliveredForEpoch,
   noteOarFollowupUserEchoFromRecord,
   providerIdOfModel,
@@ -576,33 +577,24 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
             typeof p.clientMessageId === 'string' &&
             (p.outcome === 'landed' || p.outcome === 'queued' || p.outcome === 'rejected')
           ) {
-            const confirmed = confirmPendingOarWorkerInput({
+            confirmPendingOarWorkerInput({
               sessionId,
               runEpoch: record.runEpoch,
               clientMessageId: p.clientMessageId,
               outcome: p.outcome,
             });
-            if (confirmed && p.outcome === 'rejected') {
-              try {
-                await followUpRejectedOarWorkerInput(oarWorkerDispatchOf(ctx), confirmed);
-              } catch (error) {
-                ctx.logger?.warn(
-                  { err: error, sessionId, clientMessageId: p.clientMessageId },
-                  'OAR rejected input follow-up failed',
-                );
-              }
-            }
             if (p.outcome === 'rejected') {
+              clearPendingOarWorkerInput(sessionId, record.runEpoch, p.clientMessageId);
               try {
-                await resumeRelayedFollowupsOnTerminalStatus(oarWorkerDispatchOf(ctx), {
+                markOarFollowupInputRejected(oarWorkerDispatchOf(ctx).db, {
                   sessionId,
                   runEpoch: record.runEpoch,
-                  status: 'completed',
+                  clientMessageId: p.clientMessageId,
                 });
               } catch (error) {
                 ctx.logger?.warn(
                   { err: error, sessionId, clientMessageId: p.clientMessageId },
-                  'OAR rejected follow-up resume failed',
+                  'OAR rejected input ledger update failed',
                 );
               }
             }

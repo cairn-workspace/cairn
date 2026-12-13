@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
+  chief,
   chiefMessage,
   chiefThread,
   coordinatorInput,
@@ -9,11 +10,15 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
+import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { attachOarWorkerFile } from '../src/services/agent-attachments.js';
 import { ensureChief } from '../src/services/chief-store.js';
 import { readMemoryDocument } from '../src/services/memory-files.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import { reconcileOpeningWorkerSessions } from '../src/services/oar-worker-dispatch.js';
+import {
+  drainOarSessionFollowups,
+  reconcileOpeningWorkerSessions,
+} from '../src/services/oar-worker-dispatch.js';
 import { syncOarWorkerTodoStatus } from '../src/services/oar-worker-todo-sync.js';
 import { ensureResearchProject } from '../src/services/projects.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
@@ -682,6 +687,96 @@ describe('OAR worker lifecycle sync', () => {
     expect(wakesAfter3[2]).not.toContain('EPOCH2_VERIFIED_WITH_SCREENSHOT');
     expect(wakesAfter3[2]).not.toContain('hero-proof.png');
     expect(wakesAfter3[2]).toContain('没有留下可读的 assistant 输出');
+  });
+
+  test.each(['waiting_question', 'waiting_approval', 'needs_attention'] as const)(
+    'Coordinator steer reports live_steer while the runner holds a %s turn',
+    async (status) => {
+      const s = bootServer({ authToken: `owner-token-steer-${status}` });
+      disposables.push(() => s.dispose());
+      seedCoordinatorThread(s);
+      const machineId = insertMachine(s, { name: `sync-steer-${status}` });
+      const token = machineToken(s, machineId);
+      const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+      disposables.push(release);
+
+      const task = await dispatchTask(s, machineId, `Steer ${status}`);
+      expect((await setStatus(s, token, task.workerSessionId, 'active')).status).toBe(200);
+      expect((await setStatus(s, token, task.workerSessionId, status)).status).toBe(200);
+
+      const steered = (await testCoordinatorMcpTool(s, 'steer_task', {
+        threadId: THREAD_ID,
+        sessionId: 'coord-session-worker-todo-sync',
+      }).invoke({
+        sessionId: task.workerSessionId,
+        text: 'Answer using the latest context.',
+        clientMessageId: `steer-${status}`,
+      })) as { ok: boolean; mode: string };
+      expect(steered).toMatchObject({ ok: true, mode: 'live_steer' });
+    },
+  );
+
+  test('a queued Coordinator steer restores its chief watch when the follow-up later resumes', async () => {
+    const s = bootServer({ authToken: 'owner-token-worker-queued-steer' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-queued-steer' });
+    const token = machineToken(s, machineId);
+    const sentEvents: Array<Record<string, unknown>> = [];
+    let release = s.machineHub.subscribeMachine(s.team.id, machineId, (ev) => {
+      sentEvents.push(ev as unknown as Record<string, unknown>);
+    });
+
+    const task = await dispatchTask(s, machineId, 'Queued steer watch');
+    await appendRecords(s, token, task.workerSessionId, [
+      { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'TURN_1_DONE' } },
+    ]);
+    expect((await setStatus(s, token, task.workerSessionId, 'completed')).status).toBe(200);
+    expect(
+      s.db
+        .select()
+        .from(chief)
+        .all()
+        .flatMap((row) => row.watches)
+        .some((watch) => watch.todoId === task.id),
+    ).toBe(false);
+
+    release();
+    const steered = (await testCoordinatorMcpTool(s, 'steer_task', {
+      threadId: THREAD_ID,
+      sessionId: 'coord-session-worker-todo-sync',
+    }).invoke({
+      sessionId: task.workerSessionId,
+      text: 'Run one more verification pass.',
+      clientMessageId: 'queued-steer-watch',
+    })) as { ok: boolean; mode: string };
+    expect(steered).toMatchObject({ ok: true, mode: 'followup_queued' });
+
+    release = s.machineHub.subscribeMachine(s.team.id, machineId, (ev) => {
+      sentEvents.push(ev as unknown as Record<string, unknown>);
+    });
+    disposables.push(release);
+    await drainOarSessionFollowups(oarWorkerDispatchOf(s.ctx), task.workerSessionId);
+
+    expect(
+      sentEvents.some(
+        (event) =>
+          event.type === 'oar.worker' &&
+          event.runEpoch === 2 &&
+          event.clientMessageId === 'queued-steer-watch',
+      ),
+    ).toBe(true);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+      'building',
+    );
+    expect(
+      s.db
+        .select()
+        .from(chief)
+        .all()
+        .flatMap((row) => row.watches)
+        .some((watch) => watch.todoId === task.id && watch.threadId === THREAD_ID),
+    ).toBe(true);
   });
 
   test('follow-up turn completion on a done todo reopens to building and wakes the Coordinator again (f2 J2)', async () => {

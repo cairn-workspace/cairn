@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
@@ -261,6 +263,24 @@ async function seedShipInEpoch2(
 
 async function parkShipEpochAsRateLimited(srv: TestServer, sessionId: string) {
   await oarStreamStoreOf(srv.ctx).updateSessionStatus({ sessionId, status: 'rate_limited' });
+}
+
+async function postWorkerStatus(
+  srv: TestServer,
+  rawToken: string,
+  sessionId: string,
+  runEpoch: number,
+  status: string,
+) {
+  const res = await srv.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: ['Bea', 'rer ', rawToken].join(''),
+    },
+    body: JSON.stringify({ sessionId, runEpoch, status }),
+  });
+  expect(res.status).toBe(200);
 }
 
 function expectShipLedgerAtEpoch(srv: TestServer, shipId: string, targetEpoch: number) {
@@ -937,7 +957,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
 
   it('build steer on a rate-limited ship epoch resumes the ship first and queues the steer behind it', async () => {
     const srv = bootServer();
-    const { machineId, sent, unsubscribe } = seedMachine(srv, 'mach_ship_build_steer');
+    const { machineId, rawToken, sent, unsubscribe } = seedMachine(srv, 'mach_ship_build_steer');
     const sessionId = 'sess_ship_build_steer01';
     try {
       const shipId = await seedShipInEpoch2(srv, {
@@ -946,6 +966,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         projectId: 'proj_ship_build_steer',
         todoId: 'todo_ship_build_steer',
       });
+      await postWorkerStatus(srv, rawToken, sessionId, 2, 'active');
       await parkShipEpochAsRateLimited(srv, sessionId);
 
       const result = await sendBuildSteer(
@@ -980,7 +1001,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
 
   it('rolls back the replacement epoch when the initial follow-up ledger commit fails', async () => {
     const srv = bootServer();
-    const { machineId, unsubscribe } = seedMachine(srv, 'mach_followup_atomic');
+    const { machineId, sent, unsubscribe } = seedMachine(srv, 'mach_followup_atomic');
     const sessionId = 'sess_followup_atomic_01';
     try {
       await seedFinishedRepoTask(srv, {
@@ -1011,9 +1032,50 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         .where(eq(oarSessionFollowup.clientMessageId, 'atomic-followup'))
         .get();
       expect(followup).toMatchObject({ state: 'queued_offline', targetEpoch: null });
+      expect(workerFrameAtEpoch(sent, sessionId, 2)).toBeUndefined();
       expect(oarStreamStoreOf(srv.ctx).readSessionMetadata(sessionId)?.prompt).toBe(
         'Fix board column count after drag',
       );
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('does not recreate missing metadata when the replacement epoch ledger commit fails', async () => {
+    const srv = bootServer();
+    const { machineId, sent, unsubscribe } = seedMachine(srv, 'mach_metadata_atomic');
+    const sessionId = 'sess_metadata_atomic_01';
+    try {
+      await seedFinishedRepoTask(srv, {
+        projectId: 'proj_metadata_atomic',
+        todoId: 'todo_metadata_atomic',
+        sessionId,
+        machineId,
+      });
+      const metadataPath = join(srv.homeDir, 'streams', `${sessionId}.meta.json`);
+      rmSync(metadataPath);
+      installFollowupResumeFault(srv);
+
+      await expect(
+        relayOarWorkerInput(
+          oarWorkerDispatchOf(srv.ctx),
+          sessionId,
+          {
+            text: 'Continue after the injected metadata ledger failure.',
+            clientMessageId: 'atomic-followup-no-metadata',
+          },
+          { origin: 'user' },
+        ),
+      ).rejects.toThrow('injected_followup_resume_failure');
+
+      const row = srv.db.select().from(session).where(eq(session.id, sessionId)).get();
+      expect(row).toMatchObject({ status: 'completed', runEpoch: 1 });
+      expect(workerFrameAtEpoch(sent, sessionId, 2)).toBeUndefined();
+      const metadata = oarStreamStoreOf(srv.ctx).readSessionMetadata(sessionId);
+      expect(metadata?.ownerInputs?.at(-1)?.text).toBe(
+        'Continue after the injected metadata ledger failure.',
+      );
+      expect(metadata?.prompt).toBeUndefined();
     } finally {
       unsubscribe();
     }
@@ -1068,7 +1130,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
 
   it('Coordinator steer on a rate-limited ship epoch resumes the ship first and reports the steer as waiting', async () => {
     const srv = bootServer();
-    const { machineId, sent, unsubscribe } = seedMachine(srv, 'mach_ship_coord_steer');
+    const { machineId, rawToken, sent, unsubscribe } = seedMachine(srv, 'mach_ship_coord_steer');
     const sessionId = 'sess_ship_coord_steer01';
     try {
       const shipId = await seedShipInEpoch2(srv, {
@@ -1077,6 +1139,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         projectId: 'proj_ship_coord_steer',
         todoId: 'todo_ship_coord_steer',
       });
+      await postWorkerStatus(srv, rawToken, sessionId, 2, 'active');
       await parkShipEpochAsRateLimited(srv, sessionId);
       const steerTask = testCoordinatorMcpTool(srv, 'steer_task');
 
@@ -1101,6 +1164,39 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         targetEpoch: null,
         text: 'Before merging, inspect the integration branch.',
       });
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('does not send the quota replacement epoch when the ship ledger commit fails', async () => {
+    const srv = bootServer();
+    const { machineId, sent, unsubscribe } = seedMachine(srv, 'mach_ship_quota_atomic');
+    const sessionId = 'sess_ship_quota_atomic01';
+    try {
+      const shipId = await seedShipInEpoch2(srv, {
+        machineId,
+        sessionId,
+        projectId: 'proj_ship_quota_atomic',
+        todoId: 'todo_ship_quota_atomic',
+      });
+      await parkShipEpochAsRateLimited(srv, sessionId);
+      installFollowupResumeFault(srv);
+
+      expect(() =>
+        redispatchQuotaParkedWorker(oarWorkerDispatchOf(srv.ctx), {
+          sessionId,
+          prompt: 'The quota wait is over. Resume the work you paused.',
+          clientMessageId: 'quota-resume-atomic',
+        }),
+      ).toThrow('injected_followup_resume_failure');
+
+      expect(workerFrameAtEpoch(sent, sessionId, 3)).toBeUndefined();
+      expect(srv.db.select().from(session).where(eq(session.id, sessionId)).get()).toMatchObject({
+        status: 'rate_limited',
+        runEpoch: 2,
+      });
+      expectShipLedgerAtEpoch(srv, shipId, 2);
     } finally {
       unsubscribe();
     }
@@ -1187,6 +1283,54 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
     }
   });
 
+  it('does not send the handoff replacement epoch when the ship ledger commit fails', async () => {
+    const srv = bootServer();
+    const { machineId, sent, unsubscribe } = seedMachine(srv, 'mach_ship_handoff_atomic');
+    const sessionId = 'sess_ship_handoff_atomic';
+    try {
+      srv.db
+        .update(machine)
+        .set({
+          capabilities: {
+            mcpServers: [],
+            skills: [],
+            runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+          },
+        })
+        .where(eq(machine.id, machineId))
+        .run();
+      const shipId = await seedShipInEpoch2(srv, {
+        machineId,
+        sessionId,
+        projectId: 'proj_ship_handoff_atomic',
+        todoId: 'todo_ship_handoff_atomic',
+      });
+      await parkShipEpochAsRateLimited(srv, sessionId);
+      installFollowupResumeFault(srv);
+
+      const dispatchDeps = oarWorkerDispatchOf(srv.ctx);
+      await expect(
+        handoffOarSession(
+          {
+            ...dispatchDeps,
+            hub: srv.ctx.hub,
+            user: srv.ctx.user,
+          },
+          { sessionId },
+        ),
+      ).rejects.toThrow('injected_followup_resume_failure');
+
+      expect(workerFrameAtEpoch(sent, sessionId, 3)).toBeUndefined();
+      expect(srv.db.select().from(session).where(eq(session.id, sessionId)).get()).toMatchObject({
+        status: 'rate_limited',
+        runEpoch: 2,
+      });
+      expectShipLedgerAtEpoch(srv, shipId, 2);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it('manual account movement keeps ship prompt, client id, and ship metadata on the replacement epoch', async () => {
     const srv = bootServer();
     const { machineId, sent, unsubscribe } = seedMachine(srv, 'mach_ship_manual_move');
@@ -1234,7 +1378,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
     }
   });
 
-  it('manual account movement restores metadata and the ledger when the replacement epoch cannot be sent', async () => {
+  it('manual account movement keeps a dropped replacement epoch recoverable after the durable commit', async () => {
     const srv = bootServer();
     const seeded = seedMachine(srv, 'mach_ship_manual_fail');
     const { machineId } = seeded;
@@ -1283,9 +1427,26 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         vendor: 'opencode',
         sessionIds: [sessionId],
       });
-      expect(moved).toEqual({ ok: true, moved: [], skipped: [sessionId] });
-      expect(store.readSessionMetadata(sessionId)).toEqual(beforeMeta);
-      expectShipLedgerAtEpoch(srv, shipId, 2);
+      expect(moved).toEqual({ ok: true, moved: [sessionId], skipped: [] });
+      expect(srv.db.select().from(session).where(eq(session.id, sessionId)).get()).toMatchObject({
+        status: 'opening',
+        runEpoch: 3,
+      });
+      expectShipLedgerAtEpoch(srv, shipId, 3);
+      expect(store.readSessionMetadata(sessionId)).toMatchObject({
+        prompt: beforeMeta?.prompt,
+        accountId: 'acct-2',
+      });
+
+      unsubscribe();
+      const recovered: unknown[] = [];
+      unsubscribe = srv.ctx.machineHub.subscribeMachine(srv.team.id, machineId, (payload) => {
+        recovered.push(payload);
+      });
+      await postMachinePresence(srv, seeded.rawToken, []);
+      const recovery = workerFrameAtEpoch(recovered, sessionId, 3);
+      expect(recovery?.clientMessageId).toBe(`ship-${shipId}`);
+      expect(recovery?.ship?.shipId).toBe(shipId);
     } finally {
       unsubscribe();
     }

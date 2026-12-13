@@ -6,6 +6,7 @@ import { openMemoryDb } from '../src/db/client.js';
 import {
   coordinatorInput as coordinatorInputTable,
   machine as machineTable,
+  oarSessionFollowup,
   project as projectTable,
   session as sessionTable,
   todo as todoTable,
@@ -346,6 +347,72 @@ describe('oar follow-up resume lifecycle', () => {
         (record) =>
           record.kind === 'user' &&
           (record.payload as { clientMessageId?: string })?.clientMessageId === 'cm-retry-echo',
+      );
+    expect(bubbles).toHaveLength(1);
+  });
+
+  test('rejected live input waits for the terminal status, then resumes once through the follow-up ledger', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = 'm-rejected-input';
+    const token = registerMachine(s, machineId);
+    const { events } = connectMachine(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    seedProjectTodo(s, sessionId, machineId, 'rejected-input');
+    await setStatus(s, sessionId, token, 'active', 1);
+
+    const res = await postFollowup(s, sessionId, 'retry the rejected input', 'cm-rejected-input');
+    expect(res.status).toBe(200);
+    expect(
+      events.some(
+        (e) =>
+          e.type === 'oar.worker.input' &&
+          e.runEpoch === 1 &&
+          e.clientMessageId === 'cm-rejected-input',
+      ),
+    ).toBe(true);
+
+    await appendRecords(s, sessionId, token, 1, [
+      {
+        oarSeq: 0,
+        at: Date.now(),
+        kind: 'lifecycle',
+        payload: {
+          event: 'input_delivery',
+          clientMessageId: 'cm-rejected-input',
+          outcome: 'rejected',
+          code: 'busy',
+        },
+      },
+    ]);
+
+    const duringTurn = s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get();
+    expect(duringTurn).toMatchObject({ status: 'active', runEpoch: 1 });
+    expect(events.some((e) => e.type === 'oar.worker' && e.runEpoch === 2)).toBe(false);
+    expect(events.some((e) => e.type === 'oar.worker.input' && e.runEpoch === 2)).toBe(false);
+    expect(events.filter((e) => e.type === 'oar.worker.input' && e.runEpoch === 1)).toHaveLength(1);
+    expect(
+      s.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, 'cm-rejected-input'))
+        .get(),
+    ).toMatchObject({ state: 'queued_offline', targetEpoch: 1 });
+
+    await setStatus(s, sessionId, token, 'completed', 1);
+
+    const starts = events.filter((e) => e.type === 'oar.worker' && e.runEpoch === 2);
+    expect(starts).toHaveLength(1);
+    expect(starts[0]).toMatchObject({
+      prompt: 'retry the rejected input',
+      clientMessageId: 'cm-rejected-input',
+    });
+    expect(events.some((e) => e.type === 'oar.worker.input' && e.runEpoch === 2)).toBe(false);
+    const bubbles = oarStreamStoreOf(s.ctx)
+      .readAll(sessionId)
+      .filter(
+        (record) =>
+          record.kind === 'user' &&
+          (record.payload as { clientMessageId?: string })?.clientMessageId === 'cm-rejected-input',
       );
     expect(bubbles).toHaveLength(1);
   });

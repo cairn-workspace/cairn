@@ -44,6 +44,7 @@ import {
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { attachmentIdsInUserText, normalizeAttachmentIdRef } from './attachment-authorization.js';
+import { restoreChiefWatchForWorkerSession } from './chief/wakes.js';
 import { coalesceClientMessage } from './client-message.js';
 import { harnessRuntimeForTeamProvider, missingCapabilityItems } from './dispatch-eligibility.js';
 import { projectRepoRef, readLocalCheckoutOriginUrl } from './git.js';
@@ -998,7 +999,7 @@ export function resolveOarWorkerPlacement(
   return { kind: 'scratch' };
 }
 
-export function buildOarWorkerEvent(
+export function buildOarWorkerEventPlan(
   deps: Pick<
     OarWorkerDispatchDeps,
     'db' | 'store' | 'secretBox' | 'dataDir' | 'logger' | 'commitIdentity'
@@ -1015,7 +1016,7 @@ export function buildOarWorkerEvent(
     accountId?: string | undefined;
     ship?: OarWorkerShipSpec | undefined;
   },
-): MachineOarWorkerEvent {
+): { event: MachineOarWorkerEvent; recordMetadata: () => void } {
   const row = deps.db
     .select({ teamId: session.teamId })
     .from(session)
@@ -1085,18 +1086,45 @@ export function buildOarWorkerEvent(
     ...(deps.commitIdentity !== undefined ? { commitIdentity: deps.commitIdentity } : {}),
     ...(input.ship !== undefined ? { ship: input.ship } : {}),
   });
-  recordDispatchMetadata(deps, {
-    sessionId: input.sessionId,
-    prompt: input.prompt,
-    ...(workspace !== undefined ? { workspace } : {}),
-    projectId,
-    model: resolved.model,
-    accountId: resolved.accountId,
-    appendSystemPrompt,
-    memoryIds: promptContext.memoryIds,
-    memoriesOmitted: promptContext.memoriesOmitted,
-  });
-  return event;
+  return {
+    event,
+    recordMetadata: () => {
+      recordDispatchMetadata(deps, {
+        sessionId: input.sessionId,
+        prompt: input.prompt,
+        ...(workspace !== undefined ? { workspace } : {}),
+        projectId,
+        model: resolved.model,
+        accountId: resolved.accountId,
+        appendSystemPrompt,
+        memoryIds: promptContext.memoryIds,
+        memoriesOmitted: promptContext.memoriesOmitted,
+      });
+    },
+  };
+}
+
+export function buildOarWorkerEvent(
+  deps: Pick<
+    OarWorkerDispatchDeps,
+    'db' | 'store' | 'secretBox' | 'dataDir' | 'logger' | 'commitIdentity'
+  >,
+  input: {
+    sessionId: string;
+    runtime: MachineOarWorkerEvent['runtime'];
+    runEpoch: number;
+    clientMessageId: string;
+    prompt: string;
+    projectId: string | null;
+    workspaceOverride?: OarWorkerWorkspace | undefined;
+    model?: string | undefined;
+    accountId?: string | undefined;
+    ship?: OarWorkerShipSpec | undefined;
+  },
+): MachineOarWorkerEvent {
+  const plan = buildOarWorkerEventPlan(deps, input);
+  plan.recordMetadata();
+  return plan.event;
 }
 
 async function resolveLocalProjectDispatchTarget(
@@ -1470,9 +1498,8 @@ export function redispatchMeteredWorker(
   }
   const runner = workerDispatchRunner(deps, row.machineId ?? undefined);
   const runEpoch = row.runEpoch + 1;
-  const priorMetadata = deps.store.readSessionMetadata(row.id);
   const shipRestart = shipEpochRestartFor(deps, row.id, row.runEpoch);
-  const event = buildOarWorkerEvent(deps, {
+  const eventPlan = buildOarWorkerEventPlan(deps, {
     sessionId: row.id,
     runtime: plan.runtime,
     prompt: shipRestart?.prompt ?? plan.prompt,
@@ -1482,12 +1509,6 @@ export function redispatchMeteredWorker(
     model: plan.runtime === 'pi' ? `${plan.provider}/${plan.modelId}` : plan.modelId,
     ...(shipRestart !== undefined ? { ship: shipRestart.ship } : {}),
   });
-  if (!deps.machineHub.sendToMachine(runner.id, event)) {
-    // buildOarWorkerEvent already rewrote the sidecar to the metered model; a send that
-    // never left must not leave the parked session reading as if it had switched.
-    if (priorMetadata !== null) deps.store.writeSessionMetadata(row.id, priorMetadata);
-    throw new HttpError(409, 'Runner is offline.');
-  }
   deps.db.transaction(
     () => {
       deps.db
@@ -1507,6 +1528,8 @@ export function redispatchMeteredWorker(
     },
     { behavior: 'immediate' },
   );
+  eventPlan.recordMetadata();
+  deps.machineHub.sendToMachine(runner.id, eventPlan.event);
   return { runEpoch };
 }
 
@@ -1753,85 +1776,85 @@ export function reconcileOarWorkerPresence(
     // active/parked_offline lost by runner: re-dispatch at epoch+1, or interrupt on second loss.
     if (row.status === 'active' || row.status === 'parked_offline') {
       const hadEpochRecords = epochHasRecords(deps.store, row.id, row.runEpoch);
-      const priorMetadata = deps.store.readSessionMetadata(row.id);
-      try {
-        deps.db.transaction(
-          () => {
-            const unexecutedResuming: FollowupRow[] = [];
-            for (const f of pendingFollowups) {
-              if (f.state === 'resuming') {
-                if (hadEpochRecords) {
-                  updateFollowup(deps.db, f.id, { state: 'delivered', userRecordEmitted: 1 });
-                } else {
-                  unexecutedResuming.push(f);
-                }
-              } else if (f.state === 'relayed') {
-                updateFollowup(deps.db, f.id, { state: 'queued_offline', targetEpoch: null });
+      const restartPlans: Array<{ event: MachineOarWorkerEvent; recordMetadata: () => void }> = [];
+      deps.db.transaction(
+        () => {
+          const unexecutedResuming: FollowupRow[] = [];
+          for (const f of pendingFollowups) {
+            if (f.state === 'resuming') {
+              if (hadEpochRecords) {
+                updateFollowup(deps.db, f.id, { state: 'delivered', userRecordEmitted: 1 });
+              } else {
+                unexecutedResuming.push(f);
               }
+            } else if (f.state === 'relayed') {
+              updateFollowup(deps.db, f.id, { state: 'queued_offline', targetEpoch: null });
             }
-            const decision = noteLossAndMaybeInterrupt(deps.db, row, now);
-            const meta = deps.store.readSessionMetadata(row.id);
-            if (
-              decision === 'interrupted' ||
-              meta === null ||
-              typeof meta.prompt !== 'string' ||
-              meta.prompt.trim() === ''
-            ) {
-              if (decision !== 'interrupted') {
-                deps.db
-                  .update(session)
-                  .set({ status: 'interrupted', closedAt: row.closedAt ?? now, updatedAt: now })
-                  .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
-                  .run();
-              }
-              for (const f of unexecutedResuming) {
-                updateFollowup(deps.db, f.id, { state: 'queued_offline', targetEpoch: null });
-              }
-              return;
+          }
+          const decision = noteLossAndMaybeInterrupt(deps.db, row, now);
+          const meta = deps.store.readSessionMetadata(row.id);
+          if (
+            decision === 'interrupted' ||
+            meta === null ||
+            typeof meta.prompt !== 'string' ||
+            meta.prompt.trim() === ''
+          ) {
+            if (decision !== 'interrupted') {
+              deps.db
+                .update(session)
+                .set({ status: 'interrupted', closedAt: row.closedAt ?? now, updatedAt: now })
+                .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
+                .run();
             }
-            const nextEpoch = row.runEpoch + 1;
-            const claimed = deps.db
-              .update(session)
-              .set({
-                status: 'opening',
-                runEpoch: nextEpoch,
-                machineId,
-                updatedAt: now,
-                closedAt: null,
-              })
-              .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
-              .run();
-            if (claimed.changes !== 1) return;
-            const pendingShip = meta.pendingShip ?? null;
-            const shipFollowup =
-              pendingShip === null
-                ? undefined
-                : followupByClientMessage(deps.db, row.id, `ship-${pendingShip.shipId}`);
-            const shipOwnsLostEpoch =
-              shipFollowup !== undefined &&
-              shipFollowup.targetEpoch === row.runEpoch &&
-              (shipFollowup.state === 'resuming' || shipFollowup.state === 'delivered')
-                ? shipFollowup
-                : undefined;
-            const restartFollowup = unexecutedResuming[0] ?? shipOwnsLostEpoch;
             for (const f of unexecutedResuming) {
-              updateFollowup(deps.db, f.id, { state: 'resuming', targetEpoch: nextEpoch });
+              updateFollowup(deps.db, f.id, { state: 'queued_offline', targetEpoch: null });
             }
-            if (
-              shipOwnsLostEpoch !== undefined &&
-              !unexecutedResuming.some((f) => f.id === shipOwnsLostEpoch.id)
-            ) {
-              updateFollowup(deps.db, shipOwnsLostEpoch.id, {
-                state: 'resuming',
-                targetEpoch: nextEpoch,
-              });
-            }
-            const restartClientMessageId =
-              restartFollowup?.clientMessageId ??
-              row.dispatchClientMessageId ??
-              `${row.id}:redispatch:${nextEpoch}`;
-            const pendingShipSpec = shipSpecForClientMessage(meta, restartClientMessageId);
-            const event = buildOarWorkerEvent(deps, {
+            return;
+          }
+          const nextEpoch = row.runEpoch + 1;
+          const claimed = deps.db
+            .update(session)
+            .set({
+              status: 'opening',
+              runEpoch: nextEpoch,
+              machineId,
+              updatedAt: now,
+              closedAt: null,
+            })
+            .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
+            .run();
+          if (claimed.changes !== 1) return;
+          const pendingShip = meta.pendingShip ?? null;
+          const shipFollowup =
+            pendingShip === null
+              ? undefined
+              : followupByClientMessage(deps.db, row.id, `ship-${pendingShip.shipId}`);
+          const shipOwnsLostEpoch =
+            shipFollowup !== undefined &&
+            shipFollowup.targetEpoch === row.runEpoch &&
+            (shipFollowup.state === 'resuming' || shipFollowup.state === 'delivered')
+              ? shipFollowup
+              : undefined;
+          const restartFollowup = unexecutedResuming[0] ?? shipOwnsLostEpoch;
+          for (const f of unexecutedResuming) {
+            updateFollowup(deps.db, f.id, { state: 'resuming', targetEpoch: nextEpoch });
+          }
+          if (
+            shipOwnsLostEpoch !== undefined &&
+            !unexecutedResuming.some((f) => f.id === shipOwnsLostEpoch.id)
+          ) {
+            updateFollowup(deps.db, shipOwnsLostEpoch.id, {
+              state: 'resuming',
+              targetEpoch: nextEpoch,
+            });
+          }
+          const restartClientMessageId =
+            restartFollowup?.clientMessageId ??
+            row.dispatchClientMessageId ??
+            `${row.id}:redispatch:${nextEpoch}`;
+          const pendingShipSpec = shipSpecForClientMessage(meta, restartClientMessageId);
+          restartPlans.push(
+            buildOarWorkerEventPlan(deps, {
               sessionId: row.id,
               runtime: row.runtime,
               runEpoch: nextEpoch,
@@ -1841,19 +1864,17 @@ export function reconcileOarWorkerPresence(
               ...(meta.model !== undefined ? { model: meta.model } : {}),
               ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
               ...(pendingShipSpec !== undefined ? { ship: pendingShipSpec } : {}),
-            });
-            if (
-              deps.machineHub.isConnected(machineId) &&
-              !deps.machineHub.sendToMachine(machineId, event)
-            ) {
-              throw MACHINE_SEND_FAILED;
-            }
-          },
-          { behavior: 'immediate' },
-        );
-      } catch (error) {
-        if (priorMetadata !== null) deps.store.writeSessionMetadata(row.id, priorMetadata);
-        if (error !== MACHINE_SEND_FAILED) throw error;
+            }),
+          );
+        },
+        { behavior: 'immediate' },
+      );
+      const restartPlan = restartPlans[0];
+      if (restartPlan !== undefined) {
+        restartPlan.recordMetadata();
+        if (deps.machineHub.isConnected(machineId)) {
+          deps.machineHub.sendToMachine(machineId, restartPlan.event);
+        }
       }
     }
   }
@@ -1893,7 +1914,7 @@ export function redispatchQuotaParkedWorker(
     .get();
   const projectId = priorMetadata?.projectId ?? linkedTodo?.projectId ?? null;
   const shipRestart = shipEpochRestartFor(deps, row.id, row.runEpoch);
-  const event = buildOarWorkerEvent(deps, {
+  const eventPlan = buildOarWorkerEventPlan(deps, {
     sessionId: row.id,
     runtime: row.runtime,
     prompt: shipRestart?.prompt ?? input.prompt,
@@ -1904,10 +1925,6 @@ export function redispatchQuotaParkedWorker(
     ...(typeof priorMetadata?.accountId === 'string' ? { accountId: priorMetadata.accountId } : {}),
     ...(shipRestart !== undefined ? { ship: shipRestart.ship } : {}),
   });
-  if (!deps.machineHub.sendToMachine(row.machineId, event)) {
-    if (priorMetadata !== null) deps.store.writeSessionMetadata(row.id, priorMetadata);
-    return null;
-  }
   deps.db.transaction(
     () => {
       deps.db
@@ -1924,6 +1941,8 @@ export function redispatchQuotaParkedWorker(
     },
     { behavior: 'immediate' },
   );
+  eventPlan.recordMetadata();
+  deps.machineHub.sendToMachine(row.machineId, eventPlan.event);
   return { runEpoch };
 }
 
@@ -1962,7 +1981,7 @@ export function redispatchCompletedWorkerWithPrompt(
     : null;
   const model =
     resolved?.model ?? (typeof priorMetadata?.model === 'string' ? priorMetadata.model : undefined);
-  const event = buildOarWorkerEvent(deps, {
+  const eventPlan = buildOarWorkerEventPlan(deps, {
     sessionId: row.id,
     runtime: row.runtime,
     prompt: input.prompt,
@@ -1972,10 +1991,6 @@ export function redispatchCompletedWorkerWithPrompt(
     ...(model !== undefined ? { model } : {}),
     ...(typeof priorMetadata?.accountId === 'string' ? { accountId: priorMetadata.accountId } : {}),
   });
-  if (!deps.machineHub.sendToMachine(runner.id, event)) {
-    if (priorMetadata !== null) deps.store.writeSessionMetadata(row.id, priorMetadata);
-    throw new HttpError(409, 'Runner is offline.');
-  }
   deps.db
     .update(session)
     .set({
@@ -1988,6 +2003,8 @@ export function redispatchCompletedWorkerWithPrompt(
     })
     .where(and(eq(session.id, row.id), eq(session.status, 'completed')))
     .run();
+  eventPlan.recordMetadata();
+  deps.machineHub.sendToMachine(runner.id, eventPlan.event);
   return { runEpoch };
 }
 
@@ -2069,62 +2086,6 @@ export function listUnconfirmedOarWorkerInputsForMachine(
   return out;
 }
 
-export function listConfirmedRejectedOarWorkerInputsForMachine(
-  machineId: string,
-): PendingOarInput[] {
-  const out: PendingOarInput[] = [];
-  for (const item of pendingOarInputs.values()) {
-    if (item.machineId !== machineId) continue;
-    if (item.outcome === 'rejected') out.push(item);
-  }
-  return out;
-}
-
-export async function followUpRejectedOarWorkerInput(
-  deps: OarWorkerDispatchDeps,
-  pending: PendingOarInput,
-): Promise<void> {
-  const row = sessionRow(deps.db, pending.sessionId);
-  if (!row || row.teamId !== pending.teamId) return;
-  if (row.machineId === null) {
-    clearPendingOarWorkerInput(pending.sessionId, pending.runEpoch, pending.clientMessageId);
-    return;
-  }
-  if (row.runEpoch !== pending.runEpoch) {
-    // already moved; leave to resend logic
-    return;
-  }
-  const nextEpoch = row.runEpoch + 1;
-  const ts = nowMs();
-  deps.db
-    .update(session)
-    .set({ runEpoch: nextEpoch, status: 'active', updatedAt: ts, closedAt: null })
-    .where(eq(session.id, row.id))
-    .run();
-  await deps.store.updateSessionStatus({ sessionId: row.id, status: 'active' }).catch(() => {});
-  clearPendingOarWorkerInput(pending.sessionId, pending.runEpoch, pending.clientMessageId);
-  trackPendingOarWorkerInput({
-    sessionId: row.id,
-    teamId: row.teamId,
-    runEpoch: nextEpoch,
-    machineId: row.machineId,
-    clientMessageId: pending.clientMessageId,
-    text: pending.text,
-  });
-  if (deps.machineHub.isConnected(row.machineId)) {
-    try {
-      relayOarWorkerInputSync(
-        deps,
-        { ...row, runEpoch: nextEpoch, machineId: row.machineId, status: 'active', id: row.id },
-        pending.text,
-        pending.clientMessageId,
-      );
-    } catch {
-      // resent on hello/presence
-    }
-  }
-}
-
 export async function resendUnconfirmedOarWorkerInputsForMachine(
   deps: OarWorkerDispatchDeps,
   machineId: string,
@@ -2141,8 +2102,7 @@ export async function resendUnconfirmedOarWorkerInputsForMachine(
       continue;
     }
     if (SETTLED_OAR_INPUT_STATUSES.includes(row.status)) {
-      // Turn ended and input not confirmed: start follow-up at runEpoch + 1.
-      await followUpRejectedOarWorkerInput(deps, item);
+      clearPendingOarWorkerInput(item.sessionId, item.runEpoch, item.clientMessageId);
       continue;
     }
     // Re-send unconfirmed input of the current epoch.
@@ -2151,19 +2111,6 @@ export async function resendUnconfirmedOarWorkerInputsForMachine(
       relayOarWorkerInputSync(deps, row, item.text, item.clientMessageId);
     } catch {
       // next hello/presence will retry
-    }
-  }
-  // Also handle inputs confirmed as rejected but not yet followed up (e.g. missed route).
-  for (const item of listConfirmedRejectedOarWorkerInputsForMachine(machineId)) {
-    const row = sessionRow(deps.db, item.sessionId);
-    if (!row || row.machineId !== machineId) {
-      clearPendingOarWorkerInput(item.sessionId, item.runEpoch, item.clientMessageId);
-      continue;
-    }
-    if (row.runEpoch === item.runEpoch) {
-      await followUpRejectedOarWorkerInput(deps, item);
-    } else {
-      clearPendingOarWorkerInput(item.sessionId, item.runEpoch, item.clientMessageId);
     }
   }
 }
@@ -2190,14 +2137,17 @@ type FollowupRow = {
   updatedAt: number;
 };
 
-const LIVE_OAR_INPUT_STATUSES = new Set<string>([
+export const LIVE_OAR_INPUT_STATUSES = [
   'opening',
   'active',
   'warm_idle',
   'waiting_approval',
   'waiting_question',
   'needs_attention',
-]);
+] as const;
+export type LiveOarInputStatus = (typeof LIVE_OAR_INPUT_STATUSES)[number];
+
+const LIVE_OAR_INPUT_STATUS_SET = new Set<string>(LIVE_OAR_INPUT_STATUSES);
 
 const SETTLED_OAR_FOLLOWUP_STATUSES = new Set<string>([
   'completed',
@@ -2210,10 +2160,9 @@ const SETTLED_OAR_FOLLOWUP_STATUSES = new Set<string>([
 ]);
 
 const OFFLINE_FOLLOWUP_REASON = 'Runner is offline; queued to run as soon as it reconnects.';
-const MACHINE_SEND_FAILED = new Error('machine send failed');
 
-function isLiveOarInputStatus(status: string): boolean {
-  return LIVE_OAR_INPUT_STATUSES.has(status);
+export function isLiveOarInputStatus(status: string): status is LiveOarInputStatus {
+  return LIVE_OAR_INPUT_STATUS_SET.has(status);
 }
 
 function isSettledOarFollowupStatus(status: string): boolean {
@@ -2261,16 +2210,15 @@ export type OarShipEpochRestart = {
  * create `epoch+1`; the ship must remain the same durable follow-up instead of
  * becoming an anonymous continuation.
  */
-export function shipEpochRestartFor(
+function shipFollowupOwningEpoch(
   deps: Pick<OarWorkerDispatchDeps, 'db' | 'store'>,
   sessionId: string,
   runEpoch: number,
-): OarShipEpochRestart | undefined {
+): FollowupRow | undefined {
   const meta = deps.store.readSessionMetadata(sessionId);
   const pendingShip = meta?.pendingShip;
   if (pendingShip == null) return undefined;
-  const clientMessageId = `ship-${pendingShip.shipId}`;
-  const followup = followupByClientMessage(deps.db, sessionId, clientMessageId);
+  const followup = followupByClientMessage(deps.db, sessionId, `ship-${pendingShip.shipId}`);
   if (
     followup === undefined ||
     followup.targetEpoch !== runEpoch ||
@@ -2278,7 +2226,18 @@ export function shipEpochRestartFor(
   ) {
     return undefined;
   }
-  const ship = shipSpecForClientMessage(meta, clientMessageId);
+  return followup;
+}
+
+export function shipEpochRestartFor(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store'>,
+  sessionId: string,
+  runEpoch: number,
+): OarShipEpochRestart | undefined {
+  const followup = shipFollowupOwningEpoch(deps, sessionId, runEpoch);
+  if (followup === undefined) return undefined;
+  const clientMessageId = followup.clientMessageId;
+  const ship = shipSpecForClientMessage(deps.store.readSessionMetadata(sessionId), clientMessageId);
   if (ship === undefined) return undefined;
   return {
     followupId: followup.id,
@@ -2624,11 +2583,11 @@ async function reopenTodoForFollowup(
   }
 }
 
-function followupStartEvent(
+function followupStartEventPlan(
   deps: OarWorkerDispatchDeps,
   row: SessionRow,
   input: { runEpoch: number; followup: FollowupRow },
-): MachineOarWorkerEvent {
+): { event: MachineOarWorkerEvent; recordMetadata: () => void } {
   const priorMetadata = deps.store.readSessionMetadata(row.id);
   const linkedTodo = deps.db
     .select({ projectId: todo.projectId })
@@ -2636,7 +2595,7 @@ function followupStartEvent(
     .where(eq(todo.latestBuildId, row.id))
     .get();
   const pendingShip = shipSpecForClientMessage(priorMetadata, input.followup.clientMessageId);
-  return buildOarWorkerEvent(deps, {
+  return buildOarWorkerEventPlan(deps, {
     sessionId: row.id,
     runtime: row.runtime,
     runEpoch: input.runEpoch,
@@ -2690,60 +2649,52 @@ async function resumeSettledSessionWithFollowup(
   }
 
   const nextEpoch = fresh.runEpoch + 1;
-  const priorMetadata = deps.store.readSessionMetadata(fresh.id);
+  const plan = followupStartEventPlan(
+    deps,
+    { ...fresh, runEpoch: nextEpoch, status: 'opening' },
+    {
+      runEpoch: nextEpoch,
+      followup,
+    },
+  );
   let claimLost = false;
-  try {
-    deps.db.transaction(
-      () => {
-        const claimed = deps.db
-          .update(session)
-          .set({
-            status: 'opening',
-            runEpoch: nextEpoch,
-            closedAt: null,
-            updatedAt: nowMs(),
-            machineId: runner,
-          })
-          .where(
-            and(
-              eq(session.id, fresh.id),
-              eq(session.runEpoch, fresh.runEpoch),
-              eq(session.status, fresh.status),
-            ),
-          )
-          .run();
-        if (claimed.changes !== 1) {
-          claimLost = true;
-          return;
-        }
-        const event = followupStartEvent(
-          deps,
-          { ...fresh, runEpoch: nextEpoch, status: 'opening' },
-          {
-            runEpoch: nextEpoch,
-            followup,
-          },
-        );
-        if (!deps.machineHub.sendToMachine(runner, event)) throw MACHINE_SEND_FAILED;
-        updateFollowup(deps.db, followup.id, {
-          state: 'resuming',
-          targetEpoch: nextEpoch,
-          userRecordEmitted: 1,
-        });
-      },
-      { behavior: 'immediate' },
-    );
-  } catch (error) {
-    if (priorMetadata !== null) deps.store.writeSessionMetadata(fresh.id, priorMetadata);
-    if (error !== MACHINE_SEND_FAILED) throw error;
-    updateFollowup(deps.db, followup.id, {
-      state: 'queued_offline',
-      targetEpoch: null,
-      userRecordEmitted: 1,
-    });
-    return { ok: true, queued: true };
-  }
+  deps.db.transaction(
+    () => {
+      const claimed = deps.db
+        .update(session)
+        .set({
+          status: 'opening',
+          runEpoch: nextEpoch,
+          closedAt: null,
+          updatedAt: nowMs(),
+          machineId: runner,
+        })
+        .where(
+          and(
+            eq(session.id, fresh.id),
+            eq(session.runEpoch, fresh.runEpoch),
+            eq(session.status, fresh.status),
+          ),
+        )
+        .run();
+      if (claimed.changes !== 1) {
+        claimLost = true;
+        return;
+      }
+      updateFollowup(deps.db, followup.id, {
+        state: 'resuming',
+        targetEpoch: nextEpoch,
+        userRecordEmitted: 1,
+      });
+    },
+    { behavior: 'immediate' },
+  );
   if (claimLost) return { ok: true };
+  if (!isShipFollowup && options.reopenTodo !== false) {
+    restoreChiefWatchForWorkerSession(deps, { teamId: deps.teamId, sessionId: fresh.id });
+  }
+  plan.recordMetadata();
+  deps.machineHub.sendToMachine(runner, plan.event);
   return { ok: true };
 }
 
@@ -2822,7 +2773,10 @@ export async function drainOarSessionFollowups(
     if (isSettledOarFollowupStatus(row.status)) {
       // Only the first pending follow-up becomes the next epoch's prompt; the rest drain
       // once that epoch is live or settles so nothing is injected before the runner opened it.
-      await resumeSettledSessionWithFollowup(deps, row, followup, {
+      // A delivered ship still owns an interrupted epoch until the ship settles, so its
+      // restart stays ahead of newer steers even though `delivered` is not a pending state.
+      const interruptedShip = shipFollowupOwningEpoch(deps, row.id, row.runEpoch);
+      await resumeSettledSessionWithFollowup(deps, row, interruptedShip ?? followup, {
         reopenTodo: options.reopenTodo,
       });
       return;
@@ -2846,11 +2800,12 @@ export async function drainOarSessionFollowups(
           row.status === 'opening' &&
           !epochHasRecords(deps.store, row.id, row.runEpoch)
         ) {
-          const event = followupStartEvent(deps, row, {
+          const plan = followupStartEventPlan(deps, row, {
             runEpoch: row.runEpoch,
             followup,
           });
-          deps.machineHub.sendToMachine(machineId, event);
+          plan.recordMetadata();
+          deps.machineHub.sendToMachine(machineId, plan.event);
         }
         continue;
       }
@@ -2911,6 +2866,15 @@ export function noteOarFollowupUserEchoFromRecord(db: Db, record: StreamRecord):
   if (!row || row.userRecordEmitted === 1) return;
   if (row.targetEpoch !== null && row.targetEpoch !== record.runEpoch) return;
   updateFollowup(db, row.id, { userRecordEmitted: 1 });
+}
+
+export function markOarFollowupInputRejected(
+  db: Db,
+  input: { sessionId: string; clientMessageId: string; runEpoch: number },
+): void {
+  const row = getFollowup(db, input.sessionId, input.clientMessageId);
+  if (row?.state !== 'relayed' || row.targetEpoch !== input.runEpoch) return;
+  updateFollowup(db, row.id, { state: 'queued_offline' });
 }
 
 /**
@@ -3011,12 +2975,13 @@ export async function relayOarWorkerInput(
   const origin = opts?.origin ?? 'user';
   const row = sessionRow(deps.db, sessionId);
   if (!row || row.teamId !== deps.teamId) throw notFound(`OAR session ${sessionId}`);
-  if (row.machineId === null) throw new HttpError(409, 'OAR session has no runner.');
+  const machineId = row.machineId;
+  if (machineId === null) throw new HttpError(409, 'OAR session has no runner.');
 
   const clientMessageId = body.clientMessageId ?? `auto-${newRecordId()}`;
   const existing = getFollowup(deps.db, sessionId, clientMessageId);
   if (existing) {
-    const runnerOnline = deps.machineHub.isConnected(row.machineId);
+    const runnerOnline = deps.machineHub.isConnected(machineId);
     if (existing.state === 'delivered') return { ok: true };
     if (!runnerOnline) return { ok: true, queued: true };
     if (existing.state === 'queued_offline') {
@@ -3032,25 +2997,40 @@ export async function relayOarWorkerInput(
     await drainOarSessionFollowups(deps, sessionId);
     return { ok: true };
   }
-  if (origin === 'user') {
-    try {
-      grantWorkerAttachments(deps, sessionId, {
-        texts: [body.text],
-        attachmentIds: body.attachmentIds ?? [],
-        verify: true,
-      });
-      const existingMeta = deps.store.readSessionMetadata(sessionId);
-      const ownerInputs = [
-        ...(existingMeta?.ownerInputs ?? []),
-        { text: body.text, at: nowMs() },
-      ].slice(-100);
-      deps.store.writeSessionMetadata(sessionId, { ...(existingMeta ?? {}), ownerInputs });
-    } catch {
-      // best-effort metadata enrichment
+  const insertNewFollowup = (state: FollowupState, targetEpoch: number | null): FollowupRow => {
+    const followup = insertFollowup(deps.db, {
+      sessionId,
+      teamId: row.teamId,
+      machineId,
+      clientMessageId,
+      text: body.text,
+      state,
+      targetEpoch,
+      userRecordEmitted: false,
+    });
+    if (origin === 'user') {
+      try {
+        grantWorkerAttachments(deps, sessionId, {
+          texts: [body.text],
+          attachmentIds: body.attachmentIds ?? [],
+          verify: true,
+        });
+      } catch {}
+      try {
+        const existingMeta = deps.store.readSessionMetadata(sessionId);
+        const ownerInputs = [
+          ...(existingMeta?.ownerInputs ?? []),
+          { text: body.text, at: nowMs() },
+        ].slice(-100);
+        deps.store.writeSessionMetadata(sessionId, { ...(existingMeta ?? {}), ownerInputs });
+      } catch {
+        // best-effort metadata enrichment
+      }
     }
-  }
+    return followup;
+  };
 
-  if (!deps.machineHub.isConnected(row.machineId)) {
+  if (!deps.machineHub.isConnected(machineId)) {
     let effectiveRow = row;
     if (row.status === 'warm_idle') {
       effectiveRow = await deps.store.updateSessionStatus({
@@ -3058,88 +3038,34 @@ export async function relayOarWorkerInput(
         status: 'disposed',
       });
     }
-    const followup = insertFollowup(deps.db, {
-      sessionId,
-      teamId: effectiveRow.teamId,
-      machineId: row.machineId,
-      clientMessageId,
-      text: body.text,
-      state: 'queued_offline',
-      targetEpoch: null,
-      userRecordEmitted: false,
-    });
+    const followup = insertNewFollowup('queued_offline', null);
     return queueFollowupOffline(deps, effectiveRow, followup);
   }
 
   if (isStoppingOarStatus(row.status)) {
-    insertFollowup(deps.db, {
-      sessionId,
-      teamId: row.teamId,
-      machineId: row.machineId,
-      clientMessageId,
-      text: body.text,
-      state: 'queued_offline',
-      targetEpoch: null,
-      userRecordEmitted: false,
-    });
+    insertNewFollowup('queued_offline', null);
     return { ok: true, queued: true };
   }
 
   if (isSettledOarFollowupStatus(row.status)) {
-    insertFollowup(deps.db, {
-      sessionId,
-      teamId: row.teamId,
-      machineId: row.machineId,
-      clientMessageId,
-      text: body.text,
-      state: 'queued_offline',
-      targetEpoch: null,
-      userRecordEmitted: false,
-    });
+    insertNewFollowup('queued_offline', null);
     await drainOarSessionFollowups(deps, sessionId);
     return { ok: true };
   }
 
   if (!isLiveOarInputStatus(row.status)) {
     // Unknown status: queue rather than refuse, so the message is never lost.
-    const followup = insertFollowup(deps.db, {
-      sessionId,
-      teamId: row.teamId,
-      machineId: row.machineId,
-      clientMessageId,
-      text: body.text,
-      state: 'queued_offline',
-      targetEpoch: null,
-      userRecordEmitted: false,
-    });
+    const followup = insertNewFollowup('queued_offline', null);
     return queueFollowupOffline(deps, row, followup);
   }
 
   const shipFollowup = pendingShipForFollowup(deps, sessionId, clientMessageId);
   if (shipFollowup !== null) {
-    insertFollowup(deps.db, {
-      sessionId,
-      teamId: row.teamId,
-      machineId: row.machineId,
-      clientMessageId,
-      text: body.text,
-      state: 'queued_offline',
-      targetEpoch: null,
-      userRecordEmitted: false,
-    });
+    insertNewFollowup('queued_offline', null);
     if (row.status === 'warm_idle') disposeWarmIdleForShip(deps, row);
     return { ok: true, queued: true };
   }
 
-  const followup = insertFollowup(deps.db, {
-    sessionId,
-    teamId: row.teamId,
-    machineId: row.machineId,
-    clientMessageId,
-    text: body.text,
-    state: 'relayed',
-    targetEpoch: row.runEpoch,
-    userRecordEmitted: false,
-  });
+  const followup = insertNewFollowup('relayed', row.runEpoch);
   return relayFollowupToLiveSession(deps, row, followup);
 }

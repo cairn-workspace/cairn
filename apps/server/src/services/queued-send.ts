@@ -14,6 +14,8 @@ import { completeClientMessage, findClientMessage, removedFromQueue } from './cl
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import {
   buildOarWorkerEvent,
+  isLiveOarInputStatus,
+  LIVE_OAR_INPUT_STATUSES,
   type OarWorkerDispatchDeps,
   resolveWorkerRoute,
   runnersInProtocolWindow,
@@ -189,11 +191,11 @@ export async function replacingStrandedSend<T>(
   return send();
 }
 
-export const LIVE_OAR_SESSION_STATUSES = ['opening', 'active', 'warm_idle'] as const;
+export const LIVE_OAR_SESSION_STATUSES = LIVE_OAR_INPUT_STATUSES;
 export type LiveOarSessionStatus = (typeof LIVE_OAR_SESSION_STATUSES)[number];
 
 export function isLiveOarSessionStatus(status: string): status is LiveOarSessionStatus {
-  return (LIVE_OAR_SESSION_STATUSES as readonly string[]).includes(status);
+  return isLiveOarInputStatus(status);
 }
 
 export function workerSessionById(db: Db, sessionId: string) {

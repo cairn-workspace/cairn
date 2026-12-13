@@ -677,6 +677,44 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
     }
   });
 
+  test.each(['waiting_question', 'waiting_approval', 'needs_attention'] as const)(
+    'sendBuildSteer relays in place while the runner holds a live %s turn',
+    async (sessionStatus) => {
+      const s = bootServer();
+      const buildId = `build-steer-${sessionStatus}`;
+      const task = insertOarTask(s, {
+        buildId,
+        phase: 'building',
+        sessionStatus,
+      });
+      try {
+        const result = await sendBuildSteer(
+          s.svc,
+          buildId,
+          { content: `Steer the ${sessionStatus} turn`, clientMessageId: `steer-${sessionStatus}` },
+          { human: true },
+        );
+
+        expect(result).toMatchObject({ conversationId: buildId, delivered: 'steer' });
+        expect(task.events).toEqual([
+          {
+            type: 'oar.worker.input',
+            sessionId: buildId,
+            runEpoch: 1,
+            text: `Steer the ${sessionStatus} turn`,
+            clientMessageId: `steer-${sessionStatus}`,
+          },
+        ]);
+        expect(
+          s.db.select().from(todoTable).where(eq(todoTable.id, task.todoId)).get()?.phase,
+        ).toBe('building');
+      } finally {
+        task.release();
+        s.dispose();
+      }
+    },
+  );
+
   test('queueTaskMessage enqueues through the live OAR input relay instead of a retired queue stub', async () => {
     const s = bootServer();
     const buildId = 'build-queue-live';

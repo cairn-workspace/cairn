@@ -24,7 +24,7 @@ import { newRecordId, nowMs } from '../lib/ids.js';
 import { coordinatorThreadRow, ensureChief } from './chief-store.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import {
-  buildOarWorkerEvent,
+  buildOarWorkerEventPlan,
   markShipEpochRestarted,
   type OarWorkerDispatchDeps,
   shipEpochRestartFor,
@@ -803,7 +803,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
   const restartSessionOnNewAccount = async (
     targetRow: SessionRow,
     settledEpoch: number,
-  ): Promise<SessionRow | null> => {
+  ): Promise<SessionRow> => {
     const priorMeta = input.store.readSessionMetadata(targetRow.id);
     const priorRecords = input.store.readAll(targetRow.id);
     const projectId = sessionProjectId(ctx, targetRow, priorMeta);
@@ -820,7 +820,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       automatic: true,
     });
 
-    const workerEvent = buildOarWorkerEvent(input.dispatchDeps, {
+    const workerEventPlan = buildOarWorkerEventPlan(input.dispatchDeps, {
       sessionId: targetRow.id,
       runtime: targetRow.runtime,
       runEpoch: nextEpoch,
@@ -832,21 +832,6 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       accountId: nextAccount.id,
       ...(shipRestart !== undefined ? { ship: shipRestart.ship } : {}),
     });
-
-    // Preserve the original task goal prompt in session metadata while updating accountId.
-    if (priorMeta?.prompt !== undefined) {
-      const latestMeta = input.store.readSessionMetadata(targetRow.id) ?? {};
-      input.store.writeSessionMetadata(targetRow.id, {
-        ...latestMeta,
-        prompt: priorMeta.prompt,
-        accountId: nextAccount.id,
-      });
-    }
-
-    if (!ctx.machineHub.sendToMachine(machineRow.id, workerEvent)) {
-      if (priorMeta !== null) input.store.writeSessionMetadata(targetRow.id, priorMeta);
-      return null;
-    }
 
     const updatedAt = nowMs();
     ctx.db.transaction(
@@ -867,6 +852,19 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       },
       { behavior: 'immediate' },
     );
+    workerEventPlan.recordMetadata();
+
+    // Preserve the original task goal prompt in session metadata while updating accountId.
+    if (priorMeta?.prompt !== undefined) {
+      const latestMeta = input.store.readSessionMetadata(targetRow.id) ?? {};
+      input.store.writeSessionMetadata(targetRow.id, {
+        ...latestMeta,
+        prompt: priorMeta.prompt,
+        accountId: nextAccount.id,
+      });
+    }
+
+    ctx.machineHub.sendToMachine(machineRow.id, workerEventPlan.event);
     return (
       ctx.db.select().from(session).where(eq(session.id, targetRow.id)).get() ?? {
         ...targetRow,
@@ -879,10 +877,6 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
   };
 
   const restartedPrimary = await restartSessionOnNewAccount(currentRow, input.runEpoch);
-  if (restartedPrimary === null) {
-    return abortOrBlock('blocked', 'no-account');
-  }
-
   const movedSessionIds: string[] = [restartedPrimary.id];
 
   // Also restart-and-resume other settled (`warm_idle` / `rate_limited`) sessions on this runner+vendor+fromAccountId.
@@ -927,9 +921,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       } catch {}
     }
     const movedSibling = await restartSessionOnNewAccount(sibling, sibling.runEpoch);
-    if (movedSibling !== null) {
-      movedSessionIds.push(movedSibling.id);
-    }
+    movedSessionIds.push(movedSibling.id);
   }
 
   const fromLabel =

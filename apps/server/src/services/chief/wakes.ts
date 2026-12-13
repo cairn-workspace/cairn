@@ -20,6 +20,7 @@ import {
   message,
   project,
   schedule,
+  session,
   todo,
 } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
@@ -115,7 +116,7 @@ export function rewatchCreatingThread(deps: ChiefDeps, record: TodoRecord): void
 }
 
 function appendChiefWatch(
-  deps: ChiefDeps,
+  deps: { db: Db },
   chiefRow: ChiefRow,
   input: { todo: TodoRecord; projectName: string; threadId: string; reason?: string },
 ): void {
@@ -138,6 +139,50 @@ function appendChiefWatch(
     .set({ watches: [...chiefRow.watches, watch] })
     .where(eq(chief.id, chiefRow.id))
     .run();
+}
+
+export function restoreChiefWatchForWorkerSession(
+  deps: { db: Db },
+  input: { teamId: string; sessionId: string; threadId?: string | null | undefined },
+): void {
+  const linkedTodoRow = deps.db
+    .select({ id: todo.id, projectId: todo.projectId })
+    .from(todo)
+    .where(and(eq(todo.latestBuildId, input.sessionId), eq(todo.teamId, input.teamId)))
+    .get();
+  if (linkedTodoRow === undefined) return;
+  const record = getTodo(deps, linkedTodoRow.id);
+  if (record === null) return;
+  const sessionRow = deps.db
+    .select({ parentChiefThreadId: session.parentChiefThreadId })
+    .from(session)
+    .where(eq(session.id, input.sessionId))
+    .get();
+  const watchThreadId = input.threadId ?? sessionRow?.parentChiefThreadId ?? null;
+  if (watchThreadId === null) return;
+  const threadRow = getChiefThread(deps, watchThreadId);
+  if (
+    threadRow === undefined ||
+    threadRow.archivedAt !== null ||
+    threadRow.teamId !== input.teamId
+  ) {
+    return;
+  }
+  const chiefRow = deps.db.select().from(chief).where(eq(chief.id, threadRow.chiefId)).get();
+  if (chiefRow === undefined) return;
+  const projectName =
+    (record.projectId !== null
+      ? deps.db
+          .select({ name: project.name })
+          .from(project)
+          .where(eq(project.id, record.projectId))
+          .get()?.name
+      : undefined) ?? 'Research';
+  appendChiefWatch(deps, chiefRow, {
+    todo: record,
+    projectName,
+    threadId: watchThreadId,
+  });
 }
 
 export function removeChiefWatches(deps: ChiefDeps, teamId: string, todoIds: string[]): void {

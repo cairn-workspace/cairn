@@ -48,6 +48,7 @@ import { attachOarCoordinatorFile } from './agent-attachments.js';
 import { beginAgentBrowserActivity, pinAgentBrowserComputer } from './agent-browser-computer.js';
 import { executeAutomationsTool } from './automations-tool.js';
 import { stopOarWorker } from './build-stop.js';
+import { restoreChiefWatchForWorkerSession } from './chief/wakes.js';
 import { addChiefWatch } from './chief.js';
 import { announceQuestion } from './chief-questions.js';
 import { parseChiefTrigger, upsertChiefMessage } from './chief-store.js';
@@ -79,6 +80,7 @@ import { executeMemorySearchTool, executeMemoryWriteTool } from './memory-tools-
 import type { OarStreamStore } from './oar-stream-store.js';
 import {
   dispatchOarWorker,
+  isLiveOarInputStatus,
   type OarWorkerDispatchDeps,
   relayOarWorkerInput,
 } from './oar-worker-dispatch.js';
@@ -889,45 +891,9 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
   };
 
   const addChiefWatchForResumedTodo = (sessionRow: typeof session.$inferSelect): void => {
-    const linkedTodoRow = deps.db
-      .select({ id: todo.id, projectId: todo.projectId })
-      .from(todo)
-      .where(and(eq(todo.latestBuildId, sessionRow.id), eq(todo.teamId, deps.teamId)))
-      .get();
-    if (linkedTodoRow === undefined) return;
-    const resolvedUser = resolveCoordinatorUser(deps);
-    const reopened = getTodo({ db: deps.db, user: resolvedUser }, linkedTodoRow.id);
-    if (reopened === null) return;
-    const watchThreadId = deps.threadId ?? sessionRow.parentChiefThreadId ?? undefined;
-    if (!watchThreadId || !deps.hub) return;
-    const threadRow = deps.db
-      .select({ id: chiefThread.id })
-      .from(chiefThread)
-      .where(
-        and(
-          eq(chiefThread.id, watchThreadId),
-          eq(chiefThread.teamId, deps.teamId),
-          isNull(chiefThread.archivedAt),
-        ),
-      )
-      .get();
-    if (!threadRow) return;
-    const projName =
-      (reopened.projectId !== null
-        ? deps.db
-            .select({ name: project.name })
-            .from(project)
-            .where(eq(project.id, reopened.projectId))
-            .get()?.name
-        : undefined) ?? 'Research';
-    addChiefWatch(
-      { db: deps.db, hub: deps.hub, user: resolvedUser, convHub: deps.convHub },
-      {
-        teamId: deps.teamId,
-        todo: reopened,
-        projectName: projName,
-        threadId: watchThreadId,
-      },
+    restoreChiefWatchForWorkerSession(
+      { db: deps.db },
+      { teamId: deps.teamId, sessionId: sessionRow.id, threadId: deps.threadId },
     );
   };
 
@@ -1121,8 +1087,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           throw new HttpError(409, 'Worker is stopping');
         }
         const inputClientMessageId = clientMessageId ?? `steer-followup-${row.id}-${newRecordId()}`;
-        const liveBefore =
-          row.status === 'opening' || row.status === 'active' || row.status === 'warm_idle';
+        const liveBefore = isLiveOarInputStatus(row.status);
         await relayOarWorkerInput(
           dispatchDeps,
           targetSessionId,
