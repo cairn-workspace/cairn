@@ -480,6 +480,11 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 's133 (Amp Ship): resumes a finished project task session in its own worktree and branch with the project shipInstruction (or default rebase+push prompt) -> 202 {shipId} or 409 {reason}',
   },
   {
+    method: 'POST',
+    path: '/api/oar/sessions/{id}/auto-ship',
+    note: 's176: sets or clears per-task auto-ship when done (requested by owner in natural language)',
+  },
+  {
     method: 'GET',
     path: '/api/oauth/callback',
     query: ['code', 'state', 'error'],

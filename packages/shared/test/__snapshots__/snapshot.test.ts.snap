@@ -14236,6 +14236,11 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/oar/sessions/{id}/ship",
   },
   {
+    "method": "POST",
+    "note": "s176: sets or clears per-task auto-ship when done (requested by owner in natural language)",
+    "path": "/api/oar/sessions/{id}/auto-ship",
+  },
+  {
     "method": "GET",
     "note": "#231 [设计]：收码 → token 密封落 provider 行（02 §8）→ 302 回 providers 页",
     "path": "/api/oauth/callback",
