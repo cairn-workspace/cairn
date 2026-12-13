@@ -44,13 +44,10 @@ describe('s168-coverage-fuzz-sim (1)-(6)', () => {
           text: fc.string({ maxLength: 60 }),
         }),
         fc.record({
-          kind: fc.constant('tool_call' as const),
+          kind: fc.constant('tool' as const),
+          phase: fc.constantFrom('start' as const, 'end' as const),
           callId: fc.constantFrom('tc-1', 'tc-2', 'tc-3'),
           name: fc.constantFrom('bash', 'read', 'edit'),
-        }),
-        fc.record({
-          kind: fc.constant('tool_result' as const),
-          callId: fc.constantFrom('tc-1', 'tc-2', 'tc-3'),
         }),
         fc.record({
           kind: fc.constant('lifecycle' as const),
@@ -70,11 +67,9 @@ describe('s168-coverage-fuzz-sim (1)-(6)', () => {
           const payload =
             ev.kind === 'assistant'
               ? { text: ev.text }
-              : ev.kind === 'tool_call'
-                ? { callId: ev.callId, name: ev.name }
-                : ev.kind === 'tool_result'
-                  ? { callId: ev.callId, output: 'ok' }
-                  : { state: ev.state };
+              : ev.kind === 'tool'
+                ? { phase: ev.phase, callId: ev.callId, name: ev.name }
+                : { state: ev.state };
           const rec = {
             v: 1 as const,
             sessionId: 'sess-prop',
