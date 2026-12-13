@@ -11,15 +11,16 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const INTEGRATE = join(dirname(SCRIPT_PATH), 'integrate-slice.mjs');
-const DEFAULT_HEAVY_WRAPPER = '/home/xmon/cairn-handoff/overnight-2026-12-10/bin/heavy.sh';
+const DEFAULT_HEAVY_WRAPPER = join(dirname(SCRIPT_PATH), 'heavy.sh');
 const BASE_BRANCH = process.env.CAIRN_SHIP_BASE_BRANCH ?? 'integration/local';
-const EVIDENCE =
-  process.env.CAIRN_INTEGRATE_EVIDENCE ?? '/home/xmon/cairn-handoff/overnight-2026-12-10/evidence';
+const STATE_HOME = process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state');
+const EVIDENCE = process.env.CAIRN_INTEGRATE_EVIDENCE ?? join(STATE_HOME, 'cairn', 'gate-evidence');
 const INT_WT =
   process.env.CAIRN_INTEGRATE_WORKTREE ??
   '/home/xmon/Code/AgentProjects/cairn/.claude/worktrees/integration';

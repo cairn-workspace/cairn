@@ -257,3 +257,28 @@ test('ships a cairn/task-* worktree from a separate clone of integration/local a
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('s161b: ship gate defaults to in-repo heavy.sh and durable XDG state evidence with zero cairn-handoff refs', async () => {
+  const heavyPath = join(OPS_DIR, 'heavy.sh');
+  assert.equal(existsSync(heavyPath), true, 'scripts/ops/heavy.sh must exist');
+
+  const prevHeavy = process.env.CAIRN_HEAVY_WRAPPER;
+  try {
+    delete process.env.CAIRN_HEAVY_WRAPPER;
+    const { resolveHeavyCommand } = await import(`./ship-cairn-task.mjs?s161b=${Date.now()}`);
+    const resolved = resolveHeavyCommand();
+    assert.equal(resolved.cmd, heavyPath);
+  } finally {
+    if (prevHeavy === undefined) delete process.env.CAIRN_HEAVY_WRAPPER;
+    else process.env.CAIRN_HEAVY_WRAPPER = prevHeavy;
+  }
+
+  for (const rel of ['ship-cairn-task.mjs', 'integrate-slice.mjs', 'heavy.sh']) {
+    const content = readFileSync(join(OPS_DIR, rel), 'utf8');
+    assert.equal(
+      content.includes('cairn-handoff'),
+      false,
+      `scripts/ops/${rel} must not reference cairn-handoff`,
+    );
+  }
+});

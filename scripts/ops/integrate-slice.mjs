@@ -4,6 +4,7 @@
 // Usage: node scripts/ops/integrate-slice.mjs --slice <id> --branch <branch> [--base <ref>] [--dry-run]
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isCleanRebaseOf } from './rebase-equivalence.mjs';
@@ -11,10 +12,10 @@ import { isCleanRebaseOf } from './rebase-equivalence.mjs';
 const INT_WT =
   process.env.CAIRN_INTEGRATE_WORKTREE ??
   '/home/xmon/Code/AgentProjects/cairn/.claude/worktrees/integration';
+const STATE_HOME = process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state');
 const LOCK =
-  process.env.CAIRN_INTEGRATE_LOCK ?? '/home/xmon/.local/state/cairn-integration/integrate.lock';
-const EVIDENCE =
-  process.env.CAIRN_INTEGRATE_EVIDENCE ?? '/home/xmon/cairn-handoff/overnight-2026-12-10/evidence';
+  process.env.CAIRN_INTEGRATE_LOCK ?? join(STATE_HOME, 'cairn-integration', 'integrate.lock');
+const EVIDENCE = process.env.CAIRN_INTEGRATE_EVIDENCE ?? join(STATE_HOME, 'cairn', 'gate-evidence');
 const DEFAULT_BASE = process.env.CAIRN_SHIP_BASE_BRANCH ?? 'integration/local';
 
 const fail = (msg) => {

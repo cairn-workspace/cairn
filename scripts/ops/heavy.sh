@@ -1,0 +1,44 @@
+#!/bin/sh
+# Run a heavy command (slice-check, a test suite, a typecheck, a build, a Playwright run) in one of
+# HEAVY_SLOTS slots (default: one per CPU core), and only while the host has HEAVY_MIN_FREE_MB
+# available (default 2000): tw-dev also serves production, and parallel lanes can exhaust RAM.
+# Usage: heavy.sh <command> [args...]   It waits for a free slot and free memory, then runs the
+# command holding the slot.
+# Optional spill: if CAIRN_MINI_RUN points to an executable remote runner helper and no local slot
+# frees within HEAVY_SPILL_AFTER seconds (default 30), a vitest, tsc/typecheck or biome command
+# run inside a Cairn worktree with no /home or /tmp path in its arguments spills there instead.
+# The command runs with a parent-death signal: when the shell that called heavy.sh exits, the
+# command gets TERM so a test run never outlives its caller.
+D=${CAIRN_HEAVY_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/cairn-integration}
+N=${HEAVY_SLOTS:-$(nproc)}
+MIN=${HEAVY_MIN_FREE_MB:-2000}
+SPILL_AFTER=${HEAVY_SPILL_AFTER:-30}
+MINI_RUN=${CAIRN_MINI_RUN:-}
+mkdir -p "$D"
+
+spillable() {
+  [ -n "$MINI_RUN" ] && [ -x "$MINI_RUN" ] || return 1
+  case "$PWD" in */.claude/worktrees/*) ;; *) return 1 ;; esac
+  case " $* " in *" /home/"*|*"=/home/"*|*" /tmp/"*|*"=/tmp/"*) return 1 ;; esac
+  case " $* " in *vitest*|*" tsc "*|*typecheck*|*biome*) return 0 ;; esac
+  return 1
+}
+
+waited=0
+while :; do
+  avail=$(awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
+  if [ "$avail" -ge "$MIN" ]; then
+    i=1
+    while [ "$i" -le "$N" ]; do
+      exec 9>"$D/heavy-$i.lock"
+      if flock -n 9; then exec setpriv --pdeathsig TERM -- "$@"; fi
+      i=$((i + 1))
+    done
+  fi
+  if [ "$waited" -ge "$SPILL_AFTER" ] && spillable "$@"; then
+    exec 9>&-
+    exec "$MINI_RUN" -- "$@"
+  fi
+  sleep 5
+  waited=$((waited + 5))
+done
