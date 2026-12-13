@@ -477,5 +477,9 @@ export async function main(argv: readonly string[], deps: MainDeps = {}): Promis
 }
 
 if (isEntryPoint(import.meta.url)) {
-  process.exitCode = await main(process.argv.slice(2));
+  const code = await main(process.argv.slice(2));
+  process.exitCode = code;
+  // Let the event loop drain naturally, but force-exit if a child/keepalive handle lingers
+  // after stdout and the results file have already been flushed.
+  setTimeout(() => process.exit(code), 2000).unref();
 }

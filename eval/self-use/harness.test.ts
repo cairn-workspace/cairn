@@ -391,6 +391,49 @@ describe('OpenCode Go provider support', () => {
       await tap.close();
     }
   });
+
+  it('subtracts OpenAI prompt_tokens_details.cached_tokens from prompt_tokens so cached tokens are not billed twice', async () => {
+    const sse = [
+      `data: ${JSON.stringify({
+        id: '1',
+        choices: [],
+        usage: {
+          prompt_tokens: 231_908,
+          completion_tokens: 2_719,
+          prompt_tokens_details: { cached_tokens: 231_040 },
+        },
+      })}`,
+      'data: [DONE]',
+    ].join('\n');
+    const upstream = (async () =>
+      new Response(sse, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      })) as typeof fetch;
+    const tap = await startProviderTap(OPENCODE_GO_BASE_URL, upstream);
+    try {
+      const res = await fetch(`${tap.baseUrl}/_task/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'deepseek-v4.1-flash' }),
+      });
+      expect(res.status).toBe(200);
+      await res.text();
+      const calls = await tap.calls();
+      expect(calls).toMatchObject([
+        {
+          model: 'deepseek-v4.1-flash',
+          origin: 'task',
+          inputTokens: 868,
+          outputTokens: 2_719,
+          cacheReadTokens: 231_040,
+          cacheWriteTokens: 0,
+        },
+      ]);
+    } finally {
+      await tap.close();
+    }
+  });
 });
 
 describe('a model id outside the two assigned ids is a product red', () => {

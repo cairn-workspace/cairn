@@ -217,7 +217,18 @@ function usageOf(body: string): Usage {
       promptDetails && typeof promptDetails.cached_tokens === 'number'
         ? (promptDetails.cached_tokens as number)
         : undefined;
-    set('input', n('input_tokens') ?? n('prompt_tokens'));
+    const anthropicInput = n('input_tokens');
+    const openaiPrompt = n('prompt_tokens');
+    // OpenAI chat/completions `prompt_tokens` includes `prompt_tokens_details.cached_tokens`,
+    // whereas Anthropic `input_tokens` excludes `cache_read_input_tokens`. Subtract cached
+    // tokens on the OpenAI path so `priceCalls` does not bill cached tokens twice.
+    const uncachedInput =
+      anthropicInput !== undefined
+        ? anthropicInput
+        : openaiPrompt !== undefined
+          ? Math.max(0, openaiPrompt - (cached ?? 0))
+          : undefined;
+    set('input', uncachedInput);
     set('output', n('output_tokens') ?? n('completion_tokens'));
     set('cacheRead', n('cache_read_input_tokens') ?? cached);
     set('cacheWrite', n('cache_creation_input_tokens'));
