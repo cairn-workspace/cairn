@@ -1,4 +1,5 @@
 export * from './adapter.js';
+export * from './fake-login-matrix.js';
 export * from './lifecycle.js';
 export * from './managed-install.js';
 export type {
