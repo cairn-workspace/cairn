@@ -250,6 +250,7 @@ test('preflight and push-queue stamp unowned commits with the same machine lane'
       ['scripts/type-escape-ratchet.mjs', ''],
       ['scripts/comment-source-gate.mjs', ''],
       ['scripts/file-lines-ratchet.mjs', ''],
+      ['scripts/unicode-text-matching-gate.mjs', ''],
     ]) {
       mkdirSync(dirname(join(work, file)), { recursive: true });
       writeFileSync(join(work, file), text);
