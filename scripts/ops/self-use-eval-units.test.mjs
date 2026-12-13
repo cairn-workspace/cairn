@@ -33,7 +33,7 @@ const git = (cwd, args) =>
 test('the daily scorecard unit is free: it loads no provider key and runs no model', () => {
   const service = unit('cairn-self-use-scorecard.service');
   assert.doesNotMatch(service, /EnvironmentFile|self-use-acceptance|eval:self-use|run\.ts/);
-  assert.match(service, /self-use-scorecard\.mjs/);
+  assert.match(service, /self-use-scorecard\.mjs --sync-issues/);
   assert.match(unit('cairn-self-use-scorecard.timer'), /OnCalendar=\*-\*-\* /);
 });
 
