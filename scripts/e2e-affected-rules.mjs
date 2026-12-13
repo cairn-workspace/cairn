@@ -39,7 +39,6 @@ const BOARD = [
   'start-task-echo',
   'thread-route-override',
   'route-override-capabilities',
-  'task-send-dead-turn',
   'card-corner-clipping',
   'usage-popover-icons',
   'no-layout-shift',
@@ -137,7 +136,6 @@ const DETAIL = [
   'start-task-echo',
   'thread-route-override',
   'route-override-capabilities',
-  'task-send-dead-turn',
   'card-corner-clipping',
   'usage-popover-icons',
   'no-layout-shift',
@@ -183,9 +181,7 @@ export const LIVE_SERVER = [
   'token-gate',
   'live-server-',
   'multi-tab-streams',
-  'agent-fallback-models',
   'frequent-model-',
-  'task-send-dead-turn',
 ];
 const OVERLAY = [
   'menu-keys',
@@ -209,7 +205,6 @@ const OVERLAY = [
   'storage-unavailable',
   'thread-route-override',
   'route-override-capabilities',
-  'task-send-dead-turn',
   'chief-composer-',
 ];
 const OVERLAYS = [

@@ -4,12 +4,15 @@ import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
+  DIR_RULES,
   dependencyImpact,
+  FILE_RULES,
   i18nImpact,
   isTestOnly,
   LIVE_SERVER,
   listSpecs,
   parseYamlDocuments,
+  SHARED_SURFACE_ONLY,
   selectSpecs,
   workspacePackages,
 } from './e2e-affected-select.mjs';
@@ -480,6 +483,105 @@ test('the committed e2e weights name existing specs with positive times', () => 
   for (const [spec, ms] of Object.entries(committed)) {
     assert.ok(Number.isInteger(ms) && ms > 0, spec);
   }
+});
+
+// Prefixes that already matched no spec when this ratchet was added (their specs were deleted).
+// Debt: remove entries as the rules are cleaned up; the test fails if an entry becomes live again
+// or is deleted from the rules without being dropped here, and on any new stale prefix.
+const KNOWN_STALE_SPEC_PREFIXES = [
+  'accent-typo',
+  'agent-settings-row-label',
+  'antigravity-',
+  'brand-',
+  'button-press',
+  'button-press-contrast',
+  'cds-composer',
+  'cds-density',
+  'cds-dialogs',
+  'cds-motion',
+  'cds-settings',
+  'cds-sidebar',
+  'cds-transcript',
+  'chief-home-header-width',
+  'chief-home-side-chat',
+  'chip-',
+  'composer-inline-mention',
+  'composer-paste',
+  'design-rules-',
+  'design-view',
+  'detail-archive',
+  'detail-composer-queue-stop',
+  'detail-queued-exit',
+  'devin-',
+  'diff-full-file',
+  'diff-word-highlight',
+  'elevation-',
+  'empty-review-closeout',
+  'escape-',
+  'file-viewer',
+  'footer-',
+  'hc-machine-and-harness',
+  'hc-terminal',
+  'info-card-report',
+  'live-agent-model-line',
+  'live-project-name',
+  'mention-',
+  'merge-',
+  'motion-quiet',
+  'notice-line-',
+  'paper-board-',
+  'persona-verify',
+  'plan-diff-full-file',
+  'pr-card',
+  'project-settings-delete',
+  'queued-action',
+  'reject-',
+  'remote-webrtc',
+  'rerun-',
+  'review-dialog-list',
+  'review-reject',
+  'route-override-capabilities',
+  'segmented-',
+  'send-stays-in-thread',
+  'skill-learning',
+  'spec-brief-',
+  'spec-flow',
+  'spinner-',
+  'start-task-echo',
+  'task-panel',
+  'team-attribution-',
+  'team-create-agent',
+  'texture-',
+  'thinking-row-truncate',
+  'thread-pr-panel',
+  'thread-route-override',
+  'ticket-cost',
+  'transcript-',
+  'user-menu-',
+  'visual-',
+];
+
+test('every spec prefix in the area rules matches a real e2e spec file', () => {
+  const specs = listSpecs();
+  assert.ok(specs.length > 0, 'apps/web/e2e has no .spec.ts files');
+  const prefixes = new Set([
+    ...[...FILE_RULES.values()].flat(),
+    ...DIR_RULES.flatMap((rule) => rule.specs),
+    ...LIVE_SERVER,
+    ...SHARED_SURFACE_ONLY,
+  ]);
+  const stale = [...prefixes].filter((prefix) => !specs.some((spec) => spec.startsWith(prefix)));
+  const known = new Set(KNOWN_STALE_SPEC_PREFIXES);
+  assert.deepEqual(
+    stale.filter((prefix) => !known.has(prefix)).sort(),
+    [],
+    'new stale spec prefix: it matches no apps/web/e2e/*.spec.ts file',
+  );
+  assert.deepEqual(
+    KNOWN_STALE_SPEC_PREFIXES.filter((prefix) => !stale.includes(prefix)),
+    [],
+    'prefix is no longer stale: drop it from KNOWN_STALE_SPEC_PREFIXES',
+  );
 });
 
 test('ci runs browser verification through one matrix job', () => {
