@@ -2,7 +2,15 @@
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statfsSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { hostname, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
@@ -34,6 +42,38 @@ const DEFAULT_TIMEOUT_MS = 90_000;
 const POLL_INTERVAL_MS = 1_500;
 const DEPLOY_POLL_MS = 60_000;
 const DEFAULT_DEPLOY_WAIT_MS = 45 * 60_000;
+const RUNNER_DISK_FLOOR_MB = 5120;
+
+export function probeHostDiskFree(targetPath = REPO_ROOT, statfsImpl = statfsSync) {
+  try {
+    const st = statfsImpl(targetPath);
+    const blockSize = Number(st.bsize ?? 4096);
+    const availBlocks = Number(st.bavail ?? st.bfree ?? 0);
+    const totalBlocks = Number(st.blocks ?? 0);
+    const freeMb = Math.floor((availBlocks * blockSize) / (1024 * 1024));
+    const totalMb = Math.floor((totalBlocks * blockSize) / (1024 * 1024));
+    const freeGb = Number((freeMb / 1024).toFixed(1));
+    const totalGb = Number((totalMb / 1024).toFixed(1));
+    return {
+      ok: freeMb >= RUNNER_DISK_FLOOR_MB,
+      freeMb,
+      totalMb,
+      freeGb,
+      totalGb,
+      floorMb: RUNNER_DISK_FLOOR_MB,
+    };
+  } catch (error) {
+    return {
+      ok: true,
+      freeMb: null,
+      totalMb: null,
+      freeGb: null,
+      totalGb: null,
+      floorMb: RUNNER_DISK_FLOOR_MB,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
 
 const USAGE = `agent-passage: node scripts/ops/agent-passage.mjs <command> [options]
 
@@ -550,6 +590,7 @@ export function evaluateHealth({
   deployAlignment,
   realMacRunner = false,
   runnerFloor = { protocol: 0, latestRelease: null },
+  hostDisk = null,
 }) {
   const checks = [];
   const errors = [];
@@ -581,6 +622,19 @@ export function evaluateHealth({
   if (deployAlignment) {
     checks.push(...deployAlignment.checks);
     errors.push(...deployAlignment.errors);
+  }
+
+  if (hostDisk !== null && hostDisk.freeMb !== null) {
+    checks.push({
+      id: 'host-disk-free',
+      ok: hostDisk.ok,
+      detail: `free=${hostDisk.freeGb}GB (${hostDisk.freeMb}MB) total=${hostDisk.totalGb}GB floor=${hostDisk.floorMb}MB`,
+    });
+    if (!hostDisk.ok) {
+      errors.push(
+        `Host free disk ${hostDisk.freeMb} MB is below runner floor ${hostDisk.floorMb} MB`,
+      );
+    }
   }
 
   for (const machine of machines) {
@@ -1567,6 +1621,7 @@ export async function runHealth(client, opts) {
       client.changedPaths ? client.changedPaths(from, to) : gitChangedPaths(from, to),
   });
 
+  const hostDisk = probeHostDiskFree(client.repoRoot ?? REPO_ROOT);
   const health = evaluateHealth({
     target: client.target,
     userMe,
@@ -1579,6 +1634,7 @@ export async function runHealth(client, opts) {
       protocol: readRunnerProtocolFloor(client.repoRoot ?? REPO_ROOT),
       latestRelease: runnerLatestRelease,
     },
+    hostDisk,
   });
 
   if (
@@ -1606,6 +1662,7 @@ export async function runHealth(client, opts) {
     runnerLatestRelease,
     diagnostics: diagRes.data ?? null,
     machines,
+    hostDisk,
   };
 }
 

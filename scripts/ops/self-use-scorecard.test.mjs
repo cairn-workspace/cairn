@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { EVAL_SCENARIOS, evalSection, formatEvalSection } from './self-use-eval-section.mjs';
-import { collect, summarize, waitingWithoutReason } from './self-use-scorecard.mjs';
+import {
+  classifyTestSession,
+  collect,
+  printHuman,
+  summarize,
+  waitingWithoutReason,
+} from './self-use-scorecard.mjs';
 
 const TEAM = 'team-1';
 const HOUR = 3_600_000;
@@ -200,4 +206,82 @@ test('code-task exam reports >= 20 admitted cases and per-case verdicts from dai
       (line) => line.includes('code-task exam:') && line.includes('daemon-non-git-changes=pass'),
     ),
   );
+});
+
+test('classifyTestSession and summarize exclude synthetic prod test traffic and list each reason', () => {
+  assert.deepEqual(classifyTestSession({ id: 'r1', title: '#1 OAR 测试 12-11' }), {
+    excluded: true,
+    reason: 'oar-smoke-poke',
+  });
+  assert.deepEqual(classifyTestSession({ id: 'r2', title: '#2 Create hello.txt smoke test' }), {
+    excluded: true,
+    reason: 'hello-txt-poke',
+  });
+  assert.deepEqual(classifyTestSession({ id: 's121-prod-verify-01', title: '#3 prod check' }), {
+    excluded: true,
+    reason: 'slice-prod-verify',
+  });
+  assert.deepEqual(
+    classifyTestSession({ id: 'r-real', title: '#14 rebase task onto main and re-ship' }),
+    { excluded: false },
+  );
+
+  const syntheticRuns = Array.from({ length: 11 }, (_, i) => ({
+    id: `poke-${i}`,
+    at: OAR_AT,
+    status: i < 7 ? 'done' : 'failed',
+    todoId: `todo-p-${i}`,
+    title: `#${i + 1} OAR 测试 12-11`,
+    failureText: i < 7 ? null : 'workspace disk 5104 MB is below floor 5120 MB',
+    models: ['opencode-go/iceman-contributor-free'],
+    worker: null,
+  }));
+  const prodVerify = {
+    id: 's121-prod-verify',
+    at: OAR_AT,
+    status: 'failed',
+    todoId: 'todo-s121',
+    title: '#12 s121-prod-verify',
+    failureText: 'workspace prepare failed: git clone failed (exit 128)',
+    models: ['opencode-go/iceman-contributor-free'],
+    worker: null,
+  };
+  const realRuns = Array.from({ length: 4 }, (_, i) => ({
+    id: `real-${i}`,
+    at: OAR_AT,
+    status: 'done',
+    todoId: `todo-real-${i}`,
+    title: `#${20 + i} Fix real Cairn issue`,
+    failureText: null,
+    models: ['claude-sonnet-5-5'],
+    worker: null,
+  }));
+
+  const s = summarize(
+    OPTS,
+    { taskRuns: [...syntheticRuns, prodVerify, ...realRuns], coordRuns: [] },
+    { waitingTasks: 0, withoutReason: [] },
+  );
+  assert.equal(s.excludedTestSessions.length, 12);
+  assert.equal(s.taskRuns.total, 4);
+  assert.equal(s.taskRuns.done, 4);
+  assert.equal(s.taskRuns.failed, 0);
+  assert.equal(s.taskRuns.successRateExcludingStops, 1);
+
+  const printed = [];
+  const orig = console.log;
+  console.log = (...args) => printed.push(args.join(' '));
+  try {
+    printHuman({
+      ...s,
+      acceptanceEvals: { runsRecorded: 0, scenarios: [], canaryOnly: [] },
+      agentSoak: { runsRecorded: 0, last: [], latestMaxRssMb: null },
+    });
+  } finally {
+    console.log = orig;
+  }
+  const text = printed.join('\n');
+  assert.match(text, /excluded test sessions \(12\):/);
+  assert.match(text, /\[oar-smoke-poke\] poke-0/);
+  assert.match(text, /\[slice-prod-verify\] s121-prod-verify/);
 });

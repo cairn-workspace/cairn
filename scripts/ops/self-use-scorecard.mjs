@@ -206,6 +206,70 @@ const SESSION_PAGE = 1000;
 /** Worker statuses that mean the task has not started or cannot run yet. */
 const WAITING_WORKER = new Set(['opening', 'rate_limited', 'parked_offline']);
 
+const TEST_SESSION_RULES = [
+  {
+    reason: 'oar-smoke-poke',
+    test: (text) => /(?:^|\b|[^A-Za-z0-9_])OAR\s*测试(?:\s*\d{1,2}-\d{1,2})?/iu.test(text),
+  },
+  {
+    reason: 'slice-prod-verify',
+    test: (text) => /\bs\d+-prod-verify\b/i.test(text),
+  },
+  {
+    reason: 'main-path-probe',
+    test: (text) => /\bmain-path-probe\b/i.test(text),
+  },
+  {
+    reason: 'verify-stack',
+    test: (text) => /\bverify-stack\b/i.test(text),
+  },
+];
+
+const EXPLICIT_TEST_PREFIX_RE = /^(?:\[?(?:test|smoke|probe|verify|e2e)\]?[\s\-_:/])/i;
+const HELLO_TXT_RE = /\bhello\.txt\b/i;
+const HELLO_TXT_POKE_CONTEXT_RE =
+  /(?:\b(?:poke|smoke|probe|ping|verify|test|oar)\b|测试|探针|连通|验收|\b(?:create|write|touch|echo|cat|read)\b[^\n]{0,40}\bhello\.txt\b|\bhello\.txt\b[^\n]{0,40}\b(?:create|write|touch|echo|smoke|poke|probe|test|verify)\b|(?:创建|新建|写入|生成|读取)[^\n]{0,24}hello\.txt)/iu;
+
+export function classifyTestSession(run) {
+  if (!run || typeof run !== 'object') return { excluded: false };
+  const metadata =
+    run.metadata && typeof run.metadata === 'object'
+      ? run.metadata
+      : run.meta && typeof run.meta === 'object'
+        ? run.meta
+        : null;
+  if (
+    run.isTest === true ||
+    run.synthetic === true ||
+    metadata?.isTest === true ||
+    metadata?.synthetic === true ||
+    metadata?.source === 'verify-stack' ||
+    metadata?.source === 'prod-verify'
+  ) {
+    return { excluded: true, reason: 'explicit-test-metadata' };
+  }
+  const id = typeof run.id === 'string' ? run.id.trim() : '';
+  const title = typeof run.title === 'string' ? run.title.trim() : '';
+  const prompt = typeof run.prompt === 'string' ? run.prompt.trim() : '';
+  const combined = [id, title, prompt].filter(Boolean).join('\n');
+  if (EXPLICIT_TEST_PREFIX_RE.test(id) || EXPLICIT_TEST_PREFIX_RE.test(title)) {
+    return { excluded: true, reason: 'test-prefix' };
+  }
+  for (const rule of TEST_SESSION_RULES) {
+    if (rule.test(combined)) return { excluded: true, reason: rule.reason };
+  }
+  if (HELLO_TXT_RE.test(combined)) {
+    if (
+      /^hello\.txt$/i.test(title) ||
+      (title.length > 0 && title.length <= 36 && HELLO_TXT_RE.test(title)) ||
+      HELLO_TXT_POKE_CONTEXT_RE.test(combined)
+    ) {
+      return { excluded: true, reason: 'hello-txt-poke' };
+    }
+  }
+  return { excluded: false };
+}
+
 /**
  * Worker sessions by id. A task run whose id has no worker session is a pre-OAR build row. The
  * list is newest-updated first, so a full page that still reaches into the window would drop runs.
@@ -300,7 +364,23 @@ export async function waitingWithoutReason(opts, api) {
   };
 }
 
-export function summarize(opts, { taskRuns, coordRuns }, waiting) {
+export function summarize(opts, { taskRuns: rawTaskRuns, coordRuns }, waiting) {
+  const taskRuns = [];
+  const excludedTestSessions = [];
+  for (const run of rawTaskRuns) {
+    const check = classifyTestSession(run);
+    if (check.excluded) {
+      excludedTestSessions.push({
+        id: run.id,
+        title: run.title ?? null,
+        status: run.status,
+        reason: check.reason,
+        at: typeof run.at === 'number' ? new Date(run.at).toISOString() : (run.at ?? null),
+      });
+    } else {
+      taskRuns.push(run);
+    }
+  }
   const done = taskRuns.filter((run) => run.status === 'done').length;
   const failed = taskRuns.filter((run) => run.status === 'failed').length;
   const stopped = taskRuns.filter((run) => run.status === 'stopped').length;
@@ -354,6 +434,7 @@ export function summarize(opts, { taskRuns, coordRuns }, waiting) {
       wokenShare: coordRuns.length === 0 ? null : wokenByMailOrIm / coordRuns.length,
     },
     topFailures,
+    excludedTestSessions,
   };
 }
 
@@ -366,6 +447,13 @@ export function printHuman(s) {
   console.log(
     `1 task runs: ${t.total} total, ${t.done} done, ${t.failed} failed, ${t.stoppedByOwner} stopped by owner, ${t.other} other; success excl. stops ${pct(t.successRateExcludingStops)}`,
   );
+  if (Array.isArray(s.excludedTestSessions) && s.excludedTestSessions.length > 0) {
+    console.log(`   excluded test sessions (${s.excludedTestSessions.length}):`);
+    for (const ex of s.excludedTestSessions) {
+      const label = ex.title ? ` "${ex.title}"` : '';
+      console.log(`     - [${ex.reason}] ${ex.id}${label} (${ex.status})`);
+    }
+  }
   console.log(
     `2 retry streaks > 3: ${
       s.retryStreaksOverThree.length === 0

@@ -210,6 +210,24 @@ export function oarWaitSignalOf(records: readonly StreamFileRecord[]): OarWaitSi
   return null;
 }
 
+/** Extract the latest human-readable failure reason from an OAR worker stream tail. */
+export function oarFailureReasonOf(records: readonly StreamFileRecord[]): string | null {
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    const record = records[index];
+    if (record === undefined || record.kind !== 'error') continue;
+    const payload = payloadOf(record);
+    const reason =
+      textOf(payload, 'reason') ??
+      textOf(payload, 'message') ??
+      textOf(payload, 'error') ??
+      textOf(payload, 'text');
+    if (reason !== null && reason.trim() !== '') {
+      return reason.trim();
+    }
+  }
+  return null;
+}
+
 export interface OarSessionActivity {
   row: SessionRow;
   tail: StreamFileRecord[];
@@ -283,7 +301,8 @@ function todoDeliverablesOf(content: unknown): TodoDeliverables | null {
   };
 }
 
-function todoRelations(db: Db, rows: readonly TodoRow[]) {
+function todoRelations(deps: OarStatusDeps, rows: readonly TodoRow[]) {
+  const { db } = deps;
   const ids = rows.map((row) => row.id);
   const latestBuildIds = rows.flatMap((row) =>
     row.latestBuildId === null ? [] : [row.latestBuildId],
@@ -432,6 +451,21 @@ function todoRelations(db: Db, rows: readonly TodoRow[]) {
     const wait = readWaitingQuotaWait(db, sid);
     if (wait !== null) quotaWaits.set(sid, wait);
   }
+  const failureReasons = new Map<string, string>();
+  for (const row of rows) {
+    if (row.phase !== 'failed' || row.latestBuildId === null) continue;
+    if (oarSessionIds.has(row.latestBuildId)) {
+      const streamReason = oarFailureReasonOf(readOarStreamTail(deps, row.latestBuildId));
+      if (streamReason !== null) {
+        failureReasons.set(row.latestBuildId, streamReason);
+        continue;
+      }
+    }
+    const buildErr = latestBuilds.get(row.latestBuildId)?.errorMessage?.trim();
+    if (buildErr) {
+      failureReasons.set(row.latestBuildId, buildErr);
+    }
+  }
   const teamIds = new Set(rows.map((row) => row.teamId));
   const orchestratingIds = rows.some((row) => row.phase === 'todo')
     ? activeOrchestrationTodoIds(db, teamIds.size === 1 ? rows[0]?.teamId : undefined)
@@ -458,6 +492,7 @@ function todoRelations(db: Db, rows: readonly TodoRow[]) {
         : null,
     latestBuild: row.latestBuildId === null ? undefined : latestBuilds.get(row.latestBuildId),
     missingCommand: row.latestBuildId === null ? undefined : missingCommands.get(row.latestBuildId),
+    failureReason: row.latestBuildId === null ? undefined : failureReasons.get(row.latestBuildId),
     usage: usage.get(row.id),
     orchestrating: orchestratingIds.has(row.id),
   });
@@ -539,6 +574,7 @@ function todoRecordOf(
     quotaWait,
     latestBuild,
     missingCommand,
+    failureReason,
     usage,
     orchestrating,
   }: ReturnType<ReturnType<typeof todoRelations>>,
@@ -582,6 +618,7 @@ function todoRecordOf(
     quotaWait,
     ...(retry !== null ? { retry } : {}),
     ...(row.phase === 'failed' && missingCommand !== undefined ? { missingCommand } : {}),
+    ...(row.phase === 'failed' && failureReason !== undefined ? { failureReason } : {}),
     ...(lastProgressAt !== undefined ? { lastProgressAt } : {}),
     ...(usage !== undefined && usage.rows > 0
       ? {
@@ -604,21 +641,21 @@ function todoRecordOf(
 }
 
 export function toTodoRecords(
-  deps: Pick<TodoDeps, 'db'>,
+  deps: OarStatusDeps,
   rows: readonly TodoRow[],
   now = nowMs(),
 ): (TodoRecord & { section: TodoSection | null })[] {
   if (rows.length === 0) return [];
-  const relationsOf = todoRelations(deps.db, rows);
+  const relationsOf = todoRelations(deps, rows);
   return rows.map((row) => todoRecordOf(deps, row, relationsOf(row), now));
 }
 
 export function toTodoRecord(
-  deps: Pick<TodoDeps, 'db'>,
+  deps: OarStatusDeps,
   row: TodoRow,
   now = nowMs(),
 ): TodoRecord & { section: TodoSection | null } {
-  return todoRecordOf(deps, row, todoRelations(deps.db, [row])(row), now);
+  return todoRecordOf(deps, row, todoRelations(deps, [row])(row), now);
 }
 
 export function getTodoRow(deps: Pick<TodoDeps, 'db'>, id: string): TodoRow | undefined {

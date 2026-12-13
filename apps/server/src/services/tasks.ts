@@ -7,7 +7,7 @@ import { outsideArchivedProject } from './project-visibility.js';
 import { type TodoDeps, toTodoRecords } from './todos.js';
 
 export function listTasks(
-  deps: Pick<TodoDeps, 'db'>,
+  deps: Pick<TodoDeps, 'db' | 'homeDir' | 'streamsDir'>,
   teamId: string,
   { sectionedOnly = false, now = Date.now() }: { sectionedOnly?: boolean; now?: number } = {},
 ): TasksQuery {

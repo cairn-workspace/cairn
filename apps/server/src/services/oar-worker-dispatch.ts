@@ -47,7 +47,6 @@ import { coalesceClientMessage } from './client-message.js';
 import { harnessRuntimeForTeamProvider, missingCapabilityItems } from './dispatch-eligibility.js';
 import { projectRepoRef, readLocalCheckoutOriginUrl } from './git.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
-import { syncCoordinatorPiAgentDir } from './oar-pi-agent-dir.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import { StreamSequenceConflictError, StreamSequenceGapError } from './oar-stream-store.js';
 import type {
@@ -1010,23 +1009,18 @@ export function buildOarWorkerEventPlan(
       : `${baseAppendPrompt}\n\n${UI_PROTOTYPE_WORKER_NOTE}`
     : baseAppendPrompt;
   const grantedEnv = workerDispatchEnv(deps.db, deps.secretBox, row.teamId, projectId);
-  const piEnv =
-    input.runtime === 'pi'
-      ? syncCoordinatorPiAgentDir({
-          db: deps.db,
-          box: deps.secretBox,
-          ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
-          teamId: row.teamId,
-          allowedProviderIds: allowedPiProviderIds(
-            deps.db,
-            row.teamId,
-            providerIdOfModel(resolved.model),
-          ),
-          includeServerAccounts: false,
-        })
-      : undefined;
+  // Runner daemons materialize their own machine-local pi-agent directory via
+  // /api/machines/oar/credentials (apps/daemon/src/oar-runtime-env.ts). Never leak
+  // server-local PI_CODING_AGENT_DIR / OAR_PI_AGENT_DIR or deps.dataDir filesystem paths
+  // into oar.worker frames sent to local or remote runners (e.g. macOS mini).
   const env =
-    piEnv !== undefined || grantedEnv !== undefined ? { ...piEnv, ...grantedEnv } : undefined;
+    grantedEnv === undefined
+      ? undefined
+      : Object.fromEntries(
+          Object.entries(grantedEnv).filter(
+            ([key]) => key !== 'PI_CODING_AGENT_DIR' && key !== 'OAR_PI_AGENT_DIR',
+          ),
+        );
   const workspace = placement.kind === 'repo-worktree' ? placement.workspace : undefined;
   const event = machineOarWorkerEventSchema.parse({
     type: 'oar.worker',
