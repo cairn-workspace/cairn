@@ -11,6 +11,12 @@ import {
   formatEvalSection,
   readEvalHistory,
 } from './self-use-eval-section.mjs';
+import {
+  DEFAULT_SOAK_HISTORY,
+  formatSoakSection,
+  readSoakHistory,
+  soakSection,
+} from './self-use-soak-section.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const DEFAULT_TEAM = 'eKKX4acGL6e4fAmOb-42E';
@@ -28,11 +34,12 @@ function parseCli(argv) {
     since: null,
     until: null,
     evals: DEFAULT_EVAL_HISTORY,
+    soak: DEFAULT_SOAK_HISTORY,
   };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     if (flag === '--json') opts.json = true;
-    else if (['--since', '--until', '--target', '--team', '--evals'].includes(flag)) {
+    else if (['--since', '--until', '--target', '--team', '--evals', '--soak'].includes(flag)) {
       const value = argv[++i];
       if (value === undefined) throw new Error(`${flag} needs a value\n${USAGE}`);
       opts[flag.slice(2)] = value;
@@ -346,6 +353,7 @@ export function printHuman(s) {
   console.log('6 top failures:');
   for (const f of s.topFailures) console.log(`   ${f.count}x "${f.text}" model ${f.model}`);
   for (const line of formatEvalSection(s.acceptanceEvals)) console.log(line);
+  for (const line of formatSoakSection(s.agentSoak)) console.log(line);
 }
 
 async function main() {
@@ -357,6 +365,7 @@ async function main() {
     const summary = {
       ...summarize(opts, data, waiting),
       acceptanceEvals: evalSection(readEvalHistory(opts.evals)),
+      agentSoak: soakSection(readSoakHistory(opts.soak)),
     };
     if (opts.json) console.log(JSON.stringify(summary, null, 2));
     else printHuman(summary);

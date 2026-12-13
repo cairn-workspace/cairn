@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly Cairn 8-hour agent soak & fuzz timer (s168)
+
+[Timer]
+OnCalendar=*-*-* 01:00:00 UTC
+Persistent=true
+RandomizedDelaySec=10m
+Unit=cairn-agent-soak.service
+
+[Install]
+WantedBy=timers.target
