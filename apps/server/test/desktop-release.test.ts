@@ -81,7 +81,10 @@ describe('s164c: GET /api/release/desktop exposes latest desktop release metadat
   });
 
   test('tauri-mac-build workflow uploads DMG without wildcard parent directories so publish-release finds *.dmg', () => {
-    const workflowPath = resolve(process.cwd(), '../../.github/workflows/tauri-mac-build.yml');
+    const workflowPath = resolve(
+      import.meta.dirname,
+      '../../../.github/workflows/tauri-mac-build.yml',
+    );
     const yaml = readFileSync(workflowPath, 'utf8');
     expect(yaml).not.toContain('target/*/release/bundle/dmg/*.dmg');
     expect(yaml).toContain('aarch64-apple-darwin');
