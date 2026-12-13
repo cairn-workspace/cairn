@@ -93,26 +93,21 @@ describe('scanOrphanDirectories & CLI', () => {
       const now = 1_760_000_000_000;
       const oldDate = new Date(now - 45 * 60_000);
 
-      // Allowlisted cache dir (kept)
       mkdirSync(join(cacheCtlDir, 'pnpm'), { recursive: true });
       utimesSync(join(cacheCtlDir, 'pnpm'), oldDate, oldDate);
 
-      // Orphan hot-update dir in .cache/ctl (flagged)
       const orphanHotUpdate = join(cacheCtlDir, 'cairn-hot-update-MMdPh6');
       mkdirSync(orphanHotUpdate, { recursive: true });
       writeFileSync(join(orphanHotUpdate, 'bundle.js'), '12345678');
 
-      // Live-PID temp dir in .cache/ctl (kept)
       const liveTemp = join(cacheCtlDir, 'cairn-run-live');
       mkdirSync(liveTemp, { recursive: true });
 
-      // Active board worktree (kept) and orphan worktree (flagged)
       mkdirSync(join(worktreesDir, 's178-active-board'), { recursive: true });
       const orphanWt = join(worktreesDir, 's120-stale-finished');
       mkdirSync(orphanWt, { recursive: true });
       writeFileSync(join(orphanWt, 'file.txt'), 'abcd');
 
-      // Allowlisted home cairn-handoff (kept) vs unowned cairn-drr-fix (flagged)
       mkdirSync(join(homeDir, 'cairn-handoff'), { recursive: true });
       const orphanHome = join(homeDir, 'cairn-drr-fix');
       mkdirSync(orphanHome, { recursive: true });
@@ -137,7 +132,6 @@ describe('scanOrphanDirectories & CLI', () => {
       );
       assert.equal(report.totalOrphanBytes, 18);
 
-      // CLI --json --fail-on-orphan exits 1 when orphans exist
       const cliFail = spawnSync(
         process.execPath,
         [
@@ -157,7 +151,6 @@ describe('scanOrphanDirectories & CLI', () => {
       const parsed = JSON.parse(cliFail.stdout);
       assert.ok(parsed.orphans.some((o) => o.name === 'cairn-drr-fix'));
 
-      // Remove orphans -> CLI exits 0
       rmSync(orphanHotUpdate, { recursive: true, force: true });
       rmSync(orphanWt, { recursive: true, force: true });
       rmSync(orphanHome, { recursive: true, force: true });

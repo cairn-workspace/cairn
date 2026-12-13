@@ -80,7 +80,6 @@ describe('runner bundle relocation (self-contained after build tree deletion)', 
     const relocatedRunnerDir = join(relocatedRoot, 'runner');
     cpSync(outBundleDir, relocatedRunnerDir, { recursive: true });
 
-    // Delete the entire build tree to prove zero runtime dependency on build paths.
     rmSync(buildTree, { recursive: true, force: true });
     expect(existsSync(buildTree)).toBe(false);
 
@@ -108,7 +107,6 @@ describe('runner bundle relocation (self-contained after build tree deletion)', 
     ).trim();
     expect(cliVersion).toBe(pkg.version);
 
-    // Spawn a real pi RPC session from the relocated directory after buildTree is gone.
     const child = spawn(
       process.execPath,
       [join(relocatedRunnerDir, 'pi-rpc-entry.mjs'), '--mode', 'rpc', '--no-session'],
@@ -155,9 +153,7 @@ describe('runner bundle relocation (self-contained after build tree deletion)', 
               rl.close();
               resolvePromise(parsed);
             }
-          } catch {
-            // Ignore non-JSON lines.
-          }
+          } catch {}
         });
 
         child.stdin.write('{"id":"req-reloc-1","type":"get_state"}\n');

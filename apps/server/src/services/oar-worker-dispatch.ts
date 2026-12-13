@@ -1040,10 +1040,6 @@ export function buildOarWorkerEventPlan(
       : `${baseAppendPrompt}\n\n${UI_PROTOTYPE_WORKER_NOTE}`
     : baseAppendPrompt;
   const grantedEnv = workerDispatchEnv(deps.db, deps.secretBox, row.teamId, projectId);
-  // Runner daemons materialize their own machine-local pi-agent directory via
-  // /api/machines/oar/credentials (apps/daemon/src/oar-runtime-env.ts). Never leak
-  // server-local PI_CODING_AGENT_DIR / OAR_PI_AGENT_DIR or deps.dataDir filesystem paths
-  // into oar.worker frames sent to local or remote runners (e.g. macOS mini).
   const env =
     grantedEnv === undefined
       ? undefined

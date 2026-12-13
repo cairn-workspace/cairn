@@ -211,7 +211,6 @@ export function oarWaitSignalOf(records: readonly StreamFileRecord[]): OarWaitSi
   return null;
 }
 
-/** Extract the latest structured `{ code, message, detail }` failure from an OAR worker stream tail. */
 export function oarFailureErrorOf(records: readonly StreamFileRecord[]): OarStructuredError | null {
   for (let index = records.length - 1; index >= 0; index -= 1) {
     const record = records[index];
@@ -238,7 +237,6 @@ export function oarFailureErrorOf(records: readonly StreamFileRecord[]): OarStru
   return null;
 }
 
-/** Extract the latest human-readable failure reason from an OAR worker stream tail. */
 export function oarFailureReasonOf(records: readonly StreamFileRecord[]): string | null {
   const err = oarFailureErrorOf(records);
   return err ? err.message : null;

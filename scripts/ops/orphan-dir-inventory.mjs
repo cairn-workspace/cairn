@@ -109,9 +109,7 @@ export function collectLiveOwnedPaths(procRoot = '/proc') {
         seenForPid.add(target);
         results.push({ pid, path: target });
       }
-    } catch {
-      // Ignore EACCES / ENOENT / ESRCH.
-    }
+    } catch {}
     const fdDir = join(pidDir, 'fd');
     let fdEntries;
     try {
@@ -127,9 +125,7 @@ export function collectLiveOwnedPaths(procRoot = '/proc') {
           seenForPid.add(target);
           results.push({ pid, path: target });
         }
-      } catch {
-        // Ignore transient fd closure.
-      }
+      } catch {}
     }
   }
   return results;
@@ -145,9 +141,7 @@ function canonicalPathVariants(inputPath) {
     if (parent !== lexical) {
       try {
         variants.add(join(realpathSync(parent), basename(lexical)));
-      } catch {
-        // Keep lexical path.
-      }
+      } catch {}
     }
   }
   return [...variants];

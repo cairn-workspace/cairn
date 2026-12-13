@@ -160,7 +160,6 @@ describe('s178: 4 runner-side failure causes reach task trace & task card + no r
       });
       expect(statusRes.status).toBe(200);
 
-      // 1. Run trace surfaces the exact failure class + reason in words (never bare session failed)
       const traceRes = await req(s.app, 'GET', `/api/teams/${teamId}/runs/${created.id}`);
       expect(traceRes.status).toBe(200);
       const traceJson: unknown = await traceRes.json();
@@ -171,7 +170,6 @@ describe('s178: 4 runner-side failure causes reach task trace & task card + no r
         },
       });
 
-      // 2. Task card (GET /api/tasks and GET /api/todos/:id) surfaces the exact human-readable failureReason
       const todoRes = await req(s.app, 'GET', `/api/todos/${todoId}`);
       expect(todoRes.status).toBe(200);
       const todoJson: unknown = await todoRes.json();
