@@ -23,9 +23,9 @@ import type { MachineWakeHub } from './machine-wake-hub.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import {
   buildOarWorkerEventPlan,
-  prepareFollowupEpochRestart,
+  emitFollowupEpochRestartUserEcho,
+  resolveFollowupEpochRestartInTransaction,
   resolveOarWorkerRunner,
-  retargetFollowupsForEpochRestart,
 } from './oar-worker-dispatch.js';
 import { releaseOarQuotaWaitForHandoff } from './quota-wait.js';
 
@@ -374,39 +374,50 @@ export async function handoffOarSession(
   if (brief === null) brief = deterministicHandoffBrief(facts);
 
   const nextEpoch = row.runEpoch + 1;
-  const epochRestart = prepareFollowupEpochRestart(deps, input.sessionId, row.runEpoch);
-  const eventPlan = buildOarWorkerEventPlan(deps, {
-    sessionId: input.sessionId,
-    runtime: row.runtime,
-    prompt: epochRestart?.prompt ?? brief,
-    runEpoch: nextEpoch,
-    clientMessageId: epochRestart?.clientMessageId ?? `oar-handoff-${input.sessionId}-${nextEpoch}`,
-    projectId,
-    ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),
-  });
-  deps.db.transaction(() => {
-    deps.db
-      .update(session)
-      .set({
-        status: 'opening',
+  const committed = deps.db.transaction(
+    () => {
+      deps.db
+        .update(session)
+        .set({
+          status: 'opening',
+          runEpoch: nextEpoch,
+          machineId: runner.id,
+          runtimeSessionId: null,
+          closedAt: null,
+          updatedAt: nowMs(),
+        })
+        .where(eq(session.id, input.sessionId))
+        .run();
+      const epochRestart = resolveFollowupEpochRestartInTransaction(deps, {
+        sessionId: input.sessionId,
+        fromEpoch: row.runEpoch,
+        nextEpoch,
+      });
+      const eventPlan = buildOarWorkerEventPlan(deps, {
+        sessionId: input.sessionId,
+        runtime: row.runtime,
+        prompt: epochRestart?.prompt ?? brief,
         runEpoch: nextEpoch,
-        machineId: runner.id,
-        runtimeSessionId: null,
-        closedAt: null,
-        updatedAt: nowMs(),
-      })
-      .where(eq(session.id, input.sessionId))
-      .run();
-    retargetFollowupsForEpochRestart(deps.db, {
-      sessionId: input.sessionId,
-      fromEpoch: row.runEpoch,
-      nextEpoch,
-      restart: epochRestart,
-    });
-    releaseOarQuotaWaitForHandoff({ db: deps.db, hub: deps.hub, user: deps.user }, input.sessionId);
+        clientMessageId:
+          epochRestart?.clientMessageId ?? `oar-handoff-${input.sessionId}-${nextEpoch}`,
+        projectId,
+        ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),
+      });
+      releaseOarQuotaWaitForHandoff(
+        { db: deps.db, hub: deps.hub, user: deps.user },
+        input.sessionId,
+      );
+      return { epochRestart, eventPlan };
+    },
+    { behavior: 'immediate' },
+  );
+  emitFollowupEpochRestartUserEcho(deps, {
+    sessionId: input.sessionId,
+    runEpoch: row.runEpoch,
+    restart: committed.epochRestart,
   });
-  eventPlan.recordMetadata();
-  deps.machineHub.sendToMachine(runner.id, eventPlan.event);
+  committed.eventPlan.recordMetadata();
+  deps.machineHub.sendToMachine(runner.id, committed.eventPlan.event);
   deps.hub.publish(deps.teamId, () => ({ type: 'session.updated' }));
   return oarHandoffResponseSchema.parse({
     sessionId: input.sessionId,

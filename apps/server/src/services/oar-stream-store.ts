@@ -870,15 +870,30 @@ export class OarStreamStore implements RecordStream {
     return this.appendInternalSync(rawInput, true);
   }
 
+  appendServerOwnedSupersededSync(rawInput: StreamAppendRequest): OarStreamAppendResult {
+    const input = streamAppendRequestSchema.parse(rawInput);
+    const row = this.requireSession(input.sessionId);
+    if (input.runEpoch >= row.runEpoch) {
+      throw new HttpError(
+        409,
+        `OAR session runEpoch ${input.runEpoch} is not superseded by ${row.runEpoch}`,
+        undefined,
+        { code: 'epoch_not_superseded' },
+      );
+    }
+    return this.appendInternalSync(rawInput, true, { allowSupersededEpoch: true });
+  }
+
   private appendInternalSync(
     rawInput: StreamAppendRequest,
     serverOwned: boolean,
-    options: { assumeEmpty?: boolean } = {},
+    options: { assumeEmpty?: boolean; allowSupersededEpoch?: boolean } = {},
   ): OarStreamAppendResult {
     const input = streamAppendRequestSchema.parse(rawInput);
     const row = this.requireSession(input.sessionId);
     if (serverOwned) {
-      if (input.runEpoch !== row.runEpoch) {
+      const superseded = options.allowSupersededEpoch === true && input.runEpoch < row.runEpoch;
+      if (input.runEpoch !== row.runEpoch && !superseded) {
         throw new HttpError(
           409,
           `OAR session runEpoch ${input.runEpoch} does not match ${row.runEpoch}`,

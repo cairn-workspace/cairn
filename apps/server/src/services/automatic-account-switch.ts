@@ -25,9 +25,9 @@ import { coordinatorThreadRow, ensureChief } from './chief-store.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import {
   buildOarWorkerEventPlan,
+  emitFollowupEpochRestartUserEcho,
   type OarWorkerDispatchDeps,
-  prepareFollowupEpochRestart,
-  retargetFollowupsForEpochRestart,
+  resolveFollowupEpochRestartInTransaction,
   workerDispatchEnv,
 } from './oar-worker-dispatch.js';
 import { quotaResetsAtOf } from './quota-classifier.js';
@@ -819,26 +819,8 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       automatic: true,
     });
 
-    const epochRestart = prepareFollowupEpochRestart(
-      input.dispatchDeps,
-      targetRow.id,
-      settledEpoch,
-    );
-    const workerEventPlan = buildOarWorkerEventPlan(input.dispatchDeps, {
-      sessionId: targetRow.id,
-      runtime: targetRow.runtime,
-      runEpoch: nextEpoch,
-      clientMessageId:
-        epochRestart?.clientMessageId ?? `oar-autoswitch-${targetRow.id}-${nextEpoch}`,
-      prompt: epochRestart?.prompt ?? continuationPrompt,
-      projectId,
-      ...(typeof priorMeta?.model === 'string' ? { model: priorMeta.model } : {}),
-      accountId: nextAccount.id,
-      ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),
-    });
-
     const updatedAt = nowMs();
-    ctx.db.transaction(
+    const committed = ctx.db.transaction(
       () => {
         ctx.db
           .update(session)
@@ -850,16 +832,33 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
           })
           .where(eq(session.id, targetRow.id))
           .run();
-        retargetFollowupsForEpochRestart(ctx.db, {
+        const epochRestart = resolveFollowupEpochRestartInTransaction(input.dispatchDeps, {
           sessionId: targetRow.id,
           fromEpoch: settledEpoch,
           nextEpoch,
-          restart: epochRestart,
         });
+        const workerEventPlan = buildOarWorkerEventPlan(input.dispatchDeps, {
+          sessionId: targetRow.id,
+          runtime: targetRow.runtime,
+          runEpoch: nextEpoch,
+          clientMessageId:
+            epochRestart?.clientMessageId ?? `oar-autoswitch-${targetRow.id}-${nextEpoch}`,
+          prompt: epochRestart?.prompt ?? continuationPrompt,
+          projectId,
+          ...(typeof priorMeta?.model === 'string' ? { model: priorMeta.model } : {}),
+          accountId: nextAccount.id,
+          ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),
+        });
+        return { epochRestart, workerEventPlan };
       },
       { behavior: 'immediate' },
     );
-    workerEventPlan.recordMetadata();
+    emitFollowupEpochRestartUserEcho(input.dispatchDeps, {
+      sessionId: targetRow.id,
+      runEpoch: settledEpoch,
+      restart: committed.epochRestart,
+    });
+    committed.workerEventPlan.recordMetadata();
 
     // Preserve the original task goal prompt in session metadata while updating accountId.
     if (priorMeta?.prompt !== undefined) {
@@ -871,7 +870,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       });
     }
 
-    ctx.machineHub.sendToMachine(machineRow.id, workerEventPlan.event);
+    ctx.machineHub.sendToMachine(machineRow.id, committed.workerEventPlan.event);
     return (
       ctx.db.select().from(session).where(eq(session.id, targetRow.id)).get() ?? {
         ...targetRow,
