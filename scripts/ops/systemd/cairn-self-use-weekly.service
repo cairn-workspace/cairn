@@ -24,7 +24,7 @@ BindReadOnlyPaths=%h/cairn-eval/repo %h/.cairn/tools %h/.cairn/tools:%h/cairn-ev
 BindReadOnlyPaths=%h/cairn-eval/srt %h/cairn-eval/srt-settings.json
 BindPaths=%h/cairn-eval/work %h/.local/state/cairn/self-use
 InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock
-ExecStart=/bin/sh -c 'mkdir -p /tmp/claude %h/cairn-eval/work/tmp %h/cairn-eval/work/home && exec %h/cairn-eval/srt/node_modules/.bin/srt --settings %h/cairn-eval/srt-settings.json -c "TMPDIR=%h/cairn-eval/work/tmp NO_PROXY=127.0.0.1,localhost,::1 no_proxy=127.0.0.1,localhost,::1 exec /usr/local/bin/pnpm --dir %h/cairn-eval/repo/eval run eval:self-use-weekly"'
+ExecStart=/bin/sh -c 'mkdir -p /tmp/claude %h/cairn-eval/work/tmp %h/cairn-eval/work/home && exec %h/cairn-eval/srt/node_modules/.bin/srt --settings %h/cairn-eval/srt-settings.json -c "TMPDIR=%h/cairn-eval/work/tmp NO_PROXY=127.0.0.1,localhost,::1 no_proxy=127.0.0.1,localhost,::1 exec /usr/local/bin/pnpm --dir %h/cairn-eval/repo/eval run eval:self-use-weekly -- --results %h/.local/state/cairn/self-use/daily.json"'
 TimeoutStartSec=3h
 UMask=0077
 Nice=10

@@ -217,7 +217,18 @@ function usageOf(body: string): Usage {
       promptDetails && typeof promptDetails.cached_tokens === 'number'
         ? (promptDetails.cached_tokens as number)
         : undefined;
-    set('input', n('input_tokens') ?? n('prompt_tokens'));
+    const anthropicInput = n('input_tokens');
+    const openaiPrompt = n('prompt_tokens');
+    // OpenAI chat/completions `prompt_tokens` includes `prompt_tokens_details.cached_tokens`,
+    // whereas Anthropic `input_tokens` excludes `cache_read_input_tokens`. Subtract cached
+    // tokens on the OpenAI path so `priceCalls` does not bill cached tokens twice.
+    const uncachedInput =
+      anthropicInput !== undefined
+        ? anthropicInput
+        : openaiPrompt !== undefined
+          ? Math.max(0, openaiPrompt - (cached ?? 0))
+          : undefined;
+    set('input', uncachedInput);
     set('output', n('output_tokens') ?? n('completion_tokens'));
     set('cacheRead', n('cache_read_input_tokens') ?? cached);
     set('cacheWrite', n('cache_creation_input_tokens'));
@@ -395,19 +406,21 @@ export async function startProviderTap(
   };
   const server: Server = createServer((request, response) => {
     const routed = parseTapRequestPath(request.url);
-    pending.push(
-      relay(request, response).catch(() => {
-        if (!response.headersSent) response.writeHead(502);
-        response.end();
-        return {
-          url: `${upstream}${routed.upstreamPath}`,
-          model: null,
-          origin: routed.origin,
-          status: null,
-          ...empty,
-        };
-      }),
-    );
+    const isProbe = request.method === 'GET' || request.method === 'HEAD';
+    const promise = relay(request, response).catch(() => {
+      if (!response.headersSent) response.writeHead(502);
+      response.end();
+      return {
+        url: `${upstream}${routed.upstreamPath}`,
+        model: null,
+        origin: routed.origin,
+        status: null,
+        ...empty,
+      };
+    });
+    // Non-inference GET/HEAD probes (e.g. /models discovery) carry no request model and
+    // should not be classified as off-assignment model calls.
+    if (!isProbe) pending.push(promise);
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const address = server.address();
@@ -980,6 +993,8 @@ export interface DaemonSpec {
   name?: string;
   /** How long enrolling and coming online may take before the attach fails. */
   waitMs?: number;
+  /** Minimum free workspace disk space (MB) required for ephemeral eval workers. Defaults to 256 MB. */
+  diskFloorMb?: number;
 }
 
 /** The managed agent-browser and Chrome a runner drives, read from `<toolsHome>/tools`. */
@@ -1202,6 +1217,7 @@ export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promi
       paths,
       logger: createDaemonLogger({ logFile: paths.daemonLog }),
       signal: stop.signal,
+      diskFloorMb: spec.diskFloorMb ?? 256,
       release: {
         version: null,
         autoUpdate: () => ({ supported: false, state: 'unsupported', reason: 'development' }),

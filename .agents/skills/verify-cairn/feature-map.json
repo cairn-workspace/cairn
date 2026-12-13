@@ -4,8 +4,8 @@
   "generator": "scripts/generate-feature-map.mjs",
   "stats": {
     "features": 47,
-    "covered": 24,
-    "uncovered": 23,
+    "covered": 32,
+    "uncovered": 15,
     "webRoutes": 13,
     "apiRoutes": 323,
     "coordinatorTools": 11,
@@ -14,26 +14,18 @@
   },
   "uncovered": [
     "account-and-team",
-    "agent-computer",
     "app-shell",
     "appearance",
-    "coordinator-context",
-    "coordinator-dispatch",
     "design-surface",
     "first-run",
     "git-hosting",
-    "im-connections",
     "machine-enrollment",
-    "mail-connector",
-    "merge-gate",
     "mobile-web",
     "push-notifications",
     "remote-access",
     "research-loop",
     "selection-reply",
     "server-status",
-    "steer-queue-stop",
-    "step-claim",
     "tailnet-login",
     "token-usage"
   ],
@@ -263,12 +255,15 @@
       "runtimes": [],
       "checks": {
         "e2e": [],
-        "eval": [],
+        "eval": [
+          "eval/self-use:computer",
+          "eval/self-use/feature-map.ts"
+        ],
         "journeys": [],
         "vp": []
       },
       "fakeDeps": [],
-      "covered": false
+      "covered": true
     },
     {
       "id": "app-shell",
@@ -347,6 +342,8 @@
       "checks": {
         "e2e": [],
         "eval": [
+          "eval/self-use:wechat",
+          "eval/self-use/feature-map.ts",
           "eval/self-use/harness.ts",
           "eval/self-use/wechat.ts"
         ],
@@ -493,7 +490,13 @@
       "runtimes": [],
       "checks": {
         "e2e": [],
-        "eval": [],
+        "eval": [
+          "eval/self-use:computer",
+          "eval/self-use:coordinator-routing",
+          "eval/self-use:coordinator-voice",
+          "eval/self-use:digest",
+          "eval/self-use/feature-map.ts"
+        ],
         "journeys": [
           "coordinator-chat",
           "coordinator-turn-failure",
@@ -520,12 +523,15 @@
       "runtimes": [],
       "checks": {
         "e2e": [],
-        "eval": [],
+        "eval": [
+          "eval/self-use:coordinator-voice",
+          "eval/self-use/feature-map.ts"
+        ],
         "journeys": [],
         "vp": []
       },
       "fakeDeps": [],
-      "covered": false
+      "covered": true
     },
     {
       "id": "coordinator-dispatch",
@@ -541,12 +547,17 @@
       "runtimes": [],
       "checks": {
         "e2e": [],
-        "eval": [],
+        "eval": [
+          "eval/self-use:coordinator-routing",
+          "eval/self-use:followup-relay",
+          "eval/self-use:helpers",
+          "eval/self-use/feature-map.ts"
+        ],
         "journeys": [],
         "vp": []
       },
       "fakeDeps": [],
-      "covered": false
+      "covered": true
     },
     {
       "id": "design-surface",
@@ -729,7 +740,10 @@
       "checks": {
         "e2e": [],
         "eval": [
-          "eval/self-use/code-task.ts"
+          "eval/self-use:code-task",
+          "eval/self-use:helpers",
+          "eval/self-use/code-task.ts",
+          "eval/self-use/feature-map.ts"
         ],
         "journeys": [
           "providers-and-routing"
@@ -768,14 +782,17 @@
       "runtimes": [],
       "checks": {
         "e2e": [],
-        "eval": [],
+        "eval": [
+          "eval/self-use:wechat",
+          "eval/self-use/feature-map.ts"
+        ],
         "journeys": [],
         "vp": []
       },
       "fakeDeps": [
         "fake-im-server"
       ],
-      "covered": false
+      "covered": true
     },
     {
       "id": "local-scripts-api",
@@ -980,14 +997,17 @@
       "runtimes": [],
       "checks": {
         "e2e": [],
-        "eval": [],
+        "eval": [
+          "eval/self-use:mail",
+          "eval/self-use/feature-map.ts"
+        ],
         "journeys": [],
         "vp": []
       },
       "fakeDeps": [
         "fake-mailbox"
       ],
-      "covered": false
+      "covered": true
     },
     {
       "id": "mcp-servers",
@@ -1017,6 +1037,8 @@
       "checks": {
         "e2e": [],
         "eval": [
+          "eval/self-use:mail",
+          "eval/self-use/feature-map.ts",
           "eval/self-use/run.ts"
         ],
         "journeys": [],
@@ -1067,12 +1089,15 @@
       "runtimes": [],
       "checks": {
         "e2e": [],
-        "eval": [],
+        "eval": [
+          "eval/self-use:code-task",
+          "eval/self-use/feature-map.ts"
+        ],
         "journeys": [],
         "vp": []
       },
       "fakeDeps": [],
-      "covered": false
+      "covered": true
     },
     {
       "id": "message-workspace-files",
@@ -1178,7 +1203,10 @@
       "runtimes": [],
       "checks": {
         "e2e": [],
-        "eval": [],
+        "eval": [
+          "eval/self-use:digest",
+          "eval/self-use/feature-map.ts"
+        ],
         "journeys": [],
         "vp": [
           "features"
@@ -1232,7 +1260,10 @@
         "e2e": [],
         "eval": [
           "eval/behavior/cases.json",
+          "eval/self-use:code-task",
+          "eval/self-use:wechat",
           "eval/self-use/code-task.ts",
+          "eval/self-use/feature-map.ts",
           "eval/self-use/wechat.test.ts",
           "eval/self-use/wechat.ts"
         ],
@@ -1455,6 +1486,10 @@
       "checks": {
         "e2e": [],
         "eval": [
+          "eval/self-use:coordinator-routing",
+          "eval/self-use/coordinator-judgment.test.ts",
+          "eval/self-use/coordinator-judgment.ts",
+          "eval/self-use/feature-map.ts",
           "eval/self-use/harness.ts",
           "eval/self-use/run.ts"
         ],
@@ -1494,7 +1529,10 @@
       "runtimes": [],
       "checks": {
         "e2e": [],
-        "eval": [],
+        "eval": [
+          "eval/self-use:helpers",
+          "eval/self-use/feature-map.ts"
+        ],
         "journeys": [
           "coordinator-turn-failure"
         ],
@@ -1535,10 +1573,13 @@
       "checks": {
         "e2e": [],
         "eval": [
+          "eval/self-use:coordinator-voice",
+          "eval/self-use:digest",
           "eval/self-use/code-task.test.ts",
           "eval/self-use/coordinator-voice.ts",
           "eval/self-use/digest.test.ts",
           "eval/self-use/digest.ts",
+          "eval/self-use/feature-map.ts",
           "eval/self-use/run.test.ts"
         ],
         "journeys": [],
@@ -1565,6 +1606,9 @@
         "e2e": [],
         "eval": [
           "eval/behavior/cases.json",
+          "eval/self-use:computer",
+          "eval/self-use:mail",
+          "eval/self-use/feature-map.ts",
           "eval/self-use/fixtures/job-board-server.ts",
           "eval/self-use/fixtures/mail-mcp-server.ts",
           "eval/self-use/mail.test.ts",
@@ -1734,6 +1778,7 @@
         "e2e": [],
         "eval": [
           "eval/self-use/code-task.test.ts",
+          "eval/self-use/coordinator-judgment.test.ts",
           "eval/self-use/harness.ts"
         ],
         "journeys": [],
@@ -1759,12 +1804,15 @@
       "runtimes": [],
       "checks": {
         "e2e": [],
-        "eval": [],
+        "eval": [
+          "eval/self-use:followup-relay",
+          "eval/self-use/feature-map.ts"
+        ],
         "journeys": [],
         "vp": []
       },
       "fakeDeps": [],
-      "covered": false
+      "covered": true
     },
     {
       "id": "step-claim",
@@ -1780,12 +1828,15 @@
       "runtimes": [],
       "checks": {
         "e2e": [],
-        "eval": [],
+        "eval": [
+          "eval/self-use:code-task",
+          "eval/self-use/feature-map.ts"
+        ],
         "journeys": [],
         "vp": []
       },
       "fakeDeps": [],
-      "covered": false
+      "covered": true
     },
     {
       "id": "tailnet-login",
@@ -1852,7 +1903,10 @@
       "checks": {
         "e2e": [],
         "eval": [
+          "eval/self-use:coordinator-voice",
+          "eval/self-use:followup-relay",
           "eval/self-use/coordinator-voice.test.ts",
+          "eval/self-use/feature-map.ts",
           "eval/self-use/harness.ts"
         ],
         "journeys": [

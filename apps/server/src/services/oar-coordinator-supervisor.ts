@@ -265,9 +265,9 @@ function formatTurnPrompt(input: CoordinatorTurnInput): string {
 
 export const COORDINATOR_PROTOCOL_PROMPT = [
   '## Cairn Coordinator',
-  'Delegate repo/file/code/prototype work to Workers via `dispatch_task` (never guess); verify proof before done (`steer_task` if missing/broken; no extra attachments for plain text).',
+  'Delegate repo/file/code/prototype work—and any task in a named project—immediately to Workers via `dispatch_task` (pass `projectId` as the project name or ID; never inspect host repo directories in Coordinator bash or guess); verify proof before done (`steer_task` if missing/broken; no extra attachments for plain text).',
   'Drive native GUI via `machine_*` (background `cua-driver`, no focus steal).',
-  'Reply in user’s language: 1–3 crisp sentences, answer first, zero preamble (never "好的，我来帮你…").',
+  'Reply in user’s language: 1–3 crisp sentences, answer first, zero preamble or tool-call narration (never "好的，我来帮你…", "让我看看…", "Sure,", "Let me…", or "I\'ll…").',
   'Report status in plain language from tool summaries—never quote internal status codes or queue jargon.',
   'Never restate cards/attachments. Save habits via `memory_write`, templates/skills, or linters.',
   'GenUI guides: `skill://genui/SKILL.md`, `skill://genui/references/*.md` for `cairn.sendPrompt`.',
@@ -724,6 +724,8 @@ export class OarCoordinatorSupervisor {
     const provider = input.provider ?? managed.runtime;
     const credentialFingerprint = input.credentialFingerprint ?? `${input.teamId}:${provider}`;
     let assistantText = '';
+    let fallbackAssistantText = '';
+    let sawToolCall = false;
     let terminalStatus: 'completed' | 'failed' | 'aborted' | undefined;
     let terminalError: string | undefined;
 
@@ -736,8 +738,20 @@ export class OarCoordinatorSupervisor {
       if (record.kind === 'frame' && record.agentPath.length === 0) {
         for (const event of record.body.events) {
           if (event.kind === 'text_delta') {
+            if (sawToolCall) {
+              assistantText = '';
+              sawToolCall = false;
+            }
             assistantText += event.text;
+            if (assistantText.trim() !== '') {
+              fallbackAssistantText = assistantText;
+            }
             this.deps.convHub?.publishTextDelta(managed.threadId, event.text);
+          } else if (event.kind === 'tool_call_started' || event.kind === 'tool_call_ended') {
+            if (assistantText.trim() !== '') {
+              fallbackAssistantText = assistantText;
+            }
+            sawToolCall = true;
           } else if (event.kind === 'reasoning') {
             if (event.content.kind === 'text') {
               this.deps.convHub?.publishThinkingDelta(managed.threadId, event.content.text);
@@ -909,6 +923,8 @@ export class OarCoordinatorSupervisor {
             },
           });
           assistantText = '';
+          fallbackAssistantText = '';
+          sawToolCall = false;
           terminalStatus = undefined;
           terminalError = undefined;
           done = new Promise<void>((resolve) => {
@@ -927,12 +943,14 @@ export class OarCoordinatorSupervisor {
       }
 
       const finalStatus = terminalStatus ?? 'completed';
+      const finalAssistantText =
+        assistantText.trim() !== '' ? assistantText : fallbackAssistantText;
       return {
         sessionId: managed.sessionId,
         runtimeSessionId: managed.live.runtimeSessionId,
         runEpoch: managed.live.runEpoch,
         status: finalStatus,
-        assistantText,
+        assistantText: finalAssistantText,
         ...(terminalError !== undefined ? { error: terminalError } : {}),
       };
     } catch (error) {
@@ -1269,6 +1287,8 @@ export async function runNoToolsOarTurn(
   };
   const oarSession = await client.openSession(installation, sessionOptions);
   let assistantText = '';
+  let fallbackAssistantText = '';
+  let sawToolCall = false;
   let status: 'completed' | 'failed' | 'aborted' = 'completed';
   let error: string | undefined;
 
@@ -1286,7 +1306,19 @@ export async function runNoToolsOarTurn(
       if (record.kind === 'frame' && record.agentPath.length === 0) {
         for (const event of record.body.events) {
           if (event.kind === 'text_delta') {
+            if (sawToolCall) {
+              assistantText = '';
+              sawToolCall = false;
+            }
             assistantText += event.text;
+            if (assistantText.trim() !== '') {
+              fallbackAssistantText = assistantText;
+            }
+          } else if (event.kind === 'tool_call_started' || event.kind === 'tool_call_ended') {
+            if (assistantText.trim() !== '') {
+              fallbackAssistantText = assistantText;
+            }
+            sawToolCall = true;
           } else if (event.kind === 'turn_ended') {
             if (event.outcome.kind === 'completed') {
               status = 'completed';
@@ -1338,7 +1370,7 @@ export async function runNoToolsOarTurn(
     }
     await done;
     return {
-      assistantText,
+      assistantText: assistantText.trim() !== '' ? assistantText : fallbackAssistantText,
       runtimeSessionId: oarSession.id,
       status,
       ...(error !== undefined ? { error } : {}),

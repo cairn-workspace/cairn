@@ -41,6 +41,9 @@ export const CAPS_USD: Record<ScenarioName, number> = {
   computer: 2,
   'code-task': 1,
   'coordinator-voice': 1,
+  'coordinator-routing': 1,
+  'followup-relay': 1,
+  helpers: 1,
 };
 
 export const DEFAULT_RESULTS_PATH = join(homedir(), '.local/state/cairn/self-use/daily.json');
@@ -131,6 +134,10 @@ export const AFFECTED: readonly { paths: readonly RegExp[]; scenarios: readonly 
         /^eval\/self-use\/coordinator-voice/,
       ],
       scenarios: ['coordinator-voice'],
+    },
+    {
+      paths: [/^eval\/self-use\/coordinator-judgment/, /^eval\/self-use\/feature-map/],
+      scenarios: ['coordinator-routing', 'followup-relay', 'helpers'],
     },
   ];
 
@@ -287,6 +294,18 @@ export const RUNNERS: Record<ScenarioName, () => Promise<ScenarioRunner>> = {
   'coordinator-voice': async () => {
     const { runVoiceTrial } = await import('./coordinator-voice.js');
     return async (key) => reportOf(await runVoiceTrial(key));
+  },
+  'coordinator-routing': async () => {
+    const { runCoordinatorRoutingTrial } = await import('./coordinator-judgment.js');
+    return async (key) => reportOf(await runCoordinatorRoutingTrial(key));
+  },
+  'followup-relay': async () => {
+    const { runFollowupRelayTrial } = await import('./coordinator-judgment.js');
+    return async (key) => reportOf(await runFollowupRelayTrial(key));
+  },
+  helpers: async () => {
+    const { runHelpersTrial } = await import('./coordinator-judgment.js');
+    return async (key) => reportOf(await runHelpersTrial(key));
   },
 };
 
@@ -458,5 +477,9 @@ export async function main(argv: readonly string[], deps: MainDeps = {}): Promis
 }
 
 if (isEntryPoint(import.meta.url)) {
-  process.exitCode = await main(process.argv.slice(2));
+  const code = await main(process.argv.slice(2));
+  process.exitCode = code;
+  // Let the event loop drain naturally, but force-exit if a child/keepalive handle lingers
+  // after stdout and the results file have already been flushed.
+  setTimeout(() => process.exit(code), 2000).unref();
 }
