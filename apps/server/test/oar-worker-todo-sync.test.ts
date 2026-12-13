@@ -722,9 +722,10 @@ describe('OAR worker lifecycle sync', () => {
     seedCoordinatorThread(s);
     const machineId = insertMachine(s, { name: 'sync-queued-steer' });
     const token = machineToken(s, machineId);
-    const sentEvents: Array<Record<string, unknown>> = [];
+    const sentEvents: Array<Parameters<Parameters<typeof s.machineHub.subscribeMachine>[2]>[0]> =
+      [];
     let release = s.machineHub.subscribeMachine(s.team.id, machineId, (ev) => {
-      sentEvents.push(ev as unknown as Record<string, unknown>);
+      sentEvents.push(ev);
     });
 
     const task = await dispatchTask(s, machineId, 'Queued steer watch');
@@ -753,7 +754,7 @@ describe('OAR worker lifecycle sync', () => {
     expect(steered).toMatchObject({ ok: true, mode: 'followup_queued' });
 
     release = s.machineHub.subscribeMachine(s.team.id, machineId, (ev) => {
-      sentEvents.push(ev as unknown as Record<string, unknown>);
+      sentEvents.push(ev);
     });
     disposables.push(release);
     await drainOarSessionFollowups(oarWorkerDispatchOf(s.ctx), task.workerSessionId);

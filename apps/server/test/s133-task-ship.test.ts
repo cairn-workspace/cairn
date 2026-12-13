@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { machine, oarSessionFollowup, project, session, team, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
@@ -304,14 +304,16 @@ function expectEpoch3KeepsShipIdentity(sent: unknown[], sessionId: string, shipI
 }
 
 function installFollowupResumeFault(srv: TestServer) {
-  (srv.db as unknown as { $client: { exec(sql: string): unknown } }).$client.exec(`
+  srv.db.run(
+    sql.raw(`
     CREATE TEMP TRIGGER fail_followup_resume_commit
     BEFORE UPDATE OF state ON oar_session_followup
     WHEN NEW.state = 'resuming'
     BEGIN
       SELECT RAISE(ABORT, 'injected_followup_resume_failure');
     END;
-  `);
+  `),
+  );
 }
 
 async function postRawMachinePresence(
