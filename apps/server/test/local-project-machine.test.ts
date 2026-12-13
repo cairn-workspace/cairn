@@ -505,4 +505,35 @@ describe('s121 local project records its machine', () => {
       'localMachineId',
     );
   });
+
+  test('POST /api/projects (local) without localMachineId picks online team defaultMachineId over offline local runner (s164g)', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const offlineLocalId = insertMachine(s, { name: 'tw-dev', kind: 'local' });
+    s.db
+      .update(machineTable)
+      .set({ online: false })
+      .where(eq(machineTable.id, offlineLocalId))
+      .run();
+    const onlineRemoteId = insertMachine(s, { name: 's164b-linux-runner', kind: 'remote' });
+    s.db
+      .update(teamTable)
+      .set({ defaultMachineId: onlineRemoteId })
+      .where(eq(teamTable.id, s.team.id))
+      .run();
+
+    const repo = await makeLocalGitRepo();
+    const res = await s.app.request('/api/projects', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        name: 's164g-local-proj',
+        kind: 'local',
+        localPath: repo,
+      }),
+    });
+    expect(res.status).toBe(201);
+    const created = (await res.json()) as { localMachineId?: string | null };
+    expect(created.localMachineId).toBe(onlineRemoteId);
+  });
 });

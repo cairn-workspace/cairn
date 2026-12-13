@@ -25,6 +25,7 @@ import {
   schedule,
   secret,
   session,
+  team,
   todo,
 } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
@@ -234,12 +235,24 @@ async function validateLocalProjectTarget(
     assertLocalMachineExists(db, teamId, localMachineId);
   } else {
     const runners = db
-      .select({ id: machine.id, kind: machine.kind })
+      .select({ id: machine.id, kind: machine.kind, online: machine.online })
       .from(machine)
       .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
       .all();
+    const defaultMachineId =
+      db.select({ id: team.defaultMachineId }).from(team).where(eq(team.id, teamId)).get()?.id ??
+      null;
+    const onlineDefault =
+      defaultMachineId !== null
+        ? runners.find((row) => row.id === defaultMachineId && row.online)
+        : undefined;
+    const onlineLocal = runners.find((row) => row.kind === 'local' && row.online);
     const localRunner = runners.find((row) => row.kind === 'local');
-    if (localRunner !== undefined) {
+    if (onlineDefault !== undefined) {
+      localMachineId = onlineDefault.id;
+    } else if (onlineLocal !== undefined) {
+      localMachineId = onlineLocal.id;
+    } else if (localRunner !== undefined) {
       localMachineId = localRunner.id;
     } else if (runners.length > 0) {
       throw new HttpError(
