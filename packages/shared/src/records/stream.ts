@@ -311,8 +311,24 @@ export const streamServerEventSchema = z.discriminatedUnion('type', [
 ]);
 export type StreamServerEvent = z.infer<typeof streamServerEventSchema>;
 
-export const oarSessionKindSchema = z.enum(['coordinator', 'worker']);
+export const oarSessionKindSchema = z.enum(['coordinator', 'worker', 'helper']);
 export type OarSessionKind = z.infer<typeof oarSessionKindSchema>;
+
+export const helperWorkspaceModeSchema = z.enum(['shared', 'own']);
+export type HelperWorkspaceMode = z.infer<typeof helperWorkspaceModeSchema>;
+
+export const helperReportOutcomeSchema = z.enum(['completed', 'failed', 'aborted', 'rate_limited']);
+export type HelperReportOutcome = z.infer<typeof helperReportOutcomeSchema>;
+
+export const helperReportDeliveryStateSchema = z.enum([
+  'pending',
+  'delivered',
+  'undelivered_parent_stopped',
+]);
+export type HelperReportDeliveryState = z.infer<typeof helperReportDeliveryStateSchema>;
+
+export const agentProfileRoleSchema = z.enum(['worker', 'helper']);
+export type AgentProfileRole = z.infer<typeof agentProfileRoleSchema>;
 
 export const oarSessionStatusSchema = z.enum([
   'opening',
@@ -327,6 +343,7 @@ export const oarSessionStatusSchema = z.enum([
   'parked_offline',
   'completed',
   'failed',
+  'interrupted',
 ]);
 export type OarSessionStatus = z.infer<typeof oarSessionStatusSchema>;
 
@@ -360,6 +377,10 @@ export const oarSessionSchema = z.object({
   projectId: recordId.nullable().optional(),
   account: oarSessionAccountSchema.nullable().optional(),
   parentChiefThreadId: z.string().min(1).nullable().optional(),
+  parentSessionId: recordId.nullable().optional(),
+  workspaceMode: helperWorkspaceModeSchema.nullable().optional(),
+  sharedWrite: z.boolean().optional(),
+  queuedAt: epochMs.nullable().optional(),
   status: oarSessionStatusSchema,
   runEpoch: z.number().int().positive(),
   nextGlobalSeq: z.number().int().positive(),

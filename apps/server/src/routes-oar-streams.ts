@@ -1190,16 +1190,18 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         runEpoch: body.runEpoch,
         terminalStatus: 'disposed',
       });
-      settleOarWorkerTodoStopped(
-        {
-          db: ctx.db,
-          hub: ctx.hub,
-          user: ctx.user,
-          machineHub: ctx.machineHub,
-          ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
-        },
-        stopped,
-      );
+      if (stopped.kind !== 'helper') {
+        settleOarWorkerTodoStopped(
+          {
+            db: ctx.db,
+            hub: ctx.hub,
+            user: ctx.user,
+            machineHub: ctx.machineHub,
+            ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+          },
+          { ...stopped, kind: stopped.kind },
+        );
+      }
       try {
         await resumeRelayedFollowupsOnTerminalStatus(oarWorkerDispatchOf(ctx), {
           sessionId: stopped.id,
@@ -1358,7 +1360,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
             store: oarStreamStoreOf(ctx),
             dataDir: ctx.dataDir,
           },
-          updated,
+          { ...updated, kind: 'worker' },
           updated.status,
           { fromStatus: row.status },
         );
@@ -1637,7 +1639,7 @@ export function createOarStreamRoutes(ctx: AppContext) {
           ? Number.parseInt(rawLastEventId.trim(), 10)
           : undefined;
       const afterSeq = parsedLastEventId ?? queryAfterSeq;
-      const viewKind = requestedViewKind ?? row.kind;
+      const viewKind = requestedViewKind ?? (row.kind === 'coordinator' ? 'coordinator' : 'worker');
       const store = oarStreamStoreOf(ctx);
 
       if (afterSeq > 0) {

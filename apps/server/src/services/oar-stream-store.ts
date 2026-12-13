@@ -681,6 +681,10 @@ export class OarStreamStore implements RecordStream {
       machineId: input.machineId ?? null,
       projectId: input.projectId ?? null,
       parentChiefThreadId: input.parentChiefThreadId ?? null,
+      parentSessionId: null,
+      workspaceMode: null,
+      sharedWrite: false,
+      queuedAt: null,
       dispatchClientMessageId: input.dispatchClientMessageId ?? null,
       status: 'opening',
       runEpoch: 1,
@@ -938,11 +942,15 @@ export class OarStreamStore implements RecordStream {
           : 0;
       const shouldCheckpoint = checkpointTargetSeq > prevMaxGlobalSeq;
       let autoCheckpointState: StreamViewCheckpointState | null = null;
+      const autoViewKind = row.kind === 'coordinator' ? 'coordinator' : 'worker';
       for (const record of accepted) {
         foldStreamViewCheckpointRecord(position.viewFold, record);
         if (shouldCheckpoint && record.globalSeq === checkpointTargetSeq) {
           try {
-            autoCheckpointState = snapshotStreamViewCheckpointState(position.viewFold, row.kind);
+            autoCheckpointState = snapshotStreamViewCheckpointState(
+              position.viewFold,
+              autoViewKind,
+            );
           } catch {
             // Never abort folding or committed append updates on a checkpoint snapshot failure.
             autoCheckpointState = null;
@@ -968,7 +976,7 @@ export class OarStreamStore implements RecordStream {
         try {
           const autoCheckpoint = this.persistCheckpoint(row, {
             globalSeq: checkpointTargetSeq,
-            viewKind: row.kind,
+            viewKind: autoViewKind,
             state: autoCheckpointState,
           });
           this.publish(input.sessionId, {
