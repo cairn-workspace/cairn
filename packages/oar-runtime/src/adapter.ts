@@ -37,13 +37,22 @@ import {
 import {
   type AvailableInstallation,
   antigravityRuntime,
+  bottegaRuntime,
   claudeRuntime,
+  codebuddyRuntime,
   codexRuntime,
   createPiRuntime,
+  cursorRuntime,
   type DeliverOptions,
   devinRuntime,
+  dshRuntime,
+  factoryRuntime,
+  grokRuntime,
   type InstallationSnapshot,
+  kimiRuntime,
   opencodeRuntime,
+  qoderRuntime,
+  qwenRuntime,
   type RawEvent,
   type Runtime,
   type SessionOptions,
@@ -354,28 +363,57 @@ export function resolveDefaultPiRuntime(
     : createPiRuntime({ execution: 'subprocess' });
 }
 
+export interface CreateOarRuntimeClientOptions {
+  readonly piRuntime?: Runtime;
+  readonly acpClient?: OarRuntimeClient;
+  readonly runtimes?: Readonly<Partial<Record<Exclude<HarnessRuntime, 'acp'>, Runtime>>>;
+}
+
 export function createOarRuntimeClientFor(
   runtime: HarnessRuntime = 'antigravity',
-  opts?: { readonly piRuntime?: Runtime; readonly acpClient?: OarRuntimeClient },
+  opts?: CreateOarRuntimeClientOptions,
 ): OarRuntimeClient {
+  if (runtime === 'acp') {
+    if (opts?.acpClient === undefined) {
+      throw new Error("OAR runtime 'acp' needs the host's ACP client (opts.acpClient)");
+    }
+    return opts.acpClient;
+  }
+  const override = opts?.runtimes?.[runtime];
+  if (override !== undefined) {
+    return wrapOarRuntime(override, runtime);
+  }
   switch (runtime) {
     case 'antigravity':
       return wrapOarRuntime(antigravityRuntime, runtime);
+    case 'bottega':
+      return wrapOarRuntime(bottegaRuntime, runtime);
     case 'claude':
       return wrapOarRuntime(claudeRuntime, runtime);
+    case 'codebuddy':
+      return wrapOarRuntime(codebuddyRuntime, runtime);
     case 'codex':
       return wrapOarRuntime(codexRuntime, runtime);
+    case 'cursor':
+      return wrapOarRuntime(cursorRuntime, runtime);
     case 'devin':
       return wrapOarRuntime(devinRuntime, runtime);
+    case 'dsh':
+      return wrapOarRuntime(dshRuntime, runtime);
+    case 'factory':
+      return wrapOarRuntime(factoryRuntime, runtime);
+    case 'grok':
+      return wrapOarRuntime(grokRuntime, runtime);
+    case 'kimi':
+      return wrapOarRuntime(kimiRuntime, runtime);
     case 'opencode':
       return wrapOarRuntime(opencodeRuntime, runtime);
     case 'pi':
       return wrapOarRuntime(opts?.piRuntime ?? resolveDefaultPiRuntime(), runtime);
-    case 'acp':
-      if (opts?.acpClient === undefined) {
-        throw new Error("OAR runtime 'acp' needs the host's ACP client (opts.acpClient)");
-      }
-      return opts.acpClient;
+    case 'qoder':
+      return wrapOarRuntime(qoderRuntime, runtime);
+    case 'qwen':
+      return wrapOarRuntime(qwenRuntime, runtime);
   }
 }
 

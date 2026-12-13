@@ -6,6 +6,7 @@ import {
   type HarnessRuntime,
   isBackendRuntimeId,
   isBuildStepKind,
+  isHarnessRuntime,
   isInfoOutput,
   MACHINE_RUNTIMES,
   type MachineCapabilities,
@@ -42,8 +43,8 @@ export function stepRuntimeFor(
 export function harnessRuntimeForProvider(
   agentProvider: string | null | undefined,
 ): HarnessRuntime {
-  if (agentProvider === 'codex') return 'codex';
-  if (agentProvider === 'opencode' || agentProvider === 'opencode-go') return 'opencode';
+  if (agentProvider === 'opencode-go') return 'opencode';
+  if (isHarnessRuntime(agentProvider)) return agentProvider;
   const runtime = stepRuntimeFor(agentProvider);
   return runtime === 'claude-code' ? 'claude' : runtime;
 }

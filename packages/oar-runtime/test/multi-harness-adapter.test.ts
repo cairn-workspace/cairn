@@ -199,6 +199,17 @@ describe('multi-harness OAR adapter', () => {
     expect(openedWith).toEqual([{ cwd: '/tmp/pi', model: 'pi-1' }]);
 
     expect(() => createOarRuntimeClientFor('acp')).toThrow(/opts\.acpClient/i);
+
+    for (const entry of OAR_MANAGED_HARNESSES) {
+      const client = createOarRuntimeClientFor(entry.id);
+      expect(typeof client.probeInstallation).toBe('function');
+      expect(typeof client.openSession).toBe('function');
+    }
+    const fakeAcpClient: OarRuntimeClient = {
+      probeInstallation: async () => INSTALLATION,
+      openSession: async () => new FakeOarSession(),
+    };
+    expect(createOarRuntimeClientFor('acp', { acpClient: fakeAcpClient })).toBe(fakeAcpClient);
   });
 
   test('forwards model onto SessionOptions when provided and omits it when absent', () => {
@@ -229,16 +240,20 @@ describe('multi-harness OAR adapter', () => {
       'devin',
       'opencode',
       'pi',
+      'cursor',
+      'kimi',
+      'grok',
+      'qwen',
+      'qoder',
+      'codebuddy',
+      'factory',
+      'bottega',
+      'dsh',
     ]);
 
     const runtimes: Array<HarnessRuntime | undefined> = [
       undefined,
-      'antigravity',
-      'claude',
-      'codex',
-      'devin',
-      'opencode',
-      'pi',
+      ...OAR_MANAGED_HARNESSES.map((entry) => entry.id),
     ];
 
     for (const runtime of runtimes) {
