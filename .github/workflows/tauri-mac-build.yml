@@ -11,6 +11,15 @@ on:
         options:
           - arm64
           - x64
+      publish_release:
+        description: Publish a GitHub Release with the built Tauri macOS DMG
+        required: false
+        default: false
+        type: boolean
+      release_tag:
+        description: Optional release tag (e.g. desktop-v0.1.1304); defaults to desktop-v<pkg-version>-<short-sha>
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -77,3 +86,42 @@ jobs:
           name: cairn-tauri-macos-${{ inputs.arch || 'arm64' }}
           path: apps/tauri/src-tauri/target/*/release/bundle/dmg/*.dmg
           if-no-files-found: error
+
+  publish-release:
+    needs: [build-macos]
+    if: inputs.publish_release == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Download built macOS DMG artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: cairn-tauri-macos-${{ inputs.arch || 'arm64' }}
+          path: release-assets
+
+      - name: Publish GitHub Release with Tauri DMG and SHA256SUMS
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          ARCH: ${{ inputs.arch || 'arm64' }}
+        run: |
+          set -euo pipefail
+          short_sha="$(git rev-parse --short=9 HEAD)"
+          pkg_ver="$(node -e "console.log(JSON.parse(require('fs').readFileSync('apps/tauri/src-tauri/tauri.conf.json','utf8')).version)")"
+          tag="${INPUT_TAG:-desktop-v${pkg_ver}-${short_sha}}"
+          (cd release-assets && sha256sum *.dmg > SHA256SUMS.txt)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" release-assets/*.dmg release-assets/SHA256SUMS.txt --clobber
+            gh release edit "$tag" --draft=false --latest
+          else
+            gh release create "$tag" release-assets/*.dmg release-assets/SHA256SUMS.txt \
+              --title "Cairn ${tag}" \
+              --notes "Built from ${GITHUB_SHA} (Tauri macOS ${ARCH})." \
+              --latest
+          fi

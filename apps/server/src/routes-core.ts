@@ -534,6 +534,65 @@ export function createCoreRoutes(ctx: AppContext) {
         singleUser: true,
       });
     })
+    .get('/api/release/desktop', async (c) => {
+      const fallbackUrl = 'https://github.com/xiechimon/cairn/releases/latest';
+      const repo = process.env.CAIRN_DESKTOP_RELEASE_REPO?.trim() || 'xiechimon/cairn';
+      const apiBase =
+        process.env.CAIRN_DESKTOP_RELEASE_API_BASE?.trim() || 'https://api.github.com';
+      try {
+        const res = await fetch(`${apiBase}/repos/${repo}/releases/latest`, {
+          headers: { accept: 'application/vnd.github+json', 'user-agent': 'cairn-server' },
+          signal: AbortSignal.timeout(4_000),
+        });
+        if (!res.ok) {
+          return c.json({
+            available: false,
+            tag: null,
+            version: null,
+            publishedAt: null,
+            releaseUrl: fallbackUrl,
+            assets: [],
+          });
+        }
+        const data = (await res.json()) as {
+          tag_name?: string;
+          published_at?: string;
+          html_url?: string;
+          assets?: Array<{ name?: string; browser_download_url?: string; size?: number }>;
+        };
+        const tag = typeof data.tag_name === 'string' ? data.tag_name : null;
+        const version = tag?.replace(/^desktop-v/, '').replace(/^v/, '') ?? null;
+        const assets = Array.isArray(data.assets)
+          ? data.assets
+              .filter(
+                (a): a is { name: string; browser_download_url: string; size?: number } =>
+                  typeof a?.name === 'string' && typeof a?.browser_download_url === 'string',
+              )
+              .map((a) => ({
+                name: a.name,
+                url: a.browser_download_url,
+                ...(typeof a.size === 'number' ? { size: a.size } : {}),
+              }))
+          : [];
+        return c.json({
+          available: tag !== null && assets.length > 0,
+          tag,
+          version,
+          publishedAt: typeof data.published_at === 'string' ? data.published_at : null,
+          releaseUrl: typeof data.html_url === 'string' ? data.html_url : fallbackUrl,
+          assets,
+        });
+      } catch {
+        return c.json({
+          available: false,
+          tag: null,
+          version: null,
+          publishedAt: null,
+          releaseUrl: fallbackUrl,
+          assets: [],
+        });
+      }
+    })
     .get('/api/teams', conditionalGet(), (c) => {
       const row = ctx.db.select().from(team).where(eq(team.id, ctx.team.id)).get();
       return c.json(row === undefined ? [] : [toTeamRecord(row)]);
