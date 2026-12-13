@@ -850,7 +850,7 @@ export class OarStreamStore implements RecordStream {
   }
 
   async append(rawInput: StreamAppendRequest): Promise<OarStreamAppendResult> {
-    return this.appendInternal(rawInput, false);
+    return this.appendInternalSync(rawInput, false);
   }
 
   /**
@@ -863,14 +863,18 @@ export class OarStreamStore implements RecordStream {
     rawInput: StreamAppendRequest,
     options?: { assumeEmpty?: boolean },
   ): Promise<OarStreamAppendResult> {
-    return this.appendInternal(rawInput, true, options);
+    return this.appendInternalSync(rawInput, true, options);
   }
 
-  private async appendInternal(
+  appendServerOwnedSync(rawInput: StreamAppendRequest): OarStreamAppendResult {
+    return this.appendInternalSync(rawInput, true);
+  }
+
+  private appendInternalSync(
     rawInput: StreamAppendRequest,
     serverOwned: boolean,
-    options?: { assumeEmpty?: boolean },
-  ): Promise<OarStreamAppendResult> {
+    options: { assumeEmpty?: boolean } = {},
+  ): OarStreamAppendResult {
     const input = streamAppendRequestSchema.parse(rawInput);
     const row = this.requireSession(input.sessionId);
     if (serverOwned) {

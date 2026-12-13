@@ -15,7 +15,7 @@ import { oarWorkerDispatchOf } from '../routes-oar-streams.js';
 import { noteManualAccountSelection } from './automatic-account-switch.js';
 import {
   buildOarWorkerEventPlan,
-  followupEpochRestartFor,
+  prepareFollowupEpochRestart,
   retargetFollowupsForEpochRestart,
 } from './oar-worker-dispatch.js';
 import { isServerHostMachineId, requireServerHostVendor } from './server-host-accounts.js';
@@ -241,7 +241,7 @@ export function moveMachineVendorSessions(
       .where(eq(todo.latestBuildId, s.id))
       .get();
     const projectId = priorMeta?.projectId ?? linkedTodo?.projectId ?? null;
-    const epochRestart = followupEpochRestartFor(dispatchDeps, s.id, s.runEpoch);
+    const epochRestart = prepareFollowupEpochRestart(dispatchDeps, s.id, s.runEpoch);
     const eventPlan = buildOarWorkerEventPlan(dispatchDeps, {
       sessionId: s.id,
       runtime: s.runtime,

@@ -23,7 +23,7 @@ import type { MachineWakeHub } from './machine-wake-hub.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import {
   buildOarWorkerEventPlan,
-  followupEpochRestartFor,
+  prepareFollowupEpochRestart,
   resolveOarWorkerRunner,
   retargetFollowupsForEpochRestart,
 } from './oar-worker-dispatch.js';
@@ -374,7 +374,7 @@ export async function handoffOarSession(
   if (brief === null) brief = deterministicHandoffBrief(facts);
 
   const nextEpoch = row.runEpoch + 1;
-  const epochRestart = followupEpochRestartFor(deps, input.sessionId, row.runEpoch);
+  const epochRestart = prepareFollowupEpochRestart(deps, input.sessionId, row.runEpoch);
   const eventPlan = buildOarWorkerEventPlan(deps, {
     sessionId: input.sessionId,
     runtime: row.runtime,
