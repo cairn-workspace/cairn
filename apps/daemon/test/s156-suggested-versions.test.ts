@@ -7,12 +7,12 @@ import {
 
 describe('s156: suggested-versions advisory on installation summaries', () => {
   it('flags outdated runtime versions via @botiverse/oar/suggested-versions', () => {
-    const outdatedSnapshot = {
+    const outdatedSnapshot: InstallationSnapshot = {
       kind: 'available',
       via: 'executable',
-      executable: '/usr/local/bin/claude',
+      command: '/usr/local/bin/claude',
       version: '0.1.0',
-    } as unknown as InstallationSnapshot;
+    };
 
     const advice = checkInstallationSuggestedVersion('claude', outdatedSnapshot);
     expect(advice).not.toBeNull();
@@ -27,22 +27,19 @@ describe('s156: suggested-versions advisory on installation summaries', () => {
   });
 
   it('omits suggestedUpgrade when version meets or exceeds floor or when unavailable', () => {
-    const currentSnapshot = {
+    const currentSnapshot: InstallationSnapshot = {
       kind: 'available',
       via: 'executable',
-      executable: '/usr/local/bin/claude',
+      command: '/usr/local/bin/claude',
       version: '999.0.0',
-    } as unknown as InstallationSnapshot;
+    };
 
     expect(checkInstallationSuggestedVersion('claude', currentSnapshot)).toBeNull();
 
     const current = summarizeInstallation(currentSnapshot, 'claude');
     expect(current.suggestedUpgrade).toBeUndefined();
 
-    const missing = summarizeInstallation(
-      { kind: 'not_found' } as unknown as InstallationSnapshot,
-      'claude',
-    );
+    const missing = summarizeInstallation({ kind: 'not_found' }, 'claude');
     expect(missing.suggestedUpgrade).toBeUndefined();
   });
 });

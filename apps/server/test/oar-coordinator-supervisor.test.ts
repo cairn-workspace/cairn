@@ -2678,9 +2678,34 @@ describe('OAR Coordinator Supervisor', () => {
     let disposed = false;
     let prompted = false;
     const fake = createFakeOarRuntime({
-      onPrompt: async () => {
+      onPrompt: async (_input, _emit, controls) => {
         prompted = true;
-        return { kind: 'accepted' } as unknown as ControlOutcome;
+        const seq = controls.seq();
+        const requestId = `req-${seq}`;
+        return {
+          kind: 'accepted',
+          seq,
+          requestId,
+          request: {
+            kind: 'request',
+            id: requestId,
+            direction: 'toRuntime',
+            sessionId: controls.sessionId,
+            agentPath: [],
+            seq,
+            receivedAt: Date.now(),
+            body: { kind: 'prompt', input: 'LONG turn' },
+          },
+          response: {
+            kind: 'response',
+            requestId,
+            sessionId: controls.sessionId,
+            agentPath: [],
+            seq: seq + 1,
+            receivedAt: Date.now(),
+            body: { kind: 'accepted' },
+          },
+        };
       },
       onDispose: async () => {
         await new Promise((resolve) => setTimeout(resolve, 40));

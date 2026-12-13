@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type {
-  AvailableInstallation,
   InputImage,
+  InstallationSnapshot,
   McpServer,
   PromptOptions,
   RawEvent,
@@ -42,12 +42,13 @@ function createFakeSession(opts: {
           agentPath: [],
           body: {
             type: 'assistant',
+            native: null,
             events: [
               { kind: 'text_delta', text: 'ok' },
               { kind: 'turn_ended', outcome: { kind: 'completed' } },
             ],
           },
-        } as unknown as RawEvent);
+        });
       });
       return { kind: 'accepted' };
     },
@@ -108,12 +109,13 @@ describe('s156: OAR native serveMcpTools HTTP bridge, native images, and install
     try {
       const seenClaudeServers: McpServer[][] = [];
       const claudeClient: OarRuntimeClient = {
-        async probeInstallation() {
+        async probeInstallation(): Promise<InstallationSnapshot> {
           return {
             kind: 'available',
-            executable: '/bin/claude',
+            via: 'executable',
+            command: '/bin/claude',
             version: '2.0.0',
-          } as unknown as AvailableInstallation;
+          };
         },
         async openSession(_inst, options) {
           seenClaudeServers.push([...(options.mcpServers ?? [])]);
@@ -156,12 +158,13 @@ describe('s156: OAR native serveMcpTools HTTP bridge, native images, and install
 
       const seenAgyServers: McpServer[][] = [];
       const agyClient: OarRuntimeClient = {
-        async probeInstallation() {
+        async probeInstallation(): Promise<InstallationSnapshot> {
           return {
             kind: 'available',
-            executable: '/bin/agy',
+            via: 'executable',
+            command: '/bin/agy',
             version: '1.0.0',
-          } as unknown as AvailableInstallation;
+          };
         },
         async openSession(_inst, options) {
           seenAgyServers.push([...(options.mcpServers ?? [])]);
@@ -209,19 +212,20 @@ describe('s156: OAR native serveMcpTools HTTP bridge, native images, and install
   it('passes native promptImages only when session.capabilities.images !== false', async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), 'cairn-s156-img-'));
     try {
-      const sampleImage = {
+      const sampleImage: InputImage = {
         path: join(tmpDir, 'diagram.png'),
         mediaType: 'image/png',
-      } as unknown as InputImage;
+      };
 
       const supportedPromptSpy = vi.fn();
       const supportedClient: OarRuntimeClient = {
-        async probeInstallation() {
+        async probeInstallation(): Promise<InstallationSnapshot> {
           return {
             kind: 'available',
-            executable: '/bin/claude',
+            via: 'executable',
+            command: '/bin/claude',
             version: '2.0.0',
-          } as unknown as AvailableInstallation;
+          };
         },
         async openSession() {
           return createFakeSession({
@@ -258,12 +262,13 @@ describe('s156: OAR native serveMcpTools HTTP bridge, native images, and install
 
       const unsupportedPromptSpy = vi.fn();
       const unsupportedClient: OarRuntimeClient = {
-        async probeInstallation() {
+        async probeInstallation(): Promise<InstallationSnapshot> {
           return {
             kind: 'available',
-            executable: '/bin/codex',
+            via: 'executable',
+            command: '/bin/codex',
             version: '2.0.0',
-          } as unknown as AvailableInstallation;
+          };
         },
         async openSession() {
           return createFakeSession({
@@ -304,12 +309,14 @@ describe('s156: OAR native serveMcpTools HTTP bridge, native images, and install
     const tmpDir = mkdtempSync(join(tmpdir(), 'cairn-s156-unsup-'));
     try {
       const client: OarRuntimeClient = {
-        async probeInstallation() {
+        async probeInstallation(): Promise<InstallationSnapshot> {
           return {
             kind: 'unsupported',
-            code: 'unsupported_version',
+            code: 'version_unsupported',
+            via: 'executable',
+            command: '/bin/claude',
             reason: 'requires claude >= 2.0.0 (found 1.0.0)',
-          } as unknown as unknown as AvailableInstallation;
+          };
         },
         async openSession() {
           throw new Error('should not open');
@@ -336,7 +343,7 @@ describe('s156: OAR native serveMcpTools HTTP bridge, native images, and install
         },
       );
       expect(result.status).toBe('failed');
-      expect(result.error).toContain('unsupported_version');
+      expect(result.error).toContain('version_unsupported');
       expect(result.error).toContain('requires claude >= 2.0.0');
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });

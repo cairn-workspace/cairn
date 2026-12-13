@@ -10,7 +10,7 @@ import { extractOarSessionUsage, extractRecordUsage } from '../src/services/run-
 
 describe('s156: OAR observe usage + failureAdvice wiring', () => {
   it('extractOarSessionUsage delegates to @botiverse/oar/observe usageOf and contextUsageOf', () => {
-    const records = [
+    const records: RawEvent[] = [
       {
         kind: 'frame',
         seq: 0,
@@ -19,6 +19,7 @@ describe('s156: OAR observe usage + failureAdvice wiring', () => {
         agentPath: [],
         body: {
           type: 'system',
+          native: null,
           events: [{ kind: 'model', model: 'claude-sonnet-4-6' }],
         },
       },
@@ -31,11 +32,11 @@ describe('s156: OAR observe usage + failureAdvice wiring', () => {
         agentPath: [],
         body: {
           type: 'assistant',
+          native: null,
           events: [
             {
               kind: 'usage',
               usage: {
-                scope: 'turn',
                 tokens: {
                   input: 1200,
                   output: 450,
@@ -45,6 +46,7 @@ describe('s156: OAR observe usage + failureAdvice wiring', () => {
                 context: {
                   tokens: 1650,
                   contextWindow: 200_000,
+                  percent: (1650 / 200_000) * 100,
                 },
               },
             },
@@ -60,11 +62,11 @@ describe('s156: OAR observe usage + failureAdvice wiring', () => {
         agentPath: ['sub-1'],
         body: {
           type: 'assistant',
+          native: null,
           events: [
             {
               kind: 'usage',
               usage: {
-                scope: 'turn',
                 tokens: {
                   input: 800,
                   output: 250,
@@ -84,6 +86,7 @@ describe('s156: OAR observe usage + failureAdvice wiring', () => {
         agentPath: [],
         body: {
           type: 'assistant',
+          native: null,
           events: [
             {
               kind: 'usage',
@@ -91,13 +94,14 @@ describe('s156: OAR observe usage + failureAdvice wiring', () => {
                 context: {
                   tokens: 2700,
                   contextWindow: 200_000,
+                  percent: (2700 / 200_000) * 100,
                 },
               },
             },
           ],
         },
       },
-    ] as unknown as RawEvent[];
+    ];
 
     const result = extractOarSessionUsage(records, 'sess-1');
     expect(result.model).toBe('claude-sonnet-4-6');
