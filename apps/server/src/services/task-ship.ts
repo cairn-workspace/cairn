@@ -3,8 +3,11 @@ import {
   latestGitReceipt,
   type OarWorkerShipSpec,
   type StreamRecord,
+  type TaskAutoShip,
+  type TaskAutoShipSetter,
   type TaskShip,
   type TaskShipConflictReason,
+  taskAutoShipSchema,
   taskShipSchema,
 } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -29,6 +32,187 @@ const PR_URL_RE = new RegExp(
   `${['ht', 'tps?://'].join('')}[^\\s<>()"'\`]+\\/(?:pull|pulls|merge_requests)\\/\\d+`,
   'i',
 );
+
+const NEGATED_AUTO_SHIP_RE =
+  /(?:不要|别|勿|禁止|取消|关闭)\s*(?:直接|自动)?\s*(?:合并|合入|合进|merge|ship)|\b(?:don'?t|do\s+not|never|disable|turn\s+off|no)\s+(?:auto[\s-]?(?:merge|ship)|(?:merge|ship)\s+(?:automatically|when\s+done))\b/i;
+
+const EXPLICIT_AUTO_SHIP_RE =
+  /(?:做完|完成后|写完|改完|修完|修好后|测试通过后|验证通过后|通过后|跑通后|结束后|搞定后)\s*(?:直接|自动|就)?\s*(?:合并|合入|合进|提交并合并|merge|ship)|(?:直接|自动)\s*(?:合并|合入|合进)|\bauto[\s-]?(?:merge|ship)\b|\b(?:merge|ship)\b[^.!?\n]{0,32}\b(?:when\s+done|once\s+done|automatically|as\s+soon\s+as\s+(?:it'?s\s+|they'?re\s+)?(?:done|green|passing)|if\s+(?:tests?|checks?|ci|gate)\s+pass)\b/i;
+
+export function userMessageRequestsAutoShip(text: string | null | undefined): boolean {
+  if (typeof text !== 'string') return false;
+  const trimmed = text.trim();
+  if (trimmed === '') return false;
+  if (NEGATED_AUTO_SHIP_RE.test(trimmed)) return false;
+  return EXPLICIT_AUTO_SHIP_RE.test(trimmed);
+}
+
+export function setOarSessionAutoShip(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'teamId' | 'hub'>,
+  sessionId: string,
+  input: {
+    enabled: boolean;
+    setBy: TaskAutoShipSetter;
+    userMessage?: string | null;
+    disabledReason?: string | null;
+  },
+): TaskAutoShip {
+  const row = deps.db.select().from(session).where(eq(session.id, sessionId)).get();
+  if (!row || row.teamId !== deps.teamId) {
+    throw notFound(`OAR session ${sessionId}`);
+  }
+  if (row.kind !== 'worker') {
+    throwShipConflict(
+      'not-a-project-task',
+      'Only project task worker sessions support auto-merge.',
+    );
+  }
+  if (input.enabled) {
+    // Paseo git policy: auto-merge can only be enabled before shipping starts or completes.
+    if (row.ship?.state === 'shipping') {
+      throwShipConflict('already-shipping', 'This task is already shipping.');
+    }
+    if (row.ship?.state === 'shipped') {
+      throw new HttpError(409, 'This task is already shipped.', 'already-shipped');
+    }
+    if (input.setBy === 'coordinator' && !userMessageRequestsAutoShip(input.userMessage)) {
+      throw new HttpError(
+        403,
+        'Coordinator may enable auto-merge only when the user explicitly asked for it.',
+        'auto-ship-not-requested',
+      );
+    }
+  }
+  const at = nowMs();
+  const nextAutoShip = taskAutoShipSchema.parse({
+    enabled: input.enabled,
+    setBy: input.setBy,
+    setAt: at,
+    ...(!input.enabled && input.disabledReason?.trim()
+      ? { disabledReason: input.disabledReason.trim().slice(0, 500) }
+      : {}),
+  });
+  deps.db
+    .update(session)
+    .set({ autoShip: nextAutoShip, updatedAt: at })
+    .where(eq(session.id, sessionId))
+    .run();
+  publishLinkedTodoForSession(deps.db, deps.hub, sessionId);
+  return nextAutoShip;
+}
+
+export function evaluateAutoShipGate(input: {
+  records: readonly StreamRecord[];
+  runEpoch: number;
+  terminalStatus: 'completed' | 'failed' | 'disposed';
+  receipt: GitReceipt | null;
+}): { ok: true } | { ok: false; reason: string } {
+  const errorText = latestErrorTextForEpoch(input.records, input.runEpoch);
+  if (input.terminalStatus !== 'completed') {
+    return {
+      ok: false,
+      reason: (errorText || `任务状态为 ${input.terminalStatus}，未自动合并`).slice(0, 500),
+    };
+  }
+  if (errorText !== '') {
+    return { ok: false, reason: errorText.slice(0, 500) };
+  }
+  const receipt = input.receipt;
+  if (
+    receipt === null ||
+    receipt.headSha === null ||
+    receipt.reason === 'no_changes' ||
+    (receipt.ahead === 0 && receipt.ship === undefined)
+  ) {
+    return { ok: false, reason: '没有可合并的提交，未自动合并' };
+  }
+  if (receipt.ship?.state === 'failed') {
+    return {
+      ok: false,
+      reason: (receipt.ship.reason || '合并门禁未通过').slice(0, 500),
+    };
+  }
+  return { ok: true };
+}
+
+export async function triggerAutoShipOnTaskDone(
+  deps: OarWorkerDispatchDeps,
+  input: {
+    sessionId: string;
+    runEpoch: number;
+    terminalStatus: 'completed' | 'failed' | 'disposed';
+  },
+): Promise<{ action: 'noop' | 'shipped' | 'gate_failed'; shipId?: string; reason?: string }> {
+  const row = deps.db.select().from(session).where(eq(session.id, input.sessionId)).get();
+  if (!row || row.teamId !== deps.teamId || row.kind !== 'worker') {
+    return { action: 'noop' };
+  }
+  if (row.autoShip?.enabled !== true) {
+    return { action: 'noop' };
+  }
+  if (row.ship?.state === 'shipping' || row.ship?.state === 'shipped') {
+    return { action: 'noop' };
+  }
+
+  const records = deps.store.readAll(input.sessionId);
+  const receipt = latestGitReceipt(records);
+  const gate = evaluateAutoShipGate({
+    records,
+    runEpoch: input.runEpoch,
+    terminalStatus: input.terminalStatus,
+    receipt,
+  });
+
+  if (!gate.ok) {
+    const at = nowMs();
+    const failedShip = taskShipSchema.parse({
+      state: 'failed',
+      ...(receipt?.headSha ? { headSha: receipt.headSha } : {}),
+      reason: gate.reason,
+      at,
+    });
+    const disabledAutoShip = taskAutoShipSchema.parse({
+      enabled: false,
+      setBy: row.autoShip.setBy,
+      setAt: at,
+      disabledReason: gate.reason,
+    });
+    deps.db
+      .update(session)
+      .set({ ship: failedShip, autoShip: disabledAutoShip, updatedAt: at })
+      .where(eq(session.id, input.sessionId))
+      .run();
+    publishLinkedTodoForSession(deps.db, deps.hub, input.sessionId);
+    return { action: 'gate_failed', reason: gate.reason };
+  }
+
+  try {
+    const { shipId } = await startOarSessionShip(deps, input.sessionId);
+    return { action: 'shipped', shipId };
+  } catch (error) {
+    const reason = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+    const at = nowMs();
+    const failedShip = taskShipSchema.parse({
+      state: 'failed',
+      ...(receipt?.headSha ? { headSha: receipt.headSha } : {}),
+      reason,
+      at,
+    });
+    const disabledAutoShip = taskAutoShipSchema.parse({
+      enabled: false,
+      setBy: row.autoShip.setBy,
+      setAt: at,
+      disabledReason: reason,
+    });
+    deps.db
+      .update(session)
+      .set({ ship: failedShip, autoShip: disabledAutoShip, updatedAt: at })
+      .where(eq(session.id, input.sessionId))
+      .run();
+    publishLinkedTodoForSession(deps.db, deps.hub, input.sessionId);
+    return { action: 'gate_failed', reason };
+  }
+}
 
 export function shipClientMessageId(shipId: string): string {
   return `ship-${shipId}`;
@@ -395,9 +579,21 @@ export function settleOarSessionShipIfPending(input: {
     }
   }
 
+  const nextAutoShip =
+    row.autoShip?.enabled === true
+      ? taskAutoShipSchema.parse({
+          enabled: false,
+          setBy: row.autoShip.setBy,
+          setAt: at,
+          ...(settled.state === 'failed' && settled.reason !== undefined
+            ? { disabledReason: settled.reason.slice(0, 500) }
+            : {}),
+        })
+      : row.autoShip;
+
   input.db
     .update(session)
-    .set({ ship: settled, updatedAt: at })
+    .set({ ship: settled, autoShip: nextAutoShip, updatedAt: at })
     .where(eq(session.id, input.sessionId))
     .run();
   if (metadata !== null) {

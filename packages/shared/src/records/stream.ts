@@ -73,6 +73,28 @@ export const taskShipResponseSchema = z.object({
 });
 export type TaskShipResponse = z.infer<typeof taskShipResponseSchema>;
 
+export const TASK_AUTO_SHIP_SETTERS = ['owner', 'coordinator'] as const;
+export const taskAutoShipSetterSchema = z.enum(TASK_AUTO_SHIP_SETTERS);
+export type TaskAutoShipSetter = z.infer<typeof taskAutoShipSetterSchema>;
+
+export const taskAutoShipSchema = z.object({
+  enabled: z.boolean(),
+  setBy: taskAutoShipSetterSchema,
+  setAt: epochMs,
+  disabledReason: z.string().min(1).max(2000).optional(),
+});
+export type TaskAutoShip = z.infer<typeof taskAutoShipSchema>;
+
+export const taskAutoShipBodySchema = z.object({
+  enabled: z.boolean(),
+});
+export type TaskAutoShipBody = z.infer<typeof taskAutoShipBodySchema>;
+
+export const taskAutoShipResponseSchema = z.object({
+  autoShip: taskAutoShipSchema,
+});
+export type TaskAutoShipResponse = z.infer<typeof taskAutoShipResponseSchema>;
+
 export const gitReceiptReasonSchema = z.enum([
   'no_changes',
   'push_refused',
@@ -394,6 +416,7 @@ export const oarSessionSchema = z.object({
   updatedAt: epochMs,
   closedAt: epochMs.nullable(),
   ship: taskShipSchema.nullable().optional(),
+  autoShip: taskAutoShipSchema.nullable().optional(),
 });
 export type OarSession = z.infer<typeof oarSessionSchema>;
 
