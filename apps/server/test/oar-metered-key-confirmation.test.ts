@@ -90,6 +90,24 @@ function seedProviders(s: TestServer): void {
     .run();
 }
 
+async function fetchCredentialAuth(
+  s: TestServer,
+  token: string,
+  sessionId: string,
+  runEpoch: number,
+): Promise<Record<string, { type?: string; key?: string }>> {
+  const res = await s.app.request('/api/machine/oar/credential', {
+    method: 'POST',
+    headers: machineHeaders(token),
+    body: JSON.stringify({ sessionId, runEpoch, requestId: `cred-${sessionId}-${runEpoch}` }),
+  });
+  expect(res.status).toBe(200);
+  const body = (await res.json()) as {
+    piAgent?: { auth?: Record<string, { type?: string; key?: string }> };
+  };
+  return body.piAgent?.auth ?? {};
+}
+
 function readAuth(agentDir: string | undefined): Record<string, { type?: string; key?: string }> {
   if (agentDir === undefined) throw new Error('dispatch carried no PI_CODING_AGENT_DIR');
   return JSON.parse(readFileSync(join(agentDir, 'auth.json'), 'utf8')) as Record<
@@ -181,7 +199,9 @@ describe('metered API key confirmation', () => {
         env?: Record<string, string>;
       };
       expect(firstWorker.model).toBe(`openai-codex/${MODEL_ID}`);
-      const firstAuth = readAuth(firstWorker.env?.PI_CODING_AGENT_DIR);
+      expect(firstWorker.env?.PI_CODING_AGENT_DIR).toBeUndefined();
+      expect(firstWorker.env?.OAR_PI_AGENT_DIR).toBeUndefined();
+      const firstAuth = await fetchCredentialAuth(s, token, sessionId, body.session.runEpoch);
       expect(firstAuth['openai-codex']?.key).toBe(OAUTH_TOKEN);
       expect(firstAuth.openrouter).toBeUndefined();
 
@@ -240,7 +260,9 @@ describe('metered API key confirmation', () => {
         runtime: 'pi',
         model: `openrouter/${MODEL_ID}`,
       });
-      const secondAuth = readAuth(second.env?.PI_CODING_AGENT_DIR);
+      expect(second.env?.PI_CODING_AGENT_DIR).toBeUndefined();
+      expect(second.env?.OAR_PI_AGENT_DIR).toBeUndefined();
+      const secondAuth = await fetchCredentialAuth(s, token, sessionId, 2);
       expect(secondAuth.openrouter).toEqual({ type: 'api_key', key: METERED_KEY });
       expect(sessionRow(s, sessionId)).toMatchObject({ status: 'opening', runEpoch: 2 });
       expect(quotaWaitForSession({ db: s.db }, sessionId)).toBeNull();
