@@ -71,7 +71,12 @@ export default async function conversationModel({ window, mode, evidenceDir }) {
     await send(window, `model pick first ${Date.now() % 100000}`);
     await window.getByText('answered by journey-model').first().waitFor({ timeout: 60_000 });
 
-    const chip = window.getByTestId('home-c').getByTestId('composer-model-chip');
+    const toggle = window.getByTestId('drawer-toggle');
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+      await toggle.click();
+    }
+    await window.getByTestId('drawer-tab-advanced').click();
+    const chip = window.getByTestId('composer-model-chip');
     await chip.waitFor({ timeout: 30_000 });
     assert.match(await chip.innerText(), /journey-model\b/, 'chip did not name the default model');
     await chip.click();

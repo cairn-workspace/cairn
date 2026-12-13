@@ -26,10 +26,12 @@ export default async function coordinatorChat({ window, mode, evidenceDir }) {
     await window.keyboard.press('Enter');
     await window.getByText(message, { exact: true }).first().waitFor({ timeout: 30_000 });
     await window.getByText(REPLY).first().waitFor({ timeout: 60_000 });
-    await window
-      .getByTestId('home-c')
-      .getByTestId('composer-model-chip')
-      .waitFor({ timeout: 30_000 });
+    const toggle = window.getByTestId('drawer-toggle');
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+      await toggle.click();
+    }
+    await window.getByTestId('drawer-tab-advanced').click();
+    await window.getByTestId('composer-model-chip').waitFor({ timeout: 30_000 });
     await window.screenshot({ path: join(evidenceDir, `${mode}-coordinator-chat.png`) });
     await window.goto(new URL('/app/usage', window.url()).toString());
     const row = window.getByTestId('usage-conversation').first();

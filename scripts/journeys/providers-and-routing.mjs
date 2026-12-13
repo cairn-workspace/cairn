@@ -26,7 +26,7 @@ export default async function providersAndRouting({ window, mode, evidenceDir })
 
   await apiJson(window, '/api/projects', {
     method: 'POST',
-    body: JSON.stringify({ name: `packaged ${mode} routing`, repoKind: 'hosted' }),
+    body: JSON.stringify({ name: `packaged ${mode} routing` }),
   });
 
   await apiJson(window, `/api/teams/${teamId}/providers`, {

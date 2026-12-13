@@ -24,7 +24,7 @@ export default async function projectsAndSettings({ window, mode, evidenceDir })
   if (Array.isArray(projects) && projects.length === 0) {
     await apiJson(window, '/api/projects', {
       method: 'POST',
-      body: JSON.stringify({ name: `a4-baseline-${mode}`, repoKind: 'hosted' }),
+      body: JSON.stringify({ name: `a4-baseline-${mode}` }),
     });
   }
 
@@ -53,13 +53,17 @@ export default async function projectsAndSettings({ window, mode, evidenceDir })
   const instructionsText = 'A4 real-stack instructions persisted in SQLite';
   await instructionsInput.click();
   await instructionsInput.fill(instructionsText);
-  await window.getByRole('button', { name: /^(保存项目说明|Save instructions)$/ }).click();
-  await window.waitForFunction(() => {
-    const button = document.querySelector(
-      'button[aria-label="保存项目说明"], button[aria-label="Save instructions"]',
-    );
-    return button instanceof HTMLButtonElement && button.disabled;
-  });
+  await Promise.all([
+    window.waitForResponse(
+      (response) =>
+        response.request().method() === 'PATCH' &&
+        response.url().includes(`/api/projects/${projectId}`) &&
+        response.status() >= 200 &&
+        response.status() < 300,
+      { timeout: 15_000 },
+    ),
+    instructionsInput.blur(),
+  ]);
 
   await window.reload();
   await instructionsInput.waitFor({ timeout: 15_000 });
