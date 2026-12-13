@@ -1,347 +1,344 @@
 #!/usr/bin/env node
-// Run the only approved Cairn self-development landing path from inside a task worktree:
-// changed-area e2e -> gate-e2e.json -> integrate-slice.mjs. This wrapper never merges directly.
 import { spawnSync } from 'node:child_process';
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  realpathSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { createServer } from 'node:net';
-import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const SCRIPT_PATH = fileURLToPath(import.meta.url);
-const INTEGRATE = join(dirname(SCRIPT_PATH), 'integrate-slice.mjs');
-const DEFAULT_HEAVY_WRAPPER = join(dirname(SCRIPT_PATH), 'heavy.sh');
-const BASE_BRANCH = process.env.CAIRN_SHIP_BASE_BRANCH ?? 'integration/local';
-const STATE_HOME = process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state');
-const EVIDENCE = process.env.CAIRN_INTEGRATE_EVIDENCE ?? join(STATE_HOME, 'cairn', 'gate-evidence');
-const INT_WT =
-  process.env.CAIRN_INTEGRATE_WORKTREE ??
-  '/home/xmon/Code/AgentProjects/cairn/.claude/worktrees/integration';
-const LOCK =
-  process.env.CAIRN_INTEGRATE_LOCK ?? '/home/xmon/.local/state/cairn-integration/integrate.lock';
-const SKIP_INSTALL = process.env.CAIRN_SHIP_SKIP_INSTALL === '1';
-const MAX_ATTEMPTS = 2;
+const OPS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const BASE_BRANCH = process.env.CAIRN_SHIP_BASE_BRANCH ?? 'main';
+const INT_WT = process.env.CAIRN_INTEGRATE_WORKTREE ?? '/home/xmon/Code/AgentProjects/cairn';
+const MAX_ATTEMPTS = Number.parseInt(process.env.CAIRN_SHIP_MAX_ATTEMPTS ?? '2', 10) || 2;
 
-function run(cmd, args, opts = {}) {
-  const res = spawnSync(cmd, args, {
-    cwd: opts.cwd ?? process.cwd(),
-    env: { ...process.env, ...(opts.env ?? {}) },
+function parseArgs(argv) {
+  const args = {
+    slice: '',
+    base: BASE_BRANCH,
+    worktree: '',
+    dryRun: false,
+  };
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (token === '--slice') {
+      args.slice = argv[i + 1] ?? '';
+      i += 1;
+    } else if (token === '--base') {
+      args.base = argv[i + 1] ?? BASE_BRANCH;
+      i += 1;
+    } else if (token === '--worktree') {
+      args.worktree = argv[i + 1] ?? '';
+      i += 1;
+    } else if (token === '--dry-run') {
+      args.dryRun = true;
+    } else if (!token.startsWith('--') && !args.slice) {
+      args.slice = token;
+    } else {
+      throw new Error(`Unknown argument: ${token}`);
+    }
+  }
+
+  return args;
+}
+
+function runGit(cwd, gitArgs, { allowFail = false } = {}) {
+  const result = spawnSync('git', gitArgs, {
+    cwd,
     encoding: 'utf8',
-    timeout: opts.timeout ?? 120_000,
-    maxBuffer: 32 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
+
+  if (result.status !== 0 && !allowFail) {
+    const stderr = (result.stderr ?? '').trim();
+    throw new Error(`git ${gitArgs.join(' ')} failed (code ${result.status ?? 1}): ${stderr}`);
+  }
+
   return {
-    code: res.status ?? (res.error ? 124 : 1),
-    out: `${res.stdout ?? ''}${res.stderr ?? ''}`,
+    ok: result.status === 0,
+    status: result.status ?? 1,
+    out: (result.stdout ?? '').trim(),
+    err: (result.stderr ?? '').trim(),
   };
 }
 
-function git(args, opts = {}) {
-  return run('git', args, { timeout: 120_000, ...opts });
+function fail(message, code = 1) {
+  process.stderr.write(`${message}\n`);
+  process.exit(code);
 }
 
-function gitOk(args, opts = {}) {
-  const r = git(args, opts);
-  if (r.code !== 0) {
-    throw new Error(`git ${args.join(' ')} failed: ${r.out.slice(-1200)}`);
+function resolveEvidenceDir(slice) {
+  if (process.env.CAIRN_EVIDENCE_DIR) {
+    return process.env.CAIRN_EVIDENCE_DIR;
   }
-  return r.out.trim();
+  const xdgStateHome = process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state');
+  return path.join(xdgStateHome, 'cairn', 'evidence', slice);
 }
 
-function fail(message, detail = '') {
-  console.error(
-    JSON.stringify({
-      shipped: false,
-      reason: message,
-      detail: detail.slice(-4000),
-    }),
-  );
-  process.exit(1);
+function refExists(cwd, ref) {
+  return runGit(cwd, ['rev-parse', '--verify', '--quiet', ref], {
+    allowFail: true,
+  }).ok;
 }
 
-function freePort() {
-  return new Promise((resolvePort, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      const port = typeof address === 'object' && address ? address.port : 0;
-      server.close(() => resolvePort(port));
-    });
+function resolveGitCommonDir(dir) {
+  const res = runGit(dir, ['rev-parse', '--git-common-dir'], {
+    allowFail: true,
   });
-}
-
-export function resolveHeavyCommand() {
-  const configured = process.env.CAIRN_HEAVY_WRAPPER;
-  const wrapper = configured !== undefined ? configured.trim() : DEFAULT_HEAVY_WRAPPER;
-  if (wrapper && existsSync(wrapper)) {
-    return { cmd: wrapper, args: ['node', 'scripts/e2e-affected.mjs'] };
+  if (!res.ok || !res.out) {
+    return '';
   }
-  return { cmd: process.execPath, args: ['scripts/e2e-affected.mjs'] };
+  return path.resolve(dir, res.out);
 }
 
-export function sharesGitCommonDir(dirA, dirB) {
-  if (!existsSync(dirB)) return false;
-  const a = git(['rev-parse', '--git-common-dir'], { cwd: dirA });
-  const b = git(['rev-parse', '--git-common-dir'], { cwd: dirB });
-  if (a.code !== 0 || b.code !== 0) return false;
-  try {
-    return realpathSync(resolve(dirA, a.out.trim())) === realpathSync(resolve(dirB, b.out.trim()));
-  } catch {
+function resolveBaseRef(worktreeDir, baseBranch, localOnly) {
+  const shortBase = baseBranch.replace(/^origin\//, '');
+
+  if (!localOnly) {
+    const hasOrigin = runGit(worktreeDir, ['remote', 'get-url', 'origin'], {
+      allowFail: true,
+    }).ok;
+    if (hasOrigin) {
+      runGit(worktreeDir, ['fetch', '--no-tags', 'origin', shortBase], {
+        allowFail: true,
+      });
+      if (refExists(worktreeDir, `refs/remotes/origin/${shortBase}`)) {
+        return `origin/${shortBase}`;
+      }
+    }
+  } else if (fs.existsSync(INT_WT)) {
+    const wtCommon = resolveGitCommonDir(worktreeDir);
+    const intCommon = resolveGitCommonDir(INT_WT);
+    if (wtCommon && intCommon && wtCommon !== intCommon) {
+      const fetched = runGit(worktreeDir, ['fetch', '--no-tags', INT_WT, shortBase], {
+        allowFail: true,
+      });
+      if (fetched.ok) {
+        return 'FETCH_HEAD';
+      }
+    }
+  }
+
+  return baseBranch;
+}
+
+function ensureRebasedOntoBase(worktreeDir, baseRef) {
+  const isAncestor = runGit(worktreeDir, ['merge-base', '--is-ancestor', baseRef, 'HEAD'], {
+    allowFail: true,
+  });
+  if (isAncestor.ok) {
     return false;
   }
-}
 
-export function resolveBaseRef(cwd, baseBranch = BASE_BRANCH, intWt = INT_WT) {
-  const hasOrigin = git(['remote', 'get-url', 'origin'], { cwd }).code === 0;
-  if (hasOrigin) {
-    git(['fetch', 'origin'], { cwd });
-  }
-  const remoteRef = `origin/${baseBranch}`;
-  const sameRepo = sharesGitCommonDir(cwd, intWt);
-  if (
-    !sameRepo &&
-    hasOrigin &&
-    git(['rev-parse', '--verify', '--quiet', `${remoteRef}^{commit}`], { cwd }).code === 0
-  ) {
-    return remoteRef;
-  }
-  if (git(['rev-parse', '--verify', '--quiet', `${baseBranch}^{commit}`], { cwd }).code === 0) {
-    return baseBranch;
-  }
-  if (git(['rev-parse', '--verify', '--quiet', `${remoteRef}^{commit}`], { cwd }).code === 0) {
-    return remoteRef;
-  }
-  fail(`base branch ${baseBranch} does not exist locally or on origin`);
-}
-
-function syncBranchToIntegrationRepo(cwd, intWt, branch, testedHead) {
-  if (sharesGitCommonDir(cwd, intWt)) return;
-  const fetched = git(['fetch', '--quiet', cwd, `+${testedHead}:refs/heads/${branch}`], {
-    cwd: intWt,
-  });
-  if (fetched.code !== 0) {
-    fail(
-      `failed to sync ${branch} (${testedHead.slice(0, 9)}) into integration repo ${intWt}`,
-      fetched.out,
-    );
-  }
-}
-
-const SKIP_NM_ENTRIES = new Set(['.pnpm', '.vite', '.vite-temp', '.vitest-cache']);
-const SKIP_WALK_DIRS = new Set([
-  'node_modules',
-  '.git',
-  '.claude',
-  'dist',
-  'build',
-  'target',
-  'coverage',
-  'release',
-]);
-
-function copyNodeModuleEntries(sourceNm, targetNm) {
-  mkdirSync(targetNm, { recursive: true });
-  const names = readdirSync(sourceNm).filter((name) => !SKIP_NM_ENTRIES.has(name));
-  if (names.length === 0) return;
-  const copied = spawnSync(
-    'cp',
-    ['-a', '--', ...names.map((name) => join(sourceNm, name)), `${targetNm}/`],
-    {
-      encoding: 'utf8',
-      timeout: 120_000,
-    },
-  );
-  if (copied.status !== 0) {
-    throw new Error(`copying node_modules entries failed: ${copied.stderr ?? copied.stdout}`);
-  }
-}
-
-function packageDirsWithNodeModules(root, dir = root, rel = '', depth = 0, out = []) {
-  if (depth > 3) return out;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (!entry.isDirectory() || SKIP_WALK_DIRS.has(entry.name)) continue;
-    const abs = join(dir, entry.name);
-    const nextRel = rel === '' ? entry.name : `${rel}/${entry.name}`;
-    if (existsSync(join(abs, 'package.json')) && existsSync(join(abs, 'node_modules'))) {
-      out.push(nextRel);
-    }
-    packageDirsWithNodeModules(root, abs, nextRel, depth + 1, out);
-  }
-  return out;
-}
-
-function populateNodeModulesFromDonor(donor, target) {
-  const donorNm = join(donor, 'node_modules');
-  const donorPnpm = join(donorNm, '.pnpm');
-  if (!existsSync(donorPnpm)) return false;
-  const targetNm = join(target, 'node_modules');
-  mkdirSync(targetNm, { recursive: true });
-  symlinkSync(realpathSync(donorPnpm), join(targetNm, '.pnpm'));
-  copyNodeModuleEntries(donorNm, targetNm);
-  for (const rel of packageDirsWithNodeModules(donor)) {
-    const targetPkg = join(target, rel);
-    if (!existsSync(targetPkg)) continue;
-    copyNodeModuleEntries(join(donor, rel, 'node_modules'), join(targetPkg, 'node_modules'));
+  const rebase = runGit(worktreeDir, ['rebase', baseRef], { allowFail: true });
+  if (!rebase.ok) {
+    runGit(worktreeDir, ['rebase', '--abort'], { allowFail: true });
+    fail(`Automatic rebase onto '${baseRef}' failed with conflicts:\n${rebase.err || rebase.out}`);
   }
   return true;
 }
 
-async function main() {
-  const cwd = realpathSync(resolve(process.cwd()));
-  let top;
+function resolveScriptPath(envVar, worktreeRelative, opsFallback) {
+  if (process.env[envVar]) {
+    return process.env[envVar];
+  }
+  if (fs.existsSync(worktreeRelative)) {
+    return worktreeRelative;
+  }
+  return opsFallback;
+}
+
+function runChangedAreaE2e({ worktreeDir, baseSha, slice, evidenceDir }) {
+  const heavyScript = resolveScriptPath(
+    'CAIRN_HEAVY_SCRIPT',
+    path.join(worktreeDir, 'scripts', 'heavy.sh'),
+    path.join(OPS_DIR, '..', 'heavy.sh'),
+  );
+  const e2eScript = resolveScriptPath(
+    'CAIRN_E2E_SCRIPT',
+    path.join(worktreeDir, 'scripts', 'ops', 'e2e-affected.mjs'),
+    path.join(OPS_DIR, 'e2e-affected.mjs'),
+  );
+
+  const env = {
+    ...process.env,
+    PREPUSH_BASE_SHA: baseSha,
+    CAIRN_SLICE: slice,
+    CAIRN_EVIDENCE_DIR: evidenceDir,
+  };
+
+  let result;
+  if (fs.existsSync(heavyScript)) {
+    result = spawnSync('bash', [heavyScript, process.execPath, e2eScript], {
+      cwd: worktreeDir,
+      env,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } else {
+    result = spawnSync(process.execPath, [e2eScript], {
+      cwd: worktreeDir,
+      env,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  }
+
+  return {
+    ok: result.status === 0,
+    status: result.status ?? 1,
+    stdout: (result.stdout ?? '').trim(),
+    stderr: (result.stderr ?? '').trim(),
+  };
+}
+
+function writeGateE2e({ evidenceDir, slice, branch, baseSha, baseRef, headSha, verdict }) {
+  fs.mkdirSync(evidenceDir, { recursive: true });
+  const gatePath = path.join(evidenceDir, 'gate-e2e.json');
+  const payload = {
+    slice,
+    branch,
+    base: baseSha,
+    base_ref: baseRef,
+    head: headSha,
+    verdict,
+    timestamp: new Date().toISOString(),
+  };
+  fs.writeFileSync(gatePath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+  return gatePath;
+}
+
+function buildIntegrateEnv(evidenceDir) {
+  const env = {
+    ...process.env,
+    CAIRN_INTEGRATE_WORKTREE: INT_WT,
+    CAIRN_EVIDENCE_DIR: evidenceDir,
+  };
+
+  if (process.env.CAIRN_PREFLIGHT_SCRIPT !== undefined) {
+    env.CAIRN_PREFLIGHT_SCRIPT = process.env.CAIRN_PREFLIGHT_SCRIPT;
+  }
+  if (process.env.CAIRN_PUSH_QUEUE_SCRIPT !== undefined) {
+    env.CAIRN_PUSH_QUEUE_SCRIPT = process.env.CAIRN_PUSH_QUEUE_SCRIPT;
+  }
+  if (process.env.CAIRN_INTEGRATE_LOCAL_ONLY !== undefined) {
+    env.CAIRN_INTEGRATE_LOCAL_ONLY = process.env.CAIRN_INTEGRATE_LOCAL_ONLY;
+  }
+
+  return env;
+}
+
+function main() {
+  let args;
   try {
-    top = realpathSync(gitOk(['rev-parse', '--show-toplevel'], { cwd }));
-  } catch (error) {
-    fail('not inside a git worktree', String(error?.message ?? error));
-  }
-  if (top !== cwd) fail(`run from the task worktree root, not ${cwd}`);
-
-  const branch = gitOk(['branch', '--show-current'], { cwd });
-  if (!branch.startsWith('cairn/task-')) {
-    fail(`current branch ${branch || '(detached)'} is not a Cairn task branch`);
-  }
-  const sessionId = branch.slice('cairn/task-'.length);
-  const slice = (process.env.CAIRN_SHIP_SLICE ?? `cairn-task-${sessionId}`).replaceAll('/', '-');
-  const evidenceDir = join(EVIDENCE, slice);
-  mkdirSync(evidenceDir, { recursive: true });
-
-  const dirty = gitOk(['status', '--porcelain=v1', '-uall'], { cwd });
-  if (dirty !== '') {
-    fail(
-      'task worktree is dirty; commit the final task changes before rerunning ship-cairn-task.mjs',
-      dirty,
-    );
+    args = parseArgs(process.argv.slice(2));
+  } catch (err) {
+    fail(err instanceof Error ? err.message : String(err));
   }
 
-  if (
-    !SKIP_INSTALL &&
-    existsSync(join(cwd, 'package.json')) &&
-    !existsSync(join(cwd, 'node_modules'))
-  ) {
-    const donor = process.env.CAIRN_SHIP_DONOR_WORKTREE ?? INT_WT;
-    if (existsSync(donor)) {
-      try {
-        populateNodeModulesFromDonor(donor, cwd);
-      } catch (error) {
-        fail(`could not reuse donor node_modules from ${donor}`, String(error?.message ?? error));
-      }
-    }
-    if (!existsSync(join(cwd, 'node_modules'))) {
-      const install = run('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts'], {
-        cwd,
-        timeout: 15 * 60_000,
-        env: { COREPACK_ENABLE_DOWNLOAD_PROMPT: '0' },
-      });
-      if (install.code !== 0) {
-        fail('pnpm install --frozen-lockfile --ignore-scripts failed', install.out);
-      }
-    }
+  const worktreeDir = args.worktree || process.cwd();
+  const baseBranch = args.base || BASE_BRANCH;
+  const localOnly = process.env.CAIRN_INTEGRATE_LOCAL_ONLY === '1';
+
+  const statusRes = runGit(worktreeDir, ['status', '--porcelain']);
+  if (statusRes.out.length > 0) {
+    fail(`Refusing to ship: working tree is dirty in ${worktreeDir}\n${statusRes.out}`);
   }
 
-  const heavy = resolveHeavyCommand();
+  const branchRes = runGit(worktreeDir, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  const branch = branchRes.out;
+  if (!branch || branch === 'HEAD') {
+    fail('Refusing to ship: detached HEAD is not supported');
+  }
+
+  const slice = args.slice || branch.replace(/[^a-zA-Z0-9._-]+/g, '-');
+  const evidenceDir = resolveEvidenceDir(slice);
+  const integrateScript = path.join(OPS_DIR, 'integrate-slice.mjs');
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
-    const baseRef = resolveBaseRef(cwd, BASE_BRANCH);
-    const baseSha = gitOk(['merge-base', baseRef, 'HEAD'], { cwd });
-    const e2eLog = join(evidenceDir, `e2e-attempt-${attempt}.log`);
-    const port = await freePort();
-    const e2e = run(heavy.cmd, heavy.args, {
-      cwd,
-      timeout: 25 * 60_000,
-      env: {
-        TMPDIR: process.env.TMPDIR ?? '/home/xmon/.cache/ctl',
-        E2E_AFFECTED_FALLBACK_CORE: '1',
-        CAIRN_LOCAL_HEAVY: '1',
-        PREPUSH_BASE_SHA: baseSha,
-        E2E_PORT: String(port),
-      },
-    });
-    writeFileSync(e2eLog, e2e.out);
-    if (e2e.code !== 0) {
-      fail(`changed-area e2e failed on attempt ${attempt}; see ${e2eLog}`, e2e.out);
-    }
+    const effectiveBaseRef = resolveBaseRef(worktreeDir, baseBranch, localOnly);
+    ensureRebasedOntoBase(worktreeDir, effectiveBaseRef);
 
-    const testedHead = gitOk(['rev-parse', 'HEAD'], { cwd });
-    writeFileSync(
-      join(evidenceDir, 'gate-e2e.json'),
-      `${JSON.stringify(
-        {
-          result: 'pass',
-          head_sha: testedHead,
-          base_ref: baseRef,
-          merge_base: baseSha,
-          evidence: e2eLog,
-        },
-        null,
-        2,
-      )}\n`,
-    );
-    syncBranchToIntegrationRepo(cwd, INT_WT, branch, testedHead);
-    const integrated = run(
-      process.execPath,
-      [INTEGRATE, '--slice', slice, '--branch', branch, '--base', BASE_BRANCH],
-      {
-        cwd,
-        timeout: 15 * 60_000,
-        env: {
-          CAIRN_INTEGRATE_WORKTREE: INT_WT,
-          CAIRN_INTEGRATE_EVIDENCE: EVIDENCE,
-          CAIRN_INTEGRATE_LOCK: LOCK,
-          CAIRN_SHIP_BASE_BRANCH: BASE_BRANCH,
-        },
-      },
-    );
-    if (integrated.code === 0) {
-      console.log(integrated.out.trim());
-      console.log(
-        JSON.stringify({
-          shipped: true,
-          slice,
-          branch,
-          base_ref: baseRef,
-          attempts: attempt,
-          head: testedHead,
-          evidence: e2eLog,
-        }),
-      );
-      process.exit(0);
-    }
-    const retryable =
-      /not based on the current|ff-only merge failed|neither the reviewed head/i.test(
-        integrated.out,
-      );
-    if (!retryable || attempt === MAX_ATTEMPTS) {
-      fail('integrate-slice refused the task branch', integrated.out);
-    }
-    const nextBaseRef = resolveBaseRef(cwd, BASE_BRANCH);
-    const rebase = git(['rebase', nextBaseRef], {
-      cwd,
-      timeout: 10 * 60_000,
+    const headSha = runGit(worktreeDir, ['rev-parse', 'HEAD']).out;
+    const baseSha = runGit(worktreeDir, ['merge-base', effectiveBaseRef, 'HEAD']).out;
+
+    const e2eResult = runChangedAreaE2e({
+      worktreeDir,
+      baseSha,
+      slice,
+      evidenceDir,
     });
-    if (rebase.code !== 0) {
-      git(['rebase', '--abort'], { cwd });
+
+    if (!e2eResult.ok) {
+      writeGateE2e({
+        evidenceDir,
+        slice,
+        branch,
+        baseSha,
+        baseRef: effectiveBaseRef,
+        headSha,
+        verdict: 'FAIL',
+      });
       fail(
-        `automatic rebase onto ${nextBaseRef} failed; resolve in this worktree and rerun ship-cairn-task.mjs`,
-        rebase.out,
+        `Changed-area E2E failed (code ${e2eResult.status}):\n${e2eResult.stderr || e2eResult.stdout}`,
+        e2eResult.status || 1,
       );
     }
+
+    writeGateE2e({
+      evidenceDir,
+      slice,
+      branch,
+      baseSha,
+      baseRef: effectiveBaseRef,
+      headSha,
+      verdict: 'PASS',
+    });
+
+    const integrateArgs = [
+      integrateScript,
+      '--slice',
+      slice,
+      '--branch',
+      branch,
+      '--base',
+      baseBranch,
+      '--worktree',
+      worktreeDir,
+    ];
+    if (args.dryRun) {
+      integrateArgs.push('--dry-run');
+    }
+
+    const integrateRes = spawnSync(process.execPath, integrateArgs, {
+      cwd: worktreeDir,
+      env: buildIntegrateEnv(evidenceDir),
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    if (integrateRes.status === 0) {
+      if (integrateRes.stdout) {
+        process.stdout.write(integrateRes.stdout);
+      }
+      return;
+    }
+
+    const combinedErr = `${integrateRes.stderr ?? ''}\n${integrateRes.stdout ?? ''}`.trim();
+    const baseMoved =
+      integrateRes.status === 2 || /BASE_MOVED|not an ancestor|non-fast-forward/i.test(combinedErr);
+
+    if (baseMoved && attempt < MAX_ATTEMPTS) {
+      process.stderr.write(
+        `Base branch moved during ship attempt ${attempt}/${MAX_ATTEMPTS}; rebasing and retrying...\n`,
+      );
+      continue;
+    }
+
+    fail(
+      `integrate-slice.mjs failed (code ${integrateRes.status ?? 1}): ${combinedErr}`,
+      integrateRes.status ?? 1,
+    );
   }
-
-  fail('ship-cairn-task ended without integrating');
 }
 
-const isMain =
-  process.argv[1] &&
-  existsSync(process.argv[1]) &&
-  realpathSync(process.argv[1]) === realpathSync(SCRIPT_PATH);
-if (isMain) {
-  await main();
-}
+main();

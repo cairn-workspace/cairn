@@ -1,165 +1,442 @@
 #!/usr/bin/env node
-// Integration gate for Cairn slices and self-developed tasks. Refuses to fast-forward the base
-// branch unless the branch head is the gated head (or a clean rebase of it) and the gate passed.
-// Usage: node scripts/ops/integrate-slice.mjs --slice <id> --branch <branch> [--base <ref>] [--dry-run]
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { parseArgs } from 'node:util';
-import { isCleanRebaseOf } from './rebase-equivalence.mjs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const INT_WT =
-  process.env.CAIRN_INTEGRATE_WORKTREE ??
-  '/home/xmon/Code/AgentProjects/cairn/.claude/worktrees/integration';
-const STATE_HOME = process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state');
-const LOCK =
-  process.env.CAIRN_INTEGRATE_LOCK ?? join(STATE_HOME, 'cairn-integration', 'integrate.lock');
-const EVIDENCE = process.env.CAIRN_INTEGRATE_EVIDENCE ?? join(STATE_HOME, 'cairn', 'gate-evidence');
-const DEFAULT_BASE = process.env.CAIRN_SHIP_BASE_BRANCH ?? 'integration/local';
+const OPS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_BASE = process.env.CAIRN_SHIP_BASE_BRANCH ?? 'main';
+const DEFAULT_INT_WT =
+  process.env.CAIRN_INTEGRATE_WORKTREE ?? '/home/xmon/Code/AgentProjects/cairn';
 
-const fail = (msg) => {
-  console.log(JSON.stringify({ integrated: false, reason: msg }));
-  process.exit(1);
-};
-
-let parsedArgs;
-try {
-  parsedArgs = parseArgs({
-    options: {
-      slice: { type: 'string' },
-      branch: { type: 'string' },
-      base: { type: 'string' },
-      'dry-run': { type: 'boolean' },
-    },
-  });
-} catch (error) {
-  fail(`invalid arguments: ${error.message}`);
-}
-
-const { values } = parsedArgs;
-if (!values.slice || !values.branch) {
-  fail('usage: --slice <id> --branch <branch> [--base <ref>] [--dry-run]');
-}
-const baseRef = (values.base ?? DEFAULT_BASE).trim();
-if (!baseRef) {
-  fail('missing --base <ref>');
-}
-if (!existsSync(INT_WT)) {
-  fail(`integration worktree does not exist: ${INT_WT}`);
-}
-
-const git = (...args) => {
-  const r = spawnSync('git', ['-C', INT_WT, ...args], { encoding: 'utf8' });
-  return {
-    ok: r.status === 0,
-    out: (r.stdout ?? '').trim(),
-    err: (r.stderr ?? '').trim(),
+function parseArgs(argv) {
+  const args = {
+    slice: '',
+    branch: '',
+    base: DEFAULT_BASE,
+    worktree: '',
+    evidenceDir: '',
+    dryRun: false,
   };
-};
 
-const e2ePath = join(EVIDENCE, values.slice, 'gate-e2e.json');
-const gatePath = existsSync(e2ePath) ? e2ePath : join(EVIDENCE, values.slice, 'gate-review.json');
-if (!existsSync(gatePath)) {
-  fail(
-    `missing ${e2ePath}: run e2e on the candidate head and record {result, head_sha, evidence} there`,
-  );
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (token === '--slice') {
+      args.slice = argv[i + 1] ?? '';
+      i += 1;
+    } else if (token === '--branch') {
+      args.branch = argv[i + 1] ?? '';
+      i += 1;
+    } else if (token === '--base') {
+      args.base = argv[i + 1] ?? DEFAULT_BASE;
+      i += 1;
+    } else if (token === '--worktree') {
+      args.worktree = argv[i + 1] ?? '';
+      i += 1;
+    } else if (token === '--evidence-dir') {
+      args.evidenceDir = argv[i + 1] ?? '';
+      i += 1;
+    } else if (token === '--dry-run') {
+      args.dryRun = true;
+    } else {
+      throw new Error(`Unknown argument: ${token}`);
+    }
+  }
+
+  return args;
 }
 
-let raw;
-try {
-  raw = JSON.parse(readFileSync(gatePath, 'utf8'));
-} catch (error) {
-  fail(`${gatePath} is not JSON: ${error.message}`);
+function runGit(cwd, gitArgs, { allowFail = false } = {}) {
+  const result = spawnSync('git', gitArgs, {
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  if (result.status !== 0 && !allowFail) {
+    const stderr = (result.stderr ?? '').trim();
+    throw new Error(`git ${gitArgs.join(' ')} failed (code ${result.status ?? 1}): ${stderr}`);
+  }
+
+  return {
+    ok: result.status === 0,
+    status: result.status ?? 1,
+    out: (result.stdout ?? '').trim(),
+    err: (result.stderr ?? '').trim(),
+  };
 }
 
-const find = (node) => {
-  if (node === null || typeof node !== 'object') return null;
-  if (typeof node.verdict === 'string' && typeof node.head_sha === 'string') {
-    return node;
+function fail(message, code = 1, extra = {}) {
+  const payload = { integrated: false, error: message, ...extra };
+  process.stderr.write(`${JSON.stringify(payload)}\n`);
+  process.exit(code);
+}
+
+function resolveEvidenceDir(slice, explicitDir) {
+  if (explicitDir) {
+    return explicitDir;
   }
-  if (typeof node.result === 'string' && typeof node.head_sha === 'string') {
-    return {
-      verdict: node.result.toLowerCase() === 'pass' ? 'PASS' : node.result,
-      head_sha: node.head_sha,
-    };
+  if (process.env.CAIRN_EVIDENCE_DIR) {
+    return process.env.CAIRN_EVIDENCE_DIR;
   }
-  for (const value of Object.values(node)) {
-    const hit =
-      typeof value === 'string' && value.trim().startsWith('{')
-        ? (() => {
-            try {
-              return find(JSON.parse(value));
-            } catch {
-              return null;
-            }
-          })()
-        : find(value);
-    if (hit) return hit;
+  const xdgStateHome = process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state');
+  return path.join(xdgStateHome, 'cairn', 'evidence', slice);
+}
+
+function loadGateEvidence(evidenceDir) {
+  const candidates = ['gate-e2e.json', 'gate-review.json'];
+  for (const filename of candidates) {
+    const fullPath = path.join(evidenceDir, filename);
+    if (fs.existsSync(fullPath)) {
+      const raw = fs.readFileSync(fullPath, 'utf8');
+      const data = JSON.parse(raw);
+      return { path: fullPath, filename, data };
+    }
   }
   return null;
-};
-
-const verdict = find(raw);
-if (!verdict) fail(`${gatePath} has no object with verdict and head_sha`);
-if (verdict.verdict.toUpperCase() !== 'PASS') {
-  fail(`final verdict is ${verdict.verdict}, not PASS`);
 }
 
-const head = git('rev-parse', '--verify', `${values.branch}^{commit}`);
-if (!head.ok) fail(`unknown branch ${values.branch}`);
-const tested = git('rev-parse', '--verify', `${verdict.head_sha}^{commit}`);
-if (!tested.ok) {
-  fail(`reviewed head ${verdict.head_sha} is not a commit in this repo`);
+function getPatchIds(cwd, range) {
+  const revList = runGit(cwd, ['rev-list', '--reverse', range], {
+    allowFail: true,
+  });
+  if (!revList.ok || !revList.out) {
+    return [];
+  }
+  const commits = revList.out.split('\n').filter(Boolean);
+  const patchIds = [];
+
+  for (const commit of commits) {
+    const diff = runGit(cwd, ['show', '--format=', commit], { allowFail: true });
+    if (!diff.ok) {
+      return [];
+    }
+    const patch = spawnSync('git', ['patch-id', '--stable'], {
+      cwd,
+      input: diff.out,
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    if (patch.status !== 0) {
+      return [];
+    }
+    const id = (patch.stdout ?? '').trim().split(/\s+/)[0] ?? '';
+    if (!id) {
+      return [];
+    }
+    patchIds.push(id);
+  }
+
+  return patchIds;
 }
-if (
-  head.out !== tested.out &&
-  !isCleanRebaseOf({
-    cwd: INT_WT,
+
+function isCleanRebaseOf(cwd, headSha, testedSha, baseRef, recordedBaseSha) {
+  if (headSha === testedSha) {
+    return true;
+  }
+
+  const headBase = runGit(cwd, ['merge-base', baseRef, headSha], {
+    allowFail: true,
+  });
+  if (!headBase.ok || !headBase.out) {
+    return false;
+  }
+
+  let testedBaseSha = recordedBaseSha || '';
+  if (!testedBaseSha) {
+    const testedBase = runGit(cwd, ['merge-base', baseRef, testedSha], {
+      allowFail: true,
+    });
+    if (!testedBase.ok || !testedBase.out) {
+      return false;
+    }
+    testedBaseSha = testedBase.out;
+  }
+
+  const headPatches = getPatchIds(cwd, `${headBase.out}..${headSha}`);
+  const testedPatches = getPatchIds(cwd, `${testedBaseSha}..${testedSha}`);
+
+  if (headPatches.length === 0 || headPatches.length !== testedPatches.length) {
+    return false;
+  }
+
+  return headPatches.every((patchId, idx) => patchId === testedPatches[idx]);
+}
+
+function hasOriginRemote(cwd) {
+  return runGit(cwd, ['remote', 'get-url', 'origin'], { allowFail: true }).ok;
+}
+
+function refExists(cwd, ref) {
+  return runGit(cwd, ['rev-parse', '--verify', '--quiet', ref], {
+    allowFail: true,
+  }).ok;
+}
+
+function resolveMainAncestorRef(cwd, baseRef) {
+  if (baseRef === 'origin/main') {
+    if (refExists(cwd, 'refs/remotes/origin/main')) {
+      return 'origin/main';
+    }
+    return 'main';
+  }
+  if (baseRef === 'main') {
+    if (hasOriginRemote(cwd)) {
+      runGit(cwd, ['fetch', '--no-tags', 'origin', 'main'], {
+        allowFail: true,
+      });
+      if (refExists(cwd, 'refs/remotes/origin/main')) {
+        return 'origin/main';
+      }
+    }
+    return 'main';
+  }
+  return baseRef;
+}
+
+function runOpsScript(scriptPath, scriptArgs, cwd) {
+  const result = spawnSync(process.execPath, [scriptPath, ...scriptArgs], {
+    cwd,
+    env: process.env,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  if (result.status !== 0) {
+    const detail = (result.stderr || result.stdout || '').trim();
+    const isBaseMoved = /BASE_MOVED|not an ancestor|non-fast-forward|behind/i.test(detail);
+    fail(
+      `${path.basename(scriptPath)} failed (code ${result.status ?? 1}): ${detail}`,
+      isBaseMoved ? 2 : 1,
+      isBaseMoved ? { code: 'BASE_MOVED' } : {},
+    );
+  }
+}
+
+function landLocalFastForward({ branchWorktree, intWt, baseRef, branch, headSha }) {
+  if (!fs.existsSync(intWt)) {
+    fail(`Integration worktree does not exist: ${intWt}`);
+  }
+
+  const commonDirRes = runGit(intWt, ['rev-parse', '--git-common-dir']);
+  const commonDir = path.resolve(intWt, commonDirRes.out);
+  const lockFile = path.join(commonDir, 'cairn-integrate.lock');
+
+  const shortBase = baseRef.replace(/^origin\//, '');
+  const intBaseRes = runGit(intWt, ['rev-parse', '--verify', shortBase], {
+    allowFail: true,
+  });
+  if (!intBaseRes.ok) {
+    fail(`Base branch '${shortBase}' not found in ${intWt}`);
+  }
+
+  const hasCommit = runGit(intWt, ['cat-file', '-e', `${headSha}^{commit}`], {
+    allowFail: true,
+  });
+  if (!hasCommit.ok) {
+    const fetchRef = branch || 'HEAD';
+    runGit(intWt, ['fetch', '--no-tags', branchWorktree, fetchRef]);
+  }
+
+  const ancestorCheck = runGit(intWt, ['merge-base', '--is-ancestor', intBaseRes.out, headSha], {
+    allowFail: true,
+  });
+  if (!ancestorCheck.ok) {
+    fail(
+      `Base branch '${shortBase}' (${intBaseRes.out}) is not an ancestor of ${headSha}; rebase required`,
+      2,
+      { code: 'BASE_MOVED' },
+    );
+  }
+
+  const lockCmd = [
+    'set -eu',
+    'int_wt="$1"',
+    'base_branch="$2"',
+    'target_sha="$3"',
+    'current_branch="$(git -C "$int_wt" rev-parse --abbrev-ref HEAD)"',
+    'if [ "$current_branch" != "$base_branch" ]; then',
+    '  git -C "$int_wt" checkout "$base_branch"',
+    'fi',
+    'git -C "$int_wt" merge --ff-only "$target_sha"',
+  ].join('\n');
+
+  try {
+    execFileSync(
+      'flock',
+      ['-w', '60', lockFile, 'sh', '-c', lockCmd, '_', intWt, shortBase, headSha],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+  } catch (err) {
+    const stderr =
+      err && typeof err === 'object' && 'stderr' in err
+        ? String(err.stderr ?? '').trim()
+        : String(err);
+    const isBaseMoved = /Not possible to fast-forward|not an ancestor/i.test(stderr);
+    fail(
+      `Local fast-forward merge failed: ${stderr}`,
+      isBaseMoved ? 2 : 1,
+      isBaseMoved ? { code: 'BASE_MOVED' } : {},
+    );
+  }
+}
+
+function main() {
+  let args;
+  try {
+    args = parseArgs(process.argv.slice(2));
+  } catch (err) {
+    fail(err instanceof Error ? err.message : String(err));
+  }
+
+  if (!args.slice) {
+    fail('Missing required --slice <name> argument');
+  }
+
+  const branchWorktree = args.worktree || process.cwd() || DEFAULT_INT_WT;
+  const baseRef = args.base || DEFAULT_BASE;
+  const isMainBase = baseRef === 'main' || baseRef === 'origin/main';
+  const localOnly = process.env.CAIRN_INTEGRATE_LOCAL_ONLY === '1';
+  const useSingleTrunkMain = isMainBase && !localOnly;
+
+  const branchRes = args.branch
+    ? { ok: true, out: args.branch }
+    : runGit(branchWorktree, ['rev-parse', '--abbrev-ref', 'HEAD'], {
+        allowFail: true,
+      });
+  if (!branchRes.ok || !branchRes.out || branchRes.out === 'HEAD') {
+    fail('Could not determine slice branch name');
+  }
+
+  const head = runGit(branchWorktree, ['rev-parse', branchRes.out], {
+    allowFail: true,
+  });
+  if (!head.ok || !head.out) {
+    fail(`Could not resolve commit for branch '${branchRes.out}'`);
+  }
+
+  const evidenceDir = resolveEvidenceDir(args.slice, args.evidenceDir);
+  const gate = loadGateEvidence(evidenceDir);
+  if (!gate) {
+    fail(`Missing gate-e2e.json or gate-review.json in ${evidenceDir}`, 1, {
+      code: 'MISSING_GATE',
+    });
+  }
+
+  if (gate.data.verdict !== 'PASS') {
+    fail(
+      `Gate ${gate.filename} verdict is '${String(gate.data.verdict ?? '')}', expected 'PASS'`,
+      1,
+      { code: 'GATE_NOT_PASS' },
+    );
+  }
+
+  const testedSha = String(gate.data.head ?? gate.data.sha ?? gate.data.tested_sha ?? '').trim();
+  if (!testedSha) {
+    fail(`Gate ${gate.filename} is missing tested commit SHA`, 1, {
+      code: 'GATE_MISSING_SHA',
+    });
+  }
+
+  const ancestorRef = useSingleTrunkMain
+    ? resolveMainAncestorRef(branchWorktree, baseRef)
+    : baseRef;
+
+  const matchesTested =
+    head.out === testedSha ||
+    isCleanRebaseOf(
+      branchWorktree,
+      head.out,
+      testedSha,
+      ancestorRef,
+      typeof gate.data.base === 'string' ? gate.data.base : '',
+    );
+
+  if (!matchesTested) {
+    fail(
+      `HEAD (${head.out}) does not match tested SHA (${testedSha}) and is not a clean rebase`,
+      1,
+      { code: 'HEAD_MISMATCH' },
+    );
+  }
+
+  if (useSingleTrunkMain) {
+    const ancestorCheck = runGit(
+      branchWorktree,
+      ['merge-base', '--is-ancestor', ancestorRef, head.out],
+      { allowFail: true },
+    );
+    if (!ancestorCheck.ok) {
+      fail(
+        `${ancestorRef} is not an ancestor of ${head.out}; rebase onto ${ancestorRef} before landing`,
+        2,
+        { code: 'BASE_MOVED' },
+      );
+    }
+
+    if (args.dryRun) {
+      console.log(
+        JSON.stringify({
+          integrated: false,
+          dryRun: true,
+          wouldLand: head.out,
+          base: baseRef,
+          reviewed: testedSha,
+        }),
+      );
+      return;
+    }
+
+    const preflightScript =
+      process.env.CAIRN_PREFLIGHT_SCRIPT || path.join(OPS_DIR, 'preflight.mjs');
+    const pushQueueScript =
+      process.env.CAIRN_PUSH_QUEUE_SCRIPT || path.join(OPS_DIR, 'push-queue.mjs');
+    const reason = `slice ${args.slice}`;
+
+    runOpsScript(preflightScript, ['--wait', '--reason', reason], branchWorktree);
+    runOpsScript(pushQueueScript, ['--wait', '--reason', reason], branchWorktree);
+
+    console.log(
+      JSON.stringify({
+        integrated: true,
+        landed_on: 'main',
+        head: head.out,
+        reviewed: testedSha,
+      }),
+    );
+    return;
+  }
+
+  if (args.dryRun) {
+    console.log(
+      JSON.stringify({
+        integrated: false,
+        dryRun: true,
+        wouldLand: head.out,
+        base: baseRef,
+        reviewed: testedSha,
+      }),
+    );
+    return;
+  }
+
+  landLocalFastForward({
+    branchWorktree,
+    intWt: DEFAULT_INT_WT,
     baseRef,
-    testedSha: tested.out,
+    branch: branchRes.out,
     headSha: head.out,
-  })
-) {
-  fail(
-    `branch head ${head.out.slice(0, 9)} is neither the reviewed head ${tested.out.slice(0, 9)} nor a clean rebase of it: rerun the gate (e2e) on the new head`,
-  );
-}
-if (!git('merge-base', '--is-ancestor', baseRef, head.out).ok) {
-  fail(`branch is not based on the current ${baseRef}: rebase, rerun tests, rerun this gate`);
-}
-if (values['dry-run']) {
+  });
+
   console.log(
     JSON.stringify({
-      integrated: false,
-      dryRun: true,
-      wouldMerge: head.out,
-      reviewed: tested.out,
+      integrated: true,
+      landed_on: baseRef,
+      head: head.out,
+      reviewed: testedSha,
     }),
   );
-  process.exit(0);
 }
 
-mkdirSync(dirname(LOCK), { recursive: true });
-const merged = spawnSync(
-  'flock',
-  ['-w', '900', LOCK, 'git', '-C', INT_WT, 'merge', '--ff-only', head.out],
-  { encoding: 'utf8' },
-);
-if (merged.error?.code === 'ENOENT') {
-  const direct = git('merge', '--ff-only', head.out);
-  if (!direct.ok) {
-    fail(`ff-only merge failed (integration moved?): ${direct.err || direct.out}`);
-  }
-} else if (merged.status !== 0) {
-  fail(
-    `ff-only merge failed (integration moved?): ${(merged.stderr || merged.stdout || '').trim()}`,
-  );
-}
-console.log(
-  JSON.stringify({
-    integrated: true,
-    integration_head: git('rev-parse', 'HEAD').out,
-    reviewed: tested.out,
-  }),
-);
+main();
