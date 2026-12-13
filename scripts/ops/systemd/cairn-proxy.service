@@ -1,0 +1,21 @@
+[Unit]
+Description=Cairn Wait-and-Retry Front Proxy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/.local/lib/cairn
+Environment=CAIRN_PROXY_HOST=0.0.0.0
+Environment=CAIRN_PROXY_PORT=8787
+Environment=CAIRN_UPSTREAM_HOST=127.0.0.1
+Environment=CAIRN_UPSTREAM_PORT=8786
+Environment=CAIRN_PROXY_RETRY_TIMEOUT_MS=15000
+Environment=CAIRN_PROXY_RETRY_INTERVAL_MS=50
+EnvironmentFile=-%h/.config/cairn/proxy.env
+ExecStart=/usr/local/bin/node %h/.local/lib/cairn/wait-retry-proxy.mjs
+Restart=always
+RestartSec=1
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target
