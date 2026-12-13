@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Cairn daily main-path probe once per day
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=10m
+Persistent=true
+Unit=cairn-main-path-probe.service
+
+[Install]
+WantedBy=timers.target
