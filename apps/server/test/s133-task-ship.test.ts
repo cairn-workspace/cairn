@@ -228,6 +228,7 @@ type WorkerFrame = {
   runEpoch?: number;
   prompt?: string;
   clientMessageId?: string;
+  accountId?: string;
   ship?: { shipId?: string; targetBranch?: string };
 };
 
@@ -926,6 +927,239 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
       expectShipLedgerAtEpoch(srv, shipId, 3);
       const epoch3 = workerFrameAtEpoch(sent, sessionId, 3);
       expect(epoch3?.clientMessageId?.startsWith('oar-autoswitch-')).toBe(false);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('automatic account switching keeps an ordinary opening follow-up as the same durable input', async () => {
+    const srv = bootServer();
+    const { machineId, rawToken, sent, unsubscribe } = seedMachine(srv, 'mach_opening_autoswitch');
+    const sessionId = 'sess_opening_autoswitch1';
+    try {
+      srv.db
+        .update(team)
+        .set({ automaticAccountSwitching: true })
+        .where(eq(team.id, srv.team.id))
+        .run();
+      srv.db
+        .update(machine)
+        .set({
+          capabilities: {
+            mcpServers: [],
+            skills: [],
+            runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+            accounts: {
+              opencode: {
+                activeAccountId: 'acct-1',
+                accounts: [
+                  { id: 'acct-1', label: 'OpenCode 1', state: 'signed-in', paused: false },
+                  { id: 'acct-2', label: 'OpenCode 2', state: 'signed-in', paused: false },
+                ],
+              },
+            },
+          },
+        })
+        .where(eq(machine.id, machineId))
+        .run();
+      await seedFinishedRepoTask(srv, {
+        projectId: 'proj_opening_autoswitch',
+        todoId: 'todo_opening_autoswitch',
+        sessionId,
+        machineId,
+      });
+      srv.db.update(session).set({ runtime: 'opencode' }).where(eq(session.id, sessionId)).run();
+
+      const inputRes = await srv.app.request(`/api/oar/sessions/${sessionId}/input`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          text: 'ordinary opening instruction',
+          clientMessageId: 'cm-ordinary-opening',
+        }),
+      });
+      expect(inputRes.status).toBe(200);
+      expect(workerFrameAtEpoch(sent, sessionId, 2)).toMatchObject({
+        prompt: 'ordinary opening instruction',
+        clientMessageId: 'cm-ordinary-opening',
+      });
+
+      const authHeader = ['Bea', 'rer ', rawToken].join('');
+      const appendRes = await srv.app.request(`/api/machine/oar/sessions/${sessionId}/append`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: authHeader },
+        body: JSON.stringify({
+          sessionId,
+          runEpoch: 2,
+          records: [
+            {
+              oarSeq: 0,
+              at: nowMs(),
+              kind: 'error',
+              payload: {
+                event: 'turn_ended',
+                outcome: 'failed',
+                failure: 'quota',
+                status: 429,
+                reason: '429 Too Many Requests: usage limit reached',
+              },
+            },
+          ],
+        }),
+      });
+      expect(appendRes.status).toBe(200);
+      const failedRes = await srv.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: authHeader },
+        body: JSON.stringify({ sessionId, runEpoch: 2, status: 'failed' }),
+      });
+      expect(failedRes.status).toBe(200);
+
+      const epoch3 = workerFrameAtEpoch(sent, sessionId, 3);
+      expect(epoch3).toMatchObject({
+        prompt: 'ordinary opening instruction',
+        clientMessageId: 'cm-ordinary-opening',
+        accountId: 'acct-2',
+      });
+      expect(epoch3?.clientMessageId?.startsWith('oar-autoswitch-')).toBe(false);
+      expect(
+        srv.db
+          .select()
+          .from(oarSessionFollowup)
+          .where(eq(oarSessionFollowup.clientMessageId, 'cm-ordinary-opening'))
+          .get(),
+      ).toMatchObject({ state: 'resuming', targetEpoch: 3 });
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('automatic account switching keeps a relayed ordinary input without delivery proof as the same durable input', async () => {
+    const srv = bootServer();
+    const { machineId, rawToken, sent, unsubscribe } = seedMachine(srv, 'mach_relayed_autoswitch');
+    const sessionId = 'sess_relayed_autoswitch1';
+    try {
+      srv.db
+        .update(team)
+        .set({ automaticAccountSwitching: true })
+        .where(eq(team.id, srv.team.id))
+        .run();
+      srv.db
+        .update(machine)
+        .set({
+          capabilities: {
+            mcpServers: [],
+            skills: [],
+            runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+            accounts: {
+              opencode: {
+                activeAccountId: 'acct-1',
+                accounts: [
+                  { id: 'acct-1', label: 'OpenCode 1', state: 'signed-in', paused: false },
+                  { id: 'acct-2', label: 'OpenCode 2', state: 'signed-in', paused: false },
+                ],
+              },
+            },
+          },
+        })
+        .where(eq(machine.id, machineId))
+        .run();
+      await seedFinishedRepoTask(srv, {
+        projectId: 'proj_relayed_autoswitch',
+        todoId: 'todo_relayed_autoswitch',
+        sessionId,
+        machineId,
+      });
+      srv.db.update(session).set({ runtime: 'opencode' }).where(eq(session.id, sessionId)).run();
+
+      const firstInput = await srv.app.request(`/api/oar/sessions/${sessionId}/input`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          text: 'opening instruction',
+          clientMessageId: 'cm-opening-before-relayed',
+        }),
+      });
+      expect(firstInput.status).toBe(200);
+      await postWorkerStatus(srv, rawToken, sessionId, 2, 'active');
+      const relayedInput = await srv.app.request(`/api/oar/sessions/${sessionId}/input`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          text: 'relayed ordinary instruction',
+          clientMessageId: 'cm-relayed-opening',
+        }),
+      });
+      expect(relayedInput.status).toBe(200);
+
+      const authHeader = ['Bea', 'rer ', rawToken].join('');
+      const echoRes = await srv.app.request(`/api/machine/oar/sessions/${sessionId}/append`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: authHeader },
+        body: JSON.stringify({
+          sessionId,
+          runEpoch: 2,
+          records: [
+            {
+              oarSeq: 0,
+              at: nowMs(),
+              kind: 'user',
+              payload: {
+                text: 'relayed ordinary instruction',
+                clientMessageId: 'cm-relayed-opening',
+              },
+            },
+          ],
+        }),
+      });
+      expect(echoRes.status).toBe(200);
+      expect(
+        srv.db
+          .select()
+          .from(oarSessionFollowup)
+          .where(eq(oarSessionFollowup.clientMessageId, 'cm-relayed-opening'))
+          .get(),
+      ).toMatchObject({ state: 'relayed', targetEpoch: 2, userRecordEmitted: 1 });
+
+      const appendRes = await srv.app.request(`/api/machine/oar/sessions/${sessionId}/append`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: authHeader },
+        body: JSON.stringify({
+          sessionId,
+          runEpoch: 2,
+          records: [
+            {
+              oarSeq: 1,
+              at: nowMs() + 1,
+              kind: 'error',
+              payload: {
+                event: 'turn_ended',
+                outcome: 'failed',
+                failure: 'quota',
+                status: 429,
+                reason: '429 Too Many Requests: usage limit reached',
+              },
+            },
+          ],
+        }),
+      });
+      expect(appendRes.status).toBe(200);
+      await postWorkerStatus(srv, rawToken, sessionId, 2, 'failed');
+
+      const epoch3 = workerFrameAtEpoch(sent, sessionId, 3);
+      expect(epoch3).toMatchObject({
+        prompt: 'relayed ordinary instruction',
+        clientMessageId: 'cm-relayed-opening',
+        accountId: 'acct-2',
+      });
+      expect(epoch3?.clientMessageId?.startsWith('oar-autoswitch-')).toBe(false);
+      expect(
+        srv.db
+          .select()
+          .from(oarSessionFollowup)
+          .where(eq(oarSessionFollowup.clientMessageId, 'cm-relayed-opening'))
+          .get(),
+      ).toMatchObject({ state: 'resuming', targetEpoch: 3 });
     } finally {
       unsubscribe();
     }

@@ -23,9 +23,9 @@ import type { MachineWakeHub } from './machine-wake-hub.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import {
   buildOarWorkerEventPlan,
-  markShipEpochRestarted,
+  followupEpochRestartFor,
   resolveOarWorkerRunner,
-  shipEpochRestartFor,
+  retargetFollowupsForEpochRestart,
 } from './oar-worker-dispatch.js';
 import { releaseOarQuotaWaitForHandoff } from './quota-wait.js';
 
@@ -374,15 +374,15 @@ export async function handoffOarSession(
   if (brief === null) brief = deterministicHandoffBrief(facts);
 
   const nextEpoch = row.runEpoch + 1;
-  const shipRestart = shipEpochRestartFor(deps, input.sessionId, row.runEpoch);
+  const epochRestart = followupEpochRestartFor(deps, input.sessionId, row.runEpoch);
   const eventPlan = buildOarWorkerEventPlan(deps, {
     sessionId: input.sessionId,
     runtime: row.runtime,
-    prompt: shipRestart?.prompt ?? brief,
+    prompt: epochRestart?.prompt ?? brief,
     runEpoch: nextEpoch,
-    clientMessageId: shipRestart?.clientMessageId ?? `oar-handoff-${input.sessionId}-${nextEpoch}`,
+    clientMessageId: epochRestart?.clientMessageId ?? `oar-handoff-${input.sessionId}-${nextEpoch}`,
     projectId,
-    ...(shipRestart !== undefined ? { ship: shipRestart.ship } : {}),
+    ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),
   });
   deps.db.transaction(() => {
     deps.db
@@ -397,7 +397,12 @@ export async function handoffOarSession(
       })
       .where(eq(session.id, input.sessionId))
       .run();
-    if (shipRestart !== undefined) markShipEpochRestarted(deps.db, shipRestart, nextEpoch);
+    retargetFollowupsForEpochRestart(deps.db, {
+      sessionId: input.sessionId,
+      fromEpoch: row.runEpoch,
+      nextEpoch,
+      restart: epochRestart,
+    });
     releaseOarQuotaWaitForHandoff({ db: deps.db, hub: deps.hub, user: deps.user }, input.sessionId);
   });
   eventPlan.recordMetadata();

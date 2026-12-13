@@ -15,8 +15,8 @@ import { oarWorkerDispatchOf } from '../routes-oar-streams.js';
 import { noteManualAccountSelection } from './automatic-account-switch.js';
 import {
   buildOarWorkerEventPlan,
-  markShipEpochRestarted,
-  shipEpochRestartFor,
+  followupEpochRestartFor,
+  retargetFollowupsForEpochRestart,
 } from './oar-worker-dispatch.js';
 import { isServerHostMachineId, requireServerHostVendor } from './server-host-accounts.js';
 
@@ -241,19 +241,19 @@ export function moveMachineVendorSessions(
       .where(eq(todo.latestBuildId, s.id))
       .get();
     const projectId = priorMeta?.projectId ?? linkedTodo?.projectId ?? null;
-    const shipRestart = shipEpochRestartFor(dispatchDeps, s.id, s.runEpoch);
+    const epochRestart = followupEpochRestartFor(dispatchDeps, s.id, s.runEpoch);
     const eventPlan = buildOarWorkerEventPlan(dispatchDeps, {
       sessionId: s.id,
       runtime: s.runtime,
-      prompt: shipRestart?.prompt ?? 'Continue on the newly selected account.',
+      prompt: epochRestart?.prompt ?? 'Continue on the newly selected account.',
       runEpoch: nextEpoch,
-      clientMessageId: shipRestart?.clientMessageId ?? newRecordId(),
+      clientMessageId: epochRestart?.clientMessageId ?? newRecordId(),
       projectId,
       ...(typeof priorMeta?.model === 'string' ? { model: priorMeta.model } : {}),
       ...(typeof activeAccountId === 'string' && activeAccountId !== ''
         ? { accountId: activeAccountId }
         : {}),
-      ...(shipRestart !== undefined ? { ship: shipRestart.ship } : {}),
+      ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),
     });
     ctx.db.transaction(
       () => {
@@ -267,7 +267,12 @@ export function moveMachineVendorSessions(
           })
           .where(eq(session.id, s.id))
           .run();
-        if (shipRestart !== undefined) markShipEpochRestarted(ctx.db, shipRestart, nextEpoch);
+        retargetFollowupsForEpochRestart(ctx.db, {
+          sessionId: s.id,
+          fromEpoch: s.runEpoch,
+          nextEpoch,
+          restart: epochRestart,
+        });
       },
       { behavior: 'immediate' },
     );

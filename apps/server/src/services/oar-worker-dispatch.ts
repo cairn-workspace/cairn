@@ -1498,16 +1498,16 @@ export function redispatchMeteredWorker(
   }
   const runner = workerDispatchRunner(deps, row.machineId ?? undefined);
   const runEpoch = row.runEpoch + 1;
-  const shipRestart = shipEpochRestartFor(deps, row.id, row.runEpoch);
+  const epochRestart = followupEpochRestartFor(deps, row.id, row.runEpoch);
   const eventPlan = buildOarWorkerEventPlan(deps, {
     sessionId: row.id,
     runtime: plan.runtime,
-    prompt: shipRestart?.prompt ?? plan.prompt,
+    prompt: epochRestart?.prompt ?? plan.prompt,
     runEpoch,
-    clientMessageId: shipRestart?.clientMessageId ?? `oar-metered-${row.id}-${runEpoch}`,
+    clientMessageId: epochRestart?.clientMessageId ?? `oar-metered-${row.id}-${runEpoch}`,
     projectId: plan.projectId ?? null,
     model: plan.runtime === 'pi' ? `${plan.provider}/${plan.modelId}` : plan.modelId,
-    ...(shipRestart !== undefined ? { ship: shipRestart.ship } : {}),
+    ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),
   });
   deps.db.transaction(
     () => {
@@ -1524,7 +1524,12 @@ export function redispatchMeteredWorker(
         })
         .where(eq(session.id, row.id))
         .run();
-      if (shipRestart !== undefined) markShipEpochRestarted(deps.db, shipRestart, runEpoch);
+      retargetFollowupsForEpochRestart(deps.db, {
+        sessionId: row.id,
+        fromEpoch: row.runEpoch,
+        nextEpoch: runEpoch,
+        restart: epochRestart,
+      });
     },
     { behavior: 'immediate' },
   );
@@ -1779,20 +1784,16 @@ export function reconcileOarWorkerPresence(
       const restartPlans: Array<{ event: MachineOarWorkerEvent; recordMetadata: () => void }> = [];
       deps.db.transaction(
         () => {
-          const unexecutedResuming: FollowupRow[] = [];
-          for (const f of pendingFollowups) {
-            if (f.state === 'resuming') {
-              if (hadEpochRecords) {
+          if (hadEpochRecords) {
+            for (const f of pendingFollowups) {
+              if (f.state === 'resuming') {
                 updateFollowup(deps.db, f.id, { state: 'delivered', userRecordEmitted: 1 });
-              } else {
-                unexecutedResuming.push(f);
               }
-            } else if (f.state === 'relayed') {
-              updateFollowup(deps.db, f.id, { state: 'queued_offline', targetEpoch: null });
             }
           }
           const decision = noteLossAndMaybeInterrupt(deps.db, row, now);
           const meta = deps.store.readSessionMetadata(row.id);
+          const nextEpoch = row.runEpoch + 1;
           if (
             decision === 'interrupted' ||
             meta === null ||
@@ -1806,12 +1807,13 @@ export function reconcileOarWorkerPresence(
                 .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
                 .run();
             }
-            for (const f of unexecutedResuming) {
-              updateFollowup(deps.db, f.id, { state: 'queued_offline', targetEpoch: null });
-            }
+            retargetFollowupsForEpochRestart(deps.db, {
+              sessionId: row.id,
+              fromEpoch: row.runEpoch,
+              nextEpoch,
+            });
             return;
           }
-          const nextEpoch = row.runEpoch + 1;
           const claimed = deps.db
             .update(session)
             .set({
@@ -1824,30 +1826,13 @@ export function reconcileOarWorkerPresence(
             .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
             .run();
           if (claimed.changes !== 1) return;
-          const pendingShip = meta.pendingShip ?? null;
-          const shipFollowup =
-            pendingShip === null
-              ? undefined
-              : followupByClientMessage(deps.db, row.id, `ship-${pendingShip.shipId}`);
-          const shipOwnsLostEpoch =
-            shipFollowup !== undefined &&
-            shipFollowup.targetEpoch === row.runEpoch &&
-            (shipFollowup.state === 'resuming' || shipFollowup.state === 'delivered')
-              ? shipFollowup
-              : undefined;
-          const restartFollowup = unexecutedResuming[0] ?? shipOwnsLostEpoch;
-          for (const f of unexecutedResuming) {
-            updateFollowup(deps.db, f.id, { state: 'resuming', targetEpoch: nextEpoch });
-          }
-          if (
-            shipOwnsLostEpoch !== undefined &&
-            !unexecutedResuming.some((f) => f.id === shipOwnsLostEpoch.id)
-          ) {
-            updateFollowup(deps.db, shipOwnsLostEpoch.id, {
-              state: 'resuming',
-              targetEpoch: nextEpoch,
-            });
-          }
+          const restartFollowup = followupEpochRestartFor(deps, row.id, row.runEpoch);
+          retargetFollowupsForEpochRestart(deps.db, {
+            sessionId: row.id,
+            fromEpoch: row.runEpoch,
+            nextEpoch,
+            restart: restartFollowup,
+          });
           const restartClientMessageId =
             restartFollowup?.clientMessageId ??
             row.dispatchClientMessageId ??
@@ -1859,7 +1844,7 @@ export function reconcileOarWorkerPresence(
               runtime: row.runtime,
               runEpoch: nextEpoch,
               clientMessageId: restartClientMessageId,
-              prompt: restartFollowup?.text ?? meta.prompt,
+              prompt: restartFollowup?.prompt ?? meta.prompt,
               projectId: meta.projectId ?? null,
               ...(meta.model !== undefined ? { model: meta.model } : {}),
               ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
@@ -1913,17 +1898,17 @@ export function redispatchQuotaParkedWorker(
     .where(eq(todo.latestBuildId, row.id))
     .get();
   const projectId = priorMetadata?.projectId ?? linkedTodo?.projectId ?? null;
-  const shipRestart = shipEpochRestartFor(deps, row.id, row.runEpoch);
+  const epochRestart = followupEpochRestartFor(deps, row.id, row.runEpoch);
   const eventPlan = buildOarWorkerEventPlan(deps, {
     sessionId: row.id,
     runtime: row.runtime,
-    prompt: shipRestart?.prompt ?? input.prompt,
+    prompt: epochRestart?.prompt ?? input.prompt,
     runEpoch,
-    clientMessageId: shipRestart?.clientMessageId ?? input.clientMessageId,
+    clientMessageId: epochRestart?.clientMessageId ?? input.clientMessageId,
     projectId,
     ...(typeof priorMetadata?.model === 'string' ? { model: priorMetadata.model } : {}),
     ...(typeof priorMetadata?.accountId === 'string' ? { accountId: priorMetadata.accountId } : {}),
-    ...(shipRestart !== undefined ? { ship: shipRestart.ship } : {}),
+    ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),
   });
   deps.db.transaction(
     () => {
@@ -1937,7 +1922,12 @@ export function redispatchQuotaParkedWorker(
         })
         .where(eq(session.id, row.id))
         .run();
-      if (shipRestart !== undefined) markShipEpochRestarted(deps.db, shipRestart, runEpoch);
+      retargetFollowupsForEpochRestart(deps.db, {
+        sessionId: row.id,
+        fromEpoch: row.runEpoch,
+        nextEpoch: runEpoch,
+        restart: epochRestart,
+      });
     },
     { behavior: 'immediate' },
   );
@@ -2197,18 +2187,17 @@ function shipSpecForClientMessage(
   };
 }
 
-export type OarShipEpochRestart = {
+export type OarFollowupEpochRestart = {
   followupId: string;
   clientMessageId: string;
   prompt: string;
-  ship: OarWorkerShipSpec;
+  ship?: OarWorkerShipSpec;
 };
 
 /**
  * Resolve the logical ship input that owns an epoch which infrastructure is about
- * to restart. Account switches, quota release, handoff and metered fallback all
- * create `epoch+1`; the ship must remain the same durable follow-up instead of
- * becoming an anonymous continuation.
+ * to restart. A ship remains ship-shaped even after delivery so its metadata is
+ * not dropped by an interrupted epoch.
  */
 function shipFollowupOwningEpoch(
   deps: Pick<OarWorkerDispatchDeps, 'db' | 'store'>,
@@ -2229,28 +2218,55 @@ function shipFollowupOwningEpoch(
   return followup;
 }
 
-export function shipEpochRestartFor(
+/**
+ * Resolve the durable input that owns an epoch which infrastructure is about to
+ * restart. Account switches, quota release, handoff, metered fallback and
+ * presence redispatch all create `epoch+1`; the logical input must remain the
+ * same ledger row instead of becoming an anonymous continuation.
+ */
+export function followupEpochRestartFor(
   deps: Pick<OarWorkerDispatchDeps, 'db' | 'store'>,
   sessionId: string,
   runEpoch: number,
-): OarShipEpochRestart | undefined {
-  const followup = shipFollowupOwningEpoch(deps, sessionId, runEpoch);
-  if (followup === undefined) return undefined;
-  const clientMessageId = followup.clientMessageId;
-  const ship = shipSpecForClientMessage(deps.store.readSessionMetadata(sessionId), clientMessageId);
-  if (ship === undefined) return undefined;
+): OarFollowupEpochRestart | undefined {
+  const shipFollowup = shipFollowupOwningEpoch(deps, sessionId, runEpoch);
+  if (shipFollowup !== undefined) {
+    const clientMessageId = shipFollowup.clientMessageId;
+    const ship = shipSpecForClientMessage(
+      deps.store.readSessionMetadata(sessionId),
+      clientMessageId,
+    );
+    if (ship === undefined) return undefined;
+    return {
+      followupId: shipFollowup.id,
+      clientMessageId,
+      prompt: shipFollowup.text,
+      ship,
+    };
+  }
+  const pending = listPendingFollowupsForSession(deps.db, sessionId);
+  const ordinary =
+    pending.find(
+      (followup) => followup.state === 'resuming' && followup.targetEpoch === runEpoch,
+    ) ??
+    pending.find(
+      (followup) =>
+        (followup.state === 'relayed' || followup.state === 'queued_offline') &&
+        followup.targetEpoch === runEpoch &&
+        followup.userRecordEmitted === 1,
+    );
+  if (ordinary === undefined) return undefined;
   return {
-    followupId: followup.id,
-    clientMessageId,
-    prompt: followup.text,
-    ship,
+    followupId: ordinary.id,
+    clientMessageId: ordinary.clientMessageId,
+    prompt: ordinary.text,
   };
 }
 
-/** Move the durable ship input onto the replacement epoch after that epoch was dispatched. */
-export function markShipEpochRestarted(
+/** Move the durable input onto the replacement epoch after that epoch was dispatched. */
+export function markFollowupEpochRestarted(
   db: Db,
-  restart: OarShipEpochRestart,
+  restart: OarFollowupEpochRestart,
   nextEpoch: number,
 ): void {
   updateFollowup(db, restart.followupId, {
@@ -2258,6 +2274,30 @@ export function markShipEpochRestarted(
     targetEpoch: nextEpoch,
     userRecordEmitted: 1,
   });
+}
+
+/**
+ * Keep every unproven input FIFO-durable across an infrastructure epoch replacement:
+ * the owner moves with the replacement epoch, while other inputs tied to the dead
+ * epoch are queued again instead of pointing at an epoch that will never settle.
+ */
+export function retargetFollowupsForEpochRestart(
+  db: Db,
+  input: {
+    sessionId: string;
+    fromEpoch: number;
+    nextEpoch: number;
+    restart?: OarFollowupEpochRestart | undefined;
+  },
+): void {
+  if (input.restart !== undefined) {
+    markFollowupEpochRestarted(db, input.restart, input.nextEpoch);
+  }
+  for (const followup of listPendingFollowupsForSession(db, input.sessionId)) {
+    if (followup.id === input.restart?.followupId) continue;
+    if (followup.targetEpoch !== input.fromEpoch) continue;
+    updateFollowup(db, followup.id, { state: 'queued_offline', targetEpoch: null });
+  }
 }
 
 function followupByClientMessage(
@@ -2439,7 +2479,7 @@ function listPendingFollowupsForSession(db: Db, sessionId: string): FollowupRow[
         inArray(oarSessionFollowup.state, ['queued_offline', 'relayed', 'resuming']),
       ),
     )
-    .orderBy(asc(oarSessionFollowup.createdAt))
+    .orderBy(asc(oarSessionFollowup.createdAt), asc(sql`rowid`))
     .all() as FollowupRow[];
 }
 
@@ -2453,7 +2493,7 @@ function listQueuedFollowupsForMachine(db: Db, machineId: string): FollowupRow[]
         inArray(oarSessionFollowup.state, ['queued_offline', 'relayed', 'resuming']),
       ),
     )
-    .orderBy(asc(oarSessionFollowup.createdAt))
+    .orderBy(asc(oarSessionFollowup.createdAt), asc(sql`rowid`))
     .all() as FollowupRow[];
 }
 
@@ -3064,6 +3104,13 @@ export async function relayOarWorkerInput(
     insertNewFollowup('queued_offline', null);
     if (row.status === 'warm_idle') disposeWarmIdleForShip(deps, row);
     return { ok: true, queued: true };
+  }
+
+  if (listPendingFollowupsForSession(deps.db, sessionId).length > 0) {
+    const followup = insertNewFollowup('queued_offline', null);
+    await drainOarSessionFollowups(deps, sessionId);
+    const drained = getFollowup(deps.db, sessionId, followup.clientMessageId);
+    return { ok: true, ...(drained?.state === 'queued_offline' ? { queued: true } : {}) };
   }
 
   const followup = insertNewFollowup('relayed', row.runEpoch);

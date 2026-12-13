@@ -25,9 +25,9 @@ import { coordinatorThreadRow, ensureChief } from './chief-store.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import {
   buildOarWorkerEventPlan,
-  markShipEpochRestarted,
+  followupEpochRestartFor,
   type OarWorkerDispatchDeps,
-  shipEpochRestartFor,
+  retargetFollowupsForEpochRestart,
   workerDispatchEnv,
 } from './oar-worker-dispatch.js';
 import { quotaResetsAtOf } from './quota-classifier.js';
@@ -809,7 +809,6 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     const projectId = sessionProjectId(ctx, targetRow, priorMeta);
     const continuationPrompt = buildAccountSwitchContinuationPrompt(priorRecords, priorMeta);
     const nextEpoch = settledEpoch + 1;
-    const shipRestart = shipEpochRestartFor(input.dispatchDeps, targetRow.id, settledEpoch);
 
     await appendAccountSwitchStreamRecord(input.store, targetRow.id, settledEpoch, {
       event: ACCOUNT_SWITCH_EVENT,
@@ -820,17 +819,18 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       automatic: true,
     });
 
+    const epochRestart = followupEpochRestartFor(input.dispatchDeps, targetRow.id, settledEpoch);
     const workerEventPlan = buildOarWorkerEventPlan(input.dispatchDeps, {
       sessionId: targetRow.id,
       runtime: targetRow.runtime,
       runEpoch: nextEpoch,
       clientMessageId:
-        shipRestart?.clientMessageId ?? `oar-autoswitch-${targetRow.id}-${nextEpoch}`,
-      prompt: shipRestart?.prompt ?? continuationPrompt,
+        epochRestart?.clientMessageId ?? `oar-autoswitch-${targetRow.id}-${nextEpoch}`,
+      prompt: epochRestart?.prompt ?? continuationPrompt,
       projectId,
       ...(typeof priorMeta?.model === 'string' ? { model: priorMeta.model } : {}),
       accountId: nextAccount.id,
-      ...(shipRestart !== undefined ? { ship: shipRestart.ship } : {}),
+      ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),
     });
 
     const updatedAt = nowMs();
@@ -846,9 +846,12 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
           })
           .where(eq(session.id, targetRow.id))
           .run();
-        if (shipRestart !== undefined) {
-          markShipEpochRestarted(ctx.db, shipRestart, nextEpoch);
-        }
+        retargetFollowupsForEpochRestart(ctx.db, {
+          sessionId: targetRow.id,
+          fromEpoch: settledEpoch,
+          nextEpoch,
+          restart: epochRestart,
+        });
       },
       { behavior: 'immediate' },
     );

@@ -417,6 +417,175 @@ describe('oar follow-up resume lifecycle', () => {
     expect(bubbles).toHaveLength(1);
   });
 
+  test('a live steer cannot pass an older offline queued follow-up', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = 'm-fifo-offline';
+    const token = registerMachine(s, machineId);
+    const firstConnection = connectMachine(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    seedProjectTodo(s, sessionId, machineId, 'fifo-offline');
+    oarStreamStoreOf(s.ctx).writeSessionMetadata(sessionId, {
+      ...oarStreamStoreOf(s.ctx).readSessionMetadata(sessionId),
+      prompt: 'original task prompt',
+    });
+    await setStatus(s, sessionId, token, 'active', 1);
+    await setStatus(s, sessionId, token, 'completed', 1);
+    firstConnection.disconnect();
+
+    expect((await postFollowup(s, sessionId, 'offline first', 'cm-fifo-first')).status).toBe(200);
+    expect((await postFollowup(s, sessionId, 'offline second', 'cm-fifo-second')).status).toBe(200);
+
+    const secondConnection = connectMachine(s, machineId);
+    await postPresence(s, token, []);
+    expect(
+      secondConnection.events.some(
+        (e) =>
+          e.type === 'oar.worker' &&
+          e.runEpoch === 2 &&
+          e.prompt === 'offline first' &&
+          e.clientMessageId === 'cm-fifo-first',
+      ),
+    ).toBe(true);
+    await setStatus(s, sessionId, token, 'active', 2);
+
+    expect((await postFollowup(s, sessionId, 'live third', 'cm-fifo-third')).status).toBe(200);
+    expect(
+      secondConnection.events.some(
+        (e) => e.type === 'oar.worker.input' && e.clientMessageId === 'cm-fifo-third',
+      ),
+    ).toBe(false);
+    expect(
+      s.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, 'cm-fifo-third'))
+        .get(),
+    ).toMatchObject({ state: 'queued_offline', targetEpoch: null });
+
+    await setStatus(s, sessionId, token, 'completed', 2);
+    expect(
+      secondConnection.events.some(
+        (e) =>
+          e.type === 'oar.worker' &&
+          e.runEpoch === 3 &&
+          e.prompt === 'offline second' &&
+          e.clientMessageId === 'cm-fifo-second',
+      ),
+    ).toBe(true);
+    expect(
+      secondConnection.events.some(
+        (e) => e.type === 'oar.worker' && e.runEpoch === 3 && e.clientMessageId === 'cm-fifo-third',
+      ),
+    ).toBe(false);
+  });
+
+  test('a relayed input with echo but no delivery proof survives runner restart', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = 'm-relayed-restart';
+    const token = registerMachine(s, machineId);
+    const { events } = connectMachine(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    seedProjectTodo(s, sessionId, machineId, 'relayed-restart');
+    oarStreamStoreOf(s.ctx).writeSessionMetadata(sessionId, {
+      ...oarStreamStoreOf(s.ctx).readSessionMetadata(sessionId),
+      prompt: 'original task prompt',
+    });
+    await setStatus(s, sessionId, token, 'active', 1);
+
+    expect(
+      (await postFollowup(s, sessionId, 'retry relayed input', 'cm-relayed-crash')).status,
+    ).toBe(200);
+    await appendRecords(s, sessionId, token, 1, [
+      {
+        oarSeq: 0,
+        at: Date.now(),
+        kind: 'user',
+        payload: { text: 'retry relayed input', clientMessageId: 'cm-relayed-crash' },
+      },
+    ]);
+    expect(
+      s.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, 'cm-relayed-crash'))
+        .get(),
+    ).toMatchObject({ state: 'relayed', targetEpoch: 1, userRecordEmitted: 1 });
+
+    await postPresence(s, token, []);
+
+    const restart = events.find((e) => e.type === 'oar.worker' && e.runEpoch === 2);
+    expect(restart).toMatchObject({
+      prompt: 'retry relayed input',
+      clientMessageId: 'cm-relayed-crash',
+    });
+    expect(
+      s.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, 'cm-relayed-crash'))
+        .get(),
+    ).toMatchObject({ state: 'resuming', targetEpoch: 2 });
+  });
+
+  test('a rejected input survives runner restart instead of staying targeted to the dead epoch', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = 'm-rejected-restart';
+    const token = registerMachine(s, machineId);
+    const { events } = connectMachine(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    seedProjectTodo(s, sessionId, machineId, 'rejected-restart');
+    oarStreamStoreOf(s.ctx).writeSessionMetadata(sessionId, {
+      ...oarStreamStoreOf(s.ctx).readSessionMetadata(sessionId),
+      prompt: 'original task prompt',
+    });
+    await setStatus(s, sessionId, token, 'active', 1);
+
+    expect(
+      (await postFollowup(s, sessionId, 'retry after rejection', 'cm-rejected-crash')).status,
+    ).toBe(200);
+    await appendRecords(s, sessionId, token, 1, [
+      {
+        oarSeq: 0,
+        at: Date.now(),
+        kind: 'user',
+        payload: { text: 'retry after rejection', clientMessageId: 'cm-rejected-crash' },
+      },
+      {
+        oarSeq: 1,
+        at: Date.now() + 1,
+        kind: 'lifecycle',
+        payload: {
+          event: 'input_delivery',
+          clientMessageId: 'cm-rejected-crash',
+          outcome: 'rejected',
+          code: 'busy',
+        },
+      },
+    ]);
+    expect(
+      s.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, 'cm-rejected-crash'))
+        .get(),
+    ).toMatchObject({ state: 'queued_offline', targetEpoch: 1 });
+
+    await postPresence(s, token, []);
+
+    const restart = events.find((e) => e.type === 'oar.worker' && e.runEpoch === 2);
+    expect(restart).toMatchObject({
+      prompt: 'retry after rejection',
+      clientMessageId: 'cm-rejected-crash',
+    });
+    expect(
+      s.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, 'cm-rejected-crash'))
+        .get(),
+    ).toMatchObject({ state: 'resuming', targetEpoch: 2 });
+  });
+
   test('boundary race: follow-up relayed into warm_idle right as runner disposes recovers into runEpoch + 1', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     const machineId = 'm-race';
