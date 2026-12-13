@@ -41,6 +41,13 @@ export const streamFileRecordSchema = streamRecordSchema.extend({
 });
 export type StreamFileRecord = z.infer<typeof streamFileRecordSchema>;
 
+export const oarStructuredErrorSchema = z.object({
+  code: z.string().min(1).max(128),
+  message: z.string().min(1).max(4000),
+  detail: z.string().max(8000).optional(),
+});
+export type OarStructuredError = z.infer<typeof oarStructuredErrorSchema>;
+
 export const TASK_SHIP_STATES = ['shipping', 'shipped', 'failed'] as const;
 export const taskShipStateSchema = z.enum(TASK_SHIP_STATES);
 export type TaskShipState = z.infer<typeof taskShipStateSchema>;

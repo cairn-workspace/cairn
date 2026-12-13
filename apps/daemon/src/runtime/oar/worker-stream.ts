@@ -309,11 +309,15 @@ export class OarWorkerSessionDispatcher {
                 at: Date.now(),
                 kind: 'error',
                 payload: {
+                  code: 'runtime_exited',
                   event: 'worker_failed',
                   outcome: 'failed',
                   failure: 'runtime_exited',
                   reason,
                   message: reason,
+                  ...(failure instanceof Error && failure.stack
+                    ? { detail: failure.stack.slice(0, 2000) }
+                    : {}),
                   ...(event.model ? { model: event.model } : {}),
                 },
               },

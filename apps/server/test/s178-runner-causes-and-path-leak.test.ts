@@ -2,7 +2,12 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type MachineStreamEvent, RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
+import {
+  type MachineStreamEvent,
+  machineOarWorkerCredentialResponseSchema,
+  machineOarWorkerEventSchema,
+  RUNNER_PROTOCOL_VERSION,
+} from '@cairn/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { machine, project, provider, routingRule, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
@@ -174,6 +179,10 @@ describe('s178: 4 runner-side failure causes reach task trace & task card + no r
         id: todoId,
         phase: 'failed',
         failureReason: reason,
+        failureError: {
+          code: failure,
+          message: reason,
+        },
       });
 
       const tasksRes = await req(s.app, 'GET', `/api/tasks?teamId=${encodeURIComponent(teamId)}`);
@@ -286,5 +295,95 @@ describe('s178: 4 runner-side failure causes reach task trace & task card + no r
       expect(v, `env.${k} leaked server path`).not.toContain('/home/xmon/.cairn-server');
       expect(v, `env.${k} leaked server home`).not.toContain(serverHome);
     }
+  });
+
+  it('rejects dispatch before sending when target runner free disk is below 5120 MB floor, and auto-skips low-disk runners', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 's178-diskcap-'));
+    dirs.push(tmp);
+    const s = bootServer({ homeDir: tmp });
+    disposers.push(() => s.dispose());
+    const teamId = s.team.id;
+    const now = nowMs();
+
+    const lowDiskId = 'mach_s178_low_disk';
+    const healthyId = 'mach_s178_healthy_disk';
+    s.db
+      .insert(machine)
+      .values([
+        {
+          id: lowDiskId,
+          teamId,
+          name: 'tw-dev',
+          kind: 'local',
+          tokenHash: createHash('sha256').update('tok_low_1234567890').digest('hex'),
+          online: true,
+          capabilities: {
+            mcpServers: [],
+            skills: [],
+            workspaceDisk: { freeMb: 5104, floorMb: 5120 },
+            runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+          },
+          lastSeenAt: now,
+        },
+        {
+          id: healthyId,
+          teamId,
+          name: 'Ians-Mac-mini.local',
+          kind: 'remote',
+          tokenHash: createHash('sha256').update('tok_ok_1234567890').digest('hex'),
+          online: true,
+          capabilities: {
+            mcpServers: [],
+            skills: [],
+            workspaceDisk: { freeMb: 24_576, floorMb: 5120 },
+            runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+          },
+          lastSeenAt: now,
+        },
+      ])
+      .run();
+
+    const detachLow = s.ctx.machineHub.subscribeMachine(teamId, lowDiskId, () => {});
+    const detachHealthy = s.ctx.machineHub.subscribeMachine(teamId, healthyId, () => {});
+    disposers.push(detachLow, detachHealthy);
+
+    const dispatchDeps = oarWorkerDispatchOf(s.ctx);
+    await expect(
+      dispatchOarWorker(dispatchDeps, {
+        prompt: 'Check low disk refusal',
+        cwd: '/tmp/proj',
+        machineId: lowDiskId,
+        runtime: 'pi',
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      reason: 'runner_disk_low',
+      message: expect.stringContaining('tw-dev 磁盘只剩'),
+    });
+
+    const autoResult = await dispatchOarWorker(dispatchDeps, {
+      prompt: 'Auto route away from low disk runner',
+      cwd: '/tmp/proj',
+      runtime: 'pi',
+    });
+    expect(autoResult.machineId).toBe(healthyId);
+  });
+
+  it('protocol schemas reject PI_CODING_AGENT_DIR and OAR_PI_AGENT_DIR in remote dispatch/credential payloads', () => {
+    const badWorker = machineOarWorkerEventSchema.safeParse({
+      type: 'oar.worker',
+      sessionId: 'sess_1',
+      runEpoch: 1,
+      runtime: 'pi',
+      cwd: '/Users/ian/proj',
+      prompt: 'hi',
+      env: { PI_CODING_AGENT_DIR: '/home/xmon/.cairn-server/server/pi-agent' },
+    });
+    expect(badWorker.success).toBe(false);
+
+    const badCred = machineOarWorkerCredentialResponseSchema.safeParse({
+      env: { OAR_PI_AGENT_DIR: '/home/xmon/.cairn-server/server/pi-agent' },
+    });
+    expect(badCred.success).toBe(false);
   });
 });

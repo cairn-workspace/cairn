@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -7,12 +8,17 @@ import { EXTERNALS } from './externals.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const outDir = process.env.CAIRN_DAEMON_BUILD_OUTDIR?.trim() || 'dist';
+const pkgVersion = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
 const releaseVersionPlugin = {
   name: 'cairn-daemon-build-info',
   setup(b) {
     const version = resolveBuildVersion({ cwd: root });
     b.onLoad({ filter: /src[\\/]build-info\.ts$/ }, () => ({
       contents: `export const DAEMON_BUILD_RELEASE_VERSION = ${JSON.stringify(version)};\n`,
+      loader: 'js',
+    }));
+    b.onLoad({ filter: /src[\\/]version\.ts$/ }, () => ({
+      contents: `export const DAEMON_VERSION = ${JSON.stringify(pkgVersion)};\n`,
       loader: 'js',
     }));
   },
@@ -41,4 +47,4 @@ await build({
   logLevel: 'info',
 });
 
-await buildPiRpcEntry(resolve(root, 'dist/pi-rpc-entry.mjs'));
+await buildPiRpcEntry(resolve(root, outDir, 'pi-rpc-entry.mjs'));

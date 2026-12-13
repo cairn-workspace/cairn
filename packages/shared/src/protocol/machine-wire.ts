@@ -517,25 +517,74 @@ export const oarWorkerShipSpecSchema = z.object({
 });
 export type OarWorkerShipSpec = z.infer<typeof oarWorkerShipSpecSchema>;
 
-export const machineOarWorkerEventSchema = z.object({
-  type: z.literal('oar.worker'),
-  sessionId: recordId,
-  runtime: harnessRuntimeSchema,
-  prompt: oarWorkerDispatchRequestSchema.shape.prompt,
-  workspace: oarWorkerWorkspaceSchema.optional(),
-  runEpoch: z.number().int().positive(),
-  clientMessageId: oarWorkerDispatchRequestSchema.shape.clientMessageId,
-  appendSystemPrompt: z.string().min(1).optional(),
-  env: z.record(z.string(), z.string()).optional(),
-  secretNames: z.array(z.string().min(1).max(200)).optional(),
-  model: z.string().min(1).optional(),
-  accountId: z.string().min(1).max(200).optional(),
-  commitIdentity: z
-    .object({ name: z.string().min(1).max(200), email: z.string().min(1).max(320) })
-    .optional(),
-  ship: oarWorkerShipSpecSchema.optional(),
-});
+export const FORBIDDEN_SERVER_PATH_ENV_KEYS = ['PI_CODING_AGENT_DIR', 'OAR_PI_AGENT_DIR'] as const;
+
+export function findForbiddenServerPathEnvKey(
+  env: Readonly<Record<string, string>> | undefined,
+): string | null {
+  if (env === undefined) return null;
+  for (const key of FORBIDDEN_SERVER_PATH_ENV_KEYS) {
+    if (Object.hasOwn(env, key)) return key;
+  }
+  return null;
+}
+
+export const machineOarWorkerEventSchema = z
+  .object({
+    type: z.literal('oar.worker'),
+    sessionId: recordId,
+    runtime: harnessRuntimeSchema,
+    prompt: oarWorkerDispatchRequestSchema.shape.prompt,
+    workspace: oarWorkerWorkspaceSchema.optional(),
+    runEpoch: z.number().int().positive(),
+    clientMessageId: oarWorkerDispatchRequestSchema.shape.clientMessageId,
+    appendSystemPrompt: z.string().min(1).optional(),
+    env: z.record(z.string(), z.string()).optional(),
+    secretNames: z.array(z.string().min(1).max(200)).optional(),
+    model: z.string().min(1).optional(),
+    accountId: z.string().min(1).max(200).optional(),
+    commitIdentity: z
+      .object({ name: z.string().min(1).max(200), email: z.string().min(1).max(320) })
+      .optional(),
+    ship: oarWorkerShipSpecSchema.optional(),
+  })
+  .superRefine((val, ctx) => {
+    const badKey = findForbiddenServerPathEnvKey(val.env);
+    if (badKey !== null) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['env', badKey],
+        message: `${badKey} carries a host filesystem path and must never cross the runner wire protocol`,
+      });
+    }
+  });
 export type MachineOarWorkerEvent = z.infer<typeof machineOarWorkerEventSchema>;
+
+export function assertNoServerFilesystemPathInRemoteDispatch(
+  event: MachineOarWorkerEvent,
+  serverRoots: readonly (string | null | undefined)[],
+): void {
+  const roots = serverRoots
+    .map((r) => (typeof r === 'string' ? r.trim().replace(/\/+$/, '') : ''))
+    .filter((r) => r.length > 1);
+  if (roots.length === 0) return;
+  const checkValue = (field: string, value: string | undefined) => {
+    if (!value) return;
+    for (const root of roots) {
+      if (value === root || value.startsWith(`${root}/`)) {
+        throw new Error(`remote runner payload leaked server filesystem path in ${field}: ${root}`);
+      }
+    }
+  };
+  if (event.env !== undefined) {
+    for (const [k, v] of Object.entries(event.env)) {
+      checkValue(`env.${k}`, v);
+    }
+  }
+  if (event.workspace?.repoKind === 'local') {
+    checkValue('workspace.localPath', event.workspace.localPath);
+  }
+}
 
 export const machineOarWorkerCredentialRequestSchema = z.object({
   sessionId: z.string().min(1).max(256),
@@ -563,11 +612,22 @@ export const machineOarStdioMcpServerSchema = z.object({
 });
 export type MachineOarStdioMcpServer = z.infer<typeof machineOarStdioMcpServerSchema>;
 
-export const machineOarWorkerCredentialResponseSchema = z.object({
-  env: z.record(z.string(), z.string()),
-  piAgent: machineOarWorkerCredentialPiAgentSchema.optional(),
-  stdioMcpServers: z.array(machineOarStdioMcpServerSchema).max(64).optional(),
-});
+export const machineOarWorkerCredentialResponseSchema = z
+  .object({
+    env: z.record(z.string(), z.string()),
+    piAgent: machineOarWorkerCredentialPiAgentSchema.optional(),
+    stdioMcpServers: z.array(machineOarStdioMcpServerSchema).max(64).optional(),
+  })
+  .superRefine((val, ctx) => {
+    const badKey = findForbiddenServerPathEnvKey(val.env);
+    if (badKey !== null) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['env', badKey],
+        message: `${badKey} carries a host filesystem path and must never cross the runner credential protocol`,
+      });
+    }
+  });
 export type MachineOarWorkerCredentialResponse = z.infer<
   typeof machineOarWorkerCredentialResponseSchema
 >;

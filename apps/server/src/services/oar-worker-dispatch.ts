@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import {
   type AccountVendor,
+  assertNoServerFilesystemPathInRemoteDispatch,
   capabilityMissingLabels,
   type HarnessRuntime,
   harnessRuntimeSchema,
@@ -439,6 +440,19 @@ type WorkerRunnerSelectionResult =
       readonly limitedUntil: number | null;
     };
 
+function runnerLowDiskMessage(
+  runner: Pick<FullMachineRow, 'name' | 'capabilities'>,
+): string | null {
+  const disk = runner.capabilities?.workspaceDisk;
+  if (disk === undefined) return null;
+  const belowFloor =
+    disk.blocked === true ||
+    (typeof disk.floorMb === 'number' && disk.floorMb > 0 && disk.freeMb < disk.floorMb);
+  if (!belowFloor) return null;
+  const freeGb = (Math.max(0, disk.freeMb) / 1024).toFixed(1);
+  return `${runner.name} 磁盘只剩 ${freeGb} GB`;
+}
+
 function runtimeUnsupportedReason(runner: FullMachineRow, runtime: HarnessRuntime): string | null {
   const matrix = runner.capabilities?.harnesses?.find((entry) => entry.runtime === runtime);
   if (matrix !== undefined) {
@@ -543,6 +557,13 @@ function tryWorkerDispatchRunner(
     if (runnerOutOfWindow(runner.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL)) {
       throw runnerOutOfWindowError([runner]);
     }
+    const lowDisk = runnerLowDiskMessage(runner);
+    if (lowDisk !== null) {
+      throw new HttpError(409, lowDisk, 'runner_disk_low', {
+        freeMb: runner.capabilities?.workspaceDisk?.freeMb ?? null,
+        floorMb: runner.capabilities?.workspaceDisk?.floorMb ?? null,
+      });
+    }
     if (runtime !== undefined) {
       const unsupported = runtimeUnsupportedReason(runner, runtime);
       if (unsupported !== null) {
@@ -587,7 +608,13 @@ function tryWorkerDispatchRunner(
 
   const runtimeReasons: string[] = [];
   const capabilityReasons: string[] = [];
+  const diskReasons: string[] = [];
   const capable = connected.filter((row) => {
+    const lowDisk = runnerLowDiskMessage(row);
+    if (lowDisk !== null) {
+      diskReasons.push(lowDisk);
+      return false;
+    }
     if (runtime !== undefined) {
       const unsupported = runtimeUnsupportedReason(row, runtime);
       if (unsupported !== null) {
@@ -604,11 +631,17 @@ function tryWorkerDispatchRunner(
   });
 
   if (capable.length === 0) {
+    if (diskReasons.length > 0 && runtimeReasons.length === 0 && capabilityReasons.length === 0) {
+      throw new HttpError(409, diskReasons.join('；'), 'runner_disk_low');
+    }
     if (runtimeReasons.length > 0 && capabilityReasons.length === 0) {
       throw new HttpError(409, runtimeReasons.join(' '), 'runtime_unsupported');
     }
     if (runtimeReasons.length > 0) {
       throw new HttpError(409, runtimeReasons[0] ?? 'Runtime unsupported.', 'runtime_unsupported');
+    }
+    if (diskReasons.length > 0 && capabilityReasons.length === 0) {
+      throw new HttpError(409, diskReasons.join('；'), 'runner_disk_low');
     }
     throw new HttpError(
       409,
@@ -681,6 +714,7 @@ function isRunnerEligibleForDispatch(
 ): boolean {
   if (!runner.online || !deps.machineHub.isConnected(runner.id)) return false;
   if (runnerOutOfWindow(runner.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL)) return false;
+  if (runnerLowDiskMessage(runner) !== null) return false;
   const runtime = options?.runtime;
   if (runtime !== undefined && runtimeUnsupportedReason(runner, runtime) !== null) return false;
   if (runnerAccountEligibility(runner, runtime).kind !== 'eligible') return false;
@@ -1306,6 +1340,9 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
           status: 'parked_offline',
         });
         return { row: parked, created: true };
+      }
+      if (runner.kind === 'remote') {
+        assertNoServerFilesystemPathInRemoteDispatch(event, [deps.dataDir]);
       }
       if (!deps.machineHub.sendToMachine(runner.id, event)) {
         await deps.store.updateSessionStatus({ sessionId: row.id, status: 'failed' });

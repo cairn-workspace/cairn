@@ -118,6 +118,7 @@ import {
   startOarSessionShip,
   triggerAutoShipOnTaskDone,
 } from './services/task-ship.js';
+import { oarFailureReasonOf, readOarStreamTail } from './services/todo-read.js';
 
 export { oarStreamStoreOf, oarWorkerDispatchOf };
 
@@ -1301,11 +1302,16 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       row.status !== updated.status &&
       (updated.status === 'completed' || updated.status === 'failed')
     ) {
+      const workerFailureText =
+        updated.status === 'failed'
+          ? (oarFailureReasonOf(readOarStreamTail({ homeDir: ctx.homeDir }, sessionId)) ??
+            'OAR worker session failed')
+          : null;
       const settlement = settleAutomationRun(ctx.db, {
         sessionId,
         text: latestAssistantStreamText(oarStreamStoreOf(ctx), sessionId),
         isDirectUserTurn: false,
-        ...(updated.status === 'failed' ? { error: 'OAR worker session failed' } : {}),
+        ...(workerFailureText !== null ? { error: workerFailureText } : {}),
       });
       automationQuiet = settlement.suppress;
       if (updated.status === 'failed') {
@@ -1317,7 +1323,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
             ...(ctx.vapidKeys !== undefined ? { vapidKeys: ctx.vapidKeys } : {}),
           },
           sessionId,
-          'OAR worker session failed',
+          workerFailureText ?? 'OAR worker session failed',
         );
       } else if (settlement.run === null) {
         settleScheduledSessionCompletion(ctx.db, sessionId);

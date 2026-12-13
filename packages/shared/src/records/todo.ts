@@ -7,7 +7,7 @@ import { githubIssueSourceRef, parseGithubIssueSourceRef } from './project.js';
 import { deliverablesMessageSchema } from './report.js';
 import { routeOverrideSchema } from './routing-rule.js';
 import { quotaWaitSchema } from './step.js';
-import { taskAutoShipSchema, taskShipSchema } from './stream.js';
+import { oarStructuredErrorSchema, taskAutoShipSchema, taskShipSchema } from './stream.js';
 import { type TaskDecision, taskDecisionSchema, taskRequestSchema } from './task-request.js';
 import { contextCacheSchema } from './token-usage.js';
 
@@ -140,6 +140,7 @@ export const todoRecordSchema = z.object({
   retry: todoRetryStateSchema.nullable().optional(),
   missingCommand: z.string().nullable().optional(),
   failureReason: z.string().nullable().optional(),
+  failureError: oarStructuredErrorSchema.nullable().optional(),
   lastProgressAt: epochMs.optional(),
   usageCost: usageCostSchema.optional(),
   context: z

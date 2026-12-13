@@ -634,6 +634,7 @@ export async function connectOarMachineRunner(
     ctx: OarWorkerAdapterOptions,
     reason: string,
     failureClass: FailureClass = 'invalid_request',
+    structured?: { code?: string; detail?: string },
   ) => {
     try {
       await appendAtNextOarSeq(ctx.append, {
@@ -643,11 +644,13 @@ export async function connectOarMachineRunner(
           at: Date.now(),
           kind: 'error',
           payload: {
+            code: structured?.code ?? failureClass,
+            message: reason,
+            ...(structured?.detail ? { detail: structured.detail } : {}),
             event: 'runner_refused',
             outcome: 'failed',
             failure: failureClass,
             reason,
-            message: reason,
             ...(event.model ? { model: event.model } : {}),
           },
         },
@@ -739,7 +742,10 @@ export async function connectOarMachineRunner(
       if (activeConnectionId !== undefined) {
         void sendPresence(activeConnectionId);
       }
-      return reportWorkerRefusal(event, ctx, reason, 'limit_reached');
+      return reportWorkerRefusal(event, ctx, reason, 'limit_reached', {
+        code: 'workspace_disk_low',
+        detail: `freeMb=${disk.freeMb}, floorMb=${disk.floorMb}`,
+      });
     }
     activeSessionIds.add(event.sessionId);
     keepAwake.claim();
@@ -829,7 +835,10 @@ export async function connectOarMachineRunner(
               ),
             },
           });
-          return reportWorkerRefusal(event, ctx, reason);
+          return reportWorkerRefusal(event, ctx, reason, 'invalid_request', {
+            code: 'workspace_prepare_failed',
+            detail,
+          });
         }
       } else {
         const sessionDir = workspaces.prepareScratch(options.paths.workspacesDir, event.sessionId);

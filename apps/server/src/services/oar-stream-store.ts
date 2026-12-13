@@ -792,11 +792,13 @@ export class OarStreamStore implements RecordStream {
                 at: now,
                 kind: 'error',
                 payload: {
+                  code: 'opening_timeout',
                   event: 'opening_timeout',
                   outcome: 'failed',
                   failure: 'runtime_exited',
                   reason: message,
                   message,
+                  ...(row.machineId !== null ? { detail: `machineId=${row.machineId}` } : {}),
                   ...(meta?.model ? { model: meta.model } : {}),
                 },
               },

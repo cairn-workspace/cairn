@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type {
   GithubRepoRef,
   GitIdentity,
+  OarStructuredError,
   Phase,
   QuotaWait,
   SecretBox,
@@ -210,22 +211,37 @@ export function oarWaitSignalOf(records: readonly StreamFileRecord[]): OarWaitSi
   return null;
 }
 
-/** Extract the latest human-readable failure reason from an OAR worker stream tail. */
-export function oarFailureReasonOf(records: readonly StreamFileRecord[]): string | null {
+/** Extract the latest structured `{ code, message, detail }` failure from an OAR worker stream tail. */
+export function oarFailureErrorOf(records: readonly StreamFileRecord[]): OarStructuredError | null {
   for (let index = records.length - 1; index >= 0; index -= 1) {
     const record = records[index];
     if (record === undefined || record.kind !== 'error') continue;
     const payload = payloadOf(record);
-    const reason =
-      textOf(payload, 'reason') ??
+    const message =
       textOf(payload, 'message') ??
+      textOf(payload, 'reason') ??
       textOf(payload, 'error') ??
       textOf(payload, 'text');
-    if (reason !== null && reason.trim() !== '') {
-      return reason.trim();
-    }
+    if (message === null || message.trim() === '') continue;
+    const code =
+      textOf(payload, 'code') ??
+      textOf(payload, 'failure') ??
+      textOf(payload, 'event') ??
+      'worker_failed';
+    const detail = textOf(payload, 'detail');
+    return {
+      code: code.trim(),
+      message: message.trim(),
+      ...(detail !== null && detail.trim() !== '' ? { detail: detail.trim() } : {}),
+    };
   }
   return null;
+}
+
+/** Extract the latest human-readable failure reason from an OAR worker stream tail. */
+export function oarFailureReasonOf(records: readonly StreamFileRecord[]): string | null {
+  const err = oarFailureErrorOf(records);
+  return err ? err.message : null;
 }
 
 export interface OarSessionActivity {
@@ -452,18 +468,21 @@ function todoRelations(deps: OarStatusDeps, rows: readonly TodoRow[]) {
     if (wait !== null) quotaWaits.set(sid, wait);
   }
   const failureReasons = new Map<string, string>();
+  const failureErrors = new Map<string, OarStructuredError>();
   for (const row of rows) {
     if (row.phase !== 'failed' || row.latestBuildId === null) continue;
     if (oarSessionIds.has(row.latestBuildId)) {
-      const streamReason = oarFailureReasonOf(readOarStreamTail(deps, row.latestBuildId));
-      if (streamReason !== null) {
-        failureReasons.set(row.latestBuildId, streamReason);
+      const streamError = oarFailureErrorOf(readOarStreamTail(deps, row.latestBuildId));
+      if (streamError !== null) {
+        failureReasons.set(row.latestBuildId, streamError.message);
+        failureErrors.set(row.latestBuildId, streamError);
         continue;
       }
     }
     const buildErr = latestBuilds.get(row.latestBuildId)?.errorMessage?.trim();
     if (buildErr) {
       failureReasons.set(row.latestBuildId, buildErr);
+      failureErrors.set(row.latestBuildId, { code: 'build_failed', message: buildErr });
     }
   }
   const teamIds = new Set(rows.map((row) => row.teamId));
@@ -493,6 +512,7 @@ function todoRelations(deps: OarStatusDeps, rows: readonly TodoRow[]) {
     latestBuild: row.latestBuildId === null ? undefined : latestBuilds.get(row.latestBuildId),
     missingCommand: row.latestBuildId === null ? undefined : missingCommands.get(row.latestBuildId),
     failureReason: row.latestBuildId === null ? undefined : failureReasons.get(row.latestBuildId),
+    failureError: row.latestBuildId === null ? undefined : failureErrors.get(row.latestBuildId),
     usage: usage.get(row.id),
     orchestrating: orchestratingIds.has(row.id),
   });
@@ -575,6 +595,7 @@ function todoRecordOf(
     latestBuild,
     missingCommand,
     failureReason,
+    failureError,
     usage,
     orchestrating,
   }: ReturnType<ReturnType<typeof todoRelations>>,
@@ -619,6 +640,7 @@ function todoRecordOf(
     ...(retry !== null ? { retry } : {}),
     ...(row.phase === 'failed' && missingCommand !== undefined ? { missingCommand } : {}),
     ...(row.phase === 'failed' && failureReason !== undefined ? { failureReason } : {}),
+    ...(row.phase === 'failed' && failureError !== undefined ? { failureError } : {}),
     ...(lastProgressAt !== undefined ? { lastProgressAt } : {}),
     ...(usage !== undefined && usage.rows > 0
       ? {
