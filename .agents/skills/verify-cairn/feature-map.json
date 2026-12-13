@@ -1,0 +1,1891 @@
+{
+  "schemaVersion": 2,
+  "repo": "xiechimon/cairn",
+  "generator": "scripts/generate-feature-map.mjs",
+  "stats": {
+    "features": 47,
+    "covered": 24,
+    "uncovered": 23,
+    "webRoutes": 13,
+    "apiRoutes": 322,
+    "coordinatorTools": 11,
+    "hostTools": 13,
+    "runtimes": 19
+  },
+  "uncovered": [
+    "account-and-team",
+    "agent-computer",
+    "app-shell",
+    "appearance",
+    "coordinator-context",
+    "coordinator-dispatch",
+    "design-surface",
+    "first-run",
+    "git-hosting",
+    "im-connections",
+    "machine-enrollment",
+    "mail-connector",
+    "merge-gate",
+    "mobile-web",
+    "push-notifications",
+    "remote-access",
+    "research-loop",
+    "selection-reply",
+    "server-status",
+    "steer-queue-stop",
+    "step-claim",
+    "tailnet-login",
+    "token-usage"
+  ],
+  "features": [
+    {
+      "id": "account-and-team",
+      "name": "Account & Team Settings",
+      "category": "settings",
+      "status": "shipped",
+      "reach": [
+        "testid:account-about",
+        "testid:account-add",
+        "testid:account-desktop-update-action",
+        "testid:account-desktop-update-row",
+        "testid:account-desktop-update-status",
+        "testid:account-host",
+        "testid:account-host-add",
+        "testid:account-host-empty",
+        "testid:account-host-title",
+        "testid:account-menu-relogin",
+        "testid:account-more",
+        "testid:account-more-menu",
+        "testid:account-pause",
+        "testid:account-pick",
+        "testid:account-relogin",
+        "testid:account-remove",
+        "testid:account-rename",
+        "testid:account-rename-input",
+        "testid:account-row",
+        "testid:account-switch-automatic-confirm",
+        "testid:account-switch-automatic-toggle",
+        "testid:account-switch-running-select",
+        "testid:account-tag",
+        "testid:account-usage-window",
+        "testid:account-vendor",
+        "testid:composio-key-dialog",
+        "testid:composio-key-input",
+        "testid:composio-key-submit",
+        "testid:feedback-submit",
+        "testid:feedback-textarea",
+        "testid:made-archived-empty",
+        "testid:made-archived-note",
+        "testid:made-group",
+        "testid:made-group-count",
+        "testid:made-search-toggle",
+        "testid:made-tabs",
+        "testid:oar-coordinator-session-link",
+        "testid:oar-inspector-viewport-panel",
+        "testid:oar-session-link",
+        "testid:oar-session-static",
+        "testid:oar-sessions-panel",
+        "testid:oar-sessions-retry",
+        "testid:oar-sessions-status-label",
+        "testid:oar-viewport-error",
+        "testid:oar-viewport-error-message",
+        "testid:oar-viewport-frame",
+        "testid:oar-viewport-meta",
+        "testid:oar-viewport-url",
+        "testid:route-dialog-body",
+        "testid:route-dialog-head",
+        "testid:search-context",
+        "testid:search-error",
+        "testid:server-version",
+        "testid:settings-body",
+        "testid:settings-breadcrumb-root",
+        "testid:settings-breadcrumb-section",
+        "testid:settings-content",
+        "testid:settings-head",
+        "testid:settings-search",
+        "testid:settings-search-results",
+        "testid:settings-title",
+        "testid:settings-version-footer",
+        "testid:side-panel-resize",
+        "testid:tasks-section",
+        "testid:tasks-selection-resolve",
+        "testid:tasks-skeleton"
+      ],
+      "routes": {
+        "web": [
+          "/app/account",
+          "/app/team"
+        ],
+        "api": [
+          "DELETE /api/server/deploy/lease",
+          "DELETE /api/server/host-migration/local-data",
+          "DELETE /api/teams/:id/mcp-connectors/:cid",
+          "DELETE /api/teams/:id/mcp-connectors/composio/key",
+          "DELETE /api/teams/:id/mcp-connectors/github/device/:attempt",
+          "DELETE /api/teams/:id/memories/:mid",
+          "DELETE /api/teams/:id/presence",
+          "DELETE /api/teams/:id/push/subscriptions",
+          "DELETE /api/teams/:teamId/computers/:computerId/control",
+          "GET /api/actions/journal",
+          "GET /api/actions/proposals",
+          "GET /api/auth/clerk/config",
+          "GET /api/auth/session",
+          "GET /api/bootstrap",
+          "GET /api/capabilities",
+          "GET /api/computers",
+          "GET /api/design/versions/:versionId/page",
+          "GET /api/documents/:id/diff",
+          "GET /api/instance",
+          "GET /api/local-api",
+          "GET /api/search",
+          "GET /api/server/deploy",
+          "GET /api/server/deploy/lease",
+          "GET /api/server/host-migration/status",
+          "GET /api/server/version",
+          "GET /api/teams",
+          "GET /api/teams/:id/acp/registry",
+          "GET /api/teams/:id/archived-skills",
+          "GET /api/teams/:id/composer-history",
+          "GET /api/teams/:id/drafts/:scope",
+          "GET /api/teams/:id/machine-enrollments",
+          "GET /api/teams/:id/mcp-connectors",
+          "GET /api/teams/:id/mcp-connectors/composio",
+          "GET /api/teams/:id/mcp-connectors/directory",
+          "GET /api/teams/:id/mcp-connectors/github",
+          "GET /api/teams/:id/mcp-connectors/oauth/relay/:flowId",
+          "GET /api/teams/:id/members",
+          "GET /api/teams/:id/memories",
+          "GET /api/teams/:id/memory-edits/current",
+          "GET /api/teams/:id/memory-imports/candidates",
+          "GET /api/teams/:id/model-routing",
+          "GET /api/teams/:id/model-sources",
+          "GET /api/teams/:id/notifications",
+          "GET /api/teams/:id/progress",
+          "GET /api/teams/:id/push/key",
+          "GET /api/teams/:id/push/test/:deliveryId",
+          "GET /api/teams/:id/routing-settings",
+          "GET /api/teams/:id/subscription-quota/:kind/:accountId",
+          "GET /api/teams/:id/top-models",
+          "GET /api/teams/:id/usage/conversations",
+          "GET /api/teams/:id/usage/daily",
+          "GET /api/user/me",
+          "GET /install-runner.sh",
+          "GET /preview/projects/:projectId",
+          "GET /preview/projects/:projectId/versions/:versionId",
+          "GET /v1/pending",
+          "GET /v1/projects",
+          "GET /v1/schedules",
+          "GET /v1/status",
+          "PATCH /api/teams/:id",
+          "PATCH /api/teams/:id/mcp-connectors/:cid",
+          "PATCH /api/teams/:id/memories/:mid",
+          "PATCH /api/teams/:id/routing-rules/:use",
+          "PATCH /api/teams/:id/work-policies/:use",
+          "PATCH /api/teams/:teamId/computers/:computerId/control",
+          "PATCH /api/user/me",
+          "POST /api/actions/journal/:id/undo",
+          "POST /api/actions/proposals/:id/answer",
+          "POST /api/auth/access",
+          "POST /api/auth/clerk",
+          "POST /api/auth/signout",
+          "POST /api/auth/stream-ticket",
+          "POST /api/feedback",
+          "POST /api/server/host-migration/export",
+          "POST /api/server/host-migration/import",
+          "POST /api/server/host-migration/move",
+          "POST /api/server/update",
+          "POST /api/teams",
+          "POST /api/teams/:id/archived-skills/:sid/restore",
+          "POST /api/teams/:id/machine-enrollments/:enrollId/reject",
+          "POST /api/teams/:id/mcp-connectors",
+          "POST /api/teams/:id/mcp-connectors/:cid/check",
+          "POST /api/teams/:id/mcp-connectors/:cid/github/installations",
+          "POST /api/teams/:id/mcp-connectors/composio/:cid/complete",
+          "POST /api/teams/:id/mcp-connectors/composio/connect",
+          "POST /api/teams/:id/mcp-connectors/github/bind",
+          "POST /api/teams/:id/mcp-connectors/github/device",
+          "POST /api/teams/:id/mcp-connectors/github/device/:attempt",
+          "POST /api/teams/:id/mcp-connectors/oauth/relay/cancel",
+          "POST /api/teams/:id/mcp-connectors/oauth/relay/complete",
+          "POST /api/teams/:id/mcp-connectors/oauth/relay/start",
+          "POST /api/teams/:id/mcp-connectors/oauth/start",
+          "POST /api/teams/:id/memory-edits",
+          "POST /api/teams/:id/memory-edits/:eid/stop",
+          "POST /api/teams/:id/memory-imports",
+          "POST /api/teams/:id/notifications/:entityId/delivery-failed",
+          "POST /api/teams/:id/notifications/:entityId/read",
+          "POST /api/teams/:id/notifications/:entityId/unread",
+          "POST /api/teams/:id/presence",
+          "POST /api/teams/:id/push/receipts",
+          "POST /api/teams/:id/push/subscriptions",
+          "POST /api/teams/:id/push/test",
+          "POST /api/teams/:id/secret-requests",
+          "POST /api/teams/:teamId/computers/:computerId/browser-action",
+          "POST /api/teams/:teamId/computers/:computerId/control",
+          "POST /api/teams/:teamId/computers/:computerId/screen",
+          "POST /v1/approvals/:requestId/respond",
+          "POST /v1/coordinator/messages",
+          "POST /v1/questions/:questionId/answer",
+          "POST /v1/schedules/:scheduleId/run",
+          "PUT /api/local-api",
+          "PUT /api/server/deploy/lease",
+          "PUT /api/teams/:id/drafts/:scope",
+          "PUT /api/teams/:id/mcp-connectors/composio/key",
+          "PUT /api/teams/:id/provider-order",
+          "PUT /api/teams/:id/top-models"
+        ]
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [
+        "fake-oauth-server"
+      ],
+      "covered": false
+    },
+    {
+      "id": "agent-computer",
+      "name": "Agent Computer & Desktop Takeover",
+      "category": "infrastructure",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": false
+    },
+    {
+      "id": "app-shell",
+      "name": "App Shell & Tray",
+      "category": "ui",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [
+          "/tray"
+        ],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": false
+    },
+    {
+      "id": "appearance",
+      "name": "appearance",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": false
+    },
+    {
+      "id": "attachments",
+      "name": "Attachments & Media",
+      "category": "workspace",
+      "status": "shipped",
+      "reach": [
+        "testid:artifact-close",
+        "testid:artifact-markdown",
+        "testid:artifact-panel",
+        "testid:attachment-pending",
+        "testid:chief-composer-block",
+        "testid:chief-composer-input",
+        "testid:chief-composer-send",
+        "testid:chief-sent-attachment",
+        "testid:composer-attachments"
+      ],
+      "routes": {
+        "web": [],
+        "api": [
+          "GET /api/attachments/:id",
+          "GET /api/attachments/:id/artifact",
+          "GET /api/attachments/:id/thumbnail",
+          "POST /api/uploads/grant",
+          "POST /api/uploads/upload"
+        ]
+      },
+      "tools": [
+        "attachment"
+      ],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [
+          "eval/self-use/harness.ts",
+          "eval/self-use/wechat.ts"
+        ],
+        "journeys": [
+          "artifact-attachment-preview"
+        ],
+        "vp": [
+          "features"
+        ]
+      },
+      "fakeDeps": [],
+      "covered": true
+    },
+    {
+      "id": "composer",
+      "name": "composer",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": [
+          "features"
+        ]
+      },
+      "fakeDeps": [],
+      "covered": true
+    },
+    {
+      "id": "conversation-model",
+      "name": "Conversation Model",
+      "category": "core",
+      "status": "shipped",
+      "reach": [
+        "testid:chief-composer-block",
+        "testid:chief-composer-input",
+        "testid:composer-model-chip",
+        "testid:composer-model-option",
+        "testid:composer-model-picker",
+        "testid:drawer-tab-advanced",
+        "testid:drawer-toggle"
+      ],
+      "routes": {
+        "web": [],
+        "api": [
+          "GET /api/conversations/:id/messages",
+          "GET /api/conversations/:id/messages/:messageId/file/raw",
+          "GET /api/conversations/:id/stream",
+          "POST /api/conversations/:id/messages",
+          "POST /api/conversations/:id/messages/:messageId/file",
+          "POST /api/conversations/:id/stop",
+          "PUT /api/streams/:connectionId/conversations"
+        ]
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [
+          "conversation-model"
+        ],
+        "vp": []
+      },
+      "fakeDeps": [
+        "fake-model-server"
+      ],
+      "covered": true
+    },
+    {
+      "id": "coordinator-chat",
+      "name": "Coordinator Chat",
+      "category": "core",
+      "status": "shipped",
+      "reach": [
+        "testid:chief-composer-block",
+        "testid:chief-composer-input",
+        "testid:chief-turn-error-card",
+        "testid:chief-turn-error-why",
+        "testid:chief-turn-retry",
+        "testid:compaction-dialog-earlier",
+        "testid:compaction-dialog-error",
+        "testid:compaction-dialog-text",
+        "testid:composer-model-chip",
+        "testid:create-correction-check-btn",
+        "testid:drawer-tab-advanced",
+        "testid:drawer-toggle",
+        "testid:home-c",
+        "testid:memory-detail-actions",
+        "testid:memory-edit-content",
+        "testid:memory-edit-title",
+        "testid:memory-list",
+        "testid:provider-instance",
+        "testid:routing-add-provider",
+        "testid:routing-section",
+        "testid:routing-tab-routing",
+        "testid:run-trace-inspector",
+        "testid:run-trace-link",
+        "testid:run-trace-view",
+        "testid:trace-toggle",
+        "testid:usage-conversation"
+      ],
+      "routes": {
+        "web": [
+          "/app/settings/routing",
+          "/app/usage",
+          "/oar/coordinator/:threadId"
+        ],
+        "api": [
+          "DELETE /api/teams/:id/chief/threads/:tid/messages/:mid",
+          "GET /api/teams/:id/chief",
+          "GET /api/teams/:id/chief/diagnostics",
+          "GET /api/teams/:id/chief/memory-corrections",
+          "GET /api/teams/:id/chief/memory-usage",
+          "GET /api/teams/:id/chief/threads",
+          "GET /api/teams/:id/chief/threads/:tid",
+          "GET /api/teams/:id/chief/threads/:tid/compactions/:cid",
+          "GET /api/teams/:id/chief/threads/:tid/model-choices",
+          "POST /api/teams/:id/chief/channels/:projectId",
+          "POST /api/teams/:id/chief/threads",
+          "POST /api/teams/:id/chief/threads/:tid/messages/:mid/steer",
+          "POST /api/teams/:id/chief/threads/:tid/model",
+          "POST /api/teams/:id/chief/threads/:tid/questions/:requestId/answer",
+          "POST /api/teams/:id/chief/threads/:tid/questions/:requestId/cancel",
+          "POST /api/teams/:id/chief/threads/:tid/retry-greeting/:stepId",
+          "POST /api/teams/:id/chief/threads/:tid/rewind",
+          "POST /api/teams/:id/chief/threads/:tid/stop",
+          "PUT /api/teams/:id/chief/threads/:tid/model"
+        ]
+      },
+      "tools": [
+        "attach_file",
+        "Coordinator",
+        "list_profiles"
+      ],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [
+          "coordinator-chat",
+          "coordinator-turn-failure",
+          "providers-and-routing"
+        ],
+        "vp": []
+      },
+      "fakeDeps": [
+        "fake-model-server"
+      ],
+      "covered": true
+    },
+    {
+      "id": "coordinator-context",
+      "name": "coordinator-context",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": false
+    },
+    {
+      "id": "coordinator-dispatch",
+      "name": "coordinator-dispatch",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": false
+    },
+    {
+      "id": "design-surface",
+      "name": "design-surface",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": false
+    },
+    {
+      "id": "first-run",
+      "name": "first-run",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": false
+    },
+    {
+      "id": "git-hosting",
+      "name": "git-hosting",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": false
+    },
+    {
+      "id": "github",
+      "name": "GitHub & Git Hosting",
+      "category": "workspace",
+      "status": "shipped",
+      "reach": [
+        "testid:github-connection-device-primary"
+      ],
+      "routes": {
+        "web": [],
+        "api": [
+          "DELETE /api/teams/:id/github/connection",
+          "DELETE /api/teams/:id/github/connection/device/:attempt",
+          "GET /api/github/repos",
+          "GET /api/teams/:id/github/connection",
+          "POST /api/teams/:id/github/connection/device",
+          "POST /api/teams/:id/github/connection/device/:attempt",
+          "POST /api/teams/:id/github/oauth/authorize"
+        ]
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [
+          "eval/behavior/cases.json"
+        ],
+        "journeys": [],
+        "vp": [
+          "features"
+        ]
+      },
+      "fakeDeps": [
+        "github-emulator"
+      ],
+      "covered": true
+    },
+    {
+      "id": "harness-dispatch",
+      "name": "Harness Dispatch & Helpers",
+      "category": "runtime",
+      "status": "shipped",
+      "reach": [
+        "testid:chief-composer-block",
+        "testid:home-c",
+        "testid:machine-acp-section",
+        "testid:machine-runtimes-list",
+        "testid:machine-runtimes-panel",
+        "testid:machine-runtimes-toggle",
+        "testid:provider-instance",
+        "testid:routing-add-provider",
+        "testid:routing-section",
+        "testid:routing-tab-routing",
+        "testid:runner-acp-custom-add",
+        "testid:runner-acp-custom-form",
+        "testid:runner-acp-presets"
+      ],
+      "routes": {
+        "web": [
+          "/app/settings/routing",
+          "/oar/sessions",
+          "/oar/sessions/:sessionId"
+        ],
+        "api": [
+          "DELETE /api/teams/:teamId/agent-profiles/:id",
+          "GET /api/oar/coordinator/threads/:threadId/records",
+          "GET /api/oar/runtimes/antigravity",
+          "GET /api/oar/sessions",
+          "GET /api/oar/sessions/:id",
+          "GET /api/oar/sessions/:id/events",
+          "GET /api/oar/sessions/:id/records",
+          "GET /api/teams/:id/runs",
+          "GET /api/teams/:id/runs/:runId",
+          "GET /api/teams/:teamId/agent-profiles",
+          "POST /api/oar/sessions/:id/handoff",
+          "POST /api/oar/sessions/:id/input",
+          "POST /api/oar/sessions/:id/ship",
+          "POST /api/oar/sessions/:id/stop",
+          "POST /api/oar/worker-sessions",
+          "POST /api/teams/:teamId/agent-profiles",
+          "PUT /api/teams/:teamId/agent-profiles/:id"
+        ]
+      },
+      "tools": [
+        "answer_helper",
+        "attach_file",
+        "call_helper",
+        "list_helper_options",
+        "list_helpers",
+        "merge_helper",
+        "read_mention",
+        "send_helper",
+        "stop_helper"
+      ],
+      "runtimes": [
+        "acp",
+        "antigravity",
+        "bottega",
+        "claude",
+        "codebuddy",
+        "codex",
+        "cursor",
+        "cybion",
+        "devin",
+        "dim",
+        "dsh",
+        "factory",
+        "grok",
+        "kimi",
+        "morph",
+        "opencode",
+        "pi",
+        "qoder",
+        "qwen"
+      ],
+      "checks": {
+        "e2e": [],
+        "eval": [
+          "eval/self-use/code-task.ts"
+        ],
+        "journeys": [
+          "providers-and-routing"
+        ],
+        "vp": []
+      },
+      "fakeDeps": [
+        "fake-model-server"
+      ],
+      "covered": true
+    },
+    {
+      "id": "im-connections",
+      "name": "IM Connections",
+      "category": "channels",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": [
+          "DELETE /api/teams/:id/im/connections/:connId",
+          "GET /api/teams/:id/im/connections",
+          "GET /api/teams/:id/im/diagnostics",
+          "GET /api/teams/:id/im/pairing-requests",
+          "GET /api/teams/:id/im/wechat/login/:loginId",
+          "POST /api/teams/:id/im/connections/:connId/reconnect",
+          "POST /api/teams/:id/im/pairing-requests/:requestId/approve",
+          "POST /api/teams/:id/im/pairing-requests/:requestId/reject",
+          "POST /api/teams/:id/im/pairing-requests/approve-code",
+          "POST /api/teams/:id/im/slack",
+          "POST /api/teams/:id/im/wechat/login",
+          "POST /api/webhook/schedule/:token"
+        ]
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [
+        "fake-im-server"
+      ],
+      "covered": false
+    },
+    {
+      "id": "local-scripts-api",
+      "name": "Local Scripts API",
+      "category": "tools",
+      "status": "shipped",
+      "reach": [
+        "testid:local-api-toggle",
+        "testid:local-api-url",
+        "testid:oar-handoff-banner",
+        "testid:oar-handoff-toggle",
+        "testid:oar-inspector-shell-panel",
+        "testid:oar-shell-drawer",
+        "testid:oar-shell-empty",
+        "testid:oar-shell-runner",
+        "testid:oar-shell-status",
+        "testid:oar-shell-terminal-host",
+        "testid:oar-shell-toggle"
+      ],
+      "routes": {
+        "web": [
+          "/app/settings/account"
+        ],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [
+          "local-scripts-api"
+        ],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": true
+    },
+    {
+      "id": "machine-enrollment",
+      "name": "machine-enrollment",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": false
+    },
+    {
+      "id": "machines",
+      "name": "Machines & Runners",
+      "category": "infrastructure",
+      "status": "shipped",
+      "reach": [
+        "testid:add-machine-mode-tabs",
+        "testid:computer-controls",
+        "testid:computer-name-row",
+        "testid:computer-screen",
+        "testid:computer-screen-caption",
+        "testid:computer-screen-frame",
+        "testid:computer-screen-wake",
+        "testid:computer-status",
+        "testid:computer-view",
+        "testid:computers-tab",
+        "testid:desktop-connect-hint",
+        "testid:desktop-host-change",
+        "testid:desktop-host-current",
+        "testid:desktop-host-origin",
+        "testid:desktop-host-panel",
+        "testid:desktop-resident-switch",
+        "testid:enrollment-code-hint",
+        "testid:host-change-address",
+        "testid:host-change-check",
+        "testid:host-change-confirm",
+        "testid:host-change-dialog",
+        "testid:host-change-progress",
+        "testid:host-change-remove",
+        "testid:host-change-status",
+        "testid:host-change-step",
+        "testid:host-change-target",
+        "testid:host-server-version",
+        "testid:machine-activity",
+        "testid:machine-line",
+        "testid:machine-rename-input",
+        "testid:machine-screen-note",
+        "testid:machine-take-over",
+        "testid:machines-add",
+        "testid:machines-scroll",
+        "testid:project-instructions-input",
+        "testid:resource-empty",
+        "testid:resource-new",
+        "testid:runner-mark",
+        "testid:runner-row",
+        "testid:runner-switcher",
+        "testid:secret-menu",
+        "testid:secret-menu-delete",
+        "testid:tailscale-ready"
+      ],
+      "routes": {
+        "web": [
+          "/app/machines/authorize",
+          "/app/project/new",
+          "/app/resources/machines",
+          "/app/resources/secrets"
+        ],
+        "api": [
+          "DELETE /api/machines/:id",
+          "DELETE /api/machines/:id/pty/:sessionKey",
+          "DELETE /api/teams/:id/machines/:machineId/acp/agents/:agentId",
+          "DELETE /api/teams/:id/machines/:mid/accounts/:vendor/:accountId",
+          "GET /api/machine/computer/:callId/secrets",
+          "GET /api/machine/locale",
+          "GET /api/machine/me",
+          "GET /api/machine/stream",
+          "GET /api/machines/:id/workspaces/reclaimable",
+          "GET /api/teams/:id/machines",
+          "GET /api/teams/:id/machines/:mid/accounts",
+          "GET /api/teams/:id/machines/:mid/accounts/logins/:loginId",
+          "GET /api/teams/:id/machines/here",
+          "PATCH /api/machines/:id",
+          "PATCH /api/teams/:id/machines/:mid/accounts/:vendor/:accountId",
+          "POST /api/machine/accounts/login/event",
+          "POST /api/machine/credential/bind",
+          "POST /api/machine/credential/challenge",
+          "POST /api/machine/credential/token",
+          "POST /api/machine/enroll",
+          "POST /api/machine/enroll/confirm",
+          "POST /api/machine/enroll/poll",
+          "POST /api/machine/enroll/start",
+          "POST /api/machine/oar/approvals",
+          "POST /api/machine/oar/attachments",
+          "POST /api/machine/oar/attachments/read",
+          "POST /api/machine/oar/connectors",
+          "POST /api/machine/oar/connectors/call",
+          "POST /api/machine/oar/credential",
+          "POST /api/machine/oar/mentions/read",
+          "POST /api/machine/oar/questions",
+          "POST /api/machine/oar/runtimes/antigravity",
+          "POST /api/machine/oar/secrets",
+          "POST /api/machine/oar/sessions",
+          "POST /api/machine/oar/sessions/:id/append",
+          "POST /api/machine/oar/sessions/:id/checkpoint",
+          "POST /api/machine/oar/sessions/:id/status",
+          "POST /api/machine/offline",
+          "POST /api/machine/presence",
+          "POST /api/machine/tool/:requestId",
+          "POST /api/machine/workspace-file-raw/:requestId",
+          "POST /api/machine/workspace-file/:requestId",
+          "POST /api/machines/:id/desktop/install",
+          "POST /api/machines/:id/desktop/permission-settings",
+          "POST /api/machines/:id/desktop/start-driver",
+          "POST /api/machines/:id/pty-token",
+          "POST /api/machines/:id/revoke",
+          "POST /api/teams/:id/machines/:machineId/acp/agents",
+          "POST /api/teams/:id/machines/:mid/accounts/:vendor/login",
+          "POST /api/teams/:id/machines/:mid/accounts/:vendor/move-sessions",
+          "POST /api/teams/:id/machines/:mid/accounts/logins/:loginId/cancel",
+          "POST /api/teams/:id/machines/:mid/accounts/logins/:loginId/code",
+          "PUT /api/teams/:id/machines/:mid/accounts/:vendor/active",
+          "PUT /api/teams/:id/machines/:mid/accounts/:vendor/order"
+        ]
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [
+          "eval/behavior/cases.json"
+        ],
+        "journeys": [
+          "projects-and-settings"
+        ],
+        "vp": [
+          "features"
+        ]
+      },
+      "fakeDeps": [],
+      "covered": true
+    },
+    {
+      "id": "mail-connector",
+      "name": "Mail Connector",
+      "category": "channels",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [
+        "fake-mailbox"
+      ],
+      "covered": false
+    },
+    {
+      "id": "mcp-servers",
+      "name": "MCP Servers",
+      "category": "tools",
+      "status": "shipped",
+      "reach": [
+        "testid:mcp-advanced-panel",
+        "testid:mcp-advanced-toggle",
+        "testid:mcp-github-delete-note",
+        "testid:mcp-github-primary",
+        "testid:mcp-github-waiting",
+        "testid:mcp-relay-callback-input",
+        "testid:mcp-relay-open",
+        "testid:mcp-signin-host",
+        "testid:mcp-url-input"
+      ],
+      "routes": {
+        "web": [],
+        "api": [
+          "GET /api/teams/:id/mcp-servers",
+          "POST /api/teams/:id/mcp-servers/parse-paste"
+        ]
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [
+          "eval/self-use/run.ts"
+        ],
+        "journeys": [],
+        "vp": [
+          "features"
+        ]
+      },
+      "fakeDeps": [],
+      "covered": true
+    },
+    {
+      "id": "memory",
+      "name": "Memory",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [
+        "memory_search",
+        "memory_write"
+      ],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [
+          "eval/behavior/cases.json"
+        ],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": true
+    },
+    {
+      "id": "merge-gate",
+      "name": "merge-gate",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": false
+    },
+    {
+      "id": "message-workspace-files",
+      "name": "Message Workspace Files & Diff",
+      "category": "workspace",
+      "status": "shipped",
+      "reach": [
+        "testid:artifact-mode-source",
+        "testid:artifact-panel",
+        "testid:chief-composer-block",
+        "testid:chief-composer-input",
+        "testid:file-preview-markdown",
+        "testid:file-preview-text",
+        "testid:home-c",
+        "testid:message-file-link",
+        "testid:oar-diff-add-annotation",
+        "testid:oar-diff-annotation-card",
+        "testid:oar-diff-annotation-composer",
+        "testid:oar-diff-annotation-input",
+        "testid:oar-diff-annotation-save",
+        "testid:oar-diff-error",
+        "testid:oar-diff-error-message",
+        "testid:oar-diff-failure-banner",
+        "testid:oar-diff-file-additions",
+        "testid:oar-diff-file-deletions",
+        "testid:oar-diff-file-diff",
+        "testid:oar-diff-file-list",
+        "testid:oar-diff-file-row",
+        "testid:oar-diff-file-status",
+        "testid:oar-diff-fix-with-ai",
+        "testid:oar-diff-line",
+        "testid:oar-diff-mode-split",
+        "testid:oar-diff-mode-unified",
+        "testid:oar-diff-resolve-annotation",
+        "testid:oar-diff-send-to-agent",
+        "testid:oar-diff-split-cell",
+        "testid:oar-diff-split-hunk",
+        "testid:oar-diff-split-row",
+        "testid:oar-diff-summary",
+        "testid:oar-diff-truncated",
+        "testid:oar-inspector-diff-panel",
+        "testid:oar-inspector-preview-panel",
+        "testid:oar-preview-blocked",
+        "testid:oar-preview-error",
+        "testid:oar-preview-error-message",
+        "testid:oar-preview-frame",
+        "testid:oar-preview-version",
+        "testid:oar-preview-version-label",
+        "testid:workspace-file-notice"
+      ],
+      "routes": {
+        "web": [],
+        "api": [
+          "GET /api/fs/list",
+          "POST /api/fs/pick"
+        ]
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [
+          "message-workspace-files"
+        ],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": true
+    },
+    {
+      "id": "mobile-web",
+      "name": "mobile-web",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": false
+    },
+    {
+      "id": "needs-you",
+      "name": "needs-you",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": [
+          "features"
+        ]
+      },
+      "fakeDeps": [],
+      "covered": true
+    },
+    {
+      "id": "projects",
+      "name": "Projects & Worktrees",
+      "category": "workspace",
+      "status": "shipped",
+      "reach": [
+        "testid:machines-scroll",
+        "testid:project-instructions-input",
+        "testid:resource-empty",
+        "testid:resource-new",
+        "testid:secret-menu",
+        "testid:secret-menu-delete"
+      ],
+      "routes": {
+        "web": [
+          "/app/project/:id",
+          "/app/project/:id/settings",
+          "/app/project/new",
+          "/app/resources/machines",
+          "/app/resources/secrets"
+        ],
+        "api": [
+          "DELETE /api/projects/:id",
+          "GET /api/projects",
+          "GET /api/projects/:id/branches",
+          "GET /api/projects/:id/builds",
+          "GET /api/projects/:id/files",
+          "GET /api/projects/:id/preview-token",
+          "GET /api/projects/:id/todos",
+          "GET /api/teams/:id/projects",
+          "PATCH /api/projects/:id",
+          "POST /api/projects",
+          "POST /api/projects/:id/archive",
+          "POST /api/projects/:id/preview-token",
+          "POST /api/projects/:id/todos",
+          "POST /api/projects/:id/unarchive",
+          "POST /api/teams/:id/projects"
+        ]
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [
+          "eval/behavior/cases.json",
+          "eval/self-use/code-task.ts",
+          "eval/self-use/wechat.test.ts",
+          "eval/self-use/wechat.ts"
+        ],
+        "journeys": [
+          "projects-and-settings"
+        ],
+        "vp": [
+          "features",
+          "support"
+        ]
+      },
+      "fakeDeps": [
+        "github-emulator"
+      ],
+      "covered": true
+    },
+    {
+      "id": "providers",
+      "name": "Providers & Accounts",
+      "category": "settings",
+      "status": "shipped",
+      "reach": [
+        "testid:chief-composer-block",
+        "testid:home-c",
+        "testid:local-provider-found",
+        "testid:provider-editor",
+        "testid:provider-instance",
+        "testid:provider-key-status",
+        "testid:provider-list",
+        "testid:provider-list-lead",
+        "testid:provider-rename",
+        "testid:provider-rename-input",
+        "testid:provider-secondary",
+        "testid:provider-status-mark",
+        "testid:provider-status-slot",
+        "testid:routing-add-provider",
+        "testid:routing-section",
+        "testid:routing-tab-routing"
+      ],
+      "routes": {
+        "web": [
+          "/app/settings/routing"
+        ],
+        "api": [
+          "DELETE /api/teams/:id/providers/:pid",
+          "GET /api/oauth/callback",
+          "GET /api/teams/:id/models",
+          "GET /api/teams/:id/providers",
+          "GET /api/teams/:id/providers/:pid/upstream-models",
+          "PATCH /api/teams/:id/providers/:pid",
+          "POST /api/teams/:id/providers",
+          "POST /api/teams/:id/providers/:pid/test",
+          "POST /api/teams/:id/providers/probe-models",
+          "POST /api/teams/:id/providers/runtimes/:runtime/update",
+          "POST /api/teams/:id/providers/runtimes/check-updates"
+        ]
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [
+          "eval/self-use/harness.test.ts",
+          "eval/self-use/harness.ts"
+        ],
+        "journeys": [
+          "providers-and-routing"
+        ],
+        "vp": [
+          "features"
+        ]
+      },
+      "fakeDeps": [
+        "fake-model-server",
+        "fake-oauth-server"
+      ],
+      "covered": true
+    },
+    {
+      "id": "push-notifications",
+      "name": "push-notifications",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": false
+    },
+    {
+      "id": "questions",
+      "name": "Questions & Approvals (Needs You)",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": [
+          "GET /api/needs-you"
+        ]
+      },
+      "tools": [
+        "ask_user",
+        "request_approval"
+      ],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [
+          "eval/behavior/cases.json"
+        ],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": true
+    },
+    {
+      "id": "quota-wait",
+      "name": "quota-wait",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [
+          "eval/behavior/cases.json"
+        ],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": true
+    },
+    {
+      "id": "remote-access",
+      "name": "Remote Access & Tailscale",
+      "category": "infrastructure",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": [
+          "DELETE /api/remote/devices/:id",
+          "DELETE /api/remote/pairing/:id",
+          "GET /api/remote/descriptor",
+          "GET /api/remote/devices",
+          "GET /api/remote/pairing",
+          "GET /api/remote/routes",
+          "GET /api/remote/tailnet/peers",
+          "GET /api/remote/tailscale",
+          "POST /api/remote/pair",
+          "POST /api/remote/pairing",
+          "POST /api/remote/tailnet/jobs",
+          "POST /api/remote/tailnet/jobs/:id/cancel",
+          "POST /api/remote/tailnet/jobs/:id/retry",
+          "POST /api/remote/tailscale"
+        ]
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": false
+    },
+    {
+      "id": "research-loop",
+      "name": "research-loop",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": false
+    },
+    {
+      "id": "routing",
+      "name": "Model Routing",
+      "category": "settings",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [
+          "eval/self-use/harness.ts",
+          "eval/self-use/run.ts"
+        ],
+        "journeys": [],
+        "vp": [
+          "features"
+        ]
+      },
+      "fakeDeps": [
+        "fake-model-server"
+      ],
+      "covered": true
+    },
+    {
+      "id": "run-log",
+      "name": "Run Log & Traces",
+      "category": "observability",
+      "status": "shipped",
+      "reach": [
+        "testid:chief-composer-block",
+        "testid:chief-composer-input",
+        "testid:chief-turn-error-card",
+        "testid:chief-turn-error-why",
+        "testid:chief-turn-retry",
+        "testid:run-trace-inspector",
+        "testid:run-trace-link",
+        "testid:run-trace-view",
+        "testid:trace-toggle"
+      ],
+      "routes": {
+        "web": [],
+        "api": [
+          "GET /api/teams/:id/stream"
+        ]
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [
+          "coordinator-turn-failure"
+        ],
+        "vp": []
+      },
+      "fakeDeps": [
+        "fake-model-server"
+      ],
+      "covered": true
+    },
+    {
+      "id": "schedules",
+      "name": "Schedules & Automations",
+      "category": "tools",
+      "status": "shipped",
+      "reach": [
+        "testid:schedule-dialog-runs",
+        "testid:schedule-webhook-url"
+      ],
+      "routes": {
+        "web": [
+          "/app/schedules"
+        ],
+        "api": [
+          "DELETE /api/schedules/:id",
+          "GET /api/schedules",
+          "GET /api/schedules/:id/runs",
+          "PATCH /api/schedules/:id",
+          "POST /api/schedules",
+          "POST /api/schedules/:id/run",
+          "PUT /api/schedules/:id"
+        ]
+      },
+      "tools": [
+        "automations"
+      ],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [
+          "eval/self-use/code-task.test.ts",
+          "eval/self-use/coordinator-voice.ts",
+          "eval/self-use/digest.test.ts",
+          "eval/self-use/digest.ts",
+          "eval/self-use/run.test.ts"
+        ],
+        "journeys": [],
+        "vp": [
+          "features"
+        ]
+      },
+      "fakeDeps": [],
+      "covered": true
+    },
+    {
+      "id": "search",
+      "name": "search",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [
+          "eval/behavior/cases.json",
+          "eval/self-use/fixtures/job-board-server.ts",
+          "eval/self-use/fixtures/mail-mcp-server.ts",
+          "eval/self-use/mail.test.ts",
+          "eval/self-use/mail.ts",
+          "eval/self-use/wechat.test.ts"
+        ],
+        "journeys": [],
+        "vp": [
+          "features",
+          "support"
+        ]
+      },
+      "fakeDeps": [],
+      "covered": true
+    },
+    {
+      "id": "secrets",
+      "name": "Secrets & API Keys",
+      "category": "settings",
+      "status": "shipped",
+      "reach": [
+        "testid:bulk-secret-preview",
+        "testid:machines-scroll",
+        "testid:project-instructions-input",
+        "testid:resource-empty",
+        "testid:resource-new",
+        "testid:secret-kind",
+        "testid:secret-menu",
+        "testid:secret-menu-delete",
+        "testid:secret-scope"
+      ],
+      "routes": {
+        "web": [
+          "/app/project/new",
+          "/app/resources/machines",
+          "/app/resources/secrets"
+        ],
+        "api": [
+          "DELETE /api/teams/:id/secrets/:sid",
+          "GET /api/teams/:id/secrets",
+          "GET /api/teams/:id/secrets/audit",
+          "PATCH /api/teams/:id/secrets/:sid",
+          "POST /api/teams/:id/secrets"
+        ]
+      },
+      "tools": [
+        "get_secret"
+      ],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [
+          "eval/behavior/cases.json",
+          "eval/self-use/isolation.ts"
+        ],
+        "journeys": [
+          "projects-and-settings"
+        ],
+        "vp": [
+          "features"
+        ]
+      },
+      "fakeDeps": [],
+      "covered": true
+    },
+    {
+      "id": "selection-reply",
+      "name": "selection-reply",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": false
+    },
+    {
+      "id": "server-status",
+      "name": "server-status",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": false
+    },
+    {
+      "id": "sidebar",
+      "name": "sidebar",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": [
+          "features"
+        ]
+      },
+      "fakeDeps": [],
+      "covered": true
+    },
+    {
+      "id": "skills",
+      "name": "Skills",
+      "category": "settings",
+      "status": "shipped",
+      "reach": [
+        "testid:skill-candidate",
+        "testid:skill-candidate-all",
+        "testid:skill-candidates",
+        "testid:skill-candidates-empty",
+        "testid:skill-github-connect",
+        "testid:skill-github-loading",
+        "testid:skill-github-repo-picker",
+        "testid:skill-import-source"
+      ],
+      "routes": {
+        "web": [],
+        "api": [
+          "DELETE /api/teams/:id/skills/:sid",
+          "GET /api/skills",
+          "GET /api/teams/:id/skills/:sid",
+          "GET /api/teams/:id/skills/:sid/file",
+          "GET /api/teams/:id/skills/github-candidates",
+          "POST /api/skills",
+          "POST /api/teams/:id/skills/:sid/refresh",
+          "POST /api/teams/:id/skills/check-updates",
+          "POST /api/teams/:id/skills/import",
+          "PUT /api/teams/:id/skills/:sid",
+          "PUT /api/teams/:id/skills/:sid/lock"
+        ]
+      },
+      "tools": [
+        "create_skill"
+      ],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [
+          "eval/self-use/code-task.test.ts",
+          "eval/self-use/harness.ts"
+        ],
+        "journeys": [],
+        "vp": [
+          "features",
+          "support"
+        ]
+      },
+      "fakeDeps": [],
+      "covered": true
+    },
+    {
+      "id": "steer-queue-stop",
+      "name": "steer-queue-stop",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": false
+    },
+    {
+      "id": "step-claim",
+      "name": "step-claim",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": false
+    },
+    {
+      "id": "tailnet-login",
+      "name": "tailnet-login",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": false
+    },
+    {
+      "id": "threads",
+      "name": "Threads",
+      "category": "core",
+      "status": "shipped",
+      "reach": [
+        "testid:details-fold-next-toggle",
+        "testid:drawer-toggle",
+        "testid:home-c"
+      ],
+      "routes": {
+        "web": [
+          "/app",
+          "/app/project/:id/tasks"
+        ],
+        "api": [
+          "DELETE /api/todos/:id",
+          "GET /api/tasks",
+          "GET /api/todos",
+          "GET /api/todos/:id",
+          "GET /api/todos/:id/design",
+          "GET /api/todos/:id/design/:fileName/versions",
+          "GET /api/todos/:id/model",
+          "PATCH /api/todos/:id",
+          "POST /api/todos/:id/archive",
+          "POST /api/todos/:id/messages",
+          "POST /api/todos/:id/orchestrate",
+          "POST /api/todos/:id/resume",
+          "POST /api/todos/:id/runner",
+          "POST /api/todos/:id/stop-and-done",
+          "POST /api/todos/:id/unarchive",
+          "PUT /api/todos/:id/model"
+        ]
+      },
+      "tools": [
+        "dispatch_task",
+        "inspect_task",
+        "steer_task",
+        "stop_task"
+      ],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [
+          "eval/self-use/coordinator-voice.test.ts",
+          "eval/self-use/harness.ts"
+        ],
+        "journeys": [
+          "new-task"
+        ],
+        "vp": [
+          "features"
+        ]
+      },
+      "fakeDeps": [
+        "fake-model-server"
+      ],
+      "covered": true
+    },
+    {
+      "id": "token-usage",
+      "name": "token-usage",
+      "category": "core",
+      "status": "shipped",
+      "reach": [],
+      "routes": {
+        "web": [],
+        "api": []
+      },
+      "tools": [],
+      "runtimes": [],
+      "checks": {
+        "e2e": [],
+        "eval": [],
+        "journeys": [],
+        "vp": []
+      },
+      "fakeDeps": [],
+      "covered": false
+    }
+  ]
+}
