@@ -1753,86 +1753,108 @@ export function reconcileOarWorkerPresence(
     // active/parked_offline lost by runner: re-dispatch at epoch+1, or interrupt on second loss.
     if (row.status === 'active' || row.status === 'parked_offline') {
       const hadEpochRecords = epochHasRecords(deps.store, row.id, row.runEpoch);
-      const unexecutedResuming: FollowupRow[] = [];
-      for (const f of pendingFollowups) {
-        if (f.state === 'resuming') {
-          if (hadEpochRecords) {
-            updateFollowup(deps.db, f.id, { state: 'delivered', userRecordEmitted: 1 });
-          } else {
-            unexecutedResuming.push(f);
-          }
-        } else if (f.state === 'relayed') {
-          updateFollowup(deps.db, f.id, { state: 'queued_offline', targetEpoch: null });
-        }
+      const priorMetadata = deps.store.readSessionMetadata(row.id);
+      try {
+        deps.db.transaction(
+          () => {
+            const unexecutedResuming: FollowupRow[] = [];
+            for (const f of pendingFollowups) {
+              if (f.state === 'resuming') {
+                if (hadEpochRecords) {
+                  updateFollowup(deps.db, f.id, { state: 'delivered', userRecordEmitted: 1 });
+                } else {
+                  unexecutedResuming.push(f);
+                }
+              } else if (f.state === 'relayed') {
+                updateFollowup(deps.db, f.id, { state: 'queued_offline', targetEpoch: null });
+              }
+            }
+            const decision = noteLossAndMaybeInterrupt(deps.db, row, now);
+            const meta = deps.store.readSessionMetadata(row.id);
+            if (
+              decision === 'interrupted' ||
+              meta === null ||
+              typeof meta.prompt !== 'string' ||
+              meta.prompt.trim() === ''
+            ) {
+              if (decision !== 'interrupted') {
+                deps.db
+                  .update(session)
+                  .set({ status: 'interrupted', closedAt: row.closedAt ?? now, updatedAt: now })
+                  .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
+                  .run();
+              }
+              for (const f of unexecutedResuming) {
+                updateFollowup(deps.db, f.id, { state: 'queued_offline', targetEpoch: null });
+              }
+              return;
+            }
+            const nextEpoch = row.runEpoch + 1;
+            const claimed = deps.db
+              .update(session)
+              .set({
+                status: 'opening',
+                runEpoch: nextEpoch,
+                machineId,
+                updatedAt: now,
+                closedAt: null,
+              })
+              .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
+              .run();
+            if (claimed.changes !== 1) return;
+            const pendingShip = meta.pendingShip ?? null;
+            const shipFollowup =
+              pendingShip === null
+                ? undefined
+                : followupByClientMessage(deps.db, row.id, `ship-${pendingShip.shipId}`);
+            const shipOwnsLostEpoch =
+              shipFollowup !== undefined &&
+              shipFollowup.targetEpoch === row.runEpoch &&
+              (shipFollowup.state === 'resuming' || shipFollowup.state === 'delivered')
+                ? shipFollowup
+                : undefined;
+            const restartFollowup = unexecutedResuming[0] ?? shipOwnsLostEpoch;
+            for (const f of unexecutedResuming) {
+              updateFollowup(deps.db, f.id, { state: 'resuming', targetEpoch: nextEpoch });
+            }
+            if (
+              shipOwnsLostEpoch !== undefined &&
+              !unexecutedResuming.some((f) => f.id === shipOwnsLostEpoch.id)
+            ) {
+              updateFollowup(deps.db, shipOwnsLostEpoch.id, {
+                state: 'resuming',
+                targetEpoch: nextEpoch,
+              });
+            }
+            const restartClientMessageId =
+              restartFollowup?.clientMessageId ??
+              row.dispatchClientMessageId ??
+              `${row.id}:redispatch:${nextEpoch}`;
+            const pendingShipSpec = shipSpecForClientMessage(meta, restartClientMessageId);
+            const event = buildOarWorkerEvent(deps, {
+              sessionId: row.id,
+              runtime: row.runtime,
+              runEpoch: nextEpoch,
+              clientMessageId: restartClientMessageId,
+              prompt: restartFollowup?.text ?? meta.prompt,
+              projectId: meta.projectId ?? null,
+              ...(meta.model !== undefined ? { model: meta.model } : {}),
+              ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
+              ...(pendingShipSpec !== undefined ? { ship: pendingShipSpec } : {}),
+            });
+            if (
+              deps.machineHub.isConnected(machineId) &&
+              !deps.machineHub.sendToMachine(machineId, event)
+            ) {
+              throw MACHINE_SEND_FAILED;
+            }
+          },
+          { behavior: 'immediate' },
+        );
+      } catch (error) {
+        if (priorMetadata !== null) deps.store.writeSessionMetadata(row.id, priorMetadata);
+        if (error !== MACHINE_SEND_FAILED) throw error;
       }
-      const decision = noteLossAndMaybeInterrupt(deps.db, row, now);
-      const meta = deps.store.readSessionMetadata(row.id);
-      if (
-        decision === 'interrupted' ||
-        meta === null ||
-        typeof meta.prompt !== 'string' ||
-        meta.prompt.trim() === ''
-      ) {
-        if (decision !== 'interrupted') {
-          deps.db
-            .update(session)
-            .set({ status: 'interrupted', closedAt: row.closedAt ?? now, updatedAt: now })
-            .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
-            .run();
-        }
-        for (const f of unexecutedResuming) {
-          updateFollowup(deps.db, f.id, { state: 'queued_offline', targetEpoch: null });
-        }
-        continue;
-      }
-      const nextEpoch = row.runEpoch + 1;
-      const claimed = deps.db
-        .update(session)
-        .set({ status: 'opening', runEpoch: nextEpoch, machineId, updatedAt: now, closedAt: null })
-        .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
-        .run();
-      if (claimed.changes !== 1) continue;
-      const pendingShip = meta.pendingShip ?? null;
-      const shipFollowup =
-        pendingShip === null
-          ? undefined
-          : followupByClientMessage(deps.db, row.id, `ship-${pendingShip.shipId}`);
-      const shipOwnsLostEpoch =
-        shipFollowup !== undefined &&
-        shipFollowup.targetEpoch === row.runEpoch &&
-        (shipFollowup.state === 'resuming' || shipFollowup.state === 'delivered')
-          ? shipFollowup
-          : undefined;
-      const restartFollowup = unexecutedResuming[0] ?? shipOwnsLostEpoch;
-      for (const f of unexecutedResuming) {
-        updateFollowup(deps.db, f.id, { state: 'resuming', targetEpoch: nextEpoch });
-      }
-      if (
-        shipOwnsLostEpoch !== undefined &&
-        !unexecutedResuming.some((f) => f.id === shipOwnsLostEpoch.id)
-      ) {
-        updateFollowup(deps.db, shipOwnsLostEpoch.id, {
-          state: 'resuming',
-          targetEpoch: nextEpoch,
-        });
-      }
-      const restartClientMessageId =
-        restartFollowup?.clientMessageId ??
-        row.dispatchClientMessageId ??
-        `${row.id}:redispatch:${nextEpoch}`;
-      const pendingShipSpec = shipSpecForClientMessage(meta, restartClientMessageId);
-      const event = buildOarWorkerEvent(deps, {
-        sessionId: row.id,
-        runtime: row.runtime,
-        runEpoch: nextEpoch,
-        clientMessageId: restartClientMessageId,
-        prompt: restartFollowup?.text ?? meta.prompt,
-        projectId: meta.projectId ?? null,
-        ...(meta.model !== undefined ? { model: meta.model } : {}),
-        ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
-        ...(pendingShipSpec !== undefined ? { ship: pendingShipSpec } : {}),
-      });
-      if (deps.machineHub.isConnected(machineId)) deps.machineHub.sendToMachine(machineId, event);
     }
   }
 
@@ -2188,6 +2210,7 @@ const SETTLED_OAR_FOLLOWUP_STATUSES = new Set<string>([
 ]);
 
 const OFFLINE_FOLLOWUP_REASON = 'Runner is offline; queued to run as soon as it reconnects.';
+const MACHINE_SEND_FAILED = new Error('machine send failed');
 
 function isLiveOarInputStatus(status: string): boolean {
   return LIVE_OAR_INPUT_STATUSES.has(status);
@@ -2412,6 +2435,30 @@ function insertFollowup(
   return row;
 }
 
+export function enqueueOarWorkerFollowup(
+  db: Db,
+  input: {
+    sessionId: string;
+    teamId: string;
+    machineId: string;
+    clientMessageId: string;
+    text: string;
+  },
+): FollowupRow {
+  const existing = getFollowup(db, input.sessionId, input.clientMessageId);
+  if (existing !== undefined) return existing;
+  return insertFollowup(db, {
+    sessionId: input.sessionId,
+    teamId: input.teamId,
+    machineId: input.machineId,
+    clientMessageId: input.clientMessageId,
+    text: input.text,
+    state: 'queued_offline',
+    targetEpoch: null,
+    userRecordEmitted: false,
+  });
+}
+
 function updateFollowup(
   db: Db,
   id: string,
@@ -2611,6 +2658,7 @@ async function resumeSettledSessionWithFollowup(
   deps: OarWorkerDispatchDeps,
   row: SessionRow,
   followup: FollowupRow,
+  options: { reopenTodo?: boolean } = {},
 ): Promise<{ ok: true; queued?: boolean }> {
   const runner = row.machineId;
   if (runner === null) {
@@ -2637,54 +2685,57 @@ async function resumeSettledSessionWithFollowup(
   const isShipFollowup =
     priorMetaForShip?.pendingShip != null &&
     followup.clientMessageId === `ship-${priorMetaForShip.pendingShip.shipId}`;
-  if (!isShipFollowup) {
+  if (!isShipFollowup && options.reopenTodo !== false) {
     await reopenTodoForFollowup(deps, fresh.id);
   }
 
   const nextEpoch = fresh.runEpoch + 1;
-  const claimed = deps.db
-    .update(session)
-    .set({
-      status: 'opening',
-      runEpoch: nextEpoch,
-      closedAt: null,
-      updatedAt: nowMs(),
-      machineId: runner,
-    })
-    .where(
-      and(
-        eq(session.id, fresh.id),
-        eq(session.runEpoch, fresh.runEpoch),
-        eq(session.status, fresh.status),
-      ),
-    )
-    .run();
-  if (claimed.changes !== 1) {
-    // Another path moved the session first; this row stays pending for the next drain.
-    return { ok: true };
-  }
-
   const priorMetadata = deps.store.readSessionMetadata(fresh.id);
-  const event = followupStartEvent(
-    deps,
-    { ...fresh, runEpoch: nextEpoch, status: 'opening' },
-    {
-      runEpoch: nextEpoch,
-      followup,
-    },
-  );
-  if (!deps.machineHub.sendToMachine(runner, event)) {
-    deps.db
-      .update(session)
-      .set({
-        status: fresh.status,
-        runEpoch: fresh.runEpoch,
-        closedAt: fresh.closedAt,
-        updatedAt: nowMs(),
-      })
-      .where(and(eq(session.id, fresh.id), eq(session.runEpoch, nextEpoch)))
-      .run();
+  let claimLost = false;
+  try {
+    deps.db.transaction(
+      () => {
+        const claimed = deps.db
+          .update(session)
+          .set({
+            status: 'opening',
+            runEpoch: nextEpoch,
+            closedAt: null,
+            updatedAt: nowMs(),
+            machineId: runner,
+          })
+          .where(
+            and(
+              eq(session.id, fresh.id),
+              eq(session.runEpoch, fresh.runEpoch),
+              eq(session.status, fresh.status),
+            ),
+          )
+          .run();
+        if (claimed.changes !== 1) {
+          claimLost = true;
+          return;
+        }
+        const event = followupStartEvent(
+          deps,
+          { ...fresh, runEpoch: nextEpoch, status: 'opening' },
+          {
+            runEpoch: nextEpoch,
+            followup,
+          },
+        );
+        if (!deps.machineHub.sendToMachine(runner, event)) throw MACHINE_SEND_FAILED;
+        updateFollowup(deps.db, followup.id, {
+          state: 'resuming',
+          targetEpoch: nextEpoch,
+          userRecordEmitted: 1,
+        });
+      },
+      { behavior: 'immediate' },
+    );
+  } catch (error) {
     if (priorMetadata !== null) deps.store.writeSessionMetadata(fresh.id, priorMetadata);
+    if (error !== MACHINE_SEND_FAILED) throw error;
     updateFollowup(deps.db, followup.id, {
       state: 'queued_offline',
       targetEpoch: null,
@@ -2692,12 +2743,7 @@ async function resumeSettledSessionWithFollowup(
     });
     return { ok: true, queued: true };
   }
-
-  updateFollowup(deps.db, followup.id, {
-    state: 'resuming',
-    targetEpoch: nextEpoch,
-    userRecordEmitted: 1,
-  });
+  if (claimLost) return { ok: true };
   return { ok: true };
 }
 
@@ -2756,7 +2802,7 @@ async function relayFollowupToLiveSession(
 export async function drainOarSessionFollowups(
   deps: OarWorkerDispatchDeps,
   sessionId: string,
-  options: { resendInFlight?: boolean } = {},
+  options: { resendInFlight?: boolean; reopenTodo?: boolean } = {},
 ): Promise<void> {
   for (const followup of listPendingFollowupsForSession(deps.db, sessionId)) {
     const row = sessionRow(deps.db, sessionId);
@@ -2776,7 +2822,9 @@ export async function drainOarSessionFollowups(
     if (isSettledOarFollowupStatus(row.status)) {
       // Only the first pending follow-up becomes the next epoch's prompt; the rest drain
       // once that epoch is live or settles so nothing is injected before the runner opened it.
-      await resumeSettledSessionWithFollowup(deps, row, followup);
+      await resumeSettledSessionWithFollowup(deps, row, followup, {
+        reopenTodo: options.reopenTodo,
+      });
       return;
     }
     if (isLiveOarInputStatus(row.status)) {

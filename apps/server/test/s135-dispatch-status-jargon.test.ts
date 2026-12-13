@@ -53,7 +53,7 @@ describe('s135: coordinator tool results use plain owner-facing language without
       }
     }
 
-    for (const mode of ['live_steer', 'followup_resume'] as const) {
+    for (const mode of ['live_steer', 'followup_resume', 'followup_queued'] as const) {
       const text = describeSteerOutcome({ mode, machineName: 'tw-dev' });
       expect(text).toContain('tw-dev');
       expect(text).not.toMatch(INTERNAL_JARGON);

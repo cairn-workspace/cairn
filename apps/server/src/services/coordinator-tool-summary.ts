@@ -4,7 +4,7 @@ export interface DispatchOutcomeInput {
 }
 
 export interface SteerOutcomeInput {
-  readonly mode: 'live_steer' | 'followup_resume';
+  readonly mode: 'live_steer' | 'followup_resume' | 'followup_queued';
   readonly machineName?: string | null;
 }
 
@@ -71,6 +71,11 @@ export function describeSteerOutcome(input: SteerOutcomeInput): string {
     return host
       ? `Follow-up message delivered to the running task on ${host}.`
       : 'Follow-up message delivered to the running task.';
+  }
+  if (input.mode === 'followup_queued') {
+    return host
+      ? `Follow-up received; it will continue on ${host} after the current step finishes.`
+      : 'Follow-up received; it will continue after the current step finishes.';
   }
   return host
     ? `Follow-up sent; the task resumed on ${host} and will report back automatically when finished.`

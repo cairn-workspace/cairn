@@ -9,7 +9,13 @@ import {
   TASK_ARCHIVED,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
-import { autonomousMergeAdmission, build, schedule, todo } from '../db/schema.js';
+import {
+  autonomousMergeAdmission,
+  build,
+  schedule,
+  session as sessionTable,
+  todo,
+} from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId, newUuidv7, nowMs } from '../lib/ids.js';
 import { addUserMessageAttachmentGrants } from './attachment-authorization.js';
@@ -32,7 +38,7 @@ import {
 } from './client-message.js';
 import { projectOfTodo } from './git.js';
 import { withPublishFencedTransaction } from './machine-deps.js';
-import { relayOarWorkerInputSync } from './oar-worker-dispatch.js';
+import { drainOarSessionFollowups, enqueueOarWorkerFollowup } from './oar-worker-dispatch.js';
 import {
   dispatchOarWorkerSession,
   externalClientMessageId,
@@ -110,6 +116,7 @@ async function relayLiveOarSteer(
   if (task.phase === 'closed') throw new HttpError(409, 'Task cannot accept a steer');
   if (sessionRow.status === 'stopping') throw new HttpError(409, 'Worker is stopping');
   let sent: BuildSteerResult;
+  let drainFollowup: { sessionId: string } | undefined;
   try {
     sent = withPublishFencedTransaction(deps, (fencedDeps): BuildSteerResult => {
       continuationOptions.replacing?.commit();
@@ -142,16 +149,31 @@ async function relayLiveOarSteer(
       const liveInput =
         isLiveOarSessionStatus(sessionRow.status) &&
         !(sessionRow.status === 'warm_idle' && startsNextTurn);
-      if (liveInput) {
-        relayOarWorkerInputSync(fencedDeps, sessionRow, body.content, body.clientMessageId);
-      } else {
-        dispatchOarWorkerSession(fencedDeps, {
-          sessionId: sessionRow.id,
-          teamId: task.teamId,
-          projectId: task.projectId,
-          prompt: body.content,
-          ...(body.clientMessageId !== undefined ? { clientMessageId: body.clientMessageId } : {}),
-        });
+      const inputClientMessageId = body.clientMessageId ?? `build-steer-${newRecordId()}`;
+      let deliverySessionRow = sessionRow;
+      if (sessionRow.status === 'warm_idle' && startsNextTurn) {
+        fencedDeps.db
+          .update(sessionTable)
+          .set({ status: 'disposed', closedAt: now, updatedAt: now })
+          .where(eq(sessionTable.id, sessionRow.id))
+          .run();
+        deliverySessionRow = { ...sessionRow, status: 'disposed', closedAt: now, updatedAt: now };
+      }
+      if (fencedDeps.oarWorkers?.() === undefined) {
+        throw new HttpError(503, 'OAR worker dispatch is unavailable.');
+      }
+      if (deliverySessionRow.machineId === null) {
+        throw new HttpError(409, 'OAR session has no runner.');
+      }
+      enqueueOarWorkerFollowup(fencedDeps.db, {
+        sessionId: sessionRow.id,
+        teamId: task.teamId,
+        machineId: deliverySessionRow.machineId,
+        clientMessageId: inputClientMessageId,
+        text: body.content,
+      });
+      drainFollowup = { sessionId: sessionRow.id };
+      if (!liveInput) {
         if (task.phase !== 'building' && task.phase !== 'planning' && task.phase !== 'queued') {
           setTodoPhase(fencedDeps, task.id, 'queued', {
             lastRunAt: now,
@@ -222,6 +244,13 @@ async function relayLiveOarSteer(
       continuationOptions.beforeCommit?.();
       return result;
     });
+    if (drainFollowup !== undefined) {
+      const dispatchDeps = deps.oarWorkers?.();
+      if (dispatchDeps === undefined) {
+        throw new HttpError(503, 'OAR worker dispatch is unavailable.');
+      }
+      await drainOarSessionFollowups(dispatchDeps, drainFollowup.sessionId, { reopenTodo: false });
+    }
   } catch (error) {
     return replayAfterConflict<BuildSteerResult>(
       deps.db,

@@ -5,13 +5,16 @@ import { describe, expect, it } from 'vitest';
 import { machine, oarSessionFollowup, project, session, team, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
+import { sendBuildSteer } from '../src/services/build-steer.js';
 import { moveMachineVendorSessions } from '../src/services/machine-accounts.js';
 import { handoffOarSession } from '../src/services/oar-session-handoff.js';
 import {
   redispatchMeteredWorker,
   redispatchQuotaParkedWorker,
+  relayOarWorkerInput,
 } from '../src/services/oar-worker-dispatch.js';
 import { bootServer } from './helpers.js';
+import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
 const SCHEME = ['ht', 'tps://'].join('');
 const FORGE_HOST = ['git', 'hub.com'].join('');
@@ -29,6 +32,11 @@ function seedMachine(srv: TestServer, machineId = 'mach_ship_1') {
       name: 'tw-dev-ship',
       tokenHash: createHash('sha256').update(rawToken).digest('hex'),
       online: true,
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+      },
       lastSeenAt: at,
     })
     .run();
@@ -273,6 +281,40 @@ function expectEpoch3KeepsShipIdentity(sent: unknown[], sessionId: string, shipI
   expect(epoch3?.ship?.shipId).toBe(shipId);
   expect(epoch3?.ship?.targetBranch).toBe(epoch2?.ship?.targetBranch);
   expect(epoch3?.prompt).toBe(epoch2?.prompt);
+}
+
+function installFollowupResumeFault(srv: TestServer) {
+  (srv.db as unknown as { $client: { exec(sql: string): unknown } }).$client.exec(`
+    CREATE TEMP TRIGGER fail_followup_resume_commit
+    BEFORE UPDATE OF state ON oar_session_followup
+    WHEN NEW.state = 'resuming'
+    BEGIN
+      SELECT RAISE(ABORT, 'injected_followup_resume_failure');
+    END;
+  `);
+}
+
+async function postRawMachinePresence(
+  srv: TestServer,
+  rawToken: string,
+  held: Array<{ sessionId: string; runEpoch: number; phase: string }> = [],
+) {
+  return srv.app.request('/api/machine/presence', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: ['Bea', 'rer ', rawToken].join(''),
+    },
+    body: JSON.stringify({
+      bootId: 'boot-atomicity-fault',
+      held,
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+      },
+    }),
+  });
 }
 
 describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () => {
@@ -888,6 +930,177 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
       expect(dispatched).toEqual({ runEpoch: 3 });
       expectEpoch3KeepsShipIdentity(sent, sessionId, shipId);
       expectShipLedgerAtEpoch(srv, shipId, 3);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('build steer on a rate-limited ship epoch resumes the ship first and queues the steer behind it', async () => {
+    const srv = bootServer();
+    const { machineId, sent, unsubscribe } = seedMachine(srv, 'mach_ship_build_steer');
+    const sessionId = 'sess_ship_build_steer01';
+    try {
+      const shipId = await seedShipInEpoch2(srv, {
+        machineId,
+        sessionId,
+        projectId: 'proj_ship_build_steer',
+        todoId: 'todo_ship_build_steer',
+      });
+      await parkShipEpochAsRateLimited(srv, sessionId);
+
+      const result = await sendBuildSteer(
+        srv.svc,
+        sessionId,
+        {
+          content: 'Do not merge yet; check the gate output first.',
+          clientMessageId: 'steer-during-ship',
+        },
+        { human: true },
+      );
+
+      expect(result.delivered).toBe('new-turn');
+      expectEpoch3KeepsShipIdentity(sent, sessionId, shipId);
+      expectShipLedgerAtEpoch(srv, shipId, 3);
+      const epoch3 = workerFrameAtEpoch(sent, sessionId, 3);
+      expect(epoch3?.prompt).not.toContain('Do not merge yet');
+      const steerFollowup = srv.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, 'steer-during-ship'))
+        .get();
+      expect(steerFollowup).toMatchObject({
+        state: 'queued_offline',
+        targetEpoch: null,
+        text: 'Do not merge yet; check the gate output first.',
+      });
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('rolls back the replacement epoch when the initial follow-up ledger commit fails', async () => {
+    const srv = bootServer();
+    const { machineId, unsubscribe } = seedMachine(srv, 'mach_followup_atomic');
+    const sessionId = 'sess_followup_atomic_01';
+    try {
+      await seedFinishedRepoTask(srv, {
+        projectId: 'proj_followup_atomic',
+        todoId: 'todo_followup_atomic',
+        sessionId,
+        machineId,
+      });
+      installFollowupResumeFault(srv);
+
+      await expect(
+        relayOarWorkerInput(
+          oarWorkerDispatchOf(srv.ctx),
+          sessionId,
+          {
+            text: 'Continue after the injected ledger failure.',
+            clientMessageId: 'atomic-followup',
+          },
+          { origin: 'user' },
+        ),
+      ).rejects.toThrow('injected_followup_resume_failure');
+
+      const row = srv.db.select().from(session).where(eq(session.id, sessionId)).get();
+      expect(row).toMatchObject({ status: 'completed', runEpoch: 1 });
+      const followup = srv.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, 'atomic-followup'))
+        .get();
+      expect(followup).toMatchObject({ state: 'queued_offline', targetEpoch: null });
+      expect(oarStreamStoreOf(srv.ctx).readSessionMetadata(sessionId)?.prompt).toBe(
+        'Fix board column count after drag',
+      );
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('rolls back presence redispatch when the follow-up ledger retarget fails', async () => {
+    const srv = bootServer();
+    const { machineId, rawToken, unsubscribe } = seedMachine(srv, 'mach_presence_atomic');
+    const sessionId = 'sess_presence_atomic_01';
+    try {
+      const shipId = await seedShipInEpoch2(srv, {
+        machineId,
+        sessionId,
+        projectId: 'proj_presence_atomic',
+        todoId: 'todo_presence_atomic',
+      });
+      const activeRes = await srv.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: ['Bea', 'rer ', rawToken].join(''),
+        },
+        body: JSON.stringify({ sessionId, runEpoch: 2, status: 'active' }),
+      });
+      expect(activeRes.status).toBe(200);
+      const metadataPromptBefore = oarStreamStoreOf(srv.ctx).readSessionMetadata(sessionId)?.prompt;
+      const ledgerBefore = srv.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, `ship-${shipId}`))
+        .get();
+      installFollowupResumeFault(srv);
+
+      const presenceRes = await postRawMachinePresence(srv, rawToken, []);
+      expect(presenceRes.status).not.toBe(200);
+
+      const row = srv.db.select().from(session).where(eq(session.id, sessionId)).get();
+      expect(row).toMatchObject({ status: 'active', runEpoch: 2 });
+      const ledgerAfter = srv.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, `ship-${shipId}`))
+        .get();
+      expect(ledgerAfter).toMatchObject({ state: ledgerBefore?.state, targetEpoch: 2 });
+      expect(oarStreamStoreOf(srv.ctx).readSessionMetadata(sessionId)?.prompt).toBe(
+        metadataPromptBefore,
+      );
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('Coordinator steer on a rate-limited ship epoch resumes the ship first and reports the steer as waiting', async () => {
+    const srv = bootServer();
+    const { machineId, sent, unsubscribe } = seedMachine(srv, 'mach_ship_coord_steer');
+    const sessionId = 'sess_ship_coord_steer01';
+    try {
+      const shipId = await seedShipInEpoch2(srv, {
+        machineId,
+        sessionId,
+        projectId: 'proj_ship_coord_steer',
+        todoId: 'todo_ship_coord_steer',
+      });
+      await parkShipEpochAsRateLimited(srv, sessionId);
+      const steerTask = testCoordinatorMcpTool(srv, 'steer_task');
+
+      const result = (await steerTask.invoke({
+        sessionId,
+        text: 'Before merging, inspect the integration branch.',
+        clientMessageId: 'coord-steer-during-ship',
+      })) as { ok: boolean; mode: string };
+
+      expect(result).toMatchObject({ ok: true, mode: 'followup_queued' });
+      expectEpoch3KeepsShipIdentity(sent, sessionId, shipId);
+      expectShipLedgerAtEpoch(srv, shipId, 3);
+      const epoch3 = workerFrameAtEpoch(sent, sessionId, 3);
+      expect(epoch3?.prompt).not.toContain('Before merging');
+      const steerFollowup = srv.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, 'coord-steer-during-ship'))
+        .get();
+      expect(steerFollowup).toMatchObject({
+        state: 'queued_offline',
+        targetEpoch: null,
+        text: 'Before merging, inspect the integration branch.',
+      });
     } finally {
       unsubscribe();
     }

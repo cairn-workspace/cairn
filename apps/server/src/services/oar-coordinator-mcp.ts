@@ -34,13 +34,14 @@ import {
   chiefThread,
   coordinatorInput,
   machine,
+  oarSessionFollowup,
   project,
   session,
   todo,
   user,
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
-import { nowMs } from '../lib/ids.js';
+import { newRecordId, nowMs } from '../lib/ids.js';
 import { proposalCardId } from './action-proposals.js';
 import { executeAction } from './action-registry.js';
 import { attachOarCoordinatorFile } from './agent-attachments.js';
@@ -77,11 +78,9 @@ import { readMemoryDocument } from './memory-files.js';
 import { executeMemorySearchTool, executeMemoryWriteTool } from './memory-tools-vnext.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import {
-  buildOarWorkerEvent,
   dispatchOarWorker,
   type OarWorkerDispatchDeps,
   relayOarWorkerInput,
-  resolveOarWorkerRunner,
 } from './oar-worker-dispatch.js';
 import { ensureResearchProject } from './projects.js';
 import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
@@ -889,6 +888,49 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     );
   };
 
+  const addChiefWatchForResumedTodo = (sessionRow: typeof session.$inferSelect): void => {
+    const linkedTodoRow = deps.db
+      .select({ id: todo.id, projectId: todo.projectId })
+      .from(todo)
+      .where(and(eq(todo.latestBuildId, sessionRow.id), eq(todo.teamId, deps.teamId)))
+      .get();
+    if (linkedTodoRow === undefined) return;
+    const resolvedUser = resolveCoordinatorUser(deps);
+    const reopened = getTodo({ db: deps.db, user: resolvedUser }, linkedTodoRow.id);
+    if (reopened === null) return;
+    const watchThreadId = deps.threadId ?? sessionRow.parentChiefThreadId ?? undefined;
+    if (!watchThreadId || !deps.hub) return;
+    const threadRow = deps.db
+      .select({ id: chiefThread.id })
+      .from(chiefThread)
+      .where(
+        and(
+          eq(chiefThread.id, watchThreadId),
+          eq(chiefThread.teamId, deps.teamId),
+          isNull(chiefThread.archivedAt),
+        ),
+      )
+      .get();
+    if (!threadRow) return;
+    const projName =
+      (reopened.projectId !== null
+        ? deps.db
+            .select({ name: project.name })
+            .from(project)
+            .where(eq(project.id, reopened.projectId))
+            .get()?.name
+        : undefined) ?? 'Research';
+    addChiefWatch(
+      { db: deps.db, hub: deps.hub, user: resolvedUser, convHub: deps.convHub },
+      {
+        teamId: deps.teamId,
+        todo: reopened,
+        projectName: projName,
+        threadId: watchThreadId,
+      },
+    );
+  };
+
   const memorySearch = deps.memorySearch ?? defaultMemorySearch(deps);
   const memoryWrite = deps.memoryWrite ?? defaultMemoryWrite(deps);
   const automations = deps.automations ?? defaultAutomations(deps);
@@ -1078,118 +1120,72 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         if (row.status === 'stopping') {
           throw new HttpError(409, 'Worker is stopping');
         }
-        if (row.status === 'opening' || row.status === 'active' || row.status === 'warm_idle') {
-          await relayOarWorkerInput(
-            dispatchDeps,
-            targetSessionId,
-            {
-              text,
-              ...(clientMessageId !== undefined ? { clientMessageId } : {}),
-            },
-            { origin: 'coordinator' },
-          );
+        const inputClientMessageId = clientMessageId ?? `steer-followup-${row.id}-${newRecordId()}`;
+        const liveBefore =
+          row.status === 'opening' || row.status === 'active' || row.status === 'warm_idle';
+        await relayOarWorkerInput(
+          dispatchDeps,
+          targetSessionId,
+          { text, clientMessageId: inputClientMessageId },
+          { origin: 'coordinator' },
+        );
+        const freshRow = deps.db
+          .select()
+          .from(session)
+          .where(and(eq(session.id, targetSessionId), eq(session.teamId, deps.teamId)))
+          .get();
+        const followupRow = deps.db
+          .select()
+          .from(oarSessionFollowup)
+          .where(
+            and(
+              eq(oarSessionFollowup.sessionId, targetSessionId),
+              eq(oarSessionFollowup.clientMessageId, inputClientMessageId),
+            ),
+          )
+          .get();
+        const machineId = freshRow?.machineId ?? row.machineId;
+        if (
+          liveBefore &&
+          followupRow?.state === 'relayed' &&
+          followupRow.targetEpoch === row.runEpoch
+        ) {
           return {
             ok: true,
             mode: 'live_steer',
             sessionId: targetSessionId,
             summary: describeSteerOutcome({
               mode: 'live_steer',
-              machineName: machineNameOf(row.machineId),
+              machineName: machineNameOf(machineId),
             }),
           };
         }
-
-        // Finished / disposed follow-up: advance runEpoch and resume on an online runner.
-        const runner = resolveOarWorkerRunner(dispatchDeps, row.machineId ?? undefined);
-        const nextEpoch = row.runEpoch + 1;
-        const meta = deps.store.readSessionMetadata(targetSessionId);
-        const linkedTodoRow = deps.db
-          .select({ id: todo.id, projectId: todo.projectId, phase: todo.phase, v: todo.v })
-          .from(todo)
-          .where(and(eq(todo.latestBuildId, row.id), eq(todo.teamId, deps.teamId)))
-          .get();
-        const projectId = meta?.projectId ?? linkedTodoRow?.projectId ?? null;
-        const event = buildOarWorkerEvent(dispatchDeps, {
-          sessionId: row.id,
-          runtime: row.runtime,
-          prompt: text,
-          runEpoch: nextEpoch,
-          clientMessageId: clientMessageId ?? `steer-followup-${row.id}-${nextEpoch}`,
-          projectId,
-        });
-        if (!deps.machineHub.sendToMachine(runner.id, event)) {
-          throw new HttpError(409, 'Runner is offline.');
-        }
-        const now = nowMs();
-        deps.db
-          .update(session)
-          .set({
-            status: 'opening',
-            runEpoch: nextEpoch,
-            machineId: runner.id,
-            closedAt: null,
-            updatedAt: now,
-          })
-          .where(eq(session.id, row.id))
-          .run();
-        if (linkedTodoRow !== undefined) {
-          deps.db
-            .update(todo)
-            .set({
-              ...(linkedTodoRow.phase !== 'building' ? { phase: 'building', phaseAt: now } : {}),
-              lastRunAt: now,
-              v: linkedTodoRow.v + 1,
-            })
-            .where(eq(todo.id, linkedTodoRow.id))
-            .run();
-          const resolvedUser = resolveCoordinatorUser(deps);
-          const reopened = getTodo({ db: deps.db, user: resolvedUser }, linkedTodoRow.id);
-          if (reopened !== null) {
-            deps.hub?.publishTodoDoc(deps.teamId, reopened);
-            const watchThreadId = deps.threadId ?? row.parentChiefThreadId ?? undefined;
-            if (watchThreadId && deps.hub) {
-              const threadRow = deps.db
-                .select({ id: chiefThread.id })
-                .from(chiefThread)
-                .where(
-                  and(
-                    eq(chiefThread.id, watchThreadId),
-                    eq(chiefThread.teamId, deps.teamId),
-                    isNull(chiefThread.archivedAt),
-                  ),
-                )
-                .get();
-              if (threadRow) {
-                const projName =
-                  (reopened.projectId !== null
-                    ? deps.db
-                        .select({ name: project.name })
-                        .from(project)
-                        .where(eq(project.id, reopened.projectId))
-                        .get()?.name
-                    : undefined) ?? 'Research';
-                addChiefWatch(
-                  { db: deps.db, hub: deps.hub, user: resolvedUser, convHub: deps.convHub },
-                  {
-                    teamId: deps.teamId,
-                    todo: reopened,
-                    projectName: projName,
-                    threadId: watchThreadId,
-                  },
-                );
-              }
-            }
-          }
+        if (
+          freshRow !== undefined &&
+          followupRow?.state === 'resuming' &&
+          followupRow.targetEpoch === freshRow.runEpoch
+        ) {
+          addChiefWatchForResumedTodo(freshRow);
+          return {
+            ok: true,
+            mode: 'followup_resume',
+            sessionId: row.id,
+            runEpoch: freshRow.runEpoch,
+            ...(machineId !== null ? { machineId } : {}),
+            summary: describeSteerOutcome({
+              mode: 'followup_resume',
+              machineName: machineNameOf(machineId),
+            }),
+          };
         }
         return {
           ok: true,
-          mode: 'followup_resume',
+          mode: 'followup_queued',
           sessionId: row.id,
-          runEpoch: nextEpoch,
-          machineId: runner.id,
+          ...(machineId !== null ? { machineId } : {}),
           summary: describeSteerOutcome({
-            mode: 'followup_resume',
-            machineName: machineNameOf(runner.id),
+            mode: 'followup_queued',
+            machineName: machineNameOf(machineId),
           }),
         };
       },

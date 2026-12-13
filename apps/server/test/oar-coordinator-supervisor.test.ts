@@ -388,7 +388,7 @@ describe('OAR Coordinator Supervisor', () => {
   test('mounts all 8 Coordinator MCP tools over 0600 Unix socket and invokes them end-to-end via cairn-oar-mcp-bridge', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
-    const streamsDir = join(s.dataDir, 'streams');
+    const streamsDir = join(s.homeDir, 'streams');
     const store = new OarStreamStore({ db: s.db, streamsDir });
 
     const machineId = insertMachine(s, {
@@ -420,6 +420,25 @@ describe('OAR Coordinator Supervisor', () => {
       },
       connectionId: (id: string) => (id === machineId ? 'conn-coord-mcp' : undefined),
       onDisconnect: () => () => {},
+    };
+
+    const appendRunnerRecords = async (
+      records: Array<{
+        oarSeq: number;
+        at: number;
+        kind: string;
+        payload: Record<string, unknown>;
+      }>,
+    ) => {
+      const response = await s.app.request(`/api/machine/oar/sessions/${workerSessionId}/append`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${machineToken(s, machineId)}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ sessionId: workerSessionId, runEpoch: 1, records }),
+      });
+      expect(response.status).toBe(200);
     };
 
     const projectId = 'proj-coord-1';
@@ -562,18 +581,36 @@ describe('OAR Coordinator Supervisor', () => {
     const liveSteer = await callTool('steer_task', {
       sessionId: workerSessionId,
       text: 'Also run biome',
+      clientMessageId: 'live-steer-1',
     });
     expect(liveSteer.mode).toBe('live_steer');
     expect(sentEvents.at(-1)?.event.type).toBe('oar.worker.input');
 
     // 4. inspect_task
-    await store.append({
-      sessionId: workerSessionId,
-      runEpoch: 1,
-      records: [{ oarSeq: 0, at: nowMs(), kind: 'assistant', payload: { text: 'working' } }],
-    });
+    await appendRunnerRecords([
+      { oarSeq: 0, at: nowMs(), kind: 'assistant', payload: { text: 'working' } },
+    ]);
     const inspected = await callTool('inspect_task', { sessionId: workerSessionId, limit: 10 });
     expect((inspected.records as unknown[]).length).toBe(1);
+
+    await appendRunnerRecords([
+      {
+        oarSeq: 1,
+        at: nowMs(),
+        kind: 'user',
+        payload: { text: 'Also run biome', clientMessageId: 'live-steer-1' },
+      },
+      {
+        oarSeq: 2,
+        at: nowMs(),
+        kind: 'lifecycle',
+        payload: {
+          event: 'input_delivery',
+          clientMessageId: 'live-steer-1',
+          outcome: 'landed',
+        },
+      },
+    ]);
 
     // 3. stop_task
     const stopped = await callTool('stop_task', {
