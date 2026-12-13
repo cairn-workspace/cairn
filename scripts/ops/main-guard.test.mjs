@@ -1,9 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
 import { failedJobNames, fixedSince, guardDecision, pickBaseline } from './main-guard.mjs';
 
 const commit = (sha, lane) => ({
@@ -72,25 +68,3 @@ test('the baseline is the newest finished main run before the red sha, and only 
     ['desktop-smoke', 'journeys'],
   );
 });
-
-function repo() {
-  const root = makeTestTempDir('main-guard-');
-  const env = {
-    ...process.env,
-    GIT_AUTHOR_NAME: 'xiechimon',
-    GIT_AUTHOR_EMAIL: '157263579+xiechimon@users.noreply.github.com',
-    GIT_COMMITTER_NAME: 'xiechimon',
-    GIT_COMMITTER_EMAIL: '157263579+xiechimon@users.noreply.github.com',
-  };
-  const git = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', env }).trim();
-  git(['init', '-q', '-b', 'main']);
-  const change = (file, text, message) => {
-    mkdirSync(dirname(join(root, file)), { recursive: true });
-    writeFileSync(join(root, file), text);
-    git(['add', file]);
-    git(['commit', '-qm', message]);
-    const sha = git(['rev-parse', 'HEAD']);
-    return { sha, subject: message.split('\n')[0], body: message };
-  };
-  return { root, git, change };
-}

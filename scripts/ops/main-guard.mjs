@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { ownerOf } from './rebase-equivalence.mjs';
 
 export const GUARD_LANE = 'main-guard';
@@ -79,9 +79,6 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
   const runUrl = `https://github.com/${repo}/actions/runs/${runId}`;
   const git = (args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
   const isAncestor = (a, b) => spawnSync('git', ['merge-base', '--is-ancestor', a, b]).status === 0;
-  const output = (line) => {
-    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${line}\n`);
-  };
 
   const attemptJobs = jobsOf(repo, runId, attempt);
   const failed = failedJobNames(attemptJobs);

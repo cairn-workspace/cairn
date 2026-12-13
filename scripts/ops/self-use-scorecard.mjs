@@ -13,6 +13,13 @@ import {
   readEvalHistory,
 } from './self-use-eval-section.mjs';
 import {
+  DEFAULT_CLOSE_AFTER_DAYS,
+  DEFAULT_MAX_OPEN_ISSUES,
+  DEFAULT_REPO,
+  formatFailureIntakeLines,
+  syncFailureIssues,
+} from './self-use-failure-intake.mjs';
+import {
   DEFAULT_SOAK_HISTORY,
   formatSoakSection,
   readSoakHistory,
@@ -24,7 +31,7 @@ const DEFAULT_TEAM = 'eKKX4acGL6e4fAmOb-42E';
 const DAY_MS = 86_400_000;
 const CONCURRENCY = 6;
 const USAGE =
-  'usage: node scripts/ops/self-use-scorecard.mjs [--since <ISO>] [--until <ISO>] [--target prod|local] [--team <id>] [--evals <history file>] [--json]\n' +
+  'usage: node scripts/ops/self-use-scorecard.mjs [--since <ISO>] [--until <ISO>] [--target prod|local] [--team <id>] [--evals <history file>] [--json] [--sync-issues] [--repo <owner/name>] [--dry-run] [--max-open-issues <n>] [--close-after-days <n>]\n' +
   'Dates without an offset are read in local time; pass e.g. 2026-11-30T00:00+08:00 to pin one.';
 
 function parseCli(argv) {
@@ -36,11 +43,27 @@ function parseCli(argv) {
     until: null,
     evals: DEFAULT_EVAL_HISTORY,
     soak: DEFAULT_SOAK_HISTORY,
+    syncIssues: false,
+    repo: DEFAULT_REPO,
+    dryRun: false,
+    maxOpenIssues: DEFAULT_MAX_OPEN_ISSUES,
+    closeAfterDays: DEFAULT_CLOSE_AFTER_DAYS,
   };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     if (flag === '--json') opts.json = true;
-    else if (['--since', '--until', '--target', '--team', '--evals', '--soak'].includes(flag)) {
+    else if (flag === '--sync-issues') opts.syncIssues = true;
+    else if (flag === '--dry-run') opts.dryRun = true;
+    else if (flag === '--max-open-issues' || flag === '--close-after-days') {
+      const value = argv[++i];
+      const parsed = Number.parseInt(value ?? '', 10);
+      if (!Number.isFinite(parsed) || parsed < 1)
+        throw new Error(`${flag} needs a positive integer\n${USAGE}`);
+      if (flag === '--max-open-issues') opts.maxOpenIssues = parsed;
+      else opts.closeAfterDays = parsed;
+    } else if (
+      ['--since', '--until', '--target', '--team', '--evals', '--soak', '--repo'].includes(flag)
+    ) {
       const value = argv[++i];
       if (value === undefined) throw new Error(`${flag} needs a value\n${USAGE}`);
       opts[flag.slice(2)] = value;
@@ -358,6 +381,9 @@ export function printHuman(s) {
   if (s.productionSlos) {
     for (const line of formatProductionSloSection(s.productionSlos)) console.log(line);
   }
+  if (s.failureIntake) {
+    for (const line of formatFailureIntakeLines(s.failureIntake)) console.log(line);
+  }
 }
 
 async function main() {
@@ -375,6 +401,19 @@ async function main() {
       ...baseSummary,
       productionSlos: evaluateProductionSlos(baseSummary),
     };
+    if (opts.syncIssues) {
+      const evidenceCommand = `node scripts/ops/self-use-scorecard.mjs --target ${opts.target} --team ${opts.team} --since ${summary.window.since} --until ${summary.window.until} --json`;
+      summary.failureIntake = syncFailureIssues({
+        summary,
+        rawData: data,
+        nowMs: opts.untilMs,
+        repo: opts.repo,
+        maxOpenIssues: opts.maxOpenIssues,
+        closeAfterDays: opts.closeAfterDays,
+        dryRun: opts.dryRun,
+        evidenceCommand,
+      });
+    }
     if (opts.json) console.log(JSON.stringify(summary, null, 2));
     else printHuman(summary);
   } finally {

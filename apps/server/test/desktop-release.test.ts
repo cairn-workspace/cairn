@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { bootServer } from './helpers.js';
 
@@ -76,5 +78,17 @@ describe('s164c: GET /api/release/desktop exposes latest desktop release metadat
     expect(body.available).toBe(false);
     expect(body.releaseUrl).toBe('https://github.com/xiechimon/cairn/releases/latest');
     expect(body.assets).toEqual([]);
+  });
+
+  test('tauri-mac-build workflow uploads DMG without wildcard parent directories so publish-release finds *.dmg', () => {
+    const workflowPath = resolve(process.cwd(), '../../.github/workflows/tauri-mac-build.yml');
+    const yaml = readFileSync(workflowPath, 'utf8');
+    // A wildcard ancestor like `target/*/release/bundle/dmg/*.dmg` makes actions/upload-artifact
+    // preserve `aarch64-apple-darwin/release/bundle/dmg/` inside the archive, breaking
+    // `cd release-assets && sha256sum *.dmg` in publish-release.
+    expect(yaml).not.toContain('target/*/release/bundle/dmg/*.dmg');
+    expect(yaml).toContain('aarch64-apple-darwin');
+    expect(yaml).toContain('x86_64-apple-darwin');
+    expect(yaml).toContain('release-assets');
   });
 });
