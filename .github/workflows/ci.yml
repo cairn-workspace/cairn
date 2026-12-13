@@ -164,6 +164,11 @@ jobs:
         run: node scripts/file-lines-ratchet.mjs
       - name: OAR zero-stale scan (strict)
         run: pnpm check:oar-zero-stale
+      - name: Feature inventory, simulation & mutation gates (s175)
+        if: needs.changes.outputs.has-code != 'false'
+        env:
+          PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha }}
+        run: node scripts/ops/run-s175-gates.mjs --base "${{ needs.changes.outputs.base-sha }}"
       - name: Install gitleaks for secret scan (sha256-verified)
         run: |
           node scripts/ops/install-gitleaks.mjs --dest "$RUNNER_TEMP/gitleaks-bin"

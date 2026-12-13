@@ -191,7 +191,92 @@ function runChangedAreaE2e({ worktreeDir, baseSha, slice, evidenceDir }) {
   };
 }
 
-function writeGateE2e({ evidenceDir, slice, branch, baseSha, baseRef, headSha, verdict }) {
+function runS175Gates({ worktreeDir, baseSha, evidenceDir }) {
+  if (process.env.CAIRN_SKIP_S175_GATES === '1') {
+    return {
+      ok: true,
+      skipped: true,
+      mutationScore: null,
+      reportPath: null,
+      stdout: '',
+      stderr: '',
+    };
+  }
+  const hasFeatureMap = fs.existsSync(
+    path.join(worktreeDir, '.agents', 'skills', 'verify-cairn', 'feature-map.json'),
+  );
+  if (!hasFeatureMap && process.env.CAIRN_FORCE_S175_GATES !== '1') {
+    return {
+      ok: true,
+      skipped: true,
+      mutationScore: null,
+      reportPath: null,
+      stdout: '',
+      stderr: '',
+    };
+  }
+  const s175Script = resolveScriptPath(
+    'CAIRN_S175_GATES_SCRIPT',
+    path.join(worktreeDir, 'scripts', 'ops', 'run-s175-gates.mjs'),
+    path.join(OPS_DIR, 'run-s175-gates.mjs'),
+  );
+  if (!fs.existsSync(s175Script)) {
+    return {
+      ok: true,
+      skipped: true,
+      mutationScore: null,
+      reportPath: null,
+      stdout: '',
+      stderr: '',
+    };
+  }
+  fs.mkdirSync(evidenceDir, { recursive: true });
+  const reportPath = path.join(evidenceDir, 's175-gates.json');
+  const result = spawnSync(
+    process.execPath,
+    [s175Script, '--repo', worktreeDir, '--base', baseSha, '--report-out', reportPath],
+    {
+      cwd: worktreeDir,
+      env: { ...process.env, PREPUSH_BASE_SHA: baseSha },
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
+  let mutationScore = null;
+  if (fs.existsSync(reportPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+      if (typeof parsed?.mutation_score === 'number') {
+        mutationScore = parsed.mutation_score;
+      } else if (typeof parsed?.gates?.mutation?.score === 'number') {
+        mutationScore = parsed.gates.mutation.score;
+      }
+    } catch {
+      mutationScore = null;
+    }
+  }
+  return {
+    ok: result.status === 0,
+    skipped: false,
+    status: result.status ?? 1,
+    mutationScore,
+    reportPath,
+    stdout: (result.stdout ?? '').trim(),
+    stderr: (result.stderr ?? '').trim(),
+  };
+}
+
+function writeGateE2e({
+  evidenceDir,
+  slice,
+  branch,
+  baseSha,
+  baseRef,
+  headSha,
+  verdict,
+  mutationScore = null,
+  s175ReportPath = null,
+}) {
   fs.mkdirSync(evidenceDir, { recursive: true });
   const gatePath = path.join(evidenceDir, 'gate-e2e.json');
   const payload = {
@@ -201,6 +286,8 @@ function writeGateE2e({ evidenceDir, slice, branch, baseSha, baseRef, headSha, v
     base_ref: baseRef,
     head: headSha,
     verdict,
+    ...(mutationScore !== null ? { mutation_score: mutationScore } : {}),
+    ...(s175ReportPath ? { s175_gates_report: s175ReportPath } : {}),
     timestamp: new Date().toISOString(),
   };
   fs.writeFileSync(gatePath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
@@ -284,6 +371,30 @@ function main() {
       );
     }
 
+    const s175Result = runS175Gates({
+      worktreeDir,
+      baseSha,
+      evidenceDir,
+    });
+
+    if (!s175Result.ok) {
+      writeGateE2e({
+        evidenceDir,
+        slice,
+        branch,
+        baseSha,
+        baseRef: effectiveBaseRef,
+        headSha,
+        verdict: 'FAIL',
+        mutationScore: s175Result.mutationScore,
+        s175ReportPath: s175Result.reportPath,
+      });
+      fail(
+        `s175 quality gates failed (code ${s175Result.status}):\n${s175Result.stderr || s175Result.stdout}`,
+        s175Result.status || 1,
+      );
+    }
+
     writeGateE2e({
       evidenceDir,
       slice,
@@ -292,6 +403,8 @@ function main() {
       baseRef: effectiveBaseRef,
       headSha,
       verdict: 'PASS',
+      mutationScore: s175Result.mutationScore,
+      s175ReportPath: s175Result.reportPath,
     });
 
     const integrateArgs = [

@@ -431,6 +431,9 @@
       "name": "Agent Computer & Desktop Takeover",
       "category": "infrastructure",
       "status": "shipped",
+      "files": [
+        "apps/server/src/services/oar-coordinator-mcp.ts"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -456,6 +459,14 @@
       "name": "App Shell & Tray",
       "category": "ui",
       "status": "shipped",
+      "desktopItems": [
+        "change-host",
+        "check-updates",
+        "host",
+        "keep-awake",
+        "open",
+        "quit"
+      ],
       "reach": [],
       "routes": {
         "web": [
@@ -488,6 +499,10 @@
       "name": "appearance",
       "category": "core",
       "status": "shipped",
+      "files": [
+        "apps/web/src/settings/settings-page.tsx",
+        "apps/web/src/styles/shadcn.css"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -703,6 +718,9 @@
       "name": "composer",
       "category": "core",
       "status": "shipped",
+      "files": [
+        "apps/server/src/services/composer-drafts.ts"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -1110,6 +1128,10 @@
       "name": "coordinator-context",
       "category": "core",
       "status": "shipped",
+      "files": [
+        "apps/server/src/services/chief/prompts.ts",
+        "apps/server/src/services/oar-coordinator-supervisor.ts"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -1146,6 +1168,10 @@
       "name": "coordinator-dispatch",
       "category": "core",
       "status": "shipped",
+      "files": [
+        "apps/server/src/services/oar-coordinator-mcp.ts",
+        "apps/server/src/services/oar-worker-dispatch.ts"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -1175,6 +1201,9 @@
       "name": "design-surface",
       "category": "core",
       "status": "shipped",
+      "files": [
+        "apps/server/src/services/chief/prompts.ts"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -1199,6 +1228,10 @@
       "name": "first-run",
       "category": "core",
       "status": "shipped",
+      "files": [
+        "apps/web/src/board/first-run-checklist-model.ts",
+        "apps/web/src/pages/project-new-page.tsx"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -1230,6 +1263,9 @@
       "name": "git-hosting",
       "category": "core",
       "status": "shipped",
+      "files": [
+        "apps/server/src/services/git.ts"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -1681,6 +1717,9 @@
       "name": "machine-enrollment",
       "category": "core",
       "status": "shipped",
+      "files": [
+        "apps/server/src/services/machine-enrollment.ts"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -1979,6 +2018,9 @@
       "name": "Mail Connector",
       "category": "channels",
       "status": "shipped",
+      "files": [
+        "apps/server/src/services/connector-broker.ts"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -2192,6 +2234,11 @@
       "name": "merge-gate",
       "category": "core",
       "status": "shipped",
+      "files": [
+        "apps/server/src/services/task-ship.ts",
+        "scripts/ops/integrate-slice.mjs",
+        "scripts/ops/ship-cairn-task.mjs"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -2317,6 +2364,10 @@
       "name": "mobile-web",
       "category": "core",
       "status": "shipped",
+      "files": [
+        "apps/web/src/App.tsx",
+        "apps/web/src/styles/shadcn.css"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -2341,6 +2392,10 @@
       "name": "needs-you",
       "category": "core",
       "status": "shipped",
+      "files": [
+        "apps/server/src/services/owner-state.ts",
+        "apps/server/src/services/todo-read.ts"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -2740,6 +2795,10 @@
       "name": "push-notifications",
       "category": "core",
       "status": "shipped",
+      "files": [
+        "apps/server/src/routes-push.ts",
+        "apps/server/src/services/push.ts"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -2864,6 +2923,10 @@
       "name": "quota-wait",
       "category": "core",
       "status": "shipped",
+      "files": [
+        "apps/server/src/services/oar-worker-dispatch.ts",
+        "apps/server/src/services/provider-state-machine.ts"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -2968,6 +3031,10 @@
       "name": "research-loop",
       "category": "core",
       "status": "shipped",
+      "files": [
+        "apps/server/src/services/agent-turn-kernel.ts",
+        "apps/server/src/services/report-turn.ts"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -2992,6 +3059,10 @@
       "name": "Model Routing",
       "category": "settings",
       "status": "shipped",
+      "files": [
+        "apps/server/src/services/routing-rules.ts",
+        "apps/web/src/resources/routing-settings-page.tsx"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -3241,6 +3312,10 @@
       "name": "search",
       "category": "core",
       "status": "shipped",
+      "files": [
+        "apps/server/src/services/memory.ts",
+        "packages/oar-runtime/src/mcp-tool-economy.ts"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -3483,6 +3558,10 @@
       "name": "selection-reply",
       "category": "core",
       "status": "shipped",
+      "files": [
+        "apps/web/src/chief/selection-reply-model.ts",
+        "apps/web/src/chief/selection-reply.tsx"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -3509,6 +3588,9 @@
       "name": "server-status",
       "category": "core",
       "status": "shipped",
+      "files": [
+        "apps/server/src/app.ts"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -3534,6 +3616,9 @@
       "name": "sidebar",
       "category": "core",
       "status": "shipped",
+      "files": [
+        "apps/web/src/App.tsx"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -3737,6 +3822,10 @@
       "name": "steer-queue-stop",
       "category": "core",
       "status": "shipped",
+      "files": [
+        "apps/server/src/routes-oar-streams.ts",
+        "apps/server/src/services/oar-worker-dispatch.ts"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -3762,6 +3851,10 @@
       "name": "step-claim",
       "category": "core",
       "status": "shipped",
+      "files": [
+        "apps/server/src/services/oar-worker-dispatch.ts",
+        "apps/server/src/services/task-ship.ts"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -3787,6 +3880,10 @@
       "name": "tailnet-login",
       "category": "core",
       "status": "shipped",
+      "files": [
+        "apps/server/src/lib/clerk-auth.ts",
+        "apps/server/src/lib/cloudflare-access.ts"
+      ],
       "reach": [],
       "routes": {
         "web": [],
@@ -4001,6 +4098,9 @@
       "name": "token-usage",
       "category": "core",
       "status": "shipped",
+      "files": [
+        "apps/server/src/services/oar-coordinator-supervisor.ts"
+      ],
       "reach": [],
       "routes": {
         "web": [],

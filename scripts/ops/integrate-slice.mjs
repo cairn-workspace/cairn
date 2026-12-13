@@ -361,6 +361,44 @@ function main() {
     );
   }
 
+  if (process.env.CAIRN_SKIP_S175_GATES !== '1') {
+    const hasFeatureMap = fs.existsSync(
+      path.join(branchWorktree, '.agents', 'skills', 'verify-cairn', 'feature-map.json'),
+    );
+    if (hasFeatureMap || process.env.CAIRN_FORCE_S175_GATES === '1') {
+      const s175Script =
+        process.env.CAIRN_S175_GATES_SCRIPT ||
+        (fs.existsSync(path.join(branchWorktree, 'scripts', 'ops', 'run-s175-gates.mjs'))
+          ? path.join(branchWorktree, 'scripts', 'ops', 'run-s175-gates.mjs')
+          : path.join(OPS_DIR, 'run-s175-gates.mjs'));
+      if (fs.existsSync(s175Script)) {
+        const s175ReportPath = path.join(evidenceDir, 's175-gates.json');
+        const s175Res = spawnSync(
+          process.execPath,
+          [
+            s175Script,
+            '--repo',
+            branchWorktree,
+            '--base',
+            ancestorRef,
+            '--report-out',
+            s175ReportPath,
+          ],
+          {
+            cwd: branchWorktree,
+            env: { ...process.env, PREPUSH_BASE_SHA: ancestorRef },
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'pipe'],
+          },
+        );
+        if (s175Res.status !== 0) {
+          const detail = `${s175Res.stderr ?? ''}\n${s175Res.stdout ?? ''}`.trim();
+          fail(`s175 quality gates failed:\n${detail}`, 1, { code: 'S175_GATE_FAILED' });
+        }
+      }
+    }
+  }
+
   if (useSingleTrunkMain) {
     const ancestorCheck = runGit(
       branchWorktree,

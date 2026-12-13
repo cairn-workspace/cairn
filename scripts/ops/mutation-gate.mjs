@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -7,6 +7,17 @@ import { parseArgs } from 'node:util';
 
 const MUTATABLE_SCOPE_RE = /^(?:apps\/(?:server|daemon)|packages\/shared)\/src\/.+\.ts$/;
 const EXCLUDED_FILE_RE = /\.(?:test|spec|d)\.ts$/;
+
+const LINE_MUTATORS = [
+  { name: 'EqualityOperator', pattern: /===/, replacement: '!==' },
+  { name: 'EqualityOperator', pattern: /!==/, replacement: '===' },
+  { name: 'LogicalOperator', pattern: /&&/, replacement: '||' },
+  { name: 'LogicalOperator', pattern: /\|\|/, replacement: '&&' },
+  { name: 'RelationalOperator', pattern: />=/, replacement: '>' },
+  { name: 'RelationalOperator', pattern: /<=/, replacement: '<' },
+  { name: 'BooleanLiteral', pattern: /\btrue\b/, replacement: 'false' },
+  { name: 'BooleanLiteral', pattern: /\bfalse\b/, replacement: 'true' },
+];
 
 /**
  * Parse `git diff -U0` into Stryker `--mutate file:start-end` targets
@@ -98,10 +109,142 @@ export function evaluateMutationReport(report, { minScore = 60 } = {}) {
   };
 }
 
+export function generateMutantsForRanges(repoRoot, ranges, { maxMutants = 20 } = {}) {
+  const mutants = [];
+  for (const range of ranges) {
+    const absPath = path.resolve(repoRoot, range.file);
+    if (!fs.existsSync(absPath)) continue;
+    const lines = fs.readFileSync(absPath, 'utf8').split('\n');
+    for (let lineNum = range.start; lineNum <= Math.min(range.end, lines.length); lineNum += 1) {
+      const originalLine = lines[lineNum - 1];
+      const trimmed = originalLine.trim();
+      if (
+        trimmed === '' ||
+        trimmed.startsWith('//') ||
+        trimmed.startsWith('*') ||
+        trimmed.startsWith('/*') ||
+        trimmed.startsWith('import ') ||
+        trimmed.startsWith('export type ') ||
+        trimmed.startsWith('type ') ||
+        trimmed.startsWith('interface ')
+      ) {
+        continue;
+      }
+      for (const mut of LINE_MUTATORS) {
+        if (!mut.pattern.test(originalLine)) continue;
+        const mutatedLine = originalLine.replace(mut.pattern, mut.replacement);
+        if (mutatedLine === originalLine) continue;
+        mutants.push({
+          file: range.file,
+          absPath,
+          line: lineNum,
+          mutatorName: mut.name,
+          originalLine,
+          mutatedLine,
+          replacement: mut.replacement,
+        });
+        if (mutants.length >= maxMutants) return mutants;
+        break;
+      }
+    }
+  }
+  return mutants;
+}
+
+function findCandidateTestsForFile(repoRoot, relFile) {
+  const pkgMatch = /^(apps\/[^/]+|packages\/[^/]+)\/src\/(.+)\.ts$/.exec(relFile);
+  if (!pkgMatch) return null;
+  const pkgDir = pkgMatch[1];
+  const baseName = path.basename(pkgMatch[2]);
+  const testDir = path.join(repoRoot, pkgDir, 'test');
+  if (!fs.existsSync(testDir)) return null;
+
+  const matches = [];
+  const stack = [testDir];
+  while (stack.length > 0) {
+    const dir = stack.pop();
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(full);
+      } else if (entry.isFile() && /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(entry.name)) {
+        const rel = path.relative(path.join(repoRoot, pkgDir), full).replaceAll('\\', '/');
+        if (entry.name.includes(baseName)) {
+          matches.push(rel);
+        }
+      }
+    }
+  }
+  return { pkgDir, tests: matches.slice(0, 3) };
+}
+
+export function runBuiltinDiffMutator(
+  repoRoot,
+  ranges,
+  { minScore = 60, maxMutants = 15, testCmd = null, timeoutMs = 45_000 } = {},
+) {
+  const mutants = generateMutantsForRanges(repoRoot, ranges, { maxMutants });
+  const filesReport = {};
+
+  for (const m of mutants) {
+    if (!filesReport[m.file]) filesReport[m.file] = { mutants: [] };
+    const origContent = fs.readFileSync(m.absPath, 'utf8');
+    const lines = origContent.split('\n');
+    lines[m.line - 1] = m.mutatedLine;
+    const mutatedContent = lines.join('\n');
+
+    let status = 'NoCoverage';
+    try {
+      fs.writeFileSync(m.absPath, mutatedContent, 'utf8');
+      if (testCmd) {
+        const res = spawnSync('bash', ['-c', testCmd], {
+          cwd: repoRoot,
+          encoding: 'utf8',
+          timeout: timeoutMs,
+          env: { ...process.env, TMPDIR: process.env.TMPDIR || '/home/xmon/.cache/ctl' },
+        });
+        if (res.error && res.error.code === 'ETIMEDOUT') status = 'Timeout';
+        else status = res.status === 0 ? 'Survived' : 'Killed';
+      } else {
+        const found = findCandidateTestsForFile(repoRoot, m.file);
+        if (found && found.tests.length > 0) {
+          const res = spawnSync(
+            'pnpm',
+            ['--dir', found.pkgDir, 'exec', 'vitest', 'run', ...found.tests],
+            {
+              cwd: repoRoot,
+              encoding: 'utf8',
+              timeout: timeoutMs,
+              env: { ...process.env, TMPDIR: process.env.TMPDIR || '/home/xmon/.cache/ctl' },
+            },
+          );
+          if (res.error && res.error.code === 'ETIMEDOUT') status = 'Timeout';
+          else status = res.status === 0 ? 'Survived' : 'Killed';
+        } else {
+          status = 'NoCoverage';
+        }
+      }
+    } finally {
+      fs.writeFileSync(m.absPath, origContent, 'utf8');
+    }
+
+    filesReport[m.file].mutants.push({
+      status,
+      mutatorName: m.mutatorName,
+      replacement: m.replacement,
+      location: { start: { line: m.line } },
+    });
+  }
+
+  const report = { engine: 'builtin-diff-mutator', files: filesReport };
+  const evaluation = evaluateMutationReport(report, { minScore });
+  return { report, evaluation: { ...evaluation, engine: 'builtin-diff-mutator' } };
+}
+
 export function calibrateFromRecentMerges(repoRoot, { limit = 30, base = 'HEAD' } = {}) {
   const raw = execFileSync(
     'git',
-    ['log', base, '--no-merges', `-n`, String(limit * 4), '--format=%H\t%s'],
+    ['log', base, '--no-merges', '-n', String(limit * 4), '--format=%H\t%s'],
     { cwd: repoRoot, encoding: 'utf8' },
   );
   const samples = [];
@@ -143,6 +286,10 @@ export function runMutationGateCli(
     options: {
       base: { type: 'string', default: 'origin/main' },
       'min-score': { type: 'string', default: '60' },
+      'max-mutants': { type: 'string', default: '15' },
+      'test-cmd': { type: 'string' },
+      'mutation-report': { type: 'string' },
+      'report-out': { type: 'string' },
       calibrate: { type: 'string' },
       'dry-run': { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
@@ -158,6 +305,26 @@ export function runMutationGateCli(
   }
 
   const minScore = Number.parseFloat(values['min-score']);
+  const maxMutants = Number.parseInt(values['max-mutants'], 10) || 15;
+
+  if (values['mutation-report']) {
+    const reportPath = path.resolve(cwd, values['mutation-report']);
+    if (!fs.existsSync(reportPath)) {
+      logger.error(`[mutation-gate] FAIL: report not found at ${reportPath}`);
+      return 1;
+    }
+    const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+    const result = evaluateMutationReport(report, { minScore });
+    if (values.json) {
+      logger.log(JSON.stringify(result, null, 2));
+    } else {
+      logger.log(
+        `[mutation-gate] ${result.ok ? 'PASS' : 'FAIL'} score=${result.score}% (min ${result.minScore}%, killed=${result.killed}, survived=${result.survived})`,
+      );
+    }
+    return result.ok ? 0 : 1;
+  }
+
   const diffText = execFileSync('git', ['diff', '-U0', `${values.base}...HEAD`], {
     cwd,
     encoding: 'utf8',
@@ -165,7 +332,16 @@ export function runMutationGateCli(
   const ranges = parseChangedLineRanges(diffText);
 
   if (ranges.length === 0) {
-    const payload = { ok: true, skipped: true, reason: 'no server/daemon/shared TS lines changed' };
+    const payload = {
+      ok: true,
+      skipped: true,
+      score: 100,
+      minScore,
+      total: 0,
+      killed: 0,
+      survived: 0,
+      reason: 'no server/daemon/shared TS lines changed',
+    };
     logger.log(
       values.json ? JSON.stringify(payload, null, 2) : '[mutation-gate] SKIP (no TS diff)',
     );
@@ -175,40 +351,61 @@ export function runMutationGateCli(
   const strykerArgs = buildStrykerArgs(ranges, { incremental: true });
   const hasStryker = fs.existsSync(path.join(cwd, 'node_modules/.bin/stryker'));
 
-  if (values['dry-run'] || !hasStryker) {
+  if (values['dry-run']) {
     const payload = {
       ok: true,
-      dryRun: values['dry-run'],
+      dryRun: true,
       strykerInstalled: hasStryker,
       ranges,
-      command: `pnpm exec ${strykerArgs.join(' ')}`,
+      command: hasStryker ? `pnpm exec ${strykerArgs.join(' ')}` : 'builtin-diff-mutator',
       minScore,
     };
     logger.log(
       values.json
         ? JSON.stringify(payload, null, 2)
-        : `[mutation-gate] ${hasStryker ? 'DRY-RUN' : 'PLAN (stryker not installed)'}: ${ranges.length} range(s) -> ${payload.command}`,
+        : `[mutation-gate] DRY-RUN: ${ranges.length} range(s) -> ${payload.command}`,
     );
     return 0;
   }
 
-  try {
-    execFileSync('pnpm', ['exec', ...strykerArgs], { cwd, stdio: 'inherit' });
-  } catch {
-    // Report file still contains surviving mutants even if Stryker exited non-zero on threshold
+  let result;
+  let reportToPersist;
+  if (hasStryker) {
+    try {
+      execFileSync('pnpm', ['exec', ...strykerArgs], { cwd, stdio: 'inherit' });
+    } catch {
+      void 0;
+    }
+    const reportPath = path.join(cwd, '.cache/stryker-report.json');
+    if (!fs.existsSync(reportPath)) {
+      logger.error('[mutation-gate] FAIL: Stryker report missing');
+      return 1;
+    }
+    reportToPersist = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+    result = { ...evaluateMutationReport(reportToPersist, { minScore }), engine: 'stryker' };
+  } else {
+    const builtin = runBuiltinDiffMutator(cwd, ranges, {
+      minScore,
+      maxMutants,
+      testCmd: values['test-cmd'] ?? null,
+    });
+    reportToPersist = builtin.report;
+    result = builtin.evaluation;
   }
-  const reportPath = path.join(cwd, '.cache/stryker-report.json');
-  if (!fs.existsSync(reportPath)) {
-    logger.error('[mutation-gate] FAIL: Stryker report missing');
-    return 1;
-  }
-  const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
-  const result = evaluateMutationReport(report, { minScore });
+
+  const outPath = path.resolve(cwd, values['report-out'] || '.cache/mutation-report.json');
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(
+    outPath,
+    `${JSON.stringify({ ...reportToPersist, summary: result }, null, 2)}\n`,
+    'utf8',
+  );
+
   if (values.json) {
     logger.log(JSON.stringify(result, null, 2));
   } else {
     logger.log(
-      `[mutation-gate] ${result.ok ? 'PASS' : 'FAIL'} score=${result.score}% (min ${result.minScore}%, killed=${result.killed}, survived=${result.survived})`,
+      `[mutation-gate] ${result.ok ? 'PASS' : 'FAIL'} (${result.engine}) score=${result.score}% (min ${result.minScore}%, killed=${result.killed}, survived=${result.survived}, noCoverage=${result.noCoverage})`,
     );
   }
   return result.ok ? 0 : 1;

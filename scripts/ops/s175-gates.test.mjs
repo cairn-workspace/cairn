@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { splitProductAndTestFiles, summarizeBugCatchResults } from './bug-catch-rate.mjs';
-import { evaluateFeatureInventory } from './feature-inventory-gate.mjs';
+import { deriveCodeInventory, evaluateFeatureInventory } from './feature-inventory-gate.mjs';
 import {
   buildStrykerArgs,
   evaluateMutationReport,
@@ -180,5 +180,24 @@ describe('s175-tests-that-find-real-bugs gates', () => {
     assert.equal(summary.caught, 1);
     assert.equal(summary.catchRatePct, 50);
     assert.deepEqual(summary.escapedByKind, { 'web-ui': 1 });
+  });
+
+  it('feature-inventory-gate passes on live repo (47/47 features, 0 unmapped, 0 orphan, no fixture path false positives)', () => {
+    const mapPath = path.join(REPO_ROOT, '.agents/skills/verify-cairn/feature-map.json');
+    const featureMap = JSON.parse(fs.readFileSync(mapPath, 'utf8'));
+    const inventory = deriveCodeInventory(REPO_ROOT);
+    const res = evaluateFeatureInventory({
+      repoRoot: REPO_ROOT,
+      featureMap,
+      inventory,
+      changedFiles: [],
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.unmappedItems.length, 0);
+    assert.equal(res.orphanRows.length, 0);
+    assert.equal(
+      inventory.webRoutes.some((r) => r.includes('/Users/')),
+      false,
+    );
   });
 });

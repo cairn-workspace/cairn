@@ -7,12 +7,14 @@ import { parseArgs } from 'node:util';
 
 const DEFAULT_FEATURE_MAP_REL_PATH = '.agents/skills/verify-cairn/feature-map.json';
 const CODE_FILE_PATTERN = /\.(?:[cm]?[jt]sx?|rs)$/;
-const TEST_PATH_PATTERN = /(?:^|\/)(?:test|tests|__tests__|e2e)(?:\/|$)|\.(?:test|spec|e2e)\./i;
+const TEST_PATH_PATTERN =
+  /(?:^|\/)(?:test|tests|__tests__|e2e|fixtures?|mocks?|__mocks__)(?:\/|$)|\.(?:test|spec|e2e)\./i;
+const ROUTER_FILE_PATTERN = /(?:^|\/)(?:App|router|routes)\.[jt]sx?$/;
 
 const INVENTORY_DIMENSIONS = [
-  { inventoryKey: 'webRoutes', featureKeys: ['webRoutes'] },
+  { inventoryKey: 'webRoutes', featureKeys: ['webRoutes', 'routes.web'] },
   { inventoryKey: 'settingsSections', featureKeys: ['settingsSections'] },
-  { inventoryKey: 'coordinatorTools', featureKeys: ['coordinatorTools'] },
+  { inventoryKey: 'coordinatorTools', featureKeys: ['coordinatorTools', 'tools'] },
   { inventoryKey: 'desktopItems', featureKeys: ['desktopItems', 'trayItems', 'hostTools'] },
   { inventoryKey: 'runtimes', featureKeys: ['runtimes'] },
   { inventoryKey: 'connectors', featureKeys: ['connectors', 'imChannels', 'channels'] },
@@ -134,10 +136,12 @@ export function deriveCodeInventory(repoRoot) {
     }
     const content = fs.readFileSync(absFile, 'utf8');
 
-    for (const match of content.matchAll(/\bpath\s*:\s*['"`](\/[^'"`\s]*)['"`]/g)) {
-      const route = normalizeRoute(match[1]);
-      webRoutes.add(route);
-      recordSource(sources, 'webRoutes', route, relFile);
+    if (ROUTER_FILE_PATTERN.test(relFile)) {
+      for (const match of content.matchAll(/\bpath\s*:\s*['"`](\/[^'"`\s]*)['"`]/g)) {
+        const route = normalizeRoute(match[1]);
+        webRoutes.add(route);
+        recordSource(sources, 'webRoutes', route, relFile);
+      }
     }
 
     for (const match of content.matchAll(/<Route\b[^>]*?\bpath\s*=\s*['"`](\/[^'"`\s]*)['"`]/g)) {
@@ -149,7 +153,7 @@ export function deriveCodeInventory(repoRoot) {
     if (/settings/i.test(relFile)) {
       const sectionBlocks = extractBalancedArrayAfterIdentifier(
         content,
-        /\b(?:SETTINGS_SECTIONS|settingsSections|SETTINGS_TABS|settingsTabs)\b[^=;]*=/g,
+        /(?:export\s+)?const\s+(?:SETTINGS_SECTIONS|settingsSections|SETTINGS_TABS|settingsTabs)\b[^=;]*=/g,
       );
       for (const block of sectionBlocks) {
         for (const idMatch of block.matchAll(
@@ -165,7 +169,9 @@ export function deriveCodeInventory(repoRoot) {
         settingsSections.add(attrMatch[1]);
         recordSource(sources, 'settingsSections', attrMatch[1], relFile);
       }
-      for (const subRouteMatch of content.matchAll(/\/settings\/([a-zA-Z0-9_-]+)/g)) {
+      for (const subRouteMatch of content.matchAll(
+        /['"`]\/app\/settings\/([a-zA-Z0-9_-]+)['"`]/g,
+      )) {
         settingsSections.add(subRouteMatch[1]);
         recordSource(sources, 'settingsSections', subRouteMatch[1], relFile);
       }
@@ -217,7 +223,7 @@ export function deriveCodeInventory(repoRoot) {
     const content = fs.readFileSync(streamRecordPath, 'utf8');
     const runtimeArrays = extractBalancedArrayAfterIdentifier(
       content,
-      /\b(?:HARNESS_RUNTIMES|harnessRuntimeSchema)\b[^=]*=/g,
+      /(?:export\s+)?const\s+(?:HARNESS_RUNTIMES|harnessRuntimeSchema)\b[^=;]*=/g,
     );
     for (const block of runtimeArrays) {
       for (const literal of extractStringLiterals(block)) {
@@ -291,21 +297,40 @@ function matchesPattern(declaredValue, inventoryValue, dimension) {
   return false;
 }
 
+function readFeatureArray(feature, dottedKey) {
+  const parts = dottedKey.split('.');
+  let cur = feature;
+  for (const part of parts) {
+    if (cur == null || typeof cur !== 'object') return [];
+    cur = cur[part];
+  }
+  return Array.isArray(cur) ? cur : [];
+}
+
 function featureMatchesInventoryItem(feature, dimension, itemValue) {
   const spec = INVENTORY_DIMENSIONS.find((entry) => entry.inventoryKey === dimension);
   if (!spec) return false;
 
   for (const key of spec.featureKeys) {
-    const values = Array.isArray(feature[key]) ? feature[key] : [];
+    const values = readFeatureArray(feature, key);
     if (values.some((declared) => matchesPattern(declared, itemValue, dimension))) {
       return true;
     }
   }
 
-  if (dimension === 'settingsSections' && Array.isArray(feature.webRoutes)) {
+  if (dimension === 'settingsSections') {
+    const webRoutes = [
+      ...readFeatureArray(feature, 'webRoutes'),
+      ...readFeatureArray(feature, 'routes.web'),
+    ];
     const syntheticRoute = `/settings/${itemValue}`;
+    const syntheticAppRoute = `/app/settings/${itemValue}`;
     if (
-      feature.webRoutes.some((declared) => matchesPattern(declared, syntheticRoute, 'webRoutes'))
+      webRoutes.some(
+        (declared) =>
+          matchesPattern(declared, syntheticRoute, 'webRoutes') ||
+          matchesPattern(declared, syntheticAppRoute, 'webRoutes'),
+      )
     ) {
       return true;
     }
@@ -354,13 +379,24 @@ function hasExistingCodeAnchor(feature, { repoRoot, existingFiles, fileExistsFn 
 function hasNonEmptyCodeSurface(feature) {
   for (const key of [
     'apiRoutes',
+    'routes.api',
     'hostTools',
+    'desktopItems',
+    'trayItems',
     'webRoutes',
+    'routes.web',
     'coordinatorTools',
+    'tools',
     'runtimes',
     'connectors',
+    'imChannels',
+    'channels',
+    'reach',
+    'files',
+    'codePaths',
+    'anchors',
   ]) {
-    if (Array.isArray(feature[key]) && feature[key].length > 0) return true;
+    if (readFeatureArray(feature, key).length > 0) return true;
   }
   return false;
 }
@@ -447,24 +483,27 @@ export function evaluateFeatureInventory({
 
   for (const feature of features) {
     const matchedRefs = featureMatchedRefs.get(feature.id) ?? [];
+    const hasApiRoutes =
+      readFeatureArray(feature, 'apiRoutes').length > 0 ||
+      readFeatureArray(feature, 'routes.api').length > 0;
+    const hasHostOrTools =
+      readFeatureArray(feature, 'hostTools').length > 0 ||
+      readFeatureArray(feature, 'tools').length > 0;
+    const hasReach = readFeatureArray(feature, 'reach').length > 0;
     const anchored =
       matchedRefs.length > 0 ||
       hasExistingCodeAnchor(feature, { repoRoot, existingFiles, fileExistsFn }) ||
-      (Array.isArray(feature.apiRoutes) && feature.apiRoutes.length > 0) ||
-      (Array.isArray(feature.hostTools) && feature.hostTools.length > 0);
+      hasApiRoutes ||
+      hasHostOrTools ||
+      hasReach;
 
     // (b) Orphan row: maps to nothing in derived inventory and has no valid code anchor
     if (!anchored || !hasNonEmptyCodeSurface(feature)) {
-      if (
-        matchedRefs.length === 0 &&
-        !hasExistingCodeAnchor(feature, { repoRoot, existingFiles, fileExistsFn })
-      ) {
-        orphanRows.push({
-          id: feature.id,
-          name: feature.name ?? feature.id,
-          reason: 'maps to no derived code inventory item or existing code anchor',
-        });
-      }
+      orphanRows.push({
+        id: feature.id,
+        name: feature.name ?? feature.id,
+        reason: 'maps to no derived code inventory item or existing code anchor',
+      });
     }
 
     // (c) Coverage check: every row must have >= 1 check; touched uncovered row is flagged explicitly

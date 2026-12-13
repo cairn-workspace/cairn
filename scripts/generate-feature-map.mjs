@@ -892,6 +892,97 @@ export function generateFeatureMap(cwd) {
     }
   }
 
+  const VERIFIED_FEATURE_CODE_ANCHORS = {
+    'agent-computer': ['apps/server/src/services/oar-coordinator-mcp.ts'],
+    appearance: ['apps/web/src/styles/shadcn.css', 'apps/web/src/settings/settings-page.tsx'],
+    composer: ['apps/server/src/services/composer-drafts.ts'],
+    'coordinator-context': [
+      'apps/server/src/services/oar-coordinator-supervisor.ts',
+      'apps/server/src/services/chief/prompts.ts',
+    ],
+    'coordinator-dispatch': [
+      'apps/server/src/services/oar-coordinator-mcp.ts',
+      'apps/server/src/services/oar-worker-dispatch.ts',
+    ],
+    'design-surface': ['apps/server/src/services/chief/prompts.ts'],
+    'first-run': [
+      'apps/web/src/board/first-run-checklist-model.ts',
+      'apps/web/src/pages/project-new-page.tsx',
+    ],
+    'git-hosting': ['apps/server/src/services/git.ts'],
+    'machine-enrollment': ['apps/server/src/services/machine-enrollment.ts'],
+    'mail-connector': ['apps/server/src/services/connector-broker.ts'],
+    'merge-gate': [
+      'apps/server/src/services/task-ship.ts',
+      'scripts/ops/ship-cairn-task.mjs',
+      'scripts/ops/integrate-slice.mjs',
+    ],
+    'mobile-web': ['apps/web/src/App.tsx', 'apps/web/src/styles/shadcn.css'],
+    'needs-you': [
+      'apps/server/src/services/owner-state.ts',
+      'apps/server/src/services/todo-read.ts',
+    ],
+    'push-notifications': ['apps/server/src/services/push.ts', 'apps/server/src/routes-push.ts'],
+    'quota-wait': [
+      'apps/server/src/services/provider-state-machine.ts',
+      'apps/server/src/services/oar-worker-dispatch.ts',
+    ],
+    'research-loop': [
+      'apps/server/src/services/agent-turn-kernel.ts',
+      'apps/server/src/services/report-turn.ts',
+    ],
+    routing: [
+      'apps/server/src/services/routing-rules.ts',
+      'apps/web/src/resources/routing-settings-page.tsx',
+    ],
+    search: ['apps/server/src/services/memory.ts', 'packages/oar-runtime/src/mcp-tool-economy.ts'],
+    'selection-reply': [
+      'apps/web/src/chief/selection-reply.tsx',
+      'apps/web/src/chief/selection-reply-model.ts',
+    ],
+    'server-status': ['apps/server/src/app.ts'],
+    sidebar: ['apps/web/src/App.tsx'],
+    'steer-queue-stop': [
+      'apps/server/src/services/oar-worker-dispatch.ts',
+      'apps/server/src/routes-oar-streams.ts',
+    ],
+    'step-claim': [
+      'apps/server/src/services/oar-worker-dispatch.ts',
+      'apps/server/src/services/task-ship.ts',
+    ],
+    'tailnet-login': [
+      'apps/server/src/lib/cloudflare-access.ts',
+      'apps/server/src/lib/clerk-auth.ts',
+    ],
+    'token-usage': ['apps/server/src/services/oar-coordinator-supervisor.ts'],
+  };
+
+  const tauriTrayPath = path.join(cwd, 'apps/tauri/src-tauri/src/tray.rs');
+  const desktopItemsSet = new Set();
+  if (fs.existsSync(tauriTrayPath)) {
+    const traySrc = fs.readFileSync(tauriTrayPath, 'utf8');
+    for (const m of traySrc.matchAll(
+      /\b(?:MenuItem|Submenu|CheckMenuItem|IconMenuItem)::with_id\s*\([^,]+,\s*"([^"]+)"/g,
+    )) {
+      desktopItemsSet.add(m[1]);
+    }
+    for (const m of traySrc.matchAll(
+      /\b(?:MenuItemBuilder|SubmenuBuilder|CheckMenuItemBuilder|TrayIconBuilder)::with_id\s*\(\s*"([^"]+)"/g,
+    )) {
+      desktopItemsSet.add(m[1]);
+    }
+  }
+  const appShellRow = featureMap.get('app-shell');
+  if (appShellRow && desktopItemsSet.size > 0) {
+    appShellRow.desktopItems = desktopItemsSet;
+  }
+
+  for (const [fid, anchorFiles] of Object.entries(VERIFIED_FEATURE_CODE_ANCHORS)) {
+    const row = featureMap.get(fid);
+    if (!row) continue;
+    row.files = new Set(anchorFiles.filter((rel) => fs.existsSync(path.join(cwd, rel))));
+  }
+
   const features = [...featureMap.values()]
     .sort((a, b) => a.id.localeCompare(b.id))
     .map((row) => {
@@ -901,11 +992,15 @@ export function generateFeatureMap(cwd) {
       const vp = uniqueSorted([...row.checks.vp]);
       const unit = uniqueSorted([...row.checks.unit]);
       const covered = e2e.length + evals.length + journeys.length + vp.length + unit.length > 0;
+      const files = row.files ? uniqueSorted([...row.files]) : [];
+      const desktopItems = row.desktopItems ? uniqueSorted([...row.desktopItems]) : [];
       return {
         id: row.id,
         name: row.name,
         category: row.category,
         status: row.status,
+        ...(files.length > 0 ? { files } : {}),
+        ...(desktopItems.length > 0 ? { desktopItems } : {}),
         reach: uniqueSorted([...row.reach]),
         routes: {
           web: uniqueSorted([...row.routes.web]),
@@ -942,9 +1037,15 @@ export function generateFeatureMap(cwd) {
 
 export function writeFeatureMap(cwd, outRelPath = DEFAULT_FEATURE_MAP_REL_PATH) {
   const map = generateFeatureMap(cwd);
+  const serialized = `${JSON.stringify(map, null, 2)}\n`;
   const outPath = path.join(cwd, outRelPath);
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  fs.writeFileSync(outPath, `${JSON.stringify(map, null, 2)}\n`, 'utf8');
+  fs.writeFileSync(outPath, serialized, 'utf8');
+  if (outRelPath === DEFAULT_FEATURE_MAP_REL_PATH) {
+    const agentsMirror = path.join(cwd, '.agents/skills/verify-cairn/feature-map.json');
+    fs.mkdirSync(path.dirname(agentsMirror), { recursive: true });
+    fs.writeFileSync(agentsMirror, serialized, 'utf8');
+  }
   return { outPath, map };
 }
 
