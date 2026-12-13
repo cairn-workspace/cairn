@@ -141,7 +141,7 @@ export function runMutationGateCli(
   const { values } = parseArgs({
     args: argv,
     options: {
-      base: { type: 'string', default: 'integration/local' },
+      base: { type: 'string', default: 'origin/main' },
       'min-score': { type: 'string', default: '60' },
       calibrate: { type: 'string' },
       'dry-run': { type: 'boolean', default: false },

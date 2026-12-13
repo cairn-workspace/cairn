@@ -62,7 +62,7 @@ describe('s177-main-path-probe-daily', () => {
     assert.equal(buildProbeBranchName(new Date('2026-12-14T15:00:00Z')), 'probe/2026-12-14');
     assert.throws(() => assertSafeProbeBranch('main'), /never main/i);
     assert.throws(() => assertSafeProbeBranch('master'), /never main/i);
-    assert.throws(() => assertSafeProbeBranch('integration/local'), /never main/i);
+    assert.throws(() => assertSafeProbeBranch('release/prod'), /never main/i);
   });
 
   it('returns the exact test model fallback chain and active runners', () => {
