@@ -80,7 +80,8 @@ async function openRun(page: Page, width: number, scheme: 'light' | 'dark') {
   await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
   await page.emulateMedia({ colorScheme: scheme });
   await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), scheme);
-  const now = Date.now();
+  // Anchor to midday UTC so consecutive messages 6 minutes apart never straddle a local/UTC midnight day divider.
+  const now = Date.UTC(2026, 5, 15, 12, 30, 0);
   await mockLive(page, {
     threads: [THREAD],
     messages: [

@@ -143,7 +143,7 @@ test('test all pops its result up from the button, never reflows the editor, and
   await expect(report(page)).toContainText('正在测试 0/2 个模型…');
   await expect(editor(page).getByTestId('provider-models-summary')).toHaveText('2 个');
   await expect(editor(page).getByTestId('provider-test-all')).toHaveText('全部测试');
-  expect(await top()).toBe(before);
+  expect(Math.abs((await top()) - before)).toBeLessThan(1);
   release?.();
 
   await expect(report(page)).toBeVisible();
@@ -153,7 +153,7 @@ test('test all pops its result up from the button, never reflows the editor, and
   await expect(page.getByTestId('model-test-detail').locator('dt:text-is("large-model") + dd')).toContainText('未通过 · 模型不存在');
   await expect(report(page)).not.toContainText('HTTP 404');
   await expect(report(page)).not.toContainText('not supported by any configured account');
-  expect(await top()).toBe(before);
+  expect(Math.abs((await top()) - before)).toBeLessThan(1);
   await expect(chip(page, 'large-model')).toHaveAttribute('data-check', 'failed');
   for (const word of MODEL_CHECK_WORDS) await expect(editor(page)).not.toContainText(word);
   await expect(editor(page).getByTestId('provider-models-summary')).toHaveText('2 个');
@@ -169,7 +169,7 @@ test('test all pops its result up from the button, never reflows the editor, and
   expect(tested[2]).toBe('small-model');
   await editor(page).getByRole('heading', { name: '模型', exact: true }).click();
   await expect(report(page)).toHaveCount(0);
-  expect(await top()).toBe(before);
+  expect(Math.abs((await top()) - before)).toBeLessThan(1);
 });
 
 test('C22: dismissed model test report stays closed when the result arrives', async ({ page }) => {

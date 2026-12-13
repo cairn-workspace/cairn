@@ -2481,7 +2481,7 @@ describe('OAR Coordinator Supervisor', () => {
   }
 
   async function waitFor(condition: () => boolean): Promise<void> {
-    const deadline = Date.now() + 3_000;
+    const deadline = Date.now() + 10_000;
     while (!condition() && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }

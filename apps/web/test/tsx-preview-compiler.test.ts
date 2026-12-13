@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compileTsxToPreviewHtml, stripTypeScriptSyntax } from './tsx-preview-compiler.js';
+import { compileTsxToPreviewHtml, stripTypeScriptSyntax } from '../src/oar/tsx-preview-compiler.js';
 
 describe('tsx-preview-compiler (Gate 4 parent-worker TSX compilation)', () => {
   it('strips TypeScript interfaces, type aliases, parameter annotations, and assertions', () => {

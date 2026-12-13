@@ -13,7 +13,17 @@ interface Shape {
   r: number;
 }
 
-function shape(locator: Locator, pseudo?: '::before'): Promise<Shape> {
+async function settleAnimations(locator: Locator): Promise<void> {
+  await locator.page().evaluate(async () => {
+    const running = document
+      .getAnimations()
+      .filter((a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Number.POSITIVE_INFINITY);
+    await Promise.all(running.map((a) => a.finished.catch(() => {})));
+  });
+}
+
+async function shape(locator: Locator, pseudo?: '::before'): Promise<Shape> {
+  await settleAnimations(locator);
   return locator.evaluate((el, which) => {
     const cs = getComputedStyle(el, which ?? null);
     const box = el.getBoundingClientRect();
@@ -212,6 +222,7 @@ test.describe('on a touch screen at 390', () => {
    *  tap (A8). */
   async function expectInsetTrack(track: Locator, inHeader = true) {
     await expect(track).toBeVisible();
+    await settleAnimations(track);
     const look = await track.evaluate((el) => {
       // The row is the nearest ancestor taller than the track (a Tabs root is display: contents, a wrapper may hug it).
       const box = el.getBoundingClientRect();

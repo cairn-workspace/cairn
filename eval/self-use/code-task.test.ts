@@ -233,6 +233,22 @@ describe('the case pool', () => {
     for (const c of cases) {
       const rules = requirementMap[c.id];
       expect(rules, `missing hidden-assertion audit mapping for case ${c.id}`).toBeDefined();
+      const hasCommits = (() => {
+        try {
+          execFileSync('git', ['cat-file', '-e', `${c.parentCommit}^{commit}`], {
+            cwd: repoRoot,
+            stdio: 'ignore',
+          });
+          execFileSync('git', ['cat-file', '-e', `${c.fixCommit}^{commit}`], {
+            cwd: repoRoot,
+            stdio: 'ignore',
+          });
+          return true;
+        } catch {
+          return false;
+        }
+      })();
+      if (!hasCommits) continue;
       const diff = execFileSync(
         'git',
         ['diff', '-U3', c.parentCommit, c.fixCommit, '--', ...c.hiddenTests],

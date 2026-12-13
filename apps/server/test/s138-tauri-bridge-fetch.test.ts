@@ -156,21 +156,15 @@ describe('s138 Tauri bridge.js paired device token persistence and automatic ses
         getServer: () => srv,
       });
 
-      const grantRes = await srv.app.request('/api/remote/pairing', {
-        method: 'POST',
-        headers: { authorization: `Bearer ${authToken}` },
-      });
-      const { code } = (await grantRes.json()) as { code: string };
-
-      const pairRes = await win.fetch('/api/remote/pair', {
+      const signInRes = await win.fetch('/api/auth/password', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
           [BROWSER_AUTH_HEADER]: '1',
         },
-        body: JSON.stringify({ code, name: 'Cairn Tauri Mac', environmentId }),
+        body: JSON.stringify({ password: 'owner-secret-password' }),
       });
-      expect(pairRes.status).toBe(201);
+      expect(signInRes.status).toBe(204);
       expect(persistedDeviceTokens.get(origin)?.startsWith('cairn_dev_')).toBe(true);
 
       // 3 server restarts

@@ -152,7 +152,7 @@ describe('OAR worker dispatch', () => {
           runEpoch: 1,
           clientMessageId: 'client-1',
           secretNames: [],
-          commitIdentity: { name: 'xmon', email: 'cairn@localhost' },
+          commitIdentity: { name: s.user.displayName, email: 'cairn@localhost' },
         },
       ]);
       const row = s.db
@@ -531,7 +531,7 @@ describe('OAR worker dispatch', () => {
           runEpoch: 1,
           clientMessageId: 'request-auto-1',
           secretNames: [],
-          commitIdentity: { name: 'xmon', email: 'cairn@localhost' },
+          commitIdentity: { name: s.user.displayName, email: 'cairn@localhost' },
         },
       ]);
     } finally {

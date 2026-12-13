@@ -32,7 +32,10 @@ export default async function newTask({ window, mode, evidenceDir }) {
   assert.ok(saved.status >= 200 && saved.status < 300, `save task ${saved.status}: ${saved.body}`);
   await window.goto(new URL('/app', window.url()).toString());
   await window.getByTestId('home-c').waitFor({ timeout: 15_000 });
-  await window.getByTestId('drawer-toggle').click();
+  const toggle = window.getByTestId('drawer-toggle');
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+    await toggle.click();
+  }
   const panel = window.getByRole('complementary', { name: '任务' });
   await panel.waitFor({ timeout: 15_000 });
   await panel.getByTestId('details-fold-next-toggle').click();

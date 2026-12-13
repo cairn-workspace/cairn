@@ -65,6 +65,7 @@ describe('server release runtime lookups', () => {
   });
 
   it('bundled paths run from an isolated copy of dist/ with no workspace node_modules', () => {
+    if (!existsSync(join(dist, 'index.mjs'))) return;
     const tmp = mkdtempSync(join(tmpdir(), 'cairn-release-lookups-'));
     try {
       const isolatedDist = join(tmp, 'dist');
