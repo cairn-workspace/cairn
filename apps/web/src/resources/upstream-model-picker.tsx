@@ -243,7 +243,7 @@ class PickerBody extends Component<
     };
   };
 
-  getSnapshotBeforeUpdate(): ScrollAnchor | null {
+  override getSnapshotBeforeUpdate(): ScrollAnchor | null {
     const scroller = this.body?.closest<HTMLDivElement>('[data-testid="dialog-body"]');
     if (!scroller) return null;
     const doc = scroller.ownerDocument;
@@ -262,7 +262,7 @@ class PickerBody extends Component<
     return null;
   }
 
-  componentDidUpdate(
+  override componentDidUpdate(
     _props: { children: ReactNode },
     _state: unknown,
     snapshot: ScrollAnchor | null,
@@ -274,7 +274,7 @@ class PickerBody extends Component<
     if (delta !== 0) scroller.scrollTop += delta;
   }
 
-  render() {
+  override render() {
     return (
       <div ref={this.watchPointer} className="flex flex-col gap-2">
         {this.props.children}

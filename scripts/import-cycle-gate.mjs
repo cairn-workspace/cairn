@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cruise as cruiseDependencyGraph } from 'dependency-cruiser';
+import extractDepcruiseOptions from 'dependency-cruiser/config-utl/extract-depcruise-options';
 
 export const MIN_MODULES = 3000;
 
@@ -119,86 +120,54 @@ function resolveDefaultConfig(rootDir) {
   return path.join(REPO_ROOT, '.dependency-cruiser.cjs');
 }
 
-function findLocalDepcruiseBin() {
-  const binName = process.platform === 'win32' ? 'dependency-cruiser.cmd' : 'dependency-cruiser';
-  let cursor = REPO_ROOT;
-  while (true) {
-    const candidate = path.join(cursor, 'node_modules', '.bin', binName);
-    if (existsSync(candidate)) {
-      return candidate;
+const EXPECTED_UNRESOLVED_EXTERNALS = {
+  'packages/oar-probes/src/backend-probe.mjs': new Set(['@cpajs/cpa/server']),
+  'packages/oar-probes/src/ui-browser.jsx': new Set(['ghostty-web']),
+  'scripts/ops/restore-drill-sql.mts': new Set(['better-sqlite3']),
+};
+
+export function unresolvedResolutionBlindSpots(report) {
+  const blindSpots = [];
+  for (const module of report.modules ?? []) {
+    const source = toPosixPath(module.source ?? '');
+    for (const dependency of module.dependencies ?? []) {
+      if (!dependency.couldNotResolve) continue;
+      const specifier = dependency.module ?? dependency.resolved ?? '';
+      if (EXPECTED_UNRESOLVED_EXTERNALS[source]?.has(specifier)) continue;
+      blindSpots.push(`${source} -> ${specifier}`);
     }
-    const parent = path.dirname(cursor);
-    if (parent === cursor) {
-      return null;
-    }
-    cursor = parent;
   }
+  return [...new Set(blindSpots)].sort();
 }
 
-export function cruise({ root = REPO_ROOT, configPath, targets } = {}) {
+function parseCruiseOutput(output) {
+  const parsed = typeof output === 'string' ? JSON.parse(output) : output;
+  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.modules)) {
+    throw new Error('[import-cycle-gate] dependency-cruiser returned no module report');
+  }
+  return parsed;
+}
+
+export async function cruise({ root = REPO_ROOT, configPath, targets } = {}) {
   const resolvedRoot = path.resolve(root);
   const resolvedConfig = configPath ? path.resolve(configPath) : resolveDefaultConfig(resolvedRoot);
   const resolvedTargets = resolveTargets(resolvedRoot, targets);
-  const localBin = findLocalDepcruiseBin();
-  const binDir = path.join(REPO_ROOT, 'node_modules', '.bin');
-
-  const result = localBin
-    ? spawnSync(
-        localBin,
-        ['--config', resolvedConfig, '--output-type', 'json', ...resolvedTargets],
-        {
-          cwd: resolvedRoot,
-          encoding: 'utf8',
-          maxBuffer: 64 * 1024 * 1024,
-          env: {
-            ...process.env,
-            NODE_PATH: [path.join(REPO_ROOT, 'node_modules'), process.env.NODE_PATH ?? '']
-              .filter(Boolean)
-              .join(path.delimiter),
-          },
-        },
-      )
-    : spawnSync(
-        'pnpm',
-        [
-          'exec',
-          'dependency-cruiser',
-          '--config',
-          resolvedConfig,
-          '--output-type',
-          'json',
-          ...resolvedTargets,
-        ],
-        {
-          cwd: resolvedRoot,
-          encoding: 'utf8',
-          maxBuffer: 64 * 1024 * 1024,
-          env: {
-            ...process.env,
-            PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ''}`,
-          },
-        },
-      );
-
-  if (result.error) {
-    throw result.error;
-  }
-
-  const trimmedStdout = (result.stdout ?? '').trim();
-  if (trimmedStdout.startsWith('{')) {
-    try {
-      const parsed = JSON.parse(trimmedStdout);
-      if (parsed && typeof parsed === 'object' && Array.isArray(parsed.modules)) {
-        return parsed;
-      }
-    } catch {
-      // Fall through to error below.
-    }
-  }
-
-  throw new Error(
-    `[import-cycle-gate] dependency-cruiser failed (exit ${result.status ?? 'unknown'}): ${(result.stderr || result.stdout || '').trim()}`,
+  const cruiseOptions = await extractDepcruiseOptions(resolvedConfig);
+  const result = await cruiseDependencyGraph(
+    resolvedTargets,
+    {
+      ...cruiseOptions,
+      baseDir: resolvedRoot,
+      outputType: 'json',
+    },
+    {
+      alias: {
+        '@': path.resolve(resolvedRoot, 'apps/web/src'),
+        cn$: path.resolve(resolvedRoot, 'apps/web/src/lib/cn.ts'),
+      },
+    },
   );
+  return parseCruiseOutput(result.output);
 }
 
 function parseCliArgs(argv) {
@@ -281,9 +250,9 @@ function readBaseline(baselinePath) {
   return Array.isArray(parsed?.violations) ? parsed.violations : [];
 }
 
-function main() {
+async function main() {
   const cli = parseCliArgs(process.argv.slice(2));
-  const report = cruise({
+  const report = await cruise({
     root: cli.root,
     configPath: cli.configPath,
     targets: cli.targets,
@@ -296,6 +265,17 @@ function main() {
     process.exit(scope.code);
   }
   console.log(scope.message);
+
+  const resolutionBlindSpots = unresolvedResolutionBlindSpots(report);
+  if (resolutionBlindSpots.length > 0) {
+    console.error(
+      `[import-cycle-gate] ${resolutionBlindSpots.length} unresolved dependenc${resolutionBlindSpots.length === 1 ? 'y' : 'ies'} outside the explicit external allowlist:`,
+    );
+    for (const blindSpot of resolutionBlindSpots) {
+      console.error(`  + ${blindSpot}`);
+    }
+    process.exit(2);
+  }
 
   const { circularKeys: current, nonCircularErrors } = partitionViolations(
     report.summary?.violations ?? [],
@@ -363,5 +343,8 @@ function isExecutedDirectly(metaUrl) {
 }
 
 if (isExecutedDirectly(import.meta.url)) {
-  main();
+  main().catch((error) => {
+    console.error(error);
+    process.exitCode = 2;
+  });
 }

@@ -199,4 +199,5 @@ export function applyTeamStreamEvent(
       break;
     }
   }
+  return undefined;
 }

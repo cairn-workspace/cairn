@@ -784,6 +784,7 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
           deliver,
           { onFailed: sendFailed },
         );
+        return undefined;
       }
     : DEMO_MODE
       ? () => {

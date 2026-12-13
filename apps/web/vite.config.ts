@@ -102,6 +102,7 @@ export default defineConfig(({ mode }) => ({
           if (id.includes('/node_modules/acorn') || id.includes('/node_modules/acorn-jsx/')) {
             return 'genui-parser';
           }
+          return undefined;
         },
       },
       ...(mode === 'fixture' ? { input: { main: 'index.html', design: 'design.html' } } : {}),

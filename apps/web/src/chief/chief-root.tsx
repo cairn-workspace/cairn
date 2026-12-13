@@ -92,6 +92,7 @@ function useDesktopPageKeys(): void {
   useKeyCommand('history.back', () => {
     if (((window.history.state as { idx?: number } | null)?.idx ?? 0) === 0) return false;
     void navigate(-1);
+    return undefined;
   });
   useKeyCommand('history.forward', () => {
     void navigate(1);

@@ -119,6 +119,7 @@ export function createLocalApiApp(
       { component: 'local-api', method: c.req.method, path: c.req.path, status: c.res.status },
       'local-api request',
     );
+    return undefined;
   });
 
   app.use(

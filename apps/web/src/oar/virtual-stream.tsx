@@ -172,6 +172,7 @@ export function VirtualStream({
       };
     }
     viewport.scrollTop = viewport.scrollHeight;
+    return undefined;
   }, [focusIndex, setReaderLeft, virtualizer]);
   useEffect(() => {
     const viewport = scrollViewportOf(listRef.current);

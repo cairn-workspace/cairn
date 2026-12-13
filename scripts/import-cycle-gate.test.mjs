@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -13,6 +22,7 @@ import {
 } from './import-cycle-gate.mjs';
 
 const GATE_SCRIPT = path.resolve(import.meta.dirname, 'import-cycle-gate.mjs');
+const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 
 const BASE_DEPCRUISE_CONFIG = `module.exports = {
   forbidden: [{ name: 'no-circular', severity: 'error', from: {}, to: { circular: true } }],
@@ -23,6 +33,8 @@ const BASE_DEPCRUISE_CONFIG = `module.exports = {
     parser: 'swc',
     enhancedResolveOptions: {
       extensions: ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.json'],
+      exportsFields: ['exports'],
+      conditionNames: ['import', 'require', 'node', 'default'],
     },
   },
 };
@@ -172,6 +184,98 @@ test('subprocess detects new cycles (exit 1), updates baseline, and passes when 
   const passRun = runGateCli(['--root', tmpDir, '--baseline', tmpBaseline, '--min-modules', '2']);
   assert.equal(passRun.status, 0, `Expected exit 0, stderr=${passRun.stderr}`);
   assert.match(passRun.stdout, /\[import-cycle-gate\] ok: no new import cycles/);
+});
+
+test('subprocess resolves package exports well enough to detect a workspace cycle', (t) => {
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'cairn-workspace-cycle-'));
+  t.after(() => rmSync(tmpDir, { recursive: true, force: true }));
+
+  mkdirSync(path.join(tmpDir, 'apps/daemon/src'), { recursive: true });
+  mkdirSync(path.join(tmpDir, 'packages/shared/src'), { recursive: true });
+  mkdirSync(path.join(tmpDir, 'node_modules/@cairn'), { recursive: true });
+  symlinkSync(
+    '../../packages/shared',
+    path.join(tmpDir, 'node_modules/@cairn/shared'),
+    process.platform === 'win32' ? 'junction' : 'dir',
+  );
+  writeFileSync(
+    path.join(tmpDir, 'packages/shared/package.json'),
+    JSON.stringify(
+      {
+        name: '@cairn/shared',
+        type: 'module',
+        exports: { '.': './src/index.ts' },
+      },
+      null,
+      2,
+    ),
+    'utf8',
+  );
+  writeFileSync(
+    path.join(tmpDir, 'apps/daemon/src/feature.mjs'),
+    "import { sharedValue } from '@cairn/shared';\nexport const featureValue = sharedValue;\n",
+    'utf8',
+  );
+  writeFileSync(
+    path.join(tmpDir, 'packages/shared/src/index.ts'),
+    "import { featureValue } from '../../../apps/daemon/src/feature.mjs';\nexport const sharedValue = featureValue;\n",
+    'utf8',
+  );
+
+  const tmpBaseline = path.join(tmpDir, 'baseline.json');
+  writeFileSync(tmpBaseline, JSON.stringify({ violations: [] }, null, 2), 'utf8');
+  const run = runGateCli(['--root', tmpDir, '--baseline', tmpBaseline, '--min-modules', '2']);
+  assert.equal(run.status, 1, `stdout=${run.stdout}\nstderr=${run.stderr}`);
+  assert.match(run.stderr, /new import cycle\(s\) introduced/);
+  assert.match(run.stderr, /apps\/daemon\/src\/feature\.mjs/);
+});
+
+test('subprocess resolves the production web alias well enough to detect an alias cycle', (t) => {
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'cairn-alias-cycle-'));
+  t.after(() => rmSync(tmpDir, { recursive: true, force: true }));
+
+  copyFileSync(
+    path.join(REPO_ROOT, '.dependency-cruiser.cjs'),
+    path.join(tmpDir, '.dependency-cruiser.cjs'),
+  );
+  mkdirSync(path.join(tmpDir, 'apps/web/src/lib'), { recursive: true });
+  writeFileSync(
+    path.join(tmpDir, 'apps/web/src/feature.mjs'),
+    "import { utilValue } from '@/lib/util.mjs';\nexport const featureValue = utilValue;\n",
+    'utf8',
+  );
+  writeFileSync(
+    path.join(tmpDir, 'apps/web/src/lib/util.mjs'),
+    "import { featureValue } from '../feature.mjs';\nexport const utilValue = featureValue;\n",
+    'utf8',
+  );
+
+  const tmpBaseline = path.join(tmpDir, 'baseline.json');
+  writeFileSync(tmpBaseline, JSON.stringify({ violations: [] }, null, 2), 'utf8');
+  const run = runGateCli(['--root', tmpDir, '--baseline', tmpBaseline, '--min-modules', '2']);
+  assert.equal(run.status, 1, `stdout=${run.stdout}\nstderr=${run.stderr}`);
+  assert.match(run.stderr, /new import cycle\(s\) introduced/);
+  assert.match(run.stderr, /apps\/web\/src\/feature\.mjs/);
+});
+
+test('subprocess fails closed when a local dependency cannot be resolved', (t) => {
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'cairn-unresolved-cycle-'));
+  t.after(() => rmSync(tmpDir, { recursive: true, force: true }));
+
+  mkdirSync(path.join(tmpDir, 'apps'), { recursive: true });
+  writeFileSync(
+    path.join(tmpDir, 'apps/feature.mjs'),
+    "import { missingValue } from './missing.mjs';\nexport const featureValue = missingValue;\n",
+    'utf8',
+  );
+
+  const tmpBaseline = path.join(tmpDir, 'baseline.json');
+  writeFileSync(tmpBaseline, JSON.stringify({ violations: [] }, null, 2), 'utf8');
+  const run = runGateCli(['--root', tmpDir, '--baseline', tmpBaseline, '--min-modules', '1']);
+  assert.equal(run.status, 2, `stdout=${run.stdout}\nstderr=${run.stderr}`);
+  assert.match(run.stderr, /unresolved dependenc/);
+  assert.match(run.stderr, /apps\/feature\.mjs/);
+  assert.match(run.stderr, /\.\/missing\.mjs/);
 });
 
 test('subprocess fails immediately on non-circular error rules without hiding them in baseline', (t) => {

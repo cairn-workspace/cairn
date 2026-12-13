@@ -23,6 +23,7 @@ export function useArtifactEscape(enabled: boolean, onEscape: () => void): void 
     (event) => {
       if (fromToast(event)) return false;
       onEscape();
+      return undefined;
     },
     enabled,
   );
@@ -98,6 +99,7 @@ export function ArtifactBody({
     (event) => {
       if (fromToast(event)) return false;
       closePanel();
+      return undefined;
     },
     active,
   );

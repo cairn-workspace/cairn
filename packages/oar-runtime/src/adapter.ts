@@ -678,6 +678,7 @@ async function reportStatusWithRetry(
       backoff = Math.min(Math.max(backoff * 2, 1), retryMaxMs);
     }
   }
+  return undefined;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

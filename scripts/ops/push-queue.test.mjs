@@ -248,6 +248,7 @@ test('preflight and push-queue stamp unowned commits with the same machine lane'
       ['scripts/lessons-freeze-gate.mjs', ''],
       ['scripts/import-cycle-gate.mjs', ''],
       ['scripts/type-escape-ratchet.mjs', ''],
+      ['scripts/comment-source-gate.mjs', ''],
       ['scripts/file-lines-ratchet.mjs', ''],
     ]) {
       mkdirSync(dirname(join(work, file)), { recursive: true });

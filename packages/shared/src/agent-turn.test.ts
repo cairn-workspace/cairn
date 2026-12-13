@@ -88,6 +88,7 @@ describe('startTurnHeartbeat', () => {
         if (calls === 2) {
           return Promise.reject(new Error('lost claim'));
         }
+        return undefined;
       },
       onError: (err) => errors.push(err),
     });

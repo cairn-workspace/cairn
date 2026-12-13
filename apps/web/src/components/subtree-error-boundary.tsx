@@ -146,7 +146,7 @@ function BoundaryFallback({
 }
 
 export class SubtreeErrorBoundary extends Component<BoundaryProps, BoundaryState> {
-  state: BoundaryState = { failed: false, networkError: false, resetKey: 0 };
+  override state: BoundaryState = { failed: false, networkError: false, resetKey: 0 };
 
   static getDerivedStateFromError(error: unknown): Pick<BoundaryState, 'failed' | 'networkError'> {
     return { failed: true, networkError: isNetworkLoadError(error) };
@@ -171,7 +171,7 @@ export class SubtreeErrorBoundary extends Component<BoundaryProps, BoundaryState
     }));
   };
 
-  render() {
+  override render() {
     if (!this.state.failed)
       return <Fragment key={this.state.resetKey}>{this.props.children}</Fragment>;
     const fallback = (

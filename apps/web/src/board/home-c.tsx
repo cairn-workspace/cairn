@@ -565,6 +565,7 @@ export function HomeC({
         cancelAnimationFrame(frame2);
       };
     }
+    return undefined;
   }, [sidePanelVisible]);
   useEffect(() => {
     if (!sidePanelVisible || preSplitScrollRef.current === null) return;

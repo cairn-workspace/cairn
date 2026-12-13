@@ -3,14 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-
-// Ensure @swc/core does not fail with ERR_SWC_NATIVE_CACHE when ~/.cache or TMPDIR
-// has a group-writable ancestor without the sticky bit.
-if (!process.env.SWC_NATIVE_BINDING_CACHE && process.platform !== 'win32' && existsSync('/tmp')) {
-  const uid = typeof process.getuid === 'function' ? process.getuid() : 'user';
-  process.env.SWC_NATIVE_BINDING_CACHE = `/tmp/cairn-swc-cache-${uid}`;
-}
-const { parseSync } = await import('@swc/core');
+import { parseSync } from 'oxc-parser';
 
 const DEFAULT_ROOT = resolve(import.meta.dirname, '..');
 const DEFAULT_BASELINE_REL = 'scripts/type-escape-baseline.json';
@@ -21,60 +14,12 @@ const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx',
 const EXCLUDED_DIRS = new Set(['node_modules', 'dist', 'build', '.claude']);
 const ESCAPE_KEYS = ['asUnknownAs', 'asAny', 'biomeIgnore'];
 
-// A biome-ignore is a comment, so the text is the escape. The two casts are code: a file whose text mentions them is
-// parsed, and only `as` expressions count, never the same words in a comment, string, JSX text or test title.
-const BIOME_IGNORE = /\bbiome-ignore\b/g;
-const MENTIONS_CAST = /\bas\s+(?:any|unknown\s+as)\b/;
-
-// `as` is TypeScript syntax, so in a JavaScript file the words can only be prose.
-const TS_SYNTAX = { '.ts': false, '.mts': false, '.cts': false, '.tsx': true };
-
-const isKeywordType = (node, kind) => node?.type === 'TsKeywordType' && node.kind === kind;
-
-function unwrapParens(node) {
-  let inner = node;
-  while (inner?.type === 'ParenthesisExpression') inner = inner.expression;
-  return inner;
-}
-
-function countCasts(relPath, text) {
-  const counts = { asUnknownAs: 0, asAny: 0 };
-  const tsx = TS_SYNTAX[extname(relPath)];
-  if (tsx === undefined || !MENTIONS_CAST.test(text)) return counts;
-  const visit = (node) => {
-    if (Array.isArray(node)) {
-      for (const child of node) visit(child);
-      return;
-    }
-    if (node === null || typeof node !== 'object') return;
-    if (node.type === 'TsAsExpression') {
-      if (isKeywordType(node.typeAnnotation, 'any')) counts.asAny += 1;
-      const inner = unwrapParens(node.expression);
-      if (inner?.type === 'TsAsExpression' && isKeywordType(inner.typeAnnotation, 'unknown')) {
-        counts.asUnknownAs += 1;
-      }
-    }
-    for (const key in node) {
-      if (key !== 'span') visit(node[key]);
-    }
-  };
-  visit(parseSync(text, { syntax: 'typescript', tsx }));
-  return counts;
-}
-
-function countEscapes(relPath, text) {
-  return { ...countCasts(relPath, text), biomeIgnore: countMatches(text, BIOME_IGNORE) };
-}
-
 function isExcludedPath(relPath) {
   const segments = relPath.split('/');
   for (const segment of segments) {
     if (EXCLUDED_DIRS.has(segment)) {
       return true;
     }
-  }
-  if (relPath.startsWith('scripts/type-escape-ratchet') && relPath.endsWith('.mjs')) {
-    return true;
   }
   return false;
 }
@@ -102,9 +47,67 @@ function listTrackedFiles(rootDir) {
     .map((entry) => entry.replaceAll('\\', '/'));
 }
 
-function countMatches(text, pattern) {
-  const matches = text.match(pattern);
-  return matches ? matches.length : 0;
+function unwrapParenthesizedType(node) {
+  let current = node;
+  while (current?.type === 'TSParenthesizedType') {
+    current = current.typeAnnotation;
+  }
+  return current;
+}
+
+function unwrapParenthesizedExpression(node) {
+  let current = node;
+  while (current?.type === 'ParenthesizedExpression') {
+    current = current.expression;
+  }
+  return current;
+}
+
+function visitAstNodes(root, visit) {
+  const stack = [root];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (!node || typeof node !== 'object') continue;
+    if (Array.isArray(node)) {
+      for (const child of node) stack.push(child);
+      continue;
+    }
+    if (typeof node.type === 'string') visit(node);
+    for (const value of Object.values(node)) {
+      if (value && typeof value === 'object') stack.push(value);
+    }
+  }
+}
+
+export function countTypeEscapes(text, filename = 'source.ts') {
+  const result = parseSync(filename, text, { sourceType: 'unambiguous' });
+  if (result.errors.length > 0) {
+    const details = result.errors
+      .slice(0, 3)
+      .map((parseError) => parseError.message ?? String(parseError))
+      .join('; ');
+    throw new Error(`could not parse ${filename}: ${details}`);
+  }
+
+  const counts = { asUnknownAs: 0, asAny: 0, biomeIgnore: 0 };
+  visitAstNodes(result.program, (node) => {
+    if (node.type !== 'TSAsExpression' && node.type !== 'TSTypeAssertion') return;
+    if (unwrapParenthesizedType(node.typeAnnotation)?.type === 'TSAnyKeyword') {
+      counts.asAny += 1;
+    }
+    const expression = unwrapParenthesizedExpression(node.expression);
+    if (
+      (expression?.type === 'TSAsExpression' || expression?.type === 'TSTypeAssertion') &&
+      unwrapParenthesizedType(expression.typeAnnotation)?.type === 'TSUnknownKeyword'
+    ) {
+      counts.asUnknownAs += 1;
+    }
+  });
+  for (const comment of result.comments) {
+    const matches = comment.value.match(/\bbiome-ignore\b/g);
+    counts.biomeIgnore += matches ? matches.length : 0;
+  }
+  return counts;
 }
 
 export function parseArgs(argv) {
@@ -172,7 +175,8 @@ export function runTypeEscapeRatchet({
   };
 
   for (const relPath of sourceFiles) {
-    const counts = countEscapes(relPath, readFileSync(resolve(rootDir, relPath), 'utf8'));
+    const content = readFileSync(resolve(rootDir, relPath), 'utf8');
+    const counts = countTypeEscapes(content, relPath);
     for (const key of ESCAPE_KEYS) {
       const count = counts[key];
       if (count > 0) {

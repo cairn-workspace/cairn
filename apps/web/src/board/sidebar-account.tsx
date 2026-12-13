@@ -177,6 +177,7 @@ export function SidebarAccount({
         },
         () => setHostStatus(null),
       );
+      return undefined;
     },
     hostBridge !== null,
   );

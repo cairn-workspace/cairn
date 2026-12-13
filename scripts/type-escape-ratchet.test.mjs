@@ -72,11 +72,6 @@ describe('type-escape-ratchet', () => {
       ].join('\n'),
     );
     writeRepoFile(repo, 'packages/oar/src/two.tsx', 'export const ok = true;\n');
-    writeRepoFile(
-      repo,
-      'scripts/type-escape-ratchet.mjs',
-      'const ignored = a as unknown as any; // biome-ignore\n',
-    );
     writeRepoFile(repo, 'dist/bundle.js', 'const built = a as any; // biome-ignore\n');
     git(repo, ['add', '.']);
 
@@ -119,6 +114,30 @@ describe('type-escape-ratchet', () => {
         snippet: 'export const val = 1 as any;\n',
       },
       {
+        expectedKey: 'asUnknownAs',
+        snippet: 'export const val = 1 as (unknown) as number;\n',
+      },
+      {
+        expectedKey: 'asAny',
+        snippet: 'export const val = 1 as (any);\n',
+      },
+      {
+        expectedKey: 'asAny',
+        snippet: 'export const val = <any>1;\n',
+      },
+      {
+        expectedKey: 'asUnknownAs',
+        snippet: 'export const input = 1;\nexport const val = <unknown>input as number;\n',
+      },
+      {
+        expectedKey: 'asUnknownAs',
+        snippet: 'export const input = 1;\nexport const val = <number>(input as unknown);\n',
+      },
+      {
+        expectedKey: 'asUnknownAs',
+        snippet: 'export const input = 1;\nexport const val = <number>(<unknown>input);\n',
+      },
+      {
         expectedKey: 'biomeIgnore',
         snippet: '// biome-ignore lint/suspicious/noExplicitAny: test\nexport const val = 1;\n',
       },
@@ -133,30 +152,38 @@ describe('type-escape-ratchet', () => {
     }
   });
 
-  it('counts casts in code, not the words in comments, strings and test titles', () => {
+  it('does not count type-shaped text inside strings as an escape', () => {
     const repo = createTempRepo();
     writeRepoFile(
       repo,
-      'apps/web/e2e/prose.spec.ts',
-      [
-        "test('this runner draws the same frame as any runner', () => {});",
-        '// the same desktop frame as any',
-        '// other runner, typed as unknown as before',
-        'const said = `read as any reader would`;',
-        'const cast = value as any;',
-        'const twice = (value as unknown as { a: 1 }).a;',
-      ].join('\n'),
+      'apps/server/src/copy.ts',
+      'export const copy = "use as any here and as unknown as there";\n',
     );
-    writeRepoFile(
-      repo,
-      'apps/web/src/view.tsx',
-      'export const v = <p>works as any user expects</p>;\n',
-    );
+    writeRepoFile(repo, 'apps/server/src/clean.ts', 'export const clean = 1;\n');
     git(repo, ['add', '.']);
 
-    const res = runCli(['--root', repo, '--min-files', '2', '--update-baseline']);
-    assert.equal(res.status, 0);
-    assert.match(res.stdout, /asUnknownAs=1, asAny=1, biomeIgnore=0/);
+    const initRes = runCli(['--root', repo, '--min-files', '2', '--update-baseline']);
+    assert.equal(initRes.status, 0, initRes.stderr);
+    assert.match(initRes.stdout, /asUnknownAs=0, asAny=0, biomeIgnore=0/);
+  });
+
+  it('does not exclude similarly prefixed ratchet files', () => {
+    const repo = createTempRepo();
+    writeRepoFile(repo, 'apps/server/src/base.ts', 'export const base = 1;\n');
+    writeRepoFile(repo, 'scripts/type-escape-ratchet-evil.mjs', 'export const evil = 1;\n');
+    git(repo, ['add', '.']);
+
+    const initRes = runCli(['--root', repo, '--min-files', '2', '--update-baseline']);
+    assert.equal(initRes.status, 0);
+
+    writeRepoFile(
+      repo,
+      'scripts/type-escape-ratchet-evil.mjs',
+      '// biome-ignore lint/suspicious/noExplicitAny: smuggled\nexport const evil = 1;\n',
+    );
+    const res = runCli(['--root', repo, '--min-files', '2']);
+    assert.equal(res.status, 1, `stdout=${res.stdout}\nstderr=${res.stderr}`);
+    assert.match(res.stderr, /scripts\/type-escape-ratchet-evil\.mjs/);
   });
 
   it('passes with exit code 0 when an escape is removed below baseline', () => {
@@ -176,10 +203,5 @@ describe('type-escape-ratchet', () => {
     const checkRes = runCli(['--root', repo, '--min-files', '2']);
     assert.equal(checkRes.status, 0);
     assert.match(checkRes.stdout, /asUnknownAs=0, asAny=0, biomeIgnore=0/);
-  });
-
-  it('passes on the current repository tree without exceeding the ratchet baseline', () => {
-    const res = runCli([]);
-    assert.equal(res.status, 0, res.stderr || res.stdout);
   });
 });

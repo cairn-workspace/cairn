@@ -154,6 +154,7 @@ function useReturnFocus(open: boolean, returnFocusTo: HTMLElement | undefined) {
   const restore = useCallback(() => {
     if (returnFocusTo !== undefined) return returnFocusTo.isConnected ? returnFocusTo : false;
     origin.current?.focus({ preventScroll: true });
+    return undefined;
   }, [returnFocusTo]);
   return { shellId, restore };
 }

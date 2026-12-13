@@ -52,6 +52,7 @@ export function useTypeToFocus(
     } else {
       setPlainSelection(field, readPlainValue(field).length);
     }
+    return undefined;
   });
 }
 
