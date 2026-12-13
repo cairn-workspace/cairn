@@ -26,7 +26,10 @@ import {
   type CredentialFreeMcpServerSpec,
   type HostToolDefinition,
   type HostToolsBridge,
+  type HttpHostToolsBridge,
   startHostToolsBridge,
+  startHttpHostToolsBridge,
+  supportsHttpMcpHostTools,
 } from './mcp.js';
 import {
   isTerminalOarAppendError,
@@ -48,9 +51,11 @@ import {
   dshRuntime,
   factoryRuntime,
   grokRuntime,
+  type InputImage,
   type InstallationSnapshot,
   kimiRuntime,
   opencodeRuntime,
+  type PromptOptions,
   qoderRuntime,
   qwenRuntime,
   type RawEvent,
@@ -80,6 +85,7 @@ export const CAIRN_WORKER_DELIVERY_INSTRUCTIONS = [
 export interface OarWorkerInput {
   readonly text: string;
   readonly clientMessageId?: string;
+  readonly images?: readonly InputImage[];
 }
 
 /** Structural input queue supplied by the host; the core never depends on daemon transport code. */
@@ -166,6 +172,7 @@ export type OarSessionTerminal = {
 
 export interface OarRuntimeSession {
   readonly id: string;
+  readonly capabilities?: { readonly images?: boolean };
   rawEvents(observer: (record: RawEvent) => void, cursor?: Cursor): () => void;
   /**
    * A runtime that is not an OAR record stream (the generic ACP adapter) emits stream parts and its
@@ -174,7 +181,7 @@ export interface OarRuntimeSession {
   streamParts?(
     observer: (parts: readonly OarStreamRecordPart[], terminal?: OarSessionTerminal) => void,
   ): () => void;
-  prompt(input: string): Promise<OarControlOutcome>;
+  prompt(input: string, options?: PromptOptions): Promise<OarControlOutcome>;
   /** The OAR delivery face: prompt when idle, steer or queue the running turn (contract: prompt rejects busy while running). */
   deliver(input: string, options?: DeliverOptions): Promise<OarDeliverResult>;
   stopTask?(taskId: string): Promise<OarControlOutcome>;
@@ -480,6 +487,7 @@ export type OarWorkerRunInput = Omit<MachineOarWorkerEvent, 'type' | 'runtime'> 
   readonly runtime?: HarnessRuntime;
   readonly cwd?: string;
   readonly worktreeBoundary?: OarWorktreeBoundary;
+  readonly promptImages?: readonly InputImage[];
 };
 
 export type OarReportSessionStatus = (input: MachineOarSessionStatusBody) => Promise<unknown>;
@@ -508,6 +516,8 @@ export interface OarWorkerHostToolsBridgeOptions {
   readonly runnerArgs?: readonly string[];
   readonly serverName?: string;
   readonly instructions?: string;
+  /** Force the Unix-socket stdio bridge even for runtimes that support OAR's native HTTP MCP bridge. */
+  readonly forceStdioBridge?: boolean;
 }
 
 /** The live runtime context a durable `reopenSession` needs to reopen a persisted native id. */
@@ -679,7 +689,9 @@ function unavailableInstallationMessage(
   runtime: HarnessRuntime = 'antigravity',
 ): string {
   if (snapshot.kind === 'not_found') return `${runtime} is not installed or unavailable: not_found`;
-  if (snapshot.kind === 'unsupported') return `${runtime} is unavailable: ${snapshot.code}`;
+  if (snapshot.kind === 'unsupported') {
+    return `${runtime} is unavailable (${snapshot.code}): ${snapshot.reason}`;
+  }
   return `${runtime} is unavailable`;
 }
 
@@ -756,11 +768,18 @@ export async function forwardOarWorkerInputs(args: {
     // running follow-up through deliver(), which steers or queues it. Runtime
     // input ids are UUID-shaped idempotency keys derived from Cairn's arbitrary
     // client message ids.
+    const inputImages =
+      input.images !== undefined &&
+      input.images.length > 0 &&
+      args.session.capabilities?.images !== false
+        ? input.images
+        : undefined;
     const delivered = await raceTerminal(
       args.session.deliver(input.text, {
         ...(input.clientMessageId !== undefined
           ? { inputId: runtimeInputIdForClientMessage(input.clientMessageId) }
           : {}),
+        ...(inputImages !== undefined ? { images: inputImages } : {}),
       }),
       args.terminalSeen,
     );
@@ -812,7 +831,7 @@ export async function runOarWorkerSession(
   let openedSession: OarRuntimeSession | undefined;
   let runtimeSessionId: string | null = null;
   let unsubscribe: (() => void) | undefined;
-  let hostToolsBridge: HostToolsBridge | undefined;
+  let hostToolsBridge: HostToolsBridge | HttpHostToolsBridge | undefined;
   const stdioMcpProxies: StdioMcpProxy[] = [];
   // An unsupported `appendSystemPrompt` is recorded before the lifecycle exists, then
   // replayed into the epoch the lifecycle actually runs (a resumed epoch may differ).
@@ -1057,28 +1076,47 @@ export async function runOarWorkerSession(
       }
       const extraTools = stdioMcpProxies.flatMap((proxy) => proxy.tools);
       const hostTools = extraTools.length > 0 ? [...baseTools, ...extraTools] : baseTools;
-      hostToolsBridge = await startHostToolsBridge({
-        directory: bridgeOptions.directory,
-        sessionId: input.sessionId,
-        tools: hostTools,
-        instructions:
-          bridgeOptions.instructions ??
-          `${CAIRN_BUILTIN_SKILL_INSTRUCTIONS}\n\n${CAIRN_WORKER_DELIVERY_INSTRUCTIONS}`,
-        ...(input.secretNames !== undefined
+      const bridgeInstructions =
+        bridgeOptions.instructions ??
+        `${CAIRN_BUILTIN_SKILL_INSTRUCTIONS}\n\n${CAIRN_WORKER_DELIVERY_INSTRUCTIONS}`;
+      const bridgeAcl =
+        input.secretNames !== undefined
           ? { acl: { allowedSecretNames: new Set(input.secretNames) } }
-          : {}),
-        ...(bridgeOptions.serverName !== undefined ? { serverName: bridgeOptions.serverName } : {}),
-      });
-      mcpServers.push(
-        buildHostToolsBridgeMcpServer({
-          runnerCommand: bridgeOptions.runnerCommand,
-          ...(bridgeOptions.runnerArgs !== undefined
-            ? { runnerArgs: bridgeOptions.runnerArgs }
+          : {};
+      if (supportsHttpMcpHostTools(runtime) && bridgeOptions.forceStdioBridge !== true) {
+        const httpBridge = await startHttpHostToolsBridge({
+          tools: hostTools,
+          instructions: bridgeInstructions,
+          ...bridgeAcl,
+          ...(bridgeOptions.serverName !== undefined
+            ? { serverName: bridgeOptions.serverName }
             : {}),
-          socketPath: hostToolsBridge.socketPath,
-          ...(bridgeOptions.serverName !== undefined ? { name: bridgeOptions.serverName } : {}),
-        }),
-      );
+        });
+        hostToolsBridge = httpBridge;
+        mcpServers.push(httpBridge.server);
+      } else {
+        const unixBridge = await startHostToolsBridge({
+          directory: bridgeOptions.directory,
+          sessionId: input.sessionId,
+          tools: hostTools,
+          instructions: bridgeInstructions,
+          ...bridgeAcl,
+          ...(bridgeOptions.serverName !== undefined
+            ? { serverName: bridgeOptions.serverName }
+            : {}),
+        });
+        hostToolsBridge = unixBridge;
+        mcpServers.push(
+          buildHostToolsBridgeMcpServer({
+            runnerCommand: bridgeOptions.runnerCommand,
+            ...(bridgeOptions.runnerArgs !== undefined
+              ? { runnerArgs: bridgeOptions.runnerArgs }
+              : {}),
+            socketPath: unixBridge.socketPath,
+            ...(bridgeOptions.serverName !== undefined ? { name: bridgeOptions.serverName } : {}),
+          }),
+        );
+      }
     }
     const runtimeEnv =
       options.resolveRuntimeEnv !== undefined
@@ -1310,7 +1348,18 @@ export async function runOarWorkerSession(
     }
 
     if (runtimeTerminal === undefined) {
-      const promptOutcome = await raceTerminal(session.prompt(input.prompt), terminalSeen);
+      const promptImages =
+        input.promptImages !== undefined &&
+        input.promptImages.length > 0 &&
+        session.capabilities?.images !== false
+          ? input.promptImages
+          : undefined;
+      const promptOutcome = await raceTerminal(
+        promptImages !== undefined
+          ? session.prompt(input.prompt, { images: promptImages })
+          : session.prompt(input.prompt),
+        terminalSeen,
+      );
       if (!promptOutcome.terminal && promptOutcome.value.kind === 'rejected') {
         signalRuntimeTerminal({
           status: 'failed',
@@ -1379,11 +1428,18 @@ export async function runOarWorkerSession(
         },
       ]);
       await pump.waitForIdle();
+      const followUpImages =
+        followUp.images !== undefined &&
+        followUp.images.length > 0 &&
+        session.capabilities?.images !== false
+          ? followUp.images
+          : undefined;
       const racedFollowUpDelivery = await raceTerminal(
         session.deliver(followUp.text, {
           ...(followUp.clientMessageId !== undefined
             ? { inputId: runtimeInputIdForClientMessage(followUp.clientMessageId) }
             : {}),
+          ...(followUpImages !== undefined ? { images: followUpImages } : {}),
         }),
         terminalSeen,
       );

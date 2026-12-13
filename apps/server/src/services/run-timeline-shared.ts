@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import type { RawEvent } from '@botiverse/oar';
+import { contextUsageOf, usageOf } from '@botiverse/oar/observe';
 import {
   isChiefSideThreadId,
   RUN_TRACE_VALUE_CAP,
@@ -266,6 +268,49 @@ export function sumRunUsage(rows: readonly RunUsage[]): RunUsage {
   };
 }
 
+/** Derive session usage and model directly from OAR raw events via `@botiverse/oar/observe`. */
+export function extractOarSessionUsage(
+  records: readonly RawEvent[],
+  sessionId?: string,
+): { usage: RunUsage | null; model: string | null } {
+  const total = usageOf(records, sessionId).value.total;
+  const context = contextUsageOf(records, sessionId).value;
+  let model: string | null = null;
+  for (const record of records) {
+    if (sessionId !== undefined && record.sessionId !== sessionId) continue;
+    if (record.kind === 'frame' && record.agentPath.length === 0) {
+      for (const event of record.body.events) {
+        if (event.kind === 'model' && typeof event.model === 'string') {
+          model = event.model;
+        }
+      }
+    }
+  }
+
+  const contextTokens =
+    context !== null && context.tokens !== null && context.tokens > 0 ? context.tokens : null;
+  const contextWindow =
+    context !== null && context.contextWindow !== null && context.contextWindow > 0
+      ? context.contextWindow
+      : null;
+
+  if (total === null && contextTokens === null && contextWindow === null) {
+    return { usage: null, model };
+  }
+
+  return {
+    usage: {
+      input: total?.input ?? 0,
+      output: total?.output ?? 0,
+      cacheRead: total?.cacheRead ?? 0,
+      cacheWrite: total?.cacheWrite ?? 0,
+      ...(contextTokens !== null ? { contextTokens } : {}),
+      ...(contextWindow !== null ? { contextWindow } : {}),
+    },
+    model,
+  };
+}
+
 /** Extract cumulative, per-call, context, and model fields from a usage stream record. */
 export function extractRecordUsage(record: StreamRecord): {
   cumulative: RunUsage | null;
@@ -275,12 +320,35 @@ export function extractRecordUsage(record: StreamRecord): {
   model: string | null;
 } {
   const payload = plainObject(record.payload) ?? {};
+
+  // Canonical OAR UsageReport: top-level total/tokens, context, and model.
+  const topLevelTokens = plainObject(payload.total) ?? plainObject(payload.tokens);
+  const topLevelContext = plainObject(payload.context);
+  if (topLevelTokens !== null) {
+    const contextTokens =
+      topLevelContext === null
+        ? null
+        : firstNumberField(topLevelContext, ['tokens', 'used', 'contextTokens', 'context_tokens']);
+    const contextWindow =
+      topLevelContext === null
+        ? null
+        : firstNumberField(topLevelContext, ['contextWindow', 'context_window', 'size']);
+    return {
+      cumulative: extractUsageFields(topLevelTokens),
+      perCall: null,
+      contextTokens,
+      contextWindow,
+      model: firstStringField(payload, ['model', 'modelId', 'model_id']),
+    };
+  }
+
+  // Legacy fallback for stored records with nested payload.usage / tokenUsage / modelUsage.
   let usage: PlainObject | null = null;
   for (const key of ['usage', 'tokenUsage', 'token_usage', 'modelUsage', 'model_usage']) {
     usage = plainObject(payload[key]);
     if (usage !== null) break;
   }
-  const context = plainObject(usage?.context) ?? plainObject(payload.context) ?? null;
+  const context = plainObject(usage?.context) ?? topLevelContext ?? null;
   const contextTokens =
     context === null
       ? null
@@ -289,7 +357,7 @@ export function extractRecordUsage(record: StreamRecord): {
     context === null
       ? null
       : firstNumberField(context, ['contextWindow', 'context_window', 'size']);
-  const tokens = plainObject(usage?.tokens);
+  const tokens = plainObject(usage?.total) ?? plainObject(usage?.tokens);
   const model =
     (usage === null ? null : firstStringField(usage, ['model'])) ??
     firstStringField(payload, ['model', 'modelId', 'model_id']);

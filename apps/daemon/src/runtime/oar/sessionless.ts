@@ -24,6 +24,10 @@ import {
   type UpgradeResult,
   type VersionUnsupportedInstallation,
 } from '@botiverse/oar';
+import {
+  checkSuggestedVersion,
+  type SuggestedVersionAdvice,
+} from '@botiverse/oar/suggested-versions';
 import { redactText } from '@cairn/shared';
 
 /**
@@ -42,7 +46,8 @@ export type SessionlessRuntime = Pick<
   | 'accountUsage'
   | 'checkUpdate'
   | 'upgrade'
->;
+> &
+  Partial<Pick<Runtime, 'id'>>;
 
 export type SessionlessOperation =
   | 'installation'
@@ -80,6 +85,7 @@ export interface InstallationSummary {
   readonly version?: string;
   readonly command?: string;
   readonly shadowedCount?: number;
+  readonly suggestedUpgrade?: SuggestedVersionAdvice;
   readonly code?: string;
   readonly reason?: string;
   readonly installedVersion?: string;
@@ -269,8 +275,21 @@ function unavailableFailure(
   };
 }
 
-function summarizeInstallation(snapshot: InstallationSnapshot): InstallationSummary {
+export function checkInstallationSuggestedVersion(
+  runtimeId: string,
+  snapshot: InstallationSnapshot,
+): SuggestedVersionAdvice | null {
+  if (snapshot.kind !== 'available') return null;
+  if (!('version' in snapshot) || snapshot.version === undefined) return null;
+  return checkSuggestedVersion(runtimeId, snapshot.version);
+}
+
+export function summarizeInstallation(
+  snapshot: InstallationSnapshot,
+  runtimeId = 'antigravity',
+): InstallationSummary {
   if (snapshot.kind === 'available') {
+    const suggestedUpgrade = checkInstallationSuggestedVersion(runtimeId, snapshot);
     return {
       kind: 'available',
       via: snapshot.via,
@@ -283,6 +302,7 @@ function summarizeInstallation(snapshot: InstallationSnapshot): InstallationSumm
       ...('shadowed' in snapshot && snapshot.shadowed !== undefined
         ? { shadowedCount: snapshot.shadowed.length }
         : {}),
+      ...(suggestedUpgrade !== null ? { suggestedUpgrade } : {}),
     };
   }
   if (snapshot.kind === 'not_found') return { kind: 'not_found' };
@@ -593,7 +613,7 @@ export function createAgySessionlessOperations(
           `installation probe failed: ${messageOf(error)}`,
         );
       }
-      return { kind: 'ok', value: summarizeInstallation(snapshot) };
+      return { kind: 'ok', value: summarizeInstallation(snapshot, runtime.id ?? 'antigravity') };
     },
 
     async installedSessionCapabilities() {

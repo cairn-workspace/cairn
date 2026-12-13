@@ -3,6 +3,12 @@ import { chmodSync, lstatSync, unlinkSync } from 'node:fs';
 import { createServer, type Server as NetServer, type Socket } from 'node:net';
 import { isAbsolute, join } from 'node:path';
 import type { McpServer } from '@botiverse/oar';
+import {
+  type HostTool,
+  type HostToolResult,
+  type ServedMcpTools,
+  serveMcpTools,
+} from '@botiverse/oar/mcp';
 import type { JSONRPCMessage, ToolAnnotations, Transport } from '@modelcontextprotocol/server';
 import {
   ProtocolError,
@@ -115,6 +121,32 @@ export interface HostToolsBridge {
     | readonly HostResourceDefinition[]
     | (() => readonly HostResourceDefinition[] | Promise<readonly HostResourceDefinition[]>);
   close(): Promise<void>;
+}
+
+/**
+ * Runtimes whose OAR adapters natively accept `serveMcpTools()` HTTP MCP servers on 127.0.0.1.
+ * Runtimes that reject HTTP MCP or bearer headers (antigravity, cursor, pi-durable) stay on the
+ * Unix-socket stdio bridge.
+ */
+const HTTP_MCP_HOST_TOOLS_RUNTIMES = new Set<string>(['claude', 'codex', 'opencode', 'pi']);
+
+export function supportsHttpMcpHostTools(runtime: string): boolean {
+  return HTTP_MCP_HOST_TOOLS_RUNTIMES.has(runtime);
+}
+
+export interface HttpHostToolsBridge {
+  readonly server: McpServer;
+  readonly serverName: string;
+  readonly tools: readonly HostToolDefinition[];
+  close(): Promise<void>;
+}
+
+export interface StartHttpHostToolsBridgeOptions {
+  readonly tools: readonly HostToolDefinition[];
+  readonly instructions?: string;
+  readonly serverName?: string;
+  readonly acl?: HostToolsSessionAcl;
+  readonly signal?: AbortSignal;
 }
 
 export interface StartHostToolsBridgeOptions {
@@ -544,6 +576,171 @@ function createSessionMcpServer(
   });
 
   return server;
+}
+
+function parseQueryResultArgsForBridge(raw: Readonly<Record<string, unknown>>): QueryResultArgs {
+  const { resultId, jmespath, startLine, endLine, contains, caseSensitive } = raw;
+  if (typeof resultId !== 'string' || resultId.trim() === '') {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      'Invalid arguments for query_result: "resultId" must be a non-empty string',
+    );
+  }
+  if (jmespath !== undefined && typeof jmespath !== 'string') {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      'Invalid arguments for query_result: "jmespath" must be a string',
+    );
+  }
+  if (startLine !== undefined && (typeof startLine !== 'number' || !Number.isFinite(startLine))) {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      'Invalid arguments for query_result: "startLine" must be a finite number',
+    );
+  }
+  if (endLine !== undefined && (typeof endLine !== 'number' || !Number.isFinite(endLine))) {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      'Invalid arguments for query_result: "endLine" must be a finite number',
+    );
+  }
+  if (contains !== undefined && typeof contains !== 'string') {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      'Invalid arguments for query_result: "contains" must be a string',
+    );
+  }
+  if (caseSensitive !== undefined && typeof caseSensitive !== 'boolean') {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      'Invalid arguments for query_result: "caseSensitive" must be a boolean',
+    );
+  }
+  return {
+    resultId,
+    ...(jmespath !== undefined ? { jmespath } : {}),
+    ...(startLine !== undefined ? { startLine } : {}),
+    ...(endLine !== undefined ? { endLine } : {}),
+    ...(contains !== undefined ? { contains } : {}),
+    ...(caseSensitive !== undefined ? { caseSensitive } : {}),
+  };
+}
+
+/**
+ * Opens an in-process HTTP MCP host-tools bridge backed by `@botiverse/oar/mcp` `serveMcpTools`.
+ * Eliminates the `cairn mcp-bridge` subprocess hop for runtimes that accept 127.0.0.1 HTTP MCP
+ * entries (`claude`, `codex`, `opencode`, `pi`) while preserving Cairn's ACL, argument validation,
+ * secret allowlist, passthrough content blocks, and result gating.
+ */
+export async function startHttpHostToolsBridge(
+  options: StartHttpHostToolsBridgeOptions,
+): Promise<HttpHostToolsBridge> {
+  if (options.signal?.aborted) {
+    throw options.signal.reason instanceof Error
+      ? options.signal.reason
+      : new Error('http host-tools bridge aborted before open');
+  }
+  describeTools(options.tools);
+  const serverName = options.serverName ?? HOST_TOOLS_BRIDGE_NAME;
+  const permittedTools = options.tools.filter((tool) => isToolPermitted(tool, options.acl));
+  const resultGate = new McpResultGate();
+
+  const oarTools: HostTool[] = permittedTools.map((tool) => ({
+    name: tool.name,
+    ...(tool.description !== undefined ? { description: tool.description } : {}),
+    inputSchema: tool.inputSchema,
+    ...(tool.annotations !== undefined
+      ? {
+          annotations: {
+            ...(tool.annotations.title !== undefined ? { title: tool.annotations.title } : {}),
+            ...(tool.annotations.readOnlyHint !== undefined
+              ? { readOnlyHint: tool.annotations.readOnlyHint }
+              : {}),
+            ...(tool.annotations.destructiveHint !== undefined
+              ? { destructiveHint: tool.annotations.destructiveHint }
+              : {}),
+            ...(tool.annotations.idempotentHint !== undefined
+              ? { idempotentHint: tool.annotations.idempotentHint }
+              : {}),
+            ...(tool.annotations.openWorldHint !== undefined
+              ? { openWorldHint: tool.annotations.openWorldHint }
+              : {}),
+          },
+        }
+      : {}),
+    handler: async (input): Promise<HostToolResult> => {
+      const validated = validateToolArguments(tool.name, tool.inputSchema, input ?? {});
+      if (!validated.ok) {
+        return { content: [{ type: 'text', text: validated.message }], isError: true };
+      }
+      try {
+        assertSecretAcl(tool.name, validated.arguments, options.acl);
+        const output = await tool.invoke(validated.arguments);
+        const passthrough = passthroughContent(output);
+        if (passthrough !== null) return { content: passthrough };
+        const gated = resultGate.gate(tool.name, toolText(output));
+        return gated.text;
+      } catch (error) {
+        return {
+          content: [{ type: 'text', text: messageOf(error) }],
+          isError: true,
+        };
+      }
+    },
+  }));
+
+  oarTools.push({
+    name: QUERY_RESULT_TOOL_NAME,
+    description: QUERY_RESULT_TOOL_DESCRIPTOR.description,
+    inputSchema: QUERY_RESULT_TOOL_DESCRIPTOR.inputSchema,
+    annotations: { readOnlyHint: true, idempotentHint: true },
+    handler: async (input): Promise<HostToolResult> => {
+      const validated = validateToolArguments(
+        QUERY_RESULT_TOOL_NAME,
+        QUERY_RESULT_TOOL_DESCRIPTOR.inputSchema,
+        input ?? {},
+      );
+      if (!validated.ok) {
+        return { content: [{ type: 'text', text: validated.message }], isError: true };
+      }
+      try {
+        const queryArgs = parseQueryResultArgsForBridge(validated.arguments);
+        return resultGate.query(queryArgs);
+      } catch (error) {
+        if (error instanceof McpResultGateError || error instanceof ProtocolError) {
+          return { content: [{ type: 'text', text: error.message }], isError: true };
+        }
+        return { content: [{ type: 'text', text: messageOf(error) }], isError: true };
+      }
+    },
+  });
+
+  const served: ServedMcpTools = await serveMcpTools({
+    name: serverName,
+    tools: oarTools,
+    ...(options.instructions !== undefined && options.instructions.trim() !== ''
+      ? { instructions: options.instructions }
+      : {}),
+  });
+
+  if (options.signal?.aborted) {
+    await served.close().catch(() => {});
+    throw options.signal.reason instanceof Error
+      ? options.signal.reason
+      : new Error('http host-tools bridge aborted after open');
+  }
+
+  let closed = false;
+  return {
+    server: served.server,
+    serverName,
+    tools: options.tools,
+    async close(): Promise<void> {
+      if (closed) return;
+      closed = true;
+      await served.close();
+    },
+  };
 }
 
 const MAX_UNIX_SOCKET_PATH_BYTES = process.platform === 'darwin' ? 103 : 107;

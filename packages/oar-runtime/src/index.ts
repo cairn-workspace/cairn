@@ -6,12 +6,16 @@ export type {
   HostToolDefinition,
   HostToolsBridge,
   HostToolsBridgeMcpServerOptions,
+  HttpHostToolsBridge,
   StartHostToolsBridgeOptions,
+  StartHttpHostToolsBridgeOptions,
 } from './mcp.js';
 export {
   buildHostToolsBridgeMcpServer,
   hostToolsFallbackSocketPath,
   startHostToolsBridge,
+  startHttpHostToolsBridge,
+  supportsHttpMcpHostTools,
 } from './mcp.js';
 export * from './mcp-bridge.js';
 export type {

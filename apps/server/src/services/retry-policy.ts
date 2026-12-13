@@ -1,8 +1,11 @@
+import type { FailureClass } from '@botiverse/oar';
+import { failureAdvice } from '@botiverse/oar/observe';
 import {
   classifyRetryFailureWithCode,
   RETRY_AFTER_MIN_MS,
   RETRY_PARKED_MARK,
   type RetryFailureClass,
+  type RetryFailureClassification,
   type RetryReasonCode,
   redactSecrets,
   runtimeUpdateRequired,
@@ -60,6 +63,8 @@ export interface RetryBuildSlice {
   errorMessage: string | null;
   failureCode?: StepFailureCode | null;
   failureDetail?: StepFailureDetail | null;
+  oarFailure?: FailureClass | null;
+  oarFailureResetsAt?: string | null;
   retryAttempt: number;
   retryClass?: RetryFailureClass | null;
   retryNextAt?: number | null;
@@ -67,6 +72,77 @@ export interface RetryBuildSlice {
   retryStreak?: number;
   retryStreakCode?: RetryReasonCode | null;
   retryStreakDone?: number;
+}
+
+const OAR_FAILURE_REASON_CODE: Readonly<Record<FailureClass, RetryReasonCode>> = {
+  auth: 'auth',
+  quota: 'quota',
+  rate_limited: 'rate_limit',
+  billing: 'spend_limit',
+  model_unavailable: 'model_unavailable',
+  overloaded: 'server_error',
+  provider: 'server_error',
+  runtime_exited: 'runtime_exited',
+  invalid_request: 'config',
+  output_schema: 'config',
+  input_too_large: 'config',
+  model_refused: 'config',
+  limit_reached: 'config',
+  unknown: 'unknown',
+};
+
+/** Classify an OAR `FailureClass` directly via `@botiverse/oar/observe` `failureAdvice`. */
+export function classifyOarFailure(
+  failure: FailureClass,
+  opts?: { resetsAt?: string | null; now?: number },
+): RetryFailureClassification {
+  const reasonCode = OAR_FAILURE_REASON_CODE[failure];
+  if (failure === 'unknown') {
+    return {
+      failureClass: 'unknown',
+      reasonCode,
+      retryAfterMs: null,
+      resetAt: null,
+    };
+  }
+  const advice = failureAdvice(failure);
+  const failureClass: RetryFailureClass =
+    advice.retry === 'no'
+      ? 'permanent'
+      : advice.retry === 'later'
+        ? 'rate_limit'
+        : failure === 'rate_limited'
+          ? 'rate_limit'
+          : 'transient';
+  let resetAt: number | null = null;
+  let retryAfterMs: number | null = null;
+  if (failureClass === 'rate_limit' && opts?.resetsAt) {
+    const parsed = Date.parse(opts.resetsAt);
+    const now = opts.now ?? Date.now();
+    if (Number.isFinite(parsed) && parsed > now) {
+      resetAt = parsed;
+      retryAfterMs = parsed - now;
+    }
+  }
+  return {
+    failureClass,
+    reasonCode,
+    retryAfterMs,
+    resetAt,
+  };
+}
+
+function classifyBuildSlice(
+  row: Pick<RetryBuildSlice, 'errorMessage' | 'failureCode' | 'oarFailure' | 'oarFailureResetsAt'>,
+  now: number,
+): RetryFailureClassification {
+  if (row.oarFailure != null) {
+    return classifyOarFailure(row.oarFailure, {
+      resetsAt: row.oarFailureResetsAt ?? null,
+      now,
+    });
+  }
+  return classifyRetryFailureWithCode(row.errorMessage ?? '', row.failureCode, now);
 }
 
 export function nextRetryAttempt(previousAttempt: number, continuesEpisode: boolean): number {
@@ -169,14 +245,19 @@ export function automaticRetryDueAt(
     | number
     | Pick<
         RetryBuildSlice,
-        'retryAttempt' | 'retryClass' | 'retryNextAt' | 'errorMessage' | 'failureCode'
+        | 'retryAttempt'
+        | 'retryClass'
+        | 'retryNextAt'
+        | 'errorMessage'
+        | 'failureCode'
+        | 'oarFailure'
+        | 'oarFailureResetsAt'
       >,
 ): number {
   if (typeof attemptOrBuild === 'number') {
     return phaseAt + automaticRetryDelayMs(attemptOrBuild);
   }
-  const error = attemptOrBuild.errorMessage ?? '';
-  const classified = classifyRetryFailureWithCode(error, attemptOrBuild.failureCode, phaseAt);
+  const classified = classifyBuildSlice(attemptOrBuild, phaseAt);
   const failureClass: Exclude<RetryFailureClass, 'permanent'> =
     attemptOrBuild.retryClass != null && attemptOrBuild.retryClass !== 'permanent'
       ? attemptOrBuild.retryClass
@@ -193,17 +274,25 @@ export function automaticRetryDueAt(
 }
 
 export function resolvedClassFor(
-  row: Pick<RetryBuildSlice, 'errorMessage' | 'retryClass' | 'failureCode'>,
+  row: Pick<
+    RetryBuildSlice,
+    'errorMessage' | 'retryClass' | 'failureCode' | 'oarFailure' | 'oarFailureResetsAt'
+  >,
   now: number,
 ) {
-  const classified = classifyRetryFailureWithCode(row.errorMessage ?? '', row.failureCode, now);
-  const failureClass = row.retryClass ?? classified.failureClass;
+  const classified = classifyBuildSlice(row, now);
+  const failureClass =
+    row.oarFailure != null ? classified.failureClass : (row.retryClass ?? classified.failureClass);
   return { failureClass, classified };
 }
 
 export function automaticRetryOwed(db: Db, buildRow: RetryBuildSlice): boolean {
   if (buildRow.retryParkReason != null) return false;
-  if (failureNeedsHuman(buildRow.errorMessage ?? '', buildRow.failureCode)) return false;
+  if (buildRow.oarFailure != null) {
+    if (classifyOarFailure(buildRow.oarFailure).failureClass === 'permanent') return false;
+  } else if (failureNeedsHuman(buildRow.errorMessage ?? '', buildRow.failureCode)) {
+    return false;
+  }
   if (pendingWorkerQuestions(db, buildRow.id).length > 0) return false;
   const direct = db.select().from(session).where(eq(session.id, buildRow.id)).get();
   if (direct !== undefined && isLiveOarSessionStatus(direct.status)) return false;
