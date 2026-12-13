@@ -138,7 +138,11 @@ describe('GET /api/oar/sessions (owner OAR session list)', () => {
       await createWorkerSession(s, machineId, token),
     ];
     for (const id of ids) {
-      s.db.update(sessionTable).set({ updatedAt: 42 }).where(eq(sessionTable.id, id)).run();
+      s.db
+        .update(sessionTable)
+        .set({ status: 'completed', updatedAt: 42 })
+        .where(eq(sessionTable.id, id))
+        .run();
     }
     expect(await sessionIds(await listSessions(s))).toEqual([...ids].sort().reverse());
   });
