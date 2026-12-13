@@ -7,9 +7,7 @@ function canonicalUserHome() {
   try {
     const infoHome = userInfo().homedir;
     if (typeof infoHome === 'string' && infoHome.length > 0) return infoHome;
-  } catch {
-    // Fallback to homedir() when passwd entry is unavailable.
-  }
+  } catch {}
   return homedir();
 }
 

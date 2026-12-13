@@ -403,11 +403,6 @@ const SCORER_INFRA_PATTERNS: readonly { pattern: RegExp; label: string }[] = [
 const TEST_EXECUTION_SIGNAL_RE =
   /(?:^|\n)\s*(?:FAIL\s+|✓|×|AssertionError|Expected:|Test Files\s+\d+)/;
 
-/**
- * Classifies scorer command failures where the test runner itself never started (e.g. Corepack
- * offline bootstrap, exit 126/127, spawn error, or missing vitest/pnpm binary) as harness `infra`
- * rather than a product `hidden-tests-fail`.
- */
 export function detectScorerInfraError(res: {
   status: number | null;
   signal: NodeJS.Signals | null;
