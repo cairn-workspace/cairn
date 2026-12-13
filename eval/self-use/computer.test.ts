@@ -19,6 +19,7 @@ import {
   RESUME_TEXT,
   runComputerTrial,
   shortlistIds,
+  sshBaseArgs,
 } from './computer.js';
 import {
   ELIGIBLE_IDS,
@@ -423,5 +424,30 @@ process.exit(0);
     const calls = await tap.calls();
     expect(calls).toHaveLength(1);
     expect(calls[0]?.status).toBeNull();
+  });
+
+  it('pins DERP-MTU-safe compact SSH handshake algorithms and supports writable /tmp mux control sockets', () => {
+    const noneArgs = sshBaseArgs(null);
+    expect(noneArgs).toContain('KexAlgorithms=curve25519-sha256');
+    expect(noneArgs).toContain('Ciphers=chacha20-poly1305@openssh.com');
+    expect(noneArgs).toContain('HostKeyAlgorithms=ssh-ed25519');
+    expect(noneArgs).toContain('ControlMaster=no');
+    expect(noneArgs).toContain('ControlPath=none');
+
+    const masterArgs = sshBaseArgs(null, undefined, {
+      mode: 'master',
+      socketPath: '/tmp/cairn-cm-test.sock',
+    });
+    expect(masterArgs).toContain('-M');
+    expect(masterArgs).toContain('-S');
+    expect(masterArgs).toContain('/tmp/cairn-cm-test.sock');
+    expect(masterArgs).toContain('ControlPersist=no');
+
+    const clientArgs = sshBaseArgs(null, undefined, {
+      mode: 'client',
+      socketPath: '/tmp/cairn-cm-test.sock',
+    });
+    expect(clientArgs).toContain('ControlMaster=no');
+    expect(clientArgs).toContain('ControlPath=/tmp/cairn-cm-test.sock');
   });
 });

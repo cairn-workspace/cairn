@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { readdirSync, statSync, writeFileSync } from 'node:fs';
-import { homedir, userInfo } from 'node:os';
+import { existsSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir, userInfo } from 'node:os';
 import { join, relative } from 'node:path';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import {
@@ -287,19 +287,52 @@ function formatKnownHostsPath(filePath: string): string {
   return /\s/.test(filePath) ? `"${filePath}"` : filePath;
 }
 
-export function sshBaseArgs(proxyScriptPath: string | null, sshDir?: string): string[] {
+export type SshControlMode =
+  | { readonly mode: 'none' }
+  | { readonly mode: 'master'; readonly socketPath: string }
+  | { readonly mode: 'client'; readonly socketPath: string };
+
+export function sshBaseArgs(
+  proxyScriptPath: string | null,
+  sshDir?: string,
+  control: SshControlMode = { mode: 'none' },
+): string[] {
   const args = [
     '-o',
-    'ConnectTimeout=20',
+    'ConnectTimeout=25',
     '-o',
     'ServerAliveInterval=15',
     '-o',
+    'ServerAliveCountMax=4',
+    '-o',
     'StrictHostKeyChecking=accept-new',
+    // Compact single-packet handshake algorithms so SSH2_MSG_KEXINIT and KEX_ECDH_INIT stay well
+    // below Tailscale DERP's 1280-byte MTU (avoiding OpenSSH 10 PQ mlkem768x25519 MTU blackholes).
     '-o',
-    'ControlMaster=no',
+    'KexAlgorithms=curve25519-sha256',
     '-o',
-    'ControlPath=none',
+    'Ciphers=chacha20-poly1305@openssh.com',
+    '-o',
+    'HostKeyAlgorithms=ssh-ed25519',
+    '-o',
+    'MACs=umac-128-etm@openssh.com',
+    '-o',
+    'PubkeyAcceptedAlgorithms=ssh-ed25519',
   ];
+  if (control.mode === 'master') {
+    args.push('-M', '-S', control.socketPath, '-o', 'ControlPersist=no');
+  } else if (control.mode === 'client') {
+    args.push(
+      '-o',
+      'ControlMaster=no',
+      '-o',
+      'ControlPersist=no',
+      '-o',
+      `ControlPath=${control.socketPath}`,
+    );
+  } else {
+    args.push('-o', 'ControlMaster=no', '-o', 'ControlPersist=no', '-o', 'ControlPath=none');
+  }
   const resolvedSshDir = resolveSshDir(sshDir);
   if (resolvedSshDir !== null) {
     const configPath = join(resolvedSshDir, 'config');
@@ -330,11 +363,20 @@ function spawnSshOnce(
   script: string,
   proxyScriptPath: string | null,
   timeoutMs: number,
+  controlSocketPath: string | null = null,
 ): Promise<{ code: number; out: string }> {
   return new Promise((resolve) => {
-    const child = spawn('ssh', [...sshBaseArgs(proxyScriptPath), host, 'zsh -l -s'], {
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
+    const control: SshControlMode =
+      controlSocketPath && existsSync(controlSocketPath)
+        ? { mode: 'client', socketPath: controlSocketPath }
+        : { mode: 'none' };
+    const child = spawn(
+      'ssh',
+      [...sshBaseArgs(proxyScriptPath, undefined, control), host, 'zsh -l -s'],
+      {
+        stdio: ['pipe', 'pipe', 'pipe'],
+      },
+    );
     const chunks: Buffer[] = [];
     let settled = false;
     let timedOut = false;
@@ -369,10 +411,11 @@ async function runSshScript(
   script: string,
   proxyScriptPath: string | null,
   timeoutMs = 60_000,
+  controlSocketPath: string | null = null,
 ): Promise<{ code: number; out: string }> {
   let last = { code: 1, out: '' };
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    last = await spawnSshOnce(host, script, proxyScriptPath, timeoutMs);
+    last = await spawnSshOnce(host, script, proxyScriptPath, timeoutMs, controlSocketPath);
     if (last.code !== 124 && last.code !== 255) return last;
   }
   return last;
@@ -412,7 +455,7 @@ export async function attachRemoteMacMini(
   }
 
   // Safety rule: always run `ssh macmini who` before any remote runner or GUI action on Mac mini.
-  const who = await runSshScript(host, 'who', proxyScriptPath, 30_000);
+  const who = await runSshScript(host, 'who', proxyScriptPath, 45_000);
   if (who.code !== 0) {
     throw new Error(
       `Mac mini (${host}) is not reachable over ssh before GUI check (exit ${who.code}): ${who.out.slice(-240)}`,
@@ -427,6 +470,7 @@ export async function attachRemoteMacMini(
   const reversePorts = [...new Set([runnerHttp.port, options.boardPort, stack.tap.port])];
   const runId = randomBytes(6).toString('hex');
   const remoteDir = `/tmp/cairn-run-${runId}`;
+  const controlSocketPath = join(tmpdir(), `cairn-cm-${runId}.sock`);
   let tunnel: ChildProcess | null = null;
   let remoteStarted = false;
 
@@ -443,7 +487,8 @@ pkill -9 -f "$D/cairn-home" 2>/dev/null || true
 rm -rf "$D"
 true`,
         proxyScriptPath,
-        30_000,
+        45_000,
+        controlSocketPath,
       );
       remoteStarted = false;
     }
@@ -453,36 +498,38 @@ true`,
       } catch {}
       tunnel = null;
     }
+    rmSync(controlSocketPath, { force: true });
     await runnerHttp.close();
   };
 
   try {
     let tunnelReady = false;
     for (let attempt = 0; attempt < 4 && !tunnelReady; attempt += 1) {
+      rmSync(controlSocketPath, { force: true });
       tunnel = spawn(
         'ssh',
         [
           '-N',
           '-o',
-          'ControlPath=none',
-          '-o',
-          'ControlMaster=no',
-          '-o',
           'ExitOnForwardFailure=yes',
-          ...sshBaseArgs(proxyScriptPath),
+          ...sshBaseArgs(proxyScriptPath, undefined, {
+            mode: 'master',
+            socketPath: controlSocketPath,
+          }),
           ...reversePorts.flatMap((p) => ['-R', `${p}:127.0.0.1:${p}`]),
           host,
         ],
         { stdio: 'ignore' },
       );
-      for (let poll = 0; poll < 16; poll += 1) {
+      for (let poll = 0; poll < 20; poll += 1) {
         await sleep(500);
         if (tunnel.exitCode !== null) break;
         const probe = await runSshScript(
           host,
           `node -e 'fetch("http://127.0.0.1:${runnerHttp.port}/api/user/me").then(r=>r.text()).then(t=>process.exit(t.includes("id")?0:1)).catch(()=>process.exit(1))'`,
           proxyScriptPath,
-          15_000,
+          30_000,
+          controlSocketPath,
         );
         if (probe.code === 0) {
           tunnelReady = true;
@@ -494,6 +541,7 @@ true`,
           tunnel.kill('SIGTERM');
         } catch {}
         tunnel = null;
+        rmSync(controlSocketPath, { force: true });
       }
     }
     if (!tunnelReady) {
@@ -544,7 +592,8 @@ env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY \
 echo $! > "$D/daemon.pid"
 echo REMOTE_MINI_STARTED`,
       proxyScriptPath,
-      45_000,
+      60_000,
+      controlSocketPath,
     );
     if (startRes.code !== 0 || !startRes.out.includes('REMOTE_MINI_STARTED')) {
       throw new Error(
@@ -579,7 +628,8 @@ echo REMOTE_MINI_STARTED`,
         host,
         `tail -n 50 '${remoteDir}/daemon.log' 2>/dev/null || true`,
         proxyScriptPath,
-        15_000,
+        25_000,
+        controlSocketPath,
       );
       throw new Error(
         `remote Mac mini runner did not come online with ready browser + cua-driver within ${waitMs} ms: ${logCheck.out.slice(-500)}`,
@@ -613,7 +663,13 @@ let daemonLog = "";
 try { daemonLog = fs.readFileSync(logFile, "utf8").slice(-4000); } catch {}
 process.stdout.write(JSON.stringify({ shortlist, homeFiles: files, daemonLog }));
 '`;
-      const res = await runSshScript(host, inspectScript, proxyScriptPath, 30_000);
+      const res = await runSshScript(
+        host,
+        inspectScript,
+        proxyScriptPath,
+        45_000,
+        controlSocketPath,
+      );
       if (res.code !== 0) {
         throw new Error(`failed to read remote Mac mini state: ${res.out.slice(-300)}`);
       }

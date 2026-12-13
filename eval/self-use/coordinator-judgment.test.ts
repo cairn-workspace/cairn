@@ -1,12 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { startFakeServiceSuite } from '../fakes/index.js';
 import {
   gradeCoordinatorRouting,
   gradeFollowupRelay,
   gradeHelpersJudgment,
 } from './coordinator-judgment.js';
 import { EVAL_SCENARIO_FEATURE_MAP, EVAL_SCENARIO_FILES } from './feature-map.js';
+import { startProviderTap } from './harness.js';
 import { SCENARIOS } from './run.js';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../..');
@@ -86,5 +88,45 @@ describe('s170 real-model judgment graders', () => {
     expect(bad.passed).toBe(false);
     expect(bad.failedChecks).toContain('helpers-reply-too-short');
     expect(bad.failedChecks).toContain('helpers-missing-workstreams');
+  });
+
+  it('exercises s170 provider tap and judgment grading against s169 fake model and IM suite without real login', async () => {
+    const suite = await startFakeServiceSuite({
+      model: {
+        defaultReply: {
+          text: '{"host":"127.0.0.1","port":8080}',
+          usage: { inputTokens: 12, outputTokens: 8 },
+        },
+      },
+    });
+    const tap = await startProviderTap(suite.model.url);
+    try {
+      const res = await fetch(`${tap.baseUrl}/v1/messages`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: 'deepseek-v4.1-flash',
+          max_tokens: 64,
+          messages: [{ role: 'user', content: 'Format host 127.0.0.1 and port 8080 as JSON.' }],
+        }),
+      });
+      expect(res.status).toBe(200);
+      const payload = (await res.json()) as { content?: Array<{ text?: string }> };
+      const replyText = payload.content?.[0]?.text ?? '';
+      expect(
+        gradeFollowupRelay({
+          firstReply: 'host=127.0.0.1 port=8080',
+          secondReply: replyText,
+          failedTurns: 0,
+        }).passed,
+      ).toBe(true);
+      const calls = await tap.calls();
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.model).toBe('deepseek-v4.1-flash');
+      expect(calls[0]?.origin).toBe('coordinator');
+    } finally {
+      await tap.close();
+      await suite.close();
+    }
   });
 });
