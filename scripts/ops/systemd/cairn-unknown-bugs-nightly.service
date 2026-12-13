@@ -1,0 +1,9 @@
+[Unit]
+Description=Cairn unknown-bug discovery nightly run (5 sources)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/node %h/cairn-eval/repo/scripts/ops/unknown-bugs-runner.mjs --repo-root %h/cairn-eval/repo
+StandardOutput=journal
+StandardError=journal

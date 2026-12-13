@@ -19,7 +19,8 @@ fs.writeFileSync(dst, rendered, { mode: 0o644 });
 ' "$OPS_SRC/self-use-srt-settings.json" "$HOME/cairn-eval/srt-settings.json" "$HOME"
 
 for unit in cairn-self-use-checkout.service cairn-self-use-scorecard.service cairn-self-use-scorecard.timer \
-  cairn-self-use-weekly.service cairn-self-use-weekly.timer; do
+  cairn-self-use-weekly.service cairn-self-use-weekly.timer \
+  cairn-unknown-bugs-nightly.service cairn-unknown-bugs-nightly.timer; do
   install -m 0644 "$UNITS_SRC/$unit" "$UNITS_DST/$unit"
 done
 systemctl --user daemon-reload
@@ -27,5 +28,5 @@ systemctl --user daemon-reload
 "$HOME/cairn-eval/eval-checkout.sh" --install
 npm install --prefix "$HOME/cairn-eval/srt" --ignore-scripts @anthropic-ai/sandbox-runtime@0.0.83
 
-systemctl --user enable --now cairn-self-use-scorecard.timer cairn-self-use-weekly.timer
-systemctl --user list-timers cairn-self-use-scorecard.timer cairn-self-use-weekly.timer --no-pager
+systemctl --user enable --now cairn-self-use-scorecard.timer cairn-self-use-weekly.timer cairn-unknown-bugs-nightly.timer
+systemctl --user list-timers cairn-self-use-scorecard.timer cairn-self-use-weekly.timer cairn-unknown-bugs-nightly.timer --no-pager

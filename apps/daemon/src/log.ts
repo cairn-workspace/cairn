@@ -1,7 +1,51 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { DAEMON_LOG_PREFIXES, ENV_VARS, redactSecrets } from '@cairn/shared';
 import pino from 'pino';
+
+export const STRUCTURED_ERROR_LOG_FILENAME = 'structured-errors.jsonl';
+
+const ERROR_OR_WARN_LINE_RE =
+  /\b(?:error|err|warn|warning|fatal|unhandled|exception|enoent|eacces|econnrefused|etimedout|enospc|timed out|failed|crash|panic)\b/i;
+
+export function shouldEmitStructuredLogEvent(
+  level: number | string | undefined,
+  text: string,
+): boolean {
+  if (typeof level === 'number' && level >= 40) return true;
+  if (typeof level === 'string' && /^(?:warn|error|fatal|stderr)$/i.test(level)) return true;
+  return ERROR_OR_WARN_LINE_RE.test(text);
+}
+
+export function appendStructuredLogEvent(
+  eventFile: string | undefined,
+  event: {
+    source: 'runner' | 'server';
+    level: 'warn' | 'error' | 'stderr';
+    message: string;
+    prefix?: string;
+    at?: string;
+  },
+  secrets: readonly string[] = [],
+): void {
+  if (!eventFile) return;
+  try {
+    mkdirSync(dirname(eventFile), { recursive: true });
+    const redactedMessage = redactSecrets(event.message, secrets).value.trim();
+    if (!redactedMessage) return;
+    const record = {
+      schema: 'cairn-log-event/v1',
+      at: event.at ?? new Date().toISOString(),
+      source: event.source,
+      level: event.level,
+      prefix: event.prefix ?? null,
+      message: redactedMessage.slice(0, 1200),
+    };
+    appendFileSync(eventFile, `${JSON.stringify(record)}\n`);
+  } catch {
+    // Best-effort structured error forwarding must never crash the daemon.
+  }
+}
 
 export type DaemonLogPrefix = (typeof DAEMON_LOG_PREFIXES)[number];
 
@@ -42,23 +86,44 @@ function wallClock(date = new Date()): string {
 
 export function createDaemonLogger(opts: {
   logFile?: string;
+  errorEventFile?: string;
   stdout?: boolean;
   level?: string;
 }): DaemonLogger {
   if (opts.logFile) mkdirSync(dirname(opts.logFile), { recursive: true });
+  const errorEventFile =
+    opts.errorEventFile ??
+    process.env.CAIRN_ERROR_EVENT_LOG ??
+    (opts.logFile ? join(dirname(opts.logFile), STRUCTURED_ERROR_LOG_FILENAME) : undefined);
   const sink = {
     write(line: string): void {
-      let fields: LineFields;
+      let fields: LineFields & { level?: number };
       try {
-        fields = JSON.parse(line) as LineFields;
+        fields = JSON.parse(line) as LineFields & { level?: number };
       } catch {
         fields = { msg: line.trimEnd() };
       }
-      const text = `${redactSecrets(formatLine(fields), [process.env[ENV_VARS.token] ?? '']).value}\n`;
+      const secrets = [process.env[ENV_VARS.token] ?? ''];
+      const formatted = formatLine(fields);
+      const redacted = redactSecrets(formatted, secrets).value;
+      const text = `${redacted}\n`;
       if (opts.logFile) {
         try {
           appendFileSync(opts.logFile, `${wallClock()} ${text}`);
         } catch {}
+      }
+      if (shouldEmitStructuredLogEvent(fields.level, redacted)) {
+        const level =
+          typeof fields.level === 'number' && fields.level >= 50
+            ? 'error'
+            : /\b(?:error|fatal|exception|crash|panic|failed)\b/i.test(redacted)
+              ? 'error'
+              : 'warn';
+        appendStructuredLogEvent(
+          errorEventFile,
+          { source: 'runner', level, message: redacted, prefix: fields.prefix },
+          secrets,
+        );
       }
       if (opts.stdout) {
         try {
