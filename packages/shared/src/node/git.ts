@@ -265,7 +265,8 @@ function spawnGitProcess(args: string[], opts: RunGitOptions): Promise<GitRunRes
 function extractExplicitConfigKeys(args: readonly string[]): string[] {
   const keys: string[] = [];
   for (let i = 0; i < args.length; i++) {
-    const arg = args[i]!;
+    const arg = args[i];
+    if (arg === undefined) continue;
     let spec: string | undefined;
     if (arg === '-c' && i + 1 < args.length) {
       spec = args[++i];
@@ -280,8 +281,8 @@ function extractExplicitConfigKeys(args: readonly string[]): string[] {
   }
   if (args[0] === 'config') {
     for (let i = 1; i < args.length; i++) {
-      const arg = args[i]!;
-      if (arg.startsWith('-')) continue;
+      const arg = args[i];
+      if (arg === undefined || arg.startsWith('-')) continue;
       const lower = arg.trim().toLowerCase();
       if (lower.includes('.')) keys.push(lower);
       break;
