@@ -15,8 +15,8 @@ import { oarWorkerDispatchOf } from '../routes-oar-streams.js';
 import { noteManualAccountSelection } from './automatic-account-switch.js';
 import {
   buildOarWorkerEventPlan,
-  prepareFollowupEpochRestart,
-  retargetFollowupsForEpochRestart,
+  emitFollowupEpochRestartUserEcho,
+  resolveFollowupEpochRestartInTransaction,
 } from './oar-worker-dispatch.js';
 import { isServerHostMachineId, requireServerHostVendor } from './server-host-accounts.js';
 
@@ -241,21 +241,7 @@ export function moveMachineVendorSessions(
       .where(eq(todo.latestBuildId, s.id))
       .get();
     const projectId = priorMeta?.projectId ?? linkedTodo?.projectId ?? null;
-    const epochRestart = prepareFollowupEpochRestart(dispatchDeps, s.id, s.runEpoch);
-    const eventPlan = buildOarWorkerEventPlan(dispatchDeps, {
-      sessionId: s.id,
-      runtime: s.runtime,
-      prompt: epochRestart?.prompt ?? 'Continue on the newly selected account.',
-      runEpoch: nextEpoch,
-      clientMessageId: epochRestart?.clientMessageId ?? newRecordId(),
-      projectId,
-      ...(typeof priorMeta?.model === 'string' ? { model: priorMeta.model } : {}),
-      ...(typeof activeAccountId === 'string' && activeAccountId !== ''
-        ? { accountId: activeAccountId }
-        : {}),
-      ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),
-    });
-    ctx.db.transaction(
+    const committed = ctx.db.transaction(
       () => {
         ctx.db
           .update(session)
@@ -267,16 +253,34 @@ export function moveMachineVendorSessions(
           })
           .where(eq(session.id, s.id))
           .run();
-        retargetFollowupsForEpochRestart(ctx.db, {
+        const epochRestart = resolveFollowupEpochRestartInTransaction(dispatchDeps, {
           sessionId: s.id,
           fromEpoch: s.runEpoch,
           nextEpoch,
-          restart: epochRestart,
         });
+        const eventPlan = buildOarWorkerEventPlan(dispatchDeps, {
+          sessionId: s.id,
+          runtime: s.runtime,
+          prompt: epochRestart?.prompt ?? 'Continue on the newly selected account.',
+          runEpoch: nextEpoch,
+          clientMessageId: epochRestart?.clientMessageId ?? newRecordId(),
+          projectId,
+          ...(typeof priorMeta?.model === 'string' ? { model: priorMeta.model } : {}),
+          ...(typeof activeAccountId === 'string' && activeAccountId !== ''
+            ? { accountId: activeAccountId }
+            : {}),
+          ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),
+        });
+        return { epochRestart, eventPlan };
       },
       { behavior: 'immediate' },
     );
-    eventPlan.recordMetadata();
+    emitFollowupEpochRestartUserEcho(dispatchDeps, {
+      sessionId: s.id,
+      runEpoch: s.runEpoch,
+      restart: committed.epochRestart,
+    });
+    committed.eventPlan.recordMetadata();
     if (priorMeta?.prompt !== undefined) {
       const latestMeta = dispatchDeps.store.readSessionMetadata(s.id) ?? {};
       dispatchDeps.store.writeSessionMetadata(s.id, {
@@ -287,7 +291,7 @@ export function moveMachineVendorSessions(
           : {}),
       });
     }
-    ctx.machineHub.sendToMachine(row.id, eventPlan.event);
+    ctx.machineHub.sendToMachine(row.id, committed.eventPlan.event);
     moved.push(sessionId);
   }
 

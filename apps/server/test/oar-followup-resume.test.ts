@@ -1,5 +1,5 @@
 import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { openMemoryDb } from '../src/db/client.js';
@@ -641,6 +641,309 @@ describe('oar follow-up resume lifecycle', () => {
       );
     expect(bubbles).toHaveLength(1);
     expect(bubbles[0]).toMatchObject({ runEpoch: 1 });
+  });
+
+  test('presence redispatch does not rerun a resuming input already proven by epoch records', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = 'm-presence-proven-owner';
+    const token = registerMachine(s, machineId);
+    const { events } = connectMachine(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    seedProjectTodo(s, sessionId, machineId, 'presence-proven-owner');
+    oarStreamStoreOf(s.ctx).writeSessionMetadata(sessionId, {
+      ...oarStreamStoreOf(s.ctx).readSessionMetadata(sessionId),
+      prompt: 'original task prompt',
+    });
+    await setStatus(s, sessionId, token, 'active', 1);
+    await setStatus(s, sessionId, token, 'completed', 1);
+
+    expect(
+      (await postFollowup(s, sessionId, 'resume with this input', 'cm-resume-proven')).status,
+    ).toBe(200);
+    expect(
+      events.some(
+        (e) =>
+          e.type === 'oar.worker' && e.runEpoch === 2 && e.clientMessageId === 'cm-resume-proven',
+      ),
+    ).toBe(true);
+
+    // The runner has already started producing the epoch-2 turn, but the active-status
+    // bookkeeping that normally marks the owner delivered has not landed yet.
+    await appendRecords(s, sessionId, token, 2, [
+      {
+        oarSeq: 0,
+        at: Date.now(),
+        kind: 'assistant',
+        payload: { text: 'the follow-up turn already started' },
+      },
+    ]);
+    await postPresence(s, token, []);
+
+    const epoch3 = events.find((e) => e.type === 'oar.worker' && e.runEpoch === 3);
+    expect(epoch3).toMatchObject({ prompt: 'original task prompt' });
+    expect(epoch3?.clientMessageId).not.toBe('cm-resume-proven');
+    expect(
+      s.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, 'cm-resume-proven'))
+        .get(),
+    ).toMatchObject({ state: 'delivered', targetEpoch: 2 });
+  });
+
+  test('a retargeted unproven input remains the next restart owner after the prior owner is proven', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = 'm-retarget-fifo-owner';
+    const token = registerMachine(s, machineId);
+    const { events } = connectMachine(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    seedProjectTodo(s, sessionId, machineId, 'retarget-fifo-owner');
+    oarStreamStoreOf(s.ctx).writeSessionMetadata(sessionId, {
+      ...oarStreamStoreOf(s.ctx).readSessionMetadata(sessionId),
+      prompt: 'original task prompt',
+    });
+    await setStatus(s, sessionId, token, 'active', 1);
+
+    const at = Date.now();
+    for (const row of [
+      {
+        id: 'ofu_retarget_first',
+        clientMessageId: 'cm-retarget-first',
+        text: 'first owner input',
+      },
+      {
+        id: 'ofu_retarget_second',
+        clientMessageId: 'cm-retarget-second',
+        text: 'second fifo input',
+        userRecordEmitted: 1,
+      },
+      {
+        id: 'ofu_retarget_third',
+        clientMessageId: 'cm-retarget-third',
+        text: 'third fifo input',
+        userRecordEmitted: 1,
+      },
+    ]) {
+      s.db
+        .insert(oarSessionFollowup)
+        .values({
+          id: row.id,
+          sessionId,
+          teamId: s.team.id,
+          machineId,
+          clientMessageId: row.clientMessageId,
+          text: row.text,
+          state: 'queued_offline',
+          targetEpoch: 1,
+          userRecordEmitted: row.userRecordEmitted ?? 0,
+          createdAt: at,
+          updatedAt: at,
+        })
+        .run();
+    }
+
+    await postPresence(s, token, []);
+    expect(events.find((e) => e.type === 'oar.worker' && e.runEpoch === 2)).toMatchObject({
+      clientMessageId: 'cm-retarget-first',
+    });
+    expect(
+      s.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, 'cm-retarget-second'))
+        .get(),
+    ).toMatchObject({ state: 'queued_offline', targetEpoch: null });
+
+    s.db
+      .update(oarSessionFollowup)
+      .set({ targetEpoch: 1 })
+      .where(eq(oarSessionFollowup.clientMessageId, 'cm-retarget-third'))
+      .run();
+
+    await setStatus(s, sessionId, token, 'active', 2);
+    expect(
+      s.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, 'cm-retarget-first'))
+        .get(),
+    ).toMatchObject({ state: 'delivered', targetEpoch: 2 });
+
+    s.db
+      .update(sessionTable)
+      .set({ dispatchLossCount: 0 })
+      .where(eq(sessionTable.id, sessionId))
+      .run();
+    await postPresence(s, token, []);
+    expect(events.find((e) => e.type === 'oar.worker' && e.runEpoch === 3)).toMatchObject({
+      prompt: 'second fifo input',
+      clientMessageId: 'cm-retarget-second',
+    });
+    expect(
+      s.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, 'cm-retarget-second'))
+        .get(),
+    ).toMatchObject({ state: 'resuming', targetEpoch: 3 });
+    expect(
+      s.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, 'cm-retarget-third'))
+        .get(),
+    ).toMatchObject({ state: 'queued_offline', targetEpoch: null });
+  });
+
+  test('unconfirmed resend does not pass a rejected input that still owns the live epoch', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = 'm-resend-rejected-barrier';
+    const token = registerMachine(s, machineId);
+    const { events } = connectMachine(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    seedProjectTodo(s, sessionId, machineId, 'resend-rejected-barrier');
+    await setStatus(s, sessionId, token, 'active', 1);
+
+    expect((await postFollowup(s, sessionId, 'older rejected', 'cm-resend-older')).status).toBe(
+      200,
+    );
+    expect((await postFollowup(s, sessionId, 'newer unconfirmed', 'cm-resend-newer')).status).toBe(
+      200,
+    );
+    const newerSendsBefore = events.filter(
+      (e) => e.type === 'oar.worker.input' && e.clientMessageId === 'cm-resend-newer',
+    ).length;
+    expect(newerSendsBefore).toBe(1);
+
+    await appendRecords(s, sessionId, token, 1, [
+      {
+        oarSeq: 0,
+        at: Date.now(),
+        kind: 'user',
+        payload: { text: 'older rejected', clientMessageId: 'cm-resend-older' },
+      },
+      {
+        oarSeq: 1,
+        at: Date.now() + 1,
+        kind: 'lifecycle',
+        payload: {
+          event: 'input_delivery',
+          clientMessageId: 'cm-resend-older',
+          outcome: 'rejected',
+          code: 'busy',
+        },
+      },
+    ]);
+    expect(
+      s.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, 'cm-resend-older'))
+        .get(),
+    ).toMatchObject({ state: 'queued_offline', targetEpoch: 1 });
+
+    const { setOarInputDeliveryTimeoutMsForTest } = await import(
+      '../src/services/oar-worker-dispatch.js'
+    );
+    setOarInputDeliveryTimeoutMsForTest(0);
+    try {
+      await postPresence(s, token, [{ sessionId, runEpoch: 1, phase: 'active' }]);
+    } finally {
+      setOarInputDeliveryTimeoutMsForTest(10_000);
+    }
+
+    expect(
+      events.filter(
+        (e) => e.type === 'oar.worker.input' && e.clientMessageId === 'cm-resend-newer',
+      ),
+    ).toHaveLength(newerSendsBefore);
+  });
+
+  test('a failed epoch-restart commit does not leave a server echo that conflicts with the runner', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = 'm-restart-echo-atomic';
+    const token = registerMachine(s, machineId);
+    connectMachine(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    seedProjectTodo(s, sessionId, machineId, 'restart-echo-atomic');
+    oarStreamStoreOf(s.ctx).writeSessionMetadata(sessionId, {
+      ...oarStreamStoreOf(s.ctx).readSessionMetadata(sessionId),
+      prompt: 'original task prompt',
+    });
+    await setStatus(s, sessionId, token, 'active', 1);
+
+    const at = Date.now();
+    s.db
+      .insert(oarSessionFollowup)
+      .values({
+        id: 'ofu_restart_echo_atomic',
+        sessionId,
+        teamId: s.team.id,
+        machineId,
+        clientMessageId: 'cm-restart-echo-atomic',
+        text: 'unechoed restart input',
+        state: 'queued_offline',
+        targetEpoch: 1,
+        userRecordEmitted: 0,
+        createdAt: at,
+        updatedAt: at,
+      })
+      .run();
+    s.db.run(sql`CREATE TEMP TRIGGER fail_restart_echo_commit
+      BEFORE UPDATE OF state ON oar_session_followup
+      WHEN NEW.state = 'resuming'
+      BEGIN
+        SELECT RAISE(ABORT, 'injected_restart_echo_failure');
+      END`);
+
+    const presence = await s.app.request('/api/machine/presence', {
+      method: 'POST',
+      headers: machineHeaders(token),
+      body: JSON.stringify({
+        bootId: 'boot-restart-echo-atomic',
+        held: [],
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+        },
+      }),
+    });
+    expect(presence.status).not.toBe(200);
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get(),
+    ).toMatchObject({ status: 'active', runEpoch: 1 });
+    expect(
+      oarStreamStoreOf(s.ctx)
+        .readAll(sessionId)
+        .filter(
+          (record) =>
+            record.kind === 'user' &&
+            (record.payload as { clientMessageId?: string })?.clientMessageId ===
+              'cm-restart-echo-atomic',
+        ),
+    ).toHaveLength(0);
+
+    const runnerEcho = await s.app.request(`/api/machine/oar/sessions/${sessionId}/append`, {
+      method: 'POST',
+      headers: machineHeaders(token),
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        records: [
+          {
+            oarSeq: 0,
+            at: Date.now() + 1,
+            kind: 'user',
+            payload: {
+              text: 'unechoed restart input',
+              clientMessageId: 'cm-restart-echo-atomic',
+            },
+          },
+        ],
+      }),
+    });
+    expect(runnerEcho.status).toBe(200);
   });
 
   test('a relayed input with echo but no delivery proof survives runner restart', async () => {
