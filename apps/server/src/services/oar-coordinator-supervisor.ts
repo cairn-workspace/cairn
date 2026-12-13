@@ -1,5 +1,10 @@
 import { join } from 'node:path';
-import type { McpServer, RawEvent, Runtime } from '@cairn/oar-runtime';
+import {
+  type McpServer,
+  type RawEvent,
+  type Runtime,
+  runtimeInputIdForClientMessage,
+} from '@cairn/oar-runtime';
 import { redactSecrets, type SecretBox, type UserRecord } from '@cairn/shared';
 import { otlpTraceIdOfStep } from '@cairn/shared/otel';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
@@ -1018,7 +1023,9 @@ export class OarCoordinatorSupervisor {
           .where(eq(coordinatorInput.id, row.id))
           .get();
         if (current?.state !== 'pending') continue;
-        const result = await managed.live.deliver(row.content);
+        const result = await managed.live.deliver(row.content, {
+          inputId: runtimeInputIdForClientMessage(row.id),
+        });
         if (result.landed === 'rejected') continue;
         try {
           consumeCoordinatorInput(this.deps.db, inputRequestId(row));
@@ -1035,6 +1042,25 @@ export class OarCoordinatorSupervisor {
       () => undefined,
     );
     return delivery;
+  }
+
+  /**
+   * Withdraw a runtime-queued input on a live Coordinator OAR session via OAR S3
+   * `Session.withdraw(inputId)`. Returns `{ withdrawn: false }` when the thread has no
+   * live session or the underlying runtime does not support native withdrawal.
+   */
+  async withdrawQueuedInput(
+    threadId: string,
+    inputId: string,
+  ): Promise<{ withdrawn: boolean; reason?: string }> {
+    const managed = this.threads.get(threadId);
+    if (!managed?.live.withdraw) {
+      return { withdrawn: false, reason: 'runtime_withdraw_unsupported' };
+    }
+    const outcome = await managed.live.withdraw(runtimeInputIdForClientMessage(inputId));
+    return outcome.kind === 'accepted'
+      ? { withdrawn: true }
+      : { withdrawn: false, reason: outcome.reason };
   }
 
   /**

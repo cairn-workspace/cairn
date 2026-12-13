@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import {
   type AvailableInstallation,
   antigravityRuntime,
+  classifyOarSessionError,
   claudeRuntime,
   codexRuntime,
   createOarSessionLifecycle,
@@ -23,10 +24,10 @@ import {
   OarStreamRecordPump,
   type OarWorkerLifecycle,
   oarSessionOptions,
+  openOarRuntimeSession,
   type RawEvent,
   type Runtime,
   type SessionOptions,
-  UnsupportedOptionError,
   type WorkerPersistedState,
 } from '@cairn/oar-runtime';
 import type { HarnessRuntime, OarSessionStatus } from '@cairn/shared';
@@ -379,21 +380,16 @@ export interface LiveCoordinatorSession {
   readonly recoveredFreshNative?: boolean;
   prompt(input: string): Promise<OarControlOutcome>;
   deliver(input: string, options?: DeliverOptions): Promise<OarDeliverResult>;
+  withdraw?(inputId: string): Promise<OarControlOutcome>;
   dispose(): Promise<void>;
   waitForIdle(): Promise<void>;
 }
 
 function isMissingNativeSessionError(error: unknown): boolean {
+  const classified = classifyOarSessionError(error);
+  if (classified.code !== 'unknown') return classified.recoverableByColdOpen;
   const msg = error instanceof Error ? error.message : String(error);
   return /session.*not found|session\(s\) there for cwd|ENOENT|no session/i.test(msg);
-}
-
-function appendSystemPromptUnsupported(error: unknown): boolean {
-  return error instanceof UnsupportedOptionError && error.option === 'appendSystemPrompt';
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error && error.message.trim() !== '' ? error.message : String(error);
 }
 
 async function openWithAppendFallback(
@@ -402,26 +398,7 @@ async function openWithAppendFallback(
   options: SessionOptions,
   onDrop: (parts: readonly OarStreamRecordPart[]) => void,
 ): Promise<OarRuntimeSession> {
-  try {
-    return await client.openSession(installation, options);
-  } catch (error) {
-    if (options.appendSystemPrompt === undefined || !appendSystemPromptUnsupported(error)) {
-      throw error;
-    }
-    onDrop([
-      {
-        at: Date.now(),
-        kind: 'lifecycle',
-        payload: {
-          event: 'append_system_prompt_unsupported',
-          option: 'appendSystemPrompt',
-          reason: messageOf(error),
-        },
-      },
-    ]);
-    const { appendSystemPrompt: _dropped, ...withoutAppend } = options;
-    return client.openSession(installation, withoutAppend);
-  }
+  return openOarRuntimeSession(client, installation, options, onDrop);
 }
 
 /**
@@ -647,6 +624,19 @@ export async function openCoordinatorOarSession(
     deliver(input: string, options?: DeliverOptions) {
       return activeSession.deliver(input, options);
     },
+    ...(activeSession.withdraw !== undefined
+      ? {
+          withdraw(inputId: string) {
+            return activeSession.withdraw
+              ? activeSession.withdraw(inputId)
+              : Promise.resolve({
+                  kind: 'rejected' as const,
+                  code: 'unsupported',
+                  reason: 'session does not support withdraw',
+                });
+          },
+        }
+      : {}),
     async waitForIdle() {
       await pump.waitForIdle();
     },

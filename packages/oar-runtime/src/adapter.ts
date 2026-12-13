@@ -54,13 +54,18 @@ import {
   type InputImage,
   type InstallationSnapshot,
   kimiRuntime,
+  ModelConfirmationError,
   opencodeRuntime,
   type PromptOptions,
   qoderRuntime,
   qwenRuntime,
   type RawEvent,
+  ResumeCwdError,
   type Runtime,
+  RuntimeFailureError,
+  SessionNotFoundError,
   type SessionOptions,
+  SessionUnavailableError,
   UnsupportedOptionError,
 } from './runtimes.js';
 import { oarWorkerSessionOptions } from './session-options.js';
@@ -184,6 +189,8 @@ export interface OarRuntimeSession {
   prompt(input: string, options?: PromptOptions): Promise<OarControlOutcome>;
   /** The OAR delivery face: prompt when idle, steer or queue the running turn (contract: prompt rejects busy while running). */
   deliver(input: string, options?: DeliverOptions): Promise<OarDeliverResult>;
+  /** Withdraw a runtime-queued input before it is sent (OAR S3). Present only where OAR holds the queue. */
+  withdraw?(inputId: string): Promise<OarControlOutcome>;
   stopTask?(taskId: string): Promise<OarControlOutcome>;
   abort(): Promise<OarControlOutcome>;
   dispose(): Promise<void>;
@@ -293,6 +300,22 @@ export class OarWorkerControl {
       throw new Error('the live worker session does not support stopping an individual task');
     }
     return session.stopTask(taskId);
+  }
+
+  /** Withdraw a queued input from the live OAR runtime session (OAR S3). */
+  async withdraw(clientMessageIdOrInputId: string): Promise<OarControlOutcome> {
+    const session = this.session;
+    if (session?.withdraw === undefined) {
+      return {
+        kind: 'rejected',
+        code: 'unsupported',
+        reason: 'the live worker session does not support withdrawing queued inputs',
+      };
+    }
+    const inputId = UUID_RE.test(clientMessageIdOrInputId)
+      ? clientMessageIdOrInputId
+      : runtimeInputIdForClientMessage(clientMessageIdOrInputId);
+    return session.withdraw(inputId);
   }
 
   private settleTerminal(): void {
@@ -488,6 +511,8 @@ export type OarWorkerRunInput = Omit<MachineOarWorkerEvent, 'type' | 'runtime'> 
   readonly cwd?: string;
   readonly worktreeBoundary?: OarWorktreeBoundary;
   readonly promptImages?: readonly InputImage[];
+  /** Optional human-readable task/session name surfaced in native runtime UIs (OAR O7). */
+  readonly name?: string;
 };
 
 export type OarReportSessionStatus = (input: MachineOarSessionStatusBody) => Promise<unknown>;
@@ -646,42 +671,137 @@ async function reportStatusWithRetry(
   }
 }
 
-function appendSystemPromptUnsupported(error: unknown): boolean {
-  return error instanceof UnsupportedOptionError && error.option === 'appendSystemPrompt';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const OPTIONAL_REFUSABLE_OPTIONS = new Set<string>([
+  'appendSystemPrompt',
+  'endTurnProcessesOnAbort',
+  'nativeMemoryDefault',
+  'name',
+]);
+
+export interface OarSessionErrorClassification {
+  readonly code:
+    | 'session_not_found'
+    | 'session_unavailable'
+    | 'resume_cwd_mismatch'
+    | 'model_confirmation_failed'
+    | 'runtime_failure'
+    | 'unknown';
+  readonly reason?: string;
+  readonly recoverableByColdOpen: boolean;
+  readonly message: string;
 }
 
 /**
- * Open the runtime with the dispatched append-only context. A runtime that
- * refuses `appendSystemPrompt` (AGY without append support) must not fail the
- * worker: record the drop on the stream and reopen without it. Every other
- * open failure is the session's own failure.
+ * Classify OAR R15 typed session errors so resume/open paths react structurally
+ * instead of matching fragile error strings.
  */
-async function openOarRuntimeSession(
+export function classifyOarSessionError(error: unknown): OarSessionErrorClassification {
+  const message = messageOf(error);
+  if (error instanceof SessionNotFoundError) {
+    return {
+      code: 'session_not_found',
+      reason: 'not_found',
+      recoverableByColdOpen: true,
+      message,
+    };
+  }
+  if (error instanceof SessionUnavailableError) {
+    return {
+      code: 'session_unavailable',
+      reason: error.reason,
+      recoverableByColdOpen: error.reason !== 'in_use',
+      message,
+    };
+  }
+  if (error instanceof ResumeCwdError) {
+    return {
+      code: 'resume_cwd_mismatch',
+      reason: error.reason,
+      recoverableByColdOpen: true,
+      message,
+    };
+  }
+  if (error instanceof ModelConfirmationError) {
+    return {
+      code: 'model_confirmation_failed',
+      reason: 'model_mismatch',
+      recoverableByColdOpen: false,
+      message,
+    };
+  }
+  if (error instanceof RuntimeFailureError) {
+    return {
+      code: 'runtime_failure',
+      reason: error.code ?? error.failure,
+      recoverableByColdOpen: false,
+      message,
+    };
+  }
+  return {
+    code: 'unknown',
+    recoverableByColdOpen: true,
+    message,
+  };
+}
+
+/**
+ * Open the runtime with Cairn's full `SessionOptions`. When a runtime refuses
+ * an optional Cairn-injected option (`appendSystemPrompt`, `endTurnProcessesOnAbort`,
+ * `nativeMemoryDefault`, `name`) via `UnsupportedOptionError`, record the drop
+ * on the stream and reopen without that option. Every other open failure is the
+ * session's own failure.
+ */
+export async function openOarRuntimeSession(
   client: OarRuntimeClient,
   installation: AvailableInstallation,
   options: SessionOptions,
   onLifecycleDrop: (parts: readonly OarStreamRecordPart[]) => void,
 ): Promise<OarRuntimeSession> {
-  try {
-    return await client.openSession(installation, options);
-  } catch (error) {
-    if (options.appendSystemPrompt === undefined || !appendSystemPromptUnsupported(error)) {
-      throw error;
-    }
-    onLifecycleDrop([
-      {
-        at: Date.now(),
-        kind: 'lifecycle',
-        payload: {
-          event: 'append_system_prompt_unsupported',
-          option: 'appendSystemPrompt',
-          reason: messageOf(error),
+  let current: SessionOptions = options;
+  for (let attempt = 0; attempt <= OPTIONAL_REFUSABLE_OPTIONS.size; attempt += 1) {
+    try {
+      return await client.openSession(installation, current);
+    } catch (error) {
+      if (!(error instanceof UnsupportedOptionError)) throw error;
+      const option = error.option;
+      if (!OPTIONAL_REFUSABLE_OPTIONS.has(option) || !(option in current)) {
+        throw error;
+      }
+      const event =
+        option === 'appendSystemPrompt'
+          ? 'append_system_prompt_unsupported'
+          : 'session_option_unsupported';
+      onLifecycleDrop([
+        {
+          at: Date.now(),
+          kind: 'lifecycle',
+          payload: {
+            event,
+            option,
+            reason: messageOf(error),
+          },
         },
-      },
-    ]);
-    const { appendSystemPrompt: _refused, ...withoutAppend } = options;
-    return client.openSession(installation, withoutAppend);
+      ]);
+      if (option === 'appendSystemPrompt') {
+        const { appendSystemPrompt: _dropped, ...rest } = current;
+        current = rest;
+      } else if (option === 'endTurnProcessesOnAbort') {
+        const { endTurnProcessesOnAbort: _dropped, ...rest } = current;
+        current = rest;
+      } else if (option === 'nativeMemoryDefault') {
+        const { nativeMemoryDefault: _dropped, ...rest } = current;
+        current = rest;
+      } else if (option === 'name') {
+        const { name: _dropped, ...rest } = current;
+        current = rest;
+      } else {
+        throw error;
+      }
+    }
   }
+  return client.openSession(installation, current);
 }
 
 function unavailableInstallationMessage(
@@ -1184,8 +1304,22 @@ export async function runOarWorkerSession(
         });
         resumedSession = openedSession;
         directResumed = true;
-      } catch {
-        // Native transcript may be missing/corrupt (e.g. switched account dir); fall back to a cold open.
+      } catch (resumeError) {
+        const classified = classifyOarSessionError(resumeError);
+        if (!classified.recoverableByColdOpen) {
+          throw resumeError;
+        }
+        // Native transcript may be missing/archived/wrong-cwd; record structured reason and cold-open.
+        openDropParts.push({
+          at: Date.now(),
+          kind: 'lifecycle',
+          payload: {
+            event: 'resume_fallback',
+            code: classified.code,
+            ...(classified.reason !== undefined ? { reason: classified.reason } : {}),
+            message: classified.message,
+          },
+        });
         openedSession = await openOarRuntimeSession(client, installation, sessionOptions, (parts) =>
           openDropParts.push(...parts),
         );

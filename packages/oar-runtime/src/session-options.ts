@@ -5,6 +5,9 @@ import { sanitizeWorkerEnvironment } from '@cairn/shared/shell-env';
 /** Claude Code defers MCP tools behind its own tool search once they exceed 5% of context. */
 export const CLAUDE_TOOL_SEARCH_MODE = 'auto:5';
 
+/** Default in-memory raw-record retention cap per OAR session (16 MiB) to bound daemon RAM on long tasks. */
+export const DEFAULT_OAR_RETAINED_BYTES = 16 * 1024 * 1024;
+
 export interface OarWorkerSessionOpenInput {
   readonly cwd: string;
   /**
@@ -17,6 +20,14 @@ export interface OarWorkerSessionOpenInput {
   readonly model?: string;
   readonly runtime?: HarnessRuntime;
   readonly userConfiguration?: SessionOptions['userConfiguration'];
+  /** Optional human-readable task/session name surfaced in native runtime UIs (OAR O7). */
+  readonly name?: string;
+  /** Terminate subprocesses spawned during a turn when aborted (OAR O4; defaults to true). */
+  readonly endTurnProcessesOnAbort?: boolean;
+  /** Lower native background auto-memory defaults to off (OAR O9; defaults to 'off'). */
+  readonly nativeMemoryDefault?: 'off' | false;
+  /** Bound in-memory record retention bytes (OAR O5; defaults to 16 MiB). */
+  readonly retainedBytes?: number;
 }
 
 /**
@@ -36,6 +47,11 @@ export function oarWorkerSessionOptions(
     ...sanitizeWorkerEnvironment(process.env, input.env),
   };
   const userConfiguration = input.userConfiguration;
+  const endTurnProcessesOnAbort = input.endTurnProcessesOnAbort ?? true;
+  const nativeMemoryDefault = input.nativeMemoryDefault === false ? undefined : 'off';
+  const retainedBytes = input.retainedBytes ?? DEFAULT_OAR_RETAINED_BYTES;
+  const trimmedName =
+    typeof input.name === 'string' && input.name.trim() !== '' ? input.name.trim() : undefined;
   return {
     cwd: input.cwd,
     ...(mcpServers !== undefined && mcpServers.length > 0 ? { mcpServers } : {}),
@@ -44,6 +60,10 @@ export function oarWorkerSessionOptions(
       : {}),
     ...(input.model !== undefined ? { model: input.model } : {}),
     ...(userConfiguration !== undefined ? { userConfiguration } : {}),
+    ...(trimmedName !== undefined ? { name: trimmedName } : {}),
+    ...(endTurnProcessesOnAbort ? { endTurnProcessesOnAbort: true } : {}),
+    ...(nativeMemoryDefault !== undefined ? { nativeMemoryDefault } : {}),
+    ...(retainedBytes > 0 ? { retainedBytes } : {}),
     ...(Object.keys(env).length > 0 ? { env } : {}),
   };
 }
