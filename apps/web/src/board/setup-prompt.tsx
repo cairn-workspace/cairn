@@ -159,7 +159,10 @@ function ModelsPrompt({ models, empty }: { models: ModelSides; empty: boolean })
         data-variant="empty"
         className="mx-auto mb-10 flex w-[calc(100%-2rem)] max-w-chat flex-1 flex-col items-center justify-center gap-4 text-center"
       >
-        <p className="m-0 voice-title text-title text-balance text-foreground">
+        <p
+          data-testid="setup-prompt-label"
+          className="m-0 voice-title text-title text-balance text-foreground"
+        >
           {models.tasks
             ? t('Coordinator 还缺模型')
             : t('先接入一个模型来源，Coordinator 才能回复你')}
@@ -169,10 +172,10 @@ function ModelsPrompt({ models, empty }: { models: ModelSides; empty: boolean })
           data-testid="setup-prompt-action"
           size="lg"
           className="h-11 gap-2 rounded-(--radius-control) px-5 text-title"
-          render={<Link to={href} />}
+          render={<Link to={models.tasks ? COORDINATOR_ROUTING_HREF : href} />}
         >
           <Key className="size-5" />
-          {t('接入模型来源')}
+          {models.tasks ? t('选 Coordinator 模型') : t('接入模型来源')}
         </Button>
       </div>
     );

@@ -23,6 +23,7 @@ import {
 } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useModelCatalog, useThreadModelControl } from '../api/conversation-model.js';
+import { toastCoordinatorNotReady } from '../api/coordinator-not-ready.js';
 import { useApiMutations, useMemories, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import {
@@ -1971,6 +1972,29 @@ export function HomeC({
       {rawWorkPanel}
     </DockedPanelSlideSlot>
   );
+  const openModelSetup = (coordinatorOnly: boolean) => {
+    if (coordinatorOnly) {
+      const hashIdx = COORDINATOR_ROUTING_HREF.indexOf('#');
+      const hash = hashIdx >= 0 ? COORDINATOR_ROUTING_HREF.slice(hashIdx) : '';
+      navigate({ pathname: settingsHref('routing'), search: location.search, hash });
+      return;
+    }
+    navigate({ pathname: settingsHref('routing'), search: location.search });
+  };
+  const notifyModelsBlocked = () => {
+    const needsPick = setupStep?.models.tasks === true;
+    toastCoordinatorNotReady(
+      needsPick ? t('Coordinator 还缺模型') : t('Coordinator 还不能回答'),
+      needsPick
+        ? t('给 Coordinator 选一个可用的模型后，它就能回复你。')
+        : t('先接入模型来源，再发一次。'),
+      undefined,
+      {
+        label: needsPick ? t('选 Coordinator 模型') : t('接入模型来源'),
+        onClick: () => openModelSetup(needsPick),
+      },
+    );
+  };
   const composerPlaceholder = modelsBlocked
     ? t('接入模型来源后就能发消息')
     : projectName != null
@@ -2107,6 +2131,7 @@ export function HomeC({
                       ? undefined
                       : () => {}
               }
+              onBlockedSend={archived === null && modelsBlocked ? notifyModelsBlocked : undefined}
               onRewind={archived === null ? surface.onRewind : undefined}
               onRetryGreeting={archived === null ? surface.onRetryGreeting : undefined}
               onWithdraw={archived === null ? surface.onWithdraw : undefined}
@@ -2115,11 +2140,7 @@ export function HomeC({
               composerReplacement={archivedBar}
               hideComposer={setupEmpty}
               earlier={surface.earlier}
-              onSettings={() => {
-                const hashIdx = COORDINATOR_ROUTING_HREF.indexOf('#');
-                const hash = hashIdx >= 0 ? COORDINATOR_ROUTING_HREF.slice(hashIdx) : '';
-                navigate({ pathname: settingsHref('routing'), search: location.search, hash });
-              }}
+              onSettings={() => openModelSetup(true)}
               todoGlances={todoGlances}
               draftScope={chiefDraftKeys(draftProjectId ?? projectId).scope}
               draftStorageKey={chiefDraftKeys(draftProjectId ?? projectId).localKey}

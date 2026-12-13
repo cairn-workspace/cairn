@@ -110,6 +110,14 @@ test('creating the first project is blocked until both steps are done; later pro
   expect(projectCreationBlocked({ projects: 0, progress: undefined })).toBe(false);
 });
 
+test('skipping first-run setup unblocks creating the first project', () => {
+  const step1 = { models: none, confirmed: false };
+  const step2 = { models: both, confirmed: false };
+  expect(projectCreationBlocked({ projects: 0, progress: step1, skipped: true })).toBe(false);
+  expect(projectCreationBlocked({ projects: 0, progress: step2, skipped: true })).toBe(false);
+  expect(projectCreationBlocked({ projects: 0, progress: step2, skipped: false })).toBe(true);
+});
+
 test('never reports a missing-model setup step while disconnected or when setup queries failed', () => {
   expect(
     resolveLiveSetupStep({

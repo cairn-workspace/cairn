@@ -23,7 +23,12 @@ import {
 } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { projectCreationBlocked, setupOpenStep } from '../board/first-run-checklist-model.js';
-import { SETUP_HREF, setFirstRunSkipped, useFirstRunSetup } from '../board/first-run-setup.js';
+import {
+  firstRunSkipped,
+  SETUP_HREF,
+  setFirstRunSkipped,
+  useFirstRunSetup,
+} from '../board/first-run-setup.js';
 import { PROJECT_ICON_COMPONENTS } from '../board/project-icon-map.js';
 import { ProjectIconPicker } from '../board/project-icon-picker.js';
 import { FilterPicker } from '../components/filter-picker.js';
@@ -278,7 +283,12 @@ export function ProjectNewPage() {
 
   const setup = useFirstRunSetup();
   const blockedStep =
-    setup.progress !== undefined && projectCreationBlocked(setup)
+    setup.progress !== undefined &&
+    projectCreationBlocked({
+      projects: setup.projects,
+      progress: setup.progress,
+      skipped: firstRunSkipped(),
+    })
       ? setupOpenStep(setup.progress)
       : null;
   const [submittedPath, setSubmittedPath] = useState<string | null>(null);

@@ -46,6 +46,7 @@ import { chiefDefault } from '../fixtures/chief.js';
 import type { ChiefContent, ChiefStreamItem, FixtureSet } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
+import { settingsHref } from '../settings/settings-href.js';
 import { isApprovalRequest } from './approval-card-model.js';
 import {
   type CoordinatorLoad,
@@ -732,7 +733,15 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
       return;
     }
     if (isCoordinatorNotReady(error))
-      toastCoordinatorNotReady(t('Coordinator 还不能回答'), t('先接入模型来源，再发一次。'), error);
+      toastCoordinatorNotReady(
+        t('Coordinator 还不能回答'),
+        t('先接入模型来源，再发一次。'),
+        error,
+        {
+          label: t('接入模型来源'),
+          onClick: () => navigate(settingsHref('routing')),
+        },
+      );
   };
   const outboxScope = userId !== undefined && teamId !== undefined ? `${userId}/${teamId}` : null;
   const resumeRef = useRef({ deliver, sendFailed });

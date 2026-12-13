@@ -335,7 +335,7 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
     if (sending.current) return;
     const fullDraft = fullDraftRef.current;
     const text = toWire(fullDraft, registry).trim();
-    if (text === '' && !editable) {
+    if (!editable) {
       callback?.(text);
       return;
     }

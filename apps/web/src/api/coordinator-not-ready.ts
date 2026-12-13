@@ -7,7 +7,16 @@ export function isCoordinatorNotReady(error: unknown): boolean {
   return error instanceof ApiError && error.reason === COORDINATOR_NOT_READY;
 }
 
-export function toastCoordinatorNotReady(title: string, hint: string, error?: unknown): void {
+export function toastCoordinatorNotReady(
+  title: string,
+  hint: string,
+  error?: unknown,
+  action?: { label: string; onClick: () => void },
+): void {
   markErrorSurfaced(error);
-  toast.error(title, { description: hint });
+  toast.error(title, {
+    id: 'coordinator-not-ready',
+    description: hint,
+    ...(action !== undefined ? { action } : {}),
+  });
 }

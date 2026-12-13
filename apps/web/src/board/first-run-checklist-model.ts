@@ -170,7 +170,9 @@ export function setupShown(input: {
 export function projectCreationBlocked(input: {
   projects: number | undefined;
   progress: SetupProgress | undefined;
+  skipped?: boolean | undefined;
 }): boolean {
+  if (input.skipped === true) return false;
   if (input.projects === undefined || input.projects > 0 || input.progress === undefined) {
     return false;
   }

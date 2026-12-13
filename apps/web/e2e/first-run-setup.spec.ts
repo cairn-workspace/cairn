@@ -363,6 +363,31 @@ test('setup can be skipped for now and stays skipped across reloads; a team with
   await expect(other.getByTestId('first-run-setup')).toHaveCount(0);
 });
 
+test('skipping setup unblocks /app/project/new at both step 1 and step 2', async ({ page, browser }) => {
+  await open(page, { ...fresh(), bound: false });
+  await page.getByTestId('first-run-skip').click();
+  await expect(page.getByTestId('home-c')).toBeVisible();
+
+  await page.goto('/app/project/new');
+  await expect(page.locator('#prj-new-name')).toBeVisible();
+  await expect(page.getByTestId('project-new-blocked')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '创建项目' })).toBeVisible();
+
+  // Also when step 1 is done (provider bound) and step 2 (confirm) is pending.
+  const step2Context = await browser.newContext();
+  const step2Page = await step2Context.newPage();
+  try {
+    await open(step2Page, fresh());
+    await step2Page.getByTestId('first-run-skip').click();
+    await expect(step2Page.getByTestId('home-c')).toBeVisible();
+    await step2Page.goto('/app/project/new');
+    await expect(step2Page.locator('#prj-new-name')).toBeVisible();
+    await expect(step2Page.getByTestId('project-new-blocked')).toHaveCount(0);
+  } finally {
+    await step2Context.close();
+  }
+});
+
 test('a saved Claude subscription with Claude Code found is the Coordinator pick', async ({ page }) => {
   const world: World = { ...fresh(), bound: false, subscription: true, claudeCodeFound: true };
   await open(page, world);

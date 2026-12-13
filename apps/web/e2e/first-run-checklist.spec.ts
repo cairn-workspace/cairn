@@ -356,3 +356,51 @@ test('an expired subscription does not count as a model source', async ({ page }
   await expect(prompt(page)).toHaveAttribute('data-step', 'models');
   await expect(action(page)).toHaveText('接入模型来源');
 });
+
+test('submitting on a read-only no-model composer gives visible actionable feedback instead of failing silently', async ({
+  page,
+}) => {
+  await open(page, fresh(), true);
+  const composer = page.getByTestId('chief-composer-input');
+  await expect(composer).toHaveAttribute('aria-readonly', 'true');
+
+  await page.getByTestId('chief-composer-send').click();
+  const firstToast = page.locator('[data-sonner-toast]').first();
+  await expect(firstToast).toContainText('Coordinator 还不能回答');
+  await expect(firstToast).toContainText('先接入模型来源');
+  const toastAction = firstToast.getByRole('button', { name: '接入模型来源' });
+  await expect(toastAction).toBeVisible();
+
+  await composer.focus();
+  await composer.press('Enter');
+  await expect(page.locator('[data-sonner-toast]').first()).toContainText('Coordinator 还不能回答');
+
+  await toastAction.click();
+  await expect(page).toHaveURL(/\/app\/settings\/routing/);
+});
+
+test('submitting when only the Coordinator model pick is missing tells the user to pick one and works at 390px and in English', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, { ...fresh(), connections: [SUBSCRIPTION], machines: [ONLINE] }, true);
+  await expect(page.getByTestId('chief-composer-input')).toHaveAttribute('aria-readonly', 'true');
+
+  await page.getByTestId('chief-composer-send').click();
+  const zhToast = page.locator('[data-sonner-toast]').first();
+  await expect(zhToast).toContainText('Coordinator 还缺模型');
+  await expect(zhToast).toContainText('给 Coordinator 选一个可用的模型后，它就能回复你。');
+  await expect(zhToast.getByRole('button', { name: '选 Coordinator 模型' })).toBeVisible();
+  const overflowZh = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  );
+  expect(overflowZh).toBe(false);
+
+  await page.evaluate(() => localStorage.setItem('cairn.locale', 'en'));
+  await page.reload();
+  await page.getByTestId('chief-composer-send').click();
+  const enToast = page.locator('[data-sonner-toast]').first();
+  await expect(enToast).toContainText('The Coordinator needs a model');
+  await expect(enToast).toContainText('Choose a model the Coordinator can use and it can reply to you.');
+  await expect(enToast.getByRole('button', { name: 'Choose Coordinator model' })).toBeVisible();
+});
