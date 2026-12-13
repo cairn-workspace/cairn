@@ -146,7 +146,8 @@ export function tokenizeShellCommand(rawInput: string): string[] {
   let quote: "'" | '"' | null = null;
 
   for (let i = 0; i < input.length; i += 1) {
-    const ch = input[i]!;
+    const ch = input[i];
+    if (ch === undefined) break;
     if (quote === "'") {
       if (ch === "'") {
         quote = null;
@@ -546,7 +547,8 @@ function parseCliOneLiner(
   let seenDoubleDash = false;
 
   while (idx < tokens.length) {
-    const tok = tokens[idx]!;
+    const tok = tokens[idx];
+    if (tok === undefined) break;
     if (!seenDoubleDash && tok === '--') {
       seenDoubleDash = true;
       idx += 1;
@@ -673,7 +675,8 @@ function parseCurlCommand(
   let endOfOptions = false;
 
   for (let idx = 1; idx < tokens.length; idx += 1) {
-    const tok = tokens[idx]!;
+    const tok = tokens[idx];
+    if (tok === undefined) break;
     if (!endOfOptions && tok === '--') {
       endOfOptions = true;
       continue;
@@ -727,7 +730,8 @@ function stripJsoncCommentsAndTrailingCommas(raw: string): string {
   let inBlockComment = false;
 
   for (let i = 0; i < raw.length; i += 1) {
-    const ch = raw[i]!;
+    const ch = raw[i];
+    if (ch === undefined) break;
     const next = raw[i + 1];
 
     if (inLineComment) {
@@ -778,7 +782,8 @@ function stripJsoncCommentsAndTrailingCommas(raw: string): string {
   inString = false;
   escaped = false;
   for (let i = 0; i < out.length; i += 1) {
-    const ch = out[i]!;
+    const ch = out[i];
+    if (ch === undefined) break;
     if (inString) {
       cleaned += ch;
       if (escaped) {
@@ -797,7 +802,11 @@ function stripJsoncCommentsAndTrailingCommas(raw: string): string {
     }
     if (ch === ',') {
       let j = i + 1;
-      while (j < out.length && /\s/.test(out[j]!)) j += 1;
+      while (j < out.length) {
+        const lookahead = out[j];
+        if (lookahead === undefined || !/\s/.test(lookahead)) break;
+        j += 1;
+      }
       if (out[j] === '}' || out[j] === ']') {
         continue;
       }
@@ -849,7 +858,11 @@ function parseJsonOrFragment(
       return server;
     });
     if (secretValues !== undefined) Object.assign(secretValues, extracted[0] ?? {});
-    return { primary: servers[0]!, servers };
+    const primary = servers[0];
+    if (primary === undefined) {
+      throw new PasteParseError('MCP JSON config is empty');
+    }
+    return { primary, servers };
   }
 
   if (
@@ -875,7 +888,11 @@ function parseJsonOrFragment(
     return server;
   });
   if (secretValues !== undefined) Object.assign(secretValues, extracted[0] ?? {});
-  return { primary: servers[0]!, servers };
+  const primary = servers[0];
+  if (primary === undefined) {
+    throw new PasteParseError('MCP JSON config is empty');
+  }
+  return { primary, servers };
 }
 
 /**
@@ -933,8 +950,9 @@ function parseMcpPasteInternal(
   // Extract leading KEY=VAL env assignments for direct commands
   const env: Record<string, string> = {};
   let cmdIdx = 0;
-  while (cmdIdx < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[cmdIdx]!)) {
-    const pair = tokens[cmdIdx]!;
+  while (cmdIdx < tokens.length) {
+    const pair = tokens[cmdIdx];
+    if (pair === undefined || !/^[A-Za-z_][A-Za-z0-9_]*=/.test(pair)) break;
     const eq = pair.indexOf('=');
     env[pair.slice(0, eq)] = pair.slice(eq + 1);
     cmdIdx += 1;
