@@ -128,7 +128,7 @@ describe('OAR multi-harness direct host worker routing (s99)', () => {
         updatedAt: nowMs(),
       })
       .run();
-    const grant = createSecret(
+    const pathGrant = createSecret(
       { db: s.db, box: s.secretBox },
       {
         teamId: s.team.id,
@@ -137,10 +137,19 @@ describe('OAR multi-harness direct host worker routing (s99)', () => {
         kind: 'env',
       },
     );
+    const benignGrant = createSecret(
+      { db: s.db, box: s.secretBox },
+      {
+        teamId: s.team.id,
+        name: 'CUSTOM_WORKER_FLAG',
+        value: 'enabled',
+        kind: 'env',
+      },
+    );
     seedSessionRoute(s, {
       provider: 'anthropic',
       modelId: 'claude-sonnet-4-6',
-      secrets: [grant.id],
+      secrets: [pathGrant.id, benignGrant.id],
     });
 
     const dispatched = await dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {
@@ -158,8 +167,9 @@ describe('OAR multi-harness direct host worker routing (s99)', () => {
     });
     expect(event?.accountId).toBeUndefined();
     const env = event?.env as Record<string, string> | undefined;
-    expect(env?.PI_CODING_AGENT_DIR).toBe('/custom/grant/pi-dir');
-    expect(env?.OAR_PI_AGENT_DIR).toContain('pi-agent');
+    expect(env?.PI_CODING_AGENT_DIR).toBeUndefined();
+    expect(env?.OAR_PI_AGENT_DIR).toBeUndefined();
+    expect(env?.CUSTOM_WORKER_FLAG).toBe('enabled');
   });
 
   test('follow-up steer_task resume keeps original claude runtime and model directly on host without accountId', async () => {
