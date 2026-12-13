@@ -278,7 +278,8 @@ export async function openImWorld(spec: WorldSpec): Promise<ImWorld> {
       ],
       { cwd: projectDir },
     );
-    const runnerId = s.db.select({ id: machine.id }).from(machine).get()?.id;
+    if (spec.withDaemon) daemon = await attachDaemon(stack, { toolsHome: spec.toolsHome });
+    const runnerId = daemon?.machineId ?? s.db.select({ id: machine.id }).from(machine).get()?.id;
     const created = await req(s.app, 'POST', '/api/projects', {
       name: RELEASE_PROJECT_NAME,
       repoKind: 'local',
@@ -292,7 +293,6 @@ export async function openImWorld(spec: WorldSpec): Promise<ImWorld> {
       .where(eq(project.name, RELEASE_PROJECT_NAME))
       .get()?.id;
     if (releaseProjectId === undefined) throw new Error('the seeded project is missing');
-    if (spec.withDaemon) daemon = await attachDaemon(stack, { toolsHome: spec.toolsHome });
     const session: Session = { handlers: null, sent: [] };
     const adapter: ImAdapter = {
       platform: 'wechat',
