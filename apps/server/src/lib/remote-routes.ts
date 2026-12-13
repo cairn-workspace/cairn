@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import type { NetworkInterfaceInfo } from 'node:os';
-import type { RemoteRoute, RemoteRoutesResponse } from '@cairn/shared';
+import type { RemoteRoute, RemoteRoutesResponse, TailscaleAccess } from '@cairn/shared';
 import { isLoopbackHost } from '../config.js';
 
 const WILDCARD_HOSTS = new Set(['0.0.0.0', '::', '[::]', '*', '']);
@@ -176,6 +176,65 @@ function candidateAddresses(host: string, interfaces: InterfaceTable): string[] 
     }
   }
   return [...found].sort();
+}
+
+export interface TailscaleBinaryProbe {
+  readonly installed: boolean;
+  readonly connected: boolean;
+}
+
+export function probeTailscaleBinary(
+  options: { timeoutMs?: number } = {},
+): Promise<TailscaleBinaryProbe> {
+  const timeout = options.timeoutMs ?? TAILSCALE_SERVE_TIMEOUT_MS;
+  return new Promise((resolve) => {
+    execFile(
+      'tailscale',
+      ['status', '--json'],
+      { timeout, maxBuffer: TAILSCALE_SERVE_MAX_BUFFER, windowsHide: true },
+      (err, stdout) => {
+        if (err !== null) {
+          const code = (err as NodeJS.ErrnoException).code;
+          if (code === 'ENOENT') {
+            resolve({ installed: false, connected: false });
+            return;
+          }
+          resolve({ installed: true, connected: false });
+          return;
+        }
+        try {
+          const parsed: unknown = JSON.parse(stdout);
+          const backendState =
+            isPlainRecord(parsed) && typeof parsed.BackendState === 'string'
+              ? parsed.BackendState
+              : '';
+          resolve({ installed: true, connected: backendState === 'Running' });
+        } catch {
+          resolve({ installed: true, connected: false });
+        }
+      },
+    );
+  });
+}
+
+export function resolveTailscaleAccess(
+  inputs: RouteInputs,
+  binaryProbe?: TailscaleBinaryProbe,
+): TailscaleAccess {
+  const httpsTailnet = parseTailscaleServeHttpsRoutes(inputs.tailscaleServeJson, inputs);
+  if (httpsTailnet.length > 0 && httpsTailnet[0] !== undefined) {
+    return { state: 'ready', url: httpsTailnet[0].url, consentUrl: null };
+  }
+  if (binaryProbe !== undefined) {
+    if (!binaryProbe.installed) {
+      return { state: 'not-installed', url: null, consentUrl: null };
+    }
+    if (!binaryProbe.connected) {
+      return { state: 'not-connected', url: null, consentUrl: null };
+    }
+    return { state: 'off', url: null, consentUrl: null };
+  }
+  return { state: 'not-installed', url: null, consentUrl: null };
 }
 
 export function buildRemoteRoutes(
