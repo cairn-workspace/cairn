@@ -240,12 +240,100 @@ export const acpAgentSpecSchema = z.object({
 });
 export type AcpAgentSpec = z.infer<typeof acpAgentSpecSchema>;
 
+export const acpRegistryContractStatusSchema = z.enum([
+  'works',
+  'needs_sign_in',
+  'broken',
+  'untested',
+]);
+export type AcpRegistryContractStatus = z.infer<typeof acpRegistryContractStatusSchema>;
+
+export interface AcpRegistryBinaryTarget {
+  readonly archive?: string;
+  readonly cmd: string;
+  readonly args?: readonly string[];
+  readonly env?: Readonly<Record<string, string>>;
+}
+
+export interface AcpRegistryDistribution {
+  readonly npx?: {
+    readonly package: string;
+    readonly args?: readonly string[];
+    readonly env?: Readonly<Record<string, string>>;
+  };
+  readonly uvx?: {
+    readonly package: string;
+    readonly args?: readonly string[];
+    readonly env?: Readonly<Record<string, string>>;
+  };
+  readonly binary?: Readonly<Record<string, AcpRegistryBinaryTarget>>;
+}
+
 export interface AcpPublicRegistryPreset {
   readonly id: string;
   readonly name: string;
+  readonly version?: string;
   readonly description: string;
+  readonly repository?: string;
+  readonly website?: string;
+  readonly icon?: string;
   readonly command: string;
   readonly args: readonly string[];
+  readonly env?: Readonly<Record<string, string>>;
+  readonly distributionKind?: 'binary' | 'npx' | 'uvx' | 'custom';
+  readonly distribution?: AcpRegistryDistribution;
+  readonly installable?: boolean;
+  readonly contractStatus?: AcpRegistryContractStatus;
+  readonly contractReason?: string;
+  readonly checkedAt?: string;
+}
+
+export function acpPlatformKey(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): string {
+  const osPart = platform === 'darwin' ? 'darwin' : platform === 'win32' ? 'windows' : 'linux';
+  const archPart = arch === 'arm64' ? 'aarch64' : 'x86_64';
+  return `${osPart}-${archPart}`;
+}
+
+export function resolveAcpDistribution(
+  distribution: AcpRegistryDistribution | undefined,
+  opts?: { readonly platform?: NodeJS.Platform; readonly arch?: string },
+): {
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly env?: Readonly<Record<string, string>>;
+  readonly distributionKind: 'binary' | 'npx' | 'uvx';
+} | null {
+  if (!distribution) return null;
+  const key = acpPlatformKey(opts?.platform, opts?.arch);
+  const binTarget = distribution.binary?.[key];
+  if (binTarget && binTarget.cmd.trim() !== '') {
+    return {
+      command: binTarget.cmd,
+      args: binTarget.args ?? [],
+      ...(binTarget.env ? { env: binTarget.env } : {}),
+      distributionKind: 'binary',
+    };
+  }
+  if (distribution.npx && distribution.npx.package.trim() !== '') {
+    return {
+      command: 'npx',
+      args: ['-y', distribution.npx.package, ...(distribution.npx.args ?? [])],
+      ...(distribution.npx.env ? { env: distribution.npx.env } : {}),
+      distributionKind: 'npx',
+    };
+  }
+  if (distribution.uvx && distribution.uvx.package.trim() !== '') {
+    return {
+      command: 'uvx',
+      args: [distribution.uvx.package, ...(distribution.uvx.args ?? [])],
+      ...(distribution.uvx.env ? { env: distribution.uvx.env } : {}),
+      distributionKind: 'uvx',
+    };
+  }
+  return null;
 }
 
 export const ACP_PUBLIC_REGISTRY_PRESETS: readonly AcpPublicRegistryPreset[] = Object.freeze([

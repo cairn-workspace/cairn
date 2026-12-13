@@ -339,6 +339,7 @@
           "apps/server/test/s154-server-version-dist-path.test.ts",
           "apps/server/test/s158-agent-profiles.test.ts",
           "apps/server/test/s178-runner-causes-and-path-leak.test.ts",
+          "apps/server/test/s180-acp-registry.test.ts",
           "apps/server/test/safe-defaults.test.ts",
           "apps/server/test/search-messages.test.ts",
           "apps/server/test/search-syntax.test.ts",

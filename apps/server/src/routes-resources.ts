@@ -1,5 +1,4 @@
 import {
-  ACP_PUBLIC_REGISTRY_PRESETS,
   acpAgentSpecSchema,
   bindGithubConnectorBodySchema,
   capabilitiesResponseSchema,
@@ -68,6 +67,7 @@ import {
   zodJson,
   zodQuery,
 } from './routes-helpers.js';
+import { getAcpRegistryService } from './services/acp-registry.js';
 import { listAutomationRuns } from './services/automation-pipeline.js';
 import { listTeamMachines, listTeamSkills, withSkillSource } from './services/bootstrap.js';
 import { AUTH_COOKIE } from './services/browser-session.js';
@@ -1098,9 +1098,11 @@ export function createResourceRoutes(ctx: AppContext) {
       return c.json({ ok: true, machines: pushed });
     })
 
-    .get('/api/teams/:id/acp/registry', (c) => {
+    .get('/api/teams/:id/acp/registry', async (c) => {
       requireTeam(ctx, c.req.param('id'));
-      return c.json({ presets: ACP_PUBLIC_REGISTRY_PRESETS });
+      const forceRefresh = c.req.query('refresh') === '1' || c.req.query('refresh') === 'true';
+      const snapshot = await getAcpRegistryService().getSnapshot({ forceRefresh });
+      return c.json(snapshot);
     })
 
     .post('/api/teams/:id/machines/:machineId/acp/agents', zodJson(acpAgentSpecSchema), (c) => {
