@@ -1254,7 +1254,7 @@ export class OarStreamStore implements RecordStream {
       this.positions.delete(row.id);
     }
     if (options?.assumeEmpty) {
-      if (fp !== null && fp.size > 0) {
+      if (fp !== null) {
         try {
           truncateSync(path, 0);
         } catch {
