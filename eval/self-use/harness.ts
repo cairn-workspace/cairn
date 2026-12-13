@@ -661,14 +661,22 @@ async function api(s: TestServer, method: string, path: string, body?: unknown):
 /**
  * Points HOME at a throwaway folder while the stack runs. The OAR Coordinator's shell is a pi
  * subprocess on this host that inherits this process's environment, so without it `~/Documents`
- * would be the owner's real folder.
+ * would be the owner's real folder. Pins COREPACK_HOME to the pre-stack HOME's Corepack cache
+ * when unset so offline pnpm invocations (such as code-task's hidden-test scorer) still find
+ * cached package managers instead of looking in the empty throwaway HOME.
  */
 function useThrowawayHome(dir: string): () => void {
-  const previous = process.env.HOME;
+  const previousHome = process.env.HOME;
+  const previousCorepackHome = process.env.COREPACK_HOME;
+  if (!previousCorepackHome?.trim() && previousHome) {
+    process.env.COREPACK_HOME = join(previousHome, '.cache', 'node', 'corepack');
+  }
   process.env.HOME = dir;
   return () => {
-    if (previous === undefined) delete process.env.HOME;
-    else process.env.HOME = previous;
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
+    if (previousCorepackHome === undefined) delete process.env.COREPACK_HOME;
+    else process.env.COREPACK_HOME = previousCorepackHome;
   };
 }
 
