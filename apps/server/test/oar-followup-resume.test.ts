@@ -479,6 +479,170 @@ describe('oar follow-up resume lifecycle', () => {
     ).toBe(false);
   });
 
+  test('a rejected input blocks newer live input until it resumes first', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = 'm-rejected-fifo';
+    const token = registerMachine(s, machineId);
+    const { events } = connectMachine(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    seedProjectTodo(s, sessionId, machineId, 'rejected-fifo');
+    oarStreamStoreOf(s.ctx).writeSessionMetadata(sessionId, {
+      ...oarStreamStoreOf(s.ctx).readSessionMetadata(sessionId),
+      prompt: 'original task prompt',
+    });
+    await setStatus(s, sessionId, token, 'active', 1);
+
+    expect(
+      (await postFollowup(s, sessionId, 'first rejected input', 'cm-rejected-first')).status,
+    ).toBe(200);
+    await appendRecords(s, sessionId, token, 1, [
+      {
+        oarSeq: 0,
+        at: Date.now(),
+        kind: 'user',
+        payload: { text: 'first rejected input', clientMessageId: 'cm-rejected-first' },
+      },
+      {
+        oarSeq: 1,
+        at: Date.now() + 1,
+        kind: 'lifecycle',
+        payload: {
+          event: 'input_delivery',
+          clientMessageId: 'cm-rejected-first',
+          outcome: 'rejected',
+          code: 'busy',
+        },
+      },
+    ]);
+    expect(
+      s.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, 'cm-rejected-first'))
+        .get(),
+    ).toMatchObject({ state: 'queued_offline', targetEpoch: 1 });
+
+    expect(
+      (await postFollowup(s, sessionId, 'second live steer', 'cm-after-rejected')).status,
+    ).toBe(200);
+    expect(
+      events.some(
+        (e) => e.type === 'oar.worker.input' && e.clientMessageId === 'cm-after-rejected',
+      ),
+    ).toBe(false);
+    expect(
+      s.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, 'cm-after-rejected'))
+        .get(),
+    ).toMatchObject({ state: 'queued_offline', targetEpoch: null });
+
+    await setStatus(s, sessionId, token, 'warm_idle', 1);
+    expect(
+      events.some(
+        (e) => e.type === 'oar.worker.dispose' && e.runEpoch === 1 && e.sessionId === sessionId,
+      ),
+    ).toBe(true);
+    expect(
+      events.some(
+        (e) => e.type === 'oar.worker.input' && e.clientMessageId === 'cm-after-rejected',
+      ),
+    ).toBe(false);
+    await setStatus(s, sessionId, token, 'disposed', 1);
+    await setStatus(s, sessionId, token, 'active', 2);
+
+    const firstRestartIndex = events.findIndex(
+      (e) =>
+        e.type === 'oar.worker' && e.runEpoch === 2 && e.clientMessageId === 'cm-rejected-first',
+    );
+    const secondRelayIndex = events.findIndex(
+      (e) => e.type === 'oar.worker.input' && e.clientMessageId === 'cm-after-rejected',
+    );
+    expect(firstRestartIndex).toBeGreaterThanOrEqual(0);
+    expect(secondRelayIndex).toBeGreaterThan(firstRestartIndex);
+  });
+
+  test('epoch restart keeps the oldest unproven input as owner even when it had no echo', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = 'm-restart-fifo-owner';
+    const token = registerMachine(s, machineId);
+    const { events } = connectMachine(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    seedProjectTodo(s, sessionId, machineId, 'restart-fifo-owner');
+    oarStreamStoreOf(s.ctx).writeSessionMetadata(sessionId, {
+      ...oarStreamStoreOf(s.ctx).readSessionMetadata(sessionId),
+      prompt: 'original task prompt',
+    });
+    await setStatus(s, sessionId, token, 'active', 1);
+
+    const at = Date.now();
+    for (const row of [
+      {
+        id: 'ofu_restart_older',
+        clientMessageId: 'cm-restart-older',
+        text: 'older unechoed input',
+        userRecordEmitted: 0,
+        createdAt: at,
+      },
+      {
+        id: 'ofu_restart_newer',
+        clientMessageId: 'cm-restart-newer',
+        text: 'newer echoed input',
+        userRecordEmitted: 1,
+        createdAt: at,
+      },
+    ]) {
+      s.db
+        .insert(oarSessionFollowup)
+        .values({
+          id: row.id,
+          sessionId,
+          teamId: s.team.id,
+          machineId,
+          clientMessageId: row.clientMessageId,
+          text: row.text,
+          state: 'queued_offline',
+          targetEpoch: 1,
+          userRecordEmitted: row.userRecordEmitted,
+          createdAt: row.createdAt,
+          updatedAt: row.createdAt,
+        })
+        .run();
+    }
+
+    await postPresence(s, token, []);
+
+    const restart = events.find((e) => e.type === 'oar.worker' && e.runEpoch === 2);
+    expect(restart).toMatchObject({
+      prompt: 'older unechoed input',
+      clientMessageId: 'cm-restart-older',
+    });
+    expect(
+      s.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, 'cm-restart-older'))
+        .get(),
+    ).toMatchObject({ state: 'resuming', targetEpoch: 2 });
+    expect(
+      s.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, 'cm-restart-newer'))
+        .get(),
+    ).toMatchObject({ state: 'queued_offline', targetEpoch: null });
+    const bubbles = oarStreamStoreOf(s.ctx)
+      .readAll(sessionId)
+      .filter(
+        (record) =>
+          record.kind === 'user' &&
+          (record.payload as { clientMessageId?: string })?.clientMessageId === 'cm-restart-older',
+      );
+    expect(bubbles).toHaveLength(1);
+    expect(bubbles[0]).toMatchObject({ runEpoch: 1 });
+  });
+
   test('a relayed input with echo but no delivery proof survives runner restart', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     const machineId = 'm-relayed-restart';

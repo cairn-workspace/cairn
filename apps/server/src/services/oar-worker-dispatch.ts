@@ -1446,7 +1446,7 @@ export function redispatchMeteredWorker(
   }
   const runner = workerDispatchRunner(deps, row.machineId ?? undefined);
   const runEpoch = row.runEpoch + 1;
-  const epochRestart = followupEpochRestartFor(deps, row.id, row.runEpoch);
+  const epochRestart = prepareFollowupEpochRestart(deps, row.id, row.runEpoch);
   const eventPlan = buildOarWorkerEventPlan(deps, {
     sessionId: row.id,
     runtime: plan.runtime,
@@ -1729,6 +1729,9 @@ export function reconcileOarWorkerPresence(
     // active/parked_offline lost by runner: re-dispatch at epoch+1, or interrupt on second loss.
     if (row.status === 'active' || row.status === 'parked_offline') {
       const hadEpochRecords = epochHasRecords(deps.store, row.id, row.runEpoch);
+      const meta = deps.store.readSessionMetadata(row.id);
+      const nextEpoch = row.runEpoch + 1;
+      const restartFollowup = prepareFollowupEpochRestart(deps, row.id, row.runEpoch);
       const restartPlans: Array<{ event: MachineOarWorkerEvent; recordMetadata: () => void }> = [];
       deps.db.transaction(
         () => {
@@ -1740,8 +1743,6 @@ export function reconcileOarWorkerPresence(
             }
           }
           const decision = noteLossAndMaybeInterrupt(deps.db, row, now);
-          const meta = deps.store.readSessionMetadata(row.id);
-          const nextEpoch = row.runEpoch + 1;
           if (
             decision === 'interrupted' ||
             meta === null ||
@@ -1774,7 +1775,6 @@ export function reconcileOarWorkerPresence(
             .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
             .run();
           if (claimed.changes !== 1) return;
-          const restartFollowup = followupEpochRestartFor(deps, row.id, row.runEpoch);
           retargetFollowupsForEpochRestart(deps.db, {
             sessionId: row.id,
             fromEpoch: row.runEpoch,
@@ -1846,7 +1846,7 @@ export function redispatchQuotaParkedWorker(
     .where(eq(todo.latestBuildId, row.id))
     .get();
   const projectId = priorMetadata?.projectId ?? linkedTodo?.projectId ?? null;
-  const epochRestart = followupEpochRestartFor(deps, row.id, row.runEpoch);
+  const epochRestart = prepareFollowupEpochRestart(deps, row.id, row.runEpoch);
   const eventPlan = buildOarWorkerEventPlan(deps, {
     sessionId: row.id,
     runtime: row.runtime,
@@ -2172,11 +2172,12 @@ function shipFollowupOwningEpoch(
  * presence redispatch all create `epoch+1`; the logical input must remain the
  * same ledger row instead of becoming an anonymous continuation.
  */
-export function followupEpochRestartFor(
+export function prepareFollowupEpochRestart(
   deps: Pick<OarWorkerDispatchDeps, 'db' | 'store'>,
   sessionId: string,
   runEpoch: number,
 ): OarFollowupEpochRestart | undefined {
+  let restart: OarFollowupEpochRestart | undefined;
   const shipFollowup = shipFollowupOwningEpoch(deps, sessionId, runEpoch);
   if (shipFollowup !== undefined) {
     const clientMessageId = shipFollowup.clientMessageId;
@@ -2185,30 +2186,28 @@ export function followupEpochRestartFor(
       clientMessageId,
     );
     if (ship === undefined) return undefined;
-    return {
+    restart = {
       followupId: shipFollowup.id,
       clientMessageId,
       prompt: shipFollowup.text,
       ship,
     };
+  } else {
+    const pending = listPendingFollowupsForSession(deps.db, sessionId);
+    const ordinary = pending.find((candidate) => candidate.targetEpoch === runEpoch);
+    if (ordinary === undefined) return undefined;
+    restart = {
+      followupId: ordinary.id,
+      clientMessageId: ordinary.clientMessageId,
+      prompt: ordinary.text,
+    };
   }
-  const pending = listPendingFollowupsForSession(deps.db, sessionId);
-  const ordinary =
-    pending.find(
-      (followup) => followup.state === 'resuming' && followup.targetEpoch === runEpoch,
-    ) ??
-    pending.find(
-      (followup) =>
-        (followup.state === 'relayed' || followup.state === 'queued_offline') &&
-        followup.targetEpoch === runEpoch &&
-        followup.userRecordEmitted === 1,
-    );
-  if (ordinary === undefined) return undefined;
-  return {
-    followupId: ordinary.id,
-    clientMessageId: ordinary.clientMessageId,
-    prompt: ordinary.text,
-  };
+  const followup = getFollowup(deps.db, sessionId, restart.clientMessageId);
+  if (followup !== undefined && followup.userRecordEmitted !== 1) {
+    appendFollowupUserRecordSync(deps, { sessionId, runEpoch }, followup);
+    updateFollowup(deps.db, followup.id, { userRecordEmitted: 1 });
+  }
+  return restart;
 }
 
 /** Move the durable input onto the replacement epoch after that epoch was dispatched. */
@@ -2220,7 +2219,6 @@ export function markFollowupEpochRestarted(
   updateFollowup(db, restart.followupId, {
     state: 'resuming',
     targetEpoch: nextEpoch,
-    userRecordEmitted: 1,
   });
 }
 
@@ -2293,33 +2291,52 @@ function nextFreeOarSeq(store: OarStreamStore, sessionId: string, runEpoch: numb
   return max + 1;
 }
 
+type ServerOarRecordsInput = {
+  sessionId: string;
+  runEpoch: number;
+  records: Array<{ kind: StreamRecord['kind']; payload: unknown }>;
+};
+
+function serverOarAppendRequest(store: OarStreamStore, input: ServerOarRecordsInput) {
+  const base = nextFreeOarSeq(store, input.sessionId, input.runEpoch);
+  const now = nowMs();
+  return {
+    sessionId: input.sessionId,
+    runEpoch: input.runEpoch,
+    records: input.records.map((record, index) => ({
+      oarSeq: base + index,
+      at: now + index,
+      kind: record.kind,
+      payload: record.payload,
+    })),
+  };
+}
+
+function retryableStreamAppendError(error: unknown): boolean {
+  return error instanceof StreamSequenceConflictError || error instanceof StreamSequenceGapError;
+}
+
 async function appendServerOarRecords(
   store: OarStreamStore,
-  input: {
-    sessionId: string;
-    runEpoch: number;
-    records: Array<{ kind: StreamRecord['kind']; payload: unknown }>;
-  },
+  input: ServerOarRecordsInput,
 ): Promise<void> {
   for (let attempt = 0; ; attempt += 1) {
-    const base = nextFreeOarSeq(store, input.sessionId, input.runEpoch);
-    const now = nowMs();
     try {
-      await store.appendServerOwned({
-        sessionId: input.sessionId,
-        runEpoch: input.runEpoch,
-        records: input.records.map((record, index) => ({
-          oarSeq: base + index,
-          at: now + index,
-          kind: record.kind,
-          payload: record.payload,
-        })),
-      });
+      await store.appendServerOwned(serverOarAppendRequest(store, input));
       return;
     } catch (error) {
-      const retryable =
-        error instanceof StreamSequenceConflictError || error instanceof StreamSequenceGapError;
-      if (!retryable || attempt >= 4) throw error;
+      if (!retryableStreamAppendError(error) || attempt >= 4) throw error;
+    }
+  }
+}
+
+function appendServerOarRecordsSync(store: OarStreamStore, input: ServerOarRecordsInput): void {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      store.appendServerOwnedSync(serverOarAppendRequest(store, input));
+      return;
+    } catch (error) {
+      if (!retryableStreamAppendError(error) || attempt >= 4) throw error;
     }
   }
 }
@@ -2480,23 +2497,55 @@ function epochHasRecords(store: OarStreamStore, sessionId: string, runEpoch: num
  * epoch that just settled (the runner never appends there again); the resumed epoch then
  * starts its own sequence at zero. `userRecordEmitted` makes the write idempotent.
  */
+function followupUserRecordExists(
+  store: OarStreamStore,
+  sessionId: string,
+  clientMessageId: string,
+): boolean {
+  return store
+    .readAll(sessionId)
+    .some(
+      (record) =>
+        record.kind === 'user' &&
+        (record.payload as { clientMessageId?: string })?.clientMessageId === clientMessageId,
+    );
+}
+
+function followupUserRecordBatch(followup: FollowupRow) {
+  return [
+    {
+      kind: 'user' as const,
+      payload: {
+        text: followup.text,
+        ...(followup.clientMessageId ? { clientMessageId: followup.clientMessageId } : {}),
+      },
+    },
+  ];
+}
+
 async function appendFollowupUserRecord(
   deps: Pick<OarWorkerDispatchDeps, 'store'>,
   row: SessionRow,
   followup: FollowupRow,
 ): Promise<void> {
+  if (followupUserRecordExists(deps.store, row.id, followup.clientMessageId)) return;
   await appendServerOarRecords(deps.store, {
     sessionId: row.id,
     runEpoch: row.runEpoch,
-    records: [
-      {
-        kind: 'user',
-        payload: {
-          text: followup.text,
-          ...(followup.clientMessageId ? { clientMessageId: followup.clientMessageId } : {}),
-        },
-      },
-    ],
+    records: followupUserRecordBatch(followup),
+  });
+}
+
+function appendFollowupUserRecordSync(
+  deps: Pick<OarWorkerDispatchDeps, 'store'>,
+  input: { sessionId: string; runEpoch: number },
+  followup: FollowupRow,
+): void {
+  if (followupUserRecordExists(deps.store, input.sessionId, followup.clientMessageId)) return;
+  appendServerOarRecordsSync(deps.store, {
+    sessionId: input.sessionId,
+    runEpoch: input.runEpoch,
+    records: followupUserRecordBatch(followup),
   });
 }
 
@@ -2805,8 +2854,18 @@ export async function drainOarSessionFollowups(
         continue;
       }
       if (followup.state === 'queued_offline' && followup.targetEpoch === row.runEpoch) {
-        // Attempted on this live epoch and rejected: the terminal status resumes it.
-        continue;
+        // Attempted on this live epoch and rejected: newer input must not pass it.
+        if (row.status === 'warm_idle') {
+          deps.machineHub.sendToMachine(
+            machineId,
+            machineOarWorkerDisposeEventSchema.parse({
+              type: 'oar.worker.dispose',
+              sessionId: row.id,
+              runEpoch: row.runEpoch,
+            }),
+          );
+        }
+        return;
       }
       if (followup.userRecordEmitted === 1) {
         // The owner bubble was already appended while settled/offline. Relaying via

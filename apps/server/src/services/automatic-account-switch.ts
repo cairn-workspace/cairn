@@ -25,8 +25,8 @@ import { coordinatorThreadRow, ensureChief } from './chief-store.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import {
   buildOarWorkerEventPlan,
-  followupEpochRestartFor,
   type OarWorkerDispatchDeps,
+  prepareFollowupEpochRestart,
   retargetFollowupsForEpochRestart,
   workerDispatchEnv,
 } from './oar-worker-dispatch.js';
@@ -819,7 +819,11 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       automatic: true,
     });
 
-    const epochRestart = followupEpochRestartFor(input.dispatchDeps, targetRow.id, settledEpoch);
+    const epochRestart = prepareFollowupEpochRestart(
+      input.dispatchDeps,
+      targetRow.id,
+      settledEpoch,
+    );
     const workerEventPlan = buildOarWorkerEventPlan(input.dispatchDeps, {
       sessionId: targetRow.id,
       runtime: targetRow.runtime,
