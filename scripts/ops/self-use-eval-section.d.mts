@@ -1,5 +1,5 @@
-export const DEFAULT_EVAL_HISTORY: string;
-export const EVAL_SCENARIOS: readonly [
+export declare const DEFAULT_EVAL_HISTORY: string;
+export declare const EVAL_SCENARIOS: readonly [
   'digest',
   'mail',
   'wechat',
@@ -31,6 +31,6 @@ export interface EvalSection {
   canaryOnly: EvalRun[];
 }
 
-export function readEvalHistory(path?: string): EvalRun[];
-export function evalSection(runs: readonly EvalRun[], perScenario?: number): EvalSection;
-export function formatEvalSection(section: EvalSection): string[];
+export declare function readEvalHistory(path?: string): EvalRun[];
+export declare function evalSection(runs: readonly EvalRun[], perScenario?: number): EvalSection;
+export declare function formatEvalSection(section: EvalSection): string[];

@@ -16,7 +16,7 @@ afterEach(async () => {
   }
 });
 
-function createStreamingFakeRuntime(): Runtime {
+function createStreamingFakeRuntime(events: readonly Record<string, unknown>[]): Runtime {
   return {
     async installation() {
       return { kind: 'available', version: '1.0.0-fake' } as unknown as AvailableInstallation;
@@ -46,11 +46,7 @@ function createStreamingFakeRuntime(): Runtime {
             body: {
               type: 'assistant_event',
               native: {},
-              events: [
-                { kind: 'reasoning', content: { kind: 'text', text: 'think' } },
-                { kind: 'text_delta', text: 'a' },
-                { kind: 'turn_ended', outcome: { kind: 'completed' } },
-              ],
+              events,
             },
           } as unknown as RawEvent);
           return { kind: 'accepted' };
@@ -115,7 +111,13 @@ describe('coordinator live reasoning and text_delta streaming', () => {
 
     const store = new OarStreamStore({ db: s.db, streamsDir: join(s.dataDir, 'streams') });
     const registry = createCoordinatorRuntimeRegistry({
-      overrides: { pi: createStreamingFakeRuntime() },
+      overrides: {
+        pi: createStreamingFakeRuntime([
+          { kind: 'reasoning', content: { kind: 'text', text: 'think' } },
+          { kind: 'text_delta', text: 'a' },
+          { kind: 'turn_ended', outcome: { kind: 'completed' } },
+        ]),
+      },
     });
     const supervisor = new OarCoordinatorSupervisor({
       box: s.secretBox,
@@ -177,56 +179,13 @@ describe('coordinator live reasoning and text_delta streaming', () => {
       })
       .run();
 
-    const runtime = {
-      async installation() {
-        return { kind: 'available', version: '1.0.0-fake' } as unknown as AvailableInstallation;
-      },
-      async session(_installation: AvailableInstallation, options: SessionOptions) {
-        const sessionId = options.resume ?? 'fake-coord-tool-narration-1';
-        let nextSeq = 0;
-        const observers = new Set<(record: RawEvent) => void>();
-        const emit = (record: RawEvent) => {
-          for (const observer of observers) observer(record);
-        };
-        return {
-          id: sessionId,
-          rawEvents(observer: (record: RawEvent) => void) {
-            observers.add(observer);
-            return () => {
-              observers.delete(observer);
-            };
-          },
-          async prompt(_input: string) {
-            emit({
-              kind: 'frame',
-              seq: nextSeq++,
-              receivedAt: Date.now(),
-              sessionId,
-              agentPath: [],
-              body: {
-                type: 'assistant_event',
-                native: {},
-                events: [
-                  { kind: 'text_delta', text: "I'll search team memory for breakfast habits." },
-                  { kind: 'tool_call_started', callId: 'tc-1', tool: 'memory_search' },
-                  { kind: 'tool_call_ended', callId: 'tc-1', ok: true },
-                  { kind: 'text_delta', text: '长期记忆里没有关于早餐习惯的记录。' },
-                  { kind: 'turn_ended', outcome: { kind: 'completed' } },
-                ],
-              },
-            } as unknown as RawEvent);
-            return { kind: 'accepted' };
-          },
-          async deliver(_input: string) {
-            return { kind: 'delivered' };
-          },
-          async abort() {
-            return { kind: 'accepted' };
-          },
-          async dispose() {},
-        };
-      },
-    } as unknown as Runtime;
+    const runtime = createStreamingFakeRuntime([
+      { kind: 'text_delta', text: "I'll search team memory for breakfast habits." },
+      { kind: 'tool_call_started', callId: 'tc-1', tool: 'memory_search' },
+      { kind: 'tool_call_ended', callId: 'tc-1', ok: true },
+      { kind: 'text_delta', text: '长期记忆里没有关于早餐习惯的记录。' },
+      { kind: 'turn_ended', outcome: { kind: 'completed' } },
+    ]);
 
     const store = new OarStreamStore({ db: s.db, streamsDir: join(s.dataDir, 'streams') });
     const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: runtime } });
