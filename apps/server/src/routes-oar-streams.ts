@@ -86,13 +86,13 @@ import {
   markOarFollowupsDeliveredForEpoch,
   noteOarFollowupUserEchoFromRecord,
   providerIdOfModel,
-  reconcileOpeningWorkerSessions,
   relayOarWorkerInput,
   resolveWorkerRoute,
   resumeRelayedFollowupsOnTerminalStatus,
 } from './services/oar-worker-dispatch.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from './services/oar-worker-dispatch-context.js';
 import {
+  reconcileOpeningWorkerSessions,
   settleOarWorkerTodoStopped,
   syncOarWorkerTodoStatus,
 } from './services/oar-worker-todo-sync.js';

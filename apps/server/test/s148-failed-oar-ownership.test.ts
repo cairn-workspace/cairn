@@ -5,7 +5,7 @@ import { build, coordinatorInput, dueEvent, session, todo } from '../src/db/sche
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { listNeedsYou } from '../src/services/needs-you.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import { reconcileOpeningWorkerSessions } from '../src/services/oar-worker-dispatch.js';
+import { reconcileOpeningWorkerSessions } from '../src/services/oar-worker-todo-sync.js';
 import {
   COORDINATOR_TURN_DEADLINE_MS,
   handoffUnclaimedOwnershipWake,

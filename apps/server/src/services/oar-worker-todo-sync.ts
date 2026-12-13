@@ -24,7 +24,10 @@ import {
 import type { TeamStreamHub } from './events.js';
 import { appendWorkerCloseJournal } from './memory-journal.js';
 import { isCoordinatorWatchedWorker } from './oar-control-plane-hooks.js';
+import { expireStalledStops } from './oar-stop-timeout.js';
 import type { OarStreamStore } from './oar-stream-store.js';
+import { disposeWarmWorkersWithoutRunner } from './oar-worker-dispatch.js';
+import type { OarWorkerDispatchDeps, OarWorkerReconcileScope } from './oar-worker-dispatch-deps.js';
 import { enqueueCoalescedWorkerWake } from './oar-worker-wake-coalesce.js';
 import { canTransitionPhase } from './phase.js';
 import { getTodo } from './todo-read.js';
@@ -523,4 +526,27 @@ export function markReconciledWorkerTodoFailed(
     .run();
   const updated = getTodo({ db: deps.db }, row.id);
   if (updated !== null) deps.hub?.publishTodoDoc(updated.teamId, updated);
+}
+
+export function reconcileOpeningWorkerSessions(
+  deps: OarWorkerDispatchDeps,
+  scope: OarWorkerReconcileScope = {},
+): void {
+  expireStalledStops(deps.db);
+  disposeWarmWorkersWithoutRunner(deps, scope);
+  const reconciled = deps.store.reconcileOpeningSessions({
+    kind: 'worker',
+    isMachineConnected: (machineId) => deps.machineHub.isConnected(machineId),
+    ...scope,
+  });
+  for (const entry of reconciled) {
+    deps.logger?.warn(
+      { sessionId: entry.sessionId, machineId: entry.machineId, reason: entry.reason },
+      'OAR worker session failed while opening',
+    );
+    markReconciledWorkerTodoFailed(
+      deps.hub === undefined ? { db: deps.db } : { db: deps.db, hub: deps.hub },
+      entry.sessionId,
+    );
+  }
 }

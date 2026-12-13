@@ -3,7 +3,6 @@ import { posix } from 'node:path';
 import {
   type AccountVendor,
   capabilityMissingLabels,
-  type GitIdentity,
   type HarnessRuntime,
   harnessRuntimeSchema,
   type MachineOarWorkerEvent,
@@ -27,7 +26,6 @@ import {
   type TodoRecord,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import {
@@ -44,46 +42,24 @@ import {
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { attachmentIdsInUserText, normalizeAttachmentIdRef } from './attachment-authorization.js';
-import { restoreChiefWatchForWorkerSession } from './chief/wakes.js';
+import { restoreChiefWatchForWorkerSession } from './chief/watch-store.js';
 import { coalesceClientMessage } from './client-message.js';
 import { harnessRuntimeForTeamProvider, missingCapabilityItems } from './dispatch-eligibility.js';
 import { projectRepoRef, readLocalCheckoutOriginUrl } from './git.js';
-import type { MachineWakeHub } from './machine-wake-hub.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
 import { syncCoordinatorPiAgentDir } from './oar-pi-agent-dir.js';
-import { expireStalledStops } from './oar-stop-timeout.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import { StreamSequenceConflictError, StreamSequenceGapError } from './oar-stream-store.js';
-import { markReconciledWorkerTodoFailed } from './oar-worker-todo-sync.js';
+import type {
+  OarWorkerDispatchDeps,
+  OarWorkerReconcileScope,
+  OarWorkerSessionHub as SessionHub,
+} from './oar-worker-dispatch-deps.js';
 import { sessionRouteModel, workPolicyFor } from './routing-rules.js';
 import { grantedSecretNames, openEnvSecretValues } from './secrets.js';
 import { activeServerPiProviders } from './server-host-accounts.js';
 
-type SessionHub = Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
-type TeamHub = { publishTodoDoc: (teamId: string, doc: TodoRecord) => void };
-
-export interface OarWorkerDispatchDeps {
-  db: Db;
-  machineHub: SessionHub;
-  store: OarStreamStore;
-  teamId: string;
-  secretBox: SecretBox;
-  dataDir?: string | undefined;
-  hub?: TeamHub | undefined;
-  logger?: Pick<Logger, 'warn'>;
-  commitIdentity?: GitIdentity | undefined;
-  /** Clears a quota wait so an owner follow-up can resume a rate-limited session. */
-  releaseQuotaWait?: ((sessionId: string) => boolean) | undefined;
-  /** Parks a session behind a Gate 3 quota wait when all eligible runners are rate limited. */
-  applyQuotaWait?:
-    | ((input: {
-        sessionId: string;
-        teamId: string;
-        vendor: AccountVendor;
-        limitedUntil: number | null;
-      }) => void)
-    | undefined;
-}
+export type { OarWorkerDispatchDeps, OarWorkerReconcileScope };
 
 export interface ResolvedWorkerRoute {
   runtime: HarnessRuntime;
@@ -342,11 +318,6 @@ export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
   /** Internal: false when the prompt is model-authored (Coordinator dispatch), so it grants nothing. */
   grantPromptAttachments?: boolean;
 };
-
-export interface OarWorkerReconcileScope {
-  teamId?: string;
-  machineId?: string;
-}
 
 function sessionRow(db: Db, sessionId: string): SessionRow | undefined {
   return db.select().from(session).where(eq(session.id, sessionId)).all()[0];
@@ -764,29 +735,6 @@ export function disposeWarmWorkersWithoutRunner(
       .set({ status: 'disposed', closedAt: row.closedAt ?? now, updatedAt: now })
       .where(and(eq(session.id, row.id), eq(session.status, 'warm_idle')))
       .run();
-  }
-}
-
-export function reconcileOpeningWorkerSessions(
-  deps: OarWorkerDispatchDeps,
-  scope: OarWorkerReconcileScope = {},
-): void {
-  expireStalledStops(deps.db);
-  disposeWarmWorkersWithoutRunner(deps, scope);
-  const reconciled = deps.store.reconcileOpeningSessions({
-    kind: 'worker',
-    isMachineConnected: (machineId) => deps.machineHub.isConnected(machineId),
-    ...scope,
-  });
-  for (const entry of reconciled) {
-    deps.logger?.warn(
-      { sessionId: entry.sessionId, machineId: entry.machineId, reason: entry.reason },
-      'OAR worker session failed while opening',
-    );
-    markReconciledWorkerTodoFailed(
-      deps.hub === undefined ? { db: deps.db } : { db: deps.db, hub: deps.hub },
-      entry.sessionId,
-    );
   }
 }
 

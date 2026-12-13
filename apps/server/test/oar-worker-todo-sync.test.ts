@@ -15,11 +15,11 @@ import { attachOarWorkerFile } from '../src/services/agent-attachments.js';
 import { ensureChief } from '../src/services/chief-store.js';
 import { readMemoryDocument } from '../src/services/memory-files.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
+import { drainOarSessionFollowups } from '../src/services/oar-worker-dispatch.js';
 import {
-  drainOarSessionFollowups,
   reconcileOpeningWorkerSessions,
-} from '../src/services/oar-worker-dispatch.js';
-import { syncOarWorkerTodoStatus } from '../src/services/oar-worker-todo-sync.js';
+  syncOarWorkerTodoStatus,
+} from '../src/services/oar-worker-todo-sync.js';
 import { ensureResearchProject } from '../src/services/projects.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';

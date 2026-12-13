@@ -38,7 +38,7 @@ import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import { publicFileSourceRow, resolveFileSource } from './file-source.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import type { McpOAuthState } from './mcp-servers.js';
-import type { OarWorkerDispatchDeps } from './oar-worker-dispatch.js';
+import type { OarWorkerDispatchDeps } from './oar-worker-dispatch-deps.js';
 import type { OAuthClientConfig } from './oauth.js';
 import type { VapidKeys } from './push.js';
 import { profileForStep as profileForStepRoute } from './routing-rules.js';

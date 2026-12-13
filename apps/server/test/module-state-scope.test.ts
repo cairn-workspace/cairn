@@ -64,7 +64,7 @@ const ALLOWED: Record<string, string> = {
     'per-machine last-seen runner bootId keyed on unique machineId for reconnect reconciliation',
   'apps/server/src/services/oar-worker-dispatch.ts:LIVE_STATUSES_FOR_RECONCILE':
     'constant lookup table',
-  'apps/server/src/services/oar-worker-dispatch.ts:LIVE_OAR_INPUT_STATUSES':
+  'apps/server/src/services/oar-worker-dispatch.ts:LIVE_OAR_INPUT_STATUS_SET':
     'constant lookup table',
   'apps/server/src/services/oar-worker-dispatch.ts:SETTLED_OAR_FOLLOWUP_STATUSES':
     'constant lookup table',
