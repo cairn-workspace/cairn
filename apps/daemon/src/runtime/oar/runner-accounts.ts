@@ -945,8 +945,12 @@ export class RunnerAccountsManager {
     let plan: string | undefined;
 
     const auth =
-      authRaw && typeof authRaw === 'object' && 'kind' in authRaw && authRaw.kind === 'ok'
-        ? (authRaw as unknown as { value: unknown }).value
+      authRaw &&
+      typeof authRaw === 'object' &&
+      'kind' in authRaw &&
+      authRaw.kind === 'ok' &&
+      'value' in authRaw
+        ? authRaw.value
         : authRaw;
 
     if (auth && typeof auth === 'object' && 'kind' in auth) {
@@ -1319,8 +1323,12 @@ export class RunnerAccountsManager {
             : null;
 
     const auth =
-      authRaw && typeof authRaw === 'object' && 'kind' in authRaw && authRaw.kind === 'ok'
-        ? (authRaw as unknown as { value: unknown }).value
+      authRaw &&
+      typeof authRaw === 'object' &&
+      'kind' in authRaw &&
+      authRaw.kind === 'ok' &&
+      'value' in authRaw
+        ? authRaw.value
         : authRaw;
 
     const loggedIn =

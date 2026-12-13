@@ -5,9 +5,9 @@ import {
   type OarDeliverResult,
   type OarRuntimeSession,
   type OarWorkerInput,
-  OarWorkerInputSource,
+  type OarWorkerInputSource,
 } from '../src/adapter.js';
-import { OarStreamRecordPump } from '../src/record-pump.js';
+import type { OarStreamRecordPump } from '../src/record-pump.js';
 import type { OarStreamRecordPart } from '../src/stream-mapper.js';
 
 const ACCEPTED: OarControlOutcome = { kind: 'accepted' };
@@ -49,27 +49,21 @@ class InputIdValidatingSession implements OarRuntimeSession {
 
 function inputSourceOf(inputs: readonly OarWorkerInput[]): OarWorkerInputSource {
   let calls = 0;
-  return new OarWorkerInputSource({
-    next: async () => {
+  return {
+    nextUnless: async () => {
       const input = inputs[calls] ?? null;
       calls += 1;
       return input;
     },
-  });
+    putBack: () => {},
+  } as unknown as OarWorkerInputSource;
 }
 
 function pumpDouble(): OarStreamRecordPump {
-  return new OarStreamRecordPump({
-    sessionId: 'session-input-id',
-    runEpoch: 1,
-    append: async (req) => ({
-      sessionId: req.sessionId,
-      runEpoch: req.runEpoch,
-      accepted: req.records.length,
-      duplicates: 0,
-      lastGlobalSeq: req.records.length,
-    }),
-  });
+  return {
+    waitForIdle: async () => {},
+    enqueue: () => {},
+  } as unknown as OarStreamRecordPump;
 }
 
 describe('worker follow-up input identity', () => {
