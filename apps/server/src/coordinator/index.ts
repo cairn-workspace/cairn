@@ -491,6 +491,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       })
       .finally(() => {
         draining.delete(threadId);
+        if (!closing && dirty.has(threadId)) queueMicrotask(() => startDrain(threadId));
       });
     draining.set(threadId, running);
   };
@@ -560,6 +561,8 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
   timer.unref();
   tick();
 
+  const stopping = new Set<Promise<void>>();
+
   return {
     supervisor,
     wake,
@@ -570,7 +573,14 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       }
     },
     signalStop: (threadId: string) => {
-      void supervisor.stopTurn(threadId).catch(() => {});
+      const task = supervisor
+        .stopTurn(threadId)
+        .then(() => undefined)
+        .catch(() => undefined)
+        .finally(() => {
+          stopping.delete(task);
+        });
+      stopping.add(task);
     },
     cacheAuditSnapshot: () => ({
       summary: summarizePromptCacheAudit([]),
@@ -579,7 +589,9 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     tick,
     idle: async () => {
       await Promise.resolve();
-      while (draining.size > 0) await Promise.allSettled([...draining.values()]);
+      while (draining.size > 0 || stopping.size > 0) {
+        await Promise.allSettled([...draining.values(), ...stopping.values()]);
+      }
     },
     close: async (): Promise<void> => {
       closing = true;

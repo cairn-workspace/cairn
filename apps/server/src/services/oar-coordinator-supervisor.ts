@@ -980,8 +980,9 @@ export class OarCoordinatorSupervisor {
     if (!managed || managed.inFlight === null) {
       throw new HttpError(409, 'no chief turn in flight (Coordinator 当前没有在回复)');
     }
+    this.threads.delete(threadId);
     managed.inFlight.abort('Stopped by owner');
-    await this.disposeThreadSession(threadId);
+    await this.disposeManagedSession(threadId, managed);
     return { delegated: true };
   }
 
@@ -1059,6 +1060,18 @@ export class OarCoordinatorSupervisor {
     const managed = this.threads.get(threadId);
     if (!managed) return;
     this.threads.delete(threadId);
+    await this.disposeManagedSession(threadId, managed);
+  }
+
+  private async disposeManagedSession(
+    threadId: string,
+    managed: ManagedThreadSession,
+  ): Promise<void> {
+    this.reanchorTracker.reset(threadId);
+    clearSessionMemoryPrefix(threadId, this.deps.db);
+    if (this.threads.get(threadId) === managed) {
+      this.threads.delete(threadId);
+    }
     try {
       await managed.live.dispose();
     } finally {

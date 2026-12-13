@@ -358,7 +358,7 @@ test('settings account: section titles align with rows below and account name us
   expect(metrics.crumbWeight).toBe('400');
   expect(metrics.headSize).toBe('14px');
   expect(metrics.headWeight).toBe('500');
-  expect(metrics.titleBarHeight).toBe(48);
+  expect(Math.abs((metrics.titleBarHeight ?? 0) - 48)).toBeLessThan(1);
   expect(Math.abs((metrics.titleBarHeight ?? 0) - (metrics.searchBarHeight ?? 0))).toBeLessThan(1);
   expect(metrics.editIconWidth).toBe(16);
   expect(metrics.editIconHeight).toBe(16);

@@ -93,6 +93,7 @@ interface FakeRuntimeOptions {
     controls: { sessionId: string; seq: () => number },
   ) => Promise<DeliverResult> | DeliverResult;
   readonly onOpen?: (options: SessionOptions) => void;
+  readonly onDispose?: () => Promise<void> | void;
   /** Replays one native frame to each new subscriber, as Pi replays its session history on open. */
   readonly replayOnSubscribe?: boolean;
 }
@@ -192,6 +193,7 @@ function createFakeOarRuntime(opts: FakeRuntimeOptions = {}): {
           return { landed: 'steered' } as DeliverResult;
         },
         async dispose() {
+          await opts.onDispose?.();
           disposed += 1;
         },
       };
@@ -2666,5 +2668,35 @@ describe('OAR Coordinator Supervisor', () => {
         .where(eq(chiefMessage.id, `chief-msg-${secondStepId}`))
         .get(),
     ).toBeDefined();
+  });
+
+  test('coordinator.idle waits for signalStop disposal before returning', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const threadId = seedChiefThread(s, 'chief-stop-dispose-wait');
+    queueInServerUserTurn(s, threadId, 'LONG turn');
+    let disposed = false;
+    let prompted = false;
+    const fake = createFakeOarRuntime({
+      onPrompt: async () => {
+        prompted = true;
+        return { kind: 'accepted' } as unknown as ControlOutcome;
+      },
+      onDispose: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        disposed = true;
+      },
+    });
+    setCoordinatorInServer(true);
+    const coordinator = startInServerCoordinator(s, fake);
+    disposables.push(async () => {
+      await coordinator.close();
+      setCoordinatorInServer(false);
+    });
+    await waitFor(() => prompted && coordinator.supervisor.hasActiveTurn(threadId));
+
+    coordinator.signalStop(threadId);
+    await coordinator.idle();
+    expect(disposed).toBe(true);
   });
 });
