@@ -27,7 +27,7 @@ spacing:
 
 # Cairn web design
 
-The single entry for UI work. The frontmatter holds the tokens; `/design.html` (`pnpm --filter @cairn/web dev`) is the living style guide that renders them on the real CSS (`src/styles/shadcn.css`). `node scripts/design-rules-for.mjs <paths>` prints the rule rows that apply to the paths you touch (this file plus the matching surface files). Grayscale layout options for an owner pick: `.agents/skills/options-prototype-cairn/SKILL.md`. Inventory of every dialog, popover and route, captured and graded: `.agents/skills/ui-inventory-cairn/SKILL.md`. Primitive manifest: `src/components/ui/INVENTORY.md`.
+The single entry for UI work. The frontmatter holds the tokens; `/design.html` (`pnpm --filter @cairn/web dev`) is the living style guide that renders them on the real CSS (`src/styles/shadcn.css`). `node scripts/design-rules-for.mjs <paths>` prints the rule rows that apply to the paths you touch (this file plus the matching surface files). Inventory of every dialog, popover and route, captured and graded: `.agents/skills/ui-inventory-cairn/SKILL.md`. Primitive manifest: `src/components/ui/INVENTORY.md`.
 
 ## Surfaces
 
@@ -51,7 +51,7 @@ A row stays only while it changes output. Its check names the test that carries 
 
 | Id | Rule | Check |
 |---|---|---|
-| P2 | A feature that changes a main surface (first run, Coordinator chat, sidebar, Worker view, inbox, settings) starts as a grayscale prototype the owner picks from; fixes and single settings are exempt. | H |
+| P2 | A change to a main surface is built in the real app and shown as real rendered before/after screenshots (P7). When the layout direction is open, build each direction on its own branch in the real app, screenshot each, and the owner picks; delete the other branches. Small changes (a button, wording, spacing) are built directly. | H |
 | P3 | Acceptance covers every state a touched component can reach: empty, loading, failure, offline, rate-limited, long content, pending question, 390px and dark; seed what the stack cannot produce and label it fixture. Nothing scrolls sideways at 390px. | H |
 | P7 | Visual changes are accepted by real rendered pixels: before/after screenshots of the P3 states at 1440px and 390px in light and dark, never by computed styles or source reading alone. | H |
 
