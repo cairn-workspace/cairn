@@ -346,23 +346,13 @@ function defaultAutomations(deps: CoordinatorMcpDeps): AutomationsHandler {
   };
 }
 
-function findTeamProjectByIdOrName(
-  db: Db,
-  teamId: string,
-  requested: string,
-) {
+function findTeamProjectByIdOrName(db: Db, teamId: string, requested: string) {
   const trimmed = requested.trim();
   if (trimmed === '') return undefined;
   const byId = db
     .select()
     .from(project)
-    .where(
-      and(
-        eq(project.id, trimmed),
-        eq(project.teamId, teamId),
-        isNull(project.archivedAt),
-      ),
-    )
+    .where(and(eq(project.id, trimmed), eq(project.teamId, teamId), isNull(project.archivedAt)))
     .get();
   if (byId) return byId;
   const lower = trimmed.toLowerCase();

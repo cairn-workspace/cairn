@@ -180,7 +180,7 @@ describe('dispatch_task (live Coordinator MCP tool)', () => {
     disposables.push(() => s.dispose());
     const machineId = insertMachine(s, { name: 'dispatch-named-runner' });
     machineEvents(s, machineId);
-    const now = new Date().toISOString();
+    const now = Date.now();
     s.db
       .insert(projectTable)
       .values({

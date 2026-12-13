@@ -6,6 +6,9 @@ export const EVAL_SCENARIOS: readonly [
   'computer',
   'code-task',
   'coordinator-voice',
+  'coordinator-routing',
+  'followup-relay',
+  'helpers',
 ];
 
 interface EvalRun {

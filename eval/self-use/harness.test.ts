@@ -487,7 +487,7 @@ describe('a model id outside the two assigned ids is a product red', () => {
   });
 
   it('ignores non-inference GET/HEAD probes so a 404 model discovery probe is not recorded as model:null', async () => {
-    const upstream = (async (url: string | URL | Request, init?: RequestInit) => {
+    const upstream = (async (_url: string | URL | Request, init?: RequestInit) => {
       if ((init?.method ?? 'GET') === 'GET') {
         return new Response('not found', { status: 404 });
       }
