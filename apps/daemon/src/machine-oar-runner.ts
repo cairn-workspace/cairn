@@ -504,17 +504,34 @@ export async function connectOarMachineRunner(
           return {};
         }
       };
+      let cachedAccounts: MachineCapabilities['accounts'] | undefined;
+      let accountsProbeInFlight: Promise<MachineCapabilities['accounts']> | undefined;
       const probeAccounts = async (): Promise<MachineCapabilities['accounts']> => {
-        try {
-          const probe = accounts.snapshot().catch((error: unknown) => {
-            options.logger.machine(`account probe failed: ${messageOf(error)}`);
-            return undefined;
-          });
-          return await withOarPresenceProbeGrace(probe);
-        } catch (error) {
-          options.logger.machine(`account probe failed: ${messageOf(error)}`);
-          return undefined;
+        if (accountsProbeInFlight === undefined) {
+          let timedOut = false;
+          const started = accounts
+            .snapshot()
+            .then((snap) => {
+              cachedAccounts = snap;
+              if (timedOut && activeConnectionId !== undefined) {
+                void sendPresence(activeConnectionId);
+              }
+              return snap;
+            })
+            .catch((error: unknown) => {
+              options.logger.machine(`account probe failed: ${messageOf(error)}`);
+              return cachedAccounts;
+            })
+            .finally(() => {
+              accountsProbeInFlight = undefined;
+            });
+          accountsProbeInFlight = started;
+          const withinGrace = await withOarPresenceProbeGrace(started);
+          if (withinGrace !== undefined) return withinGrace;
+          timedOut = true;
+          return cachedAccounts;
         }
+        return (await withOarPresenceProbeGrace(accountsProbeInFlight)) ?? cachedAccounts;
       };
       const [disk, runtimes, desktopState, reportedAccounts, openBrowsers] = await Promise.all([
         diskGuard.check(),

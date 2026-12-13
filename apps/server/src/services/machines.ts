@@ -90,9 +90,44 @@ export function findApiKeyByPlain(db: Db, plain: string) {
 
 export { machineRunningCount } from './dispatch-eligibility.js';
 
+function synthesizeInstalledAccountSlots(
+  row: typeof machine.$inferSelect,
+  parsedCapabilities: MachineCapabilities | null | undefined,
+): MachineCapabilities | null | undefined {
+  const devinInstalled = parsedCapabilities?.devin?.installed === true;
+  const antigravityInstalled = parsedCapabilities?.antigravity?.installed === true;
+  const claudeInstalled = row.claudeCodeReport?.installed === true;
+  if (!devinInstalled && !antigravityInstalled && !claudeInstalled) return parsedCapabilities;
+  const existing = parsedCapabilities?.accounts ?? {};
+  let changed = false;
+  const nextAccounts: NonNullable<MachineCapabilities['accounts']> = { ...existing };
+  if (devinInstalled && nextAccounts.devin === undefined) {
+    nextAccounts.devin = { activeAccountId: null, accounts: [] };
+    changed = true;
+  }
+  if (antigravityInstalled && nextAccounts.antigravity === undefined) {
+    nextAccounts.antigravity = { activeAccountId: null, accounts: [] };
+    changed = true;
+  }
+  if (claudeInstalled && nextAccounts.claude === undefined) {
+    nextAccounts.claude = { activeAccountId: null, accounts: [] };
+    changed = true;
+  }
+  if (!changed) return parsedCapabilities;
+  return {
+    mcpServers: [],
+    skills: [],
+    ...(parsedCapabilities ?? {}),
+    accounts: nextAccounts,
+  };
+}
+
 export function toMachineRecord(row: typeof machine.$inferSelect, runningSteps?: number) {
   const login = claudeLoginSchema.safeParse(row.claudeCodeReport?.login);
-  const parsedCapabilities = parseStoredCapabilities(row.capabilities);
+  const parsedCapabilities = synthesizeInstalledAccountSlots(
+    row,
+    parseStoredCapabilities(row.capabilities),
+  );
   const reportedHostname =
     row.claudeCodeReport?.hostname ??
     parsedCapabilities?.hostname ??
