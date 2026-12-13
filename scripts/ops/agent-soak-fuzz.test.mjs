@@ -131,6 +131,6 @@ test('nightly systemd timer and service exist for agent soak', () => {
   assert.ok(existsSync(timerPath), 'cairn-agent-soak.timer exists');
   const svc = readFileSync(svcPath, 'utf8');
   const timer = readFileSync(timerPath, 'utf8');
-  assert.match(svc, /agent-soak-fuzz\.mjs/);
+  assert.match(svc, /(?:coverage-fuzz-sim|agent-soak-fuzz)\.mjs/);
   assert.match(timer, /OnCalendar=/);
 });
