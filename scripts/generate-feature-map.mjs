@@ -668,8 +668,18 @@ function loadCoverageSources(cwd) {
   const journeyScripts = walkFiles(path.join(cwd, 'scripts/journeys'), cwd, (rel) =>
     rel.endsWith('.mjs'),
   ).map((rel) => ({ file: rel, content: readTextIfExists(path.join(cwd, rel)) ?? '' }));
+  const unitTestFiles = [
+    ...walkFiles(path.join(cwd, 'apps/server/test'), cwd, (rel) => rel.endsWith('.test.ts')),
+    ...walkFiles(
+      path.join(cwd, 'apps/web/test'),
+      cwd,
+      (rel) => rel.endsWith('.test.ts') || rel.endsWith('.test.tsx'),
+    ),
+    ...walkFiles(path.join(cwd, 'packages/shared/test'), cwd, (rel) => rel.endsWith('.test.ts')),
+    ...walkFiles(path.join(cwd, 'scripts/ops'), cwd, (rel) => rel.endsWith('.test.mjs')),
+  ].map((rel) => ({ file: rel, content: readTextIfExists(path.join(cwd, rel)) ?? '' }));
 
-  return { journeys, baseline, vpRegistry, e2eFiles, evalFiles, journeyScripts };
+  return { journeys, baseline, vpRegistry, e2eFiles, evalFiles, journeyScripts, unitTestFiles };
 }
 
 export function extractInventory(cwd) {
@@ -702,7 +712,13 @@ export function generateFeatureMap(cwd) {
         routes: { web: new Set(), api: new Set() },
         tools: new Set(),
         runtimes: new Set(),
-        checks: { e2e: new Set(), eval: new Set(), journeys: new Set(), vp: new Set() },
+        checks: {
+          e2e: new Set(),
+          eval: new Set(),
+          journeys: new Set(),
+          vp: new Set(),
+          unit: new Set(),
+        },
         fakeDeps: new Set(def?.fakeDeps ?? []),
       });
     }
@@ -807,6 +823,54 @@ export function generateFeatureMap(cwd) {
     for (const ev of coverage.evalFiles) {
       if (needles.some((n) => ev.content.includes(n))) row.checks.eval.add(ev.file);
     }
+    const unitNeedles = [
+      ...needles,
+      ...[...row.routes.api]
+        .map((sig) =>
+          sig
+            .split(' ')
+            .slice(1)
+            .join(' ')
+            .replace(/:[^/]+/g, ''),
+        )
+        .filter((r) => r.length >= 8),
+      ...[...row.tools].filter((t) => t.length >= 5),
+    ];
+    for (const ut of coverage.unitTestFiles) {
+      if (unitNeedles.some((n) => ut.content.includes(n))) row.checks.unit.add(ut.file);
+    }
+  }
+
+  // Verified explicit test anchors for cross-cutting features whose tests do not repeat route strings verbatim (s175)
+  const VERIFIED_FEATURE_TEST_ANCHORS = {
+    'design-surface': ['apps/server/test/chief-drop-design-comment-ids.test.ts'],
+    'git-hosting': [
+      'apps/server/test/github-connection.test.ts',
+      'apps/server/test/github-oauth.test.ts',
+      'apps/server/test/project-github-no-local-path.test.ts',
+    ],
+    'mobile-web': ['apps/web/test/mobile-shell-polish.test.ts'],
+    'push-notifications': [
+      'apps/server/test/push.test.ts',
+      'apps/server/test/push-outcomes.test.ts',
+      'apps/server/test/thread-push.test.ts',
+    ],
+    'research-loop': ['apps/server/test/agent-turn-kernel.test.ts'],
+    'server-status': ['apps/server/test/app.test.ts', 'apps/server/test/provider-health.test.ts'],
+    'tailnet-login': [
+      'apps/server/test/cloudflare-access.test.ts',
+      'apps/server/test/clerk-auth.test.ts',
+      'apps/server/test/restart-and-proxy-auth.test.ts',
+    ],
+  };
+  for (const [fid, testFiles] of Object.entries(VERIFIED_FEATURE_TEST_ANCHORS)) {
+    const row = featureMap.get(fid);
+    if (!row) continue;
+    for (const relTest of testFiles) {
+      if (fs.existsSync(path.join(cwd, relTest))) {
+        row.checks.unit.add(relTest);
+      }
+    }
   }
 
   // Explicit scenario-to-feature mapping from eval/self-use/feature-map.ts (s170)
@@ -835,7 +899,8 @@ export function generateFeatureMap(cwd) {
       const evals = uniqueSorted([...row.checks.eval]);
       const journeys = uniqueSorted([...row.checks.journeys]);
       const vp = uniqueSorted([...row.checks.vp]);
-      const covered = e2e.length + evals.length + journeys.length + vp.length > 0;
+      const unit = uniqueSorted([...row.checks.unit]);
+      const covered = e2e.length + evals.length + journeys.length + vp.length + unit.length > 0;
       return {
         id: row.id,
         name: row.name,
@@ -848,7 +913,7 @@ export function generateFeatureMap(cwd) {
         },
         tools: uniqueSorted([...row.tools]),
         runtimes: uniqueSorted([...row.runtimes]),
-        checks: { e2e, eval: evals, journeys, vp },
+        checks: { e2e, eval: evals, journeys, vp, unit },
         fakeDeps: uniqueSorted([...row.fakeDeps]),
         covered,
       };
