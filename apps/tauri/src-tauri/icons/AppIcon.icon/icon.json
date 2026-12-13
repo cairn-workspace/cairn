@@ -2,7 +2,7 @@
   "fill-specializations": [
     {
       "value": {
-        "solid": "extended-srgb:0.92549,0.92157,0.90196,1.00000"
+        "solid": "extended-srgb:0.08235,0.08627,0.08235,1.00000"
       }
     },
     {
@@ -19,52 +19,26 @@
         {
           "name": "cairn",
           "image-name": "cairn.svg",
-          "glass": true,
+          "glass": false,
           "fill-specializations": [
             {
               "value": {
-                "linear-gradient": [
-                  "extended-srgb:0.12549,0.13333,0.12549,1.00000",
-                  "extended-srgb:0.45098,0.45882,0.43922,1.00000"
-                ],
-                "orientation": {
-                  "start": {
-                    "x": 0.3,
-                    "y": 0.2
-                  },
-                  "stop": {
-                    "x": 0.8,
-                    "y": 0.9
-                  }
-                }
+                "solid": "extended-srgb:0.94902,0.94902,0.92941,1.00000"
               }
             },
             {
               "appearance": "dark",
               "value": {
-                "linear-gradient": [
-                  "extended-srgb:0.94902,0.94902,0.92941,1.00000",
-                  "extended-srgb:0.54902,0.56078,0.54118,1.00000"
-                ],
-                "orientation": {
-                  "start": {
-                    "x": 0.3,
-                    "y": 0.2
-                  },
-                  "stop": {
-                    "x": 0.8,
-                    "y": 0.9
-                  }
-                }
+                "solid": "extended-srgb:0.94902,0.94902,0.92941,1.00000"
               }
             }
           ]
         }
       ],
-      "specular": true,
+      "specular": false,
       "shadow": {
         "kind": "neutral",
-        "opacity": 0.4
+        "opacity": 0
       },
       "translucency": {
         "enabled": false,

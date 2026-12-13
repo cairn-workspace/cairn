@@ -38,7 +38,7 @@ describe('brand assets match scripts/brand/generate-logo.mjs', () => {
     }
   });
 
-  it('the app icon is one filled Cairn layer with a gradient fill per appearance', () => {
+  it('the Dock uses warm white on black in each appearance without a cast shadow or specular highlights', () => {
     const files = new Map(GENERATED);
     const json = files.get(`${APP_ICON}/icon.json`);
     const layer = files.get(`${APP_ICON}/Assets/cairn.svg`);
@@ -53,7 +53,9 @@ describe('brand assets match scripts/brand/generate-logo.mjs', () => {
       'light',
       'dark',
     ]);
-    for (const fill of fills) expect(fill.value['linear-gradient']).toHaveLength(2);
+    for (const fill of fills) expect(fill.value).toEqual({ solid: expect.any(String) });
+    expect(layers[0].glass).toBe(false);
+    expect(icon.groups[0]).toMatchObject({ specular: false, shadow: { opacity: 0 } });
     const committedAssets = execFileSync('git', ['ls-files', '--', `${APP_ICON}/Assets`], {
       cwd: ROOT,
       encoding: 'utf8',
@@ -82,8 +84,14 @@ describe('brand assets match scripts/brand/generate-logo.mjs', () => {
       const { width, height } = decodePng(png);
       expect([width, height]).toEqual([ICNS_SLOTS[i]?.[1], ICNS_SLOTS[i]?.[1]]);
     });
-    const { width } = decodePng(readFileSync(resolve(ROOT, 'apps/tauri/src-tauri/icons/icon.png')));
-    expect(width).toBe(1024);
+    const master = readFileSync(resolve(ROOT, 'apps/tauri/src-tauri/icons/icon.png'));
+    expect(slots.find(([type]) => type === 'ic10')?.[1].equals(master)).toBe(true);
+    const { pixels } = decodePng(master);
+    const inkAt = (x: number, y: number) => pixels[(y * 1024 + x) * 4] ?? 0;
+    const upperLeftStroke = inkAt(286, 512);
+    const lowerRightStroke = inkAt(730, 598);
+    expect(Math.abs(upperLeftStroke - lowerRightStroke)).toBeLessThan(3);
+    expect(upperLeftStroke - inkAt(512, 240)).toBeGreaterThan(180);
   });
 
   it.each(GENERATED.filter(([path]) => path.endsWith('.svg')))(

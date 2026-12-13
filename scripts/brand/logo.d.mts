@@ -1,3 +1,4 @@
+export function appIconJson(platform: 'iOS' | 'macOS'): string;
 export function brandFiles(): [path: string, content: string][];
 export declare const APP_ICON: string;
 export declare const ICNS_SLOTS: [type: string, px: number][];

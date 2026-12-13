@@ -55,7 +55,7 @@ export type BrandGlyphSize = keyof typeof BRAND_GLYPH;
 export const APP_ICON = 'apps/tauri/src-tauri/icons/AppIcon.icon';
 
 const APP_ICON_SPAN = 640;
-const APP_ICON_GRADIENT = {
+const WEB_ICON_GRADIENT = {
   light: ['#202220', '#737570'],
   dark: ['#f2f2ed', '#8c8f8a'],
 };
@@ -154,13 +154,16 @@ export function trayFiles() {
 const srgb = (hex) =>
   `extended-srgb:${[1, 3, 5].map((i) => (Number.parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(5)).join(',')},1.00000`;
 
-function appIconJson() {
+export function appIconJson(platform) {
+  const web = platform === 'iOS';
   const byScheme = (value) => [
     { value: value('light') },
     { appearance: 'dark', value: value('dark') },
   ];
   const icon = {
-    'fill-specializations': byScheme((scheme) => ({ solid: srgb(PLATE[scheme].fill) })),
+    'fill-specializations': byScheme((scheme) => ({
+      solid: srgb(PLATE[web ? scheme : 'dark'].fill),
+    })),
     groups: [
       {
         name: 'Cairn',
@@ -168,15 +171,19 @@ function appIconJson() {
           {
             name: 'cairn',
             'image-name': 'cairn.svg',
-            glass: true,
-            'fill-specializations': byScheme((scheme) => ({
-              'linear-gradient': APP_ICON_GRADIENT[scheme].map(srgb),
-              orientation: { start: { x: 0.3, y: 0.2 }, stop: { x: 0.8, y: 0.9 } },
-            })),
+            glass: web,
+            'fill-specializations': byScheme((scheme) =>
+              web
+                ? {
+                    'linear-gradient': WEB_ICON_GRADIENT[scheme].map(srgb),
+                    orientation: { start: { x: 0.3, y: 0.2 }, stop: { x: 0.8, y: 0.9 } },
+                  }
+                : { solid: srgb('#f2f2ed') },
+            ),
           },
         ],
-        specular: true,
-        shadow: { kind: 'neutral', opacity: 0.4 },
+        specular: web,
+        shadow: { kind: 'neutral', opacity: web ? 0.4 : 0 },
         translucency: { enabled: false, value: 0 },
       },
     ],
@@ -216,7 +223,7 @@ export function brandFiles() {
     ['site/public/home-mark.svg', mark],
     ['apps/web/src/lib/brand-mark.ts', brandMarkModule()],
   ];
-  files.push([`${APP_ICON}/icon.json`, appIconJson()]);
+  files.push([`${APP_ICON}/icon.json`, appIconJson('macOS')]);
   files.push([`${APP_ICON}/Assets/cairn.svg`, appIconLayer()]);
   return files;
 }
