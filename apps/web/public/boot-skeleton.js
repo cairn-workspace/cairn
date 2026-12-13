@@ -1,4 +1,6 @@
 (() => {
+  const mark = 'M13 52C16 23 38 9 48 23C58 37 28 53 33 71C38 89 66 93 84 60 M16 77C26 62 52 25 74 23C96 21 82 50 57 61';
+  const drawing = mark.split(/ (?=M)/).map((part) => `<path class="boot-path" d="${part}" pathLength="1" />`).join('');
   try {
     let theme = localStorage.getItem('cairn-theme');
     if (theme !== 'light' && theme !== 'dark') {
@@ -54,23 +56,21 @@
     }
 
     const size = Math.max(160, Math.min(300, window.innerWidth - 96, window.innerHeight - 220));
-    const d =
-      'M-7 0 A7 7 0 0 1 7 0 A22 22 0 0 1 -37 0 A37 37 0 0 1 37 0 A52 52 0 0 1 -67 0 A67 67 0 0 1 67 0 A82 82 0 0 1 47.816 52.709';
     const caption = locale === 'zh' ? '正在连接…' : 'Connecting…';
 
     boot.innerHTML = `
-      <svg width="${size}" height="${size}" viewBox="-105 -105 210 210" aria-hidden="true" style="overflow:visible;color:${ink}">
+      <svg width="${size}" height="${size}" viewBox="-8 -8 116 116" aria-hidden="true" style="overflow:visible;color:${ink}">
         <defs>
           <filter id="cairn-boot-ink" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
-            <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" seed="7" result="warp" />
-            <feDisplacementMap in="SourceGraphic" in2="warp" scale="1.6" xChannelSelector="R" yChannelSelector="G" result="rough" />
-            <feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="1" seed="2" result="grain" />
+            <feTurbulence type="fractalNoise" baseFrequency="1.5" numOctaves="2" seed="7" result="warp" />
+            <feDisplacementMap in="SourceGraphic" in2="warp" scale="0.85" xChannelSelector="R" yChannelSelector="G" result="rough" />
+            <feTurbulence type="fractalNoise" baseFrequency="2.6" numOctaves="1" seed="2" result="grain" />
             <feColorMatrix in="grain" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -3.2 2.55" result="holes" />
             <feComposite in="rough" in2="holes" operator="in" />
           </filter>
         </defs>
-        <g filter="url(#cairn-boot-ink)">
-          <path class="boot-path" d="${d}" pathLength="1" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" />
+        <g filter="url(#cairn-boot-ink)" fill="none" stroke="currentColor" stroke-width="8.2" stroke-linecap="round" stroke-linejoin="round">
+          ${drawing}
         </g>
       </svg>
       <div style="display:flex;flex-direction:column;align-items:center;gap:8px">
@@ -99,8 +99,6 @@
     const meta = light ? '#5f6165' : '#b7bbc0';
     const spiral = light ? '#343633' : '#bbbab7';
     const page = light ? '#f4f4f4' : '#292c2f';
-    const d =
-      'M-7 0 A7 7 0 0 1 7 0 A22 22 0 0 1 -37 0 A37 37 0 0 1 37 0 A52 52 0 0 1 -67 0 A67 67 0 0 1 67 0 A82 82 0 0 1 47.816 52.709';
     let shown = null;
     let lines = null;
     const render = () => {
@@ -112,18 +110,18 @@
         const size = Math.max(160, Math.min(300, window.innerWidth - 96, window.innerHeight - 220));
         boot.style.cssText = `position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:32px;padding:24px;box-sizing:border-box;background:${page};z-index:0;transition:opacity .24s ease;font:14px/20px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;font-variant-numeric:tabular-nums;text-align:center`;
         boot.innerHTML = `
-          <svg width="${size}" height="${size}" viewBox="-105 -105 210 210" aria-hidden="true" style="overflow:visible;color:${spiral}">
+          <svg width="${size}" height="${size}" viewBox="-8 -8 116 116" aria-hidden="true" style="overflow:visible;color:${spiral}">
             <defs>
               <filter id="cairn-boot-ink" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
-                <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" seed="7" result="warp" />
-                <feDisplacementMap in="SourceGraphic" in2="warp" scale="1.6" xChannelSelector="R" yChannelSelector="G" result="rough" />
-                <feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="1" seed="2" result="grain" />
+                <feTurbulence type="fractalNoise" baseFrequency="1.5" numOctaves="2" seed="7" result="warp" />
+                <feDisplacementMap in="SourceGraphic" in2="warp" scale="0.85" xChannelSelector="R" yChannelSelector="G" result="rough" />
+                <feTurbulence type="fractalNoise" baseFrequency="2.6" numOctaves="1" seed="2" result="grain" />
                 <feColorMatrix in="grain" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -3.2 2.55" result="holes" />
                 <feComposite in="rough" in2="holes" operator="in" />
               </filter>
             </defs>
-            <g filter="url(#cairn-boot-ink)">
-              <path d="${d}" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" />
+            <g filter="url(#cairn-boot-ink)" fill="none" stroke="currentColor" stroke-width="8.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="${mark}" />
             </g>
           </svg>
           <div style="position:relative;display:flex;flex-direction:column;align-items:center;gap:8px;max-width:min(520px,100%)">

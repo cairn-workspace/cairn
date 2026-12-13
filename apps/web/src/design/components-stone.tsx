@@ -24,7 +24,7 @@ export function StoneSection() {
       <Specimen
         id="tone-glyph"
         title="Tone glyph"
-        note="The status glyph family, one per tone; working is a turning arc, the spiral stays for agents"
+        note="The status glyph family, one per tone; working is a turning arc, the Cairn mark stays for agents"
         code={`<ToneGlyph tone="waiting" />\n<ToneGlyph tone="working" still />`}
       >
         {STONE_TONES.map((tone) => (

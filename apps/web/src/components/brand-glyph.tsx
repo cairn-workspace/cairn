@@ -1,7 +1,7 @@
 import type { SVGProps } from 'react';
 import { BRAND_GLYPH, type BrandGlyphSize } from '../lib/brand-mark.js';
 
-const SMALL_OPTICAL_DROP = 3.6;
+const strokes = BRAND_GLYPH.large.d.split(/ (?=M)/);
 
 export function BrandGlyphMark({
   optical = 'small',
@@ -10,22 +10,19 @@ export function BrandGlyphMark({
   optical?: BrandGlyphSize;
   busy?: boolean;
 }) {
-  const { box, scale, offset, band, d } = BRAND_GLYPH[optical];
-  const drop = optical === 'small' ? SMALL_OPTICAL_DROP : 0;
-  const stroke = {
-    d,
-    pathLength: 1,
-    fill: 'none',
-    stroke: 'currentColor',
-    strokeWidth: band,
-    strokeLinecap: 'round',
-  } as const;
+  const { band, d } = BRAND_GLYPH[optical];
   return (
     <g
-      transform={`translate(${box / 2} ${box / 2}) scale(${scale}) translate(${offset[0]} ${offset[1] + drop})`}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={band}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      transform={optical === 'small' ? 'translate(-5 -5) scale(1.1)' : undefined}
     >
-      <path {...stroke} opacity={busy ? 0.28 : 1} />
-      {busy && <path className="spiral-trace" {...stroke} />}
+      <path d={d} opacity={busy ? 0.28 : 1} />
+      {busy &&
+        strokes.map((part) => <path key={part} className="spiral-trace" d={part} pathLength={1} />)}
     </g>
   );
 }

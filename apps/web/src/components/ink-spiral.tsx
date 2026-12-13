@@ -2,8 +2,7 @@ import { cn } from 'cn';
 import { useId } from 'react';
 import { BRAND_GLYPH } from '../lib/brand-mark.js';
 
-const VIEW = 210;
-const STROKE = 9;
+const strokes = BRAND_GLYPH.large.d.split(/ (?=M)/);
 
 export function InkSpiral({
   size = 300,
@@ -27,14 +26,14 @@ export function InkSpiral({
         aria-hidden="true"
         width={size}
         height={size}
-        viewBox={`${-VIEW / 2} ${-VIEW / 2} ${VIEW} ${VIEW}`}
+        viewBox="-8 -8 116 116"
         className="absolute inset-0 overflow-visible text-content-secondary"
       >
         <defs>
           <filter id={filterId} x="-10%" y="-10%" width="120%" height="120%">
             <feTurbulence
               type="fractalNoise"
-              baseFrequency="0.8"
+              baseFrequency="1.5"
               numOctaves={2}
               seed={7}
               result="warp"
@@ -42,14 +41,14 @@ export function InkSpiral({
             <feDisplacementMap
               in="SourceGraphic"
               in2="warp"
-              scale={1.6}
+              scale={0.85}
               xChannelSelector="R"
               yChannelSelector="G"
               result="rough"
             />
             <feTurbulence
               type="fractalNoise"
-              baseFrequency="1.4"
+              baseFrequency="2.6"
               numOctaves={1}
               seed={2}
               result="grain"
@@ -64,15 +63,18 @@ export function InkSpiral({
           </filter>
         </defs>
         <g filter={`url(#${filterId})`}>
-          <path
-            d={BRAND_GLYPH.large.d}
-            pathLength={1}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={STROKE}
-            strokeLinecap="round"
-            className="spiral-draw"
-          />
+          {strokes.map((part) => (
+            <path
+              key={part}
+              d={part}
+              pathLength={1}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={BRAND_GLYPH.large.band}
+              strokeLinecap="round"
+              className="spiral-draw"
+            />
+          ))}
         </g>
       </svg>
     </div>

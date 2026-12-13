@@ -2,32 +2,57 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { APP_ICON, brandFiles, ICNS_SLOTS, WEB_ICONS } from '../../../scripts/brand/logo.mjs';
+import {
+  APP_ICON,
+  brandFiles,
+  ICNS_SLOTS,
+  trayFiles,
+  WEB_ICONS,
+} from '../../../scripts/brand/logo.mjs';
 import { decodeIcns, decodePng } from '../../../scripts/brand/raster.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../../..');
 const GENERATED = brandFiles();
+const landing = readFileSync(resolve(ROOT, 'site/public/home-mark.svg'), 'utf8');
+const mark = landing.match(/<path d="([^"]+)"/)?.[1] ?? '';
 
 describe('brand assets match scripts/brand/generate-logo.mjs', () => {
-  it.each(GENERATED)(
-    '%s is the generated text',
-    (path, content) => {
-      expect(readFileSync(resolve(ROOT, path), 'utf8')).toBe(content);
-    },
-  );
+  it.each(GENERATED)('%s is the generated text', (path, content) => {
+    expect(readFileSync(resolve(ROOT, path), 'utf8')).toBe(content);
+  });
 
-  it('the iOS app icon is one filled spiral layer with a gradient fill per appearance', () => {
+  it('uses the two strokes from the homepage in the app, documentation and both startup screens', () => {
+    expect(mark.split(' M')).toHaveLength(2);
+    for (const file of [
+      'apps/web/public/logo-mark.svg',
+      'apps/web/public/logo.svg',
+      'site/public/logo.svg',
+      'apps/web/src/lib/brand-mark.ts',
+      'site/src/components/home-template.html',
+    ]) {
+      expect(readFileSync(resolve(ROOT, file), 'utf8').includes(mark), file).toBe(true);
+    }
+    for (const file of ['apps/web/public/boot-skeleton.js', 'apps/tauri/dist/index.html']) {
+      const text = readFileSync(resolve(ROOT, file), 'utf8');
+      for (const stroke of mark.split(/ (?=M)/)) expect(text.includes(stroke), file).toBe(true);
+    }
+  });
+
+  it('the app icon is one filled Cairn layer with a gradient fill per appearance', () => {
     const files = new Map(GENERATED);
     const json = files.get(`${APP_ICON}/icon.json`);
-    const layer = files.get(`${APP_ICON}/Assets/spiral.svg`);
+    const layer = files.get(`${APP_ICON}/Assets/cairn.svg`);
     expect(typeof json).toBe('string');
     expect(layer).toMatch(/<path d="M[^"]+Z" fill="#[0-9a-f]{6}"\/>/);
     expect(layer).not.toMatch(/stroke/);
     const icon = JSON.parse(json as string);
     const layers = icon.groups.flatMap((g: { layers: { 'image-name': string }[] }) => g.layers);
-    expect(layers.map((l: { 'image-name': string }) => l['image-name'])).toEqual(['spiral.svg']);
+    expect(layers.map((l: { 'image-name': string }) => l['image-name'])).toEqual(['cairn.svg']);
     const fills = layers[0]['fill-specializations'];
-    expect(fills.map((f: { appearance?: string }) => f.appearance ?? 'light')).toEqual(['light', 'dark']);
+    expect(fills.map((f: { appearance?: string }) => f.appearance ?? 'light')).toEqual([
+      'light',
+      'dark',
+    ]);
     for (const fill of fills) expect(fill.value['linear-gradient']).toHaveLength(2);
     const committedAssets = execFileSync('git', ['ls-files', '--', `${APP_ICON}/Assets`], {
       cwd: ROOT,
@@ -36,7 +61,18 @@ describe('brand assets match scripts/brand/generate-logo.mjs', () => {
       .split('\n')
       .filter(Boolean)
       .map((path) => basename(path));
-    expect(committedAssets).toEqual(['spiral.svg']);
+    expect(committedAssets).toEqual(['cairn.svg']);
+  });
+
+  it.each(trayFiles())('%s preserves the mask at its native scale', (path, png) => {
+    const expectedSize = path.includes('@2x') ? 36 : 18;
+    const { width, height, pixels } = decodePng(png);
+    expect([width, height]).toEqual([expectedSize, expectedSize]);
+    expect(readFileSync(resolve(ROOT, path))).toEqual(png);
+    const at = (x: number, y: number) => pixels[(y * width + x) * 4 + 3];
+    expect(at(0, 0)).toBe(0);
+    const unit = width / 18;
+    expect(at(15 * unit, 14 * unit)).toBe(path.includes('Awake') ? 255 : 0);
   });
 
   it('the macOS icns holds every slot exported from the app icon', () => {
@@ -57,19 +93,29 @@ describe('brand assets match scripts/brand/generate-logo.mjs', () => {
     },
   );
 
-  it.each(WEB_ICONS)('$path is the app icon rendered by Icon Composer ($rendition, $shape)', ({ path, px, shape }) => {
-    const { width, height, pixels } = decodePng(readFileSync(resolve(ROOT, path)));
-    expect([width, height]).toEqual([px, px]);
-    const alphaAt = (x: number, y: number) => pixels[(y * width + x) * 4 + 3];
-    const corners = [alphaAt(0, 0), alphaAt(px - 1, 0), alphaAt(0, px - 1), alphaAt(px - 1, px - 1)];
-    expect(corners).toEqual(shape === 'bleed' ? [255, 255, 255, 255] : [0, 0, 0, 0]);
-    expect(alphaAt(px >> 1, px >> 1)).toBe(255);
-    const colours = new Set<number>();
-    for (let i = 0; i < pixels.length; i += 4)
-      if (pixels[i + 3] === 255)
-        colours.add(((pixels[i] ?? 0) << 16) | ((pixels[i + 1] ?? 0) << 8) | (pixels[i + 2] ?? 0));
-    expect(colours.size).toBeGreaterThan(px * 2);
-  });
+  it.each(WEB_ICONS)(
+    '$path is the app icon rendered by Icon Composer ($rendition, $shape)',
+    ({ path, px, shape }) => {
+      const { width, height, pixels } = decodePng(readFileSync(resolve(ROOT, path)));
+      expect([width, height]).toEqual([px, px]);
+      const alphaAt = (x: number, y: number) => pixels[(y * width + x) * 4 + 3];
+      const corners = [
+        alphaAt(0, 0),
+        alphaAt(px - 1, 0),
+        alphaAt(0, px - 1),
+        alphaAt(px - 1, px - 1),
+      ];
+      expect(corners).toEqual(shape === 'bleed' ? [255, 255, 255, 255] : [0, 0, 0, 0]);
+      expect(alphaAt(px >> 1, px >> 1)).toBe(255);
+      const colours = new Set<number>();
+      for (let i = 0; i < pixels.length; i += 4)
+        if (pixels[i + 3] === 255)
+          colours.add(
+            ((pixels[i] ?? 0) << 16) | ((pixels[i + 1] ?? 0) << 8) | (pixels[i + 2] ?? 0),
+          );
+      expect(colours.size).toBeGreaterThan(px * 2);
+    },
+  );
 
   it('every icon the manifest and index.html link exists', () => {
     const manifest = JSON.parse(

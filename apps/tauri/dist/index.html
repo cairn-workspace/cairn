@@ -228,27 +228,19 @@
     </style>
   </head>
   <body>
-    <svg id="mark" aria-hidden="true" viewBox="-105 -105 210 210">
+    <svg id="mark" aria-hidden="true" viewBox="-8 -8 116 116">
       <defs>
         <filter id="ink" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
-          <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" seed="7" result="warp" />
-          <feDisplacementMap in="SourceGraphic" in2="warp" scale="1.6" xChannelSelector="R" yChannelSelector="G" result="rough" />
-          <feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="1" seed="2" result="grain" />
+          <feTurbulence type="fractalNoise" baseFrequency="1.5" numOctaves="2" seed="7" result="warp" />
+          <feDisplacementMap in="SourceGraphic" in2="warp" scale="0.85" xChannelSelector="R" yChannelSelector="G" result="rough" />
+          <feTurbulence type="fractalNoise" baseFrequency="2.6" numOctaves="1" seed="2" result="grain" />
           <feColorMatrix in="grain" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -3.2 2.55" result="holes" />
           <feComposite in="rough" in2="holes" operator="in" />
         </filter>
       </defs>
-      <g filter="url(#ink)">
-        <path
-          class="path"
-          d="M-7 0 A7 7 0 0 1 7 0 A22 22 0 0 1 -37 0 A37 37 0 0 1 37 0 A52 52 0 0 1 -67 0 A67 67 0 0 1 67 0 A82 82 0 0 1 47.816 52.709"
-          pathLength="1"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="9"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
+      <g filter="url(#ink)" fill="none" stroke="currentColor" stroke-width="8.2" stroke-linecap="round" stroke-linejoin="round">
+        <path class="path" d="M13 52C16 23 38 9 48 23C58 37 28 53 33 71C38 89 66 93 84 60" pathLength="1" />
+        <path class="path" d="M16 77C26 62 52 25 74 23C96 21 82 50 57 61" pathLength="1" />
       </g>
     </svg>
 

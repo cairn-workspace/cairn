@@ -14,11 +14,11 @@
   ],
   "groups": [
     {
-      "name": "Spiral",
+      "name": "Cairn",
       "layers": [
         {
-          "name": "spiral",
-          "image-name": "spiral.svg",
+          "name": "cairn",
+          "image-name": "cairn.svg",
           "glass": true,
           "fill-specializations": [
             {
