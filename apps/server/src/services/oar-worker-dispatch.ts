@@ -1807,7 +1807,7 @@ export function reconcileOarWorkerPresence(
             ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
             ...(pendingShipSpec !== undefined ? { ship: pendingShipSpec } : {}),
           });
-          return { restartFollowup, restartPlan };
+          return { restartFollowup, restartPlan, continuationPrompt: meta.prompt };
         },
         { behavior: 'immediate' },
       );
@@ -1818,7 +1818,7 @@ export function reconcileOarWorkerPresence(
           restart: committed.restartFollowup,
         });
         committed.restartPlan.recordMetadata();
-        preserveContinuationPrompt(deps, row.id, meta.prompt);
+        preserveContinuationPrompt(deps, row.id, committed.continuationPrompt);
         if (deps.machineHub.isConnected(machineId)) {
           deps.machineHub.sendToMachine(machineId, committed.restartPlan.event);
         }
@@ -2593,7 +2593,15 @@ function epochHasExecutionEvidence(
 ): boolean {
   return store.readAll(sessionId).some((record) => {
     if (record.runEpoch !== runEpoch) return false;
-    if (record.kind !== 'lifecycle' && record.kind !== 'error') return true;
+    if (
+      record.kind === 'assistant' ||
+      record.kind === 'thinking' ||
+      record.kind === 'question' ||
+      record.kind === 'approval' ||
+      record.kind === 'usage'
+    ) {
+      return true;
+    }
     if (
       record.kind !== 'lifecycle' ||
       typeof record.payload !== 'object' ||
@@ -3073,7 +3081,7 @@ export async function resumeRelayedFollowupsOnTerminalStatus(
   for (const followup of listPendingFollowupsForSession(deps.db, input.sessionId)) {
     if (followup.targetEpoch !== input.runEpoch) continue;
     if (followup.state === 'resuming') {
-      if (epochHasRecords(deps.store, input.sessionId, input.runEpoch)) {
+      if (epochHasExecutionEvidence(deps.store, input.sessionId, input.runEpoch)) {
         updateFollowup(deps.db, followup.id, { state: 'delivered', userRecordEmitted: 1 });
         continue;
       }
