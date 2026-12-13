@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { runtimeInputIdForClientMessage } from '@cairn/oar-runtime';
 import type { StreamAppendRequest, StreamAppendResponse, StreamRecord } from '@cairn/shared';
 import {
   RUNNER_PROTOCOL_VERSION,
@@ -375,7 +376,7 @@ test('owner dispatch reaches the daemon worker loop over machine SSE and fake ru
       5,
     );
     expect(fakeSession.deliverCalls.find((call) => call.input === FOLLOW_UP)?.inputId).toBe(
-      'owner-follow-up-1',
+      runtimeInputIdForClientMessage('owner-follow-up-1'),
     );
 
     fakeSession.completeTurn();
@@ -447,7 +448,7 @@ test('owner dispatch reaches the daemon worker loop over machine SSE and fake ru
     expect(recordPayloads[5]).toMatchObject({
       control: 'steer',
       input: FOLLOW_UP,
-      inputId: 'owner-follow-up-1',
+      inputId: runtimeInputIdForClientMessage('owner-follow-up-1'),
     });
     expect(recordPayloads.at(-1)).toMatchObject({ event: 'turn_ended', outcome: 'completed' });
 
@@ -531,7 +532,7 @@ test('owner records and replay/live SSE survive a server restart without machine
       5,
     );
     expect(fakeSession.deliverCalls.find((call) => call.input === FOLLOW_UP)?.inputId).toBe(
-      'owner-follow-up-restart-1',
+      runtimeInputIdForClientMessage('owner-follow-up-restart-1'),
     );
     fakeSession.completeTurn();
     await waitFor(

@@ -36,10 +36,10 @@ export default async function newTask({ window, mode, evidenceDir }) {
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
     await toggle.click();
   }
-  const panel = window.getByRole('complementary', { name: '任务' });
-  await panel.waitFor({ timeout: 15_000 });
-  await panel.getByTestId('details-fold-next-toggle').click();
-  const row = panel.locator('[data-section="up_next"] [data-slot="task-row-title"]', {
+  const foldNextToggle = window.getByTestId('details-fold-next-toggle');
+  await foldNextToggle.waitFor({ timeout: 15_000 });
+  await foldNextToggle.click();
+  const row = window.locator('[data-section="up_next"] [data-slot="task-row-title"]', {
     hasText: title,
   });
   await row.waitFor({ timeout: 15_000 });

@@ -2638,7 +2638,7 @@ describe('OAR Coordinator Supervisor', () => {
       await coordinator.close();
       setCoordinatorInServer(false);
     });
-    await waitFor(() => coordinator.supervisor.hasActiveTurn(threadId));
+    await waitFor(() => prompts.length === 1 && coordinator.supervisor.hasActiveTurn(threadId));
 
     coordinator.signalStop(threadId);
     await coordinator.idle();
