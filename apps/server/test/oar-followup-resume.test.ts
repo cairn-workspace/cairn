@@ -641,6 +641,189 @@ describe('oar follow-up resume lifecycle', () => {
       );
     expect(bubbles).toHaveLength(1);
     expect(bubbles[0]).toMatchObject({ runEpoch: 1 });
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get(),
+    ).toMatchObject({ status: 'opening', runEpoch: 2 });
+  });
+
+  test('a user echo alone does not prove a resuming input started', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = 'm-echo-not-proof';
+    const token = registerMachine(s, machineId);
+    const { events } = connectMachine(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    seedProjectTodo(s, sessionId, machineId, 'echo-not-proof');
+    oarStreamStoreOf(s.ctx).writeSessionMetadata(sessionId, {
+      ...oarStreamStoreOf(s.ctx).readSessionMetadata(sessionId),
+      prompt: 'original task prompt',
+    });
+    await setStatus(s, sessionId, token, 'active', 1);
+
+    const at = Date.now();
+    s.db
+      .insert(oarSessionFollowup)
+      .values({
+        id: 'ofu_echo_not_proof',
+        sessionId,
+        teamId: s.team.id,
+        machineId,
+        clientMessageId: 'cm-echo-not-proof',
+        text: 'echoed but never started',
+        state: 'resuming',
+        targetEpoch: 1,
+        userRecordEmitted: 1,
+        createdAt: at,
+        updatedAt: at,
+      })
+      .run();
+    oarStreamStoreOf(s.ctx).appendServerOwnedSync({
+      sessionId,
+      runEpoch: 1,
+      records: [
+        {
+          oarSeq: 0,
+          at,
+          kind: 'user',
+          payload: { text: 'echoed but never started', clientMessageId: 'cm-echo-not-proof' },
+        },
+      ],
+    });
+
+    await postPresence(s, token, []);
+
+    expect(events.find((e) => e.type === 'oar.worker' && e.runEpoch === 2)).toMatchObject({
+      prompt: 'echoed but never started',
+      clientMessageId: 'cm-echo-not-proof',
+    });
+    expect(
+      s.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, 'cm-echo-not-proof'))
+        .get(),
+    ).toMatchObject({ state: 'resuming', targetEpoch: 2 });
+  });
+
+  test('a terminal status with only a user echo does not prove a resuming input started', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = 'm-terminal-echo-not-proof';
+    const token = registerMachine(s, machineId);
+    const { events } = connectMachine(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    seedProjectTodo(s, sessionId, machineId, 'terminal-echo-not-proof');
+    oarStreamStoreOf(s.ctx).writeSessionMetadata(sessionId, {
+      ...oarStreamStoreOf(s.ctx).readSessionMetadata(sessionId),
+      prompt: 'original task prompt',
+    });
+    await setStatus(s, sessionId, token, 'active', 1);
+
+    const at = Date.now();
+    s.db
+      .insert(oarSessionFollowup)
+      .values({
+        id: 'ofu_terminal_echo_not_proof',
+        sessionId,
+        teamId: s.team.id,
+        machineId,
+        clientMessageId: 'cm-terminal-echo-not-proof',
+        text: 'terminal echo but never started',
+        state: 'resuming',
+        targetEpoch: 1,
+        userRecordEmitted: 1,
+        createdAt: at,
+        updatedAt: at,
+      })
+      .run();
+    oarStreamStoreOf(s.ctx).appendServerOwnedSync({
+      sessionId,
+      runEpoch: 1,
+      records: [
+        {
+          oarSeq: 0,
+          at,
+          kind: 'user',
+          payload: {
+            text: 'terminal echo but never started',
+            clientMessageId: 'cm-terminal-echo-not-proof',
+          },
+        },
+      ],
+    });
+
+    await setStatus(s, sessionId, token, 'completed', 1);
+
+    expect(events.find((e) => e.type === 'oar.worker' && e.runEpoch === 2)).toMatchObject({
+      prompt: 'terminal echo but never started',
+      clientMessageId: 'cm-terminal-echo-not-proof',
+    });
+    expect(
+      s.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.clientMessageId, 'cm-terminal-echo-not-proof'))
+        .get(),
+    ).toMatchObject({ state: 'resuming', targetEpoch: 2 });
+  });
+
+  test('an infrastructure git receipt alone does not prove a resuming input started', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = 'm-receipt-not-proof';
+    const token = registerMachine(s, machineId);
+    const { events } = connectMachine(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    seedProjectTodo(s, sessionId, machineId, 'receipt-not-proof');
+    oarStreamStoreOf(s.ctx).writeSessionMetadata(sessionId, {
+      ...oarStreamStoreOf(s.ctx).readSessionMetadata(sessionId),
+      prompt: 'original task prompt',
+    });
+    await setStatus(s, sessionId, token, 'active', 1);
+
+    const at = Date.now();
+    s.db
+      .insert(oarSessionFollowup)
+      .values({
+        id: 'ofu_receipt_not_proof',
+        sessionId,
+        teamId: s.team.id,
+        machineId,
+        clientMessageId: 'cm-receipt-not-proof',
+        text: 'workspace refused before runtime start',
+        state: 'resuming',
+        targetEpoch: 1,
+        userRecordEmitted: 1,
+        createdAt: at,
+        updatedAt: at,
+      })
+      .run();
+    await appendRecords(s, sessionId, token, 1, [
+      {
+        oarSeq: 0,
+        at,
+        kind: 'tool',
+        payload: {
+          type: 'git_receipt',
+          name: 'git_receipt',
+          stage: 'ended',
+          result: 'failed',
+          output: {
+            branch: `cairn/task-${sessionId}`,
+            headSha: null,
+            ahead: 0,
+            files: [],
+            pushed: false,
+            reason: 'repo_missing',
+            detail: 'workspace prepare failed: repository missing',
+          },
+        },
+      },
+    ]);
+
+    await setStatus(s, sessionId, token, 'failed', 1);
+
+    expect(events.find((e) => e.type === 'oar.worker' && e.runEpoch === 2)).toMatchObject({
+      prompt: 'workspace refused before runtime start',
+      clientMessageId: 'cm-receipt-not-proof',
+    });
   });
 
   test('presence redispatch does not rerun a resuming input already proven by epoch records', async () => {
