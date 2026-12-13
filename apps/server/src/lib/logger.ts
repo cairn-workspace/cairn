@@ -35,9 +35,7 @@ function forwardServerLogEvent(parsed: Record<string, unknown>, eventFile: strin
       message: msg.slice(0, 1200),
     };
     appendFileSync(eventFile, `${JSON.stringify(record)}\n`);
-  } catch {
-    // Best-effort log forwarding must never disrupt server logging.
-  }
+  } catch {}
 }
 
 export function createServerLogger(

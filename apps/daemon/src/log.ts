@@ -42,9 +42,7 @@ export function appendStructuredLogEvent(
       message: redactedMessage.slice(0, 1200),
     };
     appendFileSync(eventFile, `${JSON.stringify(record)}\n`);
-  } catch {
-    // Best-effort structured error forwarding must never crash the daemon.
-  }
+  } catch {}
 }
 
 export type DaemonLogPrefix = (typeof DAEMON_LOG_PREFIXES)[number];

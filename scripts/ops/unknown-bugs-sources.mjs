@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-/**
- * Unknown-bug discovery suite (s185): five complementary unattended sources
- * 1. log_intake         — redacted runner/server warn/error/stderr structured log events -> s174 intake
- * 2. invariant_monkey   — seeded random walk checking global UI & Coordinator invariants with replay seed
- * 3. assumption_matrix  — pairwise matrix across Cairn's 10 environmental assumptions
- * 4. differential_runs  — cross-OS (Linux vs macOS) & cross-runtime outcome diffing
- * 5. class_sweep        — repo-wide sibling pattern sweep on every bug class
- */
 
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -23,8 +15,6 @@ export const UNKNOWN_BUG_SOURCES = [
 
 export const FOUR_WEEKS_MS = 28 * 24 * 60 * 60 * 1000;
 export const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-
-// ─── Source 1: Log intake ────────────────────────────────────────────────────
 
 const RAW_LOG_ERROR_RE =
   /\b(?:error|err|warn|warning|fatal|unhandled|exception|enoent|eacces|econnrefused|etimedout|enospc|timed out|failed|crash|panic)\b/i;
@@ -57,9 +47,7 @@ export function parseStructuredLogEvents(jsonlPaths = [], rawLogPaths = [], { si
           at: Number.isFinite(atMs) ? new Date(atMs).toISOString() : new Date().toISOString(),
           filePath,
         });
-      } catch {
-        // Ignore malformed lines
-      }
+      } catch {}
     }
   }
 
@@ -86,8 +74,6 @@ export function parseStructuredLogEvents(jsonlPaths = [], rawLogPaths = [], { si
 
   return events;
 }
-
-// ─── Source 2: Invariant monkey ──────────────────────────────────────────────
 
 export const RAW_ERROR_LEAK_PATTERNS = [
   /\b(?:TypeError|ReferenceError|SyntaxError|RangeError|URIError):/,
@@ -208,8 +194,6 @@ export async function runInvariantMonkey({
   return { seed, steps, violations };
 }
 
-// ─── Source 3: Assumption-breaking matrix ────────────────────────────────────
-
 export const ENVIRONMENTAL_ASSUMPTIONS = [
   { id: 'text_script', values: ['ascii', 'cjk_emoji_rtl'] },
   { id: 'path_layout', values: ['standard', 'spaces_and_unicode_paths'] },
@@ -223,15 +207,10 @@ export const ENVIRONMENTAL_ASSUMPTIONS = [
   { id: 'concurrent_clients', values: ['single_client', 'two_clients_simultaneous'] },
 ];
 
-/**
- * Generates a compact covering array where every pair of non-default (assumption=stress)
- * values across all 10 assumptions is exercised in at least one test case.
- */
 export function buildPairwiseAssumptionMatrix(assumptions = ENVIRONMENTAL_ASSUMPTIONS) {
   const cases = [];
   const defaults = Object.fromEntries(assumptions.map((a) => [a.id, a.values[0]]));
 
-  // Pairwise greedy cover over all (i, j) stress pairs
   const uncovered = new Set();
   for (let i = 0; i < assumptions.length; i += 1) {
     for (let j = i + 1; j < assumptions.length; j += 1) {
@@ -298,8 +277,6 @@ export async function runAssumptionMatrix({
   return { totalCases: matrix.length, findings };
 }
 
-// ─── Source 4: Differential runs ─────────────────────────────────────────────
-
 export function normalizeDifferentialOutcome(outcome) {
   return {
     exitCode: outcome?.exitCode ?? null,
@@ -345,8 +322,6 @@ export function compareDifferentialRuns(runs = []) {
   }
   return diffs;
 }
-
-// ─── Source 5: Class sweep ───────────────────────────────────────────────────
 
 export const DEFAULT_CLASS_SWEEP_RULES = [
   {
@@ -416,8 +391,6 @@ export function runClassSweep({
   }
   return { rulesChecked: rules.length, findings };
 }
-
-// ─── Weekly Ledger & 4-week Lifecycle Summary ────────────────────────────────
 
 export function appendUnknownBugLedger(ledgerPath, entry) {
   mkdirSync(dirname(ledgerPath), { recursive: true });

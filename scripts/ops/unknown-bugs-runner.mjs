@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-/**
- * Unattended runner for s185 unknown-bug discovery (all 5 sources).
- *
- * Usage:
- *   node scripts/ops/unknown-bugs-runner.mjs [--repo-root <dir>] [--ledger <file>] [--seed <n>] [--seed-check] [--json]
- */
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -31,7 +25,6 @@ export const DEFAULT_LEDGER_PATH = join(
 export async function runSeededVerification(_repoRoot) {
   const results = {};
 
-  // 1. Seeded log_intake bug (redacted runner error event)
   const tmpDir = mkdtempSync(join(tmpdir(), 's185-seed-'));
   try {
     const logFile = join(tmpDir, 'structured-errors.jsonl');
@@ -52,7 +45,6 @@ export async function runSeededVerification(_repoRoot) {
       sample: events[0]?.fingerprint ?? null,
     };
 
-    // 2. Seeded invariant_monkey bug (DESIGN C5 raw error leak + 390px overflow + Unicode drop)
     const monkey = await runInvariantMonkey({
       seed: 18599,
       steps: 6,
@@ -74,7 +66,6 @@ export async function runSeededVerification(_repoRoot) {
       invariants: [...new Set(monkey.violations.map((v) => v.invariant))],
     };
 
-    // 3. Seeded assumption_matrix bug (enospc + spaces_and_unicode_paths pair)
     const matrix = buildPairwiseAssumptionMatrix();
     const matrixRun = await runAssumptionMatrix({
       matrix,
@@ -97,7 +88,6 @@ export async function runSeededVerification(_repoRoot) {
       count: matrixRun.findings.length,
     };
 
-    // 4. Seeded differential_runs bug (Linux vs macOS host path leak)
     const diffs = compareDifferentialRuns([
       {
         label: 'linux-tw-dev/node',
@@ -118,7 +108,6 @@ export async function runSeededVerification(_repoRoot) {
       reasons: diffs[0]?.reasons ?? [],
     };
 
-    // 5. Seeded class_sweep bug (hardcoded /Users/ path in a synthetic source tree)
     const fakeRepo = join(tmpDir, 'fake-repo');
     mkdirSync(join(fakeRepo, 'apps/server/src'), { recursive: true });
     writeFileSync(
@@ -149,7 +138,6 @@ export async function runUnattendedSuite({
   const home = homedir();
   const sinceMs = Date.now() - 24 * 60 * 60 * 1000;
 
-  // 1. Log intake (real runner + server structured error logs)
   const logEvents = parseStructuredLogEvents(
     [
       join(home, '.cairn/structured-errors.jsonl'),
@@ -160,7 +148,6 @@ export async function runUnattendedSuite({
   );
   const uniqueLogFps = [...new Set(logEvents.map((e) => e.fingerprint))];
 
-  // 2. Invariant monkey (headless check against live verify/sim snapshot)
   const monkey = await runInvariantMonkey({
     seed,
     steps: 12,
@@ -176,14 +163,12 @@ export async function runUnattendedSuite({
     }),
   });
 
-  // 3. Assumption-breaking matrix (pairwise across all 10 assumptions)
   const matrix = buildPairwiseAssumptionMatrix();
   const matrixResult = await runAssumptionMatrix({
     matrix,
     scenarioRunner: async () => ({ ok: true }),
   });
 
-  // 4. Differential runs (compare local Linux node runtime vs macOS mini if reachable)
   const diffRuns = [];
   try {
     const linuxOut = execFileSync(
@@ -228,7 +213,6 @@ export async function runUnattendedSuite({
       payload: macOut,
     });
   } catch {
-    // Offline fallback: compare two local runtimes (node vs python3) so differential still runs unattended
     try {
       const pyOut = execFileSync(
         'python3',
@@ -248,7 +232,6 @@ export async function runUnattendedSuite({
   }
   const diffFindings = compareDifferentialRuns(diffRuns);
 
-  // 5. Class sweep on the real repository
   const sweepResult = runClassSweep({ repoRoot });
 
   const seeded = includeSeedCheck ? await runSeededVerification(repoRoot) : null;
