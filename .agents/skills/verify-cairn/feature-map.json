@@ -7,7 +7,7 @@
     "covered": 24,
     "uncovered": 23,
     "webRoutes": 13,
-    "apiRoutes": 322,
+    "apiRoutes": 323,
     "coordinatorTools": 11,
     "hostTools": 13,
     "runtimes": 19
@@ -137,6 +137,7 @@
           "GET /api/documents/:id/diff",
           "GET /api/instance",
           "GET /api/local-api",
+          "GET /api/release/desktop",
           "GET /api/search",
           "GET /api/server/deploy",
           "GET /api/server/deploy/lease",
