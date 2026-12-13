@@ -28,7 +28,7 @@ export const DEFAULT_LEDGER_PATH = join(
   '.local/state/cairn/self-use/unknown-bugs-ledger.jsonl',
 );
 
-export async function runSeededVerification(repoRoot) {
+export async function runSeededVerification(_repoRoot) {
   const results = {};
 
   // 1. Seeded log_intake bug (redacted runner error event)

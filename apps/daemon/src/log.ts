@@ -31,7 +31,7 @@ export function appendStructuredLogEvent(
   if (!eventFile) return;
   try {
     mkdirSync(dirname(eventFile), { recursive: true });
-    const redactedMessage = redactSecrets(event.message, secrets).value.trim();
+    const redactedMessage = String(redactSecrets(event.message, secrets).value).trim();
     if (!redactedMessage) return;
     const record = {
       schema: 'cairn-log-event/v1',
@@ -105,7 +105,7 @@ export function createDaemonLogger(opts: {
       }
       const secrets = [process.env[ENV_VARS.token] ?? ''];
       const formatted = formatLine(fields);
-      const redacted = redactSecrets(formatted, secrets).value;
+      const redacted = String(redactSecrets(formatted, secrets).value);
       const text = `${redacted}\n`;
       if (opts.logFile) {
         try {
