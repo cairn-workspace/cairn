@@ -5,6 +5,7 @@ import { realpathSync } from 'node:fs';
 import { evaluate, fetchGateEvidence } from './release-gate.mjs';
 
 export const DEFAULT_CHANNEL = 'preview';
+export const EXEC_MAX_BUFFER = 32 * 1024 * 1024;
 const MAX_BACKTRACK_COMMITS = 50;
 
 export const DESKTOP_BUNDLE_PATHS = [
@@ -152,11 +153,33 @@ export function buildUpdaterManifest({
 }
 
 function defaultGit(args) {
-  return execFileSync('git', args, { encoding: 'utf8' }).trim();
+  return execFileSync('git', args, { encoding: 'utf8', maxBuffer: EXEC_MAX_BUFFER }).trim();
 }
 
 function defaultGh(args) {
-  return execFileSync('gh', args, { encoding: 'utf8' }).trim();
+  return execFileSync('gh', args, { encoding: 'utf8', maxBuffer: EXEC_MAX_BUFFER }).trim();
+}
+
+export function selectGreenCandidate({
+  candidates,
+  repo,
+  fetchEvidence = fetchGateEvidence,
+  evalGate = evaluate,
+  gh = defaultGh,
+}) {
+  for (const candidate of candidates) {
+    const evidence = fetchEvidence({ repo, sha: candidate, gh });
+    const verdict = evalGate({
+      run: evidence.run,
+      jobs: evidence.jobs,
+      sha: candidate,
+      repo,
+    });
+    if (verdict.action === 'release') {
+      return { sha: candidate, verdict };
+    }
+  }
+  return { sha: null, verdict: null };
 }
 
 function main() {
@@ -181,17 +204,11 @@ function main() {
     .split('\n')
     .filter((line) => /^[0-9a-f]{40}$/i.test(line));
 
-  let chosenSha = null;
-  let chosenVerdict = null;
-  for (const candidate of candidates) {
-    const evidence = fetchGateEvidence({ repo, sha: candidate, gh: defaultGh });
-    const verdict = evaluate(evidence);
-    if (verdict.action === 'release') {
-      chosenSha = candidate;
-      chosenVerdict = verdict;
-      break;
-    }
-  }
+  const { sha: chosenSha, verdict: chosenVerdict } = selectGreenCandidate({
+    candidates,
+    repo,
+    gh: defaultGh,
+  });
 
   if (!chosenSha) {
     console.log('release=false');

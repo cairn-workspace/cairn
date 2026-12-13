@@ -6,7 +6,9 @@ import {
   computePreviewVersion,
   decideDesktopPreview,
   desktopBundleChanged,
+  EXEC_MAX_BUFFER,
   extractPublishedSha,
+  selectGreenCandidate,
 } from './desktop-preview-decide.mjs';
 
 test('channelReleaseTag parameterizes release channel cleanly', () => {
@@ -102,4 +104,33 @@ test('buildUpdaterManifest emits valid Tauri v2 latest.json structure', () => {
   assert.equal(manifest.channel, 'preview');
   assert.equal(manifest.cairn_sha, sha);
   assert.equal(manifest.platforms['darwin-aarch64'].signature, 'SIGDATA');
+});
+
+test('EXEC_MAX_BUFFER accommodates large GitHub Actions API responses without ENOBUFS', () => {
+  assert.ok(EXEC_MAX_BUFFER >= 16 * 1024 * 1024);
+});
+
+test('selectGreenCandidate passes sha and repo to release-gate evaluate', () => {
+  const sha = 'd'.repeat(40);
+  const repo = 'xiechimon/cairn';
+  const picked = selectGreenCandidate({
+    candidates: [sha],
+    repo,
+    fetchEvidence: () => ({
+      run: {
+        id: 12345,
+        attempt: 1,
+        latestAttempt: 1,
+        status: 'completed',
+        conclusion: 'success',
+        head_sha: sha,
+        repository: repo,
+        event: 'push',
+        head_branch: 'main',
+      },
+      jobs: [{ name: 'check', conclusion: 'success' }],
+    }),
+  });
+  assert.equal(picked.sha, sha);
+  assert.equal(picked.verdict?.action, 'release');
 });
