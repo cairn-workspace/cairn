@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import type { AppContext } from './context.js';
+import { createAgentProfileRoutes } from './routes-agent-profiles.js';
 import { registerArtifactRoutes } from './routes-artifacts.js';
 import { createBootstrapRoutes } from './routes-bootstrap.js';
 import { createBrowserRoutes } from './routes-browser.js';
@@ -41,6 +42,7 @@ export function createRoutes(ctx: AppContext) {
     .route('/', createImRoutes(ctx))
     .route('/', createOarStreamRoutes(ctx))
     .route('/', createOarRuntimeRoutes(ctx))
+    .route('/', createAgentProfileRoutes(ctx))
     .route('/', createScheduleWebhookRoutes(ctx));
   registerArtifactRoutes(app as unknown as Hono, ctx);
   return app;

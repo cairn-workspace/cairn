@@ -61,6 +61,7 @@ import { yieldToServer } from './priority.js';
 import { ensurePrivateDir } from './private-fs.js';
 import { applyServiceEnv, realServiceHost } from './runner-service.js';
 import { createAcpOarClient, createHomeAcpRuntime } from './runtime/acp/oar-client.js';
+import { buildHelperHostTools, type HelperCrewManager } from './runtime/oar/helper-crew.js';
 import { productionOarLifecycleOptions } from './runtime/oar/lifecycle-store.js';
 import type { HostToolDefinition } from './runtime/oar/mcp.js';
 import { runStdioMcpBridge } from './runtime/oar/mcp-bridge.js';
@@ -330,6 +331,7 @@ export function createOarHostTools(
   machineTools?: MachineToolService,
   options?: {
     connectorTools?: readonly WorkerConnectorToolDescriptor[];
+    helperCrew?: HelperCrewManager;
   },
 ): readonly HostToolDefinition[] {
   const transport = workerToolTransport(config, paths);
@@ -572,7 +574,9 @@ export function createOarHostTools(
           scopeKey: `browser:worker-${worker.sessionId}`,
           signal: new AbortController().signal,
         });
-  return [...coreTools, ...connectorTools, ...machineHostTools].map(guard);
+  const helperTools =
+    options?.helperCrew === undefined ? [] : buildHelperHostTools(options.helperCrew);
+  return [...coreTools, ...connectorTools, ...machineHostTools, ...helperTools].map(guard);
 }
 
 export interface ForegroundRunnerOptionsInput {

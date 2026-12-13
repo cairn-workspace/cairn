@@ -6,7 +6,7 @@ import type {
   HelperReportOutcome,
   HelperWorkspaceMode,
 } from '@cairn/shared';
-import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { agentProfile, helperReport, session } from '../db/schema.js';
 
@@ -493,4 +493,115 @@ export function upsertAgentProfile(db: Db, input: UpsertAgentProfileInput): stri
     })
     .run();
   return id;
+}
+
+export interface AgentProfileRecord {
+  readonly id: string;
+  readonly teamId: string;
+  readonly name: string;
+  readonly runtime: HarnessRuntime;
+  readonly model: string | null;
+  readonly effort: string | null;
+  readonly accountId: string | null;
+  readonly notes: string;
+  readonly roles: readonly AgentProfileRole[];
+  readonly meteredApproved: boolean;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+function toAgentProfileRecord(row: typeof agentProfile.$inferSelect): AgentProfileRecord {
+  return {
+    id: row.id,
+    teamId: row.teamId,
+    name: row.name,
+    runtime: row.runtime,
+    model: row.model ?? null,
+    effort: row.effort ?? null,
+    accountId: row.accountId ?? null,
+    notes: row.notes,
+    roles: [...row.roles],
+    meteredApproved: Boolean(row.meteredApproved),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+export function listAgentProfiles(
+  db: Db,
+  teamId: string,
+  role?: AgentProfileRole,
+): AgentProfileRecord[] {
+  const rows = db
+    .select()
+    .from(agentProfile)
+    .where(eq(agentProfile.teamId, teamId))
+    .orderBy(asc(agentProfile.name))
+    .all();
+  const records = rows.map(toAgentProfileRecord);
+  return role === undefined ? records : records.filter((record) => record.roles.includes(role));
+}
+
+export function getAgentProfile(
+  db: Db,
+  teamId: string,
+  idOrName: string,
+): AgentProfileRecord | null {
+  const row = db
+    .select()
+    .from(agentProfile)
+    .where(
+      and(
+        eq(agentProfile.teamId, teamId),
+        or(eq(agentProfile.id, idOrName), eq(agentProfile.name, idOrName)),
+      ),
+    )
+    .get();
+  return row === undefined ? null : toAgentProfileRecord(row);
+}
+
+export function updateAgentProfileById(
+  db: Db,
+  teamId: string,
+  id: string,
+  patch: Partial<Omit<UpsertAgentProfileInput, 'teamId'>>,
+): AgentProfileRecord | null {
+  const existing = db
+    .select()
+    .from(agentProfile)
+    .where(and(eq(agentProfile.teamId, teamId), eq(agentProfile.id, id)))
+    .get();
+  if (existing === undefined) return null;
+
+  const updates: Partial<typeof agentProfile.$inferInsert> = {
+    updatedAt: patch.now ?? Date.now(),
+  };
+  if (patch.name !== undefined) updates.name = patch.name;
+  if (patch.runtime !== undefined) updates.runtime = patch.runtime;
+  if (patch.model !== undefined) updates.model = patch.model ?? null;
+  if (patch.effort !== undefined) updates.effort = patch.effort ?? null;
+  if (patch.accountId !== undefined) updates.accountId = patch.accountId ?? null;
+  if (patch.notes !== undefined) updates.notes = patch.notes;
+  if (patch.roles !== undefined) updates.roles = [...patch.roles];
+  if (patch.meteredApproved !== undefined) updates.meteredApproved = patch.meteredApproved ? 1 : 0;
+
+  db.update(agentProfile)
+    .set(updates)
+    .where(and(eq(agentProfile.teamId, teamId), eq(agentProfile.id, id)))
+    .run();
+
+  const updated = db
+    .select()
+    .from(agentProfile)
+    .where(and(eq(agentProfile.teamId, teamId), eq(agentProfile.id, id)))
+    .get();
+  return updated === undefined ? null : toAgentProfileRecord(updated);
+}
+
+export function deleteAgentProfile(db: Db, teamId: string, id: string): boolean {
+  const result = db
+    .delete(agentProfile)
+    .where(and(eq(agentProfile.teamId, teamId), eq(agentProfile.id, id)))
+    .run();
+  return result.changes > 0;
 }

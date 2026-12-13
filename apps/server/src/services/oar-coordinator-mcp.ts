@@ -64,6 +64,7 @@ import {
   describeStopOutcome,
 } from './coordinator-tool-summary.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
+import { getAgentProfile, listAgentProfiles } from './hierarchical-workers.js';
 import {
   callMachineTool,
   coordinatorMachineToolName,
@@ -187,6 +188,7 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   'steer_task',
   'stop_task',
   'inspect_task',
+  'list_profiles',
   'memory_search',
   'memory_write',
   'automations',
@@ -907,6 +909,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Optional Runner machine ID or name (e.g. "tw-dev-trial"). Omit to use the default online Runner.',
           },
+          profile: {
+            type: 'string',
+            description:
+              'Optional Agent Profile name or ID to select runtime, model, and notes for this Worker.',
+          },
           clientMessageId: { type: 'string' },
         },
         required: ['prompt'],
@@ -918,14 +925,31 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const title = str(args, 'title');
         const projectId = str(args, 'projectId') ?? deps.projectId ?? undefined;
         const machineId = str(args, 'machineId');
+        const profileArg = str(args, 'profile');
         const clientMessageId = str(args, 'clientMessageId');
+        const selectedProfile =
+          profileArg !== undefined ? getAgentProfile(deps.db, deps.teamId, profileArg) : null;
+        if (profileArg !== undefined && selectedProfile === null) {
+          throw notFound(`agent profile ${profileArg}`);
+        }
+        if (selectedProfile !== null && !selectedProfile.roles.includes('worker')) {
+          throw new HttpError(
+            400,
+            `agent profile ${selectedProfile.name} is not enabled for worker role`,
+          );
+        }
+        const effectivePrompt =
+          selectedProfile !== null && selectedProfile.notes.trim() !== ''
+            ? `${prompt}\n\n[Agent Profile Notes (${selectedProfile.name})]\n${selectedProfile.notes.trim()}`
+            : prompt;
         const startedAt = nowMs();
         const dispatched = await dispatchOarWorker(dispatchDeps, {
-          prompt,
+          prompt: effectivePrompt,
           parentChiefThreadId: deps.threadId ?? null,
           ...(projectId !== undefined ? { projectId } : {}),
           ...(machineId !== undefined ? { machineId } : {}),
           ...(clientMessageId !== undefined ? { clientMessageId } : {}),
+          ...(selectedProfile !== null ? { runtime: selectedProfile.runtime } : {}),
           // The Coordinator's prompt is model-authored: it never authorizes attachments.
           grantPromptAttachments: false,
         });
@@ -992,9 +1016,34 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           ...dispatched,
           ...todoResult,
           ...(resolvedMachineName !== null ? { machineName: resolvedMachineName } : {}),
+          ...(selectedProfile !== null ? { profile: selectedProfile.name } : {}),
           asyncDispatch: true,
           summary: plain.summary,
           note: plain.note,
+        };
+      },
+    },
+    {
+      name: 'list_profiles',
+      description:
+        'List configured Agent Profiles for this team, optionally filtered by role (coordinator, worker, or helper).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          role: {
+            type: 'string',
+            enum: ['worker', 'helper'],
+          },
+        },
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const rawRole = str(args, 'role');
+        if (rawRole !== undefined && rawRole !== 'worker' && rawRole !== 'helper') {
+          throw new HttpError(400, 'list_profiles role must be worker or helper');
+        }
+        return {
+          profiles: listAgentProfiles(deps.db, deps.teamId, rawRole),
         };
       },
     },
