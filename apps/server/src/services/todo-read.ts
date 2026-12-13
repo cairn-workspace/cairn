@@ -8,7 +8,6 @@ import type {
   Phase,
   QuotaWait,
   SecretBox,
-  TaskAutoShip,
   TaskShip,
   TodoDeliverables,
   TodoRecord,
@@ -436,7 +435,7 @@ function todoRelations(deps: OarStatusDeps, rows: readonly TodoRow[]) {
     latestBuildIds.length === 0
       ? []
       : db
-          .select({ id: session.id, ship: session.ship, autoShip: session.autoShip })
+          .select({ id: session.id, ship: session.ship })
           .from(session)
           .where(
             and(
@@ -453,11 +452,6 @@ function todoRelations(deps: OarStatusDeps, rows: readonly TodoRow[]) {
   const sessionShips = new Map<string, TaskShip>(
     oarSessionRows.flatMap((row): [string, TaskShip][] =>
       row.ship != null ? [[row.id, row.ship]] : [],
-    ),
-  );
-  const sessionAutoShips = new Map<string, TaskAutoShip>(
-    oarSessionRows.flatMap((row): [string, TaskAutoShip][] =>
-      row.autoShip != null ? [[row.id, row.autoShip]] : [],
     ),
   );
   const quotaWaits = new Map<string, QuotaWait>();
@@ -498,10 +492,6 @@ function todoRelations(deps: OarStatusDeps, rows: readonly TodoRow[]) {
     ship:
       row.latestBuildId !== null && oarSessionIds.has(row.latestBuildId)
         ? sessionShips.get(row.latestBuildId)
-        : undefined,
-    autoShip:
-      row.latestBuildId !== null && oarSessionIds.has(row.latestBuildId)
-        ? sessionAutoShips.get(row.latestBuildId)
         : undefined,
     quotaWait:
       row.latestBuildId !== null && oarSessionIds.has(row.latestBuildId)
@@ -588,7 +578,6 @@ function todoRecordOf(
     history,
     oarSessionId,
     ship,
-    autoShip,
     quotaWait,
     latestBuild,
     missingCommand,
@@ -654,7 +643,6 @@ function todoRecordOf(
       : {}),
     ...(deliverables !== undefined ? { deliverables } : {}),
     ...(ship !== undefined ? { ship } : {}),
-    ...(autoShip !== undefined ? { autoShip } : {}),
     ...(row.routeOverride != null ? { routeOverride: row.routeOverride } : {}),
     ...(row.request != null ? { request: row.request } : {}),
   };

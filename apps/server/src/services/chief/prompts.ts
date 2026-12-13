@@ -23,6 +23,7 @@ import { ownershipOf } from '../owner-state.js';
 import { listedProjects } from '../project-scope.js';
 import { outsideArchivedProject } from '../project-visibility.js';
 import { coordinatorMemoryOwner, coordinatorProfile } from '../routing-rules.js';
+import { buildCoordinatorShipPromptSection } from '../task-ship.js';
 import { extractText, getChiefThread, promptProjectName, taskLink } from './helpers.js';
 
 export function channelGreetingPrompt(
@@ -399,10 +400,12 @@ ${MEMORY_VERIFY_NOTE}
 ${memories.length > 0 ? memories.map((m) => `- ${m.title}: ${m.content}`).join('\n') : '(none yet)'}
 Memory files: ${injected.fileCount}; read them with memories when needed.
 </preferences>`;
+  const shipRules = buildCoordinatorShipPromptSection(deps.db, teamId, channelProject?.id ?? null);
   const sections = [
     { name: 'static', text: COORDINATOR_SYSTEM_PROMPT },
     { name: 'channel', text: channel },
     { name: 'preferences', text: preferences },
+    ...(shipRules !== '' ? [{ name: 'ship', text: shipRules }] : []),
   ].map(({ name, text }) => ({ name, text, hash: sha256Hex(text) }));
   return {
     sections,

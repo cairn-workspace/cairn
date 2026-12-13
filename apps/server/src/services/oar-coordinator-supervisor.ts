@@ -72,6 +72,7 @@ import type { ProviderCredentialStateMachine } from './provider-state-machine.js
 import { turnForcesOutboundApproval } from './report-turn.js';
 import { activeServerPiProviders } from './server-host-accounts.js';
 import { scanLocalSkills } from './skills.js';
+import { buildCoordinatorShipPromptSection } from './task-ship.js';
 
 export type CoordinatorTurnKind =
   | 'user'
@@ -399,6 +400,10 @@ export function defaultAppendSystemPromptLoader(
     });
     if (built.appendSystemPrompt !== null) {
       sections.push(built.appendSystemPrompt);
+    }
+    const shipRules = buildCoordinatorShipPromptSection(db, teamId, projectId);
+    if (shipRules !== '') {
+      sections.push(shipRules);
     }
     return sections.join('\n\n');
   };

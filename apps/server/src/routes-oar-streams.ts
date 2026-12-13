@@ -24,8 +24,6 @@ import {
   streamServerEventSchema,
   streamWriteCheckpointRequestSchema,
   streamWriteCheckpointResponseSchema,
-  taskAutoShipBodySchema,
-  taskAutoShipResponseSchema,
 } from '@cairn/shared';
 import { and, desc, eq, or } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
@@ -112,12 +110,7 @@ import {
 } from './services/schedules.js';
 import { openGrantedSecretValue, recordSecretAudit } from './services/secrets.js';
 import { listSkillFiles, readSkillFile, resolveLocalSkill } from './services/skills.js';
-import {
-  setOarSessionAutoShip,
-  settleOarSessionShipIfPending,
-  startOarSessionShip,
-  triggerAutoShipOnTaskDone,
-} from './services/task-ship.js';
+import { settleOarSessionShipIfPending, startOarSessionShip } from './services/task-ship.js';
 import { oarFailureReasonOf, readOarStreamTail } from './services/todo-read.js';
 
 export { oarStreamStoreOf, oarWorkerDispatchOf };
@@ -1265,7 +1258,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         updated.status === 'disposed')
     ) {
       closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), updated.id);
-      const settledShip = settleOarSessionShipIfPending({
+      settleOarSessionShipIfPending({
         db: ctx.db,
         store: oarStreamStoreOf(ctx),
         hub: ctx.hub,
@@ -1273,20 +1266,6 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         runEpoch: body.runEpoch,
         terminalStatus: updated.status,
       });
-      if (settledShip === null) {
-        try {
-          await triggerAutoShipOnTaskDone(oarWorkerDispatchOf(ctx), {
-            sessionId: updated.id,
-            runEpoch: body.runEpoch,
-            terminalStatus: updated.status,
-          });
-        } catch (error) {
-          ctx.logger?.warn(
-            { err: error, sessionId: updated.id, status: updated.status },
-            'OAR auto-ship trigger failed',
-          );
-        }
-      }
     }
     let automationQuiet = false;
     let scheduledFailureRecorded = false;
@@ -1540,16 +1519,6 @@ export function createOarStreamRoutes(ctx: AppContext) {
       const sessionId = c.req.param('id');
       const result = await startOarSessionShip(oarWorkerDispatchOf(ctx), sessionId);
       return c.json(result, 202);
-    })
-
-    .post('/api/oar/sessions/:id/auto-ship', async (c) => {
-      const sessionId = c.req.param('id');
-      const body = parseWith(taskAutoShipBodySchema, await jsonBody(c), 'body');
-      const autoShip = setOarSessionAutoShip(oarWorkerDispatchOf(ctx), sessionId, {
-        enabled: body.enabled,
-        setBy: 'owner',
-      });
-      return c.json(taskAutoShipResponseSchema.parse({ sessionId, autoShip }));
     })
 
     .post('/api/oar/sessions/:id/stop', async (c) => {
