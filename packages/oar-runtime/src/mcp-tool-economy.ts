@@ -51,13 +51,32 @@ export function isClaudeCodeClient(clientName: string | undefined): boolean {
   return clientName === CLAUDE_CODE_CLIENT_NAME;
 }
 
-function tokenizeText(text: string): string[] {
+const CAMEL_CASE_BOUNDARY_RE = /([\p{Ll}\p{Nd}])(\p{Lu})/gu;
+const CJK_CHAR_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const TOKEN_SEGMENT_RE =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+|\p{Extended_Pictographic}|(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])[\p{L}\p{N}])+/gu;
+
+export function tokenizeText(text: string): string[] {
   if (text === '') return [];
-  const expanded = text.replace(/([a-z0-9])([A-Z])/g, '$1 $2');
-  return expanded
-    .split(/[^a-zA-Z0-9]+/)
-    .map((token) => token.toLowerCase())
-    .filter((token) => token.length > 0);
+  const normalized = text.normalize('NFKC').replace(CAMEL_CASE_BOUNDARY_RE, '$1 $2').toLowerCase();
+  const tokens: string[] = [];
+  for (const match of normalized.matchAll(TOKEN_SEGMENT_RE)) {
+    const segment = match[0];
+    if (CJK_CHAR_RE.test(segment)) {
+      const chars = Array.from(segment);
+      if (chars.length === 1) {
+        const only = chars[0];
+        if (only !== undefined) tokens.push(only);
+      } else {
+        for (let i = 0; i < chars.length - 1; i += 1) {
+          tokens.push(`${chars[i]}${chars[i + 1]}`);
+        }
+      }
+      continue;
+    }
+    tokens.push(segment);
+  }
+  return tokens;
 }
 
 function schemaPropertyKeys(inputSchema: Readonly<Record<string, unknown>>): string[] {
@@ -99,7 +118,7 @@ export function searchToolsBm25f(
   query: string,
   limit = 8,
 ): ToolSearchMatch[] {
-  const normalizedQuery = query.trim().toLowerCase();
+  const normalizedQuery = query.trim().normalize('NFKC').toLowerCase();
   const queryTokens = Array.from(new Set(tokenizeText(query)));
   if (normalizedQuery === '' || queryTokens.length === 0 || tools.length === 0) {
     return [];

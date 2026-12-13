@@ -40,6 +40,7 @@ export function prepushPlan(paths, mode = 'local') {
     ['node', 'scripts/type-escape-ratchet.mjs'],
     ['node', 'scripts/comment-source-gate.mjs'],
     ['node', 'scripts/file-lines-ratchet.mjs'],
+    ['node', 'scripts/unicode-text-matching-gate.mjs'],
     ['pnpm', 'test:changed'],
     ['pnpm', '--filter', '@xiechimon/cairn', 'db:check'],
     [

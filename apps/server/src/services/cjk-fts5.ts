@@ -1,7 +1,7 @@
 import type BetterSqlite3 from 'better-sqlite3';
 
 const CJK_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
-const ASCII_RE = /[a-z0-9]/;
+const NON_CJK_WORD_RE = /[\p{L}\p{N}]/u;
 const MAX_QUERY_TERMS = 64;
 
 /**
@@ -36,7 +36,7 @@ export function tokenizeCjkBigrams(text: string): string[] {
     if (CJK_RE.test(char)) {
       flushAscii();
       cjkRun += char;
-    } else if (ASCII_RE.test(char)) {
+    } else if (NON_CJK_WORD_RE.test(char)) {
       flushCjk();
       asciiRun += char;
     } else {
@@ -87,7 +87,7 @@ export function buildTrigramMatchQuery(query: string): string {
     run = '';
   };
   for (const char of norm) {
-    if (CJK_RE.test(char) || ASCII_RE.test(char)) {
+    if (CJK_RE.test(char) || NON_CJK_WORD_RE.test(char)) {
       run += char;
     } else {
       flush();

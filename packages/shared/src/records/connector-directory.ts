@@ -59,7 +59,10 @@ export interface ComposioCatalogSnapshot {
 }
 
 export function directoryKey(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return name
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, '');
 }
 
 const CATEGORY_RULES: readonly [DirectoryCategory, RegExp][] = [
