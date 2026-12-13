@@ -472,10 +472,19 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
 
     await waitFor(() => fakeSession.promptCalls.includes(ROOT_PROMPT), 10_000, 5);
     expect(fakeRuntime.openedOptions).toHaveLength(1);
-    expect(fakeRuntime.openedOptions[0]).toMatchObject({ cwd: WORKER_CWD });
+    expect(fakeRuntime.openedOptions[0]).toMatchObject({
+      cwd: WORKER_CWD,
+      endTurnProcessesOnAbort: true,
+      nativeMemoryDefault: 'off',
+    });
     expect(
       Object.keys(fakeRuntime.openedOptions[0] ?? {}).every(
-        (key) => key === 'cwd' || key === 'env',
+        (key) =>
+          key === 'cwd' ||
+          key === 'env' ||
+          key === 'endTurnProcessesOnAbort' ||
+          key === 'nativeMemoryDefault' ||
+          key === 'retainedBytes',
       ),
     ).toBe(true);
     for (const value of Object.values(fakeRuntime.openedOptions[0]?.env ?? {})) {

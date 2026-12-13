@@ -781,25 +781,28 @@ export class OarStreamStore implements RecordStream {
       if (changed.changes > 0) {
         const meta = this.readSessionMetadata(row.id);
         const message = 'worker did not open before timeout';
-        void this.appendServerOwned({
-          sessionId: row.id,
-          runEpoch: row.runEpoch,
-          records: [
-            {
-              oarSeq: 0,
-              at: now,
-              kind: 'error',
-              payload: {
-                event: 'opening_timeout',
-                outcome: 'failed',
-                failure: 'runtime_exited',
-                reason: message,
-                message,
-                ...(meta?.model ? { model: meta.model } : {}),
+        void this.appendServerOwned(
+          {
+            sessionId: row.id,
+            runEpoch: row.runEpoch,
+            records: [
+              {
+                oarSeq: 0,
+                at: now,
+                kind: 'error',
+                payload: {
+                  event: 'opening_timeout',
+                  outcome: 'failed',
+                  failure: 'runtime_exited',
+                  reason: message,
+                  message,
+                  ...(meta?.model ? { model: meta.model } : {}),
+                },
               },
-            },
-          ],
-        }).catch(() => {});
+            ],
+          },
+          { assumeEmpty: true },
+        ).catch(() => {});
         reconciled.push({ sessionId: row.id, machineId: row.machineId, reason });
       }
     }
@@ -856,13 +859,17 @@ export class OarStreamStore implements RecordStream {
    * this path is the server's own, so only the epoch must still match the row — a record for
    * a superseded epoch would be invisible to the session.
    */
-  async appendServerOwned(rawInput: StreamAppendRequest): Promise<OarStreamAppendResult> {
-    return this.appendInternal(rawInput, true);
+  async appendServerOwned(
+    rawInput: StreamAppendRequest,
+    options?: { assumeEmpty?: boolean },
+  ): Promise<OarStreamAppendResult> {
+    return this.appendInternal(rawInput, true, options);
   }
 
   private async appendInternal(
     rawInput: StreamAppendRequest,
     serverOwned: boolean,
+    options?: { assumeEmpty?: boolean },
   ): Promise<OarStreamAppendResult> {
     const input = streamAppendRequestSchema.parse(rawInput);
     const row = this.requireSession(input.sessionId);
@@ -878,7 +885,7 @@ export class OarStreamStore implements RecordStream {
     } else {
       admitOarSessionWrite(row, input.runEpoch, { allowStopping: true });
     }
-    const position = this.positionFor(row);
+    const position = this.positionFor(row, options);
     const key = String(input.runEpoch);
     let cursor = position.cursors[key] ?? -1;
     let nextGlobalSeq = position.maxGlobalSeq + 1;
@@ -1234,7 +1241,7 @@ export class OarStreamStore implements RecordStream {
     }
   }
 
-  private positionFor(row: SessionRow): StreamPosition {
+  private positionFor(row: SessionRow, options?: { assumeEmpty?: boolean }): StreamPosition {
     const path = oarStreamPath(this.deps.streamsDir, row.id);
     const fp = statFingerprint(path);
     const cached = this.positions.get(row.id);
@@ -1245,6 +1252,26 @@ export class OarStreamStore implements RecordStream {
           : fp !== null && sameFileIdentity(cached.fileFingerprint, fp);
       if (unchanged) return cached;
       this.positions.delete(row.id);
+    }
+    if (options?.assumeEmpty) {
+      if (fp !== null && fp.size > 0) {
+        try {
+          truncateSync(path, 0);
+        } catch {
+          // Best-effort clear of torn-only line 1 before appending server-owned error.
+        }
+      }
+      const emptyPosition: StreamPosition = {
+        cursors: {},
+        fingerprints: new Map(),
+        maxGlobalSeq: 0,
+        syncedGlobalSeq: 0,
+        fileFingerprint: statFingerprint(path),
+        workerUsage: { scopes: {} },
+        viewFold: createStreamViewCheckpointAccumulator(),
+      };
+      this.positions.set(row.id, emptyPosition);
+      return emptyPosition;
     }
     const records = this.readFileRecords(row.id, { healTornTail: true });
     const position: StreamPosition = {

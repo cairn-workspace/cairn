@@ -441,12 +441,15 @@ function agentsPathTokens(text) {
   return [...new Set(tokens)];
 }
 
+const GIT_REF_TOKENS = new Set(['integration/local']);
+
 function isAgentsPathCandidate(token) {
   if (
     token.length === 0 ||
     token.startsWith('/') ||
     token.startsWith('~') ||
     token.includes('://') ||
+    GIT_REF_TOKENS.has(token) ||
     GLOB_PATTERN_CHARS.test(token)
   )
     return false;

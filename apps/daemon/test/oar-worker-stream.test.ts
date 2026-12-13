@@ -132,8 +132,25 @@ describe('machine client OAR stream contracts', () => {
 
     await client.stream(new AbortController().signal, (event) => seen.push(event));
 
-    await vi.waitFor(() => expect(posts).toHaveLength(1));
-    expect(posts[0]).toEqual({
+    await vi.waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[0]).toMatchObject({
+      path: '/api/machine/oar/sessions/s1/append',
+      body: {
+        sessionId: 's1',
+        runEpoch: 2,
+        records: [
+          expect.objectContaining({
+            kind: 'error',
+            payload: expect.objectContaining({
+              event: 'unknown_stream_event',
+              failure: 'invalid_request',
+              outcome: 'failed',
+            }),
+          }),
+        ],
+      },
+    });
+    expect(posts[1]).toEqual({
       path: '/api/machine/oar/sessions/s1/status',
       body: { sessionId: 's1', runEpoch: 2, status: 'failed' },
     });

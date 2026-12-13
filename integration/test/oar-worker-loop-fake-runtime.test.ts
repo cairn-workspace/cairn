@@ -353,10 +353,19 @@ test('owner dispatch reaches the daemon worker loop over machine SSE and fake ru
 
     await waitFor(() => fakeSession.promptCalls.includes(ROOT_PROMPT), 5_000, 5);
     expect(fakeRuntime.openedOptions).toHaveLength(1);
-    expect(fakeRuntime.openedOptions[0]).toMatchObject({ cwd: '/tmp/project' });
+    expect(fakeRuntime.openedOptions[0]).toMatchObject({
+      cwd: '/tmp/project',
+      endTurnProcessesOnAbort: true,
+      nativeMemoryDefault: 'off',
+    });
     expect(
       Object.keys(fakeRuntime.openedOptions[0] ?? {}).every(
-        (key) => key === 'cwd' || key === 'env',
+        (key) =>
+          key === 'cwd' ||
+          key === 'env' ||
+          key === 'endTurnProcessesOnAbort' ||
+          key === 'nativeMemoryDefault' ||
+          key === 'retainedBytes',
       ),
     ).toBe(true);
     for (const value of Object.values(fakeRuntime.openedOptions[0]?.env ?? {})) {

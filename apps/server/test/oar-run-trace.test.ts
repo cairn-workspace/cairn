@@ -393,11 +393,11 @@ describe('readRunTrace on an OAR worker session', () => {
 
     const trace = readRunTrace(w.db, w.teamId, stream, false, { streamsDir: w.streamsDir });
     expect(trace.status).toBe('failed');
-    expect(trace.failure?.text).toBe('session failed');
+    expect(trace.failure?.text).toBe('runtime_exited: session failed');
     expect(trace.promptMeta).toMatchObject({ promptSource: 'todo', promptChars: 14 });
     expect(trace.items).toEqual([
       expect.objectContaining({ kind: 'prompt', text: 'Fix it offline' }),
-      expect.objectContaining({ kind: 'error', text: 'session failed' }),
+      expect.objectContaining({ kind: 'error', text: 'runtime_exited: session failed' }),
     ]);
     expect(trace.threadId).toBeNull();
     expect(trace.todoId).toBe('todo-offline');
