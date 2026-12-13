@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { redactString } from './agent-passage.mjs';
+import { evaluateProductionSlos, formatProductionSloSection } from './coverage-fuzz-sim.mjs';
 import {
   DEFAULT_EVAL_HISTORY,
   evalSection,
@@ -354,6 +355,9 @@ export function printHuman(s) {
   for (const f of s.topFailures) console.log(`   ${f.count}x "${f.text}" model ${f.model}`);
   for (const line of formatEvalSection(s.acceptanceEvals)) console.log(line);
   for (const line of formatSoakSection(s.agentSoak)) console.log(line);
+  if (s.productionSlos) {
+    for (const line of formatProductionSloSection(s.productionSlos)) console.log(line);
+  }
 }
 
 async function main() {
@@ -362,10 +366,14 @@ async function main() {
   try {
     const data = await collect(opts, api);
     const waiting = await waitingWithoutReason(opts, api);
-    const summary = {
+    const baseSummary = {
       ...summarize(opts, data, waiting),
       acceptanceEvals: evalSection(readEvalHistory(opts.evals)),
       agentSoak: soakSection(readSoakHistory(opts.soak)),
+    };
+    const summary = {
+      ...baseSummary,
+      productionSlos: evaluateProductionSlos(baseSummary),
     };
     if (opts.json) console.log(JSON.stringify(summary, null, 2));
     else printHuman(summary);

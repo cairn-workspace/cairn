@@ -1,5 +1,5 @@
 [Unit]
-Description=Cairn nightly 8-hour model-based agent soak & fuzz over s167 feature map (s168)
+Description=Cairn nightly coverage-driven fuzz, virtual-8h simulation & leak-slope check (s168)
 ConditionEnvironment=!CI
 After=network-online.target
 
@@ -8,8 +8,8 @@ Type=oneshot
 WorkingDirectory=-%h/cairn-eval/repo
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
 Environment=TMPDIR=%h/.cache/ctl
-ExecStart=/usr/local/bin/node %h/cairn-eval/repo/scripts/ops/agent-soak-fuzz.mjs --hours 8 --results %h/.local/state/cairn/soak/history.json
-TimeoutStartSec=9h
+ExecStart=/usr/local/bin/node %h/cairn-eval/repo/scripts/ops/coverage-fuzz-sim.mjs --results %h/.local/state/cairn/soak/history.json
+TimeoutStartSec=15min
 MemoryMax=4G
 UMask=0077
 Nice=10
