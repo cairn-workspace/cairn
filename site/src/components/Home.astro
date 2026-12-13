@@ -1,7 +1,7 @@
 ---
 import homeCss from '../styles/home.css?raw';
 import CloudflareBeacon from './CloudflareBeacon.astro';
-import { enReplacements, runtimeCopy } from './homeCopy';
+import tokens from '../../../apps/web/src/styles/shadcn.css?raw';
 import homeTemplate from './home-template.html?raw';
 import type { Lang } from './copy';
 
@@ -13,71 +13,24 @@ const { lang } = Astro.props;
 const zh = lang === 'zh';
 const site = 'https://cairn.xmon.me';
 const home = zh ? '/zh-cn/' : '/';
-const otherHome = zh ? '/' : '/zh-cn/';
-const otherLabel = zh ? 'EN' : '中文';
-const otherLang = zh ? 'en' : 'zh-CN';
 const canonical = `${site}${home}`;
 const meta = zh
   ? {
       htmlLang: 'zh-CN',
-      title: 'Cairn：Agent 可以并行，但注意力不能',
+      title: 'Cairn · 一个助手，调度所有 AI。',
       description:
-        'Cairn 是开源、可自托管、自我改进的 agent harness。它在自己的机器和订阅上运行，把纠正沉淀成记忆、检查和重试经验，只把真正需要你决定的事带回来。',
+        'Cairn 是开源的个人 AI 助手，用你已有的订阅和电脑处理开发与日常任务。通过微信或 Slack 跟进进度，自己决定何时合并或发送。',
     }
   : {
       htmlLang: 'en',
-      title: 'Cairn: Agents scale. Attention doesn’t.',
+      title: 'Cairn — One assistant. All your agents.',
       description:
-        'Cairn is an open-source, self-hostable, self-improving agent harness. It runs on your own machines and subscriptions, turns corrections into memory, checks and retry context, and brings back only the decisions that need you.',
+        'Coordinate your agents with the subscriptions and computers you already have. Follow up through WeChat or Slack. Open source and self-hosted.',
     };
-const docs = zh
-  ? {
-      home: '/zh-cn/docs/intro/',
-      intro: '/zh-cn/docs/intro/',
-      install: '/zh-cn/docs/install/',
-      firstTask: '/zh-cn/docs/first-task/',
-      runner: '/zh-cn/docs/runner/',
-    }
-  : {
-      home: '/docs/intro/',
-      intro: '/docs/intro/',
-      install: '/docs/install/',
-      firstTask: '/docs/first-task/',
-      runner: '/docs/runner/',
-    };
-
-function renderHomeTemplate() {
-  let html = homeTemplate;
-  if (!zh) {
-    for (const source of Object.keys(enReplacements).sort((a, b) => b.length - a.length)) {
-      html = html.split(source).join(enReplacements[source]);
-    }
-  }
-  if (!zh) {
-    html = html
-      .replaceAll('/img/home/laptop.', '/img/home/laptop-en.')
-      .replaceAll('/img/home/phone.', '/img/home/phone-en.')
-      .replaceAll('/img/home/work-zh-light.', '/img/home/work-en-light.');
-  }
-  html = html
-    .replaceAll('{{docsHref}}', docs.home)
-    .replaceAll('{{docsIntro}}', docs.intro)
-    .replaceAll('{{docsInstall}}', docs.install)
-    .replaceAll('{{docsFirstTask}}', docs.firstTask)
-    .replaceAll('{{docsRunner}}', docs.runner)
-    .replaceAll('{{guideMemory}}', `${zh ? '/zh-cn' : ''}/guides/how-cairn-learns-from-corrections-memory/`)
-    .replaceAll('{{guidePrivacy}}', `${zh ? '/zh-cn' : ''}/guides/privacy-local-first-developers/`)
-    .replaceAll('{{guideMachines}}', `${zh ? '/zh-cn' : ''}/guides/multi-machine-linux-vps-runners/`)
-    .replaceAll('{{guideMobile}}', `${zh ? '/zh-cn' : ''}/guides/approve-agent-changes-from-iphone/`);
-  html = html.replace(
-    '</div><a class="download"',
-    `<a class="lang-switch" href="${otherHome}" hreflang="${otherLang}">${otherLabel}</a></div><a class="download"`,
-  );
-  return html;
-}
-
-const renderedHome = renderHomeTemplate();
-const runtime = runtimeCopy[lang];
+const renderedHome = homeTemplate.replace(
+  /href="([^"]+)" data-cn="([^"]+)"/g,
+  (_, english, chinese) => `href="${zh ? chinese : english}"`,
+);
 const jsonLd = JSON.stringify({
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
@@ -93,15 +46,14 @@ const jsonLd = JSON.stringify({
 ---
 
 <!doctype html>
-<html lang={meta.htmlLang}>
+<html lang={meta.htmlLang} class="light" data-type="d" data-art="a" data-ink="mono" data-scroll="local">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{meta.title}</title>
     <meta name="description" content={meta.description} />
-    <meta name="theme-color" content="#101110" />
-    <meta name="color-scheme" content="light" />
-    <link rel="icon" type="image/png" href="/favicon.png" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" type="image/svg+xml" href="/home-mark.svg" />
     <link rel="canonical" href={canonical} />
     <link rel="alternate" hreflang="en" href={`${site}/`} />
     <link rel="alternate" hreflang="zh-CN" href={`${site}/zh-cn/`} />
@@ -118,18 +70,21 @@ const jsonLd = JSON.stringify({
     <meta name="twitter:description" content={meta.description} />
     <meta name="twitter:image" content={`${site}/img/share-card-en.png`} />
     <CloudflareBeacon />
-    <link rel="preload" href="/fonts/instrument-sans-latin-var.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" as="image" href="/img/home/hero-bg-1600.avif" type="image/avif" fetchpriority="high" />
-    <link rel="preload" as="image" href="/img/home/hero-mid-1600.avif" type="image/avif" fetchpriority="high" />
-    <link rel="preload" as="image" href={zh ? '/img/home/laptop.avif' : '/img/home/laptop-en.avif'} type="image/avif" fetchpriority="high" />
+    <style is:inline set:html={tokens}></style>
     <style is:inline set:html={homeCss}></style>
     <script type="application/ld+json" set:html={jsonLd}></script>
     <script is:inline define:vars={{ lang }}>
       (() => {
+        const requested = new URLSearchParams(location.search);
+        const theme = requested.get('theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        document.documentElement.classList.toggle('light', theme === 'light');
         let langPref = null;
         try {
           langPref = localStorage.getItem('cairn-lang');
         } catch {}
+        const explicit = requested.get('lang');
+        if (explicit === 'zh' || explicit === 'en') langPref = explicit;
+        if (lang === 'zh' && explicit === 'en') location.replace('/' + location.search + location.hash);
         const browserZh = (navigator.language || '').toLowerCase().startsWith('zh');
         if (lang === 'en' && langPref !== 'en' && (langPref === 'zh' || browserZh)) {
           location.replace(`/zh-cn/${location.search}${location.hash}`);
@@ -137,9 +92,8 @@ const jsonLd = JSON.stringify({
       })();
     </script>
   </head>
-  <body>
+  <body id="top">
     <Fragment set:html={renderedHome} />
-    <script is:inline set:html={`window.CAIRN_HOME_I18N=${JSON.stringify(runtime)};`}></script>
-    <script src="/js/home.js" defer></script>
+    <script is:inline src="/js/home.js" defer></script>
   </body>
 </html>

@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "astro dev",
-    "build": "node ../scripts/geo/quality-gate.mjs && astro build",
+    "dev": "node src/home/build.mjs && astro dev",
+    "build": "node ../scripts/geo/quality-gate.mjs && node src/home/build.mjs && astro build",
     "preview": "astro preview"
   },
   "dependencies": {
