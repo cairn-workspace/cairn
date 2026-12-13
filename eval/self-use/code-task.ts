@@ -412,11 +412,14 @@ export function detectScorerInfraError(res: {
   status: number | null;
   signal: NodeJS.Signals | null;
   timedOut: boolean;
-  error?: string;
+  error?: Error | string | undefined;
   stdout: string;
   stderr: string;
 }): string | undefined {
-  if (res.error !== undefined) return `scorer spawn error: ${res.error}`;
+  if (res.error !== undefined) {
+    const msg = res.error instanceof Error ? res.error.message : res.error;
+    return `scorer spawn error: ${msg}`;
+  }
   if (res.status === 126 || res.status === 127)
     return `scorer command failed to start (exit ${res.status})`;
   const combined = [res.stderr, res.stdout].filter(Boolean).join('\n');
