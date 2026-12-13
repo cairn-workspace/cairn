@@ -980,6 +980,8 @@ export interface DaemonSpec {
   name?: string;
   /** How long enrolling and coming online may take before the attach fails. */
   waitMs?: number;
+  /** Minimum free workspace disk space (MB) required for ephemeral eval workers. Defaults to 256 MB. */
+  diskFloorMb?: number;
 }
 
 /** The managed agent-browser and Chrome a runner drives, read from `<toolsHome>/tools`. */
@@ -1202,6 +1204,7 @@ export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promi
       paths,
       logger: createDaemonLogger({ logFile: paths.daemonLog }),
       signal: stop.signal,
+      diskFloorMb: spec.diskFloorMb ?? 256,
       release: {
         version: null,
         autoUpdate: () => ({ supported: false, state: 'unsupported', reason: 'development' }),

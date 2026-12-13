@@ -693,6 +693,7 @@ export async function runCodeTaskTrial(
       name: PROJECT_NAME,
       repoKind: 'local',
       localPath: projectDir,
+      localMachineId: daemon.machineId,
     });
     if (createdProject.status >= 300) {
       throw new Error(`creating project ${PROJECT_NAME} failed (${createdProject.status})`);

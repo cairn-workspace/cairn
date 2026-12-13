@@ -11,6 +11,9 @@ export const EVAL_SCENARIOS = Object.freeze([
   'computer',
   'code-task',
   'coordinator-voice',
+  'coordinator-routing',
+  'followup-relay',
+  'helpers',
 ]);
 const PER_SCENARIO = 7;
 

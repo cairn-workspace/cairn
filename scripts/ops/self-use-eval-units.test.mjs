@@ -85,7 +85,7 @@ test('the weekly unit applies whitelist systemd hardening and wraps ExecStart in
   assert.match(execStart, /TMPDIR=%h\/cairn-eval\/work\/tmp/);
   assert.match(
     execStart,
-    /exec \/usr\/local\/bin\/pnpm --dir %h\/cairn-eval\/repo\/eval run eval:self-use-weekly/,
+    /exec \/usr\/local\/bin\/pnpm --dir %h\/cairn-eval\/repo\/eval run eval:self-use-weekly -- --results %h\/\.local\/state\/cairn\/self-use\/daily\.json/,
   );
 });
 

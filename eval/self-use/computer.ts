@@ -295,6 +295,10 @@ export function sshBaseArgs(proxyScriptPath: string | null, sshDir?: string): st
     'ServerAliveInterval=15',
     '-o',
     'StrictHostKeyChecking=accept-new',
+    '-o',
+    'ControlMaster=no',
+    '-o',
+    'ControlPath=none',
   ];
   const resolvedSshDir = resolveSshDir(sshDir);
   if (resolvedSshDir !== null) {

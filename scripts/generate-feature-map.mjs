@@ -809,6 +809,25 @@ export function generateFeatureMap(cwd) {
     }
   }
 
+  // Explicit scenario-to-feature mapping from eval/self-use/feature-map.ts (s170)
+  const evalMapSrc = readTextIfExists(path.join(cwd, 'eval/self-use/feature-map.ts'));
+  if (evalMapSrc) {
+    const mapBlock = evalMapSrc.match(/EVAL_SCENARIO_FEATURE_MAP[^=]*=\s*\{([\s\S]*?)\};/);
+    if (mapBlock) {
+      const entryRe = /['"]?([a-z0-9-]+)['"]?\s*:\s*\[([^\]]*)\]/g;
+      let em = entryRe.exec(mapBlock[1]);
+      while (em !== null) {
+        const scenario = em[1];
+        const fids = [...em[2].matchAll(/['"]([a-z0-9-]+)['"]/g)].map((m) => m[1]);
+        for (const fid of fids) {
+          const row = featureMap.get(fid);
+          if (row) row.checks.eval.add(`eval/self-use:${scenario}`);
+        }
+        em = entryRe.exec(mapBlock[1]);
+      }
+    }
+  }
+
   const features = [...featureMap.values()]
     .sort((a, b) => a.id.localeCompare(b.id))
     .map((row) => {
