@@ -166,6 +166,8 @@ export function outcomeOfThrow(error: unknown, costUsd: number): TrialOutcome {
     (error as { infraClass?: string }).infraClass === 'infra:credentials'
   )
     return { ...base, class: 'infra:credentials', reason: `credentials:${message}` };
+  if (name === 'HarnessInfraError' && (error as { infraClass?: string }).infraClass === 'infra')
+    return { ...base, class: 'infra', reason: `infra:${message.split('\n')[0] ?? ''}` };
   if (name === 'TrialIncomplete')
     return { ...base, class: 'incomplete', reason: `ended-before-checks-could-run:${message}` };
   return { ...base, class: 'infra', reason: `trial-threw:${message.split('\n')[0] ?? ''}` };

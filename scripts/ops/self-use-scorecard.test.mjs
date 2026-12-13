@@ -174,3 +174,30 @@ test('every self-use package script names a live eval scenario', () => {
     );
   }
 });
+
+test('code-task exam reports >= 20 admitted cases and per-case verdicts from daily.json (s179)', () => {
+  const section = evalSection([
+    {
+      startedAt: '2026-12-13T15:00:00Z',
+      mode: 'change',
+      scenarios: [
+        {
+          scenario: 'code-task',
+          verdict: 'pass',
+          caseId: 'daemon-non-git-changes',
+          costUsd: 0.01,
+          repetitions: [{ attempts: [{ class: 'pass' }] }],
+        },
+      ],
+    },
+  ]);
+  assert.ok(section.codeTaskExam.totalCases >= 20);
+  const found = section.codeTaskExam.cases.find((c) => c.id === 'daemon-non-git-changes');
+  assert.equal(found?.verdict, 'pass');
+  const lines = formatEvalSection(section);
+  assert.ok(
+    lines.some(
+      (line) => line.includes('code-task exam:') && line.includes('daemon-non-git-changes=pass'),
+    ),
+  );
+});

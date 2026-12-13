@@ -1,9 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import { z } from 'zod';
-import { EVAL_SCENARIOS } from '../../scripts/ops/self-use-eval-section.mjs';
+import { DEFAULT_EVAL_HISTORY, EVAL_SCENARIOS } from '../../scripts/ops/self-use-eval-section.mjs';
 import { runScenarioTrials, type ScenarioRun } from './classify.js';
 import {
   canaryProbeForRun,
@@ -46,7 +45,7 @@ export const CAPS_USD: Record<ScenarioName, number> = {
   helpers: 1,
 };
 
-export const DEFAULT_RESULTS_PATH = join(homedir(), '.local/state/cairn/self-use/daily.json');
+export const DEFAULT_RESULTS_PATH = DEFAULT_EVAL_HISTORY;
 export const HISTORY_LIMIT = 200;
 export const SIGNOFF_REPETITIONS = 3;
 
@@ -380,9 +379,13 @@ export async function executeRun(
       }
     }
     const runner = runners.get(name) as ScenarioRunner;
+    let recordedCaseId: string | undefined;
     const run: ScenarioRun = await runScenarioTrials(
       async () => {
         const report = await runner(deps.apiKey);
+        if (typeof report.evidence.case === 'string' && report.evidence.case.length > 0) {
+          recordedCaseId = report.evidence.case;
+        }
         evidence.push({ scenario: name, ...report.evidence });
         return outcomeOfReport(report);
       },
@@ -392,7 +395,13 @@ export async function executeRun(
       (sum, rep) => sum + rep.attempts.reduce((inner, a) => inner + a.costUsd, 0),
       0,
     );
-    scenarios.push({ scenario: name, verdict: run.verdict, repetitions: run.repetitions, costUsd });
+    scenarios.push({
+      scenario: name,
+      verdict: run.verdict,
+      ...(recordedCaseId !== undefined ? { caseId: recordedCaseId } : {}),
+      repetitions: run.repetitions,
+      costUsd,
+    });
     if (run.verdict === 'infra:credentials') break;
   }
   const entry = runEntrySchema.parse({

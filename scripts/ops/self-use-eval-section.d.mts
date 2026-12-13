@@ -17,20 +17,43 @@ interface EvalRun {
   scenarios: {
     scenario: string;
     verdict: string;
+    caseId?: string;
     costUsd?: number;
     repetitions: { attempts: { class: string }[] }[];
   }[];
+}
+
+export interface CodeTaskExamCaseStatus {
+  id: string;
+  productionLines: number;
+  verdict: string | null;
+  at: string | null;
 }
 
 export interface EvalSection {
   runsRecorded: number;
   scenarios: {
     scenario: string;
-    last: { at: string; mode?: string; verdict: string; infraAttempts: number; costUsd: number }[];
+    last: {
+      at: string;
+      mode?: string;
+      verdict: string;
+      caseId?: string;
+      infraAttempts: number;
+      costUsd: number;
+    }[];
   }[];
   canaryOnly: EvalRun[];
+  codeTaskExam?: {
+    totalCases: number;
+    cases: CodeTaskExamCaseStatus[];
+  };
 }
 
 export declare function readEvalHistory(path?: string): EvalRun[];
-export declare function evalSection(runs: readonly EvalRun[], perScenario?: number): EvalSection;
+export declare function evalSection(
+  runs: readonly EvalRun[],
+  perScenario?: number,
+  options?: { casesPath?: string },
+): EvalSection;
 export declare function formatEvalSection(section: EvalSection): string[];

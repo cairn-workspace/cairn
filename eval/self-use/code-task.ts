@@ -38,6 +38,7 @@ import {
   attachDaemon,
   coordinatorToolCalls,
   failedTurnCount,
+  HarnessInfraError,
   isEntryPoint,
   openStack,
   priceCalls,
@@ -380,6 +381,57 @@ export function failingTestOutputs(output: string): { test: string; output: stri
 export interface HiddenRun {
   passed: boolean;
   output: string;
+  infraError?: string;
+}
+
+const SCORER_INFRA_PATTERNS: readonly { pattern: RegExp; label: string }[] = [
+  {
+    pattern: /Internal Error: Error when performing the request|COREPACK_ENABLE_NETWORK|Corepack/i,
+    label: 'corepack bootstrap failed',
+  },
+  {
+    pattern:
+      /ERR_PNPM_NO_IMPORTER_MANIFEST|ERR_PNPM_FETCH_|pnpm: command not found|vitest: not found/i,
+    label: 'test runner binary/package unavailable',
+  },
+  {
+    pattern: /Cannot find (?:module|package) ['"](?:vitest|tsx|pnpm|@vitest\/)/i,
+    label: 'test runner dependency missing',
+  },
+];
+
+const TEST_EXECUTION_SIGNAL_RE =
+  /(?:^|\n)\s*(?:FAIL\s+|✓|×|AssertionError|Expected:|Test Files\s+\d+)/;
+
+/**
+ * Classifies scorer command failures where the test runner itself never started (e.g. Corepack
+ * offline bootstrap, exit 126/127, spawn error, or missing vitest/pnpm binary) as harness `infra`
+ * rather than a product `hidden-tests-fail`.
+ */
+export function detectScorerInfraError(res: {
+  status: number | null;
+  signal: NodeJS.Signals | null;
+  timedOut: boolean;
+  error?: string;
+  stdout: string;
+  stderr: string;
+}): string | undefined {
+  if (res.error !== undefined) return `scorer spawn error: ${res.error}`;
+  if (res.status === 126 || res.status === 127)
+    return `scorer command failed to start (exit ${res.status})`;
+  const combined = [res.stderr, res.stdout].filter(Boolean).join('\n');
+  for (const { pattern, label } of SCORER_INFRA_PATTERNS) {
+    if (pattern.test(combined)) {
+      if (label === 'corepack bootstrap failed' || !TEST_EXECUTION_SIGNAL_RE.test(combined)) {
+        const line = combined
+          .split('\n')
+          .map((l) => l.trim())
+          .find((l) => pattern.test(l));
+        return line ? `${label}: ${line.slice(0, 200)}` : label;
+      }
+    }
+  }
+  return undefined;
 }
 
 export function scorerCommandEnv(
@@ -451,9 +503,11 @@ async function runScorerCommand(
       maxBufferBytes: 16 * 1024 * 1024,
     });
     const ok = !res.timedOut && res.signal === null && res.error === undefined && res.status === 0;
+    const infraError = ok ? undefined : detectScorerInfraError(res);
     return {
       passed: ok,
       output: [res.stderr, res.stdout].filter(Boolean).join('\n').slice(-12000),
+      ...(infraError !== undefined ? { infraError } : {}),
     };
   } finally {
     rmSync(scorerDir, { recursive: true, force: true });
@@ -897,6 +951,19 @@ export async function runCodeTaskTrial(
       } finally {
         rmSync(landedDir, { recursive: true, force: true });
       }
+    }
+
+    if (evaluated?.hidden.infraError !== undefined) {
+      throw new HarnessInfraError(
+        'infra',
+        `scorer hidden tests failed to start: ${evaluated.hidden.infraError}`,
+      );
+    }
+    if (evaluated?.regression?.infraError !== undefined) {
+      throw new HarnessInfraError(
+        'infra',
+        `scorer regression tests failed to start: ${evaluated.regression.infraError}`,
+      );
     }
 
     const observation: CodeTaskObservation = {

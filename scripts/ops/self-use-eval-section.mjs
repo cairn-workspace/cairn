@@ -1,8 +1,26 @@
 import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, userInfo } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-export const DEFAULT_EVAL_HISTORY = join(homedir(), '.local/state/cairn/self-use/daily.json');
+function canonicalUserHome() {
+  try {
+    const infoHome = userInfo().homedir;
+    if (typeof infoHome === 'string' && infoHome.length > 0) return infoHome;
+  } catch {
+    // Fallback to homedir() when passwd entry is unavailable.
+  }
+  return homedir();
+}
+
+export const DEFAULT_EVAL_HISTORY = join(
+  canonicalUserHome(),
+  '.local/state/cairn/self-use/daily.json',
+);
+const DEFAULT_CASES_PATH = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../eval/self-use/cases.json',
+);
 /** The scenarios `eval/self-use/run.ts` runs; it imports this list, so the two cannot drift. */
 export const EVAL_SCENARIOS = Object.freeze([
   'digest',
@@ -34,11 +52,26 @@ function infraAttempts(scenario) {
     .filter((attempt) => attempt.class === 'infra' || attempt.class === 'infra:credentials').length;
 }
 
+function readCodeTaskExamCases(casesPath = DEFAULT_CASES_PATH) {
+  try {
+    const parsed = JSON.parse(readFileSync(casesPath, 'utf8'));
+    if (!Array.isArray(parsed.cases)) return [];
+    return parsed.cases
+      .filter((c) => typeof c?.id === 'string' && c.id.length > 0)
+      .map((c) => ({
+        id: c.id,
+        productionLines: typeof c.productionLines === 'number' ? c.productionLines : 0,
+      }));
+  } catch {
+    return [];
+  }
+}
+
 /**
  * The last runs of each scenario, newest last. A provider outage or missing credential is an
  * `infra` mark and never a product failure, so the two stay apart.
  */
-export function evalSection(runs, perScenario = PER_SCENARIO) {
+export function evalSection(runs, perScenario = PER_SCENARIO, options = {}) {
   const scenarios = EVAL_SCENARIOS.map((name) => {
     const seen = runs.flatMap((run) =>
       run.scenarios
@@ -47,6 +80,9 @@ export function evalSection(runs, perScenario = PER_SCENARIO) {
           at: run.startedAt,
           mode: run.mode,
           verdict: scenario.verdict,
+          ...(typeof scenario.caseId === 'string' && scenario.caseId.length > 0
+            ? { caseId: scenario.caseId }
+            : {}),
           infraAttempts: infraAttempts(scenario),
           costUsd: scenario.costUsd ?? 0,
         })),
@@ -54,7 +90,33 @@ export function evalSection(runs, perScenario = PER_SCENARIO) {
     return { scenario: name, last: seen.slice(-perScenario) };
   });
   const canaryOnly = runs.filter((run) => run.scenarios.length === 0).slice(-perScenario);
-  return { runsRecorded: runs.length, scenarios, canaryOnly };
+  const examCases = readCodeTaskExamCases(options.casesPath);
+  const latestByCase = new Map();
+  for (const run of runs) {
+    for (const scenario of run.scenarios ?? []) {
+      if (scenario.scenario !== 'code-task') continue;
+      if (typeof scenario.caseId === 'string' && scenario.caseId.length > 0) {
+        latestByCase.set(scenario.caseId, {
+          caseId: scenario.caseId,
+          verdict: scenario.verdict,
+          at: run.startedAt,
+        });
+      }
+    }
+  }
+  const codeTaskExam = {
+    totalCases: examCases.length,
+    cases: examCases.map((c) => {
+      const latest = latestByCase.get(c.id);
+      return {
+        id: c.id,
+        productionLines: c.productionLines,
+        verdict: latest?.verdict ?? null,
+        at: latest?.at ?? null,
+      };
+    }),
+  };
+  return { runsRecorded: runs.length, scenarios, canaryOnly, codeTaskExam };
 }
 
 const MARK = {
@@ -79,6 +141,16 @@ export function formatEvalSection(section) {
             .map((r) => `${MARK[r.verdict] ?? r.verdict}${r.infraAttempts > 0 ? '+infra' : ''}`)
             .join(' ');
     lines.push(`   ${entry.scenario}: ${marks}`);
+  }
+  if (section.codeTaskExam && section.codeTaskExam.totalCases > 0) {
+    const tested = section.codeTaskExam.cases.filter((c) => c.verdict !== null);
+    const perCase =
+      tested.length > 0
+        ? ` (${tested.map((c) => `${c.id}=${MARK[c.verdict] ?? c.verdict}`).join(', ')})`
+        : '';
+    lines.push(
+      `   code-task exam: ${section.codeTaskExam.totalCases} admitted cases, ${tested.length} with per-case verdict${perCase}`,
+    );
   }
   if (section.canaryOnly.length > 0)
     lines.push(`   runs stopped by the provider canary: ${section.canaryOnly.length}`);

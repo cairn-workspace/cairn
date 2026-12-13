@@ -126,7 +126,7 @@ export class HarnessRefusal extends Error {
 export class HarnessInfraError extends Error {
   override readonly name = 'HarnessInfraError';
   constructor(
-    readonly infraClass: 'infra:credentials',
+    readonly infraClass: 'infra' | 'infra:credentials',
     message: string,
   ) {
     super(message);
@@ -474,6 +474,7 @@ export const trialRecordSchema = z.object({
 export const scenarioResultSchema = z.object({
   scenario: z.string(),
   verdict: scenarioVerdictSchema,
+  caseId: z.string().optional(),
   repetitions: z.array(z.object({ final: trialClassSchema, attempts: z.array(trialRecordSchema) })),
 });
 

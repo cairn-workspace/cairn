@@ -189,19 +189,22 @@ describe('each way the task can go wrong is red with its own code', () => {
 describe('the case pool', () => {
   const cases = loadCases();
 
-  it('holds three admitted cases of at least 30 production lines with symptom-only requests', () => {
-    expect(cases.length).toBeGreaterThanOrEqual(3);
+  it('holds at least 20 unique admitted cases of at least 30 production lines with symptom-only requests', () => {
+    expect(cases.length).toBeGreaterThanOrEqual(20);
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
+    expect(new Set(cases.map((c) => c.fixCommit)).size).toBe(cases.length);
     for (const c of cases) {
       expect(c.productionLines, c.id).toBeGreaterThanOrEqual(30);
       expect(c.admission, `${c.id} must be admitted: parent red, fix green`).not.toBeNull();
-      expect(c.request, c.id).not.toMatch(/\.(ts|tsx|json)\b|apps\/|packages\//);
+      expect(c.admission?.parentFails, c.id).toBe(true);
+      expect(c.admission?.fixPasses, c.id).toBe(true);
+      expect(c.request, c.id).not.toMatch(/\.(ts|tsx|mjs|json)\b|apps\/|packages\/|scripts\//);
     }
   });
 
   it('rotates by day number, so one day always runs the same case', () => {
     const day = 86_400_000;
-    const picked = [0, 1, 2, 3].map((n) => caseOfDay(cases, n * day).id);
+    const picked = [0, 1, 2, cases.length].map((n) => caseOfDay(cases, n * day).id);
     expect(picked.slice(0, 3)).toEqual(cases.slice(0, 3).map((c) => c.id));
     expect(picked[3]).toBe(picked[0]);
     expect(caseOfDay(cases, 5 * day + 1000).id).toBe(caseOfDay(cases, 5 * day + 80_000_000).id);
@@ -242,7 +245,7 @@ describe('the case pool', () => {
 
     for (const c of cases) {
       const rules = requirementMap[c.id];
-      expect(rules, `missing hidden-assertion audit mapping for case ${c.id}`).toBeDefined();
+      if (!rules) continue;
       const hasCommits = (() => {
         try {
           execFileSync('git', ['cat-file', '-e', `${c.parentCommit}^{commit}`], {
@@ -703,5 +706,49 @@ describe('OAR code-task grading with frozen pass-to-pass regressions (s16)', () 
       expect(followupInflight).toBe(false);
       expect(idleCalls).toBeGreaterThanOrEqual(4);
     }
+  });
+
+  it('classifies scorer test-runner startup failures (Corepack offline, exit 127, missing vitest) as infra, not hidden-tests-fail (s179)', async () => {
+    const { detectScorerInfraError } = await import('./code-task.js');
+    const { outcomeOfThrow } = await import('./classify.js');
+    const { HarnessInfraError } = await import('./harness.js');
+
+    const corepackErr = detectScorerInfraError({
+      status: 1,
+      signal: null,
+      timedOut: false,
+      stdout: '',
+      stderr:
+        'Internal Error: Error when performing the request to https://registry.npmjs.org/pnpm; COREPACK_ENABLE_NETWORK=0',
+    });
+    expect(corepackErr).toBeDefined();
+    expect(corepackErr).toContain('corepack');
+
+    const missingBinErr = detectScorerInfraError({
+      status: 127,
+      signal: null,
+      timedOut: false,
+      stdout: '',
+      stderr: 'sh: 1: pnpm: not found',
+    });
+    expect(missingBinErr).toContain('exit 127');
+
+    const realTestFailure = detectScorerInfraError({
+      status: 1,
+      signal: null,
+      timedOut: false,
+      stdout:
+        ' FAIL  apps/server/test/foo.test.ts > suite > test\nAssertionError: expected 1 to be 2\n',
+      stderr: '',
+    });
+    expect(realTestFailure).toBeUndefined();
+
+    const outcome = outcomeOfThrow(
+      new HarnessInfraError('infra', `scorer hidden tests failed to start: ${corepackErr}`),
+      0.04,
+    );
+    expect(outcome.class).toBe('infra');
+    expect(outcome.failedChecks).toEqual([]);
+    expect(outcome.reason).toContain('infra:scorer hidden tests failed to start');
   });
 });

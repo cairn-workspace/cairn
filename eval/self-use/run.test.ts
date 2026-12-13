@@ -558,6 +558,24 @@ describe('the history file and the scorecard section', () => {
     expect(text).not.toContain('FAIL');
     expect(formatEvalSection(evalSection([]))[0]).toContain('no run recorded yet');
   });
+
+  it('persists code-task caseId in daily.json and renders per-case exam coverage (s179)', async () => {
+    const { entry } = await executeRun(plan('--scenario', 'code-task'), {
+      apiKey: 'unused',
+      canary: noCanary,
+      startedAt: '2026-12-13T15:00:00.000Z',
+      runner: async () => async () =>
+        report({ evidence: { case: 'failed-oar-ownership' }, costUsd: 0.02 }),
+    });
+    expect(entry.scenarios[0]?.caseId).toBe('failed-oar-ownership');
+    const section = evalSection([entry]);
+    expect(section.codeTaskExam?.totalCases).toBeGreaterThanOrEqual(20);
+    const matched = section.codeTaskExam?.cases.find((c) => c.id === 'failed-oar-ownership');
+    expect(matched?.verdict).toBe('pass');
+    const text = formatEvalSection(section).join('\n');
+    expect(text).toContain('code-task exam:');
+    expect(text).toContain('failed-oar-ownership=pass');
+  });
 });
 
 describe('the exam is read from the merge-base, not the candidate tree', () => {
