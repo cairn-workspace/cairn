@@ -244,10 +244,11 @@ const REMOVED_FROM_PROJECT = ['eval', 'AGENTS.md', 'CLAUDE.md', '.claude', '.cur
  */
 export function renderOfflineSetupScript(repoRoot: string): string {
   const srcRootLiteral = JSON.stringify(resolve(repoRoot));
+  const nodeBinLiteral = JSON.stringify(process.execPath);
   return [
     '#!/bin/sh',
     'set -eu',
-    "exec node --input-type=commonjs - <<'NODE_EOF'",
+    `exec ${nodeBinLiteral} --input-type=commonjs - <<'NODE_EOF'`,
     "const fs = require('node:fs');",
     "const path = require('node:path');",
     `const SRC_ROOT = fs.realpathSync(${srcRootLiteral});`,

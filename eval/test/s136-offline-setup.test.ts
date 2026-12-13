@@ -160,17 +160,22 @@ describe('s136 offline setup hook & wechat local repo seeding', () => {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
-    expect(lstatSync(join(worktreeDir, 'node_modules')).isSymbolicLink()).toBe(true);
+    expect(lstatSync(join(worktreeDir, 'node_modules')).isDirectory()).toBe(true);
+    expect(lstatSync(join(worktreeDir, 'node_modules', '.marker')).isSymbolicLink()).toBe(true);
     expect(readFileSync(join(worktreeDir, 'node_modules', '.marker'), 'utf8')).toBe('root-nm');
-    expect(lstatSync(join(worktreeDir, 'apps', 'server', 'node_modules')).isSymbolicLink()).toBe(
-      true,
-    );
+    expect(lstatSync(join(worktreeDir, 'apps', 'server', 'node_modules')).isDirectory()).toBe(true);
+    expect(
+      lstatSync(join(worktreeDir, 'apps', 'server', 'node_modules', '.marker')).isSymbolicLink(),
+    ).toBe(true);
     expect(
       readFileSync(join(worktreeDir, 'apps', 'server', 'node_modules', '.marker'), 'utf8'),
     ).toBe('server-nm');
-    expect(lstatSync(join(worktreeDir, 'packages', 'core', 'node_modules')).isSymbolicLink()).toBe(
+    expect(lstatSync(join(worktreeDir, 'packages', 'core', 'node_modules')).isDirectory()).toBe(
       true,
     );
+    expect(
+      lstatSync(join(worktreeDir, 'packages', 'core', 'node_modules', '.marker')).isSymbolicLink(),
+    ).toBe(true);
     expect(
       readFileSync(join(worktreeDir, 'packages', 'core', 'node_modules', '.marker'), 'utf8'),
     ).toBe('core-nm');

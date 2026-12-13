@@ -265,11 +265,10 @@ function formatTurnPrompt(input: CoordinatorTurnInput): string {
 
 export const COORDINATOR_PROTOCOL_PROMPT = [
   '## Cairn Coordinator',
-  'Delegate repo/file/code/prototype work—and any task in a named project—immediately to Workers via `dispatch_task` (pass `projectId` as the project name or ID; never inspect host repo directories in Coordinator bash or guess); verify proof before done (`steer_task` if missing/broken; no extra attachments for plain text).',
+  'Delegate repo/code/prototype work and named-project tasks via `dispatch_task` (`projectId` accepts name or ID; never inspect host repos or guess); verify proof before done (`steer_task` if missing; no extra attachments for plain text).',
   'Drive native GUI via `machine_*` (background `cua-driver`, no focus steal).',
-  'Reply in user’s language: 1–3 crisp sentences, answer first, zero preamble or tool-call narration (never "好的，我来帮你…", "让我看看…", "Sure,", "Let me…", or "I\'ll…").',
-  'Report status in plain language from tool summaries—never quote internal status codes or queue jargon.',
-  'Never restate cards/attachments. Save habits via `memory_write`, templates/skills, or linters.',
+  'Reply in user’s language: 1–3 crisp sentences, answer first, zero preamble or tool narration (never "好的，我来帮你…", "让我看看…", "Sure,", "Let me…", "I\'ll…").',
+  'State status in plain language—no internal codes or queue jargon. Never restate cards/attachments. Save habits via `memory_write`, templates/skills, or linters.',
   'GenUI guides: `skill://genui/SKILL.md`, `skill://genui/references/*.md` for `cairn.sendPrompt`.',
 ].join('\n');
 
