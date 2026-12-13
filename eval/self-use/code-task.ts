@@ -243,24 +243,58 @@ const REMOVED_FROM_PROJECT = ['eval', 'AGENTS.md', 'CLAUDE.md', '.claude', '.cur
  * would tell the task how this repository is judged or landed. Returns the baseline sha.
  */
 export function renderOfflineSetupScript(repoRoot: string): string {
-  const escapedRoot = resolve(repoRoot).replace(/'/g, "'\\''");
+  const srcRootLiteral = JSON.stringify(resolve(repoRoot));
   return [
     '#!/bin/sh',
     'set -eu',
+    "exec node --input-type=commonjs - <<'NODE_EOF'",
+    "const fs = require('node:fs');",
+    "const path = require('node:path');",
+    `const SRC_ROOT = fs.realpathSync(${srcRootLiteral});`,
+    'const DEST_ROOT = fs.realpathSync(process.cwd());',
+    "const SKIP = new Set(['.vitest-cache', '.vite', '.vite-temp']);",
     '',
-    `SRC_ROOT='${escapedRoot}'`,
+    'function mirrorDir(srcDir, dstDir, depth) {',
+    '  fs.mkdirSync(dstDir, { recursive: true });',
+    '  for (const entry of fs.readdirSync(srcDir)) {',
+    '    if (depth === 0 && SKIP.has(entry)) continue;',
+    '    const srcEntry = path.join(srcDir, entry);',
+    '    const dstEntry = path.join(dstDir, entry);',
+    '    try { fs.lstatSync(dstEntry); continue; } catch {}',
+    '    const st = fs.lstatSync(srcEntry);',
+    '    if (st.isSymbolicLink()) {',
+    '      const raw = path.resolve(srcDir, fs.readlinkSync(srcEntry));',
+    '      const abs = fs.existsSync(raw) ? fs.realpathSync(raw) : raw;',
+    '      const rel = path.relative(SRC_ROOT, abs);',
+    "      const isWorkspace = rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel) && !rel.split(/[\\\\/]/).includes('node_modules') && fs.existsSync(path.join(DEST_ROOT, rel));",
+    '      fs.symlinkSync(isWorkspace ? path.join(DEST_ROOT, rel) : abs, dstEntry);',
+    '      continue;',
+    '    }',
+    "    if (depth === 0 && entry.startsWith('@') && st.isDirectory()) {",
+    '      mirrorDir(srcEntry, dstEntry, 1);',
+    '      continue;',
+    '    }',
+    '    fs.symlinkSync(srcEntry, dstEntry);',
+    '  }',
+    '}',
     '',
-    'if [ -d "$SRC_ROOT/node_modules" ] && [ ! -e "node_modules" ]; then',
-    '  ln -sfn "$SRC_ROOT/node_modules" "node_modules"',
-    'fi',
-    '',
-    'for pkg_dir in apps/* packages/*; do',
-    '  [ -d "$pkg_dir" ] || continue',
-    '  rel="$pkg_dir/node_modules"',
-    '  if [ -d "$SRC_ROOT/$rel" ] && [ ! -e "$rel" ]; then',
-    '    ln -sfn "$SRC_ROOT/$rel" "$rel"',
-    '  fi',
-    'done',
+    "const relDirs = ['node_modules'];",
+    "for (const top of ['apps', 'packages']) {",
+    '  const dir = path.join(SRC_ROOT, top);',
+    '  if (!fs.existsSync(dir)) continue;',
+    '  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {',
+    "    if (e.isDirectory()) relDirs.push(path.join(top, e.name, 'node_modules'));",
+    '  }',
+    '}',
+    "relDirs.push(path.join('integration', 'node_modules'), path.join('eval', 'node_modules'));",
+    'for (const rel of relDirs) {',
+    '  const src = path.join(SRC_ROOT, rel);',
+    '  if (!fs.existsSync(src)) continue;',
+    '  const parent = path.dirname(path.join(DEST_ROOT, rel));',
+    '  if (!fs.existsSync(parent)) continue;',
+    '  mirrorDir(src, path.join(DEST_ROOT, rel), 0);',
+    '}',
+    'NODE_EOF',
     '',
   ].join('\n');
 }
@@ -276,6 +310,12 @@ export function prepareProjectRepo(repoRoot: string, c: CodeCase, dest: string):
     mkdirSync(agentsDir, { recursive: true });
     writeFileSync(setupPath, renderOfflineSetupScript(repoRoot), 'utf8');
     chmodSync(setupPath, 0o755);
+  }
+  const npmrcPath = join(dest, '.npmrc');
+  const existingNpmrc = existsSync(npmrcPath) ? readFileSync(npmrcPath, 'utf8') : '';
+  if (!/(^|\n)verify-deps-before-run\s*=/.test(existingNpmrc)) {
+    const prefix = existingNpmrc.length > 0 && !existingNpmrc.endsWith('\n') ? '\n' : '';
+    writeFileSync(npmrcPath, `${existingNpmrc}${prefix}verify-deps-before-run=false\n`, 'utf8');
   }
   git(dest, ['init', '-q', '-b', 'main']);
   const excludeDir = join(dest, '.git', 'info');

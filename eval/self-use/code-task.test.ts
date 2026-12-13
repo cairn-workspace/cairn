@@ -1,5 +1,15 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { AGENT_TOOL_PUSH } from '@cairn/shared';
@@ -323,6 +333,39 @@ describe('the task project', () => {
     expect(existsSync(join(dest, 'src/a.ts'))).toBe(true);
     for (const gone of ['eval', 'AGENTS.md', 'CLAUDE.md', '.claude'])
       expect(existsSync(join(dest, gone)), gone).toBe(false);
+  });
+
+  it('isolates node_modules per entry, rewrites workspace symlinks to the worktree, and disables pnpm verify-deps-before-run', () => {
+    root = mkdtempSync(join(tmpdir(), 'code-task-setup-'));
+    const source = join(root, 'source');
+    mkdirSync(join(source, 'packages/shared'), { recursive: true });
+    mkdirSync(join(source, 'apps/daemon'), { recursive: true });
+    writeFileSync(join(source, 'packages/shared/index.ts'), 'export const v = 1;\n');
+    writeFileSync(join(source, 'apps/daemon/index.ts'), 'export const d = 1;\n');
+    git(source, 'init', '-q', '-b', 'main');
+    git(source, 'add', '-A');
+    git(source, '-c', 'user.email=a@b.c', '-c', 'user.name=n', 'commit', '-qm', 'parent');
+    const parent = git(source, 'rev-parse', 'HEAD');
+
+    // Simulate installed node_modules in the host checkout with a workspace symlink.
+    mkdirSync(join(source, 'node_modules/vitest'), { recursive: true });
+    writeFileSync(join(source, 'node_modules/vitest/index.js'), 'module.exports = {};\n');
+    mkdirSync(join(source, 'apps/daemon/node_modules/@cairn'), { recursive: true });
+    symlinkSync(
+      join(source, 'packages/shared'),
+      join(source, 'apps/daemon/node_modules/@cairn/shared'),
+    );
+
+    const dest = join(root, 'project');
+    prepareProjectRepo(source, { parentCommit: parent } as CodeCase, dest);
+    execFileSync(join(dest, '.agents', 'setup'), [], { cwd: dest, stdio: 'pipe' });
+
+    expect(readFileSync(join(dest, '.npmrc'), 'utf8')).toContain('verify-deps-before-run=false');
+    expect(lstatSync(join(dest, 'node_modules')).isSymbolicLink()).toBe(false);
+    expect(lstatSync(join(dest, 'node_modules/vitest')).isSymbolicLink()).toBe(true);
+    expect(realpathSync(join(dest, 'apps/daemon/node_modules/@cairn/shared'))).toBe(
+      realpathSync(join(dest, 'packages/shared')),
+    );
   });
 });
 
