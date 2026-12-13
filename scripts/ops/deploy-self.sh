@@ -4,7 +4,7 @@ umask 077
 
 usage() {
   cat >&2 <<'USAGE'
-usage: deploy-self.sh <40-hex sha on origin/main> | --local <40-hex sha on integration/local> [--now] | --recover
+usage: deploy-self.sh <40-hex sha on origin/main> | --local <40-hex sha on main> [--now] | --recover
 USAGE
   exit 2
 }
@@ -13,7 +13,7 @@ STATE="$HOME/.local/state/cairn-deploy"
 DATA_DIR="$HOME/.cairn-server/server"
 DB="$DATA_DIR/server.db"
 MIN_INTERVAL_SECONDS=900
-LOCAL_BRANCH=integration/local
+LOCAL_BRANCH="${CAIRN_DEPLOY_LOCAL_BRANCH:-main}"
 LOCAL_REF=refs/local/integration
 LOCAL_REPO="${CAIRN_DEPLOY_LOCAL_REPO:-$HOME/Code/AgentProjects/cairn}"
 

@@ -394,9 +394,9 @@ describe('s121 local project records its machine', () => {
       headers: authHeaders(),
       body: JSON.stringify({
         repoKind: 'local',
-        localPath: '/home/xmon/Code/AgentProjects/cairn/.claude/worktrees/integration',
+        localPath: '/home/xmon/Code/AgentProjects/cairn',
         localMachineId: twDevId,
-        baseBranch: 'integration/local',
+        baseBranch: 'main',
         landingMode: 'branch',
         shipInstruction: 'run the lane gate',
       }),
@@ -412,11 +412,9 @@ describe('s121 local project records its machine', () => {
     };
     expect(patched.repoKind).toBe('local');
     expect(patched.githubRepo).toBeUndefined();
-    expect(patched.localPath).toBe(
-      '/home/xmon/Code/AgentProjects/cairn/.claude/worktrees/integration',
-    );
+    expect(patched.localPath).toBe('/home/xmon/Code/AgentProjects/cairn');
     expect(patched.localMachineId).toBe(twDevId);
-    expect(patched.baseBranch).toBe('integration/local');
+    expect(patched.baseBranch).toBe('main');
     expect(patched.shipInstruction).toBe('run the lane gate');
 
     const row = s.db.select().from(projectTable).where(eq(projectTable.id, projectId)).get();

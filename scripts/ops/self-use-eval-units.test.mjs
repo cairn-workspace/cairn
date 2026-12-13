@@ -156,7 +156,6 @@ test('eval-checkout.sh clones locally, follows DEPLOYED_SHA, and fails without m
     return git(source, ['rev-parse', 'HEAD']);
   };
   const first = commitFile('one.txt', 'first');
-  git(source, ['checkout', '--quiet', '-b', 'integration/local']);
 
   const env = {
     ...process.env,
@@ -175,9 +174,8 @@ test('eval-checkout.sh clones locally, follows DEPLOYED_SHA, and fails without m
   assert.equal(git(checkout, ['remote', 'get-url', 'origin']), source);
   assert.equal(head(), first);
 
-  // the live deploy sits on integration/local, ahead of a stale local main
   const second = commitFile('two.txt', 'second');
-  assert.equal(git(source, ['rev-parse', 'main']), first);
+  assert.equal(git(source, ['rev-parse', 'main']), second);
   writeFileSync(deployedShaFile, `${second}\n`);
   // a stale origin (the old installer cloned GitHub) and a tampered tracked file must not stick
   git(checkout, ['remote', 'set-url', 'origin', '/nonexistent/old-origin']);
@@ -267,7 +265,6 @@ function installerFixture(t) {
   git(source, ['add', 'package.json']);
   git(source, ['commit', '--quiet', '-m', 'fixture']);
   const sha = git(source, ['rev-parse', 'HEAD']);
-  git(source, ['checkout', '--quiet', '-b', 'integration/local']);
   writeFileSync(deployedShaFile, `${sha}\n`);
 
   const executable = (name, text) => {

@@ -83,7 +83,7 @@ const USAGE = `hot-update-runner: node scripts/ops/hot-update-runner.mjs --targe
 
 Options:
   --target <${TARGET_NAMES.join('|')}>   Runner machine to update (required)
-  --sha <commit-ish>          Commit to build; default: integration/local
+  --sha <commit-ish>          Commit to build; default: main
   --dry-run                   Print the full plan without mutating either machine
   --rollback                  Restore the newest hot-update snapshot
   --machine-name <name>       Server machine name override
@@ -675,7 +675,7 @@ export async function resolveCommitTime(sha, deps) {
 }
 
 export async function resolveCommitSha(input, deps) {
-  const spec = input ?? 'integration/local';
+  const spec = input ?? 'main';
   let result;
   try {
     result = await deps.exec('git', ['rev-parse', '--verify', `${spec}^{commit}`], {

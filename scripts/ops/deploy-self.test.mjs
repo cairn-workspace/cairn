@@ -506,11 +506,11 @@ function pushTarget(f, message = 'target', files = {}, date = undefined) {
   return sha;
 }
 
-function integrationLocalTarget(f, message = 'local target', files = {}) {
-  if (git(f.work, 'branch', '--list', 'integration/local') === 'integration/local') {
-    git(f.work, 'checkout', '-q', 'integration/local');
+function localStageTarget(f, message = 'local target', files = {}) {
+  if (git(f.work, 'branch', '--list', 'local-stage') === 'local-stage') {
+    git(f.work, 'checkout', '-q', 'local-stage');
   } else {
-    git(f.work, 'checkout', '-q', '-b', 'integration/local');
+    git(f.work, 'checkout', '-q', '-b', 'local-stage');
   }
   const sha = commit(f.work, message, files);
   git(f.work, 'checkout', '-q', 'main');
@@ -518,7 +518,11 @@ function integrationLocalTarget(f, message = 'local target', files = {}) {
 }
 
 function runLocal(f, args, extra = {}) {
-  return f.run(DEPLOY, args, { CAIRN_DEPLOY_LOCAL_REPO: f.work, ...extra });
+  return f.run(DEPLOY, args, {
+    CAIRN_DEPLOY_LOCAL_REPO: f.work,
+    CAIRN_DEPLOY_LOCAL_BRANCH: 'local-stage',
+    ...extra,
+  });
 }
 
 function serviceLog(f) {
@@ -618,7 +622,7 @@ test('deploys a green target into an immutable release and records it', async ()
 test('local mode requires the deploy token file before install or build work', async () => {
   const f = await fixture();
   try {
-    const target = integrationLocalTarget(f, 'missing-token-local');
+    const target = localStageTarget(f, 'missing-token-local');
     const result = await runLocal(f, ['--local', target], { CAIRN_DEPLOY_TOKEN_FILE: '' });
     assert.equal(result.status, 2, result.stderr + result.stdout);
     assert.match(result.stderr, /~\/\.config\/cairn\/deploy\.env/);
@@ -631,10 +635,10 @@ test('local mode requires the deploy token file before install or build work', a
   }
 });
 
-test('local mode deploys an integration/local commit without CI evidence or a prebuilt fetch', async () => {
+test('local mode deploys a local branch commit without CI evidence or a prebuilt fetch', async () => {
   const f = await fixture();
   try {
-    const target = integrationLocalTarget(f, 'local-target');
+    const target = localStageTarget(f, 'local-target');
     const result = await runLocal(f, ['--local', target]);
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
@@ -660,21 +664,21 @@ test('local mode deploys an integration/local commit without CI evidence or a pr
   }
 });
 
-test('local mode refuses commits outside integration/local before touching the service', async () => {
+test('local mode refuses commits outside local branch before touching the service', async () => {
   const f = await fixture();
   try {
-    integrationLocalTarget(f, 'integration-base');
+    localStageTarget(f, 'local-base');
     git(f.work, 'checkout', '-q', '-b', 'side');
     const side = commit(f.work, 'side-only');
     const sideResult = await runLocal(f, ['--local', side]);
     assert.equal(sideResult.status, 2, sideResult.stderr + sideResult.stdout);
-    assert.match(sideResult.stderr, /not on integration\/local/);
+    assert.match(sideResult.stderr, /not on local-stage/);
 
     git(f.work, 'checkout', '-q', 'main');
     const mainOnly = pushTarget(f, 'main-only');
     const mainResult = await runLocal(f, ['--local', mainOnly]);
     assert.equal(mainResult.status, 2, mainResult.stderr + mainResult.stdout);
-    assert.match(mainResult.stderr, /not on integration\/local/);
+    assert.match(mainResult.stderr, /not on local-stage/);
     assert.equal(serviceLog(f), '');
     assert.equal(readlinkSync(f.root), f.previousRelease);
   } finally {
@@ -685,13 +689,13 @@ test('local mode refuses commits outside integration/local before touching the s
 test('local mode writes its hold on the without-a-restart path', async () => {
   const f = await fixture();
   try {
-    const first = integrationLocalTarget(f, 'unchanged-local');
+    const first = localStageTarget(f, 'unchanged-local');
     const fresh = await runLocal(f, ['--local', first]);
     assert.equal(fresh.status, 0, fresh.stderr + fresh.stdout);
     const restarts = serviceLog(f).split('\n').filter(Boolean).length;
     assert.ok(restarts > 0, 'the first local deploy restarts the service');
 
-    const second = integrationLocalTarget(f, 'unchanged-local', {
+    const second = localStageTarget(f, 'unchanged-local', {
       'docs/note-about-the-same-build.md': 'doc\n',
     });
     const skipped = await runLocal(f, ['--local', second, '--now']);
@@ -710,7 +714,7 @@ test('local mode writes its hold on the without-a-restart path', async () => {
 test('watcher keeps a local deploy hold until the sha reaches origin/main', async () => {
   const f = await fixture();
   try {
-    const local = integrationLocalTarget(f, 'watched-local');
+    const local = localStageTarget(f, 'watched-local');
     const deployed = await runLocal(f, ['--local', local]);
     assert.equal(deployed.status, 0, deployed.stderr + deployed.stdout);
     pushTarget(f, 'newer-main');
@@ -725,7 +729,7 @@ test('watcher keeps a local deploy hold until the sha reaches origin/main', asyn
       `insert into computer_call (id, teamId, stepId, toolCallId, machineId, tool, replaySafe, params, state, deadlineAt, createdAt)
        values ('active-after-hold', 'team-test', 'step-ah', 'tc-ah', 'm1', 'click', 0, '{}', 'running', ${Date.now() + 60000}, ${Date.now()})`,
     );
-    git(f.work, 'merge', '-q', '-s', 'ours', '--no-ff', '-m', 'merge local', 'integration/local');
+    git(f.work, 'merge', '-q', '-s', 'ours', '--no-ff', '-m', 'merge local', 'local-stage');
     git(f.work, 'push', '-q', 'origin', 'main');
     const cleared = await f.run(WATCH);
     assert.equal(cleared.status, 0, cleared.stderr + cleared.stdout);
@@ -740,11 +744,11 @@ test('watcher keeps a local deploy hold until the sha reaches origin/main', asyn
 test('local cadence skipping does not hide an off-branch target refusal', async () => {
   const f = await fixture({ claimedCoordinator: 1 });
   try {
-    integrationLocalTarget(f, 'integration-base');
+    localStageTarget(f, 'integration-base');
     const outside = pushTarget(f, 'main-only-active');
     const result = await runLocal(f, ['--local', outside]);
     assert.equal(result.status, 2, result.stderr + result.stdout);
-    assert.match(result.stderr, /not on integration\/local/);
+    assert.match(result.stderr, /not on local-stage/);
     assert.doesNotMatch(result.stdout, /skipping auto deploy/);
     assert.equal(f.log('npx.log'), '');
     assert.equal(serviceLog(f), '');
@@ -757,7 +761,7 @@ test('local cadence skipping does not hide an off-branch target refusal', async 
 test('local deploy defers before deployment work while Coordinator work is active', async () => {
   const f = await fixture({ claimedCoordinator: 1 });
   try {
-    const target = integrationLocalTarget(f, 'blocked-local');
+    const target = localStageTarget(f, 'blocked-local');
     const result = await runLocal(f, ['--local', target]);
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.match(
@@ -776,8 +780,8 @@ test('local deploy defers before deployment work while Coordinator work is activ
 test('local deploy observes the min-interval and --now bypasses it', async () => {
   const f = await fixture();
   try {
-    const first = integrationLocalTarget(f, 'interval-first');
-    const second = integrationLocalTarget(f, 'interval-second');
+    const first = localStageTarget(f, 'interval-first');
+    const second = localStageTarget(f, 'interval-second');
     const initial = await runLocal(f, ['--local', first]);
     assert.equal(initial.status, 0, initial.stderr + initial.stdout);
     const serviceLines = serviceLog(f).split('\n').filter(Boolean).length;
@@ -799,8 +803,8 @@ test('local deploy observes the min-interval and --now bypasses it', async () =>
 test('interrupted building recovery does not replace the requested local target', async () => {
   const f = await fixture();
   try {
-    const interrupted = integrationLocalTarget(f, 'interrupted-local-build');
-    const requested = integrationLocalTarget(f, 'requested-local-build');
+    const interrupted = localStageTarget(f, 'interrupted-local-build');
+    const requested = localStageTarget(f, 'requested-local-build');
     mkdirSync(f.state, { recursive: true });
     writeFileSync(
       join(f.state, 'in-progress'),
@@ -831,7 +835,7 @@ test('interrupted building recovery does not replace the requested local target'
 test('switched recovery of a local deploy writes the missing local hold', async () => {
   const f = await fixture();
   try {
-    const target = integrationLocalTarget(f, 'crashed-local-switched');
+    const target = localStageTarget(f, 'crashed-local-switched');
     const targetRelease = writeRelease(f.releases, target, 'target');
     rmSync(f.root, { force: true });
     symlinkSync(targetRelease, f.root, 'dir');
@@ -865,7 +869,7 @@ test('switched recovery of a local deploy writes the missing local hold', async 
 test('switched recovery of a local deploy keeps a manual hold', async () => {
   const f = await fixture();
   try {
-    const target = integrationLocalTarget(f, 'crashed-local-manual-hold');
+    const target = localStageTarget(f, 'crashed-local-manual-hold');
     const targetRelease = writeRelease(f.releases, target, 'target');
     rmSync(f.root, { force: true });
     symlinkSync(targetRelease, f.root, 'dir');

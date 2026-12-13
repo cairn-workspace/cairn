@@ -441,7 +441,7 @@ function agentsPathTokens(text) {
   return [...new Set(tokens)];
 }
 
-const GIT_REF_TOKENS = new Set(['integration/local']);
+const GIT_REF_TOKENS = new Set(['origin/main']);
 
 function isAgentsPathCandidate(token) {
   if (

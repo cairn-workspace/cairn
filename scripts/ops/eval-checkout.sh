@@ -28,7 +28,6 @@ fi
 
 git -C "$CHECKOUT" remote set-url origin "$LOCAL_REPO"
 git -C "$CHECKOUT" fetch --quiet origin \
-  +refs/heads/integration/local:refs/remotes/origin/integration/local \
   +refs/heads/main:refs/remotes/origin/main
 
 if ! git -C "$CHECKOUT" cat-file -e "${sha}^{commit}"; then
