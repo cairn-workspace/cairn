@@ -4,12 +4,6 @@
       "value": {
         "solid": "extended-srgb:0.08235,0.08627,0.08235,1.00000"
       }
-    },
-    {
-      "appearance": "dark",
-      "value": {
-        "solid": "extended-srgb:0.08235,0.08627,0.08235,1.00000"
-      }
     }
   ],
   "groups": [
@@ -22,12 +16,6 @@
           "glass": false,
           "fill-specializations": [
             {
-              "value": {
-                "solid": "extended-srgb:0.94902,0.94902,0.92941,1.00000"
-              }
-            },
-            {
-              "appearance": "dark",
               "value": {
                 "solid": "extended-srgb:0.94902,0.94902,0.92941,1.00000"
               }

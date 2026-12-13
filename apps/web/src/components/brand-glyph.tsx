@@ -20,7 +20,7 @@ export function BrandGlyphMark({
       strokeLinejoin="round"
       transform={optical === 'small' ? 'translate(-5 -5) scale(1.1)' : undefined}
     >
-      <path d={d} opacity={busy ? 0.28 : 1} />
+      <path d={d} opacity={busy ? 0.48 : 1} />
       {busy &&
         strokes.map((part) => <path key={part} className="spiral-trace" d={part} pathLength={1} />)}
     </g>

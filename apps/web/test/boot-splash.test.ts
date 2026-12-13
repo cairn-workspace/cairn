@@ -12,6 +12,14 @@ describe('the boot splash draws the brand spiral while the app loads', () => {
     expect(js).toContain(BRAND_GLYPH.large.d);
   });
 
+  test('Web and desktop draw the second stroke after the first starts, without a grain filter', () => {
+    const shell = readFileSync(join(WEB, '../tauri/dist/index.html'), 'utf8');
+    for (const source of [js, shell]) {
+      expect(source).not.toMatch(/feTurbulence|feDisplacementMap/);
+      expect(source).toContain('animation-delay: 220ms');
+    }
+  });
+
   test('it shows already drawn under reduced motion', () => {
     expect(js).toMatch(/prefers-reduced-motion:\s*reduce/);
   });

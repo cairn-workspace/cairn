@@ -84,14 +84,14 @@ describe('V16 no texture or gradient surfaces', () => {
     expect(appCss).not.toMatch(/feTurbulence|radial-gradient|conic-gradient/);
   });
 
-  test('ink grain lives only on the brand spiral illustration', () => {
-    expect(offenders(/feTurbulence/)).toEqual(['components/ink-spiral.tsx']);
+  test('startup and setup use flat strokes without grain', () => {
+    expect(offenders(/feTurbulence/)).toEqual([]);
     expect(offenders(/<InkSpiral\b/).sort()).toEqual(['board/first-run-setup.tsx']);
     expect(offenders(/\bHomeSpiral\b/)).toEqual([]);
     const publicJs = readdirSync(join(ROOT, 'public')).filter((name) => name.endsWith('.js'));
     expect(
       publicJs.filter((name) => /feTurbulence/.test(readFileSync(join(ROOT, 'public', name), 'utf8'))),
-    ).toEqual(['boot-skeleton.js']);
+    ).toEqual([]);
   });
 
   test('filled primary and secondary buttons carry crisp solid fills with no ink specks filter', () => {
@@ -104,7 +104,7 @@ describe('V16 no texture or gradient surfaces', () => {
     );
     expect(uses).toEqual([]);
     expect(offenders(/cairn-ink-specks/)).toEqual([]);
-    expect(offenders(/feTurbulence/)).toEqual(['components/ink-spiral.tsx']);
+    expect(offenders(/feTurbulence/)).toEqual([]);
   });
 
   test('the user bubble is one flat token fill', () => {

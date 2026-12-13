@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { APP_ICON, appIconJson, ICNS_SLOTS, WEB_ICONS } from './logo.mjs';
+import { APP_ICON, ICNS_SLOTS, WEB_ICONS } from './logo.mjs';
 import { decodePng, encodeIcns, encodePng } from './raster.mjs';
 
 const ROOT = join(import.meta.dirname, '../..');
@@ -13,15 +13,10 @@ const MACOS_BODY = 824 / 1024;
 const BLEED_ZOOM = 1.2;
 const scratch = mkdtempSync(join(tmpdir(), 'cairn-app-icon-'));
 
-const macIcon = join(ROOT, APP_ICON);
-const webIcon = join(scratch, 'Web.icon');
-cpSync(join(macIcon, 'Assets'), join(webIcon, 'Assets'), { recursive: true });
-writeFileSync(join(webIcon, 'icon.json'), appIconJson('iOS'));
-
 function render({ platform, rendition, px }) {
   const out = join(scratch, `${platform}-${rendition}-${px}.png`);
   execFileSync(ICTOOL, [
-    platform === 'macOS' ? macIcon : webIcon,
+    join(ROOT, APP_ICON),
     '--export-image',
     '--output-file',
     out,

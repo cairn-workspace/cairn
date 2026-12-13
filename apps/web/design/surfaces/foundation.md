@@ -37,7 +37,7 @@ Shared visual, copy and accessibility rows; they load for every path under `apps
 | V11 | A project carries no colour: its chosen icon or a name-derived neutral glyph; only a person's `SeededAvatar` may be a tinted letter. | M `test/anti-slop-foundations.test.ts` |
 | V13 | Type budget: sizes come from the seven steps (`text-greeting` 32, `text-title` 18, `text-body` 16, `text-reply` 16 on the prose line, `text-ui` 14, `text-code` 13, `text-caption` 12), at most 6 per screen; at most 3 font weights; at most 9 size and weight pairs. | H |
 | V14 | Icon uniformity: lucide stroke 1.75, sizes 16, 20 or 22px by role; toolbar glyphs, the sheet heads' included, draw 11–12px tall at a 1.25px stroke (`.toolbar-glyph`, `TOOLBAR_GLYPH_*`). A row's icon is the bare glyph in the row's ink, never on a tile, edge or shadow. | M `e2e/paper-sidebar.spec.ts` |
-| V16 | No texture or gradient on surfaces; ink grain only on the brand spiral. | M `test/anti-slop-foundations.test.ts` |
+| V16 | Surfaces and the brand mark use flat fills and strokes without grain or gradients. | M `test/anti-slop-foundations.test.ts` |
 | V20 | An object list is rows in one card, not a grid or carousel of identical cards; a row leads with its thumbnail or its type icon. | H |
 | V22 | Sentence case and normal tracking: no uppercase labels; `letter-spacing` normal on every text node. | H |
 | V23 | No weight of 800 or more and no italic in chrome; emphasis is weight or ink step; bold (`strong`, `b`) is 600. | M `test/design-vocabulary-rules.test.ts` |
