@@ -20,6 +20,12 @@ import {
   syncFailureIssues,
 } from './self-use-failure-intake.mjs';
 import {
+  DEFAULT_PROBE_HISTORY,
+  formatProbeSection,
+  readProbeHistory,
+  summarizeProbeProgress,
+} from './self-use-probe-section.mjs';
+import {
   DEFAULT_SOAK_HISTORY,
   formatSoakSection,
   readSoakHistory,
@@ -43,6 +49,7 @@ function parseCli(argv) {
     until: null,
     evals: DEFAULT_EVAL_HISTORY,
     soak: DEFAULT_SOAK_HISTORY,
+    probe: DEFAULT_PROBE_HISTORY,
     syncIssues: false,
     repo: DEFAULT_REPO,
     dryRun: false,
@@ -381,6 +388,9 @@ export function printHuman(s) {
   if (s.productionSlos) {
     for (const line of formatProductionSloSection(s.productionSlos)) console.log(line);
   }
+  if (s.mainPathProbe) {
+    for (const line of formatProbeSection(s.mainPathProbe).split('\n')) console.log(line);
+  }
   if (s.failureIntake) {
     for (const line of formatFailureIntakeLines(s.failureIntake)) console.log(line);
   }
@@ -392,10 +402,15 @@ async function main() {
   try {
     const data = await collect(opts, api);
     const waiting = await waitingWithoutReason(opts, api);
+    const coreSummary = summarize(opts, data, waiting);
     const baseSummary = {
-      ...summarize(opts, data, waiting),
+      ...coreSummary,
       acceptanceEvals: evalSection(readEvalHistory(opts.evals)),
       agentSoak: soakSection(readSoakHistory(opts.soak)),
+      mainPathProbe: summarizeProbeProgress(
+        readProbeHistory(opts.probe).runs,
+        coreSummary.taskRuns.successRateExcludingStops,
+      ),
     };
     const summary = {
       ...baseSummary,
