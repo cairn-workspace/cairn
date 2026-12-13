@@ -260,9 +260,16 @@ export class OarWorkerSessionDispatcher {
         throw error;
       }
     };
+    let nextOarSeq = 0;
+    let appendedErrorRecord = false;
     const append = async (input: StreamAppendRequest): Promise<StreamAppendResponse> => {
       try {
-        return await this.options.append(input);
+        const res = await this.options.append(input);
+        for (const rec of input.records) {
+          if (rec.oarSeq >= nextOarSeq) nextOarSeq = rec.oarSeq + 1;
+          if (rec.kind === 'error') appendedErrorRecord = true;
+        }
+        return res;
       } catch (error) {
         noteClosed(error);
         throw error;
@@ -285,6 +292,37 @@ export class OarWorkerSessionDispatcher {
     if (failure !== undefined) noteClosed(failure);
     const closed = control.closed;
     if ((failure !== undefined || result?.status === 'failed') && !terminalReported && !closed) {
+      if (!appendedErrorRecord) {
+        const reason =
+          failure instanceof Error
+            ? failure.message
+            : typeof failure === 'string' && failure.trim() !== ''
+              ? failure
+              : (result?.error ?? 'OAR worker session failed');
+        try {
+          await append({
+            sessionId: event.sessionId,
+            runEpoch: event.runEpoch,
+            records: [
+              {
+                oarSeq: nextOarSeq,
+                at: Date.now(),
+                kind: 'error',
+                payload: {
+                  event: 'worker_failed',
+                  outcome: 'failed',
+                  failure: 'runtime_exited',
+                  reason,
+                  message: reason,
+                  ...(event.model ? { model: event.model } : {}),
+                },
+              },
+            ],
+          });
+        } catch {
+          // Best-effort attribution before terminal status; do not mask the terminal report.
+        }
+      }
       const terminal = terminalAttempted ?? {
         sessionId: event.sessionId,
         status: 'failed' as const,

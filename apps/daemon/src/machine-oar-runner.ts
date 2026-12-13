@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { cpus, freemem, hostname, loadavg, totalmem } from 'node:os';
 import { join } from 'node:path';
+import type { FailureClass } from '@botiverse/oar';
 import { installManagedRuntime, type OarStreamRecordPart } from '@cairn/oar-runtime';
 import {
   archOf,
@@ -615,6 +616,7 @@ export async function connectOarMachineRunner(
     event: OarWorkerRunInput,
     ctx: OarWorkerAdapterOptions,
     reason: string,
+    failureClass: FailureClass = 'invalid_request',
   ) => {
     try {
       await appendAtNextOarSeq(ctx.append, {
@@ -623,7 +625,14 @@ export async function connectOarMachineRunner(
         record: {
           at: Date.now(),
           kind: 'error',
-          payload: { event: 'runner_refused', outcome: 'failed', reason, message: reason },
+          payload: {
+            event: 'runner_refused',
+            outcome: 'failed',
+            failure: failureClass,
+            reason,
+            message: reason,
+            ...(event.model ? { model: event.model } : {}),
+          },
         },
       });
     } catch (error) {
@@ -646,7 +655,9 @@ export async function connectOarMachineRunner(
     event,
     ctx,
   ) => {
-    if (runnerDisposeStarted) return disposedWorkerResult;
+    if (runnerDisposeStarted) {
+      return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
+    }
     let boundWorkspace: string | undefined;
 
     let repoLanding: {
@@ -702,14 +713,16 @@ export async function connectOarMachineRunner(
       },
     };
     const disk = await diskGuard.check();
-    if (runnerDisposeStarted) return disposedWorkerResult;
+    if (runnerDisposeStarted) {
+      return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
+    }
     if (disk.blocked) {
       const reason = `workspace disk ${disk.freeMb} MB is below floor ${disk.floorMb} MB`;
       options.logger.machine(`refusing OAR worker ${event.sessionId}: ${reason}`);
       if (activeConnectionId !== undefined) {
         void sendPresence(activeConnectionId);
       }
-      return reportWorkerRefusal(event, ctx, reason);
+      return reportWorkerRefusal(event, ctx, reason, 'limit_reached');
     }
     activeSessionIds.add(event.sessionId);
     keepAwake.claim();
@@ -730,7 +743,9 @@ export async function connectOarMachineRunner(
             baseBranch: workspace.baseBranch ?? null,
             branch: `cairn/task-${event.sessionId}`,
           });
-          if (runnerDisposeStarted) return disposedWorkerResult;
+          if (runnerDisposeStarted) {
+            return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
+          }
           repoLanding = {
             cwd: prepared.cwd,
             branch: prepared.branch,

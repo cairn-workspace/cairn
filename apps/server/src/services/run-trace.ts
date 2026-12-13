@@ -650,6 +650,8 @@ function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTr
       case 'error': {
         const failure = firstStringField(payload, ['failure']);
         const reason = firstStringField(payload, ['reason', 'message', 'error', 'text']);
+        const errorModel = firstStringField(payload, ['model']);
+        if (errorModel !== null) models.add(errorModel);
         const text =
           failure !== null && reason !== null
             ? `${failure}: ${reason}`
@@ -846,7 +848,7 @@ function sessionsTrace(
       const text =
         stream.lastErrorText ??
         sessionErrorText(db, owner.id) ??
-        (status === 'quota' ? 'quota exhausted' : 'session failed');
+        (status === 'quota' ? 'quota: quota exhausted' : 'runtime_exited: session failed');
       items.push({
         kind: 'error',
         id: `${owner.id}:session-error`,
@@ -871,8 +873,18 @@ function sessionsTrace(
   const title = task === undefined ? null : `#${task.seqNum} ${task.title}`;
   const failure =
     status === 'failed' || status === 'quota'
-      ? (failureOf(finalItems) ?? { text: stream.lastErrorText ?? 'session failed', itemId: null })
+      ? (failureOf(finalItems) ?? {
+          text:
+            stream.lastErrorText ??
+            (status === 'quota' ? 'quota: quota exhausted' : 'runtime_exited: session failed'),
+          itemId: null,
+        })
       : null;
+  const traceModels = [...stream.models];
+  const dispatchedModel = metadata?.model?.trim() ?? '';
+  if (dispatchedModel !== '' && !traceModels.includes(dispatchedModel)) {
+    traceModels.push(dispatchedModel);
+  }
   const fallbackTitle = promptParts[0] === undefined ? '' : firstLineOf(promptParts[0]);
   return {
     kind: owner.kind === 'worker' ? 'task' : 'coordinator',
@@ -886,7 +898,7 @@ function sessionsTrace(
     startedAt: owner.createdAt,
     finishedAt,
     runEpoch: records.reduce((max, record) => Math.max(max, record.runEpoch), owner.runEpoch),
-    models: stream.models,
+    models: traceModels,
     usage: stream.usage,
     failure,
     promptMeta: metaOf(finalItems, promptParts, {

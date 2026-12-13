@@ -779,6 +779,27 @@ export class OarStreamStore implements RecordStream {
         .where(and(eq(session.id, row.id), eq(session.status, 'opening')))
         .run();
       if (changed.changes > 0) {
+        const meta = this.readSessionMetadata(row.id);
+        const message = 'worker did not open before timeout';
+        void this.appendServerOwned({
+          sessionId: row.id,
+          runEpoch: row.runEpoch,
+          records: [
+            {
+              oarSeq: 0,
+              at: now,
+              kind: 'error',
+              payload: {
+                event: 'opening_timeout',
+                outcome: 'failed',
+                failure: 'runtime_exited',
+                reason: message,
+                message,
+                ...(meta?.model ? { model: meta.model } : {}),
+              },
+            },
+          ],
+        }).catch(() => {});
         reconciled.push({ sessionId: row.id, machineId: row.machineId, reason });
       }
     }

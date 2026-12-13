@@ -546,9 +546,39 @@ export class MachineClient implements MachineApi {
         ? record.runEpoch
         : undefined;
     if (sessionId && runEpoch !== undefined) {
-      void this.reportOarSessionStatus(sessionId, { sessionId, runEpoch, status: 'failed' }).catch(
-        () => {},
-      );
+      const eventType = typeof record.type === 'string' ? record.type : 'unknown';
+      const model =
+        typeof record.model === 'string' && record.model.trim() !== ''
+          ? record.model.trim()
+          : undefined;
+      const reason = `runner rejected unparseable machine stream event (${eventType})`;
+      void this.appendOarSessionRecords(sessionId, {
+        sessionId,
+        runEpoch,
+        records: [
+          {
+            oarSeq: 0,
+            at: Date.now(),
+            kind: 'error',
+            payload: {
+              event: 'unknown_stream_event',
+              outcome: 'failed',
+              failure: 'invalid_request',
+              reason,
+              message: reason,
+              ...(model ? { model } : {}),
+            },
+          },
+        ],
+      })
+        .catch(() => {})
+        .finally(() => {
+          void this.reportOarSessionStatus(sessionId, {
+            sessionId,
+            runEpoch,
+            status: 'failed',
+          }).catch(() => {});
+        });
       return;
     }
     const key = typeof record.type === 'string' ? record.type : '<missing>';
