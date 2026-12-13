@@ -46,6 +46,11 @@ export function parsePreflightArgs(argv) {
           error: '[preflight] --reason requires a non-empty explanation',
         };
       }
+    } else {
+      return {
+        ok: false,
+        error: `[preflight] unknown argument: ${arg}`,
+      };
     }
   }
   return { ok: true, wait, stampOnly, reason };

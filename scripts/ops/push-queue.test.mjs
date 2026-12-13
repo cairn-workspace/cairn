@@ -849,6 +849,14 @@ test('parsePreflightArgs parses --wait, --stamp-only, and validates --reason val
   assert.equal(parsePreflightArgs(['--reason', '--wait']).ok, false);
 });
 
+test('parsePreflightArgs rejects unknown flags instead of silently running the default flow', () => {
+  for (const argv of [['--help'], ['--bogus'], ['--wait', '--bogus'], ['positional']]) {
+    const parsed = parsePreflightArgs(argv);
+    assert.equal(parsed.ok, false, `expected ${JSON.stringify(argv)} to be rejected`);
+    assert.match(parsed.error, /unknown argument/i);
+  }
+});
+
 test('evaluateRoundGuard stops every third judged round, red or green, until a --reason is given', () => {
   const twoGreens = [
     { sha: '111', conclusion: 'success' },
