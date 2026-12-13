@@ -105,7 +105,10 @@ function addProdFailureGroup(groups, entry, fallbackNowMs) {
     failureText: redactedFailure,
     models: Array.isArray(entry.models) ? entry.models : [],
     worker: entry.worker ?? null,
-    at: entry.at ?? new Date(atMs).toISOString(),
+    at:
+      typeof entry.at === 'string' && entry.at.trim().length > 0
+        ? entry.at
+        : new Date(atMs).toISOString(),
     atMs,
   };
 
@@ -425,20 +428,20 @@ export function createGhIssueClient(repo = DEFAULT_REPO) {
 
     listOpenIssues(label = AUTO_FAILURE_LABEL) {
       const raw = runGh([
-        'issue',
-        'list',
-        '--repo',
-        repo,
-        '--state',
-        'open',
-        '--label',
-        label,
-        '--limit',
-        '200',
-        '--json',
-        'number,title,body,updatedAt,url,labels',
+        'api',
+        `repos/${repo}/issues?state=open&labels=${encodeURIComponent(label)}&per_page=100`,
       ]);
-      return raw.length > 0 ? JSON.parse(raw) : [];
+      const items = raw.length > 0 ? JSON.parse(raw) : [];
+      return items
+        .filter((item) => !item.pull_request)
+        .map((item) => ({
+          number: item.number,
+          title: item.title,
+          body: item.body ?? '',
+          updatedAt: item.updated_at,
+          url: item.html_url,
+          labels: item.labels ?? [],
+        }));
     },
 
     createIssue({ title, body, labels = [AUTO_FAILURE_LABEL] }) {
