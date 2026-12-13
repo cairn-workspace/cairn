@@ -9978,6 +9978,44 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                 },
               ],
             },
+            "autoShip": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "disabledReason": {
+                      "maxLength": 2000,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "enabled": {
+                      "type": "boolean",
+                    },
+                    "setAt": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer",
+                    },
+                    "setBy": {
+                      "enum": [
+                        "owner",
+                        "coordinator",
+                      ],
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "enabled",
+                    "setBy",
+                    "setAt",
+                  ],
+                  "type": "object",
+                },
+                {
+                  "type": "null",
+                },
+              ],
+            },
             "blockedBy": {
               "anyOf": [
                 {
@@ -19166,6 +19204,44 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
           "maximum": 9007199254740991,
           "minimum": -9007199254740991,
           "type": "integer",
+        },
+        {
+          "type": "null",
+        },
+      ],
+    },
+    "autoShip": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "disabledReason": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string",
+            },
+            "enabled": {
+              "type": "boolean",
+            },
+            "setAt": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer",
+            },
+            "setBy": {
+              "enum": [
+                "owner",
+                "coordinator",
+              ],
+              "type": "string",
+            },
+          },
+          "required": [
+            "enabled",
+            "setBy",
+            "setAt",
+          ],
+          "type": "object",
         },
         {
           "type": "null",
