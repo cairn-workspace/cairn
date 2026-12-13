@@ -559,10 +559,7 @@ function tryWorkerDispatchRunner(
     }
     const lowDisk = runnerLowDiskMessage(runner);
     if (lowDisk !== null) {
-      throw new HttpError(409, lowDisk, 'runner_disk_low', {
-        freeMb: runner.capabilities?.workspaceDisk?.freeMb ?? null,
-        floorMb: runner.capabilities?.workspaceDisk?.floorMb ?? null,
-      });
+      throw new HttpError(409, lowDisk, 'runner_disk_low');
     }
     if (runtime !== undefined) {
       const unsupported = runtimeUnsupportedReason(runner, runtime);

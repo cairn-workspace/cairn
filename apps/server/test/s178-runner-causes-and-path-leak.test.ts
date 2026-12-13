@@ -320,7 +320,7 @@ describe('s178: 4 runner-side failure causes reach task trace & task card + no r
           capabilities: {
             mcpServers: [],
             skills: [],
-            workspaceDisk: { freeMb: 5104, floorMb: 5120 },
+            workspaceDisk: { freeMb: 5104, floorMb: 5120, blocked: true, reclaimed: 0 },
             runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
           },
           lastSeenAt: now,
@@ -335,7 +335,7 @@ describe('s178: 4 runner-side failure causes reach task trace & task card + no r
           capabilities: {
             mcpServers: [],
             skills: [],
-            workspaceDisk: { freeMb: 24_576, floorMb: 5120 },
+            workspaceDisk: { freeMb: 24_576, floorMb: 5120, blocked: false, reclaimed: 0 },
             runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
           },
           lastSeenAt: now,
