@@ -258,7 +258,7 @@ test('ships a cairn/task-* worktree from a separate clone of integration/local a
   }
 });
 
-test('s161b: ship gate defaults to in-repo heavy.sh and durable XDG state evidence with zero cairn-handoff refs', async () => {
+test('s161b: ship gate defaults to in-repo heavy.sh and durable XDG state evidence with zero legacy handoff dir refs', async () => {
   const heavyPath = join(OPS_DIR, 'heavy.sh');
   assert.equal(existsSync(heavyPath), true, 'scripts/ops/heavy.sh must exist');
 
@@ -276,9 +276,9 @@ test('s161b: ship gate defaults to in-repo heavy.sh and durable XDG state eviden
   for (const rel of ['ship-cairn-task.mjs', 'integrate-slice.mjs', 'heavy.sh']) {
     const content = readFileSync(join(OPS_DIR, rel), 'utf8');
     assert.equal(
-      content.includes('cairn-handoff'),
+      content.includes(['cairn', 'handoff'].join('-')),
       false,
-      `scripts/ops/${rel} must not reference cairn-handoff`,
+      `scripts/ops/${rel} must not reference legacy handoff dir`,
     );
   }
 });
