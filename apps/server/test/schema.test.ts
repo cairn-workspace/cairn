@@ -51,6 +51,8 @@ const SCHEMA_TABLES = [
   'secret_audit',
   'session',
   'stream_checkpoint',
+  'agent_profile',
+  'helper_report',
 ].filter((name) => !RETIRED_TABLE_SET.has(name));
 
 describe('the schema and migration journal (the 01 §6 list)', () => {
