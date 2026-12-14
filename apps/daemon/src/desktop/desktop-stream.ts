@@ -1304,9 +1304,7 @@ export async function writeSystemClipboard(
           child.stdin.end(text, 'utf8');
         });
         return;
-      } catch {
-        // Try next clipboard binary
-      }
+      } catch {}
     }
   }
 }

@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-/**
- * s198 Playwright verification loop:
- * Verifies remote->local clipboard, local->remote CJK paste, Cmd->Ctrl shortcut mapping
- * on Linux targets, Cmd passthrough on Mac targets, and Cmd+Tab / Cmd+Q blocking
- * in the real Cairn web UI (`DesktopLiveView`) against a real verify stack.
- */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createServer } from 'node:http';
@@ -21,7 +15,7 @@ const { values: args } = parseArgs({
   options: {
     'web-url': { type: 'string' },
     'out-dir': { type: 'string', default: '/tmp/s198-verify' },
-    target: { type: 'string', default: 'both' }, // linux | darwin | both
+    target: { type: 'string', default: 'both' },
     video: { type: 'boolean', default: false },
   },
 });
@@ -76,7 +70,6 @@ async function startMockRfbWsServer({ targetOs }) {
     };
 
     const sendFrame = () => {
-      // Raw 10x10 32bpp RGBA frame
       const w = 10;
       const h = 10;
       const hdr = Buffer.alloc(16);
@@ -253,8 +246,6 @@ async function runTargetJourney(targetOs) {
     viewport: { width: 1440, height: 900 },
     ...(args.video ? { recordVideo: { dir: outDir, size: { width: 1440, height: 900 } } } : {}),
   });
-
-  // Emulate Mac viewer (navigator.platform = MacIntel) so we test Cmd->Ctrl on Linux and Cmd passthrough on Mac
   await context.addInitScript(() => {
     localStorage.setItem('cairn.firstRunSkipped', '1');
     Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' });
@@ -270,8 +261,6 @@ async function runTargetJourney(targetOs) {
   page.on('response', (r) => {
     if (r.status() >= 400) console.error('[http]', r.status(), r.url());
   });
-
-  // Route screen + control + clipboard APIs on the live web app to our live RFB server
   const machineName = targetOs === 'darwin' ? 'mac-mini' : 'tw-dev';
   const mockMachines = [
     {
@@ -392,8 +381,6 @@ async function runTargetJourney(targetOs) {
   }
   await page.waitForTimeout(300);
   await screen.locator('canvas').first().click();
-
-  // 1. Remote -> Local clipboard sync
   rfb.sendServerCutText('remote-copied-s198');
   await page.waitForTimeout(150);
   const localAfterRemoteCopy = await page.evaluate(() => navigator.clipboard.readText());
@@ -402,8 +389,6 @@ async function runTargetJourney(targetOs) {
     'remote-copied-s198',
     `[${targetOs}] remote->local clipboard failed`,
   );
-
-  // 2. Local -> Remote CJK clipboard paste via Meta+v
   await page.evaluate(() => navigator.clipboard.writeText('你好世界 Cairn'));
   await page.keyboard.press('Meta+v');
   await page.waitForTimeout(200);
@@ -412,14 +397,11 @@ async function runTargetJourney(targetOs) {
       clipboardRequests.some((r) => r.text === '你好世界 Cairn'),
     `[${targetOs}] CJK paste did not reach remote`,
   );
-
-  // 3. Cmd+A/C/V/Z & Cmd+Shift+Z & blocked Cmd+Tab / Cmd+Q
   rfb.events.keys.length = 0;
   await page.keyboard.press('Meta+a');
   await page.keyboard.press('Meta+c');
   await page.keyboard.press('Meta+z');
   await page.keyboard.press('Meta+Shift+z');
-  // Dispatch blocked keys via synthetic KeyboardEvent on screen so Chromium doesn't intercept Tab/Q
   await page.evaluate(() => {
     const el = document.querySelector('[data-testid="desktop-live-screen"]');
     for (const [key, code] of [

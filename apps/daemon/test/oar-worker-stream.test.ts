@@ -1123,6 +1123,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onAccountDelete: () => {
         handled.push('machine.account.delete');
       },
+      onComputerClipboard: () => {
+        handled.push('computer.clipboard');
+      },
     } as Parameters<typeof createOarWorkerStreamEventHandler>[0]);
 
     const samples: Record<string, MachineStreamEvent> = {

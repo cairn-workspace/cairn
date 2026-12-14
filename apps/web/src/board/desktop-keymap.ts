@@ -100,7 +100,6 @@ export function resolveRemoteShortcut(
   const lowerKey = event.key.toLowerCase();
   const shift = Boolean(event.shiftKey);
 
-  // Mac viewer controlling a non-Mac (e.g. Linux) target: map everyday Cmd shortcuts to Ctrl.
   if (macViewer && targetPlatform !== 'darwin') {
     if (event.metaKey && !event.ctrlKey && !event.altKey) {
       const entry = MAC_TO_LINUX_KEYSYMS[lowerKey];
@@ -119,7 +118,6 @@ export function resolveRemoteShortcut(
     return { kind: 'passthrough' };
   }
 
-  // Mac viewer controlling a Mac target: keep Cmd, intercept Cmd+V to sync clipboard first.
   if (macViewer && targetPlatform === 'darwin') {
     if (
       event.metaKey &&
@@ -133,7 +131,6 @@ export function resolveRemoteShortcut(
     return { kind: 'passthrough' };
   }
 
-  // Windows/Linux viewer: keep Ctrl, intercept Ctrl+V to sync clipboard first.
   if (!macViewer && event.ctrlKey && !event.metaKey && !event.altKey && !shift) {
     if (lowerKey === 'v' || event.code === 'KeyV') {
       return { kind: 'paste', modifier: 'ctrl', keysym: 0x0076, code: 'KeyV' };

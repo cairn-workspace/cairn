@@ -196,7 +196,6 @@ export function DesktopLiveView({
             }
           }, FIRST_FRAME_POLL_MS);
         });
-        // Remote -> local clipboard sync via writeClipboard (delegates to navigator.clipboard.writeText).
         next.addEventListener('clipboard', (event) => {
           if (cancelled) return;
           const rawText = (event as CustomEvent<{ text?: unknown }>).detail?.text;
@@ -218,7 +217,6 @@ export function DesktopLiveView({
     };
     const macViewer = isMacViewerPlatform();
     let pasteInFlight = false;
-    // Local -> remote clipboard sync via readClipboard (navigator.clipboard.readText) + rfb.clipboardPasteFrom.
     const syncLocalClipboardToRemote = async (text: string): Promise<void> => {
       const activeLeaseId = leaseIdRef.current;
       if (rfb === null || text.length === 0) return;
