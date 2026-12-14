@@ -50,6 +50,8 @@ class TaskManifest:
     prompt: str
     verify_cmd: str
     setup_cmd: str = ""
+    harbor_dataset: str = ""
+    harbor_task_name: str = ""
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)

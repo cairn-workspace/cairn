@@ -16,6 +16,16 @@ describe('s181 Harbor orchestration benchmark contract', () => {
     expect(Array.isArray(swe) && swe.length).toBeGreaterThanOrEqual(5);
     expect(Array.isArray(multi) && multi.length).toBeGreaterThanOrEqual(20);
     expect(Array.isArray(single) && single.length).toBeGreaterThanOrEqual(5);
+    for (const item of tb) {
+      expect(String(item.harbor_dataset || '')).toMatch(/^terminal-bench/);
+      expect(String(item.harbor_task_name || '').length).toBeGreaterThan(0);
+      expect(String(item.setup_cmd || '')).toBe('');
+    }
+    for (const item of swe) {
+      expect(String(item.harbor_dataset || '')).toMatch(/^swebench-verified/);
+      expect(String(item.harbor_task_name || '').length).toBeGreaterThan(0);
+      expect(String(item.setup_cmd || '')).toBe('');
+    }
   });
 
   it('wires Harbor Arm A vs Arm B agents, Cairn bridge, equal-cost runner, and weekly auto:failure workflow', () => {

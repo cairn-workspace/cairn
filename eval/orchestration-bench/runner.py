@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import atexit
 import json
 import os
 import shlex
@@ -22,6 +23,29 @@ from harbor.models.agent.context import AgentContext
 from harbor_agents import CairnOrchestratedAgent, RunMetrics, SingleAgentHarness
 from harvest_cairn import TaskManifest
 
+_ACTIVE_TEMP_DIRS: set[Path] = set()
+
+
+def _cleanup_active_temp_dirs() -> None:
+    for d in list(_ACTIVE_TEMP_DIRS):
+        shutil.rmtree(d, ignore_errors=True)
+        _ACTIVE_TEMP_DIRS.discard(d)
+
+
+atexit.register(_cleanup_active_temp_dirs)
+
+
+def _install_signal_cleanup() -> None:
+    def _handler(signum: int, _frame: Any) -> None:
+        _cleanup_active_temp_dirs()
+        raise SystemExit(128 + signum)
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            signal.signal(sig, _handler)
+        except (ValueError, OSError):
+            pass
+
 
 @dataclass(slots=True)
 class TrialResult:
@@ -39,6 +63,7 @@ class TrialResult:
     budget_exceeded: bool
     disk_mb: float
     error: str | None = None
+    harbor_trial_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -94,10 +119,17 @@ class LocalWorktreeEnvironment:
     def __init__(self, cwd: Path) -> None:
         self.cwd = cwd
 
-    async def exec(self, command: str, timeout_sec: int = 1800) -> _LocalExecResult:
+    async def exec(
+        self,
+        command: str,
+        timeout_sec: int = 1800,
+        env: dict[str, str] | None = None,
+    ) -> _LocalExecResult:
+        proc_env = {**os.environ, **env} if env else None
         proc = await asyncio.create_subprocess_shell(
             command,
             cwd=str(self.cwd),
+            env=proc_env,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -224,6 +256,164 @@ def summarize_arm(arm: str, trials: list[TrialResult]) -> ArmSummary:
     )
 
 
+async def _run_harbor_dataset_trial(
+    task: TaskManifest,
+    arm: str,
+    model: str,
+    harness: str,
+    budget_usd: float | None,
+    timeout_sec: int,
+    logs_root: Path,
+) -> TrialResult:
+    """Execute a genuine Harbor registry dataset task (Terminal-Bench 2.0 / SWE-bench Verified)."""
+    bench_dir = Path(__file__).resolve().parent
+    trial_logs = logs_root / task.set / arm / task.id
+    if trial_logs.exists():
+        shutil.rmtree(trial_logs, ignore_errors=True)
+    trial_logs.mkdir(parents=True, exist_ok=True)
+    job_name = f"{task.id}-{arm}"
+    agent_spec = (
+        "harbor_agents:SingleAgentHarness"
+        if arm == "arm_a_single"
+        else "harbor_agents:CairnOrchestratedAgent"
+    )
+    harbor_model = model if "/" in model else f"anthropic/{model}"
+    env = os.environ.copy()
+    existing_py = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{bench_dir}:{existing_py}" if existing_py else str(bench_dir)
+    env["SINGLE_AGENT_HARNESS"] = harness
+    if not env.get("ANTHROPIC_API_KEY") and env.get("SELF_USE_ANTHROPIC_API_KEY"):
+        env["ANTHROPIC_API_KEY"] = env["SELF_USE_ANTHROPIC_API_KEY"]
+
+    cmd = [
+        "uv",
+        "run",
+        "harbor",
+        "run",
+        "-d",
+        task.harbor_dataset,
+        "-i",
+        task.harbor_task_name,
+        "-a",
+        agent_spec,
+        "-m",
+        harbor_model,
+        "-o",
+        str(trial_logs),
+        "--job-name",
+        job_name,
+        "-n",
+        "1",
+        "--yes",
+    ]
+    if budget_usd is not None:
+        cmd.extend(["--ak", f"max_budget_usd={budget_usd}"])
+    cmd.extend(["--ak", f"harness={harness}", "--ak", f"timeout_sec={timeout_sec}"])
+
+    t0 = time.monotonic()
+    proc = await asyncio.create_subprocess_exec(
+        *cmd,
+        cwd=str(bench_dir),
+        env=env,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
+    )
+    try:
+        stdout_b, stderr_b = await asyncio.wait_for(
+            proc.communicate(), timeout=timeout_sec + 300
+        )
+    except TimeoutError:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        await proc.communicate()
+        return TrialResult(
+            task_id=task.id,
+            set_name=task.set,
+            arm=arm,
+            model=model,
+            passed=False,
+            wall_clock_sec=round(time.monotonic() - t0, 3),
+            input_tokens=0,
+            output_tokens=0,
+            total_tokens=0,
+            cost_usd=0.0,
+            human_steps=1,
+            budget_exceeded=False,
+            disk_mb=_dir_size_mb(trial_logs),
+            error=f"Harbor trial timed out after {timeout_sec + 300}s",
+        )
+    elapsed = round(time.monotonic() - t0, 3)
+    (trial_logs / "harbor_stdout.log").write_text(
+        stdout_b.decode("utf-8", errors="replace"), encoding="utf-8"
+    )
+    (trial_logs / "harbor_stderr.log").write_text(
+        stderr_b.decode("utf-8", errors="replace"), encoding="utf-8"
+    )
+
+    job_dir = trial_logs / job_name
+    trial_result_files = [
+        p for p in job_dir.glob("*/result.json") if p.is_file()
+    ]
+    if not trial_result_files:
+        return TrialResult(
+            task_id=task.id,
+            set_name=task.set,
+            arm=arm,
+            model=model,
+            passed=False,
+            wall_clock_sec=elapsed,
+            input_tokens=0,
+            output_tokens=0,
+            total_tokens=0,
+            cost_usd=0.0,
+            human_steps=1,
+            budget_exceeded=False,
+            disk_mb=_dir_size_mb(trial_logs),
+            error=(stderr_b.decode("utf-8", errors="replace") or stdout_b.decode("utf-8", errors="replace"))[-500:],
+        )
+
+    raw = json.loads(trial_result_files[0].read_text(encoding="utf-8"))
+    trial_id = str(raw.get("id") or raw.get("trial_name") or "")
+    rewards = (raw.get("verifier_result") or {}).get("rewards") or {}
+    reward_val = float(rewards.get("reward") or 0.0)
+    agent_res = raw.get("agent_result") or {}
+    meta = agent_res.get("metadata") or {}
+    in_tok = int(agent_res.get("n_input_tokens") or 0)
+    out_tok = int(agent_res.get("n_output_tokens") or 0)
+    cost_usd = float(agent_res.get("cost_usd") or 0.0)
+    human_steps = int(meta.get("human_steps") or 1)
+    budget_exceeded = bool(meta.get("budget_exceeded") or False)
+    wall = float(meta.get("wall_clock_sec") or elapsed)
+    exc_info = raw.get("exception_info")
+    err = None
+    if exc_info:
+        err = str(exc_info)[:500]
+    elif meta.get("error"):
+        err = str(meta.get("error"))[:500]
+    passed = reward_val >= 1.0 and not budget_exceeded and exc_info is None
+    return TrialResult(
+        task_id=task.id,
+        set_name=task.set,
+        arm=arm,
+        model=model,
+        passed=passed,
+        wall_clock_sec=round(wall, 3),
+        input_tokens=in_tok,
+        output_tokens=out_tok,
+        total_tokens=in_tok + out_tok,
+        cost_usd=round(cost_usd, 6),
+        human_steps=human_steps,
+        budget_exceeded=budget_exceeded,
+        disk_mb=_dir_size_mb(trial_logs),
+        error=err,
+        harbor_trial_id=trial_id or None,
+    )
+
+
 async def _run_single_trial(
     task: TaskManifest,
     arm: str,
@@ -235,9 +425,14 @@ async def _run_single_trial(
     timeout_sec: int,
     logs_root: Path,
 ) -> TrialResult:
+    if task.harbor_dataset and task.harbor_task_name:
+        return await _run_harbor_dataset_trial(
+            task, arm, model, harness, budget_usd, timeout_sec, logs_root
+        )
     trial_logs = logs_root / task.set / arm / task.id
     trial_logs.mkdir(parents=True, exist_ok=True)
     wt_dir = Path(tempfile.mkdtemp(prefix=f"s181-{arm}-{task.id[:12]}-"))
+    _ACTIVE_TEMP_DIRS.add(wt_dir)
     is_git_worktree = bool(task.parent_commit)
     try:
         if is_git_worktree:
@@ -356,6 +551,7 @@ async def _run_single_trial(
         )
     finally:
         shutil.rmtree(wt_dir, ignore_errors=True)
+        _ACTIVE_TEMP_DIRS.discard(wt_dir)
 
 
 async def run_benchmark(
@@ -600,6 +796,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     mode = "full" if args.full else "pilot"
+    _install_signal_cleanup()
     sets_filter = {s.strip() for s in args.sets.split(",") if s.strip()} if args.sets else None
     report = asyncio.run(
         run_benchmark(

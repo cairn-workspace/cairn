@@ -21,6 +21,66 @@ AGENT_VERSION = "0.1.0"
 METRICS_FILENAME = "metrics.json"
 
 
+def _normalize_cli_model(model_name: str | None, harness: str) -> str | None:
+    if not model_name:
+        return None
+    cleaned = model_name.strip()
+    if harness == "claude":
+        for prefix in ("anthropic/", "anthropic-ultra/"):
+            if cleaned.startswith(prefix):
+                return cleaned[len(prefix) :]
+    return cleaned
+
+
+def _claude_env_vars() -> dict[str, str]:
+    env: dict[str, str] = {"IS_SANDBOX": "1"}
+    api_key = (
+        os.environ.get("ANTHROPIC_API_KEY", "").strip()
+        or os.environ.get("SELF_USE_ANTHROPIC_API_KEY", "").strip()
+    )
+    if api_key:
+        env["ANTHROPIC_API_KEY"] = api_key
+    return env
+
+
+async def _ensure_claude_cli(environment: BaseEnvironment) -> None:
+    check = await environment.exec(
+        'export PATH="$HOME/.local/bin:$PATH"; command -v claude',
+        timeout_sec=30,
+    )
+    if check.return_code == 0:
+        return
+    install_cmd = (
+        "set -euo pipefail; "
+        "if ! command -v curl >/dev/null 2>&1; then "
+        "  if command -v apt-get >/dev/null 2>&1; then apt-get update && apt-get install -y curl ca-certificates; "
+        "  elif command -v apk >/dev/null 2>&1; then apk add --no-cache curl ca-certificates bash libgcc libstdc++; fi; "
+        "fi; "
+        "curl -fsSL https://downloads.claude.ai/claude-code-releases/bootstrap.sh | bash -s -- latest; "
+        'export PATH="$HOME/.local/bin:$PATH"; claude --version'
+    )
+    res = await environment.exec(install_cmd, timeout_sec=300)
+    if res.return_code != 0:
+        raise RuntimeError(
+            f"Failed to install Claude Code CLI in environment: {(res.stderr or res.stdout)[-400:]}"
+        )
+
+
+async def _exec_with_env(
+    environment: BaseEnvironment,
+    command: str,
+    *,
+    timeout_sec: int,
+    env: dict[str, str] | None = None,
+) -> Any:
+    if env:
+        try:
+            return await environment.exec(command, env=env, timeout_sec=timeout_sec)
+        except TypeError:
+            pass
+    return await environment.exec(command, timeout_sec=timeout_sec)
+
+
 @dataclass(slots=True)
 class RunMetrics:
     """Normalized per-trial execution metrics shared by Arm A and Arm B."""
@@ -170,17 +230,21 @@ class SingleAgentHarness(_BenchBaseAgent):
         return "cairn-bench-single-agent"
 
     async def setup(self, environment: BaseEnvironment) -> None:
-        binary = "claude" if self.harness == "claude" else "opencode"
-        res = await environment.exec(f"command -v {shlex.quote(binary)}", timeout_sec=30)
+        if self.harness == "claude":
+            await _ensure_claude_cli(environment)
+            return
+        res = await environment.exec("command -v opencode", timeout_sec=30)
         if res.return_code != 0:
             raise RuntimeError(
-                f"Single-agent harness binary {binary!r} not found in environment: {res.stderr}"
+                f"Single-agent harness binary 'opencode' not found in environment: {res.stderr}"
             )
 
     def _build_command(self, instruction: str) -> str:
         quoted = shlex.quote(instruction)
+        cli_model = _normalize_cli_model(self.model_name, self.harness)
         if self.harness == "claude":
             parts = [
+                'export PATH="$HOME/.local/bin:$PATH";',
                 "claude",
                 "-p",
                 quoted,
@@ -189,15 +253,15 @@ class SingleAgentHarness(_BenchBaseAgent):
                 "--permission-mode",
                 "bypassPermissions",
             ]
-            if self.model_name:
-                parts.extend(["--model", shlex.quote(self.model_name)])
+            if cli_model:
+                parts.extend(["--model", shlex.quote(cli_model)])
             if self.max_budget_usd is not None:
                 parts.extend(["--max-budget-usd", f"{self.max_budget_usd:.4f}"])
             return " ".join(parts)
 
         parts = ["opencode", "run", quoted, "--format", "json"]
-        if self.model_name:
-            parts.extend(["--model", shlex.quote(self.model_name)])
+        if cli_model:
+            parts.extend(["--model", shlex.quote(cli_model)])
         return " ".join(parts)
 
     @staticmethod
@@ -258,6 +322,18 @@ class SingleAgentHarness(_BenchBaseAgent):
                 obj_cost = usage["cost"].get("total")
             if obj_cost is not None:
                 cost = max(cost, float(obj_cost))
+            model_usage = obj.get("modelUsage") if isinstance(obj.get("modelUsage"), dict) else None
+            if model_usage and in_tok == 0 and out_tok == 0:
+                for mu in model_usage.values():
+                    if not isinstance(mu, dict):
+                        continue
+                    in_tok += int(mu.get("inputTokens") or 0)
+                    out_tok += int(mu.get("outputTokens") or 0)
+                    cache_tok += int(mu.get("cacheReadInputTokens") or 0) + int(
+                        mu.get("cacheCreationInputTokens") or 0
+                    )
+                    if mu.get("costUSD") is not None:
+                        cost = max(cost, float(mu["costUSD"]))
             if obj.get("type") in ("human_input", "user_intervention", "approval_required"):
                 human_steps += 1
 
@@ -271,7 +347,8 @@ class SingleAgentHarness(_BenchBaseAgent):
     ) -> None:
         cmd = self._build_command(instruction)
         t0 = time.monotonic()
-        res = await environment.exec(cmd, timeout_sec=self.timeout_sec)
+        env_vars = _claude_env_vars() if self.harness == "claude" else None
+        res = await _exec_with_env(environment, cmd, timeout_sec=self.timeout_sec, env=env_vars)
         elapsed = time.monotonic() - t0
 
         stdout = res.stdout or ""
@@ -369,12 +446,13 @@ class CairnOrchestratedAgent(_BenchBaseAgent):
     async def setup(self, environment: BaseEnvironment) -> None:
         if self.verify_url:
             await asyncio.to_thread(self._http_json, "GET", "/health", None, 15.0)
+        elif self.harness == "claude":
+            await _ensure_claude_cli(environment)
         else:
-            binary = "claude" if self.harness == "claude" else "opencode"
-            res = await environment.exec(f"command -v {shlex.quote(binary)}", timeout_sec=30)
+            res = await environment.exec("command -v opencode", timeout_sec=30)
             if res.return_code != 0:
                 raise RuntimeError(
-                    f"Cairn worker harness binary {binary!r} not found in environment: {res.stderr}"
+                    f"Cairn worker harness binary 'opencode' not found in environment: {res.stderr}"
                 )
         pwd_res = await environment.exec("pwd", timeout_sec=15)
         if pwd_res.return_code == 0 and pwd_res.stdout:
@@ -402,8 +480,10 @@ class CairnOrchestratedAgent(_BenchBaseAgent):
 
     def _build_worker_cmd(self, prompt: str, budget_usd: float | None) -> str:
         quoted = shlex.quote(prompt)
+        cli_model = _normalize_cli_model(self.model_name, self.harness)
         if self.harness == "claude":
             parts = [
+                'export PATH="$HOME/.local/bin:$PATH";',
                 "claude",
                 "-p",
                 quoted,
@@ -412,14 +492,14 @@ class CairnOrchestratedAgent(_BenchBaseAgent):
                 "--permission-mode",
                 "bypassPermissions",
             ]
-            if self.model_name:
-                parts.extend(["--model", shlex.quote(self.model_name)])
+            if cli_model:
+                parts.extend(["--model", shlex.quote(cli_model)])
             if budget_usd is not None and budget_usd > 0:
                 parts.extend(["--max-budget-usd", f"{budget_usd:.4f}"])
             return " ".join(parts)
         parts = ["opencode", "run", quoted, "--format", "json"]
-        if self.model_name:
-            parts.extend(["--model", shlex.quote(self.model_name)])
+        if cli_model:
+            parts.extend(["--model", shlex.quote(cli_model)])
         return " ".join(parts)
 
     async def _run_local_orchestrated(
@@ -449,9 +529,12 @@ class CairnOrchestratedAgent(_BenchBaseAgent):
             "exact edits, and verification command). Do NOT edit files yourself.\n\n"
             f"{instruction}"
         )
-        coord_res = await environment.exec(
+        env_vars = _claude_env_vars() if self.harness == "claude" else None
+        coord_res = await _exec_with_env(
+            environment,
             self._build_worker_cmd(coord_prompt, plan_budget),
             timeout_sec=min(180, self.timeout_sec),
+            env=env_vars,
         )
         c_in, c_out, c_cache, c_cost, _ = SingleAgentHarness._parse_cli_usage(coord_res.stdout or "")
         total_in += c_in
@@ -475,9 +558,11 @@ class CairnOrchestratedAgent(_BenchBaseAgent):
                 f"Task:\n{instruction}\n\n"
                 f"Coordinator brief:\n{plan_text}"
             )
-            w_res = await environment.exec(
+            w_res = await _exec_with_env(
+                environment,
                 self._build_worker_cmd(worker_prompt, remaining_budget()),
                 timeout_sec=max(60, self.timeout_sec - int(time.monotonic() - t0)),
+                env=env_vars,
             )
             w_in, w_out, w_cache, w_cost, _ = SingleAgentHarness._parse_cli_usage(w_res.stdout or "")
             total_in += w_in
@@ -500,9 +585,11 @@ class CairnOrchestratedAgent(_BenchBaseAgent):
                     "Please apply the minimal root-cause fix directly in the repository and run the verification test.\n\n"
                     f"{instruction}"
                 )
-                f_res = await environment.exec(
+                f_res = await _exec_with_env(
+                    environment,
                     self._build_worker_cmd(steer_prompt, rem),
                     timeout_sec=max(60, self.timeout_sec - int(time.monotonic() - t0)),
+                    env=env_vars,
                 )
                 f_in, f_out, f_cache, f_cost, _ = SingleAgentHarness._parse_cli_usage(f_res.stdout or "")
                 total_in += f_in
@@ -557,6 +644,8 @@ class CairnOrchestratedAgent(_BenchBaseAgent):
         context: AgentContext,
     ) -> bool:
         """Run Arm B through Cairn's real isolated verify stack (Coordinator + OAR Daemon)."""
+        if type(environment).__name__ != "LocalWorktreeEnvironment":
+            return False
         bench_dir = Path(__file__).resolve().parent
         eval_dir = bench_dir.parent
         repo_root = eval_dir.parent

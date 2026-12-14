@@ -103,6 +103,10 @@ def test_equal_cost_comparison_and_manifests() -> None:
     assert "set2_swe_bench" in sets and len(sets["set2_swe_bench"]) >= 5
     assert "set3_multi_part" in sets and len(sets["set3_multi_part"]) >= 20
     assert "set4_single_file" in sets and len(sets["set4_single_file"]) >= 5
+    for t in sets["set1_terminal_bench"]:
+        assert t.harbor_dataset.startswith("terminal-bench") and t.harbor_task_name and not t.setup_cmd
+    for t in sets["set2_swe_bench"]:
+        assert t.harbor_dataset.startswith("swebench-verified") and t.harbor_task_name and not t.setup_cmd
 
 
 def test_harvest_helpers() -> None:
@@ -156,3 +160,36 @@ def test_runner_dry_run_and_regression(tmp_path: Path) -> None:
     reg = check_regression(out_path, baseline, max_drop=0.05, open_issue=False)
     assert reg["ok"] is False
     assert reg["regressions"][0]["set"] == "set3_multi_part"
+
+
+def test_check_regression_opens_auto_failure_issue(tmp_path: Path, monkeypatch) -> None:
+    baseline = tmp_path / "baseline.json"
+    current = tmp_path / "current.json"
+    baseline.write_text(
+        json.dumps({"sets": {"set3_multi_part": {"arm_b_cairn": {"success_rate": 0.75}}}}),
+        encoding="utf-8",
+    )
+    current.write_text(
+        json.dumps({"sets": {"set3_multi_part": {"arm_b_cairn": {"success_rate": 0.50}}}}),
+        encoding="utf-8",
+    )
+    calls: list[list[str]] = []
+
+    class FakeCompleted:
+        returncode = 0
+        stdout = "https://github.com/xiechimon/cairn/issues/9999\n"
+        stderr = ""
+
+    def fake_run(cmd, **kwargs):
+        calls.append(list(cmd))
+        return FakeCompleted()
+
+    import runner as runner_mod
+
+    monkeypatch.setattr(runner_mod.subprocess, "run", fake_run)
+    reg = check_regression(current, baseline, max_drop=0.05, open_issue=True, github_repo="xiechimon/cairn")
+    assert reg["ok"] is False
+    assert reg["regressions"][0]["drop"] == 0.25
+    assert reg["issue_url"] == "https://github.com/xiechimon/cairn/issues/9999"
+    assert calls and calls[0][:6] == ["gh", "issue", "create", "--repo", "xiechimon/cairn", "--label"]
+    assert "auto:failure" in calls[0]
