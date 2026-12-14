@@ -1,34 +1,6 @@
 // Probe-dump instrumentation preload (#921).
-//
 // Loaded into every node process of a probe-dump run via
 // NODE_OPTIONS="--import <this file>"; inert unless CAIRN_PROBE_DUMP_FILE
-// is set. Two capture layers, both recording NDJSON lines into that file:
-//
-//   1. Assertion capture — the module-level `expect` export of
-//      '@playwright/test' is replaced with a recording proxy that wraps
-//      every matcher call and then delegates to the untouched original.
-//      Each record carries both sides of an inline assertion: the expected
-//      argument (the spec's old baseline) and the actual value (the new
-//      measurement), with the spec file:line of the call site. Delegation
-//      keeps matcher semantics exact — retries of web-first matchers,
-//      expect.poll loops and failure messages all behave as in a plain run.
-//
-//   2. Probe capture — the root `test` is re-exported as a one-fixture
-//      extension whose `page` override bootstraps prototype patches on the
-//      playwright client classes (reached through the live fixture
-//      instances' constructors — playwright-core 1.63 ships them inside a
-//      bundle closure with no importable path). Patched methods:
-//      evaluate / evaluateAll / boundingBox / waitForFunction on
-//      Page / Frame / Locator / ElementHandle, plus Locator._expect (the
-//      internal channel behind web-first matchers such as toHaveCSS, which
-//      yields the `received` value). evaluate-family calls are recorded
-//      only when the serialized callback mentions getComputedStyle or
-//      getBoundingClientRect, so navigation and localStorage setup calls
-//      stay out of the dump.
-//
-// Value notation contract (#411): records carry computed values verbatim;
-// normalization to rgb/hex happens in the comparator (probe-dump.mjs), and
-// oklch is flagged there as a contract violation, never converted.
 
 import { appendFileSync } from 'node:fs';
 import { createRequire } from 'node:module';

@@ -91,7 +91,6 @@ function countCustomSkills(skillsDir: string): number {
       if (existsSync(join(full, 'SKILL.md')) || existsSync(join(full, 'skill.md'))) n++;
       else n++; // any custom dir counts as custom skill content
     } else if (entry.isFile()) {
-      // ignore stray files
     }
   }
   return n;
@@ -242,7 +241,6 @@ function resealAndStripExportDb(
 function copyDirIfExists(src: string, dest: string): void {
   if (!existsSync(src)) return;
   mkdirSync(dest, { recursive: true });
-  // cpSync preserves contents
   cpSync(src, dest, { recursive: true });
 }
 
@@ -259,7 +257,6 @@ function safeReplaceDir(src: string | null, dest: string): void {
   rmIfExists(dest);
   ensureDir(dest);
   if (src && existsSync(src)) {
-    // copy contents of src into dest
     for (const entry of readdirSync(src)) {
       cpSync(join(src, entry), join(dest, entry), { recursive: true });
     }
@@ -274,7 +271,6 @@ function remapTeamDirs(parent: string, targetTeamId: string): void {
     const from = join(parent, entry.name);
     const to = join(parent, targetTeamId);
     if (existsSync(to)) {
-      // merge contents into existing target dir
       for (const child of readdirSync(from)) {
         cpSync(join(from, child), join(to, child), { recursive: true });
       }
@@ -443,7 +439,6 @@ function insertEnrollmentMachine(
   const now = Date.now();
   const cols = getColumns(sqlite, 'machine');
   const name = enroll.name;
-  // minimal insert that satisfies schema
   const row: Record<string, unknown> = {
     id: machineId,
     teamId,
@@ -534,7 +529,6 @@ function remapIds(sqlite: SqliteDb, target: { teamId: string; userId: string }):
     }
     sqlite.prepare(`UPDATE project SET id = ? WHERE id = ?`).run(newResearch, oldResearch);
   }
-  // primary keys last
   if (srcTeamId !== target.teamId) {
     sqlite.prepare(`UPDATE team SET id = ? WHERE id = ?`).run(target.teamId, srcTeamId);
   }
@@ -545,7 +539,6 @@ function remapIds(sqlite: SqliteDb, target: { teamId: string; userId: string }):
 
 function copyTableFromAttached(main: SqliteDb, table: string): void {
   const mainCols = getColumns(main, table);
-  // attached db name is "migrated"
   const migratedColsRows = main.prepare(`PRAGMA migrated.table_info("${table}")`).all() as Array<{
     name: string;
   }>;
@@ -568,7 +561,6 @@ function attachCopyStagedIntoLive(live: SqliteDb, stagedDbPath: string): void {
     live.exec('BEGIN IMMEDIATE');
     try {
       const tables = listDataTables(live);
-      // copy every main table that also exists in migrated
       const migratedTables = new Set(
         (
           live
@@ -585,13 +577,11 @@ function attachCopyStagedIntoLive(live: SqliteDb, stagedDbPath: string): void {
       // Preserve the target host's own sign-in/pairing tables so importing a bundle never locks out
       // the device or browser session currently operating the target server.
       const hostLocalAccessTables = new Set(['paired_device', 'pairing_grant', 'browser_session']);
-      // delete+copy tables present in both
       for (const table of tables) {
         if (hostLocalAccessTables.has(table)) continue;
         if (!migratedTables.has(table)) continue;
         copyTableFromAttached(live, table);
       }
-      // also insert any migrated-only tables? unlikely
       live.exec('COMMIT');
     } catch (err) {
       try {
@@ -664,11 +654,9 @@ export async function importHostMigrationBundle(
       staged.close();
     }
 
-    // Copy staged DB into live db via ATTACH
     const live = sqliteOf(ctx.db);
     attachCopyStagedIntoLive(live, stagedDbPath);
 
-    // Install dirs
     safeReplaceDir(join(root, 'streams'), join(ctx.homeDir, 'streams'));
     safeReplaceDir(join(root, 'attachments'), ctx.attachmentsDir);
     safeReplaceDir(join(root, 'coordinator'), join(ctx.dataDir, 'coordinator'));
@@ -720,7 +708,6 @@ export async function moveHostMigration(
   if (body.targetAuthToken) headers.authorization = `Bearer ${body.targetAuthToken}`;
   if (body.targetCookie) headers.cookie = body.targetCookie;
 
-  // 1) check target status
   const statusRes = await fetch(`${target}/api/server/host-migration/status`, { headers });
   if (!statusRes.ok) {
     const detail = await readJsonOrText(statusRes);
@@ -735,7 +722,6 @@ export async function moveHostMigration(
     return { moved: false, reason: 'target_has_data', counts: status.counts };
   }
 
-  // 2) export local bundle
   const { bundlePath, counts, cleanup } = await exportHostMigrationBundle(ctx);
   try {
     const bundle = readFileSync(bundlePath);
@@ -748,7 +734,6 @@ export async function moveHostMigration(
       : undefined;
     const url = new URL(`${target}/api/server/host-migration/import`);
     if (enrollRunner) url.searchParams.set('enrollRunnerName', enrollRunner.name);
-    // also send as header for name; body is raw tar.gz
     if (enrollRunner) importHeaders['x-cairn-enroll-runner-name'] = enrollRunner.name;
 
     const importRes = await fetch(url.toString(), {
@@ -801,9 +786,7 @@ export async function moveHostMigration(
           `${JSON.stringify(machineJson, null, 2)}\n`,
           { mode: 0o600 },
         );
-      } catch {
-        // ignore
-      }
+      } catch {}
     }
 
     return { moved: true, counts, ...(runner ? { runner } : {}) };
@@ -821,7 +804,6 @@ export function deleteLocalHostMigrationData(
   for (const suffix of ['', '-wal', '-shm', '-journal']) {
     rmIfExists(dbPath + suffix);
   }
-  // also remove temp vacuum files if any
   safeReplaceDir(null, join(ctx.homeDir, 'streams'));
   safeReplaceDir(null, ctx.attachmentsDir);
   safeReplaceDir(null, join(ctx.dataDir, 'coordinator'));

@@ -16,7 +16,10 @@ import { hostname, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { requireStack } from '../../.agents/skills/verify-cairn/scripts/stack-record.mjs';
-import { compareSemver, isValidSemver } from './hot-update-runner.mjs';
+import { compareSemver, isValidSemver, parseAccessTokenContent } from './hot-update-runner.mjs';
+
+export { parseAccessTokenContent };
+
 import { RUNNER_PATHS } from './runner-release-decide.mjs';
 import { redactError, redactReport, redactSecrets } from './secret-redaction.mjs';
 
@@ -781,29 +784,6 @@ export function evaluateHealth({
 
 function sleep(ms) {
   return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
-}
-
-export function parseAccessTokenContent(content) {
-  let bareFallback = null;
-  for (const rawLine of String(content ?? '').split('\n')) {
-    const line = rawLine.trim();
-    if (line === '' || line.startsWith('#') || line.startsWith(';')) continue;
-    const eq = line.indexOf('=');
-    if (eq < 0) {
-      bareFallback ??= line;
-      continue;
-    }
-    if (line.slice(0, eq).trim() !== 'CAIRN_TOKEN') continue;
-    let value = line.slice(eq + 1).trim();
-    if (value.length >= 2) {
-      const quote = value[0];
-      if ((quote === '"' || quote === "'") && value[value.length - 1] === quote) {
-        value = value.slice(1, -1);
-      }
-    }
-    return value === '' ? null : value;
-  }
-  return bareFallback;
 }
 
 function buildRemoteHttpScript() {

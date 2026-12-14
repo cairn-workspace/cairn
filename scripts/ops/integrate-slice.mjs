@@ -63,7 +63,7 @@ function parseArgs(argv) {
   return args;
 }
 
-function runGit(cwd, gitArgs, { allowFail = false } = {}) {
+export function runGit(cwd, gitArgs, { allowFail = false } = {}) {
   const result = spawnSync('git', gitArgs, {
     cwd,
     encoding: 'utf8',
@@ -89,7 +89,7 @@ function fail(message, code = 1, extra = {}) {
   process.exit(code);
 }
 
-function resolveEvidenceDir(slice, explicitDir) {
+export function resolveEvidenceDir(slice, explicitDir) {
   if (explicitDir) {
     return explicitDir;
   }
@@ -921,4 +921,6 @@ function main() {
   );
 }
 
-main();
+if (process.argv[1] && import.meta.filename === fs.realpathSync(process.argv[1])) {
+  main();
+}

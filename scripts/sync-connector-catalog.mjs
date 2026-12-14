@@ -3,6 +3,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  normalizeDirectoryCategories,
+  normalizeDirectoryCategory,
+} from '../packages/shared/src/records/connector-directory.ts';
+
+export { normalizeDirectoryCategories, normalizeDirectoryCategory };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -24,70 +30,6 @@ export function directoryKey(name) {
   return String(name ?? '')
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
-}
-
-const CATEGORY_RULES = [
-  ['credentials', /\b(passwords?|credentials?|secrets?|vaults?|1password|bitwarden|keeper)\b/i],
-  [
-    'communication',
-    /\b(emails?|mail|chat|messag\w*|slack|discord|meetings?|calls?|video|phone|sms|social|calendars?|schedul\w*)\b/i,
-  ],
-  [
-    'design',
-    /\b(design|figma|canva|whiteboard|ui|ux|graphic|images?|photos?|media|webflow|wix|framer)\b/i,
-  ],
-  [
-    'code',
-    /\b(dev|developer|code|git|github|gitlab|hosting|deploy\w*|cloud|databases?|sql|postgres|redis|monitor\w*|logs?|trac\w*|bugs?|flags?|api|auth|clerk|infra|ci|cd)\b/i,
-  ],
-  [
-    'data',
-    /\b(data|analytics?|bi|warehouse|etl|scrap\w*|metrics?|posthog|amplitude|airtable|spreadsheets?|sheets?)\b/i,
-  ],
-  ['sales', /\b(crm|sales|leads?|deals?|pipeline|hubspot|salesforce|close|attio|outreach)\b/i],
-  [
-    'marketing',
-    /\b(marketing|seo|campaigns?|ads|newsletters?|klaviyo|semrush|mailchimp|content|cms|blogs?|wordpress|sanity|contentful)\b/i,
-  ],
-  [
-    'finance',
-    /\b(finance|payments?|banking|bank|invoices?|billing|accounting|tax|spend|stripe|paypal|mercury|ramp|plaid|square|crypto)\b/i,
-  ],
-  ['research', /\b(research|search|web|wiki|arxiv|papers?|news|knowledge|exa|tavily|deepwiki)\b/i],
-  [
-    'support',
-    /\b(support|helpdesk|tickets?|customer|intercom|zendesk|helpscout|plain|freshdesk)\b/i,
-  ],
-  ['ai', /\b(ai|llm|ml|models?|agents?|vector|embeddings?|huggingface|openai|anthropic)\b/i],
-  [
-    'productivity',
-    /\b(productiv\w*|project|tasks?|todos?|notes?|docs?|documents?|forms?|automat\w*|zapier|notion|linear|asana|clickup|jira|monday|atlassian|todoist|granola|otter|krisp|fireflies|tldv|jotform)\b/i,
-  ],
-];
-
-export function normalizeDirectoryCategory(raw) {
-  const input = String(raw ?? '')
-    .trim()
-    .toLowerCase();
-  if (!input) return 'other';
-  for (const [category, pattern] of CATEGORY_RULES) {
-    if (pattern.test(input)) return category;
-  }
-  return 'other';
-}
-
-export function normalizeDirectoryCategories(raws) {
-  if (!Array.isArray(raws) || raws.length === 0) return ['other'];
-  const out = [];
-  const seen = new Set();
-  for (const raw of raws) {
-    const cat = normalizeDirectoryCategory(raw);
-    if (cat !== 'other' && !seen.has(cat)) {
-      seen.add(cat);
-      out.push(cat);
-    }
-  }
-  return out.length > 0 ? out : ['other'];
 }
 
 function parseDuskBotSection(source, sectionName) {

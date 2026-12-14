@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveEvidenceDir, runGit } from './integrate-slice.mjs';
 import { formatFailureOutput, stripAnsi } from './ops-output.mjs';
 
 const OPS_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -53,37 +53,9 @@ function parseArgs(argv) {
   return args;
 }
 
-function runGit(cwd, gitArgs, { allowFail = false } = {}) {
-  const result = spawnSync('git', gitArgs, {
-    cwd,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-
-  if (result.status !== 0 && !allowFail) {
-    const stderr = (result.stderr ?? '').trim();
-    throw new Error(`git ${gitArgs.join(' ')} failed (code ${result.status ?? 1}): ${stderr}`);
-  }
-
-  return {
-    ok: result.status === 0,
-    status: result.status ?? 1,
-    out: (result.stdout ?? '').trim(),
-    err: (result.stderr ?? '').trim(),
-  };
-}
-
 function fail(message, code = 1) {
   process.stderr.write(`${message}\n`);
   process.exit(code);
-}
-
-function resolveEvidenceDir(slice) {
-  if (process.env.CAIRN_EVIDENCE_DIR) {
-    return process.env.CAIRN_EVIDENCE_DIR;
-  }
-  const xdgStateHome = process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state');
-  return path.join(xdgStateHome, 'cairn', 'evidence', slice);
 }
 
 function refExists(cwd, ref) {

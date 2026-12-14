@@ -1,41 +1,6 @@
 // #912 token-scale canon measurement tool.
-//
-// Migrated out of the retired #909 prototype sandbox
-// (library/t-0909/scripts/measure-912.mjs) by #953, per the docs/spec/22
-// appendix rule: when the sandbox retires, this tool moves to the permanent
-// e2e tool face (probe-dump.mjs's level). The palette canon moved with it:
-// apps/web/e2e/palette-c.css is the frozen byte-identical copy of the #909
-// version-C palette (sha1 beb289f69aa1a8aeb8b66f1f3c097ed186e7d3e3, ==
-// c.css @ 7340d0ab == the main landing at 144698cb). The rest of the sandbox
-// (gen-palettes.mjs, A/B drafts, reports) stays reachable through main's
-// history at 144698cb; nothing else was carried.
-//
-// Parses the frozen palette canon (palette-c.css), the live shadcn slot file
-// (apps/web/src/styles/shadcn.css) and its non-color sibling
-// (apps/web/src/styles/tokens.css), resolves every custom property through
-// var() chains and color-mix(), then:
-//
-//   1. diffs the slot-name sets — on the sealed (post-#915/#952) tree the
-//      expected reading is `unchanged` across the board plus the two toggle
-//      slots `retired`; a flip/new/other-retired entry is drift to explain,
-//   2. measures a WCAG 2.1 luminance ratio for every slot's canonical role
-//      pair against the canon palette values.
-//
-// Contrast math is byte-identical to the #909 gen-palettes.mjs canon:
-// sRGB relative luminance + (Lhi+0.05)/(Llo+0.05). Translucent overlays are
-// composited over their real base before measuring. No value is estimated.
-//
 // Run: node apps/web/e2e/measure-912.mjs [--out <dir>]
 //        [--palette <file-in-this-dir>] [--variant <key>]
-//      Defaults: out = cwd, palette = palette-c.css, variant = c — the sealed
-//      #912 canon, default behavior unchanged. #988 (palette reselect) adds
-//      the parameterization: point the tool at a new frozen canon copy
-//      (palette-<x>.css, `:root[data-variant="<x>"]` selector shape) to
-//      measure the reselected palette at full scale before/while it lands.
-// Output: token-scale-912.json / token-scale-912-tables.md /
-// token-scale-912-fragment.md under <dir>.
-// Note: docs/spec/22 §1.5–1.8 froze the #912-era tables in place; post-seal
-// re-runs are evidence artifacts (docs/verify/<ticket>/), not re-splices.
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -60,7 +25,6 @@ const tokensCss = readFileSync(join(root, 'apps', 'web', 'src', 'styles', 'token
 /* CSS custom-property block parsing                                   */
 /* ------------------------------------------------------------------ */
 
-// Grab the `NAME { ... }` body whose selector matches `sel`.
 function block(css, sel) {
   const i = css.indexOf(sel);
   if (i < 0) throw new Error(`selector not found: ${sel}`);
@@ -76,7 +40,6 @@ function block(css, sel) {
   throw new Error(`unbalanced block: ${sel}`);
 }
 
-// Parse `--name: value;` declarations out of a block body, stripping comments.
 function decls(body) {
   const clean = body.replace(/\/\*[\s\S]*?\*\//g, '');
   const out = {};
@@ -164,7 +127,6 @@ function ratio(a, b) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-// Composite a possibly-translucent fg over an opaque base.
 function over(fg, base) {
   const a = fg.a;
   return { r: fg.r * a + base.r * (1 - a), g: fg.g * a + base.g * (1 - a), b: fg.b * a + base.b * (1 - a), a: 1 };
@@ -194,10 +156,7 @@ function css(c) {
 
 const THRESH = { text: 4.5, ui: 3, hairline: 1.5, info: 0 };
 
-// [slot, fgToken, bgToken, kind, note]
-// slot = the row this measurement is attached to in the mapping table.
 const PAIRS = [
-  // official semantic slots
   ['background', '--foreground', '--background', 'text', 'body text on page bg'],
   ['foreground', '--foreground', '--background', 'text', 'body text on page bg'],
   ['card', '--card-foreground', '--card', 'text', 'body text on card'],
@@ -217,7 +176,6 @@ const PAIRS = [
   ['border', '--border', '--background', 'info', 'soft hairline border on page bg (report-only)'],
   ['input', '--input', '--background', 'hairline', 'input edge (legible hairline) on page bg'],
   ['ring', '--ring', '--background', 'ui', 'focus ring neutral (UI) on page bg'],
-  // repo supplement — surfaces & text tiers
   ['column', '--foreground', '--column', 'text', 'board column body text'],
   ['col-bg', '--foreground', '--col-bg', 'text', 'column body text'],
   ['col-head-text', '--col-head-text', '--col-bg', 'text', 'column header text'],
@@ -233,25 +191,20 @@ const PAIRS = [
   ['text-dim', '--text-dim', '--background', 'ui', 'dim (decorative) on page bg'],
   ['border-default', '--border-default', '--background', 'info', 'soft default hairline on page bg (report-only)'],
   ['border-strong', '--border-strong', '--background', 'hairline', 'strong hairline on page bg'],
-  // brand / focus
   ['card-button', '--text-on-accent', '--card-button', 'text', 'brand solid-fill label'],
   ['text-on-accent', '--text-on-accent', '--card-button', 'text', 'on-brand label'],
   ['focus-ring', '--focus-ring', '--background', 'ui', 'focus ring (UI) on page bg'],
-  // column dots (graphical)
   ['col-dot-idle', '--col-dot-idle', '--background', 'ui', 'column dot idle (graphical)'],
   ['col-dot-confirm', '--col-dot-confirm', '--background', 'info', 'column dot confirm (decorative, label-carried)'],
   ['col-dot-building', '--col-dot-building', '--background', 'ui', 'column dot building (graphical)'],
   ['col-dot-done', '--col-dot-done', '--background', 'ui', 'column dot done (graphical)'],
-  // badges
   ['badge-attention', '--badge-attention-fg', '--badge-attention', 'text', 'attention pill digit'],
   ['badge-attention-fg', '--badge-attention-fg', '--badge-attention', 'text', 'attention pill digit'],
   ['badge-done', '--badge-done', '--background', 'ui', 'done badge (graphical) on page bg'],
   ['badge-idle', '--badge-idle', '--background', 'ui', 'idle badge (graphical) on page bg'],
-  // avatars
   ['project-avatar-bg', '--project-avatar-fg', '--project-avatar-bg', 'text', 'project initial avatar'],
   ['project-avatar-fg', '--project-avatar-fg', '--project-avatar-bg', 'text', 'project initial avatar'],
   ['agent-avatar-bg', '--foreground', '--agent-avatar-bg', 'text', 'agent avatar disc body text'],
-  // chip five-state family
   ['chip-idle-bg', '--chip-idle-fg', '--chip-idle-bg', 'text', 'chip idle'],
   ['chip-idle-fg', '--chip-idle-fg', '--chip-idle-bg', 'text', 'chip idle'],
   ['chip-plan-bg', '--chip-plan-fg', '--chip-plan-bg', 'text', 'chip plan (spot tint)'],
@@ -263,16 +216,13 @@ const PAIRS = [
   ['chip-failed-bg', '--chip-failed-fg', '--chip-failed-bg', 'text', 'chip failed'],
   ['chip-failed-fg', '--chip-failed-fg', '--chip-failed-bg', 'text', 'chip failed'],
   ['fail-fg', '--fail-fg', '--card', 'text', 'fail message text on card'],
-  // segmented control
   ['seg-active', '--foreground', '--seg-active', 'text', 'active segment label'],
   ['seg-hover', '--seg-hover', '--surface', 'info', 'segment hover tint on surface'],
   ['tab-chip-bg', '--foreground', '--tab-chip-bg', 'text', 'tab chip label'],
-  // stop / diff
   ['stop', '--stop', '--background', 'ui', 'stop button red (UI) on page bg'],
   ['diff-add-bg', '--diff-add-fg', '--diff-add-bg', 'text', 'diff add stat'],
   ['diff-add-fg', '--diff-add-fg', '--diff-add-bg', 'text', 'diff add stat'],
   ['diff-del-bg', '--destructive', '--diff-del-bg', 'text', 'diff del stat (destructive on tint)'],
-  // dialog / rows
   ['dialog-bg', '--foreground', '--dialog-bg', 'text', 'dialog body text'],
   ['dialog-box-bg', '--foreground', '--dialog-box-bg', 'text', 'dialog box body text'],
   ['dialog-row-bg', '--foreground', '--dialog-row-bg', 'text', 'dialog row body text'],
@@ -281,7 +231,6 @@ const PAIRS = [
   ['range-chip-border', '--range-chip-border', '--range-chip-bg', 'info', 'soft range chip hairline (report-only)'],
   // toggle-track pair dropped: slots retired by #952 (the flag this pair
   // carried — "drop, not carry" — executed; see RETIRED_SLOTS below)
-  // tiles
   ['tile-orange-bg', '--tile-orange-fg', '--tile-orange-bg', 'text', 'tile orange label'],
   ['tile-orange-fg', '--tile-orange-fg', '--tile-orange-bg', 'text', 'tile orange label'],
   ['tile-indigo-bg', '--tile-indigo-fg', '--tile-indigo-bg', 'text', 'tile indigo/spot label'],
@@ -289,23 +238,19 @@ const PAIRS = [
   ['tile-hero-bg', '--foreground', '--tile-hero-bg', 'text', 'tile hero body text'],
   ['pill-idle-bg', '--foreground', '--pill-idle-bg', 'text', 'idle pill label'],
   ['dash-border', '--dash-border', '--surface', 'info', 'soft dashed border on surface (report-only)'],
-  // overlay batch
   ['row-selected', '--foreground', '--row-selected', 'text', 'selected row body text'],
   ['row-icon-bg', '--foreground', '--row-icon-bg', 'text', 'result icon tile body text'],
   ['overlay-divider', '--overlay-divider', '--popover', 'info', 'soft popover divider (report-only)'],
   ['overlay-select-indigo', '--spot-text-on-tint', '--overlay-select-indigo', 'text', 'select block (spot) label'],
   ['pick-selected-bg', '--pick-selected-fg', '--pick-selected-bg', 'text', 'model picker selected row label'],
   ['pick-selected-fg', '--pick-selected-fg', '--pick-selected-bg', 'text', 'model picker selected row label'],
-  // chief
   ['chief-tab-bg', '--foreground', '--chief-tab-bg', 'text', 'chief strip body text'],
   ['chief-tab-active', '--foreground', '--chief-tab-active', 'text', 'chief active pill body text'],
   ['notify-icon-bg', '--card-button', '--notify-icon-bg', 'ui', 'bell glyph (spot) on disc (UI)'],
   ['menu-icon', '--menu-icon', '--popover', 'ui', 'menu row icon (UI) on popover'],
-  // track-A family
   // toggle-knob pair dropped: slots retired by #952 (see RETIRED_SLOTS)
   ['overlay-scrim', '--overlay-scrim', '--background', 'info', 'scrim composited on page bg'],
   ['text-on-veil', '--text-on-veil', '--overlay-scrim', 'text', 'white text on black veil'],
-  // P0 semantic slots
   ['spot-soft', '--spot-text-on-tint', '--spot-soft', 'text', 'selected-row text on spot tint'],
   ['accent-soft', '--accent-soft', '--surface', 'info', 'row hover tint composited on surface'],
   ['danger-soft', '--danger-soft', '--surface', 'info', 'danger row tint composited on surface'],
@@ -313,11 +258,9 @@ const PAIRS = [
   ['spot-disabled', '--spot-disabled-fg', '--spot-disabled', 'info', 'disabled label (not AA-gated)'],
   ['spot-disabled-fg', '--spot-disabled-fg', '--spot-disabled', 'info', 'disabled label (not AA-gated)'],
   ['primary-disabled', '--spot-disabled-fg', '--primary-disabled', 'info', 'disabled primary label (not AA-gated)'],
-  // drop-tint (drag & drop)
   ['drop-tint-border', '--drop-tint-border', '--column', 'ui', 'drop-target ring (UI) on column'],
   ['drop-tint-base', '--drop-tint-base', '--column', 'info', 'drop base tint on column'],
   ['drop-tint-hover', '--drop-tint-hover', '--column', 'info', 'drop hover tint on column'],
-  // alias slots (measure against the aliased primary's role)
   ['surface-inset', '--foreground', '--surface-inset', 'text', 'alias of background — body text'],
   ['card-bg', '--card-foreground', '--card-bg', 'text', 'alias of card — body text'],
   ['popover-bg', '--popover-foreground', '--popover-bg', 'text', 'alias of popover — body text'],
@@ -343,7 +286,6 @@ function measure(mode) {
       rows.push({ slot, kind, note, fg: fgName, bg: bgName, error: 'unresolved' });
       continue;
     }
-    // Composite translucent layers onto their base before measuring.
     let composited = false;
     if (bg.a < 0.999) {
       // bg itself translucent (scrim/tint) — lay over page background.
@@ -374,7 +316,6 @@ function measure(mode) {
   return rows;
 }
 
-// Resolve the full new (version-C) value of every slot for the value columns.
 function values(mode) {
   const scope = mode === 'dark' ? cDark : cLight;
   const out = {};

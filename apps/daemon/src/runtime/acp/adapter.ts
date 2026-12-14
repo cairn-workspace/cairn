@@ -18,6 +18,9 @@ import {
   type AcpPermissionPolicy,
   type AcpStreamRecordPart,
   acpPermissionRequestView,
+  isLooseRecord,
+  type LooseRecord,
+  looseAt,
   mapAcpAbortRequested,
   mapAcpAgentExited,
   mapAcpAgentNotification,
@@ -28,6 +31,7 @@ import {
   mapAcpTurnEnded,
   mapAcpUnsupportedClientMethod,
   selectAcpPermissionOption,
+  stringAt,
 } from './translate.js';
 
 /**
@@ -158,24 +162,6 @@ export class AcpAgentUnknownError extends Error {
     );
     this.name = 'AcpAgentUnknownError';
   }
-}
-
-interface LooseRecord {
-  readonly [key: string]: unknown;
-}
-
-function isLooseRecord(value: unknown): value is LooseRecord {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function stringAt(value: LooseRecord | undefined, key: string): string | undefined {
-  const raw = value?.[key];
-  return typeof raw === 'string' ? raw : undefined;
-}
-
-function looseAt(value: LooseRecord | undefined, key: string): LooseRecord | undefined {
-  const raw = value?.[key];
-  return isLooseRecord(raw) ? raw : undefined;
 }
 
 function messageOf(error: unknown): string {

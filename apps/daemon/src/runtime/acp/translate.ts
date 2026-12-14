@@ -34,20 +34,20 @@ export interface AcpPermissionChoice {
   readonly kind: string;
 }
 
-interface LooseRecord {
+export interface LooseRecord {
   readonly [key: string]: unknown;
 }
 
-function isLooseRecord(value: unknown): value is LooseRecord {
+export function isLooseRecord(value: unknown): value is LooseRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function stringAt(value: LooseRecord | undefined, key: string): string | undefined {
+export function stringAt(value: LooseRecord | undefined, key: string): string | undefined {
   const raw = value?.[key];
   return typeof raw === 'string' ? raw : undefined;
 }
 
-function looseAt(value: LooseRecord | undefined, key: string): LooseRecord | undefined {
+export function looseAt(value: LooseRecord | undefined, key: string): LooseRecord | undefined {
   const raw = value?.[key];
   return isLooseRecord(raw) ? raw : undefined;
 }

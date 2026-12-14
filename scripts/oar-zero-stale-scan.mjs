@@ -1,35 +1,8 @@
 #!/usr/bin/env node
 // Reports stale references to retired machine execution endpoints and the
-// dropped legacy step tables described in
-// docs/oar-vnext.md (retired step tables and machine endpoints).
-//
-// Scanned areas:
-//   apps/server/src, apps/server/test, integration, eval,
-//   apps/daemon/src, apps/web/src, packages/oar-runtime/src
-// Historical `apps/server/drizzle/` migrations are excluded.
-//
 // Usage: node scripts/oar-zero-stale-scan.mjs [--root <dir>] [--json] [--strict]
-//
-// `--strict` exits non-zero when a guaranteed zero-hit area still carries
-// stale references: retired endpoints under apps/server/src, apps/server/test,
-// apps/daemon/src or apps/web/src, legacy step symbols under apps/server/src
-// and apps/web/src, retired step-table imports and queries (snake_case and
-// camelCase) under apps/server/src, step-table imports under apps/server/test
-// and apps/daemon/src, retired endpoints, step-table imports or legacy step
-// queries under integration, every detector under eval (retired endpoints,
-// legacy step symbols, step-table imports, queries and definitions), and
-// retired runtime dependencies under packages/oar-runtime/src.
-// apps/server/test step queries are still being burned down, so only its
-// retired endpoints and step-table imports are gated there for now.
-// `--strict` also fails on path-integrity violations: missing backticked repo
-// paths in AGENTS.md files, missing exact merge-gate entries, empty affirmative
-// merge-gate globs, or stale endpoint/docs references under scripts/.
-//
 // The bare `step` definition in apps/server/src/db/schema-generation.ts is an
 // intentional historical-schema artifact kept only for drizzle-kit generation
-// (see docs/oar-vnext.md). It is not a legacy
-// symbol (bare `step` is excluded below) and step-table definitions are not a
-// guaranteed check for apps/server/src, so it stays out of the strict gate.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
