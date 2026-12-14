@@ -19,7 +19,58 @@ import {
 } from '../resources/create-machine-dialog.js';
 import { MACHINES_HREF } from '../resources/hrefs.js';
 
-type Phase = 'idle' | 'pending' | 'authorizing' | 'authorized' | 'expired';
+export type AuthorizePhase =
+  | 'idle'
+  | 'pending'
+  | 'authorizing'
+  | 'authorized'
+  | 'rejected'
+  | 'expired';
+
+export function phaseFromPoll(res: MachineEnrollPollResponse): {
+  phase: AuthorizePhase;
+  polled?: boolean;
+  name?: string;
+  code?: string;
+} {
+  switch (res.status) {
+    case 'pending':
+      return {
+        phase: 'pending',
+        polled: true,
+        ...(res.name ? { name: res.name } : {}),
+        ...(res.code ? { code: res.code } : {}),
+      };
+    case 'authorized':
+      return {
+        phase: 'authorized',
+        ...(res.name ? { name: res.name } : {}),
+      };
+    case 'rejected':
+      return { phase: 'rejected' };
+    case 'expired':
+      return { phase: 'expired' };
+  }
+}
+
+export async function resolveConfirmConflict(
+  enrollId: string,
+  err: unknown,
+  poll: (enrollId: string) => Promise<MachineEnrollPollResponse>,
+): Promise<{ phase: AuthorizePhase; name?: string }> {
+  const fallbackPhase: AuthorizePhase =
+    err instanceof Error && /rejected/i.test(err.message) ? 'rejected' : 'authorized';
+  try {
+    const latest = await poll(enrollId);
+    const next = phaseFromPoll(latest);
+    if (next.phase !== 'pending') {
+      return { phase: next.phase, ...(next.name !== undefined ? { name: next.name } : {}) };
+    }
+    return { phase: fallbackPhase };
+  } catch {
+    return { phase: fallbackPhase };
+  }
+}
 
 const POLL_INTERVAL_MS = 2_000;
 
@@ -31,7 +82,7 @@ export function MachineAuthorizePage() {
   const { search } = useLocation();
   const [searchParams] = useSearchParams();
   const enrollId = searchParams.get('enroll');
-  const [phase, setPhase] = useState<Phase>(enrollId !== null ? 'pending' : 'idle');
+  const [phase, setPhase] = useState<AuthorizePhase>(enrollId !== null ? 'pending' : 'idle');
   const [failed, setFailed] = useState<string | null>(null);
   const [name, setName] = useState<string | null>(null);
   const [code, setCode] = useState<string | null>(null);
@@ -55,15 +106,11 @@ export function MachineAuthorizePage() {
         });
         if (stopped.current) return;
         setPollFailed(false);
-        if (res.status === 'pending') {
-          setPolled(true);
-          if (res.name) setName(res.name);
-          if (res.code) setCode(res.code);
-        }
-        if (res.status === 'authorized') {
-          if (res.name) setName(res.name);
-          setPhase('authorized');
-        } else if (res.status === 'expired') setPhase('expired');
+        const next = phaseFromPoll(res);
+        if (next.polled) setPolled(true);
+        if (next.name) setName(next.name);
+        if (next.code) setCode(next.code);
+        if (next.phase !== 'pending') setPhase(next.phase);
       } catch {
         if (!stopped.current) setPollFailed(true);
       }
@@ -82,8 +129,14 @@ export function MachineAuthorizePage() {
       setPhase('authorized');
     } catch (err) {
       const status = err instanceof ApiError ? err.status : null;
-      if (status === 409) setPhase('authorized');
-      else if (status === 404) setPhase('expired');
+      if (status === 409) {
+        const resolved = await resolveConfirmConflict(enrollId, err, (id) =>
+          api.post<MachineEnrollPollResponse>('/api/machine/enroll/poll', { enrollId: id }),
+        );
+        if (stopped.current) return;
+        if (resolved.name) setName(resolved.name);
+        setPhase(resolved.phase);
+      } else if (status === 404) setPhase('expired');
       else {
         setPhase('pending');
         setFailed(err instanceof Error ? err.message : String(err));
@@ -182,6 +235,13 @@ export function MachineAuthorizePage() {
                     name,
                   })
                 : t('授权完成，执行机已注册。终端会自动连接，可以关闭这一页。')}
+            </p>
+          )}
+          {phase === 'rejected' && (
+            <p className={`${DESC_CLASS} [&_code]:whitespace-nowrap`}>
+              {withCodeSpans(
+                t('授权请求已被拒绝。如需接入，请在执行机上重新运行 `cairn start` 获取新链接。'),
+              )}
             </p>
           )}
           {phase === 'expired' && (

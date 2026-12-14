@@ -1202,6 +1202,8 @@ export const EN: Record<string, string> = {
     'That computer reports this name itself. Confirm only if its terminal shows the same name.',
   '授权链接已过期。在执行机上重新运行 `cairn start` 获取新链接。':
     'This authorization link has expired. Run `cairn start` on the Runner again for a new one.',
+  '授权请求已被拒绝。如需接入，请在执行机上重新运行 `cairn start` 获取新链接。':
+    'This authorization request was rejected. Run `cairn start` on the Runner again for a new link.',
   '浏览器授权注册 →': 'Browser authorization →',
 
   没有可引用的对象: 'Nothing to mention',
