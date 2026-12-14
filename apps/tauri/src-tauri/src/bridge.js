@@ -502,11 +502,18 @@
       void 0;
     }
   };
-  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.addEventListener === 'function' &&
+    typeof document !== 'undefined' &&
+    typeof document.querySelectorAll === 'function'
+  ) {
     window.addEventListener('input', reportUiBusyState, true);
     window.addEventListener('change', reportUiBusyState, true);
     window.addEventListener('focusin', reportUiBusyState, true);
-    setInterval(reportUiBusyState, 15_000);
+    if (typeof setInterval === 'function') {
+      setInterval(reportUiBusyState, 15_000);
+    }
   }
 
   if (currentHttpOrigin() !== null) {
