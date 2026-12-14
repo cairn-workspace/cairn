@@ -93,6 +93,7 @@ export interface CoordinatorTurnInput {
   readonly model?: string;
   readonly credentialFingerprint?: string;
   readonly cwd?: string;
+  readonly suppressTextStream?: boolean;
 }
 
 export interface CoordinatorTurnResult {
@@ -751,14 +752,16 @@ export class OarCoordinatorSupervisor {
             if (assistantText.trim() !== '') {
               fallbackAssistantText = assistantText;
             }
-            this.deps.convHub?.publishTextDelta(managed.threadId, event.text);
+            if (!input.suppressTextStream) {
+              this.deps.convHub?.publishTextDelta(managed.threadId, event.text);
+            }
           } else if (event.kind === 'tool_call_started' || event.kind === 'tool_call_ended') {
             if (assistantText.trim() !== '') {
               fallbackAssistantText = assistantText;
             }
             sawToolCall = true;
           } else if (event.kind === 'reasoning') {
-            if (event.content.kind === 'text') {
+            if (!input.suppressTextStream && event.content.kind === 'text') {
               this.deps.convHub?.publishThinkingDelta(managed.threadId, event.content.text);
             }
           } else if (event.kind === 'usage') {

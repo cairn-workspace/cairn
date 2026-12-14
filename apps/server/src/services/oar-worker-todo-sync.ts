@@ -391,6 +391,17 @@ const LIVE_OR_RESUMED_STATUSES = new Set([
   'needs_attention',
 ]);
 
+const syncTodoInFlightByDb = new WeakMap<object, Map<string, Promise<TodoRecord | null>>>();
+
+function getSyncTodoInFlightMap(db: object): Map<string, Promise<TodoRecord | null>> {
+  let map = syncTodoInFlightByDb.get(db);
+  if (!map) {
+    map = new Map<string, Promise<TodoRecord | null>>();
+    syncTodoInFlightByDb.set(db, map);
+  }
+  return map;
+}
+
 export async function syncOarWorkerTodoStatus(
   deps: OarWorkerTodoSyncDeps,
   sessionRow: {
@@ -404,6 +415,34 @@ export async function syncOarWorkerTodoStatus(
   options: { fromStatus?: string } = {},
 ): Promise<TodoRecord | null> {
   if (sessionRow.kind !== 'worker') return null;
+  const inflightMap = getSyncTodoInFlightMap(deps.db);
+  const inflightKey = `${sessionRow.id}:${status}`;
+  const prior = inflightMap.get(inflightKey);
+  const run = (prior ?? Promise.resolve(null)).then(() =>
+    syncOarWorkerTodoStatusInner(deps, sessionRow, status, options),
+  );
+  inflightMap.set(inflightKey, run);
+  try {
+    return await run;
+  } finally {
+    if (inflightMap.get(inflightKey) === run) {
+      inflightMap.delete(inflightKey);
+    }
+  }
+}
+
+async function syncOarWorkerTodoStatusInner(
+  deps: OarWorkerTodoSyncDeps,
+  sessionRow: {
+    id: string;
+    teamId: string;
+    kind: 'coordinator' | 'worker';
+    runEpoch?: number;
+    parentChiefThreadId?: string | null;
+  },
+  status: OarWorkerTerminalStatus,
+  options: { fromStatus?: string } = {},
+): Promise<TodoRecord | null> {
   const row = linkedTodo(deps.db, sessionRow.id);
   if (row === undefined || row.teamId !== sessionRow.teamId) return null;
   const record = getTodo(deps, row.id);
@@ -435,6 +474,7 @@ export async function syncOarWorkerTodoStatus(
   if (
     record.archivedAt !== null ||
     record.phase === 'closed' ||
+    (status === 'failed' && record.phase === 'failed') ||
     (!resumedFromLive && (record.phase === status || isEndedPhase(record.phase)))
   ) {
     return record;
@@ -446,6 +486,16 @@ export async function syncOarWorkerTodoStatus(
     .get();
   const targetEpoch = sessionRow.runEpoch ?? dbSession?.runEpoch;
   const records = await workerRecords(deps, sessionRow.id);
+  const latestRecord = getTodo(deps, record.id);
+  if (
+    latestRecord === null ||
+    latestRecord.archivedAt !== null ||
+    latestRecord.phase === 'closed' ||
+    (status === 'failed' && latestRecord.phase === 'failed') ||
+    (!resumedFromLive && (latestRecord.phase === status || isEndedPhase(latestRecord.phase)))
+  ) {
+    return latestRecord;
+  }
   const gitReceipt = latestGitReceipt(records);
   const settledShip = dbSession?.ship ?? gitReceipt?.ship ?? null;
   const ownerFollowup = ownerFollowupTextOf(records, targetEpoch);

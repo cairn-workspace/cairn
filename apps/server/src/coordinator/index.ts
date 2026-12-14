@@ -15,6 +15,7 @@ import {
 } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { settleCoordinatorTurn } from '../services/agent-turn-kernel.js';
+import { eventReplyUnseen } from '../services/chief/steps.js';
 import { parseChiefTrigger } from '../services/chief-store.js';
 import { STEER_HOLDS } from '../services/chief-turns.js';
 import {
@@ -24,7 +25,11 @@ import {
   releasePendingInitialInputs,
   steerQueuedCoordinatorTurns,
 } from '../services/coordinator-inputs.js';
-import { claimPendingChiefStep, serverTurnModel } from '../services/coordinator-steps.js';
+import {
+  claimPendingChiefStep,
+  scheduleRowOfStep,
+  serverTurnModel,
+} from '../services/coordinator-steps.js';
 import {
   COORDINATOR_WORKSPACE_GC_INTERVAL_MS,
   ensureCoordinatorWorkspace,
@@ -59,6 +64,7 @@ import { generateAndStoreSuggestedReplies } from '../services/oar-suggested-repl
 import { coordinatorPiProviderIds } from '../services/oar-worker-dispatch.js';
 import { stepScopeProjectId } from '../services/picked-project.js';
 import { ProviderCredentialStateMachine } from '../services/provider-state-machine.js';
+import { turnProvenance } from '../services/turn-provenance.js';
 import { coordinatorProviders, scrubProviderError } from './credentials.js';
 
 const TICK_MS = 5_000;
@@ -176,6 +182,14 @@ function turnKindForStep(row: StepRow): CoordinatorTurnKind {
   if (trigger === 'user') return 'user';
   if (trigger === 'settle' || trigger === 'failed') return 'worker_completion';
   return 'automation_wake';
+}
+
+function isUnseenWakeTurn(db: MachineDeps['db'], row: StepRow): boolean {
+  return (
+    eventReplyUnseen(db, row) &&
+    !turnProvenance(row.prompt)?.startsWith('schedule:') &&
+    scheduleRowOfStep(db, row) === undefined
+  );
 }
 
 export function startCoordinator(options: CoordinatorOptions): Coordinator {
@@ -329,6 +343,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       if (closing) return;
 
       const kind = turnKindForStep(row);
+      const unseenWakeBeforeRun = isUnseenWakeTurn(db, row);
       const result = await supervisor.runTurn({
         teamId,
         threadId: row.buildId,
@@ -336,6 +351,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         prompt: row.prompt ?? '',
         messageId: row.id,
         projectId: threadProject(row.buildId),
+        ...(unseenWakeBeforeRun ? { suppressTextStream: true } : {}),
         ...(providers !== null
           ? {
               provider: providers.router.provider,
@@ -350,10 +366,17 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         text: result.assistantText,
         isDirectUserTurn: kind === 'user',
       });
+      let unseenWakeAfterRun = unseenWakeBeforeRun;
 
       withFencedTransaction(machine, (txDeps) => {
         consumeCoordinatorInput(txDeps.db, row.id);
-        if (!noop.suppress && result.status === 'completed' && result.assistantText.trim() !== '') {
+        unseenWakeAfterRun = isUnseenWakeTurn(txDeps.db, row);
+        if (
+          !noop.suppress &&
+          !unseenWakeAfterRun &&
+          result.status === 'completed' &&
+          result.assistantText.trim() !== ''
+        ) {
           const fileSource = resolveCoordinatorReplyFileSource(
             txDeps.db,
             store,
@@ -412,7 +435,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
               stepId: row.id,
               kind,
               status: result.status,
-              suppressNoop: noop.suppress,
+              suppressNoop: noop.suppress || unseenWakeAfterRun,
               userPrompt: row.prompt ?? '',
               assistantText: result.assistantText,
               ...(summaryModel !== undefined ? { model: summaryModel } : {}),

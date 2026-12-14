@@ -287,7 +287,10 @@ export function enqueueCoalescedWorkerWake(
       const existingOrigin: ChatOrigin | null = existingOriginRow ?? null;
       if (!sameChatOrigin(existingOrigin, incomingOrigin)) continue;
 
-      const mergedBlocks = [...parsed.blocks, newBlock];
+      const mergedBlocks = [
+        ...parsed.blocks.filter((b) => b.provenance !== newBlock.provenance),
+        newBlock,
+      ];
       const mergedContent = formatWakePrompt(parsed.directNote, mergedBlocks);
       const updated = tx
         .update(coordinatorInput)

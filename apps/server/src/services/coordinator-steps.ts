@@ -171,7 +171,10 @@ export function claimPendingChiefStep(
   return claimed;
 }
 
-function scheduleRowOfStep(db: Db, stepRow: StepRow): typeof schedule.$inferSelect | undefined {
+export function scheduleRowOfStep(
+  db: Db,
+  stepRow: StepRow,
+): typeof schedule.$inferSelect | undefined {
   return db.select().from(schedule).where(eq(schedule.lastRunStepId, stepRow.id)).get();
 }
 

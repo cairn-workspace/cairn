@@ -138,7 +138,7 @@ function reconcileRow(
     try {
       deps.db.transaction((tx) => {
         if (!claimCheckpoint(deps.db, row, owner, workKey)) return tx.rollback();
-        const adopted = checkpointMatch ? adoptWakeStepId(deps.db, row, ownership.reason) : null;
+        const adopted = adoptWakeStepId(deps.db, row, ownership.reason);
         const stepId =
           options?.adoptedWakeStepId ??
           adopted ??
