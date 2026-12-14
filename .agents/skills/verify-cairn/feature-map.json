@@ -977,6 +977,7 @@
           "apps/server/test/oar-coordinator-mail-turn-tools.test.ts",
           "apps/server/test/oar-coordinator-mcp-s250-dispatch.test.ts",
           "apps/server/test/oar-coordinator-mcp-skills.test.ts",
+          "apps/server/test/oar-coordinator-mcp.test.ts",
           "apps/server/test/oar-coordinator-memory-write-stale.test.ts",
           "apps/server/test/oar-coordinator-runtime-s250.test.ts",
           "apps/server/test/oar-coordinator-runtime-trust.test.ts",
