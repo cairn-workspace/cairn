@@ -419,4 +419,72 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       fs.rmSync(rootDir, { recursive: true, force: true });
     }
   });
+
+  it('resolves default scripts/e2e-affected.mjs, scripts/ops/heavy.sh, and local worktree without hardcoded integrate checkout', () => {
+    const repoRoot = path.resolve(OPS_DIR, '..', '..');
+    assert.equal(fs.existsSync(path.join(repoRoot, 'scripts', 'e2e-affected.mjs')), true);
+    assert.equal(fs.existsSync(path.join(repoRoot, 'scripts', 'ops', 'heavy.sh')), true);
+
+    const rootDir = makeTempDir('cairn-ship-default-paths-');
+    try {
+      const { bareDir } = createBareOriginWithMain(rootDir);
+      const cloneDir = path.join(rootDir, 'clone');
+      git(rootDir, ['clone', bareDir, cloneDir]);
+      initGitIdentity(cloneDir);
+      git(cloneDir, ['checkout', '-b', 'cairn/task-default-paths']);
+
+      const logFile = path.join(rootDir, 'default-invocations.jsonl');
+      const opsDir = path.join(cloneDir, 'scripts', 'ops');
+      fs.mkdirSync(opsDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(opsDir, 'heavy.sh'),
+        [
+          '#!/usr/bin/env bash',
+          'set -euo pipefail',
+          `printf '{"step":"heavy","script":"scripts/ops/heavy.sh"}\\n' >> ${JSON.stringify(logFile)}`,
+          'exec "$@"',
+          '',
+        ].join('\n'),
+        { mode: 0o755 },
+      );
+      fs.writeFileSync(
+        path.join(cloneDir, 'scripts', 'e2e-affected.mjs'),
+        [
+          "import fs from 'node:fs';",
+          `fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ step: 'e2e', script: 'scripts/e2e-affected.mjs' }) + '\\n', 'utf8');`,
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+      git(cloneDir, ['add', 'scripts/ops/heavy.sh', 'scripts/e2e-affected.mjs']);
+      git(cloneDir, ['commit', '-m', 'chore: add repo-layout scripts']);
+
+      const xdgState = path.join(rootDir, 'xdg-state');
+      const cleanEnv = { ...process.env };
+      delete cleanEnv.CAIRN_HEAVY_SCRIPT;
+      delete cleanEnv.CAIRN_E2E_SCRIPT;
+      delete cleanEnv.CAIRN_INTEGRATE_WORKTREE;
+      delete cleanEnv.CAIRN_EVIDENCE_DIR;
+      cleanEnv.CAIRN_INTEGRATE_LOCAL_ONLY = '1';
+      cleanEnv.CAIRN_SKIP_S175_GATES = '1';
+      cleanEnv.XDG_STATE_HOME = xdgState;
+
+      const res = spawnSync(process.execPath, [SHIP_SCRIPT, '--dry-run', '--worktree', cloneDir], {
+        cwd: cloneDir,
+        env: cleanEnv,
+        encoding: 'utf8',
+      });
+
+      assert.equal(res.status, 0, res.stderr || res.stdout);
+      const out = JSON.parse(res.stdout.trim());
+      assert.equal(out.dryRun, true);
+      const steps = readInvocations(logFile);
+      assert.deepEqual(steps, [
+        { step: 'heavy', script: 'scripts/ops/heavy.sh' },
+        { step: 'e2e', script: 'scripts/e2e-affected.mjs' },
+      ]);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
 });

@@ -8,8 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const OPS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_BASE = process.env.CAIRN_SHIP_BASE_BRANCH ?? 'main';
-const DEFAULT_INT_WT =
-  process.env.CAIRN_INTEGRATE_WORKTREE ?? '/home/xmon/Code/AgentProjects/cairn';
+const EXPLICIT_INT_WT = process.env.CAIRN_INTEGRATE_WORKTREE ?? '';
 const DEFAULT_GITHUB_REPO = process.env.CAIRN_GITHUB_REPO ?? 'xiechimon/cairn';
 
 function parseArgs(argv) {
@@ -131,18 +130,59 @@ function findPreexistingGateFiles(evidenceDir) {
   return found;
 }
 
-function runChangedAreaE2e({ worktreeDir, baseSha, slice, evidenceDir }) {
+function findSharedNodeModules(worktreeDir) {
+  const candidates = [];
+  const commonDirRes = runGit(worktreeDir, ['rev-parse', '--git-common-dir'], {
+    allowFail: true,
+  });
+  if (commonDirRes.ok && commonDirRes.out) {
+    const commonDir = path.resolve(worktreeDir, commonDirRes.out);
+    candidates.push(path.join(path.dirname(commonDir), 'node_modules'));
+  }
+  candidates.push(path.resolve(OPS_DIR, '..', '..', 'node_modules'));
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return '';
+}
+
+function withWorktreeNodeModules(worktreeDir, fn) {
+  const target = path.join(worktreeDir, 'node_modules');
+  if (fs.existsSync(target)) {
+    return fn();
+  }
+  const source = findSharedNodeModules(worktreeDir);
+  if (!source) {
+    return fn();
+  }
+  let created = false;
+  try {
+    fs.symlinkSync(source, target, 'dir');
+    created = true;
+  } catch {
+    created = false;
+  }
+  try {
+    return fn();
+  } finally {
+    if (created) {
+      try {
+        fs.unlinkSync(target);
+      } catch {}
+    }
+  }
+}
+
+function runChangedAreaE2e({ worktreeDir, baseSha, slice, evidenceDir, dryRun = false }) {
   const heavyScript = resolveScriptPath('CAIRN_HEAVY_SCRIPT', [
     path.join(worktreeDir, 'scripts', 'ops', 'heavy.sh'),
-    path.join(worktreeDir, 'scripts', 'heavy.sh'),
     path.join(OPS_DIR, 'heavy.sh'),
-    path.join(OPS_DIR, '..', 'heavy.sh'),
   ]);
   const e2eScript = resolveScriptPath('CAIRN_E2E_SCRIPT', [
     path.join(worktreeDir, 'scripts', 'e2e-affected.mjs'),
-    path.join(worktreeDir, 'scripts', 'ops', 'e2e-affected.mjs'),
     path.join(OPS_DIR, '..', 'e2e-affected.mjs'),
-    path.join(OPS_DIR, 'e2e-affected.mjs'),
   ]);
 
   const env = {
@@ -151,23 +191,24 @@ function runChangedAreaE2e({ worktreeDir, baseSha, slice, evidenceDir }) {
     CAIRN_SLICE: slice,
     CAIRN_EVIDENCE_DIR: evidenceDir,
   };
+  const e2eArgs = dryRun ? [e2eScript, '--dry-run'] : [e2eScript];
 
-  let result;
-  if (fs.existsSync(heavyScript)) {
-    result = spawnSync('bash', [heavyScript, process.execPath, e2eScript], {
+  const result = withWorktreeNodeModules(worktreeDir, () => {
+    if (fs.existsSync(heavyScript)) {
+      return spawnSync('bash', [heavyScript, process.execPath, ...e2eArgs], {
+        cwd: worktreeDir,
+        env,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    }
+    return spawnSync(process.execPath, e2eArgs, {
       cwd: worktreeDir,
       env,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-  } else {
-    result = spawnSync(process.execPath, [e2eScript], {
-      cwd: worktreeDir,
-      env,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-  }
+  });
 
   return {
     ok: result.status === 0,
@@ -296,6 +337,7 @@ function runInternalGateChecks({
   ancestorRef,
   headSha,
   evidenceDir,
+  dryRun = false,
 }) {
   const baseRes = runGit(branchWorktree, ['merge-base', ancestorRef, headSha], { allowFail: true });
   const baseSha = baseRes.ok && baseRes.out ? baseRes.out : ancestorRef;
@@ -306,6 +348,7 @@ function runInternalGateChecks({
     baseSha,
     slice,
     evidenceDir,
+    dryRun,
   });
 
   if (!e2eResult.ok) {
@@ -593,7 +636,7 @@ function main() {
     fail('Missing required --slice <name> argument');
   }
 
-  const branchWorktree = args.worktree || process.cwd() || DEFAULT_INT_WT;
+  const branchWorktree = args.worktree || process.cwd();
   const baseRef = args.base || DEFAULT_BASE;
   const isMainBase = baseRef === 'main' || baseRef === 'origin/main';
   const localOnly = process.env.CAIRN_INTEGRATE_LOCAL_ONLY === '1';
@@ -655,6 +698,7 @@ function main() {
         ancestorRef: initialAncestorRef,
         headSha: head.out,
         evidenceDir,
+        dryRun: args.dryRun,
       });
 
   const testedSha = head.out;
@@ -733,7 +777,7 @@ function main() {
 
   landLocalFastForward({
     branchWorktree,
-    intWt: DEFAULT_INT_WT,
+    intWt: EXPLICIT_INT_WT || branchWorktree,
     baseRef,
     branch: branchRes.out,
     headSha: head.out,

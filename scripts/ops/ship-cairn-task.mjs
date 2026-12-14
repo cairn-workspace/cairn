@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const OPS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const BASE_BRANCH = process.env.CAIRN_SHIP_BASE_BRANCH ?? 'main';
-const INT_WT = process.env.CAIRN_INTEGRATE_WORKTREE ?? '/home/xmon/Code/AgentProjects/cairn';
+const EXPLICIT_INT_WT = process.env.CAIRN_INTEGRATE_WORKTREE ?? '';
 const MAX_ATTEMPTS = Number.parseInt(process.env.CAIRN_SHIP_MAX_ATTEMPTS ?? '2', 10) || 2;
 
 function parseArgs(argv) {
@@ -116,16 +116,43 @@ function resolveBaseRef(worktreeDir, baseBranch, localOnly) {
         return `origin/${shortBase}`;
       }
     }
-  } else if (fs.existsSync(INT_WT)) {
+  } else if (EXPLICIT_INT_WT && fs.existsSync(EXPLICIT_INT_WT)) {
     const wtCommon = resolveGitCommonDir(worktreeDir);
-    const intCommon = resolveGitCommonDir(INT_WT);
+    const intCommon = resolveGitCommonDir(EXPLICIT_INT_WT);
     if (wtCommon && intCommon && wtCommon !== intCommon) {
-      const fetched = runGit(worktreeDir, ['fetch', '--no-tags', INT_WT, shortBase], {
+      const fetched = runGit(worktreeDir, ['fetch', '--no-tags', EXPLICIT_INT_WT, shortBase], {
         allowFail: true,
       });
       if (fetched.ok) {
         return 'FETCH_HEAD';
       }
+    }
+  }
+
+  const remoteRef = `origin/${shortBase}`;
+  if (refExists(worktreeDir, `refs/remotes/${remoteRef}`)) {
+    if (!refExists(worktreeDir, baseBranch)) {
+      return remoteRef;
+    }
+    const localIsAncestor = runGit(
+      worktreeDir,
+      ['merge-base', '--is-ancestor', baseBranch, 'HEAD'],
+      {
+        allowFail: true,
+      },
+    ).ok;
+    const remoteIsAncestor = runGit(
+      worktreeDir,
+      ['merge-base', '--is-ancestor', remoteRef, 'HEAD'],
+      { allowFail: true },
+    ).ok;
+    const remoteAheadOfLocal = runGit(
+      worktreeDir,
+      ['merge-base', '--is-ancestor', baseBranch, remoteRef],
+      { allowFail: true },
+    ).ok;
+    if ((remoteIsAncestor && !localIsAncestor) || remoteAheadOfLocal) {
+      return remoteRef;
     }
   }
 
@@ -148,16 +175,36 @@ function ensureRebasedOntoBase(worktreeDir, baseRef) {
   return true;
 }
 
-function buildIntegrateEnv(evidenceDir) {
+function resolveScriptPath(envVar, worktreeRelative, opsFallback) {
+  if (process.env[envVar]) {
+    return process.env[envVar];
+  }
+  if (fs.existsSync(worktreeRelative)) {
+    return worktreeRelative;
+  }
+  return opsFallback;
+}
+
+function buildIntegrateEnv(evidenceDir, worktreeDir) {
+  const heavyScript = resolveScriptPath(
+    'CAIRN_HEAVY_SCRIPT',
+    path.join(worktreeDir, 'scripts', 'ops', 'heavy.sh'),
+    path.join(OPS_DIR, 'heavy.sh'),
+  );
+  const e2eScript = resolveScriptPath(
+    'CAIRN_E2E_SCRIPT',
+    path.join(worktreeDir, 'scripts', 'e2e-affected.mjs'),
+    path.join(OPS_DIR, '..', 'e2e-affected.mjs'),
+  );
   const env = {
     ...process.env,
-    CAIRN_INTEGRATE_WORKTREE: INT_WT,
+    CAIRN_INTEGRATE_WORKTREE: EXPLICIT_INT_WT || worktreeDir,
     CAIRN_EVIDENCE_DIR: evidenceDir,
+    CAIRN_HEAVY_SCRIPT: heavyScript,
+    CAIRN_E2E_SCRIPT: e2eScript,
   };
 
   for (const key of [
-    'CAIRN_HEAVY_SCRIPT',
-    'CAIRN_E2E_SCRIPT',
     'CAIRN_S175_GATES_SCRIPT',
     'CAIRN_GITHUB_CI_EVIDENCE_SCRIPT',
     'CAIRN_PREFLIGHT_SCRIPT',
@@ -203,6 +250,8 @@ function main() {
     const effectiveBaseRef = resolveBaseRef(worktreeDir, baseBranch, localOnly);
     ensureRebasedOntoBase(worktreeDir, effectiveBaseRef);
 
+    const integrateBase =
+      localOnly && effectiveBaseRef !== 'FETCH_HEAD' ? effectiveBaseRef : baseBranch;
     const integrateArgs = [
       integrateScript,
       args.githubCi ? '--github-ci' : '--run-checks',
@@ -211,7 +260,7 @@ function main() {
       '--branch',
       branch,
       '--base',
-      baseBranch,
+      integrateBase,
       '--worktree',
       worktreeDir,
     ];
@@ -227,7 +276,7 @@ function main() {
 
     const integrateRes = spawnSync(process.execPath, integrateArgs, {
       cwd: worktreeDir,
-      env: buildIntegrateEnv(evidenceDir),
+      env: buildIntegrateEnv(evidenceDir, worktreeDir),
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     });
