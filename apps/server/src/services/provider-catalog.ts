@@ -221,6 +221,31 @@ export function stepModelContextWindow(
   return model === undefined ? undefined : stepModelFields(config, model).resolved.contextWindow;
 }
 
+export function resolvePiModelDefinition(
+  config: StepModelSource & { compat?: Record<string, unknown> },
+  model: ProviderModel,
+): Record<string, unknown> {
+  const subscription = isCodexSubscription(config);
+  const { entry, resolved } = stepModelFields(config, model);
+  const compat = {
+    ...(entry?.compat as Record<string, unknown> | undefined),
+    ...(config.compat ?? {}),
+  };
+  return {
+    id: model.id,
+    name: model.name ?? model.id,
+    input: resolveModelInput(model),
+    reasoning: subscription || entry?.reasoning === true,
+    ...(entry?.thinkingLevelMap !== undefined ? { thinkingLevelMap: entry.thinkingLevelMap } : {}),
+    ...(entry?.inputLimits !== undefined ? { inputLimits: entry.inputLimits } : {}),
+    ...(entry?.promptCache !== undefined ? { promptCache: entry.promptCache } : {}),
+    contextWindow: resolved.contextWindow,
+    maxTokens: resolved.maxTokens,
+    cost: resolved.cost,
+    ...(Object.keys(compat).length > 0 ? { compat } : {}),
+  };
+}
+
 export function stepProvider(config: ProviderConfig, resolveKey?: KeyResolver): Provider | null {
   const subscription = isCodexSubscription(config);
   const api = subscription ? CODEX_API : config.api;

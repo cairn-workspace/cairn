@@ -8,6 +8,7 @@ import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { provider } from '../db/schema.js';
 import { installCoordinatorPiTurnLockExtension } from './oar-pi-turn-lock-extension.js';
+import { resolvePiModelDefinition } from './provider-catalog.js';
 import { openProviderKey } from './providers.js';
 import { activeServerPiProviders } from './server-host-accounts.js';
 
@@ -44,14 +45,7 @@ export function buildPiAgentCredential(args: {
     } catch {
       apiKey = null;
     }
-    const models = row.models.map((m) => ({
-      id: m.id,
-      name: m.name ?? m.id,
-      ...(m.input !== undefined ? { input: m.input } : {}),
-      ...(m.contextWindow !== undefined ? { contextWindow: m.contextWindow } : {}),
-      ...(m.maxTokens !== undefined ? { maxTokens: m.maxTokens } : {}),
-      ...(m.cost !== undefined ? { cost: m.cost } : {}),
-    }));
+    const models = row.models.map((m) => resolvePiModelDefinition(row, m));
     providers[row.providerId] = {
       baseUrl: row.baseUrl,
       api: row.api,
@@ -157,14 +151,7 @@ export function syncCoordinatorPiAgentDir(args: {
         apiKey = null;
       }
     }
-    const models = row.models.map((m) => ({
-      id: m.id,
-      name: m.name ?? m.id,
-      ...(m.input !== undefined ? { input: m.input } : {}),
-      ...(m.contextWindow !== undefined ? { contextWindow: m.contextWindow } : {}),
-      ...(m.maxTokens !== undefined ? { maxTokens: m.maxTokens } : {}),
-      ...(m.cost !== undefined ? { cost: m.cost } : {}),
-    }));
+    const models = row.models.map((m) => resolvePiModelDefinition(row, m));
     providers[row.providerId] = {
       baseUrl: row.baseUrl,
       api: row.api,

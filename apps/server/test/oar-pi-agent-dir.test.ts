@@ -16,7 +16,10 @@ import { chiefTurnUsage, provider, tokenUsage } from '../src/db/schema.js';
 import { createKeyfileSecretBox } from '../src/lib/secret-box.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
-import { syncCoordinatorPiAgentDir } from '../src/services/oar-pi-agent-dir.js';
+import {
+  buildPiAgentCredential,
+  syncCoordinatorPiAgentDir,
+} from '../src/services/oar-pi-agent-dir.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
 import { bootServer } from './helpers.js';
 
@@ -296,5 +299,87 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
     } finally {
       await supervisor.disposeAll();
     }
+  });
+
+  test('inherits provider-catalog metadata (contextWindow, maxTokens, cost, reasoning, compat.supportsMidConvoEffort) for custom anthropic-messages models in both buildPiAgentCredential and syncCoordinatorPiAgentDir', () => {
+    const { db, team } = bootServer();
+    const root = makeTempDir('cairn-pi-agent-s204-');
+    const dataDir = join(root, 'server-data');
+    const box = createKeyfileSecretBox(join(root, 'secret.key'));
+
+    db.insert(provider)
+      .values({
+        id: 'prov-anthropic-ultra',
+        teamId: team.id,
+        kind: 'custom',
+        providerId: 'anthropic-ultra',
+        label: 'Anthropic Ultra',
+        baseUrl: 'https://api.anthropic.com',
+        api: 'anthropic-messages',
+        authHeader: false,
+        compat: {},
+        models: [{ id: 'claude-sonnet-5-5', name: 'claude-sonnet-5-5' }],
+        apiKeyCipher: box.seal('sk-ant-test-key'),
+        createdBy: 'u-test',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      })
+      .run();
+
+    const cred = buildPiAgentCredential({
+      db,
+      box,
+      teamId: team.id,
+      allowedProviderIds: new Set(['anthropic-ultra']),
+    });
+    const credProvider = cred.providers['anthropic-ultra'] as {
+      models: Array<{
+        id: string;
+        contextWindow?: number;
+        maxTokens?: number;
+        reasoning?: boolean;
+        cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
+        compat?: { supportsMidConvoEffort?: boolean };
+      }>;
+    };
+    const credModel = credProvider.models[0];
+    expect(credModel?.id).toBe('claude-sonnet-5-5');
+    expect(credModel?.contextWindow).toBeGreaterThan(128_000);
+    expect(credModel?.maxTokens).toBeGreaterThan(0);
+    expect(credModel?.reasoning).toBe(true);
+    expect(credModel?.cost?.input).toBeGreaterThan(0);
+    expect(credModel?.cost?.output).toBeGreaterThan(0);
+    expect(credModel?.compat?.supportsMidConvoEffort).toBe(true);
+
+    const env = syncCoordinatorPiAgentDir({
+      db,
+      box,
+      dataDir,
+      teamId: team.id,
+      allowedProviderIds: new Set(['anthropic-ultra']),
+    });
+    const agentDir = env.PI_CODING_AGENT_DIR ?? '';
+    expect(agentDir).not.toBe('');
+    const modelsJson = JSON.parse(readFileSync(join(agentDir, 'models.json'), 'utf8')) as {
+      providers: Record<
+        string,
+        {
+          models: Array<{
+            id: string;
+            contextWindow?: number;
+            maxTokens?: number;
+            reasoning?: boolean;
+            cost?: { input: number; output: number };
+            compat?: { supportsMidConvoEffort?: boolean };
+          }>;
+        }
+      >;
+    };
+    const coordModel = modelsJson.providers['anthropic-ultra']?.models[0];
+    expect(coordModel?.contextWindow).toBeGreaterThan(128_000);
+    expect(coordModel?.maxTokens).toBeGreaterThan(0);
+    expect(coordModel?.reasoning).toBe(true);
+    expect(coordModel?.cost?.input).toBeGreaterThan(0);
+    expect(coordModel?.compat?.supportsMidConvoEffort).toBe(true);
   });
 });
