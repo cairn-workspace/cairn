@@ -1,7 +1,4 @@
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { Cursor } from '@botiverse/oar';
 import {
   type HarnessRuntime,
@@ -10,6 +7,7 @@ import {
   redactSecrets,
   type StreamRecordInput,
 } from '@cairn/shared';
+import { resolveOarHarnessRuntime } from './harness-registry.js';
 import {
   type OarBufferedRecord,
   OarWorkerLifecycle,
@@ -40,37 +38,15 @@ import {
 import {
   type AvailableInstallation,
   antigravityRuntime,
-  bottegaRuntime,
-  bubRuntime,
-  claudeRuntime,
-  codebuddyRuntime,
-  codexRuntime,
-  createPiRuntime,
-  cursorRuntime,
-  cybionRuntime,
   type DeliverOptions,
-  devinRuntime,
-  dimRuntime,
-  dshRuntime,
-  factoryRuntime,
-  fxRuntime,
-  grokRuntime,
   type InputImage,
   type InstallationSnapshot,
-  kimiRuntime,
   type McpStartupStatus,
   ModelConfirmationError,
   mcpStartupOf,
-  minimaxCodeRuntime,
-  morphRuntime,
-  museRuntime,
   type OpenStep,
   observeStalls,
-  oiRuntime,
-  opencodeRuntime,
   type PromptOptions,
-  qoderRuntime,
-  qwenRuntime,
   type RawEvent,
   ResumeCwdError,
   type Runtime,
@@ -81,7 +57,6 @@ import {
   SessionUnavailableError,
   type StallInfo,
   UnsupportedOptionError,
-  vibeRuntime,
 } from './runtimes.js';
 import { oarWorkerSessionOptions } from './session-options.js';
 import { CAIRN_BUILTIN_SKILL_INSTRUCTIONS } from './skills/genui/index.js';
@@ -206,6 +181,8 @@ export interface OarRuntimeSession {
   deliver(input: string, options?: DeliverOptions): Promise<OarDeliverResult>;
   /** Withdraw a runtime-queued input before it is sent (OAR S3). Present only where OAR holds the queue. */
   withdraw?(inputId: string): Promise<OarControlOutcome>;
+  compact?(): Promise<{ readonly kind: string; readonly reason?: string }>;
+  steer?(input: string): Promise<OarControlOutcome>;
   stopTask?(taskId: string): Promise<OarControlOutcome>;
   abort(): Promise<OarControlOutcome>;
   dispose(): Promise<void>;
@@ -395,18 +372,7 @@ export function createBotiverseAntigravityClient(
   return wrapOarRuntime(runtime, 'antigravity');
 }
 
-export function resolveDefaultPiRuntime(
-  entryDir = dirname(fileURLToPath(import.meta.url)),
-): Runtime {
-  const siblingPiRpcEntry = join(entryDir, 'pi-rpc-entry.mjs');
-  return existsSync(siblingPiRpcEntry)
-    ? createPiRuntime({
-        execution: 'subprocess',
-        command: process.execPath,
-        args: [siblingPiRpcEntry],
-      })
-    : createPiRuntime({ execution: 'subprocess' });
-}
+export { resolveDefaultPiRuntime } from './harness-registry.js';
 
 export interface CreateOarRuntimeClientOptions {
   readonly piRuntime?: Runtime;
@@ -424,60 +390,7 @@ export function createOarRuntimeClientFor(
     }
     return opts.acpClient;
   }
-  const override = opts?.runtimes?.[runtime];
-  if (override !== undefined) {
-    return wrapOarRuntime(override, runtime);
-  }
-  switch (runtime) {
-    case 'antigravity':
-      return wrapOarRuntime(antigravityRuntime, runtime);
-    case 'bottega':
-      return wrapOarRuntime(bottegaRuntime, runtime);
-    case 'bub':
-      return wrapOarRuntime(bubRuntime, runtime);
-    case 'claude':
-      return wrapOarRuntime(claudeRuntime, runtime);
-    case 'codebuddy':
-      return wrapOarRuntime(codebuddyRuntime, runtime);
-    case 'codex':
-      return wrapOarRuntime(codexRuntime, runtime);
-    case 'cursor':
-      return wrapOarRuntime(cursorRuntime, runtime);
-    case 'cybion':
-      return wrapOarRuntime(cybionRuntime, runtime);
-    case 'devin':
-      return wrapOarRuntime(devinRuntime, runtime);
-    case 'dim':
-      return wrapOarRuntime(dimRuntime, runtime);
-    case 'dsh':
-      return wrapOarRuntime(dshRuntime, runtime);
-    case 'factory':
-      return wrapOarRuntime(factoryRuntime, runtime);
-    case 'fx':
-      return wrapOarRuntime(fxRuntime, runtime);
-    case 'grok':
-      return wrapOarRuntime(grokRuntime, runtime);
-    case 'kimi':
-      return wrapOarRuntime(kimiRuntime, runtime);
-    case 'minimax-code':
-      return wrapOarRuntime(minimaxCodeRuntime, runtime);
-    case 'morph':
-      return wrapOarRuntime(morphRuntime, runtime);
-    case 'muse':
-      return wrapOarRuntime(museRuntime, runtime);
-    case 'oi':
-      return wrapOarRuntime(oiRuntime, runtime);
-    case 'opencode':
-      return wrapOarRuntime(opencodeRuntime, runtime);
-    case 'pi':
-      return wrapOarRuntime(opts?.piRuntime ?? resolveDefaultPiRuntime(), runtime);
-    case 'qoder':
-      return wrapOarRuntime(qoderRuntime, runtime);
-    case 'qwen':
-      return wrapOarRuntime(qwenRuntime, runtime);
-    case 'vibe':
-      return wrapOarRuntime(vibeRuntime, runtime);
-  }
+  return wrapOarRuntime(resolveOarHarnessRuntime(runtime, opts), runtime);
 }
 
 export type OarWorkerLifecycleBindingOptions = Omit<
@@ -713,11 +626,17 @@ async function reportStatusWithRetry(
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const OPTIONAL_REFUSABLE_OPTIONS = new Set<string>([
+export const OPTIONAL_REFUSABLE_OPTIONS: ReadonlySet<string> = new Set<keyof SessionOptions>([
   'appendSystemPrompt',
   'endTurnProcessesOnAbort',
   'nativeMemoryDefault',
   'name',
+  'sessionLogUpload',
+  'userQuestions',
+  'modelRequests',
+  'effortFallback',
+  'serviceTierFallback',
+  'resumeCwdPageTimeoutMs',
 ]);
 
 export interface OarSessionErrorClassification {
@@ -786,13 +705,6 @@ export function classifyOarSessionError(error: unknown): OarSessionErrorClassifi
   };
 }
 
-/**
- * Open the runtime with Cairn's full `SessionOptions`. When a runtime refuses
- * an optional Cairn-injected option (`appendSystemPrompt`, `endTurnProcessesOnAbort`,
- * `nativeMemoryDefault`, `name`) via `UnsupportedOptionError`, record the drop
- * on the stream and reopen without that option. Every other open failure is the
- * session's own failure.
- */
 export async function openOarRuntimeSession(
   client: OarRuntimeClient,
   installation: AvailableInstallation,
@@ -800,7 +712,7 @@ export async function openOarRuntimeSession(
   onLifecycleDrop: (parts: readonly OarStreamRecordPart[]) => void,
 ): Promise<OarRuntimeSession> {
   let current: SessionOptions = options;
-  for (let attempt = 0; attempt <= OPTIONAL_REFUSABLE_OPTIONS.size; attempt += 1) {
+  for (;;) {
     try {
       return await client.openSession(installation, current);
     } catch (error) {
@@ -809,39 +721,24 @@ export async function openOarRuntimeSession(
       if (!OPTIONAL_REFUSABLE_OPTIONS.has(option) || !(option in current)) {
         throw error;
       }
-      const event =
-        option === 'appendSystemPrompt'
-          ? 'append_system_prompt_unsupported'
-          : 'session_option_unsupported';
       onLifecycleDrop([
         {
           at: Date.now(),
           kind: 'lifecycle',
           payload: {
-            event,
+            event:
+              option === 'appendSystemPrompt'
+                ? 'append_system_prompt_unsupported'
+                : 'session_option_unsupported',
             option,
             reason: messageOf(error),
           },
         },
       ]);
-      if (option === 'appendSystemPrompt') {
-        const { appendSystemPrompt: _dropped, ...rest } = current;
-        current = rest;
-      } else if (option === 'endTurnProcessesOnAbort') {
-        const { endTurnProcessesOnAbort: _dropped, ...rest } = current;
-        current = rest;
-      } else if (option === 'nativeMemoryDefault') {
-        const { nativeMemoryDefault: _dropped, ...rest } = current;
-        current = rest;
-      } else if (option === 'name') {
-        const { name: _dropped, ...rest } = current;
-        current = rest;
-      } else {
-        throw error;
-      }
+      const { [option as keyof SessionOptions]: _dropped, ...rest } = current;
+      current = rest as SessionOptions;
     }
   }
-  return client.openSession(installation, current);
 }
 
 function unavailableInstallationMessage(

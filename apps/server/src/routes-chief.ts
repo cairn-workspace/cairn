@@ -153,6 +153,7 @@ export function createChiefRoutes(ctx: AppContext) {
             machineHub: ctx.machineHub,
             user: ctx.user,
             deployRecordPath: ctx.deployRecordPath,
+            harnessReport: (tid) => ctx.oarCoordinatorSupervisor?.harnessReport(tid) ?? null,
           },
           teamId,
           threadId,

@@ -477,6 +477,13 @@ export const oarWorkerDispatchResponseSchema = z.object({
   machineId: recordId.nullable(),
   status: oarSessionStatusSchema,
   session: oarSessionSchema,
+  modelFallback: z
+    .object({
+      from: z.string().min(1).max(300),
+      to: z.string().min(1).max(300),
+      reason: z.enum(['rate_limited', 'unavailable']),
+    })
+    .optional(),
 });
 export type OarWorkerDispatchResponse = z.infer<typeof oarWorkerDispatchResponseSchema>;
 

@@ -1,3 +1,4 @@
+import { OAR_HARNESS_RUNTIME_IDS } from '@cairn/oar-runtime';
 import {
   type DeployRecord,
   isChiefSideThreadId,
@@ -16,6 +17,7 @@ import { coordinatorCacheAuditSnapshot } from './coordinator-mode.js';
 import { readDeployStatus } from './deploy-status.js';
 import type { MachineDeps } from './machine-deps.js';
 import { COORDINATOR_CORE_TOOL_NAMES, coordinatorToolNames } from './oar-coordinator-mcp.js';
+import type { CoordinatorHarnessReport } from './oar-coordinator-supervisor.js';
 import { readServerVersionInfo } from './server-version.js';
 
 function teamMachines(
@@ -73,6 +75,8 @@ export interface CoordinatorDiagnostics {
     offeredTools: string[];
     coreToolsPresent: boolean;
     missingCoreTools: string[];
+    harnesses: string[];
+    harness: CoordinatorHarnessReport | null;
   };
   machines: CoordinatorDiagnosticsMachine[];
   recentFailures: CoordinatorDiagnosticsFailure[];
@@ -137,6 +141,7 @@ export function buildCoordinatorDiagnostics(
       summary: PromptCacheAuditSummary;
       recent: PromptCacheAuditEntry[];
     };
+    harnessReport?: (threadId: string) => CoordinatorHarnessReport | null;
   },
   teamId: string,
   threadId?: string,
@@ -181,6 +186,8 @@ export function buildCoordinatorDiagnostics(
       offeredTools,
       coreToolsPresent: missingCoreTools.length === 0,
       missingCoreTools,
+      harnesses: [...OAR_HARNESS_RUNTIME_IDS],
+      harness: threadRow === null ? null : (deps.harnessReport?.(threadRow.id) ?? null),
     },
     machines,
     recentFailures,

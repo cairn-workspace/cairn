@@ -1,6 +1,11 @@
 export interface DispatchOutcomeInput {
   readonly status: string;
   readonly machineName?: string | null;
+  readonly modelFallback?: {
+    readonly from: string;
+    readonly to: string;
+    readonly reason: 'rate_limited' | 'unavailable';
+  };
 }
 
 export interface SteerOutcomeInput {
@@ -54,12 +59,17 @@ export function describeDispatchOutcome(input: DispatchOutcomeInput): {
       };
     }
     default: {
-      const summary = host
+      const started = host
         ? `Started on ${host}; Cairn will report back automatically when it finishes.`
         : 'Started on an online computer; Cairn will report back automatically when it finishes.';
+      const fallback = input.modelFallback;
+      const summary =
+        fallback === undefined
+          ? started
+          : `${fallback.from} is ${fallback.reason === 'rate_limited' ? 'rate limited' : 'unavailable'}, so this task uses the next top model ${fallback.to}. ${started}`;
       return {
         summary,
-        note: `${summary} Briefly confirm and end your turn now. ${PLAIN_REPORT_REMINDER}`,
+        note: `${summary} Briefly confirm${fallback === undefined ? '' : ' (mention the model switch in one short clause)'} and end your turn now. ${PLAIN_REPORT_REMINDER}`,
       };
     }
   }

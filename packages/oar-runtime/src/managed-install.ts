@@ -18,33 +18,8 @@ import {
   THINKING_LEVELS,
   type ThinkingLevel,
 } from '@cairn/shared';
-import { resolveDefaultPiRuntime } from './adapter.js';
+import { resolveOarHarnessRuntime } from './harness-registry.js';
 import { singleFlightRuntimeProbe } from './runtime-probe-singleflight.js';
-import {
-  antigravityRuntime,
-  bottegaRuntime,
-  bubRuntime,
-  claudeRuntime,
-  codebuddyRuntime,
-  codexRuntime,
-  cursorRuntime,
-  cybionRuntime,
-  devinRuntime,
-  dimRuntime,
-  dshRuntime,
-  factoryRuntime,
-  fxRuntime,
-  grokRuntime,
-  kimiRuntime,
-  minimaxCodeRuntime,
-  morphRuntime,
-  museRuntime,
-  oiRuntime,
-  opencodeRuntime,
-  qoderRuntime,
-  qwenRuntime,
-  vibeRuntime,
-} from './runtimes.js';
 
 const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
 const MAX_VERSION_LEN = 64;
@@ -132,58 +107,8 @@ export function getManagedOarRuntime(
   runtime: OarManagedHarnessRuntime,
   opts?: ManagedRuntimeRegistryOverrides,
 ): ManagedRuntimeLike {
-  const override = opts?.runtimes?.[runtime];
-  if (override !== undefined) return override;
-  switch (runtime) {
-    case 'antigravity':
-      return antigravityRuntime;
-    case 'bottega':
-      return bottegaRuntime;
-    case 'bub':
-      return bubRuntime;
-    case 'claude':
-      return claudeRuntime;
-    case 'codebuddy':
-      return codebuddyRuntime;
-    case 'codex':
-      return codexRuntime;
-    case 'cursor':
-      return cursorRuntime;
-    case 'cybion':
-      return cybionRuntime;
-    case 'devin':
-      return devinRuntime;
-    case 'dim':
-      return dimRuntime;
-    case 'dsh':
-      return dshRuntime;
-    case 'factory':
-      return factoryRuntime;
-    case 'fx':
-      return fxRuntime;
-    case 'grok':
-      return grokRuntime;
-    case 'kimi':
-      return kimiRuntime;
-    case 'minimax-code':
-      return minimaxCodeRuntime;
-    case 'morph':
-      return morphRuntime;
-    case 'muse':
-      return museRuntime;
-    case 'oi':
-      return oiRuntime;
-    case 'opencode':
-      return opencodeRuntime;
-    case 'pi':
-      return opts?.piRuntime ?? resolveDefaultPiRuntime();
-    case 'qoder':
-      return qoderRuntime;
-    case 'qwen':
-      return qwenRuntime;
-    case 'vibe':
-      return vibeRuntime;
-  }
+  const override = opts?.runtimes?.[runtime] ?? (runtime === 'pi' ? opts?.piRuntime : undefined);
+  return override ?? resolveOarHarnessRuntime(runtime);
 }
 
 function snapshotInstallState(snapshot: InstallationSnapshot | undefined): {

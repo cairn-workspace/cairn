@@ -1,6 +1,8 @@
 export * from './adapter.js';
 export * from './credentials.js';
 export * from './fake-login-matrix.js';
+export * from './harness-fallback.js';
+export * from './harness-registry.js';
 export * from './lifecycle.js';
 export * from './managed-install.js';
 export type {

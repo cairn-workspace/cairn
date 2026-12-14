@@ -1056,6 +1056,9 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const plain = describeDispatchOutcome({
           status: dispatched.status,
           machineName: resolvedMachineName,
+          ...(dispatched.modelFallback !== undefined
+            ? { modelFallback: dispatched.modelFallback }
+            : {}),
         });
         return {
           ...dispatched,

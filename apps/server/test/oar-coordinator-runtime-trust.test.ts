@@ -13,8 +13,10 @@ vi.mock('node:fs', async () => {
   };
 });
 
-vi.mock('@cairn/oar-runtime', async () => {
-  const actual = await vi.importActual<typeof import('@cairn/oar-runtime')>('@cairn/oar-runtime');
+vi.mock('@botiverse/oar/runtimes/pi', async () => {
+  const actual = await vi.importActual<typeof import('@botiverse/oar/runtimes/pi')>(
+    '@botiverse/oar/runtimes/pi',
+  );
   return {
     ...actual,
     createPiRuntime: createPiRuntimeMock,

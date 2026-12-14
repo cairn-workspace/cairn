@@ -3,20 +3,20 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   type AvailableInstallation,
-  antigravityRuntime,
+  type ContextCompactionPlan,
   classifyOarSessionError,
-  claudeRuntime,
-  codexRuntime,
+  createOarHarnessRegistry,
   createOarSessionLifecycle,
-  createPiRuntime,
   type DeliverOptions,
-  devinRuntime,
+  declaredSessionCapabilities,
+  type HarnessDegradation,
   type InstallationSnapshot,
   type McpServer,
   mapOarRawEvent,
   type OarAppendRecords,
   type OarControlOutcome,
   type OarDeliverResult,
+  type OarHarnessRegistry,
   type OarReportSessionStatus,
   type OarRuntimeClient,
   type OarRuntimeSession,
@@ -25,12 +25,15 @@ import {
   type OarWorkerLifecycle,
   oarSessionOptions,
   openOarRuntimeSession,
+  planContextCompaction,
+  planHarnessDegradations,
   type RawEvent,
   type Runtime,
+  resolveDefaultPiRuntime,
   type SessionOptions,
   type WorkerPersistedState,
 } from '@cairn/oar-runtime';
-import type { HarnessRuntime, OarSessionStatus } from '@cairn/shared';
+import type { OarManagedHarnessRuntime, OarSessionStatus } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { session } from '../db/schema.js';
@@ -41,62 +44,26 @@ import type {
   ProviderFailureEvidence,
 } from './provider-state-machine.js';
 
-export type CoordinatorHarnessRuntime = Extract<
-  HarnessRuntime,
-  'pi' | 'antigravity' | 'claude' | 'codex' | 'devin'
->;
+export type CoordinatorHarnessRuntime = OarManagedHarnessRuntime;
 
-export interface CoordinatorRuntimeRegistry {
-  get(runtime: CoordinatorHarnessRuntime): Runtime;
-  has(runtime: string): runtime is CoordinatorHarnessRuntime;
-  list(): readonly CoordinatorHarnessRuntime[];
-}
+export type CoordinatorRuntimeRegistry = OarHarnessRegistry;
 
 export interface CreateCoordinatorRuntimeRegistryOptions {
-  /** Override any built-in runtime (used in tests to inject a fake `Runtime`). */
   readonly overrides?: Partial<Record<CoordinatorHarnessRuntime, Runtime>>;
-  /** Optional Pi runtime factory override; defaults to `createPiRuntime({ execution: 'subprocess', projectTrusted: false })`. */
   readonly piRuntime?: Runtime;
 }
 
-/**
- * OAR runtime registry for the server-local Coordinator.
- * Pi always runs in subprocess RPC mode and respects `PI_CODING_AGENT_DIR`.
- */
 export function createCoordinatorRuntimeRegistry(
   options: CreateCoordinatorRuntimeRegistryOptions = {},
 ): CoordinatorRuntimeRegistry {
-  const siblingPiRpcEntry = join(dirname(fileURLToPath(import.meta.url)), 'pi-rpc-entry.mjs');
-  const defaultPiRuntime =
+  const piRuntime =
     options.overrides?.pi ??
     options.piRuntime ??
-    (existsSync(siblingPiRpcEntry)
-      ? createPiRuntime({
-          execution: 'subprocess',
-          command: process.execPath,
-          args: [siblingPiRpcEntry],
-          projectTrusted: false,
-        })
-      : createPiRuntime({ execution: 'subprocess', projectTrusted: false }));
-  const registry: Record<CoordinatorHarnessRuntime, Runtime> = {
-    pi: defaultPiRuntime,
-    antigravity: options.overrides?.antigravity ?? antigravityRuntime,
-    claude: options.overrides?.claude ?? claudeRuntime,
-    codex: options.overrides?.codex ?? codexRuntime,
-    devin: options.overrides?.devin ?? devinRuntime,
-  };
-
-  return {
-    get(runtime) {
-      return registry[runtime];
-    },
-    has(runtime): runtime is CoordinatorHarnessRuntime {
-      return runtime in registry;
-    },
-    list() {
-      return Object.keys(registry) as CoordinatorHarnessRuntime[];
-    },
-  };
+    resolveDefaultPiRuntime(dirname(fileURLToPath(import.meta.url)), { projectTrusted: false });
+  return createOarHarnessRegistry({
+    piRuntime,
+    ...(options.overrides !== undefined ? { overrides: options.overrides } : {}),
+  });
 }
 
 export function createOarRuntimeClient(runtime: Runtime, _label = 'coordinator'): OarRuntimeClient {
@@ -370,9 +337,17 @@ export interface CoordinatorSessionOpenOptions {
   readonly onProviderFailure?: (evidence: ExtractedProviderFailure) => void;
 }
 
+export interface CoordinatorHarnessSnapshot {
+  readonly runtime: CoordinatorHarnessRuntime;
+  readonly droppedOptions: readonly string[];
+  readonly compaction: ContextCompactionPlan;
+  readonly degradations: readonly HarnessDegradation[];
+}
+
 export interface LiveCoordinatorSession {
   readonly sessionId: string;
   readonly runtime: CoordinatorHarnessRuntime;
+  readonly harness: CoordinatorHarnessSnapshot;
   readonly runtimeSessionId: string;
   readonly runEpoch: number;
   readonly lifecycle: OarWorkerLifecycle;
@@ -381,8 +356,38 @@ export interface LiveCoordinatorSession {
   prompt(input: string): Promise<OarControlOutcome>;
   deliver(input: string, options?: DeliverOptions): Promise<OarDeliverResult>;
   withdraw?(inputId: string): Promise<OarControlOutcome>;
+  compact?(): Promise<{ readonly kind: string; readonly reason?: string }>;
   dispose(): Promise<void>;
   waitForIdle(): Promise<void>;
+}
+
+function coordinatorHarnessSnapshot(args: {
+  readonly runtime: CoordinatorHarnessRuntime;
+  readonly runtimeImpl: Runtime;
+  readonly installation: AvailableInstallation;
+  readonly session: OarRuntimeSession;
+  readonly dropParts: readonly OarStreamRecordPart[];
+}): CoordinatorHarnessSnapshot {
+  const droppedOptions = args.dropParts.flatMap((part) => {
+    const option = (part.payload as { option?: unknown } | undefined)?.option;
+    return typeof option === 'string' ? [option] : [];
+  });
+  const declaration = declaredSessionCapabilities(args.runtimeImpl, args.installation);
+  const session = {
+    canSteer: typeof args.session.steer === 'function',
+    canCompact: typeof args.session.compact === 'function',
+  };
+  return {
+    runtime: args.runtime,
+    droppedOptions,
+    compaction: planContextCompaction(declaration?.manualCompaction, session),
+    degradations: planHarnessDegradations({
+      runtime: args.runtime,
+      declaration,
+      session,
+      droppedOptions,
+    }),
+  };
 }
 
 function isMissingNativeSessionError(error: unknown): boolean {
@@ -585,6 +590,13 @@ export async function openCoordinatorOarSession(
   if (openDropParts.length > 0) {
     enqueueParts(openDropParts);
   }
+  const harness = coordinatorHarnessSnapshot({
+    runtime: opts.runtime,
+    runtimeImpl,
+    installation,
+    session: activeSession,
+    dropParts: openDropParts,
+  });
 
   const unsubscribe = activeSession.rawEvents(
     (record) => {
@@ -613,6 +625,7 @@ export async function openCoordinatorOarSession(
   return {
     sessionId: opts.sessionId,
     runtime: opts.runtime,
+    harness,
     runtimeSessionId: activeSession.id,
     runEpoch: lifecycle.runEpoch,
     lifecycle,
@@ -636,6 +649,9 @@ export async function openCoordinatorOarSession(
                 });
           },
         }
+      : {}),
+    ...(activeSession.compact !== undefined
+      ? { compact: activeSession.compact.bind(activeSession) }
       : {}),
     async waitForIdle() {
       await pump.waitForIdle();

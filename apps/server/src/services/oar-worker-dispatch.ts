@@ -14,6 +14,7 @@ import {
   machineOarWorkerEventSchema,
   machineOarWorkerInputEventSchema,
   type OarWorkerDispatchRequest,
+  type OarWorkerDispatchResponse,
   type OarWorkerInputRequest,
   type OarWorkerShipSpec,
   type OarWorkerWorkspace,
@@ -227,42 +228,44 @@ export function resolveMeteredFallback(
   return metered === undefined ? null : { runtime: 'pi', provider: metered.providerId, modelId };
 }
 
-export function resolveWorkerRoute(
+export interface WorkerRouteCandidate extends ResolvedWorkerRoute {
+  source: 'override' | 'top_models' | 'coordinator_rule' | 'default';
+  rank?: number;
+  ref?: string;
+}
+
+type WorkerRouteOptions = {
+  explicitRuntime?: HarnessRuntime;
+  overrideModel?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
+};
+
+export function resolveWorkerRouteCandidates(
   db: Db,
   teamId: string,
-  explicitRuntimeOrOpts?:
-    | HarnessRuntime
-    | {
-        explicitRuntime?: HarnessRuntime;
-        overrideModel?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
-      },
-): ResolvedWorkerRoute {
-  const opts =
-    typeof explicitRuntimeOrOpts === 'string' || explicitRuntimeOrOpts === undefined
-      ? { explicitRuntime: explicitRuntimeOrOpts }
-      : explicitRuntimeOrOpts;
+  opts: WorkerRouteOptions,
+): WorkerRouteCandidate[] {
   const override = opts.overrideModel ?? null;
   if (override) {
     const runtime =
       opts.explicitRuntime ?? harnessRuntimeForTeamProvider(db, teamId, override.provider);
     const model = runtime === 'pi' ? `${override.provider}/${override.modelId}` : override.modelId;
-    return { runtime, model };
+    return [{ runtime, model, source: 'override' }];
   }
-  const top = listAvailableTopModels(db, teamId);
-  if (top.length > 0) {
-    const picked =
-      opts.explicitRuntime !== undefined
-        ? top.find(
-            (m) => harnessRuntimeForTeamProvider(db, teamId, m.provider) === opts.explicitRuntime,
-          )
-        : top[0];
-    if (picked !== undefined) {
-      const runtime =
-        opts.explicitRuntime ?? harnessRuntimeForTeamProvider(db, teamId, picked.provider);
-      const model = runtime === 'pi' ? `${picked.provider}/${picked.modelId}` : picked.modelId;
-      return { runtime, model };
-    }
-  }
+  const top = listAvailableTopModels(db, teamId)
+    .map((picked, index) => ({
+      picked,
+      rank: index + 1,
+      runtime: harnessRuntimeForTeamProvider(db, teamId, picked.provider),
+    }))
+    .filter((entry) => opts.explicitRuntime === undefined || entry.runtime === opts.explicitRuntime)
+    .map(({ picked, rank, runtime }) => ({
+      runtime,
+      model: runtime === 'pi' ? `${picked.provider}/${picked.modelId}` : picked.modelId,
+      source: 'top_models' as const,
+      rank,
+      ref: `${picked.provider}/${picked.modelId}`,
+    }));
+  if (top.length > 0) return top;
   const coord = coordinatorRuleRow(db, teamId);
   const route =
     coord !== null && coord.provider !== null && coord.modelId !== null
@@ -277,7 +280,31 @@ export function resolveWorkerRoute(
         ? `${route.provider}/${route.modelId}`
         : route.modelId
       : undefined;
-  return { runtime, ...(model !== undefined ? { model } : {}) };
+  return [
+    {
+      runtime,
+      ...(model !== undefined ? { model } : {}),
+      source: route === null ? 'default' : 'coordinator_rule',
+    },
+  ];
+}
+
+export function resolveWorkerRoute(
+  db: Db,
+  teamId: string,
+  explicitRuntimeOrOpts?: HarnessRuntime | WorkerRouteOptions,
+): ResolvedWorkerRoute {
+  const opts =
+    typeof explicitRuntimeOrOpts === 'string' || explicitRuntimeOrOpts === undefined
+      ? {
+          ...(explicitRuntimeOrOpts !== undefined
+            ? { explicitRuntime: explicitRuntimeOrOpts }
+            : {}),
+        }
+      : explicitRuntimeOrOpts;
+  const [best] = resolveWorkerRouteCandidates(db, teamId, opts);
+  if (best === undefined) throw new Error('worker routing produced no candidate');
+  return { runtime: best.runtime, ...(best.model !== undefined ? { model: best.model } : {}) };
 }
 
 /** Resolves `kind: 'env'` plaintext grants for safe worker environment injection. */
@@ -1251,10 +1278,80 @@ async function resolveLocalProjectDispatchTarget(
   );
 }
 
+export type WorkerModelFallback = NonNullable<OarWorkerDispatchResponse['modelFallback']>;
+
+type DispatchTarget = Awaited<ReturnType<typeof resolveLocalProjectDispatchTarget>>;
+
+const UNAVAILABLE_DISPATCH_REASONS: ReadonlySet<string> = new Set([
+  'no-signed-in-runner',
+  'runtime_unsupported',
+]);
+
+function unavailableForRoute(error: unknown): boolean {
+  return (
+    error instanceof HttpError &&
+    error.reason !== undefined &&
+    UNAVAILABLE_DISPATCH_REASONS.has(error.reason)
+  );
+}
+
+async function selectWorkerDispatchRoute(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
+  candidates: readonly WorkerRouteCandidate[],
+  input: {
+    projectId: string | null;
+    requestedMachineId: string | undefined;
+    explicitAccountId?: string | undefined;
+    requiredCapabilities?: RequiredCapabilities | null | undefined;
+  },
+): Promise<{
+  route: WorkerRouteCandidate;
+  target: DispatchTarget;
+  modelFallback?: WorkerModelFallback;
+}> {
+  const first = candidates[0];
+  if (first === undefined) throw new Error('worker routing produced no candidate');
+  const attempt = (route: WorkerRouteCandidate) =>
+    resolveLocalProjectDispatchTarget(deps, { ...input, runtime: route.runtime });
+  const movable = candidates.length > 1 && candidates.every((c) => c.source === 'top_models');
+  if (!movable) return { route: first, target: await attempt(first) };
+  let firstReason: WorkerModelFallback['reason'] | undefined;
+  let firstOutcome: { target: DispatchTarget } | { error: unknown } | undefined;
+  for (const route of candidates) {
+    let target: DispatchTarget;
+    try {
+      target = await attempt(route);
+    } catch (error) {
+      if (!unavailableForRoute(error)) throw error;
+      firstReason ??= 'unavailable';
+      firstOutcome ??= { error };
+      continue;
+    }
+    if (target.rateLimited !== undefined) {
+      firstReason ??= 'rate_limited';
+      firstOutcome ??= { target };
+      continue;
+    }
+    if (route === first || firstReason === undefined) return { route, target };
+    return {
+      route,
+      target,
+      modelFallback: {
+        from: first.ref ?? first.runtime,
+        to: route.ref ?? route.runtime,
+        reason: firstReason,
+      },
+    };
+  }
+  if (firstOutcome !== undefined && 'error' in firstOutcome) throw firstOutcome.error;
+  return { route: first, target: firstOutcome?.target ?? (await attempt(first)) };
+}
+
 export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
   deps: OarWorkerDispatchDeps,
   body: T,
 ) {
+  let dispatchedFallback: WorkerModelFallback | undefined;
   const dispatch = await coalesceClientMessage(
     deps.db,
     `oar-worker-dispatch:${deps.teamId}`,
@@ -1279,27 +1376,39 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
           .get();
         if (projectRow === undefined) throw notFound(`project ${projectId}`);
       }
-      const route = resolveWorkerRoute(deps.db, deps.teamId, {
-        explicitRuntime: body.runtime,
+      const requestedAccountId = body.accountId?.trim() || undefined;
+      const candidates = resolveWorkerRouteCandidates(deps.db, deps.teamId, {
+        ...(body.runtime !== undefined ? { explicitRuntime: body.runtime } : {}),
         overrideModel: body.routeOverrideModel ?? null,
       });
-      const requestedAccountId = body.accountId?.trim() || undefined;
-      if (requestedAccountId !== undefined && accountVendorForRuntime(route.runtime) === null) {
+      const pinned = candidates[0];
+      if (
+        requestedAccountId !== undefined &&
+        pinned !== undefined &&
+        accountVendorForRuntime(pinned.runtime) === null
+      ) {
         throw new HttpError(
           400,
-          `Runtime ${route.runtime} does not support runner account pinning`,
+          `Runtime ${pinned.runtime} does not support runner account pinning`,
         );
       }
-      const { runner, workspaceOverride, rateLimited } = await resolveLocalProjectDispatchTarget(
+      const { route, target, modelFallback } = await selectWorkerDispatchRoute(
         deps,
+        candidates.slice(0, requestedAccountId === undefined ? candidates.length : 1),
         {
           projectId,
           requestedMachineId: body.machineId,
-          runtime: route.runtime,
           ...(requestedAccountId !== undefined ? { explicitAccountId: requestedAccountId } : {}),
           requiredCapabilities: body.requiredCapabilities,
         },
       );
+      const { runner, workspaceOverride, rateLimited } = target;
+      if (modelFallback !== undefined) {
+        deps.logger?.warn(
+          { event: 'oar_worker_top_model_fallback', teamId: deps.teamId, ...modelFallback },
+          'unnamed-model worker moved to the next top model',
+        );
+      }
       const created = await deps.store.createSessionIfAbsent({
         teamId: deps.teamId,
         kind: 'worker',
@@ -1315,6 +1424,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
       });
       if (!created.created) return { row: created.session, created: false };
       const row = created.session;
+      dispatchedFallback = modelFallback;
       const requestId = body.clientMessageId ?? row.id;
       const grantTexts = [
         ...(body.grantPromptAttachments === false ? [] : [body.prompt]),
@@ -1406,6 +1516,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
     workerSessionId: row.id,
     machineId: row.machineId,
     status: row.status,
+    ...(dispatchedFallback !== undefined ? { modelFallback: dispatchedFallback } : {}),
     session:
       dispatchedVendor !== null && dispatchedAccountId
         ? { ...row, account: { vendor: dispatchedVendor, accountId: dispatchedAccountId } }

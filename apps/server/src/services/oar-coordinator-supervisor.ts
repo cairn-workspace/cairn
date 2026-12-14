@@ -1,5 +1,7 @@
 import { join } from 'node:path';
 import {
+  type HarnessDegradation,
+  isContextOverflowError,
   type McpServer,
   type RawEvent,
   type Runtime,
@@ -25,6 +27,7 @@ import {
 import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { emitLangfuseScore } from '../runtime-otel.js';
+import { compactionStateBlock } from './compaction-state.js';
 import { connectorToolDefsForTeam } from './connector-broker.js';
 import { consumeCoordinatorInput, inputRequestId } from './coordinator-inputs.js';
 import { ensureCoordinatorWorkspace } from './coordinator-workspace.js';
@@ -151,6 +154,27 @@ interface QueuedTurn {
   readonly reject: (error: unknown) => void;
 }
 
+export interface CoordinatorCompactionRecord {
+  readonly route: 'native' | 'handoff';
+  readonly trigger: 'context_overflow' | 'context_threshold' | 'requested';
+  readonly flush: 'done' | 'failed' | 'skipped_overflow' | 'not_needed';
+}
+
+export interface CoordinatorHarnessReport {
+  readonly runtime: CoordinatorHarnessRuntime;
+  readonly droppedOptions: readonly string[];
+  readonly degradations: readonly HarnessDegradation[];
+  readonly compactions: readonly CoordinatorCompactionRecord[];
+}
+
+export const COORDINATOR_COMPACT_AT_CONTEXT_RATIO = 0.85;
+
+export const COORDINATOR_MEMORY_FLUSH_PROMPT = [
+  '[memory_flush]',
+  'This conversation is about to continue in a fresh session that will only see a short handoff.',
+  'Save every durable fact, decision or owner preference that is not yet in MEMORY.md with `memory_write`, then reply exactly `<noop/>`.',
+].join('\n');
+
 interface ManagedThreadSession {
   readonly teamId: string;
   readonly threadId: string;
@@ -166,6 +190,9 @@ interface ManagedThreadSession {
   lastUsageTotals?: { input: number; output: number; cacheRead: number; cacheWrite: number };
   live: LiveCoordinatorSession;
   pendingHandoff: boolean;
+  pendingSystemPreamble: string | null;
+  compactDue: boolean;
+  readonly compactions: CoordinatorCompactionRecord[];
   mcpMount: CoordinatorMcpMount;
   readonly rawEventListeners: Set<(record: RawEvent) => void>;
   readonly providerFailureListeners: Set<(evidence: ExtractedProviderFailure) => void>;
@@ -252,6 +279,29 @@ function buildHandoffSummaryForThread(db: Db, threadId: string): string | null {
     ...lines,
     '[End handoff summary]',
   ].join('\n');
+}
+
+function buildColdStartHandoff(db: Db, teamId: string, threadId: string): string | null {
+  const summary = buildHandoffSummaryForThread(db, threadId);
+  const state = compactionStateBlock(db, { teamId, threadId });
+  const parts = [
+    ...(state !== null ? [`[Coordinator state at handoff]\n${state}`] : []),
+    ...(summary !== null ? [summary] : []),
+  ];
+  return parts.length > 0 ? parts.join('\n\n') : null;
+}
+
+function withHandoff(handoff: string | null, promptText: string): string {
+  return handoff === null ? promptText : `${handoff}\n\n[Current message]\n${promptText}`;
+}
+
+function systemPreambleOf(
+  live: LiveCoordinatorSession,
+  appendSystemPrompt: string | null,
+): string | null {
+  return appendSystemPrompt !== null && live.harness.droppedOptions.includes('appendSystemPrompt')
+    ? appendSystemPrompt
+    : null;
 }
 
 function formatTurnPrompt(input: CoordinatorTurnInput): string {
@@ -617,6 +667,9 @@ export class OarCoordinatorSupervisor {
         turnPromptRef,
         live,
         pendingHandoff: live.recoveredFreshNative === true,
+        pendingSystemPreamble: systemPreambleOf(live, appendSystemPrompt),
+        compactDue: false,
+        compactions: [],
         mcpMount,
         rawEventListeners: threadRawListeners,
         providerFailureListeners: threadFailureListeners,
@@ -666,6 +719,15 @@ export class OarCoordinatorSupervisor {
       });
     }
     const managed = await this.ensureManagedSession(input);
+    if (managed.compactDue && managed.inFlight === null && !managed.processingQueue) {
+      managed.compactDue = false;
+      await this.compactThread(input.threadId, 'context_threshold').catch((error: unknown) => {
+        this.deps.logger?.warn(
+          { event: 'oar_coordinator_compaction_failed', threadId: input.threadId, error },
+          'context-threshold compaction failed; continuing on the current session',
+        );
+      });
+    }
     if (managed.inFlight !== null || managed.processingQueue) {
       return new Promise<CoordinatorTurnResult>((resolve, reject) => {
         managed.queue.push({
@@ -735,12 +797,18 @@ export class OarCoordinatorSupervisor {
     let body = promptText;
     if (opts.isHandoff) {
       this.reanchorTracker.reset(managed.threadId);
-      const handoff = buildHandoffSummaryForThread(this.deps.db, managed.threadId);
-      if (handoff) body = `${handoff}\n\n[Current message]\n${promptText}`;
+      body = withHandoff(
+        buildColdStartHandoff(this.deps.db, managed.teamId, managed.threadId),
+        promptText,
+      );
     }
     const turnBefore = this.reanchorTracker.peekTurn(managed.threadId);
     const turnContextPrefix = this.reanchorTracker.next(managed.threadId, managed.live.runEpoch);
     const parts: string[] = [];
+    if (managed.pendingSystemPreamble !== null) {
+      parts.push(managed.pendingSystemPreamble);
+      managed.pendingSystemPreamble = null;
+    }
     if (turnContextPrefix && (turnBefore > 0 || opts.isHandoff)) {
       parts.push(turnContextPrefix);
     }
@@ -766,6 +834,15 @@ export class OarCoordinatorSupervisor {
     let done = new Promise<void>((resolve) => {
       resolveDone = resolve;
     });
+    const resetTurn = (): void => {
+      assistantText = '';
+      sawToolCall = false;
+      terminalStatus = undefined;
+      terminalError = undefined;
+      done = new Promise<void>((resolve) => {
+        resolveDone = resolve;
+      });
+    };
 
     const onRaw = (record: RawEvent): void => {
       if (record.kind === 'frame' && record.agentPath.length === 0) {
@@ -817,7 +894,10 @@ export class OarCoordinatorSupervisor {
     };
 
     const onFailure = (evidence: ExtractedProviderFailure): void => {
-      if (isThinkingSignatureMismatchError(evidence.reason ?? undefined)) {
+      if (
+        isThinkingSignatureMismatchError(evidence.reason ?? undefined) ||
+        isContextOverflowError(evidence.reason ?? undefined)
+      ) {
         return;
       }
       if (this.deps.stateMachine) {
@@ -867,7 +947,11 @@ export class OarCoordinatorSupervisor {
         if (outcome.kind === 'rejected') {
           terminalStatus = 'failed';
           terminalError = `${outcome.code}: ${outcome.reason}`;
-          if (attempt === 0 && isThinkingSignatureMismatchError(terminalError)) {
+          if (
+            attempt === 0 &&
+            (isThinkingSignatureMismatchError(terminalError) ||
+              isContextOverflowError(terminalError))
+          ) {
             // Fall through to self-healing below.
           } else if (this.deps.stateMachine) {
             recordCoordinatorProviderFailure({
@@ -882,6 +966,22 @@ export class OarCoordinatorSupervisor {
         await done;
         await managed.live.waitForIdle();
 
+        if (
+          attempt === 0 &&
+          terminalStatus === 'failed' &&
+          assistantText.trim() === '' &&
+          isContextOverflowError(terminalError)
+        ) {
+          const route = await this.compactAfterOverflow(managed);
+          resetTurn();
+          if (route === 'handoff') {
+            nextPrompt = this.composeTurnPrompt(managed, promptText, {
+              isHandoff: true,
+              includeMemoryTail: false,
+            }).text;
+          }
+          continue;
+        }
         if (
           attempt === 0 &&
           terminalStatus === 'failed' &&
@@ -909,48 +1009,8 @@ export class OarCoordinatorSupervisor {
               ...(terminalError !== undefined ? { comment: terminalError } : {}),
             });
           }
-          await managed.live.dispose().catch((error: unknown) => {
-            this.deps.logger?.warn?.(
-              { event: 'oar_coordinator_dispose_failed', threadId: managed.threadId, error },
-              'Failed to dispose coordinator session before thinking-mismatch handoff',
-            );
-          });
-          clearSessionMemoryPrefix(managed.threadId, this.deps.db);
-          this.freezeMemoryPrefix(managed.threadId, managed.teamId, managed.projectId);
-          const appendSystemPrompt = await this.loadAppendSystemPrompt({
-            teamId: managed.teamId,
-            threadId: managed.threadId,
-            projectId: managed.projectId,
-          });
-          managed.live = await openCoordinatorOarSession({
-            sessionId: managed.sessionId,
-            runtime: managed.runtime,
-            registry: this.registry,
-            store: this.deps.store,
-            lifecycleStore: this.lifecycleStore,
-            cwd: managed.cwd,
-            ...(managed.model !== undefined ? { model: managed.model } : {}),
-            ...(managed.env !== undefined ? { env: managed.env } : {}),
-            ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
-            mcpServers: managed.mcpMount.mcpServers,
-            ...(this.deps.keepaliveTtlMs !== undefined
-              ? { keepaliveTtlMs: this.deps.keepaliveTtlMs }
-              : {}),
-            forceFreshNativeSession: true,
-            onRawEvent: (record) => {
-              for (const fn of managed.rawEventListeners) fn(record);
-            },
-            onProviderFailure: (evidence) => {
-              for (const fn of managed.providerFailureListeners) fn(evidence);
-            },
-          });
-          assistantText = '';
-          sawToolCall = false;
-          terminalStatus = undefined;
-          terminalError = undefined;
-          done = new Promise<void>((resolve) => {
-            resolveDone = resolve;
-          });
+          await this.reopenFreshSession(managed);
+          resetTurn();
           nextPrompt = this.composeTurnPrompt(managed, promptText, {
             isHandoff: true,
             includeMemoryTail: false,
@@ -986,6 +1046,155 @@ export class OarCoordinatorSupervisor {
       managed.inFlight = null;
       void this.drainQueue(managed);
     }
+  }
+
+  private async reopenFreshSession(managed: ManagedThreadSession): Promise<void> {
+    await managed.live.dispose().catch((error: unknown) => {
+      this.deps.logger?.warn?.(
+        { event: 'oar_coordinator_dispose_failed', threadId: managed.threadId, error },
+        'Failed to dispose coordinator session before a fresh-session handoff',
+      );
+    });
+    clearSessionMemoryPrefix(managed.threadId, this.deps.db);
+    this.freezeMemoryPrefix(managed.threadId, managed.teamId, managed.projectId);
+    const appendSystemPrompt = await this.loadAppendSystemPrompt({
+      teamId: managed.teamId,
+      threadId: managed.threadId,
+      projectId: managed.projectId,
+    });
+    managed.live = await openCoordinatorOarSession({
+      sessionId: managed.sessionId,
+      runtime: managed.runtime,
+      registry: this.registry,
+      store: this.deps.store,
+      lifecycleStore: this.lifecycleStore,
+      cwd: managed.cwd,
+      ...(managed.model !== undefined ? { model: managed.model } : {}),
+      ...(managed.env !== undefined ? { env: managed.env } : {}),
+      ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
+      mcpServers: managed.mcpMount.mcpServers,
+      ...(this.deps.keepaliveTtlMs !== undefined
+        ? { keepaliveTtlMs: this.deps.keepaliveTtlMs }
+        : {}),
+      forceFreshNativeSession: true,
+      onRawEvent: (record) => {
+        for (const fn of managed.rawEventListeners) fn(record);
+      },
+      onProviderFailure: (evidence) => {
+        for (const fn of managed.providerFailureListeners) fn(evidence);
+      },
+    });
+    managed.pendingSystemPreamble = systemPreambleOf(managed.live, appendSystemPrompt);
+    managed.compactDue = false;
+  }
+
+  private async compactAfterOverflow(
+    managed: ManagedThreadSession,
+  ): Promise<CoordinatorCompactionRecord['route']> {
+    if (managed.live.harness.compaction.route === 'native' && managed.live.compact) {
+      const outcome = await managed.live.compact().catch((error: unknown) => ({
+        kind: 'failed',
+        reason: String(error),
+      }));
+      if (outcome.kind !== 'completed') {
+        this.deps.logger?.warn(
+          { event: 'oar_coordinator_native_compact_failed', threadId: managed.threadId, outcome },
+          'native compaction did not complete; continuing in a fresh session with a handoff',
+        );
+      }
+      if (outcome.kind === 'completed') {
+        this.noteCompaction(managed, {
+          route: 'native',
+          trigger: 'context_overflow',
+          flush: 'not_needed',
+        });
+        return 'native';
+      }
+    }
+    await this.reopenFreshSession(managed);
+    this.noteCompaction(managed, {
+      route: 'handoff',
+      trigger: 'context_overflow',
+      flush: 'skipped_overflow',
+    });
+    return 'handoff';
+  }
+
+  private noteCompaction(managed: ManagedThreadSession, record: CoordinatorCompactionRecord): void {
+    managed.compactions.push(record);
+    this.deps.logger?.info?.(
+      {
+        event: 'oar_coordinator_compaction',
+        sessionId: managed.sessionId,
+        threadId: managed.threadId,
+        runtime: managed.runtime,
+        ...record,
+      },
+      'compacted OAR coordinator context',
+    );
+  }
+
+  async compactThread(
+    threadId: string,
+    trigger: 'requested' | 'context_threshold' = 'requested',
+  ): Promise<CoordinatorCompactionRecord> {
+    const managed = this.threads.get(threadId);
+    if (!managed) throw notFound(`coordinator session for thread ${threadId}`);
+    if (managed.inFlight !== null || managed.processingQueue) {
+      throw new HttpError(409, 'chief thread turn in flight (回合中不压缩)');
+    }
+    managed.processingQueue = true;
+    try {
+      const record = await this.compactIdleThread(managed, trigger);
+      this.noteCompaction(managed, record);
+      return record;
+    } finally {
+      managed.processingQueue = false;
+      void this.drainQueue(managed);
+    }
+  }
+
+  private async compactIdleThread(
+    managed: ManagedThreadSession,
+    trigger: 'requested' | 'context_threshold',
+  ): Promise<CoordinatorCompactionRecord> {
+    if (managed.live.harness.compaction.route === 'native' && managed.live.compact) {
+      const outcome = await managed.live.compact();
+      if (outcome.kind === 'completed') {
+        return { route: 'native', trigger, flush: 'not_needed' };
+      }
+    }
+    const flushed = await this.executeTurn(managed, {
+      teamId: managed.teamId,
+      threadId: managed.threadId,
+      kind: 'automation_wake',
+      prompt: COORDINATOR_MEMORY_FLUSH_PROMPT,
+      suppressTextStream: true,
+    }).catch((error: unknown) => {
+      this.deps.logger?.warn(
+        { event: 'oar_coordinator_memory_flush_failed', threadId: managed.threadId, error },
+        'MEMORY.md flush turn failed before compaction',
+      );
+      return null;
+    });
+    await this.reopenFreshSession(managed);
+    managed.pendingHandoff = true;
+    return {
+      route: 'handoff',
+      trigger,
+      flush: flushed?.status === 'completed' ? 'done' : 'failed',
+    };
+  }
+
+  harnessReport(threadId: string): CoordinatorHarnessReport | null {
+    const managed = this.threads.get(threadId);
+    if (!managed) return null;
+    return {
+      runtime: managed.runtime,
+      droppedOptions: managed.live.harness.droppedOptions,
+      degradations: managed.live.harness.degradations,
+      compactions: [...managed.compactions],
+    };
   }
 
   private async drainQueue(managed: ManagedThreadSession): Promise<void> {
@@ -1188,6 +1397,14 @@ export class OarCoordinatorSupervisor {
       typeof payload.context?.tokens === 'number' ? payload.context.tokens : undefined;
     const ctxWindow =
       typeof payload.context?.contextWindow === 'number' ? payload.context.contextWindow : null;
+    if (
+      ctxTokens !== undefined &&
+      ctxWindow !== null &&
+      ctxWindow > 0 &&
+      ctxTokens / ctxWindow >= COORDINATOR_COMPACT_AT_CONTEXT_RATIO
+    ) {
+      managed.compactDue = true;
+    }
     const stepId = input.messageId ?? `${managed.sessionId}:${managed.live.runEpoch}`;
     const hasTokenDelta = deltaIn !== 0 || deltaOut !== 0 || deltaCr !== 0 || deltaCw !== 0;
 
