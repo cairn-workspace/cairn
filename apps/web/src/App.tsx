@@ -235,7 +235,7 @@ export function App() {
       } else {
         mountChrome();
       }
-      prefetchTimer = window.setTimeout(registerPrefetch, 350);
+      prefetchTimer = window.setTimeout(registerPrefetch, 1000);
     }, 350);
     return () => {
       disposed = true;
