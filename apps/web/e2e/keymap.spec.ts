@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
 import { expect, type Page, test } from '@playwright/test';
+import { WebSocketServer } from 'ws';
 import { KEY_COMMAND_IDS } from '../src/keymap/bindings.js';
 import { HISTORY, mockLive, TASK, THREAD } from './chief-home-mock';
 import { expectDraft } from './plain-field';
@@ -455,6 +457,84 @@ test('typing.focusField: a typed character with nothing focused lands in the com
   await page.keyboard.type('hi');
   await expect(composer(page)).toBeFocused();
   await expectDraft(composer(page)).toBe('hi');
+});
+
+test('desktop.shrink: Escape shrinks an enlarged desktop screen back to the panel', async ({ page }) => {
+  const relay = new WebSocketServer({
+    host: '127.0.0.1',
+    port: 0,
+    handleProtocols: (protocols) => (protocols.has('binary') ? 'binary' : false),
+  });
+  relay.on('connection', (ws) => {
+    let stage = 0;
+    ws.send(Buffer.from('RFB 003.008\n', 'ascii'));
+    ws.on('message', (raw: Buffer) => {
+      stage += 1;
+      if (stage === 1) ws.send(Buffer.from([1, 1]));
+      else if (stage === 2) ws.send(Buffer.from([0, 0, 0, 0]));
+      else if (stage === 3) {
+        const pf = [32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 0, 8, 16, 0, 0, 0];
+        ws.send(Buffer.from([0, 64, 0, 40, ...pf, 0, 0, 0, 2, 0x74, 0x77]));
+      } else if (raw[0] === 3) {
+        const head = Buffer.from([0, 0, 0, 1, 0, 0, 0, 0, 0, 64, 0, 40, 0, 0, 0, 0]);
+        ws.send(Buffer.concat([head, Buffer.alloc(64 * 40 * 4, 0x40)]));
+      }
+    });
+  });
+  await new Promise<void>((resolve) => relay.once('listening', () => resolve()));
+  page.once('close', () => relay.close());
+  const screenUrl = `ws://127.0.0.1:${(relay.address() as AddressInfo).port}/desktop-stream`;
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      messages: [],
+      machines: [
+        {
+          id: 'm-tw',
+          kind: 'remote',
+          name: 'tw-dev',
+          online: true,
+          capabilities: { mcpServers: [], skills: [], osPlatform: 'linux', desktop: { ready: true } },
+        },
+      ],
+    },
+    (path, route, json) => {
+      if (path === '/api/computers' && route.request().method() === 'GET') {
+        return json({
+          computers: [
+            {
+              id: 'comp-desk',
+              kind: 'desktop',
+              scopeKey: 'desktop:m-tw',
+              state: 'running',
+              controlHolder: 'none',
+              handoffReason: null,
+              machine: { id: 'm-tw', name: 'tw-dev', online: true },
+              activity: null,
+            },
+          ],
+        });
+      }
+      if (path === '/api/teams/t1/computers/comp-desk/screen' && route.request().method() === 'POST') {
+        return json({
+          path: screenUrl,
+          wsProtocols: ['binary'],
+          kind: 'view',
+          expiresAt: Date.now() + 60_000,
+          generation: 1,
+        });
+      }
+      return undefined;
+    },
+  );
+  await page.goto('/app?pane=machines');
+  const screen = page.getByRole('complementary', { name: '执行机' }).getByTestId('computer-screen');
+  await expect(screen).toHaveAttribute('data-state', 'live');
+  await screen.getByTestId('desktop-screen-enlarge').click();
+  await expect(screen).toHaveAttribute('data-enlarged', 'true');
+  await page.keyboard.press('Escape');
+  await expect(screen).not.toHaveAttribute('data-enlarged', 'true');
 });
 
 test('every binding in the keymap has a test here', () => {
