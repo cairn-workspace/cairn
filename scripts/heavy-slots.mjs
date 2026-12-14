@@ -496,51 +496,58 @@ function isSpillableCommand(command, env = process.env, cwd = process.cwd()) {
   ) {
     return false;
   }
-  return /vitest|\btsc\b|typecheck|biome/.test(joined);
-}
-
-function readPlacementAlarmState(env = process.env) {
-  const alarmPath = env.PLACEMENT_ALARM_STATE_PATH ?? join(tmpdir(), 'cairn-placement-alarm.json');
-  try {
-    if (!existsSync(alarmPath)) return {};
-    return JSON.parse(readFileSync(alarmPath, 'utf8')) ?? {};
-  } catch {
-    return {};
-  }
+  return /vitest|\btsc\b|typecheck|biome|test:changed|test-changed|\blint\b/.test(joined);
 }
 
 async function evaluatePlacement({
   env = process.env,
   jobKind = 'generic',
   canSpill = false,
+  recordMetric = true,
+  lastRecordedTarget,
+  waitMs = 0,
 } = {}) {
   if (env.CAIRN_DISABLE_PLACEMENT === '1') return null;
   const placement = await loadPlacementModule();
   if (!placement) return null;
+  const nowMs = Date.now();
   const twDev = placement.probeLocalTwDev();
-  const mini = canSpill ? placement.probeMacMini() : { name: 'macmini', available: false };
-  const alarmState = readPlacementAlarmState(env);
-  const twDevWithAdmit = { ...twDev, admit: alarmState['tw-dev']?.admit ?? true };
-  const miniWithAdmit = { ...mini, admit: alarmState.macmini?.admit ?? true };
+  const mini = placement.probeMacMiniCached
+    ? placement.probeMacMiniCached({ nowMs })
+    : canSpill
+      ? placement.probeMacMini()
+      : { name: 'macmini', available: false };
+  const alarmStatePath =
+    env.PLACEMENT_ALARM_STATE_PATH ?? join(tmpdir(), 'cairn-placement-alarm.json');
+  const alarm = placement.syncAlarmState
+    ? placement.syncAlarmState({ alarmStatePath, twDev, mini, nowMs })
+    : { state: {}, alarmTriggered: false };
+  const twDevWithAdmit = { ...twDev, admit: alarm.state['tw-dev']?.admit ?? true };
+  const miniWithAdmit = { ...mini, admit: alarm.state.macmini?.admit ?? true };
   const decision = placement.pickPlacementTarget({
     machines: [twDevWithAdmit, miniWithAdmit],
     jobKind,
     canSpillToMini: canSpill,
   });
-  const metricsPath = env.PLACEMENT_METRICS_PATH ?? join(tmpdir(), 'cairn-placement-metrics.jsonl');
-  try {
-    placement.recordPlacementMetric(metricsPath, {
-      ts: Date.now(),
-      target: decision.target,
-      jobKind,
-      waitMs: 0,
-      twDevLoad: twDev.load1,
-      twDevFreeMb: twDev.freeMemMb,
-      miniLoad: mini.available ? mini.load1 : null,
-      miniFreeMb: mini.available ? mini.freeMemMb : null,
-      alarmTriggered: Boolean(alarmState['tw-dev']?.alarm || alarmState.macmini?.alarm),
-    });
-  } catch {}
+  const shouldRecord =
+    recordMetric && (lastRecordedTarget === undefined || lastRecordedTarget !== decision.target);
+  if (shouldRecord) {
+    const metricsPath =
+      env.PLACEMENT_METRICS_PATH ?? join(tmpdir(), 'cairn-placement-metrics.jsonl');
+    try {
+      placement.recordPlacementMetric(metricsPath, {
+        ts: nowMs,
+        target: decision.target,
+        jobKind,
+        waitMs,
+        twDevLoad: twDev.load1,
+        twDevFreeMb: twDev.freeMemMb,
+        miniLoad: mini.available ? mini.load1 : null,
+        miniFreeMb: mini.available ? mini.freeMemMb : null,
+        alarmTriggered: alarm.alarmTriggered,
+      });
+    } catch {}
+  }
   return decision;
 }
 
@@ -555,6 +562,7 @@ export async function acquireSlot({
   light = null,
   weight,
   label,
+  canSpill,
 } = {}) {
   const { countEnv, defaultCount = defaultSlotCount(), dirName = '', reserveBytes = 0 } = pool;
   const effectiveLabel = label ?? pool.label ?? 'heavy-slots';
@@ -639,25 +647,34 @@ export async function acquireSlot({
   };
   let placementBlockedSince = null;
   let placementLogged = false;
+  let lastPlacementMetricTarget = null;
+  const allowSpill = canSpill ?? env.CAIRN_PLACEMENT_CAN_SPILL === '1';
   const usePlacement =
     env.CAIRN_DISABLE_PLACEMENT !== '1' && !env.CAIRN_HEAVY_SLOTS_DIR && dirName === '';
   const placementAdmits = async () => {
     if (!usePlacement) return true;
+    const waitedMs = placementBlockedSince === null ? 0 : Date.now() - placementBlockedSince;
     const decision = await evaluatePlacement({
       env,
       jobKind: placementJobKind(effectiveLabel),
-      canSpill: false,
+      canSpill: allowSpill,
+      recordMetric: true,
+      lastRecordedTarget: lastPlacementMetricTarget,
+      waitMs: waitedMs,
     });
+    if (decision !== null) {
+      lastPlacementMetricTarget = decision.target;
+    }
     if (decision === null || decision.target !== 'wait') {
       placementBlockedSince = null;
       placementLogged = false;
       return true;
     }
     placementBlockedSince ??= Date.now();
-    const waitedMs = Date.now() - placementBlockedSince;
-    if (cpuMaxWait > 0 && waitedMs >= cpuMaxWait) {
+    const totalWaitedMs = Date.now() - placementBlockedSince;
+    if (cpuMaxWait > 0 && totalWaitedMs >= cpuMaxWait) {
       log(
-        `[${effectiveLabel}] placement queue held for ${Math.round(waitedMs / 1000)}s; starting anyway`,
+        `[${effectiveLabel}] placement queue held for ${Math.round(totalWaitedMs / 1000)}s; starting anyway`,
       );
       return true;
     }

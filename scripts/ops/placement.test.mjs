@@ -12,9 +12,11 @@ import {
   parseMacProbeOutput,
   parseProcMeminfo,
   pickPlacementTarget,
+  probeMacMiniCached,
   recordPlacementMetric,
   runStressDrill,
   summarizePlacementMetrics,
+  syncAlarmState,
 } from './placement.mjs';
 
 test('computeMachineBudget excludes prodReserveMb on tw-dev vs macmini', () => {
@@ -215,4 +217,85 @@ test('parseProcMeminfo, parseMacProbeOutput, isMachineHealthy, and runStressDril
   assert.equal(drill.spreadAcrossBoth, true);
   assert.equal(drill.twDevFreeAbove20Pct, true);
   assert.equal(drill.prodHealthStatus, 200);
+});
+
+test('syncAlarmState persists breach state and fires newlyTriggered only on false->true transition', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'placement-alarm-'));
+  const alarmStatePath = path.join(dir, 'alarm.json');
+  const startMs = 1_700_000_000_000;
+  const badTw = {
+    name: 'tw-dev',
+    cores: 8,
+    totalMemMb: 32768,
+    freeMemMb: 18000,
+    load1: 20.0,
+    available: true,
+  };
+  const okMini = {
+    name: 'macmini',
+    cores: 10,
+    totalMemMb: 16384,
+    freeMemMb: 10000,
+    load1: 1.2,
+    available: true,
+  };
+
+  const first = syncAlarmState({ alarmStatePath, twDev: badTw, mini: okMini, nowMs: startMs });
+  assert.equal(first.alarmTriggered, false);
+  assert.equal(first.newlyTriggered.length, 0);
+  assert.equal(fs.existsSync(alarmStatePath), true);
+
+  const second = syncAlarmState({
+    alarmStatePath,
+    twDev: badTw,
+    mini: okMini,
+    nowMs: startMs + DEFAULT_ALARM_SUSTAIN_MS,
+  });
+  assert.equal(second.alarmTriggered, true);
+  assert.equal(second.state['tw-dev'].admit, false);
+  assert.deepEqual(
+    second.newlyTriggered.map((a) => a.machine),
+    ['tw-dev'],
+  );
+
+  const third = syncAlarmState({
+    alarmStatePath,
+    twDev: badTw,
+    mini: okMini,
+    nowMs: startMs + DEFAULT_ALARM_SUSTAIN_MS + 60_000,
+  });
+  assert.equal(third.alarmTriggered, true);
+  assert.equal(third.newlyTriggered.length, 0);
+
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('probeMacMiniCached reuses fresh cache within ttlMs and refreshes after expiry', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'placement-mini-cache-'));
+  const cachePath = path.join(dir, 'mini-cache.json');
+  let probeCalls = 0;
+  const probeFn = () => {
+    probeCalls += 1;
+    return {
+      name: 'macmini',
+      cores: 10,
+      totalMemMb: 16384,
+      freeMemMb: 10000,
+      load1: 1.5,
+      available: true,
+      runningSlots: 0,
+    };
+  };
+
+  const t0 = 1_700_000_000_000;
+  const s1 = probeMacMiniCached({ cachePath, ttlMs: 15_000, nowMs: t0, probeFn });
+  const s2 = probeMacMiniCached({ cachePath, ttlMs: 15_000, nowMs: t0 + 5_000, probeFn });
+  const s3 = probeMacMiniCached({ cachePath, ttlMs: 15_000, nowMs: t0 + 20_000, probeFn });
+
+  assert.equal(s1.available, true);
+  assert.equal(s2.load1, 1.5);
+  assert.equal(s3.available, true);
+  assert.equal(probeCalls, 2);
+
+  fs.rmSync(dir, { recursive: true, force: true });
 });

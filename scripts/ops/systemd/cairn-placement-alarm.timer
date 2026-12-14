@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Cairn heavy-job placement alarm monitor every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=60s
+AccuracySec=5s
+Unit=cairn-placement-alarm.service
+
+[Install]
+WantedBy=timers.target

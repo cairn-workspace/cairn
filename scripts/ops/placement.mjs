@@ -386,6 +386,13 @@ export const DEFAULT_PLACEMENT_METRICS_PATH = path.join(
   os.tmpdir(),
   'cairn-placement-metrics.jsonl',
 );
+export const DEFAULT_ALARM_STATE_PATH = path.join(os.tmpdir(), 'cairn-placement-alarm.json');
+export const DEFAULT_ALARM_EVENTS_PATH = path.join(
+  os.tmpdir(),
+  'cairn-placement-alarm-events.jsonl',
+);
+export const DEFAULT_MINI_CACHE_PATH = path.join(os.tmpdir(), 'cairn-placement-mini-cache.json');
+export const DEFAULT_MINI_CACHE_TTL_MS = 15_000;
 
 export function formatPlacementSection(summary) {
   if (!summary || summary.totalEvents === 0) {
@@ -548,6 +555,146 @@ export function probeMacMini({
   }
 }
 
+export function probeMacMiniCached({
+  cachePath = process.env.PLACEMENT_MINI_CACHE_PATH ?? DEFAULT_MINI_CACHE_PATH,
+  ttlMs = DEFAULT_MINI_CACHE_TTL_MS,
+  nowMs = Date.now(),
+  forceRefresh = false,
+  probeFn = probeMacMini,
+  ...probeOpts
+} = {}) {
+  if (!forceRefresh && ttlMs > 0) {
+    const cached = readJsonIfExists(cachePath, null);
+    if (
+      cached &&
+      typeof cached.ts === 'number' &&
+      nowMs - cached.ts >= 0 &&
+      nowMs - cached.ts <= ttlMs &&
+      cached.sample &&
+      typeof cached.sample === 'object'
+    ) {
+      return cached.sample;
+    }
+  }
+  const sample = probeFn(probeOpts);
+  try {
+    writeJsonAtomic(cachePath, { ts: nowMs, sample });
+  } catch {}
+  return sample;
+}
+
+export function syncAlarmState({
+  alarmStatePath = process.env.PLACEMENT_ALARM_STATE_PATH ?? DEFAULT_ALARM_STATE_PATH,
+  twDev,
+  mini = null,
+  nowMs = Date.now(),
+  sustainMs = DEFAULT_ALARM_SUSTAIN_MS,
+} = {}) {
+  const prevState = readJsonIfExists(alarmStatePath, {});
+  let state = prevState;
+
+  const twEval = twDev
+    ? evaluateAlarmState({
+        prevState: state,
+        machine: 'tw-dev',
+        sample: twDev,
+        nowMs,
+        sustainMs,
+      })
+    : null;
+  if (twEval) {
+    state = twEval.state;
+  }
+
+  const miniEval = mini?.available
+    ? evaluateAlarmState({
+        prevState: state,
+        machine: 'macmini',
+        sample: mini,
+        nowMs,
+        sustainMs,
+      })
+    : null;
+  if (miniEval) {
+    state = miniEval.state;
+  }
+
+  try {
+    writeJsonAtomic(alarmStatePath, state);
+  } catch {}
+
+  const alerts = [twEval, miniEval]
+    .filter((entry) => entry?.alarm)
+    .map((entry) => ({
+      machine: entry.machine,
+      admit: entry.admit,
+      breachDurationMs: entry.breachDurationMs,
+      reasons: entry.reasons,
+    }));
+
+  const newlyTriggered = alerts.filter((alert) => !prevState?.[alert.machine]?.alarm);
+
+  return {
+    state,
+    alerts,
+    newlyTriggered,
+    alarmTriggered: alerts.length > 0,
+    twEval,
+    miniEval,
+  };
+}
+
+export function notifyPlacementAlarms({
+  newlyTriggered = [],
+  nowMs = Date.now(),
+  eventsPath = process.env.PLACEMENT_ALARM_EVENTS_PATH ?? DEFAULT_ALARM_EVENTS_PATH,
+  webhookUrl = process.env.CAIRN_ALERT_WEBHOOK_URL ?? '',
+  execImpl = execFileSync,
+} = {}) {
+  if (!Array.isArray(newlyTriggered) || newlyTriggered.length === 0) {
+    return [];
+  }
+  const sent = [];
+  for (const alert of newlyTriggered) {
+    const record = {
+      ts: nowMs,
+      machine: alert.machine,
+      admit: alert.admit,
+      breachDurationMs: alert.breachDurationMs,
+      reasons: alert.reasons,
+    };
+    try {
+      fs.mkdirSync(path.dirname(eventsPath), { recursive: true });
+      fs.appendFileSync(eventsPath, `${JSON.stringify(record)}\n`, 'utf8');
+    } catch {}
+    process.stderr.write(
+      `[placement-alarm] ${alert.machine} paused admission after ${Math.round(alert.breachDurationMs / 1000)}s breach (${alert.reasons.join(', ')})\n`,
+    );
+    if (webhookUrl) {
+      try {
+        execImpl(
+          'curl',
+          [
+            '-fsS',
+            '-m',
+            '5',
+            '-H',
+            'Content-Type: application/json',
+            '-d',
+            JSON.stringify({
+              text: `[cairn-placement] ALARM on ${alert.machine}: ${alert.reasons.join(', ')} (admission paused)`,
+            }),
+            webhookUrl,
+          ],
+          { encoding: 'utf8', timeout: 7_000 },
+        );
+      } catch {}
+    }
+    sent.push(record);
+  }
+  return sent;
+}
+
 export async function runStressDrill({
   lanes = 6,
   jobKind = 'vitest',
@@ -643,6 +790,7 @@ function parseCliArgs(argv) {
     mode: null,
     kind: 'generic',
     canSpill: false,
+    notify: false,
     json: false,
     windowHours: 24,
     lanes: 6,
@@ -663,6 +811,8 @@ function parseCliArgs(argv) {
       i += 1;
     } else if (arg === '--can-spill') {
       flags.canSpill = true;
+    } else if (arg === '--notify') {
+      flags.notify = true;
     } else if (arg === '--json') {
       flags.json = true;
     } else if (arg === '--window-hours' && argv[i + 1]) {
@@ -689,7 +839,9 @@ function readJsonIfExists(filePath, fallback) {
 
 function writeJsonAtomic(filePath, value) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
+  const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}`;
+  fs.writeFileSync(tmpPath, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
+  fs.renameSync(tmpPath, filePath);
 }
 
 async function defaultProdHealthCheck() {
@@ -713,16 +865,17 @@ export async function runCli(argv = process.argv.slice(2)) {
     process.env.PLACEMENT_ALARM_STATE_PATH ?? path.join(os.tmpdir(), 'cairn-placement-alarm.json');
 
   if (flags.mode === 'pick') {
+    const nowMs = Date.now();
     const twDev = probeLocalTwDev();
-    const mini = flags.canSpill ? probeMacMini() : { name: 'macmini', available: false };
-    const prevAlarmState = readJsonIfExists(alarmStatePath, {});
+    const mini = probeMacMiniCached({ nowMs });
+    const alarm = syncAlarmState({ alarmStatePath, twDev, mini, nowMs });
     const twDevWithAdmit = {
       ...twDev,
-      admit: prevAlarmState['tw-dev']?.admit ?? true,
+      admit: alarm.state['tw-dev']?.admit ?? true,
     };
     const miniWithAdmit = {
       ...mini,
-      admit: prevAlarmState.macmini?.admit ?? true,
+      admit: alarm.state.macmini?.admit ?? true,
     };
     const decision = pickPlacementTarget({
       machines: [twDevWithAdmit, miniWithAdmit],
@@ -730,7 +883,7 @@ export async function runCli(argv = process.argv.slice(2)) {
       canSpillToMini: flags.canSpill,
     });
     recordPlacementMetric(metricsPath, {
-      ts: Date.now(),
+      ts: nowMs,
       target: decision.target,
       jobKind: flags.kind,
       waitMs: 0,
@@ -738,7 +891,7 @@ export async function runCli(argv = process.argv.slice(2)) {
       twDevFreeMb: twDev.freeMemMb,
       miniLoad: mini.available ? mini.load1 : null,
       miniFreeMb: mini.available ? mini.freeMemMb : null,
-      alarmTriggered: Boolean(prevAlarmState['tw-dev']?.alarm || prevAlarmState.macmini?.alarm),
+      alarmTriggered: alarm.alarmTriggered,
     });
 
     if (flags.json) {
@@ -767,40 +920,32 @@ export async function runCli(argv = process.argv.slice(2)) {
   if (flags.mode === 'check-alarm') {
     const nowMs = Date.now();
     const twDev = probeLocalTwDev();
-    const mini = probeMacMini();
-    let state = readJsonIfExists(alarmStatePath, {});
+    const mini = probeMacMiniCached({ nowMs, forceRefresh: true });
+    const alarm = syncAlarmState({ alarmStatePath, twDev, mini, nowMs });
 
-    const twEval = evaluateAlarmState({
-      prevState: state,
-      machine: 'tw-dev',
-      sample: twDev,
-      nowMs,
-    });
-    state = twEval.state;
-
-    let miniEval = null;
-    if (mini.available) {
-      miniEval = evaluateAlarmState({
-        prevState: state,
-        machine: 'macmini',
-        sample: mini,
-        nowMs,
+    if ((flags.notify || process.env.PLACEMENT_NOTIFY === '1') && alarm.newlyTriggered.length > 0) {
+      notifyPlacementAlarms({ newlyTriggered: alarm.newlyTriggered, nowMs });
+    }
+    if (alarm.alarmTriggered) {
+      recordPlacementMetric(metricsPath, {
+        ts: nowMs,
+        target: 'alarm',
+        jobKind: 'monitor',
+        waitMs: 0,
+        twDevLoad: twDev.load1,
+        twDevFreeMb: twDev.freeMemMb,
+        miniLoad: mini.available ? mini.load1 : null,
+        miniFreeMb: mini.available ? mini.freeMemMb : null,
+        alarmTriggered: true,
       });
-      state = miniEval.state;
     }
 
-    writeJsonAtomic(alarmStatePath, state);
-    const alerts = [twEval, miniEval].filter((entry) => entry && entry.alarm);
     const payload = {
       ts: nowMs,
-      alarmTriggered: alerts.length > 0,
-      alerts: alerts.map((entry) => ({
-        machine: entry.machine,
-        admit: entry.admit,
-        breachDurationMs: entry.breachDurationMs,
-        reasons: entry.reasons,
-      })),
-      machines: state,
+      alarmTriggered: alarm.alarmTriggered,
+      newlyTriggered: alarm.newlyTriggered,
+      alerts: alarm.alerts,
+      machines: alarm.state,
     };
 
     if (flags.json) {
