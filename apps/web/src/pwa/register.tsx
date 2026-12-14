@@ -20,29 +20,31 @@ async function consumePendingNav(route: (href: string) => void): Promise<void> {
   }
 }
 
+export function startPwaBridge(navigate: (href: string) => void): () => void {
+  if (!('serviceWorker' in navigator)) return () => {};
+  void syncPushAuthToken(readStoredToken());
+  navigator.serviceWorker.register(SW_URL).catch((error) => {
+    console.debug('cairn: recoverable operation failed', error);
+  });
+  const onMessage = (event: MessageEvent) => {
+    const data = event.data as { type?: unknown; href?: unknown } | null;
+    if (data?.type === 'notificationclick' && typeof data.href === 'string') {
+      navigate(data.href);
+      void caches
+        .open(NAV_CACHE)
+        .then((cache) => cache.delete(NAV_SLOT))
+        .catch((error) => {
+          console.debug('cairn: recoverable operation failed', error);
+        });
+    }
+  };
+  navigator.serviceWorker.addEventListener('message', onMessage);
+  void consumePendingNav(navigate);
+  return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+}
+
 export function PwaBridge() {
   const navigate = useNavigate();
-  useEffect(() => {
-    if (!('serviceWorker' in navigator)) return;
-    void syncPushAuthToken(readStoredToken());
-    navigator.serviceWorker.register(SW_URL).catch((error) => {
-      console.debug('cairn: recoverable operation failed', error);
-    });
-    const onMessage = (event: MessageEvent) => {
-      const data = event.data as { type?: unknown; href?: unknown } | null;
-      if (data?.type === 'notificationclick' && typeof data.href === 'string') {
-        navigate(data.href);
-        void caches
-          .open(NAV_CACHE)
-          .then((cache) => cache.delete(NAV_SLOT))
-          .catch((error) => {
-            console.debug('cairn: recoverable operation failed', error);
-          });
-      }
-    };
-    navigator.serviceWorker.addEventListener('message', onMessage);
-    void consumePendingNav((href) => navigate(href));
-    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
-  }, [navigate]);
+  useEffect(() => startPwaBridge((href) => navigate(href)), [navigate]);
   return <Outlet />;
 }

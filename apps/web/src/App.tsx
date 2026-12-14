@@ -68,10 +68,6 @@ const TokenGate = retryableLazy(
   () => import('./overlay/token-gate.js').then((m) => ({ default: m.TokenGate })),
   { warmup: false },
 );
-const PwaBridge = retryableLazy(
-  () => import('./pwa/register.js').then((m) => ({ default: m.PwaBridge })),
-  { warmup: false },
-);
 
 function RouteBoundary({ children }: { children: ReactNode }) {
   const { pathname, search } = useLocation();
@@ -207,7 +203,17 @@ export function App() {
   useEffect(() => {
     let idleId: number | null = null;
     let prefetchTimer: number | null = null;
-    const mountChrome = () => setChromeReady(true);
+    let stopPwa: (() => void) | undefined;
+    let disposed = false;
+    const mountChrome = () => {
+      setChromeReady(true);
+      void import('./pwa/register.js').then((m) => {
+        if (disposed) return;
+        stopPwa = m.startPwaBridge((href) => {
+          void router.navigate(href);
+        });
+      });
+    };
     const registerPrefetch = () => {
       void Promise.all([
         import('./lib/route-prefetch.js'),
@@ -232,6 +238,8 @@ export function App() {
       prefetchTimer = window.setTimeout(registerPrefetch, 350);
     }, 350);
     return () => {
+      disposed = true;
+      stopPwa?.();
       window.clearTimeout(timer);
       if (prefetchTimer !== null) window.clearTimeout(prefetchTimer);
       if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
@@ -245,7 +253,6 @@ export function App() {
         <RouterProvider router={router} />
         {chromeReady ? (
           <Suspense fallback={null}>
-            <PwaBridge />
             <ImPairingRequestBanner />
             <TokenGate />
           </Suspense>
