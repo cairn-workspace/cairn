@@ -30,11 +30,6 @@ import {
   summarizeInstallation,
 } from './sessionless.js';
 
-/**
- * By default, capability probes run once per runner lifecycle (or on explicit refresh /
- * runtime version change), never on a periodic timer that spawns CLIs in a loop.
- * Callers and tests may pass a finite positive `cacheTtlMs` to opt into TTL expiry.
- */
 export const DEFAULT_CAPABILITIES_CACHE_TTL_MS = Number.POSITIVE_INFINITY;
 export const OAR_PRESENCE_PROBE_GRACE_MS = 1_500;
 const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
@@ -71,7 +66,6 @@ export type OarPresenceCapabilitiesCollector = (() => Promise<OarPresenceCapabil
   readonly probeSpawnsLastHour: () => number;
 };
 
-/** Removes leftover `cairn-overlay-*` temporary home directories older than `maxAgeMs`. */
 export function cleanupStaleOverlayDirs(
   baseDir: string = tmpdir(),
   maxAgeMs: number = DEFAULT_STALE_OVERLAY_MAX_AGE_MS,
@@ -89,12 +83,10 @@ export function cleanupStaleOverlayDirs(
           rmSync(fullPath, { recursive: true, force: true });
           removed += 1;
         }
-      } catch {
-        // Best-effort cleanup; ignore concurrent removal or permission errors.
-      }
+      } catch {}
     }
   } catch {
-    // Ignore unreadable tmpdir.
+    return removed;
   }
   return removed;
 }

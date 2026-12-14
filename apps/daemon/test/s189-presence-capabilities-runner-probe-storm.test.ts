@@ -77,7 +77,6 @@ describe('s189 runner probe storm root-cause regression', () => {
         probeRuntimes: runtimesProbe,
       });
 
-      // Simulate 10 minutes of 30s presence ticks (20 ticks).
       let lastResult = await collector();
       for (let tick = 0; tick < 20; tick += 1) {
         clock += 30_000;
@@ -136,7 +135,6 @@ describe('s189 runner probe storm root-cause regression', () => {
       expect(aborted).toBe(true);
       expect(listModels).toHaveBeenCalledTimes(1);
 
-      // Advancing 5 more minutes must not re-spawn the timed-out probe.
       clock += 300_000;
       await vi.advanceTimersByTimeAsync(300_000);
       await collector();

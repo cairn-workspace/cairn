@@ -23,11 +23,9 @@ describe('s189 machine-oar-runner cached account prober', () => {
     expect(first).toBeUndefined();
     expect(snapshot).toHaveBeenCalledTimes(1);
 
-    // Concurrent presence tick while snapshot is in flight reuses the in-flight probe.
     await prober.probe();
     expect(snapshot).toHaveBeenCalledTimes(1);
 
-    // Late resolution triggers ONE follow-up presence, which reads cache without re-probing.
     resolveSnap({ claude: { activeAccountId: 'a1', accounts: [] } });
     await Promise.resolve();
     await Promise.resolve();
@@ -37,7 +35,6 @@ describe('s189 machine-oar-runner cached account prober', () => {
     expect(followUp).toEqual({ claude: { activeAccountId: 'a1', accounts: [] } });
     expect(snapshot).toHaveBeenCalledTimes(1);
 
-    // Marking dirty explicitly triggers one fresh snapshot.
     prober.markDirty();
     const proberFast = createCachedAccountProber({
       snapshot: vi.fn(async () => ({ claude: { activeAccountId: 'a2', accounts: [] } })),
