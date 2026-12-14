@@ -1,3 +1,4 @@
+import { createDecipheriv, createHash } from 'node:crypto';
 import { createServer, type Server, type Socket } from 'node:net';
 import { afterEach, describe, expect, test } from 'vitest';
 import { connectDesktopScreen } from '../src/desktop/desktop-stream.js';
@@ -218,5 +219,111 @@ describe('s196 macOS Screen Sharing local VNC auth & raw byte piping', () => {
         signal: new AbortController().signal,
       }),
     ).rejects.toThrow(/password/i);
+  });
+
+  test('completes Apple ARD (securityType=30) DH+MD5+AES-128-ECB auth locally', async () => {
+    const primeVal = 0xd4bcd52406f69b35n;
+    const prime = Buffer.from(primeVal.toString(16).padStart(16, '0'), 'hex');
+    const serverPriv = 0x123456789abcdef1n;
+    const modPowTest = (base: bigint, exp: bigint, mod: bigint) => {
+      let res = 1n;
+      let b = base % mod;
+      let e = exp;
+      while (e > 0n) {
+        if ((e & 1n) === 1n) res = (res * b) % mod;
+        e >>= 1n;
+        b = (b * b) % mod;
+      }
+      return res;
+    };
+    const serverPubVal = modPowTest(2n, serverPriv, primeVal);
+    const serverPub = Buffer.from(serverPubVal.toString(16).padStart(16, '0'), 'hex');
+    let decryptedUser = '';
+    let decryptedPass = '';
+
+    const server = createServer((socket) => {
+      let stage: 'ver' | 'sec' | 'ard' = 'ver';
+      let pending = Buffer.alloc(0);
+      socket.write('RFB 003.889\n');
+      socket.on('data', (chunk) => {
+        pending = Buffer.concat([pending, Buffer.from(chunk)]);
+        for (;;) {
+          if (stage === 'ver') {
+            if (pending.length < 12) return;
+            pending = pending.subarray(12);
+            stage = 'sec';
+            socket.write(Buffer.from([1, 30]));
+          } else if (stage === 'sec') {
+            if (pending.length < 1) return;
+            const chosen = pending[0];
+            pending = pending.subarray(1);
+            if (chosen !== 30) {
+              socket.end();
+              return;
+            }
+            stage = 'ard';
+            const header = Buffer.alloc(4);
+            header.writeUInt16BE(2, 0);
+            header.writeUInt16BE(8, 2);
+            socket.write(Buffer.concat([header, prime, serverPub]));
+          } else {
+            if (pending.length < 128 + 8) return;
+            const enc = pending.subarray(0, 128);
+            const clientPub = pending.subarray(128, 136);
+            pending = pending.subarray(136);
+            const sharedVal = modPowTest(
+              BigInt(`0x${clientPub.toString('hex')}`),
+              serverPriv,
+              primeVal,
+            );
+            const shared = Buffer.from(sharedVal.toString(16).padStart(16, '0'), 'hex');
+            const aesKey = createHash('md5').update(shared).digest();
+            const decipher = createDecipheriv('aes-128-ecb', aesKey, null);
+            decipher.setAutoPadding(false);
+            const plain = Buffer.concat([decipher.update(enc), decipher.final()]);
+            decryptedUser = plain.subarray(0, 64).toString('utf8').replace(/\0+$/, '');
+            decryptedPass = plain.subarray(64, 128).toString('utf8').replace(/\0+$/, '');
+            socket.write(Buffer.from([0, 0, 0, 0]));
+            return;
+          }
+        }
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) =>
+      server.listen(0, MAC_SCREEN_SHARING_HOST, () => resolve()),
+    );
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('bind failed');
+
+    const conn = await connectMacVncStream({
+      port: address.port,
+      password: 'ard-password',
+      ardUsername: 'ian',
+      signal: new AbortController().signal,
+    });
+    expect(decryptedUser).toBe('ian');
+    expect(decryptedPass).toBe('ard-password');
+    await conn.close();
+  });
+
+  test('rejects cleanly when upstream VNC server closes during handshake', async () => {
+    const server = createServer((socket) => {
+      socket.write('RFB 003.889\n', () => socket.destroy());
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) =>
+      server.listen(0, MAC_SCREEN_SHARING_HOST, () => resolve()),
+    );
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('bind failed');
+
+    await expect(
+      connectMacVncStream({
+        port: address.port,
+        password: 'pw',
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow(/closed during handshake/i);
   });
 });

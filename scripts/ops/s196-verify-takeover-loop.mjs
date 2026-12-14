@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-/**
- * s196 Playwright verification loop:
- * Measures 20 consecutive 接管 / 交还 toggles on a live desktop stream, asserting:
- * - Single RFB WebSocket connection (0 reconnects across toggles & enlarge/shrink)
- * - 正在连接 never appears on toggle
- * - Button state flip p95 < 100 ms, interactive drag + scroll live p95 < 300 ms
- * - 放大 fills the app window (not OS fullscreen) and Escape shrinks it back
- *
- * Usage:
- *   node scripts/ops/s196-verify-takeover-loop.mjs --url http://127.0.0.1:4173/app?pane=machines [--machine Macmini] [--runs 20] [--screenshot-dir /tmp/s196]
- */
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
