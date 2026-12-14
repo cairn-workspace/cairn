@@ -238,7 +238,7 @@ export function TaskTrunk({
   );
   const presentRef = useRef<Set<string> | null>(null);
   if (presentRef.current === null && ready) {
-    presentRef.current = new Set(shown);
+    presentRef.current = new Set(todoIds);
   }
   const fresh =
     presentRef.current === null ? [] : shown.filter((id) => !presentRef.current?.has(id));
