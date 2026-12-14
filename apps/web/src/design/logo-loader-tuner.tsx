@@ -187,14 +187,14 @@ export function LogoLoaderTuner() {
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="flex flex-col gap-3 rounded-lg border border-border bg-background p-4">
+        <div className="flex flex-col gap-3 rounded-(--radius-card) border border-border bg-background p-4">
           <div className="flex items-center justify-between text-caption text-content-secondary">
             <span>Coordinator Thinking Pill &amp; Inline Trace</span>
             <span>{custom ? 'Custom' : PRESETS[preset].name}</span>
           </div>
 
-          <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
-            <div className="self-end rounded-2xl bg-muted px-3 py-1.5 text-chat text-foreground">
+          <div className="flex flex-col gap-3 rounded-(--radius-card) border border-border bg-card p-4">
+            <div className="self-end rounded-full bg-muted px-3 py-1.5 text-chat text-foreground">
               Check today&apos;s board progress
             </div>
             <span
@@ -206,8 +206,8 @@ export function LogoLoaderTuner() {
             </span>
           </div>
 
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card p-3">
-            <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex items-center justify-between gap-3 rounded-(--radius-card) border border-border bg-card p-3">
+            <div className="flex min-w-0 items-center gap-2">
               <LogoLoader config={effectiveConfig} paused={paused} reducedMotion={reducedMotion} />
               <div className="min-w-0">
                 <div className="truncate text-ui text-foreground">
@@ -218,7 +218,7 @@ export function LogoLoaderTuner() {
                 </div>
               </div>
             </div>
-            <div className="flex flex-none flex-col items-center gap-1 rounded-md border border-border bg-background px-3 py-2">
+            <div className="flex flex-none flex-col items-center gap-1 rounded-(--radius-control) border border-border bg-background px-3 py-2">
               <LogoLoader
                 config={{ ...effectiveConfig, sizePx: 48 }}
                 paused={paused}
@@ -243,13 +243,13 @@ export function LogoLoaderTuner() {
           </div>
         </div>
 
-        <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-card p-4">
+        <div className="flex flex-col gap-2 rounded-(--radius-card) border border-border bg-card p-4">
           {SLIDERS.map((def) => {
             const val = config[def.key];
             return (
               <div
                 key={def.key}
-                className="grid grid-cols-12 items-center gap-2 rounded-md bg-background px-2.5 py-1.5"
+                className="grid grid-cols-12 items-center gap-2 rounded-(--radius-control) bg-background px-2.5 py-1.5"
               >
                 <label
                   htmlFor={`loader-knob-${def.key}`}
@@ -266,7 +266,7 @@ export function LogoLoaderTuner() {
                     step={def.step}
                     value={val}
                     onChange={(e) => updateField(def.key, Number(e.target.value))}
-                    className="h-5 border-0 bg-transparent px-0 py-0 accent-primary shadow-none focus-visible:ring-0"
+                    className="h-5 border-0 bg-transparent px-1 py-0 accent-primary shadow-none focus-visible:ring-0"
                   />
                 </div>
                 <span className="col-span-2 text-right font-mono text-caption text-content-secondary tabular-nums">
@@ -277,7 +277,7 @@ export function LogoLoaderTuner() {
             );
           })}
 
-          <div className="grid grid-cols-12 items-center gap-2 rounded-md bg-background px-2.5 py-1.5">
+          <div className="grid grid-cols-12 items-center gap-2 rounded-(--radius-control) bg-background px-2.5 py-1.5">
             <span className="col-span-4 text-caption text-foreground">Motion Mode</span>
             <div className="col-span-8">
               <Select
@@ -300,7 +300,7 @@ export function LogoLoaderTuner() {
             </div>
           </div>
 
-          <div className="grid grid-cols-12 items-center gap-2 rounded-md bg-background px-2.5 py-1.5">
+          <div className="grid grid-cols-12 items-center gap-2 rounded-(--radius-control) bg-background px-2.5 py-1.5">
             <span className="col-span-4 text-caption text-foreground">Easing Curve</span>
             <div className="col-span-8">
               <Select
