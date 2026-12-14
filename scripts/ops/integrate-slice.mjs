@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,6 +10,7 @@ const OPS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_BASE = process.env.CAIRN_SHIP_BASE_BRANCH ?? 'main';
 const DEFAULT_INT_WT =
   process.env.CAIRN_INTEGRATE_WORKTREE ?? '/home/xmon/Code/AgentProjects/cairn';
+const DEFAULT_GITHUB_REPO = process.env.CAIRN_GITHUB_REPO ?? 'xiechimon/cairn';
 
 function parseArgs(argv) {
   const args = {
@@ -18,6 +20,10 @@ function parseArgs(argv) {
     worktree: '',
     evidenceDir: '',
     dryRun: false,
+    runChecks: false,
+    githubCi: false,
+    repo: DEFAULT_GITHUB_REPO,
+    required: '',
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -39,6 +45,16 @@ function parseArgs(argv) {
       i += 1;
     } else if (token === '--dry-run') {
       args.dryRun = true;
+    } else if (token === '--run-checks') {
+      args.runChecks = true;
+    } else if (token === '--github-ci') {
+      args.githubCi = true;
+    } else if (token === '--repo') {
+      args.repo = argv[i + 1] ?? DEFAULT_GITHUB_REPO;
+      i += 1;
+    } else if (token === '--required') {
+      args.required = argv[i + 1] ?? '';
+      i += 1;
     } else {
       throw new Error(`Unknown argument: ${token}`);
     }
@@ -84,84 +100,367 @@ function resolveEvidenceDir(slice, explicitDir) {
   return path.join(xdgStateHome, 'cairn', 'evidence', slice);
 }
 
-function loadGateEvidence(evidenceDir) {
-  const candidates = ['gate-e2e.json', 'gate-review.json'];
-  for (const filename of candidates) {
+function resolveScriptPath(envVar, candidates) {
+  if (process.env[envVar]) {
+    return process.env[envVar];
+  }
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return candidates[candidates.length - 1];
+}
+
+function sha256Digest(content) {
+  return `sha256:${crypto.createHash('sha256').update(content, 'utf8').digest('hex')}`;
+}
+
+function makeRunId(prefix) {
+  return `${prefix}-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
+}
+
+function findPreexistingGateFiles(evidenceDir) {
+  const found = [];
+  for (const filename of ['gate-e2e.json', 'gate-review.json']) {
     const fullPath = path.join(evidenceDir, filename);
     if (fs.existsSync(fullPath)) {
-      const raw = fs.readFileSync(fullPath, 'utf8');
-      const data = JSON.parse(raw);
-      return { path: fullPath, filename, data };
+      found.push(fullPath);
     }
   }
-  return null;
+  return found;
 }
 
-function getPatchIds(cwd, range) {
-  const revList = runGit(cwd, ['rev-list', '--reverse', range], {
-    allowFail: true,
-  });
-  if (!revList.ok || !revList.out) {
-    return [];
-  }
-  const commits = revList.out.split('\n').filter(Boolean);
-  const patchIds = [];
+function runChangedAreaE2e({ worktreeDir, baseSha, slice, evidenceDir }) {
+  const heavyScript = resolveScriptPath('CAIRN_HEAVY_SCRIPT', [
+    path.join(worktreeDir, 'scripts', 'ops', 'heavy.sh'),
+    path.join(worktreeDir, 'scripts', 'heavy.sh'),
+    path.join(OPS_DIR, 'heavy.sh'),
+    path.join(OPS_DIR, '..', 'heavy.sh'),
+  ]);
+  const e2eScript = resolveScriptPath('CAIRN_E2E_SCRIPT', [
+    path.join(worktreeDir, 'scripts', 'e2e-affected.mjs'),
+    path.join(worktreeDir, 'scripts', 'ops', 'e2e-affected.mjs'),
+    path.join(OPS_DIR, '..', 'e2e-affected.mjs'),
+    path.join(OPS_DIR, 'e2e-affected.mjs'),
+  ]);
 
-  for (const commit of commits) {
-    const diff = runGit(cwd, ['show', '--format=', commit], { allowFail: true });
-    if (!diff.ok) {
-      return [];
-    }
-    const patch = spawnSync('git', ['patch-id', '--stable'], {
-      cwd,
-      input: diff.out,
+  const env = {
+    ...process.env,
+    PREPUSH_BASE_SHA: baseSha,
+    CAIRN_SLICE: slice,
+    CAIRN_EVIDENCE_DIR: evidenceDir,
+  };
+
+  let result;
+  if (fs.existsSync(heavyScript)) {
+    result = spawnSync('bash', [heavyScript, process.execPath, e2eScript], {
+      cwd: worktreeDir,
+      env,
       encoding: 'utf8',
-      stdio: ['pipe', 'pipe', 'pipe'],
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
-    if (patch.status !== 0) {
-      return [];
-    }
-    const id = (patch.stdout ?? '').trim().split(/\s+/)[0] ?? '';
-    if (!id) {
-      return [];
-    }
-    patchIds.push(id);
+  } else {
+    result = spawnSync(process.execPath, [e2eScript], {
+      cwd: worktreeDir,
+      env,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
   }
 
-  return patchIds;
+  return {
+    ok: result.status === 0,
+    status: result.status ?? 1,
+    stdout: result.stdout ?? '',
+    stderr: result.stderr ?? '',
+  };
 }
 
-function isCleanRebaseOf(cwd, headSha, testedSha, baseRef, recordedBaseSha) {
-  if (headSha === testedSha) {
-    return true;
+function runS175Gates({ worktreeDir, baseSha, evidenceDir }) {
+  if (process.env.CAIRN_SKIP_S175_GATES === '1') {
+    return {
+      ok: true,
+      skipped: true,
+      mutationScore: null,
+      reportPath: null,
+      stdout: '',
+      stderr: '',
+    };
   }
-
-  const headBase = runGit(cwd, ['merge-base', baseRef, headSha], {
-    allowFail: true,
-  });
-  if (!headBase.ok || !headBase.out) {
-    return false;
+  const hasFeatureMap = fs.existsSync(
+    path.join(worktreeDir, '.agents', 'skills', 'verify-cairn', 'feature-map.json'),
+  );
+  if (!hasFeatureMap && process.env.CAIRN_FORCE_S175_GATES !== '1') {
+    return {
+      ok: true,
+      skipped: true,
+      mutationScore: null,
+      reportPath: null,
+      stdout: '',
+      stderr: '',
+    };
   }
-
-  let testedBaseSha = recordedBaseSha || '';
-  if (!testedBaseSha) {
-    const testedBase = runGit(cwd, ['merge-base', baseRef, testedSha], {
-      allowFail: true,
-    });
-    if (!testedBase.ok || !testedBase.out) {
-      return false;
+  const s175Script = resolveScriptPath('CAIRN_S175_GATES_SCRIPT', [
+    path.join(worktreeDir, 'scripts', 'ops', 'run-s175-gates.mjs'),
+    path.join(OPS_DIR, 'run-s175-gates.mjs'),
+  ]);
+  if (!fs.existsSync(s175Script)) {
+    return {
+      ok: true,
+      skipped: true,
+      mutationScore: null,
+      reportPath: null,
+      stdout: '',
+      stderr: '',
+    };
+  }
+  fs.mkdirSync(evidenceDir, { recursive: true });
+  const reportPath = path.join(evidenceDir, 's175-gates.json');
+  const result = spawnSync(
+    process.execPath,
+    [s175Script, '--repo', worktreeDir, '--base', baseSha, '--report-out', reportPath],
+    {
+      cwd: worktreeDir,
+      env: { ...process.env, PREPUSH_BASE_SHA: baseSha },
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
+  let mutationScore = null;
+  if (fs.existsSync(reportPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+      if (typeof parsed?.mutation_score === 'number') {
+        mutationScore = parsed.mutation_score;
+      } else if (typeof parsed?.gates?.mutation?.score === 'number') {
+        mutationScore = parsed.gates.mutation.score;
+      }
+    } catch {
+      mutationScore = null;
     }
-    testedBaseSha = testedBase.out;
+  }
+  return {
+    ok: result.status === 0,
+    skipped: false,
+    status: result.status ?? 1,
+    mutationScore,
+    reportPath,
+    stdout: result.stdout ?? '',
+    stderr: result.stderr ?? '',
+  };
+}
+
+function writeProducedEvidence({
+  evidenceDir,
+  slice,
+  branch,
+  baseSha,
+  baseRef,
+  headSha,
+  verdict,
+  producer,
+  runId,
+  logContent,
+  mutationScore = null,
+  s175ReportPath = null,
+}) {
+  fs.mkdirSync(evidenceDir, { recursive: true });
+  const logPath = path.join(evidenceDir, 'gate-e2e.log');
+  fs.writeFileSync(logPath, logContent, 'utf8');
+  const logDigest = sha256Digest(logContent);
+  const gatePath = path.join(evidenceDir, 'gate-e2e.json');
+  const payload = {
+    slice,
+    branch,
+    base: baseSha,
+    base_ref: baseRef,
+    head: headSha,
+    verdict,
+    producer,
+    run_id: runId,
+    log_digest: logDigest,
+    log_path: logPath,
+    ...(mutationScore !== null ? { mutation_score: mutationScore } : {}),
+    ...(s175ReportPath ? { s175_gates_report: s175ReportPath } : {}),
+    timestamp: new Date().toISOString(),
+  };
+  fs.writeFileSync(gatePath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+  return { gatePath, logPath, logDigest, payload };
+}
+
+function runInternalGateChecks({
+  branchWorktree,
+  slice,
+  branch,
+  ancestorRef,
+  headSha,
+  evidenceDir,
+}) {
+  const baseRes = runGit(branchWorktree, ['merge-base', ancestorRef, headSha], { allowFail: true });
+  const baseSha = baseRes.ok && baseRes.out ? baseRes.out : ancestorRef;
+  const runId = makeRunId('gate');
+
+  const e2eResult = runChangedAreaE2e({
+    worktreeDir: branchWorktree,
+    baseSha,
+    slice,
+    evidenceDir,
+  });
+
+  if (!e2eResult.ok) {
+    const logContent = `[run_id=${runId}] [step=e2e] [status=${e2eResult.status}]\n${e2eResult.stdout}\n${e2eResult.stderr}\n`;
+    writeProducedEvidence({
+      evidenceDir,
+      slice,
+      branch,
+      baseSha,
+      baseRef: ancestorRef,
+      headSha,
+      verdict: 'FAIL',
+      producer: 'integrate-slice',
+      runId,
+      logContent,
+    });
+    fail(
+      `Changed-area E2E failed (code ${e2eResult.status}):\n${(e2eResult.stderr || e2eResult.stdout).trim()}`,
+      e2eResult.status || 1,
+      { code: 'E2E_GATE_FAILED', run_id: runId },
+    );
   }
 
-  const headPatches = getPatchIds(cwd, `${headBase.out}..${headSha}`);
-  const testedPatches = getPatchIds(cwd, `${testedBaseSha}..${testedSha}`);
+  const s175Result = runS175Gates({
+    worktreeDir: branchWorktree,
+    baseSha,
+    evidenceDir,
+  });
 
-  if (headPatches.length === 0 || headPatches.length !== testedPatches.length) {
-    return false;
+  const combinedLog = [
+    `[run_id=${runId}] [head=${headSha}] [base=${baseSha}]`,
+    `[step=e2e] [status=${e2eResult.status}]`,
+    e2eResult.stdout,
+    e2eResult.stderr,
+    `[step=s175] [skipped=${s175Result.skipped}] [status=${s175Result.status ?? 0}]`,
+    s175Result.stdout,
+    s175Result.stderr,
+    '',
+  ].join('\n');
+
+  if (!s175Result.ok) {
+    writeProducedEvidence({
+      evidenceDir,
+      slice,
+      branch,
+      baseSha,
+      baseRef: ancestorRef,
+      headSha,
+      verdict: 'FAIL',
+      producer: 'integrate-slice',
+      runId,
+      logContent: combinedLog,
+      mutationScore: s175Result.mutationScore,
+      s175ReportPath: s175Result.reportPath,
+    });
+    fail(
+      `s175 quality gates failed (code ${s175Result.status}):\n${`${s175Result.stderr}\n${s175Result.stdout}`.trim()}`,
+      1,
+      { code: 'S175_GATE_FAILED', run_id: runId },
+    );
   }
 
-  return headPatches.every((patchId, idx) => patchId === testedPatches[idx]);
+  return writeProducedEvidence({
+    evidenceDir,
+    slice,
+    branch,
+    baseSha,
+    baseRef: ancestorRef,
+    headSha,
+    verdict: 'PASS',
+    producer: 'integrate-slice',
+    runId,
+    logContent: combinedLog,
+    mutationScore: s175Result.mutationScore,
+    s175ReportPath: s175Result.reportPath,
+  });
+}
+
+function verifyGithubActionsGate({
+  branchWorktree,
+  slice,
+  branch,
+  ancestorRef,
+  headSha,
+  evidenceDir,
+  repo,
+  required,
+}) {
+  const ghScript = resolveScriptPath('CAIRN_GITHUB_CI_EVIDENCE_SCRIPT', [
+    path.join(branchWorktree, 'scripts', 'ops', 'github-ci-evidence.mjs'),
+    path.join(OPS_DIR, 'github-ci-evidence.mjs'),
+  ]);
+  if (!fs.existsSync(ghScript)) {
+    fail(`github-ci-evidence.mjs not found at ${ghScript}`, 1, { code: 'GITHUB_CI_UNAVAILABLE' });
+  }
+
+  fs.mkdirSync(evidenceDir, { recursive: true });
+  const ghStateDir = path.join(evidenceDir, 'gh-ci-state');
+  const scriptArgs = [ghScript, '--repo', repo, '--sha', headSha, '--state', ghStateDir];
+  if (required) {
+    scriptArgs.push('--required', required);
+  }
+
+  const res = spawnSync(process.execPath, scriptArgs, {
+    cwd: branchWorktree,
+    env: process.env,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  const runId = makeRunId('github-ci');
+  const baseRes = runGit(branchWorktree, ['merge-base', ancestorRef, headSha], { allowFail: true });
+  const baseSha = baseRes.ok && baseRes.out ? baseRes.out : ancestorRef;
+  const cachePath = path.join(ghStateDir, 'github-evidence', `${headSha}.json`);
+  const cachedRaw = fs.existsSync(cachePath) ? fs.readFileSync(cachePath, 'utf8') : '';
+  const logContent = [
+    `[run_id=${runId}] [repo=${repo}] [sha=${headSha}] [status=${res.status ?? 1}]`,
+    res.stdout ?? '',
+    res.stderr ?? '',
+    cachedRaw,
+    '',
+  ].join('\n');
+
+  if (res.status !== 0) {
+    writeProducedEvidence({
+      evidenceDir,
+      slice,
+      branch,
+      baseSha,
+      baseRef: ancestorRef,
+      headSha,
+      verdict: 'FAIL',
+      producer: 'github-actions',
+      runId,
+      logContent,
+    });
+    fail(
+      `GitHub Actions CI verification failed for ${headSha} (code ${res.status ?? 1}): ${(res.stderr || res.stdout || '').trim()}`,
+      1,
+      { code: 'GITHUB_CI_NOT_GREEN', run_id: runId },
+    );
+  }
+
+  return writeProducedEvidence({
+    evidenceDir,
+    slice,
+    branch,
+    baseSha,
+    baseRef: ancestorRef,
+    headSha,
+    verdict: 'PASS',
+    producer: 'github-actions',
+    runId,
+    logContent,
+  });
 }
 
 function hasOriginRemote(cwd) {
@@ -317,97 +616,61 @@ function main() {
   }
 
   const evidenceDir = resolveEvidenceDir(args.slice, args.evidenceDir);
-  const gate = loadGateEvidence(evidenceDir);
-  if (!gate) {
-    fail(`Missing gate-e2e.json or gate-review.json in ${evidenceDir}`, 1, {
-      code: 'MISSING_GATE',
-    });
-  }
 
-  if (gate.data.verdict !== 'PASS') {
+  if (!args.runChecks && !args.githubCi) {
+    const preexisting = findPreexistingGateFiles(evidenceDir);
+    if (preexisting.length > 0) {
+      fail(
+        `Refusing pre-written gate file(s) (${preexisting.join(', ')}): integrate-slice does not trust agent-written evidence. Pass --run-checks (or use ship-cairn-task.mjs) or --github-ci.`,
+        1,
+        { code: 'UNTRUSTED_GATE_EVIDENCE' },
+      );
+    }
     fail(
-      `Gate ${gate.filename} verdict is '${String(gate.data.verdict ?? '')}', expected 'PASS'`,
+      `Missing unforgeable gate execution for ${args.slice}: pass --run-checks (or use ship-cairn-task.mjs) or --github-ci.`,
       1,
-      { code: 'GATE_NOT_PASS' },
+      { code: 'MISSING_GATE' },
     );
   }
 
-  const testedSha = String(gate.data.head ?? gate.data.sha ?? gate.data.tested_sha ?? '').trim();
-  if (!testedSha) {
-    fail(`Gate ${gate.filename} is missing tested commit SHA`, 1, {
-      code: 'GATE_MISSING_SHA',
-    });
-  }
-
-  const ancestorRef = useSingleTrunkMain
+  const initialAncestorRef = useSingleTrunkMain
     ? resolveMainAncestorRef(branchWorktree, baseRef)
     : baseRef;
 
-  const matchesTested =
-    head.out === testedSha ||
-    isCleanRebaseOf(
-      branchWorktree,
-      head.out,
-      testedSha,
-      ancestorRef,
-      typeof gate.data.base === 'string' ? gate.data.base : '',
-    );
+  const produced = args.githubCi
+    ? verifyGithubActionsGate({
+        branchWorktree,
+        slice: args.slice,
+        branch: branchRes.out,
+        ancestorRef: initialAncestorRef,
+        headSha: head.out,
+        evidenceDir,
+        repo: args.repo,
+        required: args.required,
+      })
+    : runInternalGateChecks({
+        branchWorktree,
+        slice: args.slice,
+        branch: branchRes.out,
+        ancestorRef: initialAncestorRef,
+        headSha: head.out,
+        evidenceDir,
+      });
 
-  if (!matchesTested) {
-    fail(
-      `HEAD (${head.out}) does not match tested SHA (${testedSha}) and is not a clean rebase`,
-      1,
-      { code: 'HEAD_MISMATCH' },
-    );
-  }
-
-  if (process.env.CAIRN_SKIP_S175_GATES !== '1') {
-    const hasFeatureMap = fs.existsSync(
-      path.join(branchWorktree, '.agents', 'skills', 'verify-cairn', 'feature-map.json'),
-    );
-    if (hasFeatureMap || process.env.CAIRN_FORCE_S175_GATES === '1') {
-      const s175Script =
-        process.env.CAIRN_S175_GATES_SCRIPT ||
-        (fs.existsSync(path.join(branchWorktree, 'scripts', 'ops', 'run-s175-gates.mjs'))
-          ? path.join(branchWorktree, 'scripts', 'ops', 'run-s175-gates.mjs')
-          : path.join(OPS_DIR, 'run-s175-gates.mjs'));
-      if (fs.existsSync(s175Script)) {
-        const s175ReportPath = path.join(evidenceDir, 's175-gates.json');
-        const s175Res = spawnSync(
-          process.execPath,
-          [
-            s175Script,
-            '--repo',
-            branchWorktree,
-            '--base',
-            ancestorRef,
-            '--report-out',
-            s175ReportPath,
-          ],
-          {
-            cwd: branchWorktree,
-            env: { ...process.env, PREPUSH_BASE_SHA: ancestorRef },
-            encoding: 'utf8',
-            stdio: ['ignore', 'pipe', 'pipe'],
-          },
-        );
-        if (s175Res.status !== 0) {
-          const detail = `${s175Res.stderr ?? ''}\n${s175Res.stdout ?? ''}`.trim();
-          fail(`s175 quality gates failed:\n${detail}`, 1, { code: 'S175_GATE_FAILED' });
-        }
-      }
-    }
-  }
+  const testedSha = head.out;
+  const finalAncestorRef = useSingleTrunkMain
+    ? resolveMainAncestorRef(branchWorktree, baseRef)
+    : baseRef;
 
   if (useSingleTrunkMain) {
     const ancestorCheck = runGit(
       branchWorktree,
-      ['merge-base', '--is-ancestor', ancestorRef, head.out],
+      ['merge-base', '--is-ancestor', finalAncestorRef, head.out],
       { allowFail: true },
     );
     if (!ancestorCheck.ok) {
       fail(
-        `${ancestorRef} is not an ancestor of ${head.out}; rebase onto ${ancestorRef} before landing`,
+        `${finalAncestorRef} is not an ancestor of ${head.out}; rebase onto ${finalAncestorRef} before landing`,
         2,
         { code: 'BASE_MOVED' },
       );
@@ -421,6 +684,9 @@ function main() {
           wouldLand: head.out,
           base: baseRef,
           reviewed: testedSha,
+          run_id: produced.payload.run_id,
+          log_digest: produced.logDigest,
+          producer: produced.payload.producer,
         }),
       );
       return;
@@ -441,6 +707,9 @@ function main() {
         landed_on: 'main',
         head: head.out,
         reviewed: testedSha,
+        run_id: produced.payload.run_id,
+        log_digest: produced.logDigest,
+        producer: produced.payload.producer,
       }),
     );
     return;
@@ -454,6 +723,9 @@ function main() {
         wouldLand: head.out,
         base: baseRef,
         reviewed: testedSha,
+        run_id: produced.payload.run_id,
+        log_digest: produced.logDigest,
+        producer: produced.payload.producer,
       }),
     );
     return;
@@ -473,6 +745,9 @@ function main() {
       landed_on: baseRef,
       head: head.out,
       reviewed: testedSha,
+      run_id: produced.payload.run_id,
+      log_digest: produced.logDigest,
+      producer: produced.payload.producer,
     }),
   );
 }

@@ -189,6 +189,10 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       const gate = JSON.parse(fs.readFileSync(gatePath, 'utf8'));
       assert.equal(gate.verdict, 'PASS');
       assert.equal(gate.head, git(cloneDir, ['rev-parse', 'HEAD']));
+      assert.equal(gate.producer, 'integrate-slice');
+      assert.match(gate.run_id, /^gate-\d+-[0-9a-f]{8}$/);
+      assert.match(gate.log_digest, /^sha256:[0-9a-f]{64}$/);
+      assert.equal(fs.existsSync(gate.log_path), true);
 
       const steps = readInvocations(stubs.logFile);
       assert.deepEqual(
@@ -302,7 +306,115 @@ describe('ship-cairn-task single-trunk main workflow', () => {
         { cwd: cloneDir, encoding: 'utf8' },
       );
       assert.notEqual(mismatchRes.status, 0);
-      assert.match(mismatchRes.stderr, /HEAD_MISMATCH/);
+      assert.match(mismatchRes.stderr, /UNTRUSTED_GATE_EVIDENCE/);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects forged agent-written PASS gate-e2e.json even when HEAD matches (s202)', () => {
+    const rootDir = makeTempDir('cairn-integrate-forged-');
+    try {
+      const { bareDir } = createBareOriginWithMain(rootDir);
+      const cloneDir = path.join(rootDir, 'clone');
+      git(rootDir, ['clone', bareDir, cloneDir]);
+      initGitIdentity(cloneDir);
+      git(cloneDir, ['checkout', '-b', 'lane/forged-gate']);
+      fs.writeFileSync(path.join(cloneDir, 'forged.txt'), 'forged\n', 'utf8');
+      git(cloneDir, ['add', 'forged.txt']);
+      git(cloneDir, ['commit', '-m', 'feat: forged test']);
+      const headSha = git(cloneDir, ['rev-parse', 'HEAD']);
+
+      const evidenceDir = path.join(rootDir, 'evidence');
+      fs.mkdirSync(evidenceDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(evidenceDir, 'gate-e2e.json'),
+        JSON.stringify({
+          result: 'pass',
+          verdict: 'PASS',
+          head: headSha,
+          evidence: 'hand-written-by-agent',
+        }),
+        'utf8',
+      );
+
+      const forgedRes = spawnSync(
+        process.execPath,
+        [INTEGRATE_SCRIPT, '--slice', 'forged-gate', '--evidence-dir', evidenceDir, '--dry-run'],
+        { cwd: cloneDir, encoding: 'utf8' },
+      );
+      assert.notEqual(
+        forgedRes.status,
+        0,
+        `integrate-slice must refuse forged PASS file, got stdout=${forgedRes.stdout}`,
+      );
+      assert.match(forgedRes.stderr, /UNTRUSTED_GATE_EVIDENCE/);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  it('verifies GitHub Actions run bound to exact HEAD SHA via --github-ci (s202)', () => {
+    const rootDir = makeTempDir('cairn-integrate-ghci-');
+    try {
+      const { bareDir } = createBareOriginWithMain(rootDir);
+      const cloneDir = path.join(rootDir, 'clone');
+      git(rootDir, ['clone', bareDir, cloneDir]);
+      initGitIdentity(cloneDir);
+      git(cloneDir, ['checkout', '-b', 'lane/ghci-gate']);
+      fs.writeFileSync(path.join(cloneDir, 'ghci.txt'), 'ghci\n', 'utf8');
+      git(cloneDir, ['add', 'ghci.txt']);
+      git(cloneDir, ['commit', '-m', 'feat: ghci test']);
+      const headSha = git(cloneDir, ['rev-parse', 'HEAD']);
+
+      const ghStub = path.join(rootDir, 'gh-ci-stub.mjs');
+      fs.writeFileSync(
+        ghStub,
+        [
+          "import fs from 'node:fs';",
+          "import path from 'node:path';",
+          'const argv = process.argv.slice(2);',
+          "const sha = argv[argv.indexOf('--sha') + 1];",
+          "const state = argv[argv.indexOf('--state') + 1];",
+          "if (sha !== process.env.EXPECTED_SHA) { console.error('sha mismatch'); process.exit(1); }",
+          "const dir = path.join(state, 'github-evidence');",
+          'fs.mkdirSync(dir, { recursive: true });',
+          "fs.writeFileSync(path.join(dir, sha + '.json'), JSON.stringify({ sha, green: true }));",
+          "console.log('green ' + sha);",
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+
+      const evidenceDir = path.join(rootDir, 'evidence');
+      const res = spawnSync(
+        process.execPath,
+        [
+          INTEGRATE_SCRIPT,
+          '--slice',
+          'ghci-gate',
+          '--github-ci',
+          '--repo',
+          'xiechimon/cairn',
+          '--evidence-dir',
+          evidenceDir,
+          '--dry-run',
+        ],
+        {
+          cwd: cloneDir,
+          env: {
+            ...process.env,
+            CAIRN_GITHUB_CI_EVIDENCE_SCRIPT: ghStub,
+            EXPECTED_SHA: headSha,
+          },
+          encoding: 'utf8',
+        },
+      );
+      assert.equal(res.status, 0, res.stderr || res.stdout);
+      const out = JSON.parse(res.stdout.trim());
+      assert.equal(out.producer, 'github-actions');
+      assert.match(out.run_id, /^github-ci-\d+-[0-9a-f]{8}$/);
+      assert.match(out.log_digest, /^sha256:[0-9a-f]{64}$/);
     } finally {
       fs.rmSync(rootDir, { recursive: true, force: true });
     }

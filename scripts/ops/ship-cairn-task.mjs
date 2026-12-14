@@ -16,6 +16,9 @@ function parseArgs(argv) {
     base: BASE_BRANCH,
     worktree: '',
     dryRun: false,
+    githubCi: false,
+    repo: '',
+    required: '',
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -31,6 +34,14 @@ function parseArgs(argv) {
       i += 1;
     } else if (token === '--dry-run') {
       args.dryRun = true;
+    } else if (token === '--github-ci') {
+      args.githubCi = true;
+    } else if (token === '--repo') {
+      args.repo = argv[i + 1] ?? '';
+      i += 1;
+    } else if (token === '--required') {
+      args.required = argv[i + 1] ?? '';
+      i += 1;
     } else if (!token.startsWith('--') && !args.slice) {
       args.slice = token;
     } else {
@@ -137,163 +148,6 @@ function ensureRebasedOntoBase(worktreeDir, baseRef) {
   return true;
 }
 
-function resolveScriptPath(envVar, worktreeRelative, opsFallback) {
-  if (process.env[envVar]) {
-    return process.env[envVar];
-  }
-  if (fs.existsSync(worktreeRelative)) {
-    return worktreeRelative;
-  }
-  return opsFallback;
-}
-
-function runChangedAreaE2e({ worktreeDir, baseSha, slice, evidenceDir }) {
-  const heavyScript = resolveScriptPath(
-    'CAIRN_HEAVY_SCRIPT',
-    path.join(worktreeDir, 'scripts', 'heavy.sh'),
-    path.join(OPS_DIR, '..', 'heavy.sh'),
-  );
-  const e2eScript = resolveScriptPath(
-    'CAIRN_E2E_SCRIPT',
-    path.join(worktreeDir, 'scripts', 'ops', 'e2e-affected.mjs'),
-    path.join(OPS_DIR, 'e2e-affected.mjs'),
-  );
-
-  const env = {
-    ...process.env,
-    PREPUSH_BASE_SHA: baseSha,
-    CAIRN_SLICE: slice,
-    CAIRN_EVIDENCE_DIR: evidenceDir,
-  };
-
-  let result;
-  if (fs.existsSync(heavyScript)) {
-    result = spawnSync('bash', [heavyScript, process.execPath, e2eScript], {
-      cwd: worktreeDir,
-      env,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-  } else {
-    result = spawnSync(process.execPath, [e2eScript], {
-      cwd: worktreeDir,
-      env,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-  }
-
-  return {
-    ok: result.status === 0,
-    status: result.status ?? 1,
-    stdout: (result.stdout ?? '').trim(),
-    stderr: (result.stderr ?? '').trim(),
-  };
-}
-
-function runS175Gates({ worktreeDir, baseSha, evidenceDir }) {
-  if (process.env.CAIRN_SKIP_S175_GATES === '1') {
-    return {
-      ok: true,
-      skipped: true,
-      mutationScore: null,
-      reportPath: null,
-      stdout: '',
-      stderr: '',
-    };
-  }
-  const hasFeatureMap = fs.existsSync(
-    path.join(worktreeDir, '.agents', 'skills', 'verify-cairn', 'feature-map.json'),
-  );
-  if (!hasFeatureMap && process.env.CAIRN_FORCE_S175_GATES !== '1') {
-    return {
-      ok: true,
-      skipped: true,
-      mutationScore: null,
-      reportPath: null,
-      stdout: '',
-      stderr: '',
-    };
-  }
-  const s175Script = resolveScriptPath(
-    'CAIRN_S175_GATES_SCRIPT',
-    path.join(worktreeDir, 'scripts', 'ops', 'run-s175-gates.mjs'),
-    path.join(OPS_DIR, 'run-s175-gates.mjs'),
-  );
-  if (!fs.existsSync(s175Script)) {
-    return {
-      ok: true,
-      skipped: true,
-      mutationScore: null,
-      reportPath: null,
-      stdout: '',
-      stderr: '',
-    };
-  }
-  fs.mkdirSync(evidenceDir, { recursive: true });
-  const reportPath = path.join(evidenceDir, 's175-gates.json');
-  const result = spawnSync(
-    process.execPath,
-    [s175Script, '--repo', worktreeDir, '--base', baseSha, '--report-out', reportPath],
-    {
-      cwd: worktreeDir,
-      env: { ...process.env, PREPUSH_BASE_SHA: baseSha },
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
-  let mutationScore = null;
-  if (fs.existsSync(reportPath)) {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
-      if (typeof parsed?.mutation_score === 'number') {
-        mutationScore = parsed.mutation_score;
-      } else if (typeof parsed?.gates?.mutation?.score === 'number') {
-        mutationScore = parsed.gates.mutation.score;
-      }
-    } catch {
-      mutationScore = null;
-    }
-  }
-  return {
-    ok: result.status === 0,
-    skipped: false,
-    status: result.status ?? 1,
-    mutationScore,
-    reportPath,
-    stdout: (result.stdout ?? '').trim(),
-    stderr: (result.stderr ?? '').trim(),
-  };
-}
-
-function writeGateE2e({
-  evidenceDir,
-  slice,
-  branch,
-  baseSha,
-  baseRef,
-  headSha,
-  verdict,
-  mutationScore = null,
-  s175ReportPath = null,
-}) {
-  fs.mkdirSync(evidenceDir, { recursive: true });
-  const gatePath = path.join(evidenceDir, 'gate-e2e.json');
-  const payload = {
-    slice,
-    branch,
-    base: baseSha,
-    base_ref: baseRef,
-    head: headSha,
-    verdict,
-    ...(mutationScore !== null ? { mutation_score: mutationScore } : {}),
-    ...(s175ReportPath ? { s175_gates_report: s175ReportPath } : {}),
-    timestamp: new Date().toISOString(),
-  };
-  fs.writeFileSync(gatePath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
-  return gatePath;
-}
-
 function buildIntegrateEnv(evidenceDir) {
   const env = {
     ...process.env,
@@ -301,14 +155,18 @@ function buildIntegrateEnv(evidenceDir) {
     CAIRN_EVIDENCE_DIR: evidenceDir,
   };
 
-  if (process.env.CAIRN_PREFLIGHT_SCRIPT !== undefined) {
-    env.CAIRN_PREFLIGHT_SCRIPT = process.env.CAIRN_PREFLIGHT_SCRIPT;
-  }
-  if (process.env.CAIRN_PUSH_QUEUE_SCRIPT !== undefined) {
-    env.CAIRN_PUSH_QUEUE_SCRIPT = process.env.CAIRN_PUSH_QUEUE_SCRIPT;
-  }
-  if (process.env.CAIRN_INTEGRATE_LOCAL_ONLY !== undefined) {
-    env.CAIRN_INTEGRATE_LOCAL_ONLY = process.env.CAIRN_INTEGRATE_LOCAL_ONLY;
+  for (const key of [
+    'CAIRN_HEAVY_SCRIPT',
+    'CAIRN_E2E_SCRIPT',
+    'CAIRN_S175_GATES_SCRIPT',
+    'CAIRN_GITHUB_CI_EVIDENCE_SCRIPT',
+    'CAIRN_PREFLIGHT_SCRIPT',
+    'CAIRN_PUSH_QUEUE_SCRIPT',
+    'CAIRN_INTEGRATE_LOCAL_ONLY',
+  ]) {
+    if (process.env[key] !== undefined) {
+      env[key] = process.env[key];
+    }
   }
 
   return env;
@@ -345,70 +203,9 @@ function main() {
     const effectiveBaseRef = resolveBaseRef(worktreeDir, baseBranch, localOnly);
     ensureRebasedOntoBase(worktreeDir, effectiveBaseRef);
 
-    const headSha = runGit(worktreeDir, ['rev-parse', 'HEAD']).out;
-    const baseSha = runGit(worktreeDir, ['merge-base', effectiveBaseRef, 'HEAD']).out;
-
-    const e2eResult = runChangedAreaE2e({
-      worktreeDir,
-      baseSha,
-      slice,
-      evidenceDir,
-    });
-
-    if (!e2eResult.ok) {
-      writeGateE2e({
-        evidenceDir,
-        slice,
-        branch,
-        baseSha,
-        baseRef: effectiveBaseRef,
-        headSha,
-        verdict: 'FAIL',
-      });
-      fail(
-        `Changed-area E2E failed (code ${e2eResult.status}):\n${e2eResult.stderr || e2eResult.stdout}`,
-        e2eResult.status || 1,
-      );
-    }
-
-    const s175Result = runS175Gates({
-      worktreeDir,
-      baseSha,
-      evidenceDir,
-    });
-
-    if (!s175Result.ok) {
-      writeGateE2e({
-        evidenceDir,
-        slice,
-        branch,
-        baseSha,
-        baseRef: effectiveBaseRef,
-        headSha,
-        verdict: 'FAIL',
-        mutationScore: s175Result.mutationScore,
-        s175ReportPath: s175Result.reportPath,
-      });
-      fail(
-        `s175 quality gates failed (code ${s175Result.status}):\n${s175Result.stderr || s175Result.stdout}`,
-        s175Result.status || 1,
-      );
-    }
-
-    writeGateE2e({
-      evidenceDir,
-      slice,
-      branch,
-      baseSha,
-      baseRef: effectiveBaseRef,
-      headSha,
-      verdict: 'PASS',
-      mutationScore: s175Result.mutationScore,
-      s175ReportPath: s175Result.reportPath,
-    });
-
     const integrateArgs = [
       integrateScript,
+      args.githubCi ? '--github-ci' : '--run-checks',
       '--slice',
       slice,
       '--branch',
@@ -418,6 +215,12 @@ function main() {
       '--worktree',
       worktreeDir,
     ];
+    if (args.repo) {
+      integrateArgs.push('--repo', args.repo);
+    }
+    if (args.required) {
+      integrateArgs.push('--required', args.required);
+    }
     if (args.dryRun) {
       integrateArgs.push('--dry-run');
     }
