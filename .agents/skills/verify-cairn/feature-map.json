@@ -1570,6 +1570,7 @@
           "apps/server/test/coordinator-inline-files.test.ts",
           "apps/server/test/local-project-machine.test.ts",
           "apps/server/test/machine-accounts-per-task-pinning.test.ts",
+          "apps/server/test/message-page-turns.test.ts",
           "apps/server/test/no-owner-tier.test.ts",
           "apps/server/test/oar-artifacts.test.ts",
           "apps/server/test/oar-attach-file-hostile.test.ts",

@@ -232,6 +232,9 @@ test.describe('touch', () => {
     for (let step = 1; step <= 10; step++) await touch('touchMove', x, y + step * 30);
     await touch('touchEnd');
     await expect.poll(() => gapToBottom(page)).toBeGreaterThan(100);
+    await viewport(page).evaluate(
+      () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+    );
     const parked = await gapToBottom(page);
     for (let n = 1; n < 4; n++) await landReply(page, history, paragraph(n));
     await expect.poll(() => gapToBottom(page)).toBeGreaterThan(parked);
@@ -305,6 +308,9 @@ for (const activation of ['click', 'Enter', 'Space', 'reduced-motion', 'phone-li
       node.scrollTop = 0;
     });
     await expect(jump).toHaveAttribute('data-active', 'true');
+    await body.evaluate(
+      () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+    );
     await body.evaluate((node) => {
       for (const item of node.querySelectorAll<HTMLElement>(
         '[data-slot="message-scroller-item"]',
