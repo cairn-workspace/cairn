@@ -1223,7 +1223,7 @@ function runProdCommand(
   const sshHost = env.AGENT_PASSAGE_SSH_HOST ?? DEFAULT_PROD_SSH_HOST;
   const input = rawStdin ?? (stdinJson === undefined ? undefined : JSON.stringify(stdinJson));
   const res = local
-    ? spawnFn(cmd, args, { input, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
+    ? spawnFn(cmd, args, { input, encoding: 'utf8', maxBuffer: 128 * 1024 * 1024 })
     : spawnFn(
         'ssh',
         [
@@ -1239,7 +1239,7 @@ function runProdCommand(
         {
           input,
           encoding: 'utf8',
-          maxBuffer: 16 * 1024 * 1024,
+          maxBuffer: 128 * 1024 * 1024,
         },
       );
   if (res.error) throw redactError(res.error);
