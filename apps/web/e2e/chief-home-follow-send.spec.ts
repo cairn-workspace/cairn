@@ -259,6 +259,9 @@ test('a scroll up that lands after a reply row re-renders stays where the reader
     [streamUrl, { id: 'reply-race', role: 'assistant', content: paragraph(1), createdAt: 20_000 }] as const,
   );
   await expect.poll(() => gapToBottom(page)).toBeGreaterThan(300);
+  await viewport(page).evaluate(
+    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+  );
   const parked = await gapToBottom(page);
   for (let n = 2; n < 5; n++) await landReply(page, history, paragraph(n));
   await expect.poll(() => gapToBottom(page)).toBeGreaterThan(parked);
