@@ -138,21 +138,7 @@ export async function fetchCoordinatorThreadStreamPage(
   };
 }
 
-export async function fetchCoordinatorThreadRecords(
-  threadId: string,
-  fetcher: CoordinatorThreadFetcher = fetchWithSession,
-): Promise<StreamRecord[]> {
-  return (await fetchCoordinatorThreadStreamPage(threadId, {}, fetcher)).records;
-}
-
 // Plan B: coordinator records render through the same display pipeline as worker records.
 export function coordinatorStreamItems(records: readonly StreamRecord[]): OarStreamDisplayItem[] {
   return records.map(displayItemOfStreamRecord);
-}
-
-export async function fetchCoordinatorThreadStreamItems(
-  threadId: string,
-  fetcher: CoordinatorThreadFetcher = fetchWithSession,
-): Promise<OarStreamDisplayItem[]> {
-  return (await fetchCoordinatorThreadStreamPage(threadId, {}, fetcher)).items;
 }

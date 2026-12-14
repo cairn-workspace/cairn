@@ -102,6 +102,30 @@ interface Fields {
   body: string;
 }
 
+export function SkillBodyFieldErrors({
+  tooLarge,
+  error,
+  limitKb,
+}: {
+  tooLarge: boolean;
+  error: { headline: string; detail: string } | null;
+  limitKb: number;
+}) {
+  const { t } = useI18n();
+  return (
+    <>
+      {tooLarge && (
+        <FieldError>{t('内容超出单文件上限（{limit} KB）。', { limit: limitKb })}</FieldError>
+      )}
+      {error !== null && (
+        <FieldError title={error.detail !== '' ? error.detail : undefined}>
+          {error.headline}
+        </FieldError>
+      )}
+    </>
+  );
+}
+
 export function skillServerErrorCopy(
   err: unknown,
   t: (s: string) => string,
@@ -574,19 +598,12 @@ export function SkillDetailView({
                 value={fields.body}
                 onChange={(event) => setFields((f) => f && { ...f, body: event.target.value })}
               />
-              {validation.tooLarge && (
-                <FieldError>
-                  {t('内容超出单文件上限（{limit} KB）。', {
-                    limit: Math.round(MAX_SKILL_FILE_BYTES / 1000),
-                  })}
-                </FieldError>
-              )}
+              <SkillBodyFieldErrors
+                tooLarge={validation.tooLarge}
+                error={error}
+                limitKb={Math.round(MAX_SKILL_FILE_BYTES / 1000)}
+              />
             </FormField>
-            {error !== null && (
-              <FieldError title={error.detail !== '' ? error.detail : undefined}>
-                {error.headline}
-              </FieldError>
-            )}
           </FormStack>
         </SettingsCard>
       ) : (

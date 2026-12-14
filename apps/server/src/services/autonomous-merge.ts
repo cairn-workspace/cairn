@@ -1,59 +1,9 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { autonomousMergeAdmission, build, message, project, todo } from '../db/schema.js';
-import { conflict } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
-import { includingArchived } from './active-records.js';
 
 const KIND = 'autonomous-merge-admission';
-
-export function claimAutonomousMerge(db: Db, buildId: string): void {
-  db.transaction(
-    (tx) => {
-      const context = tx
-        .select({ todo, project })
-        .from(build)
-        .innerJoin(todo, eq(build.todoId, todo.id))
-        .innerJoin(project, eq(todo.projectId, project.id))
-        .where(and(eq(build.id, buildId), includingArchived()))
-        .get();
-      if (!context) throw conflict('Merge context is missing');
-      const id = `autonomous-merge-${buildId}`;
-      if (
-        tx
-          .select()
-          .from(autonomousMergeAdmission)
-          .where(eq(autonomousMergeAdmission.buildId, buildId))
-          .get()
-      )
-        throw conflict('Autonomous merge already admitted; reconcile the previous result');
-      tx.insert(autonomousMergeAdmission)
-        .values({
-          buildId,
-          teamId: context.todo.teamId,
-          state: 'pending',
-          createdAt: nowMs(),
-          landedAt: null,
-        })
-        .run();
-      tx.insert(message)
-        .values({
-          id,
-          conversationId: buildId,
-          role: 'system',
-          content: JSON.stringify({
-            kind: KIND,
-            teamId: context.todo.teamId,
-            state: 'pending',
-            landedAt: null,
-          }),
-          createdAt: nowMs(),
-        })
-        .run();
-    },
-    { behavior: 'immediate' },
-  );
-}
 
 export function settleAutonomousMerge(
   db: Db,

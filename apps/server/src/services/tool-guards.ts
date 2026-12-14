@@ -7,25 +7,6 @@ import { listedProjects, projectNotFound } from './project-scope.js';
 
 export type ToolParams = Record<string, unknown>;
 
-export function json(result: unknown): string {
-  return JSON.stringify(result ?? null);
-}
-
-export function str(params: ToolParams, key: string): string {
-  const value = params[key];
-  if (typeof value !== 'string' || value === '') {
-    throw new HttpError(400, `invalid params.${key}: expected non-empty string`);
-  }
-  return value;
-}
-
-export function optStr(params: ToolParams, key: string): string | undefined {
-  const value = params[key];
-  if (value === undefined || value === null) return undefined;
-  if (typeof value !== 'string') throw new HttpError(400, `invalid params.${key}: expected string`);
-  return value;
-}
-
 export function teamProjectRow(db: Db, projectId: string, teamId: string) {
   return db
     .select()

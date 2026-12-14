@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { quotaNoticeInfo } from '../src/board/quota-notice.js';
-import { formatRetryWhen, quotaResumePhrase, scheduledRetryMeta, scheduledRetryPhrase } from '../src/board/retry-copy.js';
+import { formatRetryWhen, quotaResumePhrase, scheduledRetryPhrase } from '../src/board/retry-copy.js';
 import { taskRowCopy } from '../src/board/tasks-sections.js';
 import { quotaResumeArmed } from '../src/board/use-quota-resume.js';
 import type { TodoRecord } from '../src/fixtures/records.js';
@@ -76,10 +76,6 @@ describe('quota 到点继续', () => {
     };
     expect(scheduledRetryPhrase(retry)).toEqual({
       key: '自动重试中 · 第 {attempt} 次 · 下次 {time}',
-      params: { attempt: 9, time: formatRetryWhen(AT) },
-    });
-    expect(scheduledRetryMeta(retry)).toEqual({
-      key: '第 {attempt} 次 · 下次 {time}',
       params: { attempt: 9, time: formatRetryWhen(AT) },
     });
   });

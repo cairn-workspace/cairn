@@ -82,8 +82,6 @@ function cachedTools(row: ConnectorRow): McpConnectorTool[] {
   return parsed.success ? parsed.data : [];
 }
 
-export const MAIL_CONNECTOR_SLUG = 'cairn-mail';
-
 function inputHash(input: unknown): string {
   return createHash('sha256').update(JSON.stringify(input)).digest('hex');
 }

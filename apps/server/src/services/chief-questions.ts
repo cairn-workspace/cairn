@@ -5,20 +5,17 @@ import {
   type AskUserQuestion,
   type AskUserQuestionContent,
   askUserAnswerBodySchema,
-  askUserQuestionSchema,
   isChiefConversationId,
   sleep,
   stripUnsafeRecommendations,
   type UserRecord,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import type { CommitEffects } from '../db/commit-effects.js';
 import { chief, chiefThread } from '../db/schema.js';
 import { HttpError, parseWith } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
-import { t } from '../lib/ui.js';
 import {
   closeQuestionsForOwnerMessage,
   isForwardedCard,
@@ -44,8 +41,6 @@ export interface ChiefQuestionDeps extends CommitEffects {
   user?: UserRecord;
   vapidKeys?: VapidKeys | null;
 }
-
-export const ASK_HOLD_MS = 70_000;
 
 export { ASK_PARK_MS };
 
@@ -237,23 +232,4 @@ export function answerQuestionsWith(
 
 export function parseAnswerBody(raw: unknown): AskUserAnswer[] {
   return parseWith(askUserAnswerBodySchema, raw, 'body').answers;
-}
-
-export function askUserQuestionsOfParams(params: Record<string, unknown>): AskUserQuestion[] {
-  const rawQuestions = params.questions;
-  if (Array.isArray(rawQuestions)) {
-    const parsed = z.array(askUserQuestionSchema).min(1).max(4).safeParse(rawQuestions);
-    if (!parsed.success) {
-      throw new HttpError(
-        400,
-        `ask_user questions invalid: ${parsed.error.issues[0]?.message ?? 'shape'}`,
-      );
-    }
-    return parsed.data;
-  }
-  const legacy = params.question;
-  if (typeof legacy === 'string' && legacy.trim() !== '') {
-    return [{ header: t('card.header.question'), question: legacy, options: [] }];
-  }
-  throw new HttpError(400, 'ask_user expects questions[] (or legacy question string)');
 }

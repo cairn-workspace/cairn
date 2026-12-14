@@ -37,7 +37,7 @@ import {
 } from '../src/services/notifications.js';
 import { createScheduler } from '../src/services/scheduler.js';
 import { createSchedule } from '../src/services/schedules.js';
-import { isDesktopActive } from '../src/services/thread-presence.js';
+import { evaluatePresenceRouting } from '../src/services/thread-presence.js';
 import { createTodo, setTodoPhase } from '../src/services/todos.js';
 import {
   bootServer,
@@ -915,7 +915,7 @@ describe('notify-once presence routing', () => {
     expect(updatedEffect?.state).toBe('delivered');
   });
 
-  test('isDesktopActive returns false when unlocked desktop disabled Cairn notifications (mail still pushes)', async () => {
+  test('evaluatePresenceRouting returns away when unlocked desktop disabled Cairn notifications', async () => {
     const s = await setupWorld();
     expect(
       (
@@ -931,7 +931,7 @@ describe('notify-once presence routing', () => {
         })
       ).status,
     ).toBe(200);
-    expect(isDesktopActive(s.db, s.user.id, nowMs())).toBe(false);
+    expect(evaluatePresenceRouting(s.db, s.user.id, s.todoId, nowMs()).kind).toBe('away');
 
     expect(
       (
@@ -947,7 +947,7 @@ describe('notify-once presence routing', () => {
         })
       ).status,
     ).toBe(200);
-    expect(isDesktopActive(s.db, s.user.id, nowMs())).toBe(true);
+    expect(evaluatePresenceRouting(s.db, s.user.id, s.todoId, nowMs()).kind).toBe('desktop');
   });
 
   test('a legacy todoId/tabId presence body no longer suppresses anything', async () => {

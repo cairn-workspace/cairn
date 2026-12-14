@@ -148,60 +148,6 @@ export function listDesignVersions(
     .map((row) => versionRecord(db, row));
 }
 
-export function listThreadDesignPages(
-  db: Db,
-  teamId: string,
-  threadId: string,
-): Array<{ fileName: string; versionSeq: number; versionCount: number; openComments: number }> {
-  const scopeKey = `thread:${threadId}`;
-  const rows = db
-    .select()
-    .from(designVersion)
-    .where(and(eq(designVersion.scopeKey, scopeKey), eq(designVersion.teamId, teamId)))
-    .orderBy(desc(designVersion.seq))
-    .all();
-  const pages = new Map<string, { seq: number; count: number }>();
-  for (const row of rows) {
-    const page = pages.get(row.fileName);
-    if (page === undefined) pages.set(row.fileName, { seq: row.seq, count: 1 });
-    else {
-      page.count += 1;
-      page.seq = Math.max(page.seq, row.seq);
-    }
-  }
-  return [...pages.entries()].map(([fileName, page]) => ({
-    fileName,
-    versionSeq: page.seq,
-    versionCount: page.count,
-    openComments: 0,
-  }));
-}
-
-export function listThreadDesignVersions(
-  db: Db,
-  teamId: string,
-  threadId: string,
-  fileName: string,
-): Array<{ id: string; seq: number; attachmentId: string; createdAt: number }> {
-  return db
-    .select({
-      id: designVersion.id,
-      seq: designVersion.seq,
-      attachmentId: designVersion.attachmentId,
-      createdAt: designVersion.createdAt,
-    })
-    .from(designVersion)
-    .where(
-      and(
-        eq(designVersion.scopeKey, `thread:${threadId}`),
-        eq(designVersion.teamId, teamId),
-        eq(designVersion.fileName, fileName),
-      ),
-    )
-    .orderBy(desc(designVersion.seq))
-    .all();
-}
-
 export function artifactOfAttachment(
   db: Db,
   teamId: string,

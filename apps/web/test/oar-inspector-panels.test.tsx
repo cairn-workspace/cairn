@@ -5,9 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { EN } from '../src/i18n/en.js';
-import {
+import OarInspectorPreviewPanel, {
   findExternalResources,
-  OarInspectorPreviewPanel,
   type OarArtifactVersion,
   type OarHtmlArtifactVersion,
   type OarInspectorPreviewPanelProps,

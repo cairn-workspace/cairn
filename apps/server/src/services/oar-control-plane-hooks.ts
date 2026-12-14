@@ -543,25 +543,6 @@ export function settleOarApproval(
   };
 }
 
-export function approvalRecordOf(
-  sessionId: string,
-  record: { oarSeq: number; kind: string; payload: unknown },
-): OarApprovalStreamRecord | null {
-  if (record.kind !== 'approval' || typeof record.payload !== 'object' || record.payload === null)
-    return null;
-  const payload = record.payload as Record<string, unknown>;
-  const requestId =
-    typeof payload.requestId === 'string' && payload.requestId !== ''
-      ? payload.requestId
-      : `${sessionId}:${record.oarSeq}`;
-  return {
-    requestId,
-    ...(typeof payload.text === 'string' ? { text: payload.text } : {}),
-    ...(typeof payload.type === 'string' ? { type: payload.type } : {}),
-    ...(payload.native !== undefined ? { native: payload.native } : {}),
-  };
-}
-
 export class OarSystemPromptReplacementError extends Error {
   constructor(message: string) {
     super(message);

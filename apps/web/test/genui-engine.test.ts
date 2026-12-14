@@ -9,13 +9,13 @@ import {
   createSurface,
   type EvaluatedElement,
   evaluate,
-  evalValue,
   isEvaluatedElement,
   SurfaceState,
   surfaceScope,
   type UiElement,
   type UiText,
 } from '../src/genui/engine/index.js';
+import { evalValue } from '../src/genui/engine/surface.js';
 
 const JsxParser = Parser.extend(jsx());
 

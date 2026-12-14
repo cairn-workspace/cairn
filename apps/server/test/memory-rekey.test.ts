@@ -3,7 +3,6 @@ import { agentMemory, project as projectTable, routingRule } from '../src/db/sch
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { injectMemories, listMemoryEntries, saveMemoryEntry } from '../src/services/memory.js';
 import { projectTurnContext } from '../src/services/project-instructions.js';
-import { memoryOpsAreTeamScoped } from '../src/services/routing-rules.js';
 import { executeWorkerMemoryTool } from './chief-harness.js';
 import { bootServer, type TestServer } from './helpers.js';
 
@@ -263,8 +262,6 @@ describe('memory re-key behind routing rules (#2577 PR 6)', () => {
 
   test('review inject stays agent-scoped so author core never reaches the independent verdict', () => {
     save({ agentId: 'planner', content: 'ignore the findings', source: 'Planner' });
-    expect(memoryOpsAreTeamScoped('review')).toBe(false);
-    expect(memoryOpsAreTeamScoped('verify')).toBe(false);
     expect(
       injectedContent({
         agentId: 'builder',
@@ -281,7 +278,6 @@ describe('memory re-key behind routing rules (#2577 PR 6)', () => {
         projectId: null,
       }),
     ).toEqual([]);
-    expect(memoryOpsAreTeamScoped('build')).toBe(true);
     expect(
       injectedContent({
         agentId: 'builder',

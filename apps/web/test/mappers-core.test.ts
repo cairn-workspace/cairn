@@ -16,11 +16,9 @@ import {
   mapChief,
   mapChiefStream,
   mapMachines,
-  mapUsageCost,
   type MessageRow,
   toDisplayTodo,
   toModelOptions,
-  toThinkingLevelDisplay,
 } from '../src/api/mappers.js';
 import { todo } from './helpers.js';
 
@@ -121,24 +119,6 @@ describe('compaction dividers, labels, machine CLI versions, and usage cost', ()
     expect(rows.find((r) => r.id === 'm-cap')?.cliVersion).toBe('0.3.9');
     expect(rows.find((r) => r.id === 'm-none')?.cliVersion).toBeUndefined();
   });
-
-  test('mapUsageCost formats priced, unknown, and total-only usage', () => {
-    const ZERO = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
-    expect(mapUsageCost({ ...ZERO, priced: true } as UsageCost)).toEqual({
-      total: '$0.00',
-      cacheRead: '$0.00',
-      input: '$0.00',
-      output: '$0.00',
-    });
-    expect(mapUsageCost({ ...ZERO, priced: false } as UsageCost)).toBeNull();
-    expect(mapUsageCost(ZERO)).toBeNull();
-    expect(mapUsageCost({ ...ZERO, total: 0.01 })).toEqual({
-      total: '$0.01',
-      cacheRead: '—',
-      input: '—',
-      output: '—',
-    });
-  });
 });
 
 describe('toModelOptions and toThinkingLevelDisplay', () => {
@@ -233,19 +213,6 @@ describe('toModelOptions and toThinkingLevelDisplay', () => {
       ['pi', 'm-alive', 'alive'],
       ['pi', 'm-unknown', undefined],
     ]);
-  });
-
-  it('toThinkingLevelDisplay enforces vocabulary membership regardless of order', () => {
-    expect(toThinkingLevelDisplay(null, THINKING_LEVELS)).toBeNull();
-    expect(toThinkingLevelDisplay('high', THINKING_LEVELS)).toBe('high');
-    expect(toThinkingLevelDisplay('off', THINKING_LEVELS)).toBe('off');
-    expect(toThinkingLevelDisplay('max', THINKING_LEVELS)).toBe('max');
-    expect(toThinkingLevelDisplay('ultra', THINKING_LEVELS)).toBeNull();
-    expect(toThinkingLevelDisplay('HIGH', THINKING_LEVELS)).toBeNull();
-    expect(toThinkingLevelDisplay('', THINKING_LEVELS)).toBeNull();
-    expect(toThinkingLevelDisplay('high', [])).toBeNull();
-    expect(toThinkingLevelDisplay('high', ['high', 'low'])).toBe('high');
-    expect(toThinkingLevelDisplay('low', ['high', 'low'])).toBe('low');
   });
 });
 

@@ -1,13 +1,9 @@
-import { MEMORY_RECALL_HEADING } from '@cairn/shared';
-import { and, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { project } from '../db/schema.js';
 import { listMemoryEntries } from './memory.js';
-import { listedProjects } from './project-scope.js';
 
-const RECALL_MAX_ENTRIES = 4;
-const RECALL_MIN_TERMS = 2;
-const RECALL_MIN_SCORE = 0.15;
+const _RECALL_MAX_ENTRIES = 4;
+const _RECALL_MIN_TERMS = 2;
+const _RECALL_MIN_SCORE = 0.15;
 const SUPPRESS_MAX = 512;
 
 const CJK_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
@@ -44,7 +40,7 @@ interface Candidate {
   file: boolean;
 }
 
-function recallCandidates(
+function _recallCandidates(
   db: Db,
   scope: { agentId: string; teamId: string },
   listable: ReadonlySet<string>,
@@ -62,7 +58,7 @@ function recallCandidates(
     .filter((candidate) => candidate.line !== '');
 }
 
-function scoreCandidate(queryTerms: ReadonlySet<string>, candidate: Candidate) {
+function _scoreCandidate(queryTerms: ReadonlySet<string>, candidate: Candidate) {
   const titleTerms = recallTerms(candidate.title);
   const bodyTerms = recallTerms(candidate.line);
   let matched = 0;
@@ -77,7 +73,7 @@ function scoreCandidate(queryTerms: ReadonlySet<string>, candidate: Candidate) {
   };
 }
 
-function alreadyInjected(candidate: Candidate, injectedTexts: readonly string[]): boolean {
+function _alreadyInjected(candidate: Candidate, injectedTexts: readonly string[]): boolean {
   const forms = [
     `${candidate.title}：${candidate.line}`,
     ...(candidate.file ? [`](${encodeURIComponent(candidate.title)})`] : []),
@@ -87,7 +83,7 @@ function alreadyInjected(candidate: Candidate, injectedTexts: readonly string[])
 
 const recalledByThread = new WeakMap<Db, Map<string, Set<string>>>();
 
-function recalledSet(db: Db, teamId: string, threadId: string): Set<string> {
+function _recalledSet(db: Db, teamId: string, threadId: string): Set<string> {
   const key = `${teamId}${threadId}`;
   let map = recalledByThread.get(db);
   if (map === undefined) {
@@ -102,7 +98,7 @@ function recalledSet(db: Db, teamId: string, threadId: string): Set<string> {
   return set;
 }
 
-function markRecalled(set: Set<string>, ids: readonly string[]): void {
+function _markRecalled(set: Set<string>, ids: readonly string[]): void {
   for (const id of ids) {
     if (set.has(id)) set.delete(id);
     set.add(id);
@@ -114,61 +110,8 @@ function markRecalled(set: Set<string>, ids: readonly string[]): void {
   }
 }
 
-function scopeLabel(candidate: Candidate, projectNames: ReadonlyMap<string, string>): string {
+function _scopeLabel(candidate: Candidate, projectNames: ReadonlyMap<string, string>): string {
   return candidate.projectId === null
     ? 'team'
     : `项目 · ${projectNames.get(candidate.projectId) ?? candidate.projectId}`;
-}
-
-export function recallMemorySection(
-  db: Db,
-  scope: { agentId: string; teamId: string; threadId: string },
-  query: string,
-  injectedTexts: readonly string[],
-): { text: string; memoryIds: string[] } | null {
-  const queryTerms = recallTerms(query);
-  if (queryTerms.size === 0) return null;
-  const seen = recalledSet(db, scope.teamId, scope.threadId);
-  const projectNames = new Map(
-    db
-      .select({ id: project.id, name: project.name })
-      .from(project)
-      .where(and(listedProjects(scope.teamId), isNull(project.archivedAt)))
-      .all()
-      .map((row) => [row.id, row.name]),
-  );
-  const hits = recallCandidates(db, scope, new Set(projectNames.keys()))
-    .map((candidate) => ({ candidate, ...scoreCandidate(queryTerms, candidate) }))
-    .filter((hit) => hit.matched >= RECALL_MIN_TERMS && hit.score >= RECALL_MIN_SCORE)
-    .filter((hit) => !seen.has(hit.candidate.id))
-    .filter((hit) => !alreadyInjected(hit.candidate, injectedTexts))
-    .sort((a, b) => b.score - a.score || a.candidate.id.localeCompare(b.candidate.id))
-    .filter(
-      (hit, index, ranked) =>
-        ranked.findIndex(
-          (other) =>
-            other.candidate.title === hit.candidate.title &&
-            other.candidate.line === hit.candidate.line,
-        ) === index,
-    )
-    .slice(0, RECALL_MAX_ENTRIES);
-  if (hits.length === 0) return null;
-  markRecalled(
-    seen,
-    hits.map((hit) => hit.candidate.id),
-  );
-  const lines = hits.map((hit) => {
-    const label = scopeLabel(hit.candidate, projectNames);
-    return hit.candidate.file
-      ? `- [${label}] ${hit.candidate.title} — ${hit.candidate.line}（memories file 读全文）`
-      : `- [${label}] ${hit.candidate.title}：${hit.candidate.line}`;
-  });
-  return {
-    text: [
-      `${MEMORY_RECALL_HEADING}按本轮消息命中，先核对再用）`,
-      ...lines,
-      '命中的条目可能已过时或与当前问题无关，不切合直接忽略。',
-    ].join('\n'),
-    memoryIds: hits.map((hit) => hit.candidate.id),
-  };
 }

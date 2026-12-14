@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import {
-  animateStageEnter,
   computePillStretchTransform,
   measureFlipDeltas,
 } from '../src/components/continuity-motion.js';
@@ -43,30 +42,6 @@ describe('continuity motion primitives and 3-8 point wiring', () => {
     expect(frames[1]?.transform).toContain('scaleY(0.88)');
     expect(frames[1]?.transform).not.toContain('translate3d');
     expect(frames[2]?.transform).toBe('scale(1, 1)');
-  });
-
-  test('animateStageEnter skips WAAPI under reduced motion and animates opacity + translate otherwise', () => {
-    let calls = 0;
-    let capturedFrames: unknown = null;
-    const mockAnimation = { cancel() {} } as unknown as Animation;
-    const mockEl = {
-      animate(frames: unknown) {
-        calls += 1;
-        capturedFrames = frames;
-        return mockAnimation;
-      },
-    } as unknown as HTMLElement;
-
-    expect(animateStageEnter(mockEl, { reducedMotion: true })).toBeNull();
-    expect(calls).toBe(0);
-
-    const anim = animateStageEnter(mockEl, { reducedMotion: false });
-    expect(anim).toBe(mockAnimation);
-    expect(calls).toBe(1);
-    expect(capturedFrames).toEqual([
-      { opacity: 0.72, transform: 'translate3d(0, 6px, 0)' },
-      { opacity: 1, transform: 'translate3d(0, 0, 0)' },
-    ]);
   });
 
   test('continuity transitions #3-#8 are wired across CSS and components with reduced-motion guards', () => {

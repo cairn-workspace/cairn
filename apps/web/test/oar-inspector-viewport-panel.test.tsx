@@ -3,9 +3,8 @@ import { join, resolve } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
-import {
+import OarInspectorViewportPanel, {
   type OarInspectorViewportPanelProps,
-  OarInspectorViewportPanel,
   type OarInspectorViewportSnapshot,
 } from '../src/oar/inspector-viewport-panel.js';
 import { scanFile } from './i18n-scan.js';

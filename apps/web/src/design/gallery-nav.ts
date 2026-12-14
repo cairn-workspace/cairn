@@ -75,7 +75,3 @@ export const GALLERY_NAV = [
     ],
   },
 ] as const;
-
-export const GALLERY_SECTION_IDS: ReadonlySet<string> = new Set(
-  GALLERY_NAV.flatMap((group) => group.items.map(([id]) => id)),
-);

@@ -21,7 +21,6 @@ import {
   type RouteOverride,
   type RouteUse,
   type RoutingRuleRecord,
-  type RunnerOs,
   runnerOsOf,
   type SessionDefault,
   type StepKind,
@@ -30,7 +29,6 @@ import {
   type TodoOutputKind,
   type TodoSourceKind,
   type WorkPolicyRecord,
-  withPlatform,
 } from '@cairn/shared';
 import { and, asc, eq, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -41,7 +39,6 @@ import {
   project,
   provider,
   routingRule,
-  todo,
   workPolicy,
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
@@ -506,28 +503,6 @@ export function withOverride(
 // step can lock a todo's platform anymore.
 export function assertPlatformUnlocked(_db: Pick<Db, 'select'>, _todoId: string): void {}
 
-export function assertPlatformChangeAllowed(
-  db: Pick<Db, 'select'>,
-  todoRow: Pick<typeof todo.$inferSelect, 'id' | 'routeOverride'>,
-  os: RunnerOs | null,
-): boolean {
-  if ((todoRow.routeOverride?.requiredCapabilities?.os ?? null) === os) return false;
-  assertPlatformUnlocked(db, todoRow.id);
-  return true;
-}
-
-export function setTodoPlatform(
-  db: Db,
-  todoRow: Pick<typeof todo.$inferSelect, 'id' | 'routeOverride' | 'v'>,
-  os: RunnerOs | null,
-): void {
-  if (!assertPlatformChangeAllowed(db, todoRow, os)) return;
-  db.update(todo)
-    .set({ routeOverride: withPlatform(todoRow.routeOverride, os), v: todoRow.v + 1 })
-    .where(eq(todo.id, todoRow.id))
-    .run();
-}
-
 export function routeProfile(
   route: RoutingRuleRow,
   policy: WorkPolicyValues | null = null,
@@ -588,20 +563,6 @@ export function isAutoRoutedSessionRule(rule: {
     (rule.provider === DEFAULT_SESSION_PROVIDER && rule.modelId === DEFAULT_SESSION_MODEL) ||
     (rule.provider === CODEX_MODEL.provider && rule.modelId === CODEX_MODEL.modelId)
   );
-}
-
-export function sessionRouteModel(
-  db: Pick<Db, 'select'>,
-  teamId: string,
-): { provider: string; modelId: string } | null {
-  const row = ruleRow(db, teamId, 'session');
-  if (row !== null && row.provider !== null && row.modelId !== null) {
-    return { provider: row.provider, modelId: row.modelId };
-  }
-  const fallback = defaultSessionChoice(db, teamId);
-  return fallback !== null && fallback.provider !== null && fallback.modelId !== null
-    ? { provider: fallback.provider, modelId: fallback.modelId }
-    : null;
 }
 
 export function providerRefusal(
@@ -737,10 +698,6 @@ export function memoryOwnerOf(db: Pick<Db, 'select'>, teamId: string, kind: Step
   const route = storedRouteForStep(db, { teamId }, kind) ?? storedRuleRow(db, teamId, 'session');
   const owner = route?.id ?? teamId;
   return kind === 'verify' ? `${owner}${VERIFY_MEMORY_OWNER_SUFFIX}` : owner;
-}
-
-export function memoryOpsAreTeamScoped(kind: StepKind): boolean {
-  return kind !== 'review' && kind !== 'verify';
 }
 
 function toRoutingRuleRecord(row: RoutingRuleRow): RoutingRuleRecord {

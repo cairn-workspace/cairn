@@ -808,18 +808,3 @@ async function executeBrowserTool(
   const page = await refuseIfCairn(await session.evaluate(WHERE_SCRIPT), options, 'browser_act');
   return scrubResult({ text: `✓ ${ran} action${ran === 1 ? '' : 's'} done\n  ${page.url}` });
 }
-
-export async function finishAgentBrowserSessions(
-  exec: AgentBrowserExec = execAgentBrowser,
-): Promise<void> {
-  const open = [...openedSessions];
-  openedSessions.clear();
-  await Promise.all(
-    open.map(([name, install]) =>
-      exec(install, ['--session', name, 'close'], {
-        timeoutMs: 15_000,
-        signal: AbortSignal.timeout(15_000),
-      }).catch(() => undefined),
-    ),
-  );
-}

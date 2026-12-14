@@ -1,25 +1,12 @@
 import type { DirectoryCategory, McpCatalogEntry, McpConnectorRecord } from '@cairn/shared';
 import { ChevronDown, ChevronRight, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { mapMcpServers } from '../../api/mappers.js';
-
-type LocalMcpRow = ReturnType<typeof mapMcpServers>[number];
-
 import { Badge } from '../../components/ui/badge.js';
 import { Button } from '../../components/ui/button.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover.js';
 import { RingSpinner } from '../../components/ui/ring-spinner.js';
 import { SearchField, SearchInput } from '../../components/ui/search-field.js';
 import { useI18n } from '../../i18n/provider.js';
-import {
-  ResourceList,
-  ResourceRow,
-  RowDesc,
-  RowLine,
-  RowMeta,
-  RowText,
-  RowTitle,
-} from '../parts.js';
 import { AppTile } from './app-tile.js';
 import {
   CATEGORY_LABELS,
@@ -29,6 +16,7 @@ import {
   INLINE_CATEGORIES,
   MORE_CATEGORIES,
 } from './directory-merge.js';
+import { type LocalMcpRow, LocalMcpSection } from './local-mcp-section.js';
 
 const PAGE_SIZE = 40;
 const SCROLL_BATCH_SIZE = 60;
@@ -391,25 +379,7 @@ export function ConnectAppsView({
         )}
       </section>
 
-      {local.length > 0 && (
-        <section aria-label={t('本机配置')} data-testid="mcp-local" className="flex flex-col gap-2">
-          <h3 className="m-0 text-ui font-medium text-content-secondary">{t('本机配置')}</h3>
-          <ResourceList className="mt-0">
-            {local.map((server) => (
-              <ResourceRow mcp key={server.name}>
-                <RowText>
-                  <RowLine>
-                    <RowTitle>{server.name}</RowTitle>
-                    <RowMeta>{t(server.kind)}</RowMeta>
-                  </RowLine>
-                  <RowDesc>{server.url}</RowDesc>
-                </RowText>
-                <RowMeta>{t(server.ago)}</RowMeta>
-              </ResourceRow>
-            ))}
-          </ResourceList>
-        </section>
-      )}
+      <LocalMcpSection local={local} />
     </div>
   );
 }

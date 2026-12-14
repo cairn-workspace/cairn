@@ -10,8 +10,6 @@ export interface ArchivedProjectState {
   text?: string | undefined;
 }
 
-export const ARCHIVED_PROJECT_WRITE_REASON = '这个项目已归档。取消归档后才能修改。';
-
 export function ArchivedProjectBar({
   state,
   className,

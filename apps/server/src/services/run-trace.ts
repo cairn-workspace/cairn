@@ -1662,20 +1662,3 @@ export function listRuns(
       : {}),
   };
 }
-
-export function listCoordinatorRuns(
-  db: Db,
-  teamId: string,
-  threadId: string,
-  chiefId: string,
-  limit: number,
-  env?: RunTraceEnvironment,
-): RunListRow[] {
-  const turns = listRuns(db, teamId, { thread: threadId, limit, problems: false }, env).runs;
-  const tasks = selectTaskRows(
-    db,
-    and(eq(todo.teamId, teamId), eq(todo.sourceBuildId, chiefId)) as SQL,
-    limit,
-  );
-  return dedupeNewestRuns([...turns, ...tasks]).slice(0, limit);
-}

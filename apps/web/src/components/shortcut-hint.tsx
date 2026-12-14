@@ -54,4 +54,4 @@ function ShortcutHint({
   );
 }
 
-export { modChord, ShortcutHint };
+export { ShortcutHint };

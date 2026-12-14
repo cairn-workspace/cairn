@@ -62,26 +62,6 @@ export function computePillStretchTransform(
   ];
 }
 
-export function animateStageEnter(
-  el: HTMLElement,
-  options?: { reducedMotion?: boolean },
-): Animation | null {
-  if ((options?.reducedMotion ?? prefersReducedMotion()) || typeof el.animate !== 'function') {
-    return null;
-  }
-  return el.animate(
-    [
-      { opacity: 0.72, transform: 'translate3d(0, 6px, 0)' },
-      { opacity: 1, transform: 'translate3d(0, 0, 0)' },
-    ],
-    {
-      duration: STAGE_ENTER_MS,
-      easing: EASE_OUT_EXPO,
-      fill: 'none',
-    },
-  );
-}
-
 export function useStageEnterTransition(
   _stageRef: RefObject<HTMLElement | null>,
   _transitionKey: string,

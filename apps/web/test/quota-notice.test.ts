@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, test } from 'vitest';
 import { QuotaNotice, quotaNoticeInfo, type QuotaNoticeInfo } from '../src/board/quota-notice.js';
-import { formatRetryWhen, quotaResumePhrase, quotaWaitWhen, todoRetryPhrase } from '../src/board/retry-copy.js';
+import { formatRetryWhen, quotaResumePhrase, todoRetryPhrase } from '../src/board/retry-copy.js';
 import type { TodoRecord } from '../src/fixtures/records.js';
 import { setActiveLocale } from '../src/i18n/locale.js';
 import { I18nProvider } from '../src/i18n/provider.js';
@@ -192,10 +192,5 @@ describe('formatRetryWhen, quotaResumePhrase, and quota wait wording', () => {
     const phrase = todoRetryPhrase(held());
     expect(phrase?.key).toBe('额度用完 · {model} · {time} 恢复');
     expect(phrase?.params?.model).toBe('claude-sonnet-5-5');
-  });
-
-  it('a wait without a reported model still says when it resumes', () => {
-    const phrase = quotaWaitWhen(WAIT_NOW + 60_000, null);
-    expect(phrase.key).toBe('{time} 恢复');
   });
 });

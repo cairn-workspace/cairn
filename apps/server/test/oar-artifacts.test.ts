@@ -15,8 +15,6 @@ import {
   artifactScopeKey,
   listDesignPages,
   listDesignVersions,
-  listThreadDesignPages,
-  listThreadDesignVersions,
   recordDesignVersion,
 } from '../src/services/artifact-versions.js';
 import { bootServer } from './helpers.js';
@@ -186,10 +184,6 @@ describe('OAR Artifacts single-tool loop', () => {
     expect(rows.map((row) => row.seq)).toEqual([1, 2]);
     expect(rows[0]?.todoId).toBeNull();
     expect(rows[0]?.threadId).toBe(threadRow.id);
-    expect(listThreadDesignPages(s.db, s.team.id, threadRow.id)).toEqual([
-      { fileName: PAGE_NAME, versionSeq: 2, versionCount: 2, openComments: 0 },
-    ]);
-    expect(listThreadDesignVersions(s.db, s.team.id, threadRow.id, PAGE_NAME)).toHaveLength(2);
   });
 
   test('legacy todo-scoped recordDesignVersion still works', () => {

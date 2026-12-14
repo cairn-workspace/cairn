@@ -1,3 +1,4 @@
+import type { IncomingMessage } from 'node:http';
 import { isIP } from 'node:net';
 import { TLSSocket } from 'node:tls';
 import type { Http2Bindings, HttpBindings } from '@hono/node-server';
@@ -228,4 +229,35 @@ export function requestOrigin(
     }
   }
   return forwarded;
+}
+
+export function isSameOriginRequest(
+  request: IncomingMessage,
+  trustedProxies?: ReadonlySet<string>,
+): boolean {
+  const origin = request.headers.origin;
+  const host = request.headers.host;
+  if (!origin || !host) return false;
+  try {
+    const scheme =
+      request.socket instanceof TLSSocket && request.socket.encrypted ? 'https' : 'http';
+    const remoteAddress = request.socket.remoteAddress ?? '';
+    const expected = forwardedOrigin({
+      url: `${scheme}://${host}/`,
+      trustedProxy: remoteAddress !== '' && isTrustedProxyAddress(remoteAddress, trustedProxies),
+      proto:
+        typeof request.headers['x-forwarded-proto'] === 'string'
+          ? request.headers['x-forwarded-proto']
+          : undefined,
+      host: forwardedHostFor(
+        host,
+        typeof request.headers['x-forwarded-host'] === 'string'
+          ? request.headers['x-forwarded-host']
+          : undefined,
+      ),
+    });
+    return origin === expected;
+  } catch {
+    return false;
+  }
 }

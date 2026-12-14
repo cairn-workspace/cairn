@@ -53,6 +53,7 @@ import { oauthReasonCopy } from '../i18n/oauth-reason.js';
 import { useI18n } from '../i18n/provider.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import { RouteDialog } from '../overlay/route-dialog.js';
+import { deriveGithubConnectionState } from '../resources/github-repo-picker-state.js';
 import { DirBrowser } from './dir-browser.js';
 import { GithubConnectionDeviceDialog } from './github-connection-device-dialog.js';
 import { defaultLocalProjectMachineId, type LocalProjectMachine } from './project-machine.js';
@@ -167,21 +168,17 @@ export function ProjectNewPage() {
     live && machinesQ.data !== undefined && availableMachines.length > 0 && localMachineId === null;
   const canBrowseLocalDisk =
     !live || selectedLocalMachine === null || selectedLocalMachine.kind === 'local';
-  const connectionPending =
-    live && githubSelected && (connectionQ.isPending || capabilitiesQ.isPending);
-  const connected = live
-    ? (connectionQ.data?.connected ?? false)
-    : (fixtureAuth ?? fixture.github?.connected === true);
-  const deviceInstallUrl = capabilitiesQ.data?.githubDeviceInstallUrl ?? null;
-  const signInOff =
-    live &&
-    !connectionPending &&
-    !connected &&
-    deviceInstallUrl === null &&
-    capabilitiesQ.data?.githubOAuth !== true;
+  const { connectionPending, connected, deviceInstallUrl, signInOff, login, disconnectReason } =
+    deriveGithubConnectionState({
+      live,
+      githubSelected,
+      connectionPending: connectionQ.isPending || capabilitiesQ.isPending,
+      connectionData: connectionQ.data,
+      capabilitiesData: capabilitiesQ.data,
+      fixtureAuth,
+      fixtureGithub: fixture.github,
+    });
   const manualEntry = manualRepo || signInOff;
-  const login = live ? connectionQ.data?.login : fixture.github?.login;
-  const disconnectReason = live ? (connectionQ.data?.disconnectReason ?? null) : null;
   const reposQ = useGithubRepos(live && githubSelected && connected && !manualRepo);
   const repos = live ? (reposQ.data?.repos ?? []) : (fixture.github?.repos ?? []);
   const grantReposUrl = live

@@ -144,7 +144,7 @@ function StateLine({ testId, children }: { testId: string; children: ReactNode }
   );
 }
 
-export function OarInspectorPreviewPanel({
+function OarInspectorPreviewPanel({
   versions,
   status = 'ready',
   errorMessage,

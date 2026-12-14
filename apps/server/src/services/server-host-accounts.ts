@@ -1123,10 +1123,6 @@ export function registerServerAccountsForDb(db: object, manager: ServerAccountsM
   managersByDb.set(db, manager);
 }
 
-export function serverAccountsForDb(db: object): ServerAccountsManager | undefined {
-  return managersByDb.get(db);
-}
-
 export function activeServerPiProviders(db: object): ActiveServerPiProvider[] {
   return managersByDb.get(db)?.activeSignedInProviders() ?? [];
 }

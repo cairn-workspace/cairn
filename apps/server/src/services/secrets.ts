@@ -190,10 +190,6 @@ function teamRows(deps: SecretDeps, teamId: string): SecretRow[] {
     .all();
 }
 
-export function listSecrets(deps: SecretDeps, teamId: string): SecretRecord[] {
-  return teamRows(deps, teamId).map((row) => toSecretRecord(row));
-}
-
 export function listSecretsWithEnvValues(deps: SecretDeps, teamId: string): SecretListEntry[] {
   return teamRows(deps, teamId).map((row) => {
     const record = toSecretRecord(row);

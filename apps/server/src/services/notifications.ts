@@ -38,24 +38,7 @@ export interface NotificationDeps extends CommitEffects {
   vapidKeys?: VapidKeys | null;
 }
 
-type NotificationRow = typeof notification.$inferSelect;
-
-export function toNotificationRecord(row: NotificationRow): NotificationRecord {
-  return {
-    teamId: row.teamId,
-    userId: row.userId,
-    type: row.type,
-    entityId: row.entityId,
-    entityRef: row.entityRef,
-    agent: { name: row.agentName, avatarUrl: row.agentAvatarUrl },
-    snippet: row.snippet,
-    notice: row.notice ?? null,
-    id: row.id,
-    readAt: row.readAt,
-    createdAt: row.createdAt,
-    channels: row.channels,
-  };
-}
+import { toNotificationRecord } from './notification-record.js';
 
 interface NotificationInput {
   teamId: string;

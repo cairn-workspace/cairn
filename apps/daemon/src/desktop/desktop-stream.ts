@@ -86,19 +86,6 @@ const LSREGISTER_PATH =
  * Shared library & X11 runtime dependencies required by `cua-driver` + RFB streaming on Debian/Ubuntu X11.
  * Shared with `s113-linux-desktop-install`.
  */
-export const CUA_DRIVER_LINUX_X11_APT_PACKAGES = [
-  'libxkbcommon0',
-  'libx11-6',
-  'libxi6',
-  'libxcb1',
-  'libxext6',
-  'libxau6',
-  'libxdmcp6',
-  'at-spi2-core',
-  'dbus-x11',
-  'x11vnc',
-] as const;
-
 export interface CuaReleaseAsset {
   readonly version: string;
   readonly url: string;

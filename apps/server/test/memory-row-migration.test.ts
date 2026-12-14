@@ -10,11 +10,18 @@ import {
   writeMemoryDocumentAtomic,
 } from '../src/services/memory-files.js';
 import {
-  memoryMigrationReport,
   migratedMemoryRowIds,
   migrateRowMemoryToFiles,
-  verifyMemoryFileMigration,
 } from '../src/services/memory-migrate-files.js';
+
+function readTeamMigrationReport(dataDir: string, teamId: string) {
+  return JSON.parse(
+    readFileSync(
+      join(dataDir, 'memory', 'teams', teamId, 'team', '.migration', 'migration-complete.json'),
+      'utf8',
+    ),
+  ) as { rowFiles: Record<string, string>; versions: number };
+}
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -84,10 +91,9 @@ describe('row memory to Markdown migration', () => {
     const topic = readMemoryDocument(f.dataDir, scope, 'memory/deploy.md');
     expect(topic?.content).toContain('[REDACTED]');
     expect(topic?.content).not.toContain('sk-abcdefghijklmnopqrstuvwxyz');
-    const report = memoryMigrationReport({ dataDir: f.dataDir }, scope);
-    expect(report?.rowFiles['idx-row']).toBe('MEMORY.md');
-    expect(report?.rowFiles['topic-row']).toBe('memory/deploy.md');
-    expect(verifyMemoryFileMigration(f.deps, scope).complete).toBe(true);
+    const report = readTeamMigrationReport(f.dataDir, f.teamId);
+    expect(report.rowFiles['idx-row']).toBe('MEMORY.md');
+    expect(report.rowFiles['topic-row']).toBe('memory/deploy.md');
     expect(migratedMemoryRowIds(f.dataDir, f.teamId).has('topic-row')).toBe(true);
 
     const agentScope = { teamId: f.teamId, agentId: 'worker-1' };
@@ -137,11 +143,11 @@ describe('row memory to Markdown migration', () => {
       .run();
     const first = migrateRowMemoryToFiles(f.deps, { teamId: f.teamId });
     expect(first.conflicts).toBe(1);
-    expect(memoryMigrationReport(f.deps, scope)?.versions).toBe(0);
+    expect(readTeamMigrationReport(f.dataDir, f.teamId).versions).toBe(0);
     expect(migratedMemoryRowIds(f.dataDir, f.teamId).has(rowId)).toBe(true);
     deleteMemoryDocument(f.deps, { scope, relPath: 'MEMORY.md', actor: 'owner' });
     migrateRowMemoryToFiles(f.deps, { teamId: f.teamId });
     expect(readMemoryDocument(f.dataDir, scope, 'MEMORY.md')).toBeNull();
-    expect(memoryMigrationReport(f.deps, scope)?.versions).toBe(0);
+    expect(readTeamMigrationReport(f.dataDir, f.teamId).versions).toBe(0);
   });
 });

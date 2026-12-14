@@ -10,7 +10,11 @@ import { Textarea } from '../components/ui/textarea.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
 import { useI18n } from '../i18n/provider.js';
 import { FORM_TEXTAREA_CLS } from './parts.js';
-import { skillServerErrorCopy, validateSkillFields } from './skill-detail-view.js';
+import {
+  SkillBodyFieldErrors,
+  skillServerErrorCopy,
+  validateSkillFields,
+} from './skill-detail-view.js';
 
 interface Fields {
   name: string;
@@ -121,19 +125,12 @@ export function SkillDialog({ open, onClose }: { open: boolean; onClose: () => v
           <FieldDescription className="text-ui text-content-secondary">
             {t('名称和描述由上方表单自动写入，这里只写正文。')}
           </FieldDescription>
-          {validation.tooLarge && (
-            <FieldError>
-              {t('内容超出单文件上限（{limit} KB）。', {
-                limit: Math.round(MAX_SKILL_FILE_BYTES / 1000),
-              })}
-            </FieldError>
-          )}
+          <SkillBodyFieldErrors
+            tooLarge={validation.tooLarge}
+            error={error}
+            limitKb={Math.round(MAX_SKILL_FILE_BYTES / 1000)}
+          />
         </FormField>
-        {error !== null && (
-          <FieldError title={error.detail !== '' ? error.detail : undefined}>
-            {error.headline}
-          </FieldError>
-        )}
       </FormStack>
     </DialogShell>
   );

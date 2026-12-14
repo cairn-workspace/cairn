@@ -3,11 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   coordinatorStreamItems,
   coordinatorThreadRecordsPath,
-  fetchCoordinatorThreadRecords,
-  fetchCoordinatorThreadStreamItems,
   fetchCoordinatorThreadStreamPage,
 } from '../src/oar/coordinator-stream-client.js';
-import { oarWorkerSessionPath, parseOarWorkerSessionPath } from '../src/oar/session-link.js';
+import { oarWorkerSessionPath } from '../src/oar/session-link.js';
 import { displayItemOfStreamRecord } from '../src/oar/stream-model.js';
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -37,7 +35,7 @@ describe('coordinator stream client', () => {
     const body = { threadId: 'thread/1?', records: [record(1), record(2)] };
     const fetcher = vi.fn(async (_path: string, _init?: RequestInit) => jsonResponse(200, body));
 
-    const records = await fetchCoordinatorThreadRecords('thread/1?', fetcher);
+    const { records } = await fetchCoordinatorThreadStreamPage('thread/1?', {}, fetcher);
 
     expect(fetcher).toHaveBeenCalledWith(
       '/api/oar/coordinator/threads/thread%2F1%3F/records',
@@ -91,7 +89,7 @@ describe('coordinator stream client', () => {
     };
     const fetcher = vi.fn(async () => jsonResponse(200, body));
 
-    await expect(fetchCoordinatorThreadRecords('thread-1', fetcher)).rejects.toThrow(
+    await expect(fetchCoordinatorThreadStreamPage('thread-1', {}, fetcher)).rejects.toThrow(
       'Malformed Coordinator stream record',
     );
   });
@@ -99,7 +97,7 @@ describe('coordinator stream client', () => {
   it('rejects a response that is not a coordinator records envelope', async () => {
     const fetcher = vi.fn(async () => jsonResponse(200, { threadId: 'thread-1', records: null }));
 
-    await expect(fetchCoordinatorThreadRecords('thread-1', fetcher)).rejects.toThrow(
+    await expect(fetchCoordinatorThreadStreamPage('thread-1', {}, fetcher)).rejects.toThrow(
       'Malformed Coordinator stream response',
     );
   });
@@ -118,7 +116,7 @@ describe('coordinator stream client', () => {
     };
     const fetcher = vi.fn(async () => jsonResponse(200, body));
 
-    const items = await fetchCoordinatorThreadStreamItems('thread-1', fetcher);
+    const { items } = await fetchCoordinatorThreadStreamPage('thread-1', {}, fetcher);
 
     expect(items.map((item) => item.kind)).toEqual(['user', 'assistant', 'tool']);
     expect(items[0]).toMatchObject({ kind: 'user', markdown: '继续', sessionId: 'thread-1' });
@@ -134,20 +132,11 @@ describe('coordinator stream client', () => {
 });
 
 describe('OAR worker session link', () => {
-  it('round-trips ids that need encoding through the worker session route', () => {
+  it('encodes ids through the worker session route', () => {
     const sessionId = 'session/with space?';
     const path = oarWorkerSessionPath(sessionId);
 
     expect(path).toBe('/oar/sessions/session%2Fwith%20space%3F');
-    expect(parseOarWorkerSessionPath(path)).toEqual({ sessionId });
-    expect(parseOarWorkerSessionPath(`${path}?tab=trace`)).toEqual({ sessionId });
-  });
-
-  it('rejects paths that are not a single worker session route', () => {
-    expect(parseOarWorkerSessionPath('/oar/sessions')).toBeNull();
-    expect(parseOarWorkerSessionPath('/oar/sessions/')).toBeNull();
-    expect(parseOarWorkerSessionPath('/oar/sessions/a/b')).toBeNull();
-    expect(parseOarWorkerSessionPath('/api/oar/sessions/a')).toBeNull();
   });
 
   it('refuses to build a link for a blank session id', () => {

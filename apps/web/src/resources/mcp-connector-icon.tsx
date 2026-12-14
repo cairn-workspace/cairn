@@ -97,17 +97,3 @@ export function McpConnectorIcon({ catalogId }: { catalogId: string | null }) {
     </span>
   );
 }
-
-export function MailProviderIcon({ provider }: { provider: 'qq' | 'gmail' | 'other' }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        'flex size-5 flex-none items-center justify-center',
-        MAIL_PROVIDER_TONES[provider],
-      )}
-    >
-      <Mail size={18} strokeWidth={1.75} />
-    </span>
-  );
-}

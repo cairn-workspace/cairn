@@ -1,4 +1,3 @@
-import type { GitIdentity } from '@cairn/shared';
 import type { AppToken, AppTokenReason, AutonomousToken, UserToken } from '../lib/github-token.js';
 import { unattributed } from '../lib/github-token.js';
 import { appTokenOrNull } from './github-app-token.js';
@@ -98,8 +97,4 @@ export async function githubReadToken(
   onAppReason?: (reason: AppTokenReason) => void,
 ): Promise<AppToken | UserToken | null> {
   return (await githubReadTokenAccess(deps, teamId, repo, onAppReason)).token;
-}
-
-export function softwareCommitIdentity(deps: GithubTokenDeps): GitIdentity | null {
-  return deps.githubAppIdentity ?? null;
 }

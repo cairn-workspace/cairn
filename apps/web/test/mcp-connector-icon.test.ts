@@ -1,9 +1,9 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
-import { MailProviderIcon, McpConnectorIcon } from '../src/resources/mcp-connector-icon.js';
+import { McpConnectorIcon } from '../src/resources/mcp-connector-icon.js';
 
-describe('McpConnectorIcon & MailProviderIcon brand colors', () => {
+describe('McpConnectorIcon brand colors', () => {
   test('renders chromatic brand colors for colored catalog connectors and primary ink for monochrome marks', () => {
     const colored: Array<[string, string]> = [
       ['cloudflare', 'text-(--brand-cloudflare)'],
@@ -23,19 +23,5 @@ describe('McpConnectorIcon & MailProviderIcon brand colors', () => {
       expect(html).toContain('text-foreground');
       expect(html).not.toContain('text-content-secondary');
     }
-  });
-
-  test('renders brand colors for QQ and Gmail mail cards and primary ink for generic mailboxes', () => {
-    const qqHtml = renderToStaticMarkup(createElement(MailProviderIcon, { provider: 'qq' }));
-    expect(qqHtml).toContain('text-(--brand-qq)');
-    expect(qqHtml).not.toContain('text-content-secondary');
-
-    const gmailHtml = renderToStaticMarkup(createElement(MailProviderIcon, { provider: 'gmail' }));
-    expect(gmailHtml).toContain('text-(--brand-gmail)');
-    expect(gmailHtml).not.toContain('text-content-secondary');
-
-    const otherHtml = renderToStaticMarkup(createElement(MailProviderIcon, { provider: 'other' }));
-    expect(otherHtml).toContain('text-foreground');
-    expect(otherHtml).not.toContain('text-content-secondary');
   });
 });

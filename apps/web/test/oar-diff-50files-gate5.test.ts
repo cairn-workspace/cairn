@@ -2,10 +2,9 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import { I18nProvider } from '../src/i18n/provider.js';
-import {
+import OarInspectorDiffPanel, {
   type OarDiffFileStatus,
   type OarInspectorDiffFile,
-  OarInspectorDiffPanel,
   type OarInspectorDiffPanelProps,
 } from '../src/oar/inspector-diff-panel.js';
 

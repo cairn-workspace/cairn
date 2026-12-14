@@ -21,26 +21,9 @@ export function oarSessionIdOfTodo(todo: unknown): string | null {
   return null;
 }
 
-const WORKER_SESSION_PATH = /^\/oar\/sessions\/([^/?#]+)\/?$/;
-
 export function oarWorkerSessionPath(sessionId: string): string {
   if (sessionId.trim() === '') {
     throw new Error('OAR worker session id is required');
   }
   return `/oar/sessions/${encodeURIComponent(sessionId)}`;
-}
-
-export function parseOarWorkerSessionPath(path: string): OarWorkerSessionLink | null {
-  const cut = path.search(/[?#]/);
-  const match = WORKER_SESSION_PATH.exec(cut === -1 ? path : path.slice(0, cut));
-  if (match === null) return null;
-  const raw = match[1];
-  if (raw === undefined) return null;
-  let sessionId: string;
-  try {
-    sessionId = decodeURIComponent(raw);
-  } catch {
-    return null;
-  }
-  return sessionId.trim() === '' ? null : { sessionId };
 }

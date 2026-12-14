@@ -2,12 +2,7 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { helperReport, session } from '../src/db/schema.js';
 import {
-  admitOrQueueHelper,
-  canWakeCoordinatorForWorker,
   cascadeStopHelpersForParent,
-  computeRunnerHelperLimit,
-  dequeueNextHelperForMachine,
-  markHelperReportDelivered,
   recordHelperReport,
 } from '../src/services/hierarchical-workers.js';
 import { bootServer, insertMachine } from './helpers.js';
@@ -53,144 +48,52 @@ function seedWorkerSession(
     .run();
 }
 
-describe('hierarchical workers P1: admission, round-robin queue, idempotent reports, cascade stop, wake-up gate', () => {
-  test('computeRunnerHelperLimit scales with CPU/RAM and enforces floor of 2', () => {
-    const GiB = 1024 ** 3;
-    expect(computeRunnerHelperLimit(2, 4 * GiB)).toBe(2);
-    expect(computeRunnerHelperLimit(8, 32 * GiB)).toBe(4);
-    expect(computeRunnerHelperLimit(16, 12 * GiB)).toBe(6);
-    expect(computeRunnerHelperLimit(0, 0)).toBe(2);
-  });
+describe('hierarchical workers P1: idempotent reports, cascade stop, agent profiles', () => {
+  function seedHelperSession(
+    env: ReturnType<typeof createTestEnv>,
+    id: string,
+    parentSessionId: string,
+  ) {
+    const now = Date.now();
+    env.db
+      .insert(session)
+      .values({
+        id,
+        teamId: env.teamId,
+        kind: 'helper',
+        runtime: 'codex',
+        runtimeSessionId: null,
+        machineId: env.machineId,
+        projectId: null,
+        parentSessionId,
+        workspaceMode: 'shared',
+        sharedWrite: false,
+        queuedAt: null,
+        status: 'active',
+        runEpoch: 1,
+        nextGlobalSeq: 1,
+        epochCursors: {},
+        checkpointEveryRecords: 1000,
+        disposeAfterIdleMs: null,
+        dispatchLossCount: 0,
+        createdAt: now,
+        updatedAt: now,
+        closedAt: null,
+        ship: null,
+      })
+      .run();
+  }
 
-  test('enforces depth-1 limit, metered API key gate, and per-runner concurrency queue with round-robin dequeue', () => {
+  test('idempotent helper reports and cascade stop when parent stops', () => {
     const env = createTestEnv();
-    const { db, teamId, machineId } = env;
-    seedWorkerSession(env, 'worker-a');
-    seedWorkerSession(env, 'worker-b');
-
-    // Metered API key without approval -> needs_owner
-    const meteredDenied = admitOrQueueHelper(db, {
-      teamId,
-      parentSessionId: 'worker-a',
-      machineId,
-      runtime: 'codex',
-      workspaceMode: 'shared',
-      maxRunningHelpers: 2,
-      isMeteredApiKey: true,
-      meteredApproved: false,
-    });
-    expect(meteredDenied).toMatchObject({ outcome: 'rejected', code: 'needs_owner' });
-
-    // First 2 helpers admitted immediately
-    const h1 = admitOrQueueHelper(db, {
-      teamId,
-      parentSessionId: 'worker-a',
-      machineId,
-      runtime: 'codex',
-      workspaceMode: 'shared',
-      maxRunningHelpers: 2,
-      isMeteredApiKey: false,
-      meteredApproved: false,
-      now: 1000,
-    });
-    expect(h1.outcome).toBe('admitted');
-    if (h1.outcome !== 'admitted') throw new Error('expected admitted');
-
-    // Depth-1 check: helper cannot spawn another helper
-    const nested = admitOrQueueHelper(db, {
-      teamId,
-      parentSessionId: h1.helperSessionId,
-      machineId,
-      runtime: 'claude',
-      workspaceMode: 'own',
-      maxRunningHelpers: 2,
-      isMeteredApiKey: false,
-      meteredApproved: false,
-    });
-    expect(nested).toMatchObject({ outcome: 'rejected', code: 'depth_limit' });
-
-    const h2 = admitOrQueueHelper(db, {
-      teamId,
-      parentSessionId: 'worker-a',
-      machineId,
-      runtime: 'claude',
-      workspaceMode: 'own',
-      maxRunningHelpers: 2,
-      isMeteredApiKey: true,
-      meteredApproved: true,
-      now: 1001,
-    });
-    expect(h2.outcome).toBe('admitted');
-
-    // Next 3 helpers exceed limit 2 -> queued (2 from worker-a, 1 from worker-b)
-    const qA1 = admitOrQueueHelper(db, {
-      teamId,
-      parentSessionId: 'worker-a',
-      machineId,
-      runtime: 'opencode',
-      workspaceMode: 'shared',
-      maxRunningHelpers: 2,
-      isMeteredApiKey: false,
-      meteredApproved: false,
-      now: 1002,
-    });
-    const qA2 = admitOrQueueHelper(db, {
-      teamId,
-      parentSessionId: 'worker-a',
-      machineId,
-      runtime: 'opencode',
-      workspaceMode: 'shared',
-      maxRunningHelpers: 2,
-      isMeteredApiKey: false,
-      meteredApproved: false,
-      now: 1003,
-    });
-    const qB1 = admitOrQueueHelper(db, {
-      teamId,
-      parentSessionId: 'worker-b',
-      machineId,
-      runtime: 'pi',
-      workspaceMode: 'own',
-      maxRunningHelpers: 2,
-      isMeteredApiKey: false,
-      meteredApproved: false,
-      now: 1004,
-    });
-    expect(qA1).toMatchObject({ outcome: 'queued', position: 1 });
-    expect(qA2).toMatchObject({ outcome: 'queued', position: 2 });
-    expect(qB1).toMatchObject({ outcome: 'queued', position: 3 });
-
-    // Round-robin dequeue: if worker-a was just served, worker-b gets the next slot instead of starving
-    const next1 = dequeueNextHelperForMachine(db, teamId, machineId, 'worker-a', 2000);
-    expect(next1?.parentSessionId).toBe('worker-b');
-    const next2 = dequeueNextHelperForMachine(db, teamId, machineId, 'worker-b', 2001);
-    expect(next2?.parentSessionId).toBe('worker-a');
-  });
-
-  test('idempotent helper reports, Coordinator wake-up gate, and cascade stop when parent stops', () => {
-    const env = createTestEnv();
-    const { db, teamId, machineId } = env;
+    const { db, teamId } = env;
     seedWorkerSession(env, 'worker-1');
-
-    const admitted = admitOrQueueHelper(db, {
-      teamId,
-      parentSessionId: 'worker-1',
-      machineId,
-      runtime: 'codex',
-      workspaceMode: 'shared',
-      maxRunningHelpers: 2,
-      isMeteredApiKey: false,
-      meteredApproved: false,
-    });
-    if (admitted.outcome !== 'admitted') throw new Error('expected admitted');
-
-    // Active helper blocks Coordinator wake-up
-    expect(canWakeCoordinatorForWorker(db, 'worker-1')).toBe(false);
+    seedHelperSession(env, 'helper-1', 'worker-1');
 
     // Record turn 1 report (with sharedWrite=true) -> idempotent on duplicate
     const first = recordHelperReport(db, {
       teamId,
-      helperSessionId: admitted.helperSessionId,
+      helperSessionId: 'helper-1',
       parentSessionId: 'worker-1',
       turn: 1,
       outcome: 'completed',
@@ -203,7 +106,7 @@ describe('hierarchical workers P1: admission, round-robin queue, idempotent repo
 
     const dup = recordHelperReport(db, {
       teamId,
-      helperSessionId: admitted.helperSessionId,
+      helperSessionId: 'helper-1',
       parentSessionId: 'worker-1',
       turn: 1,
       outcome: 'completed',
@@ -214,44 +117,19 @@ describe('hierarchical workers P1: admission, round-robin queue, idempotent repo
     expect(dup.shouldDeliverToParent).toBe(false);
 
     // Helper session marked sharedWrite=1
-    const helperRow = db
-      .select()
-      .from(session)
-      .where(eq(session.id, admitted.helperSessionId))
-      .get();
+    const helperRow = db.select().from(session).where(eq(session.id, 'helper-1')).get();
     expect(helperRow?.sharedWrite).toBe(true);
 
-    // Mark helper completed, but report still pending -> Coordinator still blocked
-    db.update(session)
-      .set({ status: 'completed' })
-      .where(eq(session.id, admitted.helperSessionId))
-      .run();
-    expect(canWakeCoordinatorForWorker(db, 'worker-1')).toBe(false);
-
-    // Deliver report -> Coordinator wake-up now allowed
-    markHelperReportDelivered(db, first.reportId);
-    expect(canWakeCoordinatorForWorker(db, 'worker-1')).toBe(true);
-
     // Cascade stop: spawn another helper, stop parent -> helper interrupted, late report suppressed
-    const h2 = admitOrQueueHelper(db, {
-      teamId,
-      parentSessionId: 'worker-1',
-      machineId,
-      runtime: 'claude',
-      workspaceMode: 'own',
-      maxRunningHelpers: 2,
-      isMeteredApiKey: false,
-      meteredApproved: false,
-    });
-    if (h2.outcome !== 'admitted') throw new Error('expected admitted');
+    seedHelperSession(env, 'helper-2', 'worker-1');
 
     const stopped = cascadeStopHelpersForParent(db, 'worker-1');
-    expect(stopped.stoppedHelperIds).toEqual([h2.helperSessionId]);
+    expect(stopped.stoppedHelperIds).toContain('helper-2');
     db.update(session).set({ status: 'interrupted' }).where(eq(session.id, 'worker-1')).run();
 
     const late = recordHelperReport(db, {
       teamId,
-      helperSessionId: h2.helperSessionId,
+      helperSessionId: 'helper-2',
       parentSessionId: 'worker-1',
       turn: 1,
       outcome: 'aborted',

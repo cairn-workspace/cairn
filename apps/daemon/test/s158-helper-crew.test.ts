@@ -7,7 +7,6 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createOarHostTools } from '../src/cli.js';
 import type { DaemonConfig } from '../src/config.js';
 import {
-  HELPER_HOST_TOOL_NAMES,
   HelperCrewManager,
   type HelperReportPayload,
   type HelperSendMode,
@@ -16,6 +15,17 @@ import {
   type HelperSubagentReport,
   type HelperSubagents,
 } from '../src/runtime/oar/helper-crew.js';
+
+const HELPER_HOST_TOOL_NAMES = [
+  'list_helper_options',
+  'call_helper',
+  'send_helper',
+  'answer_helper',
+  'merge_helper',
+  'stop_helper',
+  'list_helpers',
+] as const;
+
 import { statePaths } from '../src/state.js';
 
 function createFakeCrew() {

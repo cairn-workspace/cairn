@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { TLSSocket } from 'node:tls';
 import {
   AGENT_BROWSER_RUNNER_OUTDATED,
   COMPUTER_SCREEN_CAP_TTL_MS,
@@ -18,9 +17,8 @@ import type { AppContext } from '../context.js';
 import type { Db } from '../db/client.js';
 import { computer, machine as machineTable } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
-import { forwardedOrigin } from '../lib/forwarded-origin.js';
 import { nowMs } from '../lib/ids.js';
-import { forwardedHostFor, isTrustedProxyAddress } from '../lib/request-origin.js';
+import { isSameOriginRequest } from '../lib/request-origin.js';
 import { claimUpgrade } from '../lib/upgrade-claims.js';
 import { canStreamAgentBrowser } from './agent-browser-computer.js';
 import { canStreamDesktop, desktopUnavailableMessage } from './desktop-computer.js';
@@ -376,7 +374,7 @@ export class BrowserScreenGateway {
           const caps = protocols.filter((value) => value.startsWith(CAP_PROTOCOL_PREFIX));
           authorized =
             !channel.viewerUsed &&
-            this.sameOrigin(request) &&
+            isSameOriginRequest(request, this.deps.trustedProxies) &&
             caps.length === 1 &&
             this.viewerToken(caps[0]?.slice(CAP_PROTOCOL_PREFIX.length) ?? null, channel);
         } else {
@@ -512,35 +510,6 @@ export class BrowserScreenGateway {
   private machineCapabilities(machineId: string) {
     return this.deps.db.select().from(machineTable).where(eq(machineTable.id, machineId)).get()
       ?.capabilities;
-  }
-
-  private sameOrigin(request: IncomingMessage): boolean {
-    const origin = request.headers.origin;
-    const host = request.headers.host;
-    if (!origin || !host) return false;
-    try {
-      const scheme =
-        request.socket instanceof TLSSocket && request.socket.encrypted ? 'https' : 'http';
-      const remoteAddress = request.socket.remoteAddress ?? '';
-      const expected = forwardedOrigin({
-        url: `${scheme}://${host}/`,
-        trustedProxy:
-          remoteAddress !== '' && isTrustedProxyAddress(remoteAddress, this.deps.trustedProxies),
-        proto:
-          typeof request.headers['x-forwarded-proto'] === 'string'
-            ? request.headers['x-forwarded-proto']
-            : undefined,
-        host: forwardedHostFor(
-          host,
-          typeof request.headers['x-forwarded-host'] === 'string'
-            ? request.headers['x-forwarded-host']
-            : undefined,
-        ),
-      });
-      return origin === expected;
-    } catch {
-      return false;
-    }
   }
 
   private viewerToken(token: string | null, channel: Channel): boolean {

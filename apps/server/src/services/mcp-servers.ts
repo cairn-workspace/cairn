@@ -1,9 +1,9 @@
-import { type ChildProcess, spawn } from 'node:child_process';
 import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from 'node:dns';
 import { readFileSync, statSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { DetachedStdioTransport } from '@cairn/oar-runtime/stdio-mcp-proxy';
 import {
   BRAND,
   CLAUDE_CONFIG_FILE_NAME,
@@ -34,7 +34,6 @@ import type {
   OAuthClientInformationFull,
   OAuthClientMetadata,
   OAuthTokens,
-  Transport,
 } from '@modelcontextprotocol/client';
 import {
   Client,
@@ -44,18 +43,15 @@ import {
   exchangeAuthorization,
   OAuthError,
   ProtocolError,
-  ReadBuffer,
   refreshAuthorization,
   registerClient,
   SdkError,
   SdkErrorCode,
   SdkHttpError,
   StreamableHTTPClientTransport,
-  serializeMessage,
   startAuthorization,
   UnauthorizedError,
 } from '@modelcontextprotocol/client';
-import { getDefaultEnvironment } from '@modelcontextprotocol/client/stdio';
 import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { Agent, EnvHttpProxyAgent, fetch as undiciFetch } from 'undici';
 import type { Db } from '../db/client.js';
@@ -1824,112 +1820,6 @@ async function probePasteHttpTarget(
     statusReason: 'unreachable',
     message: message ?? 'Unable to reach MCP server',
   };
-}
-
-/**
- * Stdio client transport for the probe. Same wire format as the SDK's StdioClientTransport
- * (ReadBuffer/serializeMessage, default env) but the server is spawned `detached`, which the
- * SDK transport cannot do, so the whole tree can be killed as one process group.
- */
-class DetachedStdioTransport implements Transport {
-  onclose?: () => void;
-  onerror?: (error: Error) => void;
-  onmessage?: (message: JSONRPCMessage) => void;
-  private child: ChildProcess | undefined;
-  private readonly readBuffer = new ReadBuffer();
-
-  constructor(
-    private readonly params: { command: string; args: string[]; env?: Record<string, string> },
-  ) {}
-
-  get pid(): number | null {
-    return this.child?.pid ?? null;
-  }
-
-  start(): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const child = spawn(this.params.command, this.params.args, {
-        env: { ...getDefaultEnvironment(), ...this.params.env },
-        stdio: ['pipe', 'pipe', 'ignore'],
-        shell: false,
-        detached: process.platform !== 'win32',
-        windowsHide: process.platform === 'win32',
-      });
-      this.child = child;
-      child.once('error', (err) => {
-        reject(err);
-        this.onerror?.(err);
-      });
-      child.once('spawn', () => resolve());
-      child.once('close', () => {
-        this.child = undefined;
-        this.onclose?.();
-      });
-      child.stdin?.on('error', (err) => this.onerror?.(err));
-      child.stdout?.on('error', (err) => this.onerror?.(err));
-      child.stdout?.on('data', (chunk: Buffer) => {
-        try {
-          this.readBuffer.append(chunk);
-        } catch (err) {
-          this.onerror?.(err instanceof Error ? err : new Error(String(err)));
-          void this.close().catch(() => {});
-          return;
-        }
-        for (;;) {
-          try {
-            const message = this.readBuffer.readMessage();
-            if (message === null) break;
-            this.onmessage?.(message);
-          } catch (err) {
-            this.onerror?.(err instanceof Error ? err : new Error(String(err)));
-          }
-        }
-      });
-    });
-  }
-
-  send(message: JSONRPCMessage): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const stdin = this.child?.stdin;
-      if (!stdin || stdin.destroyed || stdin.writableEnded) {
-        reject(new Error('Not connected'));
-        return;
-      }
-      if (stdin.write(serializeMessage(message))) {
-        resolve();
-        return;
-      }
-      const cleanup = () => {
-        stdin.off('drain', onDrain);
-        stdin.off('error', onError);
-        stdin.off('close', onClose);
-      };
-      const onDrain = () => {
-        cleanup();
-        resolve();
-      };
-      const onError = (err: Error) => {
-        cleanup();
-        reject(err);
-      };
-      const onClose = () => {
-        cleanup();
-        reject(new Error('Not connected'));
-      };
-      stdin.once('drain', onDrain);
-      stdin.once('error', onError);
-      stdin.once('close', onClose);
-    });
-  }
-
-  async close(): Promise<void> {
-    const child = this.child;
-    this.child = undefined;
-    this.readBuffer.clear();
-    if (child?.pid !== undefined && child.exitCode === null) {
-      defaultKillProcessTree(child.pid);
-    }
-  }
 }
 
 export async function probeStdioTarget(

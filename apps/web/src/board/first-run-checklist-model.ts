@@ -76,10 +76,6 @@ export function resolveLiveSetupStep({
   return next === null ? null : { next, models };
 }
 
-export function firstRunComplete(steps: readonly FirstRunStep[] | null): boolean {
-  return steps === null || steps.every((step) => step.done);
-}
-
 export type ModelStepId = 'models' | 'confirm';
 export type SetupStepId = ModelStepId | 'mac';
 

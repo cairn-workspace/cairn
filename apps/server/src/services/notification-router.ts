@@ -31,6 +31,7 @@ import {
   runEffectRow,
 } from './external-effects.js';
 import { imHasActiveOrigin, imSendAwayNotice } from './im/runtime.js';
+import { toNotificationRecord } from './notification-record.js';
 import { canDeliverNotification } from './project-visibility.js';
 import { type PushMessage, sendPushToUser, type VapidKeys } from './push.js';
 import { evaluatePresenceRouting } from './thread-presence.js';
@@ -568,23 +569,6 @@ function withTxEffects<T>(
   return out;
 }
 
-function rowToRecord(row: typeof notification.$inferSelect): NotificationRecord {
-  return {
-    teamId: row.teamId,
-    userId: row.userId,
-    type: row.type,
-    entityId: row.entityId,
-    entityRef: row.entityRef,
-    agent: { name: row.agentName, avatarUrl: row.agentAvatarUrl },
-    snippet: row.snippet,
-    notice: row.notice ?? null,
-    id: row.id,
-    readAt: row.readAt,
-    createdAt: row.createdAt,
-    channels: row.channels,
-  };
-}
-
 function promotePendingRowToLiveOrAway(
   deps: NotificationRoutingDeps,
   row: typeof notification.$inferSelect,
@@ -599,7 +583,7 @@ function promotePendingRowToLiveOrAway(
     return { rescheduleAt: null };
   }
   const deliveryId = row.deliveryId;
-  const record = rowToRecord(row);
+  const record = toNotificationRecord(row);
   const decision = evaluatePresenceRouting(deps.db, row.userId, row.entityId, now);
   const rootDb = databaseIdentity(deps.db);
 
@@ -808,7 +792,7 @@ export function handleDeliveryFailed(
       )
       .run();
     if (claimRes.changes === 0) return { handled: false };
-    const record = rowToRecord(row);
+    const record = toNotificationRecord(row);
     const target = dispatchAwayInsideTx(txDeps, record, deliveryId, awayQuestion(deps, record));
     rootDb
       .update(notification)

@@ -36,12 +36,6 @@ export function leaveTaskRef(todoId: string) {
   notify();
 }
 
-export function readTaskRefSignal(todoId: string | undefined): {
-  hovered: boolean;
-} {
-  return { hovered: todoId !== undefined && hovered === todoId };
-}
-
 export function useTaskRefSignal(todoId: string | undefined): {
   hovered: boolean;
 } {

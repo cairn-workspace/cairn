@@ -14,9 +14,9 @@ import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-quer
 import { ApiError, api } from './client.js';
 import { INSTANCE_QUERY_KEY, type InstanceEnvelope, useInstance, useMachines } from './hooks.js';
 import { useLiveData } from './provider.js';
-import { ACCOUNT_LOGIN_KEY, applyAccountLoginEvent } from './team-stream-cache.js';
+import { ACCOUNT_LOGIN_KEY } from './team-stream-cache.js';
 
-export { ACCOUNT_LOGIN_KEY, applyAccountLoginEvent };
+export { ACCOUNT_LOGIN_KEY };
 
 /** A task still on the previous account after a switch (s119 `listRunningVendorSessions`). */
 export interface AccountRunningSession {

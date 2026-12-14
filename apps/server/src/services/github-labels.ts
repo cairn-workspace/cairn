@@ -3,23 +3,6 @@ import type { Db } from '../db/client.js';
 import { githubLabel, todoGithubLabel } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 
-export function resolveProjectGithubLabelIds(
-  db: Db,
-  projectId: string,
-  names: readonly string[],
-): Map<string, string> {
-  const resolved = new Map<string, string>();
-  for (const name of new Set(names)) {
-    const row = db
-      .select({ id: githubLabel.id })
-      .from(githubLabel)
-      .where(and(eq(githubLabel.projectId, projectId), eq(githubLabel.name, name)))
-      .get();
-    if (row) resolved.set(name, row.id);
-  }
-  return resolved;
-}
-
 export function todoGithubLabelIds(db: Db, todoId: string): string[] {
   return db
     .select({ id: todoGithubLabel.labelId })

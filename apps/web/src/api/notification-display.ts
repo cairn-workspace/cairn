@@ -30,17 +30,3 @@ export function notificationDisplayFor(
     href: conversationAppHref(record.entityId),
   };
 }
-
-/**
- * Layer 1 restraint (`orca#19858`): suppress foreground sound/popup when the
- * window is focused on that exact thread.
- */
-export function shouldSuppressForegroundNotification(params: {
-  windowFocused: boolean;
-  activeThreadId: string | null | undefined;
-  notificationEntityId: string;
-}): boolean {
-  if (!params.windowFocused) return false;
-  if (!params.activeThreadId) return false;
-  return params.activeThreadId === params.notificationEntityId;
-}

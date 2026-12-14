@@ -1,6 +1,5 @@
 import { expect, test } from 'vitest';
 import {
-  isProjectFilter,
   projectStatuses,
   sidebarProjects,
   waitingProjectIds,
@@ -57,11 +56,6 @@ test('the all filter keeps active and archived projects in their places', () => 
   expect(layout.groups.map((group) => [group.name, names(group.projects)])).toEqual([
     ['客户', ['acme-v1', 'acme-web']],
   ]);
-});
-
-test('only the three filter names are filters', () => {
-  expect(['active', 'archived', 'all'].every(isProjectFilter)).toBe(true);
-  expect([null, '', 'Archived', 'done'].some(isProjectFilter)).toBe(false);
 });
 
 test('with no group set the projects are flat and no group header exists', () => {

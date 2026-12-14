@@ -7,16 +7,6 @@ import type { HostToolDefinition } from '@cairn/oar-runtime';
 
 export const MAX_HELPER_DEPTH = 1;
 
-export const HELPER_HOST_TOOL_NAMES = [
-  'list_helper_options',
-  'call_helper',
-  'send_helper',
-  'answer_helper',
-  'merge_helper',
-  'stop_helper',
-  'list_helpers',
-] as const;
-
 export type HelperWorkspaceMode = 'shared' | 'worktree';
 export type HelperSendMode = 'followup' | 'steer' | 'queue';
 

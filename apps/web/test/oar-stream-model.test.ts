@@ -1,10 +1,8 @@
 import type { StreamRecord } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
 import {
-  advanceStreamPollWindow,
   coalesceStreamDisplayItems,
   displayItemOfStreamRecord,
-  isInternalLifecycleState,
   mergeStreamRecords,
   nextStreamAfterSeq,
   settleStreamToolItems,
@@ -567,28 +565,6 @@ describe('OAR incremental stream polling window', () => {
     expect(nextStreamAfterSeq({ afterSeq: null, latestGlobalSeq: 200, records: [] })).toBe(200);
     expect(nextStreamAfterSeq({ afterSeq: 100, latestGlobalSeq: 100, records: [] })).toBe(100);
   });
-
-  it('advances a poll window atomically and reports whether the tail is caught up', () => {
-    const partial = advanceStreamPollWindow({
-      afterSeq: 0,
-      latestGlobalSeq: 200,
-      records: [],
-      incoming: Array.from({ length: 100 }, (_, index) => seq(index + 1)),
-    });
-    expect(partial.afterSeq).toBe(100);
-    expect(partial.caughtUp).toBe(false);
-    expect(partial.records).toHaveLength(100);
-
-    const caughtUp = advanceStreamPollWindow({
-      afterSeq: partial.afterSeq,
-      latestGlobalSeq: 102,
-      records: partial.records,
-      incoming: [seq(101), seq(101), seq(102)],
-    });
-    expect(caughtUp.records.map((row) => row.globalSeq).slice(-3)).toEqual([100, 101, 102]);
-    expect(caughtUp.afterSeq).toBe(102);
-    expect(caughtUp.caughtUp).toBe(true);
-  });
 });
 
 describe('worker header status and context-shaped usage', () => {
@@ -603,20 +579,6 @@ describe('worker header status and context-shaped usage', () => {
         record('usage', { usage: { context: { inputTokens: 7, outputTokens: 2 } } }),
       ),
     ).toMatchObject({ kind: 'usage', inputTokens: 7, outputTokens: 2 });
-  });
-
-  it('treats internal lifecycle events as status signals only', () => {
-    for (const state of [
-      'open_requested',
-      'control_accepted',
-      'turn_ended',
-      'dispose_requested',
-      'exited',
-      'app_service_request',
-    ]) {
-      expect(isInternalLifecycleState(state)).toBe(true);
-    }
-    expect(isInternalLifecycleState('warm_idle')).toBe(false);
   });
 
   it('folds lifecycle and error records into one compact header status', () => {

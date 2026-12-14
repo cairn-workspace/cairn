@@ -20,7 +20,8 @@
     "./record-pump": "./src/record-pump.ts",
     "./runtimes": "./src/runtimes.ts",
     "./stream-mapper": "./src/stream-mapper.ts",
-    "./session-options": "./src/session-options.ts"
+    "./session-options": "./src/session-options.ts",
+    "./stdio-mcp-proxy": "./src/stdio-mcp-proxy.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

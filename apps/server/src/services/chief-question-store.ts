@@ -43,14 +43,6 @@ export function isForwardedCard(content: AskUserQuestionContent): boolean {
   return content.forwardedFrom !== undefined;
 }
 
-export function isPersonAnswered(question: AskUserQuestionContent): boolean {
-  return (
-    question.status === 'answered' &&
-    question.answeredBy !== 'coordinator' &&
-    (question.answers ?? []).length > 0
-  );
-}
-
 export function askQuestionContentOf(content: unknown): AskUserQuestionContent | null {
   if (typeof content !== 'string') return null;
   let parsed: unknown;

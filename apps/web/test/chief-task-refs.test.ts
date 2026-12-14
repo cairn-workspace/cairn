@@ -5,7 +5,6 @@ import {
   hoverTaskRef,
   leaveTaskRef,
   markGrown,
-  readTaskRefSignal,
 } from '../src/chief/task-ref-signal.js';
 import type { GroupedRow } from '../src/chief/thread-activity.js';
 import type { ChiefStreamItem } from '../src/fixtures/records.js';
@@ -193,17 +192,5 @@ describe('task-ref-signal', () => {
       ['g2', 0],
       ['g3', 350],
     ]);
-  });
-
-  test('hoverTaskRef and leaveTaskRef only clear matching hovered task', () => {
-    hoverTaskRef('h1');
-    expect(readTaskRefSignal('h1').hovered).toBe(true);
-    expect(readTaskRefSignal('h2').hovered).toBe(false);
-
-    leaveTaskRef('h2');
-    expect(readTaskRefSignal('h1').hovered).toBe(true);
-
-    leaveTaskRef('h1');
-    expect(readTaskRefSignal('h1').hovered).toBe(false);
   });
 });

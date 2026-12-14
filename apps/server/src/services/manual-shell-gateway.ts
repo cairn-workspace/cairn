@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { TLSSocket } from 'node:tls';
 import {
   type ManualShellRequest,
   manualShellRequestSchema,
@@ -14,8 +13,7 @@ import { z } from 'zod';
 import type { AppContext } from '../context.js';
 import { machine as machineTable } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
-import { forwardedOrigin } from '../lib/forwarded-origin.js';
-import { forwardedHostFor, isTrustedProxyAddress } from '../lib/request-origin.js';
+import { isSameOriginRequest } from '../lib/request-origin.js';
 import { claimUpgrade } from '../lib/upgrade-claims.js';
 import { findMachineByBearer } from './machine-credential.js';
 import { deviceStreamsOf } from './paired-devices.js';
@@ -331,7 +329,7 @@ export class ManualShellGateway {
 
       const channel = this.channels.get(parsedPath.channelId);
       if (parsedPath.side === 'viewer') {
-        if (!this.sameOrigin(request)) {
+        if (!isSameOriginRequest(request, this.deps.trustedProxies)) {
           socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
           return;
         }
@@ -456,35 +454,6 @@ export class ManualShellGateway {
           } catch {}
         }
       }
-    }
-  }
-
-  private sameOrigin(request: IncomingMessage): boolean {
-    const origin = request.headers.origin;
-    const host = request.headers.host;
-    if (!origin || !host) return false;
-    try {
-      const scheme =
-        request.socket instanceof TLSSocket && request.socket.encrypted ? 'https' : 'http';
-      const remoteAddress = request.socket.remoteAddress ?? '';
-      const expected = forwardedOrigin({
-        url: `${scheme}://${host}/`,
-        trustedProxy:
-          remoteAddress !== '' && isTrustedProxyAddress(remoteAddress, this.deps.trustedProxies),
-        proto:
-          typeof request.headers['x-forwarded-proto'] === 'string'
-            ? request.headers['x-forwarded-proto']
-            : undefined,
-        host: forwardedHostFor(
-          host,
-          typeof request.headers['x-forwarded-host'] === 'string'
-            ? request.headers['x-forwarded-host']
-            : undefined,
-        ),
-      });
-      return origin === expected;
-    } catch {
-      return false;
     }
   }
 

@@ -1509,7 +1509,6 @@ export const EN: Record<string, string> = {
   取消归档: 'Unarchive',
   '这个项目已归档。取消归档后才能发消息。':
     'This project is archived. Unarchive it to send messages.',
-  '这个项目已归档。取消归档后才能修改。': 'This project is archived. Unarchive it to make changes.',
   '这个项目已归档，消息没有发出。取消归档后再发送。':
     'This project is archived, so the message was not sent. Unarchive it to send.',
   '这个对话已归档。': 'This conversation is archived.',
@@ -2839,7 +2838,6 @@ export const EN: Record<string, string> = {
   '已限流 · {model}': 'Rate limited · {model}',
   '已限流，请稍后重试。': 'Rate-limited. Try again later.',
   恢复后继续: 'resumes after reset',
-  '{model} · 恢复后继续': '{model} · resumes after reset',
   '自动重试中 · 第 {attempt} 次 · 下次 {time}':
     'Retrying automatically · attempt {attempt} · next {time}',
   '第 {attempt} 次 · 下次 {time}': 'Attempt {attempt} · next {time}',

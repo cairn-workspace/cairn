@@ -27,7 +27,7 @@ import {
   readMemoryDocument,
   writeMemoryDocumentAtomic,
 } from './memory-files.js';
-import { reconcileMemoryFts, searchMemoryFts } from './memory-index.js';
+import { reconcileMemoryFts } from './memory-index.js';
 
 interface MigrationReport {
   version: 1;
@@ -282,42 +282,6 @@ export function migrateRowMemoryToFiles(
     files: scopes.reduce((count, report) => count + report.files.length, 0),
     conflicts: scopes.reduce((count, report) => count + report.conflicts.length, 0),
     reconciled,
-  };
-}
-
-export function memoryMigrationReport(
-  deps: { dataDir: string },
-  scope: MemoryScope,
-): MigrationReport | null {
-  return readReport(deps.dataDir, scope);
-}
-
-export function verifyMemoryFileMigration(
-  deps: { db: Db; dataDir: string },
-  scope: MemoryScope,
-): { complete: boolean; missingFiles: string[]; unsearchableFiles: string[] } {
-  const report = readReport(deps.dataDir, scope);
-  if (report === null) return { complete: false, missingFiles: [], unsearchableFiles: [] };
-  const missingFiles = report.files.filter(
-    (relPath) => readMemoryDocument(deps.dataDir, scope, relPath) === null,
-  );
-  const unsearchableFiles = report.files.flatMap((relPath) => {
-    const file = readMemoryDocument(deps.dataDir, scope, relPath);
-    if (file === null || file.content.trim() === '') return [];
-    const hit = searchMemoryFts(deps.db, {
-      teamId: scope.teamId,
-      query: file.content.split('\n')[0] ?? file.title,
-      ...(scope.projectId !== undefined ? { projectId: scope.projectId ?? null } : {}),
-      includeJournal: true,
-      limit: 20,
-    }).hits.some((row) => row.docKey === file.docKey);
-    return hit ? [] : [relPath];
-  });
-  return {
-    complete:
-      missingFiles.length === 0 && unsearchableFiles.length === 0 && report.conflicts.length === 0,
-    missingFiles,
-    unsearchableFiles,
   };
 }
 

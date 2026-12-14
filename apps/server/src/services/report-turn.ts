@@ -176,20 +176,6 @@ function reportTurnAllows(
   return false;
 }
 
-export function reportRefOfCall(
-  db: Db,
-  prompt: string | null,
-  ownerMessageIds: readonly string[],
-  name: string,
-  params: Record<string, unknown>,
-): ReportRef | null {
-  const ref = reportRefOfPrompt(prompt);
-  if (ref === null) return null;
-  return !isPersonTurn({ prompt, ownerMessageIds }) || reportTurnAllows(db, ref, name, params)
-    ? ref
-    : null;
-}
-
 export function refuseRestrictedTurnTool(
   db: Db,
   prompt: string | null,
@@ -244,30 +230,6 @@ function reportOriginGone(db: Db, ref: ReportRef): boolean {
   return origin === undefined || origin.archivedAt !== null;
 }
 
-export function requireCurrentReportTurn(
-  db: Db,
-  prompt: string | null,
-  ownerMessageIds: readonly string[],
-  name: string,
-  params: Record<string, unknown>,
-): void {
-  if (!REPORT_REF_TOOLS.has(name)) return;
-  const ref = reportRefOfCall(db, prompt, ownerMessageIds, name, params);
-  if (ref === null) return;
-  if (!reportRefCurrent(db, ref)) {
-    throw new HttpError(
-      409,
-      'report-stale: this report is no longer the task’s current delivery, so skip it and say nothing about it. Only the report is skipped: if the owner wrote in this turn, still do what they asked.',
-    );
-  }
-  if ((name === 'notify_user' || name === 'message_thread') && reportOriginGone(db, ref)) {
-    throw new HttpError(
-      409,
-      'report-origin-gone: the conversation that asked for this report is archived or deleted; accept it with complete_todos {silent: true} or archive it with archive_todos',
-    );
-  }
-}
-
 type ReportKey = Pick<ReportRef, 'todoId' | 'buildId' | 'attachmentId'>;
 
 function reportHash(threadId: string, ref: ReportKey): string {
@@ -283,16 +245,6 @@ export function reportNoticeId(threadId: string, ref: ReportKey): string {
 
 function reportAckId(threadId: string, ref: ReportKey): string {
   return `report-silent-${reportHash(threadId, ref)}`;
-}
-
-export function reportAcknowledged(db: Db, threadId: string, ref: ReportRef): boolean {
-  return (
-    db
-      .select({ id: chiefMessage.id })
-      .from(chiefMessage)
-      .where(eq(chiefMessage.id, reportAckId(threadId, ref)))
-      .get() !== undefined
-  );
 }
 
 export function reportAnsweredIn(
@@ -315,48 +267,4 @@ export function reportAnsweredIn(
       .where(inArray(chiefMessage.id, [reportNoticeId(threadId, ref), reportAckId(threadId, ref)]))
       .get() !== undefined
   );
-}
-
-export function acceptReport<T>(
-  db: Db,
-  threadId: string,
-  ref: ReportRef,
-  silent: boolean,
-  complete: () => T,
-): { result: T; ack: ReturnType<typeof insertChiefMessageOnce> } {
-  return db.transaction(() => {
-    let ack: ReturnType<typeof insertChiefMessageOnce> = null;
-    if (silent) {
-      if (ref.originThreadId !== null && !reportOriginGone(db, ref)) {
-        throw new HttpError(
-          409,
-          'report-notice-required: the conversation that asked for this report is waiting; tell it the result with notify_user before complete_todos',
-        );
-      }
-      ack = insertChiefMessageOnce(db, {
-        id: reportAckId(threadId, ref),
-        threadId,
-        role: 'system' as const,
-        content: JSON.stringify({
-          kind: REPORT_ACK_KIND,
-          mode: 'silent',
-          todoId: ref.todoId,
-          buildId: ref.buildId,
-        } satisfies ReportAckContent),
-        createdAt: nowMs(),
-      });
-    } else if (
-      db
-        .select({ id: chiefMessage.id })
-        .from(chiefMessage)
-        .where(eq(chiefMessage.id, reportNoticeId(threadId, ref)))
-        .get() === undefined
-    ) {
-      throw new HttpError(
-        409,
-        'report-notice-required: send the conclusion with notify_user first, or pass silent: true when the report has nothing new and nobody is waiting for it',
-      );
-    }
-    return { result: complete(), ack };
-  });
 }

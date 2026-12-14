@@ -12,7 +12,6 @@ import {
   type AgentBrowserProvisionStartOptions,
   type AgentBrowserResolution,
   createAgentBrowserProvisioner,
-  shouldAutoInstallAgentBrowser,
 } from '../backend/agent-browser-provisioner.js';
 import type { ManagedRuntime } from '../backend/managed-runtime.js';
 import {
@@ -28,8 +27,6 @@ import {
 } from '../desktop/cua-driver-mcp.js';
 import { probeDesktop, resolveCuaDriverBinary } from '../desktop/desktop-stream.js';
 import { resolveLinuxDisplay } from '../desktop/linux-desktop-install.js';
-
-export { shouldAutoInstallAgentBrowser };
 
 const MACHINE_BROWSER_TOOLS = ['browser_navigate', 'browser_snapshot', 'browser_act'] as const;
 const MACHINE_TOOL_TIMEOUT_MS = 120_000;

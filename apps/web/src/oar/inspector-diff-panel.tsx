@@ -15,7 +15,6 @@ import {
 } from './diff-annotations.js';
 
 export type { OarDiffFailureContext, OarDiffLineAnnotation } from './diff-annotations.js';
-export { formatDiffAnnotationsPrompt, formatFixWithAiPrompt } from './diff-annotations.js';
 
 export type OarDiffMode = 'unified' | 'split';
 
@@ -474,7 +473,7 @@ function StateLine({ testId, children }: { testId: string; children: ReactNode }
   );
 }
 
-export function OarInspectorDiffPanel({
+function OarInspectorDiffPanel({
   files,
   status = 'ready',
   errorMessage,

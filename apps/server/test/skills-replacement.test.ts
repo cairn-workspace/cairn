@@ -14,7 +14,6 @@ import {
   createLocalSkill,
   discoverAgentSkills,
   hashSkillDir,
-  isForegroundSkillCreator,
   updateLocalSkill,
   verifySkillIntegrity,
 } from '../src/services/skills.js';
@@ -172,9 +171,6 @@ describe('W2-C skills discovery, SHA-256 guard, shallow git import & skill-creat
 
   test('foreground user-invoked skill-creator is recognized and writable by member', () => {
     s = bootServer();
-    expect(isForegroundSkillCreator('skill-creator')).toBe(true);
-    expect(isForegroundSkillCreator('other-skill')).toBe(false);
-
     const created = createLocalSkill(
       {
         db: s.db,

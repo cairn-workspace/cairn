@@ -27,10 +27,6 @@ export const PROJECT_FILTERS = ['active', 'archived', 'all'] as const;
 
 export type ProjectFilter = (typeof PROJECT_FILTERS)[number];
 
-export function isProjectFilter(value: unknown): value is ProjectFilter {
-  return PROJECT_FILTERS.some((filter) => filter === value);
-}
-
 function shownBy(filter: ProjectFilter, project: GroupableProject): boolean {
   if (filter === 'all') return true;
   return isArchivedProject(project) === (filter === 'archived');

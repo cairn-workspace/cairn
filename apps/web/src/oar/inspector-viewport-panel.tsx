@@ -88,7 +88,7 @@ function StateLine({ testId, children }: { testId: string; children: ReactNode }
   );
 }
 
-export function OarInspectorViewportPanel({
+function OarInspectorViewportPanel({
   viewport,
   status = 'ready',
   errorMessage,

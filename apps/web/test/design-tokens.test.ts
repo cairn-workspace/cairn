@@ -3,7 +3,6 @@ import { join, relative, resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { loadBlocks } from '../../../scripts/design-rules-for.mjs';
 import { parseFrontmatter } from '../src/design/design-doc.js';
-import { GALLERY_SECTION_IDS } from '../src/design/gallery-nav.js';
 
 const WEB_ROOT = join(import.meta.dirname, '..');
 const REPO_ROOT = resolve(WEB_ROOT, '..', '..');

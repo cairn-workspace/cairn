@@ -3,7 +3,6 @@ import type { Db } from '../db/client.js';
 import { build, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { githubPullState } from '../lib/github.js';
-import { t } from '../lib/ui.js';
 import type { BuildDeps } from './build-core.js';
 import { githubRepoOfProject, projectOfTodo } from './git.js';
 import { githubReadToken } from './github-autonomous-token.js';
@@ -88,18 +87,4 @@ export async function mergedPrElsewhere(
     if (state?.merged) return { prNumber: row.prNumber, prUrl: row.prUrl };
   }
   return null;
-}
-
-export async function assertNoMergedPrElsewhere(
-  deps: BuildDeps,
-  row: BuildRow,
-  prNumber: number,
-): Promise<void> {
-  const priorMerged = await mergedPrElsewhere(deps, row.todoId, row.id);
-  if (priorMerged !== null) {
-    throw new HttpError(
-      409,
-      t('http.merge.duplicate_delivery', { prior: priorMerged.prNumber, pr: prNumber }),
-    );
-  }
 }

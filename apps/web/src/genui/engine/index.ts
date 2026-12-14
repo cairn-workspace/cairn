@@ -16,7 +16,6 @@ export {
   compileSurface,
   compileSurfacePartial,
   createSurface,
-  evalValue,
   type PartialSurfaceProgram,
   type Surface,
   type SurfaceProgram,

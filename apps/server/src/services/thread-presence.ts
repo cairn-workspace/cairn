@@ -230,25 +230,3 @@ export function evaluatePresenceRouting(
   }
   return { kind: 'away' };
 }
-
-export function isDesktopActive(db: Db, userId: string, now = nowMs()): boolean {
-  const entries = activeEntries(db, userId, now);
-  const desktops = entries.filter((entry) => entry.kind === 'desktop');
-  if (desktops.some((entry) => entry.canNotify && isHumanPresent(entry))) {
-    return true;
-  }
-  if (desktops.length === 0) {
-    const row = databaseIdentity(db)
-      .select({ lastDesktopActiveAt: user.lastDesktopActiveAt })
-      .from(user)
-      .where(eq(user.id, userId))
-      .get();
-    if (
-      row?.lastDesktopActiveAt != null &&
-      row.lastDesktopActiveAt + DESKTOP_OFFLINE_GRACE_MS > now
-    ) {
-      return true;
-    }
-  }
-  return false;
-}

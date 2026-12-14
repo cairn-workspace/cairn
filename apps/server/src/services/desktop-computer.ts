@@ -1,5 +1,4 @@
 import type { MachineCapabilities } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { computer } from '../db/schema.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
@@ -45,14 +44,6 @@ export function syncDesktopComputer(
     })
     .onConflictDoNothing()
     .run();
-}
-
-export function desktopComputerOf(db: Pick<Db, 'select'>, machineId: string) {
-  return db
-    .select()
-    .from(computer)
-    .where(eq(computer.scopeKey, desktopScopeKey(machineId)))
-    .get();
 }
 
 export function desktopUnavailableMessage(

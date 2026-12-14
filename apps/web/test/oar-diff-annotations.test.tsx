@@ -6,8 +6,8 @@ import {
   formatDiffAnnotationsPrompt,
   formatFixWithAiPrompt,
   type OarDiffLineAnnotation,
-  OarInspectorDiffPanel,
-} from '../src/oar/inspector-diff-panel.js';
+} from '../src/oar/diff-annotations.js';
+import OarInspectorDiffPanel from '../src/oar/inspector-diff-panel.js';
 
 describe('Area 2: Diff Line-Level Annotations -> Send to agent + Fix with AI', () => {
   test('renders + annotate button beside diff lines, pinned annotation cards, and Send to agent count', () => {

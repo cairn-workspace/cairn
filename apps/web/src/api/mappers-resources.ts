@@ -100,13 +100,6 @@ export function mapMcpServers(rows: McpServerRecord[], now: number): McpRow[] {
 
 export const RUNTIME_LABELS: Record<ModelSourceRuntime, string> = MODEL_SOURCE_RUNTIME_LABELS;
 
-export function toThinkingLevelDisplay(
-  value: string | null,
-  levels: readonly string[],
-): string | null {
-  return value !== null && levels.includes(value) ? value : null;
-}
-
 function thinkingOf(
   m: ModelSource['models'][number],
 ): Pick<

@@ -60,16 +60,3 @@ export function addUserMessageAttachmentGrants(
   if (next.length === row.ids.length) return;
   db.update(todo).set({ userMessageAttachmentIds: next }).where(eq(todo.id, todoId)).run();
 }
-
-export function todoAuthorizesAttachment(db: Db, todoId: string, attachmentId: string): boolean {
-  const row = db
-    .select({
-      spec: todo.userSpecAttachmentIds,
-      message: todo.userMessageAttachmentIds,
-    })
-    .from(todo)
-    .where(eq(todo.id, todoId))
-    .get();
-  if (!row) return false;
-  return row.spec.includes(attachmentId) || row.message.includes(attachmentId);
-}

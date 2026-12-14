@@ -25,6 +25,7 @@ import { blockDemoWrite } from '../demo/demo-gate.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { GithubConnectionDeviceDialog } from '../pages/github-connection-device-dialog.js';
+import { deriveGithubConnectionState } from './github-repo-picker-state.js';
 
 type Tab = 'github' | 'source' | 'computers';
 
@@ -213,19 +214,16 @@ export function SkillImportDialog({
   const githubSelected = open && tab === 'github';
   const connectionQ = useGithubConnection(teamId, live && githubSelected);
   const capabilitiesQ = useCapabilities(live && githubSelected);
-  const connectionPending =
-    live && githubSelected && (connectionQ.isPending || capabilitiesQ.isPending);
-  const connected = live
-    ? (connectionQ.data?.connected ?? false)
-    : (fixtureAuth ?? fixture.github?.connected === true);
-  const deviceInstallUrl = capabilitiesQ.data?.githubDeviceInstallUrl ?? null;
-  const signInOff =
-    live &&
-    !connectionPending &&
-    !connected &&
-    deviceInstallUrl === null &&
-    capabilitiesQ.data?.githubOAuth !== true;
-  const login = live ? connectionQ.data?.login : fixture.github?.login;
+  const { connectionPending, connected, deviceInstallUrl, signInOff, login } =
+    deriveGithubConnectionState({
+      live,
+      githubSelected,
+      connectionPending: connectionQ.isPending || capabilitiesQ.isPending,
+      connectionData: connectionQ.data,
+      capabilitiesData: capabilitiesQ.data,
+      fixtureAuth,
+      fixtureGithub: fixture.github,
+    });
   const reposQ = useGithubRepos(live && githubSelected && connected);
   const repos = live ? (reposQ.data?.repos ?? []) : (fixture.github?.repos ?? []);
   const grantReposUrl = live

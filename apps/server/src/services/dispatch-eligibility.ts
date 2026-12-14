@@ -262,13 +262,6 @@ export function missingCapabilityItems(
   };
 }
 
-export function missingCapabilities(
-  machineRow: MachineCapabilityFacts,
-  agentRow: { requiredCapabilities: RequiredCapabilities | null | undefined },
-): string[] {
-  return capabilityMissingLabels(missingCapabilityItems(machineRow, agentRow.requiredCapabilities));
-}
-
 const ACTIVE_WORKER_SESSION_STATUSES = [
   'opening',
   'active',

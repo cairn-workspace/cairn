@@ -116,13 +116,6 @@ export type OarStreamDisplayItem =
   | OarLifecycleDisplay
   | OarRawDisplay;
 
-export interface OarStreamPollWindow {
-  afterSeq: number;
-  latestGlobalSeq: number;
-  records: StreamRecord[];
-  caughtUp: boolean;
-}
-
 const TEXT_KEYS = [
   'text',
   'markdown',
@@ -707,21 +700,6 @@ export function terminalStatusValue(value: unknown): OarWorkerTerminalStatus | n
 /** `limited`: the turn stopped on a usage limit and goes on once quota is back or the account is switched. */
 export type OarStreamBadgeStatus = 'running' | 'done' | 'failed' | 'cancelled' | 'limited';
 
-const INTERNAL_LIFECYCLE_STATES = new Set([
-  'open_requested',
-  'control_accepted',
-  'turn_ended',
-  'dispose_requested',
-  'exited',
-  'app_service_request',
-]);
-
-/** Internal lifecycle events are status signals only, never chat rows. */
-export function isInternalLifecycleState(value: unknown): boolean {
-  const state = nonEmptyString(value);
-  return state !== null && INTERNAL_LIFECYCLE_STATES.has(state.toLowerCase());
-}
-
 function badgeStatusOfLifecycle(item: UnknownObject): OarStreamBadgeStatus | null {
   const raw =
     nonEmptyString(safeGet(item, 'state')) ??
@@ -1106,25 +1084,4 @@ export function nextStreamAfterSeq(input: {
   );
   if (highestRecord > 0) return Math.max(previous, highestRecord);
   return Math.max(previous, latest);
-}
-
-export function advanceStreamPollWindow(input: {
-  afterSeq?: number | null;
-  latestGlobalSeq: number;
-  records?: readonly StreamRecord[];
-  incoming?: readonly StreamRecord[];
-}): OarStreamPollWindow {
-  const records = mergeStreamRecords(input.records ?? [], input.incoming ?? []);
-  const latestGlobalSeq = validSeq(input.latestGlobalSeq) ?? 0;
-  const afterSeq = nextStreamAfterSeq({
-    afterSeq: input.afterSeq,
-    latestGlobalSeq,
-    records,
-  });
-  return {
-    afterSeq,
-    latestGlobalSeq,
-    records,
-    caughtUp: afterSeq >= latestGlobalSeq,
-  };
 }

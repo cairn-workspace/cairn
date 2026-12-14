@@ -5,7 +5,6 @@ import {
   COMPUTER_DESKTOP_TOOLS,
   COORDINATOR_ATTACH_FILE_TOOL,
   COORDINATOR_WORKSPACE_TOOLS,
-  type ComputerTool,
   computerRemoteTools,
   DISPATCH_TASK_TOOL,
   isComputerBrowserTool,
@@ -43,48 +42,6 @@ export type CoordinatorComputerToolOffer =
   | { offered: 'when_owner_mac_reports_own_browser' }
   | { offered: 'when_in_server_and_team_computer_runs_workspace' }
   | { withheld: string };
-
-export const COORDINATOR_COMPUTER_TOOL_OFFERS: Record<ComputerTool, CoordinatorComputerToolOffer> =
-  {
-    shell: {
-      withheld: "the Coordinator runs commands on the owner's computer through user_computer_shell",
-    },
-    list_files: {
-      withheld:
-        'the Coordinator uses bash/read/edit/write for quick non-repo work and delegates repo changes to threads',
-    },
-    read_file: {
-      withheld:
-        'the Coordinator uses bash/read/edit/write for quick non-repo work and delegates repo changes to threads',
-    },
-    write_file: {
-      withheld:
-        'the Coordinator uses bash/read/edit/write for quick non-repo work and delegates repo changes to threads',
-    },
-    attach_file: { offered: 'when_a_tool_can_return_an_image_or_file' },
-    stage_attachment: {
-      withheld: 'the server stages uploaded chat attachments internally before a turn starts',
-    },
-    computer_observe: { offered: 'when_machine_reports_computer' },
-    computer_act: { offered: 'when_machine_reports_computer' },
-    desktop_snapshot: { offered: 'when_machine_reports_computer' },
-    desktop_act: { offered: 'when_machine_reports_computer' },
-    open_path: { withheld: 'host app control waits for its approval gate' },
-    launch_app: { withheld: 'host app control waits for its approval gate' },
-    browser_navigate: { offered: 'when_a_machine_can_run_a_browser' },
-    browser_snapshot: { offered: 'when_a_machine_can_run_a_browser' },
-    browser_act: { offered: 'when_a_machine_can_run_a_browser' },
-    browser_close_tab: { withheld: 'the server closes a card tab when its step ends' },
-    request_takeover: { offered: 'when_somebody_can_take_over' },
-    user_computer_shell: { offered: 'when_owner_thread_and_team_has_mac' },
-    user_computer_observe: { offered: 'when_owner_thread_and_team_has_mac' },
-    user_computer_act: { offered: 'when_owner_thread_and_team_has_mac' },
-    user_computer_browser: { offered: 'when_owner_mac_reports_own_browser' },
-    bash: { offered: 'when_in_server_and_team_computer_runs_workspace' },
-    read: { offered: 'when_in_server_and_team_computer_runs_workspace' },
-    edit: { offered: 'when_in_server_and_team_computer_runs_workspace' },
-    write: { offered: 'when_in_server_and_team_computer_runs_workspace' },
-  };
 
 function actionToolDefs(): RemoteToolDef[] {
   return SLICE1_ACTIONS.flatMap((entry) => {

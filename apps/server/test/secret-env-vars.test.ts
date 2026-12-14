@@ -5,7 +5,7 @@ import { issueBrowserSession } from '../src/services/browser-session.js';
 import { issuePairingGrant, pairFromGrant } from '../src/services/paired-devices.js';
 import {
   createSecret,
-  listSecrets,
+  listSecretsWithEnvValues,
   openSecretGrants,
   updateSecret,
 } from '../src/services/secrets.js';
@@ -178,7 +178,7 @@ describe('environment variables next to secrets', () => {
       TOKEN: 'open',
     });
     expect(JSON.stringify(await list())).not.toContain(SENTINEL);
-    expect(JSON.stringify(listSecrets(deps(), s.team.id))).not.toContain('open');
+    expect(JSON.stringify(listSecretsWithEnvValues(deps(), s.team.id))).not.toContain('open');
   });
 });
 

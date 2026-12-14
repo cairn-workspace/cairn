@@ -14,10 +14,7 @@ interface ProcessRow {
   zombie: boolean;
 }
 
-export const COMPUTER_MARKER_ENV = 'CAIRN_COMPUTER_CALL';
 export const SESSION_TREE_ENV = 'CAIRN_SESSION_TREE';
-export const STEP_TREE_ENV = 'CAIRN_STEP_TREE';
-
 export interface TreeMarker {
   env: string;
   value: string;

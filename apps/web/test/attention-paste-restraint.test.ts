@@ -1,5 +1,4 @@
-import { describe, expect, test, vi } from 'vitest';
-import { shouldSuppressForegroundNotification } from '../src/api/notification-display.js';
+import { describe, expect, test } from 'vitest';
 import {
   MAX_PASTE_THUMBNAIL_CHIPS,
   REMOTE_PASTE_CHUNK_BYTES,
@@ -49,29 +48,5 @@ describe('Area 4 (Web): Attention Keyboard Loop, Chunked Remote Paste & Foregrou
       { id: '6', mime: 'image/gif' },
     ]);
     expect(chips.map((c) => c.id)).toEqual(['3', '4', '5', '6']);
-  });
-
-  test('shouldSuppressForegroundNotification suppresses only when window is focused on that exact thread', () => {
-    expect(
-      shouldSuppressForegroundNotification({
-        windowFocused: true,
-        activeThreadId: 't-1',
-        notificationEntityId: 't-1',
-      }),
-    ).toBe(true);
-    expect(
-      shouldSuppressForegroundNotification({
-        windowFocused: true,
-        activeThreadId: 't-1',
-        notificationEntityId: 't-2',
-      }),
-    ).toBe(false);
-    expect(
-      shouldSuppressForegroundNotification({
-        windowFocused: false,
-        activeThreadId: 't-1',
-        notificationEntityId: 't-1',
-      }),
-    ).toBe(false);
   });
 });

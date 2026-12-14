@@ -149,6 +149,11 @@ jobs:
       - name: Dead production files (knip)
         if: needs.changes.outputs.has-code != 'false'
         run: pnpm check:dead-code
+      - name: Repo hygiene ratchet (dead exports & cross-file clones)
+        if: needs.changes.outputs.has-code != 'false'
+        run: |
+          node scripts/ops/hygiene-ratchet.mjs
+          node --test scripts/ops/hygiene-ratchet.test.mjs
       - name: Import cycle gate
         if: needs.changes.outputs.has-code != 'false'
         run: node scripts/import-cycle-gate.mjs

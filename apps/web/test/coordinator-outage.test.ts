@@ -2,59 +2,10 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import { ChiefOutageBanner } from '../src/chief/chief-outage-banner.js';
-import {
-  offlineCardCovers,
-  resolveCoordinatorNotice,
-  resolveCoordinatorOutage,
-} from '../src/chief/coordinator-outage.js';
+import { offlineCardCovers, resolveCoordinatorNotice } from '../src/chief/coordinator-outage.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
-describe('resolveCoordinatorOutage & ChiefOutageBanner', () => {
-  test('prefers chief.outage when present and maps turnQueue blocked reasons cleanly', () => {
-    expect(
-      resolveCoordinatorOutage(
-        { reason: 'capacity', model: 'anthropic/claude-opus', retryAt: null },
-        {
-          turnQueue: {
-            position: 1,
-            waitingFor: null,
-            blocked: { kind: 'machine-offline', missing: [] },
-          },
-        },
-      ),
-    ).toEqual({ reason: 'capacity', model: 'anthropic/claude-opus', retryAt: null });
-
-    expect(
-      resolveCoordinatorOutage(null, {
-        turnQueue: {
-          position: 1,
-          waitingFor: null,
-          blocked: { kind: 'claude-logged-out', missing: [] },
-        },
-      }),
-    ).toEqual({ reason: 'subscription', model: null, retryAt: null });
-
-    expect(
-      resolveCoordinatorOutage(null, {
-        turnQueue: {
-          position: 1,
-          waitingFor: null,
-          blocked: { kind: 'machine-offline', missing: [] },
-        },
-      }),
-    ).toEqual({ reason: 'runner-offline', model: null, retryAt: null });
-
-    expect(
-      resolveCoordinatorOutage(null, {
-        turnQueue: {
-          position: 1,
-          waitingFor: null,
-          blocked: { kind: 'claude-rate-limited', missing: [] },
-        },
-      }),
-    ).toEqual({ reason: 'quota', model: null, retryAt: null });
-  });
-
+describe('resolveCoordinatorNotice & ChiefOutageBanner', () => {
   test.each([
     ['quota', 'The Coordinator is unavailable', 'out of quota'],
     ['capacity', 'The Coordinator is unavailable', 'overloaded'],

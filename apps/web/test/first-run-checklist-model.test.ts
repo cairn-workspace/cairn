@@ -2,7 +2,6 @@ import { expect, test } from 'vitest';
 import {
   canSelectSetupStep,
   coordinatorCanAnswer,
-  firstRunComplete,
   firstRunSteps,
   holdFirstRunFrame,
   modelSides,
@@ -37,7 +36,6 @@ test('the composer chip names models before an offline Runner', () => {
 test('while any fact is still loading nothing is named', () => {
   expect(firstRunSteps({ models: undefined, machinesReady: 1 })).toBeNull();
   expect(firstRunSteps({ models: both, machinesReady: undefined })).toBeNull();
-  expect(firstRunComplete(firstRunSteps({ models: undefined, machinesReady: 0 }))).toBe(true);
 });
 
 test('model sides come from whether the Coordinator can answer and whether any source exists', () => {

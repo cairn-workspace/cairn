@@ -101,7 +101,7 @@ export function writeTopModels(
   return { models, updatedAt };
 }
 
-export function favoriteModelOf(
+function favoriteModelOf(
   models: readonly TopModel[] | null,
   ref: { provider: string; modelId: string },
 ): TopModel | undefined {

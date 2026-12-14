@@ -6,28 +6,14 @@ import type {
   HelperReportOutcome,
   HelperWorkspaceMode,
 } from '@cairn/shared';
-import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { helperReport, session } from '../db/schema.js';
 import { isTopModelMember } from './top-models.js';
 
-const GIB = 1024 * 1024 * 1024;
+const _GIB = 1024 * 1024 * 1024;
 const ACTIVE_HELPER_STATUSES = ['opening', 'active', 'stopping', 'waiting_question'] as const;
 const TERMINAL_PARENT_STATUSES = ['completed', 'failed', 'interrupted', 'disposed'] as const;
-
-/**
- * Per-runner concurrent helper capacity formula from docs/design/hierarchical-workers-2026-12-12.md §3.5:
- * `max(2, min(floor(cpuCores / 2), floor(totalMemoryBytes / 2GiB)))`.
- * Worker sessions themselves do not consume this budget.
- */
-export function computeRunnerHelperLimit(cpuCores: number, totalMemoryBytes: number): number {
-  const safeCores = Number.isFinite(cpuCores) && cpuCores > 0 ? Math.floor(cpuCores / 2) : 2;
-  const safeMem =
-    Number.isFinite(totalMemoryBytes) && totalMemoryBytes > 0
-      ? Math.floor(totalMemoryBytes / (2 * GIB))
-      : 2;
-  return Math.max(2, Math.min(safeCores, safeMem));
-}
 
 export interface AdmitHelperInput {
   readonly teamId: string;
@@ -197,67 +183,6 @@ export function admitOrQueueHelper(db: Db, input: AdmitHelperInput): AdmitHelper
   };
 }
 
-/**
- * Round-robin dequeue across parent Workers on a Runner (§3.5):
- * prevents one Worker with many queued helpers from starving other Workers.
- */
-export function dequeueNextHelperForMachine(
-  db: Db,
-  teamId: string,
-  machineId: string,
-  lastServedParentSessionId: string | null,
-  now = Date.now(),
-): { readonly helperSessionId: string; readonly parentSessionId: string } | null {
-  const queued = db
-    .select({
-      id: session.id,
-      parentSessionId: session.parentSessionId,
-      queuedAt: session.queuedAt,
-    })
-    .from(session)
-    .where(
-      and(
-        eq(session.teamId, teamId),
-        eq(session.kind, 'helper'),
-        eq(session.machineId, machineId),
-        eq(session.status, 'opening'),
-        isNotNull(session.queuedAt),
-      ),
-    )
-    .orderBy(asc(session.queuedAt), asc(session.id))
-    .all();
-
-  if (queued.length === 0) return null;
-
-  // Group earliest queued helper per parent in FIFO order of each parent's first queued item.
-  const firstByParent = new Map<string, (typeof queued)[number]>();
-  for (const row of queued) {
-    const parentKey = row.parentSessionId ?? '';
-    if (!firstByParent.has(parentKey)) firstByParent.set(parentKey, row);
-  }
-  const parentOrder = [...firstByParent.keys()];
-  let chosenParent = parentOrder[0];
-  if (chosenParent === undefined) return null;
-  if (lastServedParentSessionId !== null && parentOrder.length > 1) {
-    const idx = parentOrder.indexOf(lastServedParentSessionId);
-    if (idx !== -1) {
-      const nextParent = parentOrder[(idx + 1) % parentOrder.length];
-      if (nextParent !== undefined) chosenParent = nextParent;
-    }
-  }
-  const chosen = firstByParent.get(chosenParent);
-  if (!chosen) return null;
-  db.update(session)
-    .set({ status: 'active', queuedAt: null, updatedAt: now })
-    .where(eq(session.id, chosen.id))
-    .run();
-
-  return {
-    helperSessionId: chosen.id,
-    parentSessionId: chosen.parentSessionId ?? '',
-  };
-}
-
 export interface RecordHelperReportInput {
   readonly teamId: string;
   readonly helperSessionId: string;
@@ -354,45 +279,6 @@ export function recordHelperReport(
     deliveryState,
     shouldDeliverToParent: !parentStopped,
   };
-}
-
-export function markHelperReportDelivered(db: Db, reportId: string, now = Date.now()): void {
-  db.update(helperReport)
-    .set({ deliveryState: 'delivered', deliveredAt: now })
-    .where(eq(helperReport.id, reportId))
-    .run();
-}
-
-/**
- * Coordinator wake-up & warm-idle gate (§3.7):
- * A Worker with any running/queued helper or any pending undelivered helper report
- * MUST NOT wake the Coordinator or be recycled to `warm_idle`.
- */
-export function canWakeCoordinatorForWorker(db: Db, workerSessionId: string): boolean {
-  const activeHelper = db
-    .select({ id: session.id })
-    .from(session)
-    .where(
-      and(
-        eq(session.kind, 'helper'),
-        eq(session.parentSessionId, workerSessionId),
-        inArray(session.status, [...ACTIVE_HELPER_STATUSES]),
-      ),
-    )
-    .get();
-  if (activeHelper !== undefined) return false;
-
-  const pendingReport = db
-    .select({ id: helperReport.id })
-    .from(helperReport)
-    .where(
-      and(
-        eq(helperReport.parentSessionId, workerSessionId),
-        eq(helperReport.deliveryState, 'pending'),
-      ),
-    )
-    .get();
-  return pendingReport === undefined;
 }
 
 /**
