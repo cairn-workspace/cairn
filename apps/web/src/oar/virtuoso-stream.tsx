@@ -222,7 +222,7 @@ export function VirtuosoStream({
     const afterTop = el.getBoundingClientRect().top - vpTop;
     const delta = afterTop - anchor.beforeTop;
     if (anchor.appendOnly) {
-      if (delta > 48) {
+      if (delta > 300) {
         pendingAnchorRef.current = null;
         return;
       }
@@ -337,7 +337,7 @@ export function VirtuosoStream({
       if (pendingAnchorRef.current?.shifted && currentTop <= 1) {
         pendingAnchorRef.current = null;
       }
-      if (pendingAnchorRef.current?.appendOnly && prevTop !== null && currentTop < prevTop - 48) {
+      if (pendingAnchorRef.current?.appendOnly && prevTop !== null && currentTop < prevTop - 300) {
         pendingAnchorRef.current = null;
       }
       if (!pinBottomRef.current && pendingAnchorRef.current !== null) {
