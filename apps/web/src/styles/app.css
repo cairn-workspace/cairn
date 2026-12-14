@@ -565,69 +565,195 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   }
 }
 
-@keyframes logo-loader-comet {
+@keyframes logo-loader-tail {
   0% {
-    stroke-dashoffset: var(--loader-dash, 48);
+    stroke-dasharray: 0 200;
+    stroke-dashoffset: 0;
     opacity: 0;
   }
-  12% {
-    opacity: 1;
+  4% {
+    stroke-dasharray: 59.8 200;
+    stroke-dashoffset: 0;
+    opacity: 0.252;
   }
-  82% {
-    opacity: 1;
+  8% {
+    stroke-dasharray: 84 200;
+    stroke-dashoffset: 0;
+    opacity: 0.424;
   }
+  16% {
+    stroke-dasharray: 100 200;
+    stroke-dashoffset: 0;
+    opacity: 0.424;
+  }
+  24% {
+    stroke-dasharray: 85.4 200;
+    stroke-dashoffset: -14.6;
+    opacity: 0.424;
+  }
+  32% {
+    stroke-dasharray: 63.2 200;
+    stroke-dashoffset: -36.8;
+    opacity: 0.424;
+  }
+  42% {
+    stroke-dasharray: 45.6 200;
+    stroke-dashoffset: -54.4;
+    opacity: 0.424;
+  }
+  52% {
+    stroke-dasharray: 36.7 200;
+    stroke-dashoffset: -63.3;
+    opacity: 0.424;
+  }
+  62% {
+    stroke-dasharray: 32.9 200;
+    stroke-dashoffset: -67.1;
+    opacity: 0.424;
+  }
+  72% {
+    stroke-dasharray: 31.7 200;
+    stroke-dashoffset: -68.3;
+    opacity: 0.303;
+  }
+  80% {
+    stroke-dasharray: 31.5 200;
+    stroke-dashoffset: -68.5;
+    opacity: 0.101;
+  }
+  84%,
   100% {
+    stroke-dasharray: 0 200;
     stroke-dashoffset: -100;
     opacity: 0;
   }
 }
 
-@keyframes logo-loader-breath {
+@keyframes logo-loader-mid {
   0% {
-    stroke-dashoffset: 100;
+    stroke-dasharray: 0 200;
+    stroke-dashoffset: 0;
     opacity: 0;
   }
-  12% {
+  4% {
+    stroke-dasharray: 46.4 200;
+    stroke-dashoffset: -13.4;
+    opacity: 0.424;
+  }
+  8% {
+    stroke-dasharray: 65.2 200;
+    stroke-dashoffset: -18.8;
+    opacity: 0.712;
+  }
+  16% {
+    stroke-dasharray: 77.6 200;
+    stroke-dashoffset: -22.4;
+    opacity: 0.712;
+  }
+  24% {
+    stroke-dasharray: 66.3 200;
+    stroke-dashoffset: -33.7;
+    opacity: 0.712;
+  }
+  32% {
+    stroke-dasharray: 49.1 200;
+    stroke-dashoffset: -50.9;
+    opacity: 0.712;
+  }
+  42% {
+    stroke-dasharray: 35.4 200;
+    stroke-dashoffset: -64.6;
+    opacity: 0.712;
+  }
+  52% {
+    stroke-dasharray: 28.5 200;
+    stroke-dashoffset: -71.5;
+    opacity: 0.712;
+  }
+  62% {
+    stroke-dasharray: 25.6 200;
+    stroke-dashoffset: -74.4;
+    opacity: 0.712;
+  }
+  72% {
+    stroke-dasharray: 24.6 200;
+    stroke-dashoffset: -75.4;
+    opacity: 0.509;
+  }
+  80% {
+    stroke-dasharray: 24.4 200;
+    stroke-dashoffset: -75.6;
+    opacity: 0.17;
+  }
+  84%,
+  100% {
+    stroke-dasharray: 0 200;
+    stroke-dashoffset: -100;
+    opacity: 0;
+  }
+}
+
+@keyframes logo-loader-tip {
+  0% {
+    stroke-dasharray: 0 200;
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+  4% {
+    stroke-dasharray: 29.2 200;
+    stroke-dashoffset: -30.6;
+    opacity: 0.595;
+  }
+  8% {
+    stroke-dasharray: 41 200;
+    stroke-dashoffset: -43;
     opacity: 1;
   }
-  55% {
-    stroke-dashoffset: 0;
+  16% {
+    stroke-dasharray: 48.8 200;
+    stroke-dashoffset: -51.2;
+    opacity: 1;
+  }
+  24% {
+    stroke-dasharray: 41.7 200;
+    stroke-dashoffset: -58.3;
+    opacity: 1;
+  }
+  32% {
+    stroke-dasharray: 30.9 200;
+    stroke-dashoffset: -69.1;
+    opacity: 1;
+  }
+  42% {
+    stroke-dasharray: 22.3 200;
+    stroke-dashoffset: -77.7;
+    opacity: 1;
+  }
+  52% {
+    stroke-dasharray: 17.9 200;
+    stroke-dashoffset: -82.1;
+    opacity: 1;
+  }
+  62% {
+    stroke-dasharray: 16.1 200;
+    stroke-dashoffset: -83.9;
     opacity: 1;
   }
   72% {
-    stroke-dashoffset: 0;
-    opacity: 1;
-  }
-  100% {
-    stroke-dashoffset: 0;
-    opacity: 0;
-  }
-}
-
-@keyframes logo-loader-sync {
-  0% {
-    stroke-dashoffset: var(--loader-dash, 48);
-    opacity: 0;
-  }
-  10% {
-    opacity: 1;
+    stroke-dasharray: 15.5 200;
+    stroke-dashoffset: -84.5;
+    opacity: 0.714;
   }
   80% {
-    opacity: 1;
+    stroke-dasharray: 15.4 200;
+    stroke-dashoffset: -84.6;
+    opacity: 0.238;
   }
+  84%,
   100% {
+    stroke-dasharray: 0 200;
     stroke-dashoffset: -100;
     opacity: 0;
-  }
-}
-
-@keyframes logo-loader-pulse {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(var(--loader-scale-peak, 1));
   }
 }
 
@@ -637,49 +763,49 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   stroke-width: var(--loader-stroke, 8.2);
 }
 
-.cairn-logo-loader[data-loader-pulse="true"] {
-  animation: logo-loader-pulse var(--loader-dur, 1800ms)
-    var(--loader-ease, cubic-bezier(0.4, 0, 0.2, 1)) infinite;
-}
-
 .cairn-logo-loader-base {
-  opacity: var(--loader-base-opacity, 0.22);
+  opacity: var(--loader-base-opacity, 0.18);
 }
 
-.cairn-logo-loader-fg {
-  stroke-dasharray: var(--loader-dash, 48) 120;
-  animation: logo-loader-comet var(--loader-dur, 1800ms)
-    var(--loader-ease, cubic-bezier(0.4, 0, 0.2, 1)) infinite;
+.cairn-logo-loader-tail {
+  animation: logo-loader-tail var(--loader-dur, 1900ms) linear infinite;
 }
 
-.cairn-logo-loader-fg-2 {
-  animation-delay: var(--loader-delay, -900ms);
+.cairn-logo-loader-mid {
+  animation: logo-loader-mid var(--loader-dur, 1900ms) linear infinite;
 }
 
-.cairn-logo-loader[data-loader-mode="breath"] .cairn-logo-loader-fg {
-  animation-name: logo-loader-breath;
+.cairn-logo-loader-tip {
+  animation: logo-loader-tip var(--loader-dur, 1900ms) linear infinite;
 }
 
-.cairn-logo-loader[data-loader-mode="sync"] .cairn-logo-loader-fg {
-  animation-name: logo-loader-sync;
+.cairn-logo-loader-s2 {
+  animation-delay: var(--loader-delay, -1102ms);
 }
 
-.cairn-logo-loader[data-paused="true"],
+.cairn-logo-loader[data-loader-ink="accent-tip"] .cairn-logo-loader-tip {
+  stroke: var(--primary);
+}
+
+.cairn-logo-loader[data-loader-ink="amber-tip"] .cairn-logo-loader-tip {
+  stroke: var(--tone-waiting);
+}
+
+.cairn-logo-loader[data-loader-ink="dual-tone"] .cairn-logo-loader-tip:not(.cairn-logo-loader-s2) {
+  stroke: var(--primary);
+}
+
 .cairn-logo-loader[data-paused="true"] .cairn-logo-loader-fg {
   animation-play-state: paused;
 }
 
-.cairn-logo-loader[data-reduced-motion="true"],
 .cairn-logo-loader[data-reduced-motion="true"] .cairn-logo-loader-fg {
   animation: none;
+  opacity: 0;
 }
 
 .cairn-logo-loader[data-reduced-motion="true"] .cairn-logo-loader-base {
   opacity: 0.85;
-}
-
-.cairn-logo-loader[data-reduced-motion="true"] .cairn-logo-loader-fg {
-  opacity: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

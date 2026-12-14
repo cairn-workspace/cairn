@@ -25,6 +25,13 @@ export function formatClock(totalSeconds: number): string {
   return `${minutes}:${String(totalSeconds % 60).padStart(2, '0')}`;
 }
 
+function formatElapsedCompact(totalSeconds: number): string {
+  if (totalSeconds < 60) return `${totalSeconds}s`;
+  const minutes = Math.floor(totalSeconds / 60);
+  const rem = totalSeconds % 60;
+  return rem === 0 ? `${minutes}m` : `${minutes}m ${rem}s`;
+}
+
 const HEAD =
   'flex min-w-0 max-w-full items-center gap-1 overflow-hidden whitespace-nowrap text-(--text-secondary)';
 
@@ -46,7 +53,7 @@ export function LivePulse({ className }: { className?: string }) {
 export const TYPING_JOINED_CLS = 'rounded-tl-(--radius-tile)';
 
 const TYPING_PILL =
-  'inline-flex h-9.5 w-fit items-center gap-1 rounded-full bg-secondary px-4 reply-enter';
+  'inline-flex h-9.5 w-fit items-center gap-2 rounded-full bg-secondary px-4 reply-enter';
 
 export function LiveSignal({ at, className }: { at?: number | null; className: string }) {
   const { t } = useI18n();
@@ -59,6 +66,7 @@ export interface LiveRowProps {
   variant: 'detail' | 'chief';
   label: string;
   labelVars?: TVars;
+  startedAt?: number | null;
   quiet?: boolean;
   disclosure?: { expand: string; collapse: string } | null;
   typingClassName?: string;
@@ -69,6 +77,7 @@ export function LiveRow({
   variant,
   label,
   labelVars,
+  startedAt = null,
   quiet = false,
   disclosure = null,
   typingClassName,
@@ -76,6 +85,7 @@ export function LiveRow({
 }: LiveRowProps) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
+  const secs = useLiveSeconds(variant === 'chief' ? startedAt : null);
   const labelCls = 'chat-streaming-label truncate shimmer motion-reduce:shimmer-none';
   const body = (
     <>
@@ -86,6 +96,7 @@ export function LiveRow({
   const testid = variant === 'detail' ? 'live-row' : undefined;
   if (variant === 'chief') {
     const labelText = t(label, labelVars);
+    const elapsedText = secs != null && secs >= 5 ? formatElapsedCompact(secs) : null;
     return (
       <span
         role="status"
@@ -94,6 +105,22 @@ export function LiveRow({
         className={cn(TYPING_PILL, typingClassName, 'max-w-full')}
       >
         <LogoLoader />
+        {labelText.length > 0 && (
+          <span
+            data-slot="live-activity"
+            className="min-w-0 truncate text-ui text-(--text-secondary)"
+          >
+            {labelText}
+          </span>
+        )}
+        {elapsedText !== null && (
+          <span
+            data-slot="live-elapsed"
+            className="shrink-0 tabular-nums text-caption text-(--ink-3)"
+          >
+            · {elapsedText}
+          </span>
+        )}
       </span>
     );
   }

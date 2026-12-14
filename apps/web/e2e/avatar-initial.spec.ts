@@ -78,7 +78,7 @@ test('the Coordinator shows the animated Cairn logo loader under the reply it is
   await expect(replies.last().getByTestId('logo-loader-stroke')).toHaveCount(2);
   await expect(replies.last().getByTestId('logo-loader-stroke').first()).toHaveCSS(
     'animation-name',
-    'logo-loader-comet',
+    'logo-loader-tip',
   );
   await expect(replies.first().getByTestId('typing-dots')).toHaveCount(0);
 });

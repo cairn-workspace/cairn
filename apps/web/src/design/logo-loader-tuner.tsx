@@ -1,144 +1,323 @@
-import { useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_LOGO_LOADER_CONFIG,
-  LogoLoader,
+  evalCalligraphicStroke,
+  LOGO_LOADER_PATHS,
+  LOGO_LOADER_PRESETS,
   type LogoLoaderConfig,
-  type LogoLoaderMode,
+  type LogoLoaderInkStyle,
+  logoLoaderCssVars,
 } from '../components/logo-loader.js';
 import { Button } from '../components/ui/button.js';
 import { Input } from '../components/ui/input.js';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '../components/ui/select.js';
-import { writeClipboard } from '../lib/clipboard.js';
+import { copyTextWithFeedback } from '../lib/clipboard.js';
 
-type PresetId = 'comet' | 'chase' | 'breath' | 'sync';
+const SPEEDS = [0.2, 0.5, 1, 1.5] as const;
 
-const PRESETS: Record<PresetId, { name: string; config: LogoLoaderConfig }> = {
-  comet: {
-    name: 'Comet (Default)',
-    config: DEFAULT_LOGO_LOADER_CONFIG,
-  },
-  chase: {
-    name: 'Dual Chase',
-    config: {
-      mode: 'comet',
-      durationMs: 1350,
-      phaseOffsetPct: 35,
-      baseOpacity: 0.18,
-      strokeWidth: 8.6,
-      dashRatio: 0.3,
-      scalePulsePct: 0,
-      sizePx: 18,
-      easing: 'ease-in-out',
-    },
-  },
-  breath: {
-    name: 'Breath Stroke',
-    config: {
-      mode: 'breath',
-      durationMs: 2200,
-      phaseOffsetPct: 50,
-      baseOpacity: 0.32,
-      strokeWidth: 8.0,
-      dashRatio: 0.72,
-      scalePulsePct: 3,
-      sizePx: 20,
-      easing: 'ease-in-out',
-    },
-  },
-  sync: {
-    name: 'Sync Draw',
-    config: {
-      mode: 'sync',
-      durationMs: 2000,
-      phaseOffsetPct: 12,
-      baseOpacity: 0.15,
-      strokeWidth: 8.2,
-      dashRatio: 0.85,
-      scalePulsePct: 0,
-      sizePx: 18,
-      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-    },
-  },
-};
+const INK_STYLE_OPTIONS: ReadonlyArray<{ value: LogoLoaderInkStyle; label: string }> = [
+  { value: 'mono', label: 'Monochrome Ink' },
+  { value: 'accent-tip', label: 'Accent Tip' },
+  { value: 'amber-tip', label: 'Amber Tip' },
+  { value: 'dual-tone', label: 'Dual-Tone Relay' },
+];
 
-type NumericKey =
-  | 'durationMs'
-  | 'phaseOffsetPct'
-  | 'baseOpacity'
-  | 'strokeWidth'
-  | 'dashRatio'
-  | 'scalePulsePct'
-  | 'sizePx';
+const EASING_OPTIONS = [
+  { value: 'cubic-bezier(0.22, 1, 0.36, 1)', label: 'Calligraphic Ease-Out' },
+  { value: 'cubic-bezier(0.4, 0, 0.2, 1)', label: 'Standard Ease' },
+  { value: 'ease-in-out', label: 'Ease-In-Out' },
+  { value: 'linear', label: 'Linear' },
+] as const;
 
-const SLIDERS: {
-  key: NumericKey;
+interface SliderSpec {
+  key: keyof Pick<
+    LogoLoaderConfig,
+    | 'elasticStretchPct'
+    | 'tailFadePct'
+    | 'restPct'
+    | 'durationMs'
+    | 'phaseOffsetPct'
+    | 'dashRatio'
+    | 'baseOpacity'
+    | 'strokeWidth'
+    | 'sizePx'
+  >;
   label: string;
   min: number;
   max: number;
   step: number;
-  unit: string;
-}[] = [
-  { key: 'durationMs', label: 'Duration', min: 600, max: 3600, step: 50, unit: 'ms' },
-  { key: 'phaseOffsetPct', label: 'Phase Offset', min: 0, max: 100, step: 1, unit: '%' },
-  { key: 'baseOpacity', label: 'Base Opacity', min: 0, max: 0.6, step: 0.02, unit: '' },
-  { key: 'strokeWidth', label: 'Stroke Width', min: 5, max: 12, step: 0.2, unit: '' },
-  { key: 'dashRatio', label: 'Dash Length', min: 0.15, max: 1, step: 0.01, unit: '' },
-  { key: 'scalePulsePct', label: 'Scale Pulse', min: 0, max: 12, step: 0.5, unit: '%' },
-  { key: 'sizePx', label: 'Icon Size', min: 14, max: 32, step: 2, unit: 'px' },
+  format: (v: number) => string;
+}
+
+const SLIDERS: readonly SliderSpec[] = [
+  {
+    key: 'elasticStretchPct',
+    label: 'Elastic Stretch',
+    min: 0,
+    max: 100,
+    step: 5,
+    format: (v) => `${v}%`,
+  },
+  {
+    key: 'tailFadePct',
+    label: 'Tail Fade',
+    min: 0,
+    max: 100,
+    step: 5,
+    format: (v) => `${v}%`,
+  },
+  {
+    key: 'restPct',
+    label: 'Cycle Rest Beat',
+    min: 0,
+    max: 40,
+    step: 2,
+    format: (v) => `${v}%`,
+  },
+  {
+    key: 'durationMs',
+    label: 'Cycle Duration',
+    min: 800,
+    max: 3200,
+    step: 50,
+    format: (v) => `${v}ms`,
+  },
+  {
+    key: 'phaseOffsetPct',
+    label: 'Stroke Relay Offset',
+    min: 0,
+    max: 80,
+    step: 2,
+    format: (v) => `${v}%`,
+  },
+  {
+    key: 'dashRatio',
+    label: 'Dash Ratio',
+    min: 0.18,
+    max: 0.85,
+    step: 0.02,
+    format: (v) => v.toFixed(2),
+  },
+  {
+    key: 'baseOpacity',
+    label: 'Base Opacity',
+    min: 0,
+    max: 0.5,
+    step: 0.02,
+    format: (v) => v.toFixed(2),
+  },
+  {
+    key: 'strokeWidth',
+    label: 'Stroke Width',
+    min: 5.5,
+    max: 11.5,
+    step: 0.2,
+    format: (v) => v.toFixed(1),
+  },
+  {
+    key: 'sizePx',
+    label: 'Icon Size',
+    min: 14,
+    max: 28,
+    step: 2,
+    format: (v) => `${v}px`,
+  },
 ];
 
-const MODE_OPTIONS: { value: LogoLoaderMode; label: string }[] = [
-  { value: 'comet', label: 'comet · Light Sweep' },
-  { value: 'breath', label: 'breath · Soft Pulse' },
-  { value: 'sync', label: 'sync · Synced Draw' },
-];
+function resolveLayerColors(
+  styleKey: LogoLoaderInkStyle,
+  strokeIndex: number,
+): { tail: string; mid: string; tip: string } {
+  if (styleKey === 'accent-tip') {
+    return { tail: 'currentColor', mid: 'currentColor', tip: 'var(--primary)' };
+  }
+  if (styleKey === 'amber-tip') {
+    return { tail: 'currentColor', mid: 'currentColor', tip: 'var(--tone-waiting)' };
+  }
+  if (styleKey === 'dual-tone') {
+    return strokeIndex === 0
+      ? { tail: 'currentColor', mid: 'currentColor', tip: 'var(--primary)' }
+      : { tail: 'var(--ink-3)', mid: 'currentColor', tip: 'currentColor' };
+  }
+  return { tail: 'currentColor', mid: 'currentColor', tip: 'currentColor' };
+}
 
-const EASING_OPTIONS = [
-  'cubic-bezier(0.4, 0, 0.2, 1)',
-  'ease-in-out',
-  'cubic-bezier(0.22, 1, 0.36, 1)',
-  'linear',
-] as const;
+function setSegment(
+  el: SVGPathElement | null,
+  start: number,
+  len: number,
+  alpha: number,
+  color: string,
+): void {
+  if (!el) return;
+  if (len <= 0.1 || alpha <= 0.01) {
+    el.style.opacity = '0';
+    return;
+  }
+  el.setAttribute('stroke-dasharray', `${len.toFixed(2)} 200`);
+  el.setAttribute('stroke-dashoffset', (-start).toFixed(2));
+  el.style.opacity = alpha.toFixed(3);
+  el.style.stroke = color;
+}
 
-const SPEED_OPTIONS = [0.2, 0.5, 1, 1.5] as const;
+function InteractiveLogoPreview({
+  config,
+  sizePx,
+  speed,
+  paused,
+  reducedMotion,
+}: {
+  config: LogoLoaderConfig;
+  sizePx: number;
+  speed: number;
+  paused: boolean;
+  reducedMotion: boolean;
+}) {
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const cfgRef = useRef(config);
+  const speedRef = useRef(speed);
+  const pausedRef = useRef(paused);
+  const reducedRef = useRef(reducedMotion);
+  cfgRef.current = config;
+  speedRef.current = speed;
+  pausedRef.current = paused;
+  reducedRef.current = reducedMotion;
+
+  useEffect(() => {
+    let rafId = 0;
+    let simMs = 0;
+    let lastTs = performance.now();
+
+    const tick = (ts: number) => {
+      const dt = ts - lastTs;
+      lastTs = ts;
+      if (!pausedRef.current && !reducedRef.current) {
+        simMs += dt * speedRef.current;
+      }
+      const svg = svgRef.current;
+      const cfg = cfgRef.current;
+      if (svg) {
+        const bases = svg.querySelectorAll<SVGPathElement>('[data-tuner-base]');
+        const layers = [0, 1].map((idx) => ({
+          tail: svg.querySelector<SVGPathElement>(`[data-tuner-layer="tail-${idx}"]`),
+          mid: svg.querySelector<SVGPathElement>(`[data-tuner-layer="mid-${idx}"]`),
+          tip: svg.querySelector<SVGPathElement>(`[data-tuner-layer="tip-${idx}"]`),
+        }));
+
+        if (reducedRef.current) {
+          bases.forEach((b) => {
+            b.style.opacity = '0.85';
+          });
+          layers.forEach((s) => {
+            if (s.tail) s.tail.style.opacity = '0';
+            if (s.mid) s.mid.style.opacity = '0';
+            if (s.tip) s.tip.style.opacity = '0';
+          });
+        } else {
+          bases.forEach((b) => {
+            b.style.opacity = String(cfg.baseOpacity);
+          });
+          const dur = Math.max(400, cfg.durationMs);
+          const p1 = (simMs % dur) / dur;
+          const p2 = ((simMs + dur * (1 - cfg.phaseOffsetPct / 100)) % dur) / dur;
+          const fadeK = cfg.tailFadePct / 100;
+
+          [p1, p2].forEach((p, idx) => {
+            const frame = evalCalligraphicStroke(p, cfg);
+            const s = layers[idx];
+            if (!s) return;
+            const colors = resolveLayerColors(cfg.inkStyle, idx);
+            if (!frame.visible) {
+              if (s.tail) s.tail.style.opacity = '0';
+              if (s.mid) s.mid.style.opacity = '0';
+              if (s.tip) s.tip.style.opacity = '0';
+              return;
+            }
+            const tailAlpha = frame.alpha * (1 - 0.72 * fadeK);
+            const midAlpha = frame.alpha * (1 - 0.36 * fadeK);
+            setSegment(s.tail, frame.tailSeg[0], frame.tailSeg[1], tailAlpha, colors.tail);
+            setSegment(s.mid, frame.midSeg[0], frame.midSeg[1], midAlpha, colors.mid);
+            setSegment(s.tip, frame.tipSeg[0], frame.tipSeg[1], frame.alpha, colors.tip);
+          });
+        }
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, []);
+
+  const vars = useMemo(() => logoLoaderCssVars(config), [config]);
+
+  return (
+    <svg
+      ref={svgRef}
+      aria-hidden="true"
+      viewBox="0 0 100 100"
+      width={sizePx}
+      height={sizePx}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      style={{ ...vars, strokeWidth: config.strokeWidth }}
+      className="block flex-none text-(--text-secondary)"
+    >
+      <path data-tuner-base="0" d={LOGO_LOADER_PATHS[0]} />
+      <path data-tuner-base="1" d={LOGO_LOADER_PATHS[1]} />
+      <path data-tuner-layer="tail-0" d={LOGO_LOADER_PATHS[0]} pathLength={100} />
+      <path data-tuner-layer="mid-0" d={LOGO_LOADER_PATHS[0]} pathLength={100} />
+      <path data-tuner-layer="tip-0" d={LOGO_LOADER_PATHS[0]} pathLength={100} />
+      <path data-tuner-layer="tail-1" d={LOGO_LOADER_PATHS[1]} pathLength={100} />
+      <path data-tuner-layer="mid-1" d={LOGO_LOADER_PATHS[1]} pathLength={100} />
+      <path data-tuner-layer="tip-1" d={LOGO_LOADER_PATHS[1]} pathLength={100} />
+    </svg>
+  );
+}
 
 export function LogoLoaderTuner() {
-  const [preset, setPreset] = useState<PresetId>('comet');
-  const [custom, setCustom] = useState(false);
+  const idPrefix = useId();
   const [config, setConfig] = useState<LogoLoaderConfig>(DEFAULT_LOGO_LOADER_CONFIG);
+  const [activePreset, setActivePreset] = useState<string>('inkRelay');
   const [speed, setSpeed] = useState<number>(1);
   const [paused, setPaused] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [showStatusText, setShowStatusText] = useState(true);
   const [copied, setCopied] = useState<'json' | 'css' | null>(null);
 
-  const effectiveConfig: LogoLoaderConfig = {
-    ...config,
-    durationMs: Math.max(200, Math.round(config.durationMs / speed)),
-  };
+  const previewStyle = useMemo(() => logoLoaderCssVars(config), [config]);
 
-  const updateField = <K extends keyof LogoLoaderConfig>(key: K, value: LogoLoaderConfig[K]) => {
+  const updateKey = <K extends keyof LogoLoaderConfig>(key: K, value: LogoLoaderConfig[K]) => {
+    setActivePreset('custom');
     setConfig((prev) => ({ ...prev, [key]: value }));
-    setCustom(true);
   };
 
-  const selectPreset = (id: PresetId) => {
-    setPreset(id);
-    setConfig(PRESETS[id].config);
-    setCustom(false);
+  const applyPreset = (id: string, next: LogoLoaderConfig) => {
+    setActivePreset(id);
+    setConfig(next);
   };
 
-  const cssSnippet = () => {
-    const delayMs = -Math.round((config.durationMs * config.phaseOffsetPct) / 100);
-    return [
+  const exportJson = () => {
+    const payload = JSON.stringify({ preset: activePreset, ...config }, null, 2);
+    copyTextWithFeedback(
+      payload,
+      () => {
+        setCopied('json');
+        window.setTimeout(() => setCopied(null), 1400);
+      },
+      () => {},
+    );
+  };
+
+  const exportCss = () => {
+    const delayMs = -Math.round((config.durationMs * (100 - config.phaseOffsetPct)) / 100);
+    const css = [
       '.cairn-logo-loader {',
       `  --loader-dur: ${config.durationMs}ms;`,
       `  --loader-delay: ${delayMs}ms;`,
+      `  --loader-rest-pct: ${config.restPct}%;`,
+      `  --loader-elastic: ${(config.elasticStretchPct / 100).toFixed(2)};`,
+      `  --loader-tail-fade: ${(config.tailFadePct / 100).toFixed(2)};`,
       `  --loader-ease: ${config.easing};`,
       `  --loader-base-opacity: ${config.baseOpacity};`,
       `  --loader-stroke: ${config.strokeWidth};`,
@@ -146,201 +325,205 @@ export function LogoLoaderTuner() {
       `  --loader-size: ${config.sizePx}px;`,
       '}',
     ].join('\n');
-  };
-
-  const copyText = (kind: 'json' | 'css', text: string) => {
-    void writeClipboard(text);
-    setCopied(kind);
-    window.setTimeout(() => setCopied((cur) => (cur === kind ? null : cur)), 1500);
+    copyTextWithFeedback(
+      css,
+      () => {
+        setCopied('css');
+        window.setTimeout(() => setCopied(null), 1400);
+      },
+      () => {},
+    );
   };
 
   return (
-    <div className="flex w-full flex-col gap-4" data-testid="logo-loader-tuner">
+    <div
+      data-testid="logo-loader-tuner"
+      className="flex flex-col gap-4 rounded-(--radius-card) border border-(--border) bg-card p-4"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-2">
-          {(Object.keys(PRESETS) as PresetId[]).map((id) => (
+        <div className="flex flex-wrap items-center gap-2">
+          {LOGO_LOADER_PRESETS.map((preset) => (
             <Button
-              key={id}
+              key={preset.id}
+              type="button"
               size="sm"
-              variant={preset === id && !custom ? 'primary' : 'secondary'}
-              onClick={() => selectPreset(id)}
+              variant={activePreset === preset.id ? 'primary' : 'secondary'}
+              onClick={() => applyPreset(preset.id, preset.config)}
             >
-              {PRESETS[id].name}
+              {preset.label}
             </Button>
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="secondary" onClick={() => setPaused((p) => !p)}>
+          {SPEEDS.map((s) => (
+            <Button
+              key={s}
+              type="button"
+              size="sm"
+              variant={speed === s ? 'secondary' : 'ghost'}
+              onClick={() => setSpeed(s)}
+            >
+              {s}x
+            </Button>
+          ))}
+          <Button
+            type="button"
+            size="sm"
+            variant={paused ? 'primary' : 'secondary'}
+            onClick={() => setPaused((v) => !v)}
+          >
             {paused ? 'Resume' : 'Pause'}
           </Button>
           <Button
+            type="button"
             size="sm"
             variant={reducedMotion ? 'primary' : 'secondary'}
-            onClick={() => setReducedMotion((r) => !r)}
+            onClick={() => setReducedMotion((v) => !v)}
           >
-            Simulate Reduced Motion
+            {reducedMotion ? 'Reduced Motion: On' : 'Reduced Motion'}
           </Button>
-          <Button size="sm" variant="secondary" onClick={() => selectPreset(preset)}>
-            Reset Preset
+          <Button
+            type="button"
+            size="sm"
+            variant={showStatusText ? 'primary' : 'secondary'}
+            onClick={() => setShowStatusText((v) => !v)}
+          >
+            {showStatusText ? 'Status Text: On' : 'Icon Only'}
           </Button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="flex flex-col gap-3 rounded-(--radius-card) border border-border bg-background p-4">
-          <div className="flex items-center justify-between text-caption text-content-secondary">
-            <span>Coordinator Thinking Pill &amp; Inline Trace</span>
-            <span>{custom ? 'Custom' : PRESETS[preset].name}</span>
-          </div>
-
-          <div className="flex flex-col gap-3 rounded-(--radius-card) border border-border bg-card p-4">
-            <div className="self-end rounded-full bg-muted px-3 py-1.5 text-chat text-foreground">
-              Check today&apos;s board progress
-            </div>
-            <span
-              role="status"
-              aria-label="Thinking"
-              className="inline-flex h-9.5 w-fit items-center rounded-full bg-secondary px-4"
-            >
-              <LogoLoader config={effectiveConfig} paused={paused} reducedMotion={reducedMotion} />
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between gap-3 rounded-(--radius-card) border border-border bg-card p-3">
-            <div className="flex min-w-0 items-center gap-2">
-              <LogoLoader config={effectiveConfig} paused={paused} reducedMotion={reducedMotion} />
-              <div className="min-w-0">
-                <div className="truncate text-ui text-foreground">
-                  Checking repository and live status...
-                </div>
-                <div className="text-caption text-content-secondary">
-                  Inline execution indicator (shared LogoLoader primitive)
-                </div>
-              </div>
-            </div>
-            <div className="flex flex-none flex-col items-center gap-1 rounded-(--radius-control) border border-border bg-background px-3 py-2">
-              <LogoLoader
-                config={{ ...effectiveConfig, sizePx: 48 }}
+      <div
+        style={previewStyle}
+        className="grid gap-3 rounded-(--radius-card) border border-(--border) bg-background p-4 sm:grid-cols-3"
+      >
+        <div className="flex flex-col gap-2">
+          <span className="text-caption text-(--ink-3)">Coordinator Thinking Pill</span>
+          <div className="flex min-h-14 items-center">
+            <span className="inline-flex h-9.5 w-fit items-center gap-2 rounded-full bg-secondary px-4">
+              <InteractiveLogoPreview
+                config={config}
+                sizePx={config.sizePx}
+                speed={speed}
                 paused={paused}
                 reducedMotion={reducedMotion}
               />
-              <span className="text-caption text-content-secondary">48px Loupe</span>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-caption text-content-secondary">Playback Speed:</span>
-            {SPEED_OPTIONS.map((s) => (
-              <Button
-                key={s}
-                size="sm"
-                variant={speed === s ? 'primary' : 'secondary'}
-                onClick={() => setSpeed(s)}
-              >
-                {s}x
-              </Button>
-            ))}
+              {showStatusText && (
+                <>
+                  <span className="text-ui text-(--text-secondary)">Thinking</span>
+                  <span className="tabular-nums text-caption text-(--ink-3)">· 8s</span>
+                </>
+              )}
+            </span>
           </div>
         </div>
 
-        <div className="flex flex-col gap-2 rounded-(--radius-card) border border-border bg-card p-4">
-          {SLIDERS.map((def) => {
-            const val = config[def.key];
-            return (
-              <div
-                key={def.key}
-                className="grid grid-cols-12 items-center gap-2 rounded-(--radius-control) bg-background px-2.5 py-1.5"
-              >
-                <label
-                  htmlFor={`loader-knob-${def.key}`}
-                  className="col-span-4 text-caption text-foreground"
-                >
-                  {def.label}
-                </label>
-                <div className="col-span-6 flex items-center">
-                  <Input
-                    id={`loader-knob-${def.key}`}
-                    type="range"
-                    min={def.min}
-                    max={def.max}
-                    step={def.step}
-                    value={val}
-                    onChange={(e) => updateField(def.key, Number(e.target.value))}
-                    className="h-5 border-0 bg-transparent px-1 py-0 accent-primary shadow-none focus-visible:ring-0"
-                  />
-                </div>
-                <span className="col-span-2 text-right font-mono text-caption text-content-secondary tabular-nums">
-                  {val}
-                  {def.unit}
-                </span>
-              </div>
-            );
-          })}
-
-          <div className="grid grid-cols-12 items-center gap-2 rounded-(--radius-control) bg-background px-2.5 py-1.5">
-            <span className="col-span-4 text-caption text-foreground">Motion Mode</span>
-            <div className="col-span-8">
-              <Select
-                value={config.mode}
-                onValueChange={(next) => {
-                  if (next) updateField('mode', next as LogoLoaderMode);
-                }}
-              >
-                <SelectTrigger aria-label="Motion Mode" className="h-7 w-full text-caption">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {MODE_OPTIONS.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+        <div className="flex flex-col gap-2">
+          <span className="text-caption text-(--ink-3)">Inline Trace Row</span>
+          <div className="flex min-h-14 items-center gap-2 text-ui text-(--text-secondary)">
+            <InteractiveLogoPreview
+              config={config}
+              sizePx={Math.max(14, config.sizePx - 2)}
+              speed={speed}
+              paused={paused}
+              reducedMotion={reducedMotion}
+            />
+            <span>Checking worktree…</span>
           </div>
+        </div>
 
-          <div className="grid grid-cols-12 items-center gap-2 rounded-(--radius-control) bg-background px-2.5 py-1.5">
-            <span className="col-span-4 text-caption text-foreground">Easing Curve</span>
-            <div className="col-span-8">
-              <Select
-                value={config.easing}
-                onValueChange={(next) => {
-                  if (next) updateField('easing', next);
-                }}
-              >
-                <SelectTrigger
-                  aria-label="Easing Curve"
-                  className="h-7 w-full font-mono text-caption"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {EASING_OPTIONS.map((ease) => (
-                    <SelectItem key={ease} value={ease}>
-                      {ease}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+        <div className="flex flex-col gap-2">
+          <span className="text-caption text-(--ink-3)">48px Inspection Loupe</span>
+          <div className="flex min-h-14 items-center justify-center rounded-(--radius-control) bg-secondary">
+            <InteractiveLogoPreview
+              config={config}
+              sizePx={48}
+              speed={speed}
+              paused={paused}
+              reducedMotion={reducedMotion}
+            />
           </div>
+        </div>
+      </div>
 
-          <div className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
-            <span className="text-caption text-content-secondary">Export Parameters</span>
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => copyText('json', JSON.stringify({ preset, ...config }, null, 2))}
-              >
-                {copied === 'json' ? 'Copied JSON' : 'Copy JSON'}
-              </Button>
-              <Button size="sm" variant="secondary" onClick={() => copyText('css', cssSnippet())}>
-                {copied === 'css' ? 'Copied CSS' : 'Copy CSS'}
-              </Button>
-            </div>
-          </div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {SLIDERS.map((spec) => {
+          const inputId = `${idPrefix}-${spec.key}`;
+          const value = config[spec.key];
+          return (
+            <label
+              key={spec.key}
+              htmlFor={inputId}
+              className="flex flex-col gap-1.5 text-caption text-(--text-secondary)"
+            >
+              <span className="flex items-center justify-between gap-2">
+                <span>{spec.label}</span>
+                <span className="font-mono text-(--text-primary)">{spec.format(value)}</span>
+              </span>
+              <Input
+                id={inputId}
+                type="range"
+                min={spec.min}
+                max={spec.max}
+                step={spec.step}
+                value={value}
+                onChange={(e) => updateKey(spec.key, Number(e.target.value))}
+                className="h-6 cursor-pointer border-0 bg-transparent px-1 shadow-none"
+              />
+            </label>
+          );
+        })}
+
+        <label
+          htmlFor={`${idPrefix}-ink-style`}
+          className="flex flex-col gap-1.5 text-caption text-(--text-secondary)"
+        >
+          <span>Ink Style</span>
+          <select
+            id={`${idPrefix}-ink-style`}
+            value={config.inkStyle}
+            onChange={(e) => updateKey('inkStyle', e.target.value as LogoLoaderInkStyle)}
+            className="h-8 rounded-(--radius-control) border border-(--border) bg-background px-2 text-ui text-(--text-primary)"
+          >
+            {INK_STYLE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label
+          htmlFor={`${idPrefix}-easing`}
+          className="flex flex-col gap-1.5 text-caption text-(--text-secondary)"
+        >
+          <span>Easing Curve</span>
+          <select
+            id={`${idPrefix}-easing`}
+            value={config.easing}
+            onChange={(e) => updateKey('easing', e.target.value)}
+            className="h-8 rounded-(--radius-control) border border-(--border) bg-background px-2 text-ui text-(--text-primary)"
+          >
+            {EASING_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-(--border) pt-3">
+        <span className="text-caption text-(--ink-3)">
+          Preview-only P8 parameter surface — never rendered inside production /app routes.
+        </span>
+        <div className="flex items-center gap-2">
+          <Button type="button" size="sm" variant="secondary" onClick={exportJson}>
+            {copied === 'json' ? 'Copied JSON' : 'Copy JSON'}
+          </Button>
+          <Button type="button" size="sm" variant="secondary" onClick={exportCss}>
+            {copied === 'css' ? 'Copied CSS' : 'Copy CSS'}
+          </Button>
         </div>
       </div>
     </div>
