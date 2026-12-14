@@ -33,7 +33,7 @@ remote="cairn-heavy/$(basename "$top")"
 mkdir -p "$D"
 
 mini_free_mb() {
-  ssh $SSH_OPTS "$MINI" vm_stat | awk '/page size of/ {ps=$8} /^Pages (free|inactive|speculative):/ {gsub(/\./, "", $NF); n+=$NF} END {print int(n*ps/1048576)}'
+  ssh $SSH_OPTS "$MINI" vm_stat | awk '/page size of/ {ps=$8} /^Pages (free|inactive|speculative|purgeable):/ {gsub(/\./, "", $NF); n+=$NF} END {print int(n*ps/1048576)}'
 }
 
 # Take a mini slot (local lock files: every caller starts on tw-dev).

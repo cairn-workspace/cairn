@@ -14,12 +14,12 @@ export const JOB_PROFILES = Object.freeze({
   e2e: Object.freeze({ jobMemMb: 4096, coresPerJob: 2 }),
   vite: Object.freeze({ jobMemMb: 2048, coresPerJob: 2 }),
   chrome: Object.freeze({ jobMemMb: 3072, coresPerJob: 2 }),
-  eval: Object.freeze({ jobMemMb: 3072, coresPerJob: 2 }),
-  build: Object.freeze({ jobMemMb: 4096, coresPerJob: 2 }),
-  vitest: Object.freeze({ jobMemMb: 2560, coresPerJob: 2 }),
-  typecheck: Object.freeze({ jobMemMb: 3072, coresPerJob: 2 }),
+  eval: Object.freeze({ jobMemMb: 2048, coresPerJob: 2 }),
+  build: Object.freeze({ jobMemMb: 2048, coresPerJob: 2 }),
+  vitest: Object.freeze({ jobMemMb: 1536, coresPerJob: 2 }),
+  typecheck: Object.freeze({ jobMemMb: 2048, coresPerJob: 2 }),
   biome: Object.freeze({ jobMemMb: 1024, coresPerJob: 1 }),
-  generic: Object.freeze({ jobMemMb: 2048, coresPerJob: 2 }),
+  generic: Object.freeze({ jobMemMb: 1536, coresPerJob: 2 }),
 });
 
 export function getJobProfile(jobKind = 'generic') {
@@ -146,8 +146,13 @@ export function pickPlacementTarget({ machines, jobKind = 'generic', canSpillToM
     });
 
     const slotRatio = budget.maxSlots > 0 ? runningSlots / budget.maxSlots : 1;
-    const freeRatio = machine.totalMemMb > 0 ? machine.freeMemMb / machine.totalMemMb : 0;
-    const score = Number((freeRatio - health.loadPerCore * 0.3 - slotRatio * 0.4).toFixed(6));
+    const usableFreeRatio =
+      budget.usableMemMb > 0
+        ? Math.max(0, Math.min(1, (machine.freeMemMb - prodReserveMb) / budget.usableMemMb))
+        : 0;
+    const score = Number(
+      (usableFreeRatio * 0.25 - health.loadPerCore * 0.7 - slotRatio * 0.5).toFixed(6),
+    );
 
     const rejectionReasons = [];
     if (!health.healthy) {
@@ -493,7 +498,9 @@ export function countActiveLockSlots(lockDir, fsImpl = fs) {
 export function probeLocalTwDev({
   fsImpl = fs,
   osImpl = os,
-  lockDir = process.env.PLACEMENT_TW_DEV_LOCK_DIR ?? '/tmp/cairn-placement-locks',
+  lockDir = process.env.PLACEMENT_TW_DEV_LOCK_DIR ??
+    process.env.CAIRN_HEAVY_SLOTS_DIR ??
+    '/tmp/cairn-heavy-slots',
   prodReserveMb = DEFAULT_TW_DEV_PROD_RESERVE_MB,
 } = {}) {
   const cores = osImpl.cpus().length;

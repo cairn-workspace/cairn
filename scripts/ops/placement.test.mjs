@@ -439,3 +439,37 @@ test('findRunawayTestRunners flags orphaned or >30m vitest/playwright runners wi
     [101, 102],
   );
 });
+
+test('pickPlacementTarget routes vitest/build to 16GB macmini (~5GB free, idle) when 32GB tw-dev is under CPU load', () => {
+  for (const jobKind of ['vitest', 'build', 'typecheck']) {
+    const decision = pickPlacementTarget({
+      jobKind,
+      canSpillToMini: true,
+      machines: [
+        {
+          name: 'tw-dev',
+          cores: 8,
+          totalMemMb: 32768,
+          freeMemMb: 19500,
+          load1: 6.4,
+          prodReserveMb: DEFAULT_TW_DEV_PROD_RESERVE_MB,
+          runningSlots: 1,
+        },
+        {
+          name: 'macmini',
+          cores: 10,
+          totalMemMb: 16384,
+          freeMemMb: 5000,
+          load1: 1.8,
+          prodReserveMb: 0,
+          runningSlots: 0,
+        },
+      ],
+    });
+    assert.equal(
+      decision.target,
+      'macmini',
+      `expected ${jobKind} to route to idle macmini (5000MB free) over loaded tw-dev, got ${decision.target} (${JSON.stringify(decision.scores)})`,
+    );
+  }
+});
