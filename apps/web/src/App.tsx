@@ -152,6 +152,31 @@ const SettingsDialog = retryableLazy(() =>
   import('./settings/settings-page.js').then((m) => ({ default: m.SettingsDialog })),
 );
 
+if (typeof window !== 'undefined') {
+  const path = window.location.pathname;
+  if (path.startsWith(SETTINGS_HREF)) {
+    void import('./chief/chief-root.js');
+    void import('./settings/settings-page.js');
+    if (path.startsWith(`${SETTINGS_HREF}/machines`)) {
+      void import('./resources/machines-page.js');
+    } else if (path.startsWith(`${SETTINGS_HREF}/mcp`)) {
+      void import('./resources/mcp-servers-page.js');
+    } else if (path.startsWith(`${SETTINGS_HREF}/routing`)) {
+      void import('./resources/model-routing-page.js');
+    } else if (path.startsWith(`${SETTINGS_HREF}/secrets`)) {
+      void import('./resources/secrets-page.js');
+    } else if (path.startsWith(`${SETTINGS_HREF}/skills`)) {
+      void import('./resources/skills-page.js');
+    } else if (path.startsWith(`${SETTINGS_HREF}/account`)) {
+      void import('./routes/account-page.js');
+    } else if (path.startsWith(`${SETTINGS_HREF}/im`)) {
+      void import('./routes/im-page.js');
+    } else if (path.startsWith(`${SETTINGS_HREF}/remote`)) {
+      void import('./routes/remote-access-page.js');
+    }
+  }
+}
+
 function handleLiveReady(qc: QueryClient, teamId: string): () => void {
   let cancel: (() => void) | undefined;
   const timer = window.setTimeout(() => {
@@ -235,8 +260,8 @@ export function App() {
       } else {
         mountChrome();
       }
-      prefetchTimer = window.setTimeout(registerPrefetch, 1000);
-    }, 350);
+      prefetchTimer = window.setTimeout(registerPrefetch, 400);
+    }, 1000);
     return () => {
       disposed = true;
       stopPwa?.();
