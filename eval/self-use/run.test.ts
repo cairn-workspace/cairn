@@ -639,10 +639,14 @@ describe('the exam is read from the merge-base, not the candidate tree', () => {
       apiKey: 'k',
       canary: async () => null,
       commit: 'abc1234',
-      runner: async () => async () => ({
-        outcome: { class: 'pass', reason: 'ok', failedChecks: [], models: [], costUsd: 0 },
-        evidence: {},
-      }),
+      runner: async () => async () =>
+        reportOf({
+          grade: { failedChecks: [] },
+          calls: [],
+          costUsd: 0,
+          checksRan: true,
+          evidence: {},
+        }),
     });
     expect(entry.commit).toBe('abc1234');
   });
