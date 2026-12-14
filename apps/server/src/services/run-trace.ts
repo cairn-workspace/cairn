@@ -656,7 +656,13 @@ function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTr
         const codeNum = firstNumberField(payload, ['code']);
         const codeStr = firstStringField(payload, ['code']);
         const codeLabel = codeNum !== null ? String(codeNum) : codeStr;
-        const effectiveFailure = failure ?? (eventName === 'exited' ? 'runtime_exited' : 'unknown');
+        const effectiveFailure =
+          failure ??
+          (eventName === 'exited'
+            ? 'runtime_exited'
+            : eventName === 'runner_refused'
+              ? 'invalid_request'
+              : 'unknown');
         const detail =
           reason ??
           (eventName !== null && codeLabel !== null

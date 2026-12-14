@@ -55,7 +55,7 @@ export function buildRunnerBootstrapScript(input: {
     `#!/bin/sh\nPATH="$HOME/.cairn/runtime/current/bin:$PATH"\nCAIRN_UPDATE_FEED_URL=${shellQuote(runnerFeedBase(input.serverUrl))}\nexport CAIRN_UPDATE_FEED_URL\nexec node "$HOME/.cairn/current/dist/cli.mjs" start --foreground --server ${shellQuote(input.serverUrl)} --name ${shellQuote(input.peerName)}\n`,
   );
   const systemdUnit = shellQuote(
-    `[Unit]\nDescription=Cairn Runner\nAfter=network-online.target\n\n[Service]\nExecStart=%h/.cairn/current/start-bootstrap.sh\nRestart=always\nRestartSec=2\n\n[Install]\nWantedBy=default.target\n`,
+    `[Unit]\nDescription=Cairn Runner\nAfter=network-online.target\n\n[Service]\nExecStart=%h/.cairn/current/start-bootstrap.sh\nRestart=always\nRestartSec=2\nKillMode=mixed\nTimeoutStopSec=600\n\n[Install]\nWantedBy=default.target\n`,
   );
   const launchdPlist = shellQuote(
     `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n<key>Label</key><string>com.cairn.runner</string>\n<key>ProgramArguments</key><array>\n<string>/bin/sh</string>\n<string>-c</string>\n<string>exec &quot;$HOME/.cairn/current/start-bootstrap.sh&quot;</string>\n</array>\n<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><true/>\n<key>StandardOutPath</key><string>$HOME/.cairn/daemon.log</string>\n<key>StandardErrorPath</key><string>$HOME/.cairn/daemon.log</string>\n</dict>\n</plist>\n`,

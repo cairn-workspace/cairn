@@ -150,6 +150,12 @@ describe('runner bootstrap script', () => {
     expect(source).toContain('launchctl');
   });
 
+  test('systemd unit uses KillMode=mixed and TimeoutStopSec=600 so runner restarts drain OAR workers', () => {
+    const source = script();
+    expect(source).toContain('KillMode=mixed');
+    expect(source).toContain('TimeoutStopSec=600');
+  });
+
   test('never asks for or embeds a Tailscale auth key', () => {
     const source = script();
     expect(source).not.toMatch(/tailscale up|--authkey|auth key|tailscale set --ssh/i);

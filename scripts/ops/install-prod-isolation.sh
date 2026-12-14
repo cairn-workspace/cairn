@@ -57,6 +57,12 @@ ManagedOOMPreference=avoid
 EOF
 done
 
+cat > "$SYSTEMD_USER_DIR/cairn-daemon.service.d/20-graceful-stop.conf" <<EOF
+[Service]
+KillMode=mixed
+TimeoutStopSec=600
+EOF
+
 if command -v systemctl >/dev/null 2>&1; then
   systemctl --user daemon-reload
   if [[ "${1:-}" == "--restart" ]]; then

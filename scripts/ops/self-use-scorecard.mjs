@@ -218,7 +218,7 @@ const TEST_SESSION_RULES = [
   },
   {
     reason: 'slice-prod-verify',
-    test: (text) => /\bs\d+-prod-verify\b/i.test(text),
+    test: (text) => /\bs\d+[\s-]+prod[\s-]+(?:verify|verification|test)\b/i.test(text),
   },
   {
     reason: 'main-path-probe',

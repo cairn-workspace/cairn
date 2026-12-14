@@ -118,6 +118,8 @@ export function renderRunnerUnit(opts: {
     `StandardError=append:${log}`,
     'Restart=on-failure',
     'RestartSec=5',
+    'KillMode=mixed',
+    'TimeoutStopSec=600',
     '',
     '[Install]',
     'WantedBy=default.target',

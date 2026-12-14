@@ -1446,11 +1446,11 @@ export async function connectOarMachineRunner(
             .offline({ connectionId }, AbortSignal.timeout(OFFLINE_REPORT_TIMEOUT_MS))
             .catch(() => {});
         }
+        await stream.dispose();
         keepAwake.stop();
         await ptySessions.disposeAll().catch(() => {});
         if (ownedDesktop) await desktop.close().catch(() => {});
         await options.machineTools.close?.().catch(() => {});
-        await stream.dispose();
         stopAccess();
       })();
       return disposing;

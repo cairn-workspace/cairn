@@ -144,6 +144,8 @@ describe('runner service (systemd user unit)', () => {
     );
     expect(text).toContain(`Environment="CAIRN_HOME=${home}"`);
     expect(text).toContain('Restart=on-failure');
+    expect(text).toContain('KillMode=mixed');
+    expect(text).toContain('TimeoutStopSec=600');
     expect(text).toContain('WantedBy=default.target');
     expect(manager.calls).toContain(`systemctl --user enable --now ${unit}`);
     expect(manager.units.get(unit)).toMatchObject({ enabled: true, active: true });

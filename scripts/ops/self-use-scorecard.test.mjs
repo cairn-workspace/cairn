@@ -224,6 +224,13 @@ test('classifyTestSession and summarize exclude synthetic prod test traffic and 
     reason: 'slice-prod-verify',
   });
   assert.deepEqual(
+    classifyTestSession({
+      id: '7DDJ-4_4wuTp11U-KOMiX',
+      title: 'Reply with OK only (s121 prod verification)',
+    }),
+    { excluded: true, reason: 'slice-prod-verify' },
+  );
+  assert.deepEqual(
     classifyTestSession({ id: 'r-real', title: '#14 rebase task onto main and re-ship' }),
     { excluded: false },
   );

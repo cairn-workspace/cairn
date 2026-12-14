@@ -1420,4 +1420,148 @@ describe('foreground OAR machine presence heartbeat', () => {
       await runner.dispose();
     }
   });
+
+  test('dispose drains active OAR workers before closing machineTools', async () => {
+    const home = testTempDir('s171-runner-drain');
+    const paths = statePaths(home, join(home, 'workspaces'));
+    writeFileSync(
+      join(home, 'machine.json'),
+      JSON.stringify({
+        serverUrl: 'http://server',
+        machineId: 'm-drain',
+        token: 'c'.repeat(64),
+        teamId: 'team-1',
+      }),
+      'utf8',
+    );
+
+    const events: string[] = [];
+    let releaseWorker!: () => void;
+    const workerStarted = new Promise<void>((resolve) => {
+      releaseWorker = resolve;
+    });
+    let markWorkerStarted!: () => void;
+    const workerRunning = new Promise<void>((resolve) => {
+      markWorkerStarted = resolve;
+    });
+
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/machine/credential/bind') {
+        return Response.json({ ok: true });
+      }
+      if (url.pathname === '/api/machine/credential/challenge') {
+        return Response.json({ challenge: 'ch-drain' });
+      }
+      if (url.pathname === '/api/machine/credential/token') {
+        return Response.json({
+          token: ['cmt1', 'm-drain', '1', 'sig'].join('.'),
+          expiresInMs: 600_000,
+        });
+      }
+      if (url.pathname === '/api/machine/presence') {
+        return Response.json({ ok: true });
+      }
+      if (url.pathname === '/api/machine/offline') {
+        return Response.json({ applied: true });
+      }
+      if (url.pathname === '/api/machine/stream') {
+        const encoder = new TextEncoder();
+        const body = new ReadableStream<Uint8Array>({
+          start(ctrl) {
+            ctrl.enqueue(
+              encoder.encode(
+                sseBody([
+                  { type: 'hello', connectionId: 'conn-drain' },
+                  { ...DISPATCH, sessionId: 'sess-drain' },
+                ]),
+              ),
+            );
+            init?.signal?.addEventListener(
+              'abort',
+              () => {
+                try {
+                  ctrl.close();
+                } catch {}
+              },
+              { once: true },
+            );
+          },
+        });
+        return new Response(body, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      }
+      return Response.json({ ok: true, mode: 'host' });
+    };
+
+    const logger = {
+      raw: () => {},
+      prefixed: () => {},
+      supervisor: () => {},
+      machine: () => {},
+      step: () => {},
+      workspace: () => {},
+      recover: () => {},
+      wake: () => {},
+      mcp: () => {},
+      skills: () => {},
+      gate: () => {},
+      trust: () => {},
+    };
+
+    const controller = new AbortController();
+    const baseTools = createMachineToolService({
+      serverUrl: 'http://server',
+      profilesRoot: join(home, 'browser-profiles'),
+    });
+    const runner = await connectOarMachineRunner({
+      config: {
+        serverUrl: 'http://server',
+        name: 'runner-drain',
+        home,
+        workspacesDir: paths.workspacesDir,
+        foreground: true,
+        skillsDir: join(home, 'skills'),
+        mcpConfigPath: join(home, 'mcp.json'),
+        hookTimeoutMs: 1_000,
+      },
+      paths,
+      logger,
+      signal: controller.signal,
+      release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
+      probeCapabilities: async () => ({}),
+      machineTools: {
+        ...baseTools,
+        close: async () => {
+          events.push('machineTools.close');
+          await baseTools.close?.();
+        },
+      },
+      fetchImpl,
+      presenceIntervalMs: 60_000,
+      worker: {
+        sleep: async () => {},
+        initialBackoffMs: 1,
+        maxBackoffMs: 1,
+        runSession: async () => {
+          events.push('worker.start');
+          markWorkerStarted();
+          await workerStarted;
+          events.push('worker.done');
+          return COMPLETED;
+        },
+      },
+    });
+
+    await workerRunning;
+    controller.abort();
+    const disposePromise = runner.dispose();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(events).toEqual(['worker.start']);
+    releaseWorker();
+    await disposePromise;
+    expect(events).toEqual(['worker.start', 'worker.done', 'machineTools.close']);
+  });
 });
