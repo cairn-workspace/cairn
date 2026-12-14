@@ -1316,6 +1316,11 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/computer-clipboard/{requestId}',
+    reason: '[design] Correlated runner response for a remote computer clipboard read',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/tool/{requestId}',
     reason: '[design] Correlated runner response for a machine tool call the server dispatched',
   },

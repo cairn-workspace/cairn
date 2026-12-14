@@ -163,7 +163,6 @@ export function DesktopLiveView({
     };
     let pendingLocalClipboard: string | null = null;
     let clipboardFlush: Promise<void> | null = null;
-    // Routes remote -> local clipboard sync through lib/clipboard.ts (navigator.clipboard.writeText).
     const writeLocalClipboard = async (text: string): Promise<boolean> => {
       return await writeClipboard(text);
     };
