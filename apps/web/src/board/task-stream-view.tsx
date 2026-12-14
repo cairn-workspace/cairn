@@ -1,4 +1,4 @@
-import type { AccountSwitchRecord } from '@cairn/shared';
+import type { AccountSwitchRecord, OarSession } from '@cairn/shared';
 import { ArrowLeft } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useTaskModelControl } from '../api/conversation-model.js';
@@ -13,6 +13,8 @@ import { StatusChip } from '../components/ui/status-chip.js';
 import type { TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { useKeyCommand } from '../keymap/keymap.js';
+import { helperWorkspaceModeLabelKey } from '../oar/helper-sessions.js';
+import { RuntimeBrandIcon, runtimeDisplayName } from '../oar/runtime-brand-icon.js';
 import { oarSessionIdOfTodo } from '../oar/session-link.js';
 import type { OarWorkerControlCapabilities } from '../oar/stream-controller.js';
 import type { OarStreamBadgeStatus } from '../oar/stream-model.js';
@@ -34,8 +36,10 @@ export interface TaskStreamViewProps extends StreamDependencies {
   onBack: () => void;
   /** Closes the drawer, from the head's close button. */
   onClose: () => void;
-  /** The folded sidebar's toolbar, at the head's start (`SheetToolbarSlot`). */
   toolbarSlot: ReactNode;
+  helpers?: readonly OarSession[] | undefined;
+  initialHelper?: OarSession | null | undefined;
+  onStopHelper?: ((helperId: string) => void) | undefined;
 }
 
 function statusChipOf(
@@ -68,12 +72,16 @@ export function TaskStreamView({
   onBack,
   onClose,
   toolbarSlot,
+  helpers = [],
+  initialHelper = null,
+  onStopHelper,
   createController,
   createClientMessageId,
   capabilities,
 }: TaskStreamViewProps) {
   const { t } = useI18n();
   const [streamStatus, setStreamStatus] = useState<OarStreamBadgeStatus | null>(null);
+  const [openedHelper, setOpenedHelper] = useState<OarSession | null>(initialHelper);
   const sessionId = oarSessionIdOfTodo(todo);
   const narrow = useNarrow();
   const model = useTaskModelControl(sessionId === null ? null : todo.id);
@@ -89,7 +97,76 @@ export function TaskStreamView({
   const project = useProjects(teamId, live, { includeArchived: true }).data?.find(
     (row) => row.id === todo.projectId,
   );
-  useKeyCommand('task.back', () => onBack());
+  useKeyCommand('task.back', () => {
+    if (openedHelper !== null) {
+      setOpenedHelper(null);
+      return;
+    }
+    onBack();
+  });
+  if (openedHelper !== null) {
+    const modeKey = helperWorkspaceModeLabelKey(openedHelper.workspaceMode);
+    return (
+      <div
+        data-testid="helper-stream-view"
+        data-session-id={openedHelper.id}
+        data-parent-session-id={openedHelper.parentSessionId ?? sessionId ?? ''}
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+      >
+        <DrawerHead toolbarSlot={toolbarSlot} onClose={onClose}>
+          <IconTooltip
+            label={t('返回')}
+            side="bottom"
+            trigger={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                data-testid="helper-stream-back"
+                aria-label={t('返回')}
+                onClick={() => setOpenedHelper(null)}
+                className={PANE_ICON_BTN}
+              />
+            }
+          >
+            <ArrowLeft aria-hidden="true" {...TOOLBAR_GLYPH_OPEN} />
+          </IconTooltip>
+          <RuntimeBrandIcon runtime={openedHelper.runtime} />
+          <h2
+            data-testid="helper-stream-title"
+            className="m-0 min-w-0 flex-1 truncate px-1 text-ui leading-5 font-medium text-foreground"
+          >
+            {runtimeDisplayName(openedHelper.runtime)}
+          </h2>
+          <span className="flex-none text-caption text-content-secondary">{t(modeKey)}</span>
+          <span data-testid="helper-stream-trace-link" className="flex-none">
+            <RunTraceLink runId={openedHelper.id} />
+          </span>
+        </DrawerHead>
+        <p
+          data-testid="helper-parent-link"
+          className="m-0 flex h-6 flex-none items-center gap-1 truncate px-4 text-caption leading-5 text-content-secondary"
+        >
+          <button
+            type="button"
+            onClick={() => setOpenedHelper(null)}
+            className="min-w-0 truncate text-left text-content-secondary hover:text-foreground"
+          >
+            {t('属于：{parent}', { parent: todo.title })}
+          </button>
+        </p>
+        <WorkerConversation
+          key={openedHelper.id}
+          sessionId={openedHelper.id}
+          draftScope={`helper:${openedHelper.id}`}
+          onStreamStatus={setStreamStatus}
+          {...(capabilities !== undefined ? { capabilities } : {})}
+          {...(createController !== undefined ? { createController } : {})}
+          {...(createClientMessageId !== undefined ? { createClientMessageId } : {})}
+        />
+      </div>
+    );
+  }
   return (
     <div
       data-testid="task-stream-view"
@@ -163,6 +240,9 @@ export function TaskStreamView({
             account={account}
             onAccountSwitch={setAccountSwitch}
             model={model}
+            helpers={helpers}
+            onOpenHelper={setOpenedHelper}
+            onStopHelper={onStopHelper}
             changes={({ records, running }) => {
               const view = taskShipView({ ship: todo.ship, project, records });
               return (

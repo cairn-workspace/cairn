@@ -48,6 +48,10 @@ import {
   executeConnectorToolCall,
 } from './services/connector-broker.js';
 import { createSerialConnection, SSE_MAX_PENDING_WRITES } from './services/events.js';
+import {
+  cascadeStopHelpersForParent,
+  recordHelperReport,
+} from './services/hierarchical-workers.js';
 import { connectorSlugs, mcpConnectorDepsOf, stdioMcpServerSpecs } from './services/mcp-servers.js';
 import {
   closeOarWorkerCardsForSession,
@@ -1525,7 +1529,9 @@ export function createOarStreamRoutes(ctx: AppContext) {
       const sessionId = c.req.param('id');
       const row = sessionRow(ctx, sessionId);
       if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
-      if (row.kind !== 'worker') throw new HttpError(409, 'Only worker sessions can be stopped');
+      if (row.kind !== 'worker' && row.kind !== 'helper') {
+        throw new HttpError(409, 'Only worker or helper sessions can be stopped');
+      }
       const settled = new Set([
         'completed',
         'failed',
@@ -1572,19 +1578,38 @@ export function createOarStreamRoutes(ctx: AppContext) {
       } catch {
         // runner may have already recorded terminal outcome
       }
+      if (row.kind === 'worker') {
+        cascadeStopHelpersForParent(ctx.db, sessionId, now);
+      }
       ctx.db
         .update(session)
-        .set({ status: 'failed', closedAt: now, updatedAt: now })
+        .set({
+          status: row.kind === 'helper' ? 'interrupted' : 'failed',
+          queuedAt: null,
+          closedAt: now,
+          updatedAt: now,
+        })
         .where(and(eq(session.id, sessionId), eq(session.teamId, ctx.team.id)))
         .run();
-      try {
-        settleOarWorkerTodoStopped(svcOf(ctx), {
-          id: sessionId,
+      if (row.kind === 'helper' && row.parentSessionId !== null) {
+        recordHelperReport(ctx.db, {
           teamId: ctx.team.id,
-          kind: 'worker',
+          helperSessionId: sessionId,
+          parentSessionId: row.parentSessionId,
+          turn: row.runEpoch,
+          outcome: 'aborted',
+          summary: 'Helper stopped by owner.',
+          now,
         });
-      } catch {
-        // best effort
+      }
+      if (row.kind === 'worker') {
+        try {
+          settleOarWorkerTodoStopped(svcOf(ctx), {
+            id: sessionId,
+            teamId: ctx.team.id,
+            kind: 'worker',
+          });
+        } catch {}
       }
       const fresh = sessionRow(ctx, sessionId);
       return c.json({ ok: true, aborted: true, status: fresh?.status ?? 'failed', sent });

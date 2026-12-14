@@ -324,6 +324,9 @@ export type OarSessionKind = z.infer<typeof oarSessionKindSchema>;
 export const helperWorkspaceModeSchema = z.enum(['shared', 'own']);
 export type HelperWorkspaceMode = z.infer<typeof helperWorkspaceModeSchema>;
 
+export const helperPolicySchema = z.enum(['inherit', 'none']);
+export type HelperPolicy = z.infer<typeof helperPolicySchema>;
+
 export const helperReportOutcomeSchema = z.enum(['completed', 'failed', 'aborted', 'rate_limited']);
 export type HelperReportOutcome = z.infer<typeof helperReportOutcomeSchema>;
 
@@ -445,6 +448,7 @@ export const oarWorkerDispatchRequestSchema = z.object({
   runtime: harnessRuntimeSchema.optional(),
   prompt: z.string().min(1).max(100_000),
   clientMessageId: z.string().min(1).max(200).optional(),
+  helperPolicy: helperPolicySchema.optional(),
 });
 export type OarWorkerDispatchRequest = z.infer<typeof oarWorkerDispatchRequestSchema>;
 

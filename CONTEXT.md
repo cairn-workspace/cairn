@@ -11,6 +11,8 @@ Canonical Chinese UI, English UI, and internal names (`packages/shared/src/phase
 | `任务` / `阶段` | Todo / Phase | `todo` / `phase` | Single work unit (`#seqNum`; no `Goal`, `issue`, `tag`, or title input—starts as `占位标题` ≤50 chars). Panel sections view `phase`; `done` is an action. |
 | `运行` / `对话` / `方案` | Build / Conversation / Plan | `build` / `conversation` / `plan` | One run = one `conversationId` = one worktree + branch; `plan` is a card inside it. |
 | `来源` | Source | `sourceKind` / `sourceRef` | `orchestration` (`chief:<uuid>`) on Coordinator-split child todos; empty otherwise. |
+| `助手` / `共享` / `独立` | Helper / Shared / Isolated | `helper` / `workspaceMode` | Worker-invoked OAR subagent (`shared` = Worker worktree convention read-only; `own` = isolated worktree and branch); depth 1; never a top-level todo; no `fork`. |
+| `内置子智能体` | Native subagent | `agentPath` | Harness-native subagent timeline inside a Worker session; read-only display, no separate `session` row. |
 | `执行机` / `电脑` | Runner / Computer | `machine` / `computer` | Daemon host (`machine`, default `team.defaultMachineId`); physical setup host (`computer`). Retired: `Agent` (410; use `routing_rule` + `work_policy`), `主力机`, `换绑`, `整机迁移`, `钉选`. |
 | `归属机` | Home machine | `routing-rule.machineId` | Default target machine of a routing rule. Avoid: `绑定机`, `钉选`. |
 | `Coordinator` / `Coordinator 面板` | Coordinator / panel | `chief` | Resident team agent on `/app` only (avoid `主管`, boss, `抽屉`, drawer, `竖板`, `悬浮窗`). |

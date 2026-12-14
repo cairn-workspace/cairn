@@ -2,6 +2,7 @@ import {
   ASK_USER_QUESTION_KIND,
   type AskUserQuestion,
   type AskUserQuestionContent,
+  type HelperPolicy,
   type NotificationRecord,
   type NotificationType,
   redactSecrets,
@@ -23,6 +24,7 @@ import {
 import { announceQuestion, type ChiefQuestionDeps, validateAnswers } from './chief-questions.js';
 import { coordinatorThreadRow, ensureChief } from './chief-store.js';
 import type { TeamStreamHub } from './events.js';
+import { buildWorkerHelperInstructions } from './hierarchical-workers.js';
 import { type NotificationDeps, notifyTodo } from './notifications.js';
 import {
   isReservedCardMarker,
@@ -573,6 +575,7 @@ export interface OarAppendSystemPromptInput {
   threadId?: string;
   existingAppendSystemPrompt?: string | null;
   systemPromptReplacement?: string | null;
+  helperPolicy?: HelperPolicy | undefined;
 }
 
 export interface OarAppendSystemPromptResult {
@@ -606,7 +609,9 @@ export function buildOarAppendSystemPrompt(
     ...(input.threadId !== undefined ? { threadId: input.threadId } : {}),
   });
   const existing = input.existingAppendSystemPrompt?.trim() ?? '';
-  const appendSystemPrompt = [existing, traced?.text ?? '']
+  const helperSection =
+    input.helperPolicy !== undefined ? buildWorkerHelperInstructions(input.helperPolicy) : '';
+  const appendSystemPrompt = [existing, traced?.text ?? '', helperSection]
     .filter((part) => part !== '')
     .join('\n\n');
   return {

@@ -935,6 +935,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Optional Agent Profile name or ID to select runtime, model, and notes for this Worker.',
           },
+          helperPolicy: {
+            type: 'string',
+            enum: ['inherit', 'none'],
+            description:
+              'Optional task-level helper policy: inherit (default, Worker may call helpers) or none (disable call_helper for this task).',
+          },
           clientMessageId: { type: 'string' },
         },
         required: ['prompt'],
@@ -952,6 +958,9 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const projectId = resolvedProject?.id ?? rawProjectId;
         const machineId = str(args, 'machineId');
         const profileArg = str(args, 'profile');
+        const rawHelperPolicy = str(args, 'helperPolicy');
+        const helperPolicy =
+          rawHelperPolicy === 'inherit' || rawHelperPolicy === 'none' ? rawHelperPolicy : undefined;
         const clientMessageId = str(args, 'clientMessageId');
         const selectedProfile =
           profileArg !== undefined ? getAgentProfile(deps.db, deps.teamId, profileArg) : null;
@@ -976,6 +985,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           ...(machineId !== undefined ? { machineId } : {}),
           ...(clientMessageId !== undefined ? { clientMessageId } : {}),
           ...(selectedProfile !== null ? { runtime: selectedProfile.runtime } : {}),
+          ...(helperPolicy !== undefined ? { helperPolicy } : {}),
           // The Coordinator's prompt is model-authored: it never authorizes attachments.
           grantPromptAttachments: false,
         });

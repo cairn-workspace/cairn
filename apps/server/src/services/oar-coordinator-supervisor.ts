@@ -29,6 +29,7 @@ import { connectorToolDefsForTeam } from './connector-broker.js';
 import { consumeCoordinatorInput, inputRequestId } from './coordinator-inputs.js';
 import { ensureCoordinatorWorkspace } from './coordinator-workspace.js';
 import type { TeamStreamHub } from './events.js';
+import { COORDINATOR_HELPER_BOUNDARY_NOTE } from './hierarchical-workers.js';
 import { readMemoryDocument } from './memory-files.js';
 import {
   clearSessionMemoryPrefix,
@@ -370,7 +371,7 @@ export function defaultAppendSystemPromptLoader(
 ): AppendSystemPromptLoader {
   return ({ teamId, projectId }) => {
     assertCoordinatorStablePrefix(COORDINATOR_PROTOCOL_PROMPT);
-    const sections: string[] = [COORDINATOR_PROTOCOL_PROMPT];
+    const sections: string[] = [COORDINATOR_PROTOCOL_PROMPT, COORDINATOR_HELPER_BOUNDARY_NOTE];
     if (dataDir) {
       const teamMem = readMemoryDocument(dataDir, { teamId, projectId: null }, 'MEMORY.md');
       if (teamMem !== null) {

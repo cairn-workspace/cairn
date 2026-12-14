@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   AgentProfileRole,
   HarnessRuntime,
+  HelperPolicy,
   HelperReportDeliveryState,
   HelperReportOutcome,
   HelperWorkspaceMode,
@@ -605,3 +606,41 @@ export function deleteAgentProfile(db: Db, teamId: string, id: string): boolean 
     .run();
   return result.changes > 0;
 }
+
+export const DEFAULT_HELPER_POLICY: HelperPolicy = 'inherit';
+
+export function resolveEffectiveHelperPolicy(input: {
+  readonly teamHelpersEnabled?: boolean | undefined;
+  readonly taskHelperPolicy?: HelperPolicy | null | undefined;
+}): 'enabled' | 'disabled' {
+  if (input.teamHelpersEnabled === false) return 'disabled';
+  const taskPolicy = input.taskHelperPolicy ?? DEFAULT_HELPER_POLICY;
+  return taskPolicy === 'none' ? 'disabled' : 'enabled';
+}
+
+export function buildWorkerHelperInstructions(
+  policy: HelperPolicy = DEFAULT_HELPER_POLICY,
+  options?: { readonly teamHelpersEnabled?: boolean | undefined },
+): string {
+  const effective = resolveEffectiveHelperPolicy({
+    teamHelpersEnabled: options?.teamHelpersEnabled,
+    taskHelperPolicy: policy,
+  });
+  if (effective === 'disabled') {
+    return [
+      '## Helper Policy',
+      'Helpers are disabled for this task (`helperPolicy: none`). Complete the implementation directly without invoking `call_helper`.',
+    ].join('\n');
+  }
+  return [
+    '## Helpers (`call_helper`)',
+    'You own implementation, review, merging, and verification for this task. Use helpers when independent review, parallel test authoring, or another harness adds clear value:',
+    '- Call `list_helper_options` first to inspect installed and signed-in runtimes, models, team profiles, and remaining Runner capacity.',
+    '- Use `call_helper` with `workspace: "shared"` for convention read-only (`约定只读`) inspection or code review on your worktree; never ask a shared helper to modify files.',
+    '- Use `call_helper` with `workspace: "own"` when a helper needs to edit code or write tests. Commit your work first (or pass `includeUncommitted: true`) and merge finished helper branches yourself via `merge_helper`.',
+    '- Helpers cannot spawn nested helpers (depth 1) and never replace the Coordinator. Answer helper questions with `answer_helper`, inspect reports, and report final results to the Coordinator.',
+  ].join('\n');
+}
+
+export const COORDINATOR_HELPER_BOUNDARY_NOTE =
+  'Select Worker profiles via `list_profiles` and `dispatch_task({ profile, helperPolicy })`, and split large cross-machine work into sibling top-level tasks. Workers manage their own helpers via `call_helper`; never manage helpers, merge helper branches, or expand helper details unless asked (keep helper mentions to one brief clause; use `inspect_task` for detail).';

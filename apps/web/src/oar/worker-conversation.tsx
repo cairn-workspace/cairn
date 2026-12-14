@@ -1,6 +1,7 @@
 import {
   type AccountSwitchRecord,
   gitReceiptOfStreamPayload,
+  type OarSession,
   type StreamRecord,
 } from '@cairn/shared';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
@@ -29,6 +30,7 @@ import type { ChiefStreamItem } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { randomId } from '../lib/random-id.js';
 import { stopOarWorker } from './api.js';
+import { extractNativeSubagents } from './helper-sessions.js';
 import { type OarWorkerControlCapabilities, terminalStatusOfRecords } from './stream-controller.js';
 import {
   coalesceStreamDisplayItems,
@@ -46,6 +48,7 @@ import {
   unsupportedOperationsOf,
   useOarWorkerStreamController,
 } from './use-worker-stream.js';
+import { WorkerHelpersBar } from './worker-helpers-bar.js';
 
 /**
  * A worker's records as conversation rows: what the owner sent and the worker's replies become the same user and
@@ -191,10 +194,11 @@ export interface WorkerConversationProps extends OarWorkerStreamDependencies {
   changes?:
     | ((stream: { records: readonly StreamRecord[]; running: boolean }) => ReactNode)
     | undefined;
-  /** The host and account the task runs on; its limit notice and switch markers name them. */
   account?: TaskAccount | null | undefined;
-  /** Lets the task's head follow an account switch from the stream. */
   onAccountSwitch?: ((record: AccountSwitchRecord | null) => void) | undefined;
+  helpers?: readonly OarSession[] | undefined;
+  onOpenHelper?: ((helper: OarSession) => void) | undefined;
+  onStopHelper?: ((helperId: string) => void) | undefined;
 }
 
 /** A task's conversation: the Coordinator's own conversation component at the `steps` disclosure. */
@@ -209,6 +213,9 @@ export function WorkerConversation({
   changes,
   account = null,
   onAccountSwitch,
+  helpers = [],
+  onOpenHelper,
+  onStopHelper,
   createController,
   createClientMessageId,
 }: WorkerConversationProps) {
@@ -241,6 +248,9 @@ export function WorkerConversation({
       accountSwitch={accountSwitch}
       rateLimited={rateLimited || terminal === 'rate_limited'}
       changes={changes?.({ records: state.records, running: badge === 'running' })}
+      helpers={helpers}
+      onOpenHelper={onOpenHelper}
+      onStopHelper={onStopHelper}
     />
   );
 }
@@ -254,6 +264,9 @@ export function WorkerConversationView({
   accountSwitch = null,
   rateLimited = false,
   changes = null,
+  helpers = [],
+  onOpenHelper,
+  onStopHelper,
 }: {
   sessionId: string;
   draftScope: string;
@@ -263,6 +276,9 @@ export function WorkerConversationView({
   accountSwitch?: AccountSwitchRecord | null;
   rateLimited?: boolean;
   changes?: ReactNode;
+  helpers?: readonly OarSession[];
+  onOpenHelper?: ((helper: OarSession) => void) | undefined;
+  onStopHelper?: ((helperId: string) => void) | undefined;
 }) {
   const { t } = useI18n();
   const mentionGroups = useMentionGroups();
@@ -278,6 +294,22 @@ export function WorkerConversationView({
   const sends = useWorkerSends(sendInput, recorded);
   const stream = [...recorded, ...sends.rows];
   const context = useMemo(() => workerContextOf(state.records), [state.records]);
+  const nativeSubagents = useMemo(() => extractNativeSubagents(state.items), [state.items]);
+  const handleStopHelper = (helperId: string) => {
+    if (onStopHelper !== undefined) {
+      onStopHelper(helperId);
+      return;
+    }
+    stopOarWorker(helperId).then(
+      (result) => {
+        if (!result.aborted) {
+          toast(result.status === 'stopping' ? t('正在停止') : t('这次运行已结束'));
+        }
+      },
+      (error: unknown) => toastError(t('停止失败，请重试。'), error),
+    );
+  };
+  const hasHelpersBar = helpers.length > 0 || nativeSubagents.length > 0;
   const composerFacts: ComposerFacts = {
     model,
     context,
@@ -440,8 +472,16 @@ export function WorkerConversationView({
         placeholder={placeholder}
         steeringPlaceholder={placeholder}
         notice={
-          notices.length > 0 || changes != null ? (
+          notices.length > 0 || changes != null || hasHelpersBar ? (
             <div data-testid="oar-worker-notices" className={COMPOSER_NOTICE_WRAP_CLS}>
+              {hasHelpersBar && (
+                <WorkerHelpersBar
+                  helpers={helpers}
+                  nativeSubagents={nativeSubagents}
+                  onOpenHelper={onOpenHelper}
+                  onStopHelper={handleStopHelper}
+                />
+              )}
               {notices}
               {changes}
             </div>

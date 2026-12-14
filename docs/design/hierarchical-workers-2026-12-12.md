@@ -1,6 +1,6 @@
 # 分层 Worker：Coordinator 只路由，Worker 负责实现，助手由 Worker 调用（2026-12-12）
 
-> **Status**：approved by owner 12-12（第 10 节全部决定同意，并附 5 项改动，已并入正文）。实现排在主路径（board 行 s153）收口之后，是冻结后的第一个功能。本文是记录，不是当前行为；当前行为以 `docs/oar-vnext.md` 与代码为准。
+> **Status**：已落地（approved by owner 12-12，P0–P6 全部完成：探测矩阵、服务端 admission/排队/报告幂等/级联停止、Runner crew 与 HostTools、profile 选择、`helperPolicy` 与提示词、Web UI 助手与内置子智能体展示、文档收口）。当前行为以 `docs/oar-vnext.md` 与代码为准。
 > **Scope**：Coordinator → Worker → 助手 三层的概念、数据、流程、失败行为、界面、分期。不含实现。
 > **Evidence labels**：每条事实标 **实测**（读过代码或源码）或 **推断**（由实测事实推出，未亲手验证）。
 > **Reference**：Paseo（`getpaseo/paseo` @ `49c2dcf`），owner 12-12 指示「直接跟 Paseo，不跟 OpenBot」。

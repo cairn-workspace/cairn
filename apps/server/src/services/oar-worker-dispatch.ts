@@ -5,6 +5,7 @@ import {
   assertNoServerFilesystemPathInRemoteDispatch,
   capabilityMissingLabels,
   type HarnessRuntime,
+  type HelperPolicy,
   harnessRuntimeSchema,
   type MachineOarWorkerEvent,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
@@ -1003,6 +1004,7 @@ export function buildOarWorkerEventPlan(
     model?: string | undefined;
     accountId?: string | undefined;
     ship?: OarWorkerShipSpec | undefined;
+    helperPolicy?: HelperPolicy | undefined;
   },
 ): { event: MachineOarWorkerEvent; recordMetadata: () => void } {
   const row = deps.db
@@ -1032,6 +1034,7 @@ export function buildOarWorkerEventPlan(
     teamId: row.teamId,
     agentId: null,
     projectId,
+    ...(input.helperPolicy !== undefined ? { helperPolicy: input.helperPolicy } : {}),
   });
   const baseAppendPrompt = promptContext.appendSystemPrompt;
   const appendSystemPrompt = UI_PROTOTYPE_PROMPT_RE.test(input.prompt)
@@ -1099,6 +1102,7 @@ export function buildOarWorkerEvent(
     model?: string | undefined;
     accountId?: string | undefined;
     ship?: OarWorkerShipSpec | undefined;
+    helperPolicy?: HelperPolicy | undefined;
   },
 ): MachineOarWorkerEvent {
   const plan = buildOarWorkerEventPlan(deps, input);
@@ -1306,6 +1310,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         ...(workspaceOverride !== undefined ? { workspaceOverride } : {}),
         model: route.model,
         accountId: effectiveAccountId,
+        ...(body.helperPolicy !== undefined ? { helperPolicy: body.helperPolicy } : {}),
       });
       if (rateLimited !== undefined) {
         if (deps.applyQuotaWait !== undefined) {

@@ -1,4 +1,4 @@
-import { IN_PROGRESS_PHASES } from '@cairn/shared';
+import { IN_PROGRESS_PHASES, type OarSession } from '@cairn/shared';
 import { cn } from 'cn';
 import { ChevronRight, CircleCheck, X } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
@@ -17,6 +17,9 @@ import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
 import { useI18n } from '../i18n/provider.js';
 import { useKeyCommand } from '../keymap/keymap.js';
+import { groupHelpersByParent } from '../oar/helper-sessions.js';
+import { HelperSubRows } from '../oar/helper-sub-rows.js';
+import { oarSessionIdOfTodo } from '../oar/session-link.js';
 import { DRAWER_ROW, DRAWER_SECTION_LABEL, ROW_STACK } from './drawer-rows.js';
 import { compactAge, relativeTime, shortDate } from './rel-time.js';
 import { StopAndDoneConfirm } from './stop-and-done-confirm.js';
@@ -288,6 +291,8 @@ function PanelTaskRow({
   onToggle,
   now,
   onOpenThread,
+  helpers = [],
+  onOpenHelper,
 }: {
   selected: boolean;
   open: boolean;
@@ -299,14 +304,37 @@ function PanelTaskRow({
   moved: boolean;
   now: number;
   onOpenThread: (id: string) => void;
+  helpers?: readonly OarSession[];
+  onOpenHelper?: ((helper: OarSession, parentTodo: TaskEntry['todo']) => void) | undefined;
 }) {
   const { t } = useI18n();
   const { markDone, dialogs } = useMarkDone(entry.todo);
   const copy: TaskRowCopy = taskRowCopy(entry, undefined, lookup);
   const relationLinks = taskRelationLinks(entry.todo, entries);
-  const below =
+  const relationNode =
     relationLinks.length === 0 ? null : (
       <TaskRelationLine links={relationLinks} onOpenThread={onOpenThread} />
+    );
+  const helperNode =
+    helpers.length === 0 ? null : (
+      <HelperSubRows
+        helpers={helpers}
+        now={now}
+        onOpenHelper={(helper) => {
+          if (onOpenHelper !== undefined) {
+            onOpenHelper(helper, entry.todo);
+          } else {
+            onOpenThread(entry.todo.id);
+          }
+        }}
+      />
+    );
+  const below =
+    relationNode === null && helperNode === null ? null : (
+      <>
+        {relationNode}
+        {helperNode}
+      </>
     );
   const showWhat =
     entry.todo.waitingOn != null ||
@@ -365,6 +393,8 @@ export interface TasksPanelProps {
   onOpenThread: (id: string) => void;
   onOpenQuestion: (question: QuestionTarget) => void;
   query?: QueryLike;
+  helperSessions?: readonly OarSession[] | undefined;
+  onOpenHelper?: ((helper: OarSession, parentTodo: TaskEntry['todo']) => void) | undefined;
 }
 
 /**
@@ -380,6 +410,8 @@ export function TasksPanel({
   onOpenThread,
   onOpenQuestion,
   query,
+  helperSessions = [],
+  onOpenHelper,
 }: TasksPanelProps) {
   const { t } = useI18n();
   const groups = bySection(entries);
@@ -425,22 +457,29 @@ export function TasksPanel({
   const moved = useMoved(entries, query === undefined || !query.isPending);
   const received = (section: TaskSection) =>
     groups[section].some((entry) => moved.has(entry.todo.id));
-  const row = (entry: TaskEntry) => (
-    <div key={entry.todo.id} data-flip-id={entry.todo.id}>
-      <PanelTaskRow
-        entry={entry}
-        entries={entries}
-        lookup={(id) => listed.get(id)}
-        place={rowPlace(entry)}
-        moved={moved.has(entry.todo.id)}
-        selected={picked.has(entry.todo.id)}
-        open={entry.todo.id === openThreadId}
-        onToggle={() => togglePicked(entry.todo.id)}
-        now={now}
-        onOpenThread={onOpenThread}
-      />
-    </div>
-  );
+  const helpersByParent = groupHelpersByParent(helperSessions);
+  const row = (entry: TaskEntry) => {
+    const parentSessionId = oarSessionIdOfTodo(entry.todo);
+    const rowHelpers = parentSessionId === null ? [] : (helpersByParent.get(parentSessionId) ?? []);
+    return (
+      <div key={entry.todo.id} data-flip-id={entry.todo.id}>
+        <PanelTaskRow
+          entry={entry}
+          entries={entries}
+          lookup={(id) => listed.get(id)}
+          place={rowPlace(entry)}
+          moved={moved.has(entry.todo.id)}
+          selected={picked.has(entry.todo.id)}
+          open={entry.todo.id === openThreadId}
+          onToggle={() => togglePicked(entry.todo.id)}
+          now={now}
+          onOpenThread={onOpenThread}
+          helpers={rowHelpers}
+          onOpenHelper={onOpenHelper}
+        />
+      </div>
+    );
+  };
   const questionCopy = questionRowCopy();
   const questionRows = questions.map((question) => (
     <TaskRow
