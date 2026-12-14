@@ -106,3 +106,56 @@ describe('workspace source for a github-shape project', () => {
     expect(logger.lines.some((l) => l.includes('Cloning'))).toBe(true);
   }, 30_000);
 });
+
+describe('local-repo workspace origin rewriting (s206)', () => {
+  test('rewrites origin to upstream remote on clone, preserves on reuse, and keeps localPath when standalone', async () => {
+    const localWithUpstream = join(testTempDir('cairn-s206-local-'), 'repo');
+    await runGit(['clone', truthDir, localWithUpstream]);
+
+    const first = await ws.prepare({
+      projectId: 'proj-s206-upstream',
+      conversationId: CONV,
+      cloneUrl: localWithUpstream,
+      repoKind: 'local',
+      workspacesRoot: root,
+      credentials: null,
+    });
+    expect(await gitPrim.originConfigUrl(first.cwd)).toBe(truthDir);
+    expect(await gitPrim.originConfigUrl(first.baseRepoDir)).toBe(truthDir);
+
+    writeFileSync(join(first.cwd, 's206.txt'), 'upstream push\n');
+    await runGit(['add', 's206.txt'], { cwd: first.cwd });
+    await runGit(['commit', '-m', 's206 push'], { cwd: first.cwd, env: commitEnv(IDENTITY) });
+    await runGit(['push', 'origin', 'HEAD:refs/heads/s206-check'], { cwd: first.cwd });
+    const pushedSha = (
+      await runGit(['rev-parse', 'refs/heads/s206-check'], { cwd: truthDir })
+    ).stdout.trim();
+    expect(pushedSha).toBe(await gitPrim.head(first.cwd));
+
+    const second = await ws.prepare({
+      projectId: 'proj-s206-upstream',
+      conversationId: '01a0b870-1111-7222-8888-75c5cfd6598f',
+      cloneUrl: localWithUpstream,
+      repoKind: 'local',
+      workspacesRoot: root,
+      credentials: null,
+    });
+    expect(await gitPrim.originConfigUrl(second.cwd)).toBe(truthDir);
+
+    const standalone = join(testTempDir('cairn-s206-standalone-'), 'repo');
+    await runGit(['init', '-b', 'main', standalone]);
+    writeFileSync(join(standalone, 'README.md'), '# standalone\n');
+    await runGit(['add', '-A'], { cwd: standalone });
+    await runGit(['commit', '-m', 'init'], { cwd: standalone, env: commitEnv(IDENTITY) });
+
+    const standaloneWs = await ws.prepare({
+      projectId: 'proj-s206-standalone',
+      conversationId: '01a0b871-2222-7333-9999-75c5cfd6598f',
+      cloneUrl: standalone,
+      repoKind: 'local',
+      workspacesRoot: root,
+      credentials: null,
+    });
+    expect(await gitPrim.originConfigUrl(standaloneWs.cwd)).toBe(standalone);
+  }, 30_000);
+});

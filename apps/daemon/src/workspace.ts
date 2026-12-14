@@ -195,9 +195,11 @@ export class WorkspaceManager implements WorktreeOps {
     }
 
     return this.withProjectLock(input.projectId, async () => {
+      let targetOrigin = cloneUrl;
       if (input.repoKind === 'local') {
         const localOrigin = await gitPrim.originConfigUrl(cloneUrl).catch(() => null);
-        if (localOrigin !== null) {
+        if (localOrigin !== null && localOrigin.trim() !== '') {
+          targetOrigin = localOrigin.trim();
           await gitPrim.fetch(cloneUrl, input.credentials ?? null).catch(() => undefined);
           const syncBranch =
             input.baseBranch ?? (await gitPrim.remoteDefaultBranch(cloneUrl).catch(() => null));
@@ -283,12 +285,18 @@ export class WorkspaceManager implements WorktreeOps {
           },
           () => rmSync(baseRepoDir, { recursive: true, force: true }),
         );
-        await runNet('fetch', (cred) => gitPrim.fetch(baseRepoDir, cred));
+        if (targetOrigin !== cloneUrl) {
+          await gitPrim.setRemoteUrl(baseRepoDir, targetOrigin);
+          await runNet('fetch', (cred) => gitPrim.fetch(baseRepoDir, cred));
+          await runNet('set-head', (cred) => gitPrim.remoteSetHeadAuto(baseRepoDir, cred));
+        } else {
+          await runNet('fetch', (cred) => gitPrim.fetch(baseRepoDir, cred));
+        }
       } else {
         const origin = await gitPrim.originConfigUrl(baseRepoDir);
-        const retargeted = origin !== null && origin !== cloneUrl;
+        const retargeted = origin !== null && origin !== targetOrigin;
         if (retargeted) {
-          await gitPrim.setRemoteUrl(baseRepoDir, cloneUrl);
+          await gitPrim.setRemoteUrl(baseRepoDir, targetOrigin);
           this.logger.workspace('Repo origin re-pointed to the project clone URL');
         }
         await runNet('fetch', (cred) => gitPrim.fetch(baseRepoDir, cred));
