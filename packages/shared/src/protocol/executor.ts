@@ -23,7 +23,6 @@ export const PROVIDER_COMMAND_NOTICE = 'Providers are managed on the website';
 
 export const CLI_START_OPTIONS = [
   '--foreground|-f',
-  '--api-key <k>',
   '--team <id>',
   '--name',
   '--server',

@@ -44,7 +44,7 @@ This is the default path, and what the `Add Runner` dialog in the web app shows.
 For a cloud server with no browser at hand, expand `Running on a cloud server? Register with an API key instead` in the same dialog, create a key under `API keys` (the plaintext shows once), then run:
 
 ```sh
-cairn start --api-key <cairn_...> --team <teamId>
+CAIRN_API_KEY=<cairn_...> cairn start --team <teamId>
 ```
 
 The dialog fills in your team id.

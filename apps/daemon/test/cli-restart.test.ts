@@ -161,12 +161,12 @@ describe('cairn start / restart / status enrollment output', () => {
 
     const apiKeyHome = makeTestTempDir('cli-start-apikey-');
     vi.stubEnv(ENV_VARS.home, apiKeyHome);
+    vi.stubEnv(ENV_VARS.apiKey, 'cairn_test');
     out.length = 0;
     try {
-      await buildProgram().parseAsync(
-        ['start', '--api-key', 'cairn_test', '--team', 'HWdknEQMzSkT3YMK3JmZC'],
-        { from: 'user' },
-      );
+      await buildProgram().parseAsync(['start', '--team', 'HWdknEQMzSkT3YMK3JmZC'], {
+        from: 'user',
+      });
       expect(out.join('')).not.toContain('cairn logs');
       expect(supervisor.startRunner).toHaveBeenLastCalledWith({
         home: apiKeyHome,

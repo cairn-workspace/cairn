@@ -59,6 +59,24 @@ export type RunnerStart =
   | { kind: 'failed'; noun: string; logsHint: string; unit: string; detail: string }
   | { kind: 'detached'; pid: number; serviceFailure: string | null };
 
+const ARGV_TOKEN_PATTERN = /^cairn_[A-Za-z0-9_-]{8,}$/;
+
+export function assertNoTokenInArgv(argv: readonly string[]): void {
+  for (const arg of argv) {
+    if (
+      arg === '--api-key' ||
+      arg.startsWith('--api-key=') ||
+      arg === '--token' ||
+      arg.startsWith('--token=') ||
+      ARGV_TOKEN_PATTERN.test(arg)
+    ) {
+      throw new Error(
+        'Refusing token or --api-key in CLI argv; set CAIRN_API_KEY in the environment or state file instead.',
+      );
+    }
+  }
+}
+
 export function serviceManagerFor(platform: NodeJS.Platform): ServiceManager | null {
   if (platform === 'linux') return systemdManager;
   if (platform === 'darwin') return launchdManager;
@@ -73,6 +91,7 @@ export async function startRunner(
     host?: ServiceHost;
   },
 ): Promise<RunnerStart> {
+  assertNoTokenInArgv(opts.runnerArgv);
   const paths = statePaths(opts.home);
   const host = opts.host ?? realServiceHost();
   ensurePrivateDir(paths.home);
@@ -147,6 +166,7 @@ export function isAlive(pid: number): boolean {
 }
 
 export async function runSupervisor(opts: SupervisorOpts): Promise<void> {
+  assertNoTokenInArgv(opts.runnerArgv);
   const paths = statePaths(opts.home);
   const logger = createDaemonLogger({ logFile: paths.daemonLog });
   const cliPath = opts.cliPath ?? process.argv[1] ?? '';

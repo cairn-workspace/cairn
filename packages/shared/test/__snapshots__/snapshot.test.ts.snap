@@ -13093,7 +13093,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > executor minimum-
   ],
   "CLI_START_OPTIONS": [
     "--foreground|-f",
-    "--api-key <k>",
     "--team <id>",
     "--name",
     "--server",

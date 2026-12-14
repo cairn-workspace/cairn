@@ -15,7 +15,7 @@ head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How do you connect a Mac desktop app with extra Linux or VPS Runners in Cairn?","acceptedAnswer":{"@type":"Answer","text":"Keep one Cairn server on your primary machine or an always-on host, then install the Runner from the latest GitHub release on each additional Linux or macOS machine and run cairn start --server <url> (or --api-key and --team for headless VPS boxes)."}}]}'
+    content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How do you connect a Mac desktop app with extra Linux or VPS Runners in Cairn?","acceptedAnswer":{"@type":"Answer","text":"Keep one Cairn server on your primary machine or an always-on host, then install the Runner from the latest GitHub release on each additional Linux or macOS machine and run cairn start --server <url> (or set CAIRN_API_KEY and pass --team for headless VPS boxes)."}}]}'
 ---
 
 One Cairn server can coordinate multiple physical and virtual execution machines at once. While most solo developers start with the Mac desktop app—which automatically enrolls its own local Runner—you can attach extra Linux workstations, home servers, or cloud VPS boxes using the Runner release archive, or graduate to the advanced headless Linux server (from source or Docker) when you want a server that never sleeps.
@@ -39,7 +39,7 @@ cairn start --server https://<your-server-url>
 If the remote machine has no browser, generate an API key in **Settings -> API keys** and run:
 
 ```sh
-cairn start --api-key <cairn_...> --team <teamId> --server https://<your-server-url>
+CAIRN_API_KEY=<cairn_...> cairn start --team <teamId> --server https://<your-server-url>
 ```
 
 ## Important project-form boundary

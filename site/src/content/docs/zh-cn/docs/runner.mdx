@@ -44,7 +44,7 @@ Runner 就是装在要让 agent 干活的机器上的 `cairn` 守护进程。它
 在手边没有浏览器的云服务器上，展开同一个对话框里的 `在云服务器上运行？改用 API key 注册`，到 `API 密钥` 里创建一个 key（明文只显示一次），然后执行：
 
 ```sh
-cairn start --api-key <cairn_...> --team <teamId>
+CAIRN_API_KEY=<cairn_...> cairn start --team <teamId>
 ```
 
 对话框会帮你填好团队 ID。

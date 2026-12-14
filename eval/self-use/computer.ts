@@ -578,6 +578,7 @@ if [ -d "$REAL_HOME/.cairn/tools" ]; then
   ln -s "$REAL_HOME/.cairn/tools" "$D/cairn-home/tools"
 fi
 cd "$D/cwd"
+export CAIRN_API_KEY='${key.plaintext}'
 env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY \
   HOME="$D/owner-home" \
   CAIRN_HOME="$D/cairn-home" \
@@ -587,7 +588,6 @@ env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY \
   nohup node "$REAL_HOME/.cairn-runner/dist/cli.mjs" start --foreground \
     --server "http://127.0.0.1:${runnerHttp.port}" \
     --team "${stack.teamId}" \
-    --api-key "${key.plaintext}" \
     --name "${REMOTE_MINI_NAME}" > "$D/daemon.log" 2>&1 < /dev/null &
 echo $! > "$D/daemon.pid"
 echo REMOTE_MINI_STARTED`,

@@ -91,6 +91,7 @@ import {
   statePaths,
 } from './state.js';
 import {
+  assertNoTokenInArgv,
   DAEMON_LOG_REDIRECTED_ENV,
   isAlive,
   type RunnerStart,
@@ -111,7 +112,6 @@ import {
 
 interface StartOptions {
   foreground?: boolean;
-  apiKey?: string;
   team?: string;
   name?: string;
   server?: string;
@@ -123,7 +123,6 @@ interface StartOptions {
 function configInput(opts: StartOptions): DaemonConfigInput {
   return {
     ...(opts.foreground !== undefined ? { foreground: opts.foreground } : {}),
-    ...(opts.apiKey !== undefined ? { apiKey: opts.apiKey } : {}),
     ...(opts.team !== undefined ? { teamId: opts.team } : {}),
     ...(opts.name !== undefined ? { name: opts.name } : {}),
     ...(opts.server !== undefined ? { serverUrl: opts.server } : {}),
@@ -931,7 +930,6 @@ export function buildProgram(): Command {
       'Start the daemon as a service that comes back after a reboot (systemd user unit on Linux, launchd agent on macOS)',
     )
     .option('-f, --foreground', 'run attached (for pm2/systemd/containers)')
-    .option('--api-key <k>', 'API key for non-interactive enroll (overrides existing enroll)')
     .option('--team <id>', 'team id for non-interactive enroll')
     .option('--name <name>', 'machine name (default hostname)')
     .option('--server <url>', 'server URL')
@@ -959,13 +957,13 @@ export function buildProgram(): Command {
         throw err;
       }
       const paths = statePaths(config.home, config.workspacesDir);
-      const skipEnrollWait = opts.apiKey !== undefined || loadMachineJson(paths) !== null;
+      const skipEnrollWait = config.apiKey !== undefined || loadMachineJson(paths) !== null;
       const started = await startRunner({
         home: config.home,
         runnerArgv: passthroughArgv(opts),
         restart: false,
         rewrite: passthroughArgv(opts).length > 2,
-        ...(opts.apiKey !== undefined ? { apiKey: opts.apiKey } : {}),
+        ...(config.apiKey !== undefined ? { apiKey: config.apiKey } : {}),
       });
       reportStarted(started);
       if (started.kind !== 'failed' && !skipEnrollWait) {
@@ -985,6 +983,7 @@ export function buildProgram(): Command {
       const argv = process.argv.slice(2);
       const idx = argv.indexOf('supervise');
       const runnerArgv = idx >= 0 ? argv.slice(idx + 1) : argv;
+      assertNoTokenInArgv(runnerArgv);
       await runSupervisor({ home, runnerArgv });
     });
 
@@ -1020,7 +1019,7 @@ export function buildProgram(): Command {
       const config = loadDaemonConfig(configInput(cmd.opts<StartOptions>()));
       const startOpts = cmd.opts<StartOptions>();
       const paths = statePaths(config.home, config.workspacesDir);
-      const skipEnrollWait = startOpts.apiKey !== undefined || loadMachineJson(paths) !== null;
+      const skipEnrollWait = config.apiKey !== undefined || loadMachineJson(paths) !== null;
       const started = await startRunner({
         home: config.home,
         runnerArgv: passthroughArgv(startOpts),
@@ -1220,7 +1219,10 @@ function shouldLaunchSelfUpdateBootstrap(argv: readonly string[]): boolean {
   return userArgs.includes('-f') || userArgs.includes('--foreground');
 }
 
+export { assertNoTokenInArgv };
+
 export async function main(argv: string[] = process.argv): Promise<void> {
+  assertNoTokenInArgv(argv.slice(2));
   if (shouldLaunchSelfUpdateBootstrap(argv) && process.argv[1]) {
     await ensureDaemonShellEnv();
     const config = loadDaemonConfig({});
