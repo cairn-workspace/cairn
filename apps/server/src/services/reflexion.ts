@@ -1,0 +1,372 @@
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { SKILL_DIR_NAME_RE, SKILL_ENTRY_FILE } from '@cairn/shared';
+import {
+  buildSkillEntry,
+  parseSkillFrontmatter,
+  splitSkillEntry,
+} from '@cairn/shared/skill-frontmatter';
+import { inArray } from 'drizzle-orm';
+import type { Db } from '../db/client.js';
+import { skillState } from '../db/schema.js';
+import { assertCairnWritable, scanLocalSkills } from './skills.js';
+
+export const REFLEXION_ORIGIN_MARKER = '- Origin: reflexion';
+export const DEFAULT_REFLEXION_STALE_MS = 30 * 24 * 60 * 60 * 1000;
+
+export interface ReflexionDistillInput {
+  taskId: string;
+  failureTrace?: string | null;
+  ownerCorrection?: string | null;
+  title?: string;
+  domain?: string;
+}
+
+export interface ReflexionCandidate {
+  id: string;
+  name: string;
+  description: string;
+  taskId: string;
+  failureTrace: string;
+  ownerCorrection: string;
+  content: string;
+}
+
+export interface ReflexionReplayResult {
+  beforePassRate: number;
+  afterPassRate: number;
+  preventedRecurrence: boolean;
+}
+
+export type ReflexionReplayEvaluator =
+  | ReflexionReplayResult
+  | ((candidate: ReflexionCandidate) => ReflexionReplayResult | Promise<ReflexionReplayResult>);
+
+export interface ReflexionGateOutcome {
+  promoted: boolean;
+  skillId: string;
+  reason: 'promoted' | 'invalid-candidate' | 'regressed' | 'no-lift' | 'recurrence-not-prevented';
+  beforePassRate: number;
+  afterPassRate: number;
+  lift: number;
+  preventedRecurrence: boolean;
+}
+
+export interface PruneReflexionOptions {
+  staleAfterMs?: number;
+  evalResults?: ReadonlyMap<string, ReflexionReplayResult> | Record<string, ReflexionReplayResult>;
+}
+
+export interface PruneReflexionOutcome {
+  archivedIds: string[];
+  preservedLockedIds: string[];
+  reasons: Record<string, 'stale-unused' | 'regressed'>;
+}
+
+function isAsciiAlnum(code: number): boolean {
+  return (code >= 48 && code <= 57) || (code >= 97 && code <= 122);
+}
+
+function slugifyToken(raw: string): string {
+  const lower = raw.toLowerCase();
+  let out = '';
+  let prevDash = true;
+  for (let i = 0; i < lower.length && out.length < 44; i += 1) {
+    const code = lower.charCodeAt(i);
+    if (isAsciiAlnum(code)) {
+      out += lower[i];
+      prevDash = false;
+    } else if (!prevDash) {
+      out += '-';
+      prevDash = true;
+    }
+  }
+  while (out.endsWith('-')) {
+    out = out.slice(0, -1);
+  }
+  return out;
+}
+
+function summarizeLine(text: string, maxLen = 140): string {
+  const oneLine = text.replace(/\s+/g, ' ').trim();
+  return oneLine.length <= maxLen ? oneLine : `${oneLine.slice(0, maxLen - 1)}…`;
+}
+
+export function isReflexionSkillContent(content: string): boolean {
+  return content.includes(REFLEXION_ORIGIN_MARKER);
+}
+
+export function isReflexionSkillDir(skillDir: string): boolean {
+  try {
+    const content = readFileSync(join(skillDir, SKILL_ENTRY_FILE), 'utf8');
+    return isReflexionSkillContent(content);
+  } catch {
+    return false;
+  }
+}
+
+export function distillReflexionCandidate(input: ReflexionDistillInput): ReflexionCandidate | null {
+  const failureTrace = (input.failureTrace ?? '').trim();
+  const ownerCorrection = (input.ownerCorrection ?? '').trim();
+  if (failureTrace === '' && ownerCorrection === '') return null;
+
+  const taskId = (input.taskId ?? '').trim() || 'task';
+  const slug =
+    slugifyToken(input.title ?? '') ||
+    slugifyToken(taskId) ||
+    slugifyToken(ownerCorrection || failureTrace) ||
+    'lesson';
+  const id = `reflexion-${slug}`.slice(0, 52).replace(/-+$/g, '');
+
+  const primaryRule =
+    ownerCorrection !== ''
+      ? ownerCorrection
+      : `Avoid repeating the observed failure: ${summarizeLine(failureTrace, 180)}`;
+  const description = summarizeLine(
+    ownerCorrection !== ''
+      ? `Learned guardrail: ${ownerCorrection}`
+      : `Learned guardrail from failure: ${failureTrace}`,
+    160,
+  );
+
+  const sections: string[] = ['## Guardrail', primaryRule];
+  if (failureTrace !== '') {
+    sections.push('', '## Observed Failure Trace', '```text', failureTrace, '```');
+  }
+  if (ownerCorrection !== '') {
+    sections.push('', '## Owner Correction', ownerCorrection);
+  }
+  const provenanceLines = [REFLEXION_ORIGIN_MARKER, `- Source Task: ${taskId}`];
+  if (input.domain?.trim()) {
+    provenanceLines.push(`- Domain: ${input.domain.trim()}`);
+  }
+  sections.push('', '## Reflexion Provenance', ...provenanceLines);
+
+  const content = buildSkillEntry(id, description, sections.join('\n'));
+  return {
+    id,
+    name: id,
+    description,
+    taskId,
+    failureTrace,
+    ownerCorrection,
+    content,
+  };
+}
+
+function normalizeCandidateContent(
+  candidate: Pick<ReflexionCandidate, 'id' | 'content' | 'description'>,
+  replay: ReflexionReplayResult,
+): string {
+  const parsed = splitSkillEntry(candidate.content);
+  const fm = parseSkillFrontmatter(candidate.content);
+  const description =
+    fm.description ?? candidate.description?.trim() ?? `Learned reflexion skill ${candidate.id}`;
+  let body = parsed.body.trim();
+  if (!isReflexionSkillContent(body)) {
+    body = `${body}\n\n## Reflexion Provenance\n${REFLEXION_ORIGIN_MARKER}`;
+  }
+  const evalSummary = `- Replay Eval: ${Math.round(replay.beforePassRate * 100)}% -> ${Math.round(replay.afterPassRate * 100)}% (preventedRecurrence=${String(replay.preventedRecurrence)})`;
+  if (!body.includes('- Replay Eval:')) {
+    body = `${body}\n${evalSummary}`;
+  }
+  return buildSkillEntry(candidate.id, description, body);
+}
+
+export async function gateAndPromoteReflexion(
+  db: Db,
+  skillsDir: string,
+  candidate: Pick<ReflexionCandidate, 'id' | 'content'> & Partial<ReflexionCandidate>,
+  replayEvaluator: ReflexionReplayEvaluator,
+  now: number = Date.now(),
+): Promise<ReflexionGateOutcome> {
+  const skillId = (candidate?.id ?? '').trim();
+  const rawContent = (candidate?.content ?? '').trim();
+  if (!skillId || !SKILL_DIR_NAME_RE.test(skillId) || rawContent === '') {
+    return {
+      promoted: false,
+      skillId,
+      reason: 'invalid-candidate',
+      beforePassRate: 0,
+      afterPassRate: 0,
+      lift: 0,
+      preventedRecurrence: false,
+    };
+  }
+
+  const fullCandidate: ReflexionCandidate = {
+    id: skillId,
+    name: candidate.name ?? skillId,
+    description: candidate.description ?? `Learned reflexion skill ${skillId}`,
+    taskId: candidate.taskId ?? 'unknown',
+    failureTrace: candidate.failureTrace ?? '',
+    ownerCorrection: candidate.ownerCorrection ?? '',
+    content: rawContent,
+  };
+
+  const replay =
+    typeof replayEvaluator === 'function' ? await replayEvaluator(fullCandidate) : replayEvaluator;
+  const beforePassRate = Number(replay.beforePassRate);
+  const afterPassRate = Number(replay.afterPassRate);
+  const preventedRecurrence = replay.preventedRecurrence === true;
+  const lift =
+    Number.isFinite(beforePassRate) && Number.isFinite(afterPassRate)
+      ? afterPassRate - beforePassRate
+      : 0;
+
+  if (!Number.isFinite(beforePassRate) || !Number.isFinite(afterPassRate) || lift < 0) {
+    return {
+      promoted: false,
+      skillId,
+      reason: 'regressed',
+      beforePassRate,
+      afterPassRate,
+      lift,
+      preventedRecurrence,
+    };
+  }
+  if (lift <= 0) {
+    return {
+      promoted: false,
+      skillId,
+      reason: 'no-lift',
+      beforePassRate,
+      afterPassRate,
+      lift,
+      preventedRecurrence,
+    };
+  }
+  if (!preventedRecurrence) {
+    return {
+      promoted: false,
+      skillId,
+      reason: 'recurrence-not-prevented',
+      beforePassRate,
+      afterPassRate,
+      lift,
+      preventedRecurrence,
+    };
+  }
+
+  const targetDir = join(skillsDir, skillId);
+  assertCairnWritable(targetDir);
+  mkdirSync(targetDir, { recursive: true });
+  const entryContent = normalizeCandidateContent(fullCandidate, {
+    beforePassRate,
+    afterPassRate,
+    preventedRecurrence,
+  });
+  writeFileSync(join(targetDir, SKILL_ENTRY_FILE), entryContent, 'utf8');
+
+  db.insert(skillState)
+    .values({
+      skillId,
+      useCount: 0,
+      lastUsedAt: null,
+      locked: false,
+      trackedSince: now,
+      archivedAt: null,
+      archivedDir: null,
+    })
+    .onConflictDoUpdate({
+      target: skillState.skillId,
+      set: {
+        trackedSince: now,
+        archivedAt: null,
+        archivedDir: null,
+      },
+    })
+    .run();
+
+  return {
+    promoted: true,
+    skillId,
+    reason: 'promoted',
+    beforePassRate,
+    afterPassRate,
+    lift,
+    preventedRecurrence: true,
+  };
+}
+
+function lookupEvalResult(
+  evalResults: PruneReflexionOptions['evalResults'],
+  skillId: string,
+): ReflexionReplayResult | undefined {
+  if (!evalResults) return undefined;
+  if (evalResults instanceof Map) return evalResults.get(skillId);
+  return (evalResults as Record<string, ReflexionReplayResult>)[skillId];
+}
+
+export type ReflexionArchiveFn = (
+  db: Db,
+  skillsDir: string,
+  skill: { id: string; dir: string; dirName: string },
+  now: number,
+) => void;
+
+export function pruneReflexionSkillsWithArchiver(
+  db: Db,
+  skillsDir: string,
+  archiveFn: ReflexionArchiveFn,
+  now: number = Date.now(),
+  opts: PruneReflexionOptions = {},
+): PruneReflexionOutcome {
+  const staleAfterMs = opts.staleAfterMs ?? DEFAULT_REFLEXION_STALE_MS;
+  const localSkills = scanLocalSkills(skillsDir);
+  const reflexionSkills = localSkills.filter((skill) => isReflexionSkillDir(skill.dir));
+
+  if (reflexionSkills.length === 0) {
+    return { archivedIds: [], preservedLockedIds: [], reasons: {} };
+  }
+
+  const rows = new Map(
+    db
+      .select()
+      .from(skillState)
+      .where(
+        inArray(
+          skillState.skillId,
+          reflexionSkills.map((skill) => skill.id),
+        ),
+      )
+      .all()
+      .map((row) => [row.skillId, row]),
+  );
+
+  const archivedIds: string[] = [];
+  const preservedLockedIds: string[] = [];
+  const reasons: Record<string, 'stale-unused' | 'regressed'> = {};
+
+  for (const skill of reflexionSkills) {
+    const row = rows.get(skill.id);
+    if (row?.locked === true) {
+      preservedLockedIds.push(skill.id);
+      continue;
+    }
+
+    const evalResult = lookupEvalResult(opts.evalResults, skill.id);
+    if (
+      evalResult !== undefined &&
+      (evalResult.afterPassRate < evalResult.beforePassRate || !evalResult.preventedRecurrence)
+    ) {
+      archiveFn(db, skillsDir, skill, now);
+      archivedIds.push(skill.id);
+      reasons[skill.id] = 'regressed';
+      continue;
+    }
+
+    let fallbackMtime = now;
+    try {
+      fallbackMtime = statSync(join(skill.dir, SKILL_ENTRY_FILE)).mtimeMs;
+    } catch {}
+    const lastActivity = row?.lastUsedAt ?? row?.trackedSince ?? fallbackMtime;
+    if (now - lastActivity >= staleAfterMs) {
+      archiveFn(db, skillsDir, skill, now);
+      archivedIds.push(skill.id);
+      reasons[skill.id] = 'stale-unused';
+    }
+  }
+
+  return { archivedIds, preservedLockedIds, reasons };
+}

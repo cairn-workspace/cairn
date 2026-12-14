@@ -6,7 +6,10 @@ import { HttpError } from '../src/lib/errors.js';
 import * as skillLifecycle from '../src/services/skill-lifecycle.js';
 import {
   archiveSkill,
+  distillReflexionCandidate,
+  gateAndPromoteReflexion,
   listArchivedSkills,
+  pruneReflexionSkills,
   recordSkillUses,
   restoreArchivedSkill,
   setSkillLocked,
@@ -183,5 +186,134 @@ describe('skill lifecycle', () => {
         .all()
         .find((r) => r.skillId === 'guarded')?.locked,
     ).toBe(true);
+  });
+
+  test('reflexion closed loop distills grounded failure, gates on replay lift, and prevents recurrence', async () => {
+    expect(
+      distillReflexionCandidate({
+        taskId: 'empty-task',
+        failureTrace: '   ',
+        ownerCorrection: '',
+      }),
+    ).toBeNull();
+
+    const candidate = distillReflexionCandidate({
+      taskId: 'build-tmp-write',
+      failureTrace: 'Error: EACCES permission denied writing /etc/hosts during build',
+      ownerCorrection: 'Always write temporary build outputs under $TMPDIR, never /etc.',
+    });
+    expect(candidate).not.toBeNull();
+    if (!candidate) throw new Error('expected candidate');
+
+    const runPlantedTask = (activeSkillContents: string[]): { ok: boolean } => {
+      const hasGuardrail = activeSkillContents.some((text) => text.includes('$TMPDIR'));
+      return { ok: hasGuardrail };
+    };
+
+    const beforeRun = runPlantedTask([]);
+    expect(beforeRun.ok).toBe(false);
+
+    const regressive = await gateAndPromoteReflexion(
+      H.s.db,
+      H.s.skillsDir,
+      { ...candidate, id: `${candidate.id}-bad` },
+      async () => ({ beforePassRate: 0.5, afterPassRate: 0.25, preventedRecurrence: false }),
+      T0,
+    );
+    expect(regressive.promoted).toBe(false);
+    expect(regressive.reason).toBe('regressed');
+    expect(ids()).not.toContain(`${candidate.id}-bad`);
+
+    const zeroLift = await gateAndPromoteReflexion(
+      H.s.db,
+      H.s.skillsDir,
+      { ...candidate, id: `${candidate.id}-flat` },
+      async () => ({ beforePassRate: 0.5, afterPassRate: 0.5, preventedRecurrence: true }),
+      T0,
+    );
+    expect(zeroLift.promoted).toBe(false);
+    expect(zeroLift.reason).toBe('no-lift');
+    expect(ids()).not.toContain(`${candidate.id}-flat`);
+
+    const promoted = await gateAndPromoteReflexion(
+      H.s.db,
+      H.s.skillsDir,
+      candidate,
+      async (cand) => {
+        const after = runPlantedTask([cand.content]);
+        return {
+          beforePassRate: beforeRun.ok ? 1 : 0,
+          afterPassRate: after.ok ? 1 : 0,
+          preventedRecurrence: !beforeRun.ok && after.ok,
+        };
+      },
+      T0,
+    );
+    expect(promoted.promoted).toBe(true);
+    expect(promoted.lift).toBe(1);
+    expect(ids()).toContain(candidate.id);
+    expect(life(candidate.id, T0)?.managed).toBe(true);
+
+    const activeContents = scanLocalSkills(H.s.skillsDir).map((s) =>
+      readFileSync(join(s.dir, 'SKILL.md'), 'utf8'),
+    );
+    expect(runPlantedTask(activeContents).ok).toBe(true);
+  });
+
+  test('pruneReflexionSkills auto-archives stale and regressed learned skills while preserving locked and user skills', async () => {
+    writeSkill('manual-user-skill');
+
+    const staleCand = distillReflexionCandidate({
+      taskId: 'stale-lesson',
+      failureTrace: 'Timeout connecting to legacy endpoint',
+      ownerCorrection: 'Use retry with exponential backoff.',
+    });
+    const lockedCand = distillReflexionCandidate({
+      taskId: 'locked-lesson',
+      failureTrace: 'Missing auth header on webhook',
+      ownerCorrection: 'Always attach X-Webhook-Token.',
+    });
+    const regressedCand = distillReflexionCandidate({
+      taskId: 'regressed-lesson',
+      failureTrace: 'Flaky cache invalidation',
+      ownerCorrection: 'Bypass cache on write.',
+    });
+    if (!staleCand || !lockedCand || !regressedCand) throw new Error('expected candidates');
+
+    for (const cand of [staleCand, lockedCand, regressedCand]) {
+      const res = await gateAndPromoteReflexion(
+        H.s.db,
+        H.s.skillsDir,
+        cand,
+        async () => ({ beforePassRate: 0, afterPassRate: 1, preventedRecurrence: true }),
+        T0,
+      );
+      expect(res.promoted).toBe(true);
+    }
+
+    setSkillLocked(H.s.db, H.s.skillsDir, lockedCand.id, true, T0);
+
+    const regressedPrune = pruneReflexionSkills(H.s.db, H.s.skillsDir, T0 + 2 * DAY, {
+      evalResults: {
+        [regressedCand.id]: {
+          beforePassRate: 0.9,
+          afterPassRate: 0.4,
+          preventedRecurrence: false,
+        },
+      },
+    });
+    expect(regressedPrune.archivedIds).toEqual([regressedCand.id]);
+    expect(regressedPrune.reasons[regressedCand.id]).toBe('regressed');
+
+    const stalePrune = pruneReflexionSkills(H.s.db, H.s.skillsDir, T0 + 35 * DAY);
+    expect(stalePrune.archivedIds).toEqual([staleCand.id]);
+    expect(stalePrune.reasons[staleCand.id]).toBe('stale-unused');
+    expect(stalePrune.preservedLockedIds).toContain(lockedCand.id);
+    expect(ids()).toContain('manual-user-skill');
+    expect(ids()).toContain(lockedCand.id);
+    expect(ids()).not.toContain(staleCand.id);
+    expect(listArchivedSkills(H.s.db, H.s.skillsDir).map((s) => s.id)).toEqual(
+      expect.arrayContaining([staleCand.id, regressedCand.id]),
+    );
   });
 });

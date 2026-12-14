@@ -3795,6 +3795,7 @@
           "apps/server/test/provider-order.test.ts",
           "apps/server/test/provider-state-machine.test.ts",
           "apps/server/test/providers-installed-accounts.test.ts",
+          "apps/server/test/reflexion.test.ts",
           "apps/server/test/remote-access.test.ts",
           "apps/server/test/remove-doubao-subscription.test.ts",
           "apps/server/test/retire-migrations.test.ts",

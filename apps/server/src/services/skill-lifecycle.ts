@@ -8,11 +8,43 @@ import { skillState } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { NotFoundError } from './builds.js';
 import {
+  DEFAULT_REFLEXION_STALE_MS,
+  distillReflexionCandidate,
+  gateAndPromoteReflexion,
+  isReflexionSkillDir,
+  type PruneReflexionOptions,
+  type PruneReflexionOutcome,
+  pruneReflexionSkillsWithArchiver,
+  REFLEXION_ORIGIN_MARKER,
+  type ReflexionCandidate,
+  type ReflexionDistillInput,
+  type ReflexionGateOutcome,
+  type ReflexionReplayEvaluator,
+  type ReflexionReplayResult,
+} from './reflexion.js';
+import {
   assertCairnWritable,
   resolveLocalSkill,
   SKILL_ARCHIVE_DIR,
   scanLocalSkills,
 } from './skills.js';
+
+export type {
+  PruneReflexionOptions,
+  PruneReflexionOutcome,
+  ReflexionCandidate,
+  ReflexionDistillInput,
+  ReflexionGateOutcome,
+  ReflexionReplayEvaluator,
+  ReflexionReplayResult,
+};
+export {
+  DEFAULT_REFLEXION_STALE_MS,
+  distillReflexionCandidate,
+  gateAndPromoteReflexion,
+  isReflexionSkillDir,
+  REFLEXION_ORIGIN_MARKER,
+};
 
 const ARCHIVE_SUFFIX_SEP = '@';
 
@@ -82,7 +114,7 @@ export function setSkillLocked(
 export function skillLifecycles(
   db: Db,
   skills: readonly { id: string; dir: string }[],
-  _now?: number,
+  now: number = Date.now(),
 ): Map<string, SkillLifecycle> {
   const state = stateRows(
     db,
@@ -91,15 +123,21 @@ export function skillLifecycles(
   return new Map(
     skills.map((skill) => {
       const row = state.get(skill.id);
+      const locked = row?.locked === true;
+      const managed = isReflexionSkillDir(skill.dir);
+      const anchor = row?.lastUsedAt ?? row?.trackedSince ?? null;
+      const archivesAt =
+        managed && !locked && anchor !== null ? anchor + DEFAULT_REFLEXION_STALE_MS : null;
+      const staleSince = archivesAt !== null && now >= archivesAt ? archivesAt : null;
       return [
         skill.id,
         {
           useCount: row?.useCount ?? 0,
           lastUsedAt: row?.lastUsedAt ?? null,
-          locked: row?.locked === true,
-          managed: false,
-          staleSince: null,
-          archivesAt: null,
+          locked,
+          managed,
+          staleSince,
+          archivesAt,
         },
       ];
     }),
@@ -213,4 +251,13 @@ export function restoreArchivedSkill(
     .set({ archivedAt: null, archivedDir: null, trackedSince: now })
     .where(eq(skillState.skillId, skillId))
     .run();
+}
+
+export function pruneReflexionSkills(
+  db: Db,
+  skillsDir: string,
+  now: number = Date.now(),
+  opts: PruneReflexionOptions = {},
+): PruneReflexionOutcome {
+  return pruneReflexionSkillsWithArchiver(db, skillsDir, archiveSkill, now, opts);
 }

@@ -2,7 +2,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { skillState } from '../src/db/schema.js';
-import { archiveSkill } from '../src/services/skill-lifecycle.js';
+import {
+  archiveSkill,
+  distillReflexionCandidate,
+  gateAndPromoteReflexion,
+  pruneReflexionSkills,
+} from '../src/services/skill-lifecycle.js';
 import { updateLocalSkill } from '../src/services/skills.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
@@ -102,5 +107,49 @@ describe('skill lifecycle routes', () => {
         .all()
         .find((r) => r.skillId === 'old-notes')?.archivedAt,
     ).toBeNull();
+  });
+
+  test('promoted reflexion skills appear transparently in /api/skills and archive/restore via existing routes', async () => {
+    s = bootServer();
+    const t0 = Date.now() - 40 * DAY;
+    const cand = distillReflexionCandidate({
+      taskId: 'route-surface-check',
+      failureTrace: 'Error: EACCES writing /etc/hosts',
+      ownerCorrection: 'Write temporary files to $TMPDIR only.',
+    });
+    expect(cand).not.toBeNull();
+    if (!cand) throw new Error('expected candidate');
+
+    const promoted = await gateAndPromoteReflexion(
+      s.db,
+      s.skillsDir,
+      cand,
+      async () => ({ beforePassRate: 0, afterPassRate: 1, preventedRecurrence: true }),
+      t0,
+    );
+    expect(promoted.promoted).toBe(true);
+
+    const list = (await (await req(s.app, 'GET', '/api/skills')).json()) as {
+      id: string;
+      lifecycle?: { managed: boolean; locked: boolean };
+    }[];
+    const entry = list.find((skill) => skill.id === cand.id);
+    expect(entry?.lifecycle?.managed).toBe(true);
+    expect(entry?.lifecycle?.locked).toBe(false);
+
+    const pruned = pruneReflexionSkills(s.db, s.skillsDir, t0 + 35 * DAY);
+    expect(pruned.archivedIds).toContain(cand.id);
+
+    const archived = (await (
+      await req(s.app, 'GET', `/api/teams/${s.team.id}/archived-skills`)
+    ).json()) as { id: string }[];
+    expect(archived.some((item) => item.id === cand.id)).toBe(true);
+
+    const restored = await req(
+      s.app,
+      'POST',
+      `/api/teams/${s.team.id}/archived-skills/${cand.id}/restore`,
+    );
+    expect(restored.status).toBe(200);
   });
 });
