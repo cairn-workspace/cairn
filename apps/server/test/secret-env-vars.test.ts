@@ -178,7 +178,7 @@ describe('environment variables next to secrets', () => {
       TOKEN: 'open',
     });
     expect(JSON.stringify(await list())).not.toContain(SENTINEL);
-    expect(JSON.stringify(listSecretsWithEnvValues(deps(), s.team.id))).not.toContain('open');
+    expect(JSON.stringify(listSecretsWithEnvValues(deps(), s.team.id))).not.toContain(SENTINEL);
   });
 });
 

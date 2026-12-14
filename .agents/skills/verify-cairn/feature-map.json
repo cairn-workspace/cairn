@@ -954,7 +954,6 @@
           "apps/server/test/desktop-routes.test.ts",
           "apps/server/test/fresh-user-journey-contracts.test.ts",
           "apps/server/test/genui-skill-mcp.test.ts",
-          "apps/server/test/hierarchical-workers-p1.test.ts",
           "apps/server/test/historical-migrations.test.ts",
           "apps/server/test/im-burst-no-swallow.test.ts",
           "apps/server/test/im-core.test.ts",
