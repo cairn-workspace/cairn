@@ -517,7 +517,6 @@ export function ComputersTab({
     status: DesktopLiveStatus;
   } | null>(null);
   const screen = useScreenControl(control);
-  // Escape shrinks back while watching; while held, Escape goes to the remote desktop.
   useKeyCommand('desktop.shrink', () => setEnlarged(false), enlarged && !screen.held);
   useEffect(() => {
     if (!live || teamId === undefined || screens !== undefined) return;

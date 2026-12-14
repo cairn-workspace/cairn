@@ -53,11 +53,6 @@ function frameOf(canvas: HTMLCanvasElement | null): string | null {
   }
 }
 
-/**
- * A runner's own desktop, live in the 电脑 tab: one persistent RFB stream (x11vnc on Linux, macOS Screen Sharing on
- * Mac), drawn by noVNC. Watching keeps `viewOnly = true`; 接管 flips `viewOnly = false` in place without reconnecting.
- * A stream that drops keeps its last frame, dimmed, and reconnects by itself; 重新连接 tries at once.
- */
 export function DesktopLiveView({
   teamId,
   computer,

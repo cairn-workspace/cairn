@@ -470,4 +470,63 @@ describe('desktop RFB stream & view-only input filtering', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  test('macOS resolves VNC password from cairnHome and explicit macVncPassword', async () => {
+    const challenge = Buffer.from('0123456789abcdef0123456789abcdef', 'hex');
+    const seenResponses: Buffer[] = [];
+    const server = createServer((client) => {
+      let step = 0;
+      client.write('RFB 003.889\n');
+      client.on('data', (chunk) => {
+        step += 1;
+        if (step === 1) {
+          client.write(Buffer.from([1, 2]));
+        } else if (step === 2) {
+          client.write(challenge);
+        } else if (step === 3) {
+          seenResponses.push(Buffer.from(chunk));
+          client.write(Buffer.from([0, 0, 0, 0]));
+        }
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port: fakePort } = server.address() as AddressInfo;
+
+    const homeDir = makeTempDir('cairn-mac-vnc-');
+    writeFileSync(join(homeDir, 'vnc-password'), 'file-pw\n', 'utf8');
+
+    try {
+      const fromFile = await connectDesktopScreen(
+        { kind: 'view', signal: new AbortController().signal },
+        {
+          platform: 'darwin',
+          env: {},
+          cairnHome: homeDir,
+          cuaBinary: '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
+          macPermissions: { accessibility: 'granted', screenRecording: 'granted' },
+          macVncPort: fakePort,
+        },
+      );
+      await fromFile.close();
+
+      const fromExplicit = await connectDesktopScreen(
+        { kind: 'view', signal: new AbortController().signal },
+        {
+          platform: 'darwin',
+          env: {},
+          cairnHome: homeDir,
+          macVncPassword: 'explicit-pw',
+          cuaBinary: '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
+          macPermissions: { accessibility: 'granted', screenRecording: 'granted' },
+          macVncPort: fakePort,
+        },
+      );
+      await fromExplicit.close();
+
+      expect(seenResponses).toHaveLength(2);
+      expect(seenResponses[0]?.equals(seenResponses[1] ?? Buffer.alloc(0))).toBe(false);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });
