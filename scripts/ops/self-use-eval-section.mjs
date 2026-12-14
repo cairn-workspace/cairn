@@ -45,9 +45,29 @@ export function readEvalHistory(path = DEFAULT_EVAL_HISTORY) {
 }
 
 function infraAttempts(scenario) {
-  return scenario.repetitions
-    .flatMap((rep) => rep.attempts)
+  return (scenario.repetitions ?? [])
+    .flatMap((rep) => rep.attempts ?? [])
     .filter((attempt) => attempt.class === 'infra' || attempt.class === 'infra:credentials').length;
+}
+
+function classifyCodeTaskCaseVerdict(scenario) {
+  if (scenario.verdict === 'pass') return 'pass';
+  if (scenario.verdict === 'no-verdict' || scenario.verdict === 'infra:credentials') return 'infra';
+  const attempts = (scenario.repetitions ?? []).flatMap((rep) => rep.attempts ?? []);
+  const hasInfraAttempt = attempts.some(
+    (attempt) =>
+      attempt.class === 'infra' ||
+      attempt.class === 'infra:credentials' ||
+      (typeof attempt.reason === 'string' && /ENOSPC/i.test(attempt.reason)),
+  );
+  if (hasInfraAttempt) return 'infra';
+  const zeroCostNoTask =
+    (scenario.costUsd ?? 0) === 0 &&
+    attempts.some(
+      (attempt) => Array.isArray(attempt.failedChecks) && attempt.failedChecks.includes('no-task'),
+    );
+  if (zeroCostNoTask) return 'infra';
+  return scenario.verdict;
 }
 
 function readCodeTaskExamCases(casesPath = DEFAULT_CASES_PATH) {
@@ -97,7 +117,7 @@ export function evalSection(runs, perScenario = PER_SCENARIO, options = {}) {
       if (typeof scenario.caseId === 'string' && scenario.caseId.length > 0) {
         latestByCase.set(scenario.caseId, {
           caseId: scenario.caseId,
-          verdict: scenario.verdict,
+          verdict: classifyCodeTaskCaseVerdict(scenario),
           at: run.startedAt,
         });
       }
@@ -115,16 +135,21 @@ export function evalSection(runs, perScenario = PER_SCENARIO, options = {}) {
   });
   const summarizeSplit = (name) => {
     const group = examCasesWithVerdicts.filter((c) => c.split === name);
-    const tested = group.filter((c) => c.verdict !== null);
+    const pass = group.filter((c) => c.verdict === 'pass').length;
+    const fail = group.filter((c) => c.verdict === 'fail').length;
+    const infra = group.filter((c) => c.verdict === 'infra').length;
     return {
       total: group.length,
-      tested: tested.length,
-      pass: tested.filter((c) => c.verdict === 'pass').length,
-      fail: tested.filter((c) => c.verdict === 'fail').length,
+      tested: pass + fail,
+      pass,
+      fail,
+      infra,
     };
   };
+  const infraCount = examCasesWithVerdicts.filter((c) => c.verdict === 'infra').length;
   const codeTaskExam = {
     totalCases: examCases.length,
+    infraCount,
     splits: {
       dev: summarizeSplit('dev'),
       holdout: summarizeSplit('holdout'),
@@ -138,6 +163,7 @@ const MARK = {
   pass: 'pass',
   fail: 'FAIL',
   incomplete: 'incomplete',
+  infra: 'infra',
   'no-verdict': 'infra',
   'infra:credentials': 'infra',
 };
@@ -158,18 +184,24 @@ export function formatEvalSection(section) {
     lines.push(`   ${entry.scenario}: ${marks}`);
   }
   if (section.codeTaskExam && section.codeTaskExam.totalCases > 0) {
-    const tested = section.codeTaskExam.cases.filter((c) => c.verdict !== null);
+    const validTested = section.codeTaskExam.cases.filter(
+      (c) => c.verdict === 'pass' || c.verdict === 'fail',
+    );
+    const infraCount = section.codeTaskExam.infraCount ?? 0;
+    const recorded = section.codeTaskExam.cases.filter((c) => c.verdict !== null);
     const splits = section.codeTaskExam.splits;
+    const fmtSplit = (s) => `${s.pass}/${s.total}${s.infra > 0 ? ` (${s.infra} infra)` : ''}`;
     const splitSummary =
       splits && (splits.dev.total > 0 || splits.holdout.total > 0)
-        ? ` [dev ${splits.dev.pass}/${splits.dev.total}, holdout ${splits.holdout.pass}/${splits.holdout.total}]`
+        ? ` [dev ${fmtSplit(splits.dev)}, holdout ${fmtSplit(splits.holdout)}]`
         : '';
+    const infraSummary = infraCount > 0 ? `, ${infraCount} infra` : '';
     const perCase =
-      tested.length > 0
-        ? ` (${tested.map((c) => `${c.id}=${MARK[c.verdict] ?? c.verdict}`).join(', ')})`
+      recorded.length > 0
+        ? ` (${recorded.map((c) => `${c.id}=${MARK[c.verdict] ?? c.verdict}`).join(', ')})`
         : '';
     lines.push(
-      `   code-task exam: ${section.codeTaskExam.totalCases} admitted cases, ${tested.length} with per-case verdict${splitSummary}${perCase}`,
+      `   code-task exam: ${section.codeTaskExam.totalCases} admitted cases, ${validTested.length} with per-case verdict${infraSummary}${splitSummary}${perCase}`,
     );
   }
   if (section.canaryOnly.length > 0)

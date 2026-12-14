@@ -327,3 +327,79 @@ test('s189: probe spawn stats come from the team machines route, which returns a
   assert.deepEqual(paths, [`/api/teams/${TEAM}/machines`]);
   assert.deepEqual(out, [{ machineId: 'm1', name: 'box', probeSpawnsLastHour: 7 }]);
 });
+
+test('code-task exam excludes infra crashes, ENOSPC, and zero-cost no-task runs from valid verdicts (s216)', () => {
+  const section = evalSection([
+    {
+      startedAt: '2026-12-14T18:14:24Z',
+      mode: 'change',
+      scenarios: [
+        {
+          scenario: 'code-task',
+          verdict: 'fail',
+          caseId: 'ops-ship-cairn-task-delegate-multispec-e2e',
+          costUsd: 0.27,
+          repetitions: [
+            {
+              attempts: [
+                {
+                  class: 'infra',
+                  reason: "trial-threw:ENOSPC: no space left on device, mkdtemp '/tmp/x'",
+                },
+                {
+                  class: 'product',
+                  reason: 'checks-failed-with-every-call-answered',
+                  failedChecks: ['no-landed-commit'],
+                },
+              ],
+            },
+          ],
+        },
+        {
+          scenario: 'code-task',
+          verdict: 'fail',
+          caseId: 'holdout-passage-runner-staleness-rename-safe',
+          costUsd: 0,
+          repetitions: [
+            {
+              attempts: [
+                {
+                  class: 'product',
+                  reason: 'checks-failed-with-every-call-answered',
+                  failedChecks: ['no-task', 'no-landed-commit'],
+                },
+              ],
+            },
+          ],
+        },
+        {
+          scenario: 'code-task',
+          verdict: 'pass',
+          caseId: 'daemon-non-git-changes',
+          costUsd: 0.12,
+          repetitions: [{ attempts: [{ class: 'pass' }] }],
+        },
+      ],
+    },
+  ]);
+
+  const devInfra = section.codeTaskExam.cases.find(
+    (c) => c.id === 'ops-ship-cairn-task-delegate-multispec-e2e',
+  );
+  const holdoutZero = section.codeTaskExam.cases.find(
+    (c) => c.id === 'holdout-passage-runner-staleness-rename-safe',
+  );
+  const devPass = section.codeTaskExam.cases.find((c) => c.id === 'daemon-non-git-changes');
+
+  assert.equal(devInfra?.verdict, 'infra');
+  assert.equal(holdoutZero?.verdict, 'infra');
+  assert.equal(devPass?.verdict, 'pass');
+  assert.equal(section.codeTaskExam.infraCount, 2);
+  assert.equal(section.codeTaskExam.splits.dev.tested, 1);
+  assert.equal(section.codeTaskExam.splits.dev.infra, 1);
+  assert.equal(section.codeTaskExam.splits.holdout.tested, 0);
+  assert.equal(section.codeTaskExam.splits.holdout.infra, 1);
+
+  const lines = formatEvalSection(section);
+  assert.ok(lines.some((line) => line.includes('code-task exam:') && line.includes('2 infra')));
+});

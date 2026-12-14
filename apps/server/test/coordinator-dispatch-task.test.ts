@@ -1,6 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
+  chiefMessage as chiefMessageTable,
+  chiefThread as chiefThreadTable,
+  coordinatorInput as coordinatorInputTable,
   project as projectTable,
   session as sessionTable,
   todo as todoTable,
@@ -14,8 +17,9 @@ afterEach(() => {
   for (const dispose of disposables.splice(0)) dispose();
 });
 
-function dispatchTool(s: TestServer) {
+function dispatchTool(s: TestServer, extra: { threadId?: string } = {}) {
   const tools = buildCoordinatorMcpTools({
+    ...(extra.threadId ? { threadId: extra.threadId } : {}),
     db: s.db,
     store: oarStreamStoreOf(s.ctx),
     machineHub: s.machineHub,
@@ -202,5 +206,124 @@ describe('dispatch_task (live Coordinator MCP tool)', () => {
     const row = todoRows(s).find((entry) => entry.id === body.todoId);
     expect(row?.projectId).toBe('proj-release-notes-1');
     expect(sessionRows(s)[0]?.projectId).toBe('proj-release-notes-1');
+  });
+
+  test('appends the verbatim owner message to the worker prompt when the Coordinator paraphrases it', async () => {
+    const s = bootServer({ authToken: 'owner-token-dispatch-task' });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'dispatch-verbatim-runner' });
+    const events = machineEvents(s, machineId);
+    const threadId = 'chief-verbatim-1';
+    const now = Date.now();
+    s.db
+      .insert(chiefThreadTable)
+      .values({
+        id: threadId,
+        chiefId: 'chief-1',
+        userId: s.user.id,
+        teamId: s.team.id,
+        title: 't',
+        sessionId: 'sess-chief-1',
+        sessionOpenedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    s.db
+      .insert(chiefMessageTable)
+      .values({
+        id: 'msg-owner-1',
+        threadId,
+        role: 'user',
+        content: {
+          kind: 'text',
+          text: 'In the cairn project: fix the task-shipping helper to delegate multi-spec E2E to CI.',
+        },
+        createdAt: now,
+      })
+      .run();
+    s.db
+      .insert(coordinatorInputTable)
+      .values({
+        id: 'input-1',
+        threadId,
+        stepId: 'step-1',
+        kind: 'initial',
+        state: 'pending',
+        content:
+          'In the cairn project: fix the task-shipping helper to delegate multi-spec E2E to CI.',
+        ownerMessageIds: ['msg-owner-1'],
+        createdAt: now,
+      })
+      .run();
+
+    await dispatchTool(s, { threadId })({
+      title: '多 spec E2E 改走预检 CI',
+      prompt: '在非 CI 主机遇到多个 E2E spec 时交给预检 CI 验证。',
+      machineId,
+    });
+
+    const dispatchedPrompt = String((events[0] as Record<string, unknown>).prompt ?? '');
+    expect(dispatchedPrompt).toContain('在非 CI 主机遇到多个 E2E spec 时交给预检 CI 验证。');
+    expect(dispatchedPrompt).toContain('Original owner request (verbatim):');
+    expect(dispatchedPrompt).toContain(
+      'fix the task-shipping helper to delegate multi-spec E2E to CI.',
+    );
+  });
+
+  test('does not duplicate the owner message when the Coordinator prompt already includes it verbatim', async () => {
+    const s = bootServer({ authToken: 'owner-token-dispatch-task' });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'dispatch-dedup-runner' });
+    const events = machineEvents(s, machineId);
+    const threadId = 'chief-verbatim-2';
+    const now = Date.now();
+    const text = 'Fix the typo in README.md.';
+    s.db
+      .insert(chiefThreadTable)
+      .values({
+        id: threadId,
+        chiefId: 'chief-1',
+        userId: s.user.id,
+        teamId: s.team.id,
+        title: 't',
+        sessionId: 'sess-chief-2',
+        sessionOpenedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    s.db
+      .insert(chiefMessageTable)
+      .values({
+        id: 'msg-owner-2',
+        threadId,
+        role: 'user',
+        content: { kind: 'text', text },
+        createdAt: now,
+      })
+      .run();
+    s.db
+      .insert(coordinatorInputTable)
+      .values({
+        id: 'input-2',
+        threadId,
+        stepId: 'step-2',
+        kind: 'initial',
+        state: 'pending',
+        content: text,
+        ownerMessageIds: ['msg-owner-2'],
+        createdAt: now,
+      })
+      .run();
+
+    await dispatchTool(s, { threadId })({
+      title: 'Fix README typo',
+      prompt: text,
+      machineId,
+    });
+
+    const dispatchedPrompt = String((events[0] as Record<string, unknown>).prompt ?? '');
+    expect(dispatchedPrompt).toBe(text);
   });
 });

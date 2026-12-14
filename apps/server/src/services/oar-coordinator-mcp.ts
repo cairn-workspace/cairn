@@ -526,6 +526,19 @@ function resolveDispatchTodoOrigin(
   };
 }
 
+function enrichWorkerPromptWithOwnerRequest(
+  prompt: string,
+  request: TaskRequest | undefined,
+): string {
+  if (!request) return prompt;
+  const ownerText = request.segments
+    .map((seg) => seg.text.trim())
+    .filter((text) => text.length > 0 && !prompt.includes(text))
+    .join('\n\n');
+  if (ownerText.length === 0) return prompt;
+  return `${prompt}\n\nOriginal owner request (verbatim):\n${ownerText}`;
+}
+
 function linkWorkerTodoAndWatch(
   deps: CoordinatorMcpDeps,
   args: {
@@ -534,6 +547,7 @@ function linkWorkerTodoAndWatch(
     readonly title: string | undefined;
     readonly projectId: string | null | undefined;
     readonly parked?: boolean | undefined;
+    readonly origin?: ReturnType<typeof resolveDispatchTodoOrigin> | undefined;
   },
 ): TodoRecord | null {
   const existing = deps.db
@@ -549,7 +563,7 @@ function linkWorkerTodoAndWatch(
   const hub = deps.hub ?? ({ publishTodoDoc: () => {} } as unknown as TeamStreamHub);
   const resolvedUser = resolveCoordinatorUser(deps);
   const title = args.title ?? (derivePlaceholderTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
-  const origin = resolveDispatchTodoOrigin(deps, args.prompt);
+  const origin = args.origin ?? resolveDispatchTodoOrigin(deps, args.prompt);
   const created = createAutonomousTodo(
     { db: deps.db, hub, user: resolvedUser },
     {
@@ -986,8 +1000,10 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             appendTopModel(deps.db, deps.teamId, ref);
         }
         const startedAt = nowMs();
+        const origin = resolveDispatchTodoOrigin(deps, prompt);
+        const workerPrompt = enrichWorkerPromptWithOwnerRequest(prompt, origin.request);
         const dispatched = await dispatchOarWorker(dispatchDeps, {
-          prompt,
+          prompt: workerPrompt,
           parentChiefThreadId: deps.threadId ?? null,
           ...(projectId !== undefined ? { projectId } : {}),
           ...(machineId !== undefined ? { machineId } : {}),
@@ -1004,6 +1020,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           title,
           projectId,
           parked: dispatched.status === 'parked_offline' || dispatched.status === 'rate_limited',
+          origin,
         });
         const todoResult =
           linkedTodo !== null
