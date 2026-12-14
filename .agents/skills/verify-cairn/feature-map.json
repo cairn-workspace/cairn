@@ -23,6 +23,7 @@
         "testid:account-about",
         "testid:account-add",
         "testid:account-desktop-update-action",
+        "testid:account-desktop-update-progress",
         "testid:account-desktop-update-row",
         "testid:account-desktop-update-status",
         "testid:account-host",
