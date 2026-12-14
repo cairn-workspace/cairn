@@ -15,6 +15,7 @@ MINI=${MINI_HOST:-macmini}
 SLOTS=${MINI_SLOTS:-4}
 MIN=${MINI_MIN_FREE_MB:-3000}
 D=/home/xmon/.local/state/cairn-integration
+SSH_OPTS="-o BatchMode=yes -o ConnectTimeout=12"
 
 backs=()
 while [ $# -gt 0 ]; do
@@ -32,7 +33,7 @@ remote="cairn-heavy/$(basename "$top")"
 mkdir -p "$D"
 
 mini_free_mb() {
-  ssh "$MINI" vm_stat | awk '/page size of/ {ps=$8} /^Pages (free|inactive|speculative):/ {gsub(/\./, "", $NF); n+=$NF} END {print int(n*ps/1048576)}'
+  ssh $SSH_OPTS "$MINI" vm_stat | awk '/page size of/ {ps=$8} /^Pages (free|inactive|speculative):/ {gsub(/\./, "", $NF); n+=$NF} END {print int(n*ps/1048576)}'
 }
 
 # Take a mini slot (local lock files: every caller starts on tw-dev).
@@ -49,18 +50,18 @@ done
 # One sync at a time per worktree, so two calls never write the same copy at once.
 (
   flock 8
-  ssh "$MINI" "mkdir -p ~/$remote"
+  ssh $SSH_OPTS "$MINI" "mkdir -p ~/$remote"
   rsync -a --delete --exclude=.git --exclude=/.mini-run-deps --filter=':- .gitignore' "$top/" "$MINI:$remote/"
   stamp=$(cd "$top" && git ls-files -co --exclude-standard -- 'pnpm-lock.yaml' '*package.json' 'pnpm-workspace.yaml' '.npmrc' | sort | xargs cat | sha256sum | cut -c1-16)
-  if [ "$(ssh "$MINI" "cat ~/$remote/.mini-run-deps 2>/dev/null || true")" != "$stamp" ]; then
+  if [ "$(ssh $SSH_OPTS "$MINI" "cat ~/$remote/.mini-run-deps 2>/dev/null || true")" != "$stamp" ]; then
     echo "mini-run: installing dependencies on $MINI" >&2
-    ssh "$MINI" "zsh -lc $(printf %q "cd ~/$remote && pnpm install --frozen-lockfile && echo $stamp > .mini-run-deps")"
+    ssh $SSH_OPTS "$MINI" "zsh -lc $(printf %q "cd ~/$remote && pnpm install --frozen-lockfile && echo $stamp > .mini-run-deps")"
   fi
 ) 8>"$D/mini-sync-$(basename "$top").lock"
 
 cmd=$(printf '%q ' "$@")
 set +e
-ssh "$MINI" "zsh -lc $(printf %q "cd ~/$remote/$rel && $cmd")"
+ssh $SSH_OPTS "$MINI" "zsh -lc $(printf %q "cd ~/$remote/$rel && $cmd")"
 code=$?
 set -e
 for b in "${backs[@]}"; do

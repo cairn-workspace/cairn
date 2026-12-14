@@ -6,12 +6,14 @@ import test from 'node:test';
 import {
   computeMachineBudget,
   DEFAULT_ALARM_SUSTAIN_MS,
+  DEFAULT_MINI_CACHE_TTL_MS,
   DEFAULT_TW_DEV_PROD_RESERVE_MB,
   evaluateAlarmState,
   isMachineHealthy,
   parseMacProbeOutput,
   parseProcMeminfo,
   pickPlacementTarget,
+  probeMacMini,
   probeMacMiniCached,
   recordPlacementMetric,
   runStressDrill,
@@ -294,6 +296,90 @@ test('probeMacMiniCached reuses fresh cache within ttlMs and refreshes after exp
 
   assert.equal(s1.available, true);
   assert.equal(s2.load1, 1.5);
+  assert.equal(s3.available, true);
+  assert.equal(probeCalls, 2);
+
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('probeMacMini allows Tailscale DERP cold connect (ConnectTimeout>=10, timeoutMs>=12000)', () => {
+  let capturedArgs = null;
+  let capturedOpts = null;
+  const sample = probeMacMini({
+    execFileSyncImpl: (_cmd, args, opts) => {
+      capturedArgs = args;
+      capturedOpts = opts;
+      return '10\n17179869184\n{ 1.20 1.10 1.00 }\nMach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: 100000.\nPages inactive: 200000.\nPages speculative: 10000.\nLOCK_SLOTS:0\n';
+    },
+  });
+  assert.equal(sample.available, true);
+  const ctIdx = capturedArgs.indexOf('ConnectTimeout=12');
+  assert.notEqual(
+    ctIdx,
+    -1,
+    `expected ConnectTimeout=12 in ssh args, got ${JSON.stringify(capturedArgs)}`,
+  );
+  assert.ok(capturedOpts.timeout >= 12_000, `expected timeout>=12000, got ${capturedOpts.timeout}`);
+  assert.ok(
+    DEFAULT_MINI_CACHE_TTL_MS >= 60_000,
+    `expected DEFAULT_MINI_CACHE_TTL_MS>=60000 so 60s timer keeps cache warm, got ${DEFAULT_MINI_CACHE_TTL_MS}`,
+  );
+});
+
+test('probeMacMiniCached uses short negativeTtlMs when macmini probe fails so transient SSH timeouts do not poison cache', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'placement-mini-neg-'));
+  const cachePath = path.join(dir, 'mini-cache.json');
+  let probeCalls = 0;
+  const probeFn = () => {
+    probeCalls += 1;
+    if (probeCalls === 1) {
+      return {
+        name: 'macmini',
+        cores: 0,
+        totalMemMb: 0,
+        freeMemMb: 0,
+        load1: Number.POSITIVE_INFINITY,
+        available: false,
+        runningSlots: 0,
+        error: 'ETIMEDOUT',
+      };
+    }
+    return {
+      name: 'macmini',
+      cores: 10,
+      totalMemMb: 16384,
+      freeMemMb: 9000,
+      load1: 1.1,
+      available: true,
+      runningSlots: 0,
+    };
+  };
+
+  const t0 = 1_700_000_000_000;
+  const s1 = probeMacMiniCached({
+    cachePath,
+    ttlMs: 90_000,
+    negativeTtlMs: 5_000,
+    nowMs: t0,
+    probeFn,
+  });
+  const s2 = probeMacMiniCached({
+    cachePath,
+    ttlMs: 90_000,
+    negativeTtlMs: 5_000,
+    nowMs: t0 + 2_000,
+    probeFn,
+  });
+  const s3 = probeMacMiniCached({
+    cachePath,
+    ttlMs: 90_000,
+    negativeTtlMs: 5_000,
+    nowMs: t0 + 6_000,
+    probeFn,
+  });
+
+  assert.equal(s1.available, false);
+  assert.equal(s2.available, false);
   assert.equal(s3.available, true);
   assert.equal(probeCalls, 2);
 

@@ -392,7 +392,8 @@ export const DEFAULT_ALARM_EVENTS_PATH = path.join(
   'cairn-placement-alarm-events.jsonl',
 );
 export const DEFAULT_MINI_CACHE_PATH = path.join(os.tmpdir(), 'cairn-placement-mini-cache.json');
-export const DEFAULT_MINI_CACHE_TTL_MS = 15_000;
+export const DEFAULT_MINI_CACHE_TTL_MS = 90_000;
+export const DEFAULT_MINI_NEGATIVE_CACHE_TTL_MS = 5_000;
 
 export function formatPlacementSection(summary) {
   if (!summary || summary.totalEvents === 0) {
@@ -523,7 +524,7 @@ export function probeLocalTwDev({
 export function probeMacMini({
   execFileSyncImpl = execFileSync,
   host = process.env.PLACEMENT_MINI_HOST ?? 'macmini',
-  timeoutMs = 5000,
+  timeoutMs = 15_000,
   lockDir = process.env.PLACEMENT_MINI_LOCK_DIR ?? '/tmp/cairn-placement-locks',
 } = {}) {
   if (!host || !String(host).trim()) {
@@ -543,7 +544,7 @@ export function probeMacMini({
     const remoteCmd = `sysctl -n hw.ncpu hw.memsize vm.loadavg && vm_stat && echo LOCK_SLOTS:$(find "${lockDir}" -maxdepth 1 -name '*.lock' 2>/dev/null | wc -l | tr -d ' ')`;
     const stdout = execFileSyncImpl(
       'ssh',
-      ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=3', host, remoteCmd],
+      ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=12', host, remoteCmd],
       { encoding: 'utf8', timeout: timeoutMs },
     );
     const lockMatch = /LOCK_SLOTS:(\d+)/.exec(stdout);
@@ -571,6 +572,7 @@ export function probeMacMini({
 export function probeMacMiniCached({
   cachePath = process.env.PLACEMENT_MINI_CACHE_PATH ?? DEFAULT_MINI_CACHE_PATH,
   ttlMs = DEFAULT_MINI_CACHE_TTL_MS,
+  negativeTtlMs = DEFAULT_MINI_NEGATIVE_CACHE_TTL_MS,
   nowMs = Date.now(),
   forceRefresh = false,
   probeFn = probeMacMini,
@@ -578,11 +580,13 @@ export function probeMacMiniCached({
 } = {}) {
   if (!forceRefresh && ttlMs > 0) {
     const cached = readJsonIfExists(cachePath, null);
+    const effectiveTtlMs =
+      cached?.sample?.available === false ? Math.min(ttlMs, negativeTtlMs) : ttlMs;
     if (
       cached &&
       typeof cached.ts === 'number' &&
       nowMs - cached.ts >= 0 &&
-      nowMs - cached.ts <= ttlMs &&
+      nowMs - cached.ts <= effectiveTtlMs &&
       cached.sample &&
       typeof cached.sample === 'object'
     ) {
