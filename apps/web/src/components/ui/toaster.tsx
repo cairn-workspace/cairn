@@ -29,60 +29,63 @@ function withSonnerToast(fn: (api: SonnerToast) => string | number): string | nu
 }
 
 const LazyToasterIcons = lazy(() =>
-  Promise.all([import('./toaster-view.js'), import('sonner')]).then(([view, sonner]) => {
-    activeSonnerToast = sonner.toast;
-    while (pendingToastCalls.length > 0) {
-      pendingToastCalls.shift()?.(sonner.toast);
-    }
-    const Sonner = sonner.Toaster;
-    return {
-      default: function ToasterWithIcons(
-        props: ToasterProps & {
-          closeLabel: string;
-          ariaLabel: string;
-          theme: ToasterProps['theme'];
+  Promise.all([import('./toaster-view.js'), import('sonner'), import('./ring-spinner.js')]).then(
+    ([view, sonner, spinner]) => {
+      activeSonnerToast = sonner.toast;
+      while (pendingToastCalls.length > 0) {
+        pendingToastCalls.shift()?.(sonner.toast);
+      }
+      const Sonner = sonner.Toaster;
+      const RingSpinner = spinner.RingSpinner;
+      return {
+        default: function ToasterWithIcons(
+          props: ToasterProps & {
+            closeLabel: string;
+            ariaLabel: string;
+            theme: ToasterProps['theme'];
+          },
+        ) {
+          const { closeLabel, ariaLabel, theme, ...rest } = props;
+          return (
+            <Sonner
+              theme={theme}
+              closeButton
+              containerAriaLabel={ariaLabel}
+              position="top-center"
+              offset={{ top: 16 }}
+              mobileOffset={{ top: 66, left: 16, right: 16 }}
+              className="group"
+              icons={view.createToasterIcons(<RingSpinner className="size-5" />)}
+              style={
+                {
+                  '--normal-bg': 'var(--popover)',
+                  '--normal-text': 'var(--popover-foreground)',
+                  '--normal-border': 'var(--border)',
+                  '--border-radius': 'var(--radius-card)',
+                } as CSSProperties
+              }
+              toastOptions={{
+                closeButtonAriaLabel: closeLabel,
+                classNames: {
+                  toast:
+                    'grid! grid-cols-[auto_1fr_auto]! items-center! gap-x-2! gap-y-2! border-0! p-4! font-sans! shadow-(--popover-edge)!',
+                  icon: 'col-start-1 row-start-1 m-0!',
+                  content: 'col-start-2 row-start-1',
+                  title: 'text-ui font-medium! text-foreground!',
+                  description: 'text-ui text-content-secondary',
+                  actionButton:
+                    'col-start-2 row-start-2 ms-0! h-7! justify-self-start rounded-full! bg-tonal! px-3! text-ui! font-medium! text-foreground! transition-none! hover:bg-(--menu-hover)! active:bg-(--menu-press)!',
+                  closeButton:
+                    'static! col-start-3 row-start-1 size-7! transform-none! rounded-(--radius-control)! border-0! bg-transparent! text-foreground! transition-none! hover:bg-(--menu-hover)! active:bg-(--menu-press)!',
+                },
+              }}
+              {...rest}
+            />
+          );
         },
-      ) {
-        const { closeLabel, ariaLabel, theme, ...rest } = props;
-        return (
-          <Sonner
-            theme={theme}
-            closeButton
-            containerAriaLabel={ariaLabel}
-            position="top-center"
-            offset={{ top: 16 }}
-            mobileOffset={{ top: 66, left: 16, right: 16 }}
-            className="group"
-            icons={view.createToasterIcons()}
-            style={
-              {
-                '--normal-bg': 'var(--popover)',
-                '--normal-text': 'var(--popover-foreground)',
-                '--normal-border': 'var(--border)',
-                '--border-radius': 'var(--radius-card)',
-              } as CSSProperties
-            }
-            toastOptions={{
-              closeButtonAriaLabel: closeLabel,
-              classNames: {
-                toast:
-                  'grid! grid-cols-[auto_1fr_auto]! items-center! gap-x-2! gap-y-2! border-0! p-4! font-sans! shadow-(--popover-edge)!',
-                icon: 'col-start-1 row-start-1 m-0!',
-                content: 'col-start-2 row-start-1',
-                title: 'text-ui font-medium! text-foreground!',
-                description: 'text-ui text-content-secondary',
-                actionButton:
-                  'col-start-2 row-start-2 ms-0! h-7! justify-self-start rounded-full! bg-tonal! px-3! text-ui! font-medium! text-foreground! transition-none! hover:bg-(--menu-hover)! active:bg-(--menu-press)!',
-                closeButton:
-                  'static! col-start-3 row-start-1 size-7! transform-none! rounded-(--radius-control)! border-0! bg-transparent! text-foreground! transition-none! hover:bg-(--menu-hover)! active:bg-(--menu-press)!',
-              },
-            }}
-            {...rest}
-          />
-        );
-      },
-    };
-  }),
+      };
+    },
+  ),
 );
 
 function collapsing(
