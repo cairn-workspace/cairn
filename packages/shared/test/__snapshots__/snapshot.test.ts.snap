@@ -17911,6 +17911,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
             "pattern": "^[a-fA-F0-9]{64}$",
             "type": "string",
           },
+          "desiredUpdatedAt": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer",
+          },
           "desiredVersion": {
             "maxLength": 64,
             "minLength": 1,

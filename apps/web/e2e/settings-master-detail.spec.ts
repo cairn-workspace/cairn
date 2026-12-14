@@ -239,7 +239,7 @@ test('at 375px the rows keep name, status and controls inside the panel and noth
     .evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(inner).toBeLessThanOrEqual(0);
   const toggle = await items(page).first().getByTestId('machine-menu').boundingBox();
-  const panel = await settings(page).getByTestId('settings-panel').boundingBox();
+  const panel = await settings(page).getByTestId('settings-panel').first().boundingBox();
   expect((toggle?.x ?? 0) + (toggle?.width ?? 0) <= (panel?.x ?? 0) + (panel?.width ?? 0)).toBe(true);
 });
 

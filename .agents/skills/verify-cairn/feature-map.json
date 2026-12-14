@@ -1479,19 +1479,15 @@
       "category": "runtime",
       "status": "shipped",
       "reach": [
+        "testid:agent-tool-catalog",
         "testid:chief-composer-block",
         "testid:home-c",
-        "testid:machine-acp-section",
-        "testid:machine-runtimes-list",
-        "testid:machine-runtimes-panel",
-        "testid:machine-runtimes-toggle",
         "testid:provider-instance",
         "testid:routing-add-provider",
         "testid:routing-section",
         "testid:routing-tab-routing",
         "testid:runner-acp-custom-add",
-        "testid:runner-acp-custom-form",
-        "testid:runner-acp-presets"
+        "testid:runner-acp-custom-form"
       ],
       "routes": {
         "web": [
@@ -3821,6 +3817,7 @@
           "apps/web/test/chief-orchestrate-echo.test.ts",
           "apps/web/test/fluid-motion-system.test.ts",
           "apps/web/test/i18n-coverage.test.ts",
+          "apps/web/test/machine-alignment.test.ts",
           "apps/web/test/machine-capabilities.test.ts",
           "apps/web/test/machine-disk-row.test.ts",
           "apps/web/test/machine-row-update.test.ts",
