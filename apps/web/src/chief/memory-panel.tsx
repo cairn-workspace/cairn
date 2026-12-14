@@ -431,51 +431,49 @@ export function MemoryPanel({
         {ids.length === 0 ? (
           <p className="mt-2 text-ui text-content-secondary">{t('这一轮没有注入记忆。')}</p>
         ) : (
-          <>
-            <ul className="-mx-3 mt-1 flex flex-col gap-0.5">
-              {ids.map(({ id, tag }) => {
-                const memory = byId.get(id);
-                return (
-                  <li key={`${tag ?? 'team'}-${id}`}>
-                    {memory === undefined ? (
-                      <div className="px-3 py-3 text-ui text-content-secondary">
-                        {t('已失效的记忆')}
-                        {tag !== null && <span className="ml-2 text-ui">{tag}</span>}
-                      </div>
-                    ) : (
-                      <Button
-                        variant="ghost"
-                        data-slot="memory-row"
-                        aria-label={t('打开记忆：{title}', { title: memory.title })}
-                        className="h-auto min-h-11 w-full justify-start rounded-(--radius-control) border-0 px-3 py-3 text-left text-ui font-normal whitespace-normal"
-                        onClick={() => setOpenId(memory.id)}
-                      >
-                        <span className={ROW_GRID_CLS}>
-                          <span
-                            data-slot="memory-title"
-                            className="col-start-1 row-start-1 min-w-0 truncate text-foreground underline decoration-content-secondary underline-offset-4"
-                          >
-                            {memory.title}
-                          </span>
-                          <span
-                            data-slot="memory-summary"
-                            className="col-span-2 row-start-2 truncate text-content-secondary sm:col-span-1 sm:col-start-2 sm:row-start-1"
-                          >
-                            {splitMemoryContent(memory.content).summary}
-                          </span>
-                          {tag !== null && (
-                            <span className="col-start-2 row-start-1 whitespace-nowrap text-content-secondary sm:col-start-3">
-                              {tag}
-                            </span>
-                          )}
+          <ul className="-mx-3 mt-1 flex flex-col gap-0.5">
+            {ids.map(({ id, tag }) => {
+              const memory = byId.get(id);
+              return (
+                <li key={`${tag ?? 'team'}-${id}`}>
+                  {memory === undefined ? (
+                    <div className="px-3 py-3 text-ui text-content-secondary">
+                      {t('已失效的记忆')}
+                      {tag !== null && <span className="ml-2 text-ui">{tag}</span>}
+                    </div>
+                  ) : (
+                    <Button
+                      variant="ghost"
+                      data-slot="memory-row"
+                      aria-label={t('打开记忆：{title}', { title: memory.title })}
+                      className="h-auto min-h-11 w-full justify-start rounded-(--radius-control) border-0 px-3 py-3 text-left text-ui font-normal whitespace-normal"
+                      onClick={() => setOpenId(memory.id)}
+                    >
+                      <span className={ROW_GRID_CLS}>
+                        <span
+                          data-slot="memory-title"
+                          className="col-start-1 row-start-1 min-w-0 truncate text-foreground underline decoration-content-secondary underline-offset-4"
+                        >
+                          {memory.title}
                         </span>
-                      </Button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </>
+                        <span
+                          data-slot="memory-summary"
+                          className="col-span-2 row-start-2 truncate text-content-secondary sm:col-span-1 sm:col-start-2 sm:row-start-1"
+                        >
+                          {splitMemoryContent(memory.content).summary}
+                        </span>
+                        {tag !== null && (
+                          <span className="col-start-2 row-start-1 whitespace-nowrap text-content-secondary sm:col-start-3">
+                            {tag}
+                          </span>
+                        )}
+                      </span>
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         )}
       </MoreSection>
     );
