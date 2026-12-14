@@ -122,14 +122,13 @@ export function createPushRoutes(ctx: AppContext) {
         )
         .get();
       if (row === undefined) return c.json({ error: 'push delivery not found' }, 404);
-      if (row.receivedAt === null) {
+      if (row.receivedAt === null)
         ctx.db
           .update(pushDelivery)
           .set({ receivedAt: nowMs() })
           .where(eq(pushDelivery.id, row.id))
           .run();
-        pushAlertWakeups.notify(row.id);
-      }
+      pushAlertWakeups.notify(row.id);
       return c.json({ ok: true });
     })
     .post('/api/teams/:id/push/test', zodJson(pushTestBodySchema), (c) => {

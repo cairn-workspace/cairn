@@ -142,9 +142,7 @@ export async function holdForQuestion(
       return parkedReply(parked);
     }
     if (Date.now() >= deadline) return null;
-    const now = Date.now();
-    const waitMs =
-      askedAt !== null ? Math.min(deadline - now, askedAt + parkMs - now) : deadline - now;
+    const waitMs = Math.min(deadline, (askedAt ?? deadline) + parkMs) - Date.now();
     await chiefQuestionWakeups.wait(input.requestId, waitMs, input.signal);
   }
 }
