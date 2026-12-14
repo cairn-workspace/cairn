@@ -18,7 +18,6 @@ import {
   patchUserBodySchema,
   patchWorkPolicyBodySchema,
   policyUseSchema,
-  putLocalApiBodySchema,
   putTopModelsBodySchema,
   routeUseSchema,
   serverUpdateRequestBodySchema,
@@ -418,20 +417,6 @@ export function createCoreRoutes(ctx: AppContext) {
         });
       }
       return c.json(ctx.localApi.status());
-    })
-    .put('/api/local-api', zodJson(putLocalApiBodySchema), async (c) => {
-      c.header('cache-control', 'no-store');
-      if (
-        getCookie(c, AUTH_COOKIE) !== undefined &&
-        !sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies)
-      ) {
-        return c.body(null, 403);
-      }
-      if (ctx.localApi === undefined) {
-        throw new HttpError(503, 'Local scripts API is not available on this server.');
-      }
-      const body = c.req.valid('json');
-      return c.json(await ctx.localApi.setEnabled(body.enabled));
     })
     .get('/api/server/deploy', (c) => c.json(readDeployStatus(ctx.deployRecordPath)))
     .get('/api/server/version', (c) => {

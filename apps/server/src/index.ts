@@ -431,7 +431,6 @@ const localApi = createLocalApiService(
     attachmentsDir,
     oarWorkers: () => oarWorkerDispatchOf(ctx),
     homeDir: config.homeDir,
-    dataDir: config.dataDir,
     logger,
   },
   {

@@ -7,7 +7,7 @@
     "covered": 47,
     "uncovered": 0,
     "webRoutes": 13,
-    "apiRoutes": 325,
+    "apiRoutes": 324,
     "coordinatorTools": 10,
     "hostTools": 13,
     "runtimes": 19
@@ -207,7 +207,6 @@
           "POST /v1/coordinator/messages",
           "POST /v1/questions/:questionId/answer",
           "POST /v1/schedules/:scheduleId/run",
-          "PUT /api/local-api",
           "PUT /api/server/deploy/lease",
           "PUT /api/teams/:id/drafts/:scope",
           "PUT /api/teams/:id/harness-versions",
@@ -1690,8 +1689,9 @@
       "category": "tools",
       "status": "shipped",
       "reach": [
+        "testid:account-appearance",
+        "testid:account-local-api",
         "testid:local-api-toggle",
-        "testid:local-api-url",
         "testid:oar-handoff-banner",
         "testid:oar-handoff-toggle",
         "testid:oar-inspector-shell-panel",
@@ -1722,7 +1722,9 @@
           "apps/web/test/machines-panel-runtime.test.ts",
           "apps/web/test/oar-inspector-container.test.tsx",
           "apps/web/test/oar-inspector-panels.test.tsx",
-          "apps/web/test/oar-tui-handoff-ui.test.tsx"
+          "apps/web/test/oar-tui-handoff-ui.test.tsx",
+          "apps/web/test/settings-account-alignment.test.ts",
+          "apps/web/test/settings-account-layout.test.ts"
         ]
       },
       "fakeDeps": [],
@@ -3433,6 +3435,7 @@
           "apps/web/test/dialog-shell-dismissal.test.ts",
           "apps/web/test/i18n-coverage.test.ts",
           "apps/web/test/invalidate-converged.test.ts",
+          "apps/web/test/local-api-settings.test.ts",
           "apps/web/test/local-search.test.ts",
           "apps/web/test/mappers-chief.test.ts",
           "apps/web/test/memory-learning-loop.test.ts",

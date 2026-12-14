@@ -5,7 +5,6 @@ export const LOCAL_API_DIR_NAME = 'local-api';
 export const LOCAL_API_URL_FILE = 'url';
 export const LOCAL_API_TOKEN_FILE = 'token';
 export const LOCAL_API_HEADERS_FILE = 'headers';
-export const LOCAL_API_SETTINGS_FILE = 'local-api.json';
 export const LOCAL_API_BODY_LIMIT_BYTES = 32 * 1024;
 
 export const localApiStatusSchema = z.object({
@@ -16,13 +15,6 @@ export const localApiStatusSchema = z.object({
   stateDir: z.string(),
 });
 export type LocalApiStatus = z.infer<typeof localApiStatusSchema>;
-
-export const putLocalApiBodySchema = z
-  .object({
-    enabled: z.boolean(),
-  })
-  .strict();
-export type PutLocalApiBody = z.infer<typeof putLocalApiBodySchema>;
 
 export const localApiMessageBodySchema = z
   .object({

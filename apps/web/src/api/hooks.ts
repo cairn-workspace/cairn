@@ -450,27 +450,6 @@ export function useServerVersion(enabled: boolean) {
   });
 }
 
-export function useLocalApi(enabled: boolean) {
-  return useQuery({
-    queryKey: ['local-api'],
-    queryFn: () => unwrapRpc(rpcClient.api['local-api'].$get()),
-    enabled,
-    retry: false,
-  });
-}
-
-export function useSetLocalApiEnabled() {
-  const qc = useQueryClient();
-  return useMutation({
-    meta: { action: '切换本地脚本接口' },
-    mutationFn: (enabled: boolean) =>
-      unwrapRpc(rpcClient.api['local-api'].$put({ json: { enabled } })),
-    onSuccess: (next) => {
-      qc.setQueryData(['local-api'], next);
-    },
-  });
-}
-
 export const providersQuery = (teamId: string | undefined) => ({
   queryKey: ['providers', teamId] as const,
   queryFn: () =>

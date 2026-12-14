@@ -137,11 +137,8 @@ describe('s96: one access level for every signed-in member and paired device of 
       ['second-member', ownerHeaders],
       ['paired-device', deviceHeaders],
     ] as const) {
-      // 1. /api/local-api GET & PUT (not 403; PUT returns 503 because localApi service is unconfigured in test)
       const localApiGet = await call(s, 'GET', '/api/local-api', headers);
       expect(localApiGet.status, `${label} GET /api/local-api`).toBe(200);
-      const localApiPut = await call(s, 'PUT', '/api/local-api', headers, { enabled: true });
-      expect(localApiPut.status, `${label} PUT /api/local-api`).toBe(503);
 
       // 2. Project local paths & former owner-session routes
       const projectsRes = await call(s, 'GET', `/api/projects?teamId=${s.team.id}`, headers);

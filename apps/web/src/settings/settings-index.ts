@@ -19,11 +19,6 @@ export const SETTINGS_ROW_INDEX: SettingsRowEntry[] = [
     keywords: ['theme', 'color', 'colour', 'dark', 'light', 'system', '深色', '浅色', '跟随系统'],
   },
   {
-    section: 'account',
-    label: '本地脚本接口',
-    keywords: ['local', 'api', 'script', 'cli', 'raycast', 'automation', '本地脚本'],
-  },
-  {
     section: 'routing',
     label: '添加服务商',
     keywords: [

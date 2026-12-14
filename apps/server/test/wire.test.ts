@@ -27,7 +27,6 @@ const INFERRED_ROUTES = [
   'PUT /api/oar/sessions/{id}/account',
   'POST /api/oar/worker-sessions',
   'GET /api/local-api',
-  'PUT /api/local-api',
   'POST /api/server/backup/run',
   'POST /api/server/backup/export',
   'POST /api/server/backup/import',

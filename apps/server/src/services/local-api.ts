@@ -1,13 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
@@ -15,38 +7,29 @@ import {
   ENV_VARS,
   LOCAL_API_DIR_NAME,
   LOCAL_API_HEADERS_FILE,
-  LOCAL_API_SETTINGS_FILE,
   LOCAL_API_TOKEN_FILE,
   LOCAL_API_URL_FILE,
   type LocalApiStatus,
 } from '@cairn/shared';
 import { createAdaptorServer } from '@hono/node-server';
-import { HttpError } from '../lib/errors.js';
 import { createLocalApiApp, type LocalApiAppDeps } from '../routes-local-api.js';
 
 export interface LocalApiServiceDeps extends LocalApiAppDeps {
   homeDir: string;
-  dataDir: string;
 }
 
 export interface LocalApiController {
   status(): LocalApiStatus;
   sync(): Promise<LocalApiStatus>;
-  setEnabled(enabled: boolean): Promise<LocalApiStatus>;
   stop(): Promise<void>;
-}
-
-interface LocalApiSettingsFile {
-  enabled: boolean;
-  updatedAt: number;
 }
 
 function parseEnvToggle(env: NodeJS.ProcessEnv): boolean | null {
   const raw = env[ENV_VARS.localApi];
   if (raw === undefined || raw === '') return null;
   const lower = raw.trim().toLowerCase();
-  if (raw === '1' || lower === 'true' || lower === 'yes') return true;
-  if (raw === '0' || lower === 'false' || lower === 'no') return false;
+  if (lower === '1' || lower === 'true' || lower === 'yes' || lower === 'on') return true;
+  if (lower === '0' || lower === 'false' || lower === 'no' || lower === 'off') return false;
   return null;
 }
 
@@ -83,7 +66,6 @@ export function createLocalApiService(
     rawStateDir !== undefined && rawStateDir !== ''
       ? resolve(rawStateDir)
       : join(deps.homeDir, LOCAL_API_DIR_NAME);
-  const settingsPath = join(deps.dataDir, LOCAL_API_SETTINGS_FILE);
 
   let server: Server | null = null;
   let port = 0;
@@ -91,27 +73,7 @@ export function createLocalApiService(
   let stopped = false;
   let queue: Promise<void> = Promise.resolve();
 
-  const readPersistedEnabled = (): boolean => {
-    if (!existsSync(settingsPath)) return false;
-    try {
-      const parsed = JSON.parse(
-        readFileSync(settingsPath, 'utf8'),
-      ) as Partial<LocalApiSettingsFile>;
-      return parsed.enabled === true;
-    } catch {
-      return false;
-    }
-  };
-
-  const writePersistedEnabled = (enabled: boolean): void => {
-    mkdirSync(deps.dataDir, { recursive: true });
-    writeAtomicPrivate(
-      settingsPath,
-      `${JSON.stringify({ enabled, updatedAt: Date.now() } satisfies LocalApiSettingsFile)}\n`,
-    );
-  };
-
-  const isEnabled = (): boolean => (envToggle !== null ? envToggle : readPersistedEnabled());
+  const isEnabled = (): boolean => (envToggle !== null ? envToggle : true);
 
   const currentStatus = (): LocalApiStatus => ({
     enabled: isEnabled(),
@@ -198,18 +160,6 @@ export function createLocalApiService(
   return {
     status: () => currentStatus(),
     sync: () => serialize(reconcile),
-    setEnabled: (enabled: boolean) => {
-      if (envToggle !== null) {
-        throw new HttpError(
-          409,
-          `local scripts API is controlled by ${ENV_VARS.localApi} environment variable`,
-        );
-      }
-      return serialize(async () => {
-        writePersistedEnabled(enabled);
-        return reconcile();
-      });
-    },
     stop: () =>
       serialize(async () => {
         stopped = true;

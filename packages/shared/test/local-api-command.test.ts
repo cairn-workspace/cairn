@@ -66,6 +66,8 @@ describe('runLocalApiCommand', () => {
     expect(code).toBe(5);
     expect(out).toBe('');
     expect(err).toContain('Local scripts API is not running');
+    expect(err).not.toContain('Settings > Account');
+    expect(err).toContain(`${ENV_VARS.localApi}=0`);
   });
 
   test('executes status, send, schedule-run, pending, answer, and respond without leaking token', async () => {

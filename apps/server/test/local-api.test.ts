@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BROWSER_AUTH_HEADER, connectorActionId, ENV_VARS } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -62,7 +62,6 @@ describe('Local Scripts Safe HTTP API (127.0.0.1 + Bearer + CSRF/Host guard)', (
         reposDir: s.reposDir,
         attachmentsDir: s.attachmentsDir,
         homeDir,
-        dataDir,
         logger,
       },
       {
@@ -202,7 +201,6 @@ describe('Local Scripts Safe HTTP API (127.0.0.1 + Bearer + CSRF/Host guard)', (
         reposDir: s.reposDir,
         attachmentsDir: s.attachmentsDir,
         homeDir,
-        dataDir,
         logger,
       },
       {
@@ -431,11 +429,15 @@ describe('Local Scripts Safe HTTP API (127.0.0.1 + Bearer + CSRF/Host guard)', (
     expect(logs).not.toContain(secretPayloadText);
   });
 
-  test('/api/local-api persists toggle state, hides token, and returns 409 when env controlled', async () => {
-    const homeDir = tempDir('local-api-settings-');
+  test('enables on 127.0.0.1 by default, ignores legacy local-api.json, exposes status without token, and retires PUT /api/local-api', async () => {
+    const homeDir = tempDir('local-api-default-');
     const dataDir = join(homeDir, 'server');
     const stateDir = join(homeDir, 'local-api');
     mkdirSync(dataDir, { recursive: true });
+    writeFileSync(
+      join(dataDir, 'local-api.json'),
+      JSON.stringify({ enabled: false, updatedAt: 1 }),
+    );
 
     const s = bootServer({
       homeDir,
@@ -456,59 +458,53 @@ describe('Local Scripts Safe HTTP API (127.0.0.1 + Bearer + CSRF/Host guard)', (
         reposDir: s.reposDir,
         attachmentsDir: s.attachmentsDir,
         homeDir,
-        dataDir,
       },
       { env: { [ENV_VARS.localApiDir]: stateDir } },
     );
     cleanups.push(() => localApi.stop());
+    await localApi.sync();
     s.ctx.localApi = localApi;
 
-    const getOff = await s.app.request('/api/local-api', {
+    const getRes = await s.app.request('/api/local-api', {
       headers: { Authorization: 'Bearer owner-auth-token' },
     });
-    expect(getOff.status).toBe(200);
-    const offBody = (await getOff.json()) as {
+    expect(getRes.status).toBe(200);
+    const getText = await getRes.text();
+    const status = JSON.parse(getText) as {
       enabled: boolean;
       running: boolean;
       url: string | null;
       envControlled: boolean;
+      stateDir: string;
     };
-    expect(offBody).toMatchObject({
-      enabled: false,
-      running: false,
-      url: null,
-      envControlled: false,
+    expect(status.enabled).toBe(true);
+    expect(status.running).toBe(true);
+    expect(status.envControlled).toBe(false);
+    expect(status.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(status.stateDir).toBe(stateDir);
+
+    const token = readFileSync(join(stateDir, 'token'), 'utf8').trim();
+    expect(getText).not.toContain(token);
+    expect(statSync(stateDir).mode & 0o777).toBe(0o700);
+    expect(statSync(join(stateDir, 'token')).mode & 0o777).toBe(0o600);
+
+    const port = new URL(status.url ?? '').port;
+    const wrongHost = await fetch(`http://localhost:${port}/v1/status`, {
+      headers: { Authorization: `Bearer ${token}` },
     });
-
-    const putOn = await s.app.request('/api/local-api', {
-      method: 'PUT',
-      headers: {
-        Authorization: 'Bearer owner-auth-token',
-        'Content-Type': 'application/json',
-        [BROWSER_AUTH_HEADER]: '1',
-      },
-      body: JSON.stringify({ enabled: true }),
+    expect(wrongHost.status).toBe(403);
+    const withOrigin = await fetch(`${status.url}/v1/status`, {
+      headers: { Authorization: `Bearer ${token}`, Origin: 'https://evil.example' },
     });
-    expect(putOn.status).toBe(200);
-    const onText = await putOn.text();
-    const onBody = JSON.parse(onText) as {
-      enabled: boolean;
-      running: boolean;
-      url: string | null;
-      envControlled: boolean;
-    };
-    expect(onBody.enabled).toBe(true);
-    expect(onBody.running).toBe(true);
-    expect(onBody.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-    const diskToken = readFileSync(join(stateDir, 'token'), 'utf8').trim();
-    expect(onText).not.toContain(diskToken);
+    expect(withOrigin.status).toBe(403);
+    const noAuth = await fetch(`${status.url}/v1/status`);
+    expect(noAuth.status).toBe(401);
+    const okRes = await fetch(`${status.url}/v1/status`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(okRes.status).toBe(200);
 
-    const persisted = JSON.parse(readFileSync(join(dataDir, 'local-api.json'), 'utf8')) as {
-      enabled: boolean;
-    };
-    expect(persisted.enabled).toBe(true);
-
-    const putOff = await s.app.request('/api/local-api', {
+    const retiredPut = await s.app.request('/api/local-api', {
       method: 'PUT',
       headers: {
         Authorization: 'Bearer owner-auth-token',
@@ -517,39 +513,71 @@ describe('Local Scripts Safe HTTP API (127.0.0.1 + Bearer + CSRF/Host guard)', (
       },
       body: JSON.stringify({ enabled: false }),
     });
-    expect(putOff.status).toBe(200);
-    expect(existsSync(join(stateDir, 'token'))).toBe(false);
+    expect(retiredPut.status).toBe(404);
+  });
 
-    const envControlled = createLocalApiService(
-      {
-        db: s.db,
-        hub: s.hub,
-        machineHub: s.machineHub,
-        convHub: s.convHub,
-        secretBox: s.secretBox,
-        vapidKeys: null,
-        user: s.user,
-        team: s.team,
-        reposDir: s.reposDir,
-        attachmentsDir: s.attachmentsDir,
+  test.each(['0', 'false', 'no', 'off', ' OFF '])(
+    'disables loopback listener and cleans stale state files when CAIRN_LOCAL_API=%j',
+    async (envValue) => {
+      const homeDir = tempDir('local-api-disabled-');
+      const dataDir = join(homeDir, 'server');
+      const stateDir = join(homeDir, 'local-api');
+      mkdirSync(dataDir, { recursive: true });
+      mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+      writeFileSync(join(stateDir, 'url'), 'http://127.0.0.1:1', { mode: 0o600 });
+      writeFileSync(join(stateDir, 'token'), 'stale-token', { mode: 0o600 });
+      writeFileSync(join(stateDir, 'headers'), 'Authorization: Bearer stale-token\n', {
+        mode: 0o600,
+      });
+
+      const s = bootServer({
         homeDir,
         dataDir,
-      },
-      { env: { [ENV_VARS.localApi]: '1', [ENV_VARS.localApiDir]: stateDir } },
-    );
-    cleanups.push(() => envControlled.stop());
-    await envControlled.sync();
-    s.ctx.localApi = envControlled;
+        authToken: 'owner-auth-token',
+        loopbackOwner: true,
+      });
+      const localApi = createLocalApiService(
+        {
+          db: s.db,
+          hub: s.hub,
+          machineHub: s.machineHub,
+          convHub: s.convHub,
+          secretBox: s.secretBox,
+          vapidKeys: null,
+          user: s.user,
+          team: s.team,
+          reposDir: s.reposDir,
+          attachmentsDir: s.attachmentsDir,
+          homeDir,
+        },
+        { env: { [ENV_VARS.localApi]: envValue, [ENV_VARS.localApiDir]: stateDir } },
+      );
+      cleanups.push(() => localApi.stop());
+      await localApi.sync();
+      s.ctx.localApi = localApi;
 
-    const blockedPut = await s.app.request('/api/local-api', {
-      method: 'PUT',
-      headers: {
-        Authorization: 'Bearer owner-auth-token',
-        'Content-Type': 'application/json',
-        [BROWSER_AUTH_HEADER]: '1',
-      },
-      body: JSON.stringify({ enabled: false }),
-    });
-    expect(blockedPut.status).toBe(409);
-  });
+      expect(localApi.status()).toEqual({
+        enabled: false,
+        running: false,
+        url: null,
+        envControlled: true,
+        stateDir,
+      });
+      expect(existsSync(join(stateDir, 'url'))).toBe(false);
+      expect(existsSync(join(stateDir, 'token'))).toBe(false);
+      expect(existsSync(join(stateDir, 'headers'))).toBe(false);
+
+      const getRes = await s.app.request('/api/local-api', {
+        headers: { Authorization: 'Bearer owner-auth-token' },
+      });
+      expect(getRes.status).toBe(200);
+      expect(await getRes.json()).toEqual({
+        enabled: false,
+        running: false,
+        url: null,
+        envControlled: true,
+        stateDir,
+      });
+    },
+  );
 });

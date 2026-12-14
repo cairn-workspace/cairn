@@ -4,22 +4,26 @@ import { describe, expect, it } from 'vitest';
 import { EN } from '../src/i18n/en.js';
 import { SETTINGS_ROW_INDEX } from '../src/settings/settings-index.js';
 
-describe('Local scripts API settings integration', () => {
-  it('indexes local scripts API under account settings with English copy', () => {
-    const entry = SETTINGS_ROW_INDEX.find((row) => row.label === '本地脚本接口');
-    expect(entry).toBeDefined();
-    expect(entry?.section).toBe('account');
-    expect(EN['本地脚本']).toBe('Local scripts');
-    expect(EN['本地脚本接口']).toBe('Local scripts API');
+describe('Local scripts API settings removal', () => {
+  it('omits the redundant local scripts API entry from settings search and EN dictionary', () => {
+    expect(SETTINGS_ROW_INDEX.find((row) => row.label === '本地脚本接口')).toBeUndefined();
+    expect('本地脚本' in EN).toBe(false);
+    expect('本地脚本接口' in EN).toBe(false);
+    expect('切换本地脚本接口' in EN).toBe(false);
+    expect('由环境变量控制' in EN).toBe(false);
   });
 
-  it('wires Local scripts API toggle and endpoint status into AccountPage', () => {
+  it('does not expose a Local scripts API toggle or section in AccountPage or API hooks', () => {
     const accountPage = readFileSync(
       resolve(import.meta.dirname, '../src/routes/account-page.tsx'),
       'utf8',
     );
-    expect(accountPage).toContain('local-api-toggle');
-    expect(accountPage).toContain('local-api-url');
-    expect(accountPage).toContain('useLocalApi');
+    const hooks = readFileSync(resolve(import.meta.dirname, '../src/api/hooks.ts'), 'utf8');
+    expect(accountPage).not.toContain('local-api-toggle');
+    expect(accountPage).not.toContain('local-api-url');
+    expect(accountPage).not.toContain('account-local-api');
+    expect(accountPage).not.toContain('useLocalApi');
+    expect(hooks).not.toContain('useLocalApi');
+    expect(hooks).not.toContain('useSetLocalApiEnabled');
   });
 });

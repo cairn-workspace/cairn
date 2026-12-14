@@ -61,7 +61,7 @@ async function readConnection(dir: string): Promise<{ url: string; token: string
     return { url: trimmedUrl, token: trimmedToken };
   } catch {
     throw new CliError(
-      `Local scripts API is not running (no active state files in ${dir}). Enable it in Settings > Account or set ${ENV_VARS.localApi}=1.`,
+      `Local scripts API is not running (no active state files in ${dir}). Start the Cairn server (enabled by default on 127.0.0.1 unless disabled with ${ENV_VARS.localApi}=0).`,
       EXIT.unreachable,
     );
   }

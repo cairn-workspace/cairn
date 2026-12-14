@@ -1,7 +1,7 @@
 import { Monitor, Moon, Sun } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { useApiMutations, useLocalApi, useSetLocalApiEnabled } from '../api/hooks.js';
+import { useApiMutations } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useNotificationPermission } from '../board/notify-banner.js';
 import { type NotifyPref, persistNotifyPref, readNotifyPref } from '../board/notify-pref.js';
@@ -10,7 +10,6 @@ import {
   SETTINGS_SELECT_TRIGGER_CLS,
   SettingsCard,
   SettingsRow,
-  SettingsSection,
   SettingsSegmented,
 } from '../components/settings-list.js';
 import { ToggleSwitch } from '../components/toggle-switch.js';
@@ -72,8 +71,6 @@ export function AccountPage() {
     notifyPref === null ? desktopShell || notifyPermission === 'granted' : notifyPref === 'on';
   const notifyBlocked = !desktopShell && notifyPrefOn && notifyPermission === 'denied';
   const devicePushLive = live && teamId !== undefined && !desktopShell && pushDeviceSupported();
-  const localApi = useLocalApi(live);
-  const setLocalApi = useSetLocalApiEnabled();
   const [theme, setTheme] = useState<ThemePreference>(() => readStoredTheme(safeLocalStorage()));
   const [deviceSubscribed, setDeviceSubscribed] = useState<boolean | null>(null);
   const deviceActual = useRef<boolean | null>(null);
@@ -214,39 +211,6 @@ export function AccountPage() {
             />
           </SettingsRow>
         </SettingsCard>
-        {live && localApi.data !== undefined && (
-          <SettingsSection title={t('本地脚本')} testId="account-local-api">
-            <SettingsCard>
-              <SettingsRow label={t('本地脚本接口')} testId="local-api-row">
-                {localApi.data.envControlled ? (
-                  <span className="text-ui text-content-secondary" data-testid="local-api-env-note">
-                    {t('由环境变量控制')}
-                  </span>
-                ) : (
-                  localApi.data.url !== null && (
-                    <span
-                      className="font-mono text-ui text-content-secondary tabular-nums"
-                      data-testid="local-api-url"
-                    >
-                      {localApi.data.url}
-                    </span>
-                  )
-                )}
-                <ToggleSwitch
-                  aria-label={t('本地脚本接口')}
-                  data-testid="local-api-toggle"
-                  checked={localApi.data.enabled}
-                  disabled={setLocalApi.isPending || localApi.data.envControlled}
-                  onCheckedChange={(checked) => {
-                    setLocalApi.mutate(checked, {
-                      onError: (error) => toastError(t('保存失败，请重试。'), error),
-                    });
-                  }}
-                />
-              </SettingsRow>
-            </SettingsCard>
-          </SettingsSection>
-        )}
       </div>
     </PageShell>
   );
