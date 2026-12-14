@@ -3,7 +3,12 @@ import { sql } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { openMemoryDb } from '../src/db/client.js';
 import { team } from '../src/db/schema.js';
-import { readTopModels, writeTopModels } from '../src/services/top-models.js';
+import {
+  appendTopModel,
+  isTopModelMember,
+  readTopModels,
+  writeTopModels,
+} from '../src/services/top-models.js';
 import { bootServer, redeemTestPairing, req, type TestServer } from './helpers.js';
 
 const OPUS: TopModel = {
@@ -249,5 +254,43 @@ describe('only the owner page changes the list', () => {
     });
     expect(res.status).toBe(200);
     expect(await read(s, ownerHeaders)).toEqual({ models: [SOL] });
+  });
+});
+
+describe('Devin wired vs base top-models normalization', () => {
+  test('appendTopModel does not duplicate or corrupt when wired devin/swe-2-1-xhigh matches stored swe-2-1', () => {
+    const db = openMemoryDb();
+    db.insert(team).values({ id: 't1', name: 'Team 1', createdAt: 1 }).run();
+    writeTopModels(db, 't1', [{ provider: 'devin', modelId: 'swe-2-1', thinkingLevel: 'xhigh' }]);
+
+    const res = appendTopModel(db, 't1', {
+      provider: 'devin',
+      modelId: 'swe-2-1-xhigh',
+      thinkingLevel: null,
+    });
+
+    expect(res.added).toBe(false);
+    expect(readTopModels(db, 't1').models).toEqual([
+      { provider: 'devin', modelId: 'swe-2-1', thinkingLevel: 'xhigh' },
+    ]);
+    expect(isTopModelMember(db, 't1', 'devin/swe-2-1-xhigh')).toBe(true);
+    expect(isTopModelMember(db, 't1', 'swe-2-1-xhigh')).toBe(true);
+    expect(isTopModelMember(db, 't1', 'devin/swe-2-1')).toBe(true);
+  });
+
+  test('writeTopModels deduplicates mixed base and wired Devin entries', () => {
+    const db = openMemoryDb();
+    db.insert(team).values({ id: 't2', name: 'Team 2', createdAt: 1 }).run();
+    const written = writeTopModels(db, 't2', [
+      { provider: 'devin', modelId: 'swe-2-1', thinkingLevel: 'xhigh' },
+      { provider: 'devin', modelId: 'swe-2-1-xhigh', thinkingLevel: null },
+    ]);
+
+    expect(written.models).toEqual([
+      { provider: 'devin', modelId: 'swe-2-1', thinkingLevel: 'xhigh' },
+    ]);
+    expect(readTopModels(db, 't2').models).toEqual([
+      { provider: 'devin', modelId: 'swe-2-1', thinkingLevel: 'xhigh' },
+    ]);
   });
 });

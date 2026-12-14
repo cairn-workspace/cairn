@@ -31,6 +31,10 @@ function parseStored(raw: string): TopModel[] | null {
   }
 }
 
+function canonicalModelId(providerId: string, modelId: string): string {
+  return providerId === 'devin' ? (devinSweVariant(modelId)?.baseId ?? modelId) : modelId;
+}
+
 function hydrated(model: TopModel): TopModel {
   const legacy = model.provider === 'devin' ? devinSweVariant(model.modelId) : null;
   return legacy === null
@@ -71,8 +75,15 @@ export function writeTopModels(
 ): TopModelsEnvelope {
   const stored = storedFavorites(db, teamId);
   const previous = stored.state === 'ok' ? stored.models : [];
+  const normalized: TopModel[] = [];
+  for (const raw of models) {
+    const item = hydrated(raw);
+    if (favoriteModelOf(normalized, item) === undefined) {
+      normalized.push(item);
+    }
+  }
   const serialized = JSON.stringify(
-    models.map((model) => {
+    normalized.map((model) => {
       const old = previous.find((candidate) => {
         const view = hydrated(candidate);
         return (
@@ -98,15 +109,18 @@ export function writeTopModels(
     .values({ teamId, models: serialized, updatedAt })
     .onConflictDoUpdate({ target: teamTopModels.teamId, set: { models: serialized, updatedAt } })
     .run();
-  return { models, updatedAt };
+  return { models: normalized, updatedAt };
 }
 
 function favoriteModelOf(
   models: readonly TopModel[] | null,
   ref: { provider: string; modelId: string },
 ): TopModel | undefined {
+  const targetId = canonicalModelId(ref.provider, ref.modelId);
   return (models ?? []).find(
-    (model) => model.provider === ref.provider && model.modelId === ref.modelId,
+    (model) =>
+      model.provider === ref.provider &&
+      canonicalModelId(model.provider, model.modelId) === targetId,
   );
 }
 
@@ -120,8 +134,9 @@ export function appendTopModel(
     throw new HttpError(409, AGENT_FAVORITE_LIST_CORRUPT);
   }
   const current = stored.state === 'ok' ? stored.models.map(hydrated) : [];
-  if (favoriteModelOf(current, model) !== undefined) return { added: false, models: current };
-  const models = [...current, model];
+  const next = hydrated(model);
+  if (favoriteModelOf(current, next) !== undefined) return { added: false, models: current };
+  const models = [...current, next];
   writeTopModels(db, teamId, models);
   return { added: true, models };
 }
@@ -141,7 +156,9 @@ export function isTopModelMember(
     const modelId = trimmed.slice(slash + 1);
     return favoriteModelOf(models, { provider, modelId }) !== undefined;
   }
-  return models.some((m) => m.modelId === trimmed);
+  return models.some(
+    (m) => canonicalModelId(m.provider, m.modelId) === canonicalModelId(m.provider, trimmed),
+  );
 }
 
 export function isTopModelAvailable(
