@@ -400,10 +400,26 @@ export function ProvidersSection() {
   );
   const accountHosts = useAccountHosts();
   const resetClock = useResetClock();
-  const vendorEntries = listedVendors(accountHosts.hosts).map((vendor) => ({
-    item: accountVendorItem(vendor, accountHosts, t, (ts) => resetClock(ts, now)),
-    editor: <AccountVendorDetail vendor={vendor} accountHosts={accountHosts} />,
-  }));
+  const vendorEntries = orderByKeys(
+    listedVendors(accountHosts.hosts).map((vendor) => ({
+      item: accountVendorItem(vendor, accountHosts, t, (ts) => resetClock(ts, now)),
+      editor: <AccountVendorDetail vendor={vendor} accountHosts={accountHosts} />,
+    })),
+    (entry) => [entry.item.id],
+    order,
+  );
+  const reorderProviders = (nextProviderIds: string[]) => {
+    const hasLeadOrder = order?.some((key) => key.startsWith('account:')) === true;
+    reorder(
+      hasLeadOrder
+        ? [...vendorEntries.map((entry) => entry.item.id), ...nextProviderIds]
+        : nextProviderIds,
+    );
+  };
+  const reorderVendors = (nextVendorIds: string[]) => {
+    const providerIds = entries.map((entry) => entry.item.id);
+    reorder(providerIds.length > 0 ? [...nextVendorIds, ...providerIds] : nextVendorIds);
+  };
   const accountsSettled = !accountHosts.query.isPending && !accountHosts.query.isError;
   const itemParam = searchParams.get('item');
   const selected =
@@ -435,7 +451,8 @@ export function ProvidersSection() {
             : {})}
           selectedId={selected?.item.id ?? null}
           onSelect={(id) => setParams({ item: id })}
-          onReorder={reorder}
+          onReorder={reorderProviders}
+          onReorderLead={reorderVendors}
           footer={
             <Button
               variant="ghost"

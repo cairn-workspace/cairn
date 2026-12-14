@@ -5,7 +5,7 @@ export const PROVIDER_ORDER_MAX = 500;
 const providerKeySchema = z
   .string()
   .max(200)
-  .regex(/^(subscription|provider):[^\s]+$/);
+  .regex(/^(subscription|provider|account):[^\s]+$/);
 
 export const providerOrderBodySchema = z.object({
   order: z

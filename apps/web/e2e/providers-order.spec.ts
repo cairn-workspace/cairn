@@ -20,13 +20,18 @@ const PROVIDERS = [
   provider('p-b', 'anthropic-max'),
 ];
 
+const leadNames = (page: Page) =>
+  page
+    .locator('[data-testid="provider-list-lead"] [data-testid="provider-instance"]')
+    .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-instance-id')));
+
 const names = (page: Page) =>
   page
     .locator('[data-testid="provider-instance"][data-instance-id^="provider:"]')
     .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-instance-id')));
 
 async function waitForKeyboardDragReady(page: Page) {
-  await expect(page.locator('[id^="DndLiveRegion-"]')).toContainText('移到第');
+  await expect(page.locator('[id^="DndLiveRegion-"]', { hasText: '移到第' })).toHaveCount(1);
   await page.evaluate(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 }
 
@@ -232,4 +237,69 @@ test('A10: hovering or focusing a provider row adds no move buttons and leaves i
   expect(saved).toEqual([moved]);
   await page.reload();
   await expect.poll(() => names(page)).toEqual(moved);
+});
+
+test('dragging a subscription row moves it, preserves API key order, and survives a reload', async ({
+  page,
+}) => {
+  const saved: string[][] = [];
+  await mount(page, saved);
+  await page.goto('/app/resources/providers');
+  await expect.poll(() => leadNames(page)).toEqual([
+    'account:claude',
+    'account:codex',
+    'account:devin',
+    'account:opencode',
+    'account:antigravity',
+  ]);
+
+  const target = await page.locator('[data-instance-id="account:claude"]').boundingBox();
+  const from = await page.locator('[data-instance-id="account:codex"]').boundingBox();
+  if (target === null || from === null) throw new Error('subscription rows not laid out');
+
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2, target.y - 20, { steps: 12 });
+  await page.mouse.up();
+
+  const movedLead = [
+    'account:codex',
+    'account:claude',
+    'account:devin',
+    'account:opencode',
+    'account:antigravity',
+  ];
+  await expect.poll(() => leadNames(page)).toEqual(movedLead);
+  expect(saved).toEqual([[...movedLead, ...DEFAULT]]);
+
+  await page.reload();
+  await expect.poll(() => leadNames(page)).toEqual(movedLead);
+  await expect.poll(() => names(page)).toEqual(DEFAULT);
+});
+
+test('A10: keyboard Space + arrow moves a subscription row', async ({ page }) => {
+  const saved: string[][] = [];
+  await mount(page, saved);
+  await page.goto('/app/resources/providers');
+  await expect(
+    page.locator('[data-instance-id="account:claude"] [data-testid="provider-drag-grip"]'),
+  ).toHaveCount(1);
+
+  await page.locator('[data-instance-id="account:claude"] button').first().focus();
+  await page.keyboard.press('Space');
+  await expect(page.locator('[data-dragging="true"]')).toHaveCount(1);
+  await waitForKeyboardDragReady(page);
+  const displaced = page.locator('[data-instance-id="account:codex"]');
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => displaced.getAttribute('style')).toMatch(/translate3d\(0px, -/);
+  await page.keyboard.press('Space');
+
+  await expect.poll(() => leadNames(page)).toEqual([
+    'account:codex',
+    'account:claude',
+    'account:devin',
+    'account:opencode',
+    'account:antigravity',
+  ]);
+  expect(saved).toHaveLength(1);
 });

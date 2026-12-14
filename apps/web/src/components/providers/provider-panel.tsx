@@ -542,6 +542,7 @@ export function ProviderPanel({
   selectedId,
   onSelect,
   onReorder,
+  onReorderLead,
   lead,
   caption,
   header,
@@ -553,7 +554,7 @@ export function ProviderPanel({
   selectedId: string | null;
   onSelect: (id: string) => void;
   onReorder?: (ids: string[]) => void;
-  /** Fixed rows above the sortable ones, under their own caption (the subscription vendors above the API keys). */
+  onReorderLead?: (ids: string[]) => void;
   lead?: { caption: string; items: ProviderItem[] };
   /** The sortable rows' caption, shown when there is a `lead`. */
   caption?: string;
@@ -576,14 +577,23 @@ export function ProviderPanel({
             <>
               <p className={LIST_CAPTION_CLS}>{lead.caption}</p>
               <div data-testid="provider-list-lead" className="flex flex-col gap-0.5">
-                {lead.items.map((item) => (
-                  <ProviderInstanceRow
-                    key={item.id}
-                    item={item}
-                    selected={item.id === selectedId}
-                    onSelect={() => onSelect(item.id)}
+                {onReorderLead === undefined ? (
+                  lead.items.map((item) => (
+                    <ProviderInstanceRow
+                      key={item.id}
+                      item={item}
+                      selected={item.id === selectedId}
+                      onSelect={() => onSelect(item.id)}
+                    />
+                  ))
+                ) : (
+                  <SortableRows
+                    items={lead.items}
+                    selectedId={selectedId}
+                    onSelect={onSelect}
+                    onReorder={onReorderLead}
                   />
-                ))}
+                )}
               </div>
               {caption !== undefined && <p className={cn(LIST_CAPTION_CLS, 'pt-4')}>{caption}</p>}
             </>
