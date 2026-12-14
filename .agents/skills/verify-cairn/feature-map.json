@@ -3285,6 +3285,7 @@
           "apps/server/test/chief-schedule-exact-minute.test.ts",
           "apps/server/test/coordinator-global.test.ts",
           "apps/server/test/coordinator-provider-schedules.test.ts",
+          "apps/server/test/coordinator-schedule-tool-guidance.test.ts",
           "apps/server/test/correction-classification.test.ts",
           "apps/server/test/due-events.test.ts",
           "apps/server/test/github-label-state.test.ts",
