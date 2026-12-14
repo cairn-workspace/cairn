@@ -71,42 +71,49 @@ function scheduleDeferredBoot(): void {
 }
 
 function mount(): void {
-  void Promise.all([
-    import('react'),
-    import('react-dom/client'),
-    import('./App.js'),
-    import('./desktop-shell.js'),
-  ]).then(([{ StrictMode }, { createRoot }, { App, router }, desktopShell]) => {
-    if (
-      desktopShell.markDesktopShell(
-        document.documentElement,
-        navigator.userAgent,
-        window.location.pathname,
-      )
-    ) {
-      desktopShell.syncDesktopFullScreen(document.documentElement);
-    }
-    desktopShell.followDesktopNavigation((path) => void router.navigate(path));
-    void desktopShell.showPendingRollbackNotice();
-    createRoot(rootContainer).render(
-      <StrictMode>
-        <App />
-      </StrictMode>,
-    );
-    window.setTimeout(scheduleDeferredBoot, 50);
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        const boot = document.getElementById('boot');
-        if (boot === null) return;
-        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-          boot.remove();
-          return;
-        }
-        boot.style.pointerEvents = 'none';
-        boot.style.opacity = '0';
-        window.setTimeout(() => boot.remove(), 240);
+  void Promise.all([import('react'), import('react-dom/client')]).then(() => {
+    window.setTimeout(() => {
+      void Promise.all([import('react-router'), import('@tanstack/react-query')]).then(() => {
+        window.setTimeout(() => {
+          void import('./api/provider.js').then(() => {
+            window.setTimeout(() => {
+              void Promise.all([import('./App.js'), import('./desktop-shell.js')]).then(
+                ([{ mountApp, router }, desktopShell]) => {
+                  if (
+                    desktopShell.markDesktopShell(
+                      document.documentElement,
+                      navigator.userAgent,
+                      window.location.pathname,
+                    )
+                  ) {
+                    desktopShell.syncDesktopFullScreen(document.documentElement);
+                  }
+                  desktopShell.followDesktopNavigation((path) => void router.navigate(path));
+                  void desktopShell.showPendingRollbackNotice();
+                  window.setTimeout(() => {
+                    mountApp(rootContainer);
+                    window.setTimeout(scheduleDeferredBoot, 50);
+                    requestAnimationFrame(() => {
+                      requestAnimationFrame(() => {
+                        const boot = document.getElementById('boot');
+                        if (boot === null) return;
+                        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                          boot.remove();
+                          return;
+                        }
+                        boot.style.pointerEvents = 'none';
+                        boot.style.opacity = '0';
+                        window.setTimeout(() => boot.remove(), 240);
+                      });
+                    });
+                  }, 0);
+                },
+              );
+            }, 0);
+          });
+        }, 0);
       });
-    });
+    }, 0);
   });
 }
 

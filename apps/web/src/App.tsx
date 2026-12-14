@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { type ReactNode, Suspense, useEffect, useState } from 'react';
+import { type ReactNode, StrictMode, Suspense, useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Navigate, type RouteObject, useLocation } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { ApiProvider, LiveDataBridge } from './api/provider.js';
@@ -291,5 +292,13 @@ export function App() {
         ) : null}
       </I18nProvider>
     </ApiProvider>
+  );
+}
+
+export function mountApp(container: HTMLElement): void {
+  createRoot(container).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
   );
 }

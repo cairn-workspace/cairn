@@ -1,10 +1,23 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { Outlet, useLocation } from 'react-router';
-import { MachineIdentityContext } from '../components/machine-label.js';
-import { Badge } from '../components/ui/badge.js';
-import { Button } from '../components/ui/button.js';
-import { toastError } from '../components/ui/toaster.js';
+import { MachineIdentityContext } from '../components/machine-identity-context.js';
+
+const OutageOverlayBadge = lazy(() =>
+  import('../components/outage-overlay-badge.js').then((m) => ({
+    default: m.OutageOverlayBadge,
+  })),
+);
+
 import { DemoBanner } from '../demo/demo-banner.js';
 import { DEMO_MODE } from '../demo/demo-gate.js';
 import { USER_NAME } from '../fixtures/core.js';
@@ -79,14 +92,15 @@ export function createProductQueryClient(): QueryClient {
             const locale = activeLocale();
             const action = context?.meta?.action;
             const dict = currentEnDict();
-            toastError(
+            const title =
               action === undefined
                 ? translate(locale, dict, '操作失败，请重试。')
                 : translate(locale, dict, '{action}失败', {
                     action: translate(locale, dict, action),
-                  }),
-              error,
-            );
+                  });
+            void import('../components/ui/toaster.js').then(({ toastError }) => {
+              toastError(title, error);
+            });
           }, 0);
         },
       },
@@ -189,22 +203,9 @@ export function LiveDataBridge({
     <BootstrapGateContext.Provider value={bootstrapPending}>
       <LiveDataContext.Provider value={value}>
         {showOverlayBadge && (
-          <div
-            role="status"
-            className="fixed top-2 right-3 z-(--z-dialog) flex items-center gap-1.5"
-          >
-            <Badge variant="secondary" className="bg-popover text-muted-foreground transition-none">
-              {t('无法连接服务器')}
-            </Badge>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-5 px-2 text-caption text-muted-foreground"
-              onClick={outage.retryNow}
-            >
-              {t('立即重试')}
-            </Button>
-          </div>
+          <Suspense fallback={null}>
+            <OutageOverlayBadge retryNow={outage.retryNow} />
+          </Suspense>
         )}
         <MachineIdentityContext.Provider
           value={

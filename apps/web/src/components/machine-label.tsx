@@ -1,7 +1,6 @@
-import type { MachineCapabilities } from '@cairn/shared';
 import { cn } from 'cn';
 import { Monitor } from 'lucide-react';
-import { createContext, useContext } from 'react';
+import { useContext } from 'react';
 import {
   type SimpleIcon,
   siAlmalinux,
@@ -33,13 +32,9 @@ export { machineDisplayName } from './machine-display-name.js';
 const SUFFIX_LENGTH = 4;
 const NON_ALPHANUMERIC = /[^a-z0-9]/gi;
 
-export interface NamedMachine {
-  id?: string | null;
-  name: string;
-  capabilities?: Pick<MachineCapabilities, 'osPlatform' | 'osDistribution' | 'arch'> | null;
-}
+import { MachineIdentityContext, type NamedMachine } from './machine-identity-context.js';
 
-export const MachineIdentityContext = createContext<readonly NamedMachine[]>([]);
+export { MachineIdentityContext, type NamedMachine };
 
 const DISTRIBUTIONS: Readonly<Record<string, SimpleIcon>> = {
   almalinux: siAlmalinux,

@@ -70,16 +70,20 @@ export default defineConfig(({ mode }) => ({
     modulePreload: {
       resolveDependencies(_filename, deps, { hostType }) {
         if (hostType !== 'html') return deps;
-        // Never preload heavy on-demand libraries (terminal, PDF, DOCX, noVNC, GenUI parser) in index.html.
         return deps.filter(
           (dep) =>
-            !/(?:^|\/)(?:xterm-vendor|pdf-vendor|docx-vendor|novnc-vendor|genui-parser)-/.test(dep),
+            !/(?:^|\/)(?:xterm-vendor|pdf-vendor|docx-vendor|novnc-vendor|genui-parser|react-vendor|router-query-vendor|ui-vendor|zod-vendor)-/.test(
+              dep,
+            ),
         );
       },
     },
     rollupOptions: {
       output: {
         manualChunks(id) {
+          if (id.includes('preload-helper')) {
+            return 'preload-helper';
+          }
           if (
             id.includes('/node_modules/react/') ||
             id.includes('/node_modules/react-dom/') ||
@@ -101,6 +105,26 @@ export default defineConfig(({ mode }) => ({
           }
           if (id.includes('/node_modules/acorn') || id.includes('/node_modules/acorn-jsx/')) {
             return 'genui-parser';
+          }
+          if (
+            id.includes('/node_modules/react-router') ||
+            id.includes('/node_modules/@tanstack/')
+          ) {
+            return 'router-query-vendor';
+          }
+          if (
+            id.includes('/node_modules/@base-ui/') ||
+            id.includes('/node_modules/@radix-ui/') ||
+            id.includes('/node_modules/cmdk/') ||
+            id.includes('/node_modules/sonner/') ||
+            id.includes('/node_modules/clsx/') ||
+            id.includes('/node_modules/tailwind-merge/') ||
+            id.includes('/node_modules/class-variance-authority/')
+          ) {
+            return 'ui-vendor';
+          }
+          if (id.includes('/node_modules/zod/')) {
+            return 'zod-vendor';
           }
           return undefined;
         },
