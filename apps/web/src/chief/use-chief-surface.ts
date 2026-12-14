@@ -39,13 +39,13 @@ import { useLiveData } from '../api/provider.js';
 import { useConversationStream } from '../api/sse.js';
 import { MESSAGE_PARAM } from '../board/message-jump.js';
 import { THREAD_PARAM } from '../board/thread-copy.js';
-import type { EarlierPages } from '../components/chat/earlier-loader.js';
 import { toast, toastError } from '../components/ui/toaster.js';
 import { blockDemoWrite, DEMO_MODE } from '../demo/demo-gate.js';
 import { chiefDefault } from '../fixtures/chief.js';
 import type { ChiefContent, ChiefStreamItem, FixtureSet } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
+import type { EarlierPages } from '../oar/virtuoso-stream.js';
 import { settingsHref } from '../settings/settings-href.js';
 import { isApprovalRequest } from './approval-card-model.js';
 import {

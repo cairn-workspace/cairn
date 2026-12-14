@@ -1,0 +1,428 @@
+import { cn } from 'cn';
+import {
+  forwardRef,
+  type HTMLAttributes,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { type Components, Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
+
+export interface EarlierPages {
+  loading: boolean;
+  failed: boolean;
+  onLoad: () => void;
+}
+
+export interface VirtuosoStreamHandle {
+  scrollToIndex: (
+    index: number,
+    options?: { align?: 'start' | 'center' | 'end'; behavior?: 'auto' | 'smooth' },
+  ) => void;
+}
+
+export interface VirtuosoStreamProps {
+  cacheKey: string;
+  keys: readonly (string | number)[];
+  scrollParent: HTMLElement | null;
+  focusIndex?: number | null;
+  earlier?: EarlierPages | undefined;
+  hasEarlier?: boolean;
+  initialScroll?: 'bottom' | 'top';
+  followOutput?: boolean;
+  overscan?: number;
+  listTestId?: string;
+  listClassName?: string;
+  handleRef?: RefObject<VirtuosoStreamHandle | null>;
+  renderRow: (index: number) => ReactNode;
+}
+
+const BASE_FIRST_ITEM_INDEX = 100_000;
+const TOP_LOAD_EDGE = 200;
+const DEFAULT_ITEM_HEIGHT = 64;
+
+interface ListContext {
+  listTestId?: string | undefined;
+  listClassName?: string | undefined;
+  onListElement?: (el: HTMLDivElement | null) => void;
+}
+
+const VirtuosoList = forwardRef<
+  HTMLDivElement,
+  HTMLAttributes<HTMLDivElement> & { context?: ListContext }
+>(function VirtuosoList({ context, className, style, ...props }, ref) {
+  const setRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (typeof ref === 'function') {
+        ref(node);
+      } else if (ref != null) {
+        ref.current = node;
+      }
+      context?.onListElement?.(node);
+    },
+    [ref, context],
+  );
+  return (
+    <div
+      ref={setRef}
+      data-testid={context?.listTestId}
+      className={cn('w-full min-w-0', context?.listClassName, className)}
+      style={{ ...style, overflowAnchor: 'none', visibility: 'visible' }}
+      {...props}
+    />
+  );
+});
+
+const virtuosoComponents: Components<unknown, ListContext> = {
+  List: VirtuosoList,
+};
+
+export function computePrependedCount(
+  prevKeys: readonly (string | number)[],
+  nextKeys: readonly (string | number)[],
+): number {
+  if (prevKeys.length === 0 || nextKeys.length <= prevKeys.length) return 0;
+  const firstPrev = prevKeys[0];
+  if (firstPrev === undefined) return 0;
+  const shiftedIndex = nextKeys.indexOf(firstPrev);
+  if (shiftedIndex <= 0) return 0;
+  if (prevKeys.length > 1 && nextKeys[shiftedIndex + 1] !== prevKeys[1]) return 0;
+  return shiftedIndex;
+}
+
+export function VirtuosoStream({
+  cacheKey,
+  keys,
+  scrollParent,
+  focusIndex = null,
+  earlier,
+  hasEarlier = false,
+  initialScroll = 'bottom',
+  followOutput = false,
+  overscan = 4,
+  listTestId,
+  listClassName,
+  handleRef,
+  renderRow,
+}: VirtuosoStreamProps) {
+  const virtuosoRef = useRef<VirtuosoHandle | null>(null);
+  const firstItemIndexRef = useRef(BASE_FIRST_ITEM_INDEX);
+  const prevCacheKeyRef = useRef(cacheKey);
+  const prevKeysRef = useRef<readonly (string | number)[]>(keys);
+  const pinBottomRef = useRef(initialScroll === 'bottom' && focusIndex === null);
+  const settledRef = useRef(false);
+  const [settled, setSettled] = useState(false);
+  const prevFollowOutputRef = useRef(followOutput);
+  const listElementRef = useRef<HTMLDivElement | null>(null);
+  const pendingAnchorRef = useRef<{ index: string; beforeTop: number; until: number } | null>(null);
+
+  if (prevCacheKeyRef.current !== cacheKey) {
+    prevCacheKeyRef.current = cacheKey;
+    firstItemIndexRef.current = BASE_FIRST_ITEM_INDEX;
+    pinBottomRef.current = initialScroll === 'bottom' && focusIndex === null;
+    settledRef.current = false;
+    pendingAnchorRef.current = null;
+  } else if (prevKeysRef.current !== keys) {
+    const prepended = computePrependedCount(prevKeysRef.current, keys);
+    if (prepended > 0) {
+      if (!pinBottomRef.current && scrollParent !== null && listElementRef.current !== null) {
+        const vpTop = scrollParent.getBoundingClientRect().top;
+        const rows = listElementRef.current.querySelectorAll<HTMLElement>('[data-item-index]');
+        for (const row of rows) {
+          const rect = row.getBoundingClientRect();
+          if (rect.bottom >= vpTop) {
+            const idx = row.getAttribute('data-item-index');
+            if (idx !== null) {
+              pendingAnchorRef.current = {
+                index: idx,
+                beforeTop: rect.top - vpTop,
+                until: Date.now() + 1500,
+              };
+            }
+            break;
+          }
+        }
+      }
+      firstItemIndexRef.current = Math.max(0, firstItemIndexRef.current - prepended);
+    } else if (keys.length === 0) {
+      firstItemIndexRef.current = BASE_FIRST_ITEM_INDEX;
+    }
+  }
+  prevKeysRef.current = keys;
+
+  if (focusIndex !== null) {
+    pinBottomRef.current = false;
+  } else if (!followOutput) {
+    pinBottomRef.current = false;
+  } else if (!prevFollowOutputRef.current && followOutput && initialScroll === 'bottom') {
+    pinBottomRef.current = true;
+  }
+  prevFollowOutputRef.current = followOutput;
+
+  const firstItemIndex = firstItemIndexRef.current;
+
+  const snapToBottom = useCallback(() => {
+    if (scrollParent === null) return;
+    const maxTop = Math.max(0, scrollParent.scrollHeight - scrollParent.clientHeight);
+    if (scrollParent.scrollTop < maxTop - 1) {
+      scrollParent.scrollTop = maxTop;
+    }
+  }, [scrollParent]);
+
+  const alignAnchor = useCallback(() => {
+    if (scrollParent === null || listElementRef.current === null) return;
+    const anchor = pendingAnchorRef.current;
+    if (anchor === null) return;
+    if (Date.now() > anchor.until) {
+      pendingAnchorRef.current = null;
+      return;
+    }
+    const el = listElementRef.current.querySelector<HTMLElement>(
+      `[data-item-index="${anchor.index}"]`,
+    );
+    if (el === null) return;
+    const vpTop = scrollParent.getBoundingClientRect().top;
+    const afterTop = el.getBoundingClientRect().top - vpTop;
+    const delta = afterTop - anchor.beforeTop;
+    if (Math.abs(delta) > 0.5) {
+      scrollParent.scrollTop += delta;
+    }
+  }, [scrollParent]);
+
+  // Keep the viewport pinned at the bottom during initial measurement or when
+  // followOutput is active (including after JumpToLatestButton or thread switch).
+  useLayoutEffect(() => {
+    if (scrollParent === null || keys.length === 0) return;
+    if (pinBottomRef.current) {
+      snapToBottom();
+      return;
+    }
+    if (pendingAnchorRef.current === null) return;
+    alignAnchor();
+    const frame = requestAnimationFrame(alignAnchor);
+    return () => cancelAnimationFrame(frame);
+  }, [scrollParent, keys.length, followOutput, cacheKey, snapToBottom, alignAnchor]);
+
+  useEffect(() => {
+    setSettled(false);
+    settledRef.current = false;
+  }, [cacheKey]);
+
+  useEffect(() => {
+    if (scrollParent === null || keys.length === 0) return;
+    if (pinBottomRef.current) snapToBottom();
+    let frame2 = 0;
+    const frame1 = requestAnimationFrame(() => {
+      if (pinBottomRef.current) snapToBottom();
+      frame2 = requestAnimationFrame(() => {
+        if (pinBottomRef.current) snapToBottom();
+        settledRef.current = true;
+        setSettled(true);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame1);
+      if (frame2 !== 0) cancelAnimationFrame(frame2);
+    };
+  }, [scrollParent, keys.length, followOutput, cacheKey, snapToBottom]);
+
+  const handleListElement = useCallback(
+    (el: HTMLDivElement | null) => {
+      listElementRef.current = el;
+      if (el !== null && pinBottomRef.current) {
+        snapToBottom();
+      }
+    },
+    [snapToBottom],
+  );
+
+  useEffect(() => {
+    const el = listElementRef.current;
+    if (el === null || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (pinBottomRef.current) snapToBottom();
+      else alignAnchor();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [cacheKey, keys.length, snapToBottom, alignAnchor]);
+
+  // Clear initial bottom pin as soon as the user scrolls upward.
+  useEffect(() => {
+    if (scrollParent === null || initialScroll !== 'bottom') return;
+    const onWheel = (event: WheelEvent) => {
+      pendingAnchorRef.current = null;
+      if (event.deltaY < 0) {
+        pinBottomRef.current = false;
+        settledRef.current = true;
+      }
+    };
+    const onTouchMove = () => {
+      pendingAnchorRef.current = null;
+      pinBottomRef.current = false;
+      settledRef.current = true;
+    };
+    const onScroll = () => {
+      if (!settledRef.current || !pinBottomRef.current) return;
+      const gap = scrollParent.scrollHeight - scrollParent.scrollTop - scrollParent.clientHeight;
+      if (gap > 48) {
+        pinBottomRef.current = false;
+      }
+    };
+    scrollParent.addEventListener('wheel', onWheel, { passive: true });
+    scrollParent.addEventListener('touchmove', onTouchMove, { passive: true });
+    scrollParent.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      scrollParent.removeEventListener('wheel', onWheel);
+      scrollParent.removeEventListener('touchmove', onTouchMove);
+      scrollParent.removeEventListener('scroll', onScroll);
+    };
+  }, [scrollParent, initialScroll]);
+
+  useImperativeHandle(
+    handleRef,
+    () => ({
+      scrollToIndex: (index, options) => {
+        if (index < 0 || index >= keys.length) return;
+        virtuosoRef.current?.scrollToIndex({
+          index,
+          align: options?.align ?? 'center',
+          behavior: options?.behavior ?? 'auto',
+        });
+      },
+    }),
+    [keys.length],
+  );
+
+  const earlierRef = useRef(earlier);
+  earlierRef.current = earlier;
+  const hasEarlierRef = useRef(hasEarlier);
+  hasEarlierRef.current = hasEarlier;
+
+  const maybeLoadEarlier = useCallback((byUser: boolean) => {
+    const current = earlierRef.current;
+    if (!hasEarlierRef.current || current === undefined || current.loading) return;
+    if (current.failed && !byUser) return;
+    current.onLoad();
+  }, []);
+
+  // When a short newest page does not fill the viewport (or is already at the top),
+  // keep loading older pages until history ends or the viewport fills, unless the
+  // last request failed (wait for explicit user scroll to retry).
+  useEffect(() => {
+    if (
+      !settled ||
+      scrollParent === null ||
+      !hasEarlier ||
+      earlier == null ||
+      earlier.loading ||
+      earlier.failed
+    ) {
+      return;
+    }
+    const contentHeight = listElementRef.current?.scrollHeight ?? scrollParent.scrollHeight;
+    const fits = contentHeight <= scrollParent.clientHeight;
+    if (fits) {
+      maybeLoadEarlier(false);
+    }
+  }, [settled, scrollParent, hasEarlier, earlier, keys.length, maybeLoadEarlier]);
+
+  // Retry failed older-page loads only when the user explicitly scrolls/wheels/touches near the top.
+  useEffect(() => {
+    if (scrollParent === null || !hasEarlier) return;
+    const onUserScroll = () => {
+      if (scrollParent.scrollTop <= TOP_LOAD_EDGE) {
+        maybeLoadEarlier(true);
+      }
+    };
+    scrollParent.addEventListener('wheel', onUserScroll, { passive: true });
+    scrollParent.addEventListener('touchmove', onUserScroll, { passive: true });
+    return () => {
+      scrollParent.removeEventListener('wheel', onUserScroll);
+      scrollParent.removeEventListener('touchmove', onUserScroll);
+    };
+  }, [scrollParent, hasEarlier, maybeLoadEarlier]);
+
+  const initialTopMostItemIndex = useMemo(() => {
+    if (focusIndex !== null && focusIndex >= 0 && focusIndex < keys.length) {
+      return { index: focusIndex, align: 'center' as const };
+    }
+    if (initialScroll === 'bottom' && keys.length > 0) {
+      return { index: keys.length - 1, align: 'end' as const };
+    }
+    return 0;
+  }, [focusIndex, initialScroll, keys.length]);
+
+  const context = useMemo<ListContext>(
+    () => ({ listTestId, listClassName, onListElement: handleListElement }),
+    [listTestId, listClassName, handleListElement],
+  );
+
+  const computeItemKey = useCallback(
+    (virtualIndex: number) => {
+      const localIndex = virtualIndex - firstItemIndex;
+      return keys[localIndex] ?? virtualIndex;
+    },
+    [firstItemIndex, keys],
+  );
+
+  const itemContent = useCallback(
+    (virtualIndex: number) => {
+      const localIndex = virtualIndex - firstItemIndex;
+      if (localIndex < 0 || localIndex >= keys.length) return null;
+      return renderRow(localIndex);
+    },
+    [firstItemIndex, keys.length, renderRow],
+  );
+
+  const handleStartReached = useCallback(() => {
+    if (!settledRef.current) return;
+    if (
+      scrollParent !== null &&
+      pinBottomRef.current &&
+      scrollParent.scrollHeight > scrollParent.clientHeight
+    ) {
+      return;
+    }
+    maybeLoadEarlier(false);
+  }, [scrollParent, maybeLoadEarlier]);
+
+  const handleFollowOutput = useCallback(
+    (isAtBottom: boolean) => (followOutput && isAtBottom ? 'auto' : false),
+    [followOutput],
+  );
+
+  const handleTotalListHeightChanged = useCallback(() => {
+    if (pinBottomRef.current) snapToBottom();
+    else alignAnchor();
+  }, [snapToBottom, alignAnchor]);
+
+  if (scrollParent === null || keys.length === 0) return null;
+
+  return (
+    <Virtuoso
+      key={cacheKey}
+      ref={virtuosoRef}
+      customScrollParent={scrollParent}
+      totalCount={keys.length}
+      firstItemIndex={firstItemIndex}
+      initialTopMostItemIndex={initialTopMostItemIndex}
+      alignToBottom={initialScroll === 'bottom'}
+      defaultItemHeight={DEFAULT_ITEM_HEIGHT}
+      overscan={{ main: overscan * DEFAULT_ITEM_HEIGHT, reverse: 180 }}
+      computeItemKey={computeItemKey}
+      itemContent={itemContent}
+      startReached={handleStartReached}
+      followOutput={handleFollowOutput}
+      totalListHeightChanged={handleTotalListHeightChanged}
+      components={virtuosoComponents}
+      context={context}
+    />
+  );
+}

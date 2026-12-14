@@ -1,5 +1,4 @@
 import type { ApprovalDecision, AskUserAnswer } from '@cairn/shared';
-import { useVirtualizer } from '@tanstack/react-virtual';
 import { cn } from 'cn';
 import { Ban, CircleCheck } from 'lucide-react';
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react';
@@ -32,6 +31,7 @@ import type {
   OarStreamDisplayItem,
 } from './stream-model.js';
 import { coalesceStreamDisplayItems, settleStreamToolItems } from './stream-model.js';
+import { VirtuosoStream } from './virtuoso-stream.js';
 
 export type OarStreamDisplayMode = 'coordinator' | 'worker';
 
@@ -839,36 +839,21 @@ function VirtualizedOarEntries({
   onQuestionCancel?: OarStreamViewProps['onQuestionCancel'];
   onApprovalDecision?: OarStreamViewProps['onApprovalDecision'];
 }) {
-  const virtualizer = useVirtualizer({
-    count: entries.length,
-    getScrollElement: () => scrollElement,
-    estimateSize: () => 96,
-    getItemKey: (index) => {
-      const entry = entries[index];
-      return entry === undefined ? index : entryKeyOf(entry);
-    },
-    overscan: 6,
-    gap: displayMode === 'worker' ? 8 : 16,
-  });
-
+  const keys = entries.map((entry) => entryKeyOf(entry));
   return (
-    <div
-      data-testid="oar-stream-virtual-list"
-      className="relative w-full min-w-0"
-      style={{ height: virtualizer.getTotalSize() }}
-    >
-      {virtualizer.getVirtualItems().map((virtualItem) => {
-        const entry = entries[virtualItem.index];
+    <VirtuosoStream
+      cacheKey="oar-stream"
+      keys={keys}
+      scrollParent={scrollElement}
+      initialScroll="top"
+      overscan={6}
+      listTestId="oar-stream-virtual-list"
+      listClassName={cn('flex flex-col', displayMode === 'worker' ? 'gap-2' : 'gap-4')}
+      renderRow={(index) => {
+        const entry = entries[index];
         if (entry === undefined) return null;
         return (
-          <div
-            key={virtualItem.key}
-            data-index={virtualItem.index}
-            data-oar-index={entryIndexOf(entry)}
-            ref={virtualizer.measureElement}
-            className="absolute top-0 left-0 w-full min-w-0"
-            style={{ transform: `translateY(${virtualItem.start}px)` }}
-          >
+          <div data-oar-index={entryIndexOf(entry)} className="w-full min-w-0">
             {entry.kind === 'steps' ? (
               <OarStepTrace steps={entry.rows.map((row) => row.item)} />
             ) : (
@@ -881,8 +866,8 @@ function VirtualizedOarEntries({
             )}
           </div>
         );
-      })}
-    </div>
+      }}
+    />
   );
 }
 

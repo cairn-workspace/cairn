@@ -23,7 +23,6 @@ import { useConnected, useConnectionOutage } from '../api/connection-state.js';
 import { useArchivedTodos, useMachines, useProjects, useSkills, useTodos } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useUnreadThreadIds } from '../board/use-thread-unread.js';
-import { EarlierLoader, type EarlierPages } from '../components/chat/earlier-loader.js';
 import { FadeScrollerViewport } from '../components/chat/fade-scroller-viewport.js';
 import { FOLLOW_THRESHOLD, JumpToLatestButton } from '../components/chat/jump-to-latest.js';
 import { NarrowColumnProvider } from '../components/chat/message-press-menu.js';
@@ -44,7 +43,11 @@ import { WorkspaceFileConversationContext } from '../detail/workspace-file-link.
 import type { ChiefContent, ChiefStreamItem } from '../fixtures/records.js';
 import { GenuiCapabilitiesProvider } from '../genui/capabilities-context.js';
 import { useI18n } from '../i18n/provider.js';
-import { VirtualStream } from '../oar/virtual-stream.js';
+import {
+  type EarlierPages,
+  VirtuosoStream,
+  type VirtuosoStreamHandle,
+} from '../oar/virtuoso-stream.js';
 import { uploadMessageAttachments } from '../overlay/attachment-paste.js';
 import { useFileDrop } from '../overlay/file-drop.js';
 import type { MentionGroups } from '../overlay/mention-token.js';
@@ -54,6 +57,7 @@ import { type BubbleRun, bubbleRuns } from './bubble-runs.js';
 import { ChiefStreamRow, chiefStreamRowKey, chiefStreamRowKeys } from './chief-message-rows.js';
 import { ChiefConnectionBanner, ChiefOutageBanner } from './chief-outage-banner.js';
 import { QuestionArrivals } from './chief-question.js';
+import { chiefRowShows } from './chief-row-kinds.js';
 import { foldTaskCards, todoGlanceOf } from './chief-task-refs.js';
 import { CompactionDialogHost } from './compaction-dialog.js';
 import { serverDraftBinding } from './composer-binding.js';
@@ -69,7 +73,7 @@ import { useQuestionPending } from './question-pending.js';
 import { type QueuedMessage, QueueTabs } from './queue-tabs.js';
 import { QuickReplies } from './quick-replies.js';
 import { useQuoteMarks } from './quote-mark.js';
-import { ReaderFollowContext, useReaderFollow } from './reader-follow.js';
+import { ReaderFollowContext, useReaderFollow, useReaderLeft } from './reader-follow.js';
 import { StagedQuotes } from './reply-quote-block.js';
 import {
   draftFromSent,
@@ -114,7 +118,9 @@ function layoutStream(
   disclosure: ChiefDisclosure,
 ): StreamLayout {
   const { rows: folded, startedBy } = foldTaskCards(groupThreadEvents(list));
-  const grouped = discloseSteps(collapseThinkingRuns(folded), disclosure);
+  const grouped = discloseSteps(collapseThinkingRuns(folded), disclosure).filter(({ item }) =>
+    chiefRowShows(item, cardFailure),
+  );
   const { dividers, lastAt } = streamDividers(grouped, previousAt, cardFailure);
   return {
     grouped,
@@ -301,6 +307,7 @@ export function ChiefConversation({
       : undefined;
   const { scrollToEnd, scrollToMessage } = useMessageScroller();
   const { setReaderLeft } = useContext(ReaderFollowContext);
+  const readerLeft = useReaderLeft();
   const reader = useReaderFollow();
   const onFocusMessageRef = useRef(onFocusMessage);
   onFocusMessageRef.current = onFocusMessage;
@@ -393,7 +400,13 @@ export function ChiefConversation({
   const empty = (chief.stream?.length ?? 0) === 0;
   const heroLayout = empty && !heroCollapsed && !questionPending;
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const [viewportElement, setViewportElement] = useState<HTMLDivElement | null>(null);
+  const setViewportRefs = useCallback((node: HTMLDivElement | null) => {
+    viewportRef.current = node;
+    setViewportElement(node);
+  }, []);
   const streamRef = useRef<HTMLDivElement | null>(null);
+  const virtuosoRef = useRef<VirtuosoStreamHandle | null>(null);
   const connected = useConnected();
   const outage = useConnectionOutage();
   const restoreSent = (text: string) => {
@@ -703,6 +716,9 @@ export function ChiefConversation({
         target.scrollIntoView({ block: 'center' });
       }
     };
+    if (focusStreamIndex !== null) {
+      virtuosoRef.current?.scrollToIndex(focusStreamIndex, { align: 'center', behavior: 'auto' });
+    }
     const tryJump = () => {
       if (cancelled) return;
       const target = viewportRef.current?.querySelector(selector) ?? null;
@@ -826,7 +842,7 @@ export function ChiefConversation({
             <MessageScroller className={SCROLLER_ROOT_CLS} {...drop.bind}>
               <FadeScrollerViewport
                 reserveEnd={false}
-                ref={viewportRef}
+                ref={setViewportRefs}
                 {...reader.viewportProps}
                 data-testid="chief-body"
                 className="pb-8 scrollbar-gutter-both data-pending-scroll:visible data-pending-scroll:opacity-0 [--scroll-fade-size:24px] [html[data-narrow-chrome]_&]:[--scroll-fade-size-top:120px] [html[data-narrow-chrome]_&]:[--scroll-fade-inset-top:72px]"
@@ -862,11 +878,17 @@ export function ChiefConversation({
                               >
                                 {lead}
                                 {day == null ? (
-                                  <VirtualStream
+                                  <VirtuosoStream
                                     cacheKey={streamKey}
                                     keys={streamLayout.keys}
-                                    pinned={streamLayout.pinned}
+                                    scrollParent={viewportElement}
                                     focusIndex={focusStreamIndex}
+                                    earlier={earlier}
+                                    hasEarlier={chief.hasEarlier === true}
+                                    initialScroll="bottom"
+                                    followOutput={!readerLeft}
+                                    listTestId="chief-virtual-rows"
+                                    handleRef={virtuosoRef}
                                     renderRow={(n) => streamEntry(streamLayout, n)}
                                   />
                                 ) : (
@@ -890,14 +912,6 @@ export function ChiefConversation({
               <JumpToLatestButton label={t('滚动到最新')} onClick={reader.follow}>
                 <ArrowDown className="size-4" />
               </JumpToLatestButton>
-              {earlier != null && (
-                <EarlierLoader
-                  earlier={earlier}
-                  hasEarlier={chief.hasEarlier === true}
-                  rowCount={rows.length}
-                  viewportRef={viewportRef}
-                />
-              )}
             </MessageScroller>
             <SelectionReply
               containerRef={viewportRef}

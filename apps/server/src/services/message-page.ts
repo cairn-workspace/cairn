@@ -149,6 +149,10 @@ function writtenDuringTurn(messageId: string, stepId: string): boolean {
   return messageId.startsWith(`${stepId}-`) || messageId === quickRepliesRowId(stepId);
 }
 
+const TARGET_VISIBLE_TURNS = 25;
+const SCAN_BATCH_ROWS = 800;
+const MAX_SCAN_ROWS = 6000;
+
 export function newestMessagePage<T extends PagedTable>(
   db: Db,
   table: T,
@@ -158,21 +162,56 @@ export function newestMessagePage<T extends PagedTable>(
 ) {
   const quietSql =
     table === chiefMessage ? quietChiefMessageSql(quietScheduledTurns(db, ownerId)) : undefined;
-  const rows = db
-    .select()
-    .from(table as PagedTable)
-    .where(
-      and(
-        eq(ownerColumn(table), ownerId),
-        filter,
-        quietSql,
-        query.before !== undefined ? earlierThan(db, table, ownerId, query.before) : undefined,
-      ),
-    )
-    .orderBy(desc(table.createdAt), sql`rowid desc`)
-    .limit(query.limit + 1)
-    .all() as T['$inferSelect'][];
-  const messages = rows.slice(0, query.limit).reverse();
+  const whereClause = and(
+    eq(ownerColumn(table), ownerId),
+    filter,
+    quietSql,
+    query.before !== undefined ? earlierThan(db, table, ownerId, query.before) : undefined,
+  );
+  const collected: T['$inferSelect'][] = [];
+  let slice: T['$inferSelect'][] = [];
+  let hasEarlier = false;
+
+  while (collected.length < MAX_SCAN_ROWS) {
+    const batch = db
+      .select()
+      .from(table as PagedTable)
+      .where(whereClause)
+      .orderBy(desc(table.createdAt), sql`rowid desc`)
+      .limit(SCAN_BATCH_ROWS + 1)
+      .offset(collected.length)
+      .all() as T['$inferSelect'][];
+
+    const hasMoreInDb = batch.length > SCAN_BATCH_ROWS;
+    const pageRows = hasMoreInDb ? batch.slice(0, SCAN_BATCH_ROWS) : batch;
+    collected.push(...pageRows);
+
+    let userTurns = 0;
+    let cutIdx = -1;
+    for (let i = 0; i < collected.length; i += 1) {
+      if (collected[i]?.role === 'user') {
+        userTurns += 1;
+        if (userTurns >= TARGET_VISIBLE_TURNS) {
+          cutIdx = i;
+          break;
+        }
+      }
+    }
+
+    if (cutIdx >= 0) {
+      slice = collected.slice(0, cutIdx + 1);
+      hasEarlier = cutIdx + 1 < collected.length || hasMoreInDb;
+      break;
+    }
+
+    if (!hasMoreInDb || collected.length >= MAX_SCAN_ROWS) {
+      slice = collected;
+      hasEarlier = hasMoreInDb;
+      break;
+    }
+  }
+
+  const messages = slice.reverse();
   return {
     messages:
       table === chiefMessage
@@ -183,7 +222,7 @@ export function newestMessagePage<T extends PagedTable>(
             query,
           ) as T['$inferSelect'][])
         : messages,
-    hasEarlier: rows.length > query.limit,
+    hasEarlier,
   };
 }
 

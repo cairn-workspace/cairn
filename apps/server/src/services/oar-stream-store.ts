@@ -1085,6 +1085,11 @@ export class OarStreamStore implements RecordStream {
   }
 
   async read(rawInput: StreamReadRequest): Promise<StreamReadResponse> {
+    const hasExplicitLimit =
+      typeof rawInput === 'object' &&
+      rawInput !== null &&
+      'limit' in rawInput &&
+      rawInput.limit !== undefined;
     const input = streamReadRequestSchema.parse(rawInput);
     this.requireSession(input.sessionId);
     const records = this.readFileRecords(input.sessionId);
@@ -1094,6 +1099,24 @@ export class OarStreamStore implements RecordStream {
     if (afterSeq !== undefined) {
       const start = Math.max(0, afterSeq);
       window = records.slice(start, start + input.limit);
+    } else if (!hasExplicitLimit) {
+      const end =
+        beforeSeq !== undefined
+          ? Math.max(0, Math.min(records.length, beforeSeq - 1))
+          : records.length;
+      const floor = Math.max(0, end - 5000);
+      let userTurns = 0;
+      let start = floor;
+      for (let i = end - 1; i >= floor; i -= 1) {
+        if (records[i]?.kind === 'user') {
+          userTurns += 1;
+          if (userTurns >= 25) {
+            start = i;
+            break;
+          }
+        }
+      }
+      window = records.slice(start, end);
     } else if (beforeSeq !== undefined) {
       const end = Math.max(0, Math.min(records.length, beforeSeq - 1));
       window = records.slice(Math.max(0, end - input.limit), end);
