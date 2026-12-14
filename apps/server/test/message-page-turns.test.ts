@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { chiefMessage, chiefThread, session as sessionTable } from '../src/db/schema.js';
+import { chiefMessage, chiefThread } from '../src/db/schema.js';
 import { ensureChief } from '../src/services/chief-store.js';
 import { newestMessagePage } from '../src/services/message-page.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
@@ -54,8 +54,8 @@ describe('turn-aware backward pagination', () => {
           .values({
             id: `s-${turn}-${step}`,
             threadId,
-            role: 'tool',
-            content: JSON.stringify({ name: 'bash', step }),
+            role: 'assistant',
+            content: JSON.stringify([{ type: 'toolCall', id: `tc-${turn}-${step}`, name: 'bash' }]),
             createdAt: now + seq,
           })
           .run();
@@ -75,18 +75,22 @@ describe('turn-aware backward pagination', () => {
       seq += 1;
     }
 
-    const page1 = newestMessagePage(s.db, chiefMessage, threadId, {});
+    const page1 = newestMessagePage(s.db, chiefMessage, threadId, { limit: 100 });
     const page1Users = page1.messages.filter((m) => m.role === 'user');
-    const page1Robots = page1.messages.filter((m) => m.role === 'assistant');
+    const page1Robots = page1.messages.filter(
+      (m) =>
+        m.role === 'assistant' && typeof m.content === 'string' && m.content.startsWith('answer '),
+    );
     expect(page1Users.length).toBeGreaterThanOrEqual(25);
     expect(page1Robots.length).toBeGreaterThanOrEqual(25);
     expect(page1.messages[0]?.role).toBe('user');
-    expect(page1.nextCursor).not.toBeNull();
+    expect(page1.hasEarlier).toBe(true);
 
     const page2 = newestMessagePage(s.db, chiefMessage, threadId, {
-      before: page1.nextCursor ?? undefined,
+      limit: 100,
+      before: page1.messages[0]?.id,
     });
-    expect(page2.nextCursor).toBeUndefined();
+    expect(page2.hasEarlier).toBe(false);
     const allUsers = [...page2.messages, ...page1.messages].filter((m) => m.role === 'user');
     expect(allUsers.map((m) => m.content)).toEqual(
       Array.from({ length: 30 }, (_, i) => `question ${i}`),
@@ -98,71 +102,58 @@ describe('turn-aware backward pagination', () => {
     const dir = makeTestTempDir('oar-turn-page-');
     dirs.push(dir);
 
-    const sessionId = 'oar-turn-session-1';
     const now = Date.now();
-    s.db
-      .insert(sessionTable)
-      .values({
-        id: sessionId,
-        teamId: s.team.id,
-        kind: 'worker',
-        status: 'done',
-        runtime: 'pi',
-        title: 'Turn Test',
-        epochCursors: {},
-        createdAt: now,
-        updatedAt: now,
-      })
-      .run();
-
     const store = new OarStreamStore({ db: s.db, streamsDir: dir });
+    const session = await store.createSession({
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'pi',
+      runtimeSessionId: 'native-turn-page-1',
+    });
+
     const records: Array<{
-      seq: number;
-      ts: number;
+      oarSeq: number;
+      at: number;
       kind: 'user' | 'tool' | 'assistant';
       payload: Record<string, unknown>;
-      idempotencyKey: string;
     }> = [];
-    let seq = 1;
+    let oarSeq = 0;
     for (let turn = 0; turn < 30; turn += 1) {
       records.push({
-        seq,
-        ts: now + seq,
+        oarSeq,
+        at: now + oarSeq,
         kind: 'user',
         payload: { text: `user ${turn}` },
-        idempotencyKey: `u-${turn}`,
       });
-      seq += 1;
+      oarSeq += 1;
       for (let step = 0; step < 80; step += 1) {
         records.push({
-          seq,
-          ts: now + seq,
+          oarSeq,
+          at: now + oarSeq,
           kind: 'tool',
           payload: { toolCallId: `tc-${turn}-${step}`, name: 'read', status: 'done' },
-          idempotencyKey: `t-${turn}-${step}`,
         });
-        seq += 1;
+        oarSeq += 1;
       }
       records.push({
-        seq,
-        ts: now + seq,
+        oarSeq,
+        at: now + oarSeq,
         kind: 'assistant',
         payload: { text: `reply ${turn}` },
-        idempotencyKey: `r-${turn}`,
       });
-      seq += 1;
+      oarSeq += 1;
     }
 
-    await store.append({ sessionId, runEpoch: 1, records });
+    await store.append({ sessionId: session.id, runEpoch: 1, records });
 
-    const page1 = await store.read({ sessionId, viewKind: 'worker' });
+    const page1 = await store.read({ sessionId: session.id, viewKind: 'worker' });
     const users1 = page1.records.filter((r) => r.kind === 'user');
     expect(users1.length).toBeGreaterThanOrEqual(25);
     expect(page1.records[0]?.kind).toBe('user');
     expect(page1.nextBeforeSeq).not.toBeNull();
 
     const page2 = await store.read({
-      sessionId,
+      sessionId: session.id,
       viewKind: 'worker',
       beforeSeq: page1.nextBeforeSeq ?? undefined,
     });

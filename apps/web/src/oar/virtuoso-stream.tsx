@@ -195,8 +195,6 @@ export function VirtuosoStream({
     }
   }, [scrollParent]);
 
-  // Keep the viewport pinned at the bottom during initial measurement or when
-  // followOutput is active (including after JumpToLatestButton or thread switch).
   useLayoutEffect(() => {
     if (scrollParent === null || keys.length === 0) return;
     if (pinBottomRef.current) {
@@ -253,7 +251,6 @@ export function VirtuosoStream({
     return () => observer.disconnect();
   }, [cacheKey, keys.length, snapToBottom, alignAnchor]);
 
-  // Clear initial bottom pin as soon as the user scrolls upward.
   useEffect(() => {
     if (scrollParent === null || initialScroll !== 'bottom') return;
     const onWheel = (event: WheelEvent) => {
@@ -312,9 +309,6 @@ export function VirtuosoStream({
     current.onLoad();
   }, []);
 
-  // When a short newest page does not fill the viewport (or is already at the top),
-  // keep loading older pages until history ends or the viewport fills, unless the
-  // last request failed (wait for explicit user scroll to retry).
   useEffect(() => {
     if (
       !settled ||
@@ -333,7 +327,6 @@ export function VirtuosoStream({
     }
   }, [settled, scrollParent, hasEarlier, earlier, keys.length, maybeLoadEarlier]);
 
-  // Retry failed older-page loads only when the user explicitly scrolls/wheels/touches near the top.
   useEffect(() => {
     if (scrollParent === null || !hasEarlier) return;
     const onUserScroll = () => {
