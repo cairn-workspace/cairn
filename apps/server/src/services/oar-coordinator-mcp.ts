@@ -526,7 +526,7 @@ function resolveDispatchTodoOrigin(
   };
 }
 
-function enrichWorkerPromptWithOwnerRequest(
+export function enrichWorkerPromptWithOwnerRequest(
   prompt: string,
   request: TaskRequest | undefined,
 ): string {
