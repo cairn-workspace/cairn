@@ -14,9 +14,15 @@ PLACEMENT_SCRIPT="$SCRIPT_DIR/placement.mjs"
 D=${CAIRN_HEAVY_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/cairn-integration}
 N=${HEAVY_SLOTS:-$(nproc)}
 MIN=${HEAVY_MIN_FREE_MB:-2000}
+MAX_LOAD=${HEAVY_MAX_LOAD:-}
 SPILL_AFTER=${HEAVY_SPILL_AFTER:-30}
 MINI_RUN=${CAIRN_MINI_RUN-$SCRIPT_DIR/mini-run.sh}
 mkdir -p "$D"
+
+load_ok() {
+  [ -z "$MAX_LOAD" ] && return 0
+  awk -v max="$MAX_LOAD" '{ exit (($1 + 0) <= (max + 0) ? 0 : 1) }' /proc/loadavg 2>/dev/null
+}
 
 spillable() {
   [ -n "$MINI_RUN" ] && [ -x "$MINI_RUN" ] || return 1
@@ -64,7 +70,7 @@ while :; do
     fi
   fi
   avail=$(awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
-  if [ "$avail" -ge "$MIN" ]; then
+  if [ "$avail" -ge "$MIN" ] && load_ok; then
     i=1
     while [ "$i" -le "$N" ]; do
       exec 9>"$D/heavy-$i.lock"

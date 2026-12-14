@@ -2238,6 +2238,7 @@
           "packages/shared/test/vocabulary.test.ts",
           "scripts/ops/agent-soak-fuzz.test.mjs",
           "scripts/ops/evolver/evolver.test.mjs",
+          "scripts/ops/heavy.test.mjs",
           "scripts/ops/restore-drill.test.mjs"
         ]
       },
