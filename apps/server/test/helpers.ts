@@ -969,7 +969,7 @@ export function seedSessionRoute(s: TestServer, opts: RouteSeed & PolicySeed = {
     {
       provider: opts.provider ?? 'claude-code',
       modelId: opts.modelId ?? 'claude-sonnet-5-5',
-      thinkingLevel: opts.thinkingLevel ?? null,
+      thinkingLevel: null,
     },
   ]);
   return id;

@@ -180,7 +180,6 @@ describe('s124: dispatch requires signed-in non-limited active account for CLI r
     setMachineClaudeAccount(s, macminiId, 'signed-out');
     setMachineClaudeAccount(s, twdevId, 'signed-out');
 
-    // Route worker tasks via team_top_models (常用模型) to claude-code so Coordinator dispatch_task targets Claude.
     writeTopModels(s.db, s.team.id, [
       { provider: 'claude-code', modelId: 'claude-sonnet-4-6', thinkingLevel: null },
     ]);
