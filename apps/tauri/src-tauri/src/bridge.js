@@ -484,7 +484,9 @@
 
   const reportUiBusyState = () => {
     try {
-      const inputs = document.querySelectorAll('textarea, [contenteditable="true"], input[type="text"]');
+      const inputs = document.querySelectorAll(
+        'textarea, [contenteditable="true"], input[type="text"]',
+      );
       let composerDirty = false;
       for (const el of inputs) {
         const val = typeof el.value === 'string' ? el.value : (el.textContent ?? '');
@@ -494,7 +496,7 @@
         }
       }
       const dialogOpen =
-        document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]') !== null;
+        document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]') !== null;
       invoke('report_ui_busy_state', { composerDirty, dialogOpen }).catch(() => {});
     } catch {
       void 0;
@@ -503,6 +505,7 @@
   if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     window.addEventListener('input', reportUiBusyState, true);
     window.addEventListener('change', reportUiBusyState, true);
+    window.addEventListener('focusin', reportUiBusyState, true);
     setInterval(reportUiBusyState, 15_000);
   }
 

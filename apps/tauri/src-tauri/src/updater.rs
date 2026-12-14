@@ -34,7 +34,6 @@ pub enum DesktopUpdateState {
     Ready { version: String },
     Installing { version: String },
     Restarting { version: String },
-    NeedsMoveToApplications { reason: String },
     Offline,
     Error { message: String },
 }
@@ -65,7 +64,7 @@ struct PendingUpdate {
     version: String,
     update: Update,
     bytes: Vec<u8>,
-    ready_since_ms: u64,
+    downloaded_at_ms: u64,
 }
 
 pub struct UpdaterState {
@@ -116,7 +115,7 @@ pub fn endpoint_for_channel(channel: &str) -> String {
 }
 
 pub fn should_auto_apply_on_idle(
-    ready_since_ms: u64,
+    downloaded_at_ms: u64,
     now_ms: u64,
     system_idle_ms: u64,
     composer_dirty: bool,
@@ -127,7 +126,7 @@ pub fn should_auto_apply_on_idle(
     if composer_dirty || dialog_open {
         return false;
     }
-    let Some(elapsed_ms) = now_ms.checked_sub(ready_since_ms) else {
+    let Some(elapsed_ms) = now_ms.checked_sub(downloaded_at_ms) else {
         return false;
     };
     elapsed_ms >= after_ms && system_idle_ms >= idle_threshold_ms
@@ -175,6 +174,15 @@ pub fn classify_update_error(raw_error: &str) -> DesktopUpdateState {
     {
         return DesktopUpdateState::Error {
             message: "更新包签名校验失败，已保留当前版本（未做任何修改）。请稍后重试或重新下载。".to_string(),
+        };
+    }
+    if lower.contains("gatekeeper")
+        || lower.contains("quarantine")
+        || lower.contains("unidentified developer")
+        || lower.contains("not notarized")
+    {
+        return DesktopUpdateState::Error {
+            message: "macOS Gatekeeper 阻止了未公证的预览版更新，已保留当前版本。请在「系统设置 → 隐私与安全性」中点击「仍要打开」，或运行 xattr -dr com.apple.quarantine /Applications/Cairn.app 后重试。".to_string(),
         };
     }
     if lower.contains("dns")
@@ -225,28 +233,59 @@ fn check_current_bundle_access() -> BundleInstallAccess {
     }
 }
 
+fn has_prompted_move_to_applications(app: &AppHandle) -> bool {
+    let Ok(store) = app.store(RESTORE_STORE) else {
+        return false;
+    };
+    store
+        .get("promptedMoveToApplications")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+}
+
+fn mark_prompted_move_to_applications(app: &AppHandle) {
+    if let Ok(store) = app.store(RESTORE_STORE) {
+        store.set("promptedMoveToApplications", serde_json::Value::Bool(true));
+        let _ = store.save();
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn clear_quarantine_xattr(bundle_path: &Path) {
+    let _ = std::process::Command::new("xattr")
+        .args(["-dr", "com.apple.quarantine"])
+        .arg(bundle_path)
+        .output();
+}
+
+#[cfg(not(target_os = "macos"))]
+fn clear_quarantine_xattr(_bundle_path: &Path) {}
+
+#[cfg(target_os = "macos")]
+fn clear_current_bundle_quarantine() {
+    if let Ok(exe_path) = std::env::current_exe() {
+        let bundle = bundle_root_or_parent(&exe_path);
+        clear_quarantine_xattr(&bundle);
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn clear_current_bundle_quarantine() {}
+
 fn ensure_bundle_updatable(app: &AppHandle) -> bool {
     let access = check_current_bundle_access();
     let st = app.state::<UpdaterState>();
     match access {
         BundleInstallAccess::Writable => true,
-        BundleInstallAccess::ReadOnlyDmg => {
-            if !st.prompted_move.swap(true, Ordering::SeqCst) {
+        BundleInstallAccess::ReadOnlyDmg | BundleInstallAccess::AppTranslocation => {
+            if !st.prompted_move.swap(true, Ordering::SeqCst)
+                && !has_prompted_move_to_applications(app)
+            {
+                mark_prompted_move_to_applications(app);
                 publish_state(
                     app,
-                    DesktopUpdateState::NeedsMoveToApplications {
-                        reason: "当前正在从只读磁盘映像 (/Volumes) 运行 Cairn，请将 Cairn.app 拖到「应用程序」(/Applications) 后重新打开以启用自动更新。".to_string(),
-                    },
-                );
-            }
-            false
-        }
-        BundleInstallAccess::AppTranslocation => {
-            if !st.prompted_move.swap(true, Ordering::SeqCst) {
-                publish_state(
-                    app,
-                    DesktopUpdateState::NeedsMoveToApplications {
-                        reason: "macOS 正在只读隔离目录 (App Translocation) 中运行 Cairn，请将 Cairn.app 移动到 /Applications 并重新打开以启用自动更新。".to_string(),
+                    DesktopUpdateState::Unsupported {
+                        blocker: "not-in-applications",
                     },
                 );
             }
@@ -539,7 +578,7 @@ pub async fn check_and_stage_update(app: &AppHandle) -> Result<DesktopUpdateStat
             version: version.clone(),
             update,
             bytes,
-            ready_since_ms: now_ms(),
+            downloaded_at_ms: now_ms(),
         });
     }
 
@@ -553,10 +592,10 @@ fn try_auto_apply_if_idle(app: &AppHandle) {
     if st.installing.load(Ordering::SeqCst) {
         return;
     }
-    let ready_since_ms = {
+    let downloaded_at_ms = {
         let guard = st.pending.lock().expect("pending update mutex poisoned");
         match guard.as_ref() {
-            Some(p) => p.ready_since_ms,
+            Some(p) => p.downloaded_at_ms,
             None => return,
         }
     };
@@ -568,7 +607,7 @@ fn try_auto_apply_if_idle(app: &AppHandle) {
     let after_ms = env_u64(ENV_AUTO_APPLY_AFTER_MS, AUTO_APPLY_AFTER_MS);
     let idle_threshold_ms = env_u64(ENV_IDLE_THRESHOLD_MS, IDLE_THRESHOLD_MS);
     if should_auto_apply_on_idle(
-        ready_since_ms,
+        downloaded_at_ms,
         now_ms(),
         idle_ms,
         composer_dirty,
@@ -605,6 +644,7 @@ fn apply_pending_and_restart(app: &AppHandle) -> Result<(), String> {
         publish_state(app, classify_update_error(&msg));
         return Err(msg);
     }
+    clear_current_bundle_quarantine();
     save_restore_route(app);
     publish_state(app, DesktopUpdateState::Restarting { version });
     crate::sidecar::shutdown_all(app);
@@ -642,6 +682,8 @@ pub fn install_pending_on_quit(app: &AppHandle) {
             pending.version
         );
         st.installing.store(false, Ordering::SeqCst);
+    } else {
+        clear_current_bundle_quarantine();
     }
 }
 
@@ -785,10 +827,17 @@ mod tests {
     }
 
     #[test]
-    fn update_error_classifies_signature_and_offline_safely() {
+    fn update_error_classifies_signature_gatekeeper_and_offline_safely() {
         match classify_update_error("minisign signature verification failed") {
             DesktopUpdateState::Error { message } => {
                 assert!(message.contains("签名校验失败"));
+                assert!(message.contains("已保留当前版本"));
+            }
+            other => panic!("expected Error, got {other:?}"),
+        }
+        match classify_update_error("macOS Gatekeeper quarantine check blocked launch") {
+            DesktopUpdateState::Error { message } => {
+                assert!(message.contains("Gatekeeper"));
                 assert!(message.contains("已保留当前版本"));
             }
             other => panic!("expected Error, got {other:?}"),
@@ -797,5 +846,66 @@ mod tests {
             classify_update_error("dns error: failed to lookup address"),
             DesktopUpdateState::Offline
         );
+    }
+
+    #[test]
+    fn fake_local_http_update_feed_serves_manifest_and_flags_bad_signature() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind fake update feed");
+        let addr = listener.local_addr().unwrap();
+        let feed_url = format!("http://{addr}/latest.json");
+        let manifest = serde_json::json!({
+            "version": "9.9.9",
+            "notes": "fake s190 preview feed",
+            "platforms": {
+                "darwin-aarch64": {
+                    "signature": "corrupt-minisign-signature",
+                    "url": format!("http://{addr}/Cairn.app.tar.gz")
+                }
+            }
+        })
+        .to_string();
+
+        let server = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 512];
+                let _ = stream.read(&mut buf);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    manifest.len(),
+                    manifest
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+
+        let resolved = endpoint_for_channel_with_override("preview", Some(&feed_url));
+        assert_eq!(resolved, feed_url);
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let body: serde_json::Value = rt.block_on(async {
+            reqwest::get(&resolved)
+                .await
+                .expect("fetch fake feed")
+                .json()
+                .await
+                .expect("parse manifest json")
+        });
+        server.join().unwrap();
+
+        assert_eq!(body["version"], "9.9.9");
+        let sig = body["platforms"]["darwin-aarch64"]["signature"]
+            .as_str()
+            .unwrap();
+        assert!(sig.contains("corrupt"));
+        match classify_update_error(&format!("invalid signature: {sig}")) {
+            DesktopUpdateState::Error { message } => {
+                assert!(message.contains("签名校验失败"));
+                assert!(message.contains("已保留当前版本"));
+            }
+            other => panic!("expected Error for tampered signature, got {other:?}"),
+        }
     }
 }
