@@ -565,24 +565,135 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   }
 }
 
-@keyframes typing-hop {
-  0%,
-  55%,
-  100% {
-    opacity: 0.38;
-    transform: translateY(0);
+@keyframes logo-loader-comet {
+  0% {
+    stroke-dashoffset: var(--loader-dash, 48);
+    opacity: 0;
   }
-  28% {
+  12% {
     opacity: 1;
-    transform: translateY(-3px);
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -100;
+    opacity: 0;
   }
 }
 
-@utility typing-dot {
-  animation: typing-hop 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-  @media (prefers-reduced-motion: reduce) {
+@keyframes logo-loader-breath {
+  0% {
+    stroke-dashoffset: 100;
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  55% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  72% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes logo-loader-sync {
+  0% {
+    stroke-dashoffset: var(--loader-dash, 48);
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -100;
+    opacity: 0;
+  }
+}
+
+@keyframes logo-loader-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(var(--loader-scale-peak, 1));
+  }
+}
+
+.cairn-logo-loader {
+  width: var(--loader-size, 18px);
+  height: var(--loader-size, 18px);
+  stroke-width: var(--loader-stroke, 8.2);
+}
+
+.cairn-logo-loader[data-loader-pulse="true"] {
+  animation: logo-loader-pulse var(--loader-dur, 1800ms)
+    var(--loader-ease, cubic-bezier(0.4, 0, 0.2, 1)) infinite;
+}
+
+.cairn-logo-loader-base {
+  opacity: var(--loader-base-opacity, 0.22);
+}
+
+.cairn-logo-loader-fg {
+  stroke-dasharray: var(--loader-dash, 48) 120;
+  animation: logo-loader-comet var(--loader-dur, 1800ms)
+    var(--loader-ease, cubic-bezier(0.4, 0, 0.2, 1)) infinite;
+}
+
+.cairn-logo-loader-fg-2 {
+  animation-delay: var(--loader-delay, -900ms);
+}
+
+.cairn-logo-loader[data-loader-mode="breath"] .cairn-logo-loader-fg {
+  animation-name: logo-loader-breath;
+}
+
+.cairn-logo-loader[data-loader-mode="sync"] .cairn-logo-loader-fg {
+  animation-name: logo-loader-sync;
+}
+
+.cairn-logo-loader[data-paused="true"],
+.cairn-logo-loader[data-paused="true"] .cairn-logo-loader-fg {
+  animation-play-state: paused;
+}
+
+.cairn-logo-loader[data-reduced-motion="true"],
+.cairn-logo-loader[data-reduced-motion="true"] .cairn-logo-loader-fg {
+  animation: none;
+}
+
+.cairn-logo-loader[data-reduced-motion="true"] .cairn-logo-loader-base {
+  opacity: 0.85;
+}
+
+.cairn-logo-loader[data-reduced-motion="true"] .cairn-logo-loader-fg {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cairn-logo-loader,
+  .cairn-logo-loader-fg {
     animation: none;
-    opacity: 0.7;
+  }
+
+  .cairn-logo-loader-base {
+    opacity: 0.85;
+  }
+
+  .cairn-logo-loader-fg {
+    opacity: 0;
   }
 }
 

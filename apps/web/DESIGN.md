@@ -54,6 +54,7 @@ A row stays only while it changes output. Its check names the test that carries 
 | P2 | A change to a main surface is built in the real app and shown as real rendered before/after screenshots (P7). When the layout direction is open, build each direction on its own branch in the real app, screenshot each, and the owner picks; delete the other branches. Small changes (a button, wording, spacing) are built directly. | H |
 | P3 | Acceptance covers every state a touched component can reach: empty, loading, failure, offline, rate-limited, long content, pending question, 390px and dark; seed what the stack cannot produce and label it fixture. Nothing scrolls sideways at 390px. | H |
 | P7 | Visual changes are accepted by real rendered pixels: before/after screenshots of the P3 states at 1440px and 390px in light and dark, never by computed styles or source reading alone. | H |
+| P8 | When a visual or motion effect is hard to optimize by words alone, parameterize its variables and expose an interactive GUI tuner in preview / `/design.html` (never shipping dev sliders in production UI) so the owner can dial parameters directly or describe exact knobs. | H |
 
 ## Which component to use
 

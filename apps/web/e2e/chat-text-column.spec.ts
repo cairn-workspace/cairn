@@ -121,7 +121,7 @@ for (const scheme of ['light', 'dark'] as const) {
         const owners = [...root.querySelectorAll('[data-slot="message-bubble"][data-side="owner"]')];
         const tailed = owners.find((el) => el.hasAttribute('data-tail'));
         const typing = root.querySelector('[data-testid="typing-dots"]');
-        const dot = typing?.querySelector('[data-testid="typing-dot"]');
+        const dot = typing?.querySelector('[data-testid="logo-loader"]');
         const intro = listReply?.querySelector('.chat-para');
         const list = listReply?.querySelector('ol');
         const longItem = list?.querySelectorAll(':scope > li')[1];

@@ -3,6 +3,7 @@ import { ChevronRight } from 'lucide-react';
 import type { ComponentProps, ReactNode } from 'react';
 import type { TFunc } from '../../i18n/translate.js';
 import { Disclosure } from '../disclosure.js';
+import { LogoLoader } from '../logo-loader.js';
 import { Button } from '../ui/button.js';
 
 export interface TraceCounts {
@@ -127,15 +128,8 @@ export function TraceGroupSummary({
       {...props}
     >
       {running && (
-        <span className="inline-flex h-5 flex-none items-center gap-1" data-trace-live="">
-          {[0, 1, 2].map((n) => (
-            <span
-              key={n}
-              aria-hidden="true"
-              style={{ animationDelay: `${n * 0.15}s` }}
-              className="typing-dot block size-1.5 rounded-full bg-(--text-secondary)"
-            />
-          ))}
+        <span className="inline-flex h-5 flex-none items-center" data-trace-live="">
+          <LogoLoader sizePx={16} />
         </span>
       )}
       <span className="min-w-0 truncate" data-trace-summary="" title={summaryTitle}>

@@ -7,6 +7,7 @@ import { type GlyphKind, StatusGlyph } from '../components/status-glyph.js';
 import { Button } from '../components/ui/button.js';
 import { writeClipboard } from '../lib/clipboard.js';
 import { docChecks, type GalleryTheme, parseFrontmatter } from './design-doc.js';
+import { LogoLoaderTuner } from './logo-loader-tuner.js';
 import {
   computedColor,
   computedLength,
@@ -583,6 +584,13 @@ export function MotionSection() {
             );
           })}
         </div>
+      </Specimen>
+      <Specimen
+        id="logo-loader-tuner"
+        title="Logo loading animation (P8)"
+        note="Parameterized Cairn two-stroke logo loader tuner. Adjust knobs directly and export CSS/JSON; dev sliders never ship in production /app."
+      >
+        <LogoLoaderTuner />
       </Specimen>
     </Section>
   );

@@ -30,9 +30,13 @@ const startedAgo = (ms: number) => Date.now() - ms;
 const textOf = (html: string) => stripHtmlTags(html).replace(/\s+/g, ' ').trim();
 
 describe('the Coordinator working row', () => {
-  test('shows only the typing dots, with the activity and no clock left to a screen reader', () => {
+  test('shows the animated Cairn logo loader inside typing-dots, with activity and no clock left to a screen reader', () => {
     const html = render({ kind: 'streaming', label: '执行中…', startedAt: startedAgo(65_000) });
     expect(html).toContain('aria-label="执行中…"');
+    expect(html).toContain('data-testid="typing-dots"');
+    expect(html).toContain('data-testid="logo-loader"');
+    expect(html).toContain('data-testid="logo-loader-stroke"');
+    expect(html).not.toContain('data-testid="typing-dot"');
     expect(html).not.toContain('data-slot="live-activity"');
     expect(html).not.toContain('data-slot="live-elapsed"');
     expect(textOf(html)).not.toContain('执行中…');

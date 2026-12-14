@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { useConnected } from '../../api/connection-state.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TVars } from '../../i18n/translate.js';
+import { LogoLoader } from '../logo-loader.js';
 import { Button } from '../ui/button.js';
 import { TraceChevron } from './trace-parts.js';
 
@@ -46,18 +47,6 @@ export const TYPING_JOINED_CLS = 'rounded-tl-(--radius-tile)';
 
 const TYPING_PILL =
   'inline-flex h-9.5 w-fit items-center gap-1 rounded-full bg-secondary px-4 reply-enter';
-
-function TypingDotMarks() {
-  return [0, 1, 2].map((n) => (
-    <span
-      key={n}
-      aria-hidden="true"
-      data-testid="typing-dot"
-      style={{ animationDelay: `${n * 0.15}s` }}
-      className="typing-dot block size-1.5 rounded-full bg-(--text-secondary)"
-    />
-  ));
-}
 
 export function LiveSignal({ at, className }: { at?: number | null; className: string }) {
   const { t } = useI18n();
@@ -104,7 +93,7 @@ export function LiveRow({
         data-testid="typing-dots"
         className={cn(TYPING_PILL, typingClassName, 'max-w-full')}
       >
-        <TypingDotMarks />
+        <LogoLoader />
       </span>
     );
   }
