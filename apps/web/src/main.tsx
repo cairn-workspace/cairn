@@ -91,20 +91,24 @@ function mount(): void {
                   desktopShell.followDesktopNavigation((path) => void router.navigate(path));
                   void desktopShell.showPendingRollbackNotice();
                   window.setTimeout(() => {
-                    mountApp(rootContainer);
-                    window.setTimeout(scheduleDeferredBoot, 50);
-                    requestAnimationFrame(() => {
-                      requestAnimationFrame(() => {
-                        const boot = document.getElementById('boot');
-                        if (boot === null) return;
-                        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-                          boot.remove();
-                          return;
-                        }
-                        boot.style.pointerEvents = 'none';
-                        boot.style.opacity = '0';
-                        window.setTimeout(() => boot.remove(), 240);
-                      });
+                    void import('./components/ui/button.js').then(() => {
+                      window.setTimeout(() => {
+                        mountApp(rootContainer);
+                        window.setTimeout(scheduleDeferredBoot, 50);
+                        requestAnimationFrame(() => {
+                          requestAnimationFrame(() => {
+                            const boot = document.getElementById('boot');
+                            if (boot === null) return;
+                            if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                              boot.remove();
+                              return;
+                            }
+                            boot.style.pointerEvents = 'none';
+                            boot.style.opacity = '0';
+                            window.setTimeout(() => boot.remove(), 240);
+                          });
+                        });
+                      }, 0);
                     });
                   }, 0);
                 },

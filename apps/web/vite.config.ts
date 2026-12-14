@@ -72,7 +72,7 @@ export default defineConfig(({ mode }) => ({
         if (hostType !== 'html') return deps;
         return deps.filter(
           (dep) =>
-            !/(?:^|\/)(?:xterm-vendor|pdf-vendor|docx-vendor|novnc-vendor|genui-parser|react-vendor|router-query-vendor|ui-vendor|zod-vendor)-/.test(
+            !/(?:^|\/)(?:xterm-vendor|pdf-vendor|docx-vendor|novnc-vendor|genui-parser|react-vendor|router-query-vendor|base-ui-vendor|ui-vendor|zod-vendor)-/.test(
               dep,
             ),
         );
@@ -112,8 +112,10 @@ export default defineConfig(({ mode }) => ({
           ) {
             return 'router-query-vendor';
           }
+          if (id.includes('/node_modules/@base-ui/')) {
+            return 'base-ui-vendor';
+          }
           if (
-            id.includes('/node_modules/@base-ui/') ||
             id.includes('/node_modules/@radix-ui/') ||
             id.includes('/node_modules/cmdk/') ||
             id.includes('/node_modules/sonner/') ||
