@@ -483,20 +483,36 @@ function isExecutableFile(filePath) {
   }
 }
 
-function isSpillableCommand(command, env = process.env, cwd = process.cwd()) {
+export function isSpillableCommand(command, env = process.env, cwd = process.cwd()) {
   const miniRun = resolveMiniRunPath(env);
   if (!isExecutableFile(miniRun)) return false;
-  if (!cwd.includes('/.claude/worktrees/')) return false;
-  const joined = ` ${command.join(' ')} `;
-  if (
-    joined.includes(' /home/') ||
-    joined.includes('=/home/') ||
-    joined.includes(' /tmp/') ||
-    joined.includes('=/tmp/')
-  ) {
-    return false;
+  const top = gitToplevel(cwd);
+  const inCairnCheckout =
+    cwd.includes('/.claude/worktrees/') ||
+    existsSync(join(cwd, 'package.json')) ||
+    (top !== null && existsSync(join(top, 'package.json')));
+  if (!inCairnCheckout) return false;
+  const rootPrefix = `${top ?? cwd}/`;
+  for (const rawArg of command) {
+    const arg = String(rawArg);
+    const pathVal = arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : arg;
+    if (
+      (pathVal.startsWith('/home/') || pathVal.startsWith('/tmp/')) &&
+      !pathVal.startsWith(rootPrefix) &&
+      !pathVal.includes('slice-check')
+    ) {
+      return false;
+    }
   }
-  return /vitest|\btsc\b|typecheck|biome|test:changed|test-changed|\blint\b/.test(joined);
+  const joined = ` ${command.join(' ')} `;
+  if (joined.includes('playwright')) {
+    if (joined.includes('e2e-affected')) return false;
+    const specArgs = command.filter((arg) => /\.spec\.(?:ts|tsx|js|mjs)$/i.test(String(arg)));
+    return specArgs.length === 1;
+  }
+  return /vitest|\btsc\b|typecheck|biome|test:changed|test-changed|\blint\b|--test|slice-check|\bpnpm\b.*\bbuild\b|\bvite\b.*\bbuild\b/.test(
+    joined,
+  );
 }
 
 async function evaluatePlacement({
@@ -964,6 +980,7 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
     console.error('Usage: node scripts/heavy-slots.mjs run -- <command> [args...]');
     process.exit(2);
   }
+  const maxRuntimeMs = Math.max(1, Number(process.env.HEAVY_JOB_TIMEOUT_SEC || 1800)) * 1000;
   if (process.env.CAIRN_DISABLE_PLACEMENT !== '1') {
     const canSpill = isSpillableCommand(command, process.env, process.cwd());
     const decision = await evaluatePlacement({
@@ -974,12 +991,20 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
     if (decision?.target === 'macmini' && canSpill) {
       const miniRun = resolveMiniRunPath(process.env);
       process.exit(
-        await runOwned(miniRun, ['--', ...command], { env: process.env, name: 'heavy-slot-mini' }),
+        await runOwned(miniRun, ['--', ...command], {
+          env: process.env,
+          name: 'heavy-slot-mini',
+          maxRuntimeMs,
+        }),
       );
     }
   }
   const lease = await acquireSlot();
   process.exit(
-    await runOwned(command[0], command.slice(1), { env: leaseEnv(lease), name: 'heavy-slot' }),
+    await runOwned(command[0], command.slice(1), {
+      env: leaseEnv(lease),
+      name: 'heavy-slot',
+      maxRuntimeMs,
+    }),
   );
 }

@@ -48,6 +48,7 @@ import { getTodo } from '../../apps/server/src/services/todos.js';
 import { writeWorkerQuestion } from '../../apps/server/src/services/worker-question-store.js';
 import { bootServer, insertMachine, req, type TestServer } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../scripts/test-tmpdir.mjs';
+import { acquireEvalSlot } from '../harness/eval-slot.js';
 import { seedBrokeredRoute } from '../harness/script.js';
 import { gradeBehaviorTrial, summarizeBehaviorRun } from './grader.js';
 import {
@@ -341,38 +342,46 @@ async function runOpenCodeWithModel(
     '--archived',
     prompt,
   ];
-  const { stdout, stderr, code } = await new Promise<{
-    stdout: string;
-    stderr: string;
-    code: number | null;
-  }>((resolvePromise, reject) => {
-    const child = spawn(opencodeBin, args, {
-      cwd: shimDir,
-      env: { ...process.env, OPENCODE_CONFIG: join(shimDir, 'opencode.json') },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let out = '';
-    let err = '';
-    child.stdout.on('data', (d) => {
-      out += d.toString();
-    });
-    child.stderr.on('data', (d) => {
-      err += d.toString();
-    });
-    const timer = setTimeout(() => {
-      child.kill('SIGTERM');
-      reject(new Error(`opencode run timed out after 150s; stderr=${err.slice(-300)}`));
-    }, MODEL_CALL_TIMEOUT_MS);
-    abandoned?.addEventListener('abort', () => child.kill('SIGTERM'), { once: true });
-    child.on('error', (spawnErr) => {
-      clearTimeout(timer);
-      reject(spawnErr);
-    });
-    child.on('close', (c) => {
-      clearTimeout(timer);
-      resolvePromise({ stdout: out, stderr: err, code: c });
-    });
-  });
+  const slotLease = await acquireEvalSlot({ label: 'eval', weight: 2 });
+  let stdout: string;
+  let stderr: string;
+  let code: number | null;
+  try {
+    ({ stdout, stderr, code } = await new Promise<{
+      stdout: string;
+      stderr: string;
+      code: number | null;
+    }>((resolvePromise, reject) => {
+      const child = spawn(opencodeBin, args, {
+        cwd: shimDir,
+        env: { ...process.env, OPENCODE_CONFIG: join(shimDir, 'opencode.json') },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let out = '';
+      let err = '';
+      child.stdout.on('data', (d) => {
+        out += d.toString();
+      });
+      child.stderr.on('data', (d) => {
+        err += d.toString();
+      });
+      const timer = setTimeout(() => {
+        child.kill('SIGTERM');
+        reject(new Error(`opencode run timed out after 150s; stderr=${err.slice(-300)}`));
+      }, MODEL_CALL_TIMEOUT_MS);
+      abandoned?.addEventListener('abort', () => child.kill('SIGTERM'), { once: true });
+      child.on('error', (spawnErr) => {
+        clearTimeout(timer);
+        reject(spawnErr);
+      });
+      child.on('close', (c) => {
+        clearTimeout(timer);
+        resolvePromise({ stdout: out, stderr: err, code: c });
+      });
+    }));
+  } finally {
+    slotLease.release();
+  }
 
   if (code !== 0) {
     throw new Error(

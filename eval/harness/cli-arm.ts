@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { acquireEvalSlot } from './eval-slot.js';
 
 /**
  * The approved model behind its own CLI, the way a Cairn runner starts it.
@@ -256,7 +257,7 @@ export function launchArgs(model: CliModel, prompt: string, workDir: string): st
   ];
 }
 
-export function launchCliAgent(
+export async function launchCliAgent(
   model: CliModel,
   prompt: string,
   workDir: string,
@@ -264,105 +265,110 @@ export function launchCliAgent(
 ): Promise<CliLaunch> {
   const args = launchArgs(model, prompt, workDir);
   const childEnv: NodeJS.ProcessEnv = { ...process.env, ...options.env, PWD: workDir };
-  return new Promise((resolve) => {
-    const started = Date.now();
-    const child = spawn(model.command, args, {
-      cwd: workDir,
-      env: childEnv,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let stderr = '';
-    let stdout = '';
-    let lineBuf = '';
-    let liveSteps = 0;
-    let liveFreshTokens = 0;
-    let timedOut = false;
-    let budgetExceeded: CliLaunch['budgetExceeded'];
-    let terminating = false;
-    let settled = false;
-    let termTimer: NodeJS.Timeout | undefined;
-    let killTimer: NodeJS.Timeout | undefined;
-    let giveUpTimer: NodeJS.Timeout | undefined;
-    const terminateChild = () => {
-      if (terminating) return;
-      terminating = true;
-      child.kill('SIGTERM');
-      killTimer = setTimeout(() => child.kill('SIGKILL'), 5_000);
-    };
-    const processLine = (line: string) => {
-      const stepTokens = parseStepTokensFromLine(line, model.launcher);
-      if (stepTokens === null) return;
-      liveSteps += 1;
-      liveFreshTokens += stepTokens.input + stepTokens.output;
-      if (budgetExceeded !== undefined || timedOut) return;
-      if (model.maxSteps !== undefined && liveSteps >= model.maxSteps) {
-        budgetExceeded = 'max-steps';
+  const slotLease = await acquireEvalSlot({ label: 'eval', weight: 2, env: childEnv });
+  try {
+    return await new Promise((resolve) => {
+      const started = Date.now();
+      const child = spawn(model.command, args, {
+        cwd: workDir,
+        env: childEnv,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let stderr = '';
+      let stdout = '';
+      let lineBuf = '';
+      let liveSteps = 0;
+      let liveFreshTokens = 0;
+      let timedOut = false;
+      let budgetExceeded: CliLaunch['budgetExceeded'];
+      let terminating = false;
+      let settled = false;
+      let termTimer: NodeJS.Timeout | undefined;
+      let killTimer: NodeJS.Timeout | undefined;
+      let giveUpTimer: NodeJS.Timeout | undefined;
+      const terminateChild = () => {
+        if (terminating) return;
+        terminating = true;
+        child.kill('SIGTERM');
+        killTimer = setTimeout(() => child.kill('SIGKILL'), 5_000);
+      };
+      const processLine = (line: string) => {
+        const stepTokens = parseStepTokensFromLine(line, model.launcher);
+        if (stepTokens === null) return;
+        liveSteps += 1;
+        liveFreshTokens += stepTokens.input + stepTokens.output;
+        if (budgetExceeded !== undefined || timedOut) return;
+        if (model.maxSteps !== undefined && liveSteps >= model.maxSteps) {
+          budgetExceeded = 'max-steps';
+          terminateChild();
+        } else if (model.maxFreshTokens !== undefined && liveFreshTokens >= model.maxFreshTokens) {
+          budgetExceeded = 'max-fresh-tokens';
+          terminateChild();
+        }
+      };
+      const settle = (launch: CliLaunch) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(termTimer);
+        clearTimeout(killTimer);
+        clearTimeout(giveUpTimer);
+        resolve(launch);
+      };
+      child.stdout.on('data', (chunk: Buffer) => {
+        const text = chunk.toString();
+        stdout = `${stdout}${text}`.slice(-4_000_000);
+        lineBuf += text;
+        const lines = lineBuf.split('\n');
+        lineBuf = lines.pop() ?? '';
+        for (const line of lines) processLine(line);
+      });
+      child.stderr.on('data', (chunk: Buffer) => {
+        stderr = `${stderr}${chunk.toString()}`.slice(-4000);
+      });
+      termTimer = setTimeout(() => {
+        timedOut = true;
         terminateChild();
-      } else if (model.maxFreshTokens !== undefined && liveFreshTokens >= model.maxFreshTokens) {
-        budgetExceeded = 'max-fresh-tokens';
-        terminateChild();
-      }
-    };
-    const settle = (launch: CliLaunch) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(termTimer);
-      clearTimeout(killTimer);
-      clearTimeout(giveUpTimer);
-      resolve(launch);
-    };
-    child.stdout.on('data', (chunk: Buffer) => {
-      const text = chunk.toString();
-      stdout = `${stdout}${text}`.slice(-4_000_000);
-      lineBuf += text;
-      const lines = lineBuf.split('\n');
-      lineBuf = lines.pop() ?? '';
-      for (const line of lines) processLine(line);
-    });
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr = `${stderr}${chunk.toString()}`.slice(-4000);
-    });
-    termTimer = setTimeout(() => {
-      timedOut = true;
-      terminateChild();
-    }, model.timeoutMs);
-    giveUpTimer = setTimeout(() => {
-      settle({
-        exitCode: null,
-        timedOut: true,
-        wallMs: Date.now() - started,
-        ...(liveSteps > 0 ? { steps: liveSteps } : {}),
-        ...(budgetExceeded === undefined ? {} : { budgetExceeded }),
-        detail: 'launcher did not exit after SIGKILL',
+      }, model.timeoutMs);
+      giveUpTimer = setTimeout(() => {
+        settle({
+          exitCode: null,
+          timedOut: true,
+          wallMs: Date.now() - started,
+          ...(liveSteps > 0 ? { steps: liveSteps } : {}),
+          ...(budgetExceeded === undefined ? {} : { budgetExceeded }),
+          detail: 'launcher did not exit after SIGKILL',
+        });
+      }, model.timeoutMs + 15_000);
+      child.on('error', (error) => {
+        settle({
+          exitCode: null,
+          timedOut: false,
+          wallMs: Date.now() - started,
+          ...(liveSteps > 0 ? { steps: liveSteps } : {}),
+          detail: error.message,
+        });
       });
-    }, model.timeoutMs + 15_000);
-    child.on('error', (error) => {
-      settle({
-        exitCode: null,
-        timedOut: false,
-        wallMs: Date.now() - started,
-        ...(liveSteps > 0 ? { steps: liveSteps } : {}),
-        detail: error.message,
+      child.on('close', (code) => {
+        if (lineBuf.trim() !== '') processLine(lineBuf.trim());
+        const usage =
+          (model.launcher ?? 'doubao') === 'pi'
+            ? piUsage(stdout)
+            : model.launcher === 'opencode'
+              ? opencodeUsage(stdout)
+              : undefined;
+        settle({
+          exitCode: code,
+          timedOut,
+          wallMs: Date.now() - started,
+          ...(liveSteps > 0 ? { steps: liveSteps } : {}),
+          ...(budgetExceeded === undefined ? {} : { budgetExceeded }),
+          ...(stderr === '' ? {} : { detail: stderr.trim().slice(-1200) }),
+          ...(options.captureStdout ? { stdout } : {}),
+          ...(usage === undefined ? {} : { usage }),
+        });
       });
     });
-    child.on('close', (code) => {
-      if (lineBuf.trim() !== '') processLine(lineBuf.trim());
-      const usage =
-        (model.launcher ?? 'doubao') === 'pi'
-          ? piUsage(stdout)
-          : model.launcher === 'opencode'
-            ? opencodeUsage(stdout)
-            : undefined;
-      settle({
-        exitCode: code,
-        timedOut,
-        wallMs: Date.now() - started,
-        ...(liveSteps > 0 ? { steps: liveSteps } : {}),
-        ...(budgetExceeded === undefined ? {} : { budgetExceeded }),
-        ...(stderr === '' ? {} : { detail: stderr.trim().slice(-1200) }),
-        ...(options.captureStdout ? { stdout } : {}),
-        ...(usage === undefined ? {} : { usage }),
-      });
-    });
-  });
+  } finally {
+    slotLease.release();
+  }
 }

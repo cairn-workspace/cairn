@@ -1684,3 +1684,43 @@ setTimeout(() => process.exit(0), 10_000);
     cleanup();
   }
 });
+
+test('isSpillableCommand broadens spill to pnpm/vite build, node --test, slice-check, and single-spec playwright', () => {
+  const { dir, cleanup } = sandbox(1);
+  try {
+    const wt = join(dir, '.claude', 'worktrees', 's191-test');
+    mkdirSync(wt, { recursive: true });
+    const fakeMini = join(dir, 'mini-run.sh');
+    writeFileSync(fakeMini, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const env = { ...process.env, CAIRN_MINI_RUN: fakeMini };
+    assert.equal(heavySlots.isSpillableCommand(['pnpm', 'build'], env, wt), true);
+    assert.equal(heavySlots.isSpillableCommand(['vite', 'build'], env, wt), true);
+    assert.equal(
+      heavySlots.isSpillableCommand(['node', '--test', 'scripts/ops/placement.test.mjs'], env, wt),
+      true,
+    );
+    assert.equal(
+      heavySlots.isSpillableCommand(
+        ['node', '/home/xmon/cairn-handoff/overnight-2026-12-10/bin/slice-check.mjs'],
+        env,
+        wt,
+      ),
+      true,
+    );
+    assert.equal(
+      heavySlots.isSpillableCommand(
+        ['playwright', 'test', 'apps/web/e2e/threads.spec.ts'],
+        env,
+        wt,
+      ),
+      true,
+    );
+    assert.equal(heavySlots.isSpillableCommand(['playwright', 'test'], env, wt), false);
+    assert.equal(
+      heavySlots.isSpillableCommand(['node', 'scripts/e2e-affected.mjs'], env, wt),
+      false,
+    );
+  } finally {
+    cleanup();
+  }
+});

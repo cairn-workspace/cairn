@@ -59,7 +59,14 @@ done
   fi
 ) 8>"$D/mini-sync-$(basename "$top").lock"
 
-cmd=$(printf '%q ' "$@")
+rewritten=()
+for a in "$@"; do
+  case "$a" in
+    "$top"/*) rewritten+=("./${a#"$top"/}") ;;
+    *) rewritten+=("$a") ;;
+  esac
+done
+cmd=$(printf '%q ' "${rewritten[@]}")
 set +e
 ssh $SSH_OPTS "$MINI" "zsh -lc $(printf %q "cd ~/$remote/$rel && $cmd")"
 code=$?

@@ -16,6 +16,7 @@ N=${HEAVY_SLOTS:-$(nproc)}
 MIN=${HEAVY_MIN_FREE_MB:-2000}
 MAX_LOAD=${HEAVY_MAX_LOAD:-}
 SPILL_AFTER=${HEAVY_SPILL_AFTER:-30}
+JOB_TIMEOUT_SEC=${HEAVY_JOB_TIMEOUT_SEC:-1800}
 MINI_RUN=${CAIRN_MINI_RUN-$SCRIPT_DIR/mini-run.sh}
 mkdir -p "$D"
 
@@ -24,19 +25,69 @@ load_ok() {
   awk -v max="$MAX_LOAD" '{ exit (($1 + 0) <= (max + 0) ? 0 : 1) }' /proc/loadavg 2>/dev/null
 }
 
+is_cairn_checkout() {
+  case "$PWD" in
+    */.claude/worktrees/*) return 0 ;;
+  esac
+  [ -f "$PWD/package.json" ] && return 0
+  local top
+  top=$(git rev-parse --show-toplevel 2>/dev/null || true)
+  [ -n "$top" ] && [ -f "$top/package.json" ]
+}
+
+has_disallowed_local_path() {
+  local top arg
+  top=$(git rev-parse --show-toplevel 2>/dev/null || printf '%s' "$PWD")
+  for arg in "$@"; do
+    case "$arg" in
+      /home/*|=/home/*|/tmp/*|=/tmp/*)
+        local p=${arg#=}
+        case "$p" in
+          "$top"/*|"$PWD"/*|*slice-check*) ;;
+          *) return 0 ;;
+        esac
+        ;;
+    esac
+  done
+  return 1
+}
+
+is_single_spec_playwright() {
+  local has_pw=0 spec_count=0 arg
+  for arg in "$@"; do
+    case "$arg" in
+      *playwright*) has_pw=1 ;;
+      *e2e-affected*) return 1 ;;
+      *.spec.ts|*.spec.tsx|*.spec.js|*.spec.mjs) spec_count=$((spec_count + 1)) ;;
+    esac
+  done
+  [ "$has_pw" -eq 1 ] && [ "$spec_count" -eq 1 ]
+}
+
 spillable() {
   [ -n "$MINI_RUN" ] && [ -x "$MINI_RUN" ] || return 1
-  case "$PWD" in */.claude/worktrees/*) ;; *) return 1 ;; esac
-  case " $* " in *" /home/"*|*"=/home/"*|*" /tmp/"*|*"=/tmp/"*) return 1 ;; esac
-  case " $* " in *vitest*|*" tsc "*|*typecheck*|*biome*) return 0 ;; esac
+  is_cairn_checkout || return 1
+  has_disallowed_local_path "$@" && return 1
+  if is_single_spec_playwright "$@"; then
+    return 0
+  fi
+  case " $* " in
+    *vitest*|*" tsc "*|*typecheck*|*biome*|*" --test "*|*slice-check*|*"pnpm build"*|*"vite build"*|*"pnpm "*" build"*)
+      return 0
+      ;;
+  esac
   return 1
 }
 
 run_isolated() {
-  if [ "${CAIRN_DISABLE_LANES_SLICE:-0}" != "1" ] && command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
-    exec systemd-run --user --scope --quiet --slice=cairn-lanes.slice -- setpriv --pdeathsig TERM -- "$@"
+  local timeout_prefix=""
+  if [ -n "$JOB_TIMEOUT_SEC" ] && [ "$JOB_TIMEOUT_SEC" -gt 0 ] 2>/dev/null && command -v timeout >/dev/null 2>&1; then
+    timeout_prefix="timeout --kill-after=30 $JOB_TIMEOUT_SEC"
   fi
-  exec setpriv --pdeathsig TERM -- "$@"
+  if [ "${CAIRN_DISABLE_LANES_SLICE:-0}" != "1" ] && command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+    exec systemd-run --user --scope --quiet --slice=cairn-lanes.slice -- $timeout_prefix setpriv --pdeathsig TERM -- "$@"
+  fi
+  exec $timeout_prefix setpriv --pdeathsig TERM -- "$@"
 }
 
 detect_job_kind() {

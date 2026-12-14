@@ -9,6 +9,8 @@ import {
   DEFAULT_MINI_CACHE_TTL_MS,
   DEFAULT_TW_DEV_PROD_RESERVE_MB,
   evaluateAlarmState,
+  findRunawayTestRunners,
+  findStaleMiniWorktrees,
   isMachineHealthy,
   parseMacProbeOutput,
   parseProcMeminfo,
@@ -384,4 +386,56 @@ test('probeMacMiniCached uses short negativeTtlMs when macmini probe fails so tr
   assert.equal(probeCalls, 2);
 
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('findStaleMiniWorktrees flags removed worktrees and >24h copies while keeping active ones', () => {
+  const nowMs = 1_700_100_000_000;
+  const stale = findStaleMiniWorktrees({
+    miniDirs: [
+      { name: 'active-lane', mtimeMs: nowMs - 2 * 3600_000 },
+      { name: 'old-lane', mtimeMs: nowMs - 26 * 3600_000 },
+      { name: 'deleted-lane', mtimeMs: nowMs - 1 * 3600_000 },
+      { name: 'cairn', mtimeMs: nowMs - 2 * 3600_000 },
+    ],
+    activeWorktrees: new Set(['active-lane', 'cairn']),
+    nowMs,
+  });
+  assert.deepEqual(stale, ['old-lane', 'deleted-lane']);
+});
+
+test('findRunawayTestRunners flags orphaned or >30m vitest/playwright runners without touching cairn-server', () => {
+  const victims = findRunawayTestRunners({
+    rows: [
+      {
+        pid: 101,
+        ppid: 1,
+        etimes: 120,
+        cmd: 'node /home/xmon/Code/AgentProjects/cairn/node_modules/.bin/vitest run',
+      },
+      {
+        pid: 102,
+        ppid: 50,
+        etimes: 2400,
+        cmd: 'node /home/xmon/Code/AgentProjects/cairn/node_modules/.bin/vitest run',
+      },
+      {
+        pid: 103,
+        ppid: 50,
+        etimes: 120,
+        cmd: 'node /home/xmon/Code/AgentProjects/cairn/node_modules/.bin/vitest run',
+      },
+      { pid: 104, ppid: 1, etimes: 99999, cmd: 'node /home/xmon/cairn-server/dist/index.js' },
+      {
+        pid: 105,
+        ppid: 1,
+        etimes: 99999,
+        cmd: 'node /home/xmon/deploy-build/scripts/ops/placement.mjs --check-alarm',
+      },
+    ],
+    maxAgeSec: 1800,
+  });
+  assert.deepEqual(
+    victims.map((v) => v.pid),
+    [101, 102],
+  );
 });

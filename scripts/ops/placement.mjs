@@ -521,6 +521,169 @@ export function probeLocalTwDev({
   };
 }
 
+export const DEFAULT_MINI_WORKTREE_MAX_AGE_MS = 24 * 3600_000;
+export const DEFAULT_MINI_REAP_INTERVAL_MS = 30 * 60_000;
+export const DEFAULT_RUNAWAY_MAX_AGE_SEC = 1800;
+
+export function findStaleMiniWorktrees({
+  miniDirs = [],
+  activeWorktrees = new Set(),
+  nowMs = Date.now(),
+  maxAgeMs = DEFAULT_MINI_WORKTREE_MAX_AGE_MS,
+} = {}) {
+  const stale = [];
+  for (const entry of miniDirs) {
+    if (!entry?.name || entry.name === 'cairn') continue;
+    const isGone = !activeWorktrees.has(entry.name);
+    const isExpired =
+      typeof entry.mtimeMs === 'number' &&
+      Number.isFinite(entry.mtimeMs) &&
+      nowMs - entry.mtimeMs > maxAgeMs;
+    if (isGone || isExpired) {
+      stale.push(entry.name);
+    }
+  }
+  return stale;
+}
+
+export function reapStaleMiniWorktrees({
+  execFileSyncImpl = execFileSync,
+  fsImpl = fs,
+  host = process.env.PLACEMENT_MINI_HOST ?? 'macmini',
+  worktreesRoot = process.env.PLACEMENT_WORKTREES_ROOT ??
+    '/home/xmon/Code/AgentProjects/cairn/.claude/worktrees',
+  stampPath = process.env.PLACEMENT_MINI_REAP_STAMP_PATH ?? '/tmp/cairn-mini-reap.stamp',
+  nowMs = Date.now(),
+  intervalMs = DEFAULT_MINI_REAP_INTERVAL_MS,
+  maxAgeMs = DEFAULT_MINI_WORKTREE_MAX_AGE_MS,
+} = {}) {
+  if (!host || !String(host).trim()) return { skipped: true, removed: [] };
+  try {
+    if (fsImpl.existsSync(stampPath)) {
+      const prev = Number(fsImpl.readFileSync(stampPath, 'utf8').trim());
+      if (Number.isFinite(prev) && nowMs - prev >= 0 && nowMs - prev < intervalMs) {
+        return { skipped: true, removed: [] };
+      }
+    }
+  } catch {}
+  try {
+    fsImpl.writeFileSync(stampPath, `${nowMs}\n`, 'utf8');
+  } catch {}
+
+  const activeWorktrees = new Set(['cairn']);
+  try {
+    if (fsImpl.existsSync(worktreesRoot)) {
+      for (const name of fsImpl.readdirSync(worktreesRoot)) {
+        activeWorktrees.add(name);
+      }
+    }
+  } catch {}
+
+  try {
+    const listCmd =
+      'for d in ~/cairn-heavy/*; do [ -d "$d" ] || continue; mt=$(stat -f %m "$d" 2>/dev/null || echo 0); echo "$(basename "$d") $mt"; done';
+    const stdout = execFileSyncImpl(
+      'ssh',
+      ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=12', host, listCmd],
+      { encoding: 'utf8', timeout: 15_000 },
+    );
+    const miniDirs = stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const [name, secStr] = line.split(/\s+/);
+        const sec = Number(secStr);
+        return { name, mtimeMs: Number.isFinite(sec) && sec > 0 ? sec * 1000 : nowMs };
+      });
+    const stale = findStaleMiniWorktrees({ miniDirs, activeWorktrees, nowMs, maxAgeMs });
+    if (stale.length > 0) {
+      const quoted = stale.map((n) => `"${n.replace(/[^A-Za-z0-9._-]/g, '')}"`).join(' ');
+      execFileSyncImpl(
+        'ssh',
+        [
+          '-o',
+          'BatchMode=yes',
+          '-o',
+          'ConnectTimeout=12',
+          host,
+          `cd ~/cairn-heavy && rm -rf -- ${quoted}`,
+        ],
+        { encoding: 'utf8', timeout: 15_000 },
+      );
+    }
+    return { skipped: false, removed: stale };
+  } catch (error) {
+    return {
+      skipped: false,
+      removed: [],
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+export function findRunawayTestRunners({
+  rows = [],
+  maxAgeSec = DEFAULT_RUNAWAY_MAX_AGE_SEC,
+} = {}) {
+  const victims = [];
+  for (const row of rows) {
+    if (!row || !Number.isInteger(row.pid) || row.pid <= 1) continue;
+    const cmd = String(row.cmd ?? '');
+    if (
+      cmd.includes('cairn-server') ||
+      cmd.includes('deploy-build') ||
+      cmd.includes('placement.mjs') ||
+      cmd.includes('heavy-slots.mjs') ||
+      cmd.includes('cairn-eval')
+    ) {
+      continue;
+    }
+    const isTestRunner = /\b(vitest|playwright)\b/.test(cmd);
+    if (!isTestRunner) continue;
+    const isOrphan = row.ppid === 1 && row.etimes >= 60;
+    const isRunaway = row.etimes >= maxAgeSec;
+    if (isOrphan || isRunaway) {
+      victims.push(row);
+    }
+  }
+  return victims;
+}
+
+export function reapRunawayTestRunners({
+  execFileSyncImpl = execFileSync,
+  killImpl = (pid, sig) => process.kill(pid, sig),
+  maxAgeSec = DEFAULT_RUNAWAY_MAX_AGE_SEC,
+} = {}) {
+  try {
+    const stdout = execFileSyncImpl('ps', ['-eo', 'pid=,ppid=,etimes=,args='], {
+      encoding: 'utf8',
+      timeout: 5_000,
+    });
+    const rows = stdout
+      .split(/\r?\n/)
+      .map((line) => /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.+)$/.exec(line))
+      .filter(Boolean)
+      .map((m) => ({
+        pid: Number(m[1]),
+        ppid: Number(m[2]),
+        etimes: Number(m[3]),
+        cmd: m[4],
+      }));
+    const victims = findRunawayTestRunners({ rows, maxAgeSec });
+    const killed = [];
+    for (const v of victims) {
+      try {
+        killImpl(v.pid, 'SIGTERM');
+        killed.push(v.pid);
+      } catch {}
+    }
+    return { killed };
+  } catch {
+    return { killed: [] };
+  }
+}
+
 export function probeMacMini({
   execFileSyncImpl = execFileSync,
   host = process.env.PLACEMENT_MINI_HOST ?? 'macmini',
@@ -939,6 +1102,8 @@ export async function runCli(argv = process.argv.slice(2)) {
     const twDev = probeLocalTwDev();
     const mini = probeMacMiniCached({ nowMs, forceRefresh: true });
     const alarm = syncAlarmState({ alarmStatePath, twDev, mini, nowMs });
+    reapRunawayTestRunners();
+    reapStaleMiniWorktrees({ nowMs });
 
     if ((flags.notify || process.env.PLACEMENT_NOTIFY === '1') && alarm.newlyTriggered.length > 0) {
       notifyPlacementAlarms({ newlyTriggered: alarm.newlyTriggered, nowMs });

@@ -120,3 +120,68 @@ test('heavy.sh spills after HEAVY_SPILL_AFTER even when placement returns wait a
     assert.match(loggedArgs, /--kind vitest\b/, `expected vitest job kind, got: ${loggedArgs}`);
   });
 });
+
+test('heavy.sh broadens spillable() to pnpm/vite build, node --test, slice-check, and single-spec playwright', () => {
+  withFakeWorktree(({ fakeWt, fakeMini, stateDir }) => {
+    const baseEnv = {
+      ...process.env,
+      CAIRN_HEAVY_STATE_DIR: stateDir,
+      CAIRN_DISABLE_PLACEMENT: '1',
+      HEAVY_MIN_FREE_MB: '1',
+      HEAVY_MAX_LOAD: '0.0001',
+      HEAVY_SPILL_AFTER: '1',
+      CAIRN_MINI_RUN: fakeMini,
+    };
+
+    for (const args of [
+      ['pnpm', 'build'],
+      ['vite', 'build'],
+      ['node', '--test', 'scripts/ops/placement.test.mjs'],
+      ['node', 'scripts/ops/slice-check.mjs', '--slice', 's191'],
+      ['playwright', 'test', 'apps/web/e2e/threads.spec.ts'],
+    ]) {
+      const res = spawnSync('/bin/sh', [heavySh, ...args], {
+        cwd: fakeWt,
+        encoding: 'utf8',
+        timeout: 15_000,
+        env: baseEnv,
+      });
+      assert.equal(
+        res.status,
+        0,
+        `expected spill for ${args.join(' ')}, got ${res.status}: ${res.stderr}`,
+      );
+      assert.match(res.stdout, /SPILLED:/, `expected SPILLED for ${args.join(' ')}`);
+    }
+  });
+});
+
+test('heavy.sh enforces HEAVY_JOB_TIMEOUT_SEC on runaway local commands', () => {
+  withFakeWorktree(({ fakeWt, fakeMini, stateDir }) => {
+    const res = spawnSync(
+      '/bin/sh',
+      [heavySh, process.execPath, '-e', 'setTimeout(() => {}, 10000)'],
+      {
+        cwd: fakeWt,
+        encoding: 'utf8',
+        timeout: 10_000,
+        env: {
+          ...process.env,
+          CAIRN_HEAVY_STATE_DIR: stateDir,
+          CAIRN_DISABLE_PLACEMENT: '1',
+          CAIRN_DISABLE_LANES_SLICE: '1',
+          HEAVY_MIN_FREE_MB: '1',
+          HEAVY_MAX_LOAD: '9999',
+          HEAVY_SPILL_AFTER: '1',
+          HEAVY_JOB_TIMEOUT_SEC: '1',
+          CAIRN_MINI_RUN: fakeMini,
+        },
+      },
+    );
+    assert.notEqual(
+      res.status,
+      0,
+      'expected timeout to terminate runaway command with non-zero exit',
+    );
+  });
+});
