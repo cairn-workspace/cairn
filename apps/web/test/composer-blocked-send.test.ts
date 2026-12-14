@@ -47,8 +47,8 @@ vi.mock('sonner', () => ({
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn() }),
 }));
 
-function enterKey() {
-  return {
+function enterKey(): KeyboardEvent<HTMLDivElement> {
+  return Object.assign(Object.create(null), {
     key: 'Enter',
     shiftKey: false,
     metaKey: false,
@@ -58,7 +58,7 @@ function enterKey() {
     nativeEvent: { isComposing: false },
     preventDefault: vi.fn(),
     stopPropagation: vi.fn(),
-  } as unknown as KeyboardEvent<HTMLDivElement>;
+  });
 }
 
 test('a read-only composer with a blocked-send callback reports submit attempts without clearing any pre-filled draft', () => {
