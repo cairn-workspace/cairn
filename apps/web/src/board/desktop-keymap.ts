@@ -34,6 +34,7 @@ export type RemoteShortcutAction =
 export const XK_SHIFT_L = 0xffe1;
 export const XK_CONTROL_L = 0xffe3;
 export const XK_META_L = 0xffe7;
+export const XK_META_R = 0xffe8;
 export const XK_SUPER_L = 0xffeb;
 export const XK_SUPER_R = 0xffec;
 
@@ -142,7 +143,9 @@ export function resolveRemoteShortcut(
 
 export function releaseRemoteModifiers(rfb: RfbKeySender): void {
   rfb.sendKey(XK_META_L, 'MetaLeft', false);
+  rfb.sendKey(XK_META_R, 'MetaRight', false);
   rfb.sendKey(XK_SUPER_L, 'SuperLeft', false);
+  rfb.sendKey(XK_SUPER_R, 'SuperRight', false);
 }
 
 export function sendRemoteKeyCombo(
@@ -160,12 +163,12 @@ export function sendRemoteKeyCombo(
     return;
   }
 
-  rfb.sendKey(XK_META_L, 'MetaLeft', true);
+  rfb.sendKey(XK_SUPER_L, 'SuperLeft', true);
   if (combo.shift) rfb.sendKey(XK_SHIFT_L, 'ShiftLeft', true);
   rfb.sendKey(combo.keysym, combo.code, true);
   rfb.sendKey(combo.keysym, combo.code, false);
   if (combo.shift) rfb.sendKey(XK_SHIFT_L, 'ShiftLeft', false);
-  rfb.sendKey(XK_META_L, 'MetaLeft', false);
+  rfb.sendKey(XK_SUPER_L, 'SuperLeft', false);
 }
 
 export function hasNonLatin1Chars(text: string): boolean {

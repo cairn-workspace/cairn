@@ -125,13 +125,26 @@ describe('desktop-keymap (s198)', () => {
     );
     expect(sendKey.mock.calls).toEqual([
       [0xffe7, 'MetaLeft', false],
+      [0xffe8, 'MetaRight', false],
       [0xffeb, 'SuperLeft', false],
+      [0xffec, 'SuperRight', false],
       [0xffe3, 'ControlLeft', true],
       [0xffe1, 'ShiftLeft', true],
       [0x005a, 'KeyZ', true],
       [0x005a, 'KeyZ', false],
       [0xffe1, 'ShiftLeft', false],
       [0xffe3, 'ControlLeft', false],
+    ]);
+  });
+
+  it('uses the Command/Super keysym rather than Meta for Mac paste combos', () => {
+    const sendKey = vi.fn();
+    sendRemoteKeyCombo({ sendKey }, { modifier: 'cmd', keysym: 0x0076, code: 'KeyV' });
+    expect(sendKey.mock.calls).toEqual([
+      [0xffeb, 'SuperLeft', true],
+      [0x0076, 'KeyV', true],
+      [0x0076, 'KeyV', false],
+      [0xffeb, 'SuperLeft', false],
     ]);
   });
 

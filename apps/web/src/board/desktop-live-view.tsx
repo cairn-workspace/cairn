@@ -161,6 +161,26 @@ export function DesktopLiveView({
         fallbackTimer = null;
       }
     };
+    let pendingLocalClipboard: string | null = null;
+    let clipboardFlush: Promise<void> | null = null;
+    const writeLocalClipboard = async (text: string): Promise<boolean> => {
+      return await writeClipboard(text);
+    };
+    const flushLocalClipboard = (): Promise<void> => {
+      if (clipboardFlush !== null) return clipboardFlush;
+      clipboardFlush = (async () => {
+        for (;;) {
+          const text = pendingLocalClipboard;
+          if (text === null) return;
+          const written = await writeLocalClipboard(text);
+          if (!written) return;
+          if (pendingLocalClipboard === text) pendingLocalClipboard = null;
+        }
+      })().finally(() => {
+        clipboardFlush = null;
+      });
+      return clipboardFlush;
+    };
     const connect = async () => {
       try {
         const opened = await openComputerScreen(teamId, computer.id, { kind: 'view' });
@@ -262,7 +282,8 @@ export function DesktopLiveView({
             const rawText = (event as CustomEvent<{ text?: unknown }>).detail?.text;
             if (typeof rawText !== 'string' || rawText.length === 0) return;
             const text = normalizeRemoteClipboardText(rawText);
-            void writeClipboard(text);
+            pendingLocalClipboard = text;
+            void flushLocalClipboard();
           });
           next.addEventListener('disconnect', () => {
             if (cancelled || handedOff) return;
@@ -301,6 +322,7 @@ export function DesktopLiveView({
       }
     };
     const onKeyDownCapture = (e: KeyboardEvent) => {
+      void flushLocalClipboard();
       if (!interactiveRef.current || rfb === null) return;
       if (macViewer && isMetaModifierKey(e)) {
         e.preventDefault();
@@ -386,7 +408,11 @@ export function DesktopLiveView({
         }
       }
     };
+    const onPointerDownCapture = () => {
+      void flushLocalClipboard();
+    };
     const onPasteCapture = (e: ClipboardEvent) => {
+      void flushLocalClipboard();
       if (!interactiveRef.current || rfb === null || pasteInFlight) return;
       const text = e.clipboardData?.getData('text/plain');
       if (typeof text === 'string' && text.length > 0) {
@@ -398,6 +424,7 @@ export function DesktopLiveView({
     };
     target.addEventListener('keydown', onKeyDownCapture, { capture: true });
     target.addEventListener('keyup', onKeyUpCapture, { capture: true });
+    target.addEventListener('pointerdown', onPointerDownCapture, { capture: true });
     target.addEventListener('paste', onPasteCapture, { capture: true });
     target.addEventListener('blur', onBlurCapture, { capture: true });
     void connect();
@@ -405,6 +432,7 @@ export function DesktopLiveView({
       cancelled = true;
       target.removeEventListener('keydown', onKeyDownCapture, { capture: true });
       target.removeEventListener('keyup', onKeyUpCapture, { capture: true });
+      target.removeEventListener('pointerdown', onPointerDownCapture, { capture: true });
       target.removeEventListener('paste', onPasteCapture, { capture: true });
       target.removeEventListener('blur', onBlurCapture, { capture: true });
       clearFallbackTimer();
