@@ -1344,6 +1344,7 @@
           "apps/server/test/github-api-base.test.ts",
           "apps/server/test/github-app-token.test.ts",
           "apps/server/test/github-autonomous-token.test.ts",
+          "apps/server/test/github-branches.test.ts",
           "apps/server/test/github-connection-device.test.ts",
           "apps/server/test/github-connection-migration.test.ts",
           "apps/server/test/github-connection.test.ts",
