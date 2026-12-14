@@ -8,6 +8,7 @@ import {
   devinRuntime,
   type InstallationSnapshot,
 } from '@botiverse/oar';
+import { singleFlightRuntimeProbe } from '@cairn/oar-runtime';
 import {
   type AcpReport,
   type AntigravityReport,
@@ -295,6 +296,7 @@ async function resolveOnceInstallation(
   timeoutMs: number,
   recordSpawn: () => void,
   parentSignal?: AbortSignal,
+  forceRefresh?: boolean,
 ): Promise<{
   readonly raw: InstallationSnapshot | undefined;
   readonly summary: SessionlessResult<InstallationSummary>;
@@ -305,7 +307,8 @@ async function resolveOnceInstallation(
   }
   recordSpawn();
   const raw = await withAbortableTimeout<InstallationSnapshot | undefined>(
-    async () => await installFn(),
+    async () =>
+      await singleFlightRuntimeProbe(runtime, 'installation', () => installFn(), { forceRefresh }),
     timeoutMs,
     undefined,
     parentSignal,
@@ -325,6 +328,7 @@ async function probeAuthWithInstallation(
   timeoutMs: number,
   recordSpawn: () => void,
   parentSignal?: AbortSignal,
+  forceRefresh?: boolean,
 ): Promise<SessionlessResult<AuthStatusSummary>> {
   if (typeof runtime.authStatus !== 'function') {
     return unsupportedResult('authStatus');
@@ -332,12 +336,18 @@ async function probeAuthWithInstallation(
   recordSpawn();
   const raw = await withAbortableTimeout(
     async (signal) =>
-      await (
-        runtime.authStatus as (
-          installation: AvailableInstallation,
-          options?: { signal?: AbortSignal },
-        ) => Promise<unknown>
-      )(inst, { signal }),
+      await singleFlightRuntimeProbe(
+        runtime,
+        'authStatus',
+        () =>
+          (
+            runtime.authStatus as (
+              installation: AvailableInstallation,
+              options?: { signal?: AbortSignal },
+            ) => Promise<unknown>
+          )(inst, { signal }),
+        { forceRefresh },
+      ),
     timeoutMs,
     undefined,
     parentSignal,
@@ -378,6 +388,7 @@ async function probeModelsWithInstallation(
   timeoutMs: number,
   recordSpawn: () => void,
   parentSignal?: AbortSignal,
+  forceRefresh?: boolean,
 ): Promise<SessionlessResult<readonly ModelSummary[]>> {
   if (typeof runtime.listModels !== 'function') {
     return unsupportedResult('listModels');
@@ -385,12 +396,18 @@ async function probeModelsWithInstallation(
   recordSpawn();
   const raw = await withAbortableTimeout(
     async (signal) =>
-      await (
-        runtime.listModels as (
-          installation: AvailableInstallation,
-          options?: { signal?: AbortSignal },
-        ) => Promise<unknown>
-      )(inst, { signal }),
+      await singleFlightRuntimeProbe(
+        runtime,
+        'listModels',
+        () =>
+          (
+            runtime.listModels as (
+              installation: AvailableInstallation,
+              options?: { signal?: AbortSignal },
+            ) => Promise<unknown>
+          )(inst, { signal }),
+        { forceRefresh },
+      ),
     timeoutMs,
     undefined,
     parentSignal,
@@ -410,6 +427,7 @@ async function probeAntigravity(
   timeoutMs: number,
   recordSpawn: () => void,
   parentSignal?: AbortSignal,
+  forceRefresh?: boolean,
 ): Promise<AntigravityReport> {
   const { raw, summary: installation } = await resolveOnceInstallation(
     runtime,
@@ -417,6 +435,7 @@ async function probeAntigravity(
     timeoutMs,
     recordSpawn,
     parentSignal,
+    forceRefresh,
   );
   if (raw === undefined || raw.kind !== 'available') {
     return mapAntigravityInventory({
@@ -426,8 +445,8 @@ async function probeAntigravity(
     });
   }
   const [auth, models] = await Promise.all([
-    probeAuthWithInstallation(runtime, raw, timeoutMs, recordSpawn, parentSignal),
-    probeModelsWithInstallation(runtime, raw, timeoutMs, recordSpawn, parentSignal),
+    probeAuthWithInstallation(runtime, raw, timeoutMs, recordSpawn, parentSignal, forceRefresh),
+    probeModelsWithInstallation(runtime, raw, timeoutMs, recordSpawn, parentSignal, forceRefresh),
   ]);
   return mapAntigravityInventory({ installation, auth, models });
 }
@@ -438,6 +457,7 @@ async function probeCodex(
   now: () => number,
   recordSpawn: () => void,
   parentSignal?: AbortSignal,
+  forceRefresh?: boolean,
 ): Promise<NonNullable<MachineCapabilities['codexLogin']>> {
   const { raw, summary: installation } = await resolveOnceInstallation(
     runtime,
@@ -445,6 +465,7 @@ async function probeCodex(
     timeoutMs,
     recordSpawn,
     parentSignal,
+    forceRefresh,
   );
   if (raw === undefined || raw.kind !== 'available') {
     const authFallback =
@@ -453,7 +474,14 @@ async function probeCodex(
         : timedOutResult('authStatus');
     return mapCodexLogin(installation, authFallback, now());
   }
-  const auth = await probeAuthWithInstallation(runtime, raw, timeoutMs, recordSpawn, parentSignal);
+  const auth = await probeAuthWithInstallation(
+    runtime,
+    raw,
+    timeoutMs,
+    recordSpawn,
+    parentSignal,
+    forceRefresh,
+  );
   return mapCodexLogin(installation, auth, now());
 }
 
@@ -462,6 +490,7 @@ async function probeDevin(
   timeoutMs: number,
   recordSpawn: () => void,
   parentSignal?: AbortSignal,
+  forceRefresh?: boolean,
 ): Promise<DevinReport> {
   const { raw, summary: installation } = await resolveOnceInstallation(
     runtime,
@@ -469,6 +498,7 @@ async function probeDevin(
     timeoutMs,
     recordSpawn,
     parentSignal,
+    forceRefresh,
   );
   if (raw === undefined || raw.kind !== 'available') {
     return mapDevinReport(installation, unsupportedResult('listModels', 'not_found'));
@@ -479,6 +509,7 @@ async function probeDevin(
     timeoutMs,
     recordSpawn,
     parentSignal,
+    forceRefresh,
   );
   return mapDevinReport(installation, models);
 }
@@ -593,12 +624,12 @@ export function createOarPresenceCapabilitiesCollector(
       });
   };
 
-  const probeAll = async (): Promise<OarPresenceCapabilities> => {
+  const probeAll = async (forceRefresh?: boolean): Promise<OarPresenceCapabilities> => {
     startRuntimesProbe();
     const [antigravity, codexLogin, devin, acp] = await Promise.all([
-      probeAntigravity(antigravityRt, probeTimeoutMs, recordSpawn, signal),
-      probeCodex(codexRt, probeTimeoutMs, now, recordSpawn, signal),
-      probeDevin(devinRt, probeTimeoutMs, recordSpawn, signal),
+      probeAntigravity(antigravityRt, probeTimeoutMs, recordSpawn, signal, forceRefresh),
+      probeCodex(codexRt, probeTimeoutMs, now, recordSpawn, signal, forceRefresh),
+      probeDevin(devinRt, probeTimeoutMs, recordSpawn, signal, forceRefresh),
       options.acp === undefined
         ? undefined
         : probeAcp(options.acp, probeTimeoutMs, recordSpawn, signal),
@@ -629,10 +660,10 @@ export function createOarPresenceCapabilitiesCollector(
   const nextExpiresAt = (): number =>
     hasFiniteTtl ? now() + cacheTtlMs : Number.POSITIVE_INFINITY;
 
-  const startProbe = (): Promise<OarPresenceCapabilities> => {
+  const startProbe = (forceRefresh = cached !== undefined): Promise<OarPresenceCapabilities> => {
     if (signal?.aborted) return Promise.resolve(cached?.value ?? {});
-    if (inFlight !== undefined) return inFlight;
-    const probe = probeAll().then(
+    if (inFlight !== undefined && !forceRefresh) return inFlight;
+    const probe = probeAll(forceRefresh).then(
       (value) => {
         cached = { value, expiresAt: nextExpiresAt() };
         return value;
@@ -667,7 +698,7 @@ export function createOarPresenceCapabilitiesCollector(
 
   Object.defineProperties(collect, {
     refresh: {
-      value: () => startProbe(),
+      value: () => startProbe(true),
       enumerable: false,
     },
     probeSpawnsLastHour: {

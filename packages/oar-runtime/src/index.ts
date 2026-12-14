@@ -61,6 +61,7 @@ export {
 export type { OarAppendRecords, OarPumpSleep, OarStreamRecordPumpOptions } from './record-pump.js';
 export * from './record-pump.js';
 export { httpStatusOf, isTerminalOarAppendError } from './record-pump.js';
+export * from './runtime-probe-singleflight.js';
 export * from './runtimes.js';
 export * from './session-options.js';
 export type {

@@ -109,6 +109,20 @@ function stripAppImagePrefix(
     .join(':');
 }
 
+export function stripStaleOverlayPath(
+  pathValue: string | undefined,
+  sep: string = delimiter,
+): string | undefined {
+  if (!pathValue) return pathValue;
+  return pathValue
+    .split(sep)
+    .filter((entry) => {
+      if (!entry) return false;
+      return !entry.split(/[\\/]/).some((seg) => seg.startsWith('cairn-overlay-'));
+    })
+    .join(sep);
+}
+
 export function applyShellEnvironment(
   env: NodeJS.ProcessEnv,
   patch: ShellEnvironmentPatch,
@@ -165,8 +179,12 @@ export async function discoverShellEnvironment(
       if (!LOGIN_SHELL_ENV_SET.has(key) || typeof value !== 'string' || value.length === 0)
         continue;
       if (key === 'PATH') {
-        const cleaned = stripAppImagePrefix(value, appDir);
-        const merged = mergePath(cleaned, stripAppImagePrefix(inherited.PATH, appDir), delimiter);
+        const cleaned = stripStaleOverlayPath(stripAppImagePrefix(value, appDir), delimiter);
+        const inheritedClean = stripStaleOverlayPath(
+          stripAppImagePrefix(inherited.PATH, appDir),
+          delimiter,
+        );
+        const merged = mergePath(cleaned, inheritedClean, delimiter);
         if (merged) patch.PATH = merged;
       } else if (inherited[key] === undefined || inherited[key] === '') {
         patch[key] = value;
@@ -186,6 +204,9 @@ export async function applyLoginShellEnv(
 ): Promise<boolean> {
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
+  if (typeof env.PATH === 'string') {
+    env.PATH = stripStaleOverlayPath(env.PATH, delimiter) ?? '';
+  }
   if (platform !== 'darwin' && platform !== 'linux' && platform !== 'win32') return false;
   if (env[SHELL_ENV_RESOLVED_VAR] === '1') return false;
   const isTty = options.isTty ?? Boolean(process.stdin.isTTY || process.stdout.isTTY);

@@ -1,15 +1,22 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AvailableInstallation } from '@botiverse/oar';
-import { machineCapabilitiesSchema, parseReportedCapabilities } from '@cairn/shared';
+import { probeAllManagedRuntimes } from '@cairn/oar-runtime';
+import {
+  machineCapabilitiesSchema,
+  OAR_MANAGED_HARNESSES,
+  parseReportedCapabilities,
+} from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
 import { evaluateProductionSlos } from '../../../scripts/ops/coverage-fuzz-sim.mjs';
 import {
   createOarPresenceCapabilitiesCollector,
   OAR_PRESENCE_PROBE_GRACE_MS,
 } from '../src/runtime/oar/presence-capabilities.js';
+import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
 import type { SessionlessRuntime } from '../src/runtime/oar/sessionless.js';
+import { ensureDaemonShellEnv } from '../src/shell-env.js';
 
 const AGY_INSTALL: AvailableInstallation = {
   kind: 'available',
@@ -180,6 +187,91 @@ describe('s189 runner probe storm root-cause regression', () => {
       expect(existsSync(overlay)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('cross-subsystem probes single-flight per runtime and ensureDaemonShellEnv strips cairn-overlay-* from PATH', async () => {
+    let active = 0;
+    let maxConcurrent = 0;
+    let authCalls = 0;
+    let version = '1.5.17';
+    const sharedRt: SessionlessRuntime = {
+      id: 'antigravity',
+      installation: async () => ({
+        kind: 'available',
+        via: 'executable',
+        command: '/usr/local/bin/agy',
+        version,
+      }),
+      authStatus: async () => {
+        active += 1;
+        maxConcurrent = Math.max(maxConcurrent, active);
+        try {
+          await new Promise((r) => setTimeout(r, 20));
+          authCalls += 1;
+          return { kind: 'logged_in', source: 'agy models', account: { displayName: 'Owner' } };
+        } finally {
+          active -= 1;
+        }
+      },
+      listModels: async () => ({ kind: 'ok', models: [{ id: 'gemini-2.5-pro' }] }),
+    };
+    const stubAbsent: SessionlessRuntime = {
+      id: 'stub',
+      installation: async () => ({ kind: 'not_found', checked: [] }),
+    };
+    const managedMap = Object.fromEntries(
+      OAR_MANAGED_HARNESSES.map((d) => [d.id, d.id === 'antigravity' ? sharedRt : stubAbsent]),
+    );
+    const home = mkdtempSync(join(tmpdir(), 's189-singleflight-home-'));
+    try {
+      const accounts = new RunnerAccountsManager({
+        home,
+        runtimes: {
+          antigravity: sharedRt,
+          codex: stubAbsent,
+          devin: stubAbsent,
+          claude: stubAbsent,
+          opencode: stubAbsent,
+        },
+      });
+      const collector = createOarPresenceCapabilitiesCollector({
+        antigravity: sharedRt,
+        codex: stubAbsent,
+        devin: stubAbsent,
+        probeRuntimes: () =>
+          probeAllManagedRuntimes({
+            includeModels: false,
+            runtimes: managedMap as NonNullable<
+              Parameters<typeof probeAllManagedRuntimes>[0]
+            >['runtimes'],
+          }),
+      });
+      await Promise.all([collector(), accounts.snapshot()]);
+      expect(maxConcurrent).toBe(1);
+      expect(authCalls).toBe(1);
+
+      version = '1.5.18';
+      const refreshed = await collector.refresh();
+      expect(refreshed.antigravity?.version).toBe('1.5.18');
+
+      const cacheFile = join(home, 'shell-cache.json');
+      writeFileSync(cacheFile, '{}');
+      const envObj: Record<string, string | undefined> = {
+        PATH: '/tmp/cairn-overlay-claude-123/bin:/usr/local/bin:/usr/bin',
+      };
+      await ensureDaemonShellEnv({
+        env: envObj,
+        onlyWhenNonTty: false,
+        cachePath: cacheFile,
+        loadShellEnv: async () => ({
+          PATH: '/var/folders/ck/xyz/T/cairn-overlay-devin-1/bin:/usr/local/bin',
+        }),
+      });
+      expect(envObj.PATH).not.toMatch(/cairn-overlay-/);
+      expect(envObj.PATH).toMatch(/\/usr\/local\/bin/);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
     }
   });
 });

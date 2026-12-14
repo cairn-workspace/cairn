@@ -30,6 +30,7 @@ import {
   opencodeRuntime,
   runtimePrimaryStoreFile,
   runtimeSecretEnvKeys,
+  singleFlightRuntimeProbe,
 } from '@cairn/oar-runtime';
 import {
   ACCOUNT_VENDOR_NAMES,
@@ -836,6 +837,7 @@ export class RunnerAccountsManager {
     vendor: RunnerAccountVendor,
     meta: StoredAccountMeta,
     installation?: unknown,
+    prefetchedAuth?: unknown,
   ): Promise<MachineAccountEntry> {
     const runtime = this.runtimes[vendor];
     const extraEnv = accountEnvFor(this.home, vendor, meta.id);
@@ -851,7 +853,9 @@ export class RunnerAccountsManager {
       typeof runtime.installation === 'function'
     ) {
       inst = await withTimeout(
-        (runtime.installation as unknown as () => Promise<unknown>)(),
+        singleFlightRuntimeProbe(runtime, 'installation', () =>
+          (runtime.installation as unknown as () => Promise<unknown>)(),
+        ),
         this.probeTimeoutMs,
         null,
       );
@@ -865,38 +869,50 @@ export class RunnerAccountsManager {
       (inst as { kind?: unknown }).kind === 'available';
 
     const authPromise =
-      instAvailable && typeof runtime.authStatus === 'function'
-        ? withTimeout(
-            (
-              runtime.authStatus as unknown as (
-                installation: unknown,
-                opts?: { env?: Record<string, string> },
-              ) => Promise<unknown>
-            )(inst, { env: probeEnv }),
-            this.probeTimeoutMs,
-            null,
-          ).then((res) => {
-            if (vendor !== 'devin') return res;
-            const unwrapped =
-              res && typeof res === 'object' && 'kind' in res && res.kind === 'ok' && 'value' in res
-                ? res.value
-                : res;
-            if (
-              unwrapped &&
-              typeof unwrapped === 'object' &&
-              'kind' in unwrapped &&
-              unwrapped.kind === 'logged_in'
-            ) {
-              return res;
-            }
-            const local = probeDevinLocalAuth(probeEnv);
-            return local.kind === 'logged_in' ? local : res;
-          })
-        : vendor === 'devin'
-          ? Promise.resolve(probeDevinLocalAuth(probeEnv))
-          : instAvailable && vendor === 'opencode'
-            ? Promise.resolve(probeOpenCodeLocalAuth(probeEnv, this.now()))
-            : Promise.resolve(null);
+      prefetchedAuth !== undefined
+        ? Promise.resolve(prefetchedAuth)
+        : instAvailable && typeof runtime.authStatus === 'function'
+          ? withTimeout(
+              singleFlightRuntimeProbe(
+                runtime,
+                'authStatus',
+                () =>
+                  (
+                    runtime.authStatus as unknown as (
+                      installation: unknown,
+                      opts?: { env?: Record<string, string> },
+                    ) => Promise<unknown>
+                  )(inst, { env: probeEnv }),
+                { scopeKey: `account:${meta.id}` },
+              ),
+              this.probeTimeoutMs,
+              null,
+            ).then((res) => {
+              if (vendor !== 'devin') return res;
+              const unwrapped =
+                res &&
+                typeof res === 'object' &&
+                'kind' in res &&
+                res.kind === 'ok' &&
+                'value' in res
+                  ? res.value
+                  : res;
+              if (
+                unwrapped &&
+                typeof unwrapped === 'object' &&
+                'kind' in unwrapped &&
+                unwrapped.kind === 'logged_in'
+              ) {
+                return res;
+              }
+              const local = probeDevinLocalAuth(probeEnv);
+              return local.kind === 'logged_in' ? local : res;
+            })
+          : vendor === 'devin'
+            ? Promise.resolve(probeDevinLocalAuth(probeEnv))
+            : instAvailable && vendor === 'opencode'
+              ? Promise.resolve(probeOpenCodeLocalAuth(probeEnv, this.now()))
+              : Promise.resolve(null);
 
     const usagePromise =
       instAvailable && typeof runtime.accountUsage === 'function'
@@ -1256,8 +1272,16 @@ export class RunnerAccountsManager {
     vendor: RunnerAccountVendor,
     installation?: unknown,
   ): Promise<boolean> {
+    const res = await this.importNativeCliLoginDetailed(vendor, installation);
+    return res.imported;
+  }
+
+  private async importNativeCliLoginDetailed(
+    vendor: RunnerAccountVendor,
+    installation?: unknown,
+  ): Promise<{ imported: boolean; accountId?: string; authRaw?: unknown }> {
     const cur = this.vendors[vendor];
-    if (cur.importedSystemLogin === true || this.disableHostProbes) return false;
+    if (cur.importedSystemLogin === true || this.disableHostProbes) return { imported: false };
     const runtime = this.runtimes[vendor];
     const probeEnv: Record<string, string> =
       vendor === 'claude'
@@ -1267,7 +1291,9 @@ export class RunnerAccountsManager {
     let inst = installation;
     if (inst === undefined && typeof runtime.installation === 'function') {
       inst = await withTimeout(
-        (runtime.installation as unknown as () => Promise<unknown>)(),
+        singleFlightRuntimeProbe(runtime, 'installation', () =>
+          (runtime.installation as unknown as () => Promise<unknown>)(),
+        ),
         this.probeTimeoutMs,
         null,
       );
@@ -1282,12 +1308,14 @@ export class RunnerAccountsManager {
     const authRaw =
       instAvailable && typeof runtime.authStatus === 'function'
         ? await withTimeout(
-            (
-              runtime.authStatus as unknown as (
-                installation: unknown,
-                opts?: { env?: Record<string, string> },
-              ) => Promise<unknown>
-            )(inst, { env: probeEnv }),
+            singleFlightRuntimeProbe(runtime, 'authStatus', () =>
+              (
+                runtime.authStatus as unknown as (
+                  installation: unknown,
+                  opts?: { env?: Record<string, string> },
+                ) => Promise<unknown>
+              )(inst, { env: probeEnv }),
+            ),
             this.probeTimeoutMs,
             null,
           )
@@ -1316,7 +1344,7 @@ export class RunnerAccountsManager {
     if (!loggedIn) {
       this.vendors[vendor] = { ...this.vendors[vendor], importedSystemLogin: true };
       this.saveState();
-      return false;
+      return { imported: false };
     }
 
     const authAccount = (auth as { account?: { email?: string; displayName?: string } }).account;
@@ -1353,7 +1381,7 @@ export class RunnerAccountsManager {
     };
     this.saveState();
     this.onChange?.();
-    return true;
+    return { imported: true, accountId, authRaw };
   }
 
   async snapshot(): Promise<MachineAccountsCapabilities> {
@@ -1364,18 +1392,27 @@ export class RunnerAccountsManager {
         const inst =
           !this.disableHostProbes && typeof runtime.installation === 'function'
             ? await withTimeout(
-                (runtime.installation as unknown as () => Promise<unknown>)(),
+                singleFlightRuntimeProbe(runtime, 'installation', () =>
+                  (runtime.installation as unknown as () => Promise<unknown>)(),
+                ),
                 this.probeTimeoutMs,
                 null,
               )
             : null;
-        await this.importNativeCliLoginIfNeeded(vendor, inst);
+        const imported = await this.importNativeCliLoginDetailed(vendor, inst);
         const cur = this.vendors[vendor];
         const entries = await Promise.all(
           cur.order
             .map((id) => cur.accounts[id])
             .filter((m): m is StoredAccountMeta => m !== undefined)
-            .map((meta) => this.probeAccount(vendor, meta, inst)),
+            .map((meta) =>
+              this.probeAccount(
+                vendor,
+                meta,
+                inst,
+                imported.imported && imported.accountId === meta.id ? imported.authRaw : undefined,
+              ),
+            ),
         );
         out[vendor] = {
           activeAccountId: cur.activeAccountId,

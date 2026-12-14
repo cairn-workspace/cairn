@@ -19,6 +19,7 @@ import {
   type ThinkingLevel,
 } from '@cairn/shared';
 import { resolveDefaultPiRuntime } from './adapter.js';
+import { singleFlightRuntimeProbe } from './runtime-probe-singleflight.js';
 import {
   antigravityRuntime,
   bottegaRuntime,
@@ -205,17 +206,27 @@ export async function probeManagedRuntime(
   const now = opts?.now ?? (() => Date.now());
   const installable = typeof rt.install === 'function' || typeof rt.upgrade === 'function';
 
+  const installFn = rt.installation;
   const snapshot =
-    typeof rt.installation === 'function'
-      ? await withTimeout<InstallationSnapshot | undefined>(rt.installation(), timeoutMs, undefined)
+    typeof installFn === 'function'
+      ? await withTimeout<InstallationSnapshot | undefined>(
+          singleFlightRuntimeProbe(rt, 'installation', () => installFn()),
+          timeoutMs,
+          undefined,
+        )
       : undefined;
   const { installState, version, reason } = snapshotInstallState(snapshot);
 
   let authState: OarRuntimeAuthState = 'unsupported';
   let accountLabel: string | undefined;
-  if (typeof rt.authStatus === 'function') {
+  const authFn = rt.authStatus;
+  if (typeof authFn === 'function') {
     if (snapshot !== undefined && snapshot.kind === 'available') {
-      const auth = await withTimeout(rt.authStatus(snapshot), timeoutMs, undefined);
+      const auth = await withTimeout(
+        singleFlightRuntimeProbe(rt, 'authStatus', () => authFn(snapshot)),
+        timeoutMs,
+        undefined,
+      );
       if (auth === undefined) {
         authState = 'unknown';
       } else if (auth.kind === 'logged_in') {
@@ -239,13 +250,18 @@ export async function probeManagedRuntime(
   }
 
   let models: OarRuntimeModel[] | undefined;
+  const listModelsFn = rt.listModels;
   if (
     opts?.includeModels === true &&
     snapshot !== undefined &&
     snapshot.kind === 'available' &&
-    typeof rt.listModels === 'function'
+    typeof listModelsFn === 'function'
   ) {
-    const rawResult = await withTimeout(rt.listModels(snapshot), timeoutMs, undefined);
+    const rawResult = await withTimeout(
+      singleFlightRuntimeProbe(rt, 'listModels', () => listModelsFn(snapshot)),
+      timeoutMs,
+      undefined,
+    );
     const rawModels = Array.isArray(rawResult)
       ? rawResult
       : rawResult !== undefined && 'models' in rawResult && Array.isArray(rawResult.models)

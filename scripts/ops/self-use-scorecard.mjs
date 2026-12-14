@@ -507,10 +507,9 @@ async function main() {
   try {
     const data = await collect(opts, api);
     const waiting = await waitingWithoutReason(opts, api);
-    const machinesPath = opts.team
-      ? `/api/teams/${encodeURIComponent(opts.team)}/machines`
-      : '/api/machines';
-    const machinesRes = await api.get(machinesPath).catch(() => ({ machines: [] }));
+    const machinesRes = await api
+      .get(`/api/teams/${encodeURIComponent(opts.team)}/machines`)
+      .catch(() => ({ machines: [] }));
     const rawMachines = Array.isArray(machinesRes)
       ? machinesRes
       : Array.isArray(machinesRes?.machines)
