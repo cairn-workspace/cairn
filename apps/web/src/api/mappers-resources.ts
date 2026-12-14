@@ -72,6 +72,7 @@ export function mapMachines(
       enabledRuntimes: m.enabledRuntimes,
       ...(m.runningSteps !== undefined ? { runningSteps: m.runningSteps } : {}),
       ...(m.capabilities !== undefined ? { capabilities: m.capabilities } : {}),
+      ...(m.harnessDrift !== undefined ? { harnessDrift: m.harnessDrift } : {}),
       ...(m.claudeLogin !== undefined ? { claudeLogin: m.claudeLogin } : {}),
       ...(m.providers !== undefined ? { providers: m.providers } : {}),
     };

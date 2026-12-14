@@ -2,8 +2,12 @@ import {
   AGENT_TOOL_PUSH,
   type ClaudeCodeReport,
   capabilityMissingLabels,
+  computeMachineHarnessDrift,
+  type DesiredHarnessVersions,
   GITHUB_PUSH_REPORT_MAX_AGE_MS,
+  type HarnessDriftStatus,
   type HarnessRuntime,
+  harnessDriftForRuntime,
   isBackendRuntimeId,
   isBuildStepKind,
   isHarnessRuntime,
@@ -350,6 +354,7 @@ export interface EligibilityInput {
   antigravitySubscriptionMissing?: boolean;
   antigravityHostLogin?: boolean;
   githubPushMissing?: boolean;
+  desiredHarnessVersions?: DesiredHarnessVersions | null;
 }
 
 export function githubPushCapable(
@@ -409,7 +414,14 @@ export type MachineIneligibility =
         | 'github-push';
     }
   | { kind: 'model'; reason: string }
-  | { kind: 'capability'; missing: string[] };
+  | { kind: 'capability'; missing: string[] }
+  | {
+      kind: 'harness-drift';
+      runtime: HarnessRuntime;
+      desiredVersion: string;
+      reportedVersion?: string;
+      status: HarnessDriftStatus;
+    };
 
 export function machineEligibility(input: EligibilityInput): MachineIneligibility | null {
   const { machine: machineRow, agent: agentRow, model } = input;
@@ -419,6 +431,22 @@ export function machineEligibility(input: EligibilityInput): MachineIneligibilit
     runnerCannotConnect(machineRow.capabilities, runtime, input.antigravityHostLogin === true)
   ) {
     return { kind: 'runner-outdated' };
+  }
+  if (input.desiredHarnessVersions != null) {
+    const harnessRuntime = harnessRuntimeForProvider(model.provider);
+    const drift = harnessDriftForRuntime(
+      computeMachineHarnessDrift(machineRow, input.desiredHarnessVersions),
+      harnessRuntime,
+    );
+    if (drift !== null) {
+      return {
+        kind: 'harness-drift',
+        runtime: drift.runtime,
+        desiredVersion: drift.desiredVersion,
+        ...(drift.reportedVersion !== undefined ? { reportedVersion: drift.reportedVersion } : {}),
+        status: drift.status,
+      };
+    }
   }
   if (!machineRuntimeClaimable(machineRow, runtime)) return { kind: 'runtime' };
   const modelReject =

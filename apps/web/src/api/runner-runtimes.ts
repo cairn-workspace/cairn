@@ -55,3 +55,19 @@ export function useRemoveAcpAgent(teamId: string | undefined) {
     },
   });
 }
+
+export function useAlignMachineRuntimes(teamId: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ machineId }: { machineId: string }) => {
+      if (!teamId) throw new Error('teamId is required');
+      return api.post<{ ok: true; machineId: string }>(
+        `/api/teams/${teamId}/machines/${encodeURIComponent(machineId)}/align`,
+        {},
+      );
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: INSTANCE_QUERY_KEY });
+    },
+  });
+}

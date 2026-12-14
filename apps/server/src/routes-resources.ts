@@ -8,6 +8,7 @@ import {
   createProviderBodySchema,
   createScheduleBodySchema,
   createSkillBodySchema,
+  desiredHarnessVersionsSchema,
   githubReposResponseSchema,
   importSkillBodySchema,
   isDeprecatedPresetModel,
@@ -84,6 +85,10 @@ import {
   listComposioApps,
   removeComposioApp,
 } from './services/composio-connectors.js';
+import {
+  getTeamDesiredHarnessVersions,
+  setTeamDesiredHarnessVersions,
+} from './services/desired-harness-versions.js';
 import { planDocumentDiff } from './services/documents.js';
 import { probeGuiSession } from './services/fs-pick.js';
 import {
@@ -1096,6 +1101,59 @@ export function createResourceRoutes(ctx: AppContext) {
         throw new HttpError(409, 'No online machine is connected to update this runtime');
       }
       return c.json({ ok: true, machines: pushed });
+    })
+
+    .get('/api/teams/:id/harness-versions', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      c.header('cache-control', 'no-store');
+      return c.json({ desiredHarnessVersions: getTeamDesiredHarnessVersions(ctx.db, teamId) });
+    })
+
+    .put('/api/teams/:id/harness-versions', zodJson(desiredHarnessVersionsSchema), (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const desiredHarnessVersions = setTeamDesiredHarnessVersions(
+        ctx.db,
+        teamId,
+        c.req.valid('json'),
+      );
+      const onlineMachines = ctx.db
+        .select({ id: machine.id })
+        .from(machine)
+        .where(and(eq(machine.teamId, teamId), eq(machine.online, true), isNull(machine.retiredAt)))
+        .all();
+      const pushedMachines: string[] = [];
+      for (const row of onlineMachines) {
+        if (ctx.machineHub.pushRuntimeReconcile(row.id, desiredHarnessVersions)) {
+          pushedMachines.push(row.id);
+        }
+      }
+      ctx.hub.publish(teamId, () => ({
+        type: 'machine_presence',
+        machineId: pushedMachines[0] ?? '',
+        online: true,
+      }));
+      return c.json({ desiredHarnessVersions, pushedMachines });
+    })
+
+    .post('/api/teams/:id/machines/:machineId/align', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const machineId = c.req.param('machineId');
+      const target = ctx.db
+        .select({ id: machine.id, online: machine.online })
+        .from(machine)
+        .where(
+          and(eq(machine.id, machineId), eq(machine.teamId, teamId), isNull(machine.retiredAt)),
+        )
+        .get();
+      if (!target) throw notFound(`machine ${machineId}`);
+      const desiredHarnessVersions = getTeamDesiredHarnessVersions(ctx.db, teamId);
+      if (
+        !target.online ||
+        !ctx.machineHub.pushRuntimeReconcile(target.id, desiredHarnessVersions)
+      ) {
+        throw new HttpError(409, 'machine is offline');
+      }
+      return c.json({ ok: true as const, machineId: target.id, desiredHarnessVersions });
     })
 
     .get('/api/teams/:id/acp/registry', async (c) => {

@@ -406,6 +406,9 @@ export interface OarWorkerStreamEventHandlerOptions {
   readonly onRuntimeCheckUpdates?: (
     event: Extract<MachineStreamEvent, { type: 'runtime.check-updates' }>,
   ) => void | Promise<void>;
+  readonly onRuntimeReconcile?: (
+    event: Extract<MachineStreamEvent, { type: 'runtime.reconcile' }>,
+  ) => void | Promise<void>;
   readonly onAcpAgentAdd?: (
     event: Extract<MachineStreamEvent, { type: 'acp.agent.add' }>,
   ) => void | Promise<void>;
@@ -509,6 +512,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'runtime.check-updates':
         runAsync(() => options.onRuntimeCheckUpdates?.(event));
+        return;
+      case 'runtime.reconcile':
+        runAsync(() => options.onRuntimeReconcile?.(event));
         return;
       case 'acp.agent.add':
         runAsync(() => options.onAcpAgentAdd?.(event));
@@ -618,6 +624,9 @@ export interface OarWorkerMachineStreamOptions {
   ) => void | Promise<void>;
   readonly onRuntimeCheckUpdates?: (
     event: Extract<MachineStreamEvent, { type: 'runtime.check-updates' }>,
+  ) => void | Promise<void>;
+  readonly onRuntimeReconcile?: (
+    event: Extract<MachineStreamEvent, { type: 'runtime.reconcile' }>,
   ) => void | Promise<void>;
   readonly onAcpAgentAdd?: (
     event: Extract<MachineStreamEvent, { type: 'acp.agent.add' }>,
@@ -781,6 +790,9 @@ export function startOarWorkerMachineStream(
     ...(options.onRuntimeUpdate !== undefined ? { onRuntimeUpdate: options.onRuntimeUpdate } : {}),
     ...(options.onRuntimeCheckUpdates !== undefined
       ? { onRuntimeCheckUpdates: options.onRuntimeCheckUpdates }
+      : {}),
+    ...(options.onRuntimeReconcile !== undefined
+      ? { onRuntimeReconcile: options.onRuntimeReconcile }
       : {}),
     ...(options.onAcpAgentAdd !== undefined ? { onAcpAgentAdd: options.onAcpAgentAdd } : {}),
     ...(options.onAcpAgentRemove !== undefined

@@ -222,6 +222,11 @@ export const oarRuntimeInventoryEntrySchema = z.object({
   runtime: harnessRuntimeSchema,
   installState: oarRuntimeInstallStateSchema,
   version: z.string().min(1).max(64).optional(),
+  verifiedVersion: z.string().min(1).max(64).optional(),
+  binSha256: z
+    .string()
+    .regex(/^[a-fA-F0-9]{64}$/)
+    .optional(),
   installable: z.boolean(),
   authState: oarRuntimeAuthStateSchema,
   accountLabel: z.string().min(1).max(200).optional(),

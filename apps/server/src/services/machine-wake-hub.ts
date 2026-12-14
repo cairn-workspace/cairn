@@ -4,6 +4,7 @@ import type {
   AcpAgentSpec,
   ComputerCall,
   ComputerScreenRequest,
+  DesiredHarnessVersions,
   MachineStreamEvent,
   ManagedUpdateRuntime,
   WorkspaceFileRawReadEvent,
@@ -382,6 +383,23 @@ export class MachineWakeHub {
       entry.send({
         type: 'runtime.check-updates',
         ...(runtime !== undefined ? { runtime } : {}),
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  pushRuntimeReconcile(
+    machineId: string,
+    desiredHarnessVersions?: DesiredHarnessVersions,
+  ): boolean {
+    const entry = this.streamsByMachine.get(machineId);
+    if (!entry) return false;
+    try {
+      entry.send({
+        type: 'runtime.reconcile',
+        ...(desiredHarnessVersions !== undefined ? { desiredHarnessVersions } : {}),
       });
       return true;
     } catch {

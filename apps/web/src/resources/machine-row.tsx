@@ -1,4 +1,5 @@
 import {
+  driftedHarnesses,
   type MachineCapabilities,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
   runnerNeedsUpdate,
@@ -9,6 +10,7 @@ import { Ellipsis } from 'lucide-react';
 import { useState } from 'react';
 import { useApiMutations, useCheckRuntimeUpdates } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
+import { useAlignMachineRuntimes } from '../api/runner-runtimes.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { MachineName, machinePlatformLabel } from '../components/machine-label.js';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
@@ -124,12 +126,29 @@ export function MachineRowView({
   const { live, teamId } = useLiveData();
   const mutations = useApiMutations(teamId);
   const checkRuntimeUpdates = useCheckRuntimeUpdates(teamId);
+  const alignMachineRuntimes = useAlignMachineRuntimes(teamId);
   const machineId = machine.id ?? '';
   const online = machine.online !== false;
   const updateSummary = runnerUpdateSummary(machine.capabilities, online, t);
   const diskSummary = runnerDiskSummary(machine.capabilities, online, t);
+  const driftItems = driftedHarnesses(machine.harnessDrift);
+  const hasDesiredState = (machine.harnessDrift?.length ?? 0) > 0;
 
   const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const alignRuntimes = () => {
+    if (!live) {
+      blockDemoWrite();
+      return;
+    }
+    alignMachineRuntimes.mutate(
+      { machineId },
+      {
+        onSuccess: () => toastSuccess(t('已让这台执行机按服务器版本对齐。')),
+        onError: (error) => toastError(t('触发对齐失败，请检查执行机连接后重试。'), error),
+      },
+    );
+  };
 
   const checkUpdates = () => {
     if (!live) {
@@ -279,6 +298,36 @@ export function MachineRowView({
                 </span>
               </>
             )}
+            {online && hasDesiredState && (
+              <>
+                <span aria-hidden className="text-content-faint">
+                  ·
+                </span>
+                {driftItems.length > 0 ? (
+                  <span
+                    data-testid="machine-harness-drift"
+                    className="whitespace-nowrap text-tint-fail-ink"
+                  >
+                    {t('与服务器不一致：{diff}', {
+                      diff: driftItems
+                        .map((item) =>
+                          item.reportedVersion
+                            ? `${item.runtime} ${item.reportedVersion} → ${item.desiredVersion}`
+                            : `${item.runtime} ${item.desiredVersion}`,
+                        )
+                        .join('、'),
+                    })}
+                  </span>
+                ) : (
+                  <span
+                    data-testid="machine-harness-aligned"
+                    className="whitespace-nowrap text-content-secondary"
+                  >
+                    {t('与服务器一致')}
+                  </span>
+                )}
+              </>
+            )}
           </div>
           {specItems.length > 0 && (
             <div data-testid="machine-specs" className="truncate text-ui text-content-secondary">
@@ -286,6 +335,17 @@ export function MachineRowView({
             </div>
           )}
         </div>
+        {online && driftItems.length > 0 && (
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid="machine-align-btn"
+            disabled={machine.id == null || alignMachineRuntimes.isPending}
+            onClick={alignRuntimes}
+          >
+            {t('对齐')}
+          </Button>
+        )}
         <DropdownMenu>
           <IconTooltip
             label={t('{name} 的菜单', { name: machine.name })}

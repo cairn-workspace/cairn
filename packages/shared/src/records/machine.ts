@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { harnessDriftEntrySchema } from '../harness-desired-state.js';
 import { claudeLoginSchema } from './claude-login.js';
 import { epochMs, recordId } from './common.js';
 import { machineCapabilitiesSchema, machineStrainReasonSchema } from './machine-capabilities.js';
@@ -48,6 +49,7 @@ export const machineRecordSchema = z.object({
   queued: z.array(machineQueuedThreadSchema).optional(),
   strain: z.array(machineStrainReasonSchema).optional(),
   capabilities: machineCapabilitiesSchema.nullish(),
+  harnessDrift: z.array(harnessDriftEntrySchema).optional(),
   claudeLogin: claudeLoginSchema.optional(),
 });
 export type MachineRecord = z.infer<typeof machineRecordSchema>;

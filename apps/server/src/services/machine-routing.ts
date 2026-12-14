@@ -2,6 +2,7 @@ import { claudeRateBlock, isRegisteredMachine } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { type machine, team } from '../db/schema.js';
+import { getTeamDesiredHarnessVersions } from './desired-harness-versions.js';
 import {
   antigravityUsesHostLogin,
   githubPushCapable,
@@ -52,6 +53,7 @@ export function workerIneligibility(
     githubPushMissing:
       facts.githubPushRepo != null &&
       !githubPushCapable(machineRow.capabilities, facts.githubPushRepo, now),
+    desiredHarnessVersions: getTeamDesiredHarnessVersions(db, machineRow.teamId),
   });
   return ineligible;
 }

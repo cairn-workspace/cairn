@@ -541,6 +541,34 @@ export function evaluateDeployAlignment({
             .join('; '),
         );
       }
+
+      const harnessDriftFailures = [];
+      for (const machine of machines) {
+        if (machine?.online !== true) continue;
+        const name =
+          typeof machine?.name === 'string' && machine.name.length > 0
+            ? machine.name
+            : (machine?.id ?? 'runner');
+        const driftList = Array.isArray(machine?.harnessDrift) ? machine.harnessDrift : [];
+        for (const item of driftList) {
+          if (item?.status && item.status !== 'matched') {
+            harnessDriftFailures.push(
+              `${name}:${item.runtime} desired=${item.desiredVersion} reported=${item.reportedVersion ?? 'missing'} (${item.status})`,
+            );
+          }
+        }
+      }
+      checks.push({
+        id: 'harness-version-drift',
+        ok: harnessDriftFailures.length === 0,
+        detail:
+          harnessDriftFailures.length === 0
+            ? 'all online runners match server desired harness versions'
+            : harnessDriftFailures.join('; '),
+      });
+      if (harnessDriftFailures.length > 0) {
+        errors.push(`harness version drift detected: ${harnessDriftFailures.join('; ')}`);
+      }
     }
   }
 

@@ -3325,6 +3325,56 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
       "maxItems": 500,
       "type": "array",
     },
+    "desiredHarnessVersions": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "checksum": {
+            "pattern": "^[a-fA-F0-9]{64}$",
+            "type": "string",
+          },
+          "updatedAt": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer",
+          },
+          "version": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string",
+          },
+        },
+        "required": [
+          "version",
+        ],
+        "type": "object",
+      },
+      "propertyNames": {
+        "enum": [
+          "claude",
+          "codex",
+          "antigravity",
+          "devin",
+          "opencode",
+          "pi",
+          "cursor",
+          "kimi",
+          "grok",
+          "qwen",
+          "qoder",
+          "codebuddy",
+          "factory",
+          "bottega",
+          "dsh",
+          "morph",
+          "cybion",
+          "dim",
+          "acp",
+        ],
+        "type": "string",
+      },
+      "type": "object",
+    },
     "devinStaticToken": {
       "additionalProperties": false,
       "properties": {
@@ -4405,6 +4455,69 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
         },
         "type": {
           "const": "runtime.check-updates",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "desiredHarnessVersions": {
+          "additionalProperties": {
+            "additionalProperties": false,
+            "properties": {
+              "checksum": {
+                "pattern": "^[a-fA-F0-9]{64}$",
+                "type": "string",
+              },
+              "updatedAt": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer",
+              },
+              "version": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string",
+              },
+            },
+            "required": [
+              "version",
+            ],
+            "type": "object",
+          },
+          "propertyNames": {
+            "enum": [
+              "claude",
+              "codex",
+              "antigravity",
+              "devin",
+              "opencode",
+              "pi",
+              "cursor",
+              "kimi",
+              "grok",
+              "qwen",
+              "qoder",
+              "codebuddy",
+              "factory",
+              "bottega",
+              "dsh",
+              "morph",
+              "cybion",
+              "dim",
+              "acp",
+            ],
+            "type": "string",
+          },
+          "type": "object",
+        },
+        "type": {
+          "const": "runtime.reconcile",
           "type": "string",
         },
       },
@@ -17554,6 +17667,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     ],
                     "type": "string",
                   },
+                  "binSha256": {
+                    "pattern": "^[a-fA-F0-9]{64}$",
+                    "type": "string",
+                  },
                   "installState": {
                     "enum": [
                       "available",
@@ -17639,6 +17756,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                       "dim",
                       "acp",
                     ],
+                    "type": "string",
+                  },
+                  "verifiedVersion": {
+                    "maxLength": 64,
+                    "minLength": 1,
                     "type": "string",
                   },
                   "version": {
@@ -17747,6 +17869,71 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
     "enabledRuntimes": {
       "items": {
         "type": "string",
+      },
+      "type": "array",
+    },
+    "harnessDrift": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "desiredChecksum": {
+            "pattern": "^[a-fA-F0-9]{64}$",
+            "type": "string",
+          },
+          "desiredVersion": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string",
+          },
+          "reportedChecksum": {
+            "pattern": "^[a-fA-F0-9]{64}$",
+            "type": "string",
+          },
+          "reportedVersion": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string",
+          },
+          "runtime": {
+            "enum": [
+              "claude",
+              "codex",
+              "antigravity",
+              "devin",
+              "opencode",
+              "pi",
+              "cursor",
+              "kimi",
+              "grok",
+              "qwen",
+              "qoder",
+              "codebuddy",
+              "factory",
+              "bottega",
+              "dsh",
+              "morph",
+              "cybion",
+              "dim",
+              "acp",
+            ],
+            "type": "string",
+          },
+          "status": {
+            "enum": [
+              "matched",
+              "version_mismatch",
+              "checksum_mismatch",
+              "missing",
+            ],
+            "type": "string",
+          },
+        },
+        "required": [
+          "runtime",
+          "desiredVersion",
+          "status",
+        ],
+        "type": "object",
       },
       "type": "array",
     },

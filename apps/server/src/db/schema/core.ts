@@ -1,4 +1,5 @@
 import type {
+  DesiredHarnessVersions,
   EvidenceStore,
   Phase,
   ProjectColor,
@@ -45,6 +46,7 @@ export const team = sqliteTable('team', {
   providerOrder: json<string[]>('providerOrder'),
   accountSwitchRunningSessions: text('accountSwitchRunningSessions').notNull().default('ask'),
   automaticAccountSwitching: bool('automaticAccountSwitching').notNull().default(false),
+  desiredHarnessVersions: json<DesiredHarnessVersions | null>('desiredHarnessVersions'),
 });
 
 export const project = sqliteTable('project', {

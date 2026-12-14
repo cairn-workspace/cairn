@@ -7,10 +7,13 @@ import type { FailureClass } from '@botiverse/oar';
 import { installManagedRuntime, type OarStreamRecordPart } from '@cairn/oar-runtime';
 import {
   archOf,
+  type DesiredHarnessVersions,
   gitReceiptStreamPayload,
+  type HarnessRuntime,
   type MachineCapabilities,
   type MachineWorkspaceDisk,
   normalizeManagedUpdateRuntime,
+  OAR_HARNESS_CATALOG,
   type OarWorkerShipSpec,
   osPlatformOf,
   RUNNER_PROTOCOL_VERSION,
@@ -22,6 +25,11 @@ import { collectLegacyHostKeys, probeHostIdentity } from '@cairn/shared/host-ide
 import { ensureDeviceKey } from '@cairn/shared/runner-credential';
 import { WebSocket } from 'undici';
 import { createAgentBrowserManaged, createChromeManaged } from './backend/agent-browser-managed.js';
+import {
+  applyVerifiedHarnessMetadata,
+  reconcileDesiredHarnesses,
+  type VerifiedHarnessRecord,
+} from './backend/harness-reconcile.js';
 import { type AgentBrowserInstall, runAgentBrowserAction } from './browser/agent-browser.js';
 import {
   connectAgentBrowserScreen,
@@ -541,6 +549,42 @@ export async function connectOarMachineRunner(
     presenceTimer = undefined;
   };
 
+  let harnessReconcileInFlight = false;
+  let lastDesiredHarnessVersions: DesiredHarnessVersions | undefined;
+  let verifiedHarnesses: Partial<Record<HarnessRuntime, VerifiedHarnessRecord>> = {};
+
+  const triggerHarnessReconcile = (desired: DesiredHarnessVersions | undefined): void => {
+    if (desired === undefined || Object.keys(desired).length === 0) return;
+    lastDesiredHarnessVersions = desired;
+    if (harnessReconcileInFlight) return;
+    harnessReconcileInFlight = true;
+    void reconcileDesiredHarnesses(desired, {
+      resolveBinaryPath: (runtime) => {
+        const cli = OAR_HARNESS_CATALOG[runtime]?.cliCommand;
+        if (!cli) return null;
+        const managedBin = join(options.paths.home, 'runtimes', runtime, 'current', 'bin', cli);
+        return existsSync(managedBin) ? managedBin : null;
+      },
+      installRuntime: async (runtime) => {
+        const outcome = await installManagedRuntime(runtime);
+        return { ok: outcome.ok, ...(outcome.error !== undefined ? { error: outcome.error } : {}) };
+      },
+      log: (msg) => options.logger.machine(msg),
+    })
+      .then((res) => {
+        verifiedHarnesses = { ...verifiedHarnesses, ...res.verified };
+        if (res.repaired.length > 0 && activeConnectionId !== undefined) {
+          void sendPresence(activeConnectionId);
+        }
+      })
+      .catch((error: unknown) => {
+        options.logger.machine(`harness reconcile failed: ${messageOf(error)}`);
+      })
+      .finally(() => {
+        harnessReconcileInFlight = false;
+      });
+  };
+
   const sendPresence = async (connectionId: string): Promise<void> => {
     if (options.signal.aborted || serverShutdown || activeConnectionId !== connectionId) {
       return;
@@ -575,13 +619,20 @@ export async function connectOarMachineRunner(
         openAgentBrowserSessions(),
       ]);
       const held = dispatcherRef?.heldSessions?.() ?? [];
+      const enrichedRuntimes: OarPresenceCapabilities =
+        runtimes.runtimes !== undefined
+          ? {
+              ...runtimes,
+              runtimes: applyVerifiedHarnessMetadata(runtimes.runtimes, verifiedHarnesses),
+            }
+          : runtimes;
       const presence = await authenticated.client.presence(
         {
           connectionId,
           cliVersion: DAEMON_VERSION,
           capabilities: buildOarRunnerPresenceCapabilities({
             disk,
-            runtimes,
+            runtimes: enrichedRuntimes,
             release: options.release,
             machineTools: options.machineTools.list(),
             desktop: desktopState,
@@ -614,6 +665,9 @@ export async function connectOarMachineRunner(
           .catch((error: unknown) => {
             options.logger.machine(`self-update offer failed: ${messageOf(error)}`);
           });
+      }
+      if (presence.desiredHarnessVersions !== undefined) {
+        triggerHarnessReconcile(presence.desiredHarnessVersions);
       }
       for (const action of presence.actions ?? []) {
         if (action.type === 'close' || action.type === 'accept_terminal') {
@@ -1143,6 +1197,10 @@ export async function connectOarMachineRunner(
     },
     onRuntimeCheckUpdates: async () => {
       options.machineTools.retryProvisioning?.();
+      if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+    },
+    onRuntimeReconcile: async (event) => {
+      triggerHarnessReconcile(event.desiredHarnessVersions ?? lastDesiredHarnessVersions);
       if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
     },
     onAcpAgentAdd: async (event) => {

@@ -1,12 +1,14 @@
 import { hostname } from 'node:os';
 import type {
   ClaudeCodeReport,
+  DesiredHarnessVersions,
   MachineCapabilities,
   MachinePresenceBody,
   TranscriptRow,
 } from '@cairn/shared';
 import {
   claudeLoginSchema,
+  computeMachineHarnessDrift,
   HOST_NAME_NEEDS_LOOPBACK_REFUSAL,
   HOST_NAME_TAKEN_REFUSAL,
   LOCAL_HOST_PROOF_REFUSAL,
@@ -122,7 +124,11 @@ function synthesizeInstalledAccountSlots(
   };
 }
 
-export function toMachineRecord(row: typeof machine.$inferSelect, runningSteps?: number) {
+export function toMachineRecord(
+  row: typeof machine.$inferSelect,
+  runningSteps?: number,
+  desiredHarnessVersions?: DesiredHarnessVersions | null,
+) {
   const login = claudeLoginSchema.safeParse(row.claudeCodeReport?.login);
   const parsedCapabilities = synthesizeInstalledAccountSlots(
     row,
@@ -132,6 +138,13 @@ export function toMachineRecord(row: typeof machine.$inferSelect, runningSteps?:
     row.claudeCodeReport?.hostname ??
     parsedCapabilities?.hostname ??
     (row.kind === 'local' ? hostname() : undefined);
+  const harnessDrift =
+    desiredHarnessVersions != null && Object.keys(desiredHarnessVersions).length > 0
+      ? computeMachineHarnessDrift(
+          { capabilities: parsedCapabilities, claudeCodeReport: row.claudeCodeReport },
+          desiredHarnessVersions,
+        )
+      : undefined;
   return machineRecordSchema.parse({
     id: row.id,
     name: row.name,
@@ -144,6 +157,7 @@ export function toMachineRecord(row: typeof machine.$inferSelect, runningSteps?:
     enabledRuntimes: availableRuntimes(row),
     ...(runningSteps !== undefined ? { runningSteps } : {}),
     capabilities: parsedCapabilities,
+    ...(harnessDrift !== undefined ? { harnessDrift } : {}),
     ...(login.success ? { claudeLogin: login.data } : {}),
   });
 }

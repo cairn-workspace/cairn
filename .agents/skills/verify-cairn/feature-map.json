@@ -7,7 +7,7 @@
     "covered": 47,
     "uncovered": 0,
     "webRoutes": 13,
-    "apiRoutes": 323,
+    "apiRoutes": 326,
     "coordinatorTools": 11,
     "hostTools": 13,
     "runtimes": 19
@@ -125,6 +125,7 @@
           "GET /api/teams/:id/archived-skills",
           "GET /api/teams/:id/composer-history",
           "GET /api/teams/:id/drafts/:scope",
+          "GET /api/teams/:id/harness-versions",
           "GET /api/teams/:id/machine-enrollments",
           "GET /api/teams/:id/mcp-connectors",
           "GET /api/teams/:id/mcp-connectors/composio",
@@ -208,6 +209,7 @@
           "PUT /api/local-api",
           "PUT /api/server/deploy/lease",
           "PUT /api/teams/:id/drafts/:scope",
+          "PUT /api/teams/:id/harness-versions",
           "PUT /api/teams/:id/mcp-connectors/composio/key",
           "PUT /api/teams/:id/provider-order",
           "PUT /api/teams/:id/top-models"
@@ -341,6 +343,7 @@
           "apps/server/test/s158-agent-profiles.test.ts",
           "apps/server/test/s178-runner-causes-and-path-leak.test.ts",
           "apps/server/test/s180-acp-registry.test.ts",
+          "apps/server/test/s195-machines-follow-server.test.ts",
           "apps/server/test/safe-defaults.test.ts",
           "apps/server/test/search-messages.test.ts",
           "apps/server/test/search-syntax.test.ts",
@@ -1855,6 +1858,7 @@
           "POST /api/machines/:id/pty-token",
           "POST /api/machines/:id/revoke",
           "POST /api/teams/:id/machines/:machineId/acp/agents",
+          "POST /api/teams/:id/machines/:machineId/align",
           "POST /api/teams/:id/machines/:mid/accounts/:vendor/login",
           "POST /api/teams/:id/machines/:mid/accounts/:vendor/move-sessions",
           "POST /api/teams/:id/machines/:mid/accounts/logins/:loginId/cancel",
@@ -1966,6 +1970,7 @@
           "apps/server/test/s133-task-ship.test.ts",
           "apps/server/test/s152-acceptance-1212.test.ts",
           "apps/server/test/s178-runner-causes-and-path-leak.test.ts",
+          "apps/server/test/s195-machines-follow-server.test.ts",
           "apps/server/test/safe-defaults.test.ts",
           "apps/server/test/screen-upgrade-ownership.test.ts",
           "apps/server/test/server-basics.test.ts",
@@ -2016,7 +2021,8 @@
           "scripts/ops/agent-passage.test.mjs",
           "scripts/ops/hot-update-runner.test.mjs",
           "scripts/ops/placement.test.mjs",
-          "scripts/ops/push-queue.test.mjs"
+          "scripts/ops/push-queue.test.mjs",
+          "scripts/ops/s195-agent-passage-drift.test.mjs"
         ]
       },
       "fakeDeps": [],
@@ -3773,6 +3779,7 @@
           "apps/server/test/s133-task-ship.test.ts",
           "apps/server/test/s152-acceptance-1212.test.ts",
           "apps/server/test/s178-runner-causes-and-path-leak.test.ts",
+          "apps/server/test/s195-machines-follow-server.test.ts",
           "apps/server/test/screen-upgrade-ownership.test.ts",
           "apps/server/test/secret-request.test.ts",
           "apps/server/test/server-basics.test.ts",

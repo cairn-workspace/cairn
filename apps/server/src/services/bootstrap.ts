@@ -17,6 +17,7 @@ import { svcOf } from '../routes-helpers.js';
 import { includingArchived } from './active-records.js';
 import { getChiefEnvelope, listChiefThreads } from './chief.js';
 import { coordinatorRunsOnPi } from './coordinator-context.js';
+import { getTeamDesiredHarnessVersions } from './desired-harness-versions.js';
 import { toProjectRecord } from './git.js';
 import { machineRunningCount, toMachineRecord } from './machines.js';
 import { getModelRouting } from './model-routing.js';
@@ -109,9 +110,10 @@ export function listTeamMachines(ctx: AppContext, teamId: string) {
     .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
     .all();
   const running = runningThreadsByMachine(ctx.db, teamId);
+  const desiredHarnessVersions = getTeamDesiredHarnessVersions(ctx.db, teamId);
   const now = nowMs();
   return rows.map((r) => {
-    const record = toMachineRecord(r, machineRunningCount(ctx.db, r.id));
+    const record = toMachineRecord(r, machineRunningCount(ctx.db, r.id), desiredHarnessVersions);
     return {
       ...record,
       starting: !r.online && ctx.machineHub.isStarting(r.id, now),

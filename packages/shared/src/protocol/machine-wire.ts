@@ -4,6 +4,7 @@ import { agentTodoReportSchema } from '../agent-todo.js';
 import { ANTIGRAVITY_TOKEN_REGEX } from '../antigravity-subscription.js';
 import { backgroundTaskSchema } from '../background-task.js';
 import { MACHINE_DEVICE_KEY_PATTERN, MACHINE_TOKEN_PATTERN } from '../brand.js';
+import { desiredHarnessVersionsSchema } from '../harness-desired-state.js';
 import { acpAgentSpecSchema } from '../oar-harnesses.js';
 import { epochMs, recordId } from '../records/common.js';
 import { hostKeySchema, machineRecordSchema } from '../records/machine.js';
@@ -230,6 +231,7 @@ export const machinePresenceResponseSchema = machineOkResponseSchema.extend({
   update: z
     .object({ targetVersion: z.string().min(1).max(64), required: z.boolean().optional() })
     .optional(),
+  desiredHarnessVersions: desiredHarnessVersionsSchema.optional(),
   actions: z.array(machinePresenceActionSchema).max(500).optional(),
 });
 export type MachinePresenceResponse = z.infer<typeof machinePresenceResponseSchema>;
@@ -750,6 +752,10 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('runtime.check-updates'),
     runtime: managedUpdateRuntimeSchema.optional(),
+  }),
+  z.object({
+    type: z.literal('runtime.reconcile'),
+    desiredHarnessVersions: desiredHarnessVersionsSchema.optional(),
   }),
   z.object({ type: z.literal('acp.agent.add'), agent: acpAgentSpecSchema }),
   z.object({ type: z.literal('acp.agent.remove'), agentId: z.string().min(1).max(100) }),

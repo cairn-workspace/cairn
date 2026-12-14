@@ -266,6 +266,9 @@ const INFERRED_ROUTES = [
   'GET /api/teams/{id}/acp/registry',
   'POST /api/teams/{id}/machines/{machineId}/acp/agents',
   'DELETE /api/teams/{id}/machines/{machineId}/acp/agents/{agentId}',
+  'GET /api/teams/{id}/harness-versions',
+  'PUT /api/teams/{id}/harness-versions',
+  'POST /api/teams/{id}/machines/{machineId}/align',
   'GET /api/release/desktop',
 ];
 

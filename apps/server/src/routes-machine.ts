@@ -46,6 +46,7 @@ import {
   registerMachineOarStreamRoutes,
 } from './routes-oar-streams.js';
 import { redeemBrowserSecretGrant } from './services/browser-vault.js';
+import { getTeamDesiredHarnessVersions } from './services/desired-harness-versions.js';
 import { activeTeamGithubRepos } from './services/git.js';
 import { receiveMachineAccountLoginEvent } from './services/machine-account-login.js';
 import {
@@ -405,12 +406,14 @@ export function createMachineRoutes(ctx: AppContext) {
                   ...(openDevin.row.label.trim() !== '' ? { label: openDevin.row.label } : {}),
                 }
               : undefined;
+          const desiredHarnessVersions = getTeamDesiredHarnessVersions(ctx.db, row.teamId);
           return c.json({
             ok: true as const,
             ...(openDevin?.apiKey ? { installDevin: true } : {}),
             ...(devinStaticToken !== undefined ? { devinStaticToken } : {}),
             ...(githubRepos.length > 0 ? { githubRepos } : {}),
             ...(update !== undefined ? { update } : {}),
+            ...(Object.keys(desiredHarnessVersions).length > 0 ? { desiredHarnessVersions } : {}),
             ...(reconcile.actions.length > 0 ? { actions: reconcile.actions } : {}),
           });
         },

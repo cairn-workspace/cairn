@@ -9,6 +9,7 @@ import {
   type ConversationUsage,
   type DailyUsage,
   type GithubRepoSummary,
+  type HarnessDriftEntry,
   type ImPlatform,
   type MachineExecutor,
   type MachineHardware,
@@ -328,6 +329,7 @@ export interface MachineRow {
     workspaceDisk?: import('@cairn/shared').MachineWorkspaceDisk;
     desktop?: RunnerDesktop;
   } | null;
+  harnessDrift?: HarnessDriftEntry[];
   claudeLogin?: ClaudeLogin;
   providers?: MachineProvider[];
 }

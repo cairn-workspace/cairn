@@ -1,9 +1,10 @@
 import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type {
-  HarnessRuntime,
-  MachineOarWorkerCredentialRequest,
-  MachineOarWorkerCredentialResponse,
+import {
+  HARNESS_AUTO_UPDATE_DISABLE_ENV,
+  type HarnessRuntime,
+  type MachineOarWorkerCredentialRequest,
+  type MachineOarWorkerCredentialResponse,
 } from '@cairn/shared';
 import {
   CLAUDE_STRIPPED_ENV_KEYS,
@@ -79,7 +80,7 @@ export function createRuntimeEnvResolver(
 }) => Promise<Readonly<Record<string, string>>> {
   return async (input) => {
     if (input.runtime !== 'pi') {
-      const env: Record<string, string> = {};
+      const env: Record<string, string> = { ...HARNESS_AUTO_UPDATE_DISABLE_ENV };
       if (input.runtime === 'claude') {
         for (const key of CLAUDE_STRIPPED_ENV_KEYS) {
           env[key] = '';
@@ -135,6 +136,7 @@ export function createRuntimeEnvResolver(
     writePrivateJsonAtomic(join(sessionDir, 'auth.json'), auth);
 
     const env: Record<string, string> = {
+      ...HARNESS_AUTO_UPDATE_DISABLE_ENV,
       PI_CODING_AGENT_DIR: sessionDir,
       OAR_PI_AGENT_DIR: sessionDir,
     };
