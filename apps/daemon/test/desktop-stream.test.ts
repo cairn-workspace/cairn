@@ -6,7 +6,6 @@ import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { deflateSync } from 'node:zlib';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   connectDesktopScreen,
@@ -40,55 +39,6 @@ const linux = {
   home: '/home/tester',
   cuaBinary: '/tools/cua-driver',
 };
-
-function crc32(buf: Buffer): number {
-  let c = 0xffffffff;
-  for (let i = 0; i < buf.length; i += 1) {
-    c ^= buf[i] ?? 0;
-    for (let k = 0; k < 8; k += 1) {
-      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    }
-  }
-  return (c ^ 0xffffffff) >>> 0;
-}
-
-function pngChunk(type: string, data: Buffer): Buffer {
-  const typeBuf = Buffer.from(type, 'ascii');
-  const lenBuf = Buffer.alloc(4);
-  lenBuf.writeUInt32BE(data.length, 0);
-  const crcBuf = Buffer.alloc(4);
-  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
-  return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
-}
-
-function tinyPngBase64(width = 2, height = 2): string {
-  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr.writeUInt8(8, 8);
-  ihdr.writeUInt8(6, 9);
-  const rawRows: Buffer[] = [];
-  for (let y = 0; y < height; y += 1) {
-    const row = Buffer.alloc(1 + width * 4);
-    row[0] = 0;
-    for (let x = 0; x < width; x += 1) {
-      const off = 1 + x * 4;
-      row[off] = 0x22;
-      row[off + 1] = 0x66;
-      row[off + 2] = 0xcc;
-      row[off + 3] = 0xff;
-    }
-    rawRows.push(row);
-  }
-  const idat = deflateSync(Buffer.concat(rawRows));
-  return Buffer.concat([
-    sig,
-    pngChunk('IHDR', ihdr),
-    pngChunk('IDAT', idat),
-    pngChunk('IEND', Buffer.alloc(0)),
-  ]).toString('base64');
-}
 
 function fakeChild() {
   const child = new EventEmitter() as ChildProcess;
@@ -387,7 +337,7 @@ describe('DesktopController install & permission-settings lifecycle', () => {
 });
 
 describe('desktop RFB stream & view-only input filtering', () => {
-  test('a Linux view channel starts x11vnc read-only on loopback and drops any client input messages', async () => {
+  test('a Linux view channel starts a single reusable x11vnc session on loopback without -viewonly', async () => {
     const started: { command: string; args: readonly string[] }[] = [];
     const children: ChildProcess[] = [];
     const socket = new PassThrough();
@@ -409,7 +359,8 @@ describe('desktop RFB stream & view-only input filtering', () => {
       },
     );
     const vnc = started.find((entry) => entry.command === 'x11vnc');
-    expect(vnc?.args).toEqual(expect.arrayContaining(['-localhost', '-viewonly', '-once']));
+    expect(vnc?.args).toEqual(expect.arrayContaining(['-localhost', '-once']));
+    expect(vnc?.args).not.toContain('-viewonly');
     expect(vnc?.args).toContain('5911');
     const received = new Promise<Buffer>((resolve) => connection.stream.once('data', resolve));
     socket.write('RFB 003.008\n');
@@ -477,9 +428,26 @@ describe('desktop RFB stream & view-only input filtering', () => {
     await connection.close();
   });
 
-  test('macOS serves standard RFB 3.8 backed by cua-driver and ignores pointer/key events in view mode', async () => {
-    const actions: Array<{ tool: string; args: Record<string, unknown> }> = [];
-    const pngBase64 = tinyPngBase64(2, 2);
+  test('macOS pipes 127.0.0.1:5900 Screen Sharing with local RFB handshake', async () => {
+    const socket = new EventEmitter() as EventEmitter & {
+      write: (chunk: Buffer) => boolean;
+      end: () => void;
+      destroy: () => void;
+    };
+    const upstreamWrites: Buffer[] = [];
+    socket.write = (chunk: Buffer) => {
+      upstreamWrites.push(Buffer.from(chunk));
+      if (upstreamWrites.length === 1) {
+        queueMicrotask(() => socket.emit('data', Buffer.from([1, 1])));
+      } else if (upstreamWrites.length === 2) {
+        queueMicrotask(() => socket.emit('data', Buffer.from([0, 0, 0, 0])));
+      }
+      return true;
+    };
+    socket.end = () => {};
+    socket.destroy = () => {};
+
+    let connectedPort = 0;
     const connection = await connectDesktopScreen(
       { kind: 'view', signal: new AbortController().signal },
       {
@@ -487,40 +455,22 @@ describe('desktop RFB stream & view-only input filtering', () => {
         env: {},
         cuaBinary: '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
         macPermissions: { accessibility: 'granted', screenRecording: 'granted' },
-        captureDesktopFrame: async () => ({
-          width: 2,
-          height: 2,
-          png: Buffer.from(pngBase64, 'base64'),
-        }),
-        dispatchDesktopInput: async (tool, args) => {
-          actions.push({ tool, args });
+        openSocket: (port) => {
+          connectedPort = port;
+          queueMicrotask(() => {
+            socket.emit('connect');
+            queueMicrotask(() => {
+              socket.emit('data', Buffer.from('RFB 003.889\n', 'ascii'));
+            });
+          });
+          return socket as unknown as Socket;
         },
       },
     );
 
-    const chunks: Buffer[] = [];
-    connection.stream.on('data', (chunk: Buffer) => chunks.push(Buffer.from(chunk)));
-    await new Promise((r) => setTimeout(r, 20));
-    expect(Buffer.concat(chunks).subarray(0, 12).toString('ascii')).toBe('RFB 003.008\n');
-
-    // Client version -> security type 1 (None) -> ClientInit(shared=1)
-    connection.stream.write(Buffer.from('RFB 003.008\n', 'ascii'));
-    await new Promise((r) => setTimeout(r, 10));
-    connection.stream.write(Buffer.from([1]));
-    await new Promise((r) => setTimeout(r, 10));
-    connection.stream.write(Buffer.from([1]));
-    await new Promise((r) => setTimeout(r, 30));
-
-    // Request FramebufferUpdateRequest (type=3, incremental=0, x=0, y=0, w=2, h=2) + PointerEvent (type=5)
-    const fbReq = Buffer.from([3, 0, 0, 0, 0, 0, 0, 2, 0, 2]);
-    const pointerEv = Buffer.from([5, 1, 0, 1, 0, 1]);
-    connection.stream.write(Buffer.concat([fbReq, pointerEv]));
-    await new Promise((r) => setTimeout(r, 40));
-
-    // View mode MUST ignore pointer input
-    expect(actions).toEqual([]);
-    // ServerInit + FramebufferUpdate must have been sent
-    expect(Buffer.concat(chunks).length).toBeGreaterThan(40);
+    expect(connectedPort).toBe(5900);
+    const banner = await new Promise<Buffer>((resolve) => connection.stream.once('data', resolve));
+    expect(banner.toString('ascii')).toBe('RFB 003.008\n');
     await connection.close();
   });
 });

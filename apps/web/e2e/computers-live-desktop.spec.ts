@@ -71,7 +71,7 @@ function clientMessageLength(buf: Buffer): number | null {
 }
 
 // One RFB server session per WebSocket. `hold` keeps the handshake back until the test lets it go.
-function playRfb(ws: WebSocket, hold: Promise<void>) {
+function playRfb(ws: WebSocket, hold: Promise<void>, pointerEvents: number[][]) {
   let stage: 'version' | 'security' | 'init' | 'normal' = 'version';
   let pending = Buffer.alloc(0);
   let framed = false;
@@ -96,11 +96,14 @@ function playRfb(ws: WebSocket, hold: Promise<void>) {
       } else {
         const length = clientMessageLength(pending);
         if (length === null) return;
-        const type = pending[0];
+        const msg = pending.subarray(0, length);
+        const type = msg[0];
         pending = pending.subarray(length);
         if (type === 3 && !framed) {
           framed = true;
           ws.send(solidFrame());
+        } else if (type === 5 && msg.length >= 6) {
+          pointerEvents.push([msg[1] ?? 0, msg.readUInt16BE(2), msg.readUInt16BE(4)]);
         }
       }
     }
@@ -111,6 +114,7 @@ function playRfb(ws: WebSocket, hold: Promise<void>) {
 async function setup(page: Page) {
   const sockets: WebSocket[] = [];
   const opened: unknown[] = [];
+  const pointerEvents: number[][] = [];
   let release!: () => void;
   const hold = new Promise<void>((resolve) => {
     release = resolve;
@@ -127,11 +131,12 @@ async function setup(page: Page) {
   relay.on('connection', (ws) => {
     sockets.push(ws);
     // The first stream waits for `release`, every later one (a retry) for `releaseAgain`.
-    playRfb(ws, sockets.length === 1 ? hold : holdAgain);
+    playRfb(ws, sockets.length === 1 ? hold : holdAgain, pointerEvents);
   });
   await new Promise<void>((resolve) => relay.once('listening', () => resolve()));
   page.once('close', () => relay.close());
   const screenUrl = `ws://127.0.0.1:${(relay.address() as AddressInfo).port}/desktop-stream`;
+  let leaseSeq = 0;
   await mockLive(page, { threads: [THREAD], messages: [], machines: [runner] }, (path, route, json) => {
     if (path === '/api/computers' && route.request().method() === 'GET') {
       return json({ computers: [desktopComputer] });
@@ -146,9 +151,22 @@ async function setup(page: Page) {
         generation: 1,
       });
     }
+    if (path === '/api/teams/t1/computers/comp-desk/control') {
+      if (route.request().method() === 'POST') {
+        leaseSeq += 1;
+        return json({
+          leaseId: `lease-${leaseSeq}`,
+          holder: 'human',
+          expiresAt: Date.now() + 60_000,
+        });
+      }
+      if (route.request().method() === 'DELETE') {
+        return json({ released: true });
+      }
+    }
     return undefined;
   });
-  return { sockets, opened, release, releaseAgain };
+  return { sockets, opened, pointerEvents, release, releaseAgain };
 }
 
 test('a ready desktop streams live: 正在连接 while the stream opens, then the runner’s screen with 接管', async ({
@@ -192,4 +210,62 @@ test('a stream that drops says 连接已断开 over its last frame, and 重新�
   env.releaseAgain();
   await expect(screen(page)).toHaveAttribute('data-state', 'live');
   await expect(panel(page).getByTestId('machine-take-over')).toHaveText('接管');
+});
+
+test('接管 and 交还 flip viewOnly in place on one RFB connection without reconnecting', async ({ page }) => {
+  const env = await setup(page);
+  env.release();
+  await page.goto('/app?pane=machines');
+  await expect(screen(page)).toHaveAttribute('data-state', 'live');
+  expect(env.sockets).toHaveLength(1);
+  expect(env.opened).toHaveLength(1);
+
+  const btn = panel(page).getByTestId('machine-take-over');
+  await btn.click();
+  await expect(btn).toHaveText('交还');
+  await expect(screen(page).getByTestId('desktop-live')).toHaveAttribute('data-interactive', 'true');
+  await expect(screen(page).getByTestId('desktop-live-notice')).toHaveCount(0);
+  expect(env.sockets).toHaveLength(1);
+  expect(env.opened).toHaveLength(1);
+
+  const canvas = screen(page).locator('canvas');
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  if (box) {
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.75, box.y + box.height * 0.75);
+    await page.mouse.up();
+  }
+  await expect.poll(() => env.pointerEvents.length).toBeGreaterThan(0);
+
+  await btn.click();
+  await expect(btn).toHaveText('接管');
+  await expect(screen(page).getByTestId('desktop-live')).toHaveAttribute('data-interactive', 'false');
+  await expect(screen(page).getByTestId('desktop-live-notice')).toHaveCount(0);
+  expect(env.sockets).toHaveLength(1);
+  expect(env.opened).toHaveLength(1);
+});
+
+test('放大 fills the app window without remounting and Escape shrinks it back', async ({ page }) => {
+  const env = await setup(page);
+  env.release();
+  await page.goto('/app?pane=machines');
+  await expect(screen(page)).toHaveAttribute('data-state', 'live');
+  expect(env.sockets).toHaveLength(1);
+
+  const enlarge = screen(page).getByTestId('desktop-screen-enlarge');
+  await expect(enlarge).toHaveAttribute('aria-label', '放大');
+  await enlarge.click();
+  await expect(screen(page)).toHaveAttribute('data-enlarged', 'true');
+  await expect(enlarge).toHaveAttribute('aria-label', '缩小');
+  const box = await screen(page).boundingBox();
+  const vp = page.viewportSize();
+  expect(box && vp && box.width >= vp.width - 2 && box.height >= vp.height - 2).toBe(true);
+  expect(env.sockets).toHaveLength(1);
+
+  await page.keyboard.press('Escape');
+  await expect(screen(page)).not.toHaveAttribute('data-enlarged', 'true');
+  await expect(enlarge).toHaveAttribute('aria-label', '放大');
+  expect(env.sockets).toHaveLength(1);
 });

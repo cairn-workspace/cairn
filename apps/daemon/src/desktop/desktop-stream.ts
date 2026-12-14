@@ -46,7 +46,12 @@ import {
   probeLinuxDesktop,
   resolveLinuxDisplay,
 } from './linux-desktop-install.js';
-import { connectCuaRfbStream, type DesktopCaptureFrame } from './rfb-cua-stream.js';
+import {
+  connectMacVncStream,
+  MAC_SCREEN_SHARING_HOST,
+  MAC_SCREEN_SHARING_PORT,
+  resolveLocalVncPassword,
+} from './mac-vnc-stream.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -158,8 +163,9 @@ export interface DesktopStreamDeps {
   openSocket?: (port: number) => Socket;
   sleep?: (ms: number) => Promise<void>;
   mcpClient?: CuaDriverMcpClient;
-  captureDesktopFrame?: () => Promise<DesktopCaptureFrame>;
-  dispatchDesktopInput?: (tool: string, args: Record<string, unknown>) => Promise<void>;
+  macVncHost?: string;
+  macVncPort?: number;
+  macVncPassword?: string;
 }
 
 function isExecutable(filePath: string): boolean {
@@ -1283,7 +1289,6 @@ export async function connectDesktopScreen(
       '-rfbport',
       String(port),
       '-q',
-      ...(request.kind === 'view' ? ['-viewonly'] : []),
     ]);
     let socket: Socket;
     try {
@@ -1308,56 +1313,24 @@ export async function connectDesktopScreen(
     };
   }
 
-  const cuaBin =
-    deps.cuaBinary !== undefined
-      ? deps.cuaBinary
-      : resolveCuaDriverBinary({
-          platform,
-          env,
-          ...(deps.cairnHome !== undefined ? { cairnHome: deps.cairnHome } : {}),
-          ...(deps.hasBinary !== undefined ? { hasBinary: deps.hasBinary } : {}),
-        });
-  if (cuaBin === null) {
-    throw new Error('the desktop is unavailable (not-installed)');
-  }
-  const ownedClient = deps.mcpClient === undefined;
-  const client = deps.mcpClient ?? new CuaDriverMcpClient();
-  const effectiveEnv =
-    platform === 'linux' && display !== undefined && !env.DISPLAY
-      ? { ...env, DISPLAY: display }
-      : env;
-  const launchSpec = {
-    binary: cuaBin,
-    platform,
-    env: effectiveEnv,
-    ...(env.CUA_DRIVER_EMBEDDED === '1' && typeof env.CUA_DRIVER_SOCKET === 'string'
-      ? { embeddedSocket: env.CUA_DRIVER_SOCKET }
-      : {}),
-  };
-  const captureFrame =
-    deps.captureDesktopFrame ??
-    (() => client.captureDesktopFrame(launchSpec, 1280, request.signal));
-  const dispatchInput =
-    deps.dispatchDesktopInput ??
-    (async (tool: string, args: Record<string, unknown>) => {
-      await client.callTool(launchSpec, tool, args, {
-        scopeKey: 'desktop:rfb-control',
-        signal: request.signal,
-        allowDesktopScope: true,
-      });
+  if (platform === 'darwin') {
+    const password = resolveLocalVncPassword({
+      ...(deps.macVncPassword !== undefined ? { explicitPassword: deps.macVncPassword } : {}),
+      env,
+      ...(deps.cairnHome !== undefined ? { cairnHome: deps.cairnHome } : {}),
     });
+    const openSocket = deps.openSocket;
+    return await connectMacVncStream({
+      host: deps.macVncHost ?? MAC_SCREEN_SHARING_HOST,
+      port: deps.macVncPort ?? MAC_SCREEN_SHARING_PORT,
+      ...(password !== undefined ? { password } : {}),
+      ...(env.CAIRN_MAC_ARD_USERNAME !== undefined
+        ? { ardUsername: env.CAIRN_MAC_ARD_USERNAME }
+        : {}),
+      signal: request.signal,
+      ...(openSocket !== undefined ? { openSocket: (targetPort) => openSocket(targetPort) } : {}),
+    });
+  }
 
-  const conn = await connectCuaRfbStream({
-    kind: request.kind,
-    signal: request.signal,
-    captureFrame,
-    dispatchInput,
-  });
-  return {
-    stream: conn.stream,
-    close: async () => {
-      conn.close();
-      if (ownedClient) await client.close();
-    },
-  };
+  throw new Error(`the desktop stream is unavailable on ${platform}`);
 }

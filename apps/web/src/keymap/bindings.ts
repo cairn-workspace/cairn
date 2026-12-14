@@ -68,6 +68,7 @@ export const KEYMAP = {
   'artifact.zoomFit': { keys: ['Mod+0'], when: VIEWER },
   'artifact.close': PAGE_ESCAPE,
   'artifact.closeHistory': PAGE_ESCAPE,
+  'desktop.shrink': PAGE_ESCAPE,
   'task.back': PAGE_ESCAPE,
   'tasks.clearPicks': { keys: ['Escape'], when: [] },
   // Enabled only while a sidebar row is lifted, so it takes Escape ahead of fields and layers: the row drops back.

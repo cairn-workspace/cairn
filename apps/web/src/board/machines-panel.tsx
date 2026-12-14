@@ -1,12 +1,15 @@
 import type { ComputerRecord } from '@cairn/shared';
 import { cn } from 'cn';
-import { type FormEvent, type ReactNode, useMemo, useState } from 'react';
+import { Maximize2, Minimize2 } from 'lucide-react';
+import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useAuth } from '../api/auth.js';
+import { prewarmComputerScreen } from '../api/computer-screen.js';
 import { useApiMutations, useComputers, useHereMachine } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useComputerControl } from '../api/use-computer-control.js';
 import { EmptyState } from '../components/empty-state.js';
+import { ICON_BTN, IconTooltip } from '../components/icon-tooltip.js';
 import { MachineIcon, machineDisplayName } from '../components/machine-label.js';
 import { QueryBoundary, type QueryLike } from '../components/query-state.js';
 import { SegmentedTabs } from '../components/segmented.js';
@@ -17,6 +20,7 @@ import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { toastError } from '../components/ui/toaster.js';
 import type { FixtureScreen, MachineRow } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import { useKeyCommand } from '../keymap/keymap.js';
 import { OarInspectorShellPanel } from '../oar/inspector-shell-panel.js';
 import { createMachineShellAdapter } from '../oar/machine-shell-adapter.js';
 import { settingsHref } from '../settings/settings-href.js';
@@ -275,6 +279,8 @@ function useHere(
 const SCREEN_FRAME_BASE =
   'relative flex aspect-[16/10] w-full flex-none flex-col items-center justify-center gap-2 rounded-(--radius-sheet) bg-background px-6 text-center shadow-(--sheet-edge)';
 const SCREEN_FRAME = cn(SCREEN_FRAME_BASE, 'overflow-hidden');
+const ENLARGED_SCREEN_FRAME =
+  'relative flex min-h-0 w-full flex-1 flex-col items-center justify-center gap-2 overflow-hidden rounded-(--radius-sheet) bg-background px-6 text-center shadow-(--sheet-edge)';
 // A desktop fix holds the same 16:10 box, so the runner list never moves; what does not fit (an open 详情, a long
 // command in a narrow drawer) scrolls inside it, centred while it fits.
 const SETUP_FRAME = cn(SCREEN_FRAME_BASE, 'justify-start overflow-y-auto py-3');
@@ -294,6 +300,7 @@ interface LiveDesktop {
   teamId: string;
   computer: ComputerRecord;
   leaseId: string | null;
+  held: boolean;
   onStatus: (status: DesktopLiveStatus) => void;
 }
 
@@ -304,6 +311,7 @@ function ScreenFrame({
   here,
   fixture,
   live,
+  enlarged,
   onWake,
 }: {
   state: DesktopScreenState;
@@ -313,19 +321,22 @@ function ScreenFrame({
   here: boolean;
   fixture: FixtureScreen | undefined;
   live: LiveDesktop | null;
+  enlarged: boolean;
   onWake: () => void;
 }) {
   const { t } = useI18n();
   const seen = machine.lastSeenAt ?? 0;
   const desktop = machine.capabilities?.desktop;
+  const frameClass = enlarged ? ENLARGED_SCREEN_FRAME : SCREEN_FRAME;
   if (live !== null && (state === 'connecting' || state === 'live' || state === 'lost')) {
     return (
-      <div data-testid="computer-screen-frame" className={SCREEN_FRAME}>
+      <div data-testid="computer-screen-frame" className={frameClass}>
         <DesktopLiveView
           key={live.computer.id}
           teamId={live.teamId}
           computer={live.computer}
           leaseId={live.leaseId}
+          held={live.held}
           name={name}
           onStatus={live.onStatus}
         />
@@ -471,6 +482,7 @@ export function ComputersTab({
   const [renaming, setRenaming] = useState(false);
   const [terminalFor, setTerminalFor] = useState<string | null>(null);
   const [viewPicks, setViewPicks] = useState<Readonly<Record<string, ComputerView>>>({});
+  const [enlarged, setEnlarged] = useState(false);
 
   const host = coordinatorMachine(machines);
   const ordered = host === null ? machines : [host, ...machines.filter((m) => m !== host)];
@@ -505,6 +517,20 @@ export function ComputersTab({
     status: DesktopLiveStatus;
   } | null>(null);
   const screen = useScreenControl(control);
+  // Escape shrinks back while watching; while held, Escape goes to the remote desktop.
+  useKeyCommand('desktop.shrink', () => setEnlarged(false), enlarged && !screen.held);
+  useEffect(() => {
+    if (!live || teamId === undefined || screens !== undefined) return;
+    for (const candidate of computers) {
+      if (
+        candidate.kind === 'desktop' &&
+        candidate.state === 'running' &&
+        candidate.machine.online
+      ) {
+        prewarmComputerScreen(teamId, candidate.id);
+      }
+    }
+  }, [live, teamId, screens, computers]);
   const loadShellAdapter = useMemo(
     () =>
       createMachineShellAdapter(t('手动终端已就绪；当前未连接执行机终端，按键不会发送到执行机。')),
@@ -529,6 +555,7 @@ export function ComputersTab({
             teamId,
             computer: desktopComputer,
             leaseId: control.leaseId,
+            held: screen.held,
             onStatus: (status) => setDesktopStream({ computerId: desktopComputer.id, status }),
           }
         : null;
@@ -548,7 +575,6 @@ export function ComputersTab({
     const state: ScreenState = view === 'browser' ? 'browser' : desktopState;
     const pickView = (next: ComputerView) => {
       setViewPicks((picks) => ({ ...picks, [key]: next }));
-      if (next === 'desktop' && wide) onToggleWide();
     };
     const machineSettings =
       selected.id === undefined
@@ -567,7 +593,12 @@ export function ComputersTab({
         <figure
           data-testid="computer-screen"
           data-state={state}
-          className="m-0 flex min-w-0 flex-col gap-1"
+          data-enlarged={enlarged ? 'true' : undefined}
+          className={
+            enlarged
+              ? 'fixed inset-0 z-50 m-0 flex min-w-0 flex-col gap-2 bg-background p-4'
+              : 'm-0 flex min-w-0 flex-col gap-1'
+          }
         >
           {/* The name row: the runner's name on the left; its controls and … on the right. The status line is the
               first to give way: it shows whole or not at all (a line that does not fit wraps out of the one-line
@@ -622,18 +653,40 @@ export function ComputersTab({
               {state === 'browser' ? (
                 <BrowserAction pane={browserPane} />
               ) : (
-                takeover && (
-                  <Button
-                    variant={screen.held ? 'primary' : 'secondary'}
-                    size="sm"
-                    data-testid="machine-take-over"
-                    disabled={control.busy}
-                    className="flex-none px-3 pointer-coarse:h-11"
-                    onClick={() => screen.want(!screen.held)}
-                  >
-                    {screen.held ? t('交还') : t('接管')}
-                  </Button>
-                )
+                <>
+                  {takeover && (
+                    <Button
+                      variant={screen.held ? 'primary' : 'secondary'}
+                      size="sm"
+                      data-testid="machine-take-over"
+                      disabled={control.busy}
+                      className="flex-none px-3 pointer-coarse:h-11"
+                      onClick={() => screen.want(!screen.held)}
+                    >
+                      {screen.held ? t('交还') : t('接管')}
+                    </Button>
+                  )}
+                  {(state === 'live' || enlarged) && (
+                    <IconTooltip
+                      label={enlarged ? t('缩小') : t('放大')}
+                      trigger={
+                        <button
+                          type="button"
+                          data-testid="desktop-screen-enlarge"
+                          aria-pressed={enlarged}
+                          className={ICON_BTN}
+                          onClick={() => setEnlarged((prev) => !prev)}
+                        />
+                      }
+                    >
+                      {enlarged ? (
+                        <Minimize2 aria-hidden="true" className="size-4" />
+                      ) : (
+                        <Maximize2 aria-hidden="true" className="size-4" />
+                      )}
+                    </IconTooltip>
+                  )}
+                </>
               )}
             </span>
             <MachineMenu
@@ -654,6 +707,7 @@ export function ComputersTab({
               here={isHere}
               fixture={fixture}
               live={live}
+              enlarged={enlarged}
               onWake={() => setWaking(key)}
             />
           )}
