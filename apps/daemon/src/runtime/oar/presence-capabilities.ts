@@ -1,4 +1,13 @@
-import { antigravityRuntime, codexRuntime, devinRuntime } from '@botiverse/oar';
+import { readdirSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  type AvailableInstallation,
+  antigravityRuntime,
+  codexRuntime,
+  devinRuntime,
+  type InstallationSnapshot,
+} from '@botiverse/oar';
 import {
   type AcpReport,
   type AntigravityReport,
@@ -13,17 +22,25 @@ import { acpPresenceReport } from '../acp/oar-client.js';
 import {
   type AgySessionlessInventorySnapshot,
   type AuthStatusSummary,
-  createAgySessionlessOperations,
   type InstallationSummary,
   type ModelSummary,
   type SessionlessOperation,
   type SessionlessResult,
   type SessionlessRuntime,
+  summarizeInstallation,
 } from './sessionless.js';
 
-export const DEFAULT_CAPABILITIES_CACHE_TTL_MS = 60_000;
+/**
+ * By default, capability probes run once per runner lifecycle (or on explicit refresh /
+ * runtime version change), never on a periodic timer that spawns CLIs in a loop.
+ * Callers and tests may pass a finite positive `cacheTtlMs` to opt into TTL expiry.
+ */
+export const DEFAULT_CAPABILITIES_CACHE_TTL_MS = Number.POSITIVE_INFINITY;
 export const OAR_PRESENCE_PROBE_GRACE_MS = 1_500;
 const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
+const PROBE_SPAWN_WINDOW_MS = 3_600_000;
+const OVERLAY_DIR_PREFIX = 'cairn-overlay-';
+const DEFAULT_STALE_OVERLAY_MAX_AGE_MS = 10 * 60_000;
 
 const MAX_VERSION_LENGTH = 64;
 const MAX_MODEL_TEXT_LENGTH = 256;
@@ -32,7 +49,7 @@ const MAX_ANTIGRAVITY_MODELS = 500;
 const MAX_DEVIN_MODELS = 500;
 export type OarPresenceCapabilities = Pick<
   MachineCapabilities,
-  'antigravity' | 'codexLogin' | 'devin' | 'acp' | 'runtimes'
+  'antigravity' | 'codexLogin' | 'devin' | 'acp' | 'runtimes' | 'probeSpawnsLastHour'
 >;
 
 export interface OarPresenceCapabilitiesOptions {
@@ -49,18 +66,70 @@ export interface OarPresenceCapabilitiesOptions {
   readonly signal?: AbortSignal;
 }
 
-async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> {
+export type OarPresenceCapabilitiesCollector = (() => Promise<OarPresenceCapabilities>) & {
+  readonly refresh: () => Promise<OarPresenceCapabilities>;
+  readonly probeSpawnsLastHour: () => number;
+};
+
+/** Removes leftover `cairn-overlay-*` temporary home directories older than `maxAgeMs`. */
+export function cleanupStaleOverlayDirs(
+  baseDir: string = tmpdir(),
+  maxAgeMs: number = DEFAULT_STALE_OVERLAY_MAX_AGE_MS,
+  nowMs: number = Date.now(),
+): number {
+  let removed = 0;
+  try {
+    for (const entry of readdirSync(baseDir)) {
+      if (!entry.startsWith(OVERLAY_DIR_PREFIX)) continue;
+      const fullPath = join(baseDir, entry);
+      try {
+        const st = statSync(fullPath);
+        if (!st.isDirectory()) continue;
+        if (maxAgeMs <= 0 || nowMs - st.mtimeMs >= maxAgeMs) {
+          rmSync(fullPath, { recursive: true, force: true });
+          removed += 1;
+        }
+      } catch {
+        // Best-effort cleanup; ignore concurrent removal or permission errors.
+      }
+    }
+  } catch {
+    // Ignore unreadable tmpdir.
+  }
+  return removed;
+}
+
+async function withAbortableTimeout<T>(
+  run: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+  fallback: T,
+  parentSignal?: AbortSignal,
+): Promise<T> {
+  if (parentSignal?.aborted) return fallback;
+  const controller = new AbortController();
+  const onParentAbort = () => controller.abort();
+  parentSignal?.addEventListener('abort', onParentAbort, { once: true });
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
+    let task: Promise<T>;
+    try {
+      task = Promise.resolve(run(controller.signal)).catch(() => fallback);
+    } catch {
+      task = Promise.resolve(fallback);
+    }
     return await Promise.race([
-      promise.catch(() => fallback),
+      task,
       new Promise<T>((resolve) => {
-        timer = setTimeout(() => resolve(fallback), timeoutMs);
+        timer = setTimeout(() => {
+          controller.abort();
+          resolve(fallback);
+        }, timeoutMs);
         timer.unref?.();
       }),
     ]);
   } finally {
     if (timer !== undefined) clearTimeout(timer);
+    parentSignal?.removeEventListener('abort', onParentAbort);
   }
 }
 
@@ -110,6 +179,13 @@ function boundedVersion(version: string | undefined): string | undefined {
   return trimmed === '' ? undefined : trimmed;
 }
 
+const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/u;
+const PATH_RE = /(?<![A-Za-z0-9._-])(?:\/(?:Users|home|root)\/[^\s"'`)]*|[A-Za-z]:\\[^\s"'`)]*)/u;
+
+function isSafeAccountDisplayName(value: string): boolean {
+  return !value.includes('[REDACTED_') && !EMAIL_RE.test(value) && !PATH_RE.test(value);
+}
+
 function mapAntigravityInventory(
   inventory: Pick<AgySessionlessInventorySnapshot, 'installation' | 'auth' | 'models'>,
 ): AntigravityReport {
@@ -129,7 +205,7 @@ function mapAntigravityInventory(
         inventory.auth.value.account?.displayName ?? inventory.auth.value.account?.email;
       if (rawAccount !== undefined) {
         const trimmed = rawAccount.trim();
-        if (trimmed !== '' && !trimmed.includes('[REDACTED_')) {
+        if (trimmed !== '' && isSafeAccountDisplayName(trimmed)) {
           accountName = trimmed.slice(0, MAX_ACCOUNT_NAME_LENGTH);
         }
       }
@@ -212,15 +288,154 @@ function timedOutResult(operation: SessionlessOperation) {
   } as const;
 }
 
+function unsupportedResult(operation: SessionlessOperation, code?: string) {
+  return {
+    kind: 'unsupported',
+    operation,
+    reason: 'unsupported',
+    ...(code !== undefined ? { code } : {}),
+  } as const;
+}
+
+async function resolveOnceInstallation(
+  runtime: SessionlessRuntime,
+  runtimeId: string,
+  timeoutMs: number,
+  recordSpawn: () => void,
+  parentSignal?: AbortSignal,
+): Promise<{
+  readonly raw: InstallationSnapshot | undefined;
+  readonly summary: SessionlessResult<InstallationSummary>;
+}> {
+  const installFn = runtime.installation;
+  if (typeof installFn !== 'function') {
+    return { raw: undefined, summary: unsupportedResult('installation') };
+  }
+  recordSpawn();
+  const raw = await withAbortableTimeout<InstallationSnapshot | undefined>(
+    async () => await installFn(),
+    timeoutMs,
+    undefined,
+    parentSignal,
+  );
+  if (raw === undefined) {
+    return { raw: undefined, summary: timedOutResult('installation') };
+  }
+  return {
+    raw,
+    summary: { kind: 'ok', value: summarizeInstallation(raw, runtimeId) },
+  };
+}
+
+async function probeAuthWithInstallation(
+  runtime: SessionlessRuntime,
+  inst: AvailableInstallation,
+  timeoutMs: number,
+  recordSpawn: () => void,
+  parentSignal?: AbortSignal,
+): Promise<SessionlessResult<AuthStatusSummary>> {
+  if (typeof runtime.authStatus !== 'function') {
+    return unsupportedResult('authStatus');
+  }
+  recordSpawn();
+  const raw = await withAbortableTimeout(
+    async (signal) =>
+      await (
+        runtime.authStatus as (
+          installation: AvailableInstallation,
+          options?: { signal?: AbortSignal },
+        ) => Promise<unknown>
+      )(inst, { signal }),
+    timeoutMs,
+    undefined,
+    parentSignal,
+  );
+  if (raw === undefined || typeof raw !== 'object' || raw === null || !('kind' in raw)) {
+    return timedOutResult('authStatus');
+  }
+  const status = raw as {
+    kind: string;
+    source?: string;
+    account?: { email?: string; displayName?: string; expiresAt?: string };
+  };
+  if (status.kind === 'logged_in') {
+    return {
+      kind: 'ok',
+      value: {
+        kind: 'logged_in',
+        source: status.source ?? 'cli',
+        ...(status.account !== undefined ? { account: status.account } : {}),
+      },
+    };
+  }
+  if (status.kind === 'logged_out') {
+    return {
+      kind: 'ok',
+      value: {
+        kind: 'logged_out',
+        source: status.source ?? 'cli',
+      },
+    };
+  }
+  return { kind: 'ok', value: { kind: 'unknown' } };
+}
+
+async function probeModelsWithInstallation(
+  runtime: SessionlessRuntime,
+  inst: AvailableInstallation,
+  timeoutMs: number,
+  recordSpawn: () => void,
+  parentSignal?: AbortSignal,
+): Promise<SessionlessResult<readonly ModelSummary[]>> {
+  if (typeof runtime.listModels !== 'function') {
+    return unsupportedResult('listModels');
+  }
+  recordSpawn();
+  const raw = await withAbortableTimeout(
+    async (signal) =>
+      await (
+        runtime.listModels as (
+          installation: AvailableInstallation,
+          options?: { signal?: AbortSignal },
+        ) => Promise<unknown>
+      )(inst, { signal }),
+    timeoutMs,
+    undefined,
+    parentSignal,
+  );
+  if (raw === undefined || typeof raw !== 'object' || raw === null) {
+    return timedOutResult('listModels');
+  }
+  const list = raw as { kind?: string; models?: readonly ModelSummary[] };
+  if (list.kind === 'ok' && Array.isArray(list.models)) {
+    return { kind: 'ok', value: list.models };
+  }
+  return timedOutResult('listModels');
+}
+
 async function probeAntigravity(
   runtime: SessionlessRuntime,
   timeoutMs: number,
+  recordSpawn: () => void,
+  parentSignal?: AbortSignal,
 ): Promise<AntigravityReport> {
-  const ops = createAgySessionlessOperations(runtime);
-  const [installation, auth, models] = await Promise.all([
-    withTimeout(ops.installation(), timeoutMs, timedOutResult('installation')),
-    withTimeout(ops.authStatus(), timeoutMs, timedOutResult('authStatus')),
-    withTimeout(ops.listModels(), timeoutMs, timedOutResult('listModels')),
+  const { raw, summary: installation } = await resolveOnceInstallation(
+    runtime,
+    'antigravity',
+    timeoutMs,
+    recordSpawn,
+    parentSignal,
+  );
+  if (raw === undefined || raw.kind !== 'available') {
+    return mapAntigravityInventory({
+      installation,
+      auth: unsupportedResult('authStatus', 'not_found'),
+      models: unsupportedResult('listModels', 'not_found'),
+    });
+  }
+  const [auth, models] = await Promise.all([
+    probeAuthWithInstallation(runtime, raw, timeoutMs, recordSpawn, parentSignal),
+    probeModelsWithInstallation(runtime, raw, timeoutMs, recordSpawn, parentSignal),
   ]);
   return mapAntigravityInventory({ installation, auth, models });
 }
@@ -229,29 +444,66 @@ async function probeCodex(
   runtime: SessionlessRuntime,
   timeoutMs: number,
   now: () => number,
+  recordSpawn: () => void,
+  parentSignal?: AbortSignal,
 ): Promise<NonNullable<MachineCapabilities['codexLogin']>> {
-  const ops = createAgySessionlessOperations(runtime);
-  const [installation, auth] = await Promise.all([
-    withTimeout(ops.installation(), timeoutMs, timedOutResult('installation')),
-    withTimeout(ops.authStatus(), timeoutMs, timedOutResult('authStatus')),
-  ]);
+  const { raw, summary: installation } = await resolveOnceInstallation(
+    runtime,
+    'codex',
+    timeoutMs,
+    recordSpawn,
+    parentSignal,
+  );
+  if (raw === undefined || raw.kind !== 'available') {
+    const authFallback =
+      raw !== undefined && raw.kind === 'not_found'
+        ? unsupportedResult('authStatus', 'not_found')
+        : timedOutResult('authStatus');
+    return mapCodexLogin(installation, authFallback, now());
+  }
+  const auth = await probeAuthWithInstallation(runtime, raw, timeoutMs, recordSpawn, parentSignal);
   return mapCodexLogin(installation, auth, now());
 }
 
-async function probeDevin(runtime: SessionlessRuntime, timeoutMs: number): Promise<DevinReport> {
-  const ops = createAgySessionlessOperations(runtime);
-  const [installation, models] = await Promise.all([
-    withTimeout(ops.installation(), timeoutMs, timedOutResult('installation')),
-    withTimeout(ops.listModels(), timeoutMs, timedOutResult('listModels')),
-  ]);
+async function probeDevin(
+  runtime: SessionlessRuntime,
+  timeoutMs: number,
+  recordSpawn: () => void,
+  parentSignal?: AbortSignal,
+): Promise<DevinReport> {
+  const { raw, summary: installation } = await resolveOnceInstallation(
+    runtime,
+    'devin',
+    timeoutMs,
+    recordSpawn,
+    parentSignal,
+  );
+  if (raw === undefined || raw.kind !== 'available') {
+    return mapDevinReport(installation, unsupportedResult('listModels', 'not_found'));
+  }
+  const models = await probeModelsWithInstallation(
+    runtime,
+    raw,
+    timeoutMs,
+    recordSpawn,
+    parentSignal,
+  );
   return mapDevinReport(installation, models);
 }
 
 async function probeAcp(
   runtime: NonNullable<OarPresenceCapabilitiesOptions['acp']>,
   timeoutMs: number,
+  recordSpawn: () => void,
+  parentSignal?: AbortSignal,
 ): Promise<AcpReport | undefined> {
-  const snapshot = await withTimeout(runtime.catalog(), timeoutMs, undefined);
+  recordSpawn();
+  const snapshot = await withAbortableTimeout(
+    async () => await runtime.catalog(),
+    timeoutMs,
+    undefined,
+    parentSignal,
+  );
   if (snapshot === undefined || snapshot.agents.length === 0) return undefined;
   return acpPresenceReport(snapshot.agents);
 }
@@ -272,11 +524,12 @@ export function withOarPresenceProbeGrace<T>(probe: Promise<T>): Promise<T | und
 
 export function createOarPresenceCapabilitiesCollector(
   options: OarPresenceCapabilitiesOptions = {},
-): () => Promise<OarPresenceCapabilities> {
+): OarPresenceCapabilitiesCollector {
   const antigravityRt = options.antigravity ?? antigravityRuntime;
   const codexRt = options.codex ?? codexRuntime;
   const devinRt = options.devin ?? devinRuntime;
   const cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CAPABILITIES_CACHE_TTL_MS;
+  const hasFiniteTtl = Number.isFinite(cacheTtlMs) && cacheTtlMs > 0;
   const probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
   const now = options.now ?? (() => Date.now());
   const signal = options.signal;
@@ -286,6 +539,24 @@ export function createOarPresenceCapabilitiesCollector(
   let cachedRuntimes: OarRuntimeInventoryEntry[] | undefined;
   let runtimesInFlight: Promise<void> | undefined;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  const probeSpawnTimestamps: number[] = [];
+
+  const recordSpawn = (): void => {
+    const current = now();
+    probeSpawnTimestamps.push(current);
+    const cutoff = current - PROBE_SPAWN_WINDOW_MS;
+    while (probeSpawnTimestamps.length > 0 && (probeSpawnTimestamps[0] ?? 0) < cutoff) {
+      probeSpawnTimestamps.shift();
+    }
+  };
+
+  const countProbeSpawnsLastHour = (): number => {
+    const cutoff = now() - PROBE_SPAWN_WINDOW_MS;
+    while (probeSpawnTimestamps.length > 0 && (probeSpawnTimestamps[0] ?? 0) < cutoff) {
+      probeSpawnTimestamps.shift();
+    }
+    return probeSpawnTimestamps.length;
+  };
 
   const clearRefreshTimer = (): void => {
     if (refreshTimer !== undefined) {
@@ -295,7 +566,14 @@ export function createOarPresenceCapabilitiesCollector(
   };
 
   if (signal !== undefined && !signal.aborted) {
-    signal.addEventListener('abort', clearRefreshTimer, { once: true });
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearRefreshTimer();
+        cleanupStaleOverlayDirs();
+      },
+      { once: true },
+    );
   }
 
   const startRuntimesProbe = (): void => {
@@ -303,10 +581,12 @@ export function createOarPresenceCapabilitiesCollector(
       return;
     }
     const probeFn = options.probeRuntimes;
-    runtimesInFlight = withTimeout<OarRuntimeInventoryEntry[] | undefined>(
-      probeFn(),
+    recordSpawn();
+    runtimesInFlight = withAbortableTimeout<OarRuntimeInventoryEntry[] | undefined>(
+      async () => await probeFn(),
       probeTimeoutMs,
       undefined,
+      signal,
     )
       .then((runtimes) => {
         if (runtimes !== undefined && runtimes.length > 0) {
@@ -324,10 +604,12 @@ export function createOarPresenceCapabilitiesCollector(
   const probeAll = async (): Promise<OarPresenceCapabilities> => {
     startRuntimesProbe();
     const [antigravity, codexLogin, devin, acp] = await Promise.all([
-      probeAntigravity(antigravityRt, probeTimeoutMs),
-      probeCodex(codexRt, probeTimeoutMs, now),
-      probeDevin(devinRt, probeTimeoutMs),
-      options.acp === undefined ? undefined : probeAcp(options.acp, probeTimeoutMs),
+      probeAntigravity(antigravityRt, probeTimeoutMs, recordSpawn, signal),
+      probeCodex(codexRt, probeTimeoutMs, now, recordSpawn, signal),
+      probeDevin(devinRt, probeTimeoutMs, recordSpawn, signal),
+      options.acp === undefined
+        ? undefined
+        : probeAcp(options.acp, probeTimeoutMs, recordSpawn, signal),
     ]);
     return {
       antigravity,
@@ -337,11 +619,12 @@ export function createOarPresenceCapabilitiesCollector(
       ...(cachedRuntimes !== undefined && cachedRuntimes.length > 0
         ? { runtimes: cachedRuntimes }
         : {}),
+      probeSpawnsLastHour: countProbeSpawnsLastHour(),
     };
   };
 
   const scheduleRefresh = (): void => {
-    if (cacheTtlMs <= 0 || signal?.aborted) return;
+    if (!hasFiniteTtl || signal?.aborted) return;
     clearRefreshTimer();
     refreshTimer = setTimeout(() => {
       refreshTimer = undefined;
@@ -351,17 +634,20 @@ export function createOarPresenceCapabilitiesCollector(
     refreshTimer.unref?.();
   };
 
+  const nextExpiresAt = (): number =>
+    hasFiniteTtl ? now() + cacheTtlMs : Number.POSITIVE_INFINITY;
+
   const startProbe = (): Promise<OarPresenceCapabilities> => {
     if (signal?.aborted) return Promise.resolve(cached?.value ?? {});
     if (inFlight !== undefined) return inFlight;
     const probe = probeAll().then(
       (value) => {
-        cached = { value, expiresAt: now() + cacheTtlMs };
+        cached = { value, expiresAt: nextExpiresAt() };
         return value;
       },
       () => {
         const value = cached?.value ?? {};
-        cached = { value, expiresAt: now() + cacheTtlMs };
+        cached = { value, expiresAt: nextExpiresAt() };
         return value;
       },
     );
@@ -372,15 +658,31 @@ export function createOarPresenceCapabilitiesCollector(
     return inFlight;
   };
 
-  if (!signal?.aborted) void startProbe();
+  if (!signal?.aborted) {
+    cleanupStaleOverlayDirs();
+    void startProbe();
+  }
 
-  return async () => {
+  const collect = (async () => {
     if (cached !== undefined) {
-      if (!signal?.aborted && now() >= cached.expiresAt) void startProbe();
+      if (!signal?.aborted && hasFiniteTtl && now() >= cached.expiresAt) void startProbe();
       return cached.value;
     }
     if (signal?.aborted) return {};
     const probed = await withOarPresenceProbeGrace(startProbe());
     return probed ?? {};
-  };
+  }) as OarPresenceCapabilitiesCollector;
+
+  Object.defineProperties(collect, {
+    refresh: {
+      value: () => startProbe(),
+      enumerable: false,
+    },
+    probeSpawnsLastHour: {
+      value: () => countProbeSpawnsLastHour(),
+      enumerable: false,
+    },
+  });
+
+  return collect;
 }

@@ -7,7 +7,6 @@ import {
 import { describe, expect, test, vi } from 'vitest';
 import {
   createOarPresenceCapabilitiesCollector,
-  DEFAULT_CAPABILITIES_CACHE_TTL_MS,
   OAR_PRESENCE_PROBE_GRACE_MS,
 } from '../src/runtime/oar/presence-capabilities.js';
 import type { SessionlessRuntime } from '../src/runtime/oar/sessionless.js';
@@ -236,7 +235,7 @@ describe('OAR presence capabilities collector', () => {
           let calls = 0;
           return () => {
             calls += 1;
-            return calls <= 3 ? Promise.resolve(AGY_INSTALL) : new Promise<never>(() => {});
+            return calls <= 1 ? Promise.resolve(AGY_INSTALL) : new Promise<never>(() => {});
           };
         })(),
       );
@@ -253,10 +252,10 @@ describe('OAR presence capabilities collector', () => {
 
       const cached = await collector();
       expect(cached.antigravity).toMatchObject({ installed: true, version: '1.5.25' });
-      expect(installation).toHaveBeenCalledTimes(3);
+      expect(installation).toHaveBeenCalledTimes(1);
 
       await vi.advanceTimersByTimeAsync(1_000);
-      expect(installation).toHaveBeenCalledTimes(6);
+      expect(installation).toHaveBeenCalledTimes(2);
 
       let stale: Awaited<ReturnType<typeof collector>> | 'pending' = 'pending';
       void collector().then((value) => {
@@ -269,7 +268,7 @@ describe('OAR presence capabilities collector', () => {
     }
   });
 
-  test('caches capabilities for the 60s TTL and deduplicates concurrent calls', async () => {
+  test('caches capabilities across explicit TTL and deduplicates concurrent calls', async () => {
     let clock = 1_000;
     const agyInstall = vi.fn(async () => AGY_INSTALL);
     const codexInstall = vi.fn(async () => CODEX_INSTALL);
@@ -277,6 +276,7 @@ describe('OAR presence capabilities collector', () => {
 
     const collector = createOarPresenceCapabilitiesCollector({
       now: () => clock,
+      cacheTtlMs: 60_000,
       antigravity: makeRuntime({ installation: agyInstall }),
       codex: makeRuntime({
         installation: codexInstall,
@@ -287,15 +287,15 @@ describe('OAR presence capabilities collector', () => {
 
     const [first, second] = await Promise.all([collector(), collector()]);
     expect(first).toEqual(second);
-    expect(codexInstall).toHaveBeenCalledTimes(2); // installation + authStatus once
+    expect(codexInstall).toHaveBeenCalledTimes(1);
 
-    clock += DEFAULT_CAPABILITIES_CACHE_TTL_MS - 1;
+    clock += 60_000 - 1;
     await collector();
-    expect(codexInstall).toHaveBeenCalledTimes(2);
+    expect(codexInstall).toHaveBeenCalledTimes(1);
 
     clock += 1;
     await collector();
-    expect(codexInstall).toHaveBeenCalledTimes(4);
+    expect(codexInstall).toHaveBeenCalledTimes(2);
   });
 
   test('never throws when probes reject or exceed the per-probe timeout', async () => {
@@ -439,17 +439,17 @@ describe('OAR presence capabilities collector', () => {
 
       const initial = await collector();
       expect(initial.antigravity).toMatchObject({ installed: true, version: '1.5.25' });
-      expect(agyInstall).toHaveBeenCalledTimes(3);
+      expect(agyInstall).toHaveBeenCalledTimes(1);
 
       controller.abort();
 
       clock += 5_000;
       await vi.advanceTimersByTimeAsync(5_000);
-      expect(agyInstall).toHaveBeenCalledTimes(3);
+      expect(agyInstall).toHaveBeenCalledTimes(1);
 
       const afterAbort = await collector();
       expect(afterAbort).toEqual(initial);
-      expect(agyInstall).toHaveBeenCalledTimes(3);
+      expect(agyInstall).toHaveBeenCalledTimes(1);
 
       const alreadyAborted = new AbortController();
       alreadyAborted.abort();

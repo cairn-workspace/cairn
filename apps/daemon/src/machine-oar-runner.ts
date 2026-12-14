@@ -472,9 +472,14 @@ export async function connectOarMachineRunner(
       home: options.paths.home,
       disableHostProbes: true,
       onChange: () => {
+        accountsDirty = true;
         if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
       },
     });
+  let cachedAccounts: MachineCapabilities['accounts'] | undefined;
+  let accountsProbeInFlight: Promise<MachineCapabilities['accounts']> | undefined;
+  let accountsSnapshotCompleted = false;
+  let accountsDirty = true;
 
   const stopPresenceTimer = (): void => {
     if (presenceTimer === undefined) return;
@@ -504,15 +509,18 @@ export async function connectOarMachineRunner(
           return {};
         }
       };
-      let cachedAccounts: MachineCapabilities['accounts'] | undefined;
-      let accountsProbeInFlight: Promise<MachineCapabilities['accounts']> | undefined;
       const probeAccounts = async (): Promise<MachineCapabilities['accounts']> => {
+        if (accountsSnapshotCompleted && !accountsDirty && accountsProbeInFlight === undefined) {
+          return cachedAccounts;
+        }
         if (accountsProbeInFlight === undefined) {
+          accountsDirty = false;
           let timedOut = false;
           const started = accounts
             .snapshot()
             .then((snap) => {
               cachedAccounts = snap;
+              accountsSnapshotCompleted = true;
               if (timedOut && activeConnectionId !== undefined) {
                 void sendPresence(activeConnectionId);
               }
@@ -520,6 +528,7 @@ export async function connectOarMachineRunner(
             })
             .catch((error: unknown) => {
               options.logger.machine(`account probe failed: ${messageOf(error)}`);
+              accountsSnapshotCompleted = true;
               return cachedAccounts;
             })
             .finally(() => {
@@ -570,6 +579,7 @@ export async function connectOarMachineRunner(
           presence.devinStaticToken.label,
         );
         if (seeded && activeConnectionId === connectionId) {
+          accountsDirty = true;
           presenceQueuedConnectionId = connectionId;
         }
       }

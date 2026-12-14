@@ -460,6 +460,7 @@ export const machineCapabilitiesSchema = z.object({
   harnesses: z.array(harnessCapabilityMatrixSchema).optional(),
   runtimes: z.array(oarRuntimeInventoryEntrySchema).max(64).optional(),
   accounts: machineAccountsCapabilitiesSchema.optional(),
+  probeSpawnsLastHour: z.number().int().nonnegative().max(1_000_000).optional(),
 });
 export type MachineCapabilities = z.infer<typeof machineCapabilitiesSchema>;
 
@@ -505,6 +506,9 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const harnesses = machineCapabilitiesSchema.shape.harnesses.safeParse(rec.harnesses);
   const runtimes = machineCapabilitiesSchema.shape.runtimes.safeParse(rec.runtimes);
   const accounts = machineAccountsCapabilitiesSchema.safeParse(rec.accounts);
+  const probeSpawnsLastHour = machineCapabilitiesSchema.shape.probeSpawnsLastHour.safeParse(
+    rec.probeSpawnsLastHour,
+  );
   return {
     ...base.data,
     ...(osPlatform.success ? { osPlatform: osPlatform.data } : {}),
@@ -554,6 +558,9 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
     ...(githubPush.success ? { githubPush: githubPush.data } : {}),
     ...(workspaceDisk.success ? { workspaceDisk: workspaceDisk.data } : {}),
     ...(accounts.success && accounts.data !== undefined ? { accounts: accounts.data } : {}),
+    ...(probeSpawnsLastHour.success && probeSpawnsLastHour.data !== undefined
+      ? { probeSpawnsLastHour: probeSpawnsLastHour.data }
+      : {}),
   };
 }
 

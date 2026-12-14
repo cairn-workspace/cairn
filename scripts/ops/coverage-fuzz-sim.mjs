@@ -21,6 +21,7 @@ export const DEFAULT_SLO_THRESHOLDS = Object.freeze({
   unnamedFailuresMax: 0,
   tauriIdleRssMaxMb: 120,
   leakSlopeMaxMbPerCycle: 0.5,
+  probeSpawnsPerHourMax: 60,
 });
 
 /** (1) Coverage gate over s167 feature-map.json: returns coverage %, covered count, and uncovered rows. */
@@ -286,6 +287,28 @@ export function evaluateProductionSlos(summary, thresholds = DEFAULT_SLO_THRESHO
     });
   }
 
+  const machineProbeSpawns = Array.isArray(summary?.machineProbeSpawns)
+    ? summary.machineProbeSpawns
+    : [];
+  let maxProbeSpawnsPerHour = null;
+  let worstProbeMachine = null;
+  for (const m of machineProbeSpawns) {
+    const count = typeof m?.probeSpawnsLastHour === 'number' ? m.probeSpawnsLastHour : null;
+    if (count !== null && (maxProbeSpawnsPerHour === null || count > maxProbeSpawnsPerHour)) {
+      maxProbeSpawnsPerHour = count;
+      worstProbeMachine = m?.name ?? m?.machineId ?? 'unknown';
+    }
+  }
+  const probeLimit =
+    thresholds.probeSpawnsPerHourMax ?? DEFAULT_SLO_THRESHOLDS.probeSpawnsPerHourMax;
+  if (maxProbeSpawnsPerHour !== null && maxProbeSpawnsPerHour > probeLimit) {
+    breaches.push({
+      slo: 'runner_probe_spawns_per_hour',
+      actual: `${maxProbeSpawnsPerHour}/h (${worstProbeMachine})`,
+      threshold: `<= ${probeLimit}/h`,
+    });
+  }
+
   return {
     ok: breaches.length === 0,
     thresholds,
@@ -293,6 +316,7 @@ export function evaluateProductionSlos(summary, thresholds = DEFAULT_SLO_THRESHO
       taskSuccessRate: rate,
       unnamedFailures,
       tauriIdleRssMb: tauriRssMb,
+      maxProbeSpawnsPerHour,
     },
     breaches,
   };

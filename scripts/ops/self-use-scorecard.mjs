@@ -499,9 +499,18 @@ async function main() {
   try {
     const data = await collect(opts, api);
     const waiting = await waitingWithoutReason(opts, api);
+    const machinesRes = await api.get('/api/machines').catch(() => ({ machines: [] }));
+    const machineProbeSpawns = (Array.isArray(machinesRes?.machines) ? machinesRes.machines : [])
+      .filter((m) => typeof m?.capabilities?.probeSpawnsLastHour === 'number')
+      .map((m) => ({
+        machineId: m.id,
+        name: m.name ?? m.id,
+        probeSpawnsLastHour: m.capabilities.probeSpawnsLastHour,
+      }));
     const coreSummary = summarize(opts, data, waiting);
     const baseSummary = {
       ...coreSummary,
+      machineProbeSpawns,
       acceptanceEvals: evalSection(readEvalHistory(opts.evals)),
       agentSoak: soakSection(readSoakHistory(opts.soak)),
       mainPathProbe: summarizeProbeProgress(
