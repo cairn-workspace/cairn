@@ -40,7 +40,7 @@ export function markDesktopShell(root: HTMLElement, userAgent: string, pathname:
   strip.className = 'desktop-drag-strip';
   strip.setAttribute('aria-hidden', 'true');
   root.ownerDocument.body.append(strip);
-  if (root.ownerDocument.addEventListener) installWindowDrag(root.ownerDocument);
+  if ('addEventListener' in root.ownerDocument) installWindowDrag(root.ownerDocument);
   return true;
 }
 
