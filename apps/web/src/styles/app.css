@@ -2140,3 +2140,8 @@ html:not(.light)
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
+
+.board-sheet:has([data-testid="computer-screen"][data-enlarged="true"]),
+.board-sheet .side-panel:has([data-testid="computer-screen"][data-enlarged="true"]) {
+  z-index: var(--z-modal);
+}

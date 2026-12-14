@@ -598,7 +598,7 @@ export function ComputersTab({
           data-enlarged={enlarged ? 'true' : undefined}
           className={
             enlarged
-              ? 'fixed inset-0 z-50 m-0 flex min-w-0 flex-col gap-2 bg-background p-4'
+              ? 'desktop-titlebar-overlay fixed inset-0 z-(--z-modal) m-0 flex min-w-0 flex-col gap-2 bg-background pt-[max(1rem,var(--titlebar-safe-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))]'
               : 'm-0 flex min-w-0 flex-col gap-1'
           }
         >

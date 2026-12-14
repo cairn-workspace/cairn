@@ -269,3 +269,43 @@ test('放大 fills the app window without remounting and Escape shrinks it back'
   await expect(enlarge).toHaveAttribute('aria-label', '放大');
   expect(env.sockets).toHaveLength(1);
 });
+
+test('放大 renders above app-shell chrome and clears macOS traffic-light safe area', async ({ page }) => {
+  const env = await setup(page);
+  env.release();
+  await page.addInitScript(() => window.localStorage.setItem('cairn.sidebar-collapsed', '1'));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/app?pane=machines');
+  await page.evaluate(() => {
+    document.documentElement.setAttribute('data-shell', 'mac-desktop');
+    document.documentElement.removeAttribute('data-fullscreen');
+  });
+  await expect(screen(page)).toHaveAttribute('data-state', 'live');
+
+  await screen(page).getByTestId('desktop-screen-enlarge').click();
+  const enlarged = screen(page);
+  await expect(enlarged).toHaveAttribute('data-enlarged', 'true');
+  expect(env.sockets).toHaveLength(1);
+
+  const audit = await page.evaluate(() => {
+    const overlay = document.querySelector('[data-testid="computer-screen"][data-enlarged="true"]');
+    const header = overlay?.querySelector('[data-testid="computer-name-row"]');
+    const caption = overlay?.querySelector('[data-testid="computer-screen-caption"]');
+    if (!overlay || !header || !caption) return null;
+    const h = header.getBoundingClientRect();
+    const c = caption.getBoundingClientRect();
+    const hit = document.elementFromPoint(c.left + 8, c.top + c.height / 2);
+    const rootStyle = getComputedStyle(document.documentElement);
+    const safeTop = Number.parseFloat(rootStyle.getPropertyValue('--titlebar-inset-top')) || 0;
+    const safeLeft = Number.parseFloat(rootStyle.getPropertyValue('--titlebar-inset-left')) || 0;
+    return {
+      captionInsideOverlay: hit !== null && overlay.contains(hit),
+      headerTop: h.top,
+      safeTop,
+      safeLeft,
+    };
+  });
+  expect(audit).not.toBeNull();
+  expect(audit?.captionInsideOverlay).toBe(true);
+  expect(audit?.headerTop).toBeGreaterThanOrEqual(audit?.safeTop ?? 40);
+});
