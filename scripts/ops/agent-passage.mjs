@@ -1592,14 +1592,16 @@ export async function runHealth(client, opts) {
     client.target === 'prod' ? readOptionalRunnerLatest(client) : null,
   ]);
   const teamId = Array.isArray(teamsRes.data) ? teamsRes.data[0]?.id : null;
-  const [machinesRes, diagRes] = teamId
+  const [machinesRes, diagRes, projectsRes] = teamId
     ? await Promise.all([
         client.requestJson('GET', `/api/teams/${teamId}/machines`),
         client.requestJson('GET', `/api/teams/${teamId}/chief/diagnostics`),
+        client.requestJson('GET', `/api/teams/${teamId}/projects`),
       ])
     : [
         { status: 0, data: [] },
         { status: 0, data: null },
+        { status: 0, data: [] },
       ];
 
   const machinesOk = teamId ? machinesRes.status === 200 && Array.isArray(machinesRes.data) : true;
@@ -1651,6 +1653,60 @@ export async function runHealth(client, opts) {
     health.errors.push(
       'published runner release could not be read; cannot verify enrolled runners are current',
     );
+  }
+
+  const projects = Array.isArray(projectsRes?.data) ? projectsRes.data : [];
+  const localProjectIssues = [];
+  for (const project of projects) {
+    if (project?.archivedAt || project?.repoKind !== 'local' || !project?.localPath) continue;
+    if (!existsSync(project.localPath)) {
+      localProjectIssues.push(
+        `${project.name ?? project.id}: missing localPath ${project.localPath}`,
+      );
+      continue;
+    }
+    const baseBranch = project.baseBranch || 'main';
+    if (baseBranch) {
+      const originCheck = spawnSync(
+        'git',
+        ['-C', project.localPath, 'config', '--get', 'remote.origin.url'],
+        { encoding: 'utf8', timeout: 5_000 },
+      );
+      if (originCheck.status === 0 && originCheck.stdout.trim().length > 0) {
+        spawnSync('git', ['-C', project.localPath, 'fetch', '--quiet', 'origin'], {
+          encoding: 'utf8',
+          timeout: 10_000,
+        });
+      }
+      const behind = spawnSync(
+        'git',
+        ['-C', project.localPath, 'rev-list', '--count', `${baseBranch}..origin/${baseBranch}`],
+        { encoding: 'utf8', timeout: 5_000 },
+      );
+      if (behind.status === 0) {
+        const count = Number.parseInt(behind.stdout.trim(), 10);
+        if (Number.isFinite(count) && count > 0) {
+          localProjectIssues.push(
+            `${project.name ?? project.id}: ${baseBranch} is ${count} commit(s) behind origin/${baseBranch}`,
+          );
+        }
+      }
+    }
+  }
+  if (localProjectIssues.length > 0) {
+    health.ok = false;
+    health.checks.push({
+      id: 'project-local-path',
+      ok: false,
+      detail: localProjectIssues.join('; '),
+    });
+    health.errors.push(`project localPath check failed: ${localProjectIssues.join('; ')}`);
+  } else if (projects.some((p) => !p?.archivedAt && p?.repoKind === 'local' && p?.localPath)) {
+    health.checks.push({
+      id: 'project-local-path',
+      ok: true,
+      detail: 'all active local projects exist and base branches are current',
+    });
   }
 
   return {

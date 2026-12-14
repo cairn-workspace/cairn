@@ -660,6 +660,7 @@ export async function updateProject(
 
   let conversion: ConversionInput | undefined;
   let retarget: RetargetInput | undefined;
+  let localRetarget: { localPath: string; localMachineId: string | null } | undefined;
   if (body.repoKind !== undefined) {
     if (body.repoKind === 'github') {
       if (row.repoKind === 'github') {
@@ -722,9 +723,27 @@ export async function updateProject(
       );
     }
   } else if (body.localPath !== undefined) {
-    throw new HttpError(
-      400,
-      'invalid body at localPath: only changeable via github→local kind conversion (carry repoKind)',
+    if (row.repoKind !== 'local') {
+      throw new HttpError(
+        400,
+        'invalid body at localPath: only changeable via github→local kind conversion (carry repoKind)',
+      );
+    }
+    localRetarget = await validateLocalProjectTarget(
+      db,
+      row.teamId,
+      body.localMachineId !== undefined ? body.localMachineId : row.localMachineId,
+      body.localPath,
+      {
+        skillsDir: deps.skillsDir,
+        homeDir: deps.homeDir,
+        dataDir: deps.dataDir,
+        get workspacesDir() {
+          return deps.resolveWorkspacesDir?.();
+        },
+        reposDir: deps.reposDir,
+        attachmentsDir: deps.attachmentsDir,
+      },
     );
   } else if (body.githubRepo !== undefined) {
     if (row.repoKind !== 'github') {
@@ -777,13 +796,13 @@ export async function updateProject(
       ? null
       : conversion?.kind === 'local'
         ? conversion.localPath
-        : row.localPath;
+        : (localRetarget?.localPath ?? row.localPath);
   let nextLocalMachineId =
     conversion?.kind === 'github'
       ? null
       : conversion?.kind === 'local'
         ? conversion.localMachineId
-        : row.localMachineId;
+        : (localRetarget?.localMachineId ?? row.localMachineId);
   if (conversion?.kind !== 'local' && body.localMachineId !== undefined) {
     if (body.localMachineId !== null) {
       if (nextRepoKind !== 'local') {

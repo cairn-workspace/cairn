@@ -41,6 +41,7 @@ import {
   gitPrim,
   rebaseBranchOntoPublishedTip,
   rebaseCommitterEnv,
+  runGit,
   withGitCredentialFallback,
   withGitNetRetries,
 } from './git.js';
@@ -194,6 +195,34 @@ export class WorkspaceManager implements WorktreeOps {
     }
 
     return this.withProjectLock(input.projectId, async () => {
+      if (input.repoKind === 'local') {
+        const localOrigin = await gitPrim.originConfigUrl(cloneUrl).catch(() => null);
+        if (localOrigin !== null) {
+          await gitPrim.fetch(cloneUrl, input.credentials ?? null).catch(() => undefined);
+          const syncBranch =
+            input.baseBranch ?? (await gitPrim.remoteDefaultBranch(cloneUrl).catch(() => null));
+          if (
+            syncBranch &&
+            (await gitPrim.hasRemoteBranch(cloneUrl, syncBranch).catch(() => false))
+          ) {
+            const current = await gitPrim.currentBranch(cloneUrl).catch(() => null);
+            if (current === syncBranch) {
+              const statusRes = await runGit(['status', '--porcelain'], { cwd: cloneUrl }).catch(
+                () => null,
+              );
+              if (statusRes?.code === 0 && statusRes.stdout.trim() === '') {
+                await runGit(['merge', '--ff-only', `origin/${syncBranch}`], {
+                  cwd: cloneUrl,
+                }).catch(() => undefined);
+              }
+            } else {
+              await runGit(['fetch', 'origin', `${syncBranch}:${syncBranch}`], {
+                cwd: cloneUrl,
+              }).catch(() => undefined);
+            }
+          }
+        }
+      }
       const baseRepoDir = join(input.workspacesRoot, input.projectId, 'repo');
 
       const credFallback = input.machineCredentialFallback === true;

@@ -1834,3 +1834,46 @@ test('parseArgs and launchEnvForOptions handle --real-mac-runner only on local i
   assert.equal(missingRunner.ok, false);
   assert.equal(missingRunner.checks.find((c) => c.id === 'real-mac-runner-online')?.ok, false);
 });
+
+test('runHealth fails when an active local project points to a missing localPath', async () => {
+  const { runHealth } = await import('./agent-passage.mjs');
+  const fakeClient = {
+    target: 'local',
+    repoRoot: process.cwd(),
+    readDeployArtifacts: () => ({ deployedShaFile: null, deployJson: null, localHeadSha: null }),
+    isAncestor: () => true,
+    async requestJson(_method, path) {
+      if (path === '/api/user/me') return { status: 200, data: { displayName: 'Owner' } };
+      if (path === '/api/server/deploy') return { status: 200, data: {} };
+      if (path === '/api/server/version') return { status: 200, data: {} };
+      if (path === '/api/teams') return { status: 200, data: [{ id: 'team-1' }] };
+      if (path === '/api/teams/team-1/machines') return { status: 200, data: [] };
+      if (path === '/api/teams/team-1/chief/diagnostics') {
+        return {
+          status: 200,
+          data: { coordinator: { coreToolsPresent: true, offeredToolCount: 10 }, machines: [] },
+        };
+      }
+      if (path === '/api/teams/team-1/projects') {
+        return {
+          status: 200,
+          data: [
+            {
+              id: 'proj-missing',
+              name: 'Cairn',
+              repoKind: 'local',
+              localPath: '/tmp/nonexistent-cairn-local-path-s192',
+              baseBranch: 'main',
+              archivedAt: null,
+            },
+          ],
+        };
+      }
+      return { status: 404, data: null };
+    },
+  };
+  const report = await runHealth(fakeClient, {});
+  assert.equal(report.ok, false);
+  assert.equal(report.checks.find((c) => c.id === 'project-local-path')?.ok, false);
+  assert.match(report.errors.join('\n'), /missing localPath/);
+});
