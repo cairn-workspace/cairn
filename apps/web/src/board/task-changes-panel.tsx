@@ -16,6 +16,7 @@ import { Button } from '../components/ui/button.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import { useI18n } from '../i18n/provider.js';
+import type { TFunc } from '../i18n/translate.js';
 import { DIFF_GUTTER_CLS, DIFF_LINE_SKIN, diffLineGlyph } from '../lib/diff-format.js';
 import { truncateMiddle } from '../lib/truncate-middle.js';
 import type { TaskShipView } from './task-ship.js';
@@ -202,22 +203,26 @@ function resolvePanelFiles(
   return [];
 }
 
-function summarizeStatus(view: TaskShipView, fileCount: number): string {
+function summarizeStatus(view: TaskShipView, fileCount: number, t: TFunc): string {
   switch (view.state) {
     case 'ready':
-      return fileCount > 0 ? `${fileCount} 个改动文件` : '改动文件';
+      return fileCount > 0 ? t('{count} 个改动文件', { count: fileCount }) : t('改动文件');
     case 'shipping':
-      return fileCount > 0 ? `${fileCount} 个改动文件 · 处理中` : '改动处理中';
+      return fileCount > 0
+        ? t('{count} 个改动文件 · 处理中', { count: fileCount })
+        : t('改动处理中');
     case 'shipped': {
       const shortSha = view.headSha ? view.headSha.slice(0, 7) : null;
-      return shortSha ? `已交付 · ${shortSha}` : '已交付';
+      return shortSha ? t('已交付 · {sha}', { sha: shortSha }) : t('已交付');
     }
     case 'pull-request': {
       const prNum = extractPrNumber(view.prUrl);
       return prNum ? `PR #${prNum}` : 'Pull Request';
     }
     case 'failed':
-      return fileCount > 0 ? `${fileCount} 个改动文件 · 交付失败` : '交付失败';
+      return fileCount > 0
+        ? t('{count} 个改动文件 · 交付失败', { count: fileCount })
+        : t('交付失败');
   }
 }
 
@@ -292,7 +297,7 @@ export function TaskChangesPanel({
     });
   }, [sessionId, files]);
 
-  const statusText = summarizeStatus(view, files.length);
+  const statusText = summarizeStatus(view, files.length, t);
   const isShipping = view.state === 'shipping';
 
   function toggleFile(path: string) {

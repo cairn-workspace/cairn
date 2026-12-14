@@ -37,7 +37,7 @@ describe('s186 changes panel & header craft', () => {
     const html = renderWithProviders(
       <TaskChangesToggle view={READY_VIEW} open={false} onToggle={() => {}} />,
     );
-    expect(html).toContain('改动');
+    expect(html).toMatch(/改动|Changes/);
     expect(html).toContain('>2<');
     expect(html).not.toContain('bg-secondary');
   });
@@ -72,7 +72,7 @@ describe('s186 changes panel & header craft', () => {
         onClose={() => {}}
       />,
     );
-    expect(html).toContain('2 个改动文件');
+    expect(html).toMatch(/2 个改动文件|2 changed files/);
     expect(html).not.toContain('合并到');
     expect(html).not.toContain('task-changes-ship-button');
     expect(html).toContain('overflow-x-auto');

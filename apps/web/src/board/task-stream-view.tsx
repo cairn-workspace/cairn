@@ -319,7 +319,6 @@ export function TaskStreamView({
           className="relative flex min-h-0 min-w-0 flex-1 flex-row overflow-hidden"
         >
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            {/* 执行机 · 服务商 · 账号, in a line kept from the first frame so the conversation never shifts (C34). */}
             <p
               data-testid="task-account-line"
               className="m-0 h-5 flex-none truncate px-4 text-caption leading-5 text-content-secondary"
