@@ -224,7 +224,11 @@ export default { ...base, globalSetup: undefined, testDir: './e2e', webServer: {
   );
   const dead = deadPid(env);
   writeOwner();
-  const run = start(['exec', 'playwright', 'test', '--config=probe.config.ts'], {}, web);
+  const run = start(
+    ['exec', 'playwright', 'test', '--config=probe.config.ts', 'e2e/probe.spec.ts'],
+    {},
+    web,
+  );
   await until(run);
   assert.equal(existsSync(marker), false);
   writeOwner({ pid: Number(dead) });
@@ -421,6 +425,17 @@ test('local heavy-run guard allows one file, CI, mini-test and the explicit esca
   assert.throws(
     () => mod.assertLocalTestRunAllowed('playwright', playwrightArgv, { CI: '' }),
     /Playwright refuses/,
+  );
+  assert.throws(
+    () =>
+      mod.assertLocalTestRunAllowed('playwright', playwrightArgv, {
+        CI: '',
+        CAIRN_LOCAL_HEAVY: '1',
+      }),
+    /Playwright refuses/,
+  );
+  assert.doesNotThrow(() =>
+    mod.assertLocalTestRunAllowed('playwright', playwrightArgv, { CI: 'true' }),
   );
   assert.doesNotThrow(() =>
     mod.assertLocalTestRunAllowed('playwright', [...playwrightArgv, 'e2e/one.spec.ts'], { CI: '' }),

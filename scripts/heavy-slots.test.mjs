@@ -1603,7 +1603,7 @@ test('weighted budget allows playwright plus desktop:build concurrently while bl
   }
 });
 
-test('a queued weight-3 waiter is not starved by lighter arrivals and does not head-block when memory-gated', async () => {
+test('weight-1 arrival backfills idle headroom behind a queued weight-3 waiter without starving weight-3 when budget opens', async () => {
   const { env, cleanup } = sandbox(4);
   let holder;
   let smallWaiter;
@@ -1633,13 +1633,12 @@ setTimeout(() => process.exit(0), 10_000);
     await until(heavyWaiter, 'err', /queued, position 1/);
 
     smallWaiter = startLabeledWaiter('desktop:build');
-    await until(smallWaiter, 'err', /queued, position 2/);
-    assert.doesNotMatch(smallWaiter.out, /ACQUIRED/);
+    await until(smallWaiter, 'out', /ACQUIRED \d 1/, 5_000);
+    assert.doesNotMatch(heavyWaiter.out, /ACQUIRED/);
 
     holder.release();
     holder = null;
     await until(heavyWaiter, 'out', /ACQUIRED \d 3/, 5_000);
-    await until(smallWaiter, 'out', /ACQUIRED \d 1/, 5_000);
     heavyWaiter.child.kill('SIGKILL');
     smallWaiter.child.kill('SIGKILL');
     await Promise.all([heavyWaiter.exited, smallWaiter.exited]);

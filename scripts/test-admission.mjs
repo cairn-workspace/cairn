@@ -28,13 +28,20 @@ export function heavyRunAuthorized(env = process.env) {
 
 export function assertLocalTestRunAllowed(tool, argv = process.argv, env = process.env) {
   const runner = tool === 'vitest' ? isVitestRunner(argv) : isPlaywrightRunner(argv);
-  if (!runner || heavyRunAuthorized(env)) return;
-  if (tool === 'playwright' && argv.includes('--list')) return;
+  if (!runner) return;
+  if (tool === 'playwright') {
+    if (enabled(env.CI) || argv.includes('--list')) return;
+    const files = selectedTestFiles(argv);
+    if (files.length === 1) return;
+    throw new Error(
+      'Playwright refuses a full or multi-file local E2E run on non-CI hosts (even with CAIRN_LOCAL_HEAVY=1). Run one explicit spec file locally, or let CI Linux run the full suite.',
+    );
+  }
+  if (heavyRunAuthorized(env)) return;
   const files = selectedTestFiles(argv);
   if (files.length === 1) return;
-  const noun = tool === 'vitest' ? 'vitest' : 'Playwright';
   throw new Error(
-    `${noun} refuses a multi-file local run on this machine. Run one explicit test file here, or use ~/.agents/mini-test/mini-test <worktree> -- <cmd>; CAIRN_LOCAL_HEAVY=1 is the explicit escape hatch.`,
+    'vitest refuses a multi-file local run on this machine. Run one explicit test file here, or use ~/.agents/mini-test/mini-test <worktree> -- <cmd>; CAIRN_LOCAL_HEAVY=1 is the explicit escape hatch.',
   );
 }
 

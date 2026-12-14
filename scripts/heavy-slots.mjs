@@ -2,8 +2,11 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  accessSync,
   chmodSync,
   closeSync,
+  existsSync,
+  constants as fsConstants,
   mkdirSync,
   openSync,
   readdirSync,
@@ -17,6 +20,7 @@ import { createConnection, createServer } from 'node:net';
 import { availableParallelism, cpus, freemem, tmpdir, totalmem } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { ownerChain, runOwned } from './owned-process.mjs';
 
 const CORES_PER_BUDGET_UNIT = 2;
@@ -434,6 +438,112 @@ export function slotLockDir(
   return join(tmpdir(), 'cairn-heavy-slots');
 }
 
+const PLACEMENT_MODULE_URL = new URL('./ops/placement.mjs', import.meta.url);
+const PLACEMENT_MODULE_PATH = fileURLToPath(PLACEMENT_MODULE_URL);
+const DEFAULT_MINI_RUN_PATH = fileURLToPath(new URL('./ops/mini-run.sh', import.meta.url));
+let cachedPlacementModule;
+
+async function loadPlacementModule() {
+  if (cachedPlacementModule !== undefined) return cachedPlacementModule;
+  if (!existsSync(PLACEMENT_MODULE_PATH)) {
+    cachedPlacementModule = null;
+    return null;
+  }
+  try {
+    cachedPlacementModule = await import(PLACEMENT_MODULE_URL.href);
+  } catch {
+    cachedPlacementModule = null;
+  }
+  return cachedPlacementModule;
+}
+
+function placementJobKind(labelOrCommand = 'generic') {
+  const text = String(labelOrCommand).toLowerCase();
+  if (text.includes('playwright') || text.includes('e2e')) return 'e2e';
+  if (text.includes('vitest')) return 'vitest';
+  if (text.includes('typecheck') || /\btsc\b/.test(text)) return 'typecheck';
+  if (text.includes('biome')) return 'biome';
+  if (text.includes('vite')) return 'vite';
+  if (text.includes('build') || text.includes('pack')) return 'build';
+  return 'generic';
+}
+
+function resolveMiniRunPath(env = process.env) {
+  if (Object.hasOwn(env, 'CAIRN_MINI_RUN')) return env.CAIRN_MINI_RUN || '';
+  return DEFAULT_MINI_RUN_PATH;
+}
+
+function isExecutableFile(filePath) {
+  if (!filePath) return false;
+  try {
+    accessSync(filePath, fsConstants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isSpillableCommand(command, env = process.env, cwd = process.cwd()) {
+  const miniRun = resolveMiniRunPath(env);
+  if (!isExecutableFile(miniRun)) return false;
+  if (!cwd.includes('/.claude/worktrees/')) return false;
+  const joined = ` ${command.join(' ')} `;
+  if (
+    joined.includes(' /home/') ||
+    joined.includes('=/home/') ||
+    joined.includes(' /tmp/') ||
+    joined.includes('=/tmp/')
+  ) {
+    return false;
+  }
+  return /vitest|\btsc\b|typecheck|biome/.test(joined);
+}
+
+function readPlacementAlarmState(env = process.env) {
+  const alarmPath = env.PLACEMENT_ALARM_STATE_PATH ?? join(tmpdir(), 'cairn-placement-alarm.json');
+  try {
+    if (!existsSync(alarmPath)) return {};
+    return JSON.parse(readFileSync(alarmPath, 'utf8')) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+async function evaluatePlacement({
+  env = process.env,
+  jobKind = 'generic',
+  canSpill = false,
+} = {}) {
+  if (env.CAIRN_DISABLE_PLACEMENT === '1') return null;
+  const placement = await loadPlacementModule();
+  if (!placement) return null;
+  const twDev = placement.probeLocalTwDev();
+  const mini = canSpill ? placement.probeMacMini() : { name: 'macmini', available: false };
+  const alarmState = readPlacementAlarmState(env);
+  const twDevWithAdmit = { ...twDev, admit: alarmState['tw-dev']?.admit ?? true };
+  const miniWithAdmit = { ...mini, admit: alarmState.macmini?.admit ?? true };
+  const decision = placement.pickPlacementTarget({
+    machines: [twDevWithAdmit, miniWithAdmit],
+    jobKind,
+    canSpillToMini: canSpill,
+  });
+  const metricsPath = env.PLACEMENT_METRICS_PATH ?? join(tmpdir(), 'cairn-placement-metrics.jsonl');
+  try {
+    placement.recordPlacementMetric(metricsPath, {
+      ts: Date.now(),
+      target: decision.target,
+      jobKind,
+      waitMs: 0,
+      twDevLoad: twDev.load1,
+      twDevFreeMb: twDev.freeMemMb,
+      miniLoad: mini.available ? mini.load1 : null,
+      miniFreeMb: mini.available ? mini.freeMemMb : null,
+      alarmTriggered: Boolean(alarmState['tw-dev']?.alarm || alarmState.macmini?.alarm),
+    });
+  } catch {}
+  return decision;
+}
+
 export async function acquireSlot({
   env = process.env,
   wait = true,
@@ -527,9 +637,45 @@ export async function acquireSlot({
     }
     return false;
   };
+  let placementBlockedSince = null;
+  let placementLogged = false;
+  const usePlacement =
+    env.CAIRN_DISABLE_PLACEMENT !== '1' && !env.CAIRN_HEAVY_SLOTS_DIR && dirName === '';
+  const placementAdmits = async () => {
+    if (!usePlacement) return true;
+    const decision = await evaluatePlacement({
+      env,
+      jobKind: placementJobKind(effectiveLabel),
+      canSpill: false,
+    });
+    if (decision === null || decision.target !== 'wait') {
+      placementBlockedSince = null;
+      placementLogged = false;
+      return true;
+    }
+    placementBlockedSince ??= Date.now();
+    const waitedMs = Date.now() - placementBlockedSince;
+    if (cpuMaxWait > 0 && waitedMs >= cpuMaxWait) {
+      log(
+        `[${effectiveLabel}] placement queue held for ${Math.round(waitedMs / 1000)}s; starting anyway`,
+      );
+      return true;
+    }
+    if (!placementLogged) {
+      log(
+        `[${effectiveLabel}] placement gate paused local admission on tw-dev (${decision.reason}); waiting for headroom`,
+      );
+      placementLogged = true;
+    }
+    return false;
+  };
   const resourcesAdmit = async (measuredBytes = null) => {
-    const [cpuOk, memOk] = await Promise.all([cpuAdmits(), memAdmits(measuredBytes)]);
-    return cpuOk && memOk;
+    const [cpuOk, memOk, placeOk] = await Promise.all([
+      cpuAdmits(),
+      memAdmits(measuredBytes),
+      placementAdmits(),
+    ]);
+    return cpuOk && memOk && placeOk;
   };
   const slotPath = (slot) => join(dir, `slot-${slot}.lock`);
   mkdirSync(dir, { recursive: true });
@@ -758,10 +904,7 @@ export async function acquireSlot({
           }
         }
         if (reservedSlot === null) continue;
-        if (remainingBudget < entry.weight) {
-          remainingBudget = 0;
-          break;
-        }
+        if (remainingBudget < entry.weight) continue;
         free.delete(reservedSlot);
         remainingBudget -= entry.weight;
       }
@@ -803,6 +946,20 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   if (command.length === 0) {
     console.error('Usage: node scripts/heavy-slots.mjs run -- <command> [args...]');
     process.exit(2);
+  }
+  if (process.env.CAIRN_DISABLE_PLACEMENT !== '1') {
+    const canSpill = isSpillableCommand(command, process.env, process.cwd());
+    const decision = await evaluatePlacement({
+      env: process.env,
+      jobKind: placementJobKind(command.join(' ')),
+      canSpill,
+    });
+    if (decision?.target === 'macmini' && canSpill) {
+      const miniRun = resolveMiniRunPath(process.env);
+      process.exit(
+        await runOwned(miniRun, ['--', ...command], { env: process.env, name: 'heavy-slot-mini' }),
+      );
+    }
   }
   const lease = await acquireSlot();
   process.exit(

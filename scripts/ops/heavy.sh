@@ -9,11 +9,13 @@
 # run inside a Cairn worktree with no /home or /tmp path in its arguments spills there instead.
 # The command runs with a parent-death signal: when the shell that called heavy.sh exits, the
 # command gets TERM so a test run never outlives its caller.
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+PLACEMENT_SCRIPT="$SCRIPT_DIR/placement.mjs"
 D=${CAIRN_HEAVY_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/cairn-integration}
 N=${HEAVY_SLOTS:-$(nproc)}
 MIN=${HEAVY_MIN_FREE_MB:-2000}
 SPILL_AFTER=${HEAVY_SPILL_AFTER:-30}
-MINI_RUN=${CAIRN_MINI_RUN:-}
+MINI_RUN=${CAIRN_MINI_RUN-$SCRIPT_DIR/mini-run.sh}
 mkdir -p "$D"
 
 spillable() {
@@ -30,9 +32,6 @@ run_isolated() {
   fi
   exec setpriv --pdeathsig TERM -- "$@"
 }
-
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-PLACEMENT_SCRIPT="$SCRIPT_DIR/placement.mjs"
 
 detect_job_kind() {
   case " $* " in
