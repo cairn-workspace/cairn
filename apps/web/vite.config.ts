@@ -69,7 +69,7 @@ export default defineConfig(({ mode }) => ({
   build: {
     modulePreload: {
       resolveDependencies(_filename, deps, { hostType }) {
-        if (hostType !== 'html') return deps.filter((dep) => dep.endsWith('.css'));
+        if (hostType !== 'html') return deps;
         // Never preload heavy on-demand libraries (terminal, PDF, DOCX, noVNC, GenUI parser) in index.html.
         return deps.filter(
           (dep) =>
