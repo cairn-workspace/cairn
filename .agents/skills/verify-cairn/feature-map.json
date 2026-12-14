@@ -1774,6 +1774,7 @@
         "testid:desktop-host-origin",
         "testid:desktop-host-panel",
         "testid:desktop-resident-switch",
+        "testid:desktop-screen-enlarge",
         "testid:enrollment-code-hint",
         "testid:host-change-address",
         "testid:host-change-check",

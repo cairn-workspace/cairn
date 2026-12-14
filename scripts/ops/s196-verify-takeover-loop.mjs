@@ -11,9 +11,14 @@
  *   node scripts/ops/s196-verify-takeover-loop.mjs --url http://127.0.0.1:4173/app?pane=machines [--machine Macmini] [--runs 20] [--screenshot-dir /tmp/s196]
  */
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { chromium } from 'playwright';
+import { fileURLToPath } from 'node:url';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const webRequire = createRequire(path.join(repoRoot, 'apps', 'web', 'package.json'));
+const { chromium } = webRequire('@playwright/test');
 
 function parseArgs(argv) {
   const args = {
