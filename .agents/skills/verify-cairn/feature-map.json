@@ -1443,6 +1443,7 @@
           "scripts/ops/desktop-preview-decide.test.mjs",
           "scripts/ops/merge-queue-invariants.test.mjs",
           "scripts/ops/preflight-rework.test.mjs",
+          "scripts/ops/prod-down-alert.test.mjs",
           "scripts/ops/push-queue.test.mjs",
           "scripts/ops/push-worker.test.mjs",
           "scripts/ops/rebase-equivalence.test.mjs",
