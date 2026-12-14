@@ -144,6 +144,60 @@ function messageOf(error: unknown): string {
   return error instanceof Error && error.message !== '' ? error.message : String(error);
 }
 
+export interface CachedAccountProber {
+  readonly probe: (onLateResolve?: () => void) => Promise<MachineCapabilities['accounts']>;
+  readonly markDirty: () => void;
+}
+
+export function createCachedAccountProber(options: {
+  readonly snapshot: () => Promise<MachineCapabilities['accounts']>;
+  readonly onError?: (error: unknown) => void;
+  readonly withGrace?: <T>(promise: Promise<T>) => Promise<T | undefined>;
+}): CachedAccountProber {
+  const withGrace = options.withGrace ?? withOarPresenceProbeGrace;
+  let cachedAccounts: MachineCapabilities['accounts'] | undefined;
+  let accountsProbeInFlight: Promise<MachineCapabilities['accounts']> | undefined;
+  let accountsSnapshotCompleted = false;
+  let accountsDirty = true;
+
+  return {
+    markDirty() {
+      accountsDirty = true;
+    },
+    async probe(onLateResolve?: () => void): Promise<MachineCapabilities['accounts']> {
+      if (accountsSnapshotCompleted && !accountsDirty && accountsProbeInFlight === undefined) {
+        return cachedAccounts;
+      }
+      if (accountsProbeInFlight === undefined) {
+        accountsDirty = false;
+        let timedOut = false;
+        const started = options
+          .snapshot()
+          .then((snap) => {
+            cachedAccounts = snap;
+            accountsSnapshotCompleted = true;
+            if (timedOut) onLateResolve?.();
+            return snap;
+          })
+          .catch((error: unknown) => {
+            options.onError?.(error);
+            accountsSnapshotCompleted = true;
+            return cachedAccounts;
+          })
+          .finally(() => {
+            accountsProbeInFlight = undefined;
+          });
+        accountsProbeInFlight = started;
+        const withinGrace = await withGrace(started);
+        if (withinGrace !== undefined) return withinGrace;
+        timedOut = true;
+        return cachedAccounts;
+      }
+      return (await withGrace(accountsProbeInFlight)) ?? cachedAccounts;
+    },
+  };
+}
+
 export function buildOarRunnerPresenceCapabilities(
   input: {
     readonly disk: MachineWorkspaceDisk;
@@ -472,14 +526,14 @@ export async function connectOarMachineRunner(
       home: options.paths.home,
       disableHostProbes: true,
       onChange: () => {
-        accountsDirty = true;
+        accountProber.markDirty();
         if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
       },
     });
-  let cachedAccounts: MachineCapabilities['accounts'] | undefined;
-  let accountsProbeInFlight: Promise<MachineCapabilities['accounts']> | undefined;
-  let accountsSnapshotCompleted = false;
-  let accountsDirty = true;
+  const accountProber = createCachedAccountProber({
+    snapshot: () => accounts.snapshot(),
+    onError: (error) => options.logger.machine(`account probe failed: ${messageOf(error)}`),
+  });
 
   const stopPresenceTimer = (): void => {
     if (presenceTimer === undefined) return;
@@ -509,39 +563,10 @@ export async function connectOarMachineRunner(
           return {};
         }
       };
-      const probeAccounts = async (): Promise<MachineCapabilities['accounts']> => {
-        if (accountsSnapshotCompleted && !accountsDirty && accountsProbeInFlight === undefined) {
-          return cachedAccounts;
-        }
-        if (accountsProbeInFlight === undefined) {
-          accountsDirty = false;
-          let timedOut = false;
-          const started = accounts
-            .snapshot()
-            .then((snap) => {
-              cachedAccounts = snap;
-              accountsSnapshotCompleted = true;
-              if (timedOut && activeConnectionId !== undefined) {
-                void sendPresence(activeConnectionId);
-              }
-              return snap;
-            })
-            .catch((error: unknown) => {
-              options.logger.machine(`account probe failed: ${messageOf(error)}`);
-              accountsSnapshotCompleted = true;
-              return cachedAccounts;
-            })
-            .finally(() => {
-              accountsProbeInFlight = undefined;
-            });
-          accountsProbeInFlight = started;
-          const withinGrace = await withOarPresenceProbeGrace(started);
-          if (withinGrace !== undefined) return withinGrace;
-          timedOut = true;
-          return cachedAccounts;
-        }
-        return (await withOarPresenceProbeGrace(accountsProbeInFlight)) ?? cachedAccounts;
-      };
+      const probeAccounts = (): Promise<MachineCapabilities['accounts']> =>
+        accountProber.probe(() => {
+          if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+        });
       const [disk, runtimes, desktopState, reportedAccounts, openBrowsers] = await Promise.all([
         diskGuard.check(),
         probeRuntimes(),
@@ -579,7 +604,7 @@ export async function connectOarMachineRunner(
           presence.devinStaticToken.label,
         );
         if (seeded && activeConnectionId === connectionId) {
-          accountsDirty = true;
+          accountProber.markDirty();
           presenceQueuedConnectionId = connectionId;
         }
       }
