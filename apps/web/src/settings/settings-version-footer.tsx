@@ -48,6 +48,14 @@ export function SettingsVersionFooter() {
   const serverVersion = useServerVersion(live);
   const desktopUpdate = useDesktopUpdateControl();
   const showDesktopUpdate = desktopUpdate.bridge !== null;
+  const state = desktopUpdate.state;
+  const downloading = state.status === 'downloading';
+  const progress =
+    downloading && Number.isFinite(state.percent)
+      ? Math.round(Math.min(100, Math.max(0, state.percent)))
+      : null;
+  const phaseBusy = downloading || state.status === 'installing' || state.status === 'restarting';
+  const updateLabel = downloading ? t('正在下载更新…') : desktopUpdate.view.label;
 
   if (!live && !showDesktopUpdate) return null;
 
@@ -71,15 +79,22 @@ export function SettingsVersionFooter() {
         <div
           data-testid="account-desktop-update-row"
           data-status={desktopUpdate.state.status}
-          className="flex flex-wrap items-center justify-between gap-1.5"
+          className="grid min-h-6 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1.5"
         >
           <span
             className="min-w-0 flex-auto text-caption text-content-secondary tabular-nums"
             data-testid="account-desktop-update-status"
+            role="status"
           >
-            {desktopUpdate.view.label}
+            {updateLabel}
+            {progress !== null && <span className="sr-only"> {progress}%</span>}
           </span>
-          {desktopUpdate.state.status !== 'unsupported' && (
+          {progress !== null && (
+            <span className="text-caption text-content-secondary tabular-nums" aria-hidden="true">
+              {progress}%
+            </span>
+          )}
+          {!phaseBusy && state.status !== 'unsupported' && (
             <Button
               variant="secondary"
               size="xs"
@@ -94,6 +109,22 @@ export function SettingsVersionFooter() {
               {desktopActionLabel}
             </Button>
           )}
+          <div
+            className="col-span-2 h-0.5 overflow-hidden rounded-full bg-(--running-track)"
+            data-testid="account-desktop-update-progress"
+            style={{ visibility: progress === null ? 'hidden' : 'visible' }}
+            role="progressbar"
+            aria-hidden={progress === null ? true : undefined}
+            aria-label={progress === null ? undefined : t('正在下载更新…')}
+            aria-valuenow={progress ?? undefined}
+          >
+            {progress !== null && (
+              <div
+                className="h-full origin-left rounded-full bg-running-bar"
+                style={{ transform: `scaleX(${progress / 100})` }}
+              />
+            )}
+          </div>
         </div>
       )}
     </div>

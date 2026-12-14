@@ -344,28 +344,28 @@ fn origin_of(url: &Url) -> String {
 
 /// A page in the window began showing (`finished` false) or finished loading. The shell's own page loading lets the Stop
 /// step go on; the target host's page loading ends the Open step. Returns whether a change ended there.
-pub fn page_loaded(app: &AppHandle, url: &Url, finished: bool) -> bool {
+pub fn page_loaded(app: &AppHandle, url: &Url, finished: bool) -> Option<bool> {
     let state = app.state::<TransitionState>();
     if finished && is_shell_page(url) {
         if let Some(tx) = state.shell_page_loaded.lock().expect("transition mutex poisoned").take() {
             let _ = tx.send(());
         }
-        return false;
+        return None;
     }
     let done = {
         let mut guard = state.live.lock().expect("transition mutex poisoned");
-        let Some(live) = guard.as_mut() else { return false };
+        let Some(live) = guard.as_mut() else { return None };
         let at_open = live.plan.get(live.view.current) == Some(&Step::Open);
         if !at_open || live.view.host_origin.as_deref() != Some(origin_of(url).as_str()) {
-            return false;
+            return None;
         }
         if !finished {
             live.committed = Some(Instant::now());
-            return false;
+            return None;
         }
         guard.take()
     };
-    let Some(mut live) = done else { return false };
+    let Some(mut live) = done else { return None };
     close_step(&mut live);
     let since = |from: Option<Instant>, to: Instant| from.map(|t| (to - t).as_millis().to_string());
     let now = Instant::now();
@@ -378,7 +378,7 @@ pub fn page_loaded(app: &AppHandle, url: &Url, finished: bool) -> bool {
         since(live.committed, now).unwrap_or_else(|| "?".into()),
     );
     emit(app, None);
-    live.view.switching
+    Some(live.view.switching)
 }
 
 #[cfg(any(windows, target_os = "android"))]

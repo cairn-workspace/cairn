@@ -105,6 +105,11 @@ pub struct TrayState {
 }
 
 pub(crate) fn focus_main_window(app: &AppHandle) {
+    if let Some(startup) = app.get_webview_window("startup") {
+        let _ = startup.show();
+        let _ = startup.set_focus();
+        return;
+    }
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.show();
         let _ = win.unminimize();

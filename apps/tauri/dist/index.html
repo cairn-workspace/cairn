@@ -4,6 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Cairn</title>
+    <script>
+      if (window.__CAIRN_COMPACT_STARTUP__) document.documentElement.dataset.startupShell = 'compact';
+    </script>
     <style>
       /* Cairn's tokens (apps/web/src/styles/shadcn.css), dark then light; the spiral and its layout match the web boot
          screen (apps/web/public/boot-skeleton.js), so the new host's page takes over without a jump. */
@@ -233,6 +236,50 @@
       #change-panel .row {
         justify-content: flex-end;
       }
+      html[data-startup-shell='compact'] {
+        --dur-fast: 150ms;
+        --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+      }
+      [data-startup-shell='compact'] body { display: block; position: relative; overflow: hidden; }
+      [data-startup-shell='compact'] #mark {
+        position: absolute; inset: 26% auto auto 50%; transform: translateX(-50%);
+        width: 90px; height: 90px;
+      }
+      [data-startup-shell='compact'] body[data-boot-phase='starting']::after {
+        content: ''; position: absolute; left: 50%; bottom: 15%; width: 24px; height: 1px;
+        transform: translateX(-50%); background: var(--ink-2); opacity: .5;
+      }
+      [data-startup-shell='compact'] .words {
+        position: absolute; inset: 61% 12px auto; max-width: none;
+        display: grid; justify-items: center; gap: 4px; grid-template-rows: 20px 30px 32px;
+      }
+      [data-startup-shell='compact'] #transition-title,
+      [data-startup-shell='compact'] #transition-origin,
+      [data-startup-shell='compact'] #stall-msg,
+      [data-startup-shell='compact'] body[data-boot-phase='starting'] #transition-step { display: none; }
+      [data-startup-shell='compact'] #transition-step,
+      [data-startup-shell='compact'] #error-title { grid-row: 1; }
+      [data-startup-shell='compact'] #error-msg {
+        grid-row: 2; max-height: 30px; line-height: 15px;
+        display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+      }
+      [data-startup-shell='compact'] #actions {
+        position: static; grid-row: 3; transform: none; max-width: 100%;
+      }
+      [data-startup-shell='compact'] #change-panel {
+        position: absolute; inset: auto 12px 12px; width: auto; max-height: calc(100% - 24px);
+        overflow: auto; z-index: 1;
+      }
+      [data-startup-shell='compact'] #actions button { padding-inline: 10px; }
+      @media (prefers-reduced-motion: no-preference) {
+        [data-startup-shell='compact'] [data-boot-phase='slow'] #transition-step,
+        [data-startup-shell='compact'] [data-boot-phase='failed'] #error-title,
+        [data-startup-shell='compact'] [data-boot-phase='failed'] #error-msg,
+        [data-startup-shell='compact'] [data-boot-phase='failed'] #actions {
+          animation: startup-status-in var(--dur-fast) var(--ease-standard) both;
+        }
+      }
+      @keyframes startup-status-in { from { opacity: 0; } to { opacity: 1; } }
     </style>
   </head>
   <body>
@@ -276,6 +323,8 @@
       const STALL_MS = 20_000;
       const NEW_ADDRESS = 'new-address';
       const desktop = window.cairnDesktop;
+      const compactStartup = document.documentElement.dataset.startupShell === 'compact';
+      const COMPACT_STATUS_DELAY_MS = 900;
       const $ = (id) => document.getElementById(id);
       const mark = $('mark');
       const words = $('words');
@@ -283,6 +332,8 @@
       let copy = null;
       let transition = null;
       let failure = null;
+      let bootBegan = Date.now();
+      if (compactStartup) document.body.dataset.bootPhase = 'starting';
 
       // The spiral sits where the web boot screen draws it.
       function sizeMark() {
@@ -320,6 +371,9 @@
 
       function render() {
         const showing = panel.hidden;
+        const connecting = Date.now() - (transition?.startedAtMs ?? bootBegan) >= COMPACT_STATUS_DELAY_MS;
+        const phase = failure ? 'failed' : connecting ? 'slow' : 'starting';
+        if (compactStartup && document.body.dataset.bootPhase !== phase) document.body.dataset.bootPhase = phase;
         words.hidden = !showing;
         const step = transition?.steps?.[transition.current] ?? null;
         const stalled = !failure && step !== null && Date.now() - transition.stepStartedAtMs > STALL_MS;
@@ -329,10 +383,11 @@
         if (failure) {
           setText('error-title', copy?.title ?? '');
           setText('error-msg', withOrigins(failure.message));
+          if (compactStartup) $('error-msg').title = $('error-msg').textContent;
         } else if (step) {
           setText('transition-title', transition.title);
           setText('transition-origin', transition.hostOrigin ?? '');
-          setText('transition-step', `${step.label} · ${seconds(transition.startedAtMs)}`);
+          setText('transition-step', compactStartup ? (stalled ? step.waiting : copy?.starting ?? '') : `${step.label} · ${seconds(transition.startedAtMs)}`);
         } else {
           setText('transition-step', copy?.starting ?? '');
         }
@@ -375,6 +430,8 @@
 
       $('retry-btn').addEventListener('click', () => {
         failure = null;
+        transition = null;
+        bootBegan = Date.now();
         render();
         desktop?.boot?.retry().catch((err) => showError({ message: String(err) }));
       });

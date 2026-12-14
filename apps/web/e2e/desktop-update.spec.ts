@@ -126,8 +126,9 @@ test.describe('desktop shell', () => {
     expect(await calls(page)).toEqual({ install: 1, check: 0, remoteRetry: 0 });
 
     await emit(page, { status: 'downloading', version: '0.43.0', percent: 62.4 });
-    await expect(status).toHaveText('正在更新 62%');
-    await expect(action).toBeDisabled();
+    await expect(status).toContainText('正在下载更新…');
+    await expect(about.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '62');
+    await expect(action).toHaveCount(0);
     await expect(sidebarUpdate).toHaveCount(0);
 
     await emit(page, { status: 'ready', version: '0.43.0' });
@@ -140,7 +141,8 @@ test.describe('desktop shell', () => {
 
     await emit(page, { status: 'installing', version: '0.43.0' });
     await expect(status).toHaveText('正在安装…');
-    await expect(action).toBeDisabled();
+    await expect(about.getByRole('progressbar')).toHaveCount(0);
+    await expect(action).toHaveCount(0);
     await expect(sidebarUpdate).toHaveCount(1);
 
     await emit(page, { status: 'current', version: '0.43.0' });

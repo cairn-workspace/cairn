@@ -22,7 +22,22 @@ commands.allow = [
   "get_boot_error",
   "get_boot_copy",
   "retry_boot",
+  "finish_startup",
   "set_window_controls_visible",
   "set_tray_menu",
   "quit_app",
+]
+
+
+[[permission]]
+identifier = "allow-startup-commands"
+description = "Allows the bundled startup window to display and retry the current host."
+commands.allow = [
+  "get_boot_copy",
+  "get_boot_error",
+  "retry_boot",
+  "host_transition",
+  "host_status",
+  "host_add_remote",
+  "host_switch",
 ]

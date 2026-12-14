@@ -2177,6 +2177,7 @@ export const EN: Record<string, string> = {
   '已是最新版本 {version}': 'Up to date ({version})',
   '更新到 {version}': 'Update to {version}',
   '正在更新 {percent}%': 'Updating {percent}%',
+  '正在下载更新…': 'Downloading update…',
   '正在安装…': 'Installing…',
   '正在重启…': 'Restarting…',
   '离开时自动更新到 {version}': 'Updates to {version} when you step away',

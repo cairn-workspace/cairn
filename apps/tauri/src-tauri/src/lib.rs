@@ -8,6 +8,8 @@ mod sidecar;
 mod tray;
 mod updater;
 
+#[cfg(target_os = "macos")]
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::webview::PageLoadEvent;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
@@ -43,13 +45,74 @@ async fn retry_boot(app: tauri::AppHandle) -> Result<(), String> {
     host::boot_active(&app).await
 }
 
+#[cfg(target_os = "macos")]
+const STARTUP_LABEL: &str = "startup";
+
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+struct StartupHandoff(AtomicBool);
+
+#[cfg(target_os = "macos")]
+fn reveal_main(window: &tauri::WebviewWindow) {
+    let Some(startup) = window.app_handle().get_webview_window(STARTUP_LABEL) else {
+        return;
+    };
+    let bring_to_front = startup.is_focused().unwrap_or(false);
+    if window.show().is_ok() {
+        window.state::<StartupHandoff>().0.store(false, Ordering::Release);
+        if bring_to_front {
+            let _ = window.set_focus();
+        }
+        let _ = startup.hide();
+        let _ = startup.destroy();
+    }
+}
+
+#[tauri::command]
+fn finish_startup(window: tauri::WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    if window.label() == "main"
+        && window.state::<StartupHandoff>().0.load(Ordering::Acquire)
+        && host_switch::current(window.app_handle()).is_none()
+        && window.url().is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
+    {
+        reveal_main(&window);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
+}
+
+#[cfg(target_os = "macos")]
+fn prepare_startup_handoff(window: &tauri::WebviewWindow) {
+    window.state::<StartupHandoff>().0.store(true, Ordering::Release);
+    let _ = window.eval(include_str!("startup-handoff.js"));
+    let window = window.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+        if sidecar::last_boot_error(window.app_handle()).is_none()
+            && host_switch::current(window.app_handle()).is_none()
+            && window.url().is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
+        {
+            reveal_main(&window);
+        }
+    });
+}
+
 pub fn run() {
+    let window_state = tauri_plugin_window_state::Builder::default();
+    #[cfg(target_os = "macos")]
+    let window_state = window_state
+        .with_denylist(&[STARTUP_LABEL])
+        .with_state_flags(
+            tauri_plugin_window_state::StateFlags::all()
+                & !tauri_plugin_window_state::StateFlags::VISIBLE,
+        );
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             tray::focus_main_window(app);
         }))
         .plugin(tauri_plugin_store::Builder::default().build())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(window_state.build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_opener::init());
@@ -57,6 +120,9 @@ pub fn run() {
     if updater::updater_configured() {
         builder = builder.plugin(tauri_plugin_updater::Builder::default().build());
     }
+
+    #[cfg(target_os = "macos")]
+    let builder = builder.manage(StartupHandoff::default());
 
     builder
         // The menu bar is built in setup, in the app language (menu.rs); the default English one never shows.
@@ -94,6 +160,7 @@ pub fn run() {
             send_notification,
             get_boot_error,
             retry_boot,
+            finish_startup,
             set_window_controls_visible,
             tray::set_tray_menu,
             quit_app,
@@ -117,8 +184,16 @@ pub fn run() {
                     let script = locale::seed_preferences_script(window.app_handle());
                     let _ = window.eval(&script);
                 }
-                if host_switch::page_loaded(window.app_handle(), payload.url(), finished) {
-                    host::finish_change(window.app_handle());
+                if let Some(switched) = host_switch::page_loaded(window.app_handle(), payload.url(), finished) {
+                    if switched {
+                        host::finish_change(window.app_handle());
+                    }
+                    #[cfg(target_os = "macos")]
+                    if let Some(main) = window.app_handle().get_webview_window("main") {
+                        if window.app_handle().get_webview_window(STARTUP_LABEL).is_some() {
+                            prepare_startup_handoff(&main);
+                        }
+                    }
                 }
             });
 
@@ -129,12 +204,28 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             {
                 win_builder = win_builder
+                    .visible(false)
+                    .focused(false)
                     .title_bar_style(tauri::TitleBarStyle::Overlay)
                     .hidden_title(true)
                     .traffic_light_position(tauri::LogicalPosition::new(18.0, 27.0));
             }
 
             win_builder.build()?;
+
+            #[cfg(target_os = "macos")]
+            WebviewWindowBuilder::new(
+                app,
+                STARTUP_LABEL,
+                WebviewUrl::App("index.html".into()),
+            )
+            .title("Cairn")
+            .inner_size(248.0, 248.0)
+            .center()
+            .decorations(false)
+            .resizable(false)
+            .initialization_script(concat!("document.documentElement?.setAttribute(\"data-startup-shell\", \"compact\"); window.__CAIRN_COMPACT_STARTUP__=true;\n", include_str!("bridge.js")))
+            .build()?;
 
             menu::rebuild(app.handle());
             tray::setup_tray(app)?;
