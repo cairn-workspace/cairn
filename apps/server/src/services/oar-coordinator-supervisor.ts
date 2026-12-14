@@ -727,6 +727,29 @@ export class OarCoordinatorSupervisor {
     return text === null ? null : { text, current };
   }
 
+  private composeTurnPrompt(
+    managed: ManagedThreadSession,
+    promptText: string,
+    opts: { isHandoff: boolean; includeMemoryTail: boolean },
+  ): { text: string; memoryCurrent: MemoryPromptEntry[] | null } {
+    let body = promptText;
+    if (opts.isHandoff) {
+      this.reanchorTracker.reset(managed.threadId);
+      const handoff = buildHandoffSummaryForThread(this.deps.db, managed.threadId);
+      if (handoff) body = `${handoff}\n\n[Current message]\n${promptText}`;
+    }
+    const turnBefore = this.reanchorTracker.peekTurn(managed.threadId);
+    const turnContextPrefix = this.reanchorTracker.next(managed.threadId, managed.live.runEpoch);
+    const parts: string[] = [];
+    if (turnContextPrefix && (turnBefore > 0 || opts.isHandoff)) {
+      parts.push(turnContextPrefix);
+    }
+    const memoryTail = opts.includeMemoryTail ? this.memoryTailForTurn(managed) : null;
+    if (memoryTail !== null) parts.push(memoryTail.text);
+    parts.push(body);
+    return { text: parts.join('\n\n'), memoryCurrent: memoryTail?.current ?? null };
+  }
+
   private async executeTurn(
     managed: ManagedThreadSession,
     input: CoordinatorTurnInput,
@@ -735,7 +758,6 @@ export class OarCoordinatorSupervisor {
     const provider = input.provider ?? managed.runtime;
     const credentialFingerprint = input.credentialFingerprint ?? `${input.teamId}:${provider}`;
     let assistantText = '';
-    let fallbackAssistantText = '';
     let sawToolCall = false;
     let terminalStatus: 'completed' | 'failed' | 'aborted' | undefined;
     let terminalError: string | undefined;
@@ -754,16 +776,10 @@ export class OarCoordinatorSupervisor {
               sawToolCall = false;
             }
             assistantText += event.text;
-            if (assistantText.trim() !== '') {
-              fallbackAssistantText = assistantText;
-            }
             if (!input.suppressTextStream) {
               this.deps.convHub?.publishTextDelta(managed.threadId, event.text);
             }
           } else if (event.kind === 'tool_call_started' || event.kind === 'tool_call_ended') {
-            if (assistantText.trim() !== '') {
-              fallbackAssistantText = assistantText;
-            }
             sawToolCall = true;
           } else if (event.kind === 'reasoning') {
             if (!input.suppressTextStream && event.content.kind === 'text') {
@@ -836,29 +852,17 @@ export class OarCoordinatorSupervisor {
     }
 
     try {
-      let nextPrompt = promptText;
       const isHandoff = managed.pendingHandoff;
-      if (managed.pendingHandoff) {
-        managed.pendingHandoff = false;
-        this.reanchorTracker.reset(managed.threadId);
-        const handoff = buildHandoffSummaryForThread(this.deps.db, managed.threadId);
-        if (handoff) nextPrompt = `${handoff}\n\n[Current message]\n${promptText}`;
-      }
-      const turnBefore = this.reanchorTracker.peekTurn(managed.threadId);
-      const turnContextPrefix = this.reanchorTracker.next(managed.threadId, managed.live.runEpoch);
-      const promptParts: string[] = [];
-      // Turn 1 of a fresh non-handoff session already has appendSystemPrompt injected at session open.
-      if (turnContextPrefix && (turnBefore > 0 || isHandoff)) {
-        promptParts.push(turnContextPrefix);
-      }
-      const memoryTail = this.memoryTailForTurn(managed);
-      if (memoryTail !== null) promptParts.push(memoryTail.text);
-      promptParts.push(nextPrompt);
-      nextPrompt = promptParts.join('\n\n');
+      managed.pendingHandoff = false;
+      const initial = this.composeTurnPrompt(managed, promptText, {
+        isHandoff,
+        includeMemoryTail: true,
+      });
+      let nextPrompt = initial.text;
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const outcome = await managed.live.prompt(nextPrompt);
-        if (attempt === 0 && memoryTail !== null && outcome.kind !== 'rejected') {
-          markSessionMemoryDelivered(managed.threadId, memoryTail.current, this.deps.db);
+        if (attempt === 0 && initial.memoryCurrent !== null && outcome.kind !== 'rejected') {
+          markSessionMemoryDelivered(managed.threadId, initial.memoryCurrent, this.deps.db);
         }
         if (outcome.kind === 'rejected') {
           terminalStatus = 'failed';
@@ -905,7 +909,12 @@ export class OarCoordinatorSupervisor {
               ...(terminalError !== undefined ? { comment: terminalError } : {}),
             });
           }
-          await managed.live.dispose().catch(() => {});
+          await managed.live.dispose().catch((error: unknown) => {
+            this.deps.logger?.warn?.(
+              { event: 'oar_coordinator_dispose_failed', threadId: managed.threadId, error },
+              'Failed to dispose coordinator session before thinking-mismatch handoff',
+            );
+          });
           clearSessionMemoryPrefix(managed.threadId, this.deps.db);
           this.freezeMemoryPrefix(managed.threadId, managed.teamId, managed.projectId);
           const appendSystemPrompt = await this.loadAppendSystemPrompt({
@@ -936,34 +945,28 @@ export class OarCoordinatorSupervisor {
             },
           });
           assistantText = '';
-          fallbackAssistantText = '';
           sawToolCall = false;
           terminalStatus = undefined;
           terminalError = undefined;
           done = new Promise<void>((resolve) => {
             resolveDone = resolve;
           });
-          const handoff = buildHandoffSummaryForThread(this.deps.db, managed.threadId);
-          this.reanchorTracker.reset(managed.threadId);
-          const retryPrefix = this.reanchorTracker.next(managed.threadId, managed.live.runEpoch);
-          const baseRetryPrompt = handoff
-            ? `${handoff}\n\n[Current message]\n${promptText}`
-            : promptText;
-          nextPrompt = retryPrefix ? `${retryPrefix}\n\n${baseRetryPrompt}` : baseRetryPrompt;
+          nextPrompt = this.composeTurnPrompt(managed, promptText, {
+            isHandoff: true,
+            includeMemoryTail: false,
+          }).text;
           continue;
         }
         break;
       }
 
       const finalStatus = terminalStatus ?? 'completed';
-      const finalAssistantText =
-        assistantText.trim() !== '' ? assistantText : fallbackAssistantText;
       return {
         sessionId: managed.sessionId,
         runtimeSessionId: managed.live.runtimeSessionId,
         runEpoch: managed.live.runEpoch,
         status: finalStatus,
-        assistantText: finalAssistantText,
+        assistantText,
         ...(terminalError !== undefined ? { error: terminalError } : {}),
       };
     } catch (error) {
@@ -1300,7 +1303,6 @@ export async function runNoToolsOarTurn(
   };
   const oarSession = await client.openSession(installation, sessionOptions);
   let assistantText = '';
-  let fallbackAssistantText = '';
   let sawToolCall = false;
   let status: 'completed' | 'failed' | 'aborted' = 'completed';
   let error: string | undefined;
@@ -1324,13 +1326,7 @@ export async function runNoToolsOarTurn(
               sawToolCall = false;
             }
             assistantText += event.text;
-            if (assistantText.trim() !== '') {
-              fallbackAssistantText = assistantText;
-            }
           } else if (event.kind === 'tool_call_started' || event.kind === 'tool_call_ended') {
-            if (assistantText.trim() !== '') {
-              fallbackAssistantText = assistantText;
-            }
             sawToolCall = true;
           } else if (event.kind === 'turn_ended') {
             if (event.outcome.kind === 'completed') {
@@ -1383,7 +1379,7 @@ export async function runNoToolsOarTurn(
     }
     await done;
     return {
-      assistantText: assistantText.trim() !== '' ? assistantText : fallbackAssistantText,
+      assistantText,
       runtimeSessionId: oarSession.id,
       status,
       ...(error !== undefined ? { error } : {}),

@@ -135,6 +135,16 @@ describe('task-scoped caffeinate', () => {
     prevention.stop();
   });
 
+  test('non-ENOENT mode file read errors are logged once per failure streak instead of swallowed', () => {
+    const modeDir = tempDir();
+    const { prevention, events } = harness({ modeFile: modeDir });
+    prevention.claim();
+    prevention.sync();
+    const modeLogs = events.filter((e) => e.startsWith('log:') && /EISDIR|mode/i.test(e));
+    expect(modeLogs).toHaveLength(1);
+    prevention.stop();
+  });
+
   test('lid mode uses the AC-only system-sleep assertion flags', () => {
     const modeFile = join(tempDir(), 'keep-awake');
     writeFileSync(modeFile, 'lid-closed\n');

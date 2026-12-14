@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import {
-  createAgentBrowserProvisioner,
-  defaultSystemChromeCandidates,
-} from '../src/backend/agent-browser-provisioner.js';
+import { createAgentBrowserProvisioner } from '../src/backend/agent-browser-provisioner.js';
 import type { ManagedRuntime } from '../src/backend/managed-runtime.js';
 import { createMachineToolService } from '../src/machine-tools/service.js';
 
@@ -56,18 +53,12 @@ function makeStubRuntime(opts: {
   };
 }
 
-describe('s111 agent-browser-provisioner lifecycle & macOS Chrome fallback', () => {
+describe('s111 agent-browser-provisioner lifecycle', () => {
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  test('discovers macOS Google Chrome.app candidates via defaultSystemChromeCandidates and pathExists', () => {
-    const candidates = defaultSystemChromeCandidates('darwin', '/Users/alice');
-    expect(candidates).toEqual([
-      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-      '/Users/alice/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    ]);
-
+  test('fails closed with unavailableReason when managed chrome is missing even if system Chrome exists', () => {
     const macChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
     const browserBin = '/Users/alice/.cairn/tools/agent-browser/current/agent-browser';
     const existing = new Set([browserBin, macChrome]);
@@ -77,21 +68,15 @@ describe('s111 agent-browser-provisioner lifecycle & macOS Chrome fallback', () 
       cairnHome: '/Users/alice/.cairn',
       platform: 'darwin',
       arch: 'arm64',
-      homeDir: '/Users/alice',
       autoInstall: false,
       pathExists: (p) => existing.has(p),
       browserManaged: makeStubRuntime({ binPath: browserBin }),
       chromeManaged: makeStubRuntime({ binPath: null }),
     });
 
-    expect(provisioner.resolve()).toEqual({
-      install: {
-        binary: browserBin,
-        chrome: macChrome,
-        profilesRoot: '/Users/alice/.cairn/browser-profiles',
-      },
-      unavailableReason: null,
-    });
+    const res = provisioner.resolve();
+    expect(res.install).toBeNull();
+    expect(res.unavailableReason).toContain('network down');
   });
 
   test('stop() and MachineToolService.close() cancel armed retry timers and prevent post-stop retries', async () => {
@@ -140,7 +125,6 @@ describe('s111 agent-browser-provisioner lifecycle & macOS Chrome fallback', () 
       autoInstall: true,
       retryInitialMs: 50,
       retryMaxMs: 500,
-      systemChromePath: null,
       browserManaged,
       chromeManaged,
     });
@@ -155,13 +139,11 @@ describe('s111 agent-browser-provisioner lifecycle & macOS Chrome fallback', () 
     vi.useFakeTimers();
     const prng = mulberry32(0x51112026);
     for (let t = 0; t < 50; t += 1) {
-      const hasSystemChrome = prng() < 0.5;
       let browserOk = false;
       let chromeOk = false;
       let stopped = false;
       const browserBin = '/tmp/tla-ab';
       const chromeBin = '/tmp/tla-chrome';
-      const sysChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
       const provisioner = createAgentBrowserProvisioner({
         profilesRoot: '/tmp/tla-profiles',
@@ -171,10 +153,7 @@ describe('s111 agent-browser-provisioner lifecycle & macOS Chrome fallback', () 
         autoInstall: true,
         retryInitialMs: 25,
         retryMaxMs: 200,
-        pathExists: (p) =>
-          (p === browserBin && browserOk) ||
-          (p === chromeBin && chromeOk) ||
-          (p === sysChrome && hasSystemChrome),
+        pathExists: (p) => (p === browserBin && browserOk) || (p === chromeBin && chromeOk),
         browserManaged: makeStubRuntime({
           binPath: null,
           updateImpl: async () => {
@@ -214,7 +193,7 @@ describe('s111 agent-browser-provisioner lifecycle & macOS Chrome fallback', () 
           expect(vi.getTimerCount()).toBe(0);
         }
         if (res.install !== null) {
-          expect(browserOk && (chromeOk || hasSystemChrome)).toBe(true);
+          expect(browserOk && chromeOk).toBe(true);
         }
       }
       provisioner.stop();

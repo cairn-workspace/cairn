@@ -53,7 +53,6 @@ describe('agent-browser-provisioner standalone lifecycle', () => {
       autoInstall: false,
       browserManaged: stubRuntime(browserBin),
       chromeManaged: stubRuntime(chromeBin),
-      systemChromePath: null,
     });
 
     expect(provisioner.resolve()).toEqual({
@@ -61,5 +60,59 @@ describe('agent-browser-provisioner standalone lifecycle', () => {
       unavailableReason: null,
     });
     expect(shouldAutoInstallAgentBrowser({ hasCustomResolver: true })).toBe(false);
+  });
+
+  test('surfaces unavailableReason when managed chrome is missing instead of masking via system chrome', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cairn-browser-prov-missing-'));
+    dirs.push(root);
+    const browserBin = join(root, 'agent-browser');
+    writeFileSync(browserBin, '#!/bin/sh\n');
+    const profilesRoot = join(root, 'profiles');
+    mkdirSync(profilesRoot, { recursive: true });
+
+    const browserInstall = {
+      version: '1.0.0',
+      command: browserBin,
+      args: [],
+      binPath: browserBin,
+      versionDir: root,
+      source: 'managed' as const,
+    };
+    const browserManaged: ManagedRuntime = {
+      current: () => browserInstall,
+      acquire: () => ({ ...browserInstall, release: () => {} }),
+      ensure: async () => browserInstall,
+      update: async () => browserInstall,
+      checkForUpdate: async () => ({ phase: 'idle', version: '1.0.0' }),
+      autoUpdate: async () => ({ phase: 'idle', version: '1.0.0' }),
+      status: () => ({ phase: 'idle', version: '1.0.0' }),
+      lastError: () => null,
+    };
+    const chromeManaged: ManagedRuntime = {
+      current: () => null,
+      acquire: () => {
+        throw new Error('chrome download failed');
+      },
+      ensure: async () => {
+        throw new Error('chrome download failed');
+      },
+      update: async () => null,
+      checkForUpdate: async () => ({ phase: 'idle', version: null }),
+      autoUpdate: async () => ({ phase: 'idle', version: null }),
+      status: () => ({ phase: 'idle', version: null }),
+      lastError: () => 'chrome download failed',
+    };
+
+    const provisioner = createAgentBrowserProvisioner({
+      profilesRoot,
+      cairnHome: root,
+      autoInstall: false,
+      browserManaged,
+      chromeManaged,
+    });
+
+    const resolution = provisioner.resolve();
+    expect(resolution.install).toBeNull();
+    expect(resolution.unavailableReason).toContain('chrome download failed');
   });
 });

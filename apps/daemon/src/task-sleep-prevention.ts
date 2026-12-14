@@ -26,23 +26,6 @@ export interface TaskSleepPrevention {
   isHolding(): boolean;
 }
 
-function modeState(path: string | undefined, fallback: ModeState): ModeState {
-  if (path === undefined) return { mode: 'system', signature: 'standalone' };
-  try {
-    const raw = readFileSync(path, 'utf8').trim();
-    const stat = statSync(path);
-    return {
-      mode: keepAwakeModeFromPersisted(raw),
-      signature: `${stat.mtimeMs}:${stat.size}:${raw}`,
-    };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return { mode: 'system', signature: 'missing' };
-    }
-    return fallback;
-  }
-}
-
 function caffeinateArgs(mode: KeepAwakeMode, pid: number): string[] {
   const leading =
     mode === 'screen-on' ? ['-d', '-i'] : mode === 'lid-closed' ? ['-s', '-i'] : ['-i'];
@@ -59,8 +42,36 @@ export function createTaskSleepPrevention(opts: {
   log?: (line: string) => void;
 }): TaskSleepPrevention {
   const log = opts.log ?? (() => {});
-  let fallback: ModeState = { mode: 'system', signature: 'empty' };
+  let lastMode: ModeState = { mode: 'system', signature: 'empty' };
+  let modeReadFailed = false;
   let current: { child: CaffeinateChild; signature: string } | null = null;
+
+  const readModeState = (): ModeState => {
+    if (opts.modeFile === undefined) return { mode: 'system', signature: 'standalone' };
+    try {
+      const raw = readFileSync(opts.modeFile, 'utf8').trim();
+      const stat = statSync(opts.modeFile);
+      modeReadFailed = false;
+      return {
+        mode: keepAwakeModeFromPersisted(raw),
+        signature: `${stat.mtimeMs}:${stat.size}:${raw}`,
+      };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        modeReadFailed = false;
+        return { mode: 'system', signature: 'missing' };
+      }
+      if (!modeReadFailed) {
+        log(
+          `keep-awake mode file could not be read: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+      modeReadFailed = true;
+      return lastMode;
+    }
+  };
 
   const clear = (child: CaffeinateChild): void => {
     if (current?.child === child) current = null;
@@ -118,10 +129,10 @@ export function createTaskSleepPrevention(opts: {
       release();
       return;
     }
-    fallback = modeState(opts.modeFile, fallback);
-    if (current?.signature === fallback.signature) return;
+    lastMode = readModeState();
+    if (current?.signature === lastMode.signature) return;
     release();
-    spawnFor(fallback);
+    spawnFor(lastMode);
   };
 
   return {

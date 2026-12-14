@@ -93,7 +93,6 @@ export interface MachineToolServiceOptions {
   readonly retryMaxMs?: number;
   readonly platform?: string;
   readonly arch?: string;
-  readonly systemChromePath?: string | null;
   readonly browserBaseUrl?: string;
   readonly chromeBaseUrl?: string;
   readonly browserTargets?: Readonly<Record<string, AgentBrowserTarget>>;

@@ -548,4 +548,30 @@ describe('OAR presence capabilities collector', () => {
       'low',
     ]);
   });
+
+  test('surfaces probeRuntimes and runtime probe errors via log instead of swallowing silently', async () => {
+    const logs: string[] = [];
+    const collector = createOarPresenceCapabilitiesCollector({
+      probeTimeoutMs: 200,
+      log: (line) => logs.push(line),
+      antigravity: makeRuntime({
+        installation: async () => {
+          throw new Error('agy probe EACCES');
+        },
+      }),
+      codex: makeRuntime({
+        installation: async () => ({ kind: 'not_found' }),
+      }),
+      devin: makeRuntime({
+        installation: async () => ({ kind: 'not_found' }),
+      }),
+      probeRuntimes: async () => {
+        throw new Error('runtimes boom: EACCES');
+      },
+    });
+
+    await collector();
+    expect(logs.some((line) => line.includes('runtimes boom: EACCES'))).toBe(true);
+    expect(logs.some((line) => line.includes('agy probe EACCES'))).toBe(true);
+  });
 });
