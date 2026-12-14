@@ -9,11 +9,52 @@ export interface OpenedComputerScreen {
   generation: number;
 }
 
+const PREWARM_TTL_MS = 25_000;
+const prewarmedScreens = new Map<
+  string,
+  { expiresAt: number; promise: Promise<OpenedComputerScreen> }
+>();
+const recentScreenOpens = new Map<string, number>();
+
+function screenCacheKey(teamId: string, computerId: string): string {
+  return `${teamId}:${computerId}`;
+}
+
+export function prewarmComputerScreen(teamId: string, computerId: string): void {
+  const key = screenCacheKey(teamId, computerId);
+  const now = Date.now();
+  const existing = prewarmedScreens.get(key);
+  if (existing !== undefined && existing.expiresAt > now) return;
+  const recent = recentScreenOpens.get(key);
+  if (recent !== undefined && now - recent < PREWARM_TTL_MS) return;
+  const promise = api.post<OpenedComputerScreen>(
+    `/api/teams/${teamId}/computers/${computerId}/screen`,
+    { kind: 'view' },
+  );
+  promise.catch(() => {
+    if (prewarmedScreens.get(key)?.promise === promise) {
+      prewarmedScreens.delete(key);
+    }
+  });
+  prewarmedScreens.set(key, { expiresAt: now + PREWARM_TTL_MS, promise });
+}
+
 export function openComputerScreen(
   teamId: string,
   computerId: string,
   body: { kind: ComputerScreenKind; leaseId?: string },
 ): Promise<OpenedComputerScreen> {
+  const key = screenCacheKey(teamId, computerId);
+  recentScreenOpens.set(key, Date.now());
+  if (body.kind === 'view' && body.leaseId === undefined) {
+    const cached = prewarmedScreens.get(key);
+    if (cached !== undefined) {
+      prewarmedScreens.delete(key);
+      if (cached.expiresAt > Date.now()) {
+        return cached.promise;
+      }
+    }
+  }
   return api.post<OpenedComputerScreen>(
     `/api/teams/${teamId}/computers/${computerId}/screen`,
     body,

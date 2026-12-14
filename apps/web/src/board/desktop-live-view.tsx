@@ -54,43 +54,56 @@ function frameOf(canvas: HTMLCanvasElement | null): string | null {
 }
 
 /**
- * A runner's own desktop, live in the 电脑 tab: the computer-screen channel the browser view opens, carrying the
- * runner's RFB stream (x11vnc on Linux, cua-driver captures on a Mac), drawn by noVNC. Watching is view-only; a held
- * control lease reopens the channel for control. A stream that drops keeps its last frame, dimmed, and reconnects by
- * itself; 重新连接 tries at once.
+ * A runner's own desktop, live in the 电脑 tab: one persistent RFB stream (x11vnc on Linux, macOS Screen Sharing on
+ * Mac), drawn by noVNC. Watching keeps `viewOnly = true`; 接管 flips `viewOnly = false` in place without reconnecting.
+ * A stream that drops keeps its last frame, dimmed, and reconnects by itself; 重新连接 tries at once.
  */
 export function DesktopLiveView({
   teamId,
   computer,
   leaseId,
+  held,
   name,
   onStatus,
 }: {
   teamId: string;
   computer: ComputerRecord;
   leaseId: string | null;
+  held?: boolean;
   name: string;
   onStatus: (status: DesktopLiveStatus) => void;
 }) {
   const { t } = useI18n();
   const host = useRef<HTMLDivElement>(null);
+  const rfbRef = useRef<Rfb | null>(null);
   const [status, setStatus] = useState<DesktopLiveStatus>('connecting');
   const [everLive, setEverLive] = useState(false);
   const [lastFrame, setLastFrame] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const failures = useRef(0);
-  // A retry the view schedules itself keeps 已断开 on screen; one the user asks for, or a new lease, says 正在连接.
   const quietRetry = useRef(false);
   const reportStatus = useRef(onStatus);
   reportStatus.current = onStatus;
-  const interactive = leaseId !== null;
+  const interactive = held ?? leaseId !== null;
+  const interactiveRef = useRef(interactive);
+  interactiveRef.current = interactive;
 
   useEffect(() => {
     reportStatus.current(status);
   }, [status]);
 
-  // A view that comes back starts from 正在连接, not from where the last one left off.
   useEffect(() => () => reportStatus.current('connecting'), []);
+
+  useEffect(() => {
+    const rfb = rfbRef.current;
+    if (rfb === null) return;
+    rfb.viewOnly = !interactive;
+    rfb.focusOnClick = interactive;
+    rfb.showDotCursor = interactive;
+    if (interactive && status === 'live') {
+      rfb.focus({ preventScroll: true });
+    }
+  }, [interactive, status]);
 
   useEffect(() => {
     const target = host.current;
@@ -124,11 +137,7 @@ export function DesktopLiveView({
     };
     const connect = async () => {
       try {
-        const opened = await openComputerScreen(
-          teamId,
-          computer.id,
-          leaseId !== null ? { kind: 'control', leaseId } : { kind: 'view' },
-        );
+        const opened = await openComputerScreen(teamId, computer.id, { kind: 'view' });
         if (cancelled) return;
         const { default: RFB } = await import('@novnc/novnc');
         if (cancelled) return;
@@ -136,9 +145,10 @@ export function DesktopLiveView({
           wsProtocols: opened.wsProtocols,
         });
         rfb = next;
-        next.viewOnly = leaseId === null;
-        next.focusOnClick = leaseId !== null;
-        next.showDotCursor = leaseId !== null;
+        rfbRef.current = next;
+        next.viewOnly = !interactiveRef.current;
+        next.focusOnClick = interactiveRef.current;
+        next.showDotCursor = interactiveRef.current;
         next.clipViewport = false;
         next.resizeSession = false;
         next.scaleViewport = true;
@@ -148,7 +158,7 @@ export function DesktopLiveView({
           clearFrameTimer();
           setEverLive(true);
           setStatus('live');
-          if (leaseId !== null) next.focus({ preventScroll: true });
+          if (interactiveRef.current) next.focus({ preventScroll: true });
         };
         next.addEventListener('connect', () => {
           if (cancelled) return;
@@ -175,6 +185,7 @@ export function DesktopLiveView({
           clearFrameTimer();
           keepFrame();
           rfb = null;
+          rfbRef.current = null;
           lose();
         });
       } catch {
@@ -187,9 +198,10 @@ export function DesktopLiveView({
       clearFrameTimer();
       window.clearTimeout(retry);
       keepFrame();
+      rfbRef.current = null;
       rfb?.disconnect();
     };
-  }, [teamId, computer.id, leaseId, attempt]);
+  }, [teamId, computer.id, attempt]);
 
   const reconnect = () => {
     failures.current = 0;
