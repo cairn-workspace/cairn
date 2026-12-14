@@ -353,7 +353,11 @@ export async function runCairnBridge(opts: {
         await page.goto(uiUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 });
         const input = page.getByTestId('chief-composer-input');
         await input.waitFor({ state: 'visible', timeout: 25_000 });
-        const bodyText = await page.evaluate(() => document.body.innerText || '');
+        const bodyText =
+          (await page
+            .locator('body')
+            .innerText()
+            .catch(() => '')) || '';
         if (/Sign in to Cairn|Connect a model source/i.test(bodyText)) {
           throw new Error(
             `Cairn UI not authenticated or missing model source: ${bodyText.slice(0, 200)}`,
@@ -461,18 +465,26 @@ export async function runCairnBridge(opts: {
       .orderBy(asc(chiefMessage.createdAt))
       .all();
 
+    const toEpochMs = (value: unknown, fallback: number): number => {
+      if (value instanceof Date) return value.getTime();
+      if (typeof value === 'number' && Number.isFinite(value)) return value;
+      if (typeof value === 'string') {
+        const parsed = Date.parse(value);
+        if (Number.isFinite(parsed)) return parsed;
+      }
+      return fallback;
+    };
     const store = oarStreamStoreOf(stack.s.ctx);
     const workerTraces = workers.map((w) => {
       const records = store.readAll(w.id);
       const receipt = latestGitReceipt(records);
       const toolCalls = extractOarToolCalls(records);
-      const wStart =
-        w.createdAt instanceof Date ? w.createdAt.getTime() : Number(w.createdAt || startedAt);
-      const wEnd = w.updatedAt instanceof Date ? w.updatedAt.getTime() : Date.now();
+      const wStart = toEpochMs(w.createdAt, startedAt);
+      const wEnd = toEpochMs(w.updatedAt, Date.now());
       return {
         session_id: w.id,
         status: w.status,
-        title: w.title ?? '',
+        title: '',
         wall_clock_sec: Number((Math.max(0, wEnd - wStart) / 1000).toFixed(2)),
         tool_call_count: toolCalls.length,
         tool_calls: toolCalls,
@@ -482,9 +494,8 @@ export async function runCairnBridge(opts: {
     const helperTraces = helpers.map((h) => {
       const records = store.readAll(h.id);
       const toolCalls = extractOarToolCalls(records);
-      const hStart =
-        h.createdAt instanceof Date ? h.createdAt.getTime() : Number(h.createdAt || startedAt);
-      const hEnd = h.updatedAt instanceof Date ? h.updatedAt.getTime() : Date.now();
+      const hStart = toEpochMs(h.createdAt, startedAt);
+      const hEnd = toEpochMs(h.updatedAt, Date.now());
       return {
         session_id: h.id,
         parent_session_id: h.parentSessionId ?? null,
