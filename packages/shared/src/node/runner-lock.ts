@@ -1,7 +1,15 @@
-import { closeSync, openSync, readFileSync, rmSync, writeSync } from 'node:fs';
+/// <reference path="./proper-lockfile.d.ts" />
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import lockfile from 'proper-lockfile';
 
 const LOCK_FILE = 'runner.lock';
+const LOCK_STALE_MS = 10_000;
+const LOCK_OPTIONS = {
+  realpath: false,
+  stale: LOCK_STALE_MS,
+  onCompromised: () => {},
+};
 
 function lockPath(home: string): string {
   return join(home, LOCK_FILE);
@@ -16,13 +24,29 @@ function isAlive(pid: number): boolean {
   }
 }
 
-function isAlreadyExists(error: unknown): boolean {
+function isLockError(error: unknown, code: string): boolean {
   return (
     typeof error === 'object' &&
     error !== null &&
     'code' in error &&
-    (error as { code?: unknown }).code === 'EEXIST'
+    (error as { code?: unknown }).code === code
   );
+}
+
+function writeRunnerLockAtomic(home: string): void {
+  const target = lockPath(home);
+  const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ pid: process.pid, startedAt: Date.now() }), { mode: 0o600 });
+  renameSync(tmp, target);
+}
+
+function waitForHolderPid(home: string): number {
+  const deadline = Date.now() + 50;
+  let pid = readRunnerLockPid(home);
+  while (pid === null && Date.now() < deadline) {
+    pid = readRunnerLockPid(home);
+  }
+  return pid ?? 0;
 }
 
 export function readRunnerLockPid(home: string): number | null {
@@ -46,34 +70,46 @@ export function runnerLockHeldByOther(home: string): number | null {
 export type RunnerLockResult = { acquired: true } | { acquired: false; pid: number };
 
 export function acquireRunnerLock(home: string): RunnerLockResult {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      const fd = openSync(lockPath(home), 'wx', 0o600);
-      try {
-        writeSync(fd, JSON.stringify({ pid: process.pid, startedAt: Date.now() }));
-      } finally {
-        closeSync(fd);
-      }
-      return { acquired: true };
-    } catch (error) {
-      if (!isAlreadyExists(error)) return { acquired: true };
-      const serving = runnerLockHeldByOther(home);
-      if (serving !== null) return { acquired: false, pid: serving };
-      try {
-        rmSync(lockPath(home));
-      } catch {
-        return { acquired: false, pid: readRunnerLockPid(home) ?? 0 };
-      }
+  const target = lockPath(home);
+  try {
+    lockfile.lockSync(target, LOCK_OPTIONS);
+  } catch (error) {
+    if (isLockError(error, 'ELOCKED')) {
+      return { acquired: false, pid: waitForHolderPid(home) };
     }
+    throw error;
   }
-  return { acquired: false, pid: readRunnerLockPid(home) ?? 0 };
+  const serving = runnerLockHeldByOther(home);
+  if (serving !== null) {
+    try {
+      lockfile.unlockSync(target, { realpath: false });
+    } catch {}
+    return { acquired: false, pid: serving };
+  }
+  try {
+    writeRunnerLockAtomic(home);
+  } catch (error) {
+    try {
+      lockfile.unlockSync(target, { realpath: false });
+    } catch {}
+    throw error;
+  }
+  return { acquired: true };
 }
 
 export function releaseRunnerLock(home: string): void {
   if (readRunnerLockPid(home) !== process.pid) return;
+  const target = lockPath(home);
   try {
-    rmSync(lockPath(home));
+    rmSync(target, { force: true });
   } catch {}
+  try {
+    lockfile.unlockSync(target, { realpath: false });
+  } catch (error) {
+    if (!isLockError(error, 'ENOTACQUIRED') && !isLockError(error, 'ENOENT')) {
+      throw error;
+    }
+  }
 }
 
 export function runnerAlreadyServingMessage(pid: number): string {

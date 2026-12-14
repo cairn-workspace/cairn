@@ -21,6 +21,7 @@ import { availableParallelism, cpus, freemem, tmpdir, totalmem } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import lockfile from 'proper-lockfile';
 import { ownerChain, runOwned } from './owned-process.mjs';
 
 const CORES_PER_BUDGET_UNIT = 2;
@@ -63,15 +64,7 @@ const BUSY_PROBE_CODES = new Set(['EAGAIN', 'EWOULDBLOCK']);
 const PROBE_PATH_LIMIT = 100;
 const DEFAULT_E2E_PORT = 8398;
 const PORT_STRIDE = 10;
-const LOCK_SCRIPT = `
-import errno, fcntl, sys
-try:
-    fcntl.flock(3, fcntl.LOCK_EX | fcntl.LOCK_NB)
-except OSError as error:
-    if error.errno not in (errno.EAGAIN, errno.EWOULDBLOCK):
-        raise
-    sys.exit(75)
-`;
+const GUARD_LOCK_STALE_MS = 2_000;
 const PID_NAMESPACE = process.platform === 'linux' ? readlinkSync('/proc/self/ns/pid') : 'host';
 
 export function taskWeight(labelOrWeight = DEFAULT_TASK_WEIGHT) {
@@ -572,6 +565,7 @@ export async function acquireSlot({
   wait = true,
   log = console.error,
   pool = {},
+  count: explicitCount,
   cpuProbe = cpuUtilizationPercent,
   memProbe,
   totalMemoryBytes = totalmem(),
@@ -580,7 +574,12 @@ export async function acquireSlot({
   label,
   canSpill,
 } = {}) {
-  const { countEnv, defaultCount = defaultSlotCount(), dirName = '', reserveBytes = 0 } = pool;
+  const {
+    countEnv,
+    defaultCount = explicitCount ?? defaultSlotCount(),
+    dirName = '',
+    reserveBytes = 0,
+  } = pool;
   const effectiveLabel = label ?? pool.label ?? 'heavy-slots';
   const dir = join(slotLockDir(env), dirName);
   const bypass = bypassName(env);
@@ -770,19 +769,26 @@ export async function acquireSlot({
     requiredMemory: checkMemory ? minFreeMemory : 0,
     startedAt: Date.now(),
   };
-  const tryFlock = (descriptor) => {
-    const lock = spawnSync('python3', ['-I', '-c', LOCK_SCRIPT], {
-      env: { ...process.env, ...env },
-      encoding: 'utf8',
-      stdio: ['ignore', 'ignore', 'pipe', descriptor],
-    });
-    if (lock.error) throw lock.error;
-    if (lock.status === 75) return false;
-    if (lock.status !== 0)
-      throw new Error(
-        `heavy-slots: kernel lock failed (${lock.signal ?? lock.status}): ${lock.stderr?.trim() ?? ''}`,
-      );
-    return true;
+  const lockGuard = async (guardPath, retries = 0) => {
+    closeSync(openSync(guardPath, 'a'));
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        await lockfile.lock(guardPath, {
+          retries: 0,
+          stale: GUARD_LOCK_STALE_MS,
+          onCompromised: () => {},
+        });
+        return () => {
+          try {
+            lockfile.unlockSync(guardPath);
+          } catch {}
+        };
+      } catch (error) {
+        if (error.code !== 'ELOCKED') throw error;
+        if (attempt < retries) await sleep(BUDGET_LOCK_RETRY_MS);
+      }
+    }
+    return null;
   };
   const currentUsedWeight = async () => {
     let used = 0;
@@ -794,27 +800,8 @@ export async function acquireSlot({
     }
     return used;
   };
-  const acquireBudgetGuard = async () => {
-    const guardPath = join(dir, 'budget.lock.guard');
-    for (let attempt = 0; attempt < BUDGET_LOCK_ATTEMPTS; attempt++) {
-      const budgetFd = openSync(guardPath, 'a');
-      let locked = false;
-      try {
-        locked = tryFlock(budgetFd);
-      } catch (error) {
-        closeSync(budgetFd);
-        throw error;
-      }
-      if (locked) {
-        return () => {
-          closeSync(budgetFd);
-        };
-      }
-      closeSync(budgetFd);
-      await sleep(BUDGET_LOCK_RETRY_MS);
-    }
-    return null;
-  };
+  const acquireBudgetGuard = () =>
+    lockGuard(join(dir, 'budget.lock.guard'), BUDGET_LOCK_ATTEMPTS - 1);
   let claimed = false;
   const claim = async (startSlot = 1) => {
     if ((await currentUsedWeight()) + effectiveWeight > count) return null;
@@ -822,10 +809,10 @@ export async function acquireSlot({
       const slot = ((startSlot - 1 + offset) % count) + 1;
       const path = slotPath(slot);
       if ((await holderState(path)).state === 'held') continue;
-      const descriptor = openSync(`${path}.guard`, 'a');
+      const releaseSlotGuard = await lockGuard(`${path}.guard`);
+      if (releaseSlotGuard === null) continue;
       let retained = false;
       try {
-        if (!tryFlock(descriptor)) continue;
         const releaseBudgetGuard = await acquireBudgetGuard();
         if (releaseBudgetGuard === null) return null;
         try {
@@ -847,7 +834,7 @@ export async function acquireSlot({
               if (error.code !== 'ENOENT') throw error;
             }
           } finally {
-            closeSync(descriptor);
+            releaseSlotGuard();
             closeProbe();
           }
         };
@@ -857,7 +844,7 @@ export async function acquireSlot({
         log(`[${effectiveLabel}] acquired slot ${slot}/${count} (weight ${effectiveWeight})`);
         return { slot, owner: process.pid, weight: effectiveWeight, release };
       } finally {
-        if (!retained) closeSync(descriptor);
+        if (!retained) releaseSlotGuard();
       }
     }
     return null;

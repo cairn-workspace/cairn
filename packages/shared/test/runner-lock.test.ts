@@ -1,5 +1,7 @@
+import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import {
@@ -51,5 +53,43 @@ describe('the per-home runner lock', () => {
     writeFileSync(join(dir, 'runner.lock'), JSON.stringify({ pid: process.ppid }));
     expect(acquireRunnerLock(dir)).toEqual({ acquired: false, pid: process.ppid });
     expect(readFileSync(join(dir, 'runner.lock'), 'utf8')).toContain(String(process.ppid));
+  });
+
+  test('concurrent multi-process acquireRunnerLock admits exactly one winner', async () => {
+    const dir = home();
+    const lockUrl = new URL('../src/node/runner-lock.ts', import.meta.url).href;
+    const tsxBin = fileURLToPath(new URL('../../../node_modules/.bin/tsx', import.meta.url));
+    const script = `
+      import { acquireRunnerLock, releaseRunnerLock } from ${JSON.stringify(lockUrl)};
+      (async () => {
+        const res = acquireRunnerLock(${JSON.stringify(dir)});
+        console.log(JSON.stringify({ pid: process.pid, res }));
+        if (res.acquired) {
+          await new Promise((r) => setTimeout(r, 400));
+          releaseRunnerLock(${JSON.stringify(dir)});
+        }
+      })();
+    `;
+    const runChild = () =>
+      new Promise<{ pid: number; res: { acquired: boolean; pid?: number } }>((ok, fail) => {
+        const child = spawn(tsxBin, ['-e', script], { stdio: ['ignore', 'pipe', 'pipe'] });
+        let out = '';
+        let err = '';
+        child.stdout.on('data', (d) => {
+          out += d.toString();
+        });
+        child.stderr.on('data', (d) => {
+          err += d.toString();
+        });
+        child.on('exit', (code) => {
+          if (code !== 0) return fail(new Error(`child exited ${code}: ${err}`));
+          const lines = out.trim().split('\n').filter(Boolean);
+          ok(JSON.parse(lines[lines.length - 1] ?? '{}'));
+        });
+      });
+
+    const results = await Promise.all([runChild(), runChild(), runChild(), runChild()]);
+    expect(results.filter((r) => r.res.acquired)).toHaveLength(1);
+    expect(results.filter((r) => !r.res.acquired)).toHaveLength(3);
   });
 });

@@ -901,6 +901,7 @@ test('test:changed waits for a slot before it starts Vitest', async () => {
     pinSingleSlot(join(repo, 'scripts/heavy-slots.mjs'));
     copyFileSync('scripts/owned-process.mjs', join(repo, 'scripts/owned-process.mjs'));
     copyFileSync('scripts/test-admission.mjs', join(repo, 'scripts/test-admission.mjs'));
+    symlinkSync(resolve('node_modules'), join(repo, 'node_modules'), 'dir');
     const git = (...args) =>
       execFileSync(
         'git',
@@ -947,6 +948,7 @@ test('a run over a few named test files is light and never waits behind heavy wo
     mkdirSync(join(repo, 'scripts'), { recursive: true });
     for (const file of ['test-admission.mjs', 'heavy-slots.mjs', 'owned-process.mjs'])
       copyFileSync(join('scripts', file), join(repo, 'scripts', file));
+    symlinkSync(resolve('node_modules'), join(repo, 'node_modules'), 'dir');
     writeFileSync(
       join(repo, 'vitest.mjs'),
       `import { testRunWorkers } from './scripts/test-admission.mjs';\nconsole.log('workers ' + String(await testRunWorkers()));\n`,
@@ -1330,23 +1332,11 @@ test('a verify stack launch queues for the shared live-stack slot, refuses a por
   }
 });
 
-test('kernel helper failures propagate and release candidate descriptors', () => {
+test('acquireSlot works without python3 in PATH via proper-lockfile', () => {
   const { dir, env, cleanup } = sandbox(1);
   try {
-    const python = spawnSync('python3', ['-I', '-c', 'import sys; print(sys.executable)'], {
-      env,
-      encoding: 'utf8',
-    });
-    assert.equal(python.status, 0, python.stderr);
-    const bin = join(dir, 'bin');
-    const missing = join(dir, 'missing');
-    mkdirSync(bin);
-    mkdirSync(missing);
-    writeFileSync(
-      join(bin, 'python3'),
-      `#!${python.stdout.trim()}\nimport fcntl, sys\nfcntl.flock(3, fcntl.LOCK_EX | fcntl.LOCK_NB)\nsys.exit(7)\n`,
-      { mode: 0o755 },
-    );
+    const emptyBin = join(dir, 'empty-bin');
+    mkdirSync(emptyBin);
     const result = spawnSync(
       process.execPath,
       [
@@ -1355,11 +1345,15 @@ test('kernel helper failures propagate and release candidate descriptors', () =>
         `
 import assert from 'node:assert/strict';
 import { acquireSlot } from ${JSON.stringify(moduleUrl)};
-await assert.rejects(acquireSlot({ wait: false, env: { ...process.env, PATH: ${JSON.stringify(missing)} } }), { code: 'ENOENT' });
-await assert.rejects(acquireSlot({ wait: false, env: { ...process.env, PATH: ${JSON.stringify(bin)} } }), /kernel lock failed \\(7\\)/);
-const lease = await acquireSlot({ wait: false });
-assert.ok(lease);
-lease.release();
+const strippedEnv = { ...process.env, PATH: ${JSON.stringify(emptyBin)} };
+const first = await acquireSlot({ wait: false, count: 1, env: strippedEnv });
+assert.ok(first);
+const blocked = await acquireSlot({ wait: false, count: 1, env: strippedEnv });
+assert.equal(blocked, null);
+first.release();
+const second = await acquireSlot({ wait: false, count: 1, env: strippedEnv });
+assert.ok(second);
+second.release();
 `,
       ],
       { env, encoding: 'utf8' },
