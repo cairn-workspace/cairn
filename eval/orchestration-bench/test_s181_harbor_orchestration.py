@@ -1,0 +1,158 @@
+"""Unit and integration tests for Cairn s181 Harbor orchestration benchmark."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+from harbor.models.agent.context import AgentContext
+
+from harbor_agents import CairnOrchestratedAgent, RunMetrics, SingleAgentHarness
+from harvest_cairn import build_verify_cmd, classify_area, is_test_file
+from runner import (
+    TrialResult,
+    check_regression,
+    compute_equal_cost_comparison,
+    load_manifests,
+    run_benchmark,
+)
+
+
+def test_harbor_agent_names_and_context(tmp_path: Path) -> None:
+    assert SingleAgentHarness.name() == "cairn-bench-single-agent"
+    assert CairnOrchestratedAgent.name() == "cairn-bench-orchestrated"
+
+    agent = SingleAgentHarness(
+        logs_dir=tmp_path / "single",
+        model_name="opencode-go/iceman-contributor-free",
+        harness="opencode",
+        max_budget_usd=0.5,
+    )
+    metrics = RunMetrics(
+        arm="arm_a_single",
+        harness="opencode",
+        model_name="opencode-go/iceman-contributor-free",
+        input_tokens=1200,
+        output_tokens=300,
+        cost_usd=0.12,
+        wall_clock_sec=4.2,
+        human_steps=1,
+        max_budget_usd=0.5,
+    )
+    agent._persist_metrics(metrics)
+    ctx = AgentContext()
+    agent.populate_context_post_run(ctx)
+    assert ctx.n_input_tokens == 1200
+    assert ctx.n_output_tokens == 300
+    assert ctx.cost_usd == 0.12
+    assert ctx.metadata["arm"] == "arm_a_single"
+    assert ctx.metadata["budget_exceeded"] is False
+
+
+def test_parse_opencode_json_usage() -> None:
+    jsonl = "\n".join(
+        [
+            json.dumps({"type": "step_start", "sessionID": "ses_1"}),
+            json.dumps(
+                {
+                    "type": "step_finish",
+                    "part": {
+                        "cost": 0.015,
+                        "tokens": {"input": 1000, "output": 45, "reasoning": 15, "cache": {"read": 200, "write": 50}},
+                    },
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "step_finish",
+                    "part": {
+                        "cost": 0.025,
+                        "tokens": {"input": 500, "output": 20, "reasoning": 0, "cache": {"read": 100, "write": 0}},
+                    },
+                }
+            ),
+        ]
+    )
+    in_tok, out_tok, cache_tok, cost, human_steps = SingleAgentHarness._parse_cli_usage(jsonl)
+    assert in_tok == 1500
+    assert out_tok == 80
+    assert cache_tok == 350
+    assert abs(cost - 0.04) < 1e-6
+    assert human_steps == 1
+
+
+def test_equal_cost_comparison_and_manifests() -> None:
+    a = [
+        TrialResult("t1", "set3_multi_part", "arm_a_single", "m", True, 10.0, 100, 50, 150, 0.2, 1, False, 1.0),
+        TrialResult("t2", "set3_multi_part", "arm_a_single", "m", False, 12.0, 100, 50, 150, 0.2, 1, False, 1.0),
+    ]
+    b = [
+        TrialResult("t1", "set3_multi_part", "arm_b_cairn", "m", True, 8.0, 120, 60, 180, 0.25, 1, False, 1.0),
+        TrialResult("t2", "set3_multi_part", "arm_b_cairn", "m", True, 9.0, 120, 60, 180, 0.50, 1, False, 1.0),
+    ]
+    eq_capped = compute_equal_cost_comparison(a, b, equal_cost_budget_usd=0.30)
+    assert eq_capped["arm_a_equal_cost_pass_rate"] == 0.5
+    assert eq_capped["arm_b_equal_cost_pass_rate"] == 0.5
+    assert eq_capped["equal_cost_delta"] == 0.0
+    assert eq_capped["wall_clock_speedup"] > 1.0
+
+    real_tasks = Path(__file__).resolve().parent / "tasks"
+    sets = load_manifests(real_tasks)
+    assert "set1_terminal_bench" in sets and len(sets["set1_terminal_bench"]) >= 5
+    assert "set2_swe_bench" in sets and len(sets["set2_swe_bench"]) >= 5
+    assert "set3_multi_part" in sets and len(sets["set3_multi_part"]) >= 20
+    assert "set4_single_file" in sets and len(sets["set4_single_file"]) >= 5
+
+
+def test_harvest_helpers() -> None:
+    assert is_test_file("apps/server/test/foo.test.ts") is True
+    assert is_test_file("apps/server/src/foo.ts") is False
+    assert classify_area("packages/shared/src/types.ts") == "packages/shared"
+    assert classify_area("apps/server/src/index.ts") == "apps/server"
+    assert build_verify_cmd(["apps/server/test/a.test.ts"]) == "pnpm vitest run apps/server/test/a.test.ts"
+
+
+def test_runner_dry_run_and_regression(tmp_path: Path) -> None:
+    tasks_dir = tmp_path / "tasks"
+    tasks_dir.mkdir()
+    sample_multi = [
+        {
+            "id": "cairn-multi-001",
+            "set": "set3_multi_part",
+            "fix_commit": "aaaa",
+            "parent_commit": "bbbb",
+            "subject": "test multi",
+            "product_files": ["packages/shared/a.ts", "apps/server/b.ts"],
+            "test_files": ["apps/server/test/b.test.ts"],
+            "areas": ["apps/server", "packages/shared"],
+            "prompt": "do it",
+            "verify_cmd": "pnpm vitest run apps/server/test/b.test.ts",
+        }
+    ]
+    (tasks_dir / "multi_part.json").write_text(json.dumps(sample_multi), encoding="utf-8")
+    (tasks_dir / "single_file.json").write_text(json.dumps([]), encoding="utf-8")
+
+    out_path = tmp_path / "results.json"
+    report = asyncio.run(
+        run_benchmark(
+            repo=tmp_path,
+            tasks_dir=tasks_dir,
+            out_path=out_path,
+            mode="pilot",
+            model="claude-sonnet-5-5",
+            dry_run=True,
+        )
+    )
+    assert report.dry_run is True
+    assert report.sets["set3_multi_part"]["task_count"] == 1
+    assert out_path.exists()
+
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text(
+        json.dumps({"sets": {"set3_multi_part": {"arm_b_cairn": {"success_rate": 0.8}}}}),
+        encoding="utf-8",
+    )
+    reg = check_regression(out_path, baseline, max_drop=0.05, open_issue=False)
+    assert reg["ok"] is False
+    assert reg["regressions"][0]["set"] == "set3_multi_part"

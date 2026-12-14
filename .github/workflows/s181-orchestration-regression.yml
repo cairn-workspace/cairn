@@ -1,0 +1,51 @@
+name: s181 Orchestration Multi-Part Regression
+
+on:
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  multi-part-regression:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || vars.ENABLE_S181_WEEKLY == '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install bench dependencies
+        run: |
+          python3 -m pip install --no-cache-dir -e eval/orchestration-bench
+          pnpm install --frozen-lockfile --ignore-scripts
+      - name: Run s181 multi-part regression against baseline
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SELF_USE_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          python3 eval/orchestration-bench/runner.py \
+            --repo . \
+            --tasks-dir eval/orchestration-bench/tasks \
+            --sets set3_multi_part \
+            --full \
+            --model claude-sonnet-5-5 \
+            --out /tmp/s181-weekly-results.json \
+            --check-regression eval/orchestration-bench/baseline.json \
+            --open-issue || {
+              gh issue create \
+                --repo "${{ github.repository }}" \
+                --label "auto:failure" \
+                --title "s181 multi-part orchestration regression failed" \
+                --body "Weekly s181 orchestration benchmark regression check failed on $(date -u +%Y-%m-%dT%H:%M:%SZ). See workflow run for details."
+              exit 1
+            }

@@ -1,0 +1,911 @@
+[
+  {
+    "id": "cairn-multi-001-80f0c21f",
+    "set": "set3_multi_part",
+    "fix_commit": "80f0c21fbfd3f88c24d087f8dcaafe36071336a0",
+    "parent_commit": "dfca7eeeb288e0799d74cedc22e5e1ea0eec0ef9",
+    "subject": "fix(s172): keep coordinator prompt under 800 chars and resolve node execPath in offline setup hook",
+    "product_files": [
+      "apps/server/src/services/oar-coordinator-supervisor.ts",
+      "eval/self-use/code-task.ts"
+    ],
+    "test_files": [
+      "eval/test/s136-offline-setup.test.ts"
+    ],
+    "areas": [
+      "apps/server",
+      "eval/self-use"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(s172): keep coordinator prompt under 800 chars and resolve node execPath in offline setup hook\n\nContext:\nImplementer: gemini\nPreflight-Reason: s172 measured landing 1: sync 3c3ac7601 with prompt & setup fixes\n\nChanges span multiple areas: apps/server, eval/self-use.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run eval/test/s136-offline-setup.test.ts",
+    "verify_cmd": "pnpm vitest run eval/test/s136-offline-setup.test.ts"
+  },
+  {
+    "id": "cairn-multi-002-e4ac375b",
+    "set": "set3_multi_part",
+    "fix_commit": "e4ac375bcd834f835b21f7119d1f748ed29052c0",
+    "parent_commit": "7986c88a3921d25f2de8df3b781c5e12e34a4f5a",
+    "subject": "chore(eval,server): update self-use-eval-section.d.mts for 9 scenarios and fix typecheck/biome",
+    "product_files": [
+      "apps/server/src/services/oar-coordinator-mcp.ts",
+      "scripts/ops/self-use-eval-section.d.mts"
+    ],
+    "test_files": [
+      "apps/server/test/coordinator-dispatch-task.test.ts",
+      "eval/self-use/harness.test.ts"
+    ],
+    "areas": [
+      "apps/server",
+      "scripts"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: chore(eval,server): update self-use-eval-section.d.mts for 9 scenarios and fix typecheck/biome\n\nContext:\nImplementer: gemini\n\nChanges span multiple areas: apps/server, scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/server/test/coordinator-dispatch-task.test.ts eval/self-use/harness.test.ts",
+    "verify_cmd": "pnpm vitest run apps/server/test/coordinator-dispatch-task.test.ts eval/self-use/harness.test.ts"
+  },
+  {
+    "id": "cairn-multi-003-7986c88a",
+    "set": "set3_multi_part",
+    "fix_commit": "7986c88a3921d25f2de8df3b781c5e12e34a4f5a",
+    "parent_commit": "19e106aadc5724d9587790c77e6623d61bae69a0",
+    "subject": "fix(coordinator,eval): drop pre-tool narration, resolve named projects in dispatch_task, ignore tap GET probes",
+    "product_files": [
+      "apps/daemon/src/desktop/cua-driver-mcp.ts",
+      "apps/server/src/services/oar-coordinator-mcp.ts",
+      "apps/server/src/services/oar-coordinator-supervisor.ts",
+      "eval/self-use/harness.ts"
+    ],
+    "test_files": [
+      "apps/server/test/coordinator-dispatch-task.test.ts",
+      "apps/server/test/coordinator-text-delta.test.ts",
+      "eval/self-use/harness.test.ts"
+    ],
+    "areas": [
+      "apps/daemon",
+      "apps/server",
+      "eval/self-use"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(coordinator,eval): drop pre-tool narration, resolve named projects in dispatch_task, ignore tap GET probes\n\nContext:\n- Drop pre-tool text narration in oar-coordinator-supervisor when a post-tool final reply follows in the same turn (fixes coordinator-voice preamble failures on deepseek-v4.1-flash).\n- Resolve dispatch_task projectId by project name (case-insensitive) as well as ID, and instruct Coordinator to delegate repo/named-project work immediately without grepping host repos (fixes wechat named-project and code-task latency).\n- Ignore non-inference GET/HEAD probes in provider tap so 404 model discovery probes are not misclassified as model-outside-assignment.\n- Clarify cua-driver screenshot_out_file description to avoid writing scratch PNGs into user Documents folders.\n\nImplementer: gemini\n\nChanges span multiple areas: apps/daemon, apps/server, eval/self-use.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/server/test/coordinator-dispatch-task.test.ts apps/server/test/coordinator-text-delta.test.ts eval/self-use/harness.test.ts",
+    "verify_cmd": "pnpm vitest run apps/server/test/coordinator-dispatch-task.test.ts apps/server/test/coordinator-text-delta.test.ts eval/self-use/harness.test.ts"
+  },
+  {
+    "id": "cairn-multi-004-a41e2add",
+    "set": "set3_multi_part",
+    "fix_commit": "a41e2add53b1a4e5cbe24fafc0bc7dbf70b6a34f",
+    "parent_commit": "a771bfbfb620dc456d78d394385f13768042c464",
+    "subject": "eval(self-use): map all 9 scenarios to feature-map, add judgment evals, and fix weekly timer/harness root causes",
+    "product_files": [
+      ".agents/skills/verify-cairn/feature-map.json",
+      "eval/self-use/code-task.ts",
+      "eval/self-use/computer.ts",
+      "eval/self-use/coordinator-judgment.ts",
+      "eval/self-use/feature-map.ts",
+      "eval/self-use/harness.ts",
+      "eval/self-use/run.ts",
+      "scripts/generate-feature-map.mjs",
+      "scripts/ops/self-use-eval-section.mjs",
+      "scripts/ops/systemd/cairn-self-use-weekly.service"
+    ],
+    "test_files": [
+      "eval/self-use/coordinator-judgment.test.ts",
+      "scripts/ops/self-use-eval-units.test.mjs"
+    ],
+    "areas": [
+      ".agents",
+      "eval/self-use",
+      "scripts"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: eval(self-use): map all 9 scenarios to feature-map, add judgment evals, and fix weekly timer/harness root causes\n\nContext:\nImplementer: gemini\n\n- Add eval/self-use/feature-map.ts mapping all 9 eval scenarios to 19 s167 feature rows; regenerate feature-map.json (24/47 -> 32/47).\n- Add real-model judgment scenarios coordinator-routing, followup-relay, and helpers with pure graders and unit tests (all 3 passed 3-in-a-row --signoff on deepseek-v4.1-flash).\n- Fix eval harness attachDaemon diskFloorMb default (256 MB) so ephemeral eval workers are not falsely refused by the 5120 MB production floor.\n- Fix computer.ts sshBaseArgs to pass ControlMaster=no and ControlPath=none so SSH to macmini works under cairn-self-use-weekly.service read-only ~/.ssh mount.\n- Fix code-task.ts POST /api/projects to pass localMachineId explicitly.\n- Fix cairn-self-use-weekly.service to pass --results %h/.local/state/cairn/self-use/daily.json so weekly runs land in the scorecard.\n\nChanges span multiple areas: .agents, eval/self-use, scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run eval/self-use/coordinator-judgment.test.ts scripts/ops/self-use-eval-units.test.mjs",
+    "verify_cmd": "pnpm vitest run eval/self-use/coordinator-judgment.test.ts scripts/ops/self-use-eval-units.test.mjs"
+  },
+  {
+    "id": "cairn-multi-005-70fe0077",
+    "set": "set3_multi_part",
+    "fix_commit": "70fe0077b3ecd8423e14739eb535a674f2fd5dac",
+    "parent_commit": "34a0cef140982806f31f3ffba882e2e31f7dca4b",
+    "subject": "fix(gates): port audit gate hardening onto current main",
+    "product_files": [
+      ".dependency-cruiser.cjs",
+      "apps/daemon/tsconfig.json",
+      "apps/server/src/routes-local-api.ts",
+      "apps/server/tsconfig.json",
+      "apps/web/src/api/team-stream-cache.ts",
+      "apps/web/src/board/artifact/artifact-panel.tsx",
+      "apps/web/src/board/home-c.tsx",
+      "apps/web/src/board/sidebar-account.tsx",
+      "apps/web/src/chief/chief-root.tsx",
+      "apps/web/src/chief/use-chief-surface.ts",
+      "apps/web/src/components/subtree-error-boundary.tsx",
+      "apps/web/src/components/ui/dialog-shell.tsx",
+      "apps/web/src/oar/virtual-stream.tsx",
+      "apps/web/src/overlay/hotkeys.ts",
+      "apps/web/src/resources/upstream-model-picker.tsx",
+      "apps/web/tsconfig.json",
+      "apps/web/vite.config.ts",
+      "integration/tsconfig.json",
+      "package.json",
+      "packages/oar-runtime/src/adapter.ts",
+      "packages/oar-runtime/tsconfig.json",
+      "packages/shared/tsconfig.json",
+      "scripts/comment-source-gate.mjs",
+      "scripts/import-cycle-baseline.json",
+      "scripts/import-cycle-gate.mjs",
+      "scripts/prepush.mjs",
+      "scripts/type-escape-baseline.json",
+      "scripts/type-escape-ratchet.mjs"
+    ],
+    "test_files": [
+      "packages/shared/src/agent-turn.test.ts",
+      "scripts/comment-source-gate.test.mjs",
+      "scripts/import-cycle-gate.test.mjs",
+      "scripts/ops/push-queue.test.mjs",
+      "scripts/prepush.test.mjs",
+      "scripts/type-escape-ratchet.test.mjs"
+    ],
+    "areas": [
+      "apps/daemon",
+      "apps/server",
+      "apps/web",
+      "integration",
+      "packages/oar-runtime",
+      "packages/shared",
+      "root",
+      "scripts"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(gates): port audit gate hardening onto current main\n\nContext:\nPlan A: audit-gates was based on old main and blocked behind s146's\nmain catch-up. Port the reviewed increment onto the new main instead of\nlanding the stale branch:\n\n- comment-source gate (oxc-parser AST, Comment-Exception trailer) wired\n  into prepush/CI/AGENTS;\n- import-cycle gate resolver fix (direct dependency-cruiser API,\n  exports/conditions/alias, unresolved fail-closed) and type-escape\n  ratchet (oxc AST counting + angle-bracket assertions), with baselines\n  regenerated against current main;\n- noImplicitReturns/noImplicitOverride across tsconfigs, with the\n  behavior-preserving explicit-return/override fixes those flags surface\n  on the newer tree.\n\nGate tests 28/28, prepush 4/4, repo typecheck green, biome clean on all\nchanged files. Baselines regenerated on current main (import cycles 26,\nreverse-checked still detected with empty baseline).\n\nLane: m-20bf88f9/audit-gates-port\n\nChanges span multiple areas: apps/daemon, apps/server, apps/web, integration, packages/oar-runtime, packages/shared, root, scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run packages/shared/src/agent-turn.test.ts scripts/comment-source-gate.test.mjs scripts/import-cycle-gate.test.mjs scripts/ops/push-queue.test.mjs scripts/prepush.test.mjs scripts/type-escape-ratchet.test.mjs",
+    "verify_cmd": "pnpm vitest run packages/shared/src/agent-turn.test.ts scripts/comment-source-gate.test.mjs scripts/import-cycle-gate.test.mjs scripts/ops/push-queue.test.mjs scripts/prepush.test.mjs scripts/type-escape-ratchet.test.mjs"
+  },
+  {
+    "id": "cairn-multi-006-0bb2a8aa",
+    "set": "set3_multi_part",
+    "fix_commit": "0bb2a8aaa0425989038cb684d4497a3fff8f37e9",
+    "parent_commit": "e1ae8d8348a7671a76b3d7d45e0284781866a463",
+    "subject": "fix(ci): align OAR 0.145 session options, s171 failure attribution, zero-stale git ref, and ACP wire routes (s146)",
+    "product_files": [
+      "apps/server/src/services/oar-stream-store.ts",
+      "scripts/oar-zero-stale-scan.mjs"
+    ],
+    "test_files": [
+      "apps/daemon/test/oar-worker-stream.test.ts",
+      "apps/server/test/oar-run-trace.test.ts",
+      "apps/server/test/wire.test.ts",
+      "integration/test/oar-coordinator-worker-e2e.test.ts",
+      "integration/test/oar-worker-loop-fake-runtime.test.ts",
+      "packages/oar-runtime/test/adapter.test.ts"
+    ],
+    "areas": [
+      "apps/server",
+      "scripts"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(ci): align OAR 0.145 session options, s171 failure attribution, zero-stale git ref, and ACP wire routes (s146)\n\nContext:\n- Treat integration/local as a git branch ref in scripts/oar-zero-stale-scan.mjs\n- Avoid cold-reading torn-only opening sessions in OarStreamStore.reconcileOpeningSessions when appending opening_timeout error\n- Update adapter/integration tests for OAR 0.145 default session options (endTurnProcessesOnAbort, nativeMemoryDefault, retainedBytes)\n- Update oar-run-trace.test.ts and oar-worker-stream.test.ts for s171 structured FailureClass attribution\n- Register s157b ACP registry/agent routes in apps/server/test/wire.test.ts\n\nImplementer: gemini\n\nChanges span multiple areas: apps/server, scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/daemon/test/oar-worker-stream.test.ts apps/server/test/oar-run-trace.test.ts apps/server/test/wire.test.ts integration/test/oar-coordinator-worker-e2e.test.ts integration/test/oar-worker-loop-fake-runtime.test.ts packages/oar-runtime/test/adapter.test.ts",
+    "verify_cmd": "pnpm vitest run apps/daemon/test/oar-worker-stream.test.ts apps/server/test/oar-run-trace.test.ts apps/server/test/wire.test.ts integration/test/oar-coordinator-worker-e2e.test.ts integration/test/oar-worker-loop-fake-runtime.test.ts packages/oar-runtime/test/adapter.test.ts"
+  },
+  {
+    "id": "cairn-multi-007-ec2d19a2",
+    "set": "set3_multi_part",
+    "fix_commit": "ec2d19a25366f552425d8e98c747a1eda4ff2ca5",
+    "parent_commit": "d6937cf743ddf51fb5abfa2c80a49178336b14a9",
+    "subject": "fix(providers): expose installed devin/antigravity account slots and push cached daemon accounts (s164e)",
+    "product_files": [
+      "apps/daemon/src/machine-oar-runner.ts",
+      "apps/server/src/services/machines.ts"
+    ],
+    "test_files": [
+      "apps/server/test/providers-installed-accounts.test.ts"
+    ],
+    "areas": [
+      "apps/daemon",
+      "apps/server"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(providers): expose installed devin/antigravity account slots and push cached daemon accounts (s164e)\n\nContext:\nRoot cause: daemon probeAccounts() timed out at the 1.5s presence grace without resending presence when accounts.snapshot() completed, and server toMachineRecord() omitted capabilities.accounts slots even for installed runtimes, causing /app/resources/providers to falsely show '\u5c1a\u672a\u5728\u6267\u884c\u673a\u4e0a\u5b89\u88c5' for Devin and Antigravity.\n\nImplementer: gemini\n\nChanges span multiple areas: apps/daemon, apps/server.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/server/test/providers-installed-accounts.test.ts",
+    "verify_cmd": "pnpm vitest run apps/server/test/providers-installed-accounts.test.ts"
+  },
+  {
+    "id": "cairn-multi-008-d6937cf7",
+    "set": "set3_multi_part",
+    "fix_commit": "d6937cf743ddf51fb5abfa2c80a49178336b14a9",
+    "parent_commit": "b8b12825f29c48857fd00af345fb42969cfbe479",
+    "subject": "feat(verify): add code-driven feature map generator and anti-drift gate (s167)",
+    "product_files": [
+      ".agents/skills/verify-cairn/feature-map.json",
+      "scripts/feature-map-gate.mjs",
+      "scripts/generate-feature-map.mjs"
+    ],
+    "test_files": [
+      "eval/test/s167-feature-map-gate.test.ts",
+      "scripts/feature-map-gate.test.mjs"
+    ],
+    "areas": [
+      ".agents",
+      "scripts"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: feat(verify): add code-driven feature map generator and anti-drift gate (s167)\n\nContext:\nImplementer: gemini\n\nChanges span multiple areas: .agents, scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run eval/test/s167-feature-map-gate.test.ts scripts/feature-map-gate.test.mjs",
+    "verify_cmd": "pnpm vitest run eval/test/s167-feature-map-gate.test.ts scripts/feature-map-gate.test.mjs"
+  },
+  {
+    "id": "cairn-multi-009-f4d7f10b",
+    "set": "set3_multi_part",
+    "fix_commit": "f4d7f10bf0dd70df0f1d842987988b9e8ff217d6",
+    "parent_commit": "6e40fbc39f441dfabd043ce9ace97d6e88916f9f",
+    "subject": "fix(oar): attribute every session failure with OAR FailureClass and dispatched model (s171)",
+    "product_files": [
+      "apps/daemon/src/machine-client.ts",
+      "apps/daemon/src/machine-oar-runner.ts",
+      "apps/daemon/src/runtime/oar/worker-stream.ts",
+      "apps/server/src/services/oar-stream-store.ts",
+      "apps/server/src/services/run-trace.ts"
+    ],
+    "test_files": [
+      "apps/daemon/test/s171-worker-failure-attribution.test.ts",
+      "apps/server/test/s171-prod-failure-attribution.test.ts"
+    ],
+    "areas": [
+      "apps/daemon",
+      "apps/server"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(oar): attribute every session failure with OAR FailureClass and dispatched model (s171)\n\nContext:\nImplementer: gemini\n\nChanges span multiple areas: apps/daemon, apps/server.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/daemon/test/s171-worker-failure-attribution.test.ts apps/server/test/s171-prod-failure-attribution.test.ts",
+    "verify_cmd": "pnpm vitest run apps/daemon/test/s171-worker-failure-attribution.test.ts apps/server/test/s171-prod-failure-attribution.test.ts"
+  },
+  {
+    "id": "cairn-multi-010-6e40fbc3",
+    "set": "set3_multi_part",
+    "fix_commit": "6e40fbc39f441dfabd043ce9ace97d6e88916f9f",
+    "parent_commit": "be1f7c4c7d07e29cf8ff4e2b058cc9203441c5e9",
+    "subject": "feat(harnesses): add managed install, community runtimes, ACP UI CRUD, and brand icons (s157b part 1)",
+    "product_files": [
+      "apps/daemon/src/cli.ts",
+      "apps/daemon/src/machine-oar-runner.ts",
+      "apps/daemon/src/runtime/acp/config.ts",
+      "apps/daemon/src/runtime/oar/presence-capabilities.ts",
+      "apps/daemon/src/runtime/oar/worker-stream.ts",
+      "apps/server/src/routes-resources.ts",
+      "apps/server/src/services/machine-wake-hub.ts",
+      "apps/web/src/api/runner-runtimes.ts",
+      "apps/web/src/components/model-identity.tsx",
+      "apps/web/src/components/runtime-brand-icon.tsx",
+      "apps/web/src/i18n/en.ts",
+      "apps/web/src/icons/oar-brands.ts",
+      "apps/web/src/resources/machine-row.tsx",
+      "apps/web/src/resources/runner-runtimes-panel.tsx",
+      "packages/oar-runtime/src/adapter.ts",
+      "packages/oar-runtime/src/index.ts",
+      "packages/oar-runtime/src/managed-install.ts",
+      "packages/oar-runtime/src/runtimes.ts",
+      "packages/shared/src/oar-harnesses.ts",
+      "packages/shared/src/protocol/machine-wire.ts",
+      "packages/shared/src/records/machine-capabilities.ts",
+      "packages/shared/src/records/model-source.ts",
+      "packages/shared/src/records/stream.ts"
+    ],
+    "test_files": [
+      "apps/daemon/test/oar-worker-stream.test.ts",
+      "apps/server/test/runtime-update.test.ts",
+      "apps/web/test/runner-runtimes-brand.test.ts",
+      "packages/oar-runtime/test/managed-install-and-community.test.ts",
+      "packages/oar-runtime/test/multi-harness-adapter.test.ts",
+      "packages/shared/test/__snapshots__/snapshot.test.ts.snap"
+    ],
+    "areas": [
+      "apps/daemon",
+      "apps/server",
+      "apps/web",
+      "packages/oar-runtime",
+      "packages/shared"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: feat(harnesses): add managed install, community runtimes, ACP UI CRUD, and brand icons (s157b part 1)\n\nContext:\n- Wire @botiverse/oar/community runtimes (morph, cybion, dim) into shared catalog, oar-runtime adapter, and managed install/probe registry (18 managed + acp)\n- Add Cairn-managed install/upgrade helper via OAR install()/upgrade() with post-install re-probe and daemon runtime.update handler\n- Add ACP agent config atomic add/remove, wire events (acp.agent.add / acp.agent.remove), server routes, and public registry presets\n- Add offline @botiverse/oar/brands SVG marks across all 19 runtimes in web pickers and runner capability/ACP management panel\n\nImplementer: gemini\n\nChanges span multiple areas: apps/daemon, apps/server, apps/web, packages/oar-runtime, packages/shared.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/daemon/test/oar-worker-stream.test.ts apps/server/test/runtime-update.test.ts apps/web/test/runner-runtimes-brand.test.ts packages/oar-runtime/test/managed-install-and-community.test.ts packages/oar-runtime/test/multi-harness-adapter.test.ts",
+    "verify_cmd": "pnpm vitest run apps/daemon/test/oar-worker-stream.test.ts apps/server/test/runtime-update.test.ts apps/web/test/runner-runtimes-brand.test.ts packages/oar-runtime/test/managed-install-and-community.test.ts packages/oar-runtime/test/multi-harness-adapter.test.ts"
+  },
+  {
+    "id": "cairn-multi-011-be1f7c4c",
+    "set": "set3_multi_part",
+    "fix_commit": "be1f7c4c7d07e29cf8ff4e2b058cc9203441c5e9",
+    "parent_commit": "3048ab4e5c51e9cd07585de122e130a50e819307",
+    "subject": "feat(hierarchical-workers): add P2 Runner HelperCrew + 7 HostTools and P3 AgentProfile CRUD + Coordinator MCP (s158)",
+    "product_files": [
+      "apps/daemon/src/cli.ts",
+      "apps/daemon/src/runtime/oar/helper-crew.ts",
+      "apps/server/src/routes-agent-profiles.ts",
+      "apps/server/src/routes.ts",
+      "apps/server/src/services/hierarchical-workers.ts",
+      "apps/server/src/services/oar-coordinator-mcp.ts"
+    ],
+    "test_files": [
+      "apps/daemon/test/s158-helper-crew.test.ts",
+      "apps/server/test/s158-agent-profiles.test.ts"
+    ],
+    "areas": [
+      "apps/daemon",
+      "apps/server"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: feat(hierarchical-workers): add P2 Runner HelperCrew + 7 HostTools and P3 AgentProfile CRUD + Coordinator MCP (s158)\n\nContext:\nImplementer: gemini\n\nChanges span multiple areas: apps/daemon, apps/server.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/daemon/test/s158-helper-crew.test.ts apps/server/test/s158-agent-profiles.test.ts",
+    "verify_cmd": "pnpm vitest run apps/daemon/test/s158-helper-crew.test.ts apps/server/test/s158-agent-profiles.test.ts"
+  },
+  {
+    "id": "cairn-multi-012-277287a7",
+    "set": "set3_multi_part",
+    "fix_commit": "277287a7e1a6e2925d6b7886b18b09603ec90d6e",
+    "parent_commit": "80a73c20cb71fc7a7adf865ff575e99cade01f57",
+    "subject": "feat(oar): wire OAR 0.145 session options, R15 typed errors, and Session.withdraw (s159)",
+    "product_files": [
+      "apps/server/src/services/oar-coordinator-runtime.ts",
+      "apps/server/src/services/oar-coordinator-supervisor.ts",
+      "packages/oar-runtime/src/adapter.ts",
+      "packages/oar-runtime/src/runtimes.ts",
+      "packages/oar-runtime/src/session-options.ts"
+    ],
+    "test_files": [
+      "packages/oar-runtime/test/s159-oar-remaining-wire.test.ts"
+    ],
+    "areas": [
+      "apps/server",
+      "packages/oar-runtime"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: feat(oar): wire OAR 0.145 session options, R15 typed errors, and Session.withdraw (s159)\n\nContext:\n- Wire endTurnProcessesOnAbort, nativeMemoryDefault='off', retainedBytes (16 MiB default), and optional name into oarWorkerSessionOptions with UnsupportedOptionError stripping\n- Re-export R15 typed errors and classify resume failures via classifyOarSessionError so in_use / ModelConfirmationError / RuntimeFailureError are never silently cold-opened over\n- Expose Session.withdraw(inputId) on OarWorkerControl and Coordinator supervisor withdrawQueuedInput\n\nImplementer: gemini\n\nChanges span multiple areas: apps/server, packages/oar-runtime.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run packages/oar-runtime/test/s159-oar-remaining-wire.test.ts",
+    "verify_cmd": "pnpm vitest run packages/oar-runtime/test/s159-oar-remaining-wire.test.ts"
+  },
+  {
+    "id": "cairn-multi-013-6e0f793a",
+    "set": "set3_multi_part",
+    "fix_commit": "6e0f793a4f76242f56e72294c1b33f05a0d5729c",
+    "parent_commit": "0a4dd088f042e10e91eae7cfb66cab0992172675",
+    "subject": "feat(oar): adopt OAR observe usage/failureAdvice, serveMcpTools HTTP bridge, native prompt images, and suggested-versions",
+    "product_files": [
+      "apps/daemon/src/runtime/oar/sessionless.ts",
+      "apps/server/src/services/retry-policy.ts",
+      "apps/server/src/services/run-timeline-shared.ts",
+      "packages/oar-runtime/src/adapter.ts",
+      "packages/oar-runtime/src/index.ts",
+      "packages/oar-runtime/src/mcp.ts",
+      "packages/oar-runtime/src/runtimes.ts"
+    ],
+    "test_files": [
+      "apps/daemon/test/s156-suggested-versions.test.ts",
+      "apps/server/test/oar-usage-and-failure.test.ts",
+      "packages/oar-runtime/test/s156-oar-native.test.ts"
+    ],
+    "areas": [
+      "apps/daemon",
+      "apps/server",
+      "packages/oar-runtime"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: feat(oar): adopt OAR observe usage/failureAdvice, serveMcpTools HTTP bridge, native prompt images, and suggested-versions\n\nContext:\nImplementer: gemini\n\nChanges span multiple areas: apps/daemon, apps/server, packages/oar-runtime.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/daemon/test/s156-suggested-versions.test.ts apps/server/test/oar-usage-and-failure.test.ts packages/oar-runtime/test/s156-oar-native.test.ts",
+    "verify_cmd": "pnpm vitest run apps/daemon/test/s156-suggested-versions.test.ts apps/server/test/oar-usage-and-failure.test.ts packages/oar-runtime/test/s156-oar-native.test.ts"
+  },
+  {
+    "id": "cairn-multi-014-0a4dd088",
+    "set": "set3_multi_part",
+    "fix_commit": "0a4dd088f042e10e91eae7cfb66cab0992172675",
+    "parent_commit": "700a476a113cb668ca4d0630f9d1bc59f037a4cb",
+    "subject": "feat(workers): land hierarchical workers P0 runtime probe and P1 DB/scheduler/report foundation",
+    "product_files": [
+      "apps/server/drizzle/0334_hierarchical_workers.sql",
+      "apps/server/drizzle/meta/_journal.json",
+      "apps/server/src/db/schema/streams.ts",
+      "apps/server/src/routes-oar-streams.ts",
+      "apps/server/src/services/hierarchical-workers.ts",
+      "apps/server/src/services/oar-stream-store.ts",
+      "packages/shared/src/records/stream.ts",
+      "scripts/ops/probe-helper-runtimes.mjs"
+    ],
+    "test_files": [
+      "apps/server/test/hierarchical-workers-p1.test.ts",
+      "packages/oar-runtime/test/hierarchical-subagents-p0.test.ts"
+    ],
+    "areas": [
+      "apps/server",
+      "packages/shared",
+      "scripts"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: feat(workers): land hierarchical workers P0 runtime probe and P1 DB/scheduler/report foundation\n\nContext:\nP0: live 15-runtime + ACP capability matrix and createSubagents contract test.\nP1: additive session helper columns, helper_report & agent_profile tables (0334), runner helper quota + round-robin queue, idempotent helper report delivery, parent cascade stop, and Coordinator wakeup suppression.\n\nImplementer: gemini\n\nChanges span multiple areas: apps/server, packages/shared, scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/server/test/hierarchical-workers-p1.test.ts packages/oar-runtime/test/hierarchical-subagents-p0.test.ts",
+    "verify_cmd": "pnpm vitest run apps/server/test/hierarchical-workers-p1.test.ts packages/oar-runtime/test/hierarchical-subagents-p0.test.ts"
+  },
+  {
+    "id": "cairn-multi-015-4d7889ca",
+    "set": "set3_multi_part",
+    "fix_commit": "4d7889caf5da944fa85f0c8ecfa7b16efaf2518e",
+    "parent_commit": "de473f84eb53b7e56ed2eca79c69fc0e1c3de314",
+    "subject": "feat(oar): wire all 15 built-in OAR runtimes and generic ACP through shared catalog and worker adapter",
+    "product_files": [
+      "apps/server/src/services/dispatch-eligibility.ts",
+      "packages/oar-runtime/src/adapter.ts",
+      "packages/oar-runtime/src/runtimes.ts",
+      "packages/shared/src/oar-harnesses.ts",
+      "packages/shared/src/records/stream.ts"
+    ],
+    "test_files": [
+      "packages/oar-runtime/test/multi-harness-adapter.test.ts"
+    ],
+    "areas": [
+      "apps/server",
+      "packages/oar-runtime",
+      "packages/shared"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: feat(oar): wire all 15 built-in OAR runtimes and generic ACP through shared catalog and worker adapter\n\nContext:\nExpand harnessRuntimeSchema, OAR_HARNESS_CATALOG, OAR_MANAGED_HARNESSES, packages/oar-runtime runtimes/adapter, and dispatch-eligibility provider mapping to cover all 15 @botiverse/oar@0.145.0 built-in runtimes (including subprocess cursorRuntime) plus generic ACP.\n\nImplementer: gemini\n\nChanges span multiple areas: apps/server, packages/oar-runtime, packages/shared.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run packages/oar-runtime/test/multi-harness-adapter.test.ts",
+    "verify_cmd": "pnpm vitest run packages/oar-runtime/test/multi-harness-adapter.test.ts"
+  },
+  {
+    "id": "cairn-multi-016-6783db6c",
+    "set": "set3_multi_part",
+    "fix_commit": "6783db6cebee48e90ff0462732dbaa70a3dd8582",
+    "parent_commit": "693130490d4494c202620388ca55922b83c3efce",
+    "subject": "fix(oar-runtime): close follow-up retry and warm delivery races",
+    "product_files": [
+      "apps/server/src/routes-oar-streams.ts",
+      "apps/server/src/services/oar-worker-dispatch.ts",
+      "packages/oar-runtime/src/adapter.ts"
+    ],
+    "test_files": [
+      "apps/daemon/test/oar-worker-adapter.test.ts",
+      "apps/server/test/oar-followup-delivery.test.ts",
+      "apps/server/test/oar-followup-resume.test.ts",
+      "packages/oar-runtime/test/adapter-input-id.test.ts"
+    ],
+    "areas": [
+      "apps/server",
+      "packages/oar-runtime"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(oar-runtime): close follow-up retry and warm delivery races\n\nContext:\nA runner echo already proves the transcript bubble exists, but not runtime\ndelivery. Record those as separate facts so a retried follow-up does not\nemit a second owner bubble while still being redelivered when input_delivery\nis absent.\n\nWarm follow-up delivery also uses the same terminal race as live delivery:\nwhen the runtime ends first, no confirmation is written and the server can\nretry; when delivery is accepted first, the proof remains durable.\n\nComment-Exception: packages/oar-runtime/src/adapter.ts OAR delivery and idempotency ordering is an external runtime contract\nComment-Exception: apps/server/src/services/oar-worker-dispatch.ts stream records must distinguish transcript echo ownership from runtime delivery proof\nComment-Exception: apps/server/src/routes-oar-streams.ts append-side ledger ordering cannot express why user echoes are not delivery proof\n\nChanges span multiple areas: apps/server, packages/oar-runtime.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/daemon/test/oar-worker-adapter.test.ts apps/server/test/oar-followup-delivery.test.ts apps/server/test/oar-followup-resume.test.ts packages/oar-runtime/test/adapter-input-id.test.ts",
+    "verify_cmd": "pnpm vitest run apps/daemon/test/oar-worker-adapter.test.ts apps/server/test/oar-followup-delivery.test.ts apps/server/test/oar-followup-resume.test.ts packages/oar-runtime/test/adapter-input-id.test.ts"
+  },
+  {
+    "id": "cairn-multi-017-69313049",
+    "set": "set3_multi_part",
+    "fix_commit": "693130490d4494c202620388ca55922b83c3efce",
+    "parent_commit": "430ac1ab1ba5071cbfb1d344aa0e6338ca582d6e",
+    "subject": "fix(oar-runtime): preserve follow-up input identity and proof",
+    "product_files": [
+      "apps/server/src/services/oar-worker-dispatch.ts",
+      "packages/oar-runtime/src/adapter.ts"
+    ],
+    "test_files": [
+      "apps/daemon/test/oar-worker-adapter.test.ts",
+      "apps/daemon/test/oar-worker-input.test.ts",
+      "apps/server/test/oar-followup-delivery.test.ts",
+      "integration/test/oar-coordinator-worker-e2e.test.ts",
+      "integration/test/oar-vnext-lifecycle-e2e.test.ts",
+      "packages/oar-runtime/test/adapter-input-id.test.ts"
+    ],
+    "areas": [
+      "apps/server",
+      "packages/oar-runtime"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(oar-runtime): preserve follow-up input identity and proof\n\nContext:\nCairn clientMessageId is the product idempotency key, while OAR inputId\nmust be a UUID. Translate one into the other deterministically so retries\nstill dedupe at the runtime, keep the owner echo before the runtime control\ncopy for transcript dedup, and make the server ledger trust only explicit\ninput_delivery evidence.\n\nChanges span multiple areas: apps/server, packages/oar-runtime.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/daemon/test/oar-worker-adapter.test.ts apps/daemon/test/oar-worker-input.test.ts apps/server/test/oar-followup-delivery.test.ts integration/test/oar-coordinator-worker-e2e.test.ts integration/test/oar-vnext-lifecycle-e2e.test.ts packages/oar-runtime/test/adapter-input-id.test.ts",
+    "verify_cmd": "pnpm vitest run apps/daemon/test/oar-worker-adapter.test.ts apps/daemon/test/oar-worker-input.test.ts apps/server/test/oar-followup-delivery.test.ts integration/test/oar-coordinator-worker-e2e.test.ts integration/test/oar-vnext-lifecycle-e2e.test.ts packages/oar-runtime/test/adapter-input-id.test.ts"
+  },
+  {
+    "id": "cairn-multi-018-d440defa",
+    "set": "set3_multi_part",
+    "fix_commit": "d440defa4090404b313900d947e618491b275c41",
+    "parent_commit": "5c6979712a8f10b2a0846b070ae9ddc0ef97f385",
+    "subject": "fix(web,tauri): resolve post-UI-landing e2e races and drop dead /api/remote/pair bridge path (s165)",
+    "product_files": [
+      "apps/tauri/src-tauri/src/bridge.js",
+      "apps/web/src/board/home-c.tsx",
+      "apps/web/src/board/tasks-schedule-menu.tsx",
+      "apps/web/src/chief/chief-root.tsx",
+      "apps/web/src/components/settings/settings-search.tsx",
+      "apps/web/src/resources/add-provider-flow.tsx",
+      "apps/web/src/resources/provider-editors.tsx",
+      "apps/web/src/resources/providers-page.tsx",
+      "apps/web/src/settings/settings-page.tsx"
+    ],
+    "test_files": [
+      "apps/server/test/s143-desktop-device-token.test.ts",
+      "apps/web/e2e/paper-sidebar.spec.ts",
+      "apps/web/e2e/provider-device-sign-in.spec.ts"
+    ],
+    "areas": [
+      "apps/tauri",
+      "apps/web"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(web,tauri): resolve post-UI-landing e2e races and drop dead /api/remote/pair bridge path (s165)\n\nContext:\nImplementer: gemini\n\nChanges span multiple areas: apps/tauri, apps/web.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/server/test/s143-desktop-device-token.test.ts apps/web/e2e/paper-sidebar.spec.ts apps/web/e2e/provider-device-sign-in.spec.ts",
+    "verify_cmd": "pnpm vitest run apps/server/test/s143-desktop-device-token.test.ts apps/web/e2e/paper-sidebar.spec.ts apps/web/e2e/provider-device-sign-in.spec.ts"
+  },
+  {
+    "id": "cairn-multi-019-1762a481",
+    "set": "set3_multi_part",
+    "fix_commit": "1762a481f5feb96ff611ad9656d9aeaa05f488ad",
+    "parent_commit": "fe2ce222273586d1d4173488dbe8cc4ded60ce67",
+    "subject": "feat(web): close Stage 6 TSX worker preview, shell ergonomics, Gate 7 lazy chunks, and hotspot split (s163)",
+    "product_files": [
+      "apps/web/src/api/hooks-memory.ts",
+      "apps/web/src/api/hooks.ts",
+      "apps/web/src/api/mappers-resources.ts",
+      "apps/web/src/api/mappers.ts",
+      "apps/web/src/detail/chat-markdown.tsx",
+      "apps/web/src/detail/segments.tsx",
+      "apps/web/src/oar/inspector-preview-panel.tsx",
+      "apps/web/src/oar/machine-shell-adapter.ts",
+      "apps/web/src/oar/tsx-preview-client.ts",
+      "apps/web/src/oar/tsx-preview-compiler.ts",
+      "apps/web/src/oar/tsx-preview-worker.ts",
+      "apps/web/vite.config.ts",
+      "scripts/file-lines-baseline.json"
+    ],
+    "test_files": [
+      "apps/web/e2e/oar-preview-sandbox-gate4.spec.ts",
+      "apps/web/src/oar/tsx-preview-compiler.test.ts"
+    ],
+    "areas": [
+      "apps/web",
+      "scripts"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: feat(web): close Stage 6 TSX worker preview, shell ergonomics, Gate 7 lazy chunks, and hotspot split (s163)\n\nContext:\n- Gate 4: compile TSX deliverables in a parent Web Worker into CSP-hardened srcdoc HTML without external imports.\n- Gate 5: add Cmd+K clear, Ctrl+C interrupt/copy distinction, and CJK IME handling to the manual machine shell adapter.\n- Gate 7: lazy-load GenUI surface, inline catalog, Mermaid, and xterm CSS, and exclude heavy on-demand vendor chunks from index.html modulepreload.\n- au11: extract mappers-resources.ts and hooks-memory.ts and tighten scripts/file-lines-baseline.json for both mappers.ts and hooks.ts.\n\nImplementer: gemini\n\nChanges span multiple areas: apps/web, scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/web/e2e/oar-preview-sandbox-gate4.spec.ts apps/web/src/oar/tsx-preview-compiler.test.ts",
+    "verify_cmd": "pnpm vitest run apps/web/e2e/oar-preview-sandbox-gate4.spec.ts apps/web/src/oar/tsx-preview-compiler.test.ts"
+  },
+  {
+    "id": "cairn-multi-020-37a62e31",
+    "set": "set3_multi_part",
+    "fix_commit": "37a62e31991090edc4fa13550084d893d1f5bcfa",
+    "parent_commit": "bcba1c93f40fc5370520038fddba59fbac354c59",
+    "subject": "fix(ci): resolve 18 CI regressions blocking main catch-up (s146)",
+    "product_files": [
+      ".agents/skills/verify-cairn/scripts/drive.mjs",
+      "apps/daemon/src/cli.ts",
+      "apps/daemon/src/supervisor.ts",
+      "apps/server/drizzle/meta/_journal.json",
+      "apps/server/src/routes-core.ts",
+      "apps/web/src/resources/connect-apps/connect-apps-view.tsx",
+      "apps/web/src/resources/upstream-model-groups.ts",
+      "eval/self-use/wechat.ts",
+      "scripts/journeys/new-task.mjs"
+    ],
+    "test_files": [
+      "apps/server/test/enroll-confirm-auth.test.ts",
+      "apps/server/test/hosted-repo-provisioning.test.ts",
+      "apps/server/test/no-owner-tier.test.ts",
+      "apps/server/test/oar-session-list.test.ts",
+      "apps/server/test/oar-sessions-list-route.test.ts",
+      "apps/server/test/oar-worker-dispatch.test.ts",
+      "apps/server/test/team-attribution-settings.test.ts",
+      "apps/web/e2e/machine-tailnet-add.spec.ts",
+      "apps/web/test/app-error-shell.test.ts",
+      "apps/web/test/button.test.ts",
+      "apps/web/test/provider-check-state.test.ts",
+      "apps/web/test/provider-display.test.ts",
+      "apps/web/test/rapid-model-picker.test.ts",
+      "apps/web/test/upstream-model-groups.test.ts",
+      "integration/test/helpers.ts"
+    ],
+    "areas": [
+      ".agents",
+      "apps/daemon",
+      "apps/server",
+      "apps/web",
+      "eval/self-use",
+      "scripts"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(ci): resolve 18 CI regressions blocking main catch-up (s146)\n\nContext:\nFix root causes surfaced by preflight CI run 49031723381:\n- Alias createRequire in daemon cli.ts/supervisor.ts to avoid bundle banner clash\n- Reject unknown/retired team setting keys in PATCH /api/teams/:id with 400\n- Restore trailing newline in apps/server/drizzle/meta/_journal.json\n- Remove obsolete hosted-repo-provisioning test and dead upstream-model-groups module\n- Update local project test/eval fixtures to pass localMachineId and drop retired hosted creation in journeys/drive.mjs\n- Align oar-session-list, enroll-confirm-auth, provider-check-state, provider-display, app-error-shell, button, openPanelTask, and machine-tailnet-add tests with landed s96/s127/s154/UI contracts\n- Replace retired text-meta class in connect-apps-view.tsx with text-caption\n- Use locale-independent aside.side-panel selector in verify-cairn drive.mjs\n\nImplementer: gemini\n\nChanges span multiple areas: .agents, apps/daemon, apps/server, apps/web, eval/self-use, scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/server/test/enroll-confirm-auth.test.ts apps/server/test/hosted-repo-provisioning.test.ts apps/server/test/no-owner-tier.test.ts apps/server/test/oar-session-list.test.ts apps/server/test/oar-sessions-list-route.test.ts apps/server/test/oar-worker-dispatch.test.ts apps/server/test/team-attribution-settings.test.ts apps/web/e2e/machine-tailnet-add.spec.ts apps/web/test/app-error-shell.test.ts apps/web/test/button.test.ts apps/web/test/provider-check-state.test.ts apps/web/test/provider-display.test.ts apps/web/test/rapid-model-picker.test.ts apps/web/test/upstream-model-groups.test.ts integration/test/helpers.ts",
+    "verify_cmd": "pnpm vitest run apps/server/test/enroll-confirm-auth.test.ts apps/server/test/hosted-repo-provisioning.test.ts apps/server/test/no-owner-tier.test.ts apps/server/test/oar-session-list.test.ts apps/server/test/oar-sessions-list-route.test.ts apps/server/test/oar-worker-dispatch.test.ts apps/server/test/team-attribution-settings.test.ts apps/web/e2e/machine-tailnet-add.spec.ts apps/web/test/app-error-shell.test.ts apps/web/test/button.test.ts apps/web/test/provider-check-state.test.ts apps/web/test/provider-display.test.ts apps/web/test/rapid-model-picker.test.ts apps/web/test/upstream-model-groups.test.ts integration/test/helpers.ts"
+  },
+  {
+    "id": "cairn-multi-021-bcba1c93",
+    "set": "set3_multi_part",
+    "fix_commit": "bcba1c93f40fc5370520038fddba59fbac354c59",
+    "parent_commit": "ae102f6b4e4db7e802d0e5f2e46998d7d69b0228",
+    "subject": "feat(accounts): manage accounts only without virtual system default slot (s155)",
+    "product_files": [
+      "apps/daemon/src/oar-runtime-env.ts",
+      "apps/daemon/src/runtime/oar/runner-accounts.ts",
+      "apps/server/src/services/automatic-account-switch.ts",
+      "apps/server/src/services/machine-accounts.ts",
+      "apps/server/src/services/oar-worker-dispatch.ts",
+      "apps/server/src/services/server-host-accounts.ts",
+      "apps/web/e2e/runner-accounts-fixture.ts",
+      "apps/web/src/api/runner-accounts.ts",
+      "apps/web/src/components/accounts/account-actions.ts",
+      "apps/web/src/components/accounts/account-switch-menu.tsx",
+      "apps/web/src/components/accounts/account-vendors.ts",
+      "apps/web/src/components/accounts/accounts-vendor-panel.tsx",
+      "apps/web/src/components/accounts/task-account.tsx",
+      "apps/web/src/i18n/en.ts",
+      "packages/shared/src/records/machine-capabilities.ts"
+    ],
+    "test_files": [
+      "apps/daemon/test/s119-runner-accounts.test.ts",
+      "apps/daemon/test/s123-account-login-relay.test.ts",
+      "apps/daemon/test/s155-accounts-only.test.ts",
+      "apps/server/test/s119-runner-accounts.test.ts",
+      "apps/server/test/s127-coordinator-host-accounts.test.ts",
+      "apps/web/e2e/runner-accounts-coordinator.spec.ts",
+      "apps/web/e2e/runner-accounts-page.spec.ts",
+      "apps/web/e2e/runner-accounts-switcher.spec.ts"
+    ],
+    "areas": [
+      "apps/daemon",
+      "apps/server",
+      "apps/web",
+      "packages/shared"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: feat(accounts): manage accounts only without virtual system default slot (s155)\n\nContext:\nRemove SYSTEM_ACCOUNT_ID ('system' / \u7cfb\u7edf\u9ed8\u8ba4) across shared records,\ndaemon runner-accounts, server host accounts, automatic account switch,\ndispatch, and web accounts UI. Add one-time import of pre-existing signed-in\nCLI credentials into a real-identity-named Cairn-managed account and\nmigration of existing hosts (signed-in system -> imported, signed-out ->\ndropped). Vendors with no accounts show \u672a\u767b\u5f55 + \u6dfb\u52a0\u8d26\u53f7 and refuse\ndispatch clearly.\n\nImplementer: gemini\n\nChanges span multiple areas: apps/daemon, apps/server, apps/web, packages/shared.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/daemon/test/s119-runner-accounts.test.ts apps/daemon/test/s123-account-login-relay.test.ts apps/daemon/test/s155-accounts-only.test.ts apps/server/test/s119-runner-accounts.test.ts apps/server/test/s127-coordinator-host-accounts.test.ts apps/web/e2e/runner-accounts-coordinator.spec.ts apps/web/e2e/runner-accounts-page.spec.ts apps/web/e2e/runner-accounts-switcher.spec.ts",
+    "verify_cmd": "pnpm vitest run apps/daemon/test/s119-runner-accounts.test.ts apps/daemon/test/s123-account-login-relay.test.ts apps/daemon/test/s155-accounts-only.test.ts apps/server/test/s119-runner-accounts.test.ts apps/server/test/s127-coordinator-host-accounts.test.ts apps/web/e2e/runner-accounts-coordinator.spec.ts apps/web/e2e/runner-accounts-page.spec.ts apps/web/e2e/runner-accounts-switcher.spec.ts"
+  },
+  {
+    "id": "cairn-multi-022-ae102f6b",
+    "set": "set3_multi_part",
+    "fix_commit": "ae102f6b4e4db7e802d0e5f2e46998d7d69b0228",
+    "parent_commit": "a2ba6210092e08205d9acad86ee97cd8b248dcf0",
+    "subject": "fix(tauri,web,server): close all 8 acceptance-1212 UI and shell tails (s154)",
+    "product_files": [
+      "apps/server/src/services/server-version.ts",
+      "apps/tauri/src-tauri/src/bridge.js",
+      "apps/tauri/src-tauri/src/host.rs",
+      "apps/tauri/src-tauri/src/host_switch.rs",
+      "apps/tauri/src-tauri/src/lib.rs",
+      "apps/tauri/src-tauri/src/locale.rs",
+      "apps/tauri/src-tauri/src/menu.rs",
+      "apps/web/public/boot-skeleton.js",
+      "apps/web/src/board/desktop-live-view.tsx",
+      "apps/web/src/desktop-shell.ts",
+      "apps/web/src/i18n/en.ts",
+      "apps/web/src/resources/thinking-level-select.tsx",
+      "apps/web/src/theme.ts",
+      "packages/shared/src/records/project.ts"
+    ],
+    "test_files": [
+      "apps/server/test/s154-server-version-dist-path.test.ts",
+      "apps/web/e2e/desktop-host.spec.ts",
+      "apps/web/test/s154-ui-tails.test.ts"
+    ],
+    "areas": [
+      "apps/server",
+      "apps/tauri",
+      "apps/web",
+      "packages/shared"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(tauri,web,server): close all 8 acceptance-1212 UI and shell tails (s154)\n\nContext:\nImplementer: gemini\n\nChanges span multiple areas: apps/server, apps/tauri, apps/web, packages/shared.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/server/test/s154-server-version-dist-path.test.ts apps/web/e2e/desktop-host.spec.ts apps/web/test/s154-ui-tails.test.ts",
+    "verify_cmd": "pnpm vitest run apps/server/test/s154-server-version-dist-path.test.ts apps/web/e2e/desktop-host.spec.ts apps/web/test/s154-ui-tails.test.ts"
+  },
+  {
+    "id": "cairn-multi-023-c7c262e0",
+    "set": "set3_multi_part",
+    "fix_commit": "c7c262e0387d680667e2032c0c6c49cf0feaabc1",
+    "parent_commit": "598c889a4d5d04f79ed5bd90e6f93c1a6a36bfcf",
+    "subject": "fix(s151): break remaining web import cycles, fix grit formatting, and stabilize schema migration test",
+    "product_files": [
+      "apps/web/src/App.tsx",
+      "apps/web/src/api/model-routing-types.ts",
+      "apps/web/src/api/model-routing.ts",
+      "apps/web/src/api/provider.tsx",
+      "apps/web/src/api/runner-accounts.ts",
+      "apps/web/src/api/team-stream-cache.ts",
+      "apps/web/src/board/artifact/viewers/file-kind.ts",
+      "apps/web/src/board/file-data.ts",
+      "apps/web/src/board/sidebar.tsx",
+      "apps/web/src/chief/chief-root.tsx",
+      "apps/web/src/components/settings/routing-graph.tsx",
+      "apps/web/src/fixtures/accounts.ts",
+      "apps/web/src/fixtures/records.ts",
+      "apps/web/src/lib/route-prefetch-bus.ts",
+      "scripts/biome-plugins/no-global-keydown.grit"
+    ],
+    "test_files": [
+      "apps/server/test/schema.test.ts"
+    ],
+    "areas": [
+      "apps/web",
+      "scripts"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(s151): break remaining web import cycles, fix grit formatting, and stabilize schema migration test\n\nContext:\nBreak circular dependency rings across apps/web/src (App/provider/route-prefetch/sidebar/chief-root/settings-page, file-data/file-kind, model-routing/runner-accounts/team-stream-cache/routing-graph/fixtures) so import-cycle-gate passes with zero new cycles; format no-global-keydown.grit for biome ci; and split schema.test.ts legacy antigravity_subscription upgrade assertion from the previous-migration upgrade check after 0332 dropped the table.\n\nImplementer: gemini\n\nChanges span multiple areas: apps/web, scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/server/test/schema.test.ts",
+    "verify_cmd": "pnpm vitest run apps/server/test/schema.test.ts"
+  },
+  {
+    "id": "cairn-multi-024-dcdc2a80",
+    "set": "set3_multi_part",
+    "fix_commit": "dcdc2a80aa359102db3eea3a558d15010cc01514",
+    "parent_commit": "00ca7a1cc5ab6b3e08727a403bc3652e10671f79",
+    "subject": "fix(server): close conversion worker visibility gaps",
+    "product_files": [
+      "apps/server/drizzle/0333_session_project_id.sql",
+      "apps/server/drizzle/meta/0333_snapshot.json",
+      "apps/server/drizzle/meta/_journal.json",
+      "apps/server/src/db/schema/streams.ts",
+      "apps/server/src/routes-projects.ts",
+      "apps/server/src/services/oar-stream-store.ts",
+      "apps/server/src/services/oar-worker-dispatch.ts",
+      "apps/server/src/services/projects.ts",
+      "apps/server/src/services/queued-send.ts",
+      "packages/shared/src/records/stream.ts"
+    ],
+    "test_files": [
+      "apps/server/test/local-project-machine.test.ts",
+      "apps/server/test/oar-safety-ops.test.ts",
+      "apps/server/test/oar-worker-dispatch.test.ts",
+      "apps/server/test/project-source-auth.test.ts",
+      "apps/server/test/session-project-migration.test.ts"
+    ],
+    "areas": [
+      "apps/server",
+      "packages/shared"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(server): close conversion worker visibility gaps\n\nChanges span multiple areas: apps/server, packages/shared.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/server/test/local-project-machine.test.ts apps/server/test/oar-safety-ops.test.ts apps/server/test/oar-worker-dispatch.test.ts apps/server/test/project-source-auth.test.ts apps/server/test/session-project-migration.test.ts",
+    "verify_cmd": "pnpm vitest run apps/server/test/local-project-machine.test.ts apps/server/test/oar-safety-ops.test.ts apps/server/test/oar-worker-dispatch.test.ts apps/server/test/project-source-auth.test.ts apps/server/test/session-project-migration.test.ts"
+  },
+  {
+    "id": "cairn-multi-025-0bfa8d3d",
+    "set": "set3_multi_part",
+    "fix_commit": "0bfa8d3d8808af91b320406c86564defebdf0e7b",
+    "parent_commit": "5c717e2bd2c8dcf95c0f8babb77cfbc3e979d1d3",
+    "subject": "feat(server): support github to local project conversion",
+    "product_files": [
+      "apps/server/src/routes-projects.ts",
+      "apps/server/src/services/projects.ts",
+      "packages/shared/src/i18n/ui/shared.ts",
+      "packages/shared/src/records/message.ts",
+      "packages/shared/src/records/project.ts"
+    ],
+    "test_files": [
+      "apps/server/test/local-project-machine.test.ts",
+      "apps/server/test/oar-safety-ops.test.ts"
+    ],
+    "areas": [
+      "apps/server",
+      "packages/shared"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: feat(server): support github to local project conversion\n\nContext:\nProduction projects need a supported path off GitHub-only execution without\ndirect database edits. Reuse the same local target validation as creation,\nblock conversion while project work is in flight, and carry local machine\nidentity atomically with the kind change.\n\nLane: s141-cairn-develops-cairn\n\nChanges span multiple areas: apps/server, packages/shared.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/server/test/local-project-machine.test.ts apps/server/test/oar-safety-ops.test.ts",
+    "verify_cmd": "pnpm vitest run apps/server/test/local-project-machine.test.ts apps/server/test/oar-safety-ops.test.ts"
+  },
+  {
+    "id": "cairn-multi-026-1ecfee50",
+    "set": "set3_multi_part",
+    "fix_commit": "1ecfee50b5caeaeddbcee9039543096ce0ca2ce7",
+    "parent_commit": "305b16ee90a18bddc83c2bea3e385bce8867ed66",
+    "subject": "fix(server,daemon): resolve 7 acceptance-1212 backend findings (#1-#7)",
+    "product_files": [
+      "apps/daemon/src/machine-oar-runner.ts",
+      "apps/daemon/src/runtime/oar/runner-accounts.ts",
+      "apps/server/src/coordinator/index.ts",
+      "apps/server/src/routes-oar-streams.ts",
+      "apps/server/src/services/host-migration.ts",
+      "apps/server/src/services/oar-stream-store.ts",
+      "apps/server/src/services/oar-worker-dispatch.ts",
+      "apps/server/src/services/oar-worker-todo-sync.ts",
+      "apps/server/src/services/owner-state.ts",
+      "apps/server/src/services/projects.ts",
+      "packages/shared/src/protocol/machine-wire.ts",
+      "packages/shared/src/records/machine-capabilities.ts",
+      "packages/shared/src/records/project.ts",
+      "packages/shared/src/records/stream.ts"
+    ],
+    "test_files": [
+      "apps/daemon/test/oar-worker-worktree-boundary.test.ts",
+      "apps/daemon/test/s152-acceptance-1212-daemon.test.ts",
+      "apps/server/test/s152-acceptance-1212.test.ts",
+      "apps/server/test/tasks.test.ts"
+    ],
+    "areas": [
+      "apps/daemon",
+      "apps/server",
+      "packages/shared"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(server,daemon): resolve 7 acceptance-1212 backend findings (#1-#7)\n\nContext:\n- #7: preserve target paired_device, pairing_grant, and browser_session across host migration while stripping source pairings\n- #3: refuse local-folder dispatch without localMachineId when only remote runners exist (409 project-local-machine-unset), require/auto-bind localMachineId on POST /projects, and allow PATCH localMachineId\n- #1: bind daemon workspace file token on OAR worker status and stamp fileSource on Coordinator replies\n- #2: keep worktreeBoundaryNote in appendSystemPrompt/worktreeBoundary only, not user prompt\n- #5: include ship outcome in formatGitReceiptLine and carry settled ship + owner follow-up in Coordinator wake prompts\n- #6: map unarchived failed tasks to needs_input instead of working\n- #4: emit stable window id as name and preserve optional id/durationMs/scope on account usage windows\n\nImplementer: gemini\n\nChanges span multiple areas: apps/daemon, apps/server, packages/shared.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/daemon/test/oar-worker-worktree-boundary.test.ts apps/daemon/test/s152-acceptance-1212-daemon.test.ts apps/server/test/s152-acceptance-1212.test.ts apps/server/test/tasks.test.ts",
+    "verify_cmd": "pnpm vitest run apps/daemon/test/oar-worker-worktree-boundary.test.ts apps/daemon/test/s152-acceptance-1212-daemon.test.ts apps/server/test/s152-acceptance-1212.test.ts apps/server/test/tasks.test.ts"
+  },
+  {
+    "id": "cairn-multi-027-305b16ee",
+    "set": "set3_multi_part",
+    "fix_commit": "305b16ee90a18bddc83c2bea3e385bce8867ed66",
+    "parent_commit": "e626c5e28307d9ab0164871be1f5c47ba32fbead",
+    "subject": "fix(shared,scripts,test): break remaining 8 import cycles, stabilize swc cache, and align drifted tests (s151)",
+    "product_files": [
+      "packages/shared/src/agent-backend.ts",
+      "packages/shared/src/protocol/chief-tools.ts",
+      "packages/shared/src/records/project.ts",
+      "packages/shared/src/records/prompts.ts",
+      "packages/shared/src/records/task-request.ts",
+      "packages/shared/src/records/todo.ts",
+      "scripts/type-escape-ratchet.mjs"
+    ],
+    "test_files": [
+      "apps/daemon/test/oar-runtime-env.test.ts",
+      "apps/daemon/test/oar-worker-adapter.test.ts",
+      "apps/daemon/test/oar-worker-worktree-boundary.test.ts",
+      "apps/daemon/test/s123-account-login-relay.test.ts",
+      "apps/server/test/agent-browser-activity-lifecycle.test.ts",
+      "apps/server/test/model-liveness.test.ts",
+      "apps/server/test/module-state-scope.test.ts",
+      "apps/server/test/oar-stop-queue.test.ts",
+      "apps/server/test/runner-bootstrap-node.test.ts",
+      "apps/server/test/s124-dispatch-needs-signed-in.test.ts",
+      "integration/test/helpers.ts"
+    ],
+    "areas": [
+      "packages/shared",
+      "scripts"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(shared,scripts,test): break remaining 8 import cycles, stabilize swc cache, and align drifted tests (s151)\n\nContext:\nImplementer: gemini\n\nChanges span multiple areas: packages/shared, scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/daemon/test/oar-runtime-env.test.ts apps/daemon/test/oar-worker-adapter.test.ts apps/daemon/test/oar-worker-worktree-boundary.test.ts apps/daemon/test/s123-account-login-relay.test.ts apps/server/test/agent-browser-activity-lifecycle.test.ts apps/server/test/model-liveness.test.ts apps/server/test/module-state-scope.test.ts apps/server/test/oar-stop-queue.test.ts apps/server/test/runner-bootstrap-node.test.ts apps/server/test/s124-dispatch-needs-signed-in.test.ts integration/test/helpers.ts",
+    "verify_cmd": "pnpm vitest run apps/daemon/test/oar-runtime-env.test.ts apps/daemon/test/oar-worker-adapter.test.ts apps/daemon/test/oar-worker-worktree-boundary.test.ts apps/daemon/test/s123-account-login-relay.test.ts apps/server/test/agent-browser-activity-lifecycle.test.ts apps/server/test/model-liveness.test.ts apps/server/test/module-state-scope.test.ts apps/server/test/oar-stop-queue.test.ts apps/server/test/runner-bootstrap-node.test.ts apps/server/test/s124-dispatch-needs-signed-in.test.ts integration/test/helpers.ts"
+  },
+  {
+    "id": "cairn-multi-028-e626c5e2",
+    "set": "set3_multi_part",
+    "fix_commit": "e626c5e28307d9ab0164871be1f5c47ba32fbead",
+    "parent_commit": "7d795f9b8e2144bfc3c79b7c7503996bfb083daa",
+    "subject": "fix(server,shared,web): fix wake coalescing, failed OAR double-wake, approval presence routing, input tracking, and drifted prepush tests (s151)",
+    "product_files": [
+      "apps/server/src/routes-oar-streams.ts",
+      "apps/server/src/services/chief/wakes.ts",
+      "apps/server/src/services/oar-worker-dispatch.ts",
+      "apps/server/src/services/oar-worker-todo-sync.ts",
+      "apps/server/src/services/oar-worker-wake-coalesce.ts",
+      "apps/server/src/services/owner.ts",
+      "apps/server/src/services/todos.ts",
+      "apps/web/src/i18n/en.ts",
+      "packages/shared/src/protocol/machine-wire.ts"
+    ],
+    "test_files": [
+      "apps/server/test/github-oauth.test.ts",
+      "apps/server/test/merge-gate-imports.test.ts",
+      "apps/server/test/oar-controls-routing.test.ts",
+      "apps/server/test/oar-gate2-resilience.test.ts",
+      "apps/server/test/oar-multi-harness-routing.test.ts",
+      "apps/server/test/oar-pi-agent-dir.test.ts",
+      "apps/server/test/oar-stop-queue.test.ts",
+      "apps/server/test/oar-stream-store.test.ts",
+      "apps/server/test/oar-t31-live-hooks.test.ts",
+      "apps/server/test/oar-worker-cards-survive-owner-message.test.ts",
+      "apps/server/test/project-delete.test.ts",
+      "apps/server/test/provider-configuration.test.ts",
+      "apps/server/test/provider-test-connection.test.ts",
+      "apps/server/test/schedules.test.ts",
+      "apps/web/test/dialog-shell-dismissal.test.ts",
+      "packages/shared/test/__snapshots__/snapshot.test.ts.snap",
+      "packages/shared/test/machine-wire-behavior.test.ts"
+    ],
+    "areas": [
+      "apps/server",
+      "apps/web",
+      "packages/shared"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(server,shared,web): fix wake coalescing, failed OAR double-wake, approval presence routing, input tracking, and drifted prepush tests (s151)\n\nContext:\nFix four real server regressions surfaced by prepush test:changed (unclaimed worker wake coalescing blocked by untagged activeRun, failed OAR worker double-waking Coordinator, approval host-tool route skipping presence notification, and live followup relay skipping pending input tracking), update MACHINE_WIRE_EXTENSIONS and shared snapshots, and align drifted tests with s126/s133/9590deb49/b5ea4bd8a/b02 contracts.\n\nImplementer: gemini\n\nChanges span multiple areas: apps/server, apps/web, packages/shared.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/server/test/github-oauth.test.ts apps/server/test/merge-gate-imports.test.ts apps/server/test/oar-controls-routing.test.ts apps/server/test/oar-gate2-resilience.test.ts apps/server/test/oar-multi-harness-routing.test.ts apps/server/test/oar-pi-agent-dir.test.ts apps/server/test/oar-stop-queue.test.ts apps/server/test/oar-stream-store.test.ts apps/server/test/oar-t31-live-hooks.test.ts apps/server/test/oar-worker-cards-survive-owner-message.test.ts apps/server/test/project-delete.test.ts apps/server/test/provider-configuration.test.ts apps/server/test/provider-test-connection.test.ts apps/server/test/schedules.test.ts apps/web/test/dialog-shell-dismissal.test.ts packages/shared/test/machine-wire-behavior.test.ts",
+    "verify_cmd": "pnpm vitest run apps/server/test/github-oauth.test.ts apps/server/test/merge-gate-imports.test.ts apps/server/test/oar-controls-routing.test.ts apps/server/test/oar-gate2-resilience.test.ts apps/server/test/oar-multi-harness-routing.test.ts apps/server/test/oar-pi-agent-dir.test.ts apps/server/test/oar-stop-queue.test.ts apps/server/test/oar-stream-store.test.ts apps/server/test/oar-t31-live-hooks.test.ts apps/server/test/oar-worker-cards-survive-owner-message.test.ts apps/server/test/project-delete.test.ts apps/server/test/provider-configuration.test.ts apps/server/test/provider-test-connection.test.ts apps/server/test/schedules.test.ts apps/web/test/dialog-shell-dismissal.test.ts packages/shared/test/machine-wire-behavior.test.ts"
+  },
+  {
+    "id": "cairn-multi-029-7d795f9b",
+    "set": "set3_multi_part",
+    "fix_commit": "7d795f9b8e2144bfc3c79b7c7503996bfb083daa",
+    "parent_commit": "00584f4d17dd63524ce0c92d40fdbaca03abe5b5",
+    "subject": "fix(prepush): fix secret-scan, public-content-gate false positives, and drizzle 0332 snapshot (s151)",
+    "product_files": [
+      ".gitleaksignore",
+      "apps/server/drizzle/meta/0332_snapshot.json",
+      "scripts/public-content-gate.mjs"
+    ],
+    "test_files": [
+      "apps/server/test/s126-coordinator-pi-no-host-oauth.test.ts",
+      "scripts/public-content-gate.test.mjs"
+    ],
+    "areas": [
+      "apps/server",
+      "root",
+      "scripts"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(prepush): fix secret-scan, public-content-gate false positives, and drizzle 0332 snapshot (s151)\n\nContext:\nImplementer: gemini\n\nChanges span multiple areas: apps/server, root, scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/server/test/s126-coordinator-pi-no-host-oauth.test.ts scripts/public-content-gate.test.mjs",
+    "verify_cmd": "pnpm vitest run apps/server/test/s126-coordinator-pi-no-host-oauth.test.ts scripts/public-content-gate.test.mjs"
+  },
+  {
+    "id": "cairn-multi-030-00584f4d",
+    "set": "set3_multi_part",
+    "fix_commit": "00584f4d17dd63524ce0c92d40fdbaca03abe5b5",
+    "parent_commit": "f05317a4d1c1e991fff9437c709ed64910fe6c66",
+    "subject": "chore(prepush): resume s151 wip from stale worktree",
+    "product_files": [
+      ".gitleaksignore",
+      "scripts/type-escape-ratchet.mjs"
+    ],
+    "test_files": [
+      "apps/daemon/test/s119-runner-accounts.test.ts",
+      "apps/daemon/test/s123-account-login-relay.test.ts",
+      "apps/server/test/agent-browser-activity-lifecycle.test.ts",
+      "apps/server/test/mcp-connectors.test.ts",
+      "apps/server/test/mcp-paste-parser.test.ts",
+      "apps/server/test/oar-stream-store.test.ts",
+      "apps/server/test/s123-account-login-relay.test.ts",
+      "apps/server/test/single-user-instance.test.ts",
+      "scripts/type-escape-ratchet.test.mjs"
+    ],
+    "areas": [
+      "root",
+      "scripts"
+    ],
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: chore(prepush): resume s151 wip from stale worktree\n\nContext:\nImplementer: gemini\n\nChanges span multiple areas: root, scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/daemon/test/s119-runner-accounts.test.ts apps/daemon/test/s123-account-login-relay.test.ts apps/server/test/agent-browser-activity-lifecycle.test.ts apps/server/test/mcp-connectors.test.ts apps/server/test/mcp-paste-parser.test.ts apps/server/test/oar-stream-store.test.ts apps/server/test/s123-account-login-relay.test.ts apps/server/test/single-user-instance.test.ts scripts/type-escape-ratchet.test.mjs",
+    "verify_cmd": "pnpm vitest run apps/daemon/test/s119-runner-accounts.test.ts apps/daemon/test/s123-account-login-relay.test.ts apps/server/test/agent-browser-activity-lifecycle.test.ts apps/server/test/mcp-connectors.test.ts apps/server/test/mcp-paste-parser.test.ts apps/server/test/oar-stream-store.test.ts apps/server/test/s123-account-login-relay.test.ts apps/server/test/single-user-instance.test.ts scripts/type-escape-ratchet.test.mjs"
+  }
+]
