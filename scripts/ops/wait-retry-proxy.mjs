@@ -1,6 +1,6 @@
 import http from 'node:http';
-import net from 'node:net';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const RETRYABLE_ERROR_CODES = new Set([
@@ -22,22 +22,13 @@ const DEFAULT_OPTIONS = {
 };
 
 function isRetryableError(err) {
-  if (!err) {
-    return false;
-  }
-  if (typeof err.code === 'string' && RETRYABLE_ERROR_CODES.has(err.code)) {
-    return true;
-  }
-  if (typeof err.message === 'string' && err.message.toLowerCase().includes('socket hang up')) {
-    return true;
-  }
-  return false;
+  if (!err) return false;
+  if (typeof err.code === 'string' && RETRYABLE_ERROR_CODES.has(err.code)) return true;
+  return typeof err.message === 'string' && err.message.toLowerCase().includes('socket hang up');
 }
 
 function parsePositiveInt(value, fallback) {
-  if (value === undefined || value === '') {
-    return fallback;
-  }
+  if (value === undefined || value === '') return fallback;
   const parsed = Number.parseInt(value, 10);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 }
@@ -53,37 +44,8 @@ function buildForwardHeaders(req) {
   return headers;
 }
 
-function buildRawUpgradeRequest(req) {
-  const lines = [`${req.method} ${req.url} HTTP/1.1`];
-  let hasForwardedFor = false;
-  let hasForwardedProto = false;
-
-  for (let i = 0; i < req.rawHeaders.length; i += 2) {
-    const name = req.rawHeaders[i];
-    const value = req.rawHeaders[i + 1] ?? '';
-    const lower = name.toLowerCase();
-    if (lower === 'x-forwarded-for') {
-      hasForwardedFor = true;
-    } else if (lower === 'x-forwarded-proto') {
-      hasForwardedProto = true;
-    }
-    lines.push(`${name}: ${value}`);
-  }
-
-  if (!hasForwardedFor && req.socket?.remoteAddress) {
-    lines.push(`X-Forwarded-For: ${req.socket.remoteAddress}`);
-  }
-  if (!hasForwardedProto) {
-    lines.push(`X-Forwarded-Proto: ${req.socket?.encrypted ? 'https' : 'http'}`);
-  }
-
-  return `${lines.join('\r\n')}\r\n\r\n`;
-}
-
 function sendServiceUnavailable(res) {
-  if (res.headersSent || res.destroyed || res.writableEnded) {
-    return;
-  }
+  if (res.headersSent || res.destroyed || res.writableEnded) return;
   const body = JSON.stringify({ error: 'upstream_unavailable' });
   res.writeHead(503, {
     'content-type': 'application/json; charset=utf-8',
@@ -94,17 +56,19 @@ function sendServiceUnavailable(res) {
 
 function hasNoRequestBody(req) {
   const method = (req.method ?? 'GET').toUpperCase();
-  const hasTransferEncoding = req.headers['transfer-encoding'] !== undefined;
-  const contentLengthHeader = req.headers['content-length'];
-  const hasContentLength = contentLengthHeader !== undefined;
-
-  if (hasTransferEncoding) {
-    return false;
-  }
-  if (hasContentLength) {
-    return Number.parseInt(contentLengthHeader, 10) === 0;
-  }
+  if (req.headers['transfer-encoding'] !== undefined) return false;
+  const contentLength = req.headers['content-length'];
+  if (contentLength !== undefined) return Number.parseInt(contentLength, 10) === 0;
   return method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE';
+}
+
+function formatUpgradeResponse(upstreamRes) {
+  const statusLine = `HTTP/${upstreamRes.httpVersion || '1.1'} ${upstreamRes.statusCode ?? 101} ${upstreamRes.statusMessage || 'Switching Protocols'}`;
+  const lines = [statusLine];
+  for (let i = 0; i < upstreamRes.rawHeaders.length; i += 2) {
+    lines.push(`${upstreamRes.rawHeaders[i]}: ${upstreamRes.rawHeaders[i + 1] ?? ''}`);
+  }
+  return `${lines.join('\r\n')}\r\n\r\n`;
 }
 
 export function createWaitRetryProxy(options = {}) {
@@ -120,212 +84,139 @@ export function createWaitRetryProxy(options = {}) {
 
   const activeSockets = new Set();
 
-  function forwardResponse(req, res, upstreamReq, upstreamRes, onCleanup) {
+  function forwardResponse(req, res, upstreamReq, upstreamRes) {
     const contentType = String(upstreamRes.headers['content-type'] ?? '');
     const transferEncoding = String(upstreamRes.headers['transfer-encoding'] ?? '');
-    const isStreaming =
-      contentType.includes('text/event-stream') || transferEncoding.includes('chunked');
-
-    if (isStreaming) {
+    if (contentType.includes('text/event-stream') || transferEncoding.includes('chunked')) {
       req.socket?.setTimeout(0);
       res.socket?.setTimeout(0);
       upstreamRes.socket?.setTimeout(0);
     }
-
     res.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers);
     res.flushHeaders();
-
     upstreamRes.on('error', () => {
-      onCleanup();
-      if (!res.destroyed) {
-        res.destroy();
-      }
+      if (!res.destroyed) res.destroy();
     });
-
-    upstreamRes.on('end', () => {
-      onCleanup();
-    });
-
     upstreamRes.pipe(res);
-
     res.on('close', () => {
       if (!res.writableFinished) {
         upstreamReq.destroy();
         upstreamRes.destroy();
       }
     });
+  }
+
+  async function retryUpstream(deadline, isCancelled, tryOnce, onGiveUp) {
+    while (!isCancelled()) {
+      const outcome = await tryOnce();
+      if (outcome.done) return;
+      if (outcome.retryable) {
+        const remainingMs = deadline - Date.now();
+        if (remainingMs > 0) {
+          await delay(Math.min(config.retryIntervalMs, remainingMs));
+          continue;
+        }
+      }
+      if (!isCancelled()) onGiveUp();
+      return;
+    }
   }
 
   function proxyBufferedRequest(req, res, bodyBuffer) {
     const deadline = Date.now() + config.retryTimeoutMs;
     const headers = buildForwardHeaders(req);
     let clientClosed = false;
-    let retryTimer = null;
     let currentUpstreamReq = null;
 
-    const cleanup = () => {
-      if (retryTimer !== null) {
-        clearTimeout(retryTimer);
-        retryTimer = null;
-      }
-    };
-
-    const onClientClose = () => {
-      if (res.writableFinished) {
-        return;
-      }
+    res.on('close', () => {
+      if (res.writableFinished) return;
       clientClosed = true;
-      cleanup();
-      if (currentUpstreamReq) {
-        currentUpstreamReq.destroy();
-        currentUpstreamReq = null;
-      }
-    };
+      currentUpstreamReq?.destroy();
+    });
 
-    res.on('close', onClientClose);
+    const isCancelled = () => clientClosed || res.destroyed || res.writableEnded;
 
-    const attempt = () => {
-      if (clientClosed || res.destroyed || res.writableEnded) {
-        return;
-      }
-
-      let responseStarted = false;
-      let settled = false;
-
-      const upstreamReq = http.request({
-        host: config.upstreamHost,
-        port: config.upstreamPort,
-        method: req.method,
-        path: req.url,
-        headers,
-        agent: false,
-      });
-
-      currentUpstreamReq = upstreamReq;
-
-      upstreamReq.on('response', (upstreamRes) => {
-        if (settled) {
-          upstreamRes.destroy();
-          return;
-        }
-        settled = true;
-        responseStarted = true;
-
-        if (clientClosed || res.destroyed) {
-          upstreamRes.destroy();
-          return;
-        }
-
-        forwardResponse(req, res, upstreamReq, upstreamRes, cleanup);
-      });
-
-      upstreamReq.on('error', (err) => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-
-        if (clientClosed || res.destroyed || res.writableEnded) {
-          return;
-        }
-
-        if (!responseStarted && isRetryableError(err)) {
-          const remainingMs = deadline - Date.now();
-          if (remainingMs > 0) {
-            const delayMs = Math.min(config.retryIntervalMs, remainingMs);
-            retryTimer = setTimeout(() => {
-              retryTimer = null;
-              attempt();
-            }, delayMs);
-            return;
-          }
-        }
-
-        if (!responseStarted) {
-          sendServiceUnavailable(res);
-        } else if (!res.destroyed) {
-          res.destroy();
-        }
-      });
-
-      if (bodyBuffer && bodyBuffer.length > 0) {
-        upstreamReq.end(bodyBuffer);
-      } else {
-        upstreamReq.end();
-      }
-    };
-
-    attempt();
+    retryUpstream(
+      deadline,
+      isCancelled,
+      () =>
+        new Promise((resolve) => {
+          let settled = false;
+          const finish = (outcome) => {
+            if (!settled) {
+              settled = true;
+              resolve(outcome);
+            }
+          };
+          const upstreamReq = http.request({
+            host: config.upstreamHost,
+            port: config.upstreamPort,
+            method: req.method,
+            path: req.url,
+            headers,
+            agent: false,
+          });
+          currentUpstreamReq = upstreamReq;
+          upstreamReq.on('response', (upstreamRes) => {
+            if (settled || isCancelled()) {
+              upstreamRes.destroy();
+              return finish({ done: true });
+            }
+            forwardResponse(req, res, upstreamReq, upstreamRes);
+            finish({ done: true });
+          });
+          upstreamReq.on('error', (err) => {
+            finish({ done: false, retryable: isRetryableError(err) });
+          });
+          if (bodyBuffer?.length) upstreamReq.end(bodyBuffer);
+          else upstreamReq.end();
+        }),
+      () => sendServiceUnavailable(res),
+    );
   }
 
   function proxyStreamingRequest(req, res, initialChunks) {
-    const headers = buildForwardHeaders(req);
     let responseStarted = false;
-
     const upstreamReq = http.request({
       host: config.upstreamHost,
       port: config.upstreamPort,
       method: req.method,
       path: req.url,
-      headers,
+      headers: buildForwardHeaders(req),
       agent: false,
     });
-
     upstreamReq.on('response', (upstreamRes) => {
       responseStarted = true;
-      if (res.destroyed) {
-        upstreamRes.destroy();
-        return;
-      }
-      forwardResponse(req, res, upstreamReq, upstreamRes, () => {});
+      if (res.destroyed) return upstreamRes.destroy();
+      forwardResponse(req, res, upstreamReq, upstreamRes);
     });
-
     upstreamReq.on('error', () => {
-      if (!responseStarted) {
-        sendServiceUnavailable(res);
-      } else if (!res.destroyed) {
-        res.destroy();
-      }
+      if (!responseStarted) sendServiceUnavailable(res);
+      else if (!res.destroyed) res.destroy();
     });
-
     res.on('close', () => {
-      if (!res.writableFinished) {
-        upstreamReq.destroy();
-      }
+      if (!res.writableFinished) upstreamReq.destroy();
     });
-
-    for (const chunk of initialChunks) {
-      upstreamReq.write(chunk);
-    }
+    for (const chunk of initialChunks) upstreamReq.write(chunk);
     req.pipe(upstreamReq);
   }
 
   function handleHttpRequest(req, res) {
-    if (hasNoRequestBody(req)) {
-      proxyBufferedRequest(req, res, null);
-      return;
-    }
-
+    if (hasNoRequestBody(req)) return proxyBufferedRequest(req, res, null);
     const declaredLength = Number.parseInt(req.headers['content-length'] ?? '', 10);
     if (Number.isFinite(declaredLength) && declaredLength > config.maxBufferBytes) {
-      proxyStreamingRequest(req, res, []);
-      return;
+      return proxyStreamingRequest(req, res, []);
     }
-
     const chunks = [];
     let totalBytes = 0;
-    let switchedToStream = false;
+    let switched = false;
     let finished = false;
-
     const onData = (chunk) => {
-      if (finished || switchedToStream) {
-        return;
-      }
+      if (finished || switched) return;
       chunks.push(chunk);
       totalBytes += chunk.length;
-
       if (totalBytes > config.maxBufferBytes) {
-        switchedToStream = true;
+        switched = true;
         req.pause();
         req.off('data', onData);
         req.off('end', onEnd);
@@ -334,20 +225,14 @@ export function createWaitRetryProxy(options = {}) {
         req.resume();
       }
     };
-
     const onEnd = () => {
-      if (finished || switchedToStream) {
-        return;
-      }
+      if (finished || switched) return;
       finished = true;
-      const bodyBuffer = totalBytes > 0 ? Buffer.concat(chunks, totalBytes) : null;
-      proxyBufferedRequest(req, res, bodyBuffer);
+      proxyBufferedRequest(req, res, totalBytes > 0 ? Buffer.concat(chunks, totalBytes) : null);
     };
-
     const onError = () => {
       finished = true;
     };
-
     req.on('data', onData);
     req.on('end', onEnd);
     req.on('error', onError);
@@ -355,123 +240,82 @@ export function createWaitRetryProxy(options = {}) {
 
   function handleUpgrade(req, socket, head) {
     const deadline = Date.now() + config.retryTimeoutMs;
+    const headers = buildForwardHeaders(req);
     socket.setTimeout(0);
     activeSockets.add(socket);
 
     let clientClosed = false;
-    let retryTimer = null;
     let activeUpstream = null;
-
-    const cleanupTimer = () => {
-      if (retryTimer !== null) {
-        clearTimeout(retryTimer);
-        retryTimer = null;
-      }
-    };
-
-    socket.on('close', () => {
+    const onAbort = () => {
       clientClosed = true;
       activeSockets.delete(socket);
-      cleanupTimer();
-      if (activeUpstream && !activeUpstream.destroyed) {
-        activeUpstream.destroy();
-      }
-    });
-
-    socket.on('error', () => {
-      clientClosed = true;
-      cleanupTimer();
-      if (activeUpstream && !activeUpstream.destroyed) {
-        activeUpstream.destroy();
-      }
-    });
-
-    const failUpgrade = () => {
-      cleanupTimer();
-      if (!socket.destroyed && socket.writable) {
-        socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n', () => {
-          if (!socket.destroyed) {
-            socket.destroy();
-          }
-        });
-      } else if (!socket.destroyed) {
-        socket.destroy();
-      }
+      activeUpstream?.destroy();
     };
+    socket.on('close', onAbort);
+    socket.on('error', onAbort);
 
-    const attempt = () => {
-      if (clientClosed || socket.destroyed) {
-        return;
-      }
+    const isCancelled = () => clientClosed || socket.destroyed;
 
-      let connected = false;
-      let settled = false;
-
-      const upstreamSocket = net.connect({
-        host: config.upstreamHost,
-        port: config.upstreamPort,
-      });
-
-      activeUpstream = upstreamSocket;
-
-      upstreamSocket.on('connect', () => {
-        connected = true;
-        settled = true;
-
-        if (clientClosed || socket.destroyed) {
-          upstreamSocket.destroy();
-          return;
-        }
-
-        upstreamSocket.setTimeout(0);
-        upstreamSocket.write(buildRawUpgradeRequest(req));
-        if (head && head.length > 0) {
-          upstreamSocket.write(head);
-        }
-
-        socket.pipe(upstreamSocket);
-        upstreamSocket.pipe(socket);
-      });
-
-      upstreamSocket.on('error', (err) => {
-        if (connected) {
-          if (!socket.destroyed) {
-            socket.destroy();
-          }
-          return;
-        }
-        if (settled) {
-          return;
-        }
-        settled = true;
-
-        if (clientClosed || socket.destroyed) {
-          return;
-        }
-
-        if (isRetryableError(err)) {
-          const remainingMs = deadline - Date.now();
-          if (remainingMs > 0) {
-            const delayMs = Math.min(config.retryIntervalMs, remainingMs);
-            retryTimer = setTimeout(() => {
-              retryTimer = null;
-              attempt();
-            }, delayMs);
-            return;
-          }
-        }
-
-        failUpgrade();
-      });
-
-      upstreamSocket.on('close', () => {
-        if (connected && !socket.destroyed) {
+    retryUpstream(
+      deadline,
+      isCancelled,
+      () =>
+        new Promise((resolve) => {
+          let settled = false;
+          const finish = (outcome) => {
+            if (!settled) {
+              settled = true;
+              resolve(outcome);
+            }
+          };
+          const upstreamReq = http.request({
+            host: config.upstreamHost,
+            port: config.upstreamPort,
+            method: req.method,
+            path: req.url,
+            headers,
+            agent: false,
+          });
+          activeUpstream = upstreamReq;
+          upstreamReq.on('upgrade', (upstreamRes, upstreamSocket, upstreamHead) => {
+            if (isCancelled()) {
+              upstreamSocket.destroy();
+              return finish({ done: true });
+            }
+            activeUpstream = upstreamSocket;
+            upstreamSocket.setTimeout(0);
+            socket.write(formatUpgradeResponse(upstreamRes));
+            if (head?.length) upstreamSocket.write(head);
+            if (upstreamHead?.length) socket.write(upstreamHead);
+            socket.pipe(upstreamSocket);
+            upstreamSocket.pipe(socket);
+            upstreamSocket.on('error', () => {
+              if (!socket.destroyed) socket.destroy();
+            });
+            upstreamSocket.on('close', () => {
+              if (!socket.destroyed) socket.destroy();
+            });
+            finish({ done: true });
+          });
+          upstreamReq.on('response', (upstreamRes) => {
+            upstreamRes.resume();
+            finish({ done: false, retryable: false });
+          });
+          upstreamReq.on('error', (err) => {
+            finish({ done: false, retryable: isRetryableError(err) });
+          });
+          upstreamReq.end();
+        }),
+      () => {
+        if (!socket.destroyed && socket.writable) {
+          socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n', () => {
+            if (!socket.destroyed) socket.destroy();
+          });
+        } else if (!socket.destroyed) {
           socket.destroy();
         }
-      });
-    };
-
-    attempt();
+      },
+    );
   }
 
   const server = http.createServer(handleHttpRequest);
@@ -480,38 +324,22 @@ export function createWaitRetryProxy(options = {}) {
 
   function listen(port = config.listenPort, host = config.listenHost) {
     return new Promise((resolve, reject) => {
-      const onError = (err) => {
-        server.off('listening', onListening);
-        reject(err);
-      };
-      const onListening = () => {
-        server.off('error', onError);
+      server.once('error', reject);
+      server.listen(port, host, () => {
+        server.off('error', reject);
         resolve(server.address());
-      };
-      server.once('error', onError);
-      server.once('listening', onListening);
-      server.listen(port, host);
+      });
     });
   }
 
   function close() {
     return new Promise((resolve, reject) => {
       for (const socket of activeSockets) {
-        if (!socket.destroyed) {
-          socket.destroy();
-        }
+        if (!socket.destroyed) socket.destroy();
       }
       activeSockets.clear();
-      server.close((err) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve();
-        }
-      });
-      if (typeof server.closeIdleConnections === 'function') {
-        server.closeIdleConnections();
-      }
+      server.close((err) => (err ? reject(err) : resolve()));
+      server.closeIdleConnections?.();
     });
   }
 
@@ -543,9 +371,7 @@ if (isMain) {
 
   let shuttingDown = false;
   const shutdown = async () => {
-    if (shuttingDown) {
-      return;
-    }
+    if (shuttingDown) return;
     shuttingDown = true;
     try {
       await proxy.close();

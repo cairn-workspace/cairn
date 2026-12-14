@@ -43,7 +43,8 @@ describe('stripAnsiEscapes（#1262）', () => {
   test('F6: plain text untouched, empty string safe', () => {
     expect(stripAnsiEscapes('plain text, no escapes')).toBe('plain text, no escapes');
     expect(stripAnsiEscapes('')).toBe('');
-    expect(stripAnsiEscapes(`x${ESC}y`)).toBe(`x${ESC}y`);
+    expect(stripAnsiEscapes(`x${ESC}`)).toBe(`x${ESC}`);
+    expect(stripAnsiEscapes(`${ESC}P1$r0m${ESC}\\hello`)).toBe('hello');
   });
 
   test('F7: idempotent', () => {

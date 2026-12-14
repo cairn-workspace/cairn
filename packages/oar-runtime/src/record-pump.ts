@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import type { StreamAppendRequest, StreamAppendResponse, StreamRecordInput } from '@cairn/shared';
 import type { OarStreamRecordPart } from './stream-mapper.js';
 
@@ -5,13 +6,6 @@ export type OarAppendRecords = (input: StreamAppendRequest) => Promise<StreamApp
 export type OarPumpSleep = (ms: number) => Promise<void>;
 
 const TRANSIENT_HTTP_STATUSES = new Set([408, 425, 429]);
-
-function defaultSleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    timer.unref();
-  });
-}
 
 export function httpStatusOf(error: unknown): number | undefined {
   if (typeof error !== 'object' || error === null || !('status' in error)) return undefined;
@@ -101,7 +95,7 @@ export class OarStreamRecordPump {
     this.batchSize = options.batchSize ?? 100;
     this.retryBaseMs = options.retryBaseMs ?? 100;
     this.retryMaxMs = options.retryMaxMs ?? 2_000;
-    this.sleep = options.sleep ?? defaultSleep;
+    this.sleep = options.sleep ?? ((ms) => delay(ms, undefined, { ref: false }));
     if (this.pending.length > 0) this.scheduleKick();
   }
 

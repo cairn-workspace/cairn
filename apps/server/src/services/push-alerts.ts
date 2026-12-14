@@ -1,9 +1,6 @@
-import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { sleep } from '@cairn/shared';
 import { and, eq, or, sql } from 'drizzle-orm';
+import nodemailer from 'nodemailer';
 import type { Db } from '../db/client.js';
 import { pushDelivery } from '../db/schema.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
@@ -26,55 +23,26 @@ export function smtpAlertFallback(env: NodeJS.ProcessEnv = process.env): AlertFa
   const from = decodeURIComponent(url.username);
   if (!/^[^\s<>@]+@[^\s<>@]+$/.test(from))
     throw new Error('SMTP URL username must be a sender email address');
+  const transporter = nodemailer.createTransport({
+    host: url.hostname,
+    port: url.port ? Number(url.port) : url.protocol === 'smtps:' ? 465 : 587,
+    secure: url.protocol === 'smtps:',
+    auth: {
+      user: from,
+      pass: decodeURIComponent(url.password),
+    },
+    connectionTimeout: fallbackSendTimeoutMs,
+    greetingTimeout: fallbackSendTimeoutMs,
+    socketTimeout: fallbackSendTimeoutMs,
+  });
   return {
     async send(message, id) {
-      const config = [
-        `url = ${JSON.stringify(url.href)}`,
-        `mail-from = ${JSON.stringify(from)}`,
-        `mail-rcpt = ${JSON.stringify(address)}`,
-        'ssl-reqd',
-      ].join('\n');
-      const mail = [
-        `From: ${from}`,
-        `To: ${address}`,
-        `Subject: =?UTF-8?B?${Buffer.from(message.title).toString('base64')}?=`,
-        'MIME-Version: 1.0',
-        'Content-Type: text/plain; charset=UTF-8',
-        'Content-Transfer-Encoding: base64',
-        '',
-        Buffer.from(`${message.body}\nNotification: ${id}`).toString('base64'),
-        '',
-      ].join('\r\n');
-      const directory = mkdtempSync(join(tmpdir(), 'cairn-alert-mail-'));
-      const mailPath = join(directory, 'message.eml');
-      try {
-        writeFileSync(mailPath, mail, { mode: 0o600 });
-        await new Promise<void>((resolve, reject) => {
-          const child = spawn(
-            'curl',
-            [
-              '--disable',
-              '--silent',
-              '--show-error',
-              '--max-time',
-              String(fallbackSendTimeoutMs / 1_000),
-              '--config',
-              '-',
-              '--upload-file',
-              mailPath,
-            ],
-            { stdio: ['pipe', 'ignore', 'ignore'] },
-          );
-          child.once('error', () => reject(new Error('SMTP transport unavailable')));
-          child.once('close', (code) =>
-            code === 0 ? resolve() : reject(new Error('SMTP delivery failed')),
-          );
-          child.stdin.on('error', () => {});
-          child.stdin.end(config);
-        });
-      } finally {
-        rmSync(directory, { recursive: true, force: true });
-      }
+      await transporter.sendMail({
+        from,
+        to: address,
+        subject: message.title.replace(/[\r\n]+/g, ' '),
+        text: `${message.body}\nNotification: ${id}`,
+      });
     },
   };
 }

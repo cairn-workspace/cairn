@@ -1,7 +1,9 @@
-const ANSI_ESCAPE_RE =
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: ESC/BEL are the literal bytes of CSI/OSC sequences; there is no alternative spelling.
-  /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
+import stripAnsi from 'strip-ansi';
+
+const ESC = String.fromCharCode(0x1b);
+const BEL = String.fromCharCode(0x07);
+const CONTROL_STRING_RE = new RegExp(`${ESC}[PX^_][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)`, 'g');
 
 export function stripAnsiEscapes(text: string): string {
-  return text.replace(ANSI_ESCAPE_RE, '');
+  return stripAnsi(text.replace(CONTROL_STRING_RE, ''));
 }
