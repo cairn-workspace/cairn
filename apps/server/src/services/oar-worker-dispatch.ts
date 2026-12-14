@@ -3151,9 +3151,7 @@ function epochHasTerminalNonRetriableRefusal(
 
 /**
  * Boundary race: a follow-up relayed into a turn that ended (or was refused) is still
- * unconfirmed. Re-queue it and resume at the next epoch instead of dropping it,
- * UNLESS the epoch ended with a deterministic non-retriable refusal (e.g. workspace_prepare_failed
- * / Task parked), which must park immediately without an infinite retry storm.
+ * unconfirmed. Re-queue it and resume at the next epoch instead of dropping it.
  */
 export async function resumeRelayedFollowupsOnTerminalStatus(
   deps: OarWorkerDispatchDeps,
