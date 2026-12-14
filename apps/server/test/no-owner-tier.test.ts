@@ -415,7 +415,7 @@ describe('s96: one access level for every signed-in member and paired device of 
       {},
       { leaseId: controlBody.leaseId, text: 'hello' },
     );
-    expect(clipRes.status).toBe(409);
+    expect(clipRes.status).toBe(200);
   });
 
   test('a user of another team is still refused (403/404) on the same rows', async () => {
