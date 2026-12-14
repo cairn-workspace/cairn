@@ -23,47 +23,49 @@ function held(patch: Partial<TodoRecord> = {}): TodoRecord {
       modelId: null,
       retryAfterMs: 6 * 24 * 3_600_000,
       probeAt: AT,
-      userResumeAt: null,
+      userResumeAt: AT,
     },
     ...patch,
   } as TodoRecord;
 }
 
-describe('quota 到点继续', () => {
-  test('the row reads 额度用完 · hh:mm 恢复 and offers the resume action', () => {
+describe('quota 自动继续', () => {
+  test('the row reads 额度用完 · 到点将自动继续 · hh:mm when armed by default', () => {
     setActiveLocale('zh');
     const todo = held();
-    expect(quotaResumePhrase('quota', AT)).toEqual({
-      key: '额度用完 · {time} 恢复',
+    expect(quotaResumePhrase('quota', AT, null, true)).toEqual({
+      key: '额度用完 · 到点将自动继续 · {time}',
       params: { time: formatRetryWhen(AT) },
     });
     expect(taskRowCopy({ todo, section: 'working' }).what).toEqual(
-      quotaResumePhrase('quota', AT),
+      quotaResumePhrase('quota', AT, null, true),
     );
-    expect(quotaResumeArmed(todo)).toBe(false);
+    expect(quotaResumeArmed(todo)).toBe(true);
   });
 
   test('arming and disarming is one stored resume time on the step', () => {
-    expect(quotaResumeArmed(held())).toBe(false);
-    expect(quotaResumeArmed(held({ quotaWait: { ...held().quotaWait!, userResumeAt: AT } }))).toBe(
-      true,
+    expect(quotaResumeArmed(held())).toBe(true);
+    const disarmed = held({ quotaWait: { ...held().quotaWait!, userResumeAt: null } });
+    expect(quotaResumeArmed(disarmed)).toBe(false);
+    expect(taskRowCopy({ todo: disarmed, section: 'working' }).what).toEqual(
+      quotaResumePhrase('quota', AT, null, false),
     );
   });
 
-  test('the English copy names the reset time and the same action', () => {
-    const phrase = quotaResumePhrase('quota', AT);
+  test('the English copy names the reset time and the opt-out action', () => {
+    const phrase = quotaResumePhrase('quota', AT, null, true);
     expect(EN[phrase.key]).toContain('Out of quota');
     expect(EN[phrase.key]).toContain('{time}');
-    expect(EN['到点继续']).toBe('Resume at reset');
+    expect(EN['取消自动继续']).toBe('Cancel auto-resume');
   });
 
-  test('the banner never claims an automatic resume', () => {
+  test('the banner shows quota wait info without manual opt-in prompt', () => {
     setActiveLocale('zh');
     const infos = quotaNoticeInfo([held()]);
     expect(infos).not.toBeNull();
     const html = JSON.stringify(infos);
     expect(html).toContain('额度用完');
-    expect(html).not.toContain('自动继续');
+    expect(html).not.toContain('到点继续');
   });
 
   test('the retry hint is one line with no attempt ceiling', () => {

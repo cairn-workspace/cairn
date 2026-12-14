@@ -20,17 +20,23 @@ const WAIT = {
 const DONE = { state: '已完成', reason: '任务已完成，发送消息即可继续' };
 
 describe('threadCopy', () => {
-  it('a building task blocked on quota says it waits for quota, not that it is working', () => {
-    expect(threadCopy(todo({ quotaWait: WAIT }))).toEqual({
+  it('a building task blocked on quota says it waits for quota and auto-resumes when armed', () => {
+    expect(threadCopy(todo({ quotaWait: { ...WAIT, userResumeAt: 100 } }))).toEqual({
       state: '额度用完',
-      reason: '额度用完，点「到点继续」按恢复时间继续',
+      reason: '额度用完，到点将自动继续',
+    });
+    expect(threadCopy(todo({ quotaWait: { ...WAIT, userResumeAt: null } }))).toEqual({
+      state: '额度用完',
+      reason: '额度用完，已取消自动继续',
     });
   });
 
   it('a rate-limited task says it waits for the rate limit', () => {
-    expect(threadCopy(todo({ quotaWait: { ...WAIT, kind: 'capacity' as const } }))).toEqual({
+    expect(
+      threadCopy(todo({ quotaWait: { ...WAIT, kind: 'capacity' as const, userResumeAt: 100 } })),
+    ).toEqual({
       state: '已限流',
-      reason: '被限流，恢复后自动继续运行',
+      reason: '被限流，到点将自动继续',
     });
   });
 

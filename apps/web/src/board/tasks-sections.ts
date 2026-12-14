@@ -157,8 +157,9 @@ export function taskRowCopy(
               : todo.quotaWait != null
                 ? quotaResumePhrase(
                     todo.quotaWait.kind,
-                    todo.quotaWait.probeAt,
+                    todo.quotaWait.userResumeAt ?? todo.quotaWait.probeAt,
                     todo.quotaWait.modelId,
+                    todo.quotaWait.userResumeAt != null,
                   )
                 : todo.waitingOn?.on === 'quota'
                   ? { key: threadCopy(todo).reason }

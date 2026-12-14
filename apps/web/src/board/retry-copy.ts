@@ -36,31 +36,42 @@ export function quotaResumePhrase(
   kind: 'quota' | 'capacity',
   retryAt: number | null,
   modelId: string | null | undefined = null,
+  autoResume = false,
 ): RetryPhrase {
   if (kind === 'quota') {
     if (modelId != null) {
       return retryAt === null
         ? { key: '额度用完 · {model}', params: { model: modelId } }
         : {
-            key: '额度用完 · {model} · {time} 恢复',
+            key: autoResume
+              ? '额度用完 · {model} · 到点将自动继续 · {time}'
+              : '额度用完 · {model} · {time} 恢复',
             params: { model: modelId, time: formatRetryWhen(retryAt) },
           };
     }
     return retryAt === null
       ? { key: '额度用完' }
-      : { key: '额度用完 · {time} 恢复', params: { time: formatRetryWhen(retryAt) } };
+      : {
+          key: autoResume ? '额度用完 · 到点将自动继续 · {time}' : '额度用完 · {time} 恢复',
+          params: { time: formatRetryWhen(retryAt) },
+        };
   }
   if (modelId != null) {
     return retryAt === null
       ? { key: '已限流 · {model}', params: { model: modelId } }
       : {
-          key: '已限流 · {model} · {time} 恢复',
+          key: autoResume
+            ? '已限流 · {model} · 到点将自动继续 · {time}'
+            : '已限流 · {model} · {time} 恢复',
           params: { model: modelId, time: formatRetryWhen(retryAt) },
         };
   }
   return retryAt === null
     ? { key: '已限流' }
-    : { key: '已限流 · {time} 恢复', params: { time: formatRetryWhen(retryAt) } };
+    : {
+        key: autoResume ? '已限流 · 到点将自动继续 · {time}' : '已限流 · {time} 恢复',
+        params: { time: formatRetryWhen(retryAt) },
+      };
 }
 
 export function isWaitingToRetry(todo: Pick<TodoRecord, 'phase' | 'retry'>): boolean {
@@ -176,7 +187,12 @@ export function parkedRetryCopy(retry: Extract<TodoRetryState, { state: 'parked'
 
 export function todoRetryPhrase(todo: TodoRecord): RetryPhrase | null {
   if (todo.quotaWait != null) {
-    return quotaResumePhrase(todo.quotaWait.kind, todo.quotaWait.probeAt, todo.quotaWait.modelId);
+    return quotaResumePhrase(
+      todo.quotaWait.kind,
+      todo.quotaWait.userResumeAt ?? todo.quotaWait.probeAt,
+      todo.quotaWait.modelId,
+      todo.quotaWait.userResumeAt != null,
+    );
   }
   if (todo.waitingOn?.on === 'quota') {
     return quotaResumePhrase('quota', todo.waitingOn.retryAt);

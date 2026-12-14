@@ -384,7 +384,8 @@ describe('Gate 3: rate_limited default wait', () => {
     expect(sessionRow(s, sessionId)?.status).toBe('rate_limited');
     const wait = quotaWaitForSession({ db: s.db }, sessionId);
     expect(wait).toMatchObject({ kind: 'quota', providerId: 'antigravity' });
-    expect(wait?.userResumeAt).toBeNull();
+    expect(wait?.userResumeAt).toBe(wait?.probeAt);
+    expect(wait?.userResumeAt).toBeGreaterThan(0);
     // No silent auto-switch: the only dispatch is the original epoch-1 one and
     // nothing was input to the runner after the rate limit.
     const dispatches = eventsOfKind(events, 'oar.worker');

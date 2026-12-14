@@ -108,9 +108,16 @@ export function threadCopy(todo: TodoRecord): ThreadCopy {
   }
   if (todo.quotaWait != null) {
     const quota = todo.quotaWait.kind === 'quota';
+    const armed = todo.quotaWait.userResumeAt != null;
     return {
       state: quota ? STATUS_WORDS.waitingQuota : STATUS_WORDS.waitingRateLimit,
-      reason: quota ? '额度用完，点「到点继续」按恢复时间继续' : '被限流，恢复后自动继续运行',
+      reason: quota
+        ? armed
+          ? '额度用完，到点将自动继续'
+          : '额度用完，已取消自动继续'
+        : armed
+          ? '被限流，到点将自动继续'
+          : '被限流，已取消自动继续',
     };
   }
   if (todo.owner === 'owner' && RUNNING_PHASES.has(todo.phase))

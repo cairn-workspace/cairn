@@ -117,7 +117,7 @@ export function TaskRowMenu({
   const { live, teamId } = useLiveData();
   const mutations = useApiMutations(teamId);
   const quotaResume = useQuotaResume(teamId, todo);
-  const quotaHeld = todo.quotaWait?.kind === 'quota';
+  const quotaHeld = todo.quotaWait != null;
   const [dialog, setDialog] = useState<'rename' | 'delete' | null>(null);
   const continueAnyway = () => {
     if (!live) {
@@ -190,23 +190,23 @@ export function TaskRowMenu({
             <ArrowUpRight />
             {t('打开任务')}
           </KeyedMenuItem>
-          {quotaHeld && todo.latestBuildId != null && (
+          {quotaHeld && quotaResume.armed && todo.latestBuildId != null && (
             <KeyedMenuItem
               shortcut="T"
               data-action="quota-resume"
-              data-scheduled={quotaResume.armed ? '' : undefined}
-              aria-pressed={quotaResume.armed}
+              data-scheduled=""
+              aria-pressed={true}
               disabled={quotaResume.pending}
               onClick={() => {
                 if (!live) {
                   blockDemoWrite();
                   return;
                 }
-                quotaResume.toggle();
+                quotaResume.cancel();
               }}
             >
               <RotateCw />
-              {t('到点继续')}
+              {t('取消自动继续')}
             </KeyedMenuItem>
           )}
           {deadEndBlockers.length > 0 && (

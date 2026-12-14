@@ -251,10 +251,19 @@ describe('OAR controls and routing', () => {
     expect(sessionRow(s, session.id)?.status).toBe('rate_limited');
     const wait = quotaWaitForSession({ db: s.db }, session.id);
     expect(wait).toMatchObject({ kind: 'quota', providerId: 'antigravity', retryAfterMs: 1_000 });
-    expect(wait?.userResumeAt).toBeNull();
+    expect(wait?.userResumeAt).toBe(wait?.probeAt);
+    expect(wait?.userResumeAt).toBeGreaterThan(0);
     expect(
       s.db.select().from(notification).where(eq(notification.entityId, todoId)).all(),
     ).toMatchObject([{ type: 'quota_wait' }]);
+
+    const disarm = await s.app.request(`/api/todos/${todoId}/resume`, {
+      method: 'POST',
+      headers: ownerHeaders(),
+      body: JSON.stringify({ resume: false }),
+    });
+    expect(disarm.status).toBe(200);
+    expect(((await disarm.json()) as { userResumeAt: number | null }).userResumeAt).toBeNull();
 
     expect(sweepQuotaWaitSteps(schedulerDeps(s), Date.now() + 2_000)).toBe(0);
     expect(events.some((event) => (event as { type?: unknown }).type === 'oar.worker.input')).toBe(

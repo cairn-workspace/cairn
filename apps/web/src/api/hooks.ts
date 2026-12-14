@@ -1507,7 +1507,7 @@ export function useApiMutations(teamId: string | undefined) {
       },
     }),
     quotaResume: useMutation({
-      meta: { action: '到点继续' },
+      meta: { action: '取消自动继续' },
       mutationFn: (input: { todoId: string; resume: boolean }) =>
         unwrapRpc(
           rpcClient.api.todos[':id'].resume.$post({

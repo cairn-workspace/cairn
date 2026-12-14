@@ -224,6 +224,7 @@ export function applyOarQuotaWait(
       : retryAfterMs !== null
         ? now + Math.min(retryAfterMs, QUOTA_PROBE_MAX_MS)
         : now + Math.min(QUOTA_PROBE_BASE_MS * 2 ** Math.max(0, attempts - 1), QUOTA_PROBE_MAX_MS);
+  const optedOut = prior?.state === 'waiting' && sameLane && prior.quota.userResumeAt === null;
   const control: OarQuotaControl = {
     kind: CONTROL_KIND,
     sessionId: input.sessionId,
@@ -239,8 +240,7 @@ export function applyOarQuotaWait(
       lastAt: now,
       attempts,
       probeAt,
-      // A quota wait only resumes after the owner arms it; `probeAt` stays advisory.
-      userResumeAt: null,
+      userResumeAt: optedOut ? null : probeAt,
     },
     createdAt: prior?.createdAt ?? now,
     updatedAt: now,
