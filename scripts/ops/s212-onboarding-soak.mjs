@@ -708,7 +708,11 @@ export async function runOnboardingSoak({ outDir: requestedOutDir = '', skipPack
     });
 
     await step('connect_first_runner', '接入第一台执行机并在设备页显示在线', async () => {
-      await page.goto(`${serverBase}/app/resources/machines`, { waitUntil: 'networkidle' });
+      await page.getByTestId('sidebar-settings').click();
+      await page.getByRole('link', { name: '执行机', exact: true }).click();
+      await page
+        .getByRole('button', { name: '添加执行机' })
+        .waitFor({ state: 'visible', timeout: 15_000 });
       await page.getByRole('button', { name: '添加执行机' }).click();
       const dlg = page.getByRole('dialog', { name: '添加执行机' });
       await dlg.waitFor({ state: 'visible', timeout: 10_000 });
@@ -758,7 +762,6 @@ export async function runOnboardingSoak({ outDir: requestedOutDir = '', skipPack
       const onlineDeadline = Date.now() + 25_000;
       let seenOnline = false;
       while (Date.now() < onlineDeadline) {
-        await page.reload({ waitUntil: 'networkidle' });
         const hasName = await page
           .getByText('clean-stranger-mac')
           .isVisible()
@@ -772,10 +775,14 @@ export async function runOnboardingSoak({ outDir: requestedOutDir = '', skipPack
           seenOnline = true;
           break;
         }
-        await sleep(1000);
+        await sleep(500);
       }
       assert.ok(seenOnline, `clean-stranger-mac did not come online in UI; cliOut=${cliOut}`);
       await shot('05-runner-online.png');
+      await page.getByRole('button', { name: '关闭设置' }).click();
+      await page
+        .getByRole('button', { name: '关闭设置' })
+        .waitFor({ state: 'hidden', timeout: 10_000 });
     });
 
     let firstProjectId = null;
@@ -789,16 +796,18 @@ export async function runOnboardingSoak({ outDir: requestedOutDir = '', skipPack
       execFileSync('git', ['-C', repoDir, 'add', '.']);
       execFileSync('git', ['-C', repoDir, 'commit', '-m', 'init', '--quiet']);
 
-      const projRes = await fetch(`${serverBase}/api/projects`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name: 'Sample Repo', teamId, localPath: repoDir }),
-      });
-      assert.equal(projRes.status, 201);
+      await page.getByTestId('sidebar-new-top').click();
+      await page.locator('#prj-new-name').waitFor({ state: 'visible', timeout: 10_000 });
+      await page.locator('#prj-new-name').fill('Sample Repo');
+      const createProjResp = page.waitForResponse(
+        (r) => r.url().includes('/api/projects') && r.request().method() === 'POST',
+      );
+      await page.getByRole('button', { name: '创建项目' }).click();
+      const projRes = await createProjResp;
+      assert.equal(projRes.status(), 201);
       const proj = await projRes.json();
       firstProjectId = proj.id;
 
-      await page.goto(`${serverBase}/app?project=${proj.id}`, { waitUntil: 'networkidle' });
       const composer = page.getByTestId('home-c').getByTestId('chief-composer-input');
       await composer.waitFor({ state: 'visible', timeout: 15_000 });
       await composer.fill('创建一个代码任务：检查仓库并生成 HELLO.txt');
@@ -834,7 +843,12 @@ export async function runOnboardingSoak({ outDir: requestedOutDir = '', skipPack
         schedRes.status < 300,
         `POST /api/schedules failed: ${schedRes.status} ${await schedRes.text()}`,
       );
-      await page.goto(`${serverBase}/app?pane=tasks&tab=scheduled`, { waitUntil: 'networkidle' });
+      const drawerToggle = page.getByTestId('drawer-toggle');
+      if ((await drawerToggle.getAttribute('aria-expanded')) !== 'true') {
+        await drawerToggle.click();
+      }
+      await page.getByRole('tab', { name: '高级' }).click();
+      await page.getByTestId('advanced-row-schedules').click();
       await page.getByText('每日项目进展摘要').waitFor({ state: 'visible', timeout: 15_000 });
       await shot('07-scheduled-digest.png');
     });
@@ -857,10 +871,25 @@ export async function runOnboardingSoak({ outDir: requestedOutDir = '', skipPack
       log(`mcp-connector created: status=${mcpRecord.status} toolCount=${mcpRecord.toolCount}`);
       assert.equal(mcpRecord.status, 'connected', `mail MCP not connected: ${mcpBodyText}`);
 
-      await page.goto(`${serverBase}/app`, { waitUntil: 'networkidle' });
+      const drawerToggle = page.getByTestId('drawer-toggle');
+      if ((await drawerToggle.getAttribute('aria-expanded')) === 'true') {
+        await drawerToggle.click();
+      }
+      await page.getByText('Coordinator', { exact: true }).first().click();
       const composer = page.getByTestId('home-c').getByTestId('chief-composer-input');
       await composer.waitFor({ state: 'visible', timeout: 15_000 });
       await composer.fill('帮我查一下邮箱：房东说十二月的房租是多少钱，最晚哪天之前要转账？');
+      const sendBtn = page.getByTestId('home-c').getByTestId('chief-composer-send');
+      await sendBtn.waitFor({ state: 'visible', timeout: 15_000 });
+      await page.waitForFunction(
+        () => {
+          const btn = document.querySelector(
+            '[data-testid="home-c"] [data-testid="chief-composer-send"]',
+          );
+          return btn instanceof HTMLButtonElement && !btn.disabled;
+        },
+        { timeout: 15_000 },
+      );
       await composer.press('Enter');
 
       await page.getByTestId('chief-stream').getByText('6800').waitFor({
@@ -908,7 +937,9 @@ export async function runOnboardingSoak({ outDir: requestedOutDir = '', skipPack
         fakeWechat.outboundMessages.some((m) => m.text.includes('7')),
         `WeChat reply did not contain 7: ${JSON.stringify(fakeWechat.outboundMessages)}`,
       );
-      await page.goto(`${serverBase}/app/settings/im`, { waitUntil: 'networkidle' });
+      await page.getByTestId('sidebar-settings').click();
+      await page.getByRole('link', { name: '聊天应用', exact: true }).click();
+      await page.getByText('微信').first().waitFor({ state: 'visible', timeout: 15_000 });
       await shot('09-wechat-im.png');
     });
 

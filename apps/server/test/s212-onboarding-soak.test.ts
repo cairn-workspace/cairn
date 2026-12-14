@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, test } from 'vitest';
 import type { ImEnv } from '../src/services/im/wechat.js';
 import { createWechatAdapter } from '../src/services/im/wechat.js';
@@ -71,5 +74,17 @@ describe('s212 clean-profile onboarding soak invariants', () => {
 
     await adapter.loginStart?.(env);
     expect(urls[0]).toMatch(/^https:\/\/ilinkai\.weixin\.qq\.com\/ilink\/bot\/get_bot_qrcode/);
+  });
+
+  test('onboarding soak script uses SPA navigation without mid-recording full-page goto/reload', () => {
+    const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+    const soakSource = readFileSync(
+      resolve(repoRoot, 'scripts/ops/s212-onboarding-soak.mjs'),
+      'utf8',
+    );
+    const gotoMatches = soakSource.match(/\bpage\.goto\(/g) ?? [];
+    const reloadMatches = soakSource.match(/\bpage\.reload\(/g) ?? [];
+    expect(gotoMatches).toHaveLength(1);
+    expect(reloadMatches).toHaveLength(0);
   });
 });
