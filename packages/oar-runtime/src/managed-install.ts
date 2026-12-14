@@ -55,6 +55,7 @@ export interface ProbeManagedRuntimeOptions extends ManagedRuntimeRegistryOverri
   readonly timeoutMs?: number;
   readonly now?: () => number;
   readonly includeModels?: boolean;
+  readonly forceRefresh?: boolean;
 }
 
 export interface InstallManagedRuntimeOptions extends ManagedRuntimeRegistryOverrides {
@@ -206,11 +207,12 @@ export async function probeManagedRuntime(
   const now = opts?.now ?? (() => Date.now());
   const installable = typeof rt.install === 'function' || typeof rt.upgrade === 'function';
 
+  const forceRefresh = opts?.forceRefresh === true;
   const installFn = rt.installation;
   const snapshot =
     typeof installFn === 'function'
       ? await withTimeout<InstallationSnapshot | undefined>(
-          singleFlightRuntimeProbe(rt, 'installation', () => installFn()),
+          singleFlightRuntimeProbe(rt, 'installation', () => installFn(), { forceRefresh }),
           timeoutMs,
           undefined,
         )
@@ -223,7 +225,7 @@ export async function probeManagedRuntime(
   if (typeof authFn === 'function') {
     if (snapshot !== undefined && snapshot.kind === 'available') {
       const auth = await withTimeout(
-        singleFlightRuntimeProbe(rt, 'authStatus', () => authFn(snapshot)),
+        singleFlightRuntimeProbe(rt, 'authStatus', () => authFn(snapshot), { forceRefresh }),
         timeoutMs,
         undefined,
       );
@@ -258,7 +260,7 @@ export async function probeManagedRuntime(
     typeof listModelsFn === 'function'
   ) {
     const rawResult = await withTimeout(
-      singleFlightRuntimeProbe(rt, 'listModels', () => listModelsFn(snapshot)),
+      singleFlightRuntimeProbe(rt, 'listModels', () => listModelsFn(snapshot), { forceRefresh }),
       timeoutMs,
       undefined,
     );
@@ -377,6 +379,7 @@ export async function installManagedRuntime(
     const after = await probeManagedRuntime(runtime, {
       ...opts,
       includeModels: false,
+      forceRefresh: true,
     });
     const ok = after.installState === 'available';
     return {
@@ -399,6 +402,7 @@ export async function installManagedRuntime(
     const after = await probeManagedRuntime(runtime, {
       ...opts,
       includeModels: false,
+      forceRefresh: true,
     });
     return {
       ok: false,
