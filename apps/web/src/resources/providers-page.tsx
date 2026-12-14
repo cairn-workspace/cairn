@@ -164,7 +164,7 @@ export function ProvidersSection() {
     const oauth = searchParams.get('oauth');
     if (oauth === null) return;
     const presetId = searchParams.get('provider');
-    if (oauth === 'connected' && live && providersQ.isPending) return;
+    if (oauth === 'connected' && live && (providersQ.isPending || providersQ.isFetching)) return;
     if (oauth === 'error') {
       setConnectError(oauthReasonCopy(searchParams.get('reason'), t));
       setAddView('picker');
@@ -185,7 +185,15 @@ export function ProvidersSection() {
       },
       { replace: true },
     );
-  }, [live, providersQ.data, providersQ.isPending, searchParams, setSearchParams, t]);
+  }, [
+    live,
+    providersQ.data,
+    providersQ.isFetching,
+    providersQ.isPending,
+    searchParams,
+    setSearchParams,
+    t,
+  ]);
 
   const setParams = (patch: Record<string, string | null>) => {
     const params = new URLSearchParams(searchParams);
