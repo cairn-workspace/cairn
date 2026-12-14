@@ -1,7 +1,7 @@
-import { type SearchResponse, searchResponseSchema } from '@cairn/shared';
+import { ASK_USER_QUESTION_KIND, type SearchResponse, searchResponseSchema } from '@cairn/shared';
 import type Database from 'better-sqlite3';
 import { describe, expect, test, vi } from 'vitest';
-import { build, project, team, todo, tokenUsage, user } from '../src/db/schema.js';
+import { build, message, project, team, todo, tokenUsage, user } from '../src/db/schema.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const NOW = Date.now();
@@ -106,6 +106,77 @@ describe('search filters: is:', () => {
   test('is:waiting matches confirm and needs_input (the web needs-you phases)', async () => {
     const { s } = corpus();
     expect(titles(await run(s, 'is:waiting'))).toEqual(['web confirm', 'web needs_input']);
+  });
+
+  test('is:waiting includes a building thread with a pending ask_user_question and excludes answered/ended ones', async () => {
+    const { s, web } = corpus();
+    const asking = addThread(s, web, 'web asking', {
+      phase: 'building',
+      latestBuildId: 'b-asking',
+    });
+    s.db
+      .insert(message)
+      .values({
+        id: 'm-asking',
+        conversationId: 'b-asking',
+        role: 'assistant',
+        content: { kind: ASK_USER_QUESTION_KIND, status: 'pending', question: 'go?' },
+        createdAt: NOW,
+      })
+      .run();
+
+    addThread(s, web, 'web answered', {
+      phase: 'building',
+      latestBuildId: 'b-answered',
+    });
+    s.db
+      .insert(message)
+      .values({
+        id: 'm-answered',
+        conversationId: 'b-answered',
+        role: 'assistant',
+        content: { kind: ASK_USER_QUESTION_KIND, status: 'answered', question: 'go?' },
+        createdAt: NOW,
+      })
+      .run();
+
+    addThread(s, web, 'web done stale question', {
+      phase: 'done',
+      latestBuildId: 'b-done-q',
+    });
+    s.db
+      .insert(message)
+      .values({
+        id: 'm-done-q',
+        conversationId: 'b-done-q',
+        role: 'assistant',
+        content: { kind: ASK_USER_QUESTION_KIND, status: 'pending', question: 'old?' },
+        createdAt: NOW,
+      })
+      .run();
+
+    addThread(s, web, 'web superseded question', {
+      phase: 'building',
+      latestBuildId: 'b-superseded-q',
+      supersededBy: asking,
+    });
+    s.db
+      .insert(message)
+      .values({
+        id: 'm-superseded-q',
+        conversationId: 'b-superseded-q',
+        role: 'assistant',
+        content: { kind: ASK_USER_QUESTION_KIND, status: 'pending', question: 'old?' },
+        createdAt: NOW,
+      })
+      .run();
+
+    expect(titles(await run(s, 'is:waiting'))).toEqual([
+      'web confirm',
+      'web needs_input',
+      'web asking',
+    ]);
+    expect(titles(await run(s, '-is:waiting project:web asking'))).toEqual([]);
   });
 
   test('is:running matches queued, planning and building', async () => {

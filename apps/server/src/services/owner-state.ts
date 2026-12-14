@@ -55,12 +55,11 @@ function isEndedStepStatus(status: string): boolean {
 
 const PENDING_QUESTION: SQL = sql`json_extract(${message.content}, '$.kind') = ${ASK_USER_QUESTION_KIND} and json_extract(${message.content}, '$.status') = 'pending'`;
 
+export const HAS_PENDING_QUESTION: SQL = sql`exists (select 1 from ${message} where ${message.conversationId} = ${todo.latestBuildId} and ${PENDING_QUESTION})`;
+
 export const OWNED_CANDIDATE: SQL = and(
   isNull(todo.archivedAt),
-  or(
-    inArray(todo.phase, ['confirm', 'needs_input', 'failed']),
-    sql`exists (select 1 from ${message} where ${message.conversationId} = ${todo.latestBuildId} and ${PENDING_QUESTION})`,
-  ),
+  or(inArray(todo.phase, ['confirm', 'needs_input', 'failed']), HAS_PENDING_QUESTION),
 ) as SQL;
 
 function pendingQuestionIds(db: Db, buildId: string): string[] {

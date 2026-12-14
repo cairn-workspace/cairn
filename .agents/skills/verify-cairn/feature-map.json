@@ -2897,6 +2897,7 @@
           "apps/server/test/oar-worker-cards-survive-owner-message.test.ts",
           "apps/server/test/owner-channel.test.ts",
           "apps/server/test/push.test.ts",
+          "apps/server/test/search-syntax.test.ts",
           "apps/server/test/tasks.test.ts",
           "apps/server/test/thread-owner.test.ts",
           "apps/server/test/thread-push.test.ts",

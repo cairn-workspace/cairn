@@ -37,9 +37,13 @@ describe('searchTodosLocally', () => {
     searchTodosLocally(todos, (id) => projects.get(id), parseSearchQuery(query, NOON));
 
   test('is:waiting includes a task waiting for an answer', () => {
-    const asking = [make('asking-cairn', 'needs_input', 'p1', HOUR, 0)];
+    const asking = [
+      make('asking-cairn', 'needs_input', 'p1', HOUR, 0),
+      { ...make('polling-cairn', 'building', 'p1', HOUR, 0), owner: 'owner' as const, section: 'needs_input' as const },
+      { ...make('failed-handoff', 'failed', 'p1', HOUR, 0), owner: 'owner' as const, section: 'failed' as const },
+    ];
     const result = searchTodosLocally(asking, (id) => projects.get(id), parseSearchQuery('is:waiting', NOON));
-    expect(result.todos.map((t) => t.id)).toEqual(['asking-cairn']);
+    expect(result.todos.map((t) => t.id)).toEqual(['asking-cairn', 'polling-cairn']);
   });
 
   test('is: maps to phases', () => {

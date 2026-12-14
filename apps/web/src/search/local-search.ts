@@ -10,7 +10,13 @@ import type { TodoRecord } from '../fixtures/records.js';
 
 const IS_PHASES: Record<SearchIsState, (todo: TodoRecord) => boolean> = {
   failed: (todo) => todo.phase === 'failed',
-  waiting: (todo) => isWaitingPhase(todo.phase),
+  waiting: (todo) =>
+    isWaitingPhase(todo.phase) ||
+    todo.section === 'needs_input' ||
+    (todo.owner === 'owner' &&
+      todo.phase !== 'failed' &&
+      todo.phase !== 'done' &&
+      todo.phase !== 'closed'),
   running: (todo) => ['queued', 'planning', 'building'].includes(todo.phase),
   done: (todo) => todo.phase === 'done' || todo.phase === 'closed',
 };

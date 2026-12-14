@@ -17,6 +17,7 @@ import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import type { Db } from '../db/client.js';
 import { build, chiefMessage, chiefThread, project, todo, tokenUsage, user } from '../db/schema.js';
 import { foldSearchText, snippetAround } from './chief-history.js';
+import { HAS_PENDING_QUESTION } from './owner-state.js';
 import { listedProjects } from './project-scope.js';
 import { outsideArchivedProject } from './project-visibility.js';
 
@@ -40,7 +41,15 @@ export function containsLike(column: AnySQLiteColumn, pattern: string) {
 
 const IS_CONDITIONS: Record<SearchIsState, SQL> = {
   failed: sql`${todo.phase} = 'failed'`,
-  waiting: inArray(todo.phase, [...WAITING_PHASES]),
+  waiting: or(
+    inArray(todo.phase, [...WAITING_PHASES]),
+    and(
+      isNull(todo.archivedAt),
+      isNull(todo.supersededBy),
+      sql`${todo.phase} NOT IN ('done', 'closed')`,
+      HAS_PENDING_QUESTION,
+    ),
+  ) as SQL,
   running: sql`${todo.phase} IN ('queued', 'planning', 'building')`,
   done: sql`${todo.phase} IN ('done', 'closed')`,
 };
