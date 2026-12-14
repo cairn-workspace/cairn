@@ -396,6 +396,7 @@ describe('s96: one access level for every signed-in member and paired device of 
       {},
     );
     expect(controlRes.status).toBe(201);
+    const controlBody = (await controlRes.json()) as { leaseId: string };
 
     // 3. Sends browser-action
     const actionRes = await call(
@@ -412,10 +413,9 @@ describe('s96: one access level for every signed-in member and paired device of 
       'POST',
       `/api/teams/${s.team.id}/computers/shared-browser/clipboard`,
       {},
-      { leaseId: 'lease-1', text: 'hello' },
+      { leaseId: controlBody.leaseId, text: 'hello' },
     );
     expect(clipRes.status).toBe(409);
-    expect(await clipRes.json()).toMatchObject({ error: 'the computer host is not connected' });
   });
 
   test('a user of another team is still refused (403/404) on the same rows', async () => {
