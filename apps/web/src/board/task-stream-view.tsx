@@ -23,11 +23,7 @@ import { WorkerConversation } from '../oar/worker-conversation.js';
 import { PHASE_UI } from '../phase.js';
 import { RunTraceLink } from '../runs/run-trace-link.js';
 import { DrawerHead } from './drawer-head.js';
-import {
-  readChangesUiMode,
-  TaskChangesPanel,
-  TaskChangesToggle,
-} from './task-changes-panel.js';
+import { readChangesUiMode, TaskChangesPanel, TaskChangesToggle } from './task-changes-panel.js';
 import { TaskShipBar, type TaskShipView, taskShipView } from './task-ship.js';
 import { useNarrow } from './use-narrow.js';
 
@@ -201,7 +197,7 @@ export function TaskStreamView({
           </h2>
           <span className="flex-none text-caption text-content-secondary">{t(modeKey)}</span>
           <span data-testid="helper-stream-trace-link" className="flex-none">
-            <RunTraceLink runId={openedHelper.id} />
+            <RunTraceLink runId={openedHelper.id} appearance="toolbar" />
           </span>
         </DrawerHead>
         <p
@@ -267,12 +263,16 @@ export function TaskStreamView({
               data-status={streamStatus ?? ''}
               className="flex-none"
             >
-              <StatusChip tone={chip.tone}>{t(chip.label)}</StatusChip>
+              <StatusChip tone={chip.tone} variant="inline">
+                {t(chip.label)}
+              </StatusChip>
             </span>
           )
         ) : (
           <span data-testid="task-stream-status" className="flex-none">
-            <StatusChip tone="idle">{t(PHASE_UI[todo.phase].chip)}</StatusChip>
+            <StatusChip tone="idle" variant="inline">
+              {t(PHASE_UI[todo.phase].chip)}
+            </StatusChip>
           </span>
         )}
         {sessionId !== null && changesUiMode !== 'before' && changesState.view !== null && (
@@ -284,7 +284,7 @@ export function TaskStreamView({
         )}
         {sessionId !== null && (
           <span data-testid="task-stream-trace-link" className="flex-none">
-            <RunTraceLink runId={traceId} />
+            <RunTraceLink runId={traceId} appearance="toolbar" />
           </span>
         )}
       </DrawerHead>
@@ -340,8 +340,6 @@ export function TaskStreamView({
             <TaskChangesPanel
               sessionId={sessionId}
               view={changesState.view}
-              running={changesState.running}
-              showShipButton={changesUiMode !== 'optionB'}
               onClose={() => setChangesOpen(false)}
             />
           )}

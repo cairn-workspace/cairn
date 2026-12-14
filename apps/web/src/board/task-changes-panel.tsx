@@ -1,4 +1,3 @@
-import type { TaskShipConflictReason } from '@cairn/shared';
 import { cn } from 'cn';
 import {
   AlertCircle,
@@ -9,22 +8,19 @@ import {
   ExternalLink,
   FileCode2,
   FileDiff,
-  GitMerge,
   GitPullRequest,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '../components/ui/button.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
-import { toastError } from '../components/ui/toaster.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import { useI18n } from '../i18n/provider.js';
 import { DIFF_GUTTER_CLS, DIFF_LINE_SKIN, diffLineGlyph } from '../lib/diff-format.js';
 import { truncateMiddle } from '../lib/truncate-middle.js';
-import { shipOarSession, taskShipConflictOf } from '../oar/api.js';
 import type { TaskShipView } from './task-ship.js';
 
-export type ChangesUiMode = 'before' | 'optionA' | 'optionB';
+export type ChangesUiMode = 'before' | 'optionB';
 
 export type ChangesDiffLineKind = keyof typeof DIFF_LINE_SKIN;
 
@@ -60,11 +56,9 @@ declare global {
 export interface TaskChangesPanelProps {
   sessionId: string;
   view: TaskShipView;
-  running: boolean;
-  showShipButton?: boolean;
+  wrapLines?: boolean;
   diffFixture?: ChangesDiffFixture | null;
   onClose: () => void;
-  onShipped?: () => void;
 }
 
 export interface TaskChangesToggleProps {
@@ -73,27 +67,11 @@ export interface TaskChangesToggleProps {
   onToggle: () => void;
 }
 
-const CONFLICT_WORDS: Record<TaskShipConflictReason, string> = {
-  'not-a-project-task': '这个任务不属于带仓库的项目，无法合并',
-  'no-git-workspace': '这个任务的 Git 工作区已不存在，无法合并',
-  'nothing-to-ship': '暂无需要合并的改动',
-  'already-shipping': '这个任务已在合并中',
-  'session-running': '任务运行结束后才能合并',
-};
-
-const FINAL_CONFLICTS: ReadonlySet<TaskShipConflictReason> = new Set([
-  'not-a-project-task',
-  'no-git-workspace',
-  'nothing-to-ship',
-]);
-
 export function readChangesUiMode(): ChangesUiMode {
-  if (typeof window === 'undefined') return 'optionA';
+  if (typeof window === 'undefined') return 'optionB';
   const raw = new URLSearchParams(window.location.search).get('changesUi');
-  if (raw === 'before' || raw === 'optionB' || raw === 'optionA') {
-    return raw;
-  }
-  return 'optionA';
+  if (raw === 'before') return 'before';
+  return 'optionB';
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -101,7 +79,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isDiffLineKind(value: unknown): value is ChangesDiffLineKind {
-  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(DIFF_LINE_SKIN, value);
+  return typeof value === 'string' && Object.hasOwn(DIFF_LINE_SKIN, value);
 }
 
 function parseDiffLine(raw: unknown): ChangesDiffLine | null {
@@ -224,32 +202,22 @@ function resolvePanelFiles(
   return [];
 }
 
-function summarizeStatus(
-  view: TaskShipView,
-  fileCount: number,
-  conflict: TaskShipConflictReason | null,
-): string {
-  if (conflict) {
-    return '合并受阻';
-  }
+function summarizeStatus(view: TaskShipView, fileCount: number): string {
   switch (view.state) {
-    case 'ready': {
-      const targetPart = view.target ? `合并到 ${view.target}` : '待合并';
-      return fileCount > 0 ? `${fileCount} 个文件 · ${targetPart}` : targetPart;
-    }
+    case 'ready':
+      return fileCount > 0 ? `${fileCount} 个改动文件` : '改动文件';
     case 'shipping':
-      return view.target ? `正在合并到 ${view.target}` : '正在合并';
+      return fileCount > 0 ? `${fileCount} 个改动文件 · 处理中` : '改动处理中';
     case 'shipped': {
       const shortSha = view.headSha ? view.headSha.slice(0, 7) : null;
-      const base = view.target ? `已合并到 ${view.target}` : '已合并';
-      return shortSha ? `${base} · ${shortSha}` : base;
+      return shortSha ? `已交付 · ${shortSha}` : '已交付';
     }
     case 'pull-request': {
       const prNum = extractPrNumber(view.prUrl);
-      return prNum ? `已创建 PR #${prNum}` : '已创建 PR';
+      return prNum ? `PR #${prNum}` : 'Pull Request';
     }
     case 'failed':
-      return view.target ? `未能合并到 ${view.target}` : '未能合并';
+      return fileCount > 0 ? `${fileCount} 个改动文件 · 交付失败` : '交付失败';
   }
 }
 
@@ -275,16 +243,14 @@ export function TaskChangesToggle({ view, open, onToggle }: TaskChangesTogglePro
       aria-pressed={open}
       onClick={onToggle}
       className={cn(
-        'h-7 flex-none gap-1 px-2 text-caption font-medium',
+        'h-7 flex-none gap-1.5 rounded-(--radius-control) px-2 text-caption font-medium',
         open ? 'text-foreground' : 'text-content-secondary hover:text-foreground',
       )}
     >
       <FileDiff aria-hidden="true" className="size-3.5 shrink-0" />
       <span>{t('改动')}</span>
       {fileCount > 0 ? (
-        <span className="rounded bg-secondary px-1 py-0.5 text-[11px] leading-none text-foreground tabular-nums">
-          {fileCount}
-        </span>
+        <span className="text-content-secondary tabular-nums">{fileCount}</span>
       ) : dotClass ? (
         <span className={cn('size-1.5 rounded-full', dotClass)} />
       ) : null}
@@ -295,59 +261,39 @@ export function TaskChangesToggle({ view, open, onToggle }: TaskChangesTogglePro
 export function TaskChangesPanel({
   sessionId,
   view,
-  running,
-  showShipButton = true,
+  wrapLines = false,
   diffFixture,
   onClose,
-  onShipped,
 }: TaskChangesPanelProps) {
   const { t } = useI18n();
-  const [pending, setPending] = useState(false);
-  const [conflict, setConflict] = useState<TaskShipConflictReason | null>(null);
-  const [expandedPaths, setExpandedPaths] = useState<ReadonlySet<string>>(() => new Set());
-
   const files = useMemo(() => resolvePanelFiles(view, diffFixture), [view, diffFixture]);
-
-  useEffect(() => {
-    setConflict(null);
-    setPending(false);
-  }, [sessionId, view.state]);
-
-  useEffect(() => {
-    setExpandedPaths((prev) => {
-      if (prev.size > 0) return prev;
-      const firstWithHunks = files.find((item) => item.hunks.length > 0);
-      return firstWithHunks ? new Set([firstWithHunks.path]) : prev;
-    });
+  const [expandedPaths, setExpandedPaths] = useState<ReadonlySet<string>>(() => {
+    const firstWithHunks = files.find((item) => item.hunks.length > 0);
+    return firstWithHunks ? new Set([firstWithHunks.path]) : new Set();
+  });
+  const totals = useMemo(() => {
+    let additions = 0;
+    let deletions = 0;
+    let hasCounts = false;
+    for (const file of files) {
+      if (file.additions !== null || file.deletions !== null) {
+        hasCounts = true;
+        additions += file.additions ?? 0;
+        deletions += file.deletions ?? 0;
+      }
+    }
+    return hasCounts ? { additions, deletions } : null;
   }, [files]);
 
-  const statusText = summarizeStatus(view, files.length, conflict);
-  const isShipping = view.state === 'shipping' || pending;
-  const canShowAction =
-    showShipButton &&
-    (view.state === 'ready' || view.state === 'shipping' || view.state === 'failed') &&
-    (!conflict || !FINAL_CONFLICTS.has(conflict));
-  const actionDisabled = running || isShipping;
-  const showOptionBHint = !showShipButton && (view.state === 'ready' || view.state === 'failed');
+  useEffect(() => {
+    setExpandedPaths(() => {
+      const firstWithHunks = files.find((item) => item.hunks.length > 0);
+      return firstWithHunks ? new Set([firstWithHunks.path]) : new Set();
+    });
+  }, [sessionId, files]);
 
-  async function handleShip() {
-    if (actionDisabled) return;
-    setPending(true);
-    setConflict(null);
-    try {
-      await shipOarSession(sessionId);
-      onShipped?.();
-    } catch (error: unknown) {
-      const code = taskShipConflictOf(error);
-      if (code) {
-        setConflict(code);
-      } else {
-        toastError(t('未能开始合并，请重试。'), error);
-      }
-    } finally {
-      setPending(false);
-    }
-  }
+  const statusText = summarizeStatus(view, files.length);
+  const isShipping = view.state === 'shipping';
 
   function toggleFile(path: string) {
     setExpandedPaths((prev) => {
@@ -365,15 +311,14 @@ export function TaskChangesPanel({
     <aside
       data-testid="task-changes-panel"
       data-state={view.state}
-      role="region"
       aria-label={t('改动详情')}
       className={cn(
-        'flex min-h-0 flex-col overflow-x-hidden bg-background text-foreground',
+        'flex min-h-0 min-w-0 flex-col overflow-hidden bg-background text-foreground',
         'absolute inset-0 z-20 w-full',
         'md:static md:inset-auto md:z-auto md:w-[360px] md:shrink-0 md:border-l md:border-border',
       )}
     >
-      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2.5">
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
         <div className="flex min-w-0 items-center gap-1.5">
           <Button
             type="button"
@@ -386,15 +331,15 @@ export function TaskChangesPanel({
             <ChevronLeft aria-hidden="true" className="size-4" />
           </Button>
           {view.state === 'shipped' ? (
-            <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-(--diff-add-fg)" />
+            <CheckCircle2 aria-hidden="true" className="size-3.5 shrink-0 text-(--diff-add-fg)" />
           ) : view.state === 'pull-request' ? (
-            <GitPullRequest aria-hidden="true" className="size-4 shrink-0 text-foreground" />
-          ) : view.state === 'failed' || conflict ? (
-            <AlertCircle aria-hidden="true" className="size-4 shrink-0 text-destructive" />
+            <GitPullRequest aria-hidden="true" className="size-3.5 shrink-0 text-foreground" />
+          ) : view.state === 'failed' ? (
+            <AlertCircle aria-hidden="true" className="size-3.5 shrink-0 text-destructive" />
           ) : isShipping ? (
             <RingSpinner className="size-3.5 shrink-0" />
           ) : (
-            <GitMerge aria-hidden="true" className="size-4 shrink-0 text-content-secondary" />
+            <FileDiff aria-hidden="true" className="size-3.5 shrink-0 text-content-secondary" />
           )}
           <span
             data-testid="task-changes-status"
@@ -404,32 +349,13 @@ export function TaskChangesPanel({
           </span>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
-          {canShowAction ? (
-            <Button
-              type="button"
-              size="sm"
-              variant={view.state === 'failed' ? 'secondary' : 'primary'}
-              data-testid="task-changes-ship-button"
-              disabled={actionDisabled}
-              onClick={() => {
-                void handleShip();
-              }}
-              className="h-7 gap-1.5 px-2.5 text-caption"
-            >
-              {isShipping ? (
-                <>
-                  <RingSpinner data-icon="inline-start" />
-                  <span>{t('正在合并')}</span>
-                </>
-              ) : view.state === 'failed' ? (
-                <span>{t('重试')}</span>
-              ) : (
-                <span>{t('合并')}</span>
-              )}
-            </Button>
+        <div className="flex shrink-0 items-center gap-2">
+          {totals ? (
+            <div className="flex items-center gap-1 font-mono text-caption tabular-nums">
+              <span className="text-(--diff-add-fg)">+{totals.additions}</span>
+              <span className="text-destructive">-{totals.deletions}</span>
+            </div>
           ) : null}
-
           <Button
             type="button"
             variant="ghost"
@@ -439,35 +365,16 @@ export function TaskChangesPanel({
             aria-label={t('关闭改动面板')}
             className="hidden size-7 shrink-0 text-content-secondary hover:text-foreground md:inline-flex"
           >
-            <X aria-hidden="true" className="size-4" />
+            <X aria-hidden="true" className="size-3.5" />
           </Button>
         </div>
       </div>
 
-      {showOptionBHint ? (
-        <div
-          data-testid="task-changes-chat-hint"
-          className="border-b border-border bg-secondary/50 px-3 py-1.5 text-caption text-content-secondary"
-        >
-          {t('在对话中输入「合并」即可发起合并')}
-        </div>
-      ) : null}
-
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-        {conflict ? (
-          <div
-            data-testid="task-changes-conflict"
-            className="m-3 flex items-start gap-2 rounded-(--radius-control) border border-border bg-secondary/60 px-3 py-2 text-caption text-foreground"
-          >
-            <AlertCircle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-destructive" />
-            <p className="m-0 min-w-0 break-words leading-relaxed">{t(CONFLICT_WORDS[conflict])}</p>
-          </div>
-        ) : null}
-
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
         {view.state === 'failed' && view.reason ? (
           <div
             data-testid="task-changes-reason"
-            className="m-3 flex items-start gap-2 rounded-(--radius-control) border border-border bg-secondary/60 px-3 py-2 text-caption text-foreground"
+            className="m-3 flex items-start gap-2 rounded-(--radius-control) bg-secondary/60 px-3 py-2 text-caption text-foreground"
           >
             <AlertCircle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-destructive" />
             <p className="m-0 min-w-0 break-words leading-relaxed">{view.reason}</p>
@@ -477,10 +384,12 @@ export function TaskChangesPanel({
         {view.state === 'pull-request' ? (
           <div
             data-testid="task-changes-pr"
-            className="m-3 space-y-2 rounded-(--radius-control) border border-border bg-secondary/60 px-3 py-2.5 text-caption"
+            className="m-3 space-y-2 rounded-(--radius-control) bg-secondary/60 px-3 py-2.5 text-caption"
           >
             {view.reason ? (
-              <p className="m-0 break-words leading-relaxed text-content-secondary">{view.reason}</p>
+              <p className="m-0 break-words leading-relaxed text-content-secondary">
+                {view.reason}
+              </p>
             ) : null}
             <a
               href={view.prUrl}
@@ -495,27 +404,46 @@ export function TaskChangesPanel({
         ) : null}
 
         {files.length > 0 ? (
-          <ul data-testid="task-changes-file-list" className="m-0 list-none divide-y divide-border p-0">
+          <ul data-testid="task-changes-file-list" className="m-0 w-full min-w-0 list-none p-0">
             {files.map((file) => {
               const isOpen = expandedPaths.has(file.path);
               return (
-                <li key={file.path} className="min-w-0">
+                <li
+                  key={file.path}
+                  className="w-full min-w-0 border-b border-border/60 last:border-b-0"
+                >
                   <button
                     type="button"
                     data-testid="task-changes-file-row"
                     aria-expanded={isOpen}
                     onClick={() => toggleFile(file.path)}
-                    className="flex w-full min-w-0 items-center justify-between gap-2 px-3 py-2 text-left text-caption transition-colors hover:bg-secondary/60"
+                    className={cn(
+                      'flex w-full min-w-0 items-center justify-between gap-2 px-3 py-2 text-left text-caption transition-colors',
+                      isOpen ? 'bg-(--menu-hover)' : 'hover:bg-(--menu-hover)',
+                    )}
                   >
                     <div className="flex min-w-0 items-center gap-1.5">
                       {isOpen ? (
-                        <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-content-secondary" />
+                        <ChevronDown
+                          aria-hidden="true"
+                          className="size-3.5 shrink-0 text-content-secondary"
+                        />
                       ) : (
-                        <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-content-secondary" />
+                        <ChevronRight
+                          aria-hidden="true"
+                          className="size-3.5 shrink-0 text-content-secondary"
+                        />
                       )}
-                      <FileCode2 aria-hidden="true" className="size-3.5 shrink-0 text-content-secondary" />
+                      <FileCode2
+                        aria-hidden="true"
+                        className="size-3.5 shrink-0 text-content-secondary"
+                      />
                       <Tooltip>
-                        <TooltipTrigger render={<span className="truncate font-mono text-[11px] text-foreground" />}>
+                        <TooltipTrigger
+                          render={
+                            <span className="truncate font-mono text-caption text-foreground" />
+                          }
+                        >
                           {truncateMiddle(file.path, 34)}
                         </TooltipTrigger>
                         <TooltipContent side="left">{file.path}</TooltipContent>
@@ -523,7 +451,7 @@ export function TaskChangesPanel({
                     </div>
 
                     {file.additions !== null || file.deletions !== null ? (
-                      <div className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] tabular-nums">
+                      <div className="flex shrink-0 items-center gap-1.5 font-mono text-caption tabular-nums">
                         <span className="text-(--diff-add-fg)">+{file.additions ?? 0}</span>
                         <span className="text-destructive">-{file.deletions ?? 0}</span>
                       </div>
@@ -533,21 +461,30 @@ export function TaskChangesPanel({
                   {isOpen ? (
                     <div
                       data-testid="task-changes-diff"
-                      className="border-t border-border bg-secondary/30"
+                      className="w-full min-w-0 overflow-hidden border-t border-border/60 bg-secondary/25"
                     >
                       {file.hunks.length > 0 ? (
-                        <div className="overflow-x-auto font-mono text-[11px] leading-5">
+                        <div
+                          data-testid="task-changes-diff-scroll"
+                          className={cn(
+                            'w-full min-w-0 font-mono text-code leading-5',
+                            wrapLines ? 'overflow-x-hidden' : 'overflow-x-auto',
+                          )}
+                        >
                           {file.hunks.map((hunk, hunkIdx) => (
-                            <div key={`${file.path}-${hunkIdx}`}>
-                              <div className="bg-secondary/70 px-2.5 py-0.5 text-[10px] text-content-secondary">
+                            <div key={`${file.path}-${hunkIdx}`} className="w-full min-w-0">
+                              <div className="truncate bg-secondary/60 px-2.5 py-0.5 text-caption text-content-secondary">
                                 {hunk.header}
                               </div>
-                              <div>
+                              <div className="w-full min-w-0">
                                 {hunk.lines.map((line, lineIdx) => (
                                   <div
                                     key={`${hunkIdx}-${lineIdx}`}
                                     className={cn(
-                                      'flex min-w-max items-stretch whitespace-pre',
+                                      'flex items-stretch',
+                                      wrapLines
+                                        ? 'w-full min-w-0 whitespace-pre-wrap break-all'
+                                        : 'min-w-max whitespace-pre',
                                       DIFF_LINE_SKIN[line.kind],
                                     )}
                                   >
@@ -560,7 +497,9 @@ export function TaskChangesPanel({
                                     <span className="w-4 shrink-0 select-none text-center">
                                       {diffLineGlyph(line.kind)}
                                     </span>
-                                    <span className="pr-3">{line.text}</span>
+                                    <span className={cn('pr-3', wrapLines && 'min-w-0 flex-1')}>
+                                      {line.text}
+                                    </span>
                                   </div>
                                 ))}
                               </div>
@@ -581,7 +520,7 @@ export function TaskChangesPanel({
         ) : (
           <div className="px-3 py-4 text-caption text-content-secondary">
             {view.state === 'shipped'
-              ? t('改动已完成合并。')
+              ? t('改动已完成交付。')
               : view.state === 'pull-request'
                 ? t('改动已推送到对应的 Pull Request。')
                 : t('当前没有可展示的文件列表。')}
