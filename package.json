@@ -20,6 +20,7 @@
     "prepush": "node scripts/prepush.mjs",
     "test:changed": "node scripts/test-changed.mjs",
     "check:oar-zero-stale": "node scripts/oar-zero-stale-scan.mjs --strict",
+    "check:oar-boundary": "node scripts/oar-boundary-gate.mjs",
     "check:dead-code": "knip --production --include files",
     "spec:parse": "node scripts/spec-parse-gate.mjs",
     "format": "biome format --write ."

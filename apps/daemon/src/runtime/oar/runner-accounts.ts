@@ -13,19 +13,24 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
   type AvailableInstallation,
   antigravityRuntime,
-  claudeRuntime,
   codexRuntime,
-  devinRuntime,
   type LoginResult,
-  opencodeRuntime,
   type ProviderLoginInteraction,
   type Runtime,
 } from '@botiverse/oar';
+import {
+  claudeRuntime,
+  copyRuntimeNativeCredentials,
+  devinRuntime,
+  opencodeRuntime,
+  runtimePrimaryStoreFile,
+  runtimeSecretEnvKeys,
+} from '@cairn/oar-runtime';
 import {
   ACCOUNT_VENDOR_NAMES,
   type AccountState,
@@ -50,12 +55,7 @@ export const RUNNER_ACCOUNT_VENDORS = [
 export type RunnerAccountVendor = (typeof RUNNER_ACCOUNT_VENDORS)[number];
 
 /** Env vars stripped when launching Claude workers so the active account dir is authoritative. */
-export const CLAUDE_STRIPPED_ENV_KEYS = [
-  'ANTHROPIC_API_KEY',
-  'ANTHROPIC_AUTH_TOKEN',
-  'CLAUDE_CODE_OAUTH_TOKEN',
-  'AWS_BEARER_TOKEN_BEDROCK',
-] as const;
+export const CLAUDE_STRIPPED_ENV_KEYS: readonly string[] = runtimeSecretEnvKeys(claudeRuntime);
 
 export interface StoredAccountMeta {
   readonly id: string;
@@ -197,53 +197,32 @@ function copyNativeCliCredentials(
   const dir = accountDirFor(home, vendor, accountId);
   ensureDir0700(dir);
   const userHome = homedir();
-  const xdgData =
-    typeof env.XDG_DATA_HOME === 'string' && env.XDG_DATA_HOME.trim() !== ''
-      ? env.XDG_DATA_HOME.trim()
-      : join(userHome, '.local', 'share');
   const xdgConfig =
     typeof env.XDG_CONFIG_HOME === 'string' && env.XDG_CONFIG_HOME.trim() !== ''
       ? env.XDG_CONFIG_HOME.trim()
       : join(userHome, '.config');
   switch (vendor) {
     case 'claude': {
-      const srcDir =
-        typeof env.CLAUDE_CONFIG_DIR === 'string' && env.CLAUDE_CONFIG_DIR.trim() !== ''
-          ? env.CLAUDE_CONFIG_DIR.trim()
-          : join(userHome, '.claude');
-      copyIfExists(join(srcDir, '.credentials.json'), join(dir, '.credentials.json'));
-      copyIfExists(join(srcDir, 'settings.json'), join(dir, 'settings.json'));
+      copyRuntimeNativeCredentials(claudeRuntime, env, { CLAUDE_CONFIG_DIR: dir }, userHome);
       break;
     }
     case 'codex': {
-      const srcDir =
-        typeof env.CODEX_HOME === 'string' && env.CODEX_HOME.trim() !== ''
-          ? env.CODEX_HOME.trim()
-          : join(userHome, '.codex');
-      copyIfExists(join(srcDir, 'auth.json'), join(dir, 'auth.json'));
-      copyIfExists(join(srcDir, 'config.toml'), join(dir, 'config.toml'));
+      copyRuntimeNativeCredentials(codexRuntime, env, { CODEX_HOME: dir }, userHome);
       break;
     }
     case 'devin': {
       const targetEnv = accountEnvFor(home, vendor, accountId);
-      const targetDataHome = targetEnv.XDG_DATA_HOME ?? join(dir, 'data');
-      copyIfExists(
-        join(xdgData, 'devin', 'credentials.toml'),
-        join(targetDataHome, 'devin', 'credentials.toml'),
-      );
+      copyRuntimeNativeCredentials(devinRuntime, env, targetEnv, userHome);
       break;
     }
     case 'opencode': {
       const targetEnv = accountEnvFor(home, vendor, accountId);
-      const targetDataHome = targetEnv.XDG_DATA_HOME ?? join(dir, 'data');
-      copyIfExists(
-        join(xdgData, 'opencode', 'opencode.db'),
-        join(targetDataHome, 'opencode', 'opencode.db'),
-      );
-      copyIfExists(
-        join(xdgData, 'opencode', 'auth.json'),
-        join(targetDataHome, 'opencode', 'auth.json'),
-      );
+      copyRuntimeNativeCredentials(opencodeRuntime, env, targetEnv, userHome);
+      const srcAuth = runtimePrimaryStoreFile(opencodeRuntime, env, userHome);
+      const dstAuth = runtimePrimaryStoreFile(opencodeRuntime, targetEnv, userHome);
+      if (srcAuth && dstAuth) {
+        copyIfExists(join(dirname(srcAuth), 'opencode.db'), join(dirname(dstAuth), 'opencode.db'));
+      }
       break;
     }
     case 'antigravity': {
@@ -302,11 +281,11 @@ function extractDevinStaticToken(raw: string): string | null {
 }
 
 function devinCredentialsPathForEnv(env: Readonly<Record<string, string | undefined>>): string {
-  const dataHome =
-    typeof env.XDG_DATA_HOME === 'string' && env.XDG_DATA_HOME.trim() !== ''
-      ? env.XDG_DATA_HOME.trim()
-      : join(homedir(), '.local', 'share');
-  return join(dataHome, 'devin', 'credentials.toml');
+  const resolved = runtimePrimaryStoreFile(devinRuntime, env);
+  if (resolved === null) {
+    throw new Error('devinRuntime credentials store did not resolve a file path');
+  }
+  return resolved;
 }
 
 function probeDevinLocalAuth(probeEnv: Readonly<Record<string, string>>): {
@@ -329,11 +308,9 @@ function probeOpenCodeLocalAuth(
   kind: 'logged_in' | 'logged_out';
   account?: { email?: string; displayName?: string; plan?: string; expiresAt?: string };
 } {
-  const dataHome =
-    typeof probeEnv.XDG_DATA_HOME === 'string' && probeEnv.XDG_DATA_HOME.trim() !== ''
-      ? probeEnv.XDG_DATA_HOME.trim()
-      : join(homedir(), '.local', 'share');
-  const opencodeDir = join(dataHome, 'opencode');
+  const authPath = runtimePrimaryStoreFile(opencodeRuntime, probeEnv);
+  if (authPath === null) return { kind: 'logged_out' };
+  const opencodeDir = dirname(authPath);
 
   // 1. Check OpenCode v2.4+ SQLite store (`opencode.db`: `credential` and `account` tables).
   const dbPath = join(opencodeDir, 'opencode.db');
@@ -444,8 +421,6 @@ function probeOpenCodeLocalAuth(
     }
   }
 
-  // 2. Check OpenCode `auth.json` credential store (`<XDG_DATA_HOME>/opencode/auth.json`).
-  const authPath = join(opencodeDir, 'auth.json');
   if (existsSync(authPath)) {
     try {
       const parsed = JSON.parse(readFileSync(authPath, 'utf8'));

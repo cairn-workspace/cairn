@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
+import { claudeRuntime, runtimeDefaultHomeDir } from '@cairn/oar-runtime';
 import {
   type CreateSkillBody,
   MAX_SKILL_FILE_BYTES,
@@ -121,7 +122,11 @@ export function scanSkillsRoot(
 }
 
 export function sharedAgentSkillRoots(): [agents: string, claude: string] {
-  return [join(homedir(), '.agents', 'skills'), join(homedir(), '.claude', 'skills')];
+  const claudeHome = runtimeDefaultHomeDir(claudeRuntime);
+  if (!claudeHome) {
+    throw new Error('claudeRuntime credentials store missing defaultDirectory');
+  }
+  return [join(homedir(), '.agents', 'skills'), join(claudeHome, 'skills')];
 }
 
 export type SkillOrigin = 'cairn' | 'project' | 'shared';
