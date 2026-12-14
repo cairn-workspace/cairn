@@ -13,14 +13,12 @@ import {
 } from '../src/db/schema.js';
 import { admitAutomationTrigger } from '../src/services/automation-pipeline.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
+import { createScheduler } from '../src/services/scheduler.js';
 import {
-  createScheduler,
   DISPATCH_CIRCUIT_BREAK_FAILURES,
-  reenableSchedule,
-} from '../src/services/scheduler.js';
-import {
   finishScheduledStep,
   recordScheduleFailure,
+  reenableSchedule,
   updateSchedule,
 } from '../src/services/schedules.js';
 import {

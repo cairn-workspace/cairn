@@ -20,8 +20,6 @@ import {
 import { listedProjects, projectNotFound } from './project-scope.js';
 import { guardTeamMemory, syncTeamMemoryEntries } from './team-memory.js';
 
-export { memoryDocumentVersion } from './memory.js';
-
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type Row = typeof agentMemory.$inferSelect;
 export type MemoryDocumentOwner = Pick<Row, 'teamId' | 'agentId' | 'projectId'> &

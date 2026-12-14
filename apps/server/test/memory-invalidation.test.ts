@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { agentMemory } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { composeChiefSystemPrompt } from '../src/services/chief.js';
-import { memoryDocumentVersion } from '../src/services/memory-documents.js';
+import { memoryDocumentVersion } from '../src/services/memory.js';
 import {
   AGENT_ID,
   executeWorkerMemoryTool,

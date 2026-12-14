@@ -3,8 +3,8 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { agentMemory, team as teamTable } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { memoryDocumentVersion } from '../src/services/memory.js';
 import { executeMemoryToolForStep } from '../src/services/memory-corrections.js';
-import { memoryDocumentVersion } from '../src/services/memory-documents.js';
 import { executeWorkerMemoryTool } from './chief-harness.js';
 import { bootServer, type TestServer } from './helpers.js';
 

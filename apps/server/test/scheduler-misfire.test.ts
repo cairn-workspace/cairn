@@ -2,11 +2,8 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { schedule as scheduleTable } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import {
-  createScheduler,
-  MISFIRE_COALESCE_WINDOW_MS,
-  reenableSchedule,
-} from '../src/services/scheduler.js';
+import { createScheduler, MISFIRE_COALESCE_WINDOW_MS } from '../src/services/scheduler.js';
+import { reenableSchedule } from '../src/services/schedules.js';
 import {
   bootServer,
   insertMachine,

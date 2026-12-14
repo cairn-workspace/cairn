@@ -60,8 +60,6 @@ import { sweepQuotaWaitSteps } from './quota-wait.js';
 import { profileForStep } from './routing-rules.js';
 import { sweepOfflineRunners } from './runner-offline.js';
 
-export { DISPATCH_CIRCUIT_BREAK_FAILURES } from './schedules.js';
-
 import {
   ARCHIVED_SCHEDULE_PAUSE_REASON,
   assertWorkerScheduleInterval,
@@ -117,8 +115,6 @@ export function applyMisfireCoalescing(
   notifyScheduleClock(deps.db);
   return true;
 }
-
-export { reenableSchedule } from './schedules.js';
 
 const INPUT_ACCEPTING_OAR_WORKER_STATUSES = new Set([
   'opening',
