@@ -469,17 +469,34 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       cleanEnv.CAIRN_SKIP_S175_GATES = '1';
       cleanEnv.XDG_STATE_HOME = xdgState;
 
-      const res = spawnSync(process.execPath, [SHIP_SCRIPT, '--dry-run', '--worktree', cloneDir], {
+      const dryRes = spawnSync(
+        process.execPath,
+        [SHIP_SCRIPT, '--dry-run', '--worktree', cloneDir],
+        {
+          cwd: cloneDir,
+          env: cleanEnv,
+          encoding: 'utf8',
+        },
+      );
+
+      assert.equal(dryRes.status, 0, dryRes.stderr || dryRes.stdout);
+      const dryOut = JSON.parse(dryRes.stdout.trim());
+      assert.equal(dryOut.dryRun, true);
+      assert.deepEqual(readInvocations(logFile), [
+        { step: 'e2e', script: 'scripts/e2e-affected.mjs' },
+      ]);
+
+      fs.rmSync(logFile, { force: true });
+      const realRes = spawnSync(process.execPath, [SHIP_SCRIPT, '--worktree', cloneDir], {
         cwd: cloneDir,
         env: cleanEnv,
         encoding: 'utf8',
       });
 
-      assert.equal(res.status, 0, res.stderr || res.stdout);
-      const out = JSON.parse(res.stdout.trim());
-      assert.equal(out.dryRun, true);
-      const steps = readInvocations(logFile);
-      assert.deepEqual(steps, [
+      assert.equal(realRes.status, 0, realRes.stderr || realRes.stdout);
+      const realOut = JSON.parse(realRes.stdout.trim());
+      assert.equal(realOut.integrated, true);
+      assert.deepEqual(readInvocations(logFile), [
         { step: 'heavy', script: 'scripts/ops/heavy.sh' },
         { step: 'e2e', script: 'scripts/e2e-affected.mjs' },
       ]);

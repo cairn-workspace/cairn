@@ -194,7 +194,7 @@ function runChangedAreaE2e({ worktreeDir, baseSha, slice, evidenceDir, dryRun = 
   const e2eArgs = dryRun ? [e2eScript, '--dry-run'] : [e2eScript];
 
   const result = withWorktreeNodeModules(worktreeDir, () => {
-    if (fs.existsSync(heavyScript)) {
+    if (!dryRun && fs.existsSync(heavyScript)) {
       return spawnSync('bash', [heavyScript, process.execPath, ...e2eArgs], {
         cwd: worktreeDir,
         env,
