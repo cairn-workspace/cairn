@@ -673,6 +673,7 @@ export function ComputersTab({
                           type="button"
                           data-testid="desktop-screen-enlarge"
                           aria-pressed={enlarged}
+                          aria-keyshortcuts={enlarged ? 'Escape' : undefined}
                           className={ICON_BTN}
                           onClick={() => setEnlarged((prev) => !prev)}
                         />
