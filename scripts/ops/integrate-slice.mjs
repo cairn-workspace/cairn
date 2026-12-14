@@ -295,6 +295,21 @@ function runS175Gates({ worktreeDir, baseSha, evidenceDir }) {
   };
 }
 
+function isCiHost(env = process.env) {
+  const v = env.CI;
+  return Boolean(v && v !== '' && v !== '0' && v !== 'false');
+}
+
+function isMultiSpecPlaywrightRefusal(e2eResult) {
+  const output = `${e2eResult.stderr ?? ''}\n${e2eResult.stdout ?? ''}`;
+  return /Playwright refuses a full or multi-file local E2E run on non-CI hosts/i.test(output);
+}
+
+function extractCiRunUrl(output) {
+  const match = String(output ?? '').match(/https?:\/\/[^\s"'<>]+\/actions\/runs\/\d+/);
+  return match ? match[0] : null;
+}
+
 function writeProducedEvidence({
   evidenceDir,
   slice,
@@ -308,6 +323,7 @@ function writeProducedEvidence({
   logContent,
   mutationScore = null,
   s175ReportPath = null,
+  ciRunUrl = null,
 }) {
   fs.mkdirSync(evidenceDir, { recursive: true });
   const logPath = path.join(evidenceDir, 'gate-e2e.log');
@@ -325,6 +341,7 @@ function writeProducedEvidence({
     run_id: runId,
     log_digest: logDigest,
     log_path: logPath,
+    ...(ciRunUrl ? { ci_run_url: ciRunUrl } : {}),
     ...(mutationScore !== null ? { mutation_score: mutationScore } : {}),
     ...(s175ReportPath ? { s175_gates_report: s175ReportPath } : {}),
     timestamp: new Date().toISOString(),
@@ -341,6 +358,7 @@ function runInternalGateChecks({
   headSha,
   evidenceDir,
   dryRun = false,
+  allowPreflightDelegation = false,
 }) {
   const baseRes = runGit(branchWorktree, ['merge-base', ancestorRef, headSha], { allowFail: true });
   const baseSha = baseRes.ok && baseRes.out ? baseRes.out : ancestorRef;
@@ -354,7 +372,14 @@ function runInternalGateChecks({
     dryRun,
   });
 
-  if (!e2eResult.ok) {
+  const delegatedToPreflight =
+    !e2eResult.ok &&
+    !dryRun &&
+    allowPreflightDelegation &&
+    !isCiHost() &&
+    isMultiSpecPlaywrightRefusal(e2eResult);
+
+  if (!e2eResult.ok && !delegatedToPreflight) {
     const logContent = `[run_id=${runId}] [step=e2e] [status=${e2eResult.status}]\n${e2eResult.stdout}\n${e2eResult.stderr}\n`;
     writeProducedEvidence({
       evidenceDir,
@@ -383,7 +408,7 @@ function runInternalGateChecks({
 
   const combinedLog = [
     `[run_id=${runId}] [head=${headSha}] [base=${baseSha}]`,
-    `[step=e2e] [status=${e2eResult.status}]`,
+    `[step=e2e] [delegated=${delegatedToPreflight}] [status=${e2eResult.status}]`,
     e2eResult.stdout,
     e2eResult.stderr,
     `[step=s175] [skipped=${s175Result.skipped}] [status=${s175Result.status ?? 0}]`,
@@ -412,6 +437,22 @@ function runInternalGateChecks({
       1,
       { code: 'S175_GATE_FAILED', run_id: runId },
     );
+  }
+
+  if (delegatedToPreflight) {
+    return {
+      delegatedToPreflight: true,
+      runId,
+      baseSha,
+      combinedLog,
+      mutationScore: s175Result.mutationScore,
+      s175ReportPath: s175Result.reportPath,
+      payload: {
+        run_id: runId,
+        producer: 'preflight-ci',
+      },
+      logDigest: null,
+    };
   }
 
   return writeProducedEvidence({
@@ -544,7 +585,7 @@ function resolveMainAncestorRef(cwd, baseRef) {
   return baseRef;
 }
 
-function runOpsScript(scriptPath, scriptArgs, cwd) {
+function runOpsScript(scriptPath, scriptArgs, cwd, { allowFail = false } = {}) {
   const result = spawnSync(process.execPath, [scriptPath, ...scriptArgs], {
     cwd,
     env: process.env,
@@ -553,7 +594,7 @@ function runOpsScript(scriptPath, scriptArgs, cwd) {
     maxBuffer: 20 * 1024 * 1024,
   });
 
-  if (result.status !== 0) {
+  if (result.status !== 0 && !allowFail) {
     const rawCombined = stripAnsi(`${result.stderr ?? ''}\n${result.stdout ?? ''}`);
     const detail = formatFailureOutput({
       stdout: result.stdout ?? '',
@@ -566,6 +607,13 @@ function runOpsScript(scriptPath, scriptArgs, cwd) {
       isBaseMoved ? { code: 'BASE_MOVED' } : {},
     );
   }
+
+  return {
+    ok: result.status === 0,
+    status: result.status ?? 1,
+    stdout: result.stdout ?? '',
+    stderr: result.stderr ?? '',
+  };
 }
 
 function landLocalFastForward({ branchWorktree, intWt, baseRef, branch, headSha }) {
@@ -692,7 +740,7 @@ function main() {
     ? resolveMainAncestorRef(branchWorktree, baseRef)
     : baseRef;
 
-  const produced = args.githubCi
+  let produced = args.githubCi
     ? verifyGithubActionsGate({
         branchWorktree,
         slice: args.slice,
@@ -711,6 +759,7 @@ function main() {
         headSha: head.out,
         evidenceDir,
         dryRun: args.dryRun,
+        allowPreflightDelegation: useSingleTrunkMain,
       });
 
   const testedSha = head.out;
@@ -754,7 +803,71 @@ function main() {
       process.env.CAIRN_PUSH_QUEUE_SCRIPT || path.join(OPS_DIR, 'push-queue.mjs');
     const reason = `slice ${args.slice}`;
 
-    runOpsScript(preflightScript, ['--wait', '--reason', reason], branchWorktree);
+    if (produced.delegatedToPreflight) {
+      const preflightRes = runOpsScript(
+        preflightScript,
+        ['--wait', '--reason', reason],
+        branchWorktree,
+        { allowFail: true },
+      );
+      const preflightOut = `${preflightRes.stdout}\n${preflightRes.stderr}`;
+      const ciRunUrl = extractCiRunUrl(preflightOut);
+      const verifiedHead =
+        runGit(branchWorktree, ['rev-parse', 'HEAD'], { allowFail: true }).out || head.out;
+      const fullLog = [
+        produced.combinedLog,
+        `[step=preflight] [status=${preflightRes.status}]${ciRunUrl ? ` [ci_run_url=${ciRunUrl}]` : ''}`,
+        preflightRes.stdout,
+        preflightRes.stderr,
+        '',
+      ].join('\n');
+
+      if (!preflightRes.ok) {
+        writeProducedEvidence({
+          evidenceDir,
+          slice: args.slice,
+          branch: branchRes.out,
+          baseSha: produced.baseSha,
+          baseRef: initialAncestorRef,
+          headSha: verifiedHead,
+          verdict: 'FAIL',
+          producer: 'preflight-ci',
+          runId: produced.runId,
+          logContent: fullLog,
+          mutationScore: produced.mutationScore,
+          s175ReportPath: produced.s175ReportPath,
+          ciRunUrl,
+        });
+        const detail = (preflightRes.stderr || preflightRes.stdout || '').trim();
+        const isBaseMoved = /BASE_MOVED|not an ancestor|non-fast-forward|behind/i.test(detail);
+        fail(
+          `${path.basename(preflightScript)} failed (code ${preflightRes.status}): ${detail}`,
+          isBaseMoved ? 2 : 1,
+          isBaseMoved
+            ? { code: 'BASE_MOVED', run_id: produced.runId }
+            : { code: 'PREFLIGHT_E2E_FAILED', run_id: produced.runId },
+        );
+      }
+
+      produced = writeProducedEvidence({
+        evidenceDir,
+        slice: args.slice,
+        branch: branchRes.out,
+        baseSha: produced.baseSha,
+        baseRef: initialAncestorRef,
+        headSha: verifiedHead,
+        verdict: 'PASS',
+        producer: 'preflight-ci',
+        runId: produced.runId,
+        logContent: fullLog,
+        mutationScore: produced.mutationScore,
+        s175ReportPath: produced.s175ReportPath,
+        ciRunUrl,
+      });
+    } else {
+      runOpsScript(preflightScript, ['--wait', '--reason', reason], branchWorktree);
+    }
+
     runOpsScript(pushQueueScript, ['--wait', '--reason', reason], branchWorktree);
 
     console.log(

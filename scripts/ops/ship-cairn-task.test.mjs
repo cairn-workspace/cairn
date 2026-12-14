@@ -657,4 +657,150 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       fs.rmSync(rootDir, { recursive: true, force: true });
     }
   });
+
+  it('delegates multi-spec E2E on non-CI hosts to preflight --wait and fails closed if preflight fails (s225)', () => {
+    const rootDir = makeTempDir('cairn-ship-multispec-');
+    try {
+      const { bareDir } = createBareOriginWithMain(rootDir);
+      const cloneDir = path.join(rootDir, 'clone');
+      git(rootDir, ['clone', bareDir, cloneDir]);
+      initGitIdentity(cloneDir);
+      git(cloneDir, ['checkout', '-b', 'lane/s225-multispec']);
+      fs.mkdirSync(path.join(cloneDir, 'apps', 'web', 'src', 'styles'), { recursive: true });
+      fs.writeFileSync(
+        path.join(cloneDir, 'apps', 'web', 'src', 'styles', 'app.css'),
+        'body{}\n',
+        'utf8',
+      );
+      git(cloneDir, ['add', 'apps/web/src/styles/app.css']);
+      git(cloneDir, ['commit', '-m', 'feat: shared web change']);
+      const headSha = git(cloneDir, ['rev-parse', 'HEAD']);
+
+      const binDir = path.join(rootDir, 'stubs');
+      fs.mkdirSync(binDir, { recursive: true });
+      const logFile = path.join(rootDir, 'multispec-invocations.jsonl');
+      const runUrl = 'https://github.com/xiechimon/cairn/actions/runs/8880022511';
+
+      const heavyScript = path.join(binDir, 'heavy.sh');
+      const e2eScript = path.join(binDir, 'e2e-affected.mjs');
+      const preflightOkScript = path.join(binDir, 'preflight-ok.mjs');
+      const preflightFailScript = path.join(binDir, 'preflight-fail.mjs');
+      const pushQueueScript = path.join(binDir, 'push-queue.mjs');
+
+      fs.writeFileSync(heavyScript, '#!/usr/bin/env bash\nexec "$@"\n', { mode: 0o755 });
+      fs.writeFileSync(
+        e2eScript,
+        [
+          "import fs from 'node:fs';",
+          `fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ step: 'e2e' }) + '\\n');`,
+          'console.error("Error: Playwright refuses a full or multi-file local E2E run on non-CI hosts (even with CAIRN_LOCAL_HEAVY=1).");',
+          'process.exit(1);',
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+      fs.writeFileSync(
+        preflightOkScript,
+        [
+          "import fs from 'node:fs';",
+          `fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ step: 'preflight', argv: process.argv.slice(2) }) + '\\n');`,
+          `console.log(${JSON.stringify(`[preflight] ci run: ${runUrl}`)});`,
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+      fs.writeFileSync(
+        preflightFailScript,
+        [
+          "import fs from 'node:fs';",
+          `fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ step: 'preflight-fail', argv: process.argv.slice(2) }) + '\\n');`,
+          `console.error(${JSON.stringify(`[preflight] the run went failure: ${runUrl}`)});`,
+          'process.exit(1);',
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+      fs.writeFileSync(
+        pushQueueScript,
+        [
+          "import fs from 'node:fs';",
+          `fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ step: 'push-queue', argv: process.argv.slice(2) }) + '\\n');`,
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+
+      const baseEnv = { ...process.env };
+      delete baseEnv.CI;
+      delete baseEnv.CAIRN_LOCAL_HEAVY;
+      delete baseEnv.CAIRN_MINI_TEST;
+
+      const xdgFail = path.join(rootDir, 'xdg-fail');
+      const failRes = spawnSync(
+        process.execPath,
+        [INTEGRATE_SCRIPT, '--slice', 's225-fail', '--run-checks', '--worktree', cloneDir],
+        {
+          cwd: cloneDir,
+          env: {
+            ...baseEnv,
+            XDG_STATE_HOME: xdgFail,
+            CAIRN_SKIP_S175_GATES: '1',
+            CAIRN_HEAVY_SCRIPT: heavyScript,
+            CAIRN_E2E_SCRIPT: e2eScript,
+            CAIRN_PREFLIGHT_SCRIPT: preflightFailScript,
+            CAIRN_PUSH_QUEUE_SCRIPT: pushQueueScript,
+          },
+          encoding: 'utf8',
+        },
+      );
+      assert.notEqual(failRes.status, 0);
+      assert.equal(
+        readInvocations(logFile).some((e) => e.step === 'push-queue'),
+        false,
+        'push-queue must not run when delegated preflight fails',
+      );
+      const failGate = JSON.parse(
+        fs.readFileSync(
+          path.join(xdgFail, 'cairn', 'evidence', 's225-fail', 'gate-e2e.json'),
+          'utf8',
+        ),
+      );
+      assert.equal(failGate.verdict, 'FAIL');
+
+      fs.rmSync(logFile, { force: true });
+      const xdgPass = path.join(rootDir, 'xdg-pass');
+      const passRes = spawnSync(
+        process.execPath,
+        [SHIP_SCRIPT, '--slice', 's225-pass', '--worktree', cloneDir],
+        {
+          cwd: cloneDir,
+          env: {
+            ...baseEnv,
+            XDG_STATE_HOME: xdgPass,
+            CAIRN_SKIP_S175_GATES: '1',
+            CAIRN_INTEGRATE_LOCAL_ONLY: '0',
+            CAIRN_HEAVY_SCRIPT: heavyScript,
+            CAIRN_E2E_SCRIPT: e2eScript,
+            CAIRN_PREFLIGHT_SCRIPT: preflightOkScript,
+            CAIRN_PUSH_QUEUE_SCRIPT: pushQueueScript,
+          },
+          encoding: 'utf8',
+        },
+      );
+      assert.equal(passRes.status, 0, passRes.stderr || passRes.stdout);
+      const steps = readInvocations(logFile).map((s) => s.step);
+      assert.deepEqual(steps, ['e2e', 'preflight', 'push-queue']);
+      const passGate = JSON.parse(
+        fs.readFileSync(
+          path.join(xdgPass, 'cairn', 'evidence', 's225-pass', 'gate-e2e.json'),
+          'utf8',
+        ),
+      );
+      assert.equal(passGate.verdict, 'PASS');
+      assert.equal(passGate.head, headSha);
+      assert.equal(passGate.ci_run_url, runUrl);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
 });
