@@ -4,6 +4,7 @@ import {
   gitReceiptOfEpoch,
   isServerVersionNewer,
   machineAccountLoginEventBodySchema,
+  machineClipboardReplySchema,
   machineCredentialBindBodySchema,
   machineCredentialChallengeBodySchema,
   machineCredentialTokenBodySchema,
@@ -46,6 +47,7 @@ import {
   registerMachineOarStreamRoutes,
 } from './routes-oar-streams.js';
 import { redeemBrowserSecretGrant } from './services/browser-vault.js';
+import { acceptComputerClipboard } from './services/computer-clipboard-read.js';
 import { getTeamDesiredHarnessVersions } from './services/desired-harness-versions.js';
 import { activeTeamGithubRepos } from './services/git.js';
 import { receiveMachineAccountLoginEvent } from './services/machine-account-login.js';
@@ -495,6 +497,21 @@ export function createMachineRoutes(ctx: AppContext) {
           const body = parseWith(machineWorkspaceFileReplySchema, decoded, 'body');
           if (!acceptWorkspaceFile(ctx.machineHub, row.id, requestId, body)) {
             throw new HttpError(404, 'Workspace file request not found');
+          }
+          return c.json({ ok: true as const });
+        },
+      );
+    })
+
+    .post('/api/machine/computer-clipboard/:requestId', async (c) => {
+      const requestId = c.req.param('requestId');
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        (row, decoded) => {
+          const body = parseWith(machineClipboardReplySchema, decoded, 'body');
+          if (!acceptComputerClipboard(ctx.machineHub, row.id, requestId, body)) {
+            throw new HttpError(404, 'Computer clipboard request not found');
           }
           return c.json({ ok: true as const });
         },

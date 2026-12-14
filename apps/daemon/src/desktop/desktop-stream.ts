@@ -1449,6 +1449,73 @@ export async function writeSystemClipboard(
   }
 }
 
+const MAX_CLIPBOARD_BYTES = 262_144;
+
+export async function readSystemClipboard(
+  options: {
+    readonly platform?: NodeJS.Platform;
+    readonly env?: NodeJS.ProcessEnv;
+    readonly display?: string;
+  } = {},
+): Promise<string> {
+  const platform = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  const runReader = (
+    cmd: string,
+    args: readonly string[],
+    childEnv: NodeJS.ProcessEnv,
+  ): Promise<string> =>
+    new Promise<string>((resolve, reject) => {
+      const child = spawn(cmd, [...args], {
+        env: childEnv,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      const chunks: Buffer[] = [];
+      let total = 0;
+      child.stdout.on('data', (chunk: Buffer) => {
+        if (total >= MAX_CLIPBOARD_BYTES) return;
+        const remaining = MAX_CLIPBOARD_BYTES - total;
+        const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+        chunks.push(slice);
+        total += slice.length;
+      });
+      child.once('error', reject);
+      child.once('exit', (code) => {
+        if (code === 0) resolve(Buffer.concat(chunks).toString('utf8'));
+        else reject(new Error(`${cmd} exited ${code ?? 'unknown'}`));
+      });
+    });
+
+  if (platform === 'darwin') {
+    try {
+      return await runReader('/usr/bin/pbpaste', [], {
+        ...env,
+        LANG: env.LANG ?? 'en_US.UTF-8',
+        LC_ALL: env.LC_ALL ?? 'en_US.UTF-8',
+      });
+    } catch {
+      return '';
+    }
+  }
+  if (platform === 'linux') {
+    const display = displayOf(
+      env,
+      options.display !== undefined ? { display: options.display } : {},
+    );
+    const childEnv = display !== undefined ? { ...env, DISPLAY: display } : env;
+    const candidates: ReadonlyArray<readonly [string, readonly string[]]> = [
+      ['xsel', ['-b', '-o']],
+      ['xclip', ['-selection', 'clipboard', '-o']],
+    ];
+    for (const [cmd, args] of candidates) {
+      try {
+        return await runReader(cmd, args, childEnv);
+      } catch {}
+    }
+  }
+  return '';
+}
+
 /**
  * Serves this runner's own desktop as raw RFB bytes for one channel.
  * - Linux X11: starts `x11vnc` on loopback (`-viewonly` for `view` channels) and exits with the channel.
