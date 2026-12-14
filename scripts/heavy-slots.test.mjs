@@ -60,6 +60,9 @@ function sandbox(slots) {
     CAIRN_OWNED_MODE: 'group',
     CAIRN_HEAVY_SLOTS_DIR: join(dir, 'locks'),
     CAIRN_CPU_SATURATION_PERCENT: '0',
+    PLACEMENT_MINI_HOST: '',
+    PLACEMENT_MINI_CACHE_PATH: join(dir, 'mini-cache.json'),
+    PLACEMENT_ALARM_STATE_PATH: join(dir, 'alarm-state.json'),
     TMPDIR: join(dir, 'tmp'),
   };
   capacities.set(env, slots);

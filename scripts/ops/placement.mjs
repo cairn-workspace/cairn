@@ -526,6 +526,19 @@ export function probeMacMini({
   timeoutMs = 5000,
   lockDir = process.env.PLACEMENT_MINI_LOCK_DIR ?? '/tmp/cairn-placement-locks',
 } = {}) {
+  if (!host || !String(host).trim()) {
+    return {
+      name: 'macmini',
+      cores: 0,
+      totalMemMb: 0,
+      freeMemMb: 0,
+      load1: Number.POSITIVE_INFINITY,
+      prodReserveMb: 0,
+      runningSlots: 0,
+      available: false,
+      error: 'disabled',
+    };
+  }
   try {
     const remoteCmd = `sysctl -n hw.ncpu hw.memsize vm.loadavg && vm_stat && echo LOCK_SLOTS:$(find "${lockDir}" -maxdepth 1 -name '*.lock' 2>/dev/null | wc -l | tr -d ' ')`;
     const stdout = execFileSyncImpl(
