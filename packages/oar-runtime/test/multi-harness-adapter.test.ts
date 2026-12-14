@@ -249,9 +249,15 @@ describe('multi-harness OAR adapter', () => {
       'factory',
       'bottega',
       'dsh',
+      'muse',
       'morph',
       'cybion',
       'dim',
+      'bub',
+      'minimax-code',
+      'fx',
+      'vibe',
+      'oi',
     ]);
 
     const runtimes: Array<HarnessRuntime | undefined> = [

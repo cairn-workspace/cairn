@@ -191,7 +191,8 @@ describe('shared OAR session adapter', () => {
           key === 'env' ||
           key === 'endTurnProcessesOnAbort' ||
           key === 'nativeMemoryDefault' ||
-          key === 'retainedBytes',
+          key === 'retainedBytes' ||
+          key === 'telemetry',
       ),
     ).toBe(true);
     for (const value of Object.values(openedOptions[0]?.env ?? {})) {

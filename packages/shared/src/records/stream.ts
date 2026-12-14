@@ -373,9 +373,15 @@ export const harnessRuntimeSchema = z.enum([
   'factory',
   'bottega',
   'dsh',
+  'muse',
   'morph',
   'cybion',
   'dim',
+  'bub',
+  'minimax-code',
+  'fx',
+  'vibe',
+  'oi',
   'acp',
 ]);
 export type HarnessRuntime = z.infer<typeof harnessRuntimeSchema>;

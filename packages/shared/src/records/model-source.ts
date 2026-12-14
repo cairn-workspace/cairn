@@ -25,9 +25,15 @@ export const MANAGED_UPDATE_RUNTIMES = [
   'factory',
   'bottega',
   'dsh',
+  'muse',
   'morph',
   'cybion',
   'dim',
+  'bub',
+  'minimax-code',
+  'fx',
+  'vibe',
+  'oi',
 ] as const;
 export const managedUpdateRuntimeSchema = z.enum(MANAGED_UPDATE_RUNTIMES);
 export type ManagedUpdateRuntime = z.infer<typeof managedUpdateRuntimeSchema>;

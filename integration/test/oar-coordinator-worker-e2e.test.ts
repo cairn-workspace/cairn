@@ -484,7 +484,8 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
           key === 'env' ||
           key === 'endTurnProcessesOnAbort' ||
           key === 'nativeMemoryDefault' ||
-          key === 'retainedBytes',
+          key === 'retainedBytes' ||
+          key === 'telemetry',
       ),
     ).toBe(true);
     for (const value of Object.values(fakeRuntime.openedOptions[0]?.env ?? {})) {

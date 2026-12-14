@@ -37,7 +37,7 @@ describe('s157b Clauses 5 & 6: every harness one-turn verification against s169 
         ...OAR_MANAGED_HARNESSES.map((h) => h.id),
         'acp',
       ];
-      expect(allRuntimeIds).toHaveLength(19);
+      expect(allRuntimeIds).toHaveLength(OAR_MANAGED_HARNESSES.length + 1);
       const workdir = makeTempDir('cairn-s157b-turn-');
 
       for (const runtimeId of allRuntimeIds) {
@@ -158,8 +158,7 @@ describe('s157b Clauses 5 & 6: every harness one-turn verification against s169 
         expect(statuses).toContain('completed');
       }
 
-      // Every single one of the 19 runtimes hit s169 FakeModelServer over HTTP
-      expect(fakeModel.requests.length).toBe(19);
+      expect(fakeModel.requests.length).toBe(allRuntimeIds.length);
     } finally {
       await fakeModel.close();
     }

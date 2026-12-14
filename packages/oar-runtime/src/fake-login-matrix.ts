@@ -111,6 +111,36 @@ export const RUNTIME_FAKE_LOGIN_MATRIX: Readonly<
     fakeOAuthVendor: null,
     loginMode: 'api-key-only',
   },
+  muse: {
+    wireProtocol: 'openai',
+    fakeOAuthVendor: 'generic',
+    loginMode: 'fake-oauth-verified',
+  },
+  bub: {
+    wireProtocol: 'openai',
+    fakeOAuthVendor: null,
+    loginMode: 'api-key-only',
+  },
+  'minimax-code': {
+    wireProtocol: 'openai',
+    fakeOAuthVendor: 'generic',
+    loginMode: 'fake-oauth-verified',
+  },
+  fx: {
+    wireProtocol: 'openai',
+    fakeOAuthVendor: null,
+    loginMode: 'api-key-only',
+  },
+  vibe: {
+    wireProtocol: 'openai',
+    fakeOAuthVendor: null,
+    loginMode: 'api-key-only',
+  },
+  oi: {
+    wireProtocol: 'openai',
+    fakeOAuthVendor: null,
+    loginMode: 'api-key-only',
+  },
   acp: {
     wireProtocol: 'openai',
     fakeOAuthVendor: null,

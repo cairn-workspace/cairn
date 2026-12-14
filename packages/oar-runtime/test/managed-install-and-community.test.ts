@@ -75,11 +75,24 @@ function makeStubRuntime(
 }
 
 describe('s157b: community runtimes and Cairn-managed install/probe', () => {
-  it('registers all 18 managed runtimes (15 built-in + 3 /community) plus acp', () => {
+  it('registers all 24 managed runtimes (16 built-in + 8 /community) plus acp', () => {
     expect(OAR_MANAGED_HARNESSES.map((h) => h.id)).toEqual(
-      expect.arrayContaining(['claude', 'codex', 'codebuddy', 'morph', 'cybion', 'dim']),
+      expect.arrayContaining([
+        'claude',
+        'codex',
+        'codebuddy',
+        'muse',
+        'morph',
+        'cybion',
+        'dim',
+        'bub',
+        'minimax-code',
+        'fx',
+        'vibe',
+        'oi',
+      ]),
     );
-    expect(OAR_MANAGED_HARNESSES).toHaveLength(18);
+    expect(OAR_MANAGED_HARNESSES).toHaveLength(24);
     expect(OAR_HARNESS_CATALOG.morph.community).toBe(true);
     expect(OAR_HARNESS_CATALOG.cybion.community).toBe(true);
     expect(OAR_HARNESS_CATALOG.dim.community).toBe(true);
@@ -165,7 +178,7 @@ describe('s157b: community runtimes and Cairn-managed install/probe', () => {
       });
     }
     const entries = await probeAllManagedRuntimes({ runtimes: overrides, now: () => 42 });
-    expect(entries).toHaveLength(18);
+    expect(entries).toHaveLength(24);
     expect(
       entries.every((e) => e.installState === 'available' && e.authState === 'logged_in'),
     ).toBe(true);

@@ -31,7 +31,7 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.1.0",
-    "@botiverse/oar": "0.145.0",
+    "@botiverse/oar": "0.154.0",
     "bonjour-service": "^1.4.4",
     "commander": "15.0.0",
     "pino": "10.3.1",

@@ -10,7 +10,7 @@
     "apiRoutes": 324,
     "coordinatorTools": 10,
     "hostTools": 13,
-    "runtimes": 19
+    "runtimes": 25
   },
   "uncovered": [],
   "features": [
@@ -1531,6 +1531,7 @@
         "acp",
         "antigravity",
         "bottega",
+        "bub",
         "claude",
         "codebuddy",
         "codex",
@@ -1540,13 +1541,18 @@
         "dim",
         "dsh",
         "factory",
+        "fx",
         "grok",
         "kimi",
+        "minimax-code",
         "morph",
+        "muse",
+        "oi",
         "opencode",
         "pi",
         "qoder",
-        "qwen"
+        "qwen",
+        "vibe"
       ],
       "checks": {
         "e2e": [],

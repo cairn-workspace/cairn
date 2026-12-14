@@ -1,4 +1,4 @@
-import type { SessionOptions } from '@botiverse/oar';
+import type { OpenStep, SessionOptions } from '@botiverse/oar';
 import type { HarnessRuntime } from '@cairn/shared';
 import { sanitizeWorkerEnvironment } from '@cairn/shared/shell-env';
 
@@ -28,6 +28,7 @@ export interface OarWorkerSessionOpenInput {
   readonly nativeMemoryDefault?: 'off' | false;
   /** Bound in-memory record retention bytes (OAR O5; defaults to 16 MiB). */
   readonly retainedBytes?: number;
+  readonly onOpenStep?: (step: OpenStep) => unknown;
 }
 
 /**
@@ -64,6 +65,7 @@ export function oarWorkerSessionOptions(
     ...(endTurnProcessesOnAbort ? { endTurnProcessesOnAbort: true } : {}),
     ...(nativeMemoryDefault !== undefined ? { nativeMemoryDefault } : {}),
     ...(retainedBytes > 0 ? { retainedBytes } : {}),
+    ...(input.onOpenStep !== undefined ? { telemetry: { onOpenStep: input.onOpenStep } } : {}),
     ...(Object.keys(env).length > 0 ? { env } : {}),
   };
 }

@@ -23,6 +23,7 @@ import { singleFlightRuntimeProbe } from './runtime-probe-singleflight.js';
 import {
   antigravityRuntime,
   bottegaRuntime,
+  bubRuntime,
   claudeRuntime,
   codebuddyRuntime,
   codexRuntime,
@@ -32,12 +33,17 @@ import {
   dimRuntime,
   dshRuntime,
   factoryRuntime,
+  fxRuntime,
   grokRuntime,
   kimiRuntime,
+  minimaxCodeRuntime,
   morphRuntime,
+  museRuntime,
+  oiRuntime,
   opencodeRuntime,
   qoderRuntime,
   qwenRuntime,
+  vibeRuntime,
 } from './runtimes.js';
 
 const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
@@ -133,6 +139,8 @@ export function getManagedOarRuntime(
       return antigravityRuntime;
     case 'bottega':
       return bottegaRuntime;
+    case 'bub':
+      return bubRuntime;
     case 'claude':
       return claudeRuntime;
     case 'codebuddy':
@@ -151,12 +159,20 @@ export function getManagedOarRuntime(
       return dshRuntime;
     case 'factory':
       return factoryRuntime;
+    case 'fx':
+      return fxRuntime;
     case 'grok':
       return grokRuntime;
     case 'kimi':
       return kimiRuntime;
+    case 'minimax-code':
+      return minimaxCodeRuntime;
     case 'morph':
       return morphRuntime;
+    case 'muse':
+      return museRuntime;
+    case 'oi':
+      return oiRuntime;
     case 'opencode':
       return opencodeRuntime;
     case 'pi':
@@ -165,6 +181,8 @@ export function getManagedOarRuntime(
       return qoderRuntime;
     case 'qwen':
       return qwenRuntime;
+    case 'vibe':
+      return vibeRuntime;
   }
 }
 

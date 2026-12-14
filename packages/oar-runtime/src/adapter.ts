@@ -41,6 +41,7 @@ import {
   type AvailableInstallation,
   antigravityRuntime,
   bottegaRuntime,
+  bubRuntime,
   claudeRuntime,
   codebuddyRuntime,
   codexRuntime,
@@ -52,12 +53,20 @@ import {
   dimRuntime,
   dshRuntime,
   factoryRuntime,
+  fxRuntime,
   grokRuntime,
   type InputImage,
   type InstallationSnapshot,
   kimiRuntime,
+  type McpStartupStatus,
   ModelConfirmationError,
+  mcpStartupOf,
+  minimaxCodeRuntime,
   morphRuntime,
+  museRuntime,
+  type OpenStep,
+  observeStalls,
+  oiRuntime,
   opencodeRuntime,
   type PromptOptions,
   qoderRuntime,
@@ -66,10 +75,13 @@ import {
   ResumeCwdError,
   type Runtime,
   RuntimeFailureError,
+  type Session,
   SessionNotFoundError,
   type SessionOptions,
   SessionUnavailableError,
+  type StallInfo,
   UnsupportedOptionError,
+  vibeRuntime,
 } from './runtimes.js';
 import { oarWorkerSessionOptions } from './session-options.js';
 import { CAIRN_BUILTIN_SKILL_INSTRUCTIONS } from './skills/genui/index.js';
@@ -421,6 +433,8 @@ export function createOarRuntimeClientFor(
       return wrapOarRuntime(antigravityRuntime, runtime);
     case 'bottega':
       return wrapOarRuntime(bottegaRuntime, runtime);
+    case 'bub':
+      return wrapOarRuntime(bubRuntime, runtime);
     case 'claude':
       return wrapOarRuntime(claudeRuntime, runtime);
     case 'codebuddy':
@@ -439,12 +453,20 @@ export function createOarRuntimeClientFor(
       return wrapOarRuntime(dshRuntime, runtime);
     case 'factory':
       return wrapOarRuntime(factoryRuntime, runtime);
+    case 'fx':
+      return wrapOarRuntime(fxRuntime, runtime);
     case 'grok':
       return wrapOarRuntime(grokRuntime, runtime);
     case 'kimi':
       return wrapOarRuntime(kimiRuntime, runtime);
+    case 'minimax-code':
+      return wrapOarRuntime(minimaxCodeRuntime, runtime);
     case 'morph':
       return wrapOarRuntime(morphRuntime, runtime);
+    case 'muse':
+      return wrapOarRuntime(museRuntime, runtime);
+    case 'oi':
+      return wrapOarRuntime(oiRuntime, runtime);
     case 'opencode':
       return wrapOarRuntime(opencodeRuntime, runtime);
     case 'pi':
@@ -453,6 +475,8 @@ export function createOarRuntimeClientFor(
       return wrapOarRuntime(qoderRuntime, runtime);
     case 'qwen':
       return wrapOarRuntime(qwenRuntime, runtime);
+    case 'vibe':
+      return wrapOarRuntime(vibeRuntime, runtime);
   }
 }
 
@@ -636,7 +660,13 @@ export interface OarWorkerAdapterOptions {
   }) => Promise<readonly StdioMcpServerSpec[]>;
   /** Optional durable lifecycle state; without it the run still drives the lifecycle in memory. */
   readonly lifecycle?: OarWorkerLifecycleAdapterOptions;
+  readonly onOpenStep?: (step: OpenStep) => void;
+  readonly onMcpStartupFailure?: (failures: ReadonlyMap<string, McpStartupStatus>) => void;
+  readonly stallAfterMs?: number;
+  readonly onStall?: (info: StallInfo) => void;
 }
+
+export const DEFAULT_OAR_STALL_AFTER_MS = 120_000;
 
 export interface OarWorkerRunResult {
   readonly status: 'completed' | 'failed';
@@ -1267,6 +1297,24 @@ export async function runOarWorkerSession(
         ...resolvedInput,
         runtime,
         ...(mergedEnv !== undefined ? { env: mergedEnv } : {}),
+        onOpenStep: (step) => {
+          openDropParts.push({
+            at: Date.now(),
+            kind: 'lifecycle',
+            payload: {
+              event: 'open_step',
+              seq: step.seq,
+              method: step.method,
+              durationMs: step.durationMs,
+              outcome: step.outcome,
+              ...(step.timeoutMs !== undefined ? { timeoutMs: step.timeoutMs } : {}),
+              ...(step.errorClass !== undefined ? { errorClass: step.errorClass } : {}),
+              ...(step.rpcMs !== undefined ? { rpcMs: step.rpcMs } : {}),
+              ...(step.confirmationMs !== undefined ? { confirmationMs: step.confirmationMs } : {}),
+            },
+          });
+          options.onOpenStep?.(step);
+        },
       },
       mcpServers,
     );
@@ -1448,32 +1496,125 @@ export async function runOarWorkerSession(
       }
     };
 
-    unsubscribe =
-      session.streamParts !== undefined
-        ? session.streamParts((parts, terminal) => {
-            try {
-              enqueueParts(parts);
-              enforceWorktreeBoundary(parts);
-              const controlTerminal = options.control?.terminalState;
-              if (controlTerminal !== undefined) signalRuntimeTerminal(controlTerminal);
-              else if (terminal !== undefined) signalRuntimeTerminal(terminal);
-            } catch (error) {
-              pump?.fail(error);
-            }
-          })
-        : session.rawEvents(
-            (record) => {
-              try {
-                const mapped = mapOarRawEvent(record);
-                enqueueParts(mapped);
-                enforceWorktreeBoundary(mapped);
-                observeTerminal(record);
-              } catch (error) {
-                pump?.fail(error);
-              }
+    const reportedMcpFailures = new Map<string, McpStartupStatus>();
+    const observeMcpStartup = (record: RawEvent): void => {
+      if (record.kind !== 'frame' || record.agentPath.length > 0) return;
+      if (!record.body.events.some((event) => event.kind === 'mcp_server_startup')) return;
+      const statuses = mcpStartupOf([record], session.id);
+      const newlyFailed = new Map<string, McpStartupStatus>();
+      for (const [server, status] of statuses) {
+        if (status !== 'failed' && status !== 'cancelled') continue;
+        if (reportedMcpFailures.get(server) === status) continue;
+        reportedMcpFailures.set(server, status);
+        newlyFailed.set(server, status);
+        enqueueParts([
+          {
+            at: Date.now(),
+            kind: 'lifecycle',
+            payload: {
+              event: 'mcp_startup_failed',
+              server,
+              status,
             },
-            { sessionId: session.id, afterSeq: -1 },
-          );
+          },
+        ]);
+      }
+      if (newlyFailed.size > 0) {
+        options.onMcpStartupFailure?.(newlyFailed);
+      }
+    };
+
+    const stallAfterMs = options.stallAfterMs ?? DEFAULT_OAR_STALL_AFTER_MS;
+    if (session.streamParts !== undefined) {
+      unsubscribe = session.streamParts((parts, terminal) => {
+        try {
+          enqueueParts(parts);
+          enforceWorktreeBoundary(parts);
+          const controlTerminal = options.control?.terminalState;
+          if (controlTerminal !== undefined) signalRuntimeTerminal(controlTerminal);
+          else if (terminal !== undefined) signalRuntimeTerminal(terminal);
+        } catch (error) {
+          pump?.fail(error);
+        }
+      });
+    } else {
+      const fanOutObservers = new Set<(record: RawEvent) => void>();
+      const unused = (): never => {
+        throw new Error('observeStalls only reads rawEvents');
+      };
+      const stallSessionProxy: Session = {
+        id: session.id,
+        placement: null,
+        capabilities: {
+          queue: { durable: false },
+          attribution: 'none',
+          images: false,
+        },
+        prompt: unused,
+        queue: unused,
+        abort: unused,
+        events: unused,
+        model: unused,
+        effort: unused,
+        serviceTier: unused,
+        usage: unused,
+        contextUsage: unused,
+        status: unused,
+        steerOrQueue: unused,
+        deliver: unused,
+        records: () => [],
+        graph: () => ({ nodes: [], edges: [] }),
+        dispose: async () => {},
+        rawEvents(observer: (record: RawEvent) => void): () => void {
+          fanOutObservers.add(observer);
+          return () => {
+            fanOutObservers.delete(observer);
+          };
+        },
+      };
+      const unsubscribeStalls =
+        stallAfterMs > 0 && Number.isFinite(stallAfterMs)
+          ? observeStalls(stallSessionProxy, {
+              stallAfterMs,
+              onStall: (info) => {
+                enqueueParts([
+                  {
+                    at: Date.now(),
+                    kind: 'lifecycle',
+                    payload: {
+                      event: 'session_stalled',
+                      sinceSeq: info.sinceSeq,
+                      silentForMs: info.silentForMs,
+                      lastRecordKind: info.lastRecordKind,
+                    },
+                  },
+                ]);
+                options.onStall?.(info);
+              },
+            })
+          : undefined;
+      const unsubscribeRaw = session.rawEvents(
+        (record) => {
+          try {
+            observeMcpStartup(record);
+            for (const observer of fanOutObservers) {
+              observer(record);
+            }
+            const mapped = mapOarRawEvent(record);
+            enqueueParts(mapped);
+            enforceWorktreeBoundary(mapped);
+            observeTerminal(record);
+          } catch (error) {
+            pump?.fail(error);
+          }
+        },
+        { sessionId: session.id, afterSeq: -1 },
+      );
+      unsubscribe = () => {
+        unsubscribeStalls?.();
+        unsubscribeRaw();
+      };
+    }
 
     // The open control records are the head of this epoch. They must be durable
     // before work starts; a sequence conflict here means the epoch is unusable.
@@ -1644,6 +1785,10 @@ export async function runOarWorkerSession(
         // failure record and any later terminalStreamRecords share one monotonic oarSeq sequence.
         try {
           const failurePump = ensurePump();
+          if (openDropParts.length > 0) {
+            failurePump.enqueue(openDropParts);
+            openDropParts.length = 0;
+          }
           failurePump.enqueue([errorRecord]);
           await failurePump.waitForIdle();
         } catch {

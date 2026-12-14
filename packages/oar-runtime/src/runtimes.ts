@@ -1,9 +1,19 @@
 import { createCursorRuntime, type Runtime } from '@botiverse/oar';
 import {
+  type BubRuntime,
   type CybionOptions,
+  createBubRuntime,
   createCybionRuntime,
   createDimRuntime,
+  createFxRuntime,
+  createMiniMaxCodeRuntime,
   createMorphRuntime,
+  createOiRuntime,
+  createVibeRuntime,
+  type FxRuntime,
+  type MiniMaxCodeRuntime,
+  type OiRuntime,
+  type VibeRuntime,
 } from '@botiverse/oar/community';
 import { createPiRuntime, type PiRuntimeOptions } from '@botiverse/oar/runtimes/pi';
 
@@ -14,6 +24,11 @@ export const cursorRuntime: Runtime = createCursorRuntime({
 
 export const morphRuntime: Runtime = createMorphRuntime();
 export const dimRuntime: Runtime = createDimRuntime();
+export const bubRuntime: Runtime = createBubRuntime();
+export const minimaxCodeRuntime: Runtime = createMiniMaxCodeRuntime();
+export const fxRuntime: Runtime = createFxRuntime();
+export const vibeRuntime: Runtime = createVibeRuntime();
+export const oiRuntime: Runtime = createOiRuntime();
 
 export function resolveDefaultCybionRuntime(env: NodeJS.ProcessEnv = process.env): Runtime {
   const baseUrl = env.CAIRN_CYBION_BASE_URL?.trim() || env.CYBION_BASE_URL?.trim();
@@ -64,6 +79,8 @@ export {
   kimiRuntime,
   type McpServer,
   ModelConfirmationError,
+  museRuntime,
+  type OpenStep,
   opencodeRuntime,
   type PromptOptions,
   qoderRuntime,
@@ -91,6 +108,12 @@ export {
   serveMcpTools,
 } from '@botiverse/oar/mcp';
 export {
+  type McpStartupStatus,
+  mcpStartupOf,
+  observeStalls,
+  type StallInfo,
+} from '@botiverse/oar/observe';
+export {
   checkSuggestedVersion,
   parseSuggestedVersions,
   SUGGESTED_VERSIONS_URL,
@@ -100,10 +123,20 @@ export {
   suggestedVersions,
 } from '@botiverse/oar/suggested-versions';
 export {
+  type BubRuntime,
   type CybionOptions,
+  createBubRuntime,
   createCybionRuntime,
   createDimRuntime,
+  createFxRuntime,
+  createMiniMaxCodeRuntime,
   createMorphRuntime,
+  createOiRuntime,
   createPiRuntime,
+  createVibeRuntime,
+  type FxRuntime,
+  type MiniMaxCodeRuntime,
+  type OiRuntime,
   type PiRuntimeOptions,
+  type VibeRuntime,
 };
