@@ -49,6 +49,31 @@ async fn retry_boot(app: tauri::AppHandle) -> Result<(), String> {
 const STARTUP_LABEL: &str = "startup";
 
 #[cfg(target_os = "macos")]
+fn style_startup_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    use objc2::{msg_send, runtime::AnyObject};
+    use objc2_app_kit::{NSColor, NSWindow};
+
+    let native = window.ns_window()?.cast::<NSWindow>();
+    // Setup runs on AppKit's main thread and the Tauri window owns the native objects.
+    unsafe {
+        let native = &*native;
+        if let Some(view) = native.contentView() {
+            view.setWantsLayer(true);
+            let layer: *mut AnyObject = msg_send![&*view, layer];
+            if let Some(layer) = layer.as_ref() {
+                let _: () = msg_send![layer, setCornerRadius: 18.0_f64];
+                let _: () = msg_send![layer, setMasksToBounds: true];
+                native.setOpaque(false);
+                native.setBackgroundColor(Some(&NSColor::clearColor()));
+                native.setHasShadow(true);
+                native.invalidateShadow();
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
 #[derive(Default)]
 struct StartupHandoff(AtomicBool);
 
@@ -214,13 +239,13 @@ pub fn run() {
             win_builder.build()?;
 
             #[cfg(target_os = "macos")]
-            WebviewWindowBuilder::new(
+            let startup = WebviewWindowBuilder::new(
                 app,
                 STARTUP_LABEL,
                 WebviewUrl::App("index.html".into()),
             )
             .title("Cairn")
-            .inner_size(248.0, 248.0)
+            .inner_size(288.0, 288.0)
             .center()
             .decorations(false)
             .resizable(false)
@@ -232,6 +257,9 @@ pub fn run() {
             })
             .initialization_script(concat!("document.documentElement?.setAttribute(\"data-startup-shell\", \"compact\"); window.__CAIRN_COMPACT_STARTUP__=true;\n", include_str!("bridge.js")))
             .build()?;
+
+            #[cfg(target_os = "macos")]
+            style_startup_window(&startup)?;
 
             menu::rebuild(app.handle());
             tray::setup_tray(app)?;

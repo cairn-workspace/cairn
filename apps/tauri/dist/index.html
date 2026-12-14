@@ -239,19 +239,28 @@
       html[data-startup-shell='compact'] {
         --dur-fast: 150ms;
         --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+        --startup-inset: 28px;
+        background: transparent;
       }
-      [data-startup-shell='compact'] body { display: block; position: relative; overflow: hidden; }
+      [data-startup-shell='compact'] body {
+        display: block;
+        position: relative;
+        overflow: hidden;
+        padding: 0;
+        border-radius: 18px;
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 9%, transparent);
+      }
       [data-startup-shell='compact'] #mark {
-        position: absolute; inset: 26% auto auto 50%; transform: translateX(-50%);
-        width: 90px; height: 90px;
+        position: absolute; inset: 58px auto auto 50%; transform: translateX(-50%);
+        width: 100px; height: 100px;
       }
       [data-startup-shell='compact'] body[data-boot-phase='starting']::after {
-        content: ''; position: absolute; left: 50%; bottom: 15%; width: 24px; height: 1px;
+        content: ''; position: absolute; left: 50%; bottom: 42px; width: 24px; height: 1px;
         transform: translateX(-50%); background: var(--ink-2); opacity: .5;
       }
       [data-startup-shell='compact'] .words {
-        position: absolute; inset: 61% 12px auto; max-width: none;
-        display: grid; justify-items: center; gap: 4px; grid-template-rows: 20px 30px 32px;
+        position: absolute; inset: auto var(--startup-inset) var(--startup-inset); max-width: none;
+        display: grid; justify-items: center; gap: 6px; grid-template-rows: 20px 32px 32px;
       }
       [data-startup-shell='compact'] #transition-title,
       [data-startup-shell='compact'] #transition-origin,
@@ -260,7 +269,7 @@
       [data-startup-shell='compact'] #transition-step,
       [data-startup-shell='compact'] #error-title { grid-row: 1; }
       [data-startup-shell='compact'] #error-msg {
-        grid-row: 2; max-height: 30px; line-height: 15px;
+        grid-row: 2; max-height: 32px; line-height: 16px;
         display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
       }
       [data-startup-shell='compact'] #actions {
@@ -270,7 +279,7 @@
         position: absolute; inset: auto 12px 12px; width: auto; max-height: calc(100% - 24px);
         overflow: auto; z-index: 1;
       }
-      [data-startup-shell='compact'] #actions button { padding-inline: 10px; }
+      [data-startup-shell='compact'] #actions button { padding-inline: 12px; }
       @media (prefers-reduced-motion: no-preference) {
         [data-startup-shell='compact'] [data-boot-phase='slow'] #transition-step,
         [data-startup-shell='compact'] [data-boot-phase='failed'] #error-title,
