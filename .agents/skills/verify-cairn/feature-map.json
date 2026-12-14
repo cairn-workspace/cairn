@@ -3180,7 +3180,8 @@
           "packages/shared/test/chief-tools.test.ts",
           "packages/shared/test/task-request.test.ts",
           "packages/shared/test/vocabulary.test.ts",
-          "scripts/ops/merge-queue-invariants.test.mjs"
+          "scripts/ops/merge-queue-invariants.test.mjs",
+          "scripts/ops/seed-prod-scale-state.test.mjs"
         ]
       },
       "fakeDeps": [
