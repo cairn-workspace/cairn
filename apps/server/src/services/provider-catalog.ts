@@ -73,10 +73,12 @@ export function builtinModelIds(providerId: string): ReadonlySet<string> {
 
 export function catalogContextWindow(providerId: string, modelId: string): number {
   const catalogId = piCatalogProviderId(providerId);
-  if (!isBuiltinProvider(catalogId)) return DEFAULT_CONTEXT_WINDOW;
+  if (isBuiltinProvider(catalogId)) {
+    const exact = getBuiltinModels(catalogId).find((model) => model.id === modelId)?.contextWindow;
+    if (exact !== undefined) return exact;
+  }
   return (
-    getBuiltinModels(catalogId).find((model) => model.id === modelId)?.contextWindow ??
-    DEFAULT_CONTEXT_WINDOW
+    findCatalogModel(CATALOG, { providerId, modelId })?.contextWindow ?? DEFAULT_CONTEXT_WINDOW
   );
 }
 
@@ -234,7 +236,7 @@ export function resolvePiModelDefinition(
   return {
     id: model.id,
     name: model.name ?? model.id,
-    input: resolveModelInput(model),
+    input: model.input ?? entry?.input ?? resolveModelInput(model),
     reasoning: subscription || entry?.reasoning === true,
     ...(entry?.thinkingLevelMap !== undefined ? { thinkingLevelMap: entry.thinkingLevelMap } : {}),
     ...(entry?.inputLimits !== undefined ? { inputLimits: entry.inputLimits } : {}),

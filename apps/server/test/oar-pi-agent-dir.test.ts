@@ -21,6 +21,7 @@ import {
   syncCoordinatorPiAgentDir,
 } from '../src/services/oar-pi-agent-dir.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
+import { catalogContextWindow } from '../src/services/provider-catalog.js';
 import { bootServer } from './helpers.js';
 
 const tempDirs: string[] = [];
@@ -335,21 +336,28 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
     const credProvider = cred.providers['anthropic-ultra'] as {
       models: Array<{
         id: string;
+        input?: string[];
         contextWindow?: number;
         maxTokens?: number;
         reasoning?: boolean;
         cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
-        compat?: { supportsMidConvoEffort?: boolean };
+        promptCache?: { short?: number; long?: number };
+        thinkingLevelMap?: Record<string, string | null>;
+        compat?: { supportsMidConvoEffort?: boolean; forceAdaptiveThinking?: boolean };
       }>;
     };
     const credModel = credProvider.models[0];
     expect(credModel?.id).toBe('claude-sonnet-5-5');
-    expect(credModel?.contextWindow).toBeGreaterThan(128_000);
-    expect(credModel?.maxTokens).toBeGreaterThan(0);
+    expect(credModel?.contextWindow).toBe(1_000_000);
+    expect(credModel?.maxTokens).toBe(128_000);
     expect(credModel?.reasoning).toBe(true);
-    expect(credModel?.cost?.input).toBeGreaterThan(0);
-    expect(credModel?.cost?.output).toBeGreaterThan(0);
+    expect(credModel?.input).toEqual(['text', 'image']);
+    expect(credModel?.cost).toEqual({ input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 });
+    expect(credModel?.promptCache).toEqual({ short: 300, long: 3600 });
+    expect(credModel?.thinkingLevelMap?.off).toBeNull();
     expect(credModel?.compat?.supportsMidConvoEffort).toBe(true);
+    expect(credModel?.compat?.forceAdaptiveThinking).toBe(true);
+    expect(catalogContextWindow('anthropic-ultra', 'claude-sonnet-5-5')).toBe(1_000_000);
 
     const env = syncCoordinatorPiAgentDir({
       db,
@@ -366,20 +374,76 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
         {
           models: Array<{
             id: string;
+            input?: string[];
             contextWindow?: number;
             maxTokens?: number;
             reasoning?: boolean;
-            cost?: { input: number; output: number };
-            compat?: { supportsMidConvoEffort?: boolean };
+            cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
+            promptCache?: { short?: number; long?: number };
+            thinkingLevelMap?: Record<string, string | null>;
+            compat?: { supportsMidConvoEffort?: boolean; forceAdaptiveThinking?: boolean };
           }>;
         }
       >;
     };
     const coordModel = modelsJson.providers['anthropic-ultra']?.models[0];
-    expect(coordModel?.contextWindow).toBeGreaterThan(128_000);
-    expect(coordModel?.maxTokens).toBeGreaterThan(0);
+    expect(coordModel?.contextWindow).toBe(1_000_000);
+    expect(coordModel?.maxTokens).toBe(128_000);
     expect(coordModel?.reasoning).toBe(true);
-    expect(coordModel?.cost?.input).toBeGreaterThan(0);
+    expect(coordModel?.input).toEqual(['text', 'image']);
+    expect(coordModel?.cost).toEqual({ input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 });
+    expect(coordModel?.promptCache).toEqual({ short: 300, long: 3600 });
+    expect(coordModel?.thinkingLevelMap?.off).toBeNull();
     expect(coordModel?.compat?.supportsMidConvoEffort).toBe(true);
+    expect(coordModel?.compat?.forceAdaptiveThinking).toBe(true);
+  });
+
+  test('explicit DB model overrides take precedence over catalog defaults', () => {
+    const { db, team } = bootServer();
+    const root = makeTempDir('cairn-pi-agent-s204-override-');
+    const box = createKeyfileSecretBox(join(root, 'secret.key'));
+
+    db.insert(provider)
+      .values({
+        id: 'prov-anthropic-custom',
+        teamId: team.id,
+        kind: 'custom',
+        providerId: 'anthropic-custom',
+        label: 'Anthropic Custom',
+        baseUrl: 'https://api.anthropic.com',
+        api: 'anthropic-messages',
+        authHeader: false,
+        compat: {},
+        models: [
+          {
+            id: 'claude-sonnet-5-5',
+            name: 'Custom Sonnet',
+            contextWindow: 500_000,
+            cost: { input: 1, output: 5, cacheRead: 0.05, cacheWrite: 1.25 },
+          },
+        ],
+        apiKeyCipher: box.seal('sk-ant-test-key'),
+        createdBy: 'u-test',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      })
+      .run();
+
+    const cred = buildPiAgentCredential({
+      db,
+      box,
+      teamId: team.id,
+      allowedProviderIds: new Set(['anthropic-custom']),
+    });
+    const customModel = (
+      cred.providers['anthropic-custom'] as {
+        models: Array<{
+          contextWindow?: number;
+          cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
+        }>;
+      }
+    ).models[0];
+    expect(customModel?.contextWindow).toBe(500_000);
+    expect(customModel?.cost).toEqual({ input: 1, output: 5, cacheRead: 0.05, cacheWrite: 1.25 });
   });
 });
