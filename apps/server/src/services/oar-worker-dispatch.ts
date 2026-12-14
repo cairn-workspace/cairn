@@ -3106,12 +3106,12 @@ export function markOarFollowupDeliveredFromRecord(db: Db, record: StreamRecord)
   }
 }
 
-const TERMINAL_NON_RETRIABLE_PREPARE_FAILURES = new Set([
+const TERMINAL_NON_RETRIABLE_PREPARE_FAILURES: readonly string[] = [
   'invalid_request',
   'auth',
   'billing',
   'model_unavailable',
-]);
+];
 
 function epochHasTerminalNonRetriableRefusal(
   store: OarStreamStore,
@@ -3141,7 +3141,7 @@ function epochHasTerminalNonRetriableRefusal(
     if (
       payload.event === 'runner_refused' &&
       typeof payload.failure === 'string' &&
-      TERMINAL_NON_RETRIABLE_PREPARE_FAILURES.has(payload.failure)
+      TERMINAL_NON_RETRIABLE_PREPARE_FAILURES.includes(payload.failure)
     ) {
       return true;
     }
