@@ -7,6 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { redactString } from './agent-passage.mjs';
 import { evaluateProductionSlos, formatProductionSloSection } from './coverage-fuzz-sim.mjs';
 import {
+  DEFAULT_PLACEMENT_METRICS_PATH,
+  formatPlacementSection,
+  summarizePlacementMetrics,
+} from './placement.mjs';
+import {
   DEFAULT_EVAL_HISTORY,
   evalSection,
   formatEvalSection,
@@ -491,6 +496,9 @@ export function printHuman(s) {
   if (s.unknownBugs) {
     for (const line of formatUnknownBugsSection(s.unknownBugs)) console.log(line);
   }
+  if (s.placement) {
+    for (const line of formatPlacementSection(s.placement)) console.log(line);
+  }
 }
 
 async function main() {
@@ -518,6 +526,10 @@ async function main() {
         coreSummary.taskRuns.successRateExcludingStops,
       ),
       unknownBugs: summarizeUnknownBugsSources(readUnknownBugLedger(DEFAULT_LEDGER_PATH)),
+      placement: summarizePlacementMetrics(
+        process.env.PLACEMENT_METRICS_PATH ?? DEFAULT_PLACEMENT_METRICS_PATH,
+        opts.untilMs - DAY_MS,
+      ),
     };
     const summary = {
       ...baseSummary,

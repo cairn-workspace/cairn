@@ -382,6 +382,30 @@ export function summarizePlacementMetrics(metricsPath, sinceMs = 0) {
   };
 }
 
+export const DEFAULT_PLACEMENT_METRICS_PATH = path.join(
+  os.tmpdir(),
+  'cairn-placement-metrics.jsonl',
+);
+
+export function formatPlacementSection(summary) {
+  if (!summary || summary.totalEvents === 0) {
+    return ['12 heavy-job placement (24h): no heavy jobs recorded yet'];
+  }
+  const fmtMachine = (name) => {
+    const m = summary.machines?.[name] ?? {};
+    const peak = m.peakLoad === null || m.peakLoad === undefined ? 'n/a' : m.peakLoad.toFixed(2);
+    const minFree =
+      m.minFreeMb === null || m.minFreeMb === undefined ? 'n/a' : `${Math.round(m.minFreeMb)}MB`;
+    return `${name} peakLoad=${peak} minFree=${minFree} dispatched=${summary.dispatchedCounts?.[name] ?? 0}`;
+  };
+  const waitSec = ((summary.longestQueueWaitMs ?? 0) / 1000).toFixed(1);
+  return [
+    `12 heavy-job placement (24h): ${summary.totalEvents} jobs, longestWait=${waitSec}s, alarms=${summary.alarmCount ?? 0}`,
+    `   ${fmtMachine('tw-dev')}`,
+    `   ${fmtMachine('macmini')}`,
+  ];
+}
+
 export function parseProcMeminfo(meminfoText) {
   const fields = {};
   for (const line of meminfoText.split('\n')) {
