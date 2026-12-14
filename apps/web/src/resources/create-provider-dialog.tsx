@@ -82,12 +82,24 @@ const PRESET_LABELS = PROVIDER_PRESET_LABELS;
 
 const BASE_URL_PLACEHOLDER = /\{[A-Za-z_]+\}/;
 
-function slugFromLabel(value: string): string {
-  return value
-    .trim()
+function fnv1a32Hex(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+export function slugFromLabel(value: string): string {
+  const trimmed = value.trim();
+  if (trimmed === '') return '';
+  const ascii = trimmed
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|(?<!-)-+$/g, '');
+  if (ascii !== '') return ascii;
+  return `custom-${fnv1a32Hex(trimmed)}`;
 }
 
 function connectionSummary(
