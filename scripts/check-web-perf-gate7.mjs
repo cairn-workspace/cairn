@@ -107,8 +107,8 @@ function statSafe(file) {
 const LOG_HARNESS = `<!doctype html><html><head><meta charset="utf-8"><style>
 body{margin:0;font:12px monospace;background:#fff;color:#111}
 #viewport{height:600px;overflow:auto;position:relative;border:1px solid #ccc}
-#spacer{position:relative;width:1px}#rows{position:absolute;top:0;left:0;right:0}
-.row{height:20px;line-height:20px;white-space:pre}
+#spacer{position:relative;width:1px}#rows{position:absolute;top:0;left:0;right:0;will-change:transform}
+.row{height:20px;line-height:20px;white-space:pre;contain:layout style paint}
 </style></head><body>
 <div id="viewport"><div id="spacer"><div id="rows"></div></div></div>
 <script>
@@ -124,9 +124,21 @@ function paint() {
   var start = Math.max(0, Math.floor(viewport.scrollTop / ROW) - OVER);
   var count = Math.ceil(VIEW / ROW) + OVER * 2;
   var end = Math.min(TOTAL, start + count);
-  var out = '';
-  for (var i = start; i < end; i++) out += '<div class="row" style="position:absolute;top:' + (i * ROW) + 'px">' + lines[i] + '</div>';
-  rowsEl.innerHTML = out;
+  var needed = end - start;
+  while (rowsEl.childElementCount < needed) {
+    var el = document.createElement('div');
+    el.className = 'row';
+    rowsEl.appendChild(el);
+  }
+  while (rowsEl.childElementCount > needed) {
+    rowsEl.lastElementChild.remove();
+  }
+  rowsEl.style.transform = 'translate3d(0,' + (start * ROW) + 'px,0)';
+  for (var i = 0; i < needed; i++) {
+    var idx = start + i;
+    var rowEl = rowsEl.children[i];
+    if (rowEl.textContent !== lines[idx]) rowEl.textContent = lines[idx];
+  }
   window.__gate7.renderedRows = rowsEl.childElementCount;
 }
 var t0 = performance.now();
@@ -264,7 +276,10 @@ async function main() {
     `[gate7] chunks=${chunks.length} modulepreload=${preloads.length} lazy=${lazy.length} dynamicImportSites=${dynamicImports}`,
   );
 
-  const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+  const browser = await chromium.launch({
+    headless: true,
+    args: ['--no-sandbox', '--disable-frame-rate-limit'],
+  });
   const chromiumVersion = browser.version();
   let log;
   let tabs;
@@ -401,6 +416,9 @@ These numbers are from the same worktree and branch; rerun the two test files to
     `[gate7] SUMMARY entry=${verdict(entryPass)} 10k60fps=${verdict(fps60)} ` +
       `10k120fps=${verdict(fps120)} warmTTI=${verdict(ttiPass)} tabSwitch=${verdict(tabPass)}`,
   );
+  if (!entryPass || !fps60 || !ttiPass || !tabPass || shell.longTasks > 0) {
+    process.exitCode = 1;
+  }
 }
 
 main().catch((error) => {

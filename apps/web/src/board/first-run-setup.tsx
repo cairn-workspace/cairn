@@ -1,7 +1,7 @@
 import type { ProviderRecord, RoutingRuleRecord } from '@cairn/shared';
 import { cn } from 'cn';
 import { ArrowRight, Check } from 'lucide-react';
-import { type CSSProperties, useEffect, useState } from 'react';
+import { type CSSProperties, lazy, Suspense, useEffect, useState } from 'react';
 import {
   useApiMutations,
   useChief,
@@ -51,7 +51,11 @@ import {
   type SetupStepId,
 } from './first-run-checklist-model.js';
 import { failureCopy, ProviderCheckList } from './first-run-provider-check.js';
-import { LocalProviderImportCard } from './local-provider-import.js';
+
+const LocalProviderImportCard = lazy(() =>
+  import('./local-provider-import.js').then((m) => ({ default: m.LocalProviderImportCard })),
+);
+
 import { type MacPermissionsStep, useMacPermissionsStep } from './mac-permissions-step.js';
 import {
   checkKey,
@@ -270,7 +274,11 @@ function ModelsBody({
         onViewChange={setAddView}
         connectError={connectError}
         onConnectError={setConnectError}
-        lead={<LocalProviderImportCard teamId={setup.teamId} live={live} onImported={onImported} />}
+        lead={
+          <Suspense fallback={null}>
+            <LocalProviderImportCard teamId={setup.teamId} live={live} onImported={onImported} />
+          </Suspense>
+        }
       />
     </>
   );

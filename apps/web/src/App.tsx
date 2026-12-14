@@ -1,35 +1,11 @@
-import { type ReactNode, Suspense, useSyncExternalStore } from 'react';
-import {
-  createBrowserRouter,
-  matchRoutes,
-  Navigate,
-  type RouteObject,
-  useLocation,
-} from 'react-router';
-// The react-dom provider honours a navigation's `flushSync`, which a URL that pairs with a store change needs.
+import { type ReactNode, Suspense, useEffect, useState } from 'react';
+import { createBrowserRouter, Navigate, type RouteObject, useLocation } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { ApiProvider, LiveDataBridge } from './api/provider.js';
-import { useSidePanelOpen } from './board/app-sidebar.js';
-import { useNarrow, usePanelDocked } from './board/use-narrow.js';
-import { ChiefRoot } from './chief/chief-root.js';
 import { DelayedRouteFrame } from './components/loading-frames.js';
 import { retryableLazy, SubtreeErrorBoundary } from './components/subtree-error-boundary.js';
-import { Toaster } from './components/ui/toaster.js';
 import { TooltipProvider } from './components/ui/tooltip.js';
 import { I18nProvider } from './i18n/provider.js';
-import {
-  prefetchNewProjectRoute,
-  prefetchProjectChannel,
-  prefetchProjectSettingsRoute,
-  prefetchSettingsShell,
-  scheduleIdlePrefetch,
-  scheduleWorkbenchChunkWarmup,
-} from './lib/route-prefetch.js';
-import { registerRoutePrefetchHandlers } from './lib/route-prefetch-bus.js';
-import { ImPairingRequestBanner } from './overlay/im-pairing-request-banner.js';
-import { TokenGate } from './overlay/token-gate.js';
-import { ProjectHomeRedirect } from './pages/project-redirect.js';
-import { PwaBridge } from './pwa/register.js';
 import {
   MACHINES_HREF,
   MCP_HREF,
@@ -41,11 +17,61 @@ import {
   SKILLS_HREF,
   USAGE_PATH,
 } from './resources/hrefs.js';
-import { MachineDetailRedirect } from './resources/machine-detail-page.js';
-import { BoardPage } from './routes/board-page.js';
-import { RunRedirect } from './runs/run-redirect.js';
-import { SETTINGS_HREF, settingsSectionOf } from './settings/settings-href.js';
-import { LegacyModelRoutingRedirect, SettingsRedirect } from './settings/settings-redirect.js';
+import { SETTINGS_HREF } from './settings/settings-href.js';
+
+const ChiefRoot = retryableLazy(() =>
+  import('./chief/chief-root.js').then((m) => ({ default: m.ChiefRoot })),
+);
+const PanelAwareToaster = retryableLazy(
+  () =>
+    import('./components/panel-aware-toaster.js').then((m) => ({
+      default: m.PanelAwareToaster,
+    })),
+  { warmup: false },
+);
+const BoardPage = retryableLazy(() =>
+  import('./routes/board-page.js').then((m) => ({ default: m.BoardPage })),
+);
+const ProjectHomeRedirect = retryableLazy(() =>
+  import('./pages/project-redirect.js').then((m) => ({ default: m.ProjectHomeRedirect })),
+);
+const MachineDetailRedirect = retryableLazy(
+  () =>
+    import('./resources/machine-detail-page.js').then((m) => ({
+      default: m.MachineDetailRedirect,
+    })),
+  { warmup: false },
+);
+const RunRedirect = retryableLazy(
+  () => import('./runs/run-redirect.js').then((m) => ({ default: m.RunRedirect })),
+  { warmup: false },
+);
+const SettingsRedirect = retryableLazy(
+  () => import('./settings/settings-redirect.js').then((m) => ({ default: m.SettingsRedirect })),
+  { warmup: false },
+);
+const LegacyModelRoutingRedirect = retryableLazy(
+  () =>
+    import('./settings/settings-redirect.js').then((m) => ({
+      default: m.LegacyModelRoutingRedirect,
+    })),
+  { warmup: false },
+);
+const ImPairingRequestBanner = retryableLazy(
+  () =>
+    import('./overlay/im-pairing-request-banner.js').then((m) => ({
+      default: m.ImPairingRequestBanner,
+    })),
+  { warmup: false },
+);
+const TokenGate = retryableLazy(
+  () => import('./overlay/token-gate.js').then((m) => ({ default: m.TokenGate })),
+  { warmup: false },
+);
+const PwaBridge = retryableLazy(
+  () => import('./pwa/register.js').then((m) => ({ default: m.PwaBridge })),
+  { warmup: false },
+);
 
 function RouteBoundary({ children }: { children: ReactNode }) {
   const { pathname, search } = useLocation();
@@ -126,24 +152,44 @@ const PAGE_ROUTES = withBoundary([
   { path: '*', element: <Navigate to="/app" replace /> },
 ]);
 
-registerRoutePrefetchHandlers({
-  prefetchSettingsShell,
-  prefetchNewProjectRoute,
-  prefetchProjectChannel,
-  prefetchProjectSettingsRoute,
-  scheduleWorkbenchChunkWarmup,
-});
-
 const SettingsDialog = retryableLazy(() =>
   import('./settings/settings-page.js').then((m) => ({ default: m.SettingsDialog })),
 );
+
+function DeferredOverlays() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setReady(true), 120);
+    return () => window.clearTimeout(timer);
+  }, []);
+  if (!ready) return null;
+  return (
+    <Suspense fallback={null}>
+      <PwaBridge />
+      <ImPairingRequestBanner />
+    </Suspense>
+  );
+}
 
 export const router = createBrowserRouter([
   {
     HydrateFallback: DelayedRouteFrame,
     element: (
       <RouteBoundary>
-        <LiveDataBridge onLiveReady={scheduleIdlePrefetch} />
+        <LiveDataBridge
+          onLiveReady={(qc, teamId) => {
+            let cancel: (() => void) | undefined;
+            const timer = window.setTimeout(() => {
+              void import('./lib/route-prefetch.js').then((m) => {
+                cancel = m.scheduleIdlePrefetch(qc, teamId);
+              });
+            }, 300);
+            return () => {
+              window.clearTimeout(timer);
+              cancel?.();
+            };
+          }}
+        />
       </RouteBoundary>
     ),
     children: [
@@ -156,20 +202,17 @@ export const router = createBrowserRouter([
         ),
       },
       {
-        element: (
-          <>
-            <PwaBridge />
-            <ImPairingRequestBanner />
-          </>
-        ),
+        element: <DeferredOverlays />,
         children: [
           {
             element: (
-              <ChiefRoot
-                routes={PAGE_ROUTES}
-                dialogRoutes={DIALOG_ROUTES}
-                SettingsDialog={SettingsDialog}
-              />
+              <Suspense fallback={<DelayedRouteFrame />}>
+                <ChiefRoot
+                  routes={PAGE_ROUTES}
+                  dialogRoutes={DIALOG_ROUTES}
+                  SettingsDialog={SettingsDialog}
+                />
+              </Suspense>
             ),
             children: [{ path: '*', element: null }],
           },
@@ -179,38 +222,42 @@ export const router = createBrowserRouter([
   },
 ]);
 
-const PANEL_TOAST_INSET = 16;
-const COMPOSER_CLEARANCE = 112;
-
-function PanelAwareToaster() {
-  const location = useSyncExternalStore(router.subscribe, () => router.state.location);
-  const docked = usePanelDocked();
-  const narrow = useNarrow();
-  const panelOpen = useSidePanelOpen(location.pathname, location.search);
-  if (narrow) return <Toaster />;
-  const dialogOpen =
-    matchRoutes(DIALOG_ROUTES, location) !== null || settingsSectionOf(location.pathname) !== null;
-  const panelOnly = docked && panelOpen;
-  return (
-    <Toaster
-      position="bottom-right"
-      offset={{
-        right: PANEL_TOAST_INSET,
-        bottom: panelOnly || dialogOpen ? PANEL_TOAST_INSET : COMPOSER_CLEARANCE,
-      }}
-    />
-  );
-}
-
 export function App() {
+  const [chromeReady, setChromeReady] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setChromeReady(true);
+      void Promise.all([
+        import('./lib/route-prefetch.js'),
+        import('./lib/route-prefetch-bus.js'),
+      ]).then(([prefetch, bus]) => {
+        bus.registerRoutePrefetchHandlers({
+          prefetchSettingsShell: prefetch.prefetchSettingsShell,
+          prefetchNewProjectRoute: prefetch.prefetchNewProjectRoute,
+          prefetchProjectChannel: prefetch.prefetchProjectChannel,
+          prefetchProjectSettingsRoute: prefetch.prefetchProjectSettingsRoute,
+          scheduleWorkbenchChunkWarmup: prefetch.scheduleWorkbenchChunkWarmup,
+        });
+      });
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, []);
   return (
     <ApiProvider>
       <I18nProvider>
         <TooltipProvider>
           <RouterProvider router={router} />
-          <TokenGate />
+          {chromeReady ? (
+            <Suspense fallback={null}>
+              <TokenGate />
+            </Suspense>
+          ) : null}
         </TooltipProvider>
-        <PanelAwareToaster />
+        {chromeReady ? (
+          <Suspense fallback={null}>
+            <PanelAwareToaster router={router} dialogRoutes={DIALOG_ROUTES} />
+          </Suspense>
+        ) : null}
       </I18nProvider>
     </ApiProvider>
   );

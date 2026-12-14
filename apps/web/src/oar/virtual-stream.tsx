@@ -125,7 +125,7 @@ export function VirtualStream({
   );
   useLayoutEffect(() => {
     if (focusIndex === null && !end && !readerLeft) scrollToEnd();
-  });
+  }, [focusIndex, end, readerLeft, scrollToEnd, keys.length]);
   useLayoutEffect(() => {
     const list = listRef.current;
     const viewport = scrollViewportOf(list);
@@ -134,7 +134,7 @@ export function VirtualStream({
       list.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop,
     );
     if (top !== scrollMargin) setScrollMargin(top);
-  });
+  }, [scrollMargin, keys.length === 0]);
   const mountedRef = useRef(false);
   const restoredScrollRef = useRef(restoreScrollTop);
   useLayoutEffect(() => {
@@ -211,7 +211,7 @@ export function VirtualStream({
       ref={listRef}
       data-testid="chief-virtual-rows"
       className="relative w-full shrink-0"
-      style={{ height: virtualizer.getTotalSize() }}
+      style={{ height: virtualizer.getTotalSize(), contain: 'layout style' }}
     >
       {virtualizer.getVirtualItems().map((item) => (
         <div
@@ -219,7 +219,9 @@ export function VirtualStream({
           data-index={item.index}
           ref={item.index === keys.length - 1 ? measureNewestRow : virtualizer.measureElement}
           className="absolute top-0 left-0 flex w-full min-w-0 flex-col hover:z-10 focus-within:z-10 has-[[aria-expanded=true]]:z-10"
-          style={{ transform: `translateY(${item.start - scrollMargin}px)` }}
+          style={{
+            transform: `translate3d(0, ${item.start - scrollMargin}px, 0)`,
+          }}
         >
           {renderRow(item.index)}
         </div>
