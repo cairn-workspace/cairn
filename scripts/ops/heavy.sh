@@ -24,6 +24,13 @@ spillable() {
   return 1
 }
 
+run_isolated() {
+  if [ "${CAIRN_DISABLE_LANES_SLICE:-0}" != "1" ] && command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+    exec systemd-run --user --scope --quiet --slice=cairn-lanes.slice -- setpriv --pdeathsig TERM -- "$@"
+  fi
+  exec setpriv --pdeathsig TERM -- "$@"
+}
+
 waited=0
 while :; do
   avail=$(awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
@@ -31,7 +38,7 @@ while :; do
     i=1
     while [ "$i" -le "$N" ]; do
       exec 9>"$D/heavy-$i.lock"
-      if flock -n 9; then exec setpriv --pdeathsig TERM -- "$@"; fi
+      if flock -n 9; then run_isolated "$@"; fi
       i=$((i + 1))
     done
   fi
