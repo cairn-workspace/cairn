@@ -1454,6 +1454,7 @@
           "scripts/ops/cairn-ops/run.test.mjs",
           "scripts/ops/check-runner-runtime.test.mjs",
           "scripts/ops/desktop-preview-decide.test.mjs",
+          "scripts/ops/desktop-preview-onboarding-gate.test.mjs",
           "scripts/ops/merge-queue-invariants.test.mjs",
           "scripts/ops/preflight-rework.test.mjs",
           "scripts/ops/prod-down-alert.test.mjs",
@@ -3059,7 +3060,8 @@
           "apps/web/test/perf-lazy-i18n-and-delay.test.ts",
           "apps/web/test/remote-access-page.test.ts",
           "apps/web/test/settings-account-layout.test.ts",
-          "packages/shared/test/remote-access.test.ts"
+          "packages/shared/test/remote-access.test.ts",
+          "scripts/ops/desktop-preview-onboarding-gate.test.mjs"
         ]
       },
       "fakeDeps": [],

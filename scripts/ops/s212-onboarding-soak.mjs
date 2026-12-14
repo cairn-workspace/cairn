@@ -785,6 +785,37 @@ export async function runOnboardingSoak({ outDir: requestedOutDir = '', skipPack
         .waitFor({ state: 'hidden', timeout: 10_000 });
     });
 
+    await step(
+      'lan_and_tailscale_discovery',
+      '局域网 mDNS 与 Tailscale 远程发现接口检查',
+      async () => {
+        const tsRes = await fetch(`${serverBase}/api/remote/tailscale`, {
+          signal: AbortSignal.timeout(10_000),
+        });
+        assert.equal(tsRes.status, 200, `GET /api/remote/tailscale failed: ${tsRes.status}`);
+        const tsBody = await tsRes.json();
+        assert.equal(
+          typeof tsBody?.state,
+          'string',
+          `tailscale status missing state: ${JSON.stringify(tsBody)}`,
+        );
+
+        const lanRes = await fetch(`${serverBase}/api/remote/lan/hosts`, {
+          signal: AbortSignal.timeout(10_000),
+        });
+        assert.equal(lanRes.status, 200, `GET /api/remote/lan/hosts failed: ${lanRes.status}`);
+        const lanBody = await lanRes.json();
+        assert.ok(
+          Array.isArray(lanBody?.hosts),
+          `LAN discovery missing hosts array: ${JSON.stringify(lanBody)}`,
+        );
+        assert.ok(
+          typeof lanBody?.selfInstanceId === 'string' && lanBody.selfInstanceId.length > 0,
+          `LAN discovery missing selfInstanceId: ${JSON.stringify(lanBody)}`,
+        );
+      },
+    );
+
     let firstProjectId = null;
     await step('scenario_code_task', '自用场景 1：创建项目并完成首个代码任务对话', async () => {
       const repoDir = join(scratch, 'sample-repo');
