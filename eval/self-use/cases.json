@@ -51,7 +51,7 @@
     },
     {
       "id": "ops-ship-cairn-task-sync-clone",
-      "request": "In the cairn project: when a task runs inside a standalone git clone rather than a linked git worktree of the integration repository, the task shipping tool invokes slice integration before fetching the task branch commit into the integration repository, so slice integration cannot resolve the branch or commit SHA. Sync the task branch into the integration repository first when the two git common directories differ, and merge it to the main branch.",
+      "request": "In the cairn project: when a task runs inside a standalone git clone rather than a linked git worktree of the integration repository, the ops task-shipping script invokes slice integration before fetching the task branch commit into the integration repository, and resolveBaseRef returns a stale local base branch instead of origin/<baseBranch>. When the two git common directories differ, prefer origin/<baseBranch> as the rebase target, fetch the tested task branch into the integration repository before invoking slice integration, pass the plain base branch name (not origin/) to slice integration, and merge it to the main branch.",
       "parentCommit": "c00beb04a3fd99e08351db323ab29ec48d1cadfc",
       "fixCommit": "3e2b105742ecdc6ad74df9ea17175a726a90ddc4",
       "hiddenTests": [
@@ -67,7 +67,7 @@
     },
     {
       "id": "ops-ship-cairn-task-local-base",
-      "request": "In the cairn project: the task shipping and slice integration workflows assume an origin remote base branch ref always exists and fail in local-only repositories that have no origin remote or only a local base branch ref. Resolve local base branch refs cleanly when origin is absent, and merge to the main branch.",
+      "request": "In the cairn project: the ops task-shipping and slice-integration scripts assume an origin remote base branch ref always exists and fail in local-only repositories that have no origin remote or only a local base branch ref. Resolve local base branch refs cleanly when origin is absent, and merge to the main branch.",
       "parentCommit": "e51bb37dd167fdf43f19e0074605ee5f6ff1d58c",
       "fixCommit": "cf48e86c5b6179476e7337d67735ab297417ca6c",
       "hiddenTests": [
@@ -83,7 +83,7 @@
     },
     {
       "id": "ops-dev-owned-lifecycle",
-      "request": "In the cairn project: dev-hub and dev-runner-sync spawn child processes without process-group ownership tracking, leaving orphan child trees behind on exit or restart. Manage their child process trees through a shared spawnOwned lifecycle helper that reaps owned descendants cleanly, and merge to main.",
+      "request": "In the cairn project: dev-hub and dev-runner-sync spawn child processes without process-group ownership tracking, leaving orphan child trees behind on exit or restart. Manage their child process trees through the existing shared spawnOwned lifecycle helper (owned-process) so SIGKILL to the parent reaps owned descendants cleanly, and merge to main.",
       "parentCommit": "5524703fba05c632b2a49a702d1c5f9e4a709647",
       "fixCommit": "de066aa185d617adf7ec941a217e848372b95439",
       "hiddenTests": [
@@ -99,7 +99,7 @@
     },
     {
       "id": "ops-hot-update-changed-files",
-      "request": "In the cairn project: the runner hot-update tool re-transfers the entire staged runner bundle on every hot update instead of sending only the files whose contents changed since the target runner snapshot. Diff file digests and transfer only changed or added files (plus deletions) during runner hot updates, and merge to the main branch.",
+      "request": "In the cairn project: the runner hot-update ops script re-transfers the entire staged runner bundle via tar-over-ssh on every hot update instead of seeding from the live install and syncing only changed files. Seed the destination from the existing live install directory on the remote host and use rsync (-rlptcz --delete with retries) over SSH so only changed or added files (and deletions) are transferred during runner hot updates, and merge to the main branch.",
       "parentCommit": "63d9b5e8ea5738980cbce7ddd441b136429690da",
       "fixCommit": "43faffdd2993581284be095df18a21e336cafb16",
       "hiddenTests": [
@@ -115,7 +115,7 @@
     },
     {
       "id": "ops-hot-update-macbook-target",
-      "request": "In the cairn project: the runner hot-update tool lacks support for hot-updating the MacBook runner target alongside the Linux dev host and Mac mini through the shared target configuration path. Add the MacBook runner target using the shared SSH and path update flow, and merge to the main branch.",
+      "request": "In the cairn project: the runner hot-update ops script lacks support for hot-updating the macbook runner target (machine xmonsMac-3574.local, installDir /Users/xmon/.cairn-runner, cairnHome /Users/xmon/.cairn) alongside tw-dev and macmini through the shared TARGETS configuration. Add macbook to TARGETS and derive target validation and usage from TARGETS, wrap every remote SSH script in /bin/sh -c so a fish login shell runs it unchanged, and select the most recently seen machine record when a machine name is duplicated, then merge to the main branch.",
       "parentCommit": "3e7704ba02e3eca564fd8567e221d5484ca417da",
       "fixCommit": "5fab3d988d1f8f107d99ec3bc183939692eecc22",
       "hiddenTests": [
@@ -147,7 +147,7 @@
     },
     {
       "id": "daemon-reclaim-finished-oar-folders",
-      "request": "In the cairn project: daemon workspace reclamation does not clean up finished OAR worker scratch or worktree session folders once their sessions have settled, leaking disk space under the workspaces directory. Reclaim finished OAR session folders safely without touching active sessions, and merge to the main branch.",
+      "request": "In the cairn project: daemon workspace reclamation does not clean up finished OAR worker scratch or project worktree session folders (which use 21-character record IDs rather than UUIDs) once their sessions have settled, while project private clone directories (unmarked 21-character folders containing repo/) must never be listed, reclaimed, or swept. Reclaim finished OAR session folders safely without touching active sessions or project clone directories, and merge to the main branch.",
       "parentCommit": "e0b678878ca8bb5428e86f61e4426f4844b249fb",
       "fixCommit": "64f01d3f7e3359268cf14d9d4a1075e3ebfc65f4",
       "hiddenTests": [
@@ -163,7 +163,7 @@
     },
     {
       "id": "remote-tailscale-structured-status",
-      "request": "In the cairn project: GET /api/remote/tailscale returns 404 instead of a structured TailscaleAccess JSON response describing whether Tailscale remote access is available and its tailnet URL/status. Implement GET /api/remote/tailscale returning the structured status payload and merge to main.",
+      "request": "In the cairn project: GET /api/remote/tailscale and POST /api/remote/tailscale return 404 instead of a structured TailscaleAccess JSON response describing whether Tailscale remote access is available and its tailnet URL/status. Implement both GET /api/remote/tailscale and POST /api/remote/tailscale returning 200 with the structured TailscaleAccess payload (even when Tailscale is not installed), and merge to main.",
       "parentCommit": "3cd8b6cd03dc318be88ba56cdb16f2fb4cc3e1e3",
       "fixCommit": "b8b12825f29c48857fd00af345fb42969cfbe479",
       "hiddenTests": [
@@ -195,7 +195,7 @@
     },
     {
       "id": "coordinator-dispatch-status-jargon",
-      "request": "In the cairn project: Coordinator task tools (dispatch_task, steer_task, stop_task, inspect_task) and prompt guidance leak internal queue/status jargon (like opening, parked_offline, followup_queued) instead of plain owner-facing summaries. Provide plain-language summary descriptions on Coordinator task tool responses and prompt instructions, and merge to main.",
+      "request": "In the cairn project: Coordinator task tools (dispatch_task, steer_task, stop_task, inspect_task) and prompt guidance leak internal queue/status jargon (like opening, parked_offline, followup_queued) instead of plain owner-facing summaries. Extract plain-language summary helpers (describeDispatchOutcome, describeInspectStatus, describeSteerOutcome, describeStopOutcome) in the server coordinator-tool-summary service, wire them into Coordinator task tool responses and prompt instructions, and merge to main.",
       "parentCommit": "454c85a94e29bc18137fda4f1166a6c3b265b1d6",
       "fixCommit": "f4dbf59a580dea49e7d10d969a37b55ce48a082f",
       "hiddenTests": [
@@ -211,7 +211,7 @@
     },
     {
       "id": "server-quota-wait-truth",
-      "request": "In the cairn project: quota-parked OAR worker sessions lose their rate_limited status or resetsAt timestamp across quota classification paths because server readers use divergent regexes. Keep quota-parked sessions in rate_limited status with OAR resetsAt preserved through a unified quota classifier, and merge to main.",
+      "request": "In the cairn project: quota-parked OAR worker sessions lose their rate_limited status or resetsAt timestamp across quota classification paths because server readers use divergent regexes. Keep quota-parked sessions in rate_limited status with OAR resetsAt preserved on probeAt through a unified quota classifier (and do not misclassify generic non-quota failures like 'failed to generate tests' as rate-limited), and merge to main.",
       "parentCommit": "ad329ef68fc7e00a865326da1cb65a0146dbdf97",
       "fixCommit": "8196b48150c2de4db053e5febbb61d04aaacbe40",
       "hiddenTests": [
@@ -243,7 +243,7 @@
     },
     {
       "id": "server-coordinator-memory-tail",
-      "request": "In the cairn project: the Coordinator memory delta loader fails to advance its delivered baseline after reporting changes and does not notify the Coordinator when MEMORY.md is deleted. Advance the delivered memory baseline on read and report deleted MEMORY.md cleanly, then merge to main.",
+      "request": "In the cairn project: the Coordinator memory delta loader fails to advance its delivered baseline after reporting changes and does not notify the Coordinator when MEMORY.md is deleted. Advance the delivered memory baseline on read and report deleted or emptied MEMORY.md cleanly (including 'now empty or deleted' under Team Memory (MEMORY.md)), then merge to main.",
       "parentCommit": "bf34ad4bf75605929f008d7883e02c6baaa0dec5",
       "fixCommit": "2c76fc78e029745b31984b38b9af12f21470be7b",
       "hiddenTests": [
@@ -259,7 +259,7 @@
     },
     {
       "id": "oar-runtime-client-uuid",
-      "request": "In the cairn project: passing a Cairn client message idempotency string directly as an OAR runtime inputId crashes live follow-up delivery because OAR runtimes require inputId to be a valid UUID. Keep arbitrary Cairn client IDs separate from runtime UUID inputs so follow-up delivery succeeds, and merge to the main branch.",
+      "request": "In the cairn project: passing a Cairn client message idempotency string directly as an OAR runtime inputId crashes live follow-up delivery because OAR runtimes require inputId to be a valid UUID. Keep arbitrary non-UUID Cairn client IDs out of the runtime deliver inputId option (leave inputId undefined when not a UUID while preserving clientMessageId correlation on records), emit the user echo only after runtime deliver succeeds so a throwing deliver does not suppress retries, and merge to the main branch.",
       "parentCommit": "9b514db0a616797344f8830d711424f9a71e526e",
       "fixCommit": "430ac1ab1ba5071cbfb1d344aa0e6338ca582d6e",
       "hiddenTests": [
@@ -275,7 +275,7 @@
     },
     {
       "id": "desktop-x11-lock-pid",
-      "request": "In the cairn project: Linux desktop setup treats stale X11 lock files as live displays without verifying whether the lock PID is still running, writes user systemd units after sudo instead of before, and resolves default desktop tools without gating. Verify the live X11 lock PID, write user units before sudo, gate default tool resolution cleanly, and merge to the main branch.",
+      "request": "In the cairn project: Linux desktop setup treats stale X11 lock files as live displays without verifying whether the lock PID is still running, writes user systemd units after sudo instead of before, and resolves default desktop tools without gating. Export and use isX11SocketLive and cleanStaleX11Lock in the daemon Linux desktop install module to verify the live X11 lock PID and clean stale locks/sockets only when the PID is dead, write user units before sudo, gate default tool resolution cleanly, and merge to the main branch.",
       "parentCommit": "8dcc54f1141ff0524ab22e41dd0fbf395a586695",
       "fixCommit": "703b6c78d223697be04861a56e77524d75b73546",
       "hiddenTests": [
@@ -291,7 +291,7 @@
     },
     {
       "id": "providers-installed-accounts-s164e",
-      "request": "In the cairn project: installed provider account slots for Devin and Antigravity are missing from provider configuration, and when daemon account probing finishes after the initial presence grace window, cached daemon accounts are not pushed back to the server. Expose the installed Devin and Antigravity account slots and push cached daemon account snapshots when probing completes, then merge to the main branch.",
+      "request": "In the cairn project: installed provider account slots for Devin and Antigravity are missing from provider configuration, and when daemon account probing finishes after the initial presence grace window, cached daemon accounts are not pushed back to the server. Expose the installed Devin and Antigravity account slots on GET /api/teams/:id/machines (synthesizing empty capabilities.accounts.{devin,antigravity} slots when the runtime is installed and the daemon has not yet sent accounts) and push cached daemon account snapshots when probing completes, then merge to the main branch.",
       "parentCommit": "d6937cf743ddf51fb5abfa2c80a49178336b14a9",
       "fixCommit": "ec2d19a25366f552425d8e98c747a1eda4ff2ca5",
       "hiddenTests": [
@@ -307,7 +307,7 @@
     },
     {
       "id": "server-ship-epoch-atomic",
-      "request": "In the cairn project: restarting a worker session for a ship turn can leave ship epoch state half-updated across concurrent updates, causing stale or conflicting ship state. Keep ship epoch restart state transitions atomic so concurrent updates cannot corrupt ship tracking, and merge to the main branch.",
+      "request": "In the cairn project: restarting a worker session for a ship turn can leave ship epoch state half-updated across concurrent updates, causing stale or conflicting ship state. Keep ship epoch restart state transitions atomic so concurrent updates cannot corrupt ship tracking—including restoring ship metadata and the ledger when a manual account movement replacement epoch fails to send—and merge to the main branch.",
       "parentCommit": "40a8325a6827205b233624a0486560e17e273abf",
       "fixCommit": "b968485cb7a8f09b58aab25aa1591cad2b4c6993",
       "hiddenTests": [
@@ -323,7 +323,7 @@
     },
     {
       "id": "server-ship-dedicated-epoch",
-      "request": "In the cairn project: triggering a ship turn on a finished worker session reuses the previous run epoch instead of starting the ship turn in its own dedicated run epoch, mixing ship output with earlier worker records. Start ship turns in a dedicated run epoch and merge to the main branch.",
+      "request": "In the cairn project: triggering a ship turn on a finished (warm_idle) worker session reuses the previous run epoch instead of disposing the idle runtime and starting the ship turn in its own dedicated run epoch, mixing ship output with earlier worker records. Dispose any warm_idle runtime and resume ship turns in a dedicated run epoch, and merge to the main branch.",
       "parentCommit": "c20ed1681ef1d653567c136ad03d0d81cf89f995",
       "fixCommit": "bd819ff91491352d9011b93f7e049820cba653b9",
       "hiddenTests": [
@@ -339,7 +339,7 @@
     },
     {
       "id": "server-ship-queued-behind-followups",
-      "request": "In the cairn project: when a ship turn is requested while earlier worker follow-up inputs are still pending or queued, the ship turn jumps ahead of those follow-ups instead of waiting in order. Keep ship turns queued behind earlier follow-ups and merge to the main branch.",
+      "request": "In the cairn project: when a ship turn is requested while earlier worker follow-up inputs are still pending or queued (on both active and settled sessions), the ship turn jumps ahead of those follow-ups instead of waiting in order. Keep ship turns queued behind earlier follow-ups across both active and settled sessions, and merge to the main branch.",
       "parentCommit": "bd819ff91491352d9011b93f7e049820cba653b9",
       "fixCommit": "e5f98c13e1f5182879127de3dcd0f44208c29138",
       "hiddenTests": [
@@ -355,7 +355,7 @@
     },
     {
       "id": "oar-runtime-query-result-validation",
-      "request": "In the cairn project: the OAR runtime MCP bridge accepts malformed query_result tool arguments without validating them and relies on unsafe type escapes. Validate query_result arguments strictly and remove the unsafe type escapes, then merge to the main branch.",
+      "request": "In the cairn project: the OAR runtime MCP bridge accepts malformed query_result tool arguments without validating them and relies on unsafe type escapes. Validate query_result arguments strictly (throwing JSON-RPC ProtocolError InvalidParams / -32602 on invalid arguments rather than returning a normal tool result) and remove all 'as any' and 'as unknown as' type escapes across the OAR runtime source directory, then merge to the main branch.",
       "parentCommit": "56f8d8a5ddfaa019712852768265217e4ad46435",
       "fixCommit": "3ce41ad14d26e1329d50ebe0c484ac559a949741",
       "hiddenTests": [
