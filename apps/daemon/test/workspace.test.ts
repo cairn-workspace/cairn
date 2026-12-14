@@ -776,6 +776,7 @@ test('reused worktree locally rebased onto newer origin/main does not self-confl
   const resumed = await ws.prepare(prepareInput(CONV_A));
   expect(resumed.reused).toBe(true);
   const headAfter = await gitPrim.head(resumed.cwd);
+  if (m2Sha === null || headAfter === null) throw new Error('expected non-null git heads');
   const anc = await runGit(['merge-base', '--is-ancestor', m2Sha, headAfter], {
     cwd: resumed.cwd,
   });
