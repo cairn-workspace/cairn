@@ -224,6 +224,12 @@ pub fn run() {
             .center()
             .decorations(false)
             .resizable(false)
+            .visible(false)
+            .on_page_load(|window, payload| {
+                if matches!(payload.event(), PageLoadEvent::Finished) {
+                    let _ = window.show();
+                }
+            })
             .initialization_script(concat!("document.documentElement?.setAttribute(\"data-startup-shell\", \"compact\"); window.__CAIRN_COMPACT_STARTUP__=true;\n", include_str!("bridge.js")))
             .build()?;
 
