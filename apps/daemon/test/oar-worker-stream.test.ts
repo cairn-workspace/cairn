@@ -1087,6 +1087,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onRuntimeCheckUpdates: () => {
         handled.push('runtime.check-updates');
       },
+      onRuntimeReconcile: () => {
+        handled.push('runtime.reconcile');
+      },
       onAcpAgentAdd: () => {
         handled.push('acp.agent.add');
       },
@@ -1198,6 +1201,10 @@ describe('foreground OAR machine presence heartbeat', () => {
       },
       'runtime.update': { type: 'runtime.update', runtime: 'claude-code' },
       'runtime.check-updates': { type: 'runtime.check-updates', runtime: 'claude-code' },
+      'runtime.reconcile': {
+        type: 'runtime.reconcile',
+        desiredHarnessVersions: { antigravity: { version: '1.5.30' } },
+      },
       'acp.agent.add': {
         type: 'acp.agent.add',
         agent: { id: 'dim-acp', name: 'Dim (ACP)', command: 'dima', args: ['acp'] },
