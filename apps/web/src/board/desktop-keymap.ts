@@ -82,6 +82,23 @@ export function isMacViewerPlatform(
   return false;
 }
 
+export function resolveMacTargetShortcut(
+  event: KeyEventLike,
+): { keysym: number; code: string; shift: boolean; isPaste: boolean } | null {
+  if (!event.metaKey || event.ctrlKey || event.altKey) return null;
+  const lowerKey = event.key.toLowerCase();
+  const entry = MAC_TO_LINUX_KEYSYMS[lowerKey];
+  if (entry === undefined) return null;
+  const shift = Boolean(event.shiftKey);
+  if (shift && entry.upper === undefined) return null;
+  return {
+    keysym: shift && entry.upper !== undefined ? entry.upper : entry.lower,
+    code: entry.code,
+    shift,
+    isPaste: lowerKey === 'v' && !shift,
+  };
+}
+
 export function isBlockedRemoteShortcut(event: KeyEventLike, macViewer: boolean): boolean {
   if (!macViewer || !event.metaKey || event.ctrlKey || event.altKey) return false;
   if (event.code === 'Tab' || event.key === 'Tab') return true;
@@ -172,6 +189,7 @@ export function sendRemoteKeyCombo(
     return;
   }
 
+  releaseRemoteModifiers(rfb);
   rfb.sendKey(XK_SUPER_L, 'SuperLeft', true);
   if (combo.shift) rfb.sendKey(XK_SHIFT_L, 'ShiftLeft', true);
   rfb.sendKey(combo.keysym, combo.code, true);

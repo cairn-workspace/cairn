@@ -17,6 +17,7 @@ import {
   isMetaModifierKey,
   normalizeRemoteClipboardText,
   releaseRemoteModifiers,
+  resolveMacTargetShortcut,
   resolveMetaModifierKeysym,
   resolveRemoteShortcut,
   sendRemoteKeyCombo,
@@ -332,6 +333,41 @@ export function DesktopLiveView({
           rfb.sendKey(resolveMetaModifierKeysym(e.code), e.code, true);
         }
         return;
+      }
+      if (macViewer && (targetPlatformRef.current ?? 'linux') === 'darwin') {
+        const combo = resolveMacTargetShortcut(e);
+        if (combo !== null) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (combo.isPaste) {
+            if (pasteInFlight) return;
+            pasteInFlight = true;
+            void (async () => {
+              try {
+                const text = await readClipboard();
+                if (cancelled || rfb === null) return;
+                await syncLocalClipboardToRemote(text);
+                if (cancelled || rfb === null) return;
+                sendRemoteKeyCombo(rfb, {
+                  modifier: 'cmd',
+                  shift: combo.shift,
+                  keysym: combo.keysym,
+                  code: combo.code,
+                });
+              } finally {
+                pasteInFlight = false;
+              }
+            })();
+            return;
+          }
+          sendRemoteKeyCombo(rfb, {
+            modifier: 'cmd',
+            shift: combo.shift,
+            keysym: combo.keysym,
+            code: combo.code,
+          });
+          return;
+        }
       }
       const action = resolveRemoteShortcut(e, {
         macViewer,

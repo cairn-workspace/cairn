@@ -197,12 +197,13 @@ async function startLinuxEditorServer(initialText) {
 /**
  * Starts a real WebSocket <-> RFB TCP/Stream bridge (ZERO mock pixels).
  */
-async function startRealRfbWsBridge(connectStream) {
+async function startRealRfbWsBridge(connectStream, clipboardRelay = null) {
   const wss = new WebSocketServer({
     noServer: true,
     handleProtocols: (protocols) => (protocols.has('binary') ? 'binary' : false),
   });
   const activeCleanups = new Set();
+  const activeTimers = new Set();
 
   wss.on('connection', async (ws) => {
     let conn = null;
@@ -214,6 +215,27 @@ async function startRealRfbWsBridge(connectStream) {
     }
     const { sendToRemote, onFromRemote, close } = conn;
     activeCleanups.add(close);
+    if (clipboardRelay !== null) {
+      let lastText = '';
+      const timer = setInterval(() => {
+        if (ws.readyState !== ws.OPEN) return;
+        let text = '';
+        try {
+          text = clipboardRelay();
+        } catch {}
+        if (typeof text !== 'string' || text.length === 0 || text === lastText) return;
+        lastText = text;
+        const bytes = Buffer.from(text, 'utf8');
+        const cut = Buffer.alloc(8 + bytes.length);
+        cut[0] = 3;
+        cut.writeUInt32BE(bytes.length, 4);
+        bytes.copy(cut, 8);
+        ws.send(cut);
+        console.log(`[rfb-bridge] relayed real X11 CLIPBOARD -> ServerCutText len=${bytes.length}`);
+      }, 250);
+      activeTimers.add(timer);
+      ws.on('close', () => clearInterval(timer));
+    }
     onFromRemote((buf) => {
       if (buf.length >= 8 && buf[0] === 3 && buf[1] === 0 && buf[2] === 0 && buf[3] === 0) {
         const len = buf.readUInt32BE(4);
@@ -250,6 +272,7 @@ async function startRealRfbWsBridge(connectStream) {
   return {
     wsUrl: `ws://127.0.0.1:${port}/rfb`,
     close: async () => {
+      for (const t of activeTimers) clearInterval(t);
       for (const c of activeCleanups) c();
       wss.close();
       await new Promise((r) => server.close(r));
@@ -396,8 +419,39 @@ async function runTarget({
   const page = await context.newPage();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
+  page.on('request', (r) => {
+    if (/machines|computers|clipboard|screen|control|bootstrap|instance/i.test(r.url())) {
+      console.log(`[net] ${r.method()} ${r.url()}`);
+    }
+  });
 
   // Route only the computer metadata / screen / clipboard endpoints for this real target
+  await page.route('**/api/bootstrap', async (route) => {
+    const resp = await route.fetch();
+    const body = await resp.json();
+    if (Array.isArray(body.machines)) {
+      body.machines.push({
+        id: machineId,
+        name: machineName,
+        hostname: machineName,
+        teamId,
+        online: true,
+        lastSeenAt: Date.now(),
+        kind: 'remote',
+        capabilities: {
+          osPlatform: targetOs,
+          arch: targetOs === 'darwin' ? 'arm64' : 'x64',
+          hostname: machineName,
+          desktop: { ready: true },
+        },
+      });
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(body),
+    });
+  });
   await page.route('**/api/teams/*/machines/here', async (route) => {
     await route.fulfill({
       status: 200,
@@ -701,20 +755,14 @@ async function runLinux() {
   } catch {}
   const cjkText = '你好世界-来自本地剪贴板-twdev';
   const editor = await startLinuxEditorServer(initialText);
-  const profileDir = `/tmp/s198-twdev-editor-${Date.now()}`;
-  const chromiumProc = spawn(
-    '/usr/bin/chromium',
-    [
-      `--display=${args.display}`,
-      '--no-sandbox',
-      '--disable-gpu',
-      `--user-data-dir=${profileDir}`,
-      '--window-position=80,60',
-      '--window-size=1760,960',
-      `--app=${editor.url}`,
-    ],
-    { env: { ...process.env, DISPLAY: args.display }, stdio: 'ignore' },
-  );
+  const editorBrowser = await chromium.launch({
+    headless: false,
+    env: { ...process.env, DISPLAY: args.display },
+    args: ['--no-sandbox', '--disable-gpu', '--window-position=80,60', '--window-size=1760,960'],
+  });
+  const editorPage = await editorBrowser.newPage();
+  await editorPage.setViewportSize({ width: 1740, height: 900 });
+  await editorPage.goto(editor.url, { waitUntil: 'load' });
 
   const vncPort = await freePort();
   const x11vncProc = spawn(
@@ -733,18 +781,31 @@ async function runLinux() {
     { stdio: 'ignore' },
   );
 
-  const bridge = await startRealRfbWsBridge(async () => {
-    const sock = net.connect(vncPort, '127.0.0.1');
-    await new Promise((resolve, reject) => {
-      sock.once('connect', resolve);
-      sock.once('error', reject);
-    });
-    return {
-      sendToRemote: (buf) => sock.write(buf),
-      onFromRemote: (cb) => sock.on('data', cb),
-      close: () => sock.destroy(),
-    };
-  });
+  const bridge = await startRealRfbWsBridge(
+    async () => {
+      const sock = net.connect(vncPort, '127.0.0.1');
+      await new Promise((resolve, reject) => {
+        sock.once('connect', resolve);
+        sock.once('error', reject);
+      });
+      return {
+        sendToRemote: (buf) => sock.write(buf),
+        onFromRemote: (cb) => sock.on('data', cb),
+        close: () => sock.destroy(),
+      };
+    },
+    () => {
+      try {
+        return execFileSync('xsel', ['-b', '-o'], {
+          env: { ...process.env, DISPLAY: args.display },
+          encoding: 'utf8',
+          timeout: 2_000,
+        }).trim();
+      } catch {
+        return '';
+      }
+    },
+  );
 
   try {
     await waitForPort(vncPort, 10_000);
@@ -765,11 +826,8 @@ async function runLinux() {
   } finally {
     await bridge.close();
     x11vncProc.kill('SIGTERM');
-    chromiumProc.kill('SIGTERM');
+    await editorBrowser.close().catch(() => {});
     await editor.close();
-    try {
-      fs.rmSync(profileDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
-    } catch {}
   }
 }
 
@@ -805,23 +863,35 @@ async function runDarwin() {
 
   openMacTextEdit(host, initialText);
 
-  const bridge = await startRealRfbWsBridge(async () => {
-    const controller = new AbortController();
-    const conn = await connectMacVncStream({
-      signal: controller.signal,
-      host: '127.0.0.1',
-      port: localVncPort,
-      password: vncPassword,
-    });
-    return {
-      sendToRemote: (buf) => conn.stream.write(buf),
-      onFromRemote: (cb) => conn.stream.on('data', cb),
-      close: () => {
-        controller.abort();
-        conn.close();
-      },
-    };
-  });
+  const bridge = await startRealRfbWsBridge(
+    async () => {
+      const controller = new AbortController();
+      const conn = await connectMacVncStream({
+        signal: controller.signal,
+        host: '127.0.0.1',
+        port: localVncPort,
+        password: vncPassword,
+      });
+      return {
+        sendToRemote: (buf) => conn.stream.write(buf),
+        onFromRemote: (cb) => conn.stream.on('data', cb),
+        close: () => {
+          controller.abort();
+          conn.close();
+        },
+      };
+    },
+    () => {
+      try {
+        return execFileSync('ssh', ['-o', 'ConnectTimeout=5', host, 'LANG=en_US.UTF-8 pbpaste'], {
+          encoding: 'utf8',
+          timeout: 8_000,
+        }).trim();
+      } catch {
+        return '';
+      }
+    },
+  );
 
   try {
     await waitForPort(localVncPort, 10_000);
