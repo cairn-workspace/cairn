@@ -144,7 +144,13 @@ describe('turn-aware backward pagination', () => {
       oarSeq += 1;
     }
 
-    await store.append({ sessionId: session.id, runEpoch: 1, records });
+    for (let i = 0; i < records.length; i += 500) {
+      await store.append({
+        sessionId: session.id,
+        runEpoch: 1,
+        records: records.slice(i, i + 500),
+      });
+    }
 
     const page1 = await store.read({ sessionId: session.id, viewKind: 'worker' });
     const users1 = page1.records.filter((r) => r.kind === 'user');

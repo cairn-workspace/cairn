@@ -1,5 +1,6 @@
 import { cn } from 'cn';
 import {
+  Fragment,
   forwardRef,
   type HTMLAttributes,
   type ReactNode,
@@ -46,6 +47,7 @@ export interface VirtuosoStreamProps {
 const BASE_FIRST_ITEM_INDEX = 100_000;
 const TOP_LOAD_EDGE = 200;
 const DEFAULT_ITEM_HEIGHT = 64;
+const VIRTUALIZE_MIN_ROWS = 21;
 
 interface ListContext {
   listTestId?: string | undefined;
@@ -120,7 +122,12 @@ export function VirtuosoStream({
   const [settled, setSettled] = useState(false);
   const prevFollowOutputRef = useRef(followOutput);
   const listElementRef = useRef<HTMLDivElement | null>(null);
-  const pendingAnchorRef = useRef<{ index: string; beforeTop: number; until: number } | null>(null);
+  const pendingAnchorRef = useRef<{
+    index: string;
+    beforeTop: number;
+    until: number;
+    shifted: boolean;
+  } | null>(null);
 
   if (prevCacheKeyRef.current !== cacheKey) {
     prevCacheKeyRef.current = cacheKey;
@@ -132,17 +139,20 @@ export function VirtuosoStream({
     const prepended = computePrependedCount(prevKeysRef.current, keys);
     if (prepended > 0) {
       if (!pinBottomRef.current && scrollParent !== null && listElementRef.current !== null) {
-        const vpTop = scrollParent.getBoundingClientRect().top;
+        const vpRect = scrollParent.getBoundingClientRect();
+        const vpTop = vpRect.top;
+        const vpBottom = vpRect.bottom;
         const rows = listElementRef.current.querySelectorAll<HTMLElement>('[data-item-index]');
         for (const row of rows) {
           const rect = row.getBoundingClientRect();
-          if (rect.bottom >= vpTop) {
+          if (rect.bottom >= vpTop && rect.top <= vpBottom) {
             const idx = row.getAttribute('data-item-index');
             if (idx !== null) {
               pendingAnchorRef.current = {
                 index: idx,
                 beforeTop: rect.top - vpTop,
                 until: Date.now() + 1500,
+                shifted: false,
               };
             }
             break;
@@ -170,7 +180,7 @@ export function VirtuosoStream({
   const snapToBottom = useCallback(() => {
     if (scrollParent === null) return;
     const maxTop = Math.max(0, scrollParent.scrollHeight - scrollParent.clientHeight);
-    if (scrollParent.scrollTop < maxTop - 1) {
+    if (Math.abs(scrollParent.scrollTop - maxTop) > 0.1) {
       scrollParent.scrollTop = maxTop;
     }
   }, [scrollParent]);
@@ -192,6 +202,9 @@ export function VirtuosoStream({
     const delta = afterTop - anchor.beforeTop;
     if (Math.abs(delta) > 0.5) {
       scrollParent.scrollTop += delta;
+      if (scrollParent.scrollTop > 50) {
+        anchor.shifted = true;
+      }
     }
   }, [scrollParent]);
 
@@ -251,6 +264,18 @@ export function VirtuosoStream({
     return () => observer.disconnect();
   }, [cacheKey, keys.length, snapToBottom, alignAnchor]);
 
+  const earlierRef = useRef(earlier);
+  earlierRef.current = earlier;
+  const hasEarlierRef = useRef(hasEarlier);
+  hasEarlierRef.current = hasEarlier;
+
+  const maybeLoadEarlier = useCallback((byUser: boolean) => {
+    const current = earlierRef.current;
+    if (!hasEarlierRef.current || current === undefined || current.loading) return;
+    if (current.failed && !byUser) return;
+    current.onLoad();
+  }, []);
+
   useEffect(() => {
     if (scrollParent === null || initialScroll !== 'bottom') return;
     const onWheel = (event: WheelEvent) => {
@@ -266,10 +291,21 @@ export function VirtuosoStream({
       settledRef.current = true;
     };
     const onScroll = () => {
-      if (!settledRef.current || !pinBottomRef.current) return;
-      const gap = scrollParent.scrollHeight - scrollParent.scrollTop - scrollParent.clientHeight;
-      if (gap > 48) {
-        pinBottomRef.current = false;
+      if (pendingAnchorRef.current?.shifted && scrollParent.scrollTop <= 1) {
+        pendingAnchorRef.current = null;
+      }
+      if (settledRef.current && pinBottomRef.current) {
+        const gap = scrollParent.scrollHeight - scrollParent.scrollTop - scrollParent.clientHeight;
+        if (gap > 48) {
+          pinBottomRef.current = false;
+        }
+      }
+      if (
+        settledRef.current &&
+        scrollParent.scrollTop <= TOP_LOAD_EDGE &&
+        (!pinBottomRef.current || scrollParent.scrollHeight <= scrollParent.clientHeight)
+      ) {
+        maybeLoadEarlier(false);
       }
     };
     scrollParent.addEventListener('wheel', onWheel, { passive: true });
@@ -280,7 +316,7 @@ export function VirtuosoStream({
       scrollParent.removeEventListener('touchmove', onTouchMove);
       scrollParent.removeEventListener('scroll', onScroll);
     };
-  }, [scrollParent, initialScroll]);
+  }, [scrollParent, initialScroll, maybeLoadEarlier]);
 
   useImperativeHandle(
     handleRef,
@@ -296,18 +332,6 @@ export function VirtuosoStream({
     }),
     [keys.length],
   );
-
-  const earlierRef = useRef(earlier);
-  earlierRef.current = earlier;
-  const hasEarlierRef = useRef(hasEarlier);
-  hasEarlierRef.current = hasEarlier;
-
-  const maybeLoadEarlier = useCallback((byUser: boolean) => {
-    const current = earlierRef.current;
-    if (!hasEarlierRef.current || current === undefined || current.loading) return;
-    if (current.failed && !byUser) return;
-    current.onLoad();
-  }, []);
 
   useEffect(() => {
     if (
@@ -398,6 +422,21 @@ export function VirtuosoStream({
 
   if (scrollParent === null || keys.length === 0) return null;
 
+  if (keys.length < VIRTUALIZE_MIN_ROWS) {
+    return (
+      <div
+        ref={handleListElement}
+        data-testid={listTestId}
+        className={cn('w-full min-w-0', listClassName)}
+        style={{ overflowAnchor: 'none', visibility: 'visible', transform: 'translateZ(0)' }}
+      >
+        {keys.map((key, index) => (
+          <Fragment key={key}>{renderRow(index)}</Fragment>
+        ))}
+      </div>
+    );
+  }
+
   return (
     <Virtuoso
       key={cacheKey}
@@ -406,7 +445,6 @@ export function VirtuosoStream({
       totalCount={keys.length}
       firstItemIndex={firstItemIndex}
       initialTopMostItemIndex={initialTopMostItemIndex}
-      alignToBottom={initialScroll === 'bottom'}
       defaultItemHeight={DEFAULT_ITEM_HEIGHT}
       overscan={{ main: overscan * DEFAULT_ITEM_HEIGHT, reverse: 180 }}
       computeItemKey={computeItemKey}

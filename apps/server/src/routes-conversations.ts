@@ -43,7 +43,11 @@ export function createConversationRoutes(ctx: AppContext) {
       (c) => {
         const conversationId = c.req.param('id');
         requireTeamConversation(ctx.db, conversationId, ctx.team.id);
-        const query = parseWith(conversationMessagesQuerySchema, c.req.query(), 'query');
+        const rawQuery = c.req.query();
+        const query = {
+          ...parseWith(conversationMessagesQuerySchema, rawQuery, 'query'),
+          hasExplicitLimit: rawQuery.limit !== undefined,
+        };
         if (isChiefConversation(conversationId)) {
           const thread = getChiefThread(svc, conversationId);
           if (!thread) throw notFound(`conversation ${conversationId}`);

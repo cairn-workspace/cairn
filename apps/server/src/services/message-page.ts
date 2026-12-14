@@ -14,6 +14,7 @@ import { quietChiefMessageSql, quietScheduledTurns } from './schedules.js';
 export interface MessagePageQuery {
   before?: string;
   limit: number;
+  hasExplicitLimit?: boolean;
   projectId?: string;
 }
 
@@ -168,6 +169,32 @@ export function newestMessagePage<T extends PagedTable>(
     quietSql,
     query.before !== undefined ? earlierThan(db, table, ownerId, query.before) : undefined,
   );
+  const hasExplicitLimit = query.hasExplicitLimit === true;
+  if (hasExplicitLimit) {
+    const rows = db
+      .select()
+      .from(table as PagedTable)
+      .where(whereClause)
+      .orderBy(desc(table.createdAt), sql`rowid desc`)
+      .limit(query.limit + 1)
+      .all() as T['$inferSelect'][];
+    const hasEarlier = rows.length > query.limit;
+    const slice = hasEarlier ? rows.slice(0, query.limit) : rows;
+    const messages = slice.reverse();
+    return {
+      messages:
+        table === chiefMessage
+          ? (chiefMessagesWithTurnBoundaries(
+              db,
+              ownerId,
+              messages as (typeof chiefMessage.$inferSelect)[],
+              query,
+            ) as T['$inferSelect'][])
+          : messages,
+      hasEarlier,
+    };
+  }
+
   const collected: T['$inferSelect'][] = [];
   let slice: T['$inferSelect'][] = [];
   let hasEarlier = false;
@@ -191,10 +218,10 @@ export function newestMessagePage<T extends PagedTable>(
     for (let i = 0; i < collected.length; i += 1) {
       if (collected[i]?.role === 'user') {
         userTurns += 1;
-        if (userTurns >= TARGET_VISIBLE_TURNS) {
-          cutIdx = i;
-          break;
-        }
+      }
+      if (i + 1 >= query.limit && userTurns >= TARGET_VISIBLE_TURNS) {
+        cutIdx = i;
+        break;
       }
     }
 
