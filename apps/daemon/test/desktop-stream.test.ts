@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { type AddressInfo, createConnection, createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +12,7 @@ import {
   createDesktopController,
   type MacDesktopPermissions,
   probeDesktop,
+  writeSystemClipboard,
 } from '../src/desktop/desktop-stream.js';
 import { LINUX_DESKTOP_INSTALL_COMMAND } from '../src/desktop/linux-desktop-install.js';
 
@@ -528,5 +529,46 @@ describe('desktop RFB stream & view-only input filtering', () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  test('writeSystemClipboard writes UTF-8 via xsel/xclip on linux and skips unsupported platforms', async () => {
+    await expect(
+      writeSystemClipboard('noop', { platform: 'win32', env: {} }),
+    ).resolves.toBeUndefined();
+
+    const binDir = makeTempDir('cairn-clip-bin-');
+    const outFile = join(binDir, 'captured.txt');
+    const xselPath = join(binDir, 'xsel');
+    writeFileSync(
+      xselPath,
+      `#!/usr/bin/env sh
+if [ "$CAIRN_FAIL_XSEL" = "1" ]; then exit 1; fi
+printf '%s|' "$DISPLAY" > "${outFile}"
+cat >> "${outFile}"
+`,
+    );
+    chmodSync(xselPath, 0o755);
+    const xclipPath = join(binDir, 'xclip');
+    writeFileSync(
+      xclipPath,
+      `#!/usr/bin/env sh
+printf '%s|' "$DISPLAY" > "${outFile}"
+cat >> "${outFile}"
+`,
+    );
+    chmodSync(xclipPath, 0o755);
+
+    await writeSystemClipboard('你好', {
+      platform: 'linux',
+      env: { PATH: `${binDir}:${process.env.PATH ?? ''}` },
+      display: ':99',
+    });
+    expect(readFileSync(outFile, 'utf8')).toBe(':99|你好');
+
+    await writeSystemClipboard('fallback', {
+      platform: 'linux',
+      env: { PATH: `${binDir}:${process.env.PATH ?? ''}`, DISPLAY: ':12', CAIRN_FAIL_XSEL: '1' },
+    });
+    expect(readFileSync(outFile, 'utf8')).toBe(':12|fallback');
   });
 });

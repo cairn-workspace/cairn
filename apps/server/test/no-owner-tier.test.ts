@@ -406,6 +406,16 @@ describe('s96: one access level for every signed-in member and paired device of 
       { action: 'reload' },
     );
     expect(actionRes.status).toBe(200);
+
+    const clipRes = await call(
+      s,
+      'POST',
+      `/api/teams/${s.team.id}/computers/shared-browser/clipboard`,
+      {},
+      { leaseId: 'lease-1', text: 'hello' },
+    );
+    expect(clipRes.status).toBe(200);
+    expect(await clipRes.json()).toEqual({ ok: true });
   });
 
   test('a user of another team is still refused (403/404) on the same rows', async () => {

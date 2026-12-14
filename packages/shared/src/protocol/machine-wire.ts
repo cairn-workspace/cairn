@@ -689,6 +689,12 @@ export const browserActionSchema = z.object({
 });
 export type BrowserActionBody = z.infer<typeof browserActionSchema>;
 
+export const computerClipboardBodySchema = z.object({
+  leaseId: z.string().min(1).max(200),
+  text: z.string().max(262_144),
+});
+export type ComputerClipboardBody = z.infer<typeof computerClipboardBodySchema>;
+
 export const manualShellRequestSchema = z.object({
   id: z.string().regex(/^[a-f0-9]{64}$/),
   machineId: recordId,
@@ -742,6 +748,10 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('computer'), call: computerCallSchema }),
   z.object({ type: z.literal('computer.screen'), channel: computerScreenRequestSchema }),
+  z.object({
+    type: z.literal('computer.clipboard'),
+    text: z.string().max(262_144),
+  }),
   z.object({
     type: z.literal('browser.action'),
     requestId: z.string().uuid(),

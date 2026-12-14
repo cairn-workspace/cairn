@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   browserActionSchema,
   type ComputerRecord,
+  computerClipboardBodySchema,
   computerControlLeaseSchema,
   openComputerScreenSchema,
 } from '@cairn/shared';
@@ -135,6 +136,38 @@ export function createBrowserRoutes(ctx: AppContext) {
           action,
         });
         if (!sent) throw new HttpError(409, 'the browser host is not connected');
+        return c.json({ ok: true as const });
+      },
+    )
+    .post(
+      '/api/teams/:teamId/computers/:computerId/clipboard',
+      zodJson(computerClipboardBodySchema),
+      (c) => {
+        const teamId = checkedTeam(c);
+        const computerId = c.req.param('computerId');
+        const body = c.req.valid('json');
+        browserScreensOf(ctx).renewControl(teamId, ctx.user.id, computerId, body.leaseId);
+        const row = ctx.db
+          .select({ row: computer })
+          .from(computer)
+          .innerJoin(machine, eq(machine.id, computer.machineId))
+          .where(
+            and(
+              eq(computer.id, computerId),
+              eq(computer.teamId, teamId),
+              eq(machine.teamId, teamId),
+            ),
+          )
+          .get()?.row;
+        if (row === undefined) throw new HttpError(404, 'computer not found');
+        if (!ctx.machineHub.isConnected(row.machineId)) {
+          throw new HttpError(409, 'the computer host is not connected');
+        }
+        const sent = ctx.machineHub.sendToMachine(row.machineId, {
+          type: 'computer.clipboard',
+          text: body.text,
+        });
+        if (!sent) throw new HttpError(409, 'the computer host is not connected');
         return c.json({ ok: true as const });
       },
     );

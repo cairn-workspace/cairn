@@ -795,6 +795,7 @@ describe('foreground machine authentication', () => {
 describe('foreground OAR machine stream', () => {
   test('reconnects after a stream failure, handles hello/wake/shutdown, and runs the dispatched worker', async () => {
     const helloIds: string[] = [];
+    const clipboardTexts: string[] = [];
     let wakes = 0;
     let shutdowns = 0;
     let attempts = 0;
@@ -811,6 +812,7 @@ describe('foreground OAR machine stream', () => {
         if (attempts === 1) throw new TypeError('fetch failed');
         onConnected?.();
         onEvent({ type: 'hello', connectionId: 'connection-1' });
+        onEvent({ type: 'computer.clipboard', text: 'copied-from-browser' });
         onEvent({ type: 'wake' });
         onEvent(DISPATCH);
         onEvent({ type: 'shutdown' });
@@ -841,6 +843,9 @@ describe('foreground OAR machine stream', () => {
       onHello: (connectionId) => {
         helloIds.push(connectionId);
       },
+      onComputerClipboard: (event) => {
+        clipboardTexts.push(event.text);
+      },
       onWake: () => {
         wakes += 1;
       },
@@ -867,6 +872,7 @@ describe('foreground OAR machine stream', () => {
 
     expect(attempts).toBe(2);
     expect(helloIds).toEqual(['connection-1']);
+    expect(clipboardTexts).toEqual(['copied-from-browser']);
     expect(wakes).toBe(1);
     expect(shutdowns).toBe(1);
     expect(runs).toEqual(['session-1']);
@@ -1123,6 +1129,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onAccountDelete: () => {
         handled.push('machine.account.delete');
       },
+      onComputerClipboard: () => {
+        handled.push('computer.clipboard');
+      },
     } as Parameters<typeof createOarWorkerStreamEventHandler>[0]);
 
     const samples: Record<string, MachineStreamEvent> = {
@@ -1251,6 +1260,10 @@ describe('foreground OAR machine presence heartbeat', () => {
         type: 'machine.account.delete',
         vendor: 'claude',
         accountId: 'acc-1',
+      },
+      'computer.clipboard': {
+        type: 'computer.clipboard',
+        text: 'hello',
       },
     };
 

@@ -69,6 +69,17 @@ export function writeClipboard(text: string): Promise<boolean> {
   );
 }
 
+export async function readClipboard(): Promise<string> {
+  const clipboard = asyncClipboard();
+  if (clipboard === undefined || typeof clipboard.readText !== 'function') return '';
+  try {
+    return await clipboard.readText();
+  } catch (err) {
+    console.warn('[clipboard] readText failed', err);
+    return '';
+  }
+}
+
 export function copyTextWithFeedback(
   text: string,
   onCopied: () => void,

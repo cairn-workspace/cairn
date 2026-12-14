@@ -381,6 +381,9 @@ export interface OarWorkerStreamEventHandlerOptions {
   >;
   readonly onHello?: (connectionId: string) => void;
   readonly onComputerScreen?: (channel: ComputerScreenRequest) => void | Promise<void>;
+  readonly onComputerClipboard?: (
+    event: Extract<MachineStreamEvent, { type: 'computer.clipboard' }>,
+  ) => void | Promise<void>;
   readonly onBrowserAction?: (
     event: Extract<MachineStreamEvent, { type: 'browser.action' }>,
   ) => void | Promise<void>;
@@ -485,6 +488,9 @@ export function createOarWorkerStreamEventHandler(
       }
       case 'computer.screen':
         runAsync(() => options.onComputerScreen?.(event.channel));
+        return;
+      case 'computer.clipboard':
+        runAsync(() => options.onComputerClipboard?.(event));
         return;
       case 'browser.action':
         runAsync(() => options.onBrowserAction?.(event));
@@ -600,6 +606,9 @@ export interface OarWorkerMachineStreamOptions {
   readonly onError?: (error: unknown, sessionId: string) => void;
   readonly onHello?: (connectionId: string) => void;
   readonly onComputerScreen?: (channel: ComputerScreenRequest) => void | Promise<void>;
+  readonly onComputerClipboard?: (
+    event: Extract<MachineStreamEvent, { type: 'computer.clipboard' }>,
+  ) => void | Promise<void>;
   readonly onBrowserAction?: (
     event: Extract<MachineStreamEvent, { type: 'browser.action' }>,
   ) => void | Promise<void>;
@@ -768,6 +777,9 @@ export function startOarWorkerMachineStream(
     ...(options.onHello !== undefined ? { onHello: options.onHello } : {}),
     ...(options.onComputerScreen !== undefined
       ? { onComputerScreen: options.onComputerScreen }
+      : {}),
+    ...(options.onComputerClipboard !== undefined
+      ? { onComputerClipboard: options.onComputerClipboard }
       : {}),
     ...(options.onBrowserAction !== undefined ? { onBrowserAction: options.onBrowserAction } : {}),
     ...(options.onMachineTool !== undefined ? { onMachineTool: options.onMachineTool } : {}),

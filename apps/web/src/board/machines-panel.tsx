@@ -338,6 +338,9 @@ function ScreenFrame({
           leaseId={live.leaseId}
           held={live.held}
           name={name}
+          {...(machine.capabilities?.osPlatform !== undefined
+            ? { targetPlatform: machine.capabilities.osPlatform }
+            : {})}
           onStatus={live.onStatus}
         />
       </div>

@@ -259,6 +259,7 @@ const INFERRED_ROUTES = [
   'POST /api/oar/sessions/{id}/handoff',
   'POST /api/teams/{id}/mcp-servers/parse-paste',
   'POST /api/teams/{teamId}/computers/{computerId}/browser-action',
+  'POST /api/teams/{teamId}/computers/{computerId}/clipboard',
   'GET /api/teams/{teamId}/agent-profiles',
   'POST /api/teams/{teamId}/agent-profiles',
   'PUT /api/teams/{teamId}/agent-profiles/{id}',

@@ -4336,6 +4336,24 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "text": {
+          "maxLength": 262144,
+          "type": "string",
+        },
+        "type": {
+          "const": "computer.clipboard",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "text",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "action": {
           "additionalProperties": false,
           "properties": {
