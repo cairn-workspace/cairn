@@ -36,6 +36,7 @@ const RETIRED_TABLES = [
   'claude_subscription',
   'devin_subscription',
   'antigravity_subscription',
+  'agent_profile',
 ];
 
 const RETIRED_TABLE_SET = new Set(RETIRED_TABLES);
@@ -51,7 +52,6 @@ const SCHEMA_TABLES = [
   'secret_audit',
   'session',
   'stream_checkpoint',
-  'agent_profile',
   'helper_report',
 ].filter((name) => !RETIRED_TABLE_SET.has(name));
 

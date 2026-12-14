@@ -1,7 +1,5 @@
-import { machineCapabilitiesSchema } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { machine as machineTable, provider, routingRule } from '../src/db/schema.js';
+import { provider, routingRule } from '../src/db/schema.js';
 import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
 import {
   admitOrQueueHelper,
@@ -123,26 +121,6 @@ describe('s207 Coordinator & Worker routing via team_top_models (常用模型)',
     const runnerId = insertMachine(s, {
       name: 's207-runner',
     });
-    s.db
-      .update(machineTable)
-      .set({
-        capabilities: machineCapabilitiesSchema.parse({
-          runnerProtocolVersion: 5,
-          harnesses: [
-            {
-              runtime: 'pi',
-              operations: {
-                open: 'supported',
-                prompt: 'supported',
-                stream: 'supported',
-                abort: 'supported',
-              },
-            },
-          ],
-        }),
-      })
-      .where(eq(machineTable.id, runnerId))
-      .run();
 
     const sentEvents: unknown[] = [];
     const store = oarStreamStoreOf(s.ctx);

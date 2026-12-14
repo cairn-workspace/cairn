@@ -1,9 +1,10 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { machine as machineTable, provider, routingRule } from '../src/db/schema.js';
+import { machine as machineTable, provider } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
+import { writeTopModels } from '../src/services/top-models.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-credential-route-pi';
@@ -86,18 +87,9 @@ describe('POST /api/machine/oar/credential (pi)', () => {
       })
       .run();
 
-    s.db
-      .insert(routingRule)
-      .values({
-        id: 'session-rule-pi',
-        teamId: s.team.id,
-        use: 'session',
-        provider: 'anthropic-ultra',
-        modelId: MODEL_ID,
-        createdAt: 1,
-        updatedAt: 1,
-      })
-      .run();
+    writeTopModels(s.db, s.team.id, [
+      { provider: 'anthropic-ultra', modelId: MODEL_ID, thinkingLevel: null },
+    ]);
 
     const dispatched = await dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {
       machineId,

@@ -7,6 +7,7 @@ import {
   mcpConnectorDepsOf,
 } from '../src/services/mcp-servers.js';
 import { resolveWorkerRoute } from '../src/services/oar-worker-dispatch.js';
+import { writeTopModels } from '../src/services/top-models.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 describe('s136 product & eval runtime truth fixes', () => {
@@ -94,10 +95,9 @@ describe('s136 product & eval runtime truth fixes', () => {
     const s: TestServer = bootServer();
     cleanups.push(() => s.dispose());
 
-    await req(s.app, 'PATCH', `/api/teams/${s.team.id}/routing-rules/session`, {
-      provider: 'opencode-go',
-      modelId: 'iceman-contributor-free',
-    });
+    writeTopModels(s.db, s.team.id, [
+      { provider: 'opencode-go', modelId: 'iceman-contributor-free', thinkingLevel: null },
+    ]);
 
     // Without a server-stored provider API key, falls back to runner-hosted `opencode` CLI runtime
     expect(resolveWorkerRoute(s.db, s.team.id)).toEqual({

@@ -1,12 +1,13 @@
 import { machineCapabilitiesSchema } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { machine as machineTable, routingRule, team as teamTable } from '../src/db/schema.js';
+import { machine as machineTable, team as teamTable } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
 import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
 import { readWaitingQuotaWait } from '../src/services/quota-classifier.js';
+import { writeTopModels } from '../src/services/top-models.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => void> = [];
@@ -179,23 +180,10 @@ describe('s124: dispatch requires signed-in non-limited active account for CLI r
     setMachineClaudeAccount(s, macminiId, 'signed-out');
     setMachineClaudeAccount(s, twdevId, 'signed-out');
 
-    // Route session tasks to claude-code so Coordinator dispatch_task targets Claude.
-    s.db
-      .insert(routingRule)
-      .values({
-        id: 'rr-s124-session',
-        teamId: s.team.id,
-        use: 'session',
-        provider: 'claude-code',
-        modelId: 'claude-sonnet-4-6',
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      })
-      .onConflictDoUpdate({
-        target: [routingRule.teamId, routingRule.use],
-        set: { provider: 'claude-code', modelId: 'claude-sonnet-4-6', updatedAt: Date.now() },
-      })
-      .run();
+    // Route worker tasks via team_top_models (常用模型) to claude-code so Coordinator dispatch_task targets Claude.
+    writeTopModels(s.db, s.team.id, [
+      { provider: 'claude-code', modelId: 'claude-sonnet-4-6', thinkingLevel: null },
+    ]);
 
     const tools = buildCoordinatorMcpTools({
       db: s.db,

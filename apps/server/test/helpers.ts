@@ -53,6 +53,7 @@ import {
   registerServerAccountsForDb,
   ServerAccountsManager,
 } from '../src/services/server-host-accounts.js';
+import { writeTopModels } from '../src/services/top-models.js';
 import { rejectingGithubFetch } from './network-guard.js';
 
 warmMemoryDbImage();
@@ -964,6 +965,13 @@ export function seedPolicy(s: TestServer, use: PolicyUse, opts: PolicySeed = {})
 export function seedSessionRoute(s: TestServer, opts: RouteSeed & PolicySeed = {}): string {
   const id = seedRoute(s, 'session', opts);
   seedPolicy(s, 'session', opts);
+  writeTopModels(s.db, s.team.id, [
+    {
+      provider: opts.provider ?? 'claude-code',
+      modelId: opts.modelId ?? 'claude-sonnet-5-5',
+      thinkingLevel: opts.thinkingLevel ?? null,
+    },
+  ]);
   return id;
 }
 

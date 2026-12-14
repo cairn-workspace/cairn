@@ -250,11 +250,11 @@ export function resolveWorkerRoute(
   const top = listAvailableTopModels(db, teamId);
   if (top.length > 0) {
     const picked =
-      (opts.explicitRuntime !== undefined
+      opts.explicitRuntime !== undefined
         ? top.find(
             (m) => harnessRuntimeForTeamProvider(db, teamId, m.provider) === opts.explicitRuntime,
           )
-        : undefined) ?? top[0];
+        : top[0];
     if (picked !== undefined) {
       const runtime =
         opts.explicitRuntime ?? harnessRuntimeForTeamProvider(db, teamId, picked.provider);

@@ -20,6 +20,7 @@ import {
   resolveMeteredFallback,
 } from '../src/services/oar-worker-dispatch.js';
 import { quotaWaitForSession } from '../src/services/quota-wait.js';
+import { writeTopModels } from '../src/services/top-models.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-metered-key';
@@ -168,18 +169,9 @@ describe('metered API key confirmation', () => {
     const machineId = insertMachine(s, { name: 'metered-runner' });
     const token = machineToken(s, machineId);
     seedProviders(s);
-    s.db
-      .insert(routingRule)
-      .values({
-        id: 'session-rule-metered',
-        teamId: s.team.id,
-        use: 'session',
-        provider: 'openai-codex',
-        modelId: MODEL_ID,
-        createdAt: 1,
-        updatedAt: 1,
-      })
-      .run();
+    writeTopModels(s.db, s.team.id, [
+      { provider: 'openai-codex', modelId: MODEL_ID, thinkingLevel: null },
+    ]);
 
     const events: Array<Record<string, unknown>> = [];
     const release = s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
@@ -317,18 +309,9 @@ describe('metered API key confirmation', () => {
     const machineId = insertMachine(s, { name: 'metered-runner-offline' });
     const token = machineToken(s, machineId);
     seedProviders(s);
-    s.db
-      .insert(routingRule)
-      .values({
-        id: 'session-rule-offline',
-        teamId: s.team.id,
-        use: 'session',
-        provider: 'openai-codex',
-        modelId: MODEL_ID,
-        createdAt: 1,
-        updatedAt: 1,
-      })
-      .run();
+    writeTopModels(s.db, s.team.id, [
+      { provider: 'openai-codex', modelId: MODEL_ID, thinkingLevel: null },
+    ]);
     const events: Array<Record<string, unknown>> = [];
     const release = s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
       events.push(event as Record<string, unknown>);

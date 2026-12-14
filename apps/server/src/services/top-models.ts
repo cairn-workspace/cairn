@@ -11,7 +11,7 @@ import type { Logger } from 'pino';
 import type { Db } from '../db/client.js';
 import { provider, teamTopModels } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
-import { stepRuntimeFor } from './dispatch-eligibility.js';
+import { harnessRuntimeForTeamProvider } from './dispatch-eligibility.js';
 import { getModelLiveness } from './model-liveness.js';
 import { providerRefusal } from './routing-rules.js';
 
@@ -150,7 +150,7 @@ export function isTopModelAvailable(
   model: TopModel,
 ): boolean {
   if (getModelLiveness(teamId, model.provider, model.modelId) === 'dead') return false;
-  if (stepRuntimeFor(model.provider) === 'pi') {
+  if (harnessRuntimeForTeamProvider(db, teamId, model.provider) === 'pi') {
     return providerRefusal(db, teamId, model.provider) === null;
   }
   return true;
