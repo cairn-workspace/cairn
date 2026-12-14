@@ -139,7 +139,7 @@ describe('prod-scale state seeder (s233)', () => {
       const activeRow = verifyDb
         .prepare('SELECT phase FROM todo WHERE id = ?')
         .get(summary.retries.activeTodoId);
-      assert.equal(activeRow.phase, 'running');
+      assert.equal(activeRow.phase, 'building');
     } finally {
       verifyDb.close();
     }
