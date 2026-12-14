@@ -14,6 +14,7 @@ describe('acquireEvalSlot', () => {
         env: {
           ...process.env,
           VITEST: 'false',
+          CAIRN_HEAVY_GATE_BYPASS: '',
           CAIRN_DISABLE_PLACEMENT: '1',
           CAIRN_HEAVY_SLOTS: '2',
           CAIRN_HEAVY_SLOTS_DIR: dir,
@@ -27,5 +28,20 @@ describe('acquireEvalSlot', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('returns a safe noop lease when heavy gate bypass is enabled', async () => {
+    const lease = await acquireEvalSlot({
+      label: 'eval',
+      weight: 1,
+      env: {
+        ...process.env,
+        VITEST: 'false',
+        CAIRN_HEAVY_GATE_BYPASS: '1',
+        CAIRN_DISABLE_PLACEMENT: '1',
+      },
+    });
+    expect(typeof lease.release).toBe('function');
+    lease.release();
   });
 });

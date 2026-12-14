@@ -25,17 +25,19 @@ export async function acquireEvalSlot({
   if (!existsSync(heavySlotsPath)) return NOOP_LEASE;
   try {
     const mod = (await import(pathToFileURL(heavySlotsPath).href)) as {
-      acquireSlot?: (opts: Record<string, unknown>) => Promise<EvalSlotLease>;
+      acquireSlot?: (opts: Record<string, unknown>) => Promise<EvalSlotLease | null>;
     };
     if (typeof mod.acquireSlot !== 'function') return NOOP_LEASE;
-    return await mod.acquireSlot({
-      label,
-      weight,
-      wait: true,
-      checkMemory: true,
-      checkCpu: true,
-      env,
-    });
+    return (
+      (await mod.acquireSlot({
+        label,
+        weight,
+        wait: true,
+        checkMemory: true,
+        checkCpu: true,
+        env,
+      })) ?? NOOP_LEASE
+    );
   } catch {
     return NOOP_LEASE;
   }
