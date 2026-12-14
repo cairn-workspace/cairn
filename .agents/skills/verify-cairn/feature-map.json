@@ -2023,7 +2023,8 @@
           "scripts/ops/hot-update-runner.test.mjs",
           "scripts/ops/placement.test.mjs",
           "scripts/ops/push-queue.test.mjs",
-          "scripts/ops/s195-agent-passage-drift.test.mjs"
+          "scripts/ops/s195-agent-passage-drift.test.mjs",
+          "scripts/ops/self-use-scorecard.test.mjs"
         ]
       },
       "fakeDeps": [],
