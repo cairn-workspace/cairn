@@ -7,9 +7,13 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AvailableInstallation, OarRuntimeSession, Runtime } from '@cairn/oar-runtime';
+import { type Model, normalizeContext } from '@earendil-works/pi-ai';
+import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefTurnUsage, provider, tokenUsage } from '../src/db/schema.js';
@@ -445,5 +449,213 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
     ).models[0];
     expect(customModel?.contextWindow).toBe(500_000);
     expect(customModel?.cost).toEqual({ input: 1, output: 5, cacheRead: 0.05, cacheWrite: 1.25 });
+  });
+
+  test('post-compaction anthropic-messages turn with retained thinkingSignature sends thinking-binding-controls-2026-08-01 and drop_block instead of 400', async () => {
+    const { db, team } = bootServer();
+    const root = makeTempDir('cairn-pi-compaction-s204-');
+    const box = createKeyfileSecretBox(join(root, 'secret.key'));
+
+    const captured: Array<{
+      betaHeader: string;
+      thinking: Record<string, unknown> | undefined;
+    }> = [];
+
+    const server = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        const raw = Buffer.concat(chunks).toString('utf8');
+        const body = JSON.parse(raw) as {
+          thinking?: {
+            type?: string;
+            block_binding?: { prefix_mismatch_behavior?: string };
+          };
+          messages?: Array<{
+            role: string;
+            content: Array<{ type: string; signature?: string }>;
+          }>;
+        };
+        const betaHeader = String(req.headers['anthropic-beta'] ?? '');
+        captured.push({ betaHeader, thinking: body.thinking });
+
+        const hasStaleThinkingSignature = (body.messages ?? []).some(
+          (m) =>
+            m.role === 'assistant' &&
+            Array.isArray(m.content) &&
+            m.content.some(
+              (b) => b.type === 'thinking' && b.signature === 'sig-pre-compaction-stale',
+            ),
+        );
+        const hasDropBlock =
+          betaHeader.includes('thinking-binding-controls-2026-08-01') &&
+          body.thinking?.block_binding?.prefix_mismatch_behavior === 'drop_block';
+
+        if (hasStaleThinkingSignature && !hasDropBlock) {
+          res.writeHead(400, { 'content-type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              type: 'error',
+              error: {
+                type: 'invalid_request_error',
+                message:
+                  'messages.1.content.0: Invalid signature in thinking block. The block is bound to a different conversation.',
+              },
+            }),
+          );
+          return;
+        }
+
+        const sse = [
+          'event: message_start',
+          `data: ${JSON.stringify({ type: 'message_start', message: { id: 'msg_s204', type: 'message', role: 'assistant', content: [], model: 'claude-sonnet-5-5', stop_reason: null, stop_sequence: null, usage: { input_tokens: 100, output_tokens: 1 } } })}`,
+          '',
+          'event: content_block_start',
+          `data: ${JSON.stringify({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } })}`,
+          '',
+          'event: content_block_delta',
+          `data: ${JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Compacted turn succeeded.' } })}`,
+          '',
+          'event: content_block_stop',
+          `data: ${JSON.stringify({ type: 'content_block_stop', index: 0 })}`,
+          '',
+          'event: message_delta',
+          `data: ${JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 5 } })}`,
+          '',
+          'event: message_stop',
+          `data: ${JSON.stringify({ type: 'message_stop' })}`,
+          '',
+        ].join('\n');
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end(sse);
+      });
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const { port } = server.address() as AddressInfo;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      db.insert(provider)
+        .values({
+          id: 'prov-anthropic-ultra-compact',
+          teamId: team.id,
+          kind: 'custom',
+          providerId: 'anthropic-ultra',
+          label: 'Anthropic Ultra',
+          baseUrl,
+          api: 'anthropic-messages',
+          authHeader: false,
+          compat: {},
+          models: [{ id: 'claude-sonnet-5-5', name: 'claude-sonnet-5-5' }],
+          apiKeyCipher: box.seal('sk-ant-test-key'),
+          createdBy: 'u-test',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        })
+        .run();
+
+      const cred = buildPiAgentCredential({
+        db,
+        box,
+        teamId: team.id,
+        allowedProviderIds: new Set(['anthropic-ultra']),
+      });
+      const resolvedModel = (
+        cred.providers['anthropic-ultra'] as {
+          models: Array<{
+            id: string;
+            name: string;
+            input: ('text' | 'image')[];
+            reasoning: boolean;
+            contextWindow: number;
+            maxTokens: number;
+            cost: { input: number; output: number; cacheRead: number; cacheWrite: number };
+            compat?: Model<'anthropic-messages'>['compat'];
+          }>;
+        }
+      ).models[0];
+      expect(resolvedModel).toBeDefined();
+      if (!resolvedModel) throw new Error('expected resolved anthropic-ultra model');
+
+      const compactedContext = normalizeContext({
+        systemPrompt: 'Compacted summary prefix.',
+        messages: [
+          {
+            role: 'user' as const,
+            content: 'Summary of earlier work.',
+            timestamp: Date.now() - 2000,
+          },
+          {
+            role: 'assistant' as const,
+            api: 'anthropic-messages' as const,
+            provider: 'anthropic-ultra',
+            model: 'claude-sonnet-5-5',
+            content: [
+              {
+                type: 'thinking' as const,
+                thinking: 'pre-compaction reasoning',
+                thinkingSignature: 'sig-pre-compaction-stale',
+              },
+              { type: 'text' as const, text: 'Previous partial step.' },
+            ],
+            usage: {
+              input: 0,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 0,
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+            },
+            stopReason: 'stop' as const,
+            timestamp: Date.now() - 1000,
+          },
+          { role: 'user' as const, content: 'Continue after compaction.', timestamp: Date.now() },
+        ],
+      });
+
+      const streams = anthropicMessagesApi();
+
+      const bareModel: Model<'anthropic-messages'> = {
+        id: 'claude-sonnet-5-5',
+        name: 'claude-sonnet-5-5',
+        api: 'anthropic-messages',
+        provider: 'anthropic-ultra',
+        baseUrl,
+        reasoning: false,
+        input: ['text'],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 128_000,
+        maxTokens: 8_192,
+      };
+
+      const bareRes = await streams
+        .streamSimple(bareModel, compactedContext, { apiKey: 'sk-ant-test-key' })
+        .result();
+      expect(bareRes.stopReason).toBe('error');
+      expect(bareRes.errorMessage).toContain('Invalid signature in thinking block');
+
+      const catalogModelObj: Model<'anthropic-messages'> = {
+        ...resolvedModel,
+        api: 'anthropic-messages',
+        provider: 'anthropic-ultra',
+        baseUrl,
+      };
+
+      const fixedRes = await streams
+        .streamSimple(catalogModelObj, compactedContext, { apiKey: 'sk-ant-test-key' })
+        .result();
+      expect(fixedRes.stopReason).toBe('stop');
+      expect(fixedRes.content).toEqual([{ type: 'text', text: 'Compacted turn succeeded.' }]);
+
+      const lastReq = captured.at(-1);
+      expect(lastReq?.betaHeader).toContain('thinking-binding-controls-2026-08-01');
+      expect(lastReq?.thinking).toMatchObject({
+        type: 'adaptive',
+        block_binding: { prefix_mismatch_behavior: 'drop_block' },
+      });
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

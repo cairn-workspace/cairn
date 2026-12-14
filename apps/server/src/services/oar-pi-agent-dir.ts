@@ -12,6 +12,16 @@ import { resolvePiModelDefinition } from './provider-catalog.js';
 import { openProviderKey } from './providers.js';
 import { activeServerPiProviders } from './server-host-accounts.js';
 
+export type PiSerializedModel = Record<string, unknown> & {
+  id: string;
+  name: string;
+  reasoning?: boolean;
+  contextWindow?: number;
+  maxTokens?: number;
+  cost?: unknown;
+  compat?: Record<string, unknown>;
+};
+
 export type PiAgentCredential = {
   allowedProviderIds: string[];
   providers: Record<string, unknown>;
@@ -45,7 +55,9 @@ export function buildPiAgentCredential(args: {
     } catch {
       apiKey = null;
     }
-    const models = row.models.map((m) => resolvePiModelDefinition(row, m));
+    const models: PiSerializedModel[] = row.models.map(
+      (m) => resolvePiModelDefinition(row, m) as PiSerializedModel,
+    );
     providers[row.providerId] = {
       baseUrl: row.baseUrl,
       api: row.api,
@@ -151,7 +163,9 @@ export function syncCoordinatorPiAgentDir(args: {
         apiKey = null;
       }
     }
-    const models = row.models.map((m) => resolvePiModelDefinition(row, m));
+    const models: PiSerializedModel[] = row.models.map(
+      (m) => resolvePiModelDefinition(row, m) as PiSerializedModel,
+    );
     providers[row.providerId] = {
       baseUrl: row.baseUrl,
       api: row.api,
