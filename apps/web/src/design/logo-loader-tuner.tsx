@@ -20,11 +20,11 @@ type PresetId = 'comet' | 'chase' | 'breath' | 'sync';
 
 const PRESETS: Record<PresetId, { name: string; config: LogoLoaderConfig }> = {
   comet: {
-    name: '一笔流光（推荐）',
+    name: 'Comet (Default)',
     config: DEFAULT_LOGO_LOADER_CONFIG,
   },
   chase: {
-    name: '双轨追逐',
+    name: 'Dual Chase',
     config: {
       mode: 'comet',
       durationMs: 1350,
@@ -38,7 +38,7 @@ const PRESETS: Record<PresetId, { name: string; config: LogoLoaderConfig }> = {
     },
   },
   breath: {
-    name: '呼吸描边',
+    name: 'Breath Stroke',
     config: {
       mode: 'breath',
       durationMs: 2200,
@@ -52,7 +52,7 @@ const PRESETS: Record<PresetId, { name: string; config: LogoLoaderConfig }> = {
     },
   },
   sync: {
-    name: '同步绘制',
+    name: 'Sync Draw',
     config: {
       mode: 'sync',
       durationMs: 2000,
@@ -84,19 +84,19 @@ const SLIDERS: {
   step: number;
   unit: string;
 }[] = [
-  { key: 'durationMs', label: '周期时长', min: 600, max: 3600, step: 50, unit: 'ms' },
-  { key: 'phaseOffsetPct', label: '双笔相位差', min: 0, max: 100, step: 1, unit: '%' },
-  { key: 'baseOpacity', label: '底稿透明度', min: 0, max: 0.6, step: 0.02, unit: '' },
-  { key: 'strokeWidth', label: '描边粗细', min: 5, max: 12, step: 0.2, unit: '' },
-  { key: 'dashRatio', label: '流光段长', min: 0.15, max: 1, step: 0.01, unit: '' },
-  { key: 'scalePulsePct', label: '呼吸缩放', min: 0, max: 12, step: 0.5, unit: '%' },
-  { key: 'sizePx', label: '图标尺寸', min: 14, max: 32, step: 2, unit: 'px' },
+  { key: 'durationMs', label: 'Duration', min: 600, max: 3600, step: 50, unit: 'ms' },
+  { key: 'phaseOffsetPct', label: 'Phase Offset', min: 0, max: 100, step: 1, unit: '%' },
+  { key: 'baseOpacity', label: 'Base Opacity', min: 0, max: 0.6, step: 0.02, unit: '' },
+  { key: 'strokeWidth', label: 'Stroke Width', min: 5, max: 12, step: 0.2, unit: '' },
+  { key: 'dashRatio', label: 'Dash Length', min: 0.15, max: 1, step: 0.01, unit: '' },
+  { key: 'scalePulsePct', label: 'Scale Pulse', min: 0, max: 12, step: 0.5, unit: '%' },
+  { key: 'sizePx', label: 'Icon Size', min: 14, max: 32, step: 2, unit: 'px' },
 ];
 
 const MODE_OPTIONS: { value: LogoLoaderMode; label: string }[] = [
-  { value: 'comet', label: 'comet · 流光划过' },
-  { value: 'breath', label: 'breath · 呼吸渐显' },
-  { value: 'sync', label: 'sync · 同步描边' },
+  { value: 'comet', label: 'comet · Light Sweep' },
+  { value: 'breath', label: 'breath · Soft Pulse' },
+  { value: 'sync', label: 'sync · Synced Draw' },
 ];
 
 const EASING_OPTIONS = [
@@ -171,17 +171,17 @@ export function LogoLoaderTuner() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="secondary" onClick={() => setPaused((p) => !p)}>
-            {paused ? '继续播放' : '暂停'}
+            {paused ? 'Resume' : 'Pause'}
           </Button>
           <Button
             size="sm"
             variant={reducedMotion ? 'primary' : 'secondary'}
             onClick={() => setReducedMotion((r) => !r)}
           >
-            模拟 Reduced Motion
+            Simulate Reduced Motion
           </Button>
           <Button size="sm" variant="secondary" onClick={() => selectPreset(preset)}>
-            恢复预设
+            Reset Preset
           </Button>
         </div>
       </div>
@@ -189,17 +189,17 @@ export function LogoLoaderTuner() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="flex flex-col gap-3 rounded-lg border border-border bg-background p-4">
           <div className="flex items-center justify-between text-caption text-content-secondary">
-            <span>Coordinator 思考气泡 &amp; 行内执行提示</span>
-            <span>{custom ? '自定义微调' : PRESETS[preset].name}</span>
+            <span>Coordinator Thinking Pill &amp; Inline Trace</span>
+            <span>{custom ? 'Custom' : PRESETS[preset].name}</span>
           </div>
 
           <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
-            <div className="self-end rounded-2xl bg-(--bubble-fill) px-3 py-1.5 text-chat text-foreground">
-              帮我检查今天的看板进度
+            <div className="self-end rounded-2xl bg-muted px-3 py-1.5 text-chat text-foreground">
+              Check today&apos;s board progress
             </div>
             <span
               role="status"
-              aria-label="思考中"
+              aria-label="Thinking"
               className="inline-flex h-9.5 w-fit items-center rounded-full bg-secondary px-4"
             >
               <LogoLoader config={effectiveConfig} paused={paused} reducedMotion={reducedMotion} />
@@ -210,9 +210,11 @@ export function LogoLoaderTuner() {
             <div className="flex min-w-0 items-center gap-2.5">
               <LogoLoader config={effectiveConfig} paused={paused} reducedMotion={reducedMotion} />
               <div className="min-w-0">
-                <div className="truncate text-ui text-foreground">正在检查仓库与生产状态…</div>
+                <div className="truncate text-ui text-foreground">
+                  Checking repository and live status...
+                </div>
                 <div className="text-caption text-content-secondary">
-                  行内执行提示（与思考气泡共用同一套 Logo 动画）
+                  Inline execution indicator (shared LogoLoader primitive)
                 </div>
               </div>
             </div>
@@ -222,12 +224,12 @@ export function LogoLoaderTuner() {
                 paused={paused}
                 reducedMotion={reducedMotion}
               />
-              <span className="text-caption text-content-secondary">48px 放大镜</span>
+              <span className="text-caption text-content-secondary">48px Loupe</span>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-caption text-content-secondary">慢放倍率：</span>
+            <span className="text-caption text-content-secondary">Playback Speed:</span>
             {SPEED_OPTIONS.map((s) => (
               <Button
                 key={s}
@@ -276,7 +278,7 @@ export function LogoLoaderTuner() {
           })}
 
           <div className="grid grid-cols-12 items-center gap-2 rounded-md bg-background px-2.5 py-1.5">
-            <span className="col-span-4 text-caption text-foreground">轨迹模式</span>
+            <span className="col-span-4 text-caption text-foreground">Motion Mode</span>
             <div className="col-span-8">
               <Select
                 value={config.mode}
@@ -284,7 +286,7 @@ export function LogoLoaderTuner() {
                   if (next) updateField('mode', next as LogoLoaderMode);
                 }}
               >
-                <SelectTrigger aria-label="轨迹模式" className="h-7 w-full text-caption">
+                <SelectTrigger aria-label="Motion Mode" className="h-7 w-full text-caption">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -299,7 +301,7 @@ export function LogoLoaderTuner() {
           </div>
 
           <div className="grid grid-cols-12 items-center gap-2 rounded-md bg-background px-2.5 py-1.5">
-            <span className="col-span-4 text-caption text-foreground">缓动曲线</span>
+            <span className="col-span-4 text-caption text-foreground">Easing Curve</span>
             <div className="col-span-8">
               <Select
                 value={config.easing}
@@ -307,7 +309,10 @@ export function LogoLoaderTuner() {
                   if (next) updateField('easing', next);
                 }}
               >
-                <SelectTrigger aria-label="缓动曲线" className="h-7 w-full font-mono text-caption">
+                <SelectTrigger
+                  aria-label="Easing Curve"
+                  className="h-7 w-full font-mono text-caption"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -322,17 +327,17 @@ export function LogoLoaderTuner() {
           </div>
 
           <div className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
-            <span className="text-caption text-content-secondary">导出当前参数</span>
+            <span className="text-caption text-content-secondary">Export Parameters</span>
             <div className="flex gap-2">
               <Button
                 size="sm"
                 variant="secondary"
                 onClick={() => copyText('json', JSON.stringify({ preset, ...config }, null, 2))}
               >
-                {copied === 'json' ? '已复制 JSON' : '复制 JSON'}
+                {copied === 'json' ? 'Copied JSON' : 'Copy JSON'}
               </Button>
               <Button size="sm" variant="secondary" onClick={() => copyText('css', cssSnippet())}>
-                {copied === 'css' ? '已复制 CSS' : '复制 CSS'}
+                {copied === 'css' ? 'Copied CSS' : 'Copy CSS'}
               </Button>
             </div>
           </div>
