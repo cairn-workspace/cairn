@@ -5,7 +5,6 @@ import {
   type MachineAntigravityUsageProbeResult,
   type MachineAntigravityVerifyBody,
   type MachineBrowserSecretsResponse,
-  type MachineClipboardReply,
   type MachineComputerFramesBody,
   type MachineComputerFramesResponse,
   type MachineEnrollBody,
@@ -392,21 +391,6 @@ export class MachineClient implements MachineApi {
       body,
       ...(signal ? { signal } : {}),
     });
-  }
-
-  async computerClipboardReply(
-    requestId: string,
-    body: MachineClipboardReply,
-    signal?: AbortSignal,
-  ): Promise<unknown> {
-    return this.request(
-      'POST',
-      `/api/machine/computer-clipboard/${encodeURIComponent(requestId)}`,
-      {
-        body,
-        ...(signal ? { signal } : {}),
-      },
-    );
   }
 
   async workspaceFileRawError(

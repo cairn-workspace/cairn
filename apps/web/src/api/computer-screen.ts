@@ -118,16 +118,6 @@ export function setComputerClipboard(
   });
 }
 
-export function getComputerClipboard(
-  teamId: string,
-  computerId: string,
-  leaseId: string,
-): Promise<{ text: string }> {
-  return api.get<{ text: string }>(
-    `/api/teams/${teamId}/computers/${computerId}/clipboard?leaseId=${encodeURIComponent(leaseId)}`,
-  );
-}
-
 export function computerScreenWsUrl(path: string): string {
   const url = new URL(path, window.location.href);
   url.protocol = url.protocol === 'https:' || url.protocol === 'wss:' ? 'wss:' : 'ws:';

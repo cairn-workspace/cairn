@@ -16,7 +16,6 @@ import { pairedDeviceIdOf } from './lib/token-auth.js';
 import { zodJson } from './routes-helpers.js';
 import { readAgentBrowserActivity } from './services/agent-browser-computer.js';
 import { browserScreensOf } from './services/browser-screen.js';
-import { requestComputerClipboard } from './services/computer-clipboard-read.js';
 
 const leaseIdBodySchema = computerControlLeaseSchema.pick({ leaseId: true }).strict();
 
@@ -171,33 +170,5 @@ export function createBrowserRoutes(ctx: AppContext) {
         if (!sent) throw new HttpError(409, 'the computer host is not connected');
         return c.json({ ok: true as const });
       },
-    )
-    .get('/api/teams/:teamId/computers/:computerId/clipboard', async (c) => {
-      const teamId = checkedTeam(c);
-      const computerId = c.req.param('computerId');
-      const leaseId = c.req.query('leaseId') ?? '';
-      if (leaseId.length === 0) throw new HttpError(400, 'leaseId is required');
-      browserScreensOf(ctx).renewControl(teamId, ctx.user.id, computerId, leaseId);
-      const row = ctx.db
-        .select({ row: computer })
-        .from(computer)
-        .innerJoin(machine, eq(machine.id, computer.machineId))
-        .where(
-          and(eq(computer.id, computerId), eq(computer.teamId, teamId), eq(machine.teamId, teamId)),
-        )
-        .get()?.row;
-      if (row === undefined) throw new HttpError(404, 'computer not found');
-      const outcome = await requestComputerClipboard(
-        ctx.machineHub,
-        row.machineId,
-        c.req.raw.signal,
-      );
-      if (outcome.status === 'offline') {
-        throw new HttpError(409, 'the computer host is not connected');
-      }
-      if (outcome.status === 'unavailable') {
-        return c.json({ text: '' });
-      }
-      return c.json({ text: outcome.text });
-    });
+    );
 }

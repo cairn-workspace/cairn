@@ -39,7 +39,6 @@ import type { DaemonConfig } from './config.js';
 import {
   createDesktopController,
   type DesktopController,
-  readSystemClipboard,
   writeSystemClipboard,
 } from './desktop/desktop-stream.js';
 import { type LanDirectServer, startLanDirectServer } from './desktop/lan-direct-server.js';
@@ -1129,16 +1128,6 @@ export async function connectOarMachineRunner(
     },
     onComputerClipboard: async (event) => {
       await writeSystemClipboard(event.text);
-    },
-    onComputerClipboardRead: async (event) => {
-      const connectionId = activeConnectionId;
-      if (connectionId === undefined) return;
-      const text = await readSystemClipboard();
-      await authenticated.client.computerClipboardReply(
-        event.requestId,
-        { connectionId, text },
-        options.signal,
-      );
     },
     onMachineTool: async (event) => {
       activeMachineTools += 1;

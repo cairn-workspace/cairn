@@ -493,9 +493,6 @@ export interface OarWorkerStreamEventHandlerOptions {
   readonly onComputerClipboard?: (
     event: Extract<MachineStreamEvent, { type: 'computer.clipboard' }>,
   ) => void | Promise<void>;
-  readonly onComputerClipboardRead?: (
-    event: Extract<MachineStreamEvent, { type: 'computer.clipboard.read' }>,
-  ) => void | Promise<void>;
   readonly onBrowserAction?: (
     event: Extract<MachineStreamEvent, { type: 'browser.action' }>,
   ) => void | Promise<void>;
@@ -603,9 +600,6 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'computer.clipboard':
         runAsync(() => options.onComputerClipboard?.(event));
-        return;
-      case 'computer.clipboard.read':
-        runAsync(() => options.onComputerClipboardRead?.(event));
         return;
       case 'browser.action':
         runAsync(() => options.onBrowserAction?.(event));
@@ -730,9 +724,6 @@ export interface OarWorkerMachineStreamOptions {
   readonly onComputerScreen?: (channel: ComputerScreenRequest) => void | Promise<void>;
   readonly onComputerClipboard?: (
     event: Extract<MachineStreamEvent, { type: 'computer.clipboard' }>,
-  ) => void | Promise<void>;
-  readonly onComputerClipboardRead?: (
-    event: Extract<MachineStreamEvent, { type: 'computer.clipboard.read' }>,
   ) => void | Promise<void>;
   readonly onBrowserAction?: (
     event: Extract<MachineStreamEvent, { type: 'browser.action' }>,
@@ -911,9 +902,6 @@ export function startOarWorkerMachineStream(
       : {}),
     ...(options.onComputerClipboard !== undefined
       ? { onComputerClipboard: options.onComputerClipboard }
-      : {}),
-    ...(options.onComputerClipboardRead !== undefined
-      ? { onComputerClipboardRead: options.onComputerClipboardRead }
       : {}),
     ...(options.onBrowserAction !== undefined ? { onBrowserAction: options.onBrowserAction } : {}),
     ...(options.onMachineTool !== undefined ? { onMachineTool: options.onMachineTool } : {}),

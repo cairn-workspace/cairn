@@ -784,10 +784,6 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     text: z.string().max(262_144),
   }),
   z.object({
-    type: z.literal('computer.clipboard.read'),
-    requestId: z.string().uuid(),
-  }),
-  z.object({
     type: z.literal('browser.action'),
     requestId: z.string().uuid(),
     scopeKey: z.string().min(1).max(256),
@@ -1310,11 +1306,6 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
-    path: '/api/machine/computer-clipboard/{requestId}',
-    reason: '[design] Correlated runner response for a remote computer clipboard read',
-  },
-  {
-    method: 'POST',
     path: '/api/machine/workspace-file-raw/{requestId}',
     reason:
       '[design] Correlated runner response for a raw binary read in the producing step workspace',
@@ -1355,12 +1346,6 @@ export const MACHINE_WIRE_EXTENSIONS = [
       '[design] Exchange a signed challenge for a short-lived Runner access token (docs/design/runner-short-lived-credentials.md)',
   },
 ] as const;
-
-export const machineClipboardReplySchema = z.object({
-  connectionId: z.string().min(1).max(64),
-  text: z.string().max(262_144),
-});
-export type MachineClipboardReply = z.infer<typeof machineClipboardReplySchema>;
 
 export const MACHINE_WIRE = [
   {
