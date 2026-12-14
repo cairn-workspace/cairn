@@ -202,6 +202,7 @@ function mapResponse(record: ResponseRecord): OarStreamRecordPart[] {
           event: 'exited',
           requestId,
           code: body.code,
+          ...(failed ? { failure: 'runtime_exited' } : {}),
           ...(body.reason !== undefined ? { reason: body.reason } : {}),
         }),
       ];

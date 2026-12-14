@@ -244,7 +244,7 @@ export function computeLeakSlopeMbPerCycle(
   };
 }
 
-const UNNAMED_FAILURE_RE = /^(?:session failed|no failure text|unknown error|error)?$/i;
+const UNNAMED_FAILURE_RE = /^(?:session failed|no failure text|unknown error|error|exited)?$/i;
 
 /** (6) Evaluates production SLOs for self-use-scorecard.mjs and flags threshold breaches. */
 export function evaluateProductionSlos(summary, thresholds = DEFAULT_SLO_THRESHOLDS) {

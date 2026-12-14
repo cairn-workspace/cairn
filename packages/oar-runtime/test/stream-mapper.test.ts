@@ -1,4 +1,4 @@
-import type { Frame } from '@botiverse/oar';
+import type { Frame, ResponseRecord } from '@botiverse/oar';
 import { describe, expect, test } from 'vitest';
 import { mapOarRawEvent } from '../src/stream-mapper.js';
 
@@ -40,5 +40,28 @@ describe('OAR stream event normalization', () => {
       payload: { text: 'hello', messageId: 'message-1', sourceSeq: 7, agentPath: ['root'] },
     });
     expect(mapped[6]).toMatchObject({ payload: { event: 'turn_ended', outcome: 'completed' } });
+  });
+
+  test('attaches runtime_exited FailureClass on non-zero exited response', () => {
+    const exited: ResponseRecord = {
+      sessionId: 'native-2',
+      agentPath: [],
+      seq: 2,
+      receivedAt: 1_008,
+      kind: 'response',
+      requestId: 'req-exit-1',
+      body: { kind: 'exited', code: 1 },
+    };
+
+    const mapped = mapOarRawEvent(exited);
+    expect(mapped).toHaveLength(1);
+    expect(mapped[0]).toMatchObject({
+      kind: 'error',
+      payload: {
+        event: 'exited',
+        code: 1,
+        failure: 'runtime_exited',
+      },
+    });
   });
 });

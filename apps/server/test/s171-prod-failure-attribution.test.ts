@@ -105,4 +105,31 @@ describe('s171 prod task failure attribution', () => {
     expect(trace?.models).toEqual(['anthropic-ultra/claude-sonnet-5-5']);
     expect(trace?.failure?.text).toBe('runtime_exited: session failed');
   });
+
+  test('readRunTrace attributes FailureClass and model for bare exited error record', async () => {
+    const { db, store, streamsDir } = setupStore();
+    const created = await store.createSession({
+      teamId: 'team-s171',
+      kind: 'worker',
+      runtime: 'pi',
+    });
+    store.writeSessionMetadata(created.id, {
+      prompt: 'Reply with OK',
+      model: 'anthropic-ultra/claude-sonnet-5-5',
+    });
+    await store.append({
+      sessionId: created.id,
+      runEpoch: created.runEpoch,
+      records: [{ oarSeq: 0, kind: 'error', at: 1000, payload: { event: 'exited', code: 1 } }],
+    });
+    await store.updateSessionStatus({
+      sessionId: created.id,
+      status: 'failed',
+    });
+
+    const trace = readRunTrace(db, 'team-s171', created.id, false, { streamsDir });
+    expect(trace).not.toBeNull();
+    expect(trace?.models).toEqual(['anthropic-ultra/claude-sonnet-5-5']);
+    expect(trace?.failure?.text).toBe('runtime_exited: exited (code 1)');
+  });
 });

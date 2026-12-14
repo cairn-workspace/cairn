@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { evaluateProductionSlos } from './coverage-fuzz-sim.mjs';
 import { EVAL_SCENARIOS, evalSection, formatEvalSection } from './self-use-eval-section.mjs';
 import {
   classifyTestSession,
@@ -284,4 +285,15 @@ test('classifyTestSession and summarize exclude synthetic prod test traffic and 
   assert.match(text, /excluded test sessions \(12\):/);
   assert.match(text, /\[oar-smoke-poke\] poke-0/);
   assert.match(text, /\[slice-prod-verify\] s121-prod-verify/);
+});
+
+test('evaluateProductionSlos flags bare exited failure as failures_without_named_cause', () => {
+  const res = evaluateProductionSlos({
+    taskRuns: { successRateExcludingStops: 1.0 },
+    topFailures: [{ text: 'exited', model: 'anthropic-ultra/claude-sonnet-5-5', count: 1 }],
+  });
+  assert.equal(
+    res.breaches.some((b) => b.slo === 'failures_without_named_cause'),
+    true,
+  );
 });

@@ -652,10 +652,19 @@ function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTr
         const reason = firstStringField(payload, ['reason', 'message', 'error', 'text']);
         const errorModel = firstStringField(payload, ['model']);
         if (errorModel !== null) models.add(errorModel);
-        const text =
-          failure !== null && reason !== null
-            ? `${failure}: ${reason}`
-            : (failure ?? reason ?? firstStringField(payload, ['event', 'code']) ?? 'error');
+        const eventName = firstStringField(payload, ['event']);
+        const codeNum = firstNumberField(payload, ['code']);
+        const codeStr = firstStringField(payload, ['code']);
+        const codeLabel = codeNum !== null ? String(codeNum) : codeStr;
+        const effectiveFailure = failure ?? (eventName === 'exited' ? 'runtime_exited' : 'unknown');
+        const detail =
+          reason ??
+          (eventName !== null && codeLabel !== null
+            ? `${eventName} (code ${codeLabel})`
+            : (eventName ?? codeLabel ?? 'session failed'));
+        const text = detail.startsWith(`${effectiveFailure}:`)
+          ? detail
+          : `${effectiveFailure}: ${detail}`;
         lastErrorText = text;
         push({ kind: 'error', id, at: record.at, text });
         break;
