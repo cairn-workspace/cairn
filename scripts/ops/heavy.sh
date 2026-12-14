@@ -42,14 +42,24 @@ run_isolated() {
 detect_job_kind() {
   case " $* " in
     *playwright*|*e2e*) echo "e2e" ;;
-    *vite*) echo "vite" ;;
     *vitest*) echo "vitest" ;;
+    *vite*) echo "vite" ;;
     *" tsc "*|*typecheck*) echo "typecheck" ;;
     *biome*) echo "biome" ;;
     *build*) echo "build" ;;
     *) echo "generic" ;;
   esac
 }
+
+SLEEP_STEP=5
+case "$SPILL_AFTER" in
+  ''|*[!0-9]*) ;;
+  *)
+    if [ "$SPILL_AFTER" -gt 0 ] && [ "$SPILL_AFTER" -lt 5 ]; then
+      SLEEP_STEP=$SPILL_AFTER
+    fi
+    ;;
+esac
 
 waited=0
 JOB_KIND=$(detect_job_kind "$@")
@@ -64,8 +74,11 @@ while :; do
       exec "$MINI_RUN" -- "$@"
     fi
     if [ "$TARGET" = "wait" ]; then
-      sleep 5
-      waited=$((waited + 5))
+      if [ "$waited" -ge "$SPILL_AFTER" ] && spillable "$@"; then
+        exec "$MINI_RUN" -- "$@"
+      fi
+      sleep "$SLEEP_STEP"
+      waited=$((waited + SLEEP_STEP))
       continue
     fi
   fi
@@ -82,6 +95,6 @@ while :; do
     exec 9>&-
     exec "$MINI_RUN" -- "$@"
   fi
-  sleep 5
-  waited=$((waited + 5))
+  sleep "$SLEEP_STEP"
+  waited=$((waited + SLEEP_STEP))
 done

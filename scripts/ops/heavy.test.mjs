@@ -85,3 +85,38 @@ test('heavy.sh executes locally when memory and load are within budget', () => {
     assert.match(res.stdout, /LOCAL_OK/);
   });
 });
+
+test('heavy.sh spills after HEAVY_SPILL_AFTER even when placement returns wait and classifies vitest as vitest', () => {
+  withFakeWorktree(({ tmp, fakeWt, fakeMini, stateDir }) => {
+    const opsDir = path.join(tmp, 'ops');
+    fs.mkdirSync(opsDir, { recursive: true });
+    const copiedHeavy = path.join(opsDir, 'heavy.sh');
+    fs.copyFileSync(heavySh, copiedHeavy);
+    fs.chmodSync(copiedHeavy, 0o755);
+    const kindLog = path.join(tmp, 'placement-args.log');
+    fs.writeFileSync(
+      path.join(opsDir, 'placement.mjs'),
+      `import fs from 'node:fs';\nfs.appendFileSync(${JSON.stringify(kindLog)}, process.argv.slice(2).join(' ') + '\\n');\nconsole.log('wait');\n`,
+    );
+    const res = spawnSync('/bin/sh', [copiedHeavy, 'vitest', 'run', 'wait-spill.test.ts'], {
+      cwd: fakeWt,
+      encoding: 'utf8',
+      timeout: 8_000,
+      env: {
+        ...process.env,
+        CAIRN_HEAVY_STATE_DIR: stateDir,
+        HEAVY_MIN_FREE_MB: '1',
+        HEAVY_SPILL_AFTER: '1',
+        CAIRN_MINI_RUN: fakeMini,
+      },
+    });
+    assert.equal(
+      res.status,
+      0,
+      `expected wait-spill exit 0, got ${res.status} (signal=${res.signal}): ${res.stderr}`,
+    );
+    assert.match(res.stdout, /SPILLED:.*vitest run wait-spill\.test\.ts/);
+    const loggedArgs = fs.readFileSync(kindLog, 'utf8');
+    assert.match(loggedArgs, /--kind vitest\b/, `expected vitest job kind, got: ${loggedArgs}`);
+  });
+});
