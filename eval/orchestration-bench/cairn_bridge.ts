@@ -71,7 +71,37 @@ function resolveWebDistDir(hostRepoRoot: string): string | undefined {
   return undefined;
 }
 
-function loadPlaywrightChromium(hostRepoRoot: string) {
+interface PlaywrightLocator {
+  waitFor(opts: { state: string; timeout: number }): Promise<void>;
+  fill(value: string): Promise<void>;
+  click(): Promise<void>;
+  innerText(): Promise<string>;
+}
+
+interface PlaywrightPage {
+  goto(url: string, opts: { waitUntil: string; timeout: number }): Promise<unknown>;
+  getByTestId(id: string): PlaywrightLocator;
+  locator(selector: string): PlaywrightLocator;
+  screenshot(opts: { path: string; fullPage: boolean }): Promise<unknown>;
+  waitForTimeout(ms: number): Promise<void>;
+  video(): { path(): Promise<string> } | null;
+}
+
+interface PlaywrightContext {
+  newPage(): Promise<PlaywrightPage>;
+  close(): Promise<void>;
+}
+
+interface PlaywrightBrowser {
+  newContext(opts: Record<string, unknown>): Promise<PlaywrightContext>;
+  close(): Promise<void>;
+}
+
+interface PlaywrightChromium {
+  launch(opts: { headless: boolean }): Promise<PlaywrightBrowser>;
+}
+
+function loadPlaywrightChromium(hostRepoRoot: string): PlaywrightChromium {
   const require = createRequire(import.meta.url);
   const candidates = [
     '@playwright/test',
@@ -80,7 +110,7 @@ function loadPlaywrightChromium(hostRepoRoot: string) {
   ];
   for (const id of candidates) {
     try {
-      const mod = require(id);
+      const mod = require(id) as { chromium?: PlaywrightChromium } | undefined;
       if (mod?.chromium) return mod.chromium;
     } catch {}
   }
@@ -288,12 +318,9 @@ export async function runCairnBridge(opts: {
   );
   const stack = await openStack({ apiKey, ...(webDir ? { webDir } : {}) }, envCopy);
   let daemon: Awaited<ReturnType<typeof attachDaemon>> | undefined;
-  // biome-ignore lint/suspicious/noExplicitAny: playwright loaded dynamically
-  let browser: any;
-  // biome-ignore lint/suspicious/noExplicitAny: playwright loaded dynamically
-  let browserContext: any;
-  // biome-ignore lint/suspicious/noExplicitAny: playwright loaded dynamically
-  let page: any;
+  let browser: PlaywrightBrowser | undefined;
+  let browserContext: PlaywrightContext | undefined;
+  let page: PlaywrightPage | undefined;
   const uiScreenshots: string[] = [];
   let uiVideoPath: string | null = null;
   let uiDispatched = false;
