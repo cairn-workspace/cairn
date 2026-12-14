@@ -918,7 +918,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         type: 'object',
         properties: {
           title: { type: 'string' },
-          prompt: { type: 'string' },
+          prompt: {
+            type: 'string',
+            description:
+              'Full instructions for the Worker: state the goal, constraints, and acceptance criteria, and instruct the Worker to search the codebase for every caller, reader, or duplicate implementation before editing, reuse existing helpers and signatures, preserve test assertions, verify error/rollback paths, and run affected tests plus lint/type checks before committing.',
+          },
           projectId: {
             type: 'string',
             description:
