@@ -121,6 +121,8 @@ export function VirtuosoStream({
   const settledRef = useRef(false);
   const [settled, setSettled] = useState(false);
   const prevFollowOutputRef = useRef(followOutput);
+  const justPinnedRef = useRef(false);
+  const lastScrollTopRef = useRef<number | null>(null);
   const listElementRef = useRef<HTMLDivElement | null>(null);
   const pendingAnchorRef = useRef<{
     index: string;
@@ -135,6 +137,8 @@ export function VirtuosoStream({
     pinBottomRef.current = initialScroll === 'bottom' && focusIndex === null;
     settledRef.current = false;
     pendingAnchorRef.current = null;
+    justPinnedRef.current = false;
+    lastScrollTopRef.current = null;
   } else if (prevKeysRef.current !== keys) {
     const prepended = computePrependedCount(prevKeysRef.current, keys);
     if (prepended > 0) {
@@ -168,10 +172,13 @@ export function VirtuosoStream({
 
   if (focusIndex !== null) {
     pinBottomRef.current = false;
+    justPinnedRef.current = false;
   } else if (!followOutput) {
     pinBottomRef.current = false;
+    justPinnedRef.current = false;
   } else if (!prevFollowOutputRef.current && followOutput && initialScroll === 'bottom') {
     pinBottomRef.current = true;
+    justPinnedRef.current = true;
   }
   prevFollowOutputRef.current = followOutput;
 
@@ -211,6 +218,14 @@ export function VirtuosoStream({
   useLayoutEffect(() => {
     if (scrollParent === null || keys.length === 0) return;
     if (pinBottomRef.current) {
+      if (justPinnedRef.current) {
+        justPinnedRef.current = false;
+        virtuosoRef.current?.scrollToIndex({
+          index: keys.length - 1,
+          align: 'end',
+          behavior: 'auto',
+        });
+      }
       snapToBottom();
       return;
     }
@@ -291,18 +306,21 @@ export function VirtuosoStream({
       settledRef.current = true;
     };
     const onScroll = () => {
-      if (pendingAnchorRef.current?.shifted && scrollParent.scrollTop <= 1) {
+      const currentTop = scrollParent.scrollTop;
+      const prevTop = lastScrollTopRef.current;
+      lastScrollTopRef.current = currentTop;
+      if (pendingAnchorRef.current?.shifted && currentTop <= 1) {
         pendingAnchorRef.current = null;
       }
       if (settledRef.current && pinBottomRef.current) {
-        const gap = scrollParent.scrollHeight - scrollParent.scrollTop - scrollParent.clientHeight;
-        if (gap > 48) {
+        const gap = scrollParent.scrollHeight - currentTop - scrollParent.clientHeight;
+        if (gap > 48 && (prevTop === null || currentTop < prevTop - 4)) {
           pinBottomRef.current = false;
         }
       }
       if (
         settledRef.current &&
-        scrollParent.scrollTop <= TOP_LOAD_EDGE &&
+        currentTop <= TOP_LOAD_EDGE &&
         (!pinBottomRef.current || scrollParent.scrollHeight <= scrollParent.clientHeight)
       ) {
         maybeLoadEarlier(false);
