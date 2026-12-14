@@ -173,4 +173,58 @@ describe('s132: PtySessionManager input hygiene & TLA+ lifecycle invariants', ()
     } catch {}
     expect(alive).toBe(false);
   });
+
+  test('runs shell, resize, and warm-idle @xterm/headless replay via node-pty without Python', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-s235a-node-pty-'));
+    dirs.push(dir);
+    manager = new PtySessionManager({
+      defaultWorkspacesDir: dir,
+      defaultWarmIdleMs: 30_000,
+      pythonBin: '/nonexistent/python3-must-not-be-used',
+      shellBin: '/bin/sh',
+      shellArgs: [],
+    });
+
+    const chunks: Buffer[] = [];
+    const a1 = await manager.attach(
+      { sessionKey: 'node-pty-replay', cwd: dir, cols: 80, rows: 24 },
+      {
+        readyState: 1,
+        send(d) {
+          if (typeof d !== 'string') chunks.push(Buffer.from(d));
+        },
+        close() {},
+      },
+    );
+    a1.handleMessage(JSON.stringify({ type: 'resize', cols: 100, rows: 40 }), false);
+    a1.handleMessage('stty size; printf "\\033[32mNODE_PTY_HEADLESS_OK\\033[0m\\n"\n', false);
+
+    const deadline = Date.now() + 5_000;
+    let out = '';
+    while (Date.now() < deadline) {
+      out = Buffer.concat(chunks).toString('utf8');
+      if (out.includes('40 100') && out.includes('NODE_PTY_HEADLESS_OK')) break;
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    expect(out).toContain('40 100');
+    expect(out).toContain('NODE_PTY_HEADLESS_OK');
+
+    a1.handleDetach();
+    await new Promise((r) => setTimeout(r, 100));
+
+    const replayChunks: Buffer[] = [];
+    const a2 = await manager.attach(
+      { sessionKey: 'node-pty-replay', cwd: dir },
+      {
+        readyState: 1,
+        send(d) {
+          if (typeof d !== 'string') replayChunks.push(Buffer.from(d));
+        },
+        close() {},
+      },
+    );
+    expect(a2.reattached).toBe(true);
+    expect(a2.shellPid).toBe(a1.shellPid);
+    expect(Buffer.concat(replayChunks).toString('utf8')).toContain('NODE_PTY_HEADLESS_OK');
+  });
 });

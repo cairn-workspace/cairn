@@ -15,6 +15,7 @@ allowBuilds:
   '@swc/core': false
   better-sqlite3: false
   esbuild: true
+  node-pty: true
   protobufjs: false
 
 catalog:

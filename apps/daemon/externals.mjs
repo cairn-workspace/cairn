@@ -1,1 +1,1 @@
-export const EXTERNALS = [];
+export const EXTERNALS = ['node-pty'];
