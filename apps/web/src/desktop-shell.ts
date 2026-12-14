@@ -83,7 +83,8 @@ interface TauriWindowApi {
 
 export function installWindowDrag(doc: Document): void {
   const readStyle: DragStyleReader = (element, pseudo) => {
-    const style = doc.defaultView?.getComputedStyle(element as unknown as Element, pseudo);
+    const style =
+      element instanceof Element ? doc.defaultView?.getComputedStyle(element, pseudo) : undefined;
     return {
       region: style?.getPropertyValue('--app-region').trim() ?? '',
       height: style?.height ?? '',
@@ -93,7 +94,7 @@ export function installWindowDrag(doc: Document): void {
     if (event.button !== 0 || event.defaultPrevented) return;
     const target = event.target instanceof Element ? event.target : null;
     if (!isWindowDragPoint(target, event.clientY, readStyle)) return;
-    const tauriWindow = (window as unknown as { __TAURI__?: { window?: TauriWindowApi } }).__TAURI__
+    const tauriWindow = (window as Window & { __TAURI__?: { window?: TauriWindowApi } }).__TAURI__
       ?.window;
     void tauriWindow?.getCurrentWindow?.().startDragging?.();
   });
