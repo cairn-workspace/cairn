@@ -156,13 +156,13 @@ export function isTopModelAvailable(
   return true;
 }
 
-export function listAvailableTopModels(db: Pick<Db, 'select'>, teamId: string): TopModel[] {
+export function listAvailableTopModels(db: Db, teamId: string): TopModel[] {
   const models = readTopModels(db, teamId).models ?? [];
   return models.filter((m) => isTopModelAvailable(db, teamId, m));
 }
 
 export function resolveTopModelRef(
-  db: Pick<Db, 'select'>,
+  db: Db,
   teamId: string,
   rawModel: string,
 ): { provider: string; modelId: string } | null {
@@ -190,7 +190,7 @@ export function resolveTopModelRef(
   return null;
 }
 
-export function formatTopModelsPromptSection(db: Pick<Db, 'select'>, teamId: string): string {
+export function formatTopModelsPromptSection(db: Db, teamId: string): string {
   const models = listAvailableTopModels(db, teamId);
   if (models.length === 0) return '';
   const lines = models.map((m, idx) => `${idx + 1}. \`${m.provider}/${m.modelId}\``);

@@ -1,3 +1,4 @@
+import { machineCapabilitiesSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { machine as machineTable, provider, routingRule } from '../src/db/schema.js';
@@ -73,7 +74,6 @@ describe('s207 Coordinator & Worker routing via team_top_models (常用模型)',
       })
       .run();
 
-    // Seed a legacy hidden session rule to verify resolveWorkerRoute ignores it
     s.db
       .insert(routingRule)
       .values({
@@ -88,14 +88,12 @@ describe('s207 Coordinator & Worker routing via team_top_models (常用模型)',
       .onConflictDoNothing()
       .run();
 
-    // Empty team_top_models falls back to Coordinator's model (not hidden session rule)
     writeTopModels(s.db, s.team.id, []);
     expect(resolveWorkerRoute(s.db, s.team.id)).toEqual({
       runtime: 'pi',
       model: 'anthropic-ultra/claude-sonnet-5-5',
     });
 
-    // Ordered #1 -> #2 selection
     writeTopModels(s.db, s.team.id, [
       { provider: 'openrouter', modelId: 'qwen-3-coder', thinkingLevel: null },
       { provider: 'anthropic-ultra', modelId: 'claude-sonnet-5-5', thinkingLevel: null },
@@ -105,7 +103,6 @@ describe('s207 Coordinator & Worker routing via team_top_models (常用模型)',
       model: 'openrouter/qwen-3-coder',
     });
 
-    // When #1 is marked dead/unavailable, falls through to #2
     markModelDead(s.team.id, 'openrouter', 'qwen-3-coder');
     expect(resolveWorkerRoute(s.db, s.team.id)).toEqual({
       runtime: 'pi',
@@ -129,7 +126,7 @@ describe('s207 Coordinator & Worker routing via team_top_models (常用模型)',
     s.db
       .update(machineTable)
       .set({
-        capabilities: {
+        capabilities: machineCapabilitiesSchema.parse({
           runnerProtocolVersion: 5,
           harnesses: [
             {
@@ -142,13 +139,13 @@ describe('s207 Coordinator & Worker routing via team_top_models (常用模型)',
               },
             },
           ],
-        },
+        }),
       })
       .where(eq(machineTable.id, runnerId))
       .run();
 
     const sentEvents: unknown[] = [];
-    const store = oarStreamStoreOf({ db: s.db, homeDir: s.homeDir });
+    const store = oarStreamStoreOf(s.ctx);
     const tools = buildCoordinatorMcpTools({
       db: s.db,
       store,
@@ -186,19 +183,16 @@ describe('s207 Coordinator & Worker routing via team_top_models (常用模型)',
     })) as { workerSessionId: string; status: string };
     expect(res.workerSessionId).toBeTruthy();
 
-    // Auto-added named model to team_top_models
     const updatedTop = readTopModels(s.db, s.team.id).models ?? [];
     expect(
       updatedTop.some((m) => m.provider === 'openrouter' && m.modelId === 'qwen-3-coder'),
     ).toBe(true);
 
-    // Worker event carries the explicit model
     const workerEvent = sentEvents.find(
       (e) => typeof e === 'object' && e !== null && (e as { type?: string }).type === 'oar.worker',
     ) as { model?: string } | undefined;
     expect(workerEvent?.model).toBe('openrouter/qwen-3-coder');
 
-    // Coordinator prompt injects 常用模型 and drops list_profiles
     const prompt = await defaultAppendSystemPromptLoader(s.db)({
       teamId: s.team.id,
       threadId: 'thread-s207',
@@ -219,7 +213,7 @@ describe('s207 Coordinator & Worker routing via team_top_models (常用模型)',
     ]);
 
     const runnerId = insertMachine(s, { name: 'm-1' });
-    const store = oarStreamStoreOf({ db: s.db, homeDir: s.homeDir });
+    const store = oarStreamStoreOf(s.ctx);
     const parent = await store.createSessionIfAbsent({
       teamId: s.team.id,
       kind: 'worker',
@@ -227,7 +221,6 @@ describe('s207 Coordinator & Worker routing via team_top_models (常用模型)',
       machineId: runnerId,
     });
 
-    // Unlisted metered model still requires confirmation
     const unlisted = admitOrQueueHelper(s.db, {
       teamId: s.team.id,
       parentSessionId: parent.session.id,
@@ -244,7 +237,6 @@ describe('s207 Coordinator & Worker routing via team_top_models (常用模型)',
       expect(unlisted.code).toBe('needs_owner');
     }
 
-    // Metered model in team_top_models is owner-approved
     const listed = admitOrQueueHelper(s.db, {
       teamId: s.team.id,
       parentSessionId: parent.session.id,
@@ -258,7 +250,6 @@ describe('s207 Coordinator & Worker routing via team_top_models (常用模型)',
     });
     expect(listed.outcome).toBe('admitted');
 
-    // Agent Profile HTTP routes are retired
     const routeRes = await s.app.request(`/api/teams/${s.team.id}/agent-profiles`, {
       method: 'GET',
       headers: { authorization: 'Bearer test-owner-token' },

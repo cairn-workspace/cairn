@@ -255,10 +255,12 @@ export function resolveWorkerRoute(
             (m) => harnessRuntimeForTeamProvider(db, teamId, m.provider) === opts.explicitRuntime,
           )
         : undefined) ?? top[0];
-    const runtime =
-      opts.explicitRuntime ?? harnessRuntimeForTeamProvider(db, teamId, picked.provider);
-    const model = runtime === 'pi' ? `${picked.provider}/${picked.modelId}` : picked.modelId;
-    return { runtime, model };
+    if (picked !== undefined) {
+      const runtime =
+        opts.explicitRuntime ?? harnessRuntimeForTeamProvider(db, teamId, picked.provider);
+      const model = runtime === 'pi' ? `${picked.provider}/${picked.modelId}` : picked.modelId;
+      return { runtime, model };
+    }
   }
   const coord = coordinatorRuleRow(db, teamId);
   const route =
