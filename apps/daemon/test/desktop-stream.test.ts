@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import type { Socket } from 'node:net';
+import { type AddressInfo, createConnection, createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -429,48 +429,45 @@ describe('desktop RFB stream & view-only input filtering', () => {
   });
 
   test('macOS pipes 127.0.0.1:5900 Screen Sharing with local RFB handshake', async () => {
-    const socket = new EventEmitter() as EventEmitter & {
-      write: (chunk: Buffer) => boolean;
-      end: () => void;
-      destroy: () => void;
-    };
-    const upstreamWrites: Buffer[] = [];
-    socket.write = (chunk: Buffer) => {
-      upstreamWrites.push(Buffer.from(chunk));
-      if (upstreamWrites.length === 1) {
-        queueMicrotask(() => socket.emit('data', Buffer.from([1, 1])));
-      } else if (upstreamWrites.length === 2) {
-        queueMicrotask(() => socket.emit('data', Buffer.from([0, 0, 0, 0])));
-      }
-      return true;
-    };
-    socket.end = () => {};
-    socket.destroy = () => {};
+    const server = createServer((client) => {
+      let step = 0;
+      client.write('RFB 003.889\n');
+      client.on('data', () => {
+        step += 1;
+        if (step === 1) {
+          client.write(Buffer.from([1, 1]));
+        } else if (step === 2) {
+          client.write(Buffer.from([0, 0, 0, 0]));
+        }
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port: fakePort } = server.address() as AddressInfo;
 
     let connectedPort = 0;
-    const connection = await connectDesktopScreen(
-      { kind: 'view', signal: new AbortController().signal },
-      {
-        platform: 'darwin',
-        env: {},
-        cuaBinary: '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
-        macPermissions: { accessibility: 'granted', screenRecording: 'granted' },
-        openSocket: (port) => {
-          connectedPort = port;
-          queueMicrotask(() => {
-            socket.emit('connect');
-            queueMicrotask(() => {
-              socket.emit('data', Buffer.from('RFB 003.889\n', 'ascii'));
-            });
-          });
-          return socket as unknown as Socket;
+    try {
+      const connection = await connectDesktopScreen(
+        { kind: 'view', signal: new AbortController().signal },
+        {
+          platform: 'darwin',
+          env: {},
+          cuaBinary: '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
+          macPermissions: { accessibility: 'granted', screenRecording: 'granted' },
+          openSocket: (port) => {
+            connectedPort = port;
+            return createConnection(fakePort, '127.0.0.1');
+          },
         },
-      },
-    );
+      );
 
-    expect(connectedPort).toBe(5900);
-    const banner = await new Promise<Buffer>((resolve) => connection.stream.once('data', resolve));
-    expect(banner.toString('ascii')).toBe('RFB 003.008\n');
-    await connection.close();
+      expect(connectedPort).toBe(5900);
+      const banner = await new Promise<Buffer>((resolve) =>
+        connection.stream.once('data', resolve),
+      );
+      expect(banner.toString('ascii')).toBe('RFB 003.008\n');
+      await connection.close();
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });
