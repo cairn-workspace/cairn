@@ -1458,6 +1458,7 @@ export function createOarStreamRoutes(ctx: AppContext) {
         throw notFound(`Coordinator thread ${threadId}`);
       }
       const query = parseWith(coordinatorRecordsQuerySchema, c.req.query(), 'query');
+      const hasExplicitLimit = c.req.query('limit') !== undefined;
       const coordSession = ctx.db
         .select()
         .from(session)
@@ -1479,7 +1480,7 @@ export function createOarStreamRoutes(ctx: AppContext) {
       const stream = await oarStreamStoreOf(ctx).read({
         sessionId: coordSession.id,
         viewKind: 'coordinator',
-        limit: query.limit,
+        ...(hasExplicitLimit || query.afterSeq !== undefined ? { limit: query.limit } : {}),
         ...(query.afterSeq !== undefined ? { afterSeq: query.afterSeq } : {}),
         ...(query.beforeSeq !== undefined ? { beforeSeq: query.beforeSeq } : {}),
       });
@@ -1655,8 +1656,13 @@ export function createOarStreamRoutes(ctx: AppContext) {
       const sessionId = c.req.param('id');
       const row = sessionRow(ctx, sessionId);
       if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
-      const query = parseWith(streamReadQuerySchema, c.req.query(), 'query');
-      const response = await oarStreamStoreOf(ctx).read({ sessionId, ...query });
+      const hasExplicitLimit = c.req.query('limit') !== undefined;
+      const { limit, ...restQuery } = parseWith(streamReadQuerySchema, c.req.query(), 'query');
+      const response = await oarStreamStoreOf(ctx).read({
+        sessionId,
+        ...restQuery,
+        ...(hasExplicitLimit || restQuery.afterSeq !== undefined ? { limit } : {}),
+      });
       return c.json(streamReadResponseSchema.parse(response));
     })
 

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { chiefMessage, chiefThread } from '../src/db/schema.js';
+import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
 import { ensureChief } from '../src/services/chief-store.js';
 import { newestMessagePage } from '../src/services/message-page.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
 import { bootServer } from './helpers.js';
 
 const dirs: string[] = [];
@@ -99,11 +99,8 @@ describe('turn-aware backward pagination', () => {
 
   test('OarStreamStore.read delivers >=25 turns in 1 default tail read despite 80+ tool records per turn', async () => {
     const s = bootServer();
-    const dir = makeTestTempDir('oar-turn-page-');
-    dirs.push(dir);
-
     const now = Date.now();
-    const store = new OarStreamStore({ db: s.db, streamsDir: dir });
+    const store = oarStreamStoreOf(s.ctx);
     const session = await store.createSession({
       teamId: s.team.id,
       kind: 'worker',
@@ -166,5 +163,35 @@ describe('turn-aware backward pagination', () => {
     expect(page2.nextBeforeSeq).toBeNull();
     const allUsers = [...page2.records, ...page1.records].filter((r) => r.kind === 'user');
     expect(allUsers.length).toBe(30);
+
+    const httpRes1 = await s.app.request(
+      `/api/oar/sessions/${session.id}/records?viewKind=worker`,
+      {
+        headers: { host: '127.0.0.1:8787' },
+      },
+    );
+    expect(httpRes1.status).toBe(200);
+    const httpBody1 = (await httpRes1.json()) as {
+      records: Array<{ kind: string; globalSeq: number }>;
+      nextBeforeSeq: number | null;
+    };
+    const httpUsers1 = httpBody1.records.filter((r) => r.kind === 'user');
+    expect(httpUsers1.length).toBeGreaterThanOrEqual(25);
+    expect(httpBody1.nextBeforeSeq).not.toBeNull();
+
+    const httpRes2 = await s.app.request(
+      `/api/oar/sessions/${session.id}/records?viewKind=worker&beforeSeq=${httpBody1.nextBeforeSeq}`,
+      { headers: { host: '127.0.0.1:8787' } },
+    );
+    expect(httpRes2.status).toBe(200);
+    const httpBody2 = (await httpRes2.json()) as {
+      records: Array<{ kind: string; globalSeq: number }>;
+      nextBeforeSeq: number | null;
+    };
+    expect(httpBody2.nextBeforeSeq).toBeNull();
+    const allHttpUsers = [...httpBody2.records, ...httpBody1.records].filter(
+      (r) => r.kind === 'user',
+    );
+    expect(allHttpUsers.length).toBe(30);
   });
 });
