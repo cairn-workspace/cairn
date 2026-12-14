@@ -253,8 +253,10 @@ test('past 20 s without progress the startup page says what it waits for and off
 
   await page.getByRole('button', { name: '重试' }).click();
   await expect.poll(() => hostCalls(page)).toEqual(['retry']);
+  await expect(page.locator('#actions')).toBeHidden();
 
   // 更换主机 opens the confirm; from a remote host it offers this computer only, and only 更换 switches.
+  await shellSays(page, toRemote(now - 30_000, 3, now - 21_000));
   await page.getByRole('button', { name: '更换主机' }).click();
   const panel = page.locator('#change-panel');
   await expect(panel.locator('[data-host-id]')).toHaveText(['本机']);
