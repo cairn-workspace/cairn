@@ -299,14 +299,16 @@ for (const activation of ['click', 'Enter', 'Space', 'reduced-motion', 'phone-li
     }
     await body.evaluate((node) => {
       node.dispatchEvent(new WheelEvent('wheel', { deltaY: -700, bubbles: true }));
+      node.scrollTop = 0;
+    });
+    await expect(jump).toHaveAttribute('data-active', 'true');
+    await body.evaluate((node) => {
       for (const item of node.querySelectorAll<HTMLElement>(
         '[data-slot="message-scroller-item"]',
       )) {
         item.style.contentVisibility = 'auto';
       }
-      node.scrollTop = 0;
     });
-    await expect(jump).toHaveAttribute('data-active', 'true');
     expect(await body.evaluate((node) => node.scrollHeight / node.clientHeight)).toBeGreaterThan(5);
     expect(
       await body

@@ -129,7 +129,37 @@ export function VirtuosoStream({
     beforeTop: number;
     until: number;
     shifted: boolean;
+    appendOnly: boolean;
   } | null>(null);
+
+  const captureVisibleAnchor = (untilMs: number, appendOnly: boolean) => {
+    if (pendingAnchorRef.current !== null && Date.now() <= pendingAnchorRef.current.until) {
+      pendingAnchorRef.current.until = Date.now() + untilMs;
+      if (!appendOnly) pendingAnchorRef.current.appendOnly = false;
+      return;
+    }
+    if (scrollParent === null || listElementRef.current === null) return;
+    const vpRect = scrollParent.getBoundingClientRect();
+    const vpTop = vpRect.top;
+    const vpBottom = vpRect.bottom;
+    const rows = listElementRef.current.querySelectorAll<HTMLElement>('[data-item-index]');
+    for (const row of rows) {
+      const rect = row.getBoundingClientRect();
+      if (rect.bottom > vpTop + 4 && rect.top <= vpBottom) {
+        const idx = row.getAttribute('data-item-index');
+        if (idx !== null) {
+          pendingAnchorRef.current = {
+            index: idx,
+            beforeTop: rect.top - vpTop,
+            until: Date.now() + untilMs,
+            shifted: false,
+            appendOnly,
+          };
+        }
+        break;
+      }
+    }
+  };
 
   if (prevCacheKeyRef.current !== cacheKey) {
     prevCacheKeyRef.current = cacheKey;
@@ -142,30 +172,14 @@ export function VirtuosoStream({
   } else if (prevKeysRef.current !== keys) {
     const prepended = computePrependedCount(prevKeysRef.current, keys);
     if (prepended > 0) {
-      if (!pinBottomRef.current && scrollParent !== null && listElementRef.current !== null) {
-        const vpRect = scrollParent.getBoundingClientRect();
-        const vpTop = vpRect.top;
-        const vpBottom = vpRect.bottom;
-        const rows = listElementRef.current.querySelectorAll<HTMLElement>('[data-item-index]');
-        for (const row of rows) {
-          const rect = row.getBoundingClientRect();
-          if (rect.bottom >= vpTop && rect.top <= vpBottom) {
-            const idx = row.getAttribute('data-item-index');
-            if (idx !== null) {
-              pendingAnchorRef.current = {
-                index: idx,
-                beforeTop: rect.top - vpTop,
-                until: Date.now() + 1500,
-                shifted: false,
-              };
-            }
-            break;
-          }
-        }
+      if (!pinBottomRef.current) {
+        captureVisibleAnchor(1500, false);
       }
       firstItemIndexRef.current = Math.max(0, firstItemIndexRef.current - prepended);
     } else if (keys.length === 0) {
       firstItemIndexRef.current = BASE_FIRST_ITEM_INDEX;
+    } else if (!pinBottomRef.current && settledRef.current) {
+      captureVisibleAnchor(600, true);
     }
   }
   prevKeysRef.current = keys;
@@ -207,6 +221,16 @@ export function VirtuosoStream({
     const vpTop = scrollParent.getBoundingClientRect().top;
     const afterTop = el.getBoundingClientRect().top - vpTop;
     const delta = afterTop - anchor.beforeTop;
+    if (anchor.appendOnly) {
+      if (delta > 4) {
+        pendingAnchorRef.current = null;
+        return;
+      }
+      if (delta < -0.5) {
+        scrollParent.scrollTop += delta;
+      }
+      return;
+    }
     if (Math.abs(delta) > 0.5) {
       scrollParent.scrollTop += delta;
       if (scrollParent.scrollTop > 50) {
@@ -312,6 +336,9 @@ export function VirtuosoStream({
       if (pendingAnchorRef.current?.shifted && currentTop <= 1) {
         pendingAnchorRef.current = null;
       }
+      if (!pinBottomRef.current && pendingAnchorRef.current !== null) {
+        alignAnchor();
+      }
       if (settledRef.current && pinBottomRef.current) {
         const gap = scrollParent.scrollHeight - currentTop - scrollParent.clientHeight;
         if (gap > 48 && (prevTop === null || currentTop < prevTop - 4)) {
@@ -334,13 +361,14 @@ export function VirtuosoStream({
       scrollParent.removeEventListener('touchmove', onTouchMove);
       scrollParent.removeEventListener('scroll', onScroll);
     };
-  }, [scrollParent, initialScroll, maybeLoadEarlier]);
+  }, [scrollParent, initialScroll, maybeLoadEarlier, alignAnchor]);
 
   useImperativeHandle(
     handleRef,
     () => ({
       scrollToIndex: (index, options) => {
         if (index < 0 || index >= keys.length) return;
+        pendingAnchorRef.current = null;
         virtuosoRef.current?.scrollToIndex({
           index,
           align: options?.align ?? 'center',
@@ -384,15 +412,16 @@ export function VirtuosoStream({
     };
   }, [scrollParent, hasEarlier, maybeLoadEarlier]);
 
+  const hasRows = keys.length > 0;
   const initialTopMostItemIndex = useMemo(() => {
-    if (focusIndex !== null && focusIndex >= 0 && focusIndex < keys.length) {
+    if (focusIndex !== null && focusIndex >= 0 && focusIndex < prevKeysRef.current.length) {
       return { index: focusIndex, align: 'center' as const };
     }
-    if (initialScroll === 'bottom' && keys.length > 0) {
-      return { index: keys.length - 1, align: 'end' as const };
+    if (initialScroll === 'bottom' && hasRows) {
+      return { index: prevKeysRef.current.length - 1, align: 'end' as const };
     }
     return 0;
-  }, [focusIndex, initialScroll, keys.length]);
+  }, [cacheKey, focusIndex, initialScroll, hasRows]);
 
   const context = useMemo<ListContext>(
     () => ({ listTestId, listClassName, onListElement: handleListElement }),
