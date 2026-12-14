@@ -21,24 +21,26 @@ export function ProjectBaseBranchSelect({ project }: { project: ProjectRecord })
     queryFn: async () =>
       projectBranchesResponseSchema.parse(await api.get(`/api/projects/${project.id}/branches`)),
   });
-  const names = branches.data?.branches.map((branch) => branch.name) ?? [];
+  const defaultBranch = branches.data?.defaultBranch ?? null;
+  const names = [...new Set(branches.data?.branches.map((branch) => branch.name) ?? [])].filter(
+    (name) => name !== defaultBranch,
+  );
   const selected = project.baseBranch ?? '';
+  const picked = defaultBranch !== null && selected === defaultBranch ? '' : selected;
   const items = [
     {
       value: '',
-      label: branches.data?.defaultBranch
-        ? t('{branch}（默认）', { branch: branches.data.defaultBranch })
-        : t('默认分支'),
+      label: defaultBranch ? t('{branch}（默认）', { branch: defaultBranch }) : t('默认分支'),
       uncounted: true,
     },
-    ...(selected !== '' && !names.includes(selected) ? [{ value: selected, label: selected }] : []),
+    ...(picked !== '' && !names.includes(picked) ? [{ value: picked, label: picked }] : []),
     ...names.map((name) => ({ value: name, label: name })),
   ];
   return (
     <SettingsFieldSlot error={branches.isError ? t('读取失败') : null}>
       <FilterPicker
         options={items}
-        value={selected}
+        value={picked}
         disabled={branches.data === undefined || mutations.patchProject.isPending}
         onPick={(value) =>
           mutations.patchProject.mutate(

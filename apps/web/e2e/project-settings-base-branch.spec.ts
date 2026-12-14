@@ -55,12 +55,7 @@ test('the base branch select loads project branches and persists across reload',
   await page.screenshot({ path: testInfo.outputPath('base-branch-default.png') });
   await control.click();
   expect(branchRequests).toBeGreaterThan(0);
-  await expect(page.getByRole('option')).toHaveText([
-    'main（默认）',
-    'main',
-    'dev',
-    'release/next',
-  ]);
+  await expect(page.getByRole('option')).toHaveText(['main（默认）', 'dev', 'release/next']);
   await expect(control.locator('[data-slot="select-value"]')).toHaveText('main（默认）');
   const saved = page.waitForResponse(
     (response) =>
@@ -87,4 +82,58 @@ test('the base branch select loads project branches and persists across reload',
   await expect.poll(() => branchRequests).toBeGreaterThan(beforeDefaultReload);
   expect(patches).toEqual([{ baseBranch: 'dev' }, { baseBranch: null }]);
   expect(pageErrors).toEqual([]);
+});
+
+test('the base branch select shows the default branch once when the repo reports duplicate refs', async ({
+  page,
+}) => {
+  const project = {
+    id: 'base-branch-project',
+    name: 'Branches',
+    teamId: 'team-1',
+    repoKind: 'local',
+    localPath: '/fixture/repo',
+    baseBranch: 'main',
+  };
+  await page.route('**/api/**', (route) =>
+    route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } }),
+  );
+  await page.route('**/api/teams', (route) =>
+    route.fulfill({
+      json: [{ id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }],
+    }),
+  );
+  await page.route('**/api/user/me', (route) =>
+    route.fulfill({ json: { id: 'user-1', displayName: 'Owner', avatarUrl: null } }),
+  );
+  await page.route('**/api/bootstrap', (route) =>
+    route.fulfill({
+      json: {
+        user: { id: 'user-1', displayName: 'Owner', avatarUrl: null },
+        teamId: 'team-1',
+        teams: [{ id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }],
+        projects: [project],
+      },
+    }),
+  );
+  await page.route('**/api/projects?*', (route) => route.fulfill({ json: [project] }));
+  await page.route('**/api/projects/base-branch-project/branches', (route) =>
+    route.fulfill({
+      json: {
+        defaultBranch: 'main',
+        branches: [
+          { name: 'main', isDefault: true },
+          { name: 'dev', isDefault: false },
+          { name: 'main', isDefault: true },
+          { name: 'release/next', isDefault: false },
+        ],
+      },
+    }),
+  );
+  await page.goto('/app/project/base-branch-project/settings');
+  const control = page.getByTestId('project-base-branch');
+  await expect(control).toBeEnabled();
+  await expect(control.locator('[data-slot="select-value"]')).toHaveText('main（默认）');
+  await control.click();
+  await expect(page.getByRole('option')).toHaveText(['main（默认）', 'dev', 'release/next']);
 });

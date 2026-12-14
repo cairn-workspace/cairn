@@ -56,7 +56,7 @@ export async function githubBranches(
   );
   if (!repository.success) throw new HttpError(502, 'Invalid GitHub repository response');
   const defaultBranch = repository.data.default_branch;
-  const branches = await paginateOctokit(
+  const paged = await paginateOctokit(
     MAX_BRANCH_PAGES,
     (page) =>
       read(() =>
@@ -76,5 +76,11 @@ export async function githubBranches(
       };
     },
   );
+  const seen = new Set<string>();
+  const branches = paged.filter((branch) => {
+    if (seen.has(branch.name)) return false;
+    seen.add(branch.name);
+    return true;
+  });
   return { defaultBranch, branches };
 }
