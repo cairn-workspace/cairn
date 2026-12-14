@@ -16,8 +16,6 @@ export function ImPairingRequestBanner() {
   const hasFixtureScenario =
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('scenario');
   const enabled = !DEMO_MODE && !auth.gateOpen && !hasFixtureScenario;
-  // LiveDataBridge owns the /api/instance fetch; passively observe the cache so
-  // deferred banner mounting never triggers an extra /api/instance retry on error.
   const instanceQ = useInstance(false);
   const teamId = instanceQ.data?.instance?.id;
   const imRequestsQ = useImPairingRequests(teamId, enabled);
