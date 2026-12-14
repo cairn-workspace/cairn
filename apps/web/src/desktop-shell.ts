@@ -40,7 +40,63 @@ export function markDesktopShell(root: HTMLElement, userAgent: string, pathname:
   strip.className = 'desktop-drag-strip';
   strip.setAttribute('aria-hidden', 'true');
   root.ownerDocument.body.append(strip);
+  if (root.ownerDocument.addEventListener) installWindowDrag(root.ownerDocument);
   return true;
+}
+
+export interface DragProbeElement {
+  parentElement: DragProbeElement | null;
+  getBoundingClientRect: () => { top: number };
+}
+
+type DragStyleReader = (
+  element: DragProbeElement,
+  pseudo?: '::before',
+) => {
+  region: string;
+  height: string;
+};
+
+export function isWindowDragPoint(
+  target: DragProbeElement | null,
+  clientY: number,
+  readStyle: DragStyleReader,
+): boolean {
+  for (let element = target; element; element = element.parentElement) {
+    const before = readStyle(element, '::before');
+    if (before.region === 'drag') {
+      const height = Number.parseFloat(before.height);
+      if (Number.isFinite(height) && clientY < element.getBoundingClientRect().top + height) {
+        return true;
+      }
+    }
+    const own = readStyle(element).region;
+    if (own === 'drag') return true;
+    if (own === 'no-drag') return false;
+  }
+  return false;
+}
+
+interface TauriWindowApi {
+  getCurrentWindow?: () => { startDragging?: () => Promise<void> };
+}
+
+export function installWindowDrag(doc: Document): void {
+  const readStyle: DragStyleReader = (element, pseudo) => {
+    const style = doc.defaultView?.getComputedStyle(element as unknown as Element, pseudo);
+    return {
+      region: style?.getPropertyValue('--app-region').trim() ?? '',
+      height: style?.height ?? '',
+    };
+  };
+  doc.addEventListener('mousedown', (event) => {
+    if (event.button !== 0 || event.defaultPrevented) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (!isWindowDragPoint(target, event.clientY, readStyle)) return;
+    const tauriWindow = (window as unknown as { __TAURI__?: { window?: TauriWindowApi } }).__TAURI__
+      ?.window;
+    void tauriWindow?.getCurrentWindow?.().startDragging?.();
+  });
 }
 
 interface DesktopWindowControlsBridge {

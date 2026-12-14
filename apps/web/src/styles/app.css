@@ -500,6 +500,7 @@ html:has([data-slot="demo-banner"]) .app-drawer {
     height: var(--titlebar-inset-top);
     pointer-events: auto;
     -webkit-app-region: drag;
+    --app-region: drag;
   }
 
   html:has([data-slot="demo-banner"]) .route-page-dialog {
@@ -1376,6 +1377,7 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 
   :root[data-shell="mac-desktop"]:not([data-fullscreen]) .page-shell [data-testid="page-topbar"] {
     -webkit-app-region: drag;
+    --app-region: drag;
   }
 
   :root[data-shell="mac-desktop"]:not([data-fullscreen])
@@ -1383,6 +1385,7 @@ html:has([data-slot="demo-banner"]) .app-drawer {
     [data-testid="page-topbar"]
     :is(button, a, input, select, textarea, [role="button"], [role="tab"]) {
     -webkit-app-region: no-drag;
+    --app-region: no-drag;
   }
 
   body:has(.side-panel[data-phone-tab]) .app-menu-trigger {
@@ -1962,10 +1965,12 @@ html:not(.light)
   height: var(--titlebar-inset-top);
   pointer-events: auto;
   -webkit-app-region: drag;
+  --app-region: drag;
 }
 
 :root[data-shell="mac-desktop"]:not([data-fullscreen]) .desktop-titlebar-head {
   -webkit-app-region: drag;
+  --app-region: drag;
 }
 
 :root[data-shell="mac-desktop"]:not([data-fullscreen]) .desktop-titlebar-no-drag,
@@ -1973,11 +1978,13 @@ html:not(.light)
   .desktop-titlebar-head
   :is(button, a, input, select, textarea, [role="button"], [role="tab"]) {
   -webkit-app-region: no-drag;
+  --app-region: no-drag;
 }
 
 :root[data-shell="mac-desktop"]:not([data-fullscreen]) .sidebar-team-row {
   padding-left: var(--titlebar-inset-left);
   -webkit-app-region: drag;
+  --app-region: drag;
 }
 
 :root[data-shell="mac-desktop"]:not([data-fullscreen]) .sidebar-team-name {
@@ -1986,11 +1993,13 @@ html:not(.light)
 
 :root[data-shell="mac-desktop"]:not([data-fullscreen]) .sidebar-team-row :is(button, a) {
   -webkit-app-region: no-drag;
+  --app-region: no-drag;
 }
 
 :root[data-shell="mac-desktop"]:not([data-fullscreen]) .first-run-drag {
   height: var(--titlebar-inset-top);
   -webkit-app-region: drag;
+  --app-region: drag;
 }
 
 :root[data-shell="mac-desktop"]:not([data-fullscreen]) .sidebar-peek-trigger {
@@ -2023,6 +2032,7 @@ html:not(.light)
   height: 8px;
   pointer-events: none;
   -webkit-app-region: drag;
+  --app-region: drag;
 }
 
 :root[data-fullscreen] .desktop-drag-strip {

@@ -110,3 +110,33 @@ describe('syncDesktopFullScreen', () => {
     stop();
   });
 });
+
+describe('isWindowDragPoint', () => {
+  type Node = import('../src/desktop-shell.js').DragProbeElement & { region?: string; beforeRegion?: string };
+  const node = (parent: Node | null, region = '', beforeRegion = ''): Node => ({
+    parentElement: parent,
+    region,
+    beforeRegion,
+    getBoundingClientRect: () => ({ top: 0 }),
+  });
+  const read = (el: Node, pseudo?: '::before') => ({
+    region: (pseudo ? el.beforeRegion : el.region) ?? '',
+    height: '40px',
+  });
+
+  test('blank topbar space drags, buttons inside it do not', async () => {
+    const { isWindowDragPoint } = await import('../src/desktop-shell.js');
+    const bar = node(null, 'drag');
+    const button = node(bar, 'no-drag');
+    const label = node(button);
+    expect(isWindowDragPoint(bar, 10, read)).toBe(true);
+    expect(isWindowDragPoint(label, 10, read)).toBe(false);
+  });
+
+  test('a titlebar overlay pseudo-element drags only inside its height', async () => {
+    const { isWindowDragPoint } = await import('../src/desktop-shell.js');
+    const overlay = node(null, '', 'drag');
+    expect(isWindowDragPoint(overlay, 10, read)).toBe(true);
+    expect(isWindowDragPoint(overlay, 60, read)).toBe(false);
+  });
+});
