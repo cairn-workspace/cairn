@@ -1,6 +1,6 @@
 import type { AccountSwitchRecord, OarSession } from '@cairn/shared';
 import { ArrowLeft } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTaskModelControl } from '../api/conversation-model.js';
 import { useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
@@ -23,8 +23,52 @@ import { WorkerConversation } from '../oar/worker-conversation.js';
 import { PHASE_UI } from '../phase.js';
 import { RunTraceLink } from '../runs/run-trace-link.js';
 import { DrawerHead } from './drawer-head.js';
-import { TaskShipBar, taskShipView } from './task-ship.js';
+import {
+  readChangesUiMode,
+  TaskChangesPanel,
+  TaskChangesToggle,
+} from './task-changes-panel.js';
+import { TaskShipBar, type TaskShipView, taskShipView } from './task-ship.js';
 import { useNarrow } from './use-narrow.js';
+
+interface ChangesBridgeState {
+  key: string;
+  view: TaskShipView | null;
+  running: boolean;
+}
+
+function buildChangesViewKey(view: TaskShipView | null, running: boolean): string {
+  const runFlag = running ? '1' : '0';
+  if (view === null) return `none:${runFlag}`;
+  switch (view.state) {
+    case 'ready':
+      return `ready:${view.receipt.files.join(',')}:${view.target ?? ''}:${view.custom ? '1' : '0'}:${runFlag}`;
+    case 'shipping':
+      return `shipping:${view.receipt?.files.join(',') ?? ''}:${view.target ?? ''}:${runFlag}`;
+    case 'shipped':
+      return `shipped:${view.target ?? ''}:${view.headSha ?? ''}:${runFlag}`;
+    case 'pull-request':
+      return `pr:${view.prUrl}:${view.reason ?? ''}:${runFlag}`;
+    case 'failed':
+      return `failed:${view.target ?? ''}:${view.reason ?? ''}:${runFlag}`;
+  }
+}
+
+function ChangesStateBridge({
+  view,
+  running,
+  onSync,
+}: {
+  view: TaskShipView | null;
+  running: boolean;
+  onSync: (next: ChangesBridgeState) => void;
+}) {
+  const key = buildChangesViewKey(view, running);
+  useEffect(() => {
+    onSync({ key, view, running });
+  }, [key, onSync, running, view]);
+  return null;
+}
 
 interface StreamDependencies extends OarWorkerStreamDependencies {
   /** Session/runtime flags passed to the right-panel controls. */
@@ -97,6 +141,23 @@ export function TaskStreamView({
   const project = useProjects(teamId, live, { includeArchived: true }).data?.find(
     (row) => row.id === todo.projectId,
   );
+  const changesUiMode = useMemo(() => readChangesUiMode(), []);
+  const [changesOpen, setChangesOpen] = useState(false);
+  const [changesState, setChangesState] = useState<ChangesBridgeState>({
+    key: 'none:0',
+    view: null,
+    running: false,
+  });
+  const syncChangesState = useCallback((next: ChangesBridgeState) => {
+    setChangesState((prev) => (prev.key === next.key ? prev : next));
+  }, []);
+  useEffect(() => {
+    setChangesOpen(false);
+    setChangesState({ key: 'none:0', view: null, running: false });
+  }, [todo.id]);
+  useEffect(() => {
+    if (changesState.view === null) setChangesOpen(false);
+  }, [changesState.view]);
   useKeyCommand('task.back', () => {
     if (openedHelper !== null) {
       setOpenedHelper(null);
@@ -167,6 +228,7 @@ export function TaskStreamView({
       </div>
     );
   }
+
   return (
     <div
       data-testid="task-stream-view"
@@ -213,6 +275,13 @@ export function TaskStreamView({
             <StatusChip tone="idle">{t(PHASE_UI[todo.phase].chip)}</StatusChip>
           </span>
         )}
+        {sessionId !== null && changesUiMode !== 'before' && changesState.view !== null && (
+          <TaskChangesToggle
+            view={changesState.view}
+            open={changesOpen}
+            onToggle={() => setChangesOpen((prev) => !prev)}
+          />
+        )}
         {sessionId !== null && (
           <span data-testid="task-stream-trace-link" className="flex-none">
             <RunTraceLink runId={traceId} />
@@ -223,43 +292,59 @@ export function TaskStreamView({
         <div
           data-testid="task-stream-panel"
           data-session-id={sessionId}
-          className="flex min-h-0 min-w-0 flex-1 flex-col"
+          className="relative flex min-h-0 min-w-0 flex-1 flex-row overflow-hidden"
         >
-          {/* 执行机 · 服务商 · 账号, in a line kept from the first frame so the conversation never shifts (C34). */}
-          <p
-            data-testid="task-account-line"
-            className="m-0 h-5 flex-none truncate px-4 text-caption leading-5 text-content-secondary"
-          >
-            {accountLine}
-          </p>
-          <WorkerConversation
-            key={sessionId}
-            sessionId={sessionId}
-            draftScope={`todo:${todo.id}`}
-            onStreamStatus={setStreamStatus}
-            account={account}
-            onAccountSwitch={setAccountSwitch}
-            model={model}
-            helpers={helpers}
-            onOpenHelper={setOpenedHelper}
-            onStopHelper={onStopHelper}
-            changes={({ records, running }) => {
-              const view = taskShipView({ ship: todo.ship, project, records });
-              return (
-                view !== null && (
-                  <TaskShipBar
-                    sessionId={sessionId}
-                    view={view}
-                    running={running}
-                    shipAt={todo.ship?.at ?? null}
-                  />
-                )
-              );
-            }}
-            {...(capabilities !== undefined ? { capabilities } : {})}
-            {...(createController !== undefined ? { createController } : {})}
-            {...(createClientMessageId !== undefined ? { createClientMessageId } : {})}
-          />
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            {/* 执行机 · 服务商 · 账号, in a line kept from the first frame so the conversation never shifts (C34). */}
+            <p
+              data-testid="task-account-line"
+              className="m-0 h-5 flex-none truncate px-4 text-caption leading-5 text-content-secondary"
+            >
+              {accountLine}
+            </p>
+            <WorkerConversation
+              key={sessionId}
+              sessionId={sessionId}
+              draftScope={`todo:${todo.id}`}
+              onStreamStatus={setStreamStatus}
+              account={account}
+              onAccountSwitch={setAccountSwitch}
+              model={model}
+              helpers={helpers}
+              onOpenHelper={setOpenedHelper}
+              onStopHelper={onStopHelper}
+              changes={({ records, running }) => {
+                const view = taskShipView({ ship: todo.ship, project, records });
+                if (changesUiMode === 'before') {
+                  return (
+                    view !== null && (
+                      <TaskShipBar
+                        sessionId={sessionId}
+                        view={view}
+                        running={running}
+                        shipAt={todo.ship?.at ?? null}
+                      />
+                    )
+                  );
+                }
+                return (
+                  <ChangesStateBridge view={view} running={running} onSync={syncChangesState} />
+                );
+              }}
+              {...(capabilities !== undefined ? { capabilities } : {})}
+              {...(createController !== undefined ? { createController } : {})}
+              {...(createClientMessageId !== undefined ? { createClientMessageId } : {})}
+            />
+          </div>
+          {changesUiMode !== 'before' && changesOpen && changesState.view !== null && (
+            <TaskChangesPanel
+              sessionId={sessionId}
+              view={changesState.view}
+              running={changesState.running}
+              showShipButton={changesUiMode !== 'optionB'}
+              onClose={() => setChangesOpen(false)}
+            />
+          )}
         </div>
       ) : (
         <EmptyState
