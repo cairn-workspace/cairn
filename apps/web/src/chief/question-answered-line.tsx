@@ -42,15 +42,15 @@ export function QuestionReceipt({
       >
         {lines.map(({ question, answer }, n) => (
           <div key={n} className={cn('flex min-w-0 flex-col items-end gap-1', MESSAGE_COL_MAX_CLS)}>
-            <p className="m-0 flex max-w-full min-w-0 items-baseline gap-1 text-ui text-content-secondary">
+            <div className="m-0 flex max-w-full min-w-0 items-baseline gap-1 text-ui text-content-secondary">
               <span className="flex-none">{answer === '' ? unanswered : t('回答')} ·</span>
-              <span
+              <div
                 data-testid="chief-question-receipt-question"
                 className="min-w-0 truncate [&_p]:m-0 [&_p]:inline"
               >
                 <ChatMarkdown text={question.question} />
-              </span>
-            </p>
+              </div>
+            </div>
             {answer !== '' && (
               <MessageBubble side="owner" data-testid="chief-question-receipt-answer">
                 {answer}

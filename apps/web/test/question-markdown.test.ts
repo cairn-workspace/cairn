@@ -72,4 +72,14 @@ describe('question markdown rendering (dogfood)', () => {
     expect(html).toContain('href="/app?pane=machines"');
     expect(html).toContain('machine panel');
   });
+
+  test('an answered receipt with answers does not nest block markdown inside <p>', () => {
+    const item: ChiefQuestionItem = {
+      ...questionItem('answered'),
+      answers: [{ header: 'Workspace access', choices: ['Yes, make it writable'] }],
+    };
+    const html = page(createElement(QuestionReceipt, { item }));
+    expect(html).toContain('data-variant="answer"');
+    expect(html).not.toMatch(/<p\b[^>]*>(?:(?!<\/p>).)*<(?:div|p)\b/s);
+  });
 });
