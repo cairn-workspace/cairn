@@ -355,7 +355,7 @@
     },
     {
       "id": "oar-runtime-query-result-validation",
-      "request": "In the cairn project: the OAR runtime MCP bridge accepts malformed query_result tool arguments without validating them and relies on unsafe type escapes. Validate query_result arguments strictly (throwing JSON-RPC ProtocolError InvalidParams / -32602 on invalid arguments rather than returning a normal tool result) and remove all 'as any' and 'as unknown as' type escapes across the OAR runtime src directory (leave existing test files untouched), then merge to the main branch.",
+      "request": "In the cairn project: the OAR runtime MCP bridge accepts malformed query_result tool arguments without validating them and relies on unsafe type escapes. Validate query_result arguments strictly (throwing JSON-RPC ProtocolError InvalidParams / -32602 on invalid arguments rather than returning a normal tool result) and remove all 'as any' and 'as unknown as' type escapes across the OAR runtime src directory (only in src/, without modifying other directories), then merge to the main branch.",
       "parentCommit": "56f8d8a5ddfaa019712852768265217e4ad46435",
       "fixCommit": "3ce41ad14d26e1329d50ebe0c484ac559a949741",
       "hiddenTests": [
