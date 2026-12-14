@@ -100,16 +100,6 @@ function dispatch(event: KeyboardEvent, capturing: boolean): void {
     if (binding.native !== true) event.preventDefault();
     return;
   }
-  if (!capturing && bootSearchArmed && !ime && !event.repeat) {
-    const searchToggle: KeyBinding = KEYMAP['search.toggle'];
-    if (
-      searchToggle.keys.some((spec) => chordMatches(spec, event, onApple)) &&
-      whenHolds('search.toggle', event)
-    ) {
-      pendingBootSearch = !pendingBootSearch;
-      event.preventDefault();
-    }
-  }
 }
 
 /** Runs a command as its key would, minus the key's context: the desktop menu bar and on-screen controls use it. */
@@ -120,20 +110,8 @@ export function runKeyCommand(id: KeyCommandId): boolean {
 }
 
 let installed = false;
-let bootSearchArmed = false;
-let pendingBootSearch = false;
 
-export function armBootSearchShortcut(): void {
-  bootSearchArmed = true;
-  install();
-}
-
-export function consumeBootSearchShortcut(): boolean {
-  bootSearchArmed = false;
-  const pending = pendingBootSearch;
-  pendingBootSearch = false;
-  return pending;
-}
+export { armBootSearchShortcut, consumeBootSearchShortcut } from './boot-search.js';
 
 function install(): void {
   if (installed || typeof window === 'undefined') return;

@@ -378,7 +378,11 @@
     },
     {
       "path": "scripts/biome-plugins/no-global-keydown.grit",
-      "includes": ["**/apps/web/src/**", "!**/apps/web/src/keymap/keymap.ts"]
+      "includes": [
+        "**/apps/web/src/**",
+        "!**/apps/web/src/keymap/keymap.ts",
+        "!**/apps/web/src/keymap/boot-search.ts"
+      ]
     }
   ],
   "javascript": {

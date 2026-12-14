@@ -1,5 +1,7 @@
 import { loadEnDict } from './i18n/dict.js';
 import { applyLocaleLang, readStoredLocale } from './i18n/locale.js';
+import { armBootSearchShortcut } from './keymap/boot-search.js';
+import { trackPointerFocus } from './pointer-focus.js';
 import { safeLocalStorage, safeSessionStorage } from './safe-storage.js';
 import { followSystemTheme, paintTheme, readStoredTheme } from './theme.js';
 import './styles/fonts.css';
@@ -10,6 +12,8 @@ const bootStorage = safeLocalStorage();
 paintTheme(readStoredTheme(bootStorage));
 followSystemTheme(bootStorage);
 applyLocaleLang(readStoredLocale(bootStorage));
+trackPointerFocus();
+armBootSearchShortcut();
 
 const container = document.getElementById('root');
 if (container == null) {
@@ -21,7 +25,6 @@ function scheduleDeferredBoot(): void {
   const prepareReload = () => {
     window.dispatchEvent(new Event('cairn:prepare-reload'));
   };
-  void import('./pointer-focus.js').then(({ trackPointerFocus }) => trackPointerFocus());
   void import('./stale-build-reload.js').then(
     ({ entryScriptOf, reloadOnNewDeploy, reloadOnStaleBuild }) => {
       reloadOnStaleBuild({
@@ -68,7 +71,6 @@ function scheduleDeferredBoot(): void {
 }
 
 function mount(): void {
-  void import('./keymap/keymap.js').then(({ armBootSearchShortcut }) => armBootSearchShortcut());
   void Promise.all([
     import('react'),
     import('react-dom/client'),
