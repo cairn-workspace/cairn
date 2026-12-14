@@ -27,6 +27,7 @@ import { pairedDeviceIdOf } from './lib/token-auth.js';
 import { jsonBody, zodJson } from './routes-helpers.js';
 import { requestIsSecure, setAuthCookie } from './services/browser-session.js';
 import { submitFeedbackReport } from './services/feedback.js';
+import { browseLanHosts } from './services/mdns.js';
 import {
   issuePairingGrant,
   listPairedDevices,
@@ -155,6 +156,13 @@ export function createRemoteRoutes(ctx: AppContext) {
           ? { installed: tailscaleServeJson !== null, connected: tailscaleServeJson !== null }
           : await probeTailscaleBinary();
       return c.json(resolveTailscaleAccess(routeInputs, binaryProbe));
+    })
+    .get('/api/remote/lan/hosts', async (c) => {
+      const r = reqRemote();
+      c.header('cache-control', 'no-store');
+      const browse = r.browseLanHosts ?? browseLanHosts;
+      const hosts = await browse({ selfInstanceId: r.environmentId });
+      return c.json({ hosts, selfInstanceId: r.environmentId });
     })
     .get('/api/remote/tailnet/peers', async (c) => {
       const r = reqRemote();

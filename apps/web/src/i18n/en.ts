@@ -3236,4 +3236,6 @@ export const EN: Record<string, string> = {
   '改动已完成交付。': 'Changes have been shipped.',
   '改动已推送到对应的 Pull Request。': 'Changes have been pushed to the Pull Request.',
   '当前没有可展示的文件列表。': 'No files to display.',
+  '局域网发现的 Cairn 主机': 'Cairn hosts on local network',
+  填入: 'Use',
 };

@@ -2,6 +2,7 @@ mod awake;
 mod host;
 mod host_switch;
 mod locale;
+mod mdns;
 mod menu;
 mod presence;
 mod sidecar;
@@ -173,6 +174,7 @@ pub fn run() {
             host::host_switch,
             host::host_set_resident,
             host::host_transition,
+            mdns::host_discover_lan,
             locale::set_app_locale,
             locale::set_app_theme,
             locale::get_app_preferences,

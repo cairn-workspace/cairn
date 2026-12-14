@@ -57,6 +57,7 @@ import {
   type MachineToolService,
   type MachineToolServiceOptions,
 } from './machine-tools/service.js';
+import { browseLanCairnHosts } from './mdns-discovery.js';
 import { createRuntimeEnvResolver, type FetchOarWorkerCredential } from './oar-runtime-env.js';
 import { yieldToServer } from './priority.js';
 import { ensurePrivateDir } from './private-fs.js';
@@ -1206,6 +1207,30 @@ export function buildProgram(): Command {
         process.stdout.write(
           'Restart the Runner. Installed tools, skills and credentials were not removed.\n',
         );
+    });
+
+  program
+    .command('discover')
+    .description('Discover Cairn hosts on the local network via mDNS (_cairn._tcp.local.)')
+    .option('--timeout <ms>', 'Discovery timeout in milliseconds', '1500')
+    .option('--json', 'Print discovered hosts as JSON')
+    .action(async (opts: { timeout?: string; json?: boolean }) => {
+      const timeoutMs = Number.parseInt(opts.timeout ?? '1500', 10);
+      const hosts = await browseLanCairnHosts({
+        timeoutMs: Number.isFinite(timeoutMs) ? timeoutMs : 1500,
+      });
+      if (opts.json) {
+        process.stdout.write(`${JSON.stringify({ hosts }, null, 2)}\n`);
+        return;
+      }
+      if (hosts.length === 0) {
+        process.stdout.write('No Cairn hosts found on the local network.\n');
+        return;
+      }
+      for (const host of hosts) {
+        const ver = host.version ? ` v${host.version}` : '';
+        process.stdout.write(`${host.hostName}  ${host.url}${ver}  (${host.instanceId})\n`);
+      }
     });
 
   return program;

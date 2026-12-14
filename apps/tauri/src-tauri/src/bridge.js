@@ -463,6 +463,7 @@
       // nothing is under way.
       transition: () => invoke('host_transition'),
       onTransition: (listener) => listen('cairn:host-transition', listener),
+      discoverLanHosts: (timeoutMs) => invoke('host_discover_lan', { timeoutMs }),
     },
     update: {
       state: () => invoke('get_update_state'),

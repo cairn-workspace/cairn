@@ -80,6 +80,7 @@ import {
   newMcpOAuthState,
   publicOAuthFetch,
 } from './services/mcp-servers.js';
+import { type MdnsAdvertiserHandle, startMdnsAdvertiser } from './services/mdns.js';
 import { migrateRowMemoryToFiles } from './services/memory-migrate-files.js';
 import { registerNotificationDelivery } from './services/notification-router.js';
 import { seedOwnerCheckpoints } from './services/owner.js';
@@ -96,7 +97,7 @@ import {
   registerServerAccountsForDb,
   ServerAccountsManager,
 } from './services/server-host-accounts.js';
-import { maybeRetriggerIdleHostUpdate } from './services/server-version.js';
+import { maybeRetriggerIdleHostUpdate, readServerVersionInfo } from './services/server-version.js';
 import { runShutdownSteps, SHUTDOWN_TURN_DRAIN_MS } from './services/shutdown-sequence.js';
 import {
   checkSkillUpdates,
@@ -540,6 +541,7 @@ await localApi.sync().catch((error: unknown) => {
   logger.warn({ err: error }, 'local scripts API could not start');
 });
 
+let mdnsAdvertiser: MdnsAdvertiserHandle | null = null;
 const server = serve(
   {
     fetch: app.fetch,
@@ -549,6 +551,16 @@ const server = serve(
   (info) => {
     if (ctx.remote !== undefined) ctx.remote.listenPort = info.port;
     writeLaunchdServerOwner(config.homeDir, info.port);
+    if (!isTestMode) {
+      const { version } = readServerVersionInfo({ deployRecordPath: deployRecordPathOf(config) });
+      mdnsAdvertiser = startMdnsAdvertiser({
+        port: info.port,
+        hostName: hostname(),
+        instanceId: environmentId,
+        version: version ?? '0.0.0',
+        logger,
+      });
+    }
     logger.info(
       { host: info.address, port: info.port, dataDir: config.dataDir, teamId: seeded.team.id },
       startupMessage({ host: info.address, port: info.port }),
@@ -621,6 +633,7 @@ async function shutdown(): Promise<void> {
   await runShutdownSteps(
     [
       { run: () => drained, deadlineMs: SHUTDOWN_STEP_MS },
+      { run: () => mdnsAdvertiser?.stop() ?? Promise.resolve(), deadlineMs: SHUTDOWN_STEP_MS },
       { run: () => localApi.stop(), deadlineMs: SHUTDOWN_STEP_MS },
       { run: () => coordinator.close(), deadlineMs: COORDINATOR_CLOSE_MS },
       {

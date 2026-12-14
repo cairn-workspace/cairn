@@ -234,6 +234,16 @@ export interface DesktopHostStatus {
   attachedToResident: boolean;
 }
 
+export interface DiscoveredLanHost {
+  instanceId: string;
+  hostName: string;
+  address: string;
+  port: number;
+  url: string;
+  version: string | null;
+  source: 'lan';
+}
+
 export interface DesktopHostBridge {
   status: () => Promise<DesktopHostStatus | null>;
   addRemote: (input: { name: string; url: string }) => Promise<DesktopHostStatus | null>;
@@ -246,6 +256,7 @@ export interface DesktopHostBridge {
     name: string;
   }) => Promise<string>;
   setResident: (enabled: boolean) => Promise<DesktopHostStatus | null>;
+  discoverLanHosts?: (timeoutMs?: number) => Promise<DiscoveredLanHost[]>;
 }
 
 // What the Mac shell reports while it opens or changes the host (apps/tauri/src-tauri/src/host_switch.rs): its steps

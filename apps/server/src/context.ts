@@ -18,6 +18,7 @@ import type { EnrollmentEntry } from './services/machine-enrollment.js';
 import type { MachineWakeHub } from './services/machine-wake-hub.js';
 import type { ManualShellGateway } from './services/manual-shell-gateway.js';
 import type { GithubAppRegistration, McpOAuthState } from './services/mcp-servers.js';
+import type { DiscoveredLanHost } from './services/mdns.js';
 import type { OarCoordinatorSupervisor } from './services/oar-coordinator-supervisor.js';
 import type { OarHandoffSummarize } from './services/oar-session-handoff.js';
 import type { OarStreamStore } from './services/oar-stream-store.js';
@@ -47,6 +48,10 @@ export interface RemoteAccessContext {
   runnerBootstrap?: RunnerBootstrap;
   networkInterfaces?: () => NodeJS.Dict<NetworkInterfaceInfo[]>;
   tailscaleServeStatus?: () => Promise<string | null>;
+  browseLanHosts?: (opts?: {
+    timeoutMs?: number;
+    selfInstanceId?: string | null;
+  }) => Promise<DiscoveredLanHost[]>;
 }
 
 export interface AppContext {

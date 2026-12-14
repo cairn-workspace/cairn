@@ -117,6 +117,7 @@ const INFERRED_ROUTES = [
   'POST /api/remote/local-proof',
   'GET /api/remote/tailscale',
   'POST /api/remote/tailscale',
+  'GET /api/remote/lan/hosts',
   'GET /api/remote/tailnet/peers',
   'POST /api/remote/tailnet/jobs',
   'POST /api/remote/tailnet/jobs/{id}/retry',

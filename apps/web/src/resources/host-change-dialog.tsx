@@ -20,6 +20,7 @@ import {
 import { useI18n } from '../i18n/provider.js';
 import { X } from '../icons/index.js';
 import { hostChangeCopy } from './desktop-host-confirm.js';
+import { deduplicateLanHosts, useLanDiscovery } from './lan-discovery.js';
 import {
   addRemoteHost,
   moveDataToHost,
@@ -153,6 +154,14 @@ export function HostChangeDialog({
   const step = moveStep !== null && moveStep.address === address.trim() ? moveStep : null;
   const { live, teamId } = useLiveData();
   const machinesQ = useMachines(teamId, live && open && onLocal);
+  const lanDiscovery = useLanDiscovery({
+    enabled: open && canAdd && progress === null,
+    bridge,
+    live,
+  });
+  const lanHosts = deduplicateLanHosts(lanDiscovery.hosts, {
+    existingOrigins: status.connections.map((conn) => conn.url),
+  });
   const runnerName = machinesQ.data?.find((machine) => machine.kind === 'local')?.name;
   const note =
     pairing === null ? copy.note : step?.outcome === 'has-data' ? copy.hasDataNote : copy.moveNote;
@@ -453,6 +462,39 @@ export function HostChangeDialog({
               )}
             </div>
           )
+        )}
+        {progress === null && canAdd && lanHosts.length > 0 && (
+          <div
+            data-testid="host-change-lan-hosts"
+            className="flex min-w-0 flex-col gap-1.5 rounded-(--radius-control) border border-border bg-card p-2.5"
+          >
+            <span className="text-ui font-medium text-content-secondary">
+              {t('局域网发现的 Cairn 主机')}
+            </span>
+            <div className="flex min-w-0 flex-col gap-1">
+              {lanHosts.map((host) => (
+                <button
+                  key={host.instanceId}
+                  type="button"
+                  data-testid={`lan-host-${host.instanceId}`}
+                  disabled={busy}
+                  onClick={() => {
+                    pick(NEW_ADDRESS);
+                    setAddress(host.url);
+                  }}
+                  className="flex min-w-0 items-center justify-between gap-2 rounded-(--radius-control) px-2.5 py-1.5 text-left text-ui transition-colors hover:bg-(--menu-hover) focus-visible:[outline:var(--focus-width)_solid_var(--focus-ring)]"
+                >
+                  <span className="flex min-w-0 flex-col">
+                    <span className="truncate font-medium text-foreground">{host.hostName}</span>
+                    <span className="truncate font-mono text-ui text-content-secondary">
+                      {host.url}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-ui text-content-secondary">{t('填入')}</span>
+                </button>
+              ))}
+            </div>
+          </div>
         )}
         {progress === null && (choice === NEW_ADDRESS || error !== null) && (
           <div className="flex flex-col gap-1">

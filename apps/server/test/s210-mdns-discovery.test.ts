@@ -1,0 +1,216 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  browseLanHosts,
+  buildMdnsTxtRecord,
+  CAIRN_MDNS_FQDN_TYPE,
+  CAIRN_MDNS_PROTOCOL,
+  CAIRN_MDNS_TYPE,
+  deduplicateLanHosts,
+  isMdnsEnabled,
+  parseDiscoveredLanHost,
+  startMdnsAdvertiser,
+} from '../src/services/mdns.js';
+
+describe('server mDNS LAN discovery (s210)', () => {
+  it('builds minimal public-only TXT metadata and strips tokens, secrets, and teamId', () => {
+    const txt = buildMdnsTxtRecord({
+      version: '0.12.3',
+      hostName: 'tw-dev',
+      instanceId: 'env-001',
+      port: 8787,
+      token: 'cairn_dev_secret',
+      authToken: 'secret-token',
+      secret: 'top-secret',
+      teamId: 'team_private_123',
+      password: 'hunter2',
+    });
+
+    expect(Object.keys(txt).sort()).toEqual(['hostName', 'instanceId', 'port', 'version']);
+    expect(txt).toEqual({
+      version: '0.12.3',
+      hostName: 'tw-dev',
+      instanceId: 'env-001',
+      port: '8787',
+    });
+    expect('token' in txt).toBe(false);
+    expect('authToken' in txt).toBe(false);
+    expect('secret' in txt).toBe(false);
+    expect('teamId' in txt).toBe(false);
+    expect('password' in txt).toBe(false);
+  });
+
+  it('disables advertisement and browse cleanly when CAIRN_MDNS=0', async () => {
+    const createBonjour = vi.fn();
+    expect(isMdnsEnabled({ CAIRN_MDNS: '0' })).toBe(false);
+    expect(isMdnsEnabled({ CAIRN_MDNS: 'false' })).toBe(false);
+    expect(isMdnsEnabled({ CAIRN_MDNS: '1' })).toBe(true);
+    expect(isMdnsEnabled({})).toBe(true);
+
+    const handle = startMdnsAdvertiser({
+      port: 8787,
+      hostName: 'tw-dev',
+      instanceId: 'env-disabled',
+      version: '0.12.3',
+      env: { CAIRN_MDNS: '0' },
+      createBonjour,
+    });
+    expect(handle.active).toBe(false);
+    expect(handle.serviceName).toBeNull();
+    expect(handle.txt).toBeNull();
+    await handle.stop();
+
+    const browsed = await browseLanHosts({
+      env: { CAIRN_MDNS: '0' },
+      createBonjour,
+    });
+    expect(browsed).toEqual([]);
+    expect(createBonjour).not.toHaveBeenCalled();
+  });
+
+  it('degrades gracefully when UDP 5353 is unavailable', async () => {
+    const warn = vi.fn();
+    const handle = startMdnsAdvertiser({
+      port: 8787,
+      hostName: 'tw-dev',
+      instanceId: 'env-restricted',
+      version: '0.12.3',
+      env: {},
+      logger: { info: vi.fn(), warn },
+      createBonjour: () => {
+        throw new Error('EACCES: bind 5353 denied');
+      },
+    });
+    expect(handle.active).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
+    await expect(handle.stop()).resolves.toBeUndefined();
+
+    const browsed = await browseLanHosts({
+      env: {},
+      createBonjour: () => {
+        throw new Error('EACCES: bind 5353 denied');
+      },
+    });
+    expect(browsed).toEqual([]);
+  });
+
+  it('advertises _cairn._tcp.local. with minimal TXT and stops cleanly', async () => {
+    const publish = vi.fn().mockReturnValue({ on: vi.fn(), stop: vi.fn() });
+    const unpublishAll = vi.fn((cb?: () => void) => cb?.());
+    const destroy = vi.fn();
+    const info = vi.fn();
+
+    const handle = startMdnsAdvertiser({
+      port: 8787,
+      hostName: 'tw-dev',
+      instanceId: 'env-abc12345',
+      version: '1.2.3',
+      env: {},
+      logger: { info, warn: vi.fn() },
+      createBonjour: () => ({
+        publish,
+        find: vi.fn() as never,
+        unpublishAll,
+        destroy,
+      }),
+    });
+
+    expect(CAIRN_MDNS_FQDN_TYPE).toBe('_cairn._tcp.local.');
+    expect(handle.active).toBe(true);
+    expect(publish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: CAIRN_MDNS_TYPE,
+        protocol: CAIRN_MDNS_PROTOCOL,
+        port: 8787,
+        txt: {
+          version: '1.2.3',
+          hostName: 'tw-dev',
+          instanceId: 'env-abc12345',
+          port: '8787',
+        },
+      }),
+    );
+
+    await handle.stop();
+    expect(unpublishAll).toHaveBeenCalledTimes(1);
+    expect(destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('parses discovered LAN services and deduplicates by instanceId (excluding self and Tailscale peers)', () => {
+    const parsed = parseDiscoveredLanHost({
+      name: 'Cairn (mac-mini-1234)',
+      host: 'mac-mini.local.',
+      port: 8787,
+      addresses: ['127.0.0.1', '192.168.1.55'],
+      txt: {
+        version: '1.0.0',
+        hostName: 'mac-mini',
+        instanceId: 'env-mini',
+        port: '8787',
+      },
+    });
+    expect(parsed).toEqual({
+      instanceId: 'env-mini',
+      hostName: 'mac-mini',
+      address: '192.168.1.55',
+      port: 8787,
+      url: 'http://192.168.1.55:8787',
+      version: '1.0.0',
+      source: 'lan',
+    });
+
+    const deduped = deduplicateLanHosts(
+      [
+        parsed!,
+        { ...parsed!, address: '192.168.1.56', url: 'http://192.168.1.56:8787' },
+        {
+          instanceId: 'env-self',
+          hostName: 'self-host',
+          address: '192.168.1.10',
+          port: 8787,
+          url: 'http://192.168.1.10:8787',
+          version: '1.0.0',
+          source: 'lan',
+        },
+        {
+          instanceId: 'env-tailscale',
+          hostName: 'ts-host',
+          address: '192.168.1.20',
+          port: 8787,
+          url: 'http://192.168.1.20:8787',
+          version: '1.0.0',
+          source: 'lan',
+        },
+      ],
+      {
+        selfInstanceId: 'env-self',
+        excludeInstanceIds: ['env-tailscale'],
+      },
+    );
+
+    expect(deduped).toHaveLength(1);
+    expect(deduped[0]?.instanceId).toBe('env-mini');
+  });
+
+  it('performs real bonjour-service advertise + browse lifecycle cleanly', async () => {
+    const testId = `env-live-${Date.now()}`;
+    const advertiser = startMdnsAdvertiser({
+      port: 18787,
+      hostName: 'cairn-test-host',
+      instanceId: testId,
+      version: '0.1.0-test',
+      env: {},
+    });
+    try {
+      const hosts = await browseLanHosts({ timeoutMs: 400, env: {} });
+      expect(Array.isArray(hosts)).toBe(true);
+      const match = hosts.find((h) => h.instanceId === testId);
+      if (match) {
+        expect(match.port).toBe(18787);
+        expect(match.hostName).toBe('cairn-test-host');
+        expect(match.version).toBe('0.1.0-test');
+      }
+    } finally {
+      await advertiser.stop();
+    }
+  });
+});

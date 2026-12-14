@@ -21,6 +21,7 @@ import { SCROLL_REGION_FOCUS_CLS, useScrollRegion } from '../hooks/use-scroll-re
 import { useI18n } from '../i18n/provider.js';
 import { copyTextWithFeedback } from '../lib/clipboard.js';
 import { hostAddresses } from '../lib/pairing-origin.js';
+import { deduplicateLanHosts, useLanDiscovery } from './lan-discovery.js';
 import { useTailnetRunnerWizardView } from './tailnet-runner-wizard.js';
 
 const CMD_CLS = 'flex items-center gap-2';
@@ -338,6 +339,14 @@ export function CreateMachineDialog({ open, onClose, teamId }: CreateMachineDial
       access !== undefined &&
       access.state !== 'not-installed',
   );
+  const lanDiscovery = useLanDiscovery({ enabled: open !== false && live, live });
+  const tailnetPeers = discovery.data?.peers ?? [];
+  const lanHosts = deduplicateLanHosts(lanDiscovery.hosts, {
+    existingInstanceIds: tailnetPeers
+      .map((peer) => (peer as { instanceId?: string; id: string }).instanceId ?? peer.id)
+      .filter(Boolean),
+    existingHostNames: tailnetPeers.map((peer) => peer.name),
+  });
   const enable = useEnableTailscaleAccess();
   const { serverUrl, usingFallbackOrigin } = resolveRunnerServerUrl(access, failed, hostAddress);
   const startCmd = serverUrl === null ? null : startCommand(serverUrl);
@@ -411,9 +420,89 @@ export function CreateMachineDialog({ open, onClose, teamId }: CreateMachineDial
       footer={showWizard ? wizard.footer : footer}
     >
       {showWizard ? (
-        wizard.body
+        <div className="flex min-w-0 flex-col gap-3">
+          {wizard.body}
+          {lanHosts.length > 0 && (
+            <div
+              data-testid="create-machine-lan-hosts"
+              className="flex min-w-0 flex-col gap-2 rounded-(--radius-control) border border-border bg-card p-3"
+            >
+              <span className={STEP_TITLE_CLS}>{t('局域网发现的 Cairn 主机')}</span>
+              <div className="flex min-w-0 flex-col gap-1.5">
+                {lanHosts.map((host) => (
+                  <div
+                    key={host.instanceId}
+                    data-testid={`create-machine-lan-host-${host.instanceId}`}
+                    className="flex min-w-0 items-center justify-between gap-2"
+                  >
+                    <div className="flex min-w-0 flex-col">
+                      <span className="truncate text-ui font-medium text-foreground">
+                        {host.hostName}
+                      </span>
+                      <span className="truncate font-mono text-ui text-content-secondary">
+                        {host.url}
+                      </span>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      className={cn('shrink-0', DIALOG_BUTTON)}
+                      onClick={() =>
+                        copyTextWithFeedback(
+                          host.url,
+                          () => toastSuccess(t('已复制')),
+                          (error) => toastError(t('复制失败，请重试。'), error),
+                        )
+                      }
+                    >
+                      {t('复制地址')}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       ) : (
         <div className="flex min-h-[min(424px,calc(100dvh-220px))] flex-col gap-4">
+          {lanHosts.length > 0 && (
+            <div
+              data-testid="create-machine-lan-hosts"
+              className="flex min-w-0 flex-col gap-2 rounded-(--radius-control) border border-border bg-card p-3"
+            >
+              <span className={STEP_TITLE_CLS}>{t('局域网发现的 Cairn 主机')}</span>
+              <div className="flex min-w-0 flex-col gap-1.5">
+                {lanHosts.map((host) => (
+                  <div
+                    key={host.instanceId}
+                    data-testid={`create-machine-lan-host-${host.instanceId}`}
+                    className="flex min-w-0 items-center justify-between gap-2"
+                  >
+                    <div className="flex min-w-0 flex-col">
+                      <span className="truncate text-ui font-medium text-foreground">
+                        {host.hostName}
+                      </span>
+                      <span className="truncate font-mono text-ui text-content-secondary">
+                        {host.url}
+                      </span>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      className={cn('shrink-0', DIALOG_BUTTON)}
+                      onClick={() =>
+                        copyTextWithFeedback(
+                          host.url,
+                          () => toastSuccess(t('已复制')),
+                          (error) => toastError(t('复制失败，请重试。'), error),
+                        )
+                      }
+                    >
+                      {t('复制地址')}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           {!usingFallbackOrigin && (
             <p className="m-0 text-ui text-content-secondary">
               {t('两台电脑通过 Tailscale 连接，这台电脑要保持开机联网。')}

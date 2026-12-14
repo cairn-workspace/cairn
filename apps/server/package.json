@@ -38,6 +38,7 @@
     "@botiverse/oar": "0.145.0",
     "@cfworker/json-schema": "4.1.8",
     "better-sqlite3": "13.0.3",
+    "bonjour-service": "^1.4.4",
     "croner": "^11.1.0",
     "jose": "6.2.12",
     "mdast-util-from-markdown": "2.1.0",
