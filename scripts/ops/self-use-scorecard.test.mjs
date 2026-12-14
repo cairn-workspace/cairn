@@ -183,7 +183,7 @@ test('every self-use package script names a live eval scenario', () => {
   }
 });
 
-test('code-task exam reports >= 20 admitted cases and per-case verdicts from daily.json (s179)', () => {
+test('code-task exam reports >= 50 admitted cases, dev/holdout splits, and per-case verdicts from daily.json (s216)', () => {
   const section = evalSection([
     {
       startedAt: '2026-12-13T15:00:00Z',
@@ -199,13 +199,19 @@ test('code-task exam reports >= 20 admitted cases and per-case verdicts from dai
       ],
     },
   ]);
-  assert.ok(section.codeTaskExam.totalCases >= 20);
+  assert.ok(section.codeTaskExam.totalCases >= 50);
+  assert.ok(section.codeTaskExam.splits.dev.total >= 35);
+  assert.ok(section.codeTaskExam.splits.holdout.total >= 15);
   const found = section.codeTaskExam.cases.find((c) => c.id === 'daemon-non-git-changes');
   assert.equal(found?.verdict, 'pass');
   const lines = formatEvalSection(section);
   assert.ok(
     lines.some(
-      (line) => line.includes('code-task exam:') && line.includes('daemon-non-git-changes=pass'),
+      (line) =>
+        line.includes('code-task exam:') &&
+        line.includes('[dev ') &&
+        line.includes('holdout ') &&
+        line.includes('daemon-non-git-changes=pass'),
     ),
   );
 });

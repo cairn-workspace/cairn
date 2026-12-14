@@ -78,6 +78,7 @@ const admissionSchema = z.object({
 
 const caseSchema = z.object({
   id: z.string(),
+  split: z.enum(['dev', 'holdout']).optional(),
   request: z.string(),
   parentCommit: z.string().regex(/^[0-9a-f]{40}$/),
   fixCommit: z.string().regex(/^[0-9a-f]{40}$/),

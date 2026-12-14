@@ -15,7 +15,8 @@
         "admittedAt": "2026-12-12T17:20:00Z",
         "parentFails": true,
         "fixPasses": true
-      }
+      },
+      "split": "dev"
     },
     {
       "id": "daemon-non-git-changes",
@@ -31,7 +32,8 @@
         "admittedAt": "2026-12-04T14:05:00Z",
         "parentFails": true,
         "fixPasses": true
-      }
+      },
+      "split": "dev"
     },
     {
       "id": "oar-adapter-monotonic-seq",
@@ -47,7 +49,8 @@
         "admittedAt": "2026-12-12T17:20:00Z",
         "parentFails": true,
         "fixPasses": true
-      }
+      },
+      "split": "dev"
     },
     {
       "id": "ops-ship-cairn-task-sync-clone",
@@ -63,7 +66,8 @@
         "admittedAt": "2026-12-13T14:55:00Z",
         "parentFails": true,
         "fixPasses": true
-      }
+      },
+      "split": "dev"
     },
     {
       "id": "ops-ship-cairn-task-local-base",
@@ -79,7 +83,8 @@
         "admittedAt": "2026-12-13T14:55:00Z",
         "parentFails": true,
         "fixPasses": true
-      }
+      },
+      "split": "dev"
     },
     {
       "id": "ops-dev-owned-lifecycle",
@@ -95,7 +100,8 @@
         "admittedAt": "2026-12-13T14:55:00Z",
         "parentFails": true,
         "fixPasses": true
-      }
+      },
+      "split": "dev"
     },
     {
       "id": "ops-hot-update-changed-files",
@@ -111,7 +117,8 @@
         "admittedAt": "2026-12-13T14:55:00Z",
         "parentFails": true,
         "fixPasses": true
-      }
+      },
+      "split": "dev"
     },
     {
       "id": "ops-hot-update-macbook-target",
@@ -127,7 +134,8 @@
         "admittedAt": "2026-12-13T14:55:00Z",
         "parentFails": true,
         "fixPasses": true
-      }
+      },
+      "split": "dev"
     },
     {
       "id": "web-media-lightbox-extensions",
@@ -143,7 +151,8 @@
         "admittedAt": "2026-12-13T14:55:00Z",
         "parentFails": true,
         "fixPasses": true
-      }
+      },
+      "split": "dev"
     },
     {
       "id": "daemon-reclaim-finished-oar-folders",
@@ -159,7 +168,8 @@
         "admittedAt": "2026-12-13T14:55:00Z",
         "parentFails": true,
         "fixPasses": true
-      }
+      },
+      "split": "dev"
     },
     {
       "id": "remote-tailscale-structured-status",
@@ -175,7 +185,8 @@
         "admittedAt": "2026-12-13T14:55:00Z",
         "parentFails": true,
         "fixPasses": true
-      }
+      },
+      "split": "dev"
     },
     {
       "id": "im-burst-no-swallow",
@@ -191,7 +202,8 @@
         "admittedAt": "2026-12-13T14:55:00Z",
         "parentFails": true,
         "fixPasses": true
-      }
+      },
+      "split": "dev"
     },
     {
       "id": "coordinator-dispatch-status-jargon",
@@ -207,7 +219,8 @@
         "admittedAt": "2026-12-13T14:55:00Z",
         "parentFails": true,
         "fixPasses": true
-      }
+      },
+      "split": "dev"
     },
     {
       "id": "server-quota-wait-truth",
@@ -223,7 +236,8 @@
         "admittedAt": "2026-12-13T14:55:00Z",
         "parentFails": true,
         "fixPasses": true
-      }
+      },
+      "split": "dev"
     },
     {
       "id": "server-memory-row-migration-conflicts",
@@ -239,7 +253,8 @@
         "admittedAt": "2026-12-13T14:55:00Z",
         "parentFails": true,
         "fixPasses": true
-      }
+      },
+      "split": "dev"
     },
     {
       "id": "server-coordinator-memory-tail",
@@ -255,7 +270,8 @@
         "admittedAt": "2026-12-13T14:55:00Z",
         "parentFails": true,
         "fixPasses": true
-      }
+      },
+      "split": "dev"
     },
     {
       "id": "oar-runtime-client-uuid",
@@ -271,7 +287,8 @@
         "admittedAt": "2026-12-13T15:37:38Z",
         "parentFails": true,
         "fixPasses": true
-      }
+      },
+      "split": "dev"
     },
     {
       "id": "desktop-x11-lock-pid",
@@ -287,7 +304,8 @@
         "admittedAt": "2026-12-13T15:37:38Z",
         "parentFails": true,
         "fixPasses": true
-      }
+      },
+      "split": "dev"
     },
     {
       "id": "providers-installed-accounts-s164e",
@@ -303,7 +321,8 @@
         "admittedAt": "2026-12-13T15:37:38Z",
         "parentFails": true,
         "fixPasses": true
-      }
+      },
+      "split": "dev"
     },
     {
       "id": "server-ship-epoch-atomic",
@@ -319,7 +338,8 @@
         "admittedAt": "2026-12-13T15:37:38Z",
         "parentFails": true,
         "fixPasses": true
-      }
+      },
+      "split": "dev"
     },
     {
       "id": "server-ship-dedicated-epoch",
@@ -335,7 +355,8 @@
         "admittedAt": "2026-12-13T15:37:38Z",
         "parentFails": true,
         "fixPasses": true
-      }
+      },
+      "split": "dev"
     },
     {
       "id": "server-ship-queued-behind-followups",
@@ -351,7 +372,8 @@
         "admittedAt": "2026-12-13T15:37:38Z",
         "parentFails": true,
         "fixPasses": true
-      }
+      },
+      "split": "dev"
     },
     {
       "id": "oar-runtime-query-result-validation",
@@ -365,6 +387,466 @@
       "productionLines": 64,
       "admission": {
         "admittedAt": "2026-12-13T15:37:38Z",
+        "parentFails": true,
+        "fixPasses": true
+      },
+      "split": "dev"
+    },
+    {
+      "id": "ops-onboarding-soak-spa-navigation",
+      "split": "dev",
+      "request": "In the cairn project: during the clean-profile onboarding soak recording, the walkthrough calls full page navigation and page reloads repeatedly between steps, causing white/black flashes in the recorded video. Keep only the initial page open and switch between settings, runners, projects, and Coordinator using in-app SPA clicks instead, then merge it to the main branch.",
+      "parentCommit": "70139d698f31aa77cc652ed8740711dd788d4ad7",
+      "fixCommit": "651d9d952b9e61ef248da0134a4abf9499561ff9",
+      "hiddenTests": [
+        "apps/server/test/s212-onboarding-soak.test.ts"
+      ],
+      "command": "pnpm exec vitest run --maxWorkers=1 apps/server/test/s212-onboarding-soak.test.ts",
+      "productionLines": 57,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "ops-prod-down-alert-tailscale-peer",
+      "split": "dev",
+      "request": "In the cairn project: the production outage alert probes only the Tailscale endpoint and mislabels a Tailscale peer link outage as a full production server outage even when the local production server is healthy. Distinguish Tailscale peer link outages from genuine production server outages in the alert probe and merge it to the main branch.",
+      "parentCommit": "d18a8b305804d0a9eaefc3f2678ba569b22256dc",
+      "fixCommit": "d6b088e2ed35fd2777dd7078fd992508362fd181",
+      "hiddenTests": [
+        "scripts/ops/prod-down-alert.test.mjs"
+      ],
+      "command": "node --test scripts/ops/prod-down-alert.test.mjs",
+      "productionLines": 108,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "ops-seed-prod-scale-coordinator-runner",
+      "split": "dev",
+      "request": "In the cairn project: the production-scale state seeder leaves the seeded workspace without an active model provider, Coordinator routing rule, or online runner machine, so seeded UI checks land on disconnected onboarding screens. Ensure the seeder creates a provider, Coordinator routing rule, and online machine, then merge it to the main branch.",
+      "parentCommit": "b4cdb1adad4c1bedd13b4db82e6effe042318e92",
+      "fixCommit": "4af113616a7781216b16df301cf4e1dc7d98d529",
+      "hiddenTests": [
+        "scripts/ops/seed-prod-scale-state.test.mjs"
+      ],
+      "command": "node --test scripts/ops/seed-prod-scale-state.test.mjs",
+      "productionLines": 63,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "ops-ship-cairn-task-delegate-multispec-e2e",
+      "split": "dev",
+      "request": "In the cairn project: the task-shipping helper fails on non-CI developer hosts when multiple end-to-end specs are affected because local multi-spec Playwright runs are blocked by the local E2E guard. Delegate multi-spec E2E verification on non-CI hosts to preflight CI instead of failing locally, and merge it to the main branch.",
+      "parentCommit": "23587870d7c089d90070618a35534b6833299be1",
+      "fixCommit": "794766d8bc372b5c3c21f21b7b26ae9ed550e5ee",
+      "hiddenTests": [
+        "scripts/ops/ship-cairn-task.test.mjs"
+      ],
+      "command": "node --test scripts/ops/ship-cairn-task.test.mjs",
+      "productionLines": 125,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "ops-ship-cairn-task-strip-ansi-tail",
+      "split": "dev",
+      "request": "In the cairn project: when preflight or E2E verification fails during task shipping, raw ANSI escape codes and head-truncated output obscure the failing tail and GitHub Actions CI run URL. Strip ANSI sequences and preserve the error tail and CI URL in the failure summary, then merge it to the main branch.",
+      "parentCommit": "6bca419d17c980f38864a07d0d94ae71754b04c7",
+      "fixCommit": "a5ba46778227cb8dffd05581507e96db0a23014b",
+      "hiddenTests": [
+        "scripts/ops/ship-cairn-task.test.mjs"
+      ],
+      "command": "node --test scripts/ops/ship-cairn-task.test.mjs",
+      "productionLines": 70,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "server-pi-models-inherit-catalog-compat",
+      "split": "dev",
+      "request": "In the cairn project: when generating the Pi runtime model configuration, custom or provider-catalog models drop provider-catalog metadata and compatibility flags, causing upstream API 400 errors during compaction or thinking turns. Inherit provider-catalog metadata and compatibility settings cleanly, and merge it to the main branch.",
+      "parentCommit": "89e35b7af2acec8211a3003fc0dafa3667a49dc9",
+      "fixCommit": "532dc8baa09c195b9779ac484d96bb19fc995548",
+      "hiddenTests": [
+        "apps/server/test/oar-pi-agent-dir.test.ts"
+      ],
+      "command": "pnpm exec vitest run --maxWorkers=1 apps/server/test/oar-pi-agent-dir.test.ts",
+      "productionLines": 44,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "ops-desktop-preview-decide-maxbuffer-gate",
+      "split": "dev",
+      "request": "In the cairn project: the desktop preview release decision helper hits ENOBUFS on large GitHub Actions workflow responses and omits the target commit SHA and repository when checking the release gate. Raise the subprocess buffer limit to 32 MiB and pass both commit SHA and repository into release-gate evaluation, then merge it to the main branch.",
+      "parentCommit": "73b303bfaef2dd7c7c219cb32963d94aa7841483",
+      "fixCommit": "6a7ff9d178131348441945e35da258f44e3b0ab2",
+      "hiddenTests": [
+        "scripts/ops/desktop-preview-decide.test.mjs"
+      ],
+      "command": "node --test scripts/ops/desktop-preview-decide.test.mjs",
+      "productionLines": 43,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "server-ship-identity-across-epoch-restarts",
+      "split": "dev",
+      "request": "In the cairn project: when a task shipping flow restarts across a new worker run epoch, the ship identity metadata is lost so the restarted run cannot correlate with the original ship request. Preserve the ship identity across epoch restarts and merge it to the main branch.",
+      "parentCommit": "6a04e5005c6db7923cd5225d34599bbdfcd88bdc",
+      "fixCommit": "40a8325a6827205b233624a0486560e17e273abf",
+      "hiddenTests": [
+        "apps/server/test/s133-task-ship.test.ts"
+      ],
+      "command": "pnpm exec vitest run --maxWorkers=1 apps/server/test/s133-task-ship.test.ts",
+      "productionLines": 106,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "server-ship-identity-across-runner-redispatch",
+      "split": "dev",
+      "request": "In the cairn project: when a task ship run is redispatched to a runner, the ship identity metadata is not preserved on the redispatched run. Ensure ship identity survives runner redispatch and merge it to the main branch.",
+      "parentCommit": "e5f98c13e1f5182879127de3dcd0f44208c29138",
+      "fixCommit": "a3a90dcaa21cabd0311973c3ceb02c3a40448118",
+      "hiddenTests": [
+        "apps/server/test/s133-task-ship.test.ts"
+      ],
+      "command": "pnpm exec vitest run --maxWorkers=1 apps/server/test/s133-task-ship.test.ts",
+      "productionLines": 104,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "server-mcp-paged-probe-reap-process-tree",
+      "split": "dev",
+      "request": "In the cairn project: probing an MCP server tool list fails to paginate cleanly and leaves orphaned stdio child processes behind when a probe times out. Use a single paged tools/list probe and reap the entire stdio process tree on timeout, then merge it to the main branch.",
+      "parentCommit": "bf04dc49156487e6f23937355326139fdf109255",
+      "fixCommit": "04064a88b2aef2570a2ead4d774cdb89cb6b64ad",
+      "hiddenTests": [
+        "apps/server/test/mcp-paste-parser.test.ts"
+      ],
+      "command": "pnpm exec vitest run --maxWorkers=1 apps/server/test/mcp-paste-parser.test.ts",
+      "productionLines": 89,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "server-coordinator-notices-followup-and-stop",
+      "split": "dev",
+      "request": "In the cairn project: the Coordinator does not receive completion notices when a worker finishes a follow-up turn or when the owner stops a task from the UI. Emit Coordinator notices on both follow-up turn completion and UI owner stops, then merge it to the main branch.",
+      "parentCommit": "92cab67e799ec9dba8e2f7d31cefd6295437407d",
+      "fixCommit": "840393a7051c898e12ef80f6bd6ef58ca0a74328",
+      "hiddenTests": [
+        "apps/server/test/oar-worker-todo-sync.test.ts"
+      ],
+      "command": "pnpm exec vitest run --maxWorkers=1 apps/server/test/oar-worker-todo-sync.test.ts",
+      "productionLines": 86,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "server-coordinator-pi-keys-route-scope",
+      "split": "dev",
+      "request": "In the cairn project: metered API keys configured for session or review routes leak into Coordinator, suggested-replies, and idle-memory turns. Scope the Coordinator Pi keys strictly to the provider that the turn routes to, falling back only to Coordinator routing rules, and merge it to the main branch.",
+      "parentCommit": "d92c9bc32abd4f095be826f396244be2a75d90a9",
+      "fixCommit": "c43acfe22771825eede055dc7a95db330e7d0f8c",
+      "hiddenTests": [
+        "apps/server/test/oar-metered-key-confirmation.test.ts"
+      ],
+      "command": "pnpm exec vitest run --maxWorkers=1 apps/server/test/oar-metered-key-confirmation.test.ts",
+      "productionLines": 33,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "holdout-worker-deliverables-isolate-epoch",
+      "split": "holdout",
+      "request": "In the cairn project: worker deliverables and assistant summary text leak across different run epochs, and resuming a task fails to re-register the Coordinator watch. Isolate worker deliverables and assistant text per run epoch and always re-add the watch on resume, then merge it to the main branch.",
+      "parentCommit": "6d5bb6f78eb21ebf5b6b787982a5d7b3621fe892",
+      "fixCommit": "2869e61f34e50d51944e2dc0671d0726c4a799d7",
+      "hiddenTests": [
+        "apps/server/test/oar-worker-todo-sync.test.ts"
+      ],
+      "command": "pnpm exec vitest run --maxWorkers=1 apps/server/test/oar-worker-todo-sync.test.ts",
+      "productionLines": 86,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "holdout-provider-quota-normalize-once",
+      "split": "holdout",
+      "request": "In the cairn project: quota error evidence is normalized inconsistently and worker failure scanning crosses root-turn boundaries. Normalize quota evidence in one place and scan worker failures scoped per root turn, then merge it to the main branch.",
+      "parentCommit": "08bfa29ec38d86e577435f6b7b8b9eec0ddd07a7",
+      "fixCommit": "1fc4d11aba781b6231e423af6b457daea1b9e429",
+      "hiddenTests": [
+        "apps/server/test/provider-state-machine.test.ts"
+      ],
+      "command": "pnpm exec vitest run --maxWorkers=1 apps/server/test/provider-state-machine.test.ts",
+      "productionLines": 109,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "holdout-provider-credential-latch-decisive",
+      "split": "holdout",
+      "request": "In the cairn project: worker credential failures are not latched at the decisive stream record, allowing subsequent records to mask or overwrite the credential failure state. Latch worker credential failures at the decisive stream record and merge it to the main branch.",
+      "parentCommit": "d4d0628483b3a008ce4591c1a7525626c438eae7",
+      "fixCommit": "08bfa29ec38d86e577435f6b7b8b9eec0ddd07a7",
+      "hiddenTests": [
+        "apps/server/test/provider-state-machine.test.ts"
+      ],
+      "command": "pnpm exec vitest run --maxWorkers=1 apps/server/test/provider-state-machine.test.ts",
+      "productionLines": 145,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "holdout-passage-runner-sha-input-paths",
+      "split": "holdout",
+      "request": "In the cairn project: the runner SHA match health check flags an online runner as stale even when commits since its build only touched unrelated paths outside runner inputs. Fail runner-sha-match only when runner-input paths changed since the runner build, then merge it to the main branch.",
+      "parentCommit": "1da5bbfd6258d12402e14cf4517d6fc5d7a400f5",
+      "fixCommit": "ab2fd237e9b18f7043717ca031a21b983dc511a6",
+      "hiddenTests": [
+        "scripts/ops/agent-passage.test.mjs"
+      ],
+      "command": "node --test scripts/ops/agent-passage.test.mjs",
+      "productionLines": 43,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "holdout-passage-health-online-runner-rev",
+      "split": "holdout",
+      "request": "In the cairn project: the production health check does not check each online runner reported release revision against the deployed SHA. Update health runner-sha-match to verify each online runner reported release against the deployed SHA, then merge it to the main branch.",
+      "parentCommit": "cac4860180343c6fb8a8ee64910412a78cb05593",
+      "fixCommit": "d9b80dc45c63fd80c7c2baf773c700c3fe1d0a23",
+      "hiddenTests": [
+        "scripts/ops/agent-passage.test.mjs"
+      ],
+      "command": "node --test scripts/ops/agent-passage.test.mjs",
+      "productionLines": 148,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "holdout-passage-runner-staleness-rename-safe",
+      "split": "holdout",
+      "request": "In the cairn project: runner staleness diffing misses renamed files and diverges between production and local clients. Use canonical runner paths with rename-safe git diffing wired through both production and local health clients, then merge it to the main branch.",
+      "parentCommit": "ab2fd237e9b18f7043717ca031a21b983dc511a6",
+      "fixCommit": "a642ea2a79ed7ad523ca0be91f580319ab2e28ae",
+      "hiddenTests": [
+        "scripts/ops/agent-passage.test.mjs"
+      ],
+      "command": "node --test scripts/ops/agent-passage.test.mjs",
+      "productionLines": 59,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "holdout-passage-health-stale-enrolled-runner",
+      "split": "holdout",
+      "request": "In the cairn project: the health check passes non-git runner directories that only carry a package version and ignores stale enrolled runners below the protocol floor or older than the published release. Fail stale enrolled runners and unverifiable version-only runners in health checks, then merge it to the main branch.",
+      "parentCommit": "4e2025667516a9ec97361dbc751738f0bf6d99a7",
+      "fixCommit": "3f3e0af2085f2f8005d247f21f2bc7b0b2e46355",
+      "hiddenTests": [
+        "scripts/ops/agent-passage.test.mjs"
+      ],
+      "command": "node --test scripts/ops/agent-passage.test.mjs",
+      "productionLines": 126,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "holdout-passage-runner-semver-fail-closed",
+      "split": "holdout",
+      "request": "In the cairn project: runner release checks do not order full semantic versions properly and silently pass when the latest runner release metadata cannot be read. Order runner releases as full semver and fail closed when runner-latest is unreadable, then merge it to the main branch.",
+      "parentCommit": "3f3e0af2085f2f8005d247f21f2bc7b0b2e46355",
+      "fixCommit": "1593e00943c990da2c4f5275c199b20d7b627d61",
+      "hiddenTests": [
+        "scripts/ops/agent-passage.test.mjs"
+      ],
+      "command": "node --test scripts/ops/agent-passage.test.mjs",
+      "productionLines": 51,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "holdout-hot-update-utc-commit-semver",
+      "split": "holdout",
+      "request": "In the cairn project: hot-updated runner builds can sort older than previous builds because the build stamp does not use UTC commit timestamps. Stamp hot updates with UTC commit time so newer builds always sort newer in semver, then merge it to the main branch.",
+      "parentCommit": "732fc5901c0b57828bbd7a6c9ad77acead3549de",
+      "fixCommit": "671694d006cf3a110d264fafa4bf37fb4658fd0c",
+      "hiddenTests": [
+        "scripts/ops/hot-update-runner.test.mjs"
+      ],
+      "command": "node --test scripts/ops/hot-update-runner.test.mjs",
+      "productionLines": 47,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "holdout-scorecard-read-oar-worker-sessions",
+      "split": "holdout",
+      "request": "In the cairn project: the daily self-use scorecard fails because it fetches the retired per-build steps HTTP route which now returns 404. Read OAR worker sessions for task runs instead of the retired steps route, then merge it to the main branch.",
+      "parentCommit": "3a2a173155d7104a67934647f34d4a3657f91e71",
+      "fixCommit": "4aa07e33124161838b2932725c575d7bca201e83",
+      "hiddenTests": [
+        "scripts/ops/self-use-scorecard.test.mjs"
+      ],
+      "command": "node --test scripts/ops/self-use-scorecard.test.mjs",
+      "productionLines": 78,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "holdout-smoke-post-install-oar-abrupt-kill",
+      "split": "holdout",
+      "request": "In the cairn project: the post-install smoke check leaks state during abrupt kill launch tests and still checks legacy pre-OAR behavior. Isolate abrupt kill launches and update post-install smoke checks for OAR vNext, then merge it to the main branch.",
+      "parentCommit": "5b3fd81e60b6705d9294ae98af92f22569029a01",
+      "fixCommit": "1c5b46c22b64de39e938f55ec34555aa44f7f910",
+      "hiddenTests": [
+        "scripts/smoke/post-install.test.mjs"
+      ],
+      "command": "node --test scripts/smoke/post-install.test.mjs",
+      "productionLines": 155,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "holdout-hot-update-readiness-protocol-window",
+      "split": "holdout",
+      "request": "In the cairn project: runner hot-update readiness succeeds before verifying the release stamp and supported protocol window. Require both a valid release stamp and protocol window compliance for hot-update readiness, then merge it to the main branch.",
+      "parentCommit": "33315f3f60060ea6db6d2d404419f4d72edc0b22",
+      "fixCommit": "55e8670d9c189164c3cfc950cc4609875038b84d",
+      "hiddenTests": [
+        "scripts/ops/hot-update-runner.test.mjs"
+      ],
+      "command": "node --test scripts/ops/hot-update-runner.test.mjs",
+      "productionLines": 113,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "holdout-hot-update-macmini-lock-handoff",
+      "split": "holdout",
+      "request": "In the cairn project: macOS runner hot updates can exit early while the previous process still holds the runner lock, leaving launchd stopped, and rollbacks ignore the protocol window. Wait for runner lock handoff on macOS hot updates and enforce protocol window checks on rollback, then merge it to the main branch.",
+      "parentCommit": "ad89f7e48f3886f46ad21524c5b3256f75b3e2a0",
+      "fixCommit": "cd196976bfcd585c229049c561f362c3d0c20a37",
+      "hiddenTests": [
+        "scripts/ops/hot-update-runner.test.mjs"
+      ],
+      "command": "node --test scripts/ops/hot-update-runner.test.mjs",
+      "productionLines": 199,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "holdout-ui-debt-ceiling-from-base-tree",
+      "split": "holdout",
+      "request": "In the cairn project: the UI debt gate compares the current branch against a stale frozen ledger number rather than measuring the ceiling directly from the base tree, falsely rejecting valid branches when the merged tree differs from the ledger. Compute the ceiling from the base tree and merge it to the main branch.",
+      "parentCommit": "6d3b4d03d2abe4068017aeb8e46003b5bcd956ea",
+      "fixCommit": "b691a21ed48c823d83fec0c930b8f849b6ab3d51",
+      "hiddenTests": [
+        "scripts/ui-debt-gate.test.mjs"
+      ],
+      "command": "node --test scripts/ui-debt-gate.test.mjs",
+      "productionLines": 148,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
+        "parentFails": true,
+        "fixPasses": true
+      }
+    },
+    {
+      "id": "holdout-preflight-renumber-overtaken-migration",
+      "split": "holdout",
+      "request": "In the cairn project: when origin/main advances with a new database migration number, preflight fails with a migration-number collision instead of automatically renumbering the branch migration on top of main. Automatically renumber an overtaken migration during preflight rebase and merge it to the main branch.",
+      "parentCommit": "00569a3d5b3c09e7498ae9dd83ffeaac44b8519c",
+      "fixCommit": "e34fc2829442afac2d7c18a26fde03d7faf4bba9",
+      "hiddenTests": [
+        "scripts/ops/migration-repair.test.mjs"
+      ],
+      "command": "node --test scripts/ops/migration-repair.test.mjs",
+      "productionLines": 168,
+      "admission": {
+        "admittedAt": "2026-12-14T18:10:00Z",
         "parentFails": true,
         "fixPasses": true
       }

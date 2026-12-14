@@ -190,10 +190,15 @@ describe('each way the task can go wrong is red with its own code', () => {
 describe('the case pool', () => {
   const cases = loadCases();
 
-  it('holds at least 20 unique admitted cases of at least 30 production lines with symptom-only requests', () => {
-    expect(cases.length).toBeGreaterThanOrEqual(20);
+  it('holds at least 50 unique admitted cases partitioned into >=35 dev and >=15 holdout with symptom-only requests', () => {
+    expect(cases.length).toBeGreaterThanOrEqual(50);
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
     expect(new Set(cases.map((c) => c.fixCommit)).size).toBe(cases.length);
+    const devCases = cases.filter((c) => c.split === 'dev');
+    const holdoutCases = cases.filter((c) => c.split === 'holdout');
+    expect(devCases.length).toBeGreaterThanOrEqual(35);
+    expect(holdoutCases.length).toBeGreaterThanOrEqual(15);
+    expect(devCases.length + holdoutCases.length).toBe(cases.length);
     for (const c of cases) {
       expect(c.productionLines, c.id).toBeGreaterThanOrEqual(30);
       expect(c.admission, `${c.id} must be admitted: parent red, fix green`).not.toBeNull();

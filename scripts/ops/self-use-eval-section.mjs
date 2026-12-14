@@ -58,6 +58,7 @@ function readCodeTaskExamCases(casesPath = DEFAULT_CASES_PATH) {
       .filter((c) => typeof c?.id === 'string' && c.id.length > 0)
       .map((c) => ({
         id: c.id,
+        split: c.split === 'holdout' ? 'holdout' : c.split === 'dev' ? 'dev' : null,
         productionLines: typeof c.productionLines === 'number' ? c.productionLines : 0,
       }));
   } catch {
@@ -102,17 +103,33 @@ export function evalSection(runs, perScenario = PER_SCENARIO, options = {}) {
       }
     }
   }
+  const examCasesWithVerdicts = examCases.map((c) => {
+    const latest = latestByCase.get(c.id);
+    return {
+      id: c.id,
+      split: c.split,
+      productionLines: c.productionLines,
+      verdict: latest?.verdict ?? null,
+      at: latest?.at ?? null,
+    };
+  });
+  const summarizeSplit = (name) => {
+    const group = examCasesWithVerdicts.filter((c) => c.split === name);
+    const tested = group.filter((c) => c.verdict !== null);
+    return {
+      total: group.length,
+      tested: tested.length,
+      pass: tested.filter((c) => c.verdict === 'pass').length,
+      fail: tested.filter((c) => c.verdict === 'fail').length,
+    };
+  };
   const codeTaskExam = {
     totalCases: examCases.length,
-    cases: examCases.map((c) => {
-      const latest = latestByCase.get(c.id);
-      return {
-        id: c.id,
-        productionLines: c.productionLines,
-        verdict: latest?.verdict ?? null,
-        at: latest?.at ?? null,
-      };
-    }),
+    splits: {
+      dev: summarizeSplit('dev'),
+      holdout: summarizeSplit('holdout'),
+    },
+    cases: examCasesWithVerdicts,
   };
   return { runsRecorded: runs.length, scenarios, canaryOnly, codeTaskExam };
 }
@@ -142,12 +159,17 @@ export function formatEvalSection(section) {
   }
   if (section.codeTaskExam && section.codeTaskExam.totalCases > 0) {
     const tested = section.codeTaskExam.cases.filter((c) => c.verdict !== null);
+    const splits = section.codeTaskExam.splits;
+    const splitSummary =
+      splits && (splits.dev.total > 0 || splits.holdout.total > 0)
+        ? ` [dev ${splits.dev.pass}/${splits.dev.total}, holdout ${splits.holdout.pass}/${splits.holdout.total}]`
+        : '';
     const perCase =
       tested.length > 0
         ? ` (${tested.map((c) => `${c.id}=${MARK[c.verdict] ?? c.verdict}`).join(', ')})`
         : '';
     lines.push(
-      `   code-task exam: ${section.codeTaskExam.totalCases} admitted cases, ${tested.length} with per-case verdict${perCase}`,
+      `   code-task exam: ${section.codeTaskExam.totalCases} admitted cases, ${tested.length} with per-case verdict${splitSummary}${perCase}`,
     );
   }
   if (section.canaryOnly.length > 0)
