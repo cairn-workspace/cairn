@@ -5,11 +5,12 @@ import { parseSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
 import { eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { skillState } from '../db/schema.js';
-import { HttpError } from '../lib/errors.js';
-import { NotFoundError } from './builds.js';
+import { HttpError, NotFoundError } from '../lib/errors.js';
 import {
   DEFAULT_REFLEXION_STALE_MS,
   distillReflexionCandidate,
+  type EvaluateReflexionReplayOptions,
+  evaluateReflexionReplay,
   gateAndPromoteReflexion,
   isReflexionSkillDir,
   type PruneReflexionOptions,
@@ -21,6 +22,10 @@ import {
   type ReflexionGateOutcome,
   type ReflexionReplayEvaluator,
   type ReflexionReplayResult,
+  type ReflexionVerifyCase,
+  type RunReflexionCycleInput,
+  type RunReflexionCycleOutcome,
+  runReflexionCycle,
 } from './reflexion.js';
 import {
   assertCairnWritable,
@@ -30,6 +35,7 @@ import {
 } from './skills.js';
 
 export type {
+  EvaluateReflexionReplayOptions,
   PruneReflexionOptions,
   PruneReflexionOutcome,
   ReflexionCandidate,
@@ -37,13 +43,18 @@ export type {
   ReflexionGateOutcome,
   ReflexionReplayEvaluator,
   ReflexionReplayResult,
+  ReflexionVerifyCase,
+  RunReflexionCycleInput,
+  RunReflexionCycleOutcome,
 };
 export {
   DEFAULT_REFLEXION_STALE_MS,
   distillReflexionCandidate,
+  evaluateReflexionReplay,
   gateAndPromoteReflexion,
   isReflexionSkillDir,
   REFLEXION_ORIGIN_MARKER,
+  runReflexionCycle,
 };
 
 const ARCHIVE_SUFFIX_SEP = '@';

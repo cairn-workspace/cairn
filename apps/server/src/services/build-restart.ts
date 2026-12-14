@@ -31,6 +31,7 @@ import {
   nextRetryAttempt,
   retryIsParked,
 } from './retry-policy.js';
+import { runReflexionCycle } from './skill-lifecycle.js';
 import { getTodo, setTodoPhase } from './todos.js';
 import { insertMessageRow } from './transcript.js';
 
@@ -137,6 +138,17 @@ export async function restartFailedBuild(
       const now = nowMs();
       const reuseLessons: string | null = null;
       recordBuildFeedback(deps.db, buildId, 'restart', 'build', body.feedback, actorName);
+      if (feedbackText !== null && deps.skillsDir !== undefined) {
+        void runReflexionCycle({
+          db: deps.db,
+          skillsDir: deps.skillsDir,
+          taskId: todoRecord.id,
+          title: todoRecord.title,
+          failureTrace: reworkTarget.errorMessage,
+          ownerCorrection: feedbackText,
+          now,
+        }).catch(() => {});
+      }
       if (feedbackText !== null) {
         insertMessageRow(
           transcriptDeps,
@@ -217,6 +229,16 @@ export async function restartFailedBuild(
     }
     const priorLessons: string | null = null;
     recordBuildFeedback(deps.db, buildId, 'restart', 'build', body.feedback, actorName);
+    if (feedbackText !== null && deps.skillsDir !== undefined) {
+      void runReflexionCycle({
+        db: deps.db,
+        skillsDir: deps.skillsDir,
+        taskId: todoRecord.id,
+        title: todoRecord.title,
+        failureTrace: row.errorMessage ?? '',
+        ownerCorrection: feedbackText,
+      }).catch(() => {});
+    }
     const newId = newUuidv7();
     const createdAt = nowMs();
     deps.db

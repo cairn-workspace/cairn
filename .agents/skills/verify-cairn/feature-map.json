@@ -7,7 +7,7 @@
     "covered": 47,
     "uncovered": 0,
     "webRoutes": 13,
-    "apiRoutes": 324,
+    "apiRoutes": 326,
     "coordinatorTools": 10,
     "hostTools": 13,
     "runtimes": 25
@@ -3737,6 +3737,8 @@
           "POST /api/teams/:id/skills/:sid/refresh",
           "POST /api/teams/:id/skills/check-updates",
           "POST /api/teams/:id/skills/import",
+          "POST /api/teams/:id/skills/prune",
+          "POST /api/teams/:id/skills/reflexion",
           "PUT /api/teams/:id/skills/:sid",
           "PUT /api/teams/:id/skills/:sid/lock"
         ]

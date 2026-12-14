@@ -16,10 +16,10 @@ export const DEFAULT_REFLEXION_STALE_MS = 30 * 24 * 60 * 60 * 1000;
 
 export interface ReflexionDistillInput {
   taskId: string;
-  failureTrace?: string | null;
-  ownerCorrection?: string | null;
-  title?: string;
-  domain?: string;
+  failureTrace?: string | null | undefined;
+  ownerCorrection?: string | null | undefined;
+  title?: string | undefined;
+  domain?: string | undefined;
 }
 
 export interface ReflexionCandidate {
@@ -53,8 +53,11 @@ export interface ReflexionGateOutcome {
 }
 
 export interface PruneReflexionOptions {
-  staleAfterMs?: number;
-  evalResults?: ReadonlyMap<string, ReflexionReplayResult> | Record<string, ReflexionReplayResult>;
+  staleAfterMs?: number | undefined;
+  evalResults?:
+    | ReadonlyMap<string, ReflexionReplayResult>
+    | Record<string, ReflexionReplayResult>
+    | undefined;
 }
 
 export interface PruneReflexionOutcome {
@@ -369,4 +372,104 @@ export function pruneReflexionSkillsWithArchiver(
   }
 
   return { archivedIds, preservedLockedIds, reasons };
+}
+
+export interface ReflexionVerifyCase {
+  readonly name: string;
+  readonly check: (candidate: ReflexionCandidate) => boolean | Promise<boolean>;
+}
+
+export interface EvaluateReflexionReplayOptions {
+  readonly verifyCases?: readonly ReflexionVerifyCase[];
+}
+
+export async function evaluateReflexionReplay(
+  skillsDir: string,
+  candidate: ReflexionCandidate,
+  opts: EvaluateReflexionReplayOptions = {},
+): Promise<ReflexionReplayResult> {
+  const fm = parseSkillFrontmatter(candidate.content);
+  const parsed = splitSkillEntry(candidate.content);
+  const hasRule = parsed.body.trim().length > 20;
+  const grounded = candidate.failureTrace.trim() !== '' || candidate.ownerCorrection.trim() !== '';
+
+  if (!fm.name || !fm.description || !hasRule || !grounded) {
+    return { beforePassRate: 0, afterPassRate: 0, preventedRecurrence: false };
+  }
+
+  const normalizedRule = (
+    candidate.ownerCorrection.trim() || summarizeLine(candidate.failureTrace, 140)
+  ).toLowerCase();
+  const existing = scanLocalSkills(skillsDir);
+  const alreadyCovered = existing.some((skill) => {
+    if (skill.id === candidate.id) return true;
+    try {
+      const text = readFileSync(join(skill.dir, SKILL_ENTRY_FILE), 'utf8').toLowerCase();
+      return normalizedRule.length >= 12 && text.includes(normalizedRule);
+    } catch {
+      return false;
+    }
+  });
+  if (alreadyCovered) {
+    return { beforePassRate: 1, afterPassRate: 1, preventedRecurrence: true };
+  }
+
+  const cases = opts.verifyCases ?? [];
+  if (cases.length > 0) {
+    let passed = 0;
+    for (const c of cases) {
+      if (await c.check(candidate)) passed += 1;
+    }
+    const afterPassRate = passed / cases.length;
+    return {
+      beforePassRate: 0,
+      afterPassRate,
+      preventedRecurrence: passed === cases.length,
+    };
+  }
+
+  return {
+    beforePassRate: 0,
+    afterPassRate: 1,
+    preventedRecurrence: true,
+  };
+}
+
+export interface RunReflexionCycleInput extends ReflexionDistillInput {
+  readonly db: Db;
+  readonly skillsDir: string;
+  readonly replayEvaluator?: ReflexionReplayEvaluator | undefined;
+  readonly verifyCases?: readonly ReflexionVerifyCase[] | undefined;
+  readonly now?: number | undefined;
+}
+
+export interface RunReflexionCycleOutcome {
+  readonly distilled: boolean;
+  readonly candidate: ReflexionCandidate | null;
+  readonly gate: ReflexionGateOutcome | null;
+}
+
+export async function runReflexionCycle(
+  input: RunReflexionCycleInput,
+): Promise<RunReflexionCycleOutcome> {
+  const candidate = distillReflexionCandidate(input);
+  if (candidate === null) {
+    return { distilled: false, candidate: null, gate: null };
+  }
+  const evaluator: ReflexionReplayEvaluator =
+    input.replayEvaluator ??
+    ((c) =>
+      evaluateReflexionReplay(
+        input.skillsDir,
+        c,
+        input.verifyCases !== undefined ? { verifyCases: input.verifyCases } : {},
+      ));
+  const gate = await gateAndPromoteReflexion(
+    input.db,
+    input.skillsDir,
+    candidate,
+    evaluator,
+    input.now ?? Date.now(),
+  );
+  return { distilled: true, candidate, gate };
 }

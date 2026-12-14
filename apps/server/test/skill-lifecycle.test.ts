@@ -7,11 +7,13 @@ import * as skillLifecycle from '../src/services/skill-lifecycle.js';
 import {
   archiveSkill,
   distillReflexionCandidate,
+  evaluateReflexionReplay,
   gateAndPromoteReflexion,
   listArchivedSkills,
   pruneReflexionSkills,
   recordSkillUses,
   restoreArchivedSkill,
+  runReflexionCycle,
   setSkillLocked,
   skillLifecycles,
 } from '../src/services/skill-lifecycle.js';
@@ -315,5 +317,76 @@ describe('skill lifecycle', () => {
     expect(listArchivedSkills(H.s.db, H.s.skillsDir).map((s) => s.id)).toEqual(
       expect.arrayContaining([staleCand.id, regressedCand.id]),
     );
+  });
+
+  test('runReflexionCycle promotes new grounded lessons and rejects duplicate bloat or failing verifyCases', async () => {
+    const first = await runReflexionCycle({
+      db: H.s.db,
+      skillsDir: H.s.skillsDir,
+      taskId: 'cycle-unique',
+      failureTrace: 'Error: SQLITE_BUSY database is locked',
+      ownerCorrection: 'Use immediate transactions for write batches.',
+      now: T0,
+    });
+    expect(first.distilled).toBe(true);
+    expect(first.gate?.promoted).toBe(true);
+    expect(first.gate?.lift).toBe(1);
+
+    const dup = await runReflexionCycle({
+      db: H.s.db,
+      skillsDir: H.s.skillsDir,
+      taskId: 'cycle-dup',
+      failureTrace: 'Error: SQLITE_BUSY database is locked',
+      ownerCorrection: 'Use immediate transactions for write batches.',
+      now: T0 + DAY,
+    });
+    expect(dup.distilled).toBe(true);
+    expect(dup.gate?.promoted).toBe(false);
+    expect(dup.gate?.reason).toBe('no-lift');
+    expect(dup.gate?.beforePassRate).toBe(1);
+    expect(dup.gate?.afterPassRate).toBe(1);
+
+    const failedVerify = await runReflexionCycle({
+      db: H.s.db,
+      skillsDir: H.s.skillsDir,
+      taskId: 'cycle-verify-fail',
+      failureTrace: 'Port 8787 already in use during isolated test',
+      ownerCorrection: 'Bind isolated test servers to port 0.',
+      verifyCases: [
+        { name: 'must-mention-random', check: (c) => c.content.includes('nonexistent') },
+      ],
+      now: T0 + 2 * DAY,
+    });
+    expect(failedVerify.gate?.promoted).toBe(false);
+    expect(failedVerify.gate?.reason).toBe('no-lift');
+
+    const replay = await evaluateReflexionReplay(H.s.skillsDir, first.candidate!);
+    expect(replay.beforePassRate).toBe(1);
+    expect(replay.afterPassRate).toBe(1);
+
+    const invalidReplay = await evaluateReflexionReplay(H.s.skillsDir, {
+      ...first.candidate!,
+      id: 'reflexion-invalid',
+      failureTrace: '',
+      ownerCorrection: '',
+      content: '---\nname: reflexion-invalid\n---\nshort',
+    });
+    expect(invalidReplay).toEqual({
+      beforePassRate: 0,
+      afterPassRate: 0,
+      preventedRecurrence: false,
+    });
+
+    const failureOnlyCand = distillReflexionCandidate({
+      taskId: 'failure-only',
+      failureTrace: 'Unique failure trace never seen before in any skill directory',
+      ownerCorrection: '',
+    })!;
+    const failureOnlyReplay = await evaluateReflexionReplay(H.s.skillsDir, failureOnlyCand);
+    expect(failureOnlyReplay).toEqual({
+      beforePassRate: 0,
+      afterPassRate: 1,
+      preventedRecurrence: true,
+    });
   });
 });

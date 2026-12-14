@@ -105,6 +105,7 @@ import {
   SKILL_UPDATE_BACKGROUND_TICK_MS,
   skillImportOptsOf,
 } from './services/skill-import.js';
+import { pruneReflexionSkills } from './services/skill-lifecycle.js';
 import { sharedAgentSkillRoots } from './services/skills.js';
 import { prepareSkillsHome } from './services/skills-home.js';
 import { drainThenReleaseStreams } from './services/stream-drain.js';
@@ -600,6 +601,11 @@ const hostUpdateIdleWatch = setInterval(() => {
 hostUpdateIdleWatch.unref();
 
 const skillUpdateWatch = setInterval(() => {
+  try {
+    pruneReflexionSkills(ctx.db, ctx.skillsDir, Date.now());
+  } catch (error: unknown) {
+    logger.warn({ err: error }, 'reflexion skill prune failed');
+  }
   void checkSkillUpdates(skillImportOptsOf(ctx, ctx.team.id), {
     minIntervalMs: SKILL_UPDATE_BACKGROUND_CHECK_MS,
   }).catch((error: unknown) => {

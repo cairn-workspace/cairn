@@ -30,10 +30,9 @@ import { isCairnTrashPath, moveToTrash } from '@cairn/shared/trash';
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { skillAudit, skillState } from '../db/schema.js';
-import { HttpError } from '../lib/errors.js';
+import { HttpError, NotFoundError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { samePathOrInside } from '../lib/local-source.js';
-import { NotFoundError } from './builds.js';
 import {
   gitBlobSha,
   readSkillSource,

@@ -152,4 +152,86 @@ describe('skill lifecycle routes', () => {
     );
     expect(restored.status).toBe(200);
   });
+
+  test('POST /api/teams/:id/skills/reflexion and /prune drive the production reflexion cycle end to end', async () => {
+    s = bootServer();
+
+    const emptyRes = await req(s.app, 'POST', `/api/teams/${s.team.id}/skills/reflexion`, {
+      taskId: 'empty-check',
+      failureTrace: '   ',
+      ownerCorrection: '',
+    });
+    expect(emptyRes.status).toBe(200);
+    expect(await emptyRes.json()).toEqual({
+      distilled: false,
+      candidate: null,
+      gate: null,
+    });
+
+    const regressedRes = await req(s.app, 'POST', `/api/teams/${s.team.id}/skills/reflexion`, {
+      taskId: 'regressed-check',
+      failureTrace: 'Timeout calling /api/foo',
+      ownerCorrection: 'Skip retries on 504.',
+      replay: {
+        beforePassRate: 0.8,
+        afterPassRate: 0.4,
+        preventedRecurrence: false,
+      },
+    });
+    expect(regressedRes.status).toBe(200);
+    const regressedBody = (await regressedRes.json()) as {
+      distilled: boolean;
+      gate: { promoted: boolean; reason: string };
+    };
+    expect(regressedBody.distilled).toBe(true);
+    expect(regressedBody.gate.promoted).toBe(false);
+    expect(regressedBody.gate.reason).toBe('regressed');
+
+    const promotedRes = await req(s.app, 'POST', `/api/teams/${s.team.id}/skills/reflexion`, {
+      taskId: 'prod-port-guard',
+      title: 'Prod Port Guard',
+      domain: 'ops',
+      failureTrace: 'EADDRINUSE on port 8787 during verification',
+      ownerCorrection: 'Always run isolated verification against ephemeral port 0.',
+    });
+    expect(promotedRes.status).toBe(201);
+    const promotedBody = (await promotedRes.json()) as {
+      distilled: boolean;
+      candidate: { id: string; content: string };
+      gate: { promoted: boolean; lift: number };
+    };
+    expect(promotedBody.distilled).toBe(true);
+    expect(promotedBody.candidate.id).toBe('reflexion-prod-port-guard');
+    expect(promotedBody.candidate.content).toContain('ops');
+    expect(promotedBody.gate.promoted).toBe(true);
+    expect(promotedBody.gate.lift).toBe(1);
+
+    const list = (await (await req(s.app, 'GET', '/api/skills')).json()) as {
+      id: string;
+      lifecycle?: { managed: boolean };
+    }[];
+    expect(list.find((item) => item.id === promotedBody.candidate.id)?.lifecycle?.managed).toBe(
+      true,
+    );
+
+    const emptyPruneRes = await req(s.app, 'POST', `/api/teams/${s.team.id}/skills/prune`);
+    expect(emptyPruneRes.status).toBe(200);
+    expect((await emptyPruneRes.json()) as { archivedIds: string[] }).toEqual(
+      expect.objectContaining({ archivedIds: [] }),
+    );
+
+    const pruneRes = await req(s.app, 'POST', `/api/teams/${s.team.id}/skills/prune`, {
+      staleAfterMs: 30 * DAY,
+      evalResults: {
+        [promotedBody.candidate.id]: {
+          beforePassRate: 0.9,
+          afterPassRate: 0.4,
+          preventedRecurrence: false,
+        },
+      },
+    });
+    expect(pruneRes.status).toBe(200);
+    const pruneBody = (await pruneRes.json()) as { archivedIds: string[] };
+    expect(pruneBody.archivedIds).toContain(promotedBody.candidate.id);
+  });
 });

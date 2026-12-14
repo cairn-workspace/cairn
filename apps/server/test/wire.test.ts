@@ -17,6 +17,8 @@ import { bootServer, postProject, req } from './helpers.js';
 const INFERRED_ROUTES = [
   'GET /api/instance',
   'POST /api/teams',
+  'POST /api/teams/{id}/skills/prune',
+  'POST /api/teams/{id}/skills/reflexion',
   'GET /api/oar/coordinator/threads/{threadId}/records',
   'GET /api/oar/runtimes/antigravity',
   'GET /api/oar/sessions',

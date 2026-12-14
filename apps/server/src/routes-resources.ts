@@ -210,7 +210,9 @@ import {
 } from './services/skill-import.js';
 import {
   listArchivedSkills,
+  pruneReflexionSkills,
   restoreArchivedSkill,
+  runReflexionCycle,
   setSkillLocked,
 } from './services/skill-lifecycle.js';
 import {
@@ -712,6 +714,69 @@ export function createResourceRoutes(ctx: AppContext) {
       requireTeam(ctx, c.req.param('id'));
       restoreArchivedSkill(ctx.db, ctx.skillsDir, c.req.param('sid'), nowMs());
       return c.json({ id: c.req.param('sid') });
+    })
+
+    .post('/api/teams/:id/skills/reflexion', async (c) => {
+      requireTeam(ctx, c.req.param('id'));
+      const body = parseWith(
+        z.object({
+          taskId: z.string().min(1),
+          title: z.string().optional(),
+          domain: z.string().optional(),
+          failureTrace: z.string().optional(),
+          ownerCorrection: z.string().optional(),
+          replay: z
+            .object({
+              beforePassRate: z.number().min(0).max(1),
+              afterPassRate: z.number().min(0).max(1),
+              preventedRecurrence: z.boolean(),
+            })
+            .optional(),
+        }),
+        await jsonBody(c),
+        'body',
+      );
+      const outcome = await runReflexionCycle({
+        db: ctx.db,
+        skillsDir: ctx.skillsDir,
+        taskId: body.taskId,
+        title: body.title,
+        domain: body.domain,
+        failureTrace: body.failureTrace,
+        ownerCorrection: body.ownerCorrection,
+        replayEvaluator: body.replay,
+        now: nowMs(),
+      });
+      return c.json(outcome, outcome.gate?.promoted ? 201 : 200);
+    })
+
+    .post('/api/teams/:id/skills/prune', async (c) => {
+      requireTeam(ctx, c.req.param('id'));
+      const raw = await c.req.text();
+      const body = raw.trim()
+        ? parseWith(
+            z.object({
+              staleAfterMs: z.number().int().positive().optional(),
+              evalResults: z
+                .record(
+                  z.string(),
+                  z.object({
+                    beforePassRate: z.number().min(0).max(1),
+                    afterPassRate: z.number().min(0).max(1),
+                    preventedRecurrence: z.boolean(),
+                  }),
+                )
+                .optional(),
+            }),
+            JSON.parse(raw),
+            'body',
+          )
+        : {};
+      const outcome = pruneReflexionSkills(ctx.db, ctx.skillsDir, nowMs(), {
+        staleAfterMs: body.staleAfterMs,
+        evalResults: body.evalResults,
+      });
+      return c.json(outcome);
     })
 
     .get('/api/teams/:id/skills/:sid', (c) => {

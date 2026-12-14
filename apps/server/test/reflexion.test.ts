@@ -3,11 +3,13 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import {
   distillReflexionCandidate,
+  evaluateReflexionReplay,
   gateAndPromoteReflexion,
   isReflexionSkillContent,
   isReflexionSkillDir,
   pruneReflexionSkillsWithArchiver,
   REFLEXION_ORIGIN_MARKER,
+  runReflexionCycle,
 } from '../src/services/reflexion.js';
 import {
   archiveSkill,
@@ -197,5 +199,117 @@ describe('reflexion service', () => {
     expect(late.archivedIds).toEqual([stale.id]);
     expect(late.reasons[stale.id]).toBe('stale-unused');
     expect(listArchivedSkills(H.s.db, H.s.skillsDir).map((s) => s.id)).toContain(stale.id);
+  });
+
+  test('evaluateReflexionReplay and runReflexionCycle enforce grounding, anti-bloat, and verifyCases', async () => {
+    const emptyCycle = await runReflexionCycle({
+      db: H.s.db,
+      skillsDir: H.s.skillsDir,
+      taskId: 'empty-cycle',
+      failureTrace: '   ',
+      ownerCorrection: '',
+      now: T0,
+    });
+    expect(emptyCycle).toEqual({ distilled: false, candidate: null, gate: null });
+
+    const first = await runReflexionCycle({
+      db: H.s.db,
+      skillsDir: H.s.skillsDir,
+      taskId: 'replay-cycle-unique',
+      failureTrace: 'Error: SQLITE_BUSY database is locked',
+      ownerCorrection: 'Use immediate transactions for write batches.',
+      now: T0,
+    });
+    expect(first.distilled).toBe(true);
+    expect(first.gate?.promoted).toBe(true);
+    expect(first.gate?.lift).toBe(1);
+
+    const dup = await runReflexionCycle({
+      db: H.s.db,
+      skillsDir: H.s.skillsDir,
+      taskId: 'replay-cycle-dup',
+      failureTrace: 'Error: SQLITE_BUSY database is locked',
+      ownerCorrection: 'Use immediate transactions for write batches.',
+      now: T0 + DAY,
+    });
+    expect(dup.gate?.promoted).toBe(false);
+    expect(dup.gate?.reason).toBe('no-lift');
+    expect(dup.gate?.beforePassRate).toBe(1);
+    expect(dup.gate?.afterPassRate).toBe(1);
+
+    const badCand = distillReflexionCandidate({
+      taskId: 'replay-invalid',
+      failureTrace: 'Bad',
+      ownerCorrection: 'Fix',
+    })!;
+
+    const dupReplay = await evaluateReflexionReplay(H.s.skillsDir, first.candidate!);
+    expect(dupReplay).toEqual({
+      beforePassRate: 1,
+      afterPassRate: 1,
+      preventedRecurrence: true,
+    });
+
+    const ungroundedValidBody = await evaluateReflexionReplay(H.s.skillsDir, {
+      ...badCand,
+      failureTrace: '',
+      ownerCorrection: '',
+    });
+    expect(ungroundedValidBody).toEqual({
+      beforePassRate: 0,
+      afterPassRate: 0,
+      preventedRecurrence: false,
+    });
+
+    const partialVerify = await runReflexionCycle({
+      db: H.s.db,
+      skillsDir: H.s.skillsDir,
+      taskId: 'replay-verify-partial',
+      failureTrace: 'Unique partial failure trace',
+      ownerCorrection: 'Always verify partial case handling.',
+      verifyCases: [
+        { name: 'pass', check: () => true },
+        { name: 'fail', check: () => false },
+      ],
+      now: T0 + 2 * DAY,
+    });
+    expect(partialVerify.gate?.promoted).toBe(false);
+    expect(partialVerify.gate?.reason).toBe('recurrence-not-prevented');
+    expect(partialVerify.gate?.afterPassRate).toBe(0.5);
+
+    const passVerify = await runReflexionCycle({
+      db: H.s.db,
+      skillsDir: H.s.skillsDir,
+      taskId: 'replay-verify-pass',
+      failureTrace: 'Unique passing failure trace',
+      ownerCorrection: 'Always verify passing case handling.',
+      verifyCases: [{ name: 'pass', check: (c) => c.content.includes('passing case') }],
+      now: T0 + 3 * DAY,
+    });
+    expect(passVerify.gate?.promoted).toBe(true);
+    expect(passVerify.gate?.afterPassRate).toBe(1);
+    const invalidReplay = await evaluateReflexionReplay(H.s.skillsDir, {
+      ...badCand,
+      failureTrace: '',
+      ownerCorrection: '',
+      content: '---\nname: reflexion-invalid\n---\nshort',
+    });
+    expect(invalidReplay).toEqual({
+      beforePassRate: 0,
+      afterPassRate: 0,
+      preventedRecurrence: false,
+    });
+
+    const failureOnlyCand = distillReflexionCandidate({
+      taskId: 'replay-failure-only',
+      failureTrace: 'Unique failure trace never seen before in any skill directory',
+      ownerCorrection: '',
+    })!;
+    const failureOnlyReplay = await evaluateReflexionReplay(H.s.skillsDir, failureOnlyCand);
+    expect(failureOnlyReplay).toEqual({
+      beforePassRate: 0,
+      afterPassRate: 1,
+      preventedRecurrence: true,
+    });
   });
 });
