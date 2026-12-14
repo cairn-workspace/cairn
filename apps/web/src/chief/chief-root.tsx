@@ -29,6 +29,7 @@ const AccountDialogsHost = retryableLazy(
 import { DelayedDialogFallback, DelayedRouteFrame } from '../components/loading-frames.js';
 import { retryableLazy, SubtreeErrorBoundary } from '../components/subtree-error-boundary.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
+import { TooltipProvider } from '../components/ui/tooltip.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
@@ -215,59 +216,61 @@ export function ChiefRoot({
   }, []);
   const renderedSettingsSection = settings.section ?? closingSettingsSection;
   return (
-    <ChiefRootContext.Provider value={api}>
-      <Suspense>
-        <RemoteUpdateToasts />
-        {renderedSettingsSection === null && <AccountDialogsHost />}
-      </Suspense>
-      <ArtifactHost>
-        <div className="contents" inert={settings.open}>
-          <Suspense fallback={<DelayedRouteFrame />}>{page}</Suspense>
-        </div>
-        {renderedSettingsSection !== null ? (
-          <SubtreeErrorBoundary
-            resetKey={renderedSettingsSection}
-            frame={(fallback) => (
-              <DialogShell title={t('设置')} size="m" onClose={settings.close}>
-                {fallback}
-              </DialogShell>
-            )}
-          >
-            <Suspense
-              fallback={
-                <DelayedDialogFallback
-                  title={t('设置')}
-                  size="page"
-                  onClose={settings.close}
-                  testId="settings-loading-dialog"
-                />
-              }
+    <TooltipProvider>
+      <ChiefRootContext.Provider value={api}>
+        <Suspense>
+          <RemoteUpdateToasts />
+          {renderedSettingsSection === null && <AccountDialogsHost />}
+        </Suspense>
+        <ArtifactHost>
+          <div className="contents" inert={settings.open}>
+            <Suspense fallback={<DelayedRouteFrame />}>{page}</Suspense>
+          </div>
+          {renderedSettingsSection !== null ? (
+            <SubtreeErrorBoundary
+              resetKey={renderedSettingsSection}
+              frame={(fallback) => (
+                <DialogShell title={t('设置')} size="m" onClose={settings.close}>
+                  {fallback}
+                </DialogShell>
+              )}
             >
-              <SettingsDialog
-                open={settings.section !== null}
-                section={renderedSettingsSection}
-                onClose={settings.close}
-              />
-            </Suspense>
-          </SubtreeErrorBoundary>
-        ) : (
-          <RouteDialogCloseProvider value={settings.close}>
-            <Suspense
-              fallback={
-                <DelayedDialogFallback
-                  open={dialog !== null}
-                  title={dialogMeta.title}
-                  size={dialogMeta.size}
+              <Suspense
+                fallback={
+                  <DelayedDialogFallback
+                    title={t('设置')}
+                    size="page"
+                    onClose={settings.close}
+                    testId="settings-loading-dialog"
+                  />
+                }
+              >
+                <SettingsDialog
+                  open={settings.section !== null}
+                  section={renderedSettingsSection}
                   onClose={settings.close}
-                  testId="route-dialog-loading"
                 />
-              }
-            >
-              {dialog}
-            </Suspense>
-          </RouteDialogCloseProvider>
-        )}
-      </ArtifactHost>
-    </ChiefRootContext.Provider>
+              </Suspense>
+            </SubtreeErrorBoundary>
+          ) : (
+            <RouteDialogCloseProvider value={settings.close}>
+              <Suspense
+                fallback={
+                  <DelayedDialogFallback
+                    open={dialog !== null}
+                    title={dialogMeta.title}
+                    size={dialogMeta.size}
+                    onClose={settings.close}
+                    testId="route-dialog-loading"
+                  />
+                }
+              >
+                {dialog}
+              </Suspense>
+            </RouteDialogCloseProvider>
+          )}
+        </ArtifactHost>
+      </ChiefRootContext.Provider>
+    </TooltipProvider>
   );
 }

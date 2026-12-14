@@ -102,7 +102,7 @@ describe('Slice 5.3 web performance optimizations', () => {
     expect(mainSrc).toContain("import('./App.js')");
     expect(mainSrc).toContain('armBootSearchShortcut');
 
-    const spSrc = readFileSync(join(srcRoot, 'overlay/search-panel.tsx'), 'utf8');
+    const spSrc = readFileSync(join(srcRoot, 'overlay/search-state.ts'), 'utf8');
     expect(spSrc).toContain('consumeBootSearchShortcut');
   });
 });

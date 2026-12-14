@@ -30,12 +30,7 @@ import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { PROJECT_ID, PROJECT_NAME } from '../fixtures/core.js';
 import type { FixtureSet, TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
-import {
-  consumeBootSearchShortcut,
-  type KeyedCommandId,
-  keyLabel,
-  useKeyCommand,
-} from '../keymap/keymap.js';
+import { type KeyedCommandId, keyLabel } from '../keymap/keymap.js';
 import { PHASE_STATUS, PHASE_UI } from '../phase.js';
 import { searchTodosLocally } from '../search/local-search.js';
 import { ChipProblems, QueryChip, SyntaxHelp } from '../search/query-chip.js';
@@ -810,15 +805,4 @@ export function SearchPanel({
  * The palette's open state and its keys: ⌘K toggles it, and in the desktop app ⌘F (or the menu bar's Find) opens it.
  * Pass `keys: false` for a second copy of the state that a page does not render, so only the shown palette answers.
  */
-export function useSearchState(initialOpen: boolean, initialQuery: string, keys = true) {
-  const [open, setOpen] = useState(initialOpen);
-  const [query, setQuery] = useState(initialQuery);
-  useKeyCommand('search.toggle', () => setOpen((value) => !value), keys);
-  useKeyCommand('search.open', () => setOpen(true), keys);
-  useEffect(() => {
-    if (keys && consumeBootSearchShortcut()) {
-      setOpen((value) => !value);
-    }
-  }, [keys]);
-  return { open, setOpen, query, setQuery };
-}
+export { useSearchState } from './search-state.js';

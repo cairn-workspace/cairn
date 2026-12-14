@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
   useApiMutations,
@@ -17,14 +17,21 @@ import type { ArchivedProjectState } from '../board/archived-project-bar.js';
 import { holdFirstRunFrame, setupShown } from '../board/first-run-checklist-model.js';
 import {
   FirstRunFrame,
-  FirstRunSetup,
   firstRunRemembered,
   firstRunSkipped,
   rememberFirstRun,
   setFirstRunSkipped,
   useFirstRunSetup,
-} from '../board/first-run-setup.js';
+} from '../board/first-run-state.js';
+import { retryableLazy } from '../components/subtree-error-boundary.js';
+
+const FirstRunSetup = retryableLazy(
+  () => import('../board/first-run-setup.js').then((m) => ({ default: m.FirstRunSetup })),
+  { warmup: false },
+);
+
 import { HomeC } from '../board/home-c.js';
+
 import { MESSAGE_PARAM } from '../board/message-jump.js';
 import { NotificationBanner, useNotificationBanner } from '../board/notify-banner.js';
 import { ProjectNotFound, ProjectsFailed, ProjectsLoading } from '../board/project-not-found.js';
@@ -43,7 +50,12 @@ import {
 } from '../fixtures/project-archive-edits.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
-import { SearchPanel, useSearchState } from '../overlay/search-panel.js';
+import { useSearchState } from '../overlay/search-state.js';
+
+const SearchPanel = retryableLazy(
+  () => import('../overlay/search-panel.js').then((m) => ({ default: m.SearchPanel })),
+  { warmup: false },
+);
 
 export function BoardPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -213,14 +225,16 @@ export function BoardPage() {
     return (
       <div className="flex h-full min-h-0 flex-col">
         <div className="min-h-0 flex-1">
-          <FirstRunSetup
-            setup={setup}
-            onSkip={() => {
-              setFirstRunSkipped(true);
-              rememberFirstRun(false);
-              setSetupSkipped(true);
-            }}
-          />
+          <Suspense fallback={<FirstRunFrame />}>
+            <FirstRunSetup
+              setup={setup}
+              onSkip={() => {
+                setFirstRunSkipped(true);
+                rememberFirstRun(false);
+                setSetupSkipped(true);
+              }}
+            />
+          </Suspense>
         </div>
       </div>
     );
@@ -298,16 +312,20 @@ export function BoardPage() {
           </div>
         </div>
       </div>
-      <SearchPanel
-        open={search.open}
-        fixture={live ? { ...fixture, todos, now: Date.now() } : fixture}
-        query={search.query}
-        onQuery={search.setQuery}
-        onClose={() => search.setOpen(false)}
-        server={live ? searchResults.data : undefined}
-        serverQueryText={live ? searchResults.settledQuery : undefined}
-        serverQuery={live ? searchResults : undefined}
-      />
+      {search.open ? (
+        <Suspense fallback={null}>
+          <SearchPanel
+            open={search.open}
+            fixture={live ? { ...fixture, todos, now: Date.now() } : fixture}
+            query={search.query}
+            onQuery={search.setQuery}
+            onClose={() => search.setOpen(false)}
+            server={live ? searchResults.data : undefined}
+            serverQueryText={live ? searchResults.settledQuery : undefined}
+            serverQuery={live ? searchResults : undefined}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { BOOTSTRAP_QUERY_KEY } from '../api/bootstrap-key.js';
 import { api } from '../api/client.js';
 import { isFixtureMode } from '../api/mode.js';
-import { useDesktopLocaleSync } from '../desktop-shell.js';
+import { useDesktopLocaleSync } from '../desktop-env.js';
 import { safeLocalStorage } from '../safe-storage.js';
 import { currentEnDict, hasEnDictLoaded, loadEnDict } from './dict.js';
 import {

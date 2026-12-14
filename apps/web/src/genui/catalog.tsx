@@ -5,8 +5,67 @@
  */
 import { Slider as SliderPrimitive } from '@base-ui/react/slider';
 import { cn } from 'cn';
-import { icons } from 'lucide-react';
-import { createElement, Fragment, type ReactNode, type SVGProps, useId } from 'react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Bell,
+  Calendar,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  CircleCheck,
+  CircleX,
+  Clock,
+  Code,
+  Copy,
+  Download,
+  ExternalLink,
+  File,
+  FileText,
+  Folder,
+  Globe,
+  HelpCircle,
+  Info,
+  Link,
+  Loader2,
+  type LucideIcon,
+  Mail,
+  MessageSquare,
+  Minus,
+  Play,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+  Sparkles,
+  Square,
+  Star,
+  Terminal,
+  Trash2,
+  Upload,
+  User,
+  Wrench,
+  X,
+  Zap,
+} from 'lucide-react';
+import dynamicIconImports from 'lucide-react/dynamicIconImports';
+import {
+  type ComponentType,
+  createElement,
+  Fragment,
+  lazy,
+  type ReactNode,
+  Suspense,
+  type SVGProps,
+  useId,
+} from 'react';
 import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
 import { Card } from '../components/ui/card.js';
@@ -35,27 +94,88 @@ const fn =
   (...args: unknown[]) =>
     typeof v === 'function' ? (v as (...a: unknown[]) => unknown)(...args) : undefined;
 
-type IconName = keyof typeof icons;
-const pascal = (name: string) =>
-  name
-    .split('-')
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join('');
+type DynamicIconName = keyof typeof dynamicIconImports;
+type ResolvedIcon = ComponentType<{ size?: number; 'aria-hidden'?: boolean }>;
+
+const SYNC_ICONS: Record<string, LucideIcon> = {
+  'alert-circle': AlertCircle,
+  'alert-triangle': AlertTriangle,
+  'arrow-down': ArrowDown,
+  'arrow-left': ArrowLeft,
+  'arrow-right': ArrowRight,
+  'arrow-up': ArrowUp,
+  bell: Bell,
+  calendar: Calendar,
+  check: Check,
+  'check-circle-2': CheckCircle2,
+  'chevron-down': ChevronDown,
+  'chevron-left': ChevronLeft,
+  'chevron-right': ChevronRight,
+  'chevron-up': ChevronUp,
+  'circle-check': CircleCheck,
+  'circle-x': CircleX,
+  clock: Clock,
+  code: Code,
+  copy: Copy,
+  download: Download,
+  'external-link': ExternalLink,
+  file: File,
+  'file-text': FileText,
+  folder: Folder,
+  globe: Globe,
+  'help-circle': HelpCircle,
+  info: Info,
+  link: Link,
+  'loader-2': Loader2,
+  mail: Mail,
+  'message-square': MessageSquare,
+  minus: Minus,
+  play: Play,
+  plus: Plus,
+  'refresh-cw': RefreshCw,
+  search: Search,
+  settings: Settings,
+  sparkles: Sparkles,
+  square: Square,
+  star: Star,
+  terminal: Terminal,
+  'trash-2': Trash2,
+  upload: Upload,
+  user: User,
+  wrench: Wrench,
+  x: X,
+  zap: Zap,
+};
+
+const lazyIconCache = new Map<string, ResolvedIcon>();
+
+function candidateKeys(name: string): string[] {
+  const normalized = name.trim().toLowerCase();
+  const keys = [normalized];
+  const parts = normalized.split('-');
+  if (parts.length >= 2) {
+    keys.push([...parts.slice(1), parts[0]].join('-'));
+    keys.push([parts[parts.length - 1], ...parts.slice(0, -1)].join('-'));
+  }
+  return keys;
+}
 
 // lucide-react 1.x dropped deprecated aliases like `x-circle` (now `circle-x`);
 // models still write the old kebab names, so retry with rotated segments.
-export function resolveIcon(name: string) {
-  const direct = icons[pascal(name) as IconName];
-  if (direct) return direct;
-  const parts = name.split('-');
-  if (parts.length < 2) return undefined;
-  const candidates = [
-    [...parts.slice(1), parts[0]],
-    [parts[parts.length - 1], ...parts.slice(0, -1)],
-  ];
-  for (const candidate of candidates) {
-    const icon = icons[pascal(candidate.join('-')) as IconName];
-    if (icon) return icon;
+export function resolveIcon(name: string): ResolvedIcon | undefined {
+  const keys = candidateKeys(name);
+  for (const key of keys) {
+    const sync = SYNC_ICONS[key];
+    if (sync) return sync;
+  }
+  for (const key of keys) {
+    if (!Object.hasOwn(dynamicIconImports, key)) continue;
+    const cached = lazyIconCache.get(key);
+    if (cached) return cached;
+    const loader = dynamicIconImports[key as DynamicIconName];
+    const LazyIcon = lazy(loader);
+    lazyIconCache.set(key, LazyIcon);
+    return LazyIcon;
   }
   return undefined;
 }
@@ -647,7 +767,9 @@ export const GENUI_CATALOG: Record<string, GenuiRenderer> = {
                 : 'text-muted-foreground';
     return Icon ? (
       <span className={cn('inline-flex shrink-0 align-[-0.125em]', toneCls)}>
-        <Icon size={px} aria-hidden />
+        <Suspense fallback={<span className="inline-block" style={{ width: px, height: px }} />}>
+          <Icon size={px} aria-hidden />
+        </Suspense>
       </span>
     ) : null;
   },

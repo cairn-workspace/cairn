@@ -1,10 +1,10 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { type ReactNode, Suspense, useEffect, useState } from 'react';
 import { createBrowserRouter, Navigate, type RouteObject, useLocation } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { ApiProvider, LiveDataBridge } from './api/provider.js';
-import { DelayedRouteFrame } from './components/loading-frames.js';
+import { DelayedRouteFrame } from './components/route-frame.js';
 import { retryableLazy, SubtreeErrorBoundary } from './components/subtree-error-boundary.js';
-import { TooltipProvider } from './components/ui/tooltip.js';
 import { I18nProvider } from './i18n/provider.js';
 import {
   MACHINES_HREF,
@@ -156,19 +156,17 @@ const SettingsDialog = retryableLazy(() =>
   import('./settings/settings-page.js').then((m) => ({ default: m.SettingsDialog })),
 );
 
-function DeferredOverlays() {
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setReady(true), 120);
-    return () => window.clearTimeout(timer);
-  }, []);
-  if (!ready) return null;
-  return (
-    <Suspense fallback={null}>
-      <PwaBridge />
-      <ImPairingRequestBanner />
-    </Suspense>
-  );
+function handleLiveReady(qc: QueryClient, teamId: string): () => void {
+  let cancel: (() => void) | undefined;
+  const timer = window.setTimeout(() => {
+    void import('./lib/route-prefetch.js').then((m) => {
+      cancel = m.scheduleIdlePrefetch(qc, teamId);
+    });
+  }, 300);
+  return () => {
+    window.clearTimeout(timer);
+    cancel?.();
+  };
 }
 
 export const router = createBrowserRouter([
@@ -176,20 +174,7 @@ export const router = createBrowserRouter([
     HydrateFallback: DelayedRouteFrame,
     element: (
       <RouteBoundary>
-        <LiveDataBridge
-          onLiveReady={(qc, teamId) => {
-            let cancel: (() => void) | undefined;
-            const timer = window.setTimeout(() => {
-              void import('./lib/route-prefetch.js').then((m) => {
-                cancel = m.scheduleIdlePrefetch(qc, teamId);
-              });
-            }, 300);
-            return () => {
-              window.clearTimeout(timer);
-              cancel?.();
-            };
-          }}
-        />
+        <LiveDataBridge onLiveReady={handleLiveReady} />
       </RouteBoundary>
     ),
     children: [
@@ -202,21 +187,16 @@ export const router = createBrowserRouter([
         ),
       },
       {
-        element: <DeferredOverlays />,
-        children: [
-          {
-            element: (
-              <Suspense fallback={<DelayedRouteFrame />}>
-                <ChiefRoot
-                  routes={PAGE_ROUTES}
-                  dialogRoutes={DIALOG_ROUTES}
-                  SettingsDialog={SettingsDialog}
-                />
-              </Suspense>
-            ),
-            children: [{ path: '*', element: null }],
-          },
-        ],
+        element: (
+          <Suspense fallback={<DelayedRouteFrame />}>
+            <ChiefRoot
+              routes={PAGE_ROUTES}
+              dialogRoutes={DIALOG_ROUTES}
+              SettingsDialog={SettingsDialog}
+            />
+          </Suspense>
+        ),
+        children: [{ path: '*', element: null }],
       },
     ],
   },
@@ -225,8 +205,10 @@ export const router = createBrowserRouter([
 export function App() {
   const [chromeReady, setChromeReady] = useState(false);
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setChromeReady(true);
+    let idleId: number | null = null;
+    let prefetchTimer: number | null = null;
+    const mountChrome = () => setChromeReady(true);
+    const registerPrefetch = () => {
       void Promise.all([
         import('./lib/route-prefetch.js'),
         import('./lib/route-prefetch-bus.js'),
@@ -236,23 +218,38 @@ export function App() {
           prefetchNewProjectRoute: prefetch.prefetchNewProjectRoute,
           prefetchProjectChannel: prefetch.prefetchProjectChannel,
           prefetchProjectSettingsRoute: prefetch.prefetchProjectSettingsRoute,
+          prefetchRunTraceRoute: prefetch.prefetchRunTraceRoute,
           scheduleWorkbenchChunkWarmup: prefetch.scheduleWorkbenchChunkWarmup,
         });
       });
-    }, 150);
-    return () => window.clearTimeout(timer);
+    };
+    const timer = window.setTimeout(() => {
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(mountChrome, { timeout: 1000 });
+      } else {
+        mountChrome();
+      }
+      prefetchTimer = window.setTimeout(registerPrefetch, 350);
+    }, 350);
+    return () => {
+      window.clearTimeout(timer);
+      if (prefetchTimer !== null) window.clearTimeout(prefetchTimer);
+      if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId);
+      }
+    };
   }, []);
   return (
     <ApiProvider>
       <I18nProvider>
-        <TooltipProvider>
-          <RouterProvider router={router} />
-          {chromeReady ? (
-            <Suspense fallback={null}>
-              <TokenGate />
-            </Suspense>
-          ) : null}
-        </TooltipProvider>
+        <RouterProvider router={router} />
+        {chromeReady ? (
+          <Suspense fallback={null}>
+            <PwaBridge />
+            <ImPairingRequestBanner />
+            <TokenGate />
+          </Suspense>
+        ) : null}
         {chromeReady ? (
           <Suspense fallback={null}>
             <PanelAwareToaster router={router} dialogRoutes={DIALOG_ROUTES} />

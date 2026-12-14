@@ -1,5 +1,14 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { Outlet, useLocation } from 'react-router';
 import { MachineIdentityContext } from '../components/machine-label.js';
 import { Badge } from '../components/ui/badge.js';
@@ -33,7 +42,21 @@ import {
   installQueryCachePersistence,
   PERSIST_MAX_AGE_MS,
 } from './query-persist.js';
-import { useTeamStream } from './sse.js';
+
+const TeamStreamHost = lazy(() =>
+  import('./sse.js').then((m) => ({
+    default: function TeamStreamHost({
+      teamId,
+      live,
+    }: {
+      teamId: string | undefined;
+      live: boolean;
+    }) {
+      m.useTeamStream(teamId, live);
+      return null;
+    },
+  })),
+);
 
 export interface CurrentUser {
   displayName: string;
@@ -154,7 +177,6 @@ export function LiveDataBridge({
   const session = useSession(readyAfterBootstrap);
   const teamId = instance.data?.instance?.id;
   const machines = useMachines(teamId, readyAfterBootstrap);
-  useTeamStream(teamId, live);
   useClientPresence(teamId, live);
   useEffect(
     () => (live && teamId !== undefined ? onLiveReady?.(qc, teamId) : undefined),
@@ -187,6 +209,11 @@ export function LiveDataBridge({
   return (
     <BootstrapGateContext.Provider value={bootstrapPending}>
       <LiveDataContext.Provider value={value}>
+        {live && teamId !== undefined ? (
+          <Suspense fallback={null}>
+            <TeamStreamHost teamId={teamId} live={live} />
+          </Suspense>
+        ) : null}
         {showOverlayBadge && (
           <div
             role="status"

@@ -1,6 +1,6 @@
 import type { DesktopMenuCommand } from '@cairn/shared';
 import { useLayoutEffect, useRef } from 'react';
-import { isDesktopShell } from '../desktop-shell.js';
+import { isDesktopShell } from '../desktop-env.js';
 import {
   chordAria,
   chordLabel,

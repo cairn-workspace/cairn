@@ -136,44 +136,68 @@ export function prefetchRunTraceRoute(): void {
   void warmAllRetryableLazy();
 }
 
-let workbenchWarmupDone = false;
-
-export function scheduleWorkbenchChunkWarmup(): () => void {
-  if (workbenchWarmupDone || isSaveDataEnabled()) return () => {};
+function scheduleIdleSteps(steps: Array<() => void>, initialDelayMs: number): () => void {
+  if (isSaveDataEnabled()) return () => {};
   let cancelled = false;
-  let rafId: number | null = null;
+  let idleId: number | null = null;
   let timerId: ReturnType<typeof setTimeout> | null = null;
+  let index = 0;
 
-  const run = () => {
-    if (cancelled || workbenchWarmupDone || isSaveDataEnabled()) return;
-    workbenchWarmupDone = true;
-    prefetchRunTraceRoute();
-    prefetchSettingsShell();
-    prefetchNewProjectRoute();
-    prefetchProjectSettingsRoute();
-    void warmAllRetryableLazy();
+  const scheduleNext = (delayMs: number) => {
+    if (cancelled || index >= steps.length) return;
+    const step = () => {
+      timerId = null;
+      idleId = null;
+      if (cancelled || isSaveDataEnabled()) return;
+      const fn = steps[index];
+      index += 1;
+      fn?.();
+      if (index < steps.length) scheduleNext(48);
+    };
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      if (delayMs > 0) {
+        timerId = setTimeout(() => {
+          timerId = null;
+          if (!cancelled) idleId = window.requestIdleCallback(step, { timeout: 2000 });
+        }, delayMs);
+      } else {
+        idleId = window.requestIdleCallback(step, { timeout: 2000 });
+      }
+    } else {
+      timerId = setTimeout(step, Math.max(delayMs, 48));
+    }
   };
 
-  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-    rafId = window.requestAnimationFrame(() => {
-      rafId = null;
-      timerId = setTimeout(run, 32);
-    });
-  } else {
-    timerId = setTimeout(run, 32);
-  }
+  scheduleNext(initialDelayMs);
 
   return () => {
     cancelled = true;
     if (
-      rafId !== null &&
+      idleId !== null &&
       typeof window !== 'undefined' &&
-      typeof window.cancelAnimationFrame === 'function'
+      typeof window.cancelIdleCallback === 'function'
     ) {
-      window.cancelAnimationFrame(rafId);
+      window.cancelIdleCallback(idleId);
     }
     if (timerId !== null) clearTimeout(timerId);
   };
+}
+
+let workbenchWarmupDone = false;
+
+export function scheduleWorkbenchChunkWarmup(): () => void {
+  if (workbenchWarmupDone || isSaveDataEnabled()) return () => {};
+  workbenchWarmupDone = true;
+  return scheduleIdleSteps(
+    [
+      () => warmupChunk('route-run-trace', () => import('../runs/run-trace.js')),
+      () => warmupChunk('settings-shell', () => import('../settings/settings-page.js')),
+      () => prefetchSettingsSection(storedSettingsSection()),
+      () => prefetchNewProjectRoute(),
+      () => prefetchProjectSettingsRoute(),
+    ],
+    450,
+  );
 }
 
 export function prefetchProjectChannel(qc: QueryClient, teamId: string, projectId: string): void {
@@ -189,35 +213,15 @@ export function prefetchProjectChannel(qc: QueryClient, teamId: string, projectI
 }
 
 export function scheduleIdlePrefetch(_qc: QueryClient, _teamId: string): () => void {
-  if (isSaveDataEnabled()) return () => {};
-  let cancelled = false;
-  let idleId: number | null = null;
-  let timerId: ReturnType<typeof setTimeout> | null = null;
-
-  const run = () => {
-    if (cancelled || isSaveDataEnabled()) return;
-    prefetchSettingsShell();
-    prefetchUsageRoute();
-    prefetchNewProjectRoute();
-    prefetchProjectSettingsRoute();
-    prefetchRunTraceRoute();
-  };
-
-  if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
-    idleId = window.requestIdleCallback(run, { timeout: 2500 });
-  } else {
-    timerId = setTimeout(run, 1200);
-  }
-
-  return () => {
-    cancelled = true;
-    if (
-      idleId !== null &&
-      typeof window !== 'undefined' &&
-      typeof window.cancelIdleCallback === 'function'
-    ) {
-      window.cancelIdleCallback(idleId);
-    }
-    if (timerId !== null) clearTimeout(timerId);
-  };
+  return scheduleIdleSteps(
+    [
+      () => warmupChunk('settings-shell', () => import('../settings/settings-page.js')),
+      () => prefetchSettingsSection(storedSettingsSection()),
+      () => prefetchUsageRoute(),
+      () => prefetchNewProjectRoute(),
+      () => prefetchProjectSettingsRoute(),
+      () => warmupChunk('route-run-trace', () => import('../runs/run-trace.js')),
+    ],
+    400,
+  );
 }

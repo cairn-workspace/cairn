@@ -40,6 +40,7 @@ import {
   prefetchSettingsShell,
   prefetchUsageRoute,
   scheduleIdlePrefetch,
+  scheduleWorkbenchChunkWarmup,
 } from '../src/lib/route-prefetch.js';
 import {
   captureSectionScrollTop,
@@ -382,5 +383,29 @@ describe('Slice 3: Settings keep-alive order and scroll restoration', () => {
     expect(isBootstrapOnlyTodos(qc, 'team-1')).toBe(true);
     qc.setQueryData(['todos', 'team-1'], []);
     expect(isBootstrapOnlyTodos(qc, 'team-1')).toBe(false);
+  });
+
+  test('scheduleWorkbenchChunkWarmup defers and yields warmup steps across idle callbacks', () => {
+    vi.useFakeTimers();
+    const idleQueue: Array<() => void> = [];
+    const cancelIdle = vi.fn();
+    vi.stubGlobal('window', {
+      requestIdleCallback: vi.fn((cb: () => void) => {
+        idleQueue.push(cb);
+        return idleQueue.length;
+      }),
+      cancelIdleCallback: cancelIdle,
+    });
+
+    try {
+      const cancel = scheduleWorkbenchChunkWarmup();
+      expect(idleQueue).toHaveLength(0);
+      vi.advanceTimersByTime(450);
+      expect(idleQueue).toHaveLength(1);
+      cancel();
+      expect(cancelIdle).toHaveBeenCalledWith(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

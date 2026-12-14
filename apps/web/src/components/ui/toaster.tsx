@@ -1,21 +1,89 @@
 'use client';
 
-import { Info, OctagonX, TriangleAlert, X } from 'lucide-react';
 import type { CSSProperties } from 'react';
-import { useEffect, useRef, useState } from 'react';
-import {
-  type ExternalToast,
-  Toaster as Sonner,
-  toast as sonnerToast,
-  type ToasterProps,
-} from 'sonner';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import type { ExternalToast, toast as sonnerToastType, ToasterProps } from 'sonner';
 import { useI18n } from '../../i18n/provider.js';
 import { describeErrorForToast } from '../../lib/error-copy.js';
 import { markErrorSurfaced } from '../../lib/mutation-error-report.js';
-import { RingSpinner } from './ring-spinner.js';
 
-type ToastTitle = Parameters<typeof sonnerToast>[0];
+type SonnerToast = typeof sonnerToastType;
+type ToastTitle = Parameters<SonnerToast>[0];
 type ToastKind = 'message' | 'error' | 'success' | 'info' | 'warning';
+
+let activeSonnerToast: SonnerToast | null = null;
+const pendingToastCalls: Array<(api: SonnerToast) => void> = [];
+
+function withSonnerToast(fn: (api: SonnerToast) => string | number): string | number | undefined {
+  if (activeSonnerToast !== null) return fn(activeSonnerToast);
+  pendingToastCalls.push((api) => {
+    fn(api);
+  });
+  void import('sonner').then((m) => {
+    activeSonnerToast = m.toast;
+    while (pendingToastCalls.length > 0) {
+      pendingToastCalls.shift()?.(m.toast);
+    }
+  });
+  return undefined;
+}
+
+const LazyToasterIcons = lazy(() =>
+  Promise.all([import('./toaster-view.js'), import('sonner')]).then(([view, sonner]) => {
+    activeSonnerToast = sonner.toast;
+    while (pendingToastCalls.length > 0) {
+      pendingToastCalls.shift()?.(sonner.toast);
+    }
+    const Sonner = sonner.Toaster;
+    return {
+      default: function ToasterWithIcons(
+        props: ToasterProps & {
+          closeLabel: string;
+          ariaLabel: string;
+          theme: ToasterProps['theme'];
+        },
+      ) {
+        const { closeLabel, ariaLabel, theme, ...rest } = props;
+        return (
+          <Sonner
+            theme={theme}
+            closeButton
+            containerAriaLabel={ariaLabel}
+            position="top-center"
+            offset={{ top: 16 }}
+            mobileOffset={{ top: 66, left: 16, right: 16 }}
+            className="group"
+            icons={view.createToasterIcons()}
+            style={
+              {
+                '--normal-bg': 'var(--popover)',
+                '--normal-text': 'var(--popover-foreground)',
+                '--normal-border': 'var(--border)',
+                '--border-radius': 'var(--radius-card)',
+              } as CSSProperties
+            }
+            toastOptions={{
+              closeButtonAriaLabel: closeLabel,
+              classNames: {
+                toast:
+                  'grid! grid-cols-[auto_1fr_auto]! items-center! gap-x-2! gap-y-2! border-0! p-4! font-sans! shadow-(--popover-edge)!',
+                icon: 'col-start-1 row-start-1 m-0!',
+                content: 'col-start-2 row-start-1',
+                title: 'text-ui font-medium! text-foreground!',
+                description: 'text-ui text-content-secondary',
+                actionButton:
+                  'col-start-2 row-start-2 ms-0! h-7! justify-self-start rounded-full! bg-tonal! px-3! text-ui! font-medium! text-foreground! transition-none! hover:bg-(--menu-hover)! active:bg-(--menu-press)!',
+                closeButton:
+                  'static! col-start-3 row-start-1 size-7! transform-none! rounded-(--radius-control)! border-0! bg-transparent! text-foreground! transition-none! hover:bg-(--menu-hover)! active:bg-(--menu-press)!',
+              },
+            }}
+            {...rest}
+          />
+        );
+      },
+    };
+  }),
+);
 
 function collapsing(
   kind: ToastKind,
@@ -65,25 +133,26 @@ function shown(kind: ToastKind, title: ToastTitle, data?: ExternalToast) {
 }
 
 export const toast = Object.assign(
-  (title: ToastTitle, data?: ExternalToast) => sonnerToast(title, shown('message', title, data)),
+  (title: ToastTitle, data?: ExternalToast) =>
+    withSonnerToast((api) => api(title, shown('message', title, data))),
   {
     error: (title: ToastTitle, data?: ExternalToast) =>
-      sonnerToast.error(title, shown('error', title, data)),
+      withSonnerToast((api) => api.error(title, shown('error', title, data))),
     success: (title: ToastTitle, data?: ExternalToast) =>
-      sonnerToast.success(title, shown('success', title, data)),
+      withSonnerToast((api) => api.success(title, shown('success', title, data))),
     info: (title: ToastTitle, data?: ExternalToast) =>
-      sonnerToast.info(title, shown('info', title, data)),
+      withSonnerToast((api) => api.info(title, shown('info', title, data))),
     warning: (title: ToastTitle, data?: ExternalToast) =>
-      sonnerToast.warning(title, shown('warning', title, data)),
+      withSonnerToast((api) => api.warning(title, shown('warning', title, data))),
     dismiss: (id?: string | number) => {
       if (id === undefined) {
         liveToastIds.clear();
-        return sonnerToast.dismiss();
+        return withSonnerToast((api) => api.dismiss());
       }
       const liveId = liveToastIds.get(id);
-      if (liveId === undefined) return sonnerToast.dismiss(id);
+      if (liveId === undefined) return withSonnerToast((api) => api.dismiss(id));
       liveToastIds.delete(id);
-      return sonnerToast.dismiss(liveId);
+      return withSonnerToast((api) => api.dismiss(liveId));
     },
   },
 );
@@ -136,47 +205,9 @@ function Toaster({ ...props }: ToasterProps) {
   }, [closeLabel]);
   return (
     <div ref={rootRef} className="contents">
-      <Sonner
-        theme={theme}
-        closeButton
-        containerAriaLabel={t('通知')}
-        position="top-center"
-        offset={{ top: 16 }}
-        mobileOffset={{ top: 66, left: 16, right: 16 }}
-        className="group"
-        icons={{
-          success: <Info className="size-5 text-content-secondary" />,
-          info: <Info className="size-5 text-content-secondary" />,
-          warning: <TriangleAlert className="size-5 text-(--badge-attention)" />,
-          error: <OctagonX className="size-5 text-destructive" />,
-          loading: <RingSpinner className="size-5" />,
-          close: <X className="size-4" />,
-        }}
-        style={
-          {
-            '--normal-bg': 'var(--popover)',
-            '--normal-text': 'var(--popover-foreground)',
-            '--normal-border': 'var(--border)',
-            '--border-radius': 'var(--radius-card)',
-          } as CSSProperties
-        }
-        toastOptions={{
-          closeButtonAriaLabel: closeLabel,
-          classNames: {
-            toast:
-              'grid! grid-cols-[auto_1fr_auto]! items-center! gap-x-2! gap-y-2! border-0! p-4! font-sans! shadow-(--popover-edge)!',
-            icon: 'col-start-1 row-start-1 m-0!',
-            content: 'col-start-2 row-start-1',
-            title: 'text-ui font-medium! text-foreground!',
-            description: 'text-ui text-content-secondary',
-            actionButton:
-              'col-start-2 row-start-2 ms-0! h-7! justify-self-start rounded-full! bg-tonal! px-3! text-ui! font-medium! text-foreground! transition-none! hover:bg-(--menu-hover)! active:bg-(--menu-press)!',
-            closeButton:
-              'static! col-start-3 row-start-1 size-7! transform-none! rounded-(--radius-control)! border-0! bg-transparent! text-foreground! transition-none! hover:bg-(--menu-hover)! active:bg-(--menu-press)!',
-          },
-        }}
-        {...props}
-      />
+      <Suspense fallback={null}>
+        <LazyToasterIcons theme={theme} closeLabel={closeLabel} ariaLabel={t('通知')} {...props} />
+      </Suspense>
     </div>
   );
 }

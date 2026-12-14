@@ -26,7 +26,7 @@ import { refreshQueries } from '../api/invalidate.js';
 import { useLiveData } from '../api/provider.js';
 import { ICON_BTN, IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
-import { isDesktopShell } from '../desktop-shell.js';
+import { isDesktopShell } from '../desktop-env.js';
 import { useI18n } from '../i18n/provider.js';
 import { truncateMiddle } from '../lib/truncate-middle.js';
 import {

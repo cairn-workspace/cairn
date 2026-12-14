@@ -1,11 +1,12 @@
 import { PanelLeft } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useApiMutations, useProjects, useSearchResults, useTodos } from '../api/hooks.js';
 import { toDisplayTodo } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { queryPhase, withInstanceFailure } from '../components/query-state.js';
+import { retryableLazy } from '../components/subtree-error-boundary.js';
 import { Button } from '../components/ui/button.js';
 import { Dialog, DialogContent, DialogTitle } from '../components/ui/dialog.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
@@ -23,7 +24,13 @@ import type { FixtureSet, TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { useKeyCommand } from '../keymap/keymap.js';
 import { useTypeToCompose } from '../overlay/hotkeys.js';
-import { SearchPanel, useSearchState } from '../overlay/search-panel.js';
+import { useSearchState } from '../overlay/search-state.js';
+
+const SearchPanel = retryableLazy(
+  () => import('../overlay/search-panel.js').then((m) => ({ default: m.SearchPanel })),
+  { warmup: false },
+);
+
 import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
 import { toastArchived } from './archive-toast.js';
 import { routeTitleLabel, useAttentionTitle } from './attention-title.js';
@@ -427,17 +434,19 @@ export function AppSidebar({
           />
         </>
       )}
-      {searchPanel && (
-        <SearchPanel
-          open={search.open}
-          fixture={live ? { ...fixture, todos: resolvedTodos, now: Date.now() } : fixture}
-          query={search.query}
-          onQuery={search.setQuery}
-          onClose={() => search.setOpen(false)}
-          server={live ? searchResults.data : undefined}
-          serverQueryText={live ? searchResults.settledQuery : undefined}
-          serverQuery={live ? searchResults : undefined}
-        />
+      {searchPanel && search.open && (
+        <Suspense fallback={null}>
+          <SearchPanel
+            open={search.open}
+            fixture={live ? { ...fixture, todos: resolvedTodos, now: Date.now() } : fixture}
+            query={search.query}
+            onQuery={search.setQuery}
+            onClose={() => search.setOpen(false)}
+            server={live ? searchResults.data : undefined}
+            serverQueryText={live ? searchResults.settledQuery : undefined}
+            serverQuery={live ? searchResults : undefined}
+          />
+        </Suspense>
       )}
     </>
   );

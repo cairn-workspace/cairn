@@ -41,7 +41,12 @@ import { useComposerModel } from '../chief/composer-model-chip.js';
 import { offlineCardCovers } from '../chief/coordinator-outage.js';
 import { chiefDraftKeys } from '../chief/draft-keys.js';
 import { memoriesByLayer } from '../chief/memory-list.js';
-import { MemoryPanel } from '../chief/memory-panel.js';
+
+const MemoryPanel = retryableLazy(
+  () => import('../chief/memory-panel.js').then((m) => ({ default: m.MemoryPanel })),
+  { warmup: false },
+);
+
 import { needsModelSource } from '../chief/model-pane-data.js';
 import { QuestionScopeContext } from '../chief/question-pending.js';
 import type { ChiefSurface } from '../chief/use-chief-surface.js';
@@ -90,7 +95,7 @@ import {
   prefetchRunTraceRoute,
   prefetchSettingsShell,
   scheduleWorkbenchChunkWarmup,
-} from '../lib/route-prefetch.js';
+} from '../lib/route-prefetch-bus.js';
 import { useThreadPresence } from '../pwa/thread-presence.js';
 import { COORDINATOR_ROUTING_HREF } from '../resources/hrefs.js';
 import type { TraceScope } from '../runs/run-items.js';
@@ -99,7 +104,16 @@ import { TRACE_NONE, useTraceNav } from '../runs/trace-nav.js';
 import { settingsHref } from '../settings/settings-href.js';
 import { toastArchived } from './archive-toast.js';
 import { ArchivedProjectBar, type ArchivedProjectState } from './archived-project-bar.js';
-import { ArtifactBody, ArtifactFocusSwitch } from './artifact/artifact-panel.js';
+
+const ArtifactBody = retryableLazy(
+  () => import('./artifact/artifact-panel.js').then((m) => ({ default: m.ArtifactBody })),
+  { warmup: false },
+);
+const ArtifactFocusSwitch = retryableLazy(
+  () => import('./artifact/artifact-panel.js').then((m) => ({ default: m.ArtifactFocusSwitch })),
+  { warmup: false },
+);
+
 import {
   ARTIFACT_FROM_PARAM,
   artifactFromOf,
@@ -111,7 +125,12 @@ import { DrawerHead } from './drawer-head.js';
 import { DRAWER_ROW, DRAWER_SECTION_LABEL, DRAWER_TAB, ROW_STACK } from './drawer-rows.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM, type FileTarget } from './file-pane.js';
 import { LoadingComposer } from './loading-composer.js';
-import { ComputersTab } from './machines-panel.js';
+
+const ComputersTab = retryableLazy(
+  () => import('./machines-panel.js').then((m) => ({ default: m.ComputersTab })),
+  { warmup: false },
+);
+
 import {
   MAX_MESSAGE_JUMP_PAGES,
   MESSAGE_PARAM,
@@ -1147,10 +1166,12 @@ export function HomeC({
           };
   const focusSwitcher =
     !wide && activePane === 'artifact' ? (
-      <ArtifactFocusSwitch
-        value={artifactFocus === 'panel' ? 'artifact' : 'chat'}
-        onChange={(next) => setArtifactFocus(next === 'artifact' ? 'panel' : 'chat')}
-      />
+      <Suspense fallback={null}>
+        <ArtifactFocusSwitch
+          value={artifactFocus === 'panel' ? 'artifact' : 'chat'}
+          onChange={(next) => setArtifactFocus(next === 'artifact' ? 'panel' : 'chat')}
+        />
+      </Suspense>
     ) : narrow && activePane === 'browser' ? (
       <SegmentedTabs
         value="browser"
@@ -1173,10 +1194,12 @@ export function HomeC({
       )}
     >
       {!narrow && <SheetToolbarSlot active={!layout.chatInert} />}
-      <ArtifactFocusSwitch
-        value="chat"
-        onChange={(next) => setArtifactFocus(next === 'artifact' ? 'panel' : 'chat')}
-      />
+      <Suspense fallback={null}>
+        <ArtifactFocusSwitch
+          value="chat"
+          onChange={(next) => setArtifactFocus(next === 'artifact' ? 'panel' : 'chat')}
+        />
+      </Suspense>
     </div>
   ) : null;
   const load =
@@ -1286,13 +1309,15 @@ export function HomeC({
   );
 
   const computerBodyNode = (
-    <ComputersTab
-      machines={computers}
-      query={machinesQuery}
-      screens={live ? undefined : activeScenarioFixture.screens}
-      wide={isBrowserWide}
-      onToggleWide={toggleBrowserWide}
-    />
+    <Suspense fallback={null}>
+      <ComputersTab
+        machines={computers}
+        query={machinesQuery}
+        screens={live ? undefined : activeScenarioFixture.screens}
+        wide={isBrowserWide}
+        onToggleWide={toggleBrowserWide}
+      />
+    </Suspense>
   );
 
   const advancedSubPane: 'overview' | 'memory-detail' | 'made' | 'trace' | 'schedules' =
@@ -1880,11 +1905,13 @@ export function HomeC({
             onToggleMaximized={toggleMaximized}
             onCollapse={collapsePanel}
           >
-            <ArtifactBody
-              target={activeFile}
-              active={!layout.panelHidden}
-              closePanel={collapsePanel}
-            />
+            <Suspense fallback={null}>
+              <ArtifactBody
+                target={activeFile}
+                active={!layout.panelHidden}
+                closePanel={collapsePanel}
+              />
+            </Suspense>
           </SidePanelTabBar>
         ) : (
           <OpenedTaskDrawer
