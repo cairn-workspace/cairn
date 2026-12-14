@@ -50,6 +50,7 @@ const fail = (reason: string, opts: Omit<Failure, keyof Error> = {}): Failure =>
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const withSlash = (value: string) => `${value.replace(/(?<!\/)\/+$/, '')}/`;
+const qrBase = () => withSlash(process.env.CAIRN_WECHAT_QR_BASE?.trim() || QR_BASE);
 
 const clientHeaders = () => ({
   'iLink-App-Id': ILINK_APP_ID,
@@ -421,7 +422,7 @@ export function createWechatAdapter(): ImAdapter {
     },
 
     async loginStart(env) {
-      const response = await env.fetch(`${QR_BASE}ilink/bot/get_bot_qrcode?bot_type=${BOT_TYPE}`, {
+      const response = await env.fetch(`${qrBase()}ilink/bot/get_bot_qrcode?bot_type=${BOT_TYPE}`, {
         method: 'POST',
         headers: { ...clientHeaders(), 'content-type': 'application/json' },
         body: JSON.stringify({ local_token_list: [] }),
@@ -444,8 +445,9 @@ export function createWechatAdapter(): ImAdapter {
         logins.delete(String(loginId));
         return { status: 'expired' };
       }
+      const base = qrBase();
       const response = await env
-        .fetch(`${QR_BASE}ilink/bot/get_qrcode_status?qrcode=${encodeURIComponent(held.qrcode)}`, {
+        .fetch(`${base}ilink/bot/get_qrcode_status?qrcode=${encodeURIComponent(held.qrcode)}`, {
           headers: clientHeaders(),
           signal: AbortSignal.timeout(POLL_TIMEOUT_MS),
         })
@@ -464,7 +466,7 @@ export function createWechatAdapter(): ImAdapter {
           token: String(body.bot_token ?? ''),
           ilinkBotId: String(body.ilink_bot_id ?? ''),
           ilinkUserId: String(body.ilink_user_id ?? ''),
-          baseUrl: String(body.baseurl ?? QR_BASE),
+          baseUrl: String(body.baseurl ?? base),
         },
       };
     },
