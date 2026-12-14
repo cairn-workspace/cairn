@@ -2,7 +2,6 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import type { TailnetPeer } from '@cairn/shared';
 import {
   MACHINE_ENROLL_TTL_MS,
@@ -22,6 +21,7 @@ import { newRecordId } from '../lib/ids.js';
 import type { KeySecretBox } from '../lib/secret-box.js';
 import type { MachineDeps } from './machine-deps.js';
 import { confirmEnrollment, createEnrollment, type EnrollmentBook } from './machine-enrollment.js';
+import { machineOnlineWakeups } from './machines.js';
 import { buildRunnerBootstrapScript } from './runner-bootstrap-script.js';
 
 export type TailnetPeerView = Omit<TailnetPeer, 'enrolledMachineId'> & {
@@ -310,7 +310,6 @@ export async function spawnRunnerSsh(input: {
 
 export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstrap {
   const now = deps.now ?? Date.now;
-  const sleep = deps.sleep ?? delay;
   const runs = new Map<string, ActiveRun>();
 
   const peerSnapshot = async (): Promise<{
@@ -472,7 +471,7 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
       if (signal.aborted) return false;
       const row = deps.db.select().from(machine).where(eq(machine.id, machineId)).get();
       if (row?.online === true) return true;
-      await sleep(1_000);
+      await machineOnlineWakeups.wait(machineId, deadline - now(), signal);
     }
     return false;
   };

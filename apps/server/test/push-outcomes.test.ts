@@ -468,7 +468,7 @@ test('recovery skips an alert completed by its active sender while another fallb
   await vi.advanceTimersByTimeAsync(0);
   vi.setSystemTime(Date.now() + 600_001);
   const sweep = sweepPendingPushAlerts(s.db, fallback);
-  await vi.advanceTimersByTimeAsync(1_000);
+  await vi.advanceTimersByTimeAsync(600_000);
   expect(await active).toMatchObject({ alertStatus: 'fallback-accepted' });
   release();
   await sweep;

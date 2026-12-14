@@ -4,7 +4,6 @@ import {
   type MachineAskBody,
   type MachineAskResponse,
   redactSecrets,
-  sleep,
   stripUnsafeRecommendations,
   THREAD_REPORT_LINE_MAX,
 } from '@cairn/shared';
@@ -14,7 +13,6 @@ import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { tidyText } from '../lib/tidy-text.js';
 import { recordAnswer } from './answer-delivery.js';
-import { enqueueWorkerHandBackWake } from './chief/wakes.js';
 import { postThreadReport } from './chief.js';
 import { ASK_PARK_MS } from './chief-questions.js';
 import { reconcileOwners } from './owner.js';
@@ -24,12 +22,11 @@ import {
   type QuestionAnswer,
   readWorkerQuestion,
   updateWorkerQuestion,
+  workerQuestionWakeups,
   writeWorkerQuestion,
 } from './worker-question-store.js';
 
 export type { QuestionAnswer } from './worker-question-store.js';
-
-const POLL_MS = 400;
 
 export const WORKER_ASK_PARKED_REASON =
   'No answer yet. The question is parked under its requestId; when it is answered, this same session resumes with the answer. Say briefly what you are waiting for, then end the turn; do not keep waiting.';
@@ -131,7 +128,9 @@ export async function askWorkerQuestion(
     if (opts.signal?.aborted === true || Date.now() >= deadline) {
       return responseOf(body.requestId, content);
     }
-    await sleep(POLL_MS);
+    const now = Date.now();
+    const waitMs = Math.min(deadline - now, askedAt + parkMs - now);
+    await workerQuestionWakeups.wait(body.requestId, waitMs, opts.signal);
     content = readWorkerQuestion(deps.db, row.buildId, body.requestId) ?? content;
   }
 }

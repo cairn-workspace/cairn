@@ -38,6 +38,7 @@ import { HttpError } from '../lib/errors.js';
 import { hashCredential } from '../lib/hash.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { newMachineToken } from '../lib/keys.js';
+import { KeyedWakeup } from '../lib/wait-signal.js';
 import { includingArchived } from './active-records.js';
 import { syncAgentBrowserComputers } from './agent-browser-computer.js';
 import { emitTurnRow, emitTurnTextDelta } from './agent-turn-kernel.js';
@@ -829,6 +830,7 @@ export function markPresence(
     };
   });
   notifyRetiredMachines(deps, row.teamId, retiredIds);
+  if (admitOnline) machineOnlineWakeups.notify(machineId);
   const runtimeFingerprint = (
     claude: ClaudeCodeReport | null | undefined,
     caps: MachineCapabilities | null | undefined,
@@ -1033,6 +1035,8 @@ function retireVerifiedDuplicatesInTx(
   return retiredIds;
 }
 
+export const machineOnlineWakeups = new KeyedWakeup();
+
 export function markConnected(deps: Pick<MachineDeps, 'db' | 'hub'>, machineId: string): void {
   const { db, hub } = deps;
   const row = db.select().from(machine).where(eq(machine.id, machineId)).get();
@@ -1041,6 +1045,7 @@ export function markConnected(deps: Pick<MachineDeps, 'db' | 'hub'>, machineId: 
     .set({ online: true, lastSeenAt: nowMs() })
     .where(eq(machine.id, machineId))
     .run();
+  machineOnlineWakeups.notify(machineId);
   if (!row.online) {
     hub.publish(row.teamId, () => ({ type: 'machine_presence', machineId, online: true }));
   }

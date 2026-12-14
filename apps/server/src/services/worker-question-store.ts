@@ -7,6 +7,7 @@ import {
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { chiefMessage, message } from '../db/schema.js';
+import { KeyedWakeup } from '../lib/wait-signal.js';
 import {
   askQuestionContentOf,
   publishQuestion as publishCard,
@@ -68,6 +69,8 @@ function publishQuestion(
   });
 }
 
+export const workerQuestionWakeups = new KeyedWakeup();
+
 export function writeWorkerQuestion(
   deps: StoreDeps,
   buildId: string,
@@ -107,6 +110,7 @@ export function updateWorkerQuestion(
     .run();
   publishQuestion(deps, buildId, requestId, content, createdAt);
   settleForwardedCard(deps, requestId, content);
+  workerQuestionWakeups.notify(requestId);
 }
 
 function settleForwardedCard(

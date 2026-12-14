@@ -1,10 +1,12 @@
-import { sleep } from '@cairn/shared';
 import { and, eq, or, sql } from 'drizzle-orm';
 import nodemailer from 'nodemailer';
 import type { Db } from '../db/client.js';
 import { pushDelivery } from '../db/schema.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { KeyedWakeup } from '../lib/wait-signal.js';
 import { type PushMessage, type PushOutcome, sendPushToUser, type VapidKeys } from './push.js';
+
+export const pushAlertWakeups = new KeyedWakeup();
 
 const fallbackSendTimeoutMs = 30_000;
 const fallbackRecoveryMarginMs = 5_000;
@@ -105,7 +107,9 @@ async function settleFallback(
         process.stderr.write(`ALERT UNDELIVERED ${id}: fallback claim wait timed out\n`);
         return 'undelivered';
       }
-      await sleep(Math.min(100, remaining));
+      const staleAt =
+        (row.fallbackClaimedAt ?? row.createdAt) + fallbackSendTimeoutMs + fallbackRecoveryMarginMs;
+      await pushAlertWakeups.wait(id, Math.min(remaining, Math.max(1, staleAt - Date.now())));
     }
     let alertStatus: 'fallback-accepted' | 'undelivered' = 'undelivered';
     try {
@@ -127,6 +131,7 @@ async function settleFallback(
         ),
       )
       .run();
+    pushAlertWakeups.notify(id);
     if (alertStatus === 'undelivered') process.stderr.write(`ALERT UNDELIVERED ${id}\n`);
     return alertStatus;
   })();
@@ -157,6 +162,7 @@ export async function sweepPendingPushAlerts(
         .set({ alertStatus: 'received' })
         .where(and(eq(pushDelivery.id, row.id), eq(pushDelivery.alertStatus, 'pending')))
         .run();
+      pushAlertWakeups.notify(row.id);
     } else if (row.alertStatus === 'sending' || deadline <= now) {
       await settleFallback(
         db,
@@ -210,7 +216,7 @@ export async function sendMustReachAlert(
       }
       const remaining = deadline - Date.now();
       if (remaining <= 0) break;
-      await sleep(Math.min(1_000, remaining));
+      await pushAlertWakeups.wait(id, remaining);
     }
   }
   return { push, alertStatus: await settleFallback(db, id, message, fallback) };

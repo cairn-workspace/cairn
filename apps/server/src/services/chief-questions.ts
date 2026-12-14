@@ -6,7 +6,6 @@ import {
   type AskUserQuestionContent,
   askUserAnswerBodySchema,
   isChiefConversationId,
-  sleep,
   stripUnsafeRecommendations,
   type UserRecord,
 } from '@cairn/shared';
@@ -17,6 +16,7 @@ import { chief, chiefThread } from '../db/schema.js';
 import { HttpError, parseWith } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import {
+  chiefQuestionWakeups,
   closeQuestionsForOwnerMessage,
   isForwardedCard,
   ownerSpokeSince,
@@ -43,8 +43,6 @@ export interface ChiefQuestionDeps extends CommitEffects {
 }
 
 export { ASK_PARK_MS };
-
-const ASK_POLL_MS = 400;
 
 export function createOrGetQuestion(
   deps: ChiefQuestionDeps,
@@ -144,7 +142,10 @@ export async function holdForQuestion(
       return parkedReply(parked);
     }
     if (Date.now() >= deadline) return null;
-    await sleep(ASK_POLL_MS);
+    const now = Date.now();
+    const waitMs =
+      askedAt !== null ? Math.min(deadline - now, askedAt + parkMs - now) : deadline - now;
+    await chiefQuestionWakeups.wait(input.requestId, waitMs, input.signal);
   }
 }
 

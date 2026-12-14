@@ -16,6 +16,7 @@ import type { Db } from '../db/client.js';
 import { chiefMessage, chiefThread, coordinatorInput } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
+import { KeyedWakeup } from '../lib/wait-signal.js';
 import type { ConversationStreamHub } from './events.js';
 import { isOarWorkerCard, oarCardSessionIdOf, oarSessionMarkers } from './oar-card-markers.js';
 
@@ -160,6 +161,8 @@ export function parkedReply(content: AskUserQuestionContent): AskUserQuestionCon
   return { ...content, status: 'cancelled', cancelReason: ASK_PARKED_REASON };
 }
 
+export const chiefQuestionWakeups = new KeyedWakeup();
+
 export function writeQuestion(
   db: Db,
   threadId: string,
@@ -182,6 +185,7 @@ export function writeQuestion(
     })
     .run();
   db.update(chiefThread).set({ updatedAt: nowMs() }).where(eq(chiefThread.id, threadId)).run();
+  chiefQuestionWakeups.notify(requestId);
 }
 
 export function publishQuestion(deps: StoreDeps, threadId: string, requestId: string): void {

@@ -13,7 +13,7 @@ import { pairedDeviceIdOf } from './lib/token-auth.js';
 import { jsonBody, requireTeam, zodJson } from './routes-helpers.js';
 import { reconcilePendingAwayNotifications } from './services/notification-router.js';
 import { assertDeviceActive } from './services/paired-devices.js';
-import { sendMustReachAlert } from './services/push-alerts.js';
+import { pushAlertWakeups, sendMustReachAlert } from './services/push-alerts.js';
 import { clearClientPresence, recordClientPresence } from './services/thread-presence.js';
 
 const clientPresenceBodySchema = z
@@ -122,12 +122,14 @@ export function createPushRoutes(ctx: AppContext) {
         )
         .get();
       if (row === undefined) return c.json({ error: 'push delivery not found' }, 404);
-      if (row.receivedAt === null)
+      if (row.receivedAt === null) {
         ctx.db
           .update(pushDelivery)
           .set({ receivedAt: nowMs() })
           .where(eq(pushDelivery.id, row.id))
           .run();
+        pushAlertWakeups.notify(row.id);
+      }
       return c.json({ ok: true });
     })
     .post('/api/teams/:id/push/test', zodJson(pushTestBodySchema), (c) => {
