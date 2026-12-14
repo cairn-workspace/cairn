@@ -57,9 +57,10 @@ import type {
   OarWorkerReconcileScope,
   OarWorkerSessionHub as SessionHub,
 } from './oar-worker-dispatch-deps.js';
-import { sessionRouteModel, workPolicyFor } from './routing-rules.js';
+import { coordinatorRuleRow, workPolicyFor } from './routing-rules.js';
 import { grantedSecretNames, openEnvSecretValues } from './secrets.js';
 import { activeServerPiProviders } from './server-host-accounts.js';
+import { listAvailableTopModels } from './top-models.js';
 
 export type { OarWorkerDispatchDeps, OarWorkerReconcileScope };
 
@@ -246,7 +247,24 @@ export function resolveWorkerRoute(
     const model = runtime === 'pi' ? `${override.provider}/${override.modelId}` : override.modelId;
     return { runtime, model };
   }
-  const route = sessionRouteModel(db, teamId);
+  const top = listAvailableTopModels(db, teamId);
+  if (top.length > 0) {
+    const picked =
+      (opts.explicitRuntime !== undefined
+        ? top.find(
+            (m) => harnessRuntimeForTeamProvider(db, teamId, m.provider) === opts.explicitRuntime,
+          )
+        : undefined) ?? top[0];
+    const runtime =
+      opts.explicitRuntime ?? harnessRuntimeForTeamProvider(db, teamId, picked.provider);
+    const model = runtime === 'pi' ? `${picked.provider}/${picked.modelId}` : picked.modelId;
+    return { runtime, model };
+  }
+  const coord = coordinatorRuleRow(db, teamId);
+  const route =
+    coord !== null && coord.provider !== null && coord.modelId !== null
+      ? { provider: coord.provider, modelId: coord.modelId }
+      : null;
   const routedRuntime: HarnessRuntime =
     route === null ? 'antigravity' : harnessRuntimeForTeamProvider(db, teamId, route.provider);
   const runtime = opts.explicitRuntime ?? routedRuntime;
@@ -516,14 +534,8 @@ function runnerReportsRuntime(runner: FullMachineRow, runtime: HarnessRuntime): 
   return false;
 }
 
-function sessionRequiredCapabilities(db: Db, teamId: string): RequiredCapabilities | null {
-  return (
-    db
-      .select({ requiredCapabilities: routingRule.requiredCapabilities })
-      .from(routingRule)
-      .where(and(eq(routingRule.teamId, teamId), eq(routingRule.use, 'session')))
-      .get()?.requiredCapabilities ?? null
-  );
+function sessionRequiredCapabilities(_db: Db, _teamId: string): RequiredCapabilities | null {
+  return null;
 }
 
 /**

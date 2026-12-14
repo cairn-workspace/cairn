@@ -82,7 +82,6 @@ export interface HelperOptionItem {
   readonly runtime: string;
   readonly label?: string;
   readonly models?: readonly string[];
-  readonly profiles?: readonly string[];
   readonly available?: boolean;
 }
 
@@ -120,7 +119,6 @@ export interface CallHelperInput {
   readonly model?: string;
   readonly effort?: string;
   readonly workspaceMode?: HelperWorkspaceMode;
-  readonly profile?: string;
 }
 
 export type AdmitHelperResult =
@@ -387,7 +385,6 @@ export class HelperCrewManager {
       env: {
         CAIRN_HELPER_DEPTH: String(this.depth + 1),
         CAIRN_PARENT_SESSION_ID: this.parentSessionId,
-        ...(input.profile !== undefined ? { CAIRN_HELPER_PROFILE: input.profile } : {}),
       },
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.model !== undefined ? { model: input.model } : {}),
@@ -799,7 +796,8 @@ export function buildHelperHostTools(manager: HelperCrewManager): readonly HostT
   return [
     {
       name: 'list_helper_options',
-      description: 'List available runtimes and profiles that can be spawned as helpers.',
+      description:
+        'List available runtimes and models from 常用模型 that can be spawned as helpers.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       invoke: async () => ({ options: await manager.listHelperOptions() }),
     },
@@ -815,7 +813,6 @@ export function buildHelperHostTools(manager: HelperCrewManager): readonly HostT
           model: { type: 'string', minLength: 1 },
           effort: { type: 'string', minLength: 1 },
           workspaceMode: { type: 'string', enum: ['shared', 'worktree'] },
-          profile: { type: 'string', minLength: 1 },
         },
         required: ['runtime', 'task'],
         additionalProperties: false,
@@ -826,7 +823,6 @@ export function buildHelperHostTools(manager: HelperCrewManager): readonly HostT
         const name = readOptionalString(args, 'name');
         const model = readOptionalString(args, 'model');
         const effort = readOptionalString(args, 'effort');
-        const profile = readOptionalString(args, 'profile');
         const rawMode = args.workspaceMode;
         const workspaceMode: HelperWorkspaceMode | undefined =
           rawMode === 'shared' || rawMode === 'worktree' ? rawMode : undefined;
@@ -837,7 +833,6 @@ export function buildHelperHostTools(manager: HelperCrewManager): readonly HostT
           ...(model !== undefined ? { model } : {}),
           ...(effort !== undefined ? { effort } : {}),
           ...(workspaceMode !== undefined ? { workspaceMode } : {}),
-          ...(profile !== undefined ? { profile } : {}),
         });
       },
     },

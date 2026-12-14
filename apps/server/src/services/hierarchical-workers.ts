@@ -1,15 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import type {
-  AgentProfileRole,
   HarnessRuntime,
   HelperPolicy,
   HelperReportDeliveryState,
   HelperReportOutcome,
   HelperWorkspaceMode,
 } from '@cairn/shared';
-import { and, asc, eq, inArray, isNotNull, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { agentProfile, helperReport, session } from '../db/schema.js';
+import { helperReport, session } from '../db/schema.js';
+import { isTopModelMember } from './top-models.js';
 
 const GIB = 1024 * 1024 * 1024;
 const ACTIVE_HELPER_STATUSES = ['opening', 'active', 'stopping', 'waiting_question'] as const;
@@ -38,6 +38,7 @@ export interface AdmitHelperInput {
   readonly maxRunningHelpers: number;
   readonly isMeteredApiKey: boolean;
   readonly meteredApproved: boolean;
+  readonly model?: string;
   readonly now?: number;
 }
 
@@ -101,11 +102,16 @@ export function admitOrQueueHelper(db: Db, input: AdmitHelperInput): AdmitHelper
       reason: `parent session ${input.parentSessionId} is already ${parent.status}`,
     };
   }
-  if (input.isMeteredApiKey && !input.meteredApproved) {
+  if (
+    input.isMeteredApiKey &&
+    !input.meteredApproved &&
+    !isTopModelMember(db, input.teamId, input.model)
+  ) {
     return {
       outcome: 'rejected',
       code: 'needs_owner',
-      reason: 'metered API key helpers require owner approval or a meteredApproved profile',
+      reason:
+        'metered API key helpers require owner approval or membership in 常用模型 (team_top_models)',
     };
   }
 
@@ -438,175 +444,6 @@ export function cascadeStopHelpersForParent(
   return { stoppedHelperIds, suppressedReports: suppressed.changes };
 }
 
-export interface UpsertAgentProfileInput {
-  readonly teamId: string;
-  readonly name: string;
-  readonly runtime: HarnessRuntime;
-  readonly model?: string | null;
-  readonly effort?: string | null;
-  readonly accountId?: string | null;
-  readonly notes?: string;
-  readonly roles: readonly AgentProfileRole[];
-  readonly meteredApproved?: boolean;
-  readonly now?: number;
-}
-
-export function upsertAgentProfile(db: Db, input: UpsertAgentProfileInput): string {
-  const now = input.now ?? Date.now();
-  const existing = db
-    .select({ id: agentProfile.id })
-    .from(agentProfile)
-    .where(and(eq(agentProfile.teamId, input.teamId), eq(agentProfile.name, input.name)))
-    .get();
-
-  if (existing !== undefined) {
-    db.update(agentProfile)
-      .set({
-        runtime: input.runtime,
-        model: input.model ?? null,
-        effort: input.effort ?? null,
-        accountId: input.accountId ?? null,
-        notes: input.notes ?? '',
-        roles: [...input.roles],
-        meteredApproved: input.meteredApproved ? 1 : 0,
-        updatedAt: now,
-      })
-      .where(eq(agentProfile.id, existing.id))
-      .run();
-    return existing.id;
-  }
-
-  const id = `ap_${randomUUID()}`;
-  db.insert(agentProfile)
-    .values({
-      id,
-      teamId: input.teamId,
-      name: input.name,
-      runtime: input.runtime,
-      model: input.model ?? null,
-      effort: input.effort ?? null,
-      accountId: input.accountId ?? null,
-      notes: input.notes ?? '',
-      roles: [...input.roles],
-      meteredApproved: input.meteredApproved ? 1 : 0,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .run();
-  return id;
-}
-
-export interface AgentProfileRecord {
-  readonly id: string;
-  readonly teamId: string;
-  readonly name: string;
-  readonly runtime: HarnessRuntime;
-  readonly model: string | null;
-  readonly effort: string | null;
-  readonly accountId: string | null;
-  readonly notes: string;
-  readonly roles: readonly AgentProfileRole[];
-  readonly meteredApproved: boolean;
-  readonly createdAt: number;
-  readonly updatedAt: number;
-}
-
-function toAgentProfileRecord(row: typeof agentProfile.$inferSelect): AgentProfileRecord {
-  return {
-    id: row.id,
-    teamId: row.teamId,
-    name: row.name,
-    runtime: row.runtime,
-    model: row.model ?? null,
-    effort: row.effort ?? null,
-    accountId: row.accountId ?? null,
-    notes: row.notes,
-    roles: [...row.roles],
-    meteredApproved: Boolean(row.meteredApproved),
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-}
-
-export function listAgentProfiles(
-  db: Db,
-  teamId: string,
-  role?: AgentProfileRole,
-): AgentProfileRecord[] {
-  const rows = db
-    .select()
-    .from(agentProfile)
-    .where(eq(agentProfile.teamId, teamId))
-    .orderBy(asc(agentProfile.name))
-    .all();
-  const records = rows.map(toAgentProfileRecord);
-  return role === undefined ? records : records.filter((record) => record.roles.includes(role));
-}
-
-export function getAgentProfile(
-  db: Db,
-  teamId: string,
-  idOrName: string,
-): AgentProfileRecord | null {
-  const row = db
-    .select()
-    .from(agentProfile)
-    .where(
-      and(
-        eq(agentProfile.teamId, teamId),
-        or(eq(agentProfile.id, idOrName), eq(agentProfile.name, idOrName)),
-      ),
-    )
-    .get();
-  return row === undefined ? null : toAgentProfileRecord(row);
-}
-
-export function updateAgentProfileById(
-  db: Db,
-  teamId: string,
-  id: string,
-  patch: Partial<Omit<UpsertAgentProfileInput, 'teamId'>>,
-): AgentProfileRecord | null {
-  const existing = db
-    .select()
-    .from(agentProfile)
-    .where(and(eq(agentProfile.teamId, teamId), eq(agentProfile.id, id)))
-    .get();
-  if (existing === undefined) return null;
-
-  const updates: Partial<typeof agentProfile.$inferInsert> = {
-    updatedAt: patch.now ?? Date.now(),
-  };
-  if (patch.name !== undefined) updates.name = patch.name;
-  if (patch.runtime !== undefined) updates.runtime = patch.runtime;
-  if (patch.model !== undefined) updates.model = patch.model ?? null;
-  if (patch.effort !== undefined) updates.effort = patch.effort ?? null;
-  if (patch.accountId !== undefined) updates.accountId = patch.accountId ?? null;
-  if (patch.notes !== undefined) updates.notes = patch.notes;
-  if (patch.roles !== undefined) updates.roles = [...patch.roles];
-  if (patch.meteredApproved !== undefined) updates.meteredApproved = patch.meteredApproved ? 1 : 0;
-
-  db.update(agentProfile)
-    .set(updates)
-    .where(and(eq(agentProfile.teamId, teamId), eq(agentProfile.id, id)))
-    .run();
-
-  const updated = db
-    .select()
-    .from(agentProfile)
-    .where(and(eq(agentProfile.teamId, teamId), eq(agentProfile.id, id)))
-    .get();
-  return updated === undefined ? null : toAgentProfileRecord(updated);
-}
-
-export function deleteAgentProfile(db: Db, teamId: string, id: string): boolean {
-  const result = db
-    .delete(agentProfile)
-    .where(and(eq(agentProfile.teamId, teamId), eq(agentProfile.id, id)))
-    .run();
-  return result.changes > 0;
-}
-
 export const DEFAULT_HELPER_POLICY: HelperPolicy = 'inherit';
 
 export function resolveEffectiveHelperPolicy(input: {
@@ -635,7 +472,7 @@ export function buildWorkerHelperInstructions(
   return [
     '## Helpers (`call_helper`)',
     'You own implementation, review, merging, and verification for this task. Use helpers when independent review, parallel test authoring, or another harness adds clear value:',
-    '- Call `list_helper_options` first to inspect installed and signed-in runtimes, models, team profiles, and remaining Runner capacity.',
+    '- Call `list_helper_options` first to inspect installed and signed-in runtimes, models from 常用模型, and remaining Runner capacity.',
     '- Use `call_helper` with `workspace: "shared"` for convention read-only (`约定只读`) inspection or code review on your worktree; never ask a shared helper to modify files.',
     '- Use `call_helper` with `workspace: "own"` when a helper needs to edit code or write tests. Commit your work first (or pass `includeUncommitted: true`) and merge finished helper branches yourself via `merge_helper`.',
     '- Helpers cannot spawn nested helpers (depth 1) and never replace the Coordinator. Answer helper questions with `answer_helper`, inspect reports, and report final results to the Coordinator.',
@@ -643,4 +480,4 @@ export function buildWorkerHelperInstructions(
 }
 
 export const COORDINATOR_HELPER_BOUNDARY_NOTE =
-  'Select Worker profiles via `list_profiles` and `dispatch_task({ profile, helperPolicy })`, and split large cross-machine work into sibling top-level tasks. Workers manage their own helpers via `call_helper`; never manage helpers, merge helper branches, or expand helper details unless asked (keep helper mentions to one brief clause; use `inspect_task` for detail).';
+  'Select Worker models from 常用模型 (`team_top_models`) via `dispatch_task({ model, helperPolicy })` only when the user names a preference; otherwise omit `model` so the 1st available model in 常用模型 is used, and split large cross-machine work into sibling top-level tasks. Workers manage their own helpers via `call_helper`; never manage helpers, merge helper branches, or expand helper details unless asked (keep helper mentions to one brief clause; use `inspect_task` for detail).';

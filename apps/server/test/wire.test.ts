@@ -259,11 +259,14 @@ const INFERRED_ROUTES = [
   'POST /api/oar/sessions/{id}/handoff',
   'POST /api/teams/{id}/mcp-servers/parse-paste',
   'POST /api/teams/{teamId}/computers/{computerId}/browser-action',
+<<<<<<< HEAD
   'POST /api/teams/{teamId}/computers/{computerId}/clipboard',
   'GET /api/teams/{teamId}/agent-profiles',
   'POST /api/teams/{teamId}/agent-profiles',
   'PUT /api/teams/{teamId}/agent-profiles/{id}',
   'DELETE /api/teams/{teamId}/agent-profiles/{id}',
+=======
+>>>>>>> 855d8d024 (feat(s207): route Coordinator & Worker models via team_top_models (常用模型))
   'GET /api/teams/{id}/acp/registry',
   'POST /api/teams/{id}/machines/{machineId}/acp/agents',
   'DELETE /api/teams/{id}/machines/{machineId}/acp/agents/{agentId}',

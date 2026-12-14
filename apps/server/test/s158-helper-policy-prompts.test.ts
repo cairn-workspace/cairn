@@ -92,7 +92,7 @@ describe('s158 P5 helperPolicy and Worker/Coordinator prompts', () => {
         projectId: null,
       });
       expect(prompt).toContain(COORDINATOR_HELPER_BOUNDARY_NOTE);
-      expect(prompt).toContain('list_profiles');
+      expect(prompt).toContain('常用模型');
       expect(prompt).toContain('helperPolicy');
       expect(prompt).toContain('call_helper');
     } finally {

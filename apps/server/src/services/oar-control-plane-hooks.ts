@@ -34,6 +34,7 @@ import {
 } from './oar-card-markers.js';
 import { projectTurnContextTraced } from './project-instructions.js';
 import { evaluatePresenceRouting, type PresenceRoutingDecision } from './thread-presence.js';
+import { formatTopModelsPromptSection } from './top-models.js';
 
 export interface OarControlPlaneDeps extends ChiefQuestionDeps {
   hub: TeamStreamHub;
@@ -611,7 +612,11 @@ export function buildOarAppendSystemPrompt(
   const existing = input.existingAppendSystemPrompt?.trim() ?? '';
   const helperSection =
     input.helperPolicy !== undefined ? buildWorkerHelperInstructions(input.helperPolicy) : '';
-  const appendSystemPrompt = [existing, traced?.text ?? '', helperSection]
+  const topModelsSection =
+    input.helperPolicy !== undefined && input.helperPolicy !== 'none'
+      ? formatTopModelsPromptSection(db, input.teamId)
+      : '';
+  const appendSystemPrompt = [existing, traced?.text ?? '', helperSection, topModelsSection]
     .filter((part) => part !== '')
     .join('\n\n');
   return {

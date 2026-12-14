@@ -66,7 +66,6 @@ import {
   describeStopOutcome,
 } from './coordinator-tool-summary.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
-import { getAgentProfile, listAgentProfiles } from './hierarchical-workers.js';
 import {
   callMachineTool,
   coordinatorMachineToolName,
@@ -95,6 +94,7 @@ import {
 } from './skills.js';
 import { getTodo } from './todo-read.js';
 import { createAutonomousTodo } from './todos.js';
+import { appendTopModel, isTopModelAvailable, resolveTopModelRef } from './top-models.js';
 import { turnProvenance } from './turn-provenance.js';
 
 // A release has no workspace packages on disk: build.mjs bundles the bridge next to dist/index.mjs. From source it is the
@@ -189,7 +189,6 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   'steer_task',
   'stop_task',
   'inspect_task',
-  'list_profiles',
   'memory_search',
   'memory_write',
   'automations',
@@ -930,10 +929,10 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Optional Runner machine ID or name (e.g. "tw-dev-trial"). Omit to use the default online Runner.',
           },
-          profile: {
+          model: {
             type: 'string',
             description:
-              'Optional Agent Profile name or ID to select runtime, model, and notes for this Worker.',
+              'Optional model override (`provider/modelId`) when the owner names a model in chat, Memory, or Project Instructions; omit to use the 1st available model in 常用模型.',
           },
           helperPolicy: {
             type: 'string',
@@ -957,34 +956,33 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             : undefined;
         const projectId = resolvedProject?.id ?? rawProjectId;
         const machineId = str(args, 'machineId');
-        const profileArg = str(args, 'profile');
+        const modelArg = str(args, 'model');
         const rawHelperPolicy = str(args, 'helperPolicy');
         const helperPolicy =
           rawHelperPolicy === 'inherit' || rawHelperPolicy === 'none' ? rawHelperPolicy : undefined;
         const clientMessageId = str(args, 'clientMessageId');
-        const selectedProfile =
-          profileArg !== undefined ? getAgentProfile(deps.db, deps.teamId, profileArg) : null;
-        if (profileArg !== undefined && selectedProfile === null) {
-          throw notFound(`agent profile ${profileArg}`);
+        const parsedModel =
+          modelArg !== undefined ? resolveTopModelRef(deps.db, deps.teamId, modelArg) : null;
+        if (modelArg !== undefined && parsedModel === null) {
+          throw new HttpError(400, `Unknown or invalid model: ${modelArg}`);
         }
-        if (selectedProfile !== null && !selectedProfile.roles.includes('worker')) {
-          throw new HttpError(
-            400,
-            `agent profile ${selectedProfile.name} is not enabled for worker role`,
-          );
+        if (parsedModel !== null) {
+          const ref = {
+            provider: parsedModel.provider,
+            modelId: parsedModel.modelId,
+            thinkingLevel: null,
+          };
+          if (isTopModelAvailable(deps.db, deps.teamId, ref))
+            appendTopModel(deps.db, deps.teamId, ref);
         }
-        const effectivePrompt =
-          selectedProfile !== null && selectedProfile.notes.trim() !== ''
-            ? `${prompt}\n\n[Agent Profile Notes (${selectedProfile.name})]\n${selectedProfile.notes.trim()}`
-            : prompt;
         const startedAt = nowMs();
         const dispatched = await dispatchOarWorker(dispatchDeps, {
-          prompt: effectivePrompt,
+          prompt,
           parentChiefThreadId: deps.threadId ?? null,
           ...(projectId !== undefined ? { projectId } : {}),
           ...(machineId !== undefined ? { machineId } : {}),
           ...(clientMessageId !== undefined ? { clientMessageId } : {}),
-          ...(selectedProfile !== null ? { runtime: selectedProfile.runtime } : {}),
+          ...(parsedModel !== null ? { routeOverrideModel: parsedModel } : {}),
           ...(helperPolicy !== undefined ? { helperPolicy } : {}),
           // The Coordinator's prompt is model-authored: it never authorizes attachments.
           grantPromptAttachments: false,
@@ -1052,34 +1050,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           ...dispatched,
           ...todoResult,
           ...(resolvedMachineName !== null ? { machineName: resolvedMachineName } : {}),
-          ...(selectedProfile !== null ? { profile: selectedProfile.name } : {}),
+          ...(parsedModel !== null
+            ? { model: `${parsedModel.provider}/${parsedModel.modelId}` }
+            : {}),
           asyncDispatch: true,
           summary: plain.summary,
           note: plain.note,
-        };
-      },
-    },
-    {
-      name: 'list_profiles',
-      description:
-        'List configured Agent Profiles for this team, optionally filtered by role (coordinator, worker, or helper).',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          role: {
-            type: 'string',
-            enum: ['worker', 'helper'],
-          },
-        },
-        additionalProperties: false,
-      },
-      invoke: async (args) => {
-        const rawRole = str(args, 'role');
-        if (rawRole !== undefined && rawRole !== 'worker' && rawRole !== 'helper') {
-          throw new HttpError(400, 'list_profiles role must be worker or helper');
-        }
-        return {
-          profiles: listAgentProfiles(deps.db, deps.teamId, rawRole),
         };
       },
     },

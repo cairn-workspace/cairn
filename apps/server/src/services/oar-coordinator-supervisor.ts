@@ -74,6 +74,7 @@ import { turnForcesOutboundApproval } from './report-turn.js';
 import { activeServerPiProviders } from './server-host-accounts.js';
 import { scanLocalSkills } from './skills.js';
 import { buildCoordinatorShipPromptSection } from './task-ship.js';
+import { formatTopModelsPromptSection } from './top-models.js';
 
 export type CoordinatorTurnKind =
   | 'user'
@@ -406,6 +407,10 @@ export function defaultAppendSystemPromptLoader(
     const shipRules = buildCoordinatorShipPromptSection(db, teamId, projectId);
     if (shipRules !== '') {
       sections.push(shipRules);
+    }
+    const topModelsSection = formatTopModelsPromptSection(db, teamId);
+    if (topModelsSection !== '') {
+      sections.push(topModelsSection);
     }
     return sections.join('\n\n');
   };

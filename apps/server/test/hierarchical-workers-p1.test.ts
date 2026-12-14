@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { agentProfile, helperReport, session } from '../src/db/schema.js';
+import { helperReport, session } from '../src/db/schema.js';
 import {
   admitOrQueueHelper,
   canWakeCoordinatorForWorker,
@@ -9,7 +9,6 @@ import {
   dequeueNextHelperForMachine,
   markHelperReportDelivered,
   recordHelperReport,
-  upsertAgentProfile,
 } from '../src/services/hierarchical-workers.js';
 import { bootServer, insertMachine } from './helpers.js';
 
@@ -266,35 +265,5 @@ describe('hierarchical workers P1: admission, round-robin queue, idempotent repo
       .where(eq(helperReport.id, late.reportId))
       .get();
     expect(persisted?.deliveryState).toBe('undelivered_parent_stopped');
-  });
-
-  test('upserts team-scoped agent_profile rows', () => {
-    const env = createTestEnv();
-    const { db, teamId } = env;
-    const id1 = upsertAgentProfile(db, {
-      teamId,
-      name: '复审 · Codex',
-      runtime: 'codex',
-      model: 'gpt-5-codex',
-      effort: 'high',
-      notes: '独立代码复审',
-      roles: ['helper'],
-      meteredApproved: false,
-    });
-    const id2 = upsertAgentProfile(db, {
-      teamId,
-      name: '复审 · Codex',
-      runtime: 'codex',
-      model: 'gpt-5-codex',
-      effort: 'medium',
-      notes: '独立代码复审（更新）',
-      roles: ['worker', 'helper'],
-      meteredApproved: true,
-    });
-    expect(id2).toBe(id1);
-    const row = db.select().from(agentProfile).where(eq(agentProfile.id, id1)).get();
-    expect(row?.effort).toBe('medium');
-    expect(row?.roles).toEqual(['worker', 'helper']);
-    expect(row?.meteredApproved).toBe(1);
   });
 });

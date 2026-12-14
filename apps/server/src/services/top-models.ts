@@ -9,8 +9,11 @@ import {
 import { eq } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import type { Db } from '../db/client.js';
-import { teamTopModels } from '../db/schema.js';
+import { provider, teamTopModels } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
+import { stepRuntimeFor } from './dispatch-eligibility.js';
+import { getModelLiveness } from './model-liveness.js';
+import { providerRefusal } from './routing-rules.js';
 
 type FavoriteStore = Pick<Db, 'select' | 'insert'>;
 
@@ -121,4 +124,81 @@ export function appendTopModel(
   const models = [...current, model];
   writeTopModels(db, teamId, models);
   return { added: true, models };
+}
+
+export function isTopModelMember(
+  db: FavoriteStore,
+  teamId: string,
+  modelRef: string | undefined,
+): boolean {
+  if (!modelRef) return false;
+  const trimmed = modelRef.trim();
+  if (!trimmed) return false;
+  const models = readTopModels(db, teamId).models ?? [];
+  const slash = trimmed.indexOf('/');
+  if (slash > 0) {
+    const provider = trimmed.slice(0, slash);
+    const modelId = trimmed.slice(slash + 1);
+    return favoriteModelOf(models, { provider, modelId }) !== undefined;
+  }
+  return models.some((m) => m.modelId === trimmed);
+}
+
+export function isTopModelAvailable(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  model: TopModel,
+): boolean {
+  if (getModelLiveness(teamId, model.provider, model.modelId) === 'dead') return false;
+  if (stepRuntimeFor(model.provider) === 'pi') {
+    return providerRefusal(db, teamId, model.provider) === null;
+  }
+  return true;
+}
+
+export function listAvailableTopModels(db: Pick<Db, 'select'>, teamId: string): TopModel[] {
+  const models = readTopModels(db, teamId).models ?? [];
+  return models.filter((m) => isTopModelAvailable(db, teamId, m));
+}
+
+export function resolveTopModelRef(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  rawModel: string,
+): { provider: string; modelId: string } | null {
+  const trimmed = rawModel.trim();
+  if (!trimmed) return null;
+  const slash = trimmed.indexOf('/');
+  if (slash > 0) {
+    const prov = trimmed.slice(0, slash).trim();
+    const modelId = trimmed.slice(slash + 1).trim();
+    return prov && modelId ? { provider: prov, modelId } : null;
+  }
+  const top = readTopModels(db, teamId).models ?? [];
+  const inTop = top.find((m) => m.modelId === trimmed);
+  if (inTop) return { provider: inTop.provider, modelId: inTop.modelId };
+  const provRows = db
+    .select({ providerId: provider.providerId, models: provider.models })
+    .from(provider)
+    .where(eq(provider.teamId, teamId))
+    .all();
+  for (const row of provRows) {
+    if (row.models.some((m) => m.id === trimmed)) {
+      return { provider: row.providerId, modelId: trimmed };
+    }
+  }
+  return null;
+}
+
+export function formatTopModelsPromptSection(db: Pick<Db, 'select'>, teamId: string): string {
+  const models = listAvailableTopModels(db, teamId);
+  if (models.length === 0) return '';
+  const lines = models.map((m, idx) => `${idx + 1}. \`${m.provider}/${m.modelId}\``);
+  return [
+    '## 常用模型 (Team Top Models)',
+    'Use this ordered pool for `dispatch_task` and `call_helper` (no role or privilege labels):',
+    ...lines,
+    '- Default: omit `model` on `dispatch_task` to select #1 (trying in list order if unavailable, falling back to Coordinator model only when empty).',
+    '- Explicit preference: pass `model: "<provider>/<modelId>"` when the owner names a model in chat, Memory, or Project Instructions.',
+  ].join('\n');
 }

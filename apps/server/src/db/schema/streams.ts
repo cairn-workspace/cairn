@@ -1,5 +1,4 @@
 import type {
-  AgentProfileRole,
   HarnessRuntime,
   HelperReportDeliveryState,
   HelperReportOutcome,
@@ -151,25 +150,4 @@ export const helperReport = sqliteTable(
     uniqueIndex('helper_report_helper_turn_idx').on(t.helperSessionId, t.turn),
     index('helper_report_parent_delivery_idx').on(t.parentSessionId, t.deliveryState),
   ],
-);
-
-export const agentProfile = sqliteTable(
-  'agent_profile',
-  {
-    id: text('id').primaryKey(),
-    teamId: text('team_id')
-      .notNull()
-      .references(() => team.id),
-    name: text('name').notNull(),
-    runtime: text('runtime').$type<HarnessRuntime>().notNull(),
-    model: text('model'),
-    effort: text('effort'),
-    accountId: text('account_id'),
-    notes: text('notes').notNull().default(''),
-    roles: json<AgentProfileRole[]>('roles').notNull(),
-    meteredApproved: integer('metered_approved').notNull().default(0),
-    createdAt: epochMs('created_at').notNull(),
-    updatedAt: epochMs('updated_at').notNull(),
-  },
-  (t) => [uniqueIndex('agent_profile_team_name_idx').on(t.teamId, t.name)],
 );
