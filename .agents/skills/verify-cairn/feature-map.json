@@ -3427,6 +3427,7 @@
           "apps/web/test/memory-learning-loop.test.ts",
           "apps/web/test/memory-list.test.ts",
           "apps/web/test/motion-picks.test.ts",
+          "apps/web/test/perf-lazy-i18n-and-delay.test.ts",
           "apps/web/test/project-home-redirect.test.ts",
           "apps/web/test/providers-ui-redesign.test.ts",
           "apps/web/test/rapid-model-picker.test.ts",

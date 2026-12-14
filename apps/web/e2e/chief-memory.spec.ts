@@ -237,6 +237,7 @@ async function openMemoryPanel(page: Page) {
       .getByRole('link', { name: '高级' })
       .click();
   } else {
+    await expect(page.getByTestId('drawer-toggle')).toBeVisible();
     if ((await drawer.count()) === 0) await page.getByTestId('drawer-toggle').click();
     await drawer.getByTestId('drawer-tab-advanced').click();
   }

@@ -1,7 +1,5 @@
 import { StrictMode } from 'react';
-import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { App, router } from './App.js';
 import {
   followDesktopNavigation,
   markDesktopShell,
@@ -10,6 +8,7 @@ import {
 } from './desktop-shell.js';
 import { loadEnDict } from './i18n/dict.js';
 import { applyLocaleLang, readStoredLocale } from './i18n/locale.js';
+import { armBootSearchShortcut } from './keymap/keymap.js';
 import { trackPointerFocus } from './pointer-focus.js';
 import { safeLocalStorage, safeSessionStorage } from './safe-storage.js';
 import { entryScriptOf, reloadOnNewDeploy, reloadOnStaleBuild } from './stale-build-reload.js';
@@ -23,7 +22,6 @@ paintTheme(readStoredTheme(bootStorage));
 if (markDesktopShell(document.documentElement, navigator.userAgent, window.location.pathname)) {
   syncDesktopFullScreen(document.documentElement);
 }
-followDesktopNavigation((path) => void router.navigate(path));
 followSystemTheme(bootStorage);
 applyLocaleLang(readStoredLocale(bootStorage));
 void showPendingRollbackNotice();
@@ -73,25 +71,29 @@ if (container == null) {
 }
 const rootContainer = container;
 
+armBootSearchShortcut();
+const appPromise = import('./App.js');
+
 function mount(): void {
-  flushSync(() => {
+  void appPromise.then(({ App, router }) => {
+    followDesktopNavigation((path) => void router.navigate(path));
     createRoot(rootContainer).render(
       <StrictMode>
         <App />
       </StrictMode>,
     );
-  });
-  requestAnimationFrame(() => {
     requestAnimationFrame(() => {
-      const boot = document.getElementById('boot');
-      if (boot === null) return;
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        boot.remove();
-        return;
-      }
-      boot.style.pointerEvents = 'none';
-      boot.style.opacity = '0';
-      window.setTimeout(() => boot.remove(), 240);
+      requestAnimationFrame(() => {
+        const boot = document.getElementById('boot');
+        if (boot === null) return;
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          boot.remove();
+          return;
+        }
+        boot.style.pointerEvents = 'none';
+        boot.style.opacity = '0';
+        window.setTimeout(() => boot.remove(), 240);
+      });
     });
   });
 }

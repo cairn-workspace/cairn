@@ -89,4 +89,16 @@ describe('Slice 5.3 web performance optimizations', () => {
     );
     expect(convoSkeletonSrc).toContain('useDelayedLoading');
   });
+
+  test('keeps main.tsx boot graph lazy for Gate 7 warm TTI and buffers boot search shortcut', () => {
+    const srcRoot = resolve(import.meta.dirname, '../src');
+    const mainSrc = readFileSync(join(srcRoot, 'main.tsx'), 'utf8');
+    expect(mainSrc).not.toMatch(/^import\s+.*\bflushSync\b/m);
+    expect(mainSrc).not.toMatch(/^import\s+.*\.\/App\.js/m);
+    expect(mainSrc).toContain("import('./App.js')");
+    expect(mainSrc).toContain('armBootSearchShortcut');
+
+    const spSrc = readFileSync(join(srcRoot, 'overlay/search-panel.tsx'), 'utf8');
+    expect(spSrc).toContain('consumeBootSearchShortcut');
+  });
 });

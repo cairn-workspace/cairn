@@ -30,7 +30,12 @@ import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { PROJECT_ID, PROJECT_NAME } from '../fixtures/core.js';
 import type { FixtureSet, TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
-import { type KeyedCommandId, keyLabel, useKeyCommand } from '../keymap/keymap.js';
+import {
+  consumeBootSearchShortcut,
+  type KeyedCommandId,
+  keyLabel,
+  useKeyCommand,
+} from '../keymap/keymap.js';
 import { PHASE_STATUS, PHASE_UI } from '../phase.js';
 import { searchTodosLocally } from '../search/local-search.js';
 import { ChipProblems, QueryChip, SyntaxHelp } from '../search/query-chip.js';
@@ -810,5 +815,10 @@ export function useSearchState(initialOpen: boolean, initialQuery: string, keys 
   const [query, setQuery] = useState(initialQuery);
   useKeyCommand('search.toggle', () => setOpen((value) => !value), keys);
   useKeyCommand('search.open', () => setOpen(true), keys);
+  useEffect(() => {
+    if (keys && consumeBootSearchShortcut()) {
+      setOpen((value) => !value);
+    }
+  }, [keys]);
   return { open, setOpen, query, setQuery };
 }
