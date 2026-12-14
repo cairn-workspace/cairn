@@ -1,6 +1,6 @@
 import semver from 'semver';
 import { z } from 'zod';
-import type { DesktopUpdateBlocker } from './desktop-shell.js';
+import { type DesktopUpdateBlocker, isHotStampRunnerVersion } from './desktop-shell.js';
 
 export const HOST_UPDATE_REQUEST_FILE = 'host-update-request.json';
 export const HOST_UPDATE_STATUS_FILE = 'host-update-status.json';
@@ -145,7 +145,15 @@ export function isServerVersionNewer(next: string | null, previous: string | nul
   if (next === null || previous === null) return false;
   const parsedNext = semver.valid(next);
   const parsedPrevious = semver.valid(previous);
-  if (parsedNext !== null && parsedPrevious !== null) return semver.gt(parsedNext, parsedPrevious);
+  if (parsedNext !== null && parsedPrevious !== null) {
+    if (isHotStampRunnerVersion(parsedPrevious) && !isHotStampRunnerVersion(parsedNext)) {
+      return true;
+    }
+    if (isHotStampRunnerVersion(parsedNext) && !isHotStampRunnerVersion(parsedPrevious)) {
+      return false;
+    }
+    return semver.gt(parsedNext, parsedPrevious);
+  }
   return next !== previous;
 }
 

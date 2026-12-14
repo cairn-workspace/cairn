@@ -533,6 +533,12 @@ export function runnerPlatformKey(platform: string, arch: string): string {
   return `${os}-${arch}`;
 }
 
+export function isHotStampRunnerVersion(version: string | null | undefined): boolean {
+  if (version == null) return false;
+  const parsed = semver.valid(version);
+  return parsed?.startsWith('0.2.0-hot.') ?? false;
+}
+
 export function runnerUpdateFrom(
   manifest: RunnerReleaseManifest,
   currentVersion: string | null,
@@ -542,7 +548,10 @@ export function runnerUpdateFrom(
 ): RunnerUpdate | null {
   if (currentVersion !== null && currentVersion !== '0.0.0') {
     const parsedCurrent = semver.valid(currentVersion);
-    if (parsedCurrent === null || !semver.gt(manifest.version, parsedCurrent)) return null;
+    if (parsedCurrent === null) return null;
+    const escapingHotStamp =
+      isHotStampRunnerVersion(parsedCurrent) && !isHotStampRunnerVersion(manifest.version);
+    if (!escapingHotStamp && !semver.gt(manifest.version, parsedCurrent)) return null;
   }
   const file = manifest.files[runnerPlatformKey(platform, arch)];
   if (file === undefined) return null;

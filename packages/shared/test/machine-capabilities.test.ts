@@ -11,7 +11,9 @@ import {
   osPlatformOf,
   parseReportedCapabilities,
   parseStoredCapabilities,
+  RUNNER_PROTOCOL_VERSION,
   requiredCapabilitiesSchema,
+  runnerNeedsVersionUpdate,
   stepJournalRowSchema,
 } from '../src/index.js';
 
@@ -847,5 +849,44 @@ describe('machineDesktopSchema & desktop stream control frames (s112 shared cont
     expect(machineStreamEventSchema.parse({ type: 'machine.desktop.start_driver' })).toEqual({
       type: 'machine.desktop.start_driver',
     });
+  });
+
+  it('runnerNeedsVersionUpdate escapes 0.2.0-hot.* toward 0.1.x while rejecting real downgrades', () => {
+    expect(
+      runnerNeedsVersionUpdate(
+        {
+          runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+          runnerReleaseVersion: '0.2.0-hot.20261214171008.g915cb6f',
+        },
+        '0.1.900',
+      ),
+    ).toBe(true);
+    expect(
+      runnerNeedsVersionUpdate(
+        {
+          runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+          runnerReleaseVersion: '0.1.901',
+        },
+        '0.1.900',
+      ),
+    ).toBe(false);
+    expect(
+      runnerNeedsVersionUpdate(
+        {
+          runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+          runnerReleaseVersion: '0.2.0-hot.20261214171008.g915cb6f',
+        },
+        '0.2.0-hot.20261214180000.g1111111',
+      ),
+    ).toBe(true);
+    expect(
+      runnerNeedsVersionUpdate(
+        {
+          runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+          runnerReleaseVersion: '0.2.0-hot.20261214180000.g1111111',
+        },
+        '0.2.0-hot.20261214171008.g915cb6f',
+      ),
+    ).toBe(false);
   });
 });

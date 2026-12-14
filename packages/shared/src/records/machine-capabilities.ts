@@ -1,5 +1,6 @@
 import semver from 'semver';
 import { z } from 'zod';
+import { isHotStampRunnerVersion } from '../desktop-shell.js';
 import { oarRuntimeInventoryEntrySchema } from '../oar-harnesses.js';
 import { THINKING_LEVELS, thinkingLevelSchema } from '../thinking-levels.js';
 import { reportedModelSchema, runtimeUpdateStatusSchema } from './model-source.js';
@@ -630,6 +631,9 @@ export function runnerNeedsVersionUpdate(
       capabilities.runnerAutoUpdate?.supported === true &&
       capabilities.runnerAutoUpdate.state !== 'unsupported'
     );
+  }
+  if (isHotStampRunnerVersion(parsedCurrent) && !isHotStampRunnerVersion(parsedTarget)) {
+    return true;
   }
   return semver.lt(parsedCurrent, parsedTarget);
 }

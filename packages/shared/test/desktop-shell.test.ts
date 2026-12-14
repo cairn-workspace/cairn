@@ -5,11 +5,17 @@ import {
   desktopReleaseManifestSchema,
   desktopUpdateFrom,
   isDesktopNotifyPayload,
+  isHotStampRunnerVersion,
   RUNNER_ARTIFACTS_TAG,
   resolveUpdateFeedBase,
   runnerReleaseManifestSchema,
   runnerUpdateFrom,
 } from '../src/desktop-shell.js';
+import {
+  RUNNER_PROTOCOL_VERSION,
+  runnerNeedsVersionUpdate,
+} from '../src/records/machine-capabilities.js';
+import { isServerVersionNewer } from '../src/server-version.js';
 
 const SHA = 'ab'.repeat(32);
 
@@ -212,5 +218,71 @@ describe('runnerUpdateFrom and resolveUpdateFeedBase', () => {
       name: file.name,
     });
     expect(runnerUpdateFrom(tagged, '0.1.900', 'arm64', 'darwin')).toBeNull();
+    expect(runnerUpdateFrom(tagged, '0.1.901', 'arm64', 'darwin')).toBeNull();
+    expect(
+      runnerUpdateFrom(tagged, '0.2.0-hot.20261214171008.g915cb6f', 'arm64', 'darwin'),
+    ).toEqual({
+      version: '0.1.900',
+      url: 'https://github.com/xiechimon/cairn/releases/download/runner-artifacts/cairn-runner-0.1.900-darwin-arm64.tar.gz',
+      size: 55_000,
+      sha256: SHA,
+      name: file.name,
+    });
+  });
+
+  test('hot-stamp version helpers allow escaping 0.2.0-hot.* to 0.1.x while rejecting real downgrades', () => {
+    expect(isHotStampRunnerVersion('0.2.0-hot.20261214171008.g915cb6f')).toBe(true);
+    expect(isHotStampRunnerVersion('0.1.1306')).toBe(false);
+    expect(isHotStampRunnerVersion('0.2.0')).toBe(false);
+    expect(isHotStampRunnerVersion('invalid')).toBe(false);
+    expect(isHotStampRunnerVersion(null)).toBe(false);
+    expect(isHotStampRunnerVersion(undefined)).toBe(false);
+
+    expect(isServerVersionNewer('0.1.1306', '0.2.0-hot.20261214171008.g915cb6f')).toBe(true);
+    expect(isServerVersionNewer('0.2.0-hot.20261214171008.g915cb6f', '0.1.1306')).toBe(false);
+    expect(
+      isServerVersionNewer(
+        '0.2.0-hot.20261214180000.g1111111',
+        '0.2.0-hot.20261214171008.g915cb6f',
+      ),
+    ).toBe(true);
+    expect(isServerVersionNewer('0.1.1306', '0.1.1307')).toBe(false);
+
+    expect(
+      runnerNeedsVersionUpdate(
+        {
+          runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+          runnerReleaseVersion: '0.2.0-hot.20261214171008.g915cb6f',
+        },
+        '0.1.900',
+      ),
+    ).toBe(true);
+    expect(
+      runnerNeedsVersionUpdate(
+        {
+          runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+          runnerReleaseVersion: '0.1.901',
+        },
+        '0.1.900',
+      ),
+    ).toBe(false);
+    expect(
+      runnerNeedsVersionUpdate(
+        {
+          runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+          runnerReleaseVersion: '0.2.0-hot.20261214171008.g915cb6f',
+        },
+        '0.2.0-hot.20261214180000.g1111111',
+      ),
+    ).toBe(true);
+    expect(
+      runnerNeedsVersionUpdate(
+        {
+          runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+          runnerReleaseVersion: '0.2.0-hot.20261214180000.g1111111',
+        },
+        '0.2.0-hot.20261214171008.g915cb6f',
+      ),
+    ).toBe(false);
   });
 });

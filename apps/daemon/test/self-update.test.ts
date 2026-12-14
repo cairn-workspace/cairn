@@ -742,4 +742,74 @@ describe('standalone runner self-update', () => {
     );
     updater.stop();
   });
+
+  test('escapes 0.2.0-hot.* stamp toward 0.1.x release and preserves 0.1.x active slot in syncBaseBinaryOverride', async () => {
+    const su = await import('../src/self-update.js');
+    const home = makeTestTempDir('cairn-su-hot-escape-');
+    tempDirs.push(home);
+
+    const pkgSrc = makeTestTempDir('cairn-su-hot-escape-pkg-');
+    tempDirs.push(pkgSrc);
+    mkdirSync(join(pkgSrc, 'dist'), { recursive: true });
+    writeFileSync(
+      join(pkgSrc, 'dist', 'cli.mjs'),
+      'if (process.argv.includes("--version")) { console.log("0.1.1306"); process.exit(0); }\n',
+    );
+    const tar = join(home, 'runner-0.1.1306.tar.gz');
+    const meta = createTarGz(pkgSrc, tar);
+
+    let exitedCode: number | null = null;
+    const updater = su.createRunnerSelfUpdater({
+      cairnHome: home,
+      currentVersion: '0.2.0-hot.20261214171008.g915cb6f',
+      scriptPath: join(home, 'base', 'cli.mjs'),
+      install: { supported: true, reason: null },
+      attemptId: 'att-hot-escape',
+      now: () => 1_700_000_000_000,
+      isIdle: () => true,
+      pauseClaims: () => {},
+      resumeClaims: () => {},
+      exitForSwap: (code: number) => {
+        exitedCode = code;
+      },
+      fetchImpl: async (input) => {
+        const url = String(input);
+        const key = runnerPlatformKey(process.platform, process.arch);
+        if (url.endsWith('/runner-latest.json')) {
+          return new Response(
+            JSON.stringify({
+              version: '0.1.1306',
+              files: {
+                [key]: {
+                  name: 'cairn-runner-0.1.1306.tar.gz',
+                  size: meta.size,
+                  sha256: meta.sha256,
+                },
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(readFileSync(tar), { status: 200 });
+      },
+      env: { CAIRN_UPDATE_FEED_URL: 'https://feed.example.test' },
+    });
+
+    await updater.notifyUpdateAvailable('0.1.1306');
+    expect(updater.report().state).toBe('waiting-idle');
+    await updater.tickDrain();
+    expect(exitedCode).toBe(75);
+    expect(su.readSelfUpdateState(home).pending).toBe('0.1.1306');
+    updater.stop();
+
+    su.writeSelfUpdateState(home, {
+      activeVersion: '0.1.1306',
+      previousVersion: null,
+      pending: null,
+      blocked: {},
+      notice: null,
+    });
+    const synced = su.syncBaseBinaryOverride(home, '0.2.0-hot.20261214171008.g915cb6f');
+    expect(synced.activeVersion).toBe('0.1.1306');
+  });
 });
