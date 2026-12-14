@@ -611,6 +611,48 @@ describe('ship-cairn-task single-trunk main workflow', () => {
         'expected tail failure marker from e2e stdout',
       );
       assert.ok(e2eOut.length < 40_000, `expected bounded output, got ${e2eOut.length}`);
+
+      const stderrOnlyPreflight = path.join(rootDir, 'stderr-only-preflight.mjs');
+      fs.writeFileSync(
+        stderrOnlyPreflight,
+        [
+          "import fs from 'node:fs';",
+          'const noisy = "\\x1b[33mWARN\\x1b[0m biome ci . stderr warning line padding 0123456789abcdef\\n";',
+          'fs.writeSync(2, noisy.repeat(Math.ceil((150 * 1024) / noisy.length)));',
+          'fs.writeSync(2, "https://github.com/xiechimon/cairn/actions/runs/49229999999\\nTAIL_STDERR_ONLY_ERROR\\n");',
+          'process.exit(1);',
+        ].join('\n'),
+        'utf8',
+      );
+      const stderrOnlyRes = spawnSync(
+        process.execPath,
+        [SHIP_SCRIPT, '--slice', 's207-stderr-only', '--worktree', cloneDir],
+        {
+          cwd: cloneDir,
+          env: { ...preflightEnv, CAIRN_PREFLIGHT_SCRIPT: stderrOnlyPreflight },
+          encoding: 'utf8',
+          maxBuffer: 20 * 1024 * 1024,
+        },
+      );
+      assert.notEqual(stderrOnlyRes.status, 0);
+      const stderrOnlyOut = `${stderrOnlyRes.stderr}\n${stderrOnlyRes.stdout}`;
+      assert.equal(
+        ansiRe.test(stderrOnlyOut),
+        false,
+        'expected ANSI escapes stripped on stderr-only',
+      );
+      assert.ok(
+        stderrOnlyOut.includes('https://github.com/xiechimon/cairn/actions/runs/49229999999'),
+        'expected GitHub Actions run URL preserved on 150KB stderr-only failure',
+      );
+      assert.ok(
+        stderrOnlyOut.includes('TAIL_STDERR_ONLY_ERROR'),
+        'expected tail marker preserved on 150KB stderr-only failure',
+      );
+      assert.ok(
+        stderrOnlyOut.length < 40_000,
+        `expected bounded output on stderr-only, got ${stderrOnlyOut.length}`,
+      );
     } finally {
       fs.rmSync(rootDir, { recursive: true, force: true });
     }

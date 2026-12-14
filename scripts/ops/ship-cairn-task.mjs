@@ -171,7 +171,8 @@ function ensureRebasedOntoBase(worktreeDir, baseRef) {
   const rebase = runGit(worktreeDir, ['rebase', baseRef], { allowFail: true });
   if (!rebase.ok) {
     runGit(worktreeDir, ['rebase', '--abort'], { allowFail: true });
-    fail(`Automatic rebase onto '${baseRef}' failed with conflicts:\n${rebase.err || rebase.out}`);
+    const rebaseDetail = formatFailureOutput({ stdout: rebase.out, stderr: rebase.err });
+    fail(`Automatic rebase onto '${baseRef}' failed with conflicts:\n${rebaseDetail}`);
   }
   return true;
 }

@@ -488,8 +488,12 @@ function verifyGithubActionsGate({
       runId,
       logContent,
     });
+    const ciDetail = formatFailureOutput({
+      stdout: res.stdout ?? '',
+      stderr: res.stderr ?? '',
+    });
     fail(
-      `GitHub Actions CI verification failed for ${headSha} (code ${res.status ?? 1}): ${(res.stderr || res.stdout || '').trim()}`,
+      `GitHub Actions CI verification failed for ${headSha} (code ${res.status ?? 1}): ${ciDetail}`,
       1,
       { code: 'GITHUB_CI_NOT_GREEN', run_id: runId },
     );
