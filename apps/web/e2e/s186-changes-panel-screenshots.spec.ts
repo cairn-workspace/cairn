@@ -4,6 +4,8 @@ import { expect, type Page, test } from '@playwright/test';
 import { mockLive, PROJECT, TASK, THREAD } from './chief-home-mock';
 
 const SHOT_DIR = process.env.S186_SHOT_DIR ?? '/tmp/s186-shots';
+const DIR_TAG = process.env.S186_DIR_TAG ?? 'dirA';
+const SKIP_BEFORE = process.env.S186_SKIP_BEFORE === '1';
 const SESSION = TASK.latestBuildId;
 const BRANCH = `cairn/task-${SESSION}`;
 const HEAD = '3f9c2ab71d04e6b5c8a9f0e1d2c3b4a5f6e7d8c9';
@@ -31,7 +33,7 @@ const DIFF_FIXTURE = {
             { kind: 'add', oldLine: null, newLine: 14, text: '  for (const task of tasks) {' },
             { kind: 'add', oldLine: null, newLine: 15, text: '    totals.set(task.columnId, (totals.get(task.columnId) ?? 0) + 1);' },
             { kind: 'add', oldLine: null, newLine: 16, text: '  }' },
-            { kind: 'add', oldLine: null, newLine: 17, text: '  return columns.map((col) => ({ ...col, count: totals.get(col.id) ?? 0 }));' },
+            { kind: 'add', oldLine: null, newLine: 17, text: '  return columns.map((col) => ({ ...col, count: totals.get(col.id) ?? 0, updatedAt: new Date().toISOString() }));' },
             { kind: 'context', oldLine: 14, newLine: 18, text: '}' },
           ],
         },
@@ -183,9 +185,10 @@ const SCENARIOS: readonly ScenarioDef[] = [
 async function captureScenario(
   page: Page,
   scenario: ScenarioDef,
-  mode: 'before' | 'optionA' | 'optionB',
+  mode: 'before' | 'optionB',
   width: 1440 | 390,
   theme: 'light' | 'dark',
+  tag = mode,
 ) {
   await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
   await page.emulateMedia({ colorScheme: theme });
@@ -230,10 +233,7 @@ async function captureScenario(
       await expect(toggle).toBeVisible();
       await toggle.click();
       await expect(page.getByTestId('task-changes-panel')).toBeVisible();
-      if (scenario.id === 'conflict' && mode === 'optionA') {
-        await page.getByTestId('task-changes-ship-button').click();
-        await expect(page.getByTestId('task-changes-conflict')).toBeVisible();
-      }
+      await expect(page.getByTestId('task-changes-ship-button')).toHaveCount(0);
     } else {
       await expect(page.getByTestId('task-changes-toggle')).toHaveCount(0);
     }
@@ -243,7 +243,7 @@ async function captureScenario(
   }
 
   mkdirSync(SHOT_DIR, { recursive: true });
-  const file = join(SHOT_DIR, `${mode}-${scenario.id}-${width}-${theme}.png`);
+  const file = join(SHOT_DIR, `${tag}-${scenario.id}-${width}-${theme}.png`);
   await page.screenshot({ path: file });
 }
 
@@ -255,14 +255,13 @@ test('capture all s186 real changes panel screenshots', async ({ page }) => {
   for (const scenario of SCENARIOS) {
     for (const width of widths) {
       for (const theme of themes) {
-        await captureScenario(page, scenario, 'optionA', width, theme);
+        await captureScenario(page, scenario, 'optionB', width, theme, DIR_TAG);
       }
     }
   }
-  await captureScenario(page, SCENARIOS[0], 'before', 1440, 'light');
-  await captureScenario(page, SCENARIOS[0], 'before', 1440, 'dark');
-  await captureScenario(page, SCENARIOS[0], 'before', 390, 'light');
-  await captureScenario(page, SCENARIOS[0], 'optionB', 1440, 'light');
-  await captureScenario(page, SCENARIOS[0], 'optionB', 1440, 'dark');
-  await captureScenario(page, SCENARIOS[0], 'optionB', 390, 'light');
+  if (!SKIP_BEFORE) {
+    await captureScenario(page, SCENARIOS[0], 'before', 1440, 'light', 'before');
+    await captureScenario(page, SCENARIOS[0], 'before', 1440, 'dark', 'before');
+    await captureScenario(page, SCENARIOS[0], 'before', 390, 'light', 'before');
+  }
 });

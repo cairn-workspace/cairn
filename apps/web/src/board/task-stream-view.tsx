@@ -71,12 +71,17 @@ interface StreamDependencies extends OarWorkerStreamDependencies {
   capabilities?: OarWorkerControlCapabilities | undefined;
 }
 
+export type TaskHeaderDirection = 'dirA' | 'dirB' | 'dirC';
+
+const DEFAULT_HEADER_DIRECTION: TaskHeaderDirection = 'dirA';
+
 export interface TaskStreamViewProps extends StreamDependencies {
   todo: TodoRecord;
   onBack: () => void;
   /** Closes the drawer, from the head's close button. */
   onClose: () => void;
   toolbarSlot: ReactNode;
+  headerDirection?: TaskHeaderDirection;
   helpers?: readonly OarSession[] | undefined;
   initialHelper?: OarSession | null | undefined;
   onStopHelper?: ((helperId: string) => void) | undefined;
@@ -112,6 +117,7 @@ export function TaskStreamView({
   onBack,
   onClose,
   toolbarSlot,
+  headerDirection = DEFAULT_HEADER_DIRECTION,
   helpers = [],
   initialHelper = null,
   onStopHelper,
@@ -249,12 +255,16 @@ export function TaskStreamView({
         >
           <ArrowLeft aria-hidden="true" {...TOOLBAR_GLYPH_OPEN} />
         </IconTooltip>
-        <h2
-          data-testid="task-stream-title"
-          className="m-0 min-w-0 flex-1 truncate px-1 text-ui leading-5 font-medium text-foreground"
-        >
-          {todo.title}
-        </h2>
+        {headerDirection === 'dirC' ? (
+          <div className="min-w-0 flex-1" />
+        ) : (
+          <h2
+            data-testid="task-stream-title"
+            className="m-0 min-w-0 flex-1 truncate px-1 text-ui leading-5 font-medium text-foreground"
+          >
+            {todo.title}
+          </h2>
+        )}
         {headModel}
         {sessionId !== null ? (
           chip !== null && (
@@ -284,10 +294,24 @@ export function TaskStreamView({
         )}
         {sessionId !== null && (
           <span data-testid="task-stream-trace-link" className="flex-none">
-            <RunTraceLink runId={traceId} appearance="toolbar" />
+            <RunTraceLink
+              runId={traceId}
+              appearance="toolbar"
+              iconOnly={headerDirection === 'dirB'}
+            />
           </span>
         )}
       </DrawerHead>
+      {headerDirection === 'dirC' && (
+        <div className="flex-none border-b border-border/60 px-4 pt-1 pb-2.5">
+          <h2
+            data-testid="task-stream-title"
+            className="m-0 truncate text-title leading-6 font-semibold text-foreground"
+          >
+            {todo.title}
+          </h2>
+        </div>
+      )}
       {sessionId !== null ? (
         <div
           data-testid="task-stream-panel"
@@ -340,6 +364,7 @@ export function TaskStreamView({
             <TaskChangesPanel
               sessionId={sessionId}
               view={changesState.view}
+              wrapLines={headerDirection === 'dirB'}
               onClose={() => setChangesOpen(false)}
             />
           )}
