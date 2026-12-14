@@ -335,20 +335,32 @@ export class WorkspaceManager implements WorktreeOps {
               `refs/remotes/origin/${branch}`,
             );
             if (remoteTip === null) throw new RemoteBranchDivergedError(branch);
-            const synced = await rebaseBranchOntoPublishedTip(
-              convDir,
+            const staleRemote = await gitPrim.isPublishedBranchStale(
+              baseRepoDir,
               branch,
               remoteTip,
-              await rebaseCommitterEnv(convDir, branch, null),
+              defaultBranch,
             );
-            if ('error' in synced) {
-              throw new Error(
-                `${RETRY_PARKED_MARK}: ${branch} cannot be reconciled with origin/${branch} — a previous attempt advanced the published branch and the work left in this workspace cannot be replayed onto it (${synced.error}). Reconcile ${branch} by hand, then retry the task.`,
+            if (staleRemote) {
+              this.logger.workspace(
+                `Reused worktree (local ${branch} already rebased ahead of stale origin/${branch})`,
+              );
+            } else {
+              const synced = await rebaseBranchOntoPublishedTip(
+                convDir,
+                branch,
+                remoteTip,
+                await rebaseCommitterEnv(convDir, branch, null),
+              );
+              if ('error' in synced) {
+                throw new Error(
+                  `${RETRY_PARKED_MARK}: ${branch} cannot be reconciled with origin/${branch} — a previous attempt advanced the published branch and the work left in this workspace cannot be replayed onto it (${synced.error}). Reconcile ${branch} by hand, then retry the task.`,
+                );
+              }
+              this.logger.workspace(
+                `Reused worktree rebased onto the published tip (origin/${branch} moved +${remoteAhead})`,
               );
             }
-            this.logger.workspace(
-              `Reused worktree rebased onto the published tip (origin/${branch} moved +${remoteAhead})`,
-            );
           }
         }
         this.logger.workspace('Worktree reused');

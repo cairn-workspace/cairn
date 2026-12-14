@@ -410,6 +410,55 @@ export const gitPrim = {
     return Number.isNaN(n) ? 0 : n;
   },
 
+  async isPublishedBranchStale(
+    repoDir: string,
+    branch: string,
+    remoteTip: string,
+    defaultBranch: string,
+  ): Promise<boolean> {
+    const branchRef = `refs/heads/${branch}`;
+    const cherry = await runGit(['cherry', '--end-of-options', branchRef, remoteTip], {
+      cwd: repoDir,
+      timeoutMs: META_TIMEOUT_MS,
+    });
+    if (cherry.code === 0) {
+      const lines = cherry.stdout
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length > 0);
+      if (lines.length > 0 && lines.every((l) => l.startsWith('- '))) {
+        return true;
+      }
+    }
+    const defaultRef = `refs/remotes/origin/${defaultBranch}`;
+    const [localBaseRes, remoteBaseRes] = await Promise.all([
+      runGit(['merge-base', '--end-of-options', branchRef, defaultRef], {
+        cwd: repoDir,
+        timeoutMs: META_TIMEOUT_MS,
+      }),
+      runGit(['merge-base', '--end-of-options', remoteTip, defaultRef], {
+        cwd: repoDir,
+        timeoutMs: META_TIMEOUT_MS,
+      }),
+    ]);
+    const localBase = localBaseRes.stdout.trim();
+    const remoteBase = remoteBaseRes.stdout.trim();
+    if (
+      localBaseRes.code === 0 &&
+      remoteBaseRes.code === 0 &&
+      localBase !== '' &&
+      remoteBase !== '' &&
+      localBase !== remoteBase
+    ) {
+      const anc = await runGit(
+        ['merge-base', '--is-ancestor', '--end-of-options', remoteBase, localBase],
+        { cwd: repoDir, timeoutMs: META_TIMEOUT_MS },
+      );
+      if (anc.code === 0) return true;
+    }
+    return false;
+  },
+
   async worktreeAdd(
     repoDir: string,
     branch: string,

@@ -19,6 +19,7 @@ import {
   oarWorkerDispatchResponseSchema,
   PROVIDER_OAUTH_PRESET_IDS,
   projectMergeConfigSchema,
+  RETRY_PARKED_MARK,
   type RequiredCapabilities,
   RUNNER_OUT_OF_WINDOW,
   runnerOutOfWindow,
@@ -2946,8 +2947,16 @@ async function relayFollowupToLiveSession(
 export async function drainOarSessionFollowups(
   deps: OarWorkerDispatchDeps,
   sessionId: string,
-  options: { resendInFlight?: boolean; reopenTodo?: boolean } = {},
+  options: { resendInFlight?: boolean; reopenTodo?: boolean; allowTerminalRetry?: boolean } = {},
 ): Promise<void> {
+  const initialRow = sessionRow(deps.db, sessionId);
+  if (
+    initialRow?.status === 'failed' &&
+    options.allowTerminalRetry !== true &&
+    epochHasTerminalNonRetriableRefusal(deps.store, sessionId, initialRow.runEpoch)
+  ) {
+    return;
+  }
   for (const followup of listPendingFollowupsForSession(deps.db, sessionId)) {
     const row = sessionRow(deps.db, sessionId);
     if (!row || row.teamId !== deps.teamId) return;
@@ -3097,15 +3106,63 @@ export function markOarFollowupDeliveredFromRecord(db: Db, record: StreamRecord)
   }
 }
 
+const TERMINAL_NON_RETRIABLE_PREPARE_FAILURES = new Set([
+  'invalid_request',
+  'auth',
+  'billing',
+  'model_unavailable',
+]);
+
+function epochHasTerminalNonRetriableRefusal(
+  store: OarStreamStore,
+  sessionId: string,
+  runEpoch: number,
+): boolean {
+  return store.readAll(sessionId).some((record) => {
+    if (record.runEpoch !== runEpoch || record.kind !== 'error') return false;
+    if (
+      typeof record.payload !== 'object' ||
+      record.payload === null ||
+      Array.isArray(record.payload)
+    ) {
+      return false;
+    }
+    const payload = record.payload as Record<string, unknown>;
+    if (payload.code === 'workspace_prepare_failed') return true;
+    const reason =
+      typeof payload.reason === 'string'
+        ? payload.reason
+        : typeof payload.message === 'string'
+          ? payload.message
+          : typeof payload.detail === 'string'
+            ? payload.detail
+            : '';
+    if (reason.startsWith(RETRY_PARKED_MARK)) return true;
+    if (
+      payload.event === 'runner_refused' &&
+      typeof payload.failure === 'string' &&
+      TERMINAL_NON_RETRIABLE_PREPARE_FAILURES.has(payload.failure)
+    ) {
+      return true;
+    }
+    return false;
+  });
+}
+
 /**
  * Boundary race: a follow-up relayed into a turn that ended (or was refused) is still
- * unconfirmed. Re-queue it and resume at the next epoch instead of dropping it.
+ * unconfirmed. Re-queue it and resume at the next epoch instead of dropping it,
+ * UNLESS the epoch ended with a deterministic non-retriable refusal (e.g. workspace_prepare_failed
+ * / Task parked), which must park immediately without an infinite retry storm.
  */
 export async function resumeRelayedFollowupsOnTerminalStatus(
   deps: OarWorkerDispatchDeps,
   input: { sessionId: string; runEpoch: number; status: string },
 ): Promise<void> {
   if (!isSettledOarFollowupStatus(input.status)) return;
+  const terminalRefusal =
+    input.status === 'failed' &&
+    epochHasTerminalNonRetriableRefusal(deps.store, input.sessionId, input.runEpoch);
   let retry = false;
   for (const followup of listPendingFollowupsForSession(deps.db, input.sessionId)) {
     if (followup.targetEpoch !== input.runEpoch) continue;
@@ -3115,15 +3172,15 @@ export async function resumeRelayedFollowupsOnTerminalStatus(
         continue;
       }
       updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
-      retry = true;
+      if (!terminalRefusal) retry = true;
       continue;
     }
     if (followup.state === 'relayed' || followup.state === 'queued_offline') {
       updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
-      retry = true;
+      if (!terminalRefusal) retry = true;
     }
   }
-  if (retry) await drainOarSessionFollowups(deps, input.sessionId);
+  if (retry && !terminalRefusal) await drainOarSessionFollowups(deps, input.sessionId);
 }
 
 /** Presence drain: every queued/unconfirmed follow-up for a reconnecting runner. */
@@ -3135,6 +3192,13 @@ export async function drainQueuedOarFollowupsForMachine(
     listQueuedFollowupsForMachine(deps.db, machineId).map((r) => r.sessionId),
   );
   for (const sessionId of sessionIds) {
+    const row = sessionRow(deps.db, sessionId);
+    if (
+      row?.status === 'failed' &&
+      epochHasTerminalNonRetriableRefusal(deps.store, sessionId, row.runEpoch)
+    ) {
+      continue;
+    }
     await drainOarSessionFollowups(deps, sessionId, { resendInFlight: true });
   }
 }
@@ -3188,7 +3252,7 @@ export async function relayOarWorkerInput(
     if (existing.state === 'delivered') return { ok: true };
     if (!runnerOnline) return { ok: true, queued: true };
     if (existing.state === 'queued_offline') {
-      await drainOarSessionFollowups(deps, sessionId);
+      await drainOarSessionFollowups(deps, sessionId, { allowTerminalRetry: true });
       return { ok: true };
     }
     // Relay/resume already in flight for the current epoch: never prompt twice.
@@ -3197,7 +3261,7 @@ export async function relayOarWorkerInput(
       if (existing.state === 'resuming') return { ok: true };
     }
     updateFollowup(deps.db, existing.id, { state: 'queued_offline', targetEpoch: null });
-    await drainOarSessionFollowups(deps, sessionId);
+    await drainOarSessionFollowups(deps, sessionId, { allowTerminalRetry: true });
     return { ok: true };
   }
   const insertNewFollowup = (state: FollowupState, targetEpoch: number | null): FollowupRow => {
@@ -3252,7 +3316,7 @@ export async function relayOarWorkerInput(
 
   if (isSettledOarFollowupStatus(row.status)) {
     insertNewFollowup('queued_offline', null);
-    await drainOarSessionFollowups(deps, sessionId);
+    await drainOarSessionFollowups(deps, sessionId, { allowTerminalRetry: true });
     return { ok: true };
   }
 

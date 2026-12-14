@@ -747,3 +747,37 @@ test('a remote conversation branch can resume when origin HEAD fallback names a 
     spy.mockRestore();
   }
 }, 30_000);
+
+test('reused worktree locally rebased onto newer origin/main does not self-conflict against stale origin branch', async () => {
+  const first = await ws.prepare(prepareInput(CONV_A));
+  writeFileSync(join(first.cwd, 'file.txt'), 'line1\nline2\ntask-change\n');
+  await runGit(['add', 'file.txt'], { cwd: first.cwd });
+  await runGit(['commit', '-m', 'T1: task change'], {
+    cwd: first.cwd,
+    env: commitEnv(IDENTITY),
+  });
+  await ws.push(first.cwd, first.branch, null, NO_PUBLICATION);
+
+  writeFileSync(join(seedDir, 'file.txt'), 'main-header\nline1\nline2\n');
+  await runGit(['add', 'file.txt'], { cwd: seedDir });
+  await runGit(['commit', '-m', 'M2: main header'], {
+    cwd: seedDir,
+    env: commitEnv(IDENTITY),
+  });
+  await runGit(['push', 'origin', 'main'], { cwd: seedDir });
+  const m2Sha = await gitPrim.head(seedDir);
+
+  await runGit(['fetch', 'origin'], { cwd: first.cwd });
+  await runGit(['rebase', 'origin/main'], {
+    cwd: first.cwd,
+    env: commitEnv(IDENTITY),
+  });
+
+  const resumed = await ws.prepare(prepareInput(CONV_A));
+  expect(resumed.reused).toBe(true);
+  const headAfter = await gitPrim.head(resumed.cwd);
+  const anc = await runGit(['merge-base', '--is-ancestor', m2Sha, headAfter], {
+    cwd: resumed.cwd,
+  });
+  expect(anc.code).toBe(0);
+}, 30_000);

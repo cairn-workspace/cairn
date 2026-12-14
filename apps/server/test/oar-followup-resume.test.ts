@@ -1537,4 +1537,57 @@ describe('oar follow-up resume lifecycle', () => {
       ).not.toContain(sessionId);
     }
   });
+
+  test('workspace_prepare_failed parks session with zero retry storm even with relayed follow-up', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = 'm-prepare-parked';
+    const token = registerMachine(s, machineId);
+    const { events } = connectMachine(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    seedProjectTodo(s, sessionId, machineId, 'prepare-parked');
+    await setStatus(s, sessionId, token, 'active', 1);
+
+    const fuRes = await s.app.request(`/api/oar/sessions/${sessionId}/input`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'steer during prepare fail', clientMessageId: 'cm-prep-fail' }),
+    });
+    expect(fuRes.status).toBe(200);
+
+    const reason =
+      'Task parked: cairn/task-x cannot be reconciled with origin/cairn/task-x — rebase conflict';
+    const appendRes = await s.app.request(`/api/machine/oar/sessions/${sessionId}/append`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        records: [
+          {
+            oarSeq: 0,
+            at: Date.now(),
+            kind: 'error',
+            payload: {
+              code: 'workspace_prepare_failed',
+              message: reason,
+              detail: reason,
+              event: 'runner_refused',
+              outcome: 'failed',
+              failure: 'invalid_request',
+              reason,
+            },
+          },
+        ],
+      }),
+    });
+    expect(appendRes.status).toBe(200);
+
+    const { session: settled } = await setStatus(s, sessionId, token, 'failed', 1);
+    expect(settled.runEpoch).toBe(1);
+    expect(settled.status).toBe('failed');
+    expect(events.filter((e) => e.type === 'oar.worker' && Number(e.runEpoch) > 1)).toHaveLength(0);
+
+    await postPresence(s, token, []);
+    expect(events.filter((e) => e.type === 'oar.worker' && Number(e.runEpoch) > 1)).toHaveLength(0);
+  });
 });
