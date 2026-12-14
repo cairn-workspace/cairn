@@ -501,27 +501,24 @@ export function printHuman(s) {
   }
 }
 
+export async function collectMachineProbeSpawns(opts, api) {
+  const machines = await api.get(`/api/teams/${opts.team}/machines`);
+  return (Array.isArray(machines) ? machines : [])
+    .filter((m) => typeof m?.capabilities?.probeSpawnsLastHour === 'number')
+    .map((m) => ({
+      machineId: m.id,
+      name: m.name ?? m.id,
+      probeSpawnsLastHour: m.capabilities.probeSpawnsLastHour,
+    }));
+}
+
 async function main() {
   const opts = parseCli(process.argv.slice(2));
   const api = createApi(opts.target);
   try {
     const data = await collect(opts, api);
     const waiting = await waitingWithoutReason(opts, api);
-    const machinesRes = await api
-      .get(`/api/teams/${encodeURIComponent(opts.team)}/machines`)
-      .catch(() => ({ machines: [] }));
-    const rawMachines = Array.isArray(machinesRes)
-      ? machinesRes
-      : Array.isArray(machinesRes?.machines)
-        ? machinesRes.machines
-        : [];
-    const machineProbeSpawns = rawMachines
-      .filter((m) => typeof m?.capabilities?.probeSpawnsLastHour === 'number')
-      .map((m) => ({
-        machineId: m.id,
-        name: m.name ?? m.id,
-        probeSpawnsLastHour: m.capabilities.probeSpawnsLastHour,
-      }));
+    const machineProbeSpawns = await collectMachineProbeSpawns(opts, api);
     const coreSummary = summarize(opts, data, waiting);
     const baseSummary = {
       ...coreSummary,

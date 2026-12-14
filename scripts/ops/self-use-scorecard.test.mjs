@@ -6,6 +6,7 @@ import { EVAL_SCENARIOS, evalSection, formatEvalSection } from './self-use-eval-
 import {
   classifyTestSession,
   collect,
+  collectMachineProbeSpawns,
   printHuman,
   summarize,
   waitingWithoutReason,
@@ -296,4 +297,20 @@ test('evaluateProductionSlos flags bare exited failure as failures_without_named
     res.breaches.some((b) => b.slo === 'failures_without_named_cause'),
     true,
   );
+});
+
+test('s189: probe spawn stats come from the team machines route, which returns a bare array', async () => {
+  const paths = [];
+  const api = {
+    get: async (path) => {
+      paths.push(path);
+      return [
+        { id: 'm1', name: 'box', capabilities: { probeSpawnsLastHour: 7 } },
+        { id: 'm2', capabilities: {} },
+      ];
+    },
+  };
+  const out = await collectMachineProbeSpawns({ team: TEAM }, api);
+  assert.deepEqual(paths, [`/api/teams/${TEAM}/machines`]);
+  assert.deepEqual(out, [{ machineId: 'm1', name: 'box', probeSpawnsLastHour: 7 }]);
 });
