@@ -383,6 +383,7 @@ function ownerMachine(
 
 export interface WorkerRunnerSelectionOptions {
   runtime?: HarnessRuntime | undefined;
+  explicitAccountId?: string | undefined;
   requiredCapabilities?: RequiredCapabilities | null | undefined;
 }
 
@@ -427,6 +428,7 @@ type RunnerAccountEligibility =
 function runnerAccountEligibility(
   runner: FullMachineRow,
   runtime: HarnessRuntime | undefined,
+  explicitAccountId?: string,
 ): RunnerAccountEligibility {
   if (runtime === undefined) return { kind: 'eligible' };
   const vendor = accountVendorForRuntime(runtime);
@@ -435,7 +437,8 @@ function runnerAccountEligibility(
   // Runners that have not reported an `accounts` map (legacy fixtures) fall back to install checks.
   if (accountsMap === undefined) return { kind: 'eligible' };
   const vendorState = accountsMap[vendor];
-  const active = vendorState?.accounts.find((entry) => entry.id === vendorState.activeAccountId);
+  const targetId = explicitAccountId ?? vendorState?.activeAccountId;
+  const active = vendorState?.accounts.find((entry) => entry.id === targetId);
   if (active === undefined) {
     return { kind: 'not_signed_in', vendor };
   }
@@ -591,7 +594,7 @@ function tryWorkerDispatchRunner(
         'capability_mismatch',
       );
     }
-    const account = runnerAccountEligibility(runner, runtime);
+    const account = runnerAccountEligibility(runner, runtime, options?.explicitAccountId);
     if (account.kind === 'limited') {
       return { kind: 'rate_limited', vendor: account.vendor, limitedUntil: account.limitedUntil };
     }
@@ -1131,6 +1134,7 @@ async function resolveLocalProjectDispatchTarget(
     projectId: string | null;
     requestedMachineId: string | undefined;
     runtime: HarnessRuntime;
+    explicitAccountId?: string | undefined;
     requiredCapabilities?: RequiredCapabilities | null | undefined;
   },
 ): Promise<{
@@ -1140,6 +1144,9 @@ async function resolveLocalProjectDispatchTarget(
 }> {
   const runnerOptions: WorkerRunnerSelectionOptions = {
     runtime: input.runtime,
+    ...(input.explicitAccountId !== undefined
+      ? { explicitAccountId: input.explicitAccountId }
+      : {}),
     requiredCapabilities: input.requiredCapabilities,
   };
   const unwrapSelection = (selection: WorkerRunnerSelectionResult) => {
@@ -1275,12 +1282,20 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         explicitRuntime: body.runtime,
         overrideModel: body.routeOverrideModel ?? null,
       });
+      const requestedAccountId = body.accountId?.trim() || undefined;
+      if (requestedAccountId !== undefined && accountVendorForRuntime(route.runtime) === null) {
+        throw new HttpError(
+          400,
+          `Runtime ${route.runtime} does not support runner account pinning`,
+        );
+      }
       const { runner, workspaceOverride, rateLimited } = await resolveLocalProjectDispatchTarget(
         deps,
         {
           projectId,
           requestedMachineId: body.machineId,
           runtime: route.runtime,
+          ...(requestedAccountId !== undefined ? { explicitAccountId: requestedAccountId } : {}),
           requiredCapabilities: body.requiredCapabilities,
         },
       );
@@ -1314,7 +1329,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         runtimeVendor !== null
           ? (runner?.capabilities?.accounts?.[runtimeVendor]?.activeAccountId ?? undefined)
           : undefined;
-      const effectiveAccountId = route.accountId ?? runnerActiveAccountId;
+      const effectiveAccountId = requestedAccountId ?? route.accountId ?? runnerActiveAccountId;
       const event = buildOarWorkerEvent(deps, {
         sessionId: row.id,
         runtime: row.runtime,

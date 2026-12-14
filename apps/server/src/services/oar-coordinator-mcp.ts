@@ -938,6 +938,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Optional model override (`provider/modelId`) when the owner names a model in chat, Memory, or Project Instructions; omit to use the 1st available model in 常用模型.',
           },
+          accountId: {
+            type: 'string',
+            description:
+              'Optional runner account ID to pin this task to (for multi-account isolation under the same provider). Omit to use the runner active account.',
+          },
           helperPolicy: {
             type: 'string',
             enum: ['inherit', 'none'],
@@ -961,6 +966,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const projectId = resolvedProject?.id ?? rawProjectId;
         const machineId = str(args, 'machineId');
         const modelArg = str(args, 'model');
+        const accountId = str(args, 'accountId');
         const rawHelperPolicy = str(args, 'helperPolicy');
         const helperPolicy =
           rawHelperPolicy === 'inherit' || rawHelperPolicy === 'none' ? rawHelperPolicy : undefined;
@@ -985,6 +991,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           parentChiefThreadId: deps.threadId ?? null,
           ...(projectId !== undefined ? { projectId } : {}),
           ...(machineId !== undefined ? { machineId } : {}),
+          ...(accountId !== undefined ? { accountId } : {}),
           ...(clientMessageId !== undefined ? { clientMessageId } : {}),
           ...(parsedModel !== null ? { routeOverrideModel: parsedModel } : {}),
           ...(helperPolicy !== undefined ? { helperPolicy } : {}),

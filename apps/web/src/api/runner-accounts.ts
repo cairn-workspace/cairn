@@ -329,6 +329,17 @@ export function useAccountCalls() {
         },
         () => api.del<unknown>(`${base(team, hostId, vendor)}/${encodeURIComponent(accountId)}`),
       ),
+    switchSessionAccount: async (sessionId: string, accountId: string) => {
+      const res = await api.put<{ ok: true; restarted: boolean; session?: unknown }>(
+        `/api/oar/sessions/${encodeURIComponent(sessionId)}/account`,
+        { accountId },
+      );
+      if (res.session !== undefined) {
+        client.setQueryData(['oar-session', sessionId], { session: res.session });
+      }
+      await client.invalidateQueries({ queryKey: ['oar-session', sessionId] });
+      return res;
+    },
     startLogin: (hostId: string, vendor: AccountVendor, body: StartAccountLoginBody) =>
       api.post<{ loginId: string }>(`${base(team, hostId, vendor)}/login`, body),
     submitCode: (hostId: string, loginId: string, code: string) =>

@@ -11,13 +11,17 @@ import type { AppContext } from '../context.js';
 import { machine, session, team, todo } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
-import { oarWorkerDispatchOf } from '../routes-oar-streams.js';
-import { noteManualAccountSelection } from './automatic-account-switch.js';
+import {
+  accountVendorOfHarnessRuntime,
+  noteManualAccountSelection,
+  withOarSessionAccount,
+} from './automatic-account-switch.js';
 import {
   buildOarWorkerEventPlan,
   emitFollowupEpochRestartUserEcho,
   resolveFollowupEpochRestartInTransaction,
 } from './oar-worker-dispatch.js';
+import { oarWorkerDispatchOf } from './oar-worker-dispatch-context.js';
 import { isServerHostMachineId, requireServerHostVendor } from './server-host-accounts.js';
 
 export interface RunningVendorSession {
@@ -296,6 +300,144 @@ export function moveMachineVendorSessions(
   }
 
   return { ok: true, moved, skipped };
+}
+
+export async function switchOarSessionAccount(
+  ctx: AppContext,
+  input: { teamId: string; sessionId: string; accountId: string },
+) {
+  const dispatchDeps = oarWorkerDispatchOf(ctx);
+  const row = ctx.db
+    .select()
+    .from(session)
+    .where(and(eq(session.id, input.sessionId), eq(session.teamId, input.teamId)))
+    .get();
+  if (!row) throw notFound(`OAR session ${input.sessionId}`);
+  if (row.kind !== 'worker') {
+    throw new HttpError(409, 'Only worker sessions can switch accounts');
+  }
+  const vendor = accountVendorOfHarnessRuntime(row.runtime);
+  if (vendor === null) {
+    throw new HttpError(400, `Runtime ${row.runtime} does not use runner accounts`);
+  }
+  const targetAccountId = input.accountId.trim();
+  if (!targetAccountId) {
+    throw new HttpError(400, 'accountId is required');
+  }
+
+  if (row.machineId !== null) {
+    const machineRow = requireActiveMachine(ctx, input.teamId, row.machineId);
+    const vendorAccounts = parseStoredCapabilities(machineRow.capabilities)?.accounts?.[vendor];
+    if (
+      vendorAccounts !== undefined &&
+      vendorAccounts.accounts.length > 0 &&
+      !vendorAccounts.accounts.some((acc) => acc.id === targetAccountId)
+    ) {
+      throw new HttpError(400, `Unknown account ${targetAccountId} for ${vendor}`);
+    }
+  }
+
+  const priorMeta = dispatchDeps.store.readSessionMetadata(row.id);
+  const fromAccountId = priorMeta?.accountId?.trim();
+  if (fromAccountId === targetAccountId) {
+    return {
+      ok: true as const,
+      restarted: false,
+      session: withOarSessionAccount(dispatchDeps.store, row),
+    };
+  }
+
+  if (!(ACTIVE_WORKER_STATUSES as readonly string[]).includes(row.status)) {
+    dispatchDeps.store.writeSessionMetadata(row.id, {
+      ...(priorMeta ?? {}),
+      accountId: targetAccountId,
+    });
+    return {
+      ok: true as const,
+      restarted: false,
+      session: withOarSessionAccount(dispatchDeps.store, row),
+    };
+  }
+
+  if (row.machineId === null || !ctx.machineHub.isConnected(row.machineId)) {
+    throw new HttpError(409, 'Runner is offline.');
+  }
+
+  if (row.status === 'warm_idle') {
+    ctx.machineHub.sendToMachine(row.machineId, {
+      type: 'oar.worker.dispose',
+      sessionId: row.id,
+      runEpoch: row.runEpoch,
+    });
+  } else {
+    ctx.machineHub.sendToMachine(row.machineId, {
+      type: 'oar.worker.abort',
+      sessionId: row.id,
+      runEpoch: row.runEpoch,
+    });
+  }
+
+  const nextEpoch = row.runEpoch + 1;
+  const linkedTodo = ctx.db
+    .select({ projectId: todo.projectId })
+    .from(todo)
+    .where(eq(todo.latestBuildId, row.id))
+    .get();
+  const projectId = priorMeta?.projectId ?? linkedTodo?.projectId ?? null;
+  const committed = ctx.db.transaction(
+    () => {
+      ctx.db
+        .update(session)
+        .set({
+          status: 'opening',
+          runEpoch: nextEpoch,
+          closedAt: null,
+          updatedAt: nowMs(),
+        })
+        .where(eq(session.id, row.id))
+        .run();
+      const epochRestart = resolveFollowupEpochRestartInTransaction(dispatchDeps, {
+        sessionId: row.id,
+        fromEpoch: row.runEpoch,
+        nextEpoch,
+      });
+      const eventPlan = buildOarWorkerEventPlan(dispatchDeps, {
+        sessionId: row.id,
+        runtime: row.runtime,
+        prompt: epochRestart?.prompt ?? 'Continue on the newly selected account.',
+        runEpoch: nextEpoch,
+        clientMessageId: epochRestart?.clientMessageId ?? newRecordId(),
+        projectId,
+        ...(typeof priorMeta?.model === 'string' ? { model: priorMeta.model } : {}),
+        accountId: targetAccountId,
+        ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),
+      });
+      return { epochRestart, eventPlan };
+    },
+    { behavior: 'immediate' },
+  );
+  emitFollowupEpochRestartUserEcho(dispatchDeps, {
+    sessionId: row.id,
+    runEpoch: row.runEpoch,
+    restart: committed.epochRestart,
+  });
+  committed.eventPlan.recordMetadata();
+  if (priorMeta?.prompt !== undefined) {
+    const latestMeta = dispatchDeps.store.readSessionMetadata(row.id) ?? {};
+    dispatchDeps.store.writeSessionMetadata(row.id, {
+      ...latestMeta,
+      prompt: priorMeta.prompt,
+      accountId: targetAccountId,
+    });
+  }
+  ctx.machineHub.sendToMachine(row.machineId, committed.eventPlan.event);
+
+  const fresh = ctx.db.select().from(session).where(eq(session.id, row.id)).get() ?? row;
+  return {
+    ok: true as const,
+    restarted: true,
+    session: withOarSessionAccount(dispatchDeps.store, fresh),
+  };
 }
 
 export function patchMachineVendorAccount(

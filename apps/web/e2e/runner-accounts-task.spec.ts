@@ -196,3 +196,48 @@ test('the notice says when the limit resets when the runtime reports it', async 
   await expect(notice(page)).toContainText(`${hhmm} 恢复后继续`);
   await expect(notice(page).getByTestId('account-limit-switch')).toBeVisible();
 });
+
+
+test('the task account picker switches only this task without mutating the host active account', async ({
+  page,
+}) => {
+  const server = accountsServer();
+  let currentAccount = { vendor: 'claude', accountId: 'personal' };
+  const switchCalls: unknown[] = [];
+  await mountAccounts(
+    page,
+    server,
+    (path, route, json) => {
+      if (path === `/api/oar/sessions/${SESSION}/records`)
+        return json({
+          sessionId: SESSION,
+          records: BASE,
+          checkpoint: null,
+          latestGlobalSeq: BASE.length,
+          nextBeforeSeq: null,
+        });
+      if (path === `/api/oar/sessions/${SESSION}`)
+        return json({ session: session(currentAccount, 'claude', 'active') });
+      if (path === `/api/oar/sessions/${SESSION}/account` && route.request().method() === 'PUT') {
+        const body = route.request().postDataJSON() as { accountId: string };
+        switchCalls.push(body);
+        currentAccount = { vendor: 'claude', accountId: body.accountId };
+        return json({ ok: true, restarted: true, session: session(currentAccount, 'claude', 'opening') });
+      }
+      return undefined;
+    },
+    { threads: [THREAD] },
+  );
+  await page.goto(`/app?pane=tasks&task=${TASK.id}`);
+  await expect(page.getByTestId('task-account-line')).toHaveText('omarchy · Claude · 个人');
+
+  await page.getByTestId('task-account-picker').click();
+  const menu = page.getByTestId('task-account-picker-menu');
+  await expect(menu).toBeVisible();
+  expect(await menu.getByTestId('task-account-option').count()).toBeGreaterThanOrEqual(2);
+  await menu.locator('[data-testid="task-account-option"][data-account-id="work"]').click();
+
+  await expect.poll(() => switchCalls).toEqual([{ accountId: 'work' }]);
+  await expect(page.getByTestId('task-account-line')).toHaveText('omarchy · Claude · 工作');
+  expect(callsTo(server, 'PUT', '/m-omarchy/accounts/claude/active')).toEqual([]);
+});

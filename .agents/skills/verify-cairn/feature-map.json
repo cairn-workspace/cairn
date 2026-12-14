@@ -7,7 +7,7 @@
     "covered": 47,
     "uncovered": 0,
     "webRoutes": 13,
-    "apiRoutes": 324,
+    "apiRoutes": 325,
     "coordinatorTools": 10,
     "hostTools": 13,
     "runtimes": 19
@@ -617,6 +617,7 @@
           "apps/server/test/linux-desktop-routes.test.ts",
           "apps/server/test/local-api.test.ts",
           "apps/server/test/local-project-machine.test.ts",
+          "apps/server/test/machine-accounts-per-task-pinning.test.ts",
           "apps/server/test/machine-stale-sweep.test.ts",
           "apps/server/test/memory-callers-documents.test.ts",
           "apps/server/test/memory-dedupe.test.ts",
@@ -961,6 +962,7 @@
           "apps/server/test/im-task-return.test.ts",
           "apps/server/test/issue-fence.test.ts",
           "apps/server/test/local-project-machine.test.ts",
+          "apps/server/test/machine-accounts-per-task-pinning.test.ts",
           "apps/server/test/memory-callers-documents.test.ts",
           "apps/server/test/memory-document-injection.test.ts",
           "apps/server/test/memory-tools-documents.test.ts",
@@ -1510,7 +1512,8 @@
           "POST /api/oar/sessions/:id/input",
           "POST /api/oar/sessions/:id/ship",
           "POST /api/oar/sessions/:id/stop",
-          "POST /api/oar/worker-sessions"
+          "POST /api/oar/worker-sessions",
+          "PUT /api/oar/sessions/:id/account"
         ]
       },
       "tools": [
@@ -1560,6 +1563,7 @@
         "unit": [
           "apps/server/test/coordinator-inline-files.test.ts",
           "apps/server/test/local-project-machine.test.ts",
+          "apps/server/test/machine-accounts-per-task-pinning.test.ts",
           "apps/server/test/no-owner-tier.test.ts",
           "apps/server/test/oar-artifacts.test.ts",
           "apps/server/test/oar-attach-file-hostile.test.ts",
@@ -4034,6 +4038,7 @@
           "apps/server/test/im-connection-migration.test.ts",
           "apps/server/test/info-fastlane.test.ts",
           "apps/server/test/local-project-machine.test.ts",
+          "apps/server/test/machine-accounts-per-task-pinning.test.ts",
           "apps/server/test/manual-drop-matrix.test.ts",
           "apps/server/test/memory-edit.test.ts",
           "apps/server/test/merge-gate-tables.test.ts",

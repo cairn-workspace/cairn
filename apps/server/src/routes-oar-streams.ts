@@ -5,6 +5,8 @@ import {
   machineOarSessionStatusBodySchema,
   machineOarWorkerCredentialRequestSchema,
   machineOarWorkerCredentialResponseSchema,
+  oarSessionAccountSwitchRequestSchema,
+  oarSessionAccountSwitchResponseSchema,
   oarSessionEventsQuerySchema,
   oarSessionListQuerySchema,
   oarSessionListResponseSchema,
@@ -52,6 +54,7 @@ import {
   cascadeStopHelpersForParent,
   recordHelperReport,
 } from './services/hierarchical-workers.js';
+import { switchOarSessionAccount } from './services/machine-accounts.js';
 import { connectorSlugs, mcpConnectorDepsOf, stdioMcpServerSpecs } from './services/mcp-servers.js';
 import {
   closeOarWorkerCardsForSession,
@@ -1635,6 +1638,17 @@ export function createOarStreamRoutes(ctx: AppContext) {
           session: withOarSessionAccount(oarStreamStoreOf(ctx), row),
         }),
       );
+    })
+
+    .put('/api/oar/sessions/:id/account', async (c) => {
+      const sessionId = c.req.param('id');
+      const body = parseWith(oarSessionAccountSwitchRequestSchema, await jsonBody(c), 'body');
+      const result = await switchOarSessionAccount(ctx, {
+        teamId: ctx.team.id,
+        sessionId,
+        accountId: body.accountId,
+      });
+      return c.json(oarSessionAccountSwitchResponseSchema.parse(result));
     })
 
     .get('/api/oar/sessions/:id/records', async (c) => {

@@ -1,0 +1,133 @@
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, test } from 'vitest';
+import { createRuntimeEnvResolver } from '../src/oar-runtime-env.js';
+import {
+  accountDirFor,
+  RUNNER_ACCOUNT_VENDORS,
+  RunnerAccountsManager,
+} from '../src/runtime/oar/runner-accounts.js';
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function makeHome(): string {
+  const dir = mkdtempSync(join(tmpdir(), 's234-daemon-iso-'));
+  tempDirs.push(dir);
+  return dir;
+}
+
+describe('s234 concurrent per-task account isolation (daemon)', () => {
+  test('persists multiple isolated accounts per vendor and resolves distinct envs concurrently without bleed', async () => {
+    const home = makeHome();
+    const accounts = new RunnerAccountsManager({ home, disableHostProbes: true });
+
+    for (const vendor of RUNNER_ACCOUNT_VENDORS) {
+      accounts.ensureAccount(vendor, 'acct-a', `${vendor} Account A`);
+      accounts.ensureAccount(vendor, 'acct-b', `${vendor} Account B`);
+      accounts.setActive(vendor, 'acct-a');
+
+      const reloaded = new RunnerAccountsManager({ home, disableHostProbes: true });
+      const snap = (await reloaded.snapshot())[vendor];
+      expect(snap?.activeAccountId).toBe('acct-a');
+      expect(snap?.accounts.map((a) => a.id)).toEqual(['acct-a', 'acct-b']);
+
+      const resolveEnv = createRuntimeEnvResolver({
+        home,
+        accounts: reloaded,
+        fetchCredential: async () => ({ env: {} }),
+      });
+
+      const [envA, envB] = await Promise.all([
+        resolveEnv({
+          sessionId: `sess-${vendor}-a`,
+          runEpoch: 1,
+          runtime: vendor,
+          accountId: 'acct-a',
+        }),
+        resolveEnv({
+          sessionId: `sess-${vendor}-b`,
+          runEpoch: 1,
+          runtime: vendor,
+          accountId: 'acct-b',
+        }),
+      ]);
+
+      const dirA = accountDirFor(home, vendor, 'acct-a');
+      const dirB = accountDirFor(home, vendor, 'acct-b');
+      const hasPath = (env: Readonly<Record<string, string>>, base: string) =>
+        Object.values(env).some((v) => v === base || v.startsWith(`${base}/`));
+      expect(hasPath(envA, dirA)).toBe(true);
+      expect(hasPath(envB, dirB)).toBe(true);
+      expect(hasPath(envA, dirB)).toBe(false);
+      expect(hasPath(envB, dirA)).toBe(false);
+    }
+  });
+
+  test('parallel claude child processes with distinct accountIds read isolated CLAUDE_CONFIG_DIR credentials', async () => {
+    const home = makeHome();
+    const accounts = new RunnerAccountsManager({ home, disableHostProbes: true });
+    accounts.ensureAccount('claude', 'acct-a', 'Account A');
+    accounts.ensureAccount('claude', 'acct-b', 'Account B');
+    accounts.setActive('claude', 'acct-a');
+    writeFileSync(
+      join(accountDirFor(home, 'claude', 'acct-a'), 'cred.json'),
+      JSON.stringify({ token: 'secret-token-A' }),
+    );
+    writeFileSync(
+      join(accountDirFor(home, 'claude', 'acct-b'), 'cred.json'),
+      JSON.stringify({ token: 'secret-token-B' }),
+    );
+
+    const resolveEnv = createRuntimeEnvResolver({
+      home,
+      accounts,
+      fetchCredential: async () => ({ env: {} }),
+    });
+    const [envA, envB] = await Promise.all([
+      resolveEnv({
+        sessionId: 'sess-parallel-a',
+        runEpoch: 1,
+        runtime: 'claude',
+        accountId: 'acct-a',
+      }),
+      resolveEnv({
+        sessionId: 'sess-parallel-b',
+        runEpoch: 1,
+        runtime: 'claude',
+        accountId: 'acct-b',
+      }),
+    ]);
+
+    const runChild = (env: Readonly<Record<string, string>>) =>
+      new Promise<{ dir: string; cred: string }>((resolve, reject) => {
+        const child = spawn(
+          process.execPath,
+          [
+            '-e',
+            'const fs=require("fs");const d=process.env.CLAUDE_CONFIG_DIR;console.log(JSON.stringify({dir:d,cred:JSON.parse(fs.readFileSync(d+"/cred.json","utf8")).token}));',
+          ],
+          { env: { ...process.env, ...env } },
+        );
+        let out = '';
+        child.stdout.on('data', (c) => {
+          out += c;
+        });
+        child.on('exit', (code) =>
+          code === 0 ? resolve(JSON.parse(out.trim())) : reject(new Error(`exit ${code}`)),
+        );
+      });
+
+    const [outA, outB] = await Promise.all([runChild(envA), runChild(envB)]);
+    expect(outA.cred).toBe('secret-token-A');
+    expect(outB.cred).toBe('secret-token-B');
+    expect(outA.dir).not.toBe(outB.dir);
+  });
+});
