@@ -522,6 +522,7 @@
         "vp": [],
         "unit": [
           "apps/web/test/brand-assets.test.ts",
+          "apps/web/test/s186-changes-panel.test.tsx",
           "apps/web/test/settings-account-alignment.test.ts",
           "apps/web/test/settings-account-layout.test.ts"
         ]
@@ -1095,6 +1096,7 @@
           "apps/web/test/quota-notice.test.ts",
           "apps/web/test/reply-table-and-brand-glyph.test.ts",
           "apps/web/test/routing-settings-chief-invalidate.test.ts",
+          "apps/web/test/s186-changes-panel.test.tsx",
           "apps/web/test/schedule-editor.test.ts",
           "apps/web/test/search-messages.test.ts",
           "apps/web/test/second-stop-press.test.ts",
@@ -3230,6 +3232,7 @@
         "unit": [
           "apps/web/test/chief-turn-retry-pending.test.ts",
           "apps/web/test/composer-notice-card.test.ts",
+          "apps/web/test/s186-changes-panel.test.tsx",
           "apps/web/test/task-side-panel-stream.test.tsx",
           "apps/web/test/worker-conversation.test.tsx"
         ]
@@ -3939,7 +3942,17 @@
       "reach": [
         "testid:details-fold-next-toggle",
         "testid:drawer-toggle",
-        "testid:home-c"
+        "testid:home-c",
+        "testid:task-changes-close",
+        "testid:task-changes-diff",
+        "testid:task-changes-diff-scroll",
+        "testid:task-changes-file-list",
+        "testid:task-changes-file-row",
+        "testid:task-changes-panel",
+        "testid:task-changes-pr",
+        "testid:task-changes-reason",
+        "testid:task-changes-status",
+        "testid:task-changes-toggle"
       ],
       "routes": {
         "web": [
@@ -4096,6 +4109,7 @@
           "apps/web/test/no-floating-coordinator.test.ts",
           "apps/web/test/oar-coordinator-stream-client.test.ts",
           "apps/web/test/project-home-redirect.test.ts",
+          "apps/web/test/s186-changes-panel.test.tsx",
           "apps/web/test/sse-refresh-parity.test.ts",
           "apps/web/test/status-mark.test.ts",
           "apps/web/test/subagent-pill.test.ts",

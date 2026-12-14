@@ -82,7 +82,7 @@ async function mount(
 }
 
 async function openTask(page: Page) {
-  await page.goto(`/app?pane=tasks&task=${TASK.id}`);
+  await page.goto(`/app?pane=tasks&task=${TASK.id}&changesUi=before`);
   await expect(page.getByTestId('task-stream-panel').getByText('修复看板拖拽后计数不刷新')).toBeVisible();
 }
 
