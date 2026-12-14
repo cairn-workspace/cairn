@@ -507,8 +507,16 @@ async function main() {
   try {
     const data = await collect(opts, api);
     const waiting = await waitingWithoutReason(opts, api);
-    const machinesRes = await api.get('/api/machines').catch(() => ({ machines: [] }));
-    const machineProbeSpawns = (Array.isArray(machinesRes?.machines) ? machinesRes.machines : [])
+    const machinesPath = opts.team
+      ? `/api/teams/${encodeURIComponent(opts.team)}/machines`
+      : '/api/machines';
+    const machinesRes = await api.get(machinesPath).catch(() => ({ machines: [] }));
+    const rawMachines = Array.isArray(machinesRes)
+      ? machinesRes
+      : Array.isArray(machinesRes?.machines)
+        ? machinesRes.machines
+        : [];
+    const machineProbeSpawns = rawMachines
       .filter((m) => typeof m?.capabilities?.probeSpawnsLastHour === 'number')
       .map((m) => ({
         machineId: m.id,
