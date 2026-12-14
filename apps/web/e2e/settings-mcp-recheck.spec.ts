@@ -181,14 +181,23 @@ test('C22: a failing connector reconnects from its primary button, reports in th
   await expect(button(page, '重新检查')).toHaveCount(0);
   const reconnect = button(page, '重新连接');
   await expect(reconnect).toBeVisible();
+  const staleError = dialog.getByRole('button', { name: '无法连接', exact: true });
+  await expect(staleError).toBeVisible();
   await shot(page, 'failing');
 
   await reconnect.click();
   await expect(result(page)).toHaveAttribute('data-phase', 'checking');
   await expect(result(page).locator('[data-slot="spinner"]')).toHaveCount(1);
   await expect(reconnect).toBeDisabled();
+  await expect(staleError).toHaveCount(0);
   expect(await fieldTop(page)).toBe(before);
   await shot(page, 'reconnect-loading');
+
+  await page.keyboard.press('Escape');
+  await expect(result(page)).toHaveCount(0);
+  await expect(staleError).toHaveCount(0);
+  await expect(dialog.getByRole('status')).toHaveText('正在检查 Context7 能不能连上…');
+  expect(await fieldTop(page)).toBe(before);
 
   release();
   await expect(result(page)).toHaveAttribute('data-phase', 'passed');
@@ -226,6 +235,7 @@ for (const { reason, text } of FAILURES) {
     await button(page, '重新连接').click();
     await expect(result(page)).toHaveAttribute('data-phase', 'failed');
     await expect(result(page)).toContainText(text);
+    await expect(dialog.getByRole('button', { name: '无法连接', exact: true })).toBeVisible();
     await expect(dialog.getByRole('alert')).toHaveCount(0);
     await expect(dialog.getByText(text)).toHaveCount(0);
     expect(await fieldTop(page)).toBe(before);

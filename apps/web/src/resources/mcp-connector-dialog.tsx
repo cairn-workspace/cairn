@@ -689,6 +689,8 @@ function ManageConnectorDialog({
       settle(anchor, () => null),
     );
   };
+  const checking = report?.phase === 'checking';
+  const checkingMessage = t('正在检查 {name} 能不能连上…', { name: current.label });
   const closeReport = () => setReport((prev) => (prev === null ? null : { ...prev, open: false }));
   const showProblem = () =>
     setReport({ phase: 'done', record: current, anchor: primaryRef.current, open: true });
@@ -742,19 +744,29 @@ function ManageConnectorDialog({
     <DialogShell
       title={current.label}
       subtitle={
-        current.status === 'error' ? (
-          <Button
-            variant="ghost"
-            aria-haspopup="dialog"
-            aria-expanded={report?.open === true}
-            onClick={showProblem}
-            className="relative h-auto min-h-0 rounded-(--radius-tile) border-0 p-0 text-ui font-normal after:absolute aria-expanded:bg-transparent after:-inset-1 hover:bg-transparent focus-visible:ring-2 focus-visible:ring-(--focus-ring) dark:hover:bg-transparent pointer-coarse:after:-inset-3"
-          >
-            <ConnectorStatus record={current} />
-          </Button>
-        ) : (
-          <ConnectorStatus record={current} />
-        )
+        <span className="relative block">
+          <span className={checking ? 'invisible' : undefined}>
+            {current.status === 'error' ? (
+              <Button
+                variant="ghost"
+                aria-haspopup="dialog"
+                aria-expanded={report?.open === true}
+                disabled={checking}
+                onClick={showProblem}
+                className="relative h-auto min-h-0 rounded-(--radius-tile) border-0 p-0 text-ui font-normal after:absolute aria-expanded:bg-transparent after:-inset-1 hover:bg-transparent focus-visible:ring-2 focus-visible:ring-(--focus-ring) dark:hover:bg-transparent pointer-coarse:after:-inset-3"
+              >
+                <ConnectorStatus record={current} />
+              </Button>
+            ) : (
+              <ConnectorStatus record={current} />
+            )}
+          </span>
+          {checking && !report.open && (
+            <span role="status" className="absolute inset-0 truncate">
+              {checkingMessage}
+            </span>
+          )}
+        </span>
       }
       size="s"
       initialFocus={primaryRef}
@@ -829,7 +841,12 @@ function ManageConnectorDialog({
         <DialogError message={saveError} />
       </FormStack>
       {report !== null && (
-        <RecheckResult name={current.label} report={report} onClose={closeReport} />
+        <RecheckResult
+          name={current.label}
+          checkingMessage={checkingMessage}
+          report={report}
+          onClose={closeReport}
+        />
       )}
     </DialogShell>
   );
@@ -845,10 +862,12 @@ type RecheckReport = { anchor: Element | null; open: boolean } & (
 
 function RecheckResult({
   name,
+  checkingMessage,
   report,
   onClose,
 }: {
   name: string;
+  checkingMessage: string;
   report: RecheckReport;
   onClose: () => void;
 }) {
@@ -858,7 +877,7 @@ function RecheckResult({
   const ok = record?.status === 'connected' && problem === null;
   const sentence =
     report.phase === 'checking'
-      ? t('正在检查 {name} 能不能连上…', { name })
+      ? checkingMessage
       : ok
         ? t('{name} 回应了，能用。', { name })
         : (problem ??
