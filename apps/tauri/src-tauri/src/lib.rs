@@ -182,6 +182,7 @@ pub fn run() {
             updater::get_update_state,
             updater::check_for_updates,
             updater::install_update,
+            updater::report_ui_busy_state,
             send_notification,
             get_boot_error,
             retry_boot,
@@ -296,6 +297,7 @@ pub fn run() {
                 ..
             } => tray::focus_main_window(app_handle),
             RunEvent::Exit => {
+                updater::install_pending_on_quit(app_handle);
                 sidecar::shutdown_all(app_handle);
                 awake::stop_awake(app_handle);
             }
