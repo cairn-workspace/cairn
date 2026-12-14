@@ -52,23 +52,9 @@ import {
 
 export const SETUP_HREF = '/app';
 
-import {
-  FirstRunFrame,
-  firstRunRemembered,
-  firstRunSkipped,
-  rememberFirstRun,
-  setFirstRunSkipped,
-  useFirstRunSetup,
-} from './first-run-state.js';
+import { firstRunSkipped, setFirstRunSkipped, useFirstRunSetup } from './first-run-state.js';
 
-export {
-  FirstRunFrame,
-  firstRunRemembered,
-  firstRunSkipped,
-  rememberFirstRun,
-  setFirstRunSkipped,
-  useFirstRunSetup,
-};
+export { firstRunSkipped, setFirstRunSkipped, useFirstRunSetup };
 
 type Setup = ReturnType<typeof useFirstRunSetup>;
 

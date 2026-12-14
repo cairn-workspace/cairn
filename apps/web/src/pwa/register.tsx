@@ -1,5 +1,3 @@
-import { useEffect } from 'react';
-import { Outlet, useNavigate } from 'react-router';
 import { readStoredToken, syncPushAuthToken } from '../api/auth.js';
 
 const SW_URL = '/sw.js';
@@ -41,10 +39,4 @@ export function startPwaBridge(navigate: (href: string) => void): () => void {
   navigator.serviceWorker.addEventListener('message', onMessage);
   void consumePendingNav(navigate);
   return () => navigator.serviceWorker.removeEventListener('message', onMessage);
-}
-
-export function PwaBridge() {
-  const navigate = useNavigate();
-  useEffect(() => startPwaBridge((href) => navigate(href)), [navigate]);
-  return <Outlet />;
 }
