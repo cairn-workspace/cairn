@@ -138,6 +138,17 @@ export function seedProdScaleState({
     const maxSeqRow = db.prepare('SELECT COALESCE(MAX(seqNum), 0) AS maxSeq FROM todo').get();
     let nextSeq = Number(maxSeqRow?.maxSeq ?? 0) + 1;
 
+    const providerRowId = `${SEED_PREFIX}-provider`;
+    const providerId = `${SEED_PREFIX}-gw`;
+    const modelId = 'seed-model';
+    const routingRuleId = `${SEED_PREFIX}-routing-coordinator`;
+    const machineId = `${SEED_PREFIX}-machine`;
+    const userTableExists = db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user'")
+      .get();
+    const userRow = userTableExists ? db.prepare('SELECT id FROM user LIMIT 1').get() : null;
+    const createdBy = userRow?.id ?? `${SEED_PREFIX}-user`;
+
     const cleanupIds = [streamingTodoId, divergedTodoId, activeRetryTodoId, ...failedTodoIds];
     const cleanupBuildIds = [
       streamingBuildId,
@@ -156,6 +167,47 @@ export function seedProdScaleState({
         db.prepare('DELETE FROM todo WHERE id = ?').run(tid);
       }
       db.prepare('DELETE FROM project WHERE id = ?').run(projectId);
+      db.prepare('DELETE FROM routing_rule WHERE teamId = ? AND use = ?').run(
+        teamId,
+        'coordinator',
+      );
+      db.prepare('DELETE FROM provider WHERE id = ?').run(providerRowId);
+      db.prepare('DELETE FROM machine WHERE id = ?').run(machineId);
+
+      db.prepare(
+        `INSERT INTO provider (
+          id, teamId, kind, providerId, label, accountName, baseUrl, api, authHeader,
+          compat, models, apiKeyCipher, createdBy, createdAt, updatedAt
+        ) VALUES (?, ?, 'custom', ?, ?, NULL, 'http://127.0.0.1:1/v1', 'openai-completions', 0, '{}', ?, NULL, ?, ?, ?)`,
+      ).run(
+        providerRowId,
+        teamId,
+        providerId,
+        'Seed Model Gateway',
+        JSON.stringify([{ id: modelId, name: 'Seed Model' }]),
+        createdBy,
+        now,
+        now,
+      );
+
+      db.prepare(
+        `INSERT INTO routing_rule (
+          id, teamId, use, provider, modelId, thinkingLevel, machineId,
+          requiredCapabilities, seededFromAgentId, createdAt, updatedAt
+        ) VALUES (?, ?, 'coordinator', ?, ?, NULL, NULL, NULL, NULL, ?, ?)`,
+      ).run(routingRuleId, teamId, providerId, modelId, now, now);
+
+      const onlineMachines = db
+        .prepare(
+          'SELECT COUNT(*) AS cnt FROM machine WHERE teamId = ? AND online = 1 AND retiredAt IS NULL',
+        )
+        .get(teamId);
+      if (Number(onlineMachines?.cnt ?? 0) === 0) {
+        db.prepare(
+          `INSERT INTO machine (id, teamId, name, online, kind, lastSeenAt)
+           VALUES (?, ?, 's233-seed-runner', 1, 'local', ?)`,
+        ).run(machineId, teamId, now);
+      }
 
       db.prepare(
         `INSERT INTO project (id, name, teamId, evidenceStore, repoKind, repoName, localPath, baseBranch, icon, color)
@@ -337,6 +389,17 @@ export function seedProdScaleState({
       ok: true,
       dbPath,
       projectId,
+      provider: {
+        id: providerRowId,
+        providerId,
+        modelId,
+      },
+      routingRule: {
+        id: routingRuleId,
+        use: 'coordinator',
+        provider: providerId,
+        modelId,
+      },
       streaming: {
         todoId: streamingTodoId,
         buildId: streamingBuildId,

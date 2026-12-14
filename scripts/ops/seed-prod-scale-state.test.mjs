@@ -68,6 +68,24 @@ describe('prod-scale state seeder (s233)', () => {
         id TEXT PRIMARY KEY, conversationId TEXT NOT NULL, role TEXT NOT NULL,
         content TEXT NOT NULL, createdAt INTEGER NOT NULL
       );
+      CREATE TABLE provider (
+        id TEXT PRIMARY KEY, teamId TEXT NOT NULL, kind TEXT NOT NULL,
+        providerId TEXT NOT NULL, label TEXT NOT NULL, accountName TEXT,
+        baseUrl TEXT NOT NULL, api TEXT NOT NULL, authHeader INTEGER NOT NULL,
+        compat TEXT NOT NULL, models TEXT NOT NULL, apiKeyCipher TEXT,
+        createdBy TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL
+      );
+      CREATE TABLE routing_rule (
+        id TEXT PRIMARY KEY, teamId TEXT NOT NULL, use TEXT NOT NULL,
+        provider TEXT NOT NULL, modelId TEXT NOT NULL, thinkingLevel TEXT,
+        machineId TEXT, requiredCapabilities TEXT, seededFromAgentId TEXT,
+        createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL
+      );
+      CREATE TABLE machine (
+        id TEXT PRIMARY KEY, teamId TEXT NOT NULL, name TEXT NOT NULL,
+        online INTEGER NOT NULL, kind TEXT NOT NULL, lastSeenAt INTEGER,
+        retiredAt INTEGER
+      );
       INSERT INTO team (id, name) VALUES ('team-1', 'Cairn');
     `);
     db.close();
@@ -82,9 +100,28 @@ describe('prod-scale state seeder (s233)', () => {
     assert.equal(summary.streaming.totalRecords, 5000);
     assert.ok(summary.divergedBranch.behind > 0 && summary.divergedBranch.ahead > 0);
     assert.equal(summary.retries.failedTodoIds.length, 5);
+    assert.equal(summary.routingRule.use, 'coordinator');
+    assert.equal(summary.routingRule.modelId, 'seed-model');
 
     const verifyDb = new Database(dbPath, { readonly: true });
     try {
+      const providerRow = verifyDb
+        .prepare('SELECT providerId, authHeader, models FROM provider WHERE id = ?')
+        .get(summary.provider.id);
+      assert.equal(providerRow.providerId, summary.provider.providerId);
+      assert.equal(providerRow.authHeader, 0);
+      assert.ok(JSON.parse(providerRow.models).some((m) => m.id === 'seed-model'));
+
+      const ruleRow = verifyDb
+        .prepare('SELECT provider, modelId FROM routing_rule WHERE teamId = ? AND use = ?')
+        .get('team-1', 'coordinator');
+      assert.equal(ruleRow.provider, summary.provider.providerId);
+      assert.equal(ruleRow.modelId, 'seed-model');
+
+      const machineRow = verifyDb
+        .prepare('SELECT online FROM machine WHERE teamId = ? AND retiredAt IS NULL')
+        .get('team-1');
+      assert.equal(machineRow.online, 1);
       const msgCnt = verifyDb
         .prepare('SELECT COUNT(*) AS cnt FROM message WHERE conversationId = ?')
         .get(summary.streaming.conversationId).cnt;
