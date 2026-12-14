@@ -251,10 +251,12 @@ export function App() {
     <ApiProvider>
       <I18nProvider>
         <RouterProvider router={router} />
+        <Suspense fallback={null}>
+          <TokenGate />
+        </Suspense>
         {chromeReady ? (
           <Suspense fallback={null}>
             <ImPairingRequestBanner />
-            <TokenGate />
           </Suspense>
         ) : null}
         {chromeReady ? (

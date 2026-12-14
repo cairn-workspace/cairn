@@ -50,12 +50,7 @@ import {
 } from '../fixtures/project-archive-edits.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
-import { useSearchState } from '../overlay/search-state.js';
-
-const SearchPanel = retryableLazy(
-  () => import('../overlay/search-panel.js').then((m) => ({ default: m.SearchPanel })),
-  { warmup: false },
-);
+import { SearchPanel, useSearchState } from '../overlay/search-panel.js';
 
 export function BoardPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -312,20 +307,16 @@ export function BoardPage() {
           </div>
         </div>
       </div>
-      {search.open ? (
-        <Suspense fallback={null}>
-          <SearchPanel
-            open={search.open}
-            fixture={live ? { ...fixture, todos, now: Date.now() } : fixture}
-            query={search.query}
-            onQuery={search.setQuery}
-            onClose={() => search.setOpen(false)}
-            server={live ? searchResults.data : undefined}
-            serverQueryText={live ? searchResults.settledQuery : undefined}
-            serverQuery={live ? searchResults : undefined}
-          />
-        </Suspense>
-      ) : null}
+      <SearchPanel
+        open={search.open}
+        fixture={live ? { ...fixture, todos, now: Date.now() } : fixture}
+        query={search.query}
+        onQuery={search.setQuery}
+        onClose={() => search.setOpen(false)}
+        server={live ? searchResults.data : undefined}
+        serverQueryText={live ? searchResults.settledQuery : undefined}
+        serverQuery={live ? searchResults : undefined}
+      />
     </div>
   );
 }

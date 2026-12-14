@@ -123,9 +123,10 @@ export function VirtualStream({
     },
     [virtualizer],
   );
+  const totalSize = virtualizer.getTotalSize();
   useLayoutEffect(() => {
     if (focusIndex === null && !end && !readerLeft) scrollToEnd();
-  }, [focusIndex, end, readerLeft, scrollToEnd, keys.length]);
+  }, [focusIndex, end, readerLeft, scrollToEnd, keys.length, totalSize]);
   useLayoutEffect(() => {
     const list = listRef.current;
     const viewport = scrollViewportOf(list);
@@ -211,7 +212,7 @@ export function VirtualStream({
       ref={listRef}
       data-testid="chief-virtual-rows"
       className="relative w-full shrink-0"
-      style={{ height: virtualizer.getTotalSize(), contain: 'layout style' }}
+      style={{ height: totalSize, contain: 'layout style' }}
     >
       {virtualizer.getVirtualItems().map((item) => (
         <div
