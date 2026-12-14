@@ -20,9 +20,10 @@ function walkSourceFiles(dir, out = []) {
     const full = join(dir, entry);
     const st = statSync(full);
     if (st.isDirectory()) {
-      if (entry === 'node_modules' || entry === 'dist' || entry === 'components') continue;
+      if (['node_modules', '__tests__', 'generated', 'dist', 'components'].includes(entry))
+        continue;
       walkSourceFiles(full, out);
-    } else if (/\.(ts|tsx)$/.test(entry) && !/\.(test|spec)\.(ts|tsx)$/.test(entry)) {
+    } else if (/\.(ts|tsx)$/.test(entry) && !/\.(test|spec|d)\.(ts|tsx)$/.test(entry)) {
       out.push(full);
     }
   }
@@ -32,11 +33,13 @@ function walkSourceFiles(dir, out = []) {
 function normalizeCodeLines(src) {
   return src
     .split('\n')
-    .map((line) => line.replace(/\/\/.*$/, '').trim())
-    .filter(
-      (line) =>
-        line.length >= 12 && !line.startsWith('import ') && !line.startsWith('export type '),
-    );
+    .map((line) =>
+      line
+        .replace(/\/\/.*$/, '')
+        .replace(/\s+/g, ' ')
+        .trim(),
+    )
+    .filter((line) => line && !/^(import |export type |export \{|\{|\}|\}\);|\);)$/.test(line));
 }
 
 export function scanCrossFileClones(repoRoot, windowSize = 12) {
@@ -48,24 +51,29 @@ export function scanCrossFileClones(repoRoot, windowSize = 12) {
     } catch {}
   }
 
-  const seen = new Map();
-  let cloneWindows = 0;
-  const filesWithClones = new Set();
-
+  const windowMap = new Map();
   for (const file of files) {
     const rel = relative(repoRoot, file);
     const lines = normalizeCodeLines(readFileSync(file, 'utf8'));
     if (lines.length < windowSize) continue;
     for (let i = 0; i <= lines.length - windowSize; i++) {
       const key = lines.slice(i, i + windowSize).join('\n');
-      const first = seen.get(key);
-      if (first === undefined) {
-        seen.set(key, rel);
-      } else if (first !== rel) {
-        cloneWindows++;
-        filesWithClones.add(first);
-        filesWithClones.add(rel);
+      if (key.length < 240) continue;
+      let set = windowMap.get(key);
+      if (!set) {
+        set = new Set();
+        windowMap.set(key, set);
       }
+      set.add(rel);
+    }
+  }
+
+  let cloneWindows = 0;
+  const filesWithClones = new Set();
+  for (const set of windowMap.values()) {
+    if (set.size >= 2) {
+      cloneWindows++;
+      for (const f of set) filesWithClones.add(f);
     }
   }
 

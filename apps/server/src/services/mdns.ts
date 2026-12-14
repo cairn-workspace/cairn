@@ -1,6 +1,9 @@
 import { hostname as osHostname } from 'node:os';
+import { type DiscoveredLanHost, parseDiscoveredLanHost } from '@cairn/shared';
 import { Bonjour, type Browser, type Service, type ServiceConfig } from 'bonjour-service';
 
+export type { DiscoveredLanHost };
+export { parseDiscoveredLanHost };
 export const CAIRN_MDNS_TYPE = 'cairn';
 export const CAIRN_MDNS_PROTOCOL = 'tcp' as const;
 export const CAIRN_MDNS_FQDN_TYPE = '_cairn._tcp.local.';
@@ -10,16 +13,6 @@ export interface MdnsTxtRecord {
   hostName: string;
   instanceId: string;
   port: string;
-}
-
-export interface DiscoveredLanHost {
-  instanceId: string;
-  hostName: string;
-  address: string;
-  port: number;
-  url: string;
-  version: string | null;
-  source: 'lan';
 }
 
 export interface MdnsAdvertiserHandle {
@@ -181,70 +174,6 @@ export function startMdnsAdvertiser(options: {
         void 0;
       }
     },
-  };
-}
-
-function readTxtField(txt: Record<string, unknown> | undefined, key: string): string | null {
-  if (!txt || typeof txt !== 'object') return null;
-  const direct = txt[key];
-  if (typeof direct === 'string' && direct.trim() !== '') return direct.trim();
-  const lowerKey = key.toLowerCase();
-  for (const [k, v] of Object.entries(txt)) {
-    if (k.toLowerCase() === lowerKey && typeof v === 'string' && v.trim() !== '') {
-      return v.trim();
-    }
-  }
-  return null;
-}
-
-function pickIpv4OrHost(service: Pick<Service, 'addresses' | 'referer' | 'host'>): string | null {
-  const candidates = service.addresses ?? [];
-  const ipv4 = candidates.find(
-    (addr) =>
-      typeof addr === 'string' && /^\d+\.\d+\.\d+\.\d+$/.test(addr) && !addr.startsWith('127.'),
-  );
-  if (ipv4) return ipv4;
-  if (service.referer?.address && !service.referer.address.startsWith('127.')) {
-    return service.referer.address;
-  }
-  const anyAddr = candidates.find((addr) => typeof addr === 'string' && addr.trim() !== '');
-  if (anyAddr) return anyAddr;
-  const host = service.host?.replace(/\.$/, '').trim();
-  return host || null;
-}
-
-export function parseDiscoveredLanHost(
-  service: Pick<Service, 'name' | 'host' | 'port' | 'addresses' | 'referer' | 'txt'>,
-): DiscoveredLanHost | null {
-  const txt = service.txt as Record<string, unknown> | undefined;
-  const txtPortRaw = readTxtField(txt, 'port');
-  const txtPort = txtPortRaw ? Number.parseInt(txtPortRaw, 10) : Number.NaN;
-  const port = Number.isInteger(service.port) && service.port > 0 ? service.port : txtPort;
-  if (!Number.isInteger(port) || port <= 0 || port > 65535) return null;
-
-  const address = pickIpv4OrHost(service);
-  if (!address) return null;
-
-  const hostName =
-    readTxtField(txt, 'hostName') ??
-    service.host
-      ?.replace(/\.local\.?$/i, '')
-      .replace(/\.$/, '')
-      .trim() ??
-    service.name.trim();
-  const instanceId = readTxtField(txt, 'instanceId') ?? `${hostName}:${port}`;
-  const version = readTxtField(txt, 'version');
-  const formattedAddr =
-    address.includes(':') && !address.startsWith('[') ? `[${address}]` : address;
-
-  return {
-    instanceId,
-    hostName,
-    address,
-    port,
-    url: `http://${formattedAddr}:${port}`,
-    version,
-    source: 'lan',
   };
 }
 

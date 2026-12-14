@@ -45,6 +45,7 @@ export * from './image-caption.js';
 export * from './linear-text.js';
 export * from './local-providers.js';
 export * from './mcp-oauth-relay.js';
+export * from './mdns.js';
 export * from './media-types.js';
 export * from './model-routing.js';
 export * from './noop.js';

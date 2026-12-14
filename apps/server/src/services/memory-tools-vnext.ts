@@ -1,3 +1,4 @@
+import { memoryToolParamsSchemas } from '@cairn/shared';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { HttpError, parseWith } from '../lib/errors.js';
@@ -49,27 +50,9 @@ const memorySearchParamsSchema = z.object({
 });
 
 const memoryWriteParamsSchema = z.object({
-  op: z.enum([
-    'append_index',
-    'create_file',
-    'replace',
-    'insert',
-    'append',
-    'delete',
-    'rename',
-    'move',
-    'restore',
-  ]),
-  path: z.string().optional(),
-  baseVersion: z.string().optional(),
-  text: z.string().optional(),
-  oldText: z.string().optional(),
-  newText: z.string().optional(),
-  destination: z.string().optional(),
+  ...memoryToolParamsSchemas.memory_write.shape,
   actor: z.enum(['coordinator', 'worker', 'owner', 'memory-edit', 'migration']),
   protectOwnerRule: z.boolean().optional(),
-  projectId: z.string().nullable().optional(),
-  version: z.string().optional(),
 });
 type MemoryWriteParams = z.infer<typeof memoryWriteParamsSchema>;
 
