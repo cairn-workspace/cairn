@@ -106,8 +106,8 @@ describe('s189 runner probe storm root-cause regression', () => {
     try {
       let clock = 1_700_000_000_000;
       let aborted = false;
-      const listModels = vi.fn(
-        (_inst: unknown, opts?: { signal?: AbortSignal }) =>
+      const listModels: SessionlessRuntime['listModels'] = vi.fn(
+        (_inst, opts) =>
           new Promise<never>(() => {
             opts?.signal?.addEventListener('abort', () => {
               aborted = true;
@@ -121,7 +121,7 @@ describe('s189 runner probe storm root-cause regression', () => {
         antigravity: makeRuntime({
           installation: async () => AGY_INSTALL,
           authStatus: async () => ({ kind: 'logged_in', source: 'agy' }),
-          listModels: listModels as unknown as SessionlessRuntime['listModels'],
+          listModels,
         }),
         codex: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
         devin: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
