@@ -222,6 +222,14 @@ test('an old run bookmark opens the same run log dialog', async ({ page }) => {
   await expect(page.getByTestId('run-trace-inspector')).toHaveCount(1);
 });
 
+test('a stopped step is described as stopped, not as an error', async ({ page }) => {
+  await page.goto(`${SCENARIO}&trace=1&run=turn-s`);
+  const inspector = page.getByTestId('run-trace-inspector');
+  await expect(inspector).toBeVisible();
+  await expect(inspector).toContainText('已停止');
+  await expect(inspector).not.toContainText('报错');
+});
+
 test('Escape closes the run log dialog', async ({ page }) => {
   await page.goto(SCENARIO);
   await traceToggle(page).click();

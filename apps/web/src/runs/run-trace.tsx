@@ -646,14 +646,17 @@ function Inspector({
       ? (items.find((candidate) => candidate.id === item.parentId) ??
         items.slice(0, index).findLast((candidate) => candidate.kind === 'model'))
       : undefined;
-  const problem = isProblemItem(item);
-  const state = problem
-    ? t('报错')
-    : isWaitTool(item)
-      ? t('等你回答')
-      : item.kind === 'tool' && item.endedAt === null
-        ? t('没有结束')
-        : t('完成');
+  const failed = item.kind === 'error' || (item.kind === 'tool' && item.isError);
+  const state =
+    item.kind === 'stopped'
+      ? t('已停止')
+      : failed
+        ? t('报错')
+        : isWaitTool(item)
+          ? t('等你回答')
+          : item.kind === 'tool' && item.endedAt === null
+            ? t('没有结束')
+            : t('完成');
   const summary: [string, ReactNode][] = [];
   if (parent !== undefined)
     summary.push([
@@ -692,7 +695,7 @@ function Inspector({
       {tab === 'summary' && (
         <>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-ui text-content-secondary tabular-nums">
-            <span className={cn('text-foreground', problem && 'font-medium')}>{state}</span>
+            <span className={cn('text-foreground', failed && 'font-medium')}>{state}</span>
             {took !== null && (
               <>
                 <span>·</span>
