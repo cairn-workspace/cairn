@@ -3,9 +3,13 @@ import {
   hasNonLatin1Chars,
   isBlockedRemoteShortcut,
   isMacViewerPlatform,
+  isMetaModifierKey,
   normalizeRemoteClipboardText,
+  resolveMetaModifierKeysym,
   resolveRemoteShortcut,
   sendRemoteKeyCombo,
+  XK_SUPER_L,
+  XK_SUPER_R,
 } from './desktop-keymap.js';
 
 describe('desktop-keymap (s198)', () => {
@@ -139,5 +143,13 @@ describe('desktop-keymap (s198)', () => {
     const latin1 = Array.from(utf8Bytes, (b) => String.fromCharCode(b)).join('');
     expect(normalizeRemoteClipboardText(latin1)).toBe('中文测试');
     expect(normalizeRemoteClipboardText('plain ascii')).toBe('plain ascii');
+  });
+
+  it('identifies Meta modifier keys and resolves Super keysyms for Mac->Mac passthrough', () => {
+    expect(isMetaModifierKey({ key: 'Meta', code: 'MetaLeft' })).toBe(true);
+    expect(isMetaModifierKey({ key: 'Meta', code: 'MetaRight' })).toBe(true);
+    expect(isMetaModifierKey({ key: 'Control', code: 'ControlLeft' })).toBe(false);
+    expect(resolveMetaModifierKeysym('MetaLeft')).toBe(XK_SUPER_L);
+    expect(resolveMetaModifierKeysym('MetaRight')).toBe(XK_SUPER_R);
   });
 });

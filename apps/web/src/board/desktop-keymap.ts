@@ -35,6 +35,15 @@ export const XK_SHIFT_L = 0xffe1;
 export const XK_CONTROL_L = 0xffe3;
 export const XK_META_L = 0xffe7;
 export const XK_SUPER_L = 0xffeb;
+export const XK_SUPER_R = 0xffec;
+
+export function isMetaModifierKey(event: Pick<KeyEventLike, 'key' | 'code'>): boolean {
+  return event.code === 'MetaLeft' || event.code === 'MetaRight' || event.key === 'Meta';
+}
+
+export function resolveMetaModifierKeysym(code: string): number {
+  return code === 'MetaRight' ? XK_SUPER_R : XK_SUPER_L;
+}
 
 const MAC_TO_LINUX_KEYSYMS: Readonly<
   Record<string, { lower: number; upper?: number; code: string }>

@@ -15,7 +15,7 @@ import { inflateSync } from 'node:zlib';
 import { chromium } from '@playwright/test';
 
 const requireFromWeb = createRequire(new URL('../../apps/web/package.json', import.meta.url));
-const { WebSocketServer, WebSocket: WsClient } = requireFromWeb('ws');
+const { WebSocketServer } = requireFromWeb('ws');
 
 const { values: args } = parseArgs({
   options: {
@@ -56,7 +56,10 @@ async function startMockRfbWsServer({ targetOs }) {
   let activeWs = null;
   let server = null;
 
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({
+    noServer: true,
+    handleProtocols: (protocols) => (protocols.has('binary') ? 'binary' : false),
+  });
   wss.on('connection', (ws) => {
     activeWs = ws;
     let phase = 'version';
@@ -206,6 +209,7 @@ async function startMockRfbWsServer({ targetOs }) {
           }
           buf = buf.subarray(8 + absLen);
         } else {
+          console.error('[rfb] unknown msg', t);
           return;
         }
       }
@@ -252,6 +256,7 @@ async function runTargetJourney(targetOs) {
 
   // Emulate Mac viewer (navigator.platform = MacIntel) so we test Cmd->Ctrl on Linux and Cmd passthrough on Mac
   await context.addInitScript(() => {
+    localStorage.setItem('cairn.firstRunSkipped', '1');
     Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' });
     Object.defineProperty(navigator, 'userAgentData', {
       get: () => ({ platform: 'macOS', mobile: false, brands: [] }),
@@ -259,10 +264,39 @@ async function runTargetJourney(targetOs) {
   });
 
   const page = await context.newPage();
+  page.on('console', (m) => {
+    if (m.type() === 'error' || m.type() === 'warning') console.error('[browser]', m.text());
+  });
+  page.on('response', (r) => {
+    if (r.status() >= 400) console.error('[http]', r.status(), r.url());
+  });
 
   // Route screen + control + clipboard APIs on the live web app to our live RFB server
   const machineName = targetOs === 'darwin' ? 'mac-mini' : 'tw-dev';
-  await page.route('**/api/machines**', async (route) => {
+  const mockMachines = [
+    {
+      id: 'm1',
+      name: machineName,
+      online: true,
+      kind: 'remote',
+      runningSteps: 0,
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        osPlatform: targetOs,
+        desktop: { ready: true, status: 'ready' },
+      },
+    },
+  ];
+  await page.route('**/api/bootstrap*', async (route) => {
+    const u = new URL(route.request().url());
+    if (u.pathname !== '/api/bootstrap') return route.fallback();
+    const resp = await route.fetch();
+    const data = await resp.json();
+    data.machines = mockMachines;
+    return route.fulfill({ response: resp, json: data });
+  });
+  await page.route('**/api/teams/*/machines**', async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     return route.fulfill({
       json: {
@@ -284,15 +318,15 @@ async function runTargetJourney(targetOs) {
       },
     });
   });
-  await page.route('**/api/computers**', async (route) => {
+  const handleComputers = async (route) => {
     const url = route.request().url();
     if (url.endsWith('/screen')) {
       return route.fulfill({
         status: 201,
         json: {
-          path: `/ws-rfb-${targetOs}`,
+          path: `ws://127.0.0.1:${rfb.port}/ws-rfb-${targetOs}`,
           wsProtocols: ['binary'],
-          kind: 'control',
+          kind: 'view',
           expiresAt: Date.now() + 60_000,
           generation: 1,
         },
@@ -314,9 +348,9 @@ async function runTargetJourney(targetOs) {
           {
             id: 'comp-1',
             kind: 'desktop',
-            scopeKey: 'chief:u1',
+            scopeKey: 'desktop:m1',
             state: 'running',
-            controlHolder: 'user',
+            controlHolder: 'none',
             handoffReason: null,
             machine: { id: 'm1', name: machineName, online: true },
             activity: null,
@@ -324,45 +358,40 @@ async function runTargetJourney(targetOs) {
         ],
       },
     });
-  });
+  };
 
-  // Redirect WebSocket /ws-rfb-* to our local RFB WS server
-  await page.routeWebSocket(`**/ws-rfb-${targetOs}`, async (ws) => {
-    const upstream = new WsClient(`ws://127.0.0.1:${rfb.port}`, ['binary']);
-    upstream.on('message', (data, isBinary) => {
-      ws.send(isBinary ? data : data.toString());
-    });
-    ws.onMessage((msg) => {
-      if (upstream.readyState === WsClient.OPEN) upstream.send(msg);
-    });
-    ws.onClose(() => upstream.close());
+  await page.route('**/api/computers**', handleComputers);
+  await page.route('**/api/teams/*/computers**', handleComputers);
+  await page.goto(`${webUrl}/app?pane=machines`, { waitUntil: 'domcontentloaded' });
+  const skipBtn = page.getByTestId('first-run-skip');
+  if (await skipBtn.isVisible({ timeout: 4000 }).catch(() => false)) {
+    await skipBtn.click();
+    await skipBtn.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+  }
+  const screen = page.getByTestId('desktop-live-screen');
+  await screen.waitFor({ state: 'visible', timeout: 15_000 }).catch(async (e) => {
+    await page.screenshot({ path: path.join(outDir, 'debug-timeout.png') });
+    console.error(
+      'URL:',
+      page.url(),
+      'TEXT:',
+      (await page.locator('body').innerText()).slice(0, 300),
+    );
+    throw e;
   });
-
-  await page.goto(`${webUrl}/app/resources/machines`, { waitUntil: 'domcontentloaded' });
-  const live = page.getByTestId('desktop-live');
-  await live.waitFor({ state: 'visible', timeout: 15_000 });
-  // Wait for status=live
   await page.waitForFunction(
     () =>
-      document.querySelector('[data-testid="desktop-live"]')?.getAttribute('data-status') ===
+      document.querySelector('[data-testid="computer-screen"]')?.getAttribute('data-state') ===
       'live',
     { timeout: 15_000 },
   );
 
-  // Takeover if not already interactive
-  const takeOverBtn = page.getByRole('button', { name: /接管/ });
+  const takeOverBtn = page.getByTestId('machine-take-over');
   if (await takeOverBtn.isVisible().catch(() => false)) {
     await takeOverBtn.click();
   }
-  await page.waitForFunction(
-    () =>
-      document.querySelector('[data-testid="desktop-live"]')?.getAttribute('data-interactive') ===
-      'true',
-    { timeout: 10_000 },
-  );
-
-  const screen = page.getByTestId('desktop-live-screen');
-  await screen.click();
+  await page.waitForTimeout(300);
+  await screen.locator('canvas').first().click();
 
   // 1. Remote -> Local clipboard sync
   rfb.sendServerCutText('remote-copied-s198');

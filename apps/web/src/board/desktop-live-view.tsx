@@ -13,8 +13,10 @@ import { readClipboard, writeClipboard } from '../lib/clipboard.js';
 import {
   hasNonLatin1Chars,
   isMacViewerPlatform,
+  isMetaModifierKey,
   normalizeRemoteClipboardText,
   releaseRemoteModifiers,
+  resolveMetaModifierKeysym,
   resolveRemoteShortcut,
   sendRemoteKeyCombo,
 } from './desktop-keymap.js';
@@ -231,6 +233,14 @@ export function DesktopLiveView({
     };
     const onKeyDownCapture = (e: KeyboardEvent) => {
       if (!interactiveRef.current || rfb === null) return;
+      if (macViewer && isMetaModifierKey(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat && (targetPlatformRef.current ?? 'linux') === 'darwin') {
+          rfb.sendKey(resolveMetaModifierKeysym(e.code), e.code, true);
+        }
+        return;
+      }
       const action = resolveRemoteShortcut(e, {
         macViewer,
         targetPlatform: targetPlatformRef.current ?? 'linux',
@@ -297,8 +307,14 @@ export function DesktopLiveView({
     };
     const onKeyUpCapture = (e: KeyboardEvent) => {
       if (!interactiveRef.current || rfb === null) return;
-      if (macViewer && (e.code === 'MetaLeft' || e.code === 'MetaRight')) {
-        releaseRemoteModifiers(rfb);
+      if (macViewer && isMetaModifierKey(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        if ((targetPlatformRef.current ?? 'linux') === 'darwin') {
+          rfb.sendKey(resolveMetaModifierKeysym(e.code), e.code, false);
+        } else {
+          releaseRemoteModifiers(rfb);
+        }
       }
     };
     const onPasteCapture = (e: ClipboardEvent) => {
