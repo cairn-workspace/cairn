@@ -95,6 +95,10 @@ describe('Slice 5.3 web performance optimizations', () => {
     const mainSrc = readFileSync(join(srcRoot, 'main.tsx'), 'utf8');
     expect(mainSrc).not.toMatch(/^import\s+.*\bflushSync\b/m);
     expect(mainSrc).not.toMatch(/^import\s+.*\.\/App\.js/m);
+    expect(mainSrc).not.toMatch(/^import\s+.*from\s+'react(?:-dom\/client)?'/m);
+    expect(mainSrc).not.toMatch(/^import\s+.*\.\/desktop-shell\.js/m);
+    expect(mainSrc).not.toMatch(/^import\s+.*\.\/stale-build-reload\.js/m);
+    expect(mainSrc).not.toMatch(/^import\s+.*\.\/keymap\/keymap\.js/m);
     expect(mainSrc).toContain("import('./App.js')");
     expect(mainSrc).toContain('armBootSearchShortcut');
 
