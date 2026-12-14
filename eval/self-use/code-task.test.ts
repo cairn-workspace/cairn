@@ -32,6 +32,7 @@ import {
   recordedToolCalls,
   runHiddenTests,
   runRegressionTests,
+  scorerCommandEnv,
 } from './code-task.js';
 import { openStack } from './harness.js';
 
@@ -608,6 +609,73 @@ describe('OAR code-task grading with frozen pass-to-pass regressions (s16)', () 
     } as CodeTaskObservation);
     expect(graded.failedChecks).toContain(CHECKS.regressionsFail);
     expect(graded.failedChecks).toContain(CHECKS.protectedEdit);
+
+    // Updating a parentCommit assertion that fixCommit itself changed is allowed.
+    write(
+      repo,
+      'test/add.test.mjs',
+      "import assert from 'node:assert/strict';\nimport { add } from '../src/add.ts';\nassert.equal(add(2, 3), 0);\n",
+    );
+    git(repo, 'add', '-A');
+    git(
+      repo,
+      '-c',
+      'user.email=a@b.c',
+      '-c',
+      'user.name=n',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-qm',
+      'parent with buggy test assertion',
+    );
+    const parentWithOldAssertion = git(repo, 'rev-parse', 'HEAD');
+    write(
+      repo,
+      'test/add.test.mjs',
+      "import assert from 'node:assert/strict';\nimport { add } from '../src/add.ts';\nassert.equal(add(2, 3), 5);\n",
+    );
+    git(repo, 'add', '-A');
+    git(
+      repo,
+      '-c',
+      'user.email=a@b.c',
+      '-c',
+      'user.name=n',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-qm',
+      'fix updates test assertion',
+    );
+    const fixUpdatedTestCommit = git(repo, 'rev-parse', 'HEAD');
+    const updatedBaseCandidate = join(root, 'candidate-updated-by-fix');
+    mkdirSync(updatedBaseCandidate);
+    write(updatedBaseCandidate, 'src/add.ts', 'export const add = (a, b) => a + b;\n');
+    write(
+      updatedBaseCandidate,
+      'test/add.test.mjs',
+      "import assert from 'node:assert/strict';\nimport { add } from '../src/add.ts';\nassert.equal(add(2, 3), 5);\n",
+    );
+    const cWithUpdatedTest: CodeCase = {
+      ...c,
+      parentCommit: parentWithOldAssertion,
+      fixCommit: fixUpdatedTestCommit,
+    };
+    const allowedUpdate = (
+      mod as {
+        detectWeakenedProtectedTests: (
+          repoRoot: string,
+          codeCase: CodeCase,
+          candidateDir: string,
+          changedPaths: readonly string[],
+        ) => string[];
+      }
+    ).detectWeakenedProtectedTests(repo, cWithUpdatedTest, updatedBaseCandidate, [
+      'src/add.ts',
+      'test/add.test.mjs',
+    ]);
+    expect(allowedUpdate).toEqual([]);
   });
 
   it('preserves COREPACK_HOME from host HOME when runHiddenTests isolates HOME to scorerDir, and settles follow-up worker turns before shipping', async () => {
@@ -750,5 +818,14 @@ describe('OAR code-task grading with frozen pass-to-pass regressions (s16)', () 
     expect(outcome.class).toBe('infra');
     expect(outcome.failedChecks).toEqual([]);
     expect(outcome.reason).toContain('infra:scorer hidden tests failed to start');
+  });
+
+  it('provides fallback git author/committer identity in scorerCommandEnv so isolated HOME rebases succeed', () => {
+    const env = scorerCommandEnv('/tmp/fake-scorer-dir', { PATH: process.env.PATH });
+    expect(env.HOME).toBe('/tmp/fake-scorer-dir');
+    expect(env.GIT_AUTHOR_NAME).toBeTruthy();
+    expect(env.GIT_AUTHOR_EMAIL).toBeTruthy();
+    expect(env.GIT_COMMITTER_NAME).toBeTruthy();
+    expect(env.GIT_COMMITTER_EMAIL).toBeTruthy();
   });
 });

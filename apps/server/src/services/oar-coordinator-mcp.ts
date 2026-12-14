@@ -1324,7 +1324,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     },
     {
       name: 'automations',
-      description: 'List, create, update, pause, resume, or delete team automations.',
+      description:
+        'List, create, update, pause, resume, or delete team schedules and automations (cron, one-time runAt, or event triggers).',
       inputSchema: {
         type: 'object',
         properties: {

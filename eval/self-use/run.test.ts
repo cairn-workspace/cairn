@@ -632,4 +632,19 @@ describe('the exam is read from the merge-base, not the candidate tree', () => {
       rmSync(repo, { recursive: true, force: true });
     }
   });
+
+  it('records the current commit sha on RunEntry when executeRun runs', async () => {
+    const p = plan('--scenario', 'helpers');
+    const { entry } = await executeRun(p, {
+      apiKey: 'k',
+      canary: async () => null,
+      commit: 'abc1234',
+      runner: async () => async () =>
+        reportOf({
+          outcome: { class: 'pass', reason: 'ok', failedChecks: [], models: [], costUsd: 0 },
+          evidence: {},
+        }),
+    });
+    expect(entry.commit).toBe('abc1234');
+  });
 });

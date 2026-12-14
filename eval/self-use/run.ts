@@ -235,6 +235,7 @@ export function parseArgs(
 
 export const runEntrySchema = runResultSchema.extend({
   mode: z.enum(['change', 'weekly', 'signoff', 'flake-check']),
+  commit: z.string().optional(),
   scenarios: z.array(scenarioResultSchema.extend({ costUsd: z.number() })),
 });
 export type RunEntry = z.infer<typeof runEntrySchema>;
@@ -340,6 +341,16 @@ export interface RunDeps {
   runner: (scenario: ScenarioName) => Promise<ScenarioRunner>;
   canary?: () => Promise<ReturnType<typeof runResultSchema.parse> | null>;
   startedAt?: string;
+  commit?: string;
+}
+
+function currentRepoCommit(cwd = process.cwd()): string | undefined {
+  try {
+    const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
+    return sha.length > 0 ? sha : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Runs the plan: prepares runners first so refusals happen before spend, then canary and each scenario. */
@@ -353,6 +364,7 @@ export async function executeRun(
   budgetStop: { scenario: ScenarioName; wouldSpendUsd: number; limitUsd: number } | null;
 }> {
   const startedAt = deps.startedAt ?? new Date().toISOString();
+  const commit = deps.commit ?? currentRepoCommit();
   const runners = new Map<ScenarioName, ScenarioRunner>();
   for (const name of plan.scenarios) runners.set(name, await deps.runner(name));
   const canary =
@@ -361,7 +373,12 @@ export async function executeRun(
       : await deps.canary();
   if (canary !== null)
     return {
-      entry: runEntrySchema.parse({ ...canary, mode: plan.mode, scenarios: [] }),
+      entry: runEntrySchema.parse({
+        ...canary,
+        mode: plan.mode,
+        ...(commit !== undefined ? { commit } : {}),
+        scenarios: [],
+      }),
       evidence: [],
       canaryFailed: true,
       budgetStop: null,
@@ -409,6 +426,7 @@ export async function executeRun(
     status: budgetStop === null ? runStatus(scenarios.map((s) => s.verdict)) : 'incomplete',
     startedAt,
     mode: plan.mode,
+    ...(commit !== undefined ? { commit } : {}),
     scenarios,
   });
   return { entry, evidence, canaryFailed: false, budgetStop };

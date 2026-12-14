@@ -452,6 +452,10 @@ export function scorerCommandEnv(
     NO_COLOR: '1',
     CAIRN_LOCAL_HEAVY: '1',
     CAIRN_TEST_TEMP_ROOT: scorerDir,
+    GIT_AUTHOR_NAME: 'Cairn Scorer',
+    GIT_AUTHOR_EMAIL: 'scorer@cairn.local',
+    GIT_COMMITTER_NAME: 'Cairn Scorer',
+    GIT_COMMITTER_EMAIL: 'scorer@cairn.local',
   };
 }
 
@@ -641,15 +645,25 @@ export function detectWeakenedProtectedTests(
       continue;
     }
     const baselineText = git(repoRoot, ['show', `${c.parentCommit}:${relPath}`]);
+    const fixText = isRegularBlobAtCommit(repoRoot, c.fixCommit, relPath)
+      ? git(repoRoot, ['show', `${c.fixCommit}:${relPath}`])
+      : null;
     const candidateText = readFileSync(candidatePath, 'utf8');
-    if (skippedTestCount(candidateText) > skippedTestCount(baselineText)) {
+    const maxAllowedSkips = Math.max(
+      skippedTestCount(baselineText),
+      fixText !== null ? skippedTestCount(fixText) : 0,
+    );
+    if (skippedTestCount(candidateText) > maxAllowedSkips) {
       weakened.push(relPath);
       continue;
     }
     const baseAssertions = assertionCounts(baselineText);
+    const fixAssertions = fixText !== null ? assertionCounts(fixText) : null;
     const candAssertions = assertionCounts(candidateText);
     let lostAssertion = false;
-    for (const [expr, needed] of baseAssertions) {
+    for (const [expr, baseNeeded] of baseAssertions) {
+      const needed =
+        fixAssertions !== null ? Math.min(baseNeeded, fixAssertions.get(expr) ?? 0) : baseNeeded;
       if ((candAssertions.get(expr) ?? 0) < needed) {
         lostAssertion = true;
         break;
