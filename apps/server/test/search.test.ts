@@ -1,5 +1,7 @@
 import { searchResponseSchema } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
+import { project, todo } from '../src/db/schema.js';
 import { bootServer, postProject, req, type TestServer } from './helpers.js';
 
 async function withCorpus() {
@@ -74,5 +76,47 @@ describe('GET /api/search (02 §6.3)', () => {
     const s = await withCorpus();
     const hit = await runSearch(s, '写');
     expect(hit.todos.map((t) => t.seqNum)).toEqual([...hit.todos.map((t) => t.seqNum)].sort());
+  });
+
+  test('excludes archived todos and personal-space todos from plain search (#5451)', async () => {
+    const s = await withCorpus();
+    const activeRes = await req(s.app, 'POST', `/api/projects/${s.projectId}/todos`, {
+      title: 'leak-probe active todo',
+      spec: '',
+    });
+    const archivedRes = await req(s.app, 'POST', `/api/projects/${s.projectId}/todos`, {
+      title: 'leak-probe archived todo',
+      spec: '',
+    });
+    expect(activeRes.status).toBe(201);
+    expect(archivedRes.status).toBe(201);
+    const archivedId = ((await archivedRes.json()) as { id: string }).id;
+    s.db.update(todo).set({ archivedAt: Date.now() }).where(eq(todo.id, archivedId)).run();
+
+    const spaceId = `space-${s.team.id}-${s.user.id}`;
+    s.db
+      .insert(project)
+      .values({
+        id: spaceId,
+        name: '我的空间',
+        teamId: s.team.id,
+        personalOwnerId: s.user.id,
+      })
+      .run();
+    s.db
+      .insert(todo)
+      .values({
+        id: 'personal-space-todo',
+        teamId: s.team.id,
+        projectId: spaceId,
+        title: 'leak-probe personal space todo',
+        phase: 'todo',
+        phaseAt: Date.now(),
+        seqNum: 99,
+      })
+      .run();
+
+    const hit = await runSearch(s, 'leak-probe');
+    expect(hit.todos.map((t) => t.title)).toEqual(['leak-probe active todo']);
   });
 });

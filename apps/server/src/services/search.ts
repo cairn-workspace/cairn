@@ -90,7 +90,7 @@ function resolveFilter(
         .where(
           and(
             containsLike(user.displayName, pattern),
-            sql`${user.id} IN (SELECT ${todo.createdBy} FROM ${todo} WHERE ${todo.teamId} = ${teamId})`,
+            sql`${user.id} IN (SELECT ${todo.createdBy} FROM ${todo} WHERE ${todo.teamId} = ${teamId} AND ${todo.archivedAt} IS NULL)`,
           ),
         )
         .all();
@@ -193,7 +193,14 @@ function searchWithSyntax(
     .from(todo)
     .innerJoin(project, eq(todo.projectId, project.id))
     .where(
-      and(eq(todo.teamId, teamId), isNull(project.archivedAt), ...conditions, ...wordConditions),
+      and(
+        eq(todo.teamId, teamId),
+        isNull(todo.archivedAt),
+        listedProjects(teamId),
+        isNull(project.archivedAt),
+        ...conditions,
+        ...wordConditions,
+      ),
     )
     .orderBy(asc(todo.seqNum))
     .all();
@@ -355,6 +362,8 @@ export function search(
     .where(
       and(
         eq(todo.teamId, input.teamId),
+        isNull(todo.archivedAt),
+        listedProjects(input.teamId),
         isNull(project.archivedAt),
         containsLike(todo.title, pattern),
       ),

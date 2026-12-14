@@ -382,6 +382,22 @@ describe('search syntax: combinations and legacy behaviour', () => {
     }
   });
 
+  test('excludes archived todos and personal-space todos from syntax search (#5451)', async () => {
+    const { s, web } = corpus();
+    addThread(s, web, 'archived failed todo', { phase: 'failed', archivedAt: NOW });
+    const spaceId = `space-${s.team.id}-${s.user.id}`;
+    s.db
+      .insert(project)
+      .values({ id: spaceId, teamId: s.team.id, name: '我的空间', personalOwnerId: s.user.id })
+      .run();
+    addThread(s, spaceId, 'personal space failed todo', { phase: 'failed' });
+
+    const hit = await run(s, 'is:failed');
+    expect(titles(hit)).not.toContain('archived failed todo');
+    expect(titles(hit)).not.toContain('personal space failed todo');
+    expect(titles(hit)).toEqual(['web failed', 'api failed']);
+  });
+
   test('statement count does not grow with the number of threads', async () => {
     const small = corpus();
     const big = corpus();
