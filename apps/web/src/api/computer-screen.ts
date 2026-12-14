@@ -99,6 +99,18 @@ export function sendBrowserAction(
   );
 }
 
+export function setComputerClipboard(
+  teamId: string,
+  computerId: string,
+  leaseId: string,
+  text: string,
+): Promise<{ ok: true }> {
+  return api.post<{ ok: true }>(`/api/teams/${teamId}/computers/${computerId}/clipboard`, {
+    leaseId,
+    text,
+  });
+}
+
 export function computerScreenWsUrl(path: string): string {
   const url = new URL(path, window.location.href);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';

@@ -1,10 +1,23 @@
-import type { ComputerRecord } from '@cairn/shared';
+import type { ComputerRecord, MachineOsPlatform } from '@cairn/shared';
 import { cn } from 'cn';
 import { useEffect, useRef, useState } from 'react';
-import { computerScreenWsUrl, openComputerScreen } from '../api/computer-screen.js';
+import {
+  computerScreenWsUrl,
+  openComputerScreen,
+  setComputerClipboard,
+} from '../api/computer-screen.js';
 import { Button } from '../components/ui/button.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { useI18n } from '../i18n/provider.js';
+import { readClipboard, writeClipboard } from '../lib/clipboard.js';
+import {
+  hasNonLatin1Chars,
+  isMacViewerPlatform,
+  normalizeRemoteClipboardText,
+  releaseRemoteModifiers,
+  resolveRemoteShortcut,
+  sendRemoteKeyCombo,
+} from './desktop-keymap.js';
 
 type Rfb = import('@novnc/novnc').default;
 
@@ -59,6 +72,7 @@ export function DesktopLiveView({
   leaseId,
   held,
   name,
+  targetPlatform,
   onStatus,
 }: {
   teamId: string;
@@ -66,6 +80,7 @@ export function DesktopLiveView({
   leaseId: string | null;
   held?: boolean;
   name: string;
+  targetPlatform?: MachineOsPlatform;
   onStatus: (status: DesktopLiveStatus) => void;
 }) {
   const { t } = useI18n();
@@ -82,6 +97,10 @@ export function DesktopLiveView({
   const interactive = held ?? leaseId !== null;
   const interactiveRef = useRef(interactive);
   interactiveRef.current = interactive;
+  const leaseIdRef = useRef(leaseId);
+  leaseIdRef.current = leaseId;
+  const targetPlatformRef = useRef(targetPlatform);
+  targetPlatformRef.current = targetPlatform;
 
   useEffect(() => {
     reportStatus.current(status);
@@ -175,6 +194,14 @@ export function DesktopLiveView({
             }
           }, FIRST_FRAME_POLL_MS);
         });
+        // Remote -> local clipboard sync via writeClipboard (delegates to navigator.clipboard.writeText).
+        next.addEventListener('clipboard', (event) => {
+          if (cancelled) return;
+          const rawText = (event as CustomEvent<{ text?: unknown }>).detail?.text;
+          if (typeof rawText !== 'string' || rawText.length === 0) return;
+          const text = normalizeRemoteClipboardText(rawText);
+          void writeClipboard(text);
+        });
         next.addEventListener('disconnect', () => {
           if (cancelled) return;
           clearFrameTimer();
@@ -187,9 +214,114 @@ export function DesktopLiveView({
         lose();
       }
     };
+    const macViewer = isMacViewerPlatform();
+    let pasteInFlight = false;
+    // Local -> remote clipboard sync via readClipboard (navigator.clipboard.readText) + rfb.clipboardPasteFrom.
+    const syncLocalClipboardToRemote = async (text: string): Promise<void> => {
+      const activeLeaseId = leaseIdRef.current;
+      if (rfb === null || text.length === 0) return;
+      rfb.clipboardPasteFrom(text);
+      if (activeLeaseId !== null && hasNonLatin1Chars(text)) {
+        try {
+          await setComputerClipboard(teamId, computer.id, activeLeaseId, text);
+        } catch (err) {
+          console.warn('[desktop-live] failed to relay CJK clipboard', err);
+        }
+      }
+    };
+    const onKeyDownCapture = (e: KeyboardEvent) => {
+      if (!interactiveRef.current || rfb === null) return;
+      const action = resolveRemoteShortcut(e, {
+        macViewer,
+        targetPlatform: targetPlatformRef.current ?? 'linux',
+      });
+      if (action.kind === 'block') {
+        e.preventDefault();
+        e.stopPropagation();
+        releaseRemoteModifiers(rfb);
+        return;
+      }
+      if (action.kind === 'remap') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (action.isPaste) {
+          if (pasteInFlight) return;
+          pasteInFlight = true;
+          void (async () => {
+            try {
+              const text = await readClipboard();
+              if (cancelled || rfb === null) return;
+              await syncLocalClipboardToRemote(text);
+              if (cancelled || rfb === null) return;
+              sendRemoteKeyCombo(rfb, {
+                modifier: 'ctrl',
+                shift: action.shift,
+                keysym: action.keysym,
+                code: action.code,
+              });
+            } finally {
+              pasteInFlight = false;
+            }
+          })();
+          return;
+        }
+        sendRemoteKeyCombo(rfb, {
+          modifier: 'ctrl',
+          shift: action.shift,
+          keysym: action.keysym,
+          code: action.code,
+        });
+        return;
+      }
+      if (action.kind === 'paste') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (pasteInFlight) return;
+        pasteInFlight = true;
+        void (async () => {
+          try {
+            const text = await readClipboard();
+            if (cancelled || rfb === null) return;
+            await syncLocalClipboardToRemote(text);
+            if (cancelled || rfb === null) return;
+            sendRemoteKeyCombo(rfb, {
+              modifier: action.modifier,
+              keysym: action.keysym,
+              code: action.code,
+            });
+          } finally {
+            pasteInFlight = false;
+          }
+        })();
+      }
+    };
+    const onKeyUpCapture = (e: KeyboardEvent) => {
+      if (!interactiveRef.current || rfb === null) return;
+      if (macViewer && (e.code === 'MetaLeft' || e.code === 'MetaRight')) {
+        releaseRemoteModifiers(rfb);
+      }
+    };
+    const onPasteCapture = (e: ClipboardEvent) => {
+      if (!interactiveRef.current || rfb === null || pasteInFlight) return;
+      const text = e.clipboardData?.getData('text/plain');
+      if (typeof text === 'string' && text.length > 0) {
+        void syncLocalClipboardToRemote(text);
+      }
+    };
+    const onBlurCapture = () => {
+      if (rfb !== null) releaseRemoteModifiers(rfb);
+    };
+    target.addEventListener('keydown', onKeyDownCapture, { capture: true });
+    target.addEventListener('keyup', onKeyUpCapture, { capture: true });
+    target.addEventListener('paste', onPasteCapture, { capture: true });
+    target.addEventListener('blur', onBlurCapture, { capture: true });
     void connect();
     return () => {
       cancelled = true;
+      target.removeEventListener('keydown', onKeyDownCapture, { capture: true });
+      target.removeEventListener('keyup', onKeyUpCapture, { capture: true });
+      target.removeEventListener('paste', onPasteCapture, { capture: true });
+      target.removeEventListener('blur', onBlurCapture, { capture: true });
       clearFrameTimer();
       window.clearTimeout(retry);
       keepFrame();

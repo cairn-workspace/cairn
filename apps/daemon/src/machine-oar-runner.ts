@@ -36,7 +36,11 @@ import {
   openAgentBrowserSessions,
 } from './browser/agent-browser-stream.js';
 import type { DaemonConfig } from './config.js';
-import { createDesktopController, type DesktopController } from './desktop/desktop-stream.js';
+import {
+  createDesktopController,
+  type DesktopController,
+  writeSystemClipboard,
+} from './desktop/desktop-stream.js';
 import type { DaemonLogger } from './log.js';
 import { MachineApiError, MachineClient } from './machine-client.js';
 import { type RunnerAccess, startRunnerAccess } from './machine-credential.js';
@@ -1078,6 +1082,9 @@ export async function connectOarMachineRunner(
       } finally {
         activeBrowserActions -= 1;
       }
+    },
+    onComputerClipboard: async (event) => {
+      await writeSystemClipboard(event.text);
     },
     onMachineTool: async (event) => {
       activeMachineTools += 1;
