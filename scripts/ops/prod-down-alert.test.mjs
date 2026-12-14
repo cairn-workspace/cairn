@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { runCheck } from './prod-down-alert.mjs';
+import { probeTailscalePeer, runCheck } from './prod-down-alert.mjs';
 
 describe('s188 prod-down-alert external watchdog', () => {
   it('stays quiet for transient <2m outage, fires once at >=2m, and resets on recovery', async () => {
@@ -92,5 +92,96 @@ describe('s188 prod-down-alert external watchdog', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('classifies network timeout with unreachable Tailscale peer as tailscale-link-down instead of prod-down', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 's188-ts-link-test-'));
+    const statePath = join(dir, 'state.json');
+    const alerts = [];
+    const notifyImpl = (payload) => {
+      alerts.push(payload);
+      return [{ channel: 'github', ok: true, detail: 'issue-created' }];
+    };
+    const abortFetch = async () => {
+      throw new Error('This operation was aborted');
+    };
+    try {
+      const t0 = 1_700_000_000_000;
+      await runCheck({
+        statePath,
+        nowMs: t0,
+        fetchImpl: abortFetch,
+        notifyImpl,
+        probePeerImpl: () => ({ reachable: false, detail: 'ping timed out' }),
+      });
+      const r = await runCheck({
+        statePath,
+        nowMs: t0 + 150_000,
+        fetchImpl: abortFetch,
+        notifyImpl,
+        probePeerImpl: () => ({ reachable: false, detail: 'ping timed out' }),
+      });
+      assert.equal(r.status, 'alerted');
+      assert.equal(r.diagnosis, 'tailscale-link-down');
+      assert.equal(alerts.length, 1);
+      assert.match(alerts[0].title, /\[tailscale-link-down\]/);
+      assert.doesNotMatch(alerts[0].title, /\[prod-down\]/);
+      assert.match(alerts[0].body, /Tailscale peer link/i);
+      assert.match(alerts[0].body, /mihomo|tailscaled/i);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps prod-down classification when Tailscale peer ping succeeds but health endpoint fails', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 's188-prod-real-down-test-'));
+    const statePath = join(dir, 'state.json');
+    const alerts = [];
+    const notifyImpl = (payload) => {
+      alerts.push(payload);
+      return [{ channel: 'github', ok: true, detail: 'issue-created' }];
+    };
+    const failFetch = async () => {
+      throw new Error('ECONNREFUSED');
+    };
+    try {
+      const t0 = 1_700_000_000_000;
+      await runCheck({
+        statePath,
+        nowMs: t0,
+        fetchImpl: failFetch,
+        notifyImpl,
+        probePeerImpl: () => ({ reachable: true, detail: 'pong via DERP(tok) in 100ms' }),
+      });
+      const r = await runCheck({
+        statePath,
+        nowMs: t0 + 150_000,
+        fetchImpl: failFetch,
+        notifyImpl,
+        probePeerImpl: () => ({ reachable: true, detail: 'pong via DERP(tok) in 100ms' }),
+      });
+      assert.equal(r.status, 'alerted');
+      assert.equal(r.diagnosis, 'prod-down');
+      assert.equal(alerts.length, 1);
+      assert.match(alerts[0].title, /\[prod-down\]/);
+      assert.match(alerts[0].body, /cairn-server \/ cairn-proxy/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('treats DERP-only tailscale ping (exit 1 with pong on stdout) as reachable', () => {
+    const res = probeTailscalePeer('http://gcloud-devbox.tailac09a9.ts.net:8787/health', {
+      tailscaleBin: 'tailscale',
+      tailscaleSocket: '',
+      execImpl: () => {
+        const err = new Error('Command failed: tailscale ping');
+        err.stdout = 'pong from gcloud-devbox (100.106.216.59) via DERP(hkg) in 92ms\n';
+        err.stderr = 'direct connection not established\n';
+        throw err;
+      },
+    });
+    assert.equal(res.reachable, true);
+    assert.match(res.detail, /pong from gcloud-devbox/i);
   });
 });

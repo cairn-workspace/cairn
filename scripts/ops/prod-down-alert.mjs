@@ -140,6 +140,71 @@ export function sendOwnerAlert({
   return channels;
 }
 
+export function isTailscaleHost(hostname) {
+  if (!hostname) return false;
+  const lower = hostname.toLowerCase();
+  if (lower.endsWith('.ts.net')) return true;
+  const m = /^100\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(lower);
+  if (!m) return false;
+  const second = Number(m[1]);
+  return second >= 64 && second <= 127;
+}
+
+export function probeTailscalePeer(
+  url,
+  {
+    execImpl = execFileSync,
+    tailscaleBin = process.env.CAIRN_TAILSCALE_BIN || '',
+    tailscaleSocket = process.env.CAIRN_TAILSCALE_SOCKET || '/var/run/tailscaled.sock',
+  } = {},
+) {
+  let hostname = '';
+  try {
+    hostname = new URL(url).hostname;
+  } catch {
+    return { reachable: null, detail: 'invalid-url' };
+  }
+  if (!isTailscaleHost(hostname)) {
+    return { reachable: null, detail: 'non-tailscale-host' };
+  }
+  const candidates = tailscaleBin
+    ? [tailscaleBin]
+    : [
+        '/usr/local/bin/tailscale',
+        '/Applications/Tailscale.app/Contents/MacOS/Tailscale',
+        'tailscale',
+      ];
+  const bin = candidates.find((c) => c === 'tailscale' || existsSync(c)) || 'tailscale';
+  const args = [];
+  if (tailscaleSocket && existsSync(tailscaleSocket)) {
+    args.push(`--socket=${tailscaleSocket}`);
+  }
+  args.push('ping', '-c', '1', '--timeout', '3s', hostname);
+  try {
+    const out = String(execImpl(bin, args, { encoding: 'utf8', timeout: 5_000 })).trim();
+    const firstLine = out.split('\n')[0] || out;
+    if (/pong from|is local Tailscale IP/i.test(out)) {
+      return { reachable: true, detail: firstLine };
+    }
+    return { reachable: false, detail: firstLine || 'no-pong' };
+  } catch (err) {
+    if (err && typeof err === 'object' && err.code === 'ENOENT') {
+      return { reachable: null, detail: 'tailscale-cli-unavailable' };
+    }
+    const stdout = err && typeof err === 'object' && err.stdout ? String(err.stdout) : '';
+    const stderr = err && typeof err === 'object' && err.stderr ? String(err.stderr) : '';
+    const msg = err instanceof Error ? err.message : String(err);
+    const combined = `${stdout}\n${stderr}\n${msg}`;
+    if (/pong from|is local Tailscale IP/i.test(combined)) {
+      const matchLine = combined
+        .split('\n')
+        .find((l) => /pong from|is local Tailscale IP/i.test(l));
+      return { reachable: true, detail: (matchLine || 'pong').trim() };
+    }
+    return { reachable: false, detail: msg.split('\n')[0] || 'ping-failed' };
+  }
+}
+
 export async function runCheck({
   url = DEFAULT_HEALTH_URL,
   statePath = DEFAULT_STATE_PATH,
@@ -150,6 +215,7 @@ export async function runCheck({
   drill = false,
   fetchImpl = fetch,
   notifyImpl = sendOwnerAlert,
+  probePeerImpl = probeTailscalePeer,
 } = {}) {
   const prev = readState(statePath);
   const probe = drill
@@ -160,7 +226,14 @@ export async function runCheck({
     const recoveredFromAlert = prev.alertedAtMs !== null;
     const next = { downSinceMs: null, alertedAtMs: null, consecutiveFailures: 0, lastError: null };
     writeState(statePath, next);
-    return { status: 'up', recoveredFromAlert, probe, state: next, channels: [] };
+    return {
+      status: 'up',
+      diagnosis: 'up',
+      recoveredFromAlert,
+      probe,
+      state: next,
+      channels: [],
+    };
   }
 
   const downSinceMs = drill ? nowMs - thresholdMs - 5_000 : (prev.downSinceMs ?? nowMs);
@@ -170,18 +243,40 @@ export async function runCheck({
 
   let channels = [];
   let alertedAtMs = prev.alertedAtMs;
+  let diagnosis = drill ? 'drill' : 'prod-down';
   if (shouldAlert) {
     const mins = (downForMs / 60_000).toFixed(1);
-    const prefix = drill ? '[prod-down][DRILL]' : '[prod-down]';
-    const title = `${prefix} Cairn prod unreachable for ${mins}m`;
+    const isConnRefused = /ECONNREFUSED/i.test(probe.error || '');
+    const peerProbe = !drill && probe.status === null && !isConnRefused ? probePeerImpl(url) : null;
+    const isTailscaleLinkDown = peerProbe?.reachable === false;
+    if (isTailscaleLinkDown) {
+      diagnosis = 'tailscale-link-down';
+    }
+    let hostname = url;
+    try {
+      hostname = new URL(url).hostname;
+    } catch {
+      hostname = url;
+    }
+    const prefix = drill
+      ? '[prod-down][DRILL]'
+      : isTailscaleLinkDown
+        ? '[tailscale-link-down]'
+        : '[prod-down]';
+    const title = isTailscaleLinkDown
+      ? `${prefix} Tailscale peer unreachable (${hostname}) for ${mins}m`
+      : `${prefix} Cairn prod unreachable for ${mins}m`;
+    const actionLine = drill
+      ? 'Mode: s188 scheduled alert drill (safe to close).'
+      : isTailscaleLinkDown
+        ? `Diagnosis: Tailscale peer link to ${hostname} failed (${peerProbe.detail}). Prod cairn-server/cairn-proxy may still be healthy; check tailscaled / mihomo fake-ip-filter (+.ts.net, +.tailscale.com, +.tailscale.io) on Mac mini or DERP relay.`
+        : 'Action: check tw-dev cairn-server / cairn-proxy.';
     const body = [
       `Target: ${url}`,
       `Down since: ${new Date(downSinceMs).toISOString()}`,
       `Duration: ${mins} minutes (${consecutiveFailures} consecutive failed checks)`,
       `Last error: ${probe.error}`,
-      drill
-        ? 'Mode: s188 scheduled alert drill (safe to close).'
-        : 'Action: check tw-dev cairn-server / cairn-proxy.',
+      actionLine,
     ].join('\n');
     channels = notifyImpl({ title, body, repo });
     alertedAtMs = nowMs;
@@ -197,6 +292,7 @@ export async function runCheck({
 
   return {
     status: shouldAlert ? 'alerted' : 'down-pending',
+    diagnosis,
     downForMs,
     probe,
     state: next,
