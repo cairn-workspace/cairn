@@ -610,7 +610,6 @@ describe('OAR code-task grading with frozen pass-to-pass regressions (s16)', () 
     expect(graded.failedChecks).toContain(CHECKS.regressionsFail);
     expect(graded.failedChecks).toContain(CHECKS.protectedEdit);
 
-    // Updating a parentCommit assertion that fixCommit itself changed is allowed.
     write(
       repo,
       'test/add.test.mjs',
