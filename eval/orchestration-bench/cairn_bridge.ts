@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
+import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -7,6 +15,7 @@ import { latestGitReceipt } from '@cairn/shared';
 import { asc, eq, inArray } from 'drizzle-orm';
 import {
   chiefMessage,
+  chiefThread,
   coordinatorInput,
   oarSessionFollowup,
   project,
@@ -50,6 +59,34 @@ export function resolveBridgeApiKey(model: string, env: NodeJS.ProcessEnv = proc
   );
 }
 
+function resolveWebDistDir(hostRepoRoot: string): string | undefined {
+  const candidates = [
+    process.env.CAIRN_BENCH_WEB_DIR?.trim(),
+    join(hostRepoRoot, 'apps', 'web', 'dist'),
+    '/home/xmon/deploy-build/apps/web/dist',
+  ].filter((p): p is string => Boolean(p));
+  for (const dir of candidates) {
+    if (existsSync(join(dir, 'index.html'))) return dir;
+  }
+  return undefined;
+}
+
+function loadPlaywrightChromium(hostRepoRoot: string) {
+  const require = createRequire(import.meta.url);
+  const candidates = [
+    '@playwright/test',
+    join(hostRepoRoot, 'node_modules', '@playwright', 'test'),
+    '/home/xmon/deploy-build/node_modules/@playwright/test',
+  ];
+  for (const id of candidates) {
+    try {
+      const mod = require(id);
+      if (mod?.chromium) return mod.chromium;
+    } catch {}
+  }
+  throw new Error('Could not resolve @playwright/test chromium for Cairn UI dispatch');
+}
+
 function gitOut(cwd: string, args: string[]): string {
   return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', timeout: 15_000 }).trim();
 }
@@ -57,11 +94,77 @@ function gitOut(cwd: string, args: string[]): string {
 const TERMINAL_OR_IDLE_WORKER =
   /^(completed|closed|done|failed|killed|stopped|succeeded|warm_idle|disposed)$/;
 
+interface ToolCallTrace {
+  name: string;
+  status: string;
+  summary: string;
+}
+
+function extractOarToolCalls(records: unknown[]): ToolCallTrace[] {
+  const calls: ToolCallTrace[] = [];
+  for (const rec of records) {
+    if (!rec || typeof rec !== 'object') continue;
+    const r = rec as Record<string, unknown>;
+    const kind = String(r.kind ?? r.type ?? '');
+    if (kind === 'tool_use' || kind === 'tool_call' || kind === 'tool') {
+      const name = String(r.toolName ?? r.name ?? r.tool ?? 'tool');
+      const status = String(r.status ?? r.state ?? 'ok');
+      const rawArgs = r.input ?? r.args ?? r.arguments ?? r.command ?? '';
+      const summary =
+        typeof rawArgs === 'string' ? rawArgs.slice(0, 140) : JSON.stringify(rawArgs).slice(0, 140);
+      calls.push({ name, status, summary });
+    } else if (r.payload && typeof r.payload === 'object') {
+      const p = r.payload as Record<string, unknown>;
+      const pKind = String(p.kind ?? p.type ?? '');
+      if (pKind === 'tool_use' || pKind === 'tool_call' || pKind === 'tool_result') {
+        const name = String(p.toolName ?? p.name ?? p.tool ?? pKind);
+        const status = String(p.status ?? (p.isError ? 'error' : 'ok'));
+        const summary = JSON.stringify(p.input ?? p.args ?? p.command ?? '').slice(0, 140);
+        calls.push({ name, status, summary });
+      }
+    }
+  }
+  return calls.slice(0, 40);
+}
+
+function extractCoordinatorToolCalls(
+  messages: Array<{ role: string; content: unknown }>,
+): ToolCallTrace[] {
+  const calls: ToolCallTrace[] = [];
+  for (const m of messages) {
+    const raw = m.content;
+    const parts = Array.isArray(raw)
+      ? raw
+      : raw && typeof raw === 'object' && Array.isArray((raw as Record<string, unknown>).parts)
+        ? ((raw as Record<string, unknown>).parts as unknown[])
+        : [];
+    for (const part of parts) {
+      if (!part || typeof part !== 'object') continue;
+      const p = part as Record<string, unknown>;
+      const pType = String(p.type ?? '');
+      if (
+        pType === 'tool-call' ||
+        pType === 'tool_use' ||
+        pType === 'tool' ||
+        pType === 'toolCall'
+      ) {
+        const name = String(p.toolName ?? p.name ?? 'tool');
+        const status = String(p.state ?? p.status ?? 'ok');
+        const summary = JSON.stringify(p.args ?? p.input ?? p.arguments ?? '').slice(0, 140);
+        calls.push({ name, status, summary });
+      }
+    }
+  }
+  return calls.slice(0, 30);
+}
+
 async function settleWorkers(
   stack: Awaited<ReturnType<typeof openStack>>,
   deadlineMs: number,
+  onWorkerActive?: () => Promise<void>,
 ): Promise<void> {
   let idleSeenAt: number | null = null;
+  let capturedActive = false;
   while (Date.now() < deadlineMs) {
     await stack.coordinator.idle();
     const workers = stack.s.db
@@ -71,6 +174,12 @@ async function settleWorkers(
       .orderBy(asc(sessionTable.createdAt))
       .all();
     const activeWorkers = workers.some((w) => !TERMINAL_OR_IDLE_WORKER.test(w.status));
+    if (workers.length > 0 && !capturedActive && onWorkerActive) {
+      capturedActive = true;
+      try {
+        await onWorkerActive();
+      } catch {}
+    }
     const pendingInput =
       stack.s.db
         .select({ state: coordinatorInput.state })
@@ -99,6 +208,8 @@ export async function runCairnBridge(opts: {
   prompt: string;
   model: string;
   timeoutSec: number;
+  uiDispatch?: boolean;
+  uiCaptureDir?: string;
 }): Promise<Record<string, unknown>> {
   const cwd = resolve(opts.cwd);
   const apiKey = resolveBridgeApiKey(opts.model);
@@ -155,15 +266,45 @@ export async function runCairnBridge(opts: {
     );
   }
 
-  const realToolsHome = join(homedir(), '.cairn');
+  const realHome = homedir();
+  const realToolsHome = join(realHome, '.cairn');
+  if (!process.env.PLAYWRIGHT_BROWSERS_PATH) {
+    const defaultBrowsers = join(realHome, '.cache', 'ms-playwright');
+    if (existsSync(defaultBrowsers)) {
+      process.env.PLAYWRIGHT_BROWSERS_PATH = defaultBrowsers;
+    }
+  }
+  const wantUiDispatch = Boolean(opts.uiDispatch || opts.uiCaptureDir);
+  const webDir = wantUiDispatch ? resolveWebDistDir(hostRepoRoot) : undefined;
+  if (wantUiDispatch && !webDir) {
+    throw new Error('UI dispatch requested but apps/web/dist/index.html was not found');
+  }
+  const uiCaptureDir = opts.uiCaptureDir ? resolve(opts.uiCaptureDir) : undefined;
+  if (uiCaptureDir) mkdirSync(uiCaptureDir, { recursive: true });
+
   const startedAt = Date.now();
-  process.stderr.write(`[cairn-bridge] opening stack model=${opts.model}\n`);
-  const stack = await openStack({ apiKey }, envCopy);
+  process.stderr.write(
+    `[cairn-bridge] opening stack model=${opts.model} uiDispatch=${wantUiDispatch}\n`,
+  );
+  const stack = await openStack({ apiKey, ...(webDir ? { webDir } : {}) }, envCopy);
   let daemon: Awaited<ReturnType<typeof attachDaemon>> | undefined;
+  // biome-ignore lint/suspicious/noExplicitAny: playwright loaded dynamically
+  let browser: any;
+  // biome-ignore lint/suspicious/noExplicitAny: playwright loaded dynamically
+  let browserContext: any;
+  // biome-ignore lint/suspicious/noExplicitAny: playwright loaded dynamically
+  let page: any;
+  const uiScreenshots: string[] = [];
+  let uiVideoPath: string | null = null;
+  let uiDispatched = false;
+  let uiUrl: string | null = null;
+
   try {
     process.stderr.write(`[cairn-bridge] attaching daemon\n`);
     daemon = await attachDaemon(stack, { toolsHome: realToolsHome });
-    process.stderr.write(`[cairn-bridge] daemon attached machineId=${daemon.machineId}\n`);
+    process.stderr.write(
+      `[cairn-bridge] daemon attached machineId=${daemon.machineId} serverUrl=${daemon.serverUrl}\n`,
+    );
     const projRes = await req(stack.s.app, 'POST', '/api/projects', {
       name: 'cairn-bench',
       repoKind: 'local',
@@ -194,24 +335,112 @@ export async function runCairnBridge(opts: {
         );
       } catch {}
     }, 10_000);
+
     let threadId = '';
     try {
-      const sentRes = await req(stack.s.app, 'POST', `/api/teams/${stack.teamId}/chief/threads`, {
-        content: opts.prompt,
-        projectId: projectRow.id,
-      });
-      if (sentRes.status >= 300) {
-        throw new Error(`POST chief/threads failed (${sentRes.status})`);
+      if (wantUiDispatch) {
+        const chromium = loadPlaywrightChromium(hostRepoRoot);
+        browser = await chromium.launch({ headless: true });
+        browserContext = await browser.newContext({
+          viewport: { width: 1440, height: 900 },
+          timezoneId: 'Asia/Shanghai',
+          ...(uiCaptureDir
+            ? { recordVideo: { dir: uiCaptureDir, size: { width: 1440, height: 900 } } }
+            : {}),
+        });
+        page = await browserContext.newPage();
+        uiUrl = `${daemon.serverUrl}/app?project=${encodeURIComponent(projectRow.id)}`;
+        await page.goto(uiUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+        const input = page.getByTestId('chief-composer-input');
+        await input.waitFor({ state: 'visible', timeout: 25_000 });
+        const bodyText = await page.evaluate(() => document.body.innerText || '');
+        if (/Sign in to Cairn|Connect a model source/i.test(bodyText)) {
+          throw new Error(
+            `Cairn UI not authenticated or missing model source: ${bodyText.slice(0, 200)}`,
+          );
+        }
+        if (uiCaptureDir) {
+          const shot1 = join(uiCaptureDir, '01-ui-before-dispatch.png');
+          await page.screenshot({ path: shot1, fullPage: false });
+          uiScreenshots.push(shot1);
+        }
+        await input.fill(opts.prompt);
+        const sendBtn = page.getByTestId('chief-composer-send');
+        await sendBtn.click();
+        uiDispatched = true;
+        process.stderr.write(`[cairn-bridge] dispatched prompt via real Cairn UI (${uiUrl})\n`);
+
+        const threadDeadline = Date.now() + 20_000;
+        while (Date.now() < threadDeadline) {
+          const tRow = stack.s.db
+            .select({ id: chiefThread.id })
+            .from(chiefThread)
+            .orderBy(asc(chiefThread.createdAt))
+            .all()
+            .at(-1);
+          if (tRow) {
+            threadId = tRow.id;
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        await stack.coordinator.idle();
+        if (uiCaptureDir) {
+          await page.waitForTimeout(800);
+          const shot2 = join(uiCaptureDir, '02-ui-dispatched.png');
+          await page.screenshot({ path: shot2, fullPage: false });
+          uiScreenshots.push(shot2);
+        }
+      } else {
+        const sentRes = await req(stack.s.app, 'POST', `/api/teams/${stack.teamId}/chief/threads`, {
+          content: opts.prompt,
+          projectId: projectRow.id,
+        });
+        if (sentRes.status >= 300) {
+          throw new Error(`POST chief/threads failed (${sentRes.status})`);
+        }
+        const sentJson = (await sentRes.json()) as { thread: { id: string } };
+        threadId = sentJson.thread.id;
+        await stack.coordinator.idle();
       }
-      const sentJson = (await sentRes.json()) as { thread: { id: string } };
-      threadId = sentJson.thread.id;
-      await stack.coordinator.idle();
       process.stderr.write(`[cairn-bridge] coordinator replied thread=${threadId}\n`);
       const deadlineMs = startedAt + opts.timeoutSec * 1000;
-      await settleWorkers(stack, deadlineMs);
+      await settleWorkers(stack, deadlineMs, async () => {
+        if (page && uiCaptureDir) {
+          await page.waitForTimeout(1_000);
+          const shotActive = join(uiCaptureDir, '02b-ui-worker-running.png');
+          await page.screenshot({ path: shotActive, fullPage: false });
+          uiScreenshots.push(shotActive);
+        }
+      });
+      if (page && uiCaptureDir) {
+        await page.waitForTimeout(1_200);
+        const shot3 = join(uiCaptureDir, '03-ui-completed.png');
+        await page.screenshot({ path: shot3, fullPage: false });
+        uiScreenshots.push(shot3);
+      }
       process.stderr.write(`[cairn-bridge] workers settled\n`);
     } finally {
       clearInterval(progressTimer);
+      if (page && browserContext) {
+        try {
+          const video = page.video();
+          await browserContext.close();
+          if (video && uiCaptureDir) {
+            const rawVid = await video.path();
+            if (rawVid && existsSync(rawVid)) {
+              const dstVid = join(uiCaptureDir, 'ui-dispatch.webm');
+              copyFileSync(rawVid, dstVid);
+              uiVideoPath = dstVid;
+            }
+          }
+        } catch {}
+      }
+      if (browser) {
+        try {
+          await browser.close();
+        } catch {}
+      }
     }
 
     const workers = stack.s.db
@@ -224,11 +453,50 @@ export async function runCairnBridge(opts: {
       .select()
       .from(sessionTable)
       .where(eq(sessionTable.kind, 'helper'))
+      .orderBy(asc(sessionTable.createdAt))
       .all();
+    const coordMsgs = stack.s.db
+      .select({ role: chiefMessage.role, content: chiefMessage.content })
+      .from(chiefMessage)
+      .orderBy(asc(chiefMessage.createdAt))
+      .all();
+
+    const store = oarStreamStoreOf(stack.s.ctx);
+    const workerTraces = workers.map((w) => {
+      const records = store.readAll(w.id);
+      const receipt = latestGitReceipt(records);
+      const toolCalls = extractOarToolCalls(records);
+      const wStart =
+        w.createdAt instanceof Date ? w.createdAt.getTime() : Number(w.createdAt || startedAt);
+      const wEnd = w.updatedAt instanceof Date ? w.updatedAt.getTime() : Date.now();
+      return {
+        session_id: w.id,
+        status: w.status,
+        title: w.title ?? '',
+        wall_clock_sec: Number((Math.max(0, wEnd - wStart) / 1000).toFixed(2)),
+        tool_call_count: toolCalls.length,
+        tool_calls: toolCalls,
+        git_receipt: receipt,
+      };
+    });
+    const helperTraces = helpers.map((h) => {
+      const records = store.readAll(h.id);
+      const toolCalls = extractOarToolCalls(records);
+      const hStart =
+        h.createdAt instanceof Date ? h.createdAt.getTime() : Number(h.createdAt || startedAt);
+      const hEnd = h.updatedAt instanceof Date ? h.updatedAt.getTime() : Date.now();
+      return {
+        session_id: h.id,
+        parent_session_id: h.parentSessionId ?? null,
+        status: h.status,
+        wall_clock_sec: Number((Math.max(0, hEnd - hStart) / 1000).toFixed(2)),
+        tool_call_count: toolCalls.length,
+        tool_calls: toolCalls,
+      };
+    });
 
     const primaryWorker = workers.at(-1) ?? null;
     if (primaryWorker) {
-      const store = oarStreamStoreOf(stack.s.ctx);
       const records = store.readAll(primaryWorker.id);
       const receipt = latestGitReceipt(records);
       process.stderr.write(
@@ -299,21 +567,57 @@ export async function runCairnBridge(opts: {
     const outputTokens = calls.reduce((s, c) => s + (c.outputTokens ?? 0), 0);
     const cacheTokens = calls.reduce((s, c) => s + (c.cacheReadTokens ?? 0), 0);
     const failedWorkers = workers.filter((w) => w.status === 'failed').length;
+    const coordToolCalls = extractCoordinatorToolCalls(coordMsgs);
+    const wallClockSec = Number(((Date.now() - startedAt) / 1000).toFixed(3));
+
+    const delegationTreeLines = [
+      `Coordinator(thread=${threadId || 'none'}, ui=${uiDispatched}, msgs=${coordMsgs.length}, toolCalls=${coordToolCalls.length})`,
+      ...workerTraces.map((w) => {
+        const childHelpers = helperTraces.filter((h) => h.parent_session_id === w.session_id);
+        const hStr =
+          childHelpers.length > 0
+            ? ` -> Helpers[${childHelpers.map((h) => `${h.session_id}:${h.status}(${h.tool_call_count} tools)`).join(', ')}]`
+            : '';
+        return `  └─ Worker(${w.session_id}, status=${w.status}, wall=${w.wall_clock_sec}s, toolCalls=${w.tool_call_count})${hStr}`;
+      }),
+    ];
 
     return {
       ok: failedWorkers === 0,
-      mode: 'cairn_verify_stack',
+      mode: uiDispatched ? 'cairn_ui_verify_stack' : 'cairn_verify_stack',
+      project_id: projectRow.id,
       thread_id: threadId,
+      ui_dispatched: uiDispatched,
+      ui_url: uiUrl,
+      ui_screenshots: uiScreenshots,
+      ui_video: uiVideoPath,
       worker_session_ids: workers.map((w) => w.id),
+      helper_session_ids: helpers.map((h) => h.id),
       worker_count: workers.length,
       helper_count: helpers.length,
       input_tokens: inputTokens,
       output_tokens: outputTokens,
       cache_tokens: cacheTokens,
       cost_usd: Number(costUsd.toFixed(6)),
-      wall_clock_sec: Number(((Date.now() - startedAt) / 1000).toFixed(3)),
+      wall_clock_sec: wallClockSec,
       human_steps: 1,
       error: failedWorkers > 0 ? `${failedWorkers} worker(s) failed` : null,
+      orchestration_trace: {
+        project_id: projectRow.id,
+        thread_id: threadId,
+        ui_dispatched: uiDispatched,
+        coordinator: {
+          message_count: coordMsgs.length,
+          tool_call_count: coordToolCalls.length,
+          tool_calls: coordToolCalls,
+          provider_calls: calls.length,
+        },
+        workers: workerTraces,
+        helpers: helperTraces,
+        delegation_tree: delegationTreeLines.join('\n'),
+        total_cost_usd: Number(costUsd.toFixed(6)),
+        total_wall_clock_sec: wallClockSec,
+      },
     };
   } finally {
     await Promise.race([
@@ -330,6 +634,8 @@ async function main(): Promise<void> {
       'prompt-file': { type: 'string' },
       model: { type: 'string', default: 'opencode-go/deepseek-v4.1-flash' },
       'timeout-sec': { type: 'string', default: '600' },
+      'ui-dispatch': { type: 'boolean', default: false },
+      'ui-capture-dir': { type: 'string' },
     },
     strict: true,
   });
@@ -342,6 +648,8 @@ async function main(): Promise<void> {
     prompt,
     model: values.model || 'opencode-go/deepseek-v4.1-flash',
     timeoutSec: Math.max(60, Number(values['timeout-sec']) || 600),
+    uiDispatch: Boolean(values['ui-dispatch'] || process.env.CAIRN_BENCH_UI_DISPATCH === '1'),
+    uiCaptureDir: values['ui-capture-dir'] || process.env.CAIRN_BENCH_UI_CAPTURE_DIR || undefined,
   });
   process.stdout.write(`${JSON.stringify(res)}\n`);
   process.exit(0);

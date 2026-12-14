@@ -530,12 +530,14 @@ class CairnOrchestratedAgent(_BenchBaseAgent):
             f"{instruction}"
         )
         env_vars = _claude_env_vars() if self.harness == "claude" else None
+        coord_t0 = time.monotonic()
         coord_res = await _exec_with_env(
             environment,
             self._build_worker_cmd(coord_prompt, plan_budget),
             timeout_sec=min(180, self.timeout_sec),
             env=env_vars,
         )
+        coord_wall = round(time.monotonic() - coord_t0, 3)
         c_in, c_out, c_cache, c_cost, _ = SingleAgentHarness._parse_cli_usage(coord_res.stdout or "")
         total_in += c_in
         total_out += c_out
@@ -548,6 +550,19 @@ class CairnOrchestratedAgent(_BenchBaseAgent):
         except Exception:
             plan_text = (coord_res.stdout or "")[:2000]
 
+        steps_trace: list[dict[str, Any]] = [
+            {
+                "role": "coordinator",
+                "action": "plan",
+                "input_tokens": c_in,
+                "output_tokens": c_out,
+                "cache_tokens": c_cache,
+                "cost_usd": round(c_cost, 6),
+                "wall_clock_sec": coord_wall,
+                "return_code": int(coord_res.return_code),
+            }
+        ]
+
         if self.max_budget_usd is not None and total_cost > self.max_budget_usd:
             budget_exceeded = True
         else:
@@ -558,17 +573,31 @@ class CairnOrchestratedAgent(_BenchBaseAgent):
                 f"Task:\n{instruction}\n\n"
                 f"Coordinator brief:\n{plan_text}"
             )
+            w_t0 = time.monotonic()
             w_res = await _exec_with_env(
                 environment,
                 self._build_worker_cmd(worker_prompt, remaining_budget()),
                 timeout_sec=max(60, self.timeout_sec - int(time.monotonic() - t0)),
                 env=env_vars,
             )
+            w_wall = round(time.monotonic() - w_t0, 3)
             w_in, w_out, w_cache, w_cost, _ = SingleAgentHarness._parse_cli_usage(w_res.stdout or "")
             total_in += w_in
             total_out += w_out
             total_cache += w_cache
             total_cost += w_cost
+            steps_trace.append(
+                {
+                    "role": "worker",
+                    "action": "execute",
+                    "input_tokens": w_in,
+                    "output_tokens": w_out,
+                    "cache_tokens": w_cache,
+                    "cost_usd": round(w_cost, 6),
+                    "wall_clock_sec": w_wall,
+                    "return_code": int(w_res.return_code),
+                }
+            )
             if w_res.return_code != 0:
                 error_msg = (w_res.stderr or w_res.stdout or "")[-400:]
 
@@ -585,30 +614,63 @@ class CairnOrchestratedAgent(_BenchBaseAgent):
                     "Please apply the minimal root-cause fix directly in the repository and run the verification test.\n\n"
                     f"{instruction}"
                 )
+                f_t0 = time.monotonic()
                 f_res = await _exec_with_env(
                     environment,
                     self._build_worker_cmd(steer_prompt, rem),
                     timeout_sec=max(60, self.timeout_sec - int(time.monotonic() - t0)),
                     env=env_vars,
                 )
+                f_wall = round(time.monotonic() - f_t0, 3)
                 f_in, f_out, f_cache, f_cost, _ = SingleAgentHarness._parse_cli_usage(f_res.stdout or "")
                 total_in += f_in
                 total_out += f_out
                 total_cache += f_cache
                 total_cost += f_cost
+                steps_trace.append(
+                    {
+                        "role": "coordinator_followup",
+                        "action": "steer_task",
+                        "input_tokens": f_in,
+                        "output_tokens": f_out,
+                        "cache_tokens": f_cache,
+                        "cost_usd": round(f_cost, 6),
+                        "wall_clock_sec": f_wall,
+                        "return_code": int(f_res.return_code),
+                    }
+                )
 
         elapsed = time.monotonic() - t0
         if self.max_budget_usd is not None and total_cost > self.max_budget_usd * 1.05:
             budget_exceeded = True
 
+        delegation_tree = "\n".join(
+            [
+                f"Coordinator(plan, wall={coord_wall}s, cost=${c_cost:.4f}, tok={c_in + c_out})",
+                *[
+                    f"  └─ {s['role']}({s['action']}, wall={s['wall_clock_sec']}s, cost=${s['cost_usd']:.4f}, tok={s['input_tokens'] + s['output_tokens']}, rc={s['return_code']})"
+                    for s in steps_trace[1:]
+                ],
+            ]
+        )
+        orchestration_trace = {
+            "mode": "harbor_docker_coordinator_worker",
+            "ui_dispatched": False,
+            "steps": steps_trace,
+            "delegation_tree": delegation_tree,
+            "total_cost_usd": round(total_cost, 6),
+            "total_wall_clock_sec": round(elapsed, 3),
+        }
+
         Path(self.logs_dir).mkdir(parents=True, exist_ok=True)
         (Path(self.logs_dir) / "orchestration.json").write_text(
             json.dumps(
                 {
-                    "mode": "local_cairn_coordinator_worker",
+                    "mode": "harbor_docker_coordinator_worker",
                     "worker_count": worker_count,
                     "followup_count": followup_count,
                     "plan_preview": plan_text[:500],
+                    "orchestration_trace": orchestration_trace,
                 },
                 indent=2,
             ),
@@ -632,6 +694,8 @@ class CairnOrchestratedAgent(_BenchBaseAgent):
             extra={
                 "worker_count": worker_count,
                 "followup_count": followup_count,
+                "ui_dispatched": False,
+                "orchestration_trace": orchestration_trace,
             },
         )
         self._persist_metrics(metrics)
@@ -665,27 +729,34 @@ class CairnOrchestratedAgent(_BenchBaseAgent):
         prompt_file.write_text(instruction, encoding="utf-8")
 
         model_arg = self.model_name or "opencode-go/deepseek-v4.1-flash"
-        cmd = " ".join(
-            [
-                "cd",
-                shlex.quote(str(eval_dir)),
-                "&&",
-                "node",
-                "--import",
-                "tsx",
-                shlex.quote(str(bridge_ts)),
-                "--cwd",
-                shlex.quote(cwd),
-                "--prompt-file",
-                shlex.quote(str(prompt_file)),
-                "--model",
-                shlex.quote(model_arg),
-                "--timeout-sec",
-                str(self.timeout_sec),
-            ]
-        )
+        ui_dispatch = os.environ.get("CAIRN_BENCH_UI_DISPATCH", "1") == "1"
+        ui_capture = os.environ.get("CAIRN_BENCH_UI_CAPTURE", "0") == "1"
+        bridge_parts = [
+            "cd",
+            shlex.quote(str(eval_dir)),
+            "&&",
+            "node",
+            "--import",
+            "tsx",
+            shlex.quote(str(bridge_ts)),
+            "--cwd",
+            shlex.quote(cwd),
+            "--prompt-file",
+            shlex.quote(str(prompt_file)),
+            "--model",
+            shlex.quote(model_arg),
+            "--timeout-sec",
+            str(self.timeout_sec),
+        ]
+        if ui_dispatch:
+            bridge_parts.append("--ui-dispatch")
+        if ui_capture:
+            bridge_parts.extend(["--ui-capture-dir", shlex.quote(str(Path(self.logs_dir) / "ui-capture"))])
+        cmd = " ".join(bridge_parts)
+        bench_tmp = Path(os.environ.get("CAIRN_BENCH_TMPDIR") or (Path.home() / ".cache" / "cairn-bench-tmp"))
+        bench_tmp.mkdir(parents=True, exist_ok=True)
         t0 = time.monotonic()
-        res = await environment.exec(cmd, timeout_sec=self.timeout_sec + 60)
+        res = await environment.exec(cmd, timeout_sec=self.timeout_sec + 60, env={"TMPDIR": str(bench_tmp)})
         elapsed = time.monotonic() - t0
         (Path(self.logs_dir) / "bridge_stdout.log").write_text(res.stdout or "", encoding="utf-8")
         (Path(self.logs_dir) / "bridge_stderr.log").write_text(res.stderr or "", encoding="utf-8")
@@ -734,10 +805,16 @@ class CairnOrchestratedAgent(_BenchBaseAgent):
             exit_code=0 if parsed.get("ok") else 1,
             error=parsed.get("error"),
             extra={
+                "project_id": parsed.get("project_id"),
                 "thread_id": parsed.get("thread_id"),
+                "ui_dispatched": bool(parsed.get("ui_dispatched")),
+                "ui_screenshots": parsed.get("ui_screenshots") or [],
+                "ui_video": parsed.get("ui_video"),
                 "worker_count": int(parsed.get("worker_count") or 0),
                 "helper_count": int(parsed.get("helper_count") or 0),
                 "worker_session_ids": parsed.get("worker_session_ids") or [],
+                "helper_session_ids": parsed.get("helper_session_ids") or [],
+                "orchestration_trace": parsed.get("orchestration_trace"),
             },
         )
         metrics.budget_exceeded = metrics.exceeds_budget()

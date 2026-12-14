@@ -4,14 +4,19 @@
     "set": "set1_terminal_bench",
     "fix_commit": "",
     "parent_commit": "",
-    "subject": "Terminal-Bench 2.0: regex-log (official Harbor dataset)",
+    "subject": "Terminal-Bench 2.1 (file-recovery): regex-log (official Harbor dataset)",
     "product_files": [],
     "test_files": [],
-    "areas": ["terminal-bench"],
+    "areas": [
+      "terminal-bench",
+      "file-recovery"
+    ],
     "setup_cmd": "",
-    "harbor_dataset": "terminal-bench-sample@2.0",
+    "harbor_dataset": "terminal-bench@2.0",
     "harbor_task_name": "regex-log",
-    "prompt": "Executed via Harbor dataset terminal-bench-sample@2.0 task regex-log.",
+    "difficulty": "easy",
+    "category": "file-recovery",
+    "prompt": "Executed via Harbor dataset terminal-bench@2.0 task regex-log.",
     "verify_cmd": "harbor-verifier"
   },
   {
@@ -19,14 +24,19 @@
     "set": "set1_terminal_bench",
     "fix_commit": "",
     "parent_commit": "",
-    "subject": "Terminal-Bench 2.0: log-summary-date-ranges (official Harbor dataset)",
+    "subject": "Terminal-Bench 2.1 (file-recovery): log-summary-date-ranges (official Harbor dataset)",
     "product_files": [],
     "test_files": [],
-    "areas": ["terminal-bench"],
+    "areas": [
+      "terminal-bench",
+      "file-recovery"
+    ],
     "setup_cmd": "",
-    "harbor_dataset": "terminal-bench-sample@2.0",
+    "harbor_dataset": "terminal-bench@2.0",
     "harbor_task_name": "log-summary-date-ranges",
-    "prompt": "Executed via Harbor dataset terminal-bench-sample@2.0 task log-summary-date-ranges.",
+    "difficulty": "easy",
+    "category": "file-recovery",
+    "prompt": "Executed via Harbor dataset terminal-bench@2.0 task log-summary-date-ranges.",
     "verify_cmd": "harbor-verifier"
   },
   {
@@ -34,14 +44,19 @@
     "set": "set1_terminal_bench",
     "fix_commit": "",
     "parent_commit": "",
-    "subject": "Terminal-Bench 2.0: polyglot-c-py (official Harbor dataset)",
+    "subject": "Terminal-Bench 2.1 (code-debug): polyglot-c-py (official Harbor dataset)",
     "product_files": [],
     "test_files": [],
-    "areas": ["terminal-bench"],
+    "areas": [
+      "terminal-bench",
+      "code-debug"
+    ],
     "setup_cmd": "",
-    "harbor_dataset": "terminal-bench-sample@2.0",
+    "harbor_dataset": "terminal-bench@2.0",
     "harbor_task_name": "polyglot-c-py",
-    "prompt": "Executed via Harbor dataset terminal-bench-sample@2.0 task polyglot-c-py.",
+    "difficulty": "medium",
+    "category": "code-debug",
+    "prompt": "Executed via Harbor dataset terminal-bench@2.0 task polyglot-c-py.",
     "verify_cmd": "harbor-verifier"
   },
   {
@@ -49,14 +64,19 @@
     "set": "set1_terminal_bench",
     "fix_commit": "",
     "parent_commit": "",
-    "subject": "Terminal-Bench 2.0: fix-code-vulnerability (official Harbor dataset)",
+    "subject": "Terminal-Bench 2.1 (systems-security): fix-code-vulnerability (official Harbor dataset)",
     "product_files": [],
     "test_files": [],
-    "areas": ["terminal-bench"],
+    "areas": [
+      "terminal-bench",
+      "systems-security"
+    ],
     "setup_cmd": "",
-    "harbor_dataset": "terminal-bench-sample@2.0",
+    "harbor_dataset": "terminal-bench@2.0",
     "harbor_task_name": "fix-code-vulnerability",
-    "prompt": "Executed via Harbor dataset terminal-bench-sample@2.0 task fix-code-vulnerability.",
+    "difficulty": "medium",
+    "category": "systems-security",
+    "prompt": "Executed via Harbor dataset terminal-bench@2.0 task fix-code-vulnerability.",
     "verify_cmd": "harbor-verifier"
   },
   {
@@ -64,14 +84,219 @@
     "set": "set1_terminal_bench",
     "fix_commit": "",
     "parent_commit": "",
-    "subject": "Terminal-Bench 2.0: build-cython-ext (official Harbor dataset)",
+    "subject": "Terminal-Bench 2.1 (code-debug): build-cython-ext (official Harbor dataset)",
     "product_files": [],
     "test_files": [],
-    "areas": ["terminal-bench"],
+    "areas": [
+      "terminal-bench",
+      "code-debug"
+    ],
     "setup_cmd": "",
-    "harbor_dataset": "terminal-bench-sample@2.0",
+    "harbor_dataset": "terminal-bench@2.0",
     "harbor_task_name": "build-cython-ext",
-    "prompt": "Executed via Harbor dataset terminal-bench-sample@2.0 task build-cython-ext.",
+    "difficulty": "hard",
+    "category": "code-debug",
+    "prompt": "Executed via Harbor dataset terminal-bench@2.0 task build-cython-ext.",
+    "verify_cmd": "harbor-verifier"
+  },
+  {
+    "id": "tb21-fix-git",
+    "set": "set1_terminal_bench",
+    "fix_commit": "",
+    "parent_commit": "",
+    "subject": "Terminal-Bench 2.1 (file-recovery): fix-git (official Harbor dataset)",
+    "product_files": [],
+    "test_files": [],
+    "areas": [
+      "terminal-bench",
+      "file-recovery"
+    ],
+    "setup_cmd": "",
+    "harbor_dataset": "terminal-bench@2.0",
+    "harbor_task_name": "fix-git",
+    "difficulty": "easy",
+    "category": "file-recovery",
+    "prompt": "Executed via Harbor dataset terminal-bench@2.0 task fix-git.",
+    "verify_cmd": "harbor-verifier"
+  },
+  {
+    "id": "tb21-openssl-selfsigned-cert",
+    "set": "set1_terminal_bench",
+    "fix_commit": "",
+    "parent_commit": "",
+    "subject": "Terminal-Bench 2.1 (systems-security): openssl-selfsigned-cert (official Harbor dataset)",
+    "product_files": [],
+    "test_files": [],
+    "areas": [
+      "terminal-bench",
+      "systems-security"
+    ],
+    "setup_cmd": "",
+    "harbor_dataset": "terminal-bench@2.0",
+    "harbor_task_name": "openssl-selfsigned-cert",
+    "difficulty": "easy",
+    "category": "systems-security",
+    "prompt": "Executed via Harbor dataset terminal-bench@2.0 task openssl-selfsigned-cert.",
+    "verify_cmd": "harbor-verifier"
+  },
+  {
+    "id": "tb21-git-leak-recovery",
+    "set": "set1_terminal_bench",
+    "fix_commit": "",
+    "parent_commit": "",
+    "subject": "Terminal-Bench 2.1 (systems-security): git-leak-recovery (official Harbor dataset)",
+    "product_files": [],
+    "test_files": [],
+    "areas": [
+      "terminal-bench",
+      "systems-security"
+    ],
+    "setup_cmd": "",
+    "harbor_dataset": "terminal-bench@2.0",
+    "harbor_task_name": "git-leak-recovery",
+    "difficulty": "medium",
+    "category": "systems-security",
+    "prompt": "Executed via Harbor dataset terminal-bench@2.0 task git-leak-recovery.",
+    "verify_cmd": "harbor-verifier"
+  },
+  {
+    "id": "tb21-git-multibranch",
+    "set": "set1_terminal_bench",
+    "fix_commit": "",
+    "parent_commit": "",
+    "subject": "Terminal-Bench 2.1 (systems-security): git-multibranch (official Harbor dataset)",
+    "product_files": [],
+    "test_files": [],
+    "areas": [
+      "terminal-bench",
+      "systems-security"
+    ],
+    "setup_cmd": "",
+    "harbor_dataset": "terminal-bench@2.0",
+    "harbor_task_name": "git-multibranch",
+    "difficulty": "medium",
+    "category": "systems-security",
+    "prompt": "Executed via Harbor dataset terminal-bench@2.0 task git-multibranch.",
+    "verify_cmd": "harbor-verifier"
+  },
+  {
+    "id": "tb21-nginx-request-logging",
+    "set": "set1_terminal_bench",
+    "fix_commit": "",
+    "parent_commit": "",
+    "subject": "Terminal-Bench 2.1 (systems-security): nginx-request-logging (official Harbor dataset)",
+    "product_files": [],
+    "test_files": [],
+    "areas": [
+      "terminal-bench",
+      "systems-security"
+    ],
+    "setup_cmd": "",
+    "harbor_dataset": "terminal-bench@2.0",
+    "harbor_task_name": "nginx-request-logging",
+    "difficulty": "medium",
+    "category": "systems-security",
+    "prompt": "Executed via Harbor dataset terminal-bench@2.0 task nginx-request-logging.",
+    "verify_cmd": "harbor-verifier"
+  },
+  {
+    "id": "tb21-sqlite-db-truncate",
+    "set": "set1_terminal_bench",
+    "fix_commit": "",
+    "parent_commit": "",
+    "subject": "Terminal-Bench 2.1 (file-recovery): sqlite-db-truncate (official Harbor dataset)",
+    "product_files": [],
+    "test_files": [],
+    "areas": [
+      "terminal-bench",
+      "file-recovery"
+    ],
+    "setup_cmd": "",
+    "harbor_dataset": "terminal-bench@2.0",
+    "harbor_task_name": "sqlite-db-truncate",
+    "difficulty": "medium",
+    "category": "file-recovery",
+    "prompt": "Executed via Harbor dataset terminal-bench@2.0 task sqlite-db-truncate.",
+    "verify_cmd": "harbor-verifier"
+  },
+  {
+    "id": "tb21-sanitize-git-repo",
+    "set": "set1_terminal_bench",
+    "fix_commit": "",
+    "parent_commit": "",
+    "subject": "Terminal-Bench 2.1 (systems-security): sanitize-git-repo (official Harbor dataset)",
+    "product_files": [],
+    "test_files": [],
+    "areas": [
+      "terminal-bench",
+      "systems-security"
+    ],
+    "setup_cmd": "",
+    "harbor_dataset": "terminal-bench@2.0",
+    "harbor_task_name": "sanitize-git-repo",
+    "difficulty": "medium",
+    "category": "systems-security",
+    "prompt": "Executed via Harbor dataset terminal-bench@2.0 task sanitize-git-repo.",
+    "verify_cmd": "harbor-verifier"
+  },
+  {
+    "id": "tb21-cancel-async-tasks",
+    "set": "set1_terminal_bench",
+    "fix_commit": "",
+    "parent_commit": "",
+    "subject": "Terminal-Bench 2.1 (code-debug): cancel-async-tasks (official Harbor dataset)",
+    "product_files": [],
+    "test_files": [],
+    "areas": [
+      "terminal-bench",
+      "code-debug"
+    ],
+    "setup_cmd": "",
+    "harbor_dataset": "terminal-bench@2.0",
+    "harbor_task_name": "cancel-async-tasks",
+    "difficulty": "medium",
+    "category": "code-debug",
+    "prompt": "Executed via Harbor dataset terminal-bench@2.0 task cancel-async-tasks.",
+    "verify_cmd": "harbor-verifier"
+  },
+  {
+    "id": "tb21-constraints-scheduling",
+    "set": "set1_terminal_bench",
+    "fix_commit": "",
+    "parent_commit": "",
+    "subject": "Terminal-Bench 2.1 (code-debug): constraints-scheduling (official Harbor dataset)",
+    "product_files": [],
+    "test_files": [],
+    "areas": [
+      "terminal-bench",
+      "code-debug"
+    ],
+    "setup_cmd": "",
+    "harbor_dataset": "terminal-bench@2.0",
+    "harbor_task_name": "constraints-scheduling",
+    "difficulty": "hard",
+    "category": "code-debug",
+    "prompt": "Executed via Harbor dataset terminal-bench@2.0 task constraints-scheduling.",
+    "verify_cmd": "harbor-verifier"
+  },
+  {
+    "id": "tb21-db-wal-recovery",
+    "set": "set1_terminal_bench",
+    "fix_commit": "",
+    "parent_commit": "",
+    "subject": "Terminal-Bench 2.1 (file-recovery): db-wal-recovery (official Harbor dataset)",
+    "product_files": [],
+    "test_files": [],
+    "areas": [
+      "terminal-bench",
+      "file-recovery"
+    ],
+    "setup_cmd": "",
+    "harbor_dataset": "terminal-bench@2.0",
+    "harbor_task_name": "db-wal-recovery",
+    "difficulty": "hard",
+    "category": "file-recovery",
+    "prompt": "Executed via Harbor dataset terminal-bench@2.0 task db-wal-recovery.",
     "verify_cmd": "harbor-verifier"
   }
 ]

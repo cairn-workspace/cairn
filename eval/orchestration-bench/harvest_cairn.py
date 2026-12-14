@@ -52,6 +52,8 @@ class TaskManifest:
     setup_cmd: str = ""
     harbor_dataset: str = ""
     harbor_task_name: str = ""
+    difficulty: str = "medium"
+    category: str = ""
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)

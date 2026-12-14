@@ -193,3 +193,23 @@ def test_check_regression_opens_auto_failure_issue(tmp_path: Path, monkeypatch) 
     assert reg["issue_url"] == "https://github.com/xiechimon/cairn/issues/9999"
     assert calls and calls[0][:6] == ["gh", "issue", "create", "--repo", "xiechimon/cairn", "--label"]
     assert "auto:failure" in calls[0]
+
+
+def test_failure_root_cause_and_task_difficulty_metadata() -> None:
+    from runner import _classify_failure_root_cause, load_manifests
+
+    assert _classify_failure_root_cause(True, None, False, 0.05) is None
+    assert "ENOSPC" in (_classify_failure_root_cause(False, "No space left on device", False, 0.02) or "")
+    assert "Budget" in (_classify_failure_root_cause(False, None, True, 1.25) or "")
+    assert "zero tokens" in (_classify_failure_root_cause(False, None, False, 0.0) or "")
+
+    tasks_dir = Path(__file__).resolve().parent / "tasks"
+    sets = load_manifests(tasks_dir)
+    assert len(sets["set1_terminal_bench"]) >= 15
+    assert len(sets["set2_swe_bench"]) >= 10
+    assert len(sets["set3_multi_part"]) >= 20
+    assert len(sets["set4_single_file"]) >= 10
+    for tasks in sets.values():
+        for t in tasks:
+            assert t.difficulty in {"easy", "medium", "hard"}
+

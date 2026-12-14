@@ -4,13 +4,18 @@
     "set": "set2_swe_bench",
     "fix_commit": "",
     "parent_commit": "",
-    "subject": "SWE-bench Verified: django__django-15098 (official Harbor dataset)",
+    "subject": "SWE-bench Verified (django): django__django-15098 (official Harbor dataset)",
     "product_files": [],
     "test_files": [],
-    "areas": ["swe-bench"],
+    "areas": [
+      "swe-bench",
+      "django"
+    ],
     "setup_cmd": "",
     "harbor_dataset": "swebench-verified@1.0",
     "harbor_task_name": "django__django-15098",
+    "difficulty": "medium",
+    "category": "django",
     "prompt": "Executed via Harbor dataset swebench-verified@1.0 task django__django-15098.",
     "verify_cmd": "harbor-verifier"
   },
@@ -19,13 +24,18 @@
     "set": "set2_swe_bench",
     "fix_commit": "",
     "parent_commit": "",
-    "subject": "SWE-bench Verified: sphinx-doc__sphinx-8593 (official Harbor dataset)",
+    "subject": "SWE-bench Verified (sphinx): sphinx-doc__sphinx-8593 (official Harbor dataset)",
     "product_files": [],
     "test_files": [],
-    "areas": ["swe-bench"],
+    "areas": [
+      "swe-bench",
+      "sphinx"
+    ],
     "setup_cmd": "",
     "harbor_dataset": "swebench-verified@1.0",
     "harbor_task_name": "sphinx-doc__sphinx-8593",
+    "difficulty": "easy",
+    "category": "sphinx",
     "prompt": "Executed via Harbor dataset swebench-verified@1.0 task sphinx-doc__sphinx-8593.",
     "verify_cmd": "harbor-verifier"
   },
@@ -34,13 +44,18 @@
     "set": "set2_swe_bench",
     "fix_commit": "",
     "parent_commit": "",
-    "subject": "SWE-bench Verified: sympy__sympy-13852 (official Harbor dataset)",
+    "subject": "SWE-bench Verified (sympy): sympy__sympy-13852 (official Harbor dataset)",
     "product_files": [],
     "test_files": [],
-    "areas": ["swe-bench"],
+    "areas": [
+      "swe-bench",
+      "sympy"
+    ],
     "setup_cmd": "",
     "harbor_dataset": "swebench-verified@1.0",
     "harbor_task_name": "sympy__sympy-13852",
+    "difficulty": "hard",
+    "category": "sympy",
     "prompt": "Executed via Harbor dataset swebench-verified@1.0 task sympy__sympy-13852.",
     "verify_cmd": "harbor-verifier"
   },
@@ -49,13 +64,18 @@
     "set": "set2_swe_bench",
     "fix_commit": "",
     "parent_commit": "",
-    "subject": "SWE-bench Verified: pytest-dev__pytest-5809 (official Harbor dataset)",
+    "subject": "SWE-bench Verified (pytest): pytest-dev__pytest-5809 (official Harbor dataset)",
     "product_files": [],
     "test_files": [],
-    "areas": ["swe-bench"],
+    "areas": [
+      "swe-bench",
+      "pytest"
+    ],
     "setup_cmd": "",
     "harbor_dataset": "swebench-verified@1.0",
     "harbor_task_name": "pytest-dev__pytest-5809",
+    "difficulty": "easy",
+    "category": "pytest",
     "prompt": "Executed via Harbor dataset swebench-verified@1.0 task pytest-dev__pytest-5809.",
     "verify_cmd": "harbor-verifier"
   },
@@ -64,14 +84,119 @@
     "set": "set2_swe_bench",
     "fix_commit": "",
     "parent_commit": "",
-    "subject": "SWE-bench Verified: django__django-15695 (official Harbor dataset)",
+    "subject": "SWE-bench Verified (django): django__django-15695 (official Harbor dataset)",
     "product_files": [],
     "test_files": [],
-    "areas": ["swe-bench"],
+    "areas": [
+      "swe-bench",
+      "django"
+    ],
     "setup_cmd": "",
     "harbor_dataset": "swebench-verified@1.0",
     "harbor_task_name": "django__django-15695",
+    "difficulty": "hard",
+    "category": "django",
     "prompt": "Executed via Harbor dataset swebench-verified@1.0 task django__django-15695.",
+    "verify_cmd": "harbor-verifier"
+  },
+  {
+    "id": "swe-pytest-5840",
+    "set": "set2_swe_bench",
+    "fix_commit": "",
+    "parent_commit": "",
+    "subject": "SWE-bench Verified (pytest): pytest-dev__pytest-5840 (official Harbor dataset)",
+    "product_files": [],
+    "test_files": [],
+    "areas": [
+      "swe-bench",
+      "pytest"
+    ],
+    "setup_cmd": "",
+    "harbor_dataset": "swebench-verified@1.0",
+    "harbor_task_name": "pytest-dev__pytest-5840",
+    "difficulty": "medium",
+    "category": "pytest",
+    "prompt": "Executed via Harbor dataset swebench-verified@1.0 task pytest-dev__pytest-5840.",
+    "verify_cmd": "harbor-verifier"
+  },
+  {
+    "id": "swe-django-13297",
+    "set": "set2_swe_bench",
+    "fix_commit": "",
+    "parent_commit": "",
+    "subject": "SWE-bench Verified (django): django__django-13297 (official Harbor dataset)",
+    "product_files": [],
+    "test_files": [],
+    "areas": [
+      "swe-bench",
+      "django"
+    ],
+    "setup_cmd": "",
+    "harbor_dataset": "swebench-verified@1.0",
+    "harbor_task_name": "django__django-13297",
+    "difficulty": "medium",
+    "category": "django",
+    "prompt": "Executed via Harbor dataset swebench-verified@1.0 task django__django-13297.",
+    "verify_cmd": "harbor-verifier"
+  },
+  {
+    "id": "swe-django-13741",
+    "set": "set2_swe_bench",
+    "fix_commit": "",
+    "parent_commit": "",
+    "subject": "SWE-bench Verified (django): django__django-13741 (official Harbor dataset)",
+    "product_files": [],
+    "test_files": [],
+    "areas": [
+      "swe-bench",
+      "django"
+    ],
+    "setup_cmd": "",
+    "harbor_dataset": "swebench-verified@1.0",
+    "harbor_task_name": "django__django-13741",
+    "difficulty": "easy",
+    "category": "django",
+    "prompt": "Executed via Harbor dataset swebench-verified@1.0 task django__django-13741.",
+    "verify_cmd": "harbor-verifier"
+  },
+  {
+    "id": "swe-sphinx-7454",
+    "set": "set2_swe_bench",
+    "fix_commit": "",
+    "parent_commit": "",
+    "subject": "SWE-bench Verified (sphinx): sphinx-doc__sphinx-7454 (official Harbor dataset)",
+    "product_files": [],
+    "test_files": [],
+    "areas": [
+      "swe-bench",
+      "sphinx"
+    ],
+    "setup_cmd": "",
+    "harbor_dataset": "swebench-verified@1.0",
+    "harbor_task_name": "sphinx-doc__sphinx-7454",
+    "difficulty": "medium",
+    "category": "sphinx",
+    "prompt": "Executed via Harbor dataset swebench-verified@1.0 task sphinx-doc__sphinx-7454.",
+    "verify_cmd": "harbor-verifier"
+  },
+  {
+    "id": "swe-sympy-18211",
+    "set": "set2_swe_bench",
+    "fix_commit": "",
+    "parent_commit": "",
+    "subject": "SWE-bench Verified (sympy): sympy__sympy-18211 (official Harbor dataset)",
+    "product_files": [],
+    "test_files": [],
+    "areas": [
+      "swe-bench",
+      "sympy"
+    ],
+    "setup_cmd": "",
+    "harbor_dataset": "swebench-verified@1.0",
+    "harbor_task_name": "sympy__sympy-18211",
+    "difficulty": "hard",
+    "category": "sympy",
+    "prompt": "Executed via Harbor dataset swebench-verified@1.0 task sympy__sympy-18211.",
     "verify_cmd": "harbor-verifier"
   }
 ]

@@ -64,9 +64,53 @@ class TrialResult:
     disk_mb: float
     error: str | None = None
     harbor_trial_id: str | None = None
+    difficulty: str = "medium"
+    failure_root_cause: str | None = None
+    cairn_thread_id: str | None = None
+    cairn_worker_ids: list[str] = field(default_factory=list)
+    ui_dispatched: bool = False
+    orchestration_trace: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def _bench_tmpdir() -> Path:
+    root = Path(os.environ.get("CAIRN_BENCH_TMPDIR") or (Path.home() / ".cache" / "cairn-bench-tmp"))
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def _classify_failure_root_cause(
+    passed: bool,
+    error: str | None,
+    budget_exceeded: bool,
+    cost_usd: float,
+    extra: dict[str, Any] | None = None,
+) -> str | None:
+    if passed:
+        return None
+    err_l = (error or "").lower()
+    if budget_exceeded:
+        return f"Budget ceiling exceeded (${cost_usd:.4f})"
+    if "no space left on device" in err_l:
+        return "Workspace disk/tmpfs exhausted (ENOSPC)"
+    if "timed out" in err_l or "timeout" in err_l:
+        return "Execution or verifier timed out"
+    if "worker(s) failed" in err_l:
+        return "Cairn worker session failed before shipping patch"
+    if cost_usd == 0.0 and not error:
+        return "Agent exited early with zero tokens/cost (unbilled or CLI error)"
+    if "cannot find module" in err_l or "err_module_not_found" in err_l or "failed to resolve import" in err_l:
+        return "Missing dependency/import mismatch in historical commit snapshot"
+    if "assertionerror" in err_l or "expected" in err_l or "fail" in err_l:
+        return "Verifier test assertions failed after agent edits"
+    if error:
+        first_line = next((ln.strip() for ln in error.splitlines() if ln.strip()), error[:120])
+        return first_line[:160]
+    if extra and extra.get("worker_count") == 0:
+        return "Coordinator replied without dispatching a worker"
+    return "Harbor verifier reward < 1.0 (patch incomplete or test failed)"
 
 
 @dataclass(slots=True)
@@ -395,6 +439,14 @@ async def _run_harbor_dataset_trial(
     elif meta.get("error"):
         err = str(meta.get("error"))[:500]
     passed = reward_val >= 1.0 and not budget_exceeded and exc_info is None
+    orch_trace = meta.get("orchestration_trace")
+    if orch_trace is None:
+        for orch_file in job_dir.glob("*/agent/orchestration.json"):
+            try:
+                orch_trace = json.loads(orch_file.read_text(encoding="utf-8")).get("orchestration_trace")
+                break
+            except Exception:
+                pass
     return TrialResult(
         task_id=task.id,
         set_name=task.set,
@@ -411,6 +463,12 @@ async def _run_harbor_dataset_trial(
         disk_mb=_dir_size_mb(trial_logs),
         error=err,
         harbor_trial_id=trial_id or None,
+        difficulty=task.difficulty or "medium",
+        failure_root_cause=_classify_failure_root_cause(passed, err, budget_exceeded, cost_usd, meta),
+        cairn_thread_id=meta.get("thread_id"),
+        cairn_worker_ids=list(meta.get("worker_session_ids") or []),
+        ui_dispatched=bool(meta.get("ui_dispatched")),
+        orchestration_trace=orch_trace,
     )
 
 
@@ -431,7 +489,7 @@ async def _run_single_trial(
         )
     trial_logs = logs_root / task.set / arm / task.id
     trial_logs.mkdir(parents=True, exist_ok=True)
-    wt_dir = Path(tempfile.mkdtemp(prefix=f"s181-{arm}-{task.id[:12]}-"))
+    wt_dir = Path(tempfile.mkdtemp(prefix=f"s181-{arm}-{task.id[:12]}-", dir=str(_bench_tmpdir())))
     _ACTIVE_TEMP_DIRS.add(wt_dir)
     is_git_worktree = bool(task.parent_commit)
     try:
@@ -516,6 +574,12 @@ async def _run_single_trial(
         metrics: RunMetrics | None = agent._load_metrics()
         passed = ver.return_code == 0 and (metrics is None or not metrics.budget_exceeded)
         disk_mb = _dir_size_mb(trial_logs)
+        extra = metrics.extra if metrics and isinstance(metrics.extra, dict) else {}
+        err_text = (
+            metrics.error
+            if metrics and metrics.error
+            else ((ver.stderr or ver.stdout)[-400:] if not passed else None)
+        )
         return TrialResult(
             task_id=task.id,
             set_name=task.set,
@@ -530,7 +594,19 @@ async def _run_single_trial(
             human_steps=metrics.human_steps if metrics else 1,
             budget_exceeded=metrics.budget_exceeded if metrics else False,
             disk_mb=disk_mb,
-            error=(metrics.error if metrics and metrics.error else ((ver.stderr or ver.stdout)[-400:] if not passed else None)),
+            error=err_text,
+            difficulty=task.difficulty or "medium",
+            failure_root_cause=_classify_failure_root_cause(
+                passed,
+                err_text,
+                metrics.budget_exceeded if metrics else False,
+                metrics.cost_usd if metrics else 0.0,
+                extra,
+            ),
+            cairn_thread_id=extra.get("thread_id"),
+            cairn_worker_ids=list(extra.get("worker_session_ids") or []),
+            ui_dispatched=bool(extra.get("ui_dispatched")),
+            orchestration_trace=extra.get("orchestration_trace"),
         )
     except Exception as exc:  # noqa: BLE001
         return TrialResult(
@@ -548,6 +624,8 @@ async def _run_single_trial(
             budget_exceeded=False,
             disk_mb=_dir_size_mb(trial_logs),
             error=str(exc)[:500],
+            difficulty=task.difficulty or "medium",
+            failure_root_cause=str(exc)[:160],
         )
     finally:
         shutil.rmtree(wt_dir, ignore_errors=True)

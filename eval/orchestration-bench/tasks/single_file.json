@@ -15,7 +15,9 @@
       "eval/self-use"
     ],
     "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(eval): pin COREPACK_HOME when openStack switches to throwaway HOME\n\nContext:\nuseThrowawayHome() mutated process.env.HOME to an empty throwaway directory while openStack() was active, without preserving COREPACK_HOME. Inside cairn-self-use-weekly.service (where COREPACK_HOME is unset and network access is disabled via COREPACK_ENABLE_NETWORK=0), code-task's scorerCommandEnv() resolved COREPACK_HOME under the empty throwaway HOME and failed with 'Network access disabled by the environment; can't reach https://registry.npmjs.org/pnpm/-/pnpm-12.5.1.tgz'.\n\nPin COREPACK_HOME to the pre-stack HOME's Corepack cache when unset and restore both HOME and COREPACK_HOME on stack teardown.\n\nImplementer: gemini\n\nFocus on the tightly coupled area: eval/self-use.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run eval/self-use/harness.test.ts",
-    "verify_cmd": "pnpm vitest run eval/self-use/harness.test.ts"
+    "verify_cmd": "pnpm vitest run eval/self-use/harness.test.ts",
+    "difficulty": "easy",
+    "category": "cairn-single-file"
   },
   {
     "id": "cairn-single-002-a3ca721b",
@@ -33,7 +35,9 @@
       "scripts"
     ],
     "prompt": "Implement the following change in the Cairn repository:\n\nGoal: chore(s172): deduplicate fake runtime helper and add declare to .d.mts for preflight gates\n\nContext:\nImplementer: gemini\nComment-Exception: eval/self-use/code-task.test.ts synced from integration/local s170\nComment-Exception: eval/self-use/computer.ts synced from integration/local s170\nComment-Exception: eval/self-use/coordinator-judgment.ts synced from integration/local s170\nComment-Exception: eval/self-use/feature-map.ts synced from integration/local s170\nComment-Exception: eval/self-use/harness.ts synced from integration/local s170\nComment-Exception: eval/self-use/run.ts synced from integration/local s170\nComment-Exception: scripts/generate-feature-map.mjs synced from integration/local s170\n\nFocus on the tightly coupled area: scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/server/test/coordinator-text-delta.test.ts",
-    "verify_cmd": "pnpm vitest run apps/server/test/coordinator-text-delta.test.ts"
+    "verify_cmd": "pnpm vitest run apps/server/test/coordinator-text-delta.test.ts",
+    "difficulty": "easy",
+    "category": "cairn-single-file"
   },
   {
     "id": "cairn-single-003-32b4e51d",
@@ -51,7 +55,9 @@
       "apps/server"
     ],
     "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(build): normalize Windows paths in piCodingAgentMetaPlugin\n\nContext:\nFixes runner-release package-win-x64 failure where piDistDir appended '/' to a backslash Windows path, causing real.startsWith(piDistDir) to skip every file and fail the esbuild meta plugin.\n\nImplementer: gemini\nLane: m-20bf88f9/s172-single-trunk-main\nPreflight-Reason: s172 landing 2: windows x64 pi-rpc-build fix\n\nFocus on the tightly coupled area: apps/server.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run scripts/ops/pi-rpc-build.test.mjs",
-    "verify_cmd": "pnpm vitest run scripts/ops/pi-rpc-build.test.mjs"
+    "verify_cmd": "pnpm vitest run scripts/ops/pi-rpc-build.test.mjs",
+    "difficulty": "easy",
+    "category": "cairn-single-file"
   },
   {
     "id": "cairn-single-004-56f02fd1",
@@ -69,7 +75,9 @@
       "eval/self-use"
     ],
     "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(eval): isolate code-task node_modules per entry and disable pnpm auto-install\n\nContext:\nRoot cause: renderOfflineSetupScript symlinked worktree node_modules directly to the host checkout and did not disable pnpm v12 verify-deps-before-run, so running vitest on an older parentCommit lockfile triggered pnpm install through the symlink, corrupting host node_modules and exhausting disk.\n\nFix: mirror node_modules directories per entry (rewriting workspace package symlinks to the worker worktree) and write verify-deps-before-run=false to .npmrc in prepareProjectRepo.\n\nImplementer: gemini\n\nFocus on the tightly coupled area: eval/self-use.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run eval/self-use/code-task.test.ts",
-    "verify_cmd": "pnpm vitest run eval/self-use/code-task.test.ts"
+    "verify_cmd": "pnpm vitest run eval/self-use/code-task.test.ts",
+    "difficulty": "easy",
+    "category": "cairn-single-file"
   },
   {
     "id": "cairn-single-005-aa487f06",
@@ -87,7 +95,9 @@
       "scripts"
     ],
     "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(ops): reject unknown preflight/push-queue arguments\n\nContext:\nretro: an agent ran \\`preflight.mjs --help\\` believing it would print\nusage; the parser silently ignored the unknown flag and ran the full\ndefault flow, rebasing the lane and stamping commits (rewriting its\nhead SHA). Refuse unknown arguments so a mistyped flag fails fast\ninstead of triggering side effects.\n\nRed test added first: parsePreflightArgs(['--help']) and other unknown\nflags now return ok:false. push-queue.test 46/46 and\nmerge-queue-invariants 9/9 pass.\n\nLane: m-20bf88f9/preflight-unknown-flag\n\nFocus on the tightly coupled area: scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run scripts/ops/push-queue.test.mjs",
-    "verify_cmd": "pnpm vitest run scripts/ops/push-queue.test.mjs"
+    "verify_cmd": "pnpm vitest run scripts/ops/push-queue.test.mjs",
+    "difficulty": "easy",
+    "category": "cairn-single-file"
   },
   {
     "id": "cairn-single-006-ca1b32a6",
@@ -105,7 +115,9 @@
       "scripts"
     ],
     "prompt": "Implement the following change in the Cairn repository:\n\nGoal: chore(scripts): remove unused dead code in main-guard for zero Biome warnings\n\nContext:\nRemoves orphaned output helper, appendFileSync import, and unused repo() test helper left behind after commit 7ead28cfbc4 retired automatic reverts.\n\nVerified:\n- node --test scripts/ops/main-guard.test.mjs: 4/4 pass\n- pnpm exec biome check scripts/ eval/: 318 files, 0 errors, 0 warnings\n- pnpm exec biome check apps/server/src apps/daemon/src packages/shared/src packages/oar-runtime/src scripts/ eval/: 1050 files, 0 errors, 0 warnings\n\nImplementer: gemini\n\nFocus on the tightly coupled area: scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run scripts/ops/main-guard.test.mjs",
-    "verify_cmd": "pnpm vitest run scripts/ops/main-guard.test.mjs"
+    "verify_cmd": "pnpm vitest run scripts/ops/main-guard.test.mjs",
+    "difficulty": "easy",
+    "category": "cairn-single-file"
   },
   {
     "id": "cairn-single-007-849f055f",
@@ -123,7 +135,9 @@
       ".agents"
     ],
     "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(ci): register GET /api/release/desktop in wire.test.ts and regenerate feature-map.json (s146)\n\nContext:\nImplementer: gemini\nPreflight-Reason: s146: fix all 6 GitHub Actions CI failures + sync s164c release/desktop route\n\nFocus on the tightly coupled area: .agents.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/server/test/wire.test.ts",
-    "verify_cmd": "pnpm vitest run apps/server/test/wire.test.ts"
+    "verify_cmd": "pnpm vitest run apps/server/test/wire.test.ts",
+    "difficulty": "easy",
+    "category": "cairn-single-file"
   },
   {
     "id": "cairn-single-008-66e94320",
@@ -141,7 +155,9 @@
       "apps/server"
     ],
     "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(release): add GET /api/release/desktop endpoint and Tauri DMG GitHub Release publishing (s164c)\n\nContext:\nRoot cause: tauri-mac-build.yml only uploaded a CI artifact without publishing a GitHub Release, and apps/server lacked GET /api/release/desktop (returning 404).\n\nImplementer: gemini\n\nFocus on the tightly coupled area: apps/server.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/server/test/desktop-release.test.ts",
-    "verify_cmd": "pnpm vitest run apps/server/test/desktop-release.test.ts"
+    "verify_cmd": "pnpm vitest run apps/server/test/desktop-release.test.ts",
+    "difficulty": "easy",
+    "category": "cairn-single-file"
   },
   {
     "id": "cairn-single-009-3cd8b6cd",
@@ -159,7 +175,9 @@
       "apps/server"
     ],
     "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(projects): prefer online team defaultMachineId over offline local runner (s164g)\n\nContext:\nRoot cause: validateLocalProjectTarget() blindly selected the first kind='local' machine when localMachineId was omitted, ignoring an online team.defaultMachineId (e.g. a newly approved runner) while the local machine was offline.\n\nImplementer: gemini\n\nFocus on the tightly coupled area: apps/server.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/server/test/local-project-machine.test.ts",
-    "verify_cmd": "pnpm vitest run apps/server/test/local-project-machine.test.ts"
+    "verify_cmd": "pnpm vitest run apps/server/test/local-project-machine.test.ts",
+    "difficulty": "easy",
+    "category": "cairn-single-file"
   },
   {
     "id": "cairn-single-010-a93ffcdd",
@@ -177,6 +195,8 @@
       "scripts"
     ],
     "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(e2e-affected): drop prefixes of deleted task-send-dead-turn and agent-fallback-models specs; add stale-prefix ratchet\n\nFocus on the tightly coupled area: scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run scripts/e2e-affected.test.mjs",
-    "verify_cmd": "pnpm vitest run scripts/e2e-affected.test.mjs"
+    "verify_cmd": "pnpm vitest run scripts/e2e-affected.test.mjs",
+    "difficulty": "easy",
+    "category": "cairn-single-file"
   }
 ]

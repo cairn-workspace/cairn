@@ -615,6 +615,7 @@ export function canaryProbeForRun(apiKey: string, env: NodeJS.ProcessEnv = proce
 export interface StackSpec {
   apiKey: string;
   requestProject?: string;
+  webDir?: string;
 }
 
 const AUTHORED_LABELS = {
@@ -766,6 +767,7 @@ export async function openStack(
       attachmentsDir: sub('files'),
       skillsDir: sub('skills'),
       workspacesDir: sub('workspaces'),
+      ...(spec.webDir ? { webDir: spec.webDir } : {}),
     });
     const teamId = s.team.id;
     insertMachine(s);
