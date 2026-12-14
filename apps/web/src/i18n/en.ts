@@ -767,6 +767,7 @@ export const EN: Record<string, string> = {
   '保存后转为机密，值不再显示，也不能转回环境变量。':
     'Saving converts it to a secret: the value is hidden and it cannot become an env var again.',
   机密的值不能为空: 'A secret value cannot be empty',
+  系统保留环境变量不能添加: 'System-reserved environment variable names cannot be added',
   '第 {lines} 行要写成 NAME=VALUE': 'Line {lines} must look like NAME=VALUE',
   保存并转为机密: 'Save as secret',
   添加密钥或环境变量: 'Add secret or env var',
@@ -806,6 +807,8 @@ export const EN: Record<string, string> = {
   内容: 'Assignments',
   都存为机密: 'Save all as secrets',
   '机密的值不能为空：{names}': 'Secret values cannot be empty: {names}',
+  '系统保留环境变量不能添加：{names}':
+    'System-reserved environment variable names cannot be added: {names}',
   个文件: 'file(s)',
   描述: 'Description',
 

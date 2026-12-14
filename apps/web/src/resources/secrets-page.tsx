@@ -347,7 +347,10 @@ export function SecretsPage() {
         onSave={save}
       />
       <BulkSecretDialog
+        key={`bulk:${bulkOpen ? 1 : 0}:${searchParams.get('project') ?? ''}`}
         open={bulkOpen}
+        projects={projects}
+        defaultProjectId={searchParams.get('project')}
         onClose={() => setBulkOpen(false)}
         onCreate={
           live

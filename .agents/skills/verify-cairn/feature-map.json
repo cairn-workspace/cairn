@@ -3478,6 +3478,7 @@
       "status": "shipped",
       "reach": [
         "testid:bulk-secret-preview",
+        "testid:bulk-secret-scope",
         "testid:machines-scroll",
         "testid:project-instructions-input",
         "testid:resource-empty",
@@ -3556,6 +3557,7 @@
           "apps/server/test/secret-redaction-wiring.test.ts",
           "apps/server/test/secret-request.test.ts",
           "apps/server/test/wire.test.ts",
+          "apps/web/test/bulk-secret-dialog.test.ts",
           "apps/web/test/channel-identity-and-task-add.test.ts",
           "apps/web/test/chat-markdown.test.ts",
           "apps/web/test/create-machine-dialog-no-tailscale-wall.test.ts",

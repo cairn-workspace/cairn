@@ -1,8 +1,21 @@
-import { isCredentialSecretName, SECRET_NAME_PATTERN, type SetSecretBody } from '@cairn/shared';
+import {
+  isCredentialSecretName,
+  isReservedSecretEnvName,
+  SECRET_NAME_PATTERN,
+  type SetSecretBody,
+} from '@cairn/shared';
 import { useState } from 'react';
-import { FormActions, FormField, FormStack } from '../components/form-layout.js';
+import { FORM_CONTROL_CLS, FormActions, FormField, FormStack } from '../components/form-layout.js';
 import { Checkbox } from '../components/ui/checkbox.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../components/ui/select.js';
 import { Textarea } from '../components/ui/textarea.js';
 import { toastError } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
@@ -32,28 +45,71 @@ export function parseAssignments(text: string): { entries: Assignment[]; badLine
   return { entries, badLines };
 }
 
+export function validateBulkAssignments(
+  entries: readonly Assignment[],
+  storesSecret: (name: string) => boolean,
+): { reservedNames: string[]; emptySecretNames: string[] } {
+  const reservedSet = new Set<string>();
+  const emptySecretSet = new Set<string>();
+  for (const entry of entries) {
+    if (isReservedSecretEnvName(entry.name)) {
+      reservedSet.add(entry.name);
+      continue;
+    }
+    if (storesSecret(entry.name) && entry.value === '') {
+      emptySecretSet.add(entry.name);
+    }
+  }
+  return {
+    reservedNames: [...reservedSet],
+    emptySecretNames: [...emptySecretSet],
+  };
+}
+
+export function buildBulkCreateBody(
+  entry: Assignment,
+  storesSecret: (name: string) => boolean,
+  scope: string,
+): SetSecretBody {
+  return {
+    ...entry,
+    kind: storesSecret(entry.name) ? 'secret' : 'env',
+    ...(scope !== '' ? { projectId: scope } : {}),
+  };
+}
+
 export function BulkSecretDialog({
   open,
   onClose,
   onCreate,
+  projects = [],
+  defaultProjectId = null,
 }: {
   open: boolean;
   onClose: () => void;
   onCreate?: (body: SetSecretBody) => Promise<void>;
+  projects?: readonly { id: string; name: string }[];
+  defaultProjectId?: string | null;
 }) {
   const { t } = useI18n();
   const [text, setText] = useState('');
   const [secret, setSecret] = useState(false);
+  const [scope, setScope] = useState(defaultProjectId ?? '');
   const [busy, setBusy] = useState(false);
   const [touched, setTouched] = useState(false);
   const { entries, badLines } = parseAssignments(text);
   const storesSecret = (name: string) => secret || isCredentialSecretName(name);
-  const emptySecrets = entries.filter((entry) => storesSecret(entry.name) && entry.value === '');
-  const canSubmit = entries.length > 0 && badLines.length === 0 && emptySecrets.length === 0;
+  const { reservedNames, emptySecretNames } = validateBulkAssignments(entries, storesSecret);
+  const canSubmit =
+    entries.length > 0 &&
+    badLines.length === 0 &&
+    reservedNames.length === 0 &&
+    emptySecretNames.length === 0;
 
   const resetAndClose = () => {
     setText('');
     setSecret(false);
+    setScope(defaultProjectId ?? '');
     setTouched(false);
     onClose();
   };
@@ -75,7 +131,7 @@ export function BulkSecretDialog({
     try {
       for (const entry of entries) {
         try {
-          await onCreate({ ...entry, kind: storesSecret(entry.name) ? 'secret' : 'env' });
+          await onCreate(buildBulkCreateBody(entry, storesSecret, scope));
         } catch (error) {
           failed.push(entry.name);
           lastError = error;
@@ -127,6 +183,36 @@ export function BulkSecretDialog({
       }
     >
       <FormStack className="max-w-none">
+        {projects.length > 0 && (
+          <FormField label={t('范围')} htmlFor="dlg-secret-bulk-scope">
+            <Select
+              items={[
+                { value: '', label: t('全团队') },
+                ...projects.map((project) => ({ value: project.id, label: project.name })),
+              ]}
+              value={scope}
+              onValueChange={(next) => setScope(next ?? '')}
+            >
+              <SelectTrigger
+                id="dlg-secret-bulk-scope"
+                data-testid="bulk-secret-scope"
+                className={FORM_CONTROL_CLS}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="">{t('全团队')}</SelectItem>
+                  {projects.map((project) => (
+                    <SelectItem key={project.id} value={project.id}>
+                      {project.name}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </FormField>
+        )}
         <FormField label={t('内容')} htmlFor="dlg-secret-bulk">
           <Textarea
             id="dlg-secret-bulk"
@@ -166,13 +252,23 @@ export function BulkSecretDialog({
             {t('第 {lines} 行要写成 NAME=VALUE', { lines: badLines.join('、') })}
           </p>
         )}
-        {badLines.length === 0 && emptySecrets.length > 0 && touched && (
+        {badLines.length === 0 && reservedNames.length > 0 && (
           <p role="alert" className="m-0 text-ui text-destructive">
-            {t('机密的值不能为空：{names}', {
-              names: emptySecrets.map((entry) => entry.name).join('、'),
+            {t('系统保留环境变量不能添加：{names}', {
+              names: reservedNames.join('、'),
             })}
           </p>
         )}
+        {badLines.length === 0 &&
+          reservedNames.length === 0 &&
+          emptySecretNames.length > 0 &&
+          touched && (
+            <p role="alert" className="m-0 text-ui text-destructive">
+              {t('机密的值不能为空：{names}', {
+                names: emptySecretNames.join('、'),
+              })}
+            </p>
+          )}
       </FormStack>
     </DialogShell>
   );

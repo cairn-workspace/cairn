@@ -1,4 +1,9 @@
-import { isCredentialSecretName, SECRET_NAME_PATTERN, type SecretListEntry } from '@cairn/shared';
+import {
+  isCredentialSecretName,
+  isReservedSecretEnvName,
+  SECRET_NAME_PATTERN,
+  type SecretListEntry,
+} from '@cairn/shared';
 import { useRef, useState } from 'react';
 import { FORM_CONTROL_CLS, FormActions, FormField, FormStack } from '../components/form-layout.js';
 import { Checkbox } from '../components/ui/checkbox.js';
@@ -15,6 +20,16 @@ import {
 import { Textarea } from '../components/ui/textarea.js';
 import { useI18n } from '../i18n/provider.js';
 import { FORM_TEXTAREA_CLS } from './parts.js';
+
+export function validateSecretName(
+  name: string,
+  options?: { check?: boolean },
+): 'invalid' | 'reserved' | null {
+  if (options?.check === false || name === '') return null;
+  if (!SECRET_NAME_PATTERN.test(name)) return 'invalid';
+  if (isReservedSecretEnvName(name)) return 'reserved';
+  return null;
+}
 
 export interface SecretDraft {
   name: string;
@@ -57,16 +72,20 @@ export function SecretDialog({
   const trimmed = name.trim();
   const secret = secretChoice ?? isCredentialSecretName(trimmed);
   const nameChecked = editing === null || trimmed !== editing.name;
-  const nameInvalid = nameChecked && trimmed !== '' && !SECRET_NAME_PATTERN.test(trimmed);
+  const nameError = validateSecretName(trimmed, { check: nameChecked });
+  const nameHasError = nameError !== null;
   const valueMissing = secret && value === '' && !wasSecret;
   const showValueError = valueMissing && valueTouched;
-  const canSave = trimmed !== '' && !nameInvalid && !valueMissing;
+  const canSave = trimmed !== '' && !nameHasError && !valueMissing;
   const converting = editing !== null && !wasSecret && secret;
-  const problem = nameInvalid
-    ? t('名称要符合环境变量格式（例如 MY_VAR）')
-    : showValueError
-      ? t('机密的值不能为空')
-      : null;
+  const problem =
+    nameError === 'invalid'
+      ? t('名称要符合环境变量格式（例如 MY_VAR）')
+      : nameError === 'reserved'
+        ? t('系统保留环境变量不能添加')
+        : showValueError
+          ? t('机密的值不能为空')
+          : null;
   const submit = () => {
     if (!canSave || pending) return;
     if (onSave === undefined) {
@@ -116,8 +135,8 @@ export function SecretDialog({
             id="dlg-secret-name"
             className={`${FORM_CONTROL_CLS} font-mono placeholder:text-content-secondary`}
             value={name}
-            aria-invalid={nameInvalid}
-            aria-describedby={nameInvalid ? 'dlg-secret-problem' : undefined}
+            aria-invalid={nameHasError}
+            aria-describedby={nameHasError ? 'dlg-secret-problem' : undefined}
             onChange={(event) => setName(event.target.value)}
             placeholder="MY_VAR"
             autoComplete="off"
