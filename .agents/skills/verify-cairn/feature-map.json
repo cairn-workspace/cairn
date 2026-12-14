@@ -7,7 +7,7 @@
     "covered": 47,
     "uncovered": 0,
     "webRoutes": 13,
-    "apiRoutes": 326,
+    "apiRoutes": 327,
     "coordinatorTools": 11,
     "hostTools": 13,
     "runtimes": 19
@@ -200,6 +200,7 @@
           "POST /api/teams/:id/push/test",
           "POST /api/teams/:id/secret-requests",
           "POST /api/teams/:teamId/computers/:computerId/browser-action",
+          "POST /api/teams/:teamId/computers/:computerId/clipboard",
           "POST /api/teams/:teamId/computers/:computerId/control",
           "POST /api/teams/:teamId/computers/:computerId/screen",
           "POST /v1/approvals/:requestId/respond",

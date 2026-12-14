@@ -1252,6 +1252,10 @@ describe('foreground OAR machine presence heartbeat', () => {
         vendor: 'claude',
         accountId: 'acc-1',
       },
+      'computer.clipboard': {
+        type: 'computer.clipboard',
+        text: 'hello',
+      },
     };
 
     for (const literal of literals) {

@@ -10,7 +10,7 @@ import {
   sendRemoteKeyCombo,
   XK_SUPER_L,
   XK_SUPER_R,
-} from './desktop-keymap.js';
+} from '../src/board/desktop-keymap.js';
 
 describe('desktop-keymap (s198)', () => {
   it('detects macOS viewer platforms from navigator metadata', () => {
@@ -137,11 +137,11 @@ describe('desktop-keymap (s198)', () => {
 
   it('detects CJK/non-Latin1 text and decodes UTF-8 bytes from Latin-1 ServerCutText', () => {
     expect(hasNonLatin1Chars('hello')).toBe(false);
-    expect(hasNonLatin1Chars('你好世界')).toBe(true);
+    expect(hasNonLatin1Chars('\u4f60\u597d\u4e16\u754c')).toBe(true);
 
-    const utf8Bytes = new TextEncoder().encode('中文测试');
+    const utf8Bytes = new TextEncoder().encode('\u4e2d\u6587\u6d4b\u8bd5');
     const latin1 = Array.from(utf8Bytes, (b) => String.fromCharCode(b)).join('');
-    expect(normalizeRemoteClipboardText(latin1)).toBe('中文测试');
+    expect(normalizeRemoteClipboardText(latin1)).toBe('\u4e2d\u6587\u6d4b\u8bd5');
     expect(normalizeRemoteClipboardText('plain ascii')).toBe('plain ascii');
   });
 
