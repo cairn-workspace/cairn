@@ -583,7 +583,7 @@ async function runTarget({
 
     const row = page.getByTestId('runner-row').filter({ hasText: machineName }).first();
     if (await row.isVisible().catch(() => false)) {
-      await row.click();
+      await row.click({ force: true });
     }
 
     const screen = page.getByTestId('computer-screen');

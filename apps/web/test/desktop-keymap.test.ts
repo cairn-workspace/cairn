@@ -141,6 +141,10 @@ describe('desktop-keymap (s198)', () => {
     const sendKey = vi.fn();
     sendRemoteKeyCombo({ sendKey }, { modifier: 'cmd', keysym: 0x0076, code: 'KeyV' });
     expect(sendKey.mock.calls).toEqual([
+      [0xffe7, 'MetaLeft', false],
+      [0xffe8, 'MetaRight', false],
+      [0xffeb, 'SuperLeft', false],
+      [0xffec, 'SuperRight', false],
       [0xffeb, 'SuperLeft', true],
       [0x0076, 'KeyV', true],
       [0x0076, 'KeyV', false],
