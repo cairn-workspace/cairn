@@ -374,6 +374,23 @@ describe('cold-slim, stream-retry, and tool-args-repair helpers', () => {
 
   test('repairToolCallArguments and argumentsErrorText normalize malformed JSON', () => {
     expect(argumentsErrorText('bad\n\nReceived arguments:\n{"a": True,}')).toBe('{"a": True,}');
+    expect(argumentsErrorText('no marker')).toBeUndefined();
     expect(repairToolCallArguments("{'a': 'x', 'b': None,}")).toEqual({ a: 'x', b: null });
+    expect(
+      repairToolCallArguments(
+        '{"projectId": "p1", "research": 先读 t3-code 的输入框（1. / 2.）再定方案, "ok": True, "missing": undefined}',
+      ),
+    ).toEqual({
+      projectId: 'p1',
+      research: '先读 t3-code 的输入框（1. / 2.）再定方案',
+      ok: true,
+      missing: null,
+    });
+    expect(repairToolCallArguments('{"a": "line1\nline2"}')).toEqual({ a: 'line1\nline2' });
+    expect(repairToolCallArguments('{')).toEqual({});
+    expect(repairToolCallArguments('[1, 2]')).toBeUndefined();
+    expect(repairToolCallArguments('"x"')).toBeUndefined();
+    expect(repairToolCallArguments('totally not json')).toBeUndefined();
+    expect(repairToolCallArguments(`{"a":"${'x'.repeat(256 * 1024)}"}`)).toBeUndefined();
   });
 });

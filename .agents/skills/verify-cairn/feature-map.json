@@ -3460,6 +3460,7 @@
           "packages/shared/test/chief-tools-logic.test.ts",
           "packages/shared/test/chief-tools.test.ts",
           "packages/shared/test/memory-write-criterion.test.ts",
+          "packages/shared/test/pi-unify.test.ts",
           "packages/shared/test/prompts.test.ts",
           "packages/shared/test/records.test.ts",
           "packages/shared/test/search-syntax.test.ts",

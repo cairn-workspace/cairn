@@ -51,6 +51,7 @@
     "@opentelemetry/resources": "3.1.0",
     "@opentelemetry/sdk-trace": "3.1.0",
     "@opentelemetry/semantic-conventions": "1.45.0",
+    "jsonrepair": "^3.15.0",
     "semver": "7.7.4",
     "shell-env": "^4.0.3",
     "simple-git": "^4.2.2",
