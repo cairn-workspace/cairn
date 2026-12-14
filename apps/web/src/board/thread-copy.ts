@@ -64,6 +64,44 @@ export interface ThreadCopy {
   primary?: string;
 }
 
+const FAILURE_CLASS_REASON: Record<string, string> = {
+  auth_error: '认证或登录已失效，请检查凭据后重试',
+  rate_limit: '触发限流，请稍后重试',
+  quota: '模型额度已用完，请更换模型或等待恢复后重试',
+  spend_limit: '已达费用上限，请调整预算后重试',
+  model_unavailable: '所选模型不可用，请更换模型后重试',
+  config_error: '配置或参数有误，请检查后重试',
+  tool_error: '工具调用失败，请查看详情后重试',
+  setup_hook: '环境初始化失败，请修复脚本后重试',
+  runtime_outdated: '运行环境版本过旧，请更新后重试',
+  disk_full: '执行机磁盘空间不足，请清理后重试',
+  gate_rejection: '未通过验收检查，请处理后重试',
+  branch_divergence: '远端分支存在冲突，请解决后重试',
+  permanent: '遇到不可自动恢复的错误，请查看详情后重试',
+  transient: '网络或服务暂时异常，请重试',
+  unknown: '运行异常，请查看详情后重试',
+};
+
+function failedThreadReason(todo: TodoRecord): string {
+  if (todo.missingCommand != null && todo.missingCommand !== '') {
+    return '缺少所需命令，请安装后重试';
+  }
+  if (todo.failureClass != null && todo.failureClass !== 'unknown') {
+    const mapped = FAILURE_CLASS_REASON[todo.failureClass];
+    if (mapped !== undefined) return mapped;
+  }
+  if (todo.retry?.state === 'parked' && todo.retry.failureClass !== 'unknown') {
+    const mapped = FAILURE_CLASS_REASON[todo.retry.failureClass];
+    if (mapped !== undefined) return mapped;
+  }
+  const raw = todo.failureMessage ?? todo.failureReason ?? null;
+  if (raw !== null && raw.trim() !== '') {
+    const firstLine = raw.trim().split('\n')[0] ?? '';
+    return firstLine.length > 72 ? `${firstLine.slice(0, 71)}…` : firstLine;
+  }
+  return FAILURE_CLASS_REASON.unknown ?? '运行异常，请查看详情后重试';
+}
+
 export function threadCopy(todo: TodoRecord): ThreadCopy {
   if (todo.waitingOn?.on === 'machine') {
     return { state: '等待执行机上线', reason: '等默认执行机上线' };
@@ -82,7 +120,7 @@ export function threadCopy(todo: TodoRecord): ThreadCopy {
     case 'needs_input':
       return { state: STATUS_WORDS.needsYou, reason: '在问你一个问题', primary: '回答' };
     case 'failed':
-      return { state: STATUS_WORDS.failed, reason: '失败了，打开它重试' };
+      return { state: STATUS_WORDS.failed, reason: failedThreadReason(todo), primary: '重试' };
     case 'queued':
       return todo.section === 'up_next'
         ? { state: STATUS_WORDS.waiting, reason: '等前置任务完成' }

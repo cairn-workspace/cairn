@@ -337,6 +337,7 @@ function PanelTaskRow({
       </>
     );
   const showWhat =
+    entry.section === 'failed' ||
     entry.todo.waitingOn != null ||
     (entry.section === 'working' && (entry.todo.retry != null || entry.todo.quotaWait != null));
   const open = () => onOpenThread(entry.todo.id);

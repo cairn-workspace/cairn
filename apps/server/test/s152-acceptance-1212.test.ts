@@ -326,8 +326,8 @@ describe('s152 #3: local-folder project without server-host runner must not fall
   });
 });
 
-describe('s152 #6: failed tasks sit in needs_input until closed, never in working', () => {
-  test('sectionOf places failed tasks in needs_input regardless of coordinator ownership or null ownership', () => {
+describe('s152 #6: failed tasks sit in failed section until closed, never in working', () => {
+  test('sectionOf places failed tasks in failed regardless of coordinator ownership or null ownership', () => {
     const now = 1_800_000_000_000;
     expect(
       ownership.sectionOf(
@@ -335,11 +335,11 @@ describe('s152 #6: failed tasks sit in needs_input until closed, never in workin
         { owner: 'coordinator', reason: 'failed', workKey: 'failed:s1:1' },
         now,
       ),
-    ).toBe('needs_input');
+    ).toBe('failed');
 
     expect(
       ownership.sectionOf({ phase: 'failed', phaseAt: now, archivedAt: null }, null, now),
-    ).toBe('needs_input');
+    ).toBe('failed');
 
     expect(
       ownership.sectionOf(
@@ -347,7 +347,7 @@ describe('s152 #6: failed tasks sit in needs_input until closed, never in workin
         { owner: 'owner', reason: 'handoff', from: 'failed', workKey: 'failed:s1:1:unclaimed' },
         now,
       ),
-    ).toBe('needs_input');
+    ).toBe('failed');
 
     // Once closed or archived, it leaves needs_input.
     expect(

@@ -74,7 +74,13 @@ export const todoDeliverablesSchema = z.object({
 });
 export type TodoDeliverables = z.infer<typeof todoDeliverablesSchema>;
 
-export const todoSectionSchema = z.enum(['needs_input', 'up_next', 'working', 'resolved']);
+export const todoSectionSchema = z.enum([
+  'needs_input',
+  'failed',
+  'up_next',
+  'working',
+  'resolved',
+]);
 export type TodoSection = z.infer<typeof todoSectionSchema>;
 
 export const retryFailureClassSchema = z.enum(RETRY_FAILURE_CLASSES);
@@ -139,6 +145,8 @@ export const todoRecordSchema = z.object({
   quotaWait: quotaWaitSchema.nullable().optional(),
   retry: todoRetryStateSchema.nullable().optional(),
   missingCommand: z.string().nullable().optional(),
+  failureClass: z.string().nullable().optional(),
+  failureMessage: z.string().nullable().optional(),
   failureReason: z.string().nullable().optional(),
   failureError: oarStructuredErrorSchema.nullable().optional(),
   lastProgressAt: epochMs.optional(),

@@ -10294,6 +10294,12 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
               ],
               "type": "object",
             },
+            "failureClass": {
+              "type": [
+                "string",
+                "null",
+              ],
+            },
             "failureError": {
               "anyOf": [
                 {
@@ -10323,6 +10329,12 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                 {
                   "type": "null",
                 },
+              ],
+            },
+            "failureMessage": {
+              "type": [
+                "string",
+                "null",
               ],
             },
             "failureReason": {
@@ -11019,6 +11031,7 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                 {
                   "enum": [
                     "needs_input",
+                    "failed",
                     "up_next",
                     "working",
                     "resolved",
@@ -19603,6 +19616,12 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
       ],
       "type": "object",
     },
+    "failureClass": {
+      "type": [
+        "string",
+        "null",
+      ],
+    },
     "failureError": {
       "anyOf": [
         {
@@ -19632,6 +19651,12 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         {
           "type": "null",
         },
+      ],
+    },
+    "failureMessage": {
+      "type": [
+        "string",
+        "null",
       ],
     },
     "failureReason": {
@@ -20328,6 +20353,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         {
           "enum": [
             "needs_input",
+            "failed",
             "up_next",
             "working",
             "resolved",

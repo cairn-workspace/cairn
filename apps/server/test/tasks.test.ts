@@ -31,7 +31,7 @@ describe('sectionOf first-match table', () => {
     { phase: 'planning', owner: null, section: 'working' },
     { phase: 'building', owner: null, section: 'working' },
     { phase: 'needs_input', owner: 'coordinator', reason: 'question', section: 'working' },
-    { phase: 'failed', owner: 'coordinator', reason: 'failed', section: 'needs_input' },
+    { phase: 'failed', owner: 'coordinator', reason: 'failed', section: 'failed' },
     { phase: 'done', owner: null, section: 'working' },
     { phase: 'confirm', owner: 'owner', reason: 'confirm', section: 'needs_input' },
     { phase: 'building', owner: 'owner', reason: 'question', section: 'needs_input' },
@@ -48,7 +48,7 @@ describe('sectionOf first-match table', () => {
       owner: 'owner',
       reason: 'handoff',
       from: 'failed',
-      section: 'needs_input',
+      section: 'failed',
     },
     {
       phase: 'building',

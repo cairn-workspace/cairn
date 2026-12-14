@@ -161,12 +161,84 @@ describe('a needs-you row says what is waiting and where to act', () => {
   });
 
   test('a failed task handed to the owner says it failed and where to handle it', () => {
-    expect(taskRowCopy(entry(1, 'failed', 'needs_input'))).toMatchObject({
-      word: '待处理',
-      what: { key: '失败了，打开它重试' },
-      where: '到任务里处理',
-      waiting: true,
+    expect(taskRowCopy(entry(1, 'failed', 'failed'))).toMatchObject({
+      word: '失败',
+      what: { key: '运行异常，请查看详情后重试' },
+      where: '点击重试',
+      waiting: false,
     });
+  });
+
+  test('a failed task with failureClass surfaces the specific cause and does not inflate needsYouBadge', () => {
+    const queryEntries = [
+      {
+        kind: 'todo' as const,
+        ...todo(1, 'needs_input'),
+        createdBy: 'owner' as const,
+        ownerId: 'owner-1',
+        sourceBuildId: null,
+        sourceKind: null,
+        sourceRef: null,
+        output: 'code' as const,
+        owner: null,
+        section: 'needs_input' as const,
+      },
+      {
+        kind: 'todo' as const,
+        ...todo(2, 'failed'),
+        createdBy: 'owner' as const,
+        ownerId: 'owner-1',
+        sourceBuildId: null,
+        sourceKind: null,
+        sourceRef: null,
+        output: 'code' as const,
+        owner: null,
+        section: 'failed' as const,
+        failureClass: 'auth_error',
+      },
+    ];
+    const view = tasksFromQuery({ entries: queryEntries });
+    expect(needsYouBadge(view.entries, view.questions)).toBe(1);
+    const groups = bySection(view.entries);
+    expect(groups.failed).toHaveLength(1);
+    expect(taskRowCopy(groups.failed[0]!).what).toEqual({
+      key: '认证或登录已失效，请检查凭据后重试',
+    });
+  });
+
+  test('superseded failed attempts are hidden once a newer retry run exists', () => {
+    const view = tasksFromQuery({
+      entries: [
+        {
+          kind: 'todo',
+          ...todo(1, 'failed'),
+          createdBy: 'owner',
+          ownerId: 'owner-1',
+          sourceBuildId: null,
+          sourceKind: null,
+          sourceRef: null,
+          output: 'code' as const,
+          owner: null,
+          id: 'todo-old-fail',
+          section: 'failed',
+        },
+        {
+          kind: 'todo',
+          ...todo(2, 'building'),
+          createdBy: 'owner',
+          ownerId: 'owner-1',
+          sourceBuildId: null,
+          sourceKind: null,
+          sourceRef: null,
+          output: 'code' as const,
+          owner: null,
+          id: 'todo-new-retry',
+          sourceTodo: 'todo-old-fail',
+          section: 'working',
+        },
+      ],
+    });
+    expect(view.entries.map((e) => e.todo.id)).toEqual(['todo-new-retry']);
   });
 
   test('a failed task with a missing setup command names the missing command in plain words', () => {
@@ -278,8 +350,8 @@ describe('rows that do not wait on the owner', () => {
 });
 
 describe('sections and the badge come from the server section, not the phase', () => {
-  test('the active tab lists input and working only; resolved and up next have their own tabs', () => {
-    expect(ACTIVE_SECTIONS).toEqual(['needs_input', 'working']);
+  test('the active tab lists input, failed, and working; resolved and up next have their own tabs', () => {
+    expect(ACTIVE_SECTIONS).toEqual(['needs_input', 'failed', 'working']);
   });
 
   test('rows group by their section, newest first, whatever their phase says', () => {

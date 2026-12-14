@@ -74,14 +74,15 @@ import {
 } from '@cairn/shared';
 import { relativeTime } from '../board/rel-time.js';
 import { formatRetryWhen } from '../board/retry-copy.js';
-import type {
-  ChiefContent,
-  ChiefContextUsage,
-  ChiefStreamItem,
-  ChiefSubagentInfo,
-  ChiefToolRow,
-  TodoRecord as DisplayTodo,
-  UsageCostContent,
+import {
+  type ChiefContent,
+  type ChiefContextUsage,
+  type ChiefStreamItem,
+  type ChiefSubagentInfo,
+  type ChiefToolRow,
+  type TodoRecord as DisplayTodo,
+  todoFailureFields,
+  type UsageCostContent,
 } from '../fixtures/records.js';
 import { formatClockTime } from '../lib/date-format.js';
 import { activityLabel } from './activity.js';
@@ -318,8 +319,7 @@ export function toDisplayTodo(w: WireTodo): DisplayTodo {
     chiefCreated: w.sourceBuildId !== null,
     waitingOn: w.waitingOn ?? undefined,
     quotaWait: w.quotaWait ?? null,
-    ...(w.retry !== undefined ? { retry: w.retry } : {}),
-    ...(w.missingCommand != null ? { missingCommand: w.missingCommand } : {}),
+    ...todoFailureFields(w),
     sourceKind: w.sourceKind,
     sourceRef: w.sourceRef,
     usageCost: w.usageCost,
@@ -327,7 +327,6 @@ export function toDisplayTodo(w: WireTodo): DisplayTodo {
     owner: w.owner,
     output: w.output,
     section: w.section ?? null,
-    ...(w.verified !== undefined ? { verified: w.verified } : {}),
     ...(w.deliverables !== undefined
       ? {
           deliverables: w.deliverables,

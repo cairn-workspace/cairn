@@ -27,11 +27,17 @@ export function listTasks(
     sectionedOnly && candidates.some((row) => row.phase === 'todo')
       ? activeOrchestrationTodoIds(deps.db, teamId)
       : new Set<string>();
+  const supersededIds = new Set(
+    candidates
+      .filter((row) => row.sourceTodo !== null && row.phase !== 'closed')
+      .map((row) => row.sourceTodo as string),
+  );
   const rows = candidates.filter(
     (row) =>
       !sectionedOnly ||
-      sectionOf(row, ownershipOf(deps.db, row, now), now, false, orchestrating.has(row.id)) !==
-        null,
+      (!(row.phase === 'failed' && (row.supersededBy !== null || supersededIds.has(row.id))) &&
+        sectionOf(row, ownershipOf(deps.db, row, now), now, false, orchestrating.has(row.id)) !==
+          null),
   );
   const todos = toTodoRecords(deps, rows, now).map((record) => ({
     kind: 'todo' as const,

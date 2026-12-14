@@ -11,14 +11,21 @@ import { threadCopy } from './thread-copy.js';
 
 export type TaskSection = TodoSection;
 
-const TASK_SECTIONS: readonly TaskSection[] = ['needs_input', 'working', 'resolved', 'up_next'];
+const TASK_SECTIONS: readonly TaskSection[] = [
+  'needs_input',
+  'failed',
+  'working',
+  'resolved',
+  'up_next',
+];
 
-export const ACTIVE_SECTIONS = ['needs_input', 'working'] as const;
+export const ACTIVE_SECTIONS = ['needs_input', 'failed', 'working'] as const;
 
 export type ActiveSection = (typeof ACTIVE_SECTIONS)[number];
 
 export const SECTION_LABEL: Record<TaskSection, string> = {
   needs_input: '待你回答',
+  failed: '失败',
   working: '进行中',
   resolved: '已解决',
   up_next: '待开始',
@@ -126,6 +133,13 @@ export function taskRowCopy(
               : { key: threadCopy(todo).reason }));
       return { ...base, word: '待处理', what, where: '到任务里处理' };
     }
+    case 'failed': {
+      const what: Phrase =
+        todo.missingCommand != null && todo.missingCommand !== ''
+          ? { key: '缺少命令 {command}', params: { command: todo.missingCommand } }
+          : (retryPhrase ?? waiting ?? { key: threadCopy(todo).reason });
+      return { ...base, word: '失败', what, where: '点击重试' };
+    }
     case 'working': {
       const dead = deadEndBlockers(todo, lookup);
       const running =
@@ -215,6 +229,8 @@ export function glyphOf(entry: TaskEntry): GlyphKind {
   switch (entry.section) {
     case 'needs_input':
       return 'half';
+    case 'failed':
+      return isWaitingToRetry(entry.todo) ? 'queued' : 'failed';
     case 'resolved':
       return entry.todo.phase === 'closed' ? 'closed' : 'done';
     case 'up_next':
@@ -362,6 +378,7 @@ export function taskRelationLinks(
 export function bySection(entries: readonly TaskEntry[]): Record<TaskSection, TaskEntry[]> {
   const out: Record<TaskSection, TaskEntry[]> = {
     needs_input: [],
+    failed: [],
     working: [],
     resolved: [],
     up_next: [],
@@ -383,6 +400,18 @@ export interface TasksView {
   questions: StandaloneQuestion[];
 }
 
+function dropSupersededFailed(entries: readonly TaskEntry[]): TaskEntry[] {
+  const supersededIds = new Set(
+    entries
+      .filter((entry) => entry.todo.sourceTodo !== null && entry.todo.phase !== 'closed')
+      .map((entry) => entry.todo.sourceTodo as string),
+  );
+  if (supersededIds.size === 0) return [...entries];
+  return entries.filter(
+    (entry) => !(entry.todo.phase === 'failed' && supersededIds.has(entry.todo.id)),
+  );
+}
+
 export function tasksFromQuery(query: TasksQuery | undefined): TasksView {
   const view: TasksView = { entries: [], questions: [] };
   for (const entry of query?.entries ?? []) {
@@ -399,6 +428,7 @@ export function tasksFromQuery(query: TasksQuery | undefined): TasksView {
       view.entries.push({ todo: toDisplayTodo(entry), section: entry.section });
     }
   }
+  view.entries = dropSupersededFailed(view.entries);
   return view;
 }
 
@@ -410,8 +440,8 @@ export function tasksFromFixture(
 ): TasksView {
   const streamAt = chief?.streamAt ?? [];
   return {
-    entries: todos.flatMap((todo) =>
-      todo.section == null ? [] : [{ todo, section: todo.section }],
+    entries: dropSupersededFailed(
+      todos.flatMap((todo) => (todo.section == null ? [] : [{ todo, section: todo.section }])),
     ),
     questions: (chief?.stream ?? []).flatMap((item, index) =>
       item.kind === 'question' && item.status === 'pending'

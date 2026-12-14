@@ -170,7 +170,7 @@ describe('s148: failedOwnership on OAR worker sessions without a legacy build ro
     expect(handedOff.lastNotifiedOwner).toBe('owner');
     expect(getTodo(H.s.svc, todoId)).toMatchObject({
       owner: 'owner',
-      section: 'needs_input',
+      section: 'failed',
     });
 
     const needsYou = listNeedsYou(H.s.svc, H.teamId, futureNow);
