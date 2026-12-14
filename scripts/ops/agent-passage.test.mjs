@@ -1877,3 +1877,28 @@ test('runHealth fails when an active local project points to a missing localPath
   assert.equal(report.checks.find((c) => c.id === 'project-local-path')?.ok, false);
   assert.match(report.errors.join('\n'), /missing localPath/);
 });
+
+test('evaluateDeployAlignment resolves official runner release SHA from runnerLatest manifest', () => {
+  const alignment = evaluateDeployAlignment({
+    target: 'prod',
+    deploySha: '42fd13241ef83a5d5ddb2ce23639181284925ef4',
+    deployRecordSha: '42fd13241ef83a5d5ddb2ce23639181284925ef4',
+    versionCommit: '42fd132',
+    runnerLatest: {
+      version: '0.1.1311',
+      sha: '42fd13241ef83a5d5ddb2ce23639181284925ef4',
+    },
+    machines: [
+      {
+        id: 'm1',
+        name: 'tw-dev',
+        online: true,
+        capabilities: { runnerReleaseVersion: '0.1.1311' },
+      },
+    ],
+    isAncestor: () => false,
+    changedPaths: () => [],
+  });
+  assert.equal(alignment.ok, true, alignment.errors.join('; '));
+  assert.equal(alignment.checks.find((c) => c.id === 'runner-sha-match')?.ok, true);
+});

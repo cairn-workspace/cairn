@@ -426,6 +426,7 @@ export function evaluateDeployAlignment({
   machinesStatus = 200,
   machinesOk = true,
   localHeadSha = null,
+  runnerLatest = null,
   isAncestor = (anc, desc) => isGitAncestor(anc, desc),
   changedPaths = (from, to) => gitChangedPaths(from, to),
 }) {
@@ -474,7 +475,15 @@ export function evaluateDeployAlignment({
           machine.capabilities.runnerReleaseVersion.length > 0
             ? machine.capabilities.runnerReleaseVersion
             : 'missing release';
-        const stampSha = /\.g([0-9a-f]{7,40})$/.exec(release)?.[1] ?? null;
+        const stampedSha = /\.g([0-9a-f]{7,40})$/.exec(release)?.[1] ?? null;
+        const manifestSha =
+          !stampedSha &&
+          runnerLatest?.version === release &&
+          typeof runnerLatest?.sha === 'string' &&
+          /^[0-9a-f]{7,40}$/i.test(runnerLatest.sha)
+            ? runnerLatest.sha
+            : null;
+        const stampSha = stampedSha ?? manifestSha;
         const online = machine?.online === true;
         let ok = true;
         let failureNote = null;
@@ -1318,7 +1327,7 @@ function tailLocalFile(filePath, lines) {
   }
 }
 
-async function readRunnerLatestVersion(env, fetchImpl) {
+async function readRunnerLatestManifest(env, fetchImpl) {
   const feedBase = (
     env.CAIRN_UPDATE_FEED_URL || 'https://github.com/xiechimon/cairn/releases'
   ).replace(/\/+$/, '');
@@ -1333,10 +1342,19 @@ async function readRunnerLatestVersion(env, fetchImpl) {
     }
     if (!res.ok) return null;
     const data = await res.json();
-    return typeof data?.version === 'string' && data.version.length > 0 ? data.version : null;
+    const version =
+      typeof data?.version === 'string' && data.version.length > 0 ? data.version : null;
+    if (!version) return null;
+    const sha = typeof data?.sha === 'string' && data.sha.length > 0 ? data.sha : null;
+    return { version, sha };
   } catch {
     return null;
   }
+}
+
+async function readRunnerLatestVersion(env, fetchImpl) {
+  const manifest = await readRunnerLatestManifest(env, fetchImpl);
+  return manifest?.version ?? null;
 }
 
 function readRunnerProtocolFloor(repoRoot) {
@@ -1354,7 +1372,12 @@ function readRunnerProtocolFloor(repoRoot) {
 
 async function readOptionalRunnerLatest(client) {
   try {
-    return (await client.readRunnerLatest?.()) ?? null;
+    if (typeof client.readRunnerLatestMeta === 'function') {
+      const meta = await client.readRunnerLatestMeta();
+      if (meta && typeof meta.version === 'string' && meta.version.length > 0) return meta;
+    }
+    const version = (await client.readRunnerLatest?.()) ?? null;
+    return typeof version === 'string' && version.length > 0 ? { version, sha: null } : null;
   } catch {
     return null;
   }
@@ -1405,6 +1428,9 @@ export async function createTargetClient(
       },
       async readRunnerLatest() {
         return readRunnerLatestVersion(env, fetchImpl);
+      },
+      async readRunnerLatestMeta() {
+        return readRunnerLatestManifest(env, fetchImpl);
       },
       tailLogs(lines = 40) {
         const raw = runProdCommand('python3', ['-c', buildRemoteTailScript(lines)], undefined, {
@@ -1592,13 +1618,14 @@ function resolveMachine(machines, selector) {
 }
 
 export async function runHealth(client, opts) {
-  const [userMe, deployRes, versionRes, teamsRes, runnerLatestRelease] = await Promise.all([
+  const [userMe, deployRes, versionRes, teamsRes, runnerLatestMeta] = await Promise.all([
     client.requestJson('GET', '/api/user/me'),
     client.requestJson('GET', '/api/server/deploy'),
     client.requestJson('GET', '/api/server/version'),
     client.requestJson('GET', '/api/teams'),
     client.target === 'prod' ? readOptionalRunnerLatest(client) : null,
   ]);
+  const runnerLatestRelease = runnerLatestMeta?.version ?? null;
   const teamId = Array.isArray(teamsRes.data) ? teamsRes.data[0]?.id : null;
   const [machinesRes, diagRes, projectsRes] = teamId
     ? await Promise.all([
@@ -1626,6 +1653,7 @@ export async function runHealth(client, opts) {
     machinesStatus: machinesRes.status,
     machinesOk,
     localHeadSha: artifacts.localHeadSha ?? null,
+    runnerLatest: runnerLatestMeta,
     isAncestor: (anc, desc) => client.isAncestor(anc, desc),
     changedPaths: (from, to) =>
       client.changedPaths ? client.changedPaths(from, to) : gitChangedPaths(from, to),
