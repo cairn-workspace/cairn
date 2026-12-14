@@ -752,6 +752,7 @@
           "apps/web/test/attachment-order.test.ts",
           "apps/web/test/chat-markdown.test.ts",
           "apps/web/test/composer-binding.test.ts",
+          "apps/web/test/composer-blocked-send.test.ts",
           "apps/web/test/composer-drop-wrap.test.ts",
           "apps/web/test/composer-history.test.ts",
           "apps/web/test/composer-notice-card.test.ts",
