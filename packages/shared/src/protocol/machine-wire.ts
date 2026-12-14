@@ -1310,14 +1310,14 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
-    path: '/api/machine/workspace-file-raw/{requestId}',
-    reason:
-      '[design] Correlated runner response for a raw binary read in the producing step workspace',
+    path: '/api/machine/computer-clipboard/{requestId}',
+    reason: '[design] Correlated runner response for a remote computer clipboard read',
   },
   {
     method: 'POST',
-    path: '/api/machine/computer-clipboard/{requestId}',
-    reason: '[design] Correlated runner response for a remote computer clipboard read',
+    path: '/api/machine/workspace-file-raw/{requestId}',
+    reason:
+      '[design] Correlated runner response for a raw binary read in the producing step workspace',
   },
   {
     method: 'POST',
