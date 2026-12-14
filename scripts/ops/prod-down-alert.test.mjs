@@ -23,7 +23,6 @@ describe('s188 prod-down-alert external watchdog', () => {
 
     try {
       const t0 = 1_700_000_000_000;
-      // Minute 0: first failure -> pending, no alert yet.
       const r1 = await runCheck({
         statePath,
         nowMs: t0,
@@ -33,7 +32,6 @@ describe('s188 prod-down-alert external watchdog', () => {
       assert.equal(r1.status, 'down-pending');
       assert.equal(alerts.length, 0);
 
-      // Minute 1: still <2m -> pending, no alert yet.
       const r2 = await runCheck({
         statePath,
         nowMs: t0 + 60_000,
@@ -43,7 +41,6 @@ describe('s188 prod-down-alert external watchdog', () => {
       assert.equal(r2.status, 'down-pending');
       assert.equal(alerts.length, 0);
 
-      // Minute 2: >=2m -> alerts once.
       const r3 = await runCheck({
         statePath,
         nowMs: t0 + 120_000,
@@ -54,7 +51,6 @@ describe('s188 prod-down-alert external watchdog', () => {
       assert.equal(alerts.length, 1);
       assert.match(alerts[0].title, /\[prod-down\]/);
 
-      // Minute 3: still down -> does not spam duplicate alerts.
       const r4 = await runCheck({
         statePath,
         nowMs: t0 + 180_000,
@@ -64,7 +60,6 @@ describe('s188 prod-down-alert external watchdog', () => {
       assert.equal(r4.status, 'down-pending');
       assert.equal(alerts.length, 1);
 
-      // Minute 4: recovers -> resets state.
       const r5 = await runCheck({
         statePath,
         nowMs: t0 + 240_000,

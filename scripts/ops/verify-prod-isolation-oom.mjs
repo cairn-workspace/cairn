@@ -2,13 +2,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 
-/**
- * s188 OOM fault test:
- * Launches a memory-allocating child inside `cairn-lanes.slice` with a bounded MemoryMax
- * (default 128M) so it deterministically hits the cgroup OOM killer while polling prod
- * `/health` every 200ms. Proves the runaway test is OOM-killed inside `cairn-lanes.slice`
- * while prod services in `cairn-prod.slice` stay HTTP 200 with unchanged PIDs throughout.
- */
 export async function runOomFaultTest({
   healthUrl = process.env.CAIRN_PROD_HEALTH_URL || 'http://127.0.0.1:8787/health',
   scopeMemoryMax = '128M',
@@ -91,7 +84,6 @@ export async function runOomFaultTest({
     });
   });
 
-  // Poll 3 more times after OOM to confirm prod stayed healthy.
   await new Promise((r) => setTimeout(r, 700));
   polling = false;
   await pollLoop;

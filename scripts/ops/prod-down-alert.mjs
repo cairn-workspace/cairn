@@ -65,7 +65,6 @@ export function sendOwnerAlert({
   platform = process.platform,
 }) {
   const channels = [];
-  // 1. Existing GitHub auto:failure channel (sends email/mobile push to owner).
   try {
     const out = String(
       execImpl(
@@ -94,7 +93,6 @@ export function sendOwnerAlert({
     });
   }
 
-  // 2. macOS local notification when running on Mac mini.
   if (platform === 'darwin') {
     try {
       const safeTitle = title.replace(/["\\]/g, ' ').slice(0, 120);
@@ -113,7 +111,6 @@ export function sendOwnerAlert({
     }
   }
 
-  // 3. Optional webhook if configured.
   if (webhookUrl) {
     try {
       execImpl(
