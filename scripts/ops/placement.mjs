@@ -1,0 +1,823 @@
+#!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+export const DEFAULT_TW_DEV_PROD_RESERVE_MB = 4096;
+export const DEFAULT_ALARM_SUSTAIN_MS = 5 * 60_000;
+export const MIN_HEALTHY_FREE_PCT = 15;
+export const MAX_HEALTHY_LOAD_PER_CORE = 1.5;
+
+export const JOB_PROFILES = Object.freeze({
+  e2e: Object.freeze({ jobMemMb: 4096, coresPerJob: 2 }),
+  vite: Object.freeze({ jobMemMb: 2048, coresPerJob: 2 }),
+  chrome: Object.freeze({ jobMemMb: 3072, coresPerJob: 2 }),
+  eval: Object.freeze({ jobMemMb: 3072, coresPerJob: 2 }),
+  build: Object.freeze({ jobMemMb: 4096, coresPerJob: 2 }),
+  vitest: Object.freeze({ jobMemMb: 2560, coresPerJob: 2 }),
+  typecheck: Object.freeze({ jobMemMb: 3072, coresPerJob: 2 }),
+  biome: Object.freeze({ jobMemMb: 1024, coresPerJob: 1 }),
+  generic: Object.freeze({ jobMemMb: 2048, coresPerJob: 2 }),
+});
+
+export function getJobProfile(jobKind = 'generic') {
+  return JOB_PROFILES[jobKind] ?? JOB_PROFILES.generic;
+}
+
+export function computeMachineBudget({
+  cores,
+  totalMemMb,
+  prodReserveMb = 0,
+  jobMemMb = 2048,
+  coresPerJob = 2,
+}) {
+  const safeCores = Number.isFinite(cores) && cores > 0 ? cores : 0;
+  const safeTotalMemMb = Number.isFinite(totalMemMb) && totalMemMb > 0 ? totalMemMb : 0;
+  const safeProdReserveMb = Number.isFinite(prodReserveMb) && prodReserveMb > 0 ? prodReserveMb : 0;
+  const safeJobMemMb = Number.isFinite(jobMemMb) && jobMemMb > 0 ? jobMemMb : 2048;
+  const safeCoresPerJob = Number.isFinite(coresPerJob) && coresPerJob > 0 ? coresPerJob : 2;
+
+  const usableMemMb = Math.max(0, safeTotalMemMb - safeProdReserveMb);
+  const memSlots = Math.floor(usableMemMb / safeJobMemMb);
+  const coreSlots = safeCores > 0 ? Math.max(1, Math.floor(safeCores / safeCoresPerJob)) : 0;
+  const maxSlots = Math.max(0, Math.min(coreSlots, memSlots));
+  const minFreeMb = Math.max(Math.ceil(safeTotalMemMb * 0.15), safeProdReserveMb);
+
+  return {
+    maxSlots,
+    coreSlots,
+    memSlots,
+    usableMemMb,
+    minFreeMb,
+    prodReserveMb: safeProdReserveMb,
+  };
+}
+
+export function isMachineHealthy({ freeMemMb, totalMemMb, load1, cores }) {
+  const freePct =
+    Number.isFinite(totalMemMb) && totalMemMb > 0 && Number.isFinite(freeMemMb)
+      ? (freeMemMb / totalMemMb) * 100
+      : 0;
+  const loadPerCore =
+    Number.isFinite(cores) && cores > 0 && Number.isFinite(load1)
+      ? load1 / cores
+      : Number.POSITIVE_INFINITY;
+
+  const reasons = [];
+  if (freePct < MIN_HEALTHY_FREE_PCT) {
+    reasons.push(`low_free_mem:${freePct.toFixed(1)}%`);
+  }
+  if (loadPerCore > MAX_HEALTHY_LOAD_PER_CORE) {
+    reasons.push(`high_load_per_core:${loadPerCore.toFixed(2)}`);
+  }
+
+  return {
+    healthy: reasons.length === 0,
+    freePct,
+    loadPerCore,
+    reasons,
+  };
+}
+
+function normalizeMachineEntries(machines) {
+  if (Array.isArray(machines)) {
+    return machines.map((m) => ({
+      ...m,
+      name: m.name ?? m.id,
+    }));
+  }
+  if (machines && typeof machines === 'object') {
+    return Object.entries(machines).map(([name, m]) => ({
+      ...m,
+      name: m?.name ?? name,
+    }));
+  }
+  return [];
+}
+
+export function pickPlacementTarget({ machines, jobKind = 'generic', canSpillToMini = true }) {
+  const profile = getJobProfile(jobKind);
+  const entries = normalizeMachineEntries(machines);
+  const scores = {};
+  const candidates = [];
+
+  for (const machine of entries) {
+    const name = machine.name;
+    if (!name) {
+      continue;
+    }
+
+    if (name === 'macmini' && !canSpillToMini) {
+      scores[name] = { eligible: false, score: null, reason: 'spill_disabled' };
+      continue;
+    }
+
+    if (machine.available === false) {
+      scores[name] = { eligible: false, score: null, reason: 'unavailable' };
+      continue;
+    }
+
+    if (machine.admit === false) {
+      scores[name] = { eligible: false, score: null, reason: 'alarm_admission_paused' };
+      continue;
+    }
+
+    const defaultReserve = name === 'tw-dev' ? DEFAULT_TW_DEV_PROD_RESERVE_MB : 0;
+    const prodReserveMb = machine.prodReserveMb ?? defaultReserve;
+    const runningSlots = machine.runningSlots ?? 0;
+    const jobMemMb = machine.jobMemMb ?? profile.jobMemMb;
+    const coresPerJob = machine.coresPerJob ?? profile.coresPerJob;
+
+    const budget = computeMachineBudget({
+      cores: machine.cores,
+      totalMemMb: machine.totalMemMb,
+      prodReserveMb,
+      jobMemMb,
+      coresPerJob,
+    });
+
+    const health = isMachineHealthy({
+      freeMemMb: machine.freeMemMb,
+      totalMemMb: machine.totalMemMb,
+      load1: machine.load1,
+      cores: machine.cores,
+    });
+
+    const slotRatio = budget.maxSlots > 0 ? runningSlots / budget.maxSlots : 1;
+    const freeRatio = machine.totalMemMb > 0 ? machine.freeMemMb / machine.totalMemMb : 0;
+    const score = Number((freeRatio - health.loadPerCore * 0.3 - slotRatio * 0.4).toFixed(6));
+
+    const rejectionReasons = [];
+    if (!health.healthy) {
+      rejectionReasons.push(...health.reasons);
+    }
+    if (budget.maxSlots <= 0 || runningSlots >= budget.maxSlots) {
+      rejectionReasons.push(`slots_full:${runningSlots}/${budget.maxSlots}`);
+    }
+    if (machine.freeMemMb < budget.minFreeMb || machine.freeMemMb - jobMemMb < budget.minFreeMb) {
+      rejectionReasons.push(
+        `below_free_budget:${Math.round(machine.freeMemMb)}MB<${budget.minFreeMb + jobMemMb}MB`,
+      );
+    }
+
+    const eligible = rejectionReasons.length === 0;
+    scores[name] = {
+      eligible,
+      score,
+      freePct: Number(health.freePct.toFixed(2)),
+      loadPerCore: Number(health.loadPerCore.toFixed(3)),
+      runningSlots,
+      maxSlots: budget.maxSlots,
+      minFreeMb: budget.minFreeMb,
+      reason: eligible ? 'ok' : rejectionReasons.join(','),
+    };
+
+    if (eligible) {
+      candidates.push({ name, score });
+    }
+  }
+
+  if (candidates.length === 0) {
+    const reasons = Object.entries(scores)
+      .map(([name, info]) => `${name}=${info.reason}`)
+      .join('; ');
+    return {
+      target: 'wait',
+      reason: reasons ? `all_machines_over_budget(${reasons})` : 'no_machines_configured',
+      scores,
+    };
+  }
+
+  candidates.sort((a, b) => {
+    if (b.score !== a.score) {
+      return b.score - a.score;
+    }
+    if (a.name === 'tw-dev') {
+      return -1;
+    }
+    if (b.name === 'tw-dev') {
+      return 1;
+    }
+    return a.name.localeCompare(b.name);
+  });
+
+  const winner = candidates[0];
+  return {
+    target: winner.name,
+    reason: `highest_headroom_score:${winner.score}`,
+    scores,
+  };
+}
+
+export function evaluateAlarmState({
+  prevState = {},
+  machine,
+  sample,
+  nowMs = Date.now(),
+  sustainMs = DEFAULT_ALARM_SUSTAIN_MS,
+}) {
+  const health = isMachineHealthy(sample);
+  const breached = !health.healthy;
+  const previous = prevState?.[machine] ?? {
+    breachSinceMs: null,
+    breachDurationMs: 0,
+    alarm: false,
+    admit: true,
+    reasons: [],
+  };
+
+  let nextMachineState;
+  if (!breached) {
+    nextMachineState = {
+      breachSinceMs: null,
+      breachDurationMs: 0,
+      alarm: false,
+      admit: true,
+      reasons: [],
+      freePct: Number(health.freePct.toFixed(2)),
+      loadPerCore: Number(health.loadPerCore.toFixed(3)),
+      lastSampleMs: nowMs,
+    };
+  } else {
+    const breachSinceMs = previous.breachSinceMs ?? nowMs;
+    const breachDurationMs = Math.max(0, nowMs - breachSinceMs);
+    const alarm = breachDurationMs >= sustainMs;
+    nextMachineState = {
+      breachSinceMs,
+      breachDurationMs,
+      alarm,
+      admit: !alarm,
+      reasons: health.reasons,
+      freePct: Number(health.freePct.toFixed(2)),
+      loadPerCore: Number(health.loadPerCore.toFixed(3)),
+      lastSampleMs: nowMs,
+    };
+  }
+
+  return {
+    machine,
+    breached,
+    admit: nextMachineState.admit,
+    alarm: nextMachineState.alarm,
+    breachSinceMs: nextMachineState.breachSinceMs,
+    breachDurationMs: nextMachineState.breachDurationMs,
+    reasons: nextMachineState.reasons,
+    state: {
+      ...(prevState ?? {}),
+      [machine]: nextMachineState,
+    },
+  };
+}
+
+export function recordPlacementMetric(metricsPath, event) {
+  const entry = {
+    ts: event.ts ?? Date.now(),
+    target: event.target ?? 'wait',
+    jobKind: event.jobKind ?? 'generic',
+    waitMs: Number.isFinite(event.waitMs) ? event.waitMs : 0,
+    twDevLoad: Number.isFinite(event.twDevLoad) ? event.twDevLoad : null,
+    twDevFreeMb: Number.isFinite(event.twDevFreeMb) ? event.twDevFreeMb : null,
+    miniLoad: Number.isFinite(event.miniLoad) ? event.miniLoad : null,
+    miniFreeMb: Number.isFinite(event.miniFreeMb) ? event.miniFreeMb : null,
+    alarmTriggered: Boolean(event.alarmTriggered),
+  };
+
+  fs.mkdirSync(path.dirname(metricsPath), { recursive: true });
+  fs.appendFileSync(metricsPath, `${JSON.stringify(entry)}\n`, 'utf8');
+  return entry;
+}
+
+export function summarizePlacementMetrics(metricsPath, sinceMs = 0) {
+  const dispatchedCounts = {
+    'tw-dev': 0,
+    macmini: 0,
+    wait: 0,
+  };
+  const machines = {
+    'tw-dev': { peakLoad: null, minFreeMb: null, samples: 0 },
+    macmini: { peakLoad: null, minFreeMb: null, samples: 0 },
+  };
+
+  let totalEvents = 0;
+  let alarmCount = 0;
+  let longestQueueWaitMs = 0;
+
+  if (!fs.existsSync(metricsPath)) {
+    return {
+      windowSinceMs: sinceMs,
+      totalEvents,
+      alarmCount,
+      longestQueueWaitMs,
+      dispatchedCounts,
+      machines,
+    };
+  }
+
+  const raw = fs.readFileSync(metricsPath, 'utf8');
+  const lines = raw.split('\n');
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      continue;
+    }
+    let item;
+    try {
+      item = JSON.parse(trimmed);
+    } catch {
+      continue;
+    }
+    if (!Number.isFinite(item.ts) || item.ts < sinceMs) {
+      continue;
+    }
+
+    totalEvents += 1;
+    if (item.alarmTriggered) {
+      alarmCount += 1;
+    }
+    if (Number.isFinite(item.waitMs) && item.waitMs > longestQueueWaitMs) {
+      longestQueueWaitMs = item.waitMs;
+    }
+
+    const target = item.target ?? 'wait';
+    dispatchedCounts[target] = (dispatchedCounts[target] ?? 0) + 1;
+
+    if (Number.isFinite(item.twDevLoad)) {
+      machines['tw-dev'].peakLoad =
+        machines['tw-dev'].peakLoad === null
+          ? item.twDevLoad
+          : Math.max(machines['tw-dev'].peakLoad, item.twDevLoad);
+      machines['tw-dev'].samples += 1;
+    }
+    if (Number.isFinite(item.twDevFreeMb)) {
+      machines['tw-dev'].minFreeMb =
+        machines['tw-dev'].minFreeMb === null
+          ? item.twDevFreeMb
+          : Math.min(machines['tw-dev'].minFreeMb, item.twDevFreeMb);
+    }
+    if (Number.isFinite(item.miniLoad)) {
+      machines.macmini.peakLoad =
+        machines.macmini.peakLoad === null
+          ? item.miniLoad
+          : Math.max(machines.macmini.peakLoad, item.miniLoad);
+      machines.macmini.samples += 1;
+    }
+    if (Number.isFinite(item.miniFreeMb)) {
+      machines.macmini.minFreeMb =
+        machines.macmini.minFreeMb === null
+          ? item.miniFreeMb
+          : Math.min(machines.macmini.minFreeMb, item.miniFreeMb);
+    }
+  }
+
+  return {
+    windowSinceMs: sinceMs,
+    totalEvents,
+    alarmCount,
+    longestQueueWaitMs,
+    dispatchedCounts,
+    machines,
+  };
+}
+
+export function parseProcMeminfo(meminfoText) {
+  const fields = {};
+  for (const line of meminfoText.split('\n')) {
+    const match = /^([A-Za-z0-9_()]+):\s+(\d+)\s+kB/.exec(line.trim());
+    if (match) {
+      fields[match[1]] = Number(match[2]);
+    }
+  }
+
+  const totalKb = fields.MemTotal ?? 0;
+  const availKb =
+    fields.MemAvailable ?? (fields.MemFree ?? 0) + (fields.Buffers ?? 0) + (fields.Cached ?? 0);
+
+  return {
+    totalMemMb: Math.round(totalKb / 1024),
+    freeMemMb: Math.round(availKb / 1024),
+  };
+}
+
+export function parseMacProbeOutput(output) {
+  const lines = output
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (lines.length < 3) {
+    throw new Error('incomplete_macmini_probe_output');
+  }
+
+  const cores = Number(lines[0]);
+  const totalBytes = Number(lines[1]);
+  const loadMatch = /([0-9]+(?:\.[0-9]+)?)/.exec(lines[2]);
+  const load1 = loadMatch ? Number(loadMatch[1]) : Number.NaN;
+
+  let pageSize = 16384;
+  const pageStats = {};
+  for (const line of lines.slice(3)) {
+    const sizeMatch = /page size of (\d+) bytes/i.exec(line);
+    if (sizeMatch) {
+      pageSize = Number(sizeMatch[1]);
+      continue;
+    }
+    const statMatch = /^([^:]+):\s+(\d+)\./.exec(line);
+    if (statMatch) {
+      pageStats[statMatch[1].trim().toLowerCase()] = Number(statMatch[2]);
+    }
+  }
+
+  const freePages =
+    (pageStats['pages free'] ?? 0) +
+    (pageStats['pages inactive'] ?? 0) +
+    (pageStats['pages speculative'] ?? 0) +
+    (pageStats['pages purgeable'] ?? 0);
+
+  const totalMemMb = Math.round(totalBytes / (1024 * 1024));
+  const freeMemMb = Math.round((freePages * pageSize) / (1024 * 1024));
+
+  return {
+    name: 'macmini',
+    cores,
+    totalMemMb,
+    freeMemMb,
+    load1,
+    prodReserveMb: 0,
+    available: Number.isFinite(cores) && cores > 0 && totalMemMb > 0 && Number.isFinite(load1),
+  };
+}
+
+export function countActiveLockSlots(lockDir, fsImpl = fs) {
+  if (!lockDir || !fsImpl.existsSync(lockDir)) {
+    return 0;
+  }
+  const entries = fsImpl.readdirSync(lockDir);
+  return entries.filter((name) => name.endsWith('.lock')).length;
+}
+
+export function probeLocalTwDev({
+  fsImpl = fs,
+  osImpl = os,
+  lockDir = process.env.PLACEMENT_TW_DEV_LOCK_DIR ?? '/tmp/cairn-placement-locks',
+  prodReserveMb = DEFAULT_TW_DEV_PROD_RESERVE_MB,
+} = {}) {
+  const cores = osImpl.cpus().length;
+  const load1 = osImpl.loadavg()[0];
+  let totalMemMb = Math.round(osImpl.totalmem() / (1024 * 1024));
+  let freeMemMb = Math.round(osImpl.freemem() / (1024 * 1024));
+
+  if (fsImpl.existsSync('/proc/meminfo')) {
+    const parsed = parseProcMeminfo(fsImpl.readFileSync('/proc/meminfo', 'utf8'));
+    if (parsed.totalMemMb > 0) {
+      totalMemMb = parsed.totalMemMb;
+      freeMemMb = parsed.freeMemMb;
+    }
+  }
+
+  return {
+    name: 'tw-dev',
+    cores,
+    totalMemMb,
+    freeMemMb,
+    load1,
+    prodReserveMb,
+    runningSlots: countActiveLockSlots(lockDir, fsImpl),
+    available: true,
+  };
+}
+
+export function probeMacMini({
+  execFileSyncImpl = execFileSync,
+  host = process.env.PLACEMENT_MINI_HOST ?? 'macmini',
+  timeoutMs = 5000,
+  lockDir = process.env.PLACEMENT_MINI_LOCK_DIR ?? '/tmp/cairn-placement-locks',
+} = {}) {
+  try {
+    const remoteCmd = `sysctl -n hw.ncpu hw.memsize vm.loadavg && vm_stat && echo LOCK_SLOTS:$(find "${lockDir}" -maxdepth 1 -name '*.lock' 2>/dev/null | wc -l | tr -d ' ')`;
+    const stdout = execFileSyncImpl(
+      'ssh',
+      ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=3', host, remoteCmd],
+      { encoding: 'utf8', timeout: timeoutMs },
+    );
+    const lockMatch = /LOCK_SLOTS:(\d+)/.exec(stdout);
+    const runningSlots = lockMatch ? Number(lockMatch[1]) : 0;
+    const cleaned = stdout.replace(/LOCK_SLOTS:\d+/g, '').trim();
+    return {
+      ...parseMacProbeOutput(cleaned),
+      runningSlots,
+    };
+  } catch (error) {
+    return {
+      name: 'macmini',
+      cores: 0,
+      totalMemMb: 0,
+      freeMemMb: 0,
+      load1: Number.POSITIVE_INFINITY,
+      prodReserveMb: 0,
+      runningSlots: 0,
+      available: false,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+export async function runStressDrill({
+  lanes = 6,
+  jobKind = 'vitest',
+  machines,
+  checkProdHealth,
+} = {}) {
+  const profile = getJobProfile(jobKind);
+  const state = normalizeMachineEntries(
+    machines ?? [
+      {
+        name: 'tw-dev',
+        cores: 8,
+        totalMemMb: 32768,
+        freeMemMb: 22528,
+        load1: 1.5,
+        prodReserveMb: DEFAULT_TW_DEV_PROD_RESERVE_MB,
+        runningSlots: 0,
+        available: true,
+      },
+      {
+        name: 'macmini',
+        cores: 10,
+        totalMemMb: 16384,
+        freeMemMb: 12288,
+        load1: 1.2,
+        prodReserveMb: 0,
+        runningSlots: 0,
+        available: true,
+      },
+    ],
+  ).map((m) => ({ ...m }));
+
+  const assignments = [];
+  const counts = { 'tw-dev': 0, macmini: 0, wait: 0 };
+  let minTwDevFreePct = 100;
+
+  for (let lane = 1; lane <= lanes; lane += 1) {
+    const decision = pickPlacementTarget({
+      machines: state,
+      jobKind,
+      canSpillToMini: true,
+    });
+    counts[decision.target] = (counts[decision.target] ?? 0) + 1;
+
+    if (decision.target !== 'wait') {
+      const targetMachine = state.find((m) => m.name === decision.target);
+      if (targetMachine) {
+        targetMachine.runningSlots = (targetMachine.runningSlots ?? 0) + 1;
+        targetMachine.freeMemMb = Math.max(0, targetMachine.freeMemMb - profile.jobMemMb);
+        targetMachine.load1 = Number((targetMachine.load1 + profile.coresPerJob * 0.9).toFixed(2));
+      }
+    }
+
+    const twDev = state.find((m) => m.name === 'tw-dev');
+    if (twDev && twDev.totalMemMb > 0) {
+      const pct = (twDev.freeMemMb / twDev.totalMemMb) * 100;
+      if (pct < minTwDevFreePct) {
+        minTwDevFreePct = pct;
+      }
+    }
+
+    assignments.push({
+      lane,
+      target: decision.target,
+      reason: decision.reason,
+    });
+  }
+
+  let prodHealthStatus = 200;
+  if (typeof checkProdHealth === 'function') {
+    prodHealthStatus = await checkProdHealth();
+  }
+
+  const spreadAcrossBoth = counts['tw-dev'] > 0 && counts.macmini > 0;
+  const twDevFreeAbove20Pct = minTwDevFreePct > 20;
+  const prodHealthy = prodHealthStatus === 200;
+
+  return {
+    passed: spreadAcrossBoth && twDevFreeAbove20Pct && prodHealthy,
+    lanes,
+    jobKind,
+    counts,
+    minTwDevFreePct: Number(minTwDevFreePct.toFixed(2)),
+    prodHealthStatus,
+    spreadAcrossBoth,
+    twDevFreeAbove20Pct,
+    assignments,
+  };
+}
+
+function parseCliArgs(argv) {
+  const flags = {
+    mode: null,
+    kind: 'generic',
+    canSpill: false,
+    json: false,
+    windowHours: 24,
+    lanes: 6,
+  };
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--pick') {
+      flags.mode = 'pick';
+    } else if (arg === '--summary') {
+      flags.mode = 'summary';
+    } else if (arg === '--check-alarm') {
+      flags.mode = 'check-alarm';
+    } else if (arg === '--stress-drill') {
+      flags.mode = 'stress-drill';
+    } else if (arg === '--kind' && argv[i + 1]) {
+      flags.kind = argv[i + 1];
+      i += 1;
+    } else if (arg === '--can-spill') {
+      flags.canSpill = true;
+    } else if (arg === '--json') {
+      flags.json = true;
+    } else if (arg === '--window-hours' && argv[i + 1]) {
+      flags.windowHours = Number(argv[i + 1]);
+      i += 1;
+    } else if (arg === '--lanes' && argv[i + 1]) {
+      flags.lanes = Number(argv[i + 1]);
+      i += 1;
+    }
+  }
+  return flags;
+}
+
+function readJsonIfExists(filePath, fallback) {
+  if (!fs.existsSync(filePath)) {
+    return fallback;
+  }
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJsonAtomic(filePath, value) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
+}
+
+async function defaultProdHealthCheck() {
+  const healthUrl = process.env.PLACEMENT_PROD_HEALTH_URL;
+  if (!healthUrl) {
+    return 200;
+  }
+  try {
+    const response = await fetch(healthUrl, { signal: AbortSignal.timeout(3000) });
+    return response.status;
+  } catch {
+    return 0;
+  }
+}
+
+export async function runCli(argv = process.argv.slice(2)) {
+  const flags = parseCliArgs(argv);
+  const metricsPath =
+    process.env.PLACEMENT_METRICS_PATH ?? path.join(os.tmpdir(), 'cairn-placement-metrics.jsonl');
+  const alarmStatePath =
+    process.env.PLACEMENT_ALARM_STATE_PATH ?? path.join(os.tmpdir(), 'cairn-placement-alarm.json');
+
+  if (flags.mode === 'pick') {
+    const twDev = probeLocalTwDev();
+    const mini = flags.canSpill ? probeMacMini() : { name: 'macmini', available: false };
+    const prevAlarmState = readJsonIfExists(alarmStatePath, {});
+    const twDevWithAdmit = {
+      ...twDev,
+      admit: prevAlarmState['tw-dev']?.admit ?? true,
+    };
+    const miniWithAdmit = {
+      ...mini,
+      admit: prevAlarmState.macmini?.admit ?? true,
+    };
+    const decision = pickPlacementTarget({
+      machines: [twDevWithAdmit, miniWithAdmit],
+      jobKind: flags.kind,
+      canSpillToMini: flags.canSpill,
+    });
+    recordPlacementMetric(metricsPath, {
+      ts: Date.now(),
+      target: decision.target,
+      jobKind: flags.kind,
+      waitMs: 0,
+      twDevLoad: twDev.load1,
+      twDevFreeMb: twDev.freeMemMb,
+      miniLoad: mini.available ? mini.load1 : null,
+      miniFreeMb: mini.available ? mini.freeMemMb : null,
+      alarmTriggered: Boolean(prevAlarmState['tw-dev']?.alarm || prevAlarmState.macmini?.alarm),
+    });
+
+    if (flags.json) {
+      process.stdout.write(`${JSON.stringify(decision, null, 2)}\n`);
+    } else {
+      process.stdout.write(`${decision.target}\n`);
+    }
+    return decision;
+  }
+
+  if (flags.mode === 'summary') {
+    const windowHours =
+      Number.isFinite(flags.windowHours) && flags.windowHours > 0 ? flags.windowHours : 24;
+    const sinceMs = Date.now() - windowHours * 3600 * 1000;
+    const summary = summarizePlacementMetrics(metricsPath, sinceMs);
+    if (flags.json) {
+      process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
+    } else {
+      process.stdout.write(
+        `events=${summary.totalEvents} tw-dev=${summary.dispatchedCounts['tw-dev']} macmini=${summary.dispatchedCounts.macmini} wait=${summary.dispatchedCounts.wait} longestWaitMs=${summary.longestQueueWaitMs} alarms=${summary.alarmCount}\n`,
+      );
+    }
+    return summary;
+  }
+
+  if (flags.mode === 'check-alarm') {
+    const nowMs = Date.now();
+    const twDev = probeLocalTwDev();
+    const mini = probeMacMini();
+    let state = readJsonIfExists(alarmStatePath, {});
+
+    const twEval = evaluateAlarmState({
+      prevState: state,
+      machine: 'tw-dev',
+      sample: twDev,
+      nowMs,
+    });
+    state = twEval.state;
+
+    let miniEval = null;
+    if (mini.available) {
+      miniEval = evaluateAlarmState({
+        prevState: state,
+        machine: 'macmini',
+        sample: mini,
+        nowMs,
+      });
+      state = miniEval.state;
+    }
+
+    writeJsonAtomic(alarmStatePath, state);
+    const alerts = [twEval, miniEval].filter((entry) => entry && entry.alarm);
+    const payload = {
+      ts: nowMs,
+      alarmTriggered: alerts.length > 0,
+      alerts: alerts.map((entry) => ({
+        machine: entry.machine,
+        admit: entry.admit,
+        breachDurationMs: entry.breachDurationMs,
+        reasons: entry.reasons,
+      })),
+      machines: state,
+    };
+
+    if (flags.json) {
+      process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
+    } else if (payload.alarmTriggered) {
+      process.stdout.write(
+        `ALARM ${payload.alerts.map((a) => `${a.machine}(${a.reasons.join(',')})`).join(' ')}\n`,
+      );
+    } else {
+      process.stdout.write('OK\n');
+    }
+    return payload;
+  }
+
+  if (flags.mode === 'stress-drill') {
+    const lanes = Number.isFinite(flags.lanes) && flags.lanes > 0 ? flags.lanes : 6;
+    const result = await runStressDrill({
+      lanes,
+      jobKind: flags.kind,
+      checkProdHealth: defaultProdHealthCheck,
+    });
+    if (flags.json) {
+      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    } else {
+      process.stdout.write(
+        `passed=${result.passed} tw-dev=${result.counts['tw-dev']} macmini=${result.counts.macmini} wait=${result.counts.wait} minTwDevFreePct=${result.minTwDevFreePct}% prodHealth=${result.prodHealthStatus}\n`,
+      );
+    }
+    if (!result.passed) {
+      process.exitCode = 1;
+    }
+    return result;
+  }
+
+  process.stderr.write(
+    'Usage: placement.mjs --pick --kind <vitest|e2e|build|typecheck|generic> [--can-spill] [--json] | --summary [--window-hours 24] [--json] | --check-alarm [--json] | --stress-drill [--lanes 6] [--json]\n',
+  );
+  process.exitCode = 2;
+  return null;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await runCli(process.argv.slice(2));
+}

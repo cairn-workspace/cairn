@@ -31,8 +31,39 @@ run_isolated() {
   exec setpriv --pdeathsig TERM -- "$@"
 }
 
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+PLACEMENT_SCRIPT="$SCRIPT_DIR/placement.mjs"
+
+detect_job_kind() {
+  case " $* " in
+    *playwright*|*e2e*) echo "e2e" ;;
+    *vite*) echo "vite" ;;
+    *vitest*) echo "vitest" ;;
+    *" tsc "*|*typecheck*) echo "typecheck" ;;
+    *biome*) echo "biome" ;;
+    *build*) echo "build" ;;
+    *) echo "generic" ;;
+  esac
+}
+
 waited=0
+JOB_KIND=$(detect_job_kind "$@")
 while :; do
+  if [ "${CAIRN_DISABLE_PLACEMENT:-0}" != "1" ] && [ -f "$PLACEMENT_SCRIPT" ] && command -v node >/dev/null 2>&1; then
+    if spillable "$@"; then
+      TARGET=$(node "$PLACEMENT_SCRIPT" --pick --kind "$JOB_KIND" --can-spill 2>/dev/null || echo "tw-dev")
+    else
+      TARGET=$(node "$PLACEMENT_SCRIPT" --pick --kind "$JOB_KIND" 2>/dev/null || echo "tw-dev")
+    fi
+    if [ "$TARGET" = "macmini" ] && spillable "$@"; then
+      exec "$MINI_RUN" -- "$@"
+    fi
+    if [ "$TARGET" = "wait" ]; then
+      sleep 5
+      waited=$((waited + 5))
+      continue
+    fi
+  fi
   avail=$(awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
   if [ "$avail" -ge "$MIN" ]; then
     i=1

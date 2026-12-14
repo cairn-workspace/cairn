@@ -2010,6 +2010,7 @@
           "packages/shared/test/vocabulary.test.ts",
           "scripts/ops/agent-passage.test.mjs",
           "scripts/ops/hot-update-runner.test.mjs",
+          "scripts/ops/placement.test.mjs",
           "scripts/ops/push-queue.test.mjs"
         ]
       },
