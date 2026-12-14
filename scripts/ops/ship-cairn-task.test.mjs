@@ -504,4 +504,115 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       fs.rmSync(rootDir, { recursive: true, force: true });
     }
   });
+
+  it('strips ANSI escapes, bounds output, and preserves stdout CI URL + tail on 150KB noisy prefix failures (s224)', () => {
+    const ansiRe = new RegExp(`${String.fromCharCode(0x1b)}\\[[0-9;]*[A-Za-z]`);
+    const rootDir = makeTempDir('cairn-ship-noisy-tail-');
+    try {
+      const { bareDir } = createBareOriginWithMain(rootDir);
+      const cloneDir = path.join(rootDir, 'clone');
+      git(rootDir, ['clone', bareDir, cloneDir]);
+      initGitIdentity(cloneDir);
+      git(cloneDir, ['checkout', '-b', 'cairn/task-s224-noisy']);
+      fs.writeFileSync(path.join(cloneDir, 'feature.txt'), 's224\n', 'utf8');
+      git(cloneDir, ['add', 'feature.txt']);
+      git(cloneDir, ['commit', '-m', 'feat: trigger noisy failure']);
+
+      const xdgState = path.join(rootDir, 'xdg-state');
+      const passE2e = path.join(rootDir, 'pass-e2e.mjs');
+      fs.writeFileSync(passE2e, 'process.exit(0);\n', 'utf8');
+
+      const noisyPreflight = path.join(rootDir, 'noisy-preflight.mjs');
+      fs.writeFileSync(
+        noisyPreflight,
+        [
+          'const noisy = "\\x1b[33mWARN\\x1b[0m biome ci . warning line padding 0123456789abcdef\\n";',
+          'process.stderr.write(noisy.repeat(Math.ceil((150 * 1024) / noisy.length)));',
+          'process.stdout.write("[preflight] ci run: https://github.com/xiechimon/cairn/actions/runs/49221700710\\n");',
+          'process.stdout.write("[ci-run] failed job: vitest-light (2) TAIL_PREFLIGHT_ERROR\\n");',
+          'process.exit(1);',
+        ].join('\n'),
+        'utf8',
+      );
+
+      const preflightEnv = {
+        ...process.env,
+        CAIRN_SKIP_S175_GATES: '1',
+        CAIRN_E2E_SCRIPT: passE2e,
+        CAIRN_PREFLIGHT_SCRIPT: noisyPreflight,
+        XDG_STATE_HOME: xdgState,
+      };
+      delete preflightEnv.CAIRN_INTEGRATE_LOCAL_ONLY;
+
+      const preflightRes = spawnSync(
+        process.execPath,
+        [
+          path.join(OPS_DIR, 'integrate-slice.mjs'),
+          '--run-checks',
+          '--slice',
+          's224-preflight',
+          '--branch',
+          'cairn/task-s224-noisy',
+          '--base',
+          'main',
+          '--worktree',
+          cloneDir,
+        ],
+        { cwd: cloneDir, env: preflightEnv, encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 },
+      );
+
+      assert.notEqual(preflightRes.status, 0);
+      const preflightOut = `${preflightRes.stderr}\n${preflightRes.stdout}`;
+      assert.equal(ansiRe.test(preflightOut), false, 'expected ANSI escapes to be stripped');
+      assert.ok(
+        preflightOut.includes('https://github.com/xiechimon/cairn/actions/runs/49221700710'),
+        'expected GitHub Actions run URL from stdout',
+      );
+      assert.ok(
+        preflightOut.includes('TAIL_PREFLIGHT_ERROR'),
+        'expected tail failure reason from stdout',
+      );
+      assert.ok(
+        preflightOut.length < 40_000,
+        `expected bounded output, got ${preflightOut.length}`,
+      );
+
+      const noisyE2e = path.join(rootDir, 'noisy-e2e.mjs');
+      fs.writeFileSync(
+        noisyE2e,
+        [
+          'const noisy = "\\x1b[31mERR\\x1b[0m noisy e2e prefix padding 0123456789abcdef0123456789abcdef\\n";',
+          'process.stderr.write(noisy.repeat(Math.ceil((150 * 1024) / noisy.length)));',
+          'process.stdout.write("TAIL_E2E_ERROR: failing spec.ts:99\\n");',
+          'process.exit(1);',
+        ].join('\n'),
+        'utf8',
+      );
+
+      const e2eEnv = {
+        ...process.env,
+        CAIRN_INTEGRATE_LOCAL_ONLY: '1',
+        CAIRN_SKIP_S175_GATES: '1',
+        CAIRN_E2E_SCRIPT: noisyE2e,
+        CAIRN_PREFLIGHT_SCRIPT: passE2e,
+        XDG_STATE_HOME: xdgState,
+      };
+      const e2eRes = spawnSync(
+        process.execPath,
+        [SHIP_SCRIPT, '--slice', 's224-e2e', '--worktree', cloneDir],
+        { cwd: cloneDir, env: e2eEnv, encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 },
+      );
+
+      assert.notEqual(e2eRes.status, 0);
+      const e2eOut = `${e2eRes.stderr}\n${e2eRes.stdout}`;
+      assert.equal(ansiRe.test(e2eOut), false, 'expected ANSI escapes to be stripped');
+      assert.ok(
+        e2eOut.includes('TAIL_E2E_ERROR: failing spec.ts:99'),
+        'expected tail failure marker from e2e stdout',
+      );
+      assert.ok(e2eOut.length < 40_000, `expected bounded output, got ${e2eOut.length}`);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
 });

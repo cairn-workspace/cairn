@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { formatFailureOutput, stripAnsi } from './ops-output.mjs';
 
 const OPS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const BASE_BRANCH = process.env.CAIRN_SHIP_BASE_BRANCH ?? 'main';
@@ -279,6 +280,7 @@ function main() {
       env: buildIntegrateEnv(evidenceDir, worktreeDir),
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 20 * 1024 * 1024,
     });
 
     if (integrateRes.status === 0) {
@@ -288,9 +290,13 @@ function main() {
       return;
     }
 
-    const combinedErr = `${integrateRes.stderr ?? ''}\n${integrateRes.stdout ?? ''}`.trim();
+    const rawCombined = stripAnsi(`${integrateRes.stderr ?? ''}\n${integrateRes.stdout ?? ''}`);
+    const combinedErr = formatFailureOutput({
+      stdout: integrateRes.stdout ?? '',
+      stderr: integrateRes.stderr ?? '',
+    });
     const baseMoved =
-      integrateRes.status === 2 || /BASE_MOVED|not an ancestor|non-fast-forward/i.test(combinedErr);
+      integrateRes.status === 2 || /BASE_MOVED|not an ancestor|non-fast-forward/i.test(rawCombined);
 
     if (baseMoved && attempt < MAX_ATTEMPTS) {
       process.stderr.write(

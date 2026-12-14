@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { formatFailureOutput, stripAnsi } from './ops-output.mjs';
 
 const OPS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_BASE = process.env.CAIRN_SHIP_BASE_BRANCH ?? 'main';
@@ -200,6 +201,7 @@ function runChangedAreaE2e({ worktreeDir, baseSha, slice, evidenceDir, dryRun = 
         env,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
+        maxBuffer: 20 * 1024 * 1024,
       });
     }
     return spawnSync(process.execPath, e2eArgs, {
@@ -207,6 +209,7 @@ function runChangedAreaE2e({ worktreeDir, baseSha, slice, evidenceDir, dryRun = 
       env,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 20 * 1024 * 1024,
     });
   });
 
@@ -366,7 +369,7 @@ function runInternalGateChecks({
       logContent,
     });
     fail(
-      `Changed-area E2E failed (code ${e2eResult.status}):\n${(e2eResult.stderr || e2eResult.stdout).trim()}`,
+      `Changed-area E2E failed (code ${e2eResult.status}):\n${formatFailureOutput({ stdout: e2eResult.stdout, stderr: e2eResult.stderr })}`,
       e2eResult.status || 1,
       { code: 'E2E_GATE_FAILED', run_id: runId },
     );
@@ -405,7 +408,7 @@ function runInternalGateChecks({
       s175ReportPath: s175Result.reportPath,
     });
     fail(
-      `s175 quality gates failed (code ${s175Result.status}):\n${`${s175Result.stderr}\n${s175Result.stdout}`.trim()}`,
+      `s175 quality gates failed (code ${s175Result.status}):\n${formatFailureOutput({ stdout: s175Result.stdout, stderr: s175Result.stderr })}`,
       1,
       { code: 'S175_GATE_FAILED', run_id: runId },
     );
@@ -543,11 +546,16 @@ function runOpsScript(scriptPath, scriptArgs, cwd) {
     env: process.env,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
+    maxBuffer: 20 * 1024 * 1024,
   });
 
   if (result.status !== 0) {
-    const detail = (result.stderr || result.stdout || '').trim();
-    const isBaseMoved = /BASE_MOVED|not an ancestor|non-fast-forward|behind/i.test(detail);
+    const rawCombined = stripAnsi(`${result.stderr ?? ''}\n${result.stdout ?? ''}`);
+    const detail = formatFailureOutput({
+      stdout: result.stdout ?? '',
+      stderr: result.stderr ?? '',
+    });
+    const isBaseMoved = /BASE_MOVED|not an ancestor|non-fast-forward|behind/i.test(rawCombined);
     fail(
       `${path.basename(scriptPath)} failed (code ${result.status ?? 1}): ${detail}`,
       isBaseMoved ? 2 : 1,
