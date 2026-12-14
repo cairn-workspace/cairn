@@ -222,7 +222,7 @@ export function VirtuosoStream({
     const afterTop = el.getBoundingClientRect().top - vpTop;
     const delta = afterTop - anchor.beforeTop;
     if (anchor.appendOnly) {
-      if (delta > 4) {
+      if (delta > 48) {
         pendingAnchorRef.current = null;
         return;
       }
@@ -300,8 +300,9 @@ export function VirtuosoStream({
       else alignAnchor();
     });
     observer.observe(el);
+    if (scrollParent !== null) observer.observe(scrollParent);
     return () => observer.disconnect();
-  }, [cacheKey, keys.length, snapToBottom, alignAnchor]);
+  }, [cacheKey, keys.length, scrollParent, snapToBottom, alignAnchor]);
 
   const earlierRef = useRef(earlier);
   earlierRef.current = earlier;
@@ -334,6 +335,9 @@ export function VirtuosoStream({
       const prevTop = lastScrollTopRef.current;
       lastScrollTopRef.current = currentTop;
       if (pendingAnchorRef.current?.shifted && currentTop <= 1) {
+        pendingAnchorRef.current = null;
+      }
+      if (pendingAnchorRef.current?.appendOnly && prevTop !== null && currentTop < prevTop - 48) {
         pendingAnchorRef.current = null;
       }
       if (!pinBottomRef.current && pendingAnchorRef.current !== null) {
