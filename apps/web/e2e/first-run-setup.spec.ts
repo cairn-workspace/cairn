@@ -373,7 +373,6 @@ test('skipping setup unblocks /app/project/new at both step 1 and step 2', async
   await expect(page.getByTestId('project-new-blocked')).toHaveCount(0);
   await expect(page.getByRole('button', { name: '创建项目' })).toBeVisible();
 
-  // Also when step 1 is done (provider bound) and step 2 (confirm) is pending.
   const step2Context = await browser.newContext();
   const step2Page = await step2Context.newPage();
   try {

@@ -207,7 +207,6 @@ export interface ChiefConversationProps {
   mentionGroups?: MentionGroups;
   onSettings?: () => void;
   onSend?: (text: string) => void | Promise<void>;
-  /** Called when the user attempts to submit on a read-only composer so it never fails silently. */
   onBlockedSend?: (() => void) | undefined;
   onRewind?: (messageId: string) => void | Promise<unknown>;
   onRetryGreeting?: () => void;
