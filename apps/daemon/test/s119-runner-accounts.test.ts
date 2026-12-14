@@ -148,4 +148,29 @@ describe('s119 RunnerAccountsManager', () => {
       childA.kill('SIGKILL');
     }
   });
+
+  it('enforces single_account scope on antigravity in snapshot and fresh startLogin', async () => {
+    const home = makeTempHome();
+    const mgr = new RunnerAccountsManager({ home, disableHostProbes: true });
+    mgr.ensureAccount('antigravity', 'agy-1', 'Agy Primary');
+    const snap = await mgr.snapshot();
+    expect(snap.antigravity?.scope).toBe('single_account');
+    expect(snap.claude?.scope).toBe('multi_account');
+    expect(snap.codex?.scope).toBe('multi_account');
+
+    const events: Array<{ state: string; error?: string }> = [];
+    await mgr.startLogin({
+      loginId: 'login-agy-2',
+      vendor: 'antigravity',
+      onEvent: (ev) => {
+        events.push({ state: ev.state, error: 'error' in ev ? ev.error : undefined });
+      },
+    });
+    expect(events).toEqual([
+      expect.objectContaining({
+        state: 'failed',
+        error: expect.stringContaining('single_account'),
+      }),
+    ]);
+  });
 });

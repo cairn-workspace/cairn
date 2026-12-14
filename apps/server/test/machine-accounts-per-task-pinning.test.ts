@@ -461,5 +461,17 @@ describe('s234 per-task account pinning & isolation', () => {
       body: JSON.stringify({ accountId: 'acct-b' }),
     });
     expect(coordSwitch.status).toBe(409);
+
+    s.db
+      .update(sessionTable)
+      .set({ kind: 'worker', runtime: 'antigravity', status: 'warm_idle' })
+      .where(eq(sessionTable.id, workerSessionId))
+      .run();
+    const agySwitch = await s.app.request(`/api/oar/sessions/${workerSessionId}/account`, {
+      method: 'PUT',
+      headers: { ...authHeaders(), 'content-type': 'application/json' },
+      body: JSON.stringify({ accountId: 'acct-b' }),
+    });
+    expect(agySwitch.status).toBe(409);
   });
 });

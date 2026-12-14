@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import {
   type AccountVendor,
+  accountVendorScope,
   assertNoServerFilesystemPathInRemoteDispatch,
   capabilityMissingLabels,
   type HarnessRuntime,
@@ -1329,6 +1330,18 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         runtimeVendor !== null
           ? (runner?.capabilities?.accounts?.[runtimeVendor]?.activeAccountId ?? undefined)
           : undefined;
+      if (
+        requestedAccountId !== undefined &&
+        runtimeVendor !== null &&
+        accountVendorScope(runtimeVendor) === 'single_account' &&
+        runnerActiveAccountId !== undefined &&
+        requestedAccountId !== runnerActiveAccountId
+      ) {
+        throw new HttpError(
+          409,
+          `${runtimeVendor} enforces single_account scope per machine and cannot pin a different account per task`,
+        );
+      }
       const effectiveAccountId = requestedAccountId ?? route.accountId ?? runnerActiveAccountId;
       const event = buildOarWorkerEvent(deps, {
         sessionId: row.id,

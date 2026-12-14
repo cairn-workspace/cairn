@@ -1,7 +1,9 @@
-import type {
-  AccountLoginPayload,
-  AccountVendor,
-  MachineAccountLoginEventBody,
+import {
+  type AccountLoginPayload,
+  type AccountVendor,
+  accountVendorScope,
+  type MachineAccountLoginEventBody,
+  parseStoredCapabilities,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -97,7 +99,7 @@ function bookOf(hub: MachineWakeHub, teamHub?: TeamStreamHub): HubLoginBook {
 
 function requireTeamRunner(db: Pick<Db, 'select'>, teamId: string, machineId: string) {
   const row = db
-    .select({ id: machine.id, online: machine.online })
+    .select({ id: machine.id, online: machine.online, capabilities: machine.capabilities })
     .from(machine)
     .where(and(eq(machine.teamId, teamId), eq(machine.id, machineId), isNull(machine.retiredAt)))
     .get();
@@ -144,6 +146,20 @@ export function startMachineAccountLogin(
   const runner = requireTeamRunner(deps.db, params.teamId, params.machineId);
   if (!runner.online || !deps.machineHub.isConnected(params.machineId)) {
     throw new HttpError(409, 'Runner is offline.');
+  }
+  const existingAccountId = params.accountId?.trim();
+  if (
+    (existingAccountId === undefined || existingAccountId === '') &&
+    accountVendorScope(params.vendor) === 'single_account'
+  ) {
+    const existingCount =
+      parseStoredCapabilities(runner.capabilities)?.accounts?.[params.vendor]?.accounts.length ?? 0;
+    if (existingCount > 0) {
+      throw new HttpError(
+        409,
+        `${params.vendor} enforces single_account scope per machine; re-authenticate or remove the existing account first.`,
+      );
+    }
   }
 
   const book = bookOf(deps.machineHub, deps.hub);

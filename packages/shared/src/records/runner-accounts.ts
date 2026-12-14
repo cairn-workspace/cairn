@@ -12,6 +12,24 @@ export const ACCOUNT_VENDORS = [
 export type AccountVendor = (typeof ACCOUNT_VENDORS)[number];
 export const accountVendorSchema = z.enum(ACCOUNT_VENDORS);
 
+export const ACCOUNT_VENDOR_SCOPES = ['multi_account', 'single_account'] as const;
+export type AccountVendorScope = (typeof ACCOUNT_VENDOR_SCOPES)[number];
+export const accountVendorScopeSchema = z.enum(ACCOUNT_VENDOR_SCOPES);
+
+export const ACCOUNT_VENDOR_SCOPE_MAP: Record<AccountVendor, AccountVendorScope> = {
+  claude: 'multi_account',
+  codex: 'multi_account',
+  devin: 'multi_account',
+  opencode: 'multi_account',
+  antigravity: 'single_account',
+  xai: 'multi_account',
+  copilot: 'multi_account',
+};
+
+export function accountVendorScope(vendor: AccountVendor): AccountVendorScope {
+  return ACCOUNT_VENDOR_SCOPE_MAP[vendor];
+}
+
 /** Default 5-hour cooldown before an automatically switched-off account can be auto-selected again (Orca host-owned-settings.ts). */
 export const DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS = 5 * 60 * 60 * 1000;
 

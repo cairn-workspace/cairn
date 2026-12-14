@@ -3,6 +3,7 @@ import {
   type AccountSwitchRecord,
   type AccountVendor,
   accountSwitchRecordSchema,
+  accountVendorScope,
 } from '@cairn/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Check, ChevronDown } from 'lucide-react';
@@ -179,7 +180,11 @@ export function TaskAccountLine({
   const slot = host !== null && vendor !== null ? host.accounts[vendor] : undefined;
   const accounts = slot?.accounts ?? [];
 
-  if (host === null || vendor === null || accounts.length < 2) {
+  const singleAccountOnly =
+    vendor !== null &&
+    (slot?.scope === 'single_account' || accountVendorScope(vendor) === 'single_account');
+
+  if (host === null || vendor === null || singleAccountOnly || accounts.length < 2) {
     return (
       <p
         data-testid="task-account-line"
