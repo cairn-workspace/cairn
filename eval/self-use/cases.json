@@ -67,7 +67,7 @@
     },
     {
       "id": "ops-ship-cairn-task-local-base",
-      "request": "In the cairn project: the ops task-shipping and slice-integration scripts (ship-cairn-task and integrate-slice) are not yet checked into the ops scripts folder, and they assume an origin remote base branch ref always exists instead of resolving local base branch refs cleanly in local-only repositories without origin. Check in ship-cairn-task and integrate-slice in the ops scripts folder with local base branch ref resolution (such as integration/local) before falling back to origin, and merge to the main branch.",
+      "request": "In the cairn project: the ops task-shipping and slice-integration scripts (ship-cairn-task and integrate-slice) are not yet checked into the ops scripts folder, and they assume an origin remote base branch ref always exists instead of resolving local base branch refs cleanly in local-only repositories without origin. Check in ship-cairn-task and integrate-slice in the ops scripts folder with local base branch ref resolution (such as integration/local) before falling back to origin, refusing to ship when the task worktree has uncommitted changes, automatically rebasing onto an advanced base branch and rerunning e2e before landing, and validating the e2e gate JSON receipt in integrate-slice (refusing missing or mismatched e2e gate receipts), then merge to the main branch.",
       "parentCommit": "e51bb37dd167fdf43f19e0074605ee5f6ff1d58c",
       "fixCommit": "cf48e86c5b6179476e7337d67735ab297417ca6c",
       "hiddenTests": [
@@ -99,7 +99,7 @@
     },
     {
       "id": "ops-hot-update-changed-files",
-      "request": "In the cairn project: the runner hot-update ops script re-transfers the entire staged runner bundle via tar-over-ssh on every hot update instead of seeding from the live install and syncing only changed files. Seed the destination from the existing live install directory on the remote host (cp -a <installDir> <hotNew> when present, else mkdir -p <hotNew>) and use rsync (-rlptcz --delete with retries) over SSH so only changed or added files (and deletions) are transferred during runner hot updates, and merge to the main branch.",
+      "request": "In the cairn project: the runner hot-update ops script re-transfers the entire staged runner bundle via tar-over-ssh on every hot update instead of seeding from the live install and syncing only changed files. Seed the destination from the existing live install directory on the remote host (cp -a <installDir> <hotNew> when present, else mkdir -p <hotNew>) and use rsync (-rlptcz --delete with retries, without adding an extra rsync --version preflight check) over SSH so only changed or added files (and deletions) are transferred during runner hot updates, and merge to the main branch.",
       "parentCommit": "63d9b5e8ea5738980cbce7ddd441b136429690da",
       "fixCommit": "43faffdd2993581284be095df18a21e336cafb16",
       "hiddenTests": [
@@ -147,7 +147,7 @@
     },
     {
       "id": "daemon-reclaim-finished-oar-folders",
-      "request": "In the cairn project: daemon workspace reclamation does not clean up finished OAR worker scratch or project worktree session folders (which use 21-character record IDs rather than UUIDs) once their sessions have settled, while project private clone directories (unmarked 21-character folders containing repo/) must never be listed, reclaimed, or swept. Export a prepareScratch(workspacesRoot, sessionId) helper and reclaim finished OAR session folders safely without touching active sessions or project clone directories, and merge to the main branch.",
+      "request": "In the cairn project: daemon workspace reclamation does not clean up finished OAR worker scratch or project worktree session folders (which use 21-character record IDs rather than UUIDs) once their sessions have settled, while project private clone directories (unmarked 21-character folders containing repo/) must never be listed, reclaimed, or swept. Add a prepareScratch(workspacesRoot, sessionId) method on WorkspaceManager and reclaim finished OAR session folders safely without touching active sessions or project clone directories, and merge to the main branch.",
       "parentCommit": "e0b678878ca8bb5428e86f61e4426f4844b249fb",
       "fixCommit": "64f01d3f7e3359268cf14d9d4a1075e3ebfc65f4",
       "hiddenTests": [
@@ -163,7 +163,7 @@
     },
     {
       "id": "remote-tailscale-structured-status",
-      "request": "In the cairn project: GET /api/remote/tailscale and POST /api/remote/tailscale return 404 instead of a structured TailscaleAccess JSON response describing whether Tailscale remote access is available and its tailnet URL/status. Implement both GET /api/remote/tailscale and POST /api/remote/tailscale returning 200 with the structured TailscaleAccess payload (even when Tailscale is not installed), and merge to main.",
+      "request": "In the cairn project: GET /api/remote/tailscale and POST /api/remote/tailscale return 404 instead of a structured TailscaleAccess JSON response describing whether Tailscale remote access is available and its tailnet URL/status. Implement both GET /api/remote/tailscale and POST /api/remote/tailscale using the existing remote tailscaleServeStatus option and returning 200 with the structured TailscaleAccess { state, url, consentUrl } payload (even when Tailscale is not installed), and merge to main.",
       "parentCommit": "3cd8b6cd03dc318be88ba56cdb16f2fb4cc3e1e3",
       "fixCommit": "b8b12825f29c48857fd00af345fb42969cfbe479",
       "hiddenTests": [
@@ -195,7 +195,7 @@
     },
     {
       "id": "coordinator-dispatch-status-jargon",
-      "request": "In the cairn project: Coordinator task tools (dispatch_task, steer_task, stop_task, inspect_task) and prompt guidance leak internal queue/status jargon (like opening, parked_offline, followup_queued) instead of plain owner-facing summaries. Extract plain-language summary helpers in the server coordinator-tool-summary service: describeDispatchOutcome({ status, machineName }) returning { summary, note }, describeInspectStatus({ status, machineName }) returning a string, describeSteerOutcome({ mode, machineName }) returning a string, and describeStopOutcome({ status, delivered }) returning a string (with zero internal tokens or queue/队列 wording). Wire them into Coordinator task tool responses and prompt instructions (including 'Never quote internal status/phase codes' in DEFAULT_COORDINATOR_REANCHOR_NOTE), and merge to main.",
+      "request": "In the cairn project: Coordinator task tools (dispatch_task, steer_task, stop_task, inspect_task) and prompt guidance leak internal queue/status jargon (like opening, parked_offline, followup_queued) instead of plain owner-facing summaries. Extract plain-language summary helpers in the server coordinator-tool-summary service: describeDispatchOutcome({ status, machineName }) returning { summary, note } (with offline summary stating offline / no computer is currently online), describeInspectStatus({ status, machineName }) returning a string, describeSteerOutcome({ mode, machineName }) returning a string, and describeStopOutcome({ status, delivered }) returning a string (with zero internal tokens or queue/队列 wording). Wire them into Coordinator task tool responses (returning machineName, summary, and note on dispatch_task and summary on inspect_task, steer_task, and stop_task) and prompt instructions (including 'Never quote internal status/phase codes' in DEFAULT_COORDINATOR_REANCHOR_NOTE), and merge to main.",
       "parentCommit": "454c85a94e29bc18137fda4f1166a6c3b265b1d6",
       "fixCommit": "f4dbf59a580dea49e7d10d969a37b55ce48a082f",
       "hiddenTests": [
@@ -275,7 +275,7 @@
     },
     {
       "id": "desktop-x11-lock-pid",
-      "request": "In the cairn project: Linux desktop setup treats stale X11 lock files as live displays without verifying whether the lock PID is still running, writes user systemd units after sudo instead of before, and resolves default desktop tools without gating. Export and use isX11SocketLive and cleanStaleX11Lock in the daemon Linux desktop install module to verify the live X11 lock PID and clean stale locks/sockets only when the PID is dead, write user units before sudo, gate default tool resolution cleanly, and merge to the main branch.",
+      "request": "In the cairn project: Linux desktop setup treats stale X11 lock files as live displays without verifying whether the lock PID is still running, writes user systemd units after sudo instead of before, and resolves default desktop tools without gating. Export and use isX11SocketLive(socketPath, lockDir?, pidAlive?) and cleanStaleX11Lock(display, { lockDir, socketDir, pidAlive }?) in the daemon Linux desktop install module to verify the live X11 lock PID and clean stale locks/sockets only when the PID is dead, write user units before sudo, gate default tool resolution cleanly, and merge to the main branch.",
       "parentCommit": "8dcc54f1141ff0524ab22e41dd0fbf395a586695",
       "fixCommit": "703b6c78d223697be04861a56e77524d75b73546",
       "hiddenTests": [
@@ -323,7 +323,7 @@
     },
     {
       "id": "server-ship-dedicated-epoch",
-      "request": "In the cairn project: triggering a ship turn on a finished (warm_idle) worker session reuses the previous run epoch instead of disposing the idle runtime and starting the ship turn in its own dedicated run epoch, mixing ship output with earlier worker records. Dispose any warm_idle runtime and resume ship turns in a dedicated run epoch, and merge to the main branch.",
+      "request": "In the cairn project: triggering a ship turn on a finished (warm_idle) worker session reuses the previous run epoch instead of disposing the idle runtime and starting the ship turn in its own dedicated run epoch, mixing ship output with earlier worker records. Dispose any warm_idle runtime (emitting oar.worker.dispose and waiting for the machine to report status 'disposed' before dispatching the new oar.worker run) and resume ship turns in a dedicated run epoch, and merge to the main branch.",
       "parentCommit": "c20ed1681ef1d653567c136ad03d0d81cf89f995",
       "fixCommit": "bd819ff91491352d9011b93f7e049820cba653b9",
       "hiddenTests": [
@@ -339,7 +339,7 @@
     },
     {
       "id": "server-ship-queued-behind-followups",
-      "request": "In the cairn project: when a ship turn is requested while earlier worker follow-up inputs are still pending or queued (on both active and settled sessions), the ship turn jumps ahead of those follow-ups instead of waiting in order. Keep ship turns queued behind earlier follow-ups across both active and settled sessions, and merge to the main branch.",
+      "request": "In the cairn project: when a ship turn is requested while earlier worker follow-up inputs are still pending or queued (on both active and settled sessions), the ship turn jumps ahead of those follow-ups instead of waiting in order. Keep ship turns requested via POST /api/oar/sessions/:id/ship queued behind earlier follow-ups across both active and settled sessions until the earlier follow-ups finish, and merge to the main branch.",
       "parentCommit": "bd819ff91491352d9011b93f7e049820cba653b9",
       "fixCommit": "e5f98c13e1f5182879127de3dcd0f44208c29138",
       "hiddenTests": [
@@ -355,7 +355,7 @@
     },
     {
       "id": "oar-runtime-query-result-validation",
-      "request": "In the cairn project: the OAR runtime MCP bridge accepts malformed query_result tool arguments without validating them and relies on unsafe type escapes. Validate query_result arguments strictly (throwing JSON-RPC ProtocolError InvalidParams / -32602 on invalid arguments rather than returning a normal tool result) and remove all 'as any' and 'as unknown as' type escapes across the OAR runtime source directory, then merge to the main branch.",
+      "request": "In the cairn project: the OAR runtime MCP bridge accepts malformed query_result tool arguments without validating them and relies on unsafe type escapes. Validate query_result arguments strictly (throwing JSON-RPC ProtocolError InvalidParams / -32602 on invalid arguments rather than returning a normal tool result) and remove all 'as any' and 'as unknown as' type escapes across the OAR runtime src directory (leave existing test files untouched), then merge to the main branch.",
       "parentCommit": "56f8d8a5ddfaa019712852768265217e4ad46435",
       "fixCommit": "3ce41ad14d26e1329d50ebe0c484ac559a949741",
       "hiddenTests": [
