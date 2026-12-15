@@ -6,13 +6,14 @@ import {
   type TopModelsEnvelope,
   topModelsSchema,
 } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import type { Db } from '../db/client.js';
-import { provider, teamTopModels } from '../db/schema.js';
+import { machine, provider, teamTopModels } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { harnessRuntimeForTeamProvider } from './dispatch-eligibility.js';
 import { getModelLiveness } from './model-liveness.js';
+import { getModelSources } from './providers.js';
 import { providerRefusal } from './routing-rules.js';
 
 type FavoriteStore = Pick<Db, 'select' | 'insert'>;
@@ -178,10 +179,201 @@ export function listAvailableTopModels(db: Db, teamId: string): TopModel[] {
   return models.filter((m) => isTopModelAvailable(db, teamId, m));
 }
 
+function normalizeProviderAlias(value: string): string {
+  const trimmed = value.trim();
+  if (trimmed === 'claude') return 'claude-code';
+  return trimmed;
+}
+
+function resolveMachineFilterId(db: Db, teamId: string, rawMachine?: string): string | undefined {
+  const trimmed = rawMachine?.trim();
+  if (!trimmed) return undefined;
+  const rows = db
+    .select({ id: machine.id, name: machine.name })
+    .from(machine)
+    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+    .all();
+  const byId = rows.find((r) => r.id === trimmed);
+  if (byId) return byId.id;
+  const byName = rows.find((r) => r.name.toLowerCase() === trimmed.toLowerCase());
+  return byName?.id ?? trimmed;
+}
+
+export interface LiveModelCatalogSource {
+  provider: string;
+  runtime: string;
+  providerLabel?: string;
+  machineId?: string;
+  hostname?: string;
+  runnable: boolean;
+  models: Array<{ ref: string; id: string; name: string }>;
+}
+
+export interface LiveModelCatalogResult {
+  topModels: Array<{
+    ref: string;
+    provider: string;
+    modelId: string;
+    thinkingLevel: string | null;
+  }>;
+  sources: LiveModelCatalogSource[];
+  models: string[];
+}
+
+export function listLiveModelCatalog(
+  db: Db,
+  teamId: string,
+  opts: { provider?: string; machineId?: string; runnableOnly?: boolean } = {},
+): LiveModelCatalogResult {
+  const filterProv = opts.provider ? normalizeProviderAlias(opts.provider) : undefined;
+  const filterMachineId = resolveMachineFilterId(db, teamId, opts.machineId);
+  const runnableOnly = opts.runnableOnly ?? false;
+  const envelope = getModelSources({ db }, teamId);
+  const seenRefs = new Set<string>();
+  const flatModels: string[] = [];
+  const sources: LiveModelCatalogSource[] = [];
+
+  for (const src of envelope.sources) {
+    const srcProvider = normalizeProviderAlias(src.provider ?? src.runtime);
+    const srcRuntime = normalizeProviderAlias(src.runtime);
+    if (
+      filterProv !== undefined &&
+      srcProvider !== filterProv &&
+      srcRuntime !== filterProv &&
+      src.provider !== opts.provider?.trim() &&
+      src.runtime !== opts.provider?.trim()
+    ) {
+      continue;
+    }
+    if (
+      filterMachineId !== undefined &&
+      src.machineId !== undefined &&
+      src.machineId !== filterMachineId
+    ) {
+      continue;
+    }
+    if (runnableOnly && !src.runnable) continue;
+
+    const models: Array<{ ref: string; id: string; name: string }> = [];
+    for (const m of src.models) {
+      if (!m.id) continue;
+      const ref = `${srcProvider}/${m.id}`;
+      models.push({ ref, id: m.id, name: m.name || m.id });
+      if (!seenRefs.has(ref)) {
+        seenRefs.add(ref);
+        flatModels.push(ref);
+      }
+    }
+    sources.push({
+      provider: srcProvider,
+      runtime: src.runtime,
+      ...(src.providerLabel !== undefined ? { providerLabel: src.providerLabel } : {}),
+      ...(src.machineId !== undefined ? { machineId: src.machineId } : {}),
+      ...(src.hostname !== undefined ? { hostname: src.hostname } : {}),
+      runnable: src.runnable === true,
+      models,
+    });
+  }
+
+  const topModels = listAvailableTopModels(db, teamId)
+    .filter((m) => filterProv === undefined || normalizeProviderAlias(m.provider) === filterProv)
+    .map((m) => ({
+      ref: `${m.provider}/${m.modelId}`,
+      provider: m.provider,
+      modelId: m.modelId,
+      thinkingLevel: m.thinkingLevel ?? null,
+    }));
+
+  return { topModels, sources, models: flatModels };
+}
+
+export interface LiveModelValidationResult {
+  ok: boolean;
+  canonical?: { provider: string; modelId: string };
+  validModels: string[];
+  reason?: string;
+}
+
+export function validateLiveModelRef(
+  db: Db,
+  teamId: string,
+  ref: { provider: string; modelId: string },
+  opts: { machineId?: string } = {},
+): LiveModelValidationResult {
+  const normProv = normalizeProviderAlias(ref.provider);
+  const modelId = ref.modelId.trim();
+  const catalogForProvider = listLiveModelCatalog(db, teamId, {
+    provider: normProv,
+    ...(opts.machineId !== undefined ? { machineId: opts.machineId } : {}),
+  });
+  const providerModels = catalogForProvider.models;
+
+  if (providerModels.length > 0) {
+    const exactRef = `${normProv}/${modelId}`;
+    if (providerModels.includes(exactRef)) {
+      return {
+        ok: true,
+        canonical: { provider: ref.provider.trim(), modelId },
+        validModels: providerModels,
+      };
+    }
+    if (normProv === 'devin') {
+      const variant = devinSweVariant(modelId);
+      if (variant !== null) {
+        const baseRef = `devin/${variant.baseId}`;
+        if (providerModels.includes(baseRef)) {
+          return {
+            ok: true,
+            canonical: { provider: 'devin', modelId },
+            validModels: providerModels,
+          };
+        }
+      }
+    }
+    return {
+      ok: false,
+      validModels: providerModels,
+      reason: `Model "${ref.provider}/${modelId}" is not in the live catalog for "${normProv}".`,
+    };
+  }
+
+  const top = readTopModels(db, teamId).models ?? [];
+  const inTop = favoriteModelOf(top, { provider: ref.provider, modelId });
+  if (inTop !== undefined) {
+    return {
+      ok: true,
+      canonical: { provider: inTop.provider, modelId: inTop.modelId },
+      validModels: [`${inTop.provider}/${inTop.modelId}`],
+    };
+  }
+  const provRow = db
+    .select({ providerId: provider.providerId, models: provider.models })
+    .from(provider)
+    .where(and(eq(provider.teamId, teamId), eq(provider.providerId, ref.provider)))
+    .get();
+  if (provRow?.models.some((m) => m.id === modelId)) {
+    return {
+      ok: true,
+      canonical: { provider: provRow.providerId, modelId },
+      validModels: provRow.models.map((m) => `${provRow.providerId}/${m.id}`),
+    };
+  }
+
+  const fullCatalog = listLiveModelCatalog(db, teamId, {
+    ...(opts.machineId !== undefined ? { machineId: opts.machineId } : {}),
+  });
+  return {
+    ok: false,
+    validModels: fullCatalog.models,
+    reason: `Unknown or unavailable model "${ref.provider}/${modelId}".`,
+  };
+}
+
 export function resolveTopModelRef(
   db: Db,
   teamId: string,
   rawModel: string,
+  opts: { machineId?: string } = {},
 ): { provider: string; modelId: string } | null {
   const trimmed = rawModel.trim();
   if (!trimmed) return null;
@@ -189,7 +381,9 @@ export function resolveTopModelRef(
   if (slash > 0) {
     const prov = trimmed.slice(0, slash).trim();
     const modelId = trimmed.slice(slash + 1).trim();
-    return prov && modelId ? { provider: prov, modelId } : null;
+    if (!prov || !modelId) return null;
+    const checked = validateLiveModelRef(db, teamId, { provider: prov, modelId }, opts);
+    return checked.ok ? (checked.canonical ?? { provider: prov, modelId }) : null;
   }
   const top = readTopModels(db, teamId).models ?? [];
   const inTop = top.find((m) => m.modelId === trimmed);
@@ -202,6 +396,12 @@ export function resolveTopModelRef(
   for (const row of provRows) {
     if (row.models.some((m) => m.id === trimmed)) {
       return { provider: row.providerId, modelId: trimmed };
+    }
+  }
+  const catalog = listLiveModelCatalog(db, teamId, opts);
+  for (const src of catalog.sources) {
+    if (src.models.some((m) => m.id === trimmed)) {
+      return { provider: src.provider, modelId: trimmed };
     }
   }
   return null;

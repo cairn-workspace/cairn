@@ -8,7 +8,7 @@
     "uncovered": 0,
     "webRoutes": 13,
     "apiRoutes": 334,
-    "coordinatorTools": 10,
+    "coordinatorTools": 11,
     "hostTools": 13,
     "runtimes": 25
   },
@@ -676,6 +676,7 @@
           "apps/server/test/s229-coordinator-wake-failed-storm-and-leak.test.ts",
           "apps/server/test/s238-lan-direct-signaling.test.ts",
           "apps/server/test/s246-coordinator-infinite-compaction.test.ts",
+          "apps/server/test/s275-coordinator-model-catalog-and-circuit-breaker.test.ts",
           "apps/server/test/schedule-precheck-circuit.test.ts",
           "apps/server/test/schedule-run-now-and-tz.test.ts",
           "apps/server/test/schema.test.ts",
@@ -1041,6 +1042,7 @@
           "apps/server/test/s207-coordinator-top-models-routing.test.ts",
           "apps/server/test/s229-coordinator-wake-failed-storm-and-leak.test.ts",
           "apps/server/test/s246-coordinator-infinite-compaction.test.ts",
+          "apps/server/test/s275-coordinator-model-catalog-and-circuit-breaker.test.ts",
           "apps/server/test/schedule-run-now-and-tz.test.ts",
           "apps/server/test/search-messages.test.ts",
           "apps/server/test/secret-redaction-wiring.test.ts",
@@ -2754,7 +2756,9 @@
           "POST /api/teams/:id/providers/runtimes/check-updates"
         ]
       },
-      "tools": [],
+      "tools": [
+        "list_models"
+      ],
       "runtimes": [],
       "checks": {
         "e2e": [],
@@ -2811,6 +2815,7 @@
           "apps/server/test/s127-coordinator-host-accounts.test.ts",
           "apps/server/test/s136-eval-runtime-truth.test.ts",
           "apps/server/test/s265-all-harnesses-and-quota-phase.test.ts",
+          "apps/server/test/s275-coordinator-model-catalog-and-circuit-breaker.test.ts",
           "apps/server/test/secret-redaction-wiring.test.ts",
           "apps/server/test/single-user-instance.test.ts",
           "apps/server/test/token-auth.test.ts",
@@ -3856,6 +3861,7 @@
           "apps/server/test/s229-coordinator-wake-failed-storm-and-leak.test.ts",
           "apps/server/test/s238-lan-direct-signaling.test.ts",
           "apps/server/test/s265-all-harnesses-and-quota-phase.test.ts",
+          "apps/server/test/s275-coordinator-model-catalog-and-circuit-breaker.test.ts",
           "apps/server/test/screen-upgrade-ownership.test.ts",
           "apps/server/test/secret-request.test.ts",
           "apps/server/test/server-basics.test.ts",
@@ -4135,6 +4141,7 @@
           "apps/server/test/s176-task-ship-merge-prompt.test.ts",
           "apps/server/test/s178-runner-causes-and-path-leak.test.ts",
           "apps/server/test/s207-coordinator-top-models-routing.test.ts",
+          "apps/server/test/s275-coordinator-model-catalog-and-circuit-breaker.test.ts",
           "apps/server/test/schedule-archive.test.ts",
           "apps/server/test/schedules.test.ts",
           "apps/server/test/search-messages.test.ts",

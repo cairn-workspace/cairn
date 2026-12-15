@@ -93,11 +93,13 @@ import {
   dispatchOarWorker,
   disposeWarmWorkersWithoutRunner,
   drainOarSessionFollowups,
+  isDeterministicDispatchError,
   markOarFollowupDeliveredFromRecord,
   markOarFollowupInputRejected,
   markOarFollowupsDeliveredForEpoch,
   noteOarFollowupUserEchoFromRecord,
   providerIdOfModel,
+  recordDeterministicDispatchFailure,
   relayOarWorkerInput,
   resolveWorkerRoute,
   resumeRelayedFollowupsOnTerminalStatus,
@@ -1402,6 +1404,22 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       });
       automationQuiet = settlement.suppress;
       if (updated.status === 'failed') {
+        if (workerFailureText !== null && isDeterministicDispatchError(workerFailureText)) {
+          const meta = oarStreamStoreOf(ctx).readSessionMetadata(updated.id);
+          if (meta?.prompt) {
+            recordDeterministicDispatchFailure({
+              db: ctx.db,
+              teamId: updated.teamId,
+              sessionId: updated.id,
+              parentChiefThreadId: updated.parentChiefThreadId,
+              projectId: updated.projectId,
+              runtime: updated.runtime,
+              ...(meta.model !== undefined ? { model: meta.model } : {}),
+              prompt: meta.prompt,
+              error: workerFailureText,
+            });
+          }
+        }
         scheduledFailureRecorded = recordScheduledSessionFailure(
           {
             db: ctx.db,

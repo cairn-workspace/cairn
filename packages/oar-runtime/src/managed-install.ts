@@ -59,6 +59,9 @@ export interface ProbeManagedRuntimeOptions extends ManagedRuntimeRegistryOverri
   readonly now?: () => number;
   readonly includeModels?: boolean;
   readonly forceRefresh?: boolean;
+  readonly envForRuntime?: (
+    runtime: OarManagedHarnessRuntime,
+  ) => Record<string, string> | undefined;
 }
 
 export interface InstallManagedRuntimeOptions extends ManagedRuntimeRegistryOverrides {
@@ -185,13 +188,35 @@ export async function probeManagedRuntime(
       : undefined;
   const { installState, version, reason } = snapshotInstallState(snapshot);
 
+  const isolatedEnv = opts?.envForRuntime?.(runtime);
+  const envScopeKey =
+    isolatedEnv !== undefined
+      ? `env:${
+          isolatedEnv.XDG_DATA_HOME ??
+          isolatedEnv.CLAUDE_CONFIG_DIR ??
+          isolatedEnv.CODEX_HOME ??
+          isolatedEnv.CAIRN_ANTIGRAVITY_ACCOUNT_DIR ??
+          'custom'
+        }`
+      : undefined;
+
   let authState: OarRuntimeAuthState = 'unsupported';
   let accountLabel: string | undefined;
   const authFn = rt.authStatus;
   if (typeof authFn === 'function') {
     if (snapshot !== undefined && snapshot.kind === 'available') {
       const auth = await withTimeout(
-        singleFlightRuntimeProbe(rt, 'authStatus', () => authFn(snapshot), { forceRefresh }),
+        singleFlightRuntimeProbe(
+          rt,
+          'authStatus',
+          () =>
+            isolatedEnv !== undefined
+              ? (Reflect.apply(authFn, rt, [snapshot, { env: isolatedEnv }]) as Promise<
+                  Awaited<ReturnType<NonNullable<typeof authFn>>>
+                >)
+              : authFn(snapshot),
+          { forceRefresh, ...(envScopeKey !== undefined ? { scopeKey: envScopeKey } : {}) },
+        ),
         timeoutMs,
         undefined,
       );
@@ -226,7 +251,17 @@ export async function probeManagedRuntime(
     typeof listModelsFn === 'function'
   ) {
     const rawResult = await withTimeout(
-      singleFlightRuntimeProbe(rt, 'listModels', () => listModelsFn(snapshot), { forceRefresh }),
+      singleFlightRuntimeProbe(
+        rt,
+        'listModels',
+        () =>
+          isolatedEnv !== undefined
+            ? (Reflect.apply(listModelsFn, rt, [snapshot, { env: isolatedEnv }]) as Promise<
+                Awaited<ReturnType<NonNullable<typeof listModelsFn>>>
+              >)
+            : listModelsFn(snapshot),
+        { forceRefresh, ...(envScopeKey !== undefined ? { scopeKey: envScopeKey } : {}) },
+      ),
       timeoutMs,
       undefined,
     );

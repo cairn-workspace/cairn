@@ -73,7 +73,7 @@ import { productionOarLifecycleOptions } from './runtime/oar/lifecycle-store.js'
 import type { HostToolDefinition } from './runtime/oar/mcp.js';
 import { runStdioMcpBridge } from './runtime/oar/mcp-bridge.js';
 import { createOarPresenceCapabilitiesCollector } from './runtime/oar/presence-capabilities.js';
-import { RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
+import { isRunnerAccountVendor, RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
 import {
   createOarRuntimeClientFor,
   type OarWorkerAdapterOptions,
@@ -695,7 +695,17 @@ export function foregroundRunnerOptions(
       createOarPresenceCapabilitiesCollector({
         signal: input.signal,
         acp: acpRuntime,
-        probeRuntimes: () => probeAllManagedRuntimes({ timeoutMs: 10_000, includeModels: false }),
+        envForRuntime: (runtimeId) => {
+          const vendor = runtimeId === 'claude-code' ? 'claude' : runtimeId;
+          return isRunnerAccountVendor(vendor) ? accounts.resolveProbeEnv(vendor) : undefined;
+        },
+        probeRuntimes: () =>
+          probeAllManagedRuntimes({
+            timeoutMs: 10_000,
+            includeModels: false,
+            envForRuntime: (runtimeId) =>
+              isRunnerAccountVendor(runtimeId) ? accounts.resolveProbeEnv(runtimeId) : undefined,
+          }),
       }),
     machineTools,
     desktop,

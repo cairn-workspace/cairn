@@ -554,6 +554,7 @@ export class RunnerAccountsManager {
   private readonly now: () => number;
   private readonly onChange?: () => void;
   private readonly activeLogins = new Map<string, ActiveLoginEntry>();
+  private readonly lastProbedStates = new Map<string, AccountState>();
   private vendors: Record<RunnerAccountVendor, StoredVendorState>;
 
   constructor(options: RunnerAccountsManagerOptions) {
@@ -823,15 +824,38 @@ export class RunnerAccountsManager {
     explicitAccountId?: string,
   ): { accountId: string; env: Record<string, string> } | null {
     const cur = this.vendors[vendor];
-    const chosenId =
+    let chosenId =
       explicitAccountId !== undefined && cur.accounts[explicitAccountId] !== undefined
         ? explicitAccountId
         : cur.activeAccountId;
+    if (explicitAccountId === undefined && chosenId !== null) {
+      const state = this.lastProbedStates.get(`${vendor}:${chosenId}`);
+      const meta = cur.accounts[chosenId];
+      if (state === 'signed-out' || state === 'expired' || meta?.paused === true) {
+        const healthyId = cur.order.find((id) => {
+          const m = cur.accounts[id];
+          if (m === undefined || m.paused) return false;
+          const st = this.lastProbedStates.get(`${vendor}:${id}`);
+          return st === 'signed-in';
+        });
+        if (healthyId !== undefined) {
+          chosenId = healthyId;
+        }
+      }
+    }
     if (chosenId === null) return null;
     return {
       accountId: chosenId,
       env: accountEnvFor(this.home, vendor, chosenId),
     };
+  }
+
+  resolveProbeEnv(vendor: RunnerAccountVendor): Record<string, string> | undefined {
+    const launch = this.resolveLaunchEnv(vendor);
+    if (launch === null) return undefined;
+    return vendor === 'claude'
+      ? { ...stripClaudeAuthEnv(process.env), ...launch.env }
+      : { ...(process.env as Record<string, string>), ...launch.env };
   }
 
   async probeAccount(
@@ -1044,6 +1068,38 @@ export class RunnerAccountsManager {
     if (meta.limitedUntil !== undefined && meta.limitedUntil > nowMs && state === 'signed-in') {
       state = 'limited';
     }
+
+    const listModelsFn = runtime.listModels;
+    if (state === 'signed-in' && instAvailable && typeof listModelsFn === 'function') {
+      const modelsRaw = await withTimeout(
+        singleFlightRuntimeProbe(
+          runtime,
+          'listModels',
+          () => Reflect.apply(listModelsFn, runtime, [inst, { env: probeEnv }]) as Promise<unknown>,
+          { scopeKey: `account:${meta.id}` },
+        ),
+        this.probeTimeoutMs,
+        null,
+      );
+      if (modelsRaw !== null && modelsRaw !== undefined) {
+        if (Array.isArray(modelsRaw)) {
+          if (modelsRaw.length === 0) state = 'signed-out';
+        } else if (typeof modelsRaw === 'object' && 'kind' in modelsRaw) {
+          const res = modelsRaw as { kind?: unknown; models?: unknown };
+          if (res.kind === 'ok' && Array.isArray(res.models)) {
+            if (res.models.length === 0) state = 'signed-out';
+          } else if (
+            res.kind === 'error' ||
+            res.kind === 'auth_required' ||
+            res.kind === 'unauthorized'
+          ) {
+            state = 'signed-out';
+          }
+        }
+      }
+    }
+
+    this.lastProbedStates.set(`${vendor}:${meta.id}`, state);
 
     return {
       id: meta.id,
@@ -1428,8 +1484,25 @@ export class RunnerAccountsManager {
               ),
             ),
         );
+        let activeAccountId = cur.activeAccountId;
+        const activeEntry =
+          activeAccountId !== null
+            ? entries.find((entry) => entry.id === activeAccountId)
+            : undefined;
+        if (
+          activeEntry === undefined ||
+          activeEntry.state === 'signed-out' ||
+          activeEntry.state === 'expired' ||
+          activeEntry.paused
+        ) {
+          const healthy = entries.find((entry) => entry.state === 'signed-in' && !entry.paused);
+          if (healthy !== undefined && healthy.id !== activeAccountId) {
+            this.setActive(vendor, healthy.id);
+            activeAccountId = healthy.id;
+          }
+        }
         out[vendor] = {
-          activeAccountId: cur.activeAccountId,
+          activeAccountId,
           accounts: entries,
           scope: accountVendorScope(vendor),
         };

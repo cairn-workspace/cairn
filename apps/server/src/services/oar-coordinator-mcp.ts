@@ -94,7 +94,13 @@ import {
 } from './skills.js';
 import { getTodo } from './todo-read.js';
 import { createAutonomousTodo } from './todos.js';
-import { appendTopModel, isTopModelAvailable, resolveTopModelRef } from './top-models.js';
+import {
+  appendTopModel,
+  isTopModelAvailable,
+  listLiveModelCatalog,
+  resolveTopModelRef,
+  validateLiveModelRef,
+} from './top-models.js';
 import { turnProvenance } from './turn-provenance.js';
 
 // A release has no workspace packages on disk: build.mjs bundles the bridge next to dist/index.mjs. From source it is the
@@ -189,6 +195,7 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   'steer_task',
   'stop_task',
   'inspect_task',
+  'list_models',
   'memory_search',
   'memory_write',
   'automations',
@@ -1016,7 +1023,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           model: {
             type: 'string',
             description:
-              'Optional model override (`provider/modelId`) when the owner names a model in chat, Memory, or Project Instructions; omit to use the 1st available model in 常用模型.',
+              'Optional model override (`provider/modelId`) when the owner names a model in chat, Memory, or Project Instructions; call `list_models` first if unsure of the exact model ID, or omit to use the 1st available model in 常用模型.',
           },
           accountId: {
             type: 'string',
@@ -1057,9 +1064,38 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const supersedesTodoId = str(args, 'supersedesTodoId');
         const clientMessageId = str(args, 'clientMessageId');
         const parsedModel =
-          modelArg !== undefined ? resolveTopModelRef(deps.db, deps.teamId, modelArg) : null;
+          modelArg !== undefined
+            ? resolveTopModelRef(deps.db, deps.teamId, modelArg, {
+                ...(machineId !== undefined ? { machineId } : {}),
+              })
+            : null;
         if (modelArg !== undefined && parsedModel === null) {
-          throw new HttpError(400, `Unknown or invalid model: ${modelArg}`);
+          const slash = modelArg.trim().indexOf('/');
+          const hint =
+            slash > 0
+              ? validateLiveModelRef(
+                  deps.db,
+                  deps.teamId,
+                  {
+                    provider: modelArg.trim().slice(0, slash).trim(),
+                    modelId: modelArg
+                      .trim()
+                      .slice(slash + 1)
+                      .trim(),
+                  },
+                  { ...(machineId !== undefined ? { machineId } : {}) },
+                )
+              : {
+                  validModels: listLiveModelCatalog(deps.db, deps.teamId, {
+                    ...(machineId !== undefined ? { machineId } : {}),
+                  }).models,
+                };
+          const preview = hint.validModels.slice(0, 25);
+          const suffix =
+            preview.length > 0
+              ? ` Valid models: ${preview.join(', ')}${hint.validModels.length > preview.length ? ` (+${hint.validModels.length - preview.length} more)` : ''}. Call list_models to inspect the live catalog.`
+              : ' No live models are currently advertised for this provider. Call list_models to inspect available models.';
+          throw new HttpError(400, `Unknown or invalid model: ${modelArg}.${suffix}`);
         }
         if (parsedModel !== null) {
           const ref = {
@@ -1352,6 +1388,40 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           records: stream.records,
           latestGlobalSeq: stream.latestGlobalSeq,
         };
+      },
+    },
+    {
+      name: 'list_models',
+      description:
+        'Read-only live model catalog across all configured providers, online runners, and OAR harnesses. Call this before passing a custom `model` to `dispatch_task` to get exact valid `provider/modelId` strings instead of guessing.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          provider: {
+            type: 'string',
+            description:
+              'Optional provider or runtime filter (e.g. "devin", "claude-code", "codex", "codebuddy", "antigravity").',
+          },
+          machineId: {
+            type: 'string',
+            description: 'Optional runner machine ID or name to filter machine-local catalogs.',
+          },
+          runnableOnly: {
+            type: 'boolean',
+            description: 'If true, only include sources currently runnable on an online runner.',
+          },
+        },
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const providerFilter = str(args, 'provider');
+        const machineFilter = str(args, 'machineId');
+        const runnableOnly = bool(args, 'runnableOnly');
+        return listLiveModelCatalog(deps.db, deps.teamId, {
+          ...(providerFilter !== undefined ? { provider: providerFilter } : {}),
+          ...(machineFilter !== undefined ? { machineId: machineFilter } : {}),
+          ...(runnableOnly !== undefined ? { runnableOnly } : {}),
+        });
       },
     },
     {

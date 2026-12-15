@@ -56,6 +56,7 @@ export interface OarPresenceCapabilitiesOptions {
   readonly acp?: { catalog(): Promise<{ readonly agents: readonly AcpAgentCatalogEntry[] }> };
   /** Override for probing all 18 managed OAR runtimes; defaults to `probeAllManagedRuntimes`. */
   readonly probeRuntimes?: () => Promise<OarRuntimeInventoryEntry[]>;
+  readonly envForRuntime?: (runtimeId: string) => Record<string, string> | undefined;
   readonly cacheTtlMs?: number;
   readonly probeTimeoutMs?: number;
   readonly now?: () => number;
@@ -305,6 +306,17 @@ interface ProbeCtx {
   readonly log: (line: string) => void;
   readonly signal?: AbortSignal;
   readonly forceRefresh?: boolean;
+  readonly envForRuntime?: (runtimeId: string) => Record<string, string> | undefined;
+}
+
+function probeEnvScopeKey(env: Record<string, string> | undefined): string | undefined {
+  if (env === undefined) return undefined;
+  const marker =
+    env.XDG_DATA_HOME ??
+    env.CLAUDE_CONFIG_DIR ??
+    env.CODEX_HOME ??
+    env.CAIRN_ANTIGRAVITY_ACCOUNT_DIR;
+  return marker !== undefined ? `env:${marker}` : 'env:custom';
 }
 
 async function resolveOnceInstallation(
@@ -342,11 +354,13 @@ async function probeAuthWithInstallation(
   runtime: SessionlessRuntime,
   inst: AvailableInstallation,
   ctx: ProbeCtx,
+  env?: Record<string, string>,
 ): Promise<SessionlessResult<AuthStatusSummary>> {
   if (typeof runtime.authStatus !== 'function') {
     return unsupportedResult('authStatus');
   }
   ctx.recordSpawn();
+  const scopeKey = probeEnvScopeKey(env);
   const raw = await withAbortableTimeout(
     async (signal) =>
       await singleFlightRuntimeProbe(
@@ -356,10 +370,13 @@ async function probeAuthWithInstallation(
           (
             runtime.authStatus as (
               installation: AvailableInstallation,
-              options?: { signal?: AbortSignal },
+              options?: { signal?: AbortSignal; env?: Record<string, string> },
             ) => Promise<unknown>
-          )(inst, { signal }),
-        { forceRefresh: ctx.forceRefresh },
+          )(inst, { signal, ...(env !== undefined ? { env } : {}) }),
+        {
+          forceRefresh: ctx.forceRefresh,
+          ...(scopeKey !== undefined ? { scopeKey } : {}),
+        },
       ),
     ctx.timeoutMs,
     ctx.signal,
@@ -399,11 +416,13 @@ async function probeModelsWithInstallation(
   runtime: SessionlessRuntime,
   inst: AvailableInstallation,
   ctx: ProbeCtx,
+  env?: Record<string, string>,
 ): Promise<SessionlessResult<readonly ModelSummary[]>> {
   if (typeof runtime.listModels !== 'function') {
     return unsupportedResult('listModels');
   }
   ctx.recordSpawn();
+  const scopeKey = probeEnvScopeKey(env);
   const raw = await withAbortableTimeout(
     async (signal) =>
       await singleFlightRuntimeProbe(
@@ -413,10 +432,13 @@ async function probeModelsWithInstallation(
           (
             runtime.listModels as (
               installation: AvailableInstallation,
-              options?: { signal?: AbortSignal },
+              options?: { signal?: AbortSignal; env?: Record<string, string> },
             ) => Promise<unknown>
-          )(inst, { signal }),
-        { forceRefresh: ctx.forceRefresh },
+          )(inst, { signal, ...(env !== undefined ? { env } : {}) }),
+        {
+          forceRefresh: ctx.forceRefresh,
+          ...(scopeKey !== undefined ? { scopeKey } : {}),
+        },
       ),
     ctx.timeoutMs,
     ctx.signal,
@@ -444,9 +466,10 @@ async function probeAntigravity(
       models: unsupportedResult('listModels', 'not_found'),
     });
   }
+  const env = ctx.envForRuntime?.('antigravity');
   const [auth, models] = await Promise.all([
-    probeAuthWithInstallation(runtime, raw, ctx),
-    probeModelsWithInstallation(runtime, raw, ctx),
+    probeAuthWithInstallation(runtime, raw, ctx, env),
+    probeModelsWithInstallation(runtime, raw, ctx, env),
   ]);
   return mapAntigravityInventory({ installation, auth, models });
 }
@@ -464,7 +487,8 @@ async function probeCodex(
         : timedOutResult('authStatus');
     return mapCodexLogin(installation, authFallback, now());
   }
-  const auth = await probeAuthWithInstallation(runtime, raw, ctx);
+  const env = ctx.envForRuntime?.('codex');
+  const auth = await probeAuthWithInstallation(runtime, raw, ctx, env);
   return mapCodexLogin(installation, auth, now());
 }
 
@@ -473,7 +497,8 @@ async function probeDevin(runtime: SessionlessRuntime, ctx: ProbeCtx): Promise<D
   if (raw === undefined || raw.kind !== 'available') {
     return mapDevinReport(installation, unsupportedResult('listModels', 'not_found'));
   }
-  const models = await probeModelsWithInstallation(runtime, raw, ctx);
+  const env = ctx.envForRuntime?.('devin');
+  const models = await probeModelsWithInstallation(runtime, raw, ctx, env);
   return mapDevinReport(installation, models);
 }
 
@@ -594,6 +619,7 @@ export function createOarPresenceCapabilitiesCollector(
       log,
       ...(signal !== undefined ? { signal } : {}),
       ...(forceRefresh !== undefined ? { forceRefresh } : {}),
+      ...(options.envForRuntime !== undefined ? { envForRuntime: options.envForRuntime } : {}),
     };
     const [antigravity, codexLogin, devin, acp] = await Promise.all([
       probeAntigravity(antigravityRt, ctx),

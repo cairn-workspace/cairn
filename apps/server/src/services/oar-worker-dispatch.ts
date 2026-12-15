@@ -1391,6 +1391,126 @@ async function selectWorkerDispatchRoute(
   return { route: first, target: firstOutcome?.target ?? (await attempt(first)) };
 }
 
+const DETERMINISTIC_DISPATCH_ERROR_PATTERNS: readonly RegExp[] = [
+  /invalid\s+params/i,
+  /session\/set_config_option/i,
+  /unknown\s+(?:or\s+invalid\s+)?model/i,
+  /(?:unsupported|invalid)\s+model/i,
+  /model\s+[^\n]{1,120}\s+not\s+found/i,
+  /validation\s+(?:error|failed)/i,
+  /invalid_request_error|invalid\s+argument/i,
+  /error\s+-32602/i,
+];
+
+const DETERMINISTIC_CIRCUIT_BREAKER_WINDOW_MS = 5 * 60_000;
+const ACTIVE_DISPATCH_DEDUP_WINDOW_MS = 2 * 60_000;
+const ACTIVE_DEDUP_STATUSES: readonly string[] = [
+  'opening',
+  'active',
+  'queued',
+  'starting',
+  'running',
+];
+
+interface DeterministicFailureEntry {
+  readonly teamId: string;
+  readonly sessionId: string;
+  readonly error: string;
+  readonly recordedAt: number;
+  readonly count: number;
+}
+
+interface ActiveDispatchEntry {
+  readonly teamId: string;
+  readonly sessionId: string;
+  readonly recordedAt: number;
+}
+
+interface DispatchGuardStore {
+  readonly deterministicFailureBreaker: Map<string, DeterministicFailureEntry>;
+  readonly activeDispatchIndex: Map<string, ActiveDispatchEntry>;
+}
+
+const dispatchGuardStores = new WeakMap<object, DispatchGuardStore>();
+
+function dispatchGuardStoreOf(db: object): DispatchGuardStore {
+  let store = dispatchGuardStores.get(db);
+  if (store === undefined) {
+    store = {
+      deterministicFailureBreaker: new Map<string, DeterministicFailureEntry>(),
+      activeDispatchIndex: new Map<string, ActiveDispatchEntry>(),
+    };
+    dispatchGuardStores.set(db, store);
+  }
+  return store;
+}
+
+export function isDeterministicDispatchError(errorText: string): boolean {
+  const trimmed = errorText.trim();
+  if (!trimmed) return false;
+  return DETERMINISTIC_DISPATCH_ERROR_PATTERNS.some((re) => re.test(trimmed));
+}
+
+function normalizePromptForDedup(prompt: string): string {
+  return prompt.trim().replace(/\s+/g, ' ');
+}
+
+function dispatchFingerprint(input: {
+  teamId: string;
+  parentChiefThreadId: string | null | undefined;
+  projectId: string | null | undefined;
+  runtime: string;
+  model: string | undefined;
+  prompt: string;
+}): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        input.teamId,
+        input.parentChiefThreadId ?? null,
+        input.projectId ?? null,
+        input.runtime,
+        input.model ?? null,
+        normalizePromptForDedup(input.prompt),
+      ]),
+    )
+    .digest('hex');
+}
+
+export function recordDeterministicDispatchFailure(input: {
+  db: object;
+  teamId: string;
+  sessionId: string;
+  parentChiefThreadId: string | null | undefined;
+  projectId: string | null | undefined;
+  runtime: string;
+  model?: string | undefined;
+  prompt: string;
+  error: string;
+  now?: number;
+}): void {
+  if (!isDeterministicDispatchError(input.error)) return;
+  const store = dispatchGuardStoreOf(input.db);
+  const key = dispatchFingerprint({
+    teamId: input.teamId,
+    parentChiefThreadId: input.parentChiefThreadId,
+    projectId: input.projectId,
+    runtime: input.runtime,
+    model: input.model,
+    prompt: input.prompt,
+  });
+  const recordedAt = input.now ?? nowMs();
+  const prev = store.deterministicFailureBreaker.get(key);
+  store.deterministicFailureBreaker.set(key, {
+    teamId: input.teamId,
+    sessionId: input.sessionId,
+    error: input.error.trim().slice(0, 400),
+    recordedAt,
+    count: (prev?.count ?? 0) + 1,
+  });
+  store.activeDispatchIndex.delete(key);
+}
+
 export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
   deps: OarWorkerDispatchDeps,
   body: T,
@@ -1447,6 +1567,38 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         },
       );
       const { runner, workspaceOverride, rateLimited } = target;
+      const dedupKey = dispatchFingerprint({
+        teamId: deps.teamId,
+        parentChiefThreadId: body.parentChiefThreadId ?? null,
+        projectId,
+        runtime: route.runtime,
+        model: route.model,
+        prompt: body.prompt,
+      });
+      const guardStore = dispatchGuardStoreOf(deps.db);
+      const currentTime = nowMs();
+      const breaker = guardStore.deterministicFailureBreaker.get(dedupKey);
+      if (breaker !== undefined) {
+        if (currentTime - breaker.recordedAt <= DETERMINISTIC_CIRCUIT_BREAKER_WINDOW_MS) {
+          throw new HttpError(
+            400,
+            `Circuit breaker open: identical dispatch already failed with a deterministic validation/parameter error (${breaker.error}). Call list_models to verify valid model IDs or change the task parameters before retrying.`,
+          );
+        }
+        guardStore.deterministicFailureBreaker.delete(dedupKey);
+      }
+      if (body.clientMessageId === undefined && body.parentChiefThreadId) {
+        const activeEntry = guardStore.activeDispatchIndex.get(dedupKey);
+        if (activeEntry !== undefined) {
+          if (currentTime - activeEntry.recordedAt <= ACTIVE_DISPATCH_DEDUP_WINDOW_MS) {
+            const activeRow = sessionRow(deps.db, activeEntry.sessionId);
+            if (activeRow !== undefined && ACTIVE_DEDUP_STATUSES.includes(activeRow.status)) {
+              return { row: activeRow, created: false };
+            }
+          }
+          guardStore.activeDispatchIndex.delete(dedupKey);
+        }
+      }
       if (modelFallback !== undefined) {
         deps.logger?.warn(
           { event: 'oar_worker_top_model_fallback', teamId: deps.teamId, ...modelFallback },
@@ -1542,6 +1694,13 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
       if (!deps.machineHub.sendToMachine(runner.id, event)) {
         await deps.store.updateSessionStatus({ sessionId: row.id, status: 'failed' });
         throw new HttpError(409, 'Runner is offline.');
+      }
+      if (body.parentChiefThreadId) {
+        guardStore.activeDispatchIndex.set(dedupKey, {
+          teamId: deps.teamId,
+          sessionId: row.id,
+          recordedAt: nowMs(),
+        });
       }
       return { row, created: true };
     },

@@ -52,6 +52,14 @@ function seedTwoAccounts(s: TestServer, machineId: string) {
     .set({
       capabilities: {
         ...(existing?.capabilities ?? {}),
+        runtimes: [
+          {
+            runtime: 'claude',
+            installState: 'available',
+            authState: 'logged_in',
+            models: [{ id: 'claude-sonnet-4-5', name: 'Claude Sonnet 4.5' }],
+          },
+        ],
         accounts: {
           claude: {
             activeAccountId: 'acct-a',
