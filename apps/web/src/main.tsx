@@ -15,6 +15,13 @@ applyLocaleLang(readStoredLocale(bootStorage));
 trackPointerFocus();
 armBootSearchShortcut();
 
+function syncPageHidden(): void {
+  document.documentElement.dataset.pageHidden =
+    document.visibilityState === 'hidden' ? 'true' : 'false';
+}
+syncPageHidden();
+document.addEventListener('visibilitychange', syncPageHidden);
+
 const container = document.getElementById('root');
 if (container == null) {
   throw new Error('#root missing in index.html');

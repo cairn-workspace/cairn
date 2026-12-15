@@ -51,6 +51,27 @@ import { screenControlStatus, useScreenControl } from './screen-control.js';
 import { ThreadLink } from './thread-link.js';
 import { PANE_PARAM } from './work-panel.js';
 
+type PrewarmComputerCandidate = {
+  id: string;
+  kind: string;
+  state: string;
+  machine: { online: boolean };
+};
+
+export function prewarmDesktopIds(computers: readonly PrewarmComputerCandidate[]): string[] {
+  const ids: string[] = [];
+  for (const candidate of computers) {
+    if (candidate.kind === 'desktop' && candidate.state === 'running' && candidate.machine.online) {
+      ids.push(candidate.id);
+    }
+  }
+  return ids;
+}
+
+export function prewarmDesktopKey(computers: readonly PrewarmComputerCandidate[]): string {
+  return prewarmDesktopIds(computers).join('\u0000');
+}
+
 export function coordinatorMachine(machines: readonly MachineRow[]): MachineRow | null {
   const online = machines.filter((machine) => machine.online === true);
   const pool = online.length > 0 ? online : machines;
@@ -566,7 +587,11 @@ export function ComputersTab({
     );
   };
 
-  const computers = (computersQ.data ?? []).filter((computer) => computer.kind !== 'browser');
+  const computers = useMemo(
+    () => (computersQ.data ?? []).filter((computer) => computer.kind !== 'browser'),
+    [computersQ.data],
+  );
+  const desktopPrewarmKey = useMemo(() => prewarmDesktopKey(computers), [computers]);
   const computer = selected === null ? null : machineScreenComputer(computers, selected.id);
   const desktopComputer = selected === null ? null : machineDesktopComputer(computers, selected.id);
   // 接管 on a runner with a desktop holds that desktop, so the live stream reopens for control.
@@ -578,17 +603,11 @@ export function ComputersTab({
   const screen = useScreenControl(control);
   useKeyCommand('desktop.shrink', () => setEnlarged(false), enlarged && !screen.held);
   useEffect(() => {
-    if (!live || teamId === undefined || screens !== undefined) return;
-    for (const candidate of computers) {
-      if (
-        candidate.kind === 'desktop' &&
-        candidate.state === 'running' &&
-        candidate.machine.online
-      ) {
-        prewarmComputerScreen(teamId, candidate.id);
-      }
+    if (!live || teamId === undefined || screens !== undefined || desktopPrewarmKey === '') return;
+    for (const id of desktopPrewarmKey.split('\u0000')) {
+      prewarmComputerScreen(teamId, id);
     }
-  }, [live, teamId, screens, computers]);
+  }, [live, teamId, screens, desktopPrewarmKey]);
   const loadShellAdapter = useMemo(
     () =>
       createMachineShellAdapter(t('手动终端已就绪；当前未连接执行机终端，按键不会发送到执行机。')),

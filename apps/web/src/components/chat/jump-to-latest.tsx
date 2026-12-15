@@ -40,10 +40,39 @@ export function JumpToLatestButton({
   useEffect(() => {
     const viewport = resolveViewport();
     if (!viewport) return;
+    let clamped: { scrollHeight: number; clientHeight: number; scrollTop: number } | null = null;
     const sync = () => {
       const dist = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
-      if (followingRef.current && dist > 2) scrollToEnd({ behavior: 'instant' });
+      if (followingRef.current && dist > 2) {
+        const sameClamped =
+          clamped !== null &&
+          clamped.scrollHeight === viewport.scrollHeight &&
+          clamped.clientHeight === viewport.clientHeight &&
+          Math.abs(clamped.scrollTop - viewport.scrollTop) <= 2;
+        if (!sameClamped) {
+          scrollToEnd({ behavior: 'instant' });
+          const afterDist = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
+          clamped =
+            afterDist > 2
+              ? {
+                  scrollHeight: viewport.scrollHeight,
+                  clientHeight: viewport.clientHeight,
+                  scrollTop: viewport.scrollTop,
+                }
+              : null;
+        }
+      } else {
+        clamped = null;
+      }
       setActive(dist > threshold);
+    };
+    let frame = 0;
+    const scheduleSync = () => {
+      if (frame !== 0) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        sync();
+      });
     };
     const onWheel = (event: WheelEvent) => {
       if (event.deltaY < 0) followingRef.current = false;
@@ -56,11 +85,11 @@ export function JumpToLatestButton({
     for (const type of ['touchmove', 'keydown', 'pointerdown'] as const) {
       viewport.addEventListener(type, stopFollowing, { passive: true });
     }
-    viewport.addEventListener('scroll', sync, { passive: true });
-    const ro = new ResizeObserver(sync);
+    viewport.addEventListener('scroll', scheduleSync, { passive: true });
+    const ro = new ResizeObserver(scheduleSync);
     ro.observe(viewport);
     for (const child of viewport.children) ro.observe(child);
-    const mo = new MutationObserver(sync);
+    const mo = new MutationObserver(scheduleSync);
     mo.observe(viewport, { childList: true, subtree: true, characterData: true });
     return () => {
       stopFollowing();
@@ -68,9 +97,10 @@ export function JumpToLatestButton({
       for (const type of ['touchmove', 'keydown', 'pointerdown'] as const) {
         viewport.removeEventListener(type, stopFollowing);
       }
-      viewport.removeEventListener('scroll', sync);
+      viewport.removeEventListener('scroll', scheduleSync);
       ro.disconnect();
       mo.disconnect();
+      if (frame !== 0) cancelAnimationFrame(frame);
     };
   }, [scrollToEnd, threshold]);
 

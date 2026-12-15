@@ -1,4 +1,4 @@
-import { type RefObject, useCallback, useEffect } from 'react';
+import { type RefObject, useEffect } from 'react';
 
 export type ScrollFadeOrientation = 'vertical' | 'horizontal' | 'both';
 
@@ -10,14 +10,98 @@ export type UseScrollFadeOptions = {
 
 type FadeSide = 'top' | 'bottom' | 'left' | 'right';
 
-function readFadeSize(el: HTMLElement, side: FadeSide, override?: number): number {
-  if (override != null) return override;
-  const style = getComputedStyle(el);
-  for (const name of [`--scroll-fade-size-${side}`, '--scroll-fade-size']) {
-    const n = Number.parseFloat(style.getPropertyValue(name).trim());
-    if (Number.isFinite(n) && n > 0) return n;
+export type ScrollFadeTarget = {
+  scrollTop: number;
+  scrollHeight: number;
+  clientHeight: number;
+  scrollLeft: number;
+  scrollWidth: number;
+  clientWidth: number;
+  style: {
+    setProperty: (property: string, value: string) => void;
+  };
+};
+
+export type ComputedStyleReader = (el: ScrollFadeTarget) => {
+  getPropertyValue: (property: string) => string;
+};
+
+export type ScrollFadeSyncOptions = {
+  orientation?: ScrollFadeOrientation;
+  fadeSize?: number;
+  getComputedStyleFn?: ComputedStyleReader;
+};
+
+export type ScrollFadeSyncController = {
+  sync: () => void;
+  resetCache: () => void;
+};
+
+function readFadeSizes(
+  el: ScrollFadeTarget,
+  override?: number,
+  getComputedStyleFn?: ComputedStyleReader,
+): Record<FadeSide, number> {
+  if (override != null) {
+    return { top: override, bottom: override, left: override, right: override };
   }
-  return 28;
+  const style = getComputedStyleFn ? getComputedStyleFn(el) : getComputedStyle(el as HTMLElement);
+  const sharedRaw = Number.parseFloat(style.getPropertyValue('--scroll-fade-size').trim());
+  const shared = Number.isFinite(sharedRaw) && sharedRaw > 0 ? sharedRaw : 28;
+  const sideSize = (side: FadeSide): number => {
+    const specific = Number.parseFloat(style.getPropertyValue(`--scroll-fade-size-${side}`).trim());
+    return Number.isFinite(specific) && specific > 0 ? specific : shared;
+  };
+  return {
+    top: sideSize('top'),
+    bottom: sideSize('bottom'),
+    left: sideSize('left'),
+    right: sideSize('right'),
+  };
+}
+
+export function createScrollFadeSync(
+  el: ScrollFadeTarget,
+  options: ScrollFadeSyncOptions = {},
+): ScrollFadeSyncController {
+  const orientation = options.orientation ?? 'vertical';
+  const fadeSize = options.fadeSize;
+  const getComputedStyleFn = options.getComputedStyleFn;
+  let cachedSizes: Record<FadeSide, number> | null = null;
+  const lastWritten: Partial<Record<FadeSide, string>> = {};
+
+  const setIfChanged = (side: FadeSide, value: string): void => {
+    if (lastWritten[side] === value) return;
+    lastWritten[side] = value;
+    el.style.setProperty(`--scroll-fade-${side}`, value);
+  };
+
+  const sync = (): void => {
+    if (cachedSizes === null) {
+      cachedSizes = readFadeSizes(el, fadeSize, getComputedStyleFn);
+    }
+    if (orientation === 'vertical' || orientation === 'both') {
+      const { scrollTop, scrollHeight, clientHeight } = el;
+      const atTop = scrollTop <= 2;
+      const atBottom = scrollTop + clientHeight >= scrollHeight - 2;
+      setIfChanged('top', atTop ? '0px' : `${cachedSizes.top}px`);
+      setIfChanged('bottom', atBottom ? '0px' : `${cachedSizes.bottom}px`);
+    }
+    if (orientation === 'horizontal' || orientation === 'both') {
+      const { scrollLeft, scrollWidth, clientWidth } = el;
+      const atLeft = scrollLeft <= 2;
+      const atRight = scrollLeft + clientWidth >= scrollWidth - 2;
+      setIfChanged('left', atLeft ? '0px' : `${cachedSizes.left}px`);
+      setIfChanged('right', atRight ? '0px' : `${cachedSizes.right}px`);
+    }
+  };
+
+  return {
+    sync,
+    resetCache: () => {
+      cachedSizes = null;
+    },
+  };
 }
 
 function clearFadeVars(el: HTMLElement): void {
@@ -41,27 +125,6 @@ export function useScrollFade(
   const fadeSize = options.fadeSize;
   const enabled = options.enabled ?? true;
 
-  const sync = useCallback(() => {
-    const el = ref.current;
-    if (!el) return;
-    const size = (side: FadeSide) => readFadeSize(el, side, fadeSize);
-
-    if (orientation === 'vertical' || orientation === 'both') {
-      const { scrollTop, scrollHeight, clientHeight } = el;
-      const atTop = scrollTop <= 2;
-      const atBottom = scrollTop + clientHeight >= scrollHeight - 2;
-      el.style.setProperty('--scroll-fade-top', atTop ? '0px' : `${size('top')}px`);
-      el.style.setProperty('--scroll-fade-bottom', atBottom ? '0px' : `${size('bottom')}px`);
-    }
-    if (orientation === 'horizontal' || orientation === 'both') {
-      const { scrollLeft, scrollWidth, clientWidth } = el;
-      const atLeft = scrollLeft <= 2;
-      const atRight = scrollLeft + clientWidth >= scrollWidth - 2;
-      el.style.setProperty('--scroll-fade-left', atLeft ? '0px' : `${size('left')}px`);
-      el.style.setProperty('--scroll-fade-right', atRight ? '0px' : `${size('right')}px`);
-    }
-  }, [ref, orientation, fadeSize]);
-
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -69,35 +132,35 @@ export function useScrollFade(
       clearFadeVars(el);
       return;
     }
-    el.style.setProperty('--scroll-fade-top', '0px');
-    el.style.setProperty('--scroll-fade-bottom', '0px');
-    el.style.setProperty('--scroll-fade-left', '0px');
-    el.style.setProperty('--scroll-fade-right', '0px');
-    sync();
-    el.addEventListener('scroll', sync, { passive: true });
-    const ro = new ResizeObserver(sync);
+    const controller = createScrollFadeSync(el, { orientation, fadeSize });
+    controller.sync();
+    let frame = 0;
+    const scheduleSync = () => {
+      if (frame !== 0) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        controller.sync();
+      });
+    };
+    el.addEventListener('scroll', scheduleSync, { passive: true });
+    const ro = new ResizeObserver(scheduleSync);
     const observeBox = () => {
       ro.disconnect();
       ro.observe(el, { box: 'border-box' });
       for (const child of el.children) ro.observe(child, { box: 'border-box' });
     };
     observeBox();
-    let mutationFrame = 0;
     const mo = new MutationObserver((records) => {
       if (records.some((record) => record.target === el)) observeBox();
-      if (mutationFrame !== 0) return;
-      mutationFrame = requestAnimationFrame(() => {
-        mutationFrame = 0;
-        sync();
-      });
+      scheduleSync();
     });
     mo.observe(el, { childList: true, subtree: true, characterData: true });
     return () => {
-      el.removeEventListener('scroll', sync);
+      el.removeEventListener('scroll', scheduleSync);
       ro.disconnect();
       mo.disconnect();
-      cancelAnimationFrame(mutationFrame);
+      if (frame !== 0) cancelAnimationFrame(frame);
       clearFadeVars(el);
     };
-  }, [ref, enabled, sync]);
+  }, [ref, enabled, orientation, fadeSize]);
 }

@@ -2054,6 +2054,7 @@
           "apps/web/test/desktop-host-confirm.test.ts",
           "apps/web/test/desktop-host-panel.test.tsx",
           "apps/web/test/first-run-checklist-model.test.ts",
+          "apps/web/test/idle-scroll-stability.test.ts",
           "apps/web/test/machine-delete-invalidation.test.ts",
           "apps/web/test/machine-label.test.ts",
           "apps/web/test/machines-panel-runtime.test.ts",

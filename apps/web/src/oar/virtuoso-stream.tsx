@@ -15,6 +15,66 @@ import {
 } from 'react';
 import { type Components, Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 
+export const SNAP_BOTTOM_DEADBAND_PX = 2;
+
+export function shouldSnapToBottom(
+  scrollTop: number,
+  maxTop: number,
+  deadband = SNAP_BOTTOM_DEADBAND_PX,
+): boolean {
+  return Math.abs(scrollTop - maxTop) > deadband;
+}
+
+export type BottomSnapController = {
+  snap: (scrollParent: Pick<HTMLElement, 'scrollTop' | 'scrollHeight' | 'clientHeight'>) => boolean;
+  reset: () => void;
+};
+
+export function createBottomSnapController(
+  deadband = SNAP_BOTTOM_DEADBAND_PX,
+): BottomSnapController {
+  let inFlight = false;
+  let clamped: { scrollHeight: number; clientHeight: number; scrollTop: number } | null = null;
+
+  return {
+    snap(scrollParent) {
+      if (inFlight) return false;
+      const maxTop = Math.max(0, scrollParent.scrollHeight - scrollParent.clientHeight);
+      if (!shouldSnapToBottom(scrollParent.scrollTop, maxTop, deadband)) {
+        clamped = null;
+        return false;
+      }
+      if (
+        clamped !== null &&
+        clamped.scrollHeight === scrollParent.scrollHeight &&
+        clamped.clientHeight === scrollParent.clientHeight &&
+        Math.abs(clamped.scrollTop - scrollParent.scrollTop) <= deadband
+      ) {
+        return false;
+      }
+      inFlight = true;
+      try {
+        scrollParent.scrollTop = maxTop;
+        if (shouldSnapToBottom(scrollParent.scrollTop, maxTop, deadband)) {
+          clamped = {
+            scrollHeight: scrollParent.scrollHeight,
+            clientHeight: scrollParent.clientHeight,
+            scrollTop: scrollParent.scrollTop,
+          };
+        } else {
+          clamped = null;
+        }
+        return true;
+      } finally {
+        inFlight = false;
+      }
+    },
+    reset() {
+      clamped = null;
+    },
+  };
+}
+
 export interface EarlierPages {
   loading: boolean;
   failed: boolean;
@@ -198,12 +258,11 @@ export function VirtuosoStream({
 
   const firstItemIndex = firstItemIndexRef.current;
 
+  const snapControllerRef = useRef(createBottomSnapController());
+
   const snapToBottom = useCallback(() => {
     if (scrollParent === null) return;
-    const maxTop = Math.max(0, scrollParent.scrollHeight - scrollParent.clientHeight);
-    if (Math.abs(scrollParent.scrollTop - maxTop) > 0.1) {
-      scrollParent.scrollTop = maxTop;
-    }
+    snapControllerRef.current.snap(scrollParent);
   }, [scrollParent]);
 
   const alignAnchor = useCallback(() => {
@@ -262,6 +321,7 @@ export function VirtuosoStream({
   useEffect(() => {
     setSettled(false);
     settledRef.current = false;
+    snapControllerRef.current.reset();
   }, [cacheKey]);
 
   useEffect(() => {

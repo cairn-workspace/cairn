@@ -559,6 +559,9 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 
 @utility live-pulse {
   animation: live-pulse 1.2s ease-in-out infinite;
+  :is(html[data-page-hidden="true"], [hidden], [data-state="closed"]) & {
+    animation-play-state: paused;
+  }
   @media (prefers-reduced-motion: reduce) {
     animation: none;
     opacity: 0.7;
@@ -795,6 +798,7 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   stroke: var(--primary);
 }
 
+:is(html[data-page-hidden="true"], [hidden], [data-state="closed"]) .cairn-logo-loader-fg,
 .cairn-logo-loader[data-paused="true"] .cairn-logo-loader-fg {
   animation-play-state: paused;
 }
@@ -1334,6 +1338,9 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   @media (prefers-reduced-motion: no-preference) {
     animation: spin-ring-rotate var(--dur-spin) linear infinite;
   }
+  :is(html[data-page-hidden="true"], [hidden], [data-state="closed"]) & {
+    animation-play-state: paused;
+  }
 }
 
 @utility check-scale {
@@ -1523,6 +1530,9 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   &:last-child {
     animation-delay: -1.2s;
   }
+  :is(html[data-page-hidden="true"], [hidden], [data-state="closed"]) & {
+    animation-play-state: paused;
+  }
   @media (prefers-reduced-motion: reduce) {
     stroke-dasharray: none;
     animation: none;
@@ -1578,6 +1588,10 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   animation: shimmer-sweep 2s linear infinite;
+
+  :is(html[data-page-hidden="true"], [hidden], [data-state="closed"]) & {
+    animation-play-state: paused;
+  }
 
   @media (prefers-reduced-motion: reduce) {
     animation: none;
