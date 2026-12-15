@@ -1061,6 +1061,10 @@ export interface RunnerHttpServer {
  */
 export async function serveRunnerApp(stack: SelfUseStack): Promise<RunnerHttpServer> {
   const { serve } = await import('@hono/node-server');
+  const { closeUnclaimedUpgrades } = await import('../../apps/server/src/lib/upgrade-claims.js');
+  const { attachTeamStreamSockets } = await import(
+    '../../apps/server/src/services/team-stream-socket.js'
+  );
   const wrappedFetch: typeof stack.s.app.fetch = async (request, env, executionCtx) => {
     const pathname = new URL(request.url, 'http://127.0.0.1').pathname;
     let forwardReq = request;
@@ -1082,9 +1086,13 @@ export async function serveRunnerApp(stack: SelfUseStack): Promise<RunnerHttpSer
   };
   const server = serve({ fetch: wrappedFetch, port: 0, hostname: '127.0.0.1' }) as Server;
   applyServerHttpTimeouts(server);
+  const stopTeamStreams = attachTeamStreamSockets(server, stack.s.ctx);
+  const stopUnclaimedUpgrades = closeUnclaimedUpgrades(server);
   await new Promise<void>((done) => server.once('listening', done));
   const address = server.address();
   const stopServer = async () => {
+    stopUnclaimedUpgrades();
+    stopTeamStreams();
     server.closeAllConnections();
     await new Promise<void>((done) => server.close(() => done()));
   };

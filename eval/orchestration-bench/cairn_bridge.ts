@@ -76,6 +76,10 @@ interface PlaywrightLocator {
   fill(value: string): Promise<void>;
   click(): Promise<void>;
   innerText(): Promise<string>;
+  allInnerTexts(): Promise<string[]>;
+  count(): Promise<number>;
+  last(): PlaywrightLocator;
+  scrollIntoViewIfNeeded(): Promise<void>;
 }
 
 interface PlaywrightPage {
@@ -84,6 +88,7 @@ interface PlaywrightPage {
   locator(selector: string): PlaywrightLocator;
   screenshot(opts: { path: string; fullPage: boolean }): Promise<unknown>;
   waitForTimeout(ms: number): Promise<void>;
+  url(): string;
   video(): { path(): Promise<string> } | null;
 }
 
@@ -124,43 +129,177 @@ function gitOut(cwd: string, args: string[]): string {
 const TERMINAL_OR_IDLE_WORKER =
   /^(completed|closed|done|failed|killed|stopped|succeeded|warm_idle|disposed)$/;
 
-interface ToolCallTrace {
+export interface ToolCallTrace {
   name: string;
   status: string;
   summary: string;
 }
 
-function extractOarToolCalls(records: unknown[]): ToolCallTrace[] {
-  const calls: ToolCallTrace[] = [];
-  for (const rec of records) {
-    if (!rec || typeof rec !== 'object') continue;
-    const r = rec as Record<string, unknown>;
-    const kind = String(r.kind ?? r.type ?? '');
-    if (kind === 'tool_use' || kind === 'tool_call' || kind === 'tool') {
-      const name = String(r.toolName ?? r.name ?? r.tool ?? 'tool');
-      const status = String(r.status ?? r.state ?? 'ok');
-      const rawArgs = r.input ?? r.args ?? r.arguments ?? r.command ?? '';
-      const summary =
-        typeof rawArgs === 'string' ? rawArgs.slice(0, 140) : JSON.stringify(rawArgs).slice(0, 140);
-      calls.push({ name, status, summary });
-    } else if (r.payload && typeof r.payload === 'object') {
-      const p = r.payload as Record<string, unknown>;
-      const pKind = String(p.kind ?? p.type ?? '');
-      if (pKind === 'tool_use' || pKind === 'tool_call' || pKind === 'tool_result') {
-        const name = String(p.toolName ?? p.name ?? p.tool ?? pKind);
-        const status = String(p.status ?? (p.isError ? 'error' : 'ok'));
-        const summary = JSON.stringify(p.input ?? p.args ?? p.command ?? '').slice(0, 140);
-        calls.push({ name, status, summary });
-      }
+function asPlainObject(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function firstNonEmptyString(
+  obj: Record<string, unknown> | null,
+  keys: readonly string[],
+): string | null {
+  if (!obj) return null;
+  for (const key of keys) {
+    const val = obj[key];
+    if (typeof val === 'string' && val.trim().length > 0) return val.trim();
+  }
+  return null;
+}
+
+function summarizeToolArgs(raw: unknown): string {
+  if (raw === undefined || raw === null) return '';
+  if (typeof raw === 'string') return raw.trim().slice(0, 160);
+  if (typeof raw === 'number' || typeof raw === 'boolean') return String(raw);
+  try {
+    const json = JSON.stringify(raw);
+    if (!json || json === '{}' || json === '[]' || json === '""') return '';
+    return json.slice(0, 160);
+  } catch {
+    return '';
+  }
+}
+
+function extractToolPayloadFields(p: Record<string, unknown>): {
+  callId: string | null;
+  name: string | null;
+  status: string;
+  summary: string;
+} {
+  const nestedContainers = ['toolCall', 'tool_call', 'call', 'toolResult', 'tool_result']
+    .map((k) => asPlainObject(p[k]))
+    .filter((v): v is Record<string, unknown> => v !== null);
+  const toolObj = asPlainObject(p.tool);
+
+  const callId =
+    firstNonEmptyString(p, ['callId', 'call_id', 'toolCallId', 'tool_call_id', 'id']) ??
+    nestedContainers
+      .map((c) => firstNonEmptyString(c, ['callId', 'call_id', 'toolCallId', 'tool_call_id', 'id']))
+      .find((v): v is string => v !== null) ??
+    null;
+
+  let name =
+    firstNonEmptyString(p, ['name', 'toolName', 'tool_name']) ??
+    (typeof p.tool === 'string' && p.tool.trim().length > 0 ? p.tool.trim() : null) ??
+    firstNonEmptyString(toolObj, ['name', 'toolName', 'tool_name']) ??
+    nestedContainers
+      .map((c) => firstNonEmptyString(c, ['name', 'toolName', 'tool_name']))
+      .find((v): v is string => v !== null) ??
+    firstNonEmptyString(p, ['title']);
+
+  if (name === 'tool') name = firstNonEmptyString(p, ['title']) ?? name;
+
+  const rawResult = p.result === 'ok' || p.result === 'failed' ? p.result : null;
+  const rawStatus =
+    rawResult ??
+    firstNonEmptyString(p, ['status', 'state', 'outcome', 'phase', 'stage']) ??
+    nestedContainers
+      .map((c) => firstNonEmptyString(c, ['status', 'state', 'outcome', 'phase', 'stage']))
+      .find((v): v is string => v !== null);
+  const isError =
+    p.isError === true ||
+    p.is_error === true ||
+    rawResult === 'failed' ||
+    nestedContainers.some((c) => c.isError === true || c.is_error === true);
+  const status = rawStatus ?? (isError ? 'error' : 'ok');
+
+  const rawSummaryCandidates = [
+    p.input,
+    p.args,
+    p.arguments,
+    p.command,
+    p.path,
+    p.filePath,
+    p.file_path,
+    p.query,
+    p.pattern,
+    p.url,
+    ...nestedContainers.flatMap((c) => [
+      c.input,
+      c.args,
+      c.arguments,
+      c.command,
+      c.path,
+      c.query,
+      c.title,
+    ]),
+    p.title,
+  ];
+  let summary = '';
+  for (const cand of rawSummaryCandidates) {
+    const s = summarizeToolArgs(cand);
+    if (s.length > 0) {
+      summary = s;
+      break;
     }
+  }
+  return { callId, name, status, summary };
+}
+
+export function extractOarToolCalls(records: unknown[]): ToolCallTrace[] {
+  const calls: ToolCallTrace[] = [];
+  const byCallId = new Map<string, number>();
+
+  for (const rec of records) {
+    const r = asPlainObject(rec);
+    if (!r) continue;
+    const kind = String(r.kind ?? r.type ?? '');
+    const payload = asPlainObject(r.payload);
+    const isToolRecord =
+      kind === 'tool' ||
+      kind === 'tool_use' ||
+      kind === 'tool_call' ||
+      (payload !== null &&
+        ['tool', 'tool_use', 'tool_call', 'tool_result'].includes(
+          String(payload.kind ?? payload.type ?? ''),
+        ));
+    if (!isToolRecord) continue;
+
+    const source = payload ?? r;
+    const extracted = extractToolPayloadFields(source);
+    const fallbackName =
+      firstNonEmptyString(r, ['toolName', 'name', 'tool']) ??
+      (payload ? firstNonEmptyString(payload, ['kind', 'type']) : null);
+    const name = extracted.name ?? fallbackName ?? 'tool';
+    const summary =
+      extracted.summary || summarizeToolArgs(r.input ?? r.args ?? r.arguments ?? r.command ?? '');
+
+    const existingIdx = extracted.callId !== null ? byCallId.get(extracted.callId) : undefined;
+    const existing = existingIdx !== undefined ? calls[existingIdx] : undefined;
+    if (existingIdx !== undefined && existing !== undefined) {
+      const isNonTerminal = (s: string) =>
+        s === 'started' || s === 'running' || s === 'progress' || s === 'pending';
+      const nextStatus =
+        !isNonTerminal(extracted.status) || isNonTerminal(existing.status)
+          ? extracted.status
+          : existing.status;
+      calls[existingIdx] = {
+        name: existing.name !== 'tool' ? existing.name : name,
+        status: nextStatus,
+        summary: existing.summary || summary,
+      };
+      continue;
+    }
+
+    if (extracted.callId !== null) {
+      byCallId.set(extracted.callId, calls.length);
+    }
+    calls.push({ name, status: extracted.status, summary });
   }
   return calls.slice(0, 40);
 }
 
-function extractCoordinatorToolCalls(
+export function extractCoordinatorToolCalls(
   messages: Array<{ role: string; content: unknown }>,
+  coordinatorRecords: unknown[] = [],
 ): ToolCallTrace[] {
-  const calls: ToolCallTrace[] = [];
+  const calls: ToolCallTrace[] = [...extractOarToolCalls(coordinatorRecords)];
   for (const m of messages) {
     const raw = m.content;
     const parts = Array.isArray(raw)
@@ -169,8 +308,8 @@ function extractCoordinatorToolCalls(
         ? ((raw as Record<string, unknown>).parts as unknown[])
         : [];
     for (const part of parts) {
-      if (!part || typeof part !== 'object') continue;
-      const p = part as Record<string, unknown>;
+      const p = asPlainObject(part);
+      if (!p) continue;
       const pType = String(p.type ?? '');
       if (
         pType === 'tool-call' ||
@@ -178,14 +317,45 @@ function extractCoordinatorToolCalls(
         pType === 'tool' ||
         pType === 'toolCall'
       ) {
-        const name = String(p.toolName ?? p.name ?? 'tool');
-        const status = String(p.state ?? p.status ?? 'ok');
-        const summary = JSON.stringify(p.args ?? p.input ?? p.arguments ?? '').slice(0, 140);
-        calls.push({ name, status, summary });
+        const extracted = extractToolPayloadFields(p);
+        calls.push({
+          name: extracted.name ?? 'tool',
+          status: extracted.status,
+          summary: extracted.summary,
+        });
       }
     }
   }
   return calls.slice(0, 30);
+}
+
+export function extractCoordinatorFinalReply(
+  messages: Array<{ role: string; content: unknown }>,
+): string {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i];
+    if (!m || (m.role !== 'assistant' && m.role !== 'robot')) continue;
+    const raw = m.content;
+    if (typeof raw === 'string' && raw.trim().length > 0) return raw.trim();
+    const parts = Array.isArray(raw)
+      ? raw
+      : raw && typeof raw === 'object' && Array.isArray((raw as Record<string, unknown>).parts)
+        ? ((raw as Record<string, unknown>).parts as unknown[])
+        : [];
+    const textChunks: string[] = [];
+    for (const part of parts) {
+      const p = asPlainObject(part);
+      if (!p) continue;
+      if (p.type === 'text' && typeof p.text === 'string' && p.text.trim().length > 0) {
+        textChunks.push(p.text.trim());
+      } else if (typeof p.markdown === 'string' && p.markdown.trim().length > 0) {
+        textChunks.push(p.markdown.trim());
+      }
+    }
+    const joined = textChunks.join('\n').trim();
+    if (joined.length > 0) return joined;
+  }
+  return '';
 }
 
 async function settleWorkers(
@@ -325,6 +495,8 @@ export async function runCairnBridge(opts: {
   let uiVideoPath: string | null = null;
   let uiDispatched = false;
   let uiUrl: string | null = null;
+  let uiReplyBubbleCount = 0;
+  let uiCoordinatorReplyText = '';
 
   try {
     process.stderr.write(`[cairn-bridge] attaching daemon\n`);
@@ -444,11 +616,49 @@ export async function runCairnBridge(opts: {
           uiScreenshots.push(shotActive);
         }
       });
-      if (page && uiCaptureDir) {
-        await page.waitForTimeout(1_200);
-        const shot3 = join(uiCaptureDir, '03-ui-completed.png');
-        await page.screenshot({ path: shot3, fullPage: false });
-        uiScreenshots.push(shot3);
+      const replyWaitDeadline = Date.now() + 45_000;
+      while (Date.now() < replyWaitDeadline) {
+        await stack.coordinator.idle();
+        const curMsgs = stack.s.db
+          .select({ role: chiefMessage.role, content: chiefMessage.content })
+          .from(chiefMessage)
+          .orderBy(asc(chiefMessage.createdAt))
+          .all();
+        const latestReply = extractCoordinatorFinalReply(curMsgs);
+        if (latestReply.length > 0) {
+          if (!page) break;
+          const replyLoc = page.locator('[data-testid="chief-reply"]');
+          const cnt = await replyLoc.count().catch(() => 0);
+          if (cnt > 0) {
+            const texts = await replyLoc.allInnerTexts().catch(() => []);
+            if (texts.some((t) => t.trim().length > 0)) break;
+          }
+        }
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      if (page) {
+        const replyLoc = page.locator('[data-testid="chief-reply"]');
+        uiReplyBubbleCount = await replyLoc.count().catch(() => 0);
+        if (uiReplyBubbleCount > 0) {
+          try {
+            await replyLoc.last().scrollIntoViewIfNeeded();
+          } catch {}
+          const texts = await replyLoc.allInnerTexts().catch(() => []);
+          uiCoordinatorReplyText =
+            texts
+              .map((t) => t.trim())
+              .filter((t) => t.length > 0)
+              .at(-1) ?? '';
+        }
+        process.stderr.write(
+          `[cairn-bridge] ui-final url=${page.url()} replyBubbles=${uiReplyBubbleCount} replyPreview=${JSON.stringify(uiCoordinatorReplyText.slice(0, 120))}\n`,
+        );
+        if (uiCaptureDir) {
+          await page.waitForTimeout(800);
+          const shot3 = join(uiCaptureDir, '03-ui-completed.png');
+          await page.screenshot({ path: shot3, fullPage: false });
+          uiScreenshots.push(shot3);
+        }
       }
       process.stderr.write(`[cairn-bridge] workers settled\n`);
     } finally {
@@ -605,8 +815,17 @@ export async function runCairnBridge(opts: {
     const outputTokens = calls.reduce((s, c) => s + (c.outputTokens ?? 0), 0);
     const cacheTokens = calls.reduce((s, c) => s + (c.cacheReadTokens ?? 0), 0);
     const failedWorkers = workers.filter((w) => w.status === 'failed').length;
-    const coordToolCalls = extractCoordinatorToolCalls(coordMsgs);
+    const coordinators = stack.s.db
+      .select()
+      .from(sessionTable)
+      .where(eq(sessionTable.kind, 'coordinator'))
+      .orderBy(asc(sessionTable.createdAt))
+      .all();
+    const coordRecords = coordinators.flatMap((c) => store.readAll(c.id));
+    const coordToolCalls = extractCoordinatorToolCalls(coordMsgs, coordRecords);
+    const coordinatorFinalReply = extractCoordinatorFinalReply(coordMsgs);
     const wallClockSec = Number(((Date.now() - startedAt) / 1000).toFixed(3));
+    const executionChannel = uiDispatched ? '真实浏览器 UI' : 'Harbor Bridge';
 
     const delegationTreeLines = [
       `Coordinator(thread=${threadId || 'none'}, ui=${uiDispatched}, msgs=${coordMsgs.length}, toolCalls=${coordToolCalls.length})`,
@@ -623,12 +842,16 @@ export async function runCairnBridge(opts: {
     return {
       ok: failedWorkers === 0,
       mode: uiDispatched ? 'cairn_ui_verify_stack' : 'cairn_verify_stack',
+      execution_channel: executionChannel,
       project_id: projectRow.id,
       thread_id: threadId,
       ui_dispatched: uiDispatched,
       ui_url: uiUrl,
       ui_screenshots: uiScreenshots,
       ui_video: uiVideoPath,
+      ui_reply_bubble_count: uiReplyBubbleCount,
+      ui_coordinator_reply_text: uiCoordinatorReplyText,
+      coordinator_final_reply: coordinatorFinalReply,
       worker_session_ids: workers.map((w) => w.id),
       helper_session_ids: helpers.map((h) => h.id),
       worker_count: workers.length,
