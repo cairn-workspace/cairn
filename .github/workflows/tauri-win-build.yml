@@ -355,7 +355,32 @@ jobs:
           if ($edgeBin) {
             $uiShot = Join-Path $outDir '02-windows-app-ui.png'
             $edgeProfile = Join-Path $env:TEMP 'cairn-edge-verify-profile'
-            & $edgeBin --headless=new --disable-gpu --no-sandbox --user-data-dir="$edgeProfile" --window-size=1440,900 --virtual-time-budget=8000 --screenshot="$uiShot" "$serverOrigin/" | Out-Null
+            $edgeArgs = @(
+              '--headless=new',
+              '--disable-gpu',
+              '--no-sandbox',
+              '--disable-background-networking',
+              '--disable-component-update',
+              "--user-data-dir=$edgeProfile",
+              '--window-size=1440,900',
+              '--virtual-time-budget=5000',
+              "--screenshot=$uiShot",
+              "$serverOrigin/"
+            )
+            $edgeProc = Start-Process -FilePath $edgeBin -ArgumentList $edgeArgs -PassThru -WindowStyle Hidden
+            $edgeDeadline = (Get-Date).AddSeconds(25)
+            while ((Get-Date) -lt $edgeDeadline) {
+              if ($edgeProc.HasExited) { break }
+              if ((Test-Path $uiShot) -and ((Get-Item $uiShot).Length -gt 1024)) {
+                Start-Sleep -Milliseconds 500
+                break
+              }
+              Start-Sleep -Milliseconds 500
+            }
+            if (-not $edgeProc.HasExited) {
+              try { & taskkill /PID $edgeProc.Id /T /F 2>$null | Out-Null } catch {}
+              try { Stop-Process -Id $edgeProc.Id -Force -ErrorAction SilentlyContinue } catch {}
+            }
             if ((Test-Path $uiShot) -and ((Get-Item $uiShot).Length -gt 1024)) {
               $screenshots += '02-windows-app-ui.png'
             }

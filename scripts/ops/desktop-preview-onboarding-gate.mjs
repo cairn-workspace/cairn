@@ -284,7 +284,7 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
     .then((result) => {
       if (result.ok) {
         console.log(`[preview-onboarding-gate] PASS channel=${result.channel} sha=${result.sha}`);
-        return;
+        process.exit(0);
       }
       console.error(
         `[preview-onboarding-gate] BLOCKED channel=${result.channel} sha=${result.sha} stage=${result.failedStage}: ${result.error}`,
@@ -296,10 +296,10 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
       } else if (result.issueError) {
         console.error(`[preview-onboarding-gate] auto:failure issue error: ${result.issueError}`);
       }
-      process.exitCode = 1;
+      process.exit(1);
     })
     .catch((err) => {
       console.error(err);
-      process.exitCode = 1;
+      process.exit(1);
     });
 }
