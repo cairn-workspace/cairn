@@ -854,4 +854,51 @@ describe('OAR worker lifecycle sync', () => {
     expect(wakes[0]).toContain('Long running worker');
     expect(wakes[0]).toContain('status=stopped');
   });
+
+  test('idle worktree disposal (warm_idle -> disposed) preserves settled done and failed todo phases (s218)', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-s218-disposed' });
+    const token = machineToken(s, machineId);
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+
+    const { session: sessionTable } = await import('../src/db/schema.js');
+
+    const doneTask = await dispatchTask(s, machineId, 'Completed task before idle disposal');
+    await appendRecords(s, token, doneTask.workerSessionId, [
+      { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'LANDED_OK' } },
+    ]);
+    expect((await setStatus(s, token, doneTask.workerSessionId, 'completed')).status).toBe(200);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, doneTask.id)).get()?.phase).toBe(
+      'done',
+    );
+    s.db
+      .update(sessionTable)
+      .set({ status: 'warm_idle', closedAt: null })
+      .where(eq(sessionTable.id, doneTask.workerSessionId))
+      .run();
+
+    expect((await setStatus(s, token, doneTask.workerSessionId, 'disposed')).status).toBe(200);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, doneTask.id)).get()?.phase).toBe(
+      'done',
+    );
+
+    const failedTask = await dispatchTask(s, machineId, 'Failed task before idle disposal');
+    expect((await setStatus(s, token, failedTask.workerSessionId, 'failed')).status).toBe(200);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, failedTask.id)).get()?.phase).toBe(
+      'failed',
+    );
+    s.db
+      .update(sessionTable)
+      .set({ status: 'warm_idle', closedAt: null })
+      .where(eq(sessionTable.id, failedTask.workerSessionId))
+      .run();
+
+    expect((await setStatus(s, token, failedTask.workerSessionId, 'disposed')).status).toBe(200);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, failedTask.id)).get()?.phase).toBe(
+      'failed',
+    );
+  });
 });

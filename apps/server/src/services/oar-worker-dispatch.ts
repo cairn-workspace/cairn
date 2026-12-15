@@ -1946,8 +1946,10 @@ function noteLossAndMaybeInterrupt(
   db: Db,
   row: SessionRow,
   now: number,
+  options: { hadEpochProgress?: boolean } = {},
 ): 'redispatch' | 'interrupted' {
-  const nextLoss = (row.dispatchLossCount ?? 0) + 1;
+  const baseLoss = options.hadEpochProgress ? 0 : (row.dispatchLossCount ?? 0);
+  const nextLoss = baseLoss + 1;
   if (nextLoss >= 2) {
     db.update(session)
       .set({
@@ -2165,7 +2167,8 @@ export function reconcileOarWorkerPresence(
       const committed = deps.db.transaction(
         () => {
           markProvenResumingFollowupsDelivered(deps, row.id, row.runEpoch);
-          const decision = noteLossAndMaybeInterrupt(deps.db, row, now);
+          const hadEpochProgress = epochHasRecords(deps.store, row.id, row.runEpoch);
+          const decision = noteLossAndMaybeInterrupt(deps.db, row, now, { hadEpochProgress });
           if (
             decision === 'interrupted' ||
             meta === null ||

@@ -834,11 +834,13 @@ export class OarStreamStore implements RecordStream {
       row.status === 'rate_limited' && input.status === 'failed' ? 'rate_limited' : input.status;
     const terminal =
       nextStatus === 'completed' || nextStatus === 'failed' || nextStatus === 'disposed';
+    const settledTurn = nextStatus === 'warm_idle' || nextStatus === 'completed';
     this.deps.db
       .update(session)
       .set({
         status: nextStatus,
         runtimeSessionId: input.runtimeSessionId ?? row.runtimeSessionId,
+        ...(settledTurn ? { dispatchLossCount: 0 } : {}),
         closedAt: terminal
           ? (row.closedAt ?? now)
           : input.status === 'active'

@@ -506,9 +506,12 @@ async function syncOarWorkerTodoStatusInner(
   }
   const resumedFromLive =
     options.fromStatus !== undefined && LIVE_OR_RESUMED_STATUSES.has(options.fromStatus);
+  const isSettledTodoPhase = (phase: string) => isEndedPhase(phase) || phase === 'failed';
+  const disposalAfterSettled = status === 'disposed' && isSettledTodoPhase(record.phase);
   if (
     record.archivedAt !== null ||
     record.phase === 'closed' ||
+    disposalAfterSettled ||
     ((status === 'failed' || status === 'rate_limited') && record.phase === 'failed') ||
     (!resumedFromLive && (record.phase === status || isEndedPhase(record.phase)))
   ) {
@@ -526,6 +529,7 @@ async function syncOarWorkerTodoStatusInner(
     latestRecord === null ||
     latestRecord.archivedAt !== null ||
     latestRecord.phase === 'closed' ||
+    (status === 'disposed' && isSettledTodoPhase(latestRecord.phase)) ||
     ((status === 'failed' || status === 'rate_limited') && latestRecord.phase === 'failed') ||
     (!resumedFromLive && (latestRecord.phase === status || isEndedPhase(latestRecord.phase)))
   ) {

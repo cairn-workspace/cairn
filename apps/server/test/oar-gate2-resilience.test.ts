@@ -14,7 +14,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
 import { machine as machineTable, session as sessionTable } from '../src/db/schema.js';
-import { readOarStreamFileRecords } from '../src/services/oar-stream-store.js';
+import { OarStreamStore, readOarStreamFileRecords } from '../src/services/oar-stream-store.js';
 import { sweepOfflineRunners } from '../src/services/runner-offline.js';
 import { bootServer, insertMachine } from './helpers.js';
 
@@ -544,6 +544,93 @@ describe('Gate 2 — extreme resilience', () => {
     } finally {
       setOarInputDeliveryTimeoutMsForTest(10_000);
     }
+
+    opened.close();
+  }, 15_000);
+
+  test('daemon restarts separated by epoch progress redispatch while consecutive zero-progress losses still interrupt (s218)', async () => {
+    const home = tempHome('s218-loss-reset-');
+    const dbPath = join(home, 'server.db');
+    const opened = openDbWithHandle(dbPath);
+    const { seed } = await import('../src/db/seed.js');
+    const teamId = seed(opened.db).team.id;
+    const machineId = 'machine-s218-restart';
+    const now = 1_000;
+    opened.db
+      .insert(machineTable)
+      .values({
+        id: machineId,
+        teamId,
+        name: 'm-s218',
+        kind: 'runner',
+        online: true,
+        capabilities: null,
+        lastSeenAt: now,
+      } as typeof machineTable.$inferInsert)
+      .run();
+
+    const store = new OarStreamStore({
+      db: opened.db,
+      streamsDir: join(home, 'streams'),
+      now: () => now,
+    });
+    const created = await store.createSession({
+      teamId,
+      kind: 'worker',
+      runtime: 'codex',
+      machineId,
+    });
+    const sessionId = created.id;
+    store.writeSessionMetadata(sessionId, {
+      prompt: 'Finish cross-stack task cleanly',
+      projectId: null,
+    });
+    await store.append({
+      sessionId,
+      runEpoch: 1,
+      records: [frame(0, 'epoch-1-progress')],
+    });
+    await store.updateSessionStatus({ sessionId, status: 'active' });
+
+    const sent: Array<Record<string, unknown>> = [];
+    const { reconcileOarWorkerPresence } = await import('../src/services/oar-worker-dispatch.js');
+    const deps = {
+      db: opened.db,
+      machineHub: {
+        isConnected: (id: string) => id === machineId,
+        sendToMachine: (_id: string, event: Record<string, unknown>) => {
+          sent.push(event);
+          return true;
+        },
+      },
+      store,
+      teamId,
+      secretBox: { seal: async () => '', open: async () => '' },
+    } as unknown as Parameters<typeof reconcileOarWorkerPresence>[0];
+
+    reconcileOarWorkerPresence(deps, { machineId, bootId: 'boot-s218-1', held: [] });
+    let row = opened.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get();
+    expect(row).toMatchObject({ status: 'opening', runEpoch: 2, dispatchLossCount: 1 });
+    expect(sent).toHaveLength(1);
+
+    await store.append({
+      sessionId,
+      runEpoch: 2,
+      records: [frame(0, 'epoch-2-progress')],
+    });
+
+    reconcileOarWorkerPresence(deps, { machineId, bootId: 'boot-s218-2', held: [] });
+    row = opened.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get();
+    expect(row).toMatchObject({ status: 'opening', runEpoch: 3, dispatchLossCount: 1 });
+    expect(sent).toHaveLength(2);
+
+    await store.updateSessionStatus({ sessionId, status: 'active' });
+    reconcileOarWorkerPresence(deps, { machineId, bootId: 'boot-s218-3', held: [] });
+    row = opened.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get();
+    expect(row).toMatchObject({ status: 'interrupted', runEpoch: 3, dispatchLossCount: 2 });
+
+    const warm = await store.updateSessionStatus({ sessionId, status: 'warm_idle' });
+    expect(warm.dispatchLossCount).toBe(0);
 
     opened.close();
   }, 15_000);
