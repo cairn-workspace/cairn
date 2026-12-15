@@ -2171,7 +2171,7 @@ export const EN: Record<string, string> = {
   '远程主机未能完成更新。': 'The remote host could not finish updating.',
   检查更新: 'Check for updates',
   '已让这台执行机立即检查运行环境更新。': 'Asked this Runner to check for runtime updates now.',
-  对齐: 'Align',
+  重试对齐: 'Retry align',
   与服务器一致: 'Matches server',
   '与服务器不一致：{diff}': 'Differs from server: {diff}',
   '已让这台执行机按服务器版本对齐。': 'Asked this Runner to align with the server versions.',

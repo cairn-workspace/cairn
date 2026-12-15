@@ -1,5 +1,6 @@
 import {
   driftedHarnesses,
+  type HarnessDriftEntry,
   type MachineCapabilities,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
   runnerNeedsUpdate,
@@ -111,6 +112,52 @@ export function runnerDiskSummary(
   };
 }
 
+export interface HarnessAlignmentDisplay {
+  status: {
+    testId: 'machine-harness-drift' | 'machine-harness-aligned';
+    tone: 'error' | 'quiet';
+    text: string;
+  } | null;
+  retryAlignLabel: string | null;
+}
+
+export function harnessAlignmentDisplay(
+  harnessDrift: readonly HarnessDriftEntry[] | null | undefined,
+  online: boolean,
+  t: TFunc,
+): HarnessAlignmentDisplay {
+  if (!online || !harnessDrift || harnessDrift.length === 0) {
+    return { status: null, retryAlignLabel: null };
+  }
+  const driftItems = driftedHarnesses(harnessDrift);
+  if (driftItems.length > 0) {
+    return {
+      status: {
+        testId: 'machine-harness-drift',
+        tone: 'error',
+        text: t('与服务器不一致：{diff}', {
+          diff: driftItems
+            .map((item) =>
+              item.reportedVersion
+                ? `${item.runtime} ${item.reportedVersion} → ${item.desiredVersion}`
+                : `${item.runtime} ${item.desiredVersion}`,
+            )
+            .join('、'),
+        }),
+      },
+      retryAlignLabel: t('重试对齐'),
+    };
+  }
+  return {
+    status: {
+      testId: 'machine-harness-aligned',
+      tone: 'quiet',
+      text: t('与服务器一致'),
+    },
+    retryAlignLabel: null,
+  };
+}
+
 export function MachineRowView({
   machine,
   machines,
@@ -131,8 +178,7 @@ export function MachineRowView({
   const online = machine.online !== false;
   const updateSummary = runnerUpdateSummary(machine.capabilities, online, t);
   const diskSummary = runnerDiskSummary(machine.capabilities, online, t);
-  const driftItems = driftedHarnesses(machine.harnessDrift);
-  const hasDesiredState = (machine.harnessDrift?.length ?? 0) > 0;
+  const alignment = harnessAlignmentDisplay(machine.harnessDrift, online, t);
 
   const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -298,34 +344,22 @@ export function MachineRowView({
                 </span>
               </>
             )}
-            {online && hasDesiredState && (
+            {alignment.status !== null && (
               <>
                 <span aria-hidden className="text-content-faint">
                   ·
                 </span>
-                {driftItems.length > 0 ? (
-                  <span
-                    data-testid="machine-harness-drift"
-                    className="whitespace-nowrap text-tint-fail-ink"
-                  >
-                    {t('与服务器不一致：{diff}', {
-                      diff: driftItems
-                        .map((item) =>
-                          item.reportedVersion
-                            ? `${item.runtime} ${item.reportedVersion} → ${item.desiredVersion}`
-                            : `${item.runtime} ${item.desiredVersion}`,
-                        )
-                        .join('、'),
-                    })}
-                  </span>
-                ) : (
-                  <span
-                    data-testid="machine-harness-aligned"
-                    className="whitespace-nowrap text-content-secondary"
-                  >
-                    {t('与服务器一致')}
-                  </span>
-                )}
+                <span
+                  data-testid={alignment.status.testId}
+                  className={cn(
+                    'whitespace-nowrap',
+                    alignment.status.tone === 'error'
+                      ? 'text-tint-fail-ink'
+                      : 'text-content-secondary',
+                  )}
+                >
+                  {alignment.status.text}
+                </span>
               </>
             )}
           </div>
@@ -335,7 +369,7 @@ export function MachineRowView({
             </div>
           )}
         </div>
-        {online && driftItems.length > 0 && (
+        {alignment.retryAlignLabel !== null && (
           <Button
             variant="secondary"
             size="sm"
@@ -343,7 +377,7 @@ export function MachineRowView({
             disabled={machine.id == null || alignMachineRuntimes.isPending}
             onClick={alignRuntimes}
           >
-            {t('对齐')}
+            {alignment.retryAlignLabel}
           </Button>
         )}
         <DropdownMenu>
