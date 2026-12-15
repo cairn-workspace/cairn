@@ -17,10 +17,11 @@ import { nowMs } from '../lib/ids.js';
 import { settleCoordinatorTurn } from '../services/agent-turn-kernel.js';
 import { eventReplyUnseen } from '../services/chief/steps.js';
 import { parseChiefTrigger } from '../services/chief-store.js';
-import { STEER_HOLDS } from '../services/chief-turns.js';
+import { STEER_HOLDS, settleChiefActiveRun } from '../services/chief-turns.js';
 import {
   consumeCoordinatorInput,
   coordinatorTurnRow,
+  promoteOrphanedPendingSteers,
   promoteUndeliveredSteers,
   releasePendingInitialInputs,
   steerQueuedCoordinatorTurns,
@@ -95,6 +96,7 @@ export interface CoordinatorOptions {
 
 export interface Coordinator {
   readonly supervisor: OarCoordinatorSupervisor;
+  isThreadActive(threadId: string): boolean;
   wake(threadId: string): void;
   signalSteer(threadId: string): void;
   signalStop(threadId: string): void;
@@ -486,13 +488,40 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     }
   };
 
+  const settleStaleActiveRunIfIdle = (threadId: string): void => {
+    if (runningSteps.has(threadId) || supervisor.hasActiveTurn(threadId)) return;
+    const hasPending =
+      db
+        .select({ id: coordinatorInput.id })
+        .from(coordinatorInput)
+        .where(and(eq(coordinatorInput.threadId, threadId), eq(coordinatorInput.state, 'pending')))
+        .limit(1)
+        .get() !== undefined;
+    if (hasPending) return;
+    const thread = db
+      .select({ teamId: chiefThread.teamId, activeRun: chiefThread.activeRun })
+      .from(chiefThread)
+      .where(eq(chiefThread.id, threadId))
+      .get();
+    if (thread?.activeRun != null) {
+      settleChiefActiveRun(db, threadId);
+      machine.hub.publish(thread.teamId, () => ({ type: 'chief.updated' }));
+    }
+  };
+
   const drain = async (threadId: string): Promise<void> => {
     for (;;) {
       if (closing) return;
       dirty.delete(threadId);
+      if (!runningSteps.has(threadId) && !supervisor.hasActiveTurn(threadId)) {
+        promoteOrphanedPendingSteers(db, threadId);
+      }
       const row = claimHead(threadId);
       if (row === null) {
-        if (!dirty.has(threadId)) return;
+        if (!dirty.has(threadId)) {
+          settleStaleActiveRunIfIdle(threadId);
+          return;
+        }
         continue;
       }
       runningSteps.set(threadId, row.id);
@@ -500,7 +529,10 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         await runStep(row);
       } finally {
         if (runningSteps.get(threadId) === row.id) runningSteps.delete(threadId);
-        if (promoteUndeliveredSteers(db, threadId, row.id) > 0) dirty.add(threadId);
+        const promoted =
+          promoteUndeliveredSteers(db, threadId, row.id) +
+          (!runningSteps.has(threadId) ? promoteOrphanedPendingSteers(db, threadId) : 0);
+        if (promoted > 0) dirty.add(threadId);
       }
       if (liveSteps(threadId)[0]?.id === row.id) return;
     }
@@ -574,12 +606,20 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     }
   };
 
+  const recoverOrphanedThreadsOnStartup = (): void => {
+    for (const threadId of liveThreads()) {
+      promoteOrphanedPendingSteers(db, threadId);
+      settleStaleActiveRunIfIdle(threadId);
+    }
+  };
+
   const tick = (): void => {
     if (closing) return;
     for (const threadId of liveThreads()) wake(threadId);
     sweepWorkspaces();
   };
 
+  recoverOrphanedThreadsOnStartup();
   const timer = setInterval(tick, options.tickMs ?? TICK_MS);
   timer.unref();
   tick();
@@ -588,6 +628,8 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
 
   return {
     supervisor,
+    isThreadActive: (threadId: string) =>
+      draining.has(threadId) || supervisor.hasActiveTurn(threadId),
     wake,
     signalSteer: (threadId: string) => {
       const runningStepId = runningSteps.get(threadId);

@@ -19,8 +19,11 @@ import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { includingArchived } from './active-records.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './chief-question-store.js';
+import { wakeCoordinator } from './coordinator-context.js';
 import {
   liveCoordinatorInputs,
+  promoteOrphanedPendingSteers,
+  releaseAllPendingInputs,
   STEER_WITHDRAW_HOLD,
   steerQueuedCoordinatorTurns,
 } from './coordinator-inputs.js';
@@ -65,6 +68,7 @@ export interface ChiefTurnDeps extends CommitEffects {
   hub?: TeamStreamHub;
   machineHub?: MachineWakePort;
   convHub?: ConversationStreamHub;
+  isCoordinatorThreadActive?: (threadId: string) => boolean | undefined;
 }
 
 type CoordinatorInputRow = typeof coordinatorInput.$inferSelect;
@@ -400,10 +404,11 @@ export function endDeadChiefTurn(
   );
   if (now - lastActivityAt <= DEAD_TURN_MS) return false;
   endChiefStepAsStopped(deps, thread, head, now);
+  promoteOrphanedPendingSteers(deps.db, threadId);
   // A dead turn has no live runtime left to settle the claim, so clear it here or the
   // message that triggered this check could never claim a new turn.
   settleChiefActiveRun(deps.db, threadId);
-  deps.machineHub?.wake(thread.teamId);
+  wakeCoordinator(threadId);
   return true;
 }
 
@@ -423,15 +428,42 @@ export function stopChiefTurn(
   const thread = requireThread(deps.db, teamId, threadId);
   const target = chiefTurnToStop(liveChiefSteps(deps.db, threadId), messageId);
   if (target === undefined) {
-    throw new HttpError(
-      409,
-      'no chief turn in flight (Coordinator 当前没有在回复)',
-      NOTHING_TO_STOP,
-    );
+    if (thread.activeRun == null) {
+      throw new HttpError(
+        409,
+        'no chief turn in flight (Coordinator 当前没有在回复)',
+        NOTHING_TO_STOP,
+      );
+    }
+    promoteOrphanedPendingSteers(deps.db, threadId);
+    const live = liveChiefSteps(deps.db, threadId);
+    const now = nowMs();
+    if (messageId !== undefined) {
+      const named = live.find((row) => stepOwners(row).includes(messageId));
+      if (named !== undefined) {
+        endChiefStepAsStopped(deps, thread, named, now);
+      } else if (live.length === 0) {
+        settleChiefActiveRun(deps.db, threadId);
+      }
+    } else {
+      for (const row of live) {
+        endChiefStepAsStopped(deps, thread, row, now);
+      }
+      releaseAllPendingInputs(deps.db, threadId);
+      settleChiefActiveRun(deps.db, threadId);
+    }
+    deps.hub?.publish(thread.teamId, () => ({ type: 'chief.updated' }));
+    return { delegated: false };
   }
   endChiefStepAsStopped(deps, thread, target, nowMs());
+  if (deps.isCoordinatorThreadActive?.(threadId) === false) {
+    promoteOrphanedPendingSteers(deps.db, threadId);
+    if (messageId === undefined) releaseAllPendingInputs(deps.db, threadId);
+    settleChiefActiveRun(deps.db, threadId);
+    deps.hub?.publish(thread.teamId, () => ({ type: 'chief.updated' }));
+    return { delegated: false };
+  }
   signalCoordinator(threadId, 'stop');
-  deps.machineHub?.wake(thread.teamId);
   return { delegated: false };
 }
 
@@ -443,7 +475,26 @@ export function sweepOverlongChiefTurns(
   const threads = deps.db.select().from(chiefThread).where(isNotNull(chiefThread.activeRun)).all();
   for (const thread of threads) {
     const head = liveChiefSteps(deps.db, thread.id).find((row) => row.status === 'claimed');
-    if (head === undefined) continue;
+    if (head === undefined) {
+      if (deps.isCoordinatorThreadActive?.(thread.id)) continue;
+      promoteOrphanedPendingSteers(deps.db, thread.id);
+      const hasPendingInput =
+        deps.db
+          .select({ id: coordinatorInput.id })
+          .from(coordinatorInput)
+          .where(
+            and(eq(coordinatorInput.threadId, thread.id), eq(coordinatorInput.state, 'pending')),
+          )
+          .limit(1)
+          .get() !== undefined;
+      if (hasPendingInput) {
+        wakeCoordinator(thread.id);
+      } else {
+        settleChiefActiveRun(deps.db, thread.id);
+        deps.hub?.publish(thread.teamId, () => ({ type: 'chief.updated' }));
+      }
+      continue;
+    }
     const claimedAt = head.claimedAt ?? now;
     const awakeMs = now - claimedAt - sleptSince(claimedAt);
     const stopRequestedAt = deps.db
@@ -455,7 +506,12 @@ export function sweepOverlongChiefTurns(
       stopRequestedAt !== undefined && stopRequestedAt <= now - CHIEF_TURN_STOP_GRACE_MS;
     if (awakeMs > CHIEF_TURN_MAX_MS || stopOverdue) {
       endChiefStepAsStopped(deps, thread, head, now);
-      deps.machineHub?.wake(thread.teamId);
+      if (!deps.isCoordinatorThreadActive?.(thread.id)) {
+        promoteOrphanedPendingSteers(deps.db, thread.id);
+        settleChiefActiveRun(deps.db, thread.id);
+        wakeCoordinator(thread.id);
+        deps.hub?.publish(thread.teamId, () => ({ type: 'chief.updated' }));
+      }
     }
   }
 }

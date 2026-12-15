@@ -30,10 +30,16 @@ import {
 import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { emitLangfuseScore } from '../runtime-otel.js';
+import { settleChiefActiveRun } from './chief-turns.js';
 import { compactionStateBlock, recordCompactionMarker } from './compaction-state.js';
 import { compactionWindow } from './compaction-window.js';
 import { connectorToolDefsForTeam } from './connector-broker.js';
-import { consumeCoordinatorInput, inputRequestId } from './coordinator-inputs.js';
+import { wakeCoordinator } from './coordinator-context.js';
+import {
+  consumeCoordinatorInput,
+  inputRequestId,
+  promoteOrphanedPendingSteers,
+} from './coordinator-inputs.js';
 import { ensureCoordinatorWorkspace } from './coordinator-workspace.js';
 import type { TeamStreamHub } from './events.js';
 import { COORDINATOR_HELPER_BOUNDARY_NOTE } from './hierarchical-workers.js';
@@ -154,6 +160,7 @@ interface QueuedTurn {
   readonly messageId: string | undefined;
   readonly kind: CoordinatorTurnKind;
   readonly prompt: string;
+  readonly input: CoordinatorTurnInput;
   readonly resolve: (result: CoordinatorTurnResult) => void;
   readonly reject: (error: unknown) => void;
 }
@@ -717,6 +724,7 @@ export class OarCoordinatorSupervisor {
           messageId: input.messageId,
           kind: input.kind,
           prompt: input.prompt,
+          input,
           resolve,
           reject,
         });
@@ -739,6 +747,7 @@ export class OarCoordinatorSupervisor {
           messageId: input.messageId,
           kind: input.kind,
           prompt: input.prompt,
+          input,
           resolve,
           reject,
         });
@@ -1344,20 +1353,19 @@ export class OarCoordinatorSupervisor {
   }
 
   private async drainQueue(managed: ManagedThreadSession): Promise<void> {
+    if (this.threads.get(managed.threadId) !== managed) return;
     if (managed.processingQueue || managed.inFlight !== null) return;
     managed.processingQueue = true;
     try {
-      while (managed.queue.length > 0 && managed.inFlight === null) {
+      while (
+        this.threads.get(managed.threadId) === managed &&
+        managed.queue.length > 0 &&
+        managed.inFlight === null
+      ) {
         const next = managed.queue.shift();
         if (!next) break;
         try {
-          const result = await this.executeTurn(managed, {
-            teamId: managed.teamId,
-            threadId: managed.threadId,
-            kind: next.kind,
-            prompt: next.prompt,
-            ...(next.messageId !== undefined ? { messageId: next.messageId } : {}),
-          });
+          const result = await this.executeTurn(managed, next.input);
           next.resolve(result);
         } catch (error) {
           next.reject(error);
@@ -1374,9 +1382,39 @@ export class OarCoordinatorSupervisor {
     if (!managed || managed.inFlight === null) {
       throw new HttpError(409, 'no chief turn in flight (Coordinator 当前没有在回复)');
     }
+    const queued = managed.queue.splice(0);
     this.threads.delete(threadId);
     managed.inFlight.abort('Stopped by owner');
     await this.disposeManagedSession(threadId, managed);
+
+    if (queued.length > 0) {
+      void (async () => {
+        for (const next of queued) {
+          try {
+            const result = await this.runTurn(next.input);
+            next.resolve(result);
+          } catch (error) {
+            next.reject(error);
+          }
+        }
+      })();
+    }
+
+    promoteOrphanedPendingSteers(this.deps.db, threadId);
+    const hasPendingDbInput =
+      this.deps.db
+        .select({ id: coordinatorInput.id })
+        .from(coordinatorInput)
+        .where(and(eq(coordinatorInput.threadId, threadId), eq(coordinatorInput.state, 'pending')))
+        .limit(1)
+        .get() !== undefined;
+    if (hasPendingDbInput) {
+      wakeCoordinator(threadId);
+    } else if (queued.length === 0 && !this.hasActiveTurn(threadId)) {
+      settleChiefActiveRun(this.deps.db, threadId);
+      this.deps.hub?.publish(managed.teamId, () => ({ type: 'chief.updated' }));
+    }
+
     return { delegated: true };
   }
 

@@ -463,6 +463,7 @@ void hydrateMissingConnectorTools({
 warnInsecureBind(logger, config);
 logTokenAuthStartup(logger, config);
 
+let isCoordThreadActive = (_threadId: string) => false;
 const scheduler = createScheduler(
   {
     db,
@@ -479,6 +480,7 @@ const scheduler = createScheduler(
     githubAppTokenSocket: config.githubAppTokenSocket,
     githubAppIdentity: config.githubAppIdentity,
     oarWorkers: () => oarWorkerDispatchOf(ctx),
+    isCoordinatorThreadActive: (threadId) => isCoordThreadActive(threadId),
   },
   {
     tickMs: config.schedulerTickMs,
@@ -517,6 +519,7 @@ const coordinator = startCoordinator({
   logger,
 });
 ctx.oarCoordinatorSupervisor = coordinator.supervisor;
+isCoordThreadActive = (threadId) => coordinator.isThreadActive(threadId);
 setCoordinatorWake((threadId) => coordinator.wake(threadId));
 setCoordinatorCacheAudit((threadId) => coordinator.cacheAuditSnapshot(threadId));
 setCoordinatorSignal((threadId, kind) =>

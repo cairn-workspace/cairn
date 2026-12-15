@@ -152,6 +152,10 @@ export function svcOf(ctx: AppContext) {
     box: ctx.secretBox,
     oauthClient: ctx.oauthClient,
     oarWorkers: () => oarWorkerDispatchOf(ctx),
+    isCoordinatorThreadActive: (threadId: string) =>
+      ctx.oarCoordinatorSupervisor === undefined
+        ? undefined
+        : ctx.oarCoordinatorSupervisor.hasActiveTurn(threadId),
     ...(ctx.githubFetch !== undefined ? { githubFetch: ctx.githubFetch } : {}),
   };
 }

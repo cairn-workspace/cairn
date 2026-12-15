@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, like, notInArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, like, ne, notInArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { chiefMessage, chiefThread, coordinatorInput } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
@@ -588,6 +588,19 @@ export function releasePendingInitialInputs(db: Db, stepId: string): number {
     .run().changes;
 }
 
+function promotePendingSteerRows(db: Db, rows: readonly CoordinatorInput[]): number {
+  for (const row of rows) {
+    db.update(coordinatorInput)
+      .set({ kind: 'initial', stepId: row.id, conversationId: null })
+      .where(and(eq(coordinatorInput.id, row.id), eq(coordinatorInput.kind, 'steer')))
+      .run();
+    const owners = row.ownerMessageIds ?? [];
+    if (owners.length > 0)
+      db.update(chiefMessage).set({ delivery: null }).where(inArray(chiefMessage.id, owners)).run();
+  }
+  return rows.length;
+}
+
 /**
  * Turns a queued steer whose target turn ended without delivering it (a mail wake
  * never consumes steers) back into its own queued turn, so the next drain claims
@@ -608,23 +621,40 @@ export function promoteUndeliveredSteers(db: Db, threadId: string, finishedStepI
       )
       .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
       .all();
-    for (const row of rows) {
-      db.update(coordinatorInput)
-        .set({ kind: 'initial', stepId: row.id, conversationId: null })
-        .where(and(eq(coordinatorInput.id, row.id), eq(coordinatorInput.kind, 'steer')))
-        .run();
-      // Steering marked the source messages `delivery='steer'`; a promoted turn is a
-      // normal owner turn again, so clear the flag or memory extraction filters the
-      // owner's words out (`memory-corrections.ts` skips non-null `delivery`).
-      const owners = row.ownerMessageIds ?? [];
-      if (owners.length > 0)
-        db.update(chiefMessage)
-          .set({ delivery: null })
-          .where(inArray(chiefMessage.id, owners))
-          .run();
-    }
-    return rows.length;
+    return promotePendingSteerRows(db, rows);
   });
+}
+
+export function promoteOrphanedPendingSteers(
+  db: Db,
+  threadId: string,
+  activeStepId?: string | null,
+): number {
+  return db.transaction(() => {
+    const conditions = [
+      eq(coordinatorInput.threadId, threadId),
+      eq(coordinatorInput.kind, 'steer'),
+      eq(coordinatorInput.state, 'pending'),
+    ];
+    if (activeStepId !== undefined && activeStepId !== null) {
+      conditions.push(ne(coordinatorInput.stepId, activeStepId));
+    }
+    const rows = db
+      .select()
+      .from(coordinatorInput)
+      .where(and(...conditions))
+      .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
+      .all();
+    return promotePendingSteerRows(db, rows);
+  });
+}
+
+export function releaseAllPendingInputs(db: Db, threadId: string): number {
+  return db
+    .update(coordinatorInput)
+    .set({ state: 'released' })
+    .where(and(eq(coordinatorInput.threadId, threadId), eq(coordinatorInput.state, 'pending')))
+    .run().changes;
 }
 
 export function coordinatorInputIsLive(db: Db, requestId: string): boolean | undefined {

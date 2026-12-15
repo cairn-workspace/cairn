@@ -147,7 +147,7 @@ export const HOST_SLEEP_GAP_MS = 60_000;
 const HOST_SLEEPS_KEPT = 64;
 
 export function createScheduler(
-  deps: BuildDeps,
+  deps: BuildDeps & { isCoordinatorThreadActive?: (threadId: string) => boolean },
   opts: SchedulerOptions,
   gc?: AttachmentGcRun | null,
 ): Scheduler {
