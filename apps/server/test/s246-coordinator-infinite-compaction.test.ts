@@ -128,7 +128,8 @@ function createS246Runtime(opts: {
           : {}),
       };
     },
-  } as unknown as Runtime;
+  } satisfies Partial<Runtime>;
+  const runtime = runtimePartial as Runtime;
 
   return { runtime, prompts, models, efforts, sessions: () => sessions, breakdown };
 }

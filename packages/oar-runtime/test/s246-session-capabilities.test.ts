@@ -57,7 +57,7 @@ describe('s246 OAR session capabilities (compact, setModel, setEffort, contextBr
   });
 
   test('askSideQuestion invokes runtime.sideQuestion when supported and degrades cleanly when missing', async () => {
-    const withSide = {
+    const withSide: Partial<Runtime> = {
       id: 'claude',
       session: async () => {
         throw new Error('unused');
@@ -66,22 +66,22 @@ describe('s246 OAR session capabilities (compact, setModel, setEffort, contextBr
         kind: 'ok' as const,
         answer: `side:${opts.question}`,
       }),
-    } as unknown as Runtime;
+    };
 
-    const okRes = await askSideQuestion(withSide, INSTALLATION, {
+    const okRes = await askSideQuestion(withSide as Runtime, INSTALLATION, {
       sessionId: 'sess-s246-2',
       cwd: '/tmp',
       question: 'what is the current branch?',
     });
     expect(okRes).toEqual({ kind: 'ok', answer: 'side:what is the current branch?' });
 
-    const withoutSide = {
+    const withoutSide: Partial<Runtime> = {
       id: 'fake',
       session: async () => {
         throw new Error('unused');
       },
-    } as unknown as Runtime;
-    const unsupportedRes = await askSideQuestion(withoutSide, INSTALLATION, {
+    };
+    const unsupportedRes = await askSideQuestion(withoutSide as Runtime, INSTALLATION, {
       sessionId: 'sess-s246-2',
       cwd: '/tmp',
       question: 'what is the current branch?',
