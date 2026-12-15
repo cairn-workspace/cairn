@@ -78,6 +78,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GATE_REPO: ${{ github.repository }}
           DESKTOP_CHANNEL: ${{ inputs.channel || 'preview' }}
+          DESKTOP_PLATFORM: ${{ inputs.arch == 'x64' && 'darwin-x86_64' || 'darwin-aarch64' }}
           FORCE_RELEASE: ${{ github.event_name == 'workflow_dispatch' && (inputs.force == true && 'true' || 'false') || 'false' }}
         run: node scripts/ops/desktop-preview-decide.mjs "${{ steps.tip.outputs.sha }}" >> "$GITHUB_OUTPUT"
 
@@ -290,11 +291,19 @@ jobs:
             exit 1
           fi
           (cd release-assets && sha256sum *.dmg "$tar_name" > SHA256SUMS.txt)
-          SIG_NAME="$sig_name" TAR_NAME="$tar_name" PLATFORM_KEY="$platform_key" TAG="$tag" node --input-type=module -e '
+          existing_manifest="release-assets/existing-latest.json"
+          rm -f "$existing_manifest"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release download "$tag" -p latest.json -O "$existing_manifest" || true
+          fi
+          EXISTING_MANIFEST="$existing_manifest" SIG_NAME="$sig_name" TAR_NAME="$tar_name" PLATFORM_KEY="$platform_key" TAG="$tag" node --input-type=module -e '
             import fs from "node:fs";
-            import { buildUpdaterManifest } from "./scripts/ops/desktop-preview-decide.mjs";
+            import { mergePlatformIntoManifest } from "./scripts/ops/desktop-preview-decide.mjs";
             const sig = fs.readFileSync(`release-assets/${process.env.SIG_NAME}`, "utf8").trim();
-            const manifest = buildUpdaterManifest({
+            const existing = fs.existsSync(process.env.EXISTING_MANIFEST)
+              ? JSON.parse(fs.readFileSync(process.env.EXISTING_MANIFEST, "utf8"))
+              : null;
+            const manifest = mergePlatformIntoManifest(existing, {
               version: process.env.BUILD_VERSION,
               sha: process.env.BUILD_SHA,
               channel: process.env.CHANNEL,

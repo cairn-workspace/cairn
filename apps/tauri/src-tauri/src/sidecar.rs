@@ -110,6 +110,12 @@ fn spawn_node_process(
     }
     #[cfg(unix)]
     cmd.process_group(0);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
 
     let mut child = cmd
         .spawn()
@@ -310,8 +316,12 @@ struct Paths {
 fn paths(app: &AppHandle) -> Result<Paths, String> {
     let res = resources_root(app)?;
     let home = app_home_dir(app)?;
+    #[cfg(windows)]
+    let node = res.join("node.exe");
+    #[cfg(not(windows))]
+    let node = res.join("node");
     Ok(Paths {
-        node: res.join("node"),
+        node,
         runner_entry: res.join("runner").join("dist").join("cli.mjs"),
         res,
         home,

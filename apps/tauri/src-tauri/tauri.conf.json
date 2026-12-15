@@ -16,13 +16,21 @@
   "bundle": {
     "active": true,
     "createUpdaterArtifacts": true,
-    "targets": ["dmg", "app"],
-    "icon": ["icons/icon.icns", "icons/icon.png"],
+    "targets": ["dmg", "app", "msi"],
+    "icon": ["icons/icon.icns", "icons/icon.ico", "icons/icon.png"],
     "resources": ["resources/**/*"],
     "macOS": {
       "signingIdentity": "-",
       "entitlements": "entitlements.plist",
       "minimumSystemVersion": "13.0"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "wix": {
+        "language": "en-US"
+      }
     }
   },
   "plugins": {

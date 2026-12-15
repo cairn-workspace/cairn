@@ -1,0 +1,287 @@
+name: tauri-win-build
+
+on:
+  schedule:
+    # Preview channel builds at most every 6 hours from the newest green main commit,
+    # and only when app bundle inputs changed since the last published windows-x86_64 SHA.
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Release channel (preview now; stable is configuration-only later)
+        required: false
+        default: preview
+        type: choice
+        options:
+          - preview
+          - stable
+      publish_release:
+        description: Publish a GitHub Release with MSI + Tauri updater artifacts and merged latest.json
+        required: false
+        default: true
+        type: boolean
+      force:
+        description: Build and publish even if app bundle inputs have not changed since last preview
+        required: false
+        default: false
+        type: boolean
+      release_tag:
+        description: Optional explicit release tag override; defaults to desktop-<channel>
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: tauri-win-build-${{ github.ref }}-${{ inputs.channel || 'preview' }}
+  cancel-in-progress: false
+
+jobs:
+  decide:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      release: ${{ steps.decision.outputs.release }}
+      sha: ${{ steps.decision.outputs.sha }}
+      version: ${{ steps.decision.outputs.version }}
+      channel: ${{ steps.decision.outputs.channel }}
+      tag: ${{ steps.decision.outputs.tag }}
+    steps:
+      - name: Resolve main tip SHA
+        id: tip
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GATE_REPO: ${{ github.repository }}
+        run: |
+          tip=$(gh api "repos/$GATE_REPO/branches/main" --jq .commit.sha)
+          echo "sha=$tip" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ steps.tip.outputs.sha }}
+
+      - name: Decide whether to build and publish Windows preview channel
+        id: decision
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GATE_REPO: ${{ github.repository }}
+          DESKTOP_CHANNEL: ${{ inputs.channel || 'preview' }}
+          DESKTOP_PLATFORM: windows-x86_64
+          FORCE_RELEASE: ${{ github.event_name == 'workflow_dispatch' && (inputs.force == true && 'true' || 'false') || 'false' }}
+        run: node scripts/ops/desktop-preview-decide.mjs "${{ steps.tip.outputs.sha }}" >> "$GITHUB_OUTPUT"
+
+  build-windows:
+    needs: [decide]
+    if: needs.decide.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == false)
+    environment: desktop-release
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          ref: ${{ needs.decide.outputs.sha || github.sha }}
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: apps/tauri/src-tauri
+
+      - name: Install workspace dependencies
+        shell: bash
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Stamp preview semver version and channel into Tauri config
+        shell: bash
+        env:
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.0' }}
+          BUILD_CHANNEL: ${{ needs.decide.outputs.channel || 'preview' }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const p = "apps/tauri/src-tauri/tauri.conf.json";
+            const cfg = JSON.parse(fs.readFileSync(p, "utf8"));
+            cfg.version = process.env.BUILD_VERSION;
+            cfg.plugins = cfg.plugins || {};
+            cfg.plugins.updater = cfg.plugins.updater || {};
+            cfg.plugins.updater.endpoints = [
+              `https://github.com/xiechimon/cairn/releases/download/desktop-${process.env.BUILD_CHANNEL}/latest.json`
+            ];
+            fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + "\n");
+            const cargoPath = "apps/tauri/src-tauri/Cargo.toml";
+            const cargo = fs.readFileSync(cargoPath, "utf8").replace(
+              /^version = "[^"]+"/m,
+              `version = "${process.env.BUILD_VERSION}"`
+            );
+            fs.writeFileSync(cargoPath, cargo);
+          '
+
+      - name: Build web UI, server, and Runner
+        shell: bash
+        run: |
+          pnpm --filter @cairn/web build
+          pnpm --filter @xiechimon/cairn build
+          pnpm --filter @xiechimon/cairn-cli build
+
+      - name: Stage Windows x64 sidecars into Tauri resources
+        shell: bash
+        run: node apps/tauri/scripts/stage-sidecars.mjs --platform win32 --arch x64
+
+      - name: Run cargo check and cargo test
+        shell: bash
+        working-directory: apps/tauri/src-tauri
+        env:
+          CAIRN_TAURI_UPDATE_CHANNEL: ${{ needs.decide.outputs.channel || 'preview' }}
+        run: |
+          cargo check
+          cargo test
+
+      - name: Build Tauri Windows MSI installer and updater signature
+        shell: bash
+        working-directory: apps/tauri
+        env:
+          CAIRN_TAURI_UPDATE_CHANNEL: ${{ needs.decide.outputs.channel || 'preview' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npx -y @tauri-apps/cli@2 build --target x86_64-pc-windows-msvc --bundles msi
+
+      - name: Collect Windows MSI release and updater artifacts
+        shell: bash
+        env:
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.0' }}
+        run: |
+          set -euo pipefail
+          msi_dir="apps/tauri/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi"
+          mkdir -p dist-release
+          shopt -s nullglob
+          msis=("$msi_dir"/*.msi)
+          if [ "${#msis[@]}" -eq 0 ]; then
+            echo "ERROR: no .msi files found under $msi_dir" >&2
+            ls -la "$msi_dir" || true
+            exit 1
+          fi
+          msi_file="${msis[0]}"
+          out_msi="Cairn_${BUILD_VERSION}_x64_en-US.msi"
+          cp "$msi_file" "dist-release/${out_msi}"
+          if [ -f "${msi_file}.sig" ]; then
+            cp "${msi_file}.sig" "dist-release/${out_msi}.sig"
+          elif [ -f "${msi_file}.zip" ] && [ -f "${msi_file}.zip.sig" ]; then
+            cp "${msi_file}.zip" "dist-release/${out_msi}.zip"
+            cp "${msi_file}.zip.sig" "dist-release/${out_msi}.zip.sig"
+          else
+            echo "ERROR: missing Tauri updater signature (.msi.sig or .msi.zip.sig) next to $msi_file" >&2
+            ls -la "$msi_dir"
+            exit 1
+          fi
+          ls -la dist-release
+
+      - name: Upload Windows MSI release and updater artifacts
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: cairn-tauri-windows-x64
+          path: dist-release/*
+          if-no-files-found: error
+
+  publish-release:
+    needs: [decide, build-windows]
+    if: github.event_name == 'schedule' || inputs.publish_release == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          ref: ${{ needs.decide.outputs.sha || github.sha }}
+
+      - name: Download built Windows MSI release and updater artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: cairn-tauri-windows-x64
+          path: release-assets
+
+      - name: Merge windows-x86_64 into latest.json and publish channel release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          CHANNEL: ${{ needs.decide.outputs.channel || 'preview' }}
+          DEFAULT_TAG: ${{ needs.decide.outputs.tag || 'desktop-preview' }}
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.0' }}
+          BUILD_SHA: ${{ needs.decide.outputs.sha || github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$DEFAULT_TAG}"
+          msi_name="Cairn_${BUILD_VERSION}_x64_en-US.msi"
+          test -f "release-assets/${msi_name}"
+          if [ -f "release-assets/${msi_name}.sig" ]; then
+            updater_asset="${msi_name}"
+            sig_name="${msi_name}.sig"
+          elif [ -f "release-assets/${msi_name}.zip" ] && [ -f "release-assets/${msi_name}.zip.sig" ]; then
+            updater_asset="${msi_name}.zip"
+            sig_name="${msi_name}.zip.sig"
+          else
+            echo "ERROR: missing updater signature for ${msi_name}" >&2
+            ls -la release-assets
+            exit 1
+          fi
+          (cd release-assets && sha256sum "${msi_name}" > SHA256SUMS-windows.txt)
+          existing_manifest="release-assets/existing-latest.json"
+          rm -f "$existing_manifest"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release download "$tag" -p latest.json -O "$existing_manifest" || true
+          fi
+          EXISTING_MANIFEST="$existing_manifest" SIG_NAME="$sig_name" UPDATER_ASSET="$updater_asset" TAG="$tag" node --input-type=module -e '
+            import fs from "node:fs";
+            import { mergePlatformIntoManifest } from "./scripts/ops/desktop-preview-decide.mjs";
+            const sig = fs.readFileSync(`release-assets/${process.env.SIG_NAME}`, "utf8").trim();
+            const existing = fs.existsSync(process.env.EXISTING_MANIFEST)
+              ? JSON.parse(fs.readFileSync(process.env.EXISTING_MANIFEST, "utf8"))
+              : null;
+            const manifest = mergePlatformIntoManifest(existing, {
+              version: process.env.BUILD_VERSION,
+              sha: process.env.BUILD_SHA,
+              channel: process.env.CHANNEL,
+              platforms: {
+                "windows-x86_64": {
+                  signature: sig,
+                  url: `https://github.com/${process.env.REPO}/releases/download/${process.env.TAG}/${process.env.UPDATER_ASSET}`,
+                },
+              },
+            });
+            fs.writeFileSync("release-assets/latest.json", JSON.stringify(manifest, null, 2) + "\n");
+          '
+          upload_files=("release-assets/${msi_name}" "release-assets/${sig_name}" "release-assets/latest.json" "release-assets/SHA256SUMS-windows.txt")
+          if [ "$updater_asset" != "$msi_name" ]; then
+            upload_files+=("release-assets/${updater_asset}")
+          fi
+          prerelease_flag=""
+          if [ "$CHANNEL" = "preview" ]; then
+            prerelease_flag="--prerelease"
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${upload_files[@]}" --clobber
+          else
+            gh release create "$tag" "${upload_files[@]}" \
+              --title "Cairn ${CHANNEL} (${BUILD_VERSION})" \
+              --notes "Cairn ${CHANNEL} build from main commit ${BUILD_SHA} (Tauri Windows x64 MSI)." \
+              $prerelease_flag
+          fi

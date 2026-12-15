@@ -19,11 +19,23 @@ const daemonDir = join(repoRoot, 'apps', 'daemon');
 const webDistDir = join(repoRoot, 'apps', 'web', 'dist');
 const resourcesDir = join(tauriDir, 'src-tauri', 'resources');
 
+function parsePlatform(argv) {
+  const idx = argv.indexOf('--platform');
+  const raw =
+    idx !== -1 && argv[idx + 1]
+      ? argv[idx + 1]
+      : (process.env.PLATFORM ?? (process.platform === 'win32' ? 'win32' : 'darwin'));
+  if (raw !== 'darwin' && raw !== 'win32') {
+    throw new Error(`Unsupported desktop platform "${raw}"; expected darwin or win32.`);
+  }
+  return raw;
+}
+
 function parseArch(argv) {
   const idx = argv.indexOf('--arch');
   const raw = idx !== -1 && argv[idx + 1] ? argv[idx + 1] : (process.env.ARCH ?? process.arch);
   if (raw !== 'arm64' && raw !== 'x64') {
-    throw new Error(`Unsupported macOS architecture "${raw}"; expected arm64 or x64.`);
+    throw new Error(`Unsupported architecture "${raw}"; expected arm64 or x64.`);
   }
   return raw;
 }
@@ -43,7 +55,7 @@ function assertBuildArtifacts() {
   }
 }
 
-function stageServer(arch) {
+function stageServer(platform, arch) {
   const target = join(resourcesDir, 'server');
   cpSync(join(serverDir, 'dist'), join(target, 'dist'), {
     recursive: true,
@@ -56,7 +68,7 @@ function stageServer(arch) {
     createRequire(join(serverDir, 'package.json')).resolve('better-sqlite3/package.json'),
   );
   const sqliteTarget = join(target, 'node_modules', 'better-sqlite3');
-  const expectedPrefix = `darwin-${arch}`;
+  const expectedPrefix = `${platform}-${arch}`;
   for (const entry of ['package.json', 'LICENSE', 'lib', 'prebuilds']) {
     const srcEntry = join(sqliteDir, entry);
     if (!existsSync(srcEntry)) continue;
@@ -64,14 +76,14 @@ function stageServer(arch) {
       recursive: true,
       filter: (source) => {
         if (!source.endsWith('.node')) return true;
-        return source.includes(expectedPrefix) || basename(source).startsWith('darwin-');
+        return source.includes(expectedPrefix) || basename(source).startsWith(`${platform}-`);
       },
     });
   }
-  console.log(`staged server + web + better-sqlite3 (${arch}) into ${target}`);
+  console.log(`staged server + web + better-sqlite3 (${platform}-${arch}) into ${target}`);
 }
 
-function stageRunner(arch) {
+function stageRunner(platform, arch) {
   const target = join(resourcesDir, 'runner');
   execFileSync(
     'pnpm',
@@ -83,7 +95,7 @@ function stageRunner(arch) {
       '--ignore-scripts',
       '--config.node-linker=hoisted',
       '--config.package-import-method=copy',
-      '--os=darwin',
+      `--os=${platform}`,
       `--cpu=${arch}`,
       target,
     ],
@@ -99,36 +111,58 @@ function stageRunner(arch) {
       if (name.endsWith('.map')) rmSync(join(distDir, name));
     }
   }
-  console.log(`staged runner (darwin-${arch}) into ${target}`);
+  console.log(`staged runner (${platform}-${arch}) into ${target}`);
 }
 
-function stageNodeBinary(arch) {
-  const target = join(resourcesDir, 'node');
+function stageNodeBinary(platform, arch) {
+  const isWin = platform === 'win32';
+  const target = join(resourcesDir, isWin ? 'node.exe' : 'node');
   const explicit = process.env.CAIRN_NODE_BIN;
   if (explicit && existsSync(explicit)) {
     copyFileSync(explicit, target);
-    chmodSync(target, 0o755);
+    if (!isWin) chmodSync(target, 0o755);
     console.log(`staged Node binary from CAIRN_NODE_BIN into ${target}`);
     return;
   }
 
   if (
-    process.platform === 'darwin' &&
+    process.platform === platform &&
     process.arch === arch &&
     process.version.startsWith('v24.')
   ) {
     copyFileSync(process.execPath, target);
-    chmodSync(target, 0o755);
-    console.log(`staged Node ${process.version} (${arch}) from process.execPath into ${target}`);
+    if (!isWin) chmodSync(target, 0o755);
+    console.log(
+      `staged Node ${process.version} (${platform}-${arch}) from process.execPath into ${target}`,
+    );
     return;
   }
 
   const nodeVersion = process.env.CAIRN_NODE_VERSION ?? 'v24.22.3';
+  const cacheDir = join(tauriDir, '.cache');
+  mkdirSync(cacheDir, { recursive: true });
+  if (isWin) {
+    const archiveName = `node-${nodeVersion}-win-${arch}.zip`;
+    const url = `https://nodejs.org/dist/${nodeVersion}/${archiveName}`;
+    const archivePath = join(cacheDir, archiveName);
+    if (!existsSync(archivePath)) {
+      console.log(`downloading ${url}...`);
+      execFileSync('curl', ['-fsSL', '-o', archivePath, url], { stdio: 'inherit' });
+    }
+    const extractDir = join(cacheDir, `node-${nodeVersion}-win-${arch}`);
+    rmSync(extractDir, { recursive: true, force: true });
+    mkdirSync(extractDir, { recursive: true });
+    execFileSync('tar', ['-xf', archivePath, '-C', extractDir, '--strip-components=1'], {
+      stdio: 'inherit',
+    });
+    copyFileSync(join(extractDir, 'node.exe'), target);
+    console.log(`staged Node ${nodeVersion} (win32-${arch}) into ${target}`);
+    return;
+  }
+
   const archiveName = `node-${nodeVersion}-darwin-${arch}.tar.gz`;
   const url = `https://nodejs.org/dist/${nodeVersion}/${archiveName}`;
-  const cacheDir = join(tauriDir, '.cache');
   const archivePath = join(cacheDir, archiveName);
-  mkdirSync(cacheDir, { recursive: true });
   if (!existsSync(archivePath)) {
     console.log(`downloading ${url}...`);
     execFileSync('curl', ['-fsSL', '-o', archivePath, url], { stdio: 'inherit' });
@@ -144,10 +178,12 @@ function stageNodeBinary(arch) {
   console.log(`staged Node ${nodeVersion} (darwin-${arch}) into ${target}`);
 }
 
-const arch = parseArch(process.argv.slice(2));
+const argv = process.argv.slice(2);
+const platform = parsePlatform(argv);
+const arch = parseArch(argv);
 assertBuildArtifacts();
 rmSync(resourcesDir, { recursive: true, force: true });
 mkdirSync(resourcesDir, { recursive: true });
-stageServer(arch);
-stageRunner(arch);
-stageNodeBinary(arch);
+stageServer(platform, arch);
+stageRunner(platform, arch);
+stageNodeBinary(platform, arch);

@@ -18,6 +18,7 @@ export const DESKTOP_BUNDLE_PATHS = [
   'package.json',
   'pnpm-lock.yaml',
   '.github/workflows/tauri-mac-build.yml',
+  '.github/workflows/tauri-win-build.yml',
   'scripts/ops/desktop-preview-decide.mjs',
   ':(exclude)apps/*/test/*',
   ':(exclude)packages/*/test/*',
@@ -29,8 +30,17 @@ export function channelReleaseTag(channel = DEFAULT_CHANNEL) {
   return `desktop-${clean}`;
 }
 
-export function extractPublishedSha(manifest) {
+export function extractPublishedSha(manifest, platform = null) {
   if (manifest === null || manifest === undefined || typeof manifest !== 'object') return null;
+  if (platform) {
+    const perPlatform = manifest.platform_shas?.[platform];
+    if (typeof perPlatform === 'string' && /^[0-9a-f]{40}$/i.test(perPlatform)) {
+      return perPlatform.toLowerCase();
+    }
+    if (!manifest.platforms?.[platform]) {
+      return null;
+    }
+  }
   if (typeof manifest.cairn_sha === 'string' && /^[0-9a-f]{40}$/i.test(manifest.cairn_sha)) {
     return manifest.cairn_sha.toLowerCase();
   }
@@ -141,8 +151,9 @@ export function buildUpdaterManifest({
   channel = DEFAULT_CHANNEL,
   pubDate = new Date().toISOString(),
   platforms,
+  platformShas,
 }) {
-  return {
+  const manifest = {
     version,
     channel,
     cairn_sha: sha,
@@ -150,6 +161,66 @@ export function buildUpdaterManifest({
     pub_date: pubDate,
     platforms,
   };
+  if (platformShas && Object.keys(platformShas).length > 0) {
+    manifest.platform_shas = platformShas;
+  }
+  return manifest;
+}
+
+export function mergePlatformIntoManifest(
+  existing,
+  { version, sha, channel = DEFAULT_CHANNEL, pubDate = new Date().toISOString(), platforms = {} },
+) {
+  const existingPlatforms =
+    existing &&
+    typeof existing === 'object' &&
+    existing.platforms &&
+    typeof existing.platforms === 'object'
+      ? existing.platforms
+      : {};
+  const mergedPlatforms = {
+    ...existingPlatforms,
+    ...platforms,
+  };
+  const existingShas =
+    existing &&
+    typeof existing === 'object' &&
+    existing.platform_shas &&
+    typeof existing.platform_shas === 'object'
+      ? { ...existing.platform_shas }
+      : {};
+  const existingRootSha = extractPublishedSha(existing);
+  if (existingRootSha) {
+    for (const key of Object.keys(existingPlatforms)) {
+      if (!existingShas[key]) {
+        existingShas[key] = existingRootSha;
+      }
+    }
+  }
+  if (typeof sha === 'string' && /^[0-9a-f]{40}$/i.test(sha)) {
+    for (const key of Object.keys(platforms)) {
+      existingShas[key] = sha.toLowerCase();
+    }
+  }
+  return buildUpdaterManifest({
+    version,
+    sha,
+    channel,
+    pubDate,
+    platforms: mergedPlatforms,
+    platformShas: existingShas,
+  });
+}
+
+export function mergeUpdaterManifest({
+  existing,
+  version,
+  sha,
+  channel = DEFAULT_CHANNEL,
+  pubDate = new Date().toISOString(),
+  platforms = {},
+}) {
+  return mergePlatformIntoManifest(existing, { version, sha, channel, pubDate, platforms });
 }
 
 function defaultGit(args) {
@@ -192,7 +263,8 @@ function main() {
   }
 
   const manifest = fetchChannelManifest({ repo, channel, gh: defaultGh });
-  const currentPublishedSha = extractPublishedSha(manifest);
+  const targetPlatform = (process.env.DESKTOP_PLATFORM || '').trim() || null;
+  const currentPublishedSha = extractPublishedSha(manifest, targetPlatform);
 
   const candidates = defaultGit([
     'rev-list',

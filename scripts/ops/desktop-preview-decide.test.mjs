@@ -8,6 +8,8 @@ import {
   desktopBundleChanged,
   EXEC_MAX_BUFFER,
   extractPublishedSha,
+  mergePlatformIntoManifest,
+  mergeUpdaterManifest,
   selectGreenCandidate,
 } from './desktop-preview-decide.mjs';
 
@@ -133,4 +135,93 @@ test('selectGreenCandidate passes sha and repo to release-gate evaluate', () => 
   });
   assert.equal(picked.sha, sha);
   assert.equal(picked.verdict?.action, 'release');
+});
+
+test('mergePlatformIntoManifest preserves darwin entries when adding windows-x86_64', () => {
+  const existing = {
+    version: '0.1.3200',
+    notes: `Cairn preview build from main commit ${'1'.repeat(40)}`,
+    pub_date: '2026-12-14T00:00:00Z',
+    channel: 'preview',
+    cairn_sha: '1'.repeat(40),
+    platforms: {
+      'darwin-aarch64': {
+        signature: 'SIG_ARM64',
+        url: 'https://github.com/xiechimon/cairn/releases/download/desktop-preview/Cairn_0.1.3200_aarch64.app.tar.gz',
+      },
+      'darwin-x86_64': {
+        signature: 'SIG_X64',
+        url: 'https://github.com/xiechimon/cairn/releases/download/desktop-preview/Cairn_0.1.3200_x64.app.tar.gz',
+      },
+    },
+  };
+  const sha = '2'.repeat(40);
+  const merged = mergePlatformIntoManifest(existing, {
+    version: '0.1.3201',
+    sha,
+    channel: 'preview',
+    pubDate: '2026-12-15T01:00:00Z',
+    platforms: {
+      'windows-x86_64': {
+        signature: 'SIG_WIN64',
+        url: 'https://github.com/xiechimon/cairn/releases/download/desktop-preview/Cairn_0.1.3201_x64_en-US.msi',
+      },
+    },
+  });
+  assert.equal(merged.version, '0.1.3201');
+  assert.equal(merged.cairn_sha, sha);
+  assert.equal(merged.platforms['darwin-aarch64']?.signature, 'SIG_ARM64');
+  assert.equal(merged.platforms['darwin-x86_64']?.signature, 'SIG_X64');
+  assert.equal(merged.platforms['windows-x86_64']?.signature, 'SIG_WIN64');
+});
+
+test('mergeUpdaterManifest preserves windows-x86_64 when macOS updates darwin entries', () => {
+  const existing = {
+    version: '0.1.3201',
+    channel: 'preview',
+    cairn_sha: '2'.repeat(40),
+    platforms: {
+      'windows-x86_64': {
+        signature: 'SIG_WIN64',
+        url: 'https://github.com/xiechimon/cairn/releases/download/desktop-preview/Cairn_0.1.3201_x64_en-US.msi',
+      },
+    },
+  };
+  const merged = mergeUpdaterManifest({
+    existing,
+    version: '0.1.3202',
+    sha: '3'.repeat(40),
+    channel: 'preview',
+    pubDate: '2026-12-15T06:00:00Z',
+    platforms: {
+      'darwin-aarch64': {
+        signature: 'SIG_ARM64_NEW',
+        url: 'https://github.com/xiechimon/cairn/releases/download/desktop-preview/Cairn_0.1.3202_aarch64.app.tar.gz',
+      },
+    },
+  });
+  assert.equal(merged.platforms['windows-x86_64']?.signature, 'SIG_WIN64');
+  assert.equal(merged.platforms['darwin-aarch64']?.signature, 'SIG_ARM64_NEW');
+});
+
+test('desktopBundleChanged triggers on tauri-win-build.yml changes', () => {
+  const changed = desktopBundleChanged({
+    baseSha: '1'.repeat(40),
+    sha: '2'.repeat(40),
+    git: () => '.github/workflows/tauri-win-build.yml\n',
+  });
+  assert.equal(changed.changed, true);
+});
+
+test('extractPublishedSha isolates per-platform SHA so macOS publish does not block Windows', () => {
+  const macSha = 'a'.repeat(40);
+  const manifest = {
+    version: '0.1.3200',
+    cairn_sha: macSha,
+    platforms: {
+      'darwin-aarch64': { signature: 'SIG', url: 'https://example.com/a.tar.gz' },
+    },
+  };
+  assert.equal(extractPublishedSha(manifest, 'darwin-aarch64'), macSha);
+  assert.equal(extractPublishedSha(manifest, 'windows-x86_64'), null);
 });
