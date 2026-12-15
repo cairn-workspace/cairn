@@ -38,26 +38,29 @@ function coordinatorServer() {
   });
 }
 
-test('the Coordinator is an account host beside the runners, and an empty vendor shows 未登录 + 添加账号', async ({ page }) => {
+test('the Coordinator is an account host only where needed, and empty vendors avoid phantom Coordinator machine headers', async ({ page }) => {
   const server = coordinatorServer();
   await mountAccounts(page, server);
   await page.goto('/app/settings/routing?item=account%3Acodex');
 
-  await expect(page.getByTestId('account-host')).toHaveCount(2);
-  await expect(page.getByTestId('account-host').first()).toHaveAttribute('data-host-id', 'server');
-  await expect(host(page, 'server').getByTestId('account-host-title')).toContainText('Coordinator');
-  await expect(host(page, 'server').getByTestId('account-host-empty')).toContainText('未登录');
-  await expect(host(page, 'server').getByTestId('account-host-add')).toBeVisible();
+  await expect(page.getByTestId('account-host')).toHaveCount(1);
+  await expect(page.getByTestId('account-host').first()).toHaveAttribute('data-host-id', OMARCHY.id);
+  await expect(host(page, 'server')).toHaveCount(0);
   await expect(page.getByText('系统默认')).toHaveCount(0);
 
-  // The list counts runners as runners and names the Coordinator; nothing there needs the owner.
-  await expect(entry(page, 'codex')).toContainText('Coordinator · 1 台执行机 · 1 个账号');
+  await expect(entry(page, 'codex')).toContainText('1 台执行机 · 1 个账号');
   await expect(entry(page, 'xai')).toContainText('xAI');
-  await expect(entry(page, 'xai')).toContainText('Coordinator · 未登录');
-  await expect(entry(page, 'copilot')).toContainText('Coordinator · 未登录');
+  await expect(entry(page, 'xai')).toContainText('未登录');
+  await expect(entry(page, 'xai')).not.toContainText('Coordinator · 未登录');
+  await expect(entry(page, 'copilot')).toContainText('未登录');
+  await expect(entry(page, 'copilot')).not.toContainText('Coordinator · 未登录');
   await expect(page.getByTestId('provider-list-lead')).not.toContainText('需要登录');
 
-  // 切换执行机 lists the runners; the Coordinator's accounts are kept here, so it raises no dot there.
+  await page.goto('/app/settings/routing?item=account%3Axai');
+  await expect(host(page, 'server').getByTestId('account-host-title')).toHaveCount(0);
+  await expect(host(page, 'server').getByTestId('account-host-empty')).toContainText('未登录');
+  await expect(host(page, 'server').getByTestId('account-host-add')).toBeVisible();
+
   await page.goto('/app');
   await expect(page.getByTestId('sidebar-place-switcher')).toBeVisible();
   await expect(page.getByTestId('place-needs-you')).toHaveCount(0);
@@ -114,3 +117,107 @@ test('an account added on the Coordinator signs in through the relay and becomes
   await confirm.getByRole('button', { name: '移除' }).click();
   await expect(host(page, 'server').getByTestId('account-host-empty')).toContainText('未登录');
 });
+
+for (const theme of ['light', 'dark'] as const) {
+  for (const width of [1440, 390] as const) {
+    test(`s284 Antigravity 4-window parity and Codex email dedup at ${width}px (${theme})`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript(
+        ({ theme }) => {
+          localStorage.setItem('cairn-theme', theme);
+          localStorage.setItem('cairn.locale', 'zh');
+        },
+        { theme },
+      );
+      const runner = structuredClone(OMARCHY);
+      runner.capabilities = {
+        accounts: {
+          codex: {
+            activeAccountId: 'acct_codex_1',
+            accounts: [
+              {
+                id: 'acct_codex_1',
+                label: 'xmon345@gmail.com',
+                identity: 'xmon345@gmail.com',
+                plan: 'plus',
+                state: 'signed-in',
+                paused: false,
+              },
+            ],
+          },
+          antigravity: {
+            activeAccountId: 'acct_agy_1',
+            accounts: [
+              {
+                id: 'acct_agy_1',
+                label: 'Antigravity',
+                identity: 'xmon267@gmail.com',
+                plan: 'Google AI Ultra',
+                state: 'signed-in',
+                paused: false,
+                usage: {
+                  updatedAt: Date.now(),
+                  windows: [
+                    {
+                      id: 'gemini-weekly',
+                      name: 'gemini-weekly',
+                      durationMs: 604_800_000,
+                      scope: { kind: 'models', name: 'Gemini Models' },
+                      usedPercent: 12.2,
+                    },
+                    {
+                      id: 'gemini-5h',
+                      name: 'gemini-5h',
+                      durationMs: 18_000_000,
+                      scope: { kind: 'models', name: 'Gemini Models' },
+                      usedPercent: 6.2,
+                    },
+                    {
+                      id: '3p-weekly',
+                      name: '3p-weekly',
+                      durationMs: 604_800_000,
+                      scope: { kind: 'models', name: 'Claude and GPT models' },
+                      usedPercent: 75.2,
+                    },
+                    {
+                      id: '3p-5h',
+                      name: '3p-5h',
+                      durationMs: 18_000_000,
+                      scope: { kind: 'models', name: 'Claude and GPT models' },
+                      usedPercent: 100,
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      };
+      const server = accountsServer({
+        machines: [runner],
+        serverAccounts: { codex: emptySlot(), xai: emptySlot(), copilot: emptySlot() },
+      });
+      await mountAccounts(page, server);
+
+      await page.goto('/app/settings/routing?item=account%3Aantigravity');
+      const windows = page.getByTestId('account-usage-window');
+      await expect(windows).toHaveCount(4);
+      await expect(windows.nth(0)).toContainText('Gemini · 每周');
+      await expect(windows.nth(2)).toContainText('Claude / GPT · 每周');
+      await expect(windows.nth(3)).toContainText('Claude / GPT · 5 小时');
+      await expect(page.getByTestId('account-row').first()).toContainText('Google AI Ultra');
+      const agyOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth,
+      );
+      expect(agyOverflow).toBe(false);
+
+      await page.goto('/app/settings/routing?item=account%3Acodex');
+      const codexRow = page.getByTestId('account-row').first();
+      await expect(codexRow).toContainText('xmon345@gmail.com');
+      await expect(codexRow.getByTestId('account-detail')).toHaveText('plus');
+      await expect(page.getByTestId('account-host')).toHaveCount(1);
+    });
+  }
+}

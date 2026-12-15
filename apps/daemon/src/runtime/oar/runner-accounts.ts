@@ -30,6 +30,7 @@ import {
   type OpencodeAuthProbeResult,
   opencodeRuntime,
   probeAntigravityLocalEmail,
+  probeAntigravityLocalPlan,
   probeOpencodeProviderAuth,
   runtimePrimaryStoreFile,
   runtimeSecretEnvKeys,
@@ -68,6 +69,8 @@ export interface StoredAccountMeta {
   readonly paused: boolean;
   readonly limitedUntil?: number;
   readonly cooldownUntil?: number;
+  readonly lastIdentity?: string;
+  readonly lastPlan?: string;
 }
 
 export interface StoredVendorState {
@@ -150,6 +153,12 @@ function normalizeVendorState(raw: StoredVendorState | undefined): {
       paused: meta.paused === true,
       ...(typeof meta.limitedUntil === 'number' ? { limitedUntil: meta.limitedUntil } : {}),
       ...(typeof meta.cooldownUntil === 'number' ? { cooldownUntil: meta.cooldownUntil } : {}),
+      ...(typeof meta.lastIdentity === 'string' && meta.lastIdentity.trim() !== ''
+        ? { lastIdentity: meta.lastIdentity.trim().slice(0, 200) }
+        : {}),
+      ...(typeof meta.lastPlan === 'string' && meta.lastPlan.trim() !== ''
+        ? { lastPlan: meta.lastPlan.trim().slice(0, 64) }
+        : {}),
     };
   }
   const orderSet = new Set<string>();
@@ -311,7 +320,7 @@ function probeDevinLocalAuth(probeEnv: Readonly<Record<string, string>>): {
   }
 }
 
-export { probeAntigravityLocalEmail };
+export { probeAntigravityLocalEmail, probeAntigravityLocalPlan };
 
 export function isRunnerAccountVendor(vendor: string): vendor is RunnerAccountVendor {
   return (RUNNER_ACCOUNT_VENDORS as readonly string[]).includes(vendor);
@@ -409,6 +418,7 @@ export class RunnerAccountsManager {
   private readonly onChange?: () => void;
   private readonly activeLogins = new Map<string, ActiveLoginEntry>();
   private readonly lastProbedStates = new Map<string, AccountState>();
+  private readonly antigravityPlanCache = new Map<string, { plan: string; expiresAt: number }>();
   private vendors: Record<RunnerAccountVendor, StoredVendorState>;
 
   constructor(options: RunnerAccountsManagerOptions) {
@@ -884,6 +894,34 @@ export class RunnerAccountsManager {
       identity = probeAntigravityLocalEmail(probeEnv);
     }
 
+    if (
+      vendor === 'antigravity' &&
+      !this.disableHostProbes &&
+      state === 'signed-in' &&
+      plan === undefined &&
+      instAvailable
+    ) {
+      const command = (inst as { command?: unknown }).command;
+      if (typeof command === 'string' && command.trim() !== '') {
+        const cacheKey = `${meta.id}:${identity ?? ''}`;
+        const cached = this.antigravityPlanCache.get(cacheKey);
+        if (cached !== undefined && cached.expiresAt > nowMs) {
+          plan = cached.plan;
+        } else {
+          const probedPlan = await probeAntigravityLocalPlan(command, probeEnv, {
+            timeoutMs: Math.min(this.probeTimeoutMs, 4_000),
+          });
+          if (probedPlan !== undefined) {
+            plan = probedPlan;
+            this.antigravityPlanCache.set(cacheKey, {
+              plan: probedPlan,
+              expiresAt: nowMs + 5 * 60_000,
+            });
+          }
+        }
+      }
+    }
+
     if (meta.limitedUntil !== undefined && meta.limitedUntil > nowMs && state === 'signed-in') {
       state = 'limited';
     }
@@ -914,6 +952,39 @@ export class RunnerAccountsManager {
           ) {
             state = 'signed-out';
           }
+        }
+      }
+    }
+
+    const latestMeta = this.vendors[vendor].accounts[meta.id];
+    if (latestMeta !== undefined) {
+      if (state === 'signed-out') {
+        if (latestMeta.lastIdentity !== undefined || latestMeta.lastPlan !== undefined) {
+          const { lastIdentity: _li, lastPlan: _lp, ...cleaned } = latestMeta;
+          this.vendors[vendor] = {
+            ...this.vendors[vendor],
+            accounts: { ...this.vendors[vendor].accounts, [meta.id]: cleaned },
+          };
+          this.saveState();
+        }
+      } else {
+        if (identity === undefined) identity = latestMeta.lastIdentity;
+        if (plan === undefined) plan = latestMeta.lastPlan;
+        const nextIdentity = identity ?? latestMeta.lastIdentity;
+        const nextPlan = plan ?? latestMeta.lastPlan;
+        if (nextIdentity !== latestMeta.lastIdentity || nextPlan !== latestMeta.lastPlan) {
+          this.vendors[vendor] = {
+            ...this.vendors[vendor],
+            accounts: {
+              ...this.vendors[vendor].accounts,
+              [meta.id]: {
+                ...latestMeta,
+                ...(nextIdentity !== undefined ? { lastIdentity: nextIdentity } : {}),
+                ...(nextPlan !== undefined ? { lastPlan: nextPlan } : {}),
+              },
+            },
+          };
+          this.saveState();
         }
       }
     }

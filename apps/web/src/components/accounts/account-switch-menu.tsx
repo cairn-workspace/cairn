@@ -17,6 +17,7 @@ import {
 import { openAccountDialog, useSwitchAccount } from './account-actions.js';
 import { accountStateWord, UsageBar, UsageLeft, useResetClock } from './account-usage.js';
 import {
+  accountDetail,
   accountLabel,
   activeAccountOf,
   hostNeedsYou,
@@ -105,14 +106,7 @@ function SwitchItem({
       <span className="flex min-w-0 flex-1 flex-col">
         {(() => {
           const primary = accountLabel(account);
-          const identity = account.identity?.trim() ?? '';
-          const plan = account.plan?.trim() ?? '';
-          const subtitle = [
-            identity !== '' && identity !== primary ? identity : null,
-            plan !== '' ? plan : null,
-          ]
-            .filter((part): part is string => part !== null)
-            .join(' · ');
+          const subtitle = accountDetail(account);
           return (
             <>
               <span className="truncate" title={primary}>

@@ -62,6 +62,7 @@ import {
   useResetClock,
 } from './account-usage.js';
 import {
+  accountDetail,
   accountLabel,
   accountNeedsYou,
   activeAccountOf,
@@ -69,15 +70,23 @@ import {
   pickBlocked,
   tightestWindow,
   VENDOR_MARKS,
+  visibleUsageWindows,
   windowLabel,
 } from './account-vendors.js';
 
 const NEEDS_YOU_INK = 'text-(--accent-text)';
 
-function vendorHosts(hosts: AccountHost[], vendor: AccountVendor) {
+export function vendorHosts(hosts: AccountHost[], vendor: AccountVendor) {
+  const hasRunnerHost = hosts.some(
+    (host) => !isCoordinatorHost(host) && host.accounts[vendor] !== undefined,
+  );
   return hosts.flatMap((host) => {
     const slot = host.accounts[vendor];
-    return slot === undefined ? [] : [{ host, slot }];
+    if (slot === undefined) return [];
+    if (hasRunnerHost && isCoordinatorHost(host) && slot.accounts.length === 0) {
+      return [];
+    }
+    return [{ host, slot }];
   });
 }
 
@@ -89,6 +98,14 @@ const runnerHosts = (hosts: AccountHost[]) => hosts.filter((host) => !isCoordina
 function vendorSummary(rows: { host: AccountHost; slot: MachineVendorAccounts }[], t: TFunc) {
   const runners = rows.filter(({ host }) => !isCoordinatorHost(host)).length;
   const accounts = rows.reduce((sum, row) => sum + row.slot.accounts.length, 0);
+  if (
+    rows.length === 1 &&
+    rows[0] !== undefined &&
+    isCoordinatorHost(rows[0].host) &&
+    accounts === 0
+  ) {
+    return [t('未登录')];
+  }
   return [
     ...(rows.some(({ host }) => isCoordinatorHost(host)) ? ['Coordinator'] : []),
     ...(runners === 0 ? [] : [t('{n} 台执行机', { n: runners })]),
@@ -148,6 +165,7 @@ function HostGroupTitle({ host }: { host: AccountHost }) {
   const { t } = useI18n();
   const Glyph = host.kind === 'local' ? Laptop : Server;
   const seen = relativeTime(host.lastSeenAt, Date.now(), t);
+  const coordinator = isCoordinatorHost(host);
   return (
     <h3
       data-testid="account-host-title"
@@ -155,11 +173,13 @@ function HostGroupTitle({ host }: { host: AccountHost }) {
     >
       <Glyph aria-hidden className="size-3.5 flex-none" />
       <span className="truncate">{host.name}</span>
-      <span className="flex-none font-normal">
-        {host.online
-          ? `· ${t('在线')}`
-          : `· ${seen === '' ? t('离线') : t('离线 · {seen}', { seen })}`}
-      </span>
+      {!coordinator && (
+        <span className="flex-none font-normal">
+          {host.online
+            ? `· ${t('在线')}`
+            : `· ${seen === '' ? t('离线') : t('离线 · {seen}', { seen })}`}
+        </span>
+      )}
     </h3>
   );
 }
@@ -220,7 +240,7 @@ function UsageWindows({ account }: { account: MachineAccountEntry }) {
   const { t } = useI18n();
   const clock = useResetClock();
   const now = Date.now();
-  const windows = (account.usage?.windows ?? []).slice(0, 2);
+  const windows = visibleUsageWindows(account);
   if (windows.length === 0) {
     return account.state === 'signed-in' ? (
       <span data-testid="account-usage-unavailable" className="text-caption text-content-secondary">
@@ -305,7 +325,7 @@ function AccountRow({ host, vendor, slot, account, automatic, onRemove, grip, bi
     tags.push(
       <Tag key="cooldown">{t('冷却至 {time}', { time: clock(account.cooldownUntil, now) })}</Tag>,
     );
-  const detail = [account.identity, account.plan].filter(Boolean).join(' · ');
+  const detail = accountDetail(account);
   const usage = needsSignIn(account) ? (
     host.online ? (
       <Button
@@ -386,7 +406,11 @@ function AccountRow({ host, vendor, slot, account, automatic, onRemove, grip, bi
             {tags}
           </span>
           {detail !== '' && (
-            <span className="truncate text-caption text-content-secondary" title={detail}>
+            <span
+              data-testid="account-detail"
+              className="truncate text-caption text-content-secondary"
+              title={detail}
+            >
               {detail}
             </span>
           )}
@@ -483,12 +507,14 @@ function HostGroup({
   vendor,
   slot,
   automatic,
+  hideTitle = false,
   onRemove,
 }: {
   host: AccountHost;
   vendor: AccountVendor;
   slot: MachineVendorAccounts;
   automatic: boolean;
+  hideTitle?: boolean;
   onRemove: (host: AccountHost, account: MachineAccountEntry) => void;
 }) {
   const { t } = useI18n();
@@ -499,7 +525,7 @@ function HostGroup({
       data-host-id={host.id}
       className="flex min-w-0 flex-col gap-1"
     >
-      <HostGroupTitle host={host} />
+      {!hideTitle && <HostGroupTitle host={host} />}
       {slot.accounts.length === 0 ? (
         <div
           data-testid="account-host-empty"
@@ -630,6 +656,7 @@ export function AccountVendorDetail({
             vendor={vendor}
             slot={slot}
             automatic={settings.automatic === true}
+            hideTitle={rows.length === 1 && isCoordinatorHost(host)}
             onRemove={(group, account) => setRemoving({ host: group, account })}
           />
         ))}

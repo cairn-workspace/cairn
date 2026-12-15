@@ -69,6 +69,26 @@ export function accountLabel(account: Pick<MachineAccountEntry, 'label' | 'ident
   return label !== '' ? label : identity;
 }
 
+export function accountDetail(
+  account: Pick<MachineAccountEntry, 'label' | 'identity' | 'plan'> & { readonly id?: string },
+): string {
+  const primary = accountLabel(account).trim().toLowerCase();
+  const identity = account.identity?.trim() ?? '';
+  const plan = account.plan?.trim() ?? '';
+  const parts: string[] = [];
+  if (identity !== '' && identity.toLowerCase() !== primary) {
+    parts.push(identity);
+  }
+  if (
+    plan !== '' &&
+    plan.toLowerCase() !== primary &&
+    plan.toLowerCase() !== identity.toLowerCase()
+  ) {
+    parts.push(plan);
+  }
+  return parts.join(' · ');
+}
+
 export function activeAccountOf(slot: MachineVendorAccounts): MachineAccountEntry | null {
   if (slot.activeAccountId === null) return null;
   return slot.accounts.find((account) => account.id === slot.activeAccountId) ?? null;
@@ -86,10 +106,16 @@ export function pickBlocked(host: AccountHost, account: MachineAccountEntry): bo
   return !host.online || needsSignIn(account);
 }
 
+export function visibleUsageWindows(
+  account: Pick<MachineAccountEntry, 'usage'>,
+): MachineAccountUsageWindow[] {
+  return account.usage?.windows ?? [];
+}
+
 /** The window closest to running out. */
 export function tightestWindow(account: MachineAccountEntry): MachineAccountUsageWindow | null {
   let tightest: MachineAccountUsageWindow | null = null;
-  for (const window of account.usage?.windows ?? []) {
+  for (const window of visibleUsageWindows(account)) {
     if (tightest === null || window.usedPercent > tightest.usedPercent) tightest = window;
   }
   return tightest;
@@ -174,21 +200,26 @@ function resolveWindowPeriod(
   return fallback === undefined ? null : t(fallback);
 }
 
+const MODEL_SCOPE_NAMES: Record<string, string> = {
+  'gemini models': 'Gemini',
+  'claude and gpt models': 'Claude / GPT',
+};
+
 export function windowLabel(input: AccountWindowLike, t: TFunc): string {
   const win = typeof input === 'string' ? { name: input } : input;
   const rawKey = (win.id ?? win.name).trim();
+  const directByKey = WINDOW_LABELS[rawKey];
+  if (directByKey !== undefined) return t(directByKey);
+  const directByName = WINDOW_LABELS[win.name];
+  if (directByName !== undefined) return t(directByName);
+
   const scope = win.scope;
-  const modelScopeName =
+  const rawScopeName =
     (scope?.kind === 'model' || scope?.kind === 'models') && scope.name.trim() !== ''
       ? scope.name.trim()
       : null;
-
-  if (modelScopeName === null) {
-    const directByKey = WINDOW_LABELS[rawKey];
-    if (directByKey !== undefined) return t(directByKey);
-    const directByName = WINDOW_LABELS[win.name];
-    if (directByName !== undefined) return t(directByName);
-  }
+  const modelScopeName =
+    rawScopeName === null ? null : (MODEL_SCOPE_NAMES[rawScopeName.toLowerCase()] ?? rawScopeName);
 
   const period = resolveWindowPeriod(rawKey, win.durationMs, t);
   if (modelScopeName !== null) {
