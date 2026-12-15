@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type {
   AvailableInstallation,
   ContextBreakdown,
+  RawEvent,
   Runtime,
   SessionOptions,
 } from '@cairn/oar-runtime';
@@ -44,9 +45,11 @@ function createS246Runtime(opts: {
     ],
   };
 
-  const runtimePartial = {
+  const basePiRuntime = createCoordinatorRuntimeRegistry().get('pi');
+  const runtime: Runtime = {
+    ...basePiRuntime,
     id: 'pi',
-    manualCompaction: { kind: 'supported' },
+    manualCompaction: { kind: 'supported', activeTurn: 'queue' },
     async installation() {
       return { kind: 'available', via: 'executable', command: '/bin/fake', version: '1.0.0' };
     },
@@ -56,9 +59,40 @@ function createS246Runtime(opts: {
     async session(_inst: AvailableInstallation, options: SessionOptions) {
       sessions += 1;
       const sessionId = options.resume ?? `native-s246-${sessions}`;
-      const observers = new Set<(record: object) => void>();
+      const observers = new Set<(record: RawEvent) => void>();
       let seq = 0;
-      const emit = (events: unknown[]) => {
+      const queryIdle = () => ({
+        value: { kind: 'idle' as const },
+        freshness: 'live' as const,
+        seq,
+      });
+      const queryNull = () => ({ value: null, freshness: 'live' as const, seq });
+      const acceptedOutcome = (s: number) => ({
+        kind: 'accepted' as const,
+        inputId: `in-${s}`,
+        seq: s,
+        requestId: `req-${s}`,
+        request: {
+          kind: 'request' as const,
+          id: `req-${s}`,
+          seq: s,
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          direction: 'toRuntime' as const,
+          body: { kind: 'native' as const, type: 'control', native: {} },
+        },
+        response: {
+          kind: 'response' as const,
+          requestId: `req-${s}`,
+          seq: s,
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          body: { kind: 'answered' as const, native: {} },
+        },
+      });
+      const emit = (events: Extract<RawEvent, { kind: 'frame' }>['body']['events']) => {
         for (const observer of observers) {
           observer({
             kind: 'frame',
@@ -66,15 +100,30 @@ function createS246Runtime(opts: {
             receivedAt: Date.now(),
             sessionId,
             agentPath: [],
-            body: { type: 'assistant', events },
+            body: { type: 'assistant', native: {}, events },
           });
         }
       };
       return {
         id: sessionId,
-        rawEvents(observer: (record: object) => void) {
+        placement: null,
+        capabilities: {
+          steer: false,
+          queue: { durable: false },
+          withdraw: false,
+          stopTask: false,
+          compact: true,
+          askUser: false,
+          goal: false,
+          attribution: 'none' as const,
+          images: false,
+        },
+        rawEvents(observer: (record: RawEvent) => void) {
           observers.add(observer);
           return () => observers.delete(observer);
+        },
+        events() {
+          return () => {};
         },
         async prompt(input: string) {
           prompts.push(input);
@@ -89,27 +138,66 @@ function createS246Runtime(opts: {
                 kind: 'usage',
                 usage: {
                   tokens: { input: ctx, output: 20 },
-                  context: { tokens: ctx, contextWindow: 200_000 },
+                  context: {
+                    tokens: ctx,
+                    contextWindow: 200_000,
+                    percent: Math.round((ctx / 200_000) * 100),
+                  },
                 },
               },
               { kind: 'turn_ended', outcome: { kind: 'completed' } },
             ]);
           });
-          return { kind: 'accepted' as const };
+          return acceptedOutcome(seq);
+        },
+        async queue() {
+          return acceptedOutcome(seq);
         },
         async deliver() {
           return {
             landed: 'queued' as const,
             inputId: 'in-1',
-            result: { kind: 'accepted' as const },
+            result: acceptedOutcome(seq),
           };
         },
-        async abort() {
-          return { kind: 'accepted' as const };
+        async steerOrQueue() {
+          return { landed: 'queued' as const, result: acceptedOutcome(seq) };
         },
+        async abort() {
+          return acceptedOutcome(seq);
+        },
+        model: queryNull,
+        effort: queryNull,
+        serviceTier: queryNull,
+        usage: () => ({
+          value: {
+            total: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+            byAgent: [],
+            unattributed: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+          },
+          freshness: 'live' as const,
+          seq,
+        }),
+        contextUsage: queryNull,
+        status: queryIdle,
+        records: () => [],
+        graph: () => ({ nodes: [], edges: [] }),
         async dispose() {},
         async compact() {
-          return { kind: 'completed' as const };
+          const outcome = acceptedOutcome(seq);
+          return {
+            kind: 'completed' as const,
+            request: outcome.request,
+            response: outcome.response,
+            frame: {
+              kind: 'frame' as const,
+              seq: seq++,
+              receivedAt: Date.now(),
+              sessionId,
+              agentPath: [],
+              body: { type: 'assistant' as const, native: {}, events: [] },
+            },
+          };
         },
         async contextBreakdown() {
           return breakdown;
@@ -128,8 +216,7 @@ function createS246Runtime(opts: {
           : {}),
       };
     },
-  } satisfies Partial<Runtime>;
-  const runtime = runtimePartial as Runtime;
+  };
 
   return { runtime, prompts, models, efforts, sessions: () => sessions, breakdown };
 }
