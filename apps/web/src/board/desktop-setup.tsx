@@ -81,8 +81,6 @@ function startDriverRefusal(error: unknown): StartDriverRefusal | null {
   return 'other';
 }
 
-// One press of 打开 CuaDriver: pending while the request runs and, after 202, until the runner reports a new next step
-// or the report is overdue; a refusal stays on the row until the runner reports again.
 function useStartDriver(machineId: string | undefined, nextStep: DesktopNextStep | null) {
   const { teamId } = useLiveData();
   const { startDriver } = useDesktopSetup(teamId);
@@ -118,8 +116,14 @@ function useStartDriver(machineId: string | undefined, nextStep: DesktopNextStep
   };
 }
 
-// A Mac missing a grant names the app to allow and shows each grant on its own row. The runner's `nextStep` is the one
-// primary action: the pane of the grant it names, or what makes the grants readable (open the driver, upgrade it).
+function macDesktopHelperName(rawAppName: string | undefined, fallback: string): string {
+  const trimmed = rawAppName?.trim();
+  if (trimmed === undefined || trimmed === '' || /^cua[\s-]*driver$/i.test(trimmed)) {
+    return fallback;
+  }
+  return trimmed;
+}
+
 function MacGrants({
   machineId,
   name,
@@ -132,7 +136,7 @@ function MacGrants({
   const { t } = useI18n();
   const { teamId } = useLiveData();
   const setup = useDesktopSetup(teamId);
-  const app = desktop.grantTarget?.appName ?? 'CuaDriver';
+  const app = macDesktopHelperName(desktop.grantTarget?.appName, t('Cairn 桌面助手'));
   const version = desktop.grantTarget?.version;
   const appWithVersion = version === undefined ? app : `${app} ${version}`;
   const nextStep = desktop.nextStep ?? null;
@@ -155,11 +159,11 @@ function MacGrants({
         case 'not-installed':
           return t('{name} 尚未安装 {app}', { name, app });
         case 'not-mac':
-          return t('只有 Mac 能打开 {app}', { app });
+          return t('只有 Mac 支持此桌面服务');
         case 'other':
-          return t('未能在 {name} 上打开 {app}', { name, app });
+          return t('未能在 {name} 上启动 {app}', { name, app });
         case null:
-          return t('在 {name} 上打开 {app}', { name, app });
+          return t('正在 {name} 上启动 {app}', { name, app });
       }
     }
     if (nextStep !== 'upgrade') return undefined;
@@ -167,11 +171,13 @@ function MacGrants({
       ? t('{app} 需要升级', { app: appWithVersion })
       : t('{app} 需要升级，在 {name} 的终端里运行这条命令', { app: appWithVersion, name });
   })();
+  const heading =
+    nextStep === 'start-driver'
+      ? t('正在连接 {app}', { app })
+      : t('在 系统设置 › 隐私与安全性 里允许 {app}', { app });
   return (
     <>
-      <h2 className="m-0 text-ui font-medium text-balance break-keep text-foreground">
-        {t('在 系统设置 › 隐私与安全性 里允许 {app}', { app })}
-      </h2>
+      <h2 className="m-0 text-ui font-medium text-balance break-keep text-foreground">{heading}</h2>
       {/* Rows sit on the frame itself (no card inside the frame, V4), compact so the next step fits the 16:10 box. */}
       <div className="w-full max-w-sm text-left">
         <SettingsFlat>
@@ -206,7 +212,7 @@ function MacGrants({
                     onClick={driver.start}
                   >
                     {driver.busy && <RingSpinner aria-hidden data-icon="inline-start" />}
-                    {t('打开 {app}', { app })}
+                    {t('重新检查')}
                   </Button>
                 )}
                 {nextStep === 'upgrade' &&

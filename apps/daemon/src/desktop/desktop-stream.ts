@@ -63,6 +63,8 @@ const MAC_PERMISSIONS_GRANTED_TTL_MS = 30_000;
 const MAC_PERMISSIONS_DENIED_TTL_MS = 5_000;
 /** How often a needs-permission macOS desktop re-reads TCC grants, read-only. */
 const MAC_PERMISSIONS_POLL_MS = 4_000;
+const MAC_PERMISSION_PROBE_TIMEOUT_MS = 8_000;
+const MAC_AUTO_START_COOLDOWN_MS = 15_000;
 
 export const CUA_DRIVER_VERSION = '0.73.7';
 export const CUA_DRIVER_MIN_SELF_CHECK_VERSION = '0.70.0';
@@ -306,6 +308,12 @@ export function readMacAppGrantTarget(binaryPath: string): MachineDesktopGrantTa
   }
 }
 
+function parsePermissionField(value: unknown): DesktopPermissionState | null {
+  if (typeof value === 'boolean') return value ? 'granted' : 'denied';
+  if (value === 'granted' || value === 'denied' || value === 'unknown') return value;
+  return null;
+}
+
 export function parseCuaPermissionsStatus(stdout: string): MacDesktopPermissions | null {
   let raw: unknown;
   try {
@@ -315,11 +323,14 @@ export function parseCuaPermissionsStatus(stdout: string): MacDesktopPermissions
   }
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const rec = raw as Record<string, unknown>;
-  if (typeof rec.accessibility === 'boolean' && typeof rec.screen_recording === 'boolean') {
+  const accessibility = parsePermissionField(rec.accessibility);
+  const screenRecording = parsePermissionField(rec.screen_recording);
+  if (accessibility !== null && screenRecording !== null) {
     return {
-      accessibility: rec.accessibility ? 'granted' : 'denied',
-      screenRecording: rec.screen_recording ? 'granted' : 'denied',
+      accessibility,
+      screenRecording,
       ...(typeof rec.daemon_running === 'boolean' ? { daemonRunning: rec.daemon_running } : {}),
+      ...(typeof rec.reason === 'string' && rec.reason.trim() !== '' ? { detail: rec.reason } : {}),
     };
   }
   if (rec.status === 'unknown' || rec.daemon_running === false) {
@@ -334,6 +345,44 @@ export function parseCuaPermissionsStatus(stdout: string): MacDesktopPermissions
     };
   }
   return null;
+}
+
+async function reapStalePermissionProbes(): Promise<number> {
+  let stdout = '';
+  try {
+    const res = await execFileAsync('ps', ['-eo', 'pid=,args='], {
+      timeout: 2_000,
+      maxBuffer: 1024 * 1024,
+    });
+    stdout = String(res.stdout);
+  } catch {
+    return 0;
+  }
+  const pids: number[] = [];
+  for (const rawLine of stdout.split('\n')) {
+    const match = /^\s*(\d+)\s+(.*)$/.exec(rawLine);
+    if (!match) continue;
+    const pid = Number(match[1]);
+    const args = match[2] ?? '';
+    if (!Number.isFinite(pid) || pid <= 1 || pid === process.pid) continue;
+    if (args.includes('__permissions-host-request') && !args.includes('ps -eo')) {
+      pids.push(pid);
+    }
+  }
+  if (pids.length === 0) return 0;
+  for (const pid of pids) {
+    try {
+      process.kill(pid, 'SIGTERM');
+    } catch {}
+  }
+  await sleepMs(150);
+  for (const pid of pids) {
+    try {
+      process.kill(pid, 0);
+      process.kill(pid, 'SIGKILL');
+    } catch {}
+  }
+  return pids.length;
 }
 
 export function resolveMacNextStep(input: {
@@ -533,6 +582,7 @@ export interface DesktopControllerOptions {
   readonly macGrantTarget?: MachineDesktopGrantTarget;
   /** Interval for the read-only TCC grant watcher while macOS reports needs-permission. */
   readonly permissionPollMs?: number;
+  readonly permissionProbeTimeoutMs?: number;
   readonly execCommand?: (
     command: string,
     args: readonly string[],
@@ -625,30 +675,62 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
       return { stdout: String(res.stdout), stderr: String(res.stderr) };
     });
 
-  const defaultReadMacPermissions = async (binary: string): Promise<MacDesktopPermissions> => {
-    try {
-      const { stdout } = await execFileAsync(binary, ['permissions', 'status', '--json'], {
-        timeout: 8_000,
-        maxBuffer: 1024 * 1024,
+  const probeTimeoutMs = options.permissionProbeTimeoutMs ?? MAC_PERMISSION_PROBE_TIMEOUT_MS;
+
+  const defaultReadMacPermissions = (binary: string): Promise<MacDesktopPermissions> =>
+    new Promise((resolve) => {
+      let settled = false;
+      let stdout = '';
+      let stderr = '';
+      const child = spawn(binary, ['permissions', 'status', '--json'], {
+        stdio: ['ignore', 'pipe', 'pipe'],
       });
-      return (
-        parseCuaPermissionsStatus(String(stdout)) ?? {
+      const finish = (result: MacDesktopPermissions) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(result);
+      };
+      const timer = setTimeout(() => {
+        try {
+          child.kill('SIGKILL');
+        } catch {}
+        finish({
           accessibility: 'unknown',
           screenRecording: 'unknown',
-          detail: 'Could not read CuaDriver.app permission status',
-        }
-      );
-    } catch (error) {
-      return {
-        accessibility: 'unknown',
-        screenRecording: 'unknown',
-        detail:
-          error instanceof Error && error.message !== ''
-            ? error.message
-            : 'Could not read CuaDriver.app permission status',
-      };
-    }
-  };
+          detail: 'Timed out reading macOS desktop permission status',
+        });
+      }, probeTimeoutMs);
+      timer.unref?.();
+      child.stdout?.on('data', (chunk: Buffer | string) => {
+        if (stdout.length < 1024 * 1024) stdout += String(chunk);
+      });
+      child.stderr?.on('data', (chunk: Buffer | string) => {
+        if (stderr.length < 64 * 1024) stderr += String(chunk);
+      });
+      child.once('error', (error) => {
+        finish({
+          accessibility: 'unknown',
+          screenRecording: 'unknown',
+          detail:
+            error instanceof Error && error.message !== ''
+              ? error.message
+              : 'Could not read macOS desktop permission status',
+        });
+      });
+      child.once('close', () => {
+        finish(
+          parseCuaPermissionsStatus(stdout) ?? {
+            accessibility: 'unknown',
+            screenRecording: 'unknown',
+            detail:
+              stderr.trim() !== ''
+                ? stderr.trim().slice(0, 200)
+                : 'Could not read macOS desktop permission status',
+          },
+        );
+      });
+    });
   const readMacPerms = options.readMacPermissions ?? defaultReadMacPermissions;
 
   let installPhase: 'idle' | 'installing' | 'failed' = 'idle';
@@ -656,9 +738,22 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
   let installingPromise: Promise<MachineDesktop> | null = null;
   let cachedMacPerms: MacDesktopPermissions | undefined;
   let macPermsCheckedAt = Number.NEGATIVE_INFINITY;
+  let lastMacProbeTimedOut = false;
   let macPermsInFlight: Promise<void> | null = null;
+  let lastAutoStartAt = Number.NEGATIVE_INFINITY;
+  let autoStartInFlight: Promise<void> | null = null;
   let permPollTimer: ReturnType<typeof setTimeout> | undefined;
+  const scheduledTimers = new Set<ReturnType<typeof setTimeout>>();
   let controllerClosed = false;
+
+  const scheduleTimer = (fn: () => void, ms: number): void => {
+    const timer = setTimeout(() => {
+      scheduledTimers.delete(timer);
+      if (!controllerClosed) fn();
+    }, ms);
+    timer.unref?.();
+    scheduledTimers.add(timer);
+  };
 
   const resolveBinary = (): string | null =>
     options.cuaBinaryOverride !== undefined
@@ -780,13 +875,49 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
       cachedMacPerms = undefined;
       return;
     }
-    if (!force && Date.now() - macPermsCheckedAt < macPermsTtl()) return;
+    if (!force && !lastMacProbeTimedOut && Date.now() - macPermsCheckedAt < macPermsTtl()) return;
     if (macPermsInFlight !== null) {
       await macPermsInFlight;
       return;
     }
-    macPermsCheckedAt = Date.now();
-    const p = readMacPerms(bin).then((perms) => {
+    const p = (async () => {
+      let timedOut = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeoutPromise = new Promise<MacDesktopPermissions>((resolve) => {
+        timer = setTimeout(() => {
+          timedOut = true;
+          resolve({
+            accessibility: 'unknown',
+            screenRecording: 'unknown',
+            detail: 'Timed out reading macOS desktop permission status',
+          });
+        }, probeTimeoutMs);
+        timer.unref?.();
+      });
+      const perms = await Promise.race([
+        readMacPerms(bin).catch(
+          (error): MacDesktopPermissions => ({
+            accessibility: 'unknown',
+            screenRecording: 'unknown',
+            detail:
+              error instanceof Error && error.message !== ''
+                ? error.message
+                : 'Could not read macOS desktop permission status',
+          }),
+        ),
+        timeoutPromise,
+      ]);
+      if (timer !== undefined) clearTimeout(timer);
+      const hitTimeout =
+        timedOut || perms.detail === 'Timed out reading macOS desktop permission status';
+      if (hitTimeout) {
+        lastMacProbeTimedOut = true;
+        macPermsCheckedAt = Number.NEGATIVE_INFINITY;
+        await reapStalePermissionProbes();
+      } else {
+        lastMacProbeTimedOut = false;
+        macPermsCheckedAt = Date.now();
+      }
       const prev = cachedMacPerms;
       cachedMacPerms = perms;
       if (
@@ -796,7 +927,31 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
       ) {
         options.onStateChange?.();
       }
-    });
+      if (!hitTimeout && !controllerClosed) {
+        const grantTarget = options.macGrantTarget ?? readMacAppGrantTarget(bin);
+        const nextStep = resolveMacNextStep({
+          installed: true,
+          perms,
+          ...(grantTarget.version !== undefined ? { version: grantTarget.version } : {}),
+        });
+        if (
+          nextStep === 'start-driver' &&
+          autoStartInFlight === null &&
+          Date.now() - lastAutoStartAt >= MAC_AUTO_START_COOLDOWN_MS
+        ) {
+          lastAutoStartAt = Date.now();
+          autoStartInFlight = startDriver()
+            .catch((err) => {
+              options.log?.(
+                `macOS desktop driver auto-start failed: ${err instanceof Error ? err.message : String(err)}`,
+              );
+            })
+            .finally(() => {
+              autoStartInFlight = null;
+            });
+        }
+      }
+    })();
     macPermsInFlight = p;
     try {
       await p;
@@ -1135,10 +1290,9 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     // Never invoke raw `cua-driver serve` on macOS: open the exact System Settings Privacy pane.
     await execCmd('/usr/bin/open', [targetUrl]);
     for (const delay of [1_500, 3_500, 6_000, 10_000, 15_000]) {
-      const t = setTimeout(() => {
+      scheduleTimer(() => {
         void refreshMacPerms(true);
       }, delay);
-      t.unref?.();
     }
   };
 
@@ -1150,13 +1304,10 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     // Launch CuaDriver.app under its own macOS LaunchServices identity (com.trycua.driver,
     // parent_pid: 1) in the background without stealing focus — never run raw `cua-driver serve`.
     await execCmd('/usr/bin/open', ['-g', '-a', targetApp]);
-    for (const delay of [500, 1_500, 3_000, 4_500]) {
-      const t = setTimeout(() => {
-        if (!controllerClosed) {
-          void refreshMacPerms(true);
-        }
+    for (const delay of [300, 1_000, 2_500, 4_500]) {
+      scheduleTimer(() => {
+        void refreshMacPerms(true);
       }, delay);
-      t.unref?.();
     }
   };
 
@@ -1194,6 +1345,8 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     close: async () => {
       controllerClosed = true;
       stopPermPoll();
+      for (const timer of scheduledTimers) clearTimeout(timer);
+      scheduledTimers.clear();
       linuxController?.dispose();
       await mcpClient.close();
     },

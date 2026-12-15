@@ -78,7 +78,8 @@ test('a Mac names the app to allow, opens each missing grant’s own pane, and e
   });
   await page.goto('/app?pane=machines');
   await expect(screen(page)).toHaveAttribute('data-state', 'needs-permission');
-  await expect(setup(page).locator('h2')).toHaveText('在 系统设置 › 隐私与安全性 里允许 CuaDriver');
+  await expect(setup(page).locator('h2')).toHaveText('在 系统设置 › 隐私与安全性 里允许 Cairn 桌面助手');
+  await expect(setup(page)).not.toContainText(/Cua\s*Driver/i);
   await expect(grant(page, 'accessibility')).toContainText('辅助功能');
   await expect(grant(page, 'accessibility')).toContainText('未允许');
   await expect(grant(page, 'screenRecording')).toContainText('屏幕录制');
@@ -144,13 +145,13 @@ test('a Mac whose grants cannot be read says 无法读取, never 未允许, and 
   });
   await page.goto('/app?pane=machines');
   await expect(screen(page)).toHaveAttribute('data-state', 'needs-permission');
-  await expect(setup(page).locator('h2')).toHaveText('在 系统设置 › 隐私与安全性 里允许 CuaDriver');
+  await expect(setup(page).locator('h2')).toHaveText('正在连接 Cairn 桌面助手');
+  await expect(setup(page)).not.toContainText(/Cua\s*Driver/i);
   await expect(grant(page, 'accessibility')).toContainText('无法读取');
   await expect(grant(page, 'screenRecording')).toContainText('无法读取');
   await expect(setup(page)).not.toContainText('未允许');
   await expect(setup(page).getByRole('button', { name: '打开系统设置' })).toHaveCount(0);
-  // start-driver: the driver must run before it can read the grants.
-  await expect(setup(page).getByTestId('desktop-next-step')).toHaveText('在 Ians-Mac-mini 上打开 CuaDriver');
+  await expect(setup(page).getByTestId('desktop-next-step')).toHaveText('正在 Ians-Mac-mini 上启动 Cairn 桌面助手');
 
   // upgrade, where the runner cannot install on its own: the command and where to run it.
   state.machines = [
@@ -160,12 +161,11 @@ test('a Mac whose grants cannot be read says 无法读取, never 未允许, and 
     })),
   ];
   await pushRunnerChange(page, 'm-mini');
-  await expect(setup(page).getByTestId('desktop-next-step')).toHaveText('CuaDriver 0.38.0 需要升级，在 Ians-Mac-mini 的终端里运行这条命令');
+  await expect(setup(page).getByTestId('desktop-next-step')).toHaveText('Cairn 桌面助手 0.38.0 需要升级，在 Ians-Mac-mini 的终端里运行这条命令');
   await expect(setup(page).getByTestId('desktop-install-command').locator('code')).toHaveText(`$ ${command}`);
   await expect(setup(page).getByTestId('desktop-upgrade')).toHaveCount(0);
   await expect(grant(page, 'accessibility')).toContainText('无法读取');
 
-  // upgrade, where it can: one primary 升级 CuaDriver that runs the install on that Mac.
   state.machines = [
     runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup(unknown, 'upgrade', {
       grantTarget: { ...CUA, version: '0.38.0' },
@@ -173,9 +173,9 @@ test('a Mac whose grants cannot be read says 无法读取, never 未允许, and 
     })),
   ];
   await pushRunnerChange(page, 'm-mini');
-  await expect(setup(page).getByTestId('desktop-next-step')).toHaveText('CuaDriver 0.38.0 需要升级');
+  await expect(setup(page).getByTestId('desktop-next-step')).toHaveText('Cairn 桌面助手 0.38.0 需要升级');
   const upgrade = setup(page).getByTestId('desktop-upgrade');
-  await expect(upgrade).toHaveText('升级 CuaDriver');
+  await expect(upgrade).toHaveText('升级 Cairn 桌面助手');
   await expect(upgrade).toHaveAttribute('data-variant', 'primary');
   await expect(setup(page).getByTestId('desktop-install-command')).toHaveCount(0);
   await upgrade.click();
@@ -187,7 +187,7 @@ test('a Mac whose grants cannot be read says 无法读取, never 未允许, and 
 // s142: the driver must run before it can read the grants, and one press opens it on that Mac in the background
 // (`POST /desktop/start-driver`, 202). The press stays pending until the runner reports a new next step, or for the
 // few seconds the runner takes to report; a refusal (409) says why on the same row.
-test('start-driver: 打开 CuaDriver opens the driver on that Mac, waits for the runner’s report, and says why when it cannot', async ({
+test('start-driver: 重新检查 starts the desktop helper on that Mac, waits for the runner’s report, and says why when it cannot', async ({
   page,
 }) => {
   const unknown = { accessibility: 'unknown', screenRecording: 'unknown' };
@@ -209,8 +209,8 @@ test('start-driver: 打开 CuaDriver opens the driver on that Mac, waits for the
   await page.goto('/app?pane=machines');
   const next = setup(page).getByTestId('desktop-next-step');
   const start = setup(page).getByTestId('desktop-start-driver');
-  await expect(next).toHaveText('在 Ians-Mac-mini 上打开 CuaDriver');
-  await expect(start).toHaveText('打开 CuaDriver');
+  await expect(next).toHaveText('正在 Ians-Mac-mini 上启动 Cairn 桌面助手');
+  await expect(start).toHaveText('重新检查');
   await expect(start).toHaveAttribute('data-variant', 'primary');
   await expect(setup(page).locator('[data-variant="primary"]')).toHaveCount(1);
 
@@ -238,30 +238,30 @@ test('start-driver: 打开 CuaDriver opens the driver on that Mac, waits for the
   await expect(start).toBeDisabled();
   await page.clock.runFor(9000);
   await expect(start).toBeEnabled();
-  await expect(next).toHaveText('在 Ians-Mac-mini 上打开 CuaDriver');
+  await expect(next).toHaveText('正在 Ians-Mac-mini 上启动 Cairn 桌面助手');
 
   // 409: the reason replaces the row's line, in Chinese, with no toast; the press is free to try again.
   for (const [error, line] of [
     ['machine is offline', 'Ians-Mac-mini 离线'],
-    ['CuaDriver is not installed on this machine', 'Ians-Mac-mini 尚未安装 CuaDriver'],
-    ['start-driver is only supported on macOS', '只有 Mac 能打开 CuaDriver'],
-    ['driver exploded', '未能在 Ians-Mac-mini 上打开 CuaDriver'],
+    ['CuaDriver is not installed on this machine', 'Ians-Mac-mini 尚未安装 Cairn 桌面助手'],
+    ['start-driver is only supported on macOS', '只有 Mac 支持此桌面服务'],
+    ['driver exploded', '未能在 Ians-Mac-mini 上启动 Cairn 桌面助手'],
   ] as const) {
     answer = { status: 409, body: { error } };
     await start.click();
     await expect(next).toHaveText(line);
     await expect(start).toBeEnabled();
   }
-  await expect(page.getByText('打开 CuaDriver失败')).toHaveCount(0);
+  await expect(page.getByText('启动桌面服务失败')).toHaveCount(0);
   await expect(setup(page)).not.toContainText('driver exploded');
 
   // The runner reports again: the stale reason goes and the row names the step.
   state.machines = [runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup(unknown, 'upgrade', { grantTarget: { ...CUA, version: '0.38.0' }, install: { auto: true } }))];
   await pushRunnerChange(page, 'm-mini');
-  await expect(next).toHaveText('CuaDriver 0.38.0 需要升级');
+  await expect(next).toHaveText('Cairn 桌面助手 0.38.0 需要升级');
   state.machines = [runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup(unknown, 'start-driver'))];
   await pushRunnerChange(page, 'm-mini');
-  await expect(next).toHaveText('在 Ians-Mac-mini 上打开 CuaDriver');
+  await expect(next).toHaveText('正在 Ians-Mac-mini 上启动 Cairn 桌面助手');
 });
 
 test('a Linux runner without a desktop installs one from one click, shows the install running, then its desktop', async ({

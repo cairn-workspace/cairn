@@ -166,7 +166,9 @@ describe('s139 macOS permission truth (unknown vs denied, grantTarget, nextStep,
         stateChanges += 1;
       },
       execCommand: async (_cmd, args) => {
-        opened.push(args[0] ?? '');
+        if ((args[0] ?? '').startsWith('x-apple.systempreferences:')) {
+          opened.push(args[0] ?? '');
+        }
         return { stdout: '', stderr: '' };
       },
     });
@@ -226,7 +228,11 @@ describe('s139 macOS permission truth (unknown vs denied, grantTarget, nextStep,
       permissions: { accessibility: 'unknown', screenRecording: 'unknown' },
       nextStep: 'start-driver',
     });
+    expect(invocations).toEqual([
+      { cmd: '/usr/bin/open', args: ['-g', '-a', '/Applications/CuaDriver.app'] },
+    ]);
 
+    invocations.length = 0;
     await ctrl.startDriver();
     expect(invocations).toEqual([
       { cmd: '/usr/bin/open', args: ['-g', '-a', '/Applications/CuaDriver.app'] },
@@ -246,5 +252,50 @@ describe('s139 macOS permission truth (unknown vs denied, grantTarget, nextStep,
     });
     expect(stateChanges).toBeGreaterThanOrEqual(1);
     await ctrl.close();
+  });
+
+  test('s268: bounds hung macOS permission probe with hard timeout instead of deadlocking', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'cairn-s268-timeout-'));
+    dirs.push(home);
+    const ctrl = createDesktopController({
+      cairnHome: home,
+      platform: 'darwin',
+      arch: 'arm64',
+      env: {},
+      cuaBinaryOverride: '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
+      permissionPollMs: 60_000,
+      permissionProbeTimeoutMs: 120,
+      readMacPermissions: () => new Promise(() => {}),
+      execCommand: async () => ({ stdout: '', stderr: '' }),
+    });
+    try {
+      const outcome = await Promise.race([
+        ctrl.refresh().then(() => 'resolved'),
+        new Promise<string>((resolve) => setTimeout(() => resolve('hung'), 2_000)),
+      ]);
+      expect(outcome).toBe('resolved');
+      expect(ctrl.current()).toMatchObject({
+        ready: false,
+        reason: 'needs-permission',
+      });
+    } finally {
+      await ctrl.close();
+    }
+  });
+
+  test('s268: parseCuaPermissionsStatus accepts string enum permission values as well as booleans', () => {
+    const parsed = parseCuaPermissionsStatus(
+      JSON.stringify({
+        status: 'ok',
+        daemon_running: true,
+        accessibility: 'granted',
+        screen_recording: 'granted',
+      }),
+    );
+    expect(parsed).toEqual({
+      accessibility: 'granted',
+      screenRecording: 'granted',
+      daemonRunning: true,
+    });
   });
 });
