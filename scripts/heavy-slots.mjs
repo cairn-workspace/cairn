@@ -461,8 +461,9 @@ function placementJobKind(labelOrCommand = 'generic') {
   return 'generic';
 }
 
-function resolveMiniRunPath(env = process.env) {
+export function resolveMiniRunPath(env = process.env, platform = process.platform) {
   if (Object.hasOwn(env, 'CAIRN_MINI_RUN')) return env.CAIRN_MINI_RUN || '';
+  if (platform === 'darwin') return '';
   return DEFAULT_MINI_RUN_PATH;
 }
 
@@ -476,8 +477,13 @@ function isExecutableFile(filePath) {
   }
 }
 
-export function isSpillableCommand(command, env = process.env, cwd = process.cwd()) {
-  const miniRun = resolveMiniRunPath(env);
+export function isSpillableCommand(
+  command,
+  env = process.env,
+  cwd = process.cwd(),
+  platform = process.platform,
+) {
+  const miniRun = resolveMiniRunPath(env, platform);
   if (!isExecutableFile(miniRun)) return false;
   const top = gitToplevel(cwd);
   const inCairnCheckout =
@@ -508,15 +514,17 @@ export function isSpillableCommand(command, env = process.env, cwd = process.cwd
   );
 }
 
-async function evaluatePlacement({
+export async function evaluatePlacement({
   env = process.env,
   jobKind = 'generic',
   canSpill = false,
   recordMetric = true,
   lastRecordedTarget,
   waitMs = 0,
+  platform = process.platform,
 } = {}) {
   if (env.CAIRN_DISABLE_PLACEMENT === '1') return null;
+  if (platform === 'darwin' && !Object.hasOwn(env, 'CAIRN_MINI_RUN')) return null;
   const placement = await loadPlacementModule();
   if (!placement) return null;
   const nowMs = Date.now();

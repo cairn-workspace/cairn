@@ -291,6 +291,36 @@ export function listLiveModelCatalog(
   return { topModels, sources, models: flatModels };
 }
 
+export function selectLiveDevinWireModel(
+  liveModelIds: readonly string[],
+  modelId: string,
+  thinkingLevel?: string | null,
+): string {
+  const atEffort = devinWireModelAtEffort('devin', modelId, thinkingLevel) ?? modelId;
+  if (liveModelIds.length === 0 || liveModelIds.includes(atEffort)) {
+    return atEffort;
+  }
+  if (liveModelIds.includes(modelId)) {
+    return modelId;
+  }
+  const defaultWire = devinWireModelAtEffort('devin', modelId, null);
+  if (defaultWire !== null && liveModelIds.includes(defaultWire)) {
+    return defaultWire;
+  }
+  return atEffort;
+}
+
+export function resolveLiveDevinWireModel(
+  db: Db,
+  teamId: string,
+  modelId: string,
+  thinkingLevel?: string | null,
+): string {
+  const catalog = listLiveModelCatalog(db, teamId, { provider: 'devin' });
+  const liveIds = catalog.sources.flatMap((src) => src.models.map((m) => m.id));
+  return selectLiveDevinWireModel(liveIds, modelId, thinkingLevel);
+}
+
 export interface LiveModelValidationResult {
   ok: boolean;
   canonical?: { provider: string; modelId: string };

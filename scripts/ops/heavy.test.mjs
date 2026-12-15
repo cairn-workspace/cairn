@@ -185,3 +185,61 @@ test('heavy.sh enforces HEAVY_JOB_TIMEOUT_SEC on runaway local commands', () => 
     );
   });
 });
+
+test('heavy.sh uses mkdir lockdir fallback cleanly when flock is missing from PATH', () => {
+  withFakeWorktree(({ tmp, fakeWt, fakeMini, stateDir }) => {
+    const binDir = path.join(tmp, 'no-flock-bin');
+    fs.mkdirSync(binDir, { recursive: true });
+    for (const cmd of [
+      'sh',
+      'uname',
+      'awk',
+      'mkdir',
+      'cat',
+      'kill',
+      'rm',
+      'printf',
+      'sleep',
+      'sysctl',
+      'vm_stat',
+      'nproc',
+      'getconf',
+      'perl',
+    ]) {
+      for (const dir of (process.env.PATH || '').split(path.delimiter)) {
+        const candidate = path.join(dir, cmd);
+        if (fs.existsSync(candidate)) {
+          const target = path.join(binDir, cmd);
+          if (!fs.existsSync(target)) {
+            fs.symlinkSync(candidate, target);
+          }
+          break;
+        }
+      }
+    }
+    const res = spawnSync(
+      '/bin/sh',
+      [heavySh, process.execPath, '-e', 'console.log("NO_FLOCK_OK")'],
+      {
+        cwd: fakeWt,
+        encoding: 'utf8',
+        timeout: 15_000,
+        env: {
+          ...process.env,
+          PATH: `${binDir}:${path.dirname(process.execPath)}`,
+          CAIRN_HEAVY_STATE_DIR: stateDir,
+          CAIRN_DISABLE_PLACEMENT: '1',
+          CAIRN_DISABLE_LANES_SLICE: '1',
+          HEAVY_SLOTS: '2',
+          HEAVY_MIN_FREE_MB: '1',
+          HEAVY_MAX_LOAD: '9999',
+          HEAVY_SPILL_AFTER: '1',
+          CAIRN_MINI_RUN: fakeMini,
+        },
+      },
+    );
+    assert.equal(res.status, 0, `expected exit 0, got ${res.status}: ${res.stderr}`);
+    assert.match(res.stdout, /NO_FLOCK_OK/);
+    assert.equal(fs.existsSync(path.join(stateDir, 'heavy-1.lockdir')), false);
+  });
+});

@@ -1718,3 +1718,37 @@ test('isSpillableCommand broadens spill to pnpm/vite build, node --test, slice-c
     cleanup();
   }
 });
+
+test('darwin disables default mini spill and placement unless CAIRN_MINI_RUN is set', async () => {
+  const { dir, cleanup } = sandbox(1);
+  try {
+    const wt = join(dir, '.claude', 'worktrees', 's291-darwin');
+    mkdirSync(wt, { recursive: true });
+    const fakeMini = join(dir, 'mini-run.sh');
+    writeFileSync(fakeMini, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const envWithoutOverride = { ...process.env };
+    delete envWithoutOverride.CAIRN_MINI_RUN;
+    delete envWithoutOverride.CAIRN_DISABLE_PLACEMENT;
+    assert.equal(heavySlots.resolveMiniRunPath(envWithoutOverride, 'darwin'), '');
+    assert.equal(
+      heavySlots.isSpillableCommand(['vitest', 'run'], envWithoutOverride, wt, 'darwin'),
+      false,
+    );
+    assert.equal(
+      await heavySlots.evaluatePlacement({
+        env: envWithoutOverride,
+        jobKind: 'e2e',
+        canSpill: false,
+        platform: 'darwin',
+      }),
+      null,
+    );
+    const envWithOverride = { ...envWithoutOverride, CAIRN_MINI_RUN: fakeMini };
+    assert.equal(
+      heavySlots.isSpillableCommand(['vitest', 'run'], envWithOverride, wt, 'darwin'),
+      true,
+    );
+  } finally {
+    cleanup();
+  }
+});

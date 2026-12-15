@@ -123,4 +123,51 @@ describe('s283: OAR harness coordinator parity & Devin ACP wire model IDs', () =
       source: 'top_models',
     });
   });
+
+  test('resolveWorkerRouteCandidates falls back to advertised Devin model when effort suffix is absent from live ACP catalog', () => {
+    const s = setupServer();
+    const machineId = insertMachine(s, { name: 'devin-runner-live' });
+    s.db
+      .update(machineTable)
+      .set({
+        online: true,
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          devin: {
+            installed: true,
+            models: [
+              { id: 'swe-2-1-medium', name: 'SWE-2.1 Medium' },
+              { id: 'swe-2-high', name: 'SWE-2 High' },
+            ],
+          },
+          accounts: {
+            devin: {
+              activeAccountId: 'acct-1',
+              accounts: [{ id: 'acct-1', label: 'Devin', state: 'signed-in', paused: false }],
+            },
+          },
+        },
+      })
+      .where(eq(machineTable.id, machineId))
+      .run();
+
+    const fallback = resolveWorkerRouteCandidates(s.db, s.team.id, {
+      overrideModel: { provider: 'devin', modelId: 'swe-2-1', thinkingLevel: 'xhigh' },
+    });
+    expect(fallback[0]).toMatchObject({
+      runtime: 'devin',
+      model: 'swe-2-1-medium',
+      source: 'override',
+    });
+
+    const exact = resolveWorkerRouteCandidates(s.db, s.team.id, {
+      overrideModel: { provider: 'devin', modelId: 'swe-2', thinkingLevel: 'high' },
+    });
+    expect(exact[0]).toMatchObject({
+      runtime: 'devin',
+      model: 'swe-2-high',
+      source: 'override',
+    });
+  });
 });

@@ -5,7 +5,6 @@ import {
   accountVendorScope,
   assertNoServerFilesystemPathInRemoteDispatch,
   capabilityMissingLabels,
-  devinWireModelAtEffort,
   type HarnessRuntime,
   type HelperPolicy,
   harnessRuntimeSchema,
@@ -64,7 +63,7 @@ import type {
 import { coordinatorRuleRow, workPolicyFor } from './routing-rules.js';
 import { grantedSecretNames, openEnvSecretValues } from './secrets.js';
 import { activeServerPiProviders } from './server-host-accounts.js';
-import { listAvailableTopModels } from './top-models.js';
+import { listAvailableTopModels, resolveLiveDevinWireModel } from './top-models.js';
 
 export type { OarWorkerDispatchDeps, OarWorkerReconcileScope };
 
@@ -242,6 +241,8 @@ type WorkerRouteOptions = {
 };
 
 function resolveHarnessWireModel(
+  db: Db,
+  teamId: string,
   runtime: HarnessRuntime,
   providerId: string,
   modelId: string,
@@ -249,7 +250,7 @@ function resolveHarnessWireModel(
 ): string {
   if (runtime === 'pi') return `${providerId}/${modelId}`;
   if (runtime === 'devin' || providerId === 'devin') {
-    return devinWireModelAtEffort('devin', modelId, thinkingLevel) ?? modelId;
+    return resolveLiveDevinWireModel(db, teamId, modelId, thinkingLevel);
   }
   return modelId;
 }
@@ -264,6 +265,8 @@ export function resolveWorkerRouteCandidates(
     const runtime =
       opts.explicitRuntime ?? harnessRuntimeForTeamProvider(db, teamId, override.provider);
     const model = resolveHarnessWireModel(
+      db,
+      teamId,
       runtime,
       override.provider,
       override.modelId,
@@ -281,6 +284,8 @@ export function resolveWorkerRouteCandidates(
     .map(({ picked, rank, runtime }) => ({
       runtime,
       model: resolveHarnessWireModel(
+        db,
+        teamId,
         runtime,
         picked.provider,
         picked.modelId,
@@ -305,7 +310,14 @@ export function resolveWorkerRouteCandidates(
   const runtime = opts.explicitRuntime ?? routedRuntime;
   const model =
     route !== null && runtime === routedRuntime
-      ? resolveHarnessWireModel(runtime, route.provider, route.modelId, route.thinkingLevel)
+      ? resolveHarnessWireModel(
+          db,
+          teamId,
+          runtime,
+          route.provider,
+          route.modelId,
+          route.thinkingLevel,
+        )
       : undefined;
   return [
     {
