@@ -27,6 +27,11 @@ runs:
       shell: bash
       run: |
         debs="$HOME/.cache/playwright-debs"
+        for src in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+          if [ -f "$src" ] && grep -qi 'packages\.microsoft\.com' "$src"; then
+            sudo rm -f "$src"
+          fi
+        done
         sudo sed -i 's#azure.archive.ubuntu.com#archive.ubuntu.com#g' /etc/apt/apt-mirrors.txt
         printf 'Acquire::Retries "3";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\nAPT::Keep-Downloaded-Packages "true";\n' | sudo tee /etc/apt/apt.conf.d/99-ci-bounded > /dev/null
         sudo apt-get clean

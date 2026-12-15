@@ -216,7 +216,7 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Install Playwright Chromium for clean-profile onboarding soak
-        run: pnpm --filter @cairn/web exec playwright install --with-deps chromium
+        uses: ./.github/actions/playwright-chromium
 
       - name: Build web UI, server, and Runner for onboarding gate
         run: |

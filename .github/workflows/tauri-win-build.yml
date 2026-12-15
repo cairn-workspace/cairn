@@ -199,8 +199,202 @@ jobs:
           path: dist-release/*
           if-no-files-found: error
 
-  publish-release:
+  windows-verify:
     needs: [decide, build-windows]
+    if: needs.decide.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == false)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download built Windows MSI release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: cairn-tauri-windows-x64
+          path: release-assets
+
+      - name: Install MSI silently, launch Cairn.exe, probe health, and capture verification screenshots
+        shell: pwsh
+        env:
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.0' }}
+          BUILD_SHA: ${{ needs.decide.outputs.sha || github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $outDir = Join-Path $PWD 'win-verify-out'
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $msiName = "Cairn_$($env:BUILD_VERSION)_x64_en-US.msi"
+          $msiPath = Join-Path (Join-Path $PWD 'release-assets') $msiName
+          if (-not (Test-Path $msiPath)) {
+            throw "Missing built MSI: $msiPath"
+          }
+
+          $installDir = 'C:\cairn-win-verify\app'
+          if (Test-Path $installDir) { Remove-Item -Recurse -Force $installDir }
+          New-Item -ItemType Directory -Force -Path $installDir | Out-Null
+          $msiLog = Join-Path $outDir 'msi-install.log'
+          Write-Host "Installing $msiPath into $installDir..."
+          $installProc = Start-Process -FilePath 'msiexec.exe' -ArgumentList @(
+            '/i', "`"$msiPath`"",
+            "INSTALLDIR=`"$installDir`"",
+            '/qn',
+            '/norestart',
+            '/l*v', "`"$msiLog`""
+          ) -Wait -PassThru
+          if ($installProc.ExitCode -ne 0) {
+            if (Test-Path $msiLog) { Get-Content $msiLog -Tail 80 | Write-Host }
+            throw "msiexec failed with exit code $($installProc.ExitCode)"
+          }
+
+          $cairnExe = Join-Path $installDir 'Cairn.exe'
+          if (-not (Test-Path $cairnExe)) {
+            $found = Get-ChildItem -Path $installDir -Recurse -Filter 'Cairn.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($null -eq $found) {
+              $found = Get-ChildItem -Path "$env:ProgramFiles\Cairn" -Filter 'Cairn.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+            }
+            if ($null -eq $found) { throw "Cairn.exe not found after MSI install" }
+            $installDir = $found.DirectoryName
+            $cairnExe = $found.FullName
+          }
+
+          $requiredRel = @(
+            'Cairn.exe',
+            'resources\node.exe',
+            'resources\server\dist\index.mjs',
+            'resources\server\web\index.html',
+            'resources\runner\dist\cli.mjs'
+          )
+          $installedFiles = @()
+          foreach ($rel in $requiredRel) {
+            $full = Join-Path $installDir $rel
+            if (-not (Test-Path $full)) { throw "Missing installed file: $full" }
+            $item = Get-Item $full
+            $installedFiles += @{ path = $rel; bytes = $item.Length }
+          }
+
+          $nodeBin = Join-Path $installDir 'resources\node.exe'
+          $nodeVersion = (& $nodeBin -v).Trim()
+          Write-Host "Bundled node.exe version: $nodeVersion"
+
+          $stdoutLog = Join-Path $outDir 'cairn-stdout.log'
+          $stderrLog = Join-Path $outDir 'cairn-stderr.log'
+          $appProc = Start-Process -FilePath $cairnExe -WorkingDirectory $installDir -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog -PassThru
+          Write-Host "Launched Cairn.exe PID=$($appProc.Id)"
+
+          $serverOrigin = $null
+          $healthStatus = 0
+          $healthBody = $null
+          $deadline = (Get-Date).AddSeconds(60)
+          while ((Get-Date) -lt $deadline) {
+            if ($appProc.HasExited) {
+              throw "Cairn.exe exited prematurely with code $($appProc.ExitCode)"
+            }
+            $nodeProcs = Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue | Where-Object {
+              $_.ExecutablePath -and ($_.ExecutablePath -ieq $nodeBin)
+            }
+            foreach ($np in $nodeProcs) {
+              $conns = Get-NetTCPConnection -State Listen -OwningProcess $np.ProcessId -ErrorAction SilentlyContinue | Where-Object {
+                $_.LocalAddress -eq '127.0.0.1'
+              }
+              foreach ($c in $conns) {
+                $candidate = "http://127.0.0.1:$($c.LocalPort)"
+                try {
+                  $resp = Invoke-WebRequest -Uri "$candidate/api/server/version" -UseBasicParsing -TimeoutSec 3
+                  if ($resp.StatusCode -eq 200) {
+                    $serverOrigin = $candidate
+                    $healthStatus = $resp.StatusCode
+                    $healthBody = $resp.Content
+                    break
+                  }
+                } catch {}
+              }
+              if ($serverOrigin) { break }
+            }
+            if ($serverOrigin) { break }
+            Start-Sleep -Milliseconds 1000
+          }
+          if (-not $serverOrigin) {
+            if (Test-Path $stderrLog) { Get-Content $stderrLog -Tail 60 | Write-Host }
+            if (Test-Path $stdoutLog) { Get-Content $stdoutLog -Tail 60 | Write-Host }
+            throw "Timed out waiting for MSI-installed Cairn.exe sidecar health at /api/server/version"
+          }
+          Write-Host "Health OK at $serverOrigin/api/server/version -> $healthBody"
+          $rootResp = Invoke-WebRequest -Uri "$serverOrigin/" -UseBasicParsing -TimeoutSec 10
+          if ($rootResp.StatusCode -ne 200) {
+            throw "Root UI returned status $($rootResp.StatusCode)"
+          }
+
+          Start-Sleep -Seconds 3
+          $screenshots = @()
+          try {
+            Add-Type -AssemblyName System.Windows.Forms
+            Add-Type -AssemblyName System.Drawing
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            if ($bounds.Width -gt 0 -and $bounds.Height -gt 0) {
+              $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+              $gfx = [System.Drawing.Graphics]::FromImage($bmp)
+              $gfx.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+              $desktopShot = Join-Path $outDir '01-windows-desktop-cairn.png'
+              $bmp.Save($desktopShot, [System.Drawing.Imaging.ImageFormat]::Png)
+              $gfx.Dispose()
+              $bmp.Dispose()
+              $screenshots += '01-windows-desktop-cairn.png'
+            }
+          } catch {
+            Write-Host "Desktop screenshot warning: $_"
+          }
+
+          $edgeCandidates = @(
+            'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
+            'C:\Program Files\Microsoft\Edge\Application\msedge.exe'
+          )
+          $edgeBin = $edgeCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if ($edgeBin) {
+            $uiShot = Join-Path $outDir '02-windows-app-ui.png'
+            $edgeProfile = Join-Path $env:TEMP 'cairn-edge-verify-profile'
+            & $edgeBin --headless=new --disable-gpu --no-sandbox --user-data-dir="$edgeProfile" --window-size=1440,900 --virtual-time-budget=8000 --screenshot="$uiShot" "$serverOrigin/" | Out-Null
+            if ((Test-Path $uiShot) -and ((Get-Item $uiShot).Length -gt 1024)) {
+              $screenshots += '02-windows-app-ui.png'
+            }
+          }
+
+          if ($screenshots.Count -eq 0) {
+            throw "No verification screenshots were captured"
+          }
+
+          $summary = [ordered]@{
+            ok = $true
+            version = $env:BUILD_VERSION
+            sha = $env:BUILD_SHA
+            msiName = $msiName
+            installDir = $installDir
+            nodeVersion = $nodeVersion
+            cairnPid = $appProc.Id
+            serverOrigin = $serverOrigin
+            healthStatus = $healthStatus
+            healthBody = $healthBody
+            rootStatus = $rootResp.StatusCode
+            installedFiles = $installedFiles
+            screenshots = $screenshots
+            capturedAt = (Get-Date).ToUniversalTime().ToString('o')
+          }
+          $summary | ConvertTo-Json -Depth 6 | Set-Content -Encoding UTF8 -Path (Join-Path $outDir 'summary.json')
+
+          try { Stop-Process -Id $appProc.Id -Force -ErrorAction SilentlyContinue } catch {}
+          Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue | Where-Object {
+            $_.ExecutablePath -and ($_.ExecutablePath -ieq $nodeBin)
+          } | ForEach-Object {
+            try { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch {}
+          }
+          Get-ChildItem $outDir | Format-Table Name, Length
+
+      - name: Upload Windows verification screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: cairn-tauri-windows-verify-x64
+          path: win-verify-out/*
+          if-no-files-found: warn
+
+  publish-release:
+    needs: [decide, build-windows, windows-verify]
     if: github.event_name == 'schedule' || inputs.publish_release == true
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -287,11 +481,25 @@ jobs:
           if [ "$CHANNEL" = "preview" ]; then
             prerelease_flag="--prerelease"
           fi
+          verify_run_url="https://github.com/${REPO}/actions/runs/${GITHUB_RUN_ID}"
+          verify_note="Windows x64 MSI smoke verification (${BUILD_VERSION}, ${BUILD_SHA}): ${verify_run_url} (artifact: \`cairn-tauri-windows-verify-x64\`)"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "${upload_files[@]}" --clobber
+            existing_notes="$(gh release view "$tag" --json body -q .body || true)"
+            updated_notes="$(EXISTING_NOTES="$existing_notes" VERIFY_NOTE="$verify_note" node --input-type=module -e '
+              const existing = (process.env.EXISTING_NOTES || "").trim();
+              const line = process.env.VERIFY_NOTE || "";
+              const filtered = existing
+                .split(/\r?\n/)
+                .filter((l) => !l.startsWith("Windows x64 MSI smoke verification"))
+                .join("\n")
+                .trim();
+              process.stdout.write(filtered ? `${filtered}\n\n${line}\n` : `${line}\n`);
+            ')"
+            gh release edit "$tag" --notes "$updated_notes"
           else
             gh release create "$tag" "${upload_files[@]}" \
               --title "Cairn ${CHANNEL} (${BUILD_VERSION})" \
-              --notes "Cairn ${CHANNEL} build from main commit ${BUILD_SHA} (Tauri Windows x64 MSI)." \
+              --notes "Cairn ${CHANNEL} build from main commit ${BUILD_SHA} (Tauri Windows x64 MSI).\n\n${verify_note}" \
               $prerelease_flag
           fi

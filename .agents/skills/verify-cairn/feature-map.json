@@ -1502,7 +1502,8 @@
           "scripts/ops/runner-release-decide.test.mjs",
           "scripts/ops/secret-scan.test.mjs",
           "scripts/ops/self-use-failure-intake.test.mjs",
-          "scripts/ops/ship-cairn-task.test.mjs"
+          "scripts/ops/ship-cairn-task.test.mjs",
+          "scripts/ops/win-verify-fetch.test.mjs"
         ]
       },
       "fakeDeps": [
