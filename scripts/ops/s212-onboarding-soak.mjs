@@ -839,10 +839,43 @@ export async function runOnboardingSoak({ outDir: requestedOutDir = '', skipPack
       const proj = await projRes.json();
       firstProjectId = proj.id;
 
-      const composer = page.getByTestId('home-c').getByTestId('chief-composer-input');
-      await composer.waitFor({ state: 'visible', timeout: 15_000 });
-      await composer.fill('创建一个代码任务：检查仓库并生成 HELLO.txt');
-      await composer.press('Enter');
+      const submitChiefPrompt = async (prompt) => {
+        const composer = page.getByTestId('home-c').getByTestId('chief-composer-input');
+        const sendBtn = page.getByTestId('home-c').getByTestId('chief-composer-send');
+        await composer.waitFor({ state: 'visible', timeout: 15_000 });
+        await composer.click();
+        await composer.fill(prompt);
+        await sendBtn.waitFor({ state: 'visible', timeout: 15_000 });
+        await page.waitForFunction(
+          () => {
+            const btn = document.querySelector(
+              '[data-testid="home-c"] [data-testid="chief-composer-send"]',
+            );
+            return btn instanceof HTMLButtonElement && !btn.disabled;
+          },
+          { timeout: 15_000 },
+        );
+        await sendBtn.click();
+        await page
+          .waitForFunction(
+            (expected) => {
+              const el = document.querySelector(
+                '[data-testid="home-c"] [data-testid="chief-composer-input"]',
+              );
+              const txt = (el?.textContent || '').trim();
+              return !txt.includes(expected.slice(0, 8));
+            },
+            prompt,
+            { timeout: 3_000 },
+          )
+          .catch(async () => {
+            if (await sendBtn.isEnabled().catch(() => false)) {
+              await sendBtn.click();
+            }
+          });
+      };
+
+      await submitChiefPrompt('创建一个代码任务：检查仓库并生成 HELLO.txt');
 
       await page.getByTestId('chief-stream').getByText('已派发并完成第一个代码任务。').waitFor({
         state: 'visible',
@@ -908,9 +941,11 @@ export async function runOnboardingSoak({ outDir: requestedOutDir = '', skipPack
       }
       await page.getByText('Coordinator', { exact: true }).first().click();
       const composer = page.getByTestId('home-c').getByTestId('chief-composer-input');
-      await composer.waitFor({ state: 'visible', timeout: 15_000 });
-      await composer.fill('帮我查一下邮箱：房东说十二月的房租是多少钱，最晚哪天之前要转账？');
       const sendBtn = page.getByTestId('home-c').getByTestId('chief-composer-send');
+      const mailPrompt = '帮我查一下邮箱：房东说十二月的房租是多少钱，最晚哪天之前要转账？';
+      await composer.waitFor({ state: 'visible', timeout: 15_000 });
+      await composer.click();
+      await composer.fill(mailPrompt);
       await sendBtn.waitFor({ state: 'visible', timeout: 15_000 });
       await page.waitForFunction(
         () => {
@@ -921,7 +956,24 @@ export async function runOnboardingSoak({ outDir: requestedOutDir = '', skipPack
         },
         { timeout: 15_000 },
       );
-      await composer.press('Enter');
+      await sendBtn.click();
+      await page
+        .waitForFunction(
+          (expected) => {
+            const el = document.querySelector(
+              '[data-testid="home-c"] [data-testid="chief-composer-input"]',
+            );
+            const txt = (el?.textContent || '').trim();
+            return !txt.includes(expected.slice(0, 8));
+          },
+          mailPrompt,
+          { timeout: 3_000 },
+        )
+        .catch(async () => {
+          if (await sendBtn.isEnabled().catch(() => false)) {
+            await sendBtn.click();
+          }
+        });
 
       await page.getByTestId('chief-stream').getByText('6800').waitFor({
         state: 'visible',

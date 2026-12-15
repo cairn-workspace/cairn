@@ -237,26 +237,31 @@ jobs:
             "INSTALLDIR=`"$installDir`"",
             '/qn',
             '/norestart',
-            '/l*v', "`"$msiLog`""
+            '/l*e', "`"$msiLog`""
           ) -Wait -PassThru
           if ($installProc.ExitCode -ne 0) {
             if (Test-Path $msiLog) { Get-Content $msiLog -Tail 80 | Write-Host }
             throw "msiexec failed with exit code $($installProc.ExitCode)"
           }
 
-          $cairnExe = Join-Path $installDir 'Cairn.exe'
+          $cairnExe = Join-Path $installDir 'cairn-tauri.exe'
           if (-not (Test-Path $cairnExe)) {
-            $found = Get-ChildItem -Path $installDir -Recurse -Filter 'Cairn.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+            $cairnExe = Join-Path $installDir 'Cairn.exe'
+          }
+          if (-not (Test-Path $cairnExe)) {
+            $found = Get-ChildItem -Path $installDir -Recurse -Include 'cairn-tauri.exe','Cairn.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
             if ($null -eq $found) {
-              $found = Get-ChildItem -Path "$env:ProgramFiles\Cairn" -Filter 'Cairn.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+              $found = Get-ChildItem -Path "$env:ProgramFiles\Cairn" -Include 'cairn-tauri.exe','Cairn.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
             }
-            if ($null -eq $found) { throw "Cairn.exe not found after MSI install" }
+            if ($null -eq $found) { throw "cairn-tauri.exe / Cairn.exe not found after MSI install" }
             $installDir = $found.DirectoryName
             $cairnExe = $found.FullName
           }
 
+          $exeName = Split-Path $cairnExe -Leaf
+          Write-Host "Resolved installed executable: $cairnExe"
           $requiredRel = @(
-            'Cairn.exe',
+            $exeName,
             'resources\node.exe',
             'resources\server\dist\index.mjs',
             'resources\server\web\index.html',
