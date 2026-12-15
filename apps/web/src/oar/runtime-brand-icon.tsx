@@ -47,7 +47,7 @@ export function RuntimeBrandIcon({ runtime, theme, className }: RuntimeBrandIcon
       data-runtime={runtime}
       data-fallback="initial"
       className={cn(
-        'inline-flex size-3.5 flex-none items-center justify-center text-[10px] leading-none font-medium text-content-secondary',
+        'inline-flex size-3.5 flex-none items-center justify-center text-caption leading-none font-medium text-content-secondary',
         className,
       )}
     >

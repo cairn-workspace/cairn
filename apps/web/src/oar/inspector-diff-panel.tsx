@@ -197,7 +197,7 @@ function AnnotationCard({
       data-annotation-id={annotation.id}
       className="mx-3 my-1 flex items-start gap-2 rounded-(--radius-control) border border-border bg-secondary/60 px-2.5 py-1.5 text-caption text-foreground"
     >
-      <Badge variant="outline" className="mt-0.5 flex-none font-mono text-[11px] tabular-nums">
+      <Badge variant="secondary" className="mt-0.5 flex-none font-mono text-caption tabular-nums">
         {`${annotation.side}:${annotation.line}`}
       </Badge>
       <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{annotation.comment}</span>
