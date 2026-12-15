@@ -120,7 +120,7 @@ export function setComputerClipboard(
 
 export function computerScreenWsUrl(path: string): string {
   const url = new URL(path, window.location.href);
-  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  url.protocol = url.protocol === 'https:' || url.protocol === 'wss:' ? 'wss:' : 'ws:';
   return url.toString();
 }
 
@@ -132,8 +132,16 @@ export function lanDirectCandidateTargets(
   if (lan === undefined || lan.hosts.length === 0) return [];
   if (pageProtocol === 'https:' && lan.protocol !== 'wss') return [];
   const wsProtocols = ['binary', `${LAN_DIRECT_PROTOCOL_PREFIX}${lan.token}`];
-  return lan.hosts.map((host) => ({
-    url: `${lan.protocol}://${host}:${lan.port}${lan.path}`,
-    wsProtocols,
-  }));
+  return lan.hosts.map((host) => {
+    const scheme =
+      pageProtocol === 'https:'
+        ? 'wss'
+        : lan.protocol === 'wss' && host.endsWith('.ts.net')
+          ? 'wss'
+          : 'ws';
+    return {
+      url: `${scheme}://${host}:${lan.port}${lan.path}`,
+      wsProtocols,
+    };
+  });
 }

@@ -1,10 +1,17 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { createServer as createHttpServer, type IncomingMessage, type Server } from 'node:http';
+import { createServer as createTcpServer, type Socket as TcpSocket } from 'node:net';
 import { hostname, type NetworkInterfaceInfo, networkInterfaces } from 'node:os';
 import type { Duplex } from 'node:stream';
+import { TLSSocket } from 'node:tls';
 import { LAN_DIRECT_PROTOCOL_PREFIX, type LanDirectAdvertised } from '@cairn/shared';
 import type { ComputerScreenConnection } from '../browser/agent-browser-stream.js';
+import {
+  buildLanDirectTlsContexts,
+  type LanDirectTlsMaterial,
+  provisionLanDirectTls,
+} from './lan-direct-tls.js';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const CHANNEL_PATH_RE = /^\/cairn-lan-screen\/([A-Za-z0-9_-]{1,128})$/;
@@ -219,11 +226,37 @@ export interface LanDirectServer {
   close(): Promise<void>;
 }
 
+export interface StartLanDirectServerOptions {
+  readonly bindHost?: string;
+  readonly port?: number;
+  readonly hosts?: string[];
+  readonly tls?: LanDirectTlsMaterial | false;
+  readonly tlsCacheDir?: string;
+  readonly disableTailscaleTls?: boolean;
+}
+
 export async function startLanDirectServer(
-  options: { readonly bindHost?: string; readonly port?: number; readonly hosts?: string[] } = {},
+  options: StartLanDirectServerOptions = {},
 ): Promise<LanDirectServer> {
   const channels = new Map<string, PendingChannel>();
   const activeSockets = new Set<MinimalWsConnection>();
+  const initialHosts = options.hosts ?? discoverLanDirectHosts();
+
+  let tlsMaterial: LanDirectTlsMaterial | null = null;
+  if (options.tls !== false) {
+    if (options.tls !== undefined) {
+      tlsMaterial = options.tls;
+    } else {
+      tlsMaterial = await provisionLanDirectTls({
+        hosts: initialHosts,
+        ...(options.tlsCacheDir !== undefined ? { cacheDir: options.tlsCacheDir } : {}),
+        ...(options.disableTailscaleTls !== undefined
+          ? { disableTailscale: options.disableTailscaleTls }
+          : {}),
+      }).catch(() => null);
+    }
+  }
+  const tlsContexts = tlsMaterial !== null ? buildLanDirectTlsContexts(tlsMaterial) : null;
 
   const rejectUpgrade = (socket: Duplex, status: number, text: string) => {
     try {
@@ -234,7 +267,7 @@ export async function startLanDirectServer(
     socket.destroy();
   };
 
-  const server: Server = createServer((_req, res) => {
+  const server: Server = createHttpServer((_req, res) => {
     res.writeHead(404);
     res.end();
   });
@@ -317,27 +350,67 @@ export async function startLanDirectServer(
     }
   });
 
+  const tcpServer = createTcpServer((rawSocket: TcpSocket) => {
+    let dispatched = false;
+    const onError = () => {
+      if (!rawSocket.destroyed) rawSocket.destroy();
+    };
+    rawSocket.on('error', onError);
+    const onReadable = () => {
+      if (dispatched) return;
+      const first = rawSocket.read(1) as Buffer | null;
+      if (first === null) return;
+      dispatched = true;
+      rawSocket.off('readable', onReadable);
+      rawSocket.unshift(first);
+      if (first[0] === 0x16 && tlsContexts !== null) {
+        const tlsSocket = new TLSSocket(rawSocket, {
+          isServer: true,
+          secureContext: tlsContexts.defaultContext,
+          SNICallback: tlsContexts.sniCallback,
+        });
+        tlsSocket.on('error', () => {
+          if (!tlsSocket.destroyed) tlsSocket.destroy();
+        });
+        server.emit('connection', tlsSocket);
+      } else {
+        server.emit('connection', rawSocket);
+      }
+    };
+    rawSocket.on('readable', onReadable);
+  });
+
   await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(options.port ?? 0, options.bindHost ?? '0.0.0.0', () => {
-      server.off('error', reject);
+    tcpServer.once('error', reject);
+    tcpServer.listen(options.port ?? 0, options.bindHost ?? '0.0.0.0', () => {
+      tcpServer.off('error', reject);
       resolve();
     });
   });
 
-  const addr = server.address();
+  const addr = tcpServer.address();
   if (!addr || typeof addr === 'string') {
     throw new Error('LAN direct server failed to bind a TCP port');
   }
   const boundPort = addr.port;
   const fixedHosts = options.hosts;
+  const tailscaleDnsName = tlsMaterial?.tailscaleDnsName;
 
   return {
     port: boundPort,
     advertised(): LanDirectAdvertised | undefined {
-      const hosts = fixedHosts ?? discoverLanDirectHosts();
+      const discovered = fixedHosts ?? discoverLanDirectHosts();
+      const ordered =
+        tailscaleDnsName !== undefined
+          ? [tailscaleDnsName, ...discovered.filter((h) => h !== tailscaleDnsName)]
+          : discovered;
+      const hosts = ordered.slice(0, 8);
       if (hosts.length === 0) return undefined;
-      return { hosts, port: boundPort, protocol: 'ws' };
+      return {
+        hosts,
+        port: boundPort,
+        protocol: tlsContexts !== null ? 'wss' : 'ws',
+      };
     },
     registerChannel(channel: RegisteredLanChannel): void {
       const parsedExp =
@@ -361,8 +434,9 @@ export async function startLanDirectServer(
       }
       activeSockets.clear();
       await new Promise<void>((resolve) => {
-        server.close(() => resolve());
+        tcpServer.close(() => resolve());
       });
+      server.close();
     },
   };
 }

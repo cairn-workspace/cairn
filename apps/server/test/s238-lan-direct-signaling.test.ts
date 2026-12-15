@@ -19,7 +19,7 @@ let unsubscribe: (() => void) | undefined;
 function bootWithDesktop(desktop: {
   ready: boolean;
   reason?: string;
-  lanDirect?: { hosts: string[]; port: number; protocol: 'ws' };
+  lanDirect?: { hosts: string[]; port: number; protocol: 'ws' | 'wss' };
 }) {
   s = bootServer();
   s.db
@@ -108,5 +108,22 @@ describe('s238 LAN direct signaling & relay fallback', () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]?.directToken).toBeUndefined();
     expect(opened.path).toContain('/api/computer-screen/');
+  });
+
+  test('preserves wss protocol and Tailscale + LAN hosts for HTTPS clients (s294)', () => {
+    const { desktopComputer } = bootWithDesktop({
+      ready: true,
+      lanDirect: {
+        hosts: ['mac-mini.tailac09a9.ts.net', '192.168.1.42', 'macmini.local'],
+        port: 49210,
+        protocol: 'wss',
+      },
+    });
+
+    const opened = gateway.open(s.team.id, s.user.id, desktopComputer.id, { kind: 'view' });
+    const parsed = lanDirectEndpointSchema.parse(opened.lanDirect);
+    expect(parsed.protocol).toBe('wss');
+    expect(parsed.hosts).toEqual(['mac-mini.tailac09a9.ts.net', '192.168.1.42', 'macmini.local']);
+    expect(parsed.port).toBe(49210);
   });
 });

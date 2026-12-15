@@ -2069,6 +2069,7 @@
           "apps/web/test/question-markdown.test.ts",
           "apps/web/test/retire-default-team-name-copy.test.ts",
           "apps/web/test/s210-lan-mdns-discovery.test.tsx",
+          "apps/web/test/s294-lan-direct-targets.test.ts",
           "apps/web/test/settings-search-index.test.ts",
           "apps/web/test/settings-trim.test.ts",
           "apps/web/test/side-panel-head.test.ts",

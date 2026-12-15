@@ -1,3 +1,4 @@
+import { connect as tlsConnect } from 'node:tls';
 import { LAN_DIRECT_PROTOCOL_PREFIX } from '@cairn/shared';
 import { WebSocket } from 'undici';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -126,5 +127,90 @@ describe('lan-direct-server', () => {
         replay.addEventListener('error', () => resolve());
       }),
     ).resolves.toBeUndefined();
+  });
+
+  test('advertises wss protocol and accepts encrypted wss:// connections on the same port', async () => {
+    const server = await startLanDirectServer({
+      bindHost: '127.0.0.1',
+      hosts: ['127.0.0.1'],
+      disableTailscaleTls: true,
+    });
+    servers.push(server);
+
+    const advertised = server.advertised();
+    expect(advertised?.protocol).toBe('wss');
+    expect(advertised?.hosts).toContain('127.0.0.1');
+
+    const token = 'c'.repeat(32);
+    server.registerChannel({
+      id: 'ch-wss-1',
+      token,
+      onConnected: (ws) => {
+        ws.on('message', (data) => {
+          ws.send(Buffer.concat([Buffer.from('wss-echo:'), Buffer.from(data as Buffer)]));
+        });
+      },
+    });
+
+    const received = await new Promise<string>((resolve, reject) => {
+      const sock = tlsConnect(
+        {
+          host: '127.0.0.1',
+          port: server.port,
+          rejectUnauthorized: false,
+        },
+        () => {
+          const key = Buffer.from('dGhlIHNhbXBsZSBub25jZQ==').toString('base64');
+          sock.write(
+            [
+              'GET /cairn-lan-screen/ch-wss-1 HTTP/1.1',
+              `Host: 127.0.0.1:${server.port}`,
+              'Upgrade: websocket',
+              'Connection: Upgrade',
+              `Sec-WebSocket-Key: ${key}`,
+              'Sec-WebSocket-Version: 13',
+              `Sec-WebSocket-Protocol: binary, ${LAN_DIRECT_PROTOCOL_PREFIX}${token}`,
+              '',
+              '',
+            ].join('\r\n'),
+          );
+        },
+      );
+      let upgraded = false;
+      let buf = Buffer.alloc(0);
+      sock.on('data', (chunk: Buffer) => {
+        buf = Buffer.concat([buf, chunk]);
+        if (!upgraded) {
+          const idx = buf.indexOf('\r\n\r\n');
+          if (idx === -1) return;
+          const head = buf.subarray(0, idx).toString('utf8');
+          if (!head.includes('101 Switching Protocols')) {
+            reject(new Error(`unexpected upgrade response: ${head}`));
+            sock.destroy();
+            return;
+          }
+          upgraded = true;
+          buf = buf.subarray(idx + 4);
+          const payload = Buffer.from('ping');
+          const mask = Buffer.from([1, 2, 3, 4]);
+          const masked = Buffer.alloc(payload.length);
+          for (let i = 0; i < payload.length; i += 1) {
+            masked[i] = (payload[i] ?? 0) ^ (mask[i % 4] ?? 0);
+          }
+          sock.write(Buffer.concat([Buffer.from([0x82, 0x80 | payload.length]), mask, masked]));
+        }
+        if (upgraded && buf.length >= 2) {
+          const len = (buf[1] ?? 0) & 0x7f;
+          if (buf.length >= 2 + len) {
+            const msg = buf.subarray(2, 2 + len).toString('utf8');
+            sock.destroy();
+            resolve(msg);
+          }
+        }
+      });
+      sock.on('error', reject);
+    });
+
+    expect(received).toBe('wss-echo:ping');
   });
 });
