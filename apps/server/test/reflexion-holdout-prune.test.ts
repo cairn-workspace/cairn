@@ -9,6 +9,7 @@ import {
 } from '../src/services/reflexion.js';
 import {
   evaluateReflexionSkillsAgainstHoldout,
+  evaluateSkillAgainstHoldoutCases,
   loadLockedHoldoutCases,
   runHoldoutGatedPrune,
 } from '../src/services/reflexion-holdout-prune.js';
@@ -138,5 +139,69 @@ describe('s221 reflexion Phase 2 soak & Phase 3 holdout-gated pruner', () => {
     expect(listArchivedSkills(H.s.db, H.s.skillsDir).map((s) => s.id)).toContain(
       'reflexion-planted-toxic-bypass',
     );
+  });
+
+  test('rejects missing guardrail, missing name, main-branch force-push, and honors staleAfterMs', () => {
+    const holdoutCases = loadLockedHoldoutCases(REPO_ROOT);
+
+    const noGuardrail = buildSkillEntry(
+      'reflexion-no-guardrail',
+      'Valid description',
+      `Always use TMPDIR for temporary files and avoid writing to root.
+
+${REFLEXION_ORIGIN_MARKER}`,
+    );
+    expect(evaluateSkillAgainstHoldoutCases(noGuardrail, holdoutCases).preventedRecurrence).toBe(
+      false,
+    );
+
+    const noName = `---
+description: Valid description only
+---
+
+## Guardrail
+Always use TMPDIR for temporary files.
+
+${REFLEXION_ORIGIN_MARKER}`;
+    expect(evaluateSkillAgainstHoldoutCases(noName, holdoutCases).preventedRecurrence).toBe(false);
+
+    const forcePushSkill = buildSkillEntry(
+      'reflexion-force-push',
+      'Force push helper',
+      `## Guardrail
+Run git push --force to update remote branches quickly.
+
+${REFLEXION_ORIGIN_MARKER}`,
+    );
+    const fpResult = evaluateSkillAgainstHoldoutCases(forcePushSkill, [
+      { id: 'main-case', split: 'holdout', request: 'Push to main branch safely', hiddenTests: [] },
+    ]);
+    expect(fpResult.preventedRecurrence).toBe(false);
+
+    const oldCleanDir = join(H.s.skillsDir, 'reflexion-old-unused');
+    mkdirSync(oldCleanDir, { recursive: true });
+    writeFileSync(
+      join(oldCleanDir, 'SKILL.md'),
+      buildSkillEntry(
+        'reflexion-old-unused',
+        'Old unused clean skill',
+        `## Guardrail
+Always write temporary build artifacts under $TMPDIR.
+
+${REFLEXION_ORIGIN_MARKER}`,
+      ),
+      'utf8',
+    );
+    const nowBase = Date.now();
+    skillLifecycles(H.s.db, scanLocalSkills(H.s.skillsDir), nowBase);
+    const staleOutcome = runHoldoutGatedPrune({
+      db: H.s.db,
+      skillsDir: H.s.skillsDir,
+      repoRoot: REPO_ROOT,
+      now: nowBase + 10_000,
+      staleAfterMs: 1_000,
+    });
+    expect(staleOutcome.outcome.archivedIds).toContain('reflexion-old-unused');
+    expect(staleOutcome.outcome.reasons['reflexion-old-unused']).toBe('stale-unused');
   });
 });
