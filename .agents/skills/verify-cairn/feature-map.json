@@ -351,6 +351,7 @@
           "apps/server/test/s180-acp-registry.test.ts",
           "apps/server/test/s195-machines-follow-server.test.ts",
           "apps/server/test/s207-coordinator-top-models-routing.test.ts",
+          "apps/server/test/s258-oar-token-usage-cost.test.ts",
           "apps/server/test/s265-all-harnesses-and-quota-phase.test.ts",
           "apps/server/test/s269-subscription-quota-truth.test.ts",
           "apps/server/test/s278-coordinator-stop-race-and-orphaned-active-run-recovery.test.ts",
@@ -687,6 +688,7 @@
           "apps/server/test/s238-lan-direct-signaling.test.ts",
           "apps/server/test/s246-coordinator-infinite-compaction.test.ts",
           "apps/server/test/s249-coordinator-oar-capabilities.test.ts",
+          "apps/server/test/s258-oar-token-usage-cost.test.ts",
           "apps/server/test/s275-coordinator-model-catalog-and-circuit-breaker.test.ts",
           "apps/server/test/s278-coordinator-stop-race-and-orphaned-active-run-recovery.test.ts",
           "apps/server/test/s282-coordinator-all-harnesses.test.ts",
@@ -1058,6 +1060,7 @@
           "apps/server/test/s229-coordinator-wake-failed-storm-and-leak.test.ts",
           "apps/server/test/s246-coordinator-infinite-compaction.test.ts",
           "apps/server/test/s249-coordinator-oar-capabilities.test.ts",
+          "apps/server/test/s258-oar-token-usage-cost.test.ts",
           "apps/server/test/s275-coordinator-model-catalog-and-circuit-breaker.test.ts",
           "apps/server/test/s278-coordinator-stop-race-and-orphaned-active-run-recovery.test.ts",
           "apps/server/test/s282-coordinator-all-harnesses.test.ts",
@@ -4330,6 +4333,7 @@
         "unit": [
           "apps/server/test/decouple-coord-runtime.test.ts",
           "apps/server/test/historical-migrations.test.ts",
+          "apps/server/test/s258-oar-token-usage-cost.test.ts",
           "apps/server/test/token-usage-cost.test.ts"
         ]
       },

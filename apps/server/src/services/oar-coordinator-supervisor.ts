@@ -30,7 +30,6 @@ import {
   chiefTurnUsage,
   coordinatorInput,
   session,
-  tokenUsage,
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
@@ -92,6 +91,7 @@ import { turnForcesOutboundApproval } from './report-turn.js';
 import { activeServerPiProviders } from './server-host-accounts.js';
 import { scanLocalSkills } from './skills.js';
 import { buildCoordinatorShipPromptSection } from './task-ship.js';
+import { upsertTokenUsageWithCost } from './token-usage-cost.js';
 import { formatTopModelsPromptSection } from './top-models.js';
 
 export type CoordinatorTurnKind =
@@ -1678,26 +1678,17 @@ export class OarCoordinatorSupervisor {
 
     try {
       if (hasTokenDelta) {
-        this.deps.db
-          .insert(tokenUsage)
-          .values({
-            buildId: managed.threadId,
-            model,
+        upsertTokenUsageWithCost(this.deps.db, {
+          buildId: managed.threadId,
+          teamId: managed.teamId,
+          model,
+          delta: {
             input: deltaIn,
             output: deltaOut,
             cacheRead: deltaCr,
             cacheWrite: deltaCw,
-          })
-          .onConflictDoUpdate({
-            target: [tokenUsage.buildId, tokenUsage.model],
-            set: {
-              input: sql`${tokenUsage.input} + ${deltaIn}`,
-              output: sql`${tokenUsage.output} + ${deltaOut}`,
-              cacheRead: sql`${tokenUsage.cacheRead} + ${deltaCr}`,
-              cacheWrite: sql`${tokenUsage.cacheWrite} + ${deltaCw}`,
-            },
-          })
-          .run();
+          },
+        });
       }
       if (hasTokenDelta || ctxTokens !== undefined) {
         const now = nowMs();

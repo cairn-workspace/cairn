@@ -52,13 +52,14 @@ import {
   streamWriteCheckpointRequestSchema,
   workspaceFileInstanceSchema,
 } from '@cairn/shared';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { session, streamCheckpoint, tokenUsage } from '../db/schema.js';
+import { session, streamCheckpoint } from '../db/schema.js';
 import type { Db } from '../db/types.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { extractRecordUsage } from './run-timeline-shared.js';
+import { upsertTokenUsageWithCost } from './token-usage-cost.js';
 
 type SessionRow = typeof session.$inferSelect;
 
@@ -983,7 +984,12 @@ export class OarStreamStore implements RecordStream {
         for (const record of accepted) {
           const folded = consumeWorkerUsageRecord(position.workerUsage, record);
           if (folded === null) continue;
-          this.upsertWorkerTokenUsage(row.id, folded.model ?? row.runtime, folded.tokens);
+          this.upsertWorkerTokenUsage(
+            row.id,
+            row.teamId,
+            folded.model ?? row.runtime,
+            folded.tokens,
+          );
         }
       }
       const checkpointInterval = row.checkpointEveryRecords;
@@ -1063,27 +1069,18 @@ export class OarStreamStore implements RecordStream {
     };
   }
 
-  private upsertWorkerTokenUsage(buildId: string, model: string, tokens: WorkerTokenCounts): void {
-    this.deps.db
-      .insert(tokenUsage)
-      .values({
-        buildId,
-        model,
-        input: tokens.input,
-        output: tokens.output,
-        cacheRead: tokens.cacheRead,
-        cacheWrite: tokens.cacheWrite,
-      })
-      .onConflictDoUpdate({
-        target: [tokenUsage.buildId, tokenUsage.model],
-        set: {
-          input: sql`${tokenUsage.input} + ${tokens.input}`,
-          output: sql`${tokenUsage.output} + ${tokens.output}`,
-          cacheRead: sql`${tokenUsage.cacheRead} + ${tokens.cacheRead}`,
-          cacheWrite: sql`${tokenUsage.cacheWrite} + ${tokens.cacheWrite}`,
-        },
-      })
-      .run();
+  private upsertWorkerTokenUsage(
+    buildId: string,
+    teamId: string,
+    model: string,
+    tokens: WorkerTokenCounts,
+  ): void {
+    upsertTokenUsageWithCost(this.deps.db, {
+      buildId,
+      teamId,
+      model,
+      delta: tokens,
+    });
   }
 
   async read(rawInput: StreamReadRequest): Promise<StreamReadResponse> {

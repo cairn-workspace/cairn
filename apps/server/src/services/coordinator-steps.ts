@@ -28,7 +28,6 @@ import {
   type StepRanModel,
   schedule,
   todo,
-  tokenUsage,
 } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { emitLangfuseScore, emitRuntimeStepSpan } from '../runtime-otel.js';
@@ -64,7 +63,7 @@ import { reportAnsweredIn, reportRefCurrent, reportRefOfPrompt } from './report-
 import { coordinatorProfile } from './routing-rules.js';
 import { finishScheduledStep } from './schedules.js';
 import { getTodo, setTodoPhase } from './todos.js';
-import { costFromRates, ratesForModel } from './token-usage-cost.js';
+import { upsertTokenUsageWithCost } from './token-usage-cost.js';
 import { insertGateAnnouncement } from './transcript.js';
 import { turnProvenance } from './turn-provenance.js';
 import { pendingWorkerQuestions } from './worker-question-store.js';
@@ -506,58 +505,22 @@ export function recordStepUsage(
   const mirrorsTurnUsage = stepRow.kind === 'chief' && isChiefConversation(stepRow.buildId);
   db.transaction((tx) => {
     for (const u of usage) {
-      const prior = db
-        .select()
-        .from(tokenUsage)
-        .where(and(eq(tokenUsage.buildId, stepRow.buildId), eq(tokenUsage.model, u.model)))
-        .get();
-      const tokens = {
-        input: (prior?.input ?? 0) + u.input,
-        output: (prior?.output ?? 0) + u.output,
-        cacheRead: (prior?.cacheRead ?? 0) + u.cacheRead,
-        cacheWrite: (prior?.cacheWrite ?? 0) + u.cacheWrite,
-      };
-      const rates = ratesForModel(db, usageTeamId, u.model);
-      const reported = u.cost;
-      const cost = rates
-        ? costFromRates(tokens, rates)
-        : reported !== undefined &&
-            (reported.input !== 0 ||
-              reported.output !== 0 ||
-              reported.cacheRead !== 0 ||
-              reported.cacheWrite !== 0 ||
-              reported.total !== 0)
-          ? {
-              costInput: (prior?.costInput ?? 0) + reported.input,
-              costOutput: (prior?.costOutput ?? 0) + reported.output,
-              costCacheRead: (prior?.costCacheRead ?? 0) + reported.cacheRead,
-              costCacheWrite: (prior?.costCacheWrite ?? 0) + reported.cacheWrite,
-              costTotal: (prior?.costTotal ?? 0) + reported.total,
-            }
-          : null;
-      const counted =
-        tokens.input !== 0 ||
-        tokens.output !== 0 ||
-        tokens.cacheRead !== 0 ||
-        tokens.cacheWrite !== 0;
-      if (counted || cost !== null) {
-        tx.insert(tokenUsage)
-          .values({
-            buildId: stepRow.buildId,
-            model: u.model,
-            ...tokens,
-            costInput: cost?.costInput ?? null,
-            costOutput: cost?.costOutput ?? null,
-            costCacheRead: cost?.costCacheRead ?? null,
-            costCacheWrite: cost?.costCacheWrite ?? null,
-            costTotal: cost?.costTotal ?? null,
-          })
-          .onConflictDoUpdate({
-            target: [tokenUsage.buildId, tokenUsage.model],
-            set: cost === null ? tokens : { ...tokens, ...cost },
-          })
-          .run();
-      }
+      upsertTokenUsageWithCost(
+        db,
+        {
+          buildId: stepRow.buildId,
+          teamId: usageTeamId,
+          model: u.model,
+          delta: {
+            input: u.input,
+            output: u.output,
+            cacheRead: u.cacheRead,
+            cacheWrite: u.cacheWrite,
+          },
+          reportedCost: u.cost,
+        },
+        tx,
+      );
       if (mirrorsTurnUsage) {
         tx.insert(chiefTurnUsage)
           .values({

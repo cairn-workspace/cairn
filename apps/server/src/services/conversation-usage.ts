@@ -4,6 +4,7 @@ import {
   type ConversationUsageEntry,
   type ConversationUsageModel,
   isChiefSideThreadId,
+  type ModelCostRates,
 } from '@cairn/shared';
 import { and, desc, eq, exists, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -14,6 +15,7 @@ import {
   resolveTeamModelEntry,
   type TeamModelCatalog,
 } from './model-catalog.js';
+import { costFromRates, ratesForModel } from './token-usage-cost.js';
 
 interface UsageSum {
   buildId: string;
@@ -94,19 +96,44 @@ function recentConversations(db: Db, teamId: string): Conversation[] {
     .slice(0, CONVERSATION_USAGE_LIMIT);
 }
 
-function usageSums(db: Db, buildIds: readonly string[]): UsageSum[] {
+function usageSums(db: Db, teamId: string, buildIds: readonly string[]): UsageSum[] {
   if (buildIds.length === 0) return [];
-  return db
+  const rows = db
     .select({
       buildId: tokenUsage.buildId,
       model: tokenUsage.model,
-      tokens: sql<number>`sum(${tokenUsage.input} + ${tokenUsage.output} + ${tokenUsage.cacheRead} + ${tokenUsage.cacheWrite})`,
+      input: sql<number>`sum(${tokenUsage.input})`,
+      output: sql<number>`sum(${tokenUsage.output})`,
+      cacheRead: sql<number>`sum(${tokenUsage.cacheRead})`,
+      cacheWrite: sql<number>`sum(${tokenUsage.cacheWrite})`,
       cost: sql<number | null>`sum(${tokenUsage.costTotal})`,
     })
     .from(tokenUsage)
     .where(inArray(tokenUsage.buildId, [...buildIds]))
     .groupBy(tokenUsage.buildId, tokenUsage.model)
     .all();
+  const ratesCache = new Map<string, ModelCostRates | undefined>();
+  return rows.map((row) => {
+    let cost = row.cost;
+    if (cost === null) {
+      let rates: ModelCostRates | undefined;
+      if (ratesCache.has(row.model)) {
+        rates = ratesCache.get(row.model);
+      } else {
+        rates = ratesForModel(db, teamId, row.model);
+        ratesCache.set(row.model, rates);
+      }
+      if (rates !== undefined) {
+        cost = costFromRates(row, rates).costTotal;
+      }
+    }
+    return {
+      buildId: row.buildId,
+      model: row.model,
+      tokens: row.input + row.output + row.cacheRead + row.cacheWrite,
+      cost,
+    };
+  });
 }
 
 export function conversationUsage(db: Db, teamId: string): ConversationUsage {
@@ -125,7 +152,7 @@ export function conversationUsage(db: Db, teamId: string): ConversationUsage {
   }
   const sourceIds = (c: Conversation) => (c.kind === 'task' ? (buildsOf.get(c.id) ?? []) : [c.id]);
   const sumsOf = new Map<string, UsageSum[]>();
-  for (const sum of usageSums(db, conversations.flatMap(sourceIds))) {
+  for (const sum of usageSums(db, teamId, conversations.flatMap(sourceIds))) {
     sumsOf.set(sum.buildId, [...(sumsOf.get(sum.buildId) ?? []), sum]);
   }
   return {

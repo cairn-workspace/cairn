@@ -1,7 +1,7 @@
 import type { ModelCostRates } from '@cairn/shared';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, provider, todo, tokenUsage } from '../db/schema.js';
+import { build, chiefThread, provider, session, todo, tokenUsage } from '../db/schema.js';
 import { catalogModelCost } from './provider-catalog.js';
 
 export interface TokenCounts {
@@ -9,6 +9,22 @@ export interface TokenCounts {
   output: number;
   cacheRead: number;
   cacheWrite: number;
+}
+
+export interface ReportedTokenCost {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  total: number;
+}
+
+export interface UpsertTokenUsageInput {
+  buildId: string;
+  teamId: string | null;
+  model: string;
+  delta: TokenCounts;
+  reportedCost?: ReportedTokenCost;
 }
 
 export interface CostColumns {
@@ -54,6 +70,62 @@ export function ratesForModel(
   return catalogModelCost(providerId, modelId, row.api);
 }
 
+export function upsertTokenUsageWithCost(
+  db: Db,
+  input: UpsertTokenUsageInput,
+  writer: Pick<Db, 'insert'> = db,
+): void {
+  const prior = db
+    .select()
+    .from(tokenUsage)
+    .where(and(eq(tokenUsage.buildId, input.buildId), eq(tokenUsage.model, input.model)))
+    .get();
+  const tokens: TokenCounts = {
+    input: (prior?.input ?? 0) + input.delta.input,
+    output: (prior?.output ?? 0) + input.delta.output,
+    cacheRead: (prior?.cacheRead ?? 0) + input.delta.cacheRead,
+    cacheWrite: (prior?.cacheWrite ?? 0) + input.delta.cacheWrite,
+  };
+  const rates = ratesForModel(db, input.teamId, input.model);
+  const reported = input.reportedCost;
+  const cost = rates
+    ? costFromRates(tokens, rates)
+    : reported !== undefined &&
+        (reported.input !== 0 ||
+          reported.output !== 0 ||
+          reported.cacheRead !== 0 ||
+          reported.cacheWrite !== 0 ||
+          reported.total !== 0)
+      ? {
+          costInput: (prior?.costInput ?? 0) + reported.input,
+          costOutput: (prior?.costOutput ?? 0) + reported.output,
+          costCacheRead: (prior?.costCacheRead ?? 0) + reported.cacheRead,
+          costCacheWrite: (prior?.costCacheWrite ?? 0) + reported.cacheWrite,
+          costTotal: (prior?.costTotal ?? 0) + reported.total,
+        }
+      : null;
+  const counted =
+    tokens.input !== 0 || tokens.output !== 0 || tokens.cacheRead !== 0 || tokens.cacheWrite !== 0;
+  if (!counted && cost === null) return;
+  writer
+    .insert(tokenUsage)
+    .values({
+      buildId: input.buildId,
+      model: input.model,
+      ...tokens,
+      costInput: cost?.costInput ?? null,
+      costOutput: cost?.costOutput ?? null,
+      costCacheRead: cost?.costCacheRead ?? null,
+      costCacheWrite: cost?.costCacheWrite ?? null,
+      costTotal: cost?.costTotal ?? null,
+    })
+    .onConflictDoUpdate({
+      target: [tokenUsage.buildId, tokenUsage.model],
+      set: cost === null ? tokens : { ...tokens, ...cost },
+    })
+    .run();
+}
+
 export function backfillTokenUsageCost(db: Db): void {
   const rows = db
     .select({
@@ -63,11 +135,15 @@ export function backfillTokenUsageCost(db: Db): void {
       output: tokenUsage.output,
       cacheRead: tokenUsage.cacheRead,
       cacheWrite: tokenUsage.cacheWrite,
-      teamId: todo.teamId,
+      teamId: sql<
+        string | null
+      >`coalesce(${todo.teamId}, ${chiefThread.teamId}, ${session.teamId})`,
     })
     .from(tokenUsage)
-    .innerJoin(build, eq(build.id, tokenUsage.buildId))
-    .innerJoin(todo, eq(todo.id, build.todoId))
+    .leftJoin(build, eq(build.id, tokenUsage.buildId))
+    .leftJoin(todo, eq(todo.id, build.todoId))
+    .leftJoin(chiefThread, eq(chiefThread.id, tokenUsage.buildId))
+    .leftJoin(session, eq(session.id, tokenUsage.buildId))
     .where(
       and(
         isNull(tokenUsage.costInput),
@@ -78,8 +154,17 @@ export function backfillTokenUsageCost(db: Db): void {
       ),
     )
     .all();
+  const ratesCache = new Map<string, ModelCostRates | undefined>();
   for (const row of rows) {
-    const rates = ratesForModel(db, row.teamId, row.model);
+    if (row.teamId === null) continue;
+    const cacheKey = `${row.teamId}\0${row.model}`;
+    let rates: ModelCostRates | undefined;
+    if (ratesCache.has(cacheKey)) {
+      rates = ratesCache.get(cacheKey);
+    } else {
+      rates = ratesForModel(db, row.teamId, row.model);
+      ratesCache.set(cacheKey, rates);
+    }
     if (rates === undefined) continue;
     db.update(tokenUsage)
       .set(costFromRates(row, rates))
