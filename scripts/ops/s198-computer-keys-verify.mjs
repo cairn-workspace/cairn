@@ -243,7 +243,9 @@ async function startRealRfbWsBridge(connectStream, clipboardRelay = null) {
           cut.writeUInt32BE(bytes.length, 4);
           bytes.copy(cut, 8);
           ws.send(cut);
-          console.log(`[rfb-bridge] relayed real remote CLIPBOARD -> ServerCutText len=${bytes.length}`);
+          console.log(
+            `[rfb-bridge] relayed real remote CLIPBOARD -> ServerCutText len=${bytes.length}`,
+          );
         }
         if (!closed && ws.readyState === ws.OPEN) {
           timer = setTimeout(poll, 350);
@@ -623,7 +625,13 @@ async function runTarget({
         if (!el) return null;
         const r = el.getBoundingClientRect();
         const cs = getComputedStyle(el);
-        return { rect: { x: r.x, y: r.y, w: r.width, h: r.height }, display: cs.display, visibility: cs.visibility, opacity: cs.opacity, dataState: el.getAttribute('data-state') };
+        return {
+          rect: { x: r.x, y: r.y, w: r.width, h: r.height },
+          display: cs.display,
+          visibility: cs.visibility,
+          opacity: cs.opacity,
+          dataState: el.getAttribute('data-state'),
+        };
       });
       throw new Error(
         'computer-screen not visible. screenInfo=' +
