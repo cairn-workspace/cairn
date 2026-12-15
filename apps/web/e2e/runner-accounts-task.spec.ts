@@ -86,7 +86,7 @@ const notice = (page: Page) => page.getByTestId('account-limit-notice');
 test('the task names its runner, vendor and account; out of quota it offers to switch', async ({ page }) => {
   const server = accountsServer();
   await openTask(page, server, [...BASE, LIMITED]);
-  await expect(page.getByTestId('task-account-line')).toHaveText('omarchy · Claude · 个人');
+  await expect(page.getByTestId('task-account-line')).toHaveCount(0);
   await expect(notice(page)).toHaveAttribute('data-variant', 'waiting');
   await expect(notice(page)).toContainText(/个人 额度用完，\d{2}:\d{2} 恢复后继续/);
   await expect(page.getByText('已限流，请稍后重试。')).toHaveCount(0);
@@ -123,7 +123,7 @@ test('a switch the owner cut short leaves the task waiting for quota', async ({ 
 test('a finished switch leaves a note, names the new account and ends the limit', async ({ page }) => {
   await openTask(page, accountsServer(), [...BASE, LIMITED, sw(4, { state: 'switched', toAccountId: 'work' })]);
   await expect(page.getByText('个人 额度用完，已自动切换到 工作，接着原来的对话继续')).toBeVisible();
-  await expect(page.getByTestId('task-account-line')).toHaveText('omarchy · Claude · 工作');
+  await expect(page.getByTestId('task-account-line')).toHaveCount(0);
   // The task restarts on 工作: no notice says it is out of quota, and the head neither reads 额度用完 nor 失败.
   await expect(notice(page)).toHaveCount(0);
   await expect(page.getByTestId('task-stream-status')).not.toHaveText(/额度用完|失败/);
@@ -149,7 +149,7 @@ test('an OpenCode task names its runner, vendor and account', async ({ page }) =
       accounts: [{ id: 'zen', label: 'Zen 订阅', state: 'signed-in', paused: false }],
     };
   await openTask(page, server, [...BASE], { vendor: 'opencode', accountId: 'zen' }, 'opencode');
-  await expect(page.getByTestId('task-account-line')).toHaveText('omarchy · OpenCode · Zen 订阅');
+  await expect(page.getByTestId('task-account-line')).toHaveCount(0);
 });
 
 test('with no other account the notice offers to add one on that runner', async ({ page }) => {
@@ -176,7 +176,7 @@ test('a session that does not name its account still shows the runner and vendor
   page,
 }) => {
   await openTask(page, accountsServer(), [...BASE, LIMITED], null);
-  await expect(page.getByTestId('task-account-line')).toHaveText('omarchy · Claude');
+  await expect(page.getByTestId('task-account-line')).toHaveCount(0);
   await expect(notice(page)).toContainText('Claude 额度用完，额度恢复后继续');
   await expect(notice(page).getByTestId('account-limit-switch')).toBeVisible();
 });
@@ -203,7 +203,7 @@ test('the task header stays a plain read-only account line with no standalone ac
 }) => {
   const server = accountsServer();
   await openTask(page, server, [...BASE], { vendor: 'claude', accountId: 'personal' }, 'claude', 'active');
-  await expect(page.getByTestId('task-account-line')).toHaveText('omarchy · Claude · 个人');
+  await expect(page.getByTestId('task-account-line')).toHaveCount(0);
   await expect(page.getByTestId('task-account-picker')).toHaveCount(0);
   await expect(page.getByTestId('task-account-picker-menu')).toHaveCount(0);
 });

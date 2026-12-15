@@ -5,7 +5,7 @@ import { useTaskModelControl } from '../api/conversation-model.js';
 import { useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useComposerModel } from '../chief/composer-model-chip.js';
-import { taskAccountLine, useTaskAccount } from '../components/accounts/task-account.js';
+import { useTaskAccount } from '../components/accounts/task-account.js';
 import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip, PANE_ICON_BTN, TOOLBAR_GLYPH_OPEN } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
@@ -135,7 +135,6 @@ export function TaskStreamView({
   const chip = statusChipOf(streamStatus);
   const [accountSwitch, setAccountSwitch] = useState<AccountSwitchRecord | null>(null);
   const account = useTaskAccount(sessionId, accountSwitch);
-  const accountLine = taskAccountLine(account, t);
   // The 详情 link opens the one global RunTrace dialog on this OAR session,
   // exactly as the Coordinator's run links do.
   const traceId = sessionId ?? todo.id;
@@ -319,12 +318,6 @@ export function TaskStreamView({
           className="relative flex min-h-0 min-w-0 flex-1 flex-row overflow-hidden"
         >
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            <p
-              data-testid="task-account-line"
-              className="m-0 h-5 flex-none truncate px-4 text-caption leading-5 text-content-secondary"
-            >
-              {accountLine}
-            </p>
             <WorkerConversation
               key={sessionId}
               sessionId={sessionId}

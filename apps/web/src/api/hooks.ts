@@ -1220,6 +1220,9 @@ export function upsertChiefThread(
     : [...current, thread];
 }
 
+const TODO_MUTATION_KEY = ['todo-mutation'] as const;
+const TODO_ARCHIVE_MUTATION_KEY = ['todo-mutation', 'archive'] as const;
+
 export function useApiMutations(teamId: string | undefined) {
   const qc = useQueryClient();
   const invalidateTodoScope = (todoId?: string) => {
@@ -1231,6 +1234,11 @@ export function useApiMutations(teamId: string | undefined) {
       ['chief', teamId],
       ['chiefThreads', teamId],
     ]);
+  };
+  const invalidateTodoScopeWhenSettled = (todoId?: string) => {
+    if (qc.isMutating({ mutationKey: TODO_MUTATION_KEY }) <= 1) {
+      invalidateTodoScope(todoId);
+    }
   };
   const invalidateScheduleScope = () => {
     invalidateKeys(qc, [SCHEDULES_KEY, ['todos', teamId], ['tasks', teamId]]);
@@ -1305,6 +1313,7 @@ export function useApiMutations(teamId: string | undefined) {
       },
     }),
     createTodo: useMutation({
+      mutationKey: [...TODO_MUTATION_KEY, 'create'],
       meta: { action: '创建任务' },
       mutationFn: (input: {
         projectId: string;
@@ -1346,6 +1355,7 @@ export function useApiMutations(teamId: string | undefined) {
       },
     }),
     patchTodo: useMutation({
+      mutationKey: [...TODO_MUTATION_KEY, 'patch'],
       meta: { action: '保存任务' },
       mutationFn: (input: {
         id: string;
@@ -1376,14 +1386,15 @@ export function useApiMutations(teamId: string | undefined) {
         }),
       onError: (_error, input, optimistic) => {
         optimistic?.rollback();
-        invalidateTodoScope(input.id);
+        invalidateTodoScopeWhenSettled(input.id);
       },
       onSuccess: (_record, input, optimistic) => {
         optimistic?.settle();
-        invalidateTodoScope(input.id);
+        invalidateTodoScopeWhenSettled(input.id);
       },
     }),
     stopAndDoneTodo: useMutation({
+      mutationKey: [...TODO_MUTATION_KEY, 'stop-and-done'],
       meta: { action: '标记完成' },
       mutationFn: (id: string) =>
         unwrapRpc(rpcClient.api.todos[':id']['stop-and-done'].$post({ param: { id } })),
@@ -1399,14 +1410,15 @@ export function useApiMutations(teamId: string | undefined) {
       },
       onSuccess: (_result, id, optimistic) => {
         optimistic?.settle();
-        invalidateTodoScope(id);
+        invalidateTodoScopeWhenSettled(id);
       },
       onError: (_error, id, optimistic) => {
         optimistic?.rollback();
-        invalidateTodoScope(id);
+        invalidateTodoScopeWhenSettled(id);
       },
     }),
     setTodoArchived: useMutation({
+      mutationKey: TODO_ARCHIVE_MUTATION_KEY,
       meta: { action: '归档任务' },
       mutationFn: (input: { id: string; archived: boolean }) =>
         unwrapRpc(
@@ -1414,29 +1426,32 @@ export function useApiMutations(teamId: string | undefined) {
             ? rpcClient.api.todos[':id'].archive.$post({ param: { id: input.id } })
             : rpcClient.api.todos[':id'].unarchive.$post({ param: { id: input.id } }),
         ),
-      onMutate: (input) =>
-        optimisticTodo(qc, teamId ?? '', input.id, {
+      onMutate: async (input) => {
+        await qc.cancelQueries({ queryKey: ['todos', teamId, 'archived'] });
+        return optimisticTodo(qc, teamId ?? '', input.id, {
           archivedAt: input.archived ? Date.now() : null,
           ...(input.archived ? { section: null } : {}),
-        }),
+        });
+      },
       onSuccess: (record, input, optimistic) => {
         optimistic?.settle();
         qc.setQueryData(['todo', record.id], record);
         qc.setQueryData<TodoRecord[]>(['todos', teamId], (records) =>
           records?.map((row) => (row.id === record.id ? record : row)),
         );
-        invalidateTodoScope(input.id);
+        invalidateTodoScopeWhenSettled(input.id);
       },
       onError: (_error, input, optimistic) => {
         optimistic?.rollback();
-        invalidateTodoScope(input.id);
+        invalidateTodoScopeWhenSettled(input.id);
       },
     }),
     deleteTodo: useMutation({
+      mutationKey: [...TODO_MUTATION_KEY, 'delete'],
       meta: { action: '删除任务' },
       mutationFn: (id: string) => unwrapRpc(rpcClient.api.todos[':id'].$delete({ param: { id } })),
       onSuccess: (_data, id) => {
-        invalidateTodoScope(id);
+        invalidateTodoScopeWhenSettled(id);
       },
     }),
     setThreadRead: useMutation({
@@ -1472,6 +1487,7 @@ export function useApiMutations(teamId: string | undefined) {
       },
     }),
     orchestrateTodo: useMutation({
+      mutationKey: [...TODO_MUTATION_KEY, 'orchestrate'],
       meta: { action: '交给 Coordinator' },
       mutationFn: (id: string) =>
         unwrapRpc(rpcClient.api.todos[':id'].orchestrate.$post({ param: { id } })),
@@ -1482,11 +1498,12 @@ export function useApiMutations(teamId: string | undefined) {
             applyTodoDoc(qc, teamId, { ...cached, section: 'working' });
           }
         }
-        invalidateTodoScope(id);
+        invalidateTodoScopeWhenSettled(id);
         void qc.invalidateQueries({ queryKey: ['messages', result.thread.id] });
       },
     }),
     quotaResume: useMutation({
+      mutationKey: [...TODO_MUTATION_KEY, 'quota-resume'],
       meta: { action: '取消自动继续' },
       mutationFn: (input: { todoId: string; resume: boolean }) =>
         unwrapRpc(
@@ -1496,10 +1513,10 @@ export function useApiMutations(teamId: string | undefined) {
           }),
         ),
       onSuccess: (_data, input) => {
-        invalidateTodoScope(input.todoId);
+        invalidateTodoScopeWhenSettled(input.todoId);
       },
       onError: (_error, input) => {
-        invalidateTodoScope(input.todoId);
+        invalidateTodoScopeWhenSettled(input.todoId);
       },
     }),
     createSchedule: useMutation({

@@ -245,11 +245,6 @@ export function TaskRow({
               'opacity-0 transition-opacity duration-(--dur-fast) ease-(--ease-standard) group-focus-within/task:opacity-100 group-hover/task:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100',
           )}
         >
-          {actions != null && (
-            <div data-slot="task-row-actions" className="flex items-center gap-0.5">
-              {actions}
-            </div>
-          )}
           {menu != null && (
             <div
               data-slot="task-row-menu"
@@ -259,6 +254,11 @@ export function TaskRow({
               )}
             >
               {menu}
+            </div>
+          )}
+          {actions != null && (
+            <div data-slot="task-row-actions" className="flex items-center gap-0.5">
+              {actions}
             </div>
           )}
         </div>

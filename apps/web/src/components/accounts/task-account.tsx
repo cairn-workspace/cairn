@@ -152,18 +152,6 @@ export function accountKnown(account: TaskAccount): boolean {
   return account.host !== null && account.vendor !== null;
 }
 
-/** The host, vendor and account line under the head of a task. */
-export function taskAccountLine(account: TaskAccount | null, _t: TFunc): string {
-  if (account === null) return '';
-  const parts = [account.hostName ?? ''];
-  if (account.vendor !== null) {
-    parts.push(VENDOR_MARKS[account.vendor].name);
-    if (account.accountId !== null)
-      parts.push(labelIn(account.host, account.vendor, account.accountId));
-  }
-  return parts.filter((part) => part !== '').join(' · ');
-}
-
 function SwitchAccountAction({ host, vendor }: { host: AccountHost; vendor: AccountVendor }) {
   const { t } = useI18n();
   return (

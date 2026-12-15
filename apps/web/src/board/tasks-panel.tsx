@@ -133,7 +133,7 @@ function SectionHeader({
   );
   if (action == null) return heading;
   return (
-    <div className="flex items-center justify-between gap-2 pr-1">
+    <div className="flex items-center justify-between gap-2 pr-2">
       {heading}
       {action}
     </div>
@@ -370,20 +370,28 @@ function PanelTaskRow({
       onError: (error) => toastError(t('无法重试任务，请重试。'), error),
     });
   };
+  const [archiving, setArchiving] = useState(false);
   const archive = () => {
     if (!live) {
       blockDemoWrite();
       return;
     }
-    void mutations.setTodoArchived.mutateAsync({ id: entry.todo.id, archived: true }).then(
-      () =>
-        toastArchived(t, entry.todo.title, (handlers) => {
-          void mutations.setTodoArchived
-            .mutateAsync({ id: entry.todo.id, archived: false })
-            .catch((error: unknown) => handlers.onError(error));
-        }),
-      (error: unknown) => toastError(t('无法归档任务。'), error),
-    );
+    if (archiving) return;
+    setArchiving(true);
+    void mutations.setTodoArchived
+      .mutateAsync({ id: entry.todo.id, archived: true })
+      .then(
+        () =>
+          toastArchived(t, entry.todo.title, (handlers) => {
+            void mutations.setTodoArchived
+              .mutateAsync({ id: entry.todo.id, archived: false })
+              .catch((error: unknown) => handlers.onError(error));
+          }),
+        (error: unknown) => toastError(t('无法归档任务。'), error),
+      )
+      .finally(() => {
+        setArchiving(false);
+      });
   };
   const actions =
     showRetry || showArchive ? (
@@ -415,7 +423,7 @@ function PanelTaskRow({
                 size="icon-xs"
                 data-testid="task-row-archive"
                 aria-label={t('归档：{title}', { title: entry.todo.title })}
-                disabled={mutations.setTodoArchived.isPending}
+                disabled={archiving}
                 onClick={archive}
                 className="size-6 text-content-secondary hover:text-foreground pointer-coarse:size-9"
               />
