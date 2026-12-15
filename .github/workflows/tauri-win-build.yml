@@ -287,9 +287,15 @@ jobs:
           $stdoutLog = Join-Path $outDir 'cairn-stdout.log'
           $stderrLog = Join-Path $outDir 'cairn-stderr.log'
           $cdpPort = 9222
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$cdpPort --disable-gpu"
+          $wv2Args = "--remote-debugging-port=$cdpPort --disable-gpu"
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $wv2Args
+          $wv2PolicyKey = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $wv2PolicyKey -Force | Out-Null
+          Set-ItemProperty -Path $wv2PolicyKey -Name $exeName -Value $wv2Args -Type String
+          Set-ItemProperty -Path $wv2PolicyKey -Name '*' -Value $wv2Args -Type String
+          try {
           $appProc = Start-Process -FilePath $cairnExe -WorkingDirectory $installDir -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog -PassThru
-          Write-Host "Launched Cairn.exe PID=$($appProc.Id) with WebView2 CDP port=$cdpPort (--disable-gpu)"
+          Write-Host "Launched Cairn.exe PID=$($appProc.Id) with WebView2 CDP port=$cdpPort (--disable-gpu, HKLM policy + env)"
 
           $serverOrigin = $null
           $healthStatus = 0
@@ -393,6 +399,10 @@ jobs:
             $_.ExecutablePath -and ($_.ExecutablePath -ieq $nodeBin)
           } | ForEach-Object {
             try { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch {}
+          }
+          } finally {
+            Remove-ItemProperty -Path $wv2PolicyKey -Name $exeName -ErrorAction SilentlyContinue
+            Remove-ItemProperty -Path $wv2PolicyKey -Name '*' -ErrorAction SilentlyContinue
           }
           Get-ChildItem $outDir | Format-Table Name, Length
 

@@ -202,11 +202,13 @@ async function discoverPageTarget(cdpPort, expectOrigin, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   const listUrl = `http://127.0.0.1:${cdpPort}/json`;
   let lastTargets = [];
+  let lastError = null;
 
   while (Date.now() < deadline) {
     try {
       const resp = await fetch(listUrl);
       if (resp.ok) {
+        lastError = null;
         const targets = await resp.json();
         lastTargets = targets;
         const pageTargets = targets.filter(
@@ -220,13 +222,17 @@ async function discoverPageTarget(cdpPort, expectOrigin, timeoutMs) {
           : pageTargets[0];
         if (matched) return matched;
         if (pageTargets.length > 0 && !expectOrigin) return pageTargets[0];
+      } else {
+        lastError = `HTTP ${resp.status}`;
       }
-    } catch {}
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
     await new Promise((r) => setTimeout(r, 500));
   }
 
   throw new Error(
-    `No matching WebView2 CDP page target at ${listUrl} (expectOrigin=${expectOrigin ?? 'any'}). Last targets: ${JSON.stringify(lastTargets)}`,
+    `No matching WebView2 CDP page target at ${listUrl} (expectOrigin=${expectOrigin ?? 'any'}, lastError=${lastError ?? 'none'}). Last targets: ${JSON.stringify(lastTargets)}`,
   );
 }
 
