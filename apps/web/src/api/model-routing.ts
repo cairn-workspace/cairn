@@ -1,10 +1,11 @@
-import type {
-  ProjectModelChoice,
-  ProviderRecord,
-  RouteUse,
-  RuleFix,
-  RuleIssue,
-  TeamRoutingSettings,
+import {
+  OAR_MANAGED_HARNESSES,
+  type ProjectModelChoice,
+  type ProviderRecord,
+  type RouteUse,
+  type RuleFix,
+  type RuleIssue,
+  type TeamRoutingSettings,
 } from '@cairn/shared';
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -53,8 +54,10 @@ export const ROUTE_USE_LABELS: Record<RouteUse, string> = {
 
 const GRAPH_USES: readonly RouteUse[] = ['coordinator', 'session', 'review'];
 
-// A rule on a subscription runtime runs on the runners' accounts, which the graph does not draw as targets.
-const SUBSCRIPTION_RUNTIMES: ReadonlySet<string> = new Set(['claude-code', 'devin', 'antigravity']);
+const SUBSCRIPTION_RUNTIMES: ReadonlySet<string> = new Set([
+  'claude-code',
+  ...OAR_MANAGED_HARNESSES.map((h) => h.id).filter((id) => id !== 'pi'),
+]);
 
 export interface RoutingTargetRow {
   id: string;

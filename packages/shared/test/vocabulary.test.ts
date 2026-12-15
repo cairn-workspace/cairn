@@ -33,6 +33,7 @@ import {
   MEMORY_TOOLS,
   MODEL_SOURCE_RUNTIMES,
   maskApiKey,
+  OAR_MANAGED_HARNESSES,
   ORCHESTRATE_PHASES,
   ORPHAN_WORKTREE_TTL_MS,
   PHASE_VALUES,
@@ -631,8 +632,11 @@ describe('record projection (01 §6 / 03 M1; M4a +chief; M7 #308 +stop_pending; 
 });
 
 describe('AgentBackend seam (01 §5, 00/D1 seam)', () => {
-  it('BACKEND_RUNTIME_IDS accepts claude-code, devin and antigravity; pi is still not a backend identity', () => {
-    expect(BACKEND_RUNTIME_IDS).toEqual(['claude-code', 'devin', 'antigravity']);
+  it('BACKEND_RUNTIME_IDS covers claude-code and all non-pi OAR_MANAGED_HARNESSES; pi is still not a backend identity', () => {
+    expect(BACKEND_RUNTIME_IDS).toEqual([
+      'claude-code',
+      ...OAR_MANAGED_HARNESSES.map((h) => h.id).filter((id) => id !== 'pi'),
+    ]);
     expect(BACKEND_RUNTIME_IDS).not.toContain('pi');
     for (const id of BACKEND_RUNTIME_IDS) {
       expect(MODEL_SOURCE_RUNTIMES).toContain(id);

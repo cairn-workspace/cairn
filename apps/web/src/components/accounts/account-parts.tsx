@@ -1,3 +1,4 @@
+import { MODEL_SOURCE_RUNTIME_LABELS, MODEL_SOURCE_RUNTIMES } from '@cairn/shared';
 import { cn } from 'cn';
 import type { ComponentType, ReactNode, SVGProps } from 'react';
 import type {
@@ -6,9 +7,9 @@ import type {
   ProviderRuntime,
 } from '../../api/claude-accounts.js';
 import { useI18n } from '../../i18n/provider.js';
-import { AntigravityMark, ClaudeCodeMark, DevinMark, OpenAIMark, PiMark } from '../brand-marks.js';
 import { CODE_PILL_CLS } from '../code-pill.js';
 import { MachineName } from '../machine-label.js';
+import { engineMarkFor } from '../model-identity.js';
 import { SETTINGS_ROW_CLS, SettingsCard } from '../settings-list.js';
 import { StatusChip, type StatusTone } from '../ui/status-chip.js';
 
@@ -16,13 +17,15 @@ const DAY = 86_400_000;
 
 type Mark = ComponentType<SVGProps<SVGSVGElement>>;
 
-export const PROVIDERS: Record<ProviderRuntime, { label: string; Mark: Mark }> = {
-  'claude-code': { label: 'Claude Code', Mark: ClaudeCodeMark },
-  codex: { label: 'Codex', Mark: OpenAIMark },
-  pi: { label: 'Pi', Mark: PiMark },
-  devin: { label: 'Devin', Mark: DevinMark },
-  antigravity: { label: 'Antigravity', Mark: AntigravityMark },
-};
+export const PROVIDERS: Record<ProviderRuntime, { label: string; Mark: Mark }> = Object.fromEntries(
+  MODEL_SOURCE_RUNTIMES.map((runtime) => [
+    runtime,
+    {
+      label: runtime === 'pi' ? 'Pi' : MODEL_SOURCE_RUNTIME_LABELS[runtime],
+      Mark: engineMarkFor(runtime),
+    },
+  ]),
+) as Record<ProviderRuntime, { label: string; Mark: Mark }>;
 
 export function useClock(): (ts: number, now: number) => string {
   const { locale } = useI18n();

@@ -3,12 +3,13 @@ import { harnessDriftEntrySchema } from '../harness-desired-state.js';
 import { claudeLoginSchema } from './claude-login.js';
 import { epochMs, recordId } from './common.js';
 import { machineCapabilitiesSchema, machineStrainReasonSchema } from './machine-capabilities.js';
+import { MODEL_SOURCE_RUNTIMES, type ModelSourceRuntime } from './model-source.js';
 
 export const MACHINE_HOST_KEY_PATTERN = /^[a-f0-9]{64}$/;
 export const hostKeySchema = z.string().regex(MACHINE_HOST_KEY_PATTERN);
 
-export const MACHINE_RUNTIMES = ['pi', 'claude-code', 'devin', 'antigravity'] as const;
-export type MachineRuntime = (typeof MACHINE_RUNTIMES)[number];
+export const MACHINE_RUNTIMES = MODEL_SOURCE_RUNTIMES;
+export type MachineRuntime = ModelSourceRuntime;
 
 export const machineRunningThreadSchema = z.object({
   threadId: recordId,

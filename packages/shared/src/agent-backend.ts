@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { agentTodoItemSchema } from './agent-todo.js';
 import { backgroundTaskSchema } from './background-task.js';
 import type { BriefBackendId } from './brief-file.js';
+import { OAR_MANAGED_HARNESSES, type OarManagedHarnessRuntime } from './oar-harnesses.js';
 import type { StepOtelContext } from './otel.js';
 import type { ClaudeRateLimitNotice } from './records/claude-rate-limit.js';
 import { epochMs, recordId } from './records/common.js';
@@ -279,8 +280,14 @@ export interface AgentBackend {
   ): Promise<ImageDescription | undefined>;
 }
 
-export const BACKEND_RUNTIME_IDS = ['claude-code', 'devin', 'antigravity'] as const;
-export type BackendRuntimeId = (typeof BACKEND_RUNTIME_IDS)[number];
+export type BackendRuntimeId = Exclude<OarManagedHarnessRuntime, 'pi'> | 'claude-code';
+
+export const BACKEND_RUNTIME_IDS: readonly BackendRuntimeId[] = Object.freeze([
+  'claude-code',
+  ...OAR_MANAGED_HARNESSES.map((h) => h.id).filter(
+    (id): id is Exclude<OarManagedHarnessRuntime, 'pi'> => id !== 'pi',
+  ),
+]);
 
 export function isBackendRuntimeId(v: unknown): v is BackendRuntimeId {
   return typeof v === 'string' && (BACKEND_RUNTIME_IDS as readonly string[]).includes(v);

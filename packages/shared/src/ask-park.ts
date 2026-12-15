@@ -1,4 +1,4 @@
-import type { BackendRuntimeId } from './agent-backend.js';
+import { BACKEND_RUNTIME_IDS, type BackendRuntimeId } from './agent-backend.js';
 
 export const ASK_PARK_MS = 70_000;
 
@@ -8,11 +8,17 @@ export const ACP_TOOL_HANDOFF_MARGIN_MS = 10_000;
 
 export const ASK_PARK_MIN_MS = 5_000;
 
-export const ACP_TOOL_CALL_TIMEOUT_MS: Record<BackendRuntimeId, number | null> = {
-  'claude-code': null,
-  devin: 60_000,
-  antigravity: 180_000,
-};
+const ACP_TOOL_CALL_TIMEOUT_OVERRIDES: Readonly<Partial<Record<BackendRuntimeId, number | null>>> =
+  {
+    devin: 60_000,
+    antigravity: 180_000,
+  };
+
+export const ACP_TOOL_CALL_TIMEOUT_MS: Record<BackendRuntimeId, number | null> = Object.freeze(
+  Object.fromEntries(
+    BACKEND_RUNTIME_IDS.map((id) => [id, ACP_TOOL_CALL_TIMEOUT_OVERRIDES[id] ?? null]),
+  ) as Record<BackendRuntimeId, number | null>,
+);
 
 export function askParkMsForRuntime(runtimeId: BackendRuntimeId | null): number {
   const toolTimeout = runtimeId === null ? null : ACP_TOOL_CALL_TIMEOUT_MS[runtimeId];

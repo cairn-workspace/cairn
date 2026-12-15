@@ -100,7 +100,7 @@ export function useFirstRunSetup(options?: { onlyWhenEmpty?: boolean }) {
     settings,
     options: toModelOptions(sourcesQ.data?.sources ?? []),
     claudeCodeFound: (sourcesQ.data?.sources ?? []).some(
-      (source) => source.runtime === 'claude-code' && source.installed,
+      (source) => source.runtime !== 'pi' && source.installed,
     ),
   };
 }

@@ -16,7 +16,6 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   type AvailableInstallation,
-  antigravityRuntime,
   codexRuntime,
   type LoginResult,
   type ProviderLoginInteraction,
@@ -25,13 +24,12 @@ import {
 import {
   claudeRuntime,
   copyRuntimeNativeCredentials,
-  devinRuntime,
   ensureStandardCliPathsInEnv,
   type OpencodeAuthProbeResult,
-  opencodeRuntime,
   probeAntigravityLocalEmail,
   probeAntigravityLocalPlan,
   probeOpencodeProviderAuth,
+  resolveOarHarnessRuntime,
   runtimePrimaryStoreFile,
   runtimeSecretEnvKeys,
   singleFlightRuntimeProbe,
@@ -39,26 +37,22 @@ import {
 import {
   ACCOUNT_VENDOR_NAMES,
   type AccountState,
-  type AccountVendor,
   accountVendorScope,
   type MachineAccountEntry,
   type MachineAccountLoginEventBody,
   type MachineAccountsCapabilities,
   type MachineAccountUsage,
   type MachineVendorAccounts,
+  OAR_RUNNER_ACCOUNT_VENDORS,
+  type OarManagedHarnessRuntime,
+  type OarRunnerAccountVendor,
 } from '@cairn/shared';
 import type { SessionlessRuntime } from './sessionless.js';
 
 export type RunnerAccountRuntime = SessionlessRuntime & Partial<Pick<Runtime, 'login'>>;
 
-export const RUNNER_ACCOUNT_VENDORS = [
-  'claude',
-  'codex',
-  'devin',
-  'opencode',
-  'antigravity',
-] as const satisfies readonly AccountVendor[];
-export type RunnerAccountVendor = (typeof RUNNER_ACCOUNT_VENDORS)[number];
+export const RUNNER_ACCOUNT_VENDORS: readonly OarRunnerAccountVendor[] = OAR_RUNNER_ACCOUNT_VENDORS;
+export type RunnerAccountVendor = OarRunnerAccountVendor;
 
 /** Env vars stripped when launching Claude workers so the active account dir is authoritative. */
 export const CLAUDE_STRIPPED_ENV_KEYS: readonly string[] = runtimeSecretEnvKeys(claudeRuntime);
@@ -233,14 +227,15 @@ function copyNativeCliCredentials(
     }
     case 'devin': {
       const targetEnv = accountEnvFor(home, vendor, accountId);
-      copyRuntimeNativeCredentials(devinRuntime, env, targetEnv, userHome);
+      copyRuntimeNativeCredentials(resolveOarHarnessRuntime('devin'), env, targetEnv, userHome);
       break;
     }
     case 'opencode': {
+      const opencodeRt = resolveOarHarnessRuntime('opencode');
       const targetEnv = accountEnvFor(home, vendor, accountId);
-      copyRuntimeNativeCredentials(opencodeRuntime, env, targetEnv, userHome);
-      const srcAuth = runtimePrimaryStoreFile(opencodeRuntime, env, userHome);
-      const dstAuth = runtimePrimaryStoreFile(opencodeRuntime, targetEnv, userHome);
+      copyRuntimeNativeCredentials(opencodeRt, env, targetEnv, userHome);
+      const srcAuth = runtimePrimaryStoreFile(opencodeRt, env, userHome);
+      const dstAuth = runtimePrimaryStoreFile(opencodeRt, targetEnv, userHome);
       if (srcAuth && dstAuth) {
         copyIfExists(join(dirname(srcAuth), 'opencode.db'), join(dirname(dstAuth), 'opencode.db'));
       }
@@ -300,7 +295,7 @@ function extractDevinStaticToken(raw: string): string | null {
 }
 
 function devinCredentialsPathForEnv(env: Readonly<Record<string, string | undefined>>): string {
-  const resolved = runtimePrimaryStoreFile(devinRuntime, env);
+  const resolved = runtimePrimaryStoreFile(resolveOarHarnessRuntime('devin'), env);
   if (resolved === null) {
     throw new Error('devinRuntime credentials store did not resolve a file path');
   }
@@ -359,8 +354,9 @@ export function accountEnvFor(
         'sessions',
       );
       return { CODEX_HOME: dir };
-    case 'devin':
-    case 'opencode': {
+    case 'antigravity':
+      return { CAIRN_ANTIGRAVITY_ACCOUNT_DIR: dir };
+    default: {
       const dataDir = join(dir, 'data');
       const stateDir = join(dir, 'state');
       const configDir = join(dir, 'config');
@@ -373,8 +369,6 @@ export function accountEnvFor(
         XDG_CONFIG_HOME: configDir,
       };
     }
-    case 'antigravity':
-      return { CAIRN_ANTIGRAVITY_ACCOUNT_DIR: dir };
   }
 }
 
@@ -432,14 +426,15 @@ export class RunnerAccountsManager {
       options.probeOpencodeAuth ??
       ((installation, env) =>
         probeOpencodeProviderAuth(installation, { env, timeoutMs: this.probeTimeoutMs }));
-    this.runtimes = {
-      claude: options.runtimes?.claude ?? (claudeRuntime as unknown as RunnerAccountRuntime),
-      codex: options.runtimes?.codex ?? (codexRuntime as unknown as RunnerAccountRuntime),
-      devin: options.runtimes?.devin ?? (devinRuntime as unknown as RunnerAccountRuntime),
-      opencode: options.runtimes?.opencode ?? (opencodeRuntime as unknown as RunnerAccountRuntime),
-      antigravity:
-        options.runtimes?.antigravity ?? (antigravityRuntime as unknown as RunnerAccountRuntime),
-    };
+    this.runtimes = Object.fromEntries(
+      RUNNER_ACCOUNT_VENDORS.map((vendor) => [
+        vendor,
+        options.runtimes?.[vendor] ??
+          (resolveOarHarnessRuntime(
+            vendor as OarManagedHarnessRuntime,
+          ) as unknown as RunnerAccountRuntime),
+      ]),
+    ) as Record<RunnerAccountVendor, RunnerAccountRuntime>;
     const loaded = this.loadState();
     this.vendors = loaded.vendors;
     if (loaded.migrated) {
@@ -462,26 +457,14 @@ export class RunnerAccountsManager {
         // Corrupt state file falls back to clean empty managed accounts.
       }
     }
-    const claude = normalizeVendorState(parsed?.vendors?.claude);
-    const codex = normalizeVendorState(parsed?.vendors?.codex);
-    const devin = normalizeVendorState(parsed?.vendors?.devin);
-    const opencode = normalizeVendorState(parsed?.vendors?.opencode);
-    const antigravity = normalizeVendorState(parsed?.vendors?.antigravity);
-    return {
-      vendors: {
-        claude: claude.state,
-        codex: codex.state,
-        devin: devin.state,
-        opencode: opencode.state,
-        antigravity: antigravity.state,
-      },
-      migrated:
-        claude.migrated ||
-        codex.migrated ||
-        devin.migrated ||
-        opencode.migrated ||
-        antigravity.migrated,
-    };
+    let migrated = false;
+    const vendors = {} as Record<RunnerAccountVendor, StoredVendorState>;
+    for (const vendor of RUNNER_ACCOUNT_VENDORS) {
+      const normalized = normalizeVendorState(parsed?.vendors?.[vendor]);
+      vendors[vendor] = normalized.state;
+      if (normalized.migrated) migrated = true;
+    }
+    return { vendors, migrated };
   }
 
   private saveState(): void {

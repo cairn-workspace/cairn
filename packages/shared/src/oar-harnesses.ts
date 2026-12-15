@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ACCOUNT_VENDORS, type AccountVendor, isAccountVendor } from './records/runner-accounts.js';
 import { type HarnessRuntime, harnessRuntimeSchema } from './records/stream.js';
 import { thinkingLevelSchema } from './thinking-levels.js';
 
@@ -447,6 +448,37 @@ export const ACP_PUBLIC_REGISTRY_PRESETS: readonly AcpPublicRegistryPreset[] = O
 
 export function isHarnessRuntime(value: string | null | undefined): value is HarnessRuntime {
   return value !== null && value !== undefined && Object.hasOwn(OAR_HARNESS_CATALOG, value);
+}
+
+export const OAR_MANAGED_HARNESS_IDS: readonly OarManagedHarnessRuntime[] = Object.freeze(
+  OAR_MANAGED_HARNESSES.map((descriptor) => descriptor.id as OarManagedHarnessRuntime),
+);
+
+export type OarRunnerAccountVendor = Extract<AccountVendor, OarManagedHarnessRuntime>;
+
+export const OAR_RUNNER_ACCOUNT_VENDORS: readonly OarRunnerAccountVendor[] = Object.freeze(
+  ACCOUNT_VENDORS.filter((vendor): vendor is OarRunnerAccountVendor => isHarnessRuntime(vendor)),
+);
+
+export const OAR_SERVER_ONLY_ACCOUNT_VENDORS: readonly AccountVendor[] = Object.freeze(
+  ACCOUNT_VENDORS.filter((vendor) => !isHarnessRuntime(vendor)),
+);
+
+export function toHarnessRuntime(value: string | null | undefined): HarnessRuntime | null {
+  if (value == null) return null;
+  const norm = value.trim().toLowerCase();
+  if (norm === 'claude-code' || norm === 'claude code') return 'claude';
+  if (norm === 'cairn') return 'pi';
+  if (norm === 'opencode-go') return 'opencode';
+  return isHarnessRuntime(norm) ? norm : null;
+}
+
+export function accountVendorOfHarnessRuntime(
+  runtime: HarnessRuntime | string | null | undefined,
+): AccountVendor | null {
+  const normalized = toHarnessRuntime(runtime);
+  if (normalized === null) return null;
+  return isAccountVendor(normalized) ? normalized : null;
 }
 
 export function getOarHarnessDescriptor(runtime: HarnessRuntime): OarHarnessDescriptor {

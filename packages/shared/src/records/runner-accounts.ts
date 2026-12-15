@@ -12,6 +12,10 @@ export const ACCOUNT_VENDORS = [
 export type AccountVendor = (typeof ACCOUNT_VENDORS)[number];
 export const accountVendorSchema = z.enum(ACCOUNT_VENDORS);
 
+export function isAccountVendor(value: string | null | undefined): value is AccountVendor {
+  return typeof value === 'string' && (ACCOUNT_VENDORS as readonly string[]).includes(value);
+}
+
 export const ACCOUNT_VENDOR_SCOPES = ['multi_account', 'single_account'] as const;
 export type AccountVendorScope = (typeof ACCOUNT_VENDOR_SCOPES)[number];
 export const accountVendorScopeSchema = z.enum(ACCOUNT_VENDOR_SCOPES);

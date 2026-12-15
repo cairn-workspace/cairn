@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { thinkingLevelSchema } from '../thinking-levels.js';
 import { epochMs, recordId } from './common.js';
 import { type RunnerOs, requiredCapabilitiesSchema } from './machine-capabilities.js';
+import { modelSourceRuntimeSchema } from './model-source.js';
 import type { StepKind } from './step.js';
 import { topModelSchema } from './top-models.js';
 import { workPolicyRecordSchema } from './work-policy.js';
@@ -118,7 +119,7 @@ export type RuleFix = z.infer<typeof ruleFixSchema>;
 export const ruleIssueSchema = z.object({
   use: routeUseSchema,
   reason: z.enum(RULE_ISSUE_REASONS),
-  runtime: z.enum(['pi', 'claude-code', 'devin', 'antigravity']).optional(),
+  runtime: modelSourceRuntimeSchema.optional(),
   provider: z.string().optional(),
   machineId: recordId.optional(),
   suggested: ruleFixSchema.nullable(),

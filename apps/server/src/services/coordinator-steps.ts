@@ -46,6 +46,7 @@ import {
 } from './coordinator-relay-responsiveness.js';
 import { coordinatorRoute } from './coordinator-route.js';
 import { openTurnCapture, sealCoordinatorTurnSnapshot } from './coordinator-turn-capture.js';
+import { harnessRuntimeForProvider } from './dispatch-eligibility.js';
 import { imTurnFinished } from './im/runtime.js';
 import {
   isChiefConversation,
@@ -357,7 +358,10 @@ export function finishCoordinatorTurn(
   clearRelayResponsiveness(db, stepRow.id);
   if (outcome.status === 'stopped' && !endedToReadMessage) recordChiefStop(deps, stepRow);
   publishStepStatus(deps, stepRow.id);
-  const runtime = 'pi';
+  const turnTeamId = stepTeamId(deps, stepRow);
+  const resolvedTurnModel = turnTeamId !== null ? serverTurnModel(db, turnTeamId, stepRow) : null;
+  const runtime =
+    resolvedTurnModel !== null ? harnessRuntimeForProvider(resolvedTurnModel.provider) : 'pi';
   if (outcome.status === 'success') convertProviderSchedules(deps, stepRow, runtime, nowMs());
   cancelPendingQuestions(deps, stepRow.buildId, CHIEF_TURN_END_REASON, {
     includeParked: outcome.status === 'stopped',

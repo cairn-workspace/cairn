@@ -32,6 +32,11 @@ export function workerIneligibility(
   now: number,
 ): MachineIneligibility | null {
   const runtime = stepRuntimeFor(facts.model.provider);
+  const harness = runtime === 'claude-code' ? 'claude' : runtime === 'pi' ? null : runtime;
+  const devinStaticKeyed =
+    harness === 'devin' ? hasDevinStaticProvider(db, machineRow.teamId) : false;
+  const harnessSignedIn =
+    harness === null ? true : runnerVendorSignedIn(machineRow, harness, { devinStaticKeyed });
   const ineligible = machineEligibility({
     machine: machineRow,
     agent: facts.agentRow,
@@ -39,15 +44,9 @@ export function workerIneligibility(
     catalog,
     localProject: facts.localProject,
     claudeRateBlocked: claudeRateBlock(machineRow.claudeRateLimits ?? [], now) !== null,
-    claudeSubscriptionMissing:
-      runtime === 'claude-code' && !runnerVendorSignedIn(machineRow, 'claude'),
-    devinSubscriptionMissing:
-      runtime === 'devin' &&
-      !runnerVendorSignedIn(machineRow, 'devin', {
-        devinStaticKeyed: hasDevinStaticProvider(db, machineRow.teamId),
-      }),
-    antigravitySubscriptionMissing:
-      runtime === 'antigravity' && !runnerVendorSignedIn(machineRow, 'antigravity'),
+    claudeSubscriptionMissing: runtime === 'claude-code' && !harnessSignedIn,
+    devinSubscriptionMissing: runtime === 'devin' && !harnessSignedIn,
+    antigravitySubscriptionMissing: runtime === 'antigravity' && !harnessSignedIn,
     antigravityHostLogin:
       runtime === 'antigravity' && antigravityUsesHostLogin(db, machineRow.teamId),
     githubPushMissing:

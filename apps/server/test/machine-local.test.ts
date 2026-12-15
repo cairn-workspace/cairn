@@ -265,7 +265,7 @@ describe('PATCH /api/machines/{id} (runtimes follow detection)', () => {
       seedLocalMachine(s.db, s.team.id);
       const id = localRows(s.db, s.team.id)[0]?.id;
       const bad = await req(s.app, 'PATCH', `/api/machines/${id}`, {
-        enabledRuntimes: ['pi', 'codex'],
+        enabledRuntimes: ['pi', 'not-a-runtime'],
       });
       expect(bad.status).toBe(400);
       const shape = await req(s.app, 'PATCH', `/api/machines/${id}`, {

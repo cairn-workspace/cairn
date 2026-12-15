@@ -4,6 +4,7 @@ import { skillFactSchema } from '../skill-facts.js';
 import { skillInjectionSchema } from '../skill-inject.js';
 import { epochMs, recordId } from './common.js';
 import { stepQueueBlockedSchema } from './machine-capabilities.js';
+import { modelSourceRuntimeSchema } from './model-source.js';
 
 export const stepKindSchema = z.enum([
   'plan',
@@ -133,7 +134,7 @@ export const stepJournalRowSchema = stepRecordSchema.extend({
   finishedAt: epochMs.optional(),
   route: z
     .object({
-      harness: z.enum(['claude-code', 'pi', 'devin', 'antigravity']).nullable(),
+      harness: modelSourceRuntimeSchema.nullable(),
       modelId: z.string().nullable(),
     })
     .nullable()

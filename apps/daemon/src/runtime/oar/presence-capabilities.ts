@@ -10,9 +10,10 @@ import {
   type Runtime,
 } from '@botiverse/oar';
 import {
-  claudeRuntime,
   discoverRuntimeSkills,
   ensureStandardCliPathsInEnv,
+  OAR_HARNESS_RUNTIME_IDS,
+  resolveOarHarnessRuntime,
   singleFlightRuntimeProbe,
 } from '@cairn/oar-runtime';
 import {
@@ -63,7 +64,6 @@ export interface OarPresenceCapabilitiesOptions {
   readonly skillRuntimes?: readonly Pick<Runtime, 'id' | 'installation' | 'skills'>[];
   /** The machine's configured ACP agents; absent or empty reports no `acp` capability. */
   readonly acp?: { catalog(): Promise<{ readonly agents: readonly AcpAgentCatalogEntry[] }> };
-  /** Override for probing all 18 managed OAR runtimes; defaults to `probeAllManagedRuntimes`. */
   readonly probeRuntimes?: () => Promise<OarRuntimeInventoryEntry[]>;
   readonly envForRuntime?: (runtimeId: string) => Record<string, string> | undefined;
   readonly cacheTtlMs?: number;
@@ -583,7 +583,9 @@ export function createOarPresenceCapabilitiesCollector(
   const skillRuntimes: readonly Pick<Runtime, 'id' | 'installation' | 'skills'>[] =
     options.skillRuntimes ??
     (options.antigravity === undefined && options.codex === undefined && options.devin === undefined
-      ? [claudeRuntime, codexRuntime]
+      ? OAR_HARNESS_RUNTIME_IDS.filter((id) => id !== 'pi')
+          .map((id) => resolveOarHarnessRuntime(id))
+          .filter((rt) => typeof rt.skills === 'function')
       : []);
   const cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CAPABILITIES_CACHE_TTL_MS;
   const hasFiniteTtl = Number.isFinite(cacheTtlMs) && cacheTtlMs > 0;

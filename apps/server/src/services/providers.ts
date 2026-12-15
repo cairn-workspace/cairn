@@ -1,5 +1,6 @@
 import { hostname } from 'node:os';
 import {
+  accountVendorOfHarnessRuntime,
   canonicalClaudeModels,
   claudeCodeThinkingDefault,
   claudeCodeThinkingLevels,
@@ -15,6 +16,7 @@ import {
   type ModelSourceRuntime,
   type ModelSourcesEnvelope,
   OAR_MANAGED_HARNESSES,
+  OAR_RUNNER_ACCOUNT_VENDORS,
   type OarRuntimeInventoryEntry,
   orderByKeys,
   PROVIDER_OAUTH_PRESET_IDS,
@@ -419,17 +421,8 @@ export function getModelSources(deps: CatalogDeps, teamId: string): ModelSources
     if (!source.installed) return false;
     const invRuntimeId = source.runtime === 'claude-code' ? 'claude' : source.runtime;
     const invEntry = row.capabilities?.runtimes?.find((entry) => entry.runtime === invRuntimeId);
-    if (source.runtime === 'claude-code') {
-      return (
-        runnerVendorSignedIn(row, 'claude') ||
-        (invEntry?.installState === 'available' && invEntry.authState === 'logged_in')
-      );
-    }
-    if (source.runtime === 'antigravity') {
-      return (
-        runnerVendorSignedIn(row, 'antigravity') ||
-        (invEntry?.installState === 'available' && invEntry.authState === 'logged_in')
-      );
+    if (runnerVendorSignedIn(row, invRuntimeId, { devinStaticKeyed })) {
+      return true;
     }
     if (invEntry !== undefined) {
       return invEntry.installState === 'available' && invEntry.authState !== 'logged_out';
@@ -448,17 +441,12 @@ export function getModelSources(deps: CatalogDeps, teamId: string): ModelSources
     if (src.machineId !== undefined) emittedKeys.add(`${src.machineId}:${src.runtime}`);
   }
   const accountFallbackSources: ModelSource[] = [];
-  const ACCOUNT_FALLBACK_VENDORS = [
-    ['claude', 'claude-code'],
-    ['codex', 'codex'],
-    ['devin', 'devin'],
-    ['antigravity', 'antigravity'],
-    ['opencode', 'opencode'],
-  ] as const;
   for (const row of machinesById.values()) {
     const caps = row.capabilities as Record<string, unknown> | null | undefined;
     const accountsMap = row.capabilities?.accounts;
-    for (const [vendor, runtime] of ACCOUNT_FALLBACK_VENDORS) {
+    for (const vendor of OAR_RUNNER_ACCOUNT_VENDORS) {
+      const runtime: ModelSourceRuntime =
+        vendor === 'claude' ? 'claude-code' : (vendor as ModelSourceRuntime);
       const dedupKey = `${row.id}:${runtime}`;
       if (emittedKeys.has(dedupKey)) continue;
       const slot = accountsMap?.[vendor];
@@ -487,15 +475,7 @@ export function getModelSources(deps: CatalogDeps, teamId: string): ModelSources
     if (source.machineId === undefined) return undefined;
     const row = machinesById.get(source.machineId);
     if (row === undefined) return undefined;
-    const vendor =
-      source.runtime === 'claude-code' || source.runtime === 'claude'
-        ? 'claude'
-        : source.runtime === 'codex' ||
-            source.runtime === 'devin' ||
-            source.runtime === 'antigravity' ||
-            source.runtime === 'opencode'
-          ? source.runtime
-          : null;
+    const vendor = accountVendorOfHarnessRuntime(source.runtime);
     if (vendor === null) return undefined;
     const slot = row.capabilities?.accounts?.[vendor];
     if (slot === undefined || slot.accounts.length === 0) return undefined;

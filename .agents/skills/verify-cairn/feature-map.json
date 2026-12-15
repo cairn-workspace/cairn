@@ -430,6 +430,7 @@
           "apps/web/test/tray-groups.test.ts",
           "packages/shared/test/desktop-shell.test.ts",
           "packages/shared/test/local-api-command.test.ts",
+          "packages/shared/test/s292-harness-unification-invariant.test.ts",
           "packages/shared/test/server-version.test.ts",
           "packages/shared/test/vocabulary.test.ts",
           "scripts/ops/agent-passage.test.mjs",
@@ -1324,7 +1325,8 @@
           "apps/web/test/first-run-provider-tiers.test.ts",
           "apps/web/test/i18n-coverage.test.ts",
           "apps/web/test/motion-picks.test.ts",
-          "apps/web/test/unified-delayed-loading.test.ts"
+          "apps/web/test/unified-delayed-loading.test.ts",
+          "packages/shared/test/s292-harness-unification-invariant.test.ts"
         ]
       },
       "fakeDeps": [],
@@ -2945,6 +2947,7 @@
           "apps/web/test/worker-conversation.test.tsx",
           "packages/shared/test/local-providers.test.ts",
           "packages/shared/test/pi-unify.test.ts",
+          "packages/shared/test/s292-harness-unification-invariant.test.ts",
           "packages/shared/test/thinking-levels.test.ts",
           "packages/shared/test/vocabulary.test.ts",
           "scripts/ops/agent-soak-fuzz.test.mjs",
@@ -3339,6 +3342,7 @@
           "apps/web/test/sse-refresh-parity.test.ts",
           "apps/web/test/sse-team-events.test.ts",
           "packages/shared/test/chief-tools.test.ts",
+          "packages/shared/test/s292-harness-unification-invariant.test.ts",
           "packages/shared/test/task-request.test.ts",
           "packages/shared/test/vocabulary.test.ts",
           "scripts/ops/merge-queue-invariants.test.mjs",
@@ -3974,6 +3978,7 @@
           "apps/server/test/s282-coordinator-all-harnesses.test.ts",
           "apps/server/test/s283-devin-wire-model-id-and-oar-parity.test.ts",
           "apps/server/test/s287-catalog-oar-dispatch-and-model-sources.test.ts",
+          "apps/server/test/s292-harness-unification.test.ts",
           "apps/server/test/screen-upgrade-ownership.test.ts",
           "apps/server/test/secret-request.test.ts",
           "apps/server/test/server-basics.test.ts",

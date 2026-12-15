@@ -1,4 +1,10 @@
-import type { ClaudeCodeReport, MachineCapabilities, MachineRuntime } from '@cairn/shared';
+import {
+  type ClaudeCodeReport,
+  type HarnessRuntime,
+  type MachineCapabilities,
+  type MachineRuntime,
+  toHarnessRuntime,
+} from '@cairn/shared';
 
 export interface MachineRuntimeFacts {
   claudeCodeReport: Pick<ClaudeCodeReport, 'installed'> | null;
@@ -10,17 +16,18 @@ export interface MachineRuntimeFacts {
 
 export function machineRuntimeAvailable(
   machineRow: MachineRuntimeFacts,
-  runtime: MachineRuntime,
+  runtime: MachineRuntime | HarnessRuntime,
 ): boolean {
-  if (runtime === 'pi') return true;
-  const invRuntimeId = runtime === 'claude-code' ? 'claude' : runtime;
-  const invEntry = machineRow.capabilities?.runtimes?.find(
-    (entry) => entry.runtime === invRuntimeId,
-  );
-  if (invEntry !== undefined) {
-    return invEntry.installState === 'available';
+  const harness = toHarnessRuntime(runtime);
+  if (harness === 'pi') return true;
+  if (harness !== null) {
+    const entry = machineRow.capabilities?.runtimes?.find((item) => item.runtime === harness);
+    if (entry !== undefined) {
+      return entry.installState === 'available';
+    }
   }
-  if (runtime === 'devin') return machineRow.capabilities?.devin?.installed === true;
-  if (runtime === 'antigravity') return machineRow.capabilities?.antigravity?.installed === true;
-  return machineRow.claudeCodeReport?.installed === true;
+  if (harness === 'devin') return machineRow.capabilities?.devin?.installed === true;
+  if (harness === 'antigravity') return machineRow.capabilities?.antigravity?.installed === true;
+  if (harness === 'claude') return machineRow.claudeCodeReport?.installed === true;
+  return false;
 }

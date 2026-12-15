@@ -1,8 +1,8 @@
-import type { MachineRecord } from '@cairn/shared';
+import type { AccountVendor, MachineRecord, ModelSourceRuntime } from '@cairn/shared';
 
-export type AccountVendor = 'claude' | 'codex' | 'grok' | 'devin' | 'antigravity';
+export type { AccountVendor };
 
-export type ProviderRuntime = 'claude-code' | 'codex' | 'pi' | 'devin' | 'antigravity';
+export type ProviderRuntime = ModelSourceRuntime;
 export type ProviderLogin = 'logged-in' | 'logged-out' | 'unknown';
 
 export interface MachineProvider {

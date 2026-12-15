@@ -1,5 +1,7 @@
 import {
+  type AccountVendor,
   AGENT_TOOL_PUSH,
+  accountVendorOfHarnessRuntime,
   type ClaudeCodeReport,
   capabilityMissingLabels,
   computeMachineHarnessDrift,
@@ -25,6 +27,7 @@ import {
   runnerOutOfWindow,
   runsLegacyMacSandbox,
   type StepKind,
+  toHarnessRuntime,
 } from '@cairn/shared';
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { CODEX_PROVIDER_ID } from '../coordinator/codex-login.js';
@@ -36,12 +39,10 @@ import { type MachineRuntimeFacts, machineRuntimeAvailable } from './runtime-ava
 
 export { type MachineRuntimeFacts, machineRuntimeAvailable } from './runtime-availability.js';
 
-export function stepRuntimeFor(
-  agentProvider: string | null | undefined,
-): 'pi' | 'claude-code' | 'devin' | 'antigravity' {
-  if (agentProvider === 'devin') return 'devin';
-  if (agentProvider === 'antigravity') return 'antigravity';
-  return isBackendRuntimeId(agentProvider) ? 'claude-code' : 'pi';
+export function stepRuntimeFor(agentProvider: string | null | undefined): MachineRuntime {
+  if (agentProvider === 'claude-code' || agentProvider === 'claude') return 'claude-code';
+  if (isBackendRuntimeId(agentProvider)) return agentProvider;
+  return 'pi';
 }
 
 export function harnessRuntimeForProvider(
@@ -93,7 +94,11 @@ export function machineRuntimeClaimable(
 }
 
 export function availableRuntimes(machineRow: MachineRuntimeFacts): MachineRuntime[] {
-  return MACHINE_RUNTIMES.filter((runtime) => machineRuntimeAvailable(machineRow, runtime));
+  const rest = MACHINE_RUNTIMES.filter(
+    (runtime) => runtime !== 'pi' && runtime !== 'claude-code' && runtime !== 'claude',
+  );
+  const ordered: MachineRuntime[] = ['pi', 'claude-code', ...rest];
+  return ordered.filter((runtime) => machineRuntimeAvailable(machineRow, runtime));
 }
 
 export function runnerCannotConnect(
@@ -127,18 +132,31 @@ export function runnerVendorSignedIn(
     claudeCodeReport?: ClaudeCodeReport | null;
     capabilities?: MachineCapabilities | null;
   },
-  vendor: 'claude' | 'devin' | 'antigravity',
+  vendor: HarnessRuntime | AccountVendor | MachineRuntime,
   opts?: { devinStaticKeyed?: boolean },
 ): boolean {
-  const vendorAccounts = machineRow.capabilities?.accounts?.[vendor];
-  if (vendorAccounts !== undefined) {
-    const signedIn = vendorAccounts.accounts.some(
-      (entry) => !entry.paused && (entry.state === 'signed-in' || entry.state === 'limited'),
-    );
-    if (signedIn) return true;
-    return vendor === 'devin' && opts?.devinStaticKeyed === true;
+  const harness = toHarnessRuntime(vendor);
+  const accountVendor = accountVendorOfHarnessRuntime(vendor);
+  if (accountVendor !== null) {
+    const vendorAccounts = machineRow.capabilities?.accounts?.[accountVendor];
+    if (vendorAccounts !== undefined) {
+      const signedIn = vendorAccounts.accounts.some(
+        (entry) => !entry.paused && (entry.state === 'signed-in' || entry.state === 'limited'),
+      );
+      if (signedIn) return true;
+      return accountVendor === 'devin' && opts?.devinStaticKeyed === true;
+    }
   }
-  if (vendor === 'claude') {
+  if (harness !== null) {
+    const invEntry = machineRow.capabilities?.runtimes?.find((entry) => entry.runtime === harness);
+    if (invEntry !== undefined) {
+      if (invEntry.installState === 'available' && invEntry.authState === 'logged_in') return true;
+      if (invEntry.authState === 'logged_out') {
+        return harness === 'devin' && opts?.devinStaticKeyed === true;
+      }
+    }
+  }
+  if (harness === 'claude') {
     if (machineRow.claudeCodeReport?.login !== undefined) {
       return (
         machineRow.claudeCodeReport.login.state === 'ok' ||
@@ -150,10 +168,13 @@ export function runnerVendorSignedIn(
     }
     return false;
   }
-  if (vendor === 'antigravity') {
+  if (harness === 'antigravity') {
     return machineRow.capabilities?.antigravity?.authenticated === true;
   }
-  return opts?.devinStaticKeyed === true || machineRow.capabilities?.devin?.installed === true;
+  if (harness === 'devin') {
+    return opts?.devinStaticKeyed === true || machineRow.capabilities?.devin?.installed === true;
+  }
+  return false;
 }
 
 export function antigravityUsesHostLogin(db: Pick<Db, 'select'>, teamId: string): boolean {
@@ -250,7 +271,12 @@ export function missingCapabilityItems(
 ): { mcpServers: string[]; models: string[]; os?: RunnerOs } {
   if (required == null) return { mcpServers: [], models: [] };
   const reportedMcp = machineRow.capabilities?.mcpServers;
-  const reportedModels = machineRow.claudeCodeReport?.models;
+  const reportedModelIds = new Set<string>([
+    ...(machineRow.claudeCodeReport?.models ?? []).map((m) => m.id),
+    ...(machineRow.capabilities?.runtimes ?? []).flatMap((rt) =>
+      (rt.models ?? []).map((m) => m.id),
+    ),
+  ]);
   const osMissing =
     required.os !== undefined && runnerOsOf(machineRow.capabilities) !== required.os;
   return {
@@ -258,9 +284,7 @@ export function missingCapabilityItems(
     mcpServers: (required.mcpServers ?? [])
       .map((slug) => slug.toLowerCase())
       .filter((slug) => !(reportedMcp ?? []).includes(slug)),
-    models: (required.models ?? []).filter(
-      (id) => !(reportedModels ?? []).some((m) => m.id === id),
-    ),
+    models: (required.models ?? []).filter((id) => !reportedModelIds.has(id)),
   };
 }
 

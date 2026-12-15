@@ -1,4 +1,4 @@
-import { formatModelDisplayName, isHarnessRuntime, parseModelKey } from '@cairn/shared';
+import { formatModelDisplayName, parseModelKey, toHarnessRuntime } from '@cairn/shared';
 import { cn } from 'cn';
 import { Box } from 'lucide-react';
 import type { ComponentType, SVGProps } from 'react';
@@ -33,13 +33,8 @@ export function engineRuntimeOf(engineOrRuntime: string | null | undefined): str
   if (engineOrRuntime == null) return null;
   const norm = engineOrRuntime.trim().toLowerCase();
   if (norm === 'claude-code' || norm === 'claude code') return 'claude-code';
-  if (norm === 'devin') return 'devin';
-  if (norm === 'antigravity') return 'antigravity';
   if (norm === 'gemini') return 'gemini';
-  if (norm === 'codex') return 'codex';
-  if (norm === 'pi' || norm === 'cairn') return 'pi';
-  if (isHarnessRuntime(norm)) return norm;
-  return null;
+  return toHarnessRuntime(norm);
 }
 
 export function engineMarkFor(engineOrRuntime: string | null | undefined): MarkComponent {
@@ -75,6 +70,11 @@ function markFromProviderId(provider: string): MarkComponent | null {
   if (lower.includes('xai') || lower.includes('grok')) return GrokMark;
   if (lower.includes('devin')) return DevinMark;
   if (lower.includes('antigravity')) return AntigravityMark;
+  const harness = toHarnessRuntime(lower);
+  if (harness !== null) {
+    const oarMark = runtimeBrandMarkFor(harness);
+    if (oarMark !== null) return oarMark;
+  }
   return null;
 }
 

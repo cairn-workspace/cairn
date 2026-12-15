@@ -76,26 +76,20 @@ function reportedForRuntime(
       ...(entry.binSha256 !== undefined ? { checksum: entry.binSha256 } : {}),
     };
   }
-  if (runtime === 'antigravity' && facts.capabilities?.antigravity !== undefined) {
+  const legacyByRuntime: Partial<
+    Record<HarnessRuntime, { installed: boolean; version?: string | null | undefined }>
+  > = {
+    ...(facts.capabilities?.antigravity !== undefined
+      ? { antigravity: facts.capabilities.antigravity }
+      : {}),
+    ...(facts.capabilities?.devin !== undefined ? { devin: facts.capabilities.devin } : {}),
+    ...(facts.claudeCodeReport != null ? { claude: facts.claudeCodeReport } : {}),
+  };
+  const legacy = legacyByRuntime[runtime];
+  if (legacy !== undefined) {
     return {
-      installed: facts.capabilities.antigravity.installed,
-      ...(facts.capabilities.antigravity.version !== undefined
-        ? { version: facts.capabilities.antigravity.version }
-        : {}),
-    };
-  }
-  if (runtime === 'devin' && facts.capabilities?.devin !== undefined) {
-    return {
-      installed: facts.capabilities.devin.installed,
-      ...(facts.capabilities.devin.version !== undefined
-        ? { version: facts.capabilities.devin.version }
-        : {}),
-    };
-  }
-  if (runtime === 'claude' && facts.claudeCodeReport != null) {
-    return {
-      installed: facts.claudeCodeReport.installed,
-      ...(facts.claudeCodeReport.version ? { version: facts.claudeCodeReport.version } : {}),
+      installed: legacy.installed,
+      ...(legacy.version != null && legacy.version !== '' ? { version: legacy.version } : {}),
     };
   }
   return { installed: false };

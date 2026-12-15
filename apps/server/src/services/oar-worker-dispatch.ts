@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import {
+  ACCOUNT_VENDOR_NAMES,
   type AccountVendor,
+  accountVendorOfHarnessRuntime,
   accountVendorScope,
   assertNoServerFilesystemPathInRemoteDispatch,
   capabilityMissingLabels,
@@ -456,31 +458,8 @@ export interface WorkerRunnerSelectionOptions {
 
 type FullMachineRow = typeof machine.$inferSelect;
 
-const VENDOR_DISPLAY_NAMES: Record<AccountVendor, string> = {
-  claude: 'Claude',
-  codex: 'Codex',
-  devin: 'Devin',
-  opencode: 'OpenCode',
-  antigravity: 'Antigravity',
-  xai: 'xAI',
-  copilot: 'Copilot',
-};
-
 function vendorDisplayName(vendor: AccountVendor): string {
-  return VENDOR_DISPLAY_NAMES[vendor];
-}
-
-function accountVendorForRuntime(runtime: HarnessRuntime): AccountVendor | null {
-  if (
-    runtime === 'claude' ||
-    runtime === 'codex' ||
-    runtime === 'devin' ||
-    runtime === 'opencode' ||
-    runtime === 'antigravity'
-  ) {
-    return runtime;
-  }
-  return null;
+  return ACCOUNT_VENDOR_NAMES[vendor];
 }
 
 type RunnerAccountEligibility =
@@ -499,7 +478,7 @@ function runnerAccountEligibility(
   explicitAccountId?: string,
 ): RunnerAccountEligibility {
   if (runtime === undefined) return { kind: 'eligible' };
-  const vendor = accountVendorForRuntime(runtime);
+  const vendor = accountVendorOfHarnessRuntime(runtime);
   if (vendor === null) return { kind: 'eligible' };
   const accountsMap = runner.capabilities?.accounts;
   // Runners that have not reported an `accounts` map (legacy fixtures) fall back to install checks.
@@ -563,6 +542,15 @@ function runtimeUnsupportedReason(runner: FullMachineRow, runtime: HarnessRuntim
       return `Runner "${runner.name}" does not support runtime ${runtime}.`;
     }
   }
+  const invEntry = runner.capabilities?.runtimes?.find((entry) => entry.runtime === runtime);
+  if (
+    invEntry !== undefined &&
+    (invEntry.installState === 'not_found' ||
+      invEntry.installState === 'unsupported' ||
+      invEntry.installState === 'failed')
+  ) {
+    return `Runner "${runner.name}" does not have ${runtime} installed.`;
+  }
   if (runtime === 'claude' && runner.claudeCodeReport?.installed === false) {
     return `Runner "${runner.name}" does not have claude installed.`;
   }
@@ -571,10 +559,6 @@ function runtimeUnsupportedReason(runner: FullMachineRow, runtime: HarnessRuntim
   }
   if (runtime === 'antigravity' && runner.capabilities?.antigravity?.installed === false) {
     return `Runner "${runner.name}" does not have antigravity installed.`;
-  }
-  const invEntry = runner.capabilities?.runtimes?.find((entry) => entry.runtime === runtime);
-  if (invEntry !== undefined && invEntry.installState !== 'available') {
-    return `Runner "${runner.name}" does not have ${runtime} installed.`;
   }
   if (
     runtime === 'acp' &&
@@ -597,23 +581,23 @@ function runnerReportsRuntime(runner: FullMachineRow, runtime: HarnessRuntime): 
       matrix.operations.abort !== 'unsupported'
     );
   }
+  const invEntry = runner.capabilities?.runtimes?.find((entry) => entry.runtime === runtime);
+  if (invEntry !== undefined) {
+    return invEntry.installState === 'available';
+  }
   if (runtime === 'pi') return true;
   if (runtime === 'claude') return runner.claudeCodeReport?.installed === true;
   if (runtime === 'devin') return runner.capabilities?.devin?.installed === true;
   if (runtime === 'antigravity') return runner.capabilities?.antigravity?.installed === true;
-  if (runtime === 'codex') {
-    return (
-      runner.capabilities?.codexLogin?.state === 'ok' ||
-      runner.capabilities?.accounts?.codex !== undefined
-    );
+  const vendor = accountVendorOfHarnessRuntime(runtime);
+  if (vendor !== null && runner.capabilities?.accounts?.[vendor] !== undefined) {
+    return true;
   }
-  if (runtime === 'opencode') return runner.capabilities?.accounts?.opencode !== undefined;
+  if (runtime === 'codex') {
+    return runner.capabilities?.codexLogin?.state === 'ok';
+  }
   if (runtime === 'acp') {
     return runner.capabilities?.acp?.agents.some((a) => a.status === 'available') === true;
-  }
-  const invEntry = runner.capabilities?.runtimes?.find((entry) => entry.runtime === runtime);
-  if (invEntry !== undefined) {
-    return invEntry.installState === 'available';
   }
   return false;
 }
@@ -1421,7 +1405,7 @@ async function selectWorkerDispatchRoute(
         return {
           runner: null,
           rateLimited: {
-            vendor: accountVendorForRuntime(route.runtime),
+            vendor: accountVendorOfHarnessRuntime(route.runtime),
             limitedUntil: cooldownUntil,
           },
         };
@@ -1621,7 +1605,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
       if (
         requestedAccountId !== undefined &&
         pinned !== undefined &&
-        accountVendorForRuntime(pinned.runtime) === null
+        accountVendorOfHarnessRuntime(pinned.runtime) === null
       ) {
         throw new HttpError(
           400,
@@ -1703,7 +1687,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
       } catch {
         // Attachment grants are best-effort; dispatch must not fail on grant scan.
       }
-      const runtimeVendor = accountVendorForRuntime(row.runtime);
+      const runtimeVendor = accountVendorOfHarnessRuntime(row.runtime);
       const runnerActiveAccountId =
         runtimeVendor !== null
           ? (runner?.capabilities?.accounts?.[runtimeVendor]?.activeAccountId ?? undefined)
@@ -1781,7 +1765,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
   if (row.machineId === null && row.status !== 'parked_offline' && row.status !== 'rate_limited') {
     throw new Error(`OAR worker session ${row.id} has no runner`);
   }
-  const dispatchedVendor = accountVendorForRuntime(row.runtime);
+  const dispatchedVendor = accountVendorOfHarnessRuntime(row.runtime);
   const dispatchedAccountId =
     dispatchedVendor !== null
       ? deps.store.readSessionMetadata(row.id)?.accountId?.trim()

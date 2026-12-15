@@ -5,6 +5,8 @@ import {
   type MachineAccountEntry,
   type MachineAccountUsageWindow,
   type MachineVendorAccounts,
+  OAR_RUNNER_ACCOUNT_VENDORS,
+  OAR_SERVER_ONLY_ACCOUNT_VENDORS,
 } from '@cairn/shared';
 import type { AccountHost } from '../../api/runner-accounts.js';
 import type { TFunc } from '../../i18n/translate.js';
@@ -12,15 +14,8 @@ import { createColoredLobeMark } from '../../icons/lobehub-brand-colors.js';
 import { AntigravityMark, ClaudeMark, DevinMark, OpenAIMark } from '../brand-marks.js';
 import type { ProviderMark } from '../providers/provider-panel.js';
 
-/** The subscription vendors every page lists, in this order; `xai` and `copilot` follow only where the server has them. */
-export const SUBSCRIPTION_VENDORS: readonly AccountVendor[] = [
-  'claude',
-  'codex',
-  'devin',
-  'opencode',
-  'antigravity',
-];
-const SERVER_ONLY_VENDORS: readonly AccountVendor[] = ['xai', 'copilot'];
+export const SUBSCRIPTION_VENDORS: readonly AccountVendor[] = OAR_RUNNER_ACCOUNT_VENDORS;
+const SERVER_ONLY_VENDORS: readonly AccountVendor[] = OAR_SERVER_ONLY_ACCOUNT_VENDORS;
 
 const MARKS: Record<AccountVendor, ProviderMark> = {
   claude: ClaudeMark,

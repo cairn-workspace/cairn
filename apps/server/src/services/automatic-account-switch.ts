@@ -7,6 +7,7 @@ import {
   type AccountVendor,
   accountSwitchedContentSchema,
   accountSwitchRecordSchema,
+  accountVendorOfHarnessRuntime,
   DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS,
   type HarnessRuntime,
   type MachineAccountEntry,
@@ -139,18 +140,7 @@ export function noteAutomaticAccountSwitchingChanged(teamId: string, enabled: bo
   }
 }
 
-export function accountVendorOfHarnessRuntime(runtime: HarnessRuntime): AccountVendor | null {
-  if (
-    runtime === 'claude' ||
-    runtime === 'codex' ||
-    runtime === 'devin' ||
-    runtime === 'opencode' ||
-    runtime === 'antigravity'
-  ) {
-    return runtime;
-  }
-  return null;
-}
+export { accountVendorOfHarnessRuntime };
 
 export function withOarSessionAccount<T extends { id: string; runtime: HarnessRuntime }>(
   store: Pick<OarStreamStore, 'readSessionMetadata'>,
