@@ -1,8 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   askUserQuestionSchema,
+  type MachineOarWorkerControlAction,
+  type MachineOarWorkerControlResultBody,
   machineOarSessionStatusBodySchema,
+  machineOarWorkerControlEventSchema,
+  machineOarWorkerControlResultBodySchema,
   machineOarWorkerCredentialRequestSchema,
   machineOarWorkerCredentialResponseSchema,
   oarSessionAccountSwitchRequestSchema,
@@ -194,6 +199,49 @@ const oarHostToolConnectorCallBodySchema = z.object({
   toolName: z.string().min(1).max(256),
   arguments: z.record(z.string(), z.unknown()).default({}),
 });
+
+interface PendingWorkerControl {
+  resolve: (body: MachineOarWorkerControlResultBody) => void;
+  reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+const pendingWorkerControls = new Map<string, PendingWorkerControl>();
+
+async function dispatchOarWorkerControlWithResult(
+  ctx: AppContext,
+  sessionId: string,
+  payload: MachineOarWorkerControlAction,
+  timeoutMs = 20_000,
+): Promise<MachineOarWorkerControlResultBody> {
+  const row = sessionRow(ctx, sessionId);
+  if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
+  if (!row.machineId || !ctx.machineHub.isConnected(row.machineId)) {
+    throw new HttpError(409, 'OAR runner is offline');
+  }
+  const requestId = `ctrl-${randomUUID()}`;
+  const event = machineOarWorkerControlEventSchema.parse({
+    type: 'oar.worker.control',
+    requestId,
+    sessionId,
+    runEpoch: row.runEpoch,
+    ...(row.runtime ? { runtime: row.runtime } : {}),
+    ...(row.runtimeSessionId ? { runtimeSessionId: row.runtimeSessionId } : {}),
+    payload,
+  });
+  return new Promise<MachineOarWorkerControlResultBody>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pendingWorkerControls.delete(requestId);
+      reject(new HttpError(504, `OAR worker control ${payload.action} timed out`));
+    }, timeoutMs);
+    pendingWorkerControls.set(requestId, { resolve, reject, timer });
+    if (!ctx.machineHub.sendToMachine(row.machineId as string, event)) {
+      clearTimeout(timer);
+      pendingWorkerControls.delete(requestId);
+      reject(new HttpError(409, 'OAR runner is offline'));
+    }
+  });
+}
 
 function oarControlPlaneDepsOf(ctx: AppContext) {
   return {
@@ -1149,6 +1197,19 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     return c.json(attached);
   });
 
+  app.post('/api/machine/oar/sessions/:id/control-result', async (c) => {
+    const sessionId = c.req.param('id');
+    const body = parseWith(machineOarWorkerControlResultBodySchema, await jsonBody(c), 'body');
+    machineSession(ctx, c, sessionId);
+    const pending = pendingWorkerControls.get(body.requestId);
+    if (pending) {
+      clearTimeout(pending.timer);
+      pendingWorkerControls.delete(body.requestId);
+      pending.resolve(body);
+    }
+    return c.json({ ok: true });
+  });
+
   app.post('/api/machine/oar/sessions/:id/checkpoint', async (c) => {
     const sessionId = c.req.param('id');
     const body = parseWith(streamWriteCheckpointRequestSchema, await jsonBody(c), 'body');
@@ -1673,6 +1734,72 @@ export function createOarStreamRoutes(ctx: AppContext) {
         'body',
       );
       return c.json(await handoffOarSession(oarHandoffDepsOf(ctx), { sessionId, ...body }));
+    })
+
+    .post('/api/oar/sessions/:id/compact', async (c) => {
+      const sessionId = c.req.param('id');
+      const res = await dispatchOarWorkerControlWithResult(ctx, sessionId, { action: 'compact' });
+      return c.json(res);
+    })
+
+    .get('/api/oar/sessions/:id/context-breakdown', async (c) => {
+      const sessionId = c.req.param('id');
+      const res = await dispatchOarWorkerControlWithResult(ctx, sessionId, {
+        action: 'contextBreakdown',
+      });
+      return c.json({ breakdown: res.ok ? (res.result ?? null) : null, error: res.error });
+    })
+
+    .post('/api/oar/sessions/:id/model', async (c) => {
+      const sessionId = c.req.param('id');
+      const body = parseWith(
+        z.object({
+          model: z.string().min(1).optional(),
+          effort: z.string().min(1).optional(),
+        }),
+        await jsonBody(c),
+        'body',
+      );
+      if (body.model === undefined && body.effort === undefined) {
+        throw new HttpError(400, 'model or effort is required');
+      }
+      const results: Record<string, unknown> = {};
+      if (body.model !== undefined) {
+        results.model = await dispatchOarWorkerControlWithResult(ctx, sessionId, {
+          action: 'setModel',
+          model: body.model,
+        });
+      }
+      if (body.effort !== undefined) {
+        results.effort = await dispatchOarWorkerControlWithResult(ctx, sessionId, {
+          action: 'setEffort',
+          effort: body.effort,
+        });
+      }
+      return c.json({ ok: true, results });
+    })
+
+    .post('/api/oar/sessions/:id/side-question', async (c) => {
+      const sessionId = c.req.param('id');
+      const body = parseWith(
+        z.object({
+          question: z.string().min(1),
+          model: z.string().min(1).optional(),
+        }),
+        await jsonBody(c),
+        'body',
+      );
+      const res = await dispatchOarWorkerControlWithResult(
+        ctx,
+        sessionId,
+        {
+          action: 'sideQuestion',
+          question: body.question,
+          ...(body.model !== undefined ? { model: body.model } : {}),
+        },
+        45_000,
+      );
+      return c.json(res);
     })
 
     .get('/api/oar/sessions/:id', async (c) => {

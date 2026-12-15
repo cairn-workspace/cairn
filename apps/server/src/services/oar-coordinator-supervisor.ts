@@ -1,11 +1,14 @@
 import { join } from 'node:path';
 import {
+  askSideQuestion,
+  type ContextBreakdown,
   type HarnessDegradation,
   isContextOverflowError,
   type McpServer,
   type RawEvent,
   type Runtime,
   runtimeInputIdForClientMessage,
+  type SideQuestionResult,
 } from '@cairn/oar-runtime';
 import { redactSecrets, type SecretBox, type UserRecord } from '@cairn/shared';
 import { otlpTraceIdOfStep } from '@cairn/shared/otel';
@@ -27,7 +30,8 @@ import {
 import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { emitLangfuseScore } from '../runtime-otel.js';
-import { compactionStateBlock } from './compaction-state.js';
+import { compactionStateBlock, recordCompactionMarker } from './compaction-state.js';
+import { compactionWindow } from './compaction-window.js';
 import { connectorToolDefsForTeam } from './connector-broker.js';
 import { consumeCoordinatorInput, inputRequestId } from './coordinator-inputs.js';
 import { ensureCoordinatorWorkspace } from './coordinator-workspace.js';
@@ -179,7 +183,7 @@ interface ManagedThreadSession {
   readonly teamId: string;
   readonly threadId: string;
   readonly projectId: string | null;
-  readonly model: string | undefined;
+  model: string | undefined;
   readonly cwd: string;
   readonly sessionId: string;
   readonly runtime: CoordinatorHarnessRuntime;
@@ -1112,6 +1116,16 @@ export class OarCoordinatorSupervisor {
       }
     }
     await this.reopenFreshSession(managed);
+    recordCompactionMarker(
+      { db: this.deps.db, hub: this.deps.hub },
+      {
+        threadId: managed.threadId,
+        firstKept: `${managed.sessionId}:epoch-${managed.live.runEpoch}`,
+        entries: 1,
+        reason: 'context_overflow',
+        summaryChars: 0,
+      },
+    );
     this.noteCompaction(managed, {
       route: 'handoff',
       trigger: 'context_overflow',
@@ -1154,16 +1168,9 @@ export class OarCoordinatorSupervisor {
     }
   }
 
-  private async compactIdleThread(
+  private async runPreCompactionMemoryFlush(
     managed: ManagedThreadSession,
-    trigger: 'requested' | 'context_threshold',
-  ): Promise<CoordinatorCompactionRecord> {
-    if (managed.live.harness.compaction.route === 'native' && managed.live.compact) {
-      const outcome = await managed.live.compact();
-      if (outcome.kind === 'completed') {
-        return { route: 'native', trigger, flush: 'not_needed' };
-      }
-    }
+  ): Promise<'done' | 'failed'> {
     const flushed = await this.executeTurn(managed, {
       teamId: managed.teamId,
       threadId: managed.threadId,
@@ -1177,13 +1184,127 @@ export class OarCoordinatorSupervisor {
       );
       return null;
     });
+    if (flushed?.status === 'completed') {
+      const ts = nowMs();
+      this.deps.db
+        .update(chiefThread)
+        .set({ memoryFlushedAt: ts, updatedAt: ts })
+        .where(eq(chiefThread.id, managed.threadId))
+        .run();
+      return 'done';
+    }
+    return 'failed';
+  }
+
+  private async compactIdleThread(
+    managed: ManagedThreadSession,
+    trigger: 'requested' | 'context_threshold',
+  ): Promise<CoordinatorCompactionRecord> {
+    const flush = await this.runPreCompactionMemoryFlush(managed);
+    if (managed.live.harness.compaction.route === 'native' && managed.live.compact) {
+      const outcome = await managed.live.compact();
+      if (outcome.kind === 'completed') {
+        recordCompactionMarker(
+          { db: this.deps.db, hub: this.deps.hub },
+          {
+            threadId: managed.threadId,
+            firstKept: `${managed.sessionId}:epoch-${managed.live.runEpoch}`,
+            entries: 1,
+            reason: trigger,
+            summaryChars: 0,
+          },
+        );
+        return { route: 'native', trigger, flush };
+      }
+    }
     await this.reopenFreshSession(managed);
     managed.pendingHandoff = true;
+    recordCompactionMarker(
+      { db: this.deps.db, hub: this.deps.hub },
+      {
+        threadId: managed.threadId,
+        firstKept: `${managed.sessionId}:epoch-${managed.live.runEpoch}`,
+        entries: 1,
+        reason: trigger,
+        summaryChars: 0,
+      },
+    );
     return {
       route: 'handoff',
       trigger,
-      flush: flushed?.status === 'completed' ? 'done' : 'failed',
+      flush,
     };
+  }
+
+  async contextBreakdown(threadId: string): Promise<ContextBreakdown | null> {
+    const managed = this.threads.get(threadId);
+    if (!managed?.live.contextBreakdown) return null;
+    return managed.live.contextBreakdown();
+  }
+
+  async switchModelOrEffort(
+    threadId: string,
+    opts: { readonly model?: string; readonly effort?: string },
+  ): Promise<{
+    readonly ok: boolean;
+    readonly mode: 'hot_switch' | 'cold_reopen' | 'unchanged';
+    readonly reason?: string;
+  }> {
+    const managed = this.threads.get(threadId);
+    if (!managed) return { ok: true, mode: 'unchanged' };
+    if (managed.inFlight !== null || managed.processingQueue) {
+      throw new HttpError(409, 'chief thread turn in flight');
+    }
+    let hotSwitched = false;
+    let needsColdReopen = false;
+    if (opts.model !== undefined) {
+      if (managed.live.setModel) {
+        const outcome = await managed.live.setModel(opts.model);
+        if (outcome.kind === 'accepted') {
+          managed.model = opts.model;
+          hotSwitched = true;
+        } else {
+          needsColdReopen = true;
+        }
+      } else {
+        needsColdReopen = true;
+      }
+    }
+    if (opts.effort !== undefined && !needsColdReopen) {
+      if (managed.live.setEffort) {
+        const outcome = await managed.live.setEffort(opts.effort);
+        if (outcome.kind === 'accepted') {
+          hotSwitched = true;
+        } else {
+          needsColdReopen = true;
+        }
+      } else {
+        needsColdReopen = true;
+      }
+    }
+    if (needsColdReopen) {
+      if (opts.model !== undefined) managed.model = opts.model;
+      await this.reopenFreshSession(managed);
+      managed.pendingHandoff = true;
+      return { ok: true, mode: 'cold_reopen' };
+    }
+    return { ok: true, mode: hotSwitched ? 'hot_switch' : 'unchanged' };
+  }
+
+  async askSideQuestion(
+    threadId: string,
+    question: string,
+    model?: string,
+  ): Promise<SideQuestionResult> {
+    const managed = this.threads.get(threadId);
+    if (!managed?.live.runtimeImpl || !managed.live.installation) {
+      return { kind: 'failed', reason: 'no_live_coordinator_session' };
+    }
+    return askSideQuestion(managed.live.runtimeImpl, managed.live.installation, {
+      sessionId: managed.live.runtimeSessionId,
+      question,
+      ...(model !== undefined ? { model } : {}),
+    });
   }
 
   harnessReport(threadId: string): CoordinatorHarnessReport | null {
@@ -1397,11 +1518,15 @@ export class OarCoordinatorSupervisor {
       typeof payload.context?.tokens === 'number' ? payload.context.tokens : undefined;
     const ctxWindow =
       typeof payload.context?.contextWindow === 'number' ? payload.context.contextWindow : null;
+    const compactAt =
+      ctxWindow !== null && ctxWindow > 0 ? compactionWindow(ctxWindow, model).backgroundAt : null;
     if (
       ctxTokens !== undefined &&
       ctxWindow !== null &&
       ctxWindow > 0 &&
-      ctxTokens / ctxWindow >= COORDINATOR_COMPACT_AT_CONTEXT_RATIO
+      (compactAt !== null
+        ? ctxTokens >= compactAt
+        : ctxTokens / ctxWindow >= COORDINATOR_COMPACT_AT_CONTEXT_RATIO)
     ) {
       managed.compactDue = true;
     }
@@ -1447,7 +1572,7 @@ export class OarCoordinatorSupervisor {
             ttftMs: null,
             contextTokens: ctxTokens ?? null,
             contextWindow: ctxWindow,
-            compactAt: null,
+            compactAt,
             createdAt: now,
             firstReportAt: now,
           })
@@ -1460,7 +1585,7 @@ export class OarCoordinatorSupervisor {
               cacheWrite: sql`${chiefTurnUsage.cacheWrite} + ${deltaCw}`,
               createdAt: now,
               ...(ctxTokens !== undefined
-                ? { contextTokens: ctxTokens, contextWindow: ctxWindow }
+                ? { contextTokens: ctxTokens, contextWindow: ctxWindow, compactAt }
                 : {}),
             },
           })

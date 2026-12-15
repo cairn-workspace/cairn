@@ -183,11 +183,66 @@ export function createChiefRoutes(ctx: AppContext) {
       const body = c.req.valid('json');
       return c.json(pickChiefTurnModel(svc, teamId, c.req.param('tid'), body), 202);
     })
-    .put('/api/teams/:id/chief/threads/:tid/model', zodJson(conversationModelBodySchema), (c) => {
+    .put(
+      '/api/teams/:id/chief/threads/:tid/model',
+      zodJson(conversationModelBodySchema),
+      async (c) => {
+        const teamId = requireTeam(ctx, c.req.param('id'));
+        const tid = c.req.param('tid');
+        const body = c.req.valid('json');
+        const saved = setThreadModel(svc, teamId, tid, body.model);
+        if (body.model !== null && ctx.oarCoordinatorSupervisor?.hasSession(tid)) {
+          const modelStr = `${body.model.provider}/${body.model.modelId}`;
+          const switchResult = await ctx.oarCoordinatorSupervisor.switchModelOrEffort(tid, {
+            model: modelStr,
+            ...(body.model.thinkingLevel ? { effort: body.model.thinkingLevel } : {}),
+          });
+          return c.json({ ...saved, switchMode: switchResult.mode });
+        }
+        return c.json(saved);
+      },
+    )
+    .post('/api/teams/:id/chief/threads/:tid/compact', async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
-      const body = c.req.valid('json');
-      return c.json(setThreadModel(svc, teamId, c.req.param('tid'), body.model));
+      const tid = c.req.param('tid');
+      const row = getChiefThread(svc, tid);
+      if (row === undefined || row.teamId !== teamId) throw notFound(`chief thread ${tid}`);
+      if (!ctx.oarCoordinatorSupervisor?.hasSession(tid)) {
+        return c.json({ ok: false as const, reason: 'no_live_session' }, 409);
+      }
+      const record = await ctx.oarCoordinatorSupervisor.compactThread(tid, 'requested');
+      return c.json({ ok: true as const, ...record });
     })
+    .get('/api/teams/:id/chief/threads/:tid/context-breakdown', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const tid = c.req.param('tid');
+      const row = getChiefThread(svc, tid);
+      if (row === undefined || row.teamId !== teamId) throw notFound(`chief thread ${tid}`);
+      const breakdown = ctx.oarCoordinatorSupervisor
+        ? await ctx.oarCoordinatorSupervisor.contextBreakdown(tid)
+        : null;
+      return c.json({ breakdown });
+    })
+    .post(
+      '/api/teams/:id/chief/threads/:tid/side-question',
+      zodJson(z.object({ question: z.string().min(1), model: z.string().min(1).optional() })),
+      async (c) => {
+        const teamId = requireTeam(ctx, c.req.param('id'));
+        const tid = c.req.param('tid');
+        const row = getChiefThread(svc, tid);
+        if (row === undefined || row.teamId !== teamId) throw notFound(`chief thread ${tid}`);
+        const body = c.req.valid('json');
+        if (!ctx.oarCoordinatorSupervisor) {
+          return c.json({ kind: 'failed' as const, reason: 'coordinator_unavailable' }, 503);
+        }
+        const result = await ctx.oarCoordinatorSupervisor.askSideQuestion(
+          tid,
+          body.question,
+          body.model,
+        );
+        return c.json(result);
+      },
+    )
     .get('/api/teams/:id/chief/memory-usage', (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body: ChiefMemoryUsageResponse = {

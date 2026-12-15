@@ -38,6 +38,8 @@ import {
 import {
   type AvailableInstallation,
   antigravityRuntime,
+  type CompactionOptions,
+  type ContextBreakdown,
   type DeliverOptions,
   type InputImage,
   type InstallationSnapshot,
@@ -55,6 +57,8 @@ import {
   SessionNotFoundError,
   type SessionOptions,
   SessionUnavailableError,
+  type SideQuestionOptions,
+  type SideQuestionResult,
   type StallInfo,
   UnsupportedOptionError,
 } from './runtimes.js';
@@ -181,7 +185,12 @@ export interface OarRuntimeSession {
   deliver(input: string, options?: DeliverOptions): Promise<OarDeliverResult>;
   /** Withdraw a runtime-queued input before it is sent (OAR S3). Present only where OAR holds the queue. */
   withdraw?(inputId: string): Promise<OarControlOutcome>;
-  compact?(): Promise<{ readonly kind: string; readonly reason?: string }>;
+  compact?(
+    options?: CompactionOptions,
+  ): Promise<{ readonly kind: string; readonly reason?: string }>;
+  contextBreakdown?(): Promise<ContextBreakdown | null>;
+  setModel?(model: string): Promise<OarControlOutcome>;
+  setEffort?(effort: string): Promise<OarControlOutcome>;
   steer?(input: string): Promise<OarControlOutcome>;
   stopTask?(taskId: string): Promise<OarControlOutcome>;
   abort(): Promise<OarControlOutcome>;
@@ -308,6 +317,49 @@ export class OarWorkerControl {
       ? clientMessageIdOrInputId
       : runtimeInputIdForClientMessage(clientMessageIdOrInputId);
     return session.withdraw(inputId);
+  }
+
+  async compact(
+    options?: CompactionOptions,
+  ): Promise<{ readonly kind: string; readonly reason?: string }> {
+    const session = this.session;
+    if (session?.compact === undefined) {
+      return {
+        kind: 'failed',
+        reason: 'the live worker session does not support manual compaction',
+      };
+    }
+    return session.compact(options);
+  }
+
+  async contextBreakdown(): Promise<ContextBreakdown | null> {
+    const session = this.session;
+    if (session?.contextBreakdown === undefined) return null;
+    return session.contextBreakdown();
+  }
+
+  async setModel(model: string): Promise<OarControlOutcome> {
+    const session = this.session;
+    if (session?.setModel === undefined) {
+      return {
+        kind: 'rejected',
+        code: 'unsupported',
+        reason: 'the live worker session does not support hot model switching; reopen required',
+      };
+    }
+    return session.setModel(model);
+  }
+
+  async setEffort(effort: string): Promise<OarControlOutcome> {
+    const session = this.session;
+    if (session?.setEffort === undefined) {
+      return {
+        kind: 'rejected',
+        code: 'unsupported',
+        reason: 'the live worker session does not support hot effort switching; reopen required',
+      };
+    }
+    return session.setEffort(effort);
   }
 
   private settleTerminal(): void {
@@ -1778,3 +1830,17 @@ export {
   createOarWorkerLifecycle as createOarSessionLifecycle,
   runOarWorkerSession as runOarSession,
 };
+
+export async function askSideQuestion(
+  runtime: Pick<Runtime, 'id' | 'sideQuestion'>,
+  installation: AvailableInstallation,
+  options: SideQuestionOptions,
+): Promise<SideQuestionResult> {
+  if (runtime.sideQuestion === undefined) {
+    return {
+      kind: 'failed',
+      reason: `runtime ${runtime.id} does not support native sideQuestion`,
+    };
+  }
+  return runtime.sideQuestion(installation, options);
+}

@@ -58,9 +58,15 @@ export function resolveDefaultCybionRuntime(env: NodeJS.ProcessEnv = process.env
 export const cybionRuntime: Runtime = resolveDefaultCybionRuntime();
 
 export {
+  type AskSideQuestion,
   type AvailableInstallation,
   antigravityRuntime,
   bottegaRuntime,
+  type CompactionOptions,
+  type CompactionOutcome,
+  type ContextBreakdown,
+  type ContextCategory,
+  type ContextItem,
   type ControlOutcome,
   claudeRuntime,
   codebuddyRuntime,
@@ -86,6 +92,7 @@ export {
   qoderRuntime,
   qwenRuntime,
   type RawEvent,
+  type RefusedSessionOptions,
   ResumeCwdError,
   type ResumeCwdReason,
   type Runtime,
@@ -93,10 +100,13 @@ export {
   RuntimeFailureError,
   type Session,
   type SessionCapabilities,
+  type SessionCapabilityDeclaration,
   SessionNotFoundError,
   type SessionOptions,
   SessionUnavailableError,
   type SessionUnavailableReason,
+  type SideQuestionOptions,
+  type SideQuestionResult,
   UnsupportedOptionError,
 } from '@botiverse/oar';
 export {

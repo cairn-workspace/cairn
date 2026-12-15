@@ -29,7 +29,7 @@ import { toast, toastError } from '../components/ui/toaster.js';
 import type { ChiefStreamItem } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { randomId } from '../lib/random-id.js';
-import { stopOarWorker } from './api.js';
+import { askOarSideQuestion, compactOarSession, stopOarWorker } from './api.js';
 import { extractNativeSubagents } from './helper-sessions.js';
 import { type OarWorkerControlCapabilities, terminalStatusOfRecords } from './stream-controller.js';
 import {
@@ -319,6 +319,48 @@ export function WorkerConversationView({
   const unsupported = unsupportedOperationsOf(state.capabilities);
   const steerUnsupported = unsupported.includes('steer');
   const resumeUnsupported = unsupported.includes('resume');
+  const [sideOpen, setSideOpen] = useState(false);
+  const [sideInput, setSideInput] = useState('');
+  const [sideAnswer, setSideAnswer] = useState<string | null>(null);
+  const [sideBusy, setSideBusy] = useState(false);
+  const [compacting, setCompacting] = useState(false);
+
+  const handleSideAsk = () => {
+    const q = sideInput.trim();
+    if (!q || sideBusy) return;
+    setSideBusy(true);
+    setSideAnswer(null);
+    askOarSideQuestion(sessionId, { question: q }).then(
+      (res) => {
+        setSideBusy(false);
+        if (res.kind === 'ok') {
+          setSideAnswer(res.answer);
+          setSideInput('');
+        } else {
+          toast(res.reason || t('旁路提问暂不支持'));
+        }
+      },
+      (error: unknown) => {
+        setSideBusy(false);
+        toastError(t('旁路提问失败，请重试。'), error);
+      },
+    );
+  };
+
+  const handleCompactWorker = () => {
+    if (compacting) return;
+    setCompacting(true);
+    compactOarSession(sessionId).then(
+      (res) => {
+        setCompacting(false);
+        toast(res.ok ? t('已压缩上下文') : (res.error ?? t('当前运行方式不支持手动压缩')));
+      },
+      (error: unknown) => {
+        setCompacting(false);
+        toastError(t('压缩失败，请重试。'), error);
+      },
+    );
+  };
   // The server stops any worker's turn; an answer that stopped nothing says what the turn is doing instead.
   const stop = () => {
     stopOarWorker(sessionId).then(
@@ -472,7 +514,7 @@ export function WorkerConversationView({
         placeholder={placeholder}
         steeringPlaceholder={placeholder}
         notice={
-          notices.length > 0 || changes != null || hasHelpersBar ? (
+          notices.length > 0 || changes != null || hasHelpersBar || badge === 'running' ? (
             <div data-testid="oar-worker-notices" className={COMPOSER_NOTICE_WRAP_CLS}>
               {hasHelpersBar && (
                 <WorkerHelpersBar
@@ -481,6 +523,74 @@ export function WorkerConversationView({
                   onOpenHelper={onOpenHelper}
                   onStopHelper={handleStopHelper}
                 />
+              )}
+              {badge === 'running' && (
+                <div className="flex flex-col gap-1.5 rounded-(--radius-control) border border-(--hairline) bg-(--surface-2) px-2.5 py-1.5 text-caption">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-content-secondary">
+                      {t('运行中可旁路提问（不打断当前任务）')}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        data-testid="oar-worker-compact-btn"
+                        disabled={compacting}
+                        onClick={handleCompactWorker}
+                        className="h-6 cursor-pointer px-2 text-caption font-normal"
+                      >
+                        {compacting ? t('压缩中…') : t('压缩')}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        data-testid="oar-worker-side-question-toggle"
+                        onClick={() => setSideOpen((prev) => !prev)}
+                        className="h-6 cursor-pointer px-2 text-caption font-normal"
+                      >
+                        {sideOpen ? t('收起') : t('旁路提问')}
+                      </Button>
+                    </div>
+                  </div>
+                  {sideOpen && (
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={sideInput}
+                          onChange={(e) => setSideInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleSideAsk();
+                          }}
+                          placeholder={t('输入旁路问题（不进入主对话历史）…')}
+                          data-testid="oar-worker-side-question-input"
+                          className="h-7 min-w-0 flex-1 rounded-(--radius-control) border border-(--hairline) bg-background px-2 text-ui text-foreground outline-none"
+                        />
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled={sideBusy || sideInput.trim() === ''}
+                          onClick={handleSideAsk}
+                          data-testid="oar-worker-side-question-submit"
+                          className="h-7 cursor-pointer px-2.5 text-caption"
+                        >
+                          {sideBusy ? t('提问中…') : t('发送')}
+                        </Button>
+                      </div>
+                      {sideAnswer !== null && (
+                        <p
+                          data-testid="oar-worker-side-question-answer"
+                          className="m-0 rounded-(--radius-control) bg-background px-2 py-1.5 text-ui whitespace-pre-wrap text-foreground"
+                        >
+                          {sideAnswer}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
               {notices}
               {changes}

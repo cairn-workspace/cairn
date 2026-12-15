@@ -205,3 +205,69 @@ export async function shipOarSession(
   });
   return taskShipResponseSchema.parse(body);
 }
+
+export interface ContextBreakdownCategory {
+  readonly name: string;
+  readonly tokens: number;
+  readonly kind: 'used' | 'deferred' | 'reserved' | 'free' | 'unknown';
+}
+
+export interface OarContextBreakdown {
+  readonly tokens: number;
+  readonly contextWindow: number;
+  readonly categories: readonly ContextBreakdownCategory[];
+}
+
+export type SideQuestionResult =
+  | { readonly kind: 'ok'; readonly answer: string }
+  | { readonly kind: 'failed'; readonly reason: string };
+
+export async function compactOarSession(
+  sessionId: string,
+  fetcher: FetchWithSession = fetchWithSession,
+): Promise<{ ok: boolean; error?: string }> {
+  const path = `/api/oar/sessions/${encodeURIComponent(sessionId)}` + '/compact';
+  const body = (await responseJson(path, fetcher, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+  })) as { ok?: boolean; error?: string };
+  return { ok: body.ok === true, ...(body.error !== undefined ? { error: body.error } : {}) };
+}
+
+export async function fetchOarContextBreakdown(
+  sessionId: string,
+  fetcher: FetchWithSession = fetchWithSession,
+): Promise<OarContextBreakdown | null> {
+  const path = `/api/oar/sessions/${encodeURIComponent(sessionId)}` + '/context-breakdown';
+  const body = (await responseJson(path, fetcher)) as { breakdown?: OarContextBreakdown | null };
+  return body.breakdown ?? null;
+}
+
+export async function switchOarSessionModel(
+  sessionId: string,
+  input: { model?: string; effort?: string },
+  fetcher: FetchWithSession = fetchWithSession,
+): Promise<{ ok: boolean; results?: Record<string, unknown> }> {
+  const path = `/api/oar/sessions/${encodeURIComponent(sessionId)}/model`;
+  return (await responseJson(path, fetcher, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(input),
+  })) as { ok: boolean; results?: Record<string, unknown> };
+}
+
+export async function askOarSideQuestion(
+  sessionId: string,
+  input: { question: string; model?: string },
+  fetcher: FetchWithSession = fetchWithSession,
+): Promise<SideQuestionResult> {
+  const path = `/api/oar/sessions/${encodeURIComponent(sessionId)}/side-question`;
+  const body = (await responseJson(path, fetcher, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(input),
+  })) as { ok?: boolean; result?: SideQuestionResult; error?: string };
+  if (body.ok && body.result) return body.result;
+  return { kind: 'failed', reason: body.error ?? 'side_question_failed' };
+}

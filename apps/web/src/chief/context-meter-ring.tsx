@@ -5,6 +5,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/toolti
 import type { ChiefContextUsage } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
+import type { OarContextBreakdown } from '../oar/api.js';
 
 export const MOCK_CONTEXT_PERCENT = 5;
 
@@ -139,9 +140,15 @@ export function contextGlyphProps(context: ContextMeterReading | null, filled: n
 
 export function ContextMeterPanel({
   context,
+  breakdown = null,
+  onCompact,
+  compacting = false,
   className,
 }: {
   context: ContextMeterReading;
+  breakdown?: OarContextBreakdown | null;
+  onCompact?: (() => void) | undefined;
+  compacting?: boolean | undefined;
   className?: string;
 }) {
   const { t } = useI18n();
@@ -200,6 +207,36 @@ export function ContextMeterPanel({
           </div>
         </dl>
       )}
+      {breakdown !== null && breakdown.categories.length > 0 && (
+        <dl
+          data-testid="context-panel-breakdown"
+          className="mt-2.5 flex flex-col gap-1 border-t border-(--hairline) pt-2 text-caption"
+        >
+          {breakdown.categories.map((cat) => (
+            <div key={cat.name} className="flex items-baseline justify-between gap-3">
+              <dt className="truncate text-content-secondary">{cat.name}</dt>
+              <dd className="m-0 whitespace-nowrap text-foreground tabular-nums">
+                {formatContextTokens(cat.tokens)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {onCompact !== undefined && (
+        <div className="mt-2.5 flex justify-end border-t border-(--hairline) pt-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-testid="context-panel-compact-btn"
+            disabled={compacting}
+            onClick={onCompact}
+            className="h-6 cursor-pointer px-2 text-caption font-normal text-(--text-secondary) hover:bg-(--menu-hover) hover:text-foreground"
+          >
+            {compacting ? t('压缩中…') : t('压缩上下文')}
+          </Button>
+        </div>
+      )}
     </section>
   );
 }
@@ -208,9 +245,20 @@ export type ContextMeterRingProps = {
   context?: ContextMeterReading | null;
   running?: boolean;
   loading?: boolean;
+  breakdown?: OarContextBreakdown | null;
+  onLoadBreakdown?: (() => void) | undefined;
+  onCompact?: (() => void) | undefined;
+  compacting?: boolean | undefined;
 };
 
-export function ContextMeterRing({ context = null, loading = false }: ContextMeterRingProps) {
+export function ContextMeterRing({
+  context = null,
+  loading = false,
+  breakdown = null,
+  onLoadBreakdown,
+  onCompact,
+  compacting = false,
+}: ContextMeterRingProps) {
   const { t } = useI18n();
   const filled = contextPercentOf(context) ?? MOCK_CONTEXT_PERCENT;
   const lines = loading ? [t('正在加载用量…')] : contextMeterLines(t, context);
@@ -252,7 +300,11 @@ export function ContextMeterRing({ context = null, loading = false }: ContextMet
     );
   }
   return (
-    <Popover>
+    <Popover
+      onOpenChange={(open) => {
+        if (open) onLoadBreakdown?.();
+      }}
+    >
       <Tooltip>
         <TooltipTrigger render={<PopoverTrigger render={trigger} />}>{glyph}</TooltipTrigger>
         {tip}
@@ -265,7 +317,12 @@ export function ContextMeterRing({ context = null, loading = false }: ContextMet
         collisionPadding={16}
         className="w-65 p-3.5"
       >
-        <ContextMeterPanel context={context} />
+        <ContextMeterPanel
+          context={context}
+          breakdown={breakdown}
+          onCompact={onCompact}
+          compacting={compacting}
+        />
       </PopoverContent>
     </Popover>
   );

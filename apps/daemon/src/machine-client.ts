@@ -11,6 +11,7 @@ import {
   type MachineEnrollResponse,
   type MachineModelTurnBody,
   type MachineOarSessionStatusBody,
+  type MachineOarWorkerControlResultBody,
   type MachineOfflineBody,
   type MachineOfflineResponse,
   type MachinePresenceBody,
@@ -144,6 +145,11 @@ export interface MachineApi {
   machineToolResult(
     requestId: string,
     body: MachineToolResultBody,
+    signal?: AbortSignal,
+  ): Promise<unknown>;
+  reportOarWorkerControlResult(
+    sessionId: string,
+    body: MachineOarWorkerControlResultBody,
     signal?: AbortSignal,
   ): Promise<unknown>;
   stream(
@@ -516,6 +522,22 @@ export class MachineClient implements MachineApi {
         body,
         ...(signal ? { signal } : {}),
         parse: (raw) => streamAppendResponseSchema.parse(raw),
+      },
+    );
+  }
+
+  async reportOarWorkerControlResult(
+    sessionId: string,
+    body: MachineOarWorkerControlResultBody,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request(
+      'POST',
+      `/api/machine/oar/sessions/${encodeURIComponent(sessionId)}/control-result`,
+      {
+        body,
+        ...(signal ? { signal } : {}),
+        parse: (raw) => raw,
       },
     );
   }

@@ -38,6 +38,7 @@ async function rejectComputerCall(
   });
 }
 
+import { askSideQuestion, resolveOarHarnessRuntime } from '@cairn/oar-runtime';
 import {
   type OarWorkerAdapterOptions,
   OarWorkerControl,
@@ -59,6 +60,10 @@ export interface OarWorkerDispatcherOptions {
   readonly reportStatus: (input: MachineOarSessionStatusBody) => Promise<unknown>;
   readonly runSession?: OarWorkerSessionRunner;
   readonly adapter?: Omit<OarWorkerAdapterOptions, 'append' | 'reportStatus'>;
+  readonly reportControlResult?: (
+    sessionId: string,
+    body: MachineOarWorkerControlResultBody,
+  ) => Promise<unknown>;
   readonly onError?: (error: unknown, sessionId: string) => void;
 }
 
@@ -215,6 +220,105 @@ export class OarWorkerSessionDispatcher {
     }
     this.abortedEpochs.add(key);
     void control.abort().catch((error: unknown) => this.emitError(error, event.sessionId));
+  }
+
+  async control(event: MachineOarWorkerControlEvent): Promise<void> {
+    const sendResult = async (body: MachineOarWorkerControlResultBody) => {
+      await this.options.reportControlResult?.(event.sessionId, body).catch((error: unknown) => {
+        this.emitError(error, event.sessionId);
+      });
+    };
+    try {
+      const { payload } = event;
+      if (payload.action === 'sideQuestion') {
+        const runtime = resolveOarHarnessRuntime(event.runtime ?? 'claude');
+        const installation = runtime.installation ? await runtime.installation() : null;
+        if (installation === null || installation.kind !== 'available') {
+          await sendResult({
+            requestId: event.requestId,
+            runEpoch: event.runEpoch,
+            ok: false,
+            error: `runtime ${runtime.id} is not available for sideQuestion`,
+          });
+          return;
+        }
+        const res = await askSideQuestion(runtime, installation, {
+          sessionId: event.runtimeSessionId ?? event.sessionId,
+          cwd: event.cwd ?? process.cwd(),
+          question: payload.question,
+          ...(payload.model !== undefined ? { model: payload.model } : {}),
+        });
+        await sendResult({
+          requestId: event.requestId,
+          runEpoch: event.runEpoch,
+          ok: res.kind === 'ok',
+          result: res,
+          ...(res.kind === 'failed' ? { error: res.reason } : {}),
+        });
+        return;
+      }
+      const ctrl = this.controls.get(event.sessionId)?.get(event.runEpoch);
+      if (!ctrl) {
+        await sendResult({
+          requestId: event.requestId,
+          runEpoch: event.runEpoch,
+          ok: false,
+          error: 'worker session is not active on this runner',
+        });
+        return;
+      }
+      if (payload.action === 'compact') {
+        const res = await ctrl.compact();
+        await sendResult({
+          requestId: event.requestId,
+          runEpoch: event.runEpoch,
+          ok: res.kind === 'completed',
+          result: res,
+          ...(res.kind !== 'completed' ? { error: res.reason ?? res.kind } : {}),
+        });
+        return;
+      }
+      if (payload.action === 'contextBreakdown') {
+        const res = await ctrl.contextBreakdown();
+        await sendResult({
+          requestId: event.requestId,
+          runEpoch: event.runEpoch,
+          ok: res !== null,
+          result: res,
+          ...(res === null ? { error: 'contextBreakdown is not supported by this session' } : {}),
+        });
+        return;
+      }
+      if (payload.action === 'setModel') {
+        const res = await ctrl.setModel(payload.model);
+        await sendResult({
+          requestId: event.requestId,
+          runEpoch: event.runEpoch,
+          ok: res.kind === 'accepted',
+          result: res,
+          ...(res.kind === 'rejected' ? { error: res.reason } : {}),
+        });
+        return;
+      }
+      if (payload.action === 'setEffort') {
+        const res = await ctrl.setEffort(payload.effort);
+        await sendResult({
+          requestId: event.requestId,
+          runEpoch: event.runEpoch,
+          ok: res.kind === 'accepted',
+          result: res,
+          ...(res.kind === 'rejected' ? { error: res.reason } : {}),
+        });
+        return;
+      }
+    } catch (error) {
+      await sendResult({
+        requestId: event.requestId,
+        runEpoch: event.runEpoch,
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   stopTask(event: MachineOarWorkerStopTaskEvent): void {
@@ -571,6 +675,9 @@ export function createOarWorkerStreamEventHandler(
       case 'oar.worker.stopTask':
         options.dispatcher.stopTask(event);
         return;
+      case 'oar.worker.control':
+        runAsync(() => options.dispatcher.control(event));
+        return;
       default: {
         const _exhaustive: never = event;
         void _exhaustive;
@@ -590,6 +697,10 @@ export interface OarWorkerMachineStreamClient {
     body: StreamAppendRequest,
   ): Promise<StreamAppendResponse>;
   reportOarSessionStatus(sessionId: string, body: MachineOarSessionStatusBody): Promise<unknown>;
+  reportOarWorkerControlResult?(
+    sessionId: string,
+    body: MachineOarWorkerControlResultBody,
+  ): Promise<unknown>;
   /** Present on the authenticated MachineClient; used to answer computer calls honestly. */
   readonly computerFrames?: (
     callId: string,
@@ -753,6 +864,12 @@ export function startOarWorkerMachineStream(
   const dispatcher = new OarWorkerSessionDispatcher({
     append: (input) => options.client.appendOarSessionRecords(input.sessionId, input),
     reportStatus: (input) => options.client.reportOarSessionStatus(input.sessionId, input),
+    ...(options.client.reportOarWorkerControlResult !== undefined
+      ? {
+          reportControlResult: (sessionId, body) =>
+            options.client.reportOarWorkerControlResult?.(sessionId, body) ?? Promise.resolve(),
+        }
+      : {}),
     ...(options.runSession !== undefined ? { runSession: options.runSession } : {}),
     ...(options.adapter !== undefined ? { adapter: options.adapter } : {}),
     ...(options.onError !== undefined ? { onError: options.onError } : {}),

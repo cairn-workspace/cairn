@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   type AvailableInstallation,
+  type ContextBreakdown,
   type ContextCompactionPlan,
   classifyOarSessionError,
   createOarHarnessRegistry,
@@ -353,10 +354,15 @@ export interface LiveCoordinatorSession {
   readonly lifecycle: OarWorkerLifecycle;
   readonly pump: OarStreamRecordPump;
   readonly recoveredFreshNative?: boolean;
+  readonly runtimeImpl?: Runtime;
+  readonly installation?: AvailableInstallation;
   prompt(input: string): Promise<OarControlOutcome>;
   deliver(input: string, options?: DeliverOptions): Promise<OarDeliverResult>;
   withdraw?(inputId: string): Promise<OarControlOutcome>;
   compact?(): Promise<{ readonly kind: string; readonly reason?: string }>;
+  contextBreakdown?(): Promise<ContextBreakdown | null>;
+  setModel?(model: string): Promise<OarControlOutcome>;
+  setEffort?(effort: string): Promise<OarControlOutcome>;
   dispose(): Promise<void>;
   waitForIdle(): Promise<void>;
 }
@@ -630,6 +636,8 @@ export async function openCoordinatorOarSession(
     runEpoch: lifecycle.runEpoch,
     lifecycle,
     pump,
+    runtimeImpl,
+    installation,
     ...(recoveredFreshNative ? { recoveredFreshNative: true } : {}),
     prompt(input: string) {
       return activeSession.prompt(input);
@@ -652,6 +660,15 @@ export async function openCoordinatorOarSession(
       : {}),
     ...(activeSession.compact !== undefined
       ? { compact: activeSession.compact.bind(activeSession) }
+      : {}),
+    ...(activeSession.contextBreakdown !== undefined
+      ? { contextBreakdown: activeSession.contextBreakdown.bind(activeSession) }
+      : {}),
+    ...(activeSession.setModel !== undefined
+      ? { setModel: activeSession.setModel.bind(activeSession) }
+      : {}),
+    ...(activeSession.setEffort !== undefined
+      ? { setEffort: activeSession.setEffort.bind(activeSession) }
       : {}),
     async waitForIdle() {
       await pump.waitForIdle();

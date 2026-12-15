@@ -667,6 +667,42 @@ export const machineOarWorkerStopTaskEventSchema = z.object({
 });
 export type MachineOarWorkerStopTaskEvent = z.infer<typeof machineOarWorkerStopTaskEventSchema>;
 
+export const machineOarWorkerControlActionSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('compact') }),
+  z.object({ action: z.literal('contextBreakdown') }),
+  z.object({ action: z.literal('setModel'), model: z.string().min(1) }),
+  z.object({ action: z.literal('setEffort'), effort: z.string().min(1) }),
+  z.object({
+    action: z.literal('sideQuestion'),
+    question: z.string().min(1),
+    model: z.string().min(1).optional(),
+  }),
+]);
+export type MachineOarWorkerControlAction = z.infer<typeof machineOarWorkerControlActionSchema>;
+
+export const machineOarWorkerControlEventSchema = z.object({
+  type: z.literal('oar.worker.control'),
+  requestId: z.string().min(1).max(256),
+  sessionId: recordId,
+  runEpoch: z.number().int().positive(),
+  runtime: harnessRuntimeSchema.optional(),
+  runtimeSessionId: z.string().min(1).optional(),
+  cwd: z.string().optional(),
+  payload: machineOarWorkerControlActionSchema,
+});
+export type MachineOarWorkerControlEvent = z.infer<typeof machineOarWorkerControlEventSchema>;
+
+export const machineOarWorkerControlResultBodySchema = z.object({
+  requestId: z.string().min(1).max(256),
+  runEpoch: z.number().int().positive(),
+  ok: z.boolean(),
+  result: z.unknown().optional(),
+  error: z.string().optional(),
+});
+export type MachineOarWorkerControlResultBody = z.infer<
+  typeof machineOarWorkerControlResultBodySchema
+>;
+
 export const machineOarSessionStatusBodySchema = z.object({
   sessionId: recordId,
   status: oarSessionStatusSchema,
@@ -725,6 +761,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   machineOarWorkerAbortEventSchema,
   machineOarWorkerDisposeEventSchema,
   machineOarWorkerStopTaskEventSchema,
+  machineOarWorkerControlEventSchema,
   z.object({ type: z.literal('hello'), connectionId: z.string().min(1).max(64) }),
   z.object({ type: z.literal('shutdown') }),
   workspaceFileReadEventSchema,
