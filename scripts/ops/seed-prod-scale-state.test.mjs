@@ -98,6 +98,16 @@ describe('prod-scale state seeder (s233)', () => {
 
     assert.equal(summary.streaming.turns, 50);
     assert.equal(summary.streaming.totalRecords, 5000);
+    assert.ok(fs.existsSync(summary.streaming.streamFile), 'OAR JSONL stream file should exist');
+    const streamLines = fs.readFileSync(summary.streaming.streamFile, 'utf8').trim().split('\n');
+    assert.equal(streamLines.length, 5000);
+    const firstRec = JSON.parse(streamLines[0]);
+    const lastRec = JSON.parse(streamLines[streamLines.length - 1]);
+    assert.equal(firstRec.v, 1);
+    assert.equal(firstRec.kind, 'user');
+    assert.equal(firstRec.globalSeq, 1);
+    assert.equal(lastRec.kind, 'assistant');
+    assert.equal(lastRec.globalSeq, 5000);
     assert.ok(summary.divergedBranch.behind > 0 && summary.divergedBranch.ahead > 0);
     assert.equal(summary.retries.failedTodoIds.length, 5);
     assert.equal(summary.routingRule.use, 'coordinator');
@@ -158,5 +168,47 @@ describe('prod-scale state seeder (s233)', () => {
       .split(/\s+/)
       .map(Number);
     assert.ok(counts[0] > 0 && counts[1] > 0);
+  });
+
+  it('enforces zero fake mock-server acceptance harnesses across scripts/, eval/, and apps/web/e2e/', () => {
+    const bannedPatterns = ['startMock' + 'RfbWsServer', 'startMock' + 'Rfb', 'mock' + 'Machines'];
+    const scanDirs = ['scripts', 'eval', path.join('apps', 'web', 'e2e')];
+    const selfPath = path.resolve(fileURLToPath(import.meta.url));
+    const violations = [];
+
+    function walk(dir) {
+      if (!fs.existsSync(dir)) return;
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name.startsWith('.')) {
+          continue;
+        }
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+          continue;
+        }
+        if (path.resolve(full) === selfPath) continue;
+        if (!/\.(?:m?js|cjs|ts|tsx|sh)$/.test(entry.name)) continue;
+        const lines = fs.readFileSync(full, 'utf8').split(/\r?\n/);
+        for (let i = 0; i < lines.length; i += 1) {
+          for (const pat of bannedPatterns) {
+            if (lines[i].includes(pat)) {
+              violations.push(`${path.relative(REPO_ROOT, full)}:${i + 1}: ${lines[i].trim()}`);
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    for (const rel of scanDirs) {
+      walk(path.join(REPO_ROOT, rel));
+    }
+
+    assert.deepEqual(
+      violations,
+      [],
+      `Found banned fake mock-server acceptance patterns:\n${violations.join('\n')}`,
+    );
   });
 });

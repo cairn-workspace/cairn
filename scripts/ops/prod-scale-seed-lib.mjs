@@ -95,6 +95,7 @@ export function seedProdScaleState({
   repoRoot,
   dbPath,
   workBaseDir,
+  streamsDir = path.join(path.dirname(dbPath), '..', 'streams'),
   turns = 50,
   deltasPerTurn = 99,
   failedRetryCount = 5,
@@ -254,11 +255,18 @@ export function seedProdScaleState({
         null,
       );
       insertBuild.run(streamingBuildId, streamingTodoId, null, 0, 0, now - 600_000);
-      insertSession.run(
+      const totalStreamingRecords = turns * (1 + deltasPerTurn);
+      db.prepare(
+        `INSERT INTO session (
+          id, teamId, kind, runtime, projectId, status, runEpoch, nextGlobalSeq,
+          epochCursors, checkpointEveryRecords, dispatchLossCount, createdAt, updatedAt, closedAt
+        ) VALUES (?, ?, 'worker', 'claude', ?, 'completed', 1, ?, ?, 1000, 0, ?, ?, ?)`,
+      ).run(
         streamingBuildId,
         teamId,
         projectId,
-        'completed',
+        totalStreamingRecords + 1,
+        JSON.stringify({ 1: totalStreamingRecords - 1 }),
         now - 600_000,
         now - 10_000,
         now - 10_000,
@@ -268,28 +276,62 @@ export function seedProdScaleState({
         `INSERT INTO message (id, conversationId, role, content, createdAt)
          VALUES (?, ?, ?, ?, ?)`,
       );
+      const oarStreamLines = [];
       let msgTs = now - 590_000;
+      let globalSeq = 1;
+      let oarSeq = 0;
       for (let t = 1; t <= turns; t += 1) {
+        const userText = `Turn ${t}: verify production-scale streaming load`;
+        const userTs = msgTs++;
         insertMsg.run(
           `${SEED_PREFIX}-msg-u-${t}`,
           streamingBuildId,
           'user',
-          JSON.stringify(`Turn ${t}: verify production-scale streaming load`),
-          msgTs++,
+          JSON.stringify(userText),
+          userTs,
+        );
+        oarStreamLines.push(
+          JSON.stringify({
+            v: 1,
+            sessionId: streamingBuildId,
+            runEpoch: 1,
+            globalSeq: globalSeq++,
+            oarSeq: oarSeq++,
+            at: userTs,
+            kind: 'user',
+            payload: { text: userText },
+          }),
         );
         for (let d = 1; d <= deltasPerTurn; d += 1) {
+          const chunkText = `[turn ${t} delta ${d}] streaming chunk verified. `;
+          const chunkTs = msgTs++;
           insertMsg.run(
             `${SEED_PREFIX}-msg-a-${t}-${d}`,
             streamingBuildId,
             'assistant',
             JSON.stringify({
               type: 'text',
-              text: `[turn ${t} delta ${d}] streaming chunk verified.`,
+              text: chunkText.trim(),
             }),
-            msgTs++,
+            chunkTs,
+          );
+          oarStreamLines.push(
+            JSON.stringify({
+              v: 1,
+              sessionId: streamingBuildId,
+              runEpoch: 1,
+              globalSeq: globalSeq++,
+              oarSeq: oarSeq++,
+              at: chunkTs,
+              kind: 'assistant',
+              payload: { text: chunkText },
+            }),
           );
         }
       }
+      fs.mkdirSync(streamsDir, { recursive: true });
+      const streamFilePath = path.join(streamsDir, `${streamingBuildId}.jsonl`);
+      fs.writeFileSync(streamFilePath, `${oarStreamLines.join('\n')}\n`, 'utf8');
 
       insertTodo.run(
         divergedTodoId,
@@ -402,6 +444,7 @@ export function seedProdScaleState({
       },
       streaming: {
         todoId: streamingTodoId,
+        streamFile: path.join(streamsDir, `${streamingBuildId}.jsonl`),
         buildId: streamingBuildId,
         conversationId: streamingBuildId,
         turns,
