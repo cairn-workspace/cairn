@@ -13,11 +13,26 @@ export const METER_BTN_CLS =
   'h-7 w-auto gap-1.5 px-1.5 pointer-coarse:h-11 cursor-default rounded-(--radius-control) text-caption font-normal tabular-nums text-(--text-secondary) hover:bg-(--menu-hover) hover:text-(--text-secondary) dark:hover:bg-(--menu-hover) dark:hover:text-(--text-secondary)';
 
 const VIEW = 24;
-const STROKE = 3;
-const RADIUS = (VIEW - STROKE) / 2;
 const CX = VIEW / 2;
 const CY = VIEW / 2;
 const NEAR_COMPACTION = 0.9;
+const PIE_RADIUS = VIEW / 2 - 1;
+export const CONTEXT_METER_SHOWS_AT = 0.5;
+
+export function contextMeterShows(
+  context: ContextMeterReading | null,
+): context is ContextMeterReading {
+  if (context == null || contextPercentOf(context) === null) return false;
+  return context.tokens >= CONTEXT_METER_SHOWS_AT * (context.compactAt ?? context.contextWindow);
+}
+
+function pieWedge(percent: number): string {
+  const angle = (Math.min(percent, 99.99) / 100) * Math.PI * 2;
+  const x = CX + PIE_RADIUS * Math.sin(angle);
+  const y = CY - PIE_RADIUS * Math.cos(angle);
+  const large = angle > Math.PI ? 1 : 0;
+  return `M${CX} ${CY}L${CX} ${CY - PIE_RADIUS}A${PIE_RADIUS} ${PIE_RADIUS} 0 ${large} 1 ${x.toFixed(2)} ${y.toFixed(2)}Z`;
+}
 
 export function clampContextPercent(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -88,38 +103,22 @@ export function ContextMeterGlyph({
       : compactShare * Math.PI * 2 - Math.PI / 2;
   return (
     <svg viewBox={`0 0 ${VIEW} ${VIEW}`} aria-hidden="true" className="size-3.5">
-      <circle
-        cx={CX}
-        cy={CY}
-        r={RADIUS}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={STROKE}
-        opacity={0.28}
-      />
+      <circle cx={CX} cy={CY} r={PIE_RADIUS} fill="currentColor" opacity={0.22} />
       {clampContextPercent(filled) > 0 && (
-        <circle
-          data-slot="context-arc"
-          cx={CX}
-          cy={CY}
-          r={RADIUS}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={STROKE}
-          strokeLinecap="round"
-          pathLength={100}
-          style={{ strokeDasharray: `${clampContextPercent(filled)} 100` }}
-          transform={`rotate(-90 ${CX} ${CY})`}
-          className={cn('grow-arc', near && 'text-foreground')}
+        <path
+          data-slot="context-pie"
+          d={pieWedge(clampContextPercent(filled))}
+          fill="currentColor"
+          className={cn(near && 'text-foreground')}
         />
       )}
       {tick !== null && (
         <line
           data-compact-tick=""
-          x1={CX + (RADIUS - 3.2) * Math.cos(tick)}
-          y1={CY + (RADIUS - 3.2) * Math.sin(tick)}
-          x2={CX + (RADIUS + 3.2) * Math.cos(tick)}
-          y2={CY + (RADIUS + 3.2) * Math.sin(tick)}
+          x1={CX + (PIE_RADIUS - 4.5) * Math.cos(tick)}
+          y1={CY + (PIE_RADIUS - 4.5) * Math.sin(tick)}
+          x2={CX + PIE_RADIUS * Math.cos(tick)}
+          y2={CY + PIE_RADIUS * Math.sin(tick)}
           stroke="currentColor"
           strokeWidth={1.75}
           strokeLinecap="round"
@@ -260,45 +259,20 @@ export function ContextMeterRing({
   compacting = false,
 }: ContextMeterRingProps) {
   const { t } = useI18n();
-  const filled = contextPercentOf(context) ?? MOCK_CONTEXT_PERCENT;
-  const lines = loading ? [t('正在加载用量…')] : contextMeterLines(t, context);
-  const openable = !loading && context != null;
+  if (loading || !contextMeterShows(context)) return null;
+  const filled = contextPercentOf(context) ?? 0;
+  const lines = contextMeterLines(t, context);
   const trigger = (
     <Button
       variant="ghost"
       size="icon"
       type="button"
       aria-label={lines.join(', ')}
-      aria-busy={loading}
       data-testid="composer-context-meter"
-      data-mock={context == null ? '' : undefined}
       data-percent={filled}
-      className={cn(METER_BTN_CLS, openable && 'cursor-pointer aria-expanded:bg-(--menu-hover)')}
+      className={cn(METER_BTN_CLS, 'cursor-pointer aria-expanded:bg-(--menu-hover)')}
     />
   );
-  const glyph = (
-    <ContextMeterGlyph
-      key={loading || context == null ? 'pending' : 'read'}
-      {...contextGlyphProps(context, loading ? 0 : filled)}
-    />
-  );
-  const tip = (
-    <TooltipContent side="top" sideOffset={8} className="flex-col items-start gap-0.5">
-      {lines.map((line, index) => (
-        <span key={line} className={index === 0 ? undefined : 'opacity-80'}>
-          {line}
-        </span>
-      ))}
-    </TooltipContent>
-  );
-  if (!openable) {
-    return (
-      <Tooltip>
-        <TooltipTrigger render={trigger}>{glyph}</TooltipTrigger>
-        {tip}
-      </Tooltip>
-    );
-  }
   return (
     <Popover
       onOpenChange={(open) => {
@@ -306,8 +280,16 @@ export function ContextMeterRing({
       }}
     >
       <Tooltip>
-        <TooltipTrigger render={<PopoverTrigger render={trigger} />}>{glyph}</TooltipTrigger>
-        {tip}
+        <TooltipTrigger render={<PopoverTrigger render={trigger} />}>
+          <ContextMeterGlyph {...contextGlyphProps(context, filled)} />
+        </TooltipTrigger>
+        <TooltipContent side="top" sideOffset={8} className="flex-col items-start gap-0.5">
+          {lines.map((line, index) => (
+            <span key={line} className={index === 0 ? undefined : 'opacity-80'}>
+              {line}
+            </span>
+          ))}
+        </TooltipContent>
       </Tooltip>
       <PopoverContent
         data-usage-popover="true"

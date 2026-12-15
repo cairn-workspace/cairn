@@ -37,7 +37,7 @@ const RECORDS = [
   record(1, 'lifecycle', { event: 'model', model: `${RUNNING_MODEL.provider}/${RUNNING_MODEL.modelId}` }),
   record(2, 'user', { text: '修复看板拖拽后计数不刷新' }),
   record(3, 'assistant', { text: '在看计数逻辑。', messageId: 'reply-1' }),
-  record(4, 'usage', { usage: { context: { tokens: 5408, contextWindow: 128000, percent: 4.2 } } }),
+  record(4, 'usage', { usage: { context: { tokens: 70000, contextWindow: 128000, percent: 54.7 } } }),
   record(5, 'lifecycle', { event: 'turn_active' }),
 ];
 
@@ -118,7 +118,7 @@ async function mount(page: Page): Promise<TaskServer> {
           tz: null,
         },
         agentActor: AGENT,
-        context: { tokens: 40_000, contextWindow: 200_000 },
+        context: { tokens: 120_000, contextWindow: 200_000 },
         conversationModel: {
           choice: null,
           next: RUNNING_MODEL,
@@ -202,7 +202,7 @@ test('at desktop width a task composer offers the Coordinator composer controls 
 
   const task = taskBlock(page);
   await task.getByTestId('composer-context-meter').click();
-  await expect(page.getByTestId('context-panel-reading')).toHaveText('5.4K / 128K');
+  await expect(page.getByTestId('context-panel-reading')).toHaveText('70K / 128K');
   await page.keyboard.press('Escape');
 
   // A pasted image uploads like the Coordinator's and reaches the worker as an attachment token in the follow-up.

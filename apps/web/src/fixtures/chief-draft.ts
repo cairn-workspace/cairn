@@ -67,7 +67,7 @@ export const chiefDraft: FixtureSet = {
     ],
     quickReplies: ['好，等你汇报', '先只看 README'],
     context: {
-      tokens: 24_000,
+      tokens: 48_000,
       contextWindow: 200_000,
       compactAt: 70_000,
       cache: { read: 21_600, write: 1_200, input: 1_200 },

@@ -8,7 +8,7 @@ test('the context meter sits before send in the composer and opens its reading',
   const composer = home.locator('.chief-composer');
   const meter = composer.getByTestId('composer-context-meter');
   await expect(meter).toBeVisible();
-  await expect(meter).toHaveAttribute('data-percent', '12');
+  await expect(meter).toHaveAttribute('data-percent', '24');
   await expect(composer.getByTestId('composer-model-chip')).toHaveCount(0);
   const meterBox = await meter.boundingBox();
   const sendBox = await composer.getByTestId('chief-composer-send').boundingBox();
@@ -19,7 +19,7 @@ test('the context meter sits before send in the composer and opens its reading',
   await meter.click();
   const panel = page.getByTestId('context-panel');
   await expect(panel).toBeVisible();
-  await expect(panel.getByTestId('context-panel-reading')).toHaveText('24K / 200K');
+  await expect(panel.getByTestId('context-panel-reading')).toHaveText('48K / 200K');
   await expect(panel.getByTestId('context-panel-compact')).toContainText('70K');
 });
 
@@ -29,7 +29,7 @@ test('the narrow plus menu lists context above the model row', async ({ page }) 
   await page.getByTestId('composer-plus').click();
   const meter = page.getByTestId('composer-context-meter');
   await expect(meter).toBeVisible();
-  await expect(meter.getByTestId('context-panel-reading')).toHaveText('24K / 200K');
+  await expect(meter.getByTestId('context-panel-reading')).toHaveText('48K / 200K');
   const meterBox = await meter.boundingBox();
   const modelBox = await page.getByTestId('composer-model-row').boundingBox();
   expect(meterBox).not.toBeNull();

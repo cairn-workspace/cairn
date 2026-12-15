@@ -7,7 +7,6 @@ import {
   contextMeterLines,
   contextPercentOf,
   formatContextTokens,
-  MOCK_CONTEXT_PERCENT,
 } from '../src/chief/context-meter-ring.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
@@ -51,28 +50,21 @@ describe('context meter reading', () => {
 });
 
 describe('ContextMeterRing', () => {
-  test('keeps a quiet mock ring before the first reading', () => {
-    const html = renderRing();
-    expect(html).toContain('data-testid="composer-context-meter"');
-    expect(html).toContain('data-mock=""');
-    expect(html).toContain(`data-percent="${MOCK_CONTEXT_PERCENT}"`);
-    expect(html).toContain('aria-label="上下文（示意）"');
+  test('stays out of the composer before a reading, while loading, and below half of the compaction point', () => {
+    expect(renderRing()).toBe('');
+    expect(renderRing({ loading: true })).toBe('');
+    expect(renderRing({ context: { tokens: 49_376, contextWindow: 500_000, compactAt: 150_000 } })).toBe('');
+    expect(renderRing({ context: { tokens: 90_000, contextWindow: 200_000 } })).toBe('');
   });
 
-  test('fills against the model window and exposes the compact tick', () => {
+  test('from half of the compaction point it shows a filled pie, not a spinner-like ring, with the compact tick', () => {
     const html = renderRing({
-      context: { tokens: 49_376, contextWindow: 500_000, compactAt: 150_000 },
+      context: { tokens: 90_000, contextWindow: 500_000, compactAt: 150_000 },
     });
-    expect(html).toContain('data-percent="10"');
-    expect(html).not.toContain('data-mock');
-    expect(html).toContain('aria-label="上下文 49K / 500K, 150K 时自动压缩"');
+    expect(html).toContain('data-percent="18"');
+    expect(html).toContain('data-slot="context-pie"');
+    expect(html).not.toContain('stroke-dasharray');
+    expect(html).toContain('aria-label="上下文 90K / 500K, 150K 时自动压缩"');
     expect(html).toContain('data-compact-tick');
-  });
-
-  test('loading never claims a mock reading', () => {
-    const html = renderRing({ loading: true });
-    expect(html).toContain('aria-busy="true"');
-    expect(html).toContain('aria-label="正在加载用量…"');
-    expect(html).not.toContain('上下文（示意）');
   });
 });

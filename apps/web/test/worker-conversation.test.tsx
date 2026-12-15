@@ -242,11 +242,11 @@ describe('a task conversation is the Coordinator conversation at the steps discl
       at: 1_796_992_000_006,
       globalSeq: 6,
       kind: 'usage' as const,
-      payload: { agentPath: [], usage: { context: { tokens: 32_000, contextWindow: 128_000 } } },
+      payload: { agentPath: [], usage: { context: { tokens: 80_000, contextWindow: 128_000 } } },
     };
     const html = renderView({ ...worked(), records: [usage] });
     expect(html).toContain('data-testid="composer-plus"');
-    expect(tagWith(html, 'composer-context-meter')).toContain('data-percent="25"');
+    expect(tagWith(html, 'composer-context-meter')).toContain('data-percent="63"');
   });
 
 });
