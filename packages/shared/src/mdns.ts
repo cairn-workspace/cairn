@@ -1,3 +1,5 @@
+import { isLoopbackHost } from './loopback.js';
+
 export interface DiscoveredLanHost {
   instanceId: string;
   hostName: string;
@@ -36,16 +38,20 @@ function pickMdnsAddress(
   const addresses = service.addresses ?? [];
   const ipv4 = addresses.find(
     (addr) =>
-      typeof addr === 'string' && /^\d+\.\d+\.\d+\.\d+$/.test(addr) && !addr.startsWith('127.'),
+      typeof addr === 'string' && /^\d+\.\d+\.\d+\.\d+$/.test(addr) && !isLoopbackHost(addr),
   );
   if (ipv4) return ipv4;
-  if (service.referer?.address && !service.referer.address.startsWith('127.')) {
-    return service.referer.address;
+  const referer = service.referer?.address?.trim() ?? '';
+  if (referer !== '' && !isLoopbackHost(referer)) {
+    return referer;
   }
-  const fallback = addresses.find((addr) => typeof addr === 'string' && addr.trim() !== '');
-  if (fallback) return fallback;
+  const fallback = addresses.find(
+    (addr) => typeof addr === 'string' && addr.trim() !== '' && !isLoopbackHost(addr.trim()),
+  );
+  if (fallback) return fallback.trim();
   const host = service.host?.replace(/\.$/, '').trim();
-  return host || null;
+  if (!host || isLoopbackHost(host)) return null;
+  return host;
 }
 
 export function parseDiscoveredLanHost(service: MdnsServiceLike): DiscoveredLanHost | null {

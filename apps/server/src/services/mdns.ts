@@ -1,3 +1,4 @@
+import { createConnection } from 'node:net';
 import { hostname as osHostname } from 'node:os';
 import { type DiscoveredLanHost, parseDiscoveredLanHost } from '@cairn/shared';
 import { isLoopbackHost } from '@cairn/shared/loopback';
@@ -218,12 +219,34 @@ export function deduplicateLanHosts(
   return result;
 }
 
+export function probeLanHostReachable(
+  host: Pick<DiscoveredLanHost, 'address' | 'port'>,
+  timeoutMs = 400,
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve(ok);
+    };
+    const socket = createConnection({ host: host.address, port: host.port });
+    socket.setTimeout(Math.max(50, timeoutMs));
+    socket.once('connect', () => finish(true));
+    socket.once('error', () => finish(false));
+    socket.once('timeout', () => finish(false));
+  });
+}
+
 export async function browseLanHosts(options?: {
   timeoutMs?: number;
   selfInstanceId?: string | null;
   excludeInstanceIds?: Iterable<string>;
   env?: NodeJS.ProcessEnv;
   createBonjour?: () => BonjourLike;
+  probeReachable?: ((host: DiscoveredLanHost) => Promise<boolean>) | null;
+  probeTimeoutMs?: number;
 }): Promise<DiscoveredLanHost[]> {
   const env = options?.env ?? process.env;
   if (!isMdnsEnabled(env)) return [];
@@ -258,8 +281,26 @@ export async function browseLanHosts(options?: {
     }
   }
 
-  return deduplicateLanHosts(found, {
+  const deduped = deduplicateLanHosts(found, {
     selfInstanceId: options?.selfInstanceId,
     excludeInstanceIds: options?.excludeInstanceIds,
   });
+
+  const probe =
+    options?.probeReachable === null
+      ? null
+      : (options?.probeReachable ??
+        (options?.createBonjour
+          ? null
+          : (host: DiscoveredLanHost) =>
+              probeLanHostReachable(host, options?.probeTimeoutMs ?? 400)));
+  if (!probe || deduped.length === 0) return deduped;
+
+  const checks = await Promise.all(
+    deduped.map(async (host) => ({
+      host,
+      ok: await probe(host).catch(() => false),
+    })),
+  );
+  return checks.filter((item) => item.ok).map((item) => item.host);
 }

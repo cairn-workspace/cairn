@@ -1,3 +1,4 @@
+import { createServer } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
 import {
   browseLanHosts,
@@ -8,6 +9,7 @@ import {
   deduplicateLanHosts,
   isMdnsEnabled,
   parseDiscoveredLanHost,
+  probeLanHostReachable,
   startMdnsAdvertiser,
 } from '../src/services/mdns.js';
 
@@ -307,5 +309,99 @@ describe('server mDNS LAN discovery (s210)', () => {
     } finally {
       await advertiser.stop();
     }
+  });
+
+  it('filters out unreachable ECONNREFUSED ghost hosts while preserving reachable LAN hosts (s255)', async () => {
+    const liveServer = createServer();
+    await new Promise<void>((resolve) => liveServer.listen(0, '127.0.0.1', resolve));
+    const livePort = (liveServer.address() as { port: number }).port;
+
+    const deadServer = createServer();
+    await new Promise<void>((resolve) => deadServer.listen(0, '127.0.0.1', resolve));
+    const deadPort = (deadServer.address() as { port: number }).port;
+    await new Promise<void>((resolve) => deadServer.close(() => resolve()));
+
+    try {
+      expect(await probeLanHostReachable({ address: '127.0.0.1', port: livePort }, 300)).toBe(true);
+      expect(await probeLanHostReachable({ address: '127.0.0.1', port: deadPort }, 300)).toBe(
+        false,
+      );
+
+      const hosts = await browseLanHosts({
+        timeoutMs: 120,
+        env: {},
+        probeReachable: async (host) =>
+          probeLanHostReachable({ address: '127.0.0.1', port: host.port }, 300),
+        createBonjour: () => ({
+          publish: vi.fn() as never,
+          unpublishAll: vi.fn(),
+          destroy: vi.fn(),
+          find: (_opts, onUp) => {
+            onUp?.({
+              name: 'Cairn (ghost-dead)',
+              host: 'tw-dev.local.',
+              port: deadPort,
+              addresses: ['10.140.0.3'],
+              txt: {
+                version: '0.1.2',
+                hostName: 'tw-dev',
+                instanceId: 'ghost-dead',
+                port: String(deadPort),
+              },
+            } as never);
+            onUp?.({
+              name: 'Cairn (live-peer)',
+              host: 'mac-mini.local.',
+              port: livePort,
+              addresses: ['192.168.1.55'],
+              txt: {
+                version: '0.1.2',
+                hostName: 'mac-mini',
+                instanceId: 'live-peer',
+                port: String(livePort),
+              },
+            } as never);
+            return { stop: vi.fn() } as never;
+          },
+        }),
+      });
+
+      expect(hosts).toHaveLength(1);
+      expect(hosts[0]?.instanceId).toBe('live-peer');
+      expect(hosts[0]?.port).toBe(livePort);
+    } finally {
+      await new Promise<void>((resolve) => liveServer.close(() => resolve()));
+    }
+  });
+
+  it('treats hosts whose reachability probe rejects as unreachable (s255)', async () => {
+    const hosts = await browseLanHosts({
+      timeoutMs: 120,
+      env: {},
+      probeReachable: async () => {
+        throw new Error('probe failed');
+      },
+      createBonjour: () => ({
+        publish: vi.fn() as never,
+        unpublishAll: vi.fn(),
+        destroy: vi.fn(),
+        find: (_opts, onUp) => {
+          onUp?.({
+            name: 'Cairn (probe-error)',
+            host: 'tw-dev.local.',
+            port: 8787,
+            addresses: ['10.140.0.3'],
+            txt: {
+              version: '0.1.2',
+              hostName: 'tw-dev',
+              instanceId: 'probe-error',
+              port: '8787',
+            },
+          } as never);
+          return { stop: vi.fn() } as never;
+        },
+      }),
+    });
+    expect(hosts).toEqual([]);
   });
 });
