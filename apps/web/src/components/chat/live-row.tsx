@@ -108,7 +108,7 @@ export function LiveRow({
         {labelText.length > 0 && (
           <span
             data-slot="live-activity"
-            className="min-w-0 truncate text-ui text-(--text-secondary)"
+            className="min-w-0 truncate text-ui text-(--text-secondary) shimmer motion-reduce:shimmer-none"
           >
             {labelText}
           </span>

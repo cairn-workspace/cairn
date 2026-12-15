@@ -410,7 +410,15 @@ export function LogoLoaderTuner() {
               />
               {showStatusText && (
                 <>
-                  <span className="text-ui text-(--text-secondary)">Thinking</span>
+                  <span
+                    className={
+                      paused || reducedMotion
+                        ? 'text-ui text-(--text-secondary)'
+                        : 'text-ui text-(--text-secondary) shimmer motion-reduce:shimmer-none'
+                    }
+                  >
+                    Thinking
+                  </span>
                   <span className="tabular-nums text-caption text-(--ink-3)">· 8s</span>
                 </>
               )}
@@ -428,7 +436,11 @@ export function LogoLoaderTuner() {
               paused={paused}
               reducedMotion={reducedMotion}
             />
-            <span>Checking worktree…</span>
+            <span
+              className={paused || reducedMotion ? undefined : 'shimmer motion-reduce:shimmer-none'}
+            >
+              Checking worktree…
+            </span>
           </div>
         </div>
 
