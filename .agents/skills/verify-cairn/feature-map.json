@@ -2948,6 +2948,7 @@
           "apps/web/test/sidebar-ignores-side-panel.test.ts",
           "apps/web/test/sidebar-projects.test.ts",
           "apps/web/test/sse-conversation-stream.test.ts",
+          "apps/web/test/task-row-frame.test.tsx",
           "apps/web/test/task-side-panel-stream.test.tsx",
           "apps/web/test/tasks-panel-oar-sessions-link.test.tsx",
           "apps/web/test/tasks-sections.test.ts",

@@ -219,6 +219,7 @@ export interface ChiefConversationProps {
   onWithdraw?: (messageId: string) => Promise<void>;
   unsent?: UnsentSends | undefined;
   onStop?: (messageId?: string) => void;
+  stopSquare?: boolean;
   earlier?: EarlierPages;
   hero?: ReactNode;
   below?: ReactNode;
@@ -256,6 +257,7 @@ export function ChiefConversation({
   onWithdraw,
   unsent,
   onStop,
+  stopSquare = false,
   earlier,
   hero,
   below,
@@ -969,6 +971,7 @@ export function ChiefConversation({
                 stop={{
                   available: canStop,
                   onStop: () => stopTurnRef.current?.(),
+                  square: stopSquare,
                 }}
                 onCancelReply={replyQuotes.length === 0 ? undefined : () => setReplyQuotes([])}
                 sendEmpty={replyQuotes.length > 0}

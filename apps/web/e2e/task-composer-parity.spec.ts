@@ -198,9 +198,10 @@ test('at desktop width a task composer offers the Coordinator composer controls 
     send: 1,
     menu: { rows: ['添加附件'], disabled: [], meter: false },
   });
-  expect(await controlsOf(page, taskBlock(page))).toEqual(coordinator);
+  expect(await controlsOf(page, taskBlock(page))).toEqual({ ...coordinator, send: 0 });
 
   const task = taskBlock(page);
+  await expect(task.getByTestId('task-turn-stop')).toBeVisible();
   await task.getByTestId('composer-context-meter').click();
   await expect(page.getByTestId('context-panel-reading')).toHaveText('5.4K / 128K');
   await page.keyboard.press('Escape');
@@ -276,6 +277,16 @@ test('Esc stops the task turn through the stop route, and the turn settles on th
   await expect(task).toHaveAttribute('data-turn', 'idle');
 });
 
+test('the stop square in the task composer stops the turn through the same route as Esc', async ({ page }) => {
+  const server = await mount(page);
+  await openTask(page);
+  const task = taskBlock(page);
+  await expect(task).toHaveAttribute('data-turn', 'active');
+  await expect(page.getByTestId('task-stream-view').getByTestId('task-stream-status')).toHaveCount(0);
+  await task.getByTestId('task-turn-stop').click();
+  await expect.poll(() => server.stops).toBe(1);
+});
+
 test('a stop that stopped nothing says what the turn is doing, and a failed stop says so', async ({ page }) => {
   const server = await mount(page);
   await openTask(page);
@@ -311,7 +322,8 @@ test('at phone width a task composer offers the Coordinator composer controls, i
 
   await openTask(page);
   const task = taskBlock(page);
-  expect(await controlsOf(page, task)).toEqual(coordinator);
+  expect(await controlsOf(page, task)).toEqual({ ...coordinator, send: 0 });
+  await expect(task.getByTestId('task-turn-stop')).toBeVisible();
 
   await task.getByTestId('composer-plus').click();
   await page.getByRole('menu', { name: '更多' }).getByTestId('composer-model-row').click();

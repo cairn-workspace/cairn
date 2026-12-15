@@ -108,7 +108,8 @@ export function TaskRow({
               twoLine ? 'h-auto' : 'h-(--row-h) pointer-coarse:h-11',
               shape,
               menu != null && 'pointer-coarse:pr-12',
-              below != null && 'hover:bg-transparent dark:hover:bg-transparent',
+              checkable && check.checked === true && 'bg-(--sidebar-hover)',
+              open === true && 'bg-(--select-fill) shadow-(--select-edge)',
             )}
           />
         }
@@ -172,14 +173,7 @@ export function TaskRow({
     <div
       data-slot="task-row-frame"
       data-grow={grow ? '' : undefined}
-      className={cn(
-        'group/task relative',
-        grow && 'grow-enter',
-        (below != null || (checkable && check.checked === true) || open === true) && shape,
-        below != null && 'hover:bg-(--sidebar-hover)',
-        checkable && check.checked === true && 'bg-(--sidebar-hover)',
-        open === true && 'bg-(--select-fill) shadow-(--select-edge)',
-      )}
+      className={cn('group/task relative', grow && 'grow-enter')}
     >
       {row}
       {below}

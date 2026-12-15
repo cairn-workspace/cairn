@@ -198,7 +198,6 @@ export interface WorkerConversationProps extends OarWorkerStreamDependencies {
   onAccountSwitch?: ((record: AccountSwitchRecord | null) => void) | undefined;
   helpers?: readonly OarSession[] | undefined;
   onOpenHelper?: ((helper: OarSession) => void) | undefined;
-  onStopHelper?: ((helperId: string) => void) | undefined;
   onStopped?: ((sessionId: string) => void) | undefined;
 }
 
@@ -216,7 +215,6 @@ export function WorkerConversation({
   onAccountSwitch,
   helpers = [],
   onOpenHelper,
-  onStopHelper,
   onStopped,
   createController,
   createClientMessageId,
@@ -252,7 +250,6 @@ export function WorkerConversation({
       changes={changes?.({ records: state.records, running: badge === 'running' })}
       helpers={helpers}
       onOpenHelper={onOpenHelper}
-      onStopHelper={onStopHelper}
       onStopped={onStopped}
     />
   );
@@ -269,7 +266,6 @@ export function WorkerConversationView({
   changes = null,
   helpers = [],
   onOpenHelper,
-  onStopHelper,
   onStopped,
 }: {
   sessionId: string;
@@ -282,7 +278,6 @@ export function WorkerConversationView({
   changes?: ReactNode;
   helpers?: readonly OarSession[];
   onOpenHelper?: ((helper: OarSession) => void) | undefined;
-  onStopHelper?: ((helperId: string) => void) | undefined;
   onStopped?: ((sessionId: string) => void) | undefined;
 }) {
   const { t } = useI18n();
@@ -300,21 +295,6 @@ export function WorkerConversationView({
   const stream = [...recorded, ...sends.rows];
   const context = useMemo(() => workerContextOf(state.records), [state.records]);
   const nativeSubagents = useMemo(() => extractNativeSubagents(state.items), [state.items]);
-  const handleStopHelper = (helperId: string) => {
-    if (onStopHelper !== undefined) {
-      onStopHelper(helperId);
-      return;
-    }
-    stopOarWorker(helperId).then(
-      (result) => {
-        onStopped?.(helperId);
-        if (!result.aborted) {
-          toast(result.status === 'stopping' ? t('正在停止') : t('这次运行已结束'));
-        }
-      },
-      (error: unknown) => toastError(t('停止失败，请重试。'), error),
-    );
-  };
   const hasHelpersBar = helpers.length > 0 || nativeSubagents.length > 0;
   const composerFacts: ComposerFacts = {
     model,
@@ -434,6 +414,7 @@ export function WorkerConversationView({
         mentionGroups={mentionGroups}
         onSend={steerUnsupported ? undefined : sends.send}
         onStop={stop}
+        stopSquare
         unsent={sends.unsent}
         earlier={{
           loading: state.loadingOlder === true,
@@ -486,7 +467,6 @@ export function WorkerConversationView({
                   helpers={helpers}
                   nativeSubagents={nativeSubagents}
                   onOpenHelper={onOpenHelper}
-                  onStopHelper={handleStopHelper}
                 />
               )}
               {notices}

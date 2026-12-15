@@ -1,27 +1,6 @@
-import type { HelperWorkspaceMode, OarSession, OarSessionStatus } from '@cairn/shared';
+import type { HelperWorkspaceMode, OarSession } from '@cairn/shared';
+import type { GlyphKind } from '../components/status-glyph.js';
 import type { OarStreamDisplayItem } from './stream-model.js';
-
-const ACTIVE_HELPER_STATUSES = new Set<OarSessionStatus>([
-  'opening',
-  'active',
-  'stopping',
-  'waiting_question',
-  'waiting_approval',
-]);
-
-const COMPLETED_HELPER_STATUSES = new Set<OarSessionStatus>([
-  'completed',
-  'interrupted',
-  'disposed',
-]);
-
-export function isActiveHelperStatus(status: OarSessionStatus): boolean {
-  return ACTIVE_HELPER_STATUSES.has(status);
-}
-
-export function isCompletedHelperStatus(status: OarSessionStatus): boolean {
-  return COMPLETED_HELPER_STATUSES.has(status);
-}
 
 export function groupHelpersByParent(
   sessions: readonly OarSession[],
@@ -45,6 +24,60 @@ export function helperWorkspaceModeLabelKey(
   mode: HelperWorkspaceMode | null | undefined,
 ): '共享' | '独立' {
   return mode === 'own' ? '独立' : '共享';
+}
+
+export type HelperCheckTone = 'waiting' | 'failed' | 'quiet' | 'settled';
+
+export interface HelperCheck {
+  readonly glyph: GlyphKind;
+  readonly tone: HelperCheckTone;
+}
+
+export function helperCheckOf(session: Pick<OarSession, 'status' | 'queuedAt'>): HelperCheck {
+  switch (session.status) {
+    case 'opening':
+      return { glyph: session.queuedAt != null ? 'queued' : 'working', tone: 'quiet' };
+    case 'active':
+    case 'stopping':
+      return { glyph: 'working', tone: 'quiet' };
+    case 'waiting_question':
+    case 'waiting_approval':
+    case 'needs_attention':
+      return { glyph: 'attention', tone: 'waiting' };
+    case 'failed':
+      return { glyph: 'failed', tone: 'failed' };
+    case 'rate_limited':
+    case 'parked_offline':
+      return { glyph: 'queued', tone: 'quiet' };
+    case 'warm_idle':
+      return { glyph: 'todo', tone: 'quiet' };
+    case 'completed':
+      return { glyph: 'done', tone: 'settled' };
+    case 'interrupted':
+    case 'disposed':
+      return { glyph: 'closed', tone: 'settled' };
+  }
+}
+
+const TONE_ORDER: readonly HelperCheckTone[] = ['waiting', 'failed', 'quiet', 'settled'];
+
+export function orderHelperChecks<T extends Pick<OarSession, 'status' | 'queuedAt'>>(
+  helpers: readonly T[],
+): T[] {
+  return TONE_ORDER.flatMap((tone) => helpers.filter((item) => helperCheckOf(item).tone === tone));
+}
+
+export function helperCheckCounts(
+  helpers: readonly Pick<OarSession, 'status' | 'queuedAt'>[],
+): (HelperCheck & { count: number })[] {
+  const counts: (HelperCheck & { count: number })[] = [];
+  for (const helper of orderHelperChecks(helpers)) {
+    const check = helperCheckOf(helper);
+    const same = counts.find((entry) => entry.glyph === check.glyph);
+    if (same === undefined) counts.push({ ...check, count: 1 });
+    else same.count += 1;
+  }
+  return counts;
 }
 
 export function helperStatusLabelKey(session: Pick<OarSession, 'status' | 'queuedAt'>): string {

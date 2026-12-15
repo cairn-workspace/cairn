@@ -1,6 +1,6 @@
 import { ATTACHMENT_ACCEPT } from '@cairn/shared';
 import { cn } from 'cn';
-import { ArrowUp, CornerDownLeft, Paperclip, Plus } from 'lucide-react';
+import { ArrowUp, CornerDownLeft, Paperclip, Plus, Square } from 'lucide-react';
 import {
   type ReactNode,
   type Ref,
@@ -96,7 +96,7 @@ export interface ComposerSurfaceProps {
   attachBlocked?: string | undefined;
   mentionGroups?: MentionGroups | undefined;
   onPickProject?: ((project: { id: string }) => void) | undefined;
-  stop?: { available: boolean; onStop: () => void } | undefined;
+  stop?: { available: boolean; onStop: () => void; square?: boolean } | undefined;
   send?: ComposerSend | undefined;
   active?: boolean;
   onFocusEnter?: (() => void) | undefined;
@@ -224,6 +224,7 @@ export function ComposerSurface({
         wire.draft !== '' ||
         wire.tokens.length > 0 ||
         pendingAttachments.some((entry) => !entry.failed);
+  const stopSquare = stop?.square === true && stop.available && !hasDraft;
   const noModel = live && thread && coordinatorCanAnswer(chiefQ.data) === false;
   const threadModel = useThreadModelControl(thread ? threadId : null, noModel);
   const modelControl = facts !== undefined ? facts.model : threadModel;
@@ -408,12 +409,14 @@ export function ComposerSurface({
             <ContextMeterRing context={meterContext} running={running} loading={contextLoading} />
           )}
           <IconTooltip
-            label={send?.label ?? t('发送')}
+            label={stopSquare ? t('停止') : (send?.label ?? t('发送'))}
             trigger={
               <Button
                 variant={send?.text === undefined && !narrow && hasDraft ? 'primary' : 'ghost'}
                 size={send?.text !== undefined ? 'sm' : 'icon'}
-                data-testid={send?.testId ?? 'chief-composer-send'}
+                data-testid={
+                  stopSquare ? 'task-turn-stop' : (send?.testId ?? 'chief-composer-send')
+                }
                 disabled={send !== undefined && !send.enabled}
                 className={
                   send?.text !== undefined
@@ -423,9 +426,9 @@ export function ComposerSurface({
                       )
                     : narrow
                       ? cn(ROUND_HIT_CLS, 'ml-auto')
-                      : cn(SEND_BTN_CLS, !hasDraft && SEND_OFF_CLS)
+                      : cn(SEND_BTN_CLS, !hasDraft && !stopSquare && SEND_OFF_CLS)
                 }
-                onClick={() => (send?.onClick ?? wire.send)()}
+                onClick={() => (stopSquare ? stop?.onStop : (send?.onClick ?? wire.send))?.()}
               />
             }
           >
@@ -443,8 +446,14 @@ export function ComposerSurface({
                     : 'bg-(--hover-1) text-content-secondary',
                 )}
               >
-                <ArrowUp className={SEND_ICON_CLS} />
+                {stopSquare ? (
+                  <Square className="size-3.5 fill-current" />
+                ) : (
+                  <ArrowUp className={SEND_ICON_CLS} />
+                )}
               </span>
+            ) : stopSquare ? (
+              <Square className="size-3.5 fill-current" />
             ) : (
               <CornerDownLeft className={SEND_ICON_CLS} />
             )}

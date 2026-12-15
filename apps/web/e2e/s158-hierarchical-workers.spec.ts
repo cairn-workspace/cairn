@@ -393,6 +393,7 @@ test('P4 authenticated E2E: renders sidebar helpers, worker bar + native subagen
   const helperToggle = page.getByTestId('task-helper-toggle');
   await expect(helperToggle).toBeVisible({ timeout: 15_000 });
   await expect(helperToggle).toContainText('助手 3');
+  await expect(helperToggle.locator('[data-slot="helper-check-count"]')).toHaveCount(2);
   await helperToggle.click();
 
   const helperList = page.getByTestId('task-helper-list');
@@ -401,19 +402,27 @@ test('P4 authenticated E2E: renders sidebar helpers, worker bar + native subagen
   const ownRow = helperList.locator(`[data-helper-id="${HELPER_OWN_ID}"]`);
   await expect(sharedRow).toBeVisible();
   await expect(sharedRow).toContainText('Codex');
-  await expect(sharedRow).toContainText('共享');
+  await expect(sharedRow).toHaveAccessibleName('Codex · 共享 · 运行中');
   await expect(ownRow).toBeVisible();
   await expect(ownRow).toContainText('OpenCode');
-  await expect(ownRow).toContainText('独立');
+  await expect(ownRow).toHaveAccessibleName('OpenCode · 独立 · 运行中');
+  const frame = page.locator('[data-slot="task-row-frame"]').filter({ hasText: TODO_TITLE });
+  await frame.locator('[data-slot="task-row-title"]').hover();
+  const frameSkin = await frame.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return { radius: style.borderTopLeftRadius, background: style.backgroundColor };
+  });
+  expect(frameSkin).toEqual({ radius: '0px', background: 'rgba(0, 0, 0, 0)' });
 
   const codexImg = sharedRow.locator('img[data-slot="runtime-brand-icon"]');
   await expect(codexImg).toHaveAttribute('src', /^data:image\/svg\+xml,/);
   const lightIconSrc = await codexImg.getAttribute('src');
 
-  const completedToggle = page.getByTestId('task-helper-completed-toggle');
-  await expect(completedToggle).toContainText('已完成 1');
-  await completedToggle.click();
-  await expect(helperList.locator(`[data-helper-id="${HELPER_DONE_ID}"]`)).toContainText('Pi');
+  await expect(page.getByTestId('task-helper-completed-toggle')).toHaveCount(0);
+  await expect(helperList.locator('[data-slot="helper-check-row"]').last()).toHaveAttribute(
+    'data-helper-id',
+    HELPER_DONE_ID,
+  );
 
   await setTheme(page, 'light');
   await maybeShoot(page, 'a-sidebar-1440-light.png');
@@ -450,15 +459,15 @@ test('P4 authenticated E2E: renders sidebar helpers, worker bar + native subagen
   const helpersPanel = taskView.getByTestId('worker-helpers-panel');
   await expect(helpersPanel).toBeVisible();
   await expect(helpersPanel.getByTestId('worker-helpers-section')).toContainText('Codex');
-  await expect(helpersPanel.getByTestId('worker-helpers-section')).toContainText('共享');
   await expect(helpersPanel.getByTestId('worker-helpers-section')).toContainText('OpenCode');
-  await expect(helpersPanel.getByTestId('worker-helpers-section')).toContainText('独立');
+  await expect(helpersPanel.getByTestId('worker-helper-stop')).toHaveCount(0);
   const nativeSection = helpersPanel.getByTestId('worker-native-subagents-section');
   await expect(nativeSection).toBeVisible();
   await expect(nativeSection).toContainText('内置子智能体');
   await expect(nativeSection).toContainText('Explore');
-  await expect(nativeSection).toContainText('只读');
-  await expect(nativeSection).toContainText('内置子智能体未拆分');
+  await expect(nativeSection.getByTestId('info-tip')).toHaveAccessibleName('只读，用量未单独拆分');
+  await expect(taskView.getByTestId('task-stream-status')).toHaveCount(0);
+  await expect(taskView.getByTestId('task-stream-stop')).toHaveCount(0);
 
   await setTheme(page, 'light');
   await maybeShoot(page, 'b-worker-1440-light.png');
@@ -484,15 +493,15 @@ test('P4 authenticated E2E: renders sidebar helpers, worker bar + native subagen
   }
   await expect(helpersPanel).toBeVisible();
   await helpersPanel
-    .locator(`[data-helper-id="${HELPER_SHARED_ID}"]`)
-    .getByTestId('worker-helper-open')
+    .locator(`[data-testid="worker-helper-open"][data-helper-id="${HELPER_SHARED_ID}"]`)
     .click();
 
   const helperView = page.getByTestId('helper-stream-view');
   await expect(helperView).toBeVisible({ timeout: 15_000 });
   await expect(helperView.getByTestId('helper-stream-title')).toContainText('Codex');
   await expect(helperView.getByTestId('helper-parent-link')).toContainText(`属于：${TODO_TITLE}`);
-  await expect(helperView.getByTestId('helper-stream-stop')).toBeVisible();
+  await expect(helperView.getByTestId('helper-stream-stop')).toHaveCount(0);
+  await expect(helperView.getByTestId('task-turn-stop')).toBeVisible({ timeout: 15_000 });
   await expect(helperView.getByText('从某一步重试')).toHaveCount(0);
   await expect(helperView.locator('[data-testid*="fork"]')).toHaveCount(0);
 
@@ -515,7 +524,7 @@ test('P4 authenticated E2E: renders sidebar helpers, worker bar + native subagen
       resp.request().method() === 'POST' &&
       resp.url().endsWith(`/api/oar/sessions/${HELPER_SHARED_ID}/stop`),
   );
-  await helperView.getByTestId('helper-stream-stop').click();
+  await helperView.getByTestId('task-turn-stop').click();
   const helperStopResp = await helperStopRespPromise;
   expect(helperStopResp.status()).toBe(200);
   const helperStopBody = (await helperStopResp.json()) as {
@@ -524,7 +533,6 @@ test('P4 authenticated E2E: renders sidebar helpers, worker bar + native subagen
     status: string;
   };
   expect(helperStopBody).toMatchObject({ ok: true, aborted: true, status: 'interrupted' });
-  await expect(helperView.getByTestId('helper-stream-stop')).toHaveCount(0);
 
   {
     const db = new DatabaseSync(join(server.home, 'server', 'server.db'), { readOnly: true });
@@ -556,8 +564,8 @@ test('P4 authenticated E2E: renders sidebar helpers, worker bar + native subagen
 
   await helperView.getByTestId('helper-stream-back').click();
   await expect(taskView).toBeVisible();
-  const workerStopBtn = taskView.getByTestId('task-stream-stop');
-  await expect(workerStopBtn).toBeVisible();
+  const workerStopBtn = taskView.getByTestId('task-turn-stop');
+  await expect(workerStopBtn).toBeVisible({ timeout: 15_000 });
   const workerStopRespPromise = page.waitForResponse(
     (resp) =>
       resp.request().method() === 'POST' &&

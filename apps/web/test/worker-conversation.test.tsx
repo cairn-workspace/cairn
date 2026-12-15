@@ -194,11 +194,12 @@ describe('a task conversation is the Coordinator conversation at the steps discl
       }),
     );
 
-  test('it is the Coordinator conversation and composer, the composer docked under the transcript', () => {
+  test('it is the Coordinator conversation and composer, the composer docked under the transcript, its send plate the stop square while the turn runs', () => {
     const html = renderView(worked());
     expect(html).toContain('data-testid="chief-stream"');
     expect(html.match(/data-testid="chief-composer-input"/g)).toHaveLength(1);
-    expect(html).toContain('data-testid="chief-composer-send"');
+    expect(html).toContain('data-testid="task-turn-stop"');
+    expect(html).not.toContain('data-testid="chief-composer-send"');
     expect(html.indexOf('data-testid="chief-body"')).toBeLessThan(
       html.indexOf('data-testid="chief-composer-block"'),
     );

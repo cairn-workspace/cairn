@@ -1,5 +1,5 @@
 import type { AccountSwitchRecord, OarSession } from '@cairn/shared';
-import { ArrowLeft, Square } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTaskModelControl } from '../api/conversation-model.js';
 import { useProjects } from '../api/hooks.js';
@@ -14,16 +14,10 @@ import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip, PANE_ICON_BTN, TOOLBAR_GLYPH_OPEN } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { StatusChip } from '../components/ui/status-chip.js';
-import { toast, toastError } from '../components/ui/toaster.js';
 import type { TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { useKeyCommand } from '../keymap/keymap.js';
-import { stopOarWorker } from '../oar/api.js';
-import {
-  groupHelpersByParent,
-  helperWorkspaceModeLabelKey,
-  isActiveHelperStatus,
-} from '../oar/helper-sessions.js';
+import { groupHelpersByParent, helperWorkspaceModeLabelKey } from '../oar/helper-sessions.js';
 import { RuntimeBrandIcon, runtimeDisplayName } from '../oar/runtime-brand-icon.js';
 import { oarSessionIdOfTodo } from '../oar/session-link.js';
 import type { OarWorkerControlCapabilities } from '../oar/stream-controller.js';
@@ -96,7 +90,6 @@ export interface TaskStreamViewProps extends StreamDependencies {
   initialHelper?: OarSession | null | undefined;
   openedHelperId?: string | null | undefined;
   onOpenHelper?: ((helper: OarSession | null) => void) | undefined;
-  onStopHelper?: ((helperId: string) => void) | undefined;
   onSessionStopped?: ((sessionId: string) => void) | undefined;
 }
 
@@ -104,8 +97,6 @@ function statusChipOf(
   status: OarStreamBadgeStatus | null,
 ): { tone: 'idle' | 'done' | 'failed'; label: string } | null {
   switch (status) {
-    case 'running':
-      return { tone: 'idle', label: '运行中' };
     case 'done':
       return { tone: 'done', label: '已完成' };
     case 'failed':
@@ -135,7 +126,6 @@ export function TaskStreamView({
   initialHelper = null,
   openedHelperId,
   onOpenHelper,
-  onStopHelper,
   onSessionStopped,
   createController,
   createClientMessageId,
@@ -159,39 +149,6 @@ export function TaskStreamView({
       ? null
       : (helpers.find((item) => item.id === activeHelperId) ??
         (internalHelper?.id === activeHelperId ? internalHelper : null));
-  const stopWorker = useCallback(() => {
-    if (sessionId === null) return;
-    stopOarWorker(sessionId).then(
-      (result) => {
-        onSessionStopped?.(sessionId);
-        if (!result.aborted) {
-          toast(result.status === 'stopping' ? t('正在停止') : t('这次运行已结束'));
-        }
-      },
-      (error: unknown) => toastError(t('停止失败，请重试。'), error),
-    );
-  }, [onSessionStopped, sessionId, t]);
-  const workerStoppable =
-    sessionId !== null &&
-    (streamStatus === 'running' || (streamStatus === null && todo.phase === 'building'));
-  const stopHelper = useCallback(
-    (helperId: string) => {
-      if (onStopHelper !== undefined) {
-        onStopHelper(helperId);
-        return;
-      }
-      stopOarWorker(helperId).then(
-        (result) => {
-          onSessionStopped?.(helperId);
-          if (!result.aborted) {
-            toast(result.status === 'stopping' ? t('正在停止') : t('这次运行已结束'));
-          }
-        },
-        (error: unknown) => toastError(t('停止失败，请重试。'), error),
-      );
-    },
-    [onSessionStopped, onStopHelper, t],
-  );
   const narrow = useNarrow();
   const model = useTaskModelControl(sessionId === null ? null : todo.id);
   const headModel = useComposerModel(narrow ? null : model, narrow, { mark: true }).chip;
@@ -232,7 +189,6 @@ export function TaskStreamView({
   });
   if (openedHelper !== null) {
     const modeKey = helperWorkspaceModeLabelKey(openedHelper.workspaceMode);
-    const helperActive = isActiveHelperStatus(openedHelper.status);
     return (
       <div
         data-testid="helper-stream-view"
@@ -267,20 +223,6 @@ export function TaskStreamView({
             {runtimeDisplayName(openedHelper.runtime)}
           </h2>
           <span className="flex-none text-caption text-content-secondary">{t(modeKey)}</span>
-          {helperActive && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              data-testid="helper-stream-stop"
-              aria-label={t('停止助手')}
-              onClick={() => stopHelper(openedHelper.id)}
-              className="h-7 flex-none gap-1 px-2 text-caption"
-            >
-              <Square aria-hidden="true" className="size-3" strokeWidth={1.75} />
-              {t('停止')}
-            </Button>
-          )}
           <span data-testid="helper-stream-trace-link" className="flex-none">
             <RunTraceLink runId={openedHelper.id} appearance="toolbar" />
           </span>
@@ -346,38 +288,16 @@ export function TaskStreamView({
           </h2>
         )}
         {headModel}
-        {sessionId !== null ? (
-          chip !== null && (
-            <span
-              data-testid="task-stream-status"
-              data-status={streamStatus ?? ''}
-              className="flex-none"
-            >
-              <StatusChip tone={chip.tone} variant="inline">
-                {t(chip.label)}
-              </StatusChip>
-            </span>
-          )
-        ) : (
-          <span data-testid="task-stream-status" className="flex-none">
-            <StatusChip tone="idle" variant="inline">
-              {t(PHASE_UI[todo.phase].chip)}
+        {sessionId !== null && chip !== null && (
+          <span
+            data-testid="task-stream-status"
+            data-status={streamStatus ?? ''}
+            className="flex-none"
+          >
+            <StatusChip tone={chip.tone} variant="inline">
+              {t(chip.label)}
             </StatusChip>
           </span>
-        )}
-        {workerStoppable && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            data-testid="task-stream-stop"
-            aria-label={t('停止任务')}
-            onClick={stopWorker}
-            className="h-7 flex-none gap-1 px-2 text-caption"
-          >
-            <Square aria-hidden="true" className="size-3" strokeWidth={1.75} />
-            {t('停止')}
-          </Button>
         )}
         {sessionId !== null && changesUiMode !== 'before' && changesState.view !== null && (
           <TaskChangesToggle
@@ -424,7 +344,6 @@ export function TaskStreamView({
               model={model}
               helpers={helpers}
               onOpenHelper={selectHelper}
-              onStopHelper={stopHelper}
               onStopped={onSessionStopped}
               changes={({ records, running }) => {
                 const view = taskShipView({ ship: todo.ship, project, records });
@@ -479,7 +398,6 @@ export interface OpenedTaskDrawerProps extends StreamDependencies {
   helperSessions?: readonly OarSession[] | undefined;
   openedHelperId?: string | null | undefined;
   onOpenHelper?: ((helper: OarSession | null) => void) | undefined;
-  onStopHelper?: ((helperId: string) => void) | undefined;
   onSessionStopped?: ((sessionId: string) => void) | undefined;
   /** The drawer as it is with no task open: its tabs and the section body. */
   children: ReactNode;
@@ -498,7 +416,6 @@ export function OpenedTaskDrawer({
   helperSessions = [],
   openedHelperId,
   onOpenHelper,
-  onStopHelper,
   onSessionStopped,
   children,
   createController,
@@ -524,7 +441,6 @@ export function OpenedTaskDrawer({
       helpers={taskHelpers}
       openedHelperId={openedHelperId}
       onOpenHelper={onOpenHelper}
-      onStopHelper={onStopHelper}
       onSessionStopped={onSessionStopped}
       {...(capabilities !== undefined ? { capabilities } : {})}
       {...(createController !== undefined ? { createController } : {})}
