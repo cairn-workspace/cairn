@@ -142,6 +142,7 @@ export interface MockState {
   channels?: Record<string, Row[]>;
   rejectSend?: boolean;
   todos?: unknown[];
+  helperSessions?: unknown[];
   archivedTodos?: unknown[];
   tasks?: unknown[];
   projects?: unknown[];
@@ -312,6 +313,7 @@ export async function mockLive(
     if (p === '/api/teams/t1/machines/here') return json({ machineId: state.hereMachineId ?? null });
     // OAR vNext machines pane reads the AGY runtime inventory; the generic
     // `json([])` fallback would crash its summarizer and blank the pane.
+    if (p === '/api/oar/sessions') return json({ sessions: state.helperSessions ?? [] });
     if (p === '/api/oar/runtimes/antigravity')
       return json({
         installation: { kind: 'unavailable' },

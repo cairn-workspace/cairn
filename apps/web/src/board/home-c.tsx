@@ -1,3 +1,5 @@
+import type { OarSession } from '@cairn/shared';
+import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
 import {
   Check,
@@ -24,7 +26,14 @@ import {
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useModelCatalog, useThreadModelControl } from '../api/conversation-model.js';
 import { toastCoordinatorNotReady } from '../api/coordinator-not-ready.js';
-import { useApiMutations, useMemories, useProjects } from '../api/hooks.js';
+import {
+  helperSessionsQueryKey,
+  tasksQueryKey,
+  useApiMutations,
+  useHelperSessions,
+  useMemories,
+  useProjects,
+} from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import {
   ChiefConversation,
@@ -623,6 +632,15 @@ export function HomeC({
     null,
   );
   const openedTaskId = activePane === 'tasks' ? searchParams.get(TASK_PARAM) : null;
+  const [openedHelperId, setOpenedHelperId] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const helperSessionsQuery = useHelperSessions(teamId, live);
+  const helperSessions = helperSessionsQuery.data ?? [];
+  const invalidateAfterSessionStop = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: helperSessionsQueryKey(teamId) });
+    void queryClient.invalidateQueries({ queryKey: ['todos', teamId] });
+    void queryClient.invalidateQueries({ queryKey: tasksQueryKey(teamId) });
+  }, [queryClient, teamId]);
   const [loadingDraft, setLoadingDraft] = useState('');
   const { chiefData } = surface;
   const chiefThreadId = chiefData.threadId ?? null;
@@ -751,10 +769,23 @@ export function HomeC({
   );
   const openTaskView = useCallback(
     (id: string | null) => {
+      if (id === null || id !== openedTaskId) {
+        setOpenedHelperId(null);
+      }
       if (id !== null && (activePane !== 'tasks' || !sidePanelVisible)) {
         sidePanelStore.openPane(convKey, 'tasks', lifecycleCtx);
       }
       navigateToPanelState({ pane: 'tasks', file: null, taskId: id }, { replace: true });
+    },
+    [activePane, convKey, lifecycleCtx, navigateToPanelState, openedTaskId, sidePanelVisible],
+  );
+  const openHelperView = useCallback(
+    (helper: OarSession, parentTodo: TodoRecord) => {
+      setOpenedHelperId(helper.id);
+      if (activePane !== 'tasks' || !sidePanelVisible) {
+        sidePanelStore.openPane(convKey, 'tasks', lifecycleCtx);
+      }
+      navigateToPanelState({ pane: 'tasks', file: null, taskId: parentTodo.id }, { replace: true });
     },
     [activePane, convKey, lifecycleCtx, navigateToPanelState, sidePanelVisible],
   );
@@ -1305,6 +1336,8 @@ export function HomeC({
       onOpenQuestion={openQuestion}
       query={tasksQuery}
       onOpenThread={openTaskView}
+      helperSessions={helperSessions}
+      onOpenHelper={openHelperView}
     />
   );
 
@@ -1920,6 +1953,10 @@ export function HomeC({
             onOpenTask={openTaskView}
             onClose={collapsePanel}
             toolbarSlot={<SheetToolbarSlot active={layout.fullWidth} />}
+            helperSessions={helperSessions}
+            openedHelperId={openedHelperId}
+            onOpenHelper={(helper) => setOpenedHelperId(helper?.id ?? null)}
+            onSessionStopped={invalidateAfterSessionStop}
           >
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               {/* Rex's pane header on the drawer sheet: the section tabs on the corner line at the top left (the

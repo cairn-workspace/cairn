@@ -199,6 +199,7 @@ export interface WorkerConversationProps extends OarWorkerStreamDependencies {
   helpers?: readonly OarSession[] | undefined;
   onOpenHelper?: ((helper: OarSession) => void) | undefined;
   onStopHelper?: ((helperId: string) => void) | undefined;
+  onStopped?: ((sessionId: string) => void) | undefined;
 }
 
 /** A task's conversation: the Coordinator's own conversation component at the `steps` disclosure. */
@@ -216,6 +217,7 @@ export function WorkerConversation({
   helpers = [],
   onOpenHelper,
   onStopHelper,
+  onStopped,
   createController,
   createClientMessageId,
 }: WorkerConversationProps) {
@@ -251,6 +253,7 @@ export function WorkerConversation({
       helpers={helpers}
       onOpenHelper={onOpenHelper}
       onStopHelper={onStopHelper}
+      onStopped={onStopped}
     />
   );
 }
@@ -267,6 +270,7 @@ export function WorkerConversationView({
   helpers = [],
   onOpenHelper,
   onStopHelper,
+  onStopped,
 }: {
   sessionId: string;
   draftScope: string;
@@ -279,6 +283,7 @@ export function WorkerConversationView({
   helpers?: readonly OarSession[];
   onOpenHelper?: ((helper: OarSession) => void) | undefined;
   onStopHelper?: ((helperId: string) => void) | undefined;
+  onStopped?: ((sessionId: string) => void) | undefined;
 }) {
   const { t } = useI18n();
   const mentionGroups = useMentionGroups();
@@ -302,6 +307,7 @@ export function WorkerConversationView({
     }
     stopOarWorker(helperId).then(
       (result) => {
+        onStopped?.(helperId);
         if (!result.aborted) {
           toast(result.status === 'stopping' ? t('正在停止') : t('这次运行已结束'));
         }
@@ -323,6 +329,7 @@ export function WorkerConversationView({
   const stop = () => {
     stopOarWorker(sessionId).then(
       (result) => {
+        onStopped?.(sessionId);
         if (!result.aborted)
           toast(result.status === 'stopping' ? t('正在停止') : t('这次运行已结束'));
       },

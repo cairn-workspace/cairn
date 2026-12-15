@@ -86,6 +86,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { threadTurnInFlight } from '../chief/orchestration-inflight.js';
 import { isServerUnreachable } from '../lib/error-copy.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
+import { listOarSessions } from '../oar/api.js';
 import { fetchWithSession, useAuth } from './auth.js';
 import { ApiError, api } from './client.js';
 import { computerQueryKeys } from './computer-query-scope.js';
@@ -234,6 +235,19 @@ export const useArchivedTodos = (teamId: string | undefined, enabled: boolean) =
 };
 
 export const tasksQueryKey = (teamId: string | undefined) => ['tasks', teamId] as const;
+
+export const helperSessionsQueryKey = (teamId: string | undefined) =>
+  ['oar-helpers', teamId] as const;
+
+export const useHelperSessions = (teamId: string | undefined, enabled: boolean) => {
+  const waitingForBootstrap = useBootstrapWaiting();
+  return useQuery({
+    queryKey: helperSessionsQueryKey(teamId),
+    queryFn: async () => (await listOarSessions({ kind: 'helper', limit: 200 })).sessions,
+    enabled: enabled && teamId !== undefined && !waitingForBootstrap,
+    staleTime: 10_000,
+  });
+};
 
 export const tasksQuery = (teamId: string | undefined) => ({
   queryKey: tasksQueryKey(teamId),

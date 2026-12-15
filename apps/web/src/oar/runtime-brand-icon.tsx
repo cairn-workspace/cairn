@@ -1,8 +1,38 @@
 import { type RuntimeBrand, runtimeBrandIcon, runtimeBrands } from '@botiverse/oar/brands';
 import { cn } from 'cn';
+import { useSyncExternalStore } from 'react';
 import { resolveStoredTheme, type Theme } from '../theme.js';
 
 const BRAND_REGISTRY: Readonly<Record<string, RuntimeBrand>> = runtimeBrands;
+
+function readDocumentTheme(): Theme {
+  if (typeof document !== 'undefined') {
+    const attr = document.documentElement.dataset.theme;
+    if (attr === 'light' || attr === 'dark') return attr;
+  }
+  return resolveStoredTheme();
+}
+
+function subscribeDocumentTheme(onChange: () => void): () => void {
+  if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') {
+    return () => {};
+  }
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-theme', 'class'],
+  });
+  return () => observer.disconnect();
+}
+
+function useDocumentTheme(override?: Theme): Theme {
+  const live = useSyncExternalStore(
+    subscribeDocumentTheme,
+    readDocumentTheme,
+    () => override ?? 'light',
+  );
+  return override ?? live;
+}
 
 export function runtimeBrandIconUri(
   runtime: string,
@@ -25,7 +55,7 @@ export interface RuntimeBrandIconProps {
 }
 
 export function RuntimeBrandIcon({ runtime, theme, className }: RuntimeBrandIconProps) {
-  const resolvedTheme = theme ?? resolveStoredTheme();
+  const resolvedTheme = useDocumentTheme(theme);
   const uri = runtimeBrandIconUri(runtime, resolvedTheme);
   if (uri !== null) {
     return (

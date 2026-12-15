@@ -3221,6 +3221,7 @@ export const EN: Record<string, string> = {
   独立: 'Isolated',
   '属于：{parent}': 'Belongs to: {parent}',
   停止助手: 'Stop helper',
+  停止任务: 'Stop task',
   内置子智能体未拆分: 'Native subagent usage is not split out',
   '已完成 {n}': 'Completed {n}',
   改动: 'Changes',
