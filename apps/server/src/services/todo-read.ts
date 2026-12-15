@@ -52,6 +52,7 @@ import {
   quotaResetsAtOf,
   readWaitingQuotaProbeAt,
   readWaitingQuotaWait,
+  TERMINAL_QUOTA_PHASES,
 } from './quota-classifier.js';
 import { type RetryBuildSlice, todoRetryStateOf } from './retry-policy.js';
 
@@ -494,7 +495,10 @@ function todoRelations(deps: OarStatusDeps, rows: readonly TodoRow[]) {
         ? sessionShips.get(row.latestBuildId)
         : undefined,
     quotaWait:
-      row.latestBuildId !== null && oarSessionIds.has(row.latestBuildId)
+      row.archivedAt === null &&
+      !TERMINAL_QUOTA_PHASES.has(row.phase) &&
+      row.latestBuildId !== null &&
+      oarSessionIds.has(row.latestBuildId)
         ? (quotaWaits.get(row.latestBuildId) ?? null)
         : null,
     latestBuild: row.latestBuildId === null ? undefined : latestBuilds.get(row.latestBuildId),

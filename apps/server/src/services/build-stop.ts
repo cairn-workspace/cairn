@@ -23,6 +23,7 @@ import {
   workerSessionForBuild,
   workerSessionForTodo,
 } from './queued-send.js';
+import { cancelQuotaWaitControl } from './quota-classifier.js';
 import { automaticRetryOwed } from './retry-policy.js';
 import { setTodoPhase } from './todos.js';
 
@@ -63,6 +64,7 @@ export function stopOarWorker(
       .set({ status: 'disposed', closedAt: now, updatedAt: now })
       .where(eq(session.id, sessionRow.id))
       .run();
+    cancelQuotaWaitControl(deps.db, sessionRow.id, now);
     closeOarWorkerCardsForSession(deps, sessionRow.id);
     return { delivered, status: 'disposed' };
   }
@@ -77,6 +79,7 @@ export function stopOarWorker(
     .set({ status, closedAt: null, updatedAt: now })
     .where(eq(session.id, sessionRow.id))
     .run();
+  cancelQuotaWaitControl(deps.db, sessionRow.id, now);
   closeOarWorkerCardsForSession(deps, sessionRow.id);
   if (delivered) {
     const timeoutMs = options.timeoutMs ?? STOP_ACK_TIMEOUT_MS;

@@ -58,6 +58,9 @@
 .scroll-fade {
   --scroll-fade-top: 0px;
   --scroll-fade-bottom: 0px;
+  transition:
+    --scroll-fade-top 160ms var(--ease-out-strong),
+    --scroll-fade-bottom 160ms var(--ease-out-strong);
   --fade-from: min(var(--scroll-fade-top), var(--scroll-fade-inset-top, 0px));
   -webkit-mask-image: linear-gradient(
     to bottom,
@@ -102,6 +105,9 @@
 .scroll-fade-h {
   --scroll-fade-left: 0px;
   --scroll-fade-right: 0px;
+  transition:
+    --scroll-fade-left 160ms var(--ease-out-strong),
+    --scroll-fade-right 160ms var(--ease-out-strong);
   -webkit-mask-image: linear-gradient(
     to right,
     transparent,
@@ -147,6 +153,11 @@
   --scroll-fade-bottom: 0px;
   --scroll-fade-left: 0px;
   --scroll-fade-right: 0px;
+  transition:
+    --scroll-fade-top 160ms var(--ease-out-strong),
+    --scroll-fade-bottom 160ms var(--ease-out-strong),
+    --scroll-fade-left 160ms var(--ease-out-strong),
+    --scroll-fade-right 160ms var(--ease-out-strong);
   -webkit-mask-image:
     linear-gradient(
       to bottom,

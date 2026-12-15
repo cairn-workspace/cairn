@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, test } from 'vitest';
-import { QuotaNotice, quotaNoticeInfo, type QuotaNoticeInfo } from '../src/board/quota-notice.js';
+import { QuotaNotice, quotaNoticeFingerprint, quotaNoticeInfo, type QuotaNoticeInfo } from '../src/board/quota-notice.js';
 import { formatRetryWhen, quotaResumePhrase, todoRetryPhrase } from '../src/board/retry-copy.js';
 import type { TodoRecord } from '../src/fixtures/records.js';
 import { setActiveLocale } from '../src/i18n/locale.js';
@@ -192,5 +192,29 @@ describe('formatRetryWhen, quotaResumePhrase, and quota wait wording', () => {
     const phrase = todoRetryPhrase(held());
     expect(phrase?.key).toBe('额度用完 · {model} · {time} 恢复');
     expect(phrase?.params?.model).toBe('claude-sonnet-5-5');
+  });
+
+  test('s276: archived and terminal-phase todos are filtered out defensively from quotaNoticeInfo', () => {
+    const archived = held({ id: 't-arch', archivedAt: WAIT_NOW });
+    const done = held({ id: 't-done', phase: 'done' });
+    const failed = held({ id: 't-fail', phase: 'failed' });
+    const stopped = held({ id: 't-stop', phase: 'stopped' });
+    const closed = held({ id: 't-closed', phase: 'closed' });
+    expect(quotaNoticeInfo([archived, done, failed, stopped, closed])).toBeNull();
+  });
+
+  test('s276: quotaNoticeFingerprint changes when count, probeAt, or lane changes and QuotaNotice renders dismiss button', () => {
+    const a = quotaNoticeFingerprint([lane({ count: 1, probeAt: LATER })]);
+    const b = quotaNoticeFingerprint([lane({ count: 2, probeAt: LATER })]);
+    const c = quotaNoticeFingerprint([lane({ count: 1, probeAt: SOONER })]);
+    expect(a).not.toBe(b);
+    expect(a).not.toBe(c);
+    const html = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(QuotaNotice, { infos: [lane({})], onDismiss: () => {} }),
+      }),
+    );
+    expect(html).toContain('data-testid="quota-notice-dismiss"');
   });
 });

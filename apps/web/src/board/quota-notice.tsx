@@ -4,6 +4,8 @@ import type { TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { formatRetryClock, formatRetryWhen } from './retry-copy.js';
 
+const TERMINAL_QUOTA_PHASES = new Set(['done', 'failed', 'stopped', 'closed']);
+
 export interface QuotaNoticeInfo {
   lane: string;
   kind: 'quota' | 'capacity';
@@ -22,6 +24,7 @@ export function quotaNoticeInfo(
   for (const todo of todos) {
     const quota = todo.quotaWait;
     if (quota == null) continue;
+    if (todo.archivedAt != null || TERMINAL_QUOTA_PHASES.has(todo.phase)) continue;
     if (todo.projectId != null && archivedProjectIds.has(todo.projectId)) continue;
     const lane = quota.label ?? quota.providerId;
     const key = `${lane}|${quota.kind}`;
@@ -50,7 +53,20 @@ export function quotaNoticeInfo(
   return groups.size === 0 ? null : [...groups.values()];
 }
 
-export function QuotaNotice({ infos }: { infos: QuotaNoticeInfo[] }) {
+export function quotaNoticeFingerprint(infos: readonly QuotaNoticeInfo[]): string {
+  return infos
+    .map((item) => `${item.lane}|${item.kind}|${item.count}|${item.probeAt}`)
+    .sort()
+    .join(';');
+}
+
+export function QuotaNotice({
+  infos,
+  onDismiss,
+}: {
+  infos: QuotaNoticeInfo[];
+  onDismiss?: (() => void) | undefined;
+}) {
   const { t } = useI18n();
   const single = infos.length === 1 ? infos[0] : null;
   const totalCount = infos.reduce((sum, item) => sum + item.count, 0);
@@ -85,6 +101,8 @@ export function QuotaNotice({ infos }: { infos: QuotaNoticeInfo[] }) {
       data-quota-banner=""
       title={label}
       why={why}
+      onDismiss={onDismiss}
+      dismissTestId="quota-notice-dismiss"
     />
   );
 }

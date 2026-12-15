@@ -1,4 +1,4 @@
-import type { QuotaWait } from '@cairn/shared';
+import type { Phase, QuotaWait } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { chiefMessage, type QuotaWaitRow } from '../db/schema.js';
@@ -52,4 +52,40 @@ export function readWaitingQuotaWait(db: Db, sessionId: string): QuotaWait | nul
 export function readWaitingQuotaProbeAt(db: Db, sessionId: string): number | null {
   const wait = readWaitingQuotaWait(db, sessionId);
   return wait !== null && Number.isFinite(wait.probeAt) ? wait.probeAt : null;
+}
+
+export const TERMINAL_QUOTA_PHASES: ReadonlySet<Phase> = new Set([
+  'done',
+  'failed',
+  'stopped',
+  'closed',
+]);
+
+export function cancelQuotaWaitControl(
+  db: Db,
+  sessionId: string,
+  now: number = Date.now(),
+): boolean {
+  const id = `${OAR_QUOTA_CONTROL_PREFIX}${sessionId}`;
+  const row = db
+    .select({ content: chiefMessage.content })
+    .from(chiefMessage)
+    .where(eq(chiefMessage.id, id))
+    .get();
+  if (row === undefined || typeof row.content !== 'string') return false;
+  try {
+    const parsed = JSON.parse(row.content) as {
+      kind?: unknown;
+      state?: unknown;
+      [k: string]: unknown;
+    };
+    if (parsed.kind !== OAR_QUOTA_CONTROL_KIND || parsed.state !== 'waiting') return false;
+    db.update(chiefMessage)
+      .set({ content: JSON.stringify({ ...parsed, state: 'cancelled', updatedAt: now }) })
+      .where(eq(chiefMessage.id, id))
+      .run();
+    return true;
+  } catch {
+    return false;
+  }
 }

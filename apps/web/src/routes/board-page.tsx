@@ -36,7 +36,7 @@ import { MESSAGE_PARAM } from '../board/message-jump.js';
 import { NotificationBanner, useNotificationBanner } from '../board/notify-banner.js';
 import { ProjectNotFound, ProjectsFailed, ProjectsLoading } from '../board/project-not-found.js';
 import { type SuggestableProject, suggestProjects } from '../board/project-suggestions.js';
-import { QuotaNotice, quotaNoticeInfo } from '../board/quota-notice.js';
+import { QuotaNotice, quotaNoticeFingerprint, quotaNoticeInfo } from '../board/quota-notice.js';
 import { SheetTitleRow } from '../board/sheet-toolbar-slot.js';
 import { useTasksView } from '../board/use-tasks-view.js';
 import { useChiefRoot } from '../chief/chief-root.js';
@@ -170,6 +170,33 @@ export function BoardPage() {
   );
   // Work that cannot run waits above the composer (C32).
   const quotaInfos = quotaNoticeInfo(todos, archivedProjectIds);
+  const quotaFingerprint = quotaInfos !== null ? quotaNoticeFingerprint(quotaInfos) : null;
+  const [dismissedQuotaFp, setDismissedQuotaFp] = useState<string | null>(() => {
+    try {
+      return window.localStorage.getItem('cairn.dismissedQuotaNotice');
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    if (quotaFingerprint === null && dismissedQuotaFp !== null) {
+      setDismissedQuotaFp(null);
+      try {
+        window.localStorage.removeItem('cairn.dismissedQuotaNotice');
+      } catch (err) {
+        console.debug('localStorage unavailable:', err);
+      }
+    }
+  }, [quotaFingerprint, dismissedQuotaFp]);
+  const dismissQuotaNotice = () => {
+    if (quotaFingerprint === null) return;
+    setDismissedQuotaFp(quotaFingerprint);
+    try {
+      window.localStorage.setItem('cairn.dismissedQuotaNotice', quotaFingerprint);
+    } catch (err) {
+      console.debug('localStorage unavailable:', err);
+    }
+  };
   const setup = useFirstRunSetup({ onlyWhenEmpty: true });
   const [setupSkipped, setSetupSkipped] = useState(firstRunSkipped);
   const homeBanner = notifyBanner.visible ? (
@@ -289,7 +316,11 @@ export function BoardPage() {
                 draftProjectId={resolvedProjectId}
                 projectName={resolvedProjectName}
                 banner={homeBanner}
-                waitNotice={quotaInfos != null ? <QuotaNotice infos={quotaInfos} /> : undefined}
+                waitNotice={
+                  quotaInfos != null && quotaFingerprint !== dismissedQuotaFp ? (
+                    <QuotaNotice infos={quotaInfos} onDismiss={dismissQuotaNotice} />
+                  ) : undefined
+                }
                 machines={machines}
                 coordinatorMachineId={live ? (chiefQ.data?.agentActor?.machineId ?? null) : null}
                 defaultMachineId={

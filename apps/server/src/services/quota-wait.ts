@@ -1,7 +1,7 @@
 import type { ModelRef, QuotaBlock, QuotaWait, UserRecord } from '@cairn/shared';
 import { eq, like, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, chiefMessage, type QuotaWaitRow, session } from '../db/schema.js';
+import { build, chiefMessage, type QuotaWaitRow, session, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { proposalCardId, proposeAction } from './action-proposals.js';
 import { meteredDispatchCard, oarMeteredDispatchAction } from './action-registry.js';
@@ -23,7 +23,11 @@ import {
 } from './oar-worker-dispatch.js';
 import type { VapidKeys } from './push.js';
 import { isEndedOarSessionStatus } from './queued-send.js';
-import { OAR_QUOTA_CONTROL_KIND, OAR_QUOTA_CONTROL_PREFIX } from './quota-classifier.js';
+import {
+  OAR_QUOTA_CONTROL_KIND,
+  OAR_QUOTA_CONTROL_PREFIX,
+  TERMINAL_QUOTA_PHASES,
+} from './quota-classifier.js';
 import { localeOfTeam } from './user-locale.js';
 
 export { isQuotaOrRateLimitError, quotaResetsAtOf } from './quota-classifier.js';
@@ -50,7 +54,8 @@ interface OarQuotaControl {
   kind: typeof CONTROL_KIND;
   sessionId: string;
   teamId: string;
-  state: 'waiting' | 'resumed' | 'switched';
+  state: 'waiting' | 'resumed' | 'switched' | 'cancelled';
+  userOptedOut?: boolean;
   quota: QuotaWaitRow;
   createdAt: number;
   updatedAt: number;
@@ -224,12 +229,13 @@ export function applyOarQuotaWait(
       : retryAfterMs !== null
         ? now + Math.min(retryAfterMs, QUOTA_PROBE_MAX_MS)
         : now + Math.min(QUOTA_PROBE_BASE_MS * 2 ** Math.max(0, attempts - 1), QUOTA_PROBE_MAX_MS);
-  const optedOut = prior?.state === 'waiting' && sameLane && prior.quota.userResumeAt === null;
+  const optedOut = prior?.state === 'waiting' && sameLane && prior.userOptedOut === true;
   const control: OarQuotaControl = {
     kind: CONTROL_KIND,
     sessionId: input.sessionId,
     teamId: input.teamId,
     state: 'waiting',
+    userOptedOut: optedOut,
     quota: {
       kind: input.block.kind,
       providerId: input.block.providerId,
@@ -318,6 +324,7 @@ export function setQuotaResume(
   }
   const next: OarQuotaControl = {
     ...control,
+    userOptedOut: !resume,
     quota: { ...control.quota, userResumeAt: resume ? control.quota.probeAt : null },
     updatedAt: nowMs(),
   };
@@ -359,7 +366,23 @@ export function sweepQuotaWaitSteps(deps: QuotaWaitDeps, now: number = nowMs()):
     .all()) {
     const control = controlOf(row);
     if (control === null || control.state !== 'waiting') continue;
-    const dueAt = control.quota.userResumeAt;
+    const sessionData = sessionRow(deps, control.sessionId);
+    const linkedTodo = deps.db
+      .select()
+      .from(todo)
+      .where(eq(todo.latestBuildId, control.sessionId))
+      .get();
+    if (
+      sessionData === undefined ||
+      isEndedOarSessionStatus(sessionData.status) ||
+      linkedTodo?.archivedAt != null ||
+      (linkedTodo !== undefined && TERMINAL_QUOTA_PHASES.has(linkedTodo.phase))
+    ) {
+      writeControl(deps, { ...control, state: 'cancelled', updatedAt: now });
+      continue;
+    }
+    if (control.userOptedOut === true) continue;
+    const dueAt = control.quota.userResumeAt ?? control.quota.probeAt;
     if (dueAt === null || dueAt === undefined || dueAt > now) continue;
     const text = `The ${control.quota.providerId} ${control.quota.kind} wait is over. Resume the work you paused for rate limiting; if it still fails, report the new error honestly.`;
     if (releaseOne(deps, control, text, 'resumed')) released += 1;

@@ -21,3 +21,26 @@ test('no-suspend baseline: the 01 scenario home has zero quota banners (legacy z
   await expect(page.getByTestId('home-c')).toBeVisible();
   await expect(page.locator('[data-quota-banner]')).toHaveCount(0);
 });
+
+test('s276: QuotaNotice dismiss button hides the banner across reloads and reappears on a new quota event', async ({
+  page,
+}) => {
+  await page.goto(QUOTA);
+  const banner = page.locator('[data-quota-banner]');
+  await expect(banner).toBeVisible();
+
+  const dismissBtn = page.getByTestId('quota-notice-dismiss');
+  await expect(dismissBtn).toBeVisible();
+  await dismissBtn.click();
+  await expect(banner).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.getByTestId('home-c')).toBeVisible();
+  await expect(banner).toHaveCount(0);
+
+  await page.evaluate(() => {
+    window.localStorage.setItem('cairn.dismissedQuotaNotice', 'stale-fingerprint');
+  });
+  await page.reload();
+  await expect(banner).toBeVisible();
+});

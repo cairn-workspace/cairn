@@ -23,7 +23,8 @@ const TONE_INK: Record<ComposerNoticeTone, string> = {
   danger: 'text-destructive',
 };
 
-export const COMPOSER_NOTICE_WRAP_CLS = 'mx-auto mb-2 w-[calc(100%-2rem)] max-w-chat flex-none';
+export const COMPOSER_NOTICE_WRAP_CLS =
+  'mx-auto mt-2 mb-2 w-[calc(100%-2rem)] max-w-chat flex-none';
 
 export const COMPOSER_NOTICE_ACTION_CLS = 'flex-none pointer-coarse:h-11';
 

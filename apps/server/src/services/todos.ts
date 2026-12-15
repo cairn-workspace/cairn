@@ -48,6 +48,7 @@ import { notifyTodo } from './notifications.js';
 import { reconcileOwners } from './owner.js';
 import { assertPhaseTransition, canManualMovePhase } from './phase.js';
 import { isPersonalSpace } from './project-scope.js';
+import { cancelQuotaWaitControl, TERMINAL_QUOTA_PHASES } from './quota-classifier.js';
 import { ARCHIVED_SCHEDULE_PAUSE_REASON, pauseTodoSchedule } from './schedules.js';
 import {
   abandonsQuestions,
@@ -108,7 +109,10 @@ export function setTodoArchived(deps: TodoDeps, id: string, archived: boolean): 
     .set({ archivedAt: archived ? nowMs() : null, v: row.v + 1 })
     .where(eq(todo.id, id))
     .run();
-  if (archived) pauseTodoSchedule(deps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
+  if (archived) {
+    pauseTodoSchedule(deps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
+    if (row.latestBuildId !== null) cancelQuotaWaitControl(deps.db, row.latestBuildId);
+  }
   reconcileOwners(deps, [id]);
   const record = getTodo(deps, id);
   if (record) deps.hub.publishTodoDoc(record.teamId, record);
@@ -525,6 +529,11 @@ export function setTodoPhase(
   if (to === 'done' && !options.landedMerge && options.cause !== 'stop')
     assertCorrectionDone(db, row);
   return withCommitEffects(deps, (txDeps) => {
+    const at = nowMs();
+    if (TERMINAL_QUOTA_PHASES.has(to)) {
+      const buildId = extra.latestBuildId ?? row.latestBuildId;
+      if (buildId !== null) cancelQuotaWaitControl(txDeps.db, buildId, at);
+    }
     if (abandonsQuestions(to) && row.latestBuildId !== null) {
       cancelPendingWorkerQuestions(
         txDeps,
@@ -532,7 +541,6 @@ export function setTodoPhase(
         'The thread moved on before an answer.',
       );
     }
-    const at = nowMs();
     txDeps.db
       .update(todo)
       .set({
