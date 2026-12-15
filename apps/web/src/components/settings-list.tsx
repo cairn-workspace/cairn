@@ -316,7 +316,10 @@ export function SettingsSection({
       className={cn('flex flex-col', rows ? 'gap-3' : 'gap-2', className)}
     >
       <div
-        className={cn('flex min-h-7 items-center justify-between gap-3', !flat && !rows && 'px-1')}
+        className={cn(
+          'flex min-h-7 flex-wrap items-center justify-between gap-x-3 gap-y-2',
+          !flat && !rows && 'px-1',
+        )}
       >
         <div className="flex min-w-0 items-center gap-1.5">
           <h2 className={cn(SETTINGS_SECTION_TITLE_CLS, 'truncate')}>{title}</h2>

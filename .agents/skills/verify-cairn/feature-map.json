@@ -2922,6 +2922,7 @@
           "apps/web/test/error-boundary.test.ts",
           "apps/web/test/first-run-onboarding-ux.test.ts",
           "apps/web/test/fluid-motion-system.test.ts",
+          "apps/web/test/frequent-models-import.test.ts",
           "apps/web/test/home-c-channel-stream.test.ts",
           "apps/web/test/lobehub-mono.test.ts",
           "apps/web/test/mcp-oauth-relay-ui.test.ts",

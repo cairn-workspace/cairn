@@ -1680,6 +1680,11 @@ export const EN: Record<string, string> = {
   重置: 'Reset',
   '重置 {project} 的模型设置': 'Reset model settings for {project}',
   常用模型: 'Frequently used models',
+  按服务商导入: 'Import by provider',
+  导入全部可用模型: 'Import all available models',
+  '{count} 个服务商': '{count#1 provider|# providers}',
+  '已从 {provider} 导入 {count} 个模型': 'Imported {count#1 model|# models} from {provider}',
+  '已导入全部 {count} 个可用模型': 'Imported all {count#1 available model|# available models}',
   'Coordinator 只从这里挑选任务模型；你在聊天里点名其他模型时，它会先加进这里。':
     'The Coordinator picks task models only from this list; when you name another model in chat, it adds it here first.',
   '暂无可添加的模型。': 'No models available to add.',

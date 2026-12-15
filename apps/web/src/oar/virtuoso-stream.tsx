@@ -11,6 +11,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from 'react';
 import { type Components, Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 
@@ -22,6 +23,49 @@ export function shouldSnapToBottom(
   deadband = SNAP_BOTTOM_DEADBAND_PX,
 ): boolean {
   return Math.abs(scrollTop - maxTop) > deadband;
+}
+
+export interface WheelUpYankGuard {
+  arm: (scrollTop: number) => void;
+  clear: () => void;
+  filterScrollTop: (currentTop: number) => number | null;
+}
+
+export function createWheelUpYankGuard(
+  windowMs = 250,
+  now: () => number = () => Date.now(),
+): WheelUpYankGuard {
+  let active: { until: number; minTop: number } | null = null;
+  return {
+    arm(scrollTop) {
+      const ts = now();
+      active = {
+        until: ts + windowMs,
+        minTop:
+          active !== null && ts <= active.until ? Math.min(active.minTop, scrollTop) : scrollTop,
+      };
+    },
+    clear() {
+      active = null;
+    },
+    filterScrollTop(currentTop) {
+      if (active === null) return null;
+      if (now() > active.until) {
+        active = null;
+        return null;
+      }
+      if (currentTop <= active.minTop) {
+        active.minTop = currentTop;
+        return null;
+      }
+      if (currentTop > active.minTop + 24) {
+        const target = active.minTop;
+        active = null;
+        return target;
+      }
+      return null;
+    },
+  };
 }
 
 export type BottomSnapController = {
@@ -230,6 +274,8 @@ export function VirtuosoStream({
   const justPinnedRef = useRef(false);
   const lastScrollTopRef = useRef<number | null>(null);
   const snapFrameRef = useRef(0);
+  const wheelUpGuardRef = useRef(createWheelUpYankGuard());
+  const [initialJumpDone, setInitialJumpDone] = useState(false);
   const listElementRef = useRef<HTMLDivElement | null>(null);
   const pendingAnchorRef = useRef<{
     index: string;
@@ -305,6 +351,7 @@ export function VirtuosoStream({
   } else if (!prevFollowOutputRef.current && followOutput && initialScroll === 'bottom') {
     pinBottomRef.current = true;
     justPinnedRef.current = true;
+    wheelUpGuardRef.current.clear();
   }
   prevFollowOutputRef.current = followOutput;
 
@@ -412,6 +459,8 @@ export function VirtuosoStream({
   useEffect(() => {
     settledRef.current = false;
     snapControllerRef.current.reset();
+    wheelUpGuardRef.current.clear();
+    setInitialJumpDone(false);
   }, [cacheKey]);
 
   const earlierRef = useRef(earlier);
@@ -434,6 +483,7 @@ export function VirtuosoStream({
       frame2 = requestAnimationFrame(() => {
         if (pinBottomRef.current) snapToBottom();
         settledRef.current = true;
+        setInitialJumpDone(true);
         const curEarlier = earlierRef.current;
         if (
           hasEarlierRef.current &&
@@ -485,12 +535,17 @@ export function VirtuosoStream({
       if (event.deltaY < 0) {
         pinBottomRef.current = false;
         settledRef.current = true;
+        wheelUpGuardRef.current.arm(scrollParent.scrollTop);
+        setInitialJumpDone(true);
+      } else if (event.deltaY > 0) {
+        wheelUpGuardRef.current.clear();
       }
     };
     const onTouchMove = () => {
       pendingAnchorRef.current = null;
       pinBottomRef.current = false;
       settledRef.current = true;
+      setInitialJumpDone(true);
     };
     const onScroll = () => {
       if (programmaticScrollRef.current && pinBottomRef.current) {
@@ -498,6 +553,16 @@ export function VirtuosoStream({
       }
       if (!settledRef.current && pinBottomRef.current) {
         return;
+      }
+      if (!pinBottomRef.current) {
+        const restoredTop = wheelUpGuardRef.current.filterScrollTop(scrollParent.scrollTop);
+        if (restoredTop !== null) {
+          scrollParent.scrollTop = restoredTop;
+          lastScrollTopRef.current = restoredTop;
+          return;
+        }
+      } else {
+        wheelUpGuardRef.current.clear();
       }
       const currentTop = scrollParent.scrollTop;
       const prevTop = lastScrollTopRef.current;
@@ -549,6 +614,7 @@ export function VirtuosoStream({
       scrollToIndex: (index, options) => {
         if (index < 0 || index >= keys.length) return;
         pendingAnchorRef.current = null;
+        wheelUpGuardRef.current.clear();
         virtuosoRef.current?.scrollToIndex({
           index,
           align: options?.align ?? 'center',
@@ -670,7 +736,7 @@ export function VirtuosoStream({
       customScrollParent={scrollParent}
       totalCount={keys.length}
       firstItemIndex={firstItemIndex}
-      initialTopMostItemIndex={initialTopMostItemIndex}
+      initialTopMostItemIndex={initialJumpDone ? undefined : initialTopMostItemIndex}
       defaultItemHeight={defaultItemHeight}
       increaseViewportBy={{
         top: Math.min(overscan * 40, 240),

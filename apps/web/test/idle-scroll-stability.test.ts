@@ -6,6 +6,7 @@ import { prewarmDesktopIds, prewarmDesktopKey } from '../src/board/machines-pane
 import {
   SNAP_BOTTOM_DEADBAND_PX,
   createBottomSnapController,
+  createWheelUpYankGuard,
   shouldSnapToBottom,
 } from '../src/oar/virtuoso-stream.js';
 
@@ -112,5 +113,28 @@ describe('s280 idle scroll stability & animation pause', () => {
     expect(css).toContain('html[data-page-hidden="true"]');
     expect(css).toContain('[data-state="closed"]');
     expect(css).toContain('animation-play-state: paused');
+  });
+
+  it('wheelUpYankGuard restores unexpected downward yanks within windowMs while tracking upward travel', () => {
+    let clock = 1000;
+    const guard = createWheelUpYankGuard(250, () => clock);
+
+    expect(guard.filterScrollTop(1200)).toBeNull();
+
+    guard.arm(1000);
+    expect(guard.filterScrollTop(850)).toBeNull();
+    clock += 20;
+    guard.arm(900);
+    expect(guard.filterScrollTop(870)).toBeNull();
+    expect(guard.filterScrollTop(1150)).toBe(850);
+    expect(guard.filterScrollTop(1200)).toBeNull();
+
+    guard.arm(700);
+    clock += 300;
+    expect(guard.filterScrollTop(1100)).toBeNull();
+
+    guard.arm(600);
+    guard.clear();
+    expect(guard.filterScrollTop(1100)).toBeNull();
   });
 });

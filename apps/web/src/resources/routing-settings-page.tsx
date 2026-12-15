@@ -7,11 +7,17 @@ import type {
   TeamRoutingSettings,
   ThinkingLevel,
   TopModel,
+  TopModelsEnvelope,
 } from '@cairn/shared';
+import { useQueryClient } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
-import { useFrequentModels, useFrequentModelsMutations } from '../api/frequent-models.js';
+import {
+  FREQUENT_MODELS_KEY,
+  useFrequentModels,
+  useFrequentModelsMutations,
+} from '../api/frequent-models.js';
 import { useApiMutations, useMachines, useModelSources, useProjects } from '../api/hooks.js';
 import { toModelOptions } from '../api/mappers.js';
 import { ROUTE_USE_LABELS, type RuleRepair } from '../api/model-routing.js';
@@ -25,11 +31,16 @@ import { currentOption, ModelPicker, type RuleModel } from '../components/settin
 import { SettingsCard, SettingsRow } from '../components/settings-list.js';
 import { ProjectGlyph } from '../components/shell/sidebar-project.js';
 import { Button } from '../components/ui/button.js';
-import { toastError } from '../components/ui/toaster.js';
+import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import type { ModelOption } from '../fixtures/records.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
-import { FrequentModelsCard } from './frequent-models-card.js';
+import {
+  FrequentModelsCard,
+  type FrequentModelsChangeMeta,
+  toConfiguredImportOptions,
+  undoImportedModels,
+} from './frequent-models-card.js';
 import { COORDINATOR_ROUTE_ANCHOR } from './hrefs.js';
 import { RuleIssueNotices } from './rule-issue-notices.js';
 import type { useRuleFix } from './rule-repair.js';
@@ -293,20 +304,59 @@ export function ModelRulesSection({
   const machinesQ = useMachines(teamId, live);
   const modelSourcesQ = useModelSources(teamId, live);
   const mutations = useRoutingSettingsMutations(teamId);
+  const queryClient = useQueryClient();
   const frequentQ = useFrequentModels(teamId, live);
   const frequentMutations = useFrequentModelsMutations(teamId);
   const [fixtureFrequent, setFixtureFrequent] = useState(fixture.resources?.topModels ?? []);
   const frequent = live ? (frequentQ.data?.models ?? []) : fixtureFrequent;
-  const saveFrequent = (next: TopModel[], reason?: 'reorder') => {
+  const latestFrequentRef = useRef(frequent);
+  latestFrequentRef.current = frequent;
+  const notifyImportUndo = (added: TopModel[], providerLabel?: string) => {
+    let undone = false;
+    const message =
+      providerLabel !== undefined
+        ? t('已从 {provider} 导入 {count} 个模型', {
+            provider: providerLabel,
+            count: added.length,
+          })
+        : t('已导入全部 {count} 个可用模型', { count: added.length });
+    toastSuccess(message, {
+      label: t('撤销'),
+      onClick: () => {
+        if (undone) return;
+        undone = true;
+        if (!live) {
+          setFixtureFrequent((current) => undoImportedModels(current, added));
+          return;
+        }
+        const current =
+          queryClient.getQueryData<TopModelsEnvelope>([FREQUENT_MODELS_KEY, teamId])?.models ??
+          latestFrequentRef.current;
+        const reverted = undoImportedModels(current, added);
+        frequentMutations.put.mutate(reverted, {
+          onError: (error) => toastError(t('撤销失败，请重试。'), error),
+        });
+      },
+    });
+  };
+  const saveFrequent = (next: TopModel[], meta?: FrequentModelsChangeMeta) => {
     if (!canSaveFrequentModels(live, frequentQ)) return;
     if (!live) {
       setFixtureFrequent(next);
+      if (meta !== undefined && meta !== 'reorder') {
+        notifyImportUndo(meta.added, meta.providerLabel);
+      }
       return;
     }
     frequentMutations.put.mutate(next, {
+      onSuccess: () => {
+        if (meta !== undefined && meta !== 'reorder') {
+          notifyImportUndo(meta.added, meta.providerLabel);
+        }
+      },
       onError: (error) =>
         toastError(
-          reason === 'reorder' ? t('顺序未能保存，已恢复原来的顺序。') : t('保存失败，请重试。'),
+          meta === 'reorder' ? t('顺序未能保存，已恢复原来的顺序。') : t('保存失败，请重试。'),
           error,
         ),
     });
@@ -315,9 +365,11 @@ export function ModelRulesSection({
     ? (settingsQ.data ?? EMPTY_SETTINGS)
     : (fixture.resources?.routingSettings ?? EMPTY_SETTINGS);
   const machineRows = live ? (machinesQ.data ?? []) : (fixture.resources?.machines ?? []);
-  const options = toModelOptions(
-    live ? (modelSourcesQ.data?.sources ?? []) : (fixture.resources?.providerSources ?? []),
-  );
+  const sources = live
+    ? (modelSourcesQ.data?.sources ?? [])
+    : (fixture.resources?.providerSources ?? []);
+  const options = toModelOptions(sources);
+  const importOptions = toConfiguredImportOptions(sources);
   const { hash } = useLocation();
   const loaded = !live || settingsQ.data !== undefined;
   const issueCount = settings.ruleIssues?.length ?? 0;
@@ -394,7 +446,12 @@ export function ModelRulesSection({
             />
           ))}
         </SettingsCard>
-        <FrequentModelsCard models={frequent} options={options} onChange={saveFrequent} />
+        <FrequentModelsCard
+          models={frequent}
+          options={options}
+          importOptions={importOptions}
+          onChange={saveFrequent}
+        />
         <ProjectOverrides options={options} />
       </div>
     </QueryBoundary>

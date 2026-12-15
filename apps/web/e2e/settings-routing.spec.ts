@@ -844,3 +844,223 @@ const SOURCE_DEVIN = {
   models: [{ id: 'swe-2-1-medium', name: 'SWE-2.1' }],
 };
 
+test('import by provider lists only configured providers with addable models, deduplicates on PUT, supports import all and undo, and rolls back on failure', async ({
+  page,
+}) => {
+  type TopModelItem = { provider: string; modelId: string; thinkingLevel: string | null };
+  let models: TopModelItem[] = [
+    { provider: 'relay', modelId: 'glm-5.3', thinkingLevel: 'high' },
+    { provider: 'already-full', modelId: 'only-one', thinkingLevel: null },
+  ];
+  let failPut = false;
+  const puts: TopModelItem[][] = [];
+  await mockLive(page, { threads: [], messages: [] }, (path, route, json) => {
+    const method = route.request().method();
+    if (path === '/api/teams/t1/top-models' && method === 'GET') {
+      return json({ models, updatedAt: puts.length + 1 });
+    }
+    if (path === '/api/teams/t1/top-models' && method === 'PUT') {
+      const body = route.request().postDataJSON() as { models: TopModelItem[] };
+      if (failPut) {
+        return json({ error: 'save failed' }, 500);
+      }
+      puts.push(body.models);
+      models = body.models;
+      return json({ models, updatedAt: puts.length + 1 });
+    }
+    if (path === '/api/teams/t1/machines') return json([]);
+    if (path === '/api/teams/t1/model-sources') {
+      return json({
+        sources: [
+          {
+            runtime: 'pi',
+            provider: 'relay',
+            providerLabel: 'Domestic Proxy',
+            installed: true,
+            runnable: true,
+            hostname: 'exec-mac',
+            models: [
+              { id: 'glm-5.3', name: 'GLM-5.3' },
+              { id: 'qwen-3', name: 'Qwen 3' },
+              { id: 'dead-1', name: 'Dead Model', liveness: 'dead' },
+            ],
+          },
+          {
+            runtime: 'pi',
+            provider: 'already-full',
+            providerLabel: 'Already Full Provider',
+            installed: true,
+            runnable: true,
+            hostname: 'exec-mac',
+            models: [{ id: 'only-one', name: 'Only One' }],
+          },
+          {
+            runtime: 'pi',
+            provider: 'empty-provider',
+            providerLabel: 'Empty Provider',
+            installed: true,
+            runnable: true,
+            hostname: 'exec-mac',
+            models: [],
+          },
+          {
+            runtime: 'pi',
+            provider: 'unconfigured',
+            providerLabel: 'Unconfigured Provider',
+            installed: true,
+            runnable: false,
+            hostname: 'exec-mac',
+            models: [{ id: 'nope-1', name: 'Nope 1' }],
+          },
+          {
+            runtime: 'claude-code',
+            installed: true,
+            hostname: 'exec-mac',
+            machineId: 'm1',
+            auth: { state: 'not-logged-in' },
+            models: [{ id: 'claude-opus-5-5', name: 'Claude Opus 5.5' }],
+          },
+          {
+            runtime: 'antigravity',
+            installed: false,
+            hostname: 'exec-mac',
+            machineId: 'm1',
+            models: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon' }],
+          },
+          {
+            runtime: 'devin',
+            installed: true,
+            runnable: true,
+            hostname: 'exec-mac',
+            machineId: 'm1',
+            models: [
+              { id: 'swe-2-1-medium', name: 'SWE-2.1' },
+              { id: 'swe-2-flash-medium', name: 'SWE-2 Flash' },
+            ],
+          },
+        ],
+      });
+    }
+    return undefined;
+  });
+
+  await page.goto('/app/settings/routing?tab=routing');
+  const card = page.getByRole('dialog', { name: '设置' }).getByTestId('frequent-models');
+  await expect(card.getByTestId('frequent-model-row')).toHaveCount(2);
+
+  await card.getByTestId('frequent-models-import').click();
+  const menu = page.getByTestId('frequent-models-import-menu');
+  await expect(menu).toBeVisible();
+  const importRows = menu.locator('.frequent-models-import-row');
+  await expect(importRows).toHaveCount(3);
+  await expect(importRows.nth(0)).toContainText('导入全部可用模型');
+  await expect(importRows.nth(0)).toContainText('3 个模型');
+  await expect(importRows.nth(1)).toContainText('Domestic Proxy');
+  await expect(importRows.nth(1)).toContainText('1 个模型');
+  await expect(importRows.nth(2)).toContainText('Devin');
+  await expect(importRows.nth(2)).toContainText('2 个模型');
+  for (const hidden of [
+    'Already Full Provider',
+    'Empty Provider',
+    'Unconfigured Provider',
+    'Claude Code',
+    'Antigravity',
+  ]) {
+    await expect(menu).not.toContainText(hidden);
+  }
+
+  await importRows.nth(2).click();
+  await expect
+    .poll(() => puts.at(-1))
+    .toEqual([
+      { provider: 'relay', modelId: 'glm-5.3', thinkingLevel: 'high' },
+      { provider: 'already-full', modelId: 'only-one', thinkingLevel: null },
+      { provider: 'devin', modelId: 'swe-2-1-medium', thinkingLevel: null },
+      { provider: 'devin', modelId: 'swe-2-flash-medium', thinkingLevel: null },
+    ]);
+  await expect(card.getByTestId('frequent-model-row')).toHaveCount(4);
+
+  const devinToast = page.locator('[data-sonner-toast]', { hasText: '已从 Devin 导入 2 个模型' });
+  await expect(devinToast).toBeVisible();
+  await devinToast.locator('button', { hasText: '撤销' }).click();
+  await expect
+    .poll(() => puts.at(-1))
+    .toEqual([
+      { provider: 'relay', modelId: 'glm-5.3', thinkingLevel: 'high' },
+      { provider: 'already-full', modelId: 'only-one', thinkingLevel: null },
+    ]);
+  await expect(card.getByTestId('frequent-model-row')).toHaveCount(2);
+
+  await card.getByTestId('frequent-models-import').click();
+  await page
+    .getByTestId('frequent-models-import-menu')
+    .locator('.frequent-models-import-row', { hasText: '导入全部可用模型' })
+    .click();
+  await expect
+    .poll(() => puts.at(-1))
+    .toEqual([
+      { provider: 'relay', modelId: 'glm-5.3', thinkingLevel: 'high' },
+      { provider: 'already-full', modelId: 'only-one', thinkingLevel: null },
+      { provider: 'relay', modelId: 'qwen-3', thinkingLevel: null },
+      { provider: 'devin', modelId: 'swe-2-1-medium', thinkingLevel: null },
+      { provider: 'devin', modelId: 'swe-2-flash-medium', thinkingLevel: null },
+    ]);
+  await expect(card.getByTestId('frequent-model-row')).toHaveCount(5);
+  await expect(card.getByTestId('frequent-models-import')).toHaveCount(0);
+
+  const allToast = page.locator('[data-sonner-toast]', { hasText: '已导入全部 3 个可用模型' });
+  await expect(allToast).toBeVisible();
+  await allToast.locator('button', { hasText: '撤销' }).click();
+  await expect(card.getByTestId('frequent-model-row')).toHaveCount(2);
+  await expect(card.getByTestId('frequent-models-import')).toBeVisible();
+
+  failPut = true;
+  await card.getByTestId('frequent-models-import').click();
+  await page
+    .getByTestId('frequent-models-import-menu')
+    .locator('.frequent-models-import-row', { hasText: 'Devin' })
+    .click();
+  await expect(
+    page.locator('[data-sonner-toast]', { hasText: '保存失败，请重试。' }),
+  ).toBeVisible();
+  await expect(
+    page.locator('[data-sonner-toast]', { hasText: '已从 Devin 导入' }),
+  ).toHaveCount(0);
+  await expect(card.getByTestId('frequent-model-row')).toHaveCount(2);
+});
+
+test('import by provider renders cleanly at 1440px and 390px in light and dark modes without horizontal overflow', async ({
+  page,
+}) => {
+  const combos = [
+    { width: 1440, height: 900, colorScheme: 'light' as const },
+    { width: 1440, height: 900, colorScheme: 'dark' as const },
+    { width: 390, height: 844, colorScheme: 'light' as const },
+    { width: 390, height: 844, colorScheme: 'dark' as const },
+  ];
+  for (const combo of combos) {
+    await page.setViewportSize({ width: combo.width, height: combo.height });
+    await page.emulateMedia({ colorScheme: combo.colorScheme });
+    await page.goto('/app/settings/routing?scenario=routing-settings&tab=routing');
+    const card = page.getByRole('dialog', { name: '设置' }).getByTestId('frequent-models');
+    await expect(card.getByTestId('frequent-models-import')).toBeVisible();
+    await expect(card.getByTestId('frequent-models-add')).toBeVisible();
+    const overflow = await card.evaluate(
+      (el) =>
+        el.scrollWidth > el.clientWidth + 1 ||
+        document.documentElement.scrollWidth > window.innerWidth + 1,
+    );
+    expect(overflow, `${combo.width}px ${combo.colorScheme}`).toBe(false);
+    await card.getByTestId('frequent-models-import').click();
+    const menu = page.getByTestId('frequent-models-import-menu');
+    await expect(menu).toBeVisible();
+    const menuBox = await menu.boundingBox();
+    expect(menuBox).not.toBeNull();
+    if (menuBox !== null) {
+      expect(menuBox.x).toBeGreaterThanOrEqual(0);
+      expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(combo.width + 1);
+    }
+    await page.keyboard.press('Escape');
+  }
+});
+
