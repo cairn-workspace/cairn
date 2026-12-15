@@ -22,15 +22,21 @@
 
   const DEVICE_TOKEN_PREFIX = 'cairn_dev_';
   const DEVICE_TOKEN_MINT_PATH = '/api/auth/device-token';
+  const REMOTE_DESCRIPTOR_PATH = '/api/remote/descriptor';
   const NO_AUTO_RETRY_PATHS = new Set([
     '/api/auth/access',
     '/api/auth/password',
     '/api/auth/signout',
     DEVICE_TOKEN_MINT_PATH,
+    REMOTE_DESCRIPTOR_PATH,
   ]);
   let cachedOrigin = null;
   let cachedTokenLoaded = false;
   let cachedDeviceToken = null;
+  let cachedEnvOrigin = null;
+  let cachedEnvLoaded = false;
+  let cachedEnvironmentId = null;
+  let inFlightDescriptor = null;
   let inFlightExchange = null;
   let inFlightMint = null;
   let autoMintAttemptedOrigin = null;
@@ -42,11 +48,44 @@
     return typeof origin === 'string' && origin !== '' && origin !== 'null' ? origin : null;
   };
 
+  const rawFetchRef = typeof window.fetch === 'function' ? window.fetch.bind(window) : null;
+
+  const loadOriginEnvironmentId = async (origin) => {
+    if (!origin || rawFetchRef === null) return null;
+    if (cachedEnvOrigin === origin && cachedEnvLoaded) return cachedEnvironmentId;
+    if (inFlightDescriptor !== null) return inFlightDescriptor;
+    inFlightDescriptor = (async () => {
+      try {
+        const res = await rawFetchRef(REMOTE_DESCRIPTOR_PATH, {
+          method: 'GET',
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        if (!res.ok) return null;
+        const body = await res.json().catch(() => null);
+        const envId =
+          typeof body?.environmentId === 'string' && body.environmentId.trim() !== ''
+            ? body.environmentId.trim()
+            : null;
+        cachedEnvOrigin = origin;
+        cachedEnvLoaded = true;
+        cachedEnvironmentId = envId;
+        return envId;
+      } catch {
+        return null;
+      } finally {
+        inFlightDescriptor = null;
+      }
+    })();
+    return inFlightDescriptor;
+  };
+
   const loadOriginDeviceToken = async (origin) => {
     if (!origin) return null;
     if (cachedOrigin === origin && cachedTokenLoaded) return cachedDeviceToken;
     try {
-      const token = await invoke('host_get_device_token', { origin });
+      const environmentId = await loadOriginEnvironmentId(origin);
+      const token = await invoke('host_get_device_token', { origin, environmentId });
       cachedOrigin = origin;
       cachedTokenLoaded = true;
       cachedDeviceToken =
@@ -57,15 +96,24 @@
     }
   };
 
-  const saveOriginDeviceToken = async (origin, token) => {
+  const saveOriginDeviceToken = async (origin, token, environmentId = null) => {
     if (!origin || typeof token !== 'string' || !token.startsWith(DEVICE_TOKEN_PREFIX)) return;
+    const resolvedEnvId =
+      typeof environmentId === 'string' && environmentId.trim() !== ''
+        ? environmentId.trim()
+        : await loadOriginEnvironmentId(origin);
     if (cachedOrigin === origin || origin === currentHttpOrigin()) {
       cachedOrigin = origin;
       cachedTokenLoaded = true;
       cachedDeviceToken = token;
+      if (resolvedEnvId !== null) {
+        cachedEnvOrigin = origin;
+        cachedEnvLoaded = true;
+        cachedEnvironmentId = resolvedEnvId;
+      }
     }
     try {
-      await invoke('host_save_device_token', { origin, token });
+      await invoke('host_save_device_token', { origin, token, environmentId: resolvedEnvId });
     } catch {
       // ignore persistence error when store is unavailable
     }
@@ -78,7 +126,8 @@
       cachedDeviceToken = null;
     }
     try {
-      await invoke('host_clear_device_token', { origin });
+      const environmentId = await loadOriginEnvironmentId(origin);
+      await invoke('host_clear_device_token', { origin, environmentId });
     } catch {
       // ignore persistence error when store is unavailable
     }
@@ -240,6 +289,8 @@
           const existing = await loadOriginDeviceToken(pageOrigin);
           if (existing === null) {
             await mintOriginDeviceToken(pageOrigin);
+          } else {
+            await saveOriginDeviceToken(pageOrigin, existing);
           }
         }
       }
@@ -454,9 +505,12 @@
       removeRemote: (id) => invoke('host_remove_remote', { id }),
       pairRemote: ({ origin, code, environmentId, name }) =>
         invoke('host_pair_remote', { origin, code, environmentId: environmentId ?? null, name }),
-      saveDeviceToken: (origin, token) => invoke('host_save_device_token', { origin, token }),
-      getDeviceToken: (origin) => invoke('host_get_device_token', { origin }),
-      clearDeviceToken: (origin) => invoke('host_clear_device_token', { origin }),
+      saveDeviceToken: (origin, token, environmentId) =>
+        invoke('host_save_device_token', { origin, token, environmentId: environmentId ?? null }),
+      getDeviceToken: (origin, environmentId) =>
+        invoke('host_get_device_token', { origin, environmentId: environmentId ?? null }),
+      clearDeviceToken: (origin, environmentId) =>
+        invoke('host_clear_device_token', { origin, environmentId: environmentId ?? null }),
       switch: (id, pressedAtMs) => invoke('host_switch', { id, pressedAtMs: pressedAtMs ?? null }),
       setResident: (enabled) => invoke('host_set_resident', { enabled }),
       // The steps of opening or changing the host, with the seconds since they began (host_switch.rs); null when

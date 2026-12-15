@@ -415,6 +415,7 @@
           "apps/web/test/sse-resume.test.ts",
           "apps/web/test/stream-reconnect.test.ts",
           "apps/web/test/tasks-sections.test.ts",
+          "apps/web/test/tauri-bridge-envid-token.test.ts",
           "apps/web/test/thread-copy.test.ts",
           "apps/web/test/thread-presence-unavailable.test.ts",
           "apps/web/test/tray-groups.test.ts",
@@ -2695,6 +2696,7 @@
           "apps/web/test/sse-team-events.test.ts",
           "apps/web/test/status-mark.test.ts",
           "apps/web/test/tasks-sections.test.ts",
+          "apps/web/test/tauri-bridge-envid-token.test.ts",
           "apps/web/test/tray-groups.test.ts",
           "apps/web/test/ui-basics.test.ts",
           "apps/web/test/usage-model.test.ts",
@@ -3093,6 +3095,7 @@
           "apps/web/test/perf-lazy-i18n-and-delay.test.ts",
           "apps/web/test/remote-access-page.test.ts",
           "apps/web/test/settings-account-layout.test.ts",
+          "apps/web/test/tauri-bridge-envid-token.test.ts",
           "packages/shared/test/remote-access.test.ts",
           "scripts/ops/desktop-preview-onboarding-gate.test.mjs"
         ]

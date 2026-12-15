@@ -3256,4 +3256,10 @@ export const EN: Record<string, string> = {
   旁路提问: 'Side question',
   '输入旁路问题（不进入主对话历史）…': 'Ask a side question (not added to main history)…',
   '提问中…': 'Asking…',
+  配对码或配对链接: 'Pairing code or link',
+  使用配对码登录: 'Sign in with pairing code',
+  使用配对链接登录: 'Sign in with pairing link',
+  使用密码登录: 'Sign in with password',
+  '配对码或配对链接无效，请重试。': 'Invalid pairing code or link. Try again.',
+  '配对码或配对链接无效或已过期。': 'The pairing code or link is invalid or expired.',
 };

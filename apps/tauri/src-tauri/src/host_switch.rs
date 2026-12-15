@@ -449,8 +449,10 @@ mod tests {
                     id: REMOTE.to_string(),
                     name: "gcloud-devbox".to_string(),
                     url: "https://gcloud-devbox.tailac09a9.ts.net:8443".to_string(),
+                    environment_id: None,
                 }],
                 device_tokens: Default::default(),
+                env_device_tokens: Default::default(),
             },
             journal: None,
         }

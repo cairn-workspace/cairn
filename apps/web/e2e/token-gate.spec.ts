@@ -140,6 +140,33 @@ test('a forged Tailscale-User-Login header does not open the board', async ({ pa
   await expect(page.locator('.token-gate')).toBeVisible();
 });
 
+test('s274: passwordless server login gate offers pairing-code / pairing-link sign-in instead of a dead end', async ({
+  page,
+  request,
+}) => {
+  await page.goto(`${authed.base}/app`);
+  await expect(page.locator('.token-gate')).toBeVisible();
+  await expect(page.getByTestId('password-not-set')).toBeVisible();
+  await expect(page.getByTestId('password-input')).toHaveCount(0);
+  await expect(page.getByTestId('pairing-sign-in-form')).toBeVisible();
+  await expect(page.getByTestId('pairing-input')).toBeVisible();
+
+  await page.getByTestId('pairing-input').fill('INVALID-PAIR-CODE');
+  await page.getByTestId('pairing-submit').click();
+  await expect(page.getByTestId('pairing-error')).toHaveText('配对码或配对链接无效或已过期。');
+
+  const [code, env] = await Promise.all([
+    issuePairingCode(request, authed.base),
+    environmentId(request, authed.base),
+  ]);
+  await page
+    .getByTestId('pairing-input')
+    .fill(`${authed.base}/app#pair=${encodeURIComponent(code)}&env=${encodeURIComponent(env)}`);
+  await page.getByTestId('pairing-submit').click();
+  await expect(page.locator('.token-gate')).toHaveCount(0);
+  await expect(page.locator('.board-sidebar, [data-testid="first-run-setup"]')).toBeVisible();
+});
+
 test('auth on: a new browser signs in with the server password, with no other device involved', async ({
   page,
   request,
@@ -164,6 +191,23 @@ test('auth on: a new browser signs in with the server password, with no other de
 
   await page.getByTestId('password-input').fill('e2e sign-in password');
   await page.getByTestId('password-submit').click();
+  await expect(page.locator('.token-gate')).toHaveCount(0);
+  await expect(page.locator('.board-sidebar, [data-testid="first-run-setup"]')).toBeVisible();
+});
+
+test('s274: password-enabled server login gate can switch to pairing-code sign-in', async ({
+  page,
+  request,
+}) => {
+  await page.goto(`${authed.base}/app`);
+  await expect(page.locator('.token-gate')).toBeVisible();
+  await expect(page.getByTestId('password-input')).toBeVisible();
+  await page.getByTestId('toggle-pairing-sign-in').click();
+  await expect(page.getByTestId('pairing-sign-in-form')).toBeVisible();
+
+  const code = await issuePairingCode(request, authed.base);
+  await page.getByTestId('pairing-input').fill(code);
+  await page.getByTestId('pairing-submit').click();
   await expect(page.locator('.token-gate')).toHaveCount(0);
   await expect(page.locator('.board-sidebar, [data-testid="first-run-setup"]')).toBeVisible();
 });

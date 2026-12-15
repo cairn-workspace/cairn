@@ -15,6 +15,10 @@ pub struct RemoteHost {
     pub id: String,
     pub name: String,
     pub url: String,
+    /// Server environmentId from `/api/remote/descriptor` or `/api/remote/pair`, used to reuse device tokens across
+    /// different URLs (e.g. Tailscale -> direct HTTPS) pointing at the same Cairn server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -25,6 +29,10 @@ pub struct PersistedHosts {
     /// The device token each paired host issued this app, by origin, so a restart or an app update signs back in.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub device_tokens: BTreeMap<String, String>,
+    /// The device token each paired host issued this app, indexed by server environmentId, so switching the same
+    /// server between URLs reuses the existing device token without relogin.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env_device_tokens: BTreeMap<String, String>,
 }
 
 impl Default for PersistedHosts {
@@ -33,26 +41,163 @@ impl Default for PersistedHosts {
             active_id: LOCAL_ID.to_string(),
             remotes: Vec::new(),
             device_tokens: BTreeMap::new(),
+            env_device_tokens: BTreeMap::new(),
         }
     }
 }
 
+fn normalize_env_id(environment_id: Option<&str>) -> Option<String> {
+    environment_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToString::to_string)
+}
+
 impl PersistedHosts {
+    #[allow(dead_code)]
     pub fn set_device_token(&mut self, origin: &str, token: &str) -> Result<(), String> {
+        self.set_device_token_with_env(origin, token, None)
+    }
+
+    pub fn set_device_token_with_env(
+        &mut self,
+        origin: &str,
+        token: &str,
+        environment_id: Option<&str>,
+    ) -> Result<(), String> {
         let key = origin_key(origin)?;
         let validated = validate_device_token(token)?;
-        self.device_tokens.insert(key, validated);
+        self.device_tokens.insert(key.clone(), validated.clone());
+        if let Some(env_id) = normalize_env_id(environment_id) {
+            self.env_device_tokens.insert(env_id.clone(), validated);
+            for remote in &mut self.remotes {
+                if origin_key(&remote.url).ok().as_deref() == Some(key.as_str()) {
+                    remote.environment_id = Some(env_id.clone());
+                }
+            }
+        }
         Ok(())
     }
 
-    pub fn get_device_token(&self, origin: &str) -> Result<Option<String>, String> {
+    pub fn record_remote_environment_id(
+        &mut self,
+        origin: &str,
+        environment_id: &str,
+    ) -> Result<bool, String> {
         let key = origin_key(origin)?;
-        Ok(self.device_tokens.get(&key).cloned())
+        let Some(env_id) = normalize_env_id(Some(environment_id)) else {
+            return Ok(false);
+        };
+        let mut changed = false;
+        for remote in &mut self.remotes {
+            if origin_key(&remote.url).ok().as_deref() == Some(key.as_str())
+                && remote.environment_id.as_deref() != Some(env_id.as_str())
+            {
+                remote.environment_id = Some(env_id.clone());
+                changed = true;
+            }
+        }
+        if !self.env_device_tokens.contains_key(&env_id) {
+            if let Some(existing_token) = self.device_tokens.get(&key).cloned() {
+                self.env_device_tokens.insert(env_id, existing_token);
+                changed = true;
+            }
+        }
+        Ok(changed)
     }
 
-    pub fn clear_device_token(&mut self, origin: &str) -> Result<bool, String> {
+    #[allow(dead_code)]
+    pub fn get_device_token(&self, origin: &str) -> Result<Option<String>, String> {
+        self.get_device_token_with_env(origin, None)
+    }
+
+    pub fn get_device_token_with_env(
+        &self,
+        origin: &str,
+        environment_id: Option<&str>,
+    ) -> Result<Option<String>, String> {
         let key = origin_key(origin)?;
-        Ok(self.device_tokens.remove(&key).is_some())
+        if let Some(env_id) = normalize_env_id(environment_id) {
+            if let Some(token) = self.env_device_tokens.get(&env_id) {
+                return Ok(Some(token.clone()));
+            }
+            for remote in &self.remotes {
+                if remote.environment_id.as_deref() == Some(env_id.as_str()) {
+                    if let Ok(remote_key) = origin_key(&remote.url) {
+                        if let Some(token) = self.device_tokens.get(&remote_key) {
+                            return Ok(Some(token.clone()));
+                        }
+                    }
+                }
+            }
+            let origin_env_mismatch = self.remotes.iter().any(|remote| {
+                origin_key(&remote.url).ok().as_deref() == Some(key.as_str())
+                    && remote
+                        .environment_id
+                        .as_deref()
+                        .is_some_and(|saved_env| saved_env != env_id)
+            });
+            if origin_env_mismatch {
+                return Ok(None);
+            }
+            return Ok(self.device_tokens.get(&key).cloned());
+        }
+
+        if let Some(token) = self.device_tokens.get(&key) {
+            return Ok(Some(token.clone()));
+        }
+        for remote in &self.remotes {
+            if origin_key(&remote.url).ok().as_deref() == Some(key.as_str()) {
+                if let Some(env_id) = remote.environment_id.as_deref() {
+                    if let Some(token) = self.env_device_tokens.get(env_id) {
+                        return Ok(Some(token.clone()));
+                    }
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    #[allow(dead_code)]
+    pub fn clear_device_token(&mut self, origin: &str) -> Result<bool, String> {
+        self.clear_device_token_with_env(origin, None)
+    }
+
+    pub fn clear_device_token_with_env(
+        &mut self,
+        origin: &str,
+        environment_id: Option<&str>,
+    ) -> Result<bool, String> {
+        let key = origin_key(origin)?;
+        let mut removed = false;
+        let mut cleared_tokens: Vec<String> = Vec::new();
+        if let Some(token) = self.device_tokens.remove(&key) {
+            cleared_tokens.push(token);
+            removed = true;
+        }
+        let target_env = normalize_env_id(environment_id).or_else(|| {
+            self.remotes.iter().find_map(|remote| {
+                if origin_key(&remote.url).ok().as_deref() == Some(key.as_str()) {
+                    remote.environment_id.clone()
+                } else {
+                    None
+                }
+            })
+        });
+        if let Some(env_id) = target_env {
+            if let Some(token) = self.env_device_tokens.remove(&env_id) {
+                cleared_tokens.push(token);
+                removed = true;
+            }
+        }
+        if !cleared_tokens.is_empty() {
+            let before = self.device_tokens.len();
+            self.device_tokens.retain(|_, v| !cleared_tokens.contains(v));
+            if self.device_tokens.len() != before {
+                removed = true;
+            }
+        }
+        Ok(removed)
     }
 
     /// Forgets a saved host and the device token it issued; returns whether it was the active host, which is then this
@@ -62,12 +207,25 @@ impl PersistedHosts {
             return Err("Cannot remove the local host.".into());
         }
         let was_active = self.active_id == id;
+        let mut removed_envs: Vec<String> = Vec::new();
         for remote in self.remotes.iter().filter(|r| r.id == id) {
             if let Ok(key) = origin_key(&remote.url) {
                 self.device_tokens.remove(&key);
             }
+            if let Some(env_id) = remote.environment_id.clone() {
+                removed_envs.push(env_id);
+            }
         }
         self.remotes.retain(|r| r.id != id);
+        for env_id in removed_envs {
+            let still_referenced = self
+                .remotes
+                .iter()
+                .any(|remote| remote.environment_id.as_deref() == Some(env_id.as_str()));
+            if !still_referenced {
+                self.env_device_tokens.remove(&env_id);
+            }
+        }
         if was_active {
             self.active_id = LOCAL_ID.to_string();
         }
@@ -331,6 +489,11 @@ async fn run_steps(
             Step::Probe => {
                 let origin = target.origin().ok_or((step, HostProblem::LocalDidNotStart))?;
                 crate::sidecar::probe_remote_host(&origin).await.map_err(|p| (step, p))?;
+                if let Some(env_id) = fetch_remote_environment_id(&origin).await {
+                    if file.hosts.record_remote_environment_id(&origin, &env_id).unwrap_or(false) {
+                        let _ = host_switch::save(path, file);
+                    }
+                }
             }
             Step::Save => {}
             Step::Stop => {
@@ -441,6 +604,7 @@ pub async fn host_add_remote(
             id,
             name: display_name,
             url: origin,
+            environment_id: None,
         });
     }
     host_switch::save(&path, &file)?;
@@ -472,11 +636,12 @@ pub async fn host_save_device_token(
     app: AppHandle,
     origin: String,
     token: String,
+    environment_id: Option<String>,
 ) -> Result<(), String> {
     let state = app.state::<host_switch::TransitionState>();
     let _turn = state.turns.open().await;
     let (path, mut file) = load_hosts(&app)?;
-    file.hosts.set_device_token(&origin, &token)?;
+    file.hosts.set_device_token_with_env(&origin, &token, environment_id.as_deref())?;
     host_switch::save(&path, &file)
 }
 
@@ -512,10 +677,11 @@ pub async fn host_pair_remote(
         .await
         .map_err(|e| format!("pairing failed: unreadable answer: {e}"))?;
     let token = pair_response_token(&body)?;
+    let resolved_env = pair_response_environment_id(&body).or(environment_id);
     let state = app.state::<host_switch::TransitionState>();
     let _turn = state.turns.open().await;
     let (path, mut file) = load_hosts(&app)?;
-    file.hosts.set_device_token(&origin, &token)?;
+    file.hosts.set_device_token_with_env(&origin, &token, resolved_env.as_deref())?;
     host_switch::save(&path, &file)?;
     Ok(token)
 }
@@ -543,18 +709,48 @@ fn pair_response_token(body: &serde_json::Value) -> Result<String, String> {
     validate_device_token(raw)
 }
 
-#[tauri::command]
-pub fn host_get_device_token(app: AppHandle, origin: String) -> Result<Option<String>, String> {
-    let (_, file) = load_hosts(&app)?;
-    file.hosts.get_device_token(&origin)
+fn pair_response_environment_id(body: &serde_json::Value) -> Option<String> {
+    normalize_env_id(body.get("environmentId").and_then(|value| value.as_str()))
+}
+
+async fn fetch_remote_environment_id(origin: &str) -> Option<String> {
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(std::time::Duration::from_secs(3))
+        .build()
+        .ok()?;
+    let response = client
+        .get(format!("{origin}/api/remote/descriptor"))
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let body: serde_json::Value = response.json().await.ok()?;
+    pair_response_environment_id(&body)
 }
 
 #[tauri::command]
-pub async fn host_clear_device_token(app: AppHandle, origin: String) -> Result<(), String> {
+pub fn host_get_device_token(
+    app: AppHandle,
+    origin: String,
+    environment_id: Option<String>,
+) -> Result<Option<String>, String> {
+    let (_, file) = load_hosts(&app)?;
+    file.hosts.get_device_token_with_env(&origin, environment_id.as_deref())
+}
+
+#[tauri::command]
+pub async fn host_clear_device_token(
+    app: AppHandle,
+    origin: String,
+    environment_id: Option<String>,
+) -> Result<(), String> {
     let state = app.state::<host_switch::TransitionState>();
     let _turn = state.turns.open().await;
     let (path, mut file) = load_hosts(&app)?;
-    if file.hosts.clear_device_token(&origin)? {
+    if file.hosts.clear_device_token_with_env(&origin, environment_id.as_deref())? {
         host_switch::save(&path, &file)?;
     }
     Ok(())
@@ -692,8 +888,10 @@ mod tests {
                 id: "remote-gcloud".to_string(),
                 name: "gcloud".to_string(),
                 url: "http://100.106.216.59:5173".to_string(),
+                environment_id: None,
             }],
             device_tokens: BTreeMap::new(),
+            env_device_tokens: BTreeMap::new(),
         };
         assert_eq!(
             resolve_target(&persisted),
@@ -713,6 +911,7 @@ mod tests {
             id: "remote-100-106-216-59".to_string(),
             name: "gcloud".to_string(),
             url: "http://100.106.216.59:5173".to_string(),
+            environment_id: None,
         }];
         assert_eq!(
             slug_for_remote("http://100.106.216.59:8788", &existing),
@@ -780,14 +979,17 @@ mod tests {
                     id: "remote-1".to_string(),
                     name: "Primary".to_string(),
                     url: "https://cairn.example.com/#pair=old-code".to_string(),
+                    environment_id: None,
                 },
                 RemoteHost {
                     id: "remote-dup".to_string(),
                     name: "Duplicate".to_string(),
                     url: "https://cairn.example.com/chat?tab=1#pair=other-code".to_string(),
+                    environment_id: None,
                 },
             ],
             device_tokens,
+            env_device_tokens: BTreeMap::new(),
         };
         assert!(persisted.sanitize());
         assert_eq!(persisted.remotes.len(), 1);
@@ -802,5 +1004,207 @@ mod tests {
             Some("cairn_dev_token_123")
         );
         assert!(!persisted.sanitize());
+    }
+
+    #[test]
+    fn device_token_reused_across_origins_sharing_environment_id() {
+        let mut hosts = PersistedHosts::default();
+        hosts
+            .set_device_token_with_env(
+                "https://gcloud-devbox.tailac09a9.ts.net:8443",
+                "cairn_dev_shared_server_tok",
+                Some("env-cairn-prod-1"),
+            )
+            .unwrap();
+
+        assert_eq!(
+            hosts
+                .get_device_token_with_env(
+                    "https://34-80-166-223.sslip.io",
+                    Some("env-cairn-prod-1")
+                )
+                .unwrap()
+                .as_deref(),
+            Some("cairn_dev_shared_server_tok")
+        );
+        assert_eq!(
+            hosts
+                .get_device_token_with_env(
+                    "https://34-80-166-223.sslip.io",
+                    Some("env-different-server")
+                )
+                .unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn origin_fallback_blocked_when_host_environment_id_mismatches() {
+        let mut hosts = PersistedHosts {
+            active_id: "remote-1".to_string(),
+            remotes: vec![RemoteHost {
+                id: "remote-1".to_string(),
+                name: "Direct".to_string(),
+                url: "https://34-80-166-223.sslip.io".to_string(),
+                environment_id: Some("env-old-server".to_string()),
+            }],
+            device_tokens: BTreeMap::new(),
+            env_device_tokens: BTreeMap::new(),
+        };
+        hosts
+            .set_device_token_with_env(
+                "https://34-80-166-223.sslip.io",
+                "cairn_dev_old_tok",
+                Some("env-old-server"),
+            )
+            .unwrap();
+
+        assert_eq!(
+            hosts
+                .get_device_token_with_env(
+                    "https://34-80-166-223.sslip.io",
+                    Some("env-new-server")
+                )
+                .unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn record_remote_environment_id_backfills_legacy_origin_token() {
+        let mut hosts = PersistedHosts {
+            active_id: "remote-ts".to_string(),
+            remotes: vec![RemoteHost {
+                id: "remote-ts".to_string(),
+                name: "Tailscale".to_string(),
+                url: "https://gcloud-devbox.tailac09a9.ts.net:8443".to_string(),
+                environment_id: None,
+            }],
+            device_tokens: BTreeMap::new(),
+            env_device_tokens: BTreeMap::new(),
+        };
+        hosts
+            .set_device_token(
+                "https://gcloud-devbox.tailac09a9.ts.net:8443",
+                "cairn_dev_legacy_tok",
+            )
+            .unwrap();
+        assert!(hosts
+            .record_remote_environment_id(
+                "https://gcloud-devbox.tailac09a9.ts.net:8443",
+                "env-cairn-prod-1"
+            )
+            .unwrap());
+        assert_eq!(
+            hosts
+                .get_device_token_with_env(
+                    "https://34-80-166-223.sslip.io",
+                    Some("env-cairn-prod-1")
+                )
+                .unwrap()
+                .as_deref(),
+            Some("cairn_dev_legacy_tok")
+        );
+    }
+
+    #[test]
+    fn clear_device_token_with_env_removes_env_and_matching_origin_entries() {
+        let mut hosts = PersistedHosts::default();
+        hosts
+            .set_device_token_with_env(
+                "https://gcloud-devbox.tailac09a9.ts.net:8443",
+                "cairn_dev_revoked",
+                Some("env-cairn-prod-1"),
+            )
+            .unwrap();
+        assert!(hosts
+            .clear_device_token_with_env(
+                "https://34-80-166-223.sslip.io",
+                Some("env-cairn-prod-1")
+            )
+            .unwrap());
+        assert_eq!(
+            hosts
+                .get_device_token_with_env(
+                    "https://34-80-166-223.sslip.io",
+                    Some("env-cairn-prod-1")
+                )
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            hosts
+                .get_device_token("https://gcloud-devbox.tailac09a9.ts.net:8443")
+                .unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn remove_remote_keeps_env_token_when_sibling_remote_shares_environment_id() {
+        let mut hosts = PersistedHosts {
+            active_id: "remote-direct".to_string(),
+            remotes: vec![
+                RemoteHost {
+                    id: "remote-ts".to_string(),
+                    name: "Tailscale".to_string(),
+                    url: "https://gcloud-devbox.tailac09a9.ts.net:8443".to_string(),
+                    environment_id: Some("env-cairn-prod-1".to_string()),
+                },
+                RemoteHost {
+                    id: "remote-direct".to_string(),
+                    name: "Direct".to_string(),
+                    url: "https://34-80-166-223.sslip.io".to_string(),
+                    environment_id: Some("env-cairn-prod-1".to_string()),
+                },
+            ],
+            device_tokens: BTreeMap::new(),
+            env_device_tokens: BTreeMap::new(),
+        };
+        hosts
+            .set_device_token_with_env(
+                "https://gcloud-devbox.tailac09a9.ts.net:8443",
+                "cairn_dev_shared",
+                Some("env-cairn-prod-1"),
+            )
+            .unwrap();
+        assert!(!hosts.remove_remote_by_id("remote-ts").unwrap());
+        assert_eq!(
+            hosts
+                .get_device_token_with_env(
+                    "https://34-80-166-223.sslip.io",
+                    Some("env-cairn-prod-1")
+                )
+                .unwrap()
+                .as_deref(),
+            Some("cairn_dev_shared")
+        );
+        assert!(hosts.remove_remote_by_id("remote-direct").unwrap());
+        assert_eq!(
+            hosts
+                .get_device_token_with_env(
+                    "https://34-80-166-223.sslip.io",
+                    Some("env-cairn-prod-1")
+                )
+                .unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn pair_response_extracts_environment_id() {
+        let ok = serde_json::json!({
+            "token": "cairn_dev_abc",
+            "deviceId": "d1",
+            "environmentId": "env-cairn-prod-1"
+        });
+        assert_eq!(
+            pair_response_environment_id(&ok).as_deref(),
+            Some("env-cairn-prod-1")
+        );
+        assert_eq!(
+            pair_response_environment_id(&serde_json::json!({ "environmentId": "  " })),
+            None
+        );
     }
 }

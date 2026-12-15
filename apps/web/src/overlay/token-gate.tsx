@@ -1,9 +1,15 @@
-import type { ClerkAuthConfigResponse } from '@cairn/shared';
+import {
+  type ClerkAuthConfigResponse,
+  PAIR_FRAGMENT_ENVIRONMENT_KEY,
+  PAIR_FRAGMENT_KEY,
+  parsePairFragment,
+} from '@cairn/shared';
 import { cn } from 'cn';
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {
   consumePairFragment,
   fetchClerkAuthConfig,
+  redeemPairingCode,
   signInWithClerkToken,
   signInWithPassword,
   useAuth,
@@ -211,8 +217,53 @@ function ClerkSignInCard({
 }
 
 type PasswordError = 'wrong-password' | 'rate-limited' | 'unavailable';
+type PairingError = 'invalid' | 'rejected';
 
-function PasswordSignInCard({
+export interface ParsedPairingInput {
+  code: string;
+  environmentId?: string;
+}
+
+export function parsePairingInput(raw: string): ParsedPairingInput | null {
+  const trimmed = raw.trim();
+  if (trimmed === '') return null;
+
+  const extractFragment = (fragment: string): ParsedPairingInput | null => {
+    const parsed = parsePairFragment(fragment);
+    if (parsed !== null) {
+      return { code: parsed.code, environmentId: parsed.environmentId };
+    }
+    const params = new URLSearchParams(fragment.startsWith('#') ? fragment.slice(1) : fragment);
+    const code = params.get(PAIR_FRAGMENT_KEY)?.trim() ?? '';
+    if (code === '') return null;
+    const env = params.get(PAIR_FRAGMENT_ENVIRONMENT_KEY)?.trim() ?? '';
+    return env !== '' ? { code, environmentId: env } : { code };
+  };
+
+  if (trimmed.includes('://')) {
+    try {
+      const url = new URL(trimmed);
+      if (url.hash !== '') return extractFragment(url.hash);
+      if (url.search !== '') return extractFragment(url.search.slice(1));
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  const hashIdx = trimmed.indexOf('#');
+  if (hashIdx !== -1) {
+    return extractFragment(trimmed.slice(hashIdx));
+  }
+
+  if (trimmed.includes(`${PAIR_FRAGMENT_KEY}=`)) {
+    return extractFragment(trimmed);
+  }
+
+  return { code: trimmed };
+}
+
+export function PasswordSignInCard({
   passwordSet,
   onUseAccount,
   switchLocal,
@@ -227,6 +278,12 @@ function PasswordSignInCard({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<PasswordError | null>(null);
   const [missing, setMissing] = useState(!passwordSet);
+  const [showPairing, setShowPairing] = useState(false);
+  const [pairingInput, setPairingInput] = useState('');
+  const [pairingSubmitting, setPairingSubmitting] = useState(false);
+  const [pairingError, setPairingError] = useState<PairingError | null>(null);
+
+  const pairingMode = missing || showPairing;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -246,13 +303,32 @@ function PasswordSignInCard({
     setError(outcome);
   };
 
+  const submitPairing = async (event: FormEvent) => {
+    event.preventDefault();
+    if (pairingSubmitting || auth.pairing) return;
+    const parsed = parsePairingInput(pairingInput);
+    if (parsed === null) {
+      setPairingError('invalid');
+      return;
+    }
+    setPairingSubmitting(true);
+    setPairingError(null);
+    const ok = await redeemPairingCode(parsed.code, parsed.environmentId);
+    setPairingSubmitting(false);
+    if (ok) {
+      setPairingInput('');
+      return;
+    }
+    setPairingError('rejected');
+  };
+
   return (
     <div
       className="token-gate flex w-90 max-w-[calc(100vw-48px)] flex-col gap-3 rounded-(--radius-card) bg-card p-6 shadow-(--e1)"
       data-testid="password-sign-in-gate"
     >
       <h1 className="m-0 text-title font-semibold text-foreground">{t('登录 Cairn')}</h1>
-      {missing ? (
+      {missing && (
         <p
           className="m-0 text-ui leading-normal text-content-secondary"
           data-testid="password-not-set"
@@ -262,6 +338,64 @@ function PasswordSignInCard({
             { command: 'cairn password' },
           )}
         </p>
+      )}
+      {pairingMode ? (
+        <form
+          onSubmit={(e) => void submitPairing(e)}
+          className="flex flex-col gap-2"
+          data-testid="pairing-sign-in-form"
+        >
+          <Input
+            type="text"
+            autoComplete="off"
+            spellCheck={false}
+            autoFocus
+            value={pairingInput}
+            onChange={(e) => {
+              setPairingInput(e.target.value);
+              setPairingError(null);
+            }}
+            placeholder={t('配对码或配对链接')}
+            aria-label={t('配对码或配对链接')}
+            data-testid="pairing-input"
+            disabled={pairingSubmitting || auth.pairing}
+          />
+          <p
+            className="m-0 min-h-4 text-xs text-destructive"
+            role="alert"
+            data-testid="pairing-error"
+          >
+            {pairingError === 'invalid'
+              ? t('配对码或配对链接无效，请重试。')
+              : pairingError === 'rejected' || auth.rejected
+                ? t('配对码或配对链接无效或已过期。')
+                : null}
+          </p>
+          <Button
+            variant="primary"
+            type="submit"
+            className="w-full pointer-coarse:h-11"
+            data-testid="pairing-submit"
+            disabled={pairingSubmitting || auth.pairing || pairingInput.trim() === ''}
+          >
+            {pairingSubmitting || auth.pairing ? t('正在配对…') : t('使用配对码登录')}
+          </Button>
+          {!missing && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="w-full text-ui font-normal text-content-secondary pointer-coarse:h-11"
+              data-testid="toggle-password-sign-in"
+              onClick={() => {
+                setShowPairing(false);
+                setPairingError(null);
+              }}
+            >
+              {t('使用密码登录')}
+            </Button>
+          )}
+        </form>
       ) : (
         <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-2">
           <Input
@@ -301,9 +435,22 @@ function PasswordSignInCard({
           >
             {submitting ? t('正在登录…') : t('登录')}
           </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="w-full text-ui font-normal text-content-secondary pointer-coarse:h-11"
+            data-testid="toggle-pairing-sign-in"
+            onClick={() => {
+              setShowPairing(true);
+              setError(null);
+            }}
+          >
+            {t('使用配对链接登录')}
+          </Button>
         </form>
       )}
-      {auth.pairing && (
+      {auth.pairing && !pairingMode && (
         <p
           className="m-0 flex items-center justify-center gap-2 text-ui text-content-secondary"
           role="status"
@@ -312,7 +459,7 @@ function PasswordSignInCard({
           {t('正在配对…')}
         </p>
       )}
-      {auth.rejected && (
+      {auth.rejected && !pairingMode && (
         <p className="m-0 text-xs text-destructive" role="alert">
           {t('配对链接无效或已过期。')}
         </p>
