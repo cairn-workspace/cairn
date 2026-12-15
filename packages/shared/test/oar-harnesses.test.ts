@@ -10,14 +10,25 @@ describe('OAR_HARNESS_CATALOG s245 runtimes', () => {
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      nativeInstructionFiles: ['AGENTS.md'],
     });
 
     const communityCases = [
-      { id: 'bub', label: 'Bub', cliCommand: 'bub' },
-      { id: 'minimax-code', label: 'MiniMax Code', cliCommand: 'mcode' },
-      { id: 'fx', label: 'fx', cliCommand: 'fx' },
-      { id: 'vibe', label: 'Mistral Vibe', cliCommand: 'vibe-acp' },
-      { id: 'oi', label: 'oi', cliCommand: 'oi' },
+      { id: 'bub', label: 'Bub', cliCommand: 'bub', nativeInstructionFiles: [] },
+      {
+        id: 'minimax-code',
+        label: 'MiniMax Code',
+        cliCommand: 'mcode',
+        nativeInstructionFiles: [],
+      },
+      { id: 'fx', label: 'fx', cliCommand: 'fx', nativeInstructionFiles: [] },
+      {
+        id: 'vibe',
+        label: 'Mistral Vibe',
+        cliCommand: 'vibe-acp',
+        nativeInstructionFiles: ['AGENTS.md'],
+      },
+      { id: 'oi', label: 'oi', cliCommand: 'oi', nativeInstructionFiles: [] },
     ] as const;
 
     for (const expected of communityCases) {
@@ -29,6 +40,7 @@ describe('OAR_HARNESS_CATALOG s245 runtimes', () => {
         isolatesConfigDir: false,
         supportsModelSelection: true,
         community: true,
+        nativeInstructionFiles: expected.nativeInstructionFiles,
       });
     }
 

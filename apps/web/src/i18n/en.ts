@@ -1253,8 +1253,10 @@ export const EN: Record<string, string> = {
   '该 Agent 执行任何任务时自动携带的团队技能，无需在消息中 @ 引用。':
     'The team skill this Agent always carries, without an @ mention in the message.',
   'Coordinator 在所有项目里都会用到的笔记。': 'Notes the Coordinator uses across every project.',
-  '像 AGENTS.md：本项目的每个对话和 Coordinator 都会读到并遵守。':
-    'Like an AGENTS.md: every thread and the Coordinator in this project read and follow it.',
+  '可选的 Cairn 补充说明（非仓库规则或个人工作流偏好）；本项目的每个对话和 Coordinator 都会读到并遵守。':
+    'Optional Cairn-only overlay (non-repo rules or personal workflow preferences); every thread and the Coordinator in this project read and follow it.',
+  '已自动关联仓库 {files}，随代码库实时同步，无需手动导入。':
+    'Automatically linked to repository {files} — synced live from the codebase, no manual import needed.',
   自动记忆: 'Auto memory',
   改写: 'Rewrite',
   'Coordinator 在这个项目里工作时自己写下的笔记。':
@@ -1305,7 +1307,6 @@ export const EN: Record<string, string> = {
   'Coordinator 看过了，记忆没有要改的。': 'The Coordinator looked and found nothing to change.',
   '已按你的话改了 {count} 处': 'Changed {count#1 place|# places} as you asked',
   看改动: 'See changes',
-  '{n} 个说明文件': '{n#1 instruction file|# instruction files}',
   '注入了 {n} 条': '{n#1 memory|# memories} injected',
   '{n} 条': '{n#1 item|# items}',
   'Coordinator 需要确认后再修改。': 'The Coordinator asks for confirmation before changing it.',
@@ -1330,9 +1331,6 @@ export const EN: Record<string, string> = {
   '创建检查任务失败，请重试。': 'Could not create check task. Try again.',
   记忆与规则: 'Memory & Rules',
   未验证导入: 'Imported, unverified',
-  从仓库导入记忆: 'Import memory from repositories',
-  '这些仓库里有给 Coordinator 看的说明文件，可以导入成可检索记忆；导入后不会自动注入。':
-    'These repositories contain instruction files for the Coordinator. Import them as searchable memory; they will not auto-inject.',
   以后再说: 'Not now',
 
   '搜索记忆…': 'Search memories…',
@@ -2807,7 +2805,6 @@ export const EN: Record<string, string> = {
   保存记忆: 'Save the memory',
   提交记忆修改: 'Submit the memory edit',
   停止记忆修改: 'Stop the memory edit',
-  导入记忆文件: 'Import the memory file',
   保存模型规则: 'Save the model rule',
   修复模型规则: 'Fix the model rule',
   保存工作方式: 'Save the work policy',

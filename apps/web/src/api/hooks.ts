@@ -29,8 +29,6 @@ import type {
   McpOAuthRelayStartResponse,
   MemoryEditBody,
   MemoryEditRecord,
-  MemoryImportBody,
-  MemoryImportCandidate,
   MemoryRecord,
   NotificationsResponse,
   OwnerPasswordState,
@@ -487,7 +485,7 @@ export {
   useCurrentMemoryEdit,
   useMemories,
   useMemoryCorrections,
-  useMemoryImportCandidates,
+  useProjectRepoInstructions,
 } from './hooks-memory.js';
 export { useSaveProviderOrder } from './provider-order.js';
 
@@ -1283,7 +1281,6 @@ export function useApiMutations(teamId: string | undefined) {
       ['memories', teamId],
       ['memory-corrections', teamId],
       ['memory-edit', teamId],
-      ['memory-import-candidates', teamId],
       ['chief-memory-usage', teamId],
     ]);
   };
@@ -2385,26 +2382,6 @@ export function useApiMutations(teamId: string | undefined) {
       onSuccess: (record) => {
         if (record !== null)
           qc.setQueryData<MemoryEditRecord | null>(['memory-edit', teamId], record);
-        invalidateMemoryScope();
-      },
-    }),
-    importMemoryFile: useMutation({
-      meta: { action: '导入记忆文件' },
-      mutationFn: (body: MemoryImportBody) =>
-        unwrapRpc(
-          rpcClient.api.teams[':id']['memory-imports'].$post({
-            param: { id: teamId ?? '' },
-            json: body,
-          }),
-        ),
-      onSuccess: (_data, body) => {
-        qc.setQueryData<MemoryImportCandidate[]>(
-          ['memory-import-candidates', teamId],
-          (candidates) =>
-            candidates?.map((c) =>
-              c.projectId === body.projectId && c.file === body.file ? { ...c, imported: true } : c,
-            ),
-        );
         invalidateMemoryScope();
       },
     }),

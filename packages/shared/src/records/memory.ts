@@ -154,18 +154,16 @@ export const memoryEditRecordSchema = z.object({
 });
 export type MemoryEditRecord = z.infer<typeof memoryEditRecordSchema>;
 
-export const memoryImportBodySchema = z
-  .object({ projectId: recordId, file: z.string().min(1).max(1024) })
-  .strict();
-export type MemoryImportBody = z.infer<typeof memoryImportBodySchema>;
-
-export const memoryImportCandidateSchema = z.object({
-  projectId: recordId,
-  projectName: z.string(),
-  file: z.string(),
-  imported: z.boolean(),
+export const projectRepoInstructionFileSchema = z.object({
+  path: z.string().min(1),
+  bytes: z.number().int().nonnegative(),
 });
-export type MemoryImportCandidate = z.infer<typeof memoryImportCandidateSchema>;
+export type ProjectRepoInstructionFile = z.infer<typeof projectRepoInstructionFileSchema>;
+
+export const projectRepoInstructionsResponseSchema = z.object({
+  files: z.array(projectRepoInstructionFileSchema),
+});
+export type ProjectRepoInstructionsResponse = z.infer<typeof projectRepoInstructionsResponseSchema>;
 
 const memoryScopeParam = z
   .string()

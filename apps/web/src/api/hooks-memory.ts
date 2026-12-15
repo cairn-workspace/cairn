@@ -39,17 +39,17 @@ export const useCurrentMemoryEdit = (teamId: string | undefined, enabled: boolea
     refetchInterval: (query) => (query.state.data?.status === 'working' ? 1000 : false),
   });
 
-export const useMemoryImportCandidates = (teamId: string | undefined, enabled: boolean) =>
+export const useProjectRepoInstructions = (projectId: string | undefined, enabled: boolean) =>
   useQuery({
-    queryKey: ['memory-import-candidates', teamId],
+    queryKey: ['project-repo-instructions', projectId],
     queryFn: () =>
       unwrapRpc(
-        rpcClient.api.teams[':id']['memory-imports'].candidates.$get({
-          param: { id: teamId ?? '' },
+        rpcClient.api.projects[':id']['repo-instructions'].$get({
+          param: { id: projectId ?? '' },
         }),
-      ).then((r) => r.candidates),
-    enabled: enabled && teamId !== undefined,
-    staleTime: 60_000,
+      ).then((r) => r.files),
+    enabled: enabled && projectId !== undefined,
+    staleTime: 30_000,
   });
 
 export const useChiefMemoryUsage = (teamId: string | undefined, enabled: boolean) =>

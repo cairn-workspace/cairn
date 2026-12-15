@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   type AnswerQuestionOutcome,
   askSideQuestion,
@@ -6,6 +6,7 @@ import {
   type ContextBreakdown,
   type HarnessDegradation,
   isContextOverflowError,
+  loadRepoInstructionBackfillPrompt,
   type McpServer,
   type ModelRequest,
   type OarSessionForkResult,
@@ -35,6 +36,7 @@ import {
   chiefThread,
   chiefTurnUsage,
   coordinatorInput,
+  project,
   session,
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
@@ -135,6 +137,8 @@ export type AppendSystemPromptLoader = (args: {
   readonly teamId: string;
   readonly threadId: string;
   readonly projectId: string | null;
+  readonly runtime?: CoordinatorHarnessRuntime;
+  readonly cwd?: string;
 }) => Promise<string | null> | string | null;
 
 export interface OarCoordinatorSupervisorDeps {
@@ -458,9 +462,25 @@ export function defaultAppendSystemPromptLoader(
   dataDir?: string,
   skillsDir?: string,
 ): AppendSystemPromptLoader {
-  return ({ teamId, projectId }) => {
+  return ({ teamId, projectId, runtime, cwd }) => {
     assertCoordinatorStablePrefix(COORDINATOR_PROTOCOL_PROMPT);
     const sections: string[] = [COORDINATOR_PROTOCOL_PROMPT, COORDINATOR_HELPER_BOUNDARY_NOTE];
+    if (projectId !== null) {
+      const projectRow = db
+        .select({ localPath: project.localPath })
+        .from(project)
+        .where(eq(project.id, projectId))
+        .get();
+      const repoRoot = projectRow?.localPath ?? null;
+      if (repoRoot !== null && repoRoot.trim() !== '') {
+        const runningInsideRepo = cwd !== undefined && resolve(cwd) === resolve(repoRoot);
+        const backfillRuntime = runningInsideRepo ? (runtime ?? 'pi') : 'acp';
+        const repoBackfill = loadRepoInstructionBackfillPrompt(backfillRuntime, repoRoot);
+        if (repoBackfill.prompt !== null) {
+          sections.push(repoBackfill.prompt);
+        }
+      }
+    }
     if (dataDir) {
       const teamMem = readMemoryDocument(dataDir, { teamId, projectId: null }, 'MEMORY.md');
       if (teamMem !== null) {
@@ -678,6 +698,8 @@ export class OarCoordinatorSupervisor {
         teamId: input.teamId,
         threadId: input.threadId,
         projectId: input.projectId ?? null,
+        runtime,
+        cwd,
       });
       const live = await openCoordinatorOarSession({
         sessionId,
@@ -1191,6 +1213,8 @@ export class OarCoordinatorSupervisor {
       teamId: managed.teamId,
       threadId: managed.threadId,
       projectId: managed.projectId,
+      runtime: managed.runtime,
+      cwd: managed.cwd,
     });
     if (managed.runtime === 'pi') {
       managed.env = {

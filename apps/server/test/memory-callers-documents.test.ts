@@ -1,11 +1,7 @@
 import { expect, test } from 'vitest';
 import { agentMemory } from '../src/db/schema.js';
 import { injectMemoryDocuments } from '../src/services/memory.js';
-import {
-  appendMemoryIndex,
-  executeMemoryDocumentTool,
-  rememberMemoryFile,
-} from '../src/services/memory-documents.js';
+import { appendMemoryIndex, executeMemoryDocumentTool } from '../src/services/memory-documents.js';
 import {
   AGENT_ID,
   executeWorkerMemoryTool,
@@ -317,14 +313,12 @@ test.each(['MEMORY.md', 'duplicate.md', 'bad\nname\0.md', 'x'.repeat(1200), 'cut
   'internal callers allocate reachable files for %s',
   (title) => {
     const owner = { teamId: H.teamId, agentId: AGENT_ID, projectId: H.projectId };
-    const first = rememberMemoryFile(H.s.db, owner, title, 'first file');
     expect(appendMemoryIndex(H.s.db, owner, title, 'second\nfile')).toBe(true);
     expect(appendMemoryIndex(H.s.db, owner, title, 'second\nfile')).toBe(false);
     const { documents } = executeMemoryDocumentTool(H.s.db, owner, 'memories', {
       scope: H.projectId,
     }) as { documents: Document[] };
     expect(new Set(documents.map((row) => row.file)).size).toBe(documents.length);
-    expect(documents.some((row) => row.id === first.id)).toBe(true);
     for (const row of documents.filter((row) => row.file !== 'MEMORY.md')) {
       expect(
         executeMemoryDocumentTool(H.s.db, owner, 'memories', {
@@ -336,52 +330,32 @@ test.each(['MEMORY.md', 'duplicate.md', 'bad\nname\0.md', 'x'.repeat(1200), 'cut
   },
 );
 
-test('curation returns a file id that survives document reads and injection folds', async () => {
-  const { id } = rememberMemoryFile(
-    H.s.db,
-    { teamId: H.teamId, agentId: AGENT_ID, projectId: H.projectId, sourceBuildId: 'two' },
-    'curated'.repeat(300),
-    'durable curated lesson',
-  );
-  await memoryRelay('memories', { scope: H.projectId });
-  const rows = H.s.db.select().from(agentMemory).all();
-  const row = rows.find((r) => r.id === id)!;
-  expect(row.title.length).toBeLessThanOrEqual(1024);
-  expect(row.layer).toBe('searchable');
-  expect(row.invalidAt).toBeNull();
-  expect(row.content).toBe('durable curated lesson');
+test('spilled references stay injected for append at either load bound', async () => {
+  const owner = { teamId: H.teamId, agentId: AGENT_ID, projectId: H.projectId };
+  for (const content of [Array(200).fill('existing').join('\n'), 'x'.repeat(25 * 1024)]) {
+    const index = await read('Coordinator', 'MEMORY.md', H.projectId);
+    await memoryRelay('update_memory', {
+      scope: H.projectId,
+      file: 'MEMORY.md',
+      baseVersion: index.baseVersion,
+      content,
+    });
+    const title = `new-${content.length}.md`;
+    appendMemoryIndex(H.s.db, owner, title, `detail-${content.length}`);
+    const injected = injectMemoryDocuments(H.s.db, { ...owner, projectOnly: true }).memories[0]!;
+    expect(injected.content).toContain(`](${title})`);
+    const current = await read('Coordinator', 'MEMORY.md', H.projectId);
+    const stored = H.s.db
+      .select()
+      .from(agentMemory)
+      .all()
+      .find((row) => row.id === current.id)!;
+    expect(stored.content).toContain(content);
+    expect(await read('Coordinator', title, H.projectId)).toMatchObject({
+      content: `detail-${content.length}`,
+    });
+  }
 });
-
-test.each(['append', 'remember'] as const)(
-  'spilled references stay injected for %s at either load bound',
-  async (path) => {
-    const owner = { teamId: H.teamId, agentId: AGENT_ID, projectId: H.projectId };
-    for (const content of [Array(200).fill('existing').join('\n'), 'x'.repeat(25 * 1024)]) {
-      const index = await read('Coordinator', 'MEMORY.md', H.projectId);
-      await memoryRelay('update_memory', {
-        scope: H.projectId,
-        file: 'MEMORY.md',
-        baseVersion: index.baseVersion,
-        content,
-      });
-      const title = `new-${content.length}.md`;
-      if (path === 'append') appendMemoryIndex(H.s.db, owner, title, `detail-${content.length}`);
-      else rememberMemoryFile(H.s.db, owner, title, `detail-${content.length}`);
-      const injected = injectMemoryDocuments(H.s.db, { ...owner, projectOnly: true }).memories[0]!;
-      expect(injected.content).toContain(`](${title})`);
-      const current = await read('Coordinator', 'MEMORY.md', H.projectId);
-      const stored = H.s.db
-        .select()
-        .from(agentMemory)
-        .all()
-        .find((row) => row.id === current.id)!;
-      expect(stored.content).toContain(content);
-      expect(await read('Coordinator', title, H.projectId)).toMatchObject({
-        content: `detail-${content.length}`,
-      });
-    }
-  },
-);
 
 test.each(['same fact', 'same\nmultiline fact'])(
   'flush idempotence ignores generated titles for %s',

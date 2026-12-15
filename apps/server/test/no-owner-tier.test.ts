@@ -188,13 +188,14 @@ describe('s96: one access level for every signed-in member and paired device of 
         `${label} /api/actions/proposals`,
       ).toBe(200);
 
-      // 3. Memories local paths
-      const memImport = await call(s, 'POST', `/api/teams/${s.team.id}/memory-imports`, headers, {
-        projectId: 'proj-local-missing',
-        file: 'AGENTS.md',
-      });
-      expect(memImport.status, `${label} memory-imports error`).toBe(404);
-      expect(((await memImport.json()) as { error?: string }).error).toContain(missingLocalDir);
+      const repoInstr = await call(
+        s,
+        'GET',
+        '/api/projects/proj-local-missing/repo-instructions',
+        headers,
+      );
+      expect(repoInstr.status, `${label} project repo-instructions`).toBe(200);
+      expect(((await repoInstr.json()) as { files: unknown[] }).files).toEqual([]);
 
       // 4. Remote logs (/api/feedback includeLogs)
       const fbRes = await call(s, 'POST', '/api/feedback', headers, {

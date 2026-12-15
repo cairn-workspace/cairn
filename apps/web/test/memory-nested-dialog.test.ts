@@ -86,7 +86,6 @@ vi.mock('../src/api/hooks.js', () => {
     useApiMutations: () => ({
       deleteMemory: idle,
       updateMemory: idle,
-      importMemoryFile: idle,
       undoMemoryConsolidation: idle,
     }),
     useMemories: () => memories,
@@ -95,7 +94,7 @@ vi.mock('../src/api/hooks.js', () => {
     useChiefMemoryUsage: () => none,
     useCurrentMemoryEdit: () => none,
     useMemoryConsolidations: () => none,
-    useMemoryImportCandidates: () => none,
+    useProjectRepoInstructions: () => none,
   };
 });
 

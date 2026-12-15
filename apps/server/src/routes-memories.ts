@@ -1,7 +1,6 @@
 import {
   memoryEditBodySchema,
   memoryEditStopBodySchema,
-  memoryImportBodySchema,
   patchMemoryBodySchema,
 } from '@cairn/shared';
 import { Hono } from 'hono';
@@ -22,11 +21,6 @@ import {
   renameMemoryDocument,
   replaceMemoryDocument,
 } from './services/memory-files.js';
-import {
-  importMemoryFile,
-  listMemoryImportCandidates,
-  repoReaderOf,
-} from './services/memory-import.js';
 import {
   decodeProjectedMemoryId,
   listProjectedMemoryFiles,
@@ -56,39 +50,6 @@ export function createMemoryRoutes(ctx: AppContext) {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       return c.json(stopMemoryEdit(svcOf(ctx), teamId, c.req.param('eid'), body.attempt));
-    })
-    .get('/api/teams/:id/memory-imports/candidates', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      return c.json({
-        candidates: await listMemoryImportCandidates(
-          ctx.db,
-          teamId,
-          repoReaderOf({
-            ...ctx,
-            box: ctx.secretBox,
-            githubApp: ctx.mcpGithubApp,
-          }),
-        ),
-      });
-    })
-    .post('/api/teams/:id/memory-imports', zodJson(memoryImportBodySchema), async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const body = c.req.valid('json');
-      return c.json(
-        {
-          result: await importMemoryFile(
-            ctx.db,
-            teamId,
-            body,
-            repoReaderOf({
-              ...ctx,
-              box: ctx.secretBox,
-              githubApp: ctx.mcpGithubApp,
-            }),
-          ),
-        },
-        201,
-      );
     })
     .patch('/api/teams/:id/memories/:mid', zodJson(patchMemoryBodySchema), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));

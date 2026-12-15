@@ -1,9 +1,12 @@
 import { join } from 'node:path';
+import { inspectRepoInstructionFiles } from '@cairn/oar-runtime';
 import {
   createProjectBodySchema,
   type FsListResult,
   type FsPickResult,
+  type ProjectRepoInstructionFile,
   patchProjectBodySchema,
+  REPO_INSTRUCTION_FILENAMES,
 } from '@cairn/shared';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
@@ -148,6 +151,47 @@ export function createProjectRoutes(ctx: AppContext) {
           q.limit,
         ),
       );
+    })
+    .get('/api/projects/:id/repo-instructions', async (c) => {
+      const row = requireProject(ctx, c.req.param('id'));
+      if (row.repoKind === 'local' && row.localPath !== null && row.localPath.trim() !== '') {
+        const seenRealPaths = new Set<string>();
+        const files: ProjectRepoInstructionFile[] = [];
+        for (const file of inspectRepoInstructionFiles(row.localPath)) {
+          if (file.realPath !== undefined) {
+            if (seenRealPaths.has(file.realPath)) continue;
+            seenRealPaths.add(file.realPath);
+          }
+          files.push({ path: file.path, bytes: file.bytes });
+        }
+        return c.json({ files });
+      }
+      if (row.repoKind === null || row.repoKind === 'local') {
+        return c.json({ files: [] as ProjectRepoInstructionFile[] });
+      }
+      try {
+        const listed = await readFiles(
+          {
+            ...ctx,
+            box: ctx.secretBox,
+            githubApp: ctx.mcpGithubApp,
+          },
+          row.id,
+          undefined,
+          '500',
+        );
+        const byPath = new Map(listed.files.map((entry) => [entry.path, entry]));
+        const files: ProjectRepoInstructionFile[] = [];
+        for (const filename of REPO_INSTRUCTION_FILENAMES) {
+          const entry = byPath.get(filename);
+          if (entry !== undefined) {
+            files.push({ path: filename, bytes: entry.size ?? 0 });
+          }
+        }
+        return c.json({ files });
+      } catch {
+        return c.json({ files: [] as ProjectRepoInstructionFile[] });
+      }
     })
     .get('/api/projects/:id/branches', async (c) => {
       const row = requireProject(ctx, c.req.param('id'));

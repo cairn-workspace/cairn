@@ -1,10 +1,4 @@
-import type {
-  MemoryEditRecord,
-  MemoryImportCandidate,
-  MemoryRecord,
-  PatchMemoryBody,
-  ProjectRecord,
-} from '@cairn/shared';
+import type { MemoryEditRecord, MemoryRecord, PatchMemoryBody, ProjectRecord } from '@cairn/shared';
 import { cn } from 'cn';
 import { ChevronRight, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -16,7 +10,7 @@ import {
   useCurrentMemoryEdit,
   useMemories,
   useMemoryCorrections,
-  useMemoryImportCandidates,
+  useProjectRepoInstructions,
   useProjects,
 } from '../api/hooks.js';
 import { ProjectInstructionsField } from '../board/project-instructions-field.js';
@@ -45,7 +39,6 @@ import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
-import { safeLocalStorage } from '../safe-storage.js';
 import {
   MemoryChangeDiff,
   MemoryEditComposer,
@@ -66,70 +59,6 @@ const HEAD_CLS = 'text-ui font-normal text-foreground';
 const HINT_CLS = 'mt-1 text-ui text-content-secondary';
 // A head action takes the close button's ink.
 const HEAD_ICON_CLS = 'text-content-secondary hover:text-foreground';
-
-const importDismissKey = (teamId: string) => `cairn:memory-import-dismissed:${teamId}`;
-
-function MemoryImportCard({
-  teamId,
-  candidates,
-}: {
-  teamId: string;
-  candidates: MemoryImportCandidate[];
-}) {
-  const { t } = useI18n();
-  const mutations = useApiMutations(teamId);
-  const [dismissed, setDismissed] = useState(
-    () => safeLocalStorage()?.getItem(importDismissKey(teamId)) === '1',
-  );
-  const pending = candidates.filter((c) => !c.imported);
-  if (dismissed || pending.length === 0) return null;
-  const dismiss = () => {
-    try {
-      safeLocalStorage()?.setItem(importDismissKey(teamId), '1');
-    } catch (error) {
-      console.debug('cairn: recoverable operation failed', error);
-    }
-    setDismissed(true);
-  };
-  return (
-    <MoreSection
-      testId="memory-import"
-      label={t('从仓库导入记忆')}
-      meta={t('{n} 个说明文件', { n: pending.length })}
-    >
-      <div className="flex items-baseline justify-between gap-3">
-        <p className="m-0 text-ui text-content-secondary">
-          {t('这些仓库里有给 Coordinator 看的说明文件，可以导入成可检索记忆；导入后不会自动注入。')}
-        </p>
-        <Button variant="ghost" size="sm" onClick={dismiss}>
-          {t('以后再说')}
-        </Button>
-      </div>
-      <ul className="mt-2 flex flex-col">
-        {pending.map((c) => (
-          <li key={`${c.projectId}:${c.file}`} className="flex items-center gap-3 py-2 text-ui">
-            <span className="min-w-0 flex-1 truncate text-foreground">
-              {c.projectName} · {c.file}
-            </span>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={mutations.importMemoryFile.isPending}
-              onClick={() =>
-                mutations.importMemoryFile.mutate(
-                  { projectId: c.projectId, file: c.file },
-                  { onError: (error) => toastError(t('导入失败，请重试。'), error) },
-                )
-              }
-            >
-              {t('导入')}
-            </Button>
-          </li>
-        ))}
-      </ul>
-    </MoreSection>
-  );
-}
 
 const updatedOn = (at: number, t: TFunc) => {
   const date = new Date(at);
@@ -193,7 +122,11 @@ export function MemoryPanel({
   const projectsQ = useProjects(teamId, live);
   const usageQ = useChiefMemoryUsage(teamId, live && project === null);
   const editQ = useCurrentMemoryEdit(teamId, live && teamId !== undefined);
-  const importQ = useMemoryImportCandidates(teamId, live && connected);
+  const repoInstructionsQ = useProjectRepoInstructions(
+    project?.id,
+    live && connected && project !== null,
+  );
+  const repoInstructions = repoInstructionsQ.data ?? [];
   const mutations = useApiMutations(teamId);
   const [openId, setOpenId] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<Revealed>({});
@@ -533,8 +466,20 @@ export function MemoryPanel({
         <div className="mt-4">
           <h3 className={HEAD_CLS}>{t('项目说明')}</h3>
           <p className={HINT_CLS}>
-            {t('像 AGENTS.md：本项目的每个对话和 Coordinator 都会读到并遵守。')}
+            {t(
+              '可选的 Cairn 补充说明（非仓库规则或个人工作流偏好）；本项目的每个对话和 Coordinator 都会读到并遵守。',
+            )}
           </p>
+          {repoInstructions.length > 0 && (
+            <p
+              data-testid="project-repo-instructions"
+              className="mt-2 text-ui text-content-secondary"
+            >
+              {t('已自动关联仓库 {files}，随代码库实时同步，无需手动导入。', {
+                files: repoInstructions.map((f) => f.path).join('、'),
+              })}
+            </p>
+          )}
           <div className="mt-3">
             <ProjectInstructionsField
               key={project.id}
@@ -615,9 +560,6 @@ export function MemoryPanel({
           </MoreSection>
         )}
         {usageRows}
-        {live && teamId !== undefined && importQ.data !== undefined && (
-          <MemoryImportCard teamId={teamId} candidates={importQ.data} />
-        )}
       </div>
       {live && (
         <MemoryEditComposer

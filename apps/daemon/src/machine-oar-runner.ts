@@ -4,7 +4,11 @@ import { existsSync } from 'node:fs';
 import { cpus, freemem, hostname, loadavg, totalmem } from 'node:os';
 import { join } from 'node:path';
 import type { FailureClass } from '@botiverse/oar';
-import { installManagedRuntime, type OarStreamRecordPart } from '@cairn/oar-runtime';
+import {
+  installManagedRuntime,
+  loadRepoInstructionBackfillPrompt,
+  type OarStreamRecordPart,
+} from '@cairn/oar-runtime';
 import {
   archOf,
   type DesiredHarnessVersions,
@@ -915,11 +919,16 @@ export async function connectOarMachineRunner(
             'Other checkouts or worktrees of this project on this machine are off limits—never cd into, inspect, or commit to them.',
             'Before finishing or committing, silently delete any untracked temporary test artifacts you generated (such as summary.json, .pytest_cache, or temp reports) so the worktree stays clean.',
           ].join(' ');
-          const nextAppendSystemPrompt =
-            eventWithoutWorkspace.appendSystemPrompt !== undefined &&
-            eventWithoutWorkspace.appendSystemPrompt.trim() !== ''
-              ? `${eventWithoutWorkspace.appendSystemPrompt}\n\n${worktreeBoundaryNote}`
-              : worktreeBoundaryNote;
+          const repoInstructionBackfill = loadRepoInstructionBackfillPrompt(
+            event.runtime ?? 'acp',
+            prepared.cwd,
+          );
+          const appendSections = [
+            eventWithoutWorkspace.appendSystemPrompt?.trim() || null,
+            repoInstructionBackfill.prompt,
+            worktreeBoundaryNote,
+          ].filter((section): section is string => section !== null && section !== '');
+          const nextAppendSystemPrompt = appendSections.join('\n\n');
           boundWorkspace = workspaceFiles.bind(prepared.cwd) ?? undefined;
           resolvedEvent = {
             ...eventWithoutWorkspace,

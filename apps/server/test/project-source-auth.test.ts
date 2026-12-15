@@ -647,12 +647,6 @@ describe('project repository source authorization', () => {
         cred: token,
       });
       expect(await errorOf(deviceBranches)).toContain(missing);
-      const deviceImport = await call(s.app, 'POST', `/api/teams/${s.team.id}/memory-imports`, {
-        cred: token,
-        body: { projectId: 'proj-missing', file: 'CLAUDE.md' },
-      });
-      expect(deviceImport.status).toBe(404);
-      expect(await errorOf(deviceImport)).toContain(missing);
 
       const ownerMissing = await call(s.app, 'GET', '/api/projects/proj-missing/files', {
         cred: OWNER,
@@ -662,11 +656,6 @@ describe('project repository source authorization', () => {
         cred: OWNER,
       });
       expect(await errorOf(ownerNotDir)).toContain(notDir);
-      const ownerImport = await call(s.app, 'POST', `/api/teams/${s.team.id}/memory-imports`, {
-        cred: OWNER,
-        body: { projectId: 'proj-missing', file: 'CLAUDE.md' },
-      });
-      expect(await errorOf(ownerImport)).toContain(missing);
     } finally {
       s.dispose();
     }

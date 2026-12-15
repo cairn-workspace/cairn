@@ -70,7 +70,10 @@ interface MockOptions {
   edit?: Record<string, unknown> | null;
   editReply?: 'done' | 'clarify' | 'fail';
   editReceipt?: { before: string; after: string };
-  candidates?: { projectId: string; projectName: string; file: string; imported: boolean }[];
+  repoInstructions?: Record<
+    string,
+    { path: 'AGENTS.md' | 'CLAUDE.md' | 'GEMINI.md'; bytes: number }[]
+  >;
 }
 
 async function mockMemory(page: Page, options: MockOptions = {}) {
@@ -79,8 +82,7 @@ async function mockMemory(page: Page, options: MockOptions = {}) {
   const projectPatches: unknown[] = [];
   const memoryPatches: { id: string; body: Record<string, string> }[] = [];
   const editPosts: Record<string, unknown>[] = [];
-  const importPosts: Record<string, unknown>[] = [];
-  const candidates = (options.candidates ?? []).map((c) => ({ ...c }));
+  const repoInstructions = options.repoInstructions ?? {};
   let edit: Record<string, unknown> | null = options.edit === undefined ? null : options.edit;
   let listReply = options.list ?? 'ok';
   let projectsReply = options.projects ?? 'ok';
@@ -106,6 +108,10 @@ async function mockMemory(page: Page, options: MockOptions = {}) {
       }
       if (p.endsWith('/branches')) {
         return json({ defaultBranch: 'main', branches: [{ name: 'main', isDefault: true }] });
+      }
+      if (p.endsWith('/repo-instructions')) {
+        const pid = p.split('/')[3] ?? '';
+        return json({ files: repoInstructions[pid] ?? [] });
       }
       if (p === '/api/teams/t1/memory-edits' && route.request().method() === 'POST') {
         const body = route.request().postDataJSON() as Record<string, unknown>;
@@ -158,22 +164,6 @@ async function mockMemory(page: Page, options: MockOptions = {}) {
         if (edit !== null) edit = { ...edit, status: 'stopped' };
         return json(edit);
       }
-      if (p === '/api/teams/t1/memory-imports/candidates') {
-        return json({ candidates });
-      }
-      if (p === '/api/teams/t1/memory-imports' && route.request().method() === 'POST') {
-        const body = route.request().postDataJSON() as { projectId: string; file: string };
-        importPosts.push(body);
-        const hit = candidates.find(
-          (c) => c.projectId === body.projectId && c.file === body.file,
-        );
-        if (hit === undefined) return json({ error: 'missing' }, 404);
-        hit.imported = true;
-        memories.push(
-          row(`m-${body.file}`, body.file, '导入的说明。', body.projectId, NOV_8, 'searchable'),
-        );
-        return json({ result: { file: body.file } }, 201);
-      }
       if (p === '/api/teams/t1/memories') {
         if (deleted.length > 0 && options.refreshFails) return json({ error: 'boom' }, 500);
         if (deleted.length > 0 && options.refresh !== undefined)
@@ -221,7 +211,6 @@ async function mockMemory(page: Page, options: MockOptions = {}) {
     projectPatches,
     memoryPatches,
     editPosts,
-    importPosts,
     recover: () => {
       listReply = 'ok';
       projectsReply = 'ok';
@@ -821,44 +810,21 @@ test('memory edit composer shows a clarification request', async ({ page }) => {
 });
 
 
-test('import card lists CLAUDE.md and AGENTS.md candidates and imports one', async ({ page }) => {
-  const control = await openMemory(page, {
-    candidates: [
-      { projectId: 'p-notes', projectName: 'Field Notes', file: 'CLAUDE.md', imported: false },
-      { projectId: 'p-harbor', projectName: 'Harbor API', file: 'docs/AGENTS.md', imported: false },
-    ],
+test('project memory shows live read-only repo instruction link without import card', async ({
+  page,
+}) => {
+  await openProjectMemory(page, {
+    repoInstructions: {
+      'p-notes': [
+        { path: 'AGENTS.md', bytes: 120 },
+        { path: 'CLAUDE.md', bytes: 80 },
+      ],
+    },
   });
-  await expect(page.getByText('从仓库导入记忆')).toBeVisible();
-  await page.getByText('从仓库导入记忆').click();
-  await expect(page.getByText('Field Notes · CLAUDE.md')).toBeVisible();
-  await expect(page.getByText('Harbor API · docs/AGENTS.md')).toBeVisible();
-  const item = page.locator('li').filter({ hasText: 'Field Notes · CLAUDE.md' });
-  await item.getByRole('button', { name: '导入' }).click();
-  await expect
-    .poll(() => control.importPosts)
-    .toEqual([{ projectId: 'p-notes', file: 'CLAUDE.md' }]);
-  await expect(page.getByText('Field Notes · CLAUDE.md')).toHaveCount(0);
-  await expect(page.getByText('Harbor API · docs/AGENTS.md')).toBeVisible();
-  await evidenceShot(page, 'memory-import-card.png');
-});
-
-
-test('import card dismisses itself and stays dismissed', async ({ page }) => {
-  await openMemory(page, {
-    candidates: [
-      { projectId: 'p-notes', projectName: 'Field Notes', file: 'CLAUDE.md', imported: false },
-    ],
-  });
-  await page.getByText('从仓库导入记忆').click();
-  await page.getByRole('button', { name: '以后再说' }).click();
-  await expect(page.getByText('从仓库导入记忆')).toHaveCount(0);
-  await page.reload();
-  await openMemoryPanel(page);
-  await expect(page.getByTestId('memory-list')).toBeVisible();
-  await expect(page.getByText('从仓库导入记忆')).toHaveCount(0);
-  await expect
-    .poll(() => page.evaluate(() => localStorage.getItem('cairn:memory-import-dismissed:t1')))
-    .toBe('1');
+  await expect(page.getByTestId('project-repo-instructions')).toContainText(
+    '已自动关联仓库 AGENTS.md、CLAUDE.md',
+  );
+  await expect(page.getByTestId('memory-import')).toHaveCount(0);
 });
 
 const MANY = Array.from({ length: 24 }, (_, index) =>

@@ -90,8 +90,8 @@ function setupMock(page: Page) {
           if (path === '/api/teams/t1/memory-edits/current') {
             return json(null);
           }
-          if (path === '/api/teams/t1/memory-imports/candidates') {
-            return json({ candidates: [] });
+          if (path.endsWith('/repo-instructions')) {
+            return json({ files: [] });
           }
           if (path === '/api/teams/t1/chief/memory-usage') {
             return json({ usage: null });
