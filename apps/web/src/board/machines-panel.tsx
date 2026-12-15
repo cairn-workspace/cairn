@@ -537,6 +537,7 @@ function RunnerRow({
   const online = machine.online === true;
   const seen = machine.lastSeenAt ?? 0;
   const name = machineDisplayName(machine);
+  const osPlatform = machine.capabilities?.osPlatform ?? 'unknown';
   return (
     <button
       type="button"
@@ -550,14 +551,27 @@ function RunnerRow({
         aria-hidden="true"
         data-testid="runner-mark"
         data-online={online}
-        data-mark={online ? 'online' : 'idle'}
-        data-mark-size="s"
-        className="grow-light"
-      />
-      <span className="min-w-0 flex-1 truncate" title={name}>
+        data-os-platform={osPlatform}
+        className={cn(
+          'grow-light inline-flex size-4 flex-none items-center justify-center',
+          online ? 'text-foreground' : 'text-content-faint',
+        )}
+      >
+        <MachineIcon machine={machine} className="size-4" />
+      </span>
+      <span
+        className={cn('min-w-0 flex-1 truncate', !online && 'text-content-secondary')}
+        title={name}
+      >
         {name}
       </span>
-      {!online && (
+      {online ? (
+        <span
+          aria-hidden="true"
+          data-testid="runner-online-dot"
+          className="grow-light size-1.5 flex-none rounded-full bg-running"
+        />
+      ) : (
         <span className="flex-none text-content-secondary tabular-nums">
           {seen > 0 ? joinMeta([t('离线'), relativeTime(seen, Date.now(), t)]) : t('离线')}
         </span>

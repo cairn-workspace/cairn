@@ -348,7 +348,7 @@ test('a runner coming online lights its mark up instead of switching it', async 
       new Promise<string[]>((resolve) => {
         const seen: string[] = [];
         const read = () => {
-          seen.push(getComputedStyle(el).backgroundColor);
+          seen.push(getComputedStyle(el).color);
           if (seen.length < 50) requestAnimationFrame(read);
           else resolve(seen);
         };
@@ -387,4 +387,77 @@ test('on the phone the 电脑 tab names every runner and its state, opening on t
   await expect(rows(page).filter({ hasText: 'Ian’s Mac mini' })).toContainText('离线');
   await expect(rows(page).filter({ hasText: 'mbp' })).toContainText('离线');
   await expect(rows(page).filter({ hasText: 'tw-dev' })).not.toContainText('离线');
+});
+
+test('runner switcher rows render distinct OS logo icons with subtle online/offline status styling', async ({
+  page,
+}) => {
+  await mockLive(page, {
+    threads: [THREAD],
+    messages: [],
+    machines: [
+      {
+        id: 'm-mac',
+        name: 'Ians-Mac-mini.local',
+        kind: 'local',
+        online: true,
+        capabilities: { mcpServers: [], skills: [], osPlatform: 'darwin' },
+      },
+      {
+        id: 'm-linux',
+        name: 'tw-dev',
+        kind: 'remote',
+        online: true,
+        capabilities: { mcpServers: [], skills: [], osPlatform: 'linux', osDistribution: 'ubuntu' },
+      },
+      {
+        id: 'm-win',
+        name: 'win-box',
+        kind: 'remote',
+        online: true,
+        capabilities: { mcpServers: [], skills: [], osPlatform: 'windows' },
+      },
+      {
+        id: 'm-offline',
+        name: 'xmonsMac-3574.local',
+        kind: 'remote',
+        online: false,
+        lastSeenAt: 1000,
+        capabilities: { mcpServers: [], skills: [], osPlatform: 'darwin' },
+      },
+    ],
+  });
+  await page.goto('/app?pane=machines');
+  const marks = panel(page).getByTestId('runner-mark');
+  await expect(marks).toHaveCount(4);
+
+  await expect(marks.nth(0)).toHaveAttribute('data-online', 'true');
+  await expect(marks.nth(0)).toHaveAttribute('data-os-platform', 'darwin');
+  await expect(marks.nth(1)).toHaveAttribute('data-online', 'true');
+  await expect(marks.nth(1)).toHaveAttribute('data-os-platform', 'linux');
+  await expect(marks.nth(2)).toHaveAttribute('data-online', 'true');
+  await expect(marks.nth(2)).toHaveAttribute('data-os-platform', 'windows');
+  await expect(marks.nth(3)).toHaveAttribute('data-online', 'false');
+  await expect(marks.nth(3)).toHaveAttribute('data-os-platform', 'darwin');
+
+  const pathSignatures = await marks.evaluateAll((els) =>
+    els.map((el) =>
+      Array.from(el.querySelectorAll('svg path'))
+        .map((p) => p.getAttribute('d') ?? '')
+        .join('|'),
+    ),
+  );
+  for (const sig of pathSignatures) {
+    expect(sig.length).toBeGreaterThan(10);
+  }
+  expect(pathSignatures[0]).not.toBe(pathSignatures[1]);
+  expect(pathSignatures[0]).not.toBe(pathSignatures[2]);
+  expect(pathSignatures[1]).not.toBe(pathSignatures[2]);
+  expect(pathSignatures[0]).toBe(pathSignatures[3]);
+
+  const colors = await marks.evaluateAll((els) => els.map((el) => getComputedStyle(el).color));
+  expect(colors[0]).not.toBe(colors[3]);
+
+  await expect(rows(page).nth(0).getByTestId('runner-online-dot')).toBeVisible();
+  await expect(rows(page).nth(3).getByTestId('runner-online-dot')).toHaveCount(0);
 });

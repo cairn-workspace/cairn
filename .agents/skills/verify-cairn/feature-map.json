@@ -1893,6 +1893,7 @@
         "testid:resource-empty",
         "testid:resource-new",
         "testid:runner-mark",
+        "testid:runner-online-dot",
         "testid:runner-row",
         "testid:runner-switcher",
         "testid:secret-menu",

@@ -1147,12 +1147,6 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   transition: none;
 }
 
-[data-mark][data-mark-size="s"] {
-  width: var(--mark-size-s);
-  height: var(--mark-size-s);
-  border-radius: var(--radius-mark);
-}
-
 [data-mark="running"] {
   background-color: var(--mark-running-fill);
 }
@@ -1168,11 +1162,6 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 
 [data-mark="done"] {
   background-color: var(--text-faint);
-}
-
-[data-mark="online"] {
-  border-color: var(--running);
-  background-color: var(--running);
 }
 
 [data-mark][data-checked] {
@@ -1409,7 +1398,8 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   @media (prefers-reduced-motion: no-preference) {
     transition:
       background-color 600ms var(--ease-standard),
-      border-color 600ms var(--ease-standard);
+      border-color 600ms var(--ease-standard),
+      color 600ms var(--ease-standard);
   }
 }
 
