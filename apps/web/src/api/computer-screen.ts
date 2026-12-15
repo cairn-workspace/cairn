@@ -124,6 +124,13 @@ export function computerScreenWsUrl(path: string): string {
   return url.toString();
 }
 
+function isBrowserTrustedWssHost(host: string): boolean {
+  const lower = host.trim().toLowerCase();
+  if (!lower || lower === 'localhost' || lower.endsWith('.local')) return false;
+  if (lower.includes(':') || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(lower)) return false;
+  return lower.includes('.');
+}
+
 export function lanDirectCandidateTargets(
   opened: OpenedComputerScreen,
   pageProtocol: string = window.location.protocol,
@@ -132,11 +139,13 @@ export function lanDirectCandidateTargets(
   if (lan === undefined || lan.hosts.length === 0) return [];
   if (pageProtocol === 'https:' && lan.protocol !== 'wss') return [];
   const wsProtocols = ['binary', `${LAN_DIRECT_PROTOCOL_PREFIX}${lan.token}`];
-  return lan.hosts.map((host) => {
+  const hosts =
+    pageProtocol === 'https:' ? lan.hosts.filter((h) => isBrowserTrustedWssHost(h)) : lan.hosts;
+  return hosts.map((host) => {
     const scheme =
       pageProtocol === 'https:'
         ? 'wss'
-        : lan.protocol === 'wss' && host.endsWith('.ts.net')
+        : lan.protocol === 'wss' && isBrowserTrustedWssHost(host)
           ? 'wss'
           : 'ws';
     return {

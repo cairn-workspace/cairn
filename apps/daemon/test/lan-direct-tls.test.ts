@@ -14,16 +14,17 @@ afterEach(async () => {
 });
 
 describe('s294 HTTPS/WSS LAN direct server', () => {
-  test('advertises wss protocol by default and accepts encrypted wss:// connections alongside ws://', async () => {
+  test('advertises ws when only self-signed local cert exists, and wss when trusted Tailscale cert exists', async () => {
     const server = await startLanDirectServer({
       bindHost: '127.0.0.1',
       hosts: ['127.0.0.1'],
+      disableTailscaleTls: true,
     });
     servers.push(server);
 
     const advertised = server.advertised();
     expect(advertised).toBeDefined();
-    expect(advertised?.protocol).toBe('wss');
+    expect(advertised?.protocol).toBe('ws');
     expect(advertised?.hosts).toContain('127.0.0.1');
 
     const token = 'c'.repeat(32);
@@ -106,8 +107,9 @@ describe('s294 HTTPS/WSS LAN direct server', () => {
       const material = await provisionLanDirectTls({
         hosts: ['192.168.1.42', 'macmini.local'],
         cacheDir: tmpDir,
+        socketExists: async () => false,
         exec: async (file, args) => {
-          if (file.endsWith('tailscale') && args[0] === 'status') {
+          if (file.endsWith('tailscale') && args.includes('status')) {
             return {
               stdout: JSON.stringify({
                 CertDomains: ['mac-mini.tailac09a9.ts.net'],
@@ -116,7 +118,7 @@ describe('s294 HTTPS/WSS LAN direct server', () => {
               stderr: '',
             };
           }
-          if (file.endsWith('tailscale') && args[0] === 'cert') {
+          if (file.endsWith('tailscale') && args.includes('cert')) {
             const { execFile } = await import('node:child_process');
             const { promisify } = await import('node:util');
             const certIdx = args.indexOf('--cert-file');
@@ -178,6 +180,86 @@ describe('s294 HTTPS/WSS LAN direct server', () => {
         });
       });
       expect(fallbackCtx).toBeDefined();
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test('probes alternate tailscaled socket (--socket=/var/run/tailscaled.sock) and uses >=60s cert timeout', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 's294-tls-sock-'));
+    const calls: { file: string; args: readonly string[]; timeoutMs: number }[] = [];
+    try {
+      const material = await provisionLanDirectTls({
+        hosts: ['192.168.31.51'],
+        cacheDir: tmpDir,
+        tailscaleSocketPaths: ['/var/run/tailscaled.sock'],
+        socketExists: async (p) => p === '/var/run/tailscaled.sock',
+        exec: async (file, args, timeoutMs) => {
+          calls.push({ file, args, timeoutMs });
+          const hasSock = args.includes('--socket=/var/run/tailscaled.sock');
+          if (file.endsWith('tailscale') && args.includes('status')) {
+            if (!hasSock) {
+              throw new Error('dial unix /var/run/tailscaled.socket: no such file or directory');
+            }
+            return {
+              stdout: JSON.stringify({
+                CertDomains: ['mac-mini.tailac09a9.ts.net'],
+                Self: { DNSName: 'mac-mini.tailac09a9.ts.net.' },
+              }),
+              stderr: '',
+            };
+          }
+          if (file.endsWith('tailscale') && args.includes('cert')) {
+            if (!hasSock) throw new Error('missing --socket on cert');
+            const { execFile } = await import('node:child_process');
+            const { promisify } = await import('node:util');
+            const certIdx = args.indexOf('--cert-file');
+            const keyIdx = args.indexOf('--key-file');
+            await promisify(execFile)(
+              'openssl',
+              [
+                'req',
+                '-x509',
+                '-newkey',
+                'ec',
+                '-pkeyopt',
+                'ec_paramgen_curve:prime256v1',
+                '-nodes',
+                '-keyout',
+                args[keyIdx + 1]!,
+                '-out',
+                args[certIdx + 1]!,
+                '-days',
+                '90',
+                '-subj',
+                '/CN=mac-mini.tailac09a9.ts.net',
+              ],
+              { encoding: 'utf8' },
+            );
+            return { stdout: '', stderr: '' };
+          }
+          const { execFile } = await import('node:child_process');
+          const { promisify } = await import('node:util');
+          return await promisify(execFile)(file, [...args], { encoding: 'utf8' });
+        },
+      });
+
+      expect(material.tailscaleDnsName).toBe('mac-mini.tailac09a9.ts.net');
+      expect(material.tailscaleCert).toContain('BEGIN CERTIFICATE');
+      const certCall = calls.find((c) => c.args.includes('cert'));
+      expect(certCall).toBeDefined();
+      expect(certCall?.args).toContain('--socket=/var/run/tailscaled.sock');
+      expect(certCall?.timeoutMs).toBeGreaterThanOrEqual(60_000);
+
+      const server = await startLanDirectServer({
+        bindHost: '127.0.0.1',
+        hosts: ['192.168.31.51'],
+        tls: material,
+      });
+      servers.push(server);
+      const adv = server.advertised();
+      expect(adv?.protocol).toBe('wss');
+      expect(adv?.hosts[0]).toBe('mac-mini.tailac09a9.ts.net');
     } finally {
       await rm(tmpDir, { recursive: true, force: true });
     }

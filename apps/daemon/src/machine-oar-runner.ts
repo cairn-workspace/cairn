@@ -525,9 +525,19 @@ export async function connectOarMachineRunner(
   const ensureLanDirect = async (): Promise<LanDirectServer | undefined> => {
     if (process.env.CAIRN_DISABLE_LAN_DIRECT === '1') return undefined;
     if (lanDirectServer !== undefined) return lanDirectServer;
-    lanDirectInit ??= startLanDirectServer()
+    lanDirectInit ??= startLanDirectServer({
+      onTlsUpdated: () => {
+        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+      },
+    })
       .then((srv) => {
         lanDirectServer = srv;
+        const adv = srv.advertised();
+        if (adv !== undefined) {
+          options.logger.machine(
+            `lan-direct server ready (${adv.protocol}://${adv.hosts[0]}:${adv.port})`,
+          );
+        }
         return srv;
       })
       .catch((error: unknown) => {

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, X509Certificate } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,8 +15,16 @@ const TAILSCALE_BIN_CANDIDATES = [
   '/Applications/Tailscale.app/Contents/MacOS/Tailscale',
 ];
 
+const DEFAULT_TAILSCALE_SOCKET_CANDIDATES = [
+  '/var/run/tailscaled.sock',
+  '/var/run/tailscale/tailscaled.sock',
+  '/run/tailscale/tailscaled.sock',
+];
+
 const CERT_REFRESH_BEFORE_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
-const TAILSCALE_CMD_TIMEOUT_MS = 5_000;
+const TAILSCALE_STATUS_TIMEOUT_MS = 5_000;
+const TAILSCALE_CERT_TIMEOUT_MS = 60_000;
+const TAILSCALE_STARTUP_WAIT_MS = 5_000;
 const OPENSSL_CMD_TIMEOUT_MS = 5_000;
 
 export interface LanDirectTlsMaterial {
@@ -31,11 +39,24 @@ export interface ProvisionLanDirectTlsOptions {
   readonly hosts: readonly string[];
   readonly cacheDir?: string;
   readonly disableTailscale?: boolean;
+  readonly tailscaleSocketPaths?: readonly string[];
+  readonly tailscaleStartupTimeoutMs?: number;
+  readonly onTailscaleTlsReady?: (material: LanDirectTlsMaterial) => void;
+  readonly socketExists?: (socketPath: string) => Promise<boolean>;
   readonly exec?: (
     file: string,
     args: readonly string[],
     timeoutMs: number,
   ) => Promise<{ stdout: string; stderr: string }>;
+}
+
+async function defaultSocketExists(socketPath: string): Promise<boolean> {
+  try {
+    const st = await fs.stat(socketPath);
+    return st.isSocket();
+  } catch {
+    return false;
+  }
 }
 
 async function defaultExec(
@@ -99,6 +120,14 @@ async function readFreshCertPair(
       fs.stat(certPath),
     ]);
     if (!cert.includes('BEGIN CERTIFICATE') || !key.includes('BEGIN')) return null;
+    try {
+      const x509 = new X509Certificate(cert);
+      const validToMs = Date.parse(x509.validTo);
+      if (Number.isFinite(validToMs)) {
+        if (validToMs - Date.now() <= CERT_REFRESH_BEFORE_EXPIRY_MS) return null;
+        return { cert, key };
+      }
+    } catch {}
     if (Date.now() - stat.mtimeMs > 60 * 24 * 60 * 60 * 1000 - CERT_REFRESH_BEFORE_EXPIRY_MS) {
       return null;
     }
@@ -108,57 +137,100 @@ async function readFreshCertPair(
   }
 }
 
-async function resolveTailscaleDnsName(
+interface ResolvedTailscaleEndpoint {
+  readonly bin: string;
+  readonly socketArgs: readonly string[];
+  readonly dnsName: string;
+}
+
+async function resolveTailscaleSocketArgLists(
+  socketPaths: readonly string[],
+  socketExists: (socketPath: string) => Promise<boolean>,
+): Promise<readonly (readonly string[])[]> {
+  const lists: (readonly string[])[] = [];
+  const envSock = process.env.CAIRN_TAILSCALE_SOCKET?.trim();
+  const candidates = envSock ? [envSock, ...socketPaths] : socketPaths;
+  const seen = new Set<string>();
+  for (const sock of candidates) {
+    if (!sock || seen.has(sock)) continue;
+    seen.add(sock);
+    if (await socketExists(sock)) {
+      lists.push([`--socket=${sock}`]);
+    }
+  }
+  lists.push([]);
+  return lists;
+}
+
+async function resolveTailscaleEndpoint(
   execFn: NonNullable<ProvisionLanDirectTlsOptions['exec']>,
-): Promise<string | null> {
-  for (const bin of TAILSCALE_BIN_CANDIDATES) {
-    try {
-      const { stdout } = await execFn(bin, ['status', '--json'], TAILSCALE_CMD_TIMEOUT_MS);
-      const parsed = JSON.parse(stdout) as {
-        CertDomains?: unknown;
-        Self?: { DNSName?: unknown; Online?: unknown };
-      };
-      const certDomains = Array.isArray(parsed.CertDomains)
-        ? parsed.CertDomains.filter(
-            (d): d is string => typeof d === 'string' && d.trim().length > 0,
-          )
-        : [];
-      const rawDns = typeof parsed.Self?.DNSName === 'string' ? parsed.Self.DNSName : '';
-      const dnsName = rawDns.trim().replace(/\.+$/, '');
-      if (!dnsName) continue;
-      if (certDomains.length === 0) return null;
-      return dnsName;
-    } catch {}
+  socketArgLists: readonly (readonly string[])[],
+): Promise<ResolvedTailscaleEndpoint | null> {
+  for (const socketArgs of socketArgLists) {
+    for (const bin of TAILSCALE_BIN_CANDIDATES) {
+      try {
+        const { stdout } = await execFn(
+          bin,
+          [...socketArgs, 'status', '--json'],
+          TAILSCALE_STATUS_TIMEOUT_MS,
+        );
+        const parsed = JSON.parse(stdout) as {
+          CertDomains?: unknown;
+          Self?: { DNSName?: unknown; Online?: unknown };
+        };
+        const certDomains = Array.isArray(parsed.CertDomains)
+          ? parsed.CertDomains.filter(
+              (d): d is string => typeof d === 'string' && d.trim().length > 0,
+            ).map((d) => d.trim().replace(/\.+$/, ''))
+          : [];
+        const firstDomain = certDomains[0];
+        if (firstDomain === undefined) return null;
+        const rawDns = typeof parsed.Self?.DNSName === 'string' ? parsed.Self.DNSName : '';
+        const selfDns = rawDns.trim().replace(/\.+$/, '');
+        const dnsName =
+          selfDns && certDomains.some((d) => d.toLowerCase() === selfDns.toLowerCase())
+            ? selfDns
+            : firstDomain;
+        return { bin, socketArgs, dnsName };
+      } catch {}
+    }
   }
   return null;
 }
 
 async function provisionTailscaleCert(
-  dnsName: string,
+  endpoint: ResolvedTailscaleEndpoint,
   cacheDir: string,
   execFn: NonNullable<ProvisionLanDirectTlsOptions['exec']>,
 ): Promise<{ cert: string; key: string } | null> {
-  const certPath = path.join(cacheDir, `${dnsName}.crt`);
-  const keyPath = path.join(cacheDir, `${dnsName}.key`);
+  const certPath = path.join(cacheDir, `${endpoint.dnsName}.crt`);
+  const keyPath = path.join(cacheDir, `${endpoint.dnsName}.key`);
   const cached = await readFreshCertPair(certPath, keyPath);
   if (cached !== null) return cached;
 
-  for (const bin of TAILSCALE_BIN_CANDIDATES) {
-    try {
-      await execFn(
-        bin,
-        ['cert', '--cert-file', certPath, '--key-file', keyPath, dnsName],
-        TAILSCALE_CMD_TIMEOUT_MS,
-      );
-      const [cert, key] = await Promise.all([
-        fs.readFile(certPath, 'utf8'),
-        fs.readFile(keyPath, 'utf8'),
-      ]);
-      if (cert.includes('BEGIN CERTIFICATE') && key.includes('BEGIN')) {
-        return { cert, key };
-      }
-    } catch {}
-  }
+  try {
+    await execFn(
+      endpoint.bin,
+      [
+        ...endpoint.socketArgs,
+        'cert',
+        '--cert-file',
+        certPath,
+        '--key-file',
+        keyPath,
+        endpoint.dnsName,
+      ],
+      TAILSCALE_CERT_TIMEOUT_MS,
+    );
+    await fs.chmod(keyPath, 0o600).catch(() => {});
+    const [cert, key] = await Promise.all([
+      fs.readFile(certPath, 'utf8'),
+      fs.readFile(keyPath, 'utf8'),
+    ]);
+    if (cert.includes('BEGIN CERTIFICATE') && key.includes('BEGIN')) {
+      return { cert, key };
+    }
+  } catch {}
   return null;
 }
 
@@ -235,20 +307,51 @@ export async function provisionLanDirectTls(
   const cacheDir = options.cacheDir ?? path.join(os.homedir(), '.cairn', 'lan-direct-tls');
   await fs.mkdir(cacheDir, { recursive: true, mode: 0o700 });
   const execFn = options.exec ?? defaultExec;
+  const socketExists = options.socketExists ?? defaultSocketExists;
+  const socketPaths = options.tailscaleSocketPaths ?? DEFAULT_TAILSCALE_SOCKET_CANDIDATES;
+  const startupWaitMs = options.tailscaleStartupTimeoutMs ?? TAILSCALE_STARTUP_WAIT_MS;
+
+  const localPair = await provisionLocalSanCert(options.hosts, cacheDir, execFn);
 
   let tailscaleDnsName: string | undefined;
   let tailscalePair: { cert: string; key: string } | null = null;
   if (!options.disableTailscale && process.env.CAIRN_DISABLE_TAILSCALE_TLS !== '1') {
-    const dns = await resolveTailscaleDnsName(execFn);
-    if (dns !== null) {
-      tailscalePair = await provisionTailscaleCert(dns, cacheDir, execFn);
-      if (tailscalePair !== null) {
-        tailscaleDnsName = dns;
+    const socketArgLists = await resolveTailscaleSocketArgLists(socketPaths, socketExists);
+    const endpoint = await resolveTailscaleEndpoint(execFn, socketArgLists);
+    if (endpoint !== null) {
+      const certPromise = provisionTailscaleCert(endpoint, cacheDir, execFn);
+      let settled = false;
+      const raceResult = await Promise.race([
+        certPromise.then((pair) => {
+          settled = true;
+          return pair;
+        }),
+        new Promise<null>((resolve) => {
+          const timer = setTimeout(() => resolve(null), startupWaitMs);
+          timer.unref?.();
+        }),
+      ]);
+      if (settled) {
+        tailscalePair = raceResult;
+        if (tailscalePair !== null) {
+          tailscaleDnsName = endpoint.dnsName;
+        }
+      } else if (options.onTailscaleTlsReady !== undefined) {
+        const notify = options.onTailscaleTlsReady;
+        void certPromise.then((pair) => {
+          if (pair === null) return;
+          notify({
+            localCert: localPair.cert,
+            localKey: localPair.key,
+            tailscaleDnsName: endpoint.dnsName,
+            tailscaleCert: pair.cert,
+            tailscaleKey: pair.key,
+          });
+        });
       }
     }
   }
 
-  const localPair = await provisionLocalSanCert(options.hosts, cacheDir, execFn);
   return {
     localCert: localPair.cert,
     localKey: localPair.key,

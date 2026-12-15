@@ -129,7 +129,7 @@ describe('lan-direct-server', () => {
     ).resolves.toBeUndefined();
   });
 
-  test('advertises wss protocol and accepts encrypted wss:// connections on the same port', async () => {
+  test('accepts encrypted wss:// connections on the same port while advertising ws without a trusted cert', async () => {
     const server = await startLanDirectServer({
       bindHost: '127.0.0.1',
       hosts: ['127.0.0.1'],
@@ -138,7 +138,7 @@ describe('lan-direct-server', () => {
     servers.push(server);
 
     const advertised = server.advertised();
-    expect(advertised?.protocol).toBe('wss');
+    expect(advertised?.protocol).toBe('ws');
     expect(advertised?.hosts).toContain('127.0.0.1');
 
     const token = 'c'.repeat(32);

@@ -21,14 +21,17 @@ function makeOpened(protocol: 'ws' | 'wss', hosts: string[]): OpenedComputerScre
 }
 
 describe('s294 lanDirectCandidateTargets protocol matrix', () => {
-  test('returns wss:// targets when pageProtocol is https: and lanDirect.protocol is wss', () => {
+  test('returns only browser-trusted wss:// DNS targets when pageProtocol is https: and lanDirect.protocol is wss', () => {
     const opened = makeOpened('wss', ['mac-mini.tailac09a9.ts.net', '192.168.1.42', 'macmini.local']);
     const targets = lanDirectCandidateTargets(opened, 'https:');
     expect(targets.map((t) => t.url)).toEqual([
       'wss://mac-mini.tailac09a9.ts.net:49210/cairn-lan-screen/ch-1',
-      'wss://192.168.1.42:49210/cairn-lan-screen/ch-1',
-      'wss://macmini.local:49210/cairn-lan-screen/ch-1',
     ]);
+  });
+
+  test('returns empty list on https: when only raw IPs or .local hosts exist', () => {
+    const opened = makeOpened('wss', ['192.168.1.42', 'macmini.local']);
+    expect(lanDirectCandidateTargets(opened, 'https:')).toEqual([]);
   });
 
   test('skips plain ws:// targets when pageProtocol is https:', () => {

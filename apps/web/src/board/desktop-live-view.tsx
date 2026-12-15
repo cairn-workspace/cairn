@@ -30,7 +30,7 @@ export type DesktopLiveStatus = 'connecting' | 'live' | 'lost';
 // A dropped stream comes back by itself, sooner for a blip than for a runner that stays away.
 const RETRY_MS = [2_000, 5_000, 10_000, 30_000] as const;
 const FIRST_FRAME_POLL_MS = 80;
-const LAN_DIRECT_CONNECT_TIMEOUT_MS = 1_200;
+const LAN_DIRECT_CONNECT_TIMEOUT_MS = 2_500;
 
 export function canvasHasPaintedFrame(canvas: HTMLCanvasElement | null): boolean {
   if (canvas === null || canvas.width <= 0 || canvas.height <= 0) return false;
@@ -407,6 +407,7 @@ export function DesktopLiveView({
       target.removeEventListener('keyup', onKeyUpCapture, { capture: true });
       target.removeEventListener('paste', onPasteCapture, { capture: true });
       target.removeEventListener('blur', onBlurCapture, { capture: true });
+      clearFallbackTimer();
       clearFrameTimer();
       window.clearTimeout(retry);
       keepFrame();

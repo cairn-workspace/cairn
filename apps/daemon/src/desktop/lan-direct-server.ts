@@ -233,6 +233,7 @@ export interface StartLanDirectServerOptions {
   readonly tls?: LanDirectTlsMaterial | false;
   readonly tlsCacheDir?: string;
   readonly disableTailscaleTls?: boolean;
+  readonly onTlsUpdated?: () => void;
 }
 
 export async function startLanDirectServer(
@@ -243,20 +244,38 @@ export async function startLanDirectServer(
   const initialHosts = options.hosts ?? discoverLanDirectHosts();
 
   let tlsMaterial: LanDirectTlsMaterial | null = null;
+  let tlsContexts: ReturnType<typeof buildLanDirectTlsContexts> | null = null;
+  let tailscaleDnsName: string | undefined;
+
+  const applyTlsMaterial = (material: LanDirectTlsMaterial) => {
+    tlsMaterial = material;
+    tlsContexts = buildLanDirectTlsContexts(material);
+    tailscaleDnsName =
+      material.tailscaleDnsName !== undefined && material.tailscaleCert !== undefined
+        ? material.tailscaleDnsName
+        : undefined;
+  };
+
   if (options.tls !== false) {
     if (options.tls !== undefined) {
-      tlsMaterial = options.tls;
+      applyTlsMaterial(options.tls);
     } else {
-      tlsMaterial = await provisionLanDirectTls({
+      const provisioned = await provisionLanDirectTls({
         hosts: initialHosts,
         ...(options.tlsCacheDir !== undefined ? { cacheDir: options.tlsCacheDir } : {}),
         ...(options.disableTailscaleTls !== undefined
           ? { disableTailscale: options.disableTailscaleTls }
           : {}),
+        onTailscaleTlsReady: (updated) => {
+          applyTlsMaterial(updated);
+          options.onTlsUpdated?.();
+        },
       }).catch(() => null);
+      if (provisioned !== null) {
+        applyTlsMaterial(provisioned);
+      }
     }
   }
-  const tlsContexts = tlsMaterial !== null ? buildLanDirectTlsContexts(tlsMaterial) : null;
 
   const rejectUpgrade = (socket: Duplex, status: number, text: string) => {
     try {
@@ -394,7 +413,6 @@ export async function startLanDirectServer(
   }
   const boundPort = addr.port;
   const fixedHosts = options.hosts;
-  const tailscaleDnsName = tlsMaterial?.tailscaleDnsName;
 
   return {
     port: boundPort,
@@ -409,7 +427,12 @@ export async function startLanDirectServer(
       return {
         hosts,
         port: boundPort,
-        protocol: tlsContexts !== null ? 'wss' : 'ws',
+        protocol:
+          tlsContexts !== null &&
+          tailscaleDnsName !== undefined &&
+          tlsMaterial?.tailscaleCert !== undefined
+            ? 'wss'
+            : 'ws',
       };
     },
     registerChannel(channel: RegisteredLanChannel): void {
