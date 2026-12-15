@@ -10,9 +10,9 @@ export const MAC_SCREEN_SHARING_HOST = '127.0.0.1';
 export const MAC_SCREEN_SHARING_PORT = 5900;
 const RFB_VERSION_38 = Buffer.from('RFB 003.008\n', 'ascii');
 const HANDSHAKE_TIMEOUT_MS = 8_000;
-const SECURITY_TYPE_NONE = 1;
-const SECURITY_TYPE_VNC_AUTH = 2;
-const SECURITY_TYPE_ARD = 30;
+export const SECURITY_TYPE_NONE = 1;
+export const SECURITY_TYPE_VNC_AUTH = 2;
+export const SECURITY_TYPE_ARD = 30;
 
 const IP = [
   58, 50, 42, 34, 26, 18, 10, 2, 60, 52, 44, 36, 28, 20, 12, 4, 62, 54, 46, 38, 30, 22, 14, 6, 64,
@@ -361,6 +361,24 @@ async function readSecurityFailureReason(reader: SocketReader): Promise<string> 
   return 'VNC authentication rejected';
 }
 
+export function selectMacVncSecurityType(
+  types: readonly number[],
+  credentials: { readonly ardUsername?: string; readonly password?: string },
+): number | null {
+  if (types.includes(SECURITY_TYPE_NONE)) {
+    return SECURITY_TYPE_NONE;
+  }
+  const hasPassword = credentials.password !== undefined && credentials.password !== '';
+  const hasArdUser = credentials.ardUsername !== undefined && credentials.ardUsername !== '';
+  if (types.includes(SECURITY_TYPE_ARD) && hasArdUser && hasPassword) {
+    return SECURITY_TYPE_ARD;
+  }
+  if (types.includes(SECURITY_TYPE_VNC_AUTH)) {
+    return SECURITY_TYPE_VNC_AUTH;
+  }
+  return null;
+}
+
 export interface MacVncStreamOptions {
   readonly host?: string;
   readonly port?: number;
@@ -414,26 +432,11 @@ export async function connectMacVncStream(
     }
     const typesBuf = await reader.readExact(count);
     const types = [...typesBuf];
+    const selectedType = selectMacVncSecurityType(types, options);
 
-    if (types.includes(SECURITY_TYPE_NONE)) {
+    if (selectedType === SECURITY_TYPE_NONE) {
       socket.write(Buffer.from([SECURITY_TYPE_NONE]));
-    } else if (types.includes(SECURITY_TYPE_VNC_AUTH)) {
-      if (options.password === undefined || options.password === '') {
-        throw new Error(
-          'macOS Screen Sharing requires a local VNC password (set ~/.cairn-runner/vnc-password or CAIRN_MAC_VNC_PASSWORD)',
-        );
-      }
-      socket.write(Buffer.from([SECURITY_TYPE_VNC_AUTH]));
-      const challenge = await reader.readExact(16);
-      const response = encryptVncChallenge(challenge, options.password);
-      socket.write(response);
-    } else if (
-      types.includes(SECURITY_TYPE_ARD) &&
-      options.ardUsername !== undefined &&
-      options.ardUsername !== '' &&
-      options.password !== undefined &&
-      options.password !== ''
-    ) {
+    } else if (selectedType === SECURITY_TYPE_ARD && options.ardUsername && options.password) {
       socket.write(Buffer.from([SECURITY_TYPE_ARD]));
       const header = await reader.readExact(4);
       const generator = header.readUInt16BE(0);
@@ -449,6 +452,16 @@ export async function connectMacVncStream(
         serverPub,
       );
       socket.write(payload);
+    } else if (selectedType === SECURITY_TYPE_VNC_AUTH) {
+      if (options.password === undefined || options.password === '') {
+        throw new Error(
+          'macOS Screen Sharing requires a local VNC password (set ~/.cairn-runner/vnc-password or CAIRN_MAC_VNC_PASSWORD)',
+        );
+      }
+      socket.write(Buffer.from([SECURITY_TYPE_VNC_AUTH]));
+      const challenge = await reader.readExact(16);
+      const response = encryptVncChallenge(challenge, options.password);
+      socket.write(response);
     } else {
       throw new Error(
         `macOS Screen Sharing offered security types [${types.join(', ')}] without usable local VNC password auth`,

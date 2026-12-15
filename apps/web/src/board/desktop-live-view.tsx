@@ -1,6 +1,8 @@
 import type { ComputerRecord, MachineOsPlatform } from '@cairn/shared';
 import { cn } from 'cn';
+import { Lock } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import {
   computerScreenWsUrl,
   lanDirectCandidateTargets,
@@ -78,6 +80,10 @@ export function DesktopLiveView({
   held,
   name,
   targetPlatform,
+  screenLocked = false,
+  loginWindow = false,
+  autoUnlockConfigured = false,
+  settingsHref = null,
   onStatus,
 }: {
   teamId: string;
@@ -86,6 +92,10 @@ export function DesktopLiveView({
   held?: boolean;
   name: string;
   targetPlatform?: MachineOsPlatform;
+  screenLocked?: boolean;
+  loginWindow?: boolean;
+  autoUnlockConfigured?: boolean;
+  settingsHref?: string | null;
   onStatus: (status: DesktopLiveStatus) => void;
 }) {
   const { t } = useI18n();
@@ -504,12 +514,25 @@ export function DesktopLiveView({
     setAttempt((n) => n + 1);
   };
 
+  const lockDetail = loginWindow
+    ? t(
+        '当前处于冷启动 FileVault 或系统登录窗口（尚未进入用户桌面会话），请先在物理机完成首次开机登录。',
+      )
+    : autoUnlockConfigured
+      ? t(
+          '已开启本机 macOS Keychain 自动解锁，点击「重新连接」即可通过 Apple ARD 恢复会话；若刚重启处于 FileVault 界面，请先在物理机完成首次登录。',
+        )
+      : t(
+          '请先解锁该 Mac，或在该 Mac 的「设置 → 执行机」中开启「记住本机解锁密码（仅存于本机 macOS Keychain，绝不上传服务端）」自动解锁；冷启动 FileVault 需先在物理机首次登录。',
+        );
+
   return (
     <div
       data-testid="desktop-live"
       data-status={status}
       data-transport={transport}
       data-interactive={interactive ? 'true' : 'false'}
+      data-locked={screenLocked ? 'true' : undefined}
       className={cn(
         'absolute inset-0 overflow-hidden bg-(--screen-letterbox)',
         interactive && 'ring-2 ring-foreground ring-inset',
@@ -562,6 +585,49 @@ export function DesktopLiveView({
               </Button>
             </span>
           )}
+        </div>
+      )}
+      {screenLocked && (
+        <div
+          role="status"
+          data-testid="desktop-live-lock-banner"
+          data-login-window={loginWindow ? 'true' : undefined}
+          className="absolute inset-x-3 top-3 z-10 flex flex-col gap-2 rounded-(--radius-sheet) border border-border bg-background/95 p-3 text-left text-ui text-foreground shadow-(--sheet-edge) backdrop-blur-xs"
+        >
+          <div className="flex items-start gap-2">
+            <Lock aria-hidden="true" className="mt-0.5 size-4 flex-none text-foreground" />
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <span data-testid="desktop-live-lock-title" className="font-medium text-foreground">
+                {t('检测到远端 Mac 处于锁屏状态，桌面画面与键鼠接管可能受限')}
+              </span>
+              <span
+                data-testid="desktop-live-lock-detail"
+                className="text-caption text-content-secondary"
+              >
+                {lockDetail}
+              </span>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 pl-6">
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="desktop-lock-banner-reconnect"
+              className="px-3 pointer-coarse:h-11"
+              onClick={reconnect}
+            >
+              {t('重新连接')}
+            </Button>
+            {settingsHref !== null && (
+              <Button
+                variant="ghost"
+                size="sm"
+                data-testid="desktop-lock-banner-settings"
+                className="px-3 pointer-coarse:h-11"
+                render={<Link to={settingsHref}>{t('前往设置')}</Link>}
+              />
+            )}
+          </div>
         </div>
       )}
     </div>

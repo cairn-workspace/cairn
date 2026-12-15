@@ -44,8 +44,11 @@ import {
 import { createDesktopController } from './desktop/desktop-stream.js';
 import {
   clearLocalVncPassword,
+  clearMacUnlockCredentials,
+  getMacUnlockStatus,
   hasLocalVncPassword,
   saveLocalVncPassword,
+  saveMacUnlockCredentials,
 } from './desktop/mac-vnc-credentials.js';
 import { realDoctorEnv, runDoctorCommand } from './doctor.js';
 import { createDaemonLogger, type DaemonLogger } from './log.js';
@@ -1171,6 +1174,45 @@ export function buildProgram(): Command {
         }
         saveLocalVncPassword({ password: value });
         process.stdout.write('saved\n');
+        return;
+      }
+      process.stderr.write(`Unknown action: ${action}\n`);
+      process.exitCode = 1;
+    });
+
+  program
+    .command('macos-unlock')
+    .description(
+      'Save, check, or clear opt-in local macOS Keychain credentials for automatic ARD screen unlock',
+    )
+    .argument('<action>', 'status | set | clear')
+    .argument('[password]', 'macOS login password when action is set')
+    .option('--username <username>', 'macOS short username (defaults to current OS user)')
+    .action((action: string, password: string | undefined, opts: { username?: string }) => {
+      if (action === 'status') {
+        const status = getMacUnlockStatus();
+        process.stdout.write(
+          status.enabled ? `enabled (${status.username ?? ''})\n` : 'disabled\n',
+        );
+        return;
+      }
+      if (action === 'clear') {
+        clearMacUnlockCredentials();
+        process.stdout.write('cleared from macOS Keychain\n');
+        return;
+      }
+      if (action === 'set') {
+        const value = password ?? process.env.CAIRN_MAC_UNLOCK_PASSWORD;
+        if (!value) {
+          process.stderr.write('Provide a password argument or CAIRN_MAC_UNLOCK_PASSWORD\n');
+          process.exitCode = 1;
+          return;
+        }
+        const saved = saveMacUnlockCredentials({
+          ...(opts.username !== undefined ? { username: opts.username } : {}),
+          password: value,
+        });
+        process.stdout.write(`saved to macOS Keychain (${saved.username})\n`);
         return;
       }
       process.stderr.write(`Unknown action: ${action}\n`);

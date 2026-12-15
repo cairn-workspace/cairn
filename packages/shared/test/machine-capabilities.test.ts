@@ -797,6 +797,25 @@ describe('machineDesktopSchema & desktop stream control frames (s112 shared cont
     ).toBe(true);
   });
 
+  it('preserves optional macOS lockscreen status booleans on desktop while keeping strict validation', () => {
+    expect(
+      parseReportedCapabilities({
+        ...base,
+        desktop: {
+          ready: true,
+          screenLocked: true,
+          loginWindow: false,
+          autoUnlockConfigured: true,
+        },
+      })?.desktop,
+    ).toEqual({
+      ready: true,
+      screenLocked: true,
+      loginWindow: false,
+      autoUnlockConfigured: true,
+    });
+  });
+
   it('rejects unknown fields on strict desktop, permissions, and install objects', () => {
     expect(
       parseReportedCapabilities({

@@ -45,6 +45,64 @@ fn emit_presence(app: &AppHandle, locked: Option<bool>, sleeping: Option<bool>) 
 }
 
 #[cfg(target_os = "macos")]
+pub fn query_macos_screen_locked() -> bool {
+    use core::ffi::{c_char, c_void};
+
+    type CFDictionaryRef = *const c_void;
+    type CFStringRef = *const c_void;
+    type CFBooleanRef = *const c_void;
+    type CFTypeRef = *const c_void;
+
+    const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
+
+    extern "C" {
+        fn CGSessionCopyCurrentDictionary() -> CFDictionaryRef;
+        fn CFStringCreateWithCString(
+            alloc: CFTypeRef,
+            c_str: *const c_char,
+            encoding: u32,
+        ) -> CFStringRef;
+        fn CFDictionaryGetValue(the_dict: CFDictionaryRef, key: CFTypeRef) -> *const c_void;
+        fn CFGetTypeID(cf: CFTypeRef) -> usize;
+        fn CFBooleanGetTypeID() -> usize;
+        fn CFBooleanGetValue(boolean: CFBooleanRef) -> u8;
+        fn CFRelease(cf: CFTypeRef);
+    }
+
+    unsafe fn dict_bool(dict: CFDictionaryRef, key: &[u8]) -> Option<bool> {
+        let cf_key = CFStringCreateWithCString(
+            core::ptr::null(),
+            key.as_ptr().cast::<c_char>(),
+            K_CF_STRING_ENCODING_UTF8,
+        );
+        if cf_key.is_null() {
+            return None;
+        }
+        let val = CFDictionaryGetValue(dict, cf_key);
+        CFRelease(cf_key);
+        if val.is_null() {
+            return None;
+        }
+        if CFGetTypeID(val) != CFBooleanGetTypeID() {
+            return None;
+        }
+        Some(CFBooleanGetValue(val) != 0)
+    }
+
+    unsafe {
+        let dict = CGSessionCopyCurrentDictionary();
+        if dict.is_null() {
+            return true;
+        }
+        let locked = dict_bool(dict, b"CGSSessionScreenIsLocked\0").unwrap_or(false);
+        let on_console = dict_bool(dict, b"kCGSSessionOnConsoleKey\0").unwrap_or(true);
+        let login_done = dict_bool(dict, b"kCGSessionLoginDoneKey\0").unwrap_or(true);
+        CFRelease(dict);
+        locked || !on_console || !login_done
+    }
+}
+
+#[cfg(target_os = "macos")]
 pub fn start_listener(app: AppHandle) {
     use block2::RcBlock;
     use objc2::runtime::AnyObject;
@@ -53,6 +111,8 @@ pub fn start_listener(app: AppHandle) {
         NSDistributedNotificationCenter, NSNotification, NSNotificationCenter, NSString,
     };
     use std::ptr::NonNull;
+
+    emit_presence(&app, Some(query_macos_screen_locked()), None);
 
     let workspace = NSWorkspace::sharedWorkspace();
     let ws_center: &NSNotificationCenter = &workspace.notificationCenter();
@@ -105,4 +165,14 @@ pub fn start_listener(_app: AppHandle) {}
 #[tauri::command]
 pub fn get_presence_state(app: AppHandle) -> PresenceSnapshot {
     app.state::<PresenceState>().snapshot()
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::query_macos_screen_locked;
+
+    #[test]
+    fn cgsession_query_returns_false_on_unlocked_console() {
+        assert!(!query_macos_screen_locked());
+    }
 }

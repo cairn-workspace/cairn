@@ -3288,4 +3288,28 @@ export const EN: Record<string, string> = {
   使用密码登录: 'Sign in with password',
   '配对码或配对链接无效，请重试。': 'Invalid pairing code or link. Try again.',
   '配对码或配对链接无效或已过期。': 'The pairing code or link is invalid or expired.',
+  '检测到远端 Mac 处于锁屏状态，桌面画面与键鼠接管可能受限':
+    'Remote Mac is locked; screen view and input control may be limited',
+  '当前处于冷启动 FileVault 或系统登录窗口（尚未进入用户桌面会话），请先在物理机完成首次开机登录。':
+    'The Mac is at the cold-boot FileVault or macOS login window (before a user session starts). Sign in directly on the Mac first.',
+  '已开启本机 macOS Keychain 自动解锁，点击「重新连接」即可通过 Apple ARD 恢复会话；若刚重启处于 FileVault 界面，请先在物理机完成首次登录。':
+    'Local macOS Keychain auto-unlock is enabled. Click Reconnect to restore the session via Apple ARD; if it just rebooted into FileVault, sign in directly on the Mac first.',
+  '请先解锁该 Mac，或在该 Mac 的「设置 → 执行机」中开启「记住本机解锁密码（仅存于本机 macOS Keychain，绝不上传服务端）」自动解锁；冷启动 FileVault 需先在物理机首次登录。':
+    'Unlock this Mac first, or enable "Remember local unlock password (stored only in local macOS Keychain, never uploaded to server)" in Settings -> Runners on that Mac; cold-boot FileVault still requires an initial local sign-in.',
+  '记住本机解锁密码（仅存于本机 macOS Keychain，绝不上传服务端）':
+    'Remember local unlock password (stored only in local macOS Keychain, never uploaded to server)',
+  '已保存在本机钥匙串（账号：{username}）。锁屏时将通过 Apple ARD 自动恢复桌面会话；冷启动 FileVault 仍需先在物理机完成首次登录。':
+    'Saved in local Keychain (account: {username}). Apple ARD will restore locked sessions automatically; cold-boot FileVault still requires an initial local sign-in.',
+  '可选开启：凭据仅写入本机 macOS Keychain，绝不落盘明文或上传服务端；冷启动 FileVault 需先在物理机完成首次登录。':
+    'Optional: credentials stay strictly in the local macOS Keychain, never written to disk or sent to the server; cold-boot FileVault still requires an initial local sign-in.',
+  '已从本机 macOS Keychain 清除解锁凭据': 'Cleared unlock credentials from local macOS Keychain',
+  '清除本机 macOS Keychain 凭据失败，请重试。':
+    'Could not clear local macOS Keychain credentials. Try again.',
+  请输入本机登录密码: 'Enter your local macOS login password',
+  '已保存到本机 macOS Keychain': 'Saved to local macOS Keychain',
+  '保存到本机 macOS Keychain 失败，请重试。': 'Could not save to local macOS Keychain. Try again.',
+  'macOS 用户名': 'macOS username',
+  本机登录密码: 'Local login password',
+  保存到钥匙串: 'Save to Keychain',
+  前往设置: 'Open Settings',
 };

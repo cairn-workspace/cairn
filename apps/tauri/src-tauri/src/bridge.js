@@ -531,6 +531,15 @@
       onTransition: (listener) => listen('cairn:host-transition', listener),
       discoverLanHosts: (timeoutMs) => invoke('host_discover_lan', { timeoutMs }),
     },
+    macosUnlock: {
+      status: () => invoke('macos_unlock_status'),
+      save: (input) =>
+        invoke('macos_unlock_save', {
+          username: input?.username ?? null,
+          password: input?.password ?? '',
+        }),
+      clear: () => invoke('macos_unlock_clear'),
+    },
     update: {
       state: () => invoke('get_update_state'),
       check: () => invoke('check_for_updates'),

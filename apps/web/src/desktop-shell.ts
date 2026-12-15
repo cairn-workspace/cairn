@@ -317,7 +317,26 @@ interface CairnDesktopWindow extends Window {
     localProviders?: LocalProviderBridge;
     localRunner?: LocalRunnerBridge;
     ownComputer?: OwnComputerBridge;
+    macosUnlock?: DesktopMacosUnlockBridge;
   };
+}
+
+export interface DesktopMacosUnlockStatus {
+  supported: boolean;
+  enabled: boolean;
+  username: string | null;
+  defaultUsername: string | null;
+}
+
+export interface DesktopMacosUnlockBridge {
+  status: () => Promise<DesktopMacosUnlockStatus | null>;
+  save: (input: { username?: string; password: string }) => Promise<DesktopMacosUnlockStatus>;
+  clear: () => Promise<DesktopMacosUnlockStatus>;
+}
+
+export function desktopMacosUnlock(): DesktopMacosUnlockBridge | null {
+  if (typeof window === 'undefined') return null;
+  return (window as CairnDesktopWindow).cairnDesktop?.macosUnlock ?? null;
 }
 
 export function isDesktopShell(): boolean {

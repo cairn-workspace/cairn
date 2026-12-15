@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { homedir, tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const KEY_FILENAME = '.vnc-key';
@@ -9,6 +9,9 @@ const CRED_FILENAME = 'vnc-credentials.enc.json';
 const KEYCHAIN_SERVICE = 'cairn.desktop.vnc';
 const KEYCHAIN_ACCOUNT = 'cairn-mac-vnc';
 const CIPHER_ALGO = 'aes-256-gcm';
+
+export const MAC_UNLOCK_KEYCHAIN_SERVICE = 'cairn.desktop.macos-unlock';
+export const MAC_UNLOCK_KEYCHAIN_ACCOUNT = 'cairn-macos-unlock';
 
 export interface LocalVncCredentialOptions {
   readonly cairnHome?: string;
@@ -185,4 +188,130 @@ export function clearLocalVncPassword(options: LocalVncCredentialOptions = {}): 
 
 export function hasLocalVncPassword(options: LocalVncCredentialOptions = {}): boolean {
   return loadLocalVncPassword(options) !== undefined;
+}
+
+export interface MacUnlockCredentialOptions {
+  readonly serviceName?: string;
+  readonly accountName?: string;
+  readonly platform?: NodeJS.Platform;
+  readonly defaultUsername?: string;
+  readonly runSecurity?: (args: readonly string[], stdin?: string) => string;
+}
+
+export interface SaveMacUnlockCredentialOptions extends MacUnlockCredentialOptions {
+  readonly username?: string;
+  readonly password: string;
+}
+
+export interface MacUnlockCredentials {
+  readonly username: string;
+  readonly password: string;
+}
+
+export interface MacUnlockStatus {
+  readonly enabled: boolean;
+  readonly username?: string;
+}
+
+function defaultRunSecurity(args: readonly string[], stdin?: string): string {
+  return execFileSync('/usr/bin/security', [...args], {
+    encoding: 'utf8',
+    timeout: 3_000,
+    ...(stdin !== undefined
+      ? { input: stdin, stdio: ['pipe', 'pipe', 'pipe'] }
+      : { stdio: ['ignore', 'pipe', 'pipe'] }),
+  });
+}
+
+function quoteSecurityArg(value: string): string {
+  return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
+function resolveMacUnlockTarget(options: MacUnlockCredentialOptions): {
+  service: string;
+  account: string;
+} {
+  return {
+    service: options.serviceName ?? MAC_UNLOCK_KEYCHAIN_SERVICE,
+    account: options.accountName ?? MAC_UNLOCK_KEYCHAIN_ACCOUNT,
+  };
+}
+
+function currentSystemUsername(): string {
+  try {
+    const name = userInfo().username.trim();
+    if (name !== '') return name;
+  } catch {}
+  return process.env.USER?.trim() || 'mac';
+}
+
+export function saveMacUnlockCredentials(options: SaveMacUnlockCredentialOptions): {
+  readonly username: string;
+  readonly service: string;
+} {
+  const platform = options.platform ?? process.platform;
+  if (platform !== 'darwin') {
+    throw new Error('macOS Keychain auto-unlock is only supported on macOS');
+  }
+  if (options.password.length === 0) {
+    throw new Error('macOS unlock password must not be empty');
+  }
+  const trimmedUser = options.username?.trim();
+  const username =
+    trimmedUser !== undefined && trimmedUser !== ''
+      ? trimmedUser
+      : options.defaultUsername?.trim() || currentSystemUsername();
+  const { service, account } = resolveMacUnlockTarget(options);
+  const runSecurity = options.runSecurity ?? defaultRunSecurity;
+  const payload = JSON.stringify({ v: 1, username, password: options.password });
+  const command = `add-generic-password -U -a ${quoteSecurityArg(account)} -s ${quoteSecurityArg(service)} -w ${quoteSecurityArg(payload)}\n`;
+  runSecurity(['-i'], command);
+  return { username, service };
+}
+
+export function loadMacUnlockCredentials(
+  options: MacUnlockCredentialOptions = {},
+): MacUnlockCredentials | undefined {
+  const platform = options.platform ?? process.platform;
+  if (platform !== 'darwin') return undefined;
+  const { service, account } = resolveMacUnlockTarget(options);
+  const runSecurity = options.runSecurity ?? defaultRunSecurity;
+  try {
+    const raw = runSecurity(['find-generic-password', '-a', account, '-s', service, '-w']).trim();
+    if (raw === '') return undefined;
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return undefined;
+    const rec = parsed as Record<string, unknown>;
+    if (
+      typeof rec.username !== 'string' ||
+      rec.username.trim() === '' ||
+      typeof rec.password !== 'string' ||
+      rec.password.length === 0
+    ) {
+      return undefined;
+    }
+    return { username: rec.username.trim(), password: rec.password };
+  } catch {
+    return undefined;
+  }
+}
+
+export function clearMacUnlockCredentials(options: MacUnlockCredentialOptions = {}): void {
+  const platform = options.platform ?? process.platform;
+  if (platform !== 'darwin') return;
+  const { service, account } = resolveMacUnlockTarget(options);
+  const runSecurity = options.runSecurity ?? defaultRunSecurity;
+  try {
+    runSecurity(['delete-generic-password', '-a', account, '-s', service]);
+  } catch {}
+}
+
+export function hasMacUnlockCredentials(options: MacUnlockCredentialOptions = {}): boolean {
+  return loadMacUnlockCredentials(options) !== undefined;
+}
+
+export function getMacUnlockStatus(options: MacUnlockCredentialOptions = {}): MacUnlockStatus {
+  const creds = loadMacUnlockCredentials(options);
+  if (creds === undefined) return { enabled: false };
+  return { enabled: true, username: creds.username };
 }

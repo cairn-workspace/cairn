@@ -7,6 +7,7 @@ mod menu;
 mod presence;
 mod sidecar;
 mod tray;
+mod unlock;
 mod updater;
 
 #[cfg(target_os = "macos")]
@@ -193,6 +194,9 @@ pub fn run() {
             tray::get_tray_state,
             tray::set_tray_menu,
             sidecar::set_runner_enabled,
+            unlock::macos_unlock_status,
+            unlock::macos_unlock_save,
+            unlock::macos_unlock_clear,
             quit_app,
         ])
         .setup(|app| {

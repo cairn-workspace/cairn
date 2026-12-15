@@ -404,6 +404,10 @@ function ScreenFrame({
   const desktop = machine.capabilities?.desktop;
   const frameClass = enlarged ? ENLARGED_SCREEN_FRAME : SCREEN_FRAME;
   if (live !== null && (state === 'connecting' || state === 'live' || state === 'lost')) {
+    const machineSettingsHref =
+      machine.id === undefined
+        ? null
+        : `${settingsHref('machines')}?${new URLSearchParams({ machine: machine.id })}`;
     return (
       <div data-testid="computer-screen-frame" className={frameClass}>
         <DesktopLiveView
@@ -416,6 +420,10 @@ function ScreenFrame({
           {...(machine.capabilities?.osPlatform !== undefined
             ? { targetPlatform: machine.capabilities.osPlatform }
             : {})}
+          screenLocked={desktop?.screenLocked === true}
+          loginWindow={desktop?.loginWindow === true}
+          autoUnlockConfigured={desktop?.autoUnlockConfigured === true}
+          settingsHref={machineSettingsHref}
           onStatus={live.onStatus}
         />
       </div>

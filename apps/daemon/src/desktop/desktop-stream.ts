@@ -46,6 +46,8 @@ import {
   probeLinuxDesktop,
   resolveLinuxDisplay,
 } from './linux-desktop-install.js';
+import { type MacLockscreenState, probeMacLockscreen } from './mac-lockscreen.js';
+import { hasMacUnlockCredentials, loadMacUnlockCredentials } from './mac-vnc-credentials.js';
 import {
   connectMacVncStream,
   MAC_SCREEN_SHARING_HOST,
@@ -200,6 +202,13 @@ export interface DesktopStreamDeps {
   macVncHost?: string;
   macVncPort?: number;
   macVncPassword?: string;
+  macArdUsername?: string;
+  macUnlockServiceName?: string;
+  macLockState?: {
+    readonly screenLocked: boolean;
+    readonly loginWindow?: boolean;
+    readonly autoUnlockConfigured?: boolean;
+  };
 }
 
 function isExecutable(filePath: string): boolean {
@@ -542,6 +551,16 @@ export function probeDesktop(deps: DesktopStreamDeps = {}): MachineDesktop {
         });
 
   if (platform === 'darwin') {
+    const lockFields =
+      deps.macLockState !== undefined
+        ? {
+            screenLocked: deps.macLockState.screenLocked,
+            ...(deps.macLockState.loginWindow === true ? { loginWindow: true } : {}),
+            ...(deps.macLockState.autoUnlockConfigured === true
+              ? { autoUnlockConfigured: true }
+              : {}),
+          }
+        : {};
     if (cuaBin === null) {
       return {
         ready: false,
@@ -550,6 +569,7 @@ export function probeDesktop(deps: DesktopStreamDeps = {}): MachineDesktop {
         grantTarget: deps.macGrantTarget ?? DEFAULT_MAC_GRANT_TARGET,
         nextStep: 'install',
         install: { auto: autoSupported, command: CUA_DRIVER_INSTALL_COMMAND },
+        ...lockFields,
       };
     }
     const grantTarget = deps.macGrantTarget ?? readMacAppGrantTarget(cuaBin);
@@ -573,6 +593,7 @@ export function probeDesktop(deps: DesktopStreamDeps = {}): MachineDesktop {
         ...(nextStep === 'upgrade'
           ? { install: { auto: autoSupported, command: CUA_DRIVER_INSTALL_COMMAND } }
           : {}),
+        ...lockFields,
       };
     }
     if (deps.macScreenSharing?.ready === false) {
@@ -592,6 +613,7 @@ export function probeDesktop(deps: DesktopStreamDeps = {}): MachineDesktop {
       permissions: { accessibility: 'granted', screenRecording: 'granted' },
       grantTarget,
       nextStep: null,
+      ...lockFields,
     };
   }
 
@@ -655,6 +677,9 @@ export interface DesktopControllerOptions {
     command: string,
     args: readonly string[],
   ) => Promise<{ stdout: string; stderr: string }>;
+  readonly readMacLockscreen?: () => MacLockscreenState;
+  readonly hasMacAutoUnlock?: () => boolean;
+  readonly lockPollMs?: number;
   readonly linuxDeps?: Omit<
     LinuxDesktopDeps,
     'platform' | 'env' | 'hasBinary' | 'onStateChange' | 'log'
@@ -812,6 +837,15 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
   let lastAutoStartAt = Number.NEGATIVE_INFINITY;
   let autoStartInFlight: Promise<void> | null = null;
   let permPollTimer: ReturnType<typeof setTimeout> | undefined;
+  let lockPollTimer: ReturnType<typeof setTimeout> | undefined;
+  let cachedMacLockState:
+    | {
+        readonly screenLocked: boolean;
+        readonly loginWindow: boolean;
+        readonly autoUnlockConfigured: boolean;
+      }
+    | undefined;
+  let macLockCheckedAt = Number.NEGATIVE_INFINITY;
   const scheduledTimers = new Set<ReturnType<typeof setTimeout>>();
   let controllerClosed = false;
 
@@ -909,6 +943,62 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     if (permPollTimer === undefined) return;
     clearTimeout(permPollTimer);
     permPollTimer = undefined;
+  };
+
+  const lockDetectionEnabled =
+    platform === 'darwin' && (options.readMacLockscreen !== undefined || !runningUnderVitest(env));
+
+  const readCurrentMacLockState = (): {
+    readonly screenLocked: boolean;
+    readonly loginWindow: boolean;
+    readonly autoUnlockConfigured: boolean;
+  } => {
+    const lock = (options.readMacLockscreen ?? (() => probeMacLockscreen({ platform })))();
+    const autoUnlock = (
+      options.hasMacAutoUnlock ?? (() => hasMacUnlockCredentials({ platform }))
+    )();
+    return {
+      screenLocked: lock.screenLocked,
+      loginWindow: lock.loginWindow,
+      autoUnlockConfigured: autoUnlock,
+    };
+  };
+
+  const refreshMacLockState = (force = false): void => {
+    if (!lockDetectionEnabled) return;
+    if (!force && cachedMacLockState !== undefined && Date.now() - macLockCheckedAt < 2_000) {
+      return;
+    }
+    const prev = cachedMacLockState;
+    const next = readCurrentMacLockState();
+    cachedMacLockState = next;
+    macLockCheckedAt = Date.now();
+    if (
+      prev !== undefined &&
+      (prev.screenLocked !== next.screenLocked ||
+        prev.loginWindow !== next.loginWindow ||
+        prev.autoUnlockConfigured !== next.autoUnlockConfigured)
+    ) {
+      options.onStateChange?.();
+    }
+  };
+
+  const stopLockPoll = (): void => {
+    if (lockPollTimer === undefined) return;
+    clearTimeout(lockPollTimer);
+    lockPollTimer = undefined;
+  };
+
+  const scheduleLockPoll = (): void => {
+    if (controllerClosed || !lockDetectionEnabled || lockPollTimer !== undefined) return;
+    const delay = options.lockPollMs ?? MAC_PERMISSIONS_POLL_MS;
+    lockPollTimer = setTimeout(() => {
+      lockPollTimer = undefined;
+      if (controllerClosed) return;
+      refreshMacLockState(true);
+      scheduleLockPoll();
+    }, delay);
+    lockPollTimer.unref?.();
   };
 
   const macPermsMissing = (): boolean => {
@@ -1080,7 +1170,11 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     if (platform === 'darwin' && cachedMacPerms === undefined && resolveBinary() !== null) {
       void refreshMacPerms(true);
     }
+    if (lockDetectionEnabled && cachedMacLockState === undefined) {
+      refreshMacLockState(true);
+    }
     schedulePermPoll();
+    scheduleLockPoll();
     return probeDesktop({
       platform,
       arch,
@@ -1092,6 +1186,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
       ...(cachedMacPerms !== undefined ? { macPermissions: cachedMacPerms } : {}),
       ...(cachedMacScreenSharing !== undefined ? { macScreenSharing: cachedMacScreenSharing } : {}),
       ...(options.macGrantTarget !== undefined ? { macGrantTarget: options.macGrantTarget } : {}),
+      ...(cachedMacLockState !== undefined ? { macLockState: cachedMacLockState } : {}),
     });
   };
 
@@ -1100,6 +1195,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
       await linuxController.refresh();
     }
     await refreshMacPerms(false);
+    refreshMacLockState(true);
     return current();
   };
 
@@ -1456,6 +1552,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     close: async () => {
       controllerClosed = true;
       stopPermPoll();
+      stopLockPoll();
       for (const timer of scheduledTimers) clearTimeout(timer);
       scheduledTimers.clear();
       linuxController?.dispose();
@@ -1618,19 +1715,35 @@ export async function connectDesktopScreen(
   }
 
   if (platform === 'darwin') {
-    const password = resolveLocalVncPassword({
+    const vncPassword = resolveLocalVncPassword({
       ...(deps.macVncPassword !== undefined ? { explicitPassword: deps.macVncPassword } : {}),
       env,
       ...(deps.cairnHome !== undefined ? { cairnHome: deps.cairnHome } : {}),
     });
+    const explicitArdUsername = deps.macArdUsername ?? env.CAIRN_MAC_ARD_USERNAME;
+    const unlockCreds =
+      explicitArdUsername !== undefined && explicitArdUsername !== '' && vncPassword !== undefined
+        ? undefined
+        : loadMacUnlockCredentials({
+            platform,
+            ...(deps.macUnlockServiceName !== undefined
+              ? { serviceName: deps.macUnlockServiceName }
+              : {}),
+          });
+    const password =
+      explicitArdUsername !== undefined && explicitArdUsername !== '' && vncPassword !== undefined
+        ? vncPassword
+        : (unlockCreds?.password ?? vncPassword);
+    const ardUsername =
+      explicitArdUsername !== undefined && explicitArdUsername !== ''
+        ? explicitArdUsername
+        : unlockCreds?.username;
     const openSocket = deps.openSocket;
     return await connectMacVncStream({
       host: deps.macVncHost ?? MAC_SCREEN_SHARING_HOST,
       port: deps.macVncPort ?? MAC_SCREEN_SHARING_PORT,
       ...(password !== undefined ? { password } : {}),
-      ...(env.CAIRN_MAC_ARD_USERNAME !== undefined
-        ? { ardUsername: env.CAIRN_MAC_ARD_USERNAME }
-        : {}),
+      ...(ardUsername !== undefined && ardUsername !== '' ? { ardUsername } : {}),
       signal: request.signal,
       ...(openSocket !== undefined ? { openSocket: (targetPort) => openSocket(targetPort) } : {}),
     });

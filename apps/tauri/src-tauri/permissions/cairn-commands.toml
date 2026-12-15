@@ -31,6 +31,9 @@ commands.allow = [
   "get_tray_state",
   "set_tray_menu",
   "set_runner_enabled",
+  "macos_unlock_status",
+  "macos_unlock_save",
+  "macos_unlock_clear",
   "quit_app",
 ]
 

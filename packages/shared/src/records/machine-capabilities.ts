@@ -334,6 +334,9 @@ export const machineDesktopSchema = z.strictObject({
   nextStep: desktopNextStepSchema.nullable().optional(),
   install: machineDesktopInstallSchema.optional(),
   lanDirect: lanDirectAdvertisedSchema.optional(),
+  screenLocked: z.boolean().optional(),
+  loginWindow: z.boolean().optional(),
+  autoUnlockConfigured: z.boolean().optional(),
 });
 export type MachineDesktop = z.infer<typeof machineDesktopSchema>;
 
