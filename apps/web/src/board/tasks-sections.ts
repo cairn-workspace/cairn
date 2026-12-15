@@ -19,20 +19,20 @@ import { threadCopy } from './thread-copy.js';
 export type TaskSection = TodoSection;
 
 const TASK_SECTIONS: readonly TaskSection[] = [
-  'needs_input',
   'failed',
+  'needs_input',
   'working',
   'resolved',
   'up_next',
 ];
 
-export const ACTIVE_SECTIONS = ['needs_input', 'failed', 'working'] as const;
+export const ACTIVE_SECTIONS = ['failed', 'needs_input', 'working'] as const;
 
 export type ActiveSection = (typeof ACTIVE_SECTIONS)[number];
 
 export const SECTION_LABEL: Record<TaskSection, string> = {
   needs_input: '待你回答',
-  failed: '失败',
+  failed: '异常',
   working: '进行中',
   resolved: '已解决',
   up_next: '待开始',
@@ -407,7 +407,13 @@ export function bySection(entries: readonly TaskEntry[]): Record<TaskSection, Ta
     resolved: [],
     up_next: [],
   };
-  for (const entry of entries) out[entry.section].push(entry);
+  for (const entry of entries) {
+    const target =
+      entry.section === 'working' && entry.todo.phase === 'failed' && !isWaitingToRetry(entry.todo)
+        ? 'failed'
+        : entry.section;
+    out[target].push(entry);
+  }
   for (const section of TASK_SECTIONS) out[section] = clusterSection(out[section]);
   return out;
 }

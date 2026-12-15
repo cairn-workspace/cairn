@@ -31,7 +31,6 @@ import {
   type BubbleRun,
   MESSAGE_COL_MAX_CLS,
   MessageBubble,
-  REPLY_BUBBLE_SKIN_CLS,
 } from '../components/chat/message-bubble.js';
 import { MessageMeta } from '../components/chat/message-meta.js';
 import type { MessageActions } from '../components/chat/message-press-menu.js';
@@ -834,7 +833,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
               label={item.label}
               labelVars={item.labelVars}
               startedAt={item.startedAt}
-              typingClassName={cn(REPLY_BUBBLE_SKIN_CLS, joinsPrev && TYPING_JOINED_CLS)}
+              typingClassName={cn('bg-transparent px-0 py-1', joinsPrev && TYPING_JOINED_CLS)}
             />
           </MessageContent>
         </Message>

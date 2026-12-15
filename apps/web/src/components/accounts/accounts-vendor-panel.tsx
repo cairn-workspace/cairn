@@ -81,7 +81,8 @@ function vendorHosts(hosts: AccountHost[], vendor: AccountVendor) {
   });
 }
 
-const runnerHosts = (hosts: AccountHost[]) => hosts.filter((host) => !isCoordinatorHost(host));
+export const runnerHosts = (hosts: AccountHost[]) =>
+  hosts.filter((host) => !isCoordinatorHost(host));
 
 /**
  * Where a vendor's accounts are and how many: the Coordinator by name, runners by count, then the accounts or 未登录.
@@ -128,7 +129,7 @@ export function accountVendorItem(
   const secondary =
     rows.length === 0
       ? runnerCount === 0 && runnerHosts(hosts).length === 0
-        ? t('暂无执行机')
+        ? null
         : t('尚未在执行机上安装')
       : (attention ?? vendorSummary(rows, t).join(' · '));
   return {

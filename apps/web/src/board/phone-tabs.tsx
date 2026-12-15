@@ -7,7 +7,7 @@ import { useI18n } from '../i18n/provider.js';
 import { THREAD_PARAM, VIEW_PARAM } from './thread-copy.js';
 import { PANE_PARAM, TASKS_TAB_PARAM, type WorkPane } from './work-panel.js';
 
-export const NARROW_FLOAT_CLS = 'pointer-events-auto bg-popover shadow-(--popover-edge)';
+export const NARROW_FLOAT_CLS = 'pointer-events-auto bg-popover shadow-(--e1)';
 
 export const NARROW_ICON_CLS = 'size-5.5';
 
@@ -56,7 +56,7 @@ function TabLink({
       aria-current={current ? 'page' : undefined}
       onClick={onClick}
       className={cn(
-        'relative z-1 flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-full text-caption text-content-secondary no-underline transition-colors duration-(--dur-fast) outline-none focus-visible:ring-2 focus-visible:ring-(--focus-ring)',
+        'relative z-1 flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-(--radius-card) text-caption text-content-secondary no-underline transition-colors duration-(--dur-fast) outline-none focus-visible:ring-2 focus-visible:ring-(--focus-ring)',
         current && 'font-semibold text-foreground',
       )}
     >
@@ -105,17 +105,17 @@ export function PhoneTabs({
         aria-label={t('对话和面板分区')}
         className={cn(
           NARROW_FLOAT_CLS,
-          'relative flex h-16.5 max-w-96 min-w-0 flex-1 rounded-full p-1.25',
+          'relative flex h-14 max-w-96 min-w-0 flex-1 rounded-(--radius-window) p-1.5',
         )}
       >
         <span
           aria-hidden="true"
           data-slot="phone-tabs-indicator"
           style={{
-            width: `calc((100% - 10px) / ${SECTIONS.length})`,
+            width: `calc((100% - 12px) / ${SECTIONS.length})`,
             transform: `translateX(${activeIndex * 100}%)`,
           }}
-          className="pointer-events-none absolute inset-y-1.25 left-1.25 z-0 rounded-full bg-(--hover-1) transition-transform duration-(--dur-overlay) ease-(--ease-out-strong)"
+          className="pointer-events-none absolute inset-y-1.5 left-1.5 z-0 rounded-(--radius-card) bg-(--hover-1) transition-transform duration-(--dur-overlay) ease-(--ease-out-strong)"
         />
         {SECTIONS.map(({ section, label, Icon }) => (
           <TabLink

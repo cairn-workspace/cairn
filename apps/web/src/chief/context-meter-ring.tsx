@@ -249,6 +249,7 @@ export type ContextMeterRingProps = {
   onLoadBreakdown?: (() => void) | undefined;
   onCompact?: (() => void) | undefined;
   compacting?: boolean | undefined;
+  showPercent?: boolean | undefined;
 };
 
 export function ContextMeterRing({
@@ -258,6 +259,7 @@ export function ContextMeterRing({
   onLoadBreakdown,
   onCompact,
   compacting = false,
+  showPercent = false,
 }: ContextMeterRingProps) {
   const { t } = useI18n();
   const filled = contextPercentOf(context) ?? MOCK_CONTEXT_PERCENT;
@@ -273,14 +275,21 @@ export function ContextMeterRing({
       data-testid="composer-context-meter"
       data-mock={context == null ? '' : undefined}
       data-percent={filled}
-      className={cn(METER_BTN_CLS, openable && 'cursor-pointer aria-expanded:bg-(--menu-hover)')}
+      className={cn(
+        METER_BTN_CLS,
+        showPercent && 'h-6.5 rounded-full px-2',
+        openable && 'cursor-pointer aria-expanded:bg-(--menu-hover)',
+      )}
     />
   );
   const glyph = (
-    <ContextMeterGlyph
-      key={loading || context == null ? 'pending' : 'read'}
-      {...contextGlyphProps(context, loading ? 0 : filled)}
-    />
+    <>
+      <ContextMeterGlyph
+        key={loading || context == null ? 'pending' : 'read'}
+        {...contextGlyphProps(context, loading ? 0 : filled)}
+      />
+      {showPercent && <span>{`${filled}%`}</span>}
+    </>
   );
   const tip = (
     <TooltipContent side="top" sideOffset={8} className="flex-col items-start gap-0.5">

@@ -8,6 +8,7 @@ import {
   needsYouBadge,
   promoteStartingTasks,
   questionRowCopy,
+  SECTION_LABEL,
   scopeTasks,
   taskRelationLinks,
   tasksFromQuery,
@@ -353,8 +354,33 @@ describe('rows that do not wait on the owner', () => {
 });
 
 describe('sections and the badge come from the server section, not the phase', () => {
-  test('the active tab lists input, failed, and working; resolved and up next have their own tabs', () => {
-    expect(ACTIVE_SECTIONS).toEqual(['needs_input', 'failed', 'working']);
+  test('the active tab pins failed first, followed by input and working; resolved and up next have their own tabs', () => {
+    expect(ACTIVE_SECTIONS).toEqual(['failed', 'needs_input', 'working']);
+    expect(SECTION_LABEL.failed).toBe('异常');
+  });
+
+  test('routes non-retrying failed tasks out of working into the pinned failed section while keeping scheduled retries in working', () => {
+    const failedPermanent = entry(1, 'failed', 'working', {
+      retry: {
+        state: 'parked',
+        failureClass: 'permanent',
+        reasonCode: 'setup_hook',
+        attemptsMade: 1,
+        detail: null,
+      },
+    });
+    const scheduledRetry = entry(2, 'failed', 'working', {
+      retry: {
+        state: 'scheduled',
+        failureClass: 'transient',
+        reasonCode: 'server_error',
+        attempt: 1,
+        nextRetryAt: Date.now() + 60_000,
+      },
+    });
+    const groups = bySection([failedPermanent, scheduledRetry]);
+    expect(groups.failed.map((row) => row.todo.seqNum)).toEqual([1]);
+    expect(groups.working.map((row) => row.todo.seqNum)).toEqual([2]);
   });
 
   test('rows group by their section, newest first, whatever their phase says', () => {

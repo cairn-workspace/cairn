@@ -1,5 +1,4 @@
 import { OWN_BROWSER_EXTENSION_URL } from '@cairn/shared';
-import { MessageBubble } from '../components/chat/message-bubble.js';
 import { Button } from '../components/ui/button.js';
 import { MessageScrollerItem } from '../components/ui/message-scroller.js';
 import type { ChiefStreamItem } from '../fixtures/records.js';
@@ -26,13 +25,11 @@ export function OwnBrowserSetupCard({ item }: { item: OwnBrowserSetupItem }) {
         : t('在扩展弹窗里点 Resume，然后回复继续');
   return (
     <MessageScrollerItem style={{ contentVisibility: 'visible' }} className="mt-5">
-      <MessageBubble
-        side="coordinator"
-        role="region"
+      <section
         data-testid="chief-own-browser-setup"
         data-state={setup.state}
         aria-label={title}
-        className="flex max-w-[min(100%,var(--container-reply-bubble))] flex-col gap-1 py-3"
+        className="flex w-fit max-w-[min(100%,var(--container-reply-bubble))] flex-col gap-1 rounded-(--radius-card) bg-card px-4 py-3 font-sans text-body text-foreground shadow-(--e1)"
       >
         <p className="m-0 flex items-center gap-2 text-ui font-title text-foreground">
           <span
@@ -64,7 +61,7 @@ export function OwnBrowserSetupCard({ item }: { item: OwnBrowserSetupItem }) {
             </Button>
           </div>
         )}
-      </MessageBubble>
+      </section>
     </MessageScrollerItem>
   );
 }

@@ -195,7 +195,6 @@
   /* A runner's mark in the switcher is one step smaller (owner-picked round-2 prototype B): 12px. */
   --mark-size-s: 12px;
   --mark-running-fill: color-mix(in srgb, var(--text-faint) 32%, transparent);
-  --mark-failed-fill: color-mix(in srgb, var(--destructive) 20%, transparent);
   /* Elevation (V39) has three layers. L0 is flat: no shadow, layered by fill, `--edge-ring` when it needs an edge. L1
      rests on the page: `--e1`, a hairline on every side and a 2px drop (cards, in-text cards, the composer and the
      cards that stand in for it). L2 floats off the page: `--popover-edge` (menus, popovers, selects, tooltips, toasts,
@@ -237,33 +236,33 @@
   --hover-1: var(--sidebar-hover);
   color-scheme: dark;
 
-  --top: inset 0 1px 0 rgb(255 255 255 / 0.08);
-  --e1-drop: rgb(0 0 0 / 0.26);
-  --canvas: #292c2f;
-  --background: #12161c;
+  --top: inset 0 1px 0 rgb(255 255 255 / 0.05);
+  --e1-drop: rgb(0 0 0 / 0.28);
+  --canvas: #101318;
+  --background: #161a21;
   --foreground: #e6edf3;
-  --card: #1e2023;
+  --card: #1f242d;
   --card-foreground: #e6edf3;
-  --popover: #373c41;
+  --popover: #262c37;
   --popover-foreground: #e6edf3;
   --primary: #1c63c7;
   --primary-foreground: var(--text-on-veil);
-  --secondary: #2a2d33;
+  --secondary: #222731;
   --secondary-foreground: #e6edf3;
-  --muted: #2a2d33;
+  --muted: #222731;
   --muted-foreground: #b7bbc0;
-  --accent: #2a2d33;
+  --accent: #222731;
   --accent-foreground: #e6edf3;
   --destructive: #ffa39c;
-  --border-subtle: rgb(255 255 255 / 0.06);
-  --border: rgb(255 255 255 / 0.1);
+  --border-subtle: rgb(255 255 255 / 0.07);
+  --border: rgb(255 255 255 / 0.11);
   --border-strong: #84888d;
   --ring: #4cabff;
-  --sidebar-hover: rgb(255 255 255 / 0.05);
+  --sidebar-hover: rgb(255 255 255 / 0.055);
   --sidebar-press: rgb(255 255 255 / 0.13);
   --sidebar-ink: var(--text-secondary);
   --tree-line: #4a4e53;
-  --surface-tertiary: #2e3135;
+  --surface-tertiary: #282e39;
   --text-secondary: #b7bbc0;
   --text-faint: #84888d;
   --icon: var(--text-secondary);
@@ -324,7 +323,7 @@
   --tint-wait: #3d3014;
   --tint-wait-soft: #2e2510;
   --tint-wait-ink: var(--spot-text-on-tint);
-  --tint-quiet: #2a2e33;
+  --tint-quiet: #272c35;
   --tint-quiet-soft: var(--secondary);
   --tint-quiet-ink: var(--text-secondary);
   --task-chip-fill: #363735;
@@ -345,16 +344,15 @@
   --code-token-type: color-mix(in oklab, var(--spot-text-on-tint) 55%, var(--text-secondary));
   --code-token-punctuation: var(--text-secondary);
   --code-token-comment: var(--text-secondary);
-  --bubble-fill: #1f2329;
-  --bubble-highlight: #262b31;
-  --reply-bubble-fill: #191e24;
+  --bubble-fill: #233044;
+  --bubble-highlight: #2b3b54;
   --chat-link: #4cabff;
   --task-ref-line: var(--chart-2);
-  --reply-bubble-highlight: #22262c;
+  --reply-bubble-highlight: #252c37;
   --switch-off: var(--border-strong);
   --switch-thumb: var(--text-on-veil);
   --switch-thumb-on: var(--switch-thumb);
-  --running-track: #2e3135;
+  --running-track: #282e39;
   --accent-hover: #33290f;
   --dialog-surface: var(--popover);
   --dialog-backdrop: rgb(0 0 0 / 0.5);
@@ -368,27 +366,25 @@
   --search-field: rgb(183 187 192 / 0.12);
   /* Rex's grouped settings box: the sheet one small step lighter, no edge and no rule between its rows (Settings window
      35: group #10141a on #090d13, a 3% white step). */
-  --group: rgb(255 255 255 / 0.03);
+  --group: rgb(255 255 255 / 0.035);
   /* Rex's tooltip is its popover material in dark (#353940 measured, dE00 1.83 to --popover). */
   --tooltip: var(--popover);
   --tonal-hover: rgb(255 255 255 / 0.02);
   --primary-hover: rgb(0 0 0 / 0.12);
   --primary-press: rgb(0 0 0 / 0.24);
-  --select-fill: #45494d;
+  --select-fill: #2b323e;
   --field-fill: var(--card);
-  --field-hover: #25282b;
-  --select-edge: inset 0 1px 0 #74797d, inset 0 -1px 0 #74797d;
+  --field-hover: #252b35;
+  --select-edge: 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.07);
   /* Rex's sidebar tile: a dark hairline outside, a lighter rim along the top (16m material). */
   /* The drop paints over the outline so the outline darkens under the shadow, as Rex's does; the rim is the bright
      line top and bottom with a short glow under it, and a faint line down the sides (tuned on Rex captures, N3). */
-  --sheet-drop: 0 4px 4px rgb(0 0 0 / 0.3), 0 0 0 1px #1a1d20;
-  --sheet-rim:
-    inset 0 1px 0 #353b44, inset 0 -1px 0 #353b44, inset 1px 0 0 #1d2127, inset -1px 0 0 #1d2127,
-    inset 0 7px 6px -6px rgb(53 59 68 / 0.8), inset 0 -7px 6px -6px rgb(53 59 68 / 0.8);
+  --sheet-drop: 0 2px 10px rgb(0 0 0 / 0.28), 0 0 0 1px rgb(255 255 255 / 0.07);
+  --sheet-rim: inset 0 1px 0 rgb(255 255 255 / 0.05);
   --sheet-edge: var(--sheet-drop), var(--sheet-rim);
   --popover-edge:
-    0 0 0 0.5px #050607, inset 0 -0.5px 0 #70757b, inset 0 0 0 0.5px #54585c,
-    0 12px 32px rgb(0 0 0 / 0.5);
+    0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.06),
+    0 12px 28px rgb(0 0 0 / 0.45);
   --pebble-waiting: var(--badge-attention);
   --pebble-review: var(--col-dot-done);
   --pebble-working: var(--running);
@@ -500,12 +496,11 @@
   --switch-on: #005eee;
   --avatar-tint: 15%;
   --avatar-ink: 70%;
-  --bubble-fill: #eeeeee;
-  --bubble-highlight: #e4e4e5;
-  --reply-bubble-fill: #f3f3f4;
+  --bubble-fill: #e8eef6;
+  --bubble-highlight: #dce6f4;
   --chat-link: #0667d8;
   --task-ref-line: var(--chart-2);
-  --reply-bubble-highlight: #e9e9ea;
+  --reply-bubble-highlight: #e9edf3;
   --switch-off: var(--border-strong);
   --switch-thumb: #ffffff;
   --switch-thumb-on: var(--switch-thumb);

@@ -35,7 +35,7 @@ for (const selector of ['::selection', '::highlight(cairn-quote)']) {
   });
 
   for (const [theme, block] of Object.entries(themes)) {
-    for (const fill of ['--reply-bubble-fill', '--bubble-fill']) {
+    for (const fill of ['--background', '--bubble-fill']) {
       it(`C40: ${selector} stands out on ${fill} in ${theme}`, () => {
         const { token, share } = markFill(selector);
         const under = channels(hex(fill, block));

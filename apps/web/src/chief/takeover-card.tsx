@@ -7,7 +7,6 @@ import { useComputerControl } from '../api/use-computer-control.js';
 import { useCanTakeOverBrowser, useOpenBrowserPane } from '../board/browser-pane.js';
 import { takeoverComputer } from '../board/machine-screen-target.js';
 import { useScreenControl } from '../board/screen-control.js';
-import { MessageBubble } from '../components/chat/message-bubble.js';
 import { NoticeLine } from '../components/chat/notice-line.js';
 import { Button } from '../components/ui/button.js';
 import { MessageScrollerItem } from '../components/ui/message-scroller.js';
@@ -114,14 +113,12 @@ function ActiveTakeoverCard({ item }: { item: TakeoverItem }) {
 
   return (
     <MessageScrollerItem style={{ contentVisibility: 'visible' }} className="mt-5">
-      <MessageBubble
-        side="coordinator"
-        role="region"
+      <section
         data-testid="chief-takeover"
         data-outcome={item.outcome}
         data-held={held ? 'true' : 'false'}
         aria-label={t('需要你登录')}
-        className="flex max-w-[min(100%,var(--container-reply-bubble))] flex-col gap-1 py-3"
+        className="flex w-fit max-w-[min(100%,var(--container-reply-bubble))] flex-col gap-1 rounded-(--radius-card) bg-card px-4 py-3 font-sans text-body text-foreground shadow-(--e1)"
       >
         <p className="m-0 flex items-center gap-2 text-ui font-title text-foreground">
           {waiting && !held && (
@@ -190,7 +187,7 @@ function ActiveTakeoverCard({ item }: { item: TakeoverItem }) {
             )}
           </div>
         )}
-      </MessageBubble>
+      </section>
     </MessageScrollerItem>
   );
 }

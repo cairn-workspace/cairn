@@ -4,6 +4,7 @@ import { IconTooltip } from '../icon-tooltip.js';
 import { type GlyphKind, StatusGlyph } from '../status-glyph.js';
 import { Button } from '../ui/button.js';
 import { Checkbox } from '../ui/checkbox.js';
+import { RingSpinner } from '../ui/ring-spinner.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.js';
 
 export type TaskRowGlyph = GlyphKind | 'question';
@@ -22,6 +23,7 @@ export interface TaskRowProps {
   place?: { name: string; shown: boolean };
   muted?: boolean;
   check?: { label: string; onCheck: () => void; checked?: boolean } | 'none';
+  selectionActive?: boolean;
   why?: string;
   actions?: ReactNode;
   menu?: ReactNode;
@@ -55,19 +57,31 @@ export function taskMarkOf(glyph: TaskRowGlyph, waiting: boolean): TaskMark {
 }
 
 function Mark({ mark }: { mark: TaskMark }) {
-  if (mark === 'failed') {
-    return (
+  const icon =
+    mark === 'running' ? (
+      <RingSpinner className="size-3.5 text-content-secondary" />
+    ) : mark === 'waiting' ? (
       <span
         aria-hidden="true"
-        data-slot="task-status-icon"
-        data-status-icon="failed"
-        className="inline-flex items-center justify-center"
-      >
-        <StatusGlyph kind="failed" className="size-3.5 text-destructive" />
-      </span>
+        className="size-2 rounded-full bg-(--card-button) ring-3 ring-tint-wait"
+      />
+    ) : mark === 'failed' ? (
+      <StatusGlyph kind="failed" className="size-3.5 text-destructive" />
+    ) : mark === 'done' ? (
+      <StatusGlyph kind="done" className="size-3.5 text-running-text" />
+    ) : (
+      <StatusGlyph kind="todo" className="size-3.5 text-content-secondary" />
     );
-  }
-  return <span aria-hidden="true" data-slot="task-mark" data-mark={mark} />;
+  return (
+    <span
+      aria-hidden="true"
+      data-slot="task-status-icon"
+      data-status-icon={mark}
+      className="inline-flex size-4 items-center justify-center"
+    >
+      {icon}
+    </span>
+  );
 }
 
 export function TaskRow({
@@ -84,6 +98,7 @@ export function TaskRow({
   place,
   muted = false,
   check,
+  selectionActive = false,
   why,
   actions,
   menu,
@@ -121,7 +136,8 @@ export function TaskRow({
               ROW_PAD,
               twoLine ? 'h-auto' : 'h-(--row-h) pointer-coarse:h-11',
               shape,
-              actions != null && 'pr-22 pointer-coarse:pr-28',
+              actions != null &&
+                (menu != null ? 'pr-22 pointer-coarse:pr-36' : 'pr-22 pointer-coarse:pr-28'),
               actions == null && menu != null && 'pointer-coarse:pr-12',
               below != null && 'hover:bg-transparent dark:hover:bg-transparent',
             )}
@@ -129,7 +145,19 @@ export function TaskRow({
         }
       >
         <span data-slot="task-row-lead" className={LEAD_BOX}>
-          {!checkable && why === undefined && <Mark mark={mark} />}
+          {(checkable || why === undefined) && (
+            <span
+              className={cn(
+                'inline-flex items-center justify-center transition-opacity duration-(--dur-fast)',
+                checkable &&
+                  (check.checked === true || selectionActive
+                    ? 'opacity-0'
+                    : 'opacity-100 group-hover/task:opacity-0 group-focus-within/task:opacity-0'),
+              )}
+            >
+              <Mark mark={mark} />
+            </span>
+          )}
         </span>
         <span className="flex min-h-5 min-w-0 flex-1 flex-col justify-center">
           <span className="flex min-w-0 items-center gap-3">
@@ -211,8 +239,12 @@ export function TaskRow({
             checked={check.checked ?? false}
             onCheckedChange={check.onCheck}
             data-waiting={waiting ? '' : undefined}
-            data-mark={mark}
-            className="pointer-events-auto"
+            className={cn(
+              'pointer-events-auto transition-opacity duration-(--dur-fast)',
+              check.checked === true || selectionActive
+                ? 'opacity-100'
+                : 'opacity-0 group-hover/task:opacity-100 group-focus-within/task:opacity-100',
+            )}
           />
         </span>
       )}
@@ -228,7 +260,7 @@ export function TaskRow({
               className={cn(
                 LEAD_BOX,
                 LEAD_AT,
-                'absolute left-3 rounded-(--radius-mark) p-0 hover:bg-transparent dark:hover:bg-transparent',
+                "absolute left-3 rounded-(--radius-mark) p-0 after:absolute after:content-[''] max-sm:after:-inset-4 pointer-coarse:after:-inset-4 hover:bg-transparent dark:hover:bg-transparent",
               )}
             />
           }

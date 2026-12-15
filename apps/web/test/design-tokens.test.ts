@@ -172,6 +172,33 @@ describe('CSS tokens, keyframes, and light surfaces', () => {
     expect(designDoc.colors?.group).toBe(cssVar(lightBlock, 'group'));
   });
 
+  test('D2 keeps dark layers strictly monotonic outer-dark to inner-light and synced with DESIGN.md', () => {
+    const shadcn = readFileSync(join(WEB_ROOT, 'src/styles/shadcn.css'), 'utf8');
+    const darkBlock = shadcn.slice(shadcn.indexOf(':root {'), shadcn.indexOf('\n.light {'));
+    const designDoc = parseFrontmatter(readFileSync(join(WEB_ROOT, 'DESIGN.md'), 'utf8'));
+
+    const canvas = cssVar(darkBlock, 'canvas');
+    const bg = cssVar(darkBlock, 'background');
+    const card = cssVar(darkBlock, 'card');
+    const popover = cssVar(darkBlock, 'popover');
+    const select = cssVar(darkBlock, 'select-fill');
+
+    expect(canvas).toBe('#101318');
+    expect(bg).toBe('#161a21');
+    expect(card).toBe('#1f242d');
+    expect(popover).toBe('#262c37');
+    expect(select).toBe('#2b323e');
+    expect(relativeLuminance(bg!)).toBeGreaterThan(relativeLuminance(canvas!));
+    expect(relativeLuminance(card!)).toBeGreaterThan(relativeLuminance(bg!));
+    expect(relativeLuminance(popover!)).toBeGreaterThan(relativeLuminance(card!));
+    expect(relativeLuminance(select!)).toBeGreaterThan(relativeLuminance(popover!));
+    expect(designDoc['colors-dark']?.canvas).toBe(canvas);
+    expect(designDoc['colors-dark']?.sheet).toBe(bg);
+    expect(designDoc['colors-dark']?.card).toBe(card);
+    expect(designDoc['colors-dark']?.popover).toBe(popover);
+    expect(designDoc['colors-dark']?.select).toBe(select);
+  });
+
   test('uses lifted carrying surfaces on form controls and markdown code blocks', () => {
     const appCss = readFileSync(join(WEB_ROOT, 'src/styles/app.css'), 'utf8');
     const formLayout = readFileSync(join(WEB_ROOT, 'src/components/form-layout.tsx'), 'utf8');

@@ -253,7 +253,7 @@ export function ComposerSurface({
   const noModel = live && thread && coordinatorCanAnswer(chiefQ.data) === false;
   const threadModel = useThreadModelControl(thread ? threadId : null, noModel);
   const modelControl = facts !== undefined ? facts.model : threadModel;
-  const modelParts = useComposerModel(active ? modelControl : null, narrow);
+  const modelParts = useComposerModel(active ? modelControl : null, narrow, { pill: !narrow });
   const showMeter = !live || contextPercent != null || contextLoading || running;
   const showPlus = composerPlusVisible({
     editable,
@@ -430,17 +430,6 @@ export function ComposerSurface({
             />
           </div>
           {trailing}
-          {!narrow && showMeter && (
-            <ContextMeterRing
-              context={meterContext}
-              running={running}
-              loading={contextLoading}
-              breakdown={breakdown}
-              onLoadBreakdown={live && thread && threadId ? handleLoadBreakdown : undefined}
-              onCompact={live && thread && threadId && !running ? handleCompact : undefined}
-              compacting={compacting}
-            />
-          )}
           <IconTooltip
             label={send?.label ?? t('发送')}
             trigger={
@@ -484,6 +473,33 @@ export function ComposerSurface({
             )}
           </IconTooltip>
         </div>
+        {!narrow && (modelParts.chip !== null || showMeter) && (
+          <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-border-subtle pt-1.5">
+            <div
+              data-testid="composer-status-pill"
+              className="inline-flex min-w-0 items-center gap-0.5 rounded-full bg-group px-1 py-0.5 text-caption text-content-secondary"
+            >
+              {modelParts.chip}
+              {modelParts.chip !== null && showMeter && (
+                <span aria-hidden className="px-0.5 text-content-secondary">
+                  ·
+                </span>
+              )}
+              {showMeter && (
+                <ContextMeterRing
+                  showPercent
+                  context={meterContext}
+                  running={running}
+                  loading={contextLoading}
+                  breakdown={breakdown}
+                  onLoadBreakdown={live && thread && threadId ? handleLoadBreakdown : undefined}
+                  onCompact={live && thread && threadId && !running ? handleCompact : undefined}
+                  compacting={compacting}
+                />
+              )}
+            </div>
+          </div>
+        )}
         {/* deliberate-native: hidden file picker trigger (display:none, opened programmatically); the visible skin is the attachment Button */}
         {onAttachment != null && (
           <input

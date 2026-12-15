@@ -71,7 +71,7 @@ export function ThinkingLevelSelect({
       <SelectTrigger
         aria-label={label}
         className={cn(
-          'w-auto flex-none border-transparent bg-transparent shadow-none hover:bg-muted dark:bg-transparent dark:hover:bg-muted max-sm:h-7 max-sm:text-ui',
+          'w-auto flex-none border-transparent bg-transparent shadow-none hover:bg-muted dark:bg-transparent dark:hover:bg-muted max-sm:data-[size=default]:h-11 max-sm:text-ui pointer-coarse:data-[size=default]:h-11',
           className,
         )}
       >

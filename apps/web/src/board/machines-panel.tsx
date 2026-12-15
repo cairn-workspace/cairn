@@ -512,9 +512,10 @@ function RunnerRow({
         aria-hidden="true"
         data-testid="runner-mark"
         data-online={online}
-        data-mark={online ? 'online' : 'idle'}
-        data-mark-size="s"
-        className="grow-light"
+        className={cn(
+          'grow-light size-2 flex-none rounded-full',
+          online ? 'bg-running' : 'bg-content-faint',
+        )}
       />
       <span className="min-w-0 flex-1 truncate" title={name}>
         {name}

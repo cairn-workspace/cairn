@@ -119,13 +119,18 @@ function SectionHeader({
 }) {
   const { t } = useI18n();
   const accent = isWaiting(section);
+  const failed = section === 'failed';
   const heading = (
     <h3 className={DRAWER_SECTION_LABEL}>
       {t(SECTION_LABEL[section])}
       <span
         key={flash ? count : undefined}
         data-flash={flash ? '' : undefined}
-        className={cn('tabular-nums', accent && 'text-(--waiting-ink)', flash && 'grow-flash')}
+        className={cn(
+          'tabular-nums',
+          failed ? 'text-destructive' : accent && 'text-(--waiting-ink)',
+          flash && 'grow-flash',
+        )}
       >
         {count}
       </span>
@@ -300,6 +305,7 @@ function PanelTaskRow({
   place,
   moved,
   selected,
+  selectionActive,
   open: expanded,
   onToggle,
   now,
@@ -308,6 +314,7 @@ function PanelTaskRow({
   onOpenHelper,
 }: {
   selected: boolean;
+  selectionActive: boolean;
   open: boolean;
   onToggle: () => void;
   entry: TaskEntry;
@@ -407,7 +414,7 @@ function PanelTaskRow({
                 aria-label={t('重试：{title}', { title: entry.todo.title })}
                 disabled={mutations.orchestrateTodo.isPending}
                 onClick={retry}
-                className="size-6 text-content-secondary hover:text-foreground pointer-coarse:size-9"
+                className="size-6 text-content-secondary hover:text-foreground max-sm:size-11 pointer-coarse:size-11"
               />
             }
           >
@@ -425,7 +432,7 @@ function PanelTaskRow({
                 aria-label={t('归档：{title}', { title: entry.todo.title })}
                 disabled={archiving}
                 onClick={archive}
-                className="size-6 text-content-secondary hover:text-foreground pointer-coarse:size-9"
+                className="size-6 text-content-secondary hover:text-foreground max-sm:size-11 pointer-coarse:size-11"
               />
             }
           >
@@ -450,6 +457,7 @@ function PanelTaskRow({
         showWhat={showWhat}
         {...(place !== undefined ? { place } : {})}
         muted={entry.section === 'resolved'}
+        selectionActive={selectionActive}
         check={
           leftControl === 'checkbox'
             ? {
@@ -604,6 +612,7 @@ export function TasksPanel({
           place={rowPlace(entry)}
           moved={moved.has(entry.todo.id)}
           selected={picked.has(entry.todo.id)}
+          selectionActive={picked.size > 0}
           open={entry.todo.id === openThreadId}
           onToggle={() => togglePicked(entry.todo.id)}
           now={now}
@@ -678,7 +687,7 @@ export function TasksPanel({
                           data-testid="failed-archive-all"
                           disabled={archivingFailed}
                           onClick={() => void archiveAllFailed()}
-                          className="h-6 px-2 text-caption font-normal text-content-secondary hover:text-foreground"
+                          className="h-6 px-2 text-caption font-normal text-content-secondary hover:text-foreground max-sm:h-11 pointer-coarse:h-11"
                         >
                           {t('全部归档')}
                         </Button>

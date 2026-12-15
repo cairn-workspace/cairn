@@ -19,6 +19,7 @@ import type { FixtureSet, MachineRow, ResourcesContent } from './records.js';
 const PROVIDER_SOURCE_PI: ModelSource = {
   runtime: 'pi',
   provider: 'r3-gateway',
+  providerLabel: 'R3 网关',
   installed: true,
   hostname: MACHINE_NAME,
   models: [

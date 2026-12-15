@@ -49,8 +49,7 @@ const OPTION_CLS =
 const QUIET_TRACK_CLS =
   'inline-flex h-7 w-fit items-center gap-1 bg-transparent p-0 text-foreground group-data-horizontal/tabs:h-7';
 
-const QUIET_OPTION_CLS =
-  'rounded-full px-3 text-ui data-active:bg-(--select-fill) data-active:shadow-(--select-edge) dark:data-active:border-transparent dark:data-active:bg-(--select-fill) group-data-[variant=default]/tabs-list:data-active:shadow-(--select-edge)';
+const QUIET_OPTION_CLS = `${OPTION_HIT_CLS} rounded-full px-3 text-ui data-active:bg-(--select-fill) data-active:shadow-(--select-edge) dark:data-active:border-transparent dark:data-active:bg-(--select-fill) group-data-[variant=default]/tabs-list:data-active:shadow-(--select-edge)`;
 
 const OPTION_ICON_CLS = 'w-7 px-0 pointer-coarse:w-11';
 

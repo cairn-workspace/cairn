@@ -1,35 +1,17 @@
 import type {
-  ProjectModelChoice,
   ProviderRecord,
   RouteUse,
+  RoutingRuleRecord,
   RuleFix,
   RuleIssue,
   TeamRoutingSettings,
 } from '@cairn/shared';
 import { useQuery } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
 import type { ModelOption } from '../fixtures/records.js';
-import type { TFunc } from '../i18n/translate.js';
 import { api } from './client.js';
 import type { ModelRouting } from './model-routing-types.js';
 
 export type { ModelRouting };
-
-export interface RoutingSource {
-  id: string;
-  name: string;
-  tag?: string;
-  target?: string;
-  broken?: boolean;
-  /** The 修复 control a broken rule shows in place of its tag. */
-  fix?: ReactNode;
-  lead?: ReactNode;
-}
-
-export interface RoutingSourceGroup {
-  label: string;
-  nodes: RoutingSource[];
-}
 
 export const MODEL_ROUTING_KEY = 'model-routing';
 
@@ -51,7 +33,7 @@ export const ROUTE_USE_LABELS: Record<RouteUse, string> = {
   review: '评审',
 };
 
-const GRAPH_USES: readonly RouteUse[] = ['coordinator', 'session', 'review'];
+export const ROLE_MATRIX_USES: readonly RouteUse[] = ['coordinator', 'session', 'review'];
 
 // A rule on a subscription runtime runs on the runners' accounts, which the graph does not draw as targets.
 const SUBSCRIPTION_RUNTIMES: ReadonlySet<string> = new Set(['claude-code', 'devin', 'antigravity']);
@@ -148,65 +130,103 @@ function ruleState(
   return { broken: false };
 }
 
-function modelName(provider: string, modelId: string, options: readonly ModelOption[]) {
-  return (
-    options.find((o) => o.provider === provider && o.modelId === modelId)?.modelName ??
-    options.find((o) => o.modelId === modelId)?.modelName ??
-    modelId
-  );
+export interface RoleMatrixRow {
+  use: RouteUse;
+  rule: RoutingRuleRecord | null;
+  fallbackDefault: { provider: string; modelId: string } | null;
+  matchedOption: ModelOption | undefined;
+  unavailable: boolean;
+  issue: RuleIssue | undefined;
+  repair: RuleRepair | undefined;
+  suggestedReplacement: ModelOption | null;
 }
 
-export type RuleGraphNode = Omit<RoutingSourceGroup['nodes'][number], 'fix'> & {
-  repair?: RuleRepair;
-};
-
-export function ruleGraphGroups(
-  settings: TeamRoutingSettings,
-  targets: readonly RoutingTargetRow[],
+export function suggestAvailableModel(
   options: readonly ModelOption[],
-  t: TFunc,
-  projectChoices: readonly {
-    id: string;
-    projectId: string;
-    name: string;
-    choice: ProjectModelChoice;
-  }[] = [],
-): { label: string; nodes: RuleGraphNode[] }[] {
-  const projects = projectChoices.map(({ id, projectId, name, choice }) => {
-    const target = targetOfRule(choice.provider, choice.modelId, targets, options);
-    const state = ruleState(choice.provider, target);
-    return {
-      id: `project:${id}`,
-      name,
-      tag: modelName(choice.provider, choice.modelId, options),
-      ...(target !== undefined ? { target: target.id } : {}),
-      broken: state.broken,
-      ...(state.broken ? { repair: { kind: 'project' as const, projectId } } : {}),
-    };
-  });
-  const agents: RuleGraphNode[] = [];
-  for (const use of GRAPH_USES) {
-    const model = ruleModel(settings, use);
-    if (model === null) continue;
-    const { rule, provider, modelId } = model;
-    const target = targetOfRule(provider, modelId, targets, options);
-    const name = modelName(provider, modelId, options);
+  exclude?: { provider: string; modelId: string },
+): ModelOption | null {
+  const usable = options.filter((o) => o.liveness !== 'dead' && o.updateRequired === undefined);
+  if (exclude !== undefined) {
+    return (
+      usable.find((o) => !(o.provider === exclude.provider && o.modelId === exclude.modelId)) ??
+      null
+    );
+  }
+  return usable[0] ?? null;
+}
+
+export function buildRoleMatrixRows({
+  settings,
+  targets,
+  options,
+}: {
+  settings: TeamRoutingSettings;
+  targets: readonly RoutingTargetRow[];
+  options: readonly ModelOption[];
+}): RoleMatrixRow[] {
+  return ROLE_MATRIX_USES.map((use) => {
+    const rule = settings.rules.find((r) => r.use === use) ?? null;
+    const fallback =
+      rule === null &&
+      use === 'session' &&
+      settings.sessionDefault?.provider != null &&
+      settings.sessionDefault.modelId != null
+        ? {
+            provider: settings.sessionDefault.provider,
+            modelId: settings.sessionDefault.modelId,
+          }
+        : null;
+    const provider = rule?.provider ?? fallback?.provider ?? null;
+    const modelId = rule?.modelId ?? fallback?.modelId ?? null;
+    const matchedOption =
+      provider !== null && modelId !== null
+        ? options.find(
+            (o) =>
+              o.liveness !== 'dead' &&
+              o.updateRequired === undefined &&
+              (provider === LEGACY_RUNTIME_PROVIDER
+                ? o.runtime === 'pi' && o.modelId === modelId
+                : o.provider === provider && o.modelId === modelId),
+          )
+        : undefined;
+    const target =
+      provider !== null && modelId !== null
+        ? targetOfRule(provider, modelId, targets, options)
+        : undefined;
     const issue = settings.ruleIssues?.find((item) => item.use === use);
     const state =
-      issue === undefined
-        ? ruleState(provider, target)
-        : { broken: true, fix: issueRepair(issue, settings, targets, options) };
-    agents.push({
-      id: use,
-      name: t(ROUTE_USE_LABELS[use]),
-      tag: rule === undefined ? t('{model} · 默认', { model: name }) : name,
-      ...(target !== undefined ? { target: target.id } : {}),
-      broken: state.broken,
-      ...(state.fix !== undefined ? { repair: state.fix } : {}),
-    });
-  }
-  const groups: { label: string; nodes: RuleGraphNode[] }[] = [];
-  if (agents.length > 0) groups.push({ label: t('Coordinator 与任务'), nodes: agents });
-  if (projects.length > 0) groups.push({ label: t('项目单独设置'), nodes: projects });
-  return groups;
+      issue !== undefined
+        ? { broken: true, fix: issueRepair(issue, settings, targets, options) }
+        : provider !== null
+          ? ruleState(provider, target)
+          : { broken: false };
+    const unavailable = state.broken || (rule !== null && matchedOption === undefined);
+    const suggestedFromIssue =
+      issue?.suggested != null
+        ? options.find(
+            (o) =>
+              o.provider === issue.suggested?.provider &&
+              o.modelId === issue.suggested?.modelId &&
+              o.liveness !== 'dead' &&
+              o.updateRequired === undefined,
+          )
+        : undefined;
+    const suggestedReplacement = !unavailable
+      ? null
+      : (suggestedFromIssue ??
+        suggestAvailableModel(
+          options,
+          provider !== null && modelId !== null ? { provider, modelId } : undefined,
+        ));
+    return {
+      use,
+      rule,
+      fallbackDefault: fallback,
+      matchedOption,
+      unavailable,
+      issue,
+      repair: state.fix,
+      suggestedReplacement,
+    };
+  });
 }

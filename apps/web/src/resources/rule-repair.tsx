@@ -1,4 +1,5 @@
 import type { RouteUse, RuleFix } from '@cairn/shared';
+import { cn } from 'cn';
 import { Link, type To, useSearchParams } from 'react-router';
 import { ApiError } from '../api/client.js';
 import type { RuleRepair } from '../api/model-routing.js';
@@ -73,7 +74,7 @@ export function RuleRepairButton({
     'data-testid': testId,
     'data-repair': repair.kind,
     'aria-label': t('修复 {use}', { use: label }),
-    className,
+    className: cn('max-sm:h-11 pointer-coarse:h-11', className),
   };
   if (repair.kind === 'apply') {
     return (

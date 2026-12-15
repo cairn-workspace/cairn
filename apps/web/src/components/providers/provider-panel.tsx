@@ -24,6 +24,7 @@ import {
 } from '@dnd-kit/sortable';
 import { cn } from 'cn';
 import {
+  ChevronRight,
   CircleCheck,
   CircleHelp,
   CircleMinus,
@@ -36,8 +37,10 @@ import {
 } from 'lucide-react';
 import type { ComponentType, CSSProperties, DOMAttributes, ReactNode, Ref, SVGProps } from 'react';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { useMediaQuery } from '../../board/use-narrow.js';
 import { useI18n } from '../../i18n/provider.js';
-import { SettingsPanel } from '../settings-list.js';
+import { BackButton } from '../back-button.js';
+import { SettingsFlat, SettingsPanel } from '../settings-list.js';
 import { Button } from '../ui/button.js';
 import { Input } from '../ui/input.js';
 import { RingSpinner } from '../ui/ring-spinner.js';
@@ -100,6 +103,7 @@ export function ProviderInstanceRow({
   item,
   selected,
   onSelect,
+  showChevron = false,
   rowRef,
   rowListeners,
   selectRef,
@@ -111,6 +115,7 @@ export function ProviderInstanceRow({
   item: ProviderItem;
   selected: boolean;
   onSelect: () => void;
+  showChevron?: boolean;
   grip?: ReactNode;
   rowRef?: (node: HTMLElement | null) => void;
   rowListeners?: DOMAttributes<HTMLDivElement>;
@@ -134,7 +139,7 @@ export function ProviderInstanceRow({
       data-dragging={dragging ? 'true' : undefined}
       aria-current={selected ? 'true' : undefined}
       className={cn(
-        'group/row relative flex min-h-16 items-center gap-3 rounded-(--radius-control) px-2.5 py-1.5',
+        'group/row relative flex min-h-11 items-center gap-2 rounded-(--radius-control) px-2 py-1',
         grip !== undefined && 'pl-0.5',
         dragging
           ? 'z-10 cursor-grabbing bg-popover shadow-(--popover-edge)'
@@ -157,31 +162,33 @@ export function ProviderInstanceRow({
           .filter(Boolean)
           .join(' ')}
         onClick={onSelect}
-        className="h-auto min-w-0 flex-1 items-center justify-start gap-3 border-0 p-0 text-left font-normal whitespace-normal pointer-coarse:min-h-11 hover:bg-transparent dark:hover:bg-transparent"
+        className="h-auto min-h-9 min-w-0 flex-1 items-center justify-start gap-2 border-0 p-0 py-0.5 text-left font-normal whitespace-normal max-sm:min-h-11 pointer-coarse:min-h-11 hover:bg-transparent dark:hover:bg-transparent"
       >
         <span className="flex min-w-0 flex-1 items-center gap-2 p-px">
           <item.Mark aria-hidden className="size-4 flex-none text-content-secondary" />
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="flex min-w-0 items-center gap-2">
+            <span className="flex min-w-0 items-center gap-1.5">
               <span title={item.name} className="truncate text-ui font-medium text-foreground">
                 {item.name}
               </span>
               {item.version != null && (
-                <code className="flex-none text-ui text-content-secondary">v{item.version}</code>
+                <code className="flex-none text-caption text-content-secondary">
+                  v{item.version}
+                </code>
               )}
             </span>
             {item.secondary != null && item.secondary !== '' && (
               <span
                 data-testid="provider-secondary"
                 title={item.secondary}
-                className="truncate text-ui text-content-secondary"
+                className="truncate text-caption leading-tight text-content-secondary"
               >
                 {item.secondary}
               </span>
             )}
           </span>
         </span>
-        {(item.aside !== undefined || showStatusMark) && (
+        {(item.aside !== undefined || showStatusMark || showChevron) && (
           <span className="flex flex-none flex-row items-center justify-end gap-1.5 self-stretch">
             {item.aside}
             {showStatusMark ? (
@@ -195,8 +202,11 @@ export function ProviderInstanceRow({
               >
                 <StatusIcon aria-hidden className="size-4" />
               </span>
-            ) : (
+            ) : !showChevron ? (
               <span data-testid="provider-status-slot" aria-hidden className="size-4 flex-none" />
+            ) : null}
+            {showChevron && (
+              <ChevronRight aria-hidden className="size-4 flex-none text-content-secondary" />
             )}
           </span>
         )}
@@ -319,8 +329,10 @@ export function SortableGrip({ dragging, testId }: { dragging: boolean; testId: 
             aria-hidden
             data-testid={testId}
             className={cn(
-              '-mr-2 flex h-5 w-4 flex-none items-center justify-center rounded-(--radius-mark) text-content-faint group-hover/row:text-content-secondary',
-              dragging ? 'cursor-grabbing text-content-secondary' : 'cursor-grab',
+              '-mr-1 flex h-5 w-4 flex-none items-center justify-center rounded-(--radius-mark) text-content-faint transition-opacity duration-(--dur-fast) group-hover/row:text-content-secondary group-hover/row:opacity-100 group-focus-within/row:opacity-100 pointer-coarse:opacity-100',
+              dragging
+                ? 'cursor-grabbing text-content-secondary opacity-100'
+                : 'cursor-grab opacity-0',
             )}
           />
         }
@@ -532,11 +544,13 @@ function SortableRows({
   selectedId,
   onSelect,
   onReorder,
+  showChevron = false,
 }: {
   items: ProviderItem[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   onReorder: (ids: string[]) => void;
+  showChevron?: boolean;
 }) {
   return (
     <SortableList
@@ -551,6 +565,7 @@ function SortableRows({
           item={item}
           selected={item.id === selectedId}
           onSelect={() => onSelect(item.id)}
+          showChevron={showChevron}
           grip={<SortableGrip dragging={bind.dragging} testId="provider-drag-grip" />}
           rowRef={bind.rowRef}
           rowListeners={bind.rowListeners}
@@ -573,10 +588,13 @@ export function ProviderPanel({
   onReorder,
   onReorderLead,
   lead,
+  leadNotice,
   caption,
   header,
   footer,
   empty,
+  narrowDetailOpen,
+  onNarrowBack,
   children,
 }: {
   items: ProviderItem[];
@@ -585,73 +603,126 @@ export function ProviderPanel({
   onReorder?: (ids: string[]) => void;
   onReorderLead?: (ids: string[]) => void;
   lead?: { caption: string; items: ProviderItem[] };
+  leadNotice?: ReactNode;
   /** The sortable rows' caption, shown when there is a `lead`. */
   caption?: string;
   header?: ReactNode;
   footer?: ReactNode;
   empty?: ReactNode;
+  narrowDetailOpen?: boolean;
+  onNarrowBack?: () => void;
   children: ReactNode;
 }) {
+  const { t } = useI18n();
+  const narrow = useMediaQuery('(max-width: 767px)');
+  const [localDetailOpen, setLocalDetailOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const showDetail = narrow ? (narrowDetailOpen ?? localDetailOpen) : true;
+  const scrollTop = () => {
+    rootRef.current?.closest('.overflow-y-auto')?.scrollTo({ top: 0 });
+  };
+  const handleSelect = (id: string) => {
+    onSelect(id);
+    if (narrow) {
+      setLocalDetailOpen(true);
+      scrollTop();
+    }
+  };
+  const handleBack = () => {
+    setLocalDetailOpen(false);
+    onNarrowBack?.();
+    scrollTop();
+  };
   if (items.length === 0 && lead === undefined)
     return (
       <div data-testid="provider-editor" className="flex min-w-0 flex-col py-8">
         {empty}
       </div>
     );
-  return (
-    <SettingsPanel header={header}>
-      <div className="flex min-w-0 flex-col @3xl:grid @3xl:grid-cols-[22rem_minmax(0,1fr)]">
-        <div data-testid="provider-list" className="flex flex-col p-1">
-          {lead !== undefined && (
-            <>
-              <p className={LIST_CAPTION_CLS}>{lead.caption}</p>
-              <div data-testid="provider-list-lead" className="flex flex-col gap-0.5">
-                {onReorderLead === undefined ? (
-                  lead.items.map((item) => (
-                    <ProviderInstanceRow
-                      key={item.id}
-                      item={item}
-                      selected={item.id === selectedId}
-                      onSelect={() => onSelect(item.id)}
-                    />
-                  ))
-                ) : (
-                  <SortableRows
-                    items={lead.items}
-                    selectedId={selectedId}
-                    onSelect={onSelect}
-                    onReorder={onReorderLead}
-                  />
-                )}
-              </div>
-              {caption !== undefined && <p className={cn(LIST_CAPTION_CLS, 'pt-4')}>{caption}</p>}
-            </>
-          )}
-          {onReorder === undefined ? (
-            items.map((item) => (
-              <ProviderInstanceRow
-                key={item.id}
-                item={item}
-                selected={item.id === selectedId}
-                onSelect={() => onSelect(item.id)}
+  const listNode = (
+    <div
+      data-testid="provider-list"
+      className="flex min-w-0 flex-col rounded-(--radius-card) border border-border-subtle bg-group p-1"
+    >
+      {lead !== undefined && (
+        <>
+          <p className={LIST_CAPTION_CLS}>{lead.caption}</p>
+          {leadNotice}
+          <div data-testid="provider-list-lead" className="flex flex-col gap-0.5">
+            {onReorderLead === undefined ? (
+              lead.items.map((item) => (
+                <ProviderInstanceRow
+                  key={item.id}
+                  item={item}
+                  selected={!narrow && item.id === selectedId}
+                  showChevron={narrow}
+                  onSelect={() => handleSelect(item.id)}
+                />
+              ))
+            ) : (
+              <SortableRows
+                items={lead.items}
+                selectedId={narrow ? null : selectedId}
+                onSelect={handleSelect}
+                onReorder={onReorderLead}
+                showChevron={narrow}
               />
-            ))
-          ) : (
-            <SortableRows
-              items={items}
-              selectedId={selectedId}
-              onSelect={onSelect}
-              onReorder={onReorder}
-            />
-          )}
-          {footer !== undefined && <div className="p-1.5">{footer}</div>}
+            )}
+          </div>
+          {caption !== undefined && <p className={cn(LIST_CAPTION_CLS, 'pt-4')}>{caption}</p>}
+        </>
+      )}
+      {onReorder === undefined ? (
+        items.map((item) => (
+          <ProviderInstanceRow
+            key={item.id}
+            item={item}
+            selected={!narrow && item.id === selectedId}
+            showChevron={narrow}
+            onSelect={() => handleSelect(item.id)}
+          />
+        ))
+      ) : (
+        <SortableRows
+          items={items}
+          selectedId={narrow ? null : selectedId}
+          onSelect={handleSelect}
+          onReorder={onReorder}
+          showChevron={narrow}
+        />
+      )}
+      {footer !== undefined && <div className="p-1.5">{footer}</div>}
+    </div>
+  );
+  const editorNode = (
+    <div
+      data-testid="provider-editor"
+      className="flex min-w-0 flex-col gap-6 rounded-(--radius-card) bg-card p-5 shadow-(--e1) max-md:gap-5 max-md:p-4 [&_[data-variant=destructive]]:text-foreground"
+    >
+      {narrow && (
+        <BackButton label={t('返回服务商列表')} testId="provider-back-list" onClick={handleBack} />
+      )}
+      {children}
+    </div>
+  );
+  if (narrow) {
+    return (
+      <SettingsFlat>
+        <div ref={rootRef} className="flex min-w-0 flex-col gap-3">
+          {header}
+          {showDetail ? editorNode : listNode}
         </div>
-        <div
-          data-testid="provider-editor"
-          className="flex min-w-0 flex-col gap-6 p-4 [&_[data-variant=destructive]]:text-foreground"
-        >
-          {children}
-        </div>
+      </SettingsFlat>
+    );
+  }
+  return (
+    <SettingsPanel header={header} className="overflow-visible bg-transparent">
+      <div
+        ref={rootRef}
+        className="grid min-w-0 grid-cols-[16.5rem_minmax(0,1fr)] items-start gap-3"
+      >
+        {listNode}
+        {editorNode}
       </div>
     </SettingsPanel>
   );
@@ -772,7 +843,14 @@ export function SignInAgainButton({
 }) {
   const { t } = useI18n();
   return (
-    <Button variant="primary" size="sm" data-testid={testId} disabled={pending} onClick={onClick}>
+    <Button
+      variant="primary"
+      size="sm"
+      data-testid={testId}
+      disabled={pending}
+      className="max-sm:h-11 pointer-coarse:h-11"
+      onClick={onClick}
+    >
       {pending && <RingSpinner aria-hidden data-icon="inline-start" />}
       {t('重新登录')}
     </Button>

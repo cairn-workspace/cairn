@@ -9,12 +9,7 @@ const HELPER_ATTRS = ['hint', 'description', 'hintClassName'];
 const STATUS_LINES: Record<string, string[]> = {
   'design/patterns.tsx': ['1 status lines'],
   'pages/project-settings-page.tsx': ['1 status lines'],
-  'resources/routing-settings-page.tsx': [
-    '2 status lines',
-    'Coordinator',
-    'Coordinator 要有模型才能回答你的消息',
-    '先给 Coordinator 选模型',
-  ],
+  'resources/routing-settings-page.tsx': ['1 status lines', 'Coordinator'],
   'routes/account-page.tsx': ['1 status lines', '浏览器已拒绝通知权限，需到站点设置重新允许'],
   // The schedule time row names the zone its clock reads in (中国标准时间); the webhook row shows the saved address, masked.
   'schedules/schedule-fields.tsx': ['2 status lines'],

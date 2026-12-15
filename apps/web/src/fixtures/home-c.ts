@@ -16,7 +16,7 @@ export const SERVER_SECTION: Record<TodoRecord['phase'], Pick<TodoRecord, 'secti
   building: { section: 'working', owner: null },
   confirm: { section: 'needs_input', owner: 'owner' },
   needs_input: { section: 'needs_input', owner: 'owner' },
-  failed: { section: 'working', owner: 'coordinator' },
+  failed: { section: 'failed', owner: 'owner' },
   done: { section: 'resolved', owner: null },
   stopped: { section: 'resolved', owner: null },
   closed: { section: 'resolved', owner: null },

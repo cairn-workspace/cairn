@@ -285,7 +285,7 @@ export function MachineRowView({
             </span>
             {machine.hostname !== undefined && machine.hostname !== machine.name && (
               <>
-                <span aria-hidden className="text-content-faint">
+                <span aria-hidden className="text-content-secondary">
                   ·
                 </span>
                 <span
@@ -296,7 +296,7 @@ export function MachineRowView({
                 </span>
               </>
             )}
-            <span aria-hidden className="text-content-faint">
+            <span aria-hidden className="text-content-secondary">
               ·
             </span>
             <span
@@ -314,7 +314,7 @@ export function MachineRowView({
             </span>
             {updateSummary !== null && (
               <>
-                <span aria-hidden className="text-content-faint">
+                <span aria-hidden className="text-content-secondary">
                   ·
                 </span>
                 <span
@@ -333,7 +333,7 @@ export function MachineRowView({
             )}
             {diskSummary !== null && (
               <>
-                <span aria-hidden className="text-content-faint">
+                <span aria-hidden className="text-content-secondary">
                   ·
                 </span>
                 <span
@@ -346,7 +346,7 @@ export function MachineRowView({
             )}
             {alignment.status !== null && (
               <>
-                <span aria-hidden className="text-content-faint">
+                <span aria-hidden className="text-content-secondary">
                   ·
                 </span>
                 <span
@@ -429,7 +429,9 @@ export function MachineRowView({
           </KeyedMenuContent>
         </DropdownMenu>
       </div>
-      <RunnerRuntimesPanel machine={machine} online={online} />
+      <div className="border-t border-border-subtle pt-1">
+        <RunnerRuntimesPanel machine={machine} online={online} />
+      </div>
       <DeleteConfirm
         open={confirmOpen}
         busy={mutations.deleteMachine.isPending}
