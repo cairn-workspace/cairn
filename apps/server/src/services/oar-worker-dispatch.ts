@@ -572,6 +572,10 @@ function runtimeUnsupportedReason(runner: FullMachineRow, runtime: HarnessRuntim
   if (runtime === 'antigravity' && runner.capabilities?.antigravity?.installed === false) {
     return `Runner "${runner.name}" does not have antigravity installed.`;
   }
+  const invEntry = runner.capabilities?.runtimes?.find((entry) => entry.runtime === runtime);
+  if (invEntry !== undefined && invEntry.installState !== 'available') {
+    return `Runner "${runner.name}" does not have ${runtime} installed.`;
+  }
   if (
     runtime === 'acp' &&
     runner.capabilities?.acp !== undefined &&
@@ -606,6 +610,10 @@ function runnerReportsRuntime(runner: FullMachineRow, runtime: HarnessRuntime): 
   if (runtime === 'opencode') return runner.capabilities?.accounts?.opencode !== undefined;
   if (runtime === 'acp') {
     return runner.capabilities?.acp?.agents.some((a) => a.status === 'available') === true;
+  }
+  const invEntry = runner.capabilities?.runtimes?.find((entry) => entry.runtime === runtime);
+  if (invEntry !== undefined) {
+    return invEntry.installState === 'available';
   }
   return false;
 }

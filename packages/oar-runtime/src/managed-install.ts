@@ -340,69 +340,79 @@ export async function probeManagedRuntime(
 
   let authState: OarRuntimeAuthState = 'unsupported';
   let accountLabel: string | undefined;
+  let models: OarRuntimeModel[] | undefined;
   const authFn = rt.authStatus;
-  if (typeof authFn === 'function') {
-    if (snapshot !== undefined && snapshot.kind === 'available') {
-      const auth = await withTimeout(
-        singleFlightRuntimeProbe(
-          rt,
-          'authStatus',
-          () =>
-            isolatedEnv !== undefined
-              ? (Reflect.apply(authFn, rt, [snapshot, { env: isolatedEnv }]) as Promise<
-                  Awaited<ReturnType<NonNullable<typeof authFn>>>
-                >)
-              : authFn(snapshot),
-          { forceRefresh, ...(envScopeKey !== undefined ? { scopeKey: envScopeKey } : {}) },
-        ),
-        timeoutMs,
-        undefined,
-      );
-      if (auth === undefined) {
-        authState = 'unknown';
-      } else if (auth.kind === 'logged_in') {
-        authState = 'logged_in';
-        const acct = auth.account as
-          | { displayName?: string; label?: string; email?: string }
-          | undefined;
-        const raw = acct?.displayName ?? acct?.label ?? acct?.email;
-        if (raw !== undefined) {
-          const cleaned = redactText(raw).trim();
-          if (cleaned !== '') accountLabel = cleaned.slice(0, MAX_ACCOUNT_LEN);
-        }
-      } else if (auth.kind === 'logged_out') {
-        authState = 'logged_out';
-      } else {
-        authState = 'unknown';
+  const listModelsFn = rt.listModels;
+  const canProbeAuth =
+    typeof authFn === 'function' && snapshot !== undefined && snapshot.kind === 'available';
+  const canProbeModels =
+    opts?.includeModels === true &&
+    snapshot !== undefined &&
+    snapshot.kind === 'available' &&
+    typeof listModelsFn === 'function';
+
+  if (typeof authFn === 'function' && !canProbeAuth) {
+    authState = 'unknown';
+  }
+
+  const [auth, rawResult] = await Promise.all([
+    canProbeAuth
+      ? withTimeout(
+          singleFlightRuntimeProbe(
+            rt,
+            'authStatus',
+            () =>
+              isolatedEnv !== undefined
+                ? (Reflect.apply(authFn, rt, [snapshot, { env: isolatedEnv }]) as Promise<
+                    Awaited<ReturnType<NonNullable<typeof authFn>>>
+                  >)
+                : authFn(snapshot),
+            { forceRefresh, ...(envScopeKey !== undefined ? { scopeKey: envScopeKey } : {}) },
+          ),
+          timeoutMs,
+          undefined,
+        )
+      : Promise.resolve(undefined),
+    canProbeModels
+      ? withTimeout(
+          singleFlightRuntimeProbe(
+            rt,
+            'listModels',
+            () =>
+              isolatedEnv !== undefined
+                ? (Reflect.apply(listModelsFn, rt, [snapshot, { env: isolatedEnv }]) as Promise<
+                    Awaited<ReturnType<NonNullable<typeof listModelsFn>>>
+                  >)
+                : listModelsFn(snapshot),
+            { forceRefresh, ...(envScopeKey !== undefined ? { scopeKey: envScopeKey } : {}) },
+          ),
+          timeoutMs,
+          undefined,
+        )
+      : Promise.resolve(undefined),
+  ]);
+
+  if (canProbeAuth) {
+    if (auth === undefined) {
+      authState = 'unknown';
+    } else if (auth.kind === 'logged_in') {
+      authState = 'logged_in';
+      const acct = auth.account as
+        | { displayName?: string; label?: string; email?: string }
+        | undefined;
+      const raw = acct?.displayName ?? acct?.label ?? acct?.email;
+      if (raw !== undefined) {
+        const cleaned = redactText(raw).trim();
+        if (cleaned !== '') accountLabel = cleaned.slice(0, MAX_ACCOUNT_LEN);
       }
+    } else if (auth.kind === 'logged_out') {
+      authState = 'logged_out';
     } else {
       authState = 'unknown';
     }
   }
 
-  let models: OarRuntimeModel[] | undefined;
-  const listModelsFn = rt.listModels;
-  if (
-    opts?.includeModels === true &&
-    snapshot !== undefined &&
-    snapshot.kind === 'available' &&
-    typeof listModelsFn === 'function'
-  ) {
-    const rawResult = await withTimeout(
-      singleFlightRuntimeProbe(
-        rt,
-        'listModels',
-        () =>
-          isolatedEnv !== undefined
-            ? (Reflect.apply(listModelsFn, rt, [snapshot, { env: isolatedEnv }]) as Promise<
-                Awaited<ReturnType<NonNullable<typeof listModelsFn>>>
-              >)
-            : listModelsFn(snapshot),
-        { forceRefresh, ...(envScopeKey !== undefined ? { scopeKey: envScopeKey } : {}) },
-      ),
-      timeoutMs,
-      undefined,
-    );
+  if (canProbeModels) {
     const rawModels = Array.isArray(rawResult)
       ? rawResult
       : rawResult !== undefined && 'models' in rawResult && Array.isArray(rawResult.models)

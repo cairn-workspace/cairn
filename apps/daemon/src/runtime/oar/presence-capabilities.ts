@@ -68,6 +68,8 @@ export interface OarPresenceCapabilitiesOptions {
   readonly envForRuntime?: (runtimeId: string) => Record<string, string> | undefined;
   readonly cacheTtlMs?: number;
   readonly probeTimeoutMs?: number;
+  readonly runtimesProbeTimeoutMs?: number;
+  readonly onRuntimesUpdate?: () => void;
   readonly now?: () => number;
   readonly signal?: AbortSignal;
   readonly log?: (line: string) => void;
@@ -586,6 +588,7 @@ export function createOarPresenceCapabilitiesCollector(
   const cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CAPABILITIES_CACHE_TTL_MS;
   const hasFiniteTtl = Number.isFinite(cacheTtlMs) && cacheTtlMs > 0;
   const probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+  const runtimesProbeTimeoutMs = options.runtimesProbeTimeoutMs ?? probeTimeoutMs * 3;
   const now = options.now ?? (() => Date.now());
   const signal = options.signal;
   const log = options.log ?? (() => {});
@@ -640,7 +643,7 @@ export function createOarPresenceCapabilitiesCollector(
     recordSpawn();
     runtimesInFlight = withAbortableTimeout<OarRuntimeInventoryEntry[]>(
       async () => await probeFn(),
-      probeTimeoutMs,
+      runtimesProbeTimeoutMs,
       signal,
       (error) => log(`presence runtimes probe failed: ${formatError(error)}`),
     )
@@ -650,6 +653,7 @@ export function createOarPresenceCapabilitiesCollector(
           if (cached !== undefined) {
             cached = { ...cached, value: { ...cached.value, runtimes } };
           }
+          options.onRuntimesUpdate?.();
         }
       })
       .finally(() => {

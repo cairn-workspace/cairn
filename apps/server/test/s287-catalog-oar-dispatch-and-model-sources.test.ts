@@ -1,0 +1,151 @@
+import {
+  type MachineCapabilities,
+  OAR_MANAGED_HARNESSES,
+  type OarRuntimeInventoryEntry,
+} from '@cairn/shared';
+import { describe, expect, it } from 'vitest';
+import { openMemoryDb } from '../src/db/client.js';
+import { machine, team } from '../src/db/schema.js';
+import { openCoordinatorOarSession } from '../src/services/oar-coordinator-runtime.js';
+import { resolveOarWorkerRunner } from '../src/services/oar-worker-dispatch.js';
+import { getModelSources } from '../src/services/providers.js';
+import { machineRuntimeAvailable } from '../src/services/runtime-availability.js';
+
+function seedTeamAndMachine(runtimes: OarRuntimeInventoryEntry[]) {
+  const db = openMemoryDb();
+  const teamId = 'team-s287';
+  const machineId = 'machine-tw-dev';
+  db.insert(team).values({ id: teamId, name: 'Cairn', createdAt: 1 }).run();
+  const capabilities: MachineCapabilities = {
+    mcpServers: [],
+    skills: [],
+    runnerProtocolVersion: 6,
+    runtimes,
+  };
+  db.insert(machine)
+    .values({
+      id: machineId,
+      teamId,
+      name: 'tw-dev',
+      online: true,
+      kind: 'remote',
+      capabilities,
+    })
+    .run();
+  return { db, teamId, machineId };
+}
+
+describe('s287 catalog OAR harness discovery, availability, and worker/coordinator dispatch', () => {
+  it('exposes codebuddy hy4flash-free as runnable in getModelSources', () => {
+    const { db, teamId } = seedTeamAndMachine([
+      {
+        runtime: 'codebuddy',
+        installState: 'available',
+        version: '2.190.0',
+        installable: true,
+        authState: 'logged_in',
+        models: [
+          { id: 'hy4flash-free', name: 'Hy4 flash' },
+          { id: 'hy4std', name: 'Hy4' },
+        ],
+        probedAt: Date.now(),
+      },
+    ]);
+
+    const envelope = getModelSources({ db }, teamId);
+    const cb = envelope.sources.find((s) => s.runtime === 'codebuddy');
+    expect(cb).toBeDefined();
+    expect(cb?.installed).toBe(true);
+    expect(cb?.runnable).toBe(true);
+    expect(cb?.auth?.state).toBe('logged-in');
+    expect(cb?.models.some((m) => m.id === 'hy4flash-free')).toBe(true);
+  });
+
+  it('machineRuntimeAvailable checks capabilities.runtimes for catalog OAR harnesses', () => {
+    const withCodebuddy = {
+      claudeCodeReport: { installed: false },
+      capabilities: {
+        runtimes: [
+          {
+            runtime: 'codebuddy' as const,
+            installState: 'available' as const,
+            installable: true,
+            authState: 'logged_in' as const,
+            probedAt: 1,
+          },
+          {
+            runtime: 'qoder' as const,
+            installState: 'not_found' as const,
+            installable: true,
+            authState: 'unknown' as const,
+            probedAt: 1,
+          },
+        ],
+      },
+    };
+    expect(machineRuntimeAvailable(withCodebuddy, 'codebuddy' as never)).toBe(true);
+    expect(machineRuntimeAvailable(withCodebuddy, 'qoder' as never)).toBe(false);
+  });
+
+  it('resolveOarWorkerRunner selects a connected runner reporting any catalog OAR harness in capabilities.runtimes', () => {
+    const catalogRuntimes = OAR_MANAGED_HARNESSES.filter(
+      (h) => !['pi', 'claude', 'devin', 'antigravity', 'codex', 'opencode'].includes(h.id),
+    ).map((h) => h.id);
+
+    const { db, teamId, machineId } = seedTeamAndMachine(
+      catalogRuntimes.map((runtime) => ({
+        runtime: runtime as OarRuntimeInventoryEntry['runtime'],
+        installState: 'available',
+        version: '1.0.0',
+        installable: true,
+        authState: 'logged_in',
+        models: [{ id: runtime === 'codebuddy' ? 'hy4flash-free' : `${runtime}-model`, name: 'M' }],
+        probedAt: Date.now(),
+      })),
+    );
+
+    const machineHub = {
+      isConnected: (id: string) => id === machineId,
+    } as never;
+
+    for (const runtime of catalogRuntimes) {
+      const selected = resolveOarWorkerRunner({ db, machineHub, teamId }, undefined, {
+        runtime: runtime as never,
+      });
+      expect(selected?.id).toBe(machineId);
+    }
+  });
+
+  it('openCoordinatorOarSession ensures standard CLI paths (Homebrew) before probing installation', async () => {
+    const prevPath = process.env.PATH;
+    process.env.PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin';
+    let seenPathDuringProbe = '';
+    try {
+      await expect(
+        openCoordinatorOarSession({
+          sessionId: 'sess-s287-path',
+          runtime: 'codebuddy',
+          cwd: '/tmp',
+          registry: {
+            get: () =>
+              ({
+                id: 'codebuddy',
+                installation: async () => {
+                  seenPathDuringProbe = process.env.PATH ?? '';
+                  return { kind: 'not_found', checked: [] };
+                },
+              }) as never,
+            has: () => true,
+            list: () => ['codebuddy'],
+          } as never,
+          store: {} as never,
+          lifecycleStore: { load: () => null } as never,
+        }),
+      ).rejects.toThrow(/unavailable/);
+      expect(seenPathDuringProbe).toContain('/home/linuxbrew/.linuxbrew/bin');
+      expect(seenPathDuringProbe).toContain('/opt/homebrew/bin');
+    } finally {
+      process.env.PATH = prevPath;
+    }
+  });
+});

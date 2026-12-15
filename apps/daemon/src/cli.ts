@@ -705,10 +705,13 @@ export function foregroundRunnerOptions(
         probeRuntimes: () =>
           probeAllManagedRuntimes({
             timeoutMs: 10_000,
-            includeModels: false,
+            includeModels: true,
             envForRuntime: (runtimeId) =>
               isRunnerAccountVendor(runtimeId) ? accounts.resolveProbeEnv(runtimeId) : undefined,
           }),
+        onRuntimesUpdate: () => {
+          onDesktopChangeImpl();
+        },
       }),
     machineTools,
     desktop,

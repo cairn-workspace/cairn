@@ -11,6 +11,7 @@ import {
   createOarSessionLifecycle,
   type DeliverOptions,
   declaredSessionCapabilities,
+  ensureStandardCliPathsInEnv,
   forkOarRuntimeSession,
   type HarnessDegradation,
   type InstallationSnapshot,
@@ -451,6 +452,7 @@ export function coordinatorDisallowedToolsForRuntime(
 export async function openCoordinatorOarSession(
   opts: CoordinatorSessionOpenOptions,
 ): Promise<LiveCoordinatorSession> {
+  ensureStandardCliPathsInEnv();
   const runtimeImpl = opts.registry.get(opts.runtime);
   const client = createOarRuntimeClient(runtimeImpl, opts.runtime);
   const installationSnapshot = await client.probeInstallation();
