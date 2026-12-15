@@ -263,4 +263,32 @@ describe('windows-cdp-verify', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('lists every Tauri generate_handler command in allow-cairn-commands ACL', () => {
+    const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+    const libRs = fs.readFileSync(path.join(repoRoot, 'apps/tauri/src-tauri/src/lib.rs'), 'utf8');
+    const handlerMatch = /tauri::generate_handler!\[([\s\S]*?)\]/.exec(libRs);
+    assert.ok(handlerMatch, 'expected tauri::generate_handler![...] in lib.rs');
+    const registeredCommands = handlerMatch[1]
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+      .map((entry) => entry.split('::').pop());
+
+    const toml = fs.readFileSync(
+      path.join(repoRoot, 'apps/tauri/src-tauri/permissions/cairn-commands.toml'),
+      'utf8',
+    );
+    const allowBlock =
+      /identifier = "allow-cairn-commands"[\s\S]*?commands\.allow = \[([\s\S]*?)\]/.exec(toml);
+    assert.ok(allowBlock, 'expected allow-cairn-commands permission block in cairn-commands.toml');
+    const allowed = new Set([...allowBlock[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]));
+
+    const missing = registeredCommands.filter((cmd) => !allowed.has(cmd));
+    assert.deepEqual(
+      missing,
+      [],
+      `Commands registered in lib.rs but missing from allow-cairn-commands ACL: ${missing.join(', ')}`,
+    );
+  });
 });
