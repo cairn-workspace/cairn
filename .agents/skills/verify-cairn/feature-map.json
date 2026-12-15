@@ -2046,6 +2046,7 @@
           "apps/web/test/chief-flight-expand.test.ts",
           "apps/web/test/chief-reply-machine-meta.test.ts",
           "apps/web/test/chief-tool-rows-once.test.ts",
+          "apps/web/test/computer-view.test.ts",
           "apps/web/test/coordinator-machine.test.ts",
           "apps/web/test/coordinator-outage.test.ts",
           "apps/web/test/create-machine-dialog-no-tailscale-wall.test.ts",
