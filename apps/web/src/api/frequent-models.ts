@@ -46,15 +46,20 @@ export function useFrequentModelsMutations(teamId: string | undefined) {
   const store = (data: TopModelsEnvelope) => client.setQueryData(key, data);
   return {
     put: useMutation({
+      mutationKey: [FREQUENT_MODELS_KEY, teamId],
       meta: { action: '保存常用模型' },
       mutationFn: (models: TopModel[]) => saveFrequentModels(client, key, teamId ?? '', models),
-      onMutate: async (models) => {
-        await client.cancelQueries({ queryKey: key });
+      onMutate: (models) => {
         const previous = client.getQueryData<TopModelsEnvelope>(key);
         store({ models, updatedAt: previous?.updatedAt ?? null });
+        void client.cancelQueries({ queryKey: key });
         return { previous };
       },
-      onSuccess: store,
+      onSuccess: (saved) => {
+        if (client.isMutating({ mutationKey: [FREQUENT_MODELS_KEY, teamId] }) <= 1) {
+          store(saved);
+        }
+      },
       onError: (_error, _models, context) => {
         if (context?.previous !== undefined) store(context.previous);
         void client.invalidateQueries({ queryKey: key });

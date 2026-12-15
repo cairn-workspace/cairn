@@ -303,3 +303,63 @@ test('A10: keyboard Space + arrow moves a subscription row', async ({ page }) =>
   ]);
   expect(saved).toHaveLength(1);
 });
+
+test('C24: post-drop 500ms rAF frames have zero snap-back bounce on API key and subscription rows', async ({
+  page,
+}) => {
+  const saved: string[][] = [];
+  await mount(page, saved);
+  await page.goto('/app/resources/providers');
+  await expect.poll(() => names(page)).toEqual(DEFAULT);
+  await expect.poll(() => leadNames(page)).toEqual([
+    'account:claude',
+    'account:codex',
+    'account:devin',
+    'account:opencode',
+    'account:antigravity',
+  ]);
+
+  const measureZeroSnapBack = async (draggedSelector: string, targetSelector: string) => {
+    const targetBox = await page.locator(targetSelector).boundingBox();
+    const fromBox = await page.locator(draggedSelector).boundingBox();
+    if (targetBox === null || fromBox === null) throw new Error('rows not laid out');
+
+    await page.mouse.move(fromBox.x + fromBox.width / 2, fromBox.y + fromBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(fromBox.x + fromBox.width / 2, targetBox.y - 20, { steps: 12 });
+
+    await page.evaluate((sel) => {
+      const frames: Array<{ t: number; top: number }> = [];
+      let stop = false;
+      Object.assign(window, { __dropFrames: frames, __stopDropFrames: () => { stop = true; } });
+      const t0 = performance.now();
+      const tick = () => {
+        const el = document.querySelector(sel);
+        const top = el ? el.getBoundingClientRect().top : -1;
+        frames.push({ t: performance.now() - t0, top });
+        if (!stop && performance.now() - t0 < 520) {
+          requestAnimationFrame(tick);
+        }
+      };
+      requestAnimationFrame(tick);
+    }, draggedSelector);
+
+    await page.mouse.up();
+    await page.waitForTimeout(540);
+
+    const frames = await page.evaluate(() => {
+      (Reflect.get(window, '__stopDropFrames') as (() => void) | undefined)?.();
+      return (Reflect.get(window, '__dropFrames') as Array<{ t: number; top: number }>) ?? [];
+    });
+
+    expect(frames.length).toBeGreaterThanOrEqual(10);
+    const snapBackFrames = frames.filter((f) => Math.abs(f.top - targetBox.y) > 8);
+    expect(
+      snapBackFrames,
+      `Expected 0 snap-back frames for ${draggedSelector} (targetY=${targetBox.y}, fromY=${fromBox.y}), got: ${JSON.stringify(snapBackFrames)}`,
+    ).toEqual([]);
+  };
+
+  await measureZeroSnapBack('[data-instance-id="account:codex"]', '[data-instance-id="account:claude"]');
+  await measureZeroSnapBack('[data-instance-id="provider:p-b"]', '[data-instance-id="provider:p-c"]');
+});

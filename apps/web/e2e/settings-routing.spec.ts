@@ -435,6 +435,88 @@ test('frequently used models support mouse drag and keyboard reordering with per
   await expect.poll(rowIds).toEqual(kbMoved);
 });
 
+test('C24: post-drop 500ms rAF frames have zero snap-back bounce on frequent-models', async ({
+  page,
+}) => {
+  let models = [
+    { provider: 'relay', modelId: 'glm-5.3', thinkingLevel: null },
+    { provider: 'relay', modelId: 'claude-opus-5', thinkingLevel: null },
+    { provider: 'relay', modelId: 'qwen-3', thinkingLevel: null },
+  ];
+  await mockLive(page, { threads: [], messages: [] }, (path, route, json) => {
+    const method = route.request().method();
+    if (path === '/api/teams/t1/top-models' && method === 'GET') return json({ models });
+    if (path === '/api/teams/t1/top-models' && method === 'PUT') {
+      const body = route.request().postDataJSON() as { models: typeof models };
+      models = body.models;
+      return json({ models });
+    }
+    if (path === '/api/teams/t1/machines') return json([]);
+    if (path === '/api/teams/t1/model-sources')
+      return json({
+        sources: [
+          {
+            runtime: 'pi',
+            provider: 'relay',
+            providerLabel: 'domestic-proxy',
+            installed: true,
+            models: [
+              { id: 'glm-5.3', name: 'GLM-5.3' },
+              { id: 'claude-opus-5', name: 'Claude Opus 5' },
+              { id: 'qwen-3', name: 'Qwen 3' },
+            ],
+          },
+        ],
+      });
+    return undefined;
+  });
+
+  await page.goto('/app/settings/routing?tab=routing');
+  const card = page.getByRole('dialog', { name: '设置' }).getByTestId('frequent-models');
+  const rows = card.getByTestId('frequent-model-row');
+  await expect(rows).toHaveCount(3);
+
+  const firstBox = await rows.nth(0).boundingBox();
+  const lastBox = await rows.nth(2).boundingBox();
+  if (firstBox === null || lastBox === null) throw new Error('frequent model rows not laid out');
+
+  await page.mouse.move(lastBox.x + 20, lastBox.y + lastBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(lastBox.x + 20, firstBox.y - 20, { steps: 12 });
+
+  const draggedSelector = '[data-testid="frequent-model-row"][data-model-key="relay/qwen-3"]';
+  await page.evaluate((sel) => {
+    const frames: Array<{ t: number; top: number }> = [];
+    let stop = false;
+    Object.assign(window, { __freqDropFrames: frames, __stopFreqDropFrames: () => { stop = true; } });
+    const t0 = performance.now();
+    const tick = () => {
+      const el = document.querySelector(sel);
+      const top = el ? el.getBoundingClientRect().top : -1;
+      frames.push({ t: performance.now() - t0, top });
+      if (!stop && performance.now() - t0 < 520) {
+        requestAnimationFrame(tick);
+      }
+    };
+    requestAnimationFrame(tick);
+  }, draggedSelector);
+
+  await page.mouse.up();
+  await page.waitForTimeout(540);
+
+  const frames = await page.evaluate(() => {
+    (Reflect.get(window, '__stopFreqDropFrames') as (() => void) | undefined)?.();
+    return (Reflect.get(window, '__freqDropFrames') as Array<{ t: number; top: number }>) ?? [];
+  });
+
+  expect(frames.length).toBeGreaterThanOrEqual(10);
+  const snapBackFrames = frames.filter((f) => Math.abs(f.top - firstBox.y) > 8);
+  expect(
+    snapBackFrames,
+    `Expected 0 snap-back frames for frequent-models (targetY=${firstBox.y}, fromY=${lastBox.y}), got: ${JSON.stringify(snapBackFrames)}`,
+  ).toEqual([]);
+});
+
 test('navigating to #route-coordinator opens flush at top without clipping SettingsCard top ring', async ({
   page,
 }) => {

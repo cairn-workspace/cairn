@@ -466,39 +466,6 @@ export const useProviders = (teamId: string | undefined, enabled: boolean) => {
   });
 };
 
-export function useSaveProviderOrder(teamId: string | undefined) {
-  const qc = useQueryClient();
-  return useMutation({
-    meta: { action: '保存服务商顺序' },
-    mutationFn: (order: string[]) =>
-      unwrapRpc(
-        rpcClient.api.teams[':id']['provider-order'].$put({
-          param: { id: teamId ?? '' },
-          json: { order },
-        }),
-      ),
-    onMutate: async (order) => {
-      await qc.cancelQueries({ queryKey: ['providers', teamId] });
-      const previous = qc.getQueryData<ProvidersEnvelope>(['providers', teamId]);
-      qc.setQueryData<ProvidersEnvelope>(['providers', teamId], (envelope) =>
-        envelope === undefined ? envelope : { ...envelope, order },
-      );
-      return { previous };
-    },
-    onError: (_error, _order, context) => {
-      qc.setQueryData<ProvidersEnvelope>(['providers', teamId], (envelope) =>
-        envelope === undefined
-          ? envelope
-          : { ...envelope, order: context?.previous?.order ?? null },
-      );
-    },
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: ['providers', teamId] });
-      void qc.invalidateQueries({ queryKey: ['model-sources', teamId] });
-    },
-  });
-}
-
 export {
   useChiefMemoryUsage,
   useCurrentMemoryEdit,
@@ -506,6 +473,7 @@ export {
   useMemoryCorrections,
   useMemoryImportCandidates,
 } from './hooks-memory.js';
+export { useSaveProviderOrder } from './provider-order.js';
 
 export const modelSourcesQuery = (teamId: string | undefined) => ({
   queryKey: ['model-sources', teamId] as const,

@@ -35,7 +35,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import type { ComponentType, CSSProperties, DOMAttributes, ReactNode, Ref, SVGProps } from 'react';
-import { Fragment, useCallback, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/provider.js';
 import { SettingsPanel } from '../settings-list.js';
 import { Button } from '../ui/button.js';
@@ -408,7 +408,7 @@ function SortableEntry<T>({
     dragging: isDragging,
     style: {
       transform: transform === null ? undefined : `translate3d(0, ${Math.round(transform.y)}px, 0)`,
-      transition,
+      transition: transform === null ? undefined : transition,
     },
   });
 }
@@ -432,6 +432,7 @@ export function SortableList<T>({
 }) {
   const { t } = useI18n();
   const { collisionDetection, resetCollisionMemory } = useHystereticClosestCenter();
+  const [optimisticIds, setOptimisticIds] = useState<string[] | null>(null);
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 5 } }),
@@ -440,9 +441,35 @@ export function SortableList<T>({
       keyboardCodes: KEYBOARD_CODES,
     }),
   );
-  const ids = items.map(getId);
+  const propIds = items.map(getId);
+  const sameOrder =
+    optimisticIds !== null &&
+    optimisticIds.length === propIds.length &&
+    optimisticIds.every((id, idx) => id === propIds[idx]);
+  useEffect(() => {
+    if (optimisticIds === null) return;
+    if (sameOrder) {
+      setOptimisticIds(null);
+      return;
+    }
+    const timer = setTimeout(() => setOptimisticIds(null), 150);
+    return () => clearTimeout(timer);
+  }, [optimisticIds, sameOrder]);
+
+  const orderedItems =
+    optimisticIds !== null && !sameOrder
+      ? (() => {
+          const byId = new Map(items.map((item) => [getId(item), item]));
+          const next = optimisticIds.flatMap((id) => {
+            const found = byId.get(id);
+            return found === undefined ? [] : [found];
+          });
+          return next.length === items.length ? next : items;
+        })()
+      : items;
+  const ids = orderedItems.map(getId);
   const nameOf = (id: string | number) => {
-    const match = items.find((item) => getId(item) === id);
+    const match = orderedItems.find((item) => getId(item) === id);
     return match === undefined ? String(id) : getName(match);
   };
   const positionOf = (id: string | number) => ids.indexOf(String(id)) + 1;
@@ -466,7 +493,9 @@ export function SortableList<T>({
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     resetCollisionMemory();
     if (over === null || active.id === over.id) return;
-    onReorder(arrayMove(ids, ids.indexOf(String(active.id)), ids.indexOf(String(over.id))));
+    const nextIds = arrayMove(ids, ids.indexOf(String(active.id)), ids.indexOf(String(over.id)));
+    setOptimisticIds(nextIds);
+    onReorder(nextIds);
   };
   return (
     <div className="min-w-0">
@@ -487,7 +516,7 @@ export function SortableList<T>({
       >
         <SortableContext items={ids} strategy={verticalListSortingStrategy}>
           <div className={className}>
-            {items.map((item) => {
+            {orderedItems.map((item) => {
               const id = getId(item);
               return <SortableEntry key={id} id={id} item={item} renderItem={renderItem} />;
             })}
