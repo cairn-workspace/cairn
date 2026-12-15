@@ -60,6 +60,7 @@ import {
   executeConnectorToolCall,
 } from './connector-broker.js';
 import { liveCoordinatorInputs } from './coordinator-inputs.js';
+import { buildCoordinatorRepoReadTools } from './coordinator-repo-read.js';
 import {
   describeDispatchOutcome,
   describeInspectStatus,
@@ -202,6 +203,8 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   'automations',
   'attach_file',
   'create_skill',
+  'read_repo_file',
+  'list_repo_tree',
 ] as const;
 
 export type CoordinatorCoreToolName = (typeof COORDINATOR_CORE_TOOL_NAMES)[number];
@@ -1037,7 +1040,26 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     );
   };
 
+  const reopenSteeredTodo = (sessionId: string): void => {
+    const linked = deps.db
+      .select()
+      .from(todo)
+      .where(and(eq(todo.teamId, deps.teamId), eq(todo.latestBuildId, sessionId)))
+      .get();
+    if (!linked) return;
+    if (linked.phase === 'done' || linked.phase === 'stopped' || linked.phase === 'failed') {
+      const at = Date.now();
+      deps.db
+        .update(todo)
+        .set({ phase: 'building', phaseAt: at, v: linked.v + 1 })
+        .where(eq(todo.id, linked.id))
+        .run();
+      deps.hub?.publish(deps.teamId, () => ({ type: 'todo.updated', todoId: linked.id }));
+    }
+  };
+
   const addChiefWatchForResumedTodo = (sessionRow: typeof session.$inferSelect): void => {
+    reopenSteeredTodo(sessionRow.id);
     restoreChiefWatchForWorkerSession(
       { db: deps.db },
       { teamId: deps.teamId, sessionId: sessionRow.id, threadId: deps.threadId },
@@ -1354,6 +1376,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             ),
           )
           .get();
+        reopenSteeredTodo(targetSessionId);
         const machineId = freshRow?.machineId ?? row.machineId;
         if (
           liveBefore &&
@@ -1735,6 +1758,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         };
       },
     },
+    ...buildCoordinatorRepoReadTools({
+      db: deps.db,
+      teamId: deps.teamId,
+      projectId: deps.projectId ?? undefined,
+    }),
     {
       name: 'create_skill',
       description:

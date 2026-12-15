@@ -359,7 +359,7 @@ const ZH: Copy = Copy {
     local_no_answer: "本机的 Cairn 服务没有响应。",
     unreachable: "无法连接 {origin}。",
     answered: "{origin} 返回了 HTTP {status}。",
-    not_opened: "Cairn 没能打开 {origin}。",
+    not_opened: "Cairn 未能打开 {origin}。",
     address_invalid: "地址格式有误，请填写 https:// 开头的地址。",
     address_not_https: "请使用主机的 https:// 地址。",
 };
@@ -589,7 +589,7 @@ mod tests {
         );
         assert_eq!(
             said(HostProblem::NotOpened(mini())),
-            ("Cairn 没能打开 https://mini.example.ts.net。".into(), "Cairn could not open https://mini.example.ts.net.".into())
+            ("Cairn 未能打开 https://mini.example.ts.net。".into(), "Cairn could not open https://mini.example.ts.net.".into())
         );
         assert_eq!(
             said(HostProblem::LocalDidNotStart),

@@ -10,7 +10,7 @@ export function FadeScrollerViewport({ className, reserveEnd, ref, ...props }: P
     <MessageScrollerViewport
       ref={ref}
       className={[
-        'scroll-fade',
+        'scroll-fade-top',
         'overflow-x-hidden pointer-fine:overscroll-none',
         reserveEnd && 'pb-(--chat-end-space)',
         FOCUS_RING_INSET,

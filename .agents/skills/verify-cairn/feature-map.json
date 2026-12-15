@@ -8,7 +8,7 @@
     "uncovered": 0,
     "webRoutes": 13,
     "apiRoutes": 334,
-    "coordinatorTools": 11,
+    "coordinatorTools": 13,
     "hostTools": 13,
     "runtimes": 25
   },
@@ -968,6 +968,7 @@
           "apps/server/test/coordinator-project-channels.test.ts",
           "apps/server/test/coordinator-prompt-split.test.ts",
           "apps/server/test/coordinator-prompts.test.ts",
+          "apps/server/test/coordinator-repo-read.test.ts",
           "apps/server/test/coordinator-steps.test.ts",
           "apps/server/test/coordinator-text-delta.test.ts",
           "apps/server/test/coordinator-turn.test.ts",
@@ -1054,6 +1055,7 @@
           "apps/server/test/s278-coordinator-stop-race-and-orphaned-active-run-recovery.test.ts",
           "apps/server/test/s282-coordinator-all-harnesses.test.ts",
           "apps/server/test/s296-orchestrate-pin-reuse-and-paused.test.ts",
+          "apps/server/test/s298-fast-dispatch-and-chat-ux.test.ts",
           "apps/server/test/schedule-run-now-and-tz.test.ts",
           "apps/server/test/search-messages.test.ts",
           "apps/server/test/secret-redaction-wiring.test.ts",
@@ -1129,6 +1131,7 @@
           "apps/web/test/reply-table-and-brand-glyph.test.ts",
           "apps/web/test/routing-settings-chief-invalidate.test.ts",
           "apps/web/test/s186-changes-panel.test.tsx",
+          "apps/web/test/s298-scroll-fade-and-copy.test.ts",
           "apps/web/test/schedule-editor.test.ts",
           "apps/web/test/search-messages.test.ts",
           "apps/web/test/second-stop-press.test.ts",
@@ -2566,7 +2569,10 @@
           "POST /api/teams/:id/projects"
         ]
       },
-      "tools": [],
+      "tools": [
+        "list_repo_tree",
+        "read_repo_file"
+      ],
       "runtimes": [],
       "checks": {
         "e2e": [],
@@ -2599,6 +2605,7 @@
           "apps/server/test/coordinator-channel-retarget.test.ts",
           "apps/server/test/coordinator-global.test.ts",
           "apps/server/test/coordinator-parked-question.test.ts",
+          "apps/server/test/coordinator-repo-read.test.ts",
           "apps/server/test/correction-classification.test.ts",
           "apps/server/test/due-events.test.ts",
           "apps/server/test/enroll-confirm-auth.test.ts",
@@ -2671,6 +2678,7 @@
           "apps/server/test/s135-dispatch-status-jargon.test.ts",
           "apps/server/test/s152-acceptance-1212.test.ts",
           "apps/server/test/s276-quota-auto-resume-and-archive.test.ts",
+          "apps/server/test/s298-fast-dispatch-and-chat-ux.test.ts",
           "apps/server/test/schedule-archive.test.ts",
           "apps/server/test/schedule-data.test.ts",
           "apps/server/test/schedule-precheck-circuit.test.ts",
@@ -4186,6 +4194,7 @@
           "apps/server/test/s276-quota-auto-resume-and-archive.test.ts",
           "apps/server/test/s278-coordinator-stop-race-and-orphaned-active-run-recovery.test.ts",
           "apps/server/test/s296-orchestrate-pin-reuse-and-paused.test.ts",
+          "apps/server/test/s298-fast-dispatch-and-chat-ux.test.ts",
           "apps/server/test/schedule-archive.test.ts",
           "apps/server/test/schedules.test.ts",
           "apps/server/test/search-messages.test.ts",

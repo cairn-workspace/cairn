@@ -416,6 +416,29 @@ async function openWithAppendFallback(
  * Open (or resume across `dispose -> resume` epochs) a local OAR Coordinator session,
  * wiring `@cairn/oar-runtime` lifecycle + `OarStreamRecordPump` directly to `OarStreamStore`.
  */
+export const COORDINATOR_DISALLOWED_HOST_TOOLS = [
+  'Bash',
+  'Write',
+  'Edit',
+  'NotebookEdit',
+  'MultiEdit',
+  'bash',
+  'write',
+  'edit',
+  'notebook_edit',
+  'multi_edit',
+  'shell',
+  'exec',
+  'run_command',
+] as const;
+
+export function coordinatorDisallowedToolsForRuntime(
+  runtime: { readonly refusedSessionOptions?: { readonly disallowedTools?: unknown } } | undefined,
+): readonly string[] | undefined {
+  if (runtime?.refusedSessionOptions?.disallowedTools !== undefined) return undefined;
+  return COORDINATOR_DISALLOWED_HOST_TOOLS;
+}
+
 export async function openCoordinatorOarSession(
   opts: CoordinatorSessionOpenOptions,
 ): Promise<LiveCoordinatorSession> {
@@ -429,10 +452,12 @@ export async function openCoordinatorOarSession(
   }
   const installation = installationSnapshot;
   const host = createLocalCoordinatorHostAdapter({ store: opts.store, sessionId: opts.sessionId });
+  const disallowedTools = coordinatorDisallowedToolsForRuntime(runtimeImpl);
   const sanitized = oarSessionOptions(
     {
       cwd: opts.cwd,
       runtime: opts.runtime,
+      ...(disallowedTools !== undefined ? { disallowedTools } : {}),
       ...(opts.appendSystemPrompt !== undefined
         ? { appendSystemPrompt: opts.appendSystemPrompt }
         : {}),

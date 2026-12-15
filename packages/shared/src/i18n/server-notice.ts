@@ -140,7 +140,7 @@ export const SERVER_TEXT = {
   },
   im_failure_timeout: { zh: '模型运行环境启动超时', en: 'the model runtime did not start in time' },
   im_failure_tools: {
-    zh: '模型运行环境需要的工具服务没能按时启动',
+    zh: '模型运行环境需要的工具服务未能按时启动',
     en: 'the tool services the model runtime needs did not start in time',
   },
   im_failure_disconnected: {

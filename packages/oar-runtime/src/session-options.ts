@@ -19,6 +19,7 @@ export interface OarWorkerSessionOpenInput {
   readonly env?: Readonly<Record<string, string | null>>;
   readonly model?: string;
   readonly runtime?: HarnessRuntime;
+  readonly disallowedTools?: readonly string[];
   readonly userConfiguration?: SessionOptions['userConfiguration'];
   /** Optional human-readable task/session name surfaced in native runtime UIs (OAR O7). */
   readonly name?: string;
@@ -60,6 +61,9 @@ export function oarWorkerSessionOptions(
       ? { appendSystemPrompt: input.appendSystemPrompt }
       : {}),
     ...(input.model !== undefined ? { model: input.model } : {}),
+    ...(input.disallowedTools !== undefined && input.disallowedTools.length > 0
+      ? { disallowedTools: [...input.disallowedTools] }
+      : {}),
     ...(userConfiguration !== undefined ? { userConfiguration } : {}),
     ...(trimmedName !== undefined ? { name: trimmedName } : {}),
     ...(endTurnProcessesOnAbort ? { endTurnProcessesOnAbort: true } : {}),

@@ -1853,7 +1853,7 @@ describe('honest IM turn failures', () => {
       'ACP initialize failed (protocolVersion client=1, agent=1): Internal error: MCP servers did not become ready in time.',
     );
     await vi.waitFor(() =>
-      expect(sentTexts()).toContain(failureText('模型运行环境需要的工具服务没能按时启动')),
+      expect(sentTexts()).toContain(failureText('模型运行环境需要的工具服务未能按时启动')),
     );
 
     sessions[0]?.handlers.onMessage(inbound('55', 'second ask'));

@@ -190,7 +190,7 @@ for (const mask of MASK_CASES) {
               ];
             }),
           )
-          .toEqual(['24px', '24px', '', '']);
+          .toEqual(['24px', '0px', '', '']);
         const read = await scope.evaluate((root) => {
           const body = root.querySelector('[data-testid="chief-body"]') as HTMLElement;
           const style = getComputedStyle(body);

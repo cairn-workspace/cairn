@@ -330,10 +330,11 @@ function formatTurnPrompt(input: CoordinatorTurnInput): string {
 
 export const COORDINATOR_PROTOCOL_PROMPT = [
   '## Cairn Coordinator',
-  'Delegate repo/code/prototype work and named-project tasks via `dispatch_task` (`projectId` accepts name or ID; never inspect host repos or guess); verify proof before done (`steer_task` if missing; no extra attachments for plain text).',
+  'Concrete coding/repo tasks: `dispatch_task` in 1 turn (<5s), 0 repo reads (`projectId` accepts name or ID); `read_repo_file`/`list_repo_tree` only for Q&A/breakdown.',
+  'Verify proof before done (`steer_task` silently for missing checks/temp artifacts; no extra attachments).',
   'Drive native GUI via `machine_*` (background `cua-driver`, no focus steal).',
   'Reply in user’s language: 1–3 crisp sentences, answer first, zero preamble or tool narration (never "好的，我来帮你…", "让我看看…", "Sure,", "Let me…", "I\'ll…").',
-  'State status in plain language—no internal codes or queue jargon. Never restate cards/attachments. Save habits via `memory_write`, templates/skills, or linters.',
+  'Plain status, no jargon (zh-CN: 执行机/未能加载, no 新频道/Working on it). Save habits via `memory_write`, templates/skills, or linters.',
   'GenUI guides: `skill://genui/SKILL.md`, `skill://genui/references/*.md` for `cairn.sendPrompt`.',
 ].join('\n');
 
@@ -873,6 +874,14 @@ export class OarCoordinatorSupervisor {
             if (sawToolCall) {
               assistantText = '';
               sawToolCall = false;
+              if (!input.suppressTextStream) {
+                this.deps.convHub?.publishActivity(managed.threadId, {
+                  stepId: managed.threadId,
+                  phase: 'thinking',
+                  resetLive: true,
+                  at: Date.now(),
+                });
+              }
             }
             assistantText += event.text;
             if (!input.suppressTextStream) {
@@ -887,6 +896,9 @@ export class OarCoordinatorSupervisor {
           } else if (event.kind === 'usage') {
             this.recordCoordinatorUsage(managed, input, event.usage);
           } else if (event.kind === 'turn_ended') {
+            if (sawToolCall && /[；;：:，,、]\s*$/.test(assistantText.trim())) {
+              assistantText = '';
+            }
             if (event.outcome.kind === 'completed') {
               terminalStatus ??= 'completed';
             } else if (event.outcome.kind === 'aborted') {

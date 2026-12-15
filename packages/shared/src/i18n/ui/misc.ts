@@ -28,7 +28,7 @@ export const UI_MISC = {
   },
   'misc.schedule.converted_next': { zh: '，下次运行 {at}', en: ', next run {at}' },
   'misc.schedule.rebuild_failed': {
-    zh: '检测到你本轮的回复在{provider}里创建了云端定时任务「{title}」，但 Cairn 没能重建它（{reason}）。请在本对话里重新设置 Cairn 定时任务，并到{provider}里删除原来的任务。',
+    zh: '检测到你本轮的回复在{provider}里创建了云端定时任务「{title}」，但 Cairn 未能重建它（{reason}）。请在本对话里重新设置 Cairn 定时任务，并到{provider}里删除原来的任务。',
     en: 'The reply in this turn created the cloud schedule "{title}" in {provider}, but Cairn could not rebuild it ({reason}). Set up a Cairn schedule in this conversation and delete the original in {provider}.',
   },
 

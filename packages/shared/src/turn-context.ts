@@ -23,12 +23,14 @@ export function turnStateDelta(baseline: string, current: string): string | null
   return changed.length === 0 ? null : [TURN_STATE_CHANGED, ...changed].join('\n');
 }
 export const PICKED_PROJECT_OPEN = '【输入框选定项目：';
-export const CHANNEL_GREETING_OPEN = '【新频道】';
+export const CHANNEL_GREETING_OPEN = '【项目对话】';
+const LEGACY_CHANNEL_GREETING_OPEN = '【新频道】';
 
 export function isChannelGreetingPrompt(prompt: string | null | undefined): boolean {
   return (
     prompt?.startsWith(PICKED_PROJECT_OPEN) === true &&
-    prompt.split('\n')[1]?.startsWith(CHANNEL_GREETING_OPEN) === true
+    (prompt.split('\n')[1]?.startsWith(CHANNEL_GREETING_OPEN) === true ||
+      prompt.split('\n')[1]?.startsWith(LEGACY_CHANNEL_GREETING_OPEN) === true)
   );
 }
 

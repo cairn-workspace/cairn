@@ -121,6 +121,7 @@ function TaskBranch({
     if (live) markGrown(todoId);
   }, [live, todoId]);
   if (glance === undefined) return null;
+  const displayPhase = live && glance.phase === 'done' ? 'building' : glance.phase;
   const title = glance.title ?? t('任务');
   return (
     <div
@@ -143,7 +144,7 @@ function TaskBranch({
           render={
             <ThreadLink
               todoId={todoId}
-              data-phase={glance.phase}
+              data-phase={displayPhase}
               data-testid="chief-task-ref"
               onFocus={() => hoverTaskRef(todoId)}
               onBlur={() => leaveTaskRef(todoId)}
@@ -154,7 +155,7 @@ function TaskBranch({
             />
           }
         >
-          <TaskTile phase={glance.phase} className={grow ? 'grow-pop' : undefined} />
+          <TaskTile phase={displayPhase} className={grow ? 'grow-pop' : undefined} />
           <span className="min-w-0 truncate group-data-[hl]/line:underline">
             {grow ? <GrowText text={title} /> : title}
           </span>
@@ -167,7 +168,7 @@ function TaskBranch({
             />
           )}
           <span className="sr-only">
-            {[t(PHASE_UI[glance.phase].chip), startsAfter]
+            {[t(PHASE_UI[displayPhase].chip), startsAfter]
               .filter((line) => line !== undefined)
               .map((line) => `${t('，')}${line}`)
               .join('')}

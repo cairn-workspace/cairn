@@ -14,19 +14,16 @@ import {
   type ThreadRow,
 } from '../chief-store.js';
 import { wakeCoordinator } from '../coordinator-context.js';
-import { coordinatorProfile } from '../routing-rules.js';
 import { isValidTimezone } from '../schedules.js';
 import {
   extractText,
   getChiefThread,
   pickedProjectOf,
-  promptProjectName,
   promptWithPickedProject,
   rememberChiefTimeZone,
   requireUnarchivedProject,
   requireWritableThread,
 } from './helpers.js';
-import { channelGreetingPrompt } from './prompts.js';
 import { chiefThreadView, toLiveChiefThreadRecord } from './status.js';
 import { enqueueChiefStep } from './steps.js';
 
@@ -90,22 +87,7 @@ export function openProjectChannel(
   if (tz !== undefined && !isValidTimezone(tz)) throw new HttpError(400, 'invalid time zone');
   const chiefRow = ensureChief(deps, teamId);
   rememberChiefTimeZone(deps.db, chiefRow, tz);
-  const { row, picked, created } = ensureProjectChannelThread(deps, teamId, projectId);
-  if (created && coordinatorProfile(deps.db, teamId, picked.id)?.modelId) {
-    enqueueChiefStep(deps, row.id, {
-      prompt: promptWithPickedProject(
-        picked,
-        channelGreetingPrompt(
-          deps.user.displayName,
-          promptProjectName(picked.name),
-          picked.repoKind !== null,
-        ),
-      ),
-      trigger: 'user',
-      ownerMessageIds: [],
-      turnOrigin: 'woken',
-    });
-  }
+  const { row, created } = ensureProjectChannelThread(deps, teamId, projectId);
   const thread = getChiefThread(deps, row.id) ?? row;
   return { thread: chiefThreadView(deps, teamId, thread), created };
 }

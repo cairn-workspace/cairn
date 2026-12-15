@@ -904,6 +904,7 @@ export async function connectOarMachineRunner(
             `[Workspace] Your only working copy for this task is the git worktree at ${prepared.cwd} (branch ${prepared.branch}).`,
             `Run all file reads, edits, git commands, and shell commands inside ${prepared.cwd}.`,
             'Other checkouts or worktrees of this project on this machine are off limits—never cd into, inspect, or commit to them.',
+            'Before finishing or committing, silently delete any untracked temporary test artifacts you generated (such as summary.json, .pytest_cache, or temp reports) so the worktree stays clean.',
           ].join(' ');
           const nextAppendSystemPrompt =
             eventWithoutWorkspace.appendSystemPrompt !== undefined &&
