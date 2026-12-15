@@ -1698,6 +1698,7 @@
           "apps/web/test/oar-sessions-list-panel.test.tsx",
           "apps/web/test/oar-stream-client.test.ts",
           "apps/web/test/oar-stream-model.test.ts",
+          "apps/web/test/oar-worker-stream-page.test.tsx",
           "apps/web/test/project-home-redirect.test.ts",
           "apps/web/test/provider-display.test.ts",
           "apps/web/test/providers-ui-redesign.test.ts",
