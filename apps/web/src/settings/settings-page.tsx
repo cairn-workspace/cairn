@@ -453,7 +453,7 @@ export function SettingsDialog({
         <Button
           variant="ghost"
           size="icon-sm"
-          className="pointer-coarse:-mr-2 pointer-coarse:size-11"
+          className="max-sm:-mr-2 max-sm:size-11 pointer-coarse:-mr-2 pointer-coarse:size-11"
           onClick={onClose}
         />
       }
@@ -509,7 +509,7 @@ export function SettingsDialog({
       bare
       open={open}
       title={t('设置')}
-      zIndex="var(--z-panel-low)"
+      zIndex="calc(var(--z-narrow-chrome) + 2)"
       initialFocus={focusRef}
       returnFocusTo={opener}
       width={tabs ? 'auto' : 'var(--settings-w)'}

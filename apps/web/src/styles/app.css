@@ -1766,6 +1766,17 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   .app-drawer [data-slot="sidebar-new-project"] {
     min-height: 2.75rem;
   }
+
+  .app-drawer :is(.sidebar-team-row, [data-testid="sidebar-footer"]) {
+    min-height: 3.5rem;
+  }
+
+  .app-drawer :is(.sidebar-team-row, [data-testid="sidebar-footer"]) .icon-plate {
+    width: 2.75rem;
+    height: 2.75rem;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
 }
 
 /* Window (L0) and sheets (L1), Rex's pane geometry (components/sheet.ts). From 641px a `.sheet-row` insets its sheets
