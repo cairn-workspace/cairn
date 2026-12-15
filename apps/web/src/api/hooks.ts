@@ -2418,18 +2418,25 @@ export type DesignPagesResponse = {
   shareOrigin: string | null;
 };
 
-const designKey = (todoId: string) => ['design', todoId] as const;
+const designKey = (scopeKey: string) => ['design', scopeKey] as const;
 
-export const designPagesQuery = (todoId: string) => ({
-  queryKey: designKey(todoId),
-  queryFn: () => api.get<DesignPagesResponse>(`/api/todos/${encodeURIComponent(todoId)}/design`),
+function designBasePath(scopeKey: string): string {
+  if (scopeKey.startsWith('thread:')) {
+    return `/api/threads/${encodeURIComponent(scopeKey.slice('thread:'.length))}/design`;
+  }
+  return `/api/todos/${encodeURIComponent(scopeKey)}/design`;
+}
+
+export const designPagesQuery = (scopeKey: string) => ({
+  queryKey: designKey(scopeKey),
+  queryFn: () => api.get<DesignPagesResponse>(designBasePath(scopeKey)),
 });
 
-export const designVersionsQuery = (todoId: string, fileName: string | null) => ({
-  queryKey: [...designKey(todoId), 'versions', fileName],
+export const designVersionsQuery = (scopeKey: string, fileName: string | null) => ({
+  queryKey: [...designKey(scopeKey), 'versions', fileName],
   queryFn: () =>
     api.get<DesignVersionRecord[]>(
-      `/api/todos/${encodeURIComponent(todoId)}/design/${encodeURIComponent(fileName ?? '')}/versions`,
+      `${designBasePath(scopeKey)}/${encodeURIComponent(fileName ?? '')}/versions`,
     ),
 });
 

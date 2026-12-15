@@ -240,3 +240,77 @@ test('present from the last slide still pages back with the keyboard', async ({ 
   await page.keyboard.press('ArrowLeft');
   await expect(panel.getByTestId('artifact-deck-position')).toHaveText('2 / 3');
 });
+
+test('1920x1080 slide deck scales to fit stage without clipping right-edge content', async ({ page }) => {
+  const wideDeck = `<!doctype html><html data-slides><head><style>.slide{position:relative;font:64px sans-serif}.edge{position:absolute;right:40px;bottom:40px}</style></head><body><section class="slide"><h1>第 2 页 · 交付架构</h1><div class="edge" data-testid="right-edge">右侧边界完整可见</div></section></body></html>`;
+  const { panel, frame } = await openFile(page, 'wide-deck.html', wideDeck);
+  await expect(frame.getByTestId('right-edge')).toBeVisible();
+  const stageBox = await panel.getByTestId('design-stage').boundingBox();
+  const edgeBox = await frame.getByTestId('right-edge').boundingBox();
+  if (stageBox === null || edgeBox === null) throw new Error('missing stage or edge box');
+  expect(edgeBox.x + edgeBox.width).toBeLessThanOrEqual(stageBox.x + stageBox.width + 2);
+  expect(edgeBox.y + edgeBox.height).toBeLessThanOrEqual(stageBox.y + stageBox.height + 2);
+});
+
+test('sandboxed preview opens safe external links via parent window.open and ignores unsafe schemes', async ({ page }) => {
+  await page.addInitScript(() => {
+    const calls: unknown[] = [];
+    Reflect.set(window, '__openedLinks', calls);
+    window.open = ((url?: string | URL, target?: string, features?: string) => {
+      calls.push({ url: String(url ?? ''), target, features });
+      return null;
+    }) as typeof window.open;
+  });
+  const html = `<!doctype html><html><body><a href="https://example.com/docs">打开文档</a><a href="javascript:alert(1)">危险链接</a></body></html>`;
+  const { frame } = await openFile(page, 'links.html', html);
+  await frame.getByRole('link', { name: '危险链接' }).click();
+  await frame.getByRole('link', { name: '打开文档' }).click();
+  await expect
+    .poll(() => page.evaluate(() => Reflect.get(window, '__openedLinks') ?? []))
+    .toEqual([{ url: 'https://example.com/docs', target: '_blank', features: 'noopener,noreferrer' }]);
+});
+
+test('thread-scoped HTML artifact keeps PageArtifact viewport switcher and version history', async ({ page }) => {
+  const v1 = { id: 'ver-t1', todoId: '', fileName: 'thread-page.html', seq: 1, attachmentId: 'att-t1', sizeBytes: 40, source: 'agent', restoredFromSeq: null, createdAt: Date.now() - 120_000 };
+  const v2 = { id: 'ver-t2', todoId: '', fileName: 'thread-page.html', seq: 2, attachmentId: 'att-t2', sizeBytes: 40, source: 'agent', restoredFromSeq: null, createdAt: Date.now() - 60_000 };
+  const pages: Record<string, string> = {
+    'ver-t1': '<!doctype html><html><body><h1>会话页面第一版</h1></body></html>',
+    'ver-t2': '<!doctype html><html><body><h1>会话页面第二版</h1></body></html>',
+  };
+  await mockLive(page, { threads: [THREAD], messages: [], todos: [] } as Parameters<typeof mockLive>[1], (path, route, json) => {
+    if (path === '/api/attachments/att-t2/artifact') {
+      return json({ todoId: '', scopeKey: `thread:${THREAD.id}`, fileName: 'thread-page.html', kind: 'page', versionId: v2.id, versionSeq: 2, versionCount: 2, openComments: 0 });
+    }
+    if (path === `/api/threads/${THREAD.id}/design`) {
+      return json({ pages: [{ fileName: 'thread-page.html', kind: 'page', current: v2, versionCount: 2, openComments: 0, shareToken: null }], shareOrigin: null });
+    }
+    if (path === `/api/threads/${THREAD.id}/design/thread-page.html/versions`) return json([v2, v1]);
+    const pageId = /^\/api\/design\/versions\/([^/]+)\/page$/.exec(path)?.[1];
+    if (pageId !== undefined && pages[pageId] !== undefined) {
+      return route.fulfill({ status: 200, contentType: 'text/html', body: pages[pageId] });
+    }
+    return undefined;
+  });
+  await page.goto('/app?artifact=att-t2.html&artifactName=thread-page.html');
+  const panel = page.getByTestId('artifact-panel');
+  const frame = panel.getByTestId('design-frame').contentFrame();
+  await expect(frame.getByRole('heading', { name: '会话页面第二版' })).toBeVisible();
+  await expect(panel.getByTestId('design-viewport-mobile')).toBeVisible();
+  await panel.getByTestId('artifact-history-toggle').click();
+  await panel.getByTestId('artifact-history').locator('[data-seq="1"]').click();
+  await expect(frame.getByRole('heading', { name: '会话页面第一版' })).toBeVisible();
+});
+
+test('mobile 390px hides redundant viewport toggles so the filename is not squeezed', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { panel, frame } = await openFile(page, 'pricing.html', LANDING);
+  await expect(frame.getByRole('heading', { name: 'Cairn 定价' })).toBeVisible();
+  await expect(panel.getByTestId('design-viewport-desktop')).toBeHidden();
+  await expect(panel.getByTestId('design-viewport-tablet')).toBeHidden();
+  await expect(panel.getByTestId('design-viewport-mobile')).toBeHidden();
+  const name = panel.getByTestId('artifact-name');
+  await expect(name).toBeVisible();
+  const nameBox = await name.boundingBox();
+  if (nameBox === null) throw new Error('missing artifact-name');
+  expect(nameBox.width).toBeGreaterThan(80);
+});

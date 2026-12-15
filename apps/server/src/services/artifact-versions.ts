@@ -104,11 +104,11 @@ function versionRecord(db: Db, row: VersionRow): DesignVersionRecord {
   };
 }
 
-export function listDesignPages(db: Db, teamId: string, todoId: string): DesignPageRecord[] {
+export function listDesignPages(db: Db, teamId: string, scopeKey: string): DesignPageRecord[] {
   const rows = db
     .select()
     .from(designVersion)
-    .where(and(eq(designVersion.todoId, todoId), eq(designVersion.teamId, teamId)))
+    .where(and(eq(designVersion.scopeKey, scopeKey), eq(designVersion.teamId, teamId)))
     .orderBy(desc(designVersion.seq))
     .all();
   const pages = new Map<string, { latest: VersionRow; count: number }>();
@@ -130,7 +130,7 @@ export function listDesignPages(db: Db, teamId: string, todoId: string): DesignP
 export function listDesignVersions(
   db: Db,
   teamId: string,
-  todoId: string,
+  scopeKey: string,
   fileName: string,
 ): DesignVersionRecord[] {
   return db
@@ -138,7 +138,7 @@ export function listDesignVersions(
     .from(designVersion)
     .where(
       and(
-        eq(designVersion.todoId, todoId),
+        eq(designVersion.scopeKey, scopeKey),
         eq(designVersion.teamId, teamId),
         eq(designVersion.fileName, fileName),
       ),
@@ -172,6 +172,7 @@ export function artifactOfAttachment(
     .get();
   return {
     todoId: version.todoId ?? '',
+    scopeKey: version.scopeKey,
     fileName: version.fileName,
     kind: artifactKindOf(version.fileName),
     versionId: version.id,

@@ -843,7 +843,15 @@ export function generateFeatureMap(cwd) {
 
   // Verified explicit test anchors for cross-cutting features whose tests do not repeat route strings verbatim (s175)
   const VERIFIED_FEATURE_TEST_ANCHORS = {
-    'design-surface': ['apps/server/test/chief-drop-design-comment-ids.test.ts'],
+    'design-surface': [
+      'apps/server/test/chief-drop-design-comment-ids.test.ts',
+      'apps/server/test/oar-artifacts.test.ts',
+      'apps/web/test/preview-open-link.test.ts',
+      'apps/web/test/slide-deck.test.ts',
+      'apps/web/test/srcdoc-csp.test.ts',
+      'apps/web/e2e/artifact-slides.spec.ts',
+      'apps/web/e2e/oar-preview-sandbox-gate4.spec.ts',
+    ],
     'git-hosting': [
       'apps/server/test/github-connection.test.ts',
       'apps/server/test/github-oauth.test.ts',
@@ -868,7 +876,11 @@ export function generateFeatureMap(cwd) {
     if (!row) continue;
     for (const relTest of testFiles) {
       if (fs.existsSync(path.join(cwd, relTest))) {
-        row.checks.unit.add(relTest);
+        if (relTest.endsWith('.spec.ts')) {
+          row.checks.e2e.add(relTest);
+        } else {
+          row.checks.unit.add(relTest);
+        }
       }
     }
   }
@@ -904,7 +916,17 @@ export function generateFeatureMap(cwd) {
       'apps/server/src/services/oar-coordinator-mcp.ts',
       'apps/server/src/services/oar-worker-dispatch.ts',
     ],
-    'design-surface': ['apps/server/src/services/chief/prompts.ts'],
+    'design-surface': [
+      'apps/server/src/routes-artifacts.ts',
+      'apps/server/src/services/artifact-versions.ts',
+      'apps/server/src/services/chief/prompts.ts',
+      'apps/web/src/board/artifact/artifact-host.tsx',
+      'apps/web/src/board/artifact/artifact-panel.tsx',
+      'apps/web/src/board/artifact/file-artifact.tsx',
+      'apps/web/src/board/artifact/page-artifact.tsx',
+      'apps/web/src/board/artifact/slide-deck.ts',
+      'apps/web/src/board/design/srcdoc.ts',
+    ],
     'first-run': [
       'apps/web/src/board/first-run-checklist-model.ts',
       'apps/web/src/pages/project-new-page.tsx',

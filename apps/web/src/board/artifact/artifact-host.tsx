@@ -1,4 +1,4 @@
-import type { ArtifactOfAttachment } from '@cairn/shared';
+import { type ArtifactOfAttachment, artifactScopeOf } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useCallback, useState } from 'react';
 import { artifactOfQuery } from '../../api/hooks.js';
@@ -15,7 +15,12 @@ import { useArtifactPanel } from './artifact-route.js';
 import { MediaLightbox } from './viewers/media-lightbox.js';
 
 function sameArtifact(a: ArtifactOfAttachment | null | undefined, b: ArtifactOfAttachment | null) {
-  return a != null && b !== null && a.todoId === b.todoId && a.fileName === b.fileName;
+  return (
+    a != null &&
+    b !== null &&
+    artifactScopeOf(a) === artifactScopeOf(b) &&
+    a.fileName === b.fileName
+  );
 }
 
 export function ArtifactHost({ children }: { children: ReactNode }) {

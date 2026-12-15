@@ -1,3 +1,4 @@
+import { artifactScopeOf } from '@cairn/shared';
 import { createContext, useContext } from 'react';
 import { useArtifactOf } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
@@ -130,18 +131,19 @@ function ArtifactTab({ target }: { target: FileTarget }) {
   const stored = isStoredAttachmentKey(target.key);
   const artifactQ = useArtifactOf(attachmentIdFromKey(target.key), live && stored);
   const artifact = stored ? (artifactQ.data ?? null) : null;
-  const todoArtifact = artifact !== null && artifact.todoId !== '' ? artifact : null;
+  const scopeKey = artifact !== null ? artifactScopeOf(artifact) : '';
+  const scopedArtifact = artifact !== null && scopeKey !== '' ? artifact : null;
   if (live && stored && artifactQ.isPending) {
     return <DelayedArtifactFrame testId="artifact-loading" mode="panel" />;
   }
-  if (todoArtifact?.kind === 'page') {
+  if (scopedArtifact?.kind === 'page') {
     return (
       <PageArtifact
-        todoId={todoArtifact.todoId}
-        fileName={todoArtifact.fileName}
-        openedVersionId={todoArtifact.versionId}
+        scopeKey={scopeKey}
+        fileName={scopedArtifact.fileName}
+        openedVersionId={scopedArtifact.versionId}
       />
     );
   }
-  return <FileArtifact target={target} artifact={todoArtifact} />;
+  return <FileArtifact target={target} artifact={scopedArtifact} />;
 }

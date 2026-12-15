@@ -184,6 +184,8 @@ describe('OAR Artifacts single-tool loop', () => {
     expect(rows.map((row) => row.seq)).toEqual([1, 2]);
     expect(rows[0]?.todoId).toBeNull();
     expect(rows[0]?.threadId).toBe(threadRow.id);
+    expect(listDesignPages(s.db, s.team.id, scopeKey)[0]?.versionCount).toBe(2);
+    expect(listDesignVersions(s.db, s.team.id, scopeKey, PAGE_NAME)).toHaveLength(2);
   });
 
   test('legacy todo-scoped recordDesignVersion still works', () => {

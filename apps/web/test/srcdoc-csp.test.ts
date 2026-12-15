@@ -1,3 +1,5 @@
+import { artifactScopeOf } from '@cairn/shared';
+import { pagePreviewSrcdoc } from '../src/board/artifact/page-artifact.js';
 import { describe, expect, it } from 'vitest';
 import { withPreviewCsp } from '../src/board/design/srcdoc.js';
 
@@ -57,5 +59,23 @@ describe('withPreviewCsp', () => {
     expect(withPreviewCsp('<div>x</div>')).toContain(
       "default-src 'none'; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; script-src 'unsafe-inline'",
     );
+  });
+});
+
+describe('pagePreviewSrcdoc & artifactScopeOf', () => {
+  it('wraps both regular HTML pages and slide decks with preview CSP', () => {
+    const page = pagePreviewSrcdoc('<!doctype html><html><body><h1>Hi</h1></body></html>', false);
+    const deck = pagePreviewSrcdoc(
+      '<!doctype html><html data-slides><body><section class="slide"><h1>S1</h1></section></body></html>',
+      true,
+    );
+    expect(page).toContain(META_OPEN);
+    expect(deck).toContain(META_OPEN);
+    expect(deck).toContain('--cairn-slide-scale');
+  });
+
+  it('prefers thread scopeKey when todoId is empty', () => {
+    expect(artifactScopeOf({ todoId: '', scopeKey: 'thread:th-1' })).toBe('thread:th-1');
+    expect(artifactScopeOf({ todoId: 'todo-1', scopeKey: undefined })).toBe('todo-1');
   });
 });

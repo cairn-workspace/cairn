@@ -27,11 +27,26 @@ export function isSlideDeck(html: string): boolean {
 function deckPayload(): string {
   const { width, height } = SLIDE_SIZE;
   const keys = JSON.stringify(Object.keys(DECK_KEYS));
-  return `<style data-cairn-deck>html[data-cairn-deck],html[data-cairn-deck] body{margin:0!important;width:${width}px;height:${height}px;overflow:hidden!important}[data-cairn-slide]{position:fixed!important;left:0!important;top:0!important;width:${width}px!important;height:${height}px!important;margin:0!important;box-sizing:border-box;overflow:hidden!important;transform:none!important}[data-cairn-slide]:not([data-cairn-on]),[data-cairn-slide]:not([data-cairn-on]) *{visibility:hidden!important}</style><script data-cairn-deck>(function(){
+  return `<style data-cairn-deck>html[data-cairn-deck],html[data-cairn-deck] body{margin:0!important;width:100%!important;height:100%!important;overflow:hidden!important}[data-cairn-slide]{position:fixed!important;left:var(--cairn-slide-x,0px)!important;top:var(--cairn-slide-y,0px)!important;width:${width}px!important;height:${height}px!important;margin:0!important;box-sizing:border-box;overflow:hidden!important;transform-origin:0 0!important;transform:scale(var(--cairn-slide-scale,1))!important}[data-cairn-slide]:not([data-cairn-on]),[data-cairn-slide]:not([data-cairn-on]) *{visibility:hidden!important}</style><script data-cairn-deck>(function(){
   var slides = Array.prototype.filter.call(document.querySelectorAll('section.slide'), function(s){ return !(s.parentElement && s.parentElement.closest('section.slide')); });
   slides.forEach(function(s, i){ s.setAttribute('data-cairn-slide', String(i + 1)); });
   if (slides.length === 0) { window.parent.postMessage({ type: '${DECK_MESSAGES.ready}', count: 0 }, '*'); return; }
   document.documentElement.setAttribute('data-cairn-deck', '');
+  function fit(){
+    var vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    var vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    if (!vw || !vh) return;
+    var scale = Math.min(vw / ${width}, vh / ${height});
+    var x = Math.max(0, (vw - ${width} * scale) / 2);
+    var y = Math.max(0, (vh - ${height} * scale) / 2);
+    var root = document.documentElement.style;
+    root.setProperty('--cairn-slide-scale', String(scale));
+    root.setProperty('--cairn-slide-x', x + 'px');
+    root.setProperty('--cairn-slide-y', y + 'px');
+  }
+  fit();
+  window.addEventListener('resize', fit);
+  if (typeof ResizeObserver === 'function') { new ResizeObserver(fit).observe(document.documentElement); }
   function show(n){ slides.forEach(function(s, i){ if (i === n) s.setAttribute('data-cairn-on', ''); else s.removeAttribute('data-cairn-on'); }); window.parent.postMessage({ type: '${DECK_MESSAGES.shown}', index: n }, '*'); }
   slides[0].setAttribute('data-cairn-on', '');
   var KEYS = ${keys};

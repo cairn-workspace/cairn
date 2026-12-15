@@ -203,6 +203,8 @@ const INFERRED_ROUTES = [
   'POST /api/uploads/grant',
   'POST /api/uploads/upload',
   'GET /api/attachments/{id}',
+  'GET /api/threads/{id}/design',
+  'GET /api/threads/{id}/design/{fileName}/versions',
   'GET /api/teams/{id}/composer-history',
   'GET /api/teams/{id}/drafts/{scope}',
   'PUT /api/teams/{id}/drafts/{scope}',

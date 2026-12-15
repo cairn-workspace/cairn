@@ -1,6 +1,14 @@
-import { type ArtifactOfAttachment, artifactKindOf } from '@cairn/shared';
+import { type ArtifactOfAttachment, artifactKindOf, artifactScopeOf } from '@cairn/shared';
 import { Check, Copy, Download, FileText, Globe } from 'lucide-react';
-import { type ReactNode, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { WorkspaceFileProblem } from '../../api/workspace-file.js';
 import { CopyIconButton } from '../../components/copy-icon-button.js';
 import { EmptyState } from '../../components/empty-state.js';
@@ -10,7 +18,12 @@ import { QueryBoundary } from '../../components/query-state.js';
 import { Button } from '../../components/ui/button.js';
 import { DiagramView } from '../../detail/mermaid-block.js';
 import { useI18n } from '../../i18n/provider.js';
-import { designSrcdoc, FRAME_SANDBOX, withPreviewCsp } from '../design/srcdoc.js';
+import {
+  designSrcdoc,
+  FRAME_SANDBOX,
+  handlePreviewOpenLinkMessage,
+  withPreviewCsp,
+} from '../design/srcdoc.js';
 import { useAttachmentFiles } from '../file-data.js';
 import { downloadFile, type FileTarget, OpenFileContext } from '../file-pane.js';
 import { MadeFiles } from '../made-files.js';
@@ -22,7 +35,7 @@ import {
   isInlineArtifactKey,
   useInlineArtifact,
 } from './inline-artifact.js';
-import { deckSrcdoc, isSlideDeck, SLIDE_SIZE, useSlideDeck } from './slide-deck.js';
+import { deckSrcdoc, isSlideDeck, useSlideDeck } from './slide-deck.js';
 import { useArtifactVersions } from './use-artifact-versions.js';
 import { AudioViewer } from './viewers/audio-viewer.js';
 import { BinaryViewer } from './viewers/binary-viewer.js';
@@ -78,7 +91,11 @@ function VersionedFile({
   inlineMeta: InlineArtifactMeta | null;
 }) {
   const { active: panelActive } = useArtifactPanelControl();
-  const versions = useArtifactVersions(artifact.todoId, artifact.fileName, artifact.versionId);
+  const versions = useArtifactVersions(
+    artifactScopeOf(artifact),
+    artifact.fileName,
+    artifact.versionId,
+  );
   const [historyOpen, setHistoryOpen] = useState(false);
   const closeHistory = useCallback(() => setHistoryOpen(false), []);
   useArtifactEscape(panelActive && historyOpen, closeHistory);
@@ -163,6 +180,13 @@ function UnversionedHtmlView({ html, name }: { html: string; name: string }) {
   const { t } = useI18n();
   const deck = isSlideDeck(html);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      handlePreviewOpenLinkMessage(event, frameRef.current?.contentWindow);
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
   const [deckShell, setDeckShell] = useState<HTMLDivElement | null>(null);
   const slides = useSlideDeck(frameRef, name);
   const presenting = useFullscreen(deckShell);
@@ -186,17 +210,36 @@ function UnversionedHtmlView({ html, name }: { html: string; name: string }) {
       tabIndex={-1}
       data-testid={deck ? 'artifact-slides' : 'artifact-html-preview'}
       data-current={deck && slides.shown !== null ? slides.shown + 1 : undefined}
-      className="relative flex min-h-0 flex-1 flex-col bg-(--surface-1) outline-none"
+      className={
+        deck
+          ? 'relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-auto bg-(--surface-1) p-3 outline-none'
+          : 'relative flex min-h-0 flex-1 flex-col bg-(--surface-1) outline-none'
+      }
     >
-      <iframe
-        ref={frameRef}
-        data-testid="design-frame"
-        srcDoc={srcdoc}
-        sandbox={FRAME_SANDBOX}
-        title={name}
-        style={deck ? { width: SLIDE_SIZE.width, height: SLIDE_SIZE.height } : undefined}
-        className="h-full min-h-0 w-full flex-1 bg-(--page-preview)"
-      />
+      {deck ? (
+        <div
+          data-testid="design-stage"
+          className="relative aspect-video w-full max-h-full max-w-full overflow-hidden rounded-(--radius-control) border border-line bg-(--page-preview)"
+        >
+          <iframe
+            ref={frameRef}
+            data-testid="design-frame"
+            srcDoc={srcdoc}
+            sandbox={FRAME_SANDBOX}
+            title={name}
+            className="h-full w-full bg-(--page-preview)"
+          />
+        </div>
+      ) : (
+        <iframe
+          ref={frameRef}
+          data-testid="design-frame"
+          srcDoc={srcdoc}
+          sandbox={FRAME_SANDBOX}
+          title={name}
+          className="h-full min-h-0 w-full flex-1 bg-(--page-preview)"
+        />
+      )}
       {deck && slides.count !== null && (
         <DeckPager
           current={slides.shown ?? slides.slide}

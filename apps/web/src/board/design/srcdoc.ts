@@ -150,6 +150,43 @@ export function buildPreviewSandboxShim(): string {
 })();</script>`;
 }
 
+export const PREVIEW_OPEN_LINK_TYPE = 'od:preview-open-link';
+
+export function safePreviewOpenLinkUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.trim() === '') return null;
+  try {
+    const parsed = new URL(raw);
+    if (
+      parsed.protocol === 'http:' ||
+      parsed.protocol === 'https:' ||
+      parsed.protocol === 'mailto:'
+    ) {
+      return parsed.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function handlePreviewOpenLinkMessage(
+  event: Pick<MessageEvent, 'source' | 'data'>,
+  frameWindow: MessageEventSource | null | undefined,
+  openUrl: (url: string) => void = (url) => {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  },
+): boolean {
+  if (frameWindow == null || event.source !== frameWindow) return false;
+  const data: unknown = event.data;
+  if (typeof data !== 'object' || data === null) return false;
+  const msg = data as Record<string, unknown>;
+  if (msg.type !== PREVIEW_OPEN_LINK_TYPE) return false;
+  const url = safePreviewOpenLinkUrl(msg.url);
+  if (url === null) return false;
+  openUrl(url);
+  return true;
+}
+
 export function designSrcdoc(html: string): string {
   return injectBeforeBodyEnd(html, buildPreviewSandboxShim());
 }

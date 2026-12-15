@@ -10,7 +10,12 @@ import { KeyedMenuItem } from '../../components/menu-keys.js';
 import { SegmentedRadio } from '../../components/segmented.js';
 import { Button } from '../../components/ui/button.js';
 import { useI18n } from '../../i18n/provider.js';
-import { designSrcdoc, FRAME_SANDBOX } from '../design/srcdoc.js';
+import {
+  designSrcdoc,
+  FRAME_SANDBOX,
+  handlePreviewOpenLinkMessage,
+  withPreviewCsp,
+} from '../design/srcdoc.js';
 import { deliverableHref } from '../made-files.js';
 import { useArtifactEscape, useArtifactPanelControl } from './artifact-panel.js';
 import {
@@ -53,18 +58,23 @@ const VIEWPORT_OPTIONS = (['desktop', 'tablet', 'mobile'] as const).map((value) 
   };
 });
 
+export function pagePreviewSrcdoc(html: string, deck: boolean): string {
+  const guarded = withPreviewCsp(html);
+  return deck ? deckSrcdoc(guarded) : designSrcdoc(guarded);
+}
+
 export function PageArtifact({
-  todoId,
+  scopeKey,
   fileName,
   openedVersionId,
 }: {
-  todoId: string;
+  scopeKey: string;
   fileName: string;
   openedVersionId: string | null;
 }) {
   const { t } = useI18n();
   const { live } = useLiveData();
-  const versions = useArtifactVersions(todoId, fileName, openedVersionId);
+  const versions = useArtifactVersions(scopeKey, fileName, openedVersionId);
   const { page, shown, viewingOld } = versions;
   const { active: panelActive } = useArtifactPanelControl();
   const [viewport, setViewport] = useState<DesignViewport>('desktop');
@@ -77,15 +87,17 @@ export function PageArtifact({
   const emptyHtml = htmlQ.data !== undefined && htmlQ.data.trim() === '';
   const deckLike = useMemo(() => htmlQ.data !== undefined && isSlideDeck(htmlQ.data), [htmlQ.data]);
   const srcdoc = useMemo(
-    () =>
-      htmlQ.data === undefined
-        ? null
-        : deckLike
-          ? deckSrcdoc(htmlQ.data)
-          : designSrcdoc(htmlQ.data),
+    () => (htmlQ.data === undefined ? null : pagePreviewSrcdoc(htmlQ.data, deckLike)),
     [htmlQ.data, deckLike],
   );
   const frameRef = useRef<HTMLIFrameElement | null>(null);
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      handlePreviewOpenLinkMessage(event, frameRef.current?.contentWindow);
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
   const slides = useSlideDeck(frameRef, `${shown?.id ?? ''}:${reloads}`);
   const { slide, step: stepSlide } = slides;
   const deck = deckLike && slides.count !== 0;
@@ -150,6 +162,7 @@ export function PageArtifact({
                 onChange={setViewport}
                 options={VIEWPORT_OPTIONS}
                 label={t('设备尺寸')}
+                className="max-sm:hidden"
               />
             )}
             <Button

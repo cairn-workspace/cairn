@@ -199,6 +199,7 @@ export function artifactCommentState(input: {
 
 export const artifactOfAttachmentSchema = z.object({
   todoId: z.string(),
+  scopeKey: z.string().optional(),
   fileName: z.string(),
   kind: artifactKindSchema,
   versionId: z.string(),
@@ -207,6 +208,14 @@ export const artifactOfAttachmentSchema = z.object({
   openComments: z.number().int().min(0),
 });
 export type ArtifactOfAttachment = z.infer<typeof artifactOfAttachmentSchema>;
+
+export function artifactScopeOf(
+  artifact: Pick<ArtifactOfAttachment, 'todoId' | 'scopeKey'>,
+): string {
+  return artifact.scopeKey !== undefined && artifact.scopeKey !== ''
+    ? artifact.scopeKey
+    : artifact.todoId;
+}
 
 export const artifactUserVersionSchema = z.object({
   content: z.string().min(1),

@@ -7,7 +7,7 @@
     "covered": 47,
     "uncovered": 0,
     "webRoutes": 13,
-    "apiRoutes": 334,
+    "apiRoutes": 336,
     "coordinatorTools": 13,
     "hostTools": 13,
     "runtimes": 25
@@ -1248,7 +1248,15 @@
       "category": "core",
       "status": "shipped",
       "files": [
-        "apps/server/src/services/chief/prompts.ts"
+        "apps/server/src/routes-artifacts.ts",
+        "apps/server/src/services/artifact-versions.ts",
+        "apps/server/src/services/chief/prompts.ts",
+        "apps/web/src/board/artifact/artifact-host.tsx",
+        "apps/web/src/board/artifact/artifact-panel.tsx",
+        "apps/web/src/board/artifact/file-artifact.tsx",
+        "apps/web/src/board/artifact/page-artifact.tsx",
+        "apps/web/src/board/artifact/slide-deck.ts",
+        "apps/web/src/board/design/srcdoc.ts"
       ],
       "reach": [],
       "routes": {
@@ -1258,12 +1266,19 @@
       "tools": [],
       "runtimes": [],
       "checks": {
-        "e2e": [],
+        "e2e": [
+          "apps/web/e2e/artifact-slides.spec.ts",
+          "apps/web/e2e/oar-preview-sandbox-gate4.spec.ts"
+        ],
         "eval": [],
         "journeys": [],
         "vp": [],
         "unit": [
-          "apps/server/test/chief-drop-design-comment-ids.test.ts"
+          "apps/server/test/chief-drop-design-comment-ids.test.ts",
+          "apps/server/test/oar-artifacts.test.ts",
+          "apps/web/test/preview-open-link.test.ts",
+          "apps/web/test/slide-deck.test.ts",
+          "apps/web/test/srcdoc-csp.test.ts"
         ]
       },
       "fakeDeps": [],
@@ -4099,6 +4114,8 @@
         "api": [
           "DELETE /api/todos/:id",
           "GET /api/tasks",
+          "GET /api/threads/:id/design",
+          "GET /api/threads/:id/design/:fileName/versions",
           "GET /api/todos",
           "GET /api/todos/:id",
           "GET /api/todos/:id/design",
