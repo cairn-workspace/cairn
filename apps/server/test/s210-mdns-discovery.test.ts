@@ -48,6 +48,7 @@ describe('server mDNS LAN discovery (s210)', () => {
 
     const handle = startMdnsAdvertiser({
       port: 8787,
+      listenHost: '0.0.0.0',
       hostName: 'tw-dev',
       instanceId: 'env-disabled',
       version: '0.12.3',
@@ -71,6 +72,7 @@ describe('server mDNS LAN discovery (s210)', () => {
     const warn = vi.fn();
     const handle = startMdnsAdvertiser({
       port: 8787,
+      listenHost: '0.0.0.0',
       hostName: 'tw-dev',
       instanceId: 'env-restricted',
       version: '0.12.3',
@@ -101,6 +103,7 @@ describe('server mDNS LAN discovery (s210)', () => {
 
     const handle = startMdnsAdvertiser({
       port: 8787,
+      listenHost: '0.0.0.0',
       hostName: 'tw-dev',
       instanceId: 'env-abc12345',
       version: '1.2.3',
@@ -134,6 +137,97 @@ describe('server mDNS LAN discovery (s210)', () => {
     expect(unpublishAll).toHaveBeenCalledTimes(1);
     expect(destroy).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    '127.0.0.1',
+    '127.0.0.2',
+    '::1',
+    '[::1]',
+    'localhost',
+    'LOCALHOST',
+    'foo.localhost',
+    '::ffff:127.0.0.1',
+    ' 127.0.0.1 ',
+  ])('skips mDNS advertisement when listenHost is loopback (%s)', async (listenHost) => {
+    const createBonjour = vi.fn();
+    const info = vi.fn();
+
+    const handle = startMdnsAdvertiser({
+      port: 8787,
+      listenHost,
+      hostName: 'tw-dev',
+      instanceId: 'env-loopback',
+      version: '1.2.3',
+      env: {},
+      logger: { info, warn: vi.fn() },
+      createBonjour,
+    });
+
+    expect(handle.active).toBe(false);
+    expect(handle.serviceName).toBeNull();
+    expect(handle.txt).toBeNull();
+    expect(createBonjour).not.toHaveBeenCalled();
+    await expect(handle.stop()).resolves.toBeUndefined();
+  });
+
+  it('skips mDNS advertisement when boundAddress resolves to loopback', async () => {
+    const createBonjour = vi.fn();
+
+    const handle = startMdnsAdvertiser({
+      port: 8787,
+      listenHost: 'local-alias',
+      boundAddress: '127.0.0.1',
+      hostName: 'tw-dev',
+      instanceId: 'env-loopback-bound',
+      version: '1.2.3',
+      env: {},
+      createBonjour,
+    });
+
+    expect(handle.active).toBe(false);
+    expect(handle.serviceName).toBeNull();
+    expect(handle.txt).toBeNull();
+    expect(createBonjour).not.toHaveBeenCalled();
+    await expect(handle.stop()).resolves.toBeUndefined();
+  });
+
+  it.each([
+    { listenHost: '0.0.0.0', boundAddress: '0.0.0.0' },
+    { listenHost: '::', boundAddress: '::' },
+    { listenHost: '192.168.1.50', boundAddress: '192.168.1.50' },
+    { listenHost: '10.0.0.12', boundAddress: '10.0.0.12' },
+  ])(
+    'advertises mDNS normally when listenHost is non-loopback ($listenHost)',
+    async ({ listenHost, boundAddress }) => {
+      const publish = vi.fn().mockReturnValue({ on: vi.fn(), stop: vi.fn() });
+      const unpublishAll = vi.fn((cb?: () => void) => cb?.());
+      const destroy = vi.fn();
+      const createBonjour = vi.fn(() => ({
+        publish,
+        find: vi.fn() as never,
+        unpublishAll,
+        destroy,
+      }));
+
+      const handle = startMdnsAdvertiser({
+        port: 8787,
+        listenHost,
+        boundAddress,
+        hostName: 'tw-dev',
+        instanceId: 'env-lan-host',
+        version: '1.2.3',
+        env: {},
+        createBonjour,
+      });
+
+      expect(handle.active).toBe(true);
+      expect(createBonjour).toHaveBeenCalledTimes(1);
+      expect(publish).toHaveBeenCalledTimes(1);
+      await handle.stop();
+      expect(unpublishAll).toHaveBeenCalledTimes(1);
+      expect(destroy).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('parses discovered LAN services and deduplicates by instanceId (excluding self and Tailscale peers)', () => {
     const parsed = parseDiscoveredLanHost({
@@ -195,6 +289,7 @@ describe('server mDNS LAN discovery (s210)', () => {
     const testId = `env-live-${Date.now()}`;
     const advertiser = startMdnsAdvertiser({
       port: 18787,
+      listenHost: '0.0.0.0',
       hostName: 'cairn-test-host',
       instanceId: testId,
       version: '0.1.0-test',

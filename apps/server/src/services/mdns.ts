@@ -1,5 +1,6 @@
 import { hostname as osHostname } from 'node:os';
 import { type DiscoveredLanHost, parseDiscoveredLanHost } from '@cairn/shared';
+import { isLoopbackHost } from '@cairn/shared/loopback';
 import { Bonjour, type Browser, type Service, type ServiceConfig } from 'bonjour-service';
 
 export type { DiscoveredLanHost };
@@ -61,8 +62,26 @@ export function buildMdnsTxtRecord(input: {
   };
 }
 
+function inactiveMdnsAdvertiserHandle(): MdnsAdvertiserHandle {
+  return {
+    active: false,
+    serviceName: null,
+    txt: null,
+    async stop() {},
+  };
+}
+
+function isLoopbackListenTarget(listenHost: string, boundAddress?: string | null): boolean {
+  const configured = listenHost.trim();
+  if (isLoopbackHost(configured)) return true;
+  const bound = boundAddress?.trim() ?? '';
+  return bound !== '' && isLoopbackHost(bound);
+}
+
 export function startMdnsAdvertiser(options: {
   port: number;
+  listenHost: string;
+  boundAddress?: string | null;
   instanceId: string;
   version: string;
   hostName?: string;
@@ -72,12 +91,17 @@ export function startMdnsAdvertiser(options: {
 }): MdnsAdvertiserHandle {
   const env = options.env ?? process.env;
   if (!isMdnsEnabled(env)) {
-    return {
-      active: false,
-      serviceName: null,
-      txt: null,
-      async stop() {},
-    };
+    return inactiveMdnsAdvertiserHandle();
+  }
+  if (isLoopbackListenTarget(options.listenHost, options.boundAddress)) {
+    options.logger?.info(
+      {
+        listenHost: options.listenHost,
+        ...(options.boundAddress ? { boundAddress: options.boundAddress } : {}),
+      },
+      'mDNS advertisement skipped for loopback listen host',
+    );
+    return inactiveMdnsAdvertiserHandle();
   }
 
   const hostName = (options.hostName ?? osHostname()).trim() || 'cairn-host';
@@ -126,12 +150,7 @@ export function startMdnsAdvertiser(options: {
     } catch {
       void 0;
     }
-    return {
-      active: false,
-      serviceName: null,
-      txt: null,
-      async stop() {},
-    };
+    return inactiveMdnsAdvertiserHandle();
   }
 
   let stopped = false;

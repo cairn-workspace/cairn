@@ -558,6 +558,8 @@ const server = serve(
       const { version } = readServerVersionInfo({ deployRecordPath: deployRecordPathOf(config) });
       mdnsAdvertiser = startMdnsAdvertiser({
         port: info.port,
+        listenHost: config.host,
+        boundAddress: info.address,
         hostName: hostname(),
         instanceId: environmentId,
         version: version ?? '0.0.0',
