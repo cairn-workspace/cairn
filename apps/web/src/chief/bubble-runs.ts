@@ -1,3 +1,4 @@
+import { chatBubbleGroups } from '../lib/markdown.js';
 import { needsTimeDivider } from '../lib/message-time.js';
 import { chiefRowShows } from './chief-row-kinds.js';
 import { plainQuestionText } from './question-item.js';
@@ -7,6 +8,7 @@ export interface BubbleRun {
   joinsPrev: boolean;
   joinsNext: boolean;
   continuesChannel?: true;
+  blockGap?: true;
 }
 
 export interface BubbleRunOptions {
@@ -30,6 +32,13 @@ function opensWithLeadingChrome(
 ): boolean {
   if (item.kind !== 'robot' && item.kind !== 'streaming') return false;
   return (startedBy?.get(item)?.length ?? 0) > 0;
+}
+
+function bubbleEdges(item: GroupedRow['item']): { first: boolean; last: boolean } {
+  if (item.kind !== 'robot' || typeof item.markdown !== 'string')
+    return { first: true, last: true };
+  const groups = chatBubbleGroups(item.markdown);
+  return { first: groups[0]?.bubble ?? true, last: groups.at(-1)?.bubble ?? true };
 }
 
 export function bubbleRuns(
@@ -61,6 +70,11 @@ export function bubbleRuns(
     ) {
       const prevRun = runs[prevVisibleIdx];
       const currRun = runs[n];
+      if (!bubbleEdges(prevItem).last || !bubbleEdges(item).first) {
+        if (currRun !== undefined) currRun.blockGap = true;
+        prevVisibleIdx = n;
+        continue;
+      }
       if (prevRun !== undefined) prevRun.joinsNext = true;
       if (
         prevRun !== undefined &&

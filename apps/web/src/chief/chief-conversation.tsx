@@ -801,6 +801,7 @@ export const ChiefConversation = memo(function ChiefConversation({
       {...(unsent !== undefined ? { unsentActions } : {})}
       joinsPrev={run?.joinsPrev === true}
       joinsNext={run?.joinsNext === true}
+      blockGap={run?.blockGap === true}
       continuesChannel={run?.continuesChannel === true}
       {...(started !== undefined ? { started } : {})}
       glancesReady={glancesReady}

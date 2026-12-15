@@ -125,6 +125,27 @@ describe('bubbleRuns', () => {
     ]);
   });
 
+  it('a reply edge that is a table, code block or attachment keeps the block gap instead of joining', () => {
+    const table = '多列运行状态：\n\n| 任务 | 状态 |\n|---|---|\n| 重试 | 进行中 |';
+    const runs = bubbleRuns(
+      rows([
+        { kind: 'robot', id: 'r1', markdown: table, seconds: '' },
+        { kind: 'robot', id: 'r2', markdown: '调整前后对比：', seconds: '' },
+        { kind: 'robot', id: 'r3', markdown: '```sh\ncurl -s localhost\n```', seconds: '' },
+        { kind: 'robot', id: 'r4', markdown: '处理完了。', seconds: '' },
+        { kind: 'robot', id: 'r5', markdown: '再补一句。', seconds: '' },
+      ]),
+      null,
+    );
+    expect(runs).toEqual([
+      { joinsPrev: false, joinsNext: false },
+      { joinsPrev: false, joinsNext: false, blockGap: true },
+      { joinsPrev: false, joinsNext: false, blockGap: true },
+      { joinsPrev: false, joinsNext: true, blockGap: true },
+      { joinsPrev: true, joinsNext: false },
+    ]);
+  });
+
   it('keeps user-to-robot and robot-to-user transitions unjoined', () => {
     const runs = bubbleRuns(
       rows([

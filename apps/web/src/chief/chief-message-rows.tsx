@@ -102,8 +102,9 @@ const SCROLLER_ITEM_STYLE: CSSProperties = { contentVisibility: 'visible' };
 const EVENT_ROW_CLS = 'mt-5';
 const REPLY_ROW_CLS = 'mt-6';
 
-function messageRowCls(joinsPrev: boolean): string {
-  return joinsPrev ? 'mt-0.5' : 'mt-6';
+function messageRowCls(joinsPrev: boolean, blockGap = false): string {
+  if (joinsPrev) return 'mt-0.5';
+  return blockGap ? 'mt-3' : 'mt-6';
 }
 const MSG_COL_MID_CLS = `${MSG_COL_CLS} gap-0`;
 
@@ -317,6 +318,7 @@ interface ChiefStreamRowProps {
   entering?: boolean;
   joinsPrev?: boolean;
   joinsNext?: boolean;
+  blockGap?: boolean;
   continuesChannel?: boolean;
   started?: readonly string[];
   glancesReady?: boolean;
@@ -563,6 +565,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   entering = false,
   joinsPrev = false,
   joinsNext = false,
+  blockGap = false,
   continuesChannel = false,
   started = NO_TASKS,
   glancesReady = true,
@@ -946,7 +949,10 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   return (
     <MessageScrollerItem messageId={robotItem?.id} style={SCROLLER_ITEM_STYLE}>
       <Message
-        className={messageRowCls(joinsPrev && started.length === 0)}
+        className={messageRowCls(
+          joinsPrev && started.length === 0,
+          blockGap && started.length === 0,
+        )}
         data-testid="chief-msg"
         data-run={runAttr(joinsPrev, joinsNext)}
       >
