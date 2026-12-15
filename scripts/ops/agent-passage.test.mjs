@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
 import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
@@ -1084,6 +1084,7 @@ function createMockClient({
   runnerSha = 'aaaabbbbccccdddd',
   deploySha = 'aaaabbbbccccdddd',
   machines = null,
+  projects = [{ id: 'proj-1', name: 'Demo', archivedAt: null }],
   sessionStatus = 'completed',
   errorMessage = null,
   sessionMachineId = 'machine-1',
@@ -1092,6 +1093,7 @@ function createMockClient({
   const calls = [];
   let deletedTodo = false;
   let deletedProject = false;
+  let madeTodo = null;
   let lastPrompt = '[passage-probe] passage-1';
   const sessions = new Map();
   const workerSession = (id) => ({
@@ -1202,11 +1204,18 @@ function createMockClient({
       if (method === 'GET' && path === '/api/projects') {
         return {
           status: 200,
-          data: [{ id: 'proj-1', name: 'Demo', archivedAt: null }],
-          text: '[]',
+          data: projects,
+          text: JSON.stringify(projects),
         };
       }
       if (method === 'POST' && path === '/api/projects') {
+        if (body?.repoKind === 'hosted' || body?.kind === 'hosted') {
+          const text = JSON.stringify({
+            error:
+              'invalid body at repoKind: hosted projects are read-only; new hosted projects cannot be created',
+          });
+          return { status: 400, data: JSON.parse(text), text };
+        }
         return {
           status: 201,
           data: { id: 'proj-probe-1', name: body?.name ?? 'passage-probe', archivedAt: null },
@@ -1217,10 +1226,18 @@ function createMockClient({
         deletedProject = true;
         return { status: 204, data: null, text: '' };
       }
-      if (method === 'POST' && path === '/api/projects/proj-1/todos') {
+      const createTodoMatch = /^\/api\/projects\/([^/]+)\/todos$/.exec(path);
+      if (method === 'POST' && createTodoMatch !== null) {
+        madeTodo = {
+          id: 'todo-made-1',
+          projectId: createTodoMatch[1],
+          title: body?.title,
+          phase: 'todo',
+          latestBuildId: null,
+        };
         return {
           status: 201,
-          data: { id: 'todo-made-1', projectId: 'proj-1', title: body?.title, latestBuildId: null },
+          data: madeTodo,
           text: '{}',
         };
       }
@@ -1236,7 +1253,11 @@ function createMockClient({
         };
       }
       if (method === 'GET' && path === '/api/todos?teamId=team-1') {
-        return { status: 200, data: [probeTodo()], text: '[]' };
+        return {
+          status: 200,
+          data: madeTodo ? [probeTodo(), madeTodo] : [probeTodo()],
+          text: '[]',
+        };
       }
       if (method === 'GET' && path === '/api/todos/todo-probe-1') {
         return { status: 200, data: probeTodo(), text: '{}' };
@@ -1296,7 +1317,7 @@ function createMockClient({
           text: '{}',
         };
       }
-      if (method === 'DELETE' && path === '/api/todos/todo-probe-1') {
+      if (method === 'DELETE' && path.startsWith('/api/todos/')) {
         deletedTodo = true;
         return { status: 204, data: null, text: '' };
       }
@@ -1397,6 +1418,41 @@ test('runCli top-journeys --live follows the Coordinator-dispatched worker sessi
   const written = JSON.parse(readFileSync(join(outDir, 'result.json'), 'utf8'));
   assert.equal(written.ok, true);
   assert.equal(written.stages[2].result.traceId, otlpTraceIdOfBuild('sess-1'));
+});
+
+test('runCli top-journeys on an empty stack creates a non-hosted probe project and cleans it up on exit', async () => {
+  const mockClient = createMockClient({ projects: [] });
+  const { exitCode, report } = await runCli(
+    ['top-journeys', '--target', 'local', '--expect-sha', 'aaaabbbb', '--timeout-ms', '2000'],
+    { createClient: async () => mockClient },
+  );
+
+  assert.equal(report.error, null);
+  assert.equal(exitCode, 0);
+  assert.equal(report.ok, true);
+  const createCall = mockClient.calls.find(
+    ({ method, path }) => method === 'POST' && path === '/api/projects',
+  );
+  assert.ok(createCall, 'expected POST /api/projects when stack has no active project');
+  assert.notEqual(createCall.body?.repoKind, 'hosted');
+  assert.notEqual(createCall.body?.kind, 'hosted');
+  assert.equal(mockClient.deletedTodo, true);
+  assert.equal(mockClient.deletedProject, true);
+});
+
+test('ops and journey scripts never pass retired hosted repoKind when creating projects', () => {
+  const dirs = [new URL('./', import.meta.url), new URL('../journeys/', import.meta.url)];
+  for (const dirUrl of dirs) {
+    for (const entry of readdirSync(dirUrl)) {
+      if (!entry.endsWith('.mjs') || entry.endsWith('.test.mjs')) continue;
+      const src = readFileSync(new URL(entry, dirUrl), 'utf8');
+      assert.doesNotMatch(
+        src,
+        /\b(?:repoKind|kind)\s*:\s*['"]hosted['"]/,
+        `${entry} must not pass retired hosted repoKind`,
+      );
+    }
+  }
 });
 
 test('computer-run --live dispatches a read-only probe worker on the target machine and waits for its session', async () => {

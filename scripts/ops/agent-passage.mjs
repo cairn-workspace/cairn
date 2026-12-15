@@ -1791,7 +1791,6 @@ async function resolveProjectForProbe(client, teamId, opts, allowCreate) {
   }
   const createRes = await client.requestJson('POST', '/api/projects', {
     name: `passage-probe-${Date.now() % 100_000}`,
-    repoKind: 'hosted',
     teamId,
   });
   if (createRes.status !== 201 || !createRes.data?.id) {
