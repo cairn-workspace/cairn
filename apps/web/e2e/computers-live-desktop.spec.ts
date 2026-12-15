@@ -257,9 +257,10 @@ test('放大 fills the app window without remounting and Escape shrinks it back'
   const enlarge = screen(page).getByTestId('desktop-screen-enlarge');
   await expect(enlarge).toHaveAttribute('aria-label', '放大');
   await enlarge.click();
-  await expect(screen(page)).toHaveAttribute('data-enlarged', 'true');
-  await expect(enlarge).toHaveAttribute('aria-label', '缩小');
-  const box = await screen(page).boundingBox();
+  const overlay = page.getByTestId('computer-screen');
+  await expect(overlay).toHaveAttribute('data-enlarged', 'true');
+  await expect(overlay.getByTestId('desktop-screen-enlarge')).toHaveAttribute('aria-label', '缩小');
+  const box = await overlay.boundingBox();
   const vp = page.viewportSize();
   expect(box && vp && box.width >= vp.width - 2 && box.height >= vp.height - 2).toBe(true);
   expect(env.sockets).toHaveLength(1);
@@ -283,7 +284,7 @@ test('放大 renders above app-shell chrome and clears macOS traffic-light safe 
   await expect(screen(page)).toHaveAttribute('data-state', 'live');
 
   await screen(page).getByTestId('desktop-screen-enlarge').click();
-  const enlarged = screen(page);
+  const enlarged = page.getByTestId('computer-screen');
   await expect(enlarged).toHaveAttribute('data-enlarged', 'true');
   expect(env.sockets).toHaveLength(1);
 
@@ -308,4 +309,78 @@ test('放大 renders above app-shell chrome and clears macOS traffic-light safe 
   expect(audit).not.toBeNull();
   expect(audit?.captionInsideOverlay).toBe(true);
   expect(audit?.headerTop).toBeGreaterThanOrEqual(audit?.safeTop ?? 40);
+});
+
+test('放大 renders via document.body portal and prevents sidebar/side-panel resize handles from leaking or dragging (s279)', async ({
+  page,
+}) => {
+  const env = await setup(page);
+  env.release();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/app?pane=machines');
+  await expect(screen(page)).toHaveAttribute('data-state', 'live');
+
+  const sidebarHandle = page.getByTestId('sidebar-resize-handle');
+  const sidePanelHandle = page.getByTestId('side-panel-resize');
+  const sidebarBoxBefore = await page.locator('aside').first().boundingBox();
+  const sidePanelBoxBefore = await panel(page).boundingBox();
+  const sidebarHandleBox = await sidebarHandle.boundingBox();
+  const sidePanelHandleBox = await sidePanelHandle.boundingBox();
+  expect(sidebarBoxBefore && sidePanelBoxBefore && sidebarHandleBox && sidePanelHandleBox).toBeTruthy();
+
+  await screen(page).getByTestId('desktop-screen-enlarge').click();
+  const overlay = page.getByTestId('computer-screen');
+  await expect(overlay).toHaveAttribute('data-enlarged', 'true');
+  expect(env.sockets).toHaveLength(1);
+
+  const portalCheck = await page.evaluate(() => {
+    const el = document.querySelector('[data-testid="computer-screen"][data-enlarged="true"]');
+    const inSidePanel = el?.closest('aside.side-panel') !== null;
+    const directBodyPortal =
+      el?.parentElement === document.body || el?.parentElement?.parentElement === document.body;
+    return { inSidePanel, directBodyPortal };
+  });
+  expect(portalCheck.inSidePanel).toBe(false);
+  expect(portalCheck.directBodyPortal).toBe(true);
+
+  const points = [
+    {
+      name: 'sidebar-resize-handle',
+      x: (sidebarHandleBox?.x ?? 0) + (sidebarHandleBox?.width ?? 0) / 2,
+      y: (sidebarHandleBox?.y ?? 0) + (sidebarHandleBox?.height ?? 0) / 2,
+    },
+    {
+      name: 'side-panel-resize',
+      x: (sidePanelHandleBox?.x ?? 0) + (sidePanelHandleBox?.width ?? 0) / 2,
+      y: (sidePanelHandleBox?.y ?? 0) + (sidePanelHandleBox?.height ?? 0) / 2,
+    },
+  ];
+
+  for (const pt of points) {
+    await page.mouse.move(pt.x, pt.y);
+    const hitInfo = await page.evaluate(({ x, y }) => {
+      const overlayEl = document.querySelector('[data-testid="computer-screen"][data-enlarged="true"]');
+      const hit = document.elementFromPoint(x, y);
+      const cursor = hit ? getComputedStyle(hit).cursor : '';
+      return {
+        insideOverlay: overlayEl !== null && hit !== null && overlayEl.contains(hit),
+        hitTestId: hit?.getAttribute('data-testid') ?? null,
+        cursor,
+      };
+    }, pt);
+    expect(hitInfo.insideOverlay, `${pt.name} leaked through enlarged overlay`).toBe(true);
+    expect(hitInfo.cursor, `${pt.name} exposed resize cursor`).not.toContain('resize');
+
+    await page.mouse.down();
+    await page.mouse.move(pt.x + 80, pt.y, { steps: 5 });
+    await page.mouse.up();
+  }
+
+  await page.keyboard.press('Escape');
+  await expect(overlay).not.toHaveAttribute('data-enlarged', 'true');
+  const sidebarBoxAfter = await page.locator('aside').first().boundingBox();
+  const sidePanelBoxAfter = await panel(page).boundingBox();
+  expect(Math.abs((sidebarBoxAfter?.width ?? 0) - (sidebarBoxBefore?.width ?? 0))).toBeLessThanOrEqual(1);
+  expect(Math.abs((sidePanelBoxAfter?.width ?? 0) - (sidePanelBoxBefore?.width ?? 0))).toBeLessThanOrEqual(1);
+  expect(env.sockets).toHaveLength(1);
 });

@@ -925,4 +925,34 @@ mod tests {
             other => panic!("expected Error for tampered signature, got {other:?}"),
         }
     }
+
+    #[test]
+    fn spawn_blocking_offloads_blocking_install_work_off_async_worker_thread() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .expect("build current-thread runtime");
+        let caller_thread = std::thread::current().id();
+        let (yielded_before_blocking, blocking_thread) = rt.block_on(async {
+            let events = std::sync::Arc::new(Mutex::new(Vec::<&'static str>::new()));
+            let paint_events = events.clone();
+            let paint_tick = tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                paint_events.lock().unwrap().push("painted");
+            });
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            let work_events = events.clone();
+            let thread_id = tokio::task::spawn_blocking(move || {
+                work_events.lock().unwrap().push("installed");
+                std::thread::current().id()
+            })
+            .await
+            .expect("spawn_blocking completed");
+            let _ = paint_tick.await;
+            let order = events.lock().unwrap().clone();
+            (order == vec!["painted", "installed"], thread_id)
+        });
+        assert!(yielded_before_blocking);
+        assert_ne!(blocking_thread, caller_thread);
+    }
 }

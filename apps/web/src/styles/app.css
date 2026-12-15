@@ -2378,7 +2378,8 @@ html:not(.light)
   outline-offset: 2px;
 }
 
-.board-sheet:has([data-testid="computer-screen"][data-enlarged="true"]),
-.board-sheet .side-panel:has([data-testid="computer-screen"][data-enlarged="true"]) {
-  z-index: var(--z-modal);
+html[data-computer-enlarged="true"] [data-testid="sidebar-resize-handle"],
+html[data-computer-enlarged="true"] [data-slot="side-panel-resize-zone"] {
+  pointer-events: none;
+  visibility: hidden;
 }

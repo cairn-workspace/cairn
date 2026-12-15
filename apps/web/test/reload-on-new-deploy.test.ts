@@ -198,7 +198,9 @@ test('renders a pending web deploy as a small sidebar refresh button, never a bo
   });
   const activeHtml = renderButton();
   expect(activeHtml).toContain('data-testid="new-deploy-refresh"');
+  expect(activeHtml).toContain('data-status="ready"');
   expect(activeHtml).toContain('data-slot="new-deploy-mark"');
+  expect(activeHtml).toContain('data-slot="new-deploy-icon"');
   expect(activeHtml).toContain('页面已有新版本');
   expect(activeHtml).toContain('刷新页面');
   expect(activeHtml).not.toContain('remote-update-bar');

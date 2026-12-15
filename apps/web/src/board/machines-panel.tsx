@@ -1,7 +1,17 @@
 import type { ComputerRecord } from '@cairn/shared';
 import { cn } from 'cn';
 import { Maximize2, Minimize2 } from 'lucide-react';
-import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
+import {
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router';
 import { useAuth } from '../api/auth.js';
 import { prewarmComputerScreen } from '../api/computer-screen.js';
@@ -486,6 +496,52 @@ export function ComputersTab({
   const [terminalFor, setTerminalFor] = useState<string | null>(null);
   const [viewPicks, setViewPicks] = useState<Readonly<Record<string, ComputerView>>>({});
   const [enlarged, setEnlarged] = useState(false);
+  const enlargedRef = useRef(enlarged);
+  enlargedRef.current = enlarged;
+  const inlineSlotRef = useRef<HTMLDivElement | null>(null);
+  const [portalHost] = useState<HTMLDivElement | null>(() => {
+    if (typeof document === 'undefined') return null;
+    const hostEl = document.createElement('div');
+    hostEl.dataset.slot = 'computer-screen-portal';
+    hostEl.className = 'contents';
+    return hostEl;
+  });
+
+  const setInlineSlot = useCallback(
+    (node: HTMLDivElement | null) => {
+      inlineSlotRef.current = node;
+      if (
+        node !== null &&
+        portalHost !== null &&
+        !enlargedRef.current &&
+        portalHost.parentNode !== node
+      ) {
+        node.appendChild(portalHost);
+      }
+    },
+    [portalHost],
+  );
+
+  useLayoutEffect(() => {
+    if (portalHost === null) return;
+    if (enlarged) {
+      document.body.appendChild(portalHost);
+      document.documentElement.dataset.computerEnlarged = 'true';
+    } else {
+      if (inlineSlotRef.current !== null && portalHost.parentNode !== inlineSlotRef.current) {
+        inlineSlotRef.current.appendChild(portalHost);
+      }
+      delete document.documentElement.dataset.computerEnlarged;
+    }
+  }, [enlarged, portalHost]);
+
+  useLayoutEffect(() => {
+    if (portalHost === null) return;
+    return () => {
+      delete document.documentElement.dataset.computerEnlarged;
+      portalHost.remove();
+    };
+  }, [portalHost]);
 
   const host = coordinatorMachine(machines);
   const ordered = host === null ? machines : [host, ...machines.filter((m) => m !== host)];
@@ -590,131 +646,132 @@ export function ComputersTab({
       (state !== 'browser' &&
         computer?.handoffReason != null &&
         desktopControlOnline(selected, computer));
+    const screenFigure = (
+      <figure
+        data-testid="computer-screen"
+        data-state={state}
+        data-enlarged={enlarged ? 'true' : undefined}
+        className={
+          enlarged
+            ? 'desktop-titlebar-overlay fixed inset-0 z-(--z-modal) m-0 flex min-w-0 flex-col gap-2 bg-background pt-[max(1rem,var(--titlebar-safe-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))]'
+            : 'm-0 flex min-w-0 flex-col gap-1'
+        }
+      >
+        <figcaption
+          data-testid="computer-name-row"
+          className="flex h-8 items-center gap-1 pointer-coarse:h-12"
+        >
+          <span
+            data-testid="computer-screen-caption"
+            className={cn(DRAWER_SECTION_LABEL, 'min-w-0 truncate')}
+          >
+            {name}
+          </span>
+          <span aria-hidden="true" className="min-w-0 flex-1 basis-0" />
+          <span data-testid="computer-controls" className="contents">
+            {browser !== null && (
+              <span data-testid="computer-view" className="flex flex-none">
+                <SegmentedTabs
+                  value={view}
+                  label={t('桌面或浏览器')}
+                  onChange={pickView}
+                  options={[
+                    { value: 'desktop', label: t('桌面'), testId: 'computer-view-desktop' },
+                    { value: 'browser', label: t('浏览器'), testId: 'computer-view-browser' },
+                  ]}
+                />
+              </span>
+            )}
+            <span
+              data-testid="computer-status"
+              className="flex h-8 min-w-0 shrink-[1000] flex-wrap justify-end overflow-hidden pl-2"
+            >
+              <span aria-hidden="true" className="h-8 w-0" />
+              {state === 'browser' ? (
+                <BrowserStatus pane={browserPane} />
+              ) : takeover && (state === 'live' || screen.held || control.failed) ? (
+                <span className="flex h-8 items-center text-ui whitespace-nowrap text-content-secondary">
+                  {screenControlStatus(control, screen.held, t)}
+                </span>
+              ) : (
+                state !== 'offline' && (
+                  <RunnerLine
+                    machine={selected}
+                    computer={computer}
+                    controlFailed={control.failed}
+                    className="px-0"
+                  />
+                )
+              )}
+            </span>
+            {state === 'browser' ? (
+              <BrowserAction pane={browserPane} />
+            ) : (
+              <>
+                {takeover && (
+                  <Button
+                    variant={screen.held ? 'primary' : 'secondary'}
+                    size="sm"
+                    data-testid="machine-take-over"
+                    disabled={control.busy}
+                    className="flex-none px-3 pointer-coarse:h-11"
+                    onClick={() => screen.want(!screen.held)}
+                  >
+                    {screen.held ? t('交还') : t('接管')}
+                  </Button>
+                )}
+                {(state === 'live' || enlarged) && (
+                  <IconTooltip
+                    label={enlarged ? t('缩小') : t('放大')}
+                    trigger={
+                      <button
+                        type="button"
+                        data-testid="desktop-screen-enlarge"
+                        aria-pressed={enlarged}
+                        aria-keyshortcuts={enlarged ? 'Escape' : undefined}
+                        className={ICON_BTN}
+                        onClick={() => setEnlarged((prev) => !prev)}
+                      />
+                    }
+                  >
+                    {enlarged ? (
+                      <Minimize2 aria-hidden="true" className="size-4" />
+                    ) : (
+                      <Maximize2 aria-hidden="true" className="size-4" />
+                    )}
+                  </IconTooltip>
+                )}
+              </>
+            )}
+          </span>
+          <MachineMenu
+            name={name}
+            machineSettings={machineSettings}
+            onRename={selected.id === undefined ? null : () => setRenaming(true)}
+            terminalOpen={terminalOpen}
+            onTerminal={() => setTerminalFor(terminalOpen ? null : key)}
+          />
+        </figcaption>
+        {state === 'browser' ? (
+          <BrowserPane pane={browserPane} wide={wide} onToggleWide={onToggleWide} />
+        ) : (
+          <ScreenFrame
+            state={state}
+            machine={selected}
+            name={name}
+            here={isHere}
+            fixture={fixture}
+            live={live}
+            enlarged={enlarged}
+            onWake={() => setWaking(key)}
+          />
+        )}
+      </figure>
+    );
     return (
       <>
-        <figure
-          data-testid="computer-screen"
-          data-state={state}
-          data-enlarged={enlarged ? 'true' : undefined}
-          className={
-            enlarged
-              ? 'desktop-titlebar-overlay fixed inset-0 z-(--z-modal) m-0 flex min-w-0 flex-col gap-2 bg-background pt-[max(1rem,var(--titlebar-safe-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))]'
-              : 'm-0 flex min-w-0 flex-col gap-1'
-          }
-        >
-          {/* The name row: the runner's name on the left; its controls and … on the right. The status line is the
-              first to give way: it shows whole or not at all (a line that does not fit wraps out of the one-line
-              slot), and the name truncates only after it. */}
-          <figcaption
-            data-testid="computer-name-row"
-            className="flex h-8 items-center gap-1 pointer-coarse:h-12"
-          >
-            <span
-              data-testid="computer-screen-caption"
-              className={cn(DRAWER_SECTION_LABEL, 'min-w-0 truncate')}
-            >
-              {name}
-            </span>
-            <span aria-hidden="true" className="min-w-0 flex-1 basis-0" />
-            <span data-testid="computer-controls" className="contents">
-              {browser !== null && (
-                <span data-testid="computer-view" className="flex flex-none">
-                  <SegmentedTabs
-                    value={view}
-                    label={t('桌面或浏览器')}
-                    onChange={pickView}
-                    options={[
-                      { value: 'desktop', label: t('桌面'), testId: 'computer-view-desktop' },
-                      { value: 'browser', label: t('浏览器'), testId: 'computer-view-browser' },
-                    ]}
-                  />
-                </span>
-              )}
-              <span
-                data-testid="computer-status"
-                className="flex h-8 min-w-0 shrink-[1000] flex-wrap justify-end overflow-hidden pl-2"
-              >
-                <span aria-hidden="true" className="h-8 w-0" />
-                {state === 'browser' ? (
-                  <BrowserStatus pane={browserPane} />
-                ) : takeover && (state === 'live' || screen.held || control.failed) ? (
-                  <span className="flex h-8 items-center text-ui whitespace-nowrap text-content-secondary">
-                    {screenControlStatus(control, screen.held, t)}
-                  </span>
-                ) : (
-                  state !== 'offline' && (
-                    <RunnerLine
-                      machine={selected}
-                      computer={computer}
-                      controlFailed={control.failed}
-                      className="px-0"
-                    />
-                  )
-                )}
-              </span>
-              {state === 'browser' ? (
-                <BrowserAction pane={browserPane} />
-              ) : (
-                <>
-                  {takeover && (
-                    <Button
-                      variant={screen.held ? 'primary' : 'secondary'}
-                      size="sm"
-                      data-testid="machine-take-over"
-                      disabled={control.busy}
-                      className="flex-none px-3 pointer-coarse:h-11"
-                      onClick={() => screen.want(!screen.held)}
-                    >
-                      {screen.held ? t('交还') : t('接管')}
-                    </Button>
-                  )}
-                  {(state === 'live' || enlarged) && (
-                    <IconTooltip
-                      label={enlarged ? t('缩小') : t('放大')}
-                      trigger={
-                        <button
-                          type="button"
-                          data-testid="desktop-screen-enlarge"
-                          aria-pressed={enlarged}
-                          aria-keyshortcuts={enlarged ? 'Escape' : undefined}
-                          className={ICON_BTN}
-                          onClick={() => setEnlarged((prev) => !prev)}
-                        />
-                      }
-                    >
-                      {enlarged ? (
-                        <Minimize2 aria-hidden="true" className="size-4" />
-                      ) : (
-                        <Maximize2 aria-hidden="true" className="size-4" />
-                      )}
-                    </IconTooltip>
-                  )}
-                </>
-              )}
-            </span>
-            <MachineMenu
-              name={name}
-              machineSettings={machineSettings}
-              onRename={selected.id === undefined ? null : () => setRenaming(true)}
-              terminalOpen={terminalOpen}
-              onTerminal={() => setTerminalFor(terminalOpen ? null : key)}
-            />
-          </figcaption>
-          {state === 'browser' ? (
-            <BrowserPane pane={browserPane} wide={wide} onToggleWide={onToggleWide} />
-          ) : (
-            <ScreenFrame
-              state={state}
-              machine={selected}
-              name={name}
-              here={isHere}
-              fixture={fixture}
-              live={live}
-              enlarged={enlarged}
-              onWake={() => setWaking(key)}
-            />
-          )}
-        </figure>
+        <div ref={setInlineSlot} className="contents" />
+        {portalHost !== null ? createPortal(screenFigure, portalHost) : screenFigure}
         {terminalOpen && (
           <OarInspectorShellPanel
             defaultOpen

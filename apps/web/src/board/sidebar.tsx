@@ -967,6 +967,7 @@ export function BoardSidebar({
   }, [holdPageCursor, resizing]);
 
   const onSidebarResizeDown = (event: ReactPointerEvent<HTMLHRElement>) => {
+    if (document.documentElement.dataset.computerEnlarged === 'true') return;
     if (event.button !== 0) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);

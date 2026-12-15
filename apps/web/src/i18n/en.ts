@@ -2205,6 +2205,7 @@ export const EN: Record<string, string> = {
     'Could not start the runtime update check. Check the Runner connection and try again.',
   页面已有新版本: 'A newer version of this page is ready',
   刷新页面: 'Refresh page',
+  '正在刷新…': 'Refreshing…',
   '正在检查更新…': 'Checking for updates…',
   '已是最新版本 {version}': 'Up to date ({version})',
   '更新到 {version}': 'Update to {version}',

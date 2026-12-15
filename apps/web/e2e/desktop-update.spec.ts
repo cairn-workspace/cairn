@@ -85,11 +85,15 @@ test.describe('desktop shell', () => {
     await expect(update).toHaveCount(1);
     await expect(update.locator('svg')).toHaveAttribute('data-level', '100');
     await expect(update).toHaveAttribute('aria-disabled', 'true');
+    await expect(update).toHaveAttribute('aria-busy', 'true');
+    await expect(update.locator('[data-slot="update-spinner"]')).toHaveCount(1);
     await expect(update).toHaveAccessibleName('正在安装…');
 
     await emit(page, { status: 'restarting', version: '0.43.0' });
     await expect(update).toHaveCount(1);
     await expect(update.locator('svg')).toHaveAttribute('data-level', '100');
+    await expect(update).toHaveAttribute('aria-busy', 'true');
+    await expect(update.locator('[data-slot="update-spinner"]')).toHaveCount(1);
     await expect(update).toHaveAccessibleName('正在重启…');
 
     await emit(page, { status: 'error', message: '下载中断' });

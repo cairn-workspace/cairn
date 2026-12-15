@@ -302,10 +302,12 @@ function fillLevel(state: DesktopUpdateState): number {
 function UpdateGlyph({
   level,
   mark,
+  spinning = false,
   className,
 }: {
   level: number;
   mark: UpdateMark;
+  spinning?: boolean;
   className: string;
 }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
@@ -356,13 +358,32 @@ function UpdateGlyph({
         )}
       </defs>
       <g mask={mark !== null ? `url(#${id}mark)` : undefined}>
-        <circle cx="12" cy="12" r="10" />
+        <circle cx="12" cy="12" r="10" className={spinning ? 'opacity-25' : undefined} />
+        {spinning && (
+          <circle
+            data-slot="update-spinner"
+            cx="12"
+            cy="12"
+            r="10"
+            strokeDasharray="18 45"
+            className="origin-center animate-spin motion-reduce:animate-none"
+          />
+        )}
         <g mask={`url(#${id}dry)`}>
           {ARROW.map((d) => (
             <path key={d} d={d} />
           ))}
         </g>
-        <circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" mask={`url(#${id}fill)`} />
+        {!spinning && (
+          <circle
+            cx="12"
+            cy="12"
+            r="10"
+            fill="currentColor"
+            stroke="none"
+            mask={`url(#${id}fill)`}
+          />
+        )}
       </g>
       {mark !== null && (
         <circle
@@ -394,6 +415,9 @@ export function DesktopUpdateButton({
   const { label, busy, mark } = view;
   const errorDetail = state.status === 'error' ? updateInstallRefusalCopy(state.message, t) : null;
 
+  const spinning =
+    state.status === 'installing' || state.status === 'restarting' || state.status === 'checking';
+
   return (
     <Tooltip>
       <TooltipTrigger
@@ -404,12 +428,18 @@ export function DesktopUpdateButton({
             data-testid="desktop-update"
             data-status={state.status}
             aria-label={label}
+            aria-busy={spinning || undefined}
             title={state.status === 'error' ? state.message : undefined}
             aria-disabled={busy || undefined}
             className={cn(idleClassName, busy && 'cursor-default')}
             onClick={() => void triggerUpdate()}
           >
-            <UpdateGlyph level={fillLevel(state)} mark={mark} className={iconClassName} />
+            <UpdateGlyph
+              level={fillLevel(state)}
+              mark={mark}
+              spinning={spinning}
+              className={iconClassName}
+            />
           </Button>
         }
       />

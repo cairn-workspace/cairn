@@ -532,7 +532,8 @@ test('desktop.shrink: Escape shrinks an enlarged desktop screen back to the pane
   const screen = page.getByRole('complementary', { name: '执行机' }).getByTestId('computer-screen');
   await expect(screen).toHaveAttribute('data-state', 'live');
   await screen.getByTestId('desktop-screen-enlarge').click();
-  await expect(screen).toHaveAttribute('data-enlarged', 'true');
+  const overlay = page.getByTestId('computer-screen');
+  await expect(overlay).toHaveAttribute('data-enlarged', 'true');
   await page.keyboard.press('Escape');
   await expect(screen).not.toHaveAttribute('data-enlarged', 'true');
 });

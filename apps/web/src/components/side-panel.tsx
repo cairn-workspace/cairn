@@ -138,6 +138,7 @@ function ResizeHandle({
     };
   }, [panelRef]);
   const onPointerDown = (event: PointerEvent<HTMLHRElement>) => {
+    if (document.documentElement.dataset.computerEnlarged === 'true') return;
     if (event.button !== 0 || drag.current !== null) return;
     setTip(false);
     event.preventDefault();
