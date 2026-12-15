@@ -192,7 +192,6 @@ describe('s246 Coordinator Infinite Compaction & Session Capabilities', () => {
       .get();
     expect(usageRow?.compactAt).toBe(compactionWindow(200_000, 'pi').backgroundAt);
 
-    // Next turn should trigger context_threshold compaction + pre-compaction memory flush + marker
     const turn2 = await supervisor.runTurn({
       teamId,
       threadId: 'thread-s246',
@@ -218,7 +217,6 @@ describe('s246 Coordinator Infinite Compaction & Session Capabilities', () => {
       .filter((m) => String(m.content).includes(COMPACTION_ROW_KIND));
     expect(markers.length).toBeGreaterThanOrEqual(1);
 
-    // contextBreakdown + sideQuestion + hot-switch
     expect(await supervisor.contextBreakdown('thread-s246')).toEqual(scripted.breakdown);
     expect(await supervisor.askSideQuestion('thread-s246', 'status?')).toEqual({
       kind: 'ok',
