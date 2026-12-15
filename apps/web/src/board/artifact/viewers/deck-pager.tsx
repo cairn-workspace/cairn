@@ -1,9 +1,18 @@
 import { ChevronLeft, ChevronRight, Play } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { type RefObject, useEffect, useState } from 'react';
 import { IconTooltip } from '../../../components/icon-tooltip.js';
 import { Button } from '../../../components/ui/button.js';
 import { toastError } from '../../../components/ui/toaster.js';
 import { useI18n } from '../../../i18n/provider.js';
+import { FRAME_SANDBOX, handlePreviewOpenLinkMessage } from '../../design/srcdoc.js';
+
+export interface HtmlDeckController {
+  readonly slide: number;
+  readonly shown: number | null;
+  readonly count: number | null;
+  readonly go: (index: number) => void;
+  readonly step: (delta: number) => void;
+}
 
 export const DECK_KEYS: Record<string, number> = {
   ArrowRight: 1,
@@ -96,6 +105,108 @@ export function DeckPager({
         >
           <Play aria-hidden className="size-4" />
         </IconTooltip>
+      )}
+    </div>
+  );
+}
+
+export function HtmlPreviewStage({
+  deck,
+  slides,
+  frameRef,
+  srcdoc,
+  title,
+  frameKey,
+  shellTestId,
+  shellClassName,
+  pageFrameClassName,
+}: {
+  deck: boolean;
+  slides: HtmlDeckController;
+  frameRef: RefObject<HTMLIFrameElement | null>;
+  srcdoc: string;
+  title: string;
+  frameKey?: string;
+  shellTestId?: string;
+  shellClassName?: string;
+  pageFrameClassName: string;
+}) {
+  const [deckShell, setDeckShell] = useState<HTMLDivElement | null>(null);
+  const presenting = useFullscreen(deckShell);
+  const { step: stepSlide } = slides;
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      handlePreviewOpenLinkMessage(event, frameRef.current?.contentWindow);
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [frameRef]);
+
+  useEffect(() => {
+    if (!deck || deckShell === null) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      const step = DECK_KEYS[event.key];
+      if (step === undefined || event.defaultPrevented) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (
+        event.target instanceof HTMLElement &&
+        (event.target.isContentEditable || event.target.closest('input, textarea, select') !== null)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      stepSlide(step);
+    };
+    deckShell.addEventListener('keydown', onKeyDown);
+    return () => deckShell.removeEventListener('keydown', onKeyDown);
+  }, [deck, deckShell, stepSlide]);
+
+  return (
+    <div
+      ref={setDeckShell}
+      tabIndex={-1}
+      data-testid={deck ? 'artifact-slides' : shellTestId}
+      data-current={deck && slides.shown !== null ? slides.shown + 1 : undefined}
+      className={
+        shellClassName ??
+        'relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-auto bg-(--surface-1) p-3 outline-none'
+      }
+    >
+      {deck ? (
+        <div
+          data-testid="design-stage"
+          className="relative aspect-video w-full max-h-full max-w-full overflow-hidden rounded-(--radius-control) border border-line bg-(--page-preview)"
+        >
+          <iframe
+            key={frameKey}
+            ref={frameRef}
+            data-testid="design-frame"
+            srcDoc={srcdoc}
+            sandbox={FRAME_SANDBOX}
+            title={title}
+            className="h-full w-full bg-(--page-preview)"
+          />
+        </div>
+      ) : (
+        <iframe
+          key={frameKey}
+          ref={frameRef}
+          data-testid="design-frame"
+          srcDoc={srcdoc}
+          sandbox={FRAME_SANDBOX}
+          title={title}
+          className={pageFrameClassName}
+        />
+      )}
+      {deck && slides.count !== null && (
+        <DeckPager
+          current={slides.shown ?? slides.slide}
+          count={slides.count}
+          presenting={presenting}
+          shell={deckShell}
+          onGo={slides.go}
+        />
       )}
     </div>
   );

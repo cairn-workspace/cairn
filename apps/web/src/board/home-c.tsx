@@ -1159,12 +1159,17 @@ export const HomeC = memo(function HomeC({
     </header>
   );
 
+  const hidePhoneControls =
+    sidePanelVisible &&
+    !layout.panelHidden &&
+    (activePane === 'artifact' || activePane === 'browser');
   const phoneChrome = narrow && (
     <NarrowChrome
       identity={channelIdentity}
       trailing={traceButton(true)}
       pane={pane}
       badge={badge}
+      hideControls={hidePhoneControls}
       onSection={(section) => {
         if (section !== null) resetDrawerSection(section);
       }}
@@ -2233,15 +2238,18 @@ function NarrowChrome({
   trailing,
   pane,
   badge,
+  hideControls,
   onSection,
 }: {
   identity: ReactNode;
   trailing: ReactNode;
   pane: WorkPane | null;
   badge: number;
+  hideControls: boolean;
   onSection: (section: DrawerSection | null) => void;
 }) {
   const keyboardOpen = useNarrowChrome();
+  if (hideControls) return null;
   return (
     <>
       <NarrowTopControls identity={identity} trailing={trailing} />

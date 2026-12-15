@@ -314,3 +314,89 @@ test('mobile 390px hides redundant viewport toggles so the filename is not squee
   if (nameBox === null) throw new Error('missing artifact-name');
   expect(nameBox.width).toBeGreaterThan(80);
 });
+
+test('mobile 390px artifact header 对话 tab is never covered by narrow-menu and stays tappable', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { panel } = await openFile(page, 'pricing.html', LANDING);
+  const chatTab = panel.getByTestId('artifact-focus-chat');
+  await expect(chatTab).toBeVisible();
+  const chatBox = await chatTab.boundingBox();
+  if (chatBox === null) throw new Error('missing artifact-focus-chat');
+
+  const menu = page.getByTestId('narrow-menu');
+  if (await menu.isVisible()) {
+    const menuBox = await menu.boundingBox();
+    if (menuBox !== null) {
+      const overlapX =
+        Math.min(chatBox.x + chatBox.width, menuBox.x + menuBox.width) -
+        Math.max(chatBox.x, menuBox.x);
+      const overlapY =
+        Math.min(chatBox.y + chatBox.height, menuBox.y + menuBox.height) -
+        Math.max(chatBox.y, menuBox.y);
+      expect(Math.max(0, overlapX) * Math.max(0, overlapY)).toBe(0);
+    }
+  }
+
+  const hitTestId = await page.evaluate(
+    ({ x, y }) => {
+      const el = document.elementFromPoint(x, y);
+      return el?.closest('[data-testid]')?.getAttribute('data-testid') ?? null;
+    },
+    { x: chatBox.x + chatBox.width / 2, y: chatBox.y + chatBox.height / 2 },
+  );
+  expect(hitTestId).toBe('artifact-focus-chat');
+
+  await chatTab.click();
+  await expect(panel).toBeHidden();
+  await expect(page.getByTestId('home-c')).toBeVisible();
+});
+
+test('unversioned HTML slide deck scales 1920x1080 slides and handles fullscreen keyboard navigation', async ({
+  page,
+}) => {
+  const unversionedDeck = `<!doctype html><html data-slides><head><style>.slide{position:relative;padding:120px;font:64px sans-serif}.edge{position:absolute;right:40px;bottom:40px}</style></head><body>
+<section class="slide"><h1>未版本化封面</h1><div class="edge" data-testid="unv-right-edge">边界可见</div></section>
+<section class="slide"><h2>第二页</h2></section>
+<section class="slide"><h2>第三页</h2></section>
+</body></html>`;
+  await mockLive(
+    page,
+    { threads: [THREAD], messages: [], todos: [] } as Parameters<typeof mockLive>[1],
+    (path, route) => {
+      if (path === '/api/attachments/att-unv/artifact') {
+        return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not found"}' });
+      }
+      if (path === '/api/attachments/att-unv') {
+        return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: unversionedDeck });
+      }
+      return undefined;
+    },
+  );
+  await page.goto('/app?artifact=att-unv.html&artifactName=unversioned-deck.html');
+  const panel = page.getByTestId('artifact-panel');
+  const frame = panel.getByTestId('design-frame').contentFrame();
+  const position = panel.getByTestId('artifact-deck-position');
+  await expect(position).toHaveText('1 / 3');
+  await expect(frame.getByTestId('unv-right-edge')).toBeVisible();
+
+  const stageBox = await panel.getByTestId('design-stage').boundingBox();
+  const edgeBox = await frame.getByTestId('unv-right-edge').boundingBox();
+  if (stageBox === null || edgeBox === null) throw new Error('missing stage or edge box');
+  expect(edgeBox.x + edgeBox.width).toBeLessThanOrEqual(stageBox.x + stageBox.width + 2);
+  expect(edgeBox.y + edgeBox.height).toBeLessThanOrEqual(stageBox.y + stageBox.height + 2);
+
+  await panel.getByTestId('artifact-deck-present').click();
+  await expect
+    .poll(() => page.evaluate(() => document.fullscreenElement?.getAttribute('data-testid') ?? null))
+    .toBe('artifact-slides');
+  await page.keyboard.press('ArrowRight');
+  await expect(position).toHaveText('2 / 3');
+  await page.keyboard.press('PageDown');
+  await expect(position).toHaveText('3 / 3');
+  await page.keyboard.press('ArrowLeft');
+  await expect(position).toHaveText('2 / 3');
+  await page.keyboard.press('PageUp');
+  await expect(position).toHaveText('1 / 3');
+});

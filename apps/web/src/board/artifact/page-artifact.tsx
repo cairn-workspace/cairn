@@ -1,6 +1,6 @@
 import { type DesignViewport, designPagePath } from '@cairn/shared';
 import { Code, FileWarning, Globe, Monitor, RotateCw, Smartphone, Tablet } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../api/client.js';
 import { useDesignPageHtml } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
@@ -10,12 +10,7 @@ import { KeyedMenuItem } from '../../components/menu-keys.js';
 import { SegmentedRadio } from '../../components/segmented.js';
 import { Button } from '../../components/ui/button.js';
 import { useI18n } from '../../i18n/provider.js';
-import {
-  designSrcdoc,
-  FRAME_SANDBOX,
-  handlePreviewOpenLinkMessage,
-  withPreviewCsp,
-} from '../design/srcdoc.js';
+import { designSrcdoc, withPreviewCsp } from '../design/srcdoc.js';
 import { deliverableHref } from '../made-files.js';
 import { useArtifactEscape, useArtifactPanelControl } from './artifact-panel.js';
 import {
@@ -27,7 +22,7 @@ import {
 } from './artifact-toolbar.js';
 import { deckSrcdoc, isSlideDeck, useSlideDeck } from './slide-deck.js';
 import { useArtifactVersions } from './use-artifact-versions.js';
-import { DECK_KEYS, DeckPager, useFullscreen } from './viewers/deck-pager.js';
+import { HtmlPreviewStage } from './viewers/deck-pager.js';
 import { TextViewer } from './viewers/text-viewer.js';
 
 const VIEWPORT_LABEL: Record<DesignViewport, string> = {
@@ -91,39 +86,10 @@ export function PageArtifact({
     [htmlQ.data, deckLike],
   );
   const frameRef = useRef<HTMLIFrameElement | null>(null);
-  useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      handlePreviewOpenLinkMessage(event, frameRef.current?.contentWindow);
-    };
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, []);
   const slides = useSlideDeck(frameRef, `${shown?.id ?? ''}:${reloads}`);
-  const { slide, step: stepSlide } = slides;
   const deck = deckLike && slides.count !== 0;
 
   useArtifactEscape(panelActive && historyOpen, () => setHistoryOpen(false));
-
-  const [deckShell, setDeckShell] = useState<HTMLDivElement | null>(null);
-  const presenting = useFullscreen(deckShell);
-  useEffect(() => {
-    if (!deck || deckShell === null) return;
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      const step = DECK_KEYS[event.key];
-      if (step === undefined || event.defaultPrevented) return;
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (
-        event.target instanceof HTMLElement &&
-        (event.target.isContentEditable || event.target.closest('input, textarea, select') !== null)
-      ) {
-        return;
-      }
-      event.preventDefault();
-      stepSlide(step);
-    };
-    deckShell.addEventListener('keydown', onKeyDown);
-    return () => deckShell.removeEventListener('keydown', onKeyDown);
-  }, [deck, deckShell, stepSlide]);
 
   if (versions.pagesPending) return <DelayedArtifactFrame testId="design-loading" mode="canvas" />;
   if (page === undefined || shown === undefined) {
@@ -235,49 +201,15 @@ export function PageArtifact({
               className="mt-[12vh]"
             />
           ) : (
-            <div
-              ref={setDeckShell}
-              tabIndex={-1}
-              data-testid={deck ? 'artifact-slides' : undefined}
-              data-current={deck && slides.shown !== null ? slides.shown + 1 : undefined}
-              className="relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-auto bg-(--surface-1) p-3 outline-none"
-            >
-              {deck ? (
-                <div
-                  data-testid="design-stage"
-                  className="relative aspect-video w-full max-h-full max-w-full overflow-hidden rounded-(--radius-control) border border-line bg-(--page-preview)"
-                >
-                  <iframe
-                    key={`${shown.id}:${reloads}`}
-                    ref={frameRef}
-                    data-testid="design-frame"
-                    srcDoc={srcdoc}
-                    sandbox={FRAME_SANDBOX}
-                    title={`${fileName} · ${versionLabel(shown, t)}`}
-                    className="h-full w-full bg-(--page-preview)"
-                  />
-                </div>
-              ) : (
-                <iframe
-                  key={`${shown.id}:${reloads}`}
-                  ref={frameRef}
-                  data-testid="design-frame"
-                  srcDoc={srcdoc}
-                  sandbox={FRAME_SANDBOX}
-                  title={`${fileName} · ${versionLabel(shown, t)}`}
-                  className={`h-full min-h-0 flex-1 rounded-(--radius-control) border border-line bg-(--page-preview) ${VIEWPORT_WIDTH[frameViewport]}`}
-                />
-              )}
-              {deck && slides.count !== null && (
-                <DeckPager
-                  current={slides.shown ?? slide}
-                  count={slides.count}
-                  presenting={presenting}
-                  shell={deckShell}
-                  onGo={slides.go}
-                />
-              )}
-            </div>
+            <HtmlPreviewStage
+              deck={deck}
+              slides={slides}
+              frameRef={frameRef}
+              srcdoc={srcdoc}
+              title={`${fileName} · ${versionLabel(shown, t)}`}
+              frameKey={`${shown.id}:${reloads}`}
+              pageFrameClassName={`h-full min-h-0 flex-1 rounded-(--radius-control) border border-line bg-(--page-preview) ${VIEWPORT_WIDTH[frameViewport]}`}
+            />
           )}
         </div>
         {historyOpen && (
