@@ -18,7 +18,7 @@ describe('due Coordinator wakes are removed together with their step', () => {
   test('a failure while enqueueing one wake keeps that wake and still fires the others', () => {
     const first = setChiefWake(deps(), H.teamId, { at: 1, note: 'first', threadId: H.threadId });
     const second = setChiefWake(deps(), H.teamId, { at: 1, note: 'second', threadId: H.threadId });
-    vi.spyOn(H.s.machineHub, 'wake').mockImplementationOnce(() => {
+    vi.spyOn(H.s.db, 'update').mockImplementationOnce(() => {
       throw new Error('killed between decision and act');
     });
     expect(() => fireDueChiefWakes(deps(), 2)).toThrow('killed between decision and act');
@@ -28,7 +28,7 @@ describe('due Coordinator wakes are removed together with their step', () => {
 
   test('the kept wake fires on the next tick and only once', () => {
     const first = setChiefWake(deps(), H.teamId, { at: 1, note: 'first', threadId: H.threadId });
-    vi.spyOn(H.s.machineHub, 'wake').mockImplementationOnce(() => {
+    vi.spyOn(H.s.db, 'update').mockImplementationOnce(() => {
       throw new Error('killed between decision and act');
     });
     expect(() => fireDueChiefWakes(deps(), 2)).toThrow();

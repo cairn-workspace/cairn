@@ -321,6 +321,7 @@ export function defaultCoordinatorChoice(
     .orderBy(asc(provider.createdAt), asc(provider.id))
     .all();
   for (const row of rows) {
+    if (harnessRuntimeForTeamProvider(db, teamId, row.providerId) !== 'pi') continue;
     const hasServerAccount = activeServerPiProviderFor(db, row.providerId) !== null;
     if (row.keyed !== 1 && !keylessEndpoint(row.providerId) && !hasServerAccount) continue;
     const candidateModels =
