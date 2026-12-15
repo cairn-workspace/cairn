@@ -2,6 +2,7 @@
 set -euo pipefail
 
 LOCAL_REPO=${CAIRN_LOCAL_REPO:-$HOME/Code/AgentProjects/cairn}
+FALLBACK_REPO=${CAIRN_FALLBACK_REPO:-$HOME/deploy-build}
 CHECKOUT=${CAIRN_EVAL_CHECKOUT:-$HOME/cairn-eval/repo}
 DEPLOYED_SHA_FILE=${CAIRN_DEPLOYED_SHA_FILE:-$HOME/cairn-server/DEPLOYED_SHA}
 
@@ -30,7 +31,22 @@ git -C "$CHECKOUT" remote set-url origin "$LOCAL_REPO"
 git -C "$CHECKOUT" fetch --quiet origin \
   +refs/heads/main:refs/remotes/origin/main
 
-if ! git -C "$CHECKOUT" cat-file -e "${sha}^{commit}"; then
+if ! git -C "$CHECKOUT" cat-file -e "${sha}^{commit}" 2>/dev/null; then
+  if [[ -e "$FALLBACK_REPO/.git" ]]; then
+    git -C "$CHECKOUT" fetch --quiet "$FALLBACK_REPO" \
+      +refs/heads/main:refs/remotes/origin/main || true
+  fi
+fi
+
+if ! git -C "$CHECKOUT" cat-file -e "${sha}^{commit}" 2>/dev/null; then
+  remote_url="$(git -C "$LOCAL_REPO" remote get-url origin 2>/dev/null || true)"
+  if [[ -n "$remote_url" ]]; then
+    git -C "$CHECKOUT" fetch --quiet "$remote_url" \
+      +refs/heads/main:refs/remotes/origin/main || true
+  fi
+fi
+
+if ! git -C "$CHECKOUT" cat-file -e "${sha}^{commit}" 2>/dev/null; then
   echo "error: deployed sha $sha is not a commit in $CHECKOUT" >&2
   exit 1
 fi

@@ -2641,10 +2641,10 @@ const isEntrypoint =
 if (isEntrypoint) {
   runCli(process.argv.slice(2))
     .then(({ exitCode }) => {
-      process.exit(exitCode);
+      process.exitCode = exitCode;
     })
     .catch((err) => {
       console.error(redactString(err?.message ?? err));
-      process.exit(1);
+      process.exitCode = 1;
     });
 }
