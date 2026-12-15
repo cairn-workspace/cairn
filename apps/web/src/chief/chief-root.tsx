@@ -39,6 +39,7 @@ import { RouteDialogCloseProvider } from '../overlay/route-dialog.js';
 import { USAGE_PATH } from '../resources/hrefs.js';
 import { SETTINGS_HREF, settingsSectionOf } from '../settings/settings-href.js';
 import { useSettingsOverlay } from '../settings/use-settings-overlay.js';
+import { useDesktopTraySync } from '../tray/tray-sync.js';
 import { useDesktopActivityReport } from './desktop-activity.js';
 import { type OriginChiefQuestion, originChiefQuestions } from './question-origin.js';
 import { type ChiefSurface, useChiefSurface } from './use-chief-surface.js';
@@ -172,6 +173,7 @@ export function ChiefRoot({
   useSettingsKey();
   useDesktopPageKeys();
   useDesktopActivityReport();
+  useDesktopTraySync();
   const pendingQuestions = useMemo(
     () =>
       originChiefQuestions(surface.chiefData.stream ?? [], {

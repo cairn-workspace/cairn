@@ -24,6 +24,7 @@ commands.allow = [
   "retry_boot",
   "finish_startup",
   "set_window_controls_visible",
+  "get_tray_state",
   "set_tray_menu",
   "quit_app",
 ]

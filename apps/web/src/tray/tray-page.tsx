@@ -1,10 +1,4 @@
-import {
-  type DesktopTrayOpen,
-  type DesktopTrayState,
-  keepAwakeModeForItemId,
-  type NativeTrayMenu,
-} from '@cairn/shared';
-import { useQueryClient } from '@tanstack/react-query';
+import { type DesktopTrayOpen, keepAwakeModeForItemId } from '@cairn/shared';
 import { cn } from 'cn';
 import {
   ChartColumn,
@@ -25,11 +19,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useChiefThreads, useMachines, useTasks } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
-import { useDailyUsage } from '../api/usage-daily.js';
-import { tasksFromQuery } from '../board/tasks-sections.js';
-import { threadTurnInFlight } from '../chief/orchestration-inflight.js';
 import { BrandGlyph } from '../components/brand-glyph.js';
 import { MachineIcon } from '../components/machine-label.js';
 import { StatusGlyph } from '../components/status-glyph.js';
@@ -40,68 +30,12 @@ import { Switch } from '../components/ui/switch.js';
 import { desktopTray } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
 import { USAGE_PATH } from '../resources/hrefs.js';
-import {
-  popoverGroups,
-  type TrayGroup,
-  type TrayText,
-  type TrayUsage,
-  trayGroups,
-  trayUsage,
-} from './tray-groups.js';
+import { popoverGroups, type TrayText } from './tray-groups.js';
 import { TrayHeadMeta } from './tray-meta.js';
 import { RUNNER_WORD, trayMenuForHost, trayMenuModel } from './tray-native.js';
+import { usePublishTrayMenu, useTrayBridgeState, useTrayData } from './tray-sync.js';
 
 const ON_MAC = typeof navigator !== 'undefined' && navigator.userAgent.includes('Macintosh');
-
-const TRAY_REFRESH_MS = 30_000;
-const TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-function useTrayData(onOpened: (refresh: () => void) => () => void): {
-  groups: TrayGroup[];
-  usage: TrayUsage | null;
-  coordinatorBusy: boolean;
-  now: number;
-} {
-  const { live, teamId } = useLiveData();
-  const client = useQueryClient();
-  const [now, setNow] = useState(Date.now);
-  const tasksQ = useTasks(teamId, live);
-  const machinesQ = useMachines(teamId, live);
-  const usageQ = useDailyUsage(teamId, 1, TIME_ZONE, live);
-  const threadsQ = useChiefThreads(teamId, live);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setNow(Date.now());
-      void client.invalidateQueries({ queryKey: ['machines', teamId] });
-      void client.invalidateQueries({ queryKey: ['usage-daily', teamId] });
-    }, TRAY_REFRESH_MS);
-    return () => window.clearInterval(timer);
-  }, [client, teamId]);
-
-  useEffect(
-    () =>
-      onOpened(() => {
-        setNow(Date.now());
-        void client.invalidateQueries({ queryKey: ['tasks', teamId] });
-        void client.invalidateQueries({ queryKey: ['machines', teamId] });
-        void client.invalidateQueries({ queryKey: ['usage-daily', teamId] });
-      }),
-    [onOpened, client, teamId],
-  );
-
-  const groups = useMemo(
-    () => trayGroups(tasksFromQuery(tasksQ.data), machinesQ.data, now),
-    [tasksQ.data, machinesQ.data, now],
-  );
-  const usage = useMemo(() => trayUsage(usageQ.data), [usageQ.data]);
-  return {
-    groups,
-    usage,
-    coordinatorBusy: threadsQ.data?.some(threadTurnInFlight) ?? false,
-    now,
-  };
-}
 
 function moveFocus(event: KeyboardEvent<HTMLElement>, hide: () => void) {
   if (event.key === 'Escape') {
@@ -163,35 +97,17 @@ export function TrayPage() {
   const { t, locale } = useI18n();
   const { user } = useLiveData();
   const bridge = useMemo(desktopTray, []);
-  const [state, setState] = useState<DesktopTrayState | null>(null);
-  const [stateReady, setStateReady] = useState(bridge === null);
+  const { state, stateReady } = useTrayBridgeState(bridge);
   const onOpened = useCallback(
     (refresh: () => void) => bridge?.onOpened(refresh) ?? (() => {}),
     [bridge],
   );
-  const { groups: allGroups, usage, coordinatorBusy, now } = useTrayData(onOpened);
+  const { groups: allGroups, usage, coordinatorBusy, now } = useTrayData(true, onOpened);
   const groups = useMemo(() => popoverGroups(allGroups), [allGroups]);
   const say = (text: TrayText) => t(text.key, text.vars);
   const rootRef = useRef<HTMLElement | null>(null);
-  const lastPublishedRef = useRef<string>('');
   const [expanded, setExpanded] = useState(false);
   const awakeRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (bridge === null) return;
-    void bridge
-      .state()
-      .then((first) => {
-        if (first !== null) setState(first);
-      })
-      .finally(() => {
-        setStateReady(true);
-      });
-    return bridge.subscribe((next) => {
-      setStateReady(true);
-      setState(next);
-    });
-  }, [bridge]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -225,13 +141,7 @@ export function TrayPage() {
   const model = useMemo(() => trayMenuModel(input), [input]);
   const menu = useMemo(() => trayMenuForHost(input, model), [input, model]);
   const awake = model.items.find((item) => item.kind === 'disclosure' && item.id === 'keep-awake');
-  useEffect(() => {
-    if (bridge === null || !stateReady) return;
-    const serialized = JSON.stringify(menu);
-    if (serialized === lastPublishedRef.current) return;
-    lastPublishedRef.current = serialized;
-    bridge.publish(menu as NativeTrayMenu, locale);
-  }, [bridge, menu, locale, stateReady]);
+  usePublishTrayMenu({ bridge, stateReady, menu, locale });
 
   const open = (target: DesktopTrayOpen) => bridge?.open(target);
   const runner = state?.runner ?? 'starting';

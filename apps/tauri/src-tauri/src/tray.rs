@@ -8,6 +8,104 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{App, AppHandle, Emitter, Manager, Wry};
 
 const TRAY_ID: &str = "cairn-tray";
+#[cfg(target_os = "macos")]
+const MACOS_MENUBAR_CANVAS: u32 = 44;
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayBridgeState {
+    pub runner: &'static str,
+    pub keep_awake: &'static str,
+    pub lid_closed_available: bool,
+    pub accent: Option<String>,
+}
+
+fn pad_retina_menubar_rgba(rgba: &[u8], width: u32, height: u32, canvas: u32) -> Vec<u8> {
+    let mut out = vec![0u8; (canvas * canvas * 4) as usize];
+    if width == 0 || height == 0 || width > canvas || height > canvas {
+        return out;
+    }
+    let ox = (canvas - width) / 2;
+    let oy = (canvas - height) / 2;
+    let row_bytes = (width * 4) as usize;
+    for y in 0..height {
+        let src_start = (y * width * 4) as usize;
+        let dst_start = (((oy + y) * canvas + ox) * 4) as usize;
+        out[dst_start..dst_start + row_bytes]
+            .copy_from_slice(&rgba[src_start..src_start + row_bytes]);
+    }
+    out
+}
+
+pub(crate) fn tray_icon_image(awake: bool) -> tauri::Result<Image<'static>> {
+    let bytes: &[u8] = if awake {
+        include_bytes!("../icons/trayAwakeTemplate@2x.png")
+    } else {
+        include_bytes!("../icons/trayTemplate@2x.png")
+    };
+    let img = Image::from_bytes(bytes)?;
+    #[cfg(target_os = "macos")]
+    {
+        let (width, height) = (img.width(), img.height());
+        if width <= MACOS_MENUBAR_CANVAS && height <= MACOS_MENUBAR_CANVAS {
+            let padded =
+                pad_retina_menubar_rgba(img.rgba(), width, height, MACOS_MENUBAR_CANVAS);
+            return Ok(Image::new_owned(
+                padded,
+                MACOS_MENUBAR_CANVAS,
+                MACOS_MENUBAR_CANVAS,
+            ));
+        }
+    }
+    Ok(img.to_owned())
+}
+
+pub fn current_tray_state(app: &AppHandle) -> TrayBridgeState {
+    let local = app
+        .state::<TrayState>()
+        .host
+        .lock()
+        .expect("tray mutex poisoned")
+        .local;
+    let (has_runner, has_server, has_error) = {
+        let sidecar = app.state::<crate::sidecar::SidecarState>();
+        let guard = sidecar.0.lock().expect("sidecar mutex poisoned");
+        (
+            guard.runner.is_some(),
+            guard.server.is_some(),
+            guard.last_boot_error.is_some(),
+        )
+    };
+    let runner = if has_runner {
+        "on"
+    } else if has_error {
+        "failed"
+    } else if local && has_server {
+        "served"
+    } else {
+        "off"
+    };
+    let keep_awake = if crate::awake::is_awake(app) {
+        "screen-on"
+    } else {
+        "system"
+    };
+    TrayBridgeState {
+        runner,
+        keep_awake,
+        lid_closed_available: false,
+        accent: None,
+    }
+}
+
+#[tauri::command]
+pub fn get_tray_state(app: AppHandle) -> TrayBridgeState {
+    current_tray_state(&app)
+}
+
+pub fn emit_tray_state(app: &AppHandle) {
+    let _ = app.emit("cairn:tray-state", current_tray_state(app));
+}
 
 /// One item of a menu the page publishes for the tray (bridge.js translates the shared NativeTrayMenu into these).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -141,11 +239,10 @@ pub fn setup_tray(app: &App) -> tauri::Result<()> {
     }
     menu.append_items(&[&sep2, &quit])?;
 
-    let icon = Image::from_bytes(include_bytes!("../icons/trayTemplate.png"))?;
+    let icon = tray_icon_image(crate::awake::is_awake(handle))?;
 
     TrayIconBuilder::with_id(TRAY_ID)
-        .icon(icon)
-        .icon_as_template(true)
+        .icon_templated(icon)
         .menu(&menu)
         .show_menu_on_left_click(true)
         .build(app)?;
@@ -289,13 +386,8 @@ pub fn relabel(app: &AppHandle) {
 
 pub fn sync_awake_indicator(app: &AppHandle, active: bool) {
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        let bytes: &[u8] = if active {
-            include_bytes!("../icons/trayAwakeTemplate.png")
-        } else {
-            include_bytes!("../icons/trayTemplate.png")
-        };
-        if let Ok(icon) = Image::from_bytes(bytes) {
-            let _ = tray.set_icon(Some(icon));
+        if let Ok(icon) = tray_icon_image(active) {
+            let _ = tray.set_icon_templated(Some(icon));
         }
     }
     let state = app.state::<TrayState>();
@@ -306,6 +398,8 @@ pub fn sync_awake_indicator(app: &AppHandle, active: bool) {
     if let Some(handles) = guard.as_ref() {
         let _ = handles.keep_awake.set_checked(active);
     }
+    drop(guard);
+    emit_tray_state(app);
 }
 
 pub fn sync_host_mode(app: &AppHandle, is_local: bool, host_name: Option<&str>) {
@@ -317,6 +411,7 @@ pub fn sync_host_mode(app: &AppHandle, is_local: bool, host_name: Option<&str>) 
         };
     }
     relabel(app);
+    emit_tray_state(app);
 }
 
 #[cfg(test)]
@@ -378,5 +473,46 @@ mod tests {
         };
         let json = serde_json::to_string(&payload).expect("serialize payload");
         assert_eq!(json, r#"{"id":"session-1","route":"/sessions/1"}"#);
+    }
+
+    #[test]
+    fn retina_tray_icons_load_2x_assets_with_menubar_framing() {
+        let idle = tray_icon_image(false).expect("idle retina tray icon");
+        let awake = tray_icon_image(true).expect("awake retina tray icon");
+        let (expected_side, offset) = if cfg!(target_os = "macos") {
+            (44, 4)
+        } else {
+            (36, 0)
+        };
+        assert_eq!((idle.width(), idle.height()), (expected_side, expected_side));
+        assert_eq!((awake.width(), awake.height()), (expected_side, expected_side));
+
+        let alpha_at = |img: &Image<'_>, x: u32, y: u32| -> u8 {
+            img.rgba()[((y * img.width() + x) * 4 + 3) as usize]
+        };
+        assert_eq!(alpha_at(&idle, 0, 0), 0);
+        assert_eq!(alpha_at(&awake, 0, 0), 0);
+        let non_zero_idle = idle.rgba().chunks_exact(4).filter(|px| px[3] > 0).count();
+        assert!(non_zero_idle > 40, "expected Cairn strokes in idle icon");
+        assert_eq!(alpha_at(&idle, offset + 30, offset + 28), 0);
+        assert_eq!(alpha_at(&awake, offset + 30, offset + 28), 255);
+    }
+
+    #[test]
+    fn tray_bridge_state_serializes_camel_case() {
+        let state = TrayBridgeState {
+            runner: "on",
+            keep_awake: "screen-on",
+            lid_closed_available: false,
+            accent: None,
+        };
+        let json = serde_json::to_string(&state).expect("serialize state");
+        assert_eq!(
+            json,
+            r#"{"runner":"on","keepAwake":"screen-on","lidClosedAvailable":false,"accent":null}"#
+        );
+        let perms = include_str!("../permissions/cairn-commands.toml");
+        assert!(perms.contains("\"get_tray_state\""));
+        assert!(perms.contains("\"set_tray_menu\""));
     }
 }

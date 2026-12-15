@@ -190,6 +190,7 @@ pub fn run() {
             retry_boot,
             finish_startup,
             set_window_controls_visible,
+            tray::get_tray_state,
             tray::set_tray_menu,
             quit_app,
         ])

@@ -16,20 +16,42 @@ type InvokeCall = { command: string; args: Record<string, unknown> };
 type Publish = (menu: unknown, locale: string) => Promise<unknown>;
 
 function loadBridge(): {
+  tray: {
+    state: () => Promise<DesktopTrayState | null>;
+    subscribe: (listener: (state: DesktopTrayState) => void) => () => void;
+    publish: Publish;
+  };
   publish: Publish;
   invocations: InvokeCall[];
+  emit: (event: string, payload: unknown) => void;
   errors: unknown[][];
 } {
   const invocations: InvokeCall[] = [];
+  const listeners = new Map<string, (e: { payload: unknown }) => void>();
   const errors: unknown[][] = [];
   const invoke = vi.fn(async (command: string, args: Record<string, unknown> = {}) => {
     invocations.push({ command, args });
+    if (command === 'get_tray_state') {
+      return {
+        runner: 'served',
+        keepAwake: 'system',
+        lidClosedAvailable: false,
+        accent: null,
+      };
+    }
     return null;
   });
   const windowTarget: Record<string, unknown> = {
     __TAURI__: {
       core: { invoke },
-      event: { listen: vi.fn(async () => () => {}) },
+      event: {
+        listen: vi.fn(async (event: string, cb: (e: { payload: unknown }) => void) => {
+          listeners.set(event, cb);
+          return () => {
+            listeners.delete(event);
+          };
+        }),
+      },
     },
   };
   const context = vm.createContext({
@@ -38,9 +60,36 @@ function loadBridge(): {
     console: { error: vi.fn((...parts: unknown[]) => errors.push(parts)) },
   });
   vm.runInContext(bridgeSource, context, { filename: 'bridge.js' });
-  const desktop = windowTarget.cairnDesktop as { tray?: { publish?: Publish } } | undefined;
-  if (desktop?.tray?.publish === undefined) throw new Error('bridge did not install tray.publish');
-  return { publish: desktop.tray.publish.bind(desktop.tray), invocations, errors };
+  const desktop = windowTarget.cairnDesktop as
+    | {
+        tray?: {
+          state?: () => Promise<DesktopTrayState | null>;
+          subscribe?: (listener: (state: DesktopTrayState) => void) => () => void;
+          publish?: Publish;
+        };
+      }
+    | undefined;
+  if (
+    desktop?.tray?.publish === undefined ||
+    desktop.tray.state === undefined ||
+    desktop.tray.subscribe === undefined
+  ) {
+    throw new Error('bridge did not install tray methods');
+  }
+  const tray = {
+    state: desktop.tray.state.bind(desktop.tray),
+    subscribe: desktop.tray.subscribe.bind(desktop.tray),
+    publish: desktop.tray.publish.bind(desktop.tray),
+  };
+  return {
+    tray,
+    publish: tray.publish,
+    invocations,
+    emit: (event, payload) => {
+      listeners.get(event)?.({ payload });
+    },
+    errors,
+  };
 }
 
 const NOW = 1_000 * 60 * 60_000;
@@ -189,4 +238,38 @@ test('publish rejects a malformed menu instead of blanking the tray', async () =
 
   expect(invocations.filter((candidate) => candidate.command === 'set_tray_menu')).toEqual([]);
   expect(errors.length).toBeGreaterThan(0);
+});
+
+test('tray state queries get_tray_state and subscribes to cairn:tray-state', async () => {
+  const { tray, invocations, emit } = loadBridge();
+
+  const initial = await tray.state();
+  expect(initial).toEqual({
+    runner: 'served',
+    keepAwake: 'system',
+    lidClosedAvailable: false,
+    accent: null,
+  });
+  expect(invocations.some((candidate) => candidate.command === 'get_tray_state')).toBe(true);
+
+  const updates: DesktopTrayState[] = [];
+  const unsub = tray.subscribe((next) => {
+    updates.push(next);
+  });
+  await Promise.resolve();
+  emit('cairn:tray-state', {
+    runner: 'on',
+    keepAwake: 'screen-on',
+    lidClosedAvailable: false,
+    accent: null,
+  });
+  expect(updates).toEqual([
+    {
+      runner: 'on',
+      keepAwake: 'screen-on',
+      lidClosedAvailable: false,
+      accent: null,
+    },
+  ]);
+  unsub();
 });

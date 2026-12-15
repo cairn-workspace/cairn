@@ -481,8 +481,8 @@
         listen('cairn:presence', (payload) => listener(toPresenceState(payload))),
     },
     tray: {
-      state: async () => null,
-      subscribe: () => () => {},
+      state: () => invoke('get_tray_state'),
+      subscribe: (listener) => listen('cairn:tray-state', listener),
       open: () => {},
       setRunner: async () => {},
       setKeepAwake: (mode) => invoke('toggle_keep_awake', { enabled: mode !== 'system' }),
