@@ -7,6 +7,7 @@ import {
   readFileSync,
   readlinkSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -101,6 +102,42 @@ describe('Area 1: .worktreeinclude, sharedDirectories, wait-for-setup & Safe Wor
     expect(lstatSync(join(targetDir, 'node_modules')).isSymbolicLink()).toBe(true);
     expect(readlinkSync(join(targetDir, 'node_modules'))).toBe(join(sourceDir, 'node_modules'));
     expect(lstatSync(join(targetDir, '.cache')).isSymbolicLink()).toBe(true);
+  });
+
+  it('rejects symlink escapes in sharedDirectories and path traversal in archiveWorktreeMetadata', () => {
+    const parent = makeTempDir('cairn-sd-escape-');
+    const sourceDir = join(parent, 'source');
+    const targetDir = join(parent, 'target');
+    const siblingSecretDir = join(parent, 'sibling-worktree');
+    mkdirSync(sourceDir, { recursive: true });
+    mkdirSync(targetDir, { recursive: true });
+    mkdirSync(siblingSecretDir, { recursive: true });
+    writeFileSync(join(siblingSecretDir, 'secret.txt'), 'TOP_SECRET\n');
+
+    symlinkSync(siblingSecretDir, join(sourceDir, 'escaped-cache'), 'dir');
+    mkdirSync(join(sourceDir, 'nested', 'real'), { recursive: true });
+    symlinkSync(siblingSecretDir, join(targetDir, 'nested'), 'dir');
+
+    const linked = linkSharedDirectories({
+      sourceDir,
+      targetDir,
+      directories: ['escaped-cache', 'nested/real'],
+    });
+    expect(linked).toEqual([]);
+    expect(existsSync(join(targetDir, 'escaped-cache'))).toBe(false);
+    expect(existsSync(join(siblingSecretDir, 'real'))).toBe(false);
+
+    expect(() =>
+      archiveWorktreeMetadata({
+        workspacesRoot: parent,
+        conversationId: '../escaped-archive',
+        branch: null,
+        baseRepoDir: null,
+        lastActivityMs: Date.now(),
+        reason: 'orphan',
+      }),
+    ).toThrow(/invalid conversationId/i);
+    expect(existsSync(join(parent, 'escaped-archive.json'))).toBe(false);
   });
 
   it('prepares a real git worktree with .worktreeinclude, sharedDirectories, and safe GC archiving', async () => {

@@ -184,6 +184,12 @@ jobs:
         run: node scripts/ops/secret-scan.mjs
       - name: Public content leak scan
         run: node scripts/public-content-gate.mjs
+      - name: Security isolation red-team suite (s215)
+        if: needs.changes.outputs.has-code != 'false'
+        run: |
+          node scripts/security/redteam-verify.mjs --json
+          node scripts/security/redteam-verify.mjs --plant-and-catch --json
+          node --test scripts/security/redteam-verify.test.mjs
       - name: Allowlist separate-commit gate
         env:
           PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha }}

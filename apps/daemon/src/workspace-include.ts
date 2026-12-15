@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   statSync,
   symlinkSync,
@@ -112,15 +113,42 @@ function walkFiles(dir: string, root: string, out: string[]): void {
   }
 }
 
+function isWithinRoot(rootPath: string, candidatePath: string): boolean {
+  const rel = relative(rootPath, candidatePath);
+  return (
+    rel !== '' &&
+    rel !== '..' &&
+    !rel.startsWith('../') &&
+    !rel.startsWith('..\\') &&
+    !isAbsolute(rel)
+  );
+}
+
 function isSafeRelativePath(rootDir: string, rel: string): boolean {
-  if (!rel || isAbsolute(rel)) return false;
+  if (!rel || rel.includes('\0') || isAbsolute(rel)) return false;
   const normalized = rel.replace(/\\/g, '/').replace(/\/+$/, '');
   if (!normalized || normalized === '.' || normalized === '..' || normalized.startsWith('../')) {
     return false;
   }
   if (normalized === '.git' || normalized.startsWith('.git/')) return false;
-  const resolved = resolve(rootDir, normalized);
-  return resolved.startsWith(`${resolve(rootDir)}/`);
+  const rootResolved = resolve(rootDir);
+  const resolved = resolve(rootResolved, normalized);
+  return isWithinRoot(rootResolved, resolved);
+}
+
+function isAncestorRealPathContained(rootReal: string, targetPath: string): boolean {
+  let cursor = dirname(resolve(targetPath));
+  while (!existsSync(cursor)) {
+    const parent = dirname(cursor);
+    if (parent === cursor) return false;
+    cursor = parent;
+  }
+  try {
+    const cursorReal = realpathSync(cursor);
+    return cursorReal === rootReal || isWithinRoot(rootReal, cursorReal);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -138,6 +166,8 @@ export function copyWorktreeIncludes(params: {
   const patterns = parseWorktreeInclude(readFileSync(includeFile, 'utf8'));
   if (patterns.length === 0) return [];
 
+  const sourceReal = realpathSync(params.sourceDir);
+  const targetReal = realpathSync(params.targetDir);
   const candidates: string[] = [];
   walkFiles(params.sourceDir, params.sourceDir, candidates);
 
@@ -145,9 +175,16 @@ export function copyWorktreeIncludes(params: {
   for (const relPath of candidates) {
     if (!matchesWorktreeIncludePattern(relPath, patterns)) continue;
     if (!isSafeRelativePath(params.sourceDir, relPath)) continue;
+    if (!isSafeRelativePath(params.targetDir, relPath)) continue;
     const src = join(params.sourceDir, relPath);
     const dest = join(params.targetDir, relPath);
     if (existsSync(dest)) continue;
+    try {
+      if (!isWithinRoot(sourceReal, realpathSync(src))) continue;
+    } catch {
+      continue;
+    }
+    if (!isAncestorRealPathContained(targetReal, dest)) continue;
     mkdirSync(dirname(dest), { recursive: true });
     copyFileSync(src, dest);
     copied.push(relPath);
@@ -164,18 +201,23 @@ export function linkSharedDirectories(params: {
   targetDir: string;
   directories: readonly string[];
 }): string[] {
+  const sourceReal = realpathSync(params.sourceDir);
+  const targetReal = realpathSync(params.targetDir);
   const linked: string[] = [];
   for (const rawDir of params.directories) {
     const rel = rawDir.trim().replace(/^\.\//, '').replace(/\/+$/, '');
     if (!isSafeRelativePath(params.sourceDir, rel)) continue;
+    if (!isSafeRelativePath(params.targetDir, rel)) continue;
     const src = join(params.sourceDir, rel);
     const dest = join(params.targetDir, rel);
     if (!existsSync(src) || existsSync(dest)) continue;
     try {
       if (!statSync(src).isDirectory()) continue;
+      if (!isWithinRoot(sourceReal, realpathSync(src))) continue;
     } catch {
       continue;
     }
+    if (!isAncestorRealPathContained(targetReal, dest)) continue;
     mkdirSync(dirname(dest), { recursive: true });
     symlinkSync(src, dest, 'dir');
     linked.push(rel);
@@ -196,10 +238,24 @@ export function archiveWorktreeMetadata(params: {
   reason: 'orphan' | 'reclaim';
   metadata?: Record<string, unknown>;
 }): string {
+  const id = params.conversationId;
+  if (
+    !id ||
+    id === '.' ||
+    id === '..' ||
+    id.includes('/') ||
+    id.includes('\\') ||
+    id.includes('\0')
+  ) {
+    throw new Error(`invalid conversationId for worktree archive: ${id}`);
+  }
   const archiveDir = join(params.workspacesRoot, ARCHIVE_DIR_NAME);
+  if (!isSafeRelativePath(archiveDir, `${id}.json`)) {
+    throw new Error(`invalid conversationId for worktree archive: ${id}`);
+  }
   mkdirSync(archiveDir, { recursive: true });
   const summary: WorktreeArchiveSummary = {
-    conversationId: params.conversationId,
+    conversationId: id,
     branch: params.branch,
     baseRepoDir: params.baseRepoDir,
     lastActivityMs: params.lastActivityMs,
@@ -207,7 +263,7 @@ export function archiveWorktreeMetadata(params: {
     reason: params.reason,
     ...(params.metadata !== undefined ? { metadata: params.metadata } : {}),
   };
-  const targetPath = join(archiveDir, `${params.conversationId}.json`);
+  const targetPath = join(archiveDir, `${id}.json`);
   const tmpPath = `${targetPath}.tmp-${process.pid}`;
   writeFileSync(tmpPath, `${JSON.stringify(summary, null, 2)}\n`, 'utf8');
   renameSync(tmpPath, targetPath);
