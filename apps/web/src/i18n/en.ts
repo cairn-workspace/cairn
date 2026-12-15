@@ -3242,8 +3242,4 @@ export const EN: Record<string, string> = {
   '当前没有可展示的文件列表。': 'No files to display.',
   '局域网发现的 Cairn 主机': 'Cairn hosts on local network',
   填入: 'Use',
-  切换此任务账号: 'Switch account for this task',
-  此任务使用账号: 'Account for this task',
-  '此任务已切换到 {account}': 'This task switched to {account}',
-  未能切换此任务账号: 'Could not switch this task account',
 };

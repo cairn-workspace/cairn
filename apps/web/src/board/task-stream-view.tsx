@@ -5,11 +5,7 @@ import { useTaskModelControl } from '../api/conversation-model.js';
 import { useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useComposerModel } from '../chief/composer-model-chip.js';
-import {
-  TaskAccountLine,
-  taskAccountLine,
-  useTaskAccount,
-} from '../components/accounts/task-account.js';
+import { taskAccountLine, useTaskAccount } from '../components/accounts/task-account.js';
 import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip, PANE_ICON_BTN, TOOLBAR_GLYPH_OPEN } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
@@ -323,7 +319,12 @@ export function TaskStreamView({
           className="relative flex min-h-0 min-w-0 flex-1 flex-row overflow-hidden"
         >
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            <TaskAccountLine sessionId={sessionId} account={account} accountLine={accountLine} />
+            <p
+              data-testid="task-account-line"
+              className="m-0 h-5 flex-none truncate px-4 text-caption leading-5 text-content-secondary"
+            >
+              {accountLine}
+            </p>
             <WorkerConversation
               key={sessionId}
               sessionId={sessionId}

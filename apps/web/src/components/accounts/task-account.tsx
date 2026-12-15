@@ -3,16 +3,13 @@ import {
   type AccountSwitchRecord,
   type AccountVendor,
   accountSwitchRecordSchema,
-  accountVendorScope,
 } from '@cairn/shared';
 import { useQuery } from '@tanstack/react-query';
-import { Check, ChevronDown } from 'lucide-react';
 import { useMachines } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
 import {
   type AccountHost,
   oarSessionQuery,
-  useAccountCalls,
   useAccountHosts,
   useAccountSwitchSettings,
 } from '../../api/runner-accounts.js';
@@ -22,19 +19,11 @@ import type { TFunc } from '../../i18n/translate.js';
 import { isUsageLimitPayload, type OarStreamDisplayItem } from '../../oar/stream-model.js';
 import { NOTICE_ACTION_CLS, NoticeLine } from '../chat/notice-line.js';
 import { Button } from '../ui/button.js';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-} from '../ui/dropdown-menu.js';
-import { toastError, toastSuccess } from '../ui/toaster.js';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '../ui/dropdown-menu.js';
 import { openAccountDialog } from './account-actions.js';
 import { HostAccountsMenu } from './account-switch-menu.js';
-import { accountStateWord, UsageBar, UsageLeft, useResetClock } from './account-usage.js';
-import { accountLabel, pickBlocked, tightestWindow, VENDOR_MARKS } from './account-vendors.js';
+import { useResetClock } from './account-usage.js';
+import { accountLabel, VENDOR_MARKS } from './account-vendors.js';
 
 /** Which host and account a task's session runs on. */
 export interface TaskAccount {
@@ -161,123 +150,6 @@ export function accountSwitchNotes(
 /** The task runs on a host that reports its accounts, so its limit notice can name the account and offer a switch. */
 export function accountKnown(account: TaskAccount): boolean {
   return account.host !== null && account.vendor !== null;
-}
-
-export function TaskAccountLine({
-  sessionId,
-  account,
-  accountLine,
-}: {
-  sessionId: string;
-  account: TaskAccount | null;
-  accountLine: string;
-}) {
-  const { t } = useI18n();
-  const calls = useAccountCalls();
-  const clock = useResetClock();
-  const host = account?.host ?? null;
-  const vendor = account?.vendor ?? null;
-  const slot = host !== null && vendor !== null ? host.accounts[vendor] : undefined;
-  const accounts = slot?.accounts ?? [];
-
-  const singleAccountOnly =
-    vendor !== null &&
-    (slot?.scope === 'single_account' || accountVendorScope(vendor) === 'single_account');
-
-  if (host === null || vendor === null || singleAccountOnly || accounts.length < 2) {
-    return (
-      <p
-        data-testid="task-account-line"
-        className="m-0 h-5 flex-none truncate px-4 text-caption leading-5 text-content-secondary"
-      >
-        {accountLine}
-      </p>
-    );
-  }
-
-  const now = Date.now();
-  const onSelect = (accountId: string) => {
-    if (accountId === account?.accountId) return;
-    const picked = accounts.find((row) => row.id === accountId);
-    const label = picked === undefined ? accountId : accountLabel(picked);
-    calls.switchSessionAccount(sessionId, accountId).then(
-      () => toastSuccess(t('此任务已切换到 {account}', { account: label })),
-      (error: unknown) => toastError(t('未能切换此任务账号'), error),
-    );
-  };
-
-  return (
-    <div className="flex h-6 flex-none items-center px-4">
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <button
-              type="button"
-              data-testid="task-account-picker"
-              aria-label={t('切换此任务账号')}
-              className="-mx-1 inline-flex min-h-6 max-w-full items-center gap-1 rounded-(--radius-tile) px-1 text-caption leading-5 text-content-secondary transition-colors hover:bg-secondary/60 hover:text-foreground"
-            />
-          }
-        >
-          <span data-testid="task-account-line" className="truncate">
-            {accountLine}
-          </span>
-          <ChevronDown aria-hidden className="size-3 flex-none opacity-70" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="start"
-          side="bottom"
-          className="w-72"
-          data-testid="task-account-picker-menu"
-        >
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>{t('此任务使用账号')}</DropdownMenuLabel>
-            {accounts.map((acc) => {
-              const active = acc.id === account?.accountId;
-              const word = accountStateWord(acc, t, (ts) => clock(ts, now), now, 'short');
-              const window = tightestWindow(acc);
-              return (
-                <DropdownMenuItem
-                  key={acc.id}
-                  data-testid="task-account-option"
-                  data-account-id={acc.id}
-                  role="menuitemradio"
-                  aria-checked={active}
-                  disabled={pickBlocked(host, acc)}
-                  onClick={() => onSelect(acc.id)}
-                  className="h-auto min-h-8 gap-2 py-1.5"
-                >
-                  <span className="flex size-4 flex-none items-center justify-center">
-                    {active && <Check aria-hidden className="size-4" />}
-                  </span>
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate" title={accountLabel(acc)}>
-                      {accountLabel(acc)}
-                    </span>
-                    {acc.plan !== undefined && (
-                      <span className="truncate text-caption text-content-secondary">
-                        {acc.plan}
-                      </span>
-                    )}
-                  </span>
-                  <span className="flex flex-none items-center gap-1.5 text-caption text-content-secondary">
-                    {word !== null ? (
-                      <span>{word}</span>
-                    ) : window !== null ? (
-                      <>
-                        <UsageBar usedPercent={window.usedPercent} className="w-10" />
-                        <UsageLeft usedPercent={window.usedPercent} />
-                      </>
-                    ) : null}
-                  </span>
-                </DropdownMenuItem>
-              );
-            })}
-          </DropdownMenuGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
-  );
 }
 
 /** The host, vendor and account line under the head of a task. */
