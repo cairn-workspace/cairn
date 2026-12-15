@@ -1,4 +1,4 @@
-import { memoryToolParamsSchemas } from '@cairn/shared';
+import { ISSUE_FENCE_OPEN, MAIL_FENCE_OPEN, memoryToolParamsSchemas } from '@cairn/shared';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { HttpError, parseWith } from '../lib/errors.js';
@@ -286,6 +286,16 @@ function appended(content: string, text: string): string {
   return `${content.replace(MEMORY_TRAILING_LINE_BREAK_RE, '')}\n${suffix}`;
 }
 
+function assertNoThirdPartyFence(text: string | undefined): void {
+  if (text === undefined) return;
+  if (text.includes(ISSUE_FENCE_OPEN) || text.includes(MAIL_FENCE_OPEN)) {
+    throw new HttpError(
+      400,
+      'invalid memory write: text quoted from a GitHub issue or mail fence is third-party data and cannot be saved as memory',
+    );
+  }
+}
+
 function writeResult(result: ReturnType<typeof writeMemoryDocumentAtomic>) {
   return {
     path: result.document.relPath,
@@ -294,6 +304,7 @@ function writeResult(result: ReturnType<typeof writeMemoryDocumentAtomic>) {
     changed: result.changed,
     redacted: result.redactedCount > 0,
     redactions: result.redactedCount,
+    promptInjectionsSanitized: result.promptInjectionsSanitized,
   };
 }
 
@@ -367,6 +378,8 @@ export function executeMemoryWriteTool(
     actor: input.actor,
     ...(input.protectOwnerRule !== undefined ? { protectOwnerRule: input.protectOwnerRule } : {}),
   };
+  assertNoThirdPartyFence(input.text);
+  assertNoThirdPartyFence(input.newText);
   if (input.op === 'append_index') {
     const text = input.text ?? input.newText;
     if (text === undefined || text.trim() === '')
@@ -444,6 +457,7 @@ export function executeMemoryWriteTool(
       deleted: true,
       redacted: false,
       redactions: 0,
+      promptInjectionsSanitized: 0,
     };
   }
   if (input.op === 'rename' || input.op === 'move') {

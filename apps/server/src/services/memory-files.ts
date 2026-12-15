@@ -218,6 +218,7 @@ export function memoryVersions(
 
 export const MEMORY_REMOVED_FILE = '_removed.md';
 export const MEMORY_REMOVED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+export const MEMORY_INDEX_MAX_LINES = 200;
 export const MEMORY_INDEX_MAX_BYTES = 25 * 1024;
 const REMOVED_MARKER_RE = /^<!-- cairn-removed: (\d+) ([^\s>]+) -->$/;
 
@@ -266,6 +267,16 @@ function formatRemovedEntries(entries: readonly RemovedEntry[]): string {
   return `${entries
     .map((entry) => `<!-- cairn-removed: ${entry.removedAt} ${entry.relPath} -->\n${entry.body}`)
     .join('\n\n')}\n`;
+}
+
+export function appendMemoryRemovedEntries(
+  deps: MemoryFileDeps,
+  scope: MemoryScope,
+  relPath: string,
+  body: string,
+  now: number = nowMs(),
+): void {
+  appendToRemovedTrash(deps, scope, relPath, body, now);
 }
 
 function appendToRemovedTrash(

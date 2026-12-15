@@ -77,6 +77,10 @@ import {
   publicOAuthFetch,
 } from './services/mcp-servers.js';
 import { type MdnsAdvertiserHandle, startMdnsAdvertiser } from './services/mdns.js';
+import {
+  AUTODREAM_BACKGROUND_TICK_MS,
+  maybeRunAutoDreamForTeam,
+} from './services/memory-autodream.js';
 import { migrateRowMemoryToFiles } from './services/memory-migrate-files.js';
 import { registerNotificationDelivery } from './services/notification-router.js';
 import { seedOwnerCheckpoints } from './services/owner.js';
@@ -630,6 +634,19 @@ const skillUpdateWatch = setInterval(() => {
 }, SKILL_UPDATE_BACKGROUND_TICK_MS);
 skillUpdateWatch.unref();
 
+const autoDreamWatch = setInterval(() => {
+  try {
+    maybeRunAutoDreamForTeam({
+      db: ctx.db,
+      dataDir: ctx.dataDir,
+      teamId: ctx.team.id,
+    });
+  } catch (error: unknown) {
+    logger.warn({ err: error }, 'autoDream background memory consolidation failed');
+  }
+}, AUTODREAM_BACKGROUND_TICK_MS);
+autoDreamWatch.unref();
+
 const COORDINATOR_CLOSE_MS = SHUTDOWN_TURN_DRAIN_MS;
 const SHUTDOWN_STEP_MS = 3_000;
 const OTEL_SEAL_MS = 2_000;
@@ -640,6 +657,7 @@ async function shutdown(): Promise<void> {
   releaseWatcher.stop();
   clearInterval(hostUpdateIdleWatch);
   clearInterval(skillUpdateWatch);
+  clearInterval(autoDreamWatch);
   scheduler.stop();
   killInFlightPick();
   const drained = drainThenReleaseStreams({

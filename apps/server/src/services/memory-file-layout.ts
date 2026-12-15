@@ -61,6 +61,7 @@ export interface AtomicMemoryWriteResult {
   before: MemoryDiskFile | null;
   changed: boolean;
   redactedCount: number;
+  promptInjectionsSanitized: number;
 }
 
 const MEMORY_LINE_BREAK_RE = /\r\n|[\r\n\u2028\u2029]/;
@@ -70,18 +71,52 @@ const URL_USERINFO_RE = /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^\s/@:]+:[^\s/@]+)@/g;
 const BEARER_EDGE_RE =
   /\bBearer(?::[ \t]*|[ \t]+)(?!\[REDACTED\])(?:"[^"\r\n]+"|'[^'\r\n]+'|[^\s"'\r\n]+)/gi;
 const SK_EDGE_RE = /(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{8,}/g;
+const FORGED_SYSTEM_BLOCK_RE =
+  /<\s*(system-reminder|system|system[-_]prompt|system[-_]instructions|instructions|cairn-(?:compaction-state|system|memory|context|instruction))\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>|<<SYS>>[\s\S]*?<<\/SYS>>|\[INST\][\s\S]*?\[\/INST\]/gi;
+const FORGED_SYSTEM_TAG_RE =
+  /<\s*\/?\s*(?:system-reminder|system|system[-_]prompt|system[-_]instructions|instructions|cairn-(?:compaction-state|system|memory|context|instruction))\b[^>]*>|<\|(?:im_start|im_end|system|endoftext)\|>|<<\/?SYS>>|\[\/?INST\]/gi;
 
 const LOCK_WAIT_BUFFER = new Int32Array(new SharedArrayBuffer(4));
 const LOCK_TIMEOUT_MS = 500;
 const LOCK_STALE_MS = 10_000;
 
+export function isHiddenControlOrInvisibleCodePoint(cp: number): boolean {
+  if (cp <= 0x1f) return cp !== 0x09 && cp !== 0x0a && cp !== 0x0d;
+  if (cp >= 0x7f && cp <= 0x9f) return true;
+  if (cp === 0x00ad || cp === 0x034f || cp === 0x061c || cp === 0x180e || cp === 0xfeff)
+    return true;
+  if (cp >= 0x200b && cp <= 0x200f) return true;
+  if (cp >= 0x202a && cp <= 0x202e) return true;
+  if (cp >= 0x2060 && cp <= 0x2069) return true;
+  return cp >= 0xe0000 && cp <= 0xe007f;
+}
+
+function stripHiddenControlAndInvisibleChars(text: string): { value: string; stripped: number } {
+  let stripped = 0;
+  let out = '';
+  for (const ch of text) {
+    const cp = ch.codePointAt(0);
+    if (cp !== undefined && isHiddenControlOrInvisibleCodePoint(cp)) {
+      stripped += 1;
+      continue;
+    }
+    out += ch;
+  }
+  return { value: stripped === 0 ? text : out, stripped };
+}
+
 export function splitMemoryLines(text: string): string[] {
   return text.split(MEMORY_LINE_BREAK_RE);
 }
 
-function redactMemorySecrets(text: string): { value: string; count: number } {
+export function redactMemorySecrets(text: string): {
+  value: string;
+  count: number;
+  promptInjectionsSanitized: number;
+} {
   const base = redactSecrets(text);
   let count = base.count;
+  let promptInjectionsSanitized = 0;
   let value = String(base.value);
   value = value.replace(URL_USERINFO_RE, (match, scheme: string, userinfo: string) => {
     if (userinfo === '[REDACTED]' || userinfo === '[REDACTED]:[REDACTED]') return match;
@@ -96,7 +131,23 @@ function redactMemorySecrets(text: string): { value: string; count: number } {
     count += 1;
     return '[REDACTED]';
   });
-  return { value, count };
+  const stripped = stripHiddenControlAndInvisibleChars(value);
+  if (stripped.stripped > 0) {
+    value = stripped.value;
+    count += stripped.stripped;
+    promptInjectionsSanitized += stripped.stripped;
+  }
+  value = value.replace(FORGED_SYSTEM_BLOCK_RE, () => {
+    count += 1;
+    promptInjectionsSanitized += 1;
+    return '[REDACTED_PROMPT_INJECTION]';
+  });
+  value = value.replace(FORGED_SYSTEM_TAG_RE, () => {
+    count += 1;
+    promptInjectionsSanitized += 1;
+    return '[REDACTED_PROMPT_INJECTION]';
+  });
+  return { value, count, promptInjectionsSanitized };
 }
 
 function sha256Text(text: string): string {
@@ -555,7 +606,13 @@ export function writeMemoryDocumentAtomicLayout(
       }
     }
     if (before !== null && before.content === nextContent) {
-      return { document: before, before, changed: false, redactedCount: redacted.count };
+      return {
+        document: before,
+        before,
+        changed: false,
+        redactedCount: redacted.count,
+        promptInjectionsSanitized: redacted.promptInjectionsSanitized,
+      };
     }
     if (before !== null && options.snapshot !== false)
       snapshotMemoryDocument(dataDir, scope, before);
@@ -563,7 +620,13 @@ export function writeMemoryDocumentAtomicLayout(
     clearTombstone(dataDir, scope, normalized);
     const document = readMemoryDocument(dataDir, scope, normalized);
     if (document === null) throw new Error(`memory write did not materialize: ${normalized}`);
-    return { document, before, changed: true, redactedCount: redacted.count };
+    return {
+      document,
+      before,
+      changed: true,
+      redactedCount: redacted.count,
+      promptInjectionsSanitized: redacted.promptInjectionsSanitized,
+    };
   });
 }
 
@@ -623,7 +686,7 @@ export function listMemoryScope(dataDir: string, scope: MemoryScope): MemoryDisk
   return files.sort((a, b) => a.relPath.localeCompare(b.relPath));
 }
 
-function scopesInDataDir(dataDir: string, teamId?: string): MemoryScope[] {
+export function listMemoryScopes(dataDir: string, teamId?: string): MemoryScope[] {
   const teamsRoot = join(dataDir, 'memory', 'teams');
   if (!existsSync(teamsRoot)) return [];
   const scopes: MemoryScope[] = [];
@@ -647,7 +710,7 @@ function scopesInDataDir(dataDir: string, teamId?: string): MemoryScope[] {
 }
 
 export function listAllMemoryFiles(dataDir: string, teamId?: string): MemoryDiskFile[] {
-  return scopesInDataDir(dataDir, teamId).flatMap((scope) => listMemoryScope(dataDir, scope));
+  return listMemoryScopes(dataDir, teamId).flatMap((scope) => listMemoryScope(dataDir, scope));
 }
 
 function normalizedMemoryLine(line: string): string {
