@@ -15,7 +15,13 @@ import {
   type SideQuestionResult,
   type UserQuestionAnswer,
 } from '@cairn/oar-runtime';
-import { redactSecrets, type SecretBox, type UserRecord } from '@cairn/shared';
+import {
+  cacheTtlMsFor,
+  redactSecrets,
+  resolveCacheRetentionTier,
+  type SecretBox,
+  type UserRecord,
+} from '@cairn/shared';
 import { otlpTraceIdOfStep } from '@cairn/shared/otel';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
@@ -36,7 +42,7 @@ import { nowMs } from '../lib/ids.js';
 import { emitLangfuseScore } from '../runtime-otel.js';
 import { settleChiefActiveRun } from './chief-turns.js';
 import { compactionStateBlock, recordCompactionMarker } from './compaction-state.js';
-import { compactionWindow } from './compaction-window.js';
+import { compactionWindow, evaluatePreTtlIdleCompaction } from './compaction-window.js';
 import { connectorToolDefsForTeam } from './connector-broker.js';
 import { wakeCoordinator } from './coordinator-context.js';
 import {
@@ -151,6 +157,9 @@ export interface OarCoordinatorSupervisorDeps {
   readonly defaultCwd?: string;
   readonly socketDirectory?: string;
   readonly keepaliveTtlMs?: number;
+  readonly env?: Record<string, string | undefined>;
+  readonly preTtlIdleLeadMs?: number;
+  readonly preTtlIdleDelayOverrideMs?: number;
   readonly logger?: Pick<Logger, 'warn'> & Partial<Pick<Logger, 'info'>>;
   readonly loadAppendSystemPrompt?: AppendSystemPromptLoader;
   readonly mcpPorts?: Pick<
@@ -172,8 +181,8 @@ interface QueuedTurn {
 
 export interface CoordinatorCompactionRecord {
   readonly route: 'native' | 'handoff';
-  readonly trigger: 'context_overflow' | 'context_threshold' | 'requested';
-  readonly flush: 'done' | 'failed' | 'skipped_overflow' | 'not_needed';
+  readonly trigger: 'context_overflow' | 'context_threshold' | 'requested' | 'idle_pre_ttl';
+  readonly flush: 'done' | 'failed' | 'skipped_overflow';
 }
 
 export interface CoordinatorHarnessReport {
@@ -182,8 +191,6 @@ export interface CoordinatorHarnessReport {
   readonly degradations: readonly HarnessDegradation[];
   readonly compactions: readonly CoordinatorCompactionRecord[];
 }
-
-export const COORDINATOR_COMPACT_AT_CONTEXT_RATIO = 0.85;
 
 export const COORDINATOR_MEMORY_FLUSH_PROMPT = [
   '[memory_flush]',
@@ -203,7 +210,18 @@ interface ManagedThreadSession {
   env?: Readonly<Record<string, string>>;
   readonly turnLockFile?: string;
   readonly turnPromptRef: { current: string | null };
-  lastUsageTotals?: { input: number; output: number; cacheRead: number; cacheWrite: number };
+  lastUsageTotals?: {
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheWrite: number;
+    cacheWrite1h: number;
+  };
+  lastContextTokens?: number;
+  lastTurnCacheRead?: number;
+  lastTurnCacheWrite?: number;
+  lastTurnCacheWrite1h?: number;
+  idleCompactTimer: ReturnType<typeof setTimeout> | null;
   live: LiveCoordinatorSession;
   pendingHandoff: boolean;
   pendingSystemPreamble: string | null;
@@ -691,6 +709,7 @@ export class OarCoordinatorSupervisor {
         ...(piEnv !== undefined ? { env: piEnv } : {}),
         ...(turnLockFile !== undefined ? { turnLockFile } : {}),
         turnPromptRef,
+        idleCompactTimer: null,
         live,
         pendingHandoff: live.recoveredFreshNative === true || runtimeSwitched,
         pendingSystemPreamble: systemPreambleOf(live, appendSystemPrompt),
@@ -850,6 +869,7 @@ export class OarCoordinatorSupervisor {
     managed: ManagedThreadSession,
     input: CoordinatorTurnInput,
   ): Promise<CoordinatorTurnResult> {
+    this.clearIdleCompactionTimer(managed);
     const promptText = formatTurnPrompt(input);
     const provider = input.provider ?? managed.runtime;
     const credentialFingerprint = input.credentialFingerprint ?? `${input.teamId}:${provider}`;
@@ -1083,11 +1103,74 @@ export class OarCoordinatorSupervisor {
       managed.rawEventListeners.delete(onRaw);
       managed.providerFailureListeners.delete(onFailure);
       managed.inFlight = null;
+      if (
+        managed.queue.length === 0 &&
+        !managed.compactDue &&
+        !managed.processingQueue &&
+        input.prompt !== COORDINATOR_MEMORY_FLUSH_PROMPT
+      ) {
+        this.schedulePreTtlIdleCompaction(managed);
+      }
       void this.drainQueue(managed);
     }
   }
 
+  private clearIdleCompactionTimer(managed: ManagedThreadSession): void {
+    if (managed.idleCompactTimer !== null) {
+      clearTimeout(managed.idleCompactTimer);
+      managed.idleCompactTimer = null;
+    }
+  }
+
+  private resolveModelCacheTtlMs(managed: ManagedThreadSession): number | null {
+    const model = managed.model ?? managed.runtime;
+    const slash = model.indexOf('/');
+    const providerId = slash > 0 ? model.slice(0, slash) : '';
+    const api = providerId.startsWith('anthropic') ? 'anthropic-messages' : undefined;
+    return cacheTtlMsFor(resolveCacheRetentionTier(this.deps.env), model, {
+      total: managed.lastTurnCacheWrite ?? 0,
+      oneHour: managed.lastTurnCacheWrite1h ?? 0,
+      ...(api !== undefined ? { api } : {}),
+    });
+  }
+
+  private schedulePreTtlIdleCompaction(managed: ManagedThreadSession): void {
+    this.clearIdleCompactionTimer(managed);
+    const decision = evaluatePreTtlIdleCompaction({
+      ttlMs: this.resolveModelCacheTtlMs(managed),
+      contextTokens: managed.lastContextTokens,
+      cacheRead: managed.lastTurnCacheRead,
+      ...(this.deps.preTtlIdleLeadMs !== undefined ? { leadMs: this.deps.preTtlIdleLeadMs } : {}),
+    });
+    if (!decision.eligible || decision.delayMs === null) return;
+    const delayMs = this.deps.preTtlIdleDelayOverrideMs ?? decision.delayMs;
+    const timer = setTimeout(() => {
+      managed.idleCompactTimer = null;
+      if (
+        this.threads.get(managed.threadId) !== managed ||
+        managed.inFlight !== null ||
+        managed.processingQueue ||
+        managed.queue.length > 0
+      ) {
+        return;
+      }
+      void this.compactThread(managed.threadId, 'idle_pre_ttl').catch((error: unknown) => {
+        this.deps.logger?.warn(
+          {
+            event: 'oar_coordinator_idle_pre_ttl_compaction_failed',
+            threadId: managed.threadId,
+            error,
+          },
+          'Wave 3 pre-TTL idle compaction failed; continuing on the current session',
+        );
+      });
+    }, delayMs);
+    timer.unref?.();
+    managed.idleCompactTimer = timer;
+  }
+
   private async reopenFreshSession(managed: ManagedThreadSession): Promise<void> {
+    this.clearIdleCompactionTimer(managed);
     await managed.live.dispose().catch((error: unknown) => {
       this.deps.logger?.warn?.(
         { event: 'oar_coordinator_dispose_failed', threadId: managed.threadId, error },
@@ -1163,7 +1246,7 @@ export class OarCoordinatorSupervisor {
         this.noteCompaction(managed, {
           route: 'native',
           trigger: 'context_overflow',
-          flush: 'not_needed',
+          flush: 'skipped_overflow',
         });
         return 'native';
       }
@@ -1203,7 +1286,7 @@ export class OarCoordinatorSupervisor {
 
   async compactThread(
     threadId: string,
-    trigger: 'requested' | 'context_threshold' = 'requested',
+    trigger: 'requested' | 'context_threshold' | 'idle_pre_ttl' = 'requested',
   ): Promise<CoordinatorCompactionRecord> {
     const managed = this.threads.get(threadId);
     if (!managed) throw notFound(`coordinator session for thread ${threadId}`);
@@ -1251,12 +1334,17 @@ export class OarCoordinatorSupervisor {
 
   private async compactIdleThread(
     managed: ManagedThreadSession,
-    trigger: 'requested' | 'context_threshold',
+    trigger: 'requested' | 'context_threshold' | 'idle_pre_ttl',
   ): Promise<CoordinatorCompactionRecord> {
+    this.clearIdleCompactionTimer(managed);
     const flush = await this.runPreCompactionMemoryFlush(managed);
     if (managed.live.harness.compaction.route === 'native' && managed.live.compact) {
       const outcome = await managed.live.compact();
       if (outcome.kind === 'completed') {
+        managed.lastContextTokens = undefined;
+        managed.lastTurnCacheRead = 0;
+        managed.lastTurnCacheWrite = 0;
+        managed.lastTurnCacheWrite1h = 0;
         recordCompactionMarker(
           { db: this.deps.db, hub: this.deps.convHub },
           {
@@ -1271,6 +1359,10 @@ export class OarCoordinatorSupervisor {
       }
     }
     await this.reopenFreshSession(managed);
+    managed.lastContextTokens = undefined;
+    managed.lastTurnCacheRead = 0;
+    managed.lastTurnCacheWrite = 0;
+    managed.lastTurnCacheWrite1h = 0;
     managed.pendingHandoff = true;
     recordCompactionMarker(
       { db: this.deps.db, hub: this.deps.convHub },
@@ -1588,6 +1680,7 @@ export class OarCoordinatorSupervisor {
   }
 
   private disposeManagedSession(threadId: string, managed: ManagedThreadSession): Promise<void> {
+    this.clearIdleCompactionTimer(managed);
     this.reanchorTracker.reset(threadId);
     clearSessionMemoryPrefix(threadId, this.deps.db);
     if (this.threads.get(threadId) === managed) {
@@ -1633,6 +1726,7 @@ export class OarCoordinatorSupervisor {
         output?: number;
         cacheRead?: number;
         cacheWrite?: number;
+        cacheWrite1h?: number;
       };
       context?: { tokens?: number | null; contextWindow?: number | null };
     };
@@ -1641,18 +1735,27 @@ export class OarCoordinatorSupervisor {
     const totOut = typeof rawTokens?.output === 'number' ? rawTokens.output : 0;
     const totCr = typeof rawTokens?.cacheRead === 'number' ? rawTokens.cacheRead : 0;
     const totCw = typeof rawTokens?.cacheWrite === 'number' ? rawTokens.cacheWrite : 0;
+    const totCw1h = typeof rawTokens?.cacheWrite1h === 'number' ? rawTokens.cacheWrite1h : 0;
 
-    const prev = managed.lastUsageTotals ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    const prev = managed.lastUsageTotals ?? {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      cacheWrite1h: 0,
+    };
     const deltaIn = totIn >= prev.input ? totIn - prev.input : totIn;
     const deltaOut = totOut >= prev.output ? totOut - prev.output : totOut;
     const deltaCr = totCr >= prev.cacheRead ? totCr - prev.cacheRead : totCr;
     const deltaCw = totCw >= prev.cacheWrite ? totCw - prev.cacheWrite : totCw;
+    const deltaCw1h = totCw1h >= prev.cacheWrite1h ? totCw1h - prev.cacheWrite1h : totCw1h;
     if (rawTokens) {
       managed.lastUsageTotals = {
         input: totIn,
         output: totOut,
         cacheRead: totCr,
         cacheWrite: totCw,
+        cacheWrite1h: totCw1h,
       };
     }
 
@@ -1661,16 +1764,17 @@ export class OarCoordinatorSupervisor {
       typeof payload.context?.tokens === 'number' ? payload.context.tokens : undefined;
     const ctxWindow =
       typeof payload.context?.contextWindow === 'number' ? payload.context.contextWindow : null;
+    if (ctxTokens !== undefined) {
+      managed.lastContextTokens = ctxTokens;
+    }
+    if (rawTokens) {
+      managed.lastTurnCacheRead = deltaCr;
+      managed.lastTurnCacheWrite = deltaCw;
+      managed.lastTurnCacheWrite1h = deltaCw1h;
+    }
     const compactAt =
       ctxWindow !== null && ctxWindow > 0 ? compactionWindow(ctxWindow, model).backgroundAt : null;
-    if (
-      ctxTokens !== undefined &&
-      ctxWindow !== null &&
-      ctxWindow > 0 &&
-      (compactAt !== null
-        ? ctxTokens >= compactAt
-        : ctxTokens / ctxWindow >= COORDINATOR_COMPACT_AT_CONTEXT_RATIO)
-    ) {
+    if (ctxTokens !== undefined && compactAt !== null && ctxTokens >= compactAt) {
       managed.compactDue = true;
     }
     const stepId = input.messageId ?? `${managed.sessionId}:${managed.live.runEpoch}`;
@@ -1702,7 +1806,7 @@ export class OarCoordinatorSupervisor {
             output: deltaOut,
             cacheRead: deltaCr,
             cacheWrite: deltaCw,
-            cacheWrite1h: 0,
+            cacheWrite1h: deltaCw1h,
             ttftMs: null,
             contextTokens: ctxTokens ?? null,
             contextWindow: ctxWindow,
@@ -1717,6 +1821,7 @@ export class OarCoordinatorSupervisor {
               output: sql`${chiefTurnUsage.output} + ${deltaOut}`,
               cacheRead: sql`${chiefTurnUsage.cacheRead} + ${deltaCr}`,
               cacheWrite: sql`${chiefTurnUsage.cacheWrite} + ${deltaCw}`,
+              cacheWrite1h: sql`${chiefTurnUsage.cacheWrite1h} + ${deltaCw1h}`,
               createdAt: now,
               ...(ctxTokens !== undefined
                 ? { contextTokens: ctxTokens, contextWindow: ctxWindow, compactAt }

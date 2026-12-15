@@ -166,9 +166,6 @@ export const COORDINATOR_COMPACT_AT = 150_000;
 
 export const WORKER_COMPACT_AT = 135_000;
 
-const HAIKU_5_5_PATTERN = /(?:^|\/)claude-haiku-5[.-]5(?:\b|$)/i;
-const HAIKU_COORDINATOR_COMPACT_AT = 85_000;
-const HAIKU_WORKER_COMPACT_AT = 80_000;
 const ONE_MILLION_WINDOW_MIN = 900_000;
 const ONE_MILLION_COORDINATOR_COMPACT_AT = 367_000;
 const ONE_MILLION_WORKER_COMPACT_AT = 320_000;
@@ -181,9 +178,6 @@ export function compactAtForModel(input: {
   contextWindow: number;
   modelId?: string | null;
 }): number {
-  if (input.modelId && HAIKU_5_5_PATTERN.test(input.modelId)) {
-    return input.kind === 'coordinator' ? HAIKU_COORDINATOR_COMPACT_AT : HAIKU_WORKER_COMPACT_AT;
-  }
   if (input.contextWindow >= ONE_MILLION_WINDOW_MIN) {
     return input.kind === 'coordinator'
       ? ONE_MILLION_COORDINATOR_COMPACT_AT

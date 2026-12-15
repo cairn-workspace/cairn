@@ -3,7 +3,7 @@ import { COORDINATOR_COMPACT_AT, compactAtForModel, WORKER_COMPACT_AT } from './
 import { agentTurnPolicyFor } from './agent-turn.js';
 
 describe('compactAtForModel', () => {
-  it('scales compaction threshold by model context window and Haiku pricing tier', () => {
+  it('scales compaction threshold uniformly by model context window without per-model Haiku hardcoding', () => {
     expect(
       compactAtForModel({
         kind: 'coordinator',
@@ -24,14 +24,14 @@ describe('compactAtForModel', () => {
         contextWindow: 1_000_000,
         modelId: 'anthropic/claude-haiku-5-5',
       }),
-    ).toBe(85_000);
+    ).toBe(367_000);
     expect(
       compactAtForModel({
         kind: 'task',
         contextWindow: 1_000_000,
         modelId: 'claude-haiku-5.5',
       }),
-    ).toBe(80_000);
+    ).toBe(320_000);
     expect(
       compactAtForModel({
         kind: 'coordinator',
@@ -85,6 +85,6 @@ describe('compactAtForModel', () => {
         contextWindow: 1_000_000,
         modelId: 'anthropic/claude-haiku-5-5',
       }).compactAt,
-    ).toBe(80_000);
+    ).toBe(320_000);
   });
 });
