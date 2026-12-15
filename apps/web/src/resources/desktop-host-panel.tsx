@@ -165,7 +165,7 @@ export function DesktopHostPanel() {
           </div>
         )}
         {showUnlock && unlockStatus !== null && (
-          <div data-testid="desktop-macos-unlock-row" className="flex flex-col gap-2.5 px-4 py-3">
+          <div data-testid="desktop-macos-unlock-row" className="flex flex-col gap-2 px-4 py-3">
             <div className="flex items-center justify-between gap-3">
               <div className="flex min-w-0 flex-col gap-0.5">
                 <span className="text-ui font-medium text-foreground">

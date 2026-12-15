@@ -12,6 +12,7 @@ const harness = vi.hoisted(() => ({
 
 vi.mock('../src/desktop-shell.js', () => ({
   desktopHost: () => harness.bridge,
+  desktopMacosUnlock: () => null,
   useDesktopLocaleSync: () => {},
 }));
 vi.mock('../src/api/provider.js', () => ({
@@ -22,6 +23,7 @@ vi.mock('../src/api/hooks.js', () => ({
 }));
 vi.mock('../src/components/ui/toaster.js', () => ({
   toastError: vi.fn(),
+  toastSuccess: vi.fn(),
 }));
 vi.mock('../src/components/settings-list.js', () => ({
   SETTINGS_SECTION_TITLE_CLS: '',
