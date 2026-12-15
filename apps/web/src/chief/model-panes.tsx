@@ -352,7 +352,7 @@ export function ModelPanes({
 
   const providerList = (
     <div
-      role={sheet ? 'tablist' : 'listbox'}
+      {...{ role: sheet ? 'tablist' : 'listbox', 'aria-label': t('服务商') }}
       data-testid="composer-model-providers"
       className={cn(
         sheet
@@ -383,7 +383,13 @@ export function ModelPanes({
       className="flex min-h-0 flex-1 flex-col"
       onKeyDown={onKeyDown}
     >
-      <div className="flex-none border-b border-border p-1">{follow}</div>
+      <div
+        role="listbox"
+        aria-label={t('跟随项目默认')}
+        className="flex-none border-b border-border p-1"
+      >
+        {follow}
+      </div>
       {providers.length === 0 ? (
         loading ? (
           <PanesLoading sheet={sheet} />

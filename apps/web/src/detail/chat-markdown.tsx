@@ -310,8 +310,10 @@ function listStyle(ordered: boolean, depth: number): string {
 }
 
 function TaskBox({ checked }: { checked: boolean }) {
+  const { t } = useI18n();
   return (
     <Checkbox
+      aria-label={checked ? t('已完成') : t('未完成')}
       checked={checked}
       readOnly
       disabled
