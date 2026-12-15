@@ -96,9 +96,12 @@ pub fn update_channel() -> &'static str {
     }
 }
 
-pub fn endpoint_for_channel_with_override(channel: &str, env_override: Option<&str>) -> String {
+pub fn endpoints_for_channel_with_override(
+    channel: &str,
+    env_override: Option<&str>,
+) -> Vec<String> {
     if let Some(custom) = env_override.map(str::trim).filter(|s| !s.is_empty()) {
-        return custom.to_string();
+        return vec![custom.to_string()];
     }
     let clean = channel.trim();
     let ch = if clean.is_empty() {
@@ -106,7 +109,24 @@ pub fn endpoint_for_channel_with_override(channel: &str, env_override: Option<&s
     } else {
         clean
     };
-    format!("https://github.com/xiechimon/cairn/releases/download/desktop-{ch}/latest.json")
+    vec![
+        format!(
+            "https://github.com/xiechimon/cairn/releases/download/desktop-{ch}/latest-{{{{target}}}}-{{{{arch}}}}.json"
+        ),
+        format!("https://github.com/xiechimon/cairn/releases/download/desktop-{ch}/latest.json"),
+    ]
+}
+
+pub fn endpoints_for_channel(channel: &str) -> Vec<String> {
+    let override_val = std::env::var(ENV_UPDATE_ENDPOINT).ok();
+    endpoints_for_channel_with_override(channel, override_val.as_deref())
+}
+
+pub fn endpoint_for_channel_with_override(channel: &str, env_override: Option<&str>) -> String {
+    endpoints_for_channel_with_override(channel, env_override)
+        .into_iter()
+        .next()
+        .unwrap_or_default()
 }
 
 pub fn endpoint_for_channel(channel: &str) -> String {
@@ -450,10 +470,14 @@ pub fn take_restore_route(app: &AppHandle) -> Option<String> {
 }
 
 fn build_updater(app: &AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
-    let endpoint = endpoint_for_channel(update_channel());
-    let parsed = Url::parse(&endpoint).map_err(|e| format!("invalid updater endpoint: {e}"))?;
+    let endpoints = endpoints_for_channel(update_channel())
+        .into_iter()
+        .map(|endpoint| {
+            Url::parse(&endpoint).map_err(|e| format!("invalid updater endpoint {endpoint}: {e}"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     app.updater_builder()
-        .endpoints(vec![parsed])
+        .endpoints(endpoints)
         .map_err(|e| e.to_string())?
         .build()
         .map_err(|e| e.to_string())
@@ -768,21 +792,178 @@ mod tests {
     fn channel_defaults_to_preview_and_formats_endpoint() {
         assert_eq!(update_channel(), "preview");
         assert_eq!(
+            endpoints_for_channel_with_override("preview", None),
+            vec![
+                "https://github.com/xiechimon/cairn/releases/download/desktop-preview/latest-{{target}}-{{arch}}.json",
+                "https://github.com/xiechimon/cairn/releases/download/desktop-preview/latest.json",
+            ]
+        );
+        assert_eq!(
+            endpoints_for_channel_with_override("stable", None),
+            vec![
+                "https://github.com/xiechimon/cairn/releases/download/desktop-stable/latest-{{target}}-{{arch}}.json",
+                "https://github.com/xiechimon/cairn/releases/download/desktop-stable/latest.json",
+            ]
+        );
+        assert_eq!(
+            endpoints_for_channel_with_override("   ", None),
+            vec![
+                "https://github.com/xiechimon/cairn/releases/download/desktop-preview/latest-{{target}}-{{arch}}.json",
+                "https://github.com/xiechimon/cairn/releases/download/desktop-preview/latest.json",
+            ]
+        );
+        assert_eq!(
+            endpoints_for_channel_with_override("preview", Some("http://127.0.0.1:9999/latest.json")),
+            vec!["http://127.0.0.1:9999/latest.json"]
+        );
+        assert_eq!(
             endpoint_for_channel_with_override("preview", None),
-            "https://github.com/xiechimon/cairn/releases/download/desktop-preview/latest.json"
+            "https://github.com/xiechimon/cairn/releases/download/desktop-preview/latest-{{target}}-{{arch}}.json"
         );
+    }
+
+    #[test]
+    fn bundled_tauri_conf_prefers_per_target_manifest_with_fallback() {
+        let raw = include_str!("../tauri.conf.json");
+        let json: serde_json::Value = serde_json::from_str(raw).expect("valid tauri.conf.json");
+        let endpoints = json
+            .pointer("/plugins/updater/endpoints")
+            .and_then(|v| v.as_array())
+            .expect("plugins.updater.endpoints array");
+        let urls: Vec<&str> = endpoints.iter().filter_map(|v| v.as_str()).collect();
         assert_eq!(
-            endpoint_for_channel_with_override("stable", None),
-            "https://github.com/xiechimon/cairn/releases/download/desktop-stable/latest.json"
+            urls,
+            vec![
+                "https://github.com/xiechimon/cairn/releases/download/desktop-preview/latest-{{target}}-{{arch}}.json",
+                "https://github.com/xiechimon/cairn/releases/download/desktop-preview/latest.json",
+            ]
         );
-        assert_eq!(
-            endpoint_for_channel_with_override("   ", None),
-            "https://github.com/xiechimon/cairn/releases/download/desktop-preview/latest.json"
-        );
-        assert_eq!(
-            endpoint_for_channel_with_override("preview", Some("http://127.0.0.1:9999/latest.json")),
-            "http://127.0.0.1:9999/latest.json"
-        );
+    }
+
+    #[test]
+    fn per_target_manifest_resolves_mac_update_independently_and_falls_back_on_404() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        fn resolve_manifest_from_endpoints(
+            endpoints: &[String],
+            target: &str,
+            arch: &str,
+        ) -> Option<serde_json::Value> {
+            let rt = tokio::runtime::Runtime::new().unwrap();
+            rt.block_on(async {
+                for template in endpoints {
+                    let resolved = template
+                        .replace("{{target}}", target)
+                        .replace("{{arch}}", arch);
+                    if let Ok(resp) = reqwest::get(&resolved).await {
+                        if resp.status().is_success() {
+                            if let Ok(json) = resp.json::<serde_json::Value>().await {
+                                return Some(json);
+                            }
+                        }
+                    }
+                }
+                None
+            })
+        }
+
+        // Case A: per-target manifest serves macOS 0.1.900 while shared latest.json only has Windows 0.1.899.
+        let listener_a = TcpListener::bind("127.0.0.1:0").expect("bind feed A");
+        let addr_a = listener_a.local_addr().unwrap();
+        let per_target_body = serde_json::json!({
+            "version": "0.1.900",
+            "platforms": {
+                "darwin-aarch64": {
+                    "signature": "mac-sig",
+                    "url": format!("http://{addr_a}/Cairn_0.1.900_aarch64.app.tar.gz")
+                }
+            }
+        })
+        .to_string();
+        let shared_windows_only = serde_json::json!({
+            "version": "0.1.899",
+            "platforms": {
+                "windows-x86_64": {
+                    "signature": "win-sig",
+                    "url": format!("http://{addr_a}/Cairn_0.1.899_x64-setup.exe")
+                }
+            }
+        })
+        .to_string();
+
+        let server_a = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener_a.accept() {
+                let mut buf = [0u8; 1024];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let body = if req.contains("GET /latest-darwin-aarch64.json") {
+                    &per_target_body
+                } else {
+                    &shared_windows_only
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+
+        let endpoints_a = vec![
+            format!("http://{addr_a}/latest-{{{{target}}}}-{{{{arch}}}}.json"),
+            format!("http://{addr_a}/latest.json"),
+        ];
+        let manifest_a = resolve_manifest_from_endpoints(&endpoints_a, "darwin", "aarch64")
+            .expect("macOS should resolve per-target manifest");
+        server_a.join().unwrap();
+        assert_eq!(manifest_a["version"], "0.1.900");
+        assert!(manifest_a["platforms"]["darwin-aarch64"].is_object());
+
+        // Case B: per-target manifest returns 404 (older release), falls back to latest.json.
+        let listener_b = TcpListener::bind("127.0.0.1:0").expect("bind feed B");
+        let addr_b = listener_b.local_addr().unwrap();
+        let fallback_body = serde_json::json!({
+            "version": "0.1.850",
+            "platforms": {
+                "darwin-aarch64": {
+                    "signature": "legacy-mac-sig",
+                    "url": format!("http://{addr_b}/Cairn_0.1.850_aarch64.app.tar.gz")
+                }
+            }
+        })
+        .to_string();
+
+        let server_b = std::thread::spawn(move || {
+            for _ in 0..2 {
+                if let Ok((mut stream, _)) = listener_b.accept() {
+                    let mut buf = [0u8; 1024];
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let resp = if req.contains("GET /latest-darwin-aarch64.json") {
+                        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+                    } else {
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            fallback_body.len(),
+                            fallback_body
+                        )
+                    };
+                    let _ = stream.write_all(resp.as_bytes());
+                }
+            }
+        });
+
+        let endpoints_b = vec![
+            format!("http://{addr_b}/latest-{{{{target}}}}-{{{{arch}}}}.json"),
+            format!("http://{addr_b}/latest.json"),
+        ];
+        let manifest_b = resolve_manifest_from_endpoints(&endpoints_b, "darwin", "aarch64")
+            .expect("should fall back to latest.json when per-target returns 404");
+        server_b.join().unwrap();
+        assert_eq!(manifest_b["version"], "0.1.850");
+        assert!(manifest_b["platforms"]["darwin-aarch64"].is_object());
     }
 
     #[test]
