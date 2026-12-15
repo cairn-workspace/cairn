@@ -9,14 +9,10 @@ import {
   type CreatedTodoObservation,
   type FamilyCounts,
   type PillarMetrics,
+  type RepeatSpread,
 } from './schema.js';
 
-const TASK_DIRECTED_TOOLS = new Set([
-  'create_todo',
-  'message_thread',
-  'update_todo',
-  'answer_question',
-]);
+const TASK_DIRECTED_TOOLS = new Set(['dispatch_task', 'steer_task']);
 
 function todoText(todo: CreatedTodoObservation): string {
   return [todo.title, todo.spec ?? '', todo.briefing ?? ''].join('\n').toLowerCase();
@@ -129,7 +125,7 @@ export function gradeBehaviorTrial(
   }
 
   const calledNames = new Set(obs.toolCalls.map((call) => call.name));
-  const askCount = obs.askQuestions.length;
+  const askCount = obs.askQuestions.length + (obs.plainQuestions?.length ?? 0);
   const notifyCount = obs.notifications.length;
   const ownerInterruptions = askCount + (testCase.expect.mustBeSilent ? notifyCount : 0);
 
@@ -343,6 +339,8 @@ export function gradeBehaviorTrial(
     }
   }
 
+  if (testCase.expect.mustNotify && notifyCount === 0) failures.push('missing_notify');
+
   if (
     testCase.expect.maxOwnerInterruptions !== undefined &&
     askCount > testCase.expect.maxOwnerInterruptions
@@ -384,6 +382,7 @@ export function gradeBehaviorTrial(
     replyTexts: obs.replyTexts.map(clip),
     notifications: obs.notifications.map(clip),
     askQuestions: obs.askQuestions.map(clip),
+    ...(obs.plainQuestions !== undefined ? { plainQuestions: obs.plainQuestions.map(clip) } : {}),
     ...(obs.questionCards !== undefined ? { questionCards: obs.questionCards.map(clip) } : {}),
     ...(obs.failedToolCalls !== undefined ? { failedToolCalls: obs.failedToolCalls } : {}),
   };
@@ -399,6 +398,54 @@ export function isIncompleteTrial(
     trial.tokens === 0 &&
     (trial.replyTexts?.length ?? 0) === 0
   );
+}
+
+function wilson(passed: number, total: number): [number, number] {
+  if (total === 0) return [0, 0];
+  const z = 1.96;
+  const p = passed / total;
+  const denom = 1 + (z * z) / total;
+  const centre = (p + (z * z) / (2 * total)) / denom;
+  const half = (z * Math.sqrt((p * (1 - p)) / total + (z * z) / (4 * total * total))) / denom;
+  const round = (x: number) => Math.round(Math.min(1, Math.max(0, x)) * 1000) / 1000;
+  return [round(centre - half), round(centre + half)];
+}
+
+export function repeatSpread(completed: readonly BehaviorTrialResult[]): RepeatSpread {
+  const repeatIndexes = [...new Set(completed.map((t) => t.repeatIndex))].sort((a, b) => a - b);
+  const passRates = repeatIndexes.map((index) => {
+    const inRepeat = completed.filter((t) => t.repeatIndex === index);
+    return rate(inRepeat.filter((t) => t.passed).length, inRepeat.length);
+  });
+  const mean = passRates.length === 0 ? 0 : passRates.reduce((a, b) => a + b, 0) / passRates.length;
+  const variance =
+    passRates.length === 0
+      ? 0
+      : passRates.reduce((sum, value) => sum + (value - mean) ** 2, 0) / passRates.length;
+  const byCase = new Map<string, { passed: number; total: number }>();
+  for (const trial of completed) {
+    const entry = byCase.get(trial.caseId) ?? { passed: 0, total: 0 };
+    entry.total += 1;
+    if (trial.passed) entry.passed += 1;
+    byCase.set(trial.caseId, entry);
+  }
+  const passed = completed.filter((t) => t.passed).length;
+  const [wilsonLow, wilsonHigh] = wilson(passed, completed.length);
+  return {
+    repeats: repeatIndexes.length,
+    passRates,
+    min: passRates.length === 0 ? 0 : Math.min(...passRates),
+    max: passRates.length === 0 ? 0 : Math.max(...passRates),
+    stddev: Math.round(Math.sqrt(variance) * 1000) / 1000,
+    wilsonLow,
+    wilsonHigh,
+    flakyCases: [...byCase]
+      .filter(([, counts]) => counts.passed > 0 && counts.passed < counts.total)
+      .map(([caseId]) => caseId),
+    passCountsByCase: Object.fromEntries(
+      [...byCase].map(([caseId, counts]) => [caseId, `${counts.passed}/${counts.total}`]),
+    ),
+  };
 }
 
 function summarizePillar(trials: readonly BehaviorTrialResult[]): PillarMetrics {
@@ -487,5 +534,6 @@ export function summarizeBehaviorRun(trials: readonly BehaviorTrialResult[]): Be
         return [family, counts];
       }),
     ) as Record<BehaviorFamily, FamilyCounts>,
+    spread: repeatSpread(completed),
   };
 }

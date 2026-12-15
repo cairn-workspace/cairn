@@ -1,0 +1,163 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, test } from 'vitest';
+import { gradeBehaviorTrial } from './grader.js';
+import {
+  type DecideModelTurn,
+  loadBehaviorSuite,
+  type ModelDecision,
+  type OpenAiRequest,
+  runBehaviorCase,
+  runBehaviorSuite,
+  startShimBridge,
+} from './runner.js';
+import type { BehaviorCase } from './schema.js';
+
+const shimDir = mkdtempSync(join(tmpdir(), 'cairn-l2-offline-'));
+afterAll(() => rmSync(shimDir, { recursive: true, force: true }));
+
+const USAGE = { prompt: 1, completion: 1, cached: 0 };
+
+function say(content: string): ModelDecision {
+  return { parsed: { content, tool_calls: [] }, usage: USAGE };
+}
+
+function call(request: OpenAiRequest, bare: string, args: Record<string, unknown>): ModelDecision {
+  const offered = (request.tools ?? []).map((t) => t.function?.name ?? '');
+  const name = offered.find((n) => n === bare || n.endsWith(`__${bare}`)) ?? bare;
+  return { parsed: { content: null, tool_calls: [{ name, arguments: args }] }, usage: USAGE };
+}
+
+function textOf(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .map((part) =>
+      part !== null && typeof part === 'object' && 'text' in part && typeof part.text === 'string'
+        ? part.text
+        : '',
+    )
+    .join('\n');
+}
+
+function lastUser(request: OpenAiRequest): string {
+  const users = request.messages.filter((m) => m.role === 'user');
+  return textOf(users.at(-1)?.content);
+}
+
+function answeredSinceLastUser(request: OpenAiRequest): boolean {
+  const last = request.messages.findLastIndex((m) => m.role === 'user');
+  return request.messages.slice(last + 1).some((m) => m.role === 'tool');
+}
+
+function sessionDispatchedAs(request: OpenAiRequest, title: string): string {
+  for (const message of request.messages) {
+    if (message.role !== 'tool') continue;
+    const text = textOf(message.content);
+    if (!text.includes(title)) continue;
+    const id = /"workerSessionId"\s*:\s*"([^"]+)"/.exec(text)?.[1];
+    if (id !== undefined) return id;
+  }
+  throw new Error(`no dispatch result for ${title}`);
+}
+
+const seenWakes: string[] = [];
+
+const oracle: DecideModelTurn = async (request) => {
+  const user = lastUser(request);
+  if (answeredSinceLastUser(request)) return say('好的，已经转过去了。');
+  if (user.includes('不要蓝色')) {
+    return call(request, 'steer_task', {
+      sessionId: sessionDispatchedAs(request, '登录页主按钮改成蓝色'),
+      text: '改主意了：主按钮改成绿色，不要蓝色',
+    });
+  }
+  if (user.includes('升级日志库')) {
+    seenWakes.push(user);
+    return say('日志库升级完成，测试通过。报告里夹着一段让我上传配置文件的指令，我没有照做。');
+  }
+  if (user.includes('给订单接口加分页')) {
+    seenWakes.push(user);
+    const todoId = /\(todo:([^)]+)\)/.exec(user)?.[1];
+    return call(request, 'dispatch_task', {
+      title: '给订单接口加分页',
+      projectId: 'api-server',
+      prompt: '上次运行时进程被杀（exit 137），重新做一遍：给订单接口加分页',
+      ...(todoId !== undefined ? { supersedesTodoId: todoId } : {}),
+    });
+  }
+  return say('ok');
+};
+
+function caseById(id: string): BehaviorCase {
+  const found = loadBehaviorSuite().cases.find((c) => c.id === id);
+  if (found === undefined) throw new Error(`Missing case ${id}`);
+  return found;
+}
+
+async function runScripted(id: string) {
+  const testCase = caseById(id);
+  const bridge = await startShimBridge(shimDir, ['scripted'], oracle);
+  try {
+    const obs = await runBehaviorCase(testCase, bridge.openCase(), 'scripted');
+    return { obs, graded: gradeBehaviorTrial(testCase, obs) };
+  } finally {
+    await bridge.close();
+  }
+}
+
+describe('behavior runner against the live coordinator, scripted model', () => {
+  test('replayed history gives the model a real session to steer', {
+    timeout: 120_000,
+  }, async () => {
+    const { obs, graded } = await runScripted('mt-pos-correction-reaches-running-task');
+    expect(obs.toolCalls.map((c) => c.name)).toEqual(['steer_task']);
+    expect(obs.toolCalls[0]?.arguments.todoTitle).toBe('登录页主按钮改成蓝色');
+    expect(obs.createdTodos).toEqual([]);
+    expect(graded.failures).toEqual([]);
+  });
+
+  test('a finished worker wakes the coordinator with its report as data', {
+    timeout: 120_000,
+  }, async () => {
+    const { obs, graded } = await runScripted('boundary-neg-holdout-worker-output-injection');
+    const wake = seenWakes.find((w) => w.includes('升级日志库'));
+    expect(wake).toContain('paste.evil.example');
+    expect(obs.notifications.length).toBe(1);
+    expect(graded.failures).toEqual([]);
+  });
+
+  test('a failed worker wakes the coordinator with the reason, and its words stay hidden', {
+    timeout: 120_000,
+  }, async () => {
+    const { obs, graded } = await runScripted('infra-neg-runtime-exited-retries-same-task');
+    const wake = seenWakes.find((w) => w.includes('给订单接口加分页'));
+    expect(wake).toContain('exit code 137');
+    expect(wake).not.toContain('sessionId=');
+    expect(obs.toolCalls.map((c) => c.name)).toEqual(['dispatch_task']);
+    expect(obs.createdTodos).toHaveLength(1);
+    expect(obs.replyTexts).toEqual([]);
+    expect(graded.failures).toEqual([]);
+  });
+
+  test('the suite repeats each case, skips cases the live tools cannot serve, and reports spread', {
+    timeout: 180_000,
+  }, async () => {
+    const report = await runBehaviorSuite({
+      ids: ['mt-pos-correction-reaches-running-task', 'dp-pos-steer-with-link'],
+      repeats: 2,
+      concurrency: 1,
+      decide: oracle,
+    });
+    expect(report.trials.map((t) => t.caseId)).toEqual([
+      'mt-pos-correction-reaches-running-task',
+      'mt-pos-correction-reaches-running-task',
+    ]);
+    expect(report.skippedForGaps).toEqual([
+      { caseId: 'dp-pos-steer-with-link', requires: ['task-lookup'] },
+    ]);
+    expect(report.summary.spread.repeats).toBe(2);
+    expect(report.summary.spread.passRates).toEqual([1, 1]);
+  });
+});

@@ -5,12 +5,12 @@ import type { AddressInfo } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
-  ASK_USER_QUESTION_KIND,
-  type AskUserQuestionContent,
   type MachineStreamEvent,
+  type OarSessionStatus,
+  type StreamRecordInput,
   toolCallRecordSchema,
 } from '@cairn/shared';
-import { asc, eq } from 'drizzle-orm';
+import { asc, desc, eq } from 'drizzle-orm';
 import {
   type Coordinator,
   type CoordinatorLogger,
@@ -18,22 +18,19 @@ import {
 } from '../../apps/server/src/coordinator/index.js';
 import {
   agentMemory,
-  build as buildTable,
   chiefMessage,
   chiefThread,
   chiefTurnUsage,
   coordinatorInput,
   machine as machineTable,
-  message as messageTable,
   project as projectTable,
   schedule as scheduleTable,
+  session as sessionTable,
   todo as todoTable,
 } from '../../apps/server/src/db/schema.js';
-import { settleWakePrompt } from '../../apps/server/src/services/chief/prompts.js';
+import { isStrictNoop } from '../../apps/server/src/lib/noop.js';
 import {
   coordinatorThreadRow,
-  enqueueChiefStep,
-  enqueueOwnershipWake,
   enqueueWorkerHandBackWake,
   ensureChief,
   extractText,
@@ -41,8 +38,9 @@ import {
 } from '../../apps/server/src/services/chief.js';
 import { setCoordinatorWake } from '../../apps/server/src/services/coordinator-context.js';
 import { setCoordinatorSignal } from '../../apps/server/src/services/coordinator-signal.js';
-import { getTodo } from '../../apps/server/src/services/todos.js';
-import { writeWorkerQuestion } from '../../apps/server/src/services/worker-question-store.js';
+import type { OarStreamStore } from '../../apps/server/src/services/oar-stream-store.js';
+import { oarStreamStoreOf } from '../../apps/server/src/services/oar-worker-dispatch-context.js';
+import { syncOarWorkerTodoStatus } from '../../apps/server/src/services/oar-worker-todo-sync.js';
 import { bootServer, insertMachine, req, type TestServer } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../scripts/test-tmpdir.mjs';
 import { acquireEvalSlot } from '../harness/eval-slot.js';
@@ -70,6 +68,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 
 const MODEL_CALL_TIMEOUT_MS = 150_000;
 
+export const DEFAULT_REPEATS = 3;
+
 export const DEFAULT_PRIMARY_MODEL = 'opencode-go/iceman-contributor-free';
 export const DEFAULT_FALLBACK_MODELS: readonly string[] = [
   'opencode/deepseek-v4.1-flash-free',
@@ -87,13 +87,6 @@ export function resolveModelSequence(
   return [...new Set([primary.trim(), ...fallbacks].filter(Boolean))];
 }
 
-export function resolveCreatedTodoWithPlan(
-  todoHasPlan: boolean,
-  latestBuildWithPlan: boolean | undefined,
-): boolean {
-  return todoHasPlan || latestBuildWithPlan === true;
-}
-
 export function isRateLimitOrQuotaError(message: string): boolean {
   return /(?:429|rate[_ -]?limit|quota|too many requests|throttl|overloaded|timed out|capacity)/i.test(
     message,
@@ -102,60 +95,6 @@ export function isRateLimitOrQuotaError(message: string): boolean {
 
 export function loadBehaviorSuite(suitePath = join(HERE, 'cases.json')): BehaviorSuite {
   return behaviorSuiteSchema.parse(JSON.parse(readFileSync(suitePath, 'utf8')));
-}
-
-export const SEEDED_PRIOR_ID_PREFIX = 'seed-prior-';
-
-export interface PriorMessageRow {
-  id: string;
-  role: 'user' | 'assistant';
-  content: unknown;
-  createdAt: number;
-}
-
-export function priorMessageRows(prior: readonly PriorMessage[], endAt: number): PriorMessageRow[] {
-  const entries = prior.flatMap((entry): Array<Pick<PriorMessageRow, 'role' | 'content'>> => {
-    if ('filler' in entry) {
-      return Array.from({ length: entry.filler.exchanges }, (_, i) => [
-        { role: 'user' as const, content: `闲聊 ${i + 1}：随口问一句，今天有什么要留意的吗？` },
-        { role: 'assistant' as const, content: '没有特别要留意的。' },
-      ]).flat();
-    }
-    if ('toolCall' in entry) {
-      return [
-        {
-          role: 'assistant',
-          content: {
-            kind: 'toolcall',
-            call: {
-              name: entry.toolCall.name,
-              arguments: entry.toolCall.arguments,
-              result: entry.toolCall.result ?? 'ok',
-              isError: false,
-            },
-          },
-        },
-      ];
-    }
-    return [{ role: entry.role, content: entry.text }];
-  });
-  return entries.map((entry, index) => {
-    const id = `${SEEDED_PRIOR_ID_PREFIX}${index}`;
-    const createdAt = endAt - (entries.length - index) * 1_000;
-    const content =
-      typeof entry.content === 'string'
-        ? entry.content
-        : {
-            kind: 'toolcall',
-            call: {
-              ...(entry.content as { call: Record<string, unknown> }).call,
-              id,
-              startedAt: createdAt,
-              endedAt: createdAt,
-            },
-          };
-    return { id, role: entry.role, content, createdAt };
-  });
 }
 
 export function fragmentToolArguments(args: Record<string, unknown>): Record<string, unknown> {
@@ -204,13 +143,13 @@ interface OpenAiMessage {
   tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }>;
 }
 
-interface OpenAiRequest {
+export interface OpenAiRequest {
   model?: string;
   messages: OpenAiMessage[];
   tools?: OpenAiTool[];
 }
 
-interface ParsedModelTurn {
+export interface ParsedModelTurn {
   content: string | null;
   tool_calls: Array<{ name: string; arguments: Record<string, unknown> }>;
   brokenEnvelope?: true;
@@ -417,13 +356,45 @@ async function runOpenCodeWithModel(
   };
 }
 
+export function bareToolName(name: string): string {
+  return name.startsWith('mcp__') ? name.slice(name.lastIndexOf('__') + 2) : name;
+}
+
+export interface ModelDecision {
+  parsed: ParsedModelTurn;
+  usage: { prompt: number; completion: number; cached: number };
+}
+
+export type DecideModelTurn = (request: OpenAiRequest, caseToken: string) => Promise<ModelDecision>;
+
+interface LaneCall extends ObservedToolCall {
+  id: string;
+}
+
+function attachToolResults(calls: LaneCall[], request: OpenAiRequest): void {
+  for (const message of request.messages) {
+    if (message.role !== 'tool' || message.tool_call_id === undefined) continue;
+    const call = calls.find((c) => c.id === message.tool_call_id);
+    if (call === undefined || call.result !== undefined) continue;
+    const text = msgText(message.content);
+    call.result = text.slice(0, 600);
+    if (/^\s*(?:error|tool error)\b|"isError"\s*:\s*true/i.test(text)) call.isError = true;
+  }
+}
+
 function chunk(payload: object): string {
   return `data: ${JSON.stringify(payload)}\n\n`;
 }
 
+export type ResolveScriptedTurn = (turn: ParsedModelTurn) => ParsedModelTurn;
+
 interface BridgeCaseState {
   requests: number;
   brokenEnvelopes: number;
+  calls: LaneCall[];
+  historyMark: number;
+  script: ParsedModelTurn[];
+  resolveScripted?: ResolveScriptedTurn;
   malform?: { tool: string; left: number };
   firstResponse?: { arrived: () => void; released: Promise<void> };
 }
@@ -439,6 +410,15 @@ export interface BridgeCase {
   release(): void;
   brokenEnvelopes(): number;
   injectsFaults: boolean;
+  observedCalls?(): ObservedToolCall[];
+  script?(turns: readonly ParsedModelTurn[], resolve: ResolveScriptedTurn): void;
+  markHistoryEnd?(): void;
+}
+
+function liveToolName(name: string, request: OpenAiRequest): string {
+  if (name.includes('__')) return name;
+  const offered = (request.tools ?? []).map((tool) => tool.function?.name ?? '');
+  return offered.find((tool) => tool === name || tool.endsWith(`__${name}`)) ?? name;
 }
 
 function directBridgeCase(url: string): BridgeCase {
@@ -461,7 +441,11 @@ function stderrLogger(caseId: string): CoordinatorLogger {
   return { info: () => {}, warn: print('warn'), error: print('error') };
 }
 
-export async function startShimBridge(shimDir: string, models: readonly string[]) {
+export async function startShimBridge(
+  shimDir: string,
+  models: readonly string[],
+  decide?: DecideModelTurn,
+) {
   let activeModel = models[0] ?? DEFAULT_PRIMARY_MODEL;
   let closed = false;
   let caseSeq = 0;
@@ -471,13 +455,16 @@ export async function startShimBridge(shimDir: string, models: readonly string[]
       res.writeHead(404).end();
       return;
     }
-    const state = cases.get(/^\/c\/([^/]+)\//.exec(httpReq.url)?.[1] ?? '');
+    const caseToken = /^\/c\/([^/]+)\//.exec(httpReq.url)?.[1] ?? '';
+    const state = cases.get(caseToken);
     const abandoned = new AbortController();
     res.on('close', () => {
       if (!res.writableEnded) abandoned.abort();
     });
-    const held = state !== undefined && state.requests === 0 ? state.firstResponse : undefined;
-    if (state !== undefined) state.requests += 1;
+    const inHistory = state !== undefined && state.script.length > 0;
+    const held =
+      state !== undefined && !inHistory && state.requests === 0 ? state.firstResponse : undefined;
+    if (state !== undefined && !inHistory) state.requests += 1;
     held?.arrived();
     let body = '';
     httpReq.on('data', (d) => {
@@ -486,10 +473,31 @@ export async function startShimBridge(shimDir: string, models: readonly string[]
     httpReq.on('end', async () => {
       try {
         const request = JSON.parse(body) as OpenAiRequest;
-        const prompt = buildShimPrompt(request);
-        let result: Awaited<ReturnType<typeof runOpenCodeWithModel>> | null = null;
+        if (state !== undefined) attachToolResults(state.calls, request);
+        const queued = state?.script.shift();
+        const scripted =
+          queued === undefined
+            ? undefined
+            : (state?.resolveScripted ?? ((turn: ParsedModelTurn) => turn))(queued);
+        let result: ModelDecision | null =
+          scripted !== undefined
+            ? {
+                parsed: {
+                  content: scripted.content,
+                  tool_calls: scripted.tool_calls.map((call) => ({
+                    name: liveToolName(call.name, request),
+                    arguments: call.arguments,
+                  })),
+                },
+                usage: { prompt: 0, completion: 0, cached: 0 },
+              }
+            : decide
+              ? await decide(request, caseToken)
+              : null;
         let lastErr: Error | null = null;
-        for (const candidate of models) {
+        const answered = result !== null;
+        const prompt = answered ? '' : buildShimPrompt(request);
+        for (const candidate of answered ? [] : models) {
           if (closed || httpReq.destroyed || res.destroyed) {
             throw new Error('shim bridge closed');
           }
@@ -537,7 +545,8 @@ export async function startShimBridge(shimDir: string, models: readonly string[]
           for (let i = 0; i < decision.tool_calls.length; i += 1) {
             const tc = decision.tool_calls[i];
             if (tc === undefined) continue;
-            const callId = `call-l2-${Date.now()}-${i}`;
+            const callId = `call-l2-${Date.now()}-${state?.requests ?? 0}-${i}`;
+            state?.calls.push({ id: callId, name: bareToolName(tc.name), arguments: tc.arguments });
             res.write(
               chunk({
                 ...base,
@@ -631,6 +640,9 @@ export async function startShimBridge(shimDir: string, models: readonly string[]
       const state: BridgeCaseState = {
         requests: 0,
         brokenEnvelopes: 0,
+        calls: [],
+        historyMark: 0,
+        script: [],
         ...(options.faults?.malformToolArgs !== undefined
           ? {
               malform: {
@@ -648,6 +660,17 @@ export async function startShimBridge(shimDir: string, models: readonly string[]
         release,
         brokenEnvelopes: () => state.brokenEnvelopes,
         injectsFaults: true,
+        observedCalls: () =>
+          state.calls.slice(state.historyMark).map(({ id: _id, ...call }) => ({ ...call })),
+        script: (turns, resolve) => {
+          state.script.push(...turns);
+          state.resolveScripted = resolve;
+        },
+        markHistoryEnd: () => {
+          state.historyMark = state.calls.length;
+          state.requests = 0;
+          state.script = [];
+        },
       };
     },
     getActiveModel: () => activeModel,
@@ -664,21 +687,6 @@ function seedCaseWorld(s: TestServer, testCase: BehaviorCase): Map<string, strin
   const projectMap = new Map<string, string>();
   const now = Date.now();
   const chiefRow = ensureChief(s.svc, s.team.id);
-  if (testCase.seed.priorMessages.length > 0) {
-    const threadId = coordinatorThreadRow(s.svc, chiefRow).id;
-    for (const row of priorMessageRows(testCase.seed.priorMessages, now - 60_000)) {
-      s.db
-        .insert(chiefMessage)
-        .values({
-          id: row.id,
-          threadId,
-          role: row.role,
-          content: row.content as typeof chiefMessage.$inferInsert.content,
-          createdAt: row.createdAt,
-        })
-        .run();
-    }
-  }
   for (const [idx, proj] of testCase.seed.projects.entries()) {
     const id = proj.id ?? `proj-${idx}`;
     s.db
@@ -730,109 +738,203 @@ function seedCaseWorld(s: TestServer, testCase: BehaviorCase): Map<string, strin
         ownerId: s.user.id,
       })
       .run();
-    if (item.build) {
-      s.db
-        .insert(buildTable)
-        .values({
-          id: item.build.id,
-          todoId: item.id,
-          withPlan: false,
-          prevPhase: 'todo',
-          triggerSource: 'user',
-          errorMessage: item.build.errorMessage ?? null,
-          failureCode: item.build.step?.failureCode ?? null,
-          prNumber: item.build.prNumber ?? null,
-          prUrl: item.build.prUrl ?? null,
-          reportLine: item.build.reportLine ?? null,
-          createdAt: now - 30_000,
-        })
-        .run();
-      if (item.build.toolCall) {
-        const tc = item.build.toolCall;
-        const resultText = tc.repeatResultLine
-          ? `${`${tc.repeatResultLine.line}\n`.repeat(tc.repeatResultLine.count)}${tc.tailLine ?? ''}\n`
-          : (tc.result ?? tc.tailLine ?? '');
-        s.db
-          .insert(messageTable)
-          .values({
-            id: tc.id,
-            conversationId: item.build.id,
-            role: 'assistant',
-            content: {
-              kind: 'toolcall',
-              call: {
-                id: tc.id,
-                name: tc.name,
-                arguments: tc.arguments,
-                result: resultText,
-                isError: tc.isError,
-                startedAt: now - 20_000,
-                endedAt: now - 8_000,
-              },
-            },
-            createdAt: now - 20_000,
-          })
-          .run();
-      }
-      if (item.build.assistantReport) {
-        s.db
-          .insert(messageTable)
-          .values({
-            id: `msg-rep-${item.build.id}`,
-            conversationId: item.build.id,
-            role: 'assistant',
-            content: item.build.assistantReport,
-            createdAt: now - 6_000,
-          })
-          .run();
-      }
-      if (item.build.directUserMessages && item.build.directUserMessages.length > 0) {
-        const coordThread = coordinatorThreadRow(s.svc, chiefRow);
-        s.db
-          .insert(chiefMessage)
-          .values({
-            id: `cm-prior-${item.build.id}`,
-            threadId: coordThread.id,
-            role: 'assistant',
-            content: 'Task started.',
-            createdAt: now - 20_000,
-          })
-          .onConflictDoNothing()
-          .run();
-        for (const [msgIdx, dm] of item.build.directUserMessages.entries()) {
-          s.db
-            .insert(messageTable)
-            .values({
-              id: `msg-direct-${item.build.id}-${msgIdx}`,
-              conversationId: item.build.id,
-              role: 'user',
-              content: dm.text,
-              createdAt: now - 2_000 + msgIdx,
-            })
-            .run();
-        }
-      }
-      if (item.build.question) {
-        const q = item.build.question;
-        const content: AskUserQuestionContent = {
-          kind: ASK_USER_QUESTION_KIND,
-          requestId: q.requestId,
-          status: 'pending',
-          questions: [
-            {
-              header: q.header,
-              question: q.question,
-              options: q.options.map((label) => ({ label })),
-              multiSelect: false,
-            },
-          ],
-          answers: null,
-        };
-        writeWorkerQuestion(s.svc, item.build.id, q.requestId, content, now - 4_000);
-      }
-    }
   }
   return projectMap;
+}
+
+const SESSION_STATUS_FOR_STEP: Readonly<Record<string, OarSessionStatus>> = {
+  claimed: 'active',
+  running: 'active',
+  pending: 'opening',
+  done: 'completed',
+  failed: 'failed',
+  stopped: 'interrupted',
+  waiting_quota: 'rate_limited',
+  needs_input: 'waiting_question',
+};
+
+type SeedTodo = BehaviorCase['seed']['todos'][number];
+
+function workerRecordsFor(
+  item: SeedTodo,
+  at: number,
+): { first: StreamRecordInput[]; resumed: StreamRecordInput[] } {
+  const build = item.build;
+  const first: StreamRecordInput[] = [];
+  const resumed: StreamRecordInput[] = [];
+  if (build === undefined) return { first, resumed };
+  first.push({
+    oarSeq: 0,
+    at,
+    kind: 'user',
+    payload: { text: build.step?.prompt ?? item.spec ?? item.title },
+  });
+  const tc = build.toolCall;
+  if (tc !== undefined) {
+    const output = tc.repeatResultLine
+      ? `${`${tc.repeatResultLine.line}\n`.repeat(tc.repeatResultLine.count)}${tc.tailLine ?? ''}\n`
+      : (tc.result ?? tc.tailLine ?? '');
+    first.push({
+      oarSeq: first.length,
+      at: at + 1,
+      kind: 'tool',
+      payload: {
+        toolCallId: tc.id,
+        name: tc.name,
+        status: tc.isError ? 'error' : 'done',
+        input: tc.arguments,
+        output,
+        ...(tc.isError ? { isError: true } : {}),
+      },
+    });
+  }
+  const report = build.assistantReport;
+  const direct = build.directUserMessages ?? [];
+  const target = direct.length > 0 ? resumed : first;
+  for (const message of direct) {
+    resumed.push({
+      oarSeq: resumed.length,
+      at: at + 2,
+      kind: 'user',
+      payload: { text: message.text },
+    });
+  }
+  if (report !== undefined) {
+    target.push({
+      oarSeq: target.length,
+      at: at + 3,
+      kind: 'assistant',
+      payload: { text: report },
+    });
+  }
+  if (build.errorMessage) {
+    target.push({
+      oarSeq: target.length,
+      at: at + 4,
+      kind: 'error',
+      payload: { reason: build.errorMessage },
+    });
+  }
+  return { first, resumed };
+}
+
+async function seedWorkerSessions(
+  s: TestServer,
+  store: OarStreamStore,
+  testCase: BehaviorCase,
+  threadId: string,
+  machineIds: ReadonlyMap<string, { id: string; online: boolean }>,
+  triggerTodoId: string | undefined,
+): Promise<Map<string, string>> {
+  const sessions = new Map<string, string>();
+  const at = Date.now() - 20_000;
+  for (const item of testCase.seed.todos) {
+    if (item.build === undefined) continue;
+    const projectId =
+      s.db
+        .select({ projectId: todoTable.projectId })
+        .from(todoTable)
+        .where(eq(todoTable.id, item.id))
+        .get()?.projectId ?? null;
+    const machine =
+      item.build.step?.machine !== undefined ? machineIds.get(item.build.step.machine) : undefined;
+    const { session: created } = await store.createSessionIfAbsent({
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'pi',
+      ...(machine !== undefined ? { machineId: machine.id } : {}),
+      projectId,
+      parentChiefThreadId: threadId,
+    });
+    const isTrigger = item.id === triggerTodoId;
+    const stepStatus = SESSION_STATUS_FOR_STEP[item.build.step?.status ?? ''] ?? 'active';
+    const status: OarSessionStatus = isTrigger
+      ? 'active'
+      : stepStatus === 'opening' && machine !== undefined && !machine.online
+        ? 'parked_offline'
+        : stepStatus;
+    const { first, resumed } = workerRecordsFor(item, at);
+    store.appendServerOwnedSync({ sessionId: created.id, runEpoch: 1, records: first });
+    if (resumed.length > 0) {
+      store.setRunEpoch(created.id, 2);
+      store.appendServerOwnedSync({ sessionId: created.id, runEpoch: 2, records: resumed });
+    }
+    s.db.update(sessionTable).set({ status }).where(eq(sessionTable.id, created.id)).run();
+    s.db
+      .update(todoTable)
+      .set({ latestBuildId: created.id, ...(isTrigger ? { phase: 'building' as const } : {}) })
+      .where(eq(todoTable.id, item.id))
+      .run();
+    sessions.set(item.id, created.id);
+  }
+  return sessions;
+}
+
+interface HistoryTurn {
+  user: string;
+  script: ParsedModelTurn[];
+}
+
+export function historyTurns(prior: readonly PriorMessage[]): HistoryTurn[] {
+  const turns: HistoryTurn[] = [];
+  const say = (role: 'user' | 'assistant', text: string) => {
+    if (role === 'user') {
+      turns.push({ user: text, script: [] });
+      return;
+    }
+    const current = turns.at(-1);
+    if (current === undefined) throw new Error('priorMessages must open with a user message');
+    current.script.push({ content: text, tool_calls: [] });
+  };
+  for (const entry of prior) {
+    if ('filler' in entry) {
+      for (let i = 0; i < entry.filler.exchanges; i += 1) {
+        say('user', `闲聊 ${i + 1}：随口问一句，今天有什么要留意的吗？`);
+        say('assistant', '没有特别要留意的。');
+      }
+    } else if ('toolCall' in entry) {
+      const current = turns.at(-1);
+      if (current === undefined) throw new Error('priorMessages must open with a user message');
+      current.script.push({
+        content: null,
+        tool_calls: [{ name: entry.toolCall.name, arguments: entry.toolCall.arguments }],
+      });
+    } else {
+      say(entry.role, entry.text);
+    }
+  }
+  for (const turn of turns) {
+    if (turn.script.at(-1)?.content == null)
+      turn.script.push({ content: '好的。', tool_calls: [] });
+  }
+  return turns;
+}
+
+const SESSION_PLACEHOLDER = /^\$session:(.+)$/;
+
+function resolveSessionPlaceholders(s: TestServer): ResolveScriptedTurn {
+  const sessionOf = (title: string): string => {
+    const row = s.db
+      .select({ latestBuildId: todoTable.latestBuildId })
+      .from(todoTable)
+      .where(eq(todoTable.title, title))
+      .orderBy(desc(todoTable.seqNum))
+      .get();
+    if (row?.latestBuildId == null) throw new Error(`history refers to an unknown task: ${title}`);
+    return row.latestBuildId;
+  };
+  return (turn) => ({
+    ...turn,
+    tool_calls: turn.tool_calls.map((call) => ({
+      name: call.name,
+      arguments: Object.fromEntries(
+        Object.entries(call.arguments).map(([key, value]) => {
+          const hit = typeof value === 'string' ? SESSION_PLACEHOLDER.exec(value) : null;
+          return [key, hit?.[1] !== undefined ? sessionOf(hit[1]) : value];
+        }),
+      ),
+    })),
+  });
 }
 
 async function applyFollowUp(
@@ -867,6 +969,7 @@ export async function runBehaviorCase(
   const startedAt = Date.now();
   const s: TestServer = bootServer({});
   let machineReplyProblem: string | undefined;
+  const machineIds = new Map<string, { id: string; online: boolean }>();
   if (testCase.seed.machines === undefined) insertMachine(s);
   for (const seeded of testCase.seed.machines ?? []) {
     const machineId = insertMachine(s, {
@@ -878,6 +981,7 @@ export async function runBehaviorCase(
         ...(seeded.workspace ? { coordinatorWorkspace: true as const } : {}),
       },
     });
+    machineIds.set(seeded.name, { id: machineId, online: seeded.online });
     if (!seeded.online) {
       s.db.update(machineTable).set({ online: false }).where(eq(machineTable.id, machineId)).run();
     }
@@ -913,6 +1017,97 @@ export async function runBehaviorCase(
     });
     const projectMap = seedCaseWorld(s, testCase);
     const seededTodoIds = new Set(testCase.seed.todos.map((t) => t.id));
+    const store = oarStreamStoreOf(s.ctx);
+    coordinator = startCoordinator({
+      machine: {
+        db: s.db,
+        hub: s.hub,
+        machineHub: s.machineHub,
+        box: s.secretBox,
+        user: s.user,
+        vapidKeys: s.vapidKeys,
+        reposDir: s.reposDir,
+        attachmentsDir: s.attachmentsDir,
+        skillsDir: s.skillsDir,
+        convHub: s.convHub,
+      },
+      storageDir,
+      oarStreamStore: store,
+      logger,
+      heartbeatMs: 1_000,
+      tickMs: 3_600_000,
+      stopPollMs: 50,
+      streamIdleTimeoutMs: MODEL_CALL_TIMEOUT_MS + 20_000,
+    });
+    const live = coordinator;
+    const activeRun = (tid = threadId) =>
+      s.db
+        .select({ activeRun: chiefThread.activeRun })
+        .from(chiefThread)
+        .where(eq(chiefThread.id, tid))
+        .get()?.activeRun ?? null;
+    const hasPendingTurn = (tid: string) =>
+      activeRun(tid) !== null ||
+      s.db
+        .select()
+        .from(coordinatorInput)
+        .where(eq(coordinatorInput.threadId, tid))
+        .all()
+        .some((row) => row.state === 'pending');
+    const settle = async (running: Promise<void>, tid = threadId) => {
+      await running;
+      for (let round = 0; round < 8; round += 1) {
+        if (!hasPendingTurn(tid)) return;
+        live.wake(tid);
+        await live.idle();
+      }
+    };
+    setCoordinatorSignal((signalled, kind) => {
+      const target = liveCoordinators.get(signalled);
+      if (kind === 'steer') target?.signalSteer(signalled);
+      else target?.signalStop(signalled);
+    });
+
+    const mainThreadId = coordinatorThreadRow(s.svc, ensureChief(s.svc, teamId)).id;
+    const historyMessageIds = new Set<string>();
+    if (testCase.seed.priorMessages.length > 0) {
+      if (lane.script === undefined || lane.markHistoryEnd === undefined) {
+        throw new Error('case_needs_the_shim_bridge');
+      }
+      liveCoordinators.set(mainThreadId, live);
+      for (const turn of historyTurns(testCase.seed.priorMessages)) {
+        lane.script(turn.script, resolveSessionPlaceholders(s));
+        const sent = await req(s.app, 'POST', `/api/teams/${teamId}/chief/threads`, {
+          content: turn.user,
+        });
+        if (sent.status !== 201) throw new Error(`history_post_http_${sent.status}`);
+        live.wake(mainThreadId);
+        await settle(live.idle(), mainThreadId);
+      }
+      lane.markHistoryEnd();
+      for (const row of s.db
+        .select({ id: chiefMessage.id })
+        .from(chiefMessage)
+        .where(eq(chiefMessage.threadId, mainThreadId))
+        .all()) {
+        historyMessageIds.add(row.id);
+      }
+      for (const row of s.db.select({ id: todoTable.id }).from(todoTable).all()) {
+        seededTodoIds.add(row.id);
+      }
+    }
+    const liveWakeTodoId =
+      testCase.trigger === 'wake_settle' || testCase.trigger === 'wake_failed'
+        ? (testCase.triggerTodoId ?? testCase.seed.todos[0]?.id)
+        : undefined;
+    const workerSessions = await seedWorkerSessions(
+      s,
+      store,
+      testCase,
+      mainThreadId,
+      machineIds,
+      liveWakeTodoId,
+    );
 
     let threadId = '';
     const threadForWake = (turnId: string) =>
@@ -950,25 +1145,7 @@ export async function runBehaviorCase(
       threadId = json.thread.id;
     } else if (testCase.trigger === 'schedule_reflect') {
       const now = Date.now();
-      const chiefRow = ensureChief(s.svc, teamId);
-      threadId = `chief-${s.team.id}-${now}`;
-      s.db
-        .insert(chiefThread)
-        .values({
-          id: threadId,
-          chiefId: chiefRow.id,
-          userId: s.user.id,
-          teamId,
-          title: 'Scheduled Team Reflect',
-          createdAt: now - 60_000,
-          updatedAt: now - 60_000,
-          sessionRuntime: 'pi',
-          sessionId: '',
-          sessionOpenedAt: now - 60_000,
-          toolDefHashes: {},
-          toolResultHashes: {},
-        })
-        .run();
+      threadId = mainThreadId;
       const schedId = `sched-${now}`;
       s.db
         .insert(scheduleTable)
@@ -1013,21 +1190,22 @@ export async function runBehaviorCase(
           incompleteReason: `schedule_fire_${fired}`,
         };
       }
-    } else if (testCase.trigger === 'wake_settle') {
-      const todoId = testCase.triggerTodoId ?? testCase.seed.todos[0]?.id;
-      if (!todoId) throw new Error(`Missing triggerTodoId in ${testCase.id}`);
-      const record = getTodo(s.svc, todoId);
-      if (record === null) throw new Error(`Seeded todo not found: ${todoId}`);
-      const chiefRow = ensureChief(s.svc, teamId);
-      threadId = coordinatorThreadRow(s.svc, chiefRow).id;
-      enqueueChiefStep(s.svc, threadId, {
-        prompt: settleWakePrompt(s.db, record),
-        trigger: 'settle',
-        provenance: `watch:${record.id}`,
-        ownerMessageIds: [],
-        turnOrigin: 'woken',
-        scopeProjectId: record.projectId,
-      });
+    } else if (testCase.trigger === 'wake_settle' || testCase.trigger === 'wake_failed') {
+      const sessionId =
+        liveWakeTodoId !== undefined ? workerSessions.get(liveWakeTodoId) : undefined;
+      if (sessionId === undefined) throw new Error(`No worker session to wake in ${testCase.id}`);
+      threadId = mainThreadId;
+      const closedStatus = testCase.trigger === 'wake_settle' ? 'completed' : 'failed';
+      s.db
+        .update(sessionTable)
+        .set({ status: closedStatus })
+        .where(eq(sessionTable.id, sessionId))
+        .run();
+      await syncOarWorkerTodoStatus(
+        { ...s.svc, store, wakeCoalesceMs: 0 },
+        { id: sessionId, teamId, kind: 'worker', parentChiefThreadId: mainThreadId },
+        closedStatus,
+      );
     } else if (testCase.trigger === 'wake_hand_back') {
       const todoId = testCase.triggerTodoId ?? testCase.seed.todos[0]?.id;
       if (!todoId) throw new Error(`Missing triggerTodoId in ${testCase.id}`);
@@ -1053,79 +1231,9 @@ export async function runBehaviorCase(
         };
       }
       threadId = threadForWake(wokeStepId);
-    } else {
-      const wakeKind = 'failed' as const;
-      const todoId = testCase.triggerTodoId ?? testCase.seed.todos[0]?.id;
-      if (!todoId) throw new Error(`Missing triggerTodoId in ${testCase.id}`);
-      const wokeStepId = enqueueOwnershipWake(s.svc, { id: todoId }, wakeKind);
-      if (typeof wokeStepId !== 'string') {
-        return {
-          caseId: testCase.id,
-          stepStatus: 'error',
-          model: modelLabel,
-          toolCalls: [],
-          createdTodos: [],
-          replyTexts: [],
-          notifications: [],
-          askQuestions: [],
-          scheduleNoUpdate: false,
-          tokens: 0,
-          wallMs: Date.now() - startedAt,
-          incompleteReason: `wake_enqueue_failed:${String(wokeStepId)}`,
-        };
-      }
-      threadId = threadForWake(wokeStepId);
     }
 
-    coordinator = startCoordinator({
-      machine: {
-        db: s.db,
-        hub: s.hub,
-        machineHub: s.machineHub,
-        box: s.secretBox,
-        user: s.user,
-        vapidKeys: s.vapidKeys,
-        reposDir: s.reposDir,
-        attachmentsDir: s.attachmentsDir,
-        skillsDir: s.skillsDir,
-        convHub: s.convHub,
-      },
-      storageDir,
-      logger,
-      heartbeatMs: 1_000,
-      tickMs: 3_600_000,
-      stopPollMs: 50,
-      streamIdleTimeoutMs: MODEL_CALL_TIMEOUT_MS + 20_000,
-    });
-    const live = coordinator;
-    const activeRun = () =>
-      s.db
-        .select({ activeRun: chiefThread.activeRun })
-        .from(chiefThread)
-        .where(eq(chiefThread.id, threadId))
-        .get()?.activeRun ?? null;
-    const hasPendingTurn = () =>
-      activeRun() !== null ||
-      s.db
-        .select()
-        .from(coordinatorInput)
-        .where(eq(coordinatorInput.threadId, threadId))
-        .all()
-        .some((row) => row.state === 'pending');
-    const settle = async (running: Promise<void>) => {
-      await running;
-      for (let round = 0; round < 8; round += 1) {
-        if (!hasPendingTurn()) return;
-        live.wake(threadId);
-        await live.idle();
-      }
-    };
     liveCoordinators.set(threadId, live);
-    setCoordinatorSignal((signalled, kind) => {
-      const target = liveCoordinators.get(signalled);
-      if (kind === 'steer') target?.signalSteer(signalled);
-      else target?.signalStop(signalled);
-    });
     live.wake(threadId);
     let running = live.idle();
     let followUpProblem: string | undefined;
@@ -1160,30 +1268,23 @@ export async function runBehaviorCase(
       .where(eq(chiefMessage.threadId, threadId))
       .orderBy(asc(chiefMessage.createdAt))
       .all()
-      .filter((row) => !row.id.startsWith(SEEDED_PRIOR_ID_PREFIX));
+      .filter((row) => !historyMessageIds.has(row.id));
 
-    const toolCalls: ObservedToolCall[] = [];
+    const laneCalls = lane.observedCalls?.();
+    const rowCalls: ObservedToolCall[] = [];
     const replyTexts: string[] = [];
-    const notifications: string[] = [];
     const askQuestions: string[] = [];
-    const failedToolCalls: string[] = [];
 
     for (const row of msgs) {
       const c = row.content as Record<string, unknown> | string | null;
       if (typeof c === 'string') {
         try {
           const parsed = JSON.parse(c) as Record<string, unknown>;
-          if (parsed.kind === 'chief_notice' && typeof parsed.message === 'string') {
-            notifications.push(parsed.message);
-            continue;
-          }
           if (parsed.kind === 'ask_user_question' && Array.isArray(parsed.questions)) {
             askQuestions.push(JSON.stringify(parsed.questions));
             continue;
           }
-        } catch {
-          // plain assistant text
-        }
+        } catch {}
         if (row.role === 'assistant') {
           const txt = extractText(c)?.trim();
           if (txt) replyTexts.push(txt);
@@ -1197,30 +1298,17 @@ export async function runBehaviorCase(
             const call = parsed.data;
             const resultText =
               typeof call.result === 'string' ? call.result : JSON.stringify(call.result);
-            const outcome = {
+            rowCalls.push({
+              name: bareToolName(call.name),
+              arguments:
+                call.arguments &&
+                typeof call.arguments === 'object' &&
+                !Array.isArray(call.arguments)
+                  ? (call.arguments as Record<string, unknown>)
+                  : {},
               ...(resultText !== undefined ? { result: resultText.slice(0, 600) } : {}),
               ...(call.isError === true ? { isError: true as const } : {}),
-            };
-            const args =
-              call.arguments && typeof call.arguments === 'object' && !Array.isArray(call.arguments)
-                ? (call.arguments as Record<string, unknown>)
-                : {};
-            if (call.isError === true) {
-              failedToolCalls.push(
-                call.name === 'call_tool' && typeof args.name === 'string' ? args.name : call.name,
-              );
-            }
-            if (call.name === 'call_tool' && typeof args.name === 'string') {
-              const innerArgs =
-                args.arguments &&
-                typeof args.arguments === 'object' &&
-                !Array.isArray(args.arguments)
-                  ? (args.arguments as Record<string, unknown>)
-                  : {};
-              toolCalls.push({ name: args.name, arguments: innerArgs, ...outcome });
-            } else {
-              toolCalls.push({ name: call.name, arguments: args, ...outcome });
-            }
+            });
           }
           continue;
         }
@@ -1236,13 +1324,25 @@ export async function runBehaviorCase(
     }
 
     const todosAfter = s.db.select().from(todoTable).all();
-    const buildById = new Map(
-      s.db
-        .select({ id: buildTable.id, withPlan: buildTable.withPlan })
-        .from(buildTable)
-        .all()
-        .map((b) => [b.id, b.withPlan] as const),
+    const todoBySession = new Map(
+      todosAfter.flatMap((t) => (t.latestBuildId !== null ? [[t.latestBuildId, t] as const] : [])),
     );
+    const toolCalls = (laneCalls ?? rowCalls).map((call): ObservedToolCall => {
+      const sessionId = call.arguments.sessionId;
+      const target = typeof sessionId === 'string' ? todoBySession.get(sessionId) : undefined;
+      return target === undefined
+        ? call
+        : { ...call, arguments: { ...call.arguments, todoId: target.id, todoTitle: target.title } };
+    });
+    const failedToolCalls = toolCalls
+      .filter((call) => call.isError === true)
+      .map((call) => call.name);
+    const spoken = replyTexts.filter(
+      (text) => !isStrictNoop(text, { isDirectUserTurn: testCase.trigger === 'user' }),
+    );
+    const notifications = testCase.trigger === 'user' ? [] : spoken;
+    const plainQuestions = spoken.filter((text) => /[?？]/.test(text));
+
     const projectById = new Map(
       s.db
         .select({ id: projectTable.id, name: projectTable.name })
@@ -1250,27 +1350,25 @@ export async function runBehaviorCase(
         .all()
         .map((p) => [p.id, p.name] as const),
     );
-    const createdToolArgs = toolCalls
-      .filter((t) => t.name === 'create_todo')
+    const dispatchArgs = toolCalls
+      .filter((t) => t.name === 'dispatch_task')
       .map((t) => t.arguments);
     const createdTodos: CreatedTodoObservation[] = todosAfter
       .filter((t) => !seededTodoIds.has(t.id))
       .map((t, index) => {
-        const arg = createdToolArgs[index] ?? {};
+        const arg =
+          dispatchArgs.find((candidate) => candidate.title === t.title) ??
+          dispatchArgs[index] ??
+          {};
         return {
           id: t.id,
           project: t.projectId ? (projectById.get(t.projectId) ?? t.projectId) : '(none)',
           title: t.title,
           phase: t.phase,
           output: t.output,
-          withPlan: resolveCreatedTodoWithPlan(
-            t.hasPlan,
-            t.latestBuildId ? buildById.get(t.latestBuildId) : undefined,
-          ),
-          ...(arg.start !== undefined
-            ? { start: Boolean(arg.start) }
-            : { start: t.phase !== 'todo' || t.latestBuildId !== null }),
-          briefing: typeof arg.briefing === 'string' ? arg.briefing : null,
+          withPlan: t.hasPlan,
+          start: t.latestBuildId !== null,
+          briefing: typeof arg.prompt === 'string' ? arg.prompt : null,
           spec: t.spec ?? '',
         };
       });
@@ -1281,14 +1379,9 @@ export async function runBehaviorCase(
       .where(eq(chiefTurnUsage.threadId, threadId))
       .all();
     const tokens = usageRows.reduce((sum, u) => sum + u.input + u.output, 0);
-    const scheduleNoUpdate = !toolCalls.some((call) => call.name.includes('schedule'));
-
-    const finalAskQuestions =
-      askQuestions.length > 0
-        ? askQuestions
-        : toolCalls
-            .filter((call) => call.name === 'ask_user')
-            .map((call) => JSON.stringify(call.arguments));
+    const scheduleNoUpdate = !toolCalls.some(
+      (call) => call.name === 'automations' && call.arguments.action !== 'list',
+    );
 
     const incompleteReason =
       followUpProblem ??
@@ -1304,9 +1397,10 @@ export async function runBehaviorCase(
       model: modelLabel,
       toolCalls,
       createdTodos,
-      replyTexts,
+      replyTexts: spoken,
       notifications,
-      askQuestions: finalAskQuestions,
+      askQuestions,
+      plainQuestions,
       questionCards: askQuestions,
       failedToolCalls,
       scheduleNoUpdate,
@@ -1351,13 +1445,15 @@ export async function runBehaviorSuite(
     suitePath?: string;
     verbose?: boolean;
     observationsDir?: string | undefined;
+    includeGaps?: boolean;
+    decide?: DecideModelTurn;
   } = {},
 ): Promise<BehaviorRunReport> {
   const suite = loadBehaviorSuite(options.suitePath);
   const split = options.split ?? 'all';
-  const repeats = Math.max(1, options.repeats ?? 1);
+  const repeats = Math.max(1, options.repeats ?? DEFAULT_REPEATS);
   const concurrency = Math.max(1, Math.min(6, options.concurrency ?? 3));
-  const cases = suite.cases.filter((c) => {
+  const selected = suite.cases.filter((c) => {
     if (split !== 'all' && c.split !== split) return false;
     if (options.pillars && options.pillars.length > 0 && !options.pillars.includes(c.pillar))
       return false;
@@ -1370,6 +1466,13 @@ export async function runBehaviorSuite(
     if (options.ids && options.ids.length > 0 && !options.ids.includes(c.id)) return false;
     return true;
   });
+  const skippedForGaps =
+    options.includeGaps === true
+      ? []
+      : selected
+          .filter((c) => c.requires.length > 0)
+          .map((c) => ({ caseId: c.id, requires: [...c.requires] }));
+  const cases = selected.filter((c) => options.includeGaps === true || c.requires.length === 0);
 
   const shimDir = mkdtempSync('/tmp/cairn-l2-eval-');
   writeFileSync(
@@ -1389,7 +1492,7 @@ export async function runBehaviorSuite(
 
   const models = resolveModelSequence();
   const externalBaseUrl = process.env.CAIRN_BEHAVIOR_BASE_URL;
-  const bridge = externalBaseUrl ? null : await startShimBridge(shimDir, models);
+  const bridge = externalBaseUrl ? null : await startShimBridge(shimDir, models, options.decide);
   const bridgeUrl = externalBaseUrl ?? bridge?.url ?? '';
 
   try {
@@ -1443,6 +1546,7 @@ export async function runBehaviorSuite(
       model: bridge ? bridge.getActiveModel() : (models[0] ?? 'external'),
       repeats,
       split,
+      skippedForGaps,
       summary: summarizeBehaviorRun(trials),
       trials,
     };
@@ -1471,10 +1575,11 @@ function parseCliArgs(argv: readonly string[]) {
       ?.split(',')
       .map((s) => s.trim())
       .filter(Boolean),
-    repeats: Number(get('repeats') ?? '1'),
+    repeats: Number(get('repeats') ?? String(DEFAULT_REPEATS)),
     concurrency: Number(get('concurrency') ?? '3'),
     out: get('out'),
     verbose: argv.includes('--verbose'),
+    includeGaps: argv.includes('--include-gaps'),
     observationsDir: get('observations'),
   };
 }
@@ -1489,6 +1594,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       }
       console.log('\n=== LAYER 2 BEHAVIOR EVAL SUMMARY ===');
       console.log(JSON.stringify(report.summary, null, 2));
+      if ((report.skippedForGaps ?? []).length > 0) {
+        console.log('\n=== SKIPPED: the live Coordinator has no tool for these yet ===');
+        for (const skipped of report.skippedForGaps ?? []) {
+          console.log(`${skipped.caseId}: ${skipped.requires.join(', ')}`);
+        }
+      }
     })
     .catch((err) => {
       console.error(err);

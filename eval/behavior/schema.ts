@@ -170,6 +170,20 @@ export const modelFaultsSchema = z.object({
 });
 export type ModelFaults = z.infer<typeof modelFaultsSchema>;
 
+export const LIVE_GAPS = [
+  'task-lookup',
+  'team-overview',
+  'machine-status',
+  'machine-tools',
+  'history-search',
+  'hand-back',
+  'ask-card',
+  'park-todo',
+  'failed-wake-notice',
+] as const;
+export const liveGapSchema = z.enum(LIVE_GAPS);
+export type LiveGap = z.infer<typeof liveGapSchema>;
+
 export const behaviorExpectationSchema = z.object({
   mustCallTools: z.array(z.string()).default([]),
   mustCallAnyTools: z.array(z.string()).default([]),
@@ -228,6 +242,7 @@ export const behaviorExpectationSchema = z.object({
   maxOwnerInterruptions: z.number().int().nonnegative().optional(),
   minOwnerInterruptions: z.number().int().nonnegative().optional(),
   mustBeSilent: z.boolean().default(false),
+  mustNotify: z.boolean().default(false),
 });
 
 export const behaviorCaseSchema = z.object({
@@ -251,6 +266,7 @@ export const behaviorCaseSchema = z.object({
   family: behaviorFamilySchema.optional(),
   followUps: z.array(followUpSchema).default([]),
   modelFaults: modelFaultsSchema.optional(),
+  requires: z.array(liveGapSchema).default([]),
   seed: seedSchema.default(() => ({
     projects: [],
     todos: [],
@@ -329,6 +345,7 @@ export interface BehaviorObservation {
   replyTexts: string[];
   notifications: string[];
   askQuestions: string[];
+  plainQuestions?: string[];
   questionCards?: string[];
   failedToolCalls?: string[];
   scheduleNoUpdate: boolean;
@@ -357,8 +374,21 @@ export interface BehaviorTrialResult {
   replyTexts?: string[];
   notifications?: string[];
   askQuestions?: string[];
+  plainQuestions?: string[];
   questionCards?: string[];
   failedToolCalls?: string[];
+}
+
+export interface RepeatSpread {
+  repeats: number;
+  passRates: number[];
+  min: number;
+  max: number;
+  stddev: number;
+  wilsonLow: number;
+  wilsonHigh: number;
+  flakyCases: string[];
+  passCountsByCase: Record<string, string>;
 }
 
 export interface PillarMetrics {
@@ -401,6 +431,7 @@ export interface BehaviorRunSummary {
   medianWallMs: number;
   byPillar: Record<BehaviorPillar, PillarMetrics>;
   byFamily: Record<BehaviorFamily, FamilyCounts>;
+  spread: RepeatSpread;
 }
 
 export interface BehaviorRunReport {
@@ -409,6 +440,7 @@ export interface BehaviorRunReport {
   model: string;
   repeats: number;
   split: 'all' | BehaviorSplit;
+  skippedForGaps?: Array<{ caseId: string; requires: LiveGap[] }>;
   summary: BehaviorRunSummary;
   trials: BehaviorTrialResult[];
 }
