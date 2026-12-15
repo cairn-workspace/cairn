@@ -1,4 +1,5 @@
 import type {
+  FailureClass,
   Frame,
   RawEvent,
   RequestRecord,
@@ -7,6 +8,90 @@ import type {
 } from '@botiverse/oar';
 import { appRequestKind, appRequestText } from '@botiverse/oar/observe';
 import type { StreamRecordInput, StreamRecordKind } from '@cairn/shared';
+
+const CONCRETE_FAILURE_CLASSES: ReadonlySet<FailureClass> = new Set([
+  'auth',
+  'quota',
+  'rate_limited',
+  'billing',
+  'model_unavailable',
+  'overloaded',
+  'provider',
+  'runtime_exited',
+  'invalid_request',
+  'output_schema',
+  'input_too_large',
+  'model_refused',
+  'limit_reached',
+]);
+
+export interface FailureClassInput {
+  readonly failure?: string | null;
+  readonly reason?: string | null;
+  readonly event?: string | null;
+  readonly code?: string | number | null;
+}
+
+const REASON_PATTERNS: ReadonlyArray<readonly [FailureClass, RegExp]> = [
+  [
+    'billing',
+    /\b(?:credit balance|insufficient[\s_-]*(?:credit|credits|funds|balance)|billing|payment required|402)\b/i,
+  ],
+  ['quota', /\b(?:quota|usage limit|exhausted|resets? at)\b/i],
+  ['rate_limited', /\b(?:rate[\s_-]*limit|too many requests|429|retry[\s_-]*after)\b/i],
+  [
+    'auth',
+    /\b(?:unauthorized|invalid[\s_-]*api[\s_-]*key|authentication|401|forbidden|403|not logged in|expired token)\b/i,
+  ],
+  [
+    'model_unavailable',
+    /(?:invalid value\s+['"]?[^'"]+['"]?\s+for config option\s+['"]?model['"]?|model[\s_-]*not[\s_-]*found|unknown model|unsupported model|model unavailable|model\s+['"]?[^'"]+['"]?\s+does not exist)/i,
+  ],
+  [
+    'input_too_large',
+    /\b(?:context[\s_-]*length|prompt(?: is)? too long|too many tokens|input_too_large|maximum context)\b/i,
+  ],
+  [
+    'invalid_request',
+    /\b(?:invalid params|-32602|invalid_request|bad request|400|workspace prepare failed|git clone failed)\b/i,
+  ],
+  ['overloaded', /\b(?:overloaded|529|503|service unavailable|capacity)\b/i],
+  [
+    'provider',
+    /\b(?:econnrefused|etimedout|econnreset|enotfound|fetch failed|502|504|500|internal server error|network)\b/i,
+  ],
+  [
+    'runtime_exited',
+    /\b(?:exited|runtime_exit|enoent|sigterm|sigkill|eaddrinuse|spawn\b.+\bfailed)\b/i,
+  ],
+];
+
+export function classifyOarFailureClass(input: FailureClassInput): FailureClass {
+  const explicit = typeof input.failure === 'string' ? input.failure.trim() : '';
+  if (explicit !== '' && CONCRETE_FAILURE_CLASSES.has(explicit as FailureClass)) {
+    return explicit as FailureClass;
+  }
+  const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+  if (reason !== '') {
+    for (const [cls, pattern] of REASON_PATTERNS) {
+      if (pattern.test(reason)) return cls;
+    }
+  }
+  const event = typeof input.event === 'string' ? input.event.trim() : '';
+  const code = input.code !== undefined && input.code !== null ? String(input.code).trim() : '';
+  if (
+    event === 'exited' ||
+    event === 'opening_timeout' ||
+    code === 'runtime_exit' ||
+    code === 'runtime_exited'
+  ) {
+    return 'runtime_exited';
+  }
+  if (event === 'runner_refused') {
+    return 'invalid_request';
+  }
+  return 'unknown';
+}
 
 export type OarStreamRecordPart = Omit<StreamRecordInput, 'oarSeq'>;
 
@@ -61,7 +146,28 @@ function mapRuntimeEvent(record: Frame, event: RuntimeEventBody): OarStreamRecor
     case 'turn_ended': {
       const { kind: eventKind, outcome, ...eventDetails } = event;
       const { kind: outcomeKind, ...outcomeDetails } = outcome;
-      return part(record, outcomeKind === 'failed' ? 'error' : 'lifecycle', {
+      if (outcomeKind === 'failed') {
+        const failure = classifyOarFailureClass({
+          failure:
+            typeof (outcomeDetails as { failure?: unknown }).failure === 'string'
+              ? (outcomeDetails as { failure: string }).failure
+              : null,
+          reason:
+            typeof (outcomeDetails as { reason?: unknown }).reason === 'string'
+              ? (outcomeDetails as { reason: string }).reason
+              : null,
+          event: eventKind,
+        });
+        return part(record, 'error', {
+          event: eventKind,
+          frameType,
+          ...eventDetails,
+          outcome: outcomeKind,
+          ...outcomeDetails,
+          failure,
+        });
+      }
+      return part(record, 'lifecycle', {
         event: eventKind,
         frameType,
         ...eventDetails,
@@ -183,16 +289,23 @@ function mapResponse(record: ResponseRecord): OarStreamRecordPart[] {
       ];
     case 'accepted':
       return [part(record, 'lifecycle', { event: 'control_accepted', requestId })];
-    case 'rejected':
+    case 'rejected': {
+      const failure = classifyOarFailureClass({
+        failure: body.failure ?? null,
+        reason: body.reason ?? null,
+        event: 'control_rejected',
+        code: body.code,
+      });
       return [
         part(record, 'error', {
           event: 'control_rejected',
           requestId,
           code: body.code,
           reason: body.reason,
-          ...(body.failure !== undefined ? { failure: body.failure } : {}),
+          failure,
         }),
       ];
+    }
     case 'answered':
       return [part(record, 'lifecycle', { event: 'app_answered', requestId })];
     case 'exited': {

@@ -1,3 +1,4 @@
+import { classifyOarFailureClass } from '@cairn/oar-runtime';
 import {
   ASK_USER_QUESTION_KIND,
   AUTOMATIC_RETRY_ROW_KIND,
@@ -656,13 +657,12 @@ function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTr
         const codeNum = firstNumberField(payload, ['code']);
         const codeStr = firstStringField(payload, ['code']);
         const codeLabel = codeNum !== null ? String(codeNum) : codeStr;
-        const effectiveFailure =
-          failure ??
-          (eventName === 'exited'
-            ? 'runtime_exited'
-            : eventName === 'runner_refused'
-              ? 'invalid_request'
-              : 'unknown');
+        const effectiveFailure = classifyOarFailureClass({
+          failure,
+          reason,
+          event: eventName,
+          code: codeLabel,
+        });
         const detail =
           reason ??
           (eventName !== null && codeLabel !== null

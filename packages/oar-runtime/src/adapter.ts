@@ -69,7 +69,11 @@ import {
   type StdioMcpServerSpec,
   startStdioMcpProxy,
 } from './stdio-mcp-proxy.js';
-import { mapOarRawEvent, type OarStreamRecordPart } from './stream-mapper.js';
+import {
+  classifyOarFailureClass,
+  mapOarRawEvent,
+  type OarStreamRecordPart,
+} from './stream-mapper.js';
 import {
   detectOutOfWorktreeAccess,
   formatWorktreeBoundarySteer,
@@ -1725,7 +1729,12 @@ export async function runOarWorkerSession(
       const errorRecord = {
         at: Date.now(),
         kind: 'error' as const,
-        payload: { code: 'runtime_exit', reason: redacted },
+        payload: {
+          code: 'runtime_exit',
+          failure: classifyOarFailureClass({ code: 'runtime_exit', reason: redacted }),
+          ...(input.model ? { model: input.model } : {}),
+          reason: redacted,
+        },
       };
       if (pump !== undefined && lifecycle !== undefined) {
         enqueueParts([errorRecord]);
