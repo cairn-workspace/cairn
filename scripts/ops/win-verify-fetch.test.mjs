@@ -141,17 +141,56 @@ test('desktop build workflows preserve per-target updater endpoints with latest.
   }
 });
 
-test('runtime fchmodSync calls are guarded against Windows win32 EPERM', () => {
-  for (const rel of ['apps/server/src/services/push.ts', 'apps/daemon/src/private-fs.ts']) {
-    const raw = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
-    const lines = raw.split('\n').filter((line) => line.includes('fchmodSync('));
-    assert.ok(lines.length > 0, `${rel} should still call fchmodSync on POSIX`);
-    for (const line of lines) {
-      assert.match(
-        line,
-        /process\.platform\s*!==\s*['"]win32['"]/,
-        `${rel} has unguarded fchmodSync call that crashes with EPERM on Windows: ${line.trim()}`,
-      );
+function listSourceFiles(rootDir) {
+  const results = [];
+  if (!fs.existsSync(rootDir)) return results;
+  for (const top of fs.readdirSync(rootDir, { withFileTypes: true })) {
+    if (!top.isDirectory()) continue;
+    const srcDir = path.join(rootDir, top.name, 'src');
+    if (!fs.existsSync(srcDir)) continue;
+    const stack = [srcDir];
+    while (stack.length > 0) {
+      const current = stack.pop();
+      for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+        const full = path.join(current, entry.name);
+        if (entry.isDirectory()) {
+          stack.push(full);
+        } else if (/\.(ts|tsx|mts|js|mjs)$/.test(entry.name) && !/\.test\./.test(entry.name)) {
+          results.push(full);
+        }
+      }
     }
   }
+  return results;
+}
+
+test('all apps/*/src and packages/*/src route fchmod through @cairn/shared/posix-fs', () => {
+  const allowed = path.join(REPO_ROOT, 'packages/shared/src/node/posix-fs.ts');
+  assert.ok(fs.existsSync(allowed), 'packages/shared/src/node/posix-fs.ts must exist');
+  const posixFsRaw = fs.readFileSync(allowed, 'utf8');
+  assert.match(
+    posixFsRaw,
+    /process\.platform\s*!==\s*['"]win32['"]/,
+    'posix-fs.ts must guard fchmodSync against win32',
+  );
+
+  const files = [
+    ...listSourceFiles(path.join(REPO_ROOT, 'apps')),
+    ...listSourceFiles(path.join(REPO_ROOT, 'packages')),
+  ];
+  assert.ok(files.length > 50, 'expected to scan runtime source files across apps/ and packages/');
+
+  const offenders = [];
+  for (const file of files) {
+    if (file === allowed) continue;
+    const raw = fs.readFileSync(file, 'utf8');
+    if (/\bfchmod(?:Sync)?\s*\(/.test(raw)) {
+      offenders.push(path.relative(REPO_ROOT, file));
+    }
+  }
+  assert.deepEqual(
+    offenders,
+    [],
+    `raw fchmod/fchmodSync calls outside packages/shared/src/node/posix-fs.ts crash Windows with EPERM: ${offenders.join(', ')}`,
+  );
 });

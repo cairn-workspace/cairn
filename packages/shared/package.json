@@ -36,6 +36,7 @@
     "./shell-env": "./src/node/shell-env.ts",
     "./plain-folder-path": "./src/node/plain-folder-path.ts",
     "./trash": "./src/node/trash.ts",
+    "./posix-fs": "./src/node/posix-fs.ts",
     "./git": "./src/node/git.ts"
   },
   "scripts": {

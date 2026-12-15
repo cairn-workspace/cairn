@@ -1,7 +1,6 @@
 import {
   closeSync,
   constants,
-  fchmodSync,
   fstatSync,
   lstatSync,
   mkdirSync,
@@ -11,6 +10,7 @@ import {
 } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { serverText } from '@cairn/shared';
+import { fchmodPosixSync } from '@cairn/shared/posix-fs';
 import { and, asc, desc, eq } from 'drizzle-orm';
 import webpush from 'web-push';
 import type { Db } from '../db/client.js';
@@ -93,7 +93,7 @@ export function loadOrCreateVapidKeys(
   try {
     const openedDirectoryStat = fstatSync(directoryDescriptor);
     if (!openedDirectoryStat.isDirectory()) throw new Error('vapid keys parent is not a directory');
-    if (process.platform !== 'win32') fchmodSync(directoryDescriptor, 0o700);
+    fchmodPosixSync(directoryDescriptor, 0o700);
     let fileDescriptor: number;
     try {
       fileDescriptor = openSync(
@@ -113,7 +113,7 @@ export function loadOrCreateVapidKeys(
       if (!fileStat.isFile() || fileStat.nlink !== 1) {
         throw new Error('vapid keys file is not a safe regular file');
       }
-      if (process.platform !== 'win32') fchmodSync(fileDescriptor, 0o600);
+      fchmodPosixSync(fileDescriptor, 0o600);
       let parsed: unknown;
       try {
         parsed = JSON.parse(readFileSync(fileDescriptor, 'utf8'));
