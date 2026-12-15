@@ -213,7 +213,7 @@ function useViewportDismissal(
   }, [shellId, enabled]);
 }
 
-// A dialog opened from inside another dialog draws its own clear backdrop over the one underneath, so a click outside
+// A dialog opened from inside another dialog draws its own backdrop over the one underneath, so a click outside
 // it reaches this dialog (which closes, or stays while busy) and never closes the dialog it was opened from.
 const InsideDialogShell = createContext(false);
 
@@ -361,7 +361,7 @@ export function DialogShell({
         data-size={size}
         style={{ width: width ?? dialogWidth(size), ...(zIndex === undefined ? {} : { zIndex }) }}
         {...(zIndex === undefined ? {} : { overlayStyle: { zIndex: backdropZ } })}
-        clearOverlay={nested && !stacked}
+        nestedOverlay={nested && !stacked}
         className={cn(
           DIALOG_PANEL_CLS,
           footer != null || hint != null
