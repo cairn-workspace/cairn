@@ -204,7 +204,6 @@
   --e1: var(--top), 0 1px 2px var(--e1-drop), 0 0 0 1px var(--border);
   /* The composer and its stand-ins (question card, archived bar) take the popover fill at L1. Focus shows the caret
      only, as in Rex's palette field. */
-  --composer-fill: var(--popover);
   --chief-launcher-size: 40px;
   --chief-launcher-inset: 8px;
   --chief-launcher-clearance: calc(var(--chief-launcher-size) + var(--chief-launcher-inset) * 2);
@@ -240,7 +239,8 @@
   --top: inset 0 1px 0 rgb(255 255 255 / 0.08);
   --e1-drop: rgb(0 0 0 / 0.26);
   --canvas: #292c2f;
-  --background: #12161c;
+  --background: #16181a;
+  --composer-fill: #25272a;
   --foreground: #e6edf3;
   --card: #1e2023;
   --card-foreground: #e6edf3;
@@ -345,12 +345,12 @@
   --code-token-type: color-mix(in oklab, var(--spot-text-on-tint) 55%, var(--text-secondary));
   --code-token-punctuation: var(--text-secondary);
   --code-token-comment: var(--text-secondary);
-  --bubble-fill: #1f2329;
-  --bubble-highlight: #262b31;
-  --reply-bubble-fill: #191e24;
+  --bubble-fill: #2c2822;
+  --bubble-highlight: #36312a;
+  --reply-bubble-fill: #1f2124;
   --chat-link: #4cabff;
   --task-ref-line: var(--chart-2);
-  --reply-bubble-highlight: #22262c;
+  --reply-bubble-highlight: #282a2e;
   --switch-off: var(--border-strong);
   --switch-thumb: var(--text-on-veil);
   --switch-thumb-on: var(--switch-thumb);
@@ -398,6 +398,7 @@
 }
 
 .light {
+  --composer-fill: var(--popover);
   color-scheme: light;
   --heat-0: rgb(0 0 0 / 0.05);
   --heat-1: #b7b6b3;
@@ -500,8 +501,8 @@
   --switch-on: #005eee;
   --avatar-tint: 15%;
   --avatar-ink: 70%;
-  --bubble-fill: #eeeeee;
-  --bubble-highlight: #e4e4e5;
+  --bubble-fill: #efe9df;
+  --bubble-highlight: #e6dfd2;
   --reply-bubble-fill: #f3f3f4;
   --chat-link: #0667d8;
   --task-ref-line: var(--chart-2);

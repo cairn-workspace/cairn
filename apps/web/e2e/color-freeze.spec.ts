@@ -3,7 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 const FROZEN_HEX: Record<'dark' | 'light', Record<string, string>> = {
   dark: {
     canvas: '#292c2f',
-    background: '#12161c',
+    background: '#16181a',
     foreground: '#e6edf3',
     card: '#1e2023',
     'card-foreground': '#e6edf3',

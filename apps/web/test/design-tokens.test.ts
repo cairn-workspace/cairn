@@ -121,6 +121,32 @@ function relativeLuminance(hex: string): number {
 }
 
 describe('CSS tokens, keyframes, and light surfaces', () => {
+  test('the two chat sides differ and the dark composer rests as quietly as the light one on one neutral sheet', () => {
+    const css = readFileSync(new URL('../src/styles/shadcn.css', import.meta.url), 'utf8');
+    const themes = {
+      dark: hexTokens(css.slice(css.indexOf(':root {'), css.indexOf('\n.light {'))),
+      light: hexTokens(css.slice(css.indexOf('\n.light {'))),
+    };
+    const ratio = (a: string, b: string) => {
+      const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
+      return (hi! + 0.05) / (lo! + 0.05);
+    };
+    const saturation = (hex: string) => {
+      const [r, g, b] = [0, 2, 4].map((o) => Number.parseInt(hex.slice(1 + o, 3 + o), 16) / 255);
+      const max = Math.max(r!, g!, b!);
+      const min = Math.min(r!, g!, b!);
+      const lightness = (max + min) / 2;
+      return max === min ? 0 : (max - min) / (1 - Math.abs(2 * lightness - 1));
+    };
+    for (const tokens of Object.values(themes)) {
+      expect(ratio(tokens.get('--bubble-fill')!, tokens.get('--reply-bubble-fill')!)).toBeGreaterThanOrEqual(1.08);
+    }
+    const dark = themes.dark;
+    const darkComposer = dark.get('--composer-fill') ?? dark.get('--popover')!;
+    expect(ratio(darkComposer, dark.get('--background')!)).toBeLessThanOrEqual(1.35);
+    expect(saturation(dark.get('--background')!)).toBeLessThanOrEqual(0.1);
+  });
+
   test('a hex pair repeated across both themes is a listed role split, otherwise an alias', () => {
     const css = readFileSync(new URL('../src/styles/shadcn.css', import.meta.url), 'utf8');
     const dark = hexTokens(css.slice(css.indexOf(':root {'), css.indexOf('\n.light {')));
