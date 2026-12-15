@@ -116,7 +116,10 @@ function presenceUpdateFor(
   if (autoUpdate?.supported !== true || autoUpdate.state === 'unsupported') return undefined;
   const serverVersion = readServerVersionInfo({ deployRecordPath: ctx.deployRecordPath }).version;
   const packages = readRunnerPackages(ctx.runnerPackagesDir);
-  const latestRunner = packages.ok ? packages.manifest.version : null;
+  const latestRunner =
+    (packages.ok ? packages.manifest.version : null) ??
+    ctx.releaseWatcher?.latestRunnerRelease?.() ??
+    null;
   const targetVersion =
     latestRunner ??
     resolvePresenceTargetVersion(ctx.releaseWatcher?.latestRelease() ?? null, serverVersion);

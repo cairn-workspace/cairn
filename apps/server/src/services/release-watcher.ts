@@ -2,6 +2,7 @@ import {
   desktopReleaseManifestSchema,
   isServerVersionNewer,
   resolveUpdateFeedBase,
+  runnerReleaseManifestSchema,
 } from '@cairn/shared';
 import type { Logger } from 'pino';
 import type { Db } from '../db/client.js';
@@ -20,6 +21,7 @@ const MANIFEST_TIMEOUT_MS = 15_000;
 export interface ReleaseWatcher {
   checkNow(): Promise<string | null>;
   latestRelease(): string | null;
+  latestRunnerRelease?(): string | null;
   stop(): void;
 }
 
@@ -42,14 +44,44 @@ export function createReleaseWatcher(opts: {
 
   let latest: string | null = null;
   let etag: string | null = null;
+  let latestRunner: string | null = null;
+  let runnerEtag: string | null = null;
   let inFlight: Promise<string | null> | null = null;
   let stopped = false;
   let bootTimer: ReturnType<typeof setTimeout> | null = null;
   let pollTimer: ReturnType<typeof setInterval> | null = null;
 
+  async function pollRunnerManifest(runnerManifestUrl: string): Promise<void> {
+    if (stopped) return;
+    try {
+      const response = await fetchFn(runnerManifestUrl, {
+        headers: {
+          accept: 'application/json',
+          ...(runnerEtag === null ? {} : { 'if-none-match': runnerEtag }),
+        },
+        signal: AbortSignal.timeout(MANIFEST_TIMEOUT_MS),
+      });
+      if (response.status === 304) return;
+      if (!response.ok) return;
+      const nextEtag = response.headers.get('etag');
+      if (nextEtag !== null && nextEtag !== '') runnerEtag = nextEtag;
+      const raw = (await response.json()) as unknown;
+      const parsed = runnerReleaseManifestSchema.safeParse(raw);
+      if (parsed.success) {
+        latestRunner = parsed.data.version;
+      }
+    } catch (error) {
+      opts.logger?.debug({ err: error }, 'release watcher runner manifest check failed');
+    }
+  }
+
   async function runCheck(): Promise<string | null> {
     if (stopped) return latest;
-    const { desktopManifestUrl } = resolveUpdateFeedBase(env);
+    const { desktopManifestUrl, runnerManifestUrl } = resolveUpdateFeedBase(env);
+
+    await pollRunnerManifest(runnerManifestUrl);
+    if (stopped) return latest;
+
     try {
       const response = await fetchFn(desktopManifestUrl, {
         headers: {
@@ -123,6 +155,7 @@ export function createReleaseWatcher(opts: {
   return {
     checkNow,
     latestRelease: () => latest,
+    latestRunnerRelease: () => latestRunner,
     stop() {
       stopped = true;
       if (bootTimer !== null) {

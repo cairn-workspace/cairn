@@ -163,7 +163,11 @@ describe('createReleaseWatcher', () => {
       homeDir,
       autoStart: true,
       initialDelayMs: 1_000,
-      fetchImpl: async (_url, init) => {
+      fetchImpl: async (url, init) => {
+        const href = String(url);
+        if (href.includes('runner-latest.json')) {
+          return new Response(null, { status: 404 });
+        }
         const headers = new Headers(init?.headers);
         const tag = headers.get('if-none-match');
         seenIfNoneMatch.push(tag);
@@ -247,6 +251,63 @@ describe('createReleaseWatcher', () => {
 
     expect(await watcher.checkNow()).toBe('0.1.725');
     expect(triggers).toEqual([{ requestedVersion: '0.1.725', origin: 'auto' }]);
+    watcher.stop();
+  });
+
+  test('polls runner-latest.json independently when desktop latest.json returns 404 and exposes latestRunnerRelease without triggering host updates', async () => {
+    const homeDir = makeTestTempDir('cairn-watcher-runner-feed-');
+    cleanupDirs.push(homeDir);
+    const plistPath = writePlist(homeDir);
+    vi.stubEnv('CAIRN_MANAGED_BY', 'launchd');
+    vi.stubEnv('CAIRN_UPDATER_PLIST', plistPath);
+
+    const db = openMemoryDb();
+    const triggers: string[] = [];
+    const seenRunnerEtags: Array<string | null> = [];
+    const watcher = createReleaseWatcher({
+      db,
+      homeDir,
+      hostUpdate: {
+        trigger: async (request) => {
+          triggers.push(request.id);
+        },
+      },
+      fetchImpl: async (url, init) => {
+        const href = String(url);
+        if (href.includes('runner-latest.json')) {
+          const headers = new Headers(init?.headers);
+          const tag = headers.get('if-none-match');
+          seenRunnerEtags.push(tag);
+          if (tag === '"runner-etag-1313"') {
+            return new Response(null, { status: 304 });
+          }
+          return new Response(
+            JSON.stringify({
+              version: '0.1.1313',
+              tag: 'runner-artifacts',
+              files: {
+                'linux-x64': {
+                  name: 'cairn-runner-0.1.1313-linux-x64.tar.gz',
+                  size: 123,
+                  sha256: 'b'.repeat(64),
+                },
+              },
+            }),
+            { status: 200, headers: { etag: '"runner-etag-1313"' } },
+          );
+        }
+        return new Response('Not Found', { status: 404 });
+      },
+    });
+
+    expect(await watcher.checkNow()).toBeNull();
+    expect(watcher.latestRelease()).toBeNull();
+    expect(watcher.latestRunnerRelease?.()).toBe('0.1.1313');
+    expect(triggers).toHaveLength(0);
+
+    await watcher.checkNow();
+    expect(seenRunnerEtags).toEqual([null, '"runner-etag-1313"']);
+    expect(watcher.latestRunnerRelease?.()).toBe('0.1.1313');
     watcher.stop();
   });
 });

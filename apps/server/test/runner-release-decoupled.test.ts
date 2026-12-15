@@ -102,4 +102,48 @@ describe('decoupled runner release watcher and presence signaling', () => {
     ).json()) as { update?: { targetVersion: string } };
     expect(currentOnRunnerFeed.update).toBeUndefined();
   });
+
+  test('POST /api/machine/presence offers latestRunnerRelease to a runner stuck on 0.2.0-hot.* when serverVersion and desktop latestRelease are null', async () => {
+    vi.stubEnv('CAIRN_SERVER_VERSION', '');
+    const s = bootServer({
+      authToken: null,
+      releaseWatcher: {
+        checkNow: async () => null,
+        latestRelease: () => null,
+        latestRunnerRelease: () => '0.1.1313',
+        stop: () => {},
+      },
+    });
+    servers.push(s);
+
+    const apiKey = await issueApiKey(s);
+    const enrollRes = await reqWith(
+      s,
+      'POST',
+      '/api/machine/enroll',
+      { authorization: `Bearer ${apiKey}` },
+      {
+        teamId: s.team.id,
+        name: 'runner-hot-stamped',
+        cliVersion: '0.2.3',
+      },
+    );
+    expect(enrollRes.status).toBe(200);
+    const enrolled = (await enrollRes.json()) as { machineId: string; token: string };
+    const mHeaders = { authorization: `Bearer ${enrolled.token}` };
+
+    const presence = (await (
+      await reqWith(s, 'POST', '/api/machine/presence', mHeaders, {
+        cliVersion: '0.2.3',
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+          runnerReleaseVersion: '0.2.0-hot.20261215065924.gf57ad05',
+          runnerAutoUpdate: { supported: true, state: 'idle' },
+        },
+      })
+    ).json()) as { update?: { targetVersion: string } };
+    expect(presence.update).toEqual({ targetVersion: '0.1.1313' });
+  });
 });
