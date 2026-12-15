@@ -55,8 +55,9 @@ function encodeRgbaPng(width, height, pixelFn) {
   ]);
 }
 
-function startMockCdpServer({ domState, pngBuffer, pngSequence, exceptions = [] }) {
+function startMockCdpServer({ domState, domSequence, pngBuffer, pngSequence, exceptions = [] }) {
   let shotIndex = 0;
+  let domIndex = 0;
   const server = http.createServer((req, res) => {
     if (req.url === '/json') {
       const addr = server.address();
@@ -132,7 +133,11 @@ function startMockCdpServer({ domState, pngBuffer, pngSequence, exceptions = [] 
         } else if (msg.method === 'Page.enable') {
           sendFrame({ id: msg.id, result: {} });
         } else if (msg.method === 'Runtime.evaluate') {
-          sendFrame({ id: msg.id, result: { result: { value: domState } } });
+          const currentDom =
+            Array.isArray(domSequence) && domSequence.length > 0
+              ? domSequence[Math.min(domIndex++, domSequence.length - 1)]
+              : domState;
+          sendFrame({ id: msg.id, result: { result: { value: currentDom } } });
         } else if (msg.method === 'Page.captureScreenshot') {
           const currentPng =
             Array.isArray(pngSequence) && pngSequence.length > 0
@@ -332,6 +337,92 @@ describe('windows-cdp-verify', () => {
         assert.equal(fs.existsSync(diagFile), true);
       } finally {
         stuckSrv.close();
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('waits past route-loading skeleton until real interactive UI mounts and fails if stuck loading', async () => {
+    const { verifyWebView2OverCdp } = await import('./windows-cdp-verify.mjs');
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 's301-cdp-route-'));
+    try {
+      const uiPng = encodeRgbaPng(64, 64, (x, y) =>
+        x < 16 ? [244, 244, 244, 255] : y < 8 ? [31, 35, 40, 255] : [251, 251, 251, 255],
+      );
+      const loadingThenReadySrv = await startMockCdpServer({
+        domState: {
+          href: 'http://127.0.0.1:64202/',
+          title: 'Cairn',
+        },
+        domSequence: [
+          {
+            href: 'http://127.0.0.1:64202/',
+            title: 'Cairn',
+            rootChildren: 1,
+            rootTextLength: 8,
+            textLength: 8,
+            textPreview: 'Loading…',
+            bootPresent: false,
+            routeLoading: true,
+            interactiveCount: 0,
+          },
+          {
+            href: 'http://127.0.0.1:64202/app',
+            title: 'Cairn',
+            rootChildren: 2,
+            rootTextLength: 140,
+            textLength: 140,
+            textPreview: 'Cairn Workspace New Task Settings',
+            bootPresent: false,
+            routeLoading: false,
+            interactiveCount: 6,
+          },
+        ],
+        pngBuffer: uiPng,
+      });
+      try {
+        const outFile = path.join(tmpDir, 'ready.png');
+        const result = await verifyWebView2OverCdp({
+          cdpPort: loadingThenReadySrv.port,
+          expectOrigin: 'http://127.0.0.1:64202',
+          outPath: outFile,
+          timeoutMs: 3_000,
+        });
+        assert.equal(result.ok, true);
+        assert.equal(result.href, 'http://127.0.0.1:64202/app');
+        assert.ok(result.textLength >= 100);
+      } finally {
+        loadingThenReadySrv.close();
+      }
+
+      const stuckLoadingSrv = await startMockCdpServer({
+        domState: {
+          href: 'http://127.0.0.1:64202/',
+          title: 'Cairn',
+          rootChildren: 1,
+          rootTextLength: 8,
+          textLength: 8,
+          textPreview: 'Loading…',
+          bootPresent: false,
+          routeLoading: true,
+          interactiveCount: 0,
+        },
+        pngBuffer: uiPng,
+      });
+      try {
+        await assert.rejects(
+          () =>
+            verifyWebView2OverCdp({
+              cdpPort: stuckLoadingSrv.port,
+              expectOrigin: 'http://127.0.0.1:64202',
+              outPath: path.join(tmpDir, 'stuck-loading.png'),
+              timeoutMs: 900,
+            }),
+          /still loading|empty or blank/i,
+        );
+      } finally {
+        stuckLoadingSrv.close();
       }
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });

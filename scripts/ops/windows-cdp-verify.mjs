@@ -260,6 +260,12 @@ export async function verifyWebView2OverCdp({
           const boot = document.getElementById('boot');
           const rootText = (root?.innerText || '').trim();
           const bodyText = (document.body?.innerText || '').trim();
+          const routeLoading =
+            document.querySelector('[data-testid="route-loading"]') !== null ||
+            (root !== null && root.querySelector('[aria-busy="true"]') !== null);
+          const interactiveCount = root
+            ? root.querySelectorAll('button, a, input, textarea, [role="button"]').length
+            : 0;
           return {
             href: window.location.href,
             title: document.title,
@@ -269,6 +275,8 @@ export async function verifyWebView2OverCdp({
             textLength: rootText.length || bodyText.length,
             textPreview: (rootText || bodyText).slice(0, 200),
             bootPresent: boot !== null,
+            routeLoading,
+            interactiveCount,
           };
         })()`,
         returnByValue: true,
@@ -276,16 +284,46 @@ export async function verifyWebView2OverCdp({
       domState = evalRes?.result?.value ?? null;
       const effectiveTextLen = domState?.rootTextLength ?? domState?.textLength ?? 0;
       const bootSettled = domState?.bootPresent !== true;
-      if (domState && domState.rootChildren > 0 && effectiveTextLen > 0 && bootSettled) {
+      const routeReady = domState?.routeLoading !== true;
+      const hasInteractive =
+        domState?.interactiveCount === undefined || domState.interactiveCount > 0;
+      if (
+        domState &&
+        domState.rootChildren > 0 &&
+        effectiveTextLen > 0 &&
+        bootSettled &&
+        routeReady &&
+        hasInteractive
+      ) {
         break;
       }
       await new Promise((r) => setTimeout(r, 400));
     }
 
     const finalTextLen = domState?.rootTextLength ?? domState?.textLength ?? 0;
-    if (!domState || domState.rootChildren === 0 || finalTextLen === 0) {
+    const finalRouteLoading = domState?.routeLoading === true;
+    const finalInteractiveMissing =
+      domState?.interactiveCount !== undefined && domState.interactiveCount === 0;
+    if (
+      !domState ||
+      domState.rootChildren === 0 ||
+      finalTextLen === 0 ||
+      finalRouteLoading ||
+      finalInteractiveMissing
+    ) {
+      if (outPath) {
+        await cdp
+          .send('Page.captureScreenshot', { format: 'png' })
+          .then((shotRes) => {
+            if (shotRes?.data) {
+              fs.mkdirSync(path.dirname(outPath), { recursive: true });
+              fs.writeFileSync(outPath, Buffer.from(shotRes.data, 'base64'));
+            }
+          })
+          .catch(() => {});
+      }
       throw new Error(
-        `Cairn WebView2 #root is empty or blank after ${timeoutMs}ms: ${JSON.stringify(domState)}`,
+        `Cairn WebView2 #root is still loading, empty, or blank after ${timeoutMs}ms: ${JSON.stringify(domState)}`,
       );
     }
 
