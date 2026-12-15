@@ -44,7 +44,7 @@ function createS246Runtime(opts: {
     ],
   };
 
-  const runtime = {
+  const runtimePartial = {
     id: 'pi',
     manualCompaction: { kind: 'supported' },
     async installation() {
