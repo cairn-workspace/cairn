@@ -1,3 +1,5 @@
+import { homedir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import type {
   InstallationSnapshot,
   InstallOptions,
@@ -22,6 +24,26 @@ import { resolveOarHarnessRuntime } from './harness-registry.js';
 import { singleFlightRuntimeProbe } from './runtime-probe-singleflight.js';
 
 const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
+
+export function ensureStandardCliPathsInEnv(env: NodeJS.ProcessEnv = process.env): string {
+  const current = (env.PATH ?? '').split(delimiter).filter((entry) => entry !== '');
+  const seen = new Set(current);
+  const extras = [
+    '/home/linuxbrew/.linuxbrew/bin',
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
+    join(homedir(), '.local', 'bin'),
+  ];
+  for (const dir of extras) {
+    if (!seen.has(dir)) {
+      current.push(dir);
+      seen.add(dir);
+    }
+  }
+  const nextPath = current.join(delimiter);
+  env.PATH = nextPath;
+  return nextPath;
+}
 const MAX_VERSION_LEN = 64;
 const MAX_REASON_LEN = 400;
 const MAX_ACCOUNT_LEN = 200;
@@ -145,6 +167,7 @@ export async function probeManagedRuntime(
   runtime: OarManagedHarnessRuntime,
   opts?: ProbeManagedRuntimeOptions,
 ): Promise<OarRuntimeInventoryEntry> {
+  ensureStandardCliPathsInEnv();
   const rt = getManagedOarRuntime(runtime, opts);
   const timeoutMs = opts?.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
   const now = opts?.now ?? (() => Date.now());
@@ -262,6 +285,7 @@ export async function installManagedRuntime(
   runtime: OarManagedHarnessRuntime,
   opts?: InstallManagedRuntimeOptions,
 ): Promise<ManagedRuntimeInstallOutcome> {
+  ensureStandardCliPathsInEnv();
   const rt = getManagedOarRuntime(runtime, opts);
   const timeoutMs = opts?.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
   const beforeSnapshot =

@@ -11,7 +11,10 @@ import {
   isDeprecatedPresetModel,
   MODEL_SOURCE_RUNTIME_LABELS,
   type ModelSourceModel,
+  type ModelSourceRuntime,
   type ModelSourcesEnvelope,
+  OAR_MANAGED_HARNESSES,
+  type OarRuntimeInventoryEntry,
   orderByKeys,
   PROVIDER_OAUTH_PRESET_IDS,
   PROVIDER_PRESET_IDS,
@@ -270,6 +273,63 @@ export function writeProviderOrder(db: Db, teamId: string, order: string[]): str
 
 type ModelSource = ModelSourcesEnvelope['sources'][number];
 
+function mapInventoryAuthState(
+  state: OarRuntimeInventoryEntry['authState'],
+): 'logged-in' | 'not-logged-in' | 'unknown' {
+  if (state === 'logged_in') return 'logged-in';
+  if (state === 'logged_out') return 'not-logged-in';
+  return 'unknown';
+}
+
+export function listCatalogOarHarnessSources(
+  db: Db,
+  teamId: string,
+  alreadyEmitted: ReadonlySet<string>,
+): ModelSourcesEnvelope['sources'] {
+  const rows = db
+    .select()
+    .from(machine)
+    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+    .all();
+  const out: ModelSource[] = [];
+  for (const row of rows) {
+    const runtimes = row.capabilities?.runtimes ?? [];
+    if (runtimes.length === 0) continue;
+    const byId = new Map(runtimes.map((entry) => [entry.runtime, entry]));
+    for (const harness of OAR_MANAGED_HARNESSES) {
+      if (harness.id === 'pi') continue;
+      const sourceRuntime: ModelSourceRuntime =
+        harness.id === 'claude' ? 'claude-code' : (harness.id as ModelSourceRuntime);
+      const dedupKey = `${row.id}:${sourceRuntime}`;
+      if (alreadyEmitted.has(dedupKey)) continue;
+      const entry = byId.get(harness.id);
+      if (entry === undefined) continue;
+      if (entry.installState !== 'available' && (entry.models?.length ?? 0) === 0) continue;
+      const models: ModelSourceModel[] = (entry.models ?? []).map((m) => ({
+        id: m.id,
+        name: m.name !== '' ? m.name : m.id,
+        liveness: getModelLiveness(teamId, harness.id, m.id),
+        ...(m.thinkingLevels !== undefined ? { thinkingLevels: [...m.thinkingLevels] } : {}),
+      }));
+      out.push({
+        runtime: sourceRuntime,
+        provider: harness.id,
+        providerLabel: harness.label,
+        installed: entry.installState === 'available',
+        hostname: row.name,
+        machineId: row.id,
+        version: entry.version ?? null,
+        auth: {
+          state: mapInventoryAuthState(entry.authState),
+          ...(entry.reason !== undefined ? { reason: entry.reason } : {}),
+        },
+        models,
+      });
+    }
+  }
+  return out;
+}
+
 export function getModelSources(deps: CatalogDeps, teamId: string): ModelSourcesEnvelope {
   const allProviders = listProviders(deps, teamId);
   const devinProviderKeys = allProviders
@@ -356,19 +416,43 @@ export function getModelSources(deps: CatalogDeps, teamId: string): ModelSources
       return runnerVendorSignedIn(row, 'devin', { devinStaticKeyed });
     }
     if (!source.installed) return false;
-    if (source.runtime === 'claude-code') return runnerVendorSignedIn(row, 'claude');
-    if (source.runtime === 'antigravity') return runnerVendorSignedIn(row, 'antigravity');
+    const invRuntimeId = source.runtime === 'claude-code' ? 'claude' : source.runtime;
+    const invEntry = row.capabilities?.runtimes?.find((entry) => entry.runtime === invRuntimeId);
+    if (source.runtime === 'claude-code') {
+      return (
+        runnerVendorSignedIn(row, 'claude') ||
+        (invEntry?.installState === 'available' && invEntry.authState === 'logged_in')
+      );
+    }
+    if (source.runtime === 'antigravity') {
+      return (
+        runnerVendorSignedIn(row, 'antigravity') ||
+        (invEntry?.installState === 'available' && invEntry.authState === 'logged_in')
+      );
+    }
+    if (invEntry !== undefined) {
+      return invEntry.installState === 'available' && invEntry.authState !== 'logged_out';
+    }
     return false;
   };
+  const claudeSources = listClaudeCodeSources(deps.db, teamId);
+  const devinSources = listDevinSources(deps.db, teamId);
+  const antigravitySources = listAntigravitySources(deps.db, teamId);
+  const emittedKeys = new Set<string>();
+  for (const src of [...claudeSources, ...devinSources, ...antigravitySources]) {
+    if (src.machineId !== undefined) emittedKeys.add(`${src.machineId}:${src.runtime}`);
+  }
+  const catalogOarSources = listCatalogOarHarnessSources(deps.db, teamId, emittedKeys);
   return {
     sources: orderByKeys(
       [
         ...(piSources.length > 0
           ? piSources.map(({ source }) => source)
           : [{ runtime: 'pi' as const, installed: true, hostname: hostname(), models: [] }]),
-        ...listClaudeCodeSources(deps.db, teamId),
-        ...listDevinSources(deps.db, teamId),
-        ...listAntigravitySources(deps.db, teamId),
+        ...claudeSources,
+        ...devinSources,
+        ...antigravitySources,
+        ...catalogOarSources,
       ],
       keysOf,
       readProviderOrder(deps.db, teamId),

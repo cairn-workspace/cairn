@@ -102,6 +102,7 @@ import {
   reconcileOpeningWorkerSessions,
   settleOarWorkerTodoStopped,
   syncOarWorkerTodoStatus,
+  todoPhaseForWorkerSessionStatus,
 } from './services/oar-worker-todo-sync.js';
 import type { ProviderFailureEvidence } from './services/provider-state-machine.js';
 import { isEndedOarSessionStatus, sendOarWorkerControl } from './services/queued-send.js';
@@ -1240,6 +1241,35 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       },
     });
     if (autoSwitched !== null) {
+      if (autoSwitched.kind === 'parked_rate_limited' && autoSwitched.session.kind === 'worker') {
+        closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), autoSwitched.session.id);
+        try {
+          await syncOarWorkerTodoStatus(
+            {
+              db: ctx.db,
+              hub: ctx.hub,
+              user: ctx.user,
+              machineHub: ctx.machineHub,
+              ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+              store: oarStreamStoreOf(ctx),
+              dataDir: ctx.dataDir,
+            },
+            { ...autoSwitched.session, kind: 'worker' },
+            'rate_limited',
+            { fromStatus: row.status },
+          );
+        } catch (error) {
+          ctx.logger?.warn(
+            {
+              component: 'oar-control-plane',
+              event: 'worker_todo_sync_failed',
+              err: error,
+              sessionId,
+            },
+            'OAR worker todo sync failed after parked_rate_limited',
+          );
+        }
+      }
       return c.json(
         streamCreateSessionResponseSchema.parse({
           session: withOarSessionAccount(oarStreamStoreOf(ctx), autoSwitched.session),
@@ -1263,7 +1293,9 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       row.status !== updated.status &&
       (updated.status === 'completed' ||
         updated.status === 'failed' ||
-        updated.status === 'disposed')
+        updated.status === 'disposed' ||
+        updated.status === 'rate_limited' ||
+        updated.status === 'interrupted')
     ) {
       closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), updated.id);
       settleOarSessionShipIfPending({
@@ -1272,7 +1304,12 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         hub: ctx.hub,
         sessionId: updated.id,
         runEpoch: body.runEpoch,
-        terminalStatus: updated.status,
+        terminalStatus:
+          updated.status === 'rate_limited'
+            ? 'failed'
+            : updated.status === 'interrupted'
+              ? 'disposed'
+              : updated.status,
       });
     }
     let automationQuiet = false;
@@ -1361,7 +1398,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     if (
       updated.kind === 'worker' &&
       row.status !== updated.status &&
-      (updated.status === 'active' || updated.status === 'completed' || updated.status === 'failed')
+      todoPhaseForWorkerSessionStatus(updated.status) !== null
     ) {
       try {
         await syncOarWorkerTodoStatus(
@@ -1375,7 +1412,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
             dataDir: ctx.dataDir,
           },
           { ...updated, kind: 'worker' },
-          updated.status,
+          updated.status as Parameters<typeof syncOarWorkerTodoStatus>[2],
           { fromStatus: row.status },
         );
       } catch (error) {

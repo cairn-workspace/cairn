@@ -4,6 +4,7 @@ import {
   type GitReceipt,
   isEndedPhase,
   latestGitReceipt,
+  type OarSessionStatus,
   redactSecrets,
   type StreamRecord,
   type TaskShip,
@@ -44,7 +45,38 @@ export interface OarWorkerTodoSyncDeps extends ChiefDeps {
   wakeCoalesceMs?: number;
 }
 
-export type OarWorkerTerminalStatus = 'active' | 'completed' | 'failed';
+export type OarWorkerTerminalStatus =
+  | 'active'
+  | 'completed'
+  | 'failed'
+  | 'rate_limited'
+  | 'interrupted'
+  | 'disposed';
+
+export function todoPhaseForWorkerSessionStatus(
+  status: OarSessionStatus,
+): 'building' | 'done' | 'failed' | 'stopped' | null {
+  switch (status) {
+    case 'active':
+      return 'building';
+    case 'completed':
+      return 'done';
+    case 'failed':
+    case 'rate_limited':
+      return 'failed';
+    case 'interrupted':
+    case 'disposed':
+      return 'stopped';
+    case 'opening':
+    case 'stopping':
+    case 'warm_idle':
+    case 'waiting_approval':
+    case 'waiting_question':
+    case 'needs_attention':
+    case 'parked_offline':
+      return null;
+  }
+}
 
 function linkedTodo(db: Db, sessionId: string) {
   return db.select().from(todo).where(eq(todo.latestBuildId, sessionId)).get();
@@ -301,7 +333,7 @@ function failedWakePrompt(
 function directTerminalPhase(
   deps: OarWorkerTodoSyncDeps,
   record: TodoRecord,
-  to: 'done' | 'failed',
+  to: 'done' | 'failed' | 'stopped',
 ): TodoRecord | null {
   const at = nowMs();
   deps.db
@@ -312,7 +344,7 @@ function directTerminalPhase(
   const updated = getTodo(deps, record.id);
   if (updated === null) return null;
   deps.hub.publishTodoDoc(updated.teamId, updated);
-  postThreadReport(deps, updated, to);
+  if (to !== 'stopped') postThreadReport(deps, updated, to);
   removeChiefWatches(deps, updated.teamId, [updated.id]);
   return updated;
 }
@@ -463,7 +495,10 @@ async function syncOarWorkerTodoStatusInner(
     return updated;
   }
 
-  if (deps.dataDir !== undefined) {
+  if (
+    deps.dataDir !== undefined &&
+    (status === 'completed' || status === 'failed' || status === 'disposed')
+  ) {
     await appendWorkerCloseJournal(
       { db: deps.db, dataDir: deps.dataDir, store: deps.store },
       sessionRow.id,
@@ -474,7 +509,7 @@ async function syncOarWorkerTodoStatusInner(
   if (
     record.archivedAt !== null ||
     record.phase === 'closed' ||
-    (status === 'failed' && record.phase === 'failed') ||
+    ((status === 'failed' || status === 'rate_limited') && record.phase === 'failed') ||
     (!resumedFromLive && (record.phase === status || isEndedPhase(record.phase)))
   ) {
     return record;
@@ -491,7 +526,7 @@ async function syncOarWorkerTodoStatusInner(
     latestRecord === null ||
     latestRecord.archivedAt !== null ||
     latestRecord.phase === 'closed' ||
-    (status === 'failed' && latestRecord.phase === 'failed') ||
+    ((status === 'failed' || status === 'rate_limited') && latestRecord.phase === 'failed') ||
     (!resumedFromLive && (latestRecord.phase === status || isEndedPhase(latestRecord.phase)))
   ) {
     return latestRecord;
@@ -536,7 +571,26 @@ async function syncOarWorkerTodoStatusInner(
     return getTodo(deps, record.id);
   }
 
-  const failure = failureTextOf(records, sessionRow.id, targetEpoch);
+  if (status === 'interrupted' || status === 'disposed') {
+    if (canTransitionPhase(record.phase, 'stopped')) {
+      setTodoPhase(
+        deps,
+        record.id,
+        'stopped',
+        { lastRunAt: nowMs() },
+        { cause: 'stop', silentNotification: true, silentSettleThreadId: threadId },
+      );
+    } else {
+      directTerminalPhase(deps, record, 'stopped');
+    }
+    return getTodo(deps, record.id);
+  }
+
+  const failure =
+    status === 'rate_limited'
+      ? failureTextOf(records, sessionRow.id, targetEpoch) ||
+        'worker session ended with status rate_limited'
+      : failureTextOf(records, sessionRow.id, targetEpoch);
   const { stepId: wakeStepId } = enqueueCoalescedWorkerWake(deps, threadId, {
     todoId: record.id,
     sessionId: sessionRow.id,

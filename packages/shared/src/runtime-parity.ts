@@ -1,3 +1,4 @@
+import { OAR_MANAGED_HARNESSES } from './oar-harnesses.js';
 import { MODEL_SOURCE_RUNTIMES, type ModelSourceRuntime } from './records/model-source.js';
 import { PROVIDER_PRESET_IDS } from './records/provider.js';
 import { PROVIDER_PRESET_GROUP, SUBSCRIPTION_PRESET_IDS } from './records/provider-presets.js';
@@ -347,6 +348,30 @@ export const RUNTIME_PARITY: readonly RuntimeParityRow[] = [
     cells: apiCells(same('the GET /v1/users/me/balance account balance')),
   },
 ];
+
+const EXPLICIT_PARITY_IDS = new Set(RUNTIME_PARITY.map((row) => row.id));
+for (const harness of OAR_MANAGED_HARNESSES) {
+  if (EXPLICIT_PARITY_IDS.has(harness.id)) continue;
+  (RUNTIME_PARITY as RuntimeParityRow[]).push({
+    id: harness.id,
+    label: harness.label,
+    group: 'runtime',
+    runtime: harness.id as ModelSourceRuntime,
+    quotaSource: 'none',
+    cells: {
+      quota: same(`local ${harness.label} CLI subscription or provider-managed quota`),
+      isolatedHome: same(`OAR-managed ${harness.label} CLI execution environment`),
+      signInCarryOver: same(`reuses local ${harness.label} CLI credentials`),
+      ownerMcp: same('Cairn MCP bridge passed via OAR SessionOptions'),
+      modelList: same(`reported by machine runner probe for ${harness.label}`),
+      failureAction: same('OAR session status + quota/auth failure classification'),
+      quotaWait: same('universal SessionStatus->TodoPhase and provider cooldown'),
+      taskRuntime: same(`fail-closed OAR worker dispatch on ${harness.label}`),
+      coordinator: same(`OAR-managed ${harness.label} runtime`),
+      usagePopover: na(`no vendor usage API configured for ${harness.label}`),
+    },
+  });
+}
 
 const BY_ID = new Map(RUNTIME_PARITY.map((row) => [row.id, row]));
 

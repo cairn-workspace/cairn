@@ -1,12 +1,8 @@
 import semver from 'semver';
 import { z } from 'zod';
-import type { OarManagedHarnessRuntime } from '../oar-harnesses.js';
+import { OAR_MANAGED_HARNESSES, type OarManagedHarnessRuntime } from '../oar-harnesses.js';
 import { thinkingLevelSchema } from '../thinking-levels.js';
 import { claudeLoginSchema } from './claude-login.js';
-
-export const MODEL_SOURCE_RUNTIMES = ['pi', 'claude-code', 'devin', 'antigravity'] as const;
-export const modelSourceRuntimeSchema = z.enum(MODEL_SOURCE_RUNTIMES);
-export type ModelSourceRuntime = z.infer<typeof modelSourceRuntimeSchema>;
 
 export const MANAGED_UPDATE_RUNTIMES = [
   'claude-code',
@@ -37,6 +33,10 @@ export const MANAGED_UPDATE_RUNTIMES = [
 ] as const;
 export const managedUpdateRuntimeSchema = z.enum(MANAGED_UPDATE_RUNTIMES);
 export type ManagedUpdateRuntime = z.infer<typeof managedUpdateRuntimeSchema>;
+
+export const MODEL_SOURCE_RUNTIMES = MANAGED_UPDATE_RUNTIMES;
+export const modelSourceRuntimeSchema = z.enum(MODEL_SOURCE_RUNTIMES);
+export type ModelSourceRuntime = z.infer<typeof modelSourceRuntimeSchema>;
 
 export function normalizeManagedUpdateRuntime(
   runtime: ManagedUpdateRuntime,
@@ -72,8 +72,12 @@ export function isNewerManagedVersion(
 }
 
 export const MODEL_SOURCE_RUNTIME_LABELS: Record<ModelSourceRuntime, string> = {
+  ...(Object.fromEntries(
+    OAR_MANAGED_HARNESSES.map((harness) => [harness.id, harness.label]),
+  ) as Record<OarManagedHarnessRuntime, string>),
   pi: 'pi',
   'claude-code': 'Claude Code',
+  claude: 'Claude Code',
   devin: 'Devin',
   antigravity: 'Antigravity',
 };

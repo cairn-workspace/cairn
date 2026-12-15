@@ -79,8 +79,10 @@ export function harnessRuntimeForTeamProvider(
   teamId: string,
   agentProvider: string | null | undefined,
 ): HarnessRuntime {
+  const resolved = harnessRuntimeForProvider(agentProvider);
+  if (resolved !== 'pi') return resolved;
   if (providerHasServerApiKey(db, teamId, agentProvider)) return 'pi';
-  return harnessRuntimeForProvider(agentProvider);
+  return 'pi';
 }
 
 export function machineRuntimeClaimable(
