@@ -28,6 +28,7 @@ import {
   copyRuntimeNativeCredentials,
   devinRuntime,
   opencodeRuntime,
+  probeAntigravityLocalEmail,
   runtimePrimaryStoreFile,
   runtimeSecretEnvKeys,
   singleFlightRuntimeProbe,
@@ -463,6 +464,9 @@ function probeOpenCodeLocalAuth(
 
   return { kind: 'logged_out' };
 }
+
+export { probeAntigravityLocalEmail };
+
 export function isRunnerAccountVendor(vendor: string): vendor is RunnerAccountVendor {
   return (RUNNER_ACCOUNT_VENDORS as readonly string[]).includes(vendor);
 }
@@ -1063,6 +1067,15 @@ export class RunnerAccountsManager {
           usage = { windows, updatedAt: nowMs };
         }
       }
+    }
+
+    if (
+      vendor === 'antigravity' &&
+      !this.disableHostProbes &&
+      state === 'signed-in' &&
+      identity === undefined
+    ) {
+      identity = probeAntigravityLocalEmail(probeEnv);
     }
 
     if (meta.limitedUntil !== undefined && meta.limitedUntil > nowMs && state === 'signed-in') {

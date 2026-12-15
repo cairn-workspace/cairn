@@ -1,4 +1,12 @@
-import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { CredentialStore, Runtime } from '@botiverse/oar';
@@ -121,4 +129,53 @@ export function copyRuntimeNativeCredentials(
       copyIfExists0600(src, dst);
     }
   }
+}
+
+function validEmailString(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed.includes('@') && trimmed.length >= 3 ? trimmed : undefined;
+}
+
+function jwtPayloadEmail(token: unknown): string | undefined {
+  if (typeof token !== 'string') return undefined;
+  const parts = token.split('.');
+  if (parts.length < 2 || !parts[1]) return undefined;
+  try {
+    const padded = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const json = Buffer.from(padded, 'base64').toString('utf8');
+    const parsed = JSON.parse(json) as Record<string, unknown>;
+    return validEmailString(parsed.email);
+  } catch {
+    return undefined;
+  }
+}
+
+export function probeAntigravityLocalEmail(
+  probeEnv: Readonly<Record<string, string | undefined>>,
+): string | undefined {
+  const home =
+    typeof probeEnv.HOME === 'string' && probeEnv.HOME.trim() !== ''
+      ? probeEnv.HOME.trim()
+      : homedir();
+  const baseDir = join(home, '.gemini', 'antigravity-cli');
+  for (const filename of ['antigravity-oauth-token-unified', 'antigravity-oauth-token']) {
+    const filePath = join(baseDir, filename);
+    if (!existsSync(filePath)) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as Record<string, unknown>;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+      const nestedToken =
+        parsed.token && typeof parsed.token === 'object' && !Array.isArray(parsed.token)
+          ? (parsed.token as Record<string, unknown>)
+          : undefined;
+      const email =
+        validEmailString(parsed.id_token_email) ??
+        validEmailString(parsed.email) ??
+        jwtPayloadEmail(parsed.id_token) ??
+        jwtPayloadEmail(nestedToken?.id_token);
+      if (email !== undefined) return email;
+    } catch {}
+  }
+  return undefined;
 }

@@ -210,6 +210,17 @@ export const claudeAuthStateSchema = z.object({
 });
 export type ClaudeAuthStateWire = z.infer<typeof claudeAuthStateSchema>;
 
+export const modelSourceAccountSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().optional(),
+  email: z.string().optional(),
+  identity: z.string().optional(),
+  plan: z.string().optional(),
+  state: z.string().optional(),
+  quotaAvailable: z.boolean().optional(),
+});
+export type ModelSourceAccount = z.infer<typeof modelSourceAccountSchema>;
+
 export const modelSourceSchema = z.object({
   runtime: modelSourceRuntimeSchema,
   provider: z.string().min(1).optional(),
@@ -223,6 +234,7 @@ export const modelSourceSchema = z.object({
   version: z.string().nullable().optional(),
   runtimeUpdate: runtimeUpdateStatusSchema.optional(),
   runnable: z.boolean().optional(),
+  account: modelSourceAccountSchema.optional(),
 });
 export type ModelSource = z.infer<typeof modelSourceSchema>;
 

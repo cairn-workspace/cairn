@@ -58,7 +58,35 @@ export function parseSubscriptionQuota(value: unknown): SubscriptionQuota {
   const balances = Array.isArray(value.balances)
     ? value.balances.map(balanceOf).filter((balance) => balance !== null)
     : [];
+  const quotaStatus =
+    value.quotaStatus === 'available' || value.quotaStatus === 'unavailable'
+      ? value.quotaStatus
+      : undefined;
+  const account =
+    isRecord(value.account) &&
+    typeof value.account.id === 'string' &&
+    typeof value.account.label === 'string' &&
+    typeof value.account.state === 'string'
+      ? {
+          id: value.account.id,
+          label: value.account.label,
+          ...(typeof value.account.email === 'string' ? { email: value.account.email } : {}),
+          ...(typeof value.account.identity === 'string'
+            ? { identity: value.account.identity }
+            : {}),
+          ...(typeof value.account.plan === 'string' ? { plan: value.account.plan } : {}),
+          state: value.account.state,
+          ...(typeof value.account.machineId === 'string'
+            ? { machineId: value.account.machineId }
+            : {}),
+          ...(typeof value.account.machineName === 'string'
+            ? { machineName: value.account.machineName }
+            : {}),
+        }
+      : undefined;
   return {
+    ...(quotaStatus !== undefined ? { quotaStatus } : {}),
+    ...(account !== undefined ? { account } : {}),
     source:
       value.source === 'vendor' || value.source === 'cairn'
         ? value.source

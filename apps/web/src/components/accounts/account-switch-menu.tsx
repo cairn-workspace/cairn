@@ -103,12 +103,29 @@ function SwitchItem({
         {active && <Check aria-hidden className="size-4" />}
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate" title={accountLabel(account)}>
-          {accountLabel(account)}
-        </span>
-        {account.plan !== undefined && (
-          <span className="truncate text-caption text-content-secondary">{account.plan}</span>
-        )}
+        {(() => {
+          const primary = accountLabel(account);
+          const identity = account.identity?.trim() ?? '';
+          const plan = account.plan?.trim() ?? '';
+          const subtitle = [
+            identity !== '' && identity !== primary ? identity : null,
+            plan !== '' ? plan : null,
+          ]
+            .filter((part): part is string => part !== null)
+            .join(' · ');
+          return (
+            <>
+              <span className="truncate" title={primary}>
+                {primary}
+              </span>
+              {subtitle !== '' && (
+                <span className="truncate text-caption text-content-secondary" title={subtitle}>
+                  {subtitle}
+                </span>
+              )}
+            </>
+          );
+        })()}
       </span>
       <span className="flex flex-none items-center gap-1.5 text-caption text-content-secondary">
         {word !== null ? (
@@ -120,7 +137,9 @@ function SwitchItem({
             <UsageBar usedPercent={window.usedPercent} className="w-10" />
             <UsageLeft usedPercent={window.usedPercent} />
           </>
-        ) : null}
+        ) : (
+          <span data-testid="account-switch-state">{t('未获取配额')}</span>
+        )}
       </span>
     </DropdownMenuItem>
   );

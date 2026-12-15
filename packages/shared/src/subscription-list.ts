@@ -27,8 +27,21 @@ export interface SubscriptionQuotaBalance {
 
 export type SubscriptionQuotaSource = 'vendor' | 'cairn';
 
+export interface SubscriptionQuotaAccount {
+  id: string;
+  label: string;
+  email?: string;
+  identity?: string;
+  plan?: string;
+  state: string;
+  machineId?: string;
+  machineName?: string;
+}
+
 export interface SubscriptionQuota {
   source: SubscriptionQuotaSource;
+  quotaStatus?: 'available' | 'unavailable';
+  account?: SubscriptionQuotaAccount;
   windows: ClaudeSubscriptionQuotaWindow[];
   balances: SubscriptionQuotaBalance[];
   activity: {

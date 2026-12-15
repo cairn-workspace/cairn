@@ -1,13 +1,29 @@
-import type { SecretBox, SubscriptionQuota, SubscriptionQuotaBalance } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import type {
+  AccountVendor,
+  MachineAccountEntry,
+  SecretBox,
+  SubscriptionQuota,
+  SubscriptionQuotaBalance,
+  SubscriptionQuotaWindow,
+} from '@cairn/shared';
+import { and, eq, isNull } from 'drizzle-orm';
 import { CODEX_PROVIDER_ID } from '../coordinator/codex-login.js';
 import type { Db } from '../db/client.js';
-import { chiefThread, chiefTurnUsage, provider } from '../db/schema.js';
+import { chiefThread, chiefTurnUsage, machine, provider } from '../db/schema.js';
 import { notFound } from '../lib/errors.js';
 import type { FetchLike } from '../lib/github.js';
 import { hasProviderUsageEndpoint, readProviderUsage } from './provider-usage.js';
 
 const LEGACY_PROVIDER_KINDS: Readonly<Record<string, string>> = { codex: CODEX_PROVIDER_ID };
+
+const SUBSCRIPTION_RUNTIME_TO_VENDOR: Readonly<Record<string, AccountVendor>> = {
+  antigravity: 'antigravity',
+  claude: 'claude',
+  'claude-code': 'claude',
+  codex: 'codex',
+  devin: 'devin',
+  opencode: 'opencode',
+};
 
 function providerRow(deps: { db: Db }, teamId: string, kind: string, id: string) {
   const row = deps.db
@@ -22,6 +38,119 @@ function providerRow(deps: { db: Db }, teamId: string, kind: string, id: string)
   if (row === undefined) return undefined;
   const expected = LEGACY_PROVIDER_KINDS[kind] ?? kind;
   return row.providerId === expected ? row : undefined;
+}
+
+function emailFromAccount(account: MachineAccountEntry): string | undefined {
+  for (const raw of [account.identity, account.label]) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (trimmed.includes('@')) return trimmed;
+  }
+  return undefined;
+}
+
+function scoreRunnerAccount(
+  account: MachineAccountEntry,
+  isActive: boolean,
+  lastSeenAt: number,
+  now: number,
+): number {
+  let score = 0;
+  if (now - lastSeenAt < 120_000) score += 1000;
+  if (account.state === 'signed-in' || account.state === 'limited') score += 400;
+  else if (account.state === 'unknown') score += 100;
+  if (isActive) score += 200;
+  if (emailFromAccount(account) !== undefined) score += 80;
+  if (typeof account.plan === 'string' && account.plan.trim() !== '') score += 40;
+  if ((account.usage?.windows.length ?? 0) > 0) score += 20;
+  return score;
+}
+
+function runnerSubscriptionQuota(
+  db: Db,
+  teamId: string,
+  runtimeId: string,
+  now: number,
+): SubscriptionQuota | null {
+  const vendor = SUBSCRIPTION_RUNTIME_TO_VENDOR[runtimeId];
+  if (vendor === undefined) return null;
+  const rows = db
+    .select()
+    .from(machine)
+    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+    .all();
+
+  let best:
+    | { row: typeof machine.$inferSelect; account: MachineAccountEntry; score: number }
+    | undefined;
+
+  for (const row of rows) {
+    const slot = row.capabilities?.accounts?.[vendor];
+    if (slot === undefined || slot.accounts.length === 0) continue;
+    for (const account of slot.accounts) {
+      const score = scoreRunnerAccount(
+        account,
+        slot.activeAccountId === account.id,
+        row.lastSeenAt ?? 0,
+        now,
+      );
+      if (
+        best === undefined ||
+        score > best.score ||
+        (score === best.score && (row.lastSeenAt ?? 0) > (best.row.lastSeenAt ?? 0))
+      ) {
+        best = { row, account, score };
+      }
+    }
+  }
+
+  if (best === undefined) return null;
+
+  const { row, account } = best;
+  const observedAt =
+    typeof account.usage?.updatedAt === 'number' && Number.isFinite(account.usage.updatedAt)
+      ? Math.round(account.usage.updatedAt)
+      : now;
+
+  const windows: SubscriptionQuotaWindow[] = [];
+  for (const w of account.usage?.windows ?? []) {
+    if (typeof w.usedPercent !== 'number' || !Number.isFinite(w.usedPercent)) continue;
+    const parsedReset =
+      typeof w.resetsAt === 'string' && w.resetsAt.trim() !== ''
+        ? Date.parse(w.resetsAt)
+        : Number.NaN;
+    windows.push({
+      name: w.id ?? w.name,
+      utilization: Math.max(0, Math.min(1, w.usedPercent / 100)),
+      resetsAt: Number.isFinite(parsedReset) ? Math.round(parsedReset) : null,
+      observedAt,
+    });
+  }
+
+  const email = emailFromAccount(account);
+  const activity = quotaActivity(db, teamId, runtimeId, now);
+
+  return {
+    source: windows.length > 0 ? 'vendor' : 'cairn',
+    quotaStatus: windows.length > 0 ? 'available' : 'unavailable',
+    account: {
+      id: account.id,
+      label: account.label,
+      ...(email !== undefined ? { email } : {}),
+      ...(typeof account.identity === 'string' && account.identity.trim() !== ''
+        ? { identity: account.identity.trim() }
+        : {}),
+      ...(typeof account.plan === 'string' && account.plan.trim() !== ''
+        ? { plan: account.plan.trim() }
+        : {}),
+      state: account.state,
+      machineId: row.id,
+      machineName: row.name,
+    },
+    windows,
+    balances: [],
+    activity,
+  };
 }
 
 function quotaActivity(
@@ -68,6 +197,11 @@ export async function getSubscriptionQuota(
   now = Date.now(),
 ): Promise<SubscriptionQuota> {
   const { db } = deps;
+  if (kind === 'subscription') {
+    const runnerQuota = runnerSubscriptionQuota(db, teamId, id, now);
+    if (runnerQuota !== null) return runnerQuota;
+    throw notFound('subscription');
+  }
   const account = providerRow(deps, teamId, kind, id);
   if (account === undefined) throw notFound('subscription');
   const activity = quotaActivity(db, teamId, account.providerId, now);

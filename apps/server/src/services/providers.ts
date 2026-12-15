@@ -5,6 +5,7 @@ import {
   claudeCodeThinkingLevels,
   claudeCodeUpdateRequired,
   DEFAULT_ANTIGRAVITY_MODELS,
+  DEFAULT_CLAUDE_CODE_MODELS,
   DEFAULT_DEVIN_MODELS,
   devinCatalogFamilies,
   devinInferredThinking,
@@ -443,6 +444,85 @@ export function getModelSources(deps: CatalogDeps, teamId: string): ModelSources
     if (src.machineId !== undefined) emittedKeys.add(`${src.machineId}:${src.runtime}`);
   }
   const catalogOarSources = listCatalogOarHarnessSources(deps.db, teamId, emittedKeys);
+  for (const src of catalogOarSources) {
+    if (src.machineId !== undefined) emittedKeys.add(`${src.machineId}:${src.runtime}`);
+  }
+  const accountFallbackSources: ModelSource[] = [];
+  const ACCOUNT_FALLBACK_VENDORS = [
+    ['claude', 'claude-code'],
+    ['codex', 'codex'],
+    ['devin', 'devin'],
+    ['antigravity', 'antigravity'],
+    ['opencode', 'opencode'],
+  ] as const;
+  for (const row of machinesById.values()) {
+    const caps = row.capabilities as Record<string, unknown> | null | undefined;
+    const accountsMap = row.capabilities?.accounts;
+    for (const [vendor, runtime] of ACCOUNT_FALLBACK_VENDORS) {
+      const dedupKey = `${row.id}:${runtime}`;
+      if (emittedKeys.has(dedupKey)) continue;
+      const slot = accountsMap?.[vendor];
+      const capObj = caps?.[vendor] as { installed?: boolean; version?: string | null } | undefined;
+      if ((slot?.accounts.length ?? 0) === 0 && capObj?.installed !== true) continue;
+      emittedKeys.add(dedupKey);
+      const defaultModels: ModelSourceModel[] =
+        runtime === 'claude-code'
+          ? [...DEFAULT_CLAUDE_CODE_MODELS]
+          : runtime === 'devin'
+            ? [...DEFAULT_DEVIN_MODELS]
+            : runtime === 'antigravity'
+              ? [...DEFAULT_ANTIGRAVITY_MODELS]
+              : [];
+      accountFallbackSources.push({
+        runtime,
+        installed: capObj?.installed ?? true,
+        hostname: row.name,
+        machineId: row.id,
+        models: defaultModels,
+        ...(typeof capObj?.version === 'string' ? { version: capObj.version } : {}),
+      });
+    }
+  }
+  const sourceAccount = (source: ModelSource): ModelSource['account'] => {
+    if (source.machineId === undefined) return undefined;
+    const row = machinesById.get(source.machineId);
+    if (row === undefined) return undefined;
+    const vendor =
+      source.runtime === 'claude-code' || source.runtime === 'claude'
+        ? 'claude'
+        : source.runtime === 'codex' ||
+            source.runtime === 'devin' ||
+            source.runtime === 'antigravity' ||
+            source.runtime === 'opencode'
+          ? source.runtime
+          : null;
+    if (vendor === null) return undefined;
+    const slot = row.capabilities?.accounts?.[vendor];
+    if (slot === undefined || slot.accounts.length === 0) return undefined;
+    const acct =
+      (slot.activeAccountId !== null
+        ? slot.accounts.find((entry) => entry.id === slot.activeAccountId)
+        : undefined) ??
+      slot.accounts.find((entry) => entry.state === 'signed-in' || entry.state === 'limited') ??
+      slot.accounts[0];
+    if (acct === undefined) return undefined;
+    const emailCandidate = [acct.identity, acct.label].find(
+      (v): v is string => typeof v === 'string' && v.trim().includes('@'),
+    );
+    return {
+      id: acct.id,
+      ...(acct.label.trim() !== '' ? { label: acct.label.trim() } : {}),
+      ...(emailCandidate !== undefined ? { email: emailCandidate.trim() } : {}),
+      ...(typeof acct.identity === 'string' && acct.identity.trim() !== ''
+        ? { identity: acct.identity.trim() }
+        : {}),
+      ...(typeof acct.plan === 'string' && acct.plan.trim() !== ''
+        ? { plan: acct.plan.trim() }
+        : {}),
+      state: acct.state,
+      quotaAvailable: (acct.usage?.windows.length ?? 0) > 0,
+    };
+  };
   return {
     sources: orderByKeys(
       [
@@ -453,10 +533,18 @@ export function getModelSources(deps: CatalogDeps, teamId: string): ModelSources
         ...devinSources,
         ...antigravitySources,
         ...catalogOarSources,
+        ...accountFallbackSources,
       ],
       keysOf,
       readProviderOrder(deps.db, teamId),
-    ).map((source) => ({ ...source, runnable: runnable(source) })),
+    ).map((source) => {
+      const account = sourceAccount(source);
+      return {
+        ...source,
+        runnable: runnable(source),
+        ...(account !== undefined ? { account } : {}),
+      };
+    }),
   };
 }
 

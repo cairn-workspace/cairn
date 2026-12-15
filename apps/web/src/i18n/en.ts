@@ -2069,6 +2069,7 @@ export const EN: Record<string, string> = {
   需要重新授权: 'Needs sign-in',
   无法连接: 'Cannot connect',
   未检查: 'Not checked',
+  未获取配额: 'Quota unavailable',
   '前往 {host} 登录': 'Sign in at {host}',
   前往登录: 'Continue to sign in',
   改用令牌: 'Use a token instead',

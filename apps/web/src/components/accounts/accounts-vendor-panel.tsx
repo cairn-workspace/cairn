@@ -221,7 +221,13 @@ function UsageWindows({ account }: { account: MachineAccountEntry }) {
   const clock = useResetClock();
   const now = Date.now();
   const windows = (account.usage?.windows ?? []).slice(0, 2);
-  if (windows.length === 0) return null;
+  if (windows.length === 0) {
+    return account.state === 'signed-in' ? (
+      <span data-testid="account-usage-unavailable" className="text-caption text-content-secondary">
+        {t('未获取配额')}
+      </span>
+    ) : null;
+  }
   return (
     <span className="grid grid-cols-[auto_3.5rem_auto_auto] items-center gap-x-2 gap-y-0.5 text-caption text-content-secondary">
       {windows.map((window) => {

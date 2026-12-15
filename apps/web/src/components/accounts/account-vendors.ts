@@ -49,8 +49,24 @@ export function listedVendors(hosts: readonly AccountHost[]): AccountVendor[] {
   ];
 }
 
-export function accountLabel(account: Pick<MachineAccountEntry, 'label'>): string {
-  return account.label;
+const VENDOR_LABEL_PREFIXES: readonly string[] = [
+  ...Object.values(ACCOUNT_VENDOR_NAMES).map((name) => name.toLowerCase()),
+  'default',
+];
+
+function isGenericAccountLabel(label: string): boolean {
+  const lower = label.trim().toLowerCase();
+  if (lower === '') return true;
+  return VENDOR_LABEL_PREFIXES.some((name) => lower === name || lower.startsWith(`${name} `));
+}
+
+export function accountLabel(account: Pick<MachineAccountEntry, 'label' | 'identity'>): string {
+  const label = account.label.trim();
+  const identity = account.identity?.trim() ?? '';
+  if (identity !== '' && isGenericAccountLabel(label)) {
+    return identity;
+  }
+  return label !== '' ? label : identity;
 }
 
 export function activeAccountOf(slot: MachineVendorAccounts): MachineAccountEntry | null {
