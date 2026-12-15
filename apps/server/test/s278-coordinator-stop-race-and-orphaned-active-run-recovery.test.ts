@@ -856,6 +856,7 @@ describe('s278: coordinator stopTurn race & orphaned activeRun recovery', () => 
       },
     });
 
+    const coordinatorErrors: string[] = [];
     const coordinator = startCoordinator({
       machine: {
         db: s.db,
@@ -874,7 +875,15 @@ describe('s278: coordinator stopTurn race & orphaned activeRun recovery', () => 
         githubFetch: s.ctx.githubFetch,
       },
       storageDir: join(s.dataDir, 'coordinator'),
-      logger: { info: () => {}, warn: () => {}, error: () => {} },
+      logger: {
+        info: () => {},
+        warn: (obj: unknown, msg?: string) => {
+          coordinatorErrors.push(`warn:${msg ?? ''}:${JSON.stringify(obj)}`);
+        },
+        error: (obj: unknown, msg?: string) => {
+          coordinatorErrors.push(`error:${msg ?? ''}:${JSON.stringify(obj)}`);
+        },
+      },
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } }),
       disableAutoSuggestions: true,
       tickMs: 60_000,
@@ -926,22 +935,48 @@ describe('s278: coordinator stopTurn race & orphaned activeRun recovery', () => 
     expect(followUpRes.status).toBe(201);
     releaseFirstPrompt();
 
-    await waitFor(() => {
+    try {
+      await waitFor(() => {
+        const t = s.db
+          .select({ activeRun: chiefThread.activeRun })
+          .from(chiefThread)
+          .where(eq(chiefThread.id, threadId))
+          .get();
+        const msgs = s.db
+          .select()
+          .from(chiefMessage)
+          .where(eq(chiefMessage.threadId, threadId))
+          .all();
+        const hasFollowUpReply = msgs.some(
+          (m) => m.role === 'assistant' && JSON.stringify(m.content).includes('answered-turn-2'),
+        );
+        return t?.activeRun === null && hasFollowUpReply;
+      }, 15_000);
+    } catch (err) {
       const t = s.db
         .select({ activeRun: chiefThread.activeRun })
         .from(chiefThread)
         .where(eq(chiefThread.id, threadId))
         .get();
       const msgs = s.db
-        .select()
+        .select({ id: chiefMessage.id, role: chiefMessage.role, content: chiefMessage.content })
         .from(chiefMessage)
         .where(eq(chiefMessage.threadId, threadId))
         .all();
-      const hasFollowUpReply = msgs.some(
-        (m) => m.role === 'assistant' && JSON.stringify(m.content).includes('answered-turn-2'),
+      const inputs = s.db
+        .select({
+          id: coordinatorInput.id,
+          kind: coordinatorInput.kind,
+          state: coordinatorInput.state,
+          stepId: coordinatorInput.stepId,
+        })
+        .from(coordinatorInput)
+        .where(eq(coordinatorInput.threadId, threadId))
+        .all();
+      throw new Error(
+        `${String(err)} | activeRun=${JSON.stringify(t?.activeRun)} | prompts=${JSON.stringify(fake.prompts)} | inputs=${JSON.stringify(inputs)} | msgs=${JSON.stringify(msgs)} | logs=${JSON.stringify(coordinatorErrors)}`,
       );
-      return t?.activeRun === null && hasFollowUpReply;
-    }, 15_000);
+    }
     await coordinator.idle();
 
     expect(fake.prompts.some((p) => p.includes('turn-2-after-dead-turn'))).toBe(true);
