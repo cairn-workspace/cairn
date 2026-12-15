@@ -483,9 +483,21 @@
     tray: {
       state: () => invoke('get_tray_state'),
       subscribe: (listener) => listen('cairn:tray-state', listener),
-      open: () => {},
-      setRunner: async () => {},
-      setKeepAwake: (mode) => invoke('toggle_keep_awake', { enabled: mode !== 'system' }),
+      open: (target) => {
+        if (
+          target?.kind === 'path' &&
+          typeof target.path === 'string' &&
+          target.path.startsWith('/app')
+        ) {
+          window.location.assign(target.path);
+          return;
+        }
+        if (target?.kind === 'command' && target.command === 'settings') {
+          window.location.assign('/app/settings');
+        }
+      },
+      setRunner: (enabled) => invoke('set_runner_enabled', { enabled: Boolean(enabled) }),
+      setKeepAwake: (mode) => invoke('toggle_keep_awake', { mode, enabled: mode !== 'system' }),
       resize: () => {},
       hide: () => {},
       quit: () => invoke('quit_app'),

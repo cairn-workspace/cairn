@@ -118,3 +118,46 @@ test('non-Mac tray omits the unavailable lid-closed option', async ({ page }) =>
   await expect(page.getByRole('radio', { name: /Keep running with the lid closed/ })).toHaveCount(0);
   await expect(page.getByRole('radio')).toHaveCount(2);
 });
+
+test('plain web /tray constrains width, hides desktop-only controls, and navigates on click', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('cairn.locale', 'zh'));
+  await mockLive(page, {
+    threads: [],
+    messages: [],
+    machines: [
+      {
+        id: 'mac-1',
+        name: 'registered-host',
+        kind: 'remote',
+        online: true,
+        capabilities: { hostname: 'registered-host', computerName: 'Studio Mac' },
+        running: [{ threadId: 'task-1', title: 'Build desktop bundle', startedAt: Date.now() }],
+        queued: [],
+        strain: [],
+      },
+    ],
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/tray');
+  const popover = page.getByTestId('tray-popover');
+  await expect(popover).toBeVisible();
+  const wideBox = await popover.boundingBox();
+  expect(wideBox).not.toBeNull();
+  expect(wideBox!.width).toBeLessThanOrEqual(340);
+  expect(wideBox!.x).toBeGreaterThan(400);
+
+  await page.setViewportSize({ width: 340, height: 650 });
+  await expect(page.getByTestId('tray-runner')).toHaveCount(0);
+  await expect(page.getByTestId('tray-quit')).toHaveCount(0);
+  await expect(popover).not.toContainText('正在启动');
+  await expect(popover).not.toContainText('Starting');
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+
+  await page.getByRole('button', { name: /Coordinator/ }).click();
+  await expect(page).toHaveURL(/\/app$/);
+
+  await page.goto('/tray');
+  await page.getByTestId('tray-settings').click();
+  await expect(page).toHaveURL(/\/app\/settings/);
+});

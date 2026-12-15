@@ -20,13 +20,18 @@ function loadBridge(): {
     state: () => Promise<DesktopTrayState | null>;
     subscribe: (listener: (state: DesktopTrayState) => void) => () => void;
     publish: Publish;
+    setKeepAwake: (mode: string) => Promise<unknown>;
+    setRunner: (enabled: boolean) => Promise<unknown>;
+    open: (target: unknown) => void;
   };
   publish: Publish;
   invocations: InvokeCall[];
+  assigns: string[];
   emit: (event: string, payload: unknown) => void;
   errors: unknown[][];
 } {
   const invocations: InvokeCall[] = [];
+  const assigns: string[] = [];
   const listeners = new Map<string, (e: { payload: unknown }) => void>();
   const errors: unknown[][] = [];
   const invoke = vi.fn(async (command: string, args: Record<string, unknown> = {}) => {
@@ -42,6 +47,12 @@ function loadBridge(): {
     return null;
   });
   const windowTarget: Record<string, unknown> = {
+    location: {
+      origin: 'https://cairn.test',
+      assign: vi.fn((href: string) => {
+        assigns.push(href);
+      }),
+    },
     __TAURI__: {
       core: { invoke },
       event: {
@@ -66,13 +77,19 @@ function loadBridge(): {
           state?: () => Promise<DesktopTrayState | null>;
           subscribe?: (listener: (state: DesktopTrayState) => void) => () => void;
           publish?: Publish;
+          setKeepAwake?: (mode: string) => Promise<unknown>;
+          setRunner?: (enabled: boolean) => Promise<unknown>;
+          open?: (target: unknown) => void;
         };
       }
     | undefined;
   if (
     desktop?.tray?.publish === undefined ||
     desktop.tray.state === undefined ||
-    desktop.tray.subscribe === undefined
+    desktop.tray.subscribe === undefined ||
+    desktop.tray.setKeepAwake === undefined ||
+    desktop.tray.setRunner === undefined ||
+    desktop.tray.open === undefined
   ) {
     throw new Error('bridge did not install tray methods');
   }
@@ -80,11 +97,15 @@ function loadBridge(): {
     state: desktop.tray.state.bind(desktop.tray),
     subscribe: desktop.tray.subscribe.bind(desktop.tray),
     publish: desktop.tray.publish.bind(desktop.tray),
+    setKeepAwake: desktop.tray.setKeepAwake.bind(desktop.tray),
+    setRunner: desktop.tray.setRunner.bind(desktop.tray),
+    open: desktop.tray.open.bind(desktop.tray),
   };
   return {
     tray,
     publish: tray.publish,
     invocations,
+    assigns,
     emit: (event, payload) => {
       listeners.get(event)?.({ payload });
     },
@@ -272,4 +293,23 @@ test('tray state queries get_tray_state and subscribes to cairn:tray-state', asy
     },
   ]);
   unsub();
+});
+
+test('tray actions forward keep-awake modes, runner toggle, and app navigation', async () => {
+  const { tray, invocations, assigns } = loadBridge();
+
+  await tray.setKeepAwake('screen-on');
+  await tray.setKeepAwake('lid-closed');
+  await tray.setKeepAwake('system');
+  await tray.setRunner(false);
+  tray.open({ kind: 'path', path: '/app/usage' });
+  tray.open({ kind: 'command', command: 'settings' });
+
+  expect(invocations).toEqual([
+    { command: 'toggle_keep_awake', args: { mode: 'screen-on', enabled: true } },
+    { command: 'toggle_keep_awake', args: { mode: 'lid-closed', enabled: true } },
+    { command: 'toggle_keep_awake', args: { mode: 'system', enabled: false } },
+    { command: 'set_runner_enabled', args: { enabled: false } },
+  ]);
+  expect(assigns).toEqual(['/app/usage', '/app/settings']);
 });

@@ -67,29 +67,31 @@ pub fn current_tray_state(app: &AppHandle) -> TrayBridgeState {
         .lock()
         .expect("tray mutex poisoned")
         .local;
-    let (has_runner, has_server, has_error) = {
+    let (has_runner, runner_starting, has_server, has_error, runner_disabled) = {
         let sidecar = app.state::<crate::sidecar::SidecarState>();
         let guard = sidecar.0.lock().expect("sidecar mutex poisoned");
         (
             guard.runner.is_some(),
+            guard.runner_starting,
             guard.server.is_some(),
             guard.last_boot_error.is_some(),
+            guard.runner_disabled_by_user,
         )
     };
     let runner = if has_runner {
         "on"
+    } else if runner_starting {
+        "starting"
     } else if has_error {
         "failed"
+    } else if runner_disabled {
+        "off"
     } else if local && has_server {
         "served"
     } else {
         "off"
     };
-    let keep_awake = if crate::awake::is_awake(app) {
-        "screen-on"
-    } else {
-        "system"
-    };
+    let keep_awake = crate::awake::current_mode(app).as_str();
     TrayBridgeState {
         runner,
         keep_awake,
@@ -186,11 +188,34 @@ struct TrayHandles {
     quit: MenuItem<Wry>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PublishedCheckTarget {
+    LegacyKeepAwake,
+    KeepAwakeMode(crate::awake::KeepAwakeMode),
+    Runner,
+    Other,
+}
+
+pub(crate) fn classify_published_check(id: &str) -> PublishedCheckTarget {
+    if id == "keep-awake" {
+        return PublishedCheckTarget::LegacyKeepAwake;
+    }
+    if id == "runner" {
+        return PublishedCheckTarget::Runner;
+    }
+    if let Some(mode) = crate::awake::KeepAwakeMode::from_item_id(id) {
+        return PublishedCheckTarget::KeepAwakeMode(mode);
+    }
+    PublishedCheckTarget::Other
+}
+
 /// The items of a page-published menu the shell keeps current, and where each published item leads.
 #[derive(Default)]
 struct Published {
     host: Option<MenuItem<Wry>>,
     keep_awake: Option<CheckMenuItem<Wry>>,
+    keep_awake_modes: HashMap<crate::awake::KeepAwakeMode, CheckMenuItem<Wry>>,
+    runner: Option<CheckMenuItem<Wry>>,
     routes: HashMap<String, String>,
 }
 
@@ -282,18 +307,34 @@ pub fn set_tray_menu(app: AppHandle, items: Vec<TrayMenuItemSpec>) -> Result<(),
             TrayMenuItemKind::Check => {
                 let label = spec.label.as_deref().unwrap_or(spec.id.as_str());
                 let enabled = spec.enabled.unwrap_or(true);
-                let checked = if spec.id == "keep-awake" {
-                    spec.checked.unwrap_or_else(|| crate::awake::is_awake(&app))
-                } else {
-                    spec.checked.unwrap_or(false)
+                let target = classify_published_check(&spec.id);
+                let checked = match target {
+                    PublishedCheckTarget::LegacyKeepAwake => crate::awake::is_awake(&app),
+                    PublishedCheckTarget::KeepAwakeMode(mode) => {
+                        crate::awake::current_mode(&app) == mode
+                    }
+                    PublishedCheckTarget::Runner => {
+                        let runner = current_tray_state(&app).runner;
+                        runner == "on" || runner == "starting"
+                    }
+                    PublishedCheckTarget::Other => spec.checked.unwrap_or(false),
                 };
                 let item =
                     CheckMenuItem::with_id(&app, &spec.id, label, enabled, checked, None::<&str>)
                         .map_err(|e| {
                             format!("Failed to create check menu item '{}': {e}", spec.id)
                         })?;
-                if spec.id == "keep-awake" {
-                    published.keep_awake = Some(item.clone());
+                match target {
+                    PublishedCheckTarget::LegacyKeepAwake => {
+                        published.keep_awake = Some(item.clone());
+                    }
+                    PublishedCheckTarget::KeepAwakeMode(mode) => {
+                        published.keep_awake_modes.insert(mode, item.clone());
+                    }
+                    PublishedCheckTarget::Runner => {
+                        published.runner = Some(item.clone());
+                    }
+                    PublishedCheckTarget::Other => {}
                 }
                 if let Some(route) = spec.route.filter(|r| !r.is_empty()) {
                     published.routes.insert(spec.id, route);
@@ -384,21 +425,58 @@ pub fn relabel(app: &AppHandle) {
     }
 }
 
-pub fn sync_awake_indicator(app: &AppHandle, active: bool) {
+pub fn sync_awake_mode(app: &AppHandle, mode: crate::awake::KeepAwakeMode) {
+    let active = mode.is_awake();
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         if let Ok(icon) = tray_icon_image(active) {
             let _ = tray.set_icon_templated(Some(icon));
         }
     }
     let state = app.state::<TrayState>();
-    if let Some(item) = &state.published.lock().expect("tray mutex poisoned").keep_awake {
-        let _ = item.set_checked(active);
+    {
+        let published = state.published.lock().expect("tray mutex poisoned");
+        if let Some(item) = &published.keep_awake {
+            let _ = item.set_checked(active);
+        }
+        for (item_mode, item) in &published.keep_awake_modes {
+            let _ = item.set_checked(*item_mode == mode);
+        }
     }
     let guard = state.handles.lock().expect("tray mutex poisoned");
     if let Some(handles) = guard.as_ref() {
         let _ = handles.keep_awake.set_checked(active);
     }
     drop(guard);
+    emit_tray_state(app);
+}
+
+#[allow(dead_code)]
+pub fn sync_awake_indicator(app: &AppHandle, active: bool) {
+    let current = crate::awake::current_mode(app);
+    let mode = if active {
+        if current.is_awake() {
+            current
+        } else {
+            crate::awake::KeepAwakeMode::ScreenOn
+        }
+    } else {
+        crate::awake::KeepAwakeMode::System
+    };
+    sync_awake_mode(app, mode);
+}
+
+pub fn sync_runner_indicator(app: &AppHandle) {
+    let runner = current_tray_state(app).runner;
+    let checked = runner == "on" || runner == "starting";
+    let enabled = runner != "starting" && runner != "served";
+    let state = app.state::<TrayState>();
+    {
+        let published = state.published.lock().expect("tray mutex poisoned");
+        if let Some(item) = &published.runner {
+            let _ = item.set_checked(checked);
+            let _ = item.set_enabled(enabled);
+        }
+    }
     emit_tray_state(app);
 }
 
@@ -514,5 +592,39 @@ mod tests {
         let perms = include_str!("../permissions/cairn-commands.toml");
         assert!(perms.contains("\"get_tray_state\""));
         assert!(perms.contains("\"set_tray_menu\""));
+        assert!(perms.contains("\"toggle_keep_awake\""));
+        assert!(perms.contains("\"set_runner_enabled\""));
+    }
+
+    #[test]
+    fn published_check_classification_covers_awake_variants_and_runner() {
+        assert_eq!(
+            classify_published_check("keep-awake"),
+            PublishedCheckTarget::LegacyKeepAwake
+        );
+        assert_eq!(
+            classify_published_check("keep-awake-screen-on"),
+            PublishedCheckTarget::KeepAwakeMode(crate::awake::KeepAwakeMode::ScreenOn)
+        );
+        assert_eq!(
+            classify_published_check("keep-awake-awake"),
+            PublishedCheckTarget::KeepAwakeMode(crate::awake::KeepAwakeMode::ScreenOn)
+        );
+        assert_eq!(
+            classify_published_check("keep-awake-system"),
+            PublishedCheckTarget::KeepAwakeMode(crate::awake::KeepAwakeMode::System)
+        );
+        assert_eq!(
+            classify_published_check("keep-awake-lid-closed"),
+            PublishedCheckTarget::KeepAwakeMode(crate::awake::KeepAwakeMode::LidClosed)
+        );
+        assert_eq!(
+            classify_published_check("runner"),
+            PublishedCheckTarget::Runner
+        );
+        assert_eq!(
+            classify_published_check("other-check"),
+            PublishedCheckTarget::Other
+        );
     }
 }

@@ -1901,6 +1901,14 @@ html:not(.light)
   background: rgb(246 246 246);
 }
 
+.tray-pop-web {
+  width: min(calc(100% - 16px), 340px);
+  max-width: 340px;
+  margin: 16px auto;
+  border: 1px solid var(--tray-line);
+  border-radius: var(--radius-card);
+}
+
 :root[data-theme="dark"] .tray-pop-opaque {
   background: rgb(43 43 43);
 }

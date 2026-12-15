@@ -506,7 +506,8 @@
           "apps/web/test/tauri-tray-bridge.test.ts",
           "apps/web/test/tray-groups.test.ts",
           "apps/web/test/tray-meta.test.ts",
-          "apps/web/test/tray-native.test.ts"
+          "apps/web/test/tray-native.test.ts",
+          "apps/web/test/tray-page-web.test.tsx"
         ]
       },
       "fakeDeps": [],
@@ -1150,6 +1151,7 @@
           "apps/web/test/tasks-sections.test.ts",
           "apps/web/test/tauri-tray-bridge.test.ts",
           "apps/web/test/thread-activity.test.ts",
+          "apps/web/test/tray-page-web.test.tsx",
           "apps/web/test/turn-error-copy.test.ts",
           "apps/web/test/ui-basics.test.ts",
           "apps/web/test/worker-conversation.test.tsx",
@@ -3567,6 +3569,7 @@
           "apps/web/test/thread-activity.test.ts",
           "apps/web/test/thread-href.test.ts",
           "apps/web/test/tray-groups.test.ts",
+          "apps/web/test/tray-page-web.test.tsx",
           "packages/shared/test/chief-event.test.ts",
           "packages/shared/test/chief-tools-logic.test.ts",
           "packages/shared/test/chief-tools.test.ts",

@@ -192,6 +192,7 @@ pub fn run() {
             set_window_controls_visible,
             tray::get_tray_state,
             tray::set_tray_menu,
+            sidecar::set_runner_enabled,
             quit_app,
         ])
         .setup(|app| {

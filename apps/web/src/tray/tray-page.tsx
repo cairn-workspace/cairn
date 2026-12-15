@@ -19,6 +19,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useNavigate } from 'react-router';
 import { useLiveData } from '../api/provider.js';
 import { BrandGlyph } from '../components/brand-glyph.js';
 import { MachineIcon } from '../components/machine-label.js';
@@ -30,6 +31,7 @@ import { Switch } from '../components/ui/switch.js';
 import { desktopTray } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
 import { USAGE_PATH } from '../resources/hrefs.js';
+import { SETTINGS_HREF } from '../settings/settings-href.js';
 import { popoverGroups, type TrayText } from './tray-groups.js';
 import { TrayHeadMeta } from './tray-meta.js';
 import { RUNNER_WORD, trayMenuForHost, trayMenuModel } from './tray-native.js';
@@ -138,14 +140,28 @@ export function TrayPage() {
     }),
     [allGroups, usage, coordinatorBusy, state, user.displayName, now, t],
   );
+  const navigate = useNavigate();
   const model = useMemo(() => trayMenuModel(input), [input]);
   const menu = useMemo(() => trayMenuForHost(input, model), [input, model]);
   const awake = model.items.find((item) => item.kind === 'disclosure' && item.id === 'keep-awake');
   usePublishTrayMenu({ bridge, stateReady, menu, locale });
 
-  const open = (target: DesktopTrayOpen) => bridge?.open(target);
-  const runner = state?.runner ?? 'starting';
-  const runnerOn = runner === 'on' || runner === 'starting';
+  const open = (target: DesktopTrayOpen) => {
+    if (bridge !== null) {
+      bridge.open(target);
+      return;
+    }
+    if (target.kind === 'path') {
+      void navigate(target.path);
+      return;
+    }
+    if (target.command === 'settings') void navigate(SETTINGS_HREF);
+    else if (target.command === 'new-task') void navigate('/app');
+    else if (target.command === 'back') void navigate(-1);
+    else if (target.command === 'forward') void navigate(1);
+  };
+  const runner = state?.runner ?? (bridge === null ? 'off' : 'starting');
+  const runnerOn = bridge !== null && (runner === 'on' || runner === 'starting');
   const accent = state?.accent == null ? {} : { '--tray-accent': state.accent };
 
   return (
@@ -153,7 +169,11 @@ export function TrayPage() {
       ref={rootRef}
       aria-label="Cairn"
       data-testid="tray-popover"
-      className={cn('tray-pop', !ON_MAC && 'tray-pop-opaque')}
+      className={cn(
+        'tray-pop',
+        (!ON_MAC || bridge === null) && 'tray-pop-opaque',
+        bridge === null && 'tray-pop-web',
+      )}
       style={accent as CSSProperties}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && expanded) {
@@ -222,38 +242,40 @@ export function TrayPage() {
         </>
       )}
 
-      <div className="tray-row">
-        <label htmlFor="tray-runner-switch" className="tray-tile">
-          <span className="tray-badge">
-            <Laptop className="size-4" aria-hidden="true" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="tray-tile-title">{t('本机执行机')}</span>
-            <span className="tray-tile-sub">{t(RUNNER_WORD[runner])}</span>
-          </span>
-          <Switch
-            id="tray-runner-switch"
-            size="sm"
-            checked={runnerOn}
-            aria-label={t('本机执行机')}
-            data-testid="tray-runner"
-            data-state={runner}
-            disabled={bridge === null || runner === 'starting' || runner === 'served'}
-            onCheckedChange={(checked) => void bridge?.setRunner(checked)}
-          />
-        </label>
-        <Button
-          variant="ghost"
-          className="tray-disc"
-          title={t('设置')}
-          aria-label={t('设置')}
-          onClick={() => open({ kind: 'command', command: 'settings' })}
-        >
-          <Settings className="size-5" aria-hidden="true" />
-        </Button>
-      </div>
+      {bridge !== null && (
+        <div className="tray-row">
+          <label htmlFor="tray-runner-switch" className="tray-tile">
+            <span className="tray-badge">
+              <Laptop className="size-4" aria-hidden="true" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="tray-tile-title">{t('本机执行机')}</span>
+              <span className="tray-tile-sub">{t(RUNNER_WORD[runner])}</span>
+            </span>
+            <Switch
+              id="tray-runner-switch"
+              size="sm"
+              checked={runnerOn}
+              aria-label={t('本机执行机')}
+              data-testid="tray-runner"
+              data-state={runner}
+              disabled={runner === 'starting' || runner === 'served'}
+              onCheckedChange={(checked) => void bridge.setRunner(checked)}
+            />
+          </label>
+          <Button
+            variant="ghost"
+            className="tray-disc"
+            title={t('设置')}
+            aria-label={t('设置')}
+            onClick={() => open({ kind: 'command', command: 'settings' })}
+          >
+            <Settings className="size-5" aria-hidden="true" />
+          </Button>
+        </div>
+      )}
 
-      {awake !== undefined && (
+      {bridge !== null && awake !== undefined && (
         <div>
           <Button
             ref={awakeRef}
@@ -351,6 +373,14 @@ export function TrayPage() {
 
       <div className="tray-rule" aria-hidden="true" />
       <div className="flex flex-col">
+        {bridge === null && (
+          <TrayItem
+            glyph={<Settings className="size-4" aria-hidden="true" />}
+            label={t('设置')}
+            testId="tray-settings"
+            onClick={() => open({ kind: 'command', command: 'settings' })}
+          />
+        )}
         <TrayItem
           glyph={
             <SeededAvatar
@@ -362,12 +392,14 @@ export function TrayPage() {
           }
           label={user.displayName}
         />
-        <TrayItem
-          label={t('退出 Cairn')}
-          testId="tray-quit"
-          hint={ON_MAC ? '⌘Q' : undefined}
-          onClick={() => bridge?.quit()}
-        />
+        {bridge !== null && (
+          <TrayItem
+            label={t('退出 Cairn')}
+            testId="tray-quit"
+            hint={ON_MAC ? '⌘Q' : undefined}
+            onClick={() => bridge.quit()}
+          />
+        )}
       </div>
     </section>
   );

@@ -380,6 +380,23 @@ fn run_update_item(app: &AppHandle) {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TrayControlAction {
+    ToggleKeepAwake,
+    SetKeepAwakeMode(crate::awake::KeepAwakeMode),
+    ToggleRunner,
+}
+
+pub(crate) fn tray_control_action(id: &str) -> Option<TrayControlAction> {
+    if id == "keep-awake" {
+        return Some(TrayControlAction::ToggleKeepAwake);
+    }
+    if id == "runner" {
+        return Some(TrayControlAction::ToggleRunner);
+    }
+    crate::awake::KeepAwakeMode::from_item_id(id).map(TrayControlAction::SetKeepAwakeMode)
+}
+
 /// Every menu item the shell owns, from the menu bar and the tray alike, lands here.
 pub fn on_menu_event(app: &AppHandle, id: &str) {
     if PAGE_COMMANDS.contains(&id) {
@@ -414,14 +431,29 @@ pub fn on_menu_event(app: &AppHandle, id: &str) {
         "zoom-out" => set_zoom(app, -1),
         "actual-size" => set_zoom(app, 0),
         "check-updates" => run_update_item(app),
-        "keep-awake" => {
-            let next = !crate::awake::is_awake(app);
-            if let Ok(active) = crate::awake::set_awake(app, next) {
-                crate::tray::sync_awake_indicator(app, active);
-            }
-        }
         "quit" => app.exit(0),
-        other => crate::tray::on_published_item(app, other),
+        other => match tray_control_action(other) {
+            Some(TrayControlAction::ToggleKeepAwake) => {
+                let next = !crate::awake::is_awake(app);
+                let target = if next {
+                    crate::awake::KeepAwakeMode::ScreenOn
+                } else {
+                    crate::awake::KeepAwakeMode::System
+                };
+                if let Ok(applied) = crate::awake::set_awake_mode(app, target) {
+                    crate::tray::sync_awake_mode(app, applied);
+                }
+            }
+            Some(TrayControlAction::SetKeepAwakeMode(target)) => {
+                if let Ok(applied) = crate::awake::set_awake_mode(app, target) {
+                    crate::tray::sync_awake_mode(app, applied);
+                }
+            }
+            Some(TrayControlAction::ToggleRunner) => {
+                crate::sidecar::toggle_runner_from_menu(app);
+            }
+            None => crate::tray::on_published_item(app, other),
+        },
     }
 }
 
@@ -606,5 +638,29 @@ mod tests {
                 .iter()
                 .any(|entry| matches!(entry, Entry::Item { id, .. } if *id == "devtools")));
         }
+    }
+
+    #[test]
+    fn published_tray_control_actions_route_keep_awake_and_runner() {
+        assert_eq!(tray_control_action("keep-awake"), Some(TrayControlAction::ToggleKeepAwake));
+        assert_eq!(
+            tray_control_action("keep-awake-screen-on"),
+            Some(TrayControlAction::SetKeepAwakeMode(crate::awake::KeepAwakeMode::ScreenOn))
+        );
+        assert_eq!(
+            tray_control_action("keep-awake-awake"),
+            Some(TrayControlAction::SetKeepAwakeMode(crate::awake::KeepAwakeMode::ScreenOn))
+        );
+        assert_eq!(
+            tray_control_action("keep-awake-system"),
+            Some(TrayControlAction::SetKeepAwakeMode(crate::awake::KeepAwakeMode::System))
+        );
+        assert_eq!(
+            tray_control_action("keep-awake-lid-closed"),
+            Some(TrayControlAction::SetKeepAwakeMode(crate::awake::KeepAwakeMode::LidClosed))
+        );
+        assert_eq!(tray_control_action("runner"), Some(TrayControlAction::ToggleRunner));
+        assert_eq!(tray_control_action("coordinator"), None);
+        assert_eq!(tray_control_action("waiting/q1"), None);
     }
 }

@@ -38,6 +38,8 @@ impl ChildHandle {
 pub struct RunningSidecars {
     pub server: Option<ChildHandle>,
     pub runner: Option<ChildHandle>,
+    pub runner_starting: bool,
+    pub runner_disabled_by_user: bool,
     pub origin: Option<String>,
     pub last_boot_error: Option<BootErrorPayload>,
 }
@@ -391,9 +393,32 @@ async fn start_local_runner(app: AppHandle, origin: String) {
     if !p.runner_entry.exists() {
         return;
     }
+    {
+        let state = app.state::<SidecarState>();
+        let mut guard = state.0.lock().expect("sidecar mutex poisoned");
+        if guard.runner.is_some() || guard.runner_disabled_by_user {
+            return;
+        }
+        guard.runner_starting = true;
+    }
+    crate::tray::sync_runner_indicator(&app);
+
     if let Err(err) = ensure_local_runner_enrolled(&origin, &p.home).await {
         eprintln!("[cairn-tauri] local runner auto-enroll warning: {err}");
+        let state = app.state::<SidecarState>();
+        state.0.lock().expect("sidecar mutex poisoned").runner_starting = false;
+        crate::tray::sync_runner_indicator(&app);
         return;
+    }
+    {
+        let state = app.state::<SidecarState>();
+        let mut guard = state.0.lock().expect("sidecar mutex poisoned");
+        if guard.runner_disabled_by_user || guard.origin.as_deref() != Some(origin.as_str()) {
+            guard.runner_starting = false;
+            drop(guard);
+            crate::tray::sync_runner_indicator(&app);
+            return;
+        }
     }
     let home_str = p.home.to_string_lossy().to_string();
     let otel = otel_file(&p.home);
@@ -408,11 +433,50 @@ async fn start_local_runner(app: AppHandle, origin: String) {
         envs.push(("CAIRN_OTEL_ENV_FILE", otel));
     }
     let args = ["start", "--foreground", "--server", origin.as_str()];
-    if let Ok(runner) = spawn_node_process(&p.node, &p.runner_entry, &args, &envs, &p.res.join("runner")) {
+    match spawn_node_process(&p.node, &p.runner_entry, &args, &envs, &p.res.join("runner")) {
+        Ok(runner) => {
+            let state = app.state::<SidecarState>();
+            let mut guard = state.0.lock().expect("sidecar mutex poisoned");
+            guard.runner_starting = false;
+            // The host changed again or user disabled while the runner enrolled: this one is not wanted.
+            if guard.origin.as_deref() == Some(origin.as_str()) && !guard.runner_disabled_by_user {
+                guard.runner = Some(runner);
+            } else {
+                runner.terminate();
+            }
+        }
+        Err(err) => {
+            eprintln!("[cairn-tauri] failed to start local runner: {err}");
+            let state = app.state::<SidecarState>();
+            state.0.lock().expect("sidecar mutex poisoned").runner_starting = false;
+        }
+    }
+    crate::tray::sync_runner_indicator(&app);
+}
+
+fn spawn_remote_runner(app: &AppHandle, p: &Paths, origin: &str) {
+    let remote_runner_home = p.home.join("remote-runner");
+    let _ = fs::create_dir_all(&remote_runner_home);
+    if !p.runner_entry.exists() || !remote_runner_home.join("machine.json").exists() {
+        return;
+    }
+    let remote_home_str = remote_runner_home.to_string_lossy().to_string();
+    let parent_pid = std::process::id().to_string();
+    if let Ok(runner) = spawn_node_process(
+        &p.node,
+        &p.runner_entry,
+        &["start", "--foreground", "--server", origin],
+        &[
+            ("CAIRN_HOME", remote_home_str.as_str()),
+            ("CAIRN_SERVER", origin),
+            ("CAIRN_DESKTOP_BUNDLED", "1"),
+            ("CAIRN_PARENT_PID", parent_pid.as_str()),
+        ],
+        &p.res.join("runner"),
+    ) {
         let state = app.state::<SidecarState>();
         let mut guard = state.0.lock().expect("sidecar mutex poisoned");
-        // The host changed again while the runner enrolled: this one is not wanted.
-        if guard.origin.as_deref() == Some(origin.as_str()) {
+        if guard.origin.as_deref() == Some(origin) && !guard.runner_disabled_by_user {
             guard.runner = Some(runner);
         } else {
             runner.terminate();
@@ -434,6 +498,12 @@ pub async fn open_host(app: &AppHandle, target: &BootTarget) -> Result<(), HostP
             .ok_or_else(|| failed("this computer's service is not running".into()))?;
             let parsed_origin = Url::parse(&origin).map_err(|e| failed(e.to_string()))?;
             grant_remote_capability(app, &parsed_origin).map_err(&failed)?;
+            {
+                let state = app.state::<SidecarState>();
+                let mut guard = state.0.lock().expect("sidecar mutex poisoned");
+                guard.runner_disabled_by_user = false;
+                guard.runner_starting = false;
+            }
             let target_url = match crate::updater::take_restore_route(app) {
                 Some(path) => format!("{origin}{path}"),
                 None => origin.clone(),
@@ -453,30 +523,12 @@ pub async fn open_host(app: &AppHandle, target: &BootTarget) -> Result<(), HostP
                 let state = app.state::<SidecarState>();
                 let mut guard = state.0.lock().expect("sidecar mutex poisoned");
                 guard.origin = Some(origin.clone());
+                guard.runner_disabled_by_user = false;
+                guard.runner_starting = false;
             }
             let p = paths(app).map_err(&failed)?;
-            let remote_runner_home = p.home.join("remote-runner");
-            let _ = fs::create_dir_all(&remote_runner_home);
-            if p.runner_entry.exists() && remote_runner_home.join("machine.json").exists() {
-                let remote_home_str = remote_runner_home.to_string_lossy().to_string();
-                let parent_pid = std::process::id().to_string();
-                if let Ok(runner) = spawn_node_process(
-                    &p.node,
-                    &p.runner_entry,
-                    &["start", "--foreground", "--server", &origin],
-                    &[
-                        ("CAIRN_HOME", remote_home_str.as_str()),
-                        ("CAIRN_SERVER", origin.as_str()),
-                        ("CAIRN_DESKTOP_BUNDLED", "1"),
-                        ("CAIRN_PARENT_PID", parent_pid.as_str()),
-                    ],
-                    &p.res.join("runner"),
-                ) {
-                    let state = app.state::<SidecarState>();
-                    let mut guard = state.0.lock().expect("sidecar mutex poisoned");
-                    guard.runner = Some(runner);
-                }
-            }
+            spawn_remote_runner(app, &p, &origin);
+            crate::tray::sync_runner_indicator(app);
             let target_url = match crate::updater::take_restore_route(app) {
                 Some(path) => format!("{origin}{path}"),
                 None => origin.clone(),
@@ -489,6 +541,54 @@ pub async fn open_host(app: &AppHandle, target: &BootTarget) -> Result<(), HostP
     }
 }
 
+#[tauri::command]
+pub async fn set_runner_enabled(app: AppHandle, enabled: Option<bool>) -> Result<bool, String> {
+    let (current_active, existing_runner, has_server, origin) = {
+        let state = app.state::<SidecarState>();
+        let mut guard = state.0.lock().expect("sidecar mutex poisoned");
+        let active = guard.runner.is_some() || guard.runner_starting;
+        let target = enabled.unwrap_or(!active);
+        if !target {
+            guard.runner_disabled_by_user = true;
+            guard.runner_starting = false;
+            (false, guard.runner.take(), guard.server.is_some(), guard.origin.clone())
+        } else {
+            guard.runner_disabled_by_user = false;
+            (true, None, guard.server.is_some(), guard.origin.clone())
+        }
+    };
+    if let Some(runner) = existing_runner {
+        runner.terminate();
+    }
+    if !current_active {
+        crate::tray::sync_runner_indicator(&app);
+        return Ok(false);
+    }
+    if let Some(origin) = origin {
+        if has_server {
+            start_local_runner(app.clone(), origin).await;
+        } else if let Ok(p) = paths(&app) {
+            spawn_remote_runner(&app, &p, &origin);
+            crate::tray::sync_runner_indicator(&app);
+        }
+    } else {
+        crate::tray::sync_runner_indicator(&app);
+    }
+    let state = app.state::<SidecarState>();
+    let active = {
+        let guard = state.0.lock().expect("sidecar mutex poisoned");
+        guard.runner.is_some()
+    };
+    Ok(active)
+}
+
+pub fn toggle_runner_from_menu(app: &AppHandle) {
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = set_runner_enabled(handle, None).await;
+    });
+}
+
 pub fn shutdown_all(app: &AppHandle) {
     let state = app.state::<SidecarState>();
     let mut guard = state.0.lock().expect("sidecar mutex poisoned");
@@ -498,6 +598,8 @@ pub fn shutdown_all(app: &AppHandle) {
     if let Some(server) = guard.server.take() {
         server.terminate();
     }
+    guard.runner_starting = false;
+    guard.runner_disabled_by_user = false;
     guard.origin = None;
 }
 
