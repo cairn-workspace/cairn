@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,10 +15,27 @@ export const DEFAULT_EVAL_HISTORY = join(
   canonicalUserHome(),
   '.local/state/cairn/self-use/daily.json',
 );
-const DEFAULT_CASES_PATH = resolve(
+export const DEFAULT_CODE_EXAM_HISTORY = join(
+  canonicalUserHome(),
+  '.local/state/cairn/self-use/code-exam-history.json',
+);
+export const DEFAULT_CODE_EXAM_CASES = join(
+  canonicalUserHome(),
+  '.local/state/cairn/self-use/cases.json',
+);
+const TARGET_BAND_MIN = 80;
+const TARGET_BAND_MAX = 100;
+const REPO_CASES_PATH = resolve(
   dirname(fileURLToPath(import.meta.url)),
   '../../eval/self-use/cases.json',
 );
+
+export function resolveDefaultCodeExamCasesPath() {
+  const envPath = process.env.CAIRN_CODE_EXAM_CASES?.trim();
+  if (envPath) return envPath;
+  if (existsSync(DEFAULT_CODE_EXAM_CASES)) return DEFAULT_CODE_EXAM_CASES;
+  return REPO_CASES_PATH;
+}
 /** The scenarios `eval/self-use/run.ts` runs; it imports this list, so the two cannot drift. */
 export const EVAL_SCENARIOS = Object.freeze([
   'digest',
@@ -38,6 +55,16 @@ export function readEvalHistory(path = DEFAULT_EVAL_HISTORY) {
   try {
     const parsed = JSON.parse(readFileSync(path, 'utf8'));
     return Array.isArray(parsed.runs) ? parsed.runs : [];
+  } catch (error) {
+    if (error?.code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
+export function readCodeExamHistory(path = DEFAULT_CODE_EXAM_HISTORY) {
+  try {
+    const parsed = JSON.parse(readFileSync(path, 'utf8'));
+    return Array.isArray(parsed.entries) ? parsed.entries : [];
   } catch (error) {
     if (error?.code === 'ENOENT') return [];
     throw error;
@@ -70,7 +97,7 @@ function classifyCodeTaskCaseVerdict(scenario) {
   return scenario.verdict;
 }
 
-function readCodeTaskExamCases(casesPath = DEFAULT_CASES_PATH) {
+function readCodeTaskExamCases(casesPath = resolveDefaultCodeExamCasesPath()) {
   try {
     const parsed = JSON.parse(readFileSync(casesPath, 'utf8'));
     if (!Array.isArray(parsed.cases)) return [];
@@ -147,13 +174,81 @@ export function evalSection(runs, perScenario = PER_SCENARIO, options = {}) {
     };
   };
   const infraCount = examCasesWithVerdicts.filter((c) => c.verdict === 'infra').length;
+  const splitById = new Map(examCases.map((c) => [c.id, c.split]));
+  const runningByCase = new Map();
+  const passRateTrend = [];
+  for (const run of runs) {
+    for (const scenario of run.scenarios ?? []) {
+      if (scenario.scenario !== 'code-task') continue;
+      if (typeof scenario.caseId !== 'string' || scenario.caseId.length === 0) continue;
+      const verdict = classifyCodeTaskCaseVerdict(scenario);
+      if (verdict !== 'pass' && verdict !== 'fail') continue;
+      runningByCase.set(scenario.caseId, verdict);
+      let cumulativePass = 0;
+      let cumulativeFail = 0;
+      let devPass = 0;
+      let devTested = 0;
+      let holdoutPass = 0;
+      let holdoutTested = 0;
+      for (const [id, v] of runningByCase.entries()) {
+        if (v === 'pass') cumulativePass += 1;
+        else cumulativeFail += 1;
+        const sp = splitById.get(id);
+        if (sp === 'dev') {
+          devTested += 1;
+          if (v === 'pass') devPass += 1;
+        } else if (sp === 'holdout') {
+          holdoutTested += 1;
+          if (v === 'pass') holdoutPass += 1;
+        }
+      }
+      const cumulativeTested = cumulativePass + cumulativeFail;
+      passRateTrend.push({
+        at: run.startedAt,
+        caseId: scenario.caseId,
+        verdict,
+        cumulativeTested,
+        cumulativePass,
+        cumulativeFail,
+        rollingPassRate: cumulativeTested > 0 ? cumulativePass / cumulativeTested : null,
+        devPassRate: devTested > 0 ? devPass / devTested : null,
+        holdoutPassRate: holdoutTested > 0 ? holdoutPass / holdoutTested : null,
+      });
+    }
+  }
+  const rawHarvestEntries = Array.isArray(options.harvestHistory)
+    ? options.harvestHistory
+    : readCodeExamHistory(options.harvestHistoryPath ?? DEFAULT_CODE_EXAM_HISTORY);
+  const harvestSnapshots = rawHarvestEntries.slice(-8).map((entry) => ({
+    at: entry.at ?? null,
+    activeCases: typeof entry.activeCases === 'number' ? entry.activeCases : 0,
+    devCases: typeof entry.devCases === 'number' ? entry.devCases : 0,
+    holdoutCases: typeof entry.holdoutCases === 'number' ? entry.holdoutCases : 0,
+    added: Array.isArray(entry.addedIds) ? entry.addedIds.length : (entry.added ?? 0),
+    pruned: Array.isArray(entry.prunedIds) ? entry.prunedIds.length : (entry.pruned ?? 0),
+  }));
+  const devSplit = summarizeSplit('dev');
+  const holdoutSplit = summarizeSplit('holdout');
+  const totalPass = examCasesWithVerdicts.filter((c) => c.verdict === 'pass').length;
+  const totalFail = examCasesWithVerdicts.filter((c) => c.verdict === 'fail').length;
+  const totalTested = totalPass + totalFail;
+  const rollingHistory = {
+    targetBand: { min: TARGET_BAND_MIN, max: TARGET_BAND_MAX },
+    inTargetBand: examCases.length >= TARGET_BAND_MIN && examCases.length <= TARGET_BAND_MAX,
+    currentPassRate: totalTested > 0 ? totalPass / totalTested : null,
+    devPassRate: devSplit.tested > 0 ? devSplit.pass / devSplit.tested : null,
+    holdoutPassRate: holdoutSplit.tested > 0 ? holdoutSplit.pass / holdoutSplit.tested : null,
+    passRateTrend: passRateTrend.slice(-12),
+    harvestSnapshots,
+  };
   const codeTaskExam = {
     totalCases: examCases.length,
     infraCount,
     splits: {
-      dev: summarizeSplit('dev'),
-      holdout: summarizeSplit('holdout'),
+      dev: devSplit,
+      holdout: holdoutSplit,
     },
+    rollingHistory,
     cases: examCasesWithVerdicts,
   };
   return { runsRecorded: runs.length, scenarios, canaryOnly, codeTaskExam };
@@ -203,6 +298,18 @@ export function formatEvalSection(section) {
     lines.push(
       `   code-task exam: ${section.codeTaskExam.totalCases} admitted cases, ${validTested.length} with per-case verdict${infraSummary}${splitSummary}${perCase}`,
     );
+    const rolling = section.codeTaskExam.rollingHistory;
+    if (rolling) {
+      const fmtRate = (rate) => (rate === null ? 'n/a' : `${(rate * 100).toFixed(1)}%`);
+      const bandStatus = rolling.inTargetBand ? 'in-band' : 'out-of-band';
+      const latestHarvest = rolling.harvestSnapshots.at(-1);
+      const harvestSummary = latestHarvest
+        ? `; harvests ${rolling.harvestSnapshots.length} (latest ${latestHarvest.activeCases} cases, +${latestHarvest.added}/-${latestHarvest.pruned})`
+        : '; harvests 0';
+      lines.push(
+        `   code-task exam rolling: ${section.codeTaskExam.totalCases} active cases (target ${rolling.targetBand.min}-${rolling.targetBand.max}, ${bandStatus}), pass rate ${fmtRate(rolling.currentPassRate)} (dev ${fmtRate(rolling.devPassRate)}, holdout ${fmtRate(rolling.holdoutPassRate)})${harvestSummary}`,
+      );
+    }
   }
   if (section.canaryOnly.length > 0)
     lines.push(`   runs stopped by the provider canary: ${section.canaryOnly.length}`);

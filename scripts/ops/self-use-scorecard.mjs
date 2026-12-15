@@ -12,6 +12,7 @@ import {
   summarizePlacementMetrics,
 } from './placement.mjs';
 import {
+  DEFAULT_CODE_EXAM_HISTORY,
   DEFAULT_EVAL_HISTORY,
   evalSection,
   formatEvalSection,
@@ -59,6 +60,8 @@ function parseCli(argv) {
     since: null,
     until: null,
     evals: DEFAULT_EVAL_HISTORY,
+    codeExamHistory: DEFAULT_CODE_EXAM_HISTORY,
+    codeExamCases: undefined,
     soak: DEFAULT_SOAK_HISTORY,
     probe: DEFAULT_PROBE_HISTORY,
     syncIssues: false,
@@ -79,6 +82,14 @@ function parseCli(argv) {
         throw new Error(`${flag} needs a positive integer\n${USAGE}`);
       if (flag === '--max-open-issues') opts.maxOpenIssues = parsed;
       else opts.closeAfterDays = parsed;
+    } else if (flag === '--code-exam-history') {
+      const value = argv[++i];
+      if (value === undefined) throw new Error(`${flag} needs a value\n${USAGE}`);
+      opts.codeExamHistory = value;
+    } else if (flag === '--code-exam-cases') {
+      const value = argv[++i];
+      if (value === undefined) throw new Error(`${flag} needs a value\n${USAGE}`);
+      opts.codeExamCases = value;
     } else if (
       ['--since', '--until', '--target', '--team', '--evals', '--soak', '--repo'].includes(flag)
     ) {
@@ -523,7 +534,10 @@ async function main() {
     const baseSummary = {
       ...coreSummary,
       machineProbeSpawns,
-      acceptanceEvals: evalSection(readEvalHistory(opts.evals)),
+      acceptanceEvals: evalSection(readEvalHistory(opts.evals), undefined, {
+        casesPath: opts.codeExamCases,
+        harvestHistoryPath: opts.codeExamHistory,
+      }),
       agentSoak: soakSection(readSoakHistory(opts.soak)),
       mainPathProbe: summarizeProbeProgress(
         readProbeHistory(opts.probe).runs,

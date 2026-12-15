@@ -318,6 +318,8 @@ function assertInstallerFiles(fixture) {
     'cairn-self-use-checkout.service',
     'cairn-self-use-weekly.service',
     'cairn-self-use-weekly.timer',
+    'cairn-code-exam-harvest-weekly.service',
+    'cairn-code-exam-harvest-weekly.timer',
   ]) {
     assert.equal(
       readFileSync(join(fixture.home, '.config', 'systemd', 'user', name), 'utf8'),
@@ -356,6 +358,29 @@ function assertInstallerFiles(fixture) {
     true,
   );
 }
+
+test('the weekly code-exam harvest unit runs free on Sundays before weekly eval with hardening (s217)', () => {
+  const service = unit('cairn-code-exam-harvest-weekly.service');
+  const timer = unit('cairn-code-exam-harvest-weekly.timer');
+  assert.match(timer, /^OnCalendar=Sun \*-\*-\* 01:00:00 UTC$/m);
+  assert.match(timer, /^Persistent=true$/m);
+  assert.match(service, /^ConditionEnvironment=!CI$/m);
+  assert.match(service, /^Requires=cairn-self-use-checkout\.service$/m);
+  assert.match(service, /^ProtectHome=tmpfs$/m);
+  assert.match(service, /^PrivateTmp=yes$/m);
+  assert.match(service, /^NoNewPrivileges=yes$/m);
+  assert.match(service, /^MemoryMax=5G$/m);
+  assert.match(service, /^MemorySwapMax=0$/m);
+  assert.match(service, /^BindReadOnlyPaths=.*%h\/cairn-eval\/repo/m);
+  assert.match(service, /^BindPaths=.*%h\/\.local\/state\/cairn\/self-use/m);
+  assert.match(service, /^UMask=0077$/m);
+  assert.match(service, /^Nice=10$/m);
+  assert.doesNotMatch(service, /EnvironmentFile|self-use-acceptance/);
+  assert.doesNotMatch(service, /\.claude\/worktrees/);
+  assert.doesNotMatch(service, /cairn-(server|daemon|self-deploy|trace-store)/);
+  assert.match(service, /eval:code-exam-harvest-weekly/);
+  assert.match(service, /code-exam-history\.json/);
+});
 
 test('installer actually installs updated units, settings, checkout and srt in a fresh home', (t) => {
   const fixture = installerFixture(t);

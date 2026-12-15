@@ -9,7 +9,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { homedir, tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
 import { latestGitReceipt } from '@cairn/shared';
 import { asc, eq, inArray } from 'drizzle-orm';
@@ -100,8 +100,29 @@ function parseCases(text: string): CodeCase[] {
   return casesFileSchema.parse(JSON.parse(text)).cases;
 }
 
-export function loadCases(path = join(import.meta.dirname, 'cases.json')): CodeCase[] {
-  return parseCases(readFileSync(path, 'utf8'));
+function canonicalUserHome(): string {
+  try {
+    const infoHome = userInfo().homedir;
+    if (typeof infoHome === 'string' && infoHome.length > 0) return infoHome;
+  } catch {}
+  return homedir();
+}
+
+export const DEFAULT_STATE_CASES_PATH = join(
+  canonicalUserHome(),
+  '.local/state/cairn/self-use/cases.json',
+);
+
+export function resolveCasesPath(explicitPath?: string): string {
+  if (explicitPath) return explicitPath;
+  const envPath = process.env.CAIRN_CODE_EXAM_CASES?.trim();
+  if (envPath) return envPath;
+  if (existsSync(DEFAULT_STATE_CASES_PATH)) return DEFAULT_STATE_CASES_PATH;
+  return join(import.meta.dirname, 'cases.json');
+}
+
+export function loadCases(path?: string): CodeCase[] {
+  return parseCases(readFileSync(resolveCasesPath(path), 'utf8'));
 }
 
 /** The exam as it exists at the merge-base, so a candidate cannot rewrite what judges it. */

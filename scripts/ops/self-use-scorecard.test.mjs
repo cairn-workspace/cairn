@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { evaluateProductionSlos } from './coverage-fuzz-sim.mjs';
 import { EVAL_SCENARIOS, evalSection, formatEvalSection } from './self-use-eval-section.mjs';
@@ -214,6 +216,120 @@ test('code-task exam reports >= 50 admitted cases, dev/holdout splits, and per-c
         line.includes('daemon-non-git-changes=pass'),
     ),
   );
+});
+
+test('code-task exam surfaces rolling pass-rate trend and harvest case-count history (s217)', () => {
+  const section = evalSection(
+    [
+      {
+        startedAt: '2026-12-08T02:00:00Z',
+        mode: 'weekly',
+        scenarios: [
+          {
+            scenario: 'code-task',
+            verdict: 'pass',
+            caseId: 'daemon-non-git-changes',
+            costUsd: 0.12,
+            repetitions: [{ attempts: [{ class: 'pass' }] }],
+          },
+        ],
+      },
+      {
+        startedAt: '2026-12-15T02:00:00Z',
+        mode: 'weekly',
+        scenarios: [
+          {
+            scenario: 'code-task',
+            verdict: 'fail',
+            caseId: 'ops-ship-cairn-task-delegate-multispec-e2e',
+            costUsd: 0.18,
+            repetitions: [
+              { attempts: [{ class: 'product', failedChecks: ['hidden-tests-fail'] }] },
+            ],
+          },
+        ],
+      },
+    ],
+    7,
+    {
+      harvestHistory: [
+        {
+          at: '2026-12-08T01:00:00Z',
+          activeCases: 82,
+          devCases: 57,
+          holdoutCases: 25,
+          addedIds: ['case-a', 'case-b'],
+          prunedIds: ['old-1'],
+        },
+        {
+          at: '2026-12-15T01:00:00Z',
+          activeCases: 88,
+          devCases: 61,
+          holdoutCases: 27,
+          addedIds: ['case-c', 'case-d', 'case-e'],
+          prunedIds: [],
+        },
+      ],
+    },
+  );
+  assert.ok(section.codeTaskExam.rollingHistory);
+  assert.equal(section.codeTaskExam.rollingHistory.harvestSnapshots.length, 2);
+  assert.equal(section.codeTaskExam.rollingHistory.harvestSnapshots[1].activeCases, 88);
+  assert.equal(section.codeTaskExam.rollingHistory.harvestSnapshots[1].added, 3);
+  assert.equal(section.codeTaskExam.rollingHistory.passRateTrend.length, 2);
+  assert.equal(section.codeTaskExam.rollingHistory.passRateTrend[0].rollingPassRate, 1);
+  assert.equal(section.codeTaskExam.rollingHistory.passRateTrend[1].rollingPassRate, 0.5);
+  assert.equal(section.codeTaskExam.rollingHistory.currentPassRate, 0.5);
+  const lines = formatEvalSection(section);
+  assert.ok(
+    lines.some(
+      (line) =>
+        line.includes('code-task exam rolling:') &&
+        line.includes('target 80-100') &&
+        line.includes('50.0%') &&
+        line.includes('88 cases'),
+    ),
+  );
+});
+
+test('code-task exam reads active harvested cases via casesPath and marks 80-100 in-band (s217)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cairn-s217-cases-'));
+  try {
+    const casesPath = join(dir, 'cases.json');
+    const cases = Array.from({ length: 84 }, (_, idx) => ({
+      id: `harvested-case-${idx + 1}`,
+      split: idx < 25 ? 'holdout' : 'dev',
+      productionLines: 18,
+    }));
+    writeFileSync(casesPath, JSON.stringify({ schema: 'self-use-code-cases/1', cases }));
+    const section = evalSection(
+      [
+        {
+          startedAt: '2026-12-15T02:00:00Z',
+          mode: 'weekly',
+          scenarios: [
+            {
+              scenario: 'code-task',
+              verdict: 'pass',
+              caseId: 'harvested-case-1',
+              costUsd: 0.1,
+              repetitions: [{ attempts: [{ class: 'pass' }] }],
+            },
+          ],
+        },
+      ],
+      7,
+      { casesPath, harvestHistory: [] },
+    );
+    assert.equal(section.codeTaskExam.totalCases, 84);
+    assert.equal(section.codeTaskExam.splits.holdout.total, 25);
+    assert.equal(section.codeTaskExam.splits.dev.total, 59);
+    assert.equal(section.codeTaskExam.rollingHistory.inTargetBand, true);
+    const lines = formatEvalSection(section);
+    assert.ok(lines.some((line) => line.includes('84 active cases') && line.includes('in-band')));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('classifyTestSession and summarize exclude synthetic prod test traffic and list each reason', () => {
