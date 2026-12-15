@@ -40,7 +40,7 @@ function generateLocalCert(): { cert: string; key: string; dir: string } {
       'basicConstraints = CA:FALSE',
       'keyUsage = digitalSignature, keyEncipherment',
       'extendedKeyUsage = serverAuth',
-      'subjectAltName = IP:127.0.0.1, DNS:localhost',
+      'subjectAltName = IP:127.0.0.1, DNS:localhost, DNS:lan-direct.localhost',
       '',
     ].join('\n'),
   );
@@ -350,7 +350,7 @@ test.describe('s294 HTTPS -> WSS LAN direct & interactive takeover', () => {
             generation: 1,
             lanDirect: {
               protocol: 'wss',
-              hosts: ['127.0.0.1'],
+              hosts: ['127.0.0.1', 'lan-direct.localhost'],
               port: directPort,
               path: '/cairn-lan-screen/ch-1',
               token: directToken,
@@ -470,7 +470,7 @@ test.describe('s294 HTTPS -> WSS LAN direct & interactive takeover', () => {
               generation: 1,
               lanDirect: {
                 protocol: 'wss',
-                hosts: ['127.0.0.1'],
+                hosts: ['lan-direct.localhost'],
                 port: closedPort,
                 path: '/cairn-lan-screen/ch-2',
                 token: directToken,
