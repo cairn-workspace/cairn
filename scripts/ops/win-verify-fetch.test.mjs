@@ -124,3 +124,19 @@ test('win-verify-fetch builds a light-theme plain-Chinese review HTML with embed
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('desktop build workflows preserve per-target updater endpoints with latest.json fallback', () => {
+  for (const wfName of ['tauri-mac-build.yml', 'tauri-win-build.yml']) {
+    const raw = fs.readFileSync(path.join(REPO_ROOT, '.github/workflows', wfName), 'utf8');
+    assert.match(
+      raw,
+      /latest-\{\{target\}\}-\{\{arch\}\}\.json/,
+      `${wfName} must stamp per-target latest-{{target}}-{{arch}}.json updater endpoint`,
+    );
+    assert.match(
+      raw,
+      /desktop-\$\{process\.env\.BUILD_CHANNEL\}\/latest\.json/,
+      `${wfName} must retain latest.json fallback updater endpoint`,
+    );
+  }
+});
