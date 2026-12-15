@@ -16,7 +16,10 @@ import {
   harnessRuntimeForProvider,
   harnessRuntimeForTeamProvider,
 } from '../src/services/dispatch-eligibility.js';
-import { resolveWorkerRouteCandidates } from '../src/services/oar-worker-dispatch.js';
+import {
+  providerQuotaCooldownUntil,
+  resolveWorkerRouteCandidates,
+} from '../src/services/oar-worker-dispatch.js';
 import { todoPhaseForWorkerSessionStatus } from '../src/services/oar-worker-todo-sync.js';
 import { getModelSources } from '../src/services/providers.js';
 import { bootServer, insertMachine } from './helpers.js';
@@ -116,6 +119,26 @@ describe('s265 all-24-harness catalog, fail-closed routing, and SessionStatus->T
         overrideModel: { provider: 'devin', modelId: 'swe-2-1-xhigh' },
       });
       expect(devinExplicit[0]?.runtime).toBe('devin');
+
+      expect(harnessRuntimeForTeamProvider(s.db, s.team.id, 'opencode-go')).toBe('opencode');
+      s.db
+        .insert(providerTable)
+        .values({
+          id: 'prov-s265-opencode-go',
+          teamId: s.team.id,
+          providerId: 'opencode-go',
+          label: 'OpenCode Go',
+          baseUrl: 'https://example.invalid/v1',
+          api: 'openai-completions',
+          apiKeyCipher: 'encrypted-placeholder-cipher',
+          compat: {},
+          models: [],
+          createdBy: s.user.id,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      expect(harnessRuntimeForTeamProvider(s.db, s.team.id, 'opencode-go')).toBe('pi');
     } finally {
       s.dispose();
     }
@@ -215,6 +238,21 @@ describe('s265 all-24-harness catalog, fail-closed routing, and SessionStatus->T
         expect(s.db.select().from(todoTable).where(eq(todoTable.id, tid)).get()?.phase).toBe(
           tc.expectedPhase,
         );
+      }
+
+      expect(providerQuotaCooldownUntil(s.db, s.team.id, 'devin')).not.toBeNull();
+      for (const h of OAR_MANAGED_HARNESSES) {
+        if (h.id === 'pi') continue;
+        s.ctx.providerCredentialStateMachine.recordFailure({
+          provider: h.id,
+          credentialFingerprint: `${s.team.id}:${h.id}`,
+          failure: 'quota',
+          reason: 'usage limit reached',
+        });
+        expect(
+          providerQuotaCooldownUntil(s.db, s.team.id, h.id),
+          `${h.id} cooldown`,
+        ).not.toBeNull();
       }
     } finally {
       s.dispose();

@@ -39,6 +39,7 @@ import {
   oarSessionFollowup,
   project,
   provider,
+  providerCredentialState,
   routingRule,
   session,
   team,
@@ -1168,7 +1169,7 @@ async function resolveLocalProjectDispatchTarget(
 ): Promise<{
   runner: FullMachineRow | null;
   workspaceOverride?: OarWorkerWorkspace | undefined;
-  rateLimited?: { vendor: AccountVendor; limitedUntil: number | null } | undefined;
+  rateLimited?: { vendor: AccountVendor | null; limitedUntil: number | null } | undefined;
 }> {
   const runnerOptions: WorkerRunnerSelectionOptions = {
     runtime: input.runtime,
@@ -1295,6 +1296,32 @@ function unavailableForRoute(error: unknown): boolean {
   );
 }
 
+export const DEFAULT_QUOTA_COOLDOWN_MS = 60_000;
+
+export function providerQuotaCooldownUntil(
+  db: Db,
+  teamId: string,
+  providerKey: string,
+  now = nowMs(),
+): number | null {
+  const row = db
+    .select()
+    .from(providerCredentialState)
+    .where(
+      and(
+        eq(providerCredentialState.provider, providerKey),
+        eq(providerCredentialState.credentialFingerprint, `${teamId}:${providerKey}`),
+      ),
+    )
+    .get();
+  if (row === undefined || row.state !== 'usage_limit') return null;
+  const until =
+    typeof row.resetAt === 'number' && Number.isFinite(row.resetAt)
+      ? row.resetAt
+      : row.updatedAt + DEFAULT_QUOTA_COOLDOWN_MS;
+  return until > now ? until : null;
+}
+
 async function selectWorkerDispatchRoute(
   deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
   candidates: readonly WorkerRouteCandidate[],
@@ -1311,8 +1338,25 @@ async function selectWorkerDispatchRoute(
 }> {
   const first = candidates[0];
   if (first === undefined) throw new Error('worker routing produced no candidate');
-  const attempt = (route: WorkerRouteCandidate) =>
-    resolveLocalProjectDispatchTarget(deps, { ...input, runtime: route.runtime });
+  const attempt = async (route: WorkerRouteCandidate): Promise<DispatchTarget> => {
+    if (input.explicitAccountId === undefined) {
+      const providerKey =
+        route.runtime === 'pi' && route.model !== undefined && route.model.indexOf('/') > 0
+          ? route.model.slice(0, route.model.indexOf('/'))
+          : route.runtime;
+      const cooldownUntil = providerQuotaCooldownUntil(deps.db, deps.teamId, providerKey);
+      if (cooldownUntil !== null) {
+        return {
+          runner: null,
+          rateLimited: {
+            vendor: accountVendorForRuntime(route.runtime),
+            limitedUntil: cooldownUntil,
+          },
+        };
+      }
+    }
+    return resolveLocalProjectDispatchTarget(deps, { ...input, runtime: route.runtime });
+  };
   const movable = candidates.length > 1 && candidates.every((c) => c.source === 'top_models');
   if (!movable) return { route: first, target: await attempt(first) };
   let firstReason: WorkerModelFallback['reason'] | undefined;
@@ -1466,7 +1510,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         ...(body.helperPolicy !== undefined ? { helperPolicy: body.helperPolicy } : {}),
       });
       if (rateLimited !== undefined) {
-        if (deps.applyQuotaWait !== undefined) {
+        if (deps.applyQuotaWait !== undefined && rateLimited.vendor !== null) {
           deps.applyQuotaWait({
             sessionId: row.id,
             teamId: deps.teamId,

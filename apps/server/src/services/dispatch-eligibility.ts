@@ -79,10 +79,10 @@ export function harnessRuntimeForTeamProvider(
   teamId: string,
   agentProvider: string | null | undefined,
 ): HarnessRuntime {
-  const resolved = harnessRuntimeForProvider(agentProvider);
-  if (resolved !== 'pi') return resolved;
-  if (providerHasServerApiKey(db, teamId, agentProvider)) return 'pi';
-  return 'pi';
+  if (agentProvider === 'opencode-go' && providerHasServerApiKey(db, teamId, agentProvider)) {
+    return 'pi';
+  }
+  return harnessRuntimeForProvider(agentProvider);
 }
 
 export function machineRuntimeClaimable(
