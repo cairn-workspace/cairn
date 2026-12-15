@@ -36,6 +36,7 @@ import { createMachineShellAdapter } from '../oar/machine-shell-adapter.js';
 import { settingsHref } from '../settings/settings-href.js';
 import { BrowserAction, BrowserPane, BrowserStatus, useBrowserPane } from './browser-pane.js';
 import { MachineMenu } from './computer-actions-menu.js';
+import { DEFAULT_WARM_DESKTOP_POOL_LIMIT, touchWarmDesktopPool } from './desktop-live-cache.js';
 import { type DesktopLiveStatus, DesktopLiveView } from './desktop-live-view.js';
 import {
   DesktopSetup,
@@ -370,7 +371,6 @@ function runnerRole(machine: MachineRow, here: boolean, t: (key: string) => stri
   return facts.length === 0 ? t('执行机在线') : facts.join(t('，'));
 }
 
-// The live desktop a ready runner streams: its computer, the lease 接管 holds, and where the stream reports its state.
 interface LiveDesktop {
   teamId: string;
   computer: ComputerRecord;
@@ -379,66 +379,105 @@ interface LiveDesktop {
   onStatus: (status: DesktopLiveStatus) => void;
 }
 
+interface WarmDesktopEntry {
+  teamId: string;
+  computer: ComputerRecord;
+  machine: MachineRow;
+  name: string;
+  leaseId: string | null;
+  held: boolean;
+  active: boolean;
+  onStatus: (status: DesktopLiveStatus) => void;
+}
+
 function ScreenFrame({
   state,
+  hidden = false,
   machine,
   name,
   here,
   fixture,
   live,
+  warmPool,
   enlarged,
   onWake,
 }: {
   state: DesktopScreenState;
+  hidden?: boolean;
   machine: MachineRow;
   name: string;
   // The runner is on the computer this page is open on: its empty frame names it 本机.
   here: boolean;
   fixture: FixtureScreen | undefined;
   live: LiveDesktop | null;
+  warmPool: readonly WarmDesktopEntry[];
   enlarged: boolean;
   onWake: () => void;
 }) {
   const { t } = useI18n();
   const seen = machine.lastSeenAt ?? 0;
   const desktop = machine.capabilities?.desktop;
-  const frameClass = enlarged ? ENLARGED_SCREEN_FRAME : SCREEN_FRAME;
-  if (live !== null && (state === 'connecting' || state === 'live' || state === 'lost')) {
-    const machineSettingsHref =
-      machine.id === undefined
-        ? null
-        : `${settingsHref('machines')}?${new URLSearchParams({ machine: machine.id })}`;
-    return (
-      <div data-testid="computer-screen-frame" className={frameClass}>
+  const showLiveStream =
+    !hidden && live !== null && (state === 'connecting' || state === 'live' || state === 'lost');
+  const showSetup =
+    !hidden && !showLiveStream && isDesktopSetupState(state) && desktop !== undefined;
+  const frameClass = cn(
+    showLiveStream
+      ? enlarged
+        ? ENLARGED_SCREEN_FRAME
+        : SCREEN_FRAME
+      : showSetup
+        ? SETUP_FRAME
+        : SCREEN_FRAME,
+    hidden && 'hidden',
+  );
+  const renderWarmViews = () =>
+    warmPool.map((entry) => {
+      const entryDesktop = entry.machine.capabilities?.desktop;
+      const entrySettingsHref =
+        entry.machine.id === undefined
+          ? null
+          : `${settingsHref('machines')}?${new URLSearchParams({ machine: entry.machine.id })}`;
+      const isActive = showLiveStream && entry.active;
+      return (
         <DesktopLiveView
-          key={live.computer.id}
-          teamId={live.teamId}
-          computer={live.computer}
-          leaseId={live.leaseId}
-          held={live.held}
-          name={name}
-          {...(machine.capabilities?.osPlatform !== undefined
-            ? { targetPlatform: machine.capabilities.osPlatform }
+          key={entry.computer.id}
+          teamId={entry.teamId}
+          computer={entry.computer}
+          leaseId={isActive ? entry.leaseId : null}
+          held={isActive ? entry.held : false}
+          active={isActive}
+          name={entry.name}
+          {...(entry.machine.capabilities?.osPlatform !== undefined
+            ? { targetPlatform: entry.machine.capabilities.osPlatform }
             : {})}
-          screenLocked={desktop?.screenLocked === true}
-          loginWindow={desktop?.loginWindow === true}
-          autoUnlockConfigured={desktop?.autoUnlockConfigured === true}
-          settingsHref={machineSettingsHref}
-          onStatus={live.onStatus}
+          screenLocked={entryDesktop?.screenLocked === true}
+          loginWindow={entryDesktop?.loginWindow === true}
+          autoUnlockConfigured={entryDesktop?.autoUnlockConfigured === true}
+          settingsHref={entrySettingsHref}
+          onStatus={entry.onStatus}
         />
-      </div>
-    );
-  }
-  if (isDesktopSetupState(state) && desktop !== undefined) {
-    return (
-      <div data-testid="computer-screen-frame" className={SETUP_FRAME}>
+      );
+    });
+  return (
+    <div
+      data-testid={hidden ? 'computer-screen-frame-warm' : 'computer-screen-frame'}
+      data-fixture={
+        !hidden &&
+        !showLiveStream &&
+        !showSetup &&
+        state !== 'not-streamed' &&
+        fixture !== undefined
+          ? ''
+          : undefined
+      }
+      aria-hidden={hidden ? true : undefined}
+      className={frameClass}
+    >
+      {renderWarmViews()}
+      {hidden || showLiveStream ? null : showSetup ? (
         <DesktopSetup state={state} machine={machine} name={name} desktop={desktop} />
-      </div>
-    );
-  }
-  if (state === 'not-streamed') {
-    return (
-      <div data-testid="computer-screen-frame" className={SCREEN_FRAME}>
+      ) : state === 'not-streamed' ? (
         <EmptyState
           testId="computer-screen-empty"
           className="p-0"
@@ -446,16 +485,7 @@ function ScreenFrame({
           title={runnerRole(machine, here, t)}
           description={t('这台执行机的桌面接通后，会显示在这里')}
         />
-      </div>
-    );
-  }
-  return (
-    <div
-      data-testid="computer-screen-frame"
-      data-fixture={fixture !== undefined ? '' : undefined}
-      className={SCREEN_FRAME}
-    >
-      {state === 'live' && fixture?.image !== undefined ? (
+      ) : state === 'live' && fixture?.image !== undefined ? (
         <img
           src={fixture.image}
           alt={t('{name} 的屏幕', { name })}
@@ -662,12 +692,61 @@ export function ComputersTab({
   );
   const computer = selected === null ? null : machineScreenComputer(computers, selected.id);
   const desktopComputer = selected === null ? null : machineDesktopComputer(computers, selected.id);
-  // 接管 on a runner with a desktop holds that desktop, so the live stream reopens for control.
   const control = useComputerControl({ teamId, computer: desktopComputer ?? computer });
-  const [desktopStream, setDesktopStream] = useState<{
-    computerId: string;
-    status: DesktopLiveStatus;
-  } | null>(null);
+  const [desktopStreams, setDesktopStreams] = useState<Record<string, DesktopLiveStatus>>({});
+  const updateDesktopStream = useCallback((computerId: string, status: DesktopLiveStatus) => {
+    setDesktopStreams((prev) =>
+      prev[computerId] === status ? prev : { ...prev, [computerId]: status },
+    );
+  }, []);
+  const liveDesktopTargets = useMemo(() => {
+    const map = new Map<string, { computer: ComputerRecord; machine: MachineRow; name: string }>();
+    if (teamId === undefined) return map;
+    for (const machine of machines) {
+      if (machine.online !== true) continue;
+      if (screens?.[keyOf(machine)] !== undefined) continue;
+      const target = machineDesktopComputer(computers, machine.id);
+      if (target === null) continue;
+      map.set(target.id, {
+        computer: target,
+        machine,
+        name: machineDisplayName(machine),
+      });
+    }
+    return map;
+  }, [computers, machines, screens, teamId]);
+  const validDesktopIds = useMemo(() => new Set(liveDesktopTargets.keys()), [liveDesktopTargets]);
+  const activeLiveComputerId =
+    selected !== null &&
+    desktopComputer !== null &&
+    teamId !== undefined &&
+    validDesktopIds.has(desktopComputer.id)
+      ? desktopComputer.id
+      : null;
+  const [warmPoolIds, setWarmPoolIds] = useState<string[]>([]);
+  const resolvedWarmPoolIds = useMemo(
+    () =>
+      touchWarmDesktopPool(
+        warmPoolIds,
+        activeLiveComputerId,
+        validDesktopIds,
+        DEFAULT_WARM_DESKTOP_POOL_LIMIT,
+      ),
+    [warmPoolIds, activeLiveComputerId, validDesktopIds],
+  );
+  useEffect(() => {
+    setWarmPoolIds((prev) => {
+      const next = touchWarmDesktopPool(
+        prev,
+        activeLiveComputerId,
+        validDesktopIds,
+        DEFAULT_WARM_DESKTOP_POOL_LIMIT,
+      );
+      return prev.length === next.length && prev.every((id, index) => id === next[index])
+        ? prev
+        : next;
+    });
+  }, [activeLiveComputerId, validDesktopIds]);
   const screen = useScreenControl(control);
   useKeyCommand('desktop.shrink', () => setEnlarged(false), enlarged && !screen.held);
   useEffect(() => {
@@ -693,7 +772,6 @@ export function ComputersTab({
       agentBrowser !== null && agentBrowser.machine.id === selected.id && selected.online === true
         ? agentBrowser
         : null;
-    // A ready runner's desktop streams live; until its stream reports, it is connecting.
     const live: LiveDesktop | null =
       desktopComputer !== null && fixture === undefined && teamId !== undefined
         ? {
@@ -701,15 +779,30 @@ export function ComputersTab({
             computer: desktopComputer,
             leaseId: control.leaseId,
             held: screen.held,
-            onStatus: (status) => setDesktopStream({ computerId: desktopComputer.id, status }),
+            onStatus: (status) => updateDesktopStream(desktopComputer.id, status),
           }
         : null;
-    const stream =
-      live === null
-        ? null
-        : desktopStream?.computerId === live.computer.id
-          ? desktopStream.status
-          : 'connecting';
+    const stream = live === null ? null : (desktopStreams[live.computer.id] ?? 'connecting');
+    const warmPool: WarmDesktopEntry[] =
+      teamId === undefined
+        ? []
+        : [...resolvedWarmPoolIds].sort().flatMap((computerId): WarmDesktopEntry[] => {
+            const target = liveDesktopTargets.get(computerId);
+            if (target === undefined) return [];
+            const isActive = live !== null && live.computer.id === computerId;
+            return [
+              {
+                teamId,
+                computer: target.computer,
+                machine: target.machine,
+                name: target.name,
+                leaseId: isActive ? control.leaseId : null,
+                held: isActive ? screen.held : false,
+                active: isActive,
+                onStatus: (nextStatus) => updateDesktopStream(computerId, nextStatus),
+              },
+            ];
+          });
     const derived = screenStateOf({ machine: selected, computer, fixture, stream });
     const desktopState = derived === 'asleep' && waking === key ? 'connecting' : derived;
     const online = selected.online === true;
@@ -849,8 +942,8 @@ export function ComputersTab({
             onTerminal={() => setTerminalFor(terminalOpen ? null : key)}
           />
         </figcaption>
-        {state === 'browser' ? (
-          browser !== null ? (
+        {state === 'browser' &&
+          (browser !== null ? (
             <BrowserPane pane={browserPane} wide={wide} onToggleWide={onToggleWide} />
           ) : (
             <div data-testid="computer-screen-frame" className={SCREEN_FRAME}>
@@ -862,20 +955,19 @@ export function ComputersTab({
                 description={t('Coordinator 在本机打开浏览器后，会显示在这里')}
               />
             </div>
-          )
-        ) : (
-          <ScreenFrame
-            key={key}
-            state={state}
-            machine={selected}
-            name={name}
-            here={isHere}
-            fixture={fixture}
-            live={live}
-            enlarged={enlarged}
-            onWake={() => setWaking(key)}
-          />
-        )}
+          ))}
+        <ScreenFrame
+          state={desktopState}
+          hidden={state === 'browser'}
+          machine={selected}
+          name={name}
+          here={isHere}
+          fixture={fixture}
+          live={live}
+          warmPool={warmPool}
+          enlarged={enlarged}
+          onWake={() => setWaking(key)}
+        />
       </figure>
     );
     return (

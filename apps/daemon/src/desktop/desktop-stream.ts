@@ -209,6 +209,74 @@ export interface DesktopStreamDeps {
     readonly loginWindow?: boolean;
     readonly autoUnlockConfigured?: boolean;
   };
+  warmIdleTtlMs?: number;
+  warmPool?: WarmDesktopStreamPool;
+}
+
+export const DEFAULT_WARM_VNC_IDLE_TTL_MS = 180_000;
+
+interface WarmVncEntry {
+  display: string;
+  port: number;
+  child: ChildProcess;
+  activeConnections: number;
+  idleTimer: ReturnType<typeof setTimeout> | null;
+}
+
+export interface WarmDesktopStreamPool {
+  get(display: string): WarmVncEntry | undefined;
+  set(display: string, entry: WarmVncEntry): void;
+  evict(display: string, killProcess?: boolean): void;
+  dispose(): void;
+}
+
+export function createWarmDesktopStreamPool(): WarmDesktopStreamPool {
+  const entries = new Map<string, WarmVncEntry>();
+  const clearTimer = (entry: WarmVncEntry) => {
+    if (entry.idleTimer !== null) {
+      clearTimeout(entry.idleTimer);
+      entry.idleTimer = null;
+    }
+  };
+  const evict = (display: string, killProcess = true) => {
+    const entry = entries.get(display);
+    if (entry === undefined) return;
+    clearTimer(entry);
+    entries.delete(display);
+    if (killProcess && entry.child.exitCode === null && !entry.child.killed) {
+      entry.child.kill();
+    }
+  };
+  return {
+    get: (display) => entries.get(display),
+    set: (display, entry) => {
+      const previous = entries.get(display);
+      if (previous !== undefined && previous !== entry) {
+        evict(display, true);
+      }
+      entries.set(display, entry);
+    },
+    evict,
+    dispose: () => {
+      for (const display of [...entries.keys()]) {
+        evict(display, true);
+      }
+    },
+  };
+}
+
+const defaultWarmDesktopStreamPool = createWarmDesktopStreamPool();
+
+function resolveWarmVncIdleTtlMs(deps: DesktopStreamDeps, env: NodeJS.ProcessEnv): number {
+  if (deps.warmIdleTtlMs !== undefined) {
+    return Number.isFinite(deps.warmIdleTtlMs) && deps.warmIdleTtlMs > 0 ? deps.warmIdleTtlMs : 0;
+  }
+  const raw = env.CAIRN_DESKTOP_WARM_TTL_MS;
+  if (raw !== undefined && raw.trim() !== '') {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed)) return parsed > 0 ? parsed : 0;
+  }
+  return DEFAULT_WARM_VNC_IDLE_TTL_MS;
 }
 
 function isExecutable(filePath: string): boolean {
@@ -1499,6 +1567,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     }
   };
 
+  const warmPool = createWarmDesktopStreamPool();
   const connectScreen = async (
     request: Pick<ComputerScreenRequest, 'kind'> & { signal: AbortSignal },
   ): Promise<ComputerScreenConnection> => {
@@ -1520,6 +1589,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
           ? { macScreenSharing: cachedMacScreenSharing }
           : {}),
         mcpClient,
+        warmPool,
       });
       if (platform === 'darwin' && cachedMacScreenSharing?.ready === false) {
         cachedMacScreenSharing = { ready: true };
@@ -1556,6 +1626,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
       for (const timer of scheduledTimers) clearTimeout(timer);
       scheduledTimers.clear();
       linuxController?.dispose();
+      warmPool.dispose();
       await mcpClient.close();
     },
   };
@@ -1677,7 +1748,97 @@ export async function connectDesktopScreen(
   if (platform === 'linux' && display !== undefined) {
     const run =
       deps.spawnProcess ?? ((command, args) => spawn(command, [...args], { stdio: 'ignore' }));
-    // A sleeping display shows black; waking it is best effort and never blocks the stream.
+    const openSocket = deps.openSocket ?? ((target) => netConnect(target, '127.0.0.1'));
+    const sleep = deps.sleep ?? sleepMs;
+    const warmIdleTtlMs = resolveWarmVncIdleTtlMs(deps, env);
+    if (warmIdleTtlMs <= 0) {
+      run('xset', ['-display', display, 'dpms', 'force', 'on']).once('error', () => {});
+      const port = await (deps.freePort ?? ephemeralPort)();
+      const child = run(VNC_BINARY, [
+        '-display',
+        display,
+        '-localhost',
+        '-nopw',
+        '-noxdamage',
+        '-once',
+        '-rfbport',
+        String(port),
+        '-q',
+      ]);
+      let socket: Socket;
+      try {
+        socket = await openWhenListening(openSocket, port, child, request.signal, sleep);
+      } catch (error) {
+        child.kill();
+        throw error;
+      }
+      socket.once('close', () => child.kill());
+      return {
+        stream: socket,
+        close: () => {
+          socket.destroy();
+          child.kill();
+        },
+      };
+    }
+
+    const pool = deps.warmPool ?? defaultWarmDesktopStreamPool;
+    const attachToWarmEntry = async (entry: WarmVncEntry): Promise<ComputerScreenConnection> => {
+      if (entry.idleTimer !== null) {
+        clearTimeout(entry.idleTimer);
+        entry.idleTimer = null;
+      }
+      entry.activeConnections += 1;
+      let socket: Socket;
+      try {
+        socket = await openWhenListening(
+          openSocket,
+          entry.port,
+          entry.child,
+          request.signal,
+          sleep,
+        );
+      } catch (error) {
+        entry.activeConnections = Math.max(0, entry.activeConnections - 1);
+        throw error;
+      }
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        entry.activeConnections = Math.max(0, entry.activeConnections - 1);
+        if (entry.activeConnections === 0 && pool.get(display) === entry) {
+          if (entry.idleTimer !== null) clearTimeout(entry.idleTimer);
+          const timer = setTimeout(() => {
+            if (entry.activeConnections === 0 && pool.get(display) === entry) {
+              pool.evict(display, true);
+            }
+          }, warmIdleTtlMs);
+          timer.unref?.();
+          entry.idleTimer = timer;
+        }
+      };
+      socket.once('close', release);
+      return {
+        stream: socket,
+        close: () => {
+          socket.destroy();
+          release();
+        },
+      };
+    };
+
+    const existing = pool.get(display);
+    if (existing !== undefined && existing.child.exitCode === null && !existing.child.killed) {
+      try {
+        return await attachToWarmEntry(existing);
+      } catch {
+        pool.evict(display, true);
+      }
+    } else if (existing !== undefined) {
+      pool.evict(display, false);
+    }
+
     run('xset', ['-display', display, 'dpms', 'force', 'on']).once('error', () => {});
     const port = await (deps.freePort ?? ephemeralPort)();
     const child = run(VNC_BINARY, [
@@ -1686,32 +1847,31 @@ export async function connectDesktopScreen(
       '-localhost',
       '-nopw',
       '-noxdamage',
-      '-once',
+      '-forever',
+      '-shared',
       '-rfbport',
       String(port),
       '-q',
     ]);
-    let socket: Socket;
+    const entry: WarmVncEntry = {
+      display,
+      port,
+      child,
+      activeConnections: 0,
+      idleTimer: null,
+    };
+    pool.set(display, entry);
+    child.once('exit', () => {
+      if (pool.get(display) === entry) {
+        pool.evict(display, false);
+      }
+    });
     try {
-      socket = await openWhenListening(
-        deps.openSocket ?? ((target) => netConnect(target, '127.0.0.1')),
-        port,
-        child,
-        request.signal,
-        deps.sleep ?? sleepMs,
-      );
+      return await attachToWarmEntry(entry);
     } catch (error) {
-      child.kill();
+      pool.evict(display, true);
       throw error;
     }
-    socket.once('close', () => child.kill());
-    return {
-      stream: socket,
-      close: () => {
-        socket.destroy();
-        child.kill();
-      },
-    };
   }
 
   if (platform === 'darwin') {

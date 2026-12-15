@@ -24,6 +24,7 @@ import {
   resolveRemoteShortcut,
   sendRemoteKeyCombo,
 } from './desktop-keymap.js';
+import { getDesktopFrameSnapshot, saveDesktopFrameSnapshot } from './desktop-live-cache.js';
 
 type Rfb = import('@novnc/novnc').default;
 
@@ -34,6 +35,10 @@ export type DesktopLiveStatus = 'connecting' | 'live' | 'lost';
 const RETRY_MS = [2_000, 5_000, 10_000, 30_000] as const;
 const FIRST_FRAME_POLL_MS = 80;
 const LAN_DIRECT_CONNECT_TIMEOUT_MS = 2_500;
+const ACTIVE_QUALITY_LEVEL = 6;
+const ACTIVE_COMPRESSION_LEVEL = 2;
+const BACKGROUND_QUALITY_LEVEL = 1;
+const BACKGROUND_COMPRESSION_LEVEL = 9;
 
 export function canvasHasPaintedFrame(canvas: HTMLCanvasElement | null): boolean {
   if (canvas === null || canvas.width <= 0 || canvas.height <= 0) return false;
@@ -78,6 +83,7 @@ export function DesktopLiveView({
   computer,
   leaseId,
   held,
+  active = true,
   name,
   targetPlatform,
   screenLocked = false,
@@ -90,6 +96,7 @@ export function DesktopLiveView({
   computer: ComputerRecord;
   leaseId: string | null;
   held?: boolean;
+  active?: boolean;
   name: string;
   targetPlatform?: MachineOsPlatform;
   screenLocked?: boolean;
@@ -105,7 +112,9 @@ export function DesktopLiveView({
   const [transport, setTransport] = useState<'lan-direct' | 'relay'>('relay');
   const [everLive, setEverLive] = useState(false);
   const everLiveRef = useRef(false);
-  const [lastFrame, setLastFrame] = useState<string | null>(null);
+  const [lastFrame, setLastFrame] = useState<string | null>(() =>
+    getDesktopFrameSnapshot(computer.id),
+  );
   const [attempt, setAttempt] = useState(0);
   const failures = useRef(0);
   const quietRetry = useRef(false);
@@ -114,15 +123,19 @@ export function DesktopLiveView({
     lastComputerId.current = computer.id;
     everLiveRef.current = false;
     setEverLive(false);
-    setLastFrame(null);
+    setLastFrame(getDesktopFrameSnapshot(computer.id));
     setStatus('connecting');
     failures.current = 0;
   }
   const reportStatus = useRef(onStatus);
   reportStatus.current = onStatus;
+  const activeRef = useRef(active);
+  const prevActiveRef = useRef(active);
+  activeRef.current = active;
   const interactive = held ?? leaseId !== null;
-  const interactiveRef = useRef(interactive);
-  interactiveRef.current = interactive;
+  const effectiveInteractive = active && interactive;
+  const interactiveRef = useRef(effectiveInteractive);
+  interactiveRef.current = effectiveInteractive;
   const leaseIdRef = useRef(leaseId);
   leaseIdRef.current = leaseId;
   const targetPlatformRef = useRef(targetPlatform);
@@ -136,14 +149,26 @@ export function DesktopLiveView({
 
   useEffect(() => {
     const rfb = rfbRef.current;
+    if (prevActiveRef.current && !active) {
+      const currentCanvas = host.current?.querySelector('canvas') ?? null;
+      const frame = frameOf(currentCanvas);
+      if (frame !== null) {
+        setLastFrame(frame);
+        saveDesktopFrameSnapshot(computer.id, frame);
+      }
+      if (rfb !== null) releaseRemoteModifiers(rfb);
+    }
+    prevActiveRef.current = active;
     if (rfb === null) return;
-    rfb.viewOnly = !interactive;
-    rfb.focusOnClick = interactive;
-    rfb.showDotCursor = interactive;
-    if (interactive && status === 'live') {
+    rfb.viewOnly = !effectiveInteractive;
+    rfb.focusOnClick = effectiveInteractive;
+    rfb.showDotCursor = effectiveInteractive;
+    rfb.qualityLevel = active ? ACTIVE_QUALITY_LEVEL : BACKGROUND_QUALITY_LEVEL;
+    rfb.compressionLevel = active ? ACTIVE_COMPRESSION_LEVEL : BACKGROUND_COMPRESSION_LEVEL;
+    if (effectiveInteractive && status === 'live') {
       rfb.focus({ preventScroll: true });
     }
-  }, [interactive, status]);
+  }, [active, computer.id, effectiveInteractive, status]);
 
   useEffect(() => {
     const target = host.current;
@@ -162,8 +187,11 @@ export function DesktopLiveView({
     if (!quietRetry.current) setStatus('connecting');
     quietRetry.current = false;
     const keepFrame = () => {
-      const frame = frameOf(canvas);
-      if (frame !== null) setLastFrame(frame);
+      const frame = frameOf(canvas ?? target.querySelector('canvas'));
+      if (frame !== null) {
+        setLastFrame(frame);
+        saveDesktopFrameSnapshot(computer.id, frame);
+      }
     };
     const lose = () => {
       if (cancelled) return;
@@ -244,6 +272,10 @@ export function DesktopLiveView({
           next.viewOnly = !interactiveRef.current;
           next.focusOnClick = interactiveRef.current;
           next.showDotCursor = interactiveRef.current;
+          next.qualityLevel = activeRef.current ? ACTIVE_QUALITY_LEVEL : BACKGROUND_QUALITY_LEVEL;
+          next.compressionLevel = activeRef.current
+            ? ACTIVE_COMPRESSION_LEVEL
+            : BACKGROUND_COMPRESSION_LEVEL;
           next.clipViewport = false;
           next.resizeSession = false;
           next.scaleViewport = true;
@@ -277,6 +309,7 @@ export function DesktopLiveView({
             everLiveRef.current = true;
             setEverLive(true);
             setStatus('live');
+            keepFrame();
             if (interactiveRef.current) next.focus({ preventScroll: true });
           };
           next.addEventListener('connect', () => {
@@ -320,7 +353,7 @@ export function DesktopLiveView({
             if (everLiveRef.current) {
               keepFrame();
             } else {
-              setLastFrame(null);
+              setLastFrame(getDesktopFrameSnapshot(computer.id));
             }
             if (rfb === next) {
               rfb = null;
@@ -351,6 +384,7 @@ export function DesktopLiveView({
       }
     };
     const onKeyDownCapture = (e: KeyboardEvent) => {
+      if (!activeRef.current) return;
       void flushLocalClipboard();
       if (!interactiveRef.current || rfb === null) return;
       if (macViewer && isMetaModifierKey(e)) {
@@ -461,7 +495,7 @@ export function DesktopLiveView({
       }
     };
     const onKeyUpCapture = (e: KeyboardEvent) => {
-      if (!interactiveRef.current || rfb === null) return;
+      if (!activeRef.current || !interactiveRef.current || rfb === null) return;
       if (macViewer && isMetaModifierKey(e)) {
         e.preventDefault();
         e.stopPropagation();
@@ -473,9 +507,11 @@ export function DesktopLiveView({
       }
     };
     const onPointerDownCapture = () => {
+      if (!activeRef.current) return;
       void flushLocalClipboard();
     };
     const onPasteCapture = (e: ClipboardEvent) => {
+      if (!activeRef.current) return;
       void flushLocalClipboard();
       if (!interactiveRef.current || rfb === null || pasteInFlight) return;
       const text = e.clipboardData?.getData('text/plain');
@@ -528,14 +564,18 @@ export function DesktopLiveView({
 
   return (
     <div
-      data-testid="desktop-live"
+      data-testid={active ? 'desktop-live' : 'desktop-live-warm'}
+      data-active={active ? 'true' : 'false'}
+      data-computer-id={computer.id}
       data-status={status}
       data-transport={transport}
-      data-interactive={interactive ? 'true' : 'false'}
+      data-interactive={effectiveInteractive ? 'true' : 'false'}
       data-locked={screenLocked ? 'true' : undefined}
+      aria-hidden={active ? undefined : true}
       className={cn(
         'absolute inset-0 overflow-hidden bg-(--screen-letterbox)',
-        interactive && 'ring-2 ring-foreground ring-inset',
+        effectiveInteractive && 'ring-2 ring-foreground ring-inset',
+        !active && 'invisible pointer-events-none',
       )}
     >
       {lastFrame !== null && status !== 'live' && (
@@ -543,31 +583,33 @@ export function DesktopLiveView({
           alt=""
           aria-hidden="true"
           draggable={false}
-          data-testid="desktop-live-last-frame"
+          data-testid={active ? 'desktop-live-last-frame' : undefined}
           src={lastFrame}
-          className="absolute inset-0 size-full object-contain opacity-35"
+          className={cn(
+            'absolute inset-0 size-full object-contain',
+            status === 'connecting' ? 'opacity-85' : 'opacity-35',
+          )}
         />
       )}
       <div
         ref={host}
         role="img"
         aria-label={t('{name} 的屏幕', { name })}
-        data-testid="desktop-live-screen"
+        data-testid={active ? 'desktop-live-screen' : undefined}
         className={cn(
           'absolute inset-0 [&_canvas]:outline-none',
           status !== 'live' && 'invisible',
-          interactive ? 'cursor-none touch-none' : 'pointer-events-none',
+          effectiveInteractive ? 'cursor-none touch-none' : 'pointer-events-none',
         )}
       />
-      {status !== 'live' && (
-        // The notice sits on the screen's dark letterbox in both themes, so its button takes the lightbox ink (C58).
+      {active && status !== 'live' && (
         <div
           data-testid="desktop-live-notice"
           data-slot="lightbox-controls"
           className="absolute inset-0 grid place-items-center px-6 text-center text-ui text-(--lightbox-ink)"
         >
           {status === 'connecting' ? (
-            <span className="flex items-center gap-2">
+            <span className="flex items-center gap-2 rounded-full bg-(--screen-letterbox)/75 px-3 py-1">
               <RingSpinner aria-hidden="true" className="size-4" />
               {t('正在连接')}
             </span>
@@ -587,7 +629,7 @@ export function DesktopLiveView({
           )}
         </div>
       )}
-      {screenLocked && (
+      {active && screenLocked && (
         <div
           role="status"
           data-testid="desktop-live-lock-banner"

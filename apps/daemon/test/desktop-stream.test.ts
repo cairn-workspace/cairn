@@ -6,10 +6,11 @@ import { type AddressInfo, createConnection, createServer, type Socket } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   connectDesktopScreen,
   createDesktopController,
+  createWarmDesktopStreamPool,
   type MacDesktopPermissions,
   probeDesktop,
   probeMacScreenSharingPort,
@@ -444,6 +445,16 @@ describe('DesktopController install & permission-settings lifecycle', () => {
 });
 
 describe('desktop RFB stream & view-only input filtering', () => {
+  let warmPool = createWarmDesktopStreamPool();
+
+  beforeEach(() => {
+    warmPool = createWarmDesktopStreamPool();
+  });
+
+  afterEach(() => {
+    warmPool.dispose();
+  });
+
   test('a Linux view channel starts a single reusable x11vnc session on loopback without -viewonly', async () => {
     const started: { command: string; args: readonly string[] }[] = [];
     const children: ChildProcess[] = [];
@@ -452,6 +463,7 @@ describe('desktop RFB stream & view-only input filtering', () => {
       { kind: 'view', signal: new AbortController().signal },
       {
         ...linux,
+        warmPool,
         freePort: async () => 5911,
         spawnProcess: (command, args) => {
           started.push({ command, args });
@@ -466,13 +478,15 @@ describe('desktop RFB stream & view-only input filtering', () => {
       },
     );
     const vnc = started.find((entry) => entry.command === 'x11vnc');
-    expect(vnc?.args).toEqual(expect.arrayContaining(['-localhost', '-once']));
+    expect(vnc?.args).toEqual(expect.arrayContaining(['-localhost', '-forever', '-shared']));
     expect(vnc?.args).not.toContain('-viewonly');
     expect(vnc?.args).toContain('5911');
     const received = new Promise<Buffer>((resolve) => connection.stream.once('data', resolve));
     socket.write('RFB 003.008\n');
     expect((await received).toString()).toBe('RFB 003.008\n');
     await connection.close();
+    expect(children.at(-1)?.kill).not.toHaveBeenCalled();
+    warmPool.dispose();
     expect(children.at(-1)?.kill).toHaveBeenCalled();
   });
 
@@ -483,6 +497,7 @@ describe('desktop RFB stream & view-only input filtering', () => {
       { kind: 'control', signal: new AbortController().signal },
       {
         ...linux,
+        warmPool,
         freePort: async () => 5912,
         spawnProcess: (command, args) => {
           if (command === 'x11vnc') started.push(args);
@@ -510,6 +525,7 @@ describe('desktop RFB stream & view-only input filtering', () => {
       { kind: 'view', signal: new AbortController().signal },
       {
         ...linux,
+        warmPool,
         env: {},
         freePort: async () => 5913,
         spawnProcess: (command, args) => {
