@@ -8,15 +8,17 @@
  *   pnpm exec tsx scripts/ops/s198-computer-keys-verify.mjs --out-dir /tmp/s198-real --target both --video
  */
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import net from 'node:net';
 import path from 'node:path';
-import { parseArgs } from 'node:util';
+import { parseArgs, promisify } from 'node:util';
 import { chromium } from '@playwright/test';
 import { connectMacVncStream } from '../../apps/daemon/src/desktop/mac-vnc-stream.ts';
+
+const execFileAsync = promisify(execFile);
 
 const requireFromWeb = createRequire(new URL('../../apps/web/package.json', import.meta.url));
 const { WebSocketServer } = requireFromWeb('ws');
@@ -215,26 +217,45 @@ async function startRealRfbWsBridge(connectStream, clipboardRelay = null) {
     }
     const { sendToRemote, onFromRemote, close } = conn;
     activeCleanups.add(close);
+    let clientMsgCount = 0;
+    let rfbHandshakeDone = false;
     if (clipboardRelay !== null) {
       let lastText = '';
-      const timer = setInterval(() => {
-        if (ws.readyState !== ws.OPEN) return;
+      let closed = false;
+      let timer = null;
+      const poll = async () => {
+        if (closed || ws.readyState !== ws.OPEN) return;
+        if (!rfbHandshakeDone) {
+          timer = setTimeout(poll, 250);
+          activeTimers.add(timer);
+          return;
+        }
         let text = '';
         try {
-          text = clipboardRelay();
+          text = await clipboardRelay();
         } catch {}
-        if (typeof text !== 'string' || text.length === 0 || text === lastText) return;
-        lastText = text;
-        const bytes = Buffer.from(text, 'utf8');
-        const cut = Buffer.alloc(8 + bytes.length);
-        cut[0] = 3;
-        cut.writeUInt32BE(bytes.length, 4);
-        bytes.copy(cut, 8);
-        ws.send(cut);
-        console.log(`[rfb-bridge] relayed real X11 CLIPBOARD -> ServerCutText len=${bytes.length}`);
-      }, 250);
+        if (closed || ws.readyState !== ws.OPEN) return;
+        if (typeof text === 'string' && text.length > 0 && text !== lastText) {
+          lastText = text;
+          const bytes = Buffer.from(text, 'utf8');
+          const cut = Buffer.alloc(8 + bytes.length);
+          cut[0] = 3;
+          cut.writeUInt32BE(bytes.length, 4);
+          bytes.copy(cut, 8);
+          ws.send(cut);
+          console.log(`[rfb-bridge] relayed real remote CLIPBOARD -> ServerCutText len=${bytes.length}`);
+        }
+        if (!closed && ws.readyState === ws.OPEN) {
+          timer = setTimeout(poll, 350);
+          activeTimers.add(timer);
+        }
+      };
+      timer = setTimeout(poll, 350);
       activeTimers.add(timer);
-      ws.on('close', () => clearInterval(timer));
+      ws.on('close', () => {
+        closed = true;
+        if (timer) clearTimeout(timer);
+      });
     }
     onFromRemote((buf) => {
       if (buf.length >= 8 && buf[0] === 3 && buf[1] === 0 && buf[2] === 0 && buf[3] === 0) {
@@ -252,6 +273,10 @@ async function startRealRfbWsBridge(connectStream, clipboardRelay = null) {
     });
     ws.on('message', (data) => {
       const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
+      clientMsgCount += 1;
+      if (clientMsgCount >= 4 && buf.length >= 10 && buf[0] === 3) {
+        rfbHandshakeDone = true;
+      }
       sendToRemote(buf);
     });
     ws.on('close', () => {
@@ -312,11 +337,13 @@ function openMacTextEdit(host, initialText) {
   const script = `
 tell application "TextEdit"
   activate
+  close every document saving no
   make new document with properties {text:"${initialText.replace(/"/g, '\\"')}"}
   set size of text of front document to 36
   set font of text of front document to "PingFang SC"
   set bounds of front window to {160, 100, 1740, 960}
 end tell
+tell application "System Events" to set frontmost of process "TextEdit" to true
 `;
   execFileSync('ssh', ['-o', 'ConnectTimeout=5', host, 'osascript'], {
     input: script,
@@ -558,22 +585,19 @@ async function runTarget({
 
   try {
     await page.goto(`${webUrl}/app?pane=machines`, { waitUntil: 'domcontentloaded' });
-    try {
-      await page.waitForFunction(() => !document.body.innerText.includes('正在连接'), null, {
-        timeout: 20_000,
-      });
-    } catch {
-      await page.reload({ waitUntil: 'domcontentloaded' });
-      await page.waitForFunction(() => !document.body.innerText.includes('正在连接'), null, {
-        timeout: 25_000,
-      });
-    }
     const skipBtn = page.getByTestId('first-run-skip');
-    if (await skipBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
+    const compTab = page.getByTestId('drawer-tab-computer');
+    const screen = page.getByTestId('computer-screen');
+    await Promise.race([
+      skipBtn.waitFor({ state: 'visible', timeout: 35_000 }).catch(() => {}),
+      compTab.waitFor({ state: 'visible', timeout: 35_000 }).catch(() => {}),
+      screen.waitFor({ state: 'visible', timeout: 35_000 }).catch(() => {}),
+    ]);
+    if (await skipBtn.isVisible().catch(() => false)) {
       await skipBtn.click();
+      await skipBtn.waitFor({ state: 'hidden', timeout: 15_000 }).catch(() => {});
       await page.waitForTimeout(800);
     }
-    const compTab = page.getByTestId('drawer-tab-computer');
     if (await compTab.isVisible({ timeout: 5000 }).catch(() => false)) {
       await compTab.click();
       await page.waitForTimeout(500);
@@ -581,12 +605,12 @@ async function runTarget({
     const bodyText = await page.evaluate(() => document.body.innerText);
     assert.ok(!bodyText.includes('Sign in to Cairn'), 'Must not be on login screen');
 
-    const row = page.getByTestId('runner-row').filter({ hasText: machineName }).first();
-    if (await row.isVisible().catch(() => false)) {
-      await row.click({ force: true });
+    if (!(await screen.isVisible().catch(() => false))) {
+      const row = page.getByTestId('runner-row').filter({ hasText: machineName }).first();
+      if (await row.isVisible().catch(() => false)) {
+        await row.click({ force: true, timeout: 5_000 }).catch(() => {});
+      }
     }
-
-    const screen = page.getByTestId('computer-screen');
     try {
       await screen.waitFor({ state: 'visible', timeout: 30_000 });
     } catch {
@@ -594,8 +618,17 @@ async function runTarget({
         [...document.querySelectorAll('[data-testid]')].map((x) => x.getAttribute('data-testid')),
       );
       const txt = await page.evaluate(() => document.body.innerText.slice(0, 400));
+      const screenInfo = await page.evaluate(() => {
+        const el = document.querySelector('[data-testid="computer-screen"]');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return { rect: { x: r.x, y: r.y, w: r.width, h: r.height }, display: cs.display, visibility: cs.visibility, opacity: cs.opacity, dataState: el.getAttribute('data-state') };
+      });
       throw new Error(
-        'computer-screen not visible. testids=' +
+        'computer-screen not visible. screenInfo=' +
+          JSON.stringify(screenInfo) +
+          ' testids=' +
           JSON.stringify([...new Set(ids)]) +
           ' text=' +
           JSON.stringify(txt),
@@ -861,6 +894,9 @@ async function runDarwin() {
     { stdio: 'ignore' },
   );
 
+  try {
+    writeMacClipboard(host, '');
+  } catch {}
   openMacTextEdit(host, initialText);
 
   const bridge = await startRealRfbWsBridge(
@@ -881,12 +917,14 @@ async function runDarwin() {
         },
       };
     },
-    () => {
+    async () => {
       try {
-        return execFileSync('ssh', ['-o', 'ConnectTimeout=5', host, 'LANG=en_US.UTF-8 pbpaste'], {
-          encoding: 'utf8',
-          timeout: 8_000,
-        }).trim();
+        const { stdout } = await execFileAsync(
+          'ssh',
+          ['-o', 'ConnectTimeout=5', host, 'LANG=en_US.UTF-8 pbpaste'],
+          { encoding: 'utf8', timeout: 8_000 },
+        );
+        return stdout.trim();
       } catch {
         return '';
       }
