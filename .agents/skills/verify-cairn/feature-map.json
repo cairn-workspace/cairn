@@ -2139,9 +2139,11 @@
         "testid:mcp-github-delete-note",
         "testid:mcp-github-primary",
         "testid:mcp-github-waiting",
+        "testid:mcp-manage-url-error",
         "testid:mcp-relay-callback-input",
         "testid:mcp-relay-open",
         "testid:mcp-signin-host",
+        "testid:mcp-url-error",
         "testid:mcp-url-input"
       ],
       "routes": {
