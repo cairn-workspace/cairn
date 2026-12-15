@@ -960,7 +960,8 @@ test('switching runners clears stale canvas frames and surfaces macOS screen-sha
 
   await panel(page).getByTestId('runner-row').filter({ hasText: 'xmonsMac-3574.local' }).click();
   await expect(screen(page)).toHaveAttribute('data-state', 'screen-sharing-off');
-  await expect(page.locator('[data-stale-probe="mini-frame"]')).toHaveCount(0);
+  await expect(panel(page).getByTestId('desktop-live')).toHaveCount(0);
+  await expect(page.locator('[data-stale-probe="mini-frame"]')).toBeHidden();
   await expect(page.locator('[data-testid="desktop-live-last-frame"]')).toHaveCount(0);
   await expect(setup(page).locator('h2')).toHaveText('需要开启屏幕共享');
   await setup(page).getByRole('button', { name: '详情' }).click();

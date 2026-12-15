@@ -730,8 +730,46 @@ export function ComputersTab({
     return map;
   }, [computers, machines, screens, teamId]);
   const validDesktopIds = useMemo(() => new Set(liveDesktopTargets.keys()), [liveDesktopTargets]);
-  const activeLiveComputerId =
+  const selectedKey = selected === null ? null : keyOf(selected);
+  const selectedIsHere = selectedKey !== null && hereKey === selectedKey;
+  const selectedFixture = selectedKey === null ? undefined : screens?.[selectedKey];
+  const selectedBrowser =
     selected !== null &&
+    agentBrowser !== null &&
+    agentBrowser.machine.id === selected.id &&
+    selected.online === true
+      ? agentBrowser
+      : null;
+  const selectedStream =
+    desktopComputer !== null && selectedFixture === undefined && teamId !== undefined
+      ? (desktopStreams[desktopComputer.id] ?? 'connecting')
+      : null;
+  const selectedDerived =
+    selected === null
+      ? null
+      : screenStateOf({
+          machine: selected,
+          computer,
+          fixture: selectedFixture,
+          stream: selectedStream,
+        });
+  const selectedDesktopState =
+    selectedDerived === 'asleep' && waking === selectedKey ? 'connecting' : selectedDerived;
+  const selectedView =
+    selected === null || selectedDesktopState === null || selectedKey === null
+      ? 'desktop'
+      : resolveComputerView({
+          online: selected.online === true,
+          desktopState: selectedDesktopState,
+          isHere: selectedIsHere,
+          hasBrowser: selectedBrowser !== null,
+          pickedView: viewPicks[selectedKey],
+          browserAsked,
+        });
+  const activeLiveComputerId =
+    !here.pending &&
+    selected !== null &&
+    selectedView !== 'browser' &&
     desktopComputer !== null &&
     teamId !== undefined &&
     validDesktopIds.has(desktopComputer.id)
