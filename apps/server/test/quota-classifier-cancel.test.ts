@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefMessage } from '../src/db/schema.js';
+import { coordinatorThreadRow, ensureChief } from '../src/services/chief-store.js';
 import {
   cancelQuotaWaitControl,
   OAR_QUOTA_CONTROL_KIND,
@@ -18,6 +19,7 @@ describe('cancelQuotaWaitControl', () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     const now = Date.now();
+    const thread = coordinatorThreadRow(s.svc, ensureChief(s.svc, s.team.id));
 
     expect(cancelQuotaWaitControl(s.db, 'missing-session', now)).toBe(false);
 
@@ -26,7 +28,7 @@ describe('cancelQuotaWaitControl', () => {
       .insert(chiefMessage)
       .values({
         id: invalidId,
-        teamId: s.team.id,
+        threadId: thread.id,
         role: 'system',
         content: '{not-json',
         createdAt: now,
@@ -39,7 +41,7 @@ describe('cancelQuotaWaitControl', () => {
       .insert(chiefMessage)
       .values({
         id: wrongKindId,
-        teamId: s.team.id,
+        threadId: thread.id,
         role: 'system',
         content: JSON.stringify({ kind: 'other', state: 'waiting' }),
         createdAt: now,
@@ -52,7 +54,7 @@ describe('cancelQuotaWaitControl', () => {
       .insert(chiefMessage)
       .values({
         id: resumedId,
-        teamId: s.team.id,
+        threadId: thread.id,
         role: 'system',
         content: JSON.stringify({ kind: OAR_QUOTA_CONTROL_KIND, state: 'resumed' }),
         createdAt: now,
@@ -65,7 +67,7 @@ describe('cancelQuotaWaitControl', () => {
       .insert(chiefMessage)
       .values({
         id: waitingId,
-        teamId: s.team.id,
+        threadId: thread.id,
         role: 'system',
         content: JSON.stringify({ kind: OAR_QUOTA_CONTROL_KIND, state: 'waiting', quota: {} }),
         createdAt: now,

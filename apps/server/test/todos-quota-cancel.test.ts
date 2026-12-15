@@ -85,7 +85,7 @@ describe('todos archive and phase transition cancel quotaWait', () => {
     disposables.push(() => s.dispose());
     const { todoId, sessionId } = await seedParked(s);
 
-    const doneTodo = setTodoPhase(s.svc, todoId, 'done', { cause: 'stop', landedMerge: true });
+    const doneTodo = setTodoPhase(s.svc, todoId, 'done', {}, { cause: 'stop', landedMerge: true });
     expect(doneTodo?.quotaWait).toBeNull();
     expect(quotaWaitForSession({ db: s.db }, sessionId)).toBeNull();
   });

@@ -63,7 +63,7 @@ async function seedWaitingSession(s: TestServer) {
     .where(eq(todoTable.id, todoId))
     .run();
 
-  const wait = applyOarQuotaWait(schedulerDeps(s), {
+  applyOarQuotaWait(schedulerDeps(s), {
     sessionId,
     teamId: s.team.id,
     block: {
@@ -74,6 +74,8 @@ async function seedWaitingSession(s: TestServer) {
       retryAfterMs: 1_000,
     },
   });
+  const wait = quotaWaitForSession({ db: s.db }, sessionId);
+  if (!wait) throw new Error('expected quotaWaitForSession');
   return { todoId, sessionId, events, wait };
 }
 
