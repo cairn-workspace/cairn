@@ -257,8 +257,12 @@ export function listLiveModelCatalog(
     const models: Array<{ ref: string; id: string; name: string }> = [];
     for (const m of src.models) {
       if (!m.id) continue;
-      const ref = `${srcProvider}/${m.id}`;
-      models.push({ ref, id: m.id, name: m.name || m.id });
+      const wireId =
+        srcRuntime === 'devin'
+          ? (devinWireModelAtEffort('devin', m.id, m.thinkingDefault) ?? m.id)
+          : m.id;
+      const ref = `${srcProvider}/${wireId}`;
+      models.push({ ref, id: wireId, name: m.name || wireId });
       if (!seenRefs.has(ref)) {
         seenRefs.add(ref);
         flatModels.push(ref);
@@ -318,10 +322,21 @@ export function validateLiveModelRef(
       };
     }
     if (normProv === 'devin') {
+      const defaultWire = devinWireModelAtEffort('devin', modelId, null);
+      if (defaultWire !== null && providerModels.includes(`devin/${defaultWire}`)) {
+        return {
+          ok: true,
+          canonical: { provider: 'devin', modelId: defaultWire },
+          validModels: providerModels,
+        };
+      }
       const variant = devinSweVariant(modelId);
       if (variant !== null) {
-        const baseRef = `devin/${variant.baseId}`;
-        if (providerModels.includes(baseRef)) {
+        const baseWire = devinWireModelAtEffort('devin', variant.baseId, null);
+        if (
+          providerModels.includes(`devin/${variant.baseId}`) ||
+          (baseWire !== null && providerModels.includes(`devin/${baseWire}`))
+        ) {
           return {
             ok: true,
             canonical: { provider: 'devin', modelId },
@@ -402,6 +417,12 @@ export function resolveTopModelRef(
   for (const src of catalog.sources) {
     if (src.models.some((m) => m.id === trimmed)) {
       return { provider: src.provider, modelId: trimmed };
+    }
+    if (src.provider === 'devin') {
+      const wireId = devinWireModelAtEffort('devin', trimmed, null);
+      if (wireId !== null && src.models.some((m) => m.id === wireId)) {
+        return { provider: src.provider, modelId: wireId };
+      }
     }
   }
   return null;

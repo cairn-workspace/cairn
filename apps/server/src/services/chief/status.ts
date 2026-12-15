@@ -11,7 +11,7 @@ import type { Db } from '../../db/client.js';
 import { chief, chiefThread, coordinatorInput, machine, todo } from '../../db/schema.js';
 import { notChiefSideThread } from '../chief-rows.js';
 import { type ChiefDeps, ensureChief, type ThreadRow } from '../chief-store.js';
-import { chiefPendingMessages, chiefWaitingRerun, hasRunningChiefTurn } from '../chief-turns.js';
+import { chiefPendingMessages, hasRunningChiefTurn } from '../chief-turns.js';
 import {
   channelUsageSummary,
   coordinatorRunsOnPi,
@@ -182,17 +182,7 @@ export function toLiveChiefThreadRecord(db: Db, _teamId: string, row: ThreadRow)
   return {
     ...toChiefThreadRecord(row),
     turnRunning: hasRunningChiefTurn(db, row.id),
-    waitingRerun: chiefWaitingRerun(db, row.id),
   };
-}
-
-export function retryableGreetingStep(
-  _deps: ChiefDeps,
-  _thread: ThreadRow,
-): { id: string; prompt: string } | undefined {
-  // Greeting retry depended on the failed/pending state of the retired chief step row. That state
-  // is gone, so a greeting is no longer retryable through this path.
-  return undefined;
 }
 
 type OrchestrationStepRow = { id: string; status: string; prompt: string | null };

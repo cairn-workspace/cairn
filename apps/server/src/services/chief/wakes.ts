@@ -660,7 +660,6 @@ export function scheduleChiefThreadTurn(
   );
   if (outcome.kind === 'fired') {
     deps.convHub?.publishMessage(outcome.threadId, outcome.message);
-    deps.machineHub?.wake(outcome.teamId);
     wakeCoordinator(outcome.threadId);
   }
   return outcome.kind;

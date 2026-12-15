@@ -393,27 +393,10 @@ export function createMachineRoutes(ctx: AppContext) {
           } catch {
             openDevin = null;
           }
-          const effectiveCaps =
-            (body.capabilities !== undefined
-              ? parseReportedCapabilities(body.capabilities)
-              : undefined) ?? parseStoredCapabilities(row.capabilities);
-          const devinSignedIn =
-            effectiveCaps?.accounts?.devin?.accounts.some(
-              (entry) =>
-                !entry.paused && (entry.state === 'signed-in' || entry.state === 'limited'),
-            ) === true;
-          const devinStaticToken =
-            openDevin?.apiKey && !devinSignedIn
-              ? {
-                  token: openDevin.apiKey,
-                  ...(openDevin.row.label.trim() !== '' ? { label: openDevin.row.label } : {}),
-                }
-              : undefined;
           const desiredHarnessVersions = getTeamDesiredHarnessVersions(ctx.db, row.teamId);
           return c.json({
             ok: true as const,
             ...(openDevin?.apiKey ? { installDevin: true } : {}),
-            ...(devinStaticToken !== undefined ? { devinStaticToken } : {}),
             ...(githubRepos.length > 0 ? { githubRepos } : {}),
             ...(update !== undefined ? { update } : {}),
             ...(Object.keys(desiredHarnessVersions).length > 0 ? { desiredHarnessVersions } : {}),

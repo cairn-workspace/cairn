@@ -5,6 +5,7 @@ import {
   accountVendorScope,
   assertNoServerFilesystemPathInRemoteDispatch,
   capabilityMissingLabels,
+  devinWireModelAtEffort,
   type HarnessRuntime,
   type HelperPolicy,
   harnessRuntimeSchema,
@@ -240,6 +241,19 @@ type WorkerRouteOptions = {
   overrideModel?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
 };
 
+function resolveHarnessWireModel(
+  runtime: HarnessRuntime,
+  providerId: string,
+  modelId: string,
+  thinkingLevel?: string | null,
+): string {
+  if (runtime === 'pi') return `${providerId}/${modelId}`;
+  if (runtime === 'devin' || providerId === 'devin') {
+    return devinWireModelAtEffort('devin', modelId, thinkingLevel) ?? modelId;
+  }
+  return modelId;
+}
+
 export function resolveWorkerRouteCandidates(
   db: Db,
   teamId: string,
@@ -249,7 +263,12 @@ export function resolveWorkerRouteCandidates(
   if (override) {
     const runtime =
       opts.explicitRuntime ?? harnessRuntimeForTeamProvider(db, teamId, override.provider);
-    const model = runtime === 'pi' ? `${override.provider}/${override.modelId}` : override.modelId;
+    const model = resolveHarnessWireModel(
+      runtime,
+      override.provider,
+      override.modelId,
+      override.thinkingLevel,
+    );
     return [{ runtime, model, source: 'override' }];
   }
   const top = listAvailableTopModels(db, teamId)
@@ -261,7 +280,12 @@ export function resolveWorkerRouteCandidates(
     .filter((entry) => opts.explicitRuntime === undefined || entry.runtime === opts.explicitRuntime)
     .map(({ picked, rank, runtime }) => ({
       runtime,
-      model: runtime === 'pi' ? `${picked.provider}/${picked.modelId}` : picked.modelId,
+      model: resolveHarnessWireModel(
+        runtime,
+        picked.provider,
+        picked.modelId,
+        picked.thinkingLevel,
+      ),
       source: 'top_models' as const,
       rank,
       ref: `${picked.provider}/${picked.modelId}`,
@@ -270,16 +294,18 @@ export function resolveWorkerRouteCandidates(
   const coord = coordinatorRuleRow(db, teamId);
   const route =
     coord !== null && coord.provider !== null && coord.modelId !== null
-      ? { provider: coord.provider, modelId: coord.modelId }
+      ? {
+          provider: coord.provider,
+          modelId: coord.modelId,
+          thinkingLevel: coord.thinkingLevel,
+        }
       : null;
   const routedRuntime: HarnessRuntime =
     route === null ? 'antigravity' : harnessRuntimeForTeamProvider(db, teamId, route.provider);
   const runtime = opts.explicitRuntime ?? routedRuntime;
   const model =
     route !== null && runtime === routedRuntime
-      ? runtime === 'pi'
-        ? `${route.provider}/${route.modelId}`
-        : route.modelId
+      ? resolveHarnessWireModel(runtime, route.provider, route.modelId, route.thinkingLevel)
       : undefined;
   return [
     {

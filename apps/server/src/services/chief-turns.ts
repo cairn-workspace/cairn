@@ -4,7 +4,6 @@ import {
   CHIEF_TURN_STOPPED_KIND,
   type ChiefPendingMessage,
   type ChiefTurnStoppedContent,
-  type ChiefWaitingRerun,
   isChannelGreetingPrompt,
   isChiefSideThreadId,
   NOTHING_TO_STOP,
@@ -105,21 +104,11 @@ export function hasRunningChiefTurn(db: Db, threadId: string): boolean {
   return liveChiefSteps(db, threadId).some((row) => row.status === 'claimed');
 }
 
-export function isParkedChiefStep(_row: StepRow, _now: number): boolean {
-  // Quota-parked legacy step rows are retired; no input carries a parked status.
-  return false;
-}
-
 function hasStarted(row: StepRow): boolean {
   return row.claimedAt !== null;
 }
 
 const READ_ALREADY = 'message already read by the running turn (Coordinator 已经读到这条了)';
-
-export function chiefWaitingRerun(_db: Db, _threadId: string): ChiefWaitingRerun | null {
-  // A rerun waits on a quota-parked step row, which no longer exists.
-  return null;
-}
 
 export function hasEarlierLiveChiefStep(db: Db, candidate: StepRow): boolean {
   // Queued turns are `coordinator_input` rows; consumed rows are finished turns,
@@ -283,22 +272,6 @@ export async function withdrawChiefMessage(
   return { ok: true };
 }
 
-export function steerWaitingChiefStep(
-  _deps: ChiefTurnDeps,
-  _opts: {
-    teamId: string;
-    threadId: string;
-    running: StepRow;
-    waiting: StepRow;
-    content: string;
-    markSteered?: boolean;
-  },
-): boolean {
-  // Native machine steer used the retired step hold reasons and pending-steer side table. Steer
-  // delivery now belongs to the coordinator runtime, so this path no longer marks a step.
-  return false;
-}
-
 export function steerChiefMessage(
   deps: ChiefTurnDeps,
   teamId: string,
@@ -332,15 +305,6 @@ export function addTurnOwnerMessage(db: Db, threadId: string, messageId: string)
     .run();
 }
 
-export function takeChiefSteer(
-  _db: Db,
-  _threadId: string,
-  _options: { batches?: boolean } = {},
-): string[] | null {
-  // Steer batches are delivered as coordinator inputs, not as held step rows.
-  return null;
-}
-
 export function steeredMessageScopes(db: Db, running: StepRow): (string | null)[] {
   const native = db
     .select()
@@ -361,19 +325,6 @@ export function steeredMessageScopes(db: Db, running: StepRow): (string | null)[
     .where(and(eq(chiefMessage.threadId, running.buildId), inArray(chiefMessage.id, owners)))
     .all()
     .map((message) => message.projectId);
-}
-
-export function ackChiefSteer(
-  _deps: Pick<ChiefTurnDeps, 'db' | 'convHub' | 'machineHub'>,
-  _teamId: string,
-  _running: StepRow,
-  _messageIds?: readonly string[],
-): void {
-  // No held step rows are retired here; steer acknowledgement is native to the coordinator seam.
-}
-
-export function releaseUnconsumedSteer(_db: Db, _finished: StepRow): void {
-  // Steer hold reasons lived on the retired step row, so there is no steer hold to release.
 }
 
 export function endDeadChiefTurn(
@@ -542,18 +493,12 @@ export function stopProjectChiefTurns(
       ),
     )
     .all();
-  let woke = false;
   for (const thread of threads) {
     const live = liveChiefSteps(deps.db, thread.id);
     for (const row of live) {
       endChiefStepAsStopped(deps, thread, row, now);
-      woke = true;
-    }
-    if (live.length === 0) {
-      // background computer calls removed
     }
   }
-  if (woke) deps.machineHub?.wake(teamId);
 }
 
 export function endChiefStepAsStopped(
@@ -649,11 +594,3 @@ export function recordChiefStop(
     .run();
   deps.convHub?.publishMessage(stepRow.buildId, row);
 }
-
-// Keep the side-table helper type-compatible for callers that still snapshot retired rows.
-export type RetiredStepRow = StepRow;
-export function snapshotRetiredStep(_db: Db, row: StepRow): RetiredStepRow {
-  return row;
-}
-
-export function publishRetiredStep(_deps: ChiefTurnDeps, _row: RetiredStepRow): void {}

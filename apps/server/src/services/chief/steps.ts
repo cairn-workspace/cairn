@@ -110,21 +110,9 @@ export function enqueueChiefStep(
   if (opts.trigger !== 'user')
     bindTaskWakeToChat(deps.db, { stepId: id, threadId, provenance: opts.provenance });
   if (opts.deferWake !== true) {
-    deps.machineHub?.wake(threadRow.teamId);
     runAfterCommit(deps, 'wakeCoordinator', () => wakeCoordinator(threadId));
   }
   return id;
-}
-
-export function releaseParkedCoordinatorSteps(
-  deps: Pick<ChiefDeps, 'db' | 'hub' | 'convHub' | 'machineHub'>,
-  teamId: string,
-  _projectId?: string | null,
-): number {
-  // Quota-parked legacy step rows no longer exist. The coordinator queue is driven by pending
-  // coordinator inputs, which are pulled when their model wakes; there is nothing to release.
-  deps.hub.publish(teamId, () => ({ type: 'chief.updated' }));
-  return 0;
 }
 
 export function finishChiefTurn(

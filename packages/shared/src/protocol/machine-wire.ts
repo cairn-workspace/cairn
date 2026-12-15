@@ -221,12 +221,6 @@ export type MachinePresenceAction = z.infer<typeof machinePresenceActionSchema>;
 
 export const machinePresenceResponseSchema = machineOkResponseSchema.extend({
   installDevin: z.boolean().optional(),
-  devinStaticToken: z
-    .object({
-      token: z.string().min(1).max(4096),
-      label: z.string().min(1).max(120).optional(),
-    })
-    .optional(),
   githubRepos: z.array(z.string().min(3).max(200)).max(GITHUB_PUSH_MAX_REPOS).optional(),
   update: z
     .object({ targetVersion: z.string().min(1).max(64), required: z.boolean().optional() })

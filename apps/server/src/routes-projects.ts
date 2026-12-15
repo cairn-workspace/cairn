@@ -27,7 +27,6 @@ import { answerProposal } from './services/action-proposals.js';
 import { executeAction, undoJournalEntry } from './services/action-registry.js';
 import { listTeamProjects } from './services/bootstrap.js';
 import { toBuildRecord } from './services/builds.js';
-import { releaseParkedCoordinatorSteps } from './services/chief.js';
 import { runDataMigrationOnce } from './services/data-migrations.js';
 import { listDir } from './services/fs-list.js';
 import { pickFolder } from './services/fs-pick.js';
@@ -41,7 +40,6 @@ import {
   createProject,
   updateProject,
 } from './services/projects.js';
-import { coordinatorProfile } from './services/routing-rules.js';
 import { listTodos } from './services/todos.js';
 
 const projectsQuerySchema = z.object({
@@ -205,11 +203,6 @@ export function createProjectRoutes(ctx: AppContext) {
     .patch('/api/projects/:id', zodJson(patchProjectBodySchema), async (c) => {
       const row = requireProject(ctx, c.req.param('id'));
       const body = c.req.valid('json');
-      const beforeOverride = row.modelOverrides?.coordinator ?? null;
-      const beforeCoordinator =
-        body.modelOverrides?.coordinator !== undefined
-          ? coordinatorProfile(ctx.db, row.teamId, row.id)
-          : null;
       const updated = await updateProject(
         {
           ...githubAppOf(ctx),
@@ -235,28 +228,6 @@ export function createProjectRoutes(ctx: AppContext) {
         pairedDeviceIdOf(c),
       );
       if (updated === null) throw notFound(`project ${row.id}`);
-      if (body.modelOverrides?.coordinator !== undefined) {
-        const afterOverride = updated.modelOverrides?.coordinator ?? null;
-        const afterCoordinator = coordinatorProfile(ctx.db, updated.teamId, updated.id);
-        const modelChanged =
-          beforeCoordinator !== null || afterCoordinator !== null
-            ? beforeCoordinator?.provider !== afterCoordinator?.provider ||
-              beforeCoordinator?.modelId !== afterCoordinator?.modelId
-            : beforeOverride?.provider !== afterOverride?.provider ||
-              beforeOverride?.modelId !== afterOverride?.modelId;
-        if (modelChanged) {
-          releaseParkedCoordinatorSteps(
-            {
-              db: ctx.db,
-              hub: ctx.hub,
-              convHub: ctx.convHub,
-              machineHub: ctx.machineHub,
-            },
-            updated.teamId,
-            updated.id,
-          );
-        }
-      }
       return c.json(toProjectRecord(updated, requestOrigin(c)));
     })
     .post('/api/fs/pick', async (c) => {

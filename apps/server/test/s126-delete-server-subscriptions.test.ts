@@ -12,7 +12,7 @@ import { sha256Hex } from '../src/lib/crypto.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
-import { createProvider, openProviderKey } from '../src/services/providers.js';
+import { openProviderKey } from '../src/services/providers.js';
 import { bootServer, insertMachine, req, seedSessionRoute, type TestServer } from './helpers.js';
 
 describe('s126: delete server-side subscription tables, routes, and credential leaks', () => {
@@ -229,95 +229,5 @@ describe('s126: delete server-side subscription tables, routes, and credential l
     } finally {
       unsub();
     }
-  });
-
-  it('delivers devinStaticToken on POST /api/machine/presence until the runner reports a signed-in devin account', async () => {
-    const s = bootServer();
-    servers.push(s);
-    createProvider(
-      { db: s.db, box: s.secretBox },
-      {
-        teamId: s.team.id,
-        createdBy: s.user.id,
-        body: {
-          providerId: 'devin',
-          label: 'Devin Static',
-          baseUrl: 'https://api.cognition.ai/v1',
-          api: 'openai-completions',
-          authHeader: true,
-          models: [{ id: 'swe-2', name: 'SWE-2' }],
-          apiKey: 'cog_live_static_token',
-        },
-      },
-    );
-
-    const machineToken = 'machine-s126-presence-tok';
-    const machineId = insertMachine(s, {
-      name: 's126-devin-runner',
-    });
-    s.db
-      .update(schema.machine)
-      .set({ tokenHash: sha256Hex(machineToken), online: true })
-      .where(eq(schema.machine.id, machineId))
-      .run();
-
-    const first = await s.app.request('/api/machine/presence', {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${machineToken}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        cliVersion: '0.2.0',
-        capabilities: {
-          mcpServers: [],
-          skills: [],
-          accounts: {
-            devin: {
-              activeAccountId: 'system',
-              accounts: [{ id: 'system', label: 'System', state: 'signed-out', paused: false }],
-            },
-          },
-        },
-      }),
-    });
-    expect(first.status).toBe(200);
-    const firstJson = (await first.json()) as {
-      installDevin?: boolean;
-      devinStaticToken?: { token: string; label?: string };
-    };
-    expect(firstJson.installDevin).toBe(true);
-    expect(firstJson.devinStaticToken).toEqual({
-      token: 'cog_live_static_token',
-      label: 'Devin Static',
-    });
-
-    const second = await s.app.request('/api/machine/presence', {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${machineToken}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        cliVersion: '0.2.0',
-        capabilities: {
-          mcpServers: [],
-          skills: [],
-          accounts: {
-            devin: {
-              activeAccountId: 'static-devin',
-              accounts: [
-                { id: 'static-devin', label: 'Devin Static', state: 'signed-in', paused: false },
-              ],
-            },
-          },
-        },
-      }),
-    });
-    expect(second.status).toBe(200);
-    const secondJson = (await second.json()) as {
-      devinStaticToken?: { token: string; label?: string };
-    };
-    expect(secondJson.devinStaticToken).toBeUndefined();
   });
 });

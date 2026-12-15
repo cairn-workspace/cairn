@@ -9,7 +9,6 @@ import {
 import { eq } from 'drizzle-orm';
 import { runAfterCommit } from '../db/commit-effects.js';
 import { chiefMessage, chiefThread, type MessageFileSource, message } from '../db/schema.js';
-import { releaseUnconsumedSteer } from './chief-turns.js';
 import { finishCoordinatorTurn, recordStepUsage } from './coordinator-steps.js';
 import {
   isChiefConversation,
@@ -92,20 +91,6 @@ export function readTurnTranscriptContents(
     .map((row) => row.content);
 }
 
-export function releaseStallRecoveryHold(
-  _deps: MachineDeps,
-  _opts: {
-    stepId: string;
-    machineId: string | null;
-    expectedGeneration: number | undefined;
-    requireRecoveredTimestamp?: boolean;
-    requireMachineOwner?: boolean;
-  },
-): void {
-  // Stall-recovery holds lived on the `step` row; that table is dropped, so there is nothing to
-  // release.
-}
-
 export function recordTurnProviderOutcome(
   deps: MachineDeps,
   stepRow: StepRow,
@@ -155,8 +140,6 @@ export function settleCoordinatorTurn(
   },
 ): { fellBack: boolean } {
   if (opts?.recordUsage) recordStepUsage(deps, stepRow, outcome.usage ?? []);
-  // Clearing stop-pending wrote a dropped step table; there is no row to clear.
-  if (!opts?.alreadyReleasedSteer) releaseUnconsumedSteer(deps.db, stepRow);
   const chiefAgent =
     opts?.chiefAgent !== undefined ? opts.chiefAgent : chiefStepAgent(deps, stepRow);
   if (!opts?.alreadyRecordedOutcome && chiefAgent !== null) {

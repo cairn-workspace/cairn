@@ -52,7 +52,6 @@ import {
   devinUsable,
   harnessRuntimeForTeamProvider,
   runnerVendorSignedIn,
-  stepRuntimeFor,
 } from './dispatch-eligibility.js';
 import { builtinModelIds } from './provider-catalog.js';
 import {
@@ -322,7 +321,6 @@ export function defaultCoordinatorChoice(
     .orderBy(asc(provider.createdAt), asc(provider.id))
     .all();
   for (const row of rows) {
-    if (stepRuntimeFor(row.providerId) !== 'pi') continue;
     const hasServerAccount = activeServerPiProviderFor(db, row.providerId) !== null;
     if (row.keyed !== 1 && !keylessEndpoint(row.providerId) && !hasServerAccount) continue;
     const candidateModels =
@@ -575,6 +573,7 @@ export function providerRefusal(
   teamId: string,
   providerId: string,
 ): 'rule-provider-missing' | 'rule-provider-has-no-key' | null {
+  if (harnessRuntimeForTeamProvider(db, teamId, providerId) !== 'pi') return null;
   const hasServerAccount = activeServerPiProviderFor(db, providerId) !== null;
   const row = db
     .select({ keyed: sql<number>`${provider.apiKeyCipher} is not null` })
@@ -594,7 +593,6 @@ function withCoordinatorChoice<T extends RoutingRuleRow>(
 ): T {
   if (choice === null) return rule;
   if (
-    stepRuntimeFor(choice.provider) === 'pi' &&
     choice.provider !== rule.provider &&
     providerRefusal(db, rule.teamId, choice.provider) !== null
   ) {
@@ -615,7 +613,9 @@ export function threadModelChoice(
       .from(chiefThread)
       .where(and(eq(chiefThread.id, threadId), eq(chiefThread.teamId, teamId)))
       .get()?.modelChoice ?? null;
-  if (choice === null || stepRuntimeFor(choice.provider) !== 'pi') return choice;
+  if (choice === null || harnessRuntimeForTeamProvider(db, teamId, choice.provider) !== 'pi') {
+    return choice;
+  }
   return servingProviders(db, teamId, choice.modelId, false, true).some(
     (served) => served.providerId === choice.provider && served.runnable,
   )
@@ -669,7 +669,6 @@ export function coordinatorProfile(
     override !== null &&
     threadModelChoice(db, teamId, threadId) === null &&
     resolved === route &&
-    stepRuntimeFor(override.provider) === 'pi' &&
     override.provider !== route.provider
   ) {
     const refusal = providerRefusal(db, teamId, override.provider);

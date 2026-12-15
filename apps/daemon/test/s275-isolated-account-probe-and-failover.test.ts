@@ -81,21 +81,22 @@ describe('s275: isolated multi-account probe & automatic failover', () => {
       runtimes: { devin: devinRuntimeStub },
     });
 
-    mgr.seedDevinStaticToken('stale-broken-token', 'Devin Static');
+    mgr.ensureAccount('devin', 'acct_broken', 'Devin Broken');
+    mgr.setActive('devin', 'acct_broken');
     mgr.ensureAccount('devin', 'acct_healthy', 'Devin Teams');
-    expect(mgr.activeAccountId('devin')).toBe('static-devin');
+    expect(mgr.activeAccountId('devin')).toBe('acct_broken');
 
     const snap = await mgr.snapshot();
     const devinSnap = snap.devin!;
-    const staticEntry = devinSnap.accounts.find((a) => a.id === 'static-devin');
+    const brokenEntry = devinSnap.accounts.find((a) => a.id === 'acct_broken');
     const healthyEntry = devinSnap.accounts.find((a) => a.id === 'acct_healthy');
 
-    expect(staticEntry?.state).toBe('signed-out');
+    expect(brokenEntry?.state).toBe('signed-out');
     expect(healthyEntry?.state).toBe('signed-in');
     expect(devinSnap.activeAccountId).toBe('acct_healthy');
     expect(mgr.activeAccountId('devin')).toBe('acct_healthy');
     expect(mgr.resolveLaunchEnv('devin')?.accountId).toBe('acct_healthy');
-    expect(seenEnvs.some((e) => e?.XDG_DATA_HOME?.includes('static-devin'))).toBe(true);
+    expect(seenEnvs.some((e) => e?.XDG_DATA_HOME?.includes('acct_broken'))).toBe(true);
     expect(seenEnvs.some((e) => e?.XDG_DATA_HOME?.includes('acct_healthy'))).toBe(true);
   });
 

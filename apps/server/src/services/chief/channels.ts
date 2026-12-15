@@ -23,12 +23,11 @@ import {
   promptProjectName,
   promptWithPickedProject,
   rememberChiefTimeZone,
-  requireCoordinatorRule,
   requireUnarchivedProject,
   requireWritableThread,
 } from './helpers.js';
 import { channelGreetingPrompt } from './prompts.js';
-import { chiefThreadView, retryableGreetingStep, toLiveChiefThreadRecord } from './status.js';
+import { chiefThreadView, toLiveChiefThreadRecord } from './status.js';
 import { enqueueChiefStep } from './steps.js';
 
 export function existingProjectChannelThread(
@@ -115,33 +114,17 @@ export function retryProjectGreeting(
   deps: ChiefDeps,
   teamId: string,
   threadId: string,
-  failedStepId: string,
+  _failedStepId: string,
 ): ChiefThread {
-  return deps.db.transaction(
-    (db) => {
-      const scoped = { ...deps, db };
-      const thread = getChiefThread(scoped, threadId);
-      if (
-        !thread ||
-        thread.teamId !== teamId ||
-        thread.userId !== deps.user.id ||
-        isChiefSideThreadId(thread.id)
-      )
-        throw new HttpError(404, `chief thread ${threadId}`);
-      const failed = retryableGreetingStep(scoped, thread);
-      if (failed === undefined || failed.id !== failedStepId)
-        throw new HttpError(409, 'the initial greeting is no longer retryable');
-      requireCoordinatorRule(scoped, teamId);
-      enqueueChiefStep(scoped, threadId, {
-        prompt: failed.prompt,
-        trigger: 'user',
-        ownerMessageIds: [],
-        turnOrigin: 'woken',
-      });
-      return chiefThreadView(scoped, teamId, getChiefThread(scoped, threadId) ?? thread);
-    },
-    { behavior: 'immediate' },
-  );
+  const thread = getChiefThread(deps, threadId);
+  if (
+    !thread ||
+    thread.teamId !== teamId ||
+    thread.userId !== deps.user.id ||
+    isChiefSideThreadId(thread.id)
+  )
+    throw new HttpError(404, `chief thread ${threadId}`);
+  throw new HttpError(409, 'the initial greeting is no longer retryable');
 }
 
 function requireNoWaitingQuestion(db: Db, laterIds: string[]): void {
@@ -270,7 +253,6 @@ export function rewindChiefThread(
     };
   });
   deps.convHub?.clearConversationBuffer(threadId);
-  deps.machineHub?.wake(teamId);
   wakeCoordinator(threadId);
   return result;
 }

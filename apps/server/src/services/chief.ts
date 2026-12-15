@@ -43,7 +43,6 @@ export {
   messageProvenance,
   notifyChiefTurn,
   promoteSilentResultReply,
-  releaseParkedCoordinatorSteps,
   sweepAbandonedChiefSteps,
   wakeProvenance,
 } from './chief/steps.js';

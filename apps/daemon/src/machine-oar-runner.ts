@@ -678,16 +678,6 @@ export async function connectOarMachineRunner(
       const updater = options.selfUpdate?.updater;
       updater?.markBooted();
       updater?.recordPresenceResult(true);
-      if (presence.devinStaticToken !== undefined) {
-        const seeded = accounts.seedDevinStaticToken(
-          presence.devinStaticToken.token,
-          presence.devinStaticToken.label,
-        );
-        if (seeded && activeConnectionId === connectionId) {
-          accountProber.markDirty();
-          presenceQueuedConnectionId = connectionId;
-        }
-      }
       if (presence.update?.targetVersion !== undefined && updater !== undefined) {
         void updater
           .notifyUpdateAvailable(presence.update.targetVersion)

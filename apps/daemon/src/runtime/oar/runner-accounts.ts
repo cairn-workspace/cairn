@@ -270,8 +270,6 @@ function linkSharedHistorySubdir(sharedRoot: string, accountDir: string, subdir:
   }
 }
 
-const STATIC_DEVIN_ACCOUNT_ID = 'static-devin';
-
 function extractDevinStaticToken(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -768,59 +766,6 @@ export class RunnerAccountsManager {
     this.saveState();
     this.onChange?.();
     return true;
-  }
-
-  /**
-   * Materializes a migrated static Devin token into the runner's devin account
-   * directory as `credentials.toml` (0600), matching Orca's static Devin copy.
-   */
-  seedDevinStaticToken(rawToken: string, label?: string): boolean {
-    const clean = extractDevinStaticToken(rawToken);
-    if (!clean) return false;
-    const extraEnv = accountEnvFor(this.home, 'devin', STATIC_DEVIN_ACCOUNT_ID);
-    const credPath = devinCredentialsPathForEnv(extraEnv);
-    const desired = `api_token = ${JSON.stringify(clean)}\n`;
-    let changed = false;
-    let existing = '';
-    if (existsSync(credPath)) {
-      try {
-        existing = readFileSync(credPath, 'utf8');
-      } catch {
-        existing = '';
-      }
-    }
-    if (existing !== desired) {
-      ensureDir0700(join(credPath, '..'));
-      const tmpPath = `${credPath}.tmp-${process.pid}-${Date.now()}`;
-      writeFileSync(tmpPath, desired, { mode: 0o600 });
-      try {
-        chmodSync(tmpPath, 0o600);
-      } catch {
-        // Best-effort on filesystems without POSIX modes.
-      }
-      renameSync(tmpPath, credPath);
-      changed = true;
-    }
-    const hadAccount = this.vendors.devin.accounts[STATIC_DEVIN_ACCOUNT_ID] !== undefined;
-    this.ensureAccount('devin', STATIC_DEVIN_ACCOUNT_ID, label?.trim() || 'Devin');
-    if (!hadAccount) changed = true;
-
-    const activeId = this.vendors.devin.activeAccountId;
-    if (activeId === null) {
-      this.setActive('devin', STATIC_DEVIN_ACCOUNT_ID);
-      changed = true;
-    } else if (activeId !== STATIC_DEVIN_ACCOUNT_ID) {
-      const activeEnv = accountEnvFor(this.home, 'devin', activeId);
-      const activeCredState = probeDevinLocalAuth({
-        ...(process.env as Record<string, string>),
-        ...activeEnv,
-      });
-      if (activeCredState.kind !== 'logged_in') {
-        this.setActive('devin', STATIC_DEVIN_ACCOUNT_ID);
-        changed = true;
-      }
-    }
-    return changed;
   }
 
   resolveLaunchEnv(
