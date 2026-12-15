@@ -58,6 +58,13 @@ describe('s275: isolated multi-account probe & automatic failover', () => {
             account: { email: 'team@example.com', plan: 'teams' },
           };
         }
+        if (xdg.includes('acct_broken')) {
+          return {
+            kind: 'logged_in',
+            source: 'cli',
+            account: { email: 'broken@example.com', plan: 'free' },
+          };
+        }
         return { kind: 'logged_out', source: 'cli' };
       },
       listModels: async (_inst, opts) => {

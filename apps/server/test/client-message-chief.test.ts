@@ -101,8 +101,8 @@ describe.each(entryPoints)('%s with a client message id', (_name, urlOf) => {
   });
 
   test('a failed first attempt leaves no ledger row, so the retry with the same key succeeds', async () => {
-    const wake = vi.spyOn(H.s.machineHub, 'wake').mockImplementationOnce(() => {
-      throw new Error('wake failed');
+    const failWrite = vi.spyOn(H.s.db, 'update').mockImplementationOnce(() => {
+      throw new Error('db write failed');
     });
     const failed = await req(H.s.app, 'POST', urlOf(), {
       content: 'hello',
@@ -111,7 +111,7 @@ describe.each(entryPoints)('%s with a client message id', (_name, urlOf) => {
     expect(failed.status).not.toBe(201);
     expect(userMessages()).toHaveLength(0);
     expect(chiefTurns()).toHaveLength(0);
-    wake.mockRestore();
+    failWrite.mockRestore();
     const retry = await post(urlOf(), { content: 'hello', clientMessageId: 'key-1' });
     expect(retry.status).toBe(201);
     expect(userMessages()).toHaveLength(1);
