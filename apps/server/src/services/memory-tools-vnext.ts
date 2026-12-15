@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { HttpError, parseWith } from '../lib/errors.js';
 import {
+  canonicalMemoryDocumentPath,
   copyProtectedLines,
   MEMORY_TRAILING_LINE_BREAK_RE,
   type MemoryDiskFile,
@@ -103,16 +104,6 @@ function resolveScope(deps: MemoryToolDeps, projectId?: string | null): MemorySc
     teamId: deps.teamId,
     projectId: projectId === undefined ? (deps.projectId ?? null) : projectId,
   };
-}
-
-function canonicalPath(path: string): string {
-  const raw = path.trim();
-  if (raw === '') throw new HttpError(400, 'memory path is required');
-  const candidate =
-    raw === 'MEMORY.md' || raw.includes('/')
-      ? raw
-      : `memory/${raw.endsWith('.md') ? raw : `${raw}.md`}`;
-  return normalizeMemoryDocumentPath(candidate);
 }
 
 function lineRefs(content: string): { ref: string; line: number; text: string }[] {
@@ -224,7 +215,7 @@ export function executeMemorySearchTool(
     };
   }
   if (input.path === undefined) throw new HttpError(400, `memory ${input.action} requires path`);
-  const relPath = canonicalPath(input.path);
+  const relPath = canonicalMemoryDocumentPath(input.path);
   if (input.action === 'read') {
     const file = readMemoryDocument(deps.dataDir, scope, relPath);
     if (file === null) throw new HttpError(404, `memory file ${relPath}`);
@@ -338,7 +329,7 @@ function copyWithinScope(
   destinationPath: string,
   actor: MemoryWriteParams['actor'],
 ) {
-  const destination = canonicalPath(destinationPath);
+  const destination = canonicalMemoryDocumentPath(destinationPath);
   if (destination === source.relPath) throw new HttpError(400, 'memory destination equals source');
   if (readMemoryDocument(deps.dataDir, scope, destination) !== null) {
     throw new HttpError(409, `memory file ${destination} already exists`);
@@ -398,7 +389,7 @@ export function executeMemoryWriteTool(
     return finalizeWriteResult(deps, scope, result);
   }
   if (input.path === undefined) throw new HttpError(400, `memory ${input.op} requires path`);
-  const relPath = canonicalPath(input.path);
+  const relPath = canonicalMemoryDocumentPath(input.path);
   const current = readMemoryDocument(deps.dataDir, scope, relPath);
   if (input.op === 'create_file') {
     if (current !== null) throw new HttpError(409, `memory file ${relPath} already exists`);

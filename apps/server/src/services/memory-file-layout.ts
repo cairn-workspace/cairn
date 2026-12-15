@@ -167,6 +167,47 @@ export function normalizeMemoryDocumentPath(relPath: string): string {
   return normalized;
 }
 
+function appendMdSuffix(name: string): string {
+  return /\.md$/i.test(name) ? `${name.slice(0, -3)}.md` : `${name}.md`;
+}
+
+export function canonicalMemoryDocumentPath(path: string): string {
+  const raw = path.trim();
+  if (raw === '') throw new HttpError(400, 'memory path is required');
+  if (raw === 'MEMORY.md') return normalizeMemoryDocumentPath(raw);
+  if (!raw.includes('/')) {
+    if (raw === '.' || raw === '..' || raw.startsWith('.')) {
+      throw new HttpError(400, `invalid memory path ${path}`);
+    }
+    return normalizeMemoryDocumentPath(`memory/${appendMdSuffix(raw)}`);
+  }
+  if (raw.startsWith('memory/')) {
+    const fileName = raw.slice('memory/'.length);
+    if (
+      fileName !== '' &&
+      !fileName.includes('/') &&
+      fileName !== '.' &&
+      fileName !== '..' &&
+      !fileName.startsWith('.')
+    ) {
+      return normalizeMemoryDocumentPath(`memory/${appendMdSuffix(fileName)}`);
+    }
+  }
+  return normalizeMemoryDocumentPath(raw);
+}
+
+export function canonicalMemoryTopicRenamePath(title: string): string {
+  const destination = canonicalMemoryDocumentPath(title);
+  const fileName = basename(destination);
+  if (destination === 'MEMORY.md' || fileName === 'MEMORY.md') {
+    throw new HttpError(400, 'MEMORY.md is reserved for the index');
+  }
+  if (fileName === '_removed.md' || !/^memory\/[^/]+\.md$/.test(destination)) {
+    throw new HttpError(400, `invalid memory path ${title}`);
+  }
+  return destination;
+}
+
 export function memoryDocKey(scope: MemoryScope, relPath: string): string {
   return sha256Text(
     JSON.stringify([

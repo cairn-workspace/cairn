@@ -16,7 +16,9 @@ import {
   toMemoryEditRecord,
 } from './services/memory-edit.js';
 import {
+  canonicalMemoryTopicRenamePath,
   deleteMemoryDocument,
+  readMemoryDocument,
   renameMemoryDocument,
   replaceMemoryDocument,
 } from './services/memory-files.js';
@@ -95,6 +97,19 @@ export function createMemoryRoutes(ctx: AppContext) {
       const projected = decodeProjectedMemoryId(ctx.db, ctx.dataDir, teamId, mid);
       if (projected !== null) {
         let file = projected.file;
+        let renameDestination: string | null = null;
+        if (body.title !== undefined && body.title !== file.title) {
+          if (file.kind === 'index') {
+            throw new HttpError(400, 'memory file name cannot be changed here');
+          }
+          const destination = canonicalMemoryTopicRenamePath(body.title);
+          if (destination !== file.relPath) {
+            if (readMemoryDocument(ctx.dataDir, projected.scope, destination) !== null) {
+              throw new HttpError(409, `memory file ${destination} already exists`);
+            }
+            renameDestination = destination;
+          }
+        }
         if (body.content !== undefined) {
           file = replaceMemoryDocument(
             { db: ctx.db, dataDir: ctx.dataDir },
@@ -107,16 +122,13 @@ export function createMemoryRoutes(ctx: AppContext) {
             },
           );
         }
-        if (body.title !== undefined && body.title !== file.title) {
-          if (file.kind === 'index')
-            throw new HttpError(400, 'memory file name cannot be changed here');
-          const destination = body.title.includes('/') ? body.title : `memory/${body.title}`;
+        if (renameDestination !== null) {
           file = renameMemoryDocument(
             { db: ctx.db, dataDir: ctx.dataDir },
             {
               scope: projected.scope,
               fromRelPath: file.relPath,
-              toRelPath: destination,
+              toRelPath: renameDestination,
               expectedBaseVersion: file.sha256,
               actor: 'owner',
             },
