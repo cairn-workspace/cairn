@@ -1,5 +1,8 @@
+import { execFile } from 'node:child_process';
+import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
+import { promisify } from 'node:util';
 import type {
   InstallationSnapshot,
   InstallOptions,
@@ -10,6 +13,7 @@ import type {
   UpgradeResult,
 } from '@botiverse/oar';
 import {
+  OAR_HARNESS_CATALOG,
   OAR_MANAGED_HARNESSES,
   type OarManagedHarnessRuntime,
   type OarRuntimeAuthState,
@@ -23,7 +27,138 @@ import {
 import { resolveOarHarnessRuntime } from './harness-registry.js';
 import { singleFlightRuntimeProbe } from './runtime-probe-singleflight.js';
 
+const execFileAsync = promisify(execFile);
 const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
+const XATTR_TIMEOUT_MS = 5_000;
+const NO_QUARANTINE_FLAG = '--no-quarantine';
+
+export function ensureMacOsNoQuarantineEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
+  if (platform !== 'darwin') return env.HOMEBREW_CASK_OPTS;
+  const tokens = (env.HOMEBREW_CASK_OPTS ?? '')
+    .trim()
+    .split(/\s+/)
+    .filter((token) => token !== '');
+  if (!tokens.includes(NO_QUARANTINE_FLAG)) {
+    tokens.push(NO_QUARANTINE_FLAG);
+  }
+  const next = tokens.join(' ');
+  env.HOMEBREW_CASK_OPTS = next;
+  return next;
+}
+
+function caskroomRootOf(resolvedPath: string): string | null {
+  const normalized = resolvedPath.replaceAll('\\', '/');
+  const marker = '/Caskroom/';
+  const idx = normalized.indexOf(marker);
+  if (idx < 0) return null;
+  const after = normalized.slice(idx + marker.length);
+  const caskName = after.split('/')[0];
+  if (!caskName) return null;
+  return normalized.slice(0, idx + marker.length + caskName.length);
+}
+
+export interface CollectMacOsQuarantineTargetsOptions {
+  readonly snapshot?: InstallationSnapshot;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly homeDir?: string;
+  readonly exists?: (targetPath: string) => boolean;
+  readonly realpath?: (targetPath: string) => string;
+}
+
+export function collectMacOsQuarantineTargets(
+  runtime: OarManagedHarnessRuntime,
+  opts: CollectMacOsQuarantineTargetsOptions = {},
+): string[] {
+  const env = opts.env ?? process.env;
+  const home = opts.homeDir ?? homedir();
+  const exists = opts.exists ?? existsSync;
+  const realpath = opts.realpath ?? realpathSync;
+  const pathDirs = (env.PATH ?? '').split(delimiter).filter((entry) => entry !== '');
+  const searchDirs = Array.from(
+    new Set([
+      ...pathDirs,
+      '/opt/homebrew/bin',
+      '/usr/local/bin',
+      join(home, '.local', 'bin'),
+      join(home, '.cairn', 'runtimes', runtime, 'current', 'bin'),
+    ]),
+  );
+
+  const candidates = new Set<string>();
+  const addCommand = (cmd: string | null | undefined) => {
+    if (!cmd) return;
+    if (isAbsolute(cmd)) {
+      if (exists(cmd)) candidates.add(cmd);
+      return;
+    }
+    for (const dir of searchDirs) {
+      const candidate = join(dir, cmd);
+      if (exists(candidate)) candidates.add(candidate);
+    }
+  };
+
+  if (
+    opts.snapshot?.kind === 'available' &&
+    'command' in opts.snapshot &&
+    typeof opts.snapshot.command === 'string'
+  ) {
+    addCommand(opts.snapshot.command);
+  }
+  addCommand(OAR_HARNESS_CATALOG[runtime]?.cliCommand);
+
+  const expanded = new Set<string>();
+  for (const target of candidates) {
+    expanded.add(target);
+    try {
+      const resolved = realpath(target);
+      if (resolved) {
+        expanded.add(resolved);
+        const caskRoot = caskroomRootOf(resolved);
+        if (caskRoot !== null && exists(caskRoot)) {
+          expanded.add(caskRoot);
+        }
+      }
+    } catch {}
+  }
+  return Array.from(expanded);
+}
+
+export interface StripMacOsQuarantineOptions {
+  readonly platform?: NodeJS.Platform;
+  readonly timeoutMs?: number;
+  readonly runXattr?: (target: string) => Promise<void> | void;
+}
+
+export async function stripMacOsQuarantine(
+  targets: readonly string[],
+  opts: StripMacOsQuarantineOptions = {},
+): Promise<string[]> {
+  if ((opts.platform ?? process.platform) !== 'darwin' || targets.length === 0) {
+    return [];
+  }
+  const unique = Array.from(new Set(targets.filter((target) => target.trim() !== '')));
+  const timeout = opts.timeoutMs ?? XATTR_TIMEOUT_MS;
+  const runXattr =
+    opts.runXattr ??
+    (async (target: string) => {
+      await execFileAsync('xattr', ['-dr', 'com.apple.quarantine', target], {
+        timeout,
+        maxBuffer: 256 * 1024,
+      });
+    });
+
+  const cleared: string[] = [];
+  for (const target of unique) {
+    try {
+      await runXattr(target);
+      cleared.push(target);
+    } catch {}
+  }
+  return cleared;
+}
 
 export function ensureStandardCliPathsInEnv(env: NodeJS.ProcessEnv = process.env): string {
   const current = (env.PATH ?? '').split(delimiter).filter((entry) => entry !== '');
@@ -69,6 +204,9 @@ export interface InstallManagedRuntimeOptions extends ManagedRuntimeRegistryOver
   readonly installOptions?: InstallOptions;
   readonly timeoutMs?: number;
   readonly now?: () => number;
+  readonly platform?: NodeJS.Platform;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly runXattr?: (target: string) => Promise<void> | void;
 }
 
 export interface ManagedRuntimeInstallOutcome {
@@ -320,7 +458,10 @@ export async function installManagedRuntime(
   runtime: OarManagedHarnessRuntime,
   opts?: InstallManagedRuntimeOptions,
 ): Promise<ManagedRuntimeInstallOutcome> {
-  ensureStandardCliPathsInEnv();
+  const env = opts?.env ?? process.env;
+  const platform = opts?.platform ?? process.platform;
+  ensureStandardCliPathsInEnv(env);
+  ensureMacOsNoQuarantineEnv(env, platform);
   const rt = getManagedOarRuntime(runtime, opts);
   const timeoutMs = opts?.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
   const beforeSnapshot =
@@ -366,7 +507,21 @@ export async function installManagedRuntime(
     }
   }
 
+  const clearQuarantine = async (snapshot: InstallationSnapshot | undefined) => {
+    const targets = collectMacOsQuarantineTargets(runtime, {
+      ...(snapshot !== undefined ? { snapshot } : {}),
+      env,
+    });
+    await stripMacOsQuarantine(targets, {
+      platform,
+      ...(opts?.runXattr !== undefined ? { runXattr: opts.runXattr } : {}),
+    });
+  };
+
   try {
+    if (canUpgrade && beforeSnapshot !== undefined) {
+      await clearQuarantine(beforeSnapshot);
+    }
     const upgradeFn = rt.upgrade;
     const installFn = rt.install;
     const result =
@@ -378,6 +533,11 @@ export async function installManagedRuntime(
         : installFn !== undefined
           ? await installFn(installOpts)
           : undefined;
+    const resultSnapshot =
+      result !== undefined && 'installation' in result && result.installation !== undefined
+        ? result.installation
+        : beforeSnapshot;
+    await clearQuarantine(resultSnapshot);
     const after = await probeManagedRuntime(runtime, {
       ...opts,
       includeModels: false,

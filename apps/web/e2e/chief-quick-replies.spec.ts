@@ -100,7 +100,9 @@ test('shows the latest reply suggestions under the reply as filled, keyboard-rea
   expect(group!.y - (reply!.y + reply!.height)).toBeLessThanOrEqual(32);
   expect(Math.abs(group!.x - reply!.x)).toBeLessThanOrEqual(2);
   const composer = await page.getByTestId('home-c').locator('.chief-composer').boundingBox();
-  expect(group!.y + group!.height).toBeLessThanOrEqual(composer!.y);
+  expect(composer!.y - (group!.y + group!.height)).toBeGreaterThanOrEqual(12);
+  const composerBlock = await page.getByTestId('chief-composer-block').boundingBox();
+  expect(composerBlock!.y - (group!.y + group!.height)).toBeGreaterThanOrEqual(12);
   const first = chips(page).first();
   const look = await first.evaluate((el) => {
     const css = getComputedStyle(el);
@@ -339,4 +341,47 @@ test("a pending question from another project channel is not answerable from thi
   await expect(page.getByTestId('chief-question')).toHaveCount(0);
   await page.goto(`/app?project=${PROJECT.id}&chat=1`);
   await expect(page.getByTestId('chief-question')).toBeVisible();
+});
+
+test('keeps >= 12px breathing space between quick replies and composer border in a long scrollable thread', async ({
+  page,
+}) => {
+  const longHistory: Row[] = [];
+  for (let i = 1; i <= 10; i += 1) {
+    longHistory.push(
+      { id: `hist-u-${i}`, role: 'user', content: `第 ${i} 轮排查问题：请检查当前日志与配置`, createdAt: i * 2 },
+      {
+        id: `hist-a-${i}`,
+        role: 'assistant',
+        content: [
+          {
+            type: 'text',
+            text: `第 ${i} 轮回复：已完成检查，配置项与运行状态均已记录。\n\n- 检查项 A 正常\n- 检查项 B 正常\n- 检查项 C 正常`,
+          },
+        ],
+        createdAt: i * 2 + 1,
+      },
+    );
+  }
+  const messages: Row[] = [
+    ...longHistory,
+    ...TURN.map((row, idx) => ({ ...row, createdAt: 100 + idx })),
+  ];
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await mockLive(page, state({ messages }));
+  await page.goto('/app');
+  await expect(chips(page)).toHaveText(REPLIES);
+  await waitForQuickReplyLayout(page);
+  await page.evaluate(() => {
+    const vp = document.querySelector<HTMLElement>('[data-testid="chief-body"]');
+    if (vp) vp.scrollTop = vp.scrollHeight;
+  });
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+  const group = await page.getByTestId('chief-quick-replies').boundingBox();
+  const composerBlock = await page.getByTestId('chief-composer-block').boundingBox();
+  expect(group).not.toBeNull();
+  expect(composerBlock).not.toBeNull();
+  const gap = composerBlock!.y - (group!.y + group!.height);
+  expect(gap).toBeGreaterThanOrEqual(12);
 });

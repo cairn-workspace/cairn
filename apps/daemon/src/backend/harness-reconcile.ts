@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { promisify } from 'node:util';
+import { stripMacOsQuarantine } from '@cairn/oar-runtime';
 import {
   type DesiredHarnessPin,
   type DesiredHarnessVersions,
@@ -81,6 +82,7 @@ export async function verifyHarnessBinary(
       mismatchReason: `checksum_mismatch: expected ${opts.expectedChecksum.toLowerCase()}, got ${binSha256}`,
     };
   }
+  await stripMacOsQuarantine([binPath]);
   let verifiedVersion: string | undefined;
   try {
     const { stdout, stderr } = await execFileAsync(binPath, ['--version'], {
