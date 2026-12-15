@@ -246,6 +246,8 @@ export const EN: Record<string, string> = {
   对话或浏览器: 'Chat or browser',
   'Coordinator 在这台执行机上运行': 'The Coordinator runs on this Runner',
   '这台执行机的桌面接通后，会显示在这里': 'This Runner’s desktop shows here once it connects',
+  'Coordinator 在本机打开浏览器后，会显示在这里':
+    'Coordinator’s browser shows here once it opens on this computer',
   执行机在线: 'The Runner is online',
   '已在 {name} 上打开系统设置': 'Opened System Settings on {name}',
   'Cairn 桌面助手': 'Cairn Desktop Helper',

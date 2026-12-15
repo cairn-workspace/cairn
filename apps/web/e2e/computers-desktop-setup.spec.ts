@@ -410,9 +410,7 @@ test('a runner that cannot show a desktop says why in one line, with nothing to 
   await expect(setup(page).getByRole('button')).toHaveCount(0);
 });
 
-// Equal devices (ian 12-11): once a desktop is ready, the runner this page is on shows the same desktop frame as any
-// other runner; only the Coordinator's own browser, while it runs here, still takes the frame.
-test('in the ready state the runner this page is on shows the same desktop frame as any other runner', async ({
+test('in the ready state the runner this page is on defaults to browser while remote runners default to desktop', async ({
   page,
 }) => {
   await mockLive(page, {
@@ -427,17 +425,22 @@ test('in the ready state the runner this page is on shows the same desktop frame
   await page.goto('/app?pane=machines');
   const rows = panel(page).getByTestId('runner-row');
   await expect(rows.filter({ hasText: 'xmonsMac' })).toHaveAttribute('aria-current', 'true');
-  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
+  await expect(panel(page).getByTestId('computer-view-browser')).toHaveAttribute('aria-selected', 'true');
+  await expect(screen(page)).toHaveAttribute('data-state', 'browser');
   const description = screen(page).getByTestId('computer-screen-empty').locator('p');
+  await expect(description).toHaveText('Coordinator 在本机打开浏览器后，会显示在这里');
+
+  await panel(page).getByTestId('computer-view-desktop').click();
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
   await expect(description).toHaveText('这台执行机的桌面接通后，会显示在这里');
 
   await rows.filter({ hasText: 'Ians-Mac-mini' }).click();
   await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
+  await expect(panel(page).getByTestId('computer-view')).toHaveCount(0);
   await expect(description).toHaveText('这台执行机的桌面接通后，会显示在这里');
 });
 
-// Every runner alike (ian 12-11): wherever the Coordinator's browser is open, that runner offers 桌面 and 浏览器.
-test('a remote runner with the Coordinator’s browser open switches between 桌面 and 浏览器, opening on 浏览器 while the agent uses it', async ({
+test('a remote runner with the Coordinator’s browser open defaults to desktop and switches to browser, while pane=browser opens browser directly', async ({
   page,
 }) => {
   await mockLive(
@@ -459,9 +462,15 @@ test('a remote runner with the Coordinator’s browser open switches between 桌
   await page.goto('/app?pane=machines');
   const rows = panel(page).getByTestId('runner-row');
   await expect(rows.filter({ hasText: 'tw-dev' })).toHaveAttribute('aria-current', 'true');
-  await expect(panel(page).getByTestId('computer-view')).toHaveCount(0);
+  await expect(panel(page).getByTestId('computer-view-browser')).toHaveAttribute('aria-selected', 'true');
+  await expect(screen(page)).toHaveAttribute('data-state', 'browser');
 
   await rows.filter({ hasText: 'Ians-Mac-mini' }).click();
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
+  await expect(panel(page).getByTestId('computer-view-desktop')).toHaveAttribute('aria-selected', 'true');
+  await expect(panel(page).getByTestId('browser-pane-frame')).toHaveCount(0);
+
+  await panel(page).getByTestId('computer-view-browser').click();
   await expect(screen(page)).toHaveAttribute('data-state', 'browser');
   await expect(panel(page).getByTestId('computer-view-browser')).toHaveAttribute('aria-selected', 'true');
   await expect(panel(page).getByTestId('browser-pane-frame')).toBeVisible();
@@ -470,7 +479,6 @@ test('a remote runner with the Coordinator’s browser open switches between 桌
   await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
   await expect(panel(page).getByTestId('browser-pane-frame')).toHaveCount(0);
 
-  // An entry that opens the browser (a login card, the browser row) lands on the runner the browser runs on.
   await page.goto('/app?pane=browser');
   const browserPanel = page.getByRole('complementary', { name: 'Coordinator 的浏览器' });
   await expect(
@@ -558,6 +566,9 @@ test('a runner whose browser closed shows only its desktop, and 浏览器 comes 
   await page.evaluate(() => {
     for (const es of window.__es) es.emit({ type: 'computer.state' });
   });
+  await expect(panel(page).getByTestId('computer-view-desktop')).toHaveAttribute('aria-selected', 'true');
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
+  await panel(page).getByTestId('computer-view-browser').click();
   await expect(panel(page).getByTestId('computer-view-browser')).toHaveAttribute('aria-selected', 'true');
   await expect(screen(page)).toHaveAttribute('data-state', 'browser');
 });
@@ -610,9 +621,8 @@ test('the runner list holds its place and no empty band opens above the frame, w
   await page.goto('/app?pane=machines');
   const list = panel(page).getByTestId('runner-switcher');
   const rows = panel(page).getByTestId('runner-row');
-  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
+  await expect(screen(page)).toHaveAttribute('data-state', 'browser');
   const top = async () => (await list.boundingBox())?.y;
-  // The frame sits right under the name row, one normal gap (4px) below it.
   const band = () =>
     screen(page).evaluate((figure) => {
       const caption = figure.querySelector('figcaption')?.getBoundingClientRect();
@@ -629,15 +639,21 @@ test('the runner list holds its place and no empty band opens above the frame, w
     ['Ians-Mac-mini', 'needs-permission'],
     ['omarchy', 'offline'],
     ['studio-linux', 'not-streamed'],
-    ['web-box', 'browser'],
+    ['web-box', 'not-streamed'],
     ['build-box', 'connecting'],
-    ['studioMac', 'not-streamed'],
+    ['studioMac', 'browser'],
   ] as const) {
     await rows.filter({ hasText: name }).click();
     await expect(screen(page)).toHaveAttribute('data-state', state);
     expect(await top(), `the list moved when ${name} showed ${state}`).toBe(first);
     expect(await band(), `an empty band sits above the frame when ${name} showed ${state}`).toBe(4);
   }
+
+  await rows.filter({ hasText: 'web-box' }).click();
+  await panel(page).getByTestId('computer-view-browser').click();
+  await expect(screen(page)).toHaveAttribute('data-state', 'browser');
+  expect(await top(), 'the list moved when web-box switched to browser').toBe(first);
+  expect(await band(), 'an empty band sits above the frame when web-box switched to browser').toBe(4);
 
   // build-box finishes connecting while it is selected.
   await rows.filter({ hasText: 'build-box' }).click();
@@ -700,6 +716,8 @@ test('at 390 the name row keeps the switch and the menu whole and lets the statu
         : undefined,
   );
   await page.goto('/app?pane=machines');
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
+  await panel(page).getByTestId('computer-view-browser').click();
   await expect(screen(page)).toHaveAttribute('data-state', 'browser');
   const row = await panel(page).getByTestId('computer-name-row').boundingBox();
   const slot = await panel(page).getByTestId('computer-status').boundingBox();
@@ -714,4 +732,166 @@ test('at 390 the name row keeps the switch and the menu whole and lets the statu
   const whole = status!.y < slot!.y + slot!.height && status!.width <= slot!.width + 0.5;
   const out = status!.y >= slot!.y + slot!.height;
   expect(whole || out).toBe(true);
+});
+
+test('local runner defaults to browser without auto-connecting desktop, remote runner defaults to desktop, manual picks persist per runner, and browser deep link opens browser', async ({
+  page,
+}) => {
+  const screenOpens: string[] = [];
+  const desktop = (machineId: string, name: string) => ({
+    id: `comp-desk-${machineId}`,
+    kind: 'desktop',
+    scopeKey: `desktop:${machineId}`,
+    state: 'running',
+    controlHolder: 'none',
+    handoffReason: null,
+    machine: { id: machineId, name, online: true },
+    activity: null,
+  });
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      messages: [],
+      machines: [
+        runner('m-here', 'xmonsMac', 'darwin', { ready: true }),
+        runner('m-remote', 'Ians-Mac-mini', 'darwin', { ready: true }),
+      ],
+      hereMachineId: 'm-here',
+    },
+    (path, route, json) => {
+      if (path === '/api/computers' && route.request().method() === 'GET') {
+        return json({
+          computers: [
+            desktop('m-here', 'xmonsMac'),
+            desktop('m-remote', 'Ians-Mac-mini'),
+            {
+              ...agentBrowser('m-remote', 'Ians-Mac-mini', true),
+              controlHolder: 'bot',
+            },
+          ],
+        });
+      }
+      if (path.endsWith('/screen') && route.request().method() === 'POST') {
+        screenOpens.push(path);
+        return json({
+          path: '/ws/mock-screen',
+          wsProtocols: ['binary'],
+          kind: 'view',
+          expiresAt: Date.now() + 60_000,
+          generation: 1,
+        });
+      }
+      return undefined;
+    },
+  );
+
+  await page.goto('/app?pane=machines');
+  const rows = panel(page).getByTestId('runner-row');
+  await expect(rows.filter({ hasText: 'xmonsMac' })).toHaveAttribute('aria-current', 'true');
+  await expect(panel(page).getByTestId('computer-view-browser')).toHaveAttribute('aria-selected', 'true');
+  await expect(screen(page)).toHaveAttribute('data-state', 'browser');
+  expect(screenOpens.some((p) => p.includes('comp-desk-m-here'))).toBe(false);
+
+  await panel(page).getByTestId('computer-view-desktop').click();
+  await expect(panel(page).getByTestId('computer-view-desktop')).toHaveAttribute('aria-selected', 'true');
+  await expect(screen(page)).not.toHaveAttribute('data-state', 'browser');
+
+  await rows.filter({ hasText: 'Ians-Mac-mini' }).click();
+  await expect(panel(page).getByTestId('computer-view-desktop')).toHaveAttribute('aria-selected', 'true');
+  await expect(screen(page)).not.toHaveAttribute('data-state', 'browser');
+
+  await panel(page).getByTestId('computer-view-browser').click();
+  await expect(panel(page).getByTestId('computer-view-browser')).toHaveAttribute('aria-selected', 'true');
+  await expect(screen(page)).toHaveAttribute('data-state', 'browser');
+  await expect(panel(page).getByTestId('browser-pane-frame')).toBeVisible();
+
+  await rows.filter({ hasText: 'xmonsMac' }).click();
+  await expect(panel(page).getByTestId('computer-view-desktop')).toHaveAttribute('aria-selected', 'true');
+  await expect(screen(page)).not.toHaveAttribute('data-state', 'browser');
+
+  await panel(page).getByTestId('computer-view-browser').click();
+  await expect(panel(page).getByTestId('computer-view-browser')).toHaveAttribute('aria-selected', 'true');
+  await expect(screen(page)).toHaveAttribute('data-state', 'browser');
+
+  await rows.filter({ hasText: 'Ians-Mac-mini' }).click();
+  await expect(panel(page).getByTestId('computer-view-browser')).toHaveAttribute('aria-selected', 'true');
+  await expect(screen(page)).toHaveAttribute('data-state', 'browser');
+
+  await panel(page).getByTestId('computer-view-desktop').click();
+  await expect(panel(page).getByTestId('computer-view-desktop')).toHaveAttribute('aria-selected', 'true');
+  await expect(screen(page)).not.toHaveAttribute('data-state', 'browser');
+
+  await page.goto('/app?pane=browser');
+  const browserPanel = page.getByRole('complementary', { name: 'Coordinator 的浏览器' });
+  await expect(
+    browserPanel.getByTestId('runner-row').filter({ hasText: 'Ians-Mac-mini' }),
+  ).toHaveAttribute('aria-current', 'true');
+  await expect(browserPanel.getByTestId('computer-view-browser')).toHaveAttribute('aria-selected', 'true');
+  await expect(browserPanel.getByTestId('computer-screen')).toHaveAttribute('data-state', 'browser');
+  await expect(browserPanel.getByTestId('browser-pane-frame')).toBeVisible();
+
+  await browserPanel.getByTestId('computer-view-desktop').click();
+  await expect(browserPanel.getByTestId('computer-view-desktop')).toHaveAttribute('aria-selected', 'true');
+  await expect(browserPanel.getByTestId('computer-screen')).not.toHaveAttribute('data-state', 'browser');
+});
+
+test('local runner with an idle agent browser defaults to browser and switches to desktop and back', async ({
+  page,
+}) => {
+  const screenOpens: string[] = [];
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      messages: [],
+      machines: [runner('m-here', 'xmonsMac', 'darwin', { ready: true })],
+      hereMachineId: 'm-here',
+    },
+    (path, route, json) => {
+      if (path === '/api/computers' && route.request().method() === 'GET') {
+        return json({
+          computers: [
+            {
+              id: 'comp-desk-m-here',
+              kind: 'desktop',
+              scopeKey: 'desktop:m-here',
+              state: 'running',
+              controlHolder: 'none',
+              handoffReason: null,
+              machine: { id: 'm-here', name: 'xmonsMac', online: true },
+              activity: null,
+            },
+            agentBrowser('m-here', 'xmonsMac', false),
+          ],
+        });
+      }
+      if (path.endsWith('/screen') && route.request().method() === 'POST') {
+        screenOpens.push(path);
+        return json({
+          path: '/ws/mock-screen',
+          wsProtocols: ['binary'],
+          kind: 'view',
+          expiresAt: Date.now() + 60_000,
+          generation: 1,
+        });
+      }
+      return undefined;
+    },
+  );
+
+  await page.goto('/app?pane=machines');
+  await expect(panel(page).getByTestId('computer-view-browser')).toHaveAttribute('aria-selected', 'true');
+  await expect(screen(page)).toHaveAttribute('data-state', 'browser');
+  await expect(panel(page).getByTestId('browser-pane-frame')).toBeVisible();
+  expect(screenOpens.some((p) => p.includes('comp-desk-m-here'))).toBe(false);
+
+  await panel(page).getByTestId('computer-view-desktop').click();
+  await expect(panel(page).getByTestId('computer-view-desktop')).toHaveAttribute('aria-selected', 'true');
+  await expect(screen(page)).not.toHaveAttribute('data-state', 'browser');
+  await expect.poll(() => screenOpens.some((p) => p.includes('comp-desk-m-here'))).toBe(true);
+
+  await panel(page).getByTestId('computer-view-browser').click();
+  await expect(panel(page).getByTestId('computer-view-browser')).toHaveAttribute('aria-selected', 'true');
+  await expect(screen(page)).toHaveAttribute('data-state', 'browser');
 });

@@ -1,6 +1,6 @@
 import type { ComputerRecord } from '@cairn/shared';
 import { cn } from 'cn';
-import { Maximize2, Minimize2 } from 'lucide-react';
+import { Globe, Maximize2, Minimize2 } from 'lucide-react';
 import {
   type FormEvent,
   type ReactNode,
@@ -55,21 +55,32 @@ type PrewarmComputerCandidate = {
   id: string;
   kind: string;
   state: string;
-  machine: { online: boolean };
+  machine: { id?: string; online: boolean };
 };
 
-export function prewarmDesktopIds(computers: readonly PrewarmComputerCandidate[]): string[] {
+export function prewarmDesktopIds(
+  computers: readonly PrewarmComputerCandidate[],
+  skipMachineId?: string | null,
+): string[] {
   const ids: string[] = [];
   for (const candidate of computers) {
-    if (candidate.kind === 'desktop' && candidate.state === 'running' && candidate.machine.online) {
+    if (
+      candidate.kind === 'desktop' &&
+      candidate.state === 'running' &&
+      candidate.machine.online &&
+      (skipMachineId == null || candidate.machine.id !== skipMachineId)
+    ) {
       ids.push(candidate.id);
     }
   }
   return ids;
 }
 
-export function prewarmDesktopKey(computers: readonly PrewarmComputerCandidate[]): string {
-  return prewarmDesktopIds(computers).join('\u0000');
+export function prewarmDesktopKey(
+  computers: readonly PrewarmComputerCandidate[],
+  skipMachineId?: string | null,
+): string {
+  return prewarmDesktopIds(computers, skipMachineId).join('\u0000');
 }
 
 export function coordinatorMachine(machines: readonly MachineRow[]): MachineRow | null {
@@ -275,17 +286,50 @@ export function screenStateOf({
   return 'not-streamed';
 }
 
-// Which side of a runner whose Coordinator browser is open the frame shows. The owner's pick wins; else a desktop that
-// needs fixing (never hidden behind the browser), else 浏览器 while the agent or the owner is using it, else 桌面.
 export type ComputerView = 'desktop' | 'browser';
 
-export function defaultComputerView(
-  desktopState: DesktopScreenState,
-  browser: ComputerRecord,
-): ComputerView {
+export function canShowBrowserView({
+  online,
+  isHere,
+  hasBrowser,
+}: {
+  online: boolean;
+  isHere: boolean;
+  hasBrowser: boolean;
+}): boolean {
+  return online && (isHere || hasBrowser);
+}
+
+export function defaultComputerView({
+  desktopState,
+  isHere,
+}: {
+  desktopState: DesktopScreenState;
+  isHere: boolean;
+}): ComputerView {
   if (isDesktopSetupState(desktopState)) return 'desktop';
-  const inUse = browser.activity?.inUse === true || browser.controlHolder !== 'none';
-  return inUse ? 'browser' : 'desktop';
+  return isHere ? 'browser' : 'desktop';
+}
+
+export function resolveComputerView({
+  online,
+  desktopState,
+  isHere,
+  hasBrowser,
+  pickedView,
+  browserAsked,
+}: {
+  online: boolean;
+  desktopState: DesktopScreenState;
+  isHere: boolean;
+  hasBrowser: boolean;
+  pickedView: ComputerView | undefined;
+  browserAsked: boolean;
+}): ComputerView {
+  if (!canShowBrowserView({ online, isHere, hasBrowser })) return 'desktop';
+  if (pickedView !== undefined) return pickedView;
+  if (browserAsked) return 'browser';
+  return defaultComputerView({ desktopState, isHere });
 }
 
 const MACHINE_PARAM = 'machine';
@@ -569,6 +613,19 @@ export function ComputersTab({
   const asked = searchParams.get(MACHINE_PARAM);
   // An entry that opens the browser (`pane=browser`: a login card, the browser row) lands on the runner it runs on.
   const browserAsked = searchParams.get(PANE_PARAM) === 'browser';
+  const prevBrowserAsked = useRef(browserAsked);
+  useEffect(() => {
+    const enteredBrowserLink = browserAsked && !prevBrowserAsked.current;
+    prevBrowserAsked.current = browserAsked;
+    if (!enteredBrowserLink) return;
+    const targetKey = agentBrowser?.machine.id ?? hereKey;
+    if (targetKey === null) return;
+    setViewPicks((picks) => {
+      if (picks[targetKey] === undefined) return picks;
+      const { [targetKey]: _, ...rest } = picks;
+      return rest;
+    });
+  }, [browserAsked, agentBrowser?.machine.id, hereKey]);
   const selected =
     machines.find((machine) => keyOf(machine) === asked) ??
     (browserAsked && agentBrowser !== null
@@ -591,7 +648,10 @@ export function ComputersTab({
     () => (computersQ.data ?? []).filter((computer) => computer.kind !== 'browser'),
     [computersQ.data],
   );
-  const desktopPrewarmKey = useMemo(() => prewarmDesktopKey(computers), [computers]);
+  const desktopPrewarmKey = useMemo(
+    () => (here.pending ? '' : prewarmDesktopKey(computers, hereKey)),
+    [computers, here.pending, hereKey],
+  );
   const computer = selected === null ? null : machineScreenComputer(computers, selected.id);
   const desktopComputer = selected === null ? null : machineDesktopComputer(computers, selected.id);
   // 接管 on a runner with a desktop holds that desktop, so the live stream reopens for control.
@@ -644,11 +704,17 @@ export function ComputersTab({
           : 'connecting';
     const derived = screenStateOf({ machine: selected, computer, fixture, stream });
     const desktopState = derived === 'asleep' && waking === key ? 'connecting' : derived;
-    const view: ComputerView =
-      browser === null
-        ? 'desktop'
-        : (viewPicks[key] ??
-          (browserAsked ? 'browser' : defaultComputerView(desktopState, browser)));
+    const online = selected.online === true;
+    const hasBrowser = browser !== null;
+    const showViewSwitch = canShowBrowserView({ online, isHere, hasBrowser });
+    const view = resolveComputerView({
+      online,
+      desktopState,
+      isHere,
+      hasBrowser,
+      pickedView: viewPicks[key],
+      browserAsked,
+    });
     const state: ScreenState = view === 'browser' ? 'browser' : desktopState;
     const pickView = (next: ComputerView) => {
       setViewPicks((picks) => ({ ...picks, [key]: next }));
@@ -688,7 +754,7 @@ export function ComputersTab({
           </span>
           <span aria-hidden="true" className="min-w-0 flex-1 basis-0" />
           <span data-testid="computer-controls" className="contents">
-            {browser !== null && (
+            {showViewSwitch && (
               <span data-testid="computer-view" className="flex flex-none">
                 <SegmentedTabs
                   value={view}
@@ -707,7 +773,9 @@ export function ComputersTab({
             >
               <span aria-hidden="true" className="h-8 w-0" />
               {state === 'browser' ? (
-                <BrowserStatus pane={browserPane} />
+                browser !== null ? (
+                  <BrowserStatus pane={browserPane} />
+                ) : null
               ) : takeover && (state === 'live' || screen.held || control.failed) ? (
                 <span className="flex h-8 items-center text-ui whitespace-nowrap text-content-secondary">
                   {screenControlStatus(control, screen.held, t)}
@@ -724,7 +792,9 @@ export function ComputersTab({
               )}
             </span>
             {state === 'browser' ? (
-              <BrowserAction pane={browserPane} />
+              browser !== null ? (
+                <BrowserAction pane={browserPane} />
+              ) : null
             ) : (
               <>
                 {takeover && (
@@ -772,7 +842,19 @@ export function ComputersTab({
           />
         </figcaption>
         {state === 'browser' ? (
-          <BrowserPane pane={browserPane} wide={wide} onToggleWide={onToggleWide} />
+          browser !== null ? (
+            <BrowserPane pane={browserPane} wide={wide} onToggleWide={onToggleWide} />
+          ) : (
+            <div data-testid="computer-screen-frame" className={SCREEN_FRAME}>
+              <EmptyState
+                testId="computer-screen-empty"
+                className="p-0"
+                media={<Globe aria-hidden="true" className="size-8 text-content-secondary" />}
+                title={runnerRole(selected, isHere, t)}
+                description={t('Coordinator 在本机打开浏览器后，会显示在这里')}
+              />
+            </div>
+          )
         ) : (
           <ScreenFrame
             state={state}
