@@ -140,3 +140,18 @@ test('desktop build workflows preserve per-target updater endpoints with latest.
     );
   }
 });
+
+test('runtime fchmodSync calls are guarded against Windows win32 EPERM', () => {
+  for (const rel of ['apps/server/src/services/push.ts', 'apps/daemon/src/private-fs.ts']) {
+    const raw = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+    const lines = raw.split('\n').filter((line) => line.includes('fchmodSync('));
+    assert.ok(lines.length > 0, `${rel} should still call fchmodSync on POSIX`);
+    for (const line of lines) {
+      assert.match(
+        line,
+        /process\.platform\s*!==\s*['"]win32['"]/,
+        `${rel} has unguarded fchmodSync call that crashes with EPERM on Windows: ${line.trim()}`,
+      );
+    }
+  }
+});

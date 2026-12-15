@@ -124,7 +124,7 @@ export function writePrivateFile(path: string, contents: string): void {
       if (written === 0) throw new Error(`short write: ${path}`);
       offset += written;
     }
-    fchmodSync(fd, PRIVATE_FILE_MODE);
+    if (process.platform !== 'win32') fchmodSync(fd, PRIVATE_FILE_MODE);
     fsyncSync(fd);
     closed = true;
     closeSync(fd);

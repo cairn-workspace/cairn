@@ -93,7 +93,7 @@ export function loadOrCreateVapidKeys(
   try {
     const openedDirectoryStat = fstatSync(directoryDescriptor);
     if (!openedDirectoryStat.isDirectory()) throw new Error('vapid keys parent is not a directory');
-    fchmodSync(directoryDescriptor, 0o700);
+    if (process.platform !== 'win32') fchmodSync(directoryDescriptor, 0o700);
     let fileDescriptor: number;
     try {
       fileDescriptor = openSync(
@@ -113,7 +113,7 @@ export function loadOrCreateVapidKeys(
       if (!fileStat.isFile() || fileStat.nlink !== 1) {
         throw new Error('vapid keys file is not a safe regular file');
       }
-      fchmodSync(fileDescriptor, 0o600);
+      if (process.platform !== 'win32') fchmodSync(fileDescriptor, 0o600);
       let parsed: unknown;
       try {
         parsed = JSON.parse(readFileSync(fileDescriptor, 'utf8'));
