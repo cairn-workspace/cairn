@@ -1,0 +1,1628 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cairn 桌面端启动加载页 · 三方案对比原型 (Task #49)</title>
+    <style>
+      /* ==========================================================================
+         Cairn Design Tokens (synced with apps/web/DESIGN.md & shadcn.css)
+         ========================================================================== */
+      :root {
+        --dur-fast: 150ms;
+        --dur-overlay: 200ms;
+        --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+        --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+
+        --font-sans: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", "PingFang SC",
+          "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+        --font-serif: "Source Serif 4", Georgia, "Songti SC", "Noto Serif CJK SC", serif;
+        --font-mono: "JetBrains Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+
+        --radius-mark: 4px;
+        --radius-tile: 6px;
+        --radius-control: 8px;
+        --radius-sheet: 10px;
+        --radius-card: 12px;
+        --radius-window: 18px;
+        --radius-pill: 9999px;
+      }
+
+      /* Light Theme (default on page load so both modes are crisp & effortless to inspect) */
+      html[data-theme="light"] {
+        color-scheme: light;
+        --canvas: #f4f4f4;
+        --sheet: #fbfbfb;
+        --card: #ffffff;
+        --popover: #ffffff;
+        --select: #f5f6f7;
+        --group: rgb(0 0 0 / 0.03);
+        --hover: rgb(105 109 113 / 0.08);
+        --divider: rgb(0 0 0 / 0.07);
+        --border: rgb(0 0 0 / 0.12);
+        --border-strong: #8a8b8f;
+        --ink: #1f2328;
+        --ink-2: #5f6165;
+        --ink-3: #848589;
+        --spiral: #343633;
+        --primary: #0062f6;
+        --on-primary: #ffffff;
+        --focus-ring: #0062f6;
+        --running: #116329;
+        --attention-text: #855700;
+        --danger: #c41e2a;
+        --tonal: rgb(0 0 0 / 0.07);
+        --tonal-hover: rgb(0 0 0 / 0.12);
+        --top: inset 0 1px 0 rgb(255 255 255 / 0.9);
+        --e1: var(--top), 0 1px 2px rgb(0 0 0 / 0.06), 0 0 0 1px var(--border);
+        --sheet-edge: 0 0 0 1px rgb(0 0 0 / 0.06), 0 4px 12px rgb(0 0 0 / 0.05),
+          inset 0 1px 0 #ffffff;
+        --window-edge: 0 0 0 1px rgb(0 0 0 / 0.1), 0 18px 44px rgb(0 0 0 / 0.13),
+          0 4px 12px rgb(0 0 0 / 0.06);
+        --stage-bg: #e9eaec;
+      }
+
+      /* Dark Theme */
+      html[data-theme="dark"] {
+        color-scheme: dark;
+        --canvas: #292c2f;
+        --sheet: #12161c;
+        --card: #1e2023;
+        --popover: #373c41;
+        --select: #45494d;
+        --group: rgb(255 255 255 / 0.03);
+        --hover: rgb(255 255 255 / 0.06);
+        --divider: rgb(255 255 255 / 0.06);
+        --border: rgb(255 255 255 / 0.1);
+        --border-strong: #84888d;
+        --ink: #e6edf3;
+        --ink-2: #b7bbc0;
+        --ink-3: #84888d;
+        --spiral: #bbbab7;
+        --primary: #1c63c7;
+        --on-primary: #ffffff;
+        --focus-ring: #4cabff;
+        --running: #3fb950;
+        --attention-text: #ebb550;
+        --danger: #ffa39c;
+        --tonal: rgb(255 255 255 / 0.07);
+        --tonal-hover: rgb(255 255 255 / 0.12);
+        --top: inset 0 1px 0 rgb(255 255 255 / 0.08);
+        --e1: var(--top), 0 1px 2px rgb(0 0 0 / 0.26), 0 0 0 1px var(--border);
+        --sheet-edge: 0 0 0 1px rgb(0 0 0 / 0.35), 0 4px 12px rgb(0 0 0 / 0.22),
+          inset 0 1px 0 rgb(255 255 255 / 0.07);
+        --window-edge: 0 0 0 0.5px #050607, inset 0 0 0 0.5px rgb(255 255 255 / 0.12),
+          0 20px 50px rgb(0 0 0 / 0.52);
+        --stage-bg: #1b1e21;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        min-height: 100%;
+        background: var(--canvas);
+        color: var(--ink);
+        font-family: var(--font-sans);
+        font-size: 14px;
+        line-height: 20px;
+        font-variant-numeric: tabular-nums;
+        -webkit-font-smoothing: auto;
+      }
+
+      button {
+        font: inherit;
+        color: inherit;
+        border: 0;
+        background: none;
+        cursor: pointer;
+        user-select: none;
+      }
+
+      button:focus-visible {
+        outline: 2.4px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      /* ==========================================================================
+         Comparison Shell Layout
+         ========================================================================== */
+      .app-shell {
+        max-width: 1280px;
+        margin: 0 auto;
+        padding: 20px 24px 36px;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+
+      .topbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 14px 18px;
+        background: var(--sheet);
+        border-radius: var(--radius-card);
+        box-shadow: var(--sheet-edge);
+      }
+
+      .topbar-title-group {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+      }
+
+      .topbar-brand {
+        width: 22px;
+        height: 22px;
+        color: var(--ink);
+        flex: none;
+      }
+
+      .topbar-heading {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+        line-height: 22px;
+        color: var(--ink);
+      }
+
+      .topbar-sub {
+        margin: 0;
+        font-size: 12px;
+        line-height: 18px;
+        color: var(--ink-2);
+      }
+
+      .controls-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .segmented {
+        display: inline-flex;
+        align-items: center;
+        padding: 3px;
+        border-radius: var(--radius-control);
+        background: var(--group);
+        box-shadow: inset 0 0 0 1px var(--divider);
+        gap: 2px;
+      }
+
+      .seg-btn {
+        height: 28px;
+        padding: 0 12px;
+        border-radius: var(--radius-tile);
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--ink-2);
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .seg-btn:hover {
+        background: var(--hover);
+        color: var(--ink);
+      }
+
+      .seg-btn[aria-pressed="true"] {
+        background: var(--popover);
+        color: var(--ink);
+        box-shadow: var(--e1);
+      }
+
+      .action-pill {
+        height: 32px;
+        padding: 0 14px;
+        border-radius: var(--radius-pill);
+        background: var(--tonal);
+        color: var(--ink);
+        font-size: 13px;
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .action-pill:hover {
+        background: var(--tonal-hover);
+      }
+
+      .action-pill[aria-pressed="true"] {
+        background: var(--primary);
+        color: var(--on-primary);
+      }
+
+      /* Quick 10-second comparison matrix strip */
+      .matrix-strip {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+      }
+
+      @media (max-width: 1020px) {
+        .matrix-strip {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .variant-card {
+        background: var(--sheet);
+        border-radius: var(--radius-card);
+        box-shadow: var(--sheet-edge);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      .variant-head {
+        padding: 16px 18px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        border-bottom: 1px solid var(--divider);
+      }
+
+      .variant-tag-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .variant-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--ink);
+      }
+
+      .variant-letter {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 20px;
+        height: 20px;
+        border-radius: var(--radius-tile);
+        background: var(--tonal);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .variant-focus-btn {
+        height: 24px;
+        padding: 0 10px;
+        border-radius: var(--radius-pill);
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--ink-2);
+        background: var(--group);
+      }
+
+      .variant-focus-btn:hover {
+        background: var(--hover);
+        color: var(--ink);
+      }
+
+      .variant-intent {
+        margin: 0;
+        font-size: 13px;
+        line-height: 19px;
+        color: var(--ink-2);
+      }
+
+      .stage-well {
+        background: var(--stage-bg);
+        padding: 28px 16px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+      }
+
+      .variant-specs {
+        padding: 14px 18px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        border-top: 1px solid var(--divider);
+      }
+
+      .spec-row {
+        display: grid;
+        grid-template-columns: 64px 1fr;
+        gap: 8px;
+        font-size: 12px;
+        line-height: 18px;
+      }
+
+      .spec-key {
+        color: var(--ink-3);
+        font-weight: 500;
+      }
+
+      .spec-val {
+        color: var(--ink-2);
+      }
+
+      /* Focus 1:1 desktop preview mode */
+      .focus-stage {
+        display: none;
+        background: var(--sheet);
+        border-radius: var(--radius-card);
+        box-shadow: var(--sheet-edge);
+        overflow: hidden;
+      }
+
+      body[data-view="focus"] .matrix-strip {
+        display: none;
+      }
+
+      body[data-view="focus"] .focus-stage {
+        display: grid;
+        grid-template-columns: 1fr 340px;
+        min-height: 460px;
+      }
+
+      @media (max-width: 900px) {
+        body[data-view="focus"] .focus-stage {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .focus-canvas {
+        background: var(--stage-bg);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        padding: 36px 24px;
+      }
+
+      .focus-caption {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        color: var(--ink-3);
+      }
+
+      .focus-sidebar {
+        padding: 20px;
+        border-left: 1px solid var(--divider);
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+
+      .focus-switcher {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .focus-option {
+        text-align: left;
+        padding: 10px 12px;
+        border-radius: var(--radius-control);
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .focus-option:hover {
+        background: var(--hover);
+      }
+
+      .focus-option[aria-pressed="true"] {
+        background: var(--select);
+        box-shadow: inset 0 0 0 1px var(--border);
+      }
+
+      .focus-option-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--ink);
+      }
+
+      .focus-option-desc {
+        font-size: 12px;
+        color: var(--ink-2);
+      }
+
+      /* Solo mode (used by Playwright real capture per variant & theme) */
+      body[data-solo] {
+        background: var(--stage-bg);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 100vh;
+        overflow: hidden;
+      }
+
+      body[data-solo] .app-shell {
+        display: none;
+      }
+
+      .solo-mount {
+        display: none;
+      }
+
+      body[data-solo] .solo-mount {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 360px;
+        height: 360px;
+        position: relative;
+      }
+
+      /* ==========================================================================
+         Shared 288x288 Compact Tauri Startup Window Shell
+         (Exact geometry from apps/tauri/src-tauri/src/lib.rs: 288x288, r=18px)
+         ========================================================================== */
+      .splash-win {
+        width: 288px;
+        height: 288px;
+        border-radius: var(--radius-window);
+        background: var(--canvas);
+        color: var(--ink);
+        box-shadow: var(--window-edge);
+        position: relative;
+        overflow: hidden;
+        user-select: none;
+        flex: none;
+      }
+
+      /* Common fail overlay inside 288x288 for interactive state verification */
+      .win-fail-panel {
+        position: absolute;
+        inset: 0;
+        padding: 24px;
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        background: var(--canvas);
+        z-index: 4;
+      }
+
+      .splash-win[data-state="failed"] .win-fail-panel {
+        display: flex;
+      }
+
+      .fail-head {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        margin-top: 12px;
+      }
+
+      .fail-mark {
+        width: 56px;
+        height: 56px;
+        color: var(--spiral);
+        opacity: 0.72;
+      }
+
+      .fail-copy {
+        text-align: center;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .fail-title {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--ink);
+      }
+
+      .fail-msg {
+        margin: 0;
+        font-size: 12px;
+        line-height: 17px;
+        color: var(--ink-2);
+        max-width: 232px;
+      }
+
+      .fail-actions {
+        display: flex;
+        gap: 8px;
+        justify-content: center;
+        width: 100%;
+      }
+
+      .win-btn {
+        height: 30px;
+        padding: 0 12px;
+        border-radius: var(--radius-pill);
+        background: var(--tonal);
+        color: var(--ink);
+        font-size: 13px;
+        font-weight: 500;
+      }
+
+      .win-btn:hover {
+        background: var(--tonal-hover);
+      }
+
+      .win-btn.primary {
+        background: var(--primary);
+        color: var(--on-primary);
+      }
+
+      /* ==========================================================================
+         Scheme A: 素纸墨迹 · Ink Relay (Concentric Paper Sheet + Calligraphic Sweep)
+         ========================================================================== */
+      .win-a {
+        padding: 8px;
+        background: var(--canvas);
+      }
+
+      .win-a-sheet {
+        width: 100%;
+        height: 100%;
+        border-radius: var(--radius-sheet); /* 18 - 8 = 10px concentric (V33) */
+        background: var(--sheet);
+        box-shadow: var(--sheet-edge);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        padding: 46px 24px 28px;
+        position: relative;
+      }
+
+      .win-a-mark-box {
+        width: 96px;
+        height: 96px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--spiral);
+      }
+
+      .win-a-svg {
+        width: 96px;
+        height: 96px;
+        overflow: visible;
+      }
+
+      .win-a-base {
+        opacity: 0.14;
+      }
+
+      .win-a-tail,
+      .win-a-mid,
+      .win-a-tip {
+        stroke-dasharray: 0 200;
+        stroke-dashoffset: 0;
+        opacity: 0;
+      }
+
+      .win-a-tail {
+        animation: a-relay-tail 2000ms linear infinite;
+      }
+
+      .win-a-mid {
+        animation: a-relay-mid 2000ms linear infinite;
+      }
+
+      .win-a-tip {
+        animation: a-relay-tip 2000ms linear infinite;
+      }
+
+      .win-a-s2 {
+        animation-delay: -840ms;
+      }
+
+      .win-a-words {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+      }
+
+      .win-a-brand {
+        font-family: var(--font-serif);
+        font-size: 18px;
+        font-weight: 600;
+        line-height: 22px;
+        color: var(--ink);
+        margin: 0;
+      }
+
+      .win-a-rule {
+        width: 20px;
+        height: 1px;
+        background: var(--border);
+      }
+
+      .win-a-status {
+        margin: 0;
+        font-size: 13px;
+        line-height: 18px;
+        color: var(--ink-2);
+        min-height: 18px;
+        text-align: center;
+      }
+
+      .splash-win[data-enter="play"] .win-a-words {
+        animation: status-enter 260ms var(--ease-standard) 120ms both;
+      }
+
+      @keyframes a-relay-tail {
+        0% {
+          stroke-dasharray: 0 200;
+          stroke-dashoffset: 0;
+          opacity: 0;
+        }
+        6% {
+          stroke-dasharray: 64 200;
+          stroke-dashoffset: 0;
+          opacity: 0.34;
+        }
+        16% {
+          stroke-dasharray: 96 200;
+          stroke-dashoffset: 0;
+          opacity: 0.38;
+        }
+        30% {
+          stroke-dasharray: 66 200;
+          stroke-dashoffset: -34;
+          opacity: 0.38;
+        }
+        50% {
+          stroke-dasharray: 38 200;
+          stroke-dashoffset: -62;
+          opacity: 0.35;
+        }
+        68% {
+          stroke-dasharray: 30 200;
+          stroke-dashoffset: -70;
+          opacity: 0.24;
+        }
+        78% {
+          stroke-dasharray: 28 200;
+          stroke-dashoffset: -72;
+          opacity: 0.08;
+        }
+        84%,
+        100% {
+          stroke-dasharray: 0 200;
+          stroke-dashoffset: -100;
+          opacity: 0;
+        }
+      }
+
+      @keyframes a-relay-mid {
+        0% {
+          stroke-dasharray: 0 200;
+          stroke-dashoffset: 0;
+          opacity: 0;
+        }
+        6% {
+          stroke-dasharray: 48 200;
+          stroke-dashoffset: -16;
+          opacity: 0.62;
+        }
+        16% {
+          stroke-dasharray: 74 200;
+          stroke-dashoffset: -22;
+          opacity: 0.72;
+        }
+        30% {
+          stroke-dasharray: 50 200;
+          stroke-dashoffset: -50;
+          opacity: 0.72;
+        }
+        50% {
+          stroke-dasharray: 28 200;
+          stroke-dashoffset: -72;
+          opacity: 0.68;
+        }
+        68% {
+          stroke-dasharray: 22 200;
+          stroke-dashoffset: -78;
+          opacity: 0.45;
+        }
+        78% {
+          stroke-dasharray: 20 200;
+          stroke-dashoffset: -80;
+          opacity: 0.14;
+        }
+        84%,
+        100% {
+          stroke-dasharray: 0 200;
+          stroke-dashoffset: -100;
+          opacity: 0;
+        }
+      }
+
+      @keyframes a-relay-tip {
+        0% {
+          stroke-dasharray: 0 200;
+          stroke-dashoffset: 0;
+          opacity: 0;
+        }
+        6% {
+          stroke-dasharray: 30 200;
+          stroke-dashoffset: -34;
+          opacity: 0.92;
+        }
+        16% {
+          stroke-dasharray: 46 200;
+          stroke-dashoffset: -50;
+          opacity: 1;
+        }
+        30% {
+          stroke-dasharray: 31 200;
+          stroke-dashoffset: -69;
+          opacity: 1;
+        }
+        50% {
+          stroke-dasharray: 18 200;
+          stroke-dashoffset: -82;
+          opacity: 1;
+        }
+        68% {
+          stroke-dasharray: 14 200;
+          stroke-dashoffset: -86;
+          opacity: 0.68;
+        }
+        78% {
+          stroke-dasharray: 12 200;
+          stroke-dashoffset: -88;
+          opacity: 0.22;
+        }
+        84%,
+        100% {
+          stroke-dasharray: 0 200;
+          stroke-dashoffset: -100;
+          opacity: 0;
+        }
+      }
+
+      /* ==========================================================================
+         Scheme B: 工台纪要 · Workbench Ledger (Left-Aligned Editorial Workbench)
+         ========================================================================== */
+      .win-b {
+        background: var(--canvas);
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 26px 26px 24px;
+      }
+
+      .win-b-rail {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 2px;
+        background: var(--divider);
+        overflow: hidden;
+      }
+
+      .win-b-runner {
+        width: 32%;
+        height: 100%;
+        background: var(--primary);
+        animation: b-runner-sweep 2200ms var(--ease-standard) infinite;
+      }
+
+      .win-b-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        width: 100%;
+      }
+
+      .win-b-mark {
+        width: 56px;
+        height: 56px;
+        flex: none;
+        color: var(--spiral);
+        overflow: visible;
+      }
+
+      .win-b-base {
+        opacity: 0.2;
+      }
+
+      .win-b-trace {
+        stroke-dasharray: 0 200;
+        stroke-dashoffset: 0;
+        opacity: 0;
+        animation: b-alt-trace 2400ms ease-in-out infinite;
+      }
+
+      .win-b-trace-2 {
+        animation-delay: -1200ms;
+      }
+
+      .win-b-env {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        line-height: 16px;
+        color: var(--ink-3);
+        padding-top: 2px;
+      }
+
+      .win-b-body {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .win-b-title {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+        line-height: 22px;
+        color: var(--ink);
+      }
+
+      .win-b-ledger {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 10px 12px;
+        border-radius: var(--radius-control);
+        background: var(--group);
+      }
+
+      .win-b-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        min-height: 22px;
+        font-size: 12px;
+        line-height: 18px;
+        color: var(--ink-2);
+      }
+
+      .win-b-row-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+      }
+
+      .win-b-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: var(--radius-pill);
+        background: var(--running);
+        animation: b-dot-pulse 1400ms ease-in-out infinite;
+        flex: none;
+      }
+
+      .win-b-time {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--ink-3);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .splash-win[data-enter="play"] .win-b-body {
+        animation: lockup-enter 260ms var(--ease-out-expo) both;
+      }
+
+      @keyframes b-runner-sweep {
+        0% {
+          transform: translateX(-110%);
+        }
+        100% {
+          transform: translateX(380%);
+        }
+      }
+
+      @keyframes b-dot-pulse {
+        0%,
+        100% {
+          opacity: 0.45;
+          transform: scale(0.88);
+        }
+        50% {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+
+      @keyframes b-alt-trace {
+        0% {
+          stroke-dasharray: 0 200;
+          stroke-dashoffset: 0;
+          opacity: 0;
+        }
+        8% {
+          opacity: 0.95;
+        }
+        38% {
+          stroke-dasharray: 48 200;
+          stroke-dashoffset: -36;
+          opacity: 1;
+        }
+        68% {
+          stroke-dasharray: 16 200;
+          stroke-dashoffset: -84;
+          opacity: 0.85;
+        }
+        78%,
+        100% {
+          stroke-dasharray: 0 200;
+          stroke-dashoffset: -100;
+          opacity: 0;
+        }
+      }
+
+      /* ==========================================================================
+         Scheme C: 叠石序章 · Cairn Stones (Two-Chamber Plinth + Convergence Draw)
+         ========================================================================== */
+      .win-c {
+        background: var(--canvas);
+        display: flex;
+        flex-direction: column;
+      }
+
+      .win-c-chamber {
+        height: 196px;
+        background: var(--card);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+        border-bottom: 1px solid var(--divider);
+      }
+
+      /* Precision alignment crosshairs (flat 1px hairlines, zero glow) */
+      .win-c-tick {
+        position: absolute;
+        background: var(--border);
+        opacity: 0.65;
+      }
+
+      .win-c-tick-t {
+        top: 16px;
+        left: 50%;
+        width: 1px;
+        height: 6px;
+        transform: translateX(-50%);
+      }
+
+      .win-c-tick-b {
+        bottom: 16px;
+        left: 50%;
+        width: 1px;
+        height: 6px;
+        transform: translateX(-50%);
+      }
+
+      .win-c-tick-l {
+        left: 16px;
+        top: 50%;
+        width: 6px;
+        height: 1px;
+        transform: translateY(-50%);
+      }
+
+      .win-c-tick-r {
+        right: 16px;
+        top: 50%;
+        width: 6px;
+        height: 1px;
+        transform: translateY(-50%);
+      }
+
+      .win-c-svg {
+        width: 100px;
+        height: 100px;
+        color: var(--spiral);
+        overflow: visible;
+      }
+
+      .win-c-base {
+        opacity: 0.14;
+      }
+
+      .win-c-draw-1 {
+        stroke-dasharray: 100 200;
+        stroke-dashoffset: 100;
+        animation: c-converge-1 2600ms var(--ease-standard) infinite;
+      }
+
+      .win-c-draw-2 {
+        stroke-dasharray: 100 200;
+        stroke-dashoffset: 100;
+        animation: c-converge-2 2600ms var(--ease-standard) infinite;
+      }
+
+      .win-c-plinth {
+        height: 92px;
+        background: var(--canvas);
+        padding: 16px 24px 20px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+      }
+
+      .win-c-status {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 500;
+        line-height: 18px;
+        color: var(--ink);
+        text-align: center;
+      }
+
+      .win-c-stones {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .win-c-stone {
+        width: 18px;
+        height: 3px;
+        border-radius: var(--radius-pill);
+        background: var(--border);
+        overflow: hidden;
+        position: relative;
+      }
+
+      .win-c-stone::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        background: var(--primary);
+        transform-origin: left center;
+        animation: c-stone-beat 2600ms var(--ease-standard) infinite;
+      }
+
+      .win-c-stone:nth-child(1)::after {
+        animation-delay: 0ms;
+      }
+
+      .win-c-stone:nth-child(2)::after {
+        animation-delay: 280ms;
+      }
+
+      .win-c-stone:nth-child(3)::after {
+        animation-delay: 560ms;
+      }
+
+      @keyframes c-converge-1 {
+        0% {
+          stroke-dashoffset: 100;
+          opacity: 0;
+        }
+        6% {
+          opacity: 1;
+        }
+        38% {
+          stroke-dashoffset: 0;
+          opacity: 1;
+        }
+        64% {
+          stroke-dashoffset: 0;
+          opacity: 1;
+        }
+        88% {
+          stroke-dashoffset: -100;
+          opacity: 0;
+        }
+        100% {
+          stroke-dashoffset: -100;
+          opacity: 0;
+        }
+      }
+
+      @keyframes c-converge-2 {
+        0%,
+        10% {
+          stroke-dashoffset: 100;
+          opacity: 0;
+        }
+        16% {
+          opacity: 1;
+        }
+        48% {
+          stroke-dashoffset: 0;
+          opacity: 1;
+        }
+        64% {
+          stroke-dashoffset: 0;
+          opacity: 1;
+        }
+        88% {
+          stroke-dashoffset: -100;
+          opacity: 0;
+        }
+        100% {
+          stroke-dashoffset: -100;
+          opacity: 0;
+        }
+      }
+
+      @keyframes c-stone-beat {
+        0%,
+        12% {
+          opacity: 0;
+          transform: scaleX(0);
+        }
+        28%,
+        60% {
+          opacity: 1;
+          transform: scaleX(1);
+        }
+        82%,
+        100% {
+          opacity: 0;
+          transform: scaleX(1);
+        }
+      }
+
+      @keyframes status-enter {
+        from {
+          opacity: 0;
+        }
+        to {
+          opacity: 1;
+        }
+      }
+
+      @keyframes lockup-enter {
+        from {
+          opacity: 0;
+          transform: translateY(6px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      /* ==========================================================================
+         Reduced Motion Support (Cairn DESIGN.md A2 / V24)
+         ========================================================================== */
+      html[data-reduced-motion="true"] .splash-win *,
+      html[data-reduced-motion="true"] .splash-win *::after {
+        animation: none !important;
+      }
+
+      html[data-reduced-motion="true"] .win-a-base,
+      html[data-reduced-motion="true"] .win-b-base,
+      html[data-reduced-motion="true"] .win-c-base {
+        opacity: 0.92;
+      }
+
+      html[data-reduced-motion="true"] .win-a-tail,
+      html[data-reduced-motion="true"] .win-a-mid,
+      html[data-reduced-motion="true"] .win-a-tip,
+      html[data-reduced-motion="true"] .win-b-trace,
+      html[data-reduced-motion="true"] .win-c-draw-1,
+      html[data-reduced-motion="true"] .win-c-draw-2 {
+        opacity: 0 !important;
+      }
+
+      html[data-reduced-motion="true"] .win-c-stone::after {
+        opacity: 0.7;
+        transform: scaleX(1);
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .splash-win *,
+        .splash-win *::after {
+          animation: none !important;
+        }
+        .win-a-base,
+        .win-b-base,
+        .win-c-base {
+          opacity: 0.92;
+        }
+        .win-a-tail,
+        .win-a-mid,
+        .win-a-tip,
+        .win-b-trace,
+        .win-c-draw-1,
+        .win-c-draw-2 {
+          opacity: 0 !important;
+        }
+      }
+    </style>
+  </head>
+  <body data-view="compare">
+    <main class="app-shell">
+      <header class="topbar">
+        <div class="topbar-title-group">
+          <svg class="topbar-brand" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="10.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <g transform="translate(-5 -5) scale(1.1)">
+              <path d="M13 52C16 23 38 9 48 23C58 37 28 53 33 71C38 89 66 93 84 60 M16 77C26 62 52 25 74 23C96 21 82 50 57 61" />
+            </g>
+          </svg>
+          <div>
+            <h1 class="topbar-heading">Cairn 桌面端启动加载页 · 方案对比</h1>
+            <p class="topbar-sub">288 × 288 px Tauri 紧凑启动浮窗（r=18px）· 复用 Cairn 书法双环与 DESIGN.md Token</p>
+          </div>
+        </div>
+
+        <div class="controls-bar">
+          <div class="segmented" role="group" aria-label="外观主题">
+            <button type="button" class="seg-btn" id="btn-light" aria-pressed="true">浅色 Light</button>
+            <button type="button" class="seg-btn" id="btn-dark" aria-pressed="false">深色 Dark</button>
+          </div>
+
+          <div class="segmented" role="group" aria-label="启动阶段">
+            <button type="button" class="seg-btn" data-boot-state="starting" aria-pressed="true">启动中</button>
+            <button type="button" class="seg-btn" data-boot-state="slow" aria-pressed="false">慢启动</button>
+            <button type="button" class="seg-btn" data-boot-state="failed" aria-pressed="false">连接失败</button>
+          </div>
+
+          <div class="segmented" role="group" aria-label="视图模式">
+            <button type="button" class="seg-btn" id="view-compare" aria-pressed="true">三联对比</button>
+            <button type="button" class="seg-btn" id="view-focus" aria-pressed="false">1:1 精审</button>
+          </div>
+
+          <button type="button" class="action-pill" id="btn-replay">重播动效</button>
+          <button type="button" class="action-pill" id="btn-reduced" aria-pressed="false">减弱动效</button>
+        </div>
+      </header>
+
+      <section class="matrix-strip" aria-label="三套方案并排对比">
+        <!-- Card A -->
+        <article class="variant-card" id="card-a">
+          <header class="variant-head">
+            <div class="variant-tag-row">
+              <span class="variant-badge"><span class="variant-letter">A</span> 素纸墨迹 · Ink Relay</span>
+              <button type="button" class="variant-focus-btn" data-focus-variant="a">精审此方案</button>
+            </div>
+            <p class="variant-intent">同心嵌套一张书页纸面，以三层墨韵接力沿 Cairn 书法环线流动，气质克制沉静。</p>
+          </header>
+          <div class="stage-well" data-mount="a"></div>
+          <footer class="variant-specs">
+            <div class="spec-row"><span class="spec-key">构图</span><span class="spec-val">8px 窗框 + 10px 同心 --sheet 纸片，中轴对称</span></div>
+            <div class="spec-row"><span class="spec-key">动效</span><span class="spec-val">2000ms 尾/中/锋三层墨韵接力，双笔相位差 42%</span></div>
+            <div class="spec-row"><span class="spec-key">字体</span><span class="spec-val">Source Serif 4「Cairn」字标 + 系统无衬线状态</span></div>
+          </footer>
+        </article>
+
+        <!-- Card B -->
+        <article class="variant-card" id="card-b">
+          <header class="variant-head">
+            <div class="variant-tag-row">
+              <span class="variant-badge"><span class="variant-letter">B</span> 工台纪要 · Workbench</span>
+              <button type="button" class="variant-focus-btn" data-focus-variant="b">精审此方案</button>
+            </div>
+            <p class="variant-intent">左上徽标与底部左对齐工台纪要行，配合顶部 2px 进尺，展现敏捷的 Mac 工具仪表质感。</p>
+          </header>
+          <div class="stage-well" data-mount="b"></div>
+          <footer class="variant-specs">
+            <div class="spec-row"><span class="spec-key">构图</span><span class="spec-val">左对齐非对称工台排版：左上 56px 徽标 + 左下 --group 纪要行</span></div>
+            <div class="spec-row"><span class="spec-key">动效</span><span class="spec-val">2400ms 双笔半周期交替巡检 + 顶部 2px 平滑游标</span></div>
+            <div class="spec-row"><span class="spec-key">字体</span><span class="spec-val">16px 半粗主标题 + 等宽 tabular-nums 阶段耗时</span></div>
+          </footer>
+        </article>
+
+        <!-- Card C -->
+        <article class="variant-card" id="card-c">
+          <header class="variant-head">
+            <div class="variant-tag-row">
+              <span class="variant-badge"><span class="variant-letter">C</span> 叠石序章 · Cairn Stones</span>
+              <button type="button" class="variant-focus-btn" data-focus-variant="c">精审此方案</button>
+            </div>
+            <p class="variant-intent">上下分舱画室与沉石基座，双笔对绘汇聚成完整徽标后驻留呼吸，呼应底部三枚叠石节拍。</p>
+          </header>
+          <div class="stage-well" data-mount="c"></div>
+          <footer class="variant-specs">
+            <div class="spec-row"><span class="spec-key">构图</span><span class="spec-val">196px --card 主画室（十字基准刻线）+ 92px 沉石底栏</span></div>
+            <div class="spec-row"><span class="spec-key">动效</span><span class="spec-val">2600ms 双笔交汇驻留再退墨 + 三段叠石微胶囊节拍</span></div>
+            <div class="spec-row"><span class="spec-key">字体</span><span class="spec-val">居中单行「正在启动 Cairn…」与几何进度节拍</span></div>
+          </footer>
+        </article>
+      </section>
+
+      <section class="focus-stage" aria-label="1:1 聚焦精审视图">
+        <div class="focus-canvas">
+          <div id="focus-mount"></div>
+          <div class="focus-caption" id="focus-caption">288 × 288 px · border-radius: 18px · Light</div>
+        </div>
+        <aside class="focus-sidebar">
+          <div class="focus-switcher" role="group" aria-label="切换聚焦方案">
+            <button type="button" class="focus-option" data-select-focus="a" aria-pressed="true">
+              <span class="focus-option-title">方案 A · 素纸墨迹 (Ink Relay)</span>
+              <span class="focus-option-desc">同心书页纸片 · 三层墨韵接力</span>
+            </button>
+            <button type="button" class="focus-option" data-select-focus="b" aria-pressed="false">
+              <span class="focus-option-title">方案 B · 工台纪要 (Workbench)</span>
+              <span class="focus-option-desc">左下横向锁排 · 双笔交替巡检</span>
+            </button>
+            <button type="button" class="focus-option" data-select-focus="c" aria-pressed="false">
+              <span class="focus-option-title">方案 C · 叠石序章 (Cairn Stones)</span>
+              <span class="focus-option-desc">分舱基准刻线 · 双笔汇聚与叠石节拍</span>
+            </button>
+          </div>
+          <div class="variant-specs" id="focus-specs" style="padding: 12px 0 0;"></div>
+        </aside>
+      </section>
+    </main>
+
+    <div class="solo-mount" id="solo-mount"></div>
+
+    <script>
+      const STROKE_1 = 'M13 52C16 23 38 9 48 23C58 37 28 53 33 71C38 89 66 93 84 60';
+      const STROKE_2 = 'M16 77C26 62 52 25 74 23C96 21 82 50 57 61';
+
+      const SPECS = {
+        a: [
+          ['构图', '8px --canvas 窗框内嵌 10px 同心 --sheet 纸片，中轴古典对称'],
+          ['动效', '2000ms 三层笔触（尾 0.38 / 中 0.72 / 锋 1.0）错峰 42% 弹性接力'],
+          ['浅色表现', '#f4f4f4 衬底托起 #fbfbfb 素纸与 #343633 墨痕，白顶边提升立体度'],
+          ['深色表现', '#292c2f 窗框内嵌 #12161c 深蓝黑纸面，#bbbab7 银墨高对比流动'],
+        ],
+        b: [
+          ['构图', '左上 56px 徽标配右上本机标注，左下左对齐 16px 主标题 + --group 纪要行'],
+          ['动效', '2400ms 双笔半周期交替巡检（底墨常驻 0.20）+ 顶部 2px 平滑进尺'],
+          ['浅色表现', '#f4f4f4 窗体搭配 3% 黑 --group 纪要底色，无多余边框阴影（V4/V28）'],
+          ['深色表现', '#292c2f 桌面衬托 3% 白 --group 纪要底色与 #3fb950 实心运行点'],
+        ],
+        c: [
+          ['构图', '196px --card 主画室（四角基准短刻度）+ 92px 沉石状态底栏'],
+          ['动效', '2600ms 双笔顺次合拢并在 48%–64% 完整驻留，配合底部三段叠石节拍'],
+          ['浅色表现', '#ffffff 纯净画室与 #f4f4f4 底栏自然分层，蓝色叠石节拍锚定视觉重心'],
+          ['深色表现', '#1e2023 画室与 #292c2f 底栏以 1px 细线分隔，银墨双笔交汇清晰利落'],
+        ],
+      };
+
+      let currentTheme = 'light';
+      let currentBootState = 'starting';
+      let currentView = 'compare';
+      let currentFocus = 'a';
+      let reducedMotion = false;
+      let elapsedSec = 0;
+
+      function failOverlayHtml() {
+        return `
+          <div class="win-fail-panel" aria-live="polite">
+            <div class="fail-head">
+              <svg class="fail-mark" viewBox="-8 -8 116 116" fill="none" stroke="currentColor" stroke-width="8.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="${STROKE_1} ${STROKE_2}" />
+              </svg>
+              <div class="fail-copy">
+                <p class="fail-title">无法连接 Cairn 主机</p>
+                <p class="fail-msg">本机的 Cairn 服务没有响应。</p>
+              </div>
+            </div>
+            <div class="fail-actions">
+              <button type="button" class="win-btn primary" data-action="retry">重试</button>
+              <button type="button" class="win-btn" data-action="change">更换主机</button>
+            </div>
+          </div>
+        `;
+      }
+
+      function buildWindowHtml(variant, state) {
+        const statusText =
+          state === 'slow'
+            ? `正在启动 Cairn… · ${Math.max(2, elapsedSec + 2)} 秒`
+            : '正在启动 Cairn…';
+
+        if (variant === 'a') {
+          return `
+            <div class="splash-win win-a" data-variant="a" data-state="${state}" data-enter="play">
+              <div class="win-a-sheet">
+                <div class="win-a-mark-box">
+                  <svg class="win-a-svg" viewBox="-8 -8 116 116" fill="none" stroke="currentColor" stroke-width="8.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path class="win-a-base" d="${STROKE_1} ${STROKE_2}" />
+                    <path class="win-a-tail" d="${STROKE_1}" pathLength="100" />
+                    <path class="win-a-mid" d="${STROKE_1}" pathLength="100" />
+                    <path class="win-a-tip" d="${STROKE_1}" pathLength="100" />
+                    <path class="win-a-tail win-a-s2" d="${STROKE_2}" pathLength="100" />
+                    <path class="win-a-mid win-a-s2" d="${STROKE_2}" pathLength="100" />
+                    <path class="win-a-tip win-a-s2" d="${STROKE_2}" pathLength="100" />
+                  </svg>
+                </div>
+                <div class="win-a-words">
+                  <p class="win-a-brand">Cairn</p>
+                  <div class="win-a-rule" aria-hidden="true"></div>
+                  <p class="win-a-status">${statusText}</p>
+                </div>
+              </div>
+              ${failOverlayHtml()}
+            </div>
+          `;
+        }
+
+        if (variant === 'b') {
+          const stepLabel = state === 'slow' ? '等待本机服务应答' : '启动本机服务';
+          const elapsedLabel = state === 'slow' ? '2 秒' : '0.4 秒';
+          return `
+            <div class="splash-win win-b" data-variant="b" data-state="${state}" data-enter="play">
+              <div class="win-b-rail" aria-hidden="true"><div class="win-b-runner"></div></div>
+              <div class="win-b-head">
+                <svg class="win-b-mark" viewBox="-8 -8 116 116" fill="none" stroke="currentColor" stroke-width="9.0" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path class="win-b-base" d="${STROKE_1} ${STROKE_2}" />
+                  <path class="win-b-trace" d="${STROKE_1}" pathLength="100" />
+                  <path class="win-b-trace win-b-trace-2" d="${STROKE_2}" pathLength="100" />
+                </svg>
+                <span class="win-b-env">本机</span>
+              </div>
+              <div class="win-b-body">
+                <p class="win-b-title">正在启动 Cairn…</p>
+                <div class="win-b-ledger">
+                  <div class="win-b-row">
+                    <span class="win-b-row-label"><span class="win-b-dot" aria-hidden="true"></span>${stepLabel}</span>
+                    <span class="win-b-time">${elapsedLabel}</span>
+                  </div>
+                </div>
+              </div>
+              ${failOverlayHtml()}
+            </div>
+          `;
+        }
+
+        return `
+          <div class="splash-win win-c" data-variant="c" data-state="${state}" data-enter="play">
+            <div class="win-c-chamber">
+              <span class="win-c-tick win-c-tick-t" aria-hidden="true"></span>
+              <span class="win-c-tick win-c-tick-b" aria-hidden="true"></span>
+              <span class="win-c-tick win-c-tick-l" aria-hidden="true"></span>
+              <span class="win-c-tick win-c-tick-r" aria-hidden="true"></span>
+              <svg class="win-c-svg" viewBox="-8 -8 116 116" fill="none" stroke="currentColor" stroke-width="8.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path class="win-c-base" d="${STROKE_1} ${STROKE_2}" />
+                <path class="win-c-draw-1" d="${STROKE_1}" pathLength="100" />
+                <path class="win-c-draw-2" d="${STROKE_2}" pathLength="100" />
+              </svg>
+            </div>
+            <div class="win-c-plinth">
+              <p class="win-c-status">${statusText}</p>
+              <div class="win-c-stones" aria-hidden="true">
+                <span class="win-c-stone"></span>
+                <span class="win-c-stone"></span>
+                <span class="win-c-stone"></span>
+              </div>
+            </div>
+            ${failOverlayHtml()}
+          </div>
+        `;
+      }
+
+      function renderAll() {
+        document.documentElement.dataset.theme = currentTheme;
+        document.documentElement.dataset.reducedMotion = reducedMotion ? 'true' : 'false';
+        document.body.dataset.view = currentView;
+
+        const params = new URLSearchParams(location.search);
+        const solo = params.get('solo');
+        if (solo === 'a' || solo === 'b' || solo === 'c') {
+          document.body.dataset.solo = solo;
+          document.getElementById('solo-mount').innerHTML = buildWindowHtml(solo, currentBootState);
+          return;
+        }
+
+        for (const variant of ['a', 'b', 'c']) {
+          const mount = document.querySelector(`[data-mount="${variant}"]`);
+          if (mount) mount.innerHTML = buildWindowHtml(variant, currentBootState);
+        }
+
+        const focusMount = document.getElementById('focus-mount');
+        if (focusMount) focusMount.innerHTML = buildWindowHtml(currentFocus, currentBootState);
+
+        const cap = document.getElementById('focus-caption');
+        if (cap) {
+          const labels = { a: '方案 A · 素纸墨迹', b: '方案 B · 工台纪要', c: '方案 C · 叠石序章' };
+          cap.textContent = `${labels[currentFocus]} · 288 × 288 px · ${currentTheme === 'light' ? 'Light' : 'Dark'}`;
+        }
+
+        const specsBox = document.getElementById('focus-specs');
+        if (specsBox) {
+          specsBox.innerHTML = SPECS[currentFocus]
+            .map(([k, v]) => `<div class="spec-row"><span class="spec-key">${k}</span><span class="spec-val">${v}</span></div>`)
+            .join('');
+        }
+
+        document.getElementById('btn-light').setAttribute('aria-pressed', String(currentTheme === 'light'));
+        document.getElementById('btn-dark').setAttribute('aria-pressed', String(currentTheme === 'dark'));
+        document.getElementById('view-compare').setAttribute('aria-pressed', String(currentView === 'compare'));
+        document.getElementById('view-focus').setAttribute('aria-pressed', String(currentView === 'focus'));
+        document.getElementById('btn-reduced').setAttribute('aria-pressed', String(reducedMotion));
+
+        for (const btn of document.querySelectorAll('[data-boot-state]')) {
+          btn.setAttribute('aria-pressed', String(btn.dataset.bootState === currentBootState));
+        }
+        for (const btn of document.querySelectorAll('[data-select-focus]')) {
+          btn.setAttribute('aria-pressed', String(btn.dataset.selectFocus === currentFocus));
+        }
+      }
+
+      function bindEvents() {
+        document.getElementById('btn-light').addEventListener('click', () => {
+          currentTheme = 'light';
+          renderAll();
+        });
+        document.getElementById('btn-dark').addEventListener('click', () => {
+          currentTheme = 'dark';
+          renderAll();
+        });
+        document.getElementById('view-compare').addEventListener('click', () => {
+          currentView = 'compare';
+          renderAll();
+        });
+        document.getElementById('view-focus').addEventListener('click', () => {
+          currentView = 'focus';
+          renderAll();
+        });
+        document.getElementById('btn-reduced').addEventListener('click', () => {
+          reducedMotion = !reducedMotion;
+          renderAll();
+        });
+        document.getElementById('btn-replay').addEventListener('click', () => {
+          elapsedSec = 0;
+          renderAll();
+        });
+
+        for (const btn of document.querySelectorAll('[data-boot-state]')) {
+          btn.addEventListener('click', () => {
+            currentBootState = btn.dataset.bootState;
+            renderAll();
+          });
+        }
+
+        for (const btn of document.querySelectorAll('[data-focus-variant]')) {
+          btn.addEventListener('click', () => {
+            currentFocus = btn.dataset.focusVariant;
+            currentView = 'focus';
+            renderAll();
+          });
+        }
+
+        for (const btn of document.querySelectorAll('[data-select-focus]')) {
+          btn.addEventListener('click', () => {
+            currentFocus = btn.dataset.selectFocus;
+            renderAll();
+          });
+        }
+
+        document.addEventListener('click', (e) => {
+          const btn = e.target.closest('.win-btn');
+          if (!btn) return;
+          if (btn.dataset.action === 'retry') {
+            currentBootState = 'starting';
+            elapsedSec = 0;
+            renderAll();
+          }
+        });
+      }
+
+      // Allow URL params for deterministic headless verification (?solo=a&theme=dark&state=starting)
+      const initParams = new URLSearchParams(location.search);
+      if (initParams.get('theme') === 'dark') currentTheme = 'dark';
+      if (initParams.get('state') === 'slow' || initParams.get('state') === 'failed') {
+        currentBootState = initParams.get('state');
+      }
+
+      bindEvents();
+      renderAll();
+    </script>
+  </body>
+</html>
