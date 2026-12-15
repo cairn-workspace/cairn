@@ -1,10 +1,11 @@
-import type { OarSession } from '@cairn/shared';
+import { type OarSession, oarSessionStatusSchema } from '@cairn/shared';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
 import { I18nProvider } from '../src/i18n/provider.js';
 import {
+  OarSessionsPageView,
   oarCoordinatorThreadPath,
   SessionsListPanel,
   type SessionsListState,
@@ -101,5 +102,32 @@ describe('SessionsListPanel coordinator links', () => {
     expect(html).toContain('data-testid="oar-session-link"');
     expect(html).toContain('href="/oar/sessions/worker-1"');
     expect(html).not.toContain('data-testid="oar-session-static"');
+  });
+});
+
+describe('SessionsListPanel exhaustive status localization and back navigation', () => {
+  test('renders a localized Chinese label for every OarSessionStatus without raw snake_case', () => {
+    for (const status of oarSessionStatusSchema.options) {
+      const html = renderList([session({ id: `worker-${status}`, kind: 'worker', status })]);
+      expect(html, `status ${status} must not render raw key`).not.toContain(`>${status}<`);
+      expect(html, `status ${status} must not contain snake_case underscore`).not.toMatch(
+        />[a-z]+_[a-z_]+</,
+      );
+    }
+  });
+
+  test('renders a back link to /app in the sessions page header', () => {
+    const state: SessionsListState = { status: 'ready', sessions: [], error: null };
+    const html = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(MemoryRouter, {
+          initialEntries: ['/oar/sessions'],
+          children: createElement(OarSessionsPageView, { state }),
+        }),
+      }),
+    );
+    expect(html).toContain('data-testid="oar-sessions-back-link"');
+    expect(html).toContain('href="/app"');
   });
 });

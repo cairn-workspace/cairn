@@ -1,7 +1,7 @@
 import type { OarSession, OarSessionStatus } from '@cairn/shared';
-import { ChevronRight, ScrollText } from 'lucide-react';
+import { ArrowLeft, ChevronRight, ScrollText } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useInRouterContext } from 'react-router';
 import { NoticeLine } from '../components/chat/notice-line.js';
 import { EmptyState } from '../components/empty-state.js';
 import { ListCard, ListRow } from '../components/list-card.js';
@@ -95,23 +95,49 @@ function resolveCoordinatorThreadId(session: OarSession): string | null {
     : null;
 }
 
-function statusLabel(status: OarSessionStatus, t: (key: string) => string): string {
-  switch (status) {
-    case 'opening':
-      return t('正在连接');
-    case 'active':
-      return t('运行中');
-    case 'warm_idle':
-      return t('已连接');
-    case 'disposed':
-      return t('已过期');
-    case 'completed':
-      return t('已完成');
-    case 'failed':
-      return t('失败');
-    default:
-      return status;
+export const OAR_SESSION_STATUS_KEYS: Record<OarSessionStatus, string> = {
+  opening: '正在连接',
+  active: '运行中',
+  stopping: '正在停止',
+  warm_idle: '已连接',
+  disposed: '已过期',
+  waiting_approval: '等待批准',
+  waiting_question: '等待回答',
+  needs_attention: '需要处理',
+  rate_limited: '已限流',
+  parked_offline: '离线暂存',
+  completed: '已完成',
+  failed: '失败',
+  interrupted: '已中断',
+};
+
+export function statusLabel(status: OarSessionStatus, t: (key: string) => string): string {
+  return t(OAR_SESSION_STATUS_KEYS[status]);
+}
+
+const BACK_LINK_CLS =
+  'inline-flex h-8 flex-none items-center gap-1.5 rounded-full px-2.5 text-ui text-content-secondary transition-colors select-none hover:bg-(--menu-hover) hover:text-foreground pointer-coarse:min-h-11';
+
+export function OarBackLink({ to, label, testId }: { to: string; label: string; testId: string }) {
+  const inRouter = useInRouterContext();
+  const content = (
+    <>
+      <ArrowLeft aria-hidden="true" strokeWidth={1.75} className="size-4" />
+      <span>{label}</span>
+    </>
+  );
+  if (inRouter) {
+    return (
+      <Link to={to} data-testid={testId} className={BACK_LINK_CLS}>
+        {content}
+      </Link>
+    );
   }
+  return (
+    <a href={to} data-testid={testId} className={BACK_LINK_CLS}>
+      {content}
+    </a>
+  );
 }
 
 export interface SessionsListPanelProps {
@@ -245,7 +271,8 @@ export function OarSessionsPageView({ state, onRetry }: OarSessionsPageViewProps
   const { t } = useI18n();
   return (
     <div className="flex h-full min-h-0 flex-col bg-(--surface-1)" data-route="oar-sessions">
-      <header className="flex h-14 flex-none items-center border-b border-border px-6">
+      <header className="flex h-14 flex-none items-center gap-3 border-b border-border px-6">
+        <OarBackLink to="/app" label={t('返回首页')} testId="oar-sessions-back-link" />
         <h1 className="min-w-0 truncate voice-title text-title text-foreground">{t('轨迹')}</h1>
       </header>
       <div className="flex min-h-0 flex-1 justify-center overflow-hidden px-4 py-4">

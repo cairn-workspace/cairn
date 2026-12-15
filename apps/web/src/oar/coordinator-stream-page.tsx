@@ -10,6 +10,7 @@ import {
   type CoordinatorThreadStreamPage,
   fetchCoordinatorThreadStreamPage,
 } from './coordinator-stream-client.js';
+import { OarBackLink } from './sessions-list-panel.js';
 import type { OarStreamDisplayItem } from './stream-model.js';
 import { streamBadgeStatusOf } from './stream-model.js';
 import { OarStreamView } from './stream-view.js';
@@ -181,7 +182,8 @@ export function CoordinatorStreamPageView({
       className="flex h-full min-h-0 flex-col bg-(--surface-1)"
       data-route="oar-coordinator-stream"
     >
-      <header className="flex h-14 flex-none items-center border-b border-border px-6">
+      <header className="flex h-14 flex-none items-center gap-3 border-b border-border px-6">
+        <OarBackLink to="/oar/sessions" label={t('返回轨迹')} testId="oar-coordinator-back-link" />
         <h1 className="min-w-0 truncate voice-title text-title text-foreground">
           {t('运行记录流')}
         </h1>

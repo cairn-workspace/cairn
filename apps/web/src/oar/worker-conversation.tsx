@@ -186,6 +186,7 @@ export interface WorkerConversationProps extends OarWorkerStreamDependencies {
   rateLimited?: boolean;
   /** Lets the surrounding page badge follow a terminal outcome from the stream. */
   onTerminalStatus?: ((status: OarWorkerTerminalStatus | null) => void) | undefined;
+  onRecordsChange?: ((records: readonly StreamRecord[]) => void) | undefined;
   /** Lifecycle and error records feed the header status chip, never chat rows. */
   onStreamStatus?: ((status: OarStreamBadgeStatus | null) => void) | undefined;
   /** The task's model picker (its override); null where the conversation belongs to no task. */
@@ -208,6 +209,7 @@ export function WorkerConversation({
   capabilities,
   rateLimited = false,
   onTerminalStatus,
+  onRecordsChange,
   onStreamStatus,
   model = null,
   changes,
@@ -231,6 +233,9 @@ export function WorkerConversation({
   useEffect(() => {
     onTerminalStatus?.(terminal);
   }, [onTerminalStatus, terminal]);
+  useEffect(() => {
+    onRecordsChange?.(state.records);
+  }, [onRecordsChange, state.records]);
   useEffect(() => {
     onStreamStatus?.(badge);
   }, [onStreamStatus, badge]);

@@ -1,4 +1,4 @@
-import type { StreamRecord } from '@cairn/shared';
+import { gitReceiptStreamPayload, type StreamRecord } from '@cairn/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, createElement, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -107,9 +107,9 @@ describe('OarWorkerStreamPageView terminal session status', () => {
   });
 });
 
-function emptyStreamState(): OarWorkerStreamState {
+function emptyStreamState(sessionId = 'session-1'): OarWorkerStreamState {
   return {
-    sessionId: 'session-1',
+    sessionId,
     status: 'live',
     afterSeq: 0,
     records: [],
@@ -130,8 +130,8 @@ function terminalRecord(status: string, globalSeq = 1): StreamRecord {
   };
 }
 
-function fakeStreamController() {
-  let current = emptyStreamState();
+function fakeStreamController(sessionId = 'session-1') {
+  let current = emptyStreamState(sessionId);
   const listeners = new Set<(state: OarWorkerStreamState) => void>();
   const noop = vi.fn();
   const controller: OarWorkerStreamController = {
@@ -155,6 +155,9 @@ function fakeStreamController() {
 }
 
 let root: Root | undefined;
+function mountHost(host: ElementNode): Root {
+  return createRoot(host as unknown as HTMLElement);
+}
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = undefined;
@@ -184,7 +187,7 @@ describe('OarWorkerStreamPageView inspector disclosure', () => {
     const host = document.createElement('div');
     document.body.appendChild(host);
     const fake = fakeStreamController();
-    root = createRoot(host as unknown as HTMLElement);
+    root = mountHost(host);
 
     await act(async () => {
       root?.render(
@@ -247,7 +250,7 @@ describe('OarWorkerStreamPageView live terminal status', () => {
     const { host } = installDom();
     const fake = fakeStreamController();
     const factory = vi.fn((_options: OarWorkerStreamControllerOptions) => fake.controller);
-    root = createRoot(host as unknown as HTMLElement);
+    root = mountHost(host);
 
     await act(async () => {
       root?.render(
@@ -282,5 +285,110 @@ describe('OarWorkerStreamPageView live terminal status', () => {
     });
     expect(badge()?.getAttribute('data-status')).toBe('rate_limited');
     expect(badge()?.textContent).toContain('已限流');
+  });
+
+  test('resets stale streamTerminal status immediately when sessionId changes', async () => {
+    const { host } = installDom();
+    const fakeA = fakeStreamController('session-a');
+    const fakeB = fakeStreamController('session-b');
+    const factory = vi.fn((options: OarWorkerStreamControllerOptions) =>
+      options.sessionId === 'session-a' ? fakeA.controller : fakeB.controller,
+    );
+    root = mountHost(host);
+
+    const queryClient = new QueryClient();
+    const renderSession = (sessionId: string) =>
+      createElement(QueryClientProvider, {
+        client: queryClient,
+        children: createElement(I18nProvider, {
+          initialLocale: 'zh',
+          children: createElement(TooltipProvider, {
+            children: createElement(OarWorkerStreamPageView, {
+              sessionId,
+              createController: factory,
+            }),
+          }),
+        }),
+      });
+
+    await act(async () => {
+      root?.render(renderSession('session-a'));
+    });
+    await act(async () => {
+      fakeA.emit([terminalRecord('rate_limited', 1)]);
+    });
+    const badge = () =>
+      descendants(host).find(
+        (node) => node.getAttribute('data-testid') === 'oar-worker-session-status',
+      );
+    expect(badge()?.getAttribute('data-status')).toBe('rate_limited');
+
+    await act(async () => {
+      root?.render(renderSession('session-b'));
+    });
+    expect(badge()).toBeUndefined();
+  });
+
+  test('renders a back link to /oar/sessions and wires localized inspector with git receipt files', async () => {
+    const html = renderView({ sessionId: 'session-1', machineId: 'mac-mini' });
+    expect(html).toContain('data-testid="oar-worker-back-link"');
+    expect(html).toContain('href="/oar/sessions"');
+
+    const { host } = installDom();
+    const fake = fakeStreamController();
+    root = mountHost(host);
+
+    await act(async () => {
+      root?.render(
+        withQueries(
+          createElement(I18nProvider, {
+            initialLocale: 'zh',
+            children: createElement(TooltipProvider, {
+              children: createElement(OarWorkerStreamPageView, {
+                sessionId: 'session-1',
+                machineId: 'mac-mini',
+                createController: () => fake.controller,
+              }),
+            }),
+          }),
+        ),
+      );
+    });
+
+    await act(async () => {
+      fake.emit([
+        {
+          sessionId: 'session-1',
+          runEpoch: 1,
+          oarSeq: 0,
+          at: 1,
+          globalSeq: 1,
+          kind: 'tool',
+          payload: gitReceiptStreamPayload({
+            branch: 'lane/demo',
+            headSha: 'a'.repeat(40),
+            ahead: 1,
+            files: ['apps/web/src/oar/worker-stream-page.tsx'],
+            pushed: true,
+            reason: null,
+          }),
+        },
+      ]);
+    });
+
+    const toggle = descendants(host).find(
+      (node) => node.getAttribute('data-testid') === 'oar-worker-inspector-toggle',
+    );
+    await act(async () => {
+      flushSync(() => toggle?.dispatchEvent(new TestEvent('click')));
+      await import('../src/oar/inspector-diff-panel.js');
+    });
+
+    const sectionText =
+      descendants(host).find(
+        (node) => node.getAttribute('data-testid') === 'oar-worker-inspector-section',
+      )?.textContent ?? '';
+    expect(sectionText).not.toContain('No changed files');
+    expect(sectionText).toContain('worker-stream-page.tsx');
   });
 });
