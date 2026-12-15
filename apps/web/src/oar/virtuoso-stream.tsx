@@ -29,19 +29,33 @@ export type BottomSnapController = {
   reset: () => void;
 };
 
+const SNAP_CYCLE_WINDOW_MS = 500;
+const SNAP_CYCLE_HISTORY = 4;
+
+interface SnapAttempt {
+  scrollHeight: number;
+  clientHeight: number;
+  scrollTop: number;
+  timeMs: number;
+  hits: number;
+}
+
 export function createBottomSnapController(
   deadband = SNAP_BOTTOM_DEADBAND_PX,
+  now: () => number = () => Date.now(),
 ): BottomSnapController {
   let inFlight = false;
   let clamped: { scrollHeight: number; clientHeight: number; scrollTop: number } | null = null;
+  let recent: SnapAttempt[] = [];
 
   return {
     snap(scrollParent) {
       if (inFlight) return false;
       const sh = scrollParent.scrollHeight;
       const ch = scrollParent.clientHeight;
+      const beforeTop = scrollParent.scrollTop;
       const maxTop = Math.max(0, sh - ch);
-      if (!shouldSnapToBottom(scrollParent.scrollTop, maxTop, deadband)) {
+      if (!shouldSnapToBottom(beforeTop, maxTop, deadband)) {
         clamped = null;
         return false;
       }
@@ -49,9 +63,33 @@ export function createBottomSnapController(
         clamped !== null &&
         clamped.scrollHeight === sh &&
         clamped.clientHeight === ch &&
-        Math.abs(clamped.scrollTop - scrollParent.scrollTop) <= deadband
+        Math.abs(clamped.scrollTop - beforeTop) <= deadband
       ) {
         return false;
+      }
+      const ts = now();
+      recent = recent.filter((entry) => ts - entry.timeMs <= SNAP_CYCLE_WINDOW_MS);
+      const match = recent.find(
+        (entry) =>
+          entry.scrollHeight === sh &&
+          entry.clientHeight === ch &&
+          Math.abs(entry.scrollTop - beforeTop) <= deadband,
+      );
+      if (match !== undefined) {
+        match.hits += 1;
+        match.timeMs = ts;
+        if (match.hits >= 2) {
+          return false;
+        }
+      } else {
+        recent.push({
+          scrollHeight: sh,
+          clientHeight: ch,
+          scrollTop: beforeTop,
+          timeMs: ts,
+          hits: 1,
+        });
+        if (recent.length > SNAP_CYCLE_HISTORY) recent.shift();
       }
       inFlight = true;
       try {
@@ -73,6 +111,7 @@ export function createBottomSnapController(
     },
     reset() {
       clamped = null;
+      recent = [];
     },
   };
 }
@@ -137,7 +176,11 @@ const VirtuosoList = forwardRef<
     <div
       ref={setRef}
       data-testid={context?.listTestId}
-      className={cn('w-full min-w-0', context?.listClassName, className)}
+      className={cn(
+        'w-full min-w-0 [&>[data-item-index]]:flow-root',
+        context?.listClassName,
+        className,
+      )}
       style={{ ...style, overflowAnchor: 'none', visibility: 'visible' }}
       {...props}
     />
@@ -346,6 +389,7 @@ export function VirtuosoStream({
   useLayoutEffect(() => {
     if (scrollParent === null || keys.length === 0) return;
     if (pinBottomRef.current) {
+      snapControllerRef.current.reset();
       if (justPinnedRef.current) {
         justPinnedRef.current = false;
         virtuosoRef.current?.scrollToIndex({
@@ -594,11 +638,6 @@ export function VirtuosoStream({
     maybeLoadEarlier(false);
   }, [scrollParent, maybeLoadEarlier]);
 
-  const handleFollowOutput = useCallback(
-    (isAtBottom: boolean) => (followOutput && isAtBottom ? 'auto' : false),
-    [followOutput],
-  );
-
   const handleTotalListHeightChanged = useCallback(() => {
     if (pinBottomRef.current) {
       scheduleSnapOrAlign();
@@ -633,11 +672,14 @@ export function VirtuosoStream({
       firstItemIndex={firstItemIndex}
       initialTopMostItemIndex={initialTopMostItemIndex}
       defaultItemHeight={defaultItemHeight}
-      overscan={{ main: Math.min(overscan * 64, 240), reverse: 160 }}
+      increaseViewportBy={{
+        top: Math.min(overscan * 40, 240),
+        bottom: 900,
+      }}
       computeItemKey={computeItemKey}
       itemContent={itemContent}
       startReached={handleStartReached}
-      followOutput={handleFollowOutput}
+      followOutput={false}
       totalListHeightChanged={handleTotalListHeightChanged}
       components={virtuosoComponents}
       context={context}

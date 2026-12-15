@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { createTodoRow, mockLive, TASK, THREAD } from './chief-home-mock';
+import { createTodoRow, mockLive, type Row, TASK, THREAD } from './chief-home-mock';
 
 const RUNNING = { ...TASK, id: 'todo-1', seqNum: 9, title: '修复看板拖拽后计数不刷新', phase: 'building' };
 const WAITING = { ...TASK, id: 'todo-2', seqNum: 10, title: '模型设置删掉任务行', phase: 'confirm' };
@@ -111,4 +111,111 @@ test('a task created in a turn that then asks a question hangs inside the questi
   expect(taskRow.y + taskRow.height, 'the task line sits above the question card').toBeLessThanOrEqual(
     card.y,
   );
+});
+
+test('hovering and clicking a chief-task-ref near Virtuoso reverse overscan never oscillates or detaches the DOM', async ({
+  page,
+}) => {
+  const messages: Row[] = [];
+  for (let i = 0; i < 15; i += 1) {
+    messages.push(
+      { id: `u-${i}`, role: 'user', content: `历史消息 ${i}`, createdAt: 100 + i * 10 },
+      { id: `r-${i}`, role: 'assistant', content: `收到历史消息 ${i}，继续推进。`, createdAt: 105 + i * 10 },
+    );
+  }
+  messages.push(
+    { id: 'u-target', role: 'user', content: '修计数、删任务行', createdAt: 400 },
+    createTodoRow('c-target', RUNNING, 401),
+    { id: 'r-target', role: 'assistant', content: '已经派发任务。', createdAt: 405 },
+  );
+  for (let i = 0; i < 2; i += 1) {
+    messages.push(
+      {
+        id: `u-after-${i}`,
+        role: 'user',
+        content: `后续对话 ${i}：\n第一行内容\n第二行内容\n第三行内容`,
+        createdAt: 500 + i * 10,
+      },
+      {
+        id: `r-after-${i}`,
+        role: 'assistant',
+        content: `后续回复 ${i}：\n这是比较长的一段回复内容，用来撑开视口高度让上面的任务链接落入 Virtuoso 逆向 overscan 区域。\n再加一行。\n再加一行。\n再加一行。`,
+        createdAt: 505 + i * 10,
+      },
+    );
+  }
+
+  await mockLive(page, {
+    threads: [THREAD],
+    messages,
+    todos: [RUNNING, WAITING, DONE],
+    tasks: [],
+  });
+  await page.goto('/app');
+  await expect(page.getByTestId('chief-stream')).toBeVisible();
+  await page.waitForTimeout(500);
+
+  await page.evaluate(() => {
+    const ds = document.documentElement.dataset;
+    ds.s254Scrolls = '0';
+    ds.s254Removals = '0';
+    ds.s254Adds = '0';
+    const bump = (key: 's254Scrolls' | 's254Removals' | 's254Adds') => {
+      ds[key] = String(Number(ds[key] ?? '0') + 1);
+    };
+    const vp = document.querySelector('[data-testid="chief-body"]');
+    vp?.addEventListener('scroll', () => {
+      bump('s254Scrolls');
+    });
+    const stream = document.querySelector('[data-testid="chief-stream"]') ?? document.body;
+    const obs = new MutationObserver((records) => {
+      for (const r of records) {
+        for (const n of r.removedNodes) {
+          if (
+            n instanceof Element &&
+            (n.matches('[data-testid="chief-task-ref"]') ||
+              n.querySelector('[data-testid="chief-task-ref"]'))
+          ) {
+            bump('s254Removals');
+          }
+        }
+        for (const n of r.addedNodes) {
+          if (
+            n instanceof Element &&
+            (n.matches('[data-testid="chief-task-ref"]') ||
+              n.querySelector('[data-testid="chief-task-ref"]'))
+          ) {
+            bump('s254Adds');
+          }
+        }
+      }
+    });
+    obs.observe(stream, { childList: true, subtree: true });
+  });
+
+  const ref = page.getByTestId('chief-task-ref').first();
+  const initialId = await ref.getAttribute('id');
+  await ref.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(200);
+  await ref.hover({ timeout: 5000 });
+  await expect(page.getByTestId('chief-task-ref-hover')).toBeVisible();
+  await page.evaluate(() => {
+    document.documentElement.dataset.s254Scrolls = '0';
+  });
+  await page.waitForTimeout(800);
+
+  const afterHoverId = await ref.getAttribute('id');
+  const stats = await page.evaluate(() => ({
+    scrollEvents: Number(document.documentElement.dataset.s254Scrolls ?? '0'),
+    refRemovals: Number(document.documentElement.dataset.s254Removals ?? '0'),
+    refAdds: Number(document.documentElement.dataset.s254Adds ?? '0'),
+  }));
+  expect(afterHoverId).toBe(initialId);
+  expect(stats.refRemovals).toBe(0);
+  expect(stats.refAdds).toBe(0);
+  expect(stats.scrollEvents).toBeLessThanOrEqual(1);
+
+  await ref.click({ timeout: 5000 });
+  await expect(page).toHaveURL(new RegExp(`[?&]task=${RUNNING.id}`));
+  await expect(page).toHaveURL(/[?&]pane=tasks/);
 });

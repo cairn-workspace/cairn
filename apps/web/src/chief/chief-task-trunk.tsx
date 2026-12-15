@@ -54,7 +54,11 @@ function useWarmHoverCard() {
     if (warm) show();
     else timer.current = setTimeout(show, COLD_DELAY);
   };
-  return { root: { open, onOpenChange }, onPointerLeave: () => clearTimeout(timer.current) };
+  return {
+    root: { open, onOpenChange },
+    onPointerLeave: () => clearTimeout(timer.current),
+    onClick: hide,
+  };
 }
 const ROW_H = 28;
 const ROW_MID = 14;
@@ -139,6 +143,7 @@ function TaskBranch({
           openOnHover
           delay={0}
           onPointerLeave={card.onPointerLeave}
+          onClick={card.onClick}
           nativeButton={false}
           role="link"
           render={

@@ -54,6 +54,38 @@ describe('s280 idle scroll stability & animation pause', () => {
     expect(assignCount).toBe(2);
   });
 
+  it('virtuoso snapToBottom breaks 2-state reverse-overscan scrollHeight oscillation loops', () => {
+    let actualTop = 2064;
+    let assignCount = 0;
+    const scroller = {
+      clientHeight: 678,
+      get scrollHeight() {
+        return actualTop <= 2070 ? 2766 : 2742;
+      },
+      get scrollTop() {
+        return actualTop;
+      },
+      set scrollTop(v: number) {
+        assignCount += 1;
+        const maxTop = Math.max(0, this.scrollHeight - this.clientHeight);
+        actualTop = Math.min(v, maxTop);
+      },
+    };
+
+    const snapper = createBottomSnapController();
+    for (let i = 0; i < 20; i += 1) {
+      snapper.snap(scroller);
+      if (actualTop > 2070) {
+        actualTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      }
+    }
+    expect(assignCount).toBeLessThanOrEqual(3);
+
+    snapper.reset();
+    actualTop = 2000;
+    expect(snapper.snap(scroller)).toBe(true);
+  });
+
   it('MachinesPanel prewarmDesktopKey stays stable across array rebuilds', () => {
     const first = [
       { id: 'c1', kind: 'desktop', state: 'running', machine: { online: true } },
