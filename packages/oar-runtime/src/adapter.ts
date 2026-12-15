@@ -36,24 +36,30 @@ import {
   OarStreamRecordPump,
 } from './record-pump.js';
 import {
+  type AnswerQuestionOutcome,
   type AvailableInstallation,
   antigravityRuntime,
   type CompactionOptions,
   type ContextBreakdown,
+  type DeliverMergeInput,
+  type DeliverMergeResult,
   type DeliverOptions,
   type InputImage,
   type InstallationSnapshot,
   type McpStartupStatus,
   ModelConfirmationError,
+  type ModelRequest,
   mcpStartupOf,
   type OpenStep,
   observeStalls,
   type PromptOptions,
   type RawEvent,
+  type RefusedSessionOptions,
   ResumeCwdError,
   type Runtime,
   RuntimeFailureError,
   type Session,
+  type SessionFork,
   SessionNotFoundError,
   type SessionOptions,
   SessionUnavailableError,
@@ -61,6 +67,7 @@ import {
   type SideQuestionResult,
   type StallInfo,
   UnsupportedOptionError,
+  type UserQuestionAnswer,
 } from './runtimes.js';
 import { oarWorkerSessionOptions } from './session-options.js';
 import { CAIRN_BUILTIN_SKILL_INSTRUCTIONS } from './skills/genui/index.js';
@@ -90,6 +97,8 @@ export interface OarWorkerInput {
   readonly text: string;
   readonly clientMessageId?: string;
   readonly images?: readonly InputImage[];
+  readonly interrupt?: boolean;
+  readonly maxWaitMs?: number;
 }
 
 /** Structural input queue supplied by the host; the core never depends on daemon transport code. */
@@ -194,6 +203,8 @@ export interface OarRuntimeSession {
     options?: CompactionOptions,
   ): Promise<{ readonly kind: string; readonly reason?: string }>;
   contextBreakdown?(): Promise<ContextBreakdown | null>;
+  lastModelRequest?(): Promise<ModelRequest | null>;
+  answerQuestion?(requestId: string, answer: UserQuestionAnswer): Promise<AnswerQuestionOutcome>;
   setModel?(model: string): Promise<OarControlOutcome>;
   setEffort?(effort: string): Promise<OarControlOutcome>;
   steer?(input: string): Promise<OarControlOutcome>;
@@ -341,6 +352,28 @@ export class OarWorkerControl {
     const session = this.session;
     if (session?.contextBreakdown === undefined) return null;
     return session.contextBreakdown();
+  }
+
+  async lastModelRequest(): Promise<ModelRequest | null> {
+    const session = this.session;
+    if (session?.lastModelRequest === undefined) return null;
+    return session.lastModelRequest();
+  }
+
+  async answerQuestion(
+    requestId: string,
+    answer: UserQuestionAnswer,
+  ): Promise<AnswerQuestionOutcome> {
+    const session = this.session;
+    if (session?.answerQuestion === undefined) {
+      return {
+        kind: 'rejected',
+        requestId,
+        code: 'unsupported',
+        reason: 'the live worker session does not support host-answered user questions',
+      };
+    }
+    return session.answerQuestion(requestId, answer);
   }
 
   async setModel(model: string): Promise<OarControlOutcome> {
@@ -643,6 +676,7 @@ export interface OarWorkerRunResult {
   readonly runtimeSessionId: string | null;
   readonly error?: string;
   readonly unackedRecords: readonly StreamRecordInput[];
+  readonly lastForkAnchor?: string;
 }
 
 type TerminalState = {
@@ -760,6 +794,91 @@ export function classifyOarSessionError(error: unknown): OarSessionErrorClassifi
     recoverableByColdOpen: true,
     message,
   };
+}
+
+export const DEFAULT_INTERRUPT_STEER_MAX_WAIT_MS = 5_000;
+
+export function mergeDeliveredInputs(inputs: readonly DeliverMergeInput[]): DeliverMergeResult {
+  const combinedText = inputs.map((item) => item.input).join('\n\n');
+  const images = inputs.flatMap((item) => item.images ?? []);
+  return {
+    input: combinedText,
+    ...(images.length > 0 ? { images } : {}),
+  };
+}
+
+export function buildInterruptDeliverOptions(args?: {
+  readonly inputId?: string;
+  readonly images?: readonly InputImage[];
+  readonly maxWaitMs?: number;
+  readonly merge?: (inputs: readonly DeliverMergeInput[]) => DeliverMergeResult;
+}): DeliverOptions {
+  return {
+    when: 'interrupt',
+    maxWaitMs: args?.maxWaitMs ?? DEFAULT_INTERRUPT_STEER_MAX_WAIT_MS,
+    merge: args?.merge ?? mergeDeliveredInputs,
+    ...(args?.inputId !== undefined ? { inputId: args.inputId } : {}),
+    ...(args?.images !== undefined && args.images.length > 0 ? { images: args.images } : {}),
+  };
+}
+
+export type OarSessionForkResult =
+  | {
+      readonly ok: true;
+      readonly session: OarRuntimeSession;
+      readonly droppedOptions: readonly string[];
+    }
+  | {
+      readonly ok: false;
+      readonly code: 'fork_unsupported';
+      readonly reason: string;
+    };
+
+export async function forkOarRuntimeSession(args: {
+  readonly client: OarRuntimeClient;
+  readonly installation: AvailableInstallation;
+  readonly sourceSessionId: string;
+  readonly baseOptions: SessionOptions;
+  readonly through?: string;
+  readonly refusedSessionOptions?: RefusedSessionOptions;
+}): Promise<OarSessionForkResult> {
+  if (args.refusedSessionOptions?.fork !== undefined) {
+    return {
+      ok: false,
+      code: 'fork_unsupported',
+      reason: args.refusedSessionOptions.fork,
+    };
+  }
+  const fork: SessionFork = args.through !== undefined ? { through: args.through } : {};
+  const forkOptions: SessionOptions = {
+    ...args.baseOptions,
+    resume: args.sourceSessionId,
+    fork,
+  };
+  const droppedOptions: string[] = [];
+  try {
+    const session = await openOarRuntimeSession(
+      args.client,
+      args.installation,
+      forkOptions,
+      (parts) => {
+        for (const part of parts) {
+          const option = (part.payload as { option?: unknown }).option;
+          if (typeof option === 'string') droppedOptions.push(option);
+        }
+      },
+    );
+    return { ok: true, session, droppedOptions };
+  } catch (error) {
+    if (error instanceof UnsupportedOptionError && error.option === 'fork') {
+      return {
+        ok: false,
+        code: 'fork_unsupported',
+        reason: messageOf(error),
+      };
+    }
+    throw error;
+  }
 }
 
 export async function openOarRuntimeSession(
@@ -888,13 +1007,23 @@ export async function forwardOarWorkerInputs(args: {
       args.session.capabilities?.images !== false
         ? input.images
         : undefined;
+    const deliverInputId =
+      input.clientMessageId !== undefined
+        ? runtimeInputIdForClientMessage(input.clientMessageId)
+        : undefined;
+    const deliverOptions: DeliverOptions =
+      input.interrupt === true
+        ? buildInterruptDeliverOptions({
+            ...(deliverInputId !== undefined ? { inputId: deliverInputId } : {}),
+            ...(inputImages !== undefined ? { images: inputImages } : {}),
+            ...(input.maxWaitMs !== undefined ? { maxWaitMs: input.maxWaitMs } : {}),
+          })
+        : {
+            ...(deliverInputId !== undefined ? { inputId: deliverInputId } : {}),
+            ...(inputImages !== undefined ? { images: inputImages } : {}),
+          };
     const delivered = await raceTerminal(
-      args.session.deliver(input.text, {
-        ...(input.clientMessageId !== undefined
-          ? { inputId: runtimeInputIdForClientMessage(input.clientMessageId) }
-          : {}),
-        ...(inputImages !== undefined ? { images: inputImages } : {}),
-      }),
+      args.session.deliver(input.text, deliverOptions),
       args.terminalSeen,
     );
     if (delivered.terminal) return;
@@ -999,6 +1128,7 @@ export async function runOarWorkerSession(
   }
 
   const stopTaskRequestIds = new Set<string>();
+  let lastForkAnchor: string | undefined;
 
   function observeTerminal(record: RawEvent): void {
     const controlTerminal = options.control?.terminalState;
@@ -1009,6 +1139,9 @@ export async function runOarWorkerSession(
     if (record.kind === 'frame') {
       for (const event of record.body.events) {
         if (event.kind === 'turn_ended' && record.agentPath.length === 0) {
+          if (typeof event.forkAnchor === 'string' && event.forkAnchor.trim() !== '') {
+            lastForkAnchor = event.forkAnchor;
+          }
           if (event.outcome.kind === 'completed') {
             signalRuntimeTerminal({ status: 'completed' });
           } else {
@@ -1823,6 +1956,7 @@ export async function runOarWorkerSession(
       status: terminalStatus,
       runtimeSessionId,
       ...(terminalError !== undefined ? { error: terminalError } : {}),
+      ...(lastForkAnchor !== undefined ? { lastForkAnchor } : {}),
       unackedRecords: pump?.unackedRecords ?? [],
     };
   } finally {

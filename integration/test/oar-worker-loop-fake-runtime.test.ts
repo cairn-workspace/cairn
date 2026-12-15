@@ -365,6 +365,9 @@ test('owner dispatch reaches the daemon worker loop over machine SSE and fake ru
           key === 'env' ||
           key === 'endTurnProcessesOnAbort' ||
           key === 'nativeMemoryDefault' ||
+          key === 'sessionLogUpload' ||
+          key === 'modelRequests' ||
+          key === 'userQuestions' ||
           key === 'retainedBytes' ||
           key === 'telemetry',
       ),

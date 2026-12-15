@@ -1,4 +1,4 @@
-import type { OpenStep, SessionOptions } from '@botiverse/oar';
+import type { OpenStep, SessionFork, SessionOptions } from '@botiverse/oar';
 import type { HarnessRuntime } from '@cairn/shared';
 import { sanitizeWorkerEnvironment } from '@cairn/shared/shell-env';
 
@@ -27,6 +27,11 @@ export interface OarWorkerSessionOpenInput {
   readonly endTurnProcessesOnAbort?: boolean;
   /** Lower native background auto-memory defaults to off (OAR O9; defaults to 'off'). */
   readonly nativeMemoryDefault?: 'off' | false;
+  readonly sessionLogUpload?: 'off' | false;
+  readonly modelRequests?: 'latest' | false;
+  readonly userQuestions?: 'host' | false;
+  readonly resume?: string;
+  readonly fork?: SessionFork;
   /** Bound in-memory record retention bytes (OAR O5; defaults to 16 MiB). */
   readonly retainedBytes?: number;
   readonly onOpenStep?: (step: OpenStep) => unknown;
@@ -51,6 +56,13 @@ export function oarWorkerSessionOptions(
   const userConfiguration = input.userConfiguration;
   const endTurnProcessesOnAbort = input.endTurnProcessesOnAbort ?? true;
   const nativeMemoryDefault = input.nativeMemoryDefault === false ? undefined : 'off';
+  const sessionLogUpload = input.sessionLogUpload === false ? undefined : 'off';
+  const modelRequests = input.modelRequests === false ? undefined : 'latest';
+  const userQuestions = input.userQuestions === false ? undefined : 'host';
+  const trimmedResume =
+    typeof input.resume === 'string' && input.resume.trim() !== ''
+      ? input.resume.trim()
+      : undefined;
   const retainedBytes = input.retainedBytes ?? DEFAULT_OAR_RETAINED_BYTES;
   const trimmedName =
     typeof input.name === 'string' && input.name.trim() !== '' ? input.name.trim() : undefined;
@@ -68,6 +80,11 @@ export function oarWorkerSessionOptions(
     ...(trimmedName !== undefined ? { name: trimmedName } : {}),
     ...(endTurnProcessesOnAbort ? { endTurnProcessesOnAbort: true } : {}),
     ...(nativeMemoryDefault !== undefined ? { nativeMemoryDefault } : {}),
+    ...(sessionLogUpload !== undefined ? { sessionLogUpload } : {}),
+    ...(modelRequests !== undefined ? { modelRequests } : {}),
+    ...(userQuestions !== undefined ? { userQuestions } : {}),
+    ...(trimmedResume !== undefined ? { resume: trimmedResume } : {}),
+    ...(input.fork !== undefined ? { fork: input.fork } : {}),
     ...(retainedBytes > 0 ? { retainedBytes } : {}),
     ...(input.onOpenStep !== undefined ? { telemetry: { onOpenStep: input.onOpenStep } } : {}),
     ...(Object.keys(env).length > 0 ? { env } : {}),

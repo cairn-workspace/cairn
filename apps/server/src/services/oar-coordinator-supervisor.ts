@@ -1,14 +1,19 @@
 import { join } from 'node:path';
 import {
+  type AnswerQuestionOutcome,
   askSideQuestion,
+  buildInterruptDeliverOptions,
   type ContextBreakdown,
   type HarnessDegradation,
   isContextOverflowError,
   type McpServer,
+  type ModelRequest,
+  type OarSessionForkResult,
   type RawEvent,
   type Runtime,
   runtimeInputIdForClientMessage,
   type SideQuestionResult,
+  type UserQuestionAnswer,
 } from '@cairn/oar-runtime';
 import { redactSecrets, type SecretBox, type UserRecord } from '@cairn/shared';
 import { otlpTraceIdOfStep } from '@cairn/shared/otel';
@@ -1471,9 +1476,12 @@ export class OarCoordinatorSupervisor {
           .where(eq(coordinatorInput.id, row.id))
           .get();
         if (current?.state !== 'pending') continue;
-        const result = await managed.live.deliver(row.content, {
-          inputId: runtimeInputIdForClientMessage(row.id),
-        });
+        const result = await managed.live.deliver(
+          row.content,
+          buildInterruptDeliverOptions({
+            inputId: runtimeInputIdForClientMessage(row.id),
+          }),
+        );
         if (result.landed === 'rejected') continue;
         try {
           consumeCoordinatorInput(this.deps.db, inputRequestId(row));
@@ -1509,6 +1517,48 @@ export class OarCoordinatorSupervisor {
     return outcome.kind === 'accepted'
       ? { withdrawn: true }
       : { withdrawn: false, reason: outcome.reason };
+  }
+
+  async lastModelRequest(threadId: string): Promise<ModelRequest | null> {
+    const managed = this.threads.get(threadId);
+    if (!managed?.live.lastModelRequest) return null;
+    try {
+      return await managed.live.lastModelRequest();
+    } catch {
+      return null;
+    }
+  }
+
+  async answerNativeQuestion(
+    threadId: string,
+    requestId: string,
+    answer: UserQuestionAnswer,
+  ): Promise<AnswerQuestionOutcome> {
+    const managed = this.threads.get(threadId);
+    if (!managed?.live.answerQuestion) {
+      return {
+        kind: 'rejected',
+        requestId,
+        code: 'unsupported',
+        reason: 'live coordinator session does not support host-answered user questions',
+      };
+    }
+    return managed.live.answerQuestion(requestId, answer);
+  }
+
+  async forkThreadSession(
+    threadId: string,
+    options?: { readonly through?: string },
+  ): Promise<OarSessionForkResult> {
+    const managed = this.threads.get(threadId);
+    if (!managed) {
+      return {
+        ok: false,
+        code: 'fork_unsupported',
+        reason: 'no live coordinator session for thread',
+      };
+    }
+    return managed.live.forkSession(options);
   }
 
   /**

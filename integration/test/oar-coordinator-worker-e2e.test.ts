@@ -484,6 +484,9 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
           key === 'env' ||
           key === 'endTurnProcessesOnAbort' ||
           key === 'nativeMemoryDefault' ||
+          key === 'sessionLogUpload' ||
+          key === 'modelRequests' ||
+          key === 'userQuestions' ||
           key === 'retainedBytes' ||
           key === 'telemetry',
       ),

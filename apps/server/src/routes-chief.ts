@@ -143,22 +143,40 @@ export function createChiefRoutes(ctx: AppContext) {
       };
       return c.json(envelope);
     })
-    .get('/api/teams/:id/chief/diagnostics', zodQuery(chiefThreadQuerySchema), (c) => {
+    .get('/api/teams/:id/chief/diagnostics', zodQuery(chiefThreadQuerySchema), async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.valid('query').threadId;
-      return c.json(
-        buildCoordinatorDiagnostics(
-          {
-            db: ctx.db,
-            machineHub: ctx.machineHub,
-            user: ctx.user,
-            deployRecordPath: ctx.deployRecordPath,
-            harnessReport: (tid) => ctx.oarCoordinatorSupervisor?.harnessReport(tid) ?? null,
-          },
-          teamId,
-          threadId,
-        ),
+      const base = buildCoordinatorDiagnostics(
+        {
+          db: ctx.db,
+          machineHub: ctx.machineHub,
+          user: ctx.user,
+          deployRecordPath: ctx.deployRecordPath,
+          harnessReport: (tid) => ctx.oarCoordinatorSupervisor?.harnessReport(tid) ?? null,
+        },
+        teamId,
+        threadId,
       );
+      if (base.threadId !== null && ctx.oarCoordinatorSupervisor) {
+        const lastModelRequest = await ctx.oarCoordinatorSupervisor.lastModelRequest(base.threadId);
+        if (lastModelRequest !== null) {
+          return c.json(
+            buildCoordinatorDiagnostics(
+              {
+                db: ctx.db,
+                machineHub: ctx.machineHub,
+                user: ctx.user,
+                deployRecordPath: ctx.deployRecordPath,
+                harnessReport: (tid) => ctx.oarCoordinatorSupervisor?.harnessReport(tid) ?? null,
+                lastModelRequest,
+              },
+              teamId,
+              threadId,
+            ),
+          );
+        }
+      }
+      return c.json(base);
     })
     .get('/api/teams/:id/chief/threads', conditionalGet(), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));

@@ -58,6 +58,8 @@ export function resolveDefaultCybionRuntime(env: NodeJS.ProcessEnv = process.env
 export const cybionRuntime: Runtime = resolveDefaultCybionRuntime();
 
 export {
+  type AnswerQuestionOutcome,
+  type AnswerQuestionRejectionCode,
   type AvailableInstallation,
   antigravityRuntime,
   bottegaRuntime,
@@ -71,6 +73,8 @@ export {
   codebuddyRuntime,
   codexRuntime,
   createCursorRuntime,
+  type DeliverMergeInput,
+  type DeliverMergeResult,
   type DeliverOptions,
   type DeliverResult,
   devinRuntime,
@@ -84,6 +88,7 @@ export {
   kimiRuntime,
   type McpServer,
   ModelConfirmationError,
+  type ModelRequest,
   museRuntime,
   type OpenStep,
   opencodeRuntime,
@@ -100,6 +105,7 @@ export {
   type Session,
   type SessionCapabilities,
   type SessionCapabilityDeclaration,
+  type SessionFork,
   SessionNotFoundError,
   type SessionOptions,
   SessionUnavailableError,
@@ -107,6 +113,9 @@ export {
   type SideQuestionOptions,
   type SideQuestionResult,
   UnsupportedOptionError,
+  type UserQuestionAnswer,
+  type UserQuestionItem,
+  type UserQuestionPrompt,
 } from '@botiverse/oar';
 export {
   type HostTool,
@@ -121,6 +130,7 @@ export {
   mcpStartupOf,
   observeStalls,
   type StallInfo,
+  userQuestionOf,
 } from '@botiverse/oar/observe';
 export {
   checkSuggestedVersion,

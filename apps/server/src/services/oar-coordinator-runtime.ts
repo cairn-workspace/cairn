@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  type AnswerQuestionOutcome,
   type AvailableInstallation,
   type ContextBreakdown,
   type ContextCompactionPlan,
@@ -10,9 +11,11 @@ import {
   createOarSessionLifecycle,
   type DeliverOptions,
   declaredSessionCapabilities,
+  forkOarRuntimeSession,
   type HarnessDegradation,
   type InstallationSnapshot,
   type McpServer,
+  type ModelRequest,
   mapOarRawEvent,
   type OarAppendRecords,
   type OarControlOutcome,
@@ -21,6 +24,7 @@ import {
   type OarReportSessionStatus,
   type OarRuntimeClient,
   type OarRuntimeSession,
+  type OarSessionForkResult,
   type OarStreamRecordPart,
   OarStreamRecordPump,
   type OarWorkerLifecycle,
@@ -32,6 +36,7 @@ import {
   type Runtime,
   resolveDefaultPiRuntime,
   type SessionOptions,
+  type UserQuestionAnswer,
   type WorkerPersistedState,
 } from '@cairn/oar-runtime';
 import type { OarManagedHarnessRuntime, OarSessionStatus } from '@cairn/shared';
@@ -361,6 +366,10 @@ export interface LiveCoordinatorSession {
   withdraw?(inputId: string): Promise<OarControlOutcome>;
   compact?(): Promise<{ readonly kind: string; readonly reason?: string }>;
   contextBreakdown?(): Promise<ContextBreakdown | null>;
+  lastModelRequest?(): Promise<ModelRequest | null>;
+  answerQuestion?(requestId: string, answer: UserQuestionAnswer): Promise<AnswerQuestionOutcome>;
+  lastForkAnchor(): string | null;
+  forkSession(options?: { readonly through?: string }): Promise<OarSessionForkResult>;
   setModel?(model: string): Promise<OarControlOutcome>;
   setEffort?(effort: string): Promise<OarControlOutcome>;
   dispose(): Promise<void>;
@@ -629,9 +638,21 @@ export async function openCoordinatorOarSession(
     dropParts: openDropParts,
   });
 
+  let latestForkAnchor: string | null = null;
   const unsubscribe = activeSession.rawEvents(
     (record) => {
       try {
+        if (record.kind === 'frame' && record.agentPath.length === 0) {
+          for (const event of record.body.events) {
+            if (
+              event.kind === 'turn_ended' &&
+              typeof event.forkAnchor === 'string' &&
+              event.forkAnchor.trim() !== ''
+            ) {
+              latestForkAnchor = event.forkAnchor;
+            }
+          }
+        }
         enqueueParts(mapOarRawEvent(record));
         const providerFailure = extractProviderFailureFromRawEvent(record);
         if (providerFailure) {
@@ -689,6 +710,28 @@ export async function openCoordinatorOarSession(
     ...(activeSession.contextBreakdown !== undefined
       ? { contextBreakdown: activeSession.contextBreakdown.bind(activeSession) }
       : {}),
+    ...(activeSession.lastModelRequest !== undefined
+      ? { lastModelRequest: activeSession.lastModelRequest.bind(activeSession) }
+      : {}),
+    ...(activeSession.answerQuestion !== undefined
+      ? { answerQuestion: activeSession.answerQuestion.bind(activeSession) }
+      : {}),
+    lastForkAnchor() {
+      return latestForkAnchor;
+    },
+    forkSession(forkOptions?: { readonly through?: string }) {
+      const through = forkOptions?.through ?? latestForkAnchor ?? undefined;
+      return forkOarRuntimeSession({
+        client,
+        installation,
+        sourceSessionId: activeSession.id,
+        baseOptions,
+        ...(through !== undefined ? { through } : {}),
+        ...(runtimeImpl.refusedSessionOptions !== undefined
+          ? { refusedSessionOptions: runtimeImpl.refusedSessionOptions }
+          : {}),
+      });
+    },
     ...(activeSession.setModel !== undefined
       ? { setModel: activeSession.setModel.bind(activeSession) }
       : {}),

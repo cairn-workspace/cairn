@@ -1,4 +1,4 @@
-import { OAR_HARNESS_RUNTIME_IDS } from '@cairn/oar-runtime';
+import { type ModelRequest, OAR_HARNESS_RUNTIME_IDS } from '@cairn/oar-runtime';
 import {
   type DeployRecord,
   isChiefSideThreadId,
@@ -77,6 +77,7 @@ export interface CoordinatorDiagnostics {
     missingCoreTools: string[];
     harnesses: string[];
     harness: CoordinatorHarnessReport | null;
+    lastModelRequest?: ModelRequest | null;
   };
   machines: CoordinatorDiagnosticsMachine[];
   recentFailures: CoordinatorDiagnosticsFailure[];
@@ -142,6 +143,7 @@ export function buildCoordinatorDiagnostics(
       recent: PromptCacheAuditEntry[];
     };
     harnessReport?: (threadId: string) => CoordinatorHarnessReport | null;
+    lastModelRequest?: ModelRequest | null;
   },
   teamId: string,
   threadId?: string,
@@ -188,6 +190,7 @@ export function buildCoordinatorDiagnostics(
       missingCoreTools,
       harnesses: [...OAR_HARNESS_RUNTIME_IDS],
       harness: threadRow === null ? null : (deps.harnessReport?.(threadRow.id) ?? null),
+      ...(deps.lastModelRequest !== undefined ? { lastModelRequest: deps.lastModelRequest } : {}),
     },
     machines,
     recentFailures,

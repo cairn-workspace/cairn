@@ -6,7 +6,7 @@ import type {
   ResponseRecord,
   RuntimeEventBody,
 } from '@botiverse/oar';
-import { appRequestKind, appRequestText } from '@botiverse/oar/observe';
+import { appRequestKind, appRequestText, userQuestionOf } from '@botiverse/oar/observe';
 import type { StreamRecordInput, StreamRecordKind } from '@cairn/shared';
 
 const CONCRETE_FAILURE_CLASSES: ReadonlySet<FailureClass> = new Set([
@@ -216,7 +216,10 @@ function mapToAppRequest(record: RequestRecord): OarStreamRecordPart {
     'text',
     appRequestText(type, native),
   );
-  if (classification === 'question') return part(record, 'question', payload);
+  if (classification === 'question') {
+    const prompt = userQuestionOf(type, native);
+    return part(record, 'question', prompt !== undefined ? { ...payload, prompt } : payload);
+  }
   if (classification === 'approval') return part(record, 'approval', payload);
   if (classification === 'service') {
     return part(record, 'lifecycle', { ...payload, event: 'app_service_request' });

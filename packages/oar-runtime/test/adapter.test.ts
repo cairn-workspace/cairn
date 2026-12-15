@@ -191,6 +191,9 @@ describe('shared OAR session adapter', () => {
           key === 'env' ||
           key === 'endTurnProcessesOnAbort' ||
           key === 'nativeMemoryDefault' ||
+          key === 'sessionLogUpload' ||
+          key === 'modelRequests' ||
+          key === 'userQuestions' ||
           key === 'retainedBytes' ||
           key === 'telemetry',
       ),
