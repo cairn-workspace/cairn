@@ -478,6 +478,7 @@ type RunnerAccountEligibility =
       readonly vendor: AccountVendor;
       readonly limitedUntil: number | null;
     }
+  | { readonly kind: 'paused'; readonly vendor: AccountVendor }
   | { readonly kind: 'not_signed_in'; readonly vendor: AccountVendor };
 
 function runnerAccountEligibility(
@@ -496,6 +497,9 @@ function runnerAccountEligibility(
   const active = vendorState?.accounts.find((entry) => entry.id === targetId);
   if (active === undefined) {
     return { kind: 'not_signed_in', vendor };
+  }
+  if (active.paused === true) {
+    return { kind: 'paused', vendor };
   }
   const now = nowMs();
   const limitedUntil =
@@ -653,6 +657,15 @@ function tryWorkerDispatchRunner(
     if (account.kind === 'limited') {
       return { kind: 'rate_limited', vendor: account.vendor, limitedUntil: account.limitedUntil };
     }
+    if (account.kind === 'paused') {
+      const label = vendorDisplayName(account.vendor);
+      throw new HttpError(
+        409,
+        `Runner "${runner.name}" has ${label} paused. Resume ${label} on "${runner.name}" before retrying.`,
+        'runner-account-paused',
+        { vendor: account.vendor },
+      );
+    }
     if (account.kind === 'not_signed_in') {
       const label = vendorDisplayName(account.vendor);
       throw new HttpError(
@@ -723,6 +736,7 @@ function tryWorkerDispatchRunner(
 
   const eligible: FullMachineRow[] = [];
   const limited: Array<{ vendor: AccountVendor; limitedUntil: number | null }> = [];
+  let pausedVendor: AccountVendor | null = null;
   let unsignedVendor: AccountVendor | null = null;
   for (const row of capable) {
     const account = runnerAccountEligibility(row, runtime);
@@ -730,6 +744,8 @@ function tryWorkerDispatchRunner(
       eligible.push(row);
     } else if (account.kind === 'limited') {
       limited.push({ vendor: account.vendor, limitedUntil: account.limitedUntil });
+    } else if (account.kind === 'paused') {
+      pausedVendor = account.vendor;
     } else {
       unsignedVendor = account.vendor;
     }
@@ -747,6 +763,15 @@ function tryWorkerDispatchRunner(
         vendor: firstLimited.vendor,
         limitedUntil: earliestLimitedUntil,
       };
+    }
+    if (pausedVendor !== null) {
+      const label = vendorDisplayName(pausedVendor);
+      throw new HttpError(
+        409,
+        `All online runners have ${label} paused. Resume ${label} on a runner before retrying.`,
+        'runner-account-paused',
+        { vendor: pausedVendor },
+      );
     }
     if (unsignedVendor !== null) {
       const label = vendorDisplayName(unsignedVendor);
@@ -1311,6 +1336,7 @@ type DispatchTarget = Awaited<ReturnType<typeof resolveLocalProjectDispatchTarge
 
 const UNAVAILABLE_DISPATCH_REASONS: ReadonlySet<string> = new Set([
   'no-signed-in-runner',
+  'runner-account-paused',
   'runtime_unsupported',
 ]);
 

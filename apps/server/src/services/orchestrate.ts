@@ -1,4 +1,6 @@
 import { buildOrchestratePrompt, canOrchestrate } from '@cairn/shared';
+import { and, eq } from 'drizzle-orm';
+import { machine } from '../db/schema.js';
 import { conflict, notFound, taskArchived } from '../lib/errors.js';
 import { t } from '../lib/ui.js';
 import { existingProjectChannelThread, pickedProjectOf, sendChiefMessage } from './chief.js';
@@ -24,6 +26,20 @@ export function orchestrateTodo(deps: OrchestrateDeps, todoId: string) {
     pickedProjectOf(deps.db, record.teamId, record.projectId) !== null
       ? existingProjectChannelThread(deps, record.teamId, record.projectId)
       : null;
+  const pinnedMachineId = record.routeOverride?.machineId;
+  const pinnedMachineName =
+    pinnedMachineId !== undefined
+      ? (deps.db
+          .select({ name: machine.name })
+          .from(machine)
+          .where(and(eq(machine.id, pinnedMachineId), eq(machine.teamId, record.teamId)))
+          .get()?.name ?? pinnedMachineId)
+      : undefined;
+  const pinnedModelOverride = record.routeOverride?.model;
+  const pinnedModel =
+    pinnedModelOverride !== undefined
+      ? `${pinnedModelOverride.provider}/${pinnedModelOverride.modelId}`
+      : undefined;
   const content = buildOrchestratePrompt({
     id: record.id,
     seqNum: record.seqNum,
@@ -32,6 +48,8 @@ export function orchestrateTodo(deps: OrchestrateDeps, todoId: string) {
     sourceKind: record.sourceKind,
     sourceRef: record.sourceRef,
     request: record.request ?? null,
+    ...(pinnedMachineName !== undefined ? { pinnedMachineName } : {}),
+    ...(pinnedModel !== undefined ? { pinnedModel } : {}),
   });
   const result = sendChiefMessage(
     deps,

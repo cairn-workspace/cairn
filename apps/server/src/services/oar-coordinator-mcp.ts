@@ -19,6 +19,7 @@ import {
   latestGitReceipt,
   localCommitIdentity,
   PLACEHOLDER_TITLE_FALLBACK,
+  type RouteOverride,
   type SecretBox,
   SLICE1_ACTIONS,
   type TaskRequest,
@@ -40,7 +41,7 @@ import {
   todo,
   user,
 } from '../db/schema.js';
-import { HttpError, notFound } from '../lib/errors.js';
+import { HttpError, notFound, taskArchived } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { proposalCardId } from './action-proposals.js';
 import { executeAction } from './action-registry.js';
@@ -608,6 +609,8 @@ function linkWorkerTodoAndWatch(
     readonly parked?: boolean | undefined;
     readonly origin?: ReturnType<typeof resolveDispatchTodoOrigin> | undefined;
     readonly supersedesTodoId?: string | undefined;
+    readonly targetTodoId?: string | undefined;
+    readonly routeOverrideUpdate?: RouteOverride | undefined;
   },
 ): TodoRecord | null {
   const existing = deps.db
@@ -617,11 +620,60 @@ function linkWorkerTodoAndWatch(
     .get();
   if (existing) return getTodo({ db: deps.db }, existing.id);
 
+  const resolvedUser = resolveCoordinatorUser(deps);
+  if (args.targetTodoId !== undefined) {
+    const target = getTodo({ db: deps.db, user: resolvedUser }, args.targetTodoId);
+    if (!target || target.teamId !== deps.teamId) return null;
+    const projectRow = resolveDispatchProject(deps.db, deps.teamId, target.projectId);
+    const now = nowMs();
+    deps.db
+      .update(todo)
+      .set({
+        latestBuildId: args.workerSessionId,
+        phase: args.parked ? 'queued' : 'building',
+        phaseAt: now,
+        ...(args.parked ? {} : { lastRunAt: now }),
+        ...(args.routeOverrideUpdate !== undefined
+          ? { routeOverride: args.routeOverrideUpdate }
+          : {}),
+        v: target.v + 1,
+      })
+      .where(eq(todo.id, target.id))
+      .run();
+    const linked = getTodo({ db: deps.db, user: resolvedUser }, target.id) ?? target;
+    deps.hub?.publishTodoDoc(deps.teamId, linked);
+
+    if (deps.threadId && deps.hub && deps.user) {
+      const threadRow = deps.db
+        .select({ id: chiefThread.id })
+        .from(chiefThread)
+        .where(
+          and(
+            eq(chiefThread.id, deps.threadId),
+            eq(chiefThread.teamId, deps.teamId),
+            isNull(chiefThread.archivedAt),
+          ),
+        )
+        .get();
+      if (threadRow) {
+        addChiefWatch(
+          { db: deps.db, hub: deps.hub, user: deps.user, convHub: deps.convHub },
+          {
+            teamId: deps.teamId,
+            todo: linked,
+            projectName: projectRow?.name ?? '',
+            threadId: deps.threadId,
+          },
+        );
+      }
+    }
+    return linked;
+  }
+
   const projectRow = resolveDispatchProject(deps.db, deps.teamId, args.projectId ?? deps.projectId);
   if (!projectRow) return null;
 
   const hub = deps.hub ?? ({ publishTodoDoc: () => {} } as unknown as TeamStreamHub);
-  const resolvedUser = resolveCoordinatorUser(deps);
   const title = args.title ?? (derivePlaceholderTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
   const origin = args.origin ?? resolveDispatchTodoOrigin(deps, args.prompt);
   const created = createAutonomousTodo(
@@ -1036,6 +1088,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Optional task-level helper policy: inherit (default, Worker may call helpers) or none (disable call_helper for this task).',
           },
+          todoId: {
+            type: 'string',
+            description:
+              'Optional existing todo ID to dispatch in place (e.g. from an orchestration request `todo:<id>`). Reuses that todo instead of creating a duplicate, and inherits its projectId and pinned machineId/model unless explicitly overridden.',
+          },
           supersedesTodoId: {
             type: 'string',
             description: 'Optional prior failed todo ID that this dispatch retries and supersedes.',
@@ -1049,13 +1106,28 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const prompt = str(args, 'prompt');
         if (!prompt) throw new HttpError(400, 'dispatch_task requires prompt');
         const title = str(args, 'title');
-        const rawProjectId = str(args, 'projectId') ?? deps.projectId ?? undefined;
+        const targetTodoId = str(args, 'todoId');
+        const targetTodo =
+          targetTodoId !== undefined
+            ? getTodo({ db: deps.db, user: resolveCoordinatorUser(deps) }, targetTodoId)
+            : null;
+        if (targetTodoId !== undefined) {
+          if (!targetTodo || targetTodo.teamId !== deps.teamId) {
+            throw notFound(`todo ${targetTodoId}`);
+          }
+          if (targetTodo.archivedAt != null) {
+            throw taskArchived();
+          }
+        }
+        const rawProjectId =
+          str(args, 'projectId') ?? targetTodo?.projectId ?? deps.projectId ?? undefined;
         const resolvedProject =
           rawProjectId !== undefined
             ? findTeamProjectByIdOrName(deps.db, deps.teamId, rawProjectId)
             : undefined;
         const projectId = resolvedProject?.id ?? rawProjectId;
-        const machineId = str(args, 'machineId');
+        const explicitMachineId = str(args, 'machineId');
+        const machineId = explicitMachineId ?? targetTodo?.routeOverride?.machineId;
         const modelArg = str(args, 'model');
         const accountId = str(args, 'accountId');
         const rawHelperPolicy = str(args, 'helperPolicy');
@@ -1106,6 +1178,15 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           if (isTopModelAvailable(deps.db, deps.teamId, ref))
             appendTopModel(deps.db, deps.teamId, ref);
         }
+        const inheritedModel =
+          parsedModel === null && targetTodo?.routeOverride?.model !== undefined
+            ? {
+                provider: targetTodo.routeOverride.model.provider,
+                modelId: targetTodo.routeOverride.model.modelId,
+              }
+            : null;
+        const effectiveRouteModel = parsedModel ?? inheritedModel;
+        const requiredCapabilities = targetTodo?.routeOverride?.requiredCapabilities;
         const startedAt = nowMs();
         const origin = resolveDispatchTodoOrigin(deps, prompt);
         const workerPrompt = enrichWorkerPromptWithOwnerRequest(prompt, origin.request);
@@ -1116,11 +1197,30 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           ...(machineId !== undefined ? { machineId } : {}),
           ...(accountId !== undefined ? { accountId } : {}),
           ...(clientMessageId !== undefined ? { clientMessageId } : {}),
-          ...(parsedModel !== null ? { routeOverrideModel: parsedModel } : {}),
+          ...(effectiveRouteModel !== null ? { routeOverrideModel: effectiveRouteModel } : {}),
+          ...(requiredCapabilities !== undefined ? { requiredCapabilities } : {}),
           ...(helperPolicy !== undefined ? { helperPolicy } : {}),
           // The Coordinator's prompt is model-authored: it never authorizes attachments.
           grantPromptAttachments: false,
         });
+        const routeOverrideUpdate: RouteOverride | undefined =
+          targetTodo !== null && (explicitMachineId !== undefined || parsedModel !== null)
+            ? {
+                ...(targetTodo.routeOverride ?? {}),
+                ...(explicitMachineId !== undefined && dispatched.machineId !== null
+                  ? { machineId: dispatched.machineId }
+                  : {}),
+                ...(parsedModel !== null
+                  ? {
+                      model: {
+                        provider: parsedModel.provider,
+                        modelId: parsedModel.modelId,
+                        thinkingLevel: null,
+                      },
+                    }
+                  : {}),
+              }
+            : undefined;
         const linkedTodo = linkWorkerTodoAndWatch(deps, {
           workerSessionId: dispatched.workerSessionId,
           prompt,
@@ -1129,6 +1229,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           parked: dispatched.status === 'parked_offline' || dispatched.status === 'rate_limited',
           origin,
           ...(supersedesTodoId !== undefined ? { supersedesTodoId } : {}),
+          ...(targetTodoId !== undefined ? { targetTodoId } : {}),
+          ...(routeOverrideUpdate !== undefined ? { routeOverrideUpdate } : {}),
         });
         const todoResult =
           linkedTodo !== null

@@ -554,6 +554,7 @@ export function buildOrchestratePrompt(
     spec: string;
     failed?: boolean;
     pinnedMachineName?: string;
+    pinnedModel?: string;
   } & TaskSource,
 ): string {
   const intent =
@@ -573,7 +574,11 @@ export function buildOrchestratePrompt(
     todo.pinnedMachineName !== undefined
       ? `\n\n机器：${todo.pinnedMachineName}（用户指定本任务在该机器执行，派发时保持钉选）`
       : '';
-  return `开始任务 #${todo.seqNum}\n\n编排请求：[#${todo.seqNum}](todo:${todo.id}) —— ${intent}\n\n${source}${machine}`;
+  const model =
+    todo.pinnedModel !== undefined
+      ? `\n\n模型：${todo.pinnedModel}（用户指定本任务使用该模型执行，派发时保持钉选）`
+      : '';
+  return `开始任务 #${todo.seqNum}\n\n编排请求：[#${todo.seqNum}](todo:${todo.id}) —— ${intent}\n\n${source}${machine}${model}`;
 }
 
 export function orchestratedTodoIdOf(prompt: string | null): string | null {
