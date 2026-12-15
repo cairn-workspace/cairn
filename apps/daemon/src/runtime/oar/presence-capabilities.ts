@@ -7,8 +7,14 @@ import {
   codexRuntime,
   devinRuntime,
   type InstallationSnapshot,
+  type Runtime,
 } from '@botiverse/oar';
-import { ensureStandardCliPathsInEnv, singleFlightRuntimeProbe } from '@cairn/oar-runtime';
+import {
+  claudeRuntime,
+  discoverRuntimeSkills,
+  ensureStandardCliPathsInEnv,
+  singleFlightRuntimeProbe,
+} from '@cairn/oar-runtime';
 import {
   type AcpReport,
   type AntigravityReport,
@@ -46,12 +52,15 @@ const MAX_DEVIN_MODELS = 500;
 export type OarPresenceCapabilities = Pick<
   MachineCapabilities,
   'antigravity' | 'codexLogin' | 'devin' | 'acp' | 'runtimes' | 'probeSpawnsLastHour'
->;
+> & {
+  readonly skills?: MachineCapabilities['skills'];
+};
 
 export interface OarPresenceCapabilitiesOptions {
   readonly antigravity?: SessionlessRuntime;
   readonly codex?: SessionlessRuntime;
   readonly devin?: SessionlessRuntime;
+  readonly skillRuntimes?: readonly Pick<Runtime, 'id' | 'installation' | 'skills'>[];
   /** The machine's configured ACP agents; absent or empty reports no `acp` capability. */
   readonly acp?: { catalog(): Promise<{ readonly agents: readonly AcpAgentCatalogEntry[] }> };
   /** Override for probing all 18 managed OAR runtimes; defaults to `probeAllManagedRuntimes`. */
@@ -517,6 +526,38 @@ async function probeAcp(
   return acpPresenceReport(snapshot.agents);
 }
 
+async function probeInstalledSkills(
+  runtimes: readonly Pick<Runtime, 'id' | 'installation' | 'skills'>[],
+  ctx: ProbeCtx,
+): Promise<string[] | undefined> {
+  if (runtimes.length === 0) return undefined;
+  const targets: Array<{
+    readonly runtime: Pick<Runtime, 'id' | 'skills'>;
+    readonly installation: AvailableInstallation;
+  }> = [];
+  await Promise.all(
+    runtimes.map(async (runtime) => {
+      const getInstall = runtime.installation;
+      if (typeof runtime.skills !== 'function' || typeof getInstall !== 'function') return;
+      const inst = await withAbortableTimeout(
+        async () => await getInstall(),
+        ctx.timeoutMs,
+        ctx.signal,
+      );
+      if (inst && typeof inst === 'object' && 'kind' in inst && inst.kind === 'available') {
+        targets.push({ runtime, installation: inst as AvailableInstallation });
+      }
+    }),
+  );
+  if (targets.length === 0) return [];
+  const discovered = await withAbortableTimeout(
+    async () => await discoverRuntimeSkills(targets, { timeoutMs: ctx.timeoutMs }),
+    ctx.timeoutMs,
+    ctx.signal,
+  );
+  return discovered ? [...discovered.names] : undefined;
+}
+
 export function withOarPresenceProbeGrace<T>(probe: Promise<T>): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const raced = Promise.race([
@@ -537,6 +578,11 @@ export function createOarPresenceCapabilitiesCollector(
   const antigravityRt = options.antigravity ?? antigravityRuntime;
   const codexRt = options.codex ?? codexRuntime;
   const devinRt = options.devin ?? devinRuntime;
+  const skillRuntimes: readonly Pick<Runtime, 'id' | 'installation' | 'skills'>[] =
+    options.skillRuntimes ??
+    (options.antigravity === undefined && options.codex === undefined && options.devin === undefined
+      ? [claudeRuntime, codexRuntime]
+      : []);
   const cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CAPABILITIES_CACHE_TTL_MS;
   const hasFiniteTtl = Number.isFinite(cacheTtlMs) && cacheTtlMs > 0;
   const probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
@@ -622,17 +668,19 @@ export function createOarPresenceCapabilitiesCollector(
       ...(forceRefresh !== undefined ? { forceRefresh } : {}),
       ...(options.envForRuntime !== undefined ? { envForRuntime: options.envForRuntime } : {}),
     };
-    const [antigravity, codexLogin, devin, acp] = await Promise.all([
+    const [antigravity, codexLogin, devin, acp, skills] = await Promise.all([
       probeAntigravity(antigravityRt, ctx),
       probeCodex(codexRt, now, ctx),
       probeDevin(devinRt, ctx),
       options.acp === undefined ? undefined : probeAcp(options.acp, ctx),
+      probeInstalledSkills(skillRuntimes, ctx),
     ]);
     return {
       antigravity,
       codexLogin,
       devin,
       ...(acp !== undefined ? { acp } : {}),
+      ...(skills !== undefined ? { skills } : {}),
       ...(cachedRuntimes !== undefined && cachedRuntimes.length > 0
         ? { runtimes: cachedRuntimes }
         : {}),

@@ -233,7 +233,6 @@ export function buildOarRunnerPresenceCapabilities(
 ): MachineCapabilities {
   return {
     mcpServers: [],
-    skills: [],
     osPlatform: osPlatformOf(env.platform ?? process.platform),
     arch: archOf(env.arch ?? process.arch),
     hostname: env.host ?? hostname(),
@@ -248,6 +247,7 @@ export function buildOarRunnerPresenceCapabilities(
       diskFreeMb: input.disk.freeMb,
     },
     ...input.runtimes,
+    skills: input.runtimes.skills ?? [],
     runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
     ...(input.release.version !== null ? { runnerReleaseVersion: input.release.version } : {}),
     runnerAutoUpdate: input.release.autoUpdate(),

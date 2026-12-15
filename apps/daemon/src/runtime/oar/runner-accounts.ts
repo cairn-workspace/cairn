@@ -14,7 +14,6 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import {
   type AvailableInstallation,
   antigravityRuntime,
@@ -28,8 +27,10 @@ import {
   copyRuntimeNativeCredentials,
   devinRuntime,
   ensureStandardCliPathsInEnv,
+  type OpencodeAuthProbeResult,
   opencodeRuntime,
   probeAntigravityLocalEmail,
+  probeOpencodeProviderAuth,
   runtimePrimaryStoreFile,
   runtimeSecretEnvKeys,
   singleFlightRuntimeProbe,
@@ -85,6 +86,10 @@ interface PersistedAccountsFile {
 export interface RunnerAccountsManagerOptions {
   readonly home: string;
   readonly runtimes?: Partial<Record<RunnerAccountVendor, RunnerAccountRuntime>>;
+  readonly probeOpencodeAuth?: (
+    installation: AvailableInstallation,
+    env: Record<string, string>,
+  ) => Promise<OpencodeAuthProbeResult>;
   readonly disableHostProbes?: boolean;
   readonly probeTimeoutMs?: number;
   readonly now?: () => number;
@@ -306,167 +311,6 @@ function probeDevinLocalAuth(probeEnv: Readonly<Record<string, string>>): {
   }
 }
 
-function probeOpenCodeLocalAuth(
-  probeEnv: Readonly<Record<string, string>>,
-  nowMs: number,
-): {
-  kind: 'logged_in' | 'logged_out';
-  account?: { email?: string; displayName?: string; plan?: string; expiresAt?: string };
-} {
-  const authPath = runtimePrimaryStoreFile(opencodeRuntime, probeEnv);
-  if (authPath === null) return { kind: 'logged_out' };
-  const opencodeDir = dirname(authPath);
-
-  // 1. Check OpenCode v2.4+ SQLite store (`opencode.db`: `credential` and `account` tables).
-  const dbPath = join(opencodeDir, 'opencode.db');
-  if (existsSync(dbPath)) {
-    let db: DatabaseSync | undefined;
-    try {
-      db = new DatabaseSync(dbPath, { open: true, readOnly: true });
-      const tables = new Set(
-        (
-          db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{
-            name?: string;
-          }>
-        )
-          .map((row) => row.name)
-          .filter((name): name is string => typeof name === 'string'),
-      );
-      if (tables.has('credential')) {
-        const rows = db
-          .prepare('SELECT integration_id, label, value, active FROM credential WHERE active = 1')
-          .all() as Array<{
-          integration_id?: string;
-          label?: string;
-          value?: string;
-          active?: number;
-        }>;
-        for (const row of rows) {
-          let parsed: Record<string, unknown> = {};
-          if (typeof row.value === 'string') {
-            try {
-              const raw = JSON.parse(row.value);
-              if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-                parsed = raw as Record<string, unknown>;
-              }
-            } catch {
-              // Non-JSON value; presence of active row still counts as credentialed.
-            }
-          }
-          const expires =
-            typeof parsed.expires === 'number' && Number.isFinite(parsed.expires)
-              ? parsed.expires
-              : undefined;
-          const hasRefresh = typeof parsed.refresh === 'string' && parsed.refresh.trim() !== '';
-          const expiresIso =
-            expires !== undefined && expires > 0 && !hasRefresh && expires <= nowMs
-              ? new Date(expires).toISOString()
-              : undefined;
-          const email =
-            typeof parsed.email === 'string' && parsed.email.trim() !== ''
-              ? parsed.email.trim()
-              : undefined;
-          const displayName =
-            typeof row.label === 'string' && row.label.trim() !== ''
-              ? row.label.trim()
-              : typeof row.integration_id === 'string'
-                ? row.integration_id
-                : undefined;
-          return {
-            kind: 'logged_in',
-            account: {
-              ...(email !== undefined ? { email } : {}),
-              ...(displayName !== undefined ? { displayName } : {}),
-              ...(expiresIso !== undefined ? { expiresAt: expiresIso } : {}),
-            },
-          };
-        }
-      }
-      if (tables.has('account')) {
-        const acctRows = db
-          .prepare('SELECT email, access_token, refresh_token, token_expiry FROM account')
-          .all() as Array<{
-          email?: string;
-          access_token?: string;
-          refresh_token?: string;
-          token_expiry?: number;
-        }>;
-        for (const acct of acctRows) {
-          if (
-            (typeof acct.access_token === 'string' && acct.access_token.trim() !== '') ||
-            (typeof acct.refresh_token === 'string' && acct.refresh_token.trim() !== '')
-          ) {
-            const hasRefresh =
-              typeof acct.refresh_token === 'string' && acct.refresh_token.trim() !== '';
-            const expiresIso =
-              typeof acct.token_expiry === 'number' &&
-              acct.token_expiry > 0 &&
-              !hasRefresh &&
-              acct.token_expiry <= nowMs
-                ? new Date(acct.token_expiry).toISOString()
-                : undefined;
-            return {
-              kind: 'logged_in',
-              account: {
-                ...(typeof acct.email === 'string' && acct.email.trim() !== ''
-                  ? { email: acct.email.trim() }
-                  : {}),
-                ...(expiresIso !== undefined ? { expiresAt: expiresIso } : {}),
-              },
-            };
-          }
-        }
-      }
-    } catch {
-      // Fall through to auth.json check if SQLite database is locked or uninitialized.
-    } finally {
-      try {
-        db?.close();
-      } catch {}
-    }
-  }
-
-  if (existsSync(authPath)) {
-    try {
-      const parsed = JSON.parse(readFileSync(authPath, 'utf8'));
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        for (const [providerId, rawEntry] of Object.entries(parsed as Record<string, unknown>)) {
-          if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) continue;
-          const entry = rawEntry as Record<string, unknown>;
-          const hasToken =
-            (typeof entry.access === 'string' && entry.access.trim() !== '') ||
-            (typeof entry.key === 'string' && entry.key.trim() !== '') ||
-            (typeof entry.token === 'string' && entry.token.trim() !== '') ||
-            (typeof entry.refresh === 'string' && entry.refresh.trim() !== '');
-          if (!hasToken) continue;
-          const expires =
-            typeof entry.expires === 'number' && Number.isFinite(entry.expires)
-              ? entry.expires
-              : undefined;
-          const hasRefresh = typeof entry.refresh === 'string' && entry.refresh.trim() !== '';
-          const expiresIso =
-            expires !== undefined && expires > 0 && !hasRefresh && expires <= nowMs
-              ? new Date(expires).toISOString()
-              : undefined;
-          return {
-            kind: 'logged_in',
-            account: {
-              ...(typeof entry.email === 'string' && entry.email.trim() !== ''
-                ? { email: entry.email.trim() }
-                : { displayName: providerId }),
-              ...(expiresIso !== undefined ? { expiresAt: expiresIso } : {}),
-            },
-          };
-        }
-      }
-    } catch {
-      // Malformed auth.json treated as logged out.
-    }
-  }
-
-  return { kind: 'logged_out' };
-}
-
 export { probeAntigravityLocalEmail };
 
 export function isRunnerAccountVendor(vendor: string): vendor is RunnerAccountVendor {
@@ -555,6 +399,10 @@ export class RunnerAccountsManager {
   private readonly home: string;
   private readonly statePath: string;
   private readonly runtimes: Record<RunnerAccountVendor, RunnerAccountRuntime>;
+  private readonly probeOpencodeAuth: (
+    installation: AvailableInstallation,
+    env: Record<string, string>,
+  ) => Promise<OpencodeAuthProbeResult>;
   private readonly disableHostProbes: boolean;
   private readonly probeTimeoutMs: number;
   private readonly now: () => number;
@@ -570,6 +418,10 @@ export class RunnerAccountsManager {
     this.probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
     this.now = options.now ?? (() => Date.now());
     this.onChange = options.onChange;
+    this.probeOpencodeAuth =
+      options.probeOpencodeAuth ??
+      ((installation, env) =>
+        probeOpencodeProviderAuth(installation, { env, timeoutMs: this.probeTimeoutMs }));
     this.runtimes = {
       claude: options.runtimes?.claude ?? (claudeRuntime as unknown as RunnerAccountRuntime),
       codex: options.runtimes?.codex ?? (codexRuntime as unknown as RunnerAccountRuntime),
@@ -890,7 +742,11 @@ export class RunnerAccountsManager {
           : vendor === 'devin'
             ? Promise.resolve(probeDevinLocalAuth(probeEnv))
             : instAvailable && vendor === 'opencode'
-              ? Promise.resolve(probeOpenCodeLocalAuth(probeEnv, this.now()))
+              ? withTimeout(
+                  this.probeOpencodeAuth(inst as AvailableInstallation, probeEnv),
+                  this.probeTimeoutMs,
+                  null,
+                )
               : Promise.resolve(null);
 
     const usagePromise =
@@ -1358,7 +1214,11 @@ export class RunnerAccountsManager {
         : vendor === 'devin'
           ? probeDevinLocalAuth(probeEnv)
           : instAvailable && vendor === 'opencode'
-            ? probeOpenCodeLocalAuth(probeEnv, this.now())
+            ? await withTimeout(
+                this.probeOpencodeAuth(inst as AvailableInstallation, probeEnv),
+                this.probeTimeoutMs,
+                null,
+              )
             : null;
 
     const auth =

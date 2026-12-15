@@ -1,0 +1,513 @@
+{
+  "schemaVersion": 1,
+  "package": "@botiverse/oar",
+  "installedVersion": "0.154.0",
+  "entries": {
+    "root-export:checkSuggestedVersion": {
+      "status": "used"
+    },
+    "root-export:claudeInstallation": {
+      "status": "exempt",
+      "reason": "Cairn probes Claude via claudeRuntime.installation() rather than standalone claudeInstallation helper"
+    },
+    "root-export:createOpencodeProviderAuth": {
+      "status": "used"
+    },
+    "root-export:createPiCliProviderAuth": {
+      "status": "used"
+    },
+    "root-export:createPiProviderAuth": {
+      "status": "used"
+    },
+    "root-export:createQwenProviderAuth": {
+      "status": "used"
+    },
+    "root-export:cursorNativeEnvironment": {
+      "status": "exempt",
+      "reason": "Cairn constructs Cursor subprocess env via createCursorRuntime({ execution: \"subprocess\" })"
+    },
+    "root-export:OpencodeProviderAuthError": {
+      "status": "exempt",
+      "reason": "Handled through uniform Error catch in probeOpencodeProviderAuth; error class exported for callers"
+    },
+    "root-export:openVoyage": {
+      "status": "used"
+    },
+    "root-export:orient": {
+      "status": "exempt",
+      "reason": "Cairn builds project orientation through AGENTS.md, coordinator prompts, and workspace context"
+    },
+    "root-export:parseSuggestedVersions": {
+      "status": "exempt",
+      "reason": "Cairn consumes suggestedVersions directly via checkSuggestedVersion()"
+    },
+    "root-export:QwenProviderAuthError": {
+      "status": "exempt",
+      "reason": "Handled through uniform Error catch in probeQwenProviderAuth; error class exported for callers"
+    },
+    "root-export:runCursorChild": {
+      "status": "exempt",
+      "reason": "Internal Cursor subprocess launcher; Cairn uses createCursorRuntime() high-level adapter"
+    },
+    "root-export:runtimeBrandIcon": {
+      "status": "used"
+    },
+    "root-export:runtimeBrands": {
+      "status": "used"
+    },
+    "root-export:serveMcpTools": {
+      "status": "used"
+    },
+    "root-export:SUGGESTED_VERSIONS_URL": {
+      "status": "exempt",
+      "reason": "Cairn reads bundled suggested-versions manifest offline rather than fetching remote URL at runtime"
+    },
+    "root-export:suggestedVersions": {
+      "status": "exempt",
+      "reason": "Cairn invokes checkSuggestedVersion() directly against pinned version entries"
+    },
+    "root-export:userShellEnvironment": {
+      "status": "exempt",
+      "reason": "Cairn daemon resolves managed runtime env via oar-runtime-env.ts and ensureStandardCliPathsInEnv()"
+    },
+    "root-export:utcInstantFromDate": {
+      "status": "exempt",
+      "reason": "Cairn uses standard Date.now() / ISO-8601 timestamps across SQLite and wire schemas"
+    },
+    "root-export:writeShellEnvironmentCapture": {
+      "status": "exempt",
+      "reason": "Cairn daemon captures and sanitizes runtime env in-memory without shell-capture temp files"
+    },
+    "runtime:antigravityRuntime": {
+      "status": "used"
+    },
+    "runtime:bottegaRuntime": {
+      "status": "used"
+    },
+    "runtime:claudeRuntime": {
+      "status": "used"
+    },
+    "runtime:codebuddyRuntime": {
+      "status": "used"
+    },
+    "runtime:codexRuntime": {
+      "status": "used"
+    },
+    "runtime:createBottegaRuntime": {
+      "status": "exempt",
+      "reason": "Cairn uses singleton bottegaRuntime directly without custom Bottega runtime overrides"
+    },
+    "runtime:createBubRuntime": {
+      "status": "used"
+    },
+    "runtime:createCursorRuntime": {
+      "status": "used"
+    },
+    "runtime:createCybionRuntime": {
+      "status": "used"
+    },
+    "runtime:createDimRuntime": {
+      "status": "used"
+    },
+    "runtime:createFxRuntime": {
+      "status": "used"
+    },
+    "runtime:createMiniMaxCodeRuntime": {
+      "status": "used"
+    },
+    "runtime:createMorphRuntime": {
+      "status": "used"
+    },
+    "runtime:createOiRuntime": {
+      "status": "used"
+    },
+    "runtime:createPiRuntime": {
+      "status": "used"
+    },
+    "runtime:createRuntimeRegistry": {
+      "status": "exempt",
+      "reason": "Cairn maintains unified 24-harness registry in packages/oar-runtime/src/harness-registry.ts"
+    },
+    "runtime:createVibeRuntime": {
+      "status": "used"
+    },
+    "runtime:devinRuntime": {
+      "status": "used"
+    },
+    "runtime:dshRuntime": {
+      "status": "used"
+    },
+    "runtime:factoryRuntime": {
+      "status": "used"
+    },
+    "runtime:grokRuntime": {
+      "status": "used"
+    },
+    "runtime:kimiRuntime": {
+      "status": "used"
+    },
+    "runtime:museRuntime": {
+      "status": "used"
+    },
+    "runtime:opencodeRuntime": {
+      "status": "used"
+    },
+    "runtime:piRuntime": {
+      "status": "exempt",
+      "reason": "Cairn constructs isolated Pi runtime via createPiRuntime() with custom agentDir/auth paths"
+    },
+    "runtime:qoderRuntime": {
+      "status": "used"
+    },
+    "runtime:qwenRuntime": {
+      "status": "used"
+    },
+    "runtime:RuntimeRegistry": {
+      "status": "exempt",
+      "reason": "Cairn maintains unified 24-harness registry in packages/oar-runtime/src/harness-registry.ts"
+    },
+    "session-method:abort": {
+      "status": "used"
+    },
+    "session-method:capabilities": {
+      "status": "used"
+    },
+    "session-method:compact": {
+      "status": "used"
+    },
+    "session-method:contextBreakdown": {
+      "status": "used"
+    },
+    "session-method:contextUsage": {
+      "status": "exempt",
+      "reason": "Cairn uses session.contextBreakdown() and stream usage records for context fullness reporting"
+    },
+    "session-method:deliver": {
+      "status": "used"
+    },
+    "session-method:dispose": {
+      "status": "used"
+    },
+    "session-method:effort": {
+      "status": "used"
+    },
+    "session-method:events": {
+      "status": "used"
+    },
+    "session-method:goal": {
+      "status": "used"
+    },
+    "session-method:graph": {
+      "status": "exempt",
+      "reason": "Cairn tracks parent/child task hierarchy in server SQLite and helper-crew orchestration"
+    },
+    "session-method:id": {
+      "status": "used"
+    },
+    "session-method:lastModelRequest": {
+      "status": "exempt",
+      "reason": "Cairn does not enable modelRequests:\"latest\" raw wire capture in production workers"
+    },
+    "session-method:model": {
+      "status": "used"
+    },
+    "session-method:nativeSessionFile": {
+      "status": "exempt",
+      "reason": "Cairn persists canonical stream records in server SQLite and oar-voyage/3 trajectories"
+    },
+    "session-method:placement": {
+      "status": "used"
+    },
+    "session-method:prompt": {
+      "status": "used"
+    },
+    "session-method:queue": {
+      "status": "used"
+    },
+    "session-method:rawEvents": {
+      "status": "used"
+    },
+    "session-method:records": {
+      "status": "used"
+    },
+    "session-method:resources": {
+      "status": "used"
+    },
+    "session-method:serviceTier": {
+      "status": "exempt",
+      "reason": "Cairn configures model/effort directly; vendor serviceTier negotiation is not exposed in UI"
+    },
+    "session-method:status": {
+      "status": "used"
+    },
+    "session-method:steer": {
+      "status": "used"
+    },
+    "session-method:steerOrQueue": {
+      "status": "exempt",
+      "reason": "Cairn uses session.deliver() which unifies prompt, steer, and queue transitions"
+    },
+    "session-method:stopTask": {
+      "status": "used"
+    },
+    "session-method:usage": {
+      "status": "used"
+    },
+    "session-method:withdraw": {
+      "status": "used"
+    },
+    "session-option:additionalDirectories": {
+      "status": "exempt",
+      "reason": "Cairn isolates each worker strictly inside its project worktree boundary"
+    },
+    "session-option:appendSystemPrompt": {
+      "status": "used"
+    },
+    "session-option:cwd": {
+      "status": "used"
+    },
+    "session-option:disallowedTools": {
+      "status": "used"
+    },
+    "session-option:effort": {
+      "status": "used"
+    },
+    "session-option:effortFallback": {
+      "status": "used"
+    },
+    "session-option:endTurnProcessesOnAbort": {
+      "status": "used"
+    },
+    "session-option:env": {
+      "status": "used"
+    },
+    "session-option:ephemeral": {
+      "status": "exempt",
+      "reason": "Cairn worker sessions persist transcripts for resume and follow-up turns"
+    },
+    "session-option:fork": {
+      "status": "exempt",
+      "reason": "Cairn spawns new worktrees/tasks via Coordinator dispatch rather than in-place session forking"
+    },
+    "session-option:goals": {
+      "status": "exempt",
+      "reason": "Cairn tracks structured goals via Coordinator todo/task state in SQLite"
+    },
+    "session-option:launchArgs": {
+      "status": "exempt",
+      "reason": "Cairn avoids arbitrary vendor CLI launchArgs to keep runtime invocation portable across 24 harnesses"
+    },
+    "session-option:maxTokens": {
+      "status": "exempt",
+      "reason": "Cairn defers output token ceilings to each model/runtime default"
+    },
+    "session-option:mcpServers": {
+      "status": "used"
+    },
+    "session-option:model": {
+      "status": "used"
+    },
+    "session-option:modelRequests": {
+      "status": "exempt",
+      "reason": "Cairn records raw events via openVoyage rather than raw HTTP model request payloads"
+    },
+    "session-option:name": {
+      "status": "used"
+    },
+    "session-option:nativeMemoryDefault": {
+      "status": "used"
+    },
+    "session-option:nativePermissions": {
+      "status": "exempt",
+      "reason": "Cairn enforces workspace and MCP tool boundaries via host tools bridge"
+    },
+    "session-option:outputSchema": {
+      "status": "exempt",
+      "reason": "Cairn workers produce free-form code/tool outputs rather than constrained JSON-schema responses"
+    },
+    "session-option:resume": {
+      "status": "used"
+    },
+    "session-option:resumeCwdPageTimeoutMs": {
+      "status": "exempt",
+      "reason": "Cairn relies on OAR default resume cwd lookup timeout"
+    },
+    "session-option:retainedBytes": {
+      "status": "used"
+    },
+    "session-option:serviceTier": {
+      "status": "used"
+    },
+    "session-option:serviceTierFallback": {
+      "status": "exempt",
+      "reason": "Cairn does not expose vendor serviceTier fallback knobs in product settings"
+    },
+    "session-option:sessionLogUpload": {
+      "status": "exempt",
+      "reason": "Cairn keeps session telemetry local in SQLite and optional oar-voyage/3 files"
+    },
+    "session-option:systemPrompt": {
+      "status": "exempt",
+      "reason": "Cairn uses appendSystemPrompt to preserve each harness native system instructions"
+    },
+    "session-option:telemetry": {
+      "status": "used"
+    },
+    "session-option:userConfiguration": {
+      "status": "used"
+    },
+    "session-option:userQuestions": {
+      "status": "exempt",
+      "reason": "Cairn relays worker questions through Cairn MCP ask_user / approval cards"
+    },
+    "observe-fn:appRequestKind": {
+      "status": "used"
+    },
+    "observe-fn:appRequestText": {
+      "status": "used"
+    },
+    "observe-fn:awaitIdle": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:awaitTurnEnd": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:classifyTool": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:contextUsageOf": {
+      "status": "used"
+    },
+    "observe-fn:eventsOf": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:failureAdvice": {
+      "status": "used"
+    },
+    "observe-fn:failureText": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:graphOf": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:groupToolActivity": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:initialConversation": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:initialSessionView": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:initialStatus": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:initialTaskState": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:mcpStartupOf": {
+      "status": "used"
+    },
+    "observe-fn:noticeText": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:noticeTone": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:observeAgent": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:observeStalls": {
+      "status": "used"
+    },
+    "observe-fn:phaseLabel": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:promptAndWait": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:REDACTION_RULES": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:redactRecord": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:reduceConversation": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:reduceSessionView": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:reduceStatus": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:reduceTasks": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:reduceTaskState": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:simpleStateOf": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:statusOf": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:tasksOf": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:taskStatusLabel": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:toolActionLabel": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:toolGroupSummary": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:toolResultText": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:turnEndAfter": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "observe-fn:usageOf": {
+      "status": "used"
+    },
+    "observe-fn:userQuestionOf": {
+      "status": "exempt",
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    }
+  }
+}

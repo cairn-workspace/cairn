@@ -171,6 +171,8 @@ jobs:
         run: pnpm check:oar-zero-stale
       - name: OAR boundary gate
         run: pnpm check:oar-boundary
+      - name: OAR exhaustive coverage & drift gate (s248)
+        run: pnpm check:oar-drift
       - name: Feature inventory, simulation & mutation gates (s175)
         if: needs.changes.outputs.has-code != 'false'
         env:
@@ -229,7 +231,7 @@ jobs:
           node scripts/ops/install-gitleaks.mjs --dest "$RUNNER_TEMP/gitleaks-bin"
           echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
       - name: Landing and merge-queue tests
-        run: node --test scripts/ops/merge-queue-invariants.test.mjs scripts/oar-zero-stale-scan.test.mjs scripts/oar-boundary-gate.test.mjs scripts/knip-production-gate.test.mjs scripts/ops/push-queue.test.mjs scripts/ops/main-guard.test.mjs scripts/ops/rebase-equivalence.test.mjs scripts/ops/release-gate.test.mjs scripts/ops/release-plan.test.mjs scripts/prepush.test.mjs scripts/ops/preflight-fast-gate.test.mjs scripts/ops/runner-release-decide.test.mjs scripts/ops/check-runner-runtime.test.mjs scripts/ops/check-virtual-store.test.mjs
+        run: node --test scripts/ops/merge-queue-invariants.test.mjs scripts/oar-zero-stale-scan.test.mjs scripts/oar-boundary-gate.test.mjs scripts/ops/oar-drift-audit.test.mjs scripts/knip-production-gate.test.mjs scripts/ops/push-queue.test.mjs scripts/ops/main-guard.test.mjs scripts/ops/rebase-equivalence.test.mjs scripts/ops/release-gate.test.mjs scripts/ops/release-plan.test.mjs scripts/prepush.test.mjs scripts/ops/preflight-fast-gate.test.mjs scripts/ops/runner-release-decide.test.mjs scripts/ops/check-runner-runtime.test.mjs scripts/ops/check-virtual-store.test.mjs
       - name: Production operations tests
         run: node --test scripts/ops/backup-server-db.test.mjs scripts/ops/push-test.test.mjs scripts/ops/push-worker.test.mjs scripts/ops/deploy-self.test.mjs scripts/ops/restore-drill.test.mjs scripts/ops/restore-drill-service.test.mjs scripts/ops/secret-scan.test.mjs scripts/ops/secret-redaction.test.mjs scripts/ops/agent-passage.test.mjs scripts/ops/self-use-scorecard.test.mjs scripts/ops/seed-prod-scale-state.test.mjs
       - name: Test-selection and isolation tests

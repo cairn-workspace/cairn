@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { Cursor } from '@botiverse/oar';
 import {
   type HarnessRuntime,
@@ -52,6 +54,7 @@ import {
   mcpStartupOf,
   type OpenStep,
   observeStalls,
+  openVoyage,
   type PromptOptions,
   type RawEvent,
   type RefusedSessionOptions,
@@ -68,6 +71,7 @@ import {
   type StallInfo,
   UnsupportedOptionError,
   type UserQuestionAnswer,
+  type VoyageRecorder,
 } from './runtimes.js';
 import { oarWorkerSessionOptions } from './session-options.js';
 import { CAIRN_BUILTIN_SKILL_INSTRUCTIONS } from './skills/genui/index.js';
@@ -667,6 +671,7 @@ export interface OarWorkerAdapterOptions {
   readonly onMcpStartupFailure?: (failures: ReadonlyMap<string, McpStartupStatus>) => void;
   readonly stallAfterMs?: number;
   readonly onStall?: (info: StallInfo) => void;
+  readonly voyagePath?: string;
 }
 
 export const DEFAULT_OAR_STALL_AFTER_MS = 120_000;
@@ -1074,6 +1079,7 @@ export async function runOarWorkerSession(
   let openedSession: OarRuntimeSession | undefined;
   let runtimeSessionId: string | null = null;
   let unsubscribe: (() => void) | undefined;
+  let voyageRecorder: VoyageRecorder | undefined;
   let hostToolsBridge: HostToolsBridge | HttpHostToolsBridge | undefined;
   const stdioMcpProxies: StdioMcpProxy[] = [];
   // An unsupported `appendSystemPrompt` is recorded before the lifecycle exists, then
@@ -1680,9 +1686,33 @@ export async function runOarWorkerSession(
               },
             })
           : undefined;
+      const explicitVoyagePath = options.voyagePath?.trim();
+      const envVoyageDir = process.env.CAIRN_VOYAGE_DIR?.trim();
+      const resolvedVoyagePath =
+        explicitVoyagePath && explicitVoyagePath.length > 0
+          ? explicitVoyagePath
+          : envVoyageDir && envVoyageDir.length > 0
+            ? join(envVoyageDir, `${input.sessionId.replace(/[^a-zA-Z0-9._-]/g, '_')}.voyage.jsonl`)
+            : undefined;
+      if (resolvedVoyagePath !== undefined) {
+        try {
+          mkdirSync(dirname(resolvedVoyagePath), { recursive: true });
+          voyageRecorder = openVoyage(resolvedVoyagePath, {
+            runtime,
+            ...(input.model !== undefined ? { model: input.model } : {}),
+            cwd: input.cwd ?? process.cwd(),
+            sessionId: input.sessionId,
+            startedAt: Date.now(),
+            recorder: 'cairn-oar-worker',
+          });
+        } catch {
+          voyageRecorder = undefined;
+        }
+      }
       const unsubscribeRaw = session.rawEvents(
         (record) => {
           try {
+            voyageRecorder?.record(record);
             observeMcpStartup(record);
             for (const observer of fanOutObservers) {
               observer(record);
@@ -1936,6 +1966,9 @@ export async function runOarWorkerSession(
     };
     const terminalStatus = failureOverride !== undefined ? 'failed' : terminal.status;
     const terminalError = failureOverride ?? terminal.error;
+    try {
+      voyageRecorder?.end(terminalError ?? terminalStatus);
+    } catch {}
     // Warm-ended sessions already emitted their turn's terminal records before reporting
     // `completed`; emitting again here would duplicate them on keepalive expiry or stop.
     if (!(warmEnded && failureOverride === undefined)) {
