@@ -70,6 +70,7 @@ describe('s246 OAR session capabilities (compact, setModel, setEffort, contextBr
 
     const okRes = await askSideQuestion(withSide, INSTALLATION, {
       sessionId: 'sess-s246-2',
+      cwd: '/tmp',
       question: 'what is the current branch?',
     });
     expect(okRes).toEqual({ kind: 'ok', answer: 'side:what is the current branch?' });
@@ -82,6 +83,7 @@ describe('s246 OAR session capabilities (compact, setModel, setEffort, contextBr
     } as unknown as Runtime;
     const unsupportedRes = await askSideQuestion(withoutSide, INSTALLATION, {
       sessionId: 'sess-s246-2',
+      cwd: '/tmp',
       question: 'what is the current branch?',
     });
     expect(unsupportedRes).toEqual({

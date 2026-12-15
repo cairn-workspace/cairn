@@ -3866,6 +3866,161 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "cwd": {
+          "type": "string",
+        },
+        "payload": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "const": "compact",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "action",
+              ],
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "const": "contextBreakdown",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "action",
+              ],
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "const": "setModel",
+                  "type": "string",
+                },
+                "model": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+              },
+              "required": [
+                "action",
+                "model",
+              ],
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "const": "setEffort",
+                  "type": "string",
+                },
+                "effort": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+              },
+              "required": [
+                "action",
+                "effort",
+              ],
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "const": "sideQuestion",
+                  "type": "string",
+                },
+                "model": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "question": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+              },
+              "required": [
+                "action",
+                "question",
+              ],
+              "type": "object",
+            },
+          ],
+        },
+        "requestId": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string",
+        },
+        "runEpoch": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer",
+        },
+        "runtime": {
+          "enum": [
+            "claude",
+            "codex",
+            "antigravity",
+            "devin",
+            "opencode",
+            "pi",
+            "cursor",
+            "kimi",
+            "grok",
+            "qwen",
+            "qoder",
+            "codebuddy",
+            "factory",
+            "bottega",
+            "dsh",
+            "muse",
+            "morph",
+            "cybion",
+            "dim",
+            "bub",
+            "minimax-code",
+            "fx",
+            "vibe",
+            "oi",
+            "acp",
+          ],
+          "type": "string",
+        },
+        "runtimeSessionId": {
+          "minLength": 1,
+          "type": "string",
+        },
+        "sessionId": {
+          "type": "string",
+        },
+        "type": {
+          "const": "oar.worker.control",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "requestId",
+        "sessionId",
+        "runEpoch",
+        "payload",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "connectionId": {
           "maxLength": 64,
           "minLength": 1,

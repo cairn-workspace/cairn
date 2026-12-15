@@ -146,9 +146,7 @@ describe('s246 Coordinator Infinite Compaction & Session Capabilities', () => {
         id: 'chief-s246',
         teamId,
         userId: server.user.id,
-        name: 'Chief',
         createdAt: ts,
-        updatedAt: ts,
       })
       .run();
     db.insert(chiefThread)
@@ -217,7 +215,7 @@ describe('s246 Coordinator Infinite Compaction & Session Capabilities', () => {
       .from(chiefMessage)
       .where(eq(chiefMessage.threadId, 'thread-s246'))
       .all()
-      .filter((m) => m.content.includes(COMPACTION_ROW_KIND));
+      .filter((m) => String(m.content).includes(COMPACTION_ROW_KIND));
     expect(markers.length).toBeGreaterThanOrEqual(1);
 
     // contextBreakdown + sideQuestion + hot-switch
@@ -247,9 +245,7 @@ describe('s246 Coordinator Infinite Compaction & Session Capabilities', () => {
         id: 'chief-s246-cold',
         teamId,
         userId: server.user.id,
-        name: 'Chief',
         createdAt: ts,
-        updatedAt: ts,
       })
       .run();
     db.insert(chiefThread)

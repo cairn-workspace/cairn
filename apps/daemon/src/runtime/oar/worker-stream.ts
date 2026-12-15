@@ -6,6 +6,8 @@ import type {
   MachineComputerFramesResponse,
   MachineOarSessionStatusBody,
   MachineOarWorkerAbortEvent,
+  MachineOarWorkerControlEvent,
+  MachineOarWorkerControlResultBody,
   MachineOarWorkerDisposeEvent,
   MachineOarWorkerEvent,
   MachineOarWorkerInputEvent,
@@ -231,7 +233,9 @@ export class OarWorkerSessionDispatcher {
     try {
       const { payload } = event;
       if (payload.action === 'sideQuestion') {
-        const runtime = resolveOarHarnessRuntime(event.runtime ?? 'claude');
+        const runtime = resolveOarHarnessRuntime(
+          event.runtime && event.runtime !== 'acp' ? event.runtime : 'claude',
+        );
         const installation = runtime.installation ? await runtime.installation() : null;
         if (installation === null || installation.kind !== 'available') {
           await sendResult({
@@ -482,7 +486,8 @@ export interface OarWorkerStreamEventHandlerOptions {
   readonly dispatcher: Pick<
     OarWorkerSessionDispatcher,
     'enqueue' | 'input' | 'abort' | 'dispose' | 'stopTask'
-  >;
+  > &
+    Partial<Pick<OarWorkerSessionDispatcher, 'control'>>;
   readonly onHello?: (connectionId: string) => void;
   readonly onComputerScreen?: (channel: ComputerScreenRequest) => void | Promise<void>;
   readonly onComputerClipboard?: (
@@ -676,7 +681,7 @@ export function createOarWorkerStreamEventHandler(
         options.dispatcher.stopTask(event);
         return;
       case 'oar.worker.control':
-        runAsync(() => options.dispatcher.control(event));
+        runAsync(() => options.dispatcher.control?.(event));
         return;
       default: {
         const _exhaustive: never = event;

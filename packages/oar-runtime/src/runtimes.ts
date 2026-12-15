@@ -58,7 +58,6 @@ export function resolveDefaultCybionRuntime(env: NodeJS.ProcessEnv = process.env
 export const cybionRuntime: Runtime = resolveDefaultCybionRuntime();
 
 export {
-  type AskSideQuestion,
   type AvailableInstallation,
   antigravityRuntime,
   bottegaRuntime,

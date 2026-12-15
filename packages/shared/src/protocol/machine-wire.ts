@@ -1268,6 +1268,12 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/oar/sessions/{id}/control-result',
+    reason:
+      '[design] OAR runner response for session control actions (compact, contextBreakdown, setModel, setEffort, sideQuestion)',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/oar/sessions/{id}/checkpoint',
     reason: '[design] OAR runner write of a view checkpoint for its owned session',
   },

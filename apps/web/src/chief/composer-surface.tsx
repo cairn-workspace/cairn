@@ -159,14 +159,14 @@ export function ComposerSurface({
   const [breakdown, setBreakdown] = useState<OarContextBreakdown | null>(null);
   const [compacting, setCompacting] = useState(false);
   const handleLoadBreakdown = useCallback(() => {
-    if (!live || !thread || !threadId) return;
+    if (!live || !thread || !threadId || !teamId) return;
     void fetchChiefContextBreakdown({ teamId, threadId }).then(
       (res) => setBreakdown(res),
       () => {},
     );
   }, [live, thread, teamId, threadId]);
   const handleCompact = useCallback(() => {
-    if (!live || !thread || !threadId || compacting) return;
+    if (!live || !thread || !threadId || !teamId || compacting) return;
     setCompacting(true);
     void compactChiefThread({ teamId, threadId }).then(
       () => {

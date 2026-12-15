@@ -206,7 +206,7 @@ interface PendingWorkerControl {
   timer: ReturnType<typeof setTimeout>;
 }
 
-const pendingWorkerControls = new Map<string, PendingWorkerControl>();
+const pendingWorkerControls: Record<string, PendingWorkerControl> = {};
 
 async function dispatchOarWorkerControlWithResult(
   ctx: AppContext,
@@ -216,7 +216,8 @@ async function dispatchOarWorkerControlWithResult(
 ): Promise<MachineOarWorkerControlResultBody> {
   const row = sessionRow(ctx, sessionId);
   if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
-  if (!row.machineId || !ctx.machineHub.isConnected(row.machineId)) {
+  const machineId = row.machineId;
+  if (!machineId || !ctx.machineHub.isConnected(machineId)) {
     throw new HttpError(409, 'OAR runner is offline');
   }
   const requestId = `ctrl-${randomUUID()}`;
@@ -231,13 +232,13 @@ async function dispatchOarWorkerControlWithResult(
   });
   return new Promise<MachineOarWorkerControlResultBody>((resolve, reject) => {
     const timer = setTimeout(() => {
-      pendingWorkerControls.delete(requestId);
+      delete pendingWorkerControls[requestId];
       reject(new HttpError(504, `OAR worker control ${payload.action} timed out`));
     }, timeoutMs);
-    pendingWorkerControls.set(requestId, { resolve, reject, timer });
-    if (!ctx.machineHub.sendToMachine(row.machineId as string, event)) {
+    pendingWorkerControls[requestId] = { resolve, reject, timer };
+    if (!ctx.machineHub.sendToMachine(machineId, event)) {
       clearTimeout(timer);
-      pendingWorkerControls.delete(requestId);
+      delete pendingWorkerControls[requestId];
       reject(new HttpError(409, 'OAR runner is offline'));
     }
   });
@@ -1201,10 +1202,10 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     const sessionId = c.req.param('id');
     const body = parseWith(machineOarWorkerControlResultBodySchema, await jsonBody(c), 'body');
     machineSession(ctx, c, sessionId);
-    const pending = pendingWorkerControls.get(body.requestId);
+    const pending = pendingWorkerControls[body.requestId];
     if (pending) {
       clearTimeout(pending.timer);
-      pendingWorkerControls.delete(body.requestId);
+      delete pendingWorkerControls[body.requestId];
       pending.resolve(body);
     }
     return c.json({ ok: true });

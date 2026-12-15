@@ -1117,7 +1117,7 @@ export class OarCoordinatorSupervisor {
     }
     await this.reopenFreshSession(managed);
     recordCompactionMarker(
-      { db: this.deps.db, hub: this.deps.hub },
+      { db: this.deps.db, hub: this.deps.convHub },
       {
         threadId: managed.threadId,
         firstKept: `${managed.sessionId}:epoch-${managed.live.runEpoch}`,
@@ -1205,7 +1205,7 @@ export class OarCoordinatorSupervisor {
       const outcome = await managed.live.compact();
       if (outcome.kind === 'completed') {
         recordCompactionMarker(
-          { db: this.deps.db, hub: this.deps.hub },
+          { db: this.deps.db, hub: this.deps.convHub },
           {
             threadId: managed.threadId,
             firstKept: `${managed.sessionId}:epoch-${managed.live.runEpoch}`,
@@ -1220,7 +1220,7 @@ export class OarCoordinatorSupervisor {
     await this.reopenFreshSession(managed);
     managed.pendingHandoff = true;
     recordCompactionMarker(
-      { db: this.deps.db, hub: this.deps.hub },
+      { db: this.deps.db, hub: this.deps.convHub },
       {
         threadId: managed.threadId,
         firstKept: `${managed.sessionId}:epoch-${managed.live.runEpoch}`,
@@ -1302,6 +1302,7 @@ export class OarCoordinatorSupervisor {
     }
     return askSideQuestion(managed.live.runtimeImpl, managed.live.installation, {
       sessionId: managed.live.runtimeSessionId,
+      cwd: managed.cwd,
       question,
       ...(model !== undefined ? { model } : {}),
     });
