@@ -52,11 +52,7 @@ import {
   revokeAllExternalBrowserSessions,
 } from './services/browser-session.js';
 import { closeQuestionsOwnerWrotePast } from './services/chief-question-store.js';
-import {
-  setCoordinatorCacheAudit,
-  setCoordinatorInServer,
-  setCoordinatorWake,
-} from './services/coordinator-context.js';
+import { setCoordinatorCacheAudit, setCoordinatorWake } from './services/coordinator-context.js';
 import { coordinatorMachineDeps } from './services/coordinator-machine-deps.js';
 import { setCoordinatorSignal } from './services/coordinator-signal.js';
 import { runDataMigrationOnce } from './services/data-migrations.js';
@@ -226,7 +222,6 @@ if (seedLocalMachine(db, seeded.team.id) === 'blocked') {
     'an enrolled machine holds the server hostname; the local-machine row stays unseeded until it is renamed or removed',
   );
 }
-setCoordinatorInServer(true);
 logger.info(seedDefaultRouting(db), 'default routing rules and policies');
 runDataMigrationOnce(db, 'token-usage-cost-backfill', () => backfillTokenUsageCost(db));
 runDataMigrationOnce(db, 'token-usage-cost-catalog-backfill', () => backfillTokenUsageCost(db));

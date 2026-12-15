@@ -41,7 +41,6 @@ import {
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './chief-question-store.js';
 import { stepScopeProject } from './chief-rows.js';
 import { recordChiefStop, steeredMessageScopes } from './chief-turns.js';
-import { coordinatorInServerEnabled, coordinatorRunsOnPi } from './coordinator-context.js';
 import {
   clearRelayResponsiveness,
   trackRelayResponsivenessClaim,
@@ -70,13 +69,8 @@ import { insertGateAnnouncement } from './transcript.js';
 import { turnProvenance } from './turn-provenance.js';
 import { pendingWorkerQuestions } from './worker-question-store.js';
 
-export interface ChiefSubscriptionBind {
-  runtime: 'claude-code' | 'devin' | 'antigravity';
-  teamId: string;
-}
-
 export function serverTurnModel(db: Db, teamId: string, stepRow: StepRow): StepRanModel | null {
-  if (!coordinatorInServerEnabled() || stepRow.kind !== 'chief') return null;
+  if (stepRow.kind !== 'chief') return null;
   const route = coordinatorRoute(db, teamId, stepScopeProject(db, stepRow), stepRow.buildId);
   const model = route;
   if (model === null || model.provider === null || model.modelId === null) return null;
@@ -92,7 +86,6 @@ export function claimPendingChiefStep(
   stepRow: StepRow,
   options: {
     machineId: string | null;
-    bind?: ChiefSubscriptionBind | string | null;
     model?: StepRanModel | null;
     fallback?: StepFallbackRow | null;
     mcpGrant?: string[] | null;
@@ -101,57 +94,44 @@ export function claimPendingChiefStep(
     stillAuthorized?: () => boolean;
   },
 ): StepRow | null {
-  const _bind =
-    typeof options.bind === 'string'
-      ? { runtime: 'claude-code' as const, teamId: options.bind }
-      : (options.bind ?? null);
+  if (options.machineId !== null) return null;
   const claimed = db.transaction((tx) => {
     const claimedAt = Math.max(nowMs(), (stepRow.claimedAt ?? 0) + 1);
     if (options.stillAuthorized !== undefined && !options.stillAuthorized()) return null;
-    if (options.machineId === null) {
-      // In-server Chief Coordinator: the `coordinator_input` queue itself is the
-      // durable claim. The legacy `step` lease cannot be acquired any more, so
-      // verify the queued turn is still pending in the same transaction and use
-      // its existence as the claim.
-      const input = tx
-        .select({ id: coordinatorInput.id })
-        .from(coordinatorInput)
-        .where(
-          and(
-            eq(coordinatorInput.stepId, stepRow.id),
-            eq(coordinatorInput.kind, 'initial'),
-            eq(coordinatorInput.state, 'pending'),
-          ),
-        )
-        .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
-        .get();
-      if (input === undefined) return null;
-      tx.update(coordinatorInput)
-        .set({ conversationId: stepRow.buildId })
-        .where(eq(coordinatorInput.id, input.id))
-        .run();
-      // A renewed attempt must not inherit a stop row left by a previous attempt.
-      tx.delete(chiefMessage)
-        .where(eq(chiefMessage.id, `chief-stop-${stepRow.id}`))
-        .run();
-      tx.update(chiefThread)
-        .set({
-          activeRun: { phase: 'chief', stepId: stepRow.id, claimedAt },
-          updatedAt: claimedAt,
-        })
-        .where(eq(chiefThread.id, stepRow.buildId))
-        .run();
-      return {
-        ...stepRow,
-        status: 'claimed' as const,
-        machineId: null,
-        claimedAt,
-        mcpGrant: options.mcpGrant ?? null,
-      };
-    }
-    // In-server Chief Coordinator runs only (`options.machineId === null`);
-    // machine-hosted step leases were retired with the `step` table.
-    return null;
+    const input = tx
+      .select({ id: coordinatorInput.id })
+      .from(coordinatorInput)
+      .where(
+        and(
+          eq(coordinatorInput.stepId, stepRow.id),
+          eq(coordinatorInput.kind, 'initial'),
+          eq(coordinatorInput.state, 'pending'),
+        ),
+      )
+      .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
+      .get();
+    if (input === undefined) return null;
+    tx.update(coordinatorInput)
+      .set({ conversationId: stepRow.buildId })
+      .where(eq(coordinatorInput.id, input.id))
+      .run();
+    tx.delete(chiefMessage)
+      .where(eq(chiefMessage.id, `chief-stop-${stepRow.id}`))
+      .run();
+    tx.update(chiefThread)
+      .set({
+        activeRun: { phase: 'chief', stepId: stepRow.id, claimedAt },
+        updatedAt: claimedAt,
+      })
+      .where(eq(chiefThread.id, stepRow.buildId))
+      .run();
+    return {
+      ...stepRow,
+      status: 'claimed' as const,
+      machineId: null,
+      claimedAt,
+      mcpGrant: options.mcpGrant ?? null,
+    };
   });
   if (claimed !== null) {
     openTurnCapture(stepRow.id);
@@ -523,8 +503,7 @@ export function recordStepUsage(
 ): void {
   const { db } = deps;
   const usageTeamId = stepTeamId(deps, stepRow);
-  const mirrorsTurnUsage =
-    coordinatorRunsOnPi() && stepRow.kind === 'chief' && isChiefConversation(stepRow.buildId);
+  const mirrorsTurnUsage = stepRow.kind === 'chief' && isChiefConversation(stepRow.buildId);
   db.transaction((tx) => {
     for (const u of usage) {
       const prior = db

@@ -13,7 +13,6 @@ import {
 } from '../src/db/schema.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/chief-store.js';
-import { setCoordinatorInServer } from '../src/services/coordinator-context.js';
 import { consumeCoordinatorInput } from '../src/services/coordinator-inputs.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
@@ -27,7 +26,6 @@ afterEach(async () => {
   for (const dispose of disposables.splice(0).reverse()) {
     await dispose();
   }
-  setCoordinatorInServer(false);
 });
 
 function setupFailedTodoFixture(s: TestServer) {
@@ -497,7 +495,6 @@ describe('s229: watch:failed wake storm & [wake:…] plain-text leak', () => {
       },
     };
 
-    setCoordinatorInServer(true);
     const coordinator = startCoordinator({
       machine: {
         db: s.db,

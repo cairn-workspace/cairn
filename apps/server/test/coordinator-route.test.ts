@@ -2,7 +2,6 @@ import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { machine as machineTable, routingRule } from '../src/db/schema.js';
-import { setCoordinatorInServer } from '../src/services/coordinator-context.js';
 import { coordinatorRoute } from '../src/services/coordinator-route.js';
 import { createProvider } from '../src/services/providers.js';
 import { bootServer, issueApiKey, type TestServer } from './helpers.js';
@@ -58,12 +57,10 @@ function addAnthropicKey(w: World, providerId = 'anthropic', apiKey: string | nu
 describe('the coordinator route (D70 C5, now read from the coordinator routing rule)', () => {
   test('coordinatorRoute: a keyed Anthropic provider is the default route and writes no rule', async () => {
     const w = await world();
-    setCoordinatorInServer(true);
     addAnthropicKey(w);
     expect(coordinatorRoute(w.s.db, w.teamId)).toMatchObject({ provider: 'anthropic' });
     expect(
       w.s.db.select().from(routingRule).where(eq(routingRule.use, 'coordinator')).all(),
     ).toEqual([]);
-    setCoordinatorInServer(false);
   });
 });

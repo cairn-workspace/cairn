@@ -23,11 +23,8 @@ import { coordinatorProfile } from './routing-rules.js';
 export {
   contextWindowOf,
   coordinatorCacheAuditSnapshot,
-  coordinatorInServerEnabled,
-  coordinatorRunsOnPi,
   DEFAULT_CONTEXT_WINDOW,
   setCoordinatorCacheAudit,
-  setCoordinatorInServer,
   setCoordinatorWake,
   wakeCoordinator,
 } from './coordinator-mode.js';

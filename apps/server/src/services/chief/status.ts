@@ -12,11 +12,7 @@ import { chief, chiefThread, coordinatorInput, machine, todo } from '../../db/sc
 import { notChiefSideThread } from '../chief-rows.js';
 import { type ChiefDeps, ensureChief, type ThreadRow } from '../chief-store.js';
 import { chiefPendingMessages, hasRunningChiefTurn } from '../chief-turns.js';
-import {
-  channelUsageSummary,
-  coordinatorRunsOnPi,
-  lastTurnContext,
-} from '../coordinator-context.js';
+import { channelUsageSummary, lastTurnContext } from '../coordinator-context.js';
 import {
   antigravityUsable,
   antigravityUsesHostLogin,
@@ -150,7 +146,7 @@ export function getChiefEnvelope(
   return {
     chief: toChiefRecord(row, agentRow),
     agentActor: agentRow ? coordinatorRecordOf(agentRow) : null,
-    context: coordinatorRunsOnPi() ? lastTurnContext(deps.db, row, threadId) : null,
+    context: lastTurnContext(deps.db, row, threadId),
     usage: channelUsageSummary(deps.db, row, threadId),
     watches: refreshWatches(deps, row.watches),
     wakes: row.wakes,

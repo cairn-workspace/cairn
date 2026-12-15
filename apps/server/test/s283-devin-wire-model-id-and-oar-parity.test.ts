@@ -2,7 +2,6 @@ import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { machine as machineTable } from '../src/db/schema.js';
-import { setCoordinatorInServer } from '../src/services/coordinator-context.js';
 import { coordinatorRoute } from '../src/services/coordinator-route.js';
 import { resolveWorkerRouteCandidates } from '../src/services/oar-worker-dispatch.js';
 import { upsertRoutingRule } from '../src/services/routing-rules.js';
@@ -27,35 +26,30 @@ function setupServer() {
 describe('s283: OAR harness coordinator parity & Devin ACP wire model IDs', () => {
   test('coordinatorRoute accepts OAR harnesses (claude-code, codex, devin) without pi-only refusal', async () => {
     const s = setupServer();
-    setCoordinatorInServer(true);
-    try {
-      const key = await issueApiKey(s);
-      await s.app.request('/api/machine/enroll', {
-        method: 'POST',
-        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-        body: JSON.stringify(
-          readyMachine({ teamId: s.team.id, name: 'oar-mbp', cliVersion: '9.9.9' }),
-        ),
+    const key = await issueApiKey(s);
+    await s.app.request('/api/machine/enroll', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify(
+        readyMachine({ teamId: s.team.id, name: 'oar-mbp', cliVersion: '9.9.9' }),
+      ),
+    });
+    const machineId = s.db.select().from(machineTable).get()!.id;
+
+    for (const [provider, modelId] of [
+      ['claude-code', 'claude-opus-4-6'],
+      ['codex', 'gpt-5.4'],
+      ['devin', 'swe-2-1-medium'],
+    ] as const) {
+      upsertRoutingRule(s.db, s.team.id, 'coordinator', {
+        machineId,
+        provider,
+        modelId,
+        thinkingLevel: null,
       });
-      const machineId = s.db.select().from(machineTable).get()!.id;
 
-      for (const [provider, modelId] of [
-        ['claude-code', 'claude-opus-4-6'],
-        ['codex', 'gpt-5.4'],
-        ['devin', 'swe-2-1-medium'],
-      ] as const) {
-        upsertRoutingRule(s.db, s.team.id, 'coordinator', {
-          machineId,
-          provider,
-          modelId,
-          thinkingLevel: null,
-        });
-
-        const route = coordinatorRoute(s.db, s.team.id);
-        expect(route).toMatchObject({ provider, modelId });
-      }
-    } finally {
-      setCoordinatorInServer(false);
+      const route = coordinatorRoute(s.db, s.team.id);
+      expect(route).toMatchObject({ provider, modelId });
     }
   });
 

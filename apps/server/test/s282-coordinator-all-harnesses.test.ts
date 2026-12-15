@@ -16,7 +16,7 @@ import { startCoordinator } from '../src/coordinator/index.js';
 import { chief, chiefMessage, chiefThread, coordinatorInput } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { sendChiefMessage } from '../src/services/chief.js';
-import { setCoordinatorInServer, setCoordinatorWake } from '../src/services/coordinator-context.js';
+import { setCoordinatorWake } from '../src/services/coordinator-context.js';
 import { coordinatorTurnRow } from '../src/services/coordinator-inputs.js';
 import { coordinatorRoute, coordinatorRouteVerdict } from '../src/services/coordinator-route.js';
 import { claimPendingChiefStep, serverTurnModel } from '../src/services/coordinator-steps.js';
@@ -27,7 +27,6 @@ import { bootServer, seedRoute, type TestServer } from './helpers.js';
 const disposables: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
   setCoordinatorWake(() => {});
-  setCoordinatorInServer(false);
   for (const dispose of disposables.splice(0)) {
     await dispose();
   }
@@ -186,7 +185,6 @@ describe('s282: Coordinator removes pi-only claim gate across all 24 OAR harness
   test('all 24 OAR_MANAGED_HARNESSES (and claude-code alias) pass coordinatorRoute, serverTurnModel, claimPendingChiefStep, and backgroundModelRoute', () => {
     const s = bootServer({ claimHoldMs: 100 });
     disposables.push(() => s.dispose());
-    setCoordinatorInServer(true);
     seedAnthropicProvider(s);
     const threadId = createThread(s);
 
@@ -290,7 +288,6 @@ describe('s282: Coordinator removes pi-only claim gate across all 24 OAR harness
     async ({ harness, provider, modelId, expectedModel }) => {
       const s = bootServer({ claimHoldMs: 100 });
       disposables.push(() => s.dispose());
-      setCoordinatorInServer(true);
       if (provider === 'anthropic') seedAnthropicProvider(s);
       seedCoordinatorRule(s, provider, modelId);
 
@@ -358,7 +355,6 @@ describe('s282: Coordinator removes pi-only claim gate across all 24 OAR harness
   test('unavailable OAR runtime fails immediately with visible chief_turn_error instead of spinning in pending', async () => {
     const s = bootServer({ claimHoldMs: 100 });
     disposables.push(() => s.dispose());
-    setCoordinatorInServer(true);
     seedCoordinatorRule(s, 'antigravity', 'gemini-4-neon');
 
     const threadId = createThread(s, 'thread-missing-runtime');
@@ -423,7 +419,6 @@ describe('s282: Coordinator removes pi-only claim gate across all 24 OAR harness
   test('unconfigured coordinator provider fails immediately with visible chief_turn_error instead of spinning in pending', async () => {
     const s = bootServer({ claimHoldMs: 100 });
     disposables.push(() => s.dispose());
-    setCoordinatorInServer(true);
 
     const threadId = createThread(s, 'thread-unconfigured');
     const { map } = makeAllHarnessOverrides();
@@ -491,7 +486,6 @@ describe('s282: Coordinator removes pi-only claim gate across all 24 OAR harness
   test('switching a thread coordinator rule from pi to antigravity disposes the pi session and executes on antigravity', async () => {
     const s = bootServer({ claimHoldMs: 100 });
     disposables.push(() => s.dispose());
-    setCoordinatorInServer(true);
     seedAnthropicProvider(s);
     seedCoordinatorRule(s, 'anthropic', 'claude-sonnet-5-5');
 

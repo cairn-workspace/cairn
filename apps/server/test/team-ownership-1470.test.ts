@@ -13,10 +13,7 @@ import {
 import { HttpError } from '../src/lib/errors.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
 import { getChiefEnvelope } from '../src/services/chief.js';
-import {
-  DEFAULT_CONTEXT_WINDOW,
-  setCoordinatorInServer,
-} from '../src/services/coordinator-context.js';
+import { DEFAULT_CONTEXT_WINDOW } from '../src/services/coordinator-context.js';
 import { projectRepoRef, toProjectRecord } from '../src/services/git.js';
 import { AGENT_ID, executeWorkerMemoryTool, H, registerChiefHarness } from './chief-harness.js';
 
@@ -132,7 +129,6 @@ async function rejection(p: Promise<unknown>): Promise<HttpError> {
 
 describe('#1470 the chief envelope context.tokens: only this chief own threads are counted', () => {
   test('U9 another team chief turns do not enter the reading', () => {
-    setCoordinatorInServer(true);
     H.s.db
       .insert(chiefTurnUsage)
       .values({
@@ -166,7 +162,6 @@ describe('#1470 the chief envelope context.tokens: only this chief own threads a
       tokens: 2,
       contextWindow: DEFAULT_CONTEXT_WINDOW,
     });
-    setCoordinatorInServer(false);
   });
 });
 

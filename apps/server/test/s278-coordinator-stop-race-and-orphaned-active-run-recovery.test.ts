@@ -19,7 +19,7 @@ import {
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { endDeadChiefTurn, sweepOverlongChiefTurns } from '../src/services/chief-turns.js';
-import { setCoordinatorInServer, setCoordinatorWake } from '../src/services/coordinator-context.js';
+import { setCoordinatorWake } from '../src/services/coordinator-context.js';
 import { setCoordinatorSignal } from '../src/services/coordinator-signal.js';
 import { DEAD_TURN_MS } from '../src/services/dispatch-timeouts.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
@@ -31,7 +31,6 @@ const OWNER_TOKEN = 'owner-token-s278-stop-race';
 const disposables: Array<() => Promise<void> | void> = [];
 
 afterEach(async () => {
-  setCoordinatorInServer(false);
   setCoordinatorWake(() => {});
   setCoordinatorSignal(() => {});
   for (const dispose of disposables.splice(0)) {
@@ -275,7 +274,6 @@ describe('s278: coordinator stopTurn race & orphaned activeRun recovery', () => 
   });
 
   test('isolated-stack E2E: send follow-up + POST /stop race self-recovers without leaving orphaned activeRun', async () => {
-    setCoordinatorInServer(true);
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const threadId = seedChiefThread(s, 'chief-s278-e2e-race');
@@ -650,7 +648,6 @@ describe('s278: coordinator stopTurn race & orphaned activeRun recovery', () => 
   });
 
   test('startCoordinator startup recovery promotes orphaned pending steers and clears stale activeRun', async () => {
-    setCoordinatorInServer(true);
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     seedCoordinatorProvider(s, 'startup-recovery');
@@ -825,7 +822,6 @@ describe('s278: coordinator stopTurn race & orphaned activeRun recovery', () => 
   });
 
   test('isolated-stack HTTP E2E: follow-up message after >5min dead turn wakes active coordinator and settles activeRun', async () => {
-    setCoordinatorInServer(true);
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     seedCoordinatorProvider(s, 'dead-turn-e2e');

@@ -14,7 +14,6 @@ import {
 
 export { DEFAULT_CONTEXT_WINDOW };
 
-let inServer = false;
 let wakeThread: (threadId: string) => void = () => {};
 let readCacheAudit: (threadId?: string) => {
   summary: PromptCacheAuditSummary;
@@ -37,24 +36,12 @@ export function coordinatorCacheAuditSnapshot(threadId?: string): {
   return readCacheAudit(threadId);
 }
 
-export function setCoordinatorInServer(on: boolean): void {
-  inServer = on;
-}
-
-export function coordinatorInServerEnabled(): boolean {
-  return inServer;
-}
-
 export function setCoordinatorWake(wake: (threadId: string) => void): void {
   wakeThread = wake;
 }
 
 export function wakeCoordinator(threadId: string): void {
   wakeThread(threadId);
-}
-
-export function coordinatorRunsOnPi(): boolean {
-  return inServer;
 }
 
 export function contextWindowOf(db: Db, teamId: string, usageModel: string): number {

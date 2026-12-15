@@ -2,7 +2,6 @@ import { isHarnessRuntime } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { routingRule } from '../db/schema.js';
-import { coordinatorRunsOnPi } from './coordinator-mode.js';
 import { harnessRuntimeForTeamProvider } from './dispatch-eligibility.js';
 import {
   defaultCoordinatorRule,
@@ -32,8 +31,7 @@ export function coordinatorRouteVerdict(
   teamId: string,
   projectId: string | null = null,
   threadId: string | null = null,
-): { rule: CoordinatorRule } | { refusal: CoordinatorRouteRefusal; rule?: CoordinatorRule } | null {
-  if (!coordinatorRunsOnPi()) return null;
+): { rule: CoordinatorRule } | { refusal: CoordinatorRouteRefusal; rule?: CoordinatorRule } {
   const base = coordinatorRule(db, teamId) ?? defaultCoordinatorRule(db, teamId) ?? undefined;
   if (base === undefined) return { refusal: 'no-api-key-provider' };
   const rule = withProjectCoordinatorModel(db, base, projectId, threadId);
@@ -54,6 +52,6 @@ export function coordinatorRoute(
   threadId: string | null = null,
 ): CoordinatorRule | null {
   const verdict = coordinatorRouteVerdict(db, teamId, projectId, threadId);
-  if (verdict === null || 'refusal' in verdict) return null;
+  if ('refusal' in verdict) return null;
   return verdict.rule;
 }

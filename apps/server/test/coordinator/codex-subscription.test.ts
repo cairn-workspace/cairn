@@ -1,11 +1,10 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../../scripts/test-tmpdir.mjs';
 import { coordinatorApiKey, coordinatorProviders } from '../../src/coordinator/credentials.js';
 import { routingRule } from '../../src/db/schema.js';
-import { setCoordinatorInServer } from '../../src/services/coordinator-context.js';
 import { createLightweightModels } from '../../src/services/lightweight-model.js';
 import { createProvider } from '../../src/services/providers.js';
 import { bootServer } from '../helpers.js';
@@ -29,9 +28,7 @@ function codexHome(token: string | null): string {
   return home;
 }
 
-beforeEach(() => setCoordinatorInServer(true));
 afterEach(() => {
-  setCoordinatorInServer(false);
   if (savedHome === undefined) delete process.env.CODEX_HOME;
   else process.env.CODEX_HOME = savedHome;
   for (const d of disposers.splice(0)) d();

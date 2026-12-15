@@ -4,6 +4,7 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import {
+  chief as chiefTable,
   machine as machineTable,
   provider as providerTable,
   routingRule,
@@ -12,7 +13,6 @@ import {
   workPolicy,
 } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { setCoordinatorInServer } from '../src/services/coordinator-context.js';
 import { coordinatorRoute } from '../src/services/coordinator-route.js';
 import { builtinModelIds } from '../src/services/provider-catalog.js';
 import { createProvider } from '../src/services/providers.js';
@@ -511,9 +511,7 @@ describe('rules store provider ids, with a read-time default for Session', () =>
     seedRoute(s, 'coordinator', { provider: 'pi', modelId });
     expect(session(s)).toMatchObject({ provider: 'deepseek', modelId });
     expect(coordinatorProfile(s.db, s.team.id)).toMatchObject({ provider: 'deepseek', modelId });
-    setCoordinatorInServer(true);
     expect(coordinatorRoute(s.db, s.team.id)).toBeNull();
-    setCoordinatorInServer(false);
   });
 
   test('with no stored Session rule, a Claude subscription and a Runner with Claude Code give the routed default even while offline', () => {
@@ -540,7 +538,7 @@ describe('rules store provider ids, with a read-time default for Session', () =>
   test('a Runner with Claude Code logged out is no Session or Coordinator default, while a signed-in Runner is', () => {
     const s = bare();
     claudeRunner(s, true, { state: 'not-logged-in' });
-    const settings = () => listRoutingSettings(s.db, s.team.id, true);
+    const settings = () => listRoutingSettings(s.db, s.team.id);
     expect(settings().sessionDefault).toEqual({ reason: 'none', provider: null, modelId: null });
     expect(settings().coordinatorDefault).toEqual({
       reason: 'none',
@@ -597,39 +595,31 @@ describe('rules store provider ids, with a read-time default for Session', () =>
     const s = bare();
     addProvider(s, 'deepseek', { key: false, models: ['m0'], createdAt: 1 });
     addProvider(s, 'vani', { models: ['m1', 'm2'], createdAt: 2 });
-    setCoordinatorInServer(true);
-    try {
-      expect(coordinatorRoute(s.db, s.team.id)).toMatchObject({ provider: 'vani', modelId: 'm1' });
-      expect(coordinatorProfile(s.db, s.team.id)).toMatchObject({ provider: 'vani' });
-      expect(coordinatorMemoryOwner(s.db, s.team.id)).toBeUndefined();
-      expect(listRoutingSettings(s.db, s.team.id, true).coordinatorDefault).toEqual({
-        reason: 'provider',
-        provider: 'vani',
-        modelId: 'm1',
-      });
-      expect(listRoutingSettings(s.db, s.team.id, true).rules).toEqual([]);
-    } finally {
-      setCoordinatorInServer(false);
-    }
-    expect(coordinatorRoute(s.db, s.team.id)).toBeNull();
-    expect(listRoutingSettings(s.db, s.team.id).coordinatorDefault).toBeUndefined();
+    expect(coordinatorRoute(s.db, s.team.id)).toMatchObject({ provider: 'vani', modelId: 'm1' });
+    expect(coordinatorProfile(s.db, s.team.id)).toMatchObject({ provider: 'vani' });
+    expect(coordinatorMemoryOwner(s.db, s.team.id)).toBeUndefined();
+    expect(listRoutingSettings(s.db, s.team.id).coordinatorDefault).toEqual({
+      reason: 'provider',
+      provider: 'vani',
+      modelId: 'm1',
+    });
+    expect(listRoutingSettings(s.db, s.team.id).rules).toEqual([]);
   });
 
   test('every Coordinator routing reader sees the default, while memory and identity wait for a stored rule', () => {
     const s = bare();
-    addProvider(s, 'vani', { models: ['m1'] });
-    expect(coordinatorProfile(s.db, s.team.id)?.modelId ?? null).toBeNull();
     expect(coordinatorMemoryOwner(s.db, s.team.id)).toBeUndefined();
-    setCoordinatorInServer(true);
-    try {
-      expect(coordinatorProfile(s.db, s.team.id)?.modelId ?? null).toBe('m1');
-      expect(coordinatorMemoryOwner(s.db, s.team.id)).toBeUndefined();
-      const ruleId = seedRoute(s, 'coordinator', { provider: 'vani', modelId: 'm1' });
-      expect(coordinatorProfile(s.db, s.team.id)?.modelId ?? null).toBe('m1');
-      expect(coordinatorMemoryOwner(s.db, s.team.id)).toBe(ruleId);
-    } finally {
-      setCoordinatorInServer(false);
-    }
+    s.db
+      .insert(chiefTable)
+      .values({ id: 'chief-1', userId: s.user.id, teamId: s.team.id, createdAt: 1 })
+      .run();
+    expect(coordinatorMemoryOwner(s.db, s.team.id)).toBeUndefined();
+    addProvider(s, 'vani', { models: ['m1'] });
+    expect(coordinatorProfile(s.db, s.team.id)?.modelId ?? null).toBe('m1');
+    expect(coordinatorMemoryOwner(s.db, s.team.id)).toBe('chief-1');
+    const ruleId = seedRoute(s, 'coordinator', { provider: 'vani', modelId: 'm1' });
+    expect(coordinatorProfile(s.db, s.team.id)?.modelId ?? null).toBe('m1');
+    expect(coordinatorMemoryOwner(s.db, s.team.id)).toBe(ruleId);
   });
 
   test('of two Anthropic keys the Coordinator default takes the one added first', () => {
@@ -661,7 +651,7 @@ describe('rules store provider ids, with a read-time default for Session', () =>
 
   test('the Coordinator default prefers an Anthropic key, says when nothing can run it, and yields to a stored rule', () => {
     const s = bare();
-    const coordinatorDefault = () => listRoutingSettings(s.db, s.team.id, true).coordinatorDefault;
+    const coordinatorDefault = () => listRoutingSettings(s.db, s.team.id).coordinatorDefault;
     expect(coordinatorDefault()).toEqual({ reason: 'none', provider: null, modelId: null });
     addProvider(s, 'deepseek', { key: false, models: ['m0'] });
     expect(coordinatorDefault()).toEqual({ reason: 'none', provider: null, modelId: null });
@@ -695,7 +685,7 @@ describe('rules store provider ids, with a read-time default for Session', () =>
 
   test('a signed-in Claude Code Runner is the Coordinator default when nothing else can run it', () => {
     const s = bare();
-    const coordinatorDefault = () => listRoutingSettings(s.db, s.team.id, true).coordinatorDefault;
+    const coordinatorDefault = () => listRoutingSettings(s.db, s.team.id).coordinatorDefault;
     const none = { reason: 'none', provider: null, modelId: null };
     expect(coordinatorDefault()).toEqual(none);
     const machineId = claudeRunner(s);
@@ -706,19 +696,14 @@ describe('rules store provider ids, with a read-time default for Session', () =>
       provider: 'claude-code',
       modelId: 'claude-sonnet-5-5',
     });
-    setCoordinatorInServer(true);
-    try {
-      expect(coordinatorProfile(s.db, s.team.id)).toMatchObject({
-        provider: 'claude-code',
-        modelId: 'claude-sonnet-5-5',
-      });
-      expect(coordinatorRoute(s.db, s.team.id)).toMatchObject({
-        provider: 'claude-code',
-        modelId: 'claude-sonnet-5-5',
-      });
-    } finally {
-      setCoordinatorInServer(false);
-    }
+    expect(coordinatorProfile(s.db, s.team.id)).toMatchObject({
+      provider: 'claude-code',
+      modelId: 'claude-sonnet-5-5',
+    });
+    expect(coordinatorRoute(s.db, s.team.id)).toMatchObject({
+      provider: 'claude-code',
+      modelId: 'claude-sonnet-5-5',
+    });
     s.db
       .update(machineTable)
       .set({ claudeCodeReport: null })
@@ -729,7 +714,7 @@ describe('rules store provider ids, with a read-time default for Session', () =>
 
   test('an expired runner account is no Coordinator default, and a provider key still comes first', () => {
     const s = bare();
-    const coordinatorDefault = () => listRoutingSettings(s.db, s.team.id, true).coordinatorDefault;
+    const coordinatorDefault = () => listRoutingSettings(s.db, s.team.id).coordinatorDefault;
     claudeRunner(s);
     insertClaudeSubscription(s, {
       label: 'old',
@@ -749,7 +734,7 @@ describe('rules store provider ids, with a read-time default for Session', () =>
 
   test('a signed-in Antigravity or Devin Runner is the Coordinator default when no API key or Claude Runner can run it', () => {
     const s = bare();
-    const coordinatorDefault = () => listRoutingSettings(s.db, s.team.id, true).coordinatorDefault;
+    const coordinatorDefault = () => listRoutingSettings(s.db, s.team.id).coordinatorDefault;
     const none = { reason: 'none', provider: null, modelId: null };
     expect(coordinatorDefault()).toEqual(none);
 
@@ -776,15 +761,10 @@ describe('rules store provider ids, with a read-time default for Session', () =>
       provider: 'antigravity',
       modelId: 'gemini-3.8-flash',
     });
-    setCoordinatorInServer(true);
-    try {
-      expect(coordinatorProfile(s.db, s.team.id)).toMatchObject({
-        provider: 'antigravity',
-        modelId: 'gemini-3.8-flash',
-      });
-    } finally {
-      setCoordinatorInServer(false);
-    }
+    expect(coordinatorProfile(s.db, s.team.id)).toMatchObject({
+      provider: 'antigravity',
+      modelId: 'gemini-3.8-flash',
+    });
 
     s.db
       .update(machineTable)

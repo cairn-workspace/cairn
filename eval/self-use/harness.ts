@@ -26,10 +26,7 @@ import {
 } from '../../apps/server/src/db/schema.js';
 import { applyServerHttpTimeouts } from '../../apps/server/src/lib/http-timeouts.js';
 import { extractText } from '../../apps/server/src/services/chief.js';
-import {
-  setCoordinatorInServer,
-  setCoordinatorWake,
-} from '../../apps/server/src/services/coordinator-mode.js';
+import { setCoordinatorWake } from '../../apps/server/src/services/coordinator-mode.js';
 import { readOarStreamFileRecords } from '../../apps/server/src/services/oar-stream-store.js';
 import { oarStreamStoreOf } from '../../apps/server/src/services/oar-worker-dispatch-context.js';
 import { seedDefaultRouting } from '../../apps/server/src/services/routing-migration.js';
@@ -816,14 +813,12 @@ export async function openStack(
       stopPollMs: 50,
     });
     const running = coordinator;
-    setCoordinatorInServer(true);
     setCoordinatorWake((threadId) => running.wake(threadId));
     const opened = { s, teamId, homeDir, ownerHome, clock, tap, coordinator, shellClock };
     return {
       ...opened,
       close: async () => {
         await runTeardown([
-          () => setCoordinatorInServer(false),
           () => setCoordinatorWake(() => {}),
           () => opened.coordinator.close(),
           () => opened.tap.close(),
@@ -838,7 +833,6 @@ export async function openStack(
     };
   } catch (error) {
     return await runTeardownAndRethrow(error, [
-      () => setCoordinatorInServer(false),
       () => setCoordinatorWake(() => {}),
       () => coordinator?.close(),
       () => tap?.close(),

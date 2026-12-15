@@ -44,7 +44,6 @@ import {
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { t } from '../lib/ui.js';
-import { coordinatorInServerEnabled, coordinatorRunsOnPi } from './coordinator-mode.js';
 import { coordinatorToolDefs } from './coordinator-tool-defs.js';
 import {
   antigravityUsable,
@@ -370,12 +369,6 @@ export function subscriptionModelUsable(
   provider: string,
 ): boolean {
   const runtime = harnessRuntimeForTeamProvider(db, teamId, provider);
-  if (coordinatorInServerEnabled() && runtime !== 'pi' && runtime !== 'acp') {
-    return true;
-  }
-  if (provider === 'claude-code') return claudeCodeUsable(db, teamId);
-  if (provider === 'devin') return devinDefaultModelId(db, teamId) !== null;
-  if (provider === 'antigravity') return antigravityDefaultModelId(db, teamId) !== null;
   return runtime !== 'pi' && runtime !== 'acp';
 }
 
@@ -639,10 +632,7 @@ export function withProjectCoordinatorModel<T extends RoutingRuleRow>(
 }
 
 export function coordinatorRuleRow(db: Pick<Db, 'select'>, teamId: string): RoutingRuleRow | null {
-  return (
-    ruleRow(db, teamId, 'coordinator') ??
-    (coordinatorRunsOnPi() ? defaultCoordinatorRule(db, teamId) : null)
-  );
+  return ruleRow(db, teamId, 'coordinator') ?? defaultCoordinatorRule(db, teamId);
 }
 
 export function coordinatorRuleFor(
@@ -693,7 +683,7 @@ export function coordinatorProfile(
 export function coordinatorMemoryOwner(db: Pick<Db, 'select'>, teamId: string): string | undefined {
   const stored = storedRuleRow(db, teamId, 'coordinator');
   if (stored !== null) return stored.id;
-  if (!coordinatorRunsOnPi() || defaultCoordinatorRule(db, teamId) === null) return undefined;
+  if (defaultCoordinatorRule(db, teamId) === null) return undefined;
   return db.select({ id: chief.id }).from(chief).where(eq(chief.teamId, teamId)).get()?.id;
 }
 
@@ -749,11 +739,7 @@ function requireWorkPolicy(db: Db, id: string): WorkPolicyRecord {
   return toWorkPolicyRecord(row);
 }
 
-export function listRoutingSettings(
-  db: Db,
-  teamId: string,
-  coordinatorInServer = false,
-): TeamRoutingSettings {
+export function listRoutingSettings(db: Db, teamId: string): TeamRoutingSettings {
   const rules = db
     .select()
     .from(routingRule)
@@ -776,7 +762,7 @@ export function listRoutingSettings(
     ...(rules.some((rule) => rule.use === 'session')
       ? {}
       : { sessionDefault: defaultSessionChoice(db, teamId) ?? none }),
-    ...(!coordinatorInServer || rules.some((rule) => rule.use === 'coordinator')
+    ...(rules.some((rule) => rule.use === 'coordinator')
       ? {}
       : { coordinatorDefault: defaultCoordinatorChoice(db, teamId) ?? none }),
   };

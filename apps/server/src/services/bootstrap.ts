@@ -16,7 +16,6 @@ import { nowMs } from '../lib/ids.js';
 import { svcOf } from '../routes-helpers.js';
 import { includingArchived } from './active-records.js';
 import { getChiefEnvelope, listChiefThreads } from './chief.js';
-import { coordinatorRunsOnPi } from './coordinator-context.js';
 import { getTeamDesiredHarnessVersions } from './desired-harness-versions.js';
 import { toProjectRecord } from './git.js';
 import { machineRunningCount, toMachineRecord } from './machines.js';
@@ -157,7 +156,7 @@ export function withSkillSource(
 
 export function readTeamRoutingSettings(ctx: AppContext, teamId: string) {
   return {
-    ...listRoutingSettings(ctx.db, teamId, coordinatorRunsOnPi()),
+    ...listRoutingSettings(ctx.db, teamId),
     ruleIssues: routingRuleIssues(ctx.db, teamId),
   };
 }

@@ -5,9 +5,8 @@ import {
   type WorkPolicyRecord,
 } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
-import { describe, expect, onTestFinished, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { machine as machineTable, routingRule } from '../src/db/schema.js';
-import { setCoordinatorInServer } from '../src/services/coordinator-context.js';
 import { createProvider } from '../src/services/providers.js';
 import {
   bootServer,
@@ -30,6 +29,7 @@ describe('routing settings API (D60 PR8)', () => {
       rules: [],
       policies: [],
       sessionDefault: { reason: 'none', provider: null, modelId: null },
+      coordinatorDefault: { reason: 'none', provider: null, modelId: null },
       ruleIssues: [],
     });
   });
@@ -331,8 +331,6 @@ describe('routing rule issues and the one-click fix', () => {
 
   test('coordinator in-server: the issue comes from the route verdict and the fix is the Coordinator default', async () => {
     const s = bootServer();
-    setCoordinatorInServer(true);
-    onTestFinished(() => setCoordinatorInServer(false));
     addProvider(s, 'vani');
     seedRoute(s, 'coordinator', { provider: 'gone', modelId: 'glm-5.3' });
     const before = ruleRow(s, 'coordinator')!;
@@ -348,25 +346,12 @@ describe('routing rule issues and the one-click fix', () => {
 
   test('coordinator in-server on Claude Code: runs in-server across managed harnesses without Runner runtime-disabled', async () => {
     const s = bootServer();
-    setCoordinatorInServer(true);
-    onTestFinished(() => setCoordinatorInServer(false));
     const machineId = insertMachine(s);
     seedRoute(s, 'coordinator', {
       provider: 'claude-code',
       modelId: 'claude-sonnet-5-5',
       machineId,
     });
-    expect((await settings(s)).ruleIssues).toEqual([]);
-
-    setCoordinatorInServer(false);
-    expect((await settings(s)).ruleIssues).toMatchObject([
-      { use: 'coordinator', reason: 'runtime-disabled', runtime: 'claude-code' },
-    ]);
-    s.db
-      .update(machineTable)
-      .set({ claudeCodeReport: subscriptionClaudeReport })
-      .where(eq(machineTable.id, machineId))
-      .run();
     expect((await settings(s)).ruleIssues).toEqual([]);
   });
 

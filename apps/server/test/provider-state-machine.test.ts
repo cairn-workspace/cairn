@@ -24,7 +24,6 @@ import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
 import { sendChiefMessage } from '../src/services/chief.js';
-import { setCoordinatorInServer } from '../src/services/coordinator-context.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
 import { ProviderCredentialStateMachine } from '../src/services/provider-state-machine.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
@@ -401,7 +400,6 @@ describe('provider credential state machine', () => {
       { threadId, content: 'trigger the provider failure' },
     );
 
-    setCoordinatorInServer(true);
     const coordinator = startCoordinator({
       machine: {
         db: s.db,
@@ -430,7 +428,6 @@ describe('provider credential state machine', () => {
     });
     disposables.push(async () => {
       await coordinator.close();
-      setCoordinatorInServer(false);
     });
 
     coordinator.wake(threadId);

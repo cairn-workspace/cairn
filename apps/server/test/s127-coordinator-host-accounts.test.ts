@@ -6,7 +6,6 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { coordinatorProviders } from '../src/coordinator/credentials.js';
 import { pairedDevice, routingRule } from '../src/db/schema.js';
 import { issueBrowserSession } from '../src/services/browser-session.js';
-import { setCoordinatorInServer } from '../src/services/coordinator-context.js';
 import { coordinatorRoute } from '../src/services/coordinator-route.js';
 import {
   buildPiAgentCredential,
@@ -92,7 +91,6 @@ describe('s127: server-host accounts for Coordinator pi runtime (codex, xai, cop
   const servers: TestServer[] = [];
 
   afterEach(() => {
-    setCoordinatorInServer(false);
     for (const s of servers.splice(0)) s.dispose();
   });
 
@@ -333,7 +331,6 @@ describe('s127: server-host accounts for Coordinator pi runtime (codex, xai, cop
         })
         .run();
 
-      setCoordinatorInServer(true);
       expect(defaultCoordinatorChoice(s.db, s.team.id)).toMatchObject({
         provider: 'openai-codex',
       });

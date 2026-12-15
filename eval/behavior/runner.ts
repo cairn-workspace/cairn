@@ -39,10 +39,7 @@ import {
   extractText,
   scheduleChiefThreadTurn,
 } from '../../apps/server/src/services/chief.js';
-import {
-  setCoordinatorInServer,
-  setCoordinatorWake,
-} from '../../apps/server/src/services/coordinator-context.js';
+import { setCoordinatorWake } from '../../apps/server/src/services/coordinator-context.js';
 import { setCoordinatorSignal } from '../../apps/server/src/services/coordinator-signal.js';
 import { getTodo } from '../../apps/server/src/services/todos.js';
 import { writeWorkerQuestion } from '../../apps/server/src/services/worker-question-store.js';
@@ -900,7 +897,6 @@ export async function runBehaviorCase(
       throw new Error('case_needs_the_shim_bridge');
     }
     if (manageInServerFlag) {
-      setCoordinatorInServer(true);
       setCoordinatorWake(() => {});
     }
     const teamId = s.team.id;
@@ -1339,7 +1335,6 @@ export async function runBehaviorCase(
       if (registered === coordinator) liveCoordinators.delete(id);
     }
     await coordinator?.close();
-    if (manageInServerFlag) setCoordinatorInServer(false);
     s.dispose();
     releaseTestTempDir(storageDir);
   }
@@ -1398,7 +1393,6 @@ export async function runBehaviorSuite(
   const bridgeUrl = externalBaseUrl ?? bridge?.url ?? '';
 
   try {
-    setCoordinatorInServer(true);
     setCoordinatorWake(() => {});
     const queue = cases.flatMap((testCase) =>
       Array.from({ length: repeats }, (_, r) => ({ testCase, repeatIndex: r })),
@@ -1453,7 +1447,6 @@ export async function runBehaviorSuite(
       trials,
     };
   } finally {
-    setCoordinatorInServer(false);
     await bridge?.close();
     rmSync(shimDir, { recursive: true, force: true });
   }

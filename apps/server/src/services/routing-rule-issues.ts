@@ -8,7 +8,6 @@ import {
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { machine, provider, routingRule, team } from '../db/schema.js';
-import { coordinatorRunsOnPi } from './coordinator-context.js';
 import { type CoordinatorRouteRefusal, coordinatorRouteVerdict } from './coordinator-route.js';
 import {
   codexProviderKeyed,
@@ -111,10 +110,7 @@ function ruleProblem(
   defaultMachineId: string | null,
   codexProvider: boolean,
 ): RuleProblem | null {
-  const verdict =
-    rule.use === 'coordinator' && coordinatorRunsOnPi()
-      ? coordinatorRouteVerdict(db, rule.teamId)
-      : null;
+  const verdict = rule.use === 'coordinator' ? coordinatorRouteVerdict(db, rule.teamId) : null;
   if (verdict !== null) {
     if ('refusal' in verdict) {
       return { reason: COORDINATOR_REFUSAL_REASON[verdict.refusal], provider: rule.provider };
@@ -154,7 +150,7 @@ function ruleFix(
 ): RuleFix | null {
   if (problem.reason === 'machine-unusable') {
     const runtime = stepRuntimeFor(rule.provider);
-    const coordinatorPiOk = rule.use === 'coordinator' && coordinatorRunsOnPi();
+    const coordinatorPiOk = rule.use === 'coordinator';
     const providerBroken =
       !coordinatorPiOk &&
       runtime === 'pi' &&
@@ -185,7 +181,7 @@ function ruleFix(
   const choice =
     rule.use === 'session'
       ? defaultSessionChoice(db, rule.teamId)
-      : rule.use === 'coordinator' && coordinatorRunsOnPi()
+      : rule.use === 'coordinator'
         ? defaultCoordinatorChoice(db, rule.teamId)
         : null;
   if (choice === null) return null;

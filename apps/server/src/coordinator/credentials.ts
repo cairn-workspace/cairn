@@ -2,7 +2,7 @@ import { type ProviderConfig, redactSecrets, type SecretBox } from '@cairn/share
 import { isLoopbackHost } from '@cairn/shared/loopback';
 import type { Db } from '../db/client.js';
 import { coordinatorRoute } from '../services/coordinator-route.js';
-import { harnessRuntimeForTeamProvider, stepRuntimeFor } from '../services/dispatch-eligibility.js';
+import { harnessRuntimeForTeamProvider } from '../services/dispatch-eligibility.js';
 import { builtinModelIds } from '../services/provider-catalog.js';
 import { openProviderKey } from '../services/providers.js';
 import {
@@ -110,7 +110,8 @@ function httpRoute(
   thinkingLevel: string | null,
   automatic = false,
 ): CoordinatorModelRoute | null {
-  if (stepRuntimeFor(provider) !== 'pi' || modelId === '') return null;
+  if (harnessRuntimeForTeamProvider(deps.db, teamId, provider) !== 'pi' || modelId === '')
+    return null;
   let opened: ReturnType<typeof openProviderKey>;
   try {
     opened = openProviderKey(deps, teamId, provider);

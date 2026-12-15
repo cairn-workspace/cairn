@@ -2,7 +2,7 @@ import type { ModelSourceModel, SecretBox } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { provider } from '../db/schema.js';
-import { stepRuntimeFor } from './dispatch-eligibility.js';
+import { harnessRuntimeForTeamProvider } from './dispatch-eligibility.js';
 import { openProviderKey } from './provider-store.js';
 
 interface CachedModel {
@@ -31,7 +31,7 @@ export async function refreshRelayCatalog(
   teamId: string,
   providerId: string,
 ): Promise<void> {
-  if (stepRuntimeFor(providerId) !== 'pi') return;
+  if (harnessRuntimeForTeamProvider(deps.db, teamId, providerId) !== 'pi') return;
   let apiKey: string | null = null;
   try {
     apiKey = openProviderKey(deps, teamId, providerId)?.apiKey ?? null;

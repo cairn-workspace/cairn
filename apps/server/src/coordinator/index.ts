@@ -18,7 +18,6 @@ import { settleCoordinatorTurn } from '../services/agent-turn-kernel.js';
 import { eventReplyUnseen } from '../services/chief/steps.js';
 import { parseChiefTrigger } from '../services/chief-store.js';
 import { STEER_HOLDS, settleChiefActiveRun } from '../services/chief-turns.js';
-import { coordinatorInServerEnabled } from '../services/coordinator-context.js';
 import {
   consumeCoordinatorInput,
   coordinatorTurnRow,
@@ -337,7 +336,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     if (teamId === null) return null;
     const model = serverTurnModel(db, teamId, head);
     if (model === null) {
-      if (coordinatorInServerEnabled() && head.kind === 'chief') {
+      if (head.kind === 'chief') {
         const verdict = coordinatorRouteVerdict(
           db,
           teamId,

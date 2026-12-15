@@ -3,7 +3,6 @@ import { describe, expect, test } from 'vitest';
 import { chiefMessage, chiefThread, routingRule } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { sendChiefMessage } from '../src/services/chief.js';
-import { setCoordinatorInServer } from '../src/services/coordinator-context.js';
 import { createProvider } from '../src/services/providers.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { req } from './helpers.js';
@@ -65,12 +64,6 @@ describe('chief thread surface persistence (02 section 4.3 / r5 section 3.6)', (
         H.teamId,
         { threadId: H.threadId, content: 'x' },
       );
-    expect(send).toThrow(HttpError);
-    setCoordinatorInServer(true);
-    try {
-      expect(send).not.toThrow();
-    } finally {
-      setCoordinatorInServer(false);
-    }
+    expect(send).not.toThrow();
   });
 });

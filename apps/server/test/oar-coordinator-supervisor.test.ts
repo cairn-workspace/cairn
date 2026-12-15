@@ -43,7 +43,6 @@ import {
   sendChiefMessage,
   sendChiefMessageFromComposer,
 } from '../src/services/chief.js';
-import { setCoordinatorInServer } from '../src/services/coordinator-context.js';
 import { consumeCoordinatorInput } from '../src/services/coordinator-inputs.js';
 import { setCoordinatorSignal } from '../src/services/coordinator-signal.js';
 import { acceptMachineToolResult } from '../src/services/machine-tool-calls.js';
@@ -2094,11 +2093,9 @@ describe('OAR Coordinator Supervisor', () => {
     const scheduler = createScheduler(s.svc, { tickMs: 60_000 });
     await scheduler.tick(dueAt + 1);
 
-    setCoordinatorInServer(true);
     const coordinator = startInServerCoordinator(s, fake);
     disposables.push(async () => {
       await coordinator.close();
-      setCoordinatorInServer(false);
     });
     await coordinator.idle();
 
@@ -2207,11 +2204,9 @@ describe('OAR Coordinator Supervisor', () => {
     const scheduler = createScheduler(s.svc, { tickMs: 60_000 });
     await scheduler.tick(firstDueAt + 1);
 
-    setCoordinatorInServer(true);
     const coordinator = startInServerCoordinator(s, fake);
     disposables.push(async () => {
       await coordinator.close();
-      setCoordinatorInServer(false);
     });
     await coordinator.idle();
 
@@ -2313,11 +2308,9 @@ describe('OAR Coordinator Supervisor', () => {
       const threadId = seedChiefThread(s, 'chief-score-complete');
       const stepId = queueInServerUserTurn(s, threadId, 'hello');
       const fake = createFakeOarRuntime();
-      setCoordinatorInServer(true);
       const coordinator = startInServerCoordinator(s, fake);
       disposables.push(async () => {
         await coordinator.close();
-        setCoordinatorInServer(false);
       });
 
       await coordinator.idle();
@@ -2343,11 +2336,9 @@ describe('OAR Coordinator Supervisor', () => {
       const fake = createFakeOarRuntime({
         onPrompt: async () => ({ kind: 'accepted' }) as unknown as ControlOutcome,
       });
-      setCoordinatorInServer(true);
       const coordinator = startInServerCoordinator(s, fake);
       disposables.push(async () => {
         await coordinator.close();
-        setCoordinatorInServer(false);
       });
 
       const activeDeadline = Date.now() + 2_000;
@@ -2534,7 +2525,6 @@ describe('OAR Coordinator Supervisor', () => {
     queueInServerUserTurn(s, threadId, 'FIRST question about the deploy');
     const delivered: string[] = [];
     const { fake, release } = steerHarness((input) => delivered.push(input));
-    setCoordinatorInServer(true);
     const coordinator = startInServerCoordinator(s, fake);
     setCoordinatorSignal((id, kind) =>
       kind === 'steer' ? coordinator.signalSteer(id) : coordinator.signalStop(id),
@@ -2543,7 +2533,6 @@ describe('OAR Coordinator Supervisor', () => {
       release();
       await coordinator.close();
       setCoordinatorSignal(() => {});
-      setCoordinatorInServer(false);
     });
     await waitFor(() => coordinator.supervisor.hasActiveTurn(threadId));
 
@@ -2577,7 +2566,6 @@ describe('OAR Coordinator Supervisor', () => {
     );
     const delivered: string[] = [];
     const { fake, release } = steerHarness((input) => delivered.push(input));
-    setCoordinatorInServer(true);
     const coordinator = startInServerCoordinator(s, fake);
     setCoordinatorSignal((id, kind) =>
       kind === 'steer' ? coordinator.signalSteer(id) : coordinator.signalStop(id),
@@ -2586,7 +2574,6 @@ describe('OAR Coordinator Supervisor', () => {
       release();
       await coordinator.close();
       setCoordinatorSignal(() => {});
-      setCoordinatorInServer(false);
     });
     await waitFor(() => coordinator.supervisor.hasActiveTurn(threadId));
 
@@ -2609,12 +2596,10 @@ describe('OAR Coordinator Supervisor', () => {
     const stepId = queueInServerUserTurn(s, threadId, 'FIRST question');
     const delivered: string[] = [];
     const { fake, release } = steerHarness((input) => delivered.push(input));
-    setCoordinatorInServer(true);
     const coordinator = startInServerCoordinator(s, fake);
     disposables.push(async () => {
       release();
       await coordinator.close();
-      setCoordinatorInServer(false);
     });
     await waitFor(() => coordinator.supervisor.hasActiveTurn(threadId));
     // The steer row was retargeted while the turn was still opening, so its signal found no live turn.
@@ -2671,11 +2656,9 @@ describe('OAR Coordinator Supervisor', () => {
         return { kind: 'accepted' } as unknown as ControlOutcome;
       },
     });
-    setCoordinatorInServer(true);
     const coordinator = startInServerCoordinator(s, fake);
     disposables.push(async () => {
       await coordinator.close();
-      setCoordinatorInServer(false);
     });
     await waitFor(() => prompts.length === 1 && coordinator.supervisor.hasActiveTurn(threadId));
 
@@ -2749,11 +2732,9 @@ describe('OAR Coordinator Supervisor', () => {
         disposed = true;
       },
     });
-    setCoordinatorInServer(true);
     const coordinator = startInServerCoordinator(s, fake);
     disposables.push(async () => {
       await coordinator.close();
-      setCoordinatorInServer(false);
     });
     await waitFor(() => prompted && coordinator.supervisor.hasActiveTurn(threadId));
 
