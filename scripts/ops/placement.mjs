@@ -9,9 +9,10 @@ export const DEFAULT_TW_DEV_PROD_RESERVE_MB = 4096;
 export const DEFAULT_ALARM_SUSTAIN_MS = 5 * 60_000;
 export const MIN_HEALTHY_FREE_PCT = 15;
 export const MAX_HEALTHY_LOAD_PER_CORE = 1.5;
+export const PROD_HOST_SCORE_PENALTY = 0.25;
 
 export const JOB_PROFILES = Object.freeze({
-  e2e: Object.freeze({ jobMemMb: 4096, coresPerJob: 2 }),
+  e2e: Object.freeze({ jobMemMb: 2048, coresPerJob: 2 }),
   vite: Object.freeze({ jobMemMb: 2048, coresPerJob: 2 }),
   chrome: Object.freeze({ jobMemMb: 3072, coresPerJob: 2 }),
   eval: Object.freeze({ jobMemMb: 2048, coresPerJob: 2 }),
@@ -150,8 +151,14 @@ export function pickPlacementTarget({ machines, jobKind = 'generic', canSpillToM
       budget.usableMemMb > 0
         ? Math.max(0, Math.min(1, (machine.freeMemMb - prodReserveMb) / budget.usableMemMb))
         : 0;
+    const prodHostPenalty = prodReserveMb > 0 ? PROD_HOST_SCORE_PENALTY : 0;
     const score = Number(
-      (usableFreeRatio * 0.25 - health.loadPerCore * 0.7 - slotRatio * 0.5).toFixed(6),
+      (
+        usableFreeRatio * 0.25 -
+        health.loadPerCore * 0.7 -
+        slotRatio * 0.5 -
+        prodHostPenalty
+      ).toFixed(6),
     );
 
     const rejectionReasons = [];
@@ -199,10 +206,10 @@ export function pickPlacementTarget({ machines, jobKind = 'generic', canSpillToM
     if (b.score !== a.score) {
       return b.score - a.score;
     }
-    if (a.name === 'tw-dev') {
+    if (a.name === 'macmini') {
       return -1;
     }
-    if (b.name === 'tw-dev') {
+    if (b.name === 'macmini') {
       return 1;
     }
     return a.name.localeCompare(b.name);
@@ -281,6 +288,7 @@ export function recordPlacementMetric(metricsPath, event) {
     ts: event.ts ?? Date.now(),
     target: event.target ?? 'wait',
     jobKind: event.jobKind ?? 'generic',
+    canSpill: typeof event.canSpill === 'boolean' ? event.canSpill : null,
     waitMs: Number.isFinite(event.waitMs) ? event.waitMs : 0,
     twDevLoad: Number.isFinite(event.twDevLoad) ? event.twDevLoad : null,
     twDevFreeMb: Number.isFinite(event.twDevFreeMb) ? event.twDevFreeMb : null,
@@ -300,6 +308,12 @@ export function summarizePlacementMetrics(metricsPath, sinceMs = 0) {
     macmini: 0,
     wait: 0,
   };
+  const spillableCounts = {
+    'tw-dev': 0,
+    macmini: 0,
+    wait: 0,
+    miniSharePct: null,
+  };
   const machines = {
     'tw-dev': { peakLoad: null, minFreeMb: null, samples: 0 },
     macmini: { peakLoad: null, minFreeMb: null, samples: 0 },
@@ -316,6 +330,7 @@ export function summarizePlacementMetrics(metricsPath, sinceMs = 0) {
       alarmCount,
       longestQueueWaitMs,
       dispatchedCounts,
+      spillableCounts,
       machines,
     };
   }
@@ -348,6 +363,9 @@ export function summarizePlacementMetrics(metricsPath, sinceMs = 0) {
 
     const target = item.target ?? 'wait';
     dispatchedCounts[target] = (dispatchedCounts[target] ?? 0) + 1;
+    if (item.canSpill === true) {
+      spillableCounts[target] = (spillableCounts[target] ?? 0) + 1;
+    }
 
     if (Number.isFinite(item.twDevLoad)) {
       machines['tw-dev'].peakLoad =
@@ -377,12 +395,20 @@ export function summarizePlacementMetrics(metricsPath, sinceMs = 0) {
     }
   }
 
+  const spillableDispatched = spillableCounts['tw-dev'] + spillableCounts.macmini;
+  if (spillableDispatched > 0) {
+    spillableCounts.miniSharePct = Number(
+      ((spillableCounts.macmini / spillableDispatched) * 100).toFixed(1),
+    );
+  }
+
   return {
     windowSinceMs: sinceMs,
     totalEvents,
     alarmCount,
     longestQueueWaitMs,
     dispatchedCounts,
+    spillableCounts,
     machines,
   };
 }
@@ -485,6 +511,48 @@ export function parseMacProbeOutput(output) {
     prodReserveMb: 0,
     available: Number.isFinite(cores) && cores > 0 && totalMemMb > 0 && Number.isFinite(load1),
   };
+}
+
+export const DEFAULT_MINI_LOCAL_LOCK_DIR = path.join(
+  process.env.XDG_STATE_HOME ?? path.join(os.homedir(), '.local', 'state'),
+  'cairn-integration',
+);
+
+export function countActiveMiniLockSlots(
+  lockDir = process.env.PLACEMENT_MINI_LOCAL_LOCK_DIR ?? DEFAULT_MINI_LOCAL_LOCK_DIR,
+  { fsImpl = fs, execFileSyncImpl = execFileSync } = {},
+) {
+  if (!lockDir || !fsImpl.existsSync(lockDir)) {
+    return 0;
+  }
+  let lockPaths;
+  try {
+    lockPaths = fsImpl
+      .readdirSync(lockDir)
+      .filter((name) => /^mini-heavy-\d+\.lock$/.test(name))
+      .map((name) => path.join(lockDir, name));
+  } catch {
+    return 0;
+  }
+  if (lockPaths.length === 0) {
+    return 0;
+  }
+  try {
+    const out = execFileSyncImpl(
+      'sh',
+      [
+        '-c',
+        'command -v flock >/dev/null 2>&1 || { printf 0; exit 0; }; c=0; for f in "$@"; do flock -n "$f" true 2>/dev/null || c=$((c+1)); done; printf %d "$c"',
+        '_',
+        ...lockPaths,
+      ],
+      { encoding: 'utf8', timeout: 2_000 },
+    );
+    const parsed = Number(out.trim());
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
 }
 
 export function countActiveLockSlots(lockDir, fsImpl = fs) {
@@ -746,8 +814,18 @@ export function probeMacMiniCached({
   nowMs = Date.now(),
   forceRefresh = false,
   probeFn = probeMacMini,
+  miniLockDir,
   ...probeOpts
 } = {}) {
+  const overlayLocalSlots = (sample) => {
+    if (!sample?.available) return sample;
+    if (miniLockDir === undefined && probeFn !== probeMacMini) return sample;
+    const localSlots = countActiveMiniLockSlots(miniLockDir);
+    return {
+      ...sample,
+      runningSlots: Math.max(sample.runningSlots ?? 0, localSlots),
+    };
+  };
   if (!forceRefresh && ttlMs > 0) {
     const cached = readJsonIfExists(cachePath, null);
     const effectiveTtlMs =
@@ -760,14 +838,14 @@ export function probeMacMiniCached({
       cached.sample &&
       typeof cached.sample === 'object'
     ) {
-      return cached.sample;
+      return overlayLocalSlots(cached.sample);
     }
   }
   const sample = probeFn(probeOpts);
   try {
     writeJsonAtomic(cachePath, { ts: nowMs, sample });
   } catch {}
-  return sample;
+  return overlayLocalSlots(sample);
 }
 
 export function syncAlarmState({
@@ -1073,6 +1151,7 @@ export async function runCli(argv = process.argv.slice(2)) {
       ts: nowMs,
       target: decision.target,
       jobKind: flags.kind,
+      canSpill: flags.canSpill,
       waitMs: 0,
       twDevLoad: twDev.load1,
       twDevFreeMb: twDev.freeMemMb,

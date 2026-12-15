@@ -548,6 +548,7 @@ async function evaluatePlacement({
         ts: nowMs,
         target: decision.target,
         jobKind,
+        canSpill,
         waitMs,
         twDevLoad: twDev.load1,
         twDevFreeMb: twDev.freeMemMb,
@@ -573,6 +574,7 @@ export async function acquireSlot({
   weight,
   label,
   canSpill,
+  placementEvaluated = false,
 } = {}) {
   const {
     countEnv,
@@ -662,7 +664,7 @@ export async function acquireSlot({
   };
   let placementBlockedSince = null;
   let placementLogged = false;
-  let lastPlacementMetricTarget = null;
+  let lastPlacementMetricTarget = placementEvaluated ? 'tw-dev' : null;
   const allowSpill = canSpill ?? env.CAIRN_PLACEMENT_CAN_SPILL === '1';
   const usePlacement =
     env.CAIRN_DISABLE_PLACEMENT !== '1' && !env.CAIRN_HEAVY_SLOTS_DIR && dirName === '';
@@ -986,7 +988,9 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
       );
     }
   }
-  const lease = await acquireSlot();
+  const lease = await acquireSlot({
+    placementEvaluated: process.env.CAIRN_DISABLE_PLACEMENT !== '1',
+  });
   process.exit(
     await runOwned(command[0], command.slice(1), {
       env: leaseEnv(lease),

@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   computeMachineBudget,
+  countActiveMiniLockSlots,
   DEFAULT_ALARM_SUSTAIN_MS,
   DEFAULT_MINI_CACHE_TTL_MS,
   DEFAULT_TW_DEV_PROD_RESERVE_MB,
@@ -472,4 +473,143 @@ test('pickPlacementTarget routes vitest/build to 16GB macmini (~5GB free, idle) 
       `expected ${jobKind} to route to idle macmini (5000MB free) over loaded tw-dev, got ${decision.target} (${JSON.stringify(decision.scores)})`,
     );
   }
+});
+
+test('pickPlacementTarget prefers idle dedicated macmini over idle prod-hosting tw-dev (including single-spec e2e)', () => {
+  for (const jobKind of ['vitest', 'build', 'typecheck', 'e2e']) {
+    const decision = pickPlacementTarget({
+      jobKind,
+      canSpillToMini: true,
+      machines: [
+        {
+          name: 'tw-dev',
+          cores: 8,
+          totalMemMb: 32768,
+          freeMemMb: 13000,
+          load1: 0.6,
+          prodReserveMb: DEFAULT_TW_DEV_PROD_RESERVE_MB,
+          runningSlots: 0,
+        },
+        {
+          name: 'macmini',
+          cores: 10,
+          totalMemMb: 16384,
+          freeMemMb: 5900,
+          load1: 1.8,
+          prodReserveMb: 0,
+          runningSlots: 0,
+        },
+      ],
+    });
+    assert.equal(
+      decision.target,
+      'macmini',
+      `expected idle dedicated macmini to take ${jobKind} over idle prod-hosting tw-dev, got ${decision.target} (${JSON.stringify(decision.scores)})`,
+    );
+  }
+});
+
+test('pickPlacementTarget balances back to tw-dev when macmini is busy and spreads 6 lanes >=33% to macmini', async () => {
+  const busyMiniDecision = pickPlacementTarget({
+    jobKind: 'vitest',
+    canSpillToMini: true,
+    machines: [
+      {
+        name: 'tw-dev',
+        cores: 8,
+        totalMemMb: 32768,
+        freeMemMb: 13000,
+        load1: 0.6,
+        prodReserveMb: DEFAULT_TW_DEV_PROD_RESERVE_MB,
+        runningSlots: 0,
+      },
+      {
+        name: 'macmini',
+        cores: 10,
+        totalMemMb: 16384,
+        freeMemMb: 5900,
+        load1: 6.5,
+        prodReserveMb: 0,
+        runningSlots: 2,
+      },
+    ],
+  });
+  assert.equal(busyMiniDecision.target, 'tw-dev');
+
+  const drill = await runStressDrill({
+    lanes: 6,
+    jobKind: 'vitest',
+    machines: [
+      {
+        name: 'tw-dev',
+        cores: 8,
+        totalMemMb: 32768,
+        freeMemMb: 14000,
+        load1: 0.6,
+        prodReserveMb: DEFAULT_TW_DEV_PROD_RESERVE_MB,
+        runningSlots: 0,
+        available: true,
+      },
+      {
+        name: 'macmini',
+        cores: 10,
+        totalMemMb: 16384,
+        freeMemMb: 7500,
+        load1: 1.8,
+        prodReserveMb: 0,
+        runningSlots: 0,
+        available: true,
+      },
+    ],
+    checkProdHealth: async () => 200,
+  });
+  assert.equal(drill.passed, true);
+  assert.ok(
+    drill.counts.macmini >= 2,
+    `expected macmini to take >=2 of 6 lanes (>=33%), got ${JSON.stringify(drill.counts)}`,
+  );
+  assert.ok(
+    drill.counts['tw-dev'] >= 2,
+    `expected tw-dev to take >=2 of 6 lanes, got ${JSON.stringify(drill.counts)}`,
+  );
+});
+
+test('summarizePlacementMetrics tracks spillable offload share separately from non-spillable local slots', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'placement-spill-'));
+  const metricsPath = path.join(dir, 'metrics.jsonl');
+  const baseTs = 1_700_000_000_000;
+
+  recordPlacementMetric(metricsPath, {
+    ts: baseTs + 1000,
+    target: 'macmini',
+    jobKind: 'vitest',
+    canSpill: true,
+  });
+  recordPlacementMetric(metricsPath, {
+    ts: baseTs + 2000,
+    target: 'tw-dev',
+    jobKind: 'vitest',
+    canSpill: true,
+  });
+  recordPlacementMetric(metricsPath, {
+    ts: baseTs + 3000,
+    target: 'tw-dev',
+    jobKind: 'generic',
+    canSpill: false,
+  });
+
+  const summary = summarizePlacementMetrics(metricsPath, baseTs);
+  assert.equal(summary.spillableCounts.macmini, 1);
+  assert.equal(summary.spillableCounts['tw-dev'], 1);
+  assert.equal(summary.spillableCounts.miniSharePct, 50);
+
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('countActiveMiniLockSlots counts only actively flocked mini-heavy-*.lock files', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'placement-mini-locks-'));
+  fs.writeFileSync(path.join(dir, 'mini-heavy-1.lock'), '');
+  fs.writeFileSync(path.join(dir, 'mini-heavy-2.lock'), '');
+  assert.equal(countActiveMiniLockSlots(dir), 0);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
