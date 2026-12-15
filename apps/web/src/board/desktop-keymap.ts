@@ -106,15 +106,6 @@ export function isBlockedRemoteShortcut(event: KeyEventLike, macViewer: boolean)
   return false;
 }
 
-export function isCopyOrCutShortcut(event: KeyEventLike, macViewer: boolean): boolean {
-  if (event.altKey || event.shiftKey) return false;
-  const lowerKey = event.key.toLowerCase();
-  const isCopyKey =
-    lowerKey === 'c' || lowerKey === 'x' || event.code === 'KeyC' || event.code === 'KeyX';
-  if (!isCopyKey) return false;
-  return macViewer ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-}
-
 export function resolveRemoteShortcut(
   event: KeyEventLike,
   options: { macViewer: boolean; targetPlatform?: MachineOsPlatform },
