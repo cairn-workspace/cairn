@@ -4,6 +4,7 @@ import { connect as netConnect, type Socket } from 'node:net';
 import { join } from 'node:path';
 import { Duplex } from 'node:stream';
 import type { ComputerScreenConnection } from '../browser/agent-browser-stream.js';
+import { loadLocalVncPassword } from './mac-vnc-credentials.js';
 
 export const MAC_SCREEN_SHARING_HOST = '127.0.0.1';
 export const MAC_SCREEN_SHARING_PORT = 5900;
@@ -321,6 +322,13 @@ export function resolveLocalVncPassword(options: {
   const envPw = options.env?.CAIRN_MAC_VNC_PASSWORD;
   if (envPw !== undefined && envPw !== '') {
     return envPw;
+  }
+  const encrypted = loadLocalVncPassword({
+    ...(options.cairnHome !== undefined ? { cairnHome: options.cairnHome } : {}),
+    ...(options.env !== undefined ? { env: options.env } : {}),
+  });
+  if (encrypted !== undefined && encrypted !== '') {
+    return encrypted;
   }
   const candidates: string[] = [];
   if (options.cairnHome !== undefined && options.cairnHome !== '') {

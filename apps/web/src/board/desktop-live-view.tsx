@@ -3,6 +3,7 @@ import { cn } from 'cn';
 import { useEffect, useRef, useState } from 'react';
 import {
   computerScreenWsUrl,
+  lanDirectCandidateTargets,
   openComputerScreen,
   setComputerClipboard,
 } from '../api/computer-screen.js';
@@ -29,6 +30,7 @@ export type DesktopLiveStatus = 'connecting' | 'live' | 'lost';
 // A dropped stream comes back by itself, sooner for a blip than for a runner that stays away.
 const RETRY_MS = [2_000, 5_000, 10_000, 30_000] as const;
 const FIRST_FRAME_POLL_MS = 80;
+const LAN_DIRECT_CONNECT_TIMEOUT_MS = 1_200;
 
 export function canvasHasPaintedFrame(canvas: HTMLCanvasElement | null): boolean {
   if (canvas === null || canvas.width <= 0 || canvas.height <= 0) return false;
@@ -89,6 +91,7 @@ export function DesktopLiveView({
   const host = useRef<HTMLDivElement>(null);
   const rfbRef = useRef<Rfb | null>(null);
   const [status, setStatus] = useState<DesktopLiveStatus>('connecting');
+  const [transport, setTransport] = useState<'lan-direct' | 'relay'>('relay');
   const [everLive, setEverLive] = useState(false);
   const [lastFrame, setLastFrame] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -151,66 +154,134 @@ export function DesktopLiveView({
         setAttempt((n) => n + 1);
       }, delay);
     };
+    let fallbackTimer: number | null = null;
+    const clearFallbackTimer = () => {
+      if (fallbackTimer !== null) {
+        window.clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+    };
     const connect = async () => {
       try {
         const opened = await openComputerScreen(teamId, computer.id, { kind: 'view' });
         if (cancelled) return;
         const { default: RFB } = await import('@novnc/novnc');
         if (cancelled) return;
-        const next = new RFB(target, computerScreenWsUrl(opened.path), {
-          wsProtocols: opened.wsProtocols,
-        });
-        rfb = next;
-        rfbRef.current = next;
-        next.viewOnly = !interactiveRef.current;
-        next.focusOnClick = interactiveRef.current;
-        next.showDotCursor = interactiveRef.current;
-        next.clipViewport = false;
-        next.resizeSession = false;
-        next.scaleViewport = true;
-        next.background = 'transparent';
-        const markLive = () => {
+        const candidates: {
+          url: string;
+          wsProtocols: string[];
+          transport: 'lan-direct' | 'relay';
+        }[] = [
+          ...lanDirectCandidateTargets(opened).map((item) => ({
+            ...item,
+            transport: 'lan-direct' as const,
+          })),
+          {
+            url: computerScreenWsUrl(opened.path),
+            wsProtocols: opened.wsProtocols,
+            transport: 'relay' as const,
+          },
+        ];
+
+        const tryCandidate = (index: number) => {
           if (cancelled) return;
-          clearFrameTimer();
-          setEverLive(true);
-          setStatus('live');
-          if (interactiveRef.current) next.focus({ preventScroll: true });
-        };
-        next.addEventListener('connect', () => {
-          if (cancelled) return;
-          failures.current = 0;
-          canvas = target.querySelector('canvas');
-          if (canvas === null || canvasHasPaintedFrame(canvas)) {
-            markLive();
+          const candidate = candidates[index];
+          if (candidate === undefined) {
+            lose();
             return;
           }
-          clearFrameTimer();
-          frameTimer = window.setInterval(() => {
-            if (cancelled) {
-              clearFrameTimer();
+          clearFallbackTimer();
+          setTransport(candidate.transport);
+          let connected = false;
+          let handedOff = false;
+          const next = new RFB(target, candidate.url, {
+            wsProtocols: candidate.wsProtocols,
+          });
+          rfb = next;
+          rfbRef.current = next;
+          next.viewOnly = !interactiveRef.current;
+          next.focusOnClick = interactiveRef.current;
+          next.showDotCursor = interactiveRef.current;
+          next.clipViewport = false;
+          next.resizeSession = false;
+          next.scaleViewport = true;
+          next.background = 'transparent';
+
+          const handoffToNext = () => {
+            if (cancelled || connected || handedOff) return;
+            handedOff = true;
+            clearFallbackTimer();
+            clearFrameTimer();
+            try {
+              next.disconnect();
+            } catch (disconnectError) {
+              void disconnectError;
+            }
+            if (rfb === next) {
+              rfb = null;
+              rfbRef.current = null;
+            }
+            tryCandidate(index + 1);
+          };
+
+          if (candidate.transport === 'lan-direct' && index + 1 < candidates.length) {
+            fallbackTimer = window.setTimeout(handoffToNext, LAN_DIRECT_CONNECT_TIMEOUT_MS);
+          }
+
+          const markLive = () => {
+            if (cancelled || handedOff) return;
+            clearFrameTimer();
+            setEverLive(true);
+            setStatus('live');
+            if (interactiveRef.current) next.focus({ preventScroll: true });
+          };
+          next.addEventListener('connect', () => {
+            if (cancelled || handedOff) return;
+            connected = true;
+            clearFallbackTimer();
+            failures.current = 0;
+            canvas = target.querySelector('canvas');
+            if (canvas === null || canvasHasPaintedFrame(canvas)) {
+              markLive();
               return;
             }
-            canvas = target.querySelector('canvas');
-            if (canvasHasPaintedFrame(canvas)) {
-              markLive();
+            clearFrameTimer();
+            frameTimer = window.setInterval(() => {
+              if (cancelled || handedOff) {
+                clearFrameTimer();
+                return;
+              }
+              canvas = target.querySelector('canvas');
+              if (canvasHasPaintedFrame(canvas)) {
+                markLive();
+              }
+            }, FIRST_FRAME_POLL_MS);
+          });
+          next.addEventListener('clipboard', (event) => {
+            if (cancelled || handedOff) return;
+            const rawText = (event as CustomEvent<{ text?: unknown }>).detail?.text;
+            if (typeof rawText !== 'string' || rawText.length === 0) return;
+            const text = normalizeRemoteClipboardText(rawText);
+            void writeClipboard(text);
+          });
+          next.addEventListener('disconnect', () => {
+            if (cancelled || handedOff) return;
+            clearFallbackTimer();
+            clearFrameTimer();
+            if (!connected && index + 1 < candidates.length) {
+              handoffToNext();
+              return;
             }
-          }, FIRST_FRAME_POLL_MS);
-        });
-        next.addEventListener('clipboard', (event) => {
-          if (cancelled) return;
-          const rawText = (event as CustomEvent<{ text?: unknown }>).detail?.text;
-          if (typeof rawText !== 'string' || rawText.length === 0) return;
-          const text = normalizeRemoteClipboardText(rawText);
-          void writeClipboard(text);
-        });
-        next.addEventListener('disconnect', () => {
-          if (cancelled) return;
-          clearFrameTimer();
-          keepFrame();
-          rfb = null;
-          rfbRef.current = null;
-          lose();
-        });
+            keepFrame();
+            if (rfb === next) {
+              rfb = null;
+              rfbRef.current = null;
+            }
+            lose();
+          });
+        };
+
+        tryCandidate(0);
       } catch {
         lose();
       }
@@ -353,6 +424,7 @@ export function DesktopLiveView({
     <div
       data-testid="desktop-live"
       data-status={status}
+      data-transport={transport}
       data-interactive={interactive ? 'true' : 'false'}
       className={cn(
         'absolute inset-0 overflow-hidden bg-(--screen-letterbox)',

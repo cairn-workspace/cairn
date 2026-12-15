@@ -2,6 +2,7 @@ import semver from 'semver';
 import { z } from 'zod';
 import { isHotStampRunnerVersion } from '../desktop-shell.js';
 import { oarRuntimeInventoryEntrySchema } from '../oar-harnesses.js';
+import { lanDirectAdvertisedSchema } from '../protocol/computer-screen.js';
 import { THINKING_LEVELS, thinkingLevelSchema } from '../thinking-levels.js';
 import { reportedModelSchema, runtimeUpdateStatusSchema } from './model-source.js';
 import {
@@ -331,6 +332,7 @@ export const machineDesktopSchema = z.strictObject({
   grantTarget: machineDesktopGrantTargetSchema.optional(),
   nextStep: desktopNextStepSchema.nullable().optional(),
   install: machineDesktopInstallSchema.optional(),
+  lanDirect: lanDirectAdvertisedSchema.optional(),
 });
 export type MachineDesktop = z.infer<typeof machineDesktopSchema>;
 

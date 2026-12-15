@@ -7,6 +7,8 @@ import {
   COMPUTER_SCREEN_MAX_FRAME_BYTES,
   type ComputerScreenRequest,
   computerScreenRequestSchema,
+  type LanDirectEndpoint,
+  lanDirectEndpointSchema,
   type OpenComputerScreen,
   openComputerScreenSchema,
 } from '@cairn/shared';
@@ -251,6 +253,14 @@ export class BrowserScreenGateway {
       throw new HttpError(429, 'too many browser screen channels');
     }
     const now = Date.now();
+    const advertisedLan =
+      row.kind === 'desktop'
+        ? this.machineCapabilities(row.machineId)?.desktop?.lanDirect
+        : undefined;
+    const directToken =
+      advertisedLan !== undefined && advertisedLan.hosts.length > 0 && advertisedLan.port > 0
+        ? randomBytes(32).toString('hex')
+        : undefined;
     const request: ComputerScreenRequest = computerScreenRequestSchema.parse({
       id: randomBytes(32).toString('hex'),
       computerId,
@@ -261,6 +271,7 @@ export class BrowserScreenGateway {
       controlLeaseId: kind === 'view' ? null : (leaseId ?? null),
       controlFence: row.controlFence,
       expiresAt: now + COMPUTER_SCREEN_CAP_TTL_MS,
+      ...(directToken !== undefined ? { directToken } : {}),
     });
     const channel: Channel = {
       request,
@@ -284,12 +295,25 @@ export class BrowserScreenGateway {
     const token = Buffer.from(
       this.deps.secretBox.seal(JSON.stringify({ purpose: CAP_PURPOSE, channel: request })),
     ).toString('base64url');
+    const lanDirect: LanDirectEndpoint | undefined =
+      advertisedLan !== undefined && directToken !== undefined
+        ? lanDirectEndpointSchema.parse({
+            protocol: advertisedLan.protocol,
+            hosts: advertisedLan.hosts,
+            port: advertisedLan.port,
+            path: `/cairn-lan-screen/${request.id}`,
+            token: directToken,
+            expiresAt: request.expiresAt,
+            generation: request.generation,
+          })
+        : undefined;
     return {
       path: `/api/computer-screen/${request.id}`,
       wsProtocols: ['binary', `${CAP_PROTOCOL_PREFIX}${token}`],
       kind,
       expiresAt: request.expiresAt,
       generation: request.generation,
+      ...(lanDirect !== undefined ? { lanDirect } : {}),
     };
   }
 

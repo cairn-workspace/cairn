@@ -42,6 +42,11 @@ import {
   WorkspacesDirError,
 } from './config.js';
 import { createDesktopController } from './desktop/desktop-stream.js';
+import {
+  clearLocalVncPassword,
+  hasLocalVncPassword,
+  saveLocalVncPassword,
+} from './desktop/mac-vnc-credentials.js';
 import { realDoctorEnv, runDoctorCommand } from './doctor.js';
 import { createDaemonLogger, type DaemonLogger } from './log.js';
 import { RunnerAccess } from './machine-credential.js';
@@ -1129,6 +1134,36 @@ export function buildProgram(): Command {
         writeOut: (text) => process.stdout.write(text),
       });
       if (code !== 0) process.exitCode = code;
+    });
+
+  program
+    .command('vnc-password')
+    .description('Save, check, or clear the encrypted local macOS Screen Sharing VNC password')
+    .argument('<action>', 'status | set | clear')
+    .argument('[password]', 'VNC password when action is set')
+    .action((action: string, password?: string) => {
+      if (action === 'status') {
+        process.stdout.write(hasLocalVncPassword() ? 'configured\n' : 'not configured\n');
+        return;
+      }
+      if (action === 'clear') {
+        clearLocalVncPassword();
+        process.stdout.write('cleared\n');
+        return;
+      }
+      if (action === 'set') {
+        const value = password ?? process.env.CAIRN_VNC_PASSWORD;
+        if (!value) {
+          process.stderr.write('Provide a VNC password argument or CAIRN_VNC_PASSWORD\n');
+          process.exitCode = 1;
+          return;
+        }
+        saveLocalVncPassword({ password: value });
+        process.stdout.write('saved\n');
+        return;
+      }
+      process.stderr.write(`Unknown action: ${action}\n`);
+      process.exitCode = 1;
     });
 
   program

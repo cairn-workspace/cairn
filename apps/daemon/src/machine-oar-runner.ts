@@ -41,6 +41,7 @@ import {
   type DesktopController,
   writeSystemClipboard,
 } from './desktop/desktop-stream.js';
+import { type LanDirectServer, startLanDirectServer } from './desktop/lan-direct-server.js';
 import type { DaemonLogger } from './log.js';
 import { MachineApiError, MachineClient } from './machine-client.js';
 import { type RunnerAccess, startRunnerAccess } from './machine-credential.js';
@@ -519,6 +520,22 @@ export async function connectOarMachineRunner(
     log: (line) => options.logger.machine(line),
   });
   let activePtyRelays = 0;
+  let lanDirectServer: LanDirectServer | undefined;
+  let lanDirectInit: Promise<LanDirectServer | undefined> | undefined;
+  const ensureLanDirect = async (): Promise<LanDirectServer | undefined> => {
+    if (process.env.CAIRN_DISABLE_LAN_DIRECT === '1') return undefined;
+    if (lanDirectServer !== undefined) return lanDirectServer;
+    lanDirectInit ??= startLanDirectServer()
+      .then((srv) => {
+        lanDirectServer = srv;
+        return srv;
+      })
+      .catch((error: unknown) => {
+        options.logger.machine(`lan-direct server unavailable: ${messageOf(error)}`);
+        return undefined;
+      });
+    return await lanDirectInit;
+  };
   const desktop =
     options.desktop ??
     createDesktopController({
@@ -622,6 +639,9 @@ export async function connectOarMachineRunner(
         probeAccounts(),
         openAgentBrowserSessions(),
       ]);
+      if (desktopState.ready && lanDirectServer === undefined) {
+        await ensureLanDirect();
+      }
       const held = dispatcherRef?.heldSessions?.() ?? [];
       const enrichedRuntimes: OarPresenceCapabilities =
         runtimes.runtimes !== undefined
@@ -639,7 +659,12 @@ export async function connectOarMachineRunner(
             runtimes: enrichedRuntimes,
             release: options.release,
             machineTools: options.machineTools.list(),
-            desktop: desktopState,
+            desktop: (() => {
+              const advertised = desktopState.ready ? lanDirectServer?.advertised() : undefined;
+              return advertised !== undefined
+                ? { ...desktopState, lanDirect: advertised }
+                : desktopState;
+            })(),
             openBrowsers,
             ...(reportedAccounts !== undefined ? { accounts: reportedAccounts } : {}),
           }),
@@ -1002,9 +1027,26 @@ export async function connectOarMachineRunner(
         if (channel.kind === 'control') activeControlRelays -= 1;
       };
       let conn: Awaited<ReturnType<typeof connectAgentBrowserScreen>> | undefined;
+      let directClaimed = false;
       try {
         const wsOrigin = authenticated.serverUrl.replace(/^http/i, 'ws').replace(/\/$/, '');
         const wsUrl = `${wsOrigin}/api/machine/computer-screen/${channel.id}`;
+        if (
+          channel.surface === 'desktop' &&
+          channel.directToken !== undefined &&
+          lanDirectServer !== undefined
+        ) {
+          lanDirectServer.registerChannel({
+            id: channel.id,
+            token: channel.directToken,
+            expiresAt: channel.expiresAt,
+            openStream: () => desktop.connectScreen({ kind: channel.kind, signal: options.signal }),
+            onConnected: () => {
+              directClaimed = true;
+              if (conn !== undefined) void conn.close();
+            },
+          });
+        }
         conn =
           channel.surface === 'desktop'
             ? await desktop.connectScreen({ kind: channel.kind, signal: options.signal })
@@ -1048,7 +1090,7 @@ export async function connectOarMachineRunner(
           finishRelay();
         });
       } catch (error) {
-        if (conn !== undefined) void conn.close();
+        if (!directClaimed && conn !== undefined) void conn.close();
         finishRelay();
         throw error;
       }
@@ -1449,6 +1491,7 @@ export async function connectOarMachineRunner(
         await stream.dispose();
         keepAwake.stop();
         await ptySessions.disposeAll().catch(() => {});
+        if (lanDirectServer !== undefined) await lanDirectServer.close().catch(() => {});
         if (ownedDesktop) await desktop.close().catch(() => {});
         await options.machineTools.close?.().catch(() => {});
         stopAccess();

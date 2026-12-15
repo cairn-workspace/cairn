@@ -1,4 +1,10 @@
-import type { BrowserActionBody, ComputerControlLease, ComputerScreenKind } from '@cairn/shared';
+import {
+  type BrowserActionBody,
+  type ComputerControlLease,
+  type ComputerScreenKind,
+  LAN_DIRECT_PROTOCOL_PREFIX,
+  type LanDirectEndpoint,
+} from '@cairn/shared';
 import { api } from './client.js';
 
 export interface OpenedComputerScreen {
@@ -7,6 +13,7 @@ export interface OpenedComputerScreen {
   kind: ComputerScreenKind;
   expiresAt: number;
   generation: number;
+  lanDirect?: LanDirectEndpoint;
 }
 
 const PREWARM_TTL_MS = 25_000;
@@ -115,4 +122,18 @@ export function computerScreenWsUrl(path: string): string {
   const url = new URL(path, window.location.href);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   return url.toString();
+}
+
+export function lanDirectCandidateTargets(
+  opened: OpenedComputerScreen,
+  pageProtocol: string = window.location.protocol,
+): { url: string; wsProtocols: string[] }[] {
+  const lan = opened.lanDirect;
+  if (lan === undefined || lan.hosts.length === 0) return [];
+  if (pageProtocol === 'https:' && lan.protocol !== 'wss') return [];
+  const wsProtocols = ['binary', `${LAN_DIRECT_PROTOCOL_PREFIX}${lan.token}`];
+  return lan.hosts.map((host) => ({
+    url: `${lan.protocol}://${host}:${lan.port}${lan.path}`,
+    wsProtocols,
+  }));
 }
