@@ -18,6 +18,7 @@ export const TARGET_MAX_CASES = 100;
 export const DEFAULT_TARGET_CASES = 90;
 export const DEFAULT_HOLDOUT_RATIO = 0.3;
 export const HISTORY_LIMIT = 104;
+export const MAX_AUTO_EXPAND_LIMIT = 4000;
 
 function canonicalUserHome(): string {
   try {
@@ -47,6 +48,9 @@ export interface HarvestArgs {
   targetCases: number;
   maxAdd: number;
   maxCandidates: number;
+  explicitLimit?: boolean;
+  explicitMaxAdd?: boolean;
+  explicitMaxCandidates?: boolean;
   holdoutRatio: number;
   commandTimeoutMs: number;
   dryRun: boolean;
@@ -135,14 +139,19 @@ export function parseHarvestArgs(argv: readonly string[]): HarvestArgs {
     else if (flag === '--cases') args.casesPath = resolve(argv[++i] ?? args.casesPath);
     else if (flag === '--seed-cases') args.seedCasesPath = resolve(argv[++i] ?? '');
     else if (flag === '--history') args.historyPath = resolve(argv[++i] ?? args.historyPath);
-    else if (flag === '--limit') args.limit = Number.parseInt(argv[++i] ?? '400', 10);
-    else if (flag === '--min') args.minCases = Number.parseInt(argv[++i] ?? '80', 10);
+    else if (flag === '--limit') {
+      args.limit = Number.parseInt(argv[++i] ?? '400', 10);
+      args.explicitLimit = true;
+    } else if (flag === '--min') args.minCases = Number.parseInt(argv[++i] ?? '80', 10);
     else if (flag === '--max') args.maxCases = Number.parseInt(argv[++i] ?? '100', 10);
     else if (flag === '--target') args.targetCases = Number.parseInt(argv[++i] ?? '90', 10);
-    else if (flag === '--max-add') args.maxAdd = Number.parseInt(argv[++i] ?? '50', 10);
-    else if (flag === '--max-candidates')
+    else if (flag === '--max-add') {
+      args.maxAdd = Number.parseInt(argv[++i] ?? '50', 10);
+      args.explicitMaxAdd = true;
+    } else if (flag === '--max-candidates') {
       args.maxCandidates = Number.parseInt(argv[++i] ?? '120', 10);
-    else if (flag === '--timeout-ms')
+      args.explicitMaxCandidates = true;
+    } else if (flag === '--timeout-ms')
       args.commandTimeoutMs = Number.parseInt(argv[++i] ?? '120000', 10);
     else throw new Error(`unknown argument: ${flag}`);
   }
@@ -459,93 +468,126 @@ export function runWeeklyHarvest(args: HarvestArgs, deps: HarvestDeps = {}): Har
   const usedIds = new Set(active.map((c) => c.id));
   const activeTestKeys = new Map(active.map((c) => [hiddenTestKey(c.hiddenTests), c]));
 
-  const rawCandidates = scanFn(repoRoot, { ref: args.ref, limit: args.limit });
-  const prioritized = [...rawCandidates].sort((a, b) => {
-    const aPri = isProductionRegressionCommit(a.subject) ? 0 : 1;
-    const bPri = isProductionRegressionCommit(b.subject) ? 0 : 1;
-    return aPri - bPri;
-  });
+  const deficitToTarget = Math.max(0, args.targetCases - active.length);
+  const effectiveMaxAdd =
+    !args.explicitMaxAdd && active.length < args.minCases
+      ? Math.max(args.maxAdd, deficitToTarget)
+      : args.maxAdd;
+  const effectiveMaxCandidates =
+    !args.explicitMaxCandidates && active.length < args.minCases
+      ? Math.max(args.maxCandidates, effectiveMaxAdd * 4)
+      : args.maxCandidates;
 
   const addedIds: string[] = [];
   const newlyAdmittedIds = new Set<string>();
+  const seenCandidateCommits = new Set<string>();
   let candidatesRejected = 0;
   let candidatesAttempted = 0;
+  let candidatesScanned = 0;
+  let currentLimit = args.limit;
+  let previousRawCount = -1;
 
-  for (const candidate of prioritized) {
-    if (
-      active.length >= args.targetCases ||
-      addedIds.length >= args.maxAdd ||
-      candidatesAttempted >= args.maxCandidates
-    ) {
+  for (;;) {
+    const rawCandidates = scanFn(repoRoot, { ref: args.ref, limit: currentLimit });
+    candidatesScanned = rawCandidates.length;
+    const unseen = rawCandidates.filter((c) => !seenCandidateCommits.has(c.fixCommit));
+    for (const c of unseen) seenCandidateCommits.add(c.fixCommit);
+    const prioritized = [...unseen].sort((a, b) => {
+      const aPri = isProductionRegressionCommit(a.subject) ? 0 : 1;
+      const bPri = isProductionRegressionCommit(b.subject) ? 0 : 1;
+      return aPri - bPri;
+    });
+
+    for (const candidate of prioritized) {
+      if (
+        active.length >= args.targetCases ||
+        addedIds.length >= effectiveMaxAdd ||
+        candidatesAttempted >= effectiveMaxCandidates
+      ) {
+        break;
+      }
+      if (existingCommits.has(candidate.fixCommit)) continue;
+      const candKey = hiddenTestKey(candidate.testFiles);
+      const conflicting = activeTestKeys.get(candKey);
+      if (conflicting) {
+        if (conflicting.split === 'holdout') continue;
+        if (newlyAdmittedIds.has(conflicting.id)) continue;
+        if (!isAncestor(conflicting.fixCommit, candidate.fixCommit)) continue;
+      }
+
+      candidatesAttempted += 1;
+      const id = makeUniqueCaseId(candidateSlug(candidate), usedIds);
+      const existingTestsAtParent = candidate.testFiles.filter((p) =>
+        pathExistsAtRef(p, candidate.parentCommit),
+      );
+      const { task, command, request } = candidateToLaneTask(candidate, id, existingTestsAtParent);
+
+      const verdict: VerifyResult = verifyFn(task, repoRoot, {
+        commandTimeoutMs: args.commandTimeoutMs,
+      });
+      if (args.progress) {
+        process.stderr.write(
+          `[harvest ${candidatesAttempted}/${effectiveMaxCandidates}] ${id}: ${verdict.ok ? 'ADMIT' : `REJECT(${verdict.reason ?? 'failed'})`} (active=${active.length + (verdict.ok ? 1 : 0)})\n`,
+        );
+      }
+      if (!verdict.ok) {
+        candidatesRejected += 1;
+        continue;
+      }
+
+      if (conflicting && conflicting.split !== 'holdout') {
+        const idx = active.findIndex((c) => c.id === conflicting.id);
+        if (idx >= 0) {
+          active.splice(idx, 1);
+          prunedReasons.push({
+            id: conflicting.id,
+            reason: `superseded-by:${id}`,
+          });
+        }
+      }
+
+      const devCount = active.filter((c) => c.split !== 'holdout').length;
+      const holdoutCount = active.filter((c) => c.split === 'holdout').length;
+      const split = assignSplit(devCount, holdoutCount, args.holdoutRatio);
+      usedIds.add(id);
+      existingCommits.add(candidate.fixCommit);
+
+      const nextCase: CodeCase = {
+        id,
+        split,
+        request,
+        parentCommit: candidate.parentCommit,
+        fixCommit: candidate.fixCommit,
+        hiddenTests: [...candidate.testFiles],
+        command,
+        productionLines: countLines(candidate.parentCommit, candidate.fixCommit),
+        admission: {
+          admittedAt: nowIso,
+          parentFails: true,
+          fixPasses: true,
+          p2pParentPasses: true,
+          p2pFixPasses: true,
+        },
+      };
+      active.push(nextCase);
+      activeTestKeys.set(candKey, nextCase);
+      newlyAdmittedIds.add(id);
+      addedIds.push(id);
+    }
+
+    const stillUnderBand = active.length < args.minCases;
+    const hasBudget =
+      addedIds.length < effectiveMaxAdd && candidatesAttempted < effectiveMaxCandidates;
+    const canExpandLimit =
+      !args.explicitLimit &&
+      currentLimit < MAX_AUTO_EXPAND_LIMIT &&
+      rawCandidates.length >= currentLimit &&
+      rawCandidates.length > previousRawCount;
+    if (!stillUnderBand || !hasBudget || !canExpandLimit) {
       break;
     }
-    if (existingCommits.has(candidate.fixCommit)) continue;
-    const candKey = hiddenTestKey(candidate.testFiles);
-    const conflicting = activeTestKeys.get(candKey);
-    if (conflicting) {
-      if (conflicting.split === 'holdout') continue;
-      if (newlyAdmittedIds.has(conflicting.id)) continue;
-      if (!isAncestor(conflicting.fixCommit, candidate.fixCommit)) continue;
-    }
-
-    candidatesAttempted += 1;
-    const id = makeUniqueCaseId(candidateSlug(candidate), usedIds);
-    const existingTestsAtParent = candidate.testFiles.filter((p) =>
-      pathExistsAtRef(p, candidate.parentCommit),
-    );
-    const { task, command, request } = candidateToLaneTask(candidate, id, existingTestsAtParent);
-
-    const verdict: VerifyResult = verifyFn(task, repoRoot, {
-      commandTimeoutMs: args.commandTimeoutMs,
-    });
-    if (args.progress) {
-      process.stderr.write(
-        `[harvest ${candidatesAttempted}/${args.maxCandidates}] ${id}: ${verdict.ok ? 'ADMIT' : `REJECT(${verdict.reason ?? 'failed'})`} (active=${active.length + (verdict.ok ? 1 : 0)})\n`,
-      );
-    }
-    if (!verdict.ok) {
-      candidatesRejected += 1;
-      continue;
-    }
-
-    if (conflicting && conflicting.split !== 'holdout') {
-      const idx = active.findIndex((c) => c.id === conflicting.id);
-      if (idx >= 0) {
-        active.splice(idx, 1);
-        prunedReasons.push({
-          id: conflicting.id,
-          reason: `superseded-by:${id}`,
-        });
-      }
-    }
-
-    const devCount = active.filter((c) => c.split !== 'holdout').length;
-    const holdoutCount = active.filter((c) => c.split === 'holdout').length;
-    const split = assignSplit(devCount, holdoutCount, args.holdoutRatio);
-    usedIds.add(id);
-    existingCommits.add(candidate.fixCommit);
-
-    const nextCase: CodeCase = {
-      id,
-      split,
-      request,
-      parentCommit: candidate.parentCommit,
-      fixCommit: candidate.fixCommit,
-      hiddenTests: [...candidate.testFiles],
-      command,
-      productionLines: countLines(candidate.parentCommit, candidate.fixCommit),
-      admission: {
-        admittedAt: nowIso,
-        parentFails: true,
-        fixPasses: true,
-        p2pParentPasses: true,
-        p2pFixPasses: true,
-      },
-    };
-    active.push(nextCase);
-    activeTestKeys.set(candKey, nextCase);
-    newlyAdmittedIds.add(id);
-    addedIds.push(id);
+    previousRawCount = rawCandidates.length;
+    currentLimit = Math.min(currentLimit * 2, MAX_AUTO_EXPAND_LIMIT);
   }
 
   const capped = enforceRollingCap(active, args.maxCases, args.holdoutRatio);
@@ -565,7 +607,7 @@ export function runWeeklyHarvest(args: HarvestArgs, deps: HarvestDeps = {}): Har
     addedIds,
     prunedIds: prunedReasons.map((p) => p.id),
     prunedReasons,
-    candidatesScanned: rawCandidates.length,
+    candidatesScanned,
     candidatesRejected,
     targetBand: { min: args.minCases, max: args.maxCases },
   };

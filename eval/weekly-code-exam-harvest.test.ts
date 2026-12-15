@@ -419,4 +419,154 @@ describe('weekly-code-exam-harvest', () => {
     expect(summary.addedIds).toEqual([candidateSlug(newerCand)]);
     expect(summary.prunedIds).toEqual([]);
   });
+
+  it('auto-expands scan window and backfill caps when active cases are below minCases', () => {
+    const dir = makeTempDir('weekly-harvest-expand-');
+    const seedPath = join(dir, 'seed-cases.json');
+    const casesPath = join(dir, 'state-cases.json');
+    const historyPath = join(dir, 'code-exam-history.json');
+
+    const seedCases = Array.from({ length: 25 }, (_, i) =>
+      makeCase({
+        id: `seed-${String(i).padStart(3, '0')}`,
+        split: i % 3 === 0 ? 'holdout' : 'dev',
+        parentCommit: makeHex(10 + i * 2),
+        fixCommit: makeHex(11 + i * 2),
+        hiddenTests: [`apps/server/src/seed-${i}.test.ts`],
+      }),
+    );
+    writeFileSync(
+      seedPath,
+      JSON.stringify({ schema: 'self-use-code-cases/1', cases: seedCases }, null, 2),
+    );
+
+    const pool: ScanCandidate[] = Array.from({ length: 180 }, (_, i) => ({
+      fixCommit: makeHex(1001 + i * 2),
+      parentCommit: makeHex(1000 + i * 2),
+      date: '2026-12-15',
+      subject: `fix(server): resolve regression case ${i}`,
+      testFiles: [`apps/server/src/cand-${i}.test.ts`],
+      srcFiles: [`apps/server/src/cand-${i}.ts`],
+    }));
+
+    const seenLimits: number[] = [];
+    const scanFn = vi.fn((_repo: string, opts?: { ref?: string; limit?: number }) => {
+      const lim = opts?.limit ?? 40;
+      seenLimits.push(lim);
+      return pool.slice(0, lim);
+    });
+    const verifyFn = vi.fn((task: LaneTask): VerifyResult => {
+      const idx = pool.findIndex((c) => c.fixCommit === task.source.fixCommit);
+      const ok = idx % 2 === 0;
+      return {
+        id: task.id,
+        ok,
+        baselineMs: 10,
+        nopMs: 10,
+        oracleMs: 10,
+        ...(ok ? {} : { reason: 'nop-passed-unexpectedly' }),
+      };
+    });
+
+    const summary = runWeeklyHarvest(
+      {
+        repoRoot: dir,
+        ref: 'HEAD',
+        casesPath,
+        seedCasesPath: seedPath,
+        historyPath,
+        limit: 40,
+        minCases: 80,
+        maxCases: 100,
+        targetCases: 90,
+        maxAdd: 50,
+        maxCandidates: 120,
+        holdoutRatio: 0.3,
+        commandTimeoutMs: 5000,
+        dryRun: false,
+        json: true,
+        progress: false,
+      },
+      {
+        scanFixCandidates: scanFn,
+        verifyLaneTask: verifyFn,
+        commitExists: () => true,
+        isAncestor: () => false,
+        pathExistsAtRef: () => true,
+        countProductionLines: () => 15,
+        resolveHeadCommit: () => makeHex(9999),
+        now: () => '2026-12-15T18:00:00Z',
+      },
+    );
+
+    expect(seenLimits.length).toBeGreaterThan(1);
+    expect(seenLimits[seenLimits.length - 1]).toBeGreaterThan(40);
+    expect(summary.activeCases).toBeGreaterThanOrEqual(80);
+    expect(summary.activeCases).toBeLessThanOrEqual(100);
+    expect(summary.addedIds.length).toBeGreaterThan(50);
+  });
+
+  it('respects explicit CLI caps even when active cases remain below minCases', () => {
+    const dir = makeTempDir('weekly-harvest-explicit-caps-');
+    const seedPath = join(dir, 'seed-cases.json');
+    const casesPath = join(dir, 'state-cases.json');
+    const historyPath = join(dir, 'code-exam-history.json');
+    writeFileSync(
+      seedPath,
+      JSON.stringify({ schema: 'self-use-code-cases/1', cases: [] }, null, 2),
+    );
+
+    const pool: ScanCandidate[] = Array.from({ length: 20 }, (_, i) => ({
+      fixCommit: makeHex(2001 + i * 2),
+      parentCommit: makeHex(2000 + i * 2),
+      date: '2026-12-15',
+      subject: `fix(server): capped case ${i}`,
+      testFiles: [`apps/server/src/cap-${i}.test.ts`],
+      srcFiles: [`apps/server/src/cap-${i}.ts`],
+    }));
+
+    const parsed = parseHarvestArgs([
+      '--repo',
+      dir,
+      '--seed-cases',
+      seedPath,
+      '--cases',
+      casesPath,
+      '--history',
+      historyPath,
+      '--limit',
+      '10',
+      '--max-add',
+      '3',
+      '--max-candidates',
+      '4',
+    ]);
+    const scanFn = vi.fn((_repo: string, opts?: { limit?: number }) =>
+      pool.slice(0, opts?.limit ?? 10),
+    );
+    const verifyFn = vi.fn(
+      (task: LaneTask): VerifyResult => ({
+        id: task.id,
+        ok: true,
+        baselineMs: 5,
+        nopMs: 5,
+        oracleMs: 5,
+      }),
+    );
+
+    const summary = runWeeklyHarvest(parsed, {
+      scanFixCandidates: scanFn,
+      verifyLaneTask: verifyFn,
+      commitExists: () => true,
+      isAncestor: () => false,
+      pathExistsAtRef: () => true,
+      countProductionLines: () => 10,
+      resolveHeadCommit: () => makeHex(8888),
+      now: () => '2026-12-15T18:01:00Z',
+    });
+
+    expect(scanFn).toHaveBeenCalledTimes(1);
+    expect(verifyFn).toHaveBeenCalledTimes(3);
+    expect(summary.activeCases).toBe(3);
+  });
 });
