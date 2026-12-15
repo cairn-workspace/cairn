@@ -6,7 +6,6 @@ import {
   CHIEF_REMOTE_TOOLS,
   type CitedSegment,
   classifyDifficulty,
-  coordinatorCreateTodoParamsSchema,
   coordinatorUpdateTodoParamsSchema,
   ISSUE_FENCE_OPEN,
   parseAttachmentTokenLines,
@@ -53,60 +52,14 @@ const request = (segments: TaskSegment[], over: Partial<TaskRequest> = {}): Task
 });
 
 describe('Coordinator tools that write todo text take no task text', () => {
-  it('create_todo parameters equal the routing allowlist', () => {
-    expect(paramNames('create_todo')).toEqual(
-      [
-        'projectId',
-        'title',
-        'messageIds',
-        'sourceTodoId',
-        'quotes',
-        'dependsOn',
-        'blockedBy',
-        'priority',
-        'output',
-        'start',
-        'withPlan',
-        'platform',
-        'machine',
-        'briefing',
-        'model',
-      ].sort(),
-    );
-  });
-
-  it('the tool schema and description state the messageIds rule', () => {
-    const tool = CHIEF_REMOTE_TOOLS.find((entry) => entry.name === 'create_todo')!;
-    const messageIds = (
-      tool.parameters as {
-        properties: { messageIds: { description: string } };
-      }
-    ).properties.messageIds;
-    expect(messageIds.description).toContain('when the turn carries more than one owner message');
-    expect(
-      coordinatorCreateTodoParamsSchema.safeParse({
-        projectId: 'p',
-        messageIds: ['m'],
-        sourceTodoId: 't',
-      }).success,
-    ).toBe(false);
-  });
-
-  it('both source lists advertise uniqueness and reject duplicate IDs', () => {
-    for (const [name, field] of [
-      ['create_todo', 'messageIds'],
-      ['update_todo', 'addMessageIds'],
-    ] as const) {
+  it('the update_todo source list advertises uniqueness and rejects duplicate IDs', () => {
+    for (const [name, field] of [['update_todo', 'addMessageIds']] as const) {
       const tool = CHIEF_REMOTE_TOOLS.find((entry) => entry.name === name);
       const parameters = tool?.parameters as {
         properties: Record<string, { description: string }>;
       };
       expect(parameters.properties[field]?.description.toLowerCase()).toContain('unique ids');
     }
-    expect(
-      coordinatorCreateTodoParamsSchema.safeParse({ projectId: 'p', messageIds: ['m', 'm'] })
-        .success,
-    ).toBe(false);
     expect(
       coordinatorUpdateTodoParamsSchema.safeParse({ todoId: 't', addMessageIds: ['m', 'm'] })
         .success,
@@ -127,8 +80,8 @@ describe('Coordinator tools that write todo text take no task text', () => {
     );
   });
 
-  it('the tools carry no codeChangeQuote or difficulty and a bound message may be cited again', () => {
-    for (const name of ['create_todo', 'update_todo', 'archive_todos']) {
+  it('the tools carry no codeChangeQuote or difficulty', () => {
+    for (const name of ['update_todo', 'archive_todos']) {
       const def = CHIEF_REMOTE_TOOLS.find((tool) => tool.name === name)!;
       const names = Object.keys(
         (def.parameters as { properties?: Record<string, unknown> }).properties ?? {},
@@ -137,35 +90,15 @@ describe('Coordinator tools that write todo text take no task text', () => {
       expect(names).not.toContain('difficulty');
       expect(def.description).not.toMatch(/difficulty|codeChangeQuote/i);
     }
-    const create = CHIEF_REMOTE_TOOLS.find((tool) => tool.name === 'create_todo')!;
-    const messageIds = (
-      create.parameters as { properties: { messageIds: { description: string } } }
-    ).properties.messageIds;
-    expect(messageIds.description).toMatch(/may be cited again/i);
-    expect(messageIds.description).not.toMatch(/409|already-bound/i);
   });
 
-  it('the strict param schemas refuse task body text; both tools may take a summary title', () => {
-    expect(coordinatorCreateTodoParamsSchema.safeParse({ projectId: 'p', spec: 'x' }).success).toBe(
-      false,
-    );
-    expect(
-      coordinatorCreateTodoParamsSchema.safeParse({ projectId: 'p', title: '新建 HELLO.md' })
-        .success,
-    ).toBe(true);
-    expect(
-      coordinatorCreateTodoParamsSchema.safeParse({ projectId: 'p', start: false }).success,
-    ).toBe(true);
-    expect(
-      coordinatorCreateTodoParamsSchema.safeParse({ projectId: 'p', start: 'no' }).success,
-    ).toBe(false);
+  it('the strict update_todo schema refuses task body text and takes a summary title', () => {
     expect(coordinatorUpdateTodoParamsSchema.safeParse({ todoId: 't', spec: 'x' }).success).toBe(
       false,
     );
     expect(
       coordinatorUpdateTodoParamsSchema.safeParse({ todoId: 't', title: 'Markdown 预览' }).success,
     ).toBe(true);
-    expect(coordinatorCreateTodoParamsSchema.safeParse({ projectId: 'p' }).success).toBe(true);
   });
 });
 

@@ -3378,7 +3378,6 @@
           "apps/web/test/sse-notify-once.test.ts",
           "apps/web/test/sse-refresh-parity.test.ts",
           "apps/web/test/sse-team-events.test.ts",
-          "packages/shared/test/chief-tools.test.ts",
           "packages/shared/test/s292-harness-unification-invariant.test.ts",
           "packages/shared/test/task-request.test.ts",
           "packages/shared/test/vocabulary.test.ts",

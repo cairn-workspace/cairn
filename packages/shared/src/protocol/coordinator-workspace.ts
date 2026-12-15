@@ -60,7 +60,7 @@ export const COORDINATOR_WORKSPACE_TOOLS: readonly RemoteToolDef[] = [
   },
   {
     name: 'edit',
-    description: `Replace exact text in a file. Each oldText must occur exactly once in the file. ${WHERE} For changes that must land in a project repository branch or PR, use create_todo instead; use this tool only for temporary files, drafts, or non-repo work.`,
+    description: `Replace exact text in a file. Each oldText must occur exactly once in the file. ${WHERE} For changes that must land in a project repository branch or PR, use dispatch_task instead; use this tool only for temporary files, drafts, or non-repo work.`,
     parameters: obj(
       {
         path: str('File path, relative to the working folder or absolute.'),
@@ -81,7 +81,7 @@ export const COORDINATOR_WORKSPACE_TOOLS: readonly RemoteToolDef[] = [
   },
   {
     name: 'write',
-    description: `Create or overwrite a file with the given content, creating parent folders. ${WHERE} For changes that must land in a project repository branch or PR, use create_todo instead; use this tool only for temporary files, drafts, or non-repo work.`,
+    description: `Create or overwrite a file with the given content, creating parent folders. ${WHERE} For changes that must land in a project repository branch or PR, use dispatch_task instead; use this tool only for temporary files, drafts, or non-repo work.`,
     parameters: obj(
       {
         path: str('File path, relative to the working folder or absolute.'),

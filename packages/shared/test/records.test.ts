@@ -9,7 +9,6 @@ import {
   chiefGetResponseSchema,
   chiefThreadSchema,
   chiefThreadTitle,
-  coordinatorCreateTodoParamsSchema,
   createTodoBodySchema,
   daemonJsonSchema,
   deviceJsonSchema,
@@ -126,43 +125,6 @@ describe('todo record (02 §4.1 + r3 §3.0 + r5 §3.2)', () => {
     expect(isInfoOutput(undefined)).toBe(false);
     expect(isInfoOutput(null)).toBe(false);
     expect(isInfoOutput('media')).toBe(false);
-  });
-
-  it('create_todo params allow briefing on code tasks with projectId while keeping projectId required for code tasks', () => {
-    for (const output of ['info', 'report', 'dataset', 'link'] as const) {
-      expect(
-        coordinatorCreateTodoParamsSchema.safeParse({ title: 't', output, briefing: 'b' }).success,
-      ).toBe(true);
-      expect(coordinatorCreateTodoParamsSchema.safeParse({ title: 't', output }).success).toBe(
-        true,
-      );
-    }
-    expect(
-      coordinatorCreateTodoParamsSchema.safeParse({
-        title: 't',
-        projectId: 'p',
-        output: 'code',
-        briefing: 'b',
-      }).success,
-    ).toBe(true);
-    expect(
-      coordinatorCreateTodoParamsSchema.safeParse({
-        title: 't',
-        output: 'code',
-        briefing: 'b',
-      }).success,
-    ).toBe(false);
-    expect(
-      coordinatorCreateTodoParamsSchema.safeParse({
-        title: 't',
-        projectId: 'p',
-        output: 'code',
-        briefing: '   ',
-      }).success,
-    ).toBe(false);
-    expect(
-      coordinatorCreateTodoParamsSchema.safeParse({ title: 't', output: 'code' }).success,
-    ).toBe(false);
   });
 });
 

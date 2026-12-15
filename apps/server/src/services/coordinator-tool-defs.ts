@@ -93,7 +93,7 @@ export function coordinatorToolDefs(
         : def,
     );
   return [
-    ...CHIEF_REMOTE_TOOLS.filter((def) => def.name !== 'create_todo'),
+    ...CHIEF_REMOTE_TOOLS,
     DISPATCH_TASK_TOOL,
     ...(options.routerTools === false ? [] : CHIEF_ROUTER_TOOLS),
     ...CHIEF_REPLY_TOOLS,

@@ -51,7 +51,6 @@ export const SUBAGENT_FORBIDDEN_TOOLS: ReadonlySet<string> = new Set([
   'notify_user',
   'request_secret',
   'suggest_replies',
-  'create_todo',
   'open_thread',
   'stop_thread',
   'update_todo',

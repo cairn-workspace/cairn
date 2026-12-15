@@ -1,4 +1,4 @@
-import { CHIEF_REMOTE_TOOLS, PICKED_PROJECT_OPEN } from '@cairn/shared';
+import { CHIEF_REMOTE_TOOLS } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
 import {
@@ -150,10 +150,7 @@ describe('composer project chip reaches the chief (#2009)', () => {
     expect(H.s.db.select().from(coordinatorInput).all()).toHaveLength(0);
   });
 
-  test('create_todo makes the chip win and offers none of these on a project question', () => {
-    const createTodo = CHIEF_REMOTE_TOOLS.find((tool) => tool.name === 'create_todo')!;
-    expect(createTodo.description).toContain(PICKED_PROJECT_OPEN);
-    expect(createTodo.description).toContain('"none of these"');
+  test('the projects tool points a project move at update_todo', () => {
     const projects = CHIEF_REMOTE_TOOLS.find((tool) => tool.name === 'projects')!;
     expect(projects.description).toContain('update_todo projectId');
   });

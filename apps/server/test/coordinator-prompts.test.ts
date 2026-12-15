@@ -98,7 +98,7 @@ describe('Coordinator core prompt, plain words, reply shape, and experiment poli
     expect(COORDINATOR_SYSTEM_PROMPT).not.toContain('over about 30 s');
     for (const name of ['edit', 'write'] as const) {
       expect(COORDINATOR_WORKSPACE_TOOLS.find((t) => t.name === name)?.description).toContain(
-        'use create_todo instead',
+        'use dispatch_task instead',
       );
     }
     expect(describeTool('suggest_replies')).toMatch(/never before answering/);
@@ -165,7 +165,6 @@ describe('Coordinator core prompt, plain words, reply shape, and experiment poli
     expect(asking).toMatch(/reversib/i);
     expect(asking).toMatch(/high-impact/i);
     expect(asking).toMatch(/plan/i);
-    expect(describeTool('create_todo')).toContain('withPlan: true');
   });
 
   test('settleWakePrompt warns explicitly when hasChanges is false so Coordinator never claims a PR or commit', () => {

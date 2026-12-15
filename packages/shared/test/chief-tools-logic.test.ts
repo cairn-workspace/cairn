@@ -13,7 +13,6 @@ import {
   CHIEF_TOOLS_REMOVED_UNDER_D60,
   COORDINATOR_MEMORY_REMOTE_TOOLS,
   CORE_COORDINATOR_TOOLS,
-  coordinatorCreateTodoParamsSchema,
   coordinatorDispatchTaskParamsSchema,
   coordinatorUpdateTodoParamsSchema,
   DISPATCH_TASK_STATUSES,
@@ -52,8 +51,8 @@ function findTool<T extends { readonly name: string }>(tools: readonly T[], name
 }
 
 describe('chief-tools constant tables and cross-invariants', () => {
-  it('enforces CHIEF_TOOL_COUNT=46, sorted CHIEF_TOOL_NAMES, and 1:1 bijection with CHIEF_REMOTE_TOOLS', () => {
-    expect(CHIEF_TOOL_COUNT).toBe(46);
+  it('enforces CHIEF_TOOL_COUNT=45, sorted CHIEF_TOOL_NAMES, and 1:1 bijection with CHIEF_REMOTE_TOOLS', () => {
+    expect(CHIEF_TOOL_COUNT).toBe(45);
     expect(CHIEF_REMOTE_TOOLS).toHaveLength(CHIEF_TOOL_COUNT);
     expect(CHIEF_TOOL_NAMES).toHaveLength(CHIEF_TOOL_COUNT);
     expect(new Set(CHIEF_TOOL_NAMES).size).toBe(CHIEF_TOOL_COUNT);
@@ -70,7 +69,7 @@ describe('chief-tools constant tables and cross-invariants', () => {
     }
   });
 
-  it('partitions CHIEF_TOOL_CATEGORIES into 4 pairwise-disjoint categories summing to 46', () => {
+  it('partitions CHIEF_TOOL_CATEGORIES into 4 pairwise-disjoint categories summing to 45', () => {
     expect(Object.keys(CHIEF_TOOL_CATEGORIES).sort()).toEqual([
       'execute',
       'organize',
@@ -78,7 +77,7 @@ describe('chief-tools constant tables and cross-invariants', () => {
       'read',
     ]);
     expect(CHIEF_TOOL_CATEGORIES.read).toHaveLength(18);
-    expect(CHIEF_TOOL_CATEGORIES.organize).toHaveLength(16);
+    expect(CHIEF_TOOL_CATEGORIES.organize).toHaveLength(15);
     expect(CHIEF_TOOL_CATEGORIES.execute).toHaveLength(2);
     expect(CHIEF_TOOL_CATEGORIES.private).toHaveLength(10);
 
@@ -150,7 +149,7 @@ describe('chief-tools constant tables and cross-invariants', () => {
     expect(actualReplaySafe.sort()).toEqual([...expectedReplaySafe].sort());
   });
 
-  it('verifies CHIEF_TOOLS_ADDED (14) exist and CHIEF_TOOLS_REMOVED / D60 (10) are completely absent', () => {
+  it('verifies CHIEF_TOOLS_ADDED (14) exist and CHIEF_TOOLS_REMOVED (11) / D60 (10) are completely absent', () => {
     expect(CHIEF_TOOLS_ADDED).toHaveLength(14);
     expect(new Set(CHIEF_TOOLS_ADDED).size).toBe(14);
 
@@ -162,8 +161,8 @@ describe('chief-tools constant tables and cross-invariants', () => {
       expect(remoteDefSet.has(added)).toBe(true);
     }
 
-    expect(CHIEF_TOOLS_REMOVED).toHaveLength(10);
-    expect(new Set(CHIEF_TOOLS_REMOVED).size).toBe(10);
+    expect(CHIEF_TOOLS_REMOVED).toHaveLength(11);
+    expect(new Set(CHIEF_TOOLS_REMOVED).size).toBe(11);
 
     const d60Keys = Object.keys(CHIEF_TOOLS_REMOVED_UNDER_D60);
     expect(d60Keys).toHaveLength(10);
@@ -414,71 +413,6 @@ describe('chief-tools Zod schemas and refinements', () => {
       githubReadToolParamsSchemas.workflow_runs.safeParse({
         projectId: 'proj_1',
         branch: 'b'.repeat(256),
-      }).success,
-    ).toBe(false);
-  });
-
-  it('enforces coordinatorCreateTodoParamsSchema strictness, mutual exclusions, uniqueness, and output-dependent projectId', () => {
-    expect(
-      coordinatorCreateTodoParamsSchema.safeParse({
-        projectId: 'proj_1',
-        title: '  Fix bug  ',
-        messageIds: ['msg_1', 'msg_2'],
-      }),
-    ).toMatchObject({
-      success: true,
-      data: { projectId: 'proj_1', title: 'Fix bug', messageIds: ['msg_1', 'msg_2'] },
-    });
-
-    expect(
-      coordinatorCreateTodoParamsSchema.safeParse({
-        projectId: 'proj_1',
-        unknownField: true,
-      }).success,
-    ).toBe(false);
-
-    const bothProvenance = coordinatorCreateTodoParamsSchema.safeParse({
-      projectId: 'proj_1',
-      messageIds: ['msg_1'],
-      sourceTodoId: 'todo_1',
-    });
-    expect(bothProvenance.success).toBe(false);
-    if (!bothProvenance.success) {
-      expect(bothProvenance.error.issues[0]?.message).toBe(
-        'pass messageIds or sourceTodoId, not both',
-      );
-    }
-
-    const dupMsg = coordinatorCreateTodoParamsSchema.safeParse({
-      projectId: 'proj_1',
-      messageIds: ['m1', 'm1'],
-    });
-    expect(dupMsg.success).toBe(false);
-    if (!dupMsg.success) {
-      expect(dupMsg.error.issues[0]?.message).toBe('message IDs must be unique');
-    }
-
-    expect(
-      coordinatorCreateTodoParamsSchema.safeParse({
-        title: 'Code task without projectId',
-        output: 'code',
-      }).success,
-    ).toBe(false);
-    expect(
-      coordinatorCreateTodoParamsSchema.safeParse({
-        title: 'Default output without projectId',
-      }).success,
-    ).toBe(false);
-    expect(
-      coordinatorCreateTodoParamsSchema.safeParse({
-        title: 'Research task without projectId',
-        output: 'info',
-      }).success,
-    ).toBe(true);
-    expect(
-      coordinatorCreateTodoParamsSchema.safeParse({
-        projectId: 'proj_1',
-        title: '   ',
       }).success,
     ).toBe(false);
   });

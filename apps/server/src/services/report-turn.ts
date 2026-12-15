@@ -41,7 +41,6 @@ const REPORT_OPEN_TOOLS = new Set([
 
 const MAIL_TURN_OPEN_TOOLS: ReadonlySet<string> = new Set([
   ...CHIEF_TOOL_CATEGORIES.read.filter((name) => name !== 'secrets'),
-  'create_todo',
   'inspect_task',
   'memory_search',
   ...COMPUTER_OBSERVE_TOOLS,

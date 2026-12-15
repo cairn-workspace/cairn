@@ -12,7 +12,6 @@ import {
   CHIEF_TOOLS_REMOVED,
   CHIEF_TOOLS_REMOVED_UNDER_D60,
   chiefIdFormat,
-  coordinatorCreateTodoParamsSchema,
   GITHUB_READ_PER_PAGE_MAX,
   githubReadToolParamsSchemas,
   isChiefConversationId,
@@ -87,9 +86,9 @@ describe('49-item vocabulary', () => {
     ...added,
   ].sort();
 
-  it('raw key set is exactly 50; live vocabulary = raw - removals - D60 removals + additions = 46', () => {
+  it('raw key set is exactly 50; live vocabulary = raw - removals - D60 removals + additions = 45', () => {
     expect(rawKeys).toHaveLength(50);
-    expect(CHIEF_TOOL_COUNT).toBe(46);
+    expect(CHIEF_TOOL_COUNT).toBe(45);
     expect(CHIEF_TOOL_COUNT).toBe(
       rawKeys.filter((name) => !removedUnderD60.includes(name)).length -
         removed.length +
@@ -114,6 +113,7 @@ describe('49-item vocabulary', () => {
       'wakes',
       'set_wake',
       'clear_wake',
+      'create_todo',
     ]);
     expect(added).toEqual([
       'create_skill',
@@ -141,9 +141,9 @@ describe('49-item vocabulary', () => {
     }
   });
 
-  it('groups = 18 read + 16 organize + 2 execute + 10 private', () => {
+  it('groups = 18 read + 15 organize + 2 execute + 10 private', () => {
     expect(CHIEF_TOOL_CATEGORIES.read).toHaveLength(18);
-    expect(CHIEF_TOOL_CATEGORIES.organize).toHaveLength(16);
+    expect(CHIEF_TOOL_CATEGORIES.organize).toHaveLength(15);
     expect(CHIEF_TOOL_CATEGORIES.execute).toHaveLength(2);
     expect(CHIEF_TOOL_CATEGORIES.private).toHaveLength(10);
   });
@@ -186,58 +186,15 @@ describe('49-item vocabulary', () => {
 });
 
 describe('Coordinator task text contract', () => {
-  it('keeps routing references out of verbatim task text', () => {
-    const tool = CHIEF_REMOTE_TOOLS.find((t) => t.name === 'create_todo');
-    expect(tool?.description).toContain('verbatim');
-    expect(tool?.description).toContain('You write no task text');
-  });
-
-  it('takes a summary title on create_todo and bounds the update_todo summary title', () => {
-    const create = CHIEF_REMOTE_TOOLS.find((t) => t.name === 'create_todo')?.parameters as {
-      properties: Record<string, { description: string }>;
-    };
-    expect(create.properties.title?.description).toContain('at most 50 characters');
-    expect(create.properties).not.toHaveProperty('spec');
+  it('bounds the update_todo summary title', () => {
     const update = CHIEF_REMOTE_TOOLS.find((t) => t.name === 'update_todo')?.parameters as {
       properties: Record<string, { description: string }>;
     };
     expect(update.properties.title?.description).toContain('≤50 chars');
-    for (const name of ['create_todo', 'update_todo']) {
+    for (const name of ['update_todo']) {
       const tool = CHIEF_REMOTE_TOOLS.find((t) => t.name === name);
       expect(tool?.description).not.toContain('first sentence');
     }
-  });
-
-  it('create_todo distinguishes a reply, a file change and a standalone attachment', () => {
-    const create = CHIEF_REMOTE_TOOLS.find((t) => t.name === 'create_todo')?.parameters as {
-      properties: Record<string, { description: string }>;
-    };
-    const output = create.properties.output?.description;
-    expect(output).toMatch(/"info" for a reply.*run hostname/);
-    expect(output).toMatch(/"code" if the task asks to change any repo or file/);
-    expect(output).toMatch(/"report", "dataset", or "link".*attach the finished artifact/);
-  });
-
-  it('create_todo exposes withPlan boolean for clear high-impact code tasks', () => {
-    const create = CHIEF_REMOTE_TOOLS.find((t) => t.name === 'create_todo')?.parameters as {
-      properties: Record<string, { type?: string; description?: string }>;
-    };
-    expect(create.properties.withPlan?.type).toBe('boolean');
-    expect(create.properties.withPlan?.description).toMatch(/plan/i);
-    expect(
-      coordinatorCreateTodoParamsSchema.safeParse({
-        projectId: 'proj-auth',
-        title: 'Migrate session store',
-        output: 'code',
-        withPlan: true,
-      }).success,
-    ).toBe(true);
-    expect(
-      coordinatorCreateTodoParamsSchema.safeParse({
-        title: 'Migrate session store',
-        withPlan: 'yes',
-      }).success,
-    ).toBe(false);
   });
 });
 
@@ -256,7 +213,7 @@ describe('automations tool contract', () => {
 });
 
 describe('D60 router tools', () => {
-  it('are six tools outside the 46-item base vocabulary, so the base count stays 46', () => {
+  it('are six tools outside the 45-item base vocabulary, so the base count stays 45', () => {
     expect(CHIEF_ROUTER_TOOL_NAMES).toEqual([
       'open_thread',
       'message_thread',
@@ -266,7 +223,7 @@ describe('D60 router tools', () => {
       'needs_you',
     ]);
     expect(CHIEF_ROUTER_TOOLS.map((t) => t.name)).toEqual([...CHIEF_ROUTER_TOOL_NAMES]);
-    expect(CHIEF_TOOL_COUNT).toBe(46);
+    expect(CHIEF_TOOL_COUNT).toBe(45);
     for (const name of CHIEF_ROUTER_TOOL_NAMES) expect(CHIEF_TOOL_NAMES).not.toContain(name);
   });
 

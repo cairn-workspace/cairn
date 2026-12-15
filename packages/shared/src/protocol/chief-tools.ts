@@ -17,7 +17,6 @@ import {
 } from '../records/quick-replies.js';
 import { TASK_BRIEFING_MAX_CHARS, TASK_REQUEST_PRIORITIES } from '../records/task-request.js';
 import { isInfoOutput, todoOutputSchema } from '../records/todo.js';
-import { PICKED_PROJECT_OPEN } from '../turn-context.js';
 import { COMPUTER_IMAGES_MAX, computerImageSchema } from './computer.js';
 import {
   toolArraySchema as arr,
@@ -88,6 +87,7 @@ export const CHIEF_TOOLS_REMOVED = [
   'wakes',
   'set_wake',
   'clear_wake',
+  'create_todo',
 ] as const;
 
 export const CHIEF_TOOLS_ADDED = [
@@ -130,7 +130,6 @@ export const CHIEF_TOOL_CATEGORIES = {
   ],
   organize: [
     'settings',
-    'create_todo',
     'update_todo',
     'move_task',
     'delete_todos',
@@ -218,34 +217,6 @@ const todoIdListSchema = z.array(z.string().min(1)).max(50);
 const ownerMessageIdListSchema = todoIdListSchema
   .min(1)
   .refine((ids) => new Set(ids).size === ids.length, { message: 'message IDs must be unique' });
-
-export const coordinatorCreateTodoParamsSchema = z
-  .object({
-    projectId: z.string().min(1).optional(),
-    title: z.string().trim().min(1).max(200).optional(),
-    messageIds: ownerMessageIdListSchema.optional(),
-    sourceTodoId: z.string().min(1).optional(),
-    quotes: z.array(z.string().trim().min(1)).min(1).max(50).optional(),
-    dependsOn: todoIdListSchema.optional(),
-    blockedBy: todoIdListSchema.optional(),
-    priority: z.enum(TASK_REQUEST_PRIORITIES).optional(),
-    model: z.string().trim().min(1).max(200).optional(),
-    output: todoOutputSchema.optional(),
-    start: z.boolean().optional(),
-    withPlan: z.boolean().optional(),
-    platform: runnerOsSchema.optional(),
-    machine: recordId.optional(),
-    briefing: z.string().trim().min(1).max(TASK_BRIEFING_MAX_CHARS).optional(),
-  })
-  .strict()
-  .refine((params) => params.messageIds === undefined || params.sourceTodoId === undefined, {
-    message: 'pass messageIds or sourceTodoId, not both',
-  })
-  .refine((params) => params.projectId !== undefined || isInfoOutput(params.output), {
-    message: 'pass projectId; only a non-code output that belongs to no project may omit it',
-    path: ['projectId'],
-  });
-export type CoordinatorCreateTodoParams = z.infer<typeof coordinatorCreateTodoParamsSchema>;
 
 export const DISPATCH_TASK_STATUSES = ['todo', 'backlog'] as const;
 
@@ -699,61 +670,6 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
     replaySafe: true,
   },
   {
-    name: 'create_todo',
-    description: `Create a todo in a project, on the board right away and arranged to run unless you park it (no open_thread needed). A task runs on a computer with web access, a browser and the repository, so it is also how to get a lookup or research done that you cannot do yourself, and the way to do work the owner places in a named project ("在调研项目里查一下…"). You write no task text: the server copies the owner's own words into the task, verbatim, from the cited messages or from a source todo. Always pass title (at most 50 characters); there is no summary, description or body parameter. Pass start: false when the owner wants the task only recorded ("放到待办", "先记下来", "later"): it sits in 待开始 as not started until open_thread or the owner starts it. Keep a cohesive single-project request as one todo; split into several create_todo calls once per independently accepted outcome with quotes (the owner's exact sentences that todo covers) and dependsOn/blockedBy only across projects or when the user asks for multiple independently accepted outcomes. When you already did part of the request yourself, pass quotes covering only the rest, and pass any verified factual clues in briefing. For scheduled requests without a repo code task (e.g. daily summaries or web research), schedule directly in the Coordinator thread via the automations tool targeting the current thread rather than creating a todo. For low-risk vague requests, create a todo so its thread researches and proposes; for broad underspecified high-impact work (auth, payments, schema/storage migrations, destructive ops), ask_user one focused question first. Pass withPlan: true on clear high-impact code tasks so the owner reviews the plan before edits run. The thread wakes you when it needs someone, finishes or fails, so never wait or poll for it.\n\nBefore creating, search todos with query and check threads: when the same work is already running, pass the new words to it with message_thread instead. When the owner's message starts with ${PICKED_PROJECT_OPEN}…】 (the project they picked in the composer), every todo of this turn goes there without asking; otherwise use the project the owner names or the one the turn notes point to, and only when the evidence cannot decide, ask_user listing the remaining candidates plus a "none of these" option. One message about several projects becomes one todo per project.\n\nThe result carries link, a Markdown link to the task: write tasks that way in replies, never as #n. A queued task has not started running yet: a runner still has to pick it up and run workspace setup (which can fail), so tell the owner it is arranged (安排好了) rather than running; never call it queued (排队/队列). Do not announce the new task; say where it went and what happens next.`,
-    parameters: obj(
-      {
-        title: str(
-          "The task's name (at most 50 characters, in the owner's language) naming the outcome, e.g. \"新建 HELLO.md 并提交\". It only names the task; the owner's words stay the task text.",
-        ),
-        projectId: str(
-          'Project id (or omit when creating a projectless research task in the research project).',
-        ),
-        messageIds: idArr(
-          'Unique ids of owner messages or owner-answered questions in this Coordinator thread. Omit it to cite the owner messages that started this turn; when the turn carries more than one owner message the call fails and lists them: pass the ids of the ones that state this task request, leaving out the rest. To also cite an earlier owner message, pass its id here. A [wake:…] turn started by an IM text message from the owner carries that message, so omitting it works there too; in a [wake:…] turn started by a task or another event, pass the ids of the owner messages that state the request. A message another task already cites may be cited again.',
-        ),
-        sourceTodoId: str(
-          'Optional todo whose text this todo splits (a board task or an imported GitHub issue), instead of messageIds. This explicitly declares a split of the same request.',
-        ),
-        quotes: arr(
-          { type: 'string' },
-          "Optional, only when splitting: the owner's exact sentences this todo covers, each an exact substring of the cited text.",
-        ),
-        dependsOn: idArr('Optional todo ids that must be done before this one starts.'),
-        priority: str('Optional "first" (top of the project queue) or "normal" (default).'),
-        model: str(
-          'Optional model for this task: pass its modelId, or provider/modelId when two providers share it. Qualified IDs take precedence over bare IDs. Any enabled model is accepted. Dispatch still requires an eligible runner and credentials. Pass it when the user names a model, or when you choose one for this task; omit it and the task uses the team routing default.',
-        ),
-        output: str(
-          'Always choose the deliverable kind: "info" for a reply in the task conversation (e.g. answer 1+1, run hostname and report, or report research findings without changing files); "code" if the task asks to change any repo or file, even conditionally or along with a report (default, no merging); "report", "dataset", or "link" for separate non-code artifacts; attach the finished artifact to the task conversation. A plain answer is the deliverable for "info". For recurring requests use the automations tool instead.',
-        ),
-        start: {
-          type: 'boolean',
-          description:
-            'Optional. Pass false when the owner wants the task recorded without running it now: it is created in 待开始 as not started and starts later with open_thread or when the owner starts it. Omit it (default true) to queue the thread right away.',
-        },
-        withPlan: {
-          type: 'boolean',
-          description:
-            'Optional, for output="code". Pass true on high-impact architectural, migration, or cross-module refactors with a clear direction so the thread drafts a plan and waits for owner approval before editing code. Omit (default false) for small or reversible tasks.',
-        },
-        blockedBy: idArr(
-          'Optional todo ids that must finish first. The thread starts now but waits until every blocker is done; a failed or closed blocker wakes you to decide.',
-        ),
-        platform: str(
-          `Optional "macos", "windows" or "linux": the operating system the task needs. ${PLATFORM_DOC}`,
-        ),
-        machine: str(
-          'Optional machine id from machines. Pass it only when the owner explicitly names the computer this task should run on; the task then waits for that computer instead of using automatic assignment. Never infer it from the project, the machine you are on, or a machine merely mentioned as data.',
-        ),
-        briefing: str(
-          'Optional factual clues and inputs you already gathered that the task needs (file paths, error traces, repro commands, links, names, ids, cross-task facts). Plain observed facts only — never implementation steps, plans, rewritten requirements, or housekeeping (correcting earlier runs, updating memory, archiving, stopping other tasks).',
-        ),
-      },
-      ['title'],
-    ),
-  },
-  {
     name: 'update_todo',
     description:
       "Update a todo's summary title (Coordinator create_todo request tasks only), move an unstarted todo to another project, or append later owner messages to an unstarted todo (addMessageIds), or replace what it quotes (replaceMessageIds; messages bound to another todo return 409 before any routing changes; both copy owner messages verbatim). After create_todo, set title to a short summary (≤50 chars) for the Tasks panel; the owner's cited request body stays in the task text and is never rewritten here. Board tasks and imported GitHub issues keep their titles. A running thread gets body corrections through message_thread.",
@@ -984,7 +900,7 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
   },
 ];
 
-export const CHIEF_TOOL_COUNT = 46;
+export const CHIEF_TOOL_COUNT = 45;
 
 export const CHIEF_ROUTER_TOOL_NAMES = [
   'open_thread',
@@ -1129,7 +1045,7 @@ export const CHIEF_TOOLS_REMOVED_UNDER_D60 = {
   run_builds: 'open_thread (the thread plans and implements on its own; no agent or plan mode)',
   confirm_builds: 'message_thread (a thread runs plan to self-check without a confirm gate)',
   run_review: 'message_thread (request review as ordinary work; no mandatory review step)',
-  split_todo: 'create_todo for each part and open_thread on each',
+  split_todo: 'dispatch_task for each part',
   agents: 'routing rules (the team has no agents; models and machines come from routing rules)',
   create_agent: 'routing rules (agents are no longer configured here)',
   update_agent: 'routing rules (agents are no longer configured here)',
