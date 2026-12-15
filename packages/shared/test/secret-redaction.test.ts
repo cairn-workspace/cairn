@@ -247,3 +247,52 @@ test('keys stay redacted after separators, quotes, line starts, Bearer, JSON and
     expect(redactText(input)).toBe(expected);
   }
 });
+
+test('composes OAR REDACTION_RULES and redactRecord for Grok MCP and CodeBuddy auth frames', () => {
+  const grokFrame = {
+    sessionId: 's-1',
+    agentPath: [],
+    seq: 1,
+    receivedAt: 1000,
+    kind: 'frame',
+    body: {
+      type: '_x.ai/mcp/servers_updated',
+      native: {
+        servers: [
+          {
+            name: 'local-mcp',
+            env: { CUSTOM_PLAIN_CRED: 'plain-unprefixed-value' },
+            bearer_token: 'opaque-bearer',
+          },
+        ],
+      },
+      events: [],
+    },
+  };
+  const { value, count } = redactSecrets(grokFrame);
+  expect(count).toBeGreaterThan(0);
+  const native = (
+    value as {
+      body: { native: { servers: Array<{ env: Record<string, string>; bearer_token: string }> } };
+    }
+  ).body.native;
+  expect(native.servers[0]?.env.CUSTOM_PLAIN_CRED).toBe('[redacted]');
+  expect(native.servers[0]?.bearer_token).toBe('[redacted]');
+
+  const codebuddyFrame = {
+    sessionId: 's-1',
+    agentPath: [],
+    seq: 2,
+    receivedAt: 1001,
+    kind: 'frame',
+    body: {
+      type: '_codebuddy.ai/authUrl',
+      native: { authUrl: 'https://login.example.test/oauth?code=secret-code' },
+      events: [],
+    },
+  };
+  const postRedacted = redactPostContent(codebuddyFrame) as {
+    body: { native: { authUrl: string } };
+  };
+  expect(postRedacted.body.native.authUrl).toBe('[redacted]');
+});

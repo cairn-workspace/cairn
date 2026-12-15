@@ -1,3 +1,4 @@
+import { groupToolActivity, toolGroupSummary, type ViewPart } from '@botiverse/oar/observe';
 import type { ApprovalDecision, AskUserAnswer } from '@cairn/shared';
 import { cn } from 'cn';
 import { Ban, CircleCheck } from 'lucide-react';
@@ -26,11 +27,23 @@ import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import type {
   OarApprovalDisplay,
+  OarDisplayAnswer,
+  OarDisplayQuestion,
   OarQuestionDisplay,
   OarStreamBadgeStatus,
   OarStreamDisplayItem,
 } from './stream-model.js';
-import { coalesceStreamDisplayItems, settleStreamToolItems } from './stream-model.js';
+import {
+  answersOf,
+  classifyStreamTool,
+  coalesceStreamDisplayItems,
+  isObject,
+  nonEmptyString,
+  questionsOf,
+  safeGet,
+  settleStreamToolItems,
+  streamToolRuntimeOf,
+} from './stream-model.js';
 import { VirtuosoStream } from './virtuoso-stream.js';
 
 export type OarStreamDisplayMode = 'coordinator' | 'worker';
@@ -84,89 +97,34 @@ export interface OarStreamViewProps {
 }
 
 type UnknownObject = Record<string, unknown>;
-
 type Status = 'pending' | 'answered' | 'cancelled';
 
-interface NormalizedOption {
-  label: string;
-  description: string | null;
-  recommended: boolean;
-  decision: string | null;
-}
-
-interface NormalizedQuestion {
-  header: string;
-  question: string;
-  options: NormalizedOption[];
-  multiSelect: boolean;
-}
-
-interface NormalizedAnswer {
-  header: string;
-  choices: string[];
-  text: string | null;
-}
-
-function isObject(value: unknown): value is UnknownObject {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function safeGet(object: UnknownObject, key: string): unknown {
-  try {
-    return object[key];
-  } catch {
-    return undefined;
-  }
-}
-
-function stringValue(value: unknown): string | null {
-  return typeof value === 'string' ? value : null;
-}
-
-function nonEmptyString(value: unknown): string | null {
-  const text = stringValue(value);
-  if (text === null) return null;
-  const trimmed = text.trim();
-  return trimmed === '' ? null : trimmed;
-}
-
-function numberValue(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-function booleanValue(value: unknown): boolean {
-  return value === true;
-}
-
-function stringArray(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.map(nonEmptyString).filter((part): part is string => part !== null);
-}
+const stringValue = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+const numberValue = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null;
 
 function formatUnknown(value: unknown): string {
   if (typeof value === 'string') return value;
   if (value === undefined) return 'undefined';
   if (typeof value === 'bigint') return `${value}n`;
-  if (typeof value === 'number' || typeof value === 'boolean' || value === null) {
-    return String(value);
-  }
-  if (typeof value === 'function' || typeof value === 'symbol') return String(value);
+  if (typeof value !== 'object' || value === null) return String(value);
   const seen = new WeakSet<object>();
   try {
-    const json = JSON.stringify(
-      value,
-      (_key, child: unknown) => {
-        if (typeof child === 'bigint') return `${child}n`;
-        if (typeof child === 'function' || typeof child === 'symbol') return String(child);
-        if (typeof child === 'object' && child !== null) {
-          if (seen.has(child)) return '[Circular]';
-          seen.add(child);
-        }
-        return child;
-      },
-      2,
+    return (
+      JSON.stringify(
+        value,
+        (_key, child: unknown) => {
+          if (typeof child === 'bigint') return `${child}n`;
+          if (typeof child === 'function' || typeof child === 'symbol') return String(child);
+          if (typeof child === 'object' && child !== null) {
+            if (seen.has(child)) return '[Circular]';
+            seen.add(child);
+          }
+          return child;
+        },
+        2,
+      ) ?? String(value)
     );
-    return json ?? String(value);
   } catch {
     try {
       return String(value);
@@ -177,8 +135,9 @@ function formatUnknown(value: unknown): string {
 }
 
 function durationText(ms: number): string {
-  if (ms < 1000) return `${Math.max(0, Math.round(ms))} ms`;
-  return `${(Math.max(0, ms) / 1000).toFixed(1)}s`;
+  return ms < 1000
+    ? `${Math.max(0, Math.round(ms))} ms`
+    : `${(Math.max(0, ms) / 1000).toFixed(1)}s`;
 }
 
 function statusLabel(status: string | null, t: (key: string) => string): string | null {
@@ -191,103 +150,11 @@ function statusLabel(status: string | null, t: (key: string) => string): string 
   return status;
 }
 
-function normalizeQuestions(input: unknown): NormalizedQuestion[] | null {
-  if (!isObject(input)) return null;
-  const value = safeGet(input, 'questions');
-  if (!Array.isArray(value)) return null;
-  const questions: NormalizedQuestion[] = [];
-  for (const entry of value) {
-    if (!isObject(entry)) continue;
-    const question = stringValue(safeGet(entry, 'question')) ?? '';
-    const optionsValue = safeGet(entry, 'options');
-    const options = Array.isArray(optionsValue)
-      ? optionsValue.flatMap((option): NormalizedOption[] => {
-          if (!isObject(option)) return [];
-          const label = nonEmptyString(safeGet(option, 'label'));
-          if (label === null) return [];
-          return [
-            {
-              label,
-              description: nonEmptyString(safeGet(option, 'description')),
-              recommended: booleanValue(safeGet(option, 'recommended')),
-              decision: nonEmptyString(safeGet(option, 'decision')),
-            },
-          ];
-        })
-      : [];
-    if (question.trim() === '' && options.length === 0) continue;
-    questions.push({
-      header: stringValue(safeGet(entry, 'header')) ?? '',
-      question,
-      options,
-      multiSelect: booleanValue(safeGet(entry, 'multiSelect')),
-    });
-  }
-  return questions;
-}
-
-function normalizeAnswers(input: unknown): NormalizedAnswer[] | null {
-  if (!isObject(input)) return null;
-  const value = safeGet(input, 'answers');
-  if (!Array.isArray(value)) return null;
-  return value.flatMap((entry): NormalizedAnswer[] => {
-    if (typeof entry === 'string') {
-      const text = nonEmptyString(entry);
-      return text === null ? [] : [{ header: '', choices: [], text }];
-    }
-    if (!isObject(entry)) return [];
-    const choices = stringArray(safeGet(entry, 'choices'));
-    const text = nonEmptyString(safeGet(entry, 'text'));
-    if (choices.length === 0 && text === null) return [];
-    return [
-      {
-        header: stringValue(safeGet(entry, 'header')) ?? '',
-        choices,
-        text,
-      },
-    ];
-  });
-}
-
 function approvalDecision(value: string | null): ApprovalDecision | undefined {
   return value === 'allow-once' || value === 'always' || value === 'refuse' ? value : undefined;
 }
 
-function chiefQuestions(questions: readonly NormalizedQuestion[]): ChiefQuestionItem['questions'] {
-  return questions.map((question) => ({
-    header: question.header,
-    question: question.question,
-    multiSelect: question.multiSelect,
-    options: question.options.map((option) => ({
-      label: option.label,
-      ...(option.description === null ? {} : { description: option.description }),
-      ...(option.recommended ? { recommended: true } : {}),
-      ...(approvalDecision(option.decision) === undefined
-        ? {}
-        : { decision: approvalDecision(option.decision) }),
-    })),
-  }));
-}
-
-function chiefAnswers(answers: readonly NormalizedAnswer[] | null): ChiefQuestionItem['answers'] {
-  if (answers === null) return null;
-  return answers.map((answer) => ({
-    header: answer.header,
-    ...(answer.choices.length === 0 ? {} : { choices: answer.choices }),
-    ...(answer.text === null ? {} : { text: answer.text }),
-  }));
-}
-
-function stableRequestId(input: UnknownObject, prefix: string): string {
-  const direct = nonEmptyString(safeGet(input, 'requestId'));
-  if (direct !== null) return direct;
-  const id = nonEmptyString(safeGet(input, 'id'));
-  if (id !== null) return id;
-  const globalSeq = numberValue(safeGet(input, 'globalSeq'));
-  return globalSeq === null ? `${prefix}-missing-request` : `${prefix}-${globalSeq}`;
-}
-
-function statusOf(status: string | null, answers: readonly NormalizedAnswer[] | null): Status {
+function statusOf(status: string | null, answers: readonly OarDisplayAnswer[] | null): Status {
   if (status === 'cancelled') return 'cancelled';
   if (status === 'answered' || status === 'done' || (answers !== null && answers.length > 0)) {
     return 'answered';
@@ -298,14 +165,18 @@ function statusOf(status: string | null, answers: readonly NormalizedAnswer[] | 
 function chiefQuestionItem(
   input: unknown,
   prefix: 'question' | 'approval',
-): { item: ChiefQuestionItem; questions: NormalizedQuestion[] } | null {
+): { item: ChiefQuestionItem; questions: OarDisplayQuestion[] } | null {
   if (!isObject(input)) return null;
-  const questions = normalizeQuestions(input);
-  if (questions === null || questions.length === 0) return null;
-  const answers = normalizeAnswers(input);
+  const questions = questionsOf(input);
+  if (questions.length === 0) return null;
+  const answers = answersOf(input);
   const status = statusOf(nonEmptyString(safeGet(input, 'status')), answers);
   if (status === 'answered' && (answers === null || answers.length === 0)) return null;
-  const requestId = stableRequestId(input, prefix);
+  const globalSeq = numberValue(safeGet(input, 'globalSeq'));
+  const requestId =
+    nonEmptyString(safeGet(input, 'requestId')) ??
+    nonEmptyString(safeGet(input, 'id')) ??
+    (globalSeq === null ? `${prefix}-missing-request` : `${prefix}-${globalSeq}`);
   return {
     questions,
     item: {
@@ -313,8 +184,27 @@ function chiefQuestionItem(
       id: nonEmptyString(safeGet(input, 'id')) ?? requestId,
       requestId,
       status,
-      questions: chiefQuestions(questions),
-      answers: chiefAnswers(answers),
+      questions: questions.map((question) => ({
+        header: question.header ?? '',
+        question: question.question,
+        multiSelect: question.multiSelect,
+        options: question.options.map((option) => ({
+          label: option.label,
+          ...(option.description === null ? {} : { description: option.description }),
+          ...(option.recommended ? { recommended: true } : {}),
+          ...(approvalDecision(option.decision) === undefined
+            ? {}
+            : { decision: approvalDecision(option.decision) }),
+        })),
+      })),
+      answers:
+        answers === null
+          ? null
+          : answers.map((answer) => ({
+              header: answer.header ?? '',
+              ...(answer.choices.length === 0 ? {} : { choices: answer.choices }),
+              ...(answer.text === null ? {} : { text: answer.text }),
+            })),
     },
   };
 }
@@ -342,6 +232,8 @@ function InspectDisclosure({
   description,
   error = false,
   running = false,
+  toolKind,
+  actionLabel,
   children,
 }: {
   testId: string;
@@ -349,12 +241,14 @@ function InspectDisclosure({
   description?: ReactNode;
   error?: boolean;
   running?: boolean;
+  toolKind?: string;
+  actionLabel?: string;
   children: ReactNode;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   return (
-    <Trace data-testid={testId}>
+    <Trace data-testid={testId} data-tool-kind={toolKind} data-action-label={actionLabel}>
       <TraceCollapsible open={open} onOpenChange={setOpen}>
         <TraceCollapsibleTrigger
           data-testid={`${testId}-toggle`}
@@ -434,7 +328,7 @@ function ToolRow({ input }: { input: unknown }) {
     nonEmptyString(safeGet(input, 'title')) ??
     t('未命名工具');
   const status = nonEmptyString(safeGet(input, 'status'));
-  const failed = booleanValue(safeGet(input, 'isError')) || status === 'failed';
+  const failed = safeGet(input, 'isError') === true || status === 'failed';
   const running = status === 'running' || status === 'streaming';
   const inputValue = safeGet(input, 'input');
   const outputValue = safeGet(input, 'output');
@@ -443,11 +337,21 @@ function ToolRow({ input }: { input: unknown }) {
   const durationMs =
     numberValue(safeGet(input, 'durationMs')) ??
     (isObject(payload) ? numberValue(safeGet(payload, 'durationMs')) : null);
+  const classified = classifyStreamTool({
+    name: nonEmptyString(safeGet(input, 'name')),
+    title: nonEmptyString(safeGet(input, 'title')),
+    input: inputValue,
+    status,
+    isError: failed,
+    payload,
+  });
   return (
     <InspectDisclosure
       testId="oar-stream-tool"
       error={failed}
       running={running}
+      toolKind={classified.action.kind}
+      actionLabel={classified.label}
       title={
         <span className="inline-flex min-w-0 items-baseline gap-1.5">
           <span>{t(running ? '正在调用' : '调用了')}</span>
@@ -522,8 +426,8 @@ function QuestionRow({
 
 function approvalOutcome(
   input: UnknownObject,
-  questions: readonly NormalizedQuestion[],
-  answers: readonly NormalizedAnswer[] | null,
+  questions: readonly OarDisplayQuestion[],
+  answers: readonly OarDisplayAnswer[] | null,
   t: (key: string) => string,
 ): { status: string; outcome: 'approved' | 'declined' | 'answered' | 'cancelled' } {
   const status = nonEmptyString(safeGet(input, 'status'));
@@ -551,8 +455,8 @@ function ApprovalRow({
 }) {
   const { t } = useI18n();
   if (!isObject(input)) return null;
-  let questions = normalizeQuestions(input);
-  if (questions !== null && questions.length === 0) {
+  let questions = questionsOf(input);
+  if (questions.length === 0) {
     const question =
       nonEmptyString(safeGet(input, 'text')) ??
       nonEmptyString(safeGet(input, 'action')) ??
@@ -560,7 +464,7 @@ function ApprovalRow({
     if (question !== null) {
       questions = [
         {
-          header: nonEmptyString(safeGet(input, 'title')) ?? '',
+          header: nonEmptyString(safeGet(input, 'title')),
           question,
           options: [],
           multiSelect: false,
@@ -568,19 +472,20 @@ function ApprovalRow({
       ];
     }
   }
-  if (questions === null || questions.length === 0) {
-    return null;
-  }
-  const answers = normalizeAnswers(input);
+  if (questions.length === 0) return null;
+  const answers = answersOf(input);
   const question = questions[0];
   if (question === undefined) return null;
-  const card = approvalCardOf({ header: question.header, question: question.question }, t);
+  const card = approvalCardOf({ header: question.header ?? '', question: question.question }, t);
   const answered =
     nonEmptyString(safeGet(input, 'decision')) !== null || (answers !== null && answers.length > 0);
   const pending =
     !answered && statusOf(nonEmptyString(safeGet(input, 'status')), answers) === 'pending';
   const displayItem = input as unknown as OarApprovalDisplay;
   const requestId = nonEmptyString(safeGet(input, 'requestId'));
+  const outcome = approvalOutcome(input, questions, answers, t);
+  const Icon =
+    outcome.outcome === 'declined' || outcome.outcome === 'cancelled' ? Ban : CircleCheck;
   return (
     <div
       data-testid="oar-stream-approval"
@@ -604,35 +509,15 @@ function ApprovalRow({
           }))}
         />
       ) : (
-        <ApprovalHistory input={input} card={card} questions={questions} answers={answers} />
+        <ApprovalHistoryLine
+          card={card}
+          status={outcome.status}
+          outcome={outcome.outcome}
+          icon={<Icon strokeWidth={1.75} className="size-4 text-content-secondary" />}
+          testId="oar-approval-history"
+        />
       )}
     </div>
-  );
-}
-
-function ApprovalHistory({
-  input,
-  card,
-  questions,
-  answers,
-}: {
-  input: UnknownObject;
-  card: ReturnType<typeof approvalCardOf>;
-  questions: readonly NormalizedQuestion[];
-  answers: readonly NormalizedAnswer[] | null;
-}) {
-  const { t } = useI18n();
-  const outcome = approvalOutcome(input, questions, answers, t);
-  const Icon =
-    outcome.outcome === 'declined' || outcome.outcome === 'cancelled' ? Ban : CircleCheck;
-  return (
-    <ApprovalHistoryLine
-      card={card}
-      status={outcome.status}
-      outcome={outcome.outcome}
-      icon={<Icon strokeWidth={1.75} className="size-4 text-content-secondary" />}
-      testId="oar-approval-history"
-    />
   );
 }
 
@@ -643,9 +528,7 @@ function ErrorRow({ input }: { input: unknown }) {
   const code = nonEmptyString(safeGet(input, 'code'));
   const payloadText = formatUnknown(safeGet(input, 'payload'));
   const raw = [text, payloadText].filter((part) => part.trim() !== '').join('\n\n');
-  if (text.trim() === '' && code === null) {
-    return null;
-  }
+  if (text.trim() === '' && code === null) return null;
   return (
     <div data-testid="oar-stream-error" className="flex min-w-0 flex-col gap-1.5">
       <NoticeLine
@@ -673,8 +556,7 @@ export function OarStreamItemView({
   onQuestionCancel?: OarStreamViewProps['onQuestionCancel'];
   onApprovalDecision?: OarStreamViewProps['onApprovalDecision'];
 }) {
-  const object = isObject(item) ? item : null;
-  const kind = object === null ? null : stringValue(safeGet(object, 'kind'));
+  const kind = isObject(item) ? stringValue(safeGet(item, 'kind')) : null;
   switch (kind) {
     case 'user':
       return <UserRow input={item} />;
@@ -690,12 +572,6 @@ export function OarStreamItemView({
       return <ApprovalRow input={item} onDecision={onApprovalDecision} />;
     case 'error':
       return <ErrorRow input={item} />;
-    // Usage, lifecycle and raw engineering records belong to RunTrace; they
-    // never become conversation rows.
-    case 'usage':
-    case 'lifecycle':
-    case 'raw':
-      return null;
     default:
       return null;
   }
@@ -708,7 +584,7 @@ interface StreamRow {
 
 type StreamEntry =
   | { kind: 'row'; row: StreamRow }
-  | { kind: 'steps'; rows: StreamRow[]; firstIndex: number };
+  | { kind: 'steps'; rows: StreamRow[]; firstIndex: number; summary: string };
 
 function isConversationItem(item: OarStreamDisplayItem): boolean {
   if (!isObject(item)) return false;
@@ -716,10 +592,36 @@ function isConversationItem(item: OarStreamDisplayItem): boolean {
   return kind !== 'lifecycle' && kind !== 'raw';
 }
 
-function isStepItem(item: OarStreamDisplayItem): boolean {
-  if (!isObject(item)) return false;
+function viewPartOf(item: OarStreamDisplayItem, index: number): ViewPart {
+  if (!isObject(item)) return { kind: 'text', text: '' };
   const kind = stringValue(safeGet(item, 'kind'));
-  return kind === 'thinking' || kind === 'tool';
+  if (kind === 'thinking') {
+    return {
+      kind: 'reasoning',
+      content: { kind: 'text', text: stringValue(safeGet(item, 'text')) ?? '' },
+    };
+  }
+  if (kind === 'tool') {
+    const status = nonEmptyString(safeGet(item, 'status'));
+    const failed = safeGet(item, 'isError') === true || status === 'failed';
+    const running = status === 'running' || status === 'streaming';
+    return {
+      kind: 'tool',
+      callId: nonEmptyString(safeGet(item, 'callId')) ?? `tool-${index}`,
+      tool: nonEmptyString(safeGet(item, 'name')) ?? nonEmptyString(safeGet(item, 'title')) ?? '',
+      result: failed ? 'failed' : running ? 'running' : 'ok',
+    };
+  }
+  return { kind: 'text', text: '' };
+}
+
+function runtimeOfItems(items: readonly OarStreamDisplayItem[]): string {
+  for (const item of items) {
+    if (isObject(item) && stringValue(safeGet(item, 'kind')) === 'tool') {
+      return streamToolRuntimeOf(safeGet(item, 'payload'));
+    }
+  }
+  return 'claude';
 }
 
 function stepLabel(item: OarStreamDisplayItem, t: TFunc): string | null {
@@ -736,7 +638,13 @@ function stepLabel(item: OarStreamDisplayItem, t: TFunc): string | null {
  * Consecutive tool/thinking work as one trace line, 「已执行 N 步」. Nothing opens on its own: the trace starts closed
  * and every step inside it starts closed.
  */
-export function OarStepTrace({ steps }: { steps: readonly OarStreamDisplayItem[] }) {
+export function OarStepTrace({
+  steps,
+  summary,
+}: {
+  steps: readonly OarStreamDisplayItem[];
+  summary?: string;
+}) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   if (steps.length === 0) return null;
@@ -748,8 +656,21 @@ export function OarStepTrace({ steps }: { steps: readonly OarStreamDisplayItem[]
   const summaryStep = activeStep ?? steps[steps.length - 1];
   const description =
     summaryStep === undefined ? undefined : (stepLabel(summaryStep, t) ?? undefined);
+  const groupSummary =
+    summary ??
+    (() => {
+      const entry = groupStreamRows(
+        steps.map((item, index) => ({ item, index })),
+        true,
+      )[0];
+      return entry?.kind === 'steps' ? entry.summary : '';
+    })();
   return (
-    <Trace data-testid="oar-stream-steps" data-step-count={steps.length}>
+    <Trace
+      data-testid="oar-stream-steps"
+      data-step-count={steps.length}
+      data-group-summary={groupSummary}
+    >
       <TraceCollapsible open={open} onOpenChange={setOpen}>
         <TraceCollapsibleTrigger
           data-testid="oar-stream-steps-toggle"
@@ -774,20 +695,35 @@ export function OarStepTrace({ steps }: { steps: readonly OarStreamDisplayItem[]
 
 function groupStreamRows(rows: readonly StreamRow[], collapse: boolean): StreamEntry[] {
   if (!collapse) return rows.map((row) => ({ kind: 'row', row }));
-  const entries: StreamEntry[] = [];
-  for (const row of rows) {
-    const previous = entries[entries.length - 1];
-    if (isStepItem(row.item)) {
-      if (previous?.kind === 'steps') {
-        previous.rows.push(row);
-      } else {
-        entries.push({ kind: 'steps', rows: [row], firstIndex: row.index });
-      }
-      continue;
+  const rowByPart = new WeakMap<ViewPart, StreamRow>();
+  const parts = rows.map((row) => {
+    const part = viewPartOf(row.item, row.index);
+    rowByPart.set(part, row);
+    return part;
+  });
+  const runtimeId = runtimeOfItems(rows.map((row) => row.item));
+  return groupToolActivity(runtimeId, parts).flatMap((segment): StreamEntry[] => {
+    if (segment.kind === 'tools') {
+      const grouped = segment.parts
+        .map((part) => rowByPart.get(part))
+        .filter((row): row is StreamRow => row !== undefined);
+      const first = grouped[0];
+      if (first === undefined) return [];
+      return [
+        {
+          kind: 'steps',
+          rows: grouped,
+          firstIndex: first.index,
+          summary: toolGroupSummary(
+            segment.counts,
+            segment.running !== undefined ? 'running' : 'done',
+          ),
+        },
+      ];
     }
-    entries.push({ kind: 'row', row });
-  }
-  return entries;
+    const row = rowByPart.get(segment.part);
+    return row === undefined ? [] : [{ kind: 'row', row }];
+  });
 }
 
 function keyOf(item: unknown, index: number): string {
@@ -814,59 +750,27 @@ function findScrollContainer(node: HTMLElement | null): HTMLElement | null {
   return null;
 }
 
-function entryKeyOf(entry: StreamEntry): string {
-  return entry.kind === 'steps'
-    ? `steps-${entry.firstIndex}`
-    : keyOf(entry.row.item, entry.row.index);
-}
+const entryKeyOf = (entry: StreamEntry): string =>
+  entry.kind === 'steps' ? `steps-${entry.firstIndex}` : keyOf(entry.row.item, entry.row.index);
 
-function entryIndexOf(entry: StreamEntry): number {
-  return entry.kind === 'steps' ? entry.firstIndex : entry.row.index;
-}
+const entryIndexOf = (entry: StreamEntry): number =>
+  entry.kind === 'steps' ? entry.firstIndex : entry.row.index;
 
-function VirtualizedOarEntries({
-  entries,
-  displayMode,
-  scrollElement,
-  onQuestionAnswer,
-  onQuestionCancel,
-  onApprovalDecision,
-}: {
-  entries: readonly StreamEntry[];
-  displayMode: OarStreamDisplayMode;
-  scrollElement: HTMLElement;
-  onQuestionAnswer?: OarStreamViewProps['onQuestionAnswer'];
-  onQuestionCancel?: OarStreamViewProps['onQuestionCancel'];
-  onApprovalDecision?: OarStreamViewProps['onApprovalDecision'];
-}) {
-  const keys = entries.map((entry) => entryKeyOf(entry));
-  return (
-    <VirtuosoStream
-      cacheKey="oar-stream"
-      keys={keys}
-      scrollParent={scrollElement}
-      initialScroll="top"
-      overscan={6}
-      listTestId="oar-stream-virtual-list"
-      listClassName={cn('flex flex-col', displayMode === 'worker' ? 'gap-2' : 'gap-4')}
-      renderRow={(index) => {
-        const entry = entries[index];
-        if (entry === undefined) return null;
-        return (
-          <div data-oar-index={entryIndexOf(entry)} className="w-full min-w-0">
-            {entry.kind === 'steps' ? (
-              <OarStepTrace steps={entry.rows.map((row) => row.item)} />
-            ) : (
-              <OarStreamItemView
-                item={entry.row.item}
-                onQuestionAnswer={onQuestionAnswer}
-                onQuestionCancel={onQuestionCancel}
-                onApprovalDecision={onApprovalDecision}
-              />
-            )}
-          </div>
-        );
-      }}
+function renderStreamEntry(
+  entry: StreamEntry,
+  handlers: Pick<
+    OarStreamViewProps,
+    'onQuestionAnswer' | 'onQuestionCancel' | 'onApprovalDecision'
+  >,
+) {
+  return entry.kind === 'steps' ? (
+    <OarStepTrace steps={entry.rows.map((row) => row.item)} summary={entry.summary} />
+  ) : (
+    <OarStreamItemView
+      item={entry.row.item}
+      onQuestionAnswer={handlers.onQuestionAnswer}
+      onQuestionCancel={handlers.onQuestionCancel}
+      onApprovalDecision={handlers.onApprovalDecision}
     />
   );
 }
@@ -897,15 +801,8 @@ export function OarStreamView({
   }, [updateScrollElement]);
 
   const rawList = Array.isArray(items) ? items : [];
-  // Streaming chunks become one bubble per turn before the window is applied,
-  // so a multi-delta reply never renders as several tiny bubbles and never
-  // loses its head to the live-tail slice.
   const list = settleStreamToolItems(coalesceStreamDisplayItems(rawList), streamStatus);
   const limit = streamWindowSize(windowSize);
-  // Keep the initial render bounded to the newest rows so a long stream never
-  // builds every row. Once the user pages older history in, keep the whole
-  // loaded history mounted; slicing the tail again would drop the records that
-  // were just prepended above it.
   const start = olderLoaded || list.length <= limit ? 0 : list.length - limit;
   const visible = start === 0 ? list : list.slice(start);
   const showOlder = hasOlder || loadingOlder;
@@ -916,6 +813,7 @@ export function OarStreamView({
     }),
     displayMode === 'worker',
   );
+  const handlers = { onQuestionAnswer, onQuestionCancel, onApprovalDecision };
   return (
     <div
       ref={rootRef}
@@ -942,27 +840,28 @@ export function OarStreamView({
         </div>
       ) : null}
       {scrollElement !== null ? (
-        <VirtualizedOarEntries
-          entries={entries}
-          displayMode={displayMode}
-          scrollElement={scrollElement}
-          onQuestionAnswer={onQuestionAnswer}
-          onQuestionCancel={onQuestionCancel}
-          onApprovalDecision={onApprovalDecision}
+        <VirtuosoStream
+          cacheKey="oar-stream"
+          keys={entries.map(entryKeyOf)}
+          scrollParent={scrollElement}
+          initialScroll="top"
+          overscan={6}
+          listTestId="oar-stream-virtual-list"
+          listClassName={cn('flex flex-col', displayMode === 'worker' ? 'gap-2' : 'gap-4')}
+          renderRow={(index) => {
+            const entry = entries[index];
+            if (entry === undefined) return null;
+            return (
+              <div data-oar-index={entryIndexOf(entry)} className="w-full min-w-0">
+                {renderStreamEntry(entry, handlers)}
+              </div>
+            );
+          }}
         />
       ) : (
         entries.map((entry) => (
           <div key={entryKeyOf(entry)} data-oar-index={entryIndexOf(entry)} className="min-w-0">
-            {entry.kind === 'steps' ? (
-              <OarStepTrace steps={entry.rows.map((row) => row.item)} />
-            ) : (
-              <OarStreamItemView
-                item={entry.row.item}
-                onQuestionAnswer={onQuestionAnswer}
-                onQuestionCancel={onQuestionCancel}
-                onApprovalDecision={onApprovalDecision}
-              />
-            )}
+            {renderStreamEntry(entry, handlers)}
           </div>
         ))
       )}

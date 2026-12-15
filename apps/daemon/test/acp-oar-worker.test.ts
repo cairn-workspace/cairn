@@ -5,7 +5,7 @@ import type { StreamAppendRequest } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { buildOarWorkerRuntime } from '../src/cli.js';
-import { createHomeAcpRuntime } from '../src/runtime/acp/oar-client.js';
+import { createAcpOarClient, createHomeAcpRuntime } from '../src/runtime/acp/oar-client.js';
 import { createOarPresenceCapabilitiesCollector } from '../src/runtime/oar/presence-capabilities.js';
 import { runOarWorkerSession } from '../src/runtime/oar/worker-adapter.js';
 
@@ -102,6 +102,62 @@ describe('runtime acp through the worker runtime factory', () => {
         { timeout: 20_000, interval: 250 },
       );
     } finally {
+      releaseTestTempDir(home);
+    }
+  }, 30_000);
+});
+
+describe('ACP OAR client kernel plumbing', () => {
+  test('exposes kernel rawEvents cursor replay, refuses unsupported input images, and queues/withdraws held inputs', async () => {
+    const home = homeWithFakeAgent();
+    const work = makeTestTempDir('cairn-acp-kernel-cwd-');
+    try {
+      const client = createAcpOarClient(createHomeAcpRuntime(home));
+      const installation = await client.probeInstallation();
+      expect(installation.kind).toBe('available');
+      if (installation.kind !== 'available') return;
+      const session = await client.openSession(installation, { cwd: work, model: 'fake' });
+      try {
+        const seen: number[] = [];
+        const unsub = session.rawEvents(
+          (event) => {
+            seen.push(event.seq);
+          },
+          { sessionId: session.id, afterSeq: -1 },
+        );
+        expect(seen.length).toBeGreaterThan(0);
+
+        const imgRefusal = await session.prompt('describe', {
+          images: [{ path: '/tmp/not-allowed.png' }],
+        });
+        expect(imgRefusal.kind).toBe('rejected');
+        if (imgRefusal.kind === 'rejected') {
+          expect(imgRefusal.code).toBe('unsupported');
+        }
+
+        const first = await session.prompt('first turn');
+        expect(first.kind).toBe('accepted');
+
+        const inputId = '11111111-1111-4111-8111-111111111111';
+        const delivered = await session.deliver('held second turn', { inputId });
+        expect(delivered.landed).toBe('queued');
+
+        expect(typeof session.withdraw).toBe('function');
+        const withdrawn = await session.withdraw?.(inputId);
+        expect(withdrawn?.kind).toBe('accepted');
+
+        const withdrawnAgain = await session.withdraw?.(inputId);
+        expect(withdrawnAgain?.kind).toBe('rejected');
+        if (withdrawnAgain?.kind === 'rejected') {
+          expect(withdrawnAgain.code).toBe('not_queued');
+        }
+
+        unsub();
+      } finally {
+        await session.dispose();
+      }
+    } finally {
+      releaseTestTempDir(work);
       releaseTestTempDir(home);
     }
   }, 30_000);

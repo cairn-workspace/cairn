@@ -613,3 +613,38 @@ describe('worker header status and context-shaped usage', () => {
     expect(streamBadgeStatusOf({ items: [], connection: 'loading' })).toBeNull();
   });
 });
+
+describe('displayItemOfStreamRecord OAR observe parity', () => {
+  it('extracts Claude AskUserQuestion and Codex requestUserInput via OAR userQuestionOf', () => {
+    const claudeItem = displayItemOfStreamRecord(
+      record(
+        'question',
+        {
+          type: 'can_use_tool',
+          body: {
+            request: {
+              tool_name: 'AskUserQuestion',
+              input: {
+                questions: [
+                  {
+                    header: 'Deploy',
+                    question: 'Ship to staging?',
+                    multiSelect: false,
+                    options: [{ label: 'Yes', description: 'Deploy now' }, { label: 'No' }],
+                  },
+                ],
+              },
+            },
+          },
+        },
+        50,
+      ),
+    );
+    expect(claudeItem.kind).toBe('question');
+    if (claudeItem.kind === 'question') {
+      expect(claudeItem.questions).toHaveLength(1);
+      expect(claudeItem.questions[0]?.question).toBe('Ship to staging?');
+      expect(claudeItem.questions[0]?.options.map((o) => o.label)).toEqual(['Yes', 'No']);
+    }
+  });
+});

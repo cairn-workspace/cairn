@@ -44,6 +44,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@botiverse/oar": "0.154.0",
     "@earendil-works/pi-ai": "^1.8.0",
     "@langfuse/core": "6.1.1",
     "@opentelemetry/api": "1.10.0",

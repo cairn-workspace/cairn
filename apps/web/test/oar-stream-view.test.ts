@@ -484,3 +484,25 @@ describe('OarStreamView windowed rendering', () => {
     expect(stripHtmlTags(after)).toContain('更早的记录');
   });
 });
+
+describe('OarStreamView OAR observe tool classification and grouping', () => {
+  test('classifies tool actions via OAR classifyTool/toolActionLabel and summarizes worker step groups via groupToolActivity/toolGroupSummary', () => {
+    const html = renderView(
+      [
+        item('tool', { runtime: 'claude', name: 'Bash', input: { command: 'pnpm test' }, endedAt: 10 }, 1),
+        item('tool', { runtime: 'claude', name: 'Read', input: { file_path: 'README.md' }, endedAt: 20 }, 2),
+      ],
+      'worker',
+    );
+    expect(html).toContain('data-group-summary="Ran a command, read a file"');
+
+    const coordHtml = renderView(
+      [
+        item('tool', { runtime: 'claude', name: 'Bash', input: { command: 'pnpm test' }, endedAt: 10 }, 1),
+      ],
+      'coordinator',
+    );
+    expect(coordHtml).toContain('data-tool-kind="run_command"');
+    expect(coordHtml).toContain('data-action-label="Ran command"');
+  });
+});

@@ -1,14 +1,16 @@
+import type { RawEvent } from '@botiverse/oar';
+import { REDACTION_RULES, redactRecord } from '@botiverse/oar/observe';
 import { SECRET_BOX_ENVELOPE_VERSION } from './secret-box.js';
 
-const BEARER_START = 'Bearer\\s';
-const GITHUB_START = '(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20}';
-const API_KEY_START = 'sk-[A-Za-z0-9_-]{20}';
-const ENVELOPE_START = `${SECRET_BOX_ENVELOPE_VERSION}:[A-Za-z0-9+/]{38}`;
-const GOOGLE_ACCESS_START = 'ya29\\.[A-Za-z0-9._~-]{12}';
-const GOOGLE_REFRESH_START = '1\\/\\/[A-Za-z0-9._~+/-]{16}';
-// A task branch `cairn/task-<21-char record id>` ends in `sk-` plus 21 id characters; it is a name, not a key.
 const TASK_BRANCH = '(?!(?<=cairn\\/ta)sk-[A-Za-z0-9_-]{21}(?![A-Za-z0-9_-]))';
-const NEXT_SECRET = `(?!${BEARER_START}|${GITHUB_START}|${API_KEY_START}|${ENVELOPE_START}|${GOOGLE_ACCESS_START}|${GOOGLE_REFRESH_START})`;
+const PREFIXED_RULES: ReadonlyArray<readonly [string, string, number, string, string]> = [
+  ['(?:gh[pousr]_|github_pat_)', '[A-Za-z0-9_]', 20, '', ''],
+  ['sk-', '[A-Za-z0-9_-]', 20, TASK_BRANCH, ''],
+  [`${SECRET_BOX_ENVELOPE_VERSION}:`, '[A-Za-z0-9+/]', 38, '', '={0,2}'],
+  ['ya29\\.', '[A-Za-z0-9._~-]', 12, '', ''],
+  ['1\\/\\/', '[A-Za-z0-9._~+/-]', 16, '', ''],
+];
+const NEXT_SECRET = `(?!${['Bearer\\s', ...PREFIXED_RULES.map(([p, c, n]) => `${p}${c}{${n}}`)].join('|')})`;
 
 const REDACTION_PATTERN = new RegExp(
   [
@@ -16,15 +18,12 @@ const REDACTION_PATTERN = new RegExp(
     '(?<=[?&])token=[^\\s&"\'<>\\\\]*',
     '(?<=Authorization:[\\t ]*)Basic[\\t ]+[A-Za-z0-9+/]+=*',
     `Bearer\\s+[A-Za-z0-9._~+/-](?:${NEXT_SECRET}[A-Za-z0-9._~+/-])*=*`,
-    `(?:gh[pousr]_|github_pat_)(?:${NEXT_SECRET}[A-Za-z0-9_]){20,}`,
-    `${TASK_BRANCH}sk-(?:${NEXT_SECRET}[A-Za-z0-9_-]){20,}`,
-    `${SECRET_BOX_ENVELOPE_VERSION}:(?:${NEXT_SECRET}[A-Za-z0-9+/]){38,}={0,2}`,
-    `ya29\\.(?:${NEXT_SECRET}[A-Za-z0-9._~-]){12,}`,
-    `1\\/\\/(?:${NEXT_SECRET}[A-Za-z0-9._~+/-]){16,}`,
-    '(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}',
-    `${TASK_BRANCH}sk-[A-Za-z0-9_-]{20,}`,
-    'ya29\\.[A-Za-z0-9._~-]{12,}',
-    '1\\/\\/[A-Za-z0-9._~+/-]{16,}',
+    ...PREFIXED_RULES.map(
+      ([p, c, n, guard, tail]) => `${guard}${p}(?:${NEXT_SECRET}${c}){${n},}${tail}`,
+    ),
+    ...PREFIXED_RULES.filter(([, , , , tail]) => tail === '').map(
+      ([p, c, n, guard]) => `${guard}${p}${c}{${n},}`,
+    ),
     '(?<![A-Za-z0-9_-])(?:sk_|xai-|xox[abeoprs]-|xapp-|glpat-|rk_(?:live|test)_)[A-Za-z0-9._-]{8,}',
     '(?<![A-Za-z0-9_-])whsec_[A-Za-z0-9+/=._-]{8,}',
     '(?<![A-Za-z0-9_-])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Z0-9])',
@@ -56,14 +55,6 @@ export interface SecretValueSet {
   allowShort?: boolean;
 }
 
-function uriEncoded(value: string): string | null {
-  try {
-    return encodeURIComponent(value);
-  } catch {
-    return null;
-  }
-}
-
 function addSecretForms(
   target: Set<string>,
   values: Iterable<string>,
@@ -71,7 +62,13 @@ function addSecretForms(
 ): void {
   for (const value of values) {
     if (!value || (!options.allowShort && value.length < MIN_REGISTERED_SECRET_LENGTH)) continue;
-    for (const form of [value, JSON.stringify(value).slice(1, -1), uriEncoded(value)]) {
+    let encoded: string | null = null;
+    try {
+      encoded = encodeURIComponent(value);
+    } catch {
+      encoded = null;
+    }
+    for (const form of [value, JSON.stringify(value).slice(1, -1), encoded]) {
       if (form) target.add(form);
     }
   }
@@ -116,56 +113,32 @@ export function clearRegisteredSecretsForTest(): void {
   registeredSecretPattern = null;
 }
 
-function urlHostRanges(value: string): Array<{ start: number; end: number }> {
-  if (!value.includes('://')) return [];
-  const ranges: Array<{ start: number; end: number }> = [];
-  for (const match of value.matchAll(URL_HOST)) {
-    const prefix = match[1] ?? '';
-    const start = match.index + prefix.length;
-    const end = start + (match[2]?.length ?? 0);
-    if (end > start) ranges.push({ start, end });
-  }
-  return ranges;
-}
-
-function isInsideHost(
-  ranges: readonly { start: number; end: number }[],
-  start: number,
-  end: number,
-): boolean {
-  return ranges.some((range) => start >= range.start && end <= range.end);
-}
-
-function endsWithPercentEscape(value: string, end: number): boolean {
-  return PERCENT_ESCAPE_BEFORE.test(value.slice(Math.max(0, end - 3), end));
-}
-
-function isLinkUser(value: string, start: number, end: number): boolean {
-  return value.charAt(end) === '@' && value.slice(Math.max(0, start - 3), start) === '://';
-}
-
-function isWholeRegisteredToken(value: string, start: number, end: number): boolean {
-  if (isLinkUser(value, start, end)) return true;
-  if (
-    start > 0 &&
-    POST_TOKEN_CHARACTER.test(value.charAt(start - 1)) &&
-    !endsWithPercentEscape(value, start)
-  ) {
-    return false;
-  }
-  return SENTENCE_DOTS.test(POST_TOKEN_TAIL.exec(value.slice(end))?.[0] ?? '');
-}
-
 function redactRegisteredWholeTokens(text: string, onMatch: () => void): string {
   const pattern = registeredSecretPattern;
   if (!pattern) return text;
-  const hosts = urlHostRanges(text);
+  const hosts: Array<{ start: number; end: number }> = [];
+  if (text.includes('://')) {
+    for (const match of text.matchAll(URL_HOST)) {
+      const start = match.index + (match[1]?.length ?? 0);
+      const end = start + (match[2]?.length ?? 0);
+      if (end > start) hosts.push({ start, end });
+    }
+  }
   pattern.lastIndex = 0;
   return text.replace(pattern, (secret: string, offset: number) => {
     const end = offset + secret.length;
-    if (isInsideHost(hosts, offset, end) || !isWholeRegisteredToken(text, offset, end)) {
-      return secret;
-    }
+    const inHost = hosts.some((range) => offset >= range.start && end <= range.end);
+    const linkUser =
+      text.charAt(end) === '@' && text.slice(Math.max(0, offset - 3), offset) === '://';
+    const whole =
+      linkUser ||
+      (!(
+        offset > 0 &&
+        POST_TOKEN_CHARACTER.test(text.charAt(offset - 1)) &&
+        !PERCENT_ESCAPE_BEFORE.test(text.slice(Math.max(0, offset - 3), offset))
+      ) &&
+        SENTENCE_DOTS.test(POST_TOKEN_TAIL.exec(text.slice(end))?.[0] ?? ''));
+    if (inHost || !whole) return secret;
     onMatch();
     return '[REDACTED]';
   });
@@ -191,6 +164,30 @@ function applySecretRules(text: string, secrets: readonly string[], onMatch: () 
   return redactRegisteredWholeTokens(text, onMatch);
 }
 
+function isOarRedactableFrame(
+  record: Record<string, unknown>,
+): record is RawEvent & Record<string, unknown> {
+  if (record.kind !== 'frame' || typeof record.body !== 'object' || record.body === null) {
+    return false;
+  }
+  const type = (record.body as { type?: unknown }).type;
+  return (
+    typeof type === 'string' &&
+    REDACTION_RULES.frameTypePrefixes.some((prefix) => type.startsWith(prefix))
+  );
+}
+
+function applyOarRecordRedaction(
+  record: Record<string, unknown>,
+  onMatch: () => void,
+): Record<string, unknown> {
+  if (!isOarRedactableFrame(record)) return record;
+  const redacted = redactRecord(record);
+  if (redacted === record) return record;
+  onMatch();
+  return { ...redacted };
+}
+
 export function redactText(text: string, secrets: readonly string[] = []): string {
   return applySecretRules(text, secrets, () => {});
 }
@@ -213,9 +210,12 @@ export function redactPostContent(content: unknown): unknown {
     return changed ? next : content;
   }
   if (content === null || typeof content !== 'object') return content;
-  const record = content as Record<string, unknown>;
+  let oarChanged = false;
+  const record = applyOarRecordRedaction(content as Record<string, unknown>, () => {
+    oarChanged = true;
+  });
   const isRedactedThinking = record.type === 'redacted_thinking';
-  let changed = false;
+  let changed = oarChanged;
   const entries = Object.entries(record).map(([key, value]) => {
     if (POST_SKIP_KEYS.has(key) || (isRedactedThinking && key === 'data')) {
       return [key, value] as const;
@@ -232,15 +232,16 @@ export function redactSecrets(
   secrets: readonly string[] = [],
 ): { value: unknown; count: number } {
   let count = 0;
-  const redactString = (text: string) =>
-    applySecretRules(text, secrets, () => {
-      count += 1;
-    });
+  const onMatch = () => {
+    count += 1;
+  };
+  const redactString = (text: string) => applySecretRules(text, secrets, onMatch);
   const visit = (value: unknown): unknown => {
     if (typeof value === 'string') return redactString(value);
     if (Array.isArray(value)) return value.map(visit);
     if (typeof value !== 'object' || value === null) return value;
-    const entries = Object.entries(value).map(([key, child]) => {
+    const record = applyOarRecordRedaction(value as Record<string, unknown>, onMatch);
+    const entries = Object.entries(record).map(([key, child]) => {
       if (/^(authorization|token|authToken)$/i.test(key) && child !== null) {
         count++;
         return [key, '[REDACTED]'] as const;
@@ -251,6 +252,5 @@ export function redactSecrets(
       throw new Error('Redacted object keys collide');
     return Object.fromEntries(entries);
   };
-  const value = visit(source);
-  return { value, count };
+  return { value: visit(source), count };
 }

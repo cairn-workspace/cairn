@@ -1,17 +1,39 @@
-import type { AvailableInstallation, InstallationSnapshot, SessionOptions } from '@botiverse/oar';
 import type {
-  OarControlOutcome,
-  OarDeliverResult,
+  AdapterSession,
+  AvailableInstallation,
+  InstallationSnapshot,
+  RawEvent,
+  RuntimeEventBody,
+  SessionCapabilities,
+  SessionOptions,
+} from '@botiverse/oar';
+import {
+  createSessionKernel,
+  type HeldInput,
+  sealSession,
+  withdrawHeld,
+  withInputImages,
+} from '@botiverse/oar/kernel';
+import type {
   OarRuntimeClient,
   OarRuntimeSession,
   OarSessionTerminal,
 } from '@cairn/oar-runtime/adapter';
-import type { OarStreamRecordPart } from '@cairn/oar-runtime/stream-mapper';
 import type { AcpReport } from '@cairn/shared';
 import { type AcpRuntimeSession, AcpSessionRuntime, AcpTurnConflictError } from './adapter.js';
 import type { AcpAgentCatalogEntry } from './catalog.js';
 import { acpConfigPath, acpConfigVersion, loadAcpConfig } from './config.js';
 import type { AcpStreamRecordPart } from './translate.js';
+
+const ACP_CAPABILITIES: SessionCapabilities = {
+  queue: { durable: false },
+  attribution: 'none',
+  images: false,
+};
+
+interface AcpHeldInput extends HeldInput {
+  readonly input: string;
+}
 
 /** Presence face of the ACP catalog: one bounded entry per configured agent. */
 export function acpPresenceReport(entries: readonly AcpAgentCatalogEntry[]): AcpReport {
@@ -45,97 +67,6 @@ function modelsOf(
   return models.length > 0 ? { models } : {};
 }
 
-const ACCEPTED: OarControlOutcome = { kind: 'accepted' };
-
-/**
- * One ACP agent session behind the OAR worker loop. ACP records are already stream parts, so the
- * session exposes `streamParts` (with the root turn's terminal) rather than OAR raw events.
- * Records emitted while the session opens are replayed to the first subscriber.
- */
-class AcpOarSession implements OarRuntimeSession {
-  private observer:
-    | ((parts: readonly OarStreamRecordPart[], terminal?: OarSessionTerminal) => void)
-    | undefined;
-  private readonly early: { part: OarStreamRecordPart; terminal?: OarSessionTerminal }[] = [];
-  private acp: AcpRuntimeSession | undefined;
-  private turnInFlight = false;
-
-  attach(acp: AcpRuntimeSession): void {
-    this.acp = acp;
-  }
-
-  get id(): string {
-    return this.requireSession().sessionId;
-  }
-
-  record(part: AcpStreamRecordPart): void {
-    const terminal = terminalOf(part);
-    if (this.observer === undefined) {
-      this.early.push({ part, ...(terminal !== undefined ? { terminal } : {}) });
-      return;
-    }
-    this.observer([part], terminal);
-  }
-
-  rawEvents(): () => void {
-    // ACP does not produce OAR raw events; the worker loop uses `streamParts`.
-    return () => {};
-  }
-
-  streamParts(
-    observer: (parts: readonly OarStreamRecordPart[], terminal?: OarSessionTerminal) => void,
-  ): () => void {
-    this.observer = observer;
-    for (const entry of this.early.splice(0)) observer([entry.part], entry.terminal);
-    return () => {
-      if (this.observer === observer) this.observer = undefined;
-    };
-  }
-
-  async prompt(input: string): Promise<OarControlOutcome> {
-    const acp = this.requireSession();
-    if (this.turnInFlight) {
-      return { kind: 'rejected', code: 'busy', reason: new AcpTurnConflictError().message };
-    }
-    this.turnInFlight = true;
-    // The turn outcome reaches the loop as the `turn_ended` record, not through this call.
-    void acp.prompt(input).finally(() => {
-      this.turnInFlight = false;
-    });
-    return ACCEPTED;
-  }
-
-  async deliver(input: string): Promise<OarDeliverResult> {
-    const inputId = input.slice(0, 64);
-    if (this.turnInFlight) {
-      return {
-        landed: 'rejected',
-        inputId,
-        code: 'busy',
-        reason: 'the ACP agent cannot take input while its turn is running',
-      };
-    }
-    const result = await this.prompt(input);
-    return result.kind === 'accepted'
-      ? { landed: 'prompted', inputId, result }
-      : { landed: 'rejected', inputId, code: result.code, reason: result.reason };
-  }
-
-  async abort(): Promise<OarControlOutcome> {
-    await this.requireSession().abort();
-    return ACCEPTED;
-  }
-
-  async dispose(): Promise<void> {
-    await this.acp?.dispose();
-  }
-
-  private requireSession(): AcpRuntimeSession {
-    if (this.acp === undefined) throw new Error('the ACP session is not open yet');
-    return this.acp;
-  }
-}
-
 function terminalOf(part: AcpStreamRecordPart): OarSessionTerminal | undefined {
   const payload = (part.payload ?? {}) as Record<string, unknown>;
   if (payload.event !== 'turn_ended') return undefined;
@@ -145,6 +76,111 @@ function terminalOf(part: AcpStreamRecordPart): OarSessionTerminal | undefined {
       ? payload.error
       : String(payload.stopReason ?? payload.outcome);
   return { status: 'failed', error: `the acp turn did not complete: ${detail}` };
+}
+
+function kernelEventsOf(part: AcpStreamRecordPart): RuntimeEventBody[] {
+  const payload = (part.payload ?? {}) as Record<string, unknown>;
+  if (payload.event !== 'turn_ended') return [];
+  if (payload.outcome === 'completed')
+    return [{ kind: 'turn_ended', outcome: { kind: 'completed' } }];
+  if (payload.outcome === 'aborted') return [{ kind: 'turn_ended', outcome: { kind: 'aborted' } }];
+  const reason =
+    typeof payload.error === 'string' && payload.error !== ''
+      ? payload.error
+      : String(payload.stopReason ?? 'failed');
+  return [{ kind: 'turn_ended', outcome: { kind: 'failed', failure: 'unknown', reason } }];
+}
+
+function createKernelAcpSession(
+  acp: AcpRuntimeSession,
+  initialParts: readonly AcpStreamRecordPart[],
+): { session: OarRuntimeSession; pushRecord: (part: AcpStreamRecordPart) => void } {
+  const kernel = createSessionKernel(acp.sessionId);
+  const held: AcpHeldInput[] = [];
+  let turnInFlight = false;
+
+  const pushRecord = (part: AcpStreamRecordPart): void => {
+    kernel.frame(
+      { type: 'acp/record', native: part, events: kernelEventsOf(part) },
+      { receivedAt: part.at },
+    );
+  };
+  for (const part of initialParts) pushRecord(part);
+
+  const startTurn = (input: string): void => {
+    turnInFlight = true;
+    void acp.prompt(input).finally(() => {
+      turnInFlight = false;
+      if (kernel.unreachable() !== null) {
+        held.length = 0;
+        return;
+      }
+      const next = held.shift();
+      if (next !== undefined) startTurn(next.input);
+    });
+  };
+
+  const adapterSession: AdapterSession = {
+    id: kernel.sessionId,
+    capabilities: ACP_CAPABILITIES,
+    prompt: (input, options) =>
+      kernel.control(
+        { kind: 'prompt', input, ...(options?.inputId ? { inputId: options.inputId } : {}) },
+        () => {
+          if (turnInFlight) {
+            return { kind: 'rejected', code: 'busy', reason: new AcpTurnConflictError().message };
+          }
+          return withInputImages(ACP_CAPABILITIES, options?.images, () => {
+            startTurn(input);
+            return { kind: 'accepted' };
+          });
+        },
+      ),
+    queue: (input, options) =>
+      kernel.control(
+        { kind: 'queue', input, ...(options?.inputId ? { inputId: options.inputId } : {}) },
+        () =>
+          withInputImages(ACP_CAPABILITIES, options?.images, () => {
+            if (!turnInFlight) {
+              startTurn(input);
+            } else {
+              held.push({ input, inputId: options?.inputId });
+            }
+            return { kind: 'accepted' };
+          }),
+      ),
+    withdraw: (inputId) =>
+      kernel.control({ kind: 'withdraw', inputId }, () => withdrawHeld(held, inputId)),
+    abort: () =>
+      kernel.control({ kind: 'abort' }, async () => {
+        await acp.abort();
+        return { kind: 'accepted' };
+      }),
+    rawEvents: (observer, cursor) => kernel.rawEvents(observer, cursor),
+    records: () => kernel.records(),
+    graph: () => kernel.graph(),
+    dispose: () =>
+      kernel.dispose(async () => {
+        held.length = 0;
+        await acp.dispose();
+        kernel.processExited(0);
+      }),
+  };
+
+  const sealed = sealSession(adapterSession);
+  const session: OarRuntimeSession = {
+    ...sealed,
+    streamParts: (observer) =>
+      kernel.rawEvents(
+        (raw: RawEvent) => {
+          if (raw.kind !== 'frame' || raw.body.type !== 'acp/record') return;
+          const part = raw.body.native as AcpStreamRecordPart;
+          observer([part], terminalOf(part));
+        },
+        { sessionId: kernel.sessionId, afterSeq: -1 },
+      ),
+  };
+  return { session, pushRecord };
 }
 
 /**
@@ -173,14 +209,21 @@ export function createAcpOarClient(
           `choose an ACP agent as the model; configured: ${agents.map((a) => a.agentId).join(', ') || '(none)'}`,
         );
       }
-      const session = new AcpOarSession();
+      const buffered: AcpStreamRecordPart[] = [];
+      let sink: ((part: AcpStreamRecordPart) => void) | undefined;
       const acp = await runtime.openSession({
         agentId,
         cwd: options.cwd,
-        events: { onRecord: (part) => session.record(part) },
+        events: {
+          onRecord: (part) => {
+            if (sink !== undefined) sink(part);
+            else buffered.push(part);
+          },
+        },
       });
-      session.attach(acp);
-      return session;
+      const built = createKernelAcpSession(acp, buffered);
+      sink = built.pushRecord;
+      return built.session;
     },
   };
 }

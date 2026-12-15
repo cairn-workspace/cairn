@@ -1,3 +1,9 @@
+import {
+  classifyTool,
+  type ToolAction,
+  toolActionLabel,
+  userQuestionOf,
+} from '@botiverse/oar/observe';
 import { accountSwitchRecordSchema, type StreamRecord } from '@cairn/shared';
 
 type UnknownObject = Record<string, unknown>;
@@ -137,11 +143,11 @@ const TEXT_KEYS = [
   'output_delta',
 ] as const;
 
-function isObject(value: unknown): value is UnknownObject {
+export function isObject(value: unknown): value is UnknownObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function safeGet(object: UnknownObject, key: string): unknown {
+export function safeGet(object: UnknownObject, key: string): unknown {
   try {
     return object[key];
   } catch {
@@ -173,7 +179,7 @@ function nestedField(
   return undefined;
 }
 
-function nonEmptyString(value: unknown): string | null {
+export function nonEmptyString(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
   return trimmed === '' ? null : trimmed;
@@ -292,8 +298,61 @@ function questionOf(value: unknown): OarDisplayQuestion | null {
   };
 }
 
-function questionsOf(payload: unknown): OarDisplayQuestion[] {
+export function streamToolRuntimeOf(payload: unknown): string {
+  if (!isObject(payload)) return 'claude';
+  return firstString(payload, ['runtime', 'runtimeId', 'harness']) ?? 'claude';
+}
+
+export function classifyStreamTool(item: {
+  name: string | null;
+  title: string | null;
+  input: unknown;
+  status: string | null;
+  isError: boolean;
+  payload: unknown;
+}): { action: ToolAction; label: string } {
+  const toolName = item.name ?? item.title ?? '';
+  const inputJson =
+    typeof item.input === 'string'
+      ? item.input
+      : item.input === undefined
+        ? undefined
+        : (() => {
+            try {
+              return JSON.stringify(item.input);
+            } catch {
+              return undefined;
+            }
+          })();
+  const action = classifyTool(streamToolRuntimeOf(item.payload), toolName, inputJson);
+  const state =
+    item.isError || item.status === 'failed'
+      ? 'failed'
+      : item.status === 'running' || item.status === 'streaming'
+        ? 'running'
+        : 'done';
+  return { action, label: toolActionLabel(action.kind, state) };
+}
+
+export function questionsOf(payload: unknown): OarDisplayQuestion[] {
   if (!isObject(payload)) return [];
+  const requestType = firstString(payload, ['type', 'method']);
+  if (requestType !== null) {
+    const prompt = userQuestionOf(requestType, safeGet(payload, 'body') ?? payload);
+    if (prompt !== null) {
+      return prompt.questions.map((entry) => ({
+        header: entry.header ?? null,
+        question: entry.question,
+        multiSelect: entry.multiSelect,
+        options: (entry.options ?? []).map((opt) => ({
+          label: opt.label,
+          description: opt.description ?? null,
+          recommended: false,
+          decision: null,
+        })),
+      }));
+    }
+  }
   const many = firstField(payload, ['questions', 'items']);
   const source = Array.isArray(many) ? many : many !== undefined ? [many] : [];
   const questions = source
@@ -328,7 +387,7 @@ function answerOf(value: unknown): OarDisplayAnswer | null {
   };
 }
 
-function answersOf(payload: unknown): OarDisplayAnswer[] | null {
+export function answersOf(payload: unknown): OarDisplayAnswer[] | null {
   if (!isObject(payload)) return null;
   const value = safeGet(payload, 'answers');
   if (!Array.isArray(value)) return null;

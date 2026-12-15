@@ -404,6 +404,31 @@ function entryFromHandshake(args: {
  * config options honestly. A failing probe yields an `unavailable` entry
  * instead of throwing, so one broken agent cannot hide the others.
  */
+async function handshakeAcpProcess(
+  proc: AcpProcess,
+  cwd: string,
+  timeoutMs?: number,
+): Promise<{ initialize: unknown; newSession: unknown }> {
+  const initialize = await proc.sendRequest(
+    ACP_METHOD.initialize,
+    { protocolVersion: ACP_PROTOCOL_VERSION, clientCapabilities: ACP_CLIENT_CAPABILITIES },
+    timeoutMs,
+  );
+  const init = isLooseRecord(initialize) ? initialize : {};
+  if (init.protocolVersion !== ACP_PROTOCOL_VERSION) {
+    throw new AcpOpenError(
+      `the ACP agent speaks protocol version ${String(init.protocolVersion)}; this adapter supports v${ACP_PROTOCOL_VERSION}`,
+      proc.stderrTailForDiagnostics(),
+    );
+  }
+  const newSession = await proc.sendRequest(
+    ACP_METHOD.sessionNew,
+    { cwd, mcpServers: [] },
+    timeoutMs,
+  );
+  return { initialize, newSession };
+}
+
 export async function probeAcpAgent(
   agent: AcpAgentConfig,
   options?: { cwd?: string; timeoutMs?: number; now?: () => number },
@@ -420,23 +445,7 @@ export async function probeAcpAgent(
       shared: { sessionId: undefined, turnInFlight: false, disposed: false },
       onRecord: () => {},
     });
-    const initialize = await proc.sendRequest(
-      ACP_METHOD.initialize,
-      { protocolVersion: ACP_PROTOCOL_VERSION, clientCapabilities: ACP_CLIENT_CAPABILITIES },
-      timeoutMs,
-    );
-    const init = isLooseRecord(initialize) ? initialize : {};
-    if (init.protocolVersion !== ACP_PROTOCOL_VERSION) {
-      throw new AcpOpenError(
-        `the ACP agent speaks protocol version ${String(init.protocolVersion)}; this adapter supports v${ACP_PROTOCOL_VERSION}`,
-        proc.stderrTailForDiagnostics(),
-      );
-    }
-    const newSession = await proc.sendRequest(
-      ACP_METHOD.sessionNew,
-      { cwd, mcpServers: [] },
-      timeoutMs,
-    );
+    const { initialize, newSession } = await handshakeAcpProcess(proc, cwd, timeoutMs);
     return entryFromHandshake({
       agent,
       initialize,
@@ -464,14 +473,12 @@ class AcpLiveSession implements AcpRuntimeSession {
   constructor(args: {
     readonly proc: AcpProcess;
     readonly agent: AcpAgentConfig;
-    readonly policy: AcpPermissionPolicy;
     readonly shared: SharedSessionState;
     readonly sessionId: string;
     readonly onRecord: (part: AcpStreamRecordPart) => void;
   }) {
     this.proc = args.proc;
     this.agent = args.agent;
-    this.policy = args.policy;
     this.shared = args.shared;
     this.sessionId = args.sessionId;
     this.onRecord = args.onRecord;
@@ -480,7 +487,6 @@ class AcpLiveSession implements AcpRuntimeSession {
   readonly sessionId: string;
   private readonly proc: AcpProcess;
   private readonly agent: AcpAgentConfig;
-  private readonly policy: AcpPermissionPolicy;
   private readonly shared: SharedSessionState;
   private readonly onRecord: (part: AcpStreamRecordPart) => void;
 
@@ -512,11 +518,11 @@ class AcpLiveSession implements AcpRuntimeSession {
         stopReason === 'cancelled'
           ? { status: 'aborted', stopReason }
           : { status: 'completed', stopReason };
-      this.emit(this.turnEnded(turn));
+      this.onRecord(this.turnEnded(turn));
       return turn;
     } catch (error) {
       const turn: AcpTurnResult = { status: 'failed', error: messageOf(error) };
-      this.emit(this.turnEnded(turn));
+      this.onRecord(this.turnEnded(turn));
       return turn;
     } finally {
       this.shared.turnInFlight = false;
@@ -544,10 +550,6 @@ class AcpLiveSession implements AcpRuntimeSession {
         signal: info.signal,
       }),
     );
-  }
-
-  private emit(part: AcpStreamRecordPart): void {
-    this.onRecord(part);
   }
 
   private turnEnded(turn: AcpTurnResult): AcpStreamRecordPart {
@@ -581,21 +583,7 @@ async function openAcpLiveSession(args: {
     onRecord: args.onRecord,
   });
   try {
-    const initialize = await proc.sendRequest(ACP_METHOD.initialize, {
-      protocolVersion: ACP_PROTOCOL_VERSION,
-      clientCapabilities: ACP_CLIENT_CAPABILITIES,
-    });
-    const init = isLooseRecord(initialize) ? initialize : {};
-    if (init.protocolVersion !== ACP_PROTOCOL_VERSION) {
-      throw new AcpOpenError(
-        `the ACP agent speaks protocol version ${String(init.protocolVersion)}; this adapter supports v${ACP_PROTOCOL_VERSION}`,
-        proc.stderrTailForDiagnostics(),
-      );
-    }
-    const newSession = await proc.sendRequest(ACP_METHOD.sessionNew, {
-      cwd: args.cwd,
-      mcpServers: [],
-    });
+    const { newSession } = await handshakeAcpProcess(proc, args.cwd);
     const newSessionRecord = isLooseRecord(newSession) ? newSession : {};
     const sessionId = stringAt(newSessionRecord, 'sessionId');
     if (sessionId === undefined) {
@@ -608,7 +596,6 @@ async function openAcpLiveSession(args: {
     const session = new AcpLiveSession({
       proc,
       agent: args.agent,
-      policy: args.policy,
       shared,
       sessionId,
       onRecord: args.onRecord,
