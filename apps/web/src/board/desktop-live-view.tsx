@@ -592,7 +592,7 @@ export function DesktopLiveView({
           role="status"
           data-testid="desktop-live-lock-banner"
           data-login-window={loginWindow ? 'true' : undefined}
-          className="absolute inset-x-3 top-3 z-10 flex flex-col gap-2 rounded-(--radius-sheet) border border-border bg-background/95 p-3 text-left text-ui text-foreground shadow-(--sheet-edge) backdrop-blur-xs"
+          className="absolute inset-x-3 top-3 z-10 flex flex-col gap-2 rounded-(--radius-sheet) border border-border bg-background/95 p-3 text-left text-ui text-foreground shadow-(--sheet-edge)"
         >
           <div className="flex items-start gap-2">
             <Lock aria-hidden="true" className="mt-0.5 size-4 flex-none text-foreground" />
