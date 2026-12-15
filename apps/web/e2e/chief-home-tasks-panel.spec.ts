@@ -652,21 +652,30 @@ test('Schedules live under the drawer 高级 tab, not in the sidebar', async ({ 
   const drawer = page.locator('aside.side-panel');
   await drawer.getByTestId('drawer-tab-advanced').click();
   await drawer.getByTestId('advanced-row-schedules').click();
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory&tab=scheduled');
   await expect(drawer.getByTestId('schedule-new')).toBeVisible();
   await expect(drawer.locator('[data-slot="schedule-row"]')).toHaveCount(3);
   await expect(
     aside.locator('[data-slot="sidebar-nav-row"]', { hasText: 'Coordinator' }),
   ).toHaveAttribute('aria-current', 'page');
+  await page.reload();
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory&tab=scheduled');
+  await expect(drawer.getByTestId('schedule-new')).toBeVisible();
+  await expect(drawer.locator('[data-slot="schedule-row"]')).toHaveCount(3);
   await drawer.getByTestId('advanced-back').click();
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory');
   await expect(drawer.getByTestId('advanced-row-schedules')).toBeVisible();
   await expect(drawer.locator('[data-slot="schedule-row"]')).toHaveCount(0);
+  await page.reload();
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory');
+  await expect(drawer.getByTestId('advanced-row-schedules')).toBeVisible();
 });
 
-test('the old schedules URL opens 定时 under the drawer 高级 tab, and the Coordinator stays current', async ({
+test('the schedules URL keeps scheduled state across reloads and clears it on back to 高级', async ({
   page,
 }) => {
   await page.goto('/app/schedules?scenario=home-c');
-  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory');
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory&tab=scheduled');
   const drawer = page.locator('aside.side-panel');
   await expect(drawer.getByTestId('drawer-tab-advanced')).toHaveAttribute('aria-selected', 'true');
   await expect(drawer.locator('[data-slot="schedule-row"]')).toHaveCount(3);
@@ -674,6 +683,26 @@ test('the old schedules URL opens 定时 under the drawer 高级 tab, and the Co
   await expect(
     page.locator('.board-sidebar [data-slot="sidebar-nav-row"]', { hasText: 'Coordinator' }),
   ).toHaveAttribute('aria-current', 'page');
+  await page.reload();
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory&tab=scheduled');
+  await expect(drawer.getByTestId('schedule-new')).toBeVisible();
+  await expect(drawer.locator('[data-slot="schedule-row"]')).toHaveCount(3);
+  await drawer.getByTestId('advanced-back').click();
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory');
+  await expect(drawer.getByTestId('advanced-row-schedules')).toBeVisible();
+});
+
+test('legacy pane=tasks&tab=scheduled URL normalizes to pane=memory&tab=scheduled and survives reload', async ({
+  page,
+}) => {
+  await page.goto('/app?scenario=home-c&pane=tasks&tab=scheduled');
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory&tab=scheduled');
+  const drawer = page.locator('aside.side-panel');
+  await expect(drawer.getByTestId('drawer-tab-advanced')).toHaveAttribute('aria-selected', 'true');
+  await expect(drawer.getByTestId('schedule-new')).toBeVisible();
+  await page.reload();
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory&tab=scheduled');
+  await expect(drawer.getByTestId('schedule-new')).toBeVisible();
 });
 
 test('at phone width the panel overlays without horizontal overflow', async ({ page }) => {

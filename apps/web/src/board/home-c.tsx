@@ -640,7 +640,12 @@ export function HomeC({
   );
   const navigateToPanelState = useCallback(
     (
-      next: { pane: SidePanelPane | null; file: FileTarget | null; taskId?: string | null },
+      next: {
+        pane: SidePanelPane | null;
+        file: FileTarget | null;
+        taskId?: string | null;
+        tab?: 'scheduled' | null;
+      },
       options: { replace?: boolean; state?: unknown; keepThread?: boolean } = {},
     ) => {
       const params = new URLSearchParams(searchParams);
@@ -662,6 +667,11 @@ export function HomeC({
       }
       if (next.pane !== null && next.pane !== 'artifact') {
         params.set(PANE_PARAM, next.pane);
+      }
+      if (next.pane === 'memory' && next.tab === 'scheduled') {
+        params.delete('memories');
+        params.delete('memoryId');
+        params.set(TASKS_TAB_PARAM, 'scheduled');
       }
       setSearchParams(params, { replace: options.replace ?? true, state: options.state });
     },
@@ -737,7 +747,7 @@ export function HomeC({
     navigateToPanelState({ pane: null, file: null, taskId: null }, { replace: true, keepThread });
   }, [activePane, convKey, lifecycleCtx, searchParams, navigateToPanelState]);
   const openSidePane = useCallback(
-    (next: WorkPane, state: unknown = location.state) => {
+    (next: WorkPane, state: unknown = location.state, tab?: 'scheduled' | null) => {
       const updated = sidePanelStore.openPane(convKey, next, lifecycleCtx);
       const nextFile =
         next === 'artifact'
@@ -745,7 +755,7 @@ export function HomeC({
             updated.files.at(-1) ??
             null)
           : null;
-      navigateToPanelState({ pane: next, file: nextFile }, { replace: true, state });
+      navigateToPanelState({ pane: next, file: nextFile, tab }, { replace: true, state });
     },
     [convKey, lifecycleCtx, location.state, navigateToPanelState],
   );
@@ -1007,13 +1017,11 @@ export function HomeC({
   const activeIdentityName = projectName ?? t('Coordinator');
   const [isBrowserWide, setIsBrowserWide] = useState(false);
   const [customWideWidth, setCustomWideWidth] = useState<number | null>(null);
-  const [advancedExtraPage, setAdvancedExtraPage] = useState<'schedules' | 'memory-detail' | null>(
-    () =>
-      searchParams.get('memories') === '1' || searchParams.get('memoryId') !== null
-        ? 'memory-detail'
-        : searchParams.get('tab') === 'scheduled'
-          ? 'schedules'
-          : null,
+  const isSchedulesTab = searchParams.get(TASKS_TAB_PARAM) === 'scheduled';
+  const [advancedExtraPage, setAdvancedExtraPage] = useState<'memory-detail' | null>(() =>
+    searchParams.get('memories') === '1' || searchParams.get('memoryId') !== null
+      ? 'memory-detail'
+      : null,
   );
   const [advancedNavMotion, setAdvancedNavMotion] = useState<'push' | 'pop' | null>(null);
   const [newGroupDialogOpen, setNewGroupDialogOpen] = useState(false);
@@ -1025,13 +1033,13 @@ export function HomeC({
       if (activePane !== 'memory') {
         openSidePane('memory');
       }
-    } else if (searchParams.get('tab') === 'scheduled') {
-      setAdvancedExtraPage('schedules');
+    } else if (isSchedulesTab) {
+      setAdvancedExtraPage(null);
       if (activePane !== 'memory') {
-        openSidePane('memory');
+        openSidePane('memory', location.state, 'scheduled');
       }
     }
-  }, [searchParams, activePane, openSidePane]);
+  }, [searchParams, isSchedulesTab, activePane, location.state, openSidePane]);
   const toggleBrowserWide = () => {
     setCustomWideWidth(null);
     setIsBrowserWide((prev) => !prev);
@@ -1236,10 +1244,7 @@ export function HomeC({
     prevProjectIdRef.current = projectId;
     setTabSwapped(false);
     setAdvancedNavMotion(null);
-    if (searchParams.get('tab') !== 'scheduled') {
-      setAdvancedExtraPage((prev) => (prev === 'schedules' ? null : prev));
-    }
-  }, [projectId, searchParams]);
+  }, [projectId]);
 
   // Choosing a section shows its first page (高级 its overview), from the drawer's tabs or the phone's bottom bar.
   const resetDrawerSection = (section: DrawerSection) => {
@@ -1250,15 +1255,11 @@ export function HomeC({
   const selectDrawerSection = (section: DrawerSection) => {
     resetDrawerSection(section);
     const nextPane = DRAWER_SECTION_PANE[section];
-    if (
-      searchParams.has('memories') ||
-      searchParams.has('memoryId') ||
-      searchParams.get('tab') === 'scheduled'
-    ) {
+    if (searchParams.has('memories') || searchParams.has('memoryId')) {
       const next = new URLSearchParams(searchParams);
       next.delete('memories');
       next.delete('memoryId');
-      if (next.get('tab') === 'scheduled') next.delete('tab');
+      next.delete(TASKS_TAB_PARAM);
       next.set(PANE_PARAM, nextPane);
       setSearchParams(next, { replace: true });
       return;
@@ -1325,10 +1326,10 @@ export function HomeC({
       ? 'made'
       : activePane === 'trace'
         ? 'trace'
-        : advancedExtraPage === 'schedules'
-          ? 'schedules'
-          : advancedExtraPage === 'memory-detail'
-            ? 'memory-detail'
+        : advancedExtraPage === 'memory-detail'
+          ? 'memory-detail'
+          : isSchedulesTab
+            ? 'schedules'
             : 'overview';
 
   const doneScopedCount = useMemo(
@@ -1431,6 +1432,7 @@ export function HomeC({
   const openSupervisorSettings = () => {
     const cleanParams = new URLSearchParams(location.search);
     cleanParams.delete(PANE_PARAM);
+    cleanParams.delete(TASKS_TAB_PARAM);
     cleanParams.delete('memories');
     cleanParams.delete('memoryId');
     const qs = cleanParams.toString();
@@ -1453,15 +1455,11 @@ export function HomeC({
   const popToAdvancedOverview = () => {
     setAdvancedNavMotion('pop');
     setAdvancedExtraPage(null);
-    if (
-      searchParams.has('memories') ||
-      searchParams.has('memoryId') ||
-      searchParams.get('tab') === 'scheduled'
-    ) {
+    if (searchParams.has('memories') || searchParams.has('memoryId')) {
       const next = new URLSearchParams(searchParams);
       next.delete('memories');
       next.delete('memoryId');
-      if (next.get('tab') === 'scheduled') next.delete('tab');
+      next.delete(TASKS_TAB_PARAM);
       next.set(PANE_PARAM, 'memory');
       setSearchParams(next, { replace: true });
       return;
@@ -1681,7 +1679,8 @@ export function HomeC({
               data-testid="advanced-row-schedules"
               onClick={() => {
                 setAdvancedNavMotion('push');
-                setAdvancedExtraPage('schedules');
+                setAdvancedExtraPage(null);
+                openSidePane('memory', location.state, 'scheduled');
               }}
               className={DRAWER_ROW}
             >

@@ -78,10 +78,8 @@ test('a project scheduled-tab link keeps the project and opens its schedules und
   page,
 }) => {
   await page.goto(`/app/project/${PROJECT_ID}?scenario=home-c&tab=scheduled`);
-  // Schedules live on the drawer's Advanced tab (S7); the old tab link opens that page once and leaves the URL.
   const panel = page.getByRole('complementary', { name: 'Schedules', exact: true });
   await expect(page.getByTestId('drawer-tab-advanced')).toHaveAttribute('aria-selected', 'true');
-  await expect(page).not.toHaveURL(/[?&]tab=/);
   const url = new URL(page.url());
   expect(url.pathname).toBe('/app');
   expect(Object.fromEntries(url.searchParams)).toEqual({
@@ -89,6 +87,7 @@ test('a project scheduled-tab link keeps the project and opens its schedules und
     project: PROJECT_ID,
     chat: '1',
     pane: 'memory',
+    tab: 'scheduled',
   });
   const rows = panel.locator('[data-slot="schedule-row"]');
   await expect(rows).toHaveCount(2);

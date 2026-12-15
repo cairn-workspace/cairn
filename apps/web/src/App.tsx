@@ -127,7 +127,7 @@ const DIALOG_ROUTES = withBoundary([
 
 const PAGE_ROUTES = withBoundary([
   { path: '/app', element: <BoardPage /> },
-  { path: '/app/schedules', element: <ProjectHomeRedirect pane="tasks" tab="scheduled" /> },
+  { path: '/app/schedules', element: <ProjectHomeRedirect pane="memory" tab="scheduled" /> },
   { path: '/app/project/:id', element: <ProjectHomeRedirect /> },
   { path: '/app/project/:id/tasks', element: <ProjectHomeRedirect pane="tasks" /> },
   { path: '/app/team', element: <SettingsRedirect section="routing" /> },

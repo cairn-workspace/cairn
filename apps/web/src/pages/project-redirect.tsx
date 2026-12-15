@@ -3,7 +3,13 @@ import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM } from '../board/file-pane.js';
 import { THREAD_PARAM, VIEW_PARAM } from '../board/thread-copy.js';
 import { PANE_PARAM, TASKS_TAB_PARAM } from '../board/work-panel.js';
 
-export function ProjectHomeRedirect({ pane, tab }: { pane?: 'tasks'; tab?: 'scheduled' }) {
+export function ProjectHomeRedirect({
+  pane,
+  tab,
+}: {
+  pane?: 'tasks' | 'memory';
+  tab?: 'scheduled';
+}) {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const linkedTab = searchParams.get(TASKS_TAB_PARAM);
@@ -17,10 +23,15 @@ export function ProjectHomeRedirect({ pane, tab }: { pane?: 'tasks'; tab?: 'sche
     next.set('project', id);
     next.set('chat', '1');
   }
-  if (pane !== undefined) next.set(PANE_PARAM, pane);
-  else if (resolvedTab !== undefined) next.set(PANE_PARAM, 'tasks');
-  else next.delete(PANE_PARAM);
-  if (resolvedTab !== undefined) next.set(TASKS_TAB_PARAM, resolvedTab);
-  else next.delete(TASKS_TAB_PARAM);
+  if (resolvedTab === 'scheduled') {
+    next.delete('memories');
+    next.delete('memoryId');
+    next.set(PANE_PARAM, 'memory');
+    next.set(TASKS_TAB_PARAM, resolvedTab);
+  } else {
+    if (pane !== undefined) next.set(PANE_PARAM, pane);
+    else next.delete(PANE_PARAM);
+    next.delete(TASKS_TAB_PARAM);
+  }
   return <Navigate to={{ pathname: '/app', search: `?${next.toString()}` }} replace />;
 }
