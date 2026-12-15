@@ -18,12 +18,20 @@ const fsHooks = vi.hoisted(() => ({
   openOverride: null as ((...args: OpenSyncArgs) => number) | null,
   writeOverride: null as ((fd: number, data: ArrayBufferView) => number) | null,
   renameOverride: null as ((oldPath: string, newPath: string) => void) | null,
+  fchmodOverride: null as ((fd: number, mode: number) => void) | null,
 }));
 
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>();
   return {
     ...actual,
+    fchmodSync(fd: number, mode: number) {
+      if (fsHooks.fchmodOverride !== null) {
+        fsHooks.fchmodOverride(fd, mode);
+        return;
+      }
+      actual.fchmodSync(fd, mode);
+    },
     openSync(...args: OpenSyncArgs) {
       if (fsHooks.openOverride !== null) return fsHooks.openOverride(...args);
       return actual.openSync(...args);
@@ -60,6 +68,8 @@ afterEach(() => {
   fsHooks.openOverride = null;
   fsHooks.writeOverride = null;
   fsHooks.renameOverride = null;
+  fsHooks.fchmodOverride = null;
+  vi.restoreAllMocks();
 });
 
 describe('writePrivateFile', () => {
@@ -238,5 +248,21 @@ describe('writePrivateFile', () => {
     expect(lstatSync(linkPath).isSymbolicLink()).toBe(true);
     expect(readFileSync(realTarget, 'utf8')).toBe('{"keep":true}\n');
     expect(readdirSync(dir).sort()).toEqual(['machine.json', 'real-target.json']);
+  });
+
+  test('skips POSIX fchmodSync on win32 instead of crashing with EPERM', () => {
+    const dir = testTempDir('cairn-private-fs-win32-');
+    const target = join(dir, 'secret.json');
+    let fchmodCalls = 0;
+    fsHooks.fchmodOverride = () => {
+      fchmodCalls += 1;
+      throw Object.assign(new Error('EPERM: operation not permitted, fchmod'), { code: 'EPERM' });
+    };
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
+
+    writePrivateFile(target, '{"ok":true}\n');
+
+    expect(fchmodCalls).toBe(0);
+    expect(readFileSync(target, 'utf8')).toBe('{"ok":true}\n');
   });
 });
