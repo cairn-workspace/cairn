@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
   useApiMutations,
@@ -123,7 +123,7 @@ export function BoardPage() {
           : projectsQ.isError
             ? 'failed'
             : 'loading';
-  const now = live ? Date.now() : fixture.now;
+  const now = live ? Math.floor(Date.now() / 10_000) * 10_000 : fixture.now;
 
   const fixtureTodos = useMemo(() => withoutClosed(fixture.todos), [fixture]);
   const liveTodos = useMemo(() => (todosQ.data ?? []).map(toDisplayTodo), [todosQ.data]);
@@ -220,6 +220,9 @@ export function BoardPage() {
     next.delete(MESSAGE_PARAM);
     setSearchParams(next, { replace: true });
   }, [projectLookup, homeProjectId, searchParams, setSearchParams]);
+  const setSearchOpen = search.setOpen;
+  const openSearch = useCallback(() => setSearchOpen(true), [setSearchOpen]);
+  const closeSearch = useCallback(() => setSearchOpen(false), [setSearchOpen]);
   const homeShown =
     !showSetup &&
     projectLookup !== 'loading' &&
@@ -268,7 +271,7 @@ export function BoardPage() {
         todos={todos}
         selected="board"
         searchPanel={false}
-        onSearch={() => search.setOpen(true)}
+        onSearch={openSearch}
         menuTrigger={!homeShown}
       />
       <div className={`board-sheet flex-col ${SHEET_ROW}`}>
@@ -343,7 +346,7 @@ export function BoardPage() {
         fixture={live ? { ...fixture, todos, now: Date.now() } : fixture}
         query={search.query}
         onQuery={search.setQuery}
-        onClose={() => search.setOpen(false)}
+        onClose={closeSearch}
         server={live ? searchResults.data : undefined}
         serverQueryText={live ? searchResults.settledQuery : undefined}
         serverQuery={live ? searchResults : undefined}

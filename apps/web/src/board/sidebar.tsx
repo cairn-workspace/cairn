@@ -704,7 +704,10 @@ const ProjectRowItem = memo(function ProjectRowItem({
       archived={archived}
       active={active}
       onClick={() =>
-        navigate({ pathname: '/app', search: appSearch({ project: row.id, chat: '1' }) })
+        navigate(
+          { pathname: '/app', search: appSearch({ project: row.id, chat: '1' }) },
+          { flushSync: true },
+        )
       }
       onPointerEnter={() => onPrefetch?.(row.id)}
       onFocus={() => onPrefetch?.(row.id)}
@@ -1221,7 +1224,7 @@ export function BoardSidebar({
             rail={collapsed}
             count={needsYou}
             status={needsYou > 0 ? t('{n} 件等你', { n: needsYou }) : null}
-            onClick={() => navigate(coordinatorTarget)}
+            onClick={() => navigate(coordinatorTarget, { flushSync: true })}
           />
           {hasProjectList && (
             <h2

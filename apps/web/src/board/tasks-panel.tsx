@@ -638,7 +638,7 @@ export function TasksPanel({
   const [foldNextOpen, setFoldNextOpen] = useState(false);
   const [foldDoneOpen, setFoldDoneOpen] = useState(false);
   const flipSignature = `${foldNextOpen}:${foldDoneOpen}:${entries.map((entry) => `${entry.todo.id}:${entry.section}`).join(',')}`;
-  useListFlip(listRef, flipSignature);
+  useListFlip(listRef, flipSignature, projectId ?? 'all');
   const note = (text: string) => (
     <p className="m-0 flex h-8 items-center px-3 text-ui text-content-secondary">{text}</p>
   );

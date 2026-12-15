@@ -284,6 +284,7 @@ export const useTodo = (id: string | undefined, enabled: boolean) => {
 export const conversationMessagesQuery = (conversationId: string | null | undefined) =>
   infiniteQueryOptions({
     queryKey: ['messages', conversationId, 'pages'],
+    staleTime: STREAM_KEPT_FRESH_MS,
     queryFn: ({ pageParam, signal }) =>
       unwrapRpc(
         rpcClient.api.conversations[':id'].messages.$get(
@@ -306,12 +307,19 @@ export function useWarmConversationMessages(
   const retained = retainedIds.join('\n');
   useEffect(() => {
     if (retained === '') return;
-    const releases = retained.split('\n').map((conversationId) =>
+    const ids = retained.split('\n');
+    const releases = ids.map((conversationId) =>
       new InfiniteQueryObserver(queryClient, {
         ...conversationMessagesQuery(conversationId),
         enabled: false,
       }).subscribe(() => {}),
     );
+    for (const conversationId of ids.slice(0, 6)) {
+      void queryClient.prefetchInfiniteQuery({
+        ...conversationMessagesQuery(conversationId),
+        staleTime: STREAM_KEPT_FRESH_MS,
+      });
+    }
     return () => {
       for (const release of releases) release();
     };
@@ -332,6 +340,14 @@ export function useConversationMessages(
   const query = useInfiniteQuery({
     ...conversationMessagesQuery(conversationId),
     enabled: enabled && conversationId != null,
+    notifyOnChangeProps: [
+      'data',
+      'hasNextPage',
+      'isFetchingNextPage',
+      'isFetchNextPageError',
+      'status',
+      'error',
+    ],
   });
   const messages = useMemo(
     () =>

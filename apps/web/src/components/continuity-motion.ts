@@ -69,13 +69,46 @@ export function useStageEnterTransition(
   // Channel / project switches render anchored in-place without bouncing the conversation stage.
 }
 
-export function useListFlip(containerRef: RefObject<HTMLElement | null>, signature: string): void {
+export function useListFlip(
+  containerRef: RefObject<HTMLElement | null>,
+  signature: string,
+  resetKey?: string,
+): void {
   const prevBoxes = useRef<Map<string, FlipPoint>>(new Map());
   const lastSignature = useRef<string | null>(null);
+  const lastResetKey = useRef<string | undefined>(resetKey);
 
   useLayoutEffect(() => {
     const root = containerRef.current;
     if (root === null) return;
+    const scopeChanged = lastResetKey.current !== resetKey;
+    const isInitial = lastSignature.current === null;
+    if (scopeChanged || isInitial) {
+      prevBoxes.current = new Map();
+      lastResetKey.current = resetKey;
+      lastSignature.current = signature;
+      if (prefersReducedMotion()) return;
+      const frame = requestAnimationFrame(() => {
+        const currentRoot = containerRef.current;
+        if (currentRoot === null) return;
+        const boxes = new Map<string, FlipPoint>();
+        for (const el of currentRoot.querySelectorAll<HTMLElement>('[data-flip-id]')) {
+          const id = el.dataset.flipId;
+          if (id === undefined || id === '') continue;
+          const rect = el.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) continue;
+          boxes.set(id, { left: rect.left, top: rect.top });
+        }
+        prevBoxes.current = boxes;
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+    if (lastSignature.current === signature) return;
+    if (prefersReducedMotion()) {
+      prevBoxes.current = new Map();
+      lastSignature.current = signature;
+      return;
+    }
     const elements = new Map<string, HTMLElement>();
     const nextBoxes = new Map<string, FlipPoint>();
     for (const el of root.querySelectorAll<HTMLElement>('[data-flip-id]')) {
@@ -86,31 +119,23 @@ export function useListFlip(containerRef: RefObject<HTMLElement | null>, signatu
       elements.set(id, el);
       nextBoxes.set(id, { left: rect.left, top: rect.top });
     }
-    if (
-      lastSignature.current !== null &&
-      lastSignature.current !== signature &&
-      !prefersReducedMotion()
-    ) {
-      const deltas = measureFlipDeltas(prevBoxes.current, nextBoxes);
-      for (const [id, { dx, dy }] of deltas) {
-        const el = elements.get(id);
-        if (el === undefined || typeof el.animate !== 'function') continue;
-        el.animate(
-          [
-            { transform: `translate3d(${dx}px, ${dy}px, 0)` },
-            { transform: 'translate3d(0, 0, 0)' },
-          ],
-          {
-            duration: FLIP_DURATION_MS,
-            easing: EASE_OUT_EXPO,
-            fill: 'none',
-          },
-        );
-      }
+    const deltas = measureFlipDeltas(prevBoxes.current, nextBoxes);
+    for (const [id, { dx, dy }] of deltas) {
+      const el = elements.get(id);
+      if (el === undefined || typeof el.animate !== 'function') continue;
+      el.animate(
+        [{ transform: `translate3d(${dx}px, ${dy}px, 0)` }, { transform: 'translate3d(0, 0, 0)' }],
+        {
+          duration: FLIP_DURATION_MS,
+          easing: EASE_OUT_EXPO,
+          fill: 'none',
+        },
+      );
     }
     prevBoxes.current = nextBoxes;
     lastSignature.current = signature;
-  }, [containerRef, signature]);
+    return undefined;
+  }, [containerRef, signature, resetKey]);
 }
 
 export function useSidebarActiveFlip(

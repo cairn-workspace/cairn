@@ -9,6 +9,7 @@ import { ArrowDown } from 'lucide-react';
 import {
   type CSSProperties,
   Fragment,
+  memo,
   type ReactNode,
   useCallback,
   useContext,
@@ -183,22 +184,29 @@ export function useMentionGroups(): MentionGroups {
   const projectsQ = useProjects(teamId, live);
   const skillsQ = useSkills(teamId, live);
   const machinesQ = useMachines(teamId, live);
-  return {
-    todo: [],
-    agent: [],
-    project: (projectsQ.data ?? []).map((p) => ({ id: p.id, label: p.name, icon: p.icon ?? null })),
-    skill: (skillsQ.data ?? []).map((s) => ({
-      id: s.id,
-      label: s.name,
-      subtitle: s.description ?? undefined,
-    })),
-    machine: (machinesQ.data ?? []).map((m) => ({
-      id: m.id,
-      label: m.name,
-      subtitle: machineSecondary(m, machinesQ.data ?? []) ?? undefined,
-      capabilities: m.capabilities ?? undefined,
-    })),
-  };
+  return useMemo(
+    () => ({
+      todo: [],
+      agent: [],
+      project: (projectsQ.data ?? []).map((p) => ({
+        id: p.id,
+        label: p.name,
+        icon: p.icon ?? null,
+      })),
+      skill: (skillsQ.data ?? []).map((s) => ({
+        id: s.id,
+        label: s.name,
+        subtitle: s.description ?? undefined,
+      })),
+      machine: (machinesQ.data ?? []).map((m) => ({
+        id: m.id,
+        label: m.name,
+        subtitle: machineSecondary(m, machinesQ.data ?? []) ?? undefined,
+        capabilities: m.capabilities ?? undefined,
+      })),
+    }),
+    [projectsQ.data, skillsQ.data, machinesQ.data],
+  );
 }
 
 export interface ChiefConversationProps {
@@ -246,7 +254,7 @@ export interface ChiefConversationProps {
   onFocusMessage?: (found: boolean) => void;
 }
 
-export function ChiefConversation({
+export const ChiefConversation = memo(function ChiefConversation({
   chief,
   disclosure = 'replies',
   composerFacts,
@@ -320,14 +328,22 @@ export function ChiefConversation({
   const [enteringKey, setEnteringKey] = useState<string | number | null>(null);
   const latestUserKeyRef = useRef<string | number | null>(null);
   const userKeyAtSendRef = useRef<string | number | null>(null);
-  const prevThreadRef = useRef(chief.threadTitle);
+  const prevStreamKeyRef = useRef(streamKey);
   useEffect(() => {
-    if (prevThreadRef.current === chief.threadTitle) return;
-    prevThreadRef.current = chief.threadTitle;
+    if (prevStreamKeyRef.current === streamKey) return;
+    prevStreamKeyRef.current = streamKey;
+    setReplyQuotes((cur) => (cur.length === 0 ? cur : []));
+    setHighlightedSource(null);
+    setPreview(null);
+    setDismissedFailure(null);
+    setRetryingFailure(null);
+    retryingRef.current = null;
+    followSentRef.current = false;
+    userKeyAtSendRef.current = null;
+    setEnteringKey(null);
     if (focusMessageId !== null) return;
     reader.follow();
-    scrollToEnd();
-  }, [chief.threadTitle, scrollToEnd, reader, focusMessageId]);
+  }, [streamKey, reader, focusMessageId]);
   const [liveDraft, setLiveDraft] = useServerDraft({
     teamId,
     scope: draftScope,
@@ -828,6 +844,22 @@ export function ChiefConversation({
   };
   const renderRows = (layout: StreamLayout) =>
     layout.keys.map((key, n) => <Fragment key={key}>{streamEntry(layout, n)}</Fragment>);
+  const estimatedItemHeight = useMemo(() => {
+    const items = chief.stream;
+    if (!items || items.length === 0) return 64;
+    const start = Math.max(0, items.length - 12);
+    let totalChars = 0;
+    let count = 0;
+    for (let i = start; i < items.length; i += 1) {
+      const entry = items[i];
+      if (entry && 'text' in entry && typeof entry.text === 'string') {
+        totalChars += entry.text.length;
+        count += 1;
+      }
+    }
+    const avg = count > 0 ? totalChars / count : 0;
+    return avg >= 140 ? 120 : 64;
+  }, [chief.stream]);
   return (
     <CompactionDialogHost threadId={chief.threadId ?? null}>
       <QuestionArrivals>
@@ -892,6 +924,7 @@ export function ChiefConversation({
                                     hasEarlier={chief.hasEarlier === true}
                                     initialScroll="bottom"
                                     followOutput={!readerLeft}
+                                    defaultItemHeight={estimatedItemHeight}
                                     listTestId="chief-virtual-rows"
                                     handleRef={virtuosoRef}
                                     renderRow={(n) => streamEntry(streamLayout, n)}
@@ -994,4 +1027,4 @@ export function ChiefConversation({
       </QuestionArrivals>
     </CompactionDialogHost>
   );
-}
+});

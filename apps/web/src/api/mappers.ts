@@ -86,6 +86,7 @@ import {
 } from '../fixtures/records.js';
 import { formatClockTime } from '../lib/date-format.js';
 import { activityLabel } from './activity.js';
+import { createChiefStreamMemo } from './chief-stream-cache.js';
 
 const FALLBACK_NOTE_TEXT: Record<ChiefModelFallbackReason, string> = {
   quota: '主模型 {from} 额度用完，这轮改用 {to}',
@@ -1037,18 +1038,33 @@ function turnsAnsweringLater(
   return answeredAt;
 }
 
-function collectChiefStream(
-  messages: MessageRow[],
-  pendingIds: ReadonlyMap<string, ChiefPendingMessage['state']> = new Map(),
-  opts: { opening?: boolean } = {},
-): {
+interface CollectedChiefStream {
   items: ChiefStreamItem[];
   itemsAt: number[];
   trailingTools: ChiefToolRow[];
   pending: ChiefStreamItem[];
   eventTurn: boolean;
   sawUser: boolean;
-} {
+}
+
+const memoizeChiefStream = createChiefStreamMemo<MessageRow, CollectedChiefStream>();
+
+function collectChiefStream(
+  messages: MessageRow[],
+  pendingIds: ReadonlyMap<string, ChiefPendingMessage['state']> = new Map(),
+  opts: { opening?: boolean } = {},
+): CollectedChiefStream {
+  const openingFlag = opts.opening === true;
+  return memoizeChiefStream(messages, pendingIds, openingFlag, () =>
+    computeChiefStream(messages, pendingIds, openingFlag),
+  );
+}
+
+function computeChiefStream(
+  messages: MessageRow[],
+  pendingIds: ReadonlyMap<string, ChiefPendingMessage['state']>,
+  initialOpening: boolean,
+): CollectedChiefStream {
   const items: ChiefStreamItem[] = [];
   const itemsAt: number[] = [];
   let lastAt = 0;
@@ -1057,7 +1073,7 @@ function collectChiefStream(
   let turnMachineIds: string[] = [];
   let pendingTools: ChiefToolRow[] = [];
   let pendingCards: ChiefStreamItem[] = [];
-  let opening = opts.opening === true;
+  let opening = initialOpening;
   let openingFailed = false;
   let openingRobots: { index: number; at: number }[] = [];
   let openingChipsAt: number | null = null;
@@ -1578,7 +1594,7 @@ export function mapChief(
   const opening = active?.projectId != null && opts.hasEarlier !== true;
   const collected =
     active === null ? null : collectChiefStream(opts.messages, pendingIds, { opening });
-  const chiefStream: ChiefStreamItem[] = collected?.items ?? [];
+  const chiefStream: ChiefStreamItem[] = collected === null ? [] : [...collected.items];
   const trailingTools = collected?.trailingTools ?? [];
   let waitingTurn: ChiefContent['waitingTurn'];
   if (running && collected?.eventTurn !== true) {

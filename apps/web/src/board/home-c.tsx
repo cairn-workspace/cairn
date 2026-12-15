@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {
   type CSSProperties,
+  memo,
   type ReactNode,
   Suspense,
   useCallback,
@@ -341,6 +342,7 @@ function DockedPanelSlideSlot({
   maximized,
   fullWidth,
   targetWidth,
+  switchKey,
   children,
 }: {
   open: boolean;
@@ -348,6 +350,7 @@ function DockedPanelSlideSlot({
   maximized: boolean;
   fullWidth: boolean;
   targetWidth: number;
+  switchKey: string;
   children: ReactNode;
 }) {
   const dockedAnimatable = wide && !maximized && !fullWidth;
@@ -356,12 +359,20 @@ function DockedPanelSlideSlot({
   const slotRef = useRef<HTMLDivElement | null>(null);
   const shownWidthRef = useRef<number | null>(null);
   const instantRef = useRef(open);
+  const prevSwitchKeyRef = useRef(switchKey);
+  const channelSwitchedClosed = prevSwitchKeyRef.current !== switchKey && !open;
+  prevSwitchKeyRef.current = switchKey;
   const lastChildrenRef = useRef<ReactNode>(children);
   if (open && children !== null && children !== false) {
     lastChildrenRef.current = children;
   }
   if (open && !mounted && dockedAnimatable) {
     setMounted(true);
+  }
+  if (channelSwitchedClosed && (mounted || settledOpen)) {
+    if (mounted) setMounted(false);
+    if (settledOpen) setSettledOpen(false);
+    shownWidthRef.current = null;
   }
 
   useLayoutEffect(() => {
@@ -445,7 +456,7 @@ function DockedPanelSlideSlot({
   );
 }
 
-export function HomeC({
+export const HomeC = memo(function HomeC({
   surface,
   todos,
   now,
@@ -818,13 +829,10 @@ export function HomeC({
     threadId: null,
     chiefThreadId: chiefData.threadId ?? null,
   });
-  const channelKey = conversationBoundaryKey({
-    projectId,
-    chat: null,
-    threadId: null,
-    chiefThreadId: chiefData.threadId ?? null,
-  });
   const composerRef = useRef<HTMLDivElement | null>(null);
+  const setComposerNode = useCallback((node: HTMLDivElement | null) => {
+    composerRef.current = node;
+  }, []);
   const stageRef = useRef<HTMLElement | null>(null);
   useStageEnterTransition(stageRef, projectId ?? 'coordinator');
   const loaded = surface.load === 'ready';
@@ -1267,59 +1275,67 @@ export function HomeC({
     openSidePane(nextPane);
   };
 
-  const modelRow = modelPickable ? (
-    <div data-testid="panel-model-row" className="contents">
-      {drawerModelParts.chip}
-    </div>
-  ) : modelSourceMissing ? (
-    <Link
-      to={settingsHref('routing')}
-      data-slot="drawer-row"
-      data-testid="panel-model-row"
-      className={DRAWER_ROW}
-    >
-      <span>{t('模型')}</span>
-      <span className={ROW_TAIL}>
-        <span>{t('接入模型来源')}</span>
-        <NavChevron />
-      </span>
-    </Link>
-  ) : (
-    <div
-      data-testid="panel-model-row"
-      aria-busy="true"
-      className={cn(DRAWER_ROW, 'cursor-default')}
-    >
-      <span>{t('模型')}</span>
-      {modelLoadingSkeleton && (
-        <Skeleton data-testid="advanced-model-loading" className="h-3.5 w-24" />
-      )}
-    </div>
-  );
+  const isArtifactPane = activePane === 'artifact' && activeFile !== null;
+  const drawerOpenForTabs = sidePanelVisible && !isArtifactPane;
 
-  const tasksBodyNode = (
-    <TasksPanel
-      entries={scopedTasks.entries}
-      questions={scopedTasks.questions}
-      projectId={projectId}
-      now={now}
-      onOpenQuestion={openQuestion}
-      query={tasksQuery}
-      onOpenThread={openTaskView}
-    />
-  );
+  const modelRow =
+    drawerOpenForTabs && drawerSection === 'advanced' ? (
+      modelPickable ? (
+        <div data-testid="panel-model-row" className="contents">
+          {drawerModelParts.chip}
+        </div>
+      ) : modelSourceMissing ? (
+        <Link
+          to={settingsHref('routing')}
+          data-slot="drawer-row"
+          data-testid="panel-model-row"
+          className={DRAWER_ROW}
+        >
+          <span>{t('模型')}</span>
+          <span className={ROW_TAIL}>
+            <span>{t('接入模型来源')}</span>
+            <NavChevron />
+          </span>
+        </Link>
+      ) : (
+        <div
+          data-testid="panel-model-row"
+          aria-busy="true"
+          className={cn(DRAWER_ROW, 'cursor-default')}
+        >
+          <span>{t('模型')}</span>
+          {modelLoadingSkeleton && (
+            <Skeleton data-testid="advanced-model-loading" className="h-3.5 w-24" />
+          )}
+        </div>
+      )
+    ) : null;
 
-  const computerBodyNode = (
-    <Suspense fallback={null}>
-      <ComputersTab
-        machines={computers}
-        query={machinesQuery}
-        screens={live ? undefined : activeScenarioFixture.screens}
-        wide={isBrowserWide}
-        onToggleWide={toggleBrowserWide}
+  const tasksBodyNode =
+    drawerOpenForTabs && drawerSection === 'tasks' ? (
+      <TasksPanel
+        entries={scopedTasks.entries}
+        questions={scopedTasks.questions}
+        projectId={projectId}
+        now={now}
+        onOpenQuestion={openQuestion}
+        query={tasksQuery}
+        onOpenThread={openTaskView}
       />
-    </Suspense>
-  );
+    ) : null;
+
+  const computerBodyNode =
+    drawerOpenForTabs && drawerSection === 'computer' ? (
+      <Suspense fallback={null}>
+        <ComputersTab
+          machines={computers}
+          query={machinesQuery}
+          screens={live ? undefined : activeScenarioFixture.screens}
+          wide={isBrowserWide}
+          onToggleWide={toggleBrowserWide}
+        />
+      </Suspense>
+    ) : null;
 
   const advancedSubPane: 'overview' | 'memory-detail' | 'made' | 'trace' | 'schedules' =
     activePane === 'made'
@@ -1467,384 +1483,385 @@ export function HomeC({
     openSidePane('memory');
   };
 
-  const advancedBodyNode = (
-    <div className="flex flex-auto flex-col">
-      {advancedSubPane !== 'overview' ? (
-        <div
-          key={advancedSubPane}
-          className={cn(
-            'flex min-h-0 flex-1 flex-col',
-            advancedNavMotion === 'push' ? 'panel-subpage-push' : 'panel-tab-swap',
-          )}
-        >
-          <div className="flex h-8 flex-none items-center gap-2 px-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              data-testid="advanced-back"
-              onClick={popToAdvancedOverview}
-              className="gap-1 pr-3 pl-2 text-content-secondary hover:text-foreground"
-            >
-              <ChevronLeft aria-hidden="true" className="size-4" strokeWidth={1.75} />
-              <span>{t('高级')}</span>
-            </Button>
-            <span className="truncate text-ui font-medium text-foreground">
-              {advancedSubPane === 'memory-detail'
-                ? t('记忆')
-                : advancedSubPane === 'made'
-                  ? t('成果')
-                  : advancedSubPane === 'schedules'
-                    ? t('定时')
-                    : t('运行记录')}
-            </span>
-          </div>
-          {advancedSubPane === 'memory-detail' ? (
-            <div
-              data-testid="memory-side-panel"
-              className="flex flex-auto flex-col px-4 pt-1 [--dialog-surface:var(--background)]"
-            >
-              <MemoryPanel
-                live={live}
-                teamId={teamId}
-                project={memoryProject}
-                initialMemoryId={searchParams.get('memoryId')}
-              />
+  const advancedBodyNode =
+    drawerOpenForTabs && drawerSection === 'advanced' ? (
+      <div className="flex flex-auto flex-col">
+        {advancedSubPane !== 'overview' ? (
+          <div
+            key={advancedSubPane}
+            className={cn(
+              'flex min-h-0 flex-1 flex-col',
+              advancedNavMotion === 'push' ? 'panel-subpage-push' : 'panel-tab-swap',
+            )}
+          >
+            <div className="flex h-8 flex-none items-center gap-2 px-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-testid="advanced-back"
+                onClick={popToAdvancedOverview}
+                className="gap-1 pr-3 pl-2 text-content-secondary hover:text-foreground"
+              >
+                <ChevronLeft aria-hidden="true" className="size-4" strokeWidth={1.75} />
+                <span>{t('高级')}</span>
+              </Button>
+              <span className="truncate text-ui font-medium text-foreground">
+                {advancedSubPane === 'memory-detail'
+                  ? t('记忆')
+                  : advancedSubPane === 'made'
+                    ? t('成果')
+                    : advancedSubPane === 'schedules'
+                      ? t('定时')
+                      : t('运行记录')}
+              </span>
             </div>
-          ) : advancedSubPane === 'made' ? (
-            <WorkPanel
-              hosted
-              todos={scoped}
-              projectId={projectId}
-              now={now}
-              onClose={collapsePanel}
-              onOpenThread={openTaskView}
-              todosQuery={todosQuery}
-            />
-          ) : advancedSubPane === 'schedules' ? (
-            <div className="px-3 py-3">
-              <TasksScheduleList
+            {advancedSubPane === 'memory-detail' ? (
+              <div
+                data-testid="memory-side-panel"
+                className="flex flex-auto flex-col px-4 pt-1 [--dialog-surface:var(--background)]"
+              >
+                <MemoryPanel
+                  live={live}
+                  teamId={teamId}
+                  project={memoryProject}
+                  initialMemoryId={searchParams.get('memoryId')}
+                />
+              </div>
+            ) : advancedSubPane === 'made' ? (
+              <WorkPanel
+                hosted
+                todos={scoped}
                 projectId={projectId}
                 now={now}
-                candidatesQuery={tasksQuery}
-                candidates={scopedTasks.entries
-                  .filter((entry) => entry.todo.archivedAt == null)
-                  .map((entry) => ({
-                    id: entry.todo.id,
-                    title: entry.todo.title,
-                    projectId: entry.todo.projectId,
-                  }))}
+                onClose={collapsePanel}
+                onOpenThread={openTaskView}
+                todosQuery={todosQuery}
               />
-            </div>
-          ) : (
-            <Suspense fallback={<DelayedThreadSkeleton />}>
-              <RunTraceView
-                scope={traceScope}
-                projectId={projectId}
-                runId={trace.runId}
-                stepId={trace.stepId}
-                onSelect={trace.select}
-                onOpenConversation={openConversation}
-                compact={!convPanel.maximized}
-              />
-            </Suspense>
-          )}
-        </div>
-      ) : (
-        <div
-          data-testid="advanced-list"
-          className={cn(
-            'flex flex-col gap-3 px-2 pt-1 pb-6',
-            advancedNavMotion === 'pop' && 'panel-subpage-pop',
-          )}
-        >
-          {/* One list in three groups under the Details tab's section labels (owner pick 12-11): rows on the sheet,
-              no card and no rule. */}
-          <AdvancedGroup id="identity" label={projectId === null ? t('这个对话') : t('这个项目')}>
-            {modelRow}
-            <ProjectIconPicker
-              row
-              icon={projectId === null ? coordinatorIcon : activeProjectIcon}
-              color={projectId === null ? null : (activeLiveProject?.color ?? null)}
-              onChange={({ icon }) => {
-                if (projectId === null) {
-                  setCoordinatorIcon(icon ?? null);
-                } else if (live) {
-                  patchProject.mutate({ id: projectId, body: { icon } });
-                }
-              }}
-              triggerClassName={cn(DRAWER_ROW, 'size-auto h-(--row-h)')}
-              trigger={
-                <span data-slot="drawer-row-face" className="contents">
-                  <span>{t('图标')}</span>
-                  <span className={ROW_TAIL}>
-                    <span className="grid size-5 place-items-center">
-                      {projectId === null ? (
-                        <CoordinatorGlyph className="size-4" />
-                      ) : (
-                        <ProjectGlyph
-                          icon={activeProjectIcon}
-                          name={activeIdentityName}
-                          className="size-4 text-content-secondary"
-                        />
-                      )}
-                    </span>
-                    <ValueChevron />
-                  </span>
-                </span>
-              }
-            />
-            {projectId !== null && (
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <button
-                      type="button"
-                      data-slot="drawer-row"
-                      data-testid="advanced-row-group"
-                      className={DRAWER_ROW}
-                    />
-                  }
-                >
-                  <span className="flex-none">{t('分组')}</span>
-                  <span className={ROW_TAIL}>
-                    <span className="max-w-40 truncate">{currentProjectGroup ?? t('未分组')}</span>
-                    <ValueChevron />
-                  </span>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  align="end"
-                  sideOffset={6}
-                  data-testid="advanced-group-menu"
-                  className="w-48"
-                >
-                  {availableGroups.map((groupName) => (
-                    <DropdownMenuItem
-                      key={groupName}
-                      data-testid={`advanced-group-option-${groupName}`}
-                      onClick={() => moveCurrentProjectToGroup(groupName)}
-                      className="justify-between gap-2"
-                    >
-                      <span className="min-w-0 flex-1 truncate">{groupName}</span>
-                      {currentProjectGroup === groupName && (
-                        <Check className="size-4 flex-none text-foreground" />
-                      )}
-                    </DropdownMenuItem>
-                  ))}
-                  {currentProjectGroup !== null && (
-                    <DropdownMenuItem
-                      data-testid="advanced-group-remove"
-                      onClick={() => moveCurrentProjectToGroup(null)}
-                    >
-                      {t('移出分组')}
-                    </DropdownMenuItem>
-                  )}
-                  {(availableGroups.length > 0 || currentProjectGroup !== null) && (
-                    <DropdownMenuSeparator />
-                  )}
-                  <DropdownMenuItem
-                    data-testid="advanced-group-new"
-                    onClick={() => {
-                      setNewGroupName('');
-                      setNewGroupDialogOpen(true);
-                    }}
-                  >
-                    {t('新建分组')}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+            ) : advancedSubPane === 'schedules' ? (
+              <div className="px-3 py-3">
+                <TasksScheduleList
+                  projectId={projectId}
+                  now={now}
+                  candidatesQuery={tasksQuery}
+                  candidates={scopedTasks.entries
+                    .filter((entry) => entry.todo.archivedAt == null)
+                    .map((entry) => ({
+                      id: entry.todo.id,
+                      title: entry.todo.title,
+                      projectId: entry.todo.projectId,
+                    }))}
+                />
+              </div>
+            ) : (
+              <Suspense fallback={<DelayedThreadSkeleton />}>
+                <RunTraceView
+                  scope={traceScope}
+                  projectId={projectId}
+                  runId={trace.runId}
+                  stepId={trace.stepId}
+                  onSelect={trace.select}
+                  onOpenConversation={openConversation}
+                  compact={!convPanel.maximized}
+                />
+              </Suspense>
             )}
-          </AdvancedGroup>
-
-          <AdvancedGroup id="records" label={t('记录')}>
-            <button
-              type="button"
-              data-slot="drawer-row"
-              data-testid="advanced-row-memory"
-              onClick={() => {
-                setAdvancedNavMotion('push');
-                setAdvancedExtraPage('memory-detail');
-              }}
-              className={DRAWER_ROW}
-            >
-              <span>{t('记忆')}</span>
-              <span className={ROW_TAIL}>
-                {scopedMemoryCount > 0 && <span>{scopedMemoryCount}</span>}
-                <NavChevron />
-              </span>
-            </button>
-            <button
-              type="button"
-              data-slot="drawer-row"
-              data-testid="advanced-row-schedules"
-              onClick={() => {
-                setAdvancedNavMotion('push');
-                setAdvancedExtraPage(null);
-                openSidePane('memory', location.state, 'scheduled');
-              }}
-              className={DRAWER_ROW}
-            >
-              <span>{t('定时')}</span>
-              <span className={ROW_TAIL}>
-                <NavChevron />
-              </span>
-            </button>
-            <button
-              type="button"
-              data-slot="drawer-row"
-              data-testid="advanced-row-made"
-              aria-busy={madeCountPhase === 'loading' || undefined}
-              onClick={() => {
-                setAdvancedNavMotion('push');
-                setAdvancedExtraPage(null);
-                openSidePane('made');
-              }}
-              className={DRAWER_ROW}
-            >
-              <span>{t('成果')}</span>
-              <span className={ROW_TAIL}>
-                {madeCountPhase === 'loading' ? (
-                  madeCountSkeleton && (
-                    <Skeleton data-testid="advanced-made-loading" className="h-3.5 w-4" />
-                  )
-                ) : madeCountPhase === 'error' ? null : (
-                  <span>{doneScopedCount}</span>
-                )}
-                <NavChevron />
-              </span>
-            </button>
-            <button
-              type="button"
-              data-slot="drawer-row"
-              data-testid="advanced-row-trace"
-              onPointerEnter={prefetchRunTraceRoute}
-              onFocus={prefetchRunTraceRoute}
-              onClick={() => {
-                setAdvancedNavMotion('push');
-                setAdvancedExtraPage(null);
-                openSidePane('trace');
-              }}
-              className={DRAWER_ROW}
-            >
-              <span>{t('运行记录')}</span>
-              <span className={ROW_TAIL}>
-                {traceProblems > 0 && (
-                  // An alert, not a count: the failure ink, its icon and the medium weight.
-                  <span
-                    data-testid="advanced-trace-alert"
-                    className="flex items-center gap-1 font-medium text-destructive"
-                  >
-                    <CircleAlert
-                      aria-hidden="true"
-                      className="size-4 flex-none"
-                      strokeWidth={1.75}
-                    />
-                    <span>{t('{n} 条异常', { n: traceProblems })}</span>
+          </div>
+        ) : (
+          <div
+            data-testid="advanced-list"
+            className={cn(
+              'flex flex-col gap-3 px-2 pt-1 pb-6',
+              advancedNavMotion === 'pop' && 'panel-subpage-pop',
+            )}
+          >
+            {/* One list in three groups under the Details tab's section labels (owner pick 12-11): rows on the sheet,
+              no card and no rule. */}
+            <AdvancedGroup id="identity" label={projectId === null ? t('这个对话') : t('这个项目')}>
+              {modelRow}
+              <ProjectIconPicker
+                row
+                icon={projectId === null ? coordinatorIcon : activeProjectIcon}
+                color={projectId === null ? null : (activeLiveProject?.color ?? null)}
+                onChange={({ icon }) => {
+                  if (projectId === null) {
+                    setCoordinatorIcon(icon ?? null);
+                  } else if (live) {
+                    patchProject.mutate({ id: projectId, body: { icon } });
+                  }
+                }}
+                triggerClassName={cn(DRAWER_ROW, 'size-auto h-(--row-h)')}
+                trigger={
+                  <span data-slot="drawer-row-face" className="contents">
+                    <span>{t('图标')}</span>
+                    <span className={ROW_TAIL}>
+                      <span className="grid size-5 place-items-center">
+                        {projectId === null ? (
+                          <CoordinatorGlyph className="size-4" />
+                        ) : (
+                          <ProjectGlyph
+                            icon={activeProjectIcon}
+                            name={activeIdentityName}
+                            className="size-4 text-content-secondary"
+                          />
+                        )}
+                      </span>
+                      <ValueChevron />
+                    </span>
                   </span>
-                )}
-                <NavChevron />
-              </span>
-            </button>
-          </AdvancedGroup>
+                }
+              />
+              {projectId !== null && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <button
+                        type="button"
+                        data-slot="drawer-row"
+                        data-testid="advanced-row-group"
+                        className={DRAWER_ROW}
+                      />
+                    }
+                  >
+                    <span className="flex-none">{t('分组')}</span>
+                    <span className={ROW_TAIL}>
+                      <span className="max-w-40 truncate">
+                        {currentProjectGroup ?? t('未分组')}
+                      </span>
+                      <ValueChevron />
+                    </span>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="end"
+                    sideOffset={6}
+                    data-testid="advanced-group-menu"
+                    className="w-48"
+                  >
+                    {availableGroups.map((groupName) => (
+                      <DropdownMenuItem
+                        key={groupName}
+                        data-testid={`advanced-group-option-${groupName}`}
+                        onClick={() => moveCurrentProjectToGroup(groupName)}
+                        className="justify-between gap-2"
+                      >
+                        <span className="min-w-0 flex-1 truncate">{groupName}</span>
+                        {currentProjectGroup === groupName && (
+                          <Check className="size-4 flex-none text-foreground" />
+                        )}
+                      </DropdownMenuItem>
+                    ))}
+                    {currentProjectGroup !== null && (
+                      <DropdownMenuItem
+                        data-testid="advanced-group-remove"
+                        onClick={() => moveCurrentProjectToGroup(null)}
+                      >
+                        {t('移出分组')}
+                      </DropdownMenuItem>
+                    )}
+                    {(availableGroups.length > 0 || currentProjectGroup !== null) && (
+                      <DropdownMenuSeparator />
+                    )}
+                    <DropdownMenuItem
+                      data-testid="advanced-group-new"
+                      onClick={() => {
+                        setNewGroupName('');
+                        setNewGroupDialogOpen(true);
+                      }}
+                    >
+                      {t('新建分组')}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </AdvancedGroup>
 
-          <AdvancedGroup id="manage" label={t('管理')}>
-            <button
-              type="button"
-              data-slot="drawer-row"
-              data-testid="advanced-row-settings"
-              onPointerEnter={() => {
-                if (projectId !== null) prefetchProjectSettingsRoute();
-                else prefetchSettingsShell();
-              }}
-              onFocus={() => {
-                if (projectId !== null) prefetchProjectSettingsRoute();
-                else prefetchSettingsShell();
-              }}
-              onClick={openSupervisorSettings}
-              className={DRAWER_ROW}
-            >
-              <span>{projectId !== null ? t('项目设置') : t('设置')}</span>
-              <span className={ROW_TAIL}>
-                <NavChevron />
-              </span>
-            </button>
-            {projectId !== null && (
-              // An action: body ink and no trailing part.
+            <AdvancedGroup id="records" label={t('记录')}>
               <button
                 type="button"
                 data-slot="drawer-row"
-                data-testid="advanced-row-archive"
-                onClick={toggleArchiveCurrentProject}
+                data-testid="advanced-row-memory"
+                onClick={() => {
+                  setAdvancedNavMotion('push');
+                  setAdvancedExtraPage('memory-detail');
+                }}
                 className={DRAWER_ROW}
               >
-                <span>{archived !== null ? t('取消归档') : t('归档')}</span>
+                <span>{t('记忆')}</span>
+                <span className={ROW_TAIL}>
+                  {scopedMemoryCount > 0 && <span>{scopedMemoryCount}</span>}
+                  <NavChevron />
+                </span>
               </button>
-            )}
-          </AdvancedGroup>
-        </div>
-      )}
-      {newGroupDialogOpen && projectId !== null && (
-        <DialogShell
-          title={t('新建分组')}
-          open
-          onClose={() => setNewGroupDialogOpen(false)}
-          size="s"
-          footer={
-            <>
-              <Button
-                variant="secondary"
-                className={DIALOG_BUTTON}
-                onClick={() => setNewGroupDialogOpen(false)}
-              >
-                {t('取消')}
-              </Button>
-              <Button
-                variant="primary"
+              <button
                 type="button"
-                data-testid="advanced-group-new-submit"
-                className={DIALOG_BUTTON}
-                disabled={newGroupName.trim() === ''}
+                data-slot="drawer-row"
+                data-testid="advanced-row-schedules"
                 onClick={() => {
-                  const trimmed = newGroupName.trim();
-                  if (trimmed === '') return;
-                  moveCurrentProjectToGroup(trimmed);
-                  setNewGroupDialogOpen(false);
-                  toastSuccess(t('已保存'));
+                  setAdvancedNavMotion('push');
+                  setAdvancedExtraPage(null);
+                  openSidePane('memory', location.state, 'scheduled');
                 }}
+                className={DRAWER_ROW}
               >
-                {t('保存')}
-              </Button>
-            </>
-          }
-        >
-          <div className="flex flex-col gap-2">
-            <label htmlFor="advanced-new-group-input" className="text-ui text-foreground">
-              {t('分组名称')}
-            </label>
-            <Input
-              id="advanced-new-group-input"
-              data-testid="advanced-group-new-input"
-              autoFocus
-              value={newGroupName}
-              onChange={(event) => setNewGroupName(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                  const trimmed = newGroupName.trim();
-                  if (trimmed === '') return;
-                  event.preventDefault();
-                  moveCurrentProjectToGroup(trimmed);
-                  setNewGroupDialogOpen(false);
-                  toastSuccess(t('已保存'));
-                }
-              }}
-            />
-          </div>
-        </DialogShell>
-      )}
-    </div>
-  );
+                <span>{t('定时')}</span>
+                <span className={ROW_TAIL}>
+                  <NavChevron />
+                </span>
+              </button>
+              <button
+                type="button"
+                data-slot="drawer-row"
+                data-testid="advanced-row-made"
+                aria-busy={madeCountPhase === 'loading' || undefined}
+                onClick={() => {
+                  setAdvancedNavMotion('push');
+                  setAdvancedExtraPage(null);
+                  openSidePane('made');
+                }}
+                className={DRAWER_ROW}
+              >
+                <span>{t('成果')}</span>
+                <span className={ROW_TAIL}>
+                  {madeCountPhase === 'loading' ? (
+                    madeCountSkeleton && (
+                      <Skeleton data-testid="advanced-made-loading" className="h-3.5 w-4" />
+                    )
+                  ) : madeCountPhase === 'error' ? null : (
+                    <span>{doneScopedCount}</span>
+                  )}
+                  <NavChevron />
+                </span>
+              </button>
+              <button
+                type="button"
+                data-slot="drawer-row"
+                data-testid="advanced-row-trace"
+                onPointerEnter={prefetchRunTraceRoute}
+                onFocus={prefetchRunTraceRoute}
+                onClick={() => {
+                  setAdvancedNavMotion('push');
+                  setAdvancedExtraPage(null);
+                  openSidePane('trace');
+                }}
+                className={DRAWER_ROW}
+              >
+                <span>{t('运行记录')}</span>
+                <span className={ROW_TAIL}>
+                  {traceProblems > 0 && (
+                    // An alert, not a count: the failure ink, its icon and the medium weight.
+                    <span
+                      data-testid="advanced-trace-alert"
+                      className="flex items-center gap-1 font-medium text-destructive"
+                    >
+                      <CircleAlert
+                        aria-hidden="true"
+                        className="size-4 flex-none"
+                        strokeWidth={1.75}
+                      />
+                      <span>{t('{n} 条异常', { n: traceProblems })}</span>
+                    </span>
+                  )}
+                  <NavChevron />
+                </span>
+              </button>
+            </AdvancedGroup>
 
-  const isArtifactPane = activePane === 'artifact' && activeFile !== null;
+            <AdvancedGroup id="manage" label={t('管理')}>
+              <button
+                type="button"
+                data-slot="drawer-row"
+                data-testid="advanced-row-settings"
+                onPointerEnter={() => {
+                  if (projectId !== null) prefetchProjectSettingsRoute();
+                  else prefetchSettingsShell();
+                }}
+                onFocus={() => {
+                  if (projectId !== null) prefetchProjectSettingsRoute();
+                  else prefetchSettingsShell();
+                }}
+                onClick={openSupervisorSettings}
+                className={DRAWER_ROW}
+              >
+                <span>{projectId !== null ? t('项目设置') : t('设置')}</span>
+                <span className={ROW_TAIL}>
+                  <NavChevron />
+                </span>
+              </button>
+              {projectId !== null && (
+                // An action: body ink and no trailing part.
+                <button
+                  type="button"
+                  data-slot="drawer-row"
+                  data-testid="advanced-row-archive"
+                  onClick={toggleArchiveCurrentProject}
+                  className={DRAWER_ROW}
+                >
+                  <span>{archived !== null ? t('取消归档') : t('归档')}</span>
+                </button>
+              )}
+            </AdvancedGroup>
+          </div>
+        )}
+        {newGroupDialogOpen && projectId !== null && (
+          <DialogShell
+            title={t('新建分组')}
+            open
+            onClose={() => setNewGroupDialogOpen(false)}
+            size="s"
+            footer={
+              <>
+                <Button
+                  variant="secondary"
+                  className={DIALOG_BUTTON}
+                  onClick={() => setNewGroupDialogOpen(false)}
+                >
+                  {t('取消')}
+                </Button>
+                <Button
+                  variant="primary"
+                  type="button"
+                  data-testid="advanced-group-new-submit"
+                  className={DIALOG_BUTTON}
+                  disabled={newGroupName.trim() === ''}
+                  onClick={() => {
+                    const trimmed = newGroupName.trim();
+                    if (trimmed === '') return;
+                    moveCurrentProjectToGroup(trimmed);
+                    setNewGroupDialogOpen(false);
+                    toastSuccess(t('已保存'));
+                  }}
+                >
+                  {t('保存')}
+                </Button>
+              </>
+            }
+          >
+            <div className="flex flex-col gap-2">
+              <label htmlFor="advanced-new-group-input" className="text-ui text-foreground">
+                {t('分组名称')}
+              </label>
+              <Input
+                id="advanced-new-group-input"
+                data-testid="advanced-group-new-input"
+                autoFocus
+                value={newGroupName}
+                onChange={(event) => setNewGroupName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                    const trimmed = newGroupName.trim();
+                    if (trimmed === '') return;
+                    event.preventDefault();
+                    moveCurrentProjectToGroup(trimmed);
+                    setNewGroupDialogOpen(false);
+                    toastSuccess(t('已保存'));
+                  }
+                }}
+              />
+            </div>
+          </DialogShell>
+        )}
+      </div>
+    ) : null;
   // The drawer landmark is named for what it shows: pane=memory is the 高级 tab, or the 记忆 / 定时 page inside it.
   const panelTitle =
     activePane === null
@@ -1994,20 +2011,25 @@ export function HomeC({
       maximized={panelMaximized}
       fullWidth={layout.fullWidth}
       targetWidth={resolvedDockSlotWidth}
+      switchKey={convKey}
     >
       {rawWorkPanel}
     </DockedPanelSlideSlot>
   );
-  const openModelSetup = (coordinatorOnly: boolean) => {
-    if (coordinatorOnly) {
-      const hashIdx = COORDINATOR_ROUTING_HREF.indexOf('#');
-      const hash = hashIdx >= 0 ? COORDINATOR_ROUTING_HREF.slice(hashIdx) : '';
-      navigate({ pathname: settingsHref('routing'), search: location.search, hash });
-      return;
-    }
-    navigate({ pathname: settingsHref('routing'), search: location.search });
-  };
-  const notifyModelsBlocked = () => {
+  const openModelSetup = useCallback(
+    (coordinatorOnly: boolean) => {
+      if (coordinatorOnly) {
+        const hashIdx = COORDINATOR_ROUTING_HREF.indexOf('#');
+        const hash = hashIdx >= 0 ? COORDINATOR_ROUTING_HREF.slice(hashIdx) : '';
+        navigate({ pathname: settingsHref('routing'), search: location.search, hash });
+        return;
+      }
+      navigate({ pathname: settingsHref('routing'), search: location.search });
+    },
+    [navigate, location.search],
+  );
+  const openChiefModelSetup = useCallback(() => openModelSetup(true), [openModelSetup]);
+  const notifyModelsBlocked = useCallback(() => {
     const needsPick = setupStep?.models.tasks === true;
     toastCoordinatorNotReady(
       needsPick ? t('Coordinator 还缺模型') : t('Coordinator 还不能回答'),
@@ -2020,7 +2042,41 @@ export function HomeC({
         onClick: () => openModelSetup(needsPick),
       },
     );
-  };
+  }, [setupStep?.models.tasks, t, openModelSetup]);
+  const noopSend = useCallback(() => {}, []);
+  const surfaceSend = surface.onSend;
+  const onSendForProject = useCallback(
+    (text: string) => surfaceSend?.(text, projectId),
+    [surfaceSend, projectId],
+  );
+  const resolvedOnSend =
+    archived !== null || modelsBlocked
+      ? undefined
+      : surfaceSend != null
+        ? onSendForProject
+        : live
+          ? undefined
+          : noopSend;
+  const chiefConversationData = useMemo(
+    () => ({
+      ...chiefData,
+      stream: conversation,
+      ...(quickReplies !== undefined ? { quickReplies } : { quickReplies: [] }),
+    }),
+    [chiefData, conversation, quickReplies],
+  );
+  const conversationNotice = useMemo(
+    () =>
+      setupStep !== null && !setupCoveredByOfflineCard ? (
+        <SetupPrompt step={setupStep} empty={setupEmpty} />
+      ) : (
+        waitNotice
+      ),
+    [setupStep, setupCoveredByOfflineCard, setupEmpty, waitNotice],
+  );
+  const { scope: chiefDraftScope, localKey: chiefDraftStorageKey } = chiefDraftKeys(
+    draftProjectId ?? projectId,
+  );
   const composerPlaceholder = modelsBlocked
     ? t('接入模型来源后就能发消息')
     : projectName != null
@@ -2138,25 +2194,13 @@ export function HomeC({
               />
             </Suspense>
           )}
-          <ConversationBoundary key={channelKey} resetKey={conversationResetKey}>
+          <ConversationBoundary resetKey={conversationResetKey}>
             <ChiefConversation
               mentionGroups={mentionGroups}
               focusMessageId={jumpKind === 'focus' ? jumpFocusId : null}
               onFocusMessage={handleFocusMessage}
-              chief={{
-                ...chiefData,
-                stream: conversation,
-                ...(quickReplies !== undefined ? { quickReplies } : { quickReplies: [] }),
-              }}
-              onSend={
-                archived !== null || modelsBlocked
-                  ? undefined
-                  : surface.onSend != null
-                    ? (text: string) => surface.onSend?.(text, projectId)
-                    : live
-                      ? undefined
-                      : () => {}
-              }
+              chief={chiefConversationData}
+              onSend={resolvedOnSend}
               onBlockedSend={archived === null && modelsBlocked ? notifyModelsBlocked : undefined}
               onRewind={archived === null ? surface.onRewind : undefined}
               onRetryGreeting={archived === null ? surface.onRetryGreeting : undefined}
@@ -2166,22 +2210,14 @@ export function HomeC({
               composerReplacement={archivedBar}
               hideComposer={setupEmpty}
               earlier={surface.earlier}
-              onSettings={() => openModelSetup(true)}
+              onSettings={openChiefModelSetup}
               todoGlances={todoGlances}
-              draftScope={chiefDraftKeys(draftProjectId ?? projectId).scope}
-              draftStorageKey={chiefDraftKeys(draftProjectId ?? projectId).localKey}
+              draftScope={chiefDraftScope}
+              draftStorageKey={chiefDraftStorageKey}
               prefill={prefill}
               placeholder={composerPlaceholder}
-              notice={
-                setupStep !== null && !setupCoveredByOfflineCard ? (
-                  <SetupPrompt step={setupStep} empty={setupEmpty} />
-                ) : (
-                  waitNotice
-                )
-              }
-              composerRef={(node) => {
-                composerRef.current = node;
-              }}
+              notice={conversationNotice}
+              composerRef={setComposerNode}
             />
           </ConversationBoundary>
         </section>
@@ -2190,7 +2226,7 @@ export function HomeC({
       {phoneChrome}
     </div>,
   );
-}
+});
 
 function NarrowChrome({
   identity,

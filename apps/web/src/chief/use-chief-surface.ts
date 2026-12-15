@@ -339,30 +339,43 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
     channelProjectId === null
       ? undefined
       : projectsQ.data?.find((row) => row.id === channelProjectId);
-  const chiefChannel: ChiefChannelState | undefined =
-    live && routeTarget.kind !== 'main'
-      ? {
-          projectId: channelProjectId,
-          projectName:
-            channelProjectRow?.name ??
-            (channelProjectId !== null ? (activeThread?.title ?? null) : null),
-          threadArchived: routeTarget.kind === 'channel' ? routeTarget.archived : false,
-          projectArchived:
-            routeTarget.kind === 'channel-archived' ? true : channelProjectRow?.archivedAt != null,
-          missing: routeTarget.kind === 'missing',
-          loading: routeTarget.kind === 'pending',
-        }
-      : undefined;
-  const [shownChannel, setShownChannel] = useState(channel);
-  const [newestPageOnly, setNewestPageOnly] = useState(false);
+  const channelProjectName =
+    channelProjectRow?.name ?? (channelProjectId !== null ? (activeThread?.title ?? null) : null);
+  const channelThreadArchived = routeTarget.kind === 'channel' ? routeTarget.archived : false;
+  const channelProjectArchivedFlag =
+    routeTarget.kind === 'channel-archived' ? true : channelProjectRow?.archivedAt != null;
+  const channelMissingFlag = routeTarget.kind === 'missing';
+  const channelLoadingFlag = routeTarget.kind === 'pending';
+  const channelActiveFlag = live && routeTarget.kind !== 'main';
+  const chiefChannel: ChiefChannelState | undefined = useMemo(
+    () =>
+      channelActiveFlag
+        ? {
+            projectId: channelProjectId,
+            projectName: channelProjectName,
+            threadArchived: channelThreadArchived,
+            projectArchived: channelProjectArchivedFlag,
+            missing: channelMissingFlag,
+            loading: channelLoadingFlag,
+          }
+        : undefined,
+    [
+      channelActiveFlag,
+      channelProjectId,
+      channelProjectName,
+      channelThreadArchived,
+      channelProjectArchivedFlag,
+      channelMissingFlag,
+      channelLoadingFlag,
+    ],
+  );
+  const prevChannelRef = useRef(channel);
   const { query: chiefMessagesQ, messages: loadedChiefMessages } = useConversationMessages(
     live ? (activeThread?.id ?? null) : null,
     live,
   );
-  if (shownChannel !== channel) {
-    setShownChannel(channel);
-    setNewestPageOnly(channel === null && (chiefMessagesQ.data?.pages.length ?? 0) > 1);
-  }
+  const hasMultiplePages = (chiefMessagesQ.data?.pages.length ?? 0) > 1;
+  const newestPageOnly = channel === null && prevChannelRef.current !== null && hasMultiplePages;
   const newestPage = chiefMessagesQ.data?.pages[0];
   const chiefMessages = useMemo(
     () => (newestPageOnly ? (newestPage?.messages ?? []) : loadedChiefMessages),
@@ -375,13 +388,12 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
     live && channel !== null ? (globalCoordinatorThread(liveThreads)?.id ?? null) : null,
   );
   useEffect(() => {
-    if (!newestPageOnly) return;
-    const trimmed =
-      activeThreadId === null
-        ? Promise.resolve()
-        : keepNewestMessagesPage(queryClient, activeThreadId);
-    void trimmed.finally(() => setNewestPageOnly(false));
-  }, [newestPageOnly, activeThreadId, queryClient]);
+    const prev = prevChannelRef.current;
+    prevChannelRef.current = channel;
+    if (channel === null && prev !== null && activeThreadId !== null) {
+      void keepNewestMessagesPage(queryClient, activeThreadId);
+    }
+  }, [channel, activeThreadId, queryClient]);
   const streamHandlers = useMemo(
     () => ({
       onMessage: (row: TranscriptRow, clientMessageId?: string) => {
@@ -535,15 +547,19 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
   ]);
   const { fetchNextPage, isFetchingNextPage, isFetchNextPageError } = chiefMessagesQ;
   const loadEarlier = useCallback(() => {
-    void fetchNextPage();
+    void fetchNextPage({ cancelRefetch: false });
   }, [fetchNextPage]);
-  const earlier: EarlierPages | undefined = live
-    ? {
-        loading: isFetchingNextPage || newestPageOnly,
-        failed: isFetchNextPageError,
-        onLoad: loadEarlier,
-      }
-    : undefined;
+  const earlier: EarlierPages | undefined = useMemo(
+    () =>
+      live
+        ? {
+            loading: isFetchingNextPage || newestPageOnly,
+            failed: isFetchNextPageError,
+            onLoad: loadEarlier,
+          }
+        : undefined,
+    [live, isFetchingNextPage, newestPageOnly, isFetchNextPageError, loadEarlier],
+  );
 
   const fixtureChief = chief ?? chiefDefault;
   const fixtureChannel = channel === null ? null : activeFixture.chiefChannels?.[channel];
@@ -556,9 +572,14 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
   );
   const freshChiefData = live ? (liveChiefWithUnsent ?? chiefDefault) : fixtureData;
   const sharedStreamRef = useRef(freshChiefData.stream);
-  const sharedStream = replaceEqualDeep(sharedStreamRef.current, freshChiefData.stream);
+  const sharedThreadIdRef = useRef(activeThreadId);
+  const sharedStream =
+    sharedThreadIdRef.current === activeThreadId
+      ? replaceEqualDeep(sharedStreamRef.current, freshChiefData.stream)
+      : freshChiefData.stream;
   useLayoutEffect(() => {
     sharedStreamRef.current = sharedStream;
+    sharedThreadIdRef.current = activeThreadId;
   });
   const chiefData = useMemo(
     () =>
@@ -599,113 +620,6 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
     return t(fallbackTitle);
   };
   const retryGreetingStepId = activeThread?.retryGreetingStepId;
-  const onRetryGreeting =
-    live && activeThread !== null && retryGreetingStepId != null
-      ? () => {
-          if (mutations.chiefRetryGreeting.isPending) return;
-          mutations.chiefRetryGreeting.mutate(
-            { threadId: activeThread.id, stepId: retryGreetingStepId },
-            {
-              onError: (e) =>
-                void reportChiefActionError(e, 'retry-greeting', '恢复失败，请重试。'),
-            },
-          );
-        }
-      : undefined;
-  const onRewind = live
-    ? (messageId: string) => {
-        if (activeThread === null) return;
-        return mutations.chiefRewind.mutateAsync(
-          { threadId: activeThread.id, messageId },
-          { onError: (e) => void reportChiefActionError(e, 'rewind', '重试失败，请稍后重试。') },
-        );
-      }
-    : undefined;
-  const onAnswerQuestion = live
-    ? (input: { requestId: string; answers: AskUserAnswer[]; threadId?: string }) => {
-        const threadId = questionActionThread(input.threadId, activeThread?.id ?? null);
-        if (threadId === null) return;
-        const key = questionDraftKey({
-          teamId: teamId ?? 'local',
-          conversationId: threadId,
-          requestId: input.requestId,
-        });
-        questionState.commit(input.requestId);
-        questionSubmitStore.patch(key, { submitting: true, error: null });
-        mutations.chiefAnswerQuestion.mutate(
-          { threadId, requestId: input.requestId, answers: input.answers },
-          {
-            onSuccess: () => {
-              questionDraftStore.clear(key);
-              questionSubmitStore.clear(key);
-            },
-            onError: (e) => {
-              questionState.release(input.requestId);
-              const resolved = chiefActionErrorCopy(e, 'answer', input.requestId);
-              if (resolved?.kind === 'not-ready') {
-                questionSubmitStore.patch(key, { submitting: false, error: t(resolved.inline) });
-                toastCoordinatorNotReady(t(resolved.title), t(resolved.hint), e);
-                return;
-              }
-              if (resolved?.kind === 'specific') {
-                questionSubmitStore.patch(key, { submitting: false, error: t(resolved.inline) });
-                markErrorSurfaced(e);
-                toast.error(t(resolved.title));
-                return;
-              }
-              questionSubmitStore.patch(key, {
-                submitting: false,
-                error: t('提交回答失败，草稿已保留，请重试。'),
-              });
-              toastError(t('提交回答失败，请重试。'), e);
-            },
-          },
-        );
-      }
-    : undefined;
-  const onCancelQuestion = live
-    ? (requestId: string, threadId?: string) => {
-        const id = questionActionThread(threadId, activeThread?.id ?? null);
-        if (id === null) return Promise.resolve();
-        return mutations.chiefCancelQuestion
-          .mutateAsync({ threadId: id, requestId })
-          .then(() => undefined)
-          .catch((e) => {
-            reportChiefActionError(e, 'cancel', '取消提问失败，请重试。', requestId);
-            throw e;
-          });
-      }
-    : undefined;
-
-  const onWithdraw = live
-    ? (messageId: string) => {
-        if (activeThread === null) return Promise.resolve();
-        return mutations.chiefWithdraw
-          .mutateAsync({ threadId: activeThread.id, messageId })
-          .then(() => undefined)
-          .catch((error: unknown) => {
-            const alreadyGone =
-              error instanceof ApiError &&
-              (error.status === 404 || error.reason === NOTHING_TO_STOP);
-            const reason = error instanceof ApiError ? error.reason : undefined;
-            if (reason === CHIEF_MESSAGE_READ)
-              toastError(t('撤回失败，Coordinator 已经读到这条了。'), null);
-            else if (reason === CHIEF_MESSAGE_MERGED) toastError(t('撤回失败。'), error);
-            else if (!alreadyGone) toastError(t('撤回失败，请重试。'), error);
-            throw error;
-          });
-      }
-    : undefined;
-  const onStop = live
-    ? (messageId?: string) => {
-        if (activeThread === null) return;
-        mutations.chiefStop.mutate(
-          { threadId: activeThread.id, messageId },
-          { onError: (e) => toastError(t('停止失败，请重试。'), e) },
-        );
-      }
-    : undefined;
-
   const deliver = (entry: OutboxEntry, signal?: AbortSignal) =>
     mutations.chiefSend
       .mutateAsync({
@@ -767,40 +681,6 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
         : undefined,
     [live, outbox, activeThreadId, channel],
   );
-  const onSend = live
-    ? (text: string, projectId: string | null, designCommentIds?: readonly string[]) => {
-        const namedChannel = channel !== null || pinnedThread?.projectId != null;
-        if (
-          chiefChannel?.missing === true ||
-          chiefChannel?.loading === true ||
-          (namedChannel && activeThread === null)
-        ) {
-          toast.error(t('这个对话现在不能发消息。'));
-          const refusal = new Error('Channel is not available');
-          markErrorSurfaced(refusal);
-          return Promise.reject(refusal);
-        }
-        chiefOutbox.enqueue(
-          {
-            scope: outboxScope,
-            threadId: activeThread?.id ?? null,
-            projectId,
-            text,
-            ...(designCommentIds !== undefined && designCommentIds.length > 0
-              ? { designCommentIds }
-              : {}),
-          },
-          deliver,
-          { onFailed: sendFailed },
-        );
-        return undefined;
-      }
-    : DEMO_MODE
-      ? () => {
-          blockDemoWrite();
-        }
-      : undefined;
-
   const wasReadyRef = useRef(false);
   const baseLoad: CoordinatorLoad = live
     ? coordinatorLoad({
@@ -819,37 +699,296 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
   if (activeThread === null && chiefQ.isSuccess && chiefThreadsQ.isSuccess)
     wasReadyRef.current = true;
   else if (activeThread !== null && !chiefMessagesQ.isPending) wasReadyRef.current = false;
-  const retry = () => {
-    if (channelMissing && channel !== null) openChannel(channel);
-    if (pendingDeepId !== null) void pendingDeepQ.refetch();
-    if (pinnedId !== null && pinnedThread === null) void pinnedThreadQ.refetch();
-    void chiefQ.refetch();
-    void chiefThreadsQ.refetch();
-    if (activeThread !== null) void chiefMessagesQ.refetch();
-  };
-  const onBackToCoordinator = () => {
-    setPinned(null);
-    setDeepMissing(null);
-    navigate('/app');
+
+  const actionsRef = useRef({
+    channelMissing,
+    channel,
+    openChannel,
+    pendingDeepId,
+    pendingDeepQ,
+    pinnedId,
+    pinnedThread,
+    pinnedThreadQ,
+    chiefQ,
+    chiefThreadsQ,
+    activeThread,
+    chiefMessagesQ,
+    navigate,
+    pinnedThreadProjectId: pinnedThread?.projectId ?? null,
+    chiefChannelMissing: chiefChannel?.missing === true,
+    chiefChannelLoading: chiefChannel?.loading === true,
+    outboxScope,
+    deliver,
+    sendFailed,
+    teamId,
+    retryGreetingStepId,
+    mutations,
+    reportChiefActionError,
+    t,
+  });
+  actionsRef.current = {
+    channelMissing,
+    channel,
+    openChannel,
+    pendingDeepId,
+    pendingDeepQ,
+    pinnedId,
+    pinnedThread,
+    pinnedThreadQ,
+    chiefQ,
+    chiefThreadsQ,
+    activeThread,
+    chiefMessagesQ,
+    navigate,
+    pinnedThreadProjectId: pinnedThread?.projectId ?? null,
+    chiefChannelMissing: chiefChannel?.missing === true,
+    chiefChannelLoading: chiefChannel?.loading === true,
+    outboxScope,
+    deliver,
+    sendFailed,
+    teamId,
+    retryGreetingStepId,
+    mutations,
+    reportChiefActionError,
+    t,
   };
 
-  return {
-    load,
-    earlier,
-    retry,
-    chiefData,
-    chiefUnread,
-    chiefBusy,
-    chiefFresh,
-    ...(chiefChannel !== undefined ? { channel: chiefChannel } : {}),
-    onBackToCoordinator,
-    onSend,
-    onRewind,
-    onRetryGreeting,
-    onAnswerQuestion,
-    onCancelQuestion,
-    onWithdraw,
-    ...(unsent !== undefined ? { unsent } : {}),
-    onStop,
-  };
+  const hasRetryGreeting = live && activeThread !== null && retryGreetingStepId != null;
+  const onRetryGreeting = useMemo(
+    () =>
+      hasRetryGreeting
+        ? () => {
+            const cur = actionsRef.current;
+            if (cur.activeThread === null || cur.retryGreetingStepId == null) return;
+            if (cur.mutations.chiefRetryGreeting.isPending) return;
+            cur.mutations.chiefRetryGreeting.mutate(
+              { threadId: cur.activeThread.id, stepId: cur.retryGreetingStepId },
+              {
+                onError: (e) =>
+                  void cur.reportChiefActionError(e, 'retry-greeting', '恢复失败，请重试。'),
+              },
+            );
+          }
+        : undefined,
+    [hasRetryGreeting],
+  );
+  const onRewind = useMemo(
+    () =>
+      live
+        ? (messageId: string) => {
+            const cur = actionsRef.current;
+            if (cur.activeThread === null) return;
+            return cur.mutations.chiefRewind.mutateAsync(
+              { threadId: cur.activeThread.id, messageId },
+              {
+                onError: (e) =>
+                  void cur.reportChiefActionError(e, 'rewind', '重试失败，请稍后重试。'),
+              },
+            );
+          }
+        : undefined,
+    [live],
+  );
+  const onAnswerQuestion = useMemo(
+    () =>
+      live
+        ? (input: { requestId: string; answers: AskUserAnswer[]; threadId?: string }) => {
+            const cur = actionsRef.current;
+            const threadId = questionActionThread(input.threadId, cur.activeThread?.id ?? null);
+            if (threadId === null) return;
+            const key = questionDraftKey({
+              teamId: cur.teamId ?? 'local',
+              conversationId: threadId,
+              requestId: input.requestId,
+            });
+            questionState.commit(input.requestId);
+            questionSubmitStore.patch(key, { submitting: true, error: null });
+            cur.mutations.chiefAnswerQuestion.mutate(
+              { threadId, requestId: input.requestId, answers: input.answers },
+              {
+                onSuccess: () => {
+                  questionDraftStore.clear(key);
+                  questionSubmitStore.clear(key);
+                },
+                onError: (e) => {
+                  questionState.release(input.requestId);
+                  const resolved = chiefActionErrorCopy(e, 'answer', input.requestId);
+                  if (resolved?.kind === 'not-ready') {
+                    questionSubmitStore.patch(key, {
+                      submitting: false,
+                      error: cur.t(resolved.inline),
+                    });
+                    toastCoordinatorNotReady(cur.t(resolved.title), cur.t(resolved.hint), e);
+                    return;
+                  }
+                  if (resolved?.kind === 'specific') {
+                    questionSubmitStore.patch(key, {
+                      submitting: false,
+                      error: cur.t(resolved.inline),
+                    });
+                    markErrorSurfaced(e);
+                    toast.error(cur.t(resolved.title));
+                    return;
+                  }
+                  questionSubmitStore.patch(key, {
+                    submitting: false,
+                    error: cur.t('提交回答失败，草稿已保留，请重试。'),
+                  });
+                  toastError(cur.t('提交回答失败，请重试。'), e);
+                },
+              },
+            );
+          }
+        : undefined,
+    [live],
+  );
+  const onCancelQuestion = useMemo(
+    () =>
+      live
+        ? (requestId: string, threadId?: string) => {
+            const cur = actionsRef.current;
+            const id = questionActionThread(threadId, cur.activeThread?.id ?? null);
+            if (id === null) return Promise.resolve();
+            return cur.mutations.chiefCancelQuestion
+              .mutateAsync({ threadId: id, requestId })
+              .then(() => undefined)
+              .catch((e) => {
+                cur.reportChiefActionError(e, 'cancel', '取消提问失败，请重试。', requestId);
+                throw e;
+              });
+          }
+        : undefined,
+    [live],
+  );
+  const onWithdraw = useMemo(
+    () =>
+      live
+        ? (messageId: string) => {
+            const cur = actionsRef.current;
+            if (cur.activeThread === null) return Promise.resolve();
+            return cur.mutations.chiefWithdraw
+              .mutateAsync({ threadId: cur.activeThread.id, messageId })
+              .then(() => undefined)
+              .catch((error: unknown) => {
+                const alreadyGone =
+                  error instanceof ApiError &&
+                  (error.status === 404 || error.reason === NOTHING_TO_STOP);
+                const reason = error instanceof ApiError ? error.reason : undefined;
+                if (reason === CHIEF_MESSAGE_READ)
+                  toastError(cur.t('撤回失败，Coordinator 已经读到这条了。'), null);
+                else if (reason === CHIEF_MESSAGE_MERGED) toastError(cur.t('撤回失败。'), error);
+                else if (!alreadyGone) toastError(cur.t('撤回失败，请重试。'), error);
+                throw error;
+              });
+          }
+        : undefined,
+    [live],
+  );
+  const onStop = useMemo(
+    () =>
+      live
+        ? (messageId?: string) => {
+            const cur = actionsRef.current;
+            if (cur.activeThread === null) return;
+            cur.mutations.chiefStop.mutate(
+              { threadId: cur.activeThread.id, messageId },
+              { onError: (e) => toastError(cur.t('停止失败，请重试。'), e) },
+            );
+          }
+        : undefined,
+    [live],
+  );
+  const onSend = useMemo(
+    () =>
+      live
+        ? (text: string, projectId: string | null, designCommentIds?: readonly string[]) => {
+            const cur = actionsRef.current;
+            const namedChannel = cur.channel !== null || cur.pinnedThreadProjectId !== null;
+            if (
+              cur.chiefChannelMissing ||
+              cur.chiefChannelLoading ||
+              (namedChannel && cur.activeThread === null)
+            ) {
+              toast.error(cur.t('这个对话现在不能发消息。'));
+              const refusal = new Error('Channel is not available');
+              markErrorSurfaced(refusal);
+              return Promise.reject(refusal);
+            }
+            chiefOutbox.enqueue(
+              {
+                scope: cur.outboxScope,
+                threadId: cur.activeThread?.id ?? null,
+                projectId,
+                text,
+                ...(designCommentIds !== undefined && designCommentIds.length > 0
+                  ? { designCommentIds }
+                  : {}),
+              },
+              cur.deliver,
+              { onFailed: cur.sendFailed },
+            );
+            return undefined;
+          }
+        : DEMO_MODE
+          ? () => {
+              blockDemoWrite();
+            }
+          : undefined,
+    [live],
+  );
+  const retry = useCallback(() => {
+    const cur = actionsRef.current;
+    if (cur.channelMissing && cur.channel !== null) cur.openChannel(cur.channel);
+    if (cur.pendingDeepId !== null) void cur.pendingDeepQ.refetch();
+    if (cur.pinnedId !== null && cur.pinnedThread === null) void cur.pinnedThreadQ.refetch();
+    void cur.chiefQ.refetch();
+    void cur.chiefThreadsQ.refetch();
+    if (cur.activeThread !== null) void cur.chiefMessagesQ.refetch();
+  }, []);
+  const onBackToCoordinator = useCallback(() => {
+    setPinned(null);
+    setDeepMissing(null);
+    actionsRef.current.navigate('/app');
+  }, []);
+
+  return useMemo<ChiefSurface>(
+    () => ({
+      load,
+      earlier,
+      retry,
+      chiefData,
+      chiefUnread,
+      chiefBusy,
+      chiefFresh,
+      ...(chiefChannel !== undefined ? { channel: chiefChannel } : {}),
+      onBackToCoordinator,
+      onSend,
+      onRewind,
+      onRetryGreeting,
+      onAnswerQuestion,
+      onCancelQuestion,
+      onWithdraw,
+      ...(unsent !== undefined ? { unsent } : {}),
+      onStop,
+    }),
+    [
+      load,
+      earlier,
+      retry,
+      chiefData,
+      chiefUnread,
+      chiefBusy,
+      chiefFresh,
+      chiefChannel,
+      onBackToCoordinator,
+      onSend,
+      onRewind,
+      onRetryGreeting,
+      onAnswerQuestion,
+      onCancelQuestion,
+      onWithdraw,
+      unsent,
+      onStop,
+    ],
+  );
 }

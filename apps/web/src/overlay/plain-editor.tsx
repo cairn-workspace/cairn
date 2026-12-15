@@ -255,13 +255,27 @@ export function PlainEditor({
       composingRef.current = false;
       readBack(field);
     };
+    const onWindowBlur = () => {
+      if (!composingRef.current) return;
+      composingRef.current = false;
+      readBack(field);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'hidden' || !composingRef.current) return;
+      composingRef.current = false;
+      readBack(field);
+    };
     field.addEventListener('beforeinput', onBeforeInput);
     field.addEventListener('input', onInput);
     field.addEventListener('compositioncancel', onCompositionCancel);
+    window.addEventListener('blur', onWindowBlur);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       field.removeEventListener('beforeinput', onBeforeInput);
       field.removeEventListener('input', onInput);
       field.removeEventListener('compositioncancel', onCompositionCancel);
+      window.removeEventListener('blur', onWindowBlur);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [commit, travel, readBack]);
 

@@ -1,5 +1,13 @@
 import { PanelLeft } from 'lucide-react';
-import { Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import {
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useApiMutations, useProjects, useSearchResults, useTodos } from '../api/hooks.js';
 import { toDisplayTodo } from '../api/mappers.js';
@@ -127,7 +135,7 @@ function useDrawerSwipeClose(open: boolean): void {
   }, [open]);
 }
 
-export function AppSidebar({
+export const AppSidebar = memo(function AppSidebar({
   fixture,
   selected = 'board',
   todos,
@@ -450,4 +458,4 @@ export function AppSidebar({
       )}
     </>
   );
-}
+});

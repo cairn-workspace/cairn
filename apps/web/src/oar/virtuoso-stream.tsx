@@ -11,7 +11,6 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
-  useState,
 } from 'react';
 import { type Components, Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 
@@ -39,15 +38,17 @@ export function createBottomSnapController(
   return {
     snap(scrollParent) {
       if (inFlight) return false;
-      const maxTop = Math.max(0, scrollParent.scrollHeight - scrollParent.clientHeight);
+      const sh = scrollParent.scrollHeight;
+      const ch = scrollParent.clientHeight;
+      const maxTop = Math.max(0, sh - ch);
       if (!shouldSnapToBottom(scrollParent.scrollTop, maxTop, deadband)) {
         clamped = null;
         return false;
       }
       if (
         clamped !== null &&
-        clamped.scrollHeight === scrollParent.scrollHeight &&
-        clamped.clientHeight === scrollParent.clientHeight &&
+        clamped.scrollHeight === sh &&
+        clamped.clientHeight === ch &&
         Math.abs(clamped.scrollTop - scrollParent.scrollTop) <= deadband
       ) {
         return false;
@@ -55,11 +56,12 @@ export function createBottomSnapController(
       inFlight = true;
       try {
         scrollParent.scrollTop = maxTop;
-        if (shouldSnapToBottom(scrollParent.scrollTop, maxTop, deadband)) {
+        const afterTop = scrollParent.scrollTop;
+        if (shouldSnapToBottom(afterTop, maxTop, deadband)) {
           clamped = {
-            scrollHeight: scrollParent.scrollHeight,
-            clientHeight: scrollParent.clientHeight,
-            scrollTop: scrollParent.scrollTop,
+            scrollHeight: sh,
+            clientHeight: ch,
+            scrollTop: afterTop,
           };
         } else {
           clamped = null;
@@ -98,6 +100,7 @@ export interface VirtuosoStreamProps {
   initialScroll?: 'bottom' | 'top';
   followOutput?: boolean;
   overscan?: number;
+  defaultItemHeight?: number;
   listTestId?: string;
   listClassName?: string;
   handleRef?: RefObject<VirtuosoStreamHandle | null>;
@@ -168,6 +171,7 @@ export function VirtuosoStream({
   initialScroll = 'bottom',
   followOutput = false,
   overscan = 4,
+  defaultItemHeight = DEFAULT_ITEM_HEIGHT,
   listTestId,
   listClassName,
   handleRef,
@@ -179,10 +183,10 @@ export function VirtuosoStream({
   const prevKeysRef = useRef<readonly (string | number)[]>(keys);
   const pinBottomRef = useRef(initialScroll === 'bottom' && focusIndex === null);
   const settledRef = useRef(false);
-  const [settled, setSettled] = useState(false);
   const prevFollowOutputRef = useRef(followOutput);
   const justPinnedRef = useRef(false);
   const lastScrollTopRef = useRef<number | null>(null);
+  const snapFrameRef = useRef(0);
   const listElementRef = useRef<HTMLDivElement | null>(null);
   const pendingAnchorRef = useRef<{
     index: string;
@@ -247,7 +251,12 @@ export function VirtuosoStream({
   if (focusIndex !== null) {
     pinBottomRef.current = false;
     justPinnedRef.current = false;
-  } else if (!followOutput) {
+  } else if (
+    prevFollowOutputRef.current &&
+    !followOutput &&
+    settledRef.current &&
+    snapFrameRef.current === 0
+  ) {
     pinBottomRef.current = false;
     justPinnedRef.current = false;
   } else if (!prevFollowOutputRef.current && followOutput && initialScroll === 'bottom') {
@@ -259,10 +268,23 @@ export function VirtuosoStream({
   const firstItemIndex = firstItemIndexRef.current;
 
   const snapControllerRef = useRef(createBottomSnapController());
+  const lastScrollHeightRef = useRef(0);
+  const programmaticScrollRef = useRef(false);
+  const programmaticFrameRef = useRef(0);
 
-  const snapToBottom = useCallback(() => {
-    if (scrollParent === null) return;
-    snapControllerRef.current.snap(scrollParent);
+  const snapToBottom = useCallback((): boolean => {
+    if (scrollParent === null) return false;
+    programmaticScrollRef.current = true;
+    const moved = snapControllerRef.current.snap(scrollParent);
+    lastScrollHeightRef.current = scrollParent.scrollHeight;
+    lastScrollTopRef.current = scrollParent.scrollTop;
+    if (programmaticFrameRef.current === 0) {
+      programmaticFrameRef.current = requestAnimationFrame(() => {
+        programmaticFrameRef.current = 0;
+        programmaticScrollRef.current = false;
+      });
+    }
+    return moved;
   }, [scrollParent]);
 
   const alignAnchor = useCallback(() => {
@@ -298,6 +320,29 @@ export function VirtuosoStream({
     }
   }, [scrollParent]);
 
+  const scheduleSnapOrAlign = useCallback(() => {
+    if (snapFrameRef.current !== 0) return;
+    snapFrameRef.current = requestAnimationFrame(() => {
+      snapFrameRef.current = 0;
+      if (pinBottomRef.current) snapToBottom();
+      else alignAnchor();
+    });
+  }, [snapToBottom, alignAnchor]);
+
+  useEffect(() => {
+    return () => {
+      if (snapFrameRef.current !== 0) {
+        cancelAnimationFrame(snapFrameRef.current);
+        snapFrameRef.current = 0;
+      }
+      if (programmaticFrameRef.current !== 0) {
+        cancelAnimationFrame(programmaticFrameRef.current);
+        programmaticFrameRef.current = 0;
+      }
+      programmaticScrollRef.current = false;
+    };
+  }, [cacheKey]);
+
   useLayoutEffect(() => {
     if (scrollParent === null || keys.length === 0) return;
     if (pinBottomRef.current) {
@@ -308,8 +353,10 @@ export function VirtuosoStream({
           align: 'end',
           behavior: 'auto',
         });
+        snapToBottom();
+      } else if (settledRef.current) {
+        snapToBottom();
       }
-      snapToBottom();
       return;
     }
     if (pendingAnchorRef.current === null) return;
@@ -319,50 +366,9 @@ export function VirtuosoStream({
   }, [scrollParent, keys.length, followOutput, cacheKey, snapToBottom, alignAnchor]);
 
   useEffect(() => {
-    setSettled(false);
     settledRef.current = false;
     snapControllerRef.current.reset();
   }, [cacheKey]);
-
-  useEffect(() => {
-    if (scrollParent === null || keys.length === 0) return;
-    if (pinBottomRef.current) snapToBottom();
-    let frame2 = 0;
-    const frame1 = requestAnimationFrame(() => {
-      if (pinBottomRef.current) snapToBottom();
-      frame2 = requestAnimationFrame(() => {
-        if (pinBottomRef.current) snapToBottom();
-        settledRef.current = true;
-        setSettled(true);
-      });
-    });
-    return () => {
-      cancelAnimationFrame(frame1);
-      if (frame2 !== 0) cancelAnimationFrame(frame2);
-    };
-  }, [scrollParent, keys.length, followOutput, cacheKey, snapToBottom]);
-
-  const handleListElement = useCallback(
-    (el: HTMLDivElement | null) => {
-      listElementRef.current = el;
-      if (el !== null && pinBottomRef.current) {
-        snapToBottom();
-      }
-    },
-    [snapToBottom],
-  );
-
-  useEffect(() => {
-    const el = listElementRef.current;
-    if (el === null || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
-      if (pinBottomRef.current) snapToBottom();
-      else alignAnchor();
-    });
-    observer.observe(el);
-    if (scrollParent !== null) observer.observe(scrollParent);
-    return () => observer.disconnect();
-  }, [cacheKey, keys.length, scrollParent, snapToBottom, alignAnchor]);
 
   const earlierRef = useRef(earlier);
   earlierRef.current = earlier;
@@ -377,9 +383,61 @@ export function VirtuosoStream({
   }, []);
 
   useEffect(() => {
+    if (scrollParent === null || keys.length === 0) return;
+    let frame2 = 0;
+    const frame1 = requestAnimationFrame(() => {
+      if (pinBottomRef.current) snapToBottom();
+      frame2 = requestAnimationFrame(() => {
+        if (pinBottomRef.current) snapToBottom();
+        settledRef.current = true;
+        const curEarlier = earlierRef.current;
+        if (
+          hasEarlierRef.current &&
+          curEarlier != null &&
+          !curEarlier.loading &&
+          !curEarlier.failed
+        ) {
+          if (
+            (listElementRef.current?.childElementCount ?? 0) > 0 &&
+            scrollParent.scrollHeight <= scrollParent.clientHeight
+          ) {
+            maybeLoadEarlier(false);
+          }
+        }
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame1);
+      if (frame2 !== 0) cancelAnimationFrame(frame2);
+    };
+  }, [scrollParent, keys.length, followOutput, cacheKey, snapToBottom, maybeLoadEarlier]);
+
+  const handleListElement = useCallback(
+    (el: HTMLDivElement | null) => {
+      listElementRef.current = el;
+      if (el !== null && pinBottomRef.current && settledRef.current) {
+        scheduleSnapOrAlign();
+      }
+    },
+    [scheduleSnapOrAlign],
+  );
+
+  useEffect(() => {
+    const el = listElementRef.current;
+    if (el === null || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      scheduleSnapOrAlign();
+    });
+    observer.observe(el);
+    if (scrollParent !== null) observer.observe(scrollParent);
+    return () => observer.disconnect();
+  }, [cacheKey, keys.length, scrollParent, scheduleSnapOrAlign]);
+
+  useEffect(() => {
     if (scrollParent === null || initialScroll !== 'bottom') return;
     const onWheel = (event: WheelEvent) => {
       pendingAnchorRef.current = null;
+      lastScrollTopRef.current = scrollParent.scrollTop;
       if (event.deltaY < 0) {
         pinBottomRef.current = false;
         settledRef.current = true;
@@ -391,6 +449,12 @@ export function VirtuosoStream({
       settledRef.current = true;
     };
     const onScroll = () => {
+      if (programmaticScrollRef.current && pinBottomRef.current) {
+        return;
+      }
+      if (!settledRef.current && pinBottomRef.current) {
+        return;
+      }
       const currentTop = scrollParent.scrollTop;
       const prevTop = lastScrollTopRef.current;
       lastScrollTopRef.current = currentTop;
@@ -403,16 +467,24 @@ export function VirtuosoStream({
       if (!pinBottomRef.current && pendingAnchorRef.current !== null) {
         alignAnchor();
       }
-      if (settledRef.current && pinBottomRef.current) {
-        const gap = scrollParent.scrollHeight - currentTop - scrollParent.clientHeight;
-        if (gap > 48 && (prevTop === null || currentTop < prevTop - 4)) {
+      const needsScrollUpCheck =
+        settledRef.current &&
+        pinBottomRef.current &&
+        snapFrameRef.current === 0 &&
+        (prevTop === null || currentTop < prevTop - 4);
+      const needsTopLoadCheck = settledRef.current && currentTop <= TOP_LOAD_EDGE;
+      if (!needsScrollUpCheck && !needsTopLoadCheck) return;
+      const currentHeight = scrollParent.scrollHeight;
+      lastScrollHeightRef.current = currentHeight;
+      if (needsScrollUpCheck) {
+        const gap = currentHeight - currentTop - scrollParent.clientHeight;
+        if (gap > 48) {
           pinBottomRef.current = false;
         }
       }
       if (
-        settledRef.current &&
-        currentTop <= TOP_LOAD_EDGE &&
-        (!pinBottomRef.current || scrollParent.scrollHeight <= scrollParent.clientHeight)
+        needsTopLoadCheck &&
+        (!pinBottomRef.current || currentHeight <= scrollParent.clientHeight)
       ) {
         maybeLoadEarlier(false);
       }
@@ -425,7 +497,7 @@ export function VirtuosoStream({
       scrollParent.removeEventListener('touchmove', onTouchMove);
       scrollParent.removeEventListener('scroll', onScroll);
     };
-  }, [scrollParent, initialScroll, maybeLoadEarlier, alignAnchor]);
+  }, [scrollParent, initialScroll, maybeLoadEarlier, alignAnchor, scheduleSnapOrAlign]);
 
   useImperativeHandle(
     handleRef,
@@ -445,7 +517,7 @@ export function VirtuosoStream({
 
   useEffect(() => {
     if (
-      !settled ||
+      !settledRef.current ||
       scrollParent === null ||
       !hasEarlier ||
       earlier == null ||
@@ -454,12 +526,13 @@ export function VirtuosoStream({
     ) {
       return;
     }
-    const contentHeight = listElementRef.current?.scrollHeight ?? scrollParent.scrollHeight;
-    const fits = contentHeight <= scrollParent.clientHeight;
+    const fits =
+      (listElementRef.current?.childElementCount ?? 0) > 0 &&
+      scrollParent.scrollHeight <= scrollParent.clientHeight;
     if (fits) {
       maybeLoadEarlier(false);
     }
-  }, [settled, scrollParent, hasEarlier, earlier, keys.length, maybeLoadEarlier]);
+  }, [scrollParent, hasEarlier, earlier, keys.length, maybeLoadEarlier]);
 
   useEffect(() => {
     if (scrollParent === null || !hasEarlier) return;
@@ -527,9 +600,12 @@ export function VirtuosoStream({
   );
 
   const handleTotalListHeightChanged = useCallback(() => {
-    if (pinBottomRef.current) snapToBottom();
-    else alignAnchor();
-  }, [snapToBottom, alignAnchor]);
+    if (pinBottomRef.current) {
+      scheduleSnapOrAlign();
+    } else {
+      alignAnchor();
+    }
+  }, [scheduleSnapOrAlign, alignAnchor]);
 
   if (scrollParent === null || keys.length === 0) return null;
 
@@ -556,8 +632,8 @@ export function VirtuosoStream({
       totalCount={keys.length}
       firstItemIndex={firstItemIndex}
       initialTopMostItemIndex={initialTopMostItemIndex}
-      defaultItemHeight={DEFAULT_ITEM_HEIGHT}
-      overscan={{ main: overscan * DEFAULT_ITEM_HEIGHT, reverse: 180 }}
+      defaultItemHeight={defaultItemHeight}
+      overscan={{ main: Math.min(overscan * 64, 240), reverse: 160 }}
       computeItemKey={computeItemKey}
       itemContent={itemContent}
       startReached={handleStartReached}
