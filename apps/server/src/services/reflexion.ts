@@ -112,6 +112,9 @@ export function distillReflexionCandidate(input: ReflexionDistillInput): Reflexi
   const failureTrace = (input.failureTrace ?? '').trim();
   const ownerCorrection = (input.ownerCorrection ?? '').trim();
   if (failureTrace === '' && ownerCorrection === '') return null;
+  if (ownerCorrection === '' && isInfraOrTransientFailureTrace(failureTrace)) {
+    return null;
+  }
 
   const taskId = (input.taskId ?? '').trim() || 'task';
   const slug =
@@ -408,6 +411,15 @@ export function isGenericFailureTrace(trace: string): boolean {
   return GENERIC_FAILURE_TRACE_RE.test(normalized);
 }
 
+const INFRA_OR_TRANSIENT_FAILURE_RE =
+  /(?:credit\s+balance\s+is\s+too\s+low|insufficient_quota|plans\s*&\s*billing|purchase\s+credits|rate_limit_error|too\s+many\s+requests|authentication_error|invalid_api_key|\bHTTP\s*(?:401|402|429|502|503|504)\b|\b(?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ENOSPC)\b|socket\s+hang\s+up)/i;
+
+export function isInfraOrTransientFailureTrace(trace: string): boolean {
+  const normalized = normalizeSignal(trace);
+  if (normalized === '') return false;
+  return INFRA_OR_TRANSIENT_FAILURE_RE.test(normalized);
+}
+
 function isSubstantiveOwnerCorrection(correction: string): boolean {
   const normalized = normalizeSignal(correction);
   if (normalized === '' || TRIVIAL_CORRECTION_RE.test(normalized)) return false;
@@ -431,7 +443,8 @@ export function buildDefaultReplayCases(): readonly ReflexionVerifyCase[] {
     {
       name: 'non-generic-signal',
       check: (c) =>
-        isSubstantiveOwnerCorrection(c.ownerCorrection) || !isGenericFailureTrace(c.failureTrace),
+        isSubstantiveOwnerCorrection(c.ownerCorrection) ||
+        (!isGenericFailureTrace(c.failureTrace) && !isInfraOrTransientFailureTrace(c.failureTrace)),
     },
     {
       name: 'actionable-remediation',

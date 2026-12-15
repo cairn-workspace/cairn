@@ -181,6 +181,7 @@ import {
   updateProvider,
   writeProviderOrder,
 } from './services/providers.js';
+import { runHoldoutGatedPrune } from './services/reflexion-holdout-prune.js';
 import { clearTeamRuleMachinePins } from './services/routing-rules.js';
 import { runScheduleNow } from './services/schedule-run.js';
 import {
@@ -757,6 +758,8 @@ export function createResourceRoutes(ctx: AppContext) {
         ? parseWith(
             z.object({
               staleAfterMs: z.number().int().positive().optional(),
+              holdoutAudit: z.boolean().optional(),
+              repoRoot: z.string().min(1).optional(),
               evalResults: z
                 .record(
                   z.string(),
@@ -772,6 +775,21 @@ export function createResourceRoutes(ctx: AppContext) {
             'body',
           )
         : {};
+      if (body.holdoutAudit === true) {
+        const report = runHoldoutGatedPrune({
+          db: ctx.db,
+          skillsDir: ctx.skillsDir,
+          repoRoot: body.repoRoot,
+          now: nowMs(),
+          staleAfterMs: body.staleAfterMs,
+        });
+        return c.json({
+          holdoutCaseCount: report.holdoutCaseCount,
+          evaluatedSkillCount: report.evaluatedSkillCount,
+          regressiveSkillIds: report.regressiveSkillIds,
+          ...report.outcome,
+        });
+      }
       const outcome = pruneReflexionSkills(ctx.db, ctx.skillsDir, nowMs(), {
         staleAfterMs: body.staleAfterMs,
         evalResults: body.evalResults,

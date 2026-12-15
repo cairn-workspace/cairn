@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { ENV_VARS, registerSecretValues } from '@cairn/shared';
@@ -88,6 +88,10 @@ import { capturePageOver, createPageThumbnails, parentPortOf } from './services/
 import { createPreviewTokenBook } from './services/preview-tokens.js';
 import { ProviderCredentialStateMachine } from './services/provider-state-machine.js';
 import { loadOrCreateVapidKeys } from './services/push.js';
+import {
+  resolveHoldoutCasesPath,
+  runHoldoutGatedPrune,
+} from './services/reflexion-holdout-prune.js';
 import { createReleaseWatcher } from './services/release-watcher.js';
 import { seedDefaultRouting } from './services/routing-migration.js';
 import { createRunnerBootstrap, spawnRunnerSsh } from './services/runner-bootstrap.js';
@@ -605,9 +609,21 @@ const hostUpdateIdleWatch = setInterval(() => {
 }, 15_000);
 hostUpdateIdleWatch.unref();
 
+const WEEKLY_REFLEXION_PRUNE_MS = 7 * 24 * 60 * 60 * 1000;
+let lastWeeklyHoldoutPruneAt = 0;
+
 const skillUpdateWatch = setInterval(() => {
+  const now = Date.now();
   try {
-    pruneReflexionSkills(ctx.db, ctx.skillsDir, Date.now());
+    if (
+      now - lastWeeklyHoldoutPruneAt >= WEEKLY_REFLEXION_PRUNE_MS &&
+      existsSync(resolveHoldoutCasesPath())
+    ) {
+      runHoldoutGatedPrune({ db: ctx.db, skillsDir: ctx.skillsDir, now });
+      lastWeeklyHoldoutPruneAt = now;
+    } else {
+      pruneReflexionSkills(ctx.db, ctx.skillsDir, now);
+    }
   } catch (error: unknown) {
     logger.warn({ err: error }, 'reflexion skill prune failed');
   }

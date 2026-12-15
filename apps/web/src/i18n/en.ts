@@ -2941,6 +2941,8 @@ export const EN: Record<string, string> = {
   锁定: 'Lock',
   解锁: 'Remove lock',
   已锁定: 'Locked',
+  '已通过 {target} 天试运行': 'Passed {target}-day soak',
+  '试运行 {days}/{target} 天': 'Soaking {days}/{target}d',
   锁定技能: 'Lock skill',
   恢复技能: 'Restore skill',
   '已归档（{count}）': 'Archived ({count})',

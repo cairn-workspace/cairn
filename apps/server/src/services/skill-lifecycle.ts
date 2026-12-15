@@ -1,6 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { type ArchivedSkill, SKILL_ENTRY_FILE, type SkillLifecycle } from '@cairn/shared';
+import {
+  type ArchivedSkill,
+  SKILL_ENTRY_FILE,
+  SKILL_SOAK_DAYS,
+  type SkillLifecycle,
+} from '@cairn/shared';
 import { parseSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
 import { eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -140,6 +145,20 @@ export function skillLifecycles(
       const archivesAt =
         managed && !locked && anchor !== null ? anchor + DEFAULT_REFLEXION_STALE_MS : null;
       const staleSince = archivesAt !== null && now >= archivesAt ? archivesAt : null;
+      const trackedSince = row?.trackedSince ?? now;
+      const elapsedDays = Math.max(0, Math.floor((now - trackedSince) / (24 * 60 * 60 * 1000)));
+      const soak = managed
+        ? {
+            status: (locked
+              ? 'locked'
+              : elapsedDays >= SKILL_SOAK_DAYS
+                ? 'graduated'
+                : 'soaking') as 'locked' | 'graduated' | 'soaking',
+            elapsedDays,
+            targetDays: SKILL_SOAK_DAYS,
+            trackedSince,
+          }
+        : undefined;
       return [
         skill.id,
         {
@@ -149,6 +168,7 @@ export function skillLifecycles(
           managed,
           staleSince,
           archivesAt,
+          ...(soak !== undefined ? { soak } : {}),
         },
       ];
     }),

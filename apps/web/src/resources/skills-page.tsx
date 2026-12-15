@@ -175,12 +175,25 @@ export function SkillsPage() {
     const life = skill.lifecycle;
     if (life === undefined) return [];
     if (life.locked) return [t('已锁定')];
-    if (life.staleSince === null || life.archivesAt === null) return [];
-    const lastActive = life.archivesAt - SKILL_ARCHIVE_AFTER_DAYS * DAY_MS;
-    return [
-      t('{days} 天未用', { days: Math.floor((now - lastActive) / DAY_MS) }),
-      t('{date}自动归档', { date: shortDate(life.archivesAt, t) }),
-    ];
+    const items: string[] = [];
+    if (life.soak !== undefined) {
+      items.push(
+        life.soak.status === 'graduated'
+          ? t('已通过 {target} 天试运行', { target: life.soak.targetDays })
+          : t('试运行 {days}/{target} 天', {
+              days: life.soak.elapsedDays,
+              target: life.soak.targetDays,
+            }),
+      );
+    }
+    if (life.staleSince !== null && life.archivesAt !== null) {
+      const lastActive = life.archivesAt - SKILL_ARCHIVE_AFTER_DAYS * DAY_MS;
+      items.push(
+        t('{days} 天未用', { days: Math.floor((now - lastActive) / DAY_MS) }),
+        t('{date}自动归档', { date: shortDate(life.archivesAt, t) }),
+      );
+    }
+    return items;
   };
 
   const archivedSection =

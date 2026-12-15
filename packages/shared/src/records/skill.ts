@@ -24,6 +24,15 @@ export type SkillSourceStatus = z.infer<typeof skillSourceStatusSchema>;
 
 export const SKILL_STALE_AFTER_DAYS = 30;
 export const SKILL_ARCHIVE_AFTER_DAYS = 90;
+export const SKILL_SOAK_DAYS = 7;
+
+export const skillSoakStatusSchema = z.object({
+  status: z.enum(['soaking', 'graduated', 'locked']),
+  elapsedDays: z.number().int().nonnegative(),
+  targetDays: z.number().int().positive(),
+  trackedSince: epochMs,
+});
+export type SkillSoakStatus = z.infer<typeof skillSoakStatusSchema>;
 
 export const skillLifecycleSchema = z.object({
   useCount: z.number().int().nonnegative(),
@@ -32,6 +41,7 @@ export const skillLifecycleSchema = z.object({
   managed: z.boolean(),
   staleSince: epochMs.nullable(),
   archivesAt: epochMs.nullable(),
+  soak: skillSoakStatusSchema.optional(),
 });
 export type SkillLifecycle = z.infer<typeof skillLifecycleSchema>;
 
