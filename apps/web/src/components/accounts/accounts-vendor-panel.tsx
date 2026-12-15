@@ -618,6 +618,7 @@ export function AccountVendorDetail({
         {head}
         <EmptyState
           testId="account-vendor-empty"
+          className="flex-none pt-10"
           icon={Server}
           title={noRunners ? t('暂无执行机') : t('尚未在执行机上安装 {vendor}', { vendor: name })}
           {...(noRunners

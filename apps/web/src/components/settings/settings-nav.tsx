@@ -183,7 +183,7 @@ export function SettingsTabStrip({
         data-testid="settings-tabs"
         onScroll={measure}
         className={cn(
-          'flex min-w-0 flex-auto items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+          '-m-1 flex min-w-0 flex-auto items-center gap-1 overflow-x-auto p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
           edges.start && 'mask-l-from-90%',
           edges.end && 'mask-r-from-90%',
         )}
