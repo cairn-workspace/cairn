@@ -25,7 +25,7 @@ async function waitForFiniteAnimations(page: Page): Promise<void> {
   await page.evaluate(async () => {
     const finite = document
       .getAnimations()
-      .filter((a) => a.effect?.getComputedTiming().iterations !== Number.POSITIVE_INFINITY);
+      .filter((a) => a.timeline === document.timeline && a.effect?.getComputedTiming().iterations !== Number.POSITIVE_INFINITY);
     await Promise.all(finite.map((a) => a.finished.catch(() => {})));
   });
 }

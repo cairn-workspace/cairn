@@ -23,7 +23,6 @@ import { Checkbox } from '../components/ui/checkbox.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
 import { Separator } from '../components/ui/separator.js';
 import type { DocSegment } from '../fixtures/records.js';
-import { scrollFadeClassName, useScrollFade } from '../hooks/use-scroll-fade.js';
 import { SCROLL_REGION_FOCUS_CLS, useScrollRegion } from '../hooks/use-scroll-region.js';
 import { useI18n } from '../i18n/provider.js';
 import { ChiefExpand } from '../icons/index.js';
@@ -235,7 +234,6 @@ function MarkdownTable({ block }: { block: Extract<ChatBlock, { kind: 'table' }>
   const scrollLabel = t('可横向滚动的表格');
   const scrollerRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLTableElement>(null);
-  useScrollFade(scrollerRef, { orientation: 'horizontal' });
 
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
@@ -264,7 +262,7 @@ function MarkdownTable({ block }: { block: Extract<ChatBlock, { kind: 'table' }>
       className={cn(
         'w-fit max-w-full overflow-x-auto overscroll-x-contain rounded-(--radius-card) border border-border bg-card dark:bg-background',
         SCROLL_REGION_FOCUS_CLS,
-        scrollFadeClassName('horizontal'),
+        'scroll-fade-h',
       )}
       data-testid="md-table"
     >
@@ -546,8 +544,6 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
   const [expanded, setExpanded] = useState(false);
   const codeScrollerRef = useRef<HTMLDivElement>(null);
   const dialogCodeScrollerRef = useRef<HTMLDivElement>(null);
-  useScrollFade(codeScrollerRef, { orientation: 'horizontal' });
-  useScrollFade(dialogCodeScrollerRef, { orientation: 'horizontal', enabled: expanded });
   const scrollLabel = t('可横向滚动的代码');
   useScrollRegion(codeScrollerRef, scrollLabel);
   useScrollRegion(dialogCodeScrollerRef, scrollLabel, expanded);
@@ -590,7 +586,7 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
           'overflow-x-auto overscroll-x-contain rounded-b-(--radius-card)',
           SCROLL_REGION_FOCUS_CLS,
           'focus-visible:-outline-offset-2',
-          scrollFadeClassName('horizontal'),
+          'scroll-fade-h',
         )}
       >
         <pre
@@ -616,7 +612,7 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
               'overflow-x-auto overscroll-x-contain',
               SCROLL_REGION_FOCUS_CLS,
               'focus-visible:-outline-offset-2',
-              scrollFadeClassName('horizontal'),
+              'scroll-fade-h',
             )}
           >
             <pre

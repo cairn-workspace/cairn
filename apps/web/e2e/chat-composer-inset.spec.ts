@@ -85,7 +85,7 @@ async function clearance(page: Page, scope: ReturnType<Surface['scope']>) {
     const composer = root.querySelector('.chief-composer');
     const body = root.querySelector('[data-testid="chief-body"]');
     if (!last || !composer || !body) throw new Error('chat surfaces missing');
-    const fade = Number.parseFloat((body as HTMLElement).style.getPropertyValue('--scroll-fade-bottom')) || 0;
+    const fade = Number.parseFloat(getComputedStyle(body as HTMLElement).getPropertyValue('--scroll-fade-bottom')) || 0;
     const next = composer;
     return {
       room: next.getBoundingClientRect().top - fade - last.getBoundingClientRect().bottom,
@@ -181,13 +181,16 @@ for (const mask of MASK_CASES) {
           .poll(() =>
             body.evaluate((node) => {
               node.scrollTop = 300;
+              const cs = getComputedStyle(node);
               return [
+                cs.getPropertyValue('--scroll-fade-top').trim(),
+                cs.getPropertyValue('--scroll-fade-bottom').trim(),
                 node.style.getPropertyValue('--scroll-fade-top'),
                 node.style.getPropertyValue('--scroll-fade-bottom'),
               ];
             }),
           )
-          .toEqual(['24px', '24px']);
+          .toEqual(['24px', '24px', '', '']);
         const read = await scope.evaluate((root) => {
           const body = root.querySelector('[data-testid="chief-body"]') as HTMLElement;
           const style = getComputedStyle(body);

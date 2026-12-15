@@ -1,9 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { prewarmDesktopIds, prewarmDesktopKey } from '../src/board/machines-panel.js';
-import { createScrollFadeSync } from '../src/hooks/use-scroll-fade.js';
 import {
   SNAP_BOTTOM_DEADBAND_PX,
   createBottomSnapController,
@@ -13,49 +12,11 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 describe('s280 idle scroll stability & animation pause', () => {
-  it('useScrollFade caches computed fade size and skips no-op style writes at rest', () => {
-    const writes: Array<[string, string]> = [];
-    const el = {
-      scrollTop: 500,
-      scrollHeight: 1000,
-      clientHeight: 500,
-      scrollLeft: 0,
-      scrollWidth: 400,
-      clientWidth: 400,
-      style: {
-        setProperty(name: string, value: string) {
-          writes.push([name, value]);
-        },
-      },
-    };
-    const getComputed = vi.fn(() => ({
-      getPropertyValue(prop: string) {
-        return prop === '--scroll-fade-size' ? '28' : '';
-      },
-    }));
-
-    const controller = createScrollFadeSync(el, {
-      orientation: 'vertical',
-      getComputedStyleFn: getComputed,
-    });
-
-    controller.sync();
-    expect(writes).toEqual([
-      ['--scroll-fade-top', '28px'],
-      ['--scroll-fade-bottom', '0px'],
-    ]);
-    expect(getComputed).toHaveBeenCalledTimes(1);
-
-    writes.length = 0;
-    for (let i = 0; i < 50; i += 1) {
-      controller.sync();
-    }
-    expect(writes).toEqual([]);
-    expect(getComputed).toHaveBeenCalledTimes(1);
-
-    el.scrollTop = 200;
-    controller.sync();
-    expect(writes).toEqual([['--scroll-fade-bottom', '28px']]);
+  it('scroll-fade uses pure CSS animation-timeline with zero JS hook or style writes', () => {
+    expect(existsSync(resolve(__dirname, '../src/hooks/use-scroll-fade.ts'))).toBe(false);
+    const motionCss = readFileSync(resolve(__dirname, '../src/styles/motion.css'), 'utf8');
+    expect(motionCss).toContain('animation-timeline: scroll(self y)');
+    expect(motionCss).toContain('animation-timeline: scroll(self x)');
   });
 
   it('virtuoso snapToBottom uses >= 1.5px deadband and breaks WebKit clamped-scroll loops', () => {

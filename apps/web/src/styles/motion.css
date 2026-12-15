@@ -55,6 +55,57 @@
   initial-value: 0px;
 }
 
+@keyframes scroll-fade-y {
+  0% {
+    --scroll-fade-top: 0px;
+    --scroll-fade-bottom: var(--scroll-fade-size-bottom, var(--scroll-fade-size, 28px));
+  }
+  0.5%,
+  99.5% {
+    --scroll-fade-top: var(--scroll-fade-size-top, var(--scroll-fade-size, 28px));
+    --scroll-fade-bottom: var(--scroll-fade-size-bottom, var(--scroll-fade-size, 28px));
+  }
+  100% {
+    --scroll-fade-top: var(--scroll-fade-size-top, var(--scroll-fade-size, 28px));
+    --scroll-fade-bottom: 0px;
+  }
+}
+
+@keyframes scroll-fade-x {
+  0% {
+    --scroll-fade-left: 0px;
+    --scroll-fade-right: var(--scroll-fade-size-right, var(--scroll-fade-size, 28px));
+  }
+  0.5%,
+  99.5% {
+    --scroll-fade-left: var(--scroll-fade-size-left, var(--scroll-fade-size, 28px));
+    --scroll-fade-right: var(--scroll-fade-size-right, var(--scroll-fade-size, 28px));
+  }
+  100% {
+    --scroll-fade-left: var(--scroll-fade-size-left, var(--scroll-fade-size, 28px));
+    --scroll-fade-right: 0px;
+  }
+}
+
+@supports (animation-timeline: scroll()) {
+  .scroll-fade {
+    animation: scroll-fade-y linear both;
+    animation-timeline: scroll(self y);
+  }
+
+  .scroll-fade-h {
+    animation: scroll-fade-x linear both;
+    animation-timeline: scroll(self x);
+  }
+
+  .scroll-fade-both {
+    animation:
+      scroll-fade-y linear both,
+      scroll-fade-x linear both;
+    animation-timeline: scroll(self y), scroll(self x);
+  }
+}
+
 .scroll-fade {
   --scroll-fade-top: 0px;
   --scroll-fade-bottom: 0px;

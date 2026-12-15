@@ -255,7 +255,7 @@ for (const width of [1440, 390]) {
         Promise.all(
           document
             .getAnimations()
-            .filter((a) => Number.isFinite(Number(a.effect?.getComputedTiming().endTime)))
+            .filter((a) => a.timeline === document.timeline && Number.isFinite(Number(a.effect?.getComputedTiming().endTime)))
             .map((a) => a.finished.catch(() => undefined)),
         ),
       );

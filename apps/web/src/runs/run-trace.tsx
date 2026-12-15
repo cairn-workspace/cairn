@@ -47,7 +47,6 @@ import { Skeleton } from '../components/ui/skeleton.js';
 import { toastError } from '../components/ui/toaster.js';
 import { fixtureProjects, useFixtureArchiveEdits } from '../fixtures/project-archive-edits.js';
 import { resolveScenario } from '../fixtures/scenario.js';
-import { scrollFadeClassName, useScrollFade } from '../hooks/use-scroll-fade.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { truncateMiddle } from '../lib/truncate-middle.js';
@@ -292,8 +291,6 @@ function ScopePickerList({
   onSelectEntry: (entry: ScopeEntry) => void;
 }) {
   const { t } = useI18n();
-  const listRef = useRef<HTMLDivElement>(null);
-  useScrollFade(listRef, { fadeSize: 20 });
 
   const renderEntry = (entry: ScopeEntry) => {
     const selected = entry.key === activeKey;
@@ -340,9 +337,8 @@ function ScopePickerList({
 
   return (
     <div
-      ref={listRef}
       className={cn(
-        scrollFadeClassName(),
+        'scroll-fade [--scroll-fade-size:20px]',
         'flex max-h-80 flex-col gap-0.5 overflow-y-auto overscroll-contain',
       )}
     >

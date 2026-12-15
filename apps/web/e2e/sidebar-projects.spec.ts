@@ -53,7 +53,7 @@ const settled = (page: Page) =>
       .getAnimations()
       .every(
         (animation) =>
-          animation.playState !== 'running' ||
+          animation.timeline !== document.timeline || animation.playState !== 'running' ||
           animation.effect?.getTiming().iterations === Number.POSITIVE_INFINITY,
       ),
   );
@@ -332,7 +332,7 @@ test.describe('on a touch screen', () => {
     await page
       .getByRole('dialog')
       .evaluate((el) =>
-        Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)),
+        Promise.all(el.getAnimations({ subtree: true }).filter((animation) => animation.timeline === document.timeline).map((animation) => animation.finished)),
       );
     const boxes = await page.locator('aside.board-sidebar').evaluate((aside) => {
       const rect = (node: Element | null) => {

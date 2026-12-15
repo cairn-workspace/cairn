@@ -12,7 +12,7 @@ export async function findLowContrast(page: Page, selector = 'body'): Promise<Lo
   await page.waitForFunction(() =>
     document
       .getAnimations()
-      .every((a) => a.playState !== 'running' || !Number.isFinite(Number(a.effect?.getComputedTiming().endTime))),
+      .every((a) => a.timeline !== document.timeline || a.playState !== 'running' || !Number.isFinite(Number(a.effect?.getComputedTiming().endTime))),
   );
   return page.evaluate((selector) => {
     const root = document.querySelector(selector);

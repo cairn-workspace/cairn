@@ -64,7 +64,6 @@ import { Kbd } from '../components/ui/kbd.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import { PROJECT_ID, PROJECT_NAME } from '../fixtures/core.js';
 import { writeSidebarProjectOrder } from '../fixtures/project-archive-edits.js';
-import { scrollFadeClassName, useScrollFade } from '../hooks/use-scroll-fade.js';
 import { useI18n } from '../i18n/provider.js';
 import { type KeyedCommandId, keyAria, keyLabel, useKeyCommand } from '../keymap/keymap.js';
 import {
@@ -849,7 +848,6 @@ export function BoardSidebar({
     });
   }, []);
   const navRef = useRef<HTMLElement | null>(null);
-  useScrollFade(navRef);
   const railOpenedGroupRef = useRef<string | null>(null);
   useLayoutEffect(() => {
     const opened = railOpenedGroupRef.current;
@@ -1214,7 +1212,7 @@ export function BoardSidebar({
         <nav
           ref={navRef}
           data-rail={collapsed ? '' : undefined}
-          className={`flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-2 pt-1 pb-2 ${scrollFadeClassName()}`}
+          className={`flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-2 pt-1 pb-2 scroll-fade`}
         >
           <SidebarNavRow
             icon={<CoordinatorGlyph className="size-4" />}

@@ -78,7 +78,7 @@ async function open(
   const dialog = page.getByRole('dialog', { name: initial.label });
   await expect(dialog).toBeVisible();
   await dialog.evaluate((el) =>
-    Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)),
+    Promise.all(el.getAnimations({ subtree: true }).filter((animation) => animation.timeline === document.timeline).map((animation) => animation.finished)),
   );
   return dialog;
 }

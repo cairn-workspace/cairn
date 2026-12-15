@@ -39,8 +39,8 @@ describe('reply tables, code scroll-fade, and ⌘K BrandGlyph (S5)', () => {
     expect(html).toMatch(/class="overflow-x-auto overscroll-x-contain[^"]* scroll-fade-h"><pre/);
 
     const src = readFileSync(join(WEB_ROOT, 'src/detail/chat-markdown.tsx'), 'utf8');
-    expect(src).toContain('useScrollFade');
-    expect(src).toContain("orientation: 'horizontal'");
+    expect(src).not.toContain('useScrollFade');
+    expect(src).toContain('scroll-fade-h');
   });
 
   it('uses BrandGlyph instead of Kanban for Coordinator navigation in CommandPalette', () => {

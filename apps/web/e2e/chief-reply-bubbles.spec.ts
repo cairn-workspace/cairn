@@ -267,7 +267,7 @@ for (const width of [1440, 390]) {
     await expect(wide).toHaveAttribute('aria-label', '可横向滚动的表格');
     await expect(wide).toHaveClass(/scroll-fade-h/);
     await expect
-      .poll(() => wide.evaluate((node) => Number.parseFloat(node.style.getPropertyValue('--scroll-fade-right') || '0')))
+      .poll(() => wide.evaluate((node) => Number.parseFloat(getComputedStyle(node).getPropertyValue('--scroll-fade-right') || '0')))
       .toBeGreaterThan(0);
     await wide.focus();
     await expect

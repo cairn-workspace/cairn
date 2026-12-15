@@ -24,7 +24,13 @@ import { useArchivedTodos, useMachines, useProjects, useSkills, useTodos } from 
 import { useLiveData } from '../api/provider.js';
 import { useUnreadThreadIds } from '../board/use-thread-unread.js';
 import { FadeScrollerViewport } from '../components/chat/fade-scroller-viewport.js';
-import { FOLLOW_THRESHOLD, JumpToLatestButton } from '../components/chat/jump-to-latest.js';
+import {
+  FOLLOW_THRESHOLD,
+  JumpToLatestButton,
+  ReaderFollowContext,
+  useReaderFollow,
+  useReaderLeft,
+} from '../components/chat/jump-to-latest.js';
 import { NarrowColumnProvider } from '../components/chat/message-press-menu.js';
 import { TimeDivider } from '../components/chat/message-time.js';
 import type { UnsentActions } from '../components/chat/unsent-send-retry.js';
@@ -73,7 +79,6 @@ import { useQuestionPending } from './question-pending.js';
 import { type QueuedMessage, QueueTabs } from './queue-tabs.js';
 import { QuickReplies } from './quick-replies.js';
 import { useQuoteMarks } from './quote-mark.js';
-import { ReaderFollowContext, useReaderFollow, useReaderLeft } from './reader-follow.js';
 import { StagedQuotes } from './reply-quote-block.js';
 import {
   draftFromSent,

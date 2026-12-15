@@ -17,7 +17,7 @@ async function settleAnimations(locator: Locator): Promise<void> {
   await locator.page().evaluate(async () => {
     const running = document
       .getAnimations()
-      .filter((a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Number.POSITIVE_INFINITY);
+      .filter((a) => a.timeline === document.timeline && a.playState === 'running' && a.effect?.getTiming().iterations !== Number.POSITIVE_INFINITY);
     await Promise.all(running.map((a) => a.finished.catch(() => {})));
   });
 }

@@ -148,7 +148,7 @@ test.describe('unified side panel lifecycle and persistence', () => {
         .getAnimations()
         .every(
           (animation) =>
-            animation.playState !== 'running' ||
+            animation.timeline !== document.timeline || animation.playState !== 'running' ||
             animation.effect?.getTiming().iterations === Number.POSITIVE_INFINITY,
         ),
     );
