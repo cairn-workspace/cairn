@@ -1048,6 +1048,9 @@ describe('foreground OAR machine presence heartbeat', () => {
         stopTask: () => {
           handled.push('oar.worker.stopTask');
         },
+        control: async () => {
+          handled.push('oar.worker.control');
+        },
       },
       onHello: () => {
         handled.push('hello');
@@ -1145,6 +1148,13 @@ describe('foreground OAR machine presence heartbeat', () => {
         sessionId: 's1',
         runEpoch: 1,
         taskId: 't1',
+      },
+      'oar.worker.control': {
+        type: 'oar.worker.control',
+        requestId: 'req-ctrl-1',
+        sessionId: 's1',
+        runEpoch: 1,
+        payload: { action: 'compact' },
       },
       hello: { type: 'hello', connectionId: 'c1' },
       shutdown: { type: 'shutdown' },

@@ -370,10 +370,21 @@ describe('s246 Coordinator Infinite Compaction & Session Capabilities', () => {
     });
     expect(scripted.sessions()).toBe(1);
 
-    const switched = await supervisor.switchModelOrEffort('thread-s246-cold', {
+    const switchPromise = supervisor.switchModelOrEffort('thread-s246-cold', {
       model: 'openai/gpt-5.4',
     });
+    const turnDuringReopen = supervisor.runTurn({
+      teamId,
+      threadId: 'thread-s246-cold',
+      kind: 'user',
+      prompt: 'after switch',
+      messageId: 'msg-cold-2',
+      model: 'openai/gpt-5.4',
+    });
+    const [switched, turnResult] = await Promise.all([switchPromise, turnDuringReopen]);
     expect(switched).toEqual({ ok: true, mode: 'cold_reopen' });
     expect(scripted.sessions()).toBe(2);
+    expect(turnResult.status).toBe('completed');
+    expect(turnResult.runEpoch).toBe(2);
   });
 });

@@ -188,7 +188,7 @@ interface ManagedThreadSession {
   readonly sessionId: string;
   readonly runtime: CoordinatorHarnessRuntime;
   readonly connectorFingerprint: string;
-  readonly env?: Readonly<Record<string, string>>;
+  env?: Readonly<Record<string, string>>;
   readonly turnLockFile?: string;
   readonly turnPromptRef: { current: string | null };
   lastUsageTotals?: { input: number; output: number; cacheRead: number; cacheWrite: number };
@@ -1066,6 +1066,24 @@ export class OarCoordinatorSupervisor {
       threadId: managed.threadId,
       projectId: managed.projectId,
     });
+    if (managed.runtime === 'pi') {
+      managed.env = {
+        ...syncCoordinatorPiAgentDir({
+          db: this.deps.db,
+          box: this.deps.box,
+          ...(this.deps.dataDir !== undefined ? { dataDir: this.deps.dataDir } : {}),
+          teamId: managed.teamId,
+          allowedProviderIds: coordinatorPiProviderIds(
+            this.deps.db,
+            managed.teamId,
+            providerIdOfModel(managed.model),
+          ),
+        }),
+        ...(managed.turnLockFile !== undefined
+          ? { [CAIRN_TURN_LOCK_ENV]: managed.turnLockFile }
+          : {}),
+      };
+    }
     managed.live = await openCoordinatorOarSession({
       sessionId: managed.sessionId,
       runtime: managed.runtime,
@@ -1255,40 +1273,46 @@ export class OarCoordinatorSupervisor {
     if (managed.inFlight !== null || managed.processingQueue) {
       throw new HttpError(409, 'chief thread turn in flight');
     }
-    let hotSwitched = false;
-    let needsColdReopen = false;
-    if (opts.model !== undefined) {
-      if (managed.live.setModel) {
-        const outcome = await managed.live.setModel(opts.model);
-        if (outcome.kind === 'accepted') {
-          managed.model = opts.model;
-          hotSwitched = true;
+    managed.processingQueue = true;
+    try {
+      let hotSwitched = false;
+      let needsColdReopen = false;
+      if (opts.model !== undefined) {
+        if (managed.live.setModel) {
+          const outcome = await managed.live.setModel(opts.model);
+          if (outcome.kind === 'accepted') {
+            managed.model = opts.model;
+            hotSwitched = true;
+          } else {
+            needsColdReopen = true;
+          }
         } else {
           needsColdReopen = true;
         }
-      } else {
-        needsColdReopen = true;
       }
-    }
-    if (opts.effort !== undefined && !needsColdReopen) {
-      if (managed.live.setEffort) {
-        const outcome = await managed.live.setEffort(opts.effort);
-        if (outcome.kind === 'accepted') {
-          hotSwitched = true;
+      if (opts.effort !== undefined && !needsColdReopen) {
+        if (managed.live.setEffort) {
+          const outcome = await managed.live.setEffort(opts.effort);
+          if (outcome.kind === 'accepted') {
+            hotSwitched = true;
+          } else {
+            needsColdReopen = true;
+          }
         } else {
           needsColdReopen = true;
         }
-      } else {
-        needsColdReopen = true;
       }
+      if (needsColdReopen) {
+        if (opts.model !== undefined) managed.model = opts.model;
+        await this.reopenFreshSession(managed);
+        managed.pendingHandoff = true;
+        return { ok: true, mode: 'cold_reopen' };
+      }
+      return { ok: true, mode: hotSwitched ? 'hot_switch' : 'unchanged' };
+    } finally {
+      managed.processingQueue = false;
+      void this.drainQueue(managed);
     }
-    if (needsColdReopen) {
-      if (opts.model !== undefined) managed.model = opts.model;
-      await this.reopenFreshSession(managed);
-      managed.pendingHandoff = true;
-      return { ok: true, mode: 'cold_reopen' };
-    }
-    return { ok: true, mode: hotSwitched ? 'hot_switch' : 'unchanged' };
   }
 
   async askSideQuestion(
