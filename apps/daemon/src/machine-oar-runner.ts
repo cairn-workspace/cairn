@@ -1093,6 +1093,9 @@ export async function connectOarMachineRunner(
       } catch (error) {
         if (!directClaimed && conn !== undefined) void conn.close();
         finishRelay();
+        options.logger.machine(
+          `computer-screen failed (${channel.surface}/${channel.kind}): ${error instanceof Error ? error.message : String(error)}`,
+        );
         throw error;
       }
     },

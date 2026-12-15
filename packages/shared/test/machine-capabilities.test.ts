@@ -707,6 +707,7 @@ describe('machineDesktopSchema & desktop stream control frames (s112 shared cont
       'installing',
       'install-failed',
       'needs-permission',
+      'screen-sharing-off',
     ] as const) {
       expect(
         parseReportedCapabilities({

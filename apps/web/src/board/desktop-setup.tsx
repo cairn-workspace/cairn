@@ -34,6 +34,7 @@ const SETUP_STATES: ReadonlySet<string> = new Set<DesktopSetupState>([
   'install-failed',
   'unsupported-platform',
   'no-display',
+  'screen-sharing-off',
 ]);
 
 export const isDesktopSetupState = (value: string): value is DesktopSetupState =>
@@ -329,6 +330,15 @@ export function DesktopSetup({
         );
       case 'no-display':
         return <EmptyState className="p-0" media={media} title={t('这台执行机没有图形界面')} />;
+      case 'screen-sharing-off':
+        return (
+          <EmptyState
+            className="p-0"
+            media={media}
+            title={t('需要开启屏幕共享')}
+            description={t('在 {name} 的「系统设置 › 通用 › 共享」里开启「屏幕共享」', { name })}
+          />
+        );
     }
   })();
 
@@ -347,18 +357,19 @@ export function DesktopSetup({
           className="w-full max-w-sm"
         />
       )}
-      {state === 'install-failed' && desktop.detail !== undefined && (
-        <div className="flex w-full max-w-sm flex-col items-center">
-          <NoticeDetailToggle
-            open={detailOpen}
-            controls={detailId}
-            onToggle={() => setDetailOpen((open) => !open)}
-          />
-          <Disclosure open={detailOpen} className="w-full">
-            <RawError id={detailId} text={desktop.detail} testId="desktop-install-detail" />
-          </Disclosure>
-        </div>
-      )}
+      {(state === 'install-failed' || state === 'screen-sharing-off') &&
+        desktop.detail !== undefined && (
+          <div className="flex w-full max-w-sm flex-col items-center">
+            <NoticeDetailToggle
+              open={detailOpen}
+              controls={detailId}
+              onToggle={() => setDetailOpen((open) => !open)}
+            />
+            <Disclosure open={detailOpen} className="w-full">
+              <RawError id={detailId} text={desktop.detail} testId="desktop-install-detail" />
+            </Disclosure>
+          </div>
+        )}
     </div>
   );
 }

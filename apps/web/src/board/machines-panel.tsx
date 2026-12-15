@@ -857,6 +857,7 @@ export function ComputersTab({
           )
         ) : (
           <ScreenFrame
+            key={key}
             state={state}
             machine={selected}
             name={name}

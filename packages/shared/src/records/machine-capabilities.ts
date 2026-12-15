@@ -279,6 +279,7 @@ export const DESKTOP_UNAVAILABLE_REASONS = [
   'installing',
   'install-failed',
   'needs-permission',
+  'screen-sharing-off',
 ] as const;
 export const desktopUnavailableReasonSchema = z.preprocess(
   (v) => (v === 'no-vnc-server' ? 'not-installed' : v),

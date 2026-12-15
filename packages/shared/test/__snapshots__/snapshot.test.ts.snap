@@ -17265,6 +17265,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     "installing",
                     "install-failed",
                     "needs-permission",
+                    "screen-sharing-off",
                   ],
                   "type": "string",
                 },

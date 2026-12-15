@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { desktopSetupState } from '../src/board/desktop-setup.js';
 import {
   canShowBrowserView,
   defaultComputerView,
@@ -20,6 +21,16 @@ describe('computer panel default and resolved view', () => {
     expect(defaultComputerView({ desktopState: 'needs-permission', isHere: true })).toBe('desktop');
     expect(defaultComputerView({ desktopState: 'not-installed', isHere: true })).toBe('desktop');
     expect(defaultComputerView({ desktopState: 'needs-permission', isHere: false })).toBe(
+      'desktop',
+    );
+    expect(
+      desktopSetupState({
+        ready: false,
+        reason: 'screen-sharing-off',
+        detail: 'macOS Screen Sharing (127.0.0.1:5900) unavailable',
+      }),
+    ).toBe('screen-sharing-off');
+    expect(defaultComputerView({ desktopState: 'screen-sharing-off', isHere: true })).toBe(
       'desktop',
     );
   });

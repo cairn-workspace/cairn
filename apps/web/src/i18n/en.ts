@@ -270,6 +270,9 @@ export const EN: Record<string, string> = {
   桌面未能安装: 'Could not install the desktop',
   这台执行机的系统不支持显示桌面: 'This Runner’s system cannot show a desktop',
   这台执行机没有图形界面: 'This Runner has no graphical session',
+  需要开启屏幕共享: 'Screen Sharing is off',
+  '在 {name} 的「系统设置 › 通用 › 共享」里开启「屏幕共享」':
+    'Turn on Screen Sharing in System Settings › General › Sharing on {name}',
   '你已交还 · Coordinator 已继续': 'Handed back · the Coordinator continued',
   在桌面端或更宽的窗口里接管: 'Take over in the desktop app or a wider window',
   '浏览器 · {host}': 'Browser · {host}',

@@ -12,6 +12,8 @@ import {
   createDesktopController,
   type MacDesktopPermissions,
   probeDesktop,
+  probeMacScreenSharingPort,
+  resolveCuaDriverBinary,
   writeSystemClipboard,
 } from '../src/desktop/desktop-stream.js';
 import { LINUX_DESKTOP_INSTALL_COMMAND } from '../src/desktop/linux-desktop-install.js';
@@ -157,6 +159,110 @@ describe('desktop probe across Linux, macOS, and unsupported platforms', () => {
       ready: false,
       reason: 'unsupported-platform',
     });
+  });
+
+  test('macOS reports screen-sharing-off when Screen Sharing is unavailable despite granted TCC permissions', () => {
+    const res = probeDesktop({
+      platform: 'darwin',
+      env: {},
+      cuaBinary: '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
+      macPermissions: { accessibility: 'granted', screenRecording: 'granted' },
+      macScreenSharing: {
+        ready: false,
+        detail: 'macOS Screen Sharing (127.0.0.1:5900) unavailable: connect ECONNREFUSED',
+      },
+    });
+    expect(res).toMatchObject({
+      ready: false,
+      reason: 'screen-sharing-off',
+      detail: 'macOS Screen Sharing (127.0.0.1:5900) unavailable: connect ECONNREFUSED',
+      permissions: { accessibility: 'granted', screenRecording: 'granted' },
+    });
+  });
+
+  test('resolveCuaDriverBinary isolates explicit env without HOME and custom darwinAppDirs from host paths', () => {
+    const emptyHome = makeTempDir('cairn-cua-isolated-');
+    expect(
+      resolveCuaDriverBinary({
+        platform: 'linux',
+        env: { DISPLAY: ':0', PATH: '' },
+        cairnHome: emptyHome,
+      }),
+    ).toBeNull();
+    expect(
+      resolveCuaDriverBinary({
+        platform: 'darwin',
+        env: { PATH: '' },
+        darwinAppDirs: [],
+      }),
+    ).toBeNull();
+  });
+
+  test('probeMacScreenSharingPort detects listening vs closed loopback VNC ports and controller surfaces screen-sharing-off', async () => {
+    const server = createServer();
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as AddressInfo).port;
+    try {
+      expect(await probeMacScreenSharingPort({ host: '127.0.0.1', port })).toEqual({ ready: true });
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+    const closed = await probeMacScreenSharingPort({ host: '127.0.0.1', port });
+    expect(closed.ready).toBe(false);
+    expect(closed.detail).toMatch(/Screen Sharing|unavailable|ECONNREFUSED/i);
+
+    let screenReady = true;
+    const onStateChange = vi.fn();
+    const ctrl = createDesktopController({
+      cairnHome: makeTempDir('cairn-mac-vnc-probe-'),
+      platform: 'darwin',
+      env: {},
+      cuaBinaryOverride: '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
+      readMacPermissions: async () => ({
+        accessibility: 'granted',
+        screenRecording: 'granted',
+      }),
+      probeMacScreenSharing: async () =>
+        screenReady
+          ? { ready: true }
+          : { ready: false, detail: 'macOS Screen Sharing (127.0.0.1:5900) unavailable' },
+      onStateChange,
+    });
+    try {
+      expect(await ctrl.refresh()).toMatchObject({ ready: true });
+      screenReady = false;
+      expect(await ctrl.refresh()).toMatchObject({ ready: true });
+      await new Promise((r) => setTimeout(r, 5));
+      expect(ctrl.current()).toMatchObject({ ready: true });
+    } finally {
+      await ctrl.close();
+    }
+
+    const ctrlOff = createDesktopController({
+      cairnHome: makeTempDir('cairn-mac-vnc-off-'),
+      platform: 'darwin',
+      env: {},
+      cuaBinaryOverride: '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
+      readMacPermissions: async () => ({
+        accessibility: 'granted',
+        screenRecording: 'granted',
+      }),
+      probeMacScreenSharing: async () => ({
+        ready: false,
+        detail: 'macOS Screen Sharing (127.0.0.1:5900) unavailable: ECONNREFUSED',
+      }),
+      onStateChange,
+    });
+    try {
+      expect(await ctrlOff.refresh()).toMatchObject({
+        ready: false,
+        reason: 'screen-sharing-off',
+        detail: 'macOS Screen Sharing (127.0.0.1:5900) unavailable: ECONNREFUSED',
+      });
+      expect(onStateChange).toHaveBeenCalled();
+    } finally {
+      await ctrlOff.close();
+    }
   });
 });
 

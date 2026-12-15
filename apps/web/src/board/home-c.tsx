@@ -1984,7 +1984,7 @@ export const HomeC = memo(function HomeC({
 
               <div
                 data-testid="side-panel-scroll"
-                className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain pt-2 pb-8"
+                className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain scroll-fade pt-2 pb-8"
               >
                 <div
                   key={drawerSection}

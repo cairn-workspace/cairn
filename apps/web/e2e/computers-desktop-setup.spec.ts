@@ -895,3 +895,74 @@ test('local runner with an idle agent browser defaults to browser and switches t
   await expect(panel(page).getByTestId('computer-view-browser')).toHaveAttribute('aria-selected', 'true');
   await expect(screen(page)).toHaveAttribute('data-state', 'browser');
 });
+
+test('switching runners clears stale canvas frames and surfaces macOS screen-sharing-off guidance', async ({
+  page,
+}) => {
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      messages: [],
+      machines: [
+        runner('m-mini', 'Ians-Mac-mini.local', 'darwin', { ready: true }),
+        runner('m-mac', 'xmonsMac-3574.local', 'darwin', {
+          ready: false,
+          reason: 'screen-sharing-off',
+          detail: 'macOS Screen Sharing (127.0.0.1:5900) unavailable: connect ECONNREFUSED',
+        }),
+      ],
+      hereMachineId: 'm-other',
+    },
+    (path, route, json) => {
+      if (path === '/api/computers' && route.request().method() === 'GET') {
+        return json({
+          computers: [
+            {
+              id: 'comp-desk-mini',
+              kind: 'desktop',
+              scopeKey: 'desktop:m-mini',
+              state: 'running',
+              controlHolder: 'none',
+              handoffReason: null,
+              machine: { id: 'm-mini', name: 'Ians-Mac-mini.local', online: true },
+              activity: null,
+            },
+          ],
+        });
+      }
+      if (path.endsWith('/screen') && route.request().method() === 'POST') {
+        return json({
+          path: '/ws/mock-screen-mini',
+          wsProtocols: ['binary'],
+          kind: 'view',
+          expiresAt: Date.now() + 60_000,
+          generation: 1,
+        });
+      }
+      return undefined;
+    },
+  );
+
+  await page.goto('/app?pane=machines&machine=m-mini');
+  await expect(panel(page).getByTestId('desktop-live')).toBeVisible();
+  await page.evaluate(() => {
+    const host = document.querySelector('[data-testid="desktop-live-screen"]');
+    if (host) {
+      const staleCanvas = document.createElement('canvas');
+      staleCanvas.width = 640;
+      staleCanvas.height = 400;
+      staleCanvas.dataset.staleProbe = 'mini-frame';
+      host.appendChild(staleCanvas);
+    }
+  });
+  await expect(page.locator('[data-stale-probe="mini-frame"]')).toHaveCount(1);
+
+  await panel(page).getByTestId('runner-row').filter({ hasText: 'xmonsMac-3574.local' }).click();
+  await expect(screen(page)).toHaveAttribute('data-state', 'screen-sharing-off');
+  await expect(page.locator('[data-stale-probe="mini-frame"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid="desktop-live-last-frame"]')).toHaveCount(0);
+  await expect(setup(page).locator('h2')).toHaveText('需要开启屏幕共享');
+  await setup(page).getByRole('button', { name: '详情' }).click();
+  await expect(setup(page).getByTestId('desktop-install-detail')).toContainText('ECONNREFUSED');
+});

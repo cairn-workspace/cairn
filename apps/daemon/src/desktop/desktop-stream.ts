@@ -128,6 +128,49 @@ export interface MacDesktopPermissions {
   readonly needsUpgrade?: boolean;
 }
 
+export interface MacScreenSharingStatus {
+  readonly ready: boolean;
+  readonly detail?: string;
+}
+
+export function probeMacScreenSharingPort(
+  options: {
+    readonly host?: string;
+    readonly port?: number;
+    readonly timeoutMs?: number;
+    readonly openSocket?: (port: number, host: string) => Socket;
+  } = {},
+): Promise<MacScreenSharingStatus> {
+  const host = options.host ?? MAC_SCREEN_SHARING_HOST;
+  const port = options.port ?? MAC_SCREEN_SHARING_PORT;
+  const timeoutMs = options.timeoutMs ?? 500;
+  return new Promise((resolve) => {
+    let settled = false;
+    const socket = options.openSocket ? options.openSocket(port, host) : netConnect(port, host);
+    const finish = (result: MacScreenSharingStatus) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(result);
+    };
+    const timer = setTimeout(() => {
+      finish({
+        ready: false,
+        detail: `macOS Screen Sharing (${host}:${port}) timed out`,
+      });
+    }, timeoutMs);
+    timer.unref?.();
+    socket.once('connect', () => finish({ ready: true }));
+    socket.once('error', (err: Error) => {
+      finish({
+        ready: false,
+        detail: `macOS Screen Sharing (${host}:${port}) unavailable: ${err.message}`,
+      });
+    });
+  });
+}
+
 export interface DesktopStreamDeps {
   platform?: NodeJS.Platform;
   arch?: string;
@@ -144,6 +187,8 @@ export interface DesktopStreamDeps {
   macPermissions?: MacDesktopPermissions;
   /** Pre-probed macOS grant target metadata for deterministic tests. */
   macGrantTarget?: MachineDesktopGrantTarget;
+  macScreenSharing?: MacScreenSharingStatus;
+  darwinAppDirs?: readonly string[];
   socketExists?: (path: string) => boolean;
   readOsRelease?: () => string;
   passwordlessSudo?: () => boolean;
@@ -192,35 +237,42 @@ function hasLinuxDisplay(env: NodeJS.ProcessEnv, deps: DesktopStreamDeps = {}): 
 export function resolveCuaDriverBinary(options: {
   readonly platform?: NodeJS.Platform;
   readonly env?: NodeJS.ProcessEnv;
+  readonly home?: string;
   readonly cairnHome?: string;
   readonly hasBinary?: (name: string) => boolean;
+  readonly darwinAppDirs?: readonly string[];
 }): string | null {
   const platform = options.platform ?? process.platform;
   const env = options.env ?? process.env;
+  const home = options.home ?? (options.env !== undefined ? options.env.HOME : homedir());
   const explicit = env.CUA_DRIVER_BINARY ?? env.CUA_DRIVER_PATH;
   if (explicit !== undefined && explicit !== '') {
     return isExecutable(explicit) ? explicit : null;
   }
 
   if (platform === 'darwin') {
-    const candidates = [
-      '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
-      join(homedir(), 'Applications', 'CuaDriver.app', 'Contents', 'MacOS', 'cua-driver'),
+    const appDirs = options.darwinAppDirs ?? [
+      '/Applications',
+      ...(home !== undefined && home !== '' ? [join(home, 'Applications')] : []),
     ];
-    for (const candidate of candidates) {
+    for (const dir of appDirs) {
+      const candidate = join(dir, 'CuaDriver.app', 'Contents', 'MacOS', 'cua-driver');
       if (isExecutable(candidate)) return candidate;
     }
     return null;
   }
 
   if (platform === 'linux') {
-    const home = homedir();
     const candidates = [
       ...(options.cairnHome !== undefined
         ? [join(toolInstallRoot(options.cairnHome, 'cua-driver'), 'current', CUA_BINARY_NAME)]
         : []),
-      join(home, '.cua-driver', 'packages', 'current', CUA_BINARY_NAME),
-      join(home, '.local', 'bin', CUA_BINARY_NAME),
+      ...(home !== undefined && home !== ''
+        ? [
+            join(home, '.cua-driver', 'packages', 'current', CUA_BINARY_NAME),
+            join(home, '.local', 'bin', CUA_BINARY_NAME),
+          ]
+        : []),
     ];
     for (const candidate of candidates) {
       if (isExecutable(candidate)) return candidate;
@@ -483,8 +535,10 @@ export function probeDesktop(deps: DesktopStreamDeps = {}): MachineDesktop {
       : resolveCuaDriverBinary({
           platform,
           env,
+          ...(deps.home !== undefined ? { home: deps.home } : {}),
           ...(deps.cairnHome !== undefined ? { cairnHome: deps.cairnHome } : {}),
           ...(deps.hasBinary !== undefined ? { hasBinary: deps.hasBinary } : {}),
+          ...(deps.darwinAppDirs !== undefined ? { darwinAppDirs: deps.darwinAppDirs } : {}),
         });
 
   if (platform === 'darwin') {
@@ -519,6 +573,18 @@ export function probeDesktop(deps: DesktopStreamDeps = {}): MachineDesktop {
         ...(nextStep === 'upgrade'
           ? { install: { auto: autoSupported, command: CUA_DRIVER_INSTALL_COMMAND } }
           : {}),
+      };
+    }
+    if (deps.macScreenSharing?.ready === false) {
+      return {
+        ready: false,
+        reason: 'screen-sharing-off',
+        ...(deps.macScreenSharing.detail !== undefined
+          ? { detail: deps.macScreenSharing.detail }
+          : {}),
+        permissions: { accessibility: 'granted', screenRecording: 'granted' },
+        grantTarget,
+        nextStep: null,
       };
     }
     return {
@@ -579,6 +645,8 @@ export interface DesktopControllerOptions {
   readonly releaseOverride?: CuaReleaseAsset | null;
   readonly fetchImpl?: typeof fetch;
   readonly readMacPermissions?: (binary: string) => Promise<MacDesktopPermissions>;
+  readonly probeMacScreenSharing?: () => Promise<MacScreenSharingStatus>;
+  readonly darwinAppDirs?: readonly string[];
   readonly macGrantTarget?: MachineDesktopGrantTarget;
   /** Interval for the read-only TCC grant watcher while macOS reports needs-permission. */
   readonly permissionPollMs?: number;
@@ -737,6 +805,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
   let installDetail: string | undefined;
   let installingPromise: Promise<MachineDesktop> | null = null;
   let cachedMacPerms: MacDesktopPermissions | undefined;
+  let cachedMacScreenSharing: MacScreenSharingStatus | undefined;
   let macPermsCheckedAt = Number.NEGATIVE_INFINITY;
   let lastMacProbeTimedOut = false;
   let macPermsInFlight: Promise<void> | null = null;
@@ -763,6 +832,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
           env,
           cairnHome: options.cairnHome,
           ...(options.hasBinary !== undefined ? { hasBinary: options.hasBinary } : {}),
+          ...(options.darwinAppDirs !== undefined ? { darwinAppDirs: options.darwinAppDirs } : {}),
         });
 
   const linuxStreamDeps = (): DesktopStreamDeps => ({
@@ -919,11 +989,32 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
         macPermsCheckedAt = Date.now();
       }
       const prev = cachedMacPerms;
+      const prevScreenSharing = cachedMacScreenSharing;
       cachedMacPerms = perms;
       if (
-        prev !== undefined &&
-        (prev.accessibility !== perms.accessibility ||
-          prev.screenRecording !== perms.screenRecording)
+        perms.accessibility === 'granted' &&
+        perms.screenRecording === 'granted' &&
+        (options.probeMacScreenSharing !== undefined || !runningUnderVitest(env))
+      ) {
+        const probeScreen = options.probeMacScreenSharing ?? (() => probeMacScreenSharingPort());
+        cachedMacScreenSharing = await probeScreen().catch(
+          (error): MacScreenSharingStatus => ({
+            ready: false,
+            detail:
+              error instanceof Error && error.message !== ''
+                ? error.message
+                : 'macOS Screen Sharing unavailable',
+          }),
+        );
+      } else {
+        cachedMacScreenSharing = undefined;
+      }
+      if (
+        (prev !== undefined &&
+          (prev.accessibility !== perms.accessibility ||
+            prev.screenRecording !== perms.screenRecording)) ||
+        prevScreenSharing?.ready !== cachedMacScreenSharing?.ready ||
+        prevScreenSharing?.detail !== cachedMacScreenSharing?.detail
       ) {
         options.onStateChange?.();
       }
@@ -999,6 +1090,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
       ...(options.hasBinary !== undefined ? { hasBinary: options.hasBinary } : {}),
       cuaBinary: resolveBinary(),
       ...(cachedMacPerms !== undefined ? { macPermissions: cachedMacPerms } : {}),
+      ...(cachedMacScreenSharing !== undefined ? { macScreenSharing: cachedMacScreenSharing } : {}),
       ...(options.macGrantTarget !== undefined ? { macGrantTarget: options.macGrantTarget } : {}),
     });
   };
@@ -1317,18 +1409,37 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     await refreshMacPerms(false);
     const bin = resolveBinary();
     const resolvedDisplay = platform === 'linux' ? displayOf(env, linuxStreamDeps()) : undefined;
-    return connectDesktopScreen(request, {
-      platform,
-      arch,
-      cairnHome: options.cairnHome,
-      env,
-      ...linuxStreamDeps(),
-      ...(resolvedDisplay !== undefined ? { display: resolvedDisplay } : {}),
-      ...(options.hasBinary !== undefined ? { hasBinary: options.hasBinary } : {}),
-      cuaBinary: bin,
-      ...(cachedMacPerms !== undefined ? { macPermissions: cachedMacPerms } : {}),
-      mcpClient,
-    });
+    try {
+      const connection = await connectDesktopScreen(request, {
+        platform,
+        arch,
+        cairnHome: options.cairnHome,
+        env,
+        ...linuxStreamDeps(),
+        ...(resolvedDisplay !== undefined ? { display: resolvedDisplay } : {}),
+        ...(options.hasBinary !== undefined ? { hasBinary: options.hasBinary } : {}),
+        cuaBinary: bin,
+        ...(cachedMacPerms !== undefined ? { macPermissions: cachedMacPerms } : {}),
+        ...(cachedMacScreenSharing !== undefined
+          ? { macScreenSharing: cachedMacScreenSharing }
+          : {}),
+        mcpClient,
+      });
+      if (platform === 'darwin' && cachedMacScreenSharing?.ready === false) {
+        cachedMacScreenSharing = { ready: true };
+        options.onStateChange?.();
+      }
+      return connection;
+    } catch (error) {
+      if (platform === 'darwin') {
+        const detail = error instanceof Error ? error.message : String(error);
+        if (/Screen Sharing|VNC|RFB|5900/i.test(detail)) {
+          cachedMacScreenSharing = { ready: false, detail };
+          options.onStateChange?.();
+        }
+      }
+      throw error;
+    }
   };
 
   maybeAutoProvisionLinuxCua();

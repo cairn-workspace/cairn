@@ -94,10 +94,20 @@ export function DesktopLiveView({
   const [status, setStatus] = useState<DesktopLiveStatus>('connecting');
   const [transport, setTransport] = useState<'lan-direct' | 'relay'>('relay');
   const [everLive, setEverLive] = useState(false);
+  const everLiveRef = useRef(false);
   const [lastFrame, setLastFrame] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const failures = useRef(0);
   const quietRetry = useRef(false);
+  const lastComputerId = useRef(computer.id);
+  if (lastComputerId.current !== computer.id) {
+    lastComputerId.current = computer.id;
+    everLiveRef.current = false;
+    setEverLive(false);
+    setLastFrame(null);
+    setStatus('connecting');
+    failures.current = 0;
+  }
   const reportStatus = useRef(onStatus);
   reportStatus.current = onStatus;
   const interactive = held ?? leaseId !== null;
@@ -243,6 +253,7 @@ export function DesktopLiveView({
               rfb = null;
               rfbRef.current = null;
             }
+            target.replaceChildren();
             tryCandidate(index + 1);
           };
 
@@ -253,6 +264,7 @@ export function DesktopLiveView({
           const markLive = () => {
             if (cancelled || handedOff) return;
             clearFrameTimer();
+            everLiveRef.current = true;
             setEverLive(true);
             setStatus('live');
             if (interactiveRef.current) next.focus({ preventScroll: true });
@@ -295,11 +307,16 @@ export function DesktopLiveView({
               handoffToNext();
               return;
             }
-            keepFrame();
+            if (everLiveRef.current) {
+              keepFrame();
+            } else {
+              setLastFrame(null);
+            }
             if (rfb === next) {
               rfb = null;
               rfbRef.current = null;
             }
+            target.replaceChildren();
             lose();
           });
         };
@@ -475,9 +492,10 @@ export function DesktopLiveView({
       clearFallbackTimer();
       clearFrameTimer();
       window.clearTimeout(retry);
-      keepFrame();
+      if (everLiveRef.current) keepFrame();
       rfbRef.current = null;
       rfb?.disconnect();
+      target.replaceChildren();
     };
   }, [teamId, computer.id, attempt]);
 
