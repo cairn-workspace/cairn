@@ -42,7 +42,7 @@ export function CustomMcpView({
             <span>{t('自定义 MCP')}</span>
           </h2>
           <p className="m-0 text-ui text-content-secondary">
-            {t('通过远程地址添加任意 MCP 服务器。')}
+            {t('统一管理远程地址或本机命令（stdio）MCP 服务器，自动同步到所有已接入执行机。')}
           </p>
         </div>
       </div>
@@ -51,11 +51,32 @@ export function CustomMcpView({
         <SettingsCard>
           <div>
             {customConnectors.map((connector) => {
-              const host = hostOf(connector.url ?? '');
-              const meta =
+              const targetLabel =
+                connector.transport === 'stdio'
+                  ? [connector.command ?? '', ...(connector.args ?? [])].join(' ').trim()
+                  : hostOf(connector.url ?? '');
+              const unavailable =
+                connector.machineAvailability !== undefined &&
+                Object.values(connector.machineAvailability).some((a) => !a.available);
+              const scopeLabel = connector.scope === 'project' ? t('项目') : t('全局');
+              const originLabel =
+                connector.origin === 'local'
+                  ? t('本机发现{harness}', {
+                      harness: connector.sourceHarness ? ` · ${connector.sourceHarness}` : '',
+                    })
+                  : null;
+              const baseMeta =
                 connector.status === 'connected' && connector.toolCount !== null
-                  ? t('{host} · {n} 个工具', { host, n: String(connector.toolCount) })
-                  : host;
+                  ? t('{host} · {n} 个工具', { host: targetLabel, n: String(connector.toolCount) })
+                  : targetLabel;
+              const meta = [
+                scopeLabel,
+                originLabel,
+                unavailable ? t('本机未安装/不可用') : null,
+                baseMeta,
+              ]
+                .filter(Boolean)
+                .join(' · ');
               return (
                 <div
                   key={connector.id}

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { posix } from 'node:path';
+import { existsSync } from 'node:fs';
+import { join, posix } from 'node:path';
 import {
   ACCOUNT_VENDOR_NAMES,
   type AccountVendor,
@@ -35,6 +36,7 @@ import {
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
+import { skillState } from '../db/schema/machines.js';
 import {
   attachment,
   machine,
@@ -65,6 +67,7 @@ import type {
 import { coordinatorRuleRow, workPolicyFor } from './routing-rules.js';
 import { grantedSecretNames, openEnvSecretValues } from './secrets.js';
 import { activeServerPiProviders } from './server-host-accounts.js';
+import { scanLocalSkills } from './skills.js';
 import { listAvailableTopModels, resolveLiveDevinWireModel } from './top-models.js';
 
 export type { OarWorkerDispatchDeps, OarWorkerReconcileScope };
@@ -1090,6 +1093,21 @@ export function resolveOarWorkerPlacement(
   return { kind: 'scratch' };
 }
 
+export function buildLazySkillsIndexBlock(
+  skills: ReadonlyArray<{ id: string; name: string; description?: string | null }>,
+): string {
+  if (skills.length === 0) return '';
+  const lines = skills.map((s) => {
+    const desc = s.description ? ` — ${s.description}` : '';
+    return `- ${s.name}${desc} (URI: skill://${s.id}/SKILL.md)`;
+  });
+  return [
+    '## Available Skills (Lazy Index)',
+    'Load full skill instructions only when relevant to the task via skill://<id>/SKILL.md:',
+    ...lines,
+  ].join('\n');
+}
+
 export function buildOarWorkerEventPlan(
   deps: Pick<
     OarWorkerDispatchDeps,
@@ -1138,7 +1156,21 @@ export function buildOarWorkerEventPlan(
     projectId,
     ...(input.helperPolicy !== undefined ? { helperPolicy: input.helperPolicy } : {}),
   });
-  const baseAppendPrompt = promptContext.appendSystemPrompt;
+  const skillsDir = deps.dataDir ? join(deps.dataDir, 'skills') : null;
+  const localSkills = skillsDir && existsSync(skillsDir) ? scanLocalSkills(skillsDir) : [];
+  const stateRows = deps.db.select().from(skillState).all();
+  const stateById = new Map(stateRows.map((r) => [r.skillId, r]));
+  const enabledSkills = localSkills.filter(
+    (sk: { id: string; name: string; description?: string | null }) => {
+      const st = stateById.get(sk.id);
+      return !st?.archivedAt && (st?.enabled ?? true);
+    },
+  );
+  const lazySkillsBlock = buildLazySkillsIndexBlock(enabledSkills);
+  const baseAppendPrompt =
+    [promptContext.appendSystemPrompt, lazySkillsBlock]
+      .filter((part): part is string => Boolean(part?.trim()))
+      .join('\n\n') || null;
   const appendSystemPrompt = UI_PROTOTYPE_PROMPT_RE.test(input.prompt)
     ? baseAppendPrompt === null
       ? UI_PROTOTYPE_WORKER_NOTE

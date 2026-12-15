@@ -91,6 +91,7 @@ import { cacheMessage } from './message-cache.js';
 import { keepNewerProvider, keepNewerProviders } from './provider-freshness.js';
 import { resumeRefreshDelayMs } from './resume-refresh-delay.js';
 import { rpcClient, unwrapRpc } from './rpc.js';
+import { usePatchSkillState } from './skill-state-hook.js';
 import { applyTodoDoc, cachedTodo, optimisticTodo } from './team-stream-cache.js';
 import { keepNewerTasks, keepNewerTodo, keepNewerTodos } from './todo-freshness.js';
 
@@ -1997,6 +1998,7 @@ export function useApiMutations(teamId: string | undefined) {
         ),
       onSuccess: invalidateMcpScope,
     }),
+    patchSkillState: usePatchSkillState(teamId),
     patchMcpConnector: useMutation({
       meta: { action: '保存连接器' },
       mutationFn: (input: { id: string; body: PatchMcpConnectorBody }) =>

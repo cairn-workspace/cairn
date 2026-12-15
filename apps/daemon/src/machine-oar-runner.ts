@@ -80,6 +80,7 @@ import {
   startOarWorkerMachineStream,
 } from './runtime/oar/worker-stream.js';
 import type { RunnerSelfUpdater } from './self-update.js';
+import { convergeSkillsAndMcp, discoverLocalSkillsAndMcp } from './skills-mcp-sync.js';
 import { loadMachineJson, type StatePaths, saveMachineJson } from './state.js';
 import { createTaskSleepPrevention } from './task-sleep-prevention.js';
 import { DAEMON_VERSION } from './version.js';
@@ -468,6 +469,12 @@ export async function connectOarMachineRunner(
   };
   const streamHandleRef: { dispatcher?: DispatcherRef } = {};
   let dispatcherRef: DispatcherRef | undefined;
+  let lastSyncedRevision: string | null = null;
+  let lastReportedAvailability: Array<{
+    connectorId: string;
+    available: boolean;
+    reason?: string | null;
+  }> = [];
   let activeConnectionId: string | undefined;
   let presenceTimer: ReturnType<typeof setInterval> | undefined;
   let presenceInFlight = false;
@@ -688,6 +695,44 @@ export async function connectOarMachineRunner(
         },
         options.signal,
       );
+      if (
+        authenticated.client.syncSkillsAndMcp &&
+        (lastSyncedRevision === null ||
+          (presence.syncRevision !== undefined && presence.syncRevision !== lastSyncedRevision))
+      ) {
+        try {
+          const discovered = await discoverLocalSkillsAndMcp();
+          const bundle = await authenticated.client.syncSkillsAndMcp(
+            {
+              machineId: authenticated.machineId,
+              discoveredSkills: discovered.skills,
+              discoveredMcpServers: discovered.mcpServers,
+              availability: lastReportedAvailability,
+            },
+            options.signal,
+          );
+          const converged = await convergeSkillsAndMcp({
+            machineId: authenticated.machineId,
+            skills: bundle.skills,
+            mcpServers: bundle.mcpServers,
+          });
+          lastSyncedRevision = bundle.syncRevision;
+          const prevKey = JSON.stringify(lastReportedAvailability);
+          const nextKey = JSON.stringify(converged.availability);
+          lastReportedAvailability = converged.availability;
+          if (prevKey !== nextKey && converged.availability.length > 0) {
+            await authenticated.client.syncSkillsAndMcp(
+              {
+                machineId: authenticated.machineId,
+                availability: converged.availability,
+              },
+              options.signal,
+            );
+          }
+        } catch (error: unknown) {
+          options.logger.machine(`skills/mcp sync failed: ${messageOf(error)}`);
+        }
+      }
       const updater = options.selfUpdate?.updater;
       updater?.markBooted();
       updater?.recordPresenceResult(true);

@@ -18,6 +18,8 @@ import {
   type MachinePresenceResponse,
   type MachineRecord,
   type MachineStreamEvent,
+  type MachineSyncPayload,
+  type MachineSyncResponse,
   type MachineToolResultBody,
   type MachineWorkspaceFileRawError,
   type MachineWorkspaceFileReply,
@@ -31,6 +33,7 @@ import {
   machinePresenceResponseSchema,
   machineRecordSchema,
   machineStreamEventSchema,
+  machineSyncResponseSchema,
   machineWorkspaceReclaimResponseSchema,
   type StreamAppendRequest,
   type StreamAppendResponse,
@@ -111,6 +114,7 @@ export interface MachineApi {
   >;
   me(): Promise<MachineRecord>;
   presence(body: MachinePresenceBody, signal?: AbortSignal): Promise<MachinePresenceResponse>;
+  syncSkillsAndMcp?(body: MachineSyncPayload, signal?: AbortSignal): Promise<MachineSyncResponse>;
   offline(body: MachineOfflineBody, signal?: AbortSignal): Promise<MachineOfflineResponse>;
   computerFrames?(
     callId: string,
@@ -262,6 +266,17 @@ export class MachineClient implements MachineApi {
       body,
       ...(signal ? { signal } : {}),
       parse: (raw) => machinePresenceResponseSchema.parse(raw),
+    });
+  }
+
+  async syncSkillsAndMcp(
+    body: MachineSyncPayload,
+    signal?: AbortSignal,
+  ): Promise<MachineSyncResponse> {
+    return this.request('POST', '/api/machine/sync', {
+      body,
+      ...(signal ? { signal } : {}),
+      parse: (raw) => machineSyncResponseSchema.parse(raw),
     });
   }
 

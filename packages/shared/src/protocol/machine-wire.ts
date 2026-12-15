@@ -226,6 +226,7 @@ export const machinePresenceResponseSchema = machineOkResponseSchema.extend({
     .object({ targetVersion: z.string().min(1).max(64), required: z.boolean().optional() })
     .optional(),
   desiredHarnessVersions: desiredHarnessVersionsSchema.optional(),
+  syncRevision: z.string().min(1).max(128).optional(),
   actions: z.array(machinePresenceActionSchema).max(500).optional(),
 });
 export type MachinePresenceResponse = z.infer<typeof machinePresenceResponseSchema>;
@@ -1294,6 +1295,11 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/sync',
+    reason: '[design] Bidirectional Skills & MCP discovery and declarative convergence sync',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/offline',
     reason:
       '[design] #4596 Runner goodbye on clean shutdown: ends only the caller machine connection named by connectionId (docs/design/runner-offline-grace.md)',
@@ -1346,6 +1352,83 @@ export const MACHINE_WIRE_EXTENSIONS = [
       '[design] Exchange a signed challenge for a short-lived Runner access token (docs/design/runner-short-lived-credentials.md)',
   },
 ] as const;
+
+export const machineDiscoveredSkillSchema = z.object({
+  slug: z.string().min(1).max(128),
+  name: z.string().min(1).max(128),
+  description: z.string().max(1000).optional(),
+  harness: z.string().min(1).max(64),
+  path: z.string().min(1).max(1000),
+  content: z.string().max(512_000),
+  scope: z.enum(['global', 'project']).optional(),
+});
+export type MachineDiscoveredSkill = z.infer<typeof machineDiscoveredSkillSchema>;
+
+export const machineDiscoveredMcpSchema = z.object({
+  name: z.string().min(1).max(128),
+  transport: z.enum(['http', 'stdio']),
+  url: z.string().max(2000).optional(),
+  command: z.string().max(500).optional(),
+  args: z.array(z.string().max(2000)).max(200).optional(),
+  env: z.record(z.string(), z.string()).optional(),
+  headers: z.record(z.string(), z.string()).optional(),
+  harness: z.string().min(1).max(64),
+  scope: z.enum(['global', 'project']).optional(),
+  configPath: z.string().min(1).max(1000),
+});
+export type MachineDiscoveredMcp = z.infer<typeof machineDiscoveredMcpSchema>;
+
+export const machineConnectorAvailabilityReportSchema = z.object({
+  connectorId: z.string().min(1).max(128),
+  available: z.boolean(),
+  reason: z.string().max(500).nullable().optional(),
+});
+export type MachineConnectorAvailabilityReport = z.infer<
+  typeof machineConnectorAvailabilityReportSchema
+>;
+
+export const machineSyncPayloadSchema = z.object({
+  machineId: z.string().min(1).max(128).optional(),
+  discoveredSkills: z.array(machineDiscoveredSkillSchema).max(500).optional(),
+  discoveredMcpServers: z.array(machineDiscoveredMcpSchema).max(500).optional(),
+  availability: z.array(machineConnectorAvailabilityReportSchema).max(500).optional(),
+});
+export type MachineSyncPayload = z.infer<typeof machineSyncPayloadSchema>;
+
+export const machineSyncDesiredSkillSchema = z.object({
+  id: z.string().min(1),
+  slug: z.string().min(1),
+  name: z.string().min(1),
+  description: z.string().nullable().optional(),
+  content: z.string(),
+  enabled: z.boolean(),
+  machineIds: z.array(z.string()).nullable().optional(),
+});
+export type MachineSyncDesiredSkill = z.infer<typeof machineSyncDesiredSkillSchema>;
+
+export const machineSyncDesiredMcpSchema = z.object({
+  id: z.string().min(1),
+  slug: z.string().min(1),
+  label: z.string().min(1),
+  transport: z.enum(['http', 'stdio']),
+  url: z.string().nullable().optional(),
+  command: z.string().nullable().optional(),
+  args: z.array(z.string()).nullable().optional(),
+  env: z.record(z.string(), z.string()).optional(),
+  headers: z.record(z.string(), z.string()).optional(),
+  scope: z.enum(['global', 'project']),
+  projectId: z.string().nullable().optional(),
+  enabled: z.boolean(),
+  machineIds: z.array(z.string()).nullable().optional(),
+});
+export type MachineSyncDesiredMcp = z.infer<typeof machineSyncDesiredMcpSchema>;
+
+export const machineSyncResponseSchema = z.object({
+  syncRevision: z.string().min(1),
+  skills: z.array(machineSyncDesiredSkillSchema),
+  mcpServers: z.array(machineSyncDesiredMcpSchema),
+});
+export type MachineSyncResponse = z.infer<typeof machineSyncResponseSchema>;
 
 export const MACHINE_WIRE = [
   {

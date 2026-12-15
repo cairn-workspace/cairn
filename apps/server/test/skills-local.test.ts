@@ -193,6 +193,11 @@ describe('the skills REST surface (rescanned source)', () => {
         teamId: s.team.id,
         name: 'deploy',
         description: '部署流程',
+        enabled: true,
+        origin: 'cairn',
+        sourceHarness: null,
+        sourceMachineId: null,
+        machineIds: null,
         lifecycle: {
           useCount: 0,
           lastUsedAt: null,

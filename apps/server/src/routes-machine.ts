@@ -13,6 +13,7 @@ import {
   machineEnrollStartBodySchema,
   machineOfflineBodySchema,
   machinePresenceBodySchema,
+  machineSyncPayloadSchema,
   machineToolResultBodySchema,
   machineWorkspaceFileRawErrorSchema,
   machineWorkspaceFileReplySchema,
@@ -85,6 +86,7 @@ import {
 import { openProviderKey } from './services/providers.js';
 import { readRunnerPackages } from './services/runner-packages.js';
 import { readServerVersionInfo } from './services/server-version.js';
+import { computeSyncRevision, ingestMachineSyncReport } from './services/skills-sync.js';
 import { localeOfTeam } from './services/user-locale.js';
 import {
   acceptWorkspaceFile,
@@ -394,14 +396,35 @@ export function createMachineRoutes(ctx: AppContext) {
             openDevin = null;
           }
           const desiredHarnessVersions = getTeamDesiredHarnessVersions(ctx.db, row.teamId);
+          const syncRevision = computeSyncRevision(
+            { db: ctx.db, box: ctx.secretBox, skillsDir: ctx.skillsDir },
+            row.teamId,
+          );
           return c.json({
             ok: true as const,
             ...(openDevin?.apiKey ? { installDevin: true } : {}),
             ...(githubRepos.length > 0 ? { githubRepos } : {}),
             ...(update !== undefined ? { update } : {}),
             ...(Object.keys(desiredHarnessVersions).length > 0 ? { desiredHarnessVersions } : {}),
+            syncRevision,
             ...(reconcile.actions.length > 0 ? { actions: reconcile.actions } : {}),
           });
+        },
+      );
+    })
+
+    .post('/api/machine/sync', async (c) => {
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        async (row, decoded) => {
+          const body = parseWith(machineSyncPayloadSchema, decoded ?? {}, 'body');
+          const bundle = ingestMachineSyncReport(
+            { db: ctx.db, box: ctx.secretBox, skillsDir: ctx.skillsDir },
+            row,
+            body,
+          );
+          return c.json(bundle);
         },
       );
     })

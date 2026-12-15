@@ -422,6 +422,18 @@ export function SkillsPage() {
                         sideOffset={4}
                         className="w-auto min-w-40"
                       >
+                        <KeyedMenuItem
+                          data-testid="skill-row-menu-toggle"
+                          onClick={() =>
+                            live &&
+                            mutations.patchSkillState.mutate({
+                              skillId: skill.name,
+                              enabled: skill.enabled === false,
+                            })
+                          }
+                        >
+                          {skill.enabled === false ? t('启用') : t('停用')}
+                        </KeyedMenuItem>
                         {skill.lifecycle !== undefined && (
                           <KeyedMenuItem
                             shortcut="L"
@@ -449,7 +461,18 @@ export function SkillsPage() {
                     <RowDesc>{skill.description}</RowDesc>
                   </RowText>
                   {(() => {
-                    const meta = [...skillSourceMarks(skill.source, t), ...lifecycleMeta(skill)];
+                    const meta = [
+                      ...(skill.origin === 'local'
+                        ? [
+                            t('本机发现{harness}', {
+                              harness: skill.sourceHarness ? ` · ${skill.sourceHarness}` : '',
+                            }),
+                          ]
+                        : []),
+                      ...(skill.enabled === false ? [t('已停用')] : []),
+                      ...skillSourceMarks(skill.source, t),
+                      ...lifecycleMeta(skill),
+                    ];
                     return (
                       meta.length > 0 && (
                         <RowMeta className="max-sm:flex max-sm:flex-col max-sm:items-end">

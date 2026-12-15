@@ -1,6 +1,12 @@
 export * from './adapter.js';
 export * from './credentials.js';
 export * from './fake-login-matrix.js';
+export {
+  OAR_HARNESS_CONFIG_LOCATIONS,
+  type OarHarnessConfigLocations,
+  type OarHarnessMcpConfigFormat,
+  type OarHarnessMcpConfigLocation,
+} from './harness-config-locations.js';
 export * from './harness-fallback.js';
 export * from './harness-registry.js';
 export * from './lifecycle.js';

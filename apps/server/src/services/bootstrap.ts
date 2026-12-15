@@ -10,7 +10,7 @@ import {
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { AppContext } from '../context.js';
 import type { Db } from '../db/client.js';
-import { machine, project, session, team, todo } from '../db/schema.js';
+import { machine, project, session, skillState, team, todo } from '../db/schema.js';
 import { toTeamRecord } from '../db/seed.js';
 import { nowMs } from '../lib/ids.js';
 import { svcOf } from '../routes-helpers.js';
@@ -130,13 +130,21 @@ export function listTeamSkills(ctx: AppContext, teamId: string) {
     skills.filter((s) => s.computerName === undefined),
     nowMs(),
   );
+  const stateRows = ctx.db.select().from(skillState).all();
+  const stateById = new Map(stateRows.map((r) => [r.skillId, r]));
   return skills.map((s) => {
     const lifecycle = s.computerName === undefined ? lifecycles.get(s.id) : undefined;
+    const st = stateById.get(s.id);
     return skillRecordSchema.parse({
       id: s.id,
       teamId,
       name: s.name,
       description: s.description,
+      enabled: st?.enabled ?? true,
+      origin: st?.origin ?? 'cairn',
+      sourceHarness: st?.sourceHarness ?? null,
+      sourceMachineId: st?.sourceMachineId ?? null,
+      machineIds: st?.machineIds ?? null,
       ...(s.computerName !== undefined ? { computerName: s.computerName } : {}),
       ...withSkillSource(ctx, teamId, s),
       ...(lifecycle !== undefined ? { lifecycle } : {}),

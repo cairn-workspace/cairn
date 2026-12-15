@@ -181,6 +181,11 @@ export const skillState = sqliteTable('skill_state', {
   trackedSince: epochMs('trackedSince').notNull(),
   archivedAt: epochMs('archivedAt'),
   archivedDir: text('archivedDir'),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  origin: text('origin').$type<'cairn' | 'local'>().notNull().default('cairn'),
+  sourceHarness: text('sourceHarness'),
+  sourceMachineId: text('sourceMachineId'),
+  machineIds: json<string[]>('machineIds'),
 });
 
 export const provider = sqliteTable('provider', {
@@ -363,6 +368,17 @@ export const mcpConnector = sqliteTable(
     url: text('url'),
     command: text('command'),
     args: json<string[]>('args'),
+    scope: text('scope').$type<'global' | 'project'>().notNull().default('global'),
+    projectId: text('projectId'),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    machineIds: json<string[]>('machineIds'),
+    origin: text('origin').$type<'cairn' | 'local'>().notNull().default('cairn'),
+    sourceHarness: text('sourceHarness'),
+    sourceMachineId: text('sourceMachineId'),
+    machineAvailability:
+      json<Record<string, { available: boolean; reason?: string | null; checkedAt: number }>>(
+        'machineAvailability',
+      ),
     headerNames: json<string[]>('headerNames').notNull(),
     valuesCipher: text('valuesCipher'),
     authKind: text('authKind').$type<McpConnectorAuthKind>().notNull().default('none'),

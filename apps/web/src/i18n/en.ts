@@ -246,6 +246,22 @@ export const EN: Record<string, string> = {
   对话或浏览器: 'Chat or browser',
   'Coordinator 在这台执行机上运行': 'The Coordinator runs on this Runner',
   '这台执行机的桌面接通后，会显示在这里': 'This Runner’s desktop shows here once it connects',
+  '统一管理远程地址或本机命令（stdio）MCP 服务器，自动同步到所有已接入执行机。':
+    'Manage remote HTTP and local stdio MCP servers in one place, synced automatically across all enrolled runners.',
+  全局: 'Global',
+  '本机发现{harness}': 'Discovered locally{harness}',
+  '本机未安装/不可用': 'Not installed or unavailable on this runner',
+  '已从粘贴的 stdio 配置填入 {name}': 'Filled from pasted stdio config for {name}',
+  已从粘贴的配置填入本机命令: 'Filled local command from pasted config',
+  '远程 HTTP': 'Remote HTTP',
+  '本机命令 (stdio)': 'Local command (stdio)',
+  生效范围: 'Scope',
+  '例如：npx': 'e.g. npx',
+  '例如：-y @modelcontextprotocol/server-filesystem /tmp':
+    'e.g. -y @modelcontextprotocol/server-filesystem /tmp',
+  启用: 'Enable',
+  停用: 'Disable',
+  已停用: 'Disabled',
   'Coordinator 在本机打开浏览器后，会显示在这里':
     'Coordinator’s browser shows here once it opens on this computer',
   执行机在线: 'The Runner is online',
@@ -3044,10 +3060,7 @@ export const EN: Record<string, string> = {
   客服: 'Support',
   AI: 'AI',
   没有找到匹配的应用: 'No matching apps found',
-  '检测到本机命令行（stdio）配置，当前仅支持 https:// 或本机、内网 http:// MCP 地址。':
-    'Local command (stdio) config detected; only https:// or local/private http:// MCP URLs are supported.',
   '自定义 MCP': 'Custom MCP',
-  '通过远程地址添加任意 MCP 服务器。': 'Add any MCP server by remote URL.',
   '尚未添加自定义 MCP 服务器。': 'No custom MCP servers added yet.',
   '{host} · {n} 个工具': '{host} · {n#1 tool|# tools}',
   服务器网址: 'Server URL',

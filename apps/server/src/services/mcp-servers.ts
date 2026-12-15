@@ -30,7 +30,6 @@ import {
 import { isPrivateAddress } from '@cairn/shared/private-address';
 import type {
   AuthorizationServerMetadata,
-  JSONRPCMessage,
   OAuthClientInformationFull,
   OAuthClientMetadata,
   OAuthTokens,
@@ -307,6 +306,15 @@ export function toConnectorRecord(
           : publicUrl(row.url),
     command: row.command ?? null,
     args: row.args ?? null,
+    envKeys: row.transport === 'stdio' ? row.headerNames : [],
+    scope: row.scope,
+    projectId: row.projectId ?? null,
+    enabled: row.enabled,
+    machineIds: row.machineIds ?? null,
+    origin: row.origin,
+    sourceHarness: row.sourceHarness ?? null,
+    sourceMachineId: row.sourceMachineId ?? null,
+    machineAvailability: row.machineAvailability ?? undefined,
     headerNames: row.headerNames,
     authKind: row.authKind,
     account: row.authKind === 'github-app' ? githubAccountOf(deps, row.teamId) : null,
@@ -434,6 +442,26 @@ export const UNCHECKED = {
   checkedAt: null,
 } as const;
 
+export function openStdioEnv(
+  deps: Pick<McpConnectorDeps, 'box'>,
+  row: ConnectorRow,
+): Record<string, string> {
+  if (row.valuesCipher === null) return {};
+  try {
+    return JSON.parse(deps.box.open(row.valuesCipher)) as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+export function openConnectorHeaders(
+  deps: McpConnectorDeps,
+  row: ConnectorRow,
+): Record<string, string> {
+  if (row.transport === 'stdio') return {};
+  return openHeaders(deps, row);
+}
+
 export function listMcpConnectors(
   deps: Pick<McpConnectorDeps, 'db' | 'box'>,
   teamId: string,
@@ -471,6 +499,11 @@ export function createMcpConnector(
         url: null,
         command: safe.command,
         args: safe.args,
+        scope: body.scope ?? 'global',
+        projectId: (body.scope ?? 'global') === 'project' ? (body.projectId ?? null) : null,
+        enabled: body.enabled ?? true,
+        machineIds: body.machineIds ?? null,
+        origin: 'cairn',
         ...sealStdioEnv(deps, body.env ?? {}),
         authKind: 'none',
         status: UNCHECKED.status,
@@ -511,6 +544,11 @@ export function createMcpConnector(
       url: target.url,
       command: null,
       args: null,
+      scope: body.scope ?? 'global',
+      projectId: (body.scope ?? 'global') === 'project' ? (body.projectId ?? null) : null,
+      enabled: body.enabled ?? true,
+      machineIds: body.machineIds ?? null,
+      origin: 'cairn',
       ...sealHeaders(deps, target.headers),
       authKind: staticAuthKind(target.headers),
       status: UNCHECKED.status,
@@ -549,6 +587,8 @@ export function updateMcpConnector(
   )
     throw new HttpError(400, 'this connector is managed by Composio; reconnect it instead');
   let target: ConnectorTarget | null = null;
+  let stdioPatch: { command: string; args: string[] } | null = null;
+  let stdioEnvPatch: ReturnType<typeof sealStdioEnv> | null = null;
   let dropTokens = false;
   const entry = row.catalogId === null ? undefined : mcpCatalogEntry(row.catalogId);
   if (oauth && (patch.token !== undefined || patch.headers !== undefined))
@@ -576,6 +616,15 @@ export function updateMcpConnector(
       target = { url: patch.url, headers: {} };
       dropTokens = row.url === null || new URL(patch.url).origin !== new URL(row.url).origin;
     }
+  } else if (row.transport === 'stdio') {
+    if (patch.command !== undefined || patch.args !== undefined) {
+      const nextCommand = patch.command ?? row.command ?? '';
+      const nextArgs = patch.args ?? row.args ?? [];
+      stdioPatch = assertSafeStdioCommand(nextCommand, nextArgs);
+    }
+    if (patch.env !== undefined) {
+      stdioEnvPatch = sealStdioEnv(deps, patch.env);
+    }
   } else {
     if (patch.token !== undefined || patch.options !== undefined)
       throw new HttpError(
@@ -600,6 +649,19 @@ export function updateMcpConnector(
     .update(mcpConnector)
     .set({
       ...(patch.label !== undefined ? { label: patch.label } : {}),
+      ...(patch.scope !== undefined
+        ? {
+            scope: patch.scope,
+            projectId:
+              patch.scope === 'project' ? (patch.projectId ?? row.projectId ?? null) : null,
+          }
+        : patch.projectId !== undefined
+          ? { projectId: patch.projectId }
+          : {}),
+      ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
+      ...(patch.machineIds !== undefined ? { machineIds: patch.machineIds } : {}),
+      ...(stdioPatch !== null ? { command: stdioPatch.command, args: stdioPatch.args } : {}),
+      ...(stdioEnvPatch !== null ? stdioEnvPatch : {}),
       ...(target !== null
         ? {
             url: target.url,

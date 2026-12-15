@@ -16,6 +16,7 @@ import { ApiError } from '../api/client.js';
 import { useApiMutations } from '../api/hooks.js';
 import { relativeTime } from '../board/rel-time.js';
 import { FORM_CONTROL_CLS, FormField, FormStack } from '../components/form-layout.js';
+import { SegmentedTabs } from '../components/segmented.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Field } from '../components/ui/field.js';
@@ -400,7 +401,11 @@ export function CustomServerDialog({
 }) {
   const { t } = useI18n();
   const mutations = useApiMutations(teamId);
+  const [transport, setTransport] = useState<'http' | 'stdio'>('http');
   const [url, setUrl] = useState('');
+  const [command, setCommand] = useState('');
+  const [argsText, setArgsText] = useState('');
+  const [scope, setScope] = useState<'global' | 'project'>('global');
   const [label, setLabel] = useState('');
   const [slug, setSlug] = useState('');
   const [headers, setHeaders] = useState<HeaderDraft[]>([]);
@@ -416,13 +421,16 @@ export function CustomServerDialog({
   const urlValidation = trimmedUrl === '' ? null : validateMcpConnectorUrl(trimmedUrl);
   const urlError =
     urlValidation !== null && !urlValidation.ok ? mcpUrlErrorMessage(t, urlValidation.issue) : null;
-  const derived = deriveServerIdentity(url);
+  const derived =
+    transport === 'stdio'
+      ? deriveServerIdentity(command ? `https://${command.split('/').pop() ?? 'stdio'}.local` : '')
+      : deriveServerIdentity(url);
   const effectiveLabel = label.trim() !== '' ? label.trim() : derived.label;
   const effectiveSlug = slug.trim() !== '' ? slug.trim() : derived.slug;
   const slugInvalid = slug.trim() !== '' && !mcpConnectorSlugSchema.safeParse(slug.trim()).success;
   const filled = headers.filter((header) => header.name.trim() !== '' && header.value !== '');
   const valid =
-    urlValidation?.ok === true &&
+    (transport === 'stdio' ? command.trim() !== '' : urlValidation?.ok === true) &&
     effectiveLabel !== '' &&
     mcpConnectorSlugSchema.safeParse(effectiveSlug).success;
 
@@ -446,8 +454,23 @@ export function CustomServerDialog({
         parsed: { primary },
       } = await mutations.parseMcpPaste.mutateAsync(raw);
       if (primary.kind === 'stdio') {
-        setPasteError(
-          t('检测到本机命令行（stdio）配置，当前仅支持 https:// 或本机、内网 http:// MCP 地址。'),
+        setTransport('stdio');
+        if (primary.command) setCommand(primary.command);
+        if (Array.isArray(primary.args)) setArgsText(primary.args.join(' '));
+        if (primary.name !== '') setLabel(primary.name);
+        if (primary.slug !== '') setSlug(primary.slug);
+        const parsedEnv = (primary as { env?: Record<string, string> }).env;
+        if (parsedEnv !== undefined) {
+          const entries = Object.entries(parsedEnv);
+          if (entries.length > 0) {
+            setHeaders(entries.map(([name, value]) => ({ name, value: String(value) })));
+            setAdvancedOpen(true);
+          }
+        }
+        setPasteNote(
+          primary.name !== ''
+            ? t('已从粘贴的 stdio 配置填入 {name}', { name: primary.name })
+            : t('已从粘贴的配置填入本机命令'),
         );
         return;
       }
@@ -474,16 +497,32 @@ export function CustomServerDialog({
   const submit = () => {
     if (!live) return onClose();
     setProblem(null);
+    const args = argsText.trim() ? argsText.trim().split(/\s+/) : [];
+    const kv =
+      filled.length > 0
+        ? Object.fromEntries(filled.map((h) => [h.name.trim(), h.value]))
+        : undefined;
     mutations.createMcpConnector.mutate(
-      {
-        kind: 'custom',
-        slug: effectiveSlug,
-        label: effectiveLabel,
-        url: url.trim(),
-        ...(filled.length > 0
-          ? { headers: Object.fromEntries(filled.map((h) => [h.name.trim(), h.value])) }
-          : {}),
-      },
+      transport === 'stdio'
+        ? {
+            kind: 'stdio',
+            slug: effectiveSlug,
+            label: effectiveLabel,
+            command: command.trim(),
+            args,
+            scope,
+            enabled: true,
+            ...(kv ? { env: kv } : {}),
+          }
+        : {
+            kind: 'custom',
+            slug: effectiveSlug,
+            label: effectiveLabel,
+            url: url.trim(),
+            scope,
+            enabled: true,
+            ...(kv ? { headers: kv } : {}),
+          },
       {
         onSuccess: (record) => {
           const message = connectorProblem(t, record);
@@ -520,26 +559,78 @@ export function CustomServerDialog({
       }
     >
       <FormStack className={DIALOG_FORM_CLS}>
-        <FormField label={t('服务器网址')} htmlFor="mcp-url">
-          <Input
-            id="mcp-url"
-            data-testid="mcp-url-input"
-            className={FIELD_CLS}
-            value={url}
-            placeholder="https://mcp.example.com"
-            aria-invalid={urlError !== null}
-            aria-describedby={urlError !== null ? 'mcp-url-error' : undefined}
-            autoFocus
-            spellCheck={false}
-            onChange={(event) => {
-              setUrl(event.target.value);
-              setPasteNote(null);
-              setPasteError(null);
-              if (problem !== null) setProblem(null);
-            }}
-            onPaste={(event) => void handleUrlPaste(event)}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <SegmentedTabs
+            value={transport}
+            label={t('连接方式')}
+            onChange={setTransport}
+            options={[
+              { value: 'http', label: t('远程 HTTP'), testId: 'mcp-transport-http' },
+              { value: 'stdio', label: t('本机命令 (stdio)'), testId: 'mcp-transport-stdio' },
+            ]}
           />
-        </FormField>
+          <SegmentedTabs
+            value={scope}
+            label={t('生效范围')}
+            onChange={setScope}
+            options={[
+              { value: 'global', label: t('全局'), testId: 'mcp-scope-global' },
+              { value: 'project', label: t('项目'), testId: 'mcp-scope-project' },
+            ]}
+          />
+        </div>
+
+        {transport === 'stdio' ? (
+          <>
+            <FormField label={t('启动命令')} htmlFor="mcp-command">
+              <Input
+                id="mcp-command"
+                data-testid="mcp-command-input"
+                className={FIELD_CLS}
+                value={command}
+                placeholder={t('例如：npx')}
+                autoFocus
+                spellCheck={false}
+                onChange={(event) => {
+                  setCommand(event.target.value);
+                  if (problem !== null) setProblem(null);
+                }}
+              />
+            </FormField>
+            <FormField label={t('命令参数')} htmlFor="mcp-args">
+              <Input
+                id="mcp-args"
+                data-testid="mcp-args-input"
+                className={FIELD_CLS}
+                value={argsText}
+                placeholder={t('例如：-y @modelcontextprotocol/server-filesystem /tmp')}
+                spellCheck={false}
+                onChange={(event) => setArgsText(event.target.value)}
+              />
+            </FormField>
+          </>
+        ) : (
+          <FormField label={t('服务器网址')} htmlFor="mcp-url">
+            <Input
+              id="mcp-url"
+              data-testid="mcp-url-input"
+              className={FIELD_CLS}
+              value={url}
+              placeholder="https://mcp.example.com"
+              aria-invalid={urlError !== null}
+              aria-describedby={urlError !== null ? 'mcp-url-error' : undefined}
+              autoFocus
+              spellCheck={false}
+              onChange={(event) => {
+                setUrl(event.target.value);
+                setPasteNote(null);
+                setPasteError(null);
+                if (problem !== null) setProblem(null);
+              }}
+              onPaste={(event) => void handleUrlPaste(event)}
+            />
+          </FormField>
+        )}
 
         {pasteError !== null && (
           <p role="alert" className="-mt-2 m-0 text-ui text-destructive">

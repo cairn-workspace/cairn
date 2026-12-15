@@ -51,6 +51,11 @@ export const skillRecordSchema = z.object({
   name: z.string(),
   description: z.string().nullable(),
   computerName: z.string().optional(),
+  enabled: z.boolean().optional(),
+  origin: z.enum(['cairn', 'local']).optional(),
+  sourceHarness: z.string().nullable().optional(),
+  sourceMachineId: recordId.nullable().optional(),
+  machineIds: z.array(recordId).nullable().optional(),
   source: skillSourceStatusSchema.optional(),
   lifecycle: skillLifecycleSchema.optional(),
 });
@@ -69,6 +74,11 @@ export const archivedSkillSchema = z.object({
 export type ArchivedSkill = z.infer<typeof archivedSkillSchema>;
 
 export const lockSkillBodySchema = z.object({ locked: z.boolean() });
+export const patchSkillStateBodySchema = z.object({
+  enabled: z.boolean().optional(),
+  machineIds: z.array(recordId).nullable().optional(),
+});
+export type PatchSkillStateBody = z.infer<typeof patchSkillStateBodySchema>;
 export type LockSkillBody = z.infer<typeof lockSkillBodySchema>;
 
 export const skillFileBodySchema = z.object({

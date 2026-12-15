@@ -291,6 +291,9 @@ export interface GithubFixture {
 export interface SkillRow {
   name: string;
   description: string;
+  enabled?: boolean;
+  origin?: 'cairn' | 'local';
+  sourceHarness?: string | null;
   computerName?: string;
   source?: SkillSourceStatus;
   lifecycle?: SkillLifecycle;
