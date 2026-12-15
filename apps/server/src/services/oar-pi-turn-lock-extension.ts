@@ -1,10 +1,11 @@
 import { chmodSync, mkdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import type { RestrictedTurnKind } from './report-turn.js';
 
 export const CAIRN_TURN_LOCK_ENV = 'CAIRN_TURN_LOCK_FILE';
 export const CAIRN_TURN_LOCK_EXTENSION_FILENAME = 'cairn-turn-lock.js';
 
-export type TurnLockState = 'locked' | 'open';
+export type TurnLockState = 'open' | 'locked' | `locked:${RestrictedTurnKind}`;
 
 export const CAIRN_TURN_LOCK_EXTENSION_SOURCE = `import { readFileSync } from 'node:fs';
 
@@ -19,19 +20,27 @@ function readTurnLockState(lockPath) {
   }
 }
 
+function lockLabelForState(state) {
+  if (state === 'locked:mail') return 'mail';
+  if (state === 'locked:memory-edit') return 'memory-edit';
+  if (state === 'locked:report') return 'report';
+  return 'restricted';
+}
+
 export default function cairnTurnLockExtension(pi) {
   const lockPath = process.env[ENV_KEY]?.trim();
   if (!lockPath) return;
 
   pi.on('tool_call', (event) => {
-    if (readTurnLockState(lockPath) === 'open') return undefined;
+    const state = readTurnLockState(lockPath);
+    if (state === 'open') return undefined;
     const name = typeof event?.toolName === 'string' ? event.toolName : '';
     if (name.startsWith('mcp__') || PASSTHROUGH_TOOLS.has(name)) {
       return undefined;
     }
     return {
       block: true,
-      reason: \`mail turn cannot call \${name || 'tool'}\`,
+      reason: \`\${lockLabelForState(state)} turn cannot call \${name || 'tool'}\`,
     };
   });
 }

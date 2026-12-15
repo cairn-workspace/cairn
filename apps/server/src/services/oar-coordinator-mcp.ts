@@ -188,8 +188,8 @@ export interface CoordinatorMcpDeps {
     readonly mcpGrant?: readonly string[];
     readonly assertTurnClaim?: () => void;
   };
-  /** Current in-flight turn prompt getter for mail-turn tool restriction checks. */
   readonly turnPrompt?: () => string | null;
+  readonly turnOwnerMessageIds?: () => readonly string[];
 }
 
 export const COORDINATOR_CORE_TOOL_NAMES = [
@@ -1871,8 +1871,14 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     ...tool,
     invoke: async (args) => {
       const prompt = deps.turnPrompt?.() ?? null;
-      if (prompt !== null && turnForcesOutboundApproval(deps.db, prompt)) {
-        refuseRestrictedTurnTool(deps.db, prompt, tool.name, args);
+      if (prompt !== null) {
+        refuseRestrictedTurnTool(
+          deps.db,
+          prompt,
+          tool.name,
+          args,
+          deps.turnOwnerMessageIds?.() ?? [],
+        );
       }
       return tool.invoke(args);
     },

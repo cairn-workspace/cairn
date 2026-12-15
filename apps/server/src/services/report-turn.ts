@@ -7,18 +7,15 @@ import {
   DELIVERABLES_MESSAGE_PREFIX,
   deliverablesMessageSchema,
   MEMORY_TOOLS,
-  REPORT_ACK_KIND,
-  type ReportAckContent,
 } from '@cairn/shared';
 import { eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { actionProposal, build, chiefMessage, chiefThread, message, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
-import { nowMs } from '../lib/ids.js';
 import { safeParseJsonObject } from '../lib/safe-json.js';
 import { safeDecodeURIComponent } from '../lib/safe-uri.js';
 import { resolveToolAttachmentId } from './attachments.js';
-import { insertChiefMessageOnce, isPersonTurn } from './chief-store.js';
+import { isPersonTurn } from './chief-store.js';
 import { memoryEditIdOfPrompt } from './memory-edit-turns.js';
 import { REPORT_PROVENANCE_PREFIX, reportProvenance, turnProvenance } from './turn-provenance.js';
 
@@ -40,13 +37,6 @@ const REPORT_OPEN_TOOLS = new Set([
   'projects',
   'docs',
   'notify_user',
-]);
-const REPORT_REF_TOOLS = new Set([
-  'attachment',
-  'notify_user',
-  'complete_todos',
-  'archive_todos',
-  'message_thread',
 ]);
 
 const MAIL_TURN_OPEN_TOOLS: ReadonlySet<string> = new Set([
@@ -176,6 +166,19 @@ function reportTurnAllows(
   return false;
 }
 
+export type RestrictedTurnKind = 'mail' | 'memory-edit' | 'report';
+
+export function restrictedTurnKind(
+  db: Db,
+  prompt: string | null,
+  ownerMessageIds: readonly string[] = [],
+): RestrictedTurnKind | null {
+  if (turnForcesOutboundApproval(db, prompt)) return 'mail';
+  if (memoryEditIdOfPrompt(prompt) !== null) return 'memory-edit';
+  if (isReportTurn(prompt) && !isPersonTurn({ prompt, ownerMessageIds })) return 'report';
+  return null;
+}
+
 export function refuseRestrictedTurnTool(
   db: Db,
   prompt: string | null,
@@ -183,15 +186,16 @@ export function refuseRestrictedTurnTool(
   params: Record<string, unknown> = {},
   ownerMessageIds: readonly string[] = [],
 ): void {
-  if (turnForcesOutboundApproval(db, prompt)) {
+  const kind = restrictedTurnKind(db, prompt, ownerMessageIds);
+  if (kind === null) return;
+  if (kind === 'mail') {
     if (mailTurnAllows(name, params)) return;
     throw new HttpError(403, `mail turn cannot call ${name}`);
   }
-  if (memoryEditIdOfPrompt(prompt) !== null) {
+  if (kind === 'memory-edit') {
     if ((MEMORY_TOOLS as readonly string[]).includes(name)) return;
     throw new HttpError(403, `memory-edit turn cannot call ${name}`);
   }
-  if (!isReportTurn(prompt) || isPersonTurn({ prompt, ownerMessageIds })) return;
   const ref = reportRefOfPrompt(prompt);
   if (ref !== null && reportTurnAllows(db, ref, name, params)) return;
   throw new HttpError(403, `report turn cannot call ${name}`);
@@ -218,16 +222,6 @@ export function reportRefCurrent(db: Db, ref: ReportRef): boolean {
     .where(eq(build.id, ref.buildId))
     .get();
   return stored?.attachmentId === ref.attachmentId;
-}
-
-function reportOriginGone(db: Db, ref: ReportRef): boolean {
-  if (ref.originThreadId === null) return false;
-  const origin = db
-    .select({ archivedAt: chiefThread.archivedAt })
-    .from(chiefThread)
-    .where(eq(chiefThread.id, ref.originThreadId))
-    .get();
-  return origin === undefined || origin.archivedAt !== null;
 }
 
 type ReportKey = Pick<ReportRef, 'todoId' | 'buildId' | 'attachmentId'>;

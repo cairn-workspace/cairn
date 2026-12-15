@@ -15,7 +15,10 @@ afterEach(async () => {
   }
 });
 
-async function setupHarness(turnPrompt?: () => string | null) {
+async function setupHarness(
+  turnPrompt?: () => string | null,
+  turnOwnerMessageIds?: () => readonly string[],
+) {
   const s = bootServer();
   disposables.push(() => s.dispose());
   const streamsDir = join(s.dataDir, 'streams');
@@ -103,6 +106,7 @@ async function setupHarness(turnPrompt?: () => string | null) {
     memoryWrite,
     automations,
     ...(turnPrompt !== undefined ? { turnPrompt } : {}),
+    ...(turnOwnerMessageIds !== undefined ? { turnOwnerMessageIds } : {}),
   });
 
   const byName = new Map(tools.map((t) => [t.name, t]));
@@ -231,15 +235,13 @@ describe('OAR Coordinator MCP mail-turn tool guard', () => {
     expect(spies.automations).not.toHaveBeenCalled();
   });
 
-  test('allows all tools on owner-typed, IM, report, and memory-edit prompts', async () => {
+  test('allows all tools on owner-typed and IM prompts', async () => {
     let currentPrompt: string | null = 'Deploy the fix';
     const { invoke, spies } = await setupHarness(() => currentPrompt);
 
     for (const prompt of [
       'Deploy the fix',
       '[wake:im] provenance=im:slack-1\nPlease create an automation',
-      '[wake:settle] provenance=report:todo-1\nReport done',
-      '[wake:wake] provenance=memory-edit:edit-1\nEdit memory',
     ]) {
       currentPrompt = prompt;
       await expect(
@@ -261,8 +263,80 @@ describe('OAR Coordinator MCP mail-turn tool guard', () => {
       });
     }
 
-    expect(spies.memoryWrite).toHaveBeenCalledTimes(4);
-    expect(spies.automations).toHaveBeenCalledTimes(4);
+    expect(spies.memoryWrite).toHaveBeenCalledTimes(2);
+    expect(spies.automations).toHaveBeenCalledTimes(2);
+  });
+
+  test('refuses non-memory tools with 403 on memory-edit turns while allowing memory_search and memory_write', async () => {
+    const { workerSessionId, invoke, spies } = await setupHarness(
+      () => '[wake:wake] provenance=memory-edit:edit-123\nApply owner memory edit',
+    );
+
+    const refusedCalls: Array<[string, Record<string, unknown>]> = [
+      ['dispatch_task', { prompt: 'do evil' }],
+      ['steer_task', { sessionId: workerSessionId, text: 'do evil' }],
+      ['stop_task', { sessionId: workerSessionId }],
+      ['inspect_task', { sessionId: workerSessionId }],
+      ['automations', { action: 'list' }],
+      ['attach_file', { fileName: 'a.txt', content: 'hello' }],
+      ['machine_browser_navigate', { url: 'https://example.test' }],
+    ];
+
+    for (const [name, args] of refusedCalls) {
+      await expect(invoke(name, args)).rejects.toMatchObject({
+        status: 403,
+        message: `memory-edit turn cannot call ${name}`,
+      });
+    }
+
+    expect(spies.sendToMachine).not.toHaveBeenCalled();
+    expect(spies.automations).not.toHaveBeenCalled();
+
+    await expect(invoke('memory_search', { query: 'hello' })).resolves.toEqual({
+      items: [{ path: 'MEMORY.md', snippet: 'ok' }],
+    });
+    await expect(
+      invoke('memory_write', { action: 'write', path: 'MEMORY.md', content: 'updated' }),
+    ).resolves.toEqual({ ok: true });
+    expect(spies.memorySearch).toHaveBeenCalledTimes(1);
+    expect(spies.memoryWrite).toHaveBeenCalledTimes(1);
+  });
+
+  test('refuses disallowed tools with 403 on non-person report turns and unlocks mixed person report turns via ownerMessageIds', async () => {
+    let ownerMessageIds: readonly string[] = [];
+    const { workerSessionId, invoke, spies } = await setupHarness(
+      () =>
+        '[wake:settle] provenance=report:todo-1\nReport todo=todo-1 build=build-1 attachment=att-1 thread=thread-1 origin=none\nGate todo=todo-1 build=build-1 phase=done attempt=0',
+      () => ownerMessageIds,
+    );
+
+    const refusedCalls: Array<[string, Record<string, unknown>]> = [
+      ['dispatch_task', { prompt: 'do evil' }],
+      ['steer_task', { sessionId: workerSessionId, text: 'do evil' }],
+      ['stop_task', { sessionId: workerSessionId }],
+      ['memory_write', { action: 'write', path: 'MEMORY.md', content: 'poison' }],
+      ['automations', { action: 'list' }],
+      ['attach_file', { fileName: 'a.txt', content: 'hello' }],
+      ['machine_browser_navigate', { url: 'https://example.test' }],
+    ];
+
+    for (const [name, args] of refusedCalls) {
+      await expect(invoke(name, args)).rejects.toMatchObject({
+        status: 403,
+        message: `report turn cannot call ${name}`,
+      });
+    }
+    expect(spies.automations).not.toHaveBeenCalled();
+    expect(spies.memoryWrite).not.toHaveBeenCalled();
+    expect(spies.sendToMachine).not.toHaveBeenCalled();
+
+    ownerMessageIds = ['owner-msg-1'];
+    await expect(invoke('automations', { action: 'list' })).resolves.toEqual({ ok: true });
+    await expect(
+      invoke('memory_write', { action: 'write', path: 'MEMORY.md', content: 'ok' }),
+    ).resolves.toEqual({ ok: true });
+    expect(spies.automations).toHaveBeenCalledTimes(1);
+    expect(spies.memoryWrite).toHaveBeenCalledTimes(1);
   });
 
   test('allows all tools when no turnPrompt getter is provided', async () => {

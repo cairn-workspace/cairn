@@ -50,7 +50,6 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/model-liveness.ts:minProbeCache': 'same teamId-keyed probe cache',
   'apps/server/src/services/push.ts:GONE_STATUSES': 'constant lookup table',
   'apps/server/src/services/report-turn.ts:REPORT_OPEN_TOOLS': 'constant lookup table',
-  'apps/server/src/services/report-turn.ts:REPORT_REF_TOOLS': 'constant lookup table',
   'apps/daemon/src/runtime/acp/adapter.ts:ACP_UNSUPPORTED_CLIENT_METHODS': 'constant lookup table',
   'apps/daemon/src/runtime/acp/adapter.ts:ACP_ASK_USER_METHODS': 'constant lookup table',
   'apps/server/src/services/thread-pr.ts:_PASSING_CONCLUSIONS': 'constant lookup table',

@@ -412,6 +412,9 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         threadId: row.buildId,
         kind,
         prompt: row.prompt ?? '',
+        ...(row.ownerMessageIds !== undefined && row.ownerMessageIds !== null
+          ? { ownerMessageIds: row.ownerMessageIds }
+          : {}),
         messageId: row.id,
         projectId,
         ...(unseenWakeBeforeRun ? { suppressTextStream: true } : {}),

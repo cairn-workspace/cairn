@@ -90,6 +90,32 @@ describe('cairn-turn-lock Pi extension', () => {
     expect(onToolCall?.({ toolName: 'write' })).toBeUndefined();
   });
 
+  test('reports accurate block reasons for mail, memory-edit, and report turn locks', async () => {
+    const dir = makeTempDir('cairn-turn-lock-kinds-');
+    const extPath = join(dir, 'cairn-turn-lock.mjs');
+    writeFileSync(extPath, CAIRN_TURN_LOCK_EXTENSION_SOURCE, 'utf8');
+
+    const lockFile = join(dir, 'locks', 'sess-kinds.lock');
+    process.env[CAIRN_TURN_LOCK_ENV] = lockFile;
+
+    const handlers = await loadExtension(extPath);
+    const onToolCall = handlers.get('tool_call');
+    expect(onToolCall).toBeDefined();
+
+    for (const [state, expectedReason] of [
+      ['locked:mail', 'mail turn cannot call bash'],
+      ['locked:memory-edit', 'memory-edit turn cannot call bash'],
+      ['locked:report', 'report turn cannot call bash'],
+    ] as const) {
+      writeTurnLockFile(lockFile, state);
+      expect(onToolCall?.({ toolName: 'bash' })).toEqual({
+        block: true,
+        reason: expectedReason,
+      });
+      expect(onToolCall?.({ toolName: 'mcp__cairn__memory_write' })).toBeUndefined();
+    }
+  });
+
   test('does not register any handler when CAIRN_TURN_LOCK_FILE is unset', async () => {
     const dir = makeTempDir('cairn-turn-lock-unset-');
     const extPath = join(dir, 'cairn-turn-lock.mjs');

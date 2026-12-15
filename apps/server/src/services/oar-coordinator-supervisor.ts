@@ -93,7 +93,7 @@ import {
 import type { OarStreamStore } from './oar-stream-store.js';
 import { coordinatorPiProviderIds, providerIdOfModel } from './oar-worker-dispatch.js';
 import type { ProviderCredentialStateMachine } from './provider-state-machine.js';
-import { turnForcesOutboundApproval } from './report-turn.js';
+import { restrictedTurnKind } from './report-turn.js';
 import { activeServerPiProviders } from './server-host-accounts.js';
 import { scanLocalSkills } from './skills.js';
 import { buildCoordinatorShipPromptSection } from './task-ship.js';
@@ -111,6 +111,7 @@ export interface CoordinatorTurnInput {
   readonly threadId: string;
   readonly kind: CoordinatorTurnKind;
   readonly prompt: string;
+  readonly ownerMessageIds?: readonly string[];
   readonly messageId?: string;
   readonly projectId?: string | null;
   readonly runtime?: CoordinatorHarnessRuntime;
@@ -210,6 +211,7 @@ interface ManagedThreadSession {
   env?: Readonly<Record<string, string>>;
   readonly turnLockFile?: string;
   readonly turnPromptRef: { current: string | null };
+  readonly turnOwnerMessageIdsRef: { current: readonly string[] };
   lastUsageTotals?: {
     input: number;
     output: number;
@@ -636,6 +638,7 @@ export class OarCoordinatorSupervisor {
       ensureCoordinatorWorkspace(this.deps.streamsDir, input.threadId);
 
     const turnPromptRef: { current: string | null } = { current: null };
+    const turnOwnerMessageIdsRef: { current: readonly string[] } = { current: [] };
     const mcpMount = await mountCoordinatorMcpServers({
       db: this.deps.db,
       store: this.deps.store,
@@ -657,6 +660,7 @@ export class OarCoordinatorSupervisor {
       ...(this.deps.reposDir !== undefined ? { reposDir: this.deps.reposDir } : {}),
       socketDirectory,
       turnPrompt: () => turnPromptRef.current,
+      turnOwnerMessageIds: () => turnOwnerMessageIdsRef.current,
       ...(this.deps.logger !== undefined ? { logger: this.deps.logger } : {}),
       ...(this.deps.mcpPorts ?? {}),
       ...(this.deps.connectorBroker !== undefined
@@ -709,6 +713,7 @@ export class OarCoordinatorSupervisor {
         ...(piEnv !== undefined ? { env: piEnv } : {}),
         ...(turnLockFile !== undefined ? { turnLockFile } : {}),
         turnPromptRef,
+        turnOwnerMessageIdsRef,
         idleCompactTimer: null,
         live,
         pendingHandoff: live.recoveredFreshNative === true || runtimeSwitched,
@@ -982,11 +987,14 @@ export class OarCoordinatorSupervisor {
         }
       },
     };
+    const ownerMessageIds = input.ownerMessageIds ?? [];
     managed.turnPromptRef.current = input.prompt;
+    managed.turnOwnerMessageIdsRef.current = ownerMessageIds;
     if (managed.turnLockFile !== undefined) {
+      const restricted = restrictedTurnKind(this.deps.db, input.prompt, ownerMessageIds);
       writeTurnLockFile(
         managed.turnLockFile,
-        turnForcesOutboundApproval(this.deps.db, input.prompt) ? 'locked' : 'open',
+        restricted !== null ? `locked:${restricted}` : 'open',
       );
     }
 
