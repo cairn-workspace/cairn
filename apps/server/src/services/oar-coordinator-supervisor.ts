@@ -483,6 +483,7 @@ export class OarCoordinatorSupervisor {
   private readonly defaultRuntime: CoordinatorHarnessRuntime;
   private readonly loadAppendSystemPrompt: AppendSystemPromptLoader;
   private readonly threads = new Map<string, ManagedThreadSession>();
+  private readonly pendingDisposals = new Map<string, Promise<void>>();
   private readonly reanchorTracker = new PromptReanchorTracker();
 
   constructor(private readonly deps: OarCoordinatorSupervisorDeps) {
@@ -548,6 +549,9 @@ export class OarCoordinatorSupervisor {
         .sort()
         .join(','),
     ].join('##');
+    while (this.pendingDisposals.has(input.threadId)) {
+      await this.pendingDisposals.get(input.threadId);
+    }
     const existing = this.threads.get(input.threadId);
     if (existing) {
       if (
@@ -1516,23 +1520,32 @@ export class OarCoordinatorSupervisor {
     await this.disposeManagedSession(threadId, managed);
   }
 
-  private async disposeManagedSession(
-    threadId: string,
-    managed: ManagedThreadSession,
-  ): Promise<void> {
+  private disposeManagedSession(threadId: string, managed: ManagedThreadSession): Promise<void> {
     this.reanchorTracker.reset(threadId);
     clearSessionMemoryPrefix(threadId, this.deps.db);
     if (this.threads.get(threadId) === managed) {
       this.threads.delete(threadId);
     }
-    try {
-      await managed.live.dispose();
-    } finally {
-      await managed.mcpMount.close();
-      if (managed.turnLockFile !== undefined) {
-        removeTurnLockFile(managed.turnLockFile);
-      }
-    }
+    const prev = this.pendingDisposals.get(threadId) ?? Promise.resolve();
+    const task = prev
+      .catch(() => {})
+      .then(async () => {
+        try {
+          await managed.live.dispose();
+        } finally {
+          await managed.mcpMount.close();
+          if (managed.turnLockFile !== undefined) {
+            removeTurnLockFile(managed.turnLockFile);
+          }
+        }
+      })
+      .finally(() => {
+        if (this.pendingDisposals.get(threadId) === task) {
+          this.pendingDisposals.delete(threadId);
+        }
+      });
+    this.pendingDisposals.set(threadId, task);
+    return task;
   }
 
   async disposeAll(): Promise<void> {
