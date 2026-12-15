@@ -1417,6 +1417,7 @@ export function useApiMutations(teamId: string | undefined) {
       onMutate: (input) =>
         optimisticTodo(qc, teamId ?? '', input.id, {
           archivedAt: input.archived ? Date.now() : null,
+          ...(input.archived ? { section: null } : {}),
         }),
       onSuccess: (record, input, optimistic) => {
         optimistic?.settle();

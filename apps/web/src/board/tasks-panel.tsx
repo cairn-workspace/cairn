@@ -1,6 +1,6 @@
 import { IN_PROGRESS_PHASES, type OarSession } from '@cairn/shared';
 import { cn } from 'cn';
-import { ChevronRight, CircleCheck, X } from 'lucide-react';
+import { Archive, ChevronRight, CircleCheck, RotateCw, X } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useApiMutations, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
@@ -20,6 +20,7 @@ import { useKeyCommand } from '../keymap/keymap.js';
 import { groupHelpersByParent } from '../oar/helper-sessions.js';
 import { HelperSubRows } from '../oar/helper-sub-rows.js';
 import { oarSessionIdOfTodo } from '../oar/session-link.js';
+import { toastArchived } from './archive-toast.js';
 import { DRAWER_ROW, DRAWER_SECTION_LABEL, ROW_STACK } from './drawer-rows.js';
 import { compactAge, relativeTime, shortDate } from './rel-time.js';
 import { StopAndDoneConfirm } from './stop-and-done-confirm.js';
@@ -28,9 +29,12 @@ import {
   ACTIVE_SECTIONS,
   type ActiveSection,
   bySection,
+  canArchiveTodo,
+  canRetryTodo,
   deadEndBlockers,
   glyphOf,
   isWaiting,
+  leftControlOf,
   type QuestionTarget,
   questionRowCopy,
   SECTION_LABEL,
@@ -106,14 +110,16 @@ function SectionHeader({
   section,
   count,
   flash = false,
+  action,
 }: {
   section: TaskSection;
   count: number;
   flash?: boolean;
+  action?: ReactNode;
 }) {
   const { t } = useI18n();
   const accent = isWaiting(section);
-  return (
+  const heading = (
     <h3 className={DRAWER_SECTION_LABEL}>
       {t(SECTION_LABEL[section])}
       <span
@@ -124,6 +130,13 @@ function SectionHeader({
         {count}
       </span>
     </h3>
+  );
+  if (action == null) return heading;
+  return (
+    <div className="flex items-center justify-between gap-2 pr-1">
+      {heading}
+      {action}
+    </div>
   );
 }
 
@@ -308,6 +321,8 @@ function PanelTaskRow({
   onOpenHelper?: ((helper: OarSession, parentTodo: TaskEntry['todo']) => void) | undefined;
 }) {
   const { t } = useI18n();
+  const { live, teamId } = useLiveData();
+  const mutations = useApiMutations(teamId);
   const { markDone, dialogs } = useMarkDone(entry.todo);
   const copy: TaskRowCopy = taskRowCopy(entry, undefined, lookup);
   const relationLinks = taskRelationLinks(entry.todo, entries);
@@ -341,13 +356,82 @@ function PanelTaskRow({
     entry.todo.waitingOn != null ||
     (entry.section === 'working' && (entry.todo.retry != null || entry.todo.quotaWait != null));
   const open = () => onOpenThread(entry.todo.id);
-  const unfinishable = canMarkDone(entry.todo) ? null : unfinishableLead(entry.todo);
+  const leftControl = leftControlOf(entry.todo);
+  const unfinishable = leftControl === 'checkbox' ? null : unfinishableLead(entry.todo);
+  const showRetry = leftControl === 'status-icon' && canRetryTodo(entry.todo);
+  const showArchive = showRetry && canArchiveTodo(entry.todo);
+  const retry = () => {
+    if (!live) {
+      blockDemoWrite();
+      return;
+    }
+    mutations.orchestrateTodo.mutate(entry.todo.id, {
+      onSuccess: () => toastSuccess(t('已重新提交重试')),
+      onError: (error) => toastError(t('无法重试任务，请重试。'), error),
+    });
+  };
+  const archive = () => {
+    if (!live) {
+      blockDemoWrite();
+      return;
+    }
+    void mutations.setTodoArchived.mutateAsync({ id: entry.todo.id, archived: true }).then(
+      () =>
+        toastArchived(t, entry.todo.title, (handlers) => {
+          void mutations.setTodoArchived
+            .mutateAsync({ id: entry.todo.id, archived: false })
+            .catch((error: unknown) => handlers.onError(error));
+        }),
+      (error: unknown) => toastError(t('无法归档任务。'), error),
+    );
+  };
+  const actions =
+    showRetry || showArchive ? (
+      <>
+        {showRetry && (
+          <IconTooltip
+            label={t('重试')}
+            trigger={
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                data-testid="task-row-retry"
+                aria-label={t('重试：{title}', { title: entry.todo.title })}
+                disabled={mutations.orchestrateTodo.isPending}
+                onClick={retry}
+                className="size-6 text-content-secondary hover:text-foreground pointer-coarse:size-9"
+              />
+            }
+          >
+            <RotateCw aria-hidden className="size-3.5" strokeWidth={1.75} />
+          </IconTooltip>
+        )}
+        {showArchive && (
+          <IconTooltip
+            label={t('归档')}
+            trigger={
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                data-testid="task-row-archive"
+                aria-label={t('归档：{title}', { title: entry.todo.title })}
+                disabled={mutations.setTodoArchived.isPending}
+                onClick={archive}
+                className="size-6 text-content-secondary hover:text-foreground pointer-coarse:size-9"
+              />
+            }
+          >
+            <Archive aria-hidden className="size-3.5" strokeWidth={1.75} />
+          </IconTooltip>
+        )}
+      </>
+    ) : null;
   return (
     <>
       <TaskRow
         title={entry.todo.title}
         glyph={unfinishable?.glyph ?? glyphOf(entry)}
-        {...(unfinishable === null ? {} : { why: t(unfinishable.why) })}
+        {...(unfinishable?.why != null ? { why: t(unfinishable.why) } : {})}
         word={t(copy.word)}
         what={t(copy.what.key, copy.what.params)}
         where={copy.where === null ? null : t(copy.where)}
@@ -359,7 +443,7 @@ function PanelTaskRow({
         {...(place !== undefined ? { place } : {})}
         muted={entry.section === 'resolved'}
         check={
-          unfinishable === null
+          leftControl === 'checkbox'
             ? {
                 label: t('选择：{title}', { title: entry.todo.title }),
                 checked: selected,
@@ -367,6 +451,7 @@ function PanelTaskRow({
               }
             : 'none'
         }
+        actions={actions}
         menu={
           <TaskRowMenu
             todo={entry.todo}
@@ -448,6 +533,46 @@ export function TasksPanel({
     return () => list.removeEventListener('keydown', onKey);
   }, [openThreadId]);
   const { live: connected, teamId } = useLiveData();
+  const mutations = useApiMutations(teamId);
+  const [archivingFailed, setArchivingFailed] = useState(false);
+  const archiveAllFailed = async () => {
+    const failedTodos = groups.failed.map((entry) => entry.todo);
+    if (failedTodos.length === 0 || archivingFailed) return;
+    if (!connected) {
+      blockDemoWrite();
+      return;
+    }
+    setArchivingFailed(true);
+    try {
+      const results = await Promise.allSettled(
+        failedTodos.map((todo) =>
+          mutations.setTodoArchived.mutateAsync({ id: todo.id, archived: true }),
+        ),
+      );
+      const succeeded = failedTodos.filter((_, index) => results[index]?.status === 'fulfilled');
+      if (succeeded.length > 0) {
+        toastSuccess(t('已归档 {n} 个失败任务', { n: succeeded.length }), {
+          label: t('撤销'),
+          onClick: () => {
+            void Promise.allSettled(
+              succeeded.map((todo) =>
+                mutations.setTodoArchived.mutateAsync({ id: todo.id, archived: false }),
+              ),
+            ).then((undoResults) => {
+              if (undoResults.some((result) => result.status === 'rejected')) {
+                toastError(t('无法撤销归档。'), null);
+              }
+            });
+          },
+        });
+      }
+      if (succeeded.length < failedTodos.length) {
+        toastError(t('无法归档任务。'), null);
+      }
+    } finally {
+      setArchivingFailed(false);
+    }
+  };
   const projects = useProjects(teamId, connected && projectId === null).data;
   const ambiguous = titlesNeedingProject(entries);
   const rowPlace = (entry: TaskEntry) => {
@@ -533,7 +658,25 @@ export function TasksPanel({
                   data-section={section}
                   className={ROW_STACK}
                 >
-                  <SectionHeader section={section} count={n} flash={received(section)} />
+                  <SectionHeader
+                    section={section}
+                    count={n}
+                    flash={received(section)}
+                    action={
+                      section === 'failed' ? (
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          data-testid="failed-archive-all"
+                          disabled={archivingFailed}
+                          onClick={() => void archiveAllFailed()}
+                          className="h-6 px-2 text-caption font-normal text-content-secondary hover:text-foreground"
+                        >
+                          {t('全部归档')}
+                        </Button>
+                      ) : null
+                    }
+                  />
                   {section === 'needs_input' && questionRows}
                   {groups[section].map(row)}
                 </section>

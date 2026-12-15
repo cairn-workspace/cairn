@@ -15,6 +15,96 @@ export const PHASE_VALUES = [
 
 export type Phase = (typeof PHASE_VALUES)[number];
 
+export type TodoPhaseAction = 'complete' | 'retry' | 'archive' | 'open';
+
+export type TodoLeftControl = 'checkbox' | 'status-icon';
+
+export type TodoContractSection = 'needs_input' | 'failed' | 'up_next' | 'working' | 'resolved';
+
+export interface TodoPhaseContractEntry {
+  readonly section: TodoContractSection;
+  readonly leftControl: TodoLeftControl;
+  readonly allowedActions: readonly TodoPhaseAction[];
+  readonly primaryAction: TodoPhaseAction;
+}
+
+export const TODO_PHASE_CONTRACT: Readonly<Record<Phase, TodoPhaseContractEntry>> = {
+  todo: {
+    section: 'up_next',
+    leftControl: 'checkbox',
+    allowedActions: ['complete', 'archive', 'open'],
+    primaryAction: 'open',
+  },
+  queued: {
+    section: 'working',
+    leftControl: 'checkbox',
+    allowedActions: ['complete', 'archive', 'open'],
+    primaryAction: 'open',
+  },
+  planning: {
+    section: 'working',
+    leftControl: 'checkbox',
+    allowedActions: ['complete', 'archive', 'open'],
+    primaryAction: 'open',
+  },
+  confirm: {
+    section: 'needs_input',
+    leftControl: 'checkbox',
+    allowedActions: ['complete', 'archive', 'open'],
+    primaryAction: 'open',
+  },
+  building: {
+    section: 'working',
+    leftControl: 'checkbox',
+    allowedActions: ['complete', 'archive', 'open'],
+    primaryAction: 'open',
+  },
+  needs_input: {
+    section: 'needs_input',
+    leftControl: 'checkbox',
+    allowedActions: ['complete', 'archive', 'open'],
+    primaryAction: 'open',
+  },
+  done: {
+    section: 'resolved',
+    leftControl: 'status-icon',
+    allowedActions: ['archive', 'open'],
+    primaryAction: 'open',
+  },
+  failed: {
+    section: 'failed',
+    leftControl: 'status-icon',
+    allowedActions: ['retry', 'archive', 'open'],
+    primaryAction: 'retry',
+  },
+  stopped: {
+    section: 'resolved',
+    leftControl: 'status-icon',
+    allowedActions: ['retry', 'archive', 'open'],
+    primaryAction: 'retry',
+  },
+  closed: {
+    section: 'resolved',
+    leftControl: 'status-icon',
+    allowedActions: ['open'],
+    primaryAction: 'open',
+  },
+};
+
+export function todoPhaseContract(phase: Phase): TodoPhaseContractEntry {
+  return TODO_PHASE_CONTRACT[phase];
+}
+
+export function todoAllowsAction(phase: string, action: TodoPhaseAction): boolean {
+  const entry = (TODO_PHASE_CONTRACT as Record<string, TodoPhaseContractEntry | undefined>)[phase];
+  return entry?.allowedActions.includes(action) ?? false;
+}
+
+export function todoLeftControl(phase: string): TodoLeftControl {
+  const entry = (TODO_PHASE_CONTRACT as Record<string, TodoPhaseContractEntry | undefined>)[phase];
+  return entry?.leftControl ?? 'status-icon';
+}
+
 export const PHASE_SEMANTICS: Readonly<Record<Phase, string>> = {
   todo: UI_SHARED['phase.todo.semantics'].zh,
   queued: UI_SHARED['phase.queued.semantics'].zh,

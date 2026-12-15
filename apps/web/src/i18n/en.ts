@@ -454,6 +454,12 @@ export const EN: Record<string, string> = {
   '{name} 的菜单': '{name} menu',
   '无法归档项目。': 'Could not archive the project.',
   '已归档「{title}」': 'Archived "{title}"',
+  全部归档: 'Archive all',
+  '已归档 {n} 个失败任务': 'Archived {n} failed tasks',
+  '重试：{title}': 'Retry: {title}',
+  '归档：{title}': 'Archive: {title}',
+  已重新提交重试: 'Retry submitted',
+  '无法重试任务，请重试。': 'Could not retry the task. Try again.',
   '无法撤销归档。': 'Could not undo the archive.',
   '无法移动项目。': 'Could not move the project.',
   有任务在等你: 'A task is waiting on you',
@@ -826,8 +832,6 @@ export const EN: Record<string, string> = {
   筛选: 'Filter',
   打开: 'Open',
   已关闭: 'Closed',
-  '运行失败，重新运行后才能完成': 'The run failed; rerun it before marking it done',
-  '已归档，不能标记完成': 'Archived, so it cannot be marked done',
   'Coordinator 在问你，到对话里回答':
     'A question from the Coordinator; answer it in the conversation',
   上一页: 'Previous page',
@@ -2468,7 +2472,6 @@ export const EN: Record<string, string> = {
     'Could not start the update. Check that a Runner is online and try again.',
   立即重试: 'Retry now',
   '即将自动重试（第 {attempt} 次）': 'Retrying automatically soon (attempt {attempt})',
-  '自动重试中，重新运行后才能完成': 'Retrying automatically; rerun it before marking it done',
   '环境初始化失败，已停止自动重试': 'Setup hook failed; automatic retries stopped',
   '请修复项目的环境初始化脚本后重试。': 'Fix the workspace setup hook or environment, then retry.',
   '缺少所需工具（{tool}），已停止自动重试':
@@ -2650,7 +2653,6 @@ export const EN: Record<string, string> = {
   '撤销设备？': 'Revoke device?',
   '已通知停止，执行端确认后这 {n} 个任务会标记为完成。':
     'Stop requested; {n#1 task|# tasks} will be marked done after runner confirmation.',
-  '已停止，重新运行后才能完成': 'Stopped; rerun before marking complete',
   跳到未回答的问题: 'Jump to unanswered question',
   '将保存 {secrets} 条机密，{envs} 条环境变量':
     'Will save {secrets#1 secret|# secrets} and {envs#1 env var|# env vars}',

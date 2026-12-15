@@ -1,7 +1,7 @@
 import { cn } from 'cn';
 import { type ReactNode, useId } from 'react';
 import { IconTooltip } from '../icon-tooltip.js';
-import type { GlyphKind } from '../status-glyph.js';
+import { type GlyphKind, StatusGlyph } from '../status-glyph.js';
 import { Button } from '../ui/button.js';
 import { Checkbox } from '../ui/checkbox.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.js';
@@ -23,6 +23,7 @@ export interface TaskRowProps {
   muted?: boolean;
   check?: { label: string; onCheck: () => void; checked?: boolean } | 'none';
   why?: string;
+  actions?: ReactNode;
   menu?: ReactNode;
   below?: ReactNode;
   onOpen?: () => void;
@@ -54,6 +55,18 @@ export function taskMarkOf(glyph: TaskRowGlyph, waiting: boolean): TaskMark {
 }
 
 function Mark({ mark }: { mark: TaskMark }) {
+  if (mark === 'failed') {
+    return (
+      <span
+        aria-hidden="true"
+        data-slot="task-status-icon"
+        data-status-icon="failed"
+        className="inline-flex items-center justify-center"
+      >
+        <StatusGlyph kind="failed" className="size-3.5 text-destructive" />
+      </span>
+    );
+  }
   return <span aria-hidden="true" data-slot="task-mark" data-mark={mark} />;
 }
 
@@ -72,6 +85,7 @@ export function TaskRow({
   muted = false,
   check,
   why,
+  actions,
   menu,
   below,
   onOpen,
@@ -107,7 +121,8 @@ export function TaskRow({
               ROW_PAD,
               twoLine ? 'h-auto' : 'h-(--row-h) pointer-coarse:h-11',
               shape,
-              menu != null && 'pointer-coarse:pr-12',
+              actions != null && 'pr-22 pointer-coarse:pr-28',
+              actions == null && menu != null && 'pointer-coarse:pr-12',
               below != null && 'hover:bg-transparent dark:hover:bg-transparent',
             )}
           />
@@ -144,7 +159,8 @@ export function TaskRow({
                 data-slot="task-row-stamp"
                 className={cn(
                   'flex-none text-caption text-content-secondary tabular-nums',
-                  menu != null &&
+                  actions == null &&
+                    menu != null &&
                     'pointer-fine:group-hover/task:mr-7 pointer-fine:group-focus-within/task:mr-7 pointer-fine:group-has-aria-expanded/task:mr-7',
                 )}
               >
@@ -220,12 +236,31 @@ export function TaskRow({
           <Mark mark={mark} />
         </IconTooltip>
       )}
-      {menu != null && (
+      {(actions != null || menu != null) && (
         <div
-          data-slot="task-row-menu"
-          className="absolute top-1 right-2 opacity-0 transition-opacity duration-(--dur-fast) ease-(--ease-standard) group-focus-within/task:opacity-100 group-hover/task:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:opacity-100"
+          data-slot="task-row-trailing"
+          className={cn(
+            'absolute top-1 right-2 flex items-center gap-0.5 pointer-coarse:top-0 pointer-coarse:right-0',
+            actions == null &&
+              'opacity-0 transition-opacity duration-(--dur-fast) ease-(--ease-standard) group-focus-within/task:opacity-100 group-hover/task:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100',
+          )}
         >
-          {menu}
+          {actions != null && (
+            <div data-slot="task-row-actions" className="flex items-center gap-0.5">
+              {actions}
+            </div>
+          )}
+          {menu != null && (
+            <div
+              data-slot="task-row-menu"
+              className={cn(
+                actions != null &&
+                  'opacity-0 transition-opacity duration-(--dur-fast) ease-(--ease-standard) group-focus-within/task:opacity-100 group-hover/task:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100',
+              )}
+            >
+              {menu}
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -15,6 +15,9 @@ import {
   type TaskSection,
   taskRowCopy,
   titlesNeedingProject,
+  canArchiveTodo,
+  canRetryTodo,
+  leftControlOf,
   unfinishableLead,
 } from '../src/board/tasks-sections.js';
 import { threadCopy } from '../src/board/thread-copy.js';
@@ -456,19 +459,26 @@ describe('C10 the all-projects view names a project only where it tells two task
   });
 });
 
-describe('unfinishableLead', () => {
-  test('gives stopped tasks an explicit stopped explanation instead of archived copy', () => {
-    expect(unfinishableLead(todo(1, 'stopped'))).toEqual({
-      glyph: 'failed',
-      why: '已停止，重新运行后才能完成',
-    });
+describe('unfinishableLead and phase contract helpers (s230)', () => {
+  test('failed and stopped rows use a non-checkbox status icon without refusal tooltip copy', () => {
+    expect(unfinishableLead(todo(1, 'failed'))).toEqual({ glyph: 'failed', why: null });
+    expect(unfinishableLead(todo(1, 'stopped'))).toEqual({ glyph: 'failed', why: null });
+    expect(leftControlOf(todo(1, 'failed'))).toBe('status-icon');
+    expect(leftControlOf(todo(1, 'stopped'))).toBe('status-icon');
+    expect(canRetryTodo(todo(1, 'failed'))).toBe(true);
+    expect(canRetryTodo(todo(1, 'stopped'))).toBe(true);
+    expect(canArchiveTodo(todo(1, 'failed'))).toBe(true);
+    expect(canArchiveTodo(todo(1, 'stopped'))).toBe(true);
   });
 
-  test('keeps archived copy for non-closed archived todos', () => {
-    expect(unfinishableLead({ ...todo(1, 'todo'), archivedAt: 123 })).toEqual({
+  test('keeps archived copy for non-closed archived todos and disables archive when already archived', () => {
+    const archived = { ...todo(1, 'todo'), archivedAt: 123 };
+    expect(unfinishableLead(archived)).toEqual({
       glyph: 'todo',
-      why: '已归档，不能标记完成',
+      why: '已归档',
     });
+    expect(leftControlOf(archived)).toBe('status-icon');
+    expect(canArchiveTodo(archived)).toBe(false);
   });
 });
 

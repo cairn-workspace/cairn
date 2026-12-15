@@ -20,7 +20,7 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu.js';
 import { Input } from '../components/ui/input.js';
-import { toastError } from '../components/ui/toaster.js';
+import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
 import type { TodoRecord } from '../fixtures/records.js';
@@ -28,6 +28,7 @@ import { useI18n } from '../i18n/provider.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { toastArchived } from './archive-toast.js';
 import { MoveToProjectSub } from './task-move-menu.js';
+import { canArchiveTodo, canRetryTodo } from './tasks-sections.js';
 import { canMarkDone } from './use-mark-done.js';
 import { useQuotaResume } from './use-quota-resume.js';
 
@@ -127,20 +128,29 @@ export function TaskRowMenu({
     const remaining = (todo.blockedBy ?? []).filter((id) => !deadEndBlockers.includes(id));
     mutations.patchTodo.mutate({ id: todo.id, body: { blockedBy: remaining } });
   };
+  const retry = () => {
+    if (!live) {
+      blockDemoWrite();
+      return;
+    }
+    mutations.orchestrateTodo.mutate(todo.id, {
+      onSuccess: () => toastSuccess(t('已重新提交重试')),
+      onError: (error) => toastError(t('无法重试任务，请重试。'), error),
+    });
+  };
   const archive = () => {
     if (!live) {
       blockDemoWrite();
       return;
     }
-    mutations.setTodoArchived.mutate(
-      { id: todo.id, archived: true },
-      {
-        onSuccess: () =>
-          toastArchived(t, todo.title, (handlers) =>
-            mutations.setTodoArchived.mutate({ id: todo.id, archived: false }, handlers),
-          ),
-        onError: (error) => toastError(t('无法归档任务。'), error),
-      },
+    void mutations.setTodoArchived.mutateAsync({ id: todo.id, archived: true }).then(
+      () =>
+        toastArchived(t, todo.title, (handlers) => {
+          void mutations.setTodoArchived
+            .mutateAsync({ id: todo.id, archived: false })
+            .catch((error: unknown) => handlers.onError(error));
+        }),
+      (error: unknown) => toastError(t('无法归档任务。'), error),
     );
   };
   const remove = () => {
@@ -216,6 +226,12 @@ export function TaskRowMenu({
             </KeyedMenuItem>
           )}
 
+          {canRetryTodo(todo) && (
+            <KeyedMenuItem shortcut="T" data-action="retry" onClick={retry}>
+              <RotateCw />
+              {t('重试')}
+            </KeyedMenuItem>
+          )}
           <MoveToProjectSub todo={todo} />
           {canMarkDone(todo) && (
             <KeyedMenuItem shortcut="C" data-action="done" onClick={onMarkDone}>
@@ -228,7 +244,7 @@ export function TaskRowMenu({
             {t('重命名')}
           </KeyedMenuItem>
           <DropdownMenuSeparator />
-          {todo.archivedAt == null && (
+          {canArchiveTodo(todo) && (
             <KeyedMenuItem shortcut="A" data-action="archive" onClick={archive}>
               <Archive />
               {t('归档')}

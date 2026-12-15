@@ -4,6 +4,7 @@ import {
   type NeedsYouReason,
   orchestratedTodoIdOf,
   type StepKind,
+  TODO_PHASE_CONTRACT,
   type TodoOwner,
   type TodoSection,
 } from '@cairn/shared';
@@ -239,16 +240,17 @@ export function sectionOf(
   starting = false,
   waitingOnStep = false,
 ): TodoSection | null {
+  const contractSection = TODO_PHASE_CONTRACT[row.phase].section;
   if (isEndedPhase(row.phase)) {
-    return row.phaseAt >= now - TASKS_RECENT_MS ? 'resolved' : null;
+    return row.phaseAt >= now - TASKS_RECENT_MS ? contractSection : null;
   }
   if (row.archivedAt !== null) return null;
-  if (row.phase === 'failed') return 'failed';
+  if (contractSection === 'failed') return 'failed';
   if (ownership?.owner === 'owner') {
     return 'needs_input';
   }
   if (ownership === null && (waitsOnBlockers || waitingOnStep)) return 'up_next';
-  return row.phase === 'todo' && !starting ? 'up_next' : 'working';
+  return contractSection === 'up_next' && !starting ? 'up_next' : 'working';
 }
 
 export function rescheduleOwnershipHandoff(db: Db, fromStepId: string, toStepId: string): void {

@@ -1,4 +1,11 @@
-import type { PrPanelRow, TasksQuery, TodoSection } from '@cairn/shared';
+import {
+  type PrPanelRow,
+  type TasksQuery,
+  type TodoLeftControl,
+  type TodoSection,
+  todoAllowsAction,
+  todoLeftControl,
+} from '@cairn/shared';
 import { toDisplayTodo, todoWaitLabel } from '../api/mappers.js';
 import {
   inflightOrchestrationFor,
@@ -215,15 +222,31 @@ export function titlesNeedingProject(entries: readonly TaskEntry[]): ReadonlySet
   );
 }
 
-export function unfinishableLead(todo: TaskEntry['todo']): { glyph: GlyphKind; why: string } {
+export function leftControlOf(todo: TaskEntry['todo']): TodoLeftControl {
+  if (todo.archivedAt != null) return 'status-icon';
+  return todoLeftControl(todo.phase);
+}
+
+export function canRetryTodo(todo: TaskEntry['todo']): boolean {
+  return todo.archivedAt == null && todoAllowsAction(todo.phase, 'retry');
+}
+
+export function canArchiveTodo(todo: TaskEntry['todo']): boolean {
+  return todo.archivedAt == null && todoAllowsAction(todo.phase, 'archive');
+}
+
+export function unfinishableLead(todo: TaskEntry['todo']): {
+  glyph: GlyphKind;
+  why: string | null;
+} {
   if (isWaitingToRetry(todo)) {
-    return { glyph: 'queued', why: '自动重试中，重新运行后才能完成' };
+    return { glyph: 'queued', why: '自动重试中' };
   }
-  if (todo.phase === 'failed') return { glyph: 'failed', why: '运行失败，重新运行后才能完成' };
-  if (todo.phase === 'stopped') return { glyph: 'failed', why: '已停止，重新运行后才能完成' };
+  if (todo.phase === 'failed') return { glyph: 'failed', why: null };
+  if (todo.phase === 'stopped') return { glyph: 'failed', why: null };
   if (todo.phase === 'closed') return { glyph: 'closed', why: '已归档' };
   if (todo.phase === 'done') return { glyph: 'done', why: '已完成' };
-  return { glyph: 'todo', why: '已归档，不能标记完成' };
+  return { glyph: 'todo', why: '已归档' };
 }
 
 export function glyphOf(entry: TaskEntry): GlyphKind {
@@ -425,7 +448,7 @@ export function tasksFromQuery(query: TasksQuery | undefined): TasksView {
         createdAt: entry.createdAt,
         projectId: entry.projectId,
       });
-    } else if (entry.section != null) {
+    } else if (entry.section != null && entry.archivedAt == null) {
       view.entries.push({ todo: toDisplayTodo(entry), section: entry.section });
     }
   }
@@ -442,7 +465,9 @@ export function tasksFromFixture(
   const streamAt = chief?.streamAt ?? [];
   return {
     entries: dropSupersededFailed(
-      todos.flatMap((todo) => (todo.section == null ? [] : [{ todo, section: todo.section }])),
+      todos.flatMap((todo) =>
+        todo.section == null || todo.archivedAt != null ? [] : [{ todo, section: todo.section }],
+      ),
     ),
     questions: (chief?.stream ?? []).flatMap((item, index) =>
       item.kind === 'question' && item.status === 'pending'

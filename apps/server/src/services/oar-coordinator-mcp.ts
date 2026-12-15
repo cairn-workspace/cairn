@@ -539,6 +539,58 @@ export function enrichWorkerPromptWithOwnerRequest(
   return `${prompt}\n\nOriginal owner request (verbatim):\n${ownerText}`;
 }
 
+function normalizeRetryTitle(title: string): string {
+  return title.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+export function supersedePriorFailedTodos(
+  deps: Pick<CoordinatorMcpDeps, 'db' | 'teamId' | 'hub' | 'user'>,
+  args: {
+    readonly newTodoId: string;
+    readonly projectId: string;
+    readonly title: string;
+    readonly explicitSourceTodoId?: string | null | undefined;
+  },
+): string[] {
+  const candidates = deps.db
+    .select()
+    .from(todo)
+    .where(
+      and(
+        eq(todo.teamId, deps.teamId),
+        eq(todo.projectId, args.projectId),
+        eq(todo.phase, 'failed'),
+        isNull(todo.archivedAt),
+        isNull(todo.supersededBy),
+      ),
+    )
+    .all();
+  const normalizedTitle = normalizeRetryTitle(args.title);
+  const matched = candidates.filter((candidate) => {
+    if (candidate.id === args.newTodoId) return false;
+    if (args.explicitSourceTodoId && candidate.id === args.explicitSourceTodoId) return true;
+    return normalizedTitle.length > 0 && normalizeRetryTitle(candidate.title) === normalizedTitle;
+  });
+  if (matched.length === 0) return [];
+
+  const resolvedUser = resolveCoordinatorUser(deps as CoordinatorMcpDeps);
+  const supersededIds: string[] = [];
+  for (const prior of matched) {
+    deps.db
+      .update(todo)
+      .set({
+        supersededBy: args.newTodoId,
+        v: prior.v + 1,
+      })
+      .where(eq(todo.id, prior.id))
+      .run();
+    supersededIds.push(prior.id);
+    const updatedPrior = getTodo({ db: deps.db, user: resolvedUser }, prior.id);
+    if (updatedPrior) deps.hub?.publishTodoDoc(deps.teamId, updatedPrior);
+  }
+  return supersededIds;
+}
+
 function linkWorkerTodoAndWatch(
   deps: CoordinatorMcpDeps,
   args: {
@@ -548,6 +600,7 @@ function linkWorkerTodoAndWatch(
     readonly projectId: string | null | undefined;
     readonly parked?: boolean | undefined;
     readonly origin?: ReturnType<typeof resolveDispatchTodoOrigin> | undefined;
+    readonly supersedesTodoId?: string | undefined;
   },
 ): TodoRecord | null {
   const existing = deps.db
@@ -594,6 +647,19 @@ function linkWorkerTodoAndWatch(
     })
     .where(eq(todo.id, created.id))
     .run();
+  const supersededIds = supersedePriorFailedTodos(deps, {
+    newTodoId: created.id,
+    projectId: projectRow.id,
+    title,
+    explicitSourceTodoId: args.supersedesTodoId ?? null,
+  });
+  if (supersededIds.length > 0) {
+    deps.db
+      .update(todo)
+      .set({ sourceTodo: supersededIds[0] })
+      .where(and(eq(todo.id, created.id), isNull(todo.sourceTodo)))
+      .run();
+  }
   const linked = getTodo({ db: deps.db, user: resolvedUser }, created.id) ?? created;
   deps.hub?.publishTodoDoc(deps.teamId, linked);
 
@@ -963,6 +1029,10 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Optional task-level helper policy: inherit (default, Worker may call helpers) or none (disable call_helper for this task).',
           },
+          supersedesTodoId: {
+            type: 'string',
+            description: 'Optional prior failed todo ID that this dispatch retries and supersedes.',
+          },
           clientMessageId: { type: 'string' },
         },
         required: ['prompt'],
@@ -984,6 +1054,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const rawHelperPolicy = str(args, 'helperPolicy');
         const helperPolicy =
           rawHelperPolicy === 'inherit' || rawHelperPolicy === 'none' ? rawHelperPolicy : undefined;
+        const supersedesTodoId = str(args, 'supersedesTodoId');
         const clientMessageId = str(args, 'clientMessageId');
         const parsedModel =
           modelArg !== undefined ? resolveTopModelRef(deps.db, deps.teamId, modelArg) : null;
@@ -1021,6 +1092,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           projectId,
           parked: dispatched.status === 'parked_offline' || dispatched.status === 'rate_limited',
           origin,
+          ...(supersedesTodoId !== undefined ? { supersedesTodoId } : {}),
         });
         const todoResult =
           linkedTodo !== null

@@ -49,6 +49,7 @@
         "testid:composio-key-dialog",
         "testid:composio-key-input",
         "testid:composio-key-submit",
+        "testid:failed-archive-all",
         "testid:feedback-submit",
         "testid:feedback-textarea",
         "testid:made-archived-empty",
@@ -84,6 +85,8 @@
         "testid:settings-title",
         "testid:settings-version-footer",
         "testid:side-panel-resize",
+        "testid:task-row-archive",
+        "testid:task-row-retry",
         "testid:tasks-section",
         "testid:tasks-selection-resolve",
         "testid:tasks-skeleton"

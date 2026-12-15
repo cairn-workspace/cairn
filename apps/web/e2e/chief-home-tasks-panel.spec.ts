@@ -83,7 +83,7 @@ test('rows are one quiet line; a row waiting on the owner adds what waits, and e
   await expect(page.locator('[data-slot="task-row-tooltip"]')).toContainText('进行中 · ');
 });
 
-test('every row leads with one 14px square mark on the label grid: the checkbox when it can be marked done, else a mark that says why', async ({
+test('completable rows lead with a 14px checkbox while failed rows lead with a non-checkbox status icon and direct retry/archive actions', async ({
   page,
 }) => {
   await page.goto(`${HOME}&pane=tasks`);
@@ -93,20 +93,19 @@ test('every row leads with one 14px square mark on the label grid: the checkbox 
     rows.map((row) => {
       const frame = row.getBoundingClientRect();
       const mark = (row.querySelector('[data-slot="checkbox"]') ??
-        row.querySelector('[data-slot="task-row-why"] [data-mark]'))!;
+        row.querySelector('[data-slot="task-row-why"] [data-mark]') ??
+        row.querySelector('[data-slot="task-status-icon"]'))!;
       const markBox = mark.getBoundingClientRect();
-      const why = row.querySelector('[data-slot="task-row-why"]');
+      const slot = mark.getAttribute('data-slot');
       return {
-        kind: mark.getAttribute('data-slot') === 'checkbox' ? 'check' : 'mark',
-        state: mark.getAttribute('data-mark'),
-        whyFill: why === null ? null : getComputedStyle(why).backgroundColor,
+        kind: slot === 'checkbox' ? 'check' : slot === 'task-status-icon' ? 'status-icon' : 'mark',
+        state: mark.getAttribute('data-mark') ?? mark.getAttribute('data-status-icon'),
         mark: [
           markBox.left + markBox.width / 2 - frame.left,
           Math.round(markBox.top + markBox.height / 2 - frame.top),
           markBox.width,
           markBox.height,
         ],
-        radius: getComputedStyle(mark).borderTopLeftRadius,
         height: Math.round(frame.height),
         twoLine: row.querySelector('[data-slot="task-row-what"], [data-slot="task-row-place"]') !== null,
       };
@@ -116,20 +115,15 @@ test('every row leads with one 14px square mark on the label grid: the checkbox 
     ['mark', 'waiting'],
     ['check', 'waiting'],
     ['check', 'waiting'],
-    ['mark', 'failed'],
+    ['status-icon', 'failed'],
     ['check', 'running'],
     ['check', 'running'],
     ['check', 'running'],
   ]);
   for (const lead of leads) {
     expect(lead.mark).toEqual([19, 16, 14, 14]);
-    expect(lead.radius).toBe('4px');
     if (!lead.twoLine) expect(lead.height).toBe(32);
-    if (lead.kind === 'mark') expect(lead.whyFill).toBe('rgba(0, 0, 0, 0)');
   }
-  await expect(
-    frames.locator('[data-slot="task-row-lead"] svg, [data-slot="task-row-why"] svg'),
-  ).toHaveCount(0);
   const question = frames.filter({ hasText: 'Relay model' });
   await expect(question.locator('[data-slot="checkbox"]')).toHaveCount(0);
   await question.locator('[data-slot="task-row-why"]').hover();
@@ -138,28 +132,11 @@ test('every row leads with one 14px square mark on the label grid: the checkbox 
   );
   await page.mouse.move(1, 1);
   const failed = frames.filter({ hasText: 'Rerun the relay probe' });
-  const mark = failed.locator('[data-mark="failed"]');
-  await expect(mark).toHaveCount(1);
-  const danger = await page.evaluate(() => {
-    const probe = document.createElement('span');
-    probe.style.color = 'var(--destructive)';
-    document.body.append(probe);
-    const ink = getComputedStyle(probe).color;
-    probe.remove();
-    return ink;
-  });
-  await expect(mark).toHaveCSS('border-top-color', danger);
-  await expect(failed.locator('[data-slot="task-row-why"]')).toHaveAccessibleName(
-    '运行失败，重新运行后才能完成',
-  );
-  await failed.locator('[data-slot="task-row-why"]').hover();
-  await expect(page.locator('[data-slot="tooltip-content"]')).toHaveText(
-    '运行失败，重新运行后才能完成',
-  );
-  await expect(failed.locator('[data-slot="task-row-why"]')).toHaveCSS(
-    'background-color',
-    'rgba(0, 0, 0, 0)',
-  );
+  await expect(failed.locator('[data-slot="checkbox"]')).toHaveCount(0);
+  await expect(failed.locator('[data-slot="task-row-why"]')).toHaveCount(0);
+  await expect(failed.locator('[data-slot="task-status-icon"][data-status-icon="failed"]')).toHaveCount(1);
+  await expect(failed.locator('[data-testid="task-row-retry"]')).toBeVisible();
+  await expect(failed.locator('[data-testid="task-row-archive"]')).toBeVisible();
 });
 
 test('the Up next and Done folds list their own entries, and Schedules list under 高级', async ({ page }) => {
@@ -198,11 +175,11 @@ test('C10: every task row shows its state and its age, at 1440 and at 390', asyn
     await expect(frames).toHaveCount(9);
     for (const frame of await frames.all()) {
       const title = (await frame.locator('[data-slot="task-row-title"]').innerText()).trim();
-      const mark = frame.locator('[data-mark]');
+      const mark = frame.locator('[data-mark], [data-status-icon]');
       await expect(mark, `${title} at ${viewport.width}: state`).toHaveCount(1);
       await expect(mark, `${title} at ${viewport.width}: state`).toBeVisible();
       expect(['waiting', 'running', 'failed', 'done', 'idle'], `${title}: state`).toContain(
-        await mark.getAttribute('data-mark'),
+        (await mark.getAttribute('data-mark')) ?? (await mark.getAttribute('data-status-icon')),
       );
       const age = frame.locator('[data-slot="task-row-stamp"], [data-slot="task-row-date"]');
       await expect(age, `${title} at ${viewport.width}: age`).toHaveCount(1);
@@ -732,7 +709,7 @@ test('one mark holds the left edge: the checkbox when the row has one, its edge 
   await expect(running).toContainText('进行中');
   const failed = frame('Rerun the relay probe');
   await expect(failed.getByRole('checkbox')).toHaveCount(0);
-  await expect(failed.locator('[data-slot="task-mark"][data-mark="failed"]')).toHaveCount(1);
+  await expect(failed.locator('[data-slot="task-status-icon"][data-status-icon="failed"]')).toHaveCount(1);
   const title = review.locator('[data-slot="task-row-title"]');
   expect(await title.evaluate((el) => el.getBoundingClientRect().height)).toBe(20);
   await expect(review.locator('[data-slot="task-row-what"]')).toHaveText('在问你一个问题');
