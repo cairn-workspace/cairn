@@ -15,7 +15,7 @@ export interface ProbeMacLockscreenOptions {
   readonly existsSyncImpl?: typeof existsSync;
 }
 
-const LOGINWINDOW_USERS = new Set(['root', 'loginwindow', '_mbsetupuser']);
+const LOGINWINDOW_USERS: readonly string[] = ['root', 'loginwindow', '_mbsetupuser'];
 
 const PYTHON_CANDIDATES = [
   '/Library/Developer/CommandLineTools/usr/bin/python3',
@@ -88,7 +88,7 @@ export function parseCgSessionDictionary(
   const onConsole = !isFalseFlag(dict.kCGSSessionOnConsoleKey);
   const loginDone = !isFalseFlag(dict.kCGSessionLoginDoneKey);
   const loginWindow =
-    !loginDone || (consoleUser !== undefined && LOGINWINDOW_USERS.has(consoleUser));
+    !loginDone || (consoleUser !== undefined && LOGINWINDOW_USERS.includes(consoleUser));
   const cgLocked = isTrueFlag(dict.CGSSessionScreenIsLocked);
   const screenLocked = ioConsoleLocked || cgLocked || !onConsole || loginWindow;
 

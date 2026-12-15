@@ -222,7 +222,7 @@ test('local macOS Keychain auto-unlock UI saves and clears locally with zero ser
       username: savedUser,
       defaultUsername: 'ian',
     });
-    const w = window as unknown as {
+    const w = window as Window & {
       cairnDesktop?: Record<string, unknown>;
       __lastSavedUnlock?: { username?: string; password: string } | null;
       __unlockClearedCount?: number;
@@ -291,7 +291,9 @@ test('local macOS Keychain auto-unlock UI saves and clears locally with zero ser
   );
 
   const savedCall = await page.evaluate(
-    () => (window as unknown as { __lastSavedUnlock?: { username?: string; password: string } }).__lastSavedUnlock,
+    () =>
+      (window as Window & { __lastSavedUnlock?: { username?: string; password: string } })
+        .__lastSavedUnlock,
   );
   expect(savedCall).toEqual({ username: 'synthetic-user', password: syntheticPw });
 

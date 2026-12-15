@@ -17133,6 +17133,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
             "desktop": {
               "additionalProperties": false,
               "properties": {
+                "autoUnlockConfigured": {
+                  "type": "boolean",
+                },
                 "detail": {
                   "type": "string",
                 },
@@ -17211,6 +17214,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                   ],
                   "type": "object",
                 },
+                "loginWindow": {
+                  "type": "boolean",
+                },
                 "nextStep": {
                   "anyOf": [
                     {
@@ -17268,6 +17274,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     "screen-sharing-off",
                   ],
                   "type": "string",
+                },
+                "screenLocked": {
+                  "type": "boolean",
                 },
               },
               "required": [
