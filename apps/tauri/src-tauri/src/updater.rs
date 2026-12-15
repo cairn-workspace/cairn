@@ -482,7 +482,7 @@ pub fn start_background_loop(app: AppHandle) {
         ticker.tick().await;
         loop {
             ticker.tick().await;
-            try_auto_apply_if_idle(&idle_app);
+            try_auto_apply_if_idle(&idle_app).await;
         }
     });
 }
@@ -587,7 +587,7 @@ pub async fn check_and_stage_update(app: &AppHandle) -> Result<DesktopUpdateStat
     Ok(ready)
 }
 
-fn try_auto_apply_if_idle(app: &AppHandle) {
+async fn try_auto_apply_if_idle(app: &AppHandle) {
     let st = app.state::<UpdaterState>();
     if st.installing.load(Ordering::SeqCst) {
         return;
@@ -615,11 +615,11 @@ fn try_auto_apply_if_idle(app: &AppHandle) {
         after_ms,
         idle_threshold_ms,
     ) {
-        let _ = apply_pending_and_restart(app);
+        let _ = apply_pending_and_restart(app).await;
     }
 }
 
-fn apply_pending_and_restart(app: &AppHandle) -> Result<(), String> {
+async fn apply_pending_and_restart(app: &AppHandle) -> Result<(), String> {
     if !ensure_bundle_updatable(app) {
         return Err("app bundle is not writable in its current location".to_string());
     }
@@ -638,17 +638,34 @@ fn apply_pending_and_restart(app: &AppHandle) -> Result<(), String> {
     };
     let version = pending.version.clone();
     publish_state(app, DesktopUpdateState::Installing { version: version.clone() });
-    if let Err(err) = pending.update.install(&pending.bytes) {
+    // Yield an async paint tick so the WebView renders "正在安装…" before blocking disk/bundle I/O starts.
+    tokio::time::sleep(Duration::from_millis(80)).await;
+
+    let install_result = tokio::task::spawn_blocking(move || {
+        pending.update.install(&pending.bytes).map_err(|e| e.to_string())?;
+        clear_current_bundle_quarantine();
+        Ok::<(), String>(())
+    })
+    .await
+    .map_err(|e| format!("update install task panicked: {e}"))?;
+
+    if let Err(msg) = install_result {
         st.installing.store(false, Ordering::SeqCst);
-        let msg = err.to_string();
         publish_state(app, classify_update_error(&msg));
         return Err(msg);
     }
-    clear_current_bundle_quarantine();
+
     save_restore_route(app);
     publish_state(app, DesktopUpdateState::Restarting { version });
-    crate::sidecar::shutdown_all(app);
-    crate::awake::stop_awake(app);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let shutdown_app = app.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        crate::sidecar::shutdown_all(&shutdown_app);
+        crate::awake::stop_awake(&shutdown_app);
+    })
+    .await;
+
     app.restart();
 }
 
@@ -733,7 +750,7 @@ pub async fn install_update(app: AppHandle) -> Result<DesktopUpdateInstallResult
     if !has_pending {
         let _ = check_and_stage_update(&app).await?;
     }
-    match apply_pending_and_restart(&app) {
+    match apply_pending_and_restart(&app).await {
         Ok(()) => Ok(DesktopUpdateInstallResult { ok: true, reason: None }),
         Err(reason) if reason.contains("no update is pending") => Ok(DesktopUpdateInstallResult {
             ok: false,

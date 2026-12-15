@@ -29,14 +29,21 @@ describe('the 更换主机 dialog', () => {
     expect(hostChangeCopy(en).confirmLabel).toBe('Change');
   });
 
-  it('offers every saved host and a new address from this computer, and only this computer from a remote host', () => {
+  it('offers every other saved host and a new address from any active host (local or remote)', () => {
     const fromLocal = hostChangeTargets(status('local'));
     expect(fromLocal.saved.map((conn) => conn.id)).toEqual(['mini', 'ian']);
     expect(fromLocal.canAdd).toBe(true);
 
     const fromRemote = hostChangeTargets(status('ian'));
-    expect(fromRemote.saved.map((conn) => conn.id)).toEqual(['local']);
-    expect(fromRemote.canAdd).toBe(false);
+    expect(fromRemote.saved.map((conn) => conn.id)).toEqual(['local', 'mini']);
+    expect(fromRemote.canAdd).toBe(true);
+
+    for (const active of ['local', 'mini', 'ian'] as const) {
+      const targets = hostChangeTargets(status(active));
+      expect(targets.saved.map((conn) => conn.id)).not.toContain(active);
+      expect(targets.saved).toHaveLength(2);
+      expect(targets.canAdd).toBe(true);
+    }
   });
 
   it('shows a host address as its origin, never a path, fragment or pairing code', () => {

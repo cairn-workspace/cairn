@@ -186,6 +186,7 @@
         gap: 4px;
       }
       .target {
+        position: relative;
         display: flex;
         align-items: center;
         gap: 8px;
@@ -198,8 +199,13 @@
       }
       .target input {
         position: absolute;
+        left: 1px;
+        top: 50%;
+        width: 8px;
+        height: 8px;
+        margin: -4px 0 0 0;
         opacity: 0;
-        pointer-events: none;
+        cursor: pointer;
       }
       .target span {
         display: block;
@@ -445,8 +451,8 @@
         desktop?.boot?.retry().catch((err) => showError({ message: String(err) }));
       });
 
-      // 更换主机 is the confirm, as in the app's 更换主机 dialog: pick this computer, a saved host or a new address, then
-      // 更换. From this computer any saved host or a new address; from a remote host, this computer only.
+      // 更换主机 is the confirm, as in the app's 更换主机 dialog: pick this computer, any other saved host, or a new
+      // address, then 更换. Every target stays reachable from any local or remote state (never trap offline users).
       function targetRow(id, name, origin, checked) {
         const row = document.createElement('label');
         row.className = 'target';
@@ -490,18 +496,14 @@
       $('change-host-btn').addEventListener('click', async () => {
         const status = await desktop?.host?.status();
         if (!status) return;
-        const current = status.connections.find((conn) => conn.id === status.activeId);
-        const onRemote = current?.kind === 'remote';
-        const targets = status.connections.filter(
-          (conn) => conn.id !== status.activeId && (!onRemote || conn.kind === 'local'),
-        );
+        const targets = status.connections.filter((conn) => conn.id !== status.activeId);
         const list = $('change-targets');
         list.replaceChildren(
           ...targets.map((conn, i) =>
             targetRow(conn.id, conn.kind === 'local' ? copy.local : conn.name, originOf(conn.url ?? ''), i === 0),
           ),
         );
-        if (!onRemote) list.append(targetRow(NEW_ADDRESS, copy.newAddress, null, targets.length === 0));
+        list.append(targetRow(NEW_ADDRESS, copy.newAddress, null, targets.length === 0));
         $('change-address').value = '';
         pickTarget();
         panel.hidden = false;

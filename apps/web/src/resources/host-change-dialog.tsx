@@ -43,19 +43,13 @@ interface MoveStep {
 export const hostOriginOf = (url: string | null) =>
   url === null ? null : (parseRemoteHostOrigin(url)?.origin ?? null);
 
-// Where the app can go from the current host: from this computer, any saved host or a new address; from a remote host,
-// back to this computer only.
 export function hostChangeTargets(status: DesktopHostStatus): {
   saved: DesktopHostConnection[];
   canAdd: boolean;
 } {
-  const current = status.connections.find((conn) => conn.id === status.activeId);
-  const onRemote = current?.kind === 'remote';
   return {
-    saved: status.connections.filter(
-      (conn) => conn.id !== status.activeId && (!onRemote || conn.kind === 'local'),
-    ),
-    canAdd: !onRemote,
+    saved: status.connections.filter((conn) => conn.id !== status.activeId),
+    canAdd: true,
   };
 }
 

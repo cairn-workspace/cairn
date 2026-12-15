@@ -128,8 +128,21 @@ export function useDesktopUpdateControl() {
   const [bridge] = useState(desktopUpdates);
   const subscribedState = useDesktopUpdateState();
   const refusal = useSyncExternalStore(subscribeRefusal, () => sharedRefusal);
+  const [optimisticInstallingVersion, setOptimisticInstallingVersion] = useState<string | null>(
+    null,
+  );
   const latestStatusRef = useRef(subscribedState.status);
   latestStatusRef.current = subscribedState.status;
+
+  useEffect(() => {
+    if (
+      optimisticInstallingVersion !== null &&
+      subscribedState.status !== 'available' &&
+      subscribedState.status !== 'ready'
+    ) {
+      setOptimisticInstallingVersion(null);
+    }
+  }, [optimisticInstallingVersion, subscribedState.status]);
 
   const state: DesktopUpdateState =
     refusal !== null &&
@@ -137,11 +150,15 @@ export function useDesktopUpdateControl() {
     subscribedState.status !== 'offline' &&
     subscribedState.status !== 'unsupported'
       ? { status: 'error', message: refusal }
-      : subscribedState;
+      : optimisticInstallingVersion !== null &&
+          (subscribedState.status === 'available' || subscribedState.status === 'ready')
+        ? { status: 'installing', version: optimisticInstallingVersion }
+        : subscribedState;
 
   const view = desktopUpdateView(state, t);
 
   const showRefusal = (reason: string): void => {
+    setOptimisticInstallingVersion(null);
     const current = latestStatusRef.current;
     if (current !== 'error' && current !== 'offline' && current !== 'unsupported') {
       setSharedRefusal(reason);
@@ -157,6 +174,7 @@ export function useDesktopUpdateControl() {
     }
     if (view.busy) return;
     if (state.status === 'available' || state.status === 'ready') {
+      setOptimisticInstallingVersion(state.version);
       try {
         const result = await bridge.install();
         if (result !== undefined && !result.ok) {

@@ -255,11 +255,10 @@ test('past 20 s without progress the startup page says what it waits for and off
   await expect.poll(() => hostCalls(page)).toEqual(['retry']);
   await expect(page.locator('#actions')).toBeHidden();
 
-  // 更换主机 opens the confirm; from a remote host it offers this computer only, and only 更换 switches.
   await shellSays(page, toRemote(now - 30_000, 3, now - 21_000));
   await page.getByRole('button', { name: '更换主机' }).click();
   const panel = page.locator('#change-panel');
-  await expect(panel.locator('[data-host-id]')).toHaveText(['本机']);
+  await expect(panel.locator('[data-host-id]')).toHaveText(['本机', /Mac mini/, /新地址/]);
   expect(await hostCalls(page)).toEqual(['retry']);
   await panel.getByRole('button', { name: '取消' }).click();
   await expect(panel).toBeHidden();
@@ -336,7 +335,25 @@ test('a click in the host settings never changes the host; only 更换 in the �
   await expect.poll(() => hostCalls(page)).toEqual(['switch remote-ian']);
 });
 
-test('the account menu changes the host through the same dialog, and from a remote host offers only this computer', async ({
+test('from an unreachable remote host the startup page allows switching to another saved host or entering a new URL (s270)', async ({
+  page,
+}) => {
+  await fakeShell(page, {
+    activeId: 'remote-ian',
+    bootError: { message: '无法连接 https://gcloud-devbox.tailac09a9.ts.net:8443', hostUrl: ORIGIN },
+  });
+  await page.goto(TAURI_PAGE);
+  await page.getByRole('button', { name: '更换主机' }).click();
+  const panel = page.locator('#change-panel');
+  await expect(panel.locator('[data-host-id]')).toHaveText(['本机', /Mac mini/, /新地址/]);
+
+  await panel.getByText('新地址', { exact: true }).click();
+  await panel.getByRole('textbox', { name: '主机地址' }).fill('https://34-80-166-223.sslip.io');
+  await panel.getByRole('button', { name: '更换' }).click();
+  await expect.poll(() => hostCalls(page)).toEqual(['add https://34-80-166-223.sslip.io']);
+});
+
+test('the account menu changes the host through the same dialog, and from a remote host still offers all targets', async ({
   page,
 }) => {
   await fakeShell(page);
@@ -347,7 +364,7 @@ test('the account menu changes the host through the same dialog, and from a remo
   expect(await hostCalls(page)).toEqual([]);
 
   const dialog = page.getByTestId('host-change-dialog');
-  await expect(dialog.getByTestId('host-change-target')).toHaveText(['本机']);
+  await expect(dialog.getByTestId('host-change-target')).toHaveText(['本机', /Mac mini/, /新地址/]);
   await page.getByTestId('host-change-confirm').click();
   await expect.poll(() => hostCalls(page)).toEqual(['switch local']);
 });
@@ -365,7 +382,7 @@ test('on the sign-in gate, 切回本机 opens the 更换主机 confirm: the clic
 
   await way.click();
   expect(await hostCalls(page)).toEqual([]);
-  await expect(dialog.getByTestId('host-change-target')).toHaveText(['本机']);
+  await expect(dialog.getByTestId('host-change-target')).toHaveText(['本机', /Mac mini/, /新地址/]);
 
   await page.getByRole('dialog', { name: '更换主机' }).getByRole('button', { name: '取消' }).click();
   await expect(dialog).toHaveCount(0);
