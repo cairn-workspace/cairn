@@ -466,6 +466,7 @@ export async function connectOarMachineRunner(
       phase: string;
       terminal?: boolean;
     }>;
+    flushPendingTerminals?: () => Promise<void>;
   };
   const streamHandleRef: { dispatcher?: DispatcherRef } = {};
   let dispatcherRef: DispatcherRef | undefined;
@@ -694,6 +695,9 @@ export async function connectOarMachineRunner(
       if (desktopState.ready && lanDirectServer === undefined) {
         await ensureLanDirect();
       }
+      await dispatcherRef?.flushPendingTerminals?.().catch((error: unknown) => {
+        options.logger.machine(`pending terminal status retry failed: ${messageOf(error)}`);
+      });
       const held = dispatcherRef?.heldSessions?.() ?? [];
       const enrichedRuntimes: OarPresenceCapabilities =
         runtimes.runtimes !== undefined

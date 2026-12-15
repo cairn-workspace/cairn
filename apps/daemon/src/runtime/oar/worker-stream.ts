@@ -1,4 +1,7 @@
-import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
+import {
+  isOarSessionCloseRejection,
+  isTerminalOarAppendError,
+} from '@cairn/oar-runtime/record-pump';
 import type {
   ComputerCall,
   ComputerScreenRequest,
@@ -129,6 +132,7 @@ export class OarWorkerSessionDispatcher {
   private readonly controls = new Map<string, Map<number, OarWorkerControl>>();
   private readonly runningEpochs = new Set<string>();
   private readonly abortedEpochs = new Set<string>();
+  private readonly pendingTerminals = new Map<string, MachineOarSessionStatusBody>();
   private accepting = true;
 
   constructor(private readonly options: OarWorkerDispatcherOptions) {}
@@ -150,7 +154,31 @@ export class OarWorkerSessionDispatcher {
         held.push({ sessionId, runEpoch, phase: 'active' });
       }
     }
+    for (const [key, body] of this.pendingTerminals) {
+      if (this.controls.get(body.sessionId)?.has(body.runEpoch)) continue;
+      if (held.some((h) => this.epochKey(h.sessionId, h.runEpoch) === key)) continue;
+      held.push({ sessionId: body.sessionId, runEpoch: body.runEpoch, phase: 'terminal_pending' });
+    }
     return held;
+  }
+
+  get pendingTerminalCount(): number {
+    return this.pendingTerminals.size;
+  }
+
+  async flushPendingTerminals(): Promise<void> {
+    for (const [key, body] of [...this.pendingTerminals]) {
+      try {
+        await this.options.reportStatus(body);
+        this.pendingTerminals.delete(key);
+      } catch (error) {
+        if (isOarSessionCloseRejection(error) || isTerminalOarAppendError(error)) {
+          this.pendingTerminals.delete(key);
+        } else {
+          this.emitError(error, body.sessionId);
+        }
+      }
+    }
   }
 
   private epochKey(sessionId: string, runEpoch: number): string {
@@ -434,6 +462,9 @@ export class OarWorkerSessionDispatcher {
       } catch (error) {
         this.emitError(error, event.sessionId);
       }
+    }
+    if (terminalAttempted !== undefined && !terminalReported && !control.closed) {
+      this.pendingTerminals.set(this.epochKey(event.sessionId, event.runEpoch), terminalAttempted);
     }
     if (closed) return;
     if (failure !== undefined) {

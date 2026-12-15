@@ -2281,6 +2281,25 @@ export function reconcileOarWorkerPresence(
     if (row.status === 'active' || row.status === 'parked_offline') {
       const meta = deps.store.readSessionMetadata(row.id);
       const nextEpoch = row.runEpoch + 1;
+      if (epochEndedAtTurnBoundary(deps.store, row.id, row.runEpoch)) {
+        deps.db.transaction(
+          () => {
+            const closed = deps.db
+              .update(session)
+              .set({ status: 'interrupted', closedAt: row.closedAt ?? now, updatedAt: now })
+              .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
+              .run();
+            if (closed.changes !== 1) return;
+            retargetFollowupsForEpochRestart(deps.db, {
+              sessionId: row.id,
+              fromEpoch: row.runEpoch,
+              nextEpoch,
+            });
+          },
+          { behavior: 'immediate' },
+        );
+        continue;
+      }
       const committed = deps.db.transaction(
         () => {
           markProvenResumingFollowupsDelivered(deps, row.id, row.runEpoch);
@@ -3121,6 +3140,42 @@ export function markOarFollowupsDeliveredForEpoch(db: Db, sessionId: string, epo
 
 function epochHasRecords(store: OarStreamStore, sessionId: string, runEpoch: number): boolean {
   return store.readAll(sessionId).some((record) => record.runEpoch === runEpoch);
+}
+
+const TURN_ACTIVITY_KINDS: ReadonlySet<string> = new Set([
+  'user',
+  'assistant',
+  'thinking',
+  'tool',
+  'question',
+  'approval',
+]);
+
+function epochEndedAtTurnBoundary(
+  store: OarStreamStore,
+  sessionId: string,
+  runEpoch: number,
+): boolean {
+  let ended = false;
+  for (const record of store.readAll(sessionId)) {
+    if (record.runEpoch !== runEpoch) continue;
+    const payload =
+      typeof record.payload === 'object' &&
+      record.payload !== null &&
+      !Array.isArray(record.payload)
+        ? (record.payload as Record<string, unknown>)
+        : {};
+    if (Array.isArray(payload.agentPath) && payload.agentPath.length > 0) continue;
+    if (
+      (record.kind === 'lifecycle' || record.kind === 'error') &&
+      payload.event === 'turn_ended'
+    ) {
+      ended = true;
+    } else if (TURN_ACTIVITY_KINDS.has(record.kind)) {
+      ended = false;
+    }
+  }
+  return ended;
 }
 
 function epochHasExecutionEvidence(
