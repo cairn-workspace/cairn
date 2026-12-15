@@ -176,13 +176,16 @@ def test_check_regression_opens_auto_failure_issue(tmp_path: Path, monkeypatch) 
     calls: list[list[str]] = []
 
     class FakeCompleted:
-        returncode = 0
-        stdout = "https://github.com/xiechimon/cairn/issues/9999\n"
-        stderr = ""
+        def __init__(self, stdout: str) -> None:
+            self.returncode = 0
+            self.stdout = stdout
+            self.stderr = ""
 
     def fake_run(cmd, **kwargs):
         calls.append(list(cmd))
-        return FakeCompleted()
+        if cmd[:3] == ["gh", "issue", "list"]:
+            return FakeCompleted("[]")
+        return FakeCompleted("https://github.com/xiechimon/cairn/issues/9999\n")
 
     import runner as runner_mod
 
@@ -191,7 +194,9 @@ def test_check_regression_opens_auto_failure_issue(tmp_path: Path, monkeypatch) 
     assert reg["ok"] is False
     assert reg["regressions"][0]["drop"] == 0.25
     assert reg["issue_url"] == "https://github.com/xiechimon/cairn/issues/9999"
-    assert calls and calls[0][:6] == ["gh", "issue", "create", "--repo", "xiechimon/cairn", "--label"]
+    assert len(calls) == 2
+    assert calls[0][:3] == ["gh", "issue", "list"]
+    assert calls[1][:6] == ["gh", "issue", "create", "--repo", "xiechimon/cairn", "--label"]
     assert "auto:failure" in calls[0]
 
 
@@ -213,3 +218,76 @@ def test_failure_root_cause_and_task_difficulty_metadata() -> None:
         for t in tasks:
             assert t.difficulty in {"easy", "medium", "hard"}
 
+
+
+def test_check_regression_detects_throughput_drop_and_deduplicates(tmp_path: Path, monkeypatch) -> None:
+    baseline = tmp_path / "baseline.json"
+    tp_drop = tmp_path / "tp_drop.json"
+    rate_drop = tmp_path / "rate_drop.json"
+    base_obj = {
+        "sets": {"set3_multi_part": {"arm_a_single": {"success_rate": 0.7}, "arm_b_cairn": {"success_rate": 0.8}}},
+        "throughput": {
+            "arm_a_single": {"passed": 5, "wall_clock_sec": 100.0, "tasks_per_min": 3.0},
+            "arm_b_cairn": {"passed": 5, "wall_clock_sec": 80.0, "tasks_per_min": 3.75},
+        },
+    }
+    baseline.write_text(json.dumps(base_obj), encoding="utf-8")
+    tp_drop.write_text(
+        json.dumps(
+            {
+                **base_obj,
+                "throughput": {
+                    "arm_a_single": base_obj["throughput"]["arm_a_single"],
+                    "arm_b_cairn": {"passed": 3, "wall_clock_sec": 180.0, "tasks_per_min": 1.0},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    rate_drop.write_text(
+        json.dumps(
+            {
+                **base_obj,
+                "sets": {"set3_multi_part": {"arm_a_single": {"success_rate": 0.7}, "arm_b_cairn": {"success_rate": 0.5}}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    open_issues: list[dict[str, object]] = []
+    creates: list[list[str]] = []
+
+    class FakeRes:
+        def __init__(self, stdout: str, returncode: int = 0) -> None:
+            self.stdout = stdout
+            self.stderr = ""
+            self.returncode = returncode
+
+    def fake_run(cmd, **kwargs):
+        args = list(cmd)
+        if args[:3] == ["gh", "issue", "list"]:
+            return FakeRes(json.dumps(open_issues))
+        if args[:3] == ["gh", "issue", "create"]:
+            creates.append(args)
+            title = args[args.index("--title") + 1] if "--title" in args else ""
+            num = 1000 + len(open_issues) + 1
+            url = f"https://github.com/xiechimon/cairn/issues/{num}"
+            open_issues.append({"number": num, "title": title, "url": url, "state": "OPEN"})
+            return FakeRes(url + "\n")
+        return FakeRes("")
+
+    import runner as runner_mod
+
+    monkeypatch.setattr(runner_mod.subprocess, "run", fake_run)
+
+    r1 = check_regression(tp_drop, baseline, open_issue=True, github_repo="xiechimon/cairn")
+    assert r1["ok"] is False
+    assert any(item.get("set") == "throughput" for item in r1["regressions"])
+
+    r2 = check_regression(rate_drop, baseline, open_issue=True, github_repo="xiechimon/cairn")
+    assert r2["ok"] is False
+
+    r3 = check_regression(rate_drop, baseline, open_issue=True, github_repo="xiechimon/cairn")
+    assert r3["ok"] is False
+    assert r3.get("deduplicated") is True
+    assert len(creates) == 2

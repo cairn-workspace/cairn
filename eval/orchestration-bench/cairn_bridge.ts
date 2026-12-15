@@ -79,14 +79,14 @@ interface PlaywrightLocator {
   allInnerTexts(): Promise<string[]>;
   count(): Promise<number>;
   last(): PlaywrightLocator;
-  scrollIntoViewIfNeeded(): Promise<void>;
+  scrollIntoViewIfNeeded(opts?: { timeout?: number }): Promise<void>;
 }
 
 interface PlaywrightPage {
   goto(url: string, opts: { waitUntil: string; timeout: number }): Promise<unknown>;
   getByTestId(id: string): PlaywrightLocator;
   locator(selector: string): PlaywrightLocator;
-  screenshot(opts: { path: string; fullPage: boolean }): Promise<unknown>;
+  screenshot(opts: { path: string; fullPage: boolean; timeout?: number }): Promise<unknown>;
   waitForTimeout(ms: number): Promise<void>;
   url(): string;
   video(): { path(): Promise<string> } | null;
@@ -366,7 +366,10 @@ async function settleWorkers(
   let idleSeenAt: number | null = null;
   let capturedActive = false;
   while (Date.now() < deadlineMs) {
-    await stack.coordinator.idle();
+    const remMs = deadlineMs - Date.now();
+    if (remMs <= 0) break;
+    await Promise.race([stack.coordinator.idle(), new Promise<void>((r) => setTimeout(r, remMs))]);
+    if (Date.now() >= deadlineMs) break;
     const workers = stack.s.db
       .select()
       .from(sessionTable)
@@ -415,6 +418,11 @@ export async function runCairnBridge(opts: {
   const apiKey = resolveBridgeApiKey(opts.model);
   const envCopy: NodeJS.ProcessEnv = {
     ...process.env,
+    CAIRN_LOCAL_HEAVY: '1',
+    npm_config_verify_deps_before_run: 'false',
+    pnpm_config_verify_deps_before_run: 'false',
+    pnpm_config_offline: 'true',
+    npm_config_offline: 'true',
     [COORDINATOR_MODEL_ENV]: opts.model,
   };
 
@@ -567,9 +575,27 @@ export async function runCairnBridge(opts: {
           await page.screenshot({ path: shot1, fullPage: false });
           uiScreenshots.push(shot1);
         }
-        await input.fill(opts.prompt);
         const sendBtn = page.getByTestId('chief-composer-send');
+        const msgCountBefore = stack.s.db
+          .select({ id: chiefMessage.id })
+          .from(chiefMessage)
+          .all().length;
+        await input.fill(opts.prompt);
         await sendBtn.click();
+        const sendConfirmDeadline = Date.now() + 8_000;
+        let promptStored = false;
+        while (Date.now() < sendConfirmDeadline) {
+          const msgsNow = stack.s.db.select({ role: chiefMessage.role }).from(chiefMessage).all();
+          if (msgsNow.length > msgCountBefore && msgsNow.some((m) => m.role === 'user')) {
+            promptStored = true;
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        if (!promptStored) {
+          await input.fill(opts.prompt);
+          await sendBtn.click();
+        }
         uiDispatched = true;
         process.stderr.write(`[cairn-bridge] dispatched prompt via real Cairn UI (${uiUrl})\n`);
 
@@ -587,7 +613,10 @@ export async function runCairnBridge(opts: {
           }
           await new Promise((r) => setTimeout(r, 250));
         }
-        await stack.coordinator.idle();
+        await Promise.race([
+          stack.coordinator.idle(),
+          new Promise<void>((r) => setTimeout(r, Math.max(5_000, opts.timeoutSec * 1000 - 30_000))),
+        ]);
         if (uiCaptureDir) {
           await page.waitForTimeout(800);
           const shot2 = join(uiCaptureDir, '02-ui-dispatched.png');
@@ -604,11 +633,15 @@ export async function runCairnBridge(opts: {
         }
         const sentJson = (await sentRes.json()) as { thread: { id: string } };
         threadId = sentJson.thread.id;
-        await stack.coordinator.idle();
+        await Promise.race([
+          stack.coordinator.idle(),
+          new Promise<void>((r) => setTimeout(r, Math.max(5_000, opts.timeoutSec * 1000 - 30_000))),
+        ]);
       }
       process.stderr.write(`[cairn-bridge] coordinator replied thread=${threadId}\n`);
       const deadlineMs = startedAt + opts.timeoutSec * 1000;
-      await settleWorkers(stack, deadlineMs, async () => {
+      const settleDeadlineMs = Math.max(startedAt + 15_000, deadlineMs - 45_000);
+      await settleWorkers(stack, settleDeadlineMs, async () => {
         if (page && uiCaptureDir) {
           await page.waitForTimeout(1_000);
           const shotActive = join(uiCaptureDir, '02b-ui-worker-running.png');
@@ -616,9 +649,17 @@ export async function runCairnBridge(opts: {
           uiScreenshots.push(shotActive);
         }
       });
-      const replyWaitDeadline = Date.now() + 45_000;
+      const replyWaitDeadline = Math.min(
+        Date.now() + 15_000,
+        Math.max(Date.now() + 2_000, deadlineMs - 10_000),
+      );
       while (Date.now() < replyWaitDeadline) {
-        await stack.coordinator.idle();
+        const remReplyMs = replyWaitDeadline - Date.now();
+        if (remReplyMs <= 0) break;
+        await Promise.race([
+          stack.coordinator.idle(),
+          new Promise<void>((r) => setTimeout(r, remReplyMs)),
+        ]);
         const curMsgs = stack.s.db
           .select({ role: chiefMessage.role, content: chiefMessage.content })
           .from(chiefMessage)
@@ -641,7 +682,7 @@ export async function runCairnBridge(opts: {
         uiReplyBubbleCount = await replyLoc.count().catch(() => 0);
         if (uiReplyBubbleCount > 0) {
           try {
-            await replyLoc.last().scrollIntoViewIfNeeded();
+            await replyLoc.last().scrollIntoViewIfNeeded({ timeout: 2_000 });
           } catch {}
           const texts = await replyLoc.allInnerTexts().catch(() => []);
           uiCoordinatorReplyText =
@@ -656,7 +697,7 @@ export async function runCairnBridge(opts: {
         if (uiCaptureDir) {
           await page.waitForTimeout(800);
           const shot3 = join(uiCaptureDir, '03-ui-completed.png');
-          await page.screenshot({ path: shot3, fullPage: false });
+          await page.screenshot({ path: shot3, fullPage: false, timeout: 5_000 });
           uiScreenshots.push(shot3);
         }
       }
@@ -666,9 +707,15 @@ export async function runCairnBridge(opts: {
       if (page && browserContext) {
         try {
           const video = page.video();
-          await browserContext.close();
+          await Promise.race([
+            browserContext.close(),
+            new Promise<void>((r) => setTimeout(r, 3_000)),
+          ]);
           if (video && uiCaptureDir) {
-            const rawVid = await video.path();
+            const rawVid = await Promise.race([
+              video.path(),
+              new Promise<string>((r) => setTimeout(() => r(''), 3_000)),
+            ]);
             if (rawVid && existsSync(rawVid)) {
               const dstVid = join(uiCaptureDir, 'ui-dispatch.webm');
               copyFileSync(rawVid, dstVid);
@@ -679,7 +726,7 @@ export async function runCairnBridge(opts: {
       }
       if (browser) {
         try {
-          await browser.close();
+          await Promise.race([browser.close(), new Promise<void>((r) => setTimeout(r, 3_000))]);
         } catch {}
       }
     }
@@ -777,6 +824,32 @@ export async function runCairnBridge(opts: {
         try {
           if (existsSync(workerDir)) {
             try {
+              const dirty = gitOut(workerDir, ['status', '--porcelain']);
+              if (dirty.length > 0) {
+                execFileSync('git', ['-C', workerDir, 'add', '-A'], {
+                  encoding: 'utf8',
+                  timeout: 10_000,
+                });
+                execFileSync(
+                  'git',
+                  [
+                    '-C',
+                    workerDir,
+                    '-c',
+                    'user.email=bench@cairn.local',
+                    '-c',
+                    'user.name=Cairn Bench',
+                    '-c',
+                    'commit.gpgsign=false',
+                    'commit',
+                    '-qm',
+                    'bench: wip',
+                  ],
+                  { encoding: 'utf8', timeout: 10_000 },
+                );
+              }
+            } catch {}
+            try {
               execFileSync('git', ['-C', cwd, 'fetch', workerDir, 'HEAD'], {
                 encoding: 'utf8',
                 timeout: 15_000,
@@ -809,7 +882,12 @@ export async function runCairnBridge(opts: {
       }
     }
 
-    const calls = await stack.tap.calls();
+    const calls = await Promise.race([
+      stack.tap.calls(),
+      new Promise<Awaited<ReturnType<typeof stack.tap.calls>>>((r) =>
+        setTimeout(() => r([]), 5_000),
+      ),
+    ]);
     const costUsd = priceCalls(calls);
     const inputTokens = calls.reduce((s, c) => s + (c.inputTokens ?? 0), 0);
     const outputTokens = calls.reduce((s, c) => s + (c.outputTokens ?? 0), 0);

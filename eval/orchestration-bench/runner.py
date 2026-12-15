@@ -169,7 +169,15 @@ class LocalWorktreeEnvironment:
         timeout_sec: int = 1800,
         env: dict[str, str] | None = None,
     ) -> _LocalExecResult:
-        proc_env = {**os.environ, **env} if env else None
+        proc_env = {
+            **os.environ,
+            "CAIRN_LOCAL_HEAVY": "1",
+            "npm_config_verify_deps_before_run": "false",
+            "pnpm_config_verify_deps_before_run": "false",
+            "pnpm_config_offline": "true",
+            "npm_config_offline": "true",
+            **(env or {}),
+        }
         proc = await asyncio.create_subprocess_shell(
             command,
             cwd=str(self.cwd),
@@ -511,7 +519,11 @@ async def _run_single_trial(
             existing_npmrc = npmrc.read_text(encoding="utf-8") if npmrc.exists() else ""
             if "verify-deps-before-run" not in existing_npmrc:
                 prefix = "\n" if existing_npmrc and not existing_npmrc.endswith("\n") else ""
-                npmrc.write_text(f"{existing_npmrc}{prefix}verify-deps-before-run=false\n", encoding="utf-8")
+                existing_npmrc = f"{existing_npmrc}{prefix}verify-deps-before-run=false\n"
+            if "offline=" not in existing_npmrc:
+                prefix = "\n" if existing_npmrc and not existing_npmrc.endswith("\n") else ""
+                existing_npmrc = f"{existing_npmrc}{prefix}offline=true\n"
+            npmrc.write_text(existing_npmrc, encoding="utf-8")
             subprocess.run(["git", "-C", str(wt_dir), "init", "-q", "-b", "main"], check=True, capture_output=True, text=True)
             subprocess.run(["git", "-C", str(wt_dir), "config", "user.email", "bench@cairn.local"], check=True, capture_output=True, text=True)
             subprocess.run(["git", "-C", str(wt_dir), "config", "user.name", "Cairn Bench"], check=True, capture_output=True, text=True)
@@ -526,6 +538,35 @@ async def _run_single_trial(
                 capture_output=True,
                 text=True,
             )
+            def _mirror_nm(src_dir: Path, dst_dir: Path, depth: int = 0) -> None:
+                if not src_dir.is_dir():
+                    return
+                dst_dir.mkdir(parents=True, exist_ok=True)
+                skip = {".vitest-cache", ".vite", ".vite-temp"}
+                for entry in src_dir.iterdir():
+                    if depth == 0 and entry.name in skip:
+                        continue
+                    dst_entry = dst_dir / entry.name
+                    if dst_entry.exists() or dst_entry.is_symlink():
+                        continue
+                    if entry.is_symlink():
+                        target = entry.resolve()
+                        try:
+                            rel_to_repo = target.relative_to(repo.resolve())
+                            if "node_modules" not in rel_to_repo.parts and (wt_dir / rel_to_repo).exists():
+                                dst_entry.symlink_to(wt_dir / rel_to_repo)
+                                continue
+                        except ValueError:
+                            pass
+                        dst_entry.symlink_to(target)
+                    elif entry.is_dir():
+                        if depth == 0 and entry.name.startswith("@"):
+                            _mirror_nm(entry, dst_entry, depth + 1)
+                        else:
+                            dst_entry.symlink_to(entry.resolve())
+                    else:
+                        dst_entry.symlink_to(entry.resolve())
+
             for rel in (
                 "node_modules",
                 "apps/server/node_modules",
@@ -538,7 +579,7 @@ async def _run_single_trial(
                 src = (repo / rel).resolve()
                 dst = wt_dir / rel
                 if src.exists() and dst.parent.exists() and not dst.exists():
-                    dst.symlink_to(src)
+                    _mirror_nm(src, dst)
         else:
             subprocess.run(["git", "-C", str(wt_dir), "init", "-b", "main"], check=True, capture_output=True, text=True)
             subprocess.run(["git", "-C", str(wt_dir), "config", "user.email", "bench@cairn.local"], check=True, capture_output=True, text=True)
@@ -771,13 +812,29 @@ async def run_benchmark(
             ]
         )
         b_wall = round(time.monotonic() - t1, 3)
+        a_passed = sum(1 for r in a_batch if r.passed)
+        b_passed = sum(1 for r in b_batch if r.passed)
+        a_tpm = round((a_passed / a_wall) * 60.0, 4) if a_wall > 0 else 0.0
+        b_tpm = round((b_passed / b_wall) * 60.0, 4) if b_wall > 0 else 0.0
         throughput_report = {
             "concurrency": len(pool),
             "arm_a_wall_clock_sec": a_wall,
             "arm_b_wall_clock_sec": b_wall,
             "speedup_ratio": round(a_wall / b_wall, 3) if b_wall > 0 else None,
-            "arm_a_passed": sum(1 for r in a_batch if r.passed),
-            "arm_b_passed": sum(1 for r in b_batch if r.passed),
+            "arm_a_passed": a_passed,
+            "arm_b_passed": b_passed,
+            "arm_a_single": {
+                "passed": a_passed,
+                "trials": len(pool),
+                "wall_clock_sec": a_wall,
+                "tasks_per_min": a_tpm,
+            },
+            "arm_b_cairn": {
+                "passed": b_passed,
+                "trials": len(pool),
+                "wall_clock_sec": b_wall,
+                "tasks_per_min": b_tpm,
+            },
         }
 
     report = BenchmarkReport(
@@ -798,15 +855,34 @@ async def run_benchmark(
     return report
 
 
+def _extract_arm_b_throughput(tp: dict[str, Any] | None) -> tuple[int | None, float | None]:
+    if not isinstance(tp, dict) or not tp:
+        return None, None
+    arm_b = tp.get("arm_b_cairn")
+    if isinstance(arm_b, dict):
+        passed = arm_b.get("passed")
+        wall = arm_b.get("wall_clock_sec")
+        tpm = arm_b.get("tasks_per_min")
+        if tpm is None and passed is not None and wall:
+            tpm = (float(passed) / float(wall)) * 60.0
+        return (int(passed) if passed is not None else None), (float(tpm) if tpm is not None else None)
+    passed = tp.get("arm_b_passed")
+    wall = tp.get("arm_b_wall_clock_sec")
+    if passed is not None and wall:
+        return int(passed), (float(passed) / float(wall)) * 60.0
+    return (int(passed) if passed is not None else None), None
+
+
 def check_regression(
     current_path: Path,
     baseline_path: Path,
     *,
     max_drop: float = 0.05,
+    max_throughput_drop_ratio: float = 0.10,
     open_issue: bool = False,
     github_repo: str = "xiechimon/cairn",
 ) -> dict[str, Any]:
-    """Compare current Arm B success_rate against baseline and optionally file an auto:failure issue."""
+    """Compare current Arm B success_rate and throughput against baseline and optionally file a deduplicated auto:failure issue."""
     current = json.loads(current_path.read_text(encoding="utf-8"))
     baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
     regressions: list[dict[str, Any]] = []
@@ -821,6 +897,7 @@ def check_regression(
         if drop > max_drop:
             regressions.append(
                 {
+                    "kind": "success_rate",
                     "set": set_name,
                     "baseline_success_rate": base_rate,
                     "current_success_rate": cur_rate,
@@ -828,29 +905,77 @@ def check_regression(
                 }
             )
 
-    issue_url: str | None = None
-    if regressions and open_issue:
-        title = f"s181 orchestration benchmark regression ({len(regressions)} set(s) dropped > {max_drop:.0%})"
-        body = (
-            "Weekly orchestration benchmark detected a regression in Arm B (Cairn orchestrated):\n\n"
-            + "```json\n"
-            + json.dumps(regressions, indent=2)
-            + "\n```\n"
+    base_passed, base_tpm = _extract_arm_b_throughput(baseline.get("throughput"))
+    cur_passed, cur_tpm = _extract_arm_b_throughput(current.get("throughput"))
+    tp_passed_dropped = base_passed is not None and cur_passed is not None and cur_passed < base_passed
+    tp_rate_dropped = (
+        base_tpm is not None
+        and base_tpm > 0
+        and cur_tpm is not None
+        and ((base_tpm - cur_tpm) / base_tpm) > max_throughput_drop_ratio
+    )
+    if tp_passed_dropped or tp_rate_dropped:
+        regressions.append(
+            {
+                "kind": "throughput",
+                "set": "throughput",
+                "baseline_passed": base_passed,
+                "current_passed": cur_passed,
+                "baseline_tasks_per_min": round(base_tpm, 4) if base_tpm is not None else None,
+                "current_tasks_per_min": round(cur_tpm, 4) if cur_tpm is not None else None,
+            }
         )
-        res = subprocess.run(
-            ["gh", "issue", "create", "--repo", github_repo, "--label", "auto:failure", "--title", title, "--body", body],
+
+    issue_url: str | None = None
+    deduplicated = False
+    if regressions and open_issue:
+        set_names = sorted({str(r["set"]) for r in regressions if r.get("kind") == "success_rate"})
+        has_tp = any(r.get("kind") == "throughput" for r in regressions)
+        parts: list[str] = []
+        if set_names:
+            parts.append(f"{len(set_names)} set(s): {','.join(set_names)}")
+        if has_tp:
+            parts.append("throughput")
+        title = f"s181 orchestration benchmark regression ({'; '.join(parts)})"
+
+        list_res = subprocess.run(
+            ["gh", "issue", "list", "--repo", github_repo, "--label", "auto:failure", "--state", "open", "--json", "number,title,url"],
             capture_output=True,
             text=True,
         )
-        if res.returncode == 0:
-            issue_url = res.stdout.strip()
+        if list_res.returncode == 0:
+            try:
+                existing = json.loads(list_res.stdout or "[]")
+            except json.JSONDecodeError:
+                existing = []
+            if isinstance(existing, list):
+                for item in existing:
+                    if isinstance(item, dict) and item.get("title") == title:
+                        issue_url = str(item.get("url") or "") or None
+                        deduplicated = True
+                        break
+
+        if not deduplicated:
+            body = (
+                "Weekly orchestration benchmark detected a regression in Arm B (Cairn orchestrated):\n\n"
+                + "```json\n"
+                + json.dumps(regressions, indent=2)
+                + "\n```\n"
+            )
+            res = subprocess.run(
+                ["gh", "issue", "create", "--repo", github_repo, "--label", "auto:failure", "--title", title, "--body", body],
+                capture_output=True,
+                text=True,
+            )
+            if res.returncode == 0:
+                issue_url = res.stdout.strip()
 
     return {
         "ok": len(regressions) == 0,
         "regressions": regressions,
         "issue_url": issue_url,
+        "deduplicated": deduplicated,
     }
-
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run Cairn s181 Harbor benchmark.")

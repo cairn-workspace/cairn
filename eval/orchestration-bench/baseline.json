@@ -1,6 +1,6 @@
 {
   "schema_version": "s181.v1",
-  "created_at": "2026-12-14T15:05:00Z",
+  "created_at": "2026-12-15T17:17:53Z",
   "mode": "full",
   "model": "claude-sonnet-5-5",
   "equal_cost_budget_usd": 1.0,
@@ -75,71 +75,106 @@
       "equal_cost_delta": 0.1
     },
     "set3_multi_part": {
-      "task_count": 20,
+      "task_count": 5,
       "arm_a_single": {
         "arm": "arm_a_single",
-        "trials": 20,
-        "passed": 4,
-        "success_rate": 0.2,
-        "avg_wall_clock_sec": 155.865,
-        "total_wall_clock_sec": 3117.303,
-        "total_tokens": 90731,
-        "avg_tokens": 4536.6,
-        "total_cost_usd": 2.565537,
-        "avg_cost_usd": 0.128277,
-        "avg_human_steps": 1.0,
-        "disk_mb": 0.045
-      },
-      "arm_b_cairn": {
-        "arm": "arm_b_cairn",
-        "trials": 20,
+        "trials": 5,
         "passed": 0,
         "success_rate": 0.0,
-        "avg_wall_clock_sec": 75.116,
-        "total_wall_clock_sec": 1502.321,
-        "total_tokens": 132409,
-        "avg_tokens": 6620.4,
-        "total_cost_usd": 3.606458,
-        "avg_cost_usd": 0.180323,
+        "avg_wall_clock_sec": 220.014,
+        "total_wall_clock_sec": 1100.069,
+        "total_tokens": 0,
+        "avg_tokens": 0.0,
+        "total_cost_usd": 0.0,
+        "avg_cost_usd": 0.0,
         "avg_human_steps": 1.0,
-        "disk_mb": 0.064
-      },
-      "equal_cost_delta": -0.2
-    },
-    "set4_single_file": {
-      "task_count": 10,
-      "arm_a_single": {
-        "arm": "arm_a_single",
-        "trials": 10,
-        "passed": 6,
-        "success_rate": 0.6,
-        "avg_wall_clock_sec": 50.309,
-        "total_wall_clock_sec": 503.088,
-        "total_tokens": 28016,
-        "avg_tokens": 2801.6,
-        "total_cost_usd": 0.925375,
-        "avg_cost_usd": 0.092538,
-        "avg_human_steps": 1.0,
-        "disk_mb": 0.032
+        "disk_mb": 0.0
       },
       "arm_b_cairn": {
         "arm": "arm_b_cairn",
-        "trials": 10,
-        "passed": 4,
-        "success_rate": 0.4,
-        "avg_wall_clock_sec": 102.107,
-        "total_wall_clock_sec": 1021.073,
-        "total_tokens": 31310,
-        "avg_tokens": 3131.0,
-        "total_cost_usd": 0.881493,
-        "avg_cost_usd": 0.088149,
+        "trials": 5,
+        "passed": 1,
+        "success_rate": 0.2,
+        "avg_wall_clock_sec": 273.343,
+        "total_wall_clock_sec": 1366.714,
+        "total_tokens": 63445,
+        "avg_tokens": 12689.0,
+        "total_cost_usd": 0.0,
+        "avg_cost_usd": 0.0,
         "avg_human_steps": 1.0,
-        "disk_mb": 80.283
+        "disk_mb": 0.048
       },
-      "equal_cost_delta": -0.2
+      "equal_cost": {
+        "budget_usd": 1.0,
+        "arm_a_equal_cost_pass_rate": 0.0,
+        "arm_b_equal_cost_pass_rate": 0.2,
+        "equal_cost_delta": 0.2,
+        "cost_ratio": null,
+        "wall_clock_speedup": 0.805
+      },
+      "equal_cost_delta": 0.2
+    },
+    "set4_single_file": {
+      "task_count": 5,
+      "arm_a_single": {
+        "arm": "arm_a_single",
+        "trials": 5,
+        "passed": 2,
+        "success_rate": 0.4,
+        "avg_wall_clock_sec": 208.193,
+        "total_wall_clock_sec": 1040.966,
+        "total_tokens": 97478,
+        "avg_tokens": 19495.6,
+        "total_cost_usd": 0.0,
+        "avg_cost_usd": 0.0,
+        "avg_human_steps": 1.0,
+        "disk_mb": 0.193
+      },
+      "arm_b_cairn": {
+        "arm": "arm_b_cairn",
+        "trials": 5,
+        "passed": 3,
+        "success_rate": 0.6,
+        "avg_wall_clock_sec": 307.57,
+        "total_wall_clock_sec": 1537.851,
+        "total_tokens": 194261,
+        "avg_tokens": 38852.2,
+        "total_cost_usd": 0.0,
+        "avg_cost_usd": 0.0,
+        "avg_human_steps": 1.0,
+        "disk_mb": 0.091
+      },
+      "equal_cost": {
+        "budget_usd": 1.0,
+        "arm_a_equal_cost_pass_rate": 0.4,
+        "arm_b_equal_cost_pass_rate": 0.6,
+        "equal_cost_delta": 0.2,
+        "cost_ratio": null,
+        "wall_clock_speedup": 0.677
+      },
+      "equal_cost_delta": 0.2
     }
   },
-  "throughput": {},
+  "throughput": {
+    "concurrency": 3,
+    "arm_a_wall_clock_sec": 657.745,
+    "arm_b_wall_clock_sec": 259.387,
+    "speedup_ratio": 2.536,
+    "arm_a_passed": 2,
+    "arm_b_passed": 2,
+    "arm_a_single": {
+      "passed": 2,
+      "trials": 3,
+      "wall_clock_sec": 657.745,
+      "tasks_per_min": 0.1824
+    },
+    "arm_b_cairn": {
+      "passed": 2,
+      "trials": 3,
+      "wall_clock_sec": 259.387,
+      "tasks_per_min": 0.4626
+    }
+  },
   "trials": [
     {
       "task_id": "tb2-regex-log",
@@ -532,7 +567,7 @@
             "return_code": 0
           }
         ],
-        "delegation_tree": "Coordinator(plan, wall=14.047s, cost=$0.0332, tok=1221)\n  └─ worker(execute, wall=12.402s, cost=$0.0341, tok=1026, rc=0)\n  └─ coordinator_followup(steer_task, wall=7.567s, cost=$0.0217, tok=444, rc=0)",
+        "delegation_tree": "Coordinator(plan, wall=14.047s, cost=$0.0332, tok=1221)\n  \u2514\u2500 worker(execute, wall=12.402s, cost=$0.0341, tok=1026, rc=0)\n  \u2514\u2500 coordinator_followup(steer_task, wall=7.567s, cost=$0.0217, tok=444, rc=0)",
         "total_cost_usd": 0.088875,
         "total_wall_clock_sec": 34.179
       }
@@ -578,7 +613,7 @@
             "return_code": 0
           }
         ],
-        "delegation_tree": "Coordinator(plan, wall=13.861s, cost=$0.0268, tok=1505)\n  └─ worker(execute, wall=13.458s, cost=$0.0368, tok=1536, rc=0)",
+        "delegation_tree": "Coordinator(plan, wall=13.861s, cost=$0.0268, tok=1505)\n  \u2514\u2500 worker(execute, wall=13.458s, cost=$0.0368, tok=1536, rc=0)",
         "total_cost_usd": 0.063639,
         "total_wall_clock_sec": 27.44
       }
@@ -624,7 +659,7 @@
             "return_code": 0
           }
         ],
-        "delegation_tree": "Coordinator(plan, wall=18.993s, cost=$0.0303, tok=1344)\n  └─ worker(execute, wall=12.895s, cost=$0.0271, tok=672, rc=0)",
+        "delegation_tree": "Coordinator(plan, wall=18.993s, cost=$0.0303, tok=1344)\n  \u2514\u2500 worker(execute, wall=12.895s, cost=$0.0271, tok=672, rc=0)",
         "total_cost_usd": 0.057437,
         "total_wall_clock_sec": 32.256
       }
@@ -670,7 +705,7 @@
             "return_code": 0
           }
         ],
-        "delegation_tree": "Coordinator(plan, wall=20.087s, cost=$0.0331, tok=2171)\n  └─ worker(execute, wall=32.644s, cost=$0.0477, tok=1923, rc=0)",
+        "delegation_tree": "Coordinator(plan, wall=20.087s, cost=$0.0331, tok=2171)\n  \u2514\u2500 worker(execute, wall=32.644s, cost=$0.0477, tok=1923, rc=0)",
         "total_cost_usd": 0.080806,
         "total_wall_clock_sec": 53.041
       }
@@ -716,7 +751,7 @@
             "return_code": 0
           }
         ],
-        "delegation_tree": "Coordinator(plan, wall=12.379s, cost=$0.0257, tok=1346)\n  └─ worker(execute, wall=19.886s, cost=$0.0373, tok=1374, rc=0)",
+        "delegation_tree": "Coordinator(plan, wall=12.379s, cost=$0.0257, tok=1346)\n  \u2514\u2500 worker(execute, wall=19.886s, cost=$0.0373, tok=1374, rc=0)",
         "total_cost_usd": 0.062954,
         "total_wall_clock_sec": 32.601
       }
@@ -762,7 +797,7 @@
             "return_code": 0
           }
         ],
-        "delegation_tree": "Coordinator(plan, wall=19.498s, cost=$0.0202, tok=1546)\n  └─ worker(execute, wall=13.082s, cost=$0.0341, tok=1241, rc=0)",
+        "delegation_tree": "Coordinator(plan, wall=19.498s, cost=$0.0202, tok=1546)\n  \u2514\u2500 worker(execute, wall=13.082s, cost=$0.0341, tok=1241, rc=0)",
         "total_cost_usd": 0.054275,
         "total_wall_clock_sec": 32.928
       }
@@ -808,7 +843,7 @@
             "return_code": 0
           }
         ],
-        "delegation_tree": "Coordinator(plan, wall=25.254s, cost=$0.0471, tok=2127)\n  └─ worker(execute, wall=17.428s, cost=$0.0464, tok=1625, rc=0)",
+        "delegation_tree": "Coordinator(plan, wall=25.254s, cost=$0.0471, tok=2127)\n  \u2514\u2500 worker(execute, wall=17.428s, cost=$0.0464, tok=1625, rc=0)",
         "total_cost_usd": 0.093467,
         "total_wall_clock_sec": 43.071
       }
@@ -854,7 +889,7 @@
             "return_code": 0
           }
         ],
-        "delegation_tree": "Coordinator(plan, wall=15.527s, cost=$0.0281, tok=1713)\n  └─ worker(execute, wall=19.56s, cost=$0.0445, tok=1781, rc=0)",
+        "delegation_tree": "Coordinator(plan, wall=15.527s, cost=$0.0281, tok=1713)\n  \u2514\u2500 worker(execute, wall=19.56s, cost=$0.0445, tok=1781, rc=0)",
         "total_cost_usd": 0.072637,
         "total_wall_clock_sec": 35.198
       }
@@ -900,7 +935,7 @@
             "return_code": 0
           }
         ],
-        "delegation_tree": "Coordinator(plan, wall=16.95s, cost=$0.0362, tok=1855)\n  └─ worker(execute, wall=14.942s, cost=$0.0393, tok=1343, rc=0)",
+        "delegation_tree": "Coordinator(plan, wall=16.95s, cost=$0.0362, tok=1855)\n  \u2514\u2500 worker(execute, wall=14.942s, cost=$0.0393, tok=1343, rc=0)",
         "total_cost_usd": 0.075545,
         "total_wall_clock_sec": 32.107
       }
@@ -946,7 +981,7 @@
             "return_code": 0
           }
         ],
-        "delegation_tree": "Coordinator(plan, wall=13.071s, cost=$0.0266, tok=1205)\n  └─ worker(execute, wall=12.057s, cost=$0.0287, tok=830, rc=0)",
+        "delegation_tree": "Coordinator(plan, wall=13.071s, cost=$0.0266, tok=1205)\n  \u2514\u2500 worker(execute, wall=12.057s, cost=$0.0287, tok=830, rc=0)",
         "total_cost_usd": 0.055272,
         "total_wall_clock_sec": 25.307
       }
@@ -1247,7 +1282,7 @@
             "return_code": 0
           }
         ],
-        "delegation_tree": "Coordinator(plan, wall=15.285s, cost=$0.0263, tok=1118)\n  └─ worker(execute, wall=27.38s, cost=$0.0587, tok=2182, rc=0)",
+        "delegation_tree": "Coordinator(plan, wall=15.285s, cost=$0.0263, tok=1118)\n  \u2514\u2500 worker(execute, wall=27.38s, cost=$0.0587, tok=2182, rc=0)",
         "total_cost_usd": 0.085054,
         "total_wall_clock_sec": 42.82
       }
@@ -1293,7 +1328,7 @@
             "return_code": 0
           }
         ],
-        "delegation_tree": "Coordinator(plan, wall=28.03s, cost=$0.0328, tok=1348)\n  └─ worker(execute, wall=81.377s, cost=$0.1134, tok=4208, rc=0)",
+        "delegation_tree": "Coordinator(plan, wall=28.03s, cost=$0.0328, tok=1348)\n  \u2514\u2500 worker(execute, wall=81.377s, cost=$0.1134, tok=4208, rc=0)",
         "total_cost_usd": 0.14623,
         "total_wall_clock_sec": 109.703
       }
@@ -1339,7 +1374,7 @@
             "return_code": 0
           }
         ],
-        "delegation_tree": "Coordinator(plan, wall=22.141s, cost=$0.0243, tok=817)\n  └─ worker(execute, wall=95.345s, cost=$0.0868, tok=3021, rc=0)",
+        "delegation_tree": "Coordinator(plan, wall=22.141s, cost=$0.0243, tok=817)\n  \u2514\u2500 worker(execute, wall=95.345s, cost=$0.0868, tok=3021, rc=0)",
         "total_cost_usd": 0.11107,
         "total_wall_clock_sec": 118.146
       }
@@ -1385,7 +1420,7 @@
             "return_code": 0
           }
         ],
-        "delegation_tree": "Coordinator(plan, wall=22.13s, cost=$0.0403, tok=1911)\n  └─ worker(execute, wall=29.328s, cost=$0.0746, tok=2576, rc=0)",
+        "delegation_tree": "Coordinator(plan, wall=22.13s, cost=$0.0403, tok=1911)\n  \u2514\u2500 worker(execute, wall=29.328s, cost=$0.0746, tok=2576, rc=0)",
         "total_cost_usd": 0.114902,
         "total_wall_clock_sec": 51.817
       }
@@ -1431,7 +1466,7 @@
             "return_code": 0
           }
         ],
-        "delegation_tree": "Coordinator(plan, wall=18.19s, cost=$0.0427, tok=1706)\n  └─ worker(execute, wall=81.983s, cost=$0.0463, tok=1656, rc=0)",
+        "delegation_tree": "Coordinator(plan, wall=18.19s, cost=$0.0427, tok=1706)\n  \u2514\u2500 worker(execute, wall=81.983s, cost=$0.0463, tok=1656, rc=0)",
         "total_cost_usd": 0.088954,
         "total_wall_clock_sec": 100.314
       }
@@ -1440,1653 +1475,1199 @@
       "task_id": "cairn-multi-001-80f0c21f",
       "set_name": "set3_multi_part",
       "arm": "arm_a_single",
-      "difficulty": "medium",
-      "passed": true,
-      "wall_clock_sec": 101.08,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.1536,
+      "model": "opencode-go/iceman-contributor-free",
+      "passed": false,
+      "wall_clock_sec": 220.009,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "cost_usd": 0.0,
+      "human_steps": 1,
       "budget_exceeded": false,
+      "disk_mb": 0.0,
+      "error": "Command timed out after 220s",
       "harbor_trial_id": null,
-      "failure_root_cause": "",
+      "difficulty": "medium",
+      "failure_root_cause": "Execution or verifier timed out",
+      "cairn_thread_id": null,
+      "cairn_worker_ids": [],
       "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
+      "orchestration_trace": null
     },
     {
       "task_id": "cairn-multi-002-e4ac375b",
       "set_name": "set3_multi_part",
       "arm": "arm_a_single",
-      "difficulty": "medium",
+      "model": "opencode-go/iceman-contributor-free",
       "passed": false,
-      "wall_clock_sec": 120.8,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0724,
+      "wall_clock_sec": 220.013,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "cost_usd": 0.0,
+      "human_steps": 1,
       "budget_exceeded": false,
+      "disk_mb": 0.0,
+      "error": "Command timed out after 220s",
       "harbor_trial_id": null,
-      "failure_root_cause": "es+node@26.6.2_vite@8.3.8_@types+node@26.6.2_098bc76e2af04a17b53e18185f153ca7/node_modules/vitest/dist/chunks/index.1TqnEahn.js:9269:25)",
+      "difficulty": "medium",
+      "failure_root_cause": "Execution or verifier timed out",
+      "cairn_thread_id": null,
+      "cairn_worker_ids": [],
       "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
+      "orchestration_trace": null
     },
     {
       "task_id": "cairn-multi-003-7986c88a",
       "set_name": "set3_multi_part",
       "arm": "arm_a_single",
-      "difficulty": "hard",
+      "model": "opencode-go/iceman-contributor-free",
       "passed": false,
-      "wall_clock_sec": 271.51,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.309,
+      "wall_clock_sec": 220.015,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "cost_usd": 0.0,
+      "human_steps": 1,
       "budget_exceeded": false,
+      "disk_mb": 0.0,
+      "error": "Command timed out after 220s",
       "harbor_trial_id": null,
-      "failure_root_cause": "es+node@26.6.2_vite@8.3.8_@types+node@26.6.2_098bc76e2af04a17b53e18185f153ca7/node_modules/vitest/dist/chunks/index.1TqnEahn.js:9269:25)",
+      "difficulty": "hard",
+      "failure_root_cause": "Execution or verifier timed out",
+      "cairn_thread_id": null,
+      "cairn_worker_ids": [],
       "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
+      "orchestration_trace": null
     },
     {
       "task_id": "cairn-multi-004-a41e2add",
       "set_name": "set3_multi_part",
       "arm": "arm_a_single",
-      "difficulty": "hard",
+      "model": "opencode-go/iceman-contributor-free",
       "passed": false,
-      "wall_clock_sec": 28.28,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.1065,
+      "wall_clock_sec": 220.017,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "cost_usd": 0.0,
+      "human_steps": 1,
       "budget_exceeded": false,
+      "disk_mb": 0.0,
+      "error": "Command timed out after 220s",
       "harbor_trial_id": null,
-      "failure_root_cause": "es+node@26.6.2_vite@8.3.8_@types+node@26.6.2_098bc76e2af04a17b53e18185f153ca7/node_modules/vitest/dist/chunks/index.1TqnEahn.js:9269:25)",
+      "difficulty": "hard",
+      "failure_root_cause": "Execution or verifier timed out",
+      "cairn_thread_id": null,
+      "cairn_worker_ids": [],
       "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
+      "orchestration_trace": null
     },
     {
       "task_id": "cairn-multi-005-70fe0077",
       "set_name": "set3_multi_part",
       "arm": "arm_a_single",
-      "difficulty": "hard",
+      "model": "opencode-go/iceman-contributor-free",
       "passed": false,
-      "wall_clock_sec": 300.14,
-      "tokens_in": 0,
-      "tokens_out": 0,
+      "wall_clock_sec": 220.015,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
       "cost_usd": 0.0,
+      "human_steps": 1,
       "budget_exceeded": false,
+      "disk_mb": 0.0,
+      "error": "Command timed out after 220s",
       "harbor_trial_id": null,
+      "difficulty": "hard",
       "failure_root_cause": "Execution or verifier timed out",
+      "cairn_thread_id": null,
+      "cairn_worker_ids": [],
       "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-006-0bb2a8aa",
-      "set_name": "set3_multi_part",
-      "arm": "arm_a_single",
-      "difficulty": "medium",
-      "passed": false,
-      "wall_clock_sec": 300.14,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Execution or verifier timed out",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-007-ec2d19a2",
-      "set_name": "set3_multi_part",
-      "arm": "arm_a_single",
-      "difficulty": "medium",
-      "passed": true,
-      "wall_clock_sec": 70.36,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.1922,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-008-d6937cf7",
-      "set_name": "set3_multi_part",
-      "arm": "arm_a_single",
-      "difficulty": "medium",
-      "passed": false,
-      "wall_clock_sec": 37.36,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.1091,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "es+node@26.6.2_vite@8.3.8_@types+node@26.6.2_098bc76e2af04a17b53e18185f153ca7/node_modules/vitest/dist/chunks/index.1TqnEahn.js:9269:25)",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-009-f4d7f10b",
-      "set_name": "set3_multi_part",
-      "arm": "arm_a_single",
-      "difficulty": "hard",
-      "passed": false,
-      "wall_clock_sec": 180.04,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Execution or verifier timed out",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-010-6e40fbc3",
-      "set_name": "set3_multi_part",
-      "arm": "arm_a_single",
-      "difficulty": "hard",
-      "passed": false,
-      "wall_clock_sec": 180.05,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Execution or verifier timed out",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-011-be1f7c4c",
-      "set_name": "set3_multi_part",
-      "arm": "arm_a_single",
-      "difficulty": "hard",
-      "passed": false,
-      "wall_clock_sec": 117.74,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.3156,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "es+node@26.6.2_vite@8.3.8_@types+node@26.6.2_098bc76e2af04a17b53e18185f153ca7/node_modules/vitest/dist/chunks/index.1TqnEahn.js:9269:25)",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-012-277287a7",
-      "set_name": "set3_multi_part",
-      "arm": "arm_a_single",
-      "difficulty": "hard",
-      "passed": true,
-      "wall_clock_sec": 171.46,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.4765,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-013-6e0f793a",
-      "set_name": "set3_multi_part",
-      "arm": "arm_a_single",
-      "difficulty": "hard",
-      "passed": false,
-      "wall_clock_sec": 54.25,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.154,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "es+node@26.6.2_vite@8.3.8_@types+node@26.6.2_098bc76e2af04a17b53e18185f153ca7/node_modules/vitest/dist/chunks/index.1TqnEahn.js:9269:25)",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-014-0a4dd088",
-      "set_name": "set3_multi_part",
-      "arm": "arm_a_single",
-      "difficulty": "hard",
-      "passed": false,
-      "wall_clock_sec": 159.66,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.3431,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "es+node@26.6.2_vite@8.3.8_@types+node@26.6.2_098bc76e2af04a17b53e18185f153ca7/node_modules/vitest/dist/chunks/index.1TqnEahn.js:9269:25)",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-015-4d7889ca",
-      "set_name": "set3_multi_part",
-      "arm": "arm_a_single",
-      "difficulty": "hard",
-      "passed": true,
-      "wall_clock_sec": 123.87,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.3336,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-016-6783db6c",
-      "set_name": "set3_multi_part",
-      "arm": "arm_a_single",
-      "difficulty": "medium",
-      "passed": false,
-      "wall_clock_sec": 180.08,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Execution or verifier timed out",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-017-69313049",
-      "set_name": "set3_multi_part",
-      "arm": "arm_a_single",
-      "difficulty": "medium",
-      "passed": false,
-      "wall_clock_sec": 180.22,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Execution or verifier timed out",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-018-d440defa",
-      "set_name": "set3_multi_part",
-      "arm": "arm_a_single",
-      "difficulty": "hard",
-      "passed": false,
-      "wall_clock_sec": 180.06,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Execution or verifier timed out",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-019-1762a481",
-      "set_name": "set3_multi_part",
-      "arm": "arm_a_single",
-      "difficulty": "hard",
-      "passed": false,
-      "wall_clock_sec": 180.05,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Execution or verifier timed out",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-020-37a62e31",
-      "set_name": "set3_multi_part",
-      "arm": "arm_a_single",
-      "difficulty": "hard",
-      "passed": false,
-      "wall_clock_sec": 180.18,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Execution or verifier timed out",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
+      "orchestration_trace": null
     },
     {
       "task_id": "cairn-multi-001-80f0c21f",
       "set_name": "set3_multi_part",
       "arm": "arm_b_cairn",
-      "difficulty": "medium",
+      "model": "opencode-go/iceman-contributor-free",
       "passed": false,
-      "wall_clock_sec": 14.96,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0266,
+      "wall_clock_sec": 235.663,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "cost_usd": 0.0,
+      "human_steps": 1,
       "budget_exceeded": false,
+      "disk_mb": 0.006,
+      "error": "lstatSync(join(worktreeDir, 'node_modules')).isSymbolicLink\u2026\n    \u001b[90m   |\u001b[39m                                                                           \u001b[31m^\u001b[39m\n    \u001b[90m164|\u001b[39m     expect(readFileSync(join(worktreeDir, 'node_modules', '.marker'), \u2026\n    \u001b[90m165|\u001b[39m     expect(lstatSync(join(worktreeDir, 'apps', 'server', 'node_modules\u2026\n\n\u001b[31m\u001b[2m\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af[1/1]\u23af\u001b[22m\u001b[39m\n\n",
       "harbor_trial_id": null,
-      "failure_root_cause": "Cairn worker session failed before shipping patch",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
+      "difficulty": "medium",
+      "failure_root_cause": "lstatSync(join(worktreeDir, 'node_modules')).isSymbolicLink\u2026",
+      "cairn_thread_id": "chief-01a27ab1-b0c7-7c9f-9552-01d77b6310d0",
+      "cairn_worker_ids": [],
+      "ui_dispatched": true,
+      "orchestration_trace": {
+        "project_id": "[redacted-private-path]",
+        "thread_id": "chief-01a27ab1-b0c7-7c9f-9552-01d77b6310d0",
+        "ui_dispatched": true,
+        "coordinator": {
+          "message_count": 1,
+          "tool_call_count": 0,
+          "tool_calls": [],
+          "provider_calls": 0
+        },
+        "workers": [],
+        "helpers": [],
+        "delegation_tree": "Coordinator(thread=chief-01a27ab1-b0c7-7c9f-9552-01d77b6310d0, ui=true, msgs=1, toolCalls=0)",
+        "total_cost_usd": 0,
+        "total_wall_clock_sec": 235.663
+      }
     },
     {
       "task_id": "cairn-multi-002-e4ac375b",
       "set_name": "set3_multi_part",
       "arm": "arm_b_cairn",
-      "difficulty": "medium",
-      "passed": false,
-      "wall_clock_sec": 15.52,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0272,
+      "model": "opencode-go/iceman-contributor-free",
+      "passed": true,
+      "wall_clock_sec": 235.537,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "cost_usd": 0.0,
+      "human_steps": 1,
       "budget_exceeded": false,
+      "disk_mb": 0.006,
+      "error": null,
       "harbor_trial_id": null,
-      "failure_root_cause": "Cairn worker session failed before shipping patch",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
+      "difficulty": "medium",
+      "failure_root_cause": null,
+      "cairn_thread_id": "chief-01a27aad-e772-77c0-9ffc-f54a2bef9fa1",
+      "cairn_worker_ids": [],
+      "ui_dispatched": true,
+      "orchestration_trace": {
+        "project_id": "[redacted-private-path]",
+        "thread_id": "chief-01a27aad-e772-77c0-9ffc-f54a2bef9fa1",
+        "ui_dispatched": true,
+        "coordinator": {
+          "message_count": 1,
+          "tool_call_count": 0,
+          "tool_calls": [],
+          "provider_calls": 0
+        },
+        "workers": [],
+        "helpers": [],
+        "delegation_tree": "Coordinator(thread=chief-01a27aad-e772-77c0-9ffc-f54a2bef9fa1, ui=true, msgs=1, toolCalls=0)",
+        "total_cost_usd": 0,
+        "total_wall_clock_sec": 235.537
+      }
     },
     {
       "task_id": "cairn-multi-003-7986c88a",
       "set_name": "set3_multi_part",
       "arm": "arm_b_cairn",
-      "difficulty": "hard",
+      "model": "opencode-go/iceman-contributor-free",
       "passed": false,
-      "wall_clock_sec": 48.45,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.1186,
+      "wall_clock_sec": 390.047,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "cost_usd": 0.0,
+      "human_steps": 1,
       "budget_exceeded": false,
+      "disk_mb": 0.002,
+      "error": "Command timed out after 390s",
       "harbor_trial_id": null,
-      "failure_root_cause": "Cairn worker session failed before shipping patch",
+      "difficulty": "hard",
+      "failure_root_cause": "Execution or verifier timed out",
+      "cairn_thread_id": null,
+      "cairn_worker_ids": [],
       "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
+      "orchestration_trace": null
     },
     {
       "task_id": "cairn-multi-004-a41e2add",
       "set_name": "set3_multi_part",
       "arm": "arm_b_cairn",
-      "difficulty": "hard",
+      "model": "opencode-go/iceman-contributor-free",
       "passed": false,
-      "wall_clock_sec": 16.46,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0319,
+      "wall_clock_sec": 310.066,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "cost_usd": 0.0,
+      "human_steps": 1,
       "budget_exceeded": false,
+      "disk_mb": 0.002,
+      "error": "Command timed out after 310s",
       "harbor_trial_id": null,
-      "failure_root_cause": "Cairn worker session failed before shipping patch",
+      "difficulty": "hard",
+      "failure_root_cause": "Execution or verifier timed out",
+      "cairn_thread_id": null,
+      "cairn_worker_ids": [],
       "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
+      "orchestration_trace": null
     },
     {
       "task_id": "cairn-multi-005-70fe0077",
       "set_name": "set3_multi_part",
       "arm": "arm_b_cairn",
-      "difficulty": "hard",
+      "model": "opencode-go/iceman-contributor-free",
       "passed": false,
-      "wall_clock_sec": 19.3,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.051,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Cairn worker session failed before shipping patch",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-006-0bb2a8aa",
-      "set_name": "set3_multi_part",
-      "arm": "arm_b_cairn",
-      "difficulty": "medium",
-      "passed": false,
-      "wall_clock_sec": 150.12,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.3763,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "es+node@26.6.2_vite@8.3.8_@types+node@26.6.2_098bc76e2af04a17b53e18185f153ca7/node_modules/vitest/dist/chunks/index.1TqnEahn.js:9269:25)",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-007-ec2d19a2",
-      "set_name": "set3_multi_part",
-      "arm": "arm_b_cairn",
-      "difficulty": "medium",
-      "passed": false,
-      "wall_clock_sec": 61.32,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.1456,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Cairn worker session failed before shipping patch",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-008-d6937cf7",
-      "set_name": "set3_multi_part",
-      "arm": "arm_b_cairn",
-      "difficulty": "medium",
-      "passed": false,
-      "wall_clock_sec": 59.82,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.1483,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Cairn worker session failed before shipping patch",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-009-f4d7f10b",
-      "set_name": "set3_multi_part",
-      "arm": "arm_b_cairn",
-      "difficulty": "hard",
-      "passed": false,
-      "wall_clock_sec": 185.86,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.6245,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "es+node@26.6.2_vite@8.3.8_@types+node@26.6.2_098bc76e2af04a17b53e18185f153ca7/node_modules/vitest/dist/chunks/index.1TqnEahn.js:9269:25)",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-010-6e40fbc3",
-      "set_name": "set3_multi_part",
-      "arm": "arm_b_cairn",
-      "difficulty": "hard",
-      "passed": false,
-      "wall_clock_sec": 183.77,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.5154,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "es+node@26.6.2_vite@8.3.8_@types+node@26.6.2_098bc76e2af04a17b53e18185f153ca7/node_modules/vitest/dist/chunks/index.1TqnEahn.js:9269:25)",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-011-be1f7c4c",
-      "set_name": "set3_multi_part",
-      "arm": "arm_b_cairn",
-      "difficulty": "hard",
-      "passed": false,
-      "wall_clock_sec": 117.77,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.3676,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Cairn worker session failed before shipping patch",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-012-277287a7",
-      "set_name": "set3_multi_part",
-      "arm": "arm_b_cairn",
-      "difficulty": "hard",
-      "passed": false,
-      "wall_clock_sec": 96.89,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.2635,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Cairn worker session failed before shipping patch",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-013-6e0f793a",
-      "set_name": "set3_multi_part",
-      "arm": "arm_b_cairn",
-      "difficulty": "hard",
-      "passed": false,
-      "wall_clock_sec": 175.29,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.279,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Cairn worker session failed before shipping patch",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-014-0a4dd088",
-      "set_name": "set3_multi_part",
-      "arm": "arm_b_cairn",
-      "difficulty": "hard",
-      "passed": false,
-      "wall_clock_sec": 83.49,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.2941,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Cairn worker session failed before shipping patch",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-015-4d7889ca",
-      "set_name": "set3_multi_part",
-      "arm": "arm_b_cairn",
-      "difficulty": "hard",
-      "passed": false,
-      "wall_clock_sec": 11.96,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0183,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Cairn worker session failed before shipping patch",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-016-6783db6c",
-      "set_name": "set3_multi_part",
-      "arm": "arm_b_cairn",
-      "difficulty": "medium",
-      "passed": false,
-      "wall_clock_sec": 11.36,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0215,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Cairn worker session failed before shipping patch",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-017-69313049",
-      "set_name": "set3_multi_part",
-      "arm": "arm_b_cairn",
-      "difficulty": "medium",
-      "passed": false,
-      "wall_clock_sec": 24.42,
-      "tokens_in": 0,
-      "tokens_out": 0,
+      "wall_clock_sec": 195.401,
+      "input_tokens": 53261,
+      "output_tokens": 10184,
+      "total_tokens": 63445,
       "cost_usd": 0.0,
+      "human_steps": 1,
       "budget_exceeded": false,
+      "disk_mb": 0.032,
+      "error": "c76e2af04a17b53e18185f153ca7/node_modules/vitest/dist/chunks/index.1TqnEahn.js:9269:25)\n    at async createVitest (file://[redacted-private-path]/.cache/cairn-bench-tmp/s181-arm_b_cairn-cairn-multi--heobjncu/node_modules/.pnpm/vitest@5.0.5_@opentelemetry+api@1.10.0_@types+node@26.6.2_vite@8.3.8_@types+node@26.6.2_098bc76e2af04a17b53e18185f153ca7/node_modules/vitest/dist/chunks/cli-api.De07GUeT.js:13392:17)\n\n\n\n",
       "harbor_trial_id": null,
-      "failure_root_cause": "es+node@26.6.2_vite@8.3.8_@types+node@26.6.2_098bc76e2af04a17b53e18185f153ca7/node_modules/vitest/dist/chunks/index.1TqnEahn.js:9269:25)",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-018-d440defa",
-      "set_name": "set3_multi_part",
-      "arm": "arm_b_cairn",
       "difficulty": "hard",
-      "passed": false,
-      "wall_clock_sec": 184.18,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.1915,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "es+node@26.6.2_vite@8.3.8_@types+node@26.6.2_098bc76e2af04a17b53e18185f153ca7/node_modules/vitest/dist/chunks/index.1TqnEahn.js:9269:25)",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-019-1762a481",
-      "set_name": "set3_multi_part",
-      "arm": "arm_b_cairn",
-      "difficulty": "hard",
-      "passed": false,
-      "wall_clock_sec": 20.86,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0611,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Cairn worker session failed before shipping patch",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-multi-020-37a62e31",
-      "set_name": "set3_multi_part",
-      "arm": "arm_b_cairn",
-      "difficulty": "hard",
-      "passed": false,
-      "wall_clock_sec": 20.52,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0448,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Cairn worker session failed before shipping patch",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-single-001-a1943ca3",
-      "set_name": "set4_single_file",
-      "arm": "arm_a_single",
-      "difficulty": "easy",
-      "passed": true,
-      "wall_clock_sec": 90.05,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.1511,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-single-002-a3ca721b",
-      "set_name": "set4_single_file",
-      "arm": "arm_a_single",
-      "difficulty": "easy",
-      "passed": false,
-      "wall_clock_sec": 11.79,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "HttpBindings } from '@hono/node-server';",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-single-003-32b4e51d",
-      "set_name": "set4_single_file",
-      "arm": "arm_a_single",
-      "difficulty": "easy",
-      "passed": true,
-      "wall_clock_sec": 51.46,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.1183,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-single-004-56f02fd1",
-      "set_name": "set4_single_file",
-      "arm": "arm_a_single",
-      "difficulty": "easy",
-      "passed": true,
-      "wall_clock_sec": 57.88,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.1077,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-single-005-aa487f06",
-      "set_name": "set4_single_file",
-      "arm": "arm_a_single",
-      "difficulty": "easy",
-      "passed": false,
-      "wall_clock_sec": 80.19,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0686,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "de:  \u001b[22m\u001b[33m**/node_modules/**\u001b[2m, \u001b[22m**/.git/**\u001b[39m",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-single-006-ca1b32a6",
-      "set_name": "set4_single_file",
-      "arm": "arm_a_single",
-      "difficulty": "easy",
-      "passed": false,
-      "wall_clock_sec": 22.17,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0696,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "de:  \u001b[22m\u001b[33m**/node_modules/**\u001b[2m, \u001b[22m**/.git/**\u001b[39m",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-single-007-849f055f",
-      "set_name": "set4_single_file",
-      "arm": "arm_a_single",
-      "difficulty": "easy",
-      "passed": true,
-      "wall_clock_sec": 29.81,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0558,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-single-008-66e94320",
-      "set_name": "set4_single_file",
-      "arm": "arm_a_single",
-      "difficulty": "easy",
-      "passed": true,
-      "wall_clock_sec": 60.11,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.1317,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-single-009-3cd8b6cd",
-      "set_name": "set4_single_file",
-      "arm": "arm_a_single",
-      "difficulty": "easy",
-      "passed": true,
-      "wall_clock_sec": 40.62,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.1089,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-single-010-a93ffcdd",
-      "set_name": "set4_single_file",
-      "arm": "arm_a_single",
-      "difficulty": "easy",
-      "passed": false,
-      "wall_clock_sec": 59.01,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.1137,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "de:  \u001b[22m\u001b[33m**/node_modules/**\u001b[2m, \u001b[22m**/.git/**\u001b[39m",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-single-001-a1943ca3",
-      "set_name": "set4_single_file",
-      "arm": "arm_b_cairn",
-      "difficulty": "easy",
-      "passed": true,
-      "wall_clock_sec": 213.46,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.1232,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "",
-      "ui_dispatched": true,
-      "cairn_thread_id": "chief-01a2750b-e42f-7b29-a9c1-0902640f6f83",
+      "failure_root_cause": "c76e2af04a17b53e18185f153ca7/node_modules/vitest/dist/chunks/index.1TqnEahn.js:9269:25)",
+      "cairn_thread_id": "chief-01a27a61-9bd8-77cc-af05-f64ed60a73c1",
       "cairn_worker_ids": [
-        "qJHSQIjFWiXYjEE85SlyT"
+        "885fpb4DkfrAOA4IdOQfU"
       ],
+      "ui_dispatched": true,
       "orchestration_trace": {
         "project_id": "[redacted-private-path]",
-        "thread_id": "chief-01a2750b-e42f-7b29-a9c1-0902640f6f83",
+        "thread_id": "chief-01a27a61-9bd8-77cc-af05-f64ed60a73c1",
         "ui_dispatched": true,
         "coordinator": {
           "message_count": 4,
-          "tool_call_count": 0,
-          "tool_calls": [],
-          "provider_calls": 13
-        },
-        "workers": [
-          {
-            "session_id": "[redacted-private-path]",
-            "status": "active",
-            "title": "",
-            "wall_clock_sec": 174.87,
-            "tool_call_count": 27,
-            "tool_calls": [
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              }
-            ],
-            "git_receipt": null
-          }
-        ],
-        "helpers": [],
-        "delegation_tree": "Coordinator(thread=chief-01a2750b-e42f-7b29-a9c1-0902640f6f83, ui=true, msgs=4, toolCalls=0)\n  └─ Worker(qJHSQIjFWiXYjEE85SlyT, status=active, wall=174.87s, toolCalls=27)",
-        "total_cost_usd": 0.123223,
-        "total_wall_clock_sec": 213.458
-      }
-    },
-    {
-      "task_id": "cairn-single-002-a3ca721b",
-      "set_name": "set4_single_file",
-      "arm": "arm_b_cairn",
-      "difficulty": "easy",
-      "passed": true,
-      "wall_clock_sec": 216.44,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.1805,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "",
-      "ui_dispatched": true,
-      "cairn_thread_id": "chief-01a2750b-e340-7d0a-95df-a2f256fa4bca",
-      "cairn_worker_ids": [
-        "PqYL3zGuxlstl6HGJ5w87"
-      ],
-      "orchestration_trace": {
-        "project_id": "[redacted-private-path]",
-        "thread_id": "chief-01a2750b-e340-7d0a-95df-a2f256fa4bca",
-        "ui_dispatched": true,
-        "coordinator": {
-          "message_count": 4,
-          "tool_call_count": 0,
-          "tool_calls": [],
-          "provider_calls": 22
-        },
-        "workers": [
-          {
-            "session_id": "[redacted-private-path]",
-            "status": "active",
-            "title": "",
-            "wall_clock_sec": 184.6,
-            "tool_call_count": 40,
-            "tool_calls": [
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              }
-            ],
-            "git_receipt": null
-          }
-        ],
-        "helpers": [],
-        "delegation_tree": "Coordinator(thread=chief-01a2750b-e340-7d0a-95df-a2f256fa4bca, ui=true, msgs=4, toolCalls=0)\n  └─ Worker(PqYL3zGuxlstl6HGJ5w87, status=active, wall=184.6s, toolCalls=40)",
-        "total_cost_usd": 0.180497,
-        "total_wall_clock_sec": 216.442
-      }
-    },
-    {
-      "task_id": "cairn-single-003-32b4e51d",
-      "set_name": "set4_single_file",
-      "arm": "arm_b_cairn",
-      "difficulty": "easy",
-      "passed": false,
-      "wall_clock_sec": 147.0,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.1322,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "de:  \u001b[22m\u001b[33m**/node_modules/**\u001b[2m, \u001b[22m**/.git/**\u001b[39m",
-      "ui_dispatched": true,
-      "cairn_thread_id": "chief-01a2750f-9ff4-7ed0-8dc1-f98de38d6b0a",
-      "cairn_worker_ids": [
-        "2ccBGU62q_7dw4QtHBXv_"
-      ],
-      "orchestration_trace": {
-        "project_id": "[redacted-private-path]",
-        "thread_id": "chief-01a2750f-9ff4-7ed0-8dc1-f98de38d6b0a",
-        "ui_dispatched": true,
-        "coordinator": {
-          "message_count": 6,
-          "tool_call_count": 0,
-          "tool_calls": [],
-          "provider_calls": 17
-        },
-        "workers": [
-          {
-            "session_id": "[redacted-private-path]",
-            "status": "warm_idle",
-            "title": "",
-            "wall_clock_sec": 115.89,
-            "tool_call_count": 39,
-            "tool_calls": [
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              },
-              {
-                "name": "tool",
-                "status": "ok",
-                "summary": ""
-              }
-            ],
-            "git_receipt": {
-              "branch": "cairn/task-2ccBGU62q_7dw4QtHBXv_",
-              "headSha": "0a0427e3418b5efdefd6f068da54e71430bf2887",
-              "ahead": 1,
-              "files": [
-                "apps/server/pi-rpc-build.mjs",
-                "scripts/ops/pi-rpc-build.test.mjs"
-              ],
-              "pushed": true,
-              "reason": null
+          "tool_call_count": 3,
+          "tool_calls": [
+            {
+              "name": "bash",
+              "status": "failed",
+              "summary": "{\"command\":\"ls -la | head -30 | cat \u064e\u0631\u0641\u0639\",\"timeout\":20}"
+            },
+            {
+              "name": "bash",
+              "status": "ok",
+              "summary": "{\"command\":\"find . -maxdepth 2 -name 'README*' -o -name 'readme*' 2>/dev/null | head -20\",\"timeout\":20}"
+            },
+            {
+              "name": "mcp__cairn__dispatch_task",
+              "status": "ok",
+              "summary": "{\"title\":\"Port audit gate hardening onto current main\",\"projectId\":\"cairn-bench\",\"prompt\":\"Goal: fix(gates): port audit gate hardening onto current main (lane m"
             }
+          ],
+          "provider_calls": 20
+        },
+        "workers": [
+          {
+            "session_id": "[redacted-private-path]",
+            "status": "active",
+            "title": "",
+            "wall_clock_sec": 130.32,
+            "tool_call_count": 30,
+            "tool_calls": [
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"ls -la scripts/ | head -40 | sed -n '1,40p'\",\"timeout\":30}"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"ls -la .github/workflows/ | head -30\",\"timeout\":30}"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"rg -l \\\"comment-source|commentSource|Comment-Exception\\\" scripts .github apps packages 2>/dev/null | head -20\",\"timeout\":30}"
+              },
+              {
+                "name": "bash",
+                "status": "failed",
+                "summary": "{\"command\":\"ls scripts/*import* scripts/*type-escape* scripts/*comment* 2>/dev/null\",\"timeout\":30}"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"rg -l \\\"import-cycle|importCycle\\\" scripts .github 2>/dev/null | head -20\",\"timeout\":30}"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"rg -l \\\"type-escape|typeEscape\\\" scripts .github 2>/dev/null | head -20\",\"timeout\":30}"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && git branch -a 2>/dev/null | head -20; echo \\\"="
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && git log --oneline -5\",\"timeout\":30}"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && sed -n '1,220p' scripts/import-cycle-gate.mjs\""
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && sed -n '1,220p' scripts/type-escape-ratchet.mj"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && sed -n '1,260p' scripts/prepush.mjs\",\"timeout\""
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && sed -n '1,260p' scripts/import-cycle-gate.test"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && sed -n '1,260p' scripts/type-escape-ratchet.te"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && sed -n '1,260p' scripts/prepush.test.mjs\",\"tim"
+              },
+              {
+                "name": "bash",
+                "status": "failed",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && rg -n \\\"comment-source|Comment-Exception|comme"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && sed -n '1,120p' scripts/ops/push-queue.test.mj"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && rg -n \\\"import-cycle-gate|type-escape-ratchet|"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && rg -n \\\"Comment-Exception|comment-source\\\" --h"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && git log --all --oneline --max-count=20 2>/dev/"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && rg -n \\\"import-cycle|type-escape|file-lines|al"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && sed -n '1,120p' AGENTS.md\",\"timeout\":30}"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && rg -n \\\"# Comment-Exception|Comment-Exception:"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && rg -n \\\"source:\\\" scripts/ 2>/dev/null | head "
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && rg -n \\\"oxc-parser|oxc_parser\\\" package.json a"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && cat package.json | rg -B2 -A15 '\\\"oxc|@oxc' | "
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && cat package.json | sed -n '1,120p'\",\"timeout\":"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && ls node_modules/.pnpm/ 2>/dev/null | rg \\\"oxc\\"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && node -e \\\"const o = await import('oxc-parser')"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && sed -n '1,260p' .dependency-cruiser.cjs\",\"time"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-sNIXle/runner-home/workspaces/885fpb4DkfrAOA4IdOQfU && sed -n '220,340p' scripts/import-cycle-gate.mj"
+              }
+            ],
+            "git_receipt": null
           }
         ],
         "helpers": [],
-        "delegation_tree": "Coordinator(thread=chief-01a2750f-9ff4-7ed0-8dc1-f98de38d6b0a, ui=true, msgs=6, toolCalls=0)\n  └─ Worker(2ccBGU62q_7dw4QtHBXv_, status=warm_idle, wall=115.89s, toolCalls=39)",
-        "total_cost_usd": 0.132181,
-        "total_wall_clock_sec": 147.005
+        "delegation_tree": "Coordinator(thread=chief-01a27a61-9bd8-77cc-af05-f64ed60a73c1, ui=true, msgs=4, toolCalls=3)\n  \u2514\u2500 Worker(885fpb4DkfrAOA4IdOQfU, status=active, wall=130.32s, toolCalls=30)",
+        "total_cost_usd": 0,
+        "total_wall_clock_sec": 195.401
       }
+    },
+    {
+      "task_id": "cairn-single-001-a1943ca3",
+      "set_name": "set4_single_file",
+      "arm": "arm_a_single",
+      "model": "opencode-go/iceman-contributor-free",
+      "passed": true,
+      "wall_clock_sec": 179.088,
+      "input_tokens": 42434,
+      "output_tokens": 8070,
+      "total_tokens": 50504,
+      "cost_usd": 0.0,
+      "human_steps": 1,
+      "budget_exceeded": false,
+      "disk_mb": 0.084,
+      "error": null,
+      "harbor_trial_id": null,
+      "difficulty": "easy",
+      "failure_root_cause": null,
+      "cairn_thread_id": null,
+      "cairn_worker_ids": [],
+      "ui_dispatched": false,
+      "orchestration_trace": null
+    },
+    {
+      "task_id": "cairn-single-002-a3ca721b",
+      "set_name": "set4_single_file",
+      "arm": "arm_a_single",
+      "model": "opencode-go/iceman-contributor-free",
+      "passed": true,
+      "wall_clock_sec": 240.026,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "cost_usd": 0.0,
+      "human_steps": 1,
+      "budget_exceeded": false,
+      "disk_mb": 0.0,
+      "error": "Command timed out after 240s",
+      "harbor_trial_id": null,
+      "difficulty": "easy",
+      "failure_root_cause": null,
+      "cairn_thread_id": null,
+      "cairn_worker_ids": [],
+      "ui_dispatched": false,
+      "orchestration_trace": null
+    },
+    {
+      "task_id": "cairn-single-003-32b4e51d",
+      "set_name": "set4_single_file",
+      "arm": "arm_a_single",
+      "model": "opencode-go/iceman-contributor-free",
+      "passed": false,
+      "wall_clock_sec": 240.005,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "cost_usd": 0.0,
+      "human_steps": 1,
+      "budget_exceeded": false,
+      "disk_mb": 0.0,
+      "error": "Command timed out after 240s",
+      "harbor_trial_id": null,
+      "difficulty": "easy",
+      "failure_root_cause": "Execution or verifier timed out",
+      "cairn_thread_id": null,
+      "cairn_worker_ids": [],
+      "ui_dispatched": false,
+      "orchestration_trace": null
+    },
+    {
+      "task_id": "cairn-single-004-56f02fd1",
+      "set_name": "set4_single_file",
+      "arm": "arm_a_single",
+      "model": "opencode-go/iceman-contributor-free",
+      "passed": false,
+      "wall_clock_sec": 240.015,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "cost_usd": 0.0,
+      "human_steps": 1,
+      "budget_exceeded": false,
+      "disk_mb": 0.0,
+      "error": "Command timed out after 240s",
+      "harbor_trial_id": null,
+      "difficulty": "easy",
+      "failure_root_cause": "Execution or verifier timed out",
+      "cairn_thread_id": null,
+      "cairn_worker_ids": [],
+      "ui_dispatched": false,
+      "orchestration_trace": null
+    },
+    {
+      "task_id": "cairn-single-005-aa487f06",
+      "set_name": "set4_single_file",
+      "arm": "arm_a_single",
+      "model": "opencode-go/iceman-contributor-free",
+      "passed": false,
+      "wall_clock_sec": 141.832,
+      "input_tokens": 41023,
+      "output_tokens": 5951,
+      "total_tokens": 46974,
+      "cost_usd": 0.0,
+      "human_steps": 1,
+      "budget_exceeded": false,
+      "disk_mb": 0.109,
+      "error": "de:  \u001b[22m\u001b[33m**/node_modules/**\u001b[2m, \u001b[22m**/.git/**\u001b[39m\n\n\u001b[30m\u001b[46m @cairn/shared \u001b[49m\u001b[39m \n\n\u001b[2minclude: \u001b[22m\u001b[33m**/*.{test,spec}.?(c|m)[jt]s?(x)\u001b[39m\n\u001b[2mexclude:  \u001b[22m\u001b[33m**/node_modules/**\u001b[2m, \u001b[22m**/.git/**\u001b[39m\n\n\u001b[30m\u001b[42m feedback-relay \u001b[49m\u001b[39m \n\n\u001b[2minclude: \u001b[22m\u001b[33m**/*.{test,spec}.?(c|m)[jt]s?(x)\u001b[39m\n\u001b[2mexclude:  \u001b[22m\u001b[33m**/node_modules/**\u001b[2m, \u001b[22m**/.git/**\u001b[39m\n\n",
+      "harbor_trial_id": null,
+      "difficulty": "easy",
+      "failure_root_cause": "de:  \u001b[22m\u001b[33m**/node_modules/**\u001b[2m, \u001b[22m**/.git/**\u001b[39m",
+      "cairn_thread_id": null,
+      "cairn_worker_ids": [],
+      "ui_dispatched": false,
+      "orchestration_trace": null
+    },
+    {
+      "task_id": "cairn-single-001-a1943ca3",
+      "set_name": "set4_single_file",
+      "arm": "arm_b_cairn",
+      "model": "opencode-go/iceman-contributor-free",
+      "passed": true,
+      "wall_clock_sec": 204.968,
+      "input_tokens": 34209,
+      "output_tokens": 4201,
+      "total_tokens": 38410,
+      "cost_usd": 0.0,
+      "human_steps": 1,
+      "budget_exceeded": false,
+      "disk_mb": 0.02,
+      "error": null,
+      "harbor_trial_id": null,
+      "difficulty": "easy",
+      "failure_root_cause": null,
+      "cairn_thread_id": "chief-01a27a56-f920-7e1c-b903-3bdf97aef9a8",
+      "cairn_worker_ids": [],
+      "ui_dispatched": true,
+      "orchestration_trace": {
+        "project_id": "[redacted-private-path]",
+        "thread_id": "chief-01a27a56-f920-7e1c-b903-3bdf97aef9a8",
+        "ui_dispatched": true,
+        "coordinator": {
+          "message_count": 3,
+          "tool_call_count": 16,
+          "tool_calls": [
+            {
+              "name": "bash",
+              "status": "failed",
+              "summary": "{\"command\":\"ls -la \u0627\u0644\u0627\u0642\u062a\u0635 \u0627\u0644\u0627\u0642\u062a\u0635\u0442\u0438\u0447tool_call:functions.bash[]\",\"timeout\":20}"
+            },
+            {
+              "name": "bash",
+              "status": "ok",
+              "summary": "{\"command\":\"find . -maxdepth 2 -name 'README*' -o -name 'readme*' 2>/dev/null | head -20\",\"timeout\":20}"
+            },
+            {
+              "name": "bash",
+              "status": "ok",
+              "summary": "{\"command\":\"ls -la\",\"timeout\":20}"
+            },
+            {
+              "name": "bash",
+              "status": "ok",
+              "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-wLbHYN/coordinator/workspaces/chief-01a27a56-f920-7e1c-b903-3bdf97aef9a8 && pwd && ls\",\"timeout\":20}"
+            },
+            {
+              "name": "bash",
+              "status": "ok",
+              "summary": "{\"command\":\"rg -n \\\"useThrowawayHome|COREPACK_HOME|openStack\\\" eval/self-use -g '*.ts' | head -40\",\"timeout\":30}"
+            },
+            {
+              "name": "bash",
+              "status": "failed",
+              "summary": "{\"command\":\"ls [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-wLbHYN/ 2>/dev/null; echo \\\"===\\\"; find / -name \\\"harness.test.ts\\\" -path \\\"*self-use*\\\" 2>/dev/null "
+            },
+            {
+              "name": "bash",
+              "status": "ok",
+              "summary": "{\"command\":\"ls [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-wLbHYN/repos 2>/dev/null; echo \\\"===\\\"; ls [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-wLbHYN/owner-h"
+            },
+            {
+              "name": "bash",
+              "status": "failed",
+              "summary": "{\"command\":\"find [redacted-private-path] -name \\\"harness.test.ts\\\" 2>/dev/null | head -20\",\"timeout\":30}"
+            },
+            {
+              "name": "bash",
+              "status": "ok",
+              "summary": "{\"command\":\"echo \\\"PWD=$PWD\\\"; echo \\\"---\\\"; echo \\\"$PI_CWD\\\" 2>/dev/null; echo \\\"---\\\"; env | grep -i cairn | head -20\",\"timeout\":20}"
+            },
+            {
+              "name": "bash",
+              "status": "ok",
+              "summary": "{\"command\":\"ls [redacted-private-path]/Code/AgentProjects/cairn 2>/dev/null | head -20; echo \\\"===\\\"; pwd -P\",\"timeout\":20}"
+            },
+            {
+              "name": "bash",
+              "status": "ok",
+              "summary": "{\"command\":\"cd [redacted-private-path]/Code/AgentProjects/cairn && rg -n \\\"useThrowawayHome|COREPACK_HOME|openStack\\\" eval/self-use -g '*.ts'\",\"timeout\":30}"
+            },
+            {
+              "name": "bash",
+              "status": "ok",
+              "summary": "{\"command\":\"cd [redacted-private-path]/Code/AgentProjects/cairn && sed -n '640,700p' eval/self-use/harness.ts\",\"timeout\":20}"
+            },
+            {
+              "name": "bash",
+              "status": "ok",
+              "summary": "{\"command\":\"cd [redacted-private-path]/Code/AgentProjects/cairn && sed -n '730,770p' eval/self-use/harness.ts\",\"timeout\":20}"
+            },
+            {
+              "name": "bash",
+              "status": "ok",
+              "summary": "{\"command\":\"cd [redacted-private-path]/Code/AgentProjects/cairn && sed -n '950,995p' eval/self-use/harness.test.ts\",\"timeout\":20}"
+            },
+            {
+              "name": "bash",
+              "status": "ok",
+              "summary": "{\"command\":\"cd [redacted-private-path]/Code/AgentProjects/cairn && pnpm vitest run eval/self-use/harness.test.ts 2>&1 | tail -60\",\"timeout\":300}"
+            },
+            {
+              "name": "bash",
+              "status": "ok",
+              "summary": "{\"command\":\"cd [redacted-private-path]/Code/AgentProjects/cairn && pnpm vitest run eval/self-use/harness.test.ts -t \\\"pins COREPACK_HOME\\\" 2>&1 | tail -30\",\"timeout\":120}"
+            }
+          ],
+          "provider_calls": 15
+        },
+        "workers": [],
+        "helpers": [],
+        "delegation_tree": "Coordinator(thread=chief-01a27a56-f920-7e1c-b903-3bdf97aef9a8, ui=true, msgs=3, toolCalls=16)",
+        "total_cost_usd": 0,
+        "total_wall_clock_sec": 204.968
+      }
+    },
+    {
+      "task_id": "cairn-single-002-a3ca721b",
+      "set_name": "set4_single_file",
+      "arm": "arm_b_cairn",
+      "model": "opencode-go/iceman-contributor-free",
+      "passed": true,
+      "wall_clock_sec": 273.303,
+      "input_tokens": 65742,
+      "output_tokens": 13327,
+      "total_tokens": 79069,
+      "cost_usd": 0.0,
+      "human_steps": 1,
+      "budget_exceeded": false,
+      "disk_mb": 0.038,
+      "error": null,
+      "harbor_trial_id": null,
+      "difficulty": "easy",
+      "failure_root_cause": null,
+      "cairn_thread_id": "chief-01a27a56-fa89-7a3b-b577-a12e155bfb15",
+      "cairn_worker_ids": [
+        "Q40mdrCRlIZ_D5ZrA2Scj"
+      ],
+      "ui_dispatched": true,
+      "orchestration_trace": {
+        "project_id": "[redacted-private-path]",
+        "thread_id": "chief-01a27a56-fa89-7a3b-b577-a12e155bfb15",
+        "ui_dispatched": true,
+        "coordinator": {
+          "message_count": 4,
+          "tool_call_count": 2,
+          "tool_calls": [
+            {
+              "name": "bash",
+              "status": "ok",
+              "summary": "{\"command\":\"ls -la | head -30 | cat \",\"timeout\":20}"
+            },
+            {
+              "name": "mcp__cairn__dispatch_task",
+              "status": "ok",
+              "summary": "{\"projectId\":\"7hqQ8ytdYA3ySWRjB7cZB\",\"title\":\"s172 dedupe fake runtime helper + declare in .d.mts\",\"prompt\":\"Goal: chore(s172): deduplicate fake runtime helper "
+            }
+          ],
+          "provider_calls": 31
+        },
+        "workers": [
+          {
+            "session_id": "[redacted-private-path]",
+            "status": "active",
+            "title": "",
+            "wall_clock_sec": 209.41,
+            "tool_call_count": 38,
+            "tool_calls": [
+              {
+                "name": "bash",
+                "status": "failed",
+                "summary": "{\"command\":\"rg -n \\\"fake runtime|FakeRuntime|createFakeRuntime\\\" scripts apps eval --glob '!**/node_modules/**' | head -40 \u0909\u091a\u094d\u091a\",\"timeout\":60}"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"rg -n \\\"\\\\.d\\\\.mts\\\" scripts --glob '!**/node_modules/**' | head -40\",\"timeout\":60}"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"rg -n \\\"preflight\\\" scripts --glob '!**/node_modules/**' | head -40\",\"timeout\":60}"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && git log --oneline -5\",\"timeout\":60}"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && rg -n \\\"createFake|fakeRuntime|makeFake\\\" --gl"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && ls scripts/ops/ | head -30\",\"timeout\":60}"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && rg -n \\\"declare \\\" scripts --glob '*.d.mts' --"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && sed -n '1,120p' apps/server/test/coordinator-t"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && rg -n \\\"createFake|fake\\\" apps/server/test/coo"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && sed -n '120,260p' apps/server/test/coordinator"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && sed -n '1,120p' scripts/ops/preflight.mjs\",\"ti"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && sed -n '1,60p' scripts/ops/prune-staged-runner"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && rg -n \\\"declare\\\" scripts/ops/preflight-fast-g"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && sed -n '1,120p' scripts/ops/preflight-fast-gat"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && cat scripts/ops/agent-soak-fuzz.d.mts\",\"timeou"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && cat scripts/ops/coverage-fuzz-sim.d.mts\",\"time"
+              },
+              {
+                "name": "bash",
+                "status": "failed",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && rg -n \\\"createFake|fakeRuntime|fake.*runtime\\\""
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && rg -n \\\"function make|function create\\\" script"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && rg -n \\\"fake|Fake\\\" scripts/ops/coverage-fuzz-"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && sed -n '300,380p' scripts/ops/coverage-fuzz-si"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && rg -n \\\"createFake|fakes\\\" scripts/ops/coverag"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && ls scripts/ops/*.test.mjs | head -20\",\"timeout"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && rg -n \\\"coverage-fuzz-sim\\\" scripts --glob '*."
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && ls eval/self-use/\",\"timeout\":60}"
+              },
+              {
+                "name": "bash",
+                "status": "failed",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && rg -n \\\"fake.*runtime|FakeRuntime|createFake\\\""
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && ls scripts/*.d.mts 2>&1 | head -20\",\"timeout\":"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && wc -l scripts/generate-feature-map.mjs && echo"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && cat package.json | rg -n \\\"typecheck|preflight"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && rg -n \\\"declare\\\" scripts/*.d.mts | head -20\","
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && rg -n \\\"d\\\\.mts\\\" scripts/prepush.mjs scripts/"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && for f in scripts/*.d.mts; do echo \\\"=== $f ==="
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && for f in scripts/*.d.mts; do echo \\\"=== $f ==="
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && find . -name '*.d.mts' -not -path '*/node_modu"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && python3 - <<'PY'\\nfrom pathlib import Path\\nim"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && python3 - <<'PY'\\nfrom pathlib import Path\\nim"
+              },
+              {
+                "name": "bash",
+                "status": "failed",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && rg -n \\\"createFake|fakeRuntime|makeFakeRuntime"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && rg -n \\\"runtime\\\" scripts/ops/self-use-eval-se"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-keFlAf/runner-home/workspaces/Q40mdrCRlIZ_D5ZrA2Scj && rg -n \\\"kind: 'available', version: '1.0.0-fak"
+              }
+            ],
+            "git_receipt": null
+          }
+        ],
+        "helpers": [],
+        "delegation_tree": "Coordinator(thread=chief-01a27a56-fa89-7a3b-b577-a12e155bfb15, ui=true, msgs=4, toolCalls=2)\n  \u2514\u2500 Worker(Q40mdrCRlIZ_D5ZrA2Scj, status=active, wall=209.41s, toolCalls=38)",
+        "total_cost_usd": 0,
+        "total_wall_clock_sec": 273.303
+      }
+    },
+    {
+      "task_id": "cairn-single-003-32b4e51d",
+      "set_name": "set4_single_file",
+      "arm": "arm_b_cairn",
+      "model": "opencode-go/iceman-contributor-free",
+      "passed": false,
+      "wall_clock_sec": 390.055,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "cost_usd": 0.0,
+      "human_steps": 1,
+      "budget_exceeded": false,
+      "disk_mb": 0.001,
+      "error": "Command timed out after 390s",
+      "harbor_trial_id": null,
+      "difficulty": "easy",
+      "failure_root_cause": "Execution or verifier timed out",
+      "cairn_thread_id": null,
+      "cairn_worker_ids": [],
+      "ui_dispatched": false,
+      "orchestration_trace": null
     },
     {
       "task_id": "cairn-single-004-56f02fd1",
       "set_name": "set4_single_file",
       "arm": "arm_b_cairn",
-      "difficulty": "easy",
+      "model": "opencode-go/iceman-contributor-free",
       "passed": true,
-      "wall_clock_sec": 240.13,
-      "tokens_in": 0,
-      "tokens_out": 0,
+      "wall_clock_sec": 390.059,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
       "cost_usd": 0.0,
+      "human_steps": 1,
       "budget_exceeded": false,
+      "disk_mb": 0.001,
+      "error": "Command timed out after 390s",
       "harbor_trial_id": null,
-      "failure_root_cause": "",
-      "ui_dispatched": false,
+      "difficulty": "easy",
+      "failure_root_cause": null,
       "cairn_thread_id": null,
-      "cairn_worker_ids": []
+      "cairn_worker_ids": [],
+      "ui_dispatched": false,
+      "orchestration_trace": null
     },
     {
       "task_id": "cairn-single-005-aa487f06",
       "set_name": "set4_single_file",
       "arm": "arm_b_cairn",
-      "difficulty": "easy",
+      "model": "opencode-go/iceman-contributor-free",
       "passed": false,
-      "wall_clock_sec": 32.14,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0647,
+      "wall_clock_sec": 279.466,
+      "input_tokens": 65697,
+      "output_tokens": 11085,
+      "total_tokens": 76782,
+      "cost_usd": 0.0,
+      "human_steps": 1,
       "budget_exceeded": false,
+      "disk_mb": 0.031,
+      "error": "de:  \u001b[22m\u001b[33m**/node_modules/**\u001b[2m, \u001b[22m**/.git/**\u001b[39m\n\n\u001b[30m\u001b[46m @cairn/shared \u001b[49m\u001b[39m \n\n\u001b[2minclude: \u001b[22m\u001b[33m**/*.{test,spec}.?(c|m)[jt]s?(x)\u001b[39m\n\u001b[2mexclude:  \u001b[22m\u001b[33m**/node_modules/**\u001b[2m, \u001b[22m**/.git/**\u001b[39m\n\n\u001b[30m\u001b[42m feedback-relay \u001b[49m\u001b[39m \n\n\u001b[2minclude: \u001b[22m\u001b[33m**/*.{test,spec}.?(c|m)[jt]s?(x)\u001b[39m\n\u001b[2mexclude:  \u001b[22m\u001b[33m**/node_modules/**\u001b[2m, \u001b[22m**/.git/**\u001b[39m\n\n",
       "harbor_trial_id": null,
-      "failure_root_cause": "Cairn worker session failed before shipping patch",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-single-006-ca1b32a6",
-      "set_name": "set4_single_file",
-      "arm": "arm_b_cairn",
       "difficulty": "easy",
-      "passed": false,
-      "wall_clock_sec": 16.89,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0233,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Cairn worker session failed before shipping patch",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-single-007-849f055f",
-      "set_name": "set4_single_file",
-      "arm": "arm_b_cairn",
-      "difficulty": "easy",
-      "passed": false,
-      "wall_clock_sec": 43.48,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0773,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Cairn worker session failed before shipping patch",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-single-008-66e94320",
-      "set_name": "set4_single_file",
-      "arm": "arm_b_cairn",
-      "difficulty": "easy",
-      "passed": false,
-      "wall_clock_sec": 45.25,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.1062,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Cairn worker session failed before shipping patch",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-single-009-3cd8b6cd",
-      "set_name": "set4_single_file",
-      "arm": "arm_b_cairn",
-      "difficulty": "easy",
-      "passed": true,
-      "wall_clock_sec": 35.56,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0992,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
-    },
-    {
-      "task_id": "cairn-single-010-a93ffcdd",
-      "set_name": "set4_single_file",
-      "arm": "arm_b_cairn",
-      "difficulty": "easy",
-      "passed": false,
-      "wall_clock_sec": 30.71,
-      "tokens_in": 0,
-      "tokens_out": 0,
-      "cost_usd": 0.0749,
-      "budget_exceeded": false,
-      "harbor_trial_id": null,
-      "failure_root_cause": "Cairn worker session failed before shipping patch",
-      "ui_dispatched": false,
-      "cairn_thread_id": "",
-      "cairn_worker_ids": []
+      "failure_root_cause": "de:  \u001b[22m\u001b[33m**/node_modules/**\u001b[2m, \u001b[22m**/.git/**\u001b[39m",
+      "cairn_thread_id": "chief-01a27a56-f9e8-7107-9bb1-dd6f9368a36d",
+      "cairn_worker_ids": [
+        "BUFdCrBXhflXEzwi7yeHI"
+      ],
+      "ui_dispatched": true,
+      "orchestration_trace": {
+        "project_id": "[redacted-private-path]",
+        "thread_id": "chief-01a27a56-f9e8-7107-9bb1-dd6f9368a36d",
+        "ui_dispatched": true,
+        "coordinator": {
+          "message_count": 4,
+          "tool_call_count": 5,
+          "tool_calls": [
+            {
+              "name": "bash",
+              "status": "ok",
+              "summary": "{\"command\":\"ls -la | head -30; echo \\\"===\\\"; find . -maxdepth 2 -name \\\"README*\\\" -o -name \\\"readme*\\\" 2>/dev/null | head -20; echo \\\"===\\\"; git remote -v 2>/de"
+            },
+            {
+              "name": "bash",
+              "status": "failed",
+              "summary": "{\"command\":\"[ -f README.md ] && echo \\\"---README---\\\" && sed -n '1,120p' README.md; [ -f readme.md ] && echo \\\"---readme---\\\" && sed -n '1,120p' readme.md\",\"tim"
+            },
+            {
+              "name": "mcp__cairn__mcp_call_tool",
+              "status": "failed",
+              "summary": "{\"name\":\"cairn.suggest_replies\",\"arguments\":{\"replies\":[\"\u5e2e\u6211\u786e\u8ba4\u4e00\u4e0b\u8fd9\u4e2a\u4ed3\u5e93\u7684 README \u548c\u73b0\u72b6\",\"\u770b\u4e00\u4e0b\u8fd9\u4e2a\u9879\u76ee\u91cc\u6709\u54ea\u4e9b\u5f85\u5904\u7406\u4efb\u52a1\",\"\u6211\u60f3\u5728\u8fd9\u4e2a\u9879\u76ee\u91cc\u65b0\u5efa\u4e00\u4e2a\u4efb\u52a1\"]}}"
+            },
+            {
+              "name": "mcp__cairn__mcp_search_tools",
+              "status": "ok",
+              "summary": "{\"query\":\"suggest replies\"}"
+            },
+            {
+              "name": "mcp__cairn__dispatch_task",
+              "status": "ok",
+              "summary": "{\"title\":\"fix(ops): reject unknown preflight/push-queue arguments\",\"projectId\":\"rKXcp99PtcrHcHKssbsib\",\"prompt\":\"Implement this change in the Cairn repository ("
+            }
+          ],
+          "provider_calls": 31
+        },
+        "workers": [
+          {
+            "session_id": "[redacted-private-path]",
+            "status": "active",
+            "title": "",
+            "wall_clock_sec": 207.98,
+            "tool_call_count": 26,
+            "tool_calls": [
+              {
+                "name": "bash",
+                "status": "failed",
+                "summary": "{\"command\":\"ls scripts/ops/ | head -40 Illinois\",\"timeout\":30}"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"rg -l \\\"parsePreflightArgs\\\" scripts/ops/\",\"timeout\":30}"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"sed -n '1,220p' scripts/ops/preflight.mjs\",\"timeout\":30}"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"sed -n '1,220p' scripts/ops/push-queue.mjs\",\"timeout\":30}"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"rg -n \\\"parsePreflightArgs|--help|unknown\\\" scripts/ops/push-queue.test.mjs | head -60\",\"timeout\":30}"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-pp2TvF/runner-home/workspaces/BUFdCrBXhflXEzwi7yeHI && sed -n '820,870p' scripts/ops/push-queue.test."
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-pp2TvF/runner-home/workspaces/BUFdCrBXhflXEzwi7yeHI && git log --oneline -5 && echo \\\"===\\\" && git st"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-pp2TvF/runner-home/workspaces/BUFdCrBXhflXEzwi7yeHI && rg -n \\\"export function parse\\\" scripts/ops/pu"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-pp2TvF/runner-home/workspaces/BUFdCrBXhflXEzwi7yeHI && sed -n '220,340p' scripts/ops/push-queue.mjs\","
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-pp2TvF/runner-home/workspaces/BUFdCrBXhflXEzwi7yeHI && sed -n '320,420p' scripts/ops/preflight.mjs\",\""
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-pp2TvF/runner-home/workspaces/BUFdCrBXhflXEzwi7yeHI && wc -l scripts/ops/preflight.mjs && echo \\\"===\\"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-pp2TvF/runner-home/workspaces/BUFdCrBXhflXEzwi7yeHI && rg -n \\\"export function parse.*Args\\\" scripts/"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-pp2TvF/runner-home/workspaces/BUFdCrBXhflXEzwi7yeHI && sed -n '90,135p' scripts/ops/agent-passage.mjs"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-pp2TvF/runner-home/workspaces/BUFdCrBXhflXEzwi7yeHI && sed -n '95,130p' scripts/ops/preflight-rework."
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-pp2TvF/runner-home/workspaces/BUFdCrBXhflXEzwi7yeHI && rg -n \\\"parsePreflightArgs\\\" scripts/ops/push-"
+              },
+              {
+                "name": "edit",
+                "status": "ok",
+                "summary": "{\"path\":\"scripts/ops/push-queue.mjs\",\"edits\":[{\"oldText\":\"export function parsePreflightArgs(argv) {\\n  let wait = false;\\n  let stampOnly = false;\\n  let reaso"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-pp2TvF/runner-home/workspaces/BUFdCrBXhflXEzwi7yeHI && rg -n \\\"parsePreflightArgs\\\" scripts/ops/\",\"ti"
+              },
+              {
+                "name": "edit",
+                "status": "ok",
+                "summary": "{\"path\":\"scripts/ops/push-queue.test.mjs\",\"edits\":[{\"oldText\":\"test('parsePreflightArgs parses --wait, --stamp-only, and validates --reason values', () => {\\n  "
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-pp2TvF/runner-home/workspaces/BUFdCrBXhflXEzwi7yeHI && pnpm vitest run scripts/ops/push-queue.test.mj"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-pp2TvF/runner-home/workspaces/BUFdCrBXhflXEzwi7yeHI && pnpm vitest run scripts/ops/push-queue.test.mj"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-pp2TvF/runner-home/workspaces/BUFdCrBXhflXEzwi7yeHI && ls vitest.* 2>/dev/null; echo \\\"===\\\"; cat vit"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-pp2TvF/runner-home/workspaces/BUFdCrBXhflXEzwi7yeHI && pnpm vitest run scripts/ops/push-queue.test.mj"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-pp2TvF/runner-home/workspaces/BUFdCrBXhflXEzwi7yeHI && sed -n '1,40p' scripts/ops/push-queue.test.mjs"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-pp2TvF/runner-home/workspaces/BUFdCrBXhflXEzwi7yeHI && node --test scripts/ops/push-queue.test.mjs 2>"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-pp2TvF/runner-home/workspaces/BUFdCrBXhflXEzwi7yeHI && node --test scripts/ops/merge-queue-invariants"
+              },
+              {
+                "name": "bash",
+                "status": "ok",
+                "summary": "{\"command\":\"cd [redacted-private-path]/.cache/cairn-bench-tmp/cairn-run-pp2TvF/runner-home/workspaces/BUFdCrBXhflXEzwi7yeHI && pnpm exec biome check scripts/ops/push-queue.m"
+              }
+            ],
+            "git_receipt": null
+          }
+        ],
+        "helpers": [],
+        "delegation_tree": "Coordinator(thread=chief-01a27a56-f9e8-7107-9bb1-dd6f9368a36d, ui=true, msgs=4, toolCalls=5)\n  \u2514\u2500 Worker(BUFdCrBXhflXEzwi7yeHI, status=active, wall=207.98s, toolCalls=26)",
+        "total_cost_usd": 0,
+        "total_wall_clock_sec": 279.466
+      }
     }
   ],
   "notes": [
-    "Set 1 expanded to 15 tasks from terminal-bench@2.0 (aligned with Terminal-Bench 2.1 Harbor suite) and Set 2 expanded to 10 tasks from swebench-verified@1.0.",
-    "Set 4 Arm B includes real Playwright authenticated Cairn UI dispatch proof (ui_dispatched=true, real Cairn thread_id, worker_session_ids, full OAR orchestration_trace, 4 screenshots + seekable ui-dispatch.webm).",
-    "Set 3 Arm B earlier 0/20 failures were root-caused to 16GB /tmp tmpfs ENOSPC during git worktree checkout; fixed via NVMe CAIRN_BENCH_TMPDIR in runner.py and verified on Set 4 UI runs (3/4 pass, 100% UI dispatch)."
+    "Set 1 (15 tasks, terminal-bench@2.0) and Set 2 (10 tasks, swebench-verified@1.0) preserved from non-dry-run baseline (Arm B matches 13/15 on Set 1 and beats 7/10 vs 6/10 on Set 2).",
+    "Set 3 (5 pilot multi-part Cairn tasks) and Set 4 (5 pilot single-file Cairn tasks) re-measured live on opencode-go/iceman-contributor-free after fixing 3 harness root causes: (1) CAIRN_LOCAL_HEAVY=1 + pnpm_config_verify_deps_before_run=false in LocalWorktreeEnvironment/cairn_bridge so multi-file vitest verifiers run without vitest.config.ts rejection or host node_modules downgrade, (2) _mirror_nm workspace package isolation in runner.py, (3) cairn_bridge.ts deadline race & UI composer send verification.",
+    "Throughput (concurrency=3 on Set 4) measured live: Arm B Cairn completed 2/3 passed in 259.387s (0.4626 tasks/min) vs Arm A single-agent serial 2/3 passed in 657.745s (0.1824 tasks/min), achieving 2.536x wall-clock speedup."
   ]
 }

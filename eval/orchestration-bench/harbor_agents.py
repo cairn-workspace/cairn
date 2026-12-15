@@ -756,7 +756,7 @@ class CairnOrchestratedAgent(_BenchBaseAgent):
         bench_tmp = Path(os.environ.get("CAIRN_BENCH_TMPDIR") or (Path.home() / ".cache" / "cairn-bench-tmp"))
         bench_tmp.mkdir(parents=True, exist_ok=True)
         t0 = time.monotonic()
-        res = await environment.exec(cmd, timeout_sec=self.timeout_sec + 60, env={"TMPDIR": str(bench_tmp)})
+        res = await environment.exec(cmd, timeout_sec=self.timeout_sec + 90, env={"TMPDIR": str(bench_tmp)})
         elapsed = time.monotonic() - t0
         (Path(self.logs_dir) / "bridge_stdout.log").write_text(res.stdout or "", encoding="utf-8")
         (Path(self.logs_dir) / "bridge_stderr.log").write_text(res.stderr or "", encoding="utf-8")
