@@ -257,26 +257,33 @@ export async function verifyWebView2OverCdp({
       const evalRes = await cdp.send('Runtime.evaluate', {
         expression: `(() => {
           const root = document.querySelector('#root');
-          const text = (document.body?.innerText || '').trim();
+          const boot = document.getElementById('boot');
+          const rootText = (root?.innerText || '').trim();
+          const bodyText = (document.body?.innerText || '').trim();
           return {
             href: window.location.href,
             title: document.title,
             readyState: document.readyState,
             rootChildren: root ? root.childElementCount : 0,
-            textLength: text.length,
-            textPreview: text.slice(0, 200),
+            rootTextLength: rootText.length,
+            textLength: rootText.length || bodyText.length,
+            textPreview: (rootText || bodyText).slice(0, 200),
+            bootPresent: boot !== null,
           };
         })()`,
         returnByValue: true,
       });
       domState = evalRes?.result?.value ?? null;
-      if (domState && domState.rootChildren > 0 && domState.textLength > 0) {
+      const effectiveTextLen = domState?.rootTextLength ?? domState?.textLength ?? 0;
+      const bootSettled = domState?.bootPresent !== true;
+      if (domState && domState.rootChildren > 0 && effectiveTextLen > 0 && bootSettled) {
         break;
       }
       await new Promise((r) => setTimeout(r, 400));
     }
 
-    if (!domState || domState.rootChildren === 0 || domState.textLength === 0) {
+    const finalTextLen = domState?.rootTextLength ?? domState?.textLength ?? 0;
+    if (!domState || domState.rootChildren === 0 || finalTextLen === 0) {
       throw new Error(
         `Cairn WebView2 #root is empty or blank after ${timeoutMs}ms: ${JSON.stringify(domState)}`,
       );
@@ -289,18 +296,43 @@ export async function verifyWebView2OverCdp({
       throw new Error(`WebView2 console.error(s): ${cdp.consoleErrors.join(' | ')}`);
     }
 
-    const shotRes = await cdp.send('Page.captureScreenshot', { format: 'png' });
-    const pngBuffer = Buffer.from(shotRes.data, 'base64');
-    const pixelStats = analyzePngPixels(pngBuffer);
-    if (pixelStats.isBlank) {
-      throw new Error(
-        `Captured WebView2 screenshot is blank/monochrome: ${JSON.stringify(pixelStats)}`,
-      );
+    await cdp
+      .send('Runtime.evaluate', {
+        expression:
+          'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))',
+        awaitPromise: true,
+        returnByValue: true,
+      })
+      .catch(() => {});
+
+    let pngBuffer = null;
+    let pixelStats = null;
+    while (true) {
+      const shotRes = await cdp.send('Page.captureScreenshot', { format: 'png' });
+      pngBuffer = Buffer.from(shotRes.data, 'base64');
+      pixelStats = analyzePngPixels(pngBuffer);
+      if (!pixelStats.isBlank || Date.now() >= deadline) {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, Math.min(400, Math.max(50, deadline - Date.now()))));
     }
 
-    if (outPath) {
+    if (outPath && pngBuffer) {
       fs.mkdirSync(path.dirname(outPath), { recursive: true });
       fs.writeFileSync(outPath, pngBuffer);
+    }
+
+    if (cdp.exceptions.length > 0) {
+      throw new Error(`Uncaught WebView2 runtime exception(s): ${cdp.exceptions.join(' | ')}`);
+    }
+    if (cdp.consoleErrors.length > 0) {
+      throw new Error(`WebView2 console.error(s): ${cdp.consoleErrors.join(' | ')}`);
+    }
+
+    if (!pixelStats || pixelStats.isBlank) {
+      throw new Error(
+        `Captured WebView2 screenshot is blank/monochrome: ${JSON.stringify(pixelStats)}; dom=${JSON.stringify(domState)}`,
+      );
     }
 
     return {

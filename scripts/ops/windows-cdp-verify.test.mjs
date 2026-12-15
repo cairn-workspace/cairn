@@ -55,7 +55,8 @@ function encodeRgbaPng(width, height, pixelFn) {
   ]);
 }
 
-function startMockCdpServer({ domState, pngBuffer, exceptions = [] }) {
+function startMockCdpServer({ domState, pngBuffer, pngSequence, exceptions = [] }) {
+  let shotIndex = 0;
   const server = http.createServer((req, res) => {
     if (req.url === '/json') {
       const addr = server.address();
@@ -133,7 +134,12 @@ function startMockCdpServer({ domState, pngBuffer, exceptions = [] }) {
         } else if (msg.method === 'Runtime.evaluate') {
           sendFrame({ id: msg.id, result: { result: { value: domState } } });
         } else if (msg.method === 'Page.captureScreenshot') {
-          sendFrame({ id: msg.id, result: { data: pngBuffer.toString('base64') } });
+          const currentPng =
+            Array.isArray(pngSequence) && pngSequence.length > 0
+              ? pngSequence[Math.min(shotIndex, pngSequence.length - 1)]
+              : pngBuffer;
+          shotIndex += 1;
+          sendFrame({ id: msg.id, result: { data: currentPng.toString('base64') } });
         } else {
           sendFrame({ id: msg.id, result: {} });
         }
@@ -258,6 +264,74 @@ describe('windows-cdp-verify', () => {
         assert.equal(fs.existsSync(outFile), true);
       } finally {
         okSrv.close();
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('retries blank first-paint frames until UI paints and still fails if permanently blank', async () => {
+    const { verifyWebView2OverCdp } = await import('./windows-cdp-verify.mjs');
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 's301-cdp-paint-'));
+    try {
+      const bgPng = encodeRgbaPng(64, 64, () => [251, 251, 251, 255]);
+      const uiPng = encodeRgbaPng(64, 64, (x, y) =>
+        x < 16 ? [244, 244, 244, 255] : y < 8 ? [31, 35, 40, 255] : [251, 251, 251, 255],
+      );
+      const retrySrv = await startMockCdpServer({
+        domState: {
+          href: 'http://127.0.0.1:64202/app',
+          title: 'Cairn',
+          rootChildren: 2,
+          rootTextLength: 88,
+          textLength: 88,
+          textPreview: 'Cairn Workspace',
+          bootPresent: false,
+        },
+        pngSequence: [bgPng, bgPng, uiPng],
+      });
+      try {
+        const outFile = path.join(tmpDir, 'painted.png');
+        const result = await verifyWebView2OverCdp({
+          cdpPort: retrySrv.port,
+          expectOrigin: 'http://127.0.0.1:64202',
+          outPath: outFile,
+          timeoutMs: 3_000,
+        });
+        assert.equal(result.ok, true);
+        assert.equal(result.pixelStats.isBlank, false);
+        assert.equal(fs.existsSync(outFile), true);
+      } finally {
+        retrySrv.close();
+      }
+
+      const stuckSrv = await startMockCdpServer({
+        domState: {
+          href: 'http://127.0.0.1:64202/app',
+          title: 'Cairn',
+          rootChildren: 1,
+          rootTextLength: 10,
+          textLength: 10,
+          textPreview: 'Cairn',
+          bootPresent: false,
+        },
+        pngBuffer: bgPng,
+      });
+      try {
+        const diagFile = path.join(tmpDir, 'stuck-blank.png');
+        await assert.rejects(
+          () =>
+            verifyWebView2OverCdp({
+              cdpPort: stuckSrv.port,
+              expectOrigin: 'http://127.0.0.1:64202',
+              outPath: diagFile,
+              timeoutMs: 900,
+            }),
+          /blank\/monochrome/i,
+        );
+        assert.equal(fs.existsSync(diagFile), true);
+      } finally {
+        stuckSrv.close();
       }
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
