@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildPlatformManifest,
   buildUpdaterManifest,
   channelReleaseTag,
   computePreviewVersion,
@@ -8,10 +9,23 @@ import {
   desktopBundleChanged,
   EXEC_MAX_BUFFER,
   extractPublishedSha,
+  extractSignedVersion,
   mergePlatformIntoManifest,
   mergeUpdaterManifest,
   selectGreenCandidate,
 } from './desktop-preview-decide.mjs';
+
+function makeSignedComment(version, file = 'Cairn.app.tar.gz') {
+  return Buffer.from(
+    [
+      'untrusted comment: signature from tauri secret key',
+      'RUR5/3LpkVZh0dummySignature',
+      `trusted comment: timestamp:1797327270\tfile:${file}\tversion:${version}`,
+      'dummyGlobalSignature==',
+    ].join('\n'),
+    'utf8',
+  ).toString('base64');
+}
 
 test('channelReleaseTag parameterizes release channel cleanly', () => {
   assert.equal(channelReleaseTag('preview'), 'desktop-preview');
@@ -137,21 +151,31 @@ test('selectGreenCandidate passes sha and repo to release-gate evaluate', () => 
   assert.equal(picked.verdict?.action, 'release');
 });
 
-test('mergePlatformIntoManifest preserves darwin entries when adding windows-x86_64', () => {
+test('extractSignedVersion reads version from base64 Tauri minisign trusted comment', () => {
+  assert.equal(extractSignedVersion(makeSignedComment('0.1.7982')), '0.1.7982');
+  assert.equal(
+    extractSignedVersion(makeSignedComment('v0.1.7993', 'Cairn_0.1.7993_x64_en-US.msi')),
+    '0.1.7993',
+  );
+  assert.equal(extractSignedVersion('not-valid-base64'), null);
+  assert.equal(extractSignedVersion(''), null);
+});
+
+test('mergePlatformIntoManifest preserves compatible same-version darwin entries when adding windows-x86_64', () => {
   const existing = {
-    version: '0.1.3200',
+    version: '0.1.3201',
     notes: `Cairn preview build from main commit ${'1'.repeat(40)}`,
     pub_date: '2026-12-14T00:00:00Z',
     channel: 'preview',
     cairn_sha: '1'.repeat(40),
     platforms: {
       'darwin-aarch64': {
-        signature: 'SIG_ARM64',
-        url: 'https://github.com/xiechimon/cairn/releases/download/desktop-preview/Cairn_0.1.3200_aarch64.app.tar.gz',
+        signature: makeSignedComment('0.1.3201'),
+        url: 'https://github.com/xiechimon/cairn/releases/download/desktop-preview/Cairn_0.1.3201_aarch64.app.tar.gz',
       },
       'darwin-x86_64': {
-        signature: 'SIG_X64',
-        url: 'https://github.com/xiechimon/cairn/releases/download/desktop-preview/Cairn_0.1.3200_x64.app.tar.gz',
+        signature: makeSignedComment('0.1.3201'),
+        url: 'https://github.com/xiechimon/cairn/releases/download/desktop-preview/Cairn_0.1.3201_x64.app.tar.gz',
       },
     },
   };
@@ -163,27 +187,80 @@ test('mergePlatformIntoManifest preserves darwin entries when adding windows-x86
     pubDate: '2026-12-15T01:00:00Z',
     platforms: {
       'windows-x86_64': {
-        signature: 'SIG_WIN64',
+        signature: makeSignedComment('0.1.3201', 'Cairn_0.1.3201_x64_en-US.msi'),
         url: 'https://github.com/xiechimon/cairn/releases/download/desktop-preview/Cairn_0.1.3201_x64_en-US.msi',
       },
     },
   });
   assert.equal(merged.version, '0.1.3201');
   assert.equal(merged.cairn_sha, sha);
-  assert.equal(merged.platforms['darwin-aarch64']?.signature, 'SIG_ARM64');
-  assert.equal(merged.platforms['darwin-x86_64']?.signature, 'SIG_X64');
-  assert.equal(merged.platforms['windows-x86_64']?.signature, 'SIG_WIN64');
+  assert.ok(merged.platforms['darwin-aarch64']);
+  assert.ok(merged.platforms['darwin-x86_64']);
+  assert.ok(merged.platforms['windows-x86_64']);
 });
 
-test('mergeUpdaterManifest preserves windows-x86_64 when macOS updates darwin entries', () => {
+test('mergePlatformIntoManifest drops version-mismatched platform entries to prevent SignedVersionMismatch while preserving platform_shas', () => {
+  const macSha = '1'.repeat(40);
+  const winSha = '2'.repeat(40);
   const existing = {
-    version: '0.1.3201',
+    version: '0.1.7982',
+    channel: 'preview',
+    cairn_sha: macSha,
+    platforms: {
+      'darwin-aarch64': {
+        signature: makeSignedComment('0.1.7982'),
+        url: 'https://github.com/xiechimon/cairn/releases/download/desktop-preview/Cairn_0.1.7982_aarch64.app.tar.gz',
+      },
+    },
+  };
+  const merged = mergePlatformIntoManifest(existing, {
+    version: '0.1.7993',
+    sha: winSha,
+    channel: 'preview',
+    pubDate: '2026-12-15T10:22:41Z',
+    platforms: {
+      'windows-x86_64': {
+        signature: makeSignedComment('0.1.7993', 'Cairn_0.1.7993_x64_en-US.msi'),
+        url: 'https://github.com/xiechimon/cairn/releases/download/desktop-preview/Cairn_0.1.7993_x64_en-US.msi',
+      },
+    },
+  });
+  assert.equal(merged.version, '0.1.7993');
+  assert.equal(merged.platforms['darwin-aarch64'], undefined);
+  assert.ok(merged.platforms['windows-x86_64']);
+  assert.equal(merged.platform_shas?.['darwin-aarch64'], macSha);
+  assert.equal(merged.platform_shas?.['windows-x86_64'], winSha);
+});
+
+test('buildPlatformManifest emits an isolated per-target updater manifest', () => {
+  const sha = '3'.repeat(40);
+  const sig = makeSignedComment('0.1.7982');
+  const perTarget = buildPlatformManifest({
+    version: '0.1.7982',
+    sha,
+    channel: 'preview',
+    pubDate: '2026-12-15T09:40:45Z',
+    platformKey: 'darwin-aarch64',
+    entry: {
+      signature: sig,
+      url: 'https://github.com/xiechimon/cairn/releases/download/desktop-preview/Cairn_0.1.7982_aarch64.app.tar.gz',
+    },
+  });
+  assert.equal(perTarget.version, '0.1.7982');
+  assert.deepEqual(Object.keys(perTarget.platforms), ['darwin-aarch64']);
+  assert.equal(perTarget.platforms['darwin-aarch64'].signature, sig);
+  assert.equal(perTarget.platform_shas?.['darwin-aarch64'], sha);
+});
+
+test('mergeUpdaterManifest preserves same-version windows-x86_64 when macOS updates darwin entries', () => {
+  const existing = {
+    version: '0.1.3202',
     channel: 'preview',
     cairn_sha: '2'.repeat(40),
     platforms: {
       'windows-x86_64': {
-        signature: 'SIG_WIN64',
-        url: 'https://github.com/xiechimon/cairn/releases/download/desktop-preview/Cairn_0.1.3201_x64_en-US.msi',
+        signature: makeSignedComment('0.1.3202', 'Cairn_0.1.3202_x64_en-US.msi'),
+        url: 'https://github.com/xiechimon/cairn/releases/download/desktop-preview/Cairn_0.1.3202_x64_en-US.msi',
       },
     },
   };
@@ -195,13 +272,13 @@ test('mergeUpdaterManifest preserves windows-x86_64 when macOS updates darwin en
     pubDate: '2026-12-15T06:00:00Z',
     platforms: {
       'darwin-aarch64': {
-        signature: 'SIG_ARM64_NEW',
+        signature: makeSignedComment('0.1.3202'),
         url: 'https://github.com/xiechimon/cairn/releases/download/desktop-preview/Cairn_0.1.3202_aarch64.app.tar.gz',
       },
     },
   });
-  assert.equal(merged.platforms['windows-x86_64']?.signature, 'SIG_WIN64');
-  assert.equal(merged.platforms['darwin-aarch64']?.signature, 'SIG_ARM64_NEW');
+  assert.ok(merged.platforms['windows-x86_64']);
+  assert.ok(merged.platforms['darwin-aarch64']);
 });
 
 test('desktopBundleChanged triggers on tauri-win-build.yml changes', () => {

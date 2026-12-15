@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
     paths: ['site/**']
+  workflow_run:
+    workflows: ['tauri-mac-build', 'tauri-win-build']
+    types: [completed]
   workflow_dispatch:
 
 concurrency:
@@ -16,7 +19,7 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    if: ${{ vars.VERCEL_DEPLOY == 'on' }}
+    if: ${{ vars.VERCEL_DEPLOY == 'on' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
     env:
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
@@ -28,7 +31,9 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts --filter @cairn/site --filter @cairn/web...
-      - run: pnpm --filter @cairn/site build
+      - env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pnpm --filter @cairn/site build
       - name: Stage the built site under the project's root directory
         run: |
           mkdir -p "$RUNNER_TEMP/deploy/site"

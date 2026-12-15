@@ -1,0 +1,145 @@
+const REPO = 'xiechimon/cairn';
+const RELEASE_TAG = 'desktop-preview';
+const RELEASE_API_URL = `https://api.github.com/repos/${REPO}/releases/tags/${RELEASE_TAG}`;
+
+export const FALLBACK_PACKAGES = [
+  {
+    system: 'mac-arm64',
+    label: 'macOS · Apple silicon',
+    file: 'Cairn_0.1.7982_aarch64.dmg',
+    version: 'v0.1.7982',
+    sizeMb: 139,
+    url: 'https://github.com/xiechimon/cairn/releases/download/desktop-preview/Cairn_0.1.7982_aarch64.dmg',
+  },
+  {
+    system: 'win-x64',
+    label: 'Windows · x64',
+    file: 'Cairn_0.1.7993_x64_en-US.msi',
+    version: 'v0.1.7993',
+    sizeMb: 139,
+    url: 'https://github.com/xiechimon/cairn/releases/download/desktop-preview/Cairn_0.1.7993_x64_en-US.msi',
+  },
+];
+
+const PACKAGE_MATCHERS = [
+  {
+    system: 'mac-arm64',
+    label: 'macOS · Apple silicon',
+    pattern: /^Cairn_(\d+)\.(\d+)\.(\d+)_aarch64\.dmg$/,
+  },
+  {
+    system: 'win-x64',
+    label: 'Windows · x64',
+    pattern: /^Cairn_(\d+)\.(\d+)\.(\d+)_x64_en-US\.msi$/,
+  },
+];
+
+const APPLE_ICON =
+  '<svg class="i apple" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" stroke="none" d="M16.96 1.1c.18 2.46-1.93 5-4.43 4.93C12.25 3.8 14.5 1.2 16.96 1.1ZM20.92 8.1c-4.07 2.64-3.48 7.45.53 9.06-1.19 2.85-3 5.76-5.15 5.76-1.45 0-2.2-.9-4.09-.9-1.72 0-2.68.9-4.03.9-2.44 0-5.83-5.54-5.83-10.1 0-4.14 2.76-6.79 5.96-6.79 1.72 0 2.78.97 4 .97 1.09 0 2.61-1.08 4.34-1.08 1.77 0 3.28.8 4.27 2.18Z"/></svg>';
+const WINDOWS_ICON =
+  '<svg class="i windows" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" stroke="none" d="M2 2H11V11H2ZM13 2H22V11H13ZM2 13H11V22H2ZM13 13H22V22H13Z"/></svg>';
+const DOWNLOAD_ICON =
+  '<svg class="i download" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>';
+
+function compareCandidate(a, b) {
+  for (let i = 0; i < 3; i += 1) {
+    if (a.semver[i] !== b.semver[i]) return a.semver[i] - b.semver[i];
+  }
+  return (a.updatedAtMs ?? 0) - (b.updatedAtMs ?? 0);
+}
+
+function escapeAttr(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+export function selectPreviewPackages(assets) {
+  const list = Array.isArray(assets) ? assets : [];
+  return PACKAGE_MATCHERS.map((spec) => {
+    const fallback = FALLBACK_PACKAGES.find((item) => item.system === spec.system);
+    let best = null;
+    for (const asset of list) {
+      if (!asset || typeof asset.name !== 'string') continue;
+      const match = spec.pattern.exec(asset.name);
+      if (!match) continue;
+      const semver = [Number(match[1]), Number(match[2]), Number(match[3])];
+      const updatedAtMs = asset.updated_at ? Date.parse(asset.updated_at) || 0 : 0;
+      const candidate = { asset, semver, updatedAtMs };
+      if (!best || compareCandidate(candidate, best) > 0) best = candidate;
+    }
+    if (!best) return { ...fallback };
+    const sizeBytes = Number(best.asset.size);
+    const sizeMb =
+      Number.isFinite(sizeBytes) && sizeBytes > 0
+        ? Math.max(1, Math.round(sizeBytes / (1024 * 1024)))
+        : fallback.sizeMb;
+    const url =
+      typeof best.asset.browser_download_url === 'string' &&
+      best.asset.browser_download_url.startsWith('https://')
+        ? best.asset.browser_download_url
+        : fallback.url;
+    return {
+      system: spec.system,
+      label: spec.label,
+      file: best.asset.name,
+      version: `v${best.semver.join('.')}`,
+      sizeMb,
+      url,
+    };
+  });
+}
+
+let cachedPackagesPromise = null;
+
+export async function fetchDesktopPackages({
+  fetchImpl = fetch,
+  token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || '',
+  timeoutMs = 5000,
+  useCache = true,
+} = {}) {
+  if (process.env.CAIRN_SITE_OFFLINE === '1') {
+    return FALLBACK_PACKAGES.map((item) => ({ ...item }));
+  }
+  const cacheable = useCache && fetchImpl === fetch;
+  if (cacheable && cachedPackagesPromise) return cachedPackagesPromise;
+
+  const load = (async () => {
+    try {
+      const headers = {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'cairn-site-build',
+      };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetchImpl(RELEASE_API_URL, {
+        headers,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) return FALLBACK_PACKAGES.map((item) => ({ ...item }));
+      const data = await res.json();
+      return selectPreviewPackages(data?.assets);
+    } catch {
+      return FALLBACK_PACKAGES.map((item) => ({ ...item }));
+    }
+  })();
+
+  if (cacheable) cachedPackagesPromise = load;
+  return load;
+}
+
+export function renderPackagesHtml(packages) {
+  const items = packages
+    .map((pkg) => {
+      const icon = pkg.system.startsWith('win') ? WINDOWS_ICON : APPLE_ICON;
+      const file = escapeAttr(pkg.file);
+      const url = escapeAttr(pkg.url);
+      const system = escapeAttr(pkg.system);
+      const label = escapeAttr(pkg.label);
+      const meta = escapeAttr(`${pkg.version} · ${pkg.sizeMb} MB`);
+      return `<a class="package" data-system="${system}" data-file="${file}" href="${url}" download="${file}" target="_blank" rel="noopener">${icon}<strong>${label}</strong><small>${meta}</small>${DOWNLOAD_ICON}</a>`;
+    })
+    .join('\n');
+  return `<div id="packages">${items}</div>`;
+}

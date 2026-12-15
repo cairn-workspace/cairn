@@ -5,15 +5,15 @@ description: 启动 Cairn 服务端，打开网页应用。
 
 import { Steps, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 
-推荐直接使用 Cairn 桌面应用：它内置了网页应用、Coordinator、SQLite 数据库和本地 pi 执行机，并自动完成 owner 登录；macOS、Windows x64 和 Linux x64 都有安装包。只有在需要独立常驻 Linux 服务端或挂载多台服务器时，才需要走下面的源码运行（`pnpm start`）或 Docker 进阶自托管路线。
+推荐直接使用 Cairn 桌面应用：它内置了网页应用、Coordinator、SQLite 数据库和本地 pi 执行机，并自动完成 owner 登录，目前提供 macOS（Apple 芯片）和 Windows x64 安装包。只有在需要独立常驻 Linux 服务端或挂载多台服务器时，才需要走下面的源码运行（`pnpm start`）或 Docker 进阶自托管路线。
 
-## 桌面应用（macOS、Windows、Linux）
+## 桌面应用（macOS、Windows）
 
-macOS 从[最新发布](https://github.com/xiechimon/cairn/releases/latest)下载 DMG：Apple 芯片用 arm64，Intel 用 x64。拖进“应用程序”再打开。应用还没有公证；被拦时到“系统设置 → 隐私与安全性”点“仍要打开”（macOS 14 及更早：右键应用选“打开”）。它会启动服务端和 pi Runner，并以 owner 身份登录。不需要 Node.js、单独安装 pi 或 Codex CLI。接着看[接入模型](/zh-cn/docs/models/)。
+**macOS（Apple 芯片）**：从 [preview 发布页](https://github.com/xiechimon/cairn/releases/tag/desktop-preview) 下载最新的 `_aarch64.dmg`，拖进「应用程序」再打开。应用还没有公证；被拦时到「系统设置 → 隐私与安全性」点「仍要打开」（macOS 14 及更早：右键应用选「打开」）。它会启动服务端和 pi Runner，并以 owner 身份登录。不需要 Node.js、单独安装 pi 或 Codex CLI。接着看[接入模型](/zh-cn/docs/models/)。
 
-**Windows x64**：从同一个发布页下载 `-win-x64.exe` 安装包或 ZIP 并运行。它自带服务端和 Runner、自动登录本机，并原地自动更新。
+**Windows x64**：从同一 [preview 发布页](https://github.com/xiechimon/cairn/releases/tag/desktop-preview) 下载 `_x64_en-US.msi` 安装包并运行（安装向导支持自定义安装目录）。它自带服务端和 Runner、自动登录本机，并原地自动更新。
 
-**Linux x64**：从同一个发布页下载 `-linux-x64.tar.gz` 便携归档并解压，或参考 [`apps/tauri`](https://github.com/xiechimon/cairn/tree/main/apps/tauri) 从源码构建。Linux 没有自动更新。需要图形会话和 Git。应用自带服务端和 Runner，退出会停止两者。无图形界面的 Linux 服务端用下面的 npm 路线。
+**Linux**：桌面预编译包目前暂停维护（预览通道优先保障 macOS 和 Windows）；如需图形桌面端可从 [`apps/tauri`](https://github.com/xiechimon/cairn/tree/main/apps/tauri) 源码构建，无图形界面的 Linux 服务端用下面的 npm 或 Docker 路线。
 
 ## 进阶：独立服务端运行环境
 

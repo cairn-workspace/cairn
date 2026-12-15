@@ -3,6 +3,7 @@ import homeCss from '../styles/home.css?raw';
 import CloudflareBeacon from './CloudflareBeacon.astro';
 import tokens from '../../../apps/web/src/styles/shadcn.css?raw';
 import homeTemplate from './home-template.html?raw';
+import { fetchDesktopPackages, renderPackagesHtml } from '../lib/desktop-releases.mjs';
 import type { Lang } from './copy';
 
 interface Props {
@@ -27,10 +28,17 @@ const meta = zh
       description:
         'Coordinate your agents with the subscriptions and computers you already have. Follow up through WeChat or Slack. Open source and self-hosted.',
     };
-const renderedHome = homeTemplate.replace(
-  /href="([^"]+)" data-cn="([^"]+)"/g,
-  (_, english, chinese) => `href="${zh ? chinese : english}"`,
-);
+const desktopPackages = await fetchDesktopPackages();
+const packagesPattern = /<div id="packages">[\s\S]*?<\/div>/;
+if (!packagesPattern.test(homeTemplate)) {
+  throw new Error('home-template.html is missing the #packages container');
+}
+const renderedHome = homeTemplate
+  .replace(packagesPattern, renderPackagesHtml(desktopPackages))
+  .replace(
+    /href="([^"]+)" data-cn="([^"]+)"/g,
+    (_, english, chinese) => `href="${zh ? chinese : english}"`,
+  );
 const jsonLd = JSON.stringify({
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',

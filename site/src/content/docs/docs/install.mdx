@@ -5,15 +5,15 @@ description: Start the Cairn server and open the web app.
 
 import { Steps, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 
-The desktop app is the recommended starting point: it bundles the web app, Coordinator, SQLite database, and local pi Runner with owner sign-in built in, and ships for macOS, Windows x64 and Linux x64. Running a standalone server from source (`pnpm start`) or with Docker on a headless host is the advanced path once you want to separate the server or attach extra machines.
+The desktop app is the recommended starting point: it bundles the web app, Coordinator, SQLite database, and local pi Runner with owner sign-in built in, and ships for macOS (Apple silicon) and Windows x64. Running a standalone server from source (`pnpm start`) or with Docker on a headless host is the advanced path once you want to separate the server or attach extra machines.
 
 ## Desktop app (recommended)
 
-On macOS, download the appropriate DMG from the [latest release](https://github.com/xiechimon/cairn/releases/latest): arm64 for Apple silicon, x64 for Intel. Drag Cairn to Applications and open it. It is not notarized: if macOS blocks it, use System Settings → Privacy & Security → Open Anyway (on macOS 14 and earlier, right-click the app and choose Open). The app starts its server and pi Runner and signs you in as the owner. Node.js, a separate pi installation and the Codex CLI are not required. Continue with [Connect a model](/docs/models/).
+On **macOS (Apple silicon)**, download the latest `.dmg` from the [preview release](https://github.com/xiechimon/cairn/releases/tag/desktop-preview). Drag Cairn to Applications and open it. It is not notarized: if macOS blocks it, use System Settings → Privacy & Security → Open Anyway (on macOS 14 and earlier, right-click the app and choose Open). The app starts its server and pi Runner and signs you in as the owner. Node.js, a separate pi installation and the Codex CLI are not required. Continue with [Connect a model](/docs/models/).
 
-On **Windows x64**, download the `-win-x64.exe` installer or ZIP from the same release and run it. It starts its own server and Runner, signs you in as the owner, and updates itself in place.
+On **Windows x64**, download the `_x64_en-US.msi` installer from the [preview release](https://github.com/xiechimon/cairn/releases/tag/desktop-preview) and run it (you can choose a custom installation directory during setup). It starts its own server and Runner, signs you in as the owner, and updates itself in place.
 
-On **Linux x64**, download the `-linux-x64.tar.gz` portable archive from the same release and extract it, or build the desktop app from [`apps/tauri`](https://github.com/xiechimon/cairn/tree/main/apps/tauri). There is no Linux automatic update. It requires a graphical Linux session and Git. It starts its own server and Runner; quit the app to stop them. For a headless Linux server, use npm below.
+On **Linux**, prebuilt desktop packages are currently paused while the preview channel focuses on macOS and Windows. You can build [`apps/tauri`](https://github.com/xiechimon/cairn/tree/main/apps/tauri) from source if you need a graphical desktop client, or use the standalone server / Docker route below for headless hosts.
 
 ## Advanced: self-hosted server requirements
 

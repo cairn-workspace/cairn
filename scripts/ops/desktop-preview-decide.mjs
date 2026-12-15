@@ -167,10 +167,60 @@ export function buildUpdaterManifest({
   return manifest;
 }
 
+export function extractSignedVersion(signature) {
+  if (typeof signature !== 'string' || !signature.trim()) return null;
+  let decoded = '';
+  try {
+    decoded = Buffer.from(signature.trim(), 'base64').toString('utf8');
+  } catch {
+    return null;
+  }
+  const commentLine = /^trusted comment:\s*(.+)$/m.exec(decoded)?.[1];
+  if (!commentLine) return null;
+  const match = /(?:^|[\s\t])version:v?([^\s\t]+)(?=$|[\s\t])/i.exec(commentLine);
+  return match ? match[1].trim() : null;
+}
+
+function entryMatchesManifestVersion(entry, targetVersion) {
+  if (!targetVersion) return true;
+  const signedVersion = extractSignedVersion(entry?.signature);
+  if (signedVersion !== null) {
+    return signedVersion === targetVersion;
+  }
+  const urlMatch = /\/Cairn_v?([0-9]+\.[0-9]+\.[0-9]+)_/.exec(String(entry?.url ?? ''));
+  if (urlMatch) {
+    return urlMatch[1] === targetVersion;
+  }
+  return true;
+}
+
+export function buildPlatformManifest({
+  version,
+  sha,
+  channel = DEFAULT_CHANNEL,
+  pubDate = new Date().toISOString(),
+  platformKey,
+  entry,
+}) {
+  const normalizedSha =
+    typeof sha === 'string' && /^[0-9a-f]{40}$/i.test(sha) ? sha.toLowerCase() : null;
+  return buildUpdaterManifest({
+    version,
+    sha: normalizedSha ?? sha,
+    channel,
+    pubDate,
+    platforms: { [platformKey]: entry },
+    platformShas: normalizedSha ? { [platformKey]: normalizedSha } : undefined,
+  });
+}
+
 export function mergePlatformIntoManifest(
   existing,
   { version, sha, channel = DEFAULT_CHANNEL, pubDate = new Date().toISOString(), platforms = {} },
 ) {
+  const targetVersion = String(version ?? '')
+    .trim()
+    .replace(/^v/i, '');
   const existingPlatforms =
     existing &&
     typeof existing === 'object' &&
@@ -178,8 +228,14 @@ export function mergePlatformIntoManifest(
     typeof existing.platforms === 'object'
       ? existing.platforms
       : {};
+  const compatibleExisting = Object.fromEntries(
+    Object.entries(existingPlatforms).filter(
+      ([key, entry]) =>
+        !Object.hasOwn(platforms, key) && entryMatchesManifestVersion(entry, targetVersion),
+    ),
+  );
   const mergedPlatforms = {
-    ...existingPlatforms,
+    ...compatibleExisting,
     ...platforms,
   };
   const existingShas =

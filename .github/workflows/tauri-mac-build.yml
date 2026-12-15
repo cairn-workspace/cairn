@@ -298,33 +298,44 @@ jobs:
           fi
           EXISTING_MANIFEST="$existing_manifest" SIG_NAME="$sig_name" TAR_NAME="$tar_name" PLATFORM_KEY="$platform_key" TAG="$tag" node --input-type=module -e '
             import fs from "node:fs";
-            import { mergePlatformIntoManifest } from "./scripts/ops/desktop-preview-decide.mjs";
+            import { buildPlatformManifest, mergePlatformIntoManifest } from "./scripts/ops/desktop-preview-decide.mjs";
             const sig = fs.readFileSync(`release-assets/${process.env.SIG_NAME}`, "utf8").trim();
             const existing = fs.existsSync(process.env.EXISTING_MANIFEST)
               ? JSON.parse(fs.readFileSync(process.env.EXISTING_MANIFEST, "utf8"))
               : null;
+            const entry = {
+              signature: sig,
+              url: `https://github.com/${process.env.REPO}/releases/download/${process.env.TAG}/${process.env.TAR_NAME}`,
+            };
             const manifest = mergePlatformIntoManifest(existing, {
               version: process.env.BUILD_VERSION,
               sha: process.env.BUILD_SHA,
               channel: process.env.CHANNEL,
-              platforms: {
-                [process.env.PLATFORM_KEY]: {
-                  signature: sig,
-                  url: `https://github.com/${process.env.REPO}/releases/download/${process.env.TAG}/${process.env.TAR_NAME}`,
-                },
-              },
+              platforms: { [process.env.PLATFORM_KEY]: entry },
             });
             fs.writeFileSync("release-assets/latest.json", JSON.stringify(manifest, null, 2) + "\n");
+            const perTarget = buildPlatformManifest({
+              version: process.env.BUILD_VERSION,
+              sha: process.env.BUILD_SHA,
+              channel: process.env.CHANNEL,
+              platformKey: process.env.PLATFORM_KEY,
+              entry,
+            });
+            fs.writeFileSync(
+              `release-assets/latest-${process.env.PLATFORM_KEY}.json`,
+              JSON.stringify(perTarget, null, 2) + "\n",
+            );
           '
+          platform_manifest="release-assets/latest-${platform_key}.json"
           prerelease_flag=""
           if [ "$CHANNEL" = "preview" ]; then
             prerelease_flag="--prerelease"
           fi
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" release-assets/*.dmg "release-assets/${tar_name}" "release-assets/${sig_name}" release-assets/latest.json release-assets/SHA256SUMS.txt --clobber
+            gh release upload "$tag" release-assets/*.dmg "release-assets/${tar_name}" "release-assets/${sig_name}" release-assets/latest.json "$platform_manifest" release-assets/SHA256SUMS.txt --clobber
             gh release edit "$tag" --title "Cairn ${CHANNEL} (${BUILD_VERSION})" --notes "Cairn ${CHANNEL} build from main commit ${BUILD_SHA} (Tauri macOS ${ARCH})." --draft=false
           else
-            gh release create "$tag" release-assets/*.dmg "release-assets/${tar_name}" "release-assets/${sig_name}" release-assets/latest.json release-assets/SHA256SUMS.txt \
+            gh release create "$tag" release-assets/*.dmg "release-assets/${tar_name}" "release-assets/${sig_name}" release-assets/latest.json "$platform_manifest" release-assets/SHA256SUMS.txt \
               --title "Cairn ${CHANNEL} (${BUILD_VERSION})" \
               --notes "Cairn ${CHANNEL} build from main commit ${BUILD_SHA} (Tauri macOS ${ARCH})." \
               $prerelease_flag

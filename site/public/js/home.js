@@ -171,10 +171,15 @@ function versions(os = platform) {
       )
     : os === 'mac'
       ? L(
-          'Check the chip under Apple menu → About This Mac. M-series chips use Apple silicon.',
-          '从苹果菜单打开「关于本机」。M 系列芯片选 Apple silicon。',
+          'Apple silicon (M-series) desktop installer.',
+          'Apple 芯片（M 系列）桌面安装包。',
         )
-      : L('Choose your operating system and processor.', '请选择系统和处理器。');
+      : os === 'win'
+        ? L(
+            'Windows x64 MSI installer. Choose your install folder during setup.',
+            'Windows x64 MSI 安装包，安装时可自选目录。',
+          )
+        : L('Choose your operating system.', '请选择你的操作系统。');
   packages.forEach((n) =>
     n.classList.toggle('suggested', !!os && n.dataset.system.startsWith(os + '-')),
   );
@@ -196,7 +201,10 @@ function thank(item) {
       ['Open Cairn and connect a subscription.', '启动 Cairn，连接你的订阅。'],
     ],
     win: [
-      ['Open the downloaded EXE.', '打开下载的 EXE 安装程序。'],
+      [
+        'Open the downloaded MSI installer and choose your install folder.',
+        '打开下载的 MSI 安装包，可自选安装目录。',
+      ],
       ['Follow the installer prompts.', '按安装向导完成安装。'],
       ['Launch Cairn and connect your account.', '打开 Cairn，连接账号。'],
     ],
@@ -228,7 +236,7 @@ each(
     (a.onclick = () => {
       const k = a.dataset.install;
       if (k === 'source') display('build');
-      else versions(['mac', 'win', 'linux'][Number(k)]);
+      else versions(['mac', 'win'][Number(k)]);
     }),
 );
 packages.forEach((a) => (a.onclick = () => thank(a)));

@@ -251,25 +251,35 @@ jobs:
           fi
           EXISTING_MANIFEST="$existing_manifest" SIG_NAME="$sig_name" UPDATER_ASSET="$updater_asset" TAG="$tag" node --input-type=module -e '
             import fs from "node:fs";
-            import { mergePlatformIntoManifest } from "./scripts/ops/desktop-preview-decide.mjs";
+            import { buildPlatformManifest, mergePlatformIntoManifest } from "./scripts/ops/desktop-preview-decide.mjs";
             const sig = fs.readFileSync(`release-assets/${process.env.SIG_NAME}`, "utf8").trim();
             const existing = fs.existsSync(process.env.EXISTING_MANIFEST)
               ? JSON.parse(fs.readFileSync(process.env.EXISTING_MANIFEST, "utf8"))
               : null;
+            const entry = {
+              signature: sig,
+              url: `https://github.com/${process.env.REPO}/releases/download/${process.env.TAG}/${process.env.UPDATER_ASSET}`,
+            };
             const manifest = mergePlatformIntoManifest(existing, {
               version: process.env.BUILD_VERSION,
               sha: process.env.BUILD_SHA,
               channel: process.env.CHANNEL,
-              platforms: {
-                "windows-x86_64": {
-                  signature: sig,
-                  url: `https://github.com/${process.env.REPO}/releases/download/${process.env.TAG}/${process.env.UPDATER_ASSET}`,
-                },
-              },
+              platforms: { "windows-x86_64": entry },
             });
             fs.writeFileSync("release-assets/latest.json", JSON.stringify(manifest, null, 2) + "\n");
+            const perTarget = buildPlatformManifest({
+              version: process.env.BUILD_VERSION,
+              sha: process.env.BUILD_SHA,
+              channel: process.env.CHANNEL,
+              platformKey: "windows-x86_64",
+              entry,
+            });
+            fs.writeFileSync(
+              "release-assets/latest-windows-x86_64.json",
+              JSON.stringify(perTarget, null, 2) + "\n",
+            );
           '
-          upload_files=("release-assets/${msi_name}" "release-assets/${sig_name}" "release-assets/latest.json" "release-assets/SHA256SUMS-windows.txt")
+          upload_files=("release-assets/${msi_name}" "release-assets/${sig_name}" "release-assets/latest.json" "release-assets/latest-windows-x86_64.json" "release-assets/SHA256SUMS-windows.txt")
           if [ "$updater_asset" != "$msi_name" ]; then
             upload_files+=("release-assets/${updater_asset}")
           fi
