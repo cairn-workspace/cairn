@@ -12,7 +12,7 @@ import { createRequire as createTsxRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { probeAllManagedRuntimes } from '@cairn/oar-runtime';
+import { ensureStandardCliPathsInEnv, probeAllManagedRuntimes } from '@cairn/oar-runtime';
 import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
 import {
   askUserQuestionSchema,
@@ -848,6 +848,7 @@ export { ensureDaemonShellEnv } from './shell-env.js';
 export async function runForeground(opts: StartOptions): Promise<void> {
   yieldToServer();
   await ensureDaemonShellEnv();
+  ensureStandardCliPathsInEnv();
   let config: DaemonConfig;
   try {
     config = loadDaemonConfig(configInput(opts));
@@ -1295,6 +1296,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
   assertNoTokenInArgv(argv.slice(2));
   if (shouldLaunchSelfUpdateBootstrap(argv) && process.argv[1]) {
     await ensureDaemonShellEnv();
+    ensureStandardCliPathsInEnv();
     const config = loadDaemonConfig({});
     const install = classifyRunnerInstall({
       cairnHome: config.home,

@@ -8,7 +8,7 @@ import {
   devinRuntime,
   type InstallationSnapshot,
 } from '@botiverse/oar';
-import { singleFlightRuntimeProbe } from '@cairn/oar-runtime';
+import { ensureStandardCliPathsInEnv, singleFlightRuntimeProbe } from '@cairn/oar-runtime';
 import {
   type AcpReport,
   type AntigravityReport,
@@ -612,6 +612,7 @@ export function createOarPresenceCapabilitiesCollector(
   };
 
   const probeAll = async (forceRefresh?: boolean): Promise<OarPresenceCapabilities> => {
+    ensureStandardCliPathsInEnv();
     startRuntimesProbe();
     const ctx: ProbeCtx = {
       timeoutMs: probeTimeoutMs,

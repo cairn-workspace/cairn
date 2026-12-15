@@ -150,4 +150,85 @@ describe('s155 accounts-only without system default', () => {
       else process.env.CODEX_HOME = origCodexHome;
     }
   });
+
+  it('does not poison state when initially logged out and auto-adopts once signed in', async () => {
+    const home = makeTempDir('s155-later-login-');
+    let signedIn = false;
+    const makeFakeAgyRuntime = () => ({
+      installation: async () => ({
+        kind: 'available' as const,
+        via: 'executable' as const,
+        command: 'agy',
+        version: '1.5.31',
+      }),
+      authStatus: async () =>
+        signedIn
+          ? { kind: 'logged_in' as const, account: { email: 'ultra@example.com' } }
+          : { kind: 'logged_out' as const },
+    });
+    const mgr1 = new RunnerAccountsManager({
+      home,
+      runtimes: { antigravity: makeFakeAgyRuntime() as never },
+    });
+
+    expect(await mgr1.importNativeCliLoginIfNeeded('antigravity')).toBe(false);
+    expect(mgr1.listVendorAccounts('antigravity')).toEqual([]);
+
+    signedIn = true;
+    const mgr2 = new RunnerAccountsManager({
+      home,
+      runtimes: { antigravity: makeFakeAgyRuntime() as never },
+    });
+    expect(await mgr2.importNativeCliLoginIfNeeded('antigravity')).toBe(true);
+    const adopted = mgr2.listVendorAccounts('antigravity');
+    expect(adopted).toHaveLength(1);
+    expect(adopted[0]?.label).toBe('ultra@example.com');
+
+    mgr2.deleteAccount('antigravity', adopted[0]!.id);
+    const mgr3 = new RunnerAccountsManager({
+      home,
+      runtimes: { antigravity: makeFakeAgyRuntime() as never },
+    });
+    expect(await mgr3.importNativeCliLoginIfNeeded('antigravity')).toBe(false);
+    expect(mgr3.listVendorAccounts('antigravity')).toEqual([]);
+  });
+
+  it('self-heals legacy state.json with importedSystemLogin=true and empty accounts', async () => {
+    const home = makeTempDir('s155-heal-poisoned-');
+    const accountsDir = join(home, 'accounts');
+    mkdirSync(accountsDir, { recursive: true });
+    writeFileSync(
+      join(accountsDir, 'state.json'),
+      JSON.stringify({
+        version: 1,
+        vendors: {
+          antigravity: {
+            activeAccountId: null,
+            order: [],
+            accounts: {},
+            importedSystemLogin: true,
+          },
+        },
+      }),
+    );
+    const fakeAgyRuntime = {
+      installation: async () => ({
+        kind: 'available' as const,
+        via: 'executable' as const,
+        command: 'agy',
+        version: '1.5.31',
+      }),
+      authStatus: async () => ({
+        kind: 'logged_in' as const,
+        account: { email: 'macmini@example.com' },
+      }),
+    };
+    const mgr = new RunnerAccountsManager({
+      home,
+      runtimes: { antigravity: fakeAgyRuntime as never },
+    });
+
+    expect(await mgr.importNativeCliLoginIfNeeded('antigravity')).toBe(true);
+    expect(mgr.listVendorAccounts('antigravity')[0]?.label).toBe('macmini@example.com');
+  });
 });

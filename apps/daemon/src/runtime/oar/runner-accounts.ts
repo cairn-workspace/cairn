@@ -27,6 +27,7 @@ import {
   claudeRuntime,
   copyRuntimeNativeCredentials,
   devinRuntime,
+  ensureStandardCliPathsInEnv,
   opencodeRuntime,
   probeAntigravityLocalEmail,
   runtimePrimaryStoreFile,
@@ -73,6 +74,7 @@ export interface StoredVendorState {
   readonly order: readonly string[];
   readonly accounts: Record<string, StoredAccountMeta>;
   readonly importedSystemLogin?: boolean;
+  readonly systemLoginDismissed?: boolean;
 }
 
 interface PersistedAccountsFile {
@@ -120,6 +122,7 @@ function defaultVendorState(): StoredVendorState {
     order: [],
     accounts: {},
     importedSystemLogin: false,
+    systemLoginDismissed: false,
   };
 }
 
@@ -165,8 +168,9 @@ function normalizeVendorState(raw: StoredVendorState | undefined): {
   const activeAccountId =
     rawActive !== null && accounts[rawActive] !== undefined ? rawActive : (order[0] ?? null);
   const importedSystemLogin = base.importedSystemLogin === true;
+  const systemLoginDismissed = base.systemLoginDismissed === true;
   return {
-    state: { activeAccountId, order, accounts, importedSystemLogin },
+    state: { activeAccountId, order, accounts, importedSystemLogin, systemLoginDismissed },
     migrated,
   };
 }
@@ -761,6 +765,7 @@ export class RunnerAccountsManager {
       activeAccountId: nextActive,
       order: nextOrder,
       accounts: restAccounts,
+      systemLoginDismissed: true,
     };
     rmSync(accountDirFor(this.home, vendor, accountId), { recursive: true, force: true });
     this.saveState();
@@ -1309,7 +1314,10 @@ export class RunnerAccountsManager {
     installation?: unknown,
   ): Promise<{ imported: boolean; accountId?: string; authRaw?: unknown }> {
     const cur = this.vendors[vendor];
-    if (cur.importedSystemLogin === true || this.disableHostProbes) return { imported: false };
+    if (this.disableHostProbes || cur.systemLoginDismissed === true || cur.order.length > 0) {
+      return { imported: false };
+    }
+    ensureStandardCliPathsInEnv();
     const runtime = this.runtimes[vendor];
     const probeEnv: Record<string, string> =
       vendor === 'claude'
@@ -1370,8 +1378,6 @@ export class RunnerAccountsManager {
       (auth as { kind?: unknown }).kind === 'logged_in';
 
     if (!loggedIn) {
-      this.vendors[vendor] = { ...this.vendors[vendor], importedSystemLogin: true };
-      this.saveState();
       return { imported: false };
     }
 
@@ -1413,6 +1419,7 @@ export class RunnerAccountsManager {
   }
 
   async snapshot(): Promise<MachineAccountsCapabilities> {
+    if (!this.disableHostProbes) ensureStandardCliPathsInEnv();
     const out: Partial<Record<RunnerAccountVendor, MachineVendorAccounts>> = {};
     await Promise.all(
       RUNNER_ACCOUNT_VENDORS.map(async (vendor) => {
