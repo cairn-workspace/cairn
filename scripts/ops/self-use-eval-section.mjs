@@ -25,10 +25,11 @@ export const DEFAULT_CODE_EXAM_CASES = join(
 );
 const TARGET_BAND_MIN = 80;
 const TARGET_BAND_MAX = 100;
-const REPO_CASES_PATH = resolve(
+export const REPO_CODE_EXAM_CASES = resolve(
   dirname(fileURLToPath(import.meta.url)),
   '../../eval/self-use/cases.json',
 );
+const REPO_CASES_PATH = REPO_CODE_EXAM_CASES;
 
 export function resolveDefaultCodeExamCasesPath() {
   const envPath = process.env.CAIRN_CODE_EXAM_CASES?.trim();

@@ -4,7 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { evaluateProductionSlos } from './coverage-fuzz-sim.mjs';
-import { EVAL_SCENARIOS, evalSection, formatEvalSection } from './self-use-eval-section.mjs';
+import {
+  EVAL_SCENARIOS,
+  evalSection,
+  formatEvalSection,
+  REPO_CODE_EXAM_CASES,
+} from './self-use-eval-section.mjs';
 import {
   classifyTestSession,
   collect,
@@ -159,7 +164,10 @@ test('the acceptance section lists only scenarios the eval still runs (including
     scenarios: [{ scenario, verdict: 'pass', costUsd: 0.1, repetitions: [{ attempts: [] }] }],
   });
   const lines = formatEvalSection(
-    evalSection([runWith('retired-headless-browser'), runWith('mail'), runWith('digest')]),
+    evalSection([runWith('retired-headless-browser'), runWith('mail'), runWith('digest')], 7, {
+      casesPath: REPO_CODE_EXAM_CASES,
+      harvestHistory: [],
+    }),
   );
   assert.equal(
     lines.some((line) => line.trim().startsWith('retired-headless-browser:')),
@@ -186,21 +194,25 @@ test('every self-use package script names a live eval scenario', () => {
 });
 
 test('code-task exam reports >= 50 admitted cases, dev/holdout splits, and per-case verdicts from daily.json (s216)', () => {
-  const section = evalSection([
-    {
-      startedAt: '2026-12-13T15:00:00Z',
-      mode: 'change',
-      scenarios: [
-        {
-          scenario: 'code-task',
-          verdict: 'pass',
-          caseId: 'daemon-non-git-changes',
-          costUsd: 0.01,
-          repetitions: [{ attempts: [{ class: 'pass' }] }],
-        },
-      ],
-    },
-  ]);
+  const section = evalSection(
+    [
+      {
+        startedAt: '2026-12-13T15:00:00Z',
+        mode: 'change',
+        scenarios: [
+          {
+            scenario: 'code-task',
+            verdict: 'pass',
+            caseId: 'daemon-non-git-changes',
+            costUsd: 0.01,
+            repetitions: [{ attempts: [{ class: 'pass' }] }],
+          },
+        ],
+      },
+    ],
+    7,
+    { casesPath: REPO_CODE_EXAM_CASES, harvestHistory: [] },
+  );
   assert.ok(section.codeTaskExam.totalCases >= 50);
   assert.ok(section.codeTaskExam.splits.dev.total >= 35);
   assert.ok(section.codeTaskExam.splits.holdout.total >= 15);
@@ -252,6 +264,7 @@ test('code-task exam surfaces rolling pass-rate trend and harvest case-count his
     ],
     7,
     {
+      casesPath: REPO_CODE_EXAM_CASES,
       harvestHistory: [
         {
           at: '2026-12-08T01:00:00Z',
@@ -445,59 +458,63 @@ test('s189: probe spawn stats come from the team machines route, which returns a
 });
 
 test('code-task exam excludes infra crashes, ENOSPC, and zero-cost no-task runs from valid verdicts (s216)', () => {
-  const section = evalSection([
-    {
-      startedAt: '2026-12-14T18:14:24Z',
-      mode: 'change',
-      scenarios: [
-        {
-          scenario: 'code-task',
-          verdict: 'fail',
-          caseId: 'ops-ship-cairn-task-delegate-multispec-e2e',
-          costUsd: 0.27,
-          repetitions: [
-            {
-              attempts: [
-                {
-                  class: 'infra',
-                  reason: "trial-threw:ENOSPC: no space left on device, mkdtemp '/tmp/x'",
-                },
-                {
-                  class: 'product',
-                  reason: 'checks-failed-with-every-call-answered',
-                  failedChecks: ['no-landed-commit'],
-                },
-              ],
-            },
-          ],
-        },
-        {
-          scenario: 'code-task',
-          verdict: 'fail',
-          caseId: 'holdout-passage-runner-staleness-rename-safe',
-          costUsd: 0,
-          repetitions: [
-            {
-              attempts: [
-                {
-                  class: 'product',
-                  reason: 'checks-failed-with-every-call-answered',
-                  failedChecks: ['no-task', 'no-landed-commit'],
-                },
-              ],
-            },
-          ],
-        },
-        {
-          scenario: 'code-task',
-          verdict: 'pass',
-          caseId: 'daemon-non-git-changes',
-          costUsd: 0.12,
-          repetitions: [{ attempts: [{ class: 'pass' }] }],
-        },
-      ],
-    },
-  ]);
+  const section = evalSection(
+    [
+      {
+        startedAt: '2026-12-14T18:14:24Z',
+        mode: 'change',
+        scenarios: [
+          {
+            scenario: 'code-task',
+            verdict: 'fail',
+            caseId: 'ops-ship-cairn-task-delegate-multispec-e2e',
+            costUsd: 0.27,
+            repetitions: [
+              {
+                attempts: [
+                  {
+                    class: 'infra',
+                    reason: "trial-threw:ENOSPC: no space left on device, mkdtemp '/tmp/x'",
+                  },
+                  {
+                    class: 'product',
+                    reason: 'checks-failed-with-every-call-answered',
+                    failedChecks: ['no-landed-commit'],
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            scenario: 'code-task',
+            verdict: 'fail',
+            caseId: 'holdout-passage-runner-staleness-rename-safe',
+            costUsd: 0,
+            repetitions: [
+              {
+                attempts: [
+                  {
+                    class: 'product',
+                    reason: 'checks-failed-with-every-call-answered',
+                    failedChecks: ['no-task', 'no-landed-commit'],
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            scenario: 'code-task',
+            verdict: 'pass',
+            caseId: 'daemon-non-git-changes',
+            costUsd: 0.12,
+            repetitions: [{ attempts: [{ class: 'pass' }] }],
+          },
+        ],
+      },
+    ],
+    7,
+    { casesPath: REPO_CODE_EXAM_CASES, harvestHistory: [] },
+  );
 
   const devInfra = section.codeTaskExam.cases.find(
     (c) => c.id === 'ops-ship-cairn-task-delegate-multispec-e2e',
