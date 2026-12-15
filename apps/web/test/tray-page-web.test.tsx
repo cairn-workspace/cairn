@@ -277,7 +277,7 @@ describe('TrayPage in plain browser (bridge === null)', () => {
     };
   }
 
-  it('hides desktop-only controls, constrains web card width class, and navigates on click', () => {
+  it('hides desktop-only controls, constrains web card width class, and navigates on click', async () => {
     const { host, getPath } = renderWebTray();
     const popover = findAll(host, (el) => el.getAttribute('data-testid') === 'tray-popover')[0];
     expect(popover).toBeDefined();
@@ -306,12 +306,12 @@ describe('TrayPage in plain browser (bridge === null)', () => {
 
     if (!coordBtn || !taskBtn || !usageBtn || !settingsBtn) throw new Error('missing buttons');
     clickButton(coordBtn);
-    expect(getPath()).toBe('/app');
+    await vi.waitFor(() => expect(getPath()).toBe('/app'));
     clickButton(taskBtn);
-    expect(getPath()).toBe('/app?project=p&chat=t1');
+    await vi.waitFor(() => expect(getPath()).toBe('/app?project=p&chat=t1'));
     clickButton(usageBtn);
-    expect(getPath()).toBe('/app/usage');
+    await vi.waitFor(() => expect(getPath()).toBe('/app/usage'));
     clickButton(settingsBtn);
-    expect(getPath()).toBe('/app/settings');
+    await vi.waitFor(() => expect(getPath()).toBe('/app/settings'));
   });
 });
