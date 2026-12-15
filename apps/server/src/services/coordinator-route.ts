@@ -1,8 +1,9 @@
+import { isHarnessRuntime } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { routingRule } from '../db/schema.js';
 import { coordinatorRunsOnPi } from './coordinator-mode.js';
-import { stepRuntimeFor } from './dispatch-eligibility.js';
+import { harnessRuntimeForTeamProvider } from './dispatch-eligibility.js';
 import {
   defaultCoordinatorRule,
   providerRefusal,
@@ -36,7 +37,12 @@ export function coordinatorRouteVerdict(
   const base = coordinatorRule(db, teamId) ?? defaultCoordinatorRule(db, teamId) ?? undefined;
   if (base === undefined) return { refusal: 'no-api-key-provider' };
   const rule = withProjectCoordinatorModel(db, base, projectId, threadId);
-  if (stepRuntimeFor(rule.provider) !== 'pi') return null;
+  const runtime = harnessRuntimeForTeamProvider(db, teamId, rule.provider);
+  if (runtime !== 'pi') {
+    return isHarnessRuntime(runtime) && runtime !== 'acp'
+      ? { rule }
+      : { refusal: 'rule-provider-missing', rule };
+  }
   const refusal = providerRefusal(db, teamId, rule.provider);
   return refusal === null ? { rule } : { refusal, rule };
 }

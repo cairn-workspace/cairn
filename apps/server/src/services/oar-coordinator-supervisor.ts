@@ -552,9 +552,11 @@ export class OarCoordinatorSupervisor {
     while (this.pendingDisposals.has(input.threadId)) {
       await this.pendingDisposals.get(input.threadId);
     }
+    const runtime = input.runtime ?? this.defaultRuntime;
     const existing = this.threads.get(input.threadId);
     if (existing) {
       if (
+        existing.runtime !== runtime ||
         (input.model !== undefined && existing.model !== input.model) ||
         existing.connectorFingerprint !== connectorFingerprint
       ) {
@@ -563,8 +565,6 @@ export class OarCoordinatorSupervisor {
         return existing;
       }
     }
-
-    const runtime = input.runtime ?? this.defaultRuntime;
     const created = await this.deps.store.createSessionIfAbsent({
       teamId: input.teamId,
       kind: 'coordinator',
@@ -573,6 +573,10 @@ export class OarCoordinatorSupervisor {
       dispatchClientMessageId: input.threadId,
     });
     const sessionId = created.session.id;
+    const runtimeSwitched = !created.created && created.session.runtime !== runtime;
+    if (runtimeSwitched) {
+      this.deps.db.update(session).set({ runtime }).where(eq(session.id, sessionId)).run();
+    }
     const turnLockFile =
       runtime === 'pi'
         ? turnLockFilePath(this.deps.dataDir ?? this.deps.streamsDir, sessionId)
@@ -661,6 +665,7 @@ export class OarCoordinatorSupervisor {
         ...(this.deps.keepaliveTtlMs !== undefined
           ? { keepaliveTtlMs: this.deps.keepaliveTtlMs }
           : {}),
+        ...(runtimeSwitched ? { forceFreshNativeSession: true } : {}),
         onRawEvent: (record) => {
           for (const fn of threadRawListeners) fn(record);
         },
@@ -681,7 +686,7 @@ export class OarCoordinatorSupervisor {
         ...(turnLockFile !== undefined ? { turnLockFile } : {}),
         turnPromptRef,
         live,
-        pendingHandoff: live.recoveredFreshNative === true,
+        pendingHandoff: live.recoveredFreshNative === true || runtimeSwitched,
         pendingSystemPreamble: systemPreambleOf(live, appendSystemPrompt),
         compactDue: false,
         compactions: [],

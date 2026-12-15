@@ -80,13 +80,7 @@ export function serverTurnModel(db: Db, teamId: string, stepRow: StepRow): StepR
   if (!coordinatorInServerEnabled() || stepRow.kind !== 'chief') return null;
   const route = coordinatorRoute(db, teamId, stepScopeProject(db, stepRow), stepRow.buildId);
   const model = route;
-  if (
-    model === null ||
-    model.provider === null ||
-    model.modelId === null ||
-    stepRuntimeFor(model.provider) !== 'pi'
-  )
-    return null;
+  if (model === null || model.provider === null || model.modelId === null) return null;
   return {
     provider: model.provider,
     modelId: model.modelId,
@@ -108,17 +102,13 @@ export function claimPendingChiefStep(
     stillAuthorized?: () => boolean;
   },
 ): StepRow | null {
-  const bind =
+  const _bind =
     typeof options.bind === 'string'
       ? { runtime: 'claude-code' as const, teamId: options.bind }
       : (options.bind ?? null);
-  if (options.model?.provider === 'antigravity' && bind?.runtime !== 'antigravity') return null;
   const claimed = db.transaction((tx) => {
     const claimedAt = Math.max(nowMs(), (stepRow.claimedAt ?? 0) + 1);
     if (options.stillAuthorized !== undefined && !options.stillAuthorized()) return null;
-    if (bind?.runtime === 'antigravity') {
-      return null;
-    }
     if (options.machineId === null) {
       // In-server Chief Coordinator: the `coordinator_input` queue itself is the
       // durable claim. The legacy `step` lease cannot be acquired any more, so

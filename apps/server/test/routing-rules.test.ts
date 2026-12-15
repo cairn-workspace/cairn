@@ -712,7 +712,10 @@ describe('rules store provider ids, with a read-time default for Session', () =>
         provider: 'claude-code',
         modelId: 'claude-sonnet-5-5',
       });
-      expect(coordinatorRoute(s.db, s.team.id)).toBeNull();
+      expect(coordinatorRoute(s.db, s.team.id)).toMatchObject({
+        provider: 'claude-code',
+        modelId: 'claude-sonnet-5-5',
+      });
     } finally {
       setCoordinatorInServer(false);
     }

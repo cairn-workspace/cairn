@@ -346,7 +346,7 @@ describe('routing rule issues and the one-click fix', () => {
     ]);
   });
 
-  test('coordinator in-server on Claude Code: judged by the Runners like any Claude Code rule', async () => {
+  test('coordinator in-server on Claude Code: runs in-server across managed harnesses without Runner runtime-disabled', async () => {
     const s = bootServer();
     setCoordinatorInServer(true);
     onTestFinished(() => setCoordinatorInServer(false));
@@ -356,6 +356,9 @@ describe('routing rule issues and the one-click fix', () => {
       modelId: 'claude-sonnet-5-5',
       machineId,
     });
+    expect((await settings(s)).ruleIssues).toEqual([]);
+
+    setCoordinatorInServer(false);
     expect((await settings(s)).ruleIssues).toMatchObject([
       { use: 'coordinator', reason: 'runtime-disabled', runtime: 'claude-code' },
     ]);

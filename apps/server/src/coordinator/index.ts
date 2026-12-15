@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { classifyQuietNoop, redactSecrets } from '@cairn/shared';
+import { classifyQuietNoop, isHarnessRuntime, redactSecrets } from '@cairn/shared';
 import {
   type PromptCacheAuditEntry,
   type PromptCacheAuditSummary,
@@ -18,6 +18,7 @@ import { settleCoordinatorTurn } from '../services/agent-turn-kernel.js';
 import { eventReplyUnseen } from '../services/chief/steps.js';
 import { parseChiefTrigger } from '../services/chief-store.js';
 import { STEER_HOLDS, settleChiefActiveRun } from '../services/chief-turns.js';
+import { coordinatorInServerEnabled } from '../services/coordinator-context.js';
 import {
   consumeCoordinatorInput,
   coordinatorTurnRow,
@@ -26,6 +27,11 @@ import {
   releasePendingInitialInputs,
   steerQueuedCoordinatorTurns,
 } from '../services/coordinator-inputs.js';
+import {
+  type CoordinatorRouteRefusal,
+  coordinatorRoute,
+  coordinatorRouteVerdict,
+} from '../services/coordinator-route.js';
 import {
   claimPendingChiefStep,
   scheduleRowOfStep,
@@ -37,6 +43,7 @@ import {
   sweepCoordinatorWorkspaces,
 } from '../services/coordinator-workspace.js';
 import { readDeployLease } from '../services/deploy-lease.js';
+import { harnessRuntimeForTeamProvider } from '../services/dispatch-eligibility.js';
 import {
   type MachineDeps,
   publishStepStatus,
@@ -306,6 +313,19 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       .map((input) => coordinatorTurnRow(input, thread));
   };
 
+  const refusalMessage = (
+    refusal: CoordinatorRouteRefusal,
+    providerId: string | null | undefined,
+  ): string => {
+    if (refusal === 'no-api-key-provider') {
+      return 'No Coordinator model provider is configured';
+    }
+    if (refusal === 'rule-provider-has-no-key') {
+      return `Coordinator provider "${providerId ?? 'unknown'}" has no API key`;
+    }
+    return `Coordinator provider "${providerId ?? 'unknown'}" is missing or unavailable`;
+  };
+
   const claimHead = (threadId: string): StepRow | null => {
     if (readDeployLease(db).status === 'draining') return null;
     const head = liveSteps(threadId)[0];
@@ -316,7 +336,29 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     const teamId = threadTeam(threadId);
     if (teamId === null) return null;
     const model = serverTurnModel(db, teamId, head);
-    if (model === null) return null;
+    if (model === null) {
+      if (coordinatorInServerEnabled() && head.kind === 'chief') {
+        const verdict = coordinatorRouteVerdict(
+          db,
+          teamId,
+          threadProject(head.buildId),
+          head.buildId,
+        );
+        const errorMessage =
+          verdict !== null && 'refusal' in verdict
+            ? refusalMessage(verdict.refusal, verdict.rule?.provider)
+            : 'Coordinator model is not configured';
+        withFencedTransaction(machine, (txDeps) => {
+          releasePendingInitialInputs(txDeps.db, head.id);
+          settleCoordinatorTurn(txDeps, head, {
+            status: 'failed',
+            errorMessage,
+            sessionId: '',
+          });
+        });
+      }
+      return null;
+    }
     const claimed = claimPendingChiefStep(db, head, {
       machineId: null,
       model,
@@ -333,7 +375,27 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       if (!closing) releasePendingInitialInputs(db, row.id);
       return;
     }
+    const projectId = threadProject(row.buildId);
+    const route = coordinatorRoute(db, teamId, projectId, row.buildId);
     const providers = threadProviders(teamId, row.buildId, null);
+    const resolvedProvider = route?.provider ?? providers?.router.provider;
+    const resolvedModelId = route?.modelId ?? providers?.router.modelId;
+    const resolvedRuntime =
+      resolvedProvider !== undefined
+        ? harnessRuntimeForTeamProvider(db, teamId, resolvedProvider)
+        : undefined;
+    const runtime =
+      resolvedRuntime !== undefined &&
+      isHarnessRuntime(resolvedRuntime) &&
+      resolvedRuntime !== 'acp'
+        ? resolvedRuntime
+        : undefined;
+    const formattedModel =
+      resolvedProvider !== undefined && resolvedModelId !== undefined
+        ? (runtime ?? 'pi') === 'pi'
+          ? `${resolvedProvider}/${resolvedModelId}`
+          : resolvedModelId
+        : undefined;
     const keyed = [providers?.router.provider, providers?.summary.provider].filter(
       (id): id is string => id !== undefined,
     );
@@ -352,14 +414,11 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         kind,
         prompt: row.prompt ?? '',
         messageId: row.id,
-        projectId: threadProject(row.buildId),
+        projectId,
         ...(unseenWakeBeforeRun ? { suppressTextStream: true } : {}),
-        ...(providers !== null
-          ? {
-              provider: providers.router.provider,
-              model: `${providers.router.provider}/${providers.router.modelId}`,
-            }
-          : {}),
+        ...(runtime !== undefined ? { runtime } : {}),
+        ...(resolvedProvider !== undefined ? { provider: resolvedProvider } : {}),
+        ...(formattedModel !== undefined ? { model: formattedModel } : {}),
       });
 
       if (closing) return;

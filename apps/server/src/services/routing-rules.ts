@@ -44,12 +44,13 @@ import {
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { t } from '../lib/ui.js';
-import { coordinatorRunsOnPi } from './coordinator-mode.js';
+import { coordinatorInServerEnabled, coordinatorRunsOnPi } from './coordinator-mode.js';
 import { coordinatorToolDefs } from './coordinator-tool-defs.js';
 import {
   antigravityUsable,
   claudeCodeUsable,
   devinUsable,
+  harnessRuntimeForTeamProvider,
   runnerVendorSignedIn,
   stepRuntimeFor,
 } from './dispatch-eligibility.js';
@@ -369,10 +370,14 @@ export function subscriptionModelUsable(
   teamId: string,
   provider: string,
 ): boolean {
+  const runtime = harnessRuntimeForTeamProvider(db, teamId, provider);
+  if (coordinatorInServerEnabled() && runtime !== 'pi' && runtime !== 'acp') {
+    return true;
+  }
   if (provider === 'claude-code') return claudeCodeUsable(db, teamId);
   if (provider === 'devin') return devinDefaultModelId(db, teamId) !== null;
   if (provider === 'antigravity') return antigravityDefaultModelId(db, teamId) !== null;
-  return false;
+  return runtime !== 'pi' && runtime !== 'acp';
 }
 
 export function defaultCoordinatorRule(
