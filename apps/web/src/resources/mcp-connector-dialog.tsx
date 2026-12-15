@@ -3,8 +3,11 @@ import {
   extractRelayedCallbackQuery,
   type McpCatalogEntry,
   type McpConnectorRecord,
+  type McpConnectorUrlIssue,
   type McpOAuthRelayCallbackInfo,
   mcpCatalogEntry,
+  mcpConnectorSlugSchema,
+  validateMcpConnectorUrl,
 } from '@cairn/shared';
 import { cn } from 'cn';
 import { ChevronDown, Plus, X } from 'lucide-react';
@@ -77,7 +80,7 @@ export function connectorProblem(t: Translate, record: McpConnectorRecord): stri
   }
 }
 
-const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 
 const slugOf = (label: string) =>
   label
@@ -88,17 +91,24 @@ const slugOf = (label: string) =>
 
 export function deriveServerIdentity(rawUrl: string): { label: string; slug: string } {
   const trimmed = rawUrl.trim();
-  if (!trimmed.startsWith('https://') || !URL.canParse(trimmed)) {
+  const result = validateMcpConnectorUrl(trimmed);
+  if (!result.ok) {
     return { label: '', slug: '' };
   }
-  const hostname = new URL(trimmed).hostname.toLowerCase();
-  const parts = hostname.split('.').filter(Boolean);
+  const hostname = result.url.hostname.toLowerCase();
+  const bare =
+    hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname;
+  if (IPV4_RE.test(bare) || bare.includes(':')) {
+    const slug = slugOf(bare) || 'mcp-server';
+    return { label: bare, slug };
+  }
+  const parts = bare.split('.').filter(Boolean);
   const meaningful =
     parts.length > 2 && (parts[0] === 'mcp' || parts[0] === 'api' || parts[0] === 'www')
       ? parts.slice(1)
       : parts;
-  const core = meaningful[0] ?? hostname;
-  const slug = slugOf(core) || slugOf(hostname) || 'mcp-server';
+  const core = meaningful[0] ?? bare;
+  const slug = slugOf(core) || slugOf(bare) || 'mcp-server';
   const label = core
     .split(/[-_]+/)
     .filter(Boolean)
@@ -107,11 +117,34 @@ export function deriveServerIdentity(rawUrl: string): { label: string; slug: str
   return { label: label || slug, slug };
 }
 
+function mcpUrlErrorMessage(t: Translate, issue: McpConnectorUrlIssue): string {
+  switch (issue) {
+    case 'http_public_host':
+      return t('公网地址必须使用 https://；http:// 仅支持本机、内网或 Tailscale 地址。');
+    case 'unsupported_protocol':
+      return t('仅支持 https:// 地址，或本机、内网、Tailscale 的 http:// 地址。');
+    case 'credentials_or_fragment':
+      return t('服务器网址不能包含账号密码或 # 锚点。');
+    default:
+      return t('请输入完整的服务器网址，例如 https://mcp.example.com 或本机、内网 http:// 地址。');
+  }
+}
+
 function submitError(t: Translate, error: unknown): string {
   if (error instanceof ApiError && error.status === 409)
     return t('这个标识已经被占用了，换一个标识再试。');
+  if (
+    error instanceof ApiError &&
+    error.status === 400 &&
+    error.message.includes('CAIRN_ALLOW_PRIVATE_MCP_HOSTS')
+  )
+    return t(
+      '服务端尚未放行这个本机或内网 http:// 地址，请先在服务端配置 CAIRN_ALLOW_PRIVATE_MCP_HOSTS 后再试。',
+    );
   if (error instanceof ApiError && error.status === 400)
-    return t('有字段格式有误。地址需以 https:// 开头，标识只能使用小写字母、数字和连字符（-）。');
+    return t(
+      '有字段格式有误。地址需为 https:// 或本机、内网、Tailscale 的 http://，标识只能使用小写字母、数字和连字符（-）。',
+    );
   return t('未能保存，请稍后重试。');
 }
 
@@ -379,16 +412,19 @@ export function CustomServerDialog({
 
   const pending = mutations.createMcpConnector.isPending;
   const parsing = mutations.parseMcpPaste.isPending;
+  const trimmedUrl = url.trim();
+  const urlValidation = trimmedUrl === '' ? null : validateMcpConnectorUrl(trimmedUrl);
+  const urlError =
+    urlValidation !== null && !urlValidation.ok ? mcpUrlErrorMessage(t, urlValidation.issue) : null;
   const derived = deriveServerIdentity(url);
   const effectiveLabel = label.trim() !== '' ? label.trim() : derived.label;
   const effectiveSlug = slug.trim() !== '' ? slug.trim() : derived.slug;
-  const slugInvalid = slug.trim() !== '' && !SLUG_RE.test(slug.trim());
+  const slugInvalid = slug.trim() !== '' && !mcpConnectorSlugSchema.safeParse(slug.trim()).success;
   const filled = headers.filter((header) => header.name.trim() !== '' && header.value !== '');
   const valid =
-    url.trim().startsWith('https://') &&
-    URL.canParse(url.trim()) &&
+    urlValidation?.ok === true &&
     effectiveLabel !== '' &&
-    SLUG_RE.test(effectiveSlug);
+    mcpConnectorSlugSchema.safeParse(effectiveSlug).success;
 
   const setHeader = (index: number, patch: Partial<HeaderDraft>) =>
     setHeaders((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
@@ -410,7 +446,9 @@ export function CustomServerDialog({
         parsed: { primary },
       } = await mutations.parseMcpPaste.mutateAsync(raw);
       if (primary.kind === 'stdio') {
-        setPasteError(t('检测到本机命令行（stdio）配置，当前仅支持 https:// 远程 MCP 地址。'));
+        setPasteError(
+          t('检测到本机命令行（stdio）配置，当前仅支持 https:// 或本机、内网 http:// MCP 地址。'),
+        );
         return;
       }
       if (primary.url !== undefined && primary.url !== '') setUrl(primary.url);
@@ -429,7 +467,7 @@ export function CustomServerDialog({
           : t('已从粘贴的配置填入服务器信息'),
       );
     } catch {
-      setPasteError(t('未能解析粘贴内容，请直接输入 https:// 服务器网址。'));
+      setPasteError(t('未能解析粘贴内容，请直接输入服务器网址。'));
     }
   };
 
@@ -489,12 +527,15 @@ export function CustomServerDialog({
             className={FIELD_CLS}
             value={url}
             placeholder="https://mcp.example.com"
+            aria-invalid={urlError !== null}
+            aria-describedby={urlError !== null ? 'mcp-url-error' : undefined}
             autoFocus
             spellCheck={false}
             onChange={(event) => {
               setUrl(event.target.value);
               setPasteNote(null);
               setPasteError(null);
+              if (problem !== null) setProblem(null);
             }}
             onPaste={(event) => void handleUrlPaste(event)}
           />
@@ -505,7 +546,17 @@ export function CustomServerDialog({
             {pasteError}
           </p>
         )}
-        {pasteNote !== null && pasteError === null && (
+        {urlError !== null && pasteError === null && (
+          <p
+            id="mcp-url-error"
+            data-testid="mcp-url-error"
+            role="alert"
+            className="-mt-2 m-0 text-ui text-destructive"
+          >
+            {urlError}
+          </p>
+        )}
+        {pasteNote !== null && pasteError === null && urlError === null && (
           <p className="-mt-2 m-0 text-ui text-content-secondary">{pasteNote}</p>
         )}
 
@@ -650,9 +701,16 @@ function ManageConnectorDialog({
   const signInAgain = needsAuth || (oauth && SIGN_IN_REASONS.has(current.statusReason ?? ''));
   const healthy = current.status === 'connected' && connectorProblem(t, current) === null;
   const urlEditable = !oauth && current.catalogId === null;
+  const trimmedUrl = url.trim();
+  const manageUrlDirty = urlEditable && trimmedUrl !== (current.url ?? '');
+  const manageUrlValidation = manageUrlDirty ? validateMcpConnectorUrl(trimmedUrl) : null;
+  const manageUrlError =
+    manageUrlValidation !== null && !manageUrlValidation.ok
+      ? mcpUrlErrorMessage(t, manageUrlValidation.issue)
+      : null;
   const edit = {
     ...(token !== '' ? { token } : {}),
-    ...(urlEditable && url.trim() !== (current.url ?? '') ? { url: url.trim() } : {}),
+    ...(manageUrlDirty ? { url: trimmedUrl } : {}),
   };
   const dirty = Object.keys(edit).length > 0;
   const pending =
@@ -718,7 +776,7 @@ function ManageConnectorDialog({
   };
   const done = { label: t('完成'), onClick: onClose };
   const primary: FootAction = dirty
-    ? { label: t('保存'), onClick: save, disabled: pending }
+    ? { label: t('保存'), onClick: save, disabled: pending || manageUrlError !== null }
     : signInAgain
       ? signIn
       : !healthy
@@ -792,15 +850,29 @@ function ManageConnectorDialog({
     >
       <FormStack className={DIALOG_FORM_CLS}>
         {urlEditable ? (
-          <FormField label={t('地址')} htmlFor="mcp-manage-url">
-            <Input
-              id="mcp-manage-url"
-              className={FIELD_CLS}
-              spellCheck={false}
-              value={url}
-              onChange={(event) => setUrl(event.target.value)}
-            />
-          </FormField>
+          <>
+            <FormField label={t('地址')} htmlFor="mcp-manage-url">
+              <Input
+                id="mcp-manage-url"
+                className={FIELD_CLS}
+                spellCheck={false}
+                aria-invalid={manageUrlError !== null}
+                aria-describedby={manageUrlError !== null ? 'mcp-manage-url-error' : undefined}
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+              />
+            </FormField>
+            {manageUrlError !== null && (
+              <p
+                id="mcp-manage-url-error"
+                data-testid="mcp-manage-url-error"
+                role="alert"
+                className="-mt-2 m-0 text-ui text-destructive"
+              >
+                {manageUrlError}
+              </p>
+            )}
+          </>
         ) : (
           <Field>
             <span className="text-ui font-medium text-foreground">{t('地址')}</span>

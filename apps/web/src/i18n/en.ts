@@ -2098,8 +2098,18 @@ export const EN: Record<string, string> = {
   只读: 'Read-only',
   工具集: 'Toolsets',
   '项目 ref': 'Project ref',
-  '有字段格式有误。地址需以 https:// 开头，标识只能使用小写字母、数字和连字符（-）。':
-    'A field is not valid. The URL must start with https://, and the identifier may use only lowercase letters, digits and hyphens (-).',
+  '公网地址必须使用 https://；http:// 仅支持本机、内网或 Tailscale 地址。':
+    'Public hosts must use https://; http:// is only supported for local, private network, or Tailscale hosts.',
+  '仅支持 https:// 地址，或本机、内网、Tailscale 的 http:// 地址。':
+    'Only https:// URLs or local, private network, and Tailscale http:// URLs are supported.',
+  '服务器网址不能包含账号密码或 # 锚点。':
+    'Server URL cannot include embedded credentials or a # fragment.',
+  '请输入完整的服务器网址，例如 https://mcp.example.com 或本机、内网 http:// 地址。':
+    'Enter a complete server URL, such as https://mcp.example.com or a local/private http:// address.',
+  '服务端尚未放行这个本机或内网 http:// 地址，请先在服务端配置 CAIRN_ALLOW_PRIVATE_MCP_HOSTS 后再试。':
+    'The server has not allowlisted this local or private http:// host yet. Add it to CAIRN_ALLOW_PRIVATE_MCP_HOSTS on the server and try again.',
+  '有字段格式有误。地址需为 https:// 或本机、内网、Tailscale 的 http://，标识只能使用小写字母、数字和连字符（-）。':
+    'A field is not valid. The URL must use https:// or a local, private network, or Tailscale http:// address, and the identifier may use only lowercase letters, digits and hyphens (-).',
   '例如：团队知识库': 'For example: Team wiki',
   '例如：team-wiki': 'For example: team-wiki',
   '例如：http://127.0.0.1:{port}{path}?code=…': 'For example: http://127.0.0.1:{port}{path}?code=…',
@@ -3022,8 +3032,8 @@ export const EN: Record<string, string> = {
   客服: 'Support',
   AI: 'AI',
   没有找到匹配的应用: 'No matching apps found',
-  '检测到本机命令行（stdio）配置，当前仅支持 https:// 远程 MCP 地址。':
-    'Local command (stdio) config detected; only https:// remote MCP URLs are supported.',
+  '检测到本机命令行（stdio）配置，当前仅支持 https:// 或本机、内网 http:// MCP 地址。':
+    'Local command (stdio) config detected; only https:// or local/private http:// MCP URLs are supported.',
   '自定义 MCP': 'Custom MCP',
   '通过远程地址添加任意 MCP 服务器。': 'Add any MCP server by remote URL.',
   '尚未添加自定义 MCP 服务器。': 'No custom MCP servers added yet.',
@@ -3035,8 +3045,8 @@ export const EN: Record<string, string> = {
   通过浏览器登录授权: 'Sign in with browser',
   '已从粘贴的配置填入 {name}': 'Filled from pasted config for {name}',
   已从粘贴的配置填入服务器信息: 'Filled server details from pasted config',
-  '未能解析粘贴内容，请直接输入 https:// 服务器网址。':
-    'Could not parse pasted content. Enter an https:// server URL directly.',
+  '未能解析粘贴内容，请直接输入服务器网址。':
+    'Could not parse pasted content. Enter the server URL directly.',
   '配置 Composio 密钥': 'Configure Composio key',
   '填写团队的 Composio API 密钥后，即可一键接入目录中的各类应用。':
     'Add your team Composio API key to connect any app in the directory.',

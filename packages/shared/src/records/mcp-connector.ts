@@ -215,17 +215,45 @@ function isPrivateOrLocalMcpHost(hostname: string): boolean {
   const bare = (
     hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname
   ).toLowerCase();
-  if (isLoopbackHost(bare) || bare.endsWith('.ts.net')) return true;
+  if (
+    isLoopbackHost(bare) ||
+    bare.endsWith('.ts.net') ||
+    bare.endsWith('.local') ||
+    (bare.endsWith('.internal') && bare !== 'metadata.google.internal')
+  ) {
+    return true;
+  }
   return PRIVATE_IPV4_OR_CGNAT.test(bare) || PRIVATE_IPV6.test(bare);
 }
 
-export const mcpConnectorUrlSchema = z.string().refine((value) => {
-  if (!URL.canParse(value)) return false;
+export type McpConnectorUrlIssue =
+  | 'invalid_url'
+  | 'unsupported_protocol'
+  | 'http_public_host'
+  | 'credentials_or_fragment';
+
+export function validateMcpConnectorUrl(
+  value: string,
+): { ok: true; url: URL } | { ok: false; issue: McpConnectorUrlIssue } {
+  if (!URL.canParse(value)) return { ok: false, issue: 'invalid_url' };
   const url = new URL(value);
-  if (url.username !== '' || url.password !== '' || url.hash !== '') return false;
-  if (url.protocol === 'https:') return true;
-  return url.protocol === 'http:' && isPrivateOrLocalMcpHost(url.hostname);
-}, 'url must be https (or http for a private/local host) without credentials or fragment');
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    return { ok: false, issue: 'unsupported_protocol' };
+  }
+  if (url.username !== '' || url.password !== '' || url.hash !== '') {
+    return { ok: false, issue: 'credentials_or_fragment' };
+  }
+  if (url.protocol === 'https:') return { ok: true, url };
+  if (isPrivateOrLocalMcpHost(url.hostname)) return { ok: true, url };
+  return { ok: false, issue: 'http_public_host' };
+}
+
+export const mcpConnectorUrlSchema = z
+  .string()
+  .refine(
+    (value) => validateMcpConnectorUrl(value).ok,
+    'url must be https (or http for a private/local host) without credentials or fragment',
+  );
 
 export const MCP_CONNECTOR_STATUSES = [
   'unchecked',

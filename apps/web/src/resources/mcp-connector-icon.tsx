@@ -1,5 +1,4 @@
 import { cn } from 'cn';
-import { Mail } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { LOBEHUB_MONO } from '../icons/lobehub-mono.js';
 
@@ -80,12 +79,6 @@ const BRAND_TONES: Record<string, string> = {
   github: 'text-foreground',
   notion: 'text-foreground',
   context7: 'text-foreground',
-};
-
-const MAIL_PROVIDER_TONES: Record<'qq' | 'gmail' | 'other', string> = {
-  qq: 'text-(--brand-qq)',
-  gmail: 'text-(--brand-gmail)',
-  other: 'text-foreground',
 };
 
 export function McpConnectorIcon({ catalogId }: { catalogId: string | null }) {

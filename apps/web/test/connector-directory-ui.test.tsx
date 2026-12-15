@@ -232,7 +232,7 @@ describe('Connect Apps 3-layer views', () => {
     expect(populatedHtml).not.toContain('data-testid="custom-mcp-empty"');
   });
 
-  it('derives server label and slug from https URL and keeps CustomServerDialog collapsed by default', () => {
+  it('derives server label and slug from https and local/private http URLs and keeps CustomServerDialog collapsed by default', () => {
     expect(deriveServerIdentity('https://mcp.linear.app/mcp')).toEqual({
       label: 'Linear',
       slug: 'linear',
@@ -246,6 +246,22 @@ describe('Connect Apps 3-layer views', () => {
       slug: 'team-wiki',
     });
     expect(deriveServerIdentity('http://localhost:3000/mcp')).toEqual({
+      label: 'Localhost',
+      slug: 'localhost',
+    });
+    expect(deriveServerIdentity('http://127.0.0.1:8080/mcp')).toEqual({
+      label: '127.0.0.1',
+      slug: '127-0-0-1',
+    });
+    expect(deriveServerIdentity('http://100.64.12.34:9000/mcp')).toEqual({
+      label: '100.64.12.34',
+      slug: '100-64-12-34',
+    });
+    expect(deriveServerIdentity('http://studio-mac.tail4c2a.ts.net:8080/mcp')).toEqual({
+      label: 'Studio Mac',
+      slug: 'studio-mac',
+    });
+    expect(deriveServerIdentity('http://example.com/mcp')).toEqual({
       label: '',
       slug: '',
     });
