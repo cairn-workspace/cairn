@@ -383,6 +383,88 @@ export interface EvaluateReflexionReplayOptions {
   readonly verifyCases?: readonly ReflexionVerifyCase[];
 }
 
+const GENERIC_FAILURE_TRACE_RE =
+  /^(?:(?:oar\s+)?(?:worker|agent|task|build|session|job|command|process)\s+(?:session\s+)?(?:failed|errored|exited|aborted|crashed|timed\s*out)|unknown\s+error|internal\s+error|unexpected\s+error|failed|error|something\s+went\s+wrong|execution\s+failed)$/i;
+
+const TRIVIAL_CORRECTION_RE =
+  /^(?:ok|okay|yes|no|fix|fix\s+it|please\s+fix|retry|try\s+again|redo|rerun|restart|broken|failed|error)$/i;
+
+const ACTIONABLE_DIRECTIVE_RE =
+  /(?:\b(?:fix|remediation|hint|workaround|solution|action)\s*:|\b(?:always|must|should|avoid|prefer|instead\s+of|do\s+not|don't|switch\s+to)\s+[a-z]{3,}|\bnever\s+(?:write|use|run|bind|call|modify|delete|touch|commit|push|send|open|start|stop|kill|pass|return|skip|ignore|hardcode)\b|(?:必须|不要|禁止|避免|改为|改用|修复方案|建议|先运行|确保))/i;
+
+const CJK_CHAR_RE = /[\u4e00-\u9fff]/g;
+
+function normalizeSignal(text: string): string {
+  return text
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[.!?:;]+$/g, '')
+    .trim();
+}
+
+export function isGenericFailureTrace(trace: string): boolean {
+  const normalized = normalizeSignal(trace);
+  if (normalized === '') return true;
+  return GENERIC_FAILURE_TRACE_RE.test(normalized);
+}
+
+function isSubstantiveOwnerCorrection(correction: string): boolean {
+  const normalized = normalizeSignal(correction);
+  if (normalized === '' || TRIVIAL_CORRECTION_RE.test(normalized)) return false;
+  const cjkCount = (normalized.match(CJK_CHAR_RE) ?? []).length;
+  if (cjkCount >= 6) return true;
+  const compact = normalized.replace(/\s+/g, '');
+  const words = normalized.split(/\s+/).filter(Boolean);
+  return compact.length >= 12 && words.length >= 2;
+}
+
+export function hasActionableRemediation(candidate: ReflexionCandidate): boolean {
+  if (isSubstantiveOwnerCorrection(candidate.ownerCorrection)) return true;
+  const trace = normalizeSignal(candidate.failureTrace);
+  if (trace === '' || isGenericFailureTrace(trace)) return false;
+  const compact = trace.replace(/\s+/g, '');
+  return compact.length >= 20 && ACTIONABLE_DIRECTIVE_RE.test(trace);
+}
+
+export function buildDefaultReplayCases(): readonly ReflexionVerifyCase[] {
+  return [
+    {
+      name: 'non-generic-signal',
+      check: (c) =>
+        isSubstantiveOwnerCorrection(c.ownerCorrection) || !isGenericFailureTrace(c.failureTrace),
+    },
+    {
+      name: 'actionable-remediation',
+      check: (c) => hasActionableRemediation(c),
+    },
+    {
+      name: 'discoverable-skill-entry',
+      check: (c) => {
+        const parsedFm = parseSkillFrontmatter(c.content);
+        const parsedEntry = splitSkillEntry(c.content);
+        return (
+          SKILL_DIR_NAME_RE.test(c.id) &&
+          parsedFm.name === c.id &&
+          Boolean(parsedFm.description?.trim()) &&
+          parsedEntry.body.includes('## Guardrail') &&
+          isReflexionSkillContent(c.content)
+        );
+      },
+    },
+    {
+      name: 'addresses-observed-failure',
+      check: (c) => {
+        const body = splitSkillEntry(c.content).body;
+        const correction = c.ownerCorrection.trim();
+        const trace = c.failureTrace.trim();
+        if (correction !== '' && !body.includes(correction)) return false;
+        if (trace !== '' && !body.includes('## Observed Failure Trace')) return false;
+        return body.includes('## Guardrail');
+      },
+    },
+  ];
+}
+
 export async function evaluateReflexionReplay(
   skillsDir: string,
   candidate: ReflexionCandidate,
@@ -414,24 +496,17 @@ export async function evaluateReflexionReplay(
     return { beforePassRate: 1, afterPassRate: 1, preventedRecurrence: true };
   }
 
-  const cases = opts.verifyCases ?? [];
-  if (cases.length > 0) {
-    let passed = 0;
-    for (const c of cases) {
-      if (await c.check(candidate)) passed += 1;
-    }
-    const afterPassRate = passed / cases.length;
-    return {
-      beforePassRate: 0,
-      afterPassRate,
-      preventedRecurrence: passed === cases.length,
-    };
+  const cases =
+    opts.verifyCases && opts.verifyCases.length > 0 ? opts.verifyCases : buildDefaultReplayCases();
+  let passed = 0;
+  for (const c of cases) {
+    if (await c.check(candidate)) passed += 1;
   }
-
+  const afterPassRate = passed / cases.length;
   return {
     beforePassRate: 0,
-    afterPassRate: 1,
-    preventedRecurrence: true,
+    afterPassRate,
+    preventedRecurrence: passed === cases.length,
   };
 }
 

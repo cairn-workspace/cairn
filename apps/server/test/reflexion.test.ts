@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
+import { buildCoordinatorSkillResources } from '../src/services/oar-coordinator-mcp.js';
 import {
   distillReflexionCandidate,
   evaluateReflexionReplay,
@@ -306,10 +307,52 @@ describe('reflexion service', () => {
       ownerCorrection: '',
     })!;
     const failureOnlyReplay = await evaluateReflexionReplay(H.s.skillsDir, failureOnlyCand);
-    expect(failureOnlyReplay).toEqual({
-      beforePassRate: 0,
-      afterPassRate: 1,
-      preventedRecurrence: true,
+    expect(failureOnlyReplay.preventedRecurrence).toBe(false);
+    expect(failureOnlyReplay.afterPassRate).toBeLessThan(1);
+
+    const genericHookCycle = await runReflexionCycle({
+      db: H.s.db,
+      skillsDir: H.s.skillsDir,
+      taskId: 'oar-generic-failure',
+      failureTrace: 'OAR worker session failed',
+      now: T0 + 4 * DAY,
     });
+    expect(genericHookCycle.distilled).toBe(true);
+    expect(genericHookCycle.gate?.promoted).toBe(false);
+    expect(genericHookCycle.gate?.preventedRecurrence).toBe(false);
+    expect(
+      scanLocalSkills(H.s.skillsDir).some((s) => s.id === genericHookCycle.candidate?.id),
+    ).toBe(false);
+
+    const trivialCorrectionCycle = await runReflexionCycle({
+      db: H.s.db,
+      skillsDir: H.s.skillsDir,
+      taskId: 'trivial-correction',
+      failureTrace: 'Something went wrong',
+      ownerCorrection: 'fix',
+      now: T0 + 5 * DAY,
+    });
+    expect(trivialCorrectionCycle.gate?.promoted).toBe(false);
+    expect(trivialCorrectionCycle.gate?.preventedRecurrence).toBe(false);
+
+    const actionableFailureOnly = await runReflexionCycle({
+      db: H.s.db,
+      skillsDir: H.s.skillsDir,
+      taskId: 'actionable-failure-only',
+      failureTrace:
+        'Error: EADDRINUSE on port 8787 during isolated verification; fix: always bind isolated test servers to ephemeral port 0',
+      ownerCorrection: '',
+      now: T0 + 6 * DAY,
+    });
+    expect(actionableFailureOnly.gate?.promoted).toBe(true);
+    expect(actionableFailureOnly.gate?.afterPassRate).toBe(1);
+    expect(actionableFailureOnly.gate?.preventedRecurrence).toBe(true);
+
+    const nextRunResources = buildCoordinatorSkillResources(H.s.skillsDir);
+    const promotedUri = `skill://${actionableFailureOnly.candidate!.id}/SKILL.md`;
+    const retrieved = nextRunResources.find((r) => r.uri === promotedUri);
+    expect(retrieved).toBeDefined();
+    expect(retrieved?.text).toContain('ephemeral port 0');
+    expect(retrieved?.text).toContain(REFLEXION_ORIGIN_MARKER);
   });
 });

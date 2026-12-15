@@ -1020,6 +1020,7 @@
           "apps/server/test/prop-statemachines.audit.test.ts",
           "apps/server/test/provider-deprecated-models.test.ts",
           "apps/server/test/provider-state-machine.test.ts",
+          "apps/server/test/reflexion.test.ts",
           "apps/server/test/retire-migrations.test.ts",
           "apps/server/test/routing-rules.test.ts",
           "apps/server/test/routing-seed-coordinator.test.ts",

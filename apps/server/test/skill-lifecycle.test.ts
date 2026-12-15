@@ -383,10 +383,7 @@ describe('skill lifecycle', () => {
       ownerCorrection: '',
     })!;
     const failureOnlyReplay = await evaluateReflexionReplay(H.s.skillsDir, failureOnlyCand);
-    expect(failureOnlyReplay).toEqual({
-      beforePassRate: 0,
-      afterPassRate: 1,
-      preventedRecurrence: true,
-    });
+    expect(failureOnlyReplay.preventedRecurrence).toBe(false);
+    expect(failureOnlyReplay.afterPassRate).toBeLessThan(1);
   });
 });

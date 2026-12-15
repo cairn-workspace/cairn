@@ -94,6 +94,7 @@ export async function restartFailedBuild(
         )
       : null;
   const afterCommit: (() => void)[] = [];
+  let pendingReflexion: Parameters<typeof runReflexionCycle>[0] | null = null;
   const transcriptDeps = { ...deps, afterCommit };
   const continueOn = (conversationId: string) => {
     completeClientMessage(deps.db, buildId, body.clientMessageId, {
@@ -139,7 +140,7 @@ export async function restartFailedBuild(
       const reuseLessons: string | null = null;
       recordBuildFeedback(deps.db, buildId, 'restart', 'build', body.feedback, actorName);
       if (feedbackText !== null && deps.skillsDir !== undefined) {
-        void runReflexionCycle({
+        pendingReflexion = {
           db: deps.db,
           skillsDir: deps.skillsDir,
           taskId: todoRecord.id,
@@ -147,7 +148,7 @@ export async function restartFailedBuild(
           failureTrace: reworkTarget.errorMessage,
           ownerCorrection: feedbackText,
           now,
-        }).catch(() => {});
+        };
       }
       if (feedbackText !== null) {
         insertMessageRow(
@@ -230,14 +231,14 @@ export async function restartFailedBuild(
     const priorLessons: string | null = null;
     recordBuildFeedback(deps.db, buildId, 'restart', 'build', body.feedback, actorName);
     if (feedbackText !== null && deps.skillsDir !== undefined) {
-      void runReflexionCycle({
+      pendingReflexion = {
         db: deps.db,
         skillsDir: deps.skillsDir,
         taskId: todoRecord.id,
         title: todoRecord.title,
         failureTrace: row.errorMessage ?? '',
         ownerCorrection: feedbackText,
-      }).catch(() => {});
+      };
     }
     const newId = newUuidv7();
     const createdAt = nowMs();
@@ -317,4 +318,7 @@ export async function restartFailedBuild(
     return;
   });
   for (const publish of afterCommit) publish();
+  if (pendingReflexion !== null) {
+    await runReflexionCycle(pendingReflexion).catch(() => {});
+  }
 }

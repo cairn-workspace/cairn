@@ -122,7 +122,7 @@ import {
   settleScheduledSessionCompletion,
 } from './services/schedules.js';
 import { openGrantedSecretValue, recordSecretAudit } from './services/secrets.js';
-import { runReflexionCycle } from './services/skill-lifecycle.js';
+import { recordSkillUses, runReflexionCycle } from './services/skill-lifecycle.js';
 import { listSkillFiles, readSkillFile, resolveLocalSkill } from './services/skills.js';
 import { settleOarSessionShipIfPending, startOarSessionShip } from './services/task-ship.js';
 import { oarFailureReasonOf, readOarStreamTail } from './services/todo-read.js';
@@ -1133,6 +1133,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     if (kind === 'skill') {
       const found = resolveLocalSkill(ctx.skillsDir, id);
       if (found === null) throw new HttpError(404, `skill ${id} not found`);
+      recordSkillUses(ctx.db, [found.skill.id], Date.now());
       return c.json({
         kind: 'skill' as const,
         id: found.skill.id,
@@ -1411,14 +1412,16 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
           sessionId,
           workerFailureText ?? 'OAR worker session failed',
         );
-        void runReflexionCycle({
-          db: ctx.db,
-          skillsDir: ctx.skillsDir,
-          taskId: updated.id,
-          failureTrace: workerFailureText ?? 'OAR worker session failed',
-        }).catch((error: unknown) => {
-          ctx.logger?.warn({ err: error, sessionId }, 'reflexion distillation on failure failed');
-        });
+        if (workerFailureText !== null && workerFailureText.trim() !== '') {
+          void runReflexionCycle({
+            db: ctx.db,
+            skillsDir: ctx.skillsDir,
+            taskId: updated.id,
+            failureTrace: workerFailureText,
+          }).catch((error: unknown) => {
+            ctx.logger?.warn({ err: error, sessionId }, 'reflexion distillation on failure failed');
+          });
+        }
       } else if (settlement.run === null) {
         settleScheduledSessionCompletion(ctx.db, sessionId);
       }
