@@ -1,6 +1,14 @@
 import type { MemoryRecord } from '@cairn/shared';
 import { expect, test } from 'vitest';
-import { isAutoInjected, memoriesByLayer, splitMemoryContent } from '../src/chief/memory-list.js';
+import { ApiError } from '../src/api/client.js';
+import {
+  isAutoInjected,
+  memoriesByLayer,
+  memorySaveErrorMessage,
+  splitMemoryContent,
+  validateMemoryFileName,
+} from '../src/chief/memory-list.js';
+import type { TFunc } from '../src/i18n/translate.js';
 
 const memory = (
   id: string,
@@ -53,4 +61,65 @@ test('only core memories, or rows without a layer, are injected automatically', 
   expect(isAutoInjected('core')).toBe(true);
   expect(isAutoInjected('searchable')).toBe(false);
   expect(isAutoInjected('scratchpad')).toBe(false);
+});
+
+test('validateMemoryFileName accepts bare names without .md and rejects reserved or unsafe paths', () => {
+  for (const valid of [
+    'code-style-v2',
+    'code-style-v2.md',
+    '  release-notes  ',
+    'code-style.MD',
+    'memory/code-style-v2',
+    'memory/code-style-v2.md',
+  ]) {
+    expect(validateMemoryFileName(valid), valid).toBeNull();
+  }
+  expect(validateMemoryFileName('')).toBe('empty');
+  expect(validateMemoryFileName('   ')).toBe('empty');
+  for (const reserved of ['MEMORY.md', 'MEMORY', 'MEMORY.MD', 'memory/MEMORY.md']) {
+    expect(validateMemoryFileName(reserved), reserved).toBe('reserved_index');
+  }
+  for (const invalid of [
+    '.',
+    '..',
+    '.hidden',
+    '.md',
+    '../escape',
+    '../escape.md',
+    'memory/',
+    'memory/.',
+    'memory/..',
+    'memory/.hidden',
+    'memory/../escape',
+    'memory/a/b',
+    '..\\escape',
+    '_removed',
+    '_removed.md',
+    'journal/2026-01.md',
+    'other/notes.md',
+  ]) {
+    expect(validateMemoryFileName(invalid), invalid).toBe('invalid_path');
+  }
+});
+
+test('memorySaveErrorMessage maps 400 and 409 API errors to actionable Chinese copy', () => {
+  const t = ((key: string) => key) as TFunc;
+  expect(
+    memorySaveErrorMessage(new ApiError(409, 'memory file memory/other.md already exists'), t),
+  ).toBe('已有同名记忆文件，请使用其他文件名。');
+  expect(
+    memorySaveErrorMessage(new ApiError(400, 'MEMORY.md is reserved for the index'), t),
+  ).toBe('MEMORY.md 为索引保留名称，请使用其他文件名。');
+  expect(
+    memorySaveErrorMessage(new ApiError(400, 'memory file name cannot be changed here'), t),
+  ).toBe('索引文件名不能修改。');
+  expect(
+    memorySaveErrorMessage(new ApiError(400, 'invalid memory path memory/../escape'), t),
+  ).toBe('文件名格式有误，不能包含路径或以点开头。');
+  expect(memorySaveErrorMessage(new ApiError(500, 'internal server error'), t)).toBe(
+    '没有保存成功，原内容保持不变，请重试。',
+  );
+  expect(memorySaveErrorMessage(new Error('network'), t)).toBe(
+    '没有保存成功，原内容保持不变，请重试。',
+  );
 });

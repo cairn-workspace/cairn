@@ -65,6 +65,7 @@ interface MockOptions {
   refresh?: Promise<void>;
   deleteFails?: boolean;
   updateFails?: boolean;
+  updateError?: { status: number; error: string };
   memories?: typeof MEMORIES;
   edit?: Record<string, unknown> | null;
   editReply?: 'done' | 'clarify' | 'fail';
@@ -183,6 +184,9 @@ async function mockMemory(page: Page, options: MockOptions = {}) {
       }
       if (p.startsWith('/api/teams/t1/memories/') && route.request().method() === 'PATCH') {
         if (options.updateFails) return json({ error: 'boom' }, 500);
+        if (options.updateError !== undefined) {
+          return json({ error: options.updateError.error }, options.updateError.status);
+        }
         const id = p.split('/').pop() ?? '';
         const body = route.request().postDataJSON() as Record<string, string>;
         memoryPatches.push({ id, body });
@@ -550,6 +554,34 @@ test('a failed save keeps the edit open and says so', async ({ page }) => {
   await expect(dialog.getByTestId('memory-edit-content')).toHaveValue('新的内容');
   await dialog.getByRole('button', { name: '取消' }).click();
   await expect(dialog).toContainText('命名表达意图，不写注释。');
+});
+
+test('rename validation explains unsafe names, reserved index, and 409 conflicts', async ({ page }) => {
+  await openMemory(page, {
+    updateError: { status: 409, error: 'memory file memory/other.md already exists' },
+  });
+  await memoryRow(page, '代码风格').click();
+  const dialog = page.getByRole('dialog', { name: '代码风格' });
+  await fileAction(page, dialog, '编辑');
+  const title = dialog.getByTestId('memory-edit-title');
+  const save = dialog.getByRole('button', { name: '保存' });
+
+  await title.fill('../escape');
+  await expect(save).toBeDisabled();
+  await expect(dialog.getByRole('alert')).toHaveText('文件名格式有误，不能包含路径或以点开头。');
+
+  await title.fill('MEMORY.md');
+  await expect(save).toBeDisabled();
+  await expect(dialog.getByRole('alert')).toHaveText('MEMORY.md 为索引保留名称，请使用其他文件名。');
+
+  await title.fill('other-v2');
+  await expect(save).toBeEnabled();
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await save.click();
+  await expect(dialog.getByRole('alert')).toHaveText('已有同名记忆文件，请使用其他文件名。');
+
+  await title.fill('code-style-v2');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
 });
 
 test('loading shows row-shaped skeletons, not an empty list', async ({ page }) => {

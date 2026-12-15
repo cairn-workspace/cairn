@@ -43,6 +43,7 @@ import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { ChatMarkdown } from '../detail/chat-markdown.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
+import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { safeLocalStorage } from '../safe-storage.js';
 import {
@@ -50,7 +51,14 @@ import {
   MemoryEditComposer,
   memoryEditTouchedFiles,
 } from './memory-edit-composer.js';
-import { isAutoInjected, memoriesByLayer, splitMemoryContent } from './memory-list.js';
+import {
+  isAutoInjected,
+  memoriesByLayer,
+  memoryFileNameIssueMessage,
+  memorySaveErrorMessage,
+  splitMemoryContent,
+  validateMemoryFileName,
+} from './memory-list.js';
 
 const ROW_GRID_CLS =
   'grid w-full grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-6 gap-y-0.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]';
@@ -291,10 +299,18 @@ export function MemoryPanel({
     editing !== null &&
     editing.content === open.content &&
     editing.title === open.title;
-  const blankTitle =
-    open !== null && editing !== null && !isAutoInjected(open.layer) && editing.title.trim() === '';
+  const titleIssue =
+    open !== null && editing !== null && !isAutoInjected(open.layer)
+      ? validateMemoryFileName(editing.title)
+      : null;
+  const saveAlert =
+    titleIssue !== null && titleIssue !== 'empty'
+      ? memoryFileNameIssueMessage(titleIssue, t)
+      : updating.isError
+        ? memorySaveErrorMessage(updating.error, t)
+        : null;
   const saveEdit = () => {
-    if (open === null || editing === null || updating.isPending || blankTitle) return;
+    if (open === null || editing === null || updating.isPending || titleIssue !== null) return;
     const body: PatchMemoryBody = {};
     if (editing.content !== open.content) body.content = editing.content;
     if (!isAutoInjected(open.layer) && editing.title !== open.title) body.title = editing.title;
@@ -308,6 +324,9 @@ export function MemoryPanel({
         onSuccess: (record) => {
           setEditing(null);
           setOpenId(record.id);
+        },
+        onError: (error) => {
+          markErrorSurfaced(error);
         },
       },
     );
@@ -665,7 +684,7 @@ export function MemoryPanel({
               </Button>
               <Button
                 variant="primary"
-                disabled={updating.isPending || editUnchanged || blankTitle}
+                disabled={updating.isPending || editUnchanged || titleIssue !== null}
                 onClick={saveEdit}
               >
                 {updating.isPending ? t('保存中…') : t('保存')}
@@ -693,8 +712,12 @@ export function MemoryPanel({
                   data-testid="memory-edit-title"
                   className="mt-0.5"
                   value={editing.title}
+                  aria-invalid={titleIssue !== null && titleIssue !== 'empty'}
                   disabled={updating.isPending}
-                  onChange={(e) => setEditing({ ...editing, title: e.target.value })}
+                  onChange={(e) => {
+                    if (updating.isError) updating.reset();
+                    setEditing({ ...editing, title: e.target.value });
+                  }}
                 />
               </div>
             )}
@@ -709,14 +732,19 @@ export function MemoryPanel({
                 className="mt-0.5 min-h-40"
                 value={editing.content}
                 disabled={updating.isPending}
-                onChange={(e) => setEditing({ ...editing, content: e.target.value })}
+                onChange={(e) => {
+                  if (updating.isError) updating.reset();
+                  setEditing({ ...editing, content: e.target.value });
+                }}
               />
             </div>
-            {updating.isError && (
-              <p role="alert" className="text-ui text-destructive">
-                {t('没有保存成功，原内容保持不变，请重试。')}
-              </p>
-            )}
+            <div className="min-h-5">
+              {saveAlert !== null && (
+                <p role="alert" className="m-0 text-ui text-destructive">
+                  {saveAlert}
+                </p>
+              )}
+            </div>
           </div>
         ) : (
           open !== null &&

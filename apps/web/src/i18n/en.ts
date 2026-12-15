@@ -1289,6 +1289,13 @@ export const EN: Record<string, string> = {
   文件名: 'File name',
   记忆内容: 'Memory content',
   '没有保存成功，原内容保持不变，请重试。': 'The memory was not saved and is unchanged. Try again.',
+  '已有同名记忆文件，请使用其他文件名。':
+    'A memory file with this name already exists. Use a different file name.',
+  'MEMORY.md 为索引保留名称，请使用其他文件名。':
+    'MEMORY.md is reserved for the index. Use a different file name.',
+  '索引文件名不能修改。': 'The index file name cannot be changed.',
+  '文件名格式有误，不能包含路径或以点开头。':
+    'Invalid file name. Do not include a path or start with a dot.',
   '离线中。记忆只能查看，重新连接后才能编辑或删除。':
     'Offline. Memories are read-only until you reconnect.',
   '离线中。重新连接后才能让 Coordinator 修改。':
