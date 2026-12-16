@@ -1300,6 +1300,11 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/mcp-proxy/{slug}',
+    reason: '[design] Machine-authenticated HTTP MCP proxy so runners never hold OAuth credentials',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/offline',
     reason:
       '[design] #4596 Runner goodbye on clean shutdown: ends only the caller machine connection named by connectionId (docs/design/runner-offline-grace.md)',
@@ -1353,6 +1358,12 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
 ] as const;
 
+export const machineSyncSkillFileSchema = z.object({
+  path: z.string().min(1).max(300),
+  content: z.string().max(262_144),
+});
+export type MachineSyncSkillFile = z.infer<typeof machineSyncSkillFileSchema>;
+
 export const machineDiscoveredSkillSchema = z.object({
   slug: z.string().min(1).max(128),
   name: z.string().min(1).max(128),
@@ -1360,6 +1371,8 @@ export const machineDiscoveredSkillSchema = z.object({
   harness: z.string().min(1).max(64),
   path: z.string().min(1).max(1000),
   content: z.string().max(512_000),
+  files: z.array(machineSyncSkillFileSchema).max(100).optional(),
+  updatedAt: z.number().int().nonnegative().optional(),
   scope: z.enum(['global', 'project']).optional(),
 });
 export type MachineDiscoveredSkill = z.infer<typeof machineDiscoveredSkillSchema>;
@@ -1401,6 +1414,8 @@ export const machineSyncDesiredSkillSchema = z.object({
   name: z.string().min(1),
   description: z.string().nullable().optional(),
   content: z.string(),
+  files: z.array(machineSyncSkillFileSchema).max(100).optional(),
+  updatedAt: z.number().int().nonnegative().optional(),
   enabled: z.boolean(),
   machineIds: z.array(z.string()).nullable().optional(),
 });
@@ -1410,12 +1425,14 @@ export const machineSyncDesiredMcpSchema = z.object({
   id: z.string().min(1),
   slug: z.string().min(1),
   label: z.string().min(1),
+  originalName: z.string().min(1).max(128).nullable().optional(),
   transport: z.enum(['http', 'stdio']),
   url: z.string().nullable().optional(),
   command: z.string().nullable().optional(),
   args: z.array(z.string()).nullable().optional(),
   env: z.record(z.string(), z.string()).optional(),
   headers: z.record(z.string(), z.string()).optional(),
+  oauthProxied: z.boolean().optional(),
   scope: z.enum(['global', 'project']),
   projectId: z.string().nullable().optional(),
   enabled: z.boolean(),

@@ -27,7 +27,7 @@ import {
 import { and, eq, isNull } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
 import type { AppContext } from './context.js';
-import { machine, type machine as machineTable } from './db/schema.js';
+import { machine, type machine as machineTable, mcpConnector } from './db/schema.js';
 import { HttpError, notFound, parseWith } from './lib/errors.js';
 import { forwardedOrigin } from './lib/forwarded-origin.js';
 import { peerHostOf } from './lib/peer-host.js';
@@ -78,6 +78,13 @@ import {
   toMachineRecord,
 } from './services/machines.js';
 import {
+  brokerConnectorFetch,
+  connectorEndpointBySlug,
+  mcpConnectorDepsOf,
+  openConnectorHeaders,
+  refreshMcpConnectorToken,
+} from './services/mcp-servers.js';
+import {
   drainQueuedOarFollowupsForMachine,
   reconcileOarWorkerPresence,
   resendUnconfirmedOarWorkerInputsForMachine,
@@ -86,7 +93,11 @@ import {
 import { openProviderKey } from './services/providers.js';
 import { readRunnerPackages } from './services/runner-packages.js';
 import { readServerVersionInfo } from './services/server-version.js';
-import { computeSyncRevision, ingestMachineSyncReport } from './services/skills-sync.js';
+import {
+  computeSyncRevision,
+  ingestMachineSyncReport,
+  machineAllowed,
+} from './services/skills-sync.js';
 import { localeOfTeam } from './services/user-locale.js';
 import {
   acceptWorkspaceFile,
@@ -427,6 +438,118 @@ export function createMachineRoutes(ctx: AppContext) {
           return c.json(bundle);
         },
       );
+    })
+
+    .post('/api/machine/mcp-proxy/:slug', async (c) => {
+      const token = bearer(c) ?? '';
+      const machineRow = me(c);
+      const rawBody = await c.req.arrayBuffer();
+      if (!machineStillAuthorized(ctx, token, machineRow.id)) throw unauthorized();
+
+      const slug = c.req.param('slug');
+      const row = ctx.db
+        .select()
+        .from(mcpConnector)
+        .where(and(eq(mcpConnector.teamId, machineRow.teamId), eq(mcpConnector.slug, slug)))
+        .get();
+      if (!row) throw notFound(`mcp connector ${slug}`);
+      if (!row.enabled) throw new HttpError(403, `mcp connector ${slug} is disabled`);
+      if (!machineAllowed(row.machineIds, machineRow.id)) {
+        throw new HttpError(
+          403,
+          `machine ${machineRow.id} is not allowed to access connector ${slug}`,
+        );
+      }
+      if (row.transport !== 'http' || row.url === null) {
+        throw new HttpError(400, `mcp connector ${slug} is not an HTTP connector`);
+      }
+
+      const mcpDeps = {
+        ...mcpConnectorDepsOf({
+          db: ctx.db,
+          box: ctx.secretBox,
+          mcpConfigPath: ctx.mcpConfigPath,
+          ...(ctx.mcpFetch !== undefined ? { mcpFetch: ctx.mcpFetch } : {}),
+          mcpOAuthState: ctx.mcpOAuthState,
+          ...(ctx.githubFetch !== undefined ? { githubFetch: ctx.githubFetch } : {}),
+          ...(ctx.oauthClient !== undefined ? { oauthClient: ctx.oauthClient } : {}),
+          ...(ctx.mcpDnsLookupFn !== undefined ? { dnsLookupFn: ctx.mcpDnsLookupFn } : {}),
+        }),
+        ...(ctx.mcpGithubApp !== undefined ? { githubApp: ctx.mcpGithubApp } : {}),
+      };
+
+      const initialEndpoint = await connectorEndpointBySlug(mcpDeps, machineRow.teamId, slug);
+      if (initialEndpoint === null) {
+        throw new HttpError(409, `mcp connector ${slug} is not deliverable`);
+      }
+
+      const clientAccept = c.req.header('accept');
+      const clientSessionId = c.req.header('mcp-session-id');
+      const clientContentType = c.req.header('content-type') ?? 'application/json';
+      const upstreamFetch = brokerConnectorFetch(mcpDeps);
+
+      const forwardOnce = async (
+        endpoint: NonNullable<typeof initialEndpoint>,
+      ): Promise<Response> => {
+        const headers = new Headers();
+        headers.set('content-type', clientContentType);
+        if (clientAccept !== undefined && clientAccept !== '') {
+          headers.set('accept', clientAccept);
+        }
+        if (clientSessionId !== undefined && clientSessionId !== '') {
+          headers.set('mcp-session-id', clientSessionId);
+        }
+        const staticHeaders = openConnectorHeaders(mcpDeps, row);
+        for (const [k, v] of Object.entries(staticHeaders)) {
+          headers.set(k, v);
+        }
+        for (const [k, v] of Object.entries(endpoint.headers ?? {})) {
+          headers.set(k, v);
+        }
+        try {
+          return await upstreamFetch(endpoint.url, {
+            method: 'POST',
+            headers,
+            body: rawBody,
+          });
+        } catch (err) {
+          if (err instanceof HttpError) throw err;
+          throw new HttpError(
+            502,
+            `upstream MCP request failed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      };
+
+      const usedGeneration = row.tokenGeneration;
+      let upstreamRes = await forwardOnce(initialEndpoint);
+      if (upstreamRes.status === 401 && row.authKind === 'oauth') {
+        await refreshMcpConnectorToken(mcpDeps, machineRow.teamId, row.id, {
+          expectedGeneration: usedGeneration,
+        });
+        const freshEndpoint = await connectorEndpointBySlug(mcpDeps, machineRow.teamId, slug);
+        if (freshEndpoint !== null) {
+          await upstreamRes.body?.cancel().catch(() => {});
+          upstreamRes = await forwardOnce(freshEndpoint);
+        }
+      }
+
+      const resHeaders = new Headers();
+      for (const name of ['content-type', 'mcp-session-id', 'cache-control', 'www-authenticate']) {
+        const value = upstreamRes.headers.get(name);
+        if (value !== null) resHeaders.set(name, value);
+      }
+      const resContentType = upstreamRes.headers.get('content-type') ?? '';
+      if (resContentType.toLowerCase().includes('text/event-stream')) {
+        if (!resHeaders.has('cache-control')) {
+          resHeaders.set('cache-control', 'no-cache, no-transform');
+        }
+        resHeaders.set('x-accel-buffering', 'no');
+      }
+      return new Response(upstreamRes.body, {
+        status: upstreamRes.status,
+        headers: resHeaders,
+      });
     })
 
     .post('/api/machine/offline', async (c) => {
