@@ -774,6 +774,16 @@ export interface DesktopControllerOptions {
     LinuxDesktopDeps,
     'platform' | 'env' | 'hasBinary' | 'onStateChange' | 'log'
   >;
+  readonly screenDeps?: Pick<
+    DesktopStreamDeps,
+    | 'openSocket'
+    | 'macVncHost'
+    | 'macVncPort'
+    | 'macVncPassword'
+    | 'spawnProcess'
+    | 'freePort'
+    | 'sleep'
+  >;
   readonly onStateChange?: () => void;
   readonly log?: (line: string) => void;
 }
@@ -1590,7 +1600,6 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
   ): Promise<ComputerScreenConnection> => {
     await refreshMacPerms(false);
     const bin = resolveBinary();
-    const resolvedDisplay = platform === 'linux' ? displayOf(env, linuxStreamDeps()) : undefined;
     try {
       const connection = await connectDesktopScreen(request, {
         platform,
@@ -1598,7 +1607,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
         cairnHome: options.cairnHome,
         env,
         ...linuxStreamDeps(),
-        ...(resolvedDisplay !== undefined ? { display: resolvedDisplay } : {}),
+        ...options.screenDeps,
         ...(options.hasBinary !== undefined ? { hasBinary: options.hasBinary } : {}),
         cuaBinary: bin,
         ...(cachedMacPerms !== undefined ? { macPermissions: cachedMacPerms } : {}),

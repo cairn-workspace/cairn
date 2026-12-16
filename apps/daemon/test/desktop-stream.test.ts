@@ -1247,4 +1247,203 @@ describe('macOS Screen Sharing probe, binary resolution, and lockscreen polling'
       await ctrl.close();
     }
   });
+
+  test('createDesktopController.connectScreen forwards hasBinary and ignores VNC errors on linux', async () => {
+    const hasBinary = vi.fn(() => false);
+    const ctrlMissing = createDesktopController({
+      cairnHome: makeTempDir('cairn-linux-conn-missing-'),
+      platform: 'linux',
+      arch: 'x64',
+      env: { DISPLAY: ':99' },
+      linuxDeps: { socketExists: () => true },
+      hasBinary,
+    });
+    try {
+      await expect(
+        ctrlMissing.connectScreen({ kind: 'view', signal: new AbortController().signal }),
+      ).rejects.toThrow(/missing-vnc|not-installed/);
+      expect(hasBinary).toHaveBeenCalled();
+    } finally {
+      await ctrlMissing.close();
+    }
+
+    const onStateChange = vi.fn();
+    const ctrlErr = createDesktopController({
+      cairnHome: makeTempDir('cairn-linux-conn-err-'),
+      platform: 'linux',
+      arch: 'x64',
+      env: { DISPLAY: ':99', CAIRN_WARM_VNC_IDLE_MS: '0' },
+      linuxDeps: { socketExists: () => true },
+      hasBinary: () => true,
+      cuaBinaryOverride: '/usr/local/bin/cua-driver',
+      onStateChange,
+      screenDeps: {
+        freePort: async () => 5919,
+        sleep: async () => {},
+        spawnProcess: () => fakeChild(),
+        openSocket: () => {
+          throw new Error('VNC port 5900 refused');
+        },
+      },
+    });
+    try {
+      await expect(
+        ctrlErr.connectScreen({ kind: 'view', signal: new AbortController().signal }),
+      ).rejects.toThrow('VNC port 5900 refused');
+      expect(onStateChange).not.toHaveBeenCalled();
+    } finally {
+      await ctrlErr.close();
+    }
+  });
+
+  test('createDesktopController.connectScreen enforces cached macOS permissions and screen-sharing state', async () => {
+    const fakeHome = makeMacCuaHome();
+    const ctrlPerm = createDesktopController({
+      cairnHome: makeTempDir('cairn-mac-conn-perm-'),
+      platform: 'darwin',
+      arch: 'arm64',
+      env: {},
+      darwinAppDirs: [join(fakeHome, 'Applications')],
+      readMacPermissions: async () => ({ accessibility: 'denied', screenRecording: 'granted' }),
+      probeMacScreenSharing: async () => ({ ready: true }),
+    });
+    try {
+      await expect(
+        ctrlPerm.connectScreen({ kind: 'view', signal: new AbortController().signal }),
+      ).rejects.toThrow('the desktop is unavailable (needs-permission)');
+    } finally {
+      await ctrlPerm.close();
+    }
+
+    const ctrlSharingOff = createDesktopController({
+      cairnHome: makeTempDir('cairn-mac-conn-off-'),
+      platform: 'darwin',
+      arch: 'arm64',
+      env: {},
+      darwinAppDirs: [join(fakeHome, 'Applications')],
+      readMacPermissions: async () => ({ accessibility: 'granted', screenRecording: 'granted' }),
+      probeMacScreenSharing: async () => ({ ready: false, detail: 'Screen Sharing off' }),
+    });
+    try {
+      await ctrlSharingOff.refresh();
+      await expect(
+        ctrlSharingOff.connectScreen({ kind: 'view', signal: new AbortController().signal }),
+      ).rejects.toThrow('the desktop is unavailable (screen-sharing-off)');
+    } finally {
+      await ctrlSharingOff.close();
+    }
+  });
+
+  test('createDesktopController.connectScreen updates cached macOS screen-sharing status on VNC failure and recovery', async () => {
+    const fakeHome = makeMacCuaHome();
+    const onFailStateChange = vi.fn();
+    const readMacPermissions = vi.fn(async () => ({
+      accessibility: 'granted' as const,
+      screenRecording: 'granted' as const,
+    }));
+    const ctrlFail = createDesktopController({
+      cairnHome: makeTempDir('cairn-mac-conn-vnc-fail-'),
+      platform: 'darwin',
+      arch: 'arm64',
+      env: {},
+      darwinAppDirs: [join(fakeHome, 'Applications')],
+      readMacPermissions,
+      probeMacScreenSharing: async () => ({ ready: true }),
+      onStateChange: onFailStateChange,
+      screenDeps: {
+        openSocket: () => {
+          throw new Error('connect ECONNREFUSED 127.0.0.1:5900');
+        },
+      },
+    });
+    try {
+      await ctrlFail.refresh();
+      onFailStateChange.mockClear();
+      await expect(
+        ctrlFail.connectScreen({ kind: 'view', signal: new AbortController().signal }),
+      ).rejects.toThrow('ECONNREFUSED 127.0.0.1:5900');
+      expect(readMacPermissions).toHaveBeenCalledTimes(1);
+      expect(onFailStateChange).toHaveBeenCalledTimes(1);
+      expect(ctrlFail.current()).toMatchObject({
+        ready: false,
+        reason: 'screen-sharing-off',
+        detail: 'connect ECONNREFUSED 127.0.0.1:5900',
+      });
+    } finally {
+      await ctrlFail.close();
+    }
+
+    let releaseHandshake!: () => void;
+    const handshakeGate = new Promise<void>((resolve) => {
+      releaseHandshake = resolve;
+    });
+    let serverConnected!: () => void;
+    const serverConnectedPromise = new Promise<void>((resolve) => {
+      serverConnected = resolve;
+    });
+    const sockets = new Set<Socket>();
+    const server = createServer((client) => {
+      sockets.add(client);
+      client.once('close', () => sockets.delete(client));
+      let step = 0;
+      client.on('data', () => {
+        step += 1;
+        if (step === 1) {
+          client.write(Buffer.from([1, 1]));
+        } else if (step === 2) {
+          client.write(Buffer.from([0, 0, 0, 0]));
+        }
+      });
+      serverConnected();
+      void handshakeGate.then(() => {
+        client.write('RFB 003.889\n');
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port: fakePort } = server.address() as AddressInfo;
+
+    let openSocketCalls = 0;
+    const onRecoverStateChange = vi.fn();
+    const ctrlRecover = createDesktopController({
+      cairnHome: makeTempDir('cairn-mac-conn-vnc-recover-'),
+      platform: 'darwin',
+      arch: 'arm64',
+      env: {},
+      darwinAppDirs: [join(fakeHome, 'Applications')],
+      readMacPermissions: async () => ({ accessibility: 'granted', screenRecording: 'granted' }),
+      probeMacScreenSharing: async () => ({ ready: true }),
+      onStateChange: onRecoverStateChange,
+      screenDeps: {
+        openSocket: () => {
+          openSocketCalls += 1;
+          if (openSocketCalls === 1) return createConnection(fakePort, '127.0.0.1');
+          throw new Error('connect ECONNREFUSED 127.0.0.1:5900');
+        },
+      },
+    });
+    const pendingConnection = ctrlRecover.connectScreen({
+      kind: 'view',
+      signal: new AbortController().signal,
+    });
+    try {
+      await serverConnectedPromise;
+      await expect(
+        ctrlRecover.connectScreen({ kind: 'view', signal: new AbortController().signal }),
+      ).rejects.toThrow('ECONNREFUSED 127.0.0.1:5900');
+      expect(ctrlRecover.current()).toMatchObject({ ready: false, reason: 'screen-sharing-off' });
+      onRecoverStateChange.mockClear();
+
+      releaseHandshake();
+      const connection = await pendingConnection;
+      expect(onRecoverStateChange).toHaveBeenCalledTimes(1);
+      expect(ctrlRecover.current()).toMatchObject({ ready: true });
+      await connection.close();
+    } finally {
+      releaseHandshake();
+      await pendingConnection.catch(() => {});
+      await ctrlRecover.close();
+      for (const socket of sockets) socket.destroy();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });
