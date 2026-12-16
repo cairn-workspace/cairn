@@ -682,3 +682,89 @@ test('stdioMcpServerSpecs filters connectors by machineIds and machineAvailabili
     s.dispose();
   }
 });
+
+test('stepConnectorEndpoints delivers enabled connected HTTP connectors and withholds needs_auth and revoked ones', async () => {
+  const dir = makeTestTempDir('cairn-mcp-http-deliver-');
+  const mcpConfigPath = join(dir, 'claude.json');
+  writeFileSync(mcpConfigPath, JSON.stringify({ mcpServers: {} }), 'utf8');
+  const s = bootServer({ mcpConfigPath });
+  try {
+    const now = Date.now();
+    const baseRow = {
+      teamId: s.team.id,
+      catalogId: null,
+      transport: 'http' as const,
+      command: null,
+      args: null,
+      scope: 'global' as const,
+      projectId: null,
+      enabled: true,
+      machineIds: null,
+      origin: 'cairn' as const,
+      sourceHarness: null,
+      sourceMachineId: null,
+      machineAvailability: null,
+      headerNames: [],
+      valuesCipher: null,
+      authKind: 'none' as const,
+      statusReason: null,
+      toolCount: null,
+      checkedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    };
+    s.db
+      .insert(mcpConnector)
+      .values([
+        {
+          ...baseRow,
+          id: 'http-ready-1',
+          slug: 'ready-remote',
+          label: 'Ready Remote',
+          url: 'https://mcp.example.com/ready',
+          status: 'connected',
+        },
+        {
+          ...baseRow,
+          id: 'http-needs-auth-1',
+          slug: 'needs-auth-remote',
+          label: 'Needs Auth Remote',
+          url: 'https://mcp.example.com/needs-auth',
+          status: 'needs_auth',
+        },
+        {
+          ...baseRow,
+          id: 'http-revoked-1',
+          slug: 'revoked-remote',
+          label: 'Revoked Remote',
+          url: 'https://mcp.example.com/revoked',
+          status: 'revoked',
+        },
+      ])
+      .run();
+
+    const granted = await stepConnectorEndpoints(
+      {
+        db: s.db,
+        box: s.secretBox,
+        mcpConfigPath,
+        fetch: globalThis.fetch,
+        oauthFetch: globalThis.fetch,
+        oauthState: { registrations: new Map(), refreshes: new Map() },
+      },
+      s.team.id,
+      ['ready-remote', 'needs-auth-remote', 'revoked-remote'],
+    );
+    expect(granted.mcpConnectors).toEqual([
+      {
+        slug: 'ready-remote',
+        transport: 'http',
+        url: 'https://mcp.example.com/ready',
+        headers: {},
+      },
+    ]);
+    expect(granted.withheldMcp).toEqual(['needs-auth-remote', 'revoked-remote']);
+  } finally {
+    s.dispose();
+  }
+});
