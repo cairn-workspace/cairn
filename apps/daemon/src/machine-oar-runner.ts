@@ -8,6 +8,7 @@ import {
   installManagedRuntime,
   loadRepoInstructionBackfillPrompt,
   type OarStreamRecordPart,
+  verifierDisallowedToolsForRuntime,
 } from '@cairn/oar-runtime';
 import {
   archOf,
@@ -23,7 +24,6 @@ import {
   RUNNER_PROTOCOL_VERSION,
   type RunnerAutoUpdateReport,
   sleep,
-  VERIFIER_DISALLOWED_TOOLS,
 } from '@cairn/shared';
 import { agentBrowserScopeOfScreen } from '@cairn/shared/agent-browser-session';
 import { collectLegacyHostKeys, probeHostIdentity } from '@cairn/shared/host-identity';
@@ -1043,15 +1043,17 @@ export async function connectOarMachineRunner(
           resolvedEvent = {
             ...eventWithoutWorkspace,
             ...(isVerifierSession
-              ? {
-                  role: 'verifier' as const,
-                  disallowedTools: [
-                    ...new Set([
-                      ...(eventWithoutWorkspace.disallowedTools ?? []),
-                      ...VERIFIER_DISALLOWED_TOOLS,
-                    ]),
-                  ],
-                }
+              ? (() => {
+                  const plan = verifierDisallowedToolsForRuntime(
+                    event.runtime ?? 'antigravity',
+                    eventWithoutWorkspace.disallowedTools,
+                    true,
+                  );
+                  return {
+                    role: 'verifier' as const,
+                    disallowedTools: plan.disallowedTools,
+                  };
+                })()
               : {}),
             cwd: prepared.cwd,
             prompt: eventWithoutWorkspace.prompt,

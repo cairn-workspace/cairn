@@ -14,6 +14,7 @@ import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { attachOarWorkerFile } from '../src/services/agent-attachments.js';
 import { ensureChief } from '../src/services/chief-store.js';
 import { readMemoryDocument } from '../src/services/memory-files.js';
+import { gitReceiptHasChanges } from '../src/services/oar-peer-swarm.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
 import { drainOarSessionFollowups } from '../src/services/oar-worker-dispatch.js';
 import {
@@ -1197,5 +1198,143 @@ describe('OAR worker lifecycle sync', () => {
     const failedWake = wakePromptFor(s, failedShipTask.id);
     expect(failedWake).toContain('合并结果：合并失败（merge conflict on main）。');
     expect(failedWake).not.toContain('用户在该任务输入框发送了追加指令');
+  });
+
+  test('gitReceiptHasChanges and syncOarWorkerTodoStatus persist hasChanges=true only on real committed branch diffs', async () => {
+    expect(gitReceiptHasChanges(null)).toBe(false);
+    expect(
+      gitReceiptHasChanges({
+        branch: 'cairn/task-1',
+        headSha: null,
+        ahead: 1,
+        files: ['a.ts'],
+        pushed: false,
+        reason: null,
+      }),
+    ).toBe(false);
+    expect(
+      gitReceiptHasChanges({
+        branch: 'cairn/task-1',
+        headSha: 'abc1234',
+        ahead: 1,
+        files: ['a.ts'],
+        pushed: false,
+        reason: 'no_changes',
+      }),
+    ).toBe(false);
+    expect(
+      gitReceiptHasChanges({
+        branch: 'cairn/task-1',
+        headSha: 'abc1234',
+        ahead: 1,
+        files: ['a.ts'],
+        pushed: false,
+        reason: 'repo_missing',
+      }),
+    ).toBe(false);
+    expect(
+      gitReceiptHasChanges({
+        branch: 'cairn/task-1',
+        headSha: 'abc1234',
+        ahead: 0,
+        files: [],
+        pushed: false,
+        reason: null,
+      }),
+    ).toBe(false);
+    expect(
+      gitReceiptHasChanges({
+        branch: 'cairn/task-1',
+        headSha: 'abc1234',
+        ahead: 1,
+        files: [],
+        pushed: true,
+        reason: null,
+      }),
+    ).toBe(true);
+    expect(
+      gitReceiptHasChanges({
+        branch: 'cairn/task-1',
+        headSha: 'abc1234',
+        ahead: 0,
+        files: ['src/index.ts'],
+        pushed: true,
+        reason: null,
+      }),
+    ).toBe(true);
+
+    const s = bootServer({ authToken: 'owner-token-worker-todo-sync' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-git-receipt' });
+    const token = machineToken(s, machineId);
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+
+    const changedTask = await dispatchTask(s, machineId, 'Task with git receipt changes');
+    expect((await setStatus(s, token, changedTask.workerSessionId, 'active', 1)).status).toBe(200);
+    const appendChanged = await appendRecords(s, token, changedTask.workerSessionId, [
+      {
+        oarSeq: 0,
+        at: Date.now(),
+        kind: 'tool',
+        payload: {
+          type: 'git_receipt',
+          name: 'git_receipt',
+          stage: 'ended',
+          result: 'ok',
+          output: {
+            branch: `cairn/task-${changedTask.workerSessionId}`,
+            headSha: 'a'.repeat(40),
+            ahead: 1,
+            files: ['src/duration.mjs'],
+            pushed: true,
+            reason: null,
+          },
+        },
+      },
+      { oarSeq: 1, at: Date.now(), kind: 'assistant', payload: { text: 'Added duration.' } },
+    ]);
+    expect(appendChanged.status).toBe(200);
+    expect((await setStatus(s, token, changedTask.workerSessionId, 'completed', 1)).status).toBe(
+      200,
+    );
+
+    const changedRow = s.db.select().from(todoTable).where(eq(todoTable.id, changedTask.id)).get();
+    expect(changedRow?.hasChanges).toBe(true);
+
+    s.db
+      .update(coordinatorInput)
+      .set({ state: 'consumed', entryId: 'entry-git-receipt-1' })
+      .where(eq(coordinatorInput.threadId, THREAD_ID))
+      .run();
+
+    const emptyTask = await dispatchTask(s, machineId, 'Task with no git changes');
+    expect((await setStatus(s, token, emptyTask.workerSessionId, 'active', 1)).status).toBe(200);
+    const appendEmpty = await appendRecords(s, token, emptyTask.workerSessionId, [
+      {
+        oarSeq: 0,
+        at: Date.now(),
+        kind: 'tool',
+        payload: {
+          type: 'git_receipt',
+          name: 'git_receipt',
+          stage: 'ended',
+          result: 'ok',
+          output: {
+            branch: `cairn/task-${emptyTask.workerSessionId}`,
+            headSha: 'a'.repeat(40),
+            ahead: 0,
+            files: [],
+            pushed: false,
+            reason: 'no_changes',
+          },
+        },
+      },
+    ]);
+    expect(appendEmpty.status).toBe(200);
+    expect((await setStatus(s, token, emptyTask.workerSessionId, 'completed', 1)).status).toBe(200);
+    const emptyRow = s.db.select().from(todoTable).where(eq(todoTable.id, emptyTask.id)).get();
+    expect(emptyRow?.hasChanges).toBe(false);
   });
 });

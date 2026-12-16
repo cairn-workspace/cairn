@@ -25,7 +25,7 @@ import {
 import type { TeamStreamHub } from './events.js';
 import { appendWorkerCloseJournal } from './memory-journal.js';
 import { isCoordinatorWatchedWorker } from './oar-control-plane-hooks.js';
-import { onAuthorTurnCompletedForPeerSwarm } from './oar-peer-swarm.js';
+import { gitReceiptHasChanges, onAuthorTurnCompletedForPeerSwarm } from './oar-peer-swarm.js';
 import { expireStalledStops } from './oar-stop-timeout.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import { disposeWarmWorkersWithoutRunner } from './oar-worker-dispatch.js';
@@ -545,9 +545,19 @@ async function syncOarWorkerTodoStatusInner(
     return latestRecord;
   }
   const gitReceipt = latestGitReceipt(records);
+  const receiptHasChanges = gitReceiptHasChanges(gitReceipt);
+  let currentRecord = latestRecord;
+  if (receiptHasChanges && !currentRecord.hasChanges) {
+    deps.db
+      .update(todo)
+      .set({ hasChanges: true, v: currentRecord.v + 1 })
+      .where(eq(todo.id, currentRecord.id))
+      .run();
+    currentRecord = getTodo(deps, currentRecord.id) ?? currentRecord;
+  }
   const settledShip = dbSession?.ship ?? gitReceipt?.ship ?? null;
   const ownerFollowup = ownerFollowupTextOf(records, targetEpoch);
-  const threadId = wakeThreadOf(deps, record, sessionRow.parentChiefThreadId);
+  const threadId = wakeThreadOf(deps, currentRecord, sessionRow.parentChiefThreadId);
   if (status === 'completed') {
     const result = assistantTextOf(records, targetEpoch);
     const peerSwarmOutcome = await onAuthorTurnCompletedForPeerSwarm(
@@ -558,7 +568,7 @@ async function syncOarWorkerTodoStatusInner(
       },
       deps.dispatchDeps,
       {
-        record,
+        record: currentRecord,
         sessionId: sessionRow.id,
         ...(targetEpoch !== undefined ? { runEpoch: targetEpoch } : {}),
         parentChiefThreadId: sessionRow.parentChiefThreadId,
@@ -572,26 +582,26 @@ async function syncOarWorkerTodoStatusInner(
     }
     const deliverables = surfaceWorkerDeliverables(deps, {
       sessionId: sessionRow.id,
-      record,
+      record: currentRecord,
       threadId,
     });
-    if (canTransitionPhase(record.phase, 'done')) {
+    if (canTransitionPhase(currentRecord.phase, 'done')) {
       setTodoPhase(
         deps,
-        record.id,
+        currentRecord.id,
         'done',
         { lastRunAt: nowMs() },
         { silentNotification: true, silentSettleThreadId: threadId },
       );
     } else {
-      directTerminalPhase(deps, record, 'done');
+      directTerminalPhase(deps, currentRecord, 'done');
     }
     enqueueCoalescedWorkerWake(deps, threadId, {
-      todoId: record.id,
+      todoId: currentRecord.id,
       sessionId: sessionRow.id,
       status: 'completed',
       body: completedWakePrompt(
-        record,
+        currentRecord,
         result,
         deliverables,
         sessionRow.id,

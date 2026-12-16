@@ -888,11 +888,32 @@ export async function forkOarRuntimeSession(args: {
   }
 }
 
+export function verifierDisallowedToolsForRuntime(
+  runtime: HarnessRuntime,
+  requested?: readonly string[],
+  useBuiltInRuntime = true,
+): {
+  readonly disallowedTools: string[] | undefined;
+  readonly preDroppedReason?: string;
+} {
+  const merged = [...new Set([...(requested ?? []), ...VERIFIER_DISALLOWED_TOOLS])];
+  const refusedReason = !useBuiltInRuntime
+    ? undefined
+    : runtime === 'acp'
+      ? 'ACP adapter does not enforce tool denylists'
+      : resolveOarHarnessRuntime(runtime)?.refusedSessionOptions?.disallowedTools;
+  if (typeof refusedReason === 'string' && refusedReason.trim() !== '') {
+    return { disallowedTools: undefined, preDroppedReason: refusedReason };
+  }
+  return { disallowedTools: merged };
+}
+
 export async function openOarRuntimeSession(
   client: OarRuntimeClient,
   installation: AvailableInstallation,
   options: SessionOptions,
   onLifecycleDrop: (parts: readonly OarStreamRecordPart[]) => void,
+  extra?: { readonly allowRefusedDisallowedTools?: boolean },
 ): Promise<OarRuntimeSession> {
   let current: SessionOptions = options;
   for (;;) {
@@ -901,7 +922,10 @@ export async function openOarRuntimeSession(
     } catch (error) {
       if (!(error instanceof UnsupportedOptionError)) throw error;
       const option = error.option;
-      if (!OPTIONAL_REFUSABLE_OPTIONS.has(option) || !(option in current)) {
+      const isRefusable =
+        OPTIONAL_REFUSABLE_OPTIONS.has(option) ||
+        (extra?.allowRefusedDisallowedTools === true && option === 'disallowedTools');
+      if (!isRefusable || !(option in current)) {
         throw error;
       }
       onLifecycleDrop([
@@ -1395,13 +1419,32 @@ export async function runOarWorkerSession(
       resolvedInput.env !== undefined || runtimeEnv !== undefined
         ? { ...resolvedInput.env, ...runtimeEnv }
         : undefined;
-    const verifierDisallowed =
-      resolvedInput.role === 'verifier'
-        ? [...new Set([...(resolvedInput.disallowedTools ?? []), ...VERIFIER_DISALLOWED_TOOLS])]
-        : resolvedInput.disallowedTools;
+    const isVerifierRole = resolvedInput.role === 'verifier';
+    const verifierPlan = isVerifierRole
+      ? verifierDisallowedToolsForRuntime(
+          runtime,
+          resolvedInput.disallowedTools,
+          options.createClient === undefined,
+        )
+      : undefined;
+    if (verifierPlan?.preDroppedReason !== undefined) {
+      openDropParts.push({
+        at: Date.now(),
+        kind: 'lifecycle',
+        payload: {
+          event: 'session_option_unsupported',
+          option: 'disallowedTools',
+          reason: verifierPlan.preDroppedReason,
+        },
+      });
+    }
+    const verifierDisallowed = isVerifierRole
+      ? verifierPlan?.disallowedTools
+      : resolvedInput.disallowedTools;
+    const { disallowedTools: _rawDisallowedTools, ...resolvedWithoutDisallowed } = resolvedInput;
     const sessionOptions = oarWorkerSessionOptions(
       {
-        ...resolvedInput,
+        ...resolvedWithoutDisallowed,
         ...(verifierDisallowed !== undefined ? { disallowedTools: verifierDisallowed } : {}),
         runtime,
         ...(mergedEnv !== undefined ? { env: mergedEnv } : {}),
@@ -1486,14 +1529,36 @@ export async function runOarWorkerSession(
             message: classified.message,
           },
         });
-        openedSession = await openOarRuntimeSession(client, installation, sessionOptions, (parts) =>
-          openDropParts.push(...parts),
+        openedSession = await openOarRuntimeSession(
+          client,
+          installation,
+          sessionOptions,
+          (parts) => {
+            openDropParts.push(...parts);
+            for (const part of parts) {
+              if ((part.payload as { option?: unknown }).option === 'disallowedTools') {
+                delete (sessionOptions as { disallowedTools?: unknown }).disallowedTools;
+              }
+            }
+          },
+          { allowRefusedDisallowedTools: isVerifierRole },
         );
         coldFallbackForNewEpoch = true;
       }
     } else {
-      openedSession = await openOarRuntimeSession(client, installation, sessionOptions, (parts) =>
-        openDropParts.push(...parts),
+      openedSession = await openOarRuntimeSession(
+        client,
+        installation,
+        sessionOptions,
+        (parts) => {
+          openDropParts.push(...parts);
+          for (const part of parts) {
+            if ((part.payload as { option?: unknown }).option === 'disallowedTools') {
+              delete (sessionOptions as { disallowedTools?: unknown }).disallowedTools;
+            }
+          }
+        },
+        { allowRefusedDisallowedTools: isVerifierRole },
       );
       if (isNewEpochAfterDisposed && reopenSession === undefined) {
         coldFallbackForNewEpoch = true;

@@ -20,6 +20,7 @@ import {
   routingRule as routingRuleTable,
   session as sessionTable,
   teamTopModels as teamTopModelsTable,
+  todoSwarmState,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
@@ -400,6 +401,7 @@ describe('Native Peer Swarm v1: todo_board_message, bounce loop, and read-only v
 
     const todoDuringVerify = s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get();
     expect(todoDuringVerify?.phase).toBe('building');
+    expect(todoDuringVerify?.hasChanges).toBe(true);
     expect(s.db.select().from(coordinatorInputTable).all()).toHaveLength(0);
 
     expect(dispatchedEvents).toHaveLength(2);
@@ -826,8 +828,54 @@ describe('Native Peer Swarm v1: todo_board_message, bounce loop, and read-only v
 
     const settledRes = await req(s.app, 'GET', `/api/todos/${todoId}`);
     expect(settledRes.status).toBe(200);
-    const settledTodo = (await settledRes.json()) as { phase: string; swarm?: unknown };
+    const settledTodo = (await settledRes.json()) as {
+      phase: string;
+      hasChanges: boolean;
+      swarm?: unknown;
+    };
     expect(settledTodo.phase).toBe('done');
+    expect(settledTodo.hasChanges).toBe(false);
     expect(settledTodo.swarm).toBeUndefined();
+  });
+
+  test('sets todo.hasChanges=true when a single-worker OAR task settles with committed branch changes', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'single-diff-runner' });
+    const machineToken = 'tok-single-diff-runner';
+    bindMachineToken(s, machineId, machineToken);
+    subscribeMachineEvents(s, machineId);
+
+    s.db
+      .insert(projectTable)
+      .values({
+        id: 'proj-single-diff',
+        name: 'Single Diff Repo',
+        teamId: s.team.id,
+        repoKind: 'github',
+        githubRepo: 'acme/single-diff',
+        baseBranch: 'main',
+      })
+      .run();
+
+    const dispatched = await dispatchTool(s)({
+      title: 'Fix typo in README',
+      prompt: 'Fix typo in README.',
+      projectId: 'proj-single-diff',
+      machineId,
+    });
+    const todoId = String(dispatched.todoId);
+    const authorSessionId = String(dispatched.workerSessionId);
+    s.db.delete(todoSwarmState).where(eq(todoSwarmState.todoId, todoId)).run();
+
+    await reportMachineSessionStatus(s, machineToken, authorSessionId, 'active', 1);
+    await appendGitReceipt(s, authorSessionId, 1, ['README.md']);
+    await reportMachineSessionStatus(s, machineToken, authorSessionId, 'completed', 1);
+
+    const settledRes = await req(s.app, 'GET', `/api/todos/${todoId}`);
+    expect(settledRes.status).toBe(200);
+    const settledTodo = (await settledRes.json()) as { phase: string; hasChanges: boolean };
+    expect(settledTodo.phase).toBe('done');
+    expect(settledTodo.hasChanges).toBe(true);
   });
 });

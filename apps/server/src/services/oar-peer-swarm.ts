@@ -53,6 +53,12 @@ export interface PeerSwarmSyncDeps extends ChiefDeps {
   }) => ReadonlyArray<{ id: string; fileName: string; storageKey: string }>;
 }
 
+export function gitReceiptHasChanges(receipt: GitReceipt | null): boolean {
+  if (receipt === null || receipt.headSha === null) return false;
+  if (receipt.reason === 'no_changes' || receipt.reason === 'repo_missing') return false;
+  return receipt.ahead > 0 || receipt.files.length > 0;
+}
+
 export function seedTodoPeerSwarmOnDispatch(
   db: Db,
   input: {
@@ -426,8 +432,7 @@ export async function onAuthorTurnCompletedForPeerSwarm(
   const hasExplicitReady =
     explicitReady !== undefined &&
     (explicitReady.statusTag === 'ready' || explicitReady.mentions.includes('verifier'));
-  const hasRepoChanges =
-    args.gitReceipt !== null && (args.gitReceipt.ahead > 0 || args.gitReceipt.files.length > 0);
+  const hasRepoChanges = gitReceiptHasChanges(args.gitReceipt);
 
   if (!hasExplicitReady && (state === undefined || !hasRepoChanges)) {
     return { handled: false, todo: null };

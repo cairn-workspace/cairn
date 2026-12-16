@@ -12,6 +12,7 @@ import {
   planHarnessDegradations,
   resolveOarHarnessRuntime,
   UnsupportedOptionError,
+  verifierDisallowedToolsForRuntime,
 } from '../src/index.js';
 import type { OarStreamRecordPart } from '../src/stream-mapper.js';
 
@@ -77,6 +78,55 @@ describe('s250 ① refusable optional session options degrade instead of failing
     for (const required of ['mcpServers', 'env', 'systemPrompt', 'outputSchema']) {
       expect(OPTIONAL_REFUSABLE_OPTIONS.has(required)).toBe(false);
     }
+  });
+
+  test('verifier role degrades disallowedTools cleanly on antigravity/ACP while non-verifier keeps strict refusal', async () => {
+    const agyPlan = verifierDisallowedToolsForRuntime('antigravity', undefined, true);
+    expect(agyPlan.disallowedTools).toBeUndefined();
+    expect(agyPlan.preDroppedReason).toMatch(/disabledTools|tool-denial/i);
+
+    const claudePlan = verifierDisallowedToolsForRuntime('claude', ['CustomWrite'], true);
+    expect(claudePlan.preDroppedReason).toBeUndefined();
+    expect(claudePlan.disallowedTools).toContain('Write');
+    expect(claudePlan.disallowedTools).toContain('Edit');
+    expect(claudePlan.disallowedTools).toContain('CustomWrite');
+
+    const refusalClient = {
+      probeInstallation: async () => INSTALLATION,
+      openSession: async (_inst: typeof INSTALLATION, next: SessionOptions) => {
+        if ('disallowedTools' in next) {
+          throw new UnsupportedOptionError(
+            'disallowedTools',
+            'agy CLI ACP exposes no verified tool-denial channel',
+          );
+        }
+        return fakeSession;
+      },
+    };
+
+    await expect(
+      openOarRuntimeSession(
+        refusalClient,
+        INSTALLATION,
+        { cwd: '/tmp/s250', disallowedTools: ['Write'] },
+        () => {},
+      ),
+    ).rejects.toThrow(UnsupportedOptionError);
+
+    const dropped: OarStreamRecordPart[] = [];
+    const opened = await openOarRuntimeSession(
+      refusalClient,
+      INSTALLATION,
+      { cwd: '/tmp/s250', disallowedTools: ['Write', 'Edit'] },
+      (parts) => dropped.push(...parts),
+      { allowRefusedDisallowedTools: true },
+    );
+    expect(opened).toBe(fakeSession);
+    expect(dropped).toHaveLength(1);
+    expect(dropped[0]?.payload).toMatchObject({
+      event: 'session_option_unsupported',
+      option: 'disallowedTools',
+    });
   });
 
   test('sessionLogUpload and userQuestions refusals are dropped one by one and recorded', async () => {
