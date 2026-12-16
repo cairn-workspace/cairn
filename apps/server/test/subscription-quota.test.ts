@@ -1,5 +1,7 @@
+import type { AccountVendor, MachineAccountEntry, MachineCapabilities } from '@cairn/shared';
 import { expect, test, vi } from 'vitest';
-import { chiefThread, chiefTurnUsage, provider } from '../src/db/schema.js';
+import { chiefThread, chiefTurnUsage, machine, provider } from '../src/db/schema.js';
+import { getSubscriptionQuota } from '../src/services/subscription-quota.js';
 import { bootServer, insertDevinSubscription, req, type TestServer } from './helpers.js';
 
 const HOUR = 3_600_000;
@@ -261,4 +263,305 @@ test('a failing vendor probe keeps the recorded counts instead of an error', asy
     balances: [],
     activity: { fiveHour: { runs: 1, limited: 0 } },
   });
+});
+
+function runnerAccount(
+  values: Omit<MachineAccountEntry, 'paused'> & { paused?: boolean },
+): MachineAccountEntry {
+  return { paused: false, ...values };
+}
+
+function insertRunnerMachine(
+  s: TestServer,
+  values: {
+    id: string;
+    name: string;
+    lastSeenAt: number;
+    vendor?: AccountVendor;
+    activeAccountId?: string | null;
+    accounts?: Array<Omit<MachineAccountEntry, 'paused'> & { paused?: boolean }>;
+  },
+): void {
+  const capabilities: MachineCapabilities = {
+    mcpServers: [],
+    skills: [],
+    ...(values.vendor !== undefined
+      ? {
+          accounts: {
+            [values.vendor]: {
+              vendor: values.vendor,
+              activeAccountId: values.activeAccountId ?? null,
+              accounts: (values.accounts ?? []).map(runnerAccount),
+            },
+          },
+        }
+      : {}),
+  };
+  s.db
+    .insert(machine)
+    .values({
+      id: values.id,
+      teamId: s.team.id,
+      name: values.name,
+      kind: 'local',
+      tokenHash: `hash-${values.id}`,
+      lastSeenAt: values.lastSeenAt,
+      capabilities,
+    })
+    .run();
+}
+
+test('runner subscription quota returns vendor windows, metadata, and 404 for unknown runtimes', async () => {
+  const s = bootServer();
+  const observedAt = NOW - 30_000;
+  const resetIso = '2026-12-01T00:00:00.000Z';
+  insertRunnerMachine(s, {
+    id: 'm-empty',
+    name: 'empty-runner',
+    lastSeenAt: NOW,
+  });
+  insertRunnerMachine(s, {
+    id: 'm-claude',
+    name: 'claude-runner',
+    lastSeenAt: NOW,
+    vendor: 'claude',
+    activeAccountId: 'acct-1',
+    accounts: [
+      {
+        id: 'acct-1',
+        label: 'Personal',
+        identity: 'alice@example.com',
+        plan: 'max',
+        state: 'signed-in',
+        usage: {
+          updatedAt: observedAt,
+          windows: [{ id: 'five_hour', name: '5h', usedPercent: 42, resetsAt: resetIso }],
+        },
+      },
+    ],
+  });
+
+  const quota = await getSubscriptionQuota(
+    { db: s.db, box: s.secretBox, fetch: vi.fn() },
+    s.team.id,
+    'subscription',
+    'claude',
+    new AbortController().signal,
+    NOW,
+  );
+  expect(quota).toMatchObject({
+    source: 'vendor',
+    quotaStatus: 'available',
+    account: {
+      id: 'acct-1',
+      label: 'Personal',
+      email: 'alice@example.com',
+      identity: 'alice@example.com',
+      plan: 'max',
+      state: 'signed-in',
+      machineId: 'm-claude',
+      machineName: 'claude-runner',
+    },
+    windows: [
+      {
+        name: 'five_hour',
+        utilization: 0.42,
+        resetsAt: Date.parse(resetIso),
+        observedAt,
+      },
+    ],
+  });
+
+  const missing = await req(s.app, 'GET', endpoint(s, 'subscription', 'unknown-runtime'));
+  expect(missing.status).toBe(404);
+});
+
+test('runner subscription quota ranks accounts by state, active flag, email, plan, and lastSeenAt tie-break', async () => {
+  const runCase = async (
+    machines: Array<{
+      id: string;
+      lastSeenAt: number;
+      activeAccountId?: string | null;
+      accounts: Array<Omit<MachineAccountEntry, 'paused'> & { paused?: boolean }>;
+    }>,
+  ) => {
+    const s = bootServer();
+    for (const m of machines) {
+      insertRunnerMachine(s, {
+        id: m.id,
+        name: m.id,
+        lastSeenAt: m.lastSeenAt,
+        vendor: 'claude',
+        activeAccountId: m.activeAccountId,
+        accounts: m.accounts,
+      });
+    }
+    const quota = await getSubscriptionQuota(
+      { db: s.db, box: s.secretBox, fetch: vi.fn() },
+      s.team.id,
+      'subscription',
+      'claude',
+      new AbortController().signal,
+      NOW,
+    );
+    return { accountId: quota.account?.id, machineId: quota.account?.machineId };
+  };
+
+  expect(
+    await runCase([
+      {
+        id: 'm1',
+        lastSeenAt: NOW,
+        accounts: [
+          { id: 'signed-out', label: 'out', state: 'signed-out' },
+          { id: 'signed-in', label: 'in', state: 'signed-in' },
+        ],
+      },
+    ]),
+  ).toEqual({ accountId: 'signed-in', machineId: 'm1' });
+
+  expect(
+    await runCase([
+      {
+        id: 'm1',
+        lastSeenAt: NOW,
+        accounts: [
+          { id: 'signed-out', label: 'out', state: 'signed-out' },
+          { id: 'unknown', label: 'unk', state: 'unknown' },
+        ],
+      },
+    ]),
+  ).toEqual({ accountId: 'unknown', machineId: 'm1' });
+
+  expect(
+    await runCase([
+      {
+        id: 'm1',
+        lastSeenAt: NOW,
+        activeAccountId: 'acct-active',
+        accounts: [
+          { id: 'acct-idle', label: 'idle', state: 'signed-in' },
+          { id: 'acct-active', label: 'active', state: 'signed-in' },
+        ],
+      },
+    ]),
+  ).toEqual({ accountId: 'acct-active', machineId: 'm1' });
+
+  expect(
+    await runCase([
+      {
+        id: 'm1',
+        lastSeenAt: NOW,
+        accounts: [
+          { id: 'no-email', label: 'plain', state: 'signed-in' },
+          { id: 'has-email', label: 'bob@example.com', state: 'signed-in' },
+        ],
+      },
+    ]),
+  ).toEqual({ accountId: 'has-email', machineId: 'm1' });
+
+  expect(
+    await runCase([
+      {
+        id: 'm1',
+        lastSeenAt: NOW,
+        accounts: [
+          { id: 'no-plan', label: 'plain', state: 'signed-in' },
+          { id: 'has-plan', label: 'plain', plan: 'pro', state: 'signed-in' },
+        ],
+      },
+    ]),
+  ).toEqual({ accountId: 'has-plan', machineId: 'm1' });
+
+  expect(
+    await runCase([
+      {
+        id: 'm-older',
+        lastSeenAt: NOW - 30_000,
+        accounts: [{ id: 'a-old', label: 'a', state: 'signed-in' }],
+      },
+      {
+        id: 'm-newer',
+        lastSeenAt: NOW - 5_000,
+        accounts: [{ id: 'a-new', label: 'a', state: 'signed-in' }],
+      },
+    ]),
+  ).toEqual({ accountId: 'a-new', machineId: 'm-newer' });
+});
+
+test('five-hour activity window includes turns recorded at the exact 5-hour boundary', async () => {
+  const s = bootServer();
+  const id = insertDevinSubscription(s);
+  insertTeamThread(s, 'boundary-thread', s.team.id, NOW);
+  s.db
+    .insert(chiefTurnUsage)
+    .values({
+      stepId: 'exact-five-hour',
+      threadId: 'boundary-thread',
+      model: 'devin/fixture',
+      createdAt: NOW - 5 * HOUR,
+      firstReportAt: NOW - 5 * HOUR,
+    })
+    .run();
+
+  const quota = await getSubscriptionQuota(
+    { db: s.db, box: s.secretBox, fetch: vi.fn() },
+    s.team.id,
+    'devin',
+    id,
+    new AbortController().signal,
+    NOW,
+  );
+  expect(quota.activity.fiveHour.runs).toBe(1);
+  expect(quota.activity.sevenDay.runs).toBe(1);
+});
+
+test('skips decrypting provider keys when usage endpoint is absent or cipher is null', async () => {
+  const s = bootServer();
+  apiProvider(s, {
+    id: 'kimi',
+    providerId: 'kimi-coding',
+    baseUrl: 'https://api.kimi.com/coding/v1',
+  });
+  s.db
+    .insert(provider)
+    .values({
+      id: 'go-no-key',
+      teamId: s.team.id,
+      providerId: 'opencode-go',
+      label: 'opencode-go',
+      baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+      api: 'openai-completions',
+      compat: {},
+      apiKeyCipher: null,
+      createdBy: s.user.id,
+      createdAt: NOW,
+      updatedAt: NOW,
+    })
+    .run();
+
+  const openSpy = vi.spyOn(s.secretBox, 'open');
+  const fetch = vi.fn();
+
+  const kimiQuota = await getSubscriptionQuota(
+    { db: s.db, box: s.secretBox, fetch },
+    s.team.id,
+    'kimi-coding',
+    'kimi',
+    new AbortController().signal,
+    NOW,
+  );
+  const goQuota = await getSubscriptionQuota(
+    { db: s.db, box: s.secretBox, fetch },
+    s.team.id,
+    'opencode-go',
+    'go-no-key',
+    new AbortController().signal,
+    NOW,
+  );
+
+  expect(kimiQuota.source).toBe('cairn');
+  expect(goQuota.source).toBe('cairn');
+  expect(openSpy).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
 });
