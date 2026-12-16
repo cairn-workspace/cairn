@@ -194,6 +194,101 @@ describe('server mDNS LAN discovery (s210)', () => {
   });
 
   it.each([
+    { listenHost: '198.18.0.1' },
+    { listenHost: '198.19.255.254' },
+    { listenHost: 'tun-alias', boundAddress: '198.18.0.1' },
+    { listenHost: '::ffff:198.18.0.1' },
+  ])(
+    'skips mDNS advertisement when bound to a Fake-IP TUN address ($listenHost)',
+    async (input) => {
+      const createBonjour = vi.fn();
+
+      const handle = startMdnsAdvertiser({
+        port: 8787,
+        ...input,
+        hostName: 'tw-dev',
+        instanceId: 'env-fake-ip',
+        version: '1.2.3',
+        env: {},
+        createBonjour,
+      });
+
+      expect(handle.active).toBe(false);
+      expect(createBonjour).not.toHaveBeenCalled();
+    },
+  );
+
+  const interfaceRecords = [
+    { name: '_cairn._tcp.local', type: 'PTR', data: 'Cairn._cairn._tcp.local' },
+    { name: 'Cairn._cairn._tcp.local', type: 'SRV', data: { port: 8787, target: 'tw-dev' } },
+    { name: 'Cairn._cairn._tcp.local', type: 'TXT', data: [] },
+    { name: 'tw-dev', type: 'A', data: '127.0.0.1' },
+    { name: 'tw-dev', type: 'A', data: '198.18.0.1' },
+    { name: 'tw-dev', type: 'A', data: '0.0.0.0' },
+    { name: 'tw-dev', type: 'A', data: '192.168.1.50' },
+    { name: 'tw-dev', type: 'A', data: '10.0.0.12' },
+    { name: 'tw-dev', type: 'AAAA', data: '::1' },
+    { name: 'tw-dev', type: 'AAAA', data: '::ffff:198.18.0.2' },
+    { name: 'tw-dev', type: 'AAAA', data: 'fe80::5' },
+  ];
+
+  it.each([
+    {
+      listenHost: '::',
+      expected: ['192.168.1.50', '10.0.0.12', 'fe80::5'],
+    },
+    {
+      listenHost: '0.0.0.0',
+      expected: ['192.168.1.50', '10.0.0.12'],
+    },
+    {
+      listenHost: '192.168.1.50',
+      expected: ['192.168.1.50'],
+    },
+    {
+      listenHost: 'lan-alias',
+      boundAddress: '10.0.0.12',
+      expected: ['10.0.0.12'],
+    },
+    {
+      listenHost: 'lan-alias',
+      expected: ['192.168.1.50', '10.0.0.12', 'fe80::5'],
+    },
+  ])(
+    'advertises only reachable non-ghost interface addresses (listen $listenHost)',
+    async ({ expected, ...input }) => {
+      const published = {
+        on: vi.fn(),
+        stop: vi.fn(),
+        records: () => interfaceRecords.map((record) => ({ ...record })),
+      };
+
+      const handle = startMdnsAdvertiser({
+        port: 8787,
+        ...input,
+        hostName: 'tw-dev',
+        instanceId: 'env-records',
+        version: '1.2.3',
+        env: {},
+        createBonjour: () => ({
+          publish: vi.fn().mockReturnValue(published),
+          find: vi.fn() as never,
+          unpublishAll: vi.fn((cb?: () => void) => cb?.()),
+          destroy: vi.fn(),
+        }),
+      });
+
+      expect(handle.active).toBe(true);
+      const records = published.records();
+      expect(records.filter((r) => r.type === 'A' || r.type === 'AAAA').map((r) => r.data)).toEqual(
+        expected,
+      );
+      expect(records.filter((r) => r.type !== 'A' && r.type !== 'AAAA')).toHaveLength(3);
+      await handle.stop();
+    },
+  );
+
+  it.each([
     { listenHost: '0.0.0.0', boundAddress: '0.0.0.0' },
     { listenHost: '::', boundAddress: '::' },
     { listenHost: '192.168.1.50', boundAddress: '192.168.1.50' },

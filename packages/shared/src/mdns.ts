@@ -32,26 +32,72 @@ function readMdnsTxtField(txt: Record<string, unknown> | undefined, key: string)
   return null;
 }
 
+const IPV4_LITERAL = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+const IPV6_GROUP = /^[0-9a-f]{1,4}$/;
+
+function parseIpv4(text: string): number[] | null {
+  const match = IPV4_LITERAL.exec(text);
+  if (!match) return null;
+  const octets = match.slice(1).map(Number);
+  return octets.every((octet) => octet <= 255) ? octets : null;
+}
+
+function parseIpv6(text: string): number[] | null {
+  if (!text.includes(':')) return null;
+  let body = text;
+  const tail = /:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(body);
+  if (tail?.[1]) {
+    const v4 = parseIpv4(tail[1]);
+    if (!v4) return null;
+    const [a = 0, b = 0, c = 0, d = 0] = v4;
+    body = `${body.slice(0, -tail[1].length)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const halves = body.split('::');
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const rest = halves[1] ? halves[1].split(':') : [];
+  const fill = halves.length === 2 ? 8 - head.length - rest.length : 0;
+  if (fill < 0 || (halves.length === 2 && fill === 0)) return null;
+  const groups = [...head, ...Array<string>(fill).fill('0'), ...rest];
+  if (groups.length !== 8 || !groups.every((group) => IPV6_GROUP.test(group))) return null;
+  return groups.map((group) => Number.parseInt(group, 16));
+}
+
+function isGhostIpv4([a = 0, b = 0]: number[]): boolean {
+  return a === 0 || a === 127 || (a === 198 && (b === 18 || b === 19));
+}
+
+export function isMdnsGhostAddress(address: string): boolean {
+  const trimmed = address.trim().toLowerCase();
+  const bare = (
+    trimmed.startsWith('[') && trimmed.endsWith(']') ? trimmed.slice(1, -1) : trimmed
+  ).split('%')[0];
+  if (!bare || isLoopbackHost(bare)) return true;
+  const v4 = parseIpv4(bare);
+  if (v4) return isGhostIpv4(v4);
+  const v6 = parseIpv6(bare);
+  if (!v6) return false;
+  const [g0, g1, g2, g3, g4, g5, g6 = 0, g7 = 0] = v6;
+  const upperZero = g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0;
+  if (upperZero && g5 === 0 && g6 === 0 && (g7 === 0 || g7 === 1)) return true;
+  if (upperZero && g5 === 0xffff) return isGhostIpv4([g6 >> 8, g6 & 0xff]);
+  return false;
+}
+
 function pickMdnsAddress(
   service: Pick<MdnsServiceLike, 'addresses' | 'referer' | 'host'>,
 ): string | null {
-  const addresses = service.addresses ?? [];
-  const ipv4 = addresses.find(
-    (addr) =>
-      typeof addr === 'string' && /^\d+\.\d+\.\d+\.\d+$/.test(addr) && !isLoopbackHost(addr),
-  );
+  const addresses = (service.addresses ?? [])
+    .filter((addr): addr is string => typeof addr === 'string')
+    .map((addr) => addr.trim())
+    .filter((addr) => !isMdnsGhostAddress(addr));
+  const ipv4 = addresses.find((addr) => parseIpv4(addr) !== null);
   if (ipv4) return ipv4;
   const referer = service.referer?.address?.trim() ?? '';
-  if (referer !== '' && !isLoopbackHost(referer)) {
-    return referer;
-  }
-  const fallback = addresses.find(
-    (addr) => typeof addr === 'string' && addr.trim() !== '' && !isLoopbackHost(addr.trim()),
-  );
-  if (fallback) return fallback.trim();
-  const host = service.host?.replace(/\.$/, '').trim();
-  if (!host || isLoopbackHost(host)) return null;
-  return host;
+  if (!isMdnsGhostAddress(referer)) return referer;
+  if (addresses[0]) return addresses[0];
+  const host = service.host?.replace(/\.$/, '').trim() ?? '';
+  return isMdnsGhostAddress(host) ? null : host;
 }
 
 export function parseDiscoveredLanHost(service: MdnsServiceLike): DiscoveredLanHost | null {

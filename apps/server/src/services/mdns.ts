@@ -1,7 +1,6 @@
-import { createConnection } from 'node:net';
+import { createConnection, isIP } from 'node:net';
 import { hostname as osHostname } from 'node:os';
-import { type DiscoveredLanHost, parseDiscoveredLanHost } from '@cairn/shared';
-import { isLoopbackHost } from '@cairn/shared/loopback';
+import { type DiscoveredLanHost, isMdnsGhostAddress, parseDiscoveredLanHost } from '@cairn/shared';
 import { Bonjour, type Browser, type Service, type ServiceConfig } from 'bonjour-service';
 
 export type { DiscoveredLanHost };
@@ -72,11 +71,43 @@ function inactiveMdnsAdvertiserHandle(): MdnsAdvertiserHandle {
   };
 }
 
-function isLoopbackListenTarget(listenHost: string, boundAddress?: string | null): boolean {
-  const configured = listenHost.trim();
-  if (isLoopbackHost(configured)) return true;
-  const bound = boundAddress?.trim() ?? '';
-  return bound !== '' && isLoopbackHost(bound);
+const IPV4_WILDCARD = '0.0.0.0';
+const IPV6_WILDCARD = '::';
+
+function normalizeListenAddress(value: string | null | undefined): string {
+  const trimmed = value?.trim().toLowerCase() ?? '';
+  return trimmed.startsWith('[') && trimmed.endsWith(']') ? trimmed.slice(1, -1) : trimmed;
+}
+
+function isGhostListenAddress(value: string | null | undefined): boolean {
+  const address = normalizeListenAddress(value);
+  if (address === '' || address === IPV4_WILDCARD || address === IPV6_WILDCARD) return false;
+  return isMdnsGhostAddress(address);
+}
+
+function isGhostListenTarget(listenHost: string, boundAddress?: string | null): boolean {
+  return isGhostListenAddress(listenHost) || isGhostListenAddress(boundAddress);
+}
+
+function keepAdvertisedRecord(record: { type: string; data: unknown }, bindTarget: string) {
+  if (record.type !== 'A' && record.type !== 'AAAA') return true;
+  if (typeof record.data !== 'string' || isMdnsGhostAddress(record.data)) return false;
+  if (bindTarget === IPV6_WILDCARD) return true;
+  if (bindTarget === IPV4_WILDCARD) return record.type === 'A';
+  if (isIP(bindTarget) !== 0) return normalizeListenAddress(record.data) === bindTarget;
+  return true;
+}
+
+function restrictAdvertisedAddresses(
+  service: Service,
+  listenHost: string,
+  boundAddress?: string | null,
+): void {
+  if (typeof service.records !== 'function') return;
+  const bindTarget = normalizeListenAddress(boundAddress) || normalizeListenAddress(listenHost);
+  const interfaceRecords = service.records.bind(service);
+  service.records = () =>
+    interfaceRecords().filter((record) => keepAdvertisedRecord(record, bindTarget));
 }
 
 export function startMdnsAdvertiser(options: {
@@ -94,13 +125,13 @@ export function startMdnsAdvertiser(options: {
   if (!isMdnsEnabled(env)) {
     return inactiveMdnsAdvertiserHandle();
   }
-  if (isLoopbackListenTarget(options.listenHost, options.boundAddress)) {
+  if (isGhostListenTarget(options.listenHost, options.boundAddress)) {
     options.logger?.info(
       {
         listenHost: options.listenHost,
         ...(options.boundAddress ? { boundAddress: options.boundAddress } : {}),
       },
-      'mDNS advertisement skipped for loopback listen host',
+      'mDNS advertisement skipped for loopback or Fake-IP listen host',
     );
     return inactiveMdnsAdvertiserHandle();
   }
@@ -127,6 +158,7 @@ export function startMdnsAdvertiser(options: {
       port: options.port,
       txt,
     });
+    restrictAdvertisedAddresses(published, options.listenHost, options.boundAddress);
     if (typeof published.on === 'function') {
       published.on('error', (err: unknown) => {
         options.logger?.warn({ err: String(err) }, 'mDNS advertisement error');
