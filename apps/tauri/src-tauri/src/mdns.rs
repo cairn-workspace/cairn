@@ -1,7 +1,7 @@
 use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::time::{Duration, Instant};
 
 pub const CAIRN_SERVICE_TYPE: &str = "_cairn._tcp.local.";
@@ -49,6 +49,38 @@ fn read_prop_ci(props: &HashMap<String, String>, target: &str) -> Option<String>
     None
 }
 
+fn is_ghost_ipv4(v4: &Ipv4Addr) -> bool {
+    let [a, b, _, _] = v4.octets();
+    a == 0 || a == 127 || (a == 198 && (b == 18 || b == 19))
+}
+
+pub fn is_mdns_ghost_ip(ip: &IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_ghost_ipv4(v4),
+        IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.to_ipv4_mapped().is_some_and(|v4| is_ghost_ipv4(&v4))
+        }
+    }
+}
+
+fn is_ghost_host_name(host: &str) -> bool {
+    let bare = host
+        .trim()
+        .trim_end_matches('.')
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_ascii_lowercase();
+    if bare.is_empty() || bare == "localhost" || bare.ends_with(".localhost") {
+        return true;
+    }
+    bare.split('%')
+        .next()
+        .and_then(|literal| literal.parse::<IpAddr>().ok())
+        .is_some_and(|ip| is_mdns_ghost_ip(&ip))
+}
+
 pub fn build_discovered_host(
     fullname: &str,
     hostname: &str,
@@ -66,12 +98,13 @@ pub fn build_discovered_host(
 
     let address = addresses
         .iter()
-        .find(|ip| matches!(ip, IpAddr::V4(v4) if !v4.is_loopback()))
-        .or_else(|| addresses.iter().find(|ip| !ip.is_loopback()))
+        .filter(|ip| !is_mdns_ghost_ip(ip))
+        .find(|ip| ip.is_ipv4())
+        .or_else(|| addresses.iter().find(|ip| !is_mdns_ghost_ip(ip)))
         .map(|ip| ip.to_string())
         .or_else(|| {
             let clean = hostname.trim_end_matches('.').trim();
-            if clean.is_empty() {
+            if is_ghost_host_name(clean) {
                 None
             } else {
                 Some(clean.to_string())
@@ -194,7 +227,118 @@ pub async fn host_discover_lan(timeout_ms: Option<u64>) -> Result<Vec<Discovered
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::Ipv4Addr;
+    use std::net::{Ipv4Addr, Ipv6Addr};
+
+    fn ip(text: &str) -> IpAddr {
+        text.parse().expect("valid ip literal")
+    }
+
+    fn lan_props() -> HashMap<String, String> {
+        let mut props = HashMap::new();
+        props.insert("instanceId".into(), "env-ghost".into());
+        props.insert("hostName".into(), "peer".into());
+        props
+    }
+
+    #[test]
+    fn classifies_loopback_unspecified_and_fake_ip_as_ghost() {
+        for ghost in [
+            "127.0.0.1",
+            "127.255.255.254",
+            "0.0.0.0",
+            "0.1.2.3",
+            "198.18.0.1",
+            "198.18.255.255",
+            "198.19.0.0",
+            "198.19.255.254",
+            "::1",
+            "::",
+            "::ffff:127.0.0.1",
+            "::ffff:198.18.0.1",
+            "::ffff:c612:1",
+            "::ffff:0.0.0.0",
+        ] {
+            assert!(is_mdns_ghost_ip(&ip(ghost)), "{ghost} should be a ghost");
+        }
+        for lan in [
+            "192.168.1.42",
+            "10.0.0.5",
+            "172.16.3.4",
+            "198.17.255.255",
+            "198.20.0.1",
+            "1.0.0.1",
+            "100.83.149.60",
+            "fe80::2",
+            "fd7a:115c:a1e0::3b3a:953f",
+            "::ffff:192.168.1.42",
+            "::2",
+        ] {
+            assert!(!is_mdns_ghost_ip(&ip(lan)), "{lan} should stay routable");
+        }
+    }
+
+    #[test]
+    fn prefers_lan_ipv4_over_fake_ip_and_unspecified_addresses() {
+        let addrs = vec![ip("198.18.0.1"), ip("0.0.0.0"), ip("192.168.1.42")];
+        let host = build_discovered_host(
+            "Cairn._cairn._tcp.local.",
+            "peer.local.",
+            &addrs,
+            8787,
+            &lan_props(),
+        )
+        .expect("LAN address should win");
+        assert_eq!(host.address, "192.168.1.42");
+        assert_eq!(host.url, "http://192.168.1.42:8787");
+    }
+
+    #[test]
+    fn falls_back_to_routable_ipv6_when_only_fake_ip_ipv4_is_announced() {
+        let addrs = vec![
+            ip("198.19.0.2"),
+            ip("::ffff:198.18.0.3"),
+            IpAddr::V6(Ipv6Addr::LOCALHOST),
+            ip("fe80::9"),
+        ];
+        let host = build_discovered_host(
+            "Cairn._cairn._tcp.local.",
+            "peer.local.",
+            &addrs,
+            8787,
+            &lan_props(),
+        )
+        .expect("routable IPv6 should win");
+        assert_eq!(host.address, "fe80::9");
+        assert_eq!(host.url, "http://[fe80::9]:8787");
+    }
+
+    #[test]
+    fn rejects_ghost_only_announcements() {
+        let cases: Vec<(Vec<IpAddr>, &str)> = vec![
+            (vec![ip("127.0.0.1")], "localhost."),
+            (vec![ip("::1")], "localhost."),
+            (vec![], "localhost."),
+            (vec![], "tw-dev.localhost."),
+            (vec![ip("198.18.0.1")], ""),
+            (vec![ip("198.19.255.254")], "198.18.0.9."),
+            (vec![ip("::ffff:198.18.0.1")], "0.0.0.0"),
+            (vec![ip("0.0.0.0"), ip("::")], "[::]"),
+            (vec![], "127.0.0.1"),
+        ];
+        for (addrs, hostname) in cases {
+            assert_eq!(
+                build_discovered_host(
+                    "Cairn._cairn._tcp.local.",
+                    hostname,
+                    &addrs,
+                    8787,
+                    &lan_props(),
+                ),
+                None,
+                "{addrs:?} / {hostname:?} must not surface a ghost host"
+            );
+        }
+    }
 
     #[test]
     fn parses_public_txt_metadata_and_prefers_non_loopback_ipv4() {
