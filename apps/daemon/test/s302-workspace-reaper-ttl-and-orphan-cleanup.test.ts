@@ -3,6 +3,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  statSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -150,6 +151,12 @@ describe('s302: workspace reaper TTL, patch-equivalence, orphan cleanup, and log
     expect(removed).toEqual([CONV_A]);
     expect(existsSync(wt.cwd)).toBe(false);
     expect(await gitPrim.hasLocalBranch(wt.baseRepoDir, wt.branch)).toBe(true);
+
+    const archivedDir = join(root, '.archived');
+    const [firstArchived] = readdirSync(archivedDir).filter((f) => f.includes(CONV_A));
+    expect(firstArchived).toBeDefined();
+    const meta = JSON.parse(readFileSync(join(archivedDir, firstArchived ?? ''), 'utf8'));
+    expect(meta.metadata).toEqual({ patchEquivalentOnRemote: true, unpushedCommits: 1 });
   }, 30_000);
 
   test('reclaims clean finished worktree with unpushed commits once past grace TTL, preserving branch ref and archive metadata', async () => {
@@ -186,6 +193,7 @@ describe('s302: workspace reaper TTL, patch-equivalence, orphan cleanup, and log
     const meta = JSON.parse(readFileSync(join(archivedDir, firstArchived ?? ''), 'utf8'));
     expect(meta.branch).toBe(wt.branch);
     expect(meta.reason).toBe('reclaim');
+    expect(meta.metadata).toEqual({ unpushedCommits: 1, reclaimedAfterGraceTtl: true });
   }, 30_000);
 
   test('deduplicates repeated keeping finished workspace warnings across frequent 30s reclaim ticks', async () => {
@@ -226,6 +234,22 @@ describe('s302: workspace reaper TTL, patch-equivalence, orphan cleanup, and log
     expect(removed).toContain(CONV_A);
     expect(existsSync(wt.cwd)).toBe(false);
     expect(await gitPrim.hasLocalBranch(wt.baseRepoDir, wt.branch)).toBe(true);
+    expect(
+      logger.lines.some((line) =>
+        line.includes(`released orphan workspace ${CONV_A} (branch ${wt.branch} kept)`),
+      ),
+    ).toBe(true);
+
+    const archivedDir = join(root, '.archived');
+    const [firstArchived] = readdirSync(archivedDir).filter((f) => f.includes(CONV_A));
+    expect(firstArchived).toBeDefined();
+    const meta = JSON.parse(readFileSync(join(archivedDir, firstArchived ?? ''), 'utf8'));
+    expect(meta.reason).toBe('orphan');
+    expect(meta.metadata).toEqual({
+      unpushedCommits: 1,
+      reclaimedAfterGraceTtl: true,
+      preservedBranchRef: true,
+    });
   }, 30_000);
 
   test('unmergedPatchCount returns 0 on an unborn HEAD repository', async () => {
@@ -258,5 +282,84 @@ describe('s302: workspace reaper TTL, patch-equivalence, orphan cleanup, and log
     await runGit(['symbolic-ref', '-d', 'refs/remotes/origin/HEAD'], { cwd: fallbackClone });
 
     expect(await gitPrim.unmergedPatchCount(fallbackClone)).toBe(0);
+  }, 30_000);
+
+  test('cleanupOrphans removes expired clean worktree branch via removeStale and omits archive metadata when none is needed', async () => {
+    const wt = await ws.prepare(prepareInput(CONV_A));
+    const removed = await ws.cleanupOrphans({
+      workspacesRoot: root,
+      ttlMs: DAY_MS,
+      now: Date.now() + 2 * DAY_MS,
+      activeConversationIds: [],
+    });
+
+    expect(removed).toContain(CONV_A);
+    expect(existsSync(wt.cwd)).toBe(false);
+    expect(await gitPrim.hasLocalBranch(wt.baseRepoDir, wt.branch)).toBe(false);
+
+    const archivedDir = join(root, '.archived');
+    const [firstArchived] = readdirSync(archivedDir).filter((f) => f.includes(CONV_A));
+    expect(firstArchived).toBeDefined();
+    const meta = JSON.parse(readFileSync(join(archivedDir, firstArchived ?? ''), 'utf8'));
+    expect(meta.reason).toBe('orphan');
+    expect(meta.metadata).toBeUndefined();
+  }, 30_000);
+
+  test('cleanupOrphans records patchEquivalentOnRemote metadata for expired worktree matching origin/main', async () => {
+    const wt = await ws.prepare(prepareInput(CONV_B));
+    writeFileSync(join(wt.cwd, 'orphan-patch.txt'), 'already landed on main\\n');
+    await ws.commitAll(wt.cwd, 'feat: orphan patch', IDENTITY);
+
+    writeFileSync(join(seedDir, 'orphan-patch.txt'), 'already landed on main\\n');
+    await runGit(['add', '-A'], { cwd: seedDir });
+    await runGit(['commit', '-m', 'feat: orphan patch landed'], {
+      cwd: seedDir,
+      env: commitEnv(IDENTITY),
+    });
+    await runGit(['push', 'origin', 'main'], { cwd: seedDir });
+    await runGit(['fetch', 'origin'], { cwd: wt.baseRepoDir });
+
+    const removed = await ws.cleanupOrphans({
+      workspacesRoot: root,
+      ttlMs: DAY_MS,
+      now: Date.now() + 2 * DAY_MS,
+      activeConversationIds: [],
+    });
+
+    expect(removed).toContain(CONV_B);
+    const archivedDir = join(root, '.archived');
+    const [firstArchived] = readdirSync(archivedDir).filter((f) => f.includes(CONV_B));
+    expect(firstArchived).toBeDefined();
+    const meta = JSON.parse(readFileSync(join(archivedDir, firstArchived ?? ''), 'utf8'));
+    expect(meta.metadata).toEqual({ patchEquivalentOnRemote: true, unpushedCommits: 1 });
+  }, 30_000);
+
+  test('reclaimFinished reclaims unpushed worktree at exact grace TTL boundary and omits metadata for clean worktrees', async () => {
+    const wtUnpushed = await ws.prepare(prepareInput(CONV_A));
+    writeFileSync(join(wtUnpushed.cwd, 'boundary.txt'), 'boundary work\\n');
+    await ws.commitAll(wtUnpushed.cwd, 'wip: boundary', IDENTITY);
+
+    await ws.prepare(prepareInput(CONV_B));
+
+    const head = await gitPrim.head(wtUnpushed.cwd);
+    const commitTime = head === null ? 0 : ((await gitPrim.commitTime(wtUnpushed.cwd, head)) ?? 0);
+    const activity = Math.max(statSync(wtUnpushed.cwd).mtimeMs, commitTime);
+    const exactNow = activity + DAY_MS;
+
+    const removed = await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [CONV_A, CONV_B],
+      activeConversationIds: [],
+      now: exactNow,
+      unpushedGraceTtlMs: DAY_MS,
+    });
+
+    expect(removed).toEqual(expect.arrayContaining([CONV_A, CONV_B]));
+
+    const archivedDir = join(root, '.archived');
+    const [cleanArchived] = readdirSync(archivedDir).filter((f) => f.includes(CONV_B));
+    expect(cleanArchived).toBeDefined();
+    const cleanMeta = JSON.parse(readFileSync(join(archivedDir, cleanArchived ?? ''), 'utf8'));
+    expect(cleanMeta.metadata).toBeUndefined();
   }, 30_000);
 });
