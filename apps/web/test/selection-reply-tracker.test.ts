@@ -6,14 +6,16 @@ function harness() {
   const quote = { text: 'quoted passage' };
   let readTarget: typeof quote | null = quote;
   let target: typeof quote | null = null;
+  let targetTouch: boolean | undefined;
   let floatingFocus = false;
   let now = 0;
   let nextTimer = 1;
   const pending = new Map<number, { callback: () => void; at: number }>();
   const tracker = createSelectionTracker({
     targetOf: () => readTarget,
-    setTarget: (next) => {
+    setTarget: (next, isTouch) => {
       target = next;
+      targetTouch = isTouch;
     },
     floatingHasFocus: () => floatingFocus,
     timers: {
@@ -41,6 +43,7 @@ function harness() {
     advance,
     quote,
     current: () => target,
+    isTouch: () => targetTouch,
     focusFloating: () => {
       floatingFocus = true;
       readTarget = null;
@@ -93,4 +96,18 @@ it('ignores selection collapse events after focus enters the floating box', () =
   h.blurFloating();
   h.tracker.selectionChange(true);
   expect(h.current()).toBeNull();
+});
+
+it('reports desktop mouse selection as non-touch and touch selection as touch', () => {
+  const h = harness();
+  h.tracker.pointerDown('mouse', false);
+  h.tracker.pointerUp('mouse');
+  expect(h.current()).toBe(h.quote);
+  expect(h.isTouch()).toBe(false);
+
+  h.tracker.pointerDown('touch', false);
+  h.tracker.selectionChange(false);
+  h.advance(SETTLE_MS);
+  expect(h.current()).toBe(h.quote);
+  expect(h.isTouch()).toBe(true);
 });

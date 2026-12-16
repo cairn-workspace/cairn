@@ -353,7 +353,7 @@ export function ChoiceSection() {
       <Specimen
         id="select"
         title="Select"
-        code={`<Select value={v} onValueChange={…}>\n  <SelectTrigger className={FORM_CONTROL_CLS}><SelectValue /></SelectTrigger>\n  <SelectContent>…</SelectContent>\n</Select>`}
+        code={`<Select value={v} onValueChange={…}>\n  <SelectTrigger><SelectValue /></SelectTrigger>\n  <SelectContent>…</SelectContent>\n</Select>`}
       >
         <Cell label="model">
           <Select
@@ -362,7 +362,7 @@ export function ChoiceSection() {
               if (next !== null) setModel(next);
             }}
           >
-            <SelectTrigger className={`${FORM_CONTROL_CLS} w-60`} aria-label="Model">
+            <SelectTrigger className="w-60" aria-label="Model">
               <SelectValue>{MODELS.find((m) => m.value === model)?.label}</SelectValue>
             </SelectTrigger>
             <SelectContent aria-label="Model">

@@ -1,7 +1,8 @@
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover';
 import { cn } from 'cn';
-import { TextQuote } from 'lucide-react';
+import { CornerDownLeft, TextQuote } from 'lucide-react';
 import {
+  type ClipboardEvent as ReactClipboardEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
   useCallback,
@@ -11,12 +12,11 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ShortcutHint } from '../components/shortcut-hint.js';
 import { Button } from '../components/ui/button.js';
 import { Popover } from '../components/ui/popover.js';
 import { Textarea } from '../components/ui/textarea.js';
 import { useI18n } from '../i18n/provider.js';
-import { keyAria, keyLabel, useKeyCommand } from '../keymap/keymap.js';
+import { useKeyCommand } from '../keymap/keymap.js';
 import { cancelDialogEscape } from '../overlay/hotkeys.js';
 import { useQuoteMarks } from './quote-mark.js';
 import { REPLY_SOURCE_ATTR, type ReplyQuoteDraft } from './reply-source-highlight.js';
@@ -29,11 +29,11 @@ interface Target {
 }
 
 const PILL_CLS =
-  'z-(--z-dialog) flex h-9 items-center gap-0.5 rounded-(--radius-control) bg-popover p-0.5 text-popover-foreground shadow-(--popover-edge) outline-hidden select-none';
+  'z-(--z-dialog) flex h-9 items-center gap-0.5 rounded-full bg-popover p-0.5 text-popover-foreground shadow-(--popover-edge) outline-hidden select-none';
 const PILL_BUTTON_CLS =
-  'cursor-pointer gap-1.5 rounded-(--radius-mark) border-0 text-ui font-medium text-foreground hover:bg-menu-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-(--focus-ring) dark:hover:bg-menu-hover [&_svg]:text-content-secondary';
+  'cursor-pointer gap-1.5 rounded-full border-0 text-ui font-medium text-foreground hover:bg-menu-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-(--focus-ring) dark:hover:bg-menu-hover [&_svg]:text-content-secondary';
 const BOX_CLS =
-  'z-(--z-dialog) flex w-95 max-w-[calc(100vw-24px)] flex-col gap-2 rounded-(--radius-card) bg-(--composer-fill) px-3.5 pt-2.5 pb-2 shadow-(--popover-edge) outline-hidden';
+  'z-(--z-dialog) flex w-56 max-w-[calc(100vw-24px)] min-h-9 gap-2 bg-popover pr-1 pl-3 text-popover-foreground shadow-(--popover-edge) outline-hidden data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 duration-100';
 
 function sourceOf(node: Node, container: HTMLElement): HTMLElement | null {
   const element = node instanceof HTMLElement ? node : node.parentElement;
@@ -68,6 +68,8 @@ export function SelectionReply({
   const [target, setTarget] = useState<Target | null>(null);
   const [boxOpen, setBoxOpen] = useState(false);
   const [text, setText] = useState('');
+  const textRef = useRef(text);
+  textRef.current = text;
   const floatRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -88,12 +90,21 @@ export function SelectionReply({
     if (!enabled || container === null) {
       setTarget(null);
       setBoxOpen(false);
+      setText('');
       return;
     }
     const doc = container.ownerDocument;
     const tracker = createSelectionTracker({
       targetOf: () => targetOf(container),
-      setTarget,
+      setTarget: (next, isTouch = false) => {
+        setTarget(next);
+        if (next === null) {
+          setBoxOpen(false);
+          setText('');
+        } else {
+          setBoxOpen(!isTouch);
+        }
+      },
       floatingHasFocus: () => floatRef.current?.contains(doc.activeElement) === true,
       timers: window,
     });
@@ -125,18 +136,22 @@ export function SelectionReply({
   useKeyCommand('selection.dismiss', dismiss, offered);
 
   useLayoutEffect(() => {
-    if (boxOpen) inputRef.current?.focus({ preventScroll: true });
-  }, [boxOpen]);
+    if (boxOpen && target !== null) inputRef.current?.focus({ preventScroll: true });
+  }, [boxOpen, target]);
 
   useLayoutEffect(() => {
-    if (target === null || boxOpen) return;
+    if (target === null) return;
     const shownTop = target.range.getBoundingClientRect().top;
     let frame: number | null = null;
     const onMove = () => {
       if (frame !== null) return;
       frame = window.requestAnimationFrame(() => {
         frame = null;
-        if (scrolledAway(shownTop, target.range.getBoundingClientRect().top)) setTarget(null);
+        if (
+          textRef.current === '' &&
+          scrolledAway(shownTop, target.range.getBoundingClientRect().top)
+        )
+          dismiss();
       });
     };
     window.addEventListener('scroll', onMove, { capture: true, passive: true });
@@ -144,10 +159,9 @@ export function SelectionReply({
       if (frame !== null) window.cancelAnimationFrame(frame);
       window.removeEventListener('scroll', onMove, { capture: true });
     };
-  }, [target, boxOpen]);
+  }, [target, dismiss]);
 
-  const boxRange = boxOpen ? target?.range : undefined;
-  const marked = useMemo(() => (boxRange === undefined ? [] : [boxRange]), [boxRange]);
+  const marked = useMemo(() => (target === null ? [] : [target.range]), [target]);
   useQuoteMarks(marked);
 
   const virtualAnchor = useMemo(
@@ -166,6 +180,12 @@ export function SelectionReply({
     quote: target.text,
     range: target.range.cloneRange(),
   };
+  const onBoxCopy = (event: ReactClipboardEvent<HTMLTextAreaElement>) => {
+    const input = event.currentTarget;
+    if (input.selectionStart !== input.selectionEnd) return;
+    event.preventDefault();
+    event.clipboardData.setData('text/plain', target.text);
+  };
   const onBoxKey = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return;
     if (event.key === 'Escape') {
@@ -183,6 +203,8 @@ export function SelectionReply({
     }
     dismiss();
   };
+  const multiline = text.includes('\n');
+  const hasText = text.trim() !== '';
   return (
     // The pill's keys are keymap bindings; base-ui would take Escape at the document and stop it, so let it pass.
     <Popover open onOpenChange={(_open, details) => cancelDialogEscape(details)}>
@@ -192,7 +214,7 @@ export function SelectionReply({
           positionMethod="fixed"
           side="top"
           align="center"
-          sideOffset={8}
+          sideOffset={6}
           collisionPadding={12}
           className="isolate z-(--z-dialog)"
         >
@@ -204,76 +226,64 @@ export function SelectionReply({
             aria-label={boxOpen ? t('引用这段话') : t('选中文字的操作')}
             data-slot="popover-content"
             data-testid={boxOpen ? 'selection-quote-box' : 'selection-reply-bar'}
-            data-source={boxOpen ? undefined : target.sourceMessageId}
-            className={boxOpen ? BOX_CLS : PILL_CLS}
+            data-source={target.sourceMessageId}
+            className={
+              boxOpen
+                ? cn(
+                    BOX_CLS,
+                    multiline
+                      ? 'items-end rounded-(--radius-card) py-1.5'
+                      : 'items-center rounded-full py-1',
+                  )
+                : PILL_CLS
+            }
           >
             {boxOpen ? (
               <>
-                <p
-                  data-testid="selection-quote-text"
-                  className="m-0 truncate border-l-2 border-border pl-2.5 text-ui text-content-secondary"
-                >
-                  {target.text}
-                </p>
+                <TextQuote
+                  aria-hidden
+                  strokeWidth={1.75}
+                  className={cn('size-3.5 flex-none text-content-faint', multiline && 'my-1.5')}
+                />
                 <Textarea
                   data-testid="selection-quote-input"
                   aria-label={t('针对这段话说点什么')}
-                  placeholder={t('针对这段话说点什么…')}
+                  placeholder={t('回复…')}
                   rows={1}
                   ref={inputRef}
                   value={text}
                   onChange={(event) => setText(event.target.value)}
+                  onCopy={onBoxCopy}
                   onKeyDown={onBoxKey}
-                  className="max-h-30 min-h-6 -ml-0.5 resize-none border-0 bg-transparent py-0 pr-0 pl-0.5 outline-hidden text-ui text-foreground placeholder:text-content-secondary focus-visible:ring-0 md:text-ui dark:bg-transparent"
+                  className="max-h-24 min-h-5 flex-1 resize-none border-0 bg-transparent px-0 py-0.5 text-ui leading-5 text-foreground placeholder:text-content-faint shadow-none outline-hidden focus-visible:ring-0 md:text-ui dark:bg-transparent"
                 />
-                <div
-                  data-testid="selection-quote-hint"
-                  className="flex flex-wrap items-center gap-1 text-caption text-content-secondary"
+                <Button
+                  type="button"
+                  variant={hasText ? 'primary' : 'secondary'}
+                  size="icon"
+                  data-testid="selection-quote-submit"
+                  aria-label={t('加入消息')}
+                  title={t('回车加入消息 · ⌘回车直接发送')}
+                  className="size-7 flex-none cursor-pointer rounded-full [&_svg:not([class*='size-'])]:size-3.5"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    onAddQuote(draft, text.trim());
+                    dismiss();
+                  }}
                 >
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    data-testid="selection-quote-add"
-                    className="h-6 gap-1.5 px-1.5 text-caption font-normal text-content-secondary hover:text-foreground"
-                    onClick={() => {
-                      onAddQuote(draft, text.trim());
-                      dismiss();
-                    }}
-                  >
-                    <ShortcutHint keys={['enter']} />
-                    {t('加到输入框')}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    data-testid="selection-quote-send"
-                    disabled={text.trim() === ''}
-                    className="h-6 gap-1.5 px-1.5 text-caption font-normal text-content-secondary hover:text-foreground"
-                    onClick={() => {
-                      if (text.trim() === '') return;
-                      onSendQuote(draft, text.trim());
-                      dismiss();
-                    }}
-                  >
-                    <ShortcutHint keys={['mod', 'enter']} />
-                    {t('直接发送')}
-                  </Button>
-                </div>
+                  <CornerDownLeft aria-hidden strokeWidth={2} />
+                </Button>
               </>
             ) : (
               <Button
                 variant="ghost"
                 data-testid="selection-quote"
-                aria-keyshortcuts={keyAria('selection.reply')}
-                className={cn(PILL_BUTTON_CLS, 'pr-1.5')}
+                className={cn(PILL_BUTTON_CLS, 'px-3')}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={openBox}
               >
                 <TextQuote aria-hidden strokeWidth={1.75} className="size-4" />
                 {t('引用')}
-                <ShortcutHint keys={[keyLabel('selection.reply')]} className="ml-0.5" />
               </Button>
             )}
           </PopoverPrimitive.Popup>

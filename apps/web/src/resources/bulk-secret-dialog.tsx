@@ -5,7 +5,7 @@ import {
   type SetSecretBody,
 } from '@cairn/shared';
 import { useState } from 'react';
-import { FORM_CONTROL_CLS, FormActions, FormField, FormStack } from '../components/form-layout.js';
+import { FormActions, FormField, FormStack } from '../components/form-layout.js';
 import { Checkbox } from '../components/ui/checkbox.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
 import {
@@ -193,11 +193,7 @@ export function BulkSecretDialog({
               value={scope}
               onValueChange={(next) => setScope(next ?? '')}
             >
-              <SelectTrigger
-                id="dlg-secret-bulk-scope"
-                data-testid="bulk-secret-scope"
-                className={FORM_CONTROL_CLS}
-              >
+              <SelectTrigger id="dlg-secret-bulk-scope" data-testid="bulk-secret-scope">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

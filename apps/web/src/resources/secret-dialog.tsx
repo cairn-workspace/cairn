@@ -153,11 +153,7 @@ export function SecretDialog({
               value={scope}
               onValueChange={(next) => setScope(next ?? '')}
             >
-              <SelectTrigger
-                id="dlg-secret-scope"
-                data-testid="secret-scope"
-                className={FORM_CONTROL_CLS}
-              >
+              <SelectTrigger id="dlg-secret-scope" data-testid="secret-scope">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

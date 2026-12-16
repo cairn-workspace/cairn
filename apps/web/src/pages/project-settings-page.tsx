@@ -491,7 +491,7 @@ export function ProjectSettingsPage() {
                 <ProjectBaseBranchSelect project={wireProject} />
               ) : (
                 <span
-                  className={`prj-set-branch inline-flex w-32 items-center justify-between border px-2.5 font-mono ${SETTINGS_SELECT_TRIGGER_CLS}`}
+                  className={`prj-set-branch inline-flex w-32 items-center justify-between font-mono ${SETTINGS_SELECT_TRIGGER_CLS}`}
                 >
                   {project?.defaultBranch ?? 'main'}
                   <ChevronDown className="size-4 text-content-secondary" />

@@ -19,7 +19,6 @@ import { NoticeLine } from '../components/chat/notice-line.js';
 import { TraceGroup, type TraceStep, TraceSteps } from '../components/chat/trace-steps.js';
 import { UnsentSendRetry } from '../components/chat/unsent-send-retry.js';
 import { EmptyState } from '../components/empty-state.js';
-import { FORM_CONTROL_CLS } from '../components/form-layout.js';
 import { MacPermissionOpenButton, MacPermissionRows } from '../components/mac-permission-rows.js';
 import {
   SettingsCard,
@@ -222,7 +221,7 @@ export function SettingsSection() {
                   if (next !== null) setLang(next);
                 }}
               >
-                <SettingsSelectTrigger className={`${FORM_CONTROL_CLS} w-48`}>
+                <SettingsSelectTrigger size="sm" className="w-48">
                   <SelectValue>{LANGS.find((l) => l.value === lang)?.label}</SelectValue>
                 </SettingsSelectTrigger>
                 <SelectContent>

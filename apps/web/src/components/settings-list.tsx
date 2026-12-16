@@ -1,7 +1,6 @@
 import { cn } from 'cn';
 import type { ComponentProps, ReactNode } from 'react';
 import { createContext, useContext, useEffect, useId, useRef } from 'react';
-import { FORM_CONTROL_CLS } from './form-layout.js';
 import { InfoTip } from './info-tip.js';
 import { Button } from './ui/button.js';
 import { Card } from './ui/card.js';
@@ -56,7 +55,8 @@ export function SettingsFieldSlot({
   );
 }
 
-export const SETTINGS_SELECT_TRIGGER_CLS = FORM_CONTROL_CLS;
+export const SETTINGS_SELECT_TRIGGER_CLS =
+  'relative h-8 rounded-(--radius-control) border-0 bg-tonal px-2.5 text-ui font-normal text-foreground hover:bg-(--menu-hover) dark:bg-tonal dark:hover:bg-(--menu-hover) pointer-coarse:h-11';
 
 interface SettingsHeaderProps {
   avatar?: ReactNode;

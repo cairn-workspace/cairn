@@ -6,12 +6,7 @@ import { useLiveData } from '../api/provider.js';
 import { useNotificationPermission } from '../board/notify-banner.js';
 import { type NotifyPref, persistNotifyPref, readNotifyPref } from '../board/notify-pref.js';
 import { ProfileHeader } from '../components/profile-card.js';
-import {
-  SETTINGS_SELECT_TRIGGER_CLS,
-  SettingsCard,
-  SettingsRow,
-  SettingsSegmented,
-} from '../components/settings-list.js';
+import { SettingsCard, SettingsRow, SettingsSegmented } from '../components/settings-list.js';
 import { ToggleSwitch } from '../components/toggle-switch.js';
 import { Button } from '../components/ui/button.js';
 import { SeededAvatar } from '../components/ui/seeded-avatar.js';
@@ -152,7 +147,7 @@ export function AccountPage() {
                 if (next !== null) setLocale(next);
               }}
             >
-              <SelectTrigger aria-label={t('语言')} className={SETTINGS_SELECT_TRIGGER_CLS}>
+              <SelectTrigger size="sm" aria-label={t('语言')}>
                 <SelectValue>{LOCALE_NAMES[locale]}</SelectValue>
               </SelectTrigger>
               <SelectContent aria-label={t('语言')} align="end" alignItemWithTrigger={false}>

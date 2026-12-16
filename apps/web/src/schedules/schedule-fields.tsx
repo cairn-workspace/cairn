@@ -35,7 +35,7 @@ const TRIGGER_GROUPS: { label: string; triggers: ScheduleTrigger[] }[] = [
 ];
 const HOURS = Array.from({ length: 24 }, (_, value) => String(value).padStart(2, '0'));
 const MINUTES = Array.from({ length: 60 }, (_, value) => String(value).padStart(2, '0'));
-const TIME_TRIGGER = cn(FORM_CONTROL_CLS, 'w-16 justify-between tabular-nums');
+const TIME_TRIGGER = 'w-16 justify-between tabular-nums';
 const NOTE = 'm-0 min-h-5 text-ui text-content-secondary';
 // A wide control takes the row's free width and shrinks with it, so its label never wraps (390px).
 const FILL_VALUE = 'min-w-0 flex-1 justify-end';
@@ -153,10 +153,7 @@ export function ScheduleFields({
               }}
               disabled={disabled}
             >
-              <SettingsSelectTrigger
-                data-testid="schedule-frequency"
-                className={cn(FORM_CONTROL_CLS, 'min-w-32')}
-              >
+              <SettingsSelectTrigger data-testid="schedule-frequency" className="min-w-32">
                 <SelectValue>{t(TRIGGER_LABELS[trigger])}</SelectValue>
               </SettingsSelectTrigger>
               <SelectContent align="end" alignItemWithTrigger={false} aria-label={t('频率')}>

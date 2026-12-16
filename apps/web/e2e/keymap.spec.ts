@@ -166,9 +166,9 @@ async function selectLastReply(page: Page) {
   await page.mouse.down();
   await page.mouse.move(box.x + box.width - 4, box.y + box.height / 2, { steps: 6 });
   await page.mouse.up();
-  const pill = page.getByTestId('selection-reply-bar');
-  await expect(pill).toBeVisible();
-  return pill;
+  const box = page.getByTestId('selection-quote-box');
+  await expect(box).toBeVisible();
+  return box;
 }
 
 const tick = (page: Page, title: string) =>
@@ -435,18 +435,16 @@ test('dialog.dismiss: Escape closes the confirmation and only the confirmation',
   await expect(bar).toContainText('已选 1 个');
 });
 
-test('selection.reply: R on a selected reply opens the quote box', async ({ page }) => {
-  const pill = await selectLastReply(page);
-  await expect(pill.getByTestId('selection-quote')).toContainText('R');
-  await page.keyboard.press('r');
-  await expect(page.getByTestId('selection-quote-box')).toBeVisible();
+test('selection.reply: selecting a reply immediately opens and focuses the quote box', async ({ page }) => {
+  const box = await selectLastReply(page);
+  await expect(box).toBeVisible();
   await expect(page.getByTestId('selection-quote-input')).toBeFocused();
 });
 
-test('selection.dismiss: Escape drops the selection pill and types nothing', async ({ page }) => {
-  const pill = await selectLastReply(page);
+test('selection.dismiss: Escape drops the quote box and types nothing', async ({ page }) => {
+  const box = await selectLastReply(page);
   await page.keyboard.press('Escape');
-  await expect(pill).toHaveCount(0);
+  await expect(box).toHaveCount(0);
   await expectDraft(composer(page)).toBe('');
 });
 
