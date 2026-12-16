@@ -3011,6 +3011,7 @@
           "apps/server/test/memory-index-project-delete.test.ts",
           "apps/server/test/memory-index.test.ts",
           "apps/server/test/memory-invalidation.test.ts",
+          "apps/server/test/memory-journal.test.ts",
           "apps/server/test/memory-markdown-fts.test.ts",
           "apps/server/test/memory-markdown-route.test.ts",
           "apps/server/test/memory-prompt-injection-guard.test.ts",
