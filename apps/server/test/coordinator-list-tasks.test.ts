@@ -111,6 +111,7 @@ async function harness() {
 
 type Listed = {
   summary: string;
+  machines: Array<{ name: string; online: boolean }>;
   total: number;
   nextCursor: string | null;
   tasks: Array<{
@@ -308,6 +309,90 @@ describe('coordinator list_tasks', () => {
     await expect(h.invoke('inspect_task', { todoId: 't-other' })).rejects.toMatchObject({
       status: 404,
     });
+  });
+
+  test('lists the computers and which are online, also with no tasks', async () => {
+    const h = await harness();
+    const listed = (await h.invoke('list_tasks', {})) as Listed;
+    expect(listed.machines).toEqual([
+      { name: 'laptop', online: true },
+      { name: 'desktop', online: false },
+    ]);
+    expect(listed.summary).toBe('No matching tasks. Computers: laptop online, desktop offline.');
+  });
+
+  test('machine tool descriptions stay the same when a computer goes offline', async () => {
+    const h = await harness();
+    const tool = {
+      name: 'browser_navigate',
+      description: 'Open a URL.',
+      inputSchema: { type: 'object', properties: { url: { type: 'string' } } },
+      ready: true,
+    };
+    h.s.db
+      .update(machine)
+      .set({
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          runnerProtocolVersion: 1,
+          machineTools: [tool],
+        },
+      })
+      .where(eq(machine.id, h.laptop))
+      .run();
+    const describe = () =>
+      buildCoordinatorMcpTools({
+        db: h.s.db,
+        store: h.store,
+        machineHub: {
+          connectionId: () => undefined,
+          isConnected: () => true,
+          onDisconnect: () => () => {},
+          sendToMachine: vi.fn(() => true),
+        },
+        secretBox: h.s.secretBox,
+        teamId: h.s.team.id,
+        sessionId: 'coord-desc',
+        attachmentsDir: h.s.attachmentsDir,
+        memorySearch: vi.fn(() => ({ items: [] })),
+        memoryWrite: vi.fn(() => ({ ok: true })),
+        automations: vi.fn(() => ({ ok: true })),
+      }).find((entry) => entry.name === 'machine_browser_navigate')?.description;
+    const before = describe();
+    expect(before).toBe(
+      'Open a URL. Machines: laptop. Call list_tasks to see which are online now.',
+    );
+    h.s.db.update(machine).set({ online: false }).where(eq(machine.id, h.laptop)).run();
+    expect(describe()).toBe(before);
+    const listed = (await h.invoke('list_tasks', {})) as Listed;
+    expect(listed.machines.find((row) => row.name === 'laptop')?.online).toBe(false);
+  });
+
+  test('dispatch_task with start false saves the task under Up next without a Worker', async () => {
+    const h = await harness();
+    const saved = (await h.invoke('dispatch_task', {
+      prompt: '下周把发票导出改成 CSV',
+      title: '发票导出改 CSV',
+      projectId: 'Web',
+      start: false,
+    })) as { started: boolean; todoId: string; summary: string };
+    expect(saved.started).toBe(false);
+    const row = h.s.db.select().from(todo).where(eq(todo.id, saved.todoId)).get();
+    expect(row).toMatchObject({ phase: 'todo', latestBuildId: null, projectId: 'p-web' });
+    expect(h.sendToMachine).not.toHaveBeenCalled();
+    const workers = await h.store.listSessions({ teamId: h.s.team.id, kind: 'worker' });
+    expect(workers).toHaveLength(0);
+
+    const listed = (await h.invoke('list_tasks', { query: '发票' })) as Listed;
+    expect(listed.tasks).toMatchObject([{ todoId: saved.todoId, section: 'up_next' }]);
+
+    await expect(
+      h.invoke('dispatch_task', { prompt: 'x', projectId: 'nope', start: false }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      h.invoke('dispatch_task', { prompt: 'x', todoId: saved.todoId, start: false }),
+    ).rejects.toMatchObject({ status: 400 });
   });
 
   test('inspect_task, steer_task and stop_task accept a todoId', async () => {
