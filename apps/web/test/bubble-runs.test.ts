@@ -125,6 +125,81 @@ describe('bubbleRuns', () => {
     ]);
   });
 
+  it('keeps the 12px block gap when a robot reply starts or ends with a table or code block', () => {
+    const table = '多列运行状态：\n\n| 任务 | 状态 |\n|---|---|\n| 重试 | 进行中 |';
+    const runs = bubbleRuns(
+      rows([
+        { kind: 'robot', id: 'r1', markdown: table, seconds: '' },
+        { kind: 'robot', id: 'r2', markdown: '调整前后对比：', seconds: '' },
+        { kind: 'robot', id: 'r3', markdown: '```sh\ncurl -s localhost\n```', seconds: '' },
+        { kind: 'robot', id: 'r4', markdown: '处理完了。', seconds: '' },
+        { kind: 'robot', id: 'r5', markdown: '再补一句。', seconds: '' },
+      ]),
+      null,
+    );
+    expect(runs).toEqual([
+      { joinsPrev: false, joinsNext: false },
+      { joinsPrev: false, joinsNext: false, blockGap: true },
+      { joinsPrev: false, joinsNext: false, blockGap: true },
+      { joinsPrev: false, joinsNext: true, blockGap: true },
+      { joinsPrev: true, joinsNext: false },
+    ]);
+  });
+
+  it('keeps the block gap between a table reply and a following plain-text question bubble', () => {
+    const table = '状态如下：\n\n| 项目 | 结果 |\n|---|---|\n| web | 通过 |';
+    const runs = bubbleRuns(
+      rows([
+        { kind: 'robot', id: 'r1', markdown: table, seconds: '' },
+        {
+          kind: 'question',
+          id: 'q1',
+          requestId: 'req-1',
+          status: 'pending',
+          questions: [{ header: '', question: '要继续部署吗？', options: [] }],
+          answers: null,
+        },
+      ]),
+      null,
+    );
+    expect(runs).toEqual([
+      { joinsPrev: false, joinsNext: false },
+      { joinsPrev: false, joinsNext: false, blockGap: true },
+    ]);
+  });
+
+  it('a table-edged reply still joins a following typing row and diff/chart chat blocks', () => {
+    const table = '多列运行状态：\n\n| 任务 | 状态 |\n|---|---|\n| 重试 | 进行中 |';
+    expect(
+      bubbleRuns(
+        rows([
+          { kind: 'robot', id: 'r1', markdown: table, seconds: '' },
+          { kind: 'streaming', label: '处理中…' },
+        ]),
+        null,
+      ),
+    ).toEqual([
+      { joinsPrev: false, joinsNext: true },
+      { joinsPrev: true, joinsNext: false },
+    ]);
+    expect(
+      bubbleRuns(
+        rows([
+          { kind: 'robot', id: 'r1', markdown: table, seconds: '' },
+          { kind: 'chat-block', id: 'cb1', tool: 'diff', state: 'pending' },
+          { kind: 'robot', id: 'r2', markdown: table, seconds: '' },
+          { kind: 'chat-block', id: 'cb2', tool: 'chart', state: 'pending' },
+        ]),
+        null,
+      ),
+    ).toEqual([
+      { joinsPrev: false, joinsNext: true },
+      { joinsPrev: true, joinsNext: true },
+      { joinsPrev: true, joinsNext: true },
+      { joinsPrev: true, joinsNext: false },
+    ]);
+  });
+
   it('keeps user-to-robot and robot-to-user transitions unjoined', () => {
     const runs = bubbleRuns(
       rows([

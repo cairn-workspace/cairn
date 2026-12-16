@@ -688,3 +688,199 @@ for (const scheme of ['light', 'dark'] as const) {
     });
   }
 }
+
+const GAP_TABLE_REPLY = [
+  '多列运行状态：',
+  '',
+  '| 任务 | 状态 | 耗时 |',
+  '| --- | --- | --- |',
+  '| 重试预算 | 进行中 | 12s |',
+  '| 发送修复 | 已完成 | 4s |',
+].join('\n');
+
+const GAP_CODE_REPLY = ['```sh', 'curl -s http://127.0.0.1:8787/healthz', '```'].join('\n');
+
+const GAP_DIFF_GLANCE = {
+  todoId: TASK.id,
+  path: 'apps/web/src/chief/bubble-runs.ts',
+  lines: [
+    { kind: 'context', old: 40, new: 40, text: 'if (meetsAtBlock(prevItem, item)) {' },
+    { kind: 'add', new: 41, text: '  if (currRun !== undefined) currRun.blockGap = true;' },
+    { kind: 'context', old: 42, new: 42, text: '}' },
+  ],
+};
+
+const GAP_CHART = {
+  type: 'bar',
+  title: '接口 p95 延迟',
+  unit: '毫秒',
+  categories: ['列表', '详情'],
+  series: [
+    { name: '改前', values: [820, 1240], role: 'before' },
+    { name: '改后', values: [210, 380], role: 'after' },
+  ],
+  summary: '平均下降 71%。',
+};
+
+const gapBlockRow = (id: string, name: string, block: unknown, at: number) => ({
+  id,
+  role: 'assistant',
+  content: {
+    kind: 'toolcall',
+    call: {
+      id: `c-${id}`,
+      name,
+      arguments: {},
+      startedAt: at,
+      result: [{ type: 'text', text: JSON.stringify(block) }],
+      endedAt: at + 200,
+    },
+  },
+  createdAt: at,
+});
+
+for (const scheme of ['light', 'dark'] as const) {
+  for (const width of [1440, 390]) {
+    test(`consecutive replies keep a 12px block gap across table and code edges (${scheme}, ${width}px)`, async ({
+      page,
+    }) => {
+      const now = Date.now();
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width, height: 960 });
+      await mockLive(page, {
+        threads: [THREAD],
+        messages: [
+          { id: 'u-1', role: 'user', content: '看下各任务状态和排查命令', createdAt: now - 120_000 },
+          { id: 'r-1', role: 'assistant', content: GAP_TABLE_REPLY, createdAt: now - 100_000 },
+          { id: 'r-2', role: 'assistant', content: '排查健康检查用这条命令：', createdAt: now - 95_000 },
+          { id: 'r-3', role: 'assistant', content: GAP_CODE_REPLY, createdAt: now - 90_000 },
+          { id: 'r-4', role: 'assistant', content: '处理完了。', createdAt: now - 85_000 },
+          { id: 'r-5', role: 'assistant', content: '再补一句，日志也正常。', createdAt: now - 80_000 },
+        ],
+        todos: [],
+      });
+      await page.goto('/app');
+      const stream = page.getByTestId('home-c').getByTestId('chief-stream');
+      await expect(stream).toContainText('再补一句，日志也正常。');
+      await stream.getByTestId('chief-msg').last().scrollIntoViewIfNeeded();
+      await evidenceShot(page, `reply-block-gap-edges-${scheme}-${width}.png`);
+
+      const metrics = await stream.evaluate((root) => {
+        const msgs = [...root.querySelectorAll('[data-testid="chief-msg"]')].slice(-5);
+        const edge = (el: Element | undefined, pick: 'first' | 'last') => {
+          if (el === undefined) return null;
+          const blocks = [...el.querySelectorAll('[data-slot="reply-block"]')];
+          const target = pick === 'first' ? blocks[0] : blocks.at(-1);
+          return target?.getBoundingClientRect() ?? el.getBoundingClientRect();
+        };
+        const gap = (a: Element | undefined, b: Element | undefined) => {
+          const prev = edge(a, 'last');
+          const next = edge(b, 'first');
+          if (prev === null || next === null) return null;
+          return Math.round(next.top - prev.bottom);
+        };
+        const bubbleStyle = (el: Element | undefined) => {
+          const b = el?.querySelector('[data-slot="message-bubble"]');
+          if (b == null) return null;
+          const css = getComputedStyle(b);
+          return {
+            topLeft: Number.parseFloat(css.borderTopLeftRadius),
+            bottomLeft: Number.parseFloat(css.borderBottomLeftRadius),
+          };
+        };
+        return {
+          tableToText: gap(msgs[0], msgs[1]),
+          textToCode: gap(msgs[1], msgs[2]),
+          codeToText: gap(msgs[2], msgs[3]),
+          textToText: gap(msgs[3], msgs[4]),
+          r2Corners: bubbleStyle(msgs[1]),
+          r4Corners: bubbleStyle(msgs[3]),
+          r5Corners: bubbleStyle(msgs[4]),
+          pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
+        };
+      });
+
+      expect(metrics.pageOverflow).toBeLessThanOrEqual(0);
+      expect(metrics.tableToText, 'table-ended reply to next reply keeps 12px block gap').toBe(12);
+      expect(metrics.textToCode, 'reply to code-started reply keeps 12px block gap').toBe(12);
+      expect(metrics.codeToText, 'code-ended reply to next reply keeps 12px block gap').toBe(12);
+      expect(metrics.textToText, 'consecutive plain replies still cluster at 2px').toBe(2);
+      expect(metrics.r2Corners?.topLeft).toBe(metrics.r2Corners?.bottomLeft);
+      expect(metrics.r4Corners?.bottomLeft).toBeLessThan(metrics.r4Corners?.topLeft ?? 0);
+      expect(metrics.r5Corners?.topLeft).toBeLessThan(metrics.r5Corners?.bottomLeft ?? 0);
+    });
+  }
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`table reply still joins a following typing row and diff/chart cards without extra gap (${scheme})`, async ({
+    page,
+  }) => {
+    const now = Date.now();
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width: 1440, height: 960 });
+
+    await mockLive(page, {
+      threads: [{ ...THREAD, activeRun: { phase: 'chief' }, turnRunning: true, turnQueue: null }],
+      messages: [
+        { id: 'u-1', role: 'user', content: '先看状态，顺便帮我继续排查', createdAt: now - 120_000 },
+        { id: 'r-1', role: 'assistant', content: GAP_TABLE_REPLY, createdAt: now - 100_000 },
+        {
+          id: 't-run',
+          role: 'assistant',
+          content: {
+            kind: 'toolcall',
+            call: { id: 'c-run', name: 'todo_write', arguments: {}, startedAt: now - 20_000 },
+          },
+          createdAt: now - 20_000,
+        },
+      ],
+      todos: [],
+    });
+    await page.goto('/app');
+    const stream = page.getByTestId('home-c').getByTestId('chief-stream');
+    await expect(stream.getByTestId('typing-dots')).toBeVisible();
+    await stream.getByTestId('typing-dots').scrollIntoViewIfNeeded();
+    await evidenceShot(page, `reply-table-to-typing-${scheme}.png`);
+
+    const typingGap = await stream.evaluate((root) => {
+      const tableBlock = root.querySelector('[data-testid="md-table"]')?.closest('[data-slot="reply-block"]');
+      const typing = root.querySelector('[data-testid="typing-dots"]');
+      if (tableBlock == null || typing == null) return null;
+      return Math.round(typing.getBoundingClientRect().top - tableBlock.getBoundingClientRect().bottom);
+    });
+    expect(typingGap, 'typing row stays joined at 2px after a table reply').toBe(2);
+
+    await mockLive(page, {
+      threads: [THREAD],
+      messages: [
+        { id: 'u-1', role: 'user', content: '把状态和 diff、图表一起给我看', createdAt: now - 120_000 },
+        { id: 'r-1', role: 'assistant', content: GAP_TABLE_REPLY, createdAt: now - 100_000 },
+        gapBlockRow('d-1', 'show_diff', { block: 'diff', glance: GAP_DIFF_GLANCE, fallbackMarkdown: '' }, now - 95_000),
+        { id: 'r-2', role: 'assistant', content: GAP_TABLE_REPLY, createdAt: now - 90_000 },
+        gapBlockRow('c-1', 'show_chart', { block: 'chart', chart: GAP_CHART, fallbackMarkdown: '' }, now - 85_000),
+      ],
+      todos: [TASK],
+    });
+    await page.goto('/app');
+    await expect(stream.getByTestId('diff-glance')).toBeVisible();
+    await expect(stream.getByTestId('chat-chart')).toBeVisible();
+    await stream.getByTestId('chat-chart').scrollIntoViewIfNeeded();
+    await evidenceShot(page, `reply-table-to-cards-${scheme}.png`);
+
+    const cardGaps = await stream.evaluate((root) => {
+      const tables = [...root.querySelectorAll('[data-testid="md-table"]')].map((el) =>
+        el.closest('[data-slot="reply-block"]'),
+      );
+      const diffCard = root.querySelector('[data-testid="chief-chat-block"][data-block="diff"]');
+      const chartCard = root.querySelector('[data-testid="chief-chat-block"][data-block="chart"]');
+      if (!tables[0] || !tables[1] || !diffCard || !chartCard) return null;
+      return {
+        tableToDiff: Math.round(diffCard.getBoundingClientRect().top - tables[0].getBoundingClientRect().bottom),
+        tableToChart: Math.round(chartCard.getBoundingClientRect().top - tables[1].getBoundingClientRect().bottom),
+      };
+    });
+    expect(cardGaps?.tableToDiff, 'diff card stays joined at 16px (mt-4) after a table reply').toBe(16);
+    expect(cardGaps?.tableToChart, 'chart card stays joined at 16px (mt-4) after a table reply').toBe(16);
+  });
+}
