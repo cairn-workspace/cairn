@@ -428,3 +428,61 @@ test('IM pairing banner pops up on /app, enforces arm delay, and fits 390px', as
   await expect.poll(() => approvals.length).toBe(1);
   await expect(banner).toHaveCount(0);
 });
+
+test('IM pairing banner refreshes and clears immediately when approval fails with 410 expired', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('cairn.locale', 'en'));
+  await page.route('**/api/**', (route, request) =>
+    request.method() === 'GET'
+      ? route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } })
+      : route.fallback(),
+  );
+  await page.route('**/api/instance', (route) =>
+    route.fulfill({
+      json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
+    }),
+  );
+  await page.route('**/api/user/me', (route) =>
+    route.fulfill({ json: { id: 'user-1', displayName: 'Me', avatarUrl: null } }),
+  );
+  let expired = false;
+  let fetches = 0;
+  await page.route('**/api/teams/team-1/im/pairing-requests', (route) => {
+    fetches += 1;
+    return route.fulfill({
+      json: {
+        requests: expired
+          ? []
+          : [
+              {
+                id: 'pair-expired-1',
+                connId: 'conn-sl',
+                platform: 'slack',
+                senderId: 'U0EXPIRED',
+                senderName: 'Stale Sender',
+                chatKey: 'D0EXPIRED',
+                status: 'pending',
+                requestedAt: 1,
+                decidedAt: null,
+              },
+            ],
+      },
+    });
+  });
+  await page.route('**/api/teams/team-1/im/pairing-requests/pair-expired-1/approve', (route) => {
+    expired = true;
+    return route.fulfill({ status: 410, json: { error: 'pairing request expired' } });
+  });
+
+  await page.goto('/app');
+  const banner = page.getByTestId('im-pairing-request-banner');
+  await expect(banner).toBeVisible();
+  const approve = banner.getByTestId('im-pairing-banner-approve');
+  await expect(approve).toBeEnabled({ timeout: 3_000 });
+  const fetchesBeforeClick = fetches;
+  await approve.click();
+
+  await expect.poll(() => fetches, { timeout: 1_000 }).toBeGreaterThan(fetchesBeforeClick);
+  await expect(banner).toHaveCount(0, { timeout: 1_000 });
+});

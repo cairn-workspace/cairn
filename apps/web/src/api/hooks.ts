@@ -868,7 +868,7 @@ export function useImMutations(teamId: string | undefined) {
             : req.reject.$post({ param: { id: teamId ?? '', requestId: id } }),
         );
       },
-      onSuccess: invalidate,
+      onSettled: invalidate,
     }),
   };
 }

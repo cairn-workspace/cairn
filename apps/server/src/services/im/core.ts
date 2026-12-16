@@ -780,6 +780,7 @@ export function createImService(deps: ImServiceDeps): ImService {
     },
 
     listPairingRequests(teamId: string): ImPairingRequestRecord[] {
+      const now = nowMs();
       const rows = deps.db
         .select({ request: imPairingRequest, platform: imConnection.platform })
         .from(imPairingRequest)
@@ -788,17 +789,22 @@ export function createImService(deps: ImServiceDeps): ImService {
         .orderBy(desc(imPairingRequest.requestedAt))
         .limit(100)
         .all();
-      return rows.map(({ request, platform }) => ({
-        id: request.id,
-        connId: request.connId,
-        platform,
-        senderId: request.senderId,
-        senderName: request.senderName,
-        chatKey: request.chatKey,
-        status: request.status,
-        requestedAt: request.requestedAt,
-        decidedAt: request.decidedAt,
-      }));
+      return rows
+        .filter(
+          ({ request }) =>
+            !(request.status === 'pending' && isPairingExpired(request.requestedAt, now)),
+        )
+        .map(({ request, platform }) => ({
+          id: request.id,
+          connId: request.connId,
+          platform,
+          senderId: request.senderId,
+          senderName: request.senderName,
+          chatKey: request.chatKey,
+          status: request.status,
+          requestedAt: request.requestedAt,
+          decidedAt: request.decidedAt,
+        }));
     },
 
     listDiagnostics(
@@ -845,7 +851,7 @@ export function createImService(deps: ImServiceDeps): ImService {
       if (isPairingExpired(found.request.requestedAt, now)) {
         deps.db
           .update(imPairingRequest)
-          .set({ status: 'rejected', codeHash: null, decidedAt: now, updatedAt: now })
+          .set({ codeHash: null, updatedAt: now })
           .where(eq(imPairingRequest.id, requestId))
           .run();
         throw new HttpError(410, 'pairing request expired');
