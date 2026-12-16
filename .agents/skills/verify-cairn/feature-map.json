@@ -775,6 +775,7 @@
           "features"
         ],
         "unit": [
+          "apps/server/test/attachment-gc.test.ts",
           "apps/server/test/chief-project-pick.test.ts",
           "apps/server/test/composer-drafts.test.ts",
           "apps/server/test/composer-history.test.ts",
