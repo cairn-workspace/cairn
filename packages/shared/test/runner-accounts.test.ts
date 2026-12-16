@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ACCOUNT_SWITCH_EVENT,
+  ACCOUNT_SWITCHED_KIND,
+  ACCOUNT_VENDOR_NAMES,
+  ACCOUNT_VENDORS,
+  accountSwitchedContentSchema,
+  accountSwitchRecordSchema,
+  accountVendorScope,
+  DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS,
+  isAccountVendor,
+  isQuotaOrRateLimitError,
+  oarSessionAccountSchema,
+  quotaResetsAtOf,
+} from '../src/records/runner-accounts.js';
+
+describe('runner-accounts', () => {
+  it('validates account vendors and maps vendor scopes and names', () => {
+    for (const vendor of ACCOUNT_VENDORS) {
+      expect(isAccountVendor(vendor)).toBe(true);
+      expect(ACCOUNT_VENDOR_NAMES[vendor].length).toBeGreaterThan(0);
+    }
+    expect(isAccountVendor('unknown')).toBe(false);
+    expect(isAccountVendor('')).toBe(false);
+    expect(isAccountVendor(null)).toBe(false);
+    expect(isAccountVendor(undefined)).toBe(false);
+
+    expect(accountVendorScope('antigravity')).toBe('single_account');
+    expect(accountVendorScope('claude')).toBe('multi_account');
+    expect(accountVendorScope('codex')).toBe('multi_account');
+    expect(DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS).toBe(5 * 60 * 60 * 1000);
+  });
+
+  it('validates session account and switch schemas', () => {
+    expect(oarSessionAccountSchema.parse({ vendor: 'claude', accountId: 'acct-1' })).toEqual({
+      vendor: 'claude',
+      accountId: 'acct-1',
+    });
+    expect(() => oarSessionAccountSchema.parse({ vendor: 'claude', accountId: '' })).toThrow();
+
+    const switchRecord = accountSwitchRecordSchema.parse({
+      event: ACCOUNT_SWITCH_EVENT,
+      state: 'switched',
+      vendor: 'codex',
+      fromAccountId: 'a1',
+      toAccountId: 'a2',
+      automatic: true,
+    });
+    expect(switchRecord.state).toBe('switched');
+
+    const switchedRow = accountSwitchedContentSchema.parse({
+      kind: ACCOUNT_SWITCHED_KIND,
+      machineId: 'm1',
+      machineName: 'MacBook',
+      vendor: 'claude',
+      fromLabel: 'Work',
+      toLabel: 'Personal',
+      automatic: false,
+      moved: 2,
+    });
+    expect(switchedRow.moved).toBe(2);
+  });
+
+  it('classifies structured quota and rate-limit failures while prioritizing auth failures', () => {
+    expect(isQuotaOrRateLimitError(null)).toBe(false);
+    expect(isQuotaOrRateLimitError(undefined)).toBe(false);
+    expect(isQuotaOrRateLimitError('quota')).toBe(false);
+    expect(isQuotaOrRateLimitError(429)).toBe(false);
+    expect(isQuotaOrRateLimitError(['quota'])).toBe(false);
+
+    expect(
+      isQuotaOrRateLimitError({
+        failure: 'auth',
+        status: 429,
+        message: 'quota exceeded',
+      }),
+    ).toBe(false);
+    expect(
+      isQuotaOrRateLimitError({
+        outcome: { failure: 'auth', code: 'rate_limited' },
+        status: 429,
+      }),
+    ).toBe(false);
+
+    expect(isQuotaOrRateLimitError({ failure: 'quota' })).toBe(true);
+    expect(isQuotaOrRateLimitError({ failure: 'rate_limited' })).toBe(true);
+    expect(isQuotaOrRateLimitError({ outcome: 'rate_limited' })).toBe(true);
+    expect(isQuotaOrRateLimitError({ code: 'quota' })).toBe(true);
+    expect(isQuotaOrRateLimitError({ code: 'rate_limited' })).toBe(true);
+    expect(isQuotaOrRateLimitError({ status: 429 })).toBe(true);
+    expect(isQuotaOrRateLimitError({ outcome: { failure: 'quota' } })).toBe(true);
+    expect(isQuotaOrRateLimitError({ outcome: { failure: 'rate_limited' } })).toBe(true);
+    expect(isQuotaOrRateLimitError({ outcome: { code: 'quota' } })).toBe(true);
+    expect(isQuotaOrRateLimitError({ outcome: { code: 'rate_limited' } })).toBe(true);
+
+    expect(
+      isQuotaOrRateLimitError({
+        failure: 'timeout',
+        status: 500,
+        outcome: { failure: 'unknown', code: 'internal' },
+      }),
+    ).toBe(false);
+    expect(isQuotaOrRateLimitError(Object.create({ failure: 'quota' }))).toBe(false);
+  });
+
+  it('matches free-text quota and rate-limit patterns without false positives', () => {
+    expect(isQuotaOrRateLimitError({ reason: 'Monthly quota exhausted' })).toBe(true);
+    expect(isQuotaOrRateLimitError({ message: 'HTTP 429 Too Many Requests' })).toBe(true);
+    expect(isQuotaOrRateLimitError({ error: 'API rate-limit triggered' })).toBe(true);
+    expect(isQuotaOrRateLimitError({ code: 'Usage limit exceeded for plan' })).toBe(true);
+
+    expect(
+      isQuotaOrRateLimitError({
+        reason: 'Failed to generate response',
+        message: 12345,
+        error: null,
+      }),
+    ).toBe(false);
+    expect(isQuotaOrRateLimitError({})).toBe(false);
+  });
+
+  it('extracts reset epoch timestamps across supported field aliases', () => {
+    expect(quotaResetsAtOf(null)).toBeNull();
+    expect(quotaResetsAtOf(['2026-01-01T00:00:00Z'])).toBeNull();
+    expect(quotaResetsAtOf({})).toBeNull();
+
+    expect(quotaResetsAtOf({ resetsAt: 1700000000123.9 })).toBe(1700000000123);
+    expect(
+      quotaResetsAtOf({
+        resetsAt: Number.NaN,
+        retryAt: 1700000000500,
+      }),
+    ).toBe(1700000000500);
+    expect(
+      quotaResetsAtOf({
+        resetsAt: Number.POSITIVE_INFINITY,
+        resumesAt: '2026-12-16T05:00:00.000Z',
+      }),
+    ).toBe(Date.parse('2026-12-16T05:00:00.000Z'));
+    expect(
+      quotaResetsAtOf({
+        resumesAt: 'not-a-date',
+        resetAt: '2026-12-16T06:00:00.000Z',
+      }),
+    ).toBe(Date.parse('2026-12-16T06:00:00.000Z'));
+    expect(quotaResetsAtOf({ retry_at: 1700000000999 })).toBe(1700000000999);
+    expect(quotaResetsAtOf({ resetsAt: 'invalid-date' })).toBeNull();
+  });
+});
