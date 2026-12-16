@@ -400,7 +400,7 @@ export function summarize(opts, { taskRuns: rawTaskRuns, coordRuns }, waiting) {
   const done = taskRuns.filter((run) => run.status === 'done').length;
   const failed = taskRuns.filter((run) => run.status === 'failed').length;
   const stopped = taskRuns.filter((run) => run.status === 'stopped').length;
-  const decided = taskRuns.length - stopped;
+  const decided = done + failed;
   const waits = taskRuns
     .flatMap((run) => (run.worker === null ? [] : [run.worker]))
     .filter((worker) => worker.createdAt >= opts.sinceMs && worker.createdAt < opts.untilMs)

@@ -536,3 +536,36 @@ test('code-task exam excludes infra crashes, ENOSPC, and zero-cost no-task runs 
   const lines = formatEvalSection(section);
   assert.ok(lines.some((line) => line.includes('code-task exam:') && line.includes('2 infra')));
 });
+
+test('issue-5473: active running tasks do not count as failures in successRateExcludingStops', () => {
+  const runs = [
+    ...Array.from({ length: 9 }, (_, i) => ({
+      id: `done-${i}`,
+      at: OAR_AT,
+      status: 'done',
+      todoId: `t-d-${i}`,
+      title: `done ${i}`,
+      failureText: null,
+      models: ['gemini-4-neon'],
+      worker: null,
+    })),
+    ...Array.from({ length: 2 }, (_, i) => ({
+      id: `run-${i}`,
+      at: OAR_AT,
+      status: 'running',
+      todoId: `t-r-${i}`,
+      title: `running ${i}`,
+      failureText: null,
+      models: ['gemini-4-neon'],
+      worker: null,
+    })),
+  ];
+  const summary = summarize(
+    OPTS,
+    { taskRuns: runs, coordRuns: [] },
+    { waitingTasks: 0, withoutReason: [] },
+  );
+  assert.equal(summary.taskRuns.done, 9);
+  assert.equal(summary.taskRuns.other, 2);
+  assert.equal(summary.taskRuns.successRateExcludingStops, 1);
+});
