@@ -14,6 +14,7 @@ import {
 } from './build-stop-phase.js';
 import { closeOarWorkerCardsForSession } from './oar-control-plane-hooks.js';
 import { expireStoppingSession, STOP_ACK_TIMEOUT_MS } from './oar-stop-timeout.js';
+import { cancelPendingOarSessionFollowups } from './oar-worker-dispatch.js';
 import { notifyCoordinatorOfStoppedWorker } from './oar-worker-todo-sync.js';
 import {
   isEndedOarSessionStatus,
@@ -65,6 +66,7 @@ export function stopOarWorker(
       .where(eq(session.id, sessionRow.id))
       .run();
     cancelQuotaWaitControl(deps.db, sessionRow.id, now);
+    cancelPendingOarSessionFollowups(deps.db, sessionRow.id);
     closeOarWorkerCardsForSession(deps, sessionRow.id);
     return { delivered, status: 'disposed' };
   }
@@ -80,6 +82,7 @@ export function stopOarWorker(
     .where(eq(session.id, sessionRow.id))
     .run();
   cancelQuotaWaitControl(deps.db, sessionRow.id, now);
+  cancelPendingOarSessionFollowups(deps.db, sessionRow.id);
   closeOarWorkerCardsForSession(deps, sessionRow.id);
   if (delivered) {
     const timeoutMs = options.timeoutMs ?? STOP_ACK_TIMEOUT_MS;

@@ -492,64 +492,8 @@ export function createChiefRoutes(ctx: AppContext) {
       const id = c.req.param('id');
       const row = ctx.db.select().from(session).where(eq(session.id, id)).get();
       if (row && row.teamId === ctx.team.id && row.kind === 'worker') {
-        const settled = new Set([
-          'completed',
-          'failed',
-          'disposed',
-          'aborted',
-          'interrupted',
-          'warm_idle',
-        ]);
-        if (settled.has(row.status) || row.status === 'stopping') {
-          return c.json({ ok: true, aborted: false, status: row.status });
-        }
-        const { closeOarWorkerCardsForSession } = await import(
-          './services/oar-control-plane-hooks.js'
-        );
-        const { sendOarWorkerControl } = await import('./services/queued-send.js');
-        const { settleOarWorkerTodoStopped } = await import('./services/oar-worker-todo-sync.js');
-        const { oarStreamStoreOf } = await import('./services/oar-worker-dispatch-context.js');
-        closeOarWorkerCardsForSession({ db: ctx.db }, id);
-        let sent = false;
-        try {
-          sent = sendOarWorkerControl(
-            { db: ctx.db, hub: ctx.hub, machineHub: ctx.machineHub } as never,
-            row as never,
-            'abort',
-            { reason: 'owner_abort', offlineTolerant: true },
-          );
-        } catch {}
-        const now = Date.now();
-        try {
-          // Record the abort while the session is still live: a settled session refuses appends.
-          const store = oarStreamStoreOf(ctx);
-          const epochRecords = store
-            .readAll(id)
-            .filter((record) => record.runEpoch === row.runEpoch);
-          const last = epochRecords[epochRecords.length - 1];
-          await store.append({
-            sessionId: id,
-            runEpoch: row.runEpoch,
-            records: [
-              {
-                oarSeq: (last?.oarSeq ?? -1) + 1,
-                at: now,
-                kind: 'lifecycle',
-                payload: { event: 'turn_aborted', reason: 'owner_abort' },
-              },
-            ],
-          });
-        } catch {}
-        ctx.db
-          .update(session)
-          .set({ status: 'failed', closedAt: now, updatedAt: now })
-          .where(and(eq(session.id, id), eq(session.teamId, ctx.team.id)))
-          .run();
-        try {
-          settleOarWorkerTodoStopped(svcOf(ctx), { id, teamId: ctx.team.id, kind: 'worker' });
-        } catch {}
-        const fresh = ctx.db.select().from(session).where(eq(session.id, id)).get();
-        return c.json({ ok: true, aborted: true, status: fresh?.status ?? 'failed', sent });
+        const { stopOarSessionByOwner } = await import('./routes-oar-streams.js');
+        return c.json(await stopOarSessionByOwner(ctx, id, { allowHelper: false }));
       }
       throw notFound(`conversation ${id}`);
     })

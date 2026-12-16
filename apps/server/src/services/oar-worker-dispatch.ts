@@ -65,6 +65,7 @@ import type {
   OarWorkerReconcileScope,
   OarWorkerSessionHub as SessionHub,
 } from './oar-worker-dispatch-deps.js';
+import { assertProjectWritable } from './project-writable.js';
 import { coordinatorRuleRow, workPolicyFor } from './routing-rules.js';
 import { grantedSecretNames, openEnvSecretValues } from './secrets.js';
 import { activeServerPiProviders } from './server-host-accounts.js';
@@ -3084,6 +3085,26 @@ function updateFollowup(
     .run();
 }
 
+const PENDING_OAR_FOLLOWUP_STATES = ['queued_offline', 'relayed', 'resuming'] as const;
+
+export function cancelPendingOarSessionFollowups(
+  db: Db,
+  sessionIds: string | readonly string[],
+): number {
+  const ids = Array.isArray(sessionIds) ? sessionIds : [sessionIds];
+  if (ids.length === 0) return 0;
+  const result = db
+    .delete(oarSessionFollowup)
+    .where(
+      and(
+        inArray(oarSessionFollowup.sessionId, ids),
+        inArray(oarSessionFollowup.state, [...PENDING_OAR_FOLLOWUP_STATES]),
+      ),
+    )
+    .run();
+  return result.changes;
+}
+
 function listPendingFollowupsForSession(db: Db, sessionId: string): FollowupRow[] {
   return db
     .select()
@@ -3091,7 +3112,7 @@ function listPendingFollowupsForSession(db: Db, sessionId: string): FollowupRow[
     .where(
       and(
         eq(oarSessionFollowup.sessionId, sessionId),
-        inArray(oarSessionFollowup.state, ['queued_offline', 'relayed', 'resuming']),
+        inArray(oarSessionFollowup.state, [...PENDING_OAR_FOLLOWUP_STATES]),
       ),
     )
     .orderBy(asc(oarSessionFollowup.createdAt), asc(sql`rowid`))
@@ -3802,6 +3823,7 @@ export async function relayOarWorkerInput(
   const origin = opts?.origin ?? 'user';
   const row = sessionRow(deps.db, sessionId);
   if (!row || row.teamId !== deps.teamId) throw notFound(`OAR session ${sessionId}`);
+  if (row.projectId !== null) assertProjectWritable(deps.db, row.teamId, row.projectId);
   const machineId = row.machineId;
   if (machineId === null) throw new HttpError(409, 'OAR session has no runner.');
 

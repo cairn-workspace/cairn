@@ -88,6 +88,7 @@ import {
 } from './services/oar-stream-store.js';
 import {
   allowedPiProviderIds,
+  cancelPendingOarSessionFollowups,
   clearPendingOarWorkerInput,
   confirmPendingOarWorkerInput,
   dispatchOarWorker,
@@ -1670,92 +1671,7 @@ export function createOarStreamRoutes(ctx: AppContext) {
 
     .post('/api/oar/sessions/:id/stop', async (c) => {
       const sessionId = c.req.param('id');
-      const row = sessionRow(ctx, sessionId);
-      if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
-      if (row.kind !== 'worker' && row.kind !== 'helper') {
-        throw new HttpError(409, 'Only worker or helper sessions can be stopped');
-      }
-      const settled = new Set([
-        'completed',
-        'failed',
-        'disposed',
-        'aborted',
-        'interrupted',
-        'warm_idle',
-      ]);
-      if (settled.has(row.status) || row.status === 'stopping') {
-        return c.json({ ok: true, aborted: false, status: row.status });
-      }
-      closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), sessionId);
-      const controlDeps = { db: ctx.db, hub: ctx.hub, machineHub: ctx.machineHub };
-      let sent = false;
-      try {
-        sent = sendOarWorkerControl(controlDeps as never, row as never, 'abort', {
-          reason: 'owner_abort',
-          offlineTolerant: true,
-        });
-      } catch {
-        // offlineTolerant handles offline; keep stop idempotent/clean.
-      }
-      const now = Date.now();
-      try {
-        // Record the abort while the session is still live: a settled session refuses appends.
-        const store = oarStreamStoreOf(ctx);
-        const epochRecords = store
-          .readAll(sessionId)
-          .filter((record) => record.runEpoch === row.runEpoch);
-        const last = epochRecords[epochRecords.length - 1];
-        const oarSeq = (last?.oarSeq ?? -1) + 1;
-        await store.append({
-          sessionId,
-          runEpoch: row.runEpoch,
-          records: [
-            {
-              oarSeq,
-              at: now,
-              kind: 'lifecycle',
-              payload: { event: 'turn_aborted', reason: 'owner_abort' },
-            },
-          ],
-        });
-      } catch {
-        // runner may have already recorded terminal outcome
-      }
-      if (row.kind === 'worker') {
-        cascadeStopHelpersForParent(ctx.db, sessionId, now);
-      }
-      ctx.db
-        .update(session)
-        .set({
-          status: row.kind === 'helper' ? 'interrupted' : 'failed',
-          queuedAt: null,
-          closedAt: now,
-          updatedAt: now,
-        })
-        .where(and(eq(session.id, sessionId), eq(session.teamId, ctx.team.id)))
-        .run();
-      if (row.kind === 'helper' && row.parentSessionId !== null) {
-        recordHelperReport(ctx.db, {
-          teamId: ctx.team.id,
-          helperSessionId: sessionId,
-          parentSessionId: row.parentSessionId,
-          turn: row.runEpoch,
-          outcome: 'aborted',
-          summary: 'Helper stopped by owner.',
-          now,
-        });
-      }
-      if (row.kind === 'worker') {
-        try {
-          settleOarWorkerTodoStopped(svcOf(ctx), {
-            id: sessionId,
-            teamId: ctx.team.id,
-            kind: 'worker',
-          });
-        } catch {}
-      }
-      const fresh = sessionRow(ctx, sessionId);
-      return c.json({ ok: true, aborted: true, status: fresh?.status ?? 'failed', sent });
+      return c.json(await stopOarSessionByOwner(ctx, sessionId, { allowHelper: true }));
     })
 
     .post('/api/oar/sessions/:id/handoff', async (c) => {
@@ -2048,4 +1964,97 @@ export function createOarStreamRoutes(ctx: AppContext) {
       });
     });
   return sub1;
+}
+
+export async function stopOarSessionByOwner(
+  ctx: AppContext,
+  sessionId: string,
+  options: { allowHelper?: boolean } = {},
+): Promise<{ ok: true; aborted: boolean; status: string; sent?: boolean }> {
+  const row = sessionRow(ctx, sessionId);
+  if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
+  const allowed =
+    options.allowHelper === false
+      ? row.kind === 'worker'
+      : row.kind === 'worker' || row.kind === 'helper';
+  if (!allowed) {
+    throw new HttpError(409, 'Only worker or helper sessions can be stopped');
+  }
+  const settled = new Set([
+    'completed',
+    'failed',
+    'disposed',
+    'aborted',
+    'interrupted',
+    'warm_idle',
+  ]);
+  if (settled.has(row.status) || row.status === 'stopping') {
+    return { ok: true, aborted: false, status: row.status };
+  }
+  cancelPendingOarSessionFollowups(ctx.db, sessionId);
+  closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), sessionId);
+  const controlDeps = { db: ctx.db, hub: ctx.hub, machineHub: ctx.machineHub };
+  let sent = false;
+  try {
+    sent = sendOarWorkerControl(controlDeps as never, row as never, 'abort', {
+      reason: 'owner_abort',
+      offlineTolerant: true,
+    });
+  } catch {}
+  const now = Date.now();
+  try {
+    const store = oarStreamStoreOf(ctx);
+    const epochRecords = store
+      .readAll(sessionId)
+      .filter((record) => record.runEpoch === row.runEpoch);
+    const last = epochRecords[epochRecords.length - 1];
+    const oarSeq = (last?.oarSeq ?? -1) + 1;
+    await store.append({
+      sessionId,
+      runEpoch: row.runEpoch,
+      records: [
+        {
+          oarSeq,
+          at: now,
+          kind: 'lifecycle',
+          payload: { event: 'turn_aborted', reason: 'owner_abort' },
+        },
+      ],
+    });
+  } catch {}
+  if (row.kind === 'worker') {
+    cascadeStopHelpersForParent(ctx.db, sessionId, now);
+  }
+  ctx.db
+    .update(session)
+    .set({
+      status: row.kind === 'helper' ? 'interrupted' : 'failed',
+      queuedAt: null,
+      closedAt: now,
+      updatedAt: now,
+    })
+    .where(and(eq(session.id, sessionId), eq(session.teamId, ctx.team.id)))
+    .run();
+  if (row.kind === 'helper' && row.parentSessionId !== null) {
+    recordHelperReport(ctx.db, {
+      teamId: ctx.team.id,
+      helperSessionId: sessionId,
+      parentSessionId: row.parentSessionId,
+      turn: row.runEpoch,
+      outcome: 'aborted',
+      summary: 'Helper stopped by owner.',
+      now,
+    });
+  }
+  if (row.kind === 'worker') {
+    try {
+      settleOarWorkerTodoStopped(svcOf(ctx), {
+        id: sessionId,
+        teamId: ctx.team.id,
+        kind: 'worker',
+      });
+    } catch {}
+  }
+  const fresh = sessionRow(ctx, sessionId);
+  return { ok: true, aborted: true, status: fresh?.status ?? 'failed', sent };
 }

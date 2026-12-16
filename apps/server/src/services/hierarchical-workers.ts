@@ -8,7 +8,7 @@ import type {
 } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { helperReport, session } from '../db/schema.js';
+import { helperReport, oarSessionFollowup, session } from '../db/schema.js';
 import { isTopModelMember } from './top-models.js';
 
 const _GIB = 1024 * 1024 * 1024;
@@ -313,6 +313,14 @@ export function cascadeStopHelpersForParent(
         updatedAt: now,
       })
       .where(inArray(session.id, stoppedHelperIds))
+      .run();
+    db.delete(oarSessionFollowup)
+      .where(
+        and(
+          inArray(oarSessionFollowup.sessionId, stoppedHelperIds),
+          inArray(oarSessionFollowup.state, ['queued_offline', 'relayed', 'resuming']),
+        ),
+      )
       .run();
   }
 
