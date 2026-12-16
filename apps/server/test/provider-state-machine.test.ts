@@ -8,6 +8,7 @@ import type {
   Runtime,
   SessionOptions,
 } from '@cairn/oar-runtime';
+import { OAR_MANAGED_HARNESSES } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { startCoordinator } from '../src/coordinator/index.js';
@@ -25,6 +26,7 @@ import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
 import { sendChiefMessage } from '../src/services/chief.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
+import { providerQuotaCooldownUntil } from '../src/services/oar-worker-dispatch.js';
 import { ProviderCredentialStateMachine } from '../src/services/provider-state-machine.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
@@ -873,5 +875,26 @@ describe('provider credential state machine', () => {
     const row = await waitForRow(s.db, runtime, `${s.team.id}:${runtime}`);
     expect(row).toMatchObject({ state: 'usage_limit' });
     expect(rowOf(s.db, 'anthropic', `${s.team.id}:anthropic`)).toBeUndefined();
+  });
+
+  test('billing exhaustion latches usage_limit with cooldown across all 24 OAR harnesses and custom API providers', () => {
+    const db = openMemoryDb();
+    const now = 1_700_000_000_000;
+    const sm = new ProviderCredentialStateMachine(db, () => now);
+    const providers = [...OAR_MANAGED_HARNESSES.map((h) => h.id), 'anthropic-ultra'];
+    for (const provider of providers) {
+      const row = sm.recordFailure({
+        provider,
+        credentialFingerprint: `team-1:${provider}`,
+        failure: 'billing',
+        status: 400,
+        reason: 'Your credit balance is too low to access the Anthropic API.',
+      });
+      expect(row.state, `${provider} state`).toBe('usage_limit');
+      expect(row.detail?.failure, `${provider} detail.failure`).toBe('billing');
+      expect(providerQuotaCooldownUntil(db, 'team-1', provider, now), `${provider} cooldown`).toBe(
+        now + 60_000,
+      );
+    }
   });
 });

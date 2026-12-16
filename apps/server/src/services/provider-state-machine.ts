@@ -79,7 +79,13 @@ function classifyFailure(input: ProviderFailureEvidence): ProviderCredentialStat
   ) {
     return 'credential_terminal';
   }
-  if (input.failure === 'quota' || input.failure === 'rate_limited') return 'usage_limit';
+  if (
+    input.failure === 'quota' ||
+    input.failure === 'rate_limited' ||
+    input.failure === 'billing'
+  ) {
+    return 'usage_limit';
+  }
   if (
     input.status === 403 ||
     input.verificationUrl ||

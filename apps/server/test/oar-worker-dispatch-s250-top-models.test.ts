@@ -138,4 +138,37 @@ describe('s250 ④ an unnamed-model task walks team_top_models in order', () => 
     expect(res.session.runtime).toBe('claude');
     expect(res.modelFallback).toBeUndefined();
   });
+
+  test('#1 billing exhaustion cools down and fails over unpinned task to #2 while pinned model stays on #1', async () => {
+    const { s, machineId } = seed({ claude: 'signed-in', codex: 'signed-in' });
+    s.ctx.providerCredentialStateMachine.recordFailure({
+      provider: 'claude',
+      credentialFingerprint: `${s.team.id}:claude`,
+      failure: 'billing',
+      status: 400,
+      reason: 'Your credit balance is too low to access the Anthropic API.',
+    });
+
+    const unpinned = await dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {
+      prompt: 'unpinned task after billing failure',
+      clientMessageId: 'issue-5478-unpinned',
+    });
+    expect(unpinned.status).toBe('opening');
+    expect(unpinned.machineId).toBe(machineId);
+    expect(unpinned.session.runtime).toBe('codex');
+    expect(unpinned.modelFallback).toEqual({
+      from: 'claude-code/claude-sonnet-4-6',
+      to: 'codex/gpt-5.5',
+      reason: 'rate_limited',
+    });
+
+    const pinned = await dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {
+      prompt: 'pinned task after billing failure',
+      clientMessageId: 'issue-5478-pinned',
+      routeOverrideModel: { provider: 'claude-code', modelId: 'claude-sonnet-4-6' },
+    });
+    expect(pinned.status).toBe('rate_limited');
+    expect(pinned.session.runtime).toBe('claude');
+    expect(pinned.modelFallback).toBeUndefined();
+  });
 });

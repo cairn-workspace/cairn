@@ -2895,6 +2895,7 @@
           "apps/server/test/provider-order.test.ts",
           "apps/server/test/provider-probe-models.test.ts",
           "apps/server/test/provider-rename.test.ts",
+          "apps/server/test/provider-state-machine.test.ts",
           "apps/server/test/provider-test-connection.test.ts",
           "apps/server/test/provider-usage.test.ts",
           "apps/server/test/providers-installed-accounts.test.ts",
