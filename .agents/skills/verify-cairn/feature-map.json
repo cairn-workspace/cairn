@@ -4110,6 +4110,7 @@
         "vp": [],
         "unit": [
           "apps/server/test/action-proposals.test.ts",
+          "apps/server/test/action-registry.test.ts",
           "apps/server/test/archived-push.test.ts",
           "apps/server/test/card-i18n.test.ts",
           "apps/server/test/chief-question-atomic.test.ts",

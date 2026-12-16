@@ -6,13 +6,20 @@ import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import {
   actionJournal,
+  actionProposal,
   chief,
+  chiefMessage,
   chiefThread,
   project as projectTable,
   team as teamTable,
+  todo as todoTable,
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
-import { executeAction, undoJournalEntry } from '../src/services/action-registry.js';
+import {
+  executeAction,
+  oarMeteredDispatchAction,
+  undoJournalEntry,
+} from '../src/services/action-registry.js';
 import { createPairedDevice } from '../src/services/paired-devices.js';
 import { bootServer, req } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
@@ -512,6 +519,214 @@ describe('owner journal and proposal routes', () => {
       'run',
       'undo-refused',
     ]);
+    s.dispose();
+  });
+});
+
+describe('proposal binding and approval cards', () => {
+  function seedThread(s: ReturnType<typeof world>, threadId = 'thread-bind') {
+    s.db
+      .insert(chief)
+      .values({ id: 'chief-bind', userId: s.user.id, teamId: s.team.id, createdAt: 1 })
+      .run();
+    s.db
+      .insert(chiefThread)
+      .values({
+        id: threadId,
+        chiefId: 'chief-bind',
+        userId: s.user.id,
+        teamId: s.team.id,
+        title: threadId,
+        createdAt: 1,
+        updatedAt: 1,
+        sessionId: threadId,
+        sessionOpenedAt: 1,
+      })
+      .run();
+    return threadId;
+  }
+
+  function cardQuestions(s: ReturnType<typeof world>, threadId: string): string[] {
+    return s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, threadId))
+      .all()
+      .flatMap((row) => {
+        const parsed = (
+          typeof row.content === 'string' ? JSON.parse(row.content) : row.content
+        ) as { questions?: { question?: string }[] };
+        return (parsed.questions ?? []).map((q) => q.question ?? '');
+      });
+  }
+
+  test('oarMeteredDispatchAction never allows standing grants', () => {
+    expect(oarMeteredDispatchAction.class).toBe('confirm-once');
+    expect(oarMeteredDispatchAction.standingGrant).toBe(false);
+    expect(
+      oarMeteredDispatchAction.targetOf({
+        sessionId: 'sess-1',
+        runtime: 'claude',
+        provider: 'anthropic',
+        modelId: 'claude-sonnet',
+        prompt: 'continue',
+      }),
+    ).toBe('sess-1');
+  });
+
+  test('todo.delete binds existing todo versions into a proposal card and 404s when any todo is missing', () => {
+    const s = world();
+    const threadId = seedThread(s);
+    s.db
+      .insert(todoTable)
+      .values({
+        id: 'todo-1',
+        teamId: s.team.id,
+        projectId: 'project-a',
+        seqNum: 1,
+        title: 'Ship release',
+        phase: 'todo',
+        phaseAt: 1,
+        v: 3,
+      })
+      .run();
+    const proposed = executeAction(
+      { db: s.db, reposDir: s.reposDir, locale: 'en' },
+      {
+        id: 'todo.delete',
+        input: { todoIds: ['todo-1'] },
+        actor: 'coordinator',
+        surface: 'coordinator',
+        teamId: s.team.id,
+        threadId,
+      },
+    );
+    expect(proposed.status).toBe('pending');
+    if (proposed.status !== 'pending') throw new Error('expected pending');
+    const row = s.db
+      .select()
+      .from(actionProposal)
+      .where(eq(actionProposal.id, proposed.proposalId))
+      .get();
+    expect(JSON.parse(row?.inputJson ?? '{}')).toMatchObject({
+      todoIds: ['todo-1'],
+      versions: { 'todo-1': 3 },
+    });
+    expect(cardQuestions(s, threadId).join('\n')).toContain('Ship release');
+    expectStatus(
+      () =>
+        executeAction(
+          { db: s.db, reposDir: s.reposDir, locale: 'en' },
+          {
+            id: 'todo.delete',
+            input: { todoIds: ['todo-1', 'todo-missing'] },
+            actor: 'coordinator',
+            surface: 'coordinator',
+            teamId: s.team.id,
+            threadId,
+          },
+        ),
+      404,
+    );
+    s.dispose();
+  });
+
+  test('project.delete renders a project-specific approval card naming the project', () => {
+    const s = world();
+    const threadId = seedThread(s);
+    const proposed = executeAction(
+      { db: s.db, reposDir: s.reposDir, locale: 'en' },
+      {
+        id: 'project.delete',
+        input: { projectId: 'project-a' },
+        actor: 'coordinator',
+        surface: 'coordinator',
+        teamId: s.team.id,
+        threadId,
+      },
+    );
+    expect(proposed.status).toBe('pending');
+    const questions = cardQuestions(s, threadId).join('\n');
+    expect(questions).toContain('Alpha');
+    expect(questions).not.toContain('project.delete');
+    s.dispose();
+  });
+
+  test('outbound connector actions order, format, filter, and scope-check proposal cards', () => {
+    const s = world();
+    const threadId = seedThread(s);
+    const teamConnector: ActionEntry = {
+      id: 'connector.gmail.send',
+      inputSchema: z.unknown(),
+      outputSchema: z.object({ authorized: z.literal(true) }).strict(),
+      scope: 'team',
+      class: 'submit',
+      standingGrant: false,
+      inverse: null,
+      surfaces: ['coordinator'],
+      targetOf: () => 'gmail:outbound',
+    };
+    const projectExternal: ActionEntry = {
+      id: 'external.deploy',
+      inputSchema: z.object({ projectId: z.string().min(1) }).strict(),
+      outputSchema: z.object({ authorized: z.literal(true) }).strict(),
+      scope: 'project',
+      class: 'submit',
+      standingGrant: false,
+      inverse: null,
+      surfaces: ['coordinator'],
+      targetOf: (input) => (input as { projectId: string }).projectId,
+    };
+    const longSubject = 'S'.repeat(85);
+    const proposed = executeAction(
+      { db: s.db, reposDir: s.reposDir, locale: 'en' },
+      {
+        id: teamConnector.id,
+        input: {
+          custom_count: 42,
+          empty_str: '',
+          null_val: null,
+          undef_val: undefined,
+          body: 'line 1\u0007ok\nline 2',
+          subject: longSubject,
+          to: 'alice@example.com',
+        },
+        actor: 'coordinator',
+        surface: 'coordinator',
+        teamId: s.team.id,
+        threadId,
+        registry: [teamConnector, projectExternal],
+      },
+    );
+    expect(proposed.status).toBe('pending');
+    const question = cardQuestions(s, threadId).join('\n');
+    expect(question).toContain('To: alice@example.com');
+    expect(question).not.toContain('"alice@example.com"');
+    expect(question).toContain(`> ${longSubject}`);
+    expect(question).toContain('> line 1 ok\n> line 2');
+    expect(question).toContain('custom_count: 42');
+    expect(question).not.toContain('empty_str');
+    expect(question).not.toContain('null_val');
+    expect(question).not.toContain('undef_val');
+    expect(question.indexOf('alice@example.com')).toBeLessThan(question.indexOf(longSubject));
+    expect(question.indexOf(longSubject)).toBeLessThan(question.indexOf('line 1 ok'));
+    expect(question.indexOf('line 1 ok')).toBeLessThan(question.indexOf('custom_count'));
+    expectStatus(
+      () =>
+        executeAction(
+          { db: s.db, reposDir: s.reposDir, locale: 'en' },
+          {
+            id: projectExternal.id,
+            input: { projectId: 'missing-project' },
+            actor: 'coordinator',
+            surface: 'coordinator',
+            teamId: s.team.id,
+            threadId,
+            registry: [teamConnector, projectExternal],
+          },
+        ),
+      404,
+    );
     s.dispose();
   });
 });
