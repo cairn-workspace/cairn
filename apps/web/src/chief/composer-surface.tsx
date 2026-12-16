@@ -18,6 +18,7 @@ import { useNarrow } from '../board/use-narrow.js';
 import { CHAT_BODY_CLS } from '../components/chat/chat-body.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
+import { HOME_COMPOSER_CLS } from '../components/sheet.js';
 import { Button } from '../components/ui/button.js';
 import {
   DropdownMenu,
@@ -50,8 +51,6 @@ export const SEND_ICON_CLS = 'size-4.5';
 export const ROUND_HIT_CLS =
   'group/round -mx-1.5 -mt-1 -mb-2 size-11 flex-none cursor-pointer rounded-full border-0 bg-transparent p-0 text-foreground hover:bg-transparent dark:hover:bg-transparent aria-expanded:bg-transparent';
 export const ROUND_FACE_CLS = 'grid size-8 place-items-center rounded-full';
-export const HOME_COMPOSER_CLS =
-  'mx-auto mb-[max(var(--composer-bottom-gap),env(safe-area-inset-bottom))] w-[calc(100%-2rem)] max-w-chat flex-none';
 export const MENU_CONTENT_CLS = 'w-auto max-w-80 min-w-56';
 // The composer's resting edge stays put while focused: focus shows the caret only (Rex's palette field).
 export const COMPOSER_FIELD_CLS = 'shadow-(--e1)';
