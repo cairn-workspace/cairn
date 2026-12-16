@@ -350,27 +350,34 @@ export function ModelPanes({
     </div>
   );
 
-  const providerList = (
+  const providerRows = providers.map((provider, i) => (
+    <ProviderRow
+      key={provider.key}
+      provider={provider}
+      shown={i === shownIndex}
+      highlighted={column === 'provider' && providerHi === i + 1}
+      tab={sheet}
+      rowRef={bind(`p${i + 1}`)}
+      onShow={() => showProvider(i)}
+    />
+  ));
+  const providerList = sheet ? (
     <div
-      {...{ role: sheet ? 'tablist' : 'listbox', 'aria-label': t('服务商') }}
+      role="tablist"
+      aria-label={t('服务商')}
       data-testid="composer-model-providers"
-      className={cn(
-        sheet
-          ? 'flex flex-none gap-1.5 overflow-x-auto overscroll-contain border-b border-border px-2 py-2'
-          : 'flex min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain border-r border-border p-1',
-      )}
+      className="flex flex-none gap-1.5 overflow-x-auto overscroll-contain border-b border-border px-2 py-2"
     >
-      {providers.map((provider, i) => (
-        <ProviderRow
-          key={provider.key}
-          provider={provider}
-          shown={i === shownIndex}
-          highlighted={column === 'provider' && providerHi === i + 1}
-          tab={sheet}
-          rowRef={bind(`p${i + 1}`)}
-          onShow={() => showProvider(i)}
-        />
-      ))}
+      {providerRows}
+    </div>
+  ) : (
+    <div
+      role="listbox"
+      aria-label={t('服务商')}
+      data-testid="composer-model-providers"
+      className="flex min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain border-r border-border p-1"
+    >
+      {providerRows}
     </div>
   );
 
@@ -385,7 +392,7 @@ export function ModelPanes({
     >
       <div
         role="listbox"
-        aria-label={t('跟随项目默认')}
+        aria-label={t('默认模型')}
         className="flex-none border-b border-border p-1"
       >
         {follow}
