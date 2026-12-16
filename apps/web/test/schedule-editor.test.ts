@@ -1,11 +1,22 @@
 import type { ScheduleRecord } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
+import { ApiError } from '../src/api/client.js';
 import { mapSchedules } from '../src/api/mappers-resources.js';
 import type { ScheduleRecord as DisplaySchedule } from '../src/fixtures/records.js';
 import { EN } from '../src/i18n/en.js';
 import { type TFunc, translate } from '../src/i18n/translate.js';
 import { scheduleSummary, scheduleUnnamedCron } from '../src/pages/schedule-summary.js';
-import { scheduleBody, scheduleDraft, scheduleEnded, schedulePauseReason, scheduleTime, scheduleTitle, scheduleViewState, toWireSchedule } from '../src/schedules/schedule-model.js';
+import {
+  scheduleBody,
+  scheduleDraft,
+  scheduleEnded,
+  schedulePauseReason,
+  scheduleSaveError,
+  scheduleTime,
+  scheduleTitle,
+  scheduleViewState,
+  toWireSchedule,
+} from '../src/schedules/schedule-model.js';
 
 const NOW = Date.UTC(2026, 10, 4, 12);
 const t: TFunc = (source, vars) => translate('zh', {}, source, vars);
@@ -279,5 +290,22 @@ describe('schedule editor wire values', () => {
       kind: 'daily',
       at: expect.any(Number),
     });
+  });
+
+  test('maps server cron and archived-project errors to specific actionable copy', () => {
+    const en: TFunc = (source, vars) => translate('en', EN, source, vars);
+    const badCron = new ApiError(400, 'invalid schedule cron expression or timezone');
+    expect(scheduleSaveError(badCron, t)).toBe('Cron 表达式或时区有误，请检查后重试。');
+    expect(scheduleSaveError(badCron, en)).toBe(
+      'The cron expression or timezone is invalid. Check it and try again.',
+    );
+
+    const archived = new ApiError(409, 'project p1 is archived; unarchive it before changing it');
+    expect(scheduleSaveError(archived, t)).toBe(
+      '所属项目已归档，取消归档后才能修改或运行定时任务。',
+    );
+    expect(scheduleSaveError(archived, en)).toBe(
+      'This project is archived. Unarchive it before editing or running schedules.',
+    );
   });
 });

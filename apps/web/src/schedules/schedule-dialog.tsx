@@ -18,7 +18,6 @@ import { Textarea } from '../components/ui/textarea.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
 import type { ScheduleRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
-import { describeError } from '../lib/error-copy.js';
 import { scheduleWhen } from '../pages/schedule-summary.js';
 import { ScheduleFields } from './schedule-fields.js';
 import {
@@ -27,6 +26,7 @@ import {
   scheduleBody,
   scheduleDraft,
   schedulePauseReason,
+  scheduleSaveError,
   scheduleTitle,
   scheduleToday,
   scheduleViewState,
@@ -56,12 +56,6 @@ const RUN_STATUS: Record<string, string> = {
   started: '运行中',
   stopped: '已停止',
   timed_out: '等待超时',
-};
-
-const SCHEDULE_VALIDATION_KEYS: Record<string, true> = {
-  'Cron 需要 5 段：分 时 日 月 周。': true,
-  '请选择这个时区里有效的日期和时间。': true,
-  '单次定时要选一个将来的时间。': true,
 };
 
 export function WebhookUrlRevealDialog({
@@ -246,11 +240,7 @@ function ScheduleEditor({
       onDone();
     } catch (failure) {
       setError({
-        text:
-          describeError(failure, t, { serverText: false }) ??
-          (failure instanceof Error && failure.message in SCHEDULE_VALIDATION_KEYS
-            ? t(failure.message)
-            : t('定时未能保存，请重试。')),
+        text: scheduleSaveError(failure, t),
         ...(failure instanceof Error ? { detail: failure.message } : {}),
       });
     }
@@ -283,7 +273,7 @@ function ScheduleEditor({
     } catch (failure) {
       setConfirmRotate(false);
       setError({
-        text: describeError(failure, t, { serverText: false }) ?? t('定时未能保存，请重试。'),
+        text: scheduleSaveError(failure, t),
         ...(failure instanceof Error ? { detail: failure.message } : {}),
       });
     }

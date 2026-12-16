@@ -1,6 +1,7 @@
 import type { CreateScheduleBody, ScheduleRecord } from '@cairn/shared';
 import type { ScheduleRecord as DisplaySchedule } from '../fixtures/records.js';
 import type { TFunc } from '../i18n/translate.js';
+import { describeError } from '../lib/error-copy.js';
 
 export type ScheduleTrigger =
   | 'once'
@@ -197,6 +198,29 @@ export function schedulePauseReason(reason: string, t: TFunc): string {
   if (known !== undefined) return t(known);
   if (trimmed.startsWith('git commit failed')) return t('提交代码时被仓库检查拦下，本轮未能完成');
   return /\n|error|failed|exit|timed?\s*out/i.test(trimmed) ? t('运行出错，已停用') : reason;
+}
+
+const SCHEDULE_VALIDATION_KEYS: Record<string, true> = {
+  'Cron 需要 5 段：分 时 日 月 周。': true,
+  '请选择这个时区里有效的日期和时间。': true,
+  '单次定时要选一个将来的时间。': true,
+};
+
+export function scheduleSaveError(failure: unknown, t: TFunc): string {
+  if (failure instanceof Error) {
+    const msg = failure.message;
+    if (msg in SCHEDULE_VALIDATION_KEYS) return t(msg);
+    if (/invalid schedule cron expression or timezone/i.test(msg)) {
+      return t('Cron 表达式或时区有误，请检查后重试。');
+    }
+    if (/is archived|archived project/i.test(msg)) {
+      return t('所属项目已归档，取消归档后才能修改或运行定时任务。');
+    }
+    if (/choose a future time/i.test(msg)) {
+      return t('单次定时要选一个将来的时间。');
+    }
+  }
+  return describeError(failure, t, { serverText: false }) ?? t('定时未能保存，请重试。');
 }
 
 export function scheduleEnded(schedule: {

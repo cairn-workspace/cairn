@@ -1860,6 +1860,10 @@ export const EN: Record<string, string> = {
   '服务器按{timezone}计算 Cron。': 'Cron is evaluated by the server in {timezone}.',
   'Cron 需要 5 段：分 时 日 月 周。': 'Use five cron fields: minute hour day month weekday.',
   'Cron 表达式有误': 'Fix the cron expression',
+  'Cron 表达式或时区有误，请检查后重试。':
+    'The cron expression or timezone is invalid. Check it and try again.',
+  '所属项目已归档，取消归档后才能修改或运行定时任务。':
+    'This project is archived. Unarchive it before editing or running schedules.',
   先选择任务: 'Pick a task first',
   '整点运行可能会晚几分钟开始。': 'Runs on the hour may start a few minutes late.',
   '自定义 Cron': 'Custom cron',

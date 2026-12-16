@@ -619,4 +619,31 @@ describe('PATCH /api/schedules/{id} enabled (pause and resume)', () => {
     expect((await patch(s, created.id, { enabled: 'no' })).status).toBe(400);
     expect((await patch(s, created.id, { enabled: false, kind: 'once' })).status).toBe(400);
   });
+
+  test('archived projects reject POST, PUT, and PATCH schedule mutations with 409', async () => {
+    const s = await withTodo();
+    const created = await createDaily(s);
+    const archived = await req(s.app, 'POST', `/api/projects/${s.projectId}/archive`, {});
+    expect(archived.status).toBe(200);
+
+    const at = Date.now() + DAY;
+    const createRes = await req(s.app, 'POST', '/api/schedules', {
+      todoId: s.todoDoc.id,
+      kind: 'daily',
+      at,
+      tz: TZ,
+    });
+    expect(createRes.status).toBe(409);
+
+    const updateRes = await req(s.app, 'PUT', `/api/schedules/${created.id}`, {
+      kind: 'daily',
+      at,
+      tz: TZ,
+      prompt: 'updated on archived project',
+    });
+    expect(updateRes.status).toBe(409);
+
+    const patchRes = await patch(s, created.id, { enabled: false });
+    expect(patchRes.status).toBe(409);
+  });
 });
