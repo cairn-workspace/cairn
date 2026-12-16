@@ -935,7 +935,6 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
         readonly autoUnlockConfigured: boolean;
       }
     | undefined;
-  let macLockCheckedAt = Number.NEGATIVE_INFINITY;
   const scheduledTimers = new Set<ReturnType<typeof setTimeout>>();
   let controllerClosed = false;
 
@@ -1054,15 +1053,11 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     };
   };
 
-  const refreshMacLockState = (force = false): void => {
+  const refreshMacLockState = (): void => {
     if (!lockDetectionEnabled) return;
-    if (!force && cachedMacLockState !== undefined && Date.now() - macLockCheckedAt < 2_000) {
-      return;
-    }
     const prev = cachedMacLockState;
     const next = readCurrentMacLockState();
     cachedMacLockState = next;
-    macLockCheckedAt = Date.now();
     if (
       prev !== undefined &&
       (prev.screenLocked !== next.screenLocked ||
@@ -1085,7 +1080,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     lockPollTimer = setTimeout(() => {
       lockPollTimer = undefined;
       if (controllerClosed) return;
-      refreshMacLockState(true);
+      refreshMacLockState();
       scheduleLockPoll();
     }, delay);
     lockPollTimer.unref?.();
@@ -1261,7 +1256,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
       void refreshMacPerms(true);
     }
     if (lockDetectionEnabled && cachedMacLockState === undefined) {
-      refreshMacLockState(true);
+      refreshMacLockState();
     }
     schedulePermPoll();
     scheduleLockPoll();
@@ -1285,7 +1280,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
       await linuxController.refresh();
     }
     await refreshMacPerms(false);
-    refreshMacLockState(true);
+    refreshMacLockState();
     return current();
   };
 

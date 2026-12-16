@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { type AddressInfo, createConnection, createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1080,5 +1080,171 @@ describe('connectDesktopScreen Linux warm pool lifecycle', () => {
     expect(failedChildren[0]?.kill).toHaveBeenCalledWith('SIGTERM');
     expect(warmPool.get(':0')).toBeUndefined();
     warmPool.dispose();
+  });
+});
+
+describe('macOS Screen Sharing probe, binary resolution, and lockscreen polling', () => {
+  function makeMacCuaHome(): string {
+    const dir = makeTempDir('cairn-mac-cua-');
+    const binDir = join(dir, 'Applications', 'CuaDriver.app', 'Contents', 'MacOS');
+    const binPath = join(binDir, 'cua-driver');
+    mkdirSync(binDir, { recursive: true });
+    writeFileSync(binPath, '#!/bin/sh\nexit 0\n', 'utf8');
+    chmodSync(binPath, 0o755);
+    return dir;
+  }
+
+  test('probeMacScreenSharingPort settles once on connect+error and returns ready:false on timeout', async () => {
+    const connectSocket = new PassThrough();
+    const destroySpy = vi.spyOn(connectSocket, 'destroy');
+    const ok = await probeMacScreenSharingPort({
+      timeoutMs: 200,
+      openSocket: () => {
+        queueMicrotask(() => {
+          connectSocket.emit('connect');
+          connectSocket.emit('error', new Error('late error'));
+        });
+        return asSocket(connectSocket);
+      },
+    });
+    expect(ok).toEqual({ ready: true });
+    expect(destroySpy).toHaveBeenCalledTimes(1);
+
+    const hangSocket = new PassThrough();
+    const timedOut = await probeMacScreenSharingPort({
+      timeoutMs: 20,
+      openSocket: () => asSocket(hangSocket),
+    });
+    expect(timedOut.ready).toBe(false);
+    expect(timedOut.detail).toMatch(/timed out/);
+  });
+
+  test('resolveCuaDriverBinary and probeDesktop honor env.HOME, deps.home, darwinAppDirs, and macLockState', () => {
+    const fakeHome = makeMacCuaHome();
+    const expectedBin = join(
+      fakeHome,
+      'Applications',
+      'CuaDriver.app',
+      'Contents',
+      'MacOS',
+      'cua-driver',
+    );
+
+    expect(resolveCuaDriverBinary({ platform: 'darwin', env: { HOME: fakeHome } })).toBe(
+      expectedBin,
+    );
+
+    const viaHome = probeDesktop({
+      platform: 'darwin',
+      env: {},
+      home: fakeHome,
+      macPermissions: { accessibility: 'granted', screenRecording: 'granted' },
+      macScreenSharing: { ready: true },
+      macLockState: { screenLocked: true, loginWindow: true, autoUnlockConfigured: true },
+    });
+    expect(viaHome.ready).toBe(true);
+    expect(viaHome.screenLocked).toBe(true);
+    expect(viaHome.loginWindow).toBe(true);
+    expect(viaHome.autoUnlockConfigured).toBe(true);
+
+    const viaAppDirs = probeDesktop({
+      platform: 'darwin',
+      env: {},
+      darwinAppDirs: [join(fakeHome, 'Applications')],
+      macPermissions: { accessibility: 'granted', screenRecording: 'granted' },
+      macScreenSharing: { ready: true },
+      macLockState: { screenLocked: false, loginWindow: false, autoUnlockConfigured: false },
+    });
+    expect(viaAppDirs.ready).toBe(true);
+    expect(viaAppDirs.screenLocked).toBe(false);
+    expect(viaAppDirs.loginWindow).toBeUndefined();
+    expect(viaAppDirs.autoUnlockConfigured).toBeUndefined();
+  });
+
+  test('createDesktopController forwards darwinAppDirs, caches lock state, polls changes, and clears timer on close', async () => {
+    const fakeHome = makeMacCuaHome();
+    let lock = { screenLocked: false, loginWindow: false };
+    let autoUnlock = false;
+    const readMacLockscreen = vi.fn(() => ({
+      ...lock,
+      onConsole: !lock.loginWindow,
+      source: 'ioreg' as const,
+    }));
+    const onStateChange = vi.fn();
+
+    const controller = createDesktopController({
+      cairnHome: makeTempDir('cairn-mac-lock-'),
+      platform: 'darwin',
+      arch: 'arm64',
+      env: {},
+      darwinAppDirs: [join(fakeHome, 'Applications')],
+      readMacPermissions: async () => ({ accessibility: 'granted', screenRecording: 'granted' }),
+      probeMacScreenSharing: async () => ({ ready: true }),
+      readMacLockscreen,
+      hasMacAutoUnlock: () => autoUnlock,
+      lockPollMs: 15,
+      onStateChange,
+    });
+
+    const initial = controller.current();
+    expect(initial.screenLocked).toBe(false);
+    expect(onStateChange).toHaveBeenCalledTimes(0);
+    expect(readMacLockscreen).toHaveBeenCalledTimes(1);
+
+    controller.current();
+    expect(readMacLockscreen).toHaveBeenCalledTimes(1);
+
+    await controller.refresh();
+    const first = controller.current();
+    expect(first.ready).toBe(true);
+    expect(first.screenLocked).toBe(false);
+    onStateChange.mockClear();
+
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(onStateChange).toHaveBeenCalledTimes(0);
+
+    lock = { screenLocked: true, loginWindow: false };
+    await new Promise((resolve) => setTimeout(resolve, 35));
+    expect(onStateChange).toHaveBeenCalledTimes(1);
+
+    lock = { screenLocked: true, loginWindow: true };
+    await new Promise((resolve) => setTimeout(resolve, 35));
+    expect(onStateChange).toHaveBeenCalledTimes(2);
+
+    autoUnlock = true;
+    await new Promise((resolve) => setTimeout(resolve, 35));
+    expect(onStateChange).toHaveBeenCalledTimes(3);
+
+    const clearTimeoutSpy = vi.spyOn(globalThis, 'clearTimeout');
+    await controller.close();
+    expect(clearTimeoutSpy).toHaveBeenCalled();
+    clearTimeoutSpy.mockRestore();
+  });
+
+  test('createDesktopController turns probeMacScreenSharing rejections into screen-sharing-off with fallback detail', async () => {
+    const fakeHome = makeMacCuaHome();
+    for (const [err, expectedDetail] of [
+      [new Error('probe boom'), 'probe boom'],
+      [new Error(''), 'macOS Screen Sharing unavailable'],
+    ] as const) {
+      const ctrl = createDesktopController({
+        cairnHome: makeTempDir('cairn-mac-probe-err-'),
+        platform: 'darwin',
+        arch: 'arm64',
+        env: {},
+        darwinAppDirs: [join(fakeHome, 'Applications')],
+        readMacPermissions: async () => ({ accessibility: 'granted', screenRecording: 'granted' }),
+        probeMacScreenSharing: async () => {
+          throw err;
+        },
+      });
+      await ctrl.refresh();
+      expect(ctrl.current()).toMatchObject({
+        ready: false,
+        reason: 'screen-sharing-off',
+        detail: expectedDetail,
+      });
+      await ctrl.close();
+    }
   });
 });
