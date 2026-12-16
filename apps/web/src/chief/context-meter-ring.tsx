@@ -140,14 +140,10 @@ export function contextGlyphProps(context: ContextMeterReading | null, filled: n
 export function ContextMeterPanel({
   context,
   breakdown = null,
-  onCompact,
-  compacting = false,
   className,
 }: {
   context: ContextMeterReading;
   breakdown?: OarContextBreakdown | null;
-  onCompact?: (() => void) | undefined;
-  compacting?: boolean | undefined;
   className?: string;
 }) {
   const { t } = useI18n();
@@ -221,21 +217,6 @@ export function ContextMeterPanel({
           ))}
         </dl>
       )}
-      {onCompact !== undefined && (
-        <div className="mt-2.5 flex justify-end border-t border-(--hairline) pt-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            data-testid="context-panel-compact-btn"
-            disabled={compacting}
-            onClick={onCompact}
-            className="h-6 cursor-pointer px-2 text-caption font-normal text-(--text-secondary) hover:bg-(--menu-hover) hover:text-foreground"
-          >
-            {compacting ? t('压缩中…') : t('压缩上下文')}
-          </Button>
-        </div>
-      )}
     </section>
   );
 }
@@ -246,8 +227,6 @@ export type ContextMeterRingProps = {
   loading?: boolean;
   breakdown?: OarContextBreakdown | null;
   onLoadBreakdown?: (() => void) | undefined;
-  onCompact?: (() => void) | undefined;
-  compacting?: boolean | undefined;
 };
 
 export function ContextMeterRing({
@@ -255,8 +234,6 @@ export function ContextMeterRing({
   loading = false,
   breakdown = null,
   onLoadBreakdown,
-  onCompact,
-  compacting = false,
 }: ContextMeterRingProps) {
   const { t } = useI18n();
   if (loading || !contextMeterShows(context)) return null;
@@ -299,12 +276,7 @@ export function ContextMeterRing({
         collisionPadding={16}
         className="w-65 p-3.5"
       >
-        <ContextMeterPanel
-          context={context}
-          breakdown={breakdown}
-          onCompact={onCompact}
-          compacting={compacting}
-        />
+        <ContextMeterPanel context={context} breakdown={breakdown} />
       </PopoverContent>
     </Popover>
   );

@@ -34,16 +34,7 @@ export async function fetchCompactionSegment(input: {
   );
 }
 
-const COMPACT_SUFFIX = '/compact';
 const CONTEXT_BREAKDOWN_SUFFIX = '/context-breakdown';
-
-export async function compactChiefThread(input: {
-  teamId: string;
-  threadId: string;
-}): Promise<{ ok: boolean; route?: string; reason?: string }> {
-  const path = `/api/teams/${encodeURIComponent(input.teamId)}/chief/threads/${encodeURIComponent(input.threadId)}${COMPACT_SUFFIX}`;
-  return api.post<{ ok: boolean; route?: string; reason?: string }>(path, {});
-}
 
 export async function fetchChiefContextBreakdown(input: {
   teamId: string;
