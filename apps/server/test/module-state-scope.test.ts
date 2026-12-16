@@ -78,6 +78,7 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/routes-oar-streams.ts:TEARDOWN_ERROR_EVENTS': 'constant lookup table',
   'apps/server/src/services/oar-pi-turn-lock-extension.ts:PASSTHROUGH_TOOLS':
     'constant lookup table inside the generated extension source',
+  'apps/server/src/services/oar-stream-compact.ts:PRESERVED_METADATA_KEYS': 'constant lookup table',
   'apps/server/src/services/scheduler.ts:INPUT_ACCEPTING_OAR_WORKER_STATUSES':
     'constant lookup table',
   'apps/server/src/services/scheduler.ts:BUSY_OAR_WORKER_STATUSES': 'constant lookup table',

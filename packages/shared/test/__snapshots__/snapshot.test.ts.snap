@@ -10521,6 +10521,27 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
               ],
               "type": "object",
             },
+            "execution": {
+              "additionalProperties": false,
+              "properties": {
+                "machineId": {
+                  "type": "string",
+                },
+                "modelId": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "provider": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "runtime": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+              },
+              "type": "object",
+            },
             "failureClass": {
               "type": [
                 "string",
@@ -19972,6 +19993,27 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         "items",
         "skipped",
       ],
+      "type": "object",
+    },
+    "execution": {
+      "additionalProperties": false,
+      "properties": {
+        "machineId": {
+          "type": "string",
+        },
+        "modelId": {
+          "minLength": 1,
+          "type": "string",
+        },
+        "provider": {
+          "minLength": 1,
+          "type": "string",
+        },
+        "runtime": {
+          "minLength": 1,
+          "type": "string",
+        },
+      },
       "type": "object",
     },
     "failureClass": {

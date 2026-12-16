@@ -13,6 +13,29 @@ test('project instructions save, survive reload and clear back to empty', async 
   const patches: unknown[] = [];
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
+  await page.addInitScript(() => {
+    class FakeEventSource {
+      static CONNECTING = 0;
+      static OPEN = 1;
+      static CLOSED = 2;
+      readonly CONNECTING = 0;
+      readonly OPEN = 1;
+      readonly CLOSED = 2;
+      readyState = 1;
+      onopen: (() => void) | null = null;
+      onmessage: ((e: { data: string }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(readonly url: string) {
+        queueMicrotask(() => this.onopen?.());
+      }
+      close() {
+        this.readyState = 2;
+      }
+      addEventListener() {}
+      removeEventListener() {}
+    }
+    Object.defineProperty(window, 'EventSource', { configurable: true, value: FakeEventSource });
+  });
   await page.route('**/api/**', (route) =>
     route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } }),
   );

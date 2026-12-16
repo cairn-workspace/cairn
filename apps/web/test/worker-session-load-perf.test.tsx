@@ -40,6 +40,12 @@ import { descendants, type ElementNode, installDom, TestEvent } from './mini-dom
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const roots: Root[] = [];
+
+function mountDomRoot(node: unknown): Root {
+  const root = createRoot(node as HTMLElement);
+  roots.push(root);
+  return root;
+}
 afterEach(async () => {
   await act(async () => {
     while (roots.length > 0) roots.pop()?.unmount();
@@ -95,12 +101,13 @@ describe('worker session transcript load performance and stability', () => {
       name: 'bash',
       output: 'complete output payload',
     });
-    const fetcher = vi.fn(async () => ({
-      ok: true,
-      status: 200,
-      statusText: 'OK',
-      json: async () => ({ record: fullRecord }),
-    })) as unknown as Parameters<typeof readOarSessionRecord>[2];
+    const fetcher: NonNullable<Parameters<typeof readOarSessionRecord>[2]> = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ record: fullRecord }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
 
     const loaded = await readOarSessionRecord('session/perf', 42, fetcher);
     expect(fetcher).toHaveBeenCalledWith(
@@ -204,8 +211,7 @@ describe('worker session transcript load performance and stability', () => {
 
   test('OarStepTrace paginates large step runs lazily and expands progressively on demand', async () => {
     const { host } = installDom();
-    const root = createRoot(host as unknown as HTMLElement);
-    roots.push(root);
+    const root = mountDomRoot(host);
     const steps = Array.from({ length: 120 }, (_, i) =>
       displayItemOfStreamRecord(
         makeRecord(i + 1, 'tool', {
@@ -254,8 +260,7 @@ describe('worker session transcript load performance and stability', () => {
 
   test('expanding a compacted ToolRow lazily loads full detail and caps huge rendered output until expanded', async () => {
     const { host } = installDom();
-    const root = createRoot(host as unknown as HTMLElement);
-    roots.push(root);
+    const root = mountDomRoot(host);
     const fullOutput = `${'A'.repeat(13_500)}END_SENTINEL`;
     const fetchSpy = vi.fn(async () => ({
       ok: true,
@@ -338,8 +343,7 @@ describe('worker session transcript load performance and stability', () => {
 
   test('ChatImage reuses remembered natural dimensions without flashing placeholder on remount', async () => {
     const { host } = installDom();
-    const root = createRoot(host as unknown as HTMLElement);
-    roots.push(root);
+    const root = mountDomRoot(host);
     const src = '/api/attachments/att-perf-shot';
     const imgUrl = `${src}?w=960`;
 

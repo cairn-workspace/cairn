@@ -1,12 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { maybeCompressImageFile } from './attachments.js';
-
-const originalCreateImageBitmap = globalThis.createImageBitmap;
-const originalDocument = globalThis.document;
+import { maybeCompressImageFile } from '../src/api/attachments.js';
 
 afterEach(() => {
-  globalThis.createImageBitmap = originalCreateImageBitmap;
-  globalThis.document = originalDocument;
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -27,21 +23,18 @@ describe('maybeCompressImageFile', () => {
 
   it('downscales and re-encodes large jpeg images', async () => {
     const close = vi.fn();
-    globalThis.createImageBitmap = vi.fn(
-      async () => ({ width: 4000, height: 3000, close }) as unknown as ImageBitmap,
-    );
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 4000, height: 3000, close })));
     const drawImage = vi.fn();
     const toBlob = vi.fn((cb: BlobCallback) =>
       cb(new Blob([new Uint8Array(900 * 1024)], { type: 'image/jpeg' })),
     );
-    globalThis.document = {
-      createElement: vi.fn(() => ({
-        width: 0,
-        height: 0,
-        getContext: () => ({ drawImage }),
-        toBlob,
-      })),
-    } as unknown as Document;
+    const createElement = vi.fn(() => ({
+      width: 0,
+      height: 0,
+      getContext: () => ({ drawImage }),
+      toBlob,
+    }));
+    vi.stubGlobal('document', { createElement });
 
     const file = makeFile('photo.jpg', 'image/jpeg', 8 * 1024 * 1024);
     const out = await maybeCompressImageFile(file);
@@ -52,8 +45,7 @@ describe('maybeCompressImageFile', () => {
     expect(out.size).toBe(900 * 1024);
     expect(globalThis.document.createElement).toHaveBeenCalledWith('canvas');
     expect(drawImage).toHaveBeenCalledTimes(1);
-    const canvas = (globalThis.document.createElement as ReturnType<typeof vi.fn>).mock.results[0]
-      ?.value as { width: number; height: number };
+    const canvas = createElement.mock.results[0]?.value as { width: number; height: number };
     expect(canvas.width).toBe(2560);
     expect(canvas.height).toBe(1920);
     expect(close).toHaveBeenCalledTimes(1);
@@ -61,21 +53,18 @@ describe('maybeCompressImageFile', () => {
 
   it('keeps original when compressed output is not smaller', async () => {
     const close = vi.fn();
-    globalThis.createImageBitmap = vi.fn(
-      async () => ({ width: 4000, height: 3000, close }) as unknown as ImageBitmap,
-    );
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 4000, height: 3000, close })));
     const drawImage = vi.fn();
     const toBlob = vi.fn((cb: BlobCallback) =>
       cb(new Blob([new Uint8Array(9 * 1024 * 1024)], { type: 'image/jpeg' })),
     );
-    globalThis.document = {
-      createElement: vi.fn(() => ({
-        width: 0,
-        height: 0,
-        getContext: () => ({ drawImage }),
-        toBlob,
-      })),
-    } as unknown as Document;
+    const createElement = vi.fn(() => ({
+      width: 0,
+      height: 0,
+      getContext: () => ({ drawImage }),
+      toBlob,
+    }));
+    vi.stubGlobal('document', { createElement });
 
     const file = makeFile('photo.jpg', 'image/jpeg', 8 * 1024 * 1024);
     const out = await maybeCompressImageFile(file);
@@ -86,37 +75,32 @@ describe('maybeCompressImageFile', () => {
 
   it('keeps original when bitmap has zero dimensions or decoding fails', async () => {
     const close = vi.fn();
-    globalThis.document = { createElement: vi.fn() } as unknown as Document;
-    globalThis.createImageBitmap = vi.fn(
-      async () => ({ width: 0, height: 100, close }) as unknown as ImageBitmap,
-    );
+    vi.stubGlobal('document', { createElement: vi.fn() });
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 0, height: 100, close })));
     const file = makeFile('broken.jpg', 'image/jpeg', 2 * 1024 * 1024);
     await expect(maybeCompressImageFile(file)).resolves.toBe(file);
     expect(close).toHaveBeenCalledTimes(1);
 
-    globalThis.createImageBitmap = vi.fn(async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => {
       throw new Error('decode failed');
-    });
+    }));
     await expect(maybeCompressImageFile(file)).resolves.toBe(file);
   });
 
   it('re-encodes oversized png without jpeg quality parameter', async () => {
     const close = vi.fn();
-    globalThis.createImageBitmap = vi.fn(
-      async () => ({ width: 1600, height: 1200, close }) as unknown as ImageBitmap,
-    );
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 1600, height: 1200, close })));
     const drawImage = vi.fn();
     const toBlob = vi.fn((cb: BlobCallback) =>
       cb(new Blob([new Uint8Array(600 * 1024)], { type: 'image/png' })),
     );
-    globalThis.document = {
-      createElement: vi.fn(() => ({
-        width: 0,
-        height: 0,
-        getContext: () => ({ drawImage }),
-        toBlob,
-      })),
-    } as unknown as Document;
+    const createElement = vi.fn(() => ({
+      width: 0,
+      height: 0,
+      getContext: () => ({ drawImage }),
+      toBlob,
+    }));
+    vi.stubGlobal('document', { createElement });
 
     const file = makeFile('shot.png', 'image/png', 3 * 1024 * 1024);
     const out = await maybeCompressImageFile(file);

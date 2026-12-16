@@ -175,6 +175,10 @@ function compactValue(
 export function compactWorkerStreamRecord(record: StreamRecord): StreamRecord {
   if (record.kind !== 'tool') return record;
   if (gitReceiptOfStreamPayload(record.payload) !== null) return record;
+  const serialized = JSON.stringify(record.payload);
+  if (serialized !== undefined && serialized.length <= WORKER_TOOL_PREVIEW_TOTAL_CHARS) {
+    return record;
+  }
   const state: CompactState = {
     truncated: false,
     remainingChars: WORKER_TOOL_PREVIEW_TOTAL_CHARS,
