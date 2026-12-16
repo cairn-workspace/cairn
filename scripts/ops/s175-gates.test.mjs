@@ -11,6 +11,7 @@ import { deriveCodeInventory, evaluateFeatureInventory } from './feature-invento
 import {
   buildStrykerArgs,
   evaluateMutationReport,
+  generateMutantsForRanges,
   parseChangedLineRanges,
   runMutationGateCli,
 } from './mutation-gate.mjs';
@@ -238,6 +239,46 @@ describe('s175-tests-that-find-real-bugs gates', () => {
       assert.equal(payload.ok, true);
       assert.equal(payload.ranges.length, 1);
       assert.equal(payload.ranges[0].file, 'apps/server/src/sample.ts');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('mutation-gate skips multi-line TypeScript type alias and interface blocks while mutating runtime code', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cairn-mutation-types-'));
+    try {
+      fs.mkdirSync(path.join(tmpDir, 'apps/server/src'), { recursive: true });
+      const rel = 'apps/server/src/type-block.ts';
+      fs.writeFileSync(
+        path.join(tmpDir, rel),
+        [
+          'type SwitchEligibilityResult =',
+          '  | { readonly ok: true }',
+          "  | { readonly ok: false; readonly reason: 'non-subscription' };",
+          '',
+          'export interface ToggleConfig {',
+          '  readonly enabled: true;',
+          '  readonly fallback: false;',
+          '}',
+          '',
+          'export function check(x: boolean): SwitchEligibilityResult {',
+          "  if (x === true) return { ok: false, reason: 'non-subscription' };",
+          '  return { ok: true };',
+          '}',
+          '',
+        ].join('\n'),
+      );
+
+      const mutants = generateMutantsForRanges(tmpDir, [{ file: rel, start: 1, end: 13 }], {
+        maxMutants: 20,
+      });
+      const lines = mutants.map((m) => m.line);
+      assert.deepEqual(
+        lines.filter((line) => line <= 8),
+        [],
+        `expected zero mutants in type/interface declarations, got lines ${JSON.stringify(lines)}`,
+      );
+      assert.deepEqual(lines, [11, 12]);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

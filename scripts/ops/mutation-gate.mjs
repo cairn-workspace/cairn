@@ -111,13 +111,117 @@ export function evaluateMutationReport(report, { minScore = 60 } = {}) {
   };
 }
 
+function stripStringsAndLineComment(line) {
+  let out = '';
+  let quote = null;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    const next = line[i + 1];
+    if (quote) {
+      if (ch === '\\') {
+        i += 1;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '/' && next === '/') break;
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+function delimiterDelta(code) {
+  let brace = 0;
+  let paren = 0;
+  let bracket = 0;
+  for (const ch of code) {
+    if (ch === '{') brace += 1;
+    else if (ch === '}') brace -= 1;
+    else if (ch === '(') paren += 1;
+    else if (ch === ')') paren -= 1;
+    else if (ch === '[') bracket += 1;
+    else if (ch === ']') bracket -= 1;
+  }
+  return { brace, paren, bracket };
+}
+
+export function findTypeOnlyLineNumbers(lines) {
+  const typeLines = new Set();
+  let mode = null;
+  let braceDepth = 0;
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let sawOpenBrace = false;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const lineNum = i + 1;
+    const trimmed = lines[i].trim();
+    const code = stripStringsAndLineComment(trimmed);
+
+    if (mode === null) {
+      if (/^(?:export\s+)?interface\b/.test(code)) {
+        mode = 'interface';
+        braceDepth = 0;
+        parenDepth = 0;
+        bracketDepth = 0;
+        sawOpenBrace = false;
+      } else if (/^(?:export\s+)?type\s+[A-Za-z_$]/.test(code)) {
+        mode = 'type';
+        braceDepth = 0;
+        parenDepth = 0;
+        bracketDepth = 0;
+        sawOpenBrace = false;
+      } else {
+        continue;
+      }
+    } else if (
+      mode === 'type' &&
+      braceDepth === 0 &&
+      parenDepth === 0 &&
+      bracketDepth === 0 &&
+      trimmed !== '' &&
+      !trimmed.startsWith('//') &&
+      !trimmed.startsWith('/*') &&
+      !trimmed.startsWith('*') &&
+      !/^[|&?:=,>)}\]<]/.test(code)
+    ) {
+      mode = null;
+      i -= 1;
+      continue;
+    }
+
+    typeLines.add(lineNum);
+    const delta = delimiterDelta(code);
+    if (code.includes('{')) sawOpenBrace = true;
+    braceDepth = Math.max(0, braceDepth + delta.brace);
+    parenDepth = Math.max(0, parenDepth + delta.paren);
+    bracketDepth = Math.max(0, bracketDepth + delta.bracket);
+
+    const balanced = braceDepth === 0 && parenDepth === 0 && bracketDepth === 0;
+    if (mode === 'interface' && sawOpenBrace && balanced) {
+      mode = null;
+    } else if (mode === 'type' && balanced && code.trimEnd().endsWith(';')) {
+      mode = null;
+    }
+  }
+
+  return typeLines;
+}
+
 export function generateMutantsForRanges(repoRoot, ranges, { maxMutants = 20 } = {}) {
   const mutants = [];
   for (const range of ranges) {
     const absPath = path.resolve(repoRoot, range.file);
     if (!fs.existsSync(absPath)) continue;
     const lines = fs.readFileSync(absPath, 'utf8').split('\n');
+    const typeOnlyLines = findTypeOnlyLineNumbers(lines);
     for (let lineNum = range.start; lineNum <= Math.min(range.end, lines.length); lineNum += 1) {
+      if (typeOnlyLines.has(lineNum)) continue;
       const originalLine = lines[lineNum - 1];
       const trimmed = originalLine.trim();
       if (
@@ -127,6 +231,7 @@ export function generateMutantsForRanges(repoRoot, ranges, { maxMutants = 20 } =
         trimmed.startsWith('/*') ||
         trimmed.startsWith('import ') ||
         trimmed.startsWith('export type ') ||
+        trimmed.startsWith('export interface ') ||
         trimmed.startsWith('type ') ||
         trimmed.startsWith('interface ')
       ) {
