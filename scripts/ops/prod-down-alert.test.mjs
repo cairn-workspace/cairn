@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { probeTailscalePeer, runCheck } from './prod-down-alert.mjs';
+import { probeTailscalePeer, runCheck, sendOwnerAlert } from './prod-down-alert.mjs';
 
 describe('s188 prod-down-alert external watchdog', () => {
   it('stays quiet for transient <2m outage, fires once at >=2m, and resets on recovery', async () => {
@@ -183,5 +183,159 @@ describe('s188 prod-down-alert external watchdog', () => {
     });
     assert.equal(res.reachable, true);
     assert.match(res.detail, /pong from gcloud-devbox/i);
+  });
+
+  it('probes Tailscale WireGuard data plane with --tsmp and falls back only when unsupported', () => {
+    const seenArgs = [];
+    const tsmpOk = probeTailscalePeer('http://gcloud-devbox.tailac09a9.ts.net:8787/health', {
+      tailscaleBin: 'tailscale',
+      tailscaleSocket: '',
+      execImpl: (_bin, args) => {
+        seenArgs.push(args);
+        return 'pong from gcloud-devbox (100.106.216.59, 45527) via TSMP in 117ms\n';
+      },
+    });
+    assert.equal(tsmpOk.reachable, true);
+    assert.ok(seenArgs[0].includes('--tsmp'));
+
+    const fallbackCalls = [];
+    const fallbackOk = probeTailscalePeer('http://gcloud-devbox.tailac09a9.ts.net:8787/health', {
+      tailscaleBin: 'tailscale',
+      tailscaleSocket: '',
+      execImpl: (_bin, args) => {
+        fallbackCalls.push(args);
+        if (args.includes('--tsmp')) {
+          const err = new Error('flag provided but not defined: -tsmp');
+          err.stderr = 'flag provided but not defined: -tsmp\n';
+          throw err;
+        }
+        return 'pong from gcloud-devbox (100.106.216.59) via DERP(hkg) in 92ms\n';
+      },
+    });
+    assert.equal(fallbackOk.reachable, true);
+    assert.equal(fallbackCalls.length, 2);
+    assert.ok(fallbackCalls[0].includes('--tsmp'));
+    assert.ok(!fallbackCalls[1].includes('--tsmp'));
+  });
+
+  it('suppresses duplicate alerts during flapping cooldown for same diagnosis but allows escalation to a different diagnosis', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 's188-flap-cooldown-test-'));
+    const statePath = join(dir, 'state.json');
+    const alerts = [];
+    const notifyImpl = (payload) => {
+      alerts.push(payload);
+      return [{ channel: 'github', ok: true, detail: `issue-${alerts.length}` }];
+    };
+    const abortFetch = async () => {
+      throw new Error('This operation was aborted');
+    };
+    const refusedFetch = async () => {
+      throw new Error('ECONNREFUSED');
+    };
+    const okFetch = async () => ({ status: 200 });
+    const unreachablePeer = () => ({ reachable: false, detail: 'tsmp timed out' });
+
+    try {
+      const t0 = 1_700_000_000_000;
+      await runCheck({
+        statePath,
+        nowMs: t0,
+        fetchImpl: abortFetch,
+        notifyImpl,
+        probePeerImpl: unreachablePeer,
+      });
+      const firstAlert = await runCheck({
+        statePath,
+        nowMs: t0 + 150_000,
+        fetchImpl: abortFetch,
+        notifyImpl,
+        probePeerImpl: unreachablePeer,
+      });
+      assert.equal(firstAlert.status, 'alerted');
+      assert.equal(firstAlert.diagnosis, 'tailscale-link-down');
+      assert.equal(alerts.length, 1);
+
+      const briefUp = await runCheck({
+        statePath,
+        nowMs: t0 + 210_000,
+        fetchImpl: okFetch,
+        notifyImpl,
+        probePeerImpl: unreachablePeer,
+      });
+      assert.equal(briefUp.status, 'up');
+
+      await runCheck({
+        statePath,
+        nowMs: t0 + 270_000,
+        fetchImpl: abortFetch,
+        notifyImpl,
+        probePeerImpl: unreachablePeer,
+      });
+      const suppressed = await runCheck({
+        statePath,
+        nowMs: t0 + 420_000,
+        fetchImpl: abortFetch,
+        notifyImpl,
+        probePeerImpl: unreachablePeer,
+      });
+      assert.equal(suppressed.status, 'down-suppressed');
+      assert.equal(suppressed.diagnosis, 'tailscale-link-down');
+      assert.equal(alerts.length, 1);
+
+      await runCheck({
+        statePath,
+        nowMs: t0 + 480_000,
+        fetchImpl: okFetch,
+        notifyImpl,
+        probePeerImpl: unreachablePeer,
+      });
+      await runCheck({
+        statePath,
+        nowMs: t0 + 540_000,
+        fetchImpl: refusedFetch,
+        notifyImpl,
+        probePeerImpl: unreachablePeer,
+      });
+      const escalated = await runCheck({
+        statePath,
+        nowMs: t0 + 690_000,
+        fetchImpl: refusedFetch,
+        notifyImpl,
+        probePeerImpl: unreachablePeer,
+      });
+      assert.equal(escalated.status, 'alerted');
+      assert.equal(escalated.diagnosis, 'prod-down');
+      assert.equal(alerts.length, 2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('deduplicates GitHub issue creation when an open auto:failure issue with the same prefix already exists', () => {
+    const calls = [];
+    const channels = sendOwnerAlert({
+      title: '[prod-down] Cairn prod unreachable for 2.4m',
+      body: 'Target: http://gcloud-devbox.tailac09a9.ts.net:8787/health',
+      platform: 'linux',
+      execImpl: (_bin, args) => {
+        calls.push(args);
+        if (args[0] === 'issue' && args[1] === 'list') {
+          return JSON.stringify([
+            {
+              number: 5465,
+              title: '[prod-down] Cairn prod unreachable for 2.4m',
+              url: 'https://github.com/xiechimon/cairn/issues/5465',
+            },
+          ]);
+        }
+        throw new Error('gh issue create should not be called when open duplicate exists');
+      },
+    });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][1], 'list');
+    assert.equal(channels[0].channel, 'github');
+    assert.equal(channels[0].ok, true);
+    assert.equal(channels[0].deduplicated, true);
+    assert.equal(channels[0].detail, 'https://github.com/xiechimon/cairn/issues/5465');
   });
 });
