@@ -3235,6 +3235,7 @@
           "apps/web/test/remote-access-page.test.ts",
           "apps/web/test/settings-account-layout.test.ts",
           "apps/web/test/tauri-bridge-envid-token.test.ts",
+          "packages/shared/test/owner-password.test.ts",
           "packages/shared/test/remote-access.test.ts",
           "scripts/ops/desktop-preview-onboarding-gate.test.mjs"
         ]

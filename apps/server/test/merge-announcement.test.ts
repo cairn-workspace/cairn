@@ -10,7 +10,7 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
-import type { ConversationStreamHub } from '../src/services/events.js';
+import { ConversationStreamHub } from '../src/services/events.js';
 import {
   announceMergeStepOutcome,
   mergeAnnouncementCopy,
@@ -45,8 +45,8 @@ describe('merge-announcement service', () => {
   test('announceMergeStepOutcome guards missing build/chief/thread, inserts once, and publishes idempotently', () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
-    const publishMessage = vi.fn();
-    const convHub = { publishMessage } as unknown as ConversationStreamHub;
+    const convHub = new ConversationStreamHub();
+    const publishMessage = vi.spyOn(convHub, 'publishMessage');
     const deps = { db: s.db, user: { id: s.user.id }, convHub };
 
     const projectId = newRecordId();
