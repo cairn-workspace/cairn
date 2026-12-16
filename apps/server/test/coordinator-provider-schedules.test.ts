@@ -53,7 +53,7 @@ function addToolCall(
   s: TestServer,
   threadRow: typeof chiefThread.$inferSelect,
   name: string,
-  args: Record<string, unknown>,
+  args: unknown,
   createdAt: number,
   isError = false,
 ): void {
@@ -134,9 +134,15 @@ describe('provider scheduler conversion', () => {
 
     convertProviderSchedules(deps(s), row, 'devin', claimedAt);
 
-    expect(schedulesOf(s, threadRow.id)).toMatchObject([
+    const created = schedulesOf(s, threadRow.id);
+    expect(created).toMatchObject([
       { kind: 'cron', cron: '0 9 * * 1-5', prompt: '每个工作日早上九点发简报' },
     ]);
+    const nextRunAt = created[0]?.nextRunAt ?? null;
+    expect(nextRunAt).not.toBeNull();
+    if (nextRunAt !== null) {
+      expect(notices(s, threadRow.id).join('\n')).toContain(new Date(nextRunAt).toISOString());
+    }
   });
 
   test('an unreadable vendor time creates no schedule and asks the user to set one', () => {
@@ -150,11 +156,22 @@ describe('provider scheduler conversion', () => {
       { title: '看月亮', query: '满月的时候提醒我', schedule: 'when the moon is full' },
       claimedAt + 10,
     );
+    addToolCall(s, threadRow, 'create_cron_job', null, claimedAt + 20);
+    addToolCall(
+      s,
+      threadRow,
+      'create_cron_job',
+      { title: 123, query: '数字标题', schedule: 'invalid' },
+      claimedAt + 30,
+    );
 
     convertProviderSchedules(deps(s), row, 'devin', claimedAt);
 
     expect(schedulesOf(s, threadRow.id)).toHaveLength(0);
-    expect(notices(s, threadRow.id).join('\n')).toContain('没有自动重建');
+    const joined = notices(s, threadRow.id).join('\n');
+    expect(joined).toContain('没有自动重建');
+    expect(joined).toContain('看月亮');
+    expect(joined).not.toContain('123');
   });
 
   test('a list call is reported but never converted', () => {
