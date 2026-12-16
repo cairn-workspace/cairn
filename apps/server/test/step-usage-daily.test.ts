@@ -275,6 +275,38 @@ describe('dailyUsage groups tokens by local calendar day', () => {
     ]);
     expect(usage.projects).toEqual([{ id: H.projectId, name: 'demo' }]);
   });
+
+  test('preserves priced model cost on a day that also uses an unpriced model', () => {
+    H.s.db
+      .insert(providerTable)
+      .values({
+        id: 'prov-gw-mix',
+        teamId: H.teamId,
+        providerId: 'gw',
+        label: 'Gateway',
+        baseUrl: 'http://127.0.0.1:9/v1',
+        api: 'openai-completions',
+        compat: {},
+        models: [
+          {
+            id: 'big',
+            name: 'Big Model',
+            cost: { input: 2, output: 10, cacheRead: 1, cacheWrite: 0 },
+          },
+        ],
+        createdBy: 'u',
+        createdAt: NOW,
+        updatedAt: NOW,
+      })
+      .run();
+    reportChiefTurn(H.threadId, NOW, [
+      { model: 'gw/big', input: 500_000, output: 100_000 },
+      u('gemini-4-hydrogen', 1_200_000),
+    ]);
+    const usage = dailyUsage(H.s.db, H.teamId, { days: 7, tz: SG, now: NOW });
+    expect(usage.days).toHaveLength(1);
+    expect(usage.days[0]?.cost).toBeCloseTo(2);
+  });
 });
 
 describe('GET /api/teams/:id/usage/daily', () => {

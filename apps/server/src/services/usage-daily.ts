@@ -138,11 +138,12 @@ export function dailyUsage(
   const rates = new Map(modelKeys.map((key) => [key, ratesForModel(db, teamId, key)]));
   const projectIds = [...new Set(accs.flatMap((day) => [...day.projects.keys()]))];
   const result: DailyUsageDay[] = accs.map((day) => {
-    let cost: number | null = 0;
+    let cost: number | null = null;
     for (const [key, counts] of day.models) {
       const rate = rates.get(key);
-      cost =
-        rate === undefined || cost === null ? null : cost + costFromRates(counts, rate).costTotal;
+      if (rate !== undefined) {
+        cost = (cost ?? 0) + costFromRates(counts, rate).costTotal;
+      }
     }
     return {
       date: day.date,

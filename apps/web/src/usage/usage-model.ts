@@ -119,10 +119,7 @@ export function usageSummary(days: readonly DailyUsageDay[]): UsageSummary {
     cacheWrite,
     cacheHit: cacheHitShare({ input, cacheRead, cacheWrite }),
     tasksRun: new Set(days.flatMap((day) => day.todos)).size,
-    cost:
-      days.length > 0 && days.every((day) => day.cost !== null)
-        ? sum((day) => day.cost ?? 0)
-        : null,
+    cost: days.some((day) => day.cost !== null) ? sum((day) => day.cost ?? 0) : null,
     models: ranked(days, 'models'),
     projects: ranked(days, 'projects'),
   };

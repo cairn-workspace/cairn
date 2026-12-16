@@ -41,7 +41,7 @@ describe('usageGrid', () => {
 });
 
 describe('usageSummary', () => {
-  it('counts only used days and drops the price when one day has none', () => {
+  it('counts only used days and sums priced days even when one day has none', () => {
     const summary = usageSummary([
       day('2026-11-04', { coordinator: 200, cost: 1 }),
       day('2026-11-05'),
@@ -51,6 +51,14 @@ describe('usageSummary', () => {
     expect(summary.usedDays).toBe(3);
     expect(summary.total).toBe(700);
     expect(summary.cacheHit).toBeCloseTo(0.9);
+    expect(summary.cost).toBe(2);
+  });
+
+  it('returns null cost when no day has a priced cost', () => {
+    const summary = usageSummary([
+      day('2026-11-04', { coordinator: 200, cost: null }),
+      day('2026-11-17', { tasks: 200, cost: null }),
+    ]);
     expect(summary.cost).toBeNull();
   });
 });
