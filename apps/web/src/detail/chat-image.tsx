@@ -1,6 +1,6 @@
 import { cn } from 'cn';
 import { ImageOff } from 'lucide-react';
-import { useState } from 'react';
+import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
 import { mediaFileProblem, type WorkspaceFileNotice } from '../api/workspace-file.js';
 import { FILE_NOTICE } from '../board/artifact/viewers/file-notice.js';
 import { Button } from '../components/ui/button.js';
@@ -15,6 +15,45 @@ export const MEDIA_FRAME =
 const PLACE =
   'flex aspect-[16/10] w-96 max-w-full rounded-(--radius-tile) shadow-(--e1) bg-(--surface-1)';
 const NAME_MAX = 40;
+const LOADED_IMAGE_SIZE_CACHE_MAX = 256;
+
+export interface CachedImageSize {
+  width: number;
+  height: number;
+}
+
+const loadedImageSizes = new Map<string, CachedImageSize>();
+
+export function getCachedImageSize(src: string): CachedImageSize | null {
+  const hit = loadedImageSizes.get(src);
+  if (hit === undefined) return null;
+  loadedImageSizes.delete(src);
+  loadedImageSizes.set(src, hit);
+  return hit;
+}
+
+export function rememberLoadedImageSize(src: string, width: number, height: number): void {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
+  loadedImageSizes.delete(src);
+  loadedImageSizes.set(src, { width, height });
+  while (loadedImageSizes.size > LOADED_IMAGE_SIZE_CACHE_MAX) {
+    const oldest = loadedImageSizes.keys().next().value;
+    if (oldest === undefined) break;
+    loadedImageSizes.delete(oldest);
+  }
+}
+
+export function clearLoadedImageSizeCache(): void {
+  loadedImageSizes.clear();
+}
+
+export function reservedImageFrameStyle(size: CachedImageSize | null): CSSProperties | undefined {
+  if (size === null) return undefined;
+  return {
+    aspectRatio: `${size.width} / ${size.height}`,
+    width: `min(${size.width}px, calc(min(28rem, 60dvh) * ${size.width} / ${size.height}))`,
+  };
+}
 
 type State = 'loading' | 'ready' | 'broken';
 
@@ -40,14 +79,37 @@ export function ChatImage({
   workspaceFile?: string;
 }) {
   const { t } = useI18n();
-  const [state, setState] = useState<State>('loading');
-  const [problem, setProblem] = useState<WorkspaceFileNotice | null>(null);
-  const waiting = useDelayedLoading(state === 'loading');
   const imgSrc = src.startsWith('/api/attachments/') && !src.includes('?') ? `${src}?w=960` : src;
+  const cachedSize = getCachedImageSize(imgSrc);
+  const [trackedSrc, setTrackedSrc] = useState(imgSrc);
+  const [state, setState] = useState<State>(() => (cachedSize !== null ? 'ready' : 'loading'));
+  const [naturalSize, setNaturalSize] = useState<CachedImageSize | null>(() => cachedSize);
+  const [problem, setProblem] = useState<WorkspaceFileNotice | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  if (trackedSrc !== imgSrc) {
+    setTrackedSrc(imgSrc);
+    setNaturalSize(cachedSize);
+    setState(cachedSize !== null ? 'ready' : 'loading');
+    setProblem(null);
+  }
+  useLayoutEffect(() => {
+    if (state !== 'loading') return;
+    const img = imgRef.current;
+    if (img?.complete && img.naturalWidth > 0) {
+      const size = { width: img.naturalWidth, height: img.naturalHeight };
+      rememberLoadedImageSize(imgSrc, size.width, size.height);
+      setNaturalSize(size);
+      setState('ready');
+    }
+  }, [imgSrc, state]);
+  const waiting = useDelayedLoading(state === 'loading');
   const fail = () => {
+    loadedImageSizes.delete(imgSrc);
+    setNaturalSize(null);
     setState('broken');
     void mediaFileProblem(src).then(setProblem);
   };
+  const frameStyle = state === 'ready' ? reservedImageFrameStyle(naturalSize) : undefined;
   return (
     <span
       data-testid={testId}
@@ -64,15 +126,25 @@ export function ChatImage({
       >
         {state !== 'broken' && (
           <img
+            ref={imgRef}
             src={imgSrc}
             alt={alt}
-            loading="lazy"
+            loading="eager"
             decoding="async"
-            onLoad={() => setState('ready')}
+            style={frameStyle}
+            onLoad={(event) => {
+              const target = event.currentTarget;
+              if (target.naturalWidth > 0 && target.naturalHeight > 0) {
+                const size = { width: target.naturalWidth, height: target.naturalHeight };
+                rememberLoadedImageSize(imgSrc, size.width, size.height);
+                setNaturalSize(size);
+              }
+              setState('ready');
+            }}
             onError={fail}
             className={cn(
               MEDIA_FRAME,
-              '[-webkit-user-drag:none]',
+              'h-auto [-webkit-user-drag:none]',
               state === 'loading' && 'absolute inset-0 size-full opacity-0',
             )}
           />

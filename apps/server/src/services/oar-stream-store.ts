@@ -48,7 +48,6 @@ import {
   streamAppendResponseSchema,
   streamFileRecordSchema,
   streamReadRequestSchema,
-  streamReadResponseSchema,
   streamWriteCheckpointRequestSchema,
   workspaceFileInstanceSchema,
 } from '@cairn/shared';
@@ -1122,16 +1121,46 @@ export class OarStreamStore implements RecordStream {
     } else {
       window = records.slice(-input.limit);
     }
-    const first = window[0];
+    const projected: StreamRecord[] = window.map((record) => ({
+      sessionId: record.sessionId,
+      runEpoch: record.runEpoch,
+      oarSeq: record.oarSeq,
+      globalSeq: record.globalSeq,
+      at: record.at,
+      kind: record.kind,
+      payload: record.payload,
+    }));
+    const first = projected[0];
     const nextBeforeSeq = first !== undefined && first.globalSeq > 1 ? first.globalSeq : null;
     const checkpoint = this.latestCheckpoint(input.sessionId, input.viewKind);
-    return streamReadResponseSchema.parse({
+    return {
       sessionId: input.sessionId,
-      records: window,
+      records: projected,
       checkpoint,
       latestGlobalSeq: records.length,
       nextBeforeSeq,
-    });
+    };
+  }
+
+  readRecord(sessionId: string, globalSeq: number): StreamRecord | null {
+    this.requireSession(sessionId);
+    if (!Number.isInteger(globalSeq) || globalSeq <= 0) return null;
+    const records = this.readFileRecords(sessionId);
+    const direct = records[globalSeq - 1];
+    const match =
+      direct?.globalSeq === globalSeq
+        ? direct
+        : records.find((record) => record.globalSeq === globalSeq);
+    if (match === undefined) return null;
+    return {
+      sessionId: match.sessionId,
+      runEpoch: match.runEpoch,
+      oarSeq: match.oarSeq,
+      globalSeq: match.globalSeq,
+      at: match.at,
+      kind: match.kind,
+      payload: match.payload,
+    };
   }
 
   /** Synchronous full read for trace/list projections; reads never rewrite the file. */

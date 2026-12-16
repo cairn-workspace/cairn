@@ -584,8 +584,46 @@ function topBlocks(text: string): TopBlock[] {
   return out;
 }
 
+const MARKDOWN_CACHE_MAX_ENTRIES = 256;
+const MARKDOWN_CACHE_MAX_CHARS = 100_000;
+const UNBUBBLED_BLOCK_HINT =
+  /```|~~~|\||!\[|\[[~/]\]|(?:^|\n)(?: {4}|\t|[ \t]*[-*_][ \t]*[-*_][ \t]*[-*_])/;
+
+const parsedBlocksCache = new Map<string, ChatBlock[]>();
+const bubbleGroupsCache = new Map<string, ChatBubbleGroup[]>();
+
+function readCache<T>(cache: Map<string, T>, key: string): T | undefined {
+  const hit = cache.get(key);
+  if (hit === undefined) return undefined;
+  cache.delete(key);
+  cache.set(key, hit);
+  return hit;
+}
+
+function writeCache<T>(cache: Map<string, T>, key: string, value: T): T {
+  if (key.length > MARKDOWN_CACHE_MAX_CHARS) return value;
+  cache.delete(key);
+  cache.set(key, value);
+  while (cache.size > MARKDOWN_CACHE_MAX_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+  return value;
+}
+
+export function mayContainUnbubbledBlock(text: string): boolean {
+  return UNBUBBLED_BLOCK_HINT.test(text);
+}
+
 export function parseChatMarkdown(text: string): ChatBlock[] {
-  return topBlocks(text).map((top) => top.block);
+  const cached = readCache(parsedBlocksCache, text);
+  if (cached !== undefined) return cached;
+  return writeCache(
+    parsedBlocksCache,
+    text,
+    topBlocks(text).map((top) => top.block),
+  );
 }
 
 const UNBUBBLED = new Set<ChatBlock['kind']>([
@@ -598,6 +636,8 @@ const UNBUBBLED = new Set<ChatBlock['kind']>([
 ]);
 
 export function chatBubbleGroups(text: string): ChatBubbleGroup[] {
+  const cached = readCache(bubbleGroupsCache, text);
+  if (cached !== undefined) return cached;
   const groups: ChatBubbleGroup[] = [];
   for (const { block, spaced, source } of topBlocks(text)) {
     const bubble = !UNBUBBLED.has(block.kind);
@@ -610,5 +650,5 @@ export function chatBubbleGroups(text: string): ChatBubbleGroup[] {
     }
     groups.push({ bubble, blocks: [block], spaced: [false], source });
   }
-  return groups;
+  return writeCache(bubbleGroupsCache, text, groups);
 }

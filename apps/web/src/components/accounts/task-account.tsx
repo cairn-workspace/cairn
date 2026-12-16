@@ -1,4 +1,5 @@
 import {
+  ACCOUNT_SWITCH_EVENT,
   ACCOUNT_VENDORS,
   type AccountSwitchRecord,
   type AccountVendor,
@@ -78,7 +79,16 @@ function vendorOfRuntime(runtime: string): AccountVendor | null {
 
 function accountSwitchOf(item: OarStreamDisplayItem): AccountSwitchRecord | null {
   if (item.kind !== 'lifecycle') return null;
-  return accountSwitchRecordSchema.safeParse(item.payload).data ?? null;
+  const payload = item.payload;
+  if (
+    typeof payload !== 'object' ||
+    payload === null ||
+    Array.isArray(payload) ||
+    (payload as Record<string, unknown>).event !== ACCOUNT_SWITCH_EVENT
+  ) {
+    return null;
+  }
+  return accountSwitchRecordSchema.safeParse(payload).data ?? null;
 }
 
 export function latestAccountSwitch(

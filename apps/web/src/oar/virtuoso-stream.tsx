@@ -248,6 +248,21 @@ export function computePrependedCount(
   return shiftedIndex;
 }
 
+export function resolveInitialTopMostIndex(input: {
+  virtualized: boolean;
+  initialScroll: 'bottom' | 'top';
+  focusIndex: number | null;
+  rowCount: number;
+}): number | { index: number; align: 'center' | 'end' } {
+  if (input.focusIndex !== null && input.focusIndex >= 0 && input.focusIndex < input.rowCount) {
+    return { index: input.focusIndex, align: 'center' };
+  }
+  if (input.initialScroll === 'bottom' && input.virtualized && input.rowCount > 0) {
+    return { index: input.rowCount - 1, align: 'end' };
+  }
+  return 0;
+}
+
 export function VirtuosoStream({
   cacheKey,
   keys,
@@ -275,7 +290,11 @@ export function VirtuosoStream({
   const lastScrollTopRef = useRef<number | null>(null);
   const snapFrameRef = useRef(0);
   const wheelUpGuardRef = useRef(createWheelUpYankGuard());
+  const virtualized = keys.length >= VIRTUALIZE_MIN_ROWS;
+  const virtualizedRef = useRef(virtualized);
+  virtualizedRef.current = virtualized;
   const [initialJumpDone, setInitialJumpDone] = useState(false);
+  const [listElement, setListElement] = useState<HTMLDivElement | null>(null);
   const listElementRef = useRef<HTMLDivElement | null>(null);
   const pendingAnchorRef = useRef<{
     index: string;
@@ -463,6 +482,12 @@ export function VirtuosoStream({
     setInitialJumpDone(false);
   }, [cacheKey]);
 
+  useEffect(() => {
+    if (!virtualized) {
+      setInitialJumpDone(false);
+    }
+  }, [virtualized]);
+
   const earlierRef = useRef(earlier);
   earlierRef.current = earlier;
   const hasEarlierRef = useRef(hasEarlier);
@@ -483,7 +508,7 @@ export function VirtuosoStream({
       frame2 = requestAnimationFrame(() => {
         if (pinBottomRef.current) snapToBottom();
         settledRef.current = true;
-        setInitialJumpDone(true);
+        if (virtualizedRef.current) setInitialJumpDone(true);
         const curEarlier = earlierRef.current;
         if (
           hasEarlierRef.current &&
@@ -509,6 +534,7 @@ export function VirtuosoStream({
   const handleListElement = useCallback(
     (el: HTMLDivElement | null) => {
       listElementRef.current = el;
+      setListElement((prev) => (prev === el ? prev : el));
       if (el !== null && pinBottomRef.current && settledRef.current) {
         scheduleSnapOrAlign();
       }
@@ -517,15 +543,14 @@ export function VirtuosoStream({
   );
 
   useEffect(() => {
-    const el = listElementRef.current;
-    if (el === null || typeof ResizeObserver === 'undefined') return;
+    if (listElement === null || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
       scheduleSnapOrAlign();
     });
-    observer.observe(el);
+    observer.observe(listElement);
     if (scrollParent !== null) observer.observe(scrollParent);
     return () => observer.disconnect();
-  }, [cacheKey, keys.length, scrollParent, scheduleSnapOrAlign]);
+  }, [listElement, scrollParent, scheduleSnapOrAlign]);
 
   useEffect(() => {
     if (scrollParent === null || initialScroll !== 'bottom') return;
@@ -536,7 +561,7 @@ export function VirtuosoStream({
         pinBottomRef.current = false;
         settledRef.current = true;
         wheelUpGuardRef.current.arm(scrollParent.scrollTop);
-        setInitialJumpDone(true);
+        if (virtualizedRef.current) setInitialJumpDone(true);
       } else if (event.deltaY > 0) {
         wheelUpGuardRef.current.clear();
       }
@@ -545,7 +570,7 @@ export function VirtuosoStream({
       pendingAnchorRef.current = null;
       pinBottomRef.current = false;
       settledRef.current = true;
-      setInitialJumpDone(true);
+      if (virtualizedRef.current) setInitialJumpDone(true);
     };
     const onScroll = () => {
       if (programmaticScrollRef.current && pinBottomRef.current) {
@@ -659,16 +684,16 @@ export function VirtuosoStream({
     };
   }, [scrollParent, hasEarlier, maybeLoadEarlier]);
 
-  const hasRows = keys.length > 0;
-  const initialTopMostItemIndex = useMemo(() => {
-    if (focusIndex !== null && focusIndex >= 0 && focusIndex < prevKeysRef.current.length) {
-      return { index: focusIndex, align: 'center' as const };
-    }
-    if (initialScroll === 'bottom' && hasRows) {
-      return { index: prevKeysRef.current.length - 1, align: 'end' as const };
-    }
-    return 0;
-  }, [cacheKey, focusIndex, initialScroll, hasRows]);
+  const initialTopMostItemIndex = useMemo(
+    () =>
+      resolveInitialTopMostIndex({
+        virtualized,
+        initialScroll,
+        focusIndex,
+        rowCount: prevKeysRef.current.length,
+      }),
+    [cacheKey, focusIndex, initialScroll, virtualized],
+  );
 
   const context = useMemo<ListContext>(
     () => ({ listTestId, listClassName, onListElement: handleListElement }),

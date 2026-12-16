@@ -82,6 +82,7 @@ export function ComposerAttachmentTile({
       <img
         src={imageSrc}
         alt={name}
+        decoding="async"
         className={cn('size-full rounded-(--radius-tile) object-cover', uploading && 'opacity-60')}
       />
     ) : videoSrc !== undefined && !uploading && !failed ? (

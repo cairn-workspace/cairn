@@ -379,3 +379,10 @@ export function createStreamCache(options: StreamCacheOptions = {}): StreamCache
     },
   };
 }
+
+let defaultSharedStreamCache: StreamCache | null = null;
+
+export function sharedStreamCache(): StreamCache {
+  defaultSharedStreamCache ??= createStreamCache();
+  return defaultSharedStreamCache;
+}

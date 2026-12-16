@@ -4,7 +4,11 @@ import {
   type OarSessionStatus,
   oarSessionListResponseSchema,
   type StreamReadResponse,
+  type StreamRecord,
+  type StreamRecordKind,
+  type StreamViewCheckpoint,
   streamReadResponseSchema,
+  streamRecordDetailResponseSchema,
   type TaskShipConflictReason,
   type TaskShipResponse,
   taskShipConflictReasonSchema,
@@ -116,6 +120,100 @@ export async function listOarSessions(
   return oarSessionListResponseSchema.parse(body);
 }
 
+const VALID_RECORD_KINDS: ReadonlySet<string> = new Set<StreamRecordKind>([
+  'lifecycle',
+  'user',
+  'assistant',
+  'thinking',
+  'tool',
+  'question',
+  'approval',
+  'usage',
+  'error',
+  'checkpoint',
+  'raw',
+]);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isValidStreamRecordFast(value: unknown): value is StreamRecord {
+  if (!isPlainRecord(value)) return false;
+  const runEpoch = value.runEpoch;
+  const oarSeq = value.oarSeq;
+  const globalSeq = value.globalSeq;
+  const at = value.at;
+  return (
+    typeof value.sessionId === 'string' &&
+    typeof value.kind === 'string' &&
+    VALID_RECORD_KINDS.has(value.kind) &&
+    typeof runEpoch === 'number' &&
+    Number.isInteger(runEpoch) &&
+    runEpoch > 0 &&
+    typeof oarSeq === 'number' &&
+    Number.isInteger(oarSeq) &&
+    oarSeq >= 0 &&
+    typeof globalSeq === 'number' &&
+    Number.isInteger(globalSeq) &&
+    globalSeq > 0 &&
+    typeof at === 'number' &&
+    Number.isInteger(at)
+  );
+}
+
+function isValidCheckpointFast(value: unknown): value is StreamViewCheckpoint {
+  if (!isPlainRecord(value)) return false;
+  const globalSeq = value.globalSeq;
+  const createdAt = value.createdAt;
+  return (
+    typeof value.sessionId === 'string' &&
+    typeof globalSeq === 'number' &&
+    Number.isInteger(globalSeq) &&
+    globalSeq > 0 &&
+    (value.viewKind === 'coordinator' || value.viewKind === 'worker') &&
+    typeof createdAt === 'number' &&
+    Number.isInteger(createdAt)
+  );
+}
+
+export function parseStreamReadResponseFast(body: unknown): StreamReadResponse {
+  if (!isPlainRecord(body) || typeof body.sessionId !== 'string' || !Array.isArray(body.records)) {
+    return streamReadResponseSchema.parse(body);
+  }
+  const latestGlobalSeq = body.latestGlobalSeq;
+  const nextBeforeSeq = body.nextBeforeSeq;
+  if (
+    typeof latestGlobalSeq !== 'number' ||
+    !Number.isInteger(latestGlobalSeq) ||
+    latestGlobalSeq < 0
+  ) {
+    return streamReadResponseSchema.parse(body);
+  }
+  if (
+    nextBeforeSeq !== null &&
+    (typeof nextBeforeSeq !== 'number' || !Number.isInteger(nextBeforeSeq) || nextBeforeSeq <= 0)
+  ) {
+    return streamReadResponseSchema.parse(body);
+  }
+  const checkpoint = body.checkpoint;
+  if (checkpoint !== null && !isValidCheckpointFast(checkpoint)) {
+    return streamReadResponseSchema.parse(body);
+  }
+  for (let index = 0; index < body.records.length; index += 1) {
+    if (!isValidStreamRecordFast(body.records[index])) {
+      return streamReadResponseSchema.parse(body);
+    }
+  }
+  return {
+    sessionId: body.sessionId,
+    records: body.records as StreamRecord[],
+    checkpoint,
+    latestGlobalSeq,
+    nextBeforeSeq,
+  };
+}
+
 export async function readOarSessionRecords(
   sessionId: string,
   options: ReadOarSessionRecordsOptions,
@@ -129,7 +227,17 @@ export async function readOarSessionRecords(
   ]);
   const path = `/api/oar/sessions/${encodeURIComponent(sessionId)}/records${query}`;
   const body = await responseJson(path, fetcher);
-  return streamReadResponseSchema.parse(body);
+  return parseStreamReadResponseFast(body);
+}
+
+export async function readOarSessionRecord(
+  sessionId: string,
+  globalSeq: number,
+  fetcher: FetchWithSession = fetchWithSession,
+): Promise<StreamRecord> {
+  const path = `/api/oar/sessions/${encodeURIComponent(sessionId)}/records/${globalSeq}`;
+  const body = await responseJson(path, fetcher);
+  return streamRecordDetailResponseSchema.parse(body).record;
 }
 
 export async function sendOarWorkerInput(

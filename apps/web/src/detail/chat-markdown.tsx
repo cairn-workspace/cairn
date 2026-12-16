@@ -5,6 +5,7 @@ import {
   createContext,
   Fragment,
   lazy,
+  memo,
   type ReactNode,
   Suspense,
   useContext,
@@ -239,7 +240,16 @@ function MarkdownTable({ block }: { block: Extract<ChatBlock, { kind: 'table' }>
     const scroller = scrollerRef.current;
     const table = tableRef.current;
     if (scroller === null || table === null) return;
-    const sync = () => fitTable(scroller, table, block.header.length);
+    let lastClientWidth = -1;
+    let lastScrollWidth = -1;
+    const sync = () => {
+      const cw = scroller.clientWidth;
+      const sw = scroller.scrollWidth;
+      if (cw === lastClientWidth && sw === lastScrollWidth) return;
+      fitTable(scroller, table, block.header.length);
+      lastClientWidth = scroller.clientWidth;
+      lastScrollWidth = scroller.scrollWidth;
+    };
     sync();
     if (typeof ResizeObserver === 'undefined') return;
     let frame = 0;
@@ -698,7 +708,7 @@ function ReplyGroup({
   );
 }
 
-export function ChatMarkdown({
+export const ChatMarkdown = memo(function ChatMarkdown({
   text,
   bubbles = false,
   bubbleFooter,
@@ -770,4 +780,4 @@ export function ChatMarkdown({
       </GenuiMessageIdContext.Provider>
     </ReplyContext.Provider>
   );
-}
+});

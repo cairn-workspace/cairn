@@ -2,7 +2,16 @@ import { groupToolActivity, toolGroupSummary, type ViewPart } from '@botiverse/o
 import type { ApprovalDecision, AskUserAnswer } from '@cairn/shared';
 import { cn } from 'cn';
 import { Ban, CircleCheck } from 'lucide-react';
-import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react';
+import {
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { ApprovalCard, ApprovalHistoryLine } from '../chief/approval-card.js';
 import { approvalCardOf, approvalChoiceLabel } from '../chief/approval-card-model.js';
 import { QuestionReceipt } from '../chief/question-answered-line.js';
@@ -25,6 +34,7 @@ import {
 import { ChatMarkdown } from '../detail/chat-markdown.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
+import { readOarSessionRecord } from './api.js';
 import type {
   OarApprovalDisplay,
   OarDisplayAnswer,
@@ -37,6 +47,7 @@ import {
   answersOf,
   classifyStreamTool,
   coalesceStreamDisplayItems,
+  displayItemOfStreamRecord,
   isObject,
   nonEmptyString,
   questionsOf,
@@ -209,8 +220,25 @@ function chiefQuestionItem(
   };
 }
 
-function DetailBlock({ label, value, testId }: { label: string; value: unknown; testId: string }) {
-  if (value === undefined || value === null || value === '') return null;
+const DETAIL_PREVIEW_MAX_CHARS = 12_000;
+const STEP_TRACE_PAGE_SIZE = 50;
+
+const DetailBlock = memo(function DetailBlock({
+  label,
+  value,
+  testId,
+}: {
+  label: string;
+  value: unknown;
+  testId: string;
+}) {
+  const { t } = useI18n();
+  const [expanded, setExpanded] = useState(false);
+  const hasValue = value !== undefined && value !== null && value !== '';
+  const formatted = useMemo(() => (hasValue ? formatUnknown(value) : ''), [hasValue, value]);
+  if (!hasValue) return null;
+  const clipped = !expanded && formatted.length > DETAIL_PREVIEW_MAX_CHARS;
+  const shown = clipped ? `${formatted.slice(0, DETAIL_PREVIEW_MAX_CHARS)}…` : formatted;
   return (
     <div data-testid={testId} className="min-w-0">
       <div className="text-caption font-medium text-content-secondary">{label}</div>
@@ -220,11 +248,23 @@ function DetailBlock({ label, value, testId }: { label: string; value: unknown; 
         tabIndex={0}
         className="m-0 mt-1 max-h-80 overflow-auto rounded-(--radius-control) bg-card px-2.5 py-2 font-mono text-code leading-5 whitespace-pre-wrap wrap-anywhere text-content-secondary"
       >
-        {formatUnknown(value)}
+        {shown}
       </pre>
+      {clipped && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          data-testid={`${testId}-expand`}
+          onClick={() => setExpanded(true)}
+          className="mt-1 h-7 px-2 text-caption text-content-secondary hover:text-foreground"
+        >
+          {t('展开全部（共 {n} 字符）', { n: formatted.length })}
+        </Button>
+      )}
     </div>
   );
-}
+});
 
 function InspectDisclosure({
   testId,
@@ -234,6 +274,8 @@ function InspectDisclosure({
   running = false,
   toolKind,
   actionLabel,
+  onOpenChange,
+  renderContent,
   children,
 }: {
   testId: string;
@@ -243,13 +285,22 @@ function InspectDisclosure({
   running?: boolean;
   toolKind?: string;
   actionLabel?: string;
-  children: ReactNode;
+  onOpenChange?: ((open: boolean) => void) | undefined;
+  renderContent?: (() => ReactNode) | undefined;
+  children?: ReactNode;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  const handleOpenChange = useCallback(
+    (next: boolean) => {
+      setOpen(next);
+      onOpenChange?.(next);
+    },
+    [onOpenChange],
+  );
   return (
     <Trace data-testid={testId} data-tool-kind={toolKind} data-action-label={actionLabel}>
-      <TraceCollapsible open={open} onOpenChange={setOpen}>
+      <TraceCollapsible open={open} onOpenChange={handleOpenChange}>
         <TraceCollapsibleTrigger
           data-testid={`${testId}-toggle`}
           aria-label={open ? t('收起') : t('展开')}
@@ -260,7 +311,7 @@ function InspectDisclosure({
           </TraceLine>
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent className="flex flex-col gap-2">
-          {children}
+          {open ? (renderContent !== undefined ? renderContent() : children) : null}
         </TraceCollapsibleContent>
       </TraceCollapsible>
     </Trace>
@@ -286,6 +337,15 @@ function UserRow({ input }: { input: unknown }) {
   );
 }
 
+const ASSISTANT_SURFACE = (
+  children: ReactNode,
+  run: Parameters<NonNullable<Parameters<typeof ChatMarkdown>[0]['surface']>>[1],
+) => (
+  <MessageBubble side="coordinator" run={run} className="max-w-full">
+    {children}
+  </MessageBubble>
+);
+
 function AssistantRow({ input }: { input: unknown }) {
   if (!isObject(input)) return null;
   const markdown = stringValue(safeGet(input, 'markdown')) ?? stringValue(safeGet(input, 'text'));
@@ -294,22 +354,14 @@ function AssistantRow({ input }: { input: unknown }) {
     <div data-testid="oar-stream-assistant" className="flex min-w-0 flex-col gap-1.5">
       <Message>
         <MessageContent className={cn(BARE_MESSAGE_COL_MAX_CLS, 'flex-none gap-0')}>
-          <ChatMarkdown
-            text={markdown}
-            bubbles
-            surface={(children, run) => (
-              <MessageBubble side="coordinator" run={run} className="max-w-full">
-                {children}
-              </MessageBubble>
-            )}
-          />
+          <ChatMarkdown text={markdown} bubbles surface={ASSISTANT_SURFACE} />
         </MessageContent>
       </Message>
     </div>
   );
 }
 
-function ThinkingDisplayRow({ input }: { input: unknown }) {
+const ThinkingDisplayRow = memo(function ThinkingDisplayRow({ input }: { input: unknown }) {
   if (!isObject(input)) return null;
   const text = stringValue(safeGet(input, 'text'));
   if (text === null) return null;
@@ -318,33 +370,108 @@ function ThinkingDisplayRow({ input }: { input: unknown }) {
       <ThinkingRow text={text} />
     </div>
   );
+});
+
+interface FullToolDetailState {
+  status: 'idle' | 'loading' | 'loaded' | 'error';
+  input?: unknown;
+  output?: unknown;
+  text?: string;
 }
 
-function ToolRow({ input }: { input: unknown }) {
+function truncatedSeqsOf(input: UnknownObject): readonly number[] {
+  const raw = safeGet(input, 'truncatedSeqs');
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (seq): seq is number => typeof seq === 'number' && Number.isInteger(seq) && seq > 0,
+  );
+}
+
+const ToolRow = memo(function ToolRow({ input }: { input: unknown }) {
   const { t } = useI18n();
-  if (!isObject(input)) return null;
-  const name =
-    nonEmptyString(safeGet(input, 'name')) ??
-    nonEmptyString(safeGet(input, 'title')) ??
-    t('未命名工具');
-  const status = nonEmptyString(safeGet(input, 'status'));
-  const failed = safeGet(input, 'isError') === true || status === 'failed';
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const obj = isObject(input) ? input : null;
+  const rawName = obj === null ? null : nonEmptyString(safeGet(obj, 'name'));
+  const rawTitle = obj === null ? null : nonEmptyString(safeGet(obj, 'title'));
+  const status = obj === null ? null : nonEmptyString(safeGet(obj, 'status'));
+  const failed = obj !== null && (safeGet(obj, 'isError') === true || status === 'failed');
   const running = status === 'running' || status === 'streaming';
-  const inputValue = safeGet(input, 'input');
-  const outputValue = safeGet(input, 'output');
-  const text = stringValue(safeGet(input, 'text')) ?? '';
-  const payload = safeGet(input, 'payload');
+  const inputValue = obj === null ? undefined : safeGet(obj, 'input');
+  const outputValue = obj === null ? undefined : safeGet(obj, 'output');
+  const text = obj === null ? '' : (stringValue(safeGet(obj, 'text')) ?? '');
+  const payload = obj === null ? undefined : safeGet(obj, 'payload');
+  const sessionId = obj === null ? null : nonEmptyString(safeGet(obj, 'sessionId'));
+  const truncatedSeqs = useMemo(() => (obj === null ? [] : truncatedSeqsOf(obj)), [obj]);
+  const [fullDetail, setFullDetail] = useState<FullToolDetailState>({ status: 'idle' });
+  const loadFullDetail = useCallback(() => {
+    if (sessionId === null || truncatedSeqs.length === 0) return;
+    setFullDetail((prev) => (prev.status === 'loading' ? prev : { status: 'loading' }));
+    void Promise.all(truncatedSeqs.map((seq) => readOarSessionRecord(sessionId, seq)))
+      .then((records) => {
+        if (!mountedRef.current) return;
+        let nextInput: unknown;
+        let nextOutput: unknown;
+        let nextText: string | undefined;
+        for (const rec of records) {
+          const item = displayItemOfStreamRecord(rec);
+          if (item.kind !== 'tool') continue;
+          if (item.input !== undefined) nextInput = item.input;
+          if (item.output !== undefined) nextOutput = item.output;
+          if (item.text !== '') nextText = item.text;
+        }
+        setFullDetail({
+          status: 'loaded',
+          ...(nextInput !== undefined ? { input: nextInput } : {}),
+          ...(nextOutput !== undefined ? { output: nextOutput } : {}),
+          ...(nextText !== undefined ? { text: nextText } : {}),
+        });
+      })
+      .catch(() => {
+        if (!mountedRef.current) return;
+        setFullDetail({ status: 'error' });
+      });
+  }, [sessionId, truncatedSeqs]);
+  const handleOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      if (nextOpen && truncatedSeqs.length > 0 && fullDetail.status === 'idle') {
+        loadFullDetail();
+      }
+    },
+    [fullDetail.status, loadFullDetail, truncatedSeqs.length],
+  );
+  const classified = useMemo(
+    () =>
+      classifyStreamTool({
+        name: rawName,
+        title: rawTitle,
+        input: inputValue,
+        status,
+        isError: failed,
+        payload,
+      }),
+    [rawName, rawTitle, inputValue, status, failed, payload],
+  );
+  if (obj === null) return null;
+  const name = rawName ?? rawTitle ?? t('未命名工具');
   const durationMs =
-    numberValue(safeGet(input, 'durationMs')) ??
+    numberValue(safeGet(obj, 'durationMs')) ??
     (isObject(payload) ? numberValue(safeGet(payload, 'durationMs')) : null);
-  const classified = classifyStreamTool({
-    name: nonEmptyString(safeGet(input, 'name')),
-    title: nonEmptyString(safeGet(input, 'title')),
-    input: inputValue,
-    status,
-    isError: failed,
-    payload,
-  });
+  const shownInput =
+    fullDetail.status === 'loaded' && fullDetail.input !== undefined
+      ? fullDetail.input
+      : inputValue;
+  const shownOutput =
+    fullDetail.status === 'loaded' && fullDetail.output !== undefined
+      ? fullDetail.output
+      : outputValue;
+  const shownText =
+    fullDetail.status === 'loaded' && fullDetail.text !== undefined ? fullDetail.text : text;
   return (
     <InspectDisclosure
       testId="oar-stream-tool"
@@ -352,6 +479,7 @@ function ToolRow({ input }: { input: unknown }) {
       running={running}
       toolKind={classified.action.kind}
       actionLabel={classified.label}
+      onOpenChange={handleOpenChange}
       title={
         <span className="inline-flex min-w-0 items-baseline gap-1.5">
           <span>{t(running ? '正在调用' : '调用了')}</span>
@@ -359,22 +487,45 @@ function ToolRow({ input }: { input: unknown }) {
         </span>
       }
       description={statusLabel(status, t) ?? undefined}
-    >
-      <DetailBlock label={t('输入')} value={inputValue} testId="oar-stream-tool-input" />
-      <DetailBlock label={t('输出')} value={outputValue} testId="oar-stream-tool-output" />
-      {inputValue === undefined && outputValue === undefined && text !== '' && (
-        <DetailBlock label={t('结果')} value={text} testId="oar-stream-tool-output" />
+      renderContent={() => (
+        <>
+          <DetailBlock label={t('输入')} value={shownInput} testId="oar-stream-tool-input" />
+          <DetailBlock label={t('输出')} value={shownOutput} testId="oar-stream-tool-output" />
+          {shownInput === undefined && shownOutput === undefined && shownText !== '' && (
+            <DetailBlock label={t('结果')} value={shownText} testId="oar-stream-tool-output" />
+          )}
+          {fullDetail.status === 'loading' && (
+            <div
+              data-testid="oar-stream-tool-loading-full"
+              className="text-caption text-content-secondary"
+            >
+              {t('正在加载完整内容…')}
+            </div>
+          )}
+          {fullDetail.status === 'error' && truncatedSeqs.length > 0 && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              data-testid="oar-stream-tool-load-full"
+              onClick={loadFullDetail}
+              className="h-7 w-fit px-2 text-caption text-content-secondary hover:text-foreground"
+            >
+              {t('加载完整内容')}
+            </Button>
+          )}
+          {durationMs !== null && (
+            <DetailBlock
+              label={t('时长')}
+              value={durationText(durationMs)}
+              testId="oar-stream-tool-duration"
+            />
+          )}
+        </>
       )}
-      {durationMs !== null && (
-        <DetailBlock
-          label={t('时长')}
-          value={durationText(durationMs)}
-          testId="oar-stream-tool-duration"
-        />
-      )}
-    </InspectDisclosure>
+    />
   );
-}
+});
 
 function QuestionRow({
   input,
@@ -545,7 +696,7 @@ function ErrorRow({ input }: { input: unknown }) {
   );
 }
 
-export function OarStreamItemView({
+export const OarStreamItemView = memo(function OarStreamItemView({
   item,
   onQuestionAnswer,
   onQuestionCancel,
@@ -575,7 +726,7 @@ export function OarStreamItemView({
     default:
       return null;
   }
-}
+});
 
 interface StreamRow {
   item: OarStreamDisplayItem;
@@ -638,7 +789,7 @@ function stepLabel(item: OarStreamDisplayItem, t: TFunc): string | null {
  * Consecutive tool/thinking work as one trace line, 「已执行 N 步」. Nothing opens on its own: the trace starts closed
  * and every step inside it starts closed.
  */
-export function OarStepTrace({
+export const OarStepTrace = memo(function OarStepTrace({
   steps,
   summary,
 }: {
@@ -647,24 +798,35 @@ export function OarStepTrace({
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(STEP_TRACE_PAGE_SIZE);
+  const activeStep = useMemo(
+    () =>
+      steps.find((item) => {
+        if (!isObject(item)) return false;
+        const status = nonEmptyString(safeGet(item, 'status'));
+        return status === 'running' || status === 'streaming';
+      }),
+    [steps],
+  );
+  const groupSummary = useMemo(() => {
+    if (summary !== undefined) return summary;
+    if (steps.length === 0) return '';
+    const entry = groupStreamRows(
+      steps.map((item, index) => ({ item, index })),
+      true,
+    )[0];
+    return entry?.kind === 'steps' ? entry.summary : '';
+  }, [steps, summary]);
   if (steps.length === 0) return null;
-  const activeStep = steps.find((item) => {
-    if (!isObject(item)) return false;
-    const status = nonEmptyString(safeGet(item, 'status'));
-    return status === 'running' || status === 'streaming';
-  });
   const summaryStep = activeStep ?? steps[steps.length - 1];
   const description =
     summaryStep === undefined ? undefined : (stepLabel(summaryStep, t) ?? undefined);
-  const groupSummary =
-    summary ??
-    (() => {
-      const entry = groupStreamRows(
-        steps.map((item, index) => ({ item, index })),
-        true,
-      )[0];
-      return entry?.kind === 'steps' ? entry.summary : '';
-    })();
+  const visibleSteps = open
+    ? steps.length > visibleCount
+      ? steps.slice(0, visibleCount)
+      : steps
+    : null;
+  const remaining = visibleSteps === null ? 0 : Math.max(0, steps.length - visibleSteps.length);
   return (
     <Trace
       data-testid="oar-stream-steps"
@@ -684,14 +846,42 @@ export function OarStepTrace({
           </TraceLine>
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent className="flex flex-col gap-3">
-          {steps.map((item, index) => (
-            <OarStreamItemView key={keyOf(item, index)} item={item} />
-          ))}
+          {visibleSteps !== null && (
+            <>
+              {visibleSteps.map((item, index) => (
+                <OarStreamItemView key={keyOf(item, index)} item={item} />
+              ))}
+              {remaining > 0 && (
+                <div className="flex items-center gap-2 pt-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    data-testid="oar-stream-steps-more"
+                    onClick={() => setVisibleCount((count) => count + STEP_TRACE_PAGE_SIZE)}
+                    className="h-7 px-2 text-caption text-content-secondary hover:text-foreground"
+                  >
+                    {t('显示更多步骤（还有 {n} 步）', { n: remaining })}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    data-testid="oar-stream-steps-all"
+                    onClick={() => setVisibleCount(steps.length)}
+                    className="h-7 px-2 text-caption text-content-secondary hover:text-foreground"
+                  >
+                    {t('展开全部')}
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
         </TraceCollapsibleContent>
       </TraceCollapsible>
     </Trace>
   );
-}
+});
 
 function groupStreamRows(rows: readonly StreamRow[], collapse: boolean): StreamEntry[] {
   if (!collapse) return rows.map((row) => ({ kind: 'row', row }));
@@ -800,20 +990,26 @@ export function OarStreamView({
     updateScrollElement();
   }, [updateScrollElement]);
 
-  const rawList = Array.isArray(items) ? items : [];
-  const list = settleStreamToolItems(coalesceStreamDisplayItems(rawList), streamStatus);
-  const limit = streamWindowSize(windowSize);
-  const start = olderLoaded || list.length <= limit ? 0 : list.length - limit;
-  const visible = start === 0 ? list : list.slice(start);
+  const entries = useMemo(() => {
+    const rawList = Array.isArray(items) ? items : [];
+    const list = settleStreamToolItems(coalesceStreamDisplayItems(rawList), streamStatus);
+    const limit = streamWindowSize(windowSize);
+    const start = olderLoaded || list.length <= limit ? 0 : list.length - limit;
+    const visible = start === 0 ? list : list.slice(start);
+    return groupStreamRows(
+      visible.flatMap((item, offset) => {
+        const index = start + offset;
+        return isConversationItem(item) ? [{ item, index }] : [];
+      }),
+      displayMode === 'worker',
+    );
+  }, [items, streamStatus, windowSize, olderLoaded, displayMode]);
+  const entryKeys = useMemo(() => entries.map(entryKeyOf), [entries]);
   const showOlder = hasOlder || loadingOlder;
-  const entries = groupStreamRows(
-    visible.flatMap((item, offset) => {
-      const index = start + offset;
-      return isConversationItem(item) ? [{ item, index }] : [];
-    }),
-    displayMode === 'worker',
+  const handlers = useMemo(
+    () => ({ onQuestionAnswer, onQuestionCancel, onApprovalDecision }),
+    [onQuestionAnswer, onQuestionCancel, onApprovalDecision],
   );
-  const handlers = { onQuestionAnswer, onQuestionCancel, onApprovalDecision };
   return (
     <div
       ref={rootRef}
@@ -842,7 +1038,7 @@ export function OarStreamView({
       {scrollElement !== null ? (
         <VirtuosoStream
           cacheKey="oar-stream"
-          keys={entries.map(entryKeyOf)}
+          keys={entryKeys}
           scrollParent={scrollElement}
           initialScroll="top"
           overscan={6}

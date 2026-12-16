@@ -27,7 +27,6 @@ import {
   streamCreateSessionRequestSchema,
   streamCreateSessionResponseSchema,
   streamReadQuerySchema,
-  streamReadResponseSchema,
   streamServerEventSchema,
   streamWriteCheckpointRequestSchema,
   streamWriteCheckpointResponseSchema,
@@ -80,6 +79,7 @@ import {
   type OarSessionHandoffDeps,
   oarHandoffRequestSchema,
 } from './services/oar-session-handoff.js';
+import { compactWorkerStreamRecords } from './services/oar-stream-compact.js';
 import {
   admitOarSessionWrite,
   type OarStreamStore,
@@ -1778,7 +1778,28 @@ export function createOarStreamRoutes(ctx: AppContext) {
         ...restQuery,
         ...(hasExplicitLimit || restQuery.afterSeq !== undefined ? { limit } : {}),
       });
-      return c.json(streamReadResponseSchema.parse(response));
+      const records =
+        restQuery.viewKind === 'worker' && c.req.query('full') !== '1'
+          ? compactWorkerStreamRecords(response.records)
+          : response.records;
+      return c.json({ ...response, records });
+    })
+
+    .get('/api/oar/sessions/:id/records/:globalSeq', async (c) => {
+      const sessionId = c.req.param('id');
+      const rawSeq = c.req.param('globalSeq');
+      if (!/^\d+$/.test(rawSeq)) {
+        throw new HttpError(400, 'globalSeq must be a positive integer');
+      }
+      const globalSeq = Number.parseInt(rawSeq, 10);
+      if (!Number.isSafeInteger(globalSeq) || globalSeq <= 0) {
+        throw new HttpError(400, 'globalSeq must be a positive integer');
+      }
+      const row = sessionRow(ctx, sessionId);
+      if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
+      const record = oarStreamStoreOf(ctx).readRecord(sessionId, globalSeq);
+      if (record === null) throw notFound(`OAR record ${sessionId}:${globalSeq}`);
+      return c.json({ record });
     })
 
     .get('/api/oar/sessions/:id/events', async (c) => {
@@ -1838,11 +1859,12 @@ export function createOarStreamRoutes(ctx: AppContext) {
             const fresh = event.records.filter((record) => record.globalSeq > lastGlobalSeq);
             if (fresh.length === 0) return;
             lastGlobalSeq = Math.max(...fresh.map((record) => record.globalSeq));
-            const wire = streamServerEventSchema.parse({
+            const wireRecords = viewKind === 'worker' ? compactWorkerStreamRecords(fresh) : fresh;
+            const wire: StreamServerEvent = {
               type: 'records',
               sessionId,
-              records: fresh,
-            });
+              records: wireRecords,
+            };
             conn.send({ data: JSON.stringify(wire), id: String(lastGlobalSeq) });
             return;
           }

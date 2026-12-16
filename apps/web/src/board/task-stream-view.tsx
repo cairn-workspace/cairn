@@ -1,4 +1,4 @@
-import type { AccountSwitchRecord, OarSession } from '@cairn/shared';
+import type { AccountSwitchRecord, OarSession, StreamRecord } from '@cairn/shared';
 import { ArrowLeft } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTaskModelControl } from '../api/conversation-model.js';
@@ -152,6 +152,26 @@ export function TaskStreamView({
   const syncChangesState = useCallback((next: ChangesBridgeState) => {
     setChangesState((prev) => (prev.key === next.key ? prev : next));
   }, []);
+  const renderChanges = useCallback(
+    ({ records, running }: { records: readonly StreamRecord[]; running: boolean }) => {
+      if (sessionId === null) return null;
+      const view = taskShipView({ ship: todo.ship, project, records });
+      if (changesUiMode === 'before') {
+        return (
+          view !== null && (
+            <TaskShipBar
+              sessionId={sessionId}
+              view={view}
+              running={running}
+              shipAt={todo.ship?.at ?? null}
+            />
+          )
+        );
+      }
+      return <ChangesStateBridge view={view} running={running} onSync={syncChangesState} />;
+    },
+    [changesUiMode, project, sessionId, syncChangesState, todo.ship],
+  );
   useEffect(() => {
     setChangesOpen(false);
     setChangesState({ key: 'none:0', view: null, running: false });
@@ -329,24 +349,7 @@ export function TaskStreamView({
               helpers={helpers}
               onOpenHelper={setOpenedHelper}
               onStopHelper={onStopHelper}
-              changes={({ records, running }) => {
-                const view = taskShipView({ ship: todo.ship, project, records });
-                if (changesUiMode === 'before') {
-                  return (
-                    view !== null && (
-                      <TaskShipBar
-                        sessionId={sessionId}
-                        view={view}
-                        running={running}
-                        shipAt={todo.ship?.at ?? null}
-                      />
-                    )
-                  );
-                }
-                return (
-                  <ChangesStateBridge view={view} running={running} onSync={syncChangesState} />
-                );
-              }}
+              changes={renderChanges}
               {...(capabilities !== undefined ? { capabilities } : {})}
               {...(createController !== undefined ? { createController } : {})}
               {...(createClientMessageId !== undefined ? { createClientMessageId } : {})}

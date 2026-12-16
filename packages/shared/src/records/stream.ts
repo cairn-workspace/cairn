@@ -5,6 +5,8 @@ import { oarSessionAccountSchema } from './runner-accounts.js';
 export const STREAM_RECORD_FORMAT_VERSION = 1;
 export const DEFAULT_CHECKPOINT_EVERY_RECORDS = 1000;
 export const STREAM_VIEW_CHECKPOINT_STATE_VERSION = 1;
+export const OAR_TOOL_PAYLOAD_TRUNCATED_KEY = '__cairnTruncated';
+export const OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY = '__cairnOriginalChars';
 
 export const streamRecordKindSchema = z.enum([
   'lifecycle',
@@ -278,6 +280,11 @@ export const streamReadResponseSchema = z.object({
   nextBeforeSeq: z.number().int().positive().nullable(),
 });
 export type StreamReadResponse = z.infer<typeof streamReadResponseSchema>;
+
+export const streamRecordDetailResponseSchema = z.object({
+  record: streamRecordSchema,
+});
+export type StreamRecordDetailResponse = z.infer<typeof streamRecordDetailResponseSchema>;
 
 export const streamReadQuerySchema = z
   .object({

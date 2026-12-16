@@ -54,6 +54,7 @@ import { Segments as DocSegments, TodoGlanceContext } from '../detail/segments.j
 import type { ChiefSegment } from '../fixtures/records.js';
 import { useMinuteClock } from '../hooks/use-minute-clock.js';
 import { useI18n } from '../i18n/provider.js';
+import type { ChatBubbleGroup } from '../lib/markdown.js';
 import { OarStepTrace, OarStreamItemView } from '../oar/stream-view.js';
 import { parseAttachmentTokens, splitDraft } from '../overlay/attachment-paste.js';
 import { COORDINATOR_ROUTING_HREF } from '../resources/hrefs.js';
@@ -326,6 +327,18 @@ interface ChiefStreamRowProps {
 
 const NO_TASKS: readonly string[] = [];
 
+const STATIC_COORDINATOR_SURFACE = (children: ReactNode, surfaceRun: BubbleRun | undefined) => (
+  <MessageBubble side="coordinator" run={surfaceRun} className="max-w-full">
+    {children}
+  </MessageBubble>
+);
+
+const ENTERING_COORDINATOR_SURFACE = (children: ReactNode, surfaceRun: BubbleRun | undefined) => (
+  <MessageBubble side="coordinator" run={surfaceRun} className="max-w-full reply-enter">
+    {children}
+  </MessageBubble>
+);
+
 function CompactionRow({ id }: { id: string }) {
   const { t } = useI18n();
   const open = useCompactionOpen();
@@ -591,6 +604,11 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
         : 'other',
   );
   useSyncExternalStore(questionState.subscribe, questionState.snapshot, () => 0);
+  const quoted = highlightedSource?.quote ?? '';
+  const highlightReplyGroup = useCallback(
+    (group: ChatBubbleGroup) => group.source.includes(quoted) || quoted.includes(group.source),
+    [quoted],
+  );
   const highlight = (id: string | undefined) =>
     id !== undefined && id === highlightedSource?.sourceMessageId
       ? { [REPLY_HIGHLIGHT_ATTR]: '' }
@@ -870,7 +888,6 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
     robotItem !== null &&
     highlightedSource !== null &&
     highlightedSource.sourceMessageId === robotItem.id;
-  const quoted = highlightedSource?.quote ?? '';
   const actions: MessageActions =
     robotItem === null
       ? { text: whole }
@@ -900,18 +917,8 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
           filePaths={robotItem?.workspaceFilePaths}
           bubbles
           run={replyRun}
-          surface={(children, surfaceRun) => (
-            <MessageBubble
-              side="coordinator"
-              run={surfaceRun}
-              className={cn('max-w-full', animateEnter && 'reply-enter')}
-            >
-              {children}
-            </MessageBubble>
-          )}
-          highlight={(group) =>
-            sourceHighlighted && (group.source.includes(quoted) || quoted.includes(group.source))
-          }
+          surface={animateEnter ? ENTERING_COORDINATOR_SURFACE : STATIC_COORDINATOR_SURFACE}
+          highlight={sourceHighlighted ? highlightReplyGroup : undefined}
         />
       </div>
     ) : (

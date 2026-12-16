@@ -3387,4 +3387,9 @@ export const EN: Record<string, string> = {
   '变量名须以字母或下划线开头，只能含字母、数字和下划线。':
     'Variable names must start with a letter or underscore and contain only letters, digits, and underscores.',
   共享目录: 'Shared directory',
+  '展开全部（共 {n} 字符）': 'Show all ({n#1 char|# chars})',
+  '显示更多步骤（还有 {n} 步）': 'Show more steps ({n} remaining)',
+  展开全部: 'Show all',
+  '正在加载完整内容…': 'Loading full output…',
+  加载完整内容: 'Load full output',
 };

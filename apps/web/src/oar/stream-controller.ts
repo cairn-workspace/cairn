@@ -19,10 +19,10 @@ import {
   sendOarWorkerInput,
 } from './api.js';
 import {
-  createStreamCache,
   type StreamCache,
   type StreamCacheSaveInput,
   type StreamCacheSnapshot,
+  sharedStreamCache,
 } from './stream-cache.js';
 import {
   type OarStreamTargetResolver,
@@ -273,10 +273,26 @@ export function createOarWorkerStreamController(
   const readWindow = options.readWindow ?? readOarSessionRecords;
   const sendInputRequest = options.sendInput ?? sendOarWorkerInput;
   const createClientMessageId = options.createClientMessageId ?? randomId;
-  const cache = options.cache ?? createStreamCache();
+  const cache = options.cache ?? sharedStreamCache();
 
   let closed = false;
+  let initialReadSettled = false;
   let subscription: OarWorkerStreamSubscription | null = null;
+  const displayItemCache = new WeakMap<StreamRecord, OarStreamDisplayItem>();
+  const mapDisplayItems = (records: readonly StreamRecord[]): OarStreamDisplayItem[] => {
+    const mapped = new Array<OarStreamDisplayItem>(records.length);
+    for (let index = 0; index < records.length; index += 1) {
+      const record = records[index];
+      if (record === undefined) continue;
+      let item = displayItemCache.get(record);
+      if (item === undefined) {
+        item = displayItemOfStreamRecord(record);
+        displayItemCache.set(record, item);
+      }
+      mapped[index] = item;
+    }
+    return mapped;
+  };
   let state: OarWorkerStreamState = {
     sessionId,
     status: 'loading',
@@ -301,7 +317,7 @@ export function createOarWorkerStreamController(
     state = {
       ...state,
       ...patch,
-      ...(patch.records === undefined
+      ...(patch.records === undefined || patch.controlRejection !== undefined
         ? {}
         : { controlRejection: controlRejectionOfRecords(patch.records) }),
     };
@@ -328,7 +344,7 @@ export function createOarWorkerStreamController(
       logCacheError(error);
       return;
     }
-    if (closed || snapshot === null) return;
+    if (closed || initialReadSettled || snapshot === null) return;
     const cached = snapshot.records.filter((record) => record.sessionId === sessionId);
     if (cached.length === 0 && snapshot.checkpoint === null) return;
     const records = mergeStreamRecords(cached, state.records);
@@ -338,7 +354,7 @@ export function createOarWorkerStreamController(
     );
     publish({
       records,
-      items: records.map(displayItemOfStreamRecord),
+      items: mapDisplayItems(records),
       afterSeq: Math.max(state.afterSeq, latestCachedSeq),
     });
   };
@@ -346,10 +362,18 @@ export function createOarWorkerStreamController(
   const applyRecords = (incoming: readonly StreamRecord[]): void => {
     const scoped = incoming.filter((record) => record.sessionId === sessionId);
     if (scoped.length === 0) return;
+    const prevLastSeq = state.records[state.records.length - 1]?.globalSeq ?? 0;
     const records = mergeStreamRecords(state.records, scoped);
+    const purelyAppended =
+      records.length === state.records.length + scoped.length &&
+      (scoped[0]?.globalSeq ?? 0) > prevLastSeq;
+    const nextRejection = purelyAppended
+      ? (controlRejectionOfRecords(scoped) ?? state.controlRejection ?? null)
+      : controlRejectionOfRecords(records);
     publish({
       records,
-      items: records.map(displayItemOfStreamRecord),
+      items: mapDisplayItems(records),
+      controlRejection: nextRejection,
       afterSeq: nextStreamAfterSeq({
         afterSeq: state.afterSeq,
         latestGlobalSeq: state.afterSeq,
@@ -397,6 +421,7 @@ export function createOarWorkerStreamController(
     try {
       const response = await readWindow(sessionId, readOptions);
       if (closed) return;
+      initialReadSettled = true;
       const records = mergeStreamRecords(
         state.records,
         response.records.filter((record) => record.sessionId === sessionId),
@@ -408,7 +433,7 @@ export function createOarWorkerStreamController(
       });
       publish({
         records,
-        items: records.map(displayItemOfStreamRecord),
+        items: mapDisplayItems(records),
         afterSeq,
         hasOlder: response.nextBeforeSeq !== null,
       });
@@ -448,7 +473,7 @@ export function createOarWorkerStreamController(
       const records = mergeStreamRecords(state.records, scoped);
       publish({
         records,
-        items: records.map(displayItemOfStreamRecord),
+        items: mapDisplayItems(records),
         hasOlder: response.nextBeforeSeq !== null && scoped.length > 0,
         loadingOlder: false,
         olderLoaded: state.olderLoaded === true || scoped.length > 0,

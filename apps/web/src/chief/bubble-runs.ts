@@ -1,4 +1,4 @@
-import { chatBubbleGroups } from '../lib/markdown.js';
+import { chatBubbleGroups, mayContainUnbubbledBlock } from '../lib/markdown.js';
 import { needsTimeDivider } from '../lib/message-time.js';
 import { chiefRowShows } from './chief-row-kinds.js';
 import { plainQuestionText } from './question-item.js';
@@ -35,7 +35,9 @@ function opensWithLeadingChrome(
 }
 
 function bubbleEdges(markdown: string | undefined): { first: boolean; last: boolean } {
-  if (typeof markdown !== 'string') return { first: true, last: true };
+  if (typeof markdown !== 'string' || !mayContainUnbubbledBlock(markdown)) {
+    return { first: true, last: true };
+  }
   const groups = chatBubbleGroups(markdown);
   return { first: groups[0]?.bubble ?? true, last: groups.at(-1)?.bubble ?? true };
 }

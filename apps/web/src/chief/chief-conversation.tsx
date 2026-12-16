@@ -853,8 +853,12 @@ export const ChiefConversation = memo(function ChiefConversation({
     let count = 0;
     for (let i = start; i < items.length; i += 1) {
       const entry = items[i];
-      if (entry && 'text' in entry && typeof entry.text === 'string') {
+      if (!entry) continue;
+      if ('text' in entry && typeof entry.text === 'string') {
         totalChars += entry.text.length;
+        count += 1;
+      } else if ('markdown' in entry && typeof entry.markdown === 'string') {
+        totalChars += entry.markdown.length;
         count += 1;
       }
     }

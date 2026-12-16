@@ -4,7 +4,12 @@ import {
   toolActionLabel,
   userQuestionOf,
 } from '@botiverse/oar/observe';
-import { accountSwitchRecordSchema, type StreamRecord } from '@cairn/shared';
+import {
+  ACCOUNT_SWITCH_EVENT,
+  accountSwitchRecordSchema,
+  OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
+  type StreamRecord,
+} from '@cairn/shared';
 
 type UnknownObject = Record<string, unknown>;
 
@@ -65,6 +70,7 @@ export interface OarToolDisplay extends OarDisplayBase {
   input: unknown;
   output: unknown;
   isError: boolean;
+  truncatedSeqs?: readonly number[] | undefined;
 }
 
 export interface OarQuestionDisplay extends OarDisplayBase {
@@ -303,6 +309,83 @@ export function streamToolRuntimeOf(payload: unknown): string {
   return firstString(payload, ['runtime', 'runtimeId', 'harness']) ?? 'claude';
 }
 
+const CLASSIFY_INPUT_KEYS = [
+  'name',
+  'command',
+  'description',
+  'durationMs',
+  'path',
+  'file_path',
+  'filePath',
+  'file',
+  'notebook_path',
+  'Path',
+  'target_file',
+  'TargetFile',
+  'pattern',
+  'query',
+  'url',
+  'cwd',
+  'workdir',
+] as const;
+
+const CLASSIFY_STRING_MAX_CHARS = 4_096;
+
+function compactInputJsonForClassify(input: unknown): string | undefined {
+  if (typeof input === 'string') {
+    return input.length > CLASSIFY_STRING_MAX_CHARS
+      ? input.slice(0, CLASSIFY_STRING_MAX_CHARS)
+      : input;
+  }
+  if (input === undefined) return undefined;
+  if (Array.isArray(input)) {
+    const compactChanges = input.slice(0, 40).map((entry) => {
+      if (!isObject(entry)) return entry;
+      const path = safeGet(entry, 'path');
+      const kind = safeGet(entry, 'kind');
+      const movePath = isObject(kind) ? safeGet(kind, 'move_path') : undefined;
+      return {
+        ...(typeof path === 'string' ? { path } : {}),
+        ...(typeof movePath === 'string' ? { kind: { move_path: movePath } } : {}),
+      };
+    });
+    try {
+      return JSON.stringify(compactChanges);
+    } catch {
+      return undefined;
+    }
+  }
+  if (isObject(input)) {
+    const subset: Record<string, unknown> = {};
+    let count = 0;
+    for (const key of CLASSIFY_INPUT_KEYS) {
+      const value = safeGet(input, key);
+      if (value === undefined) continue;
+      if (typeof value === 'string') {
+        subset[key] =
+          value.length > CLASSIFY_STRING_MAX_CHARS
+            ? value.slice(0, CLASSIFY_STRING_MAX_CHARS)
+            : value;
+        count += 1;
+      } else if (typeof value === 'number' || typeof value === 'boolean') {
+        subset[key] = value;
+        count += 1;
+      }
+    }
+    if (count === 0) return undefined;
+    try {
+      return JSON.stringify(subset);
+    } catch {
+      return undefined;
+    }
+  }
+  try {
+    return JSON.stringify(input);
+  } catch {
+    return undefined;
+  }
+}
+
 export function classifyStreamTool(item: {
   name: string | null;
   title: string | null;
@@ -312,18 +395,7 @@ export function classifyStreamTool(item: {
   payload: unknown;
 }): { action: ToolAction; label: string } {
   const toolName = item.name ?? item.title ?? '';
-  const inputJson =
-    typeof item.input === 'string'
-      ? item.input
-      : item.input === undefined
-        ? undefined
-        : (() => {
-            try {
-              return JSON.stringify(item.input);
-            } catch {
-              return undefined;
-            }
-          })();
+  const inputJson = compactInputJsonForClassify(item.input);
   const action = classifyTool(streamToolRuntimeOf(item.payload), toolName, inputJson);
   const state =
     item.isError || item.status === 'failed'
@@ -596,6 +668,7 @@ function displayTool(record: StreamRecord, payload: UnknownObject | null): OarTo
     }
   }
   const title = titleOf(payload) ?? name;
+  const truncated = payload !== null && safeGet(payload, OAR_TOOL_PAYLOAD_TRUNCATED_KEY) === true;
   return {
     ...baseOf(record, title, textFromUnknown(payload) ?? '', status),
     kind: 'tool',
@@ -604,6 +677,7 @@ function displayTool(record: StreamRecord, payload: UnknownObject | null): OarTo
     input,
     output,
     isError,
+    ...(truncated ? { truncatedSeqs: [record.globalSeq] } : {}),
     payload: record.payload,
   };
 }
@@ -804,10 +878,9 @@ export function outlivesOutcome(
   outcomeEpoch: number,
 ): boolean {
   if (record.runEpoch > outcomeEpoch) return true;
-  return (
-    record.kind === 'lifecycle' &&
-    accountSwitchRecordSchema.safeParse(record.payload).data?.state === 'switched'
-  );
+  if (record.kind !== 'lifecycle' || !isObject(record.payload)) return false;
+  if (safeGet(record.payload, 'event') !== ACCOUNT_SWITCH_EVENT) return false;
+  return accountSwitchRecordSchema.safeParse(record.payload).data?.state === 'switched';
 }
 
 export function streamBadgeStatusOf(input: {
@@ -958,39 +1031,24 @@ function sameTurnChunk(left: OarDisplayBase, right: OarDisplayBase): boolean {
   );
 }
 
-function mergeAssistantChunks(
-  left: OarAssistantDisplay,
-  right: OarAssistantDisplay,
-): OarAssistantDisplay {
-  return {
-    ...left,
-    markdown: `${left.markdown}${right.markdown}`,
-    text: `${left.text}${right.text}`,
-    status: right.status ?? left.status,
-    title: left.title ?? right.title,
-    spanId: right.spanId ?? left.spanId,
-    payload: right.payload,
-  };
-}
-
-function mergeThinkingChunks(
-  left: OarThinkingDisplay,
-  right: OarThinkingDisplay,
-): OarThinkingDisplay {
-  return {
-    ...left,
-    text: `${left.text}${right.text}`,
-    status: right.status ?? left.status,
-    title: left.title ?? right.title,
-    spanId: right.spanId ?? left.spanId,
-    payload: right.payload,
-  };
+function mergeTruncatedSeqs(
+  left: readonly number[] | undefined,
+  right: readonly number[] | undefined,
+): readonly number[] | undefined {
+  if (left === undefined || left.length === 0) return right;
+  if (right === undefined || right.length === 0) return left;
+  const combined = [...left];
+  for (const seq of right) {
+    if (!combined.includes(seq)) combined.push(seq);
+  }
+  return combined;
 }
 
 function mergeToolCall(left: OarToolDisplay, right: OarToolDisplay): OarToolDisplay {
   const leftTerminal =
     left.status === 'done' || left.status === 'failed' || left.status === 'cancelled';
   const rightRunning = right.status === 'running' || right.status === 'streaming';
+  const truncatedSeqs = mergeTruncatedSeqs(left.truncatedSeqs, right.truncatedSeqs);
   return {
     ...left,
     name: right.name ?? left.name,
@@ -1003,6 +1061,7 @@ function mergeToolCall(left: OarToolDisplay, right: OarToolDisplay): OarToolDisp
     status: leftTerminal && rightRunning ? left.status : (right.status ?? left.status),
     text: right.text === '' ? left.text : right.text,
     spanId: right.spanId ?? left.spanId,
+    ...(truncatedSeqs !== undefined ? { truncatedSeqs } : {}),
     payload: right.payload,
   };
 }
@@ -1054,6 +1113,54 @@ export function coalesceStreamDisplayItems(
   };
   const add = (counts: Map<string, number>, text: string) =>
     counts.set(text, (counts.get(text) ?? 0) + 1);
+  let pendingAssistant: {
+    base: OarAssistantDisplay;
+    markdownParts: string[];
+    textParts: string[];
+    status: string | null;
+    title: string | null;
+    spanId: string | null;
+    payload: unknown;
+  } | null = null;
+  let pendingThinking: {
+    base: OarThinkingDisplay;
+    textParts: string[];
+    status: string | null;
+    title: string | null;
+    spanId: string | null;
+    payload: unknown;
+  } | null = null;
+  const flushPending = () => {
+    if (pendingAssistant !== null) {
+      coalesced[coalesced.length - 1] =
+        pendingAssistant.markdownParts.length === 1
+          ? pendingAssistant.base
+          : {
+              ...pendingAssistant.base,
+              markdown: pendingAssistant.markdownParts.join(''),
+              text: pendingAssistant.textParts.join(''),
+              status: pendingAssistant.status,
+              title: pendingAssistant.title,
+              spanId: pendingAssistant.spanId,
+              payload: pendingAssistant.payload,
+            };
+      pendingAssistant = null;
+    }
+    if (pendingThinking !== null) {
+      coalesced[coalesced.length - 1] =
+        pendingThinking.textParts.length === 1
+          ? pendingThinking.base
+          : {
+              ...pendingThinking.base,
+              text: pendingThinking.textParts.join(''),
+              status: pendingThinking.status,
+              title: pendingThinking.title,
+              spanId: pendingThinking.spanId,
+              payload: pendingThinking.payload,
+            };
+      pendingThinking = null;
+    }
+  };
   for (const raw of items) {
     if (typeof raw !== 'object' || raw === null) continue;
     const item = raw;
@@ -1067,28 +1174,62 @@ export function coalesceStreamDisplayItems(
     }
     const recorded = recordedUserInput(item);
     if (recorded !== null) add(awaitingRuntime, recorded);
+    if (pendingAssistant !== null) {
+      if (item.kind === 'assistant' && sameTurnChunk(pendingAssistant.base, item)) {
+        pendingAssistant.markdownParts.push(item.markdown);
+        pendingAssistant.textParts.push(item.text);
+        pendingAssistant.status = item.status ?? pendingAssistant.status;
+        pendingAssistant.title = pendingAssistant.title ?? item.title;
+        pendingAssistant.spanId = item.spanId ?? pendingAssistant.spanId;
+        pendingAssistant.payload = item.payload;
+        continue;
+      }
+      flushPending();
+    } else if (pendingThinking !== null) {
+      if (item.kind === 'thinking' && sameTurnChunk(pendingThinking.base, item)) {
+        pendingThinking.textParts.push(item.text);
+        pendingThinking.status = item.status ?? pendingThinking.status;
+        pendingThinking.title = pendingThinking.title ?? item.title;
+        pendingThinking.spanId = item.spanId ?? pendingThinking.spanId;
+        pendingThinking.payload = item.payload;
+        continue;
+      }
+      flushPending();
+    }
     const last = coalesced.at(-1);
-    if (last !== undefined) {
-      if (item.kind === 'assistant' && last.kind === 'assistant' && sameTurnChunk(last, item)) {
-        coalesced[coalesced.length - 1] = mergeAssistantChunks(last, item);
-        continue;
-      }
-      if (item.kind === 'thinking' && last.kind === 'thinking' && sameTurnChunk(last, item)) {
-        coalesced[coalesced.length - 1] = mergeThinkingChunks(last, item);
-        continue;
-      }
-      if (
-        item.kind === 'tool' &&
-        last.kind === 'tool' &&
-        item.callId !== null &&
-        item.callId === last.callId
-      ) {
-        coalesced[coalesced.length - 1] = mergeToolCall(last, item);
-        continue;
-      }
+    if (
+      last !== undefined &&
+      item.kind === 'tool' &&
+      last.kind === 'tool' &&
+      item.callId !== null &&
+      item.callId === last.callId
+    ) {
+      coalesced[coalesced.length - 1] = mergeToolCall(last, item);
+      continue;
     }
     coalesced.push(item);
+    if (item.kind === 'assistant') {
+      pendingAssistant = {
+        base: item,
+        markdownParts: [item.markdown],
+        textParts: [item.text],
+        status: item.status,
+        title: item.title,
+        spanId: item.spanId,
+        payload: item.payload,
+      };
+    } else if (item.kind === 'thinking') {
+      pendingThinking = {
+        base: item,
+        textParts: [item.text],
+        status: item.status,
+        title: item.title,
+        spanId: item.spanId,
+        payload: item.payload,
+      };
+    }
   }
+  flushPending();
   return coalesced;
 }
 
@@ -1111,15 +1252,46 @@ export function settleStreamToolItems(
   );
 }
 
+function isStrictlyAscendingTail(prevSeq: number, incoming: readonly StreamRecord[]): boolean {
+  let cursor = prevSeq;
+  for (let index = 0; index < incoming.length; index += 1) {
+    const seq = validSeq(incoming[index]?.globalSeq);
+    if (seq === null || seq <= cursor) return false;
+    cursor = seq;
+  }
+  return true;
+}
+
 export function mergeStreamRecords(
   existing: readonly StreamRecord[],
   incoming: readonly StreamRecord[],
 ): StreamRecord[] {
+  if (incoming.length === 0 && existing.length > 0 && isStrictlyAscendingTail(0, existing)) {
+    return [...existing];
+  }
+  if (existing.length > 0 && incoming.length > 0) {
+    const lastExistingSeq = validSeq(existing[existing.length - 1]?.globalSeq);
+    if (
+      lastExistingSeq !== null &&
+      isStrictlyAscendingTail(lastExistingSeq, incoming) &&
+      isStrictlyAscendingTail(0, existing)
+    ) {
+      return [...existing, ...incoming];
+    }
+  }
+  if (existing.length === 0 && incoming.length > 0 && isStrictlyAscendingTail(0, incoming)) {
+    return [...incoming];
+  }
   const byGlobalSeq = new Map<number, StreamRecord>();
-  for (const record of [...existing, ...incoming]) {
+  for (let index = 0; index < existing.length; index += 1) {
+    const record = existing[index];
     const globalSeq = validSeq(record?.globalSeq);
-    if (globalSeq === null) continue;
-    byGlobalSeq.set(globalSeq, record);
+    if (globalSeq !== null && record !== undefined) byGlobalSeq.set(globalSeq, record);
+  }
+  for (let index = 0; index < incoming.length; index += 1) {
+    const record = incoming[index];
+    const globalSeq = validSeq(record?.globalSeq);
+    if (globalSeq !== null && record !== undefined) byGlobalSeq.set(globalSeq, record);
   }
   return [...byGlobalSeq.values()].sort(
     (a, b) =>

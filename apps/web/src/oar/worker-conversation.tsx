@@ -4,7 +4,7 @@ import {
   type OarSession,
   type StreamRecord,
 } from '@cairn/shared';
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ModelControl } from '../api/conversation-model.js';
 import {
   ChiefConversation,
@@ -118,6 +118,8 @@ const echoesOf = (stream: readonly ChiefStreamItem[], text: string) =>
  * The owner's follow-ups to a worker, shown at once: `sending` until the relay answers, then a plain message until the
  * worker's own record of it arrives; a failed one keeps its retry and its 撤回 back into the draft.
  */
+const EMPTY_WORKER_SEND_ROWS: ChiefStreamItem[] = [];
+
 export function useWorkerSends(
   sendInput: (text: string) => Promise<void>,
   recorded: readonly ChiefStreamItem[],
@@ -127,21 +129,33 @@ export function useWorkerSends(
   unsent: UnsentSends;
 } {
   const [sends, setSends] = useState<readonly WorkerSend[]>([]);
-  const settle = (key: string, next: WorkerSend['state']) =>
-    setSends((current) =>
-      current.map((entry) => (entry.key === key ? { ...entry, state: next } : entry)),
-    );
-  const deliver = (entry: WorkerSend) => {
-    sendInput(entry.text).then(
-      () => settle(entry.key, 'sent'),
-      () => settle(entry.key, 'failed'),
-    );
-  };
-  const rows = sends
-    .filter(
+  const sendsRef = useRef(sends);
+  sendsRef.current = sends;
+  const recordedRef = useRef(recorded);
+  recordedRef.current = recorded;
+  const settle = useCallback(
+    (key: string, next: WorkerSend['state']) =>
+      setSends((current) =>
+        current.map((entry) => (entry.key === key ? { ...entry, state: next } : entry)),
+      ),
+    [],
+  );
+  const deliver = useCallback(
+    (entry: WorkerSend) => {
+      sendInput(entry.text).then(
+        () => settle(entry.key, 'sent'),
+        () => settle(entry.key, 'failed'),
+      );
+    },
+    [sendInput, settle],
+  );
+  const rows = useMemo(() => {
+    if (sends.length === 0) return EMPTY_WORKER_SEND_ROWS;
+    const filtered = sends.filter(
       (entry) => entry.state !== 'sent' || echoesOf(recorded, entry.text) <= entry.echoesBefore,
-    )
-    .map(
+    );
+    if (filtered.length === 0) return EMPTY_WORKER_SEND_ROWS;
+    return filtered.map(
       (entry): ChiefStreamItem => ({
         kind: 'user',
         text: entry.text,
@@ -150,31 +164,38 @@ export function useWorkerSends(
         ...(entry.state === 'sent' ? {} : { delivery: entry.state }),
       }),
     );
-  const send = (text: string) => {
-    const entry: WorkerSend = {
-      key: randomId(),
-      text,
-      state: 'sending',
-      createdAt: Date.now(),
-      echoesBefore: echoesOf(recorded, text),
-    };
-    setSends((current) => [...current, entry]);
-    deliver(entry);
-  };
-  const unsent: UnsentSends = {
-    failed: [],
-    retry: (key) => {
-      const entry = sends.find((candidate) => candidate.key === key);
-      if (entry === undefined) return;
-      settle(key, 'sending');
+  }, [sends, recorded]);
+  const send = useCallback(
+    (text: string) => {
+      const entry: WorkerSend = {
+        key: randomId(),
+        text,
+        state: 'sending',
+        createdAt: Date.now(),
+        echoesBefore: echoesOf(recordedRef.current, text),
+      };
+      setSends((current) => [...current, entry]);
       deliver(entry);
     },
-    discard: (key) => {
-      const entry = sends.find((candidate) => candidate.key === key);
-      setSends((current) => current.filter((candidate) => candidate.key !== key));
-      return entry?.text ?? null;
-    },
-  };
+    [deliver],
+  );
+  const unsent = useMemo<UnsentSends>(
+    () => ({
+      failed: [],
+      retry: (key) => {
+        const entry = sendsRef.current.find((candidate) => candidate.key === key);
+        if (entry === undefined) return;
+        settle(key, 'sending');
+        deliver(entry);
+      },
+      discard: (key) => {
+        const entry = sendsRef.current.find((candidate) => candidate.key === key);
+        setSends((current) => current.filter((candidate) => candidate.key !== key));
+        return entry?.text ?? null;
+      },
+    }),
+    [deliver, settle],
+  );
   return { rows, send, unsent };
 }
 
@@ -228,8 +249,11 @@ export function WorkerConversation({
     createClientMessageId,
   });
   const { state } = stream;
-  const badge = streamBadgeStatusOf({ items: state.items, connection: state.status });
-  const terminal = terminalStatusOfRecords(state.records);
+  const badge = useMemo(
+    () => streamBadgeStatusOf({ items: state.items, connection: state.status }),
+    [state.items, state.status],
+  );
+  const terminal = useMemo(() => terminalStatusOfRecords(state.records), [state.records]);
   useEffect(() => {
     onTerminalStatus?.(terminal);
   }, [onTerminalStatus, terminal]);
@@ -243,16 +267,22 @@ export function WorkerConversation({
   useEffect(() => {
     onAccountSwitch?.(accountSwitch);
   }, [onAccountSwitch, accountSwitch]);
+  const running = badge === 'running';
+  const changesNode = useMemo(
+    () => changes?.({ records: state.records, running }),
+    [changes, state.records, running],
+  );
   return (
     <WorkerConversationView
       sessionId={sessionId}
       draftScope={draftScope}
       stream={stream}
+      badge={badge}
       model={model}
       account={account}
       accountSwitch={accountSwitch}
       rateLimited={rateLimited || terminal === 'rate_limited'}
-      changes={changes?.({ records: state.records, running: badge === 'running' })}
+      changes={changesNode}
       helpers={helpers}
       onOpenHelper={onOpenHelper}
       onStopHelper={onStopHelper}
@@ -264,6 +294,7 @@ export function WorkerConversationView({
   sessionId,
   draftScope,
   stream: { state, sendInput, loadOlder },
+  badge: providedBadge,
   model = null,
   account = null,
   accountSwitch = null,
@@ -276,6 +307,7 @@ export function WorkerConversationView({
   sessionId: string;
   draftScope: string;
   stream: OarWorkerStreamControllerHandle;
+  badge?: OarStreamBadgeStatus | null;
   model?: ModelControl | null;
   account?: TaskAccount | null;
   accountSwitch?: AccountSwitchRecord | null;
@@ -287,45 +319,75 @@ export function WorkerConversationView({
 }) {
   const { t } = useI18n();
   const mentionGroups = useMentionGroups();
-  const badge = streamBadgeStatusOf({ items: state.items, connection: state.status });
+  const derivedBadge = useMemo(
+    () =>
+      providedBadge !== undefined
+        ? providedBadge
+        : streamBadgeStatusOf({ items: state.items, connection: state.status }),
+    [providedBadge, state.items, state.status],
+  );
+  const badge = derivedBadge;
   const accountHost = account?.host ?? null;
-  const switching =
-    accountSwitch?.state === 'switching' ||
-    (account?.autoSwitch === true && limitUnsettled(state.items));
+  const switching = useMemo(
+    () =>
+      accountSwitch?.state === 'switching' ||
+      (account?.autoSwitch === true && limitUnsettled(state.items)),
+    [accountSwitch?.state, account?.autoSwitch, state.items],
+  );
+  const switchNotes = useMemo(
+    () => accountSwitchNotes(state.items, accountHost, t),
+    [state.items, accountHost, t],
+  );
   const recorded = useMemo(
-    () => workerChiefStream(state.items, badge, accountSwitchNotes(state.items, accountHost, t)),
-    [state.items, badge, accountHost, t],
+    () => workerChiefStream(state.items, badge, switchNotes),
+    [state.items, badge, switchNotes],
   );
   const sends = useWorkerSends(sendInput, recorded);
-  const stream = [...recorded, ...sends.rows];
+  const stream = useMemo(
+    () => (sends.rows.length === 0 ? recorded : [...recorded, ...sends.rows]),
+    [recorded, sends.rows],
+  );
   const context = useMemo(() => workerContextOf(state.records), [state.records]);
   const nativeSubagents = useMemo(() => extractNativeSubagents(state.items), [state.items]);
-  const handleStopHelper = (helperId: string) => {
-    if (onStopHelper !== undefined) {
-      onStopHelper(helperId);
-      return;
-    }
-    stopOarWorker(helperId).then(
-      (result) => {
-        if (!result.aborted) {
-          toast(result.status === 'stopping' ? t('正在停止') : t('这次运行已结束'));
-        }
-      },
-      (error: unknown) => toastError(t('停止失败，请重试。'), error),
-    );
-  };
+  const resetsAt = useMemo(
+    () => (rateLimited || switching ? limitResetsAt(state.items) : null),
+    [rateLimited, switching, state.items],
+  );
+  const handleStopHelper = useCallback(
+    (helperId: string) => {
+      if (onStopHelper !== undefined) {
+        onStopHelper(helperId);
+        return;
+      }
+      stopOarWorker(helperId).then(
+        (result) => {
+          if (!result.aborted) {
+            toast(result.status === 'stopping' ? t('正在停止') : t('这次运行已结束'));
+          }
+        },
+        (error: unknown) => toastError(t('停止失败，请重试。'), error),
+      );
+    },
+    [onStopHelper, t],
+  );
   const hasHelpersBar = helpers.length > 0 || nativeSubagents.length > 0;
-  const composerFacts: ComposerFacts = {
-    model,
-    context,
-    loading: state.status === 'loading',
-  };
+  const composerFacts = useMemo<ComposerFacts>(
+    () => ({
+      model,
+      context,
+      loading: state.status === 'loading',
+    }),
+    [model, context, state.status],
+  );
 
-  const unsupported = unsupportedOperationsOf(state.capabilities);
+  const unsupported = useMemo(
+    () => unsupportedOperationsOf(state.capabilities),
+    [state.capabilities],
+  );
   const steerUnsupported = unsupported.includes('steer');
   const resumeUnsupported = unsupported.includes('resume');
   // The server stops any worker's turn; an answer that stopped nothing says what the turn is doing instead.
-  const stop = () => {
+  const stop = useCallback(() => {
     stopOarWorker(sessionId).then(
       (result) => {
         if (!result.aborted)
@@ -333,7 +395,7 @@ export function WorkerConversationView({
       },
       (error: unknown) => toastError(t('停止失败，请重试。'), error),
     );
-  };
+  }, [sessionId, t]);
   const settled = badge !== null && badge !== 'running';
   const placeholder = steerUnsupported
     ? t('当前运行方式不支持追问')
@@ -371,7 +433,7 @@ export function WorkerConversationView({
             record={accountSwitch}
             rateLimited={rateLimited}
             switching={switching}
-            resetsAt={limitResetsAt(state.items)}
+            resetsAt={resetsAt}
           />
         )
       : rateLimited && (
@@ -415,29 +477,37 @@ export function WorkerConversationView({
   const olderError = (state.loadOlderError ?? '').trim();
   const showEmpty =
     stream.length === 0 && (state.status === 'live' || state.status === 'reconnecting');
+  const chief = useMemo(
+    () => ({
+      bound: true,
+      threadTitle: sessionId,
+      stream,
+      hasEarlier: state.hasOlder === true,
+      running: badge === 'running',
+    }),
+    [sessionId, stream, state.hasOlder, badge],
+  );
+  const earlier = useMemo(
+    () => ({
+      loading: state.loadingOlder === true,
+      failed: olderError !== '',
+      onLoad: () => void loadOlder(),
+    }),
+    [state.loadingOlder, olderError, loadOlder],
+  );
 
   return (
     <ChiefScrollProvider>
       <ChiefConversation
         disclosure="steps"
         streamKey={`worker:${sessionId}`}
-        chief={{
-          bound: true,
-          threadTitle: sessionId,
-          stream,
-          hasEarlier: state.hasOlder === true,
-          running: badge === 'running',
-        }}
+        chief={chief}
         composerFacts={composerFacts}
         mentionGroups={mentionGroups}
         onSend={steerUnsupported ? undefined : sends.send}
         onStop={stop}
         unsent={sends.unsent}
-        earlier={{
-          loading: state.loadingOlder === true,
-          failed: olderError !== '',
-          onLoad: () => void loadOlder(),
-        }}
+        earlier={earlier}
         lead={
           olderError !== '' && (
             <NoticeLine
