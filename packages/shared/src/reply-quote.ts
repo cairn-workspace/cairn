@@ -56,8 +56,11 @@ export function encodeReplyQuotes(quotes: readonly ReplyQuoteSource[], body: str
   const [only] = quotes;
   if (only === undefined) return main;
   const reply = (only.reply ?? '').trim();
-  if (quotes.length === 1 && (reply === '' || main === ''))
-    return `${marker(only, null)}\n${quoted(only)}\n\n${reply === '' ? main : reply}`;
+  if (quotes.length === 1 && (reply === '' || main === '')) {
+    const tail = reply === '' ? main : reply;
+    const head = `${marker(only, null)}\n${quoted(only)}`;
+    return tail === '' ? head : `${head}\n\n${tail}`;
+  }
   const blocks = quotes.map(countedBlock).join('\n');
   return main === '' ? blocks : `${blocks}\n\n${main}`;
 }

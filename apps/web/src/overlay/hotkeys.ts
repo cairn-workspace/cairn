@@ -19,7 +19,7 @@ const COMPOSE_TARGET_ATTR = 'data-compose-target';
 const BLOCKING_LAYER =
   '.overlay, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
-const blockingLayerOpen = (): boolean =>
+export const blockingLayerOpen = (): boolean =>
   [...document.querySelectorAll(BLOCKING_LAYER)].some((el) => el.checkVisibility());
 
 function isOnTop(el: HTMLElement): boolean {

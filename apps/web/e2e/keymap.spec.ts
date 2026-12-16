@@ -153,7 +153,7 @@ async function openPageWithHistory(page: Page) {
 const LAST_REPLY = '这条和 #9 是同一处，已经补给它了。';
 
 async function selectLastReply(page: Page) {
-  await mockLive(page, { threads: [THREAD], messages: [...HISTORY] }, (path, _route, json) =>
+  const sent = await mockLive(page, { threads: [THREAD], messages: [...HISTORY] }, (path, _route, json) =>
     path === '/api/todos/todo-1' ? json(TASK) : undefined,
   );
   await page.goto('/app');
@@ -166,9 +166,9 @@ async function selectLastReply(page: Page) {
   await page.mouse.down();
   await page.mouse.move(box.x + box.width - 4, box.y + box.height / 2, { steps: 6 });
   await page.mouse.up();
-  const pill = page.getByTestId('selection-reply-bar');
-  await expect(pill).toBeVisible();
-  return pill;
+  const hint = page.getByTestId('selection-quote-hint');
+  await expect(hint).toBeVisible();
+  return { hint, sent };
 }
 
 const tick = (page: Page, title: string) =>
@@ -435,18 +435,31 @@ test('dialog.dismiss: Escape closes the confirmation and only the confirmation',
   await expect(bar).toContainText('已选 1 个');
 });
 
-test('selection.reply: R on a selected reply opens the quote box', async ({ page }) => {
-  const pill = await selectLastReply(page);
-  await expect(pill.getByTestId('selection-quote')).toContainText('R');
-  await page.keyboard.press('r');
-  await expect(page.getByTestId('selection-quote-box')).toBeVisible();
-  await expect(page.getByTestId('selection-quote-input')).toBeFocused();
+test('selection.quote: Enter on a selected reply stages the quote and focuses the composer', async ({
+  page,
+}) => {
+  const { hint } = await selectLastReply(page);
+  await expect(hint).toContainText('↵');
+  await page.keyboard.press('Enter');
+  await expect(hint).toHaveCount(0);
+  await expect(page.getByTestId('composer-quote-text')).toHaveText(LAST_REPLY);
+  await expect(composer(page)).toBeFocused();
 });
 
-test('selection.dismiss: Escape drops the selection pill and types nothing', async ({ page }) => {
-  const pill = await selectLastReply(page);
+test('selection.send: Cmd/Ctrl+Enter on a selected reply sends the quote immediately', async ({
+  page,
+}) => {
+  const { hint, sent } = await selectLastReply(page);
+  await expect(hint).toContainText('发送');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await expect(hint).toHaveCount(0);
+  await expect.poll(() => sent.at(-1)).toBe(`<!-- reply source=m6 -->\n> ${LAST_REPLY}`);
+});
+
+test('selection.dismiss: Escape drops the selection hint and types nothing', async ({ page }) => {
+  const { hint } = await selectLastReply(page);
   await page.keyboard.press('Escape');
-  await expect(pill).toHaveCount(0);
+  await expect(hint).toHaveCount(0);
   await expectDraft(composer(page)).toBe('');
 });
 

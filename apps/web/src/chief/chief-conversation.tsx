@@ -391,8 +391,8 @@ export const ChiefConversation = memo(function ChiefConversation({
     sendQuoted === undefined
       ? undefined
       : (text: string) => sendQuoted(replyQuotesRef.current, text);
-  const stageQuote = useCallback((draft: ReplyQuoteDraft, reply: string) => {
-    setReplyQuotes((current) => [...current, stagedQuote(draft, reply)]);
+  const stageQuote = useCallback((draft: ReplyQuoteDraft) => {
+    setReplyQuotes((current) => [...current, stagedQuote(draft, '')]);
     surfaceRef.current?.focus({ preventScroll: true });
   }, []);
   const prefillKey = prefill?.key;
@@ -955,8 +955,8 @@ export const ChiefConversation = memo(function ChiefConversation({
               containerRef={viewportRef}
               enabled={sendQuoted !== undefined && composerReplacement == null}
               onAddQuote={stageQuote}
-              onSendQuote={(draft, text) => {
-                const item = stagedQuote(draft, text);
+              onSendQuote={(draft) => {
+                const item = stagedQuote(draft, '');
                 Promise.resolve(sendQuoted?.([item], '')).catch(() =>
                   setReplyQuotes((current) => [...current, item]),
                 );

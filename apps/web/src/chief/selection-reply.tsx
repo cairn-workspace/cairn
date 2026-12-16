@@ -1,8 +1,6 @@
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover';
-import { cn } from 'cn';
 import { TextQuote } from 'lucide-react';
 import {
-  type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
   useCallback,
   useEffect,
@@ -11,16 +9,22 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ShortcutHint } from '../components/shortcut-hint.js';
 import { Button } from '../components/ui/button.js';
+import { Kbd } from '../components/ui/kbd.js';
 import { Popover } from '../components/ui/popover.js';
-import { Textarea } from '../components/ui/textarea.js';
 import { useI18n } from '../i18n/provider.js';
-import { keyAria, keyLabel, useKeyCommand } from '../keymap/keymap.js';
-import { cancelDialogEscape } from '../overlay/hotkeys.js';
-import { useQuoteMarks } from './quote-mark.js';
+import { keyLabel, useKeyCommand } from '../keymap/keymap.js';
+import { blockingLayerOpen, cancelDialogEscape } from '../overlay/hotkeys.js';
 import { REPLY_SOURCE_ATTR, type ReplyQuoteDraft } from './reply-source-highlight.js';
-import { createSelectionTracker, replyableText, scrolledAway } from './selection-reply-model.js';
+import {
+  claimSelectionHintShow,
+  createSelectionTracker,
+  recordSelectionShortcutUse,
+  replyableText,
+  type SelectionHintStorage,
+  type SelectionInputMode,
+  scrolledAway,
+} from './selection-reply-model.js';
 
 interface Target {
   range: Range;
@@ -28,12 +32,43 @@ interface Target {
   text: string;
 }
 
-const PILL_CLS =
-  'z-(--z-dialog) flex h-9 items-center gap-0.5 rounded-(--radius-control) bg-popover p-0.5 text-popover-foreground shadow-(--popover-edge) outline-hidden select-none';
-const PILL_BUTTON_CLS =
-  'cursor-pointer gap-1.5 rounded-(--radius-mark) border-0 text-ui font-medium text-foreground hover:bg-menu-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-(--focus-ring) dark:hover:bg-menu-hover [&_svg]:text-content-secondary';
-const BOX_CLS =
-  'z-(--z-dialog) flex w-95 max-w-[calc(100vw-24px)] flex-col gap-2 rounded-(--radius-card) bg-(--composer-fill) px-3.5 pt-2.5 pb-2 shadow-(--popover-edge) outline-hidden';
+interface ActiveSelection {
+  target: Target;
+  mode: SelectionInputMode;
+  showHint: boolean;
+}
+
+const HINT_CLS =
+  'pointer-events-none z-(--z-dialog) inline-flex items-center gap-1.5 rounded-(--radius-control) bg-tooltip px-2.5 py-1 text-caption font-normal text-content-secondary shadow-(--popover-edge) outline-hidden select-none';
+const HINT_KBD_CLS =
+  'h-auto! min-w-0! rounded-none! bg-transparent! px-0! font-sans text-caption font-medium text-popover-foreground';
+const TOUCH_PILL_CLS =
+  'z-(--z-dialog) flex h-8 items-center rounded-full bg-popover p-0.5 text-popover-foreground shadow-(--popover-edge) outline-hidden select-none';
+const TOUCH_BUTTON_CLS =
+  'relative h-7 cursor-pointer gap-1 rounded-full border-0 px-2.5 text-ui font-medium text-foreground after:absolute after:-inset-2 hover:bg-menu-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-(--focus-ring) dark:hover:bg-menu-hover [&_svg]:text-content-secondary';
+
+const INTERACTIVE_TARGET = 'button, a[href], [role="button"], [role="menuitem"], [role="option"]';
+
+function localHintStorage(): SelectionHintStorage | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function initialInputMode(): SelectionInputMode {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 'keyboard';
+  return window.matchMedia('(hover: none) and (pointer: coarse)').matches ? 'touch' : 'keyboard';
+}
+
+function isInteractiveEventTarget(event: KeyboardEvent | null): boolean {
+  return (
+    event !== null &&
+    event.target instanceof HTMLElement &&
+    event.target.closest(INTERACTIVE_TARGET) !== null
+  );
+}
 
 function sourceOf(node: Node, container: HTMLElement): HTMLElement | null {
   const element = node instanceof HTMLElement ? node : node.parentElement;
@@ -53,6 +88,14 @@ function targetOf(container: HTMLElement): Target | null {
   return { range: range.cloneRange(), sourceMessageId, text };
 }
 
+function draftOf(target: Target): ReplyQuoteDraft {
+  return {
+    sourceMessageId: target.sourceMessageId,
+    quote: target.text,
+    range: target.range.cloneRange(),
+  };
+}
+
 export function SelectionReply({
   containerRef,
   enabled,
@@ -61,52 +104,72 @@ export function SelectionReply({
 }: {
   containerRef: RefObject<HTMLElement | null>;
   enabled: boolean;
-  onAddQuote: (draft: ReplyQuoteDraft, text: string) => void;
-  onSendQuote: (draft: ReplyQuoteDraft, text: string) => void;
+  onAddQuote: (draft: ReplyQuoteDraft) => void;
+  onSendQuote: (draft: ReplyQuoteDraft) => void;
 }) {
   const { t } = useI18n();
-  const [target, setTarget] = useState<Target | null>(null);
-  const [boxOpen, setBoxOpen] = useState(false);
-  const [text, setText] = useState('');
+  const [active, setActive] = useState<ActiveSelection | null>(null);
+  const activeRef = useRef<ActiveSelection | null>(null);
+  const scrolledPastRef = useRef(false);
   const floatRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const updateTarget = useCallback((next: Target | null, mode: SelectionInputMode) => {
+    scrolledPastRef.current = false;
+    if (next === null) {
+      activeRef.current = null;
+      setActive(null);
+      return;
+    }
+    const current = activeRef.current;
+    let showHint = false;
+    if (mode === 'keyboard') {
+      showHint =
+        current !== null && current.mode === 'keyboard'
+          ? current.showHint
+          : claimSelectionHintShow(localHintStorage());
+    }
+    const nextActive: ActiveSelection = { target: next, mode, showHint };
+    activeRef.current = nextActive;
+    setActive(nextActive);
+  }, []);
 
   const dismiss = useCallback(() => {
     containerRef.current?.ownerDocument.getSelection()?.removeAllRanges();
-    setTarget(null);
-    setBoxOpen(false);
-    setText('');
+    scrolledPastRef.current = false;
+    activeRef.current = null;
+    setActive(null);
   }, [containerRef]);
 
-  const openBox = useCallback(() => {
-    if (target === null) return;
-    setBoxOpen(true);
-  }, [target]);
+  const resolveKeyboardTarget = useCallback((): Target | null => {
+    if (scrolledPastRef.current) return null;
+    if (activeRef.current !== null) return activeRef.current.target;
+    const container = containerRef.current;
+    return container === null ? null : targetOf(container);
+  }, [containerRef]);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!enabled || container === null) {
-      setTarget(null);
-      setBoxOpen(false);
+      scrolledPastRef.current = false;
+      activeRef.current = null;
+      setActive(null);
       return;
     }
     const doc = container.ownerDocument;
     const tracker = createSelectionTracker({
       targetOf: () => targetOf(container),
-      setTarget,
-      floatingHasFocus: () => floatRef.current?.contains(doc.activeElement) === true,
+      setTarget: updateTarget,
+      initialMode: initialInputMode(),
       timers: window,
     });
     const onSelectionChange = () => {
+      scrolledPastRef.current = false;
       const selection = doc.getSelection();
       tracker.selectionChange(selection === null || selection.isCollapsed);
     };
     const onPointerDown = (event: PointerEvent) => {
       const insideFloating = floatRef.current?.contains(event.target as Node) === true;
       tracker.pointerDown(event.pointerType, insideFloating);
-      if (insideFloating) return;
-      setBoxOpen(false);
-      setText('');
     };
     const onPointerUp = (event: PointerEvent) => tracker.pointerUp(event.pointerType);
     doc.addEventListener('selectionchange', onSelectionChange);
@@ -118,25 +181,59 @@ export function SelectionReply({
       doc.removeEventListener('pointerdown', onPointerDown, true);
       doc.removeEventListener('pointerup', onPointerUp, true);
     };
-  }, [enabled, containerRef]);
+  }, [enabled, containerRef, updateTarget]);
 
-  const offered = target !== null && !boxOpen;
-  useKeyCommand('selection.reply', openBox, offered);
-  useKeyCommand('selection.dismiss', dismiss, offered);
+  const handleQuoteKey = useCallback(
+    (event: KeyboardEvent | null) => {
+      if (blockingLayerOpen() || isInteractiveEventTarget(event)) return false;
+      const target = resolveKeyboardTarget();
+      if (target === null) return false;
+      recordSelectionShortcutUse(localHintStorage());
+      onAddQuote(draftOf(target));
+      dismiss();
+      return undefined;
+    },
+    [resolveKeyboardTarget, onAddQuote, dismiss],
+  );
+
+  const handleSendKey = useCallback(
+    (event: KeyboardEvent | null) => {
+      if (blockingLayerOpen() || isInteractiveEventTarget(event)) return false;
+      const target = resolveKeyboardTarget();
+      if (target === null) return false;
+      recordSelectionShortcutUse(localHintStorage());
+      onSendQuote(draftOf(target));
+      dismiss();
+      return undefined;
+    },
+    [resolveKeyboardTarget, onSendQuote, dismiss],
+  );
+
+  const handleDismissKey = useCallback(() => {
+    if (blockingLayerOpen()) return false;
+    const target = resolveKeyboardTarget();
+    if (target === null) return false;
+    dismiss();
+    return undefined;
+  }, [resolveKeyboardTarget, dismiss]);
+
+  useKeyCommand('selection.quote', handleQuoteKey, enabled);
+  useKeyCommand('selection.send', handleSendKey, enabled);
+  useKeyCommand('selection.dismiss', handleDismissKey, enabled);
 
   useLayoutEffect(() => {
-    if (boxOpen) inputRef.current?.focus({ preventScroll: true });
-  }, [boxOpen]);
-
-  useLayoutEffect(() => {
-    if (target === null || boxOpen) return;
-    const shownTop = target.range.getBoundingClientRect().top;
+    if (active === null) return;
+    const shownTop = active.target.range.getBoundingClientRect().top;
     let frame: number | null = null;
     const onMove = () => {
       if (frame !== null) return;
       frame = window.requestAnimationFrame(() => {
         frame = null;
-        if (scrolledAway(shownTop, target.range.getBoundingClientRect().top)) setTarget(null);
+        if (scrolledAway(shownTop, active.target.range.getBoundingClientRect().top)) {
+          scrolledPastRef.current = true;
+          activeRef.current = null;
+          setActive(null);
+        }
       });
     };
     window.addEventListener('scroll', onMove, { capture: true, passive: true });
@@ -144,47 +241,23 @@ export function SelectionReply({
       if (frame !== null) window.cancelAnimationFrame(frame);
       window.removeEventListener('scroll', onMove, { capture: true });
     };
-  }, [target, boxOpen]);
-
-  const boxRange = boxOpen ? target?.range : undefined;
-  const marked = useMemo(() => (boxRange === undefined ? [] : [boxRange]), [boxRange]);
-  useQuoteMarks(marked);
+  }, [active]);
 
   const virtualAnchor = useMemo(
     () =>
-      target === null
+      active === null
         ? null
         : {
-            getBoundingClientRect: () => target.range.getBoundingClientRect(),
+            getBoundingClientRect: () => active.target.range.getBoundingClientRect(),
           },
-    [target],
+    [active],
   );
 
-  if (target === null || virtualAnchor === null) return null;
-  const draft = {
-    sourceMessageId: target.sourceMessageId,
-    quote: target.text,
-    range: target.range.cloneRange(),
-  };
-  const onBoxKey = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing) return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      dismiss();
-      return;
-    }
-    if (event.key !== 'Enter' || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    if (event.metaKey || event.ctrlKey) {
-      if (text.trim() === '') return;
-      onSendQuote(draft, text.trim());
-    } else {
-      onAddQuote(draft, text.trim());
-    }
-    dismiss();
-  };
+  if (active === null || virtualAnchor === null) return null;
+  if (active.mode === 'keyboard' && !active.showHint) return null;
+
+  const isTouch = active.mode === 'touch';
   return (
-    // The pill's keys are keymap bindings; base-ui would take Escape at the document and stop it, so let it pass.
     <Popover open onOpenChange={(_open, details) => cancelDialogEscape(details)}>
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Positioner
@@ -194,89 +267,63 @@ export function SelectionReply({
           align="center"
           sideOffset={8}
           collisionPadding={12}
-          className="isolate z-(--z-dialog)"
+          className={
+            isTouch ? 'isolate z-(--z-dialog)' : 'pointer-events-none isolate z-(--z-dialog)'
+          }
         >
-          <PopoverPrimitive.Popup
-            ref={floatRef}
-            initialFocus={false}
-            finalFocus={false}
-            role={boxOpen ? undefined : 'toolbar'}
-            aria-label={boxOpen ? t('引用这段话') : t('选中文字的操作')}
-            data-slot="popover-content"
-            data-testid={boxOpen ? 'selection-quote-box' : 'selection-reply-bar'}
-            data-source={boxOpen ? undefined : target.sourceMessageId}
-            className={boxOpen ? BOX_CLS : PILL_CLS}
-          >
-            {boxOpen ? (
-              <>
-                <p
-                  data-testid="selection-quote-text"
-                  className="m-0 truncate border-l-2 border-border pl-2.5 text-ui text-content-secondary"
-                >
-                  {target.text}
-                </p>
-                <Textarea
-                  data-testid="selection-quote-input"
-                  aria-label={t('针对这段话说点什么')}
-                  placeholder={t('针对这段话说点什么…')}
-                  rows={1}
-                  ref={inputRef}
-                  value={text}
-                  onChange={(event) => setText(event.target.value)}
-                  onKeyDown={onBoxKey}
-                  className="max-h-30 min-h-6 -ml-0.5 resize-none border-0 bg-transparent py-0 pr-0 pl-0.5 outline-hidden text-ui text-foreground placeholder:text-content-secondary focus-visible:ring-0 md:text-ui dark:bg-transparent"
-                />
-                <div
-                  data-testid="selection-quote-hint"
-                  className="flex flex-wrap items-center gap-1 text-caption text-content-secondary"
-                >
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    data-testid="selection-quote-add"
-                    className="h-6 gap-1.5 px-1.5 text-caption font-normal text-content-secondary hover:text-foreground"
-                    onClick={() => {
-                      onAddQuote(draft, text.trim());
-                      dismiss();
-                    }}
-                  >
-                    <ShortcutHint keys={['enter']} />
-                    {t('加到输入框')}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    data-testid="selection-quote-send"
-                    disabled={text.trim() === ''}
-                    className="h-6 gap-1.5 px-1.5 text-caption font-normal text-content-secondary hover:text-foreground"
-                    onClick={() => {
-                      if (text.trim() === '') return;
-                      onSendQuote(draft, text.trim());
-                      dismiss();
-                    }}
-                  >
-                    <ShortcutHint keys={['mod', 'enter']} />
-                    {t('直接发送')}
-                  </Button>
-                </div>
-              </>
-            ) : (
+          {isTouch ? (
+            <PopoverPrimitive.Popup
+              ref={floatRef}
+              initialFocus={false}
+              finalFocus={false}
+              role="toolbar"
+              aria-label={t('选中文字的操作')}
+              data-slot="popover-content"
+              data-testid="selection-touch-quote-bar"
+              data-source={active.target.sourceMessageId}
+              className={TOUCH_PILL_CLS}
+            >
               <Button
                 variant="ghost"
+                size="sm"
                 data-testid="selection-quote"
-                aria-keyshortcuts={keyAria('selection.reply')}
-                className={cn(PILL_BUTTON_CLS, 'pr-1.5')}
+                className={TOUCH_BUTTON_CLS}
+                onPointerDown={(event) => event.preventDefault()}
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={openBox}
+                onClick={() => {
+                  onAddQuote(draftOf(active.target));
+                  dismiss();
+                }}
               >
                 <TextQuote aria-hidden strokeWidth={1.75} className="size-4" />
                 {t('引用')}
-                <ShortcutHint keys={[keyLabel('selection.reply')]} className="ml-0.5" />
               </Button>
-            )}
-          </PopoverPrimitive.Popup>
+            </PopoverPrimitive.Popup>
+          ) : (
+            <PopoverPrimitive.Popup
+              ref={floatRef}
+              initialFocus={false}
+              finalFocus={false}
+              role="status"
+              aria-live="polite"
+              data-slot="popover-content"
+              data-testid="selection-quote-hint"
+              data-source={active.target.sourceMessageId}
+              className={HINT_CLS}
+            >
+              <span className="inline-flex items-center gap-1">
+                <Kbd className={HINT_KBD_CLS}>{keyLabel('selection.quote')}</Kbd>
+                <span>{t('引用')}</span>
+              </span>
+              <span aria-hidden className="text-content-faint">
+                ·
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Kbd className={HINT_KBD_CLS}>{keyLabel('selection.send')}</Kbd>
+                <span>{t('发送')}</span>
+              </span>
+            </PopoverPrimitive.Popup>
+          )}
         </PopoverPrimitive.Positioner>
       </PopoverPrimitive.Portal>
     </Popover>

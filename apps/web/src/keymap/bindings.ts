@@ -73,7 +73,8 @@ export const KEYMAP = {
   'tasks.clearPicks': { keys: ['Escape'], when: [] },
   // Enabled only while a sidebar row is lifted, so it takes Escape ahead of fields and layers: the row drops back.
   'sidebar.cancelDrag': { keys: ['Escape'], when: [], capture: true },
-  'selection.reply': { keys: ['R'], when: ['!editable'] },
+  'selection.quote': { keys: ['Enter'], when: ['!editable'] },
+  'selection.send': { keys: ['Mod+Enter', 'Ctrl+Enter'], when: ['!editable'] },
   'selection.dismiss': { keys: ['Escape'], when: ['!editable'] },
   'dialog.dismiss': { keys: ['Escape'], when: [] },
   'typing.focusField': { keys: ['Printable'], when: ['!editable'], native: true },
@@ -85,6 +86,7 @@ export const KEY_COMMAND_IDS = Object.keys(KEYMAP) as KeyCommandId[];
 
 export interface Chord {
   mod: boolean;
+  ctrl: boolean;
   shift: boolean;
   alt: boolean;
   key: string;
@@ -95,7 +97,13 @@ export function parseChord(spec: string): Chord {
   // `Mod++` ends in an empty part for the plus key itself.
   const key = spec.endsWith('++') ? '+' : (parts.at(-1) ?? '');
   const mods = new Set(parts.slice(0, spec.endsWith('++') ? -2 : -1));
-  return { mod: mods.has('Mod'), shift: mods.has('Shift'), alt: mods.has('Alt'), key };
+  return {
+    mod: mods.has('Mod'),
+    ctrl: mods.has('Ctrl'),
+    shift: mods.has('Shift'),
+    alt: mods.has('Alt'),
+    key,
+  };
 }
 
 // The character a physical key types on a US layout, so ⌘K still matches on a layout whose K key types another
@@ -145,11 +153,14 @@ export function chordMatches(spec: string, event: KeyEventLike, apple: boolean):
   const chord = parseChord(spec);
   // Escape dismisses whatever modifiers are held.
   if (chord.key === 'Escape') return event.key === 'Escape';
-  if (chord.mod !== modDown(event, apple) || chord.alt !== event.altKey) return false;
-  if (!chord.mod && (event.metaKey || event.ctrlKey)) return false;
-  const letter = /^[A-Z]$/.test(chord.key);
-  // A letter's Shift is part of the chord; a symbol's is part of how the layout types it (+ is Shift+=).
-  if (letter && chord.shift !== event.shiftKey) return false;
+  if (chord.ctrl) {
+    if (!event.ctrlKey || event.metaKey || chord.alt !== event.altKey) return false;
+  } else {
+    if (chord.mod !== modDown(event, apple) || chord.alt !== event.altKey) return false;
+    if (!chord.mod && (event.metaKey || event.ctrlKey)) return false;
+  }
+  const symbol = chord.key.length === 1 && !/^[A-Z]$/.test(chord.key);
+  if (!symbol && chord.shift !== event.shiftKey) return false;
   const want = chord.key.toLowerCase();
   if (event.key.toLowerCase() === want) return true;
   return chord.mod && !event.shiftKey && codeKey(event.code) === want;
@@ -159,13 +170,15 @@ export function chordMatches(spec: string, event: KeyEventLike, apple: boolean):
 export function chordLabel(spec: string, apple: boolean): string {
   if (spec === 'Escape') return 'Esc';
   const chord = parseChord(spec);
+  const key = chord.key === 'Enter' ? '↵' : chord.key;
   const mods = [
     chord.mod && (apple ? '⌘' : 'Ctrl'),
+    chord.ctrl && 'Ctrl',
     chord.alt && (apple ? '⌥' : 'Alt'),
     chord.shift && (apple ? '⇧' : 'Shift'),
   ].filter((part): part is string => typeof part === 'string');
-  if (apple) return `${mods.join('')}${chord.key}`;
-  return [...mods, chord.key].join('+');
+  if (apple) return `${mods.join('')}${key}`;
+  return [...mods, key].join('+');
 }
 
 /** The ARIA `aria-keyshortcuts` value for a binding's first key. */
@@ -180,6 +193,7 @@ export function chordAria(spec: string, apple: boolean): string {
   const key = named[chord.key] ?? chord.key;
   const mods = [
     chord.mod && (apple ? 'Meta' : 'Control'),
+    chord.ctrl && 'Control',
     chord.alt && 'Alt',
     chord.shift && 'Shift',
   ].filter((part): part is string => typeof part === 'string');

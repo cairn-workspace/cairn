@@ -28,10 +28,7 @@ async function replyTo(page: Page, sourceId: string) {
   await page.mouse.down();
   await page.mouse.move(box.x + box.width - 4, box.y + box.height / 2, { steps: 6 });
   await page.mouse.up();
-  const bar = page.getByTestId('selection-reply-bar');
-  await expect(bar).toBeVisible();
-  await bar.getByTestId('selection-quote').click();
-  await page.getByTestId('selection-quote-input').press('Enter');
+  await page.keyboard.press('Enter');
 }
 
 test('neither user nor Coordinator hover toolbar shows a reply button; select-to-quote quotes Coordinator replies', async ({

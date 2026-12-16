@@ -1,21 +1,46 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { createSelectionTracker, SETTLE_MS } from '../src/chief/selection-reply-model.js';
+import {
+  claimSelectionHintShow,
+  createSelectionTracker,
+  HINT_MAX_SHOWN,
+  HINT_MAX_USES,
+  HINT_STORAGE_KEY,
+  readSelectionHintState,
+  recordSelectionShortcutUse,
+  SETTLE_MS,
+  type SelectionHintStorage,
+  type SelectionInputMode,
+  shouldShowSelectionHint,
+  writeSelectionHintState,
+} from '../src/chief/selection-reply-model.js';
+import { chordLabel, chordMatches } from '../src/keymap/bindings.js';
 
-function harness() {
+function memoryStorage(initial: Record<string, string> = {}): SelectionHintStorage {
+  const map = new Map(Object.entries(initial));
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => {
+      map.set(key, value);
+    },
+  };
+}
+
+function harness(initialMode: SelectionInputMode = 'keyboard') {
   const quote = { text: 'quoted passage' };
   let readTarget: typeof quote | null = quote;
   let target: typeof quote | null = null;
-  let floatingFocus = false;
+  let lastMode: SelectionInputMode = initialMode;
   let now = 0;
   let nextTimer = 1;
   const pending = new Map<number, { callback: () => void; at: number }>();
   const tracker = createSelectionTracker({
     targetOf: () => readTarget,
-    setTarget: (next) => {
+    setTarget: (next, mode) => {
       target = next;
+      lastMode = mode;
     },
-    floatingHasFocus: () => floatingFocus,
+    initialMode,
     timers: {
       setTimeout: (callback, ms) => {
         const id = nextTimer;
@@ -41,56 +66,146 @@ function harness() {
     advance,
     quote,
     current: () => target,
-    focusFloating: () => {
-      floatingFocus = true;
-      readTarget = null;
-    },
-    blurFloating: () => {
-      floatingFocus = false;
-    },
+    mode: () => lastMode,
     clearDocumentSelection: () => {
       readTarget = null;
     },
   };
 }
 
-it('keeps the quote target when the floating box takes focus before a pending settle read', () => {
-  const h = harness();
-  h.tracker.pointerDown('mouse', false);
-  h.tracker.pointerUp('mouse');
-  expect(h.current()).toBe(h.quote);
+describe('createSelectionTracker', () => {
+  it('resolves immediately on mouse release and clears while dragging', () => {
+    const h = harness();
+    h.tracker.pointerDown('mouse', false);
+    expect(h.current()).toBeNull();
+    h.tracker.selectionChange(false);
+    h.advance(SETTLE_MS);
+    expect(h.current()).toBeNull();
+    h.tracker.pointerUp('mouse');
+    expect(h.current()).toBe(h.quote);
+    expect(h.mode()).toBe('keyboard');
+  });
 
-  h.tracker.selectionChange(false);
-  h.focusFloating();
-  h.advance(SETTLE_MS);
+  it('clears the target when a pending settle read sees a collapsed selection', () => {
+    const h = harness();
+    h.tracker.pointerDown('mouse', false);
+    h.tracker.pointerUp('mouse');
+    expect(h.current()).toBe(h.quote);
 
-  expect(h.current()).toBe(h.quote);
+    h.tracker.selectionChange(false);
+    h.clearDocumentSelection();
+    h.advance(SETTLE_MS);
+
+    expect(h.current()).toBeNull();
+  });
+
+  it('switches to touch mode on touch pointer and keeps the target when tapping the floating button', () => {
+    const h = harness('keyboard');
+    h.tracker.pointerDown('touch', false);
+    h.tracker.selectionChange(false);
+    h.advance(SETTLE_MS);
+    expect(h.current()).toBe(h.quote);
+    expect(h.mode()).toBe('touch');
+
+    h.tracker.pointerDown('touch', true);
+    expect(h.current()).toBe(h.quote);
+    expect(h.mode()).toBe('touch');
+  });
+
+  it('uses initialMode when selection happens without a prior pointer event', () => {
+    const h = harness('touch');
+    h.tracker.selectionChange(false);
+    h.advance(SETTLE_MS);
+    expect(h.current()).toBe(h.quote);
+    expect(h.mode()).toBe('touch');
+  });
 });
 
-it('still clears the target when a pending settle read sees a collapsed selection outside the box', () => {
-  const h = harness();
-  h.tracker.pointerDown('mouse', false);
-  h.tracker.pointerUp('mouse');
-  expect(h.current()).toBe(h.quote);
+describe('selection hint learning state', () => {
+  it('shows up to three times and stops on the fourth', () => {
+    const storage = memoryStorage();
+    expect(HINT_MAX_SHOWN).toBe(3);
+    expect(claimSelectionHintShow(storage)).toBe(true);
+    expect(claimSelectionHintShow(storage)).toBe(true);
+    expect(claimSelectionHintShow(storage)).toBe(true);
+    expect(claimSelectionHintShow(storage)).toBe(false);
+    expect(readSelectionHintState(storage)).toEqual({ shown: 3, used: 0 });
+    expect(shouldShowSelectionHint(readSelectionHintState(storage))).toBe(false);
+  });
 
-  h.tracker.selectionChange(false);
-  h.clearDocumentSelection();
-  h.advance(SETTLE_MS);
+  it('stops showing after two successful keyboard shortcut uses even before three views', () => {
+    const storage = memoryStorage();
+    expect(HINT_MAX_USES).toBe(2);
+    expect(claimSelectionHintShow(storage)).toBe(true);
+    recordSelectionShortcutUse(storage);
+    expect(claimSelectionHintShow(storage)).toBe(true);
+    recordSelectionShortcutUse(storage);
+    expect(claimSelectionHintShow(storage)).toBe(false);
+    expect(readSelectionHintState(storage)).toEqual({ shown: 2, used: 2 });
+  });
 
-  expect(h.current()).toBeNull();
+  it('stops showing after two shortcut uses even if the hint was never shown', () => {
+    const storage = memoryStorage();
+    recordSelectionShortcutUse(storage);
+    recordSelectionShortcutUse(storage);
+    expect(claimSelectionHintShow(storage)).toBe(false);
+    expect(readSelectionHintState(storage)).toEqual({ shown: 0, used: 2 });
+  });
+
+  it('recovers cleanly from missing, malformed, or throwing storage', () => {
+    expect(readSelectionHintState(null)).toEqual({ shown: 0, used: 0 });
+    expect(readSelectionHintState(memoryStorage({ [HINT_STORAGE_KEY]: 'not-json' }))).toEqual({
+      shown: 0,
+      used: 0,
+    });
+    expect(
+      readSelectionHintState(memoryStorage({ [HINT_STORAGE_KEY]: '{"shown":-1,"used":1.5}' })),
+    ).toEqual({ shown: 0, used: 0 });
+
+    const broken: SelectionHintStorage = {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('blocked');
+      },
+    };
+    expect(claimSelectionHintShow(broken)).toBe(true);
+    expect(() => writeSelectionHintState(broken, { shown: 1, used: 1 })).not.toThrow();
+  });
 });
 
-it('ignores selection collapse events after focus enters the floating box', () => {
-  const h = harness();
-  h.tracker.pointerDown('mouse', false);
-  h.tracker.pointerUp('mouse');
-  expect(h.current()).toBe(h.quote);
+describe('selection key chords', () => {
+  const base = {
+    key: 'Enter',
+    code: 'Enter',
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: false,
+  };
 
-  h.focusFloating();
-  h.tracker.selectionChange(true);
+  it('matches Enter without modifiers and rejects Shift+Enter or Meta+Enter', () => {
+    expect(chordMatches('Enter', base, true)).toBe(true);
+    expect(chordMatches('Enter', { ...base, shiftKey: true }, true)).toBe(false);
+    expect(chordMatches('Enter', { ...base, metaKey: true }, true)).toBe(false);
+    expect(chordMatches('Enter', { ...base, ctrlKey: true }, true)).toBe(false);
+  });
 
-  expect(h.current()).toBe(h.quote);
-  h.blurFloating();
-  h.tracker.selectionChange(true);
-  expect(h.current()).toBeNull();
+  it('matches Mod+Enter and Ctrl+Enter across Apple and non-Apple platforms', () => {
+    expect(chordMatches('Mod+Enter', { ...base, metaKey: true }, true)).toBe(true);
+    expect(chordMatches('Ctrl+Enter', { ...base, ctrlKey: true }, true)).toBe(true);
+    expect(chordMatches('Mod+Enter', { ...base, ctrlKey: true }, false)).toBe(true);
+    expect(chordMatches('Mod+Enter', { ...base, metaKey: true, shiftKey: true }, true)).toBe(false);
+    expect(chordMatches('Ctrl+Enter', { ...base, ctrlKey: true, shiftKey: true }, true)).toBe(
+      false,
+    );
+  });
+
+  it('formats Enter labels with ↵', () => {
+    expect(chordLabel('Enter', true)).toBe('↵');
+    expect(chordLabel('Enter', false)).toBe('↵');
+    expect(chordLabel('Mod+Enter', true)).toBe('⌘↵');
+    expect(chordLabel('Mod+Enter', false)).toBe('Ctrl+↵');
+  });
 });

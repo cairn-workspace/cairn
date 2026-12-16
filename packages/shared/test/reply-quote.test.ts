@@ -174,6 +174,17 @@ describe('several quotes, each with its own reply', () => {
     expect(replySummary(wire)).toBe(replyQuoteText(wire));
   });
 
+  test('a single quote with no reply or body encodes without trailing blank lines and round-trips', () => {
+    const quoteOnly = encodeReplyQuotes([{ sourceMessageId: 'm', quote: 'q', reply: '' }], '');
+    expect(quoteOnly).toBe('<!-- reply source=m -->\n> q');
+    expect(parseReplyQuotes(quoteOnly)).toEqual({
+      quotes: [{ sourceMessageId: 'm', quote: 'q', reply: '' }],
+      body: '',
+    });
+    expect(replySummary(quoteOnly)).toBe('q');
+    expect(renderReplyText(quoteOnly)).toBe('> q');
+  });
+
   test('no quotes sends the main text alone', () => {
     expect(encodeReplyQuotes([], ' hi ')).toBe('hi');
   });

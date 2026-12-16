@@ -4,6 +4,7 @@ import { decodePng } from './png';
 import { expectDraft } from './plain-field';
 
 const LAST_REPLY = '这条和 #9 是同一处，已经补给它了。';
+const OWN = '顺便把空列的提示也改一下';
 
 type Json = (body: unknown, status?: number) => Promise<void>;
 
@@ -34,118 +35,171 @@ async function dragSelect(page: Page, sourceId: string) {
   await page.mouse.up();
 }
 
-async function dragSelectFastRelease(page: Page, sourceId: string) {
+async function touchSelect(page: Page, sourceId: string) {
   const source = page.locator(`[data-reply-source="${sourceId}"]`);
   const bubble = source.locator('[data-slot="reply-bubble"]').first();
   const target = (await bubble.count()) > 0 ? bubble : source;
   await target.scrollIntoViewIfNeeded();
-  const box = await target.boundingBox();
-  if (box === null) throw new Error('no box');
-  const x0 = box.x + 4;
-  const x1 = box.x + box.width - 4;
-  const y = box.y + box.height / 2;
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Input.dispatchMouseEvent', {
-    type: 'mouseMoved',
-    x: x0,
-    y,
-    button: 'none',
-    buttons: 0,
+  await target.evaluate((el) => {
+    el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }));
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch' }));
   });
-  await cdp.send('Input.dispatchMouseEvent', {
-    type: 'mousePressed',
-    x: x0,
-    y,
-    button: 'left',
-    buttons: 1,
-    clickCount: 1,
-  });
-  const move = cdp.send('Input.dispatchMouseEvent', {
-    type: 'mouseMoved',
-    x: x1,
-    y,
-    button: 'left',
-    buttons: 1,
-  });
-  const up = cdp.send('Input.dispatchMouseEvent', {
-    type: 'mouseReleased',
-    x: x1,
-    y,
-    button: 'left',
-    buttons: 0,
-    clickCount: 1,
-  });
-  await Promise.all([move, up]);
 }
 
-test('selecting a reply shows the pill; R opens the quote box and Enter stages the quote with its own reply, leaving the main input free', async ({
+test('selecting a reply shows only the learning hint; Enter stages the quote and focuses the composer with no popup box', async ({
   page,
 }) => {
   const { sent } = await openChat(page);
   await dragSelect(page, 'm6');
-  const pill = page.getByTestId('selection-reply-bar');
-  await expect(pill).toBeVisible();
-  await expect(pill).toHaveAttribute('data-source', 'm6');
-  await expect(pill.getByTestId('selection-ask-side-chat')).toHaveCount(0);
-  await expect(pill.getByTestId('selection-quote')).toContainText('引用');
 
-  await page.keyboard.press('r');
-  const box = page.getByTestId('selection-quote-box');
-  await expect(box).toBeVisible();
-  await expect(pill).toHaveCount(0);
-  await expect(box.getByTestId('selection-quote-text')).toHaveText(LAST_REPLY);
-  await expect(box.getByTestId('selection-quote-hint')).toContainText('加到输入框');
-  await expect(box.getByTestId('selection-quote-hint')).toContainText('直接发送');
-  const input = box.getByTestId('selection-quote-input');
-  await expect(input).toBeFocused();
-  await input.fill('拖拽的 e2e 也补上');
-  await input.press('Enter');
+  const hint = page.getByTestId('selection-quote-hint');
+  await expect(hint).toBeVisible();
+  await expect(hint).toHaveAttribute('data-source', 'm6');
+  await expect(hint).toContainText('↵');
+  await expect(hint).toContainText('引用');
+  await expect(hint).toContainText('发送');
+  await expect(page.getByTestId('selection-quote')).toHaveCount(0);
+  await expect(page.getByTestId('selection-quote-box')).toHaveCount(0);
+  await expect(page.getByTestId('selection-quote-input')).toHaveCount(0);
 
-  await expect(box).toHaveCount(0);
-  await expect(page.getByTestId('composer-quote-text')).toContainText('已经补给它了');
-  await expect(page.getByTestId('composer-quote-reply')).toHaveText('拖拽的 e2e 也补上');
+  await page.keyboard.press('Enter');
+  await expect(hint).toHaveCount(0);
+  await expect(page.getByTestId('composer-quote-text')).toHaveText(LAST_REPLY);
   const composer = page.getByTestId('home-c').getByTestId('chief-composer-input');
-  await expectDraft(composer).toBe('');
   await expect(composer).toBeFocused();
+  await composer.fill('拖拽的 e2e 也补上');
   await composer.press('Enter');
+
   await expect
     .poll(() => sent.at(-1))
     .toBe(`<!-- reply source=m6 -->\n> ${LAST_REPLY}\n\n拖拽的 e2e 也补上`);
 });
 
-test('R pressed while the post-release selection settle is pending keeps the quote box open', async ({
+test('Cmd/Ctrl+Enter sends the selected quote immediately and leaves staged quotes and composer draft untouched', async ({
+  page,
+}) => {
+  const { sent, stream } = await openChat(page);
+  const composer = page.getByTestId('home-c').getByTestId('chief-composer-input');
+  await composer.fill('还在写的草稿');
+
+  await dragSelect(page, 'm6');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('composer-quote-text')).toHaveText(LAST_REPLY);
+  await expectDraft(composer).toBe('还在写的草稿');
+
+  await dragSelect(page, 'm4');
+  await page.keyboard.press('ControlOrMeta+Enter');
+
+  await expect.poll(() => sent.at(-1)).toBe(`<!-- reply source=m4 -->\n> ${OWN}`);
+  await expect(page.getByTestId('composer-quote-text')).toHaveText(LAST_REPLY);
+  await expectDraft(composer).toBe('还在写的草稿');
+  const bubble = stream.getByTestId('chief-bubble').last();
+  await expect(bubble.getByTestId('reply-quote')).toHaveText(OWN);
+});
+
+test('learning hint disappears permanently on this device after two keyboard quotes', async ({
   page,
 }) => {
   await openChat(page);
-  await dragSelectFastRelease(page, 'm6');
-  await page.waitForTimeout(100);
-  await expect(page.getByTestId('selection-reply-bar')).toBeVisible();
-  await page.keyboard.press('r');
-  const box = page.getByTestId('selection-quote-box');
-  await expect(box).toBeVisible();
-  await page.waitForTimeout(240);
-  await expect(box).toBeVisible();
-  await expect(box.getByTestId('selection-quote-input')).toBeFocused();
+
+  await dragSelect(page, 'm6');
+  await expect(page.getByTestId('selection-quote-hint')).toBeVisible();
+  await page.keyboard.press('Enter');
+
+  await dragSelect(page, 'm4');
+  await expect(page.getByTestId('selection-quote-hint')).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+Enter');
+
+  await dragSelect(page, 'm6');
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId('selection-quote-hint')).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('composer-quote')).toHaveCount(2);
+
+  await page.reload();
+  await expect(page.getByTestId('home-c').getByTestId('chief-stream')).toContainText(LAST_REPLY);
+  await dragSelect(page, 'm6');
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId('selection-quote-hint')).toHaveCount(0);
 });
 
-test('Cmd+Enter in the quote box sends the quote and the text at once; Escape closes it', async ({
+test('learning hint disappears permanently on this device after showing three times', async ({
   page,
 }) => {
-  const { sent } = await openChat(page);
-  await dragSelect(page, 'm6');
-  await page.getByTestId('selection-quote').click();
-  const input = page.getByTestId('selection-quote-input');
-  await input.press('Escape');
-  await expect(page.getByTestId('selection-quote-box')).toHaveCount(0);
+  await openChat(page);
+
+  for (let i = 0; i < 3; i += 1) {
+    await dragSelect(page, 'm6');
+    await expect(page.getByTestId('selection-quote-hint')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('selection-quote-hint')).toHaveCount(0);
+  }
 
   await dragSelect(page, 'm6');
-  await page.getByTestId('selection-quote').click();
-  await input.fill('那就合并吧');
-  await input.press('ControlOrMeta+Enter');
-  await expect
-    .poll(() => sent.at(-1))
-    .toBe(`<!-- reply source=m6 -->\n> ${LAST_REPLY}\n\n那就合并吧`);
-  await expect(page.getByTestId('composer-quote')).toHaveCount(0);
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId('selection-quote-hint')).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.getByTestId('home-c').getByTestId('chief-stream')).toContainText(LAST_REPLY);
+  await dragSelect(page, 'm6');
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId('selection-quote-hint')).toHaveCount(0);
+});
+
+test('touch selection shows a small Quote button that stages the quote without spending keyboard learning turns', async ({
+  page,
+}) => {
+  await openChat(page);
+  await touchSelect(page, 'm6');
+
+  const bar = page.getByTestId('selection-touch-quote-bar');
+  await expect(bar).toBeVisible();
+  await expect(page.getByTestId('selection-quote-hint')).toHaveCount(0);
+  await bar.getByTestId('selection-quote').click();
+
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByTestId('composer-quote-text')).toHaveText(LAST_REPLY);
+  await expect(page.getByTestId('home-c').getByTestId('chief-composer-input')).toBeFocused();
+
+  await dragSelect(page, 'm4');
+  await expect(page.getByTestId('selection-quote-hint')).toBeVisible();
+});
+
+test('390px mobile touch via press menu shows the small Quote button and stages the quote on tap', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    locale: 'zh-CN',
+  });
+  const page = await context.newPage();
+  try {
+    await openChat(page);
+    const bubble = page.locator('[data-reply-source="m6"] [data-slot="reply-bubble"]').first();
+    await bubble.scrollIntoViewIfNeeded();
+    await bubble.dispatchEvent('contextmenu', { bubbles: true, cancelable: true });
+    const menu = page.getByTestId('message-press-menu');
+    await expect(menu).toBeVisible();
+    await menu.getByRole('menuitem', { name: '选择文字' }).tap();
+
+    const bar = page.getByTestId('selection-touch-quote-bar');
+    await expect(bar).toBeVisible();
+    await expect(page.getByTestId('selection-quote-hint')).toHaveCount(0);
+    await bar.getByTestId('selection-quote').tap();
+
+    await expect(bar).toHaveCount(0);
+    await expect(page.getByTestId('composer-quote-text')).toHaveText(LAST_REPLY);
+    await expect(page.getByTestId('home-c').getByTestId('chief-composer-input')).toBeFocused();
+  } finally {
+    await context.close();
+  }
 });
 
 async function textClip(page: Page, sourceId: string) {
@@ -185,7 +239,7 @@ async function changedShare(
 }
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`C40 ${theme}: selected text and the span being quoted are visibly marked on a reply bubble`, async ({
+  test(`C40 ${theme}: selected text and the staged quote span are visibly marked on a reply bubble`, async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
@@ -198,20 +252,13 @@ for (const theme of ['light', 'dark'] as const) {
     const before = await page.screenshot({ clip, animations: 'disabled' });
 
     await dragSelect(page, 'm6');
-    await expect(page.getByTestId('selection-reply-bar')).toBeVisible();
+    await expect(page.getByTestId('selection-quote-hint')).toBeVisible();
     expect(
       await changedShare(page, clip, before),
       'C40: the native selection on a reply bubble must differ from the bubble fill',
     ).toBeGreaterThan(0.4);
 
-    await page.keyboard.press('r');
-    await expect(page.getByTestId('selection-quote-input')).toBeFocused();
-    expect(
-      await changedShare(page, clip, before),
-      'C40: the span being quoted stays marked while the quote box has focus',
-    ).toBeGreaterThan(0.4);
-
-    await page.getByTestId('selection-quote-input').press('Enter');
+    await page.keyboard.press('Enter');
     await expect(page.getByTestId('composer-quote-text')).toContainText('已经补给它了');
     expect(
       await changedShare(page, clip, before),
@@ -220,26 +267,21 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
-async function quoteWith(page: Page, sourceId: string, reply: string) {
+async function quotePassage(page: Page, sourceId: string) {
   await dragSelect(page, sourceId);
-  await page.getByTestId('selection-quote').click();
-  const input = page.getByTestId('selection-quote-input');
-  if (reply !== '') await input.fill(reply);
-  await input.press('Enter');
+  await page.keyboard.press('Enter');
 }
 
-test('two quotes, each with its own reply, and the main text go out as one message', async ({
-  page,
-}) => {
+test('two staged quotes and the main text go out as one message', async ({ page }) => {
   const { sent, stream } = await openChat(page);
   const composer = page.getByTestId('home-c').getByTestId('chief-composer-input');
   await composer.fill('其余都没问题');
-  await quoteWith(page, 'm6', '这句改成 X');
-  await quoteWith(page, 'm4', '这句删掉');
+  await quotePassage(page, 'm6');
+  await quotePassage(page, 'm4');
   const items = page.getByTestId('composer-quote');
   await expect(items).toHaveCount(2);
-  await expect(items.nth(0).getByTestId('composer-quote-reply')).toHaveText('这句改成 X');
-  await expect(items.nth(1).getByTestId('composer-quote-reply')).toHaveText('这句删掉');
+  await expect(items.nth(0).getByTestId('composer-quote-text')).toHaveText(LAST_REPLY);
+  await expect(items.nth(1).getByTestId('composer-quote-text')).toHaveText(OWN);
   await expectDraft(composer).toBe('其余都没问题');
   const inCard = await items
     .first()
@@ -249,13 +291,10 @@ test('two quotes, each with its own reply, and the main text go out as one messa
   await composer.press('Enter');
   await expect
     .poll(() => sent.at(-1))
-    .toMatch(
-      /^<!-- reply source=m6 lines=1 -->\n> [^\n]+\n\n这句改成 X\n<!-- reply source=m4 lines=1 -->\n> [^\n]+\n\n这句删掉\n\n其余都没问题$/,
-    );
+    .toBe(`<!-- reply source=m6 lines=0 -->\n> ${LAST_REPLY}\n<!-- reply source=m4 lines=0 -->\n> ${OWN}\n\n其余都没问题`);
   await expect(items).toHaveCount(0);
   const bubble = stream.getByTestId('chief-bubble').last();
   await expect(bubble.getByTestId('reply-quote')).toHaveCount(2);
-  await expect(bubble.getByTestId('reply-quote-answer')).toHaveText(['这句改成 X', '这句删掉']);
   await expect(bubble).toContainText('其余都没问题');
   await expect(bubble).not.toContainText('<!--');
 });
@@ -264,28 +303,24 @@ test('removing one of two staged quotes sends only the other; quotes alone can b
   page,
 }) => {
   const { sent } = await openChat(page);
-  await quoteWith(page, 'm6', '保留这条');
-  await quoteWith(page, 'm4', '去掉这条');
+  await quotePassage(page, 'm6');
+  await quotePassage(page, 'm4');
   const items = page.getByTestId('composer-quote');
   await items.nth(1).getByTestId('composer-quote-remove').click();
   await expect(items).toHaveCount(1);
-  await expect(items.getByTestId('composer-quote-reply')).toHaveText('保留这条');
+  await expect(items.getByTestId('composer-quote-text')).toHaveText(LAST_REPLY);
   await page.getByTestId('home-c').getByTestId('chief-composer-input').press('Enter');
-  await expect
-    .poll(() => sent.at(-1))
-    .toBe(`<!-- reply source=m6 -->\n> ${LAST_REPLY}\n\n保留这条`);
+  await expect.poll(() => sent.at(-1)).toBe(`<!-- reply source=m6 -->\n> ${LAST_REPLY}`);
 });
 
 test('two staged quotes go out with an empty main input', async ({ page }) => {
   const { sent } = await openChat(page);
-  await quoteWith(page, 'm6', '第一处');
-  await quoteWith(page, 'm4', '第二处');
+  await quotePassage(page, 'm6');
+  await quotePassage(page, 'm4');
   await page.getByTestId('home-c').getByTestId('chief-composer-input').press('Enter');
   await expect
     .poll(() => sent.at(-1))
-    .toMatch(
-      /^<!-- reply source=m6 lines=1 -->\n> [^\n]+\n\n第一处\n<!-- reply source=m4 lines=1 -->\n> [^\n]+\n\n第二处$/,
-    );
+    .toBe(`<!-- reply source=m6 lines=0 -->\n> ${LAST_REPLY}\n<!-- reply source=m4 lines=0 -->\n> ${OWN}`);
   await expect(page.getByTestId('composer-quote')).toHaveCount(0);
 });
 
@@ -293,33 +328,17 @@ test('the same passage quoted twice gives two items, and × removes only the pre
   page,
 }) => {
   const { sent } = await openChat(page);
-  await quoteWith(page, 'm6', '第一种说法');
-  await quoteWith(page, 'm6', '第二种说法');
+  await quotePassage(page, 'm6');
+  await quotePassage(page, 'm6');
   const items = page.getByTestId('composer-quote');
   await expect(items).toHaveCount(2);
   await items.nth(1).getByTestId('composer-quote-remove').click();
-  await expect(items.getByTestId('composer-quote-reply')).toHaveText(['第一种说法']);
+  await expect(items).toHaveCount(1);
   await page.getByTestId('home-c').getByTestId('chief-composer-input').press('Enter');
-  await expect
-    .poll(() => sent.at(-1))
-    .toBe(`<!-- reply source=m6 -->\n> ${LAST_REPLY}\n\n第一种说法`);
+  await expect.poll(() => sent.at(-1)).toBe(`<!-- reply source=m6 -->\n> ${LAST_REPLY}`);
 });
 
-test('Send now from the quote box sends only that quote and leaves the staged ones', async ({
-  page,
-}) => {
-  const { sent } = await openChat(page);
-  await quoteWith(page, 'm6', '留着');
-  await dragSelect(page, 'm4');
-  await page.getByTestId('selection-quote').click();
-  const input = page.getByTestId('selection-quote-input');
-  await input.fill('马上发');
-  await input.press('ControlOrMeta+Enter');
-  await expect.poll(() => sent.at(-1)).toMatch(/^<!-- reply source=m4 -->\n> [^\n]+\n\n马上发$/);
-  await expect(page.getByTestId('composer-quote-reply')).toHaveText(['留着']);
-});
-
-test('withdrawing a refused send brings every quote back with its reply', async ({ page }) => {
+test('withdrawing a refused send brings every quote and the main text back', async ({ page }) => {
   let refused = false;
   await openChat(page, (path, route, json) => {
     if (refused || path !== `/api/conversations/${THREAD.id}/messages`) return undefined;
@@ -327,8 +346,8 @@ test('withdrawing a refused send brings every quote back with its reply', async 
     refused = true;
     return json({ error: 'Submission refused' }, 400);
   });
-  await quoteWith(page, 'm6', '第一条');
-  await quoteWith(page, 'm4', '第二条');
+  await quotePassage(page, 'm6');
+  await quotePassage(page, 'm4');
   const composer = page.getByTestId('home-c').getByTestId('chief-composer-input');
   await composer.fill('其余没问题');
   await composer.press('Enter');
@@ -338,11 +357,11 @@ test('withdrawing a refused send brings every quote back with its reply', async 
     .filter({ hasText: '其余没问题' });
   await expect(bubble).toBeVisible();
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
-  await expect(page.getByTestId('composer-quote-reply')).toHaveCount(0);
+  await expect(page.getByTestId('composer-quote')).toHaveCount(0);
   await expectDraft(composer).toBe('');
   await bubble.hover();
   await page.getByTestId('home-c').getByTestId('chief-steer-withdraw').click();
   await expect(bubble).toHaveCount(0);
-  await expect(page.getByTestId('composer-quote-reply')).toHaveText(['第一条', '第二条']);
+  await expect(page.getByTestId('composer-quote-text')).toHaveText([LAST_REPLY, OWN]);
   await expectDraft(composer).toBe('其余没问题');
 });
