@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   askUserQuestionSchema,
+  conversationModelBodySchema,
   type MachineOarWorkerControlAction,
   type MachineOarWorkerControlResultBody,
   machineOarSessionStatusBodySchema,
@@ -53,6 +54,7 @@ import {
   connectorToolDescriptorsForTeam,
   executeConnectorToolCall,
 } from './services/connector-broker.js';
+import { setWorkerSessionModel, workerSessionModel } from './services/conversation-model.js';
 import { createSerialConnection, SSE_MAX_PENDING_WRITES } from './services/events.js';
 import {
   cascadeStopHelpersForParent,
@@ -112,6 +114,7 @@ import {
   syncOarWorkerTodoStatus,
   todoPhaseForWorkerSessionStatus,
 } from './services/oar-worker-todo-sync.js';
+import { assertProjectWritable } from './services/project-writable.js';
 import type { ProviderFailureEvidence } from './services/provider-state-machine.js';
 import { isEndedOarSessionStatus, sendOarWorkerControl } from './services/queued-send.js';
 import {
@@ -1690,6 +1693,31 @@ export function createOarStreamRoutes(ctx: AppContext) {
         action: 'contextBreakdown',
       });
       return c.json({ breakdown: res.ok ? (res.result ?? null) : null, error: res.error });
+    })
+
+    .get('/api/oar/sessions/:id/model', (c) => {
+      const sessionId = c.req.param('id');
+      return c.json(workerSessionModel(ctx.db, ctx.team.id, sessionId, oarStreamStoreOf(ctx)));
+    })
+
+    .put('/api/oar/sessions/:id/model', async (c) => {
+      const sessionId = c.req.param('id');
+      const body = parseWith(conversationModelBodySchema, await jsonBody(c), 'body');
+      const linked = ctx.db
+        .select({ teamId: todo.teamId, projectId: todo.projectId })
+        .from(todo)
+        .where(and(eq(todo.latestBuildId, sessionId), eq(todo.teamId, ctx.team.id)))
+        .get();
+      if (linked !== undefined) {
+        assertProjectWritable(ctx.db, linked.teamId, linked.projectId);
+      }
+      const result = setWorkerSessionModel(
+        { ...svcOf(ctx), store: oarStreamStoreOf(ctx), machineHub: ctx.machineHub },
+        ctx.team.id,
+        sessionId,
+        body.model,
+      );
+      return c.json(result);
     })
 
     .post('/api/oar/sessions/:id/model', async (c) => {

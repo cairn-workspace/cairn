@@ -707,6 +707,9 @@ function linkWorkerTodoAndWatch(
       phase: args.parked ? 'queued' : 'building',
       phaseAt: now,
       ...(args.parked ? {} : { lastRunAt: now }),
+      ...(args.routeOverrideUpdate !== undefined
+        ? { routeOverride: args.routeOverrideUpdate }
+        : {}),
       v: created.v + 1,
     })
     .where(eq(todo.id, created.id))
@@ -1319,9 +1322,9 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             : {}),
         });
         const routeOverrideUpdate: RouteOverride | undefined =
-          targetTodo !== null && (explicitMachineId !== undefined || parsedModel !== null)
+          explicitMachineId !== undefined || parsedModel !== null
             ? {
-                ...(targetTodo.routeOverride ?? {}),
+                ...(targetTodo?.routeOverride ?? {}),
                 ...(explicitMachineId !== undefined && dispatched.machineId !== null
                   ? { machineId: dispatched.machineId }
                   : {}),

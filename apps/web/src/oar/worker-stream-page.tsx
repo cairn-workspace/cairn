@@ -2,6 +2,9 @@ import { latestGitReceipt, type OarSessionStatus, type StreamRecord } from '@cai
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Navigate, useParams } from 'react-router';
 import { fetchWithSession } from '../api/auth.js';
+import { type ModelControl, useSessionModelControl } from '../api/conversation-model.js';
+import { useNarrow } from '../board/use-narrow.js';
+import { useComposerModel } from '../chief/composer-model-chip.js';
 import { Button } from '../components/ui/button.js';
 import { StatusChip } from '../components/ui/status-chip.js';
 import { useI18n } from '../i18n/provider.js';
@@ -246,10 +249,16 @@ function OarWorkerInspector({ id, diffFiles, machineId = null }: OarWorkerInspec
   );
 }
 
+function OarWorkerHeadModel({ model }: { model: ModelControl }) {
+  const narrow = useNarrow();
+  return <>{useComposerModel(model, narrow, { mark: true }).chip}</>;
+}
+
 export interface OarWorkerStreamPageViewProps {
   sessionId: string;
   sessionStatus?: OarSessionStatus | OarWorkerTerminalStatus | null;
   machineId?: string | null;
+  model?: ModelControl | null;
   /** Test seams forwarded to the stream panel; production uses its defaults. */
   createController?: (options: OarWorkerStreamControllerOptions) => OarWorkerStreamController;
   createClientMessageId?: () => string;
@@ -259,6 +268,7 @@ export function OarWorkerStreamPageView({
   sessionId,
   sessionStatus,
   machineId = null,
+  model = null,
   createController,
   createClientMessageId,
 }: OarWorkerStreamPageViewProps) {
@@ -316,7 +326,7 @@ export function OarWorkerStreamPageView({
     <div className="flex h-full min-h-0 flex-col bg-(--surface-1)" data-route="oar-worker-stream">
       <header
         data-tauri-drag-region="deep"
-        className="desktop-titlebar-head flex h-14 flex-none items-center gap-3 border-b border-border px-6"
+        className="desktop-titlebar-head flex h-14 flex-none items-center gap-2 border-b border-border px-3 sm:gap-3 sm:px-6"
       >
         <OarBackLink to="/oar/sessions" label={t('返回轨迹')} testId="oar-worker-back-link" />
         <h1 className="min-w-0 truncate voice-title text-title text-foreground">
@@ -331,18 +341,21 @@ export function OarWorkerStreamPageView({
             <StatusChip tone={badgeTone}>{badgeLabel}</StatusChip>
           </span>
         )}
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-expanded={inspectorOpen}
-          aria-controls={inspectorOpen ? inspectorId : undefined}
-          data-testid="oar-worker-inspector-toggle"
-          className="ml-auto flex-none aria-expanded:bg-menu-hover"
-          onClick={() => setInspectorOpen((open) => !open)}
-        >
-          {t('详情')}
-        </Button>
+        <div className="ml-auto flex min-w-0 flex-none items-center gap-2">
+          {model !== null && <OarWorkerHeadModel model={model} />}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-expanded={inspectorOpen}
+            aria-controls={inspectorOpen ? inspectorId : undefined}
+            data-testid="oar-worker-inspector-toggle"
+            className="flex-none aria-expanded:bg-menu-hover"
+            onClick={() => setInspectorOpen((open) => !open)}
+          >
+            {t('详情')}
+          </Button>
+        </div>
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto px-4 py-4 lg:flex-row lg:overflow-hidden">
         <div className="flex min-h-80 min-w-0 flex-1 justify-center lg:min-h-0">
@@ -351,6 +364,7 @@ export function OarWorkerStreamPageView({
               key={sessionId}
               sessionId={sessionId}
               draftScope={`todo:${sessionId}`}
+              model={model}
               createController={createController}
               createClientMessageId={createClientMessageId}
               onTerminalStatus={handleTerminalStatus}
@@ -388,11 +402,13 @@ function OarWorkerStreamRoute({
   createClientMessageId,
 }: OarWorkerStreamRouteProps) {
   const meta = useOarWorkerSessionMeta(sessionId, sessionStatus, loadSessionStatus);
+  const model = useSessionModelControl(sessionId);
   return (
     <OarWorkerStreamPageView
       sessionId={sessionId}
       sessionStatus={meta.status}
       machineId={meta.machineId}
+      model={model}
       createController={createController}
       createClientMessageId={createClientMessageId}
     />

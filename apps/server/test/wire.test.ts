@@ -21,6 +21,8 @@ const INFERRED_ROUTES = [
   'POST /api/teams/{id}/skills/reflexion',
   'GET /api/oar/coordinator/threads/{threadId}/records',
   'GET /api/oar/sessions/{id}/context-breakdown',
+  'GET /api/oar/sessions/{id}/model',
+  'PUT /api/oar/sessions/{id}/model',
   'POST /api/oar/sessions/{id}/model',
   'POST /api/oar/sessions/{id}/side-question',
   'GET /api/teams/{id}/chief/threads/{tid}/context-breakdown',

@@ -1008,6 +1008,7 @@ function recordDispatchMetadata(
         : {}),
       ...(existing?.ownerInputs !== undefined ? { ownerInputs: existing.ownerInputs } : {}),
       ...(existing?.pendingShip !== undefined ? { pendingShip: existing.pendingShip } : {}),
+      ...(existing?.modelChoice !== undefined ? { modelChoice: existing.modelChoice } : {}),
       prompt: input.prompt,
       ...(input.workspace !== undefined ? { workspace: input.workspace } : {}),
       projectId: input.projectId,
@@ -2478,7 +2479,7 @@ export function redispatchCompletedWorkerWithPrompt(
     .from(todo)
     .where(and(eq(todo.latestBuildId, row.id), eq(todo.teamId, deps.teamId)))
     .get();
-  const overrideModel = linkedTodo?.routeOverride?.model ?? null;
+  const overrideModel = linkedTodo?.routeOverride?.model ?? priorMetadata?.modelChoice ?? null;
   try {
     grantWorkerAttachments(deps, row.id, {
       texts: [input.prompt, ...(typeof linkedTodo?.spec === 'string' ? [linkedTodo.spec] : [])],
@@ -2487,19 +2488,23 @@ export function redispatchCompletedWorkerWithPrompt(
   } catch {
     // Attachment grants are best-effort; resume must not fail on grant scan.
   }
+  const effectiveRuntime =
+    overrideModel !== null
+      ? harnessRuntimeForTeamProvider(deps.db, deps.teamId, overrideModel.provider)
+      : row.runtime;
   const resolved = overrideModel
-    ? resolveWorkerRoute(deps.db, deps.teamId, { explicitRuntime: row.runtime, overrideModel })
+    ? resolveWorkerRoute(deps.db, deps.teamId, { explicitRuntime: effectiveRuntime, overrideModel })
     : null;
   const priorModel =
     typeof priorMetadata?.model === 'string'
-      ? row.runtime === 'devin'
+      ? effectiveRuntime === 'devin'
         ? (resolveLiveDevinWireModel(deps.db, deps.teamId, priorMetadata.model, null) ?? undefined)
         : priorMetadata.model
       : undefined;
   const model = resolved?.model ?? priorModel;
   const eventPlan = buildOarWorkerEventPlan(deps, {
     sessionId: row.id,
-    runtime: row.runtime,
+    runtime: effectiveRuntime,
     prompt: input.prompt,
     runEpoch,
     clientMessageId: input.clientMessageId,
@@ -2511,6 +2516,7 @@ export function redispatchCompletedWorkerWithPrompt(
     .update(session)
     .set({
       status: 'opening',
+      runtime: effectiveRuntime,
       runEpoch,
       machineId: runner.id,
       runtimeSessionId: null,
@@ -3366,19 +3372,28 @@ function followupStartEventPlan(
 ): { event: MachineOarWorkerEvent; recordMetadata: () => void } {
   const priorMetadata = deps.store.readSessionMetadata(row.id);
   const linkedTodo = deps.db
-    .select({ projectId: todo.projectId })
+    .select({ projectId: todo.projectId, routeOverride: todo.routeOverride })
     .from(todo)
     .where(eq(todo.latestBuildId, row.id))
     .get();
+  const overrideModel = linkedTodo?.routeOverride?.model ?? priorMetadata?.modelChoice ?? null;
+  const effectiveRuntime =
+    overrideModel !== null
+      ? harnessRuntimeForTeamProvider(deps.db, deps.teamId, overrideModel.provider)
+      : row.runtime;
+  const effectiveModel =
+    overrideModel !== null
+      ? canonicalHarnessWireModel(effectiveRuntime, overrideModel.modelId, overrideModel.provider)
+      : priorMetadata?.model;
   const pendingShip = shipSpecForClientMessage(priorMetadata, input.followup.clientMessageId);
   return buildOarWorkerEventPlan(deps, {
     sessionId: row.id,
-    runtime: row.runtime,
+    runtime: effectiveRuntime,
     runEpoch: input.runEpoch,
     clientMessageId: input.followup.clientMessageId,
     prompt: input.followup.text,
     projectId: priorMetadata?.projectId ?? linkedTodo?.projectId ?? null,
-    ...(priorMetadata?.model !== undefined ? { model: priorMetadata.model } : {}),
+    ...(effectiveModel !== undefined ? { model: effectiveModel } : {}),
     ...(priorMetadata?.accountId !== undefined ? { accountId: priorMetadata.accountId } : {}),
     ...(pendingShip !== undefined ? { ship: pendingShip } : {}),
   });
@@ -3440,6 +3455,7 @@ async function resumeSettledSessionWithFollowup(
         .update(session)
         .set({
           status: 'opening',
+          runtime: plan.event.runtime,
           runEpoch: nextEpoch,
           closedAt: null,
           updatedAt: nowMs(),
@@ -3488,7 +3504,9 @@ async function relayFollowupToLiveSession(
   const meta = deps.store.readSessionMetadata(row.id);
   const isShipFollowup =
     meta?.pendingShip != null && followup.clientMessageId === `ship-${meta.pendingShip.shipId}`;
-  if (isShipFollowup) {
+  const needsWarmIdleReset =
+    row.status === 'warm_idle' && meta?.pendingModelSwitchEpoch === row.runEpoch;
+  if (isShipFollowup || needsWarmIdleReset) {
     updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
     if (row.status === 'warm_idle') disposeWarmIdleForShip(deps, row);
     return { ok: true, queued: true };

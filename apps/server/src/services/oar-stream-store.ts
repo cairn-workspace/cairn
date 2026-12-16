@@ -49,6 +49,7 @@ import {
   streamFileRecordSchema,
   streamReadRequestSchema,
   streamWriteCheckpointRequestSchema,
+  topModelSchema,
   workspaceFileInstanceSchema,
 } from '@cairn/shared';
 import { and, desc, eq } from 'drizzle-orm';
@@ -485,6 +486,8 @@ export const oarSessionStreamMetadataSchema = z.object({
   workspaceFileInstance: workspaceFileInstanceSchema.optional(),
   projectId: z.string().nullable().optional(),
   model: z.string().optional(),
+  modelChoice: topModelSchema.nullable().optional(),
+  pendingModelSwitchEpoch: z.number().int().nonnegative().optional(),
   accountId: z.string().optional(),
   appendSystemPrompt: z
     .object({

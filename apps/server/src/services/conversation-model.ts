@@ -1,7 +1,9 @@
 import {
   type ConversationModel,
+  canonicalHarnessWireModel,
   isChiefSideThreadId,
   type ModelRef,
+  machineOarWorkerDisposeEventSchema,
   type TopModel,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
@@ -16,8 +18,17 @@ import {
   type TodoRow,
   withoutTaskModel,
 } from './conversation-model-store.js';
+import { harnessRuntimeForTeamProvider } from './dispatch-eligibility.js';
+import type { MachineWakeHub } from './machine-wake-hub.js';
+import type { OarStreamStore } from './oar-stream-store.js';
 import { getModelSources } from './providers.js';
-import { coordinatorProfile, profileForStep, type RoutedTodo } from './routing-rules.js';
+import { isEndedOarSessionStatus } from './queued-send.js';
+import {
+  coordinatorProfile,
+  profileForStep,
+  type RoutedTodo,
+  routeForStep,
+} from './routing-rules.js';
 import { readOarStreamTail } from './todo-read.js';
 import { getTodo } from './todos.js';
 
@@ -40,7 +51,6 @@ function requireOfferedModel(db: Db, teamId: string, model: TopModel): void {
     (source) =>
       (source.provider ?? source.runtime) === model.provider &&
       source.runnable === true &&
-      source.installed &&
       source.auth?.state !== 'not-logged-in' &&
       source.models.some(
         (m) => m.id === model.modelId && m.liveness !== 'dead' && m.updateRequired === undefined,
@@ -92,9 +102,20 @@ function runningModel(
   const tail = readOarStreamTail(deps, row.id);
   for (let index = tail.length - 1; index >= 0; index -= 1) {
     const record = tail[index];
-    if (record?.kind !== 'usage') continue;
-    const model = usageModelOf(record.payload);
-    if (model !== null) return model;
+    if (record?.kind === 'usage') {
+      const model = usageModelOf(record.payload);
+      if (model !== null) return model;
+    }
+    if (
+      record?.kind === 'lifecycle' &&
+      typeof record.payload === 'object' &&
+      record.payload !== null &&
+      !Array.isArray(record.payload) &&
+      (record.payload as Record<string, unknown>).event === 'model'
+    ) {
+      const model = usageModelOf(record.payload);
+      if (model !== null) return model;
+    }
   }
   return null;
 }
@@ -175,4 +196,156 @@ export function setTaskModel(
   const record = getTodo(deps, todoId);
   if (record !== null) deps.hub.publishTodoDoc(teamId, record);
   return taskModel(deps.db, teamId, todoId);
+}
+
+function parseSessionModelRef(raw: string | undefined, runtime: string): ModelRef | null {
+  if (typeof raw !== 'string' || raw.trim() === '') return null;
+  const trimmed = raw.trim();
+  const slash = trimmed.indexOf('/');
+  if (slash > 0 && slash < trimmed.length - 1) {
+    return { provider: trimmed.slice(0, slash), modelId: trimmed.slice(slash + 1) };
+  }
+  const provider = runtime === 'claude' ? 'claude-code' : runtime;
+  return { provider, modelId: trimmed };
+}
+
+function requireWorkerSession(db: Db, teamId: string, sessionId: string) {
+  const row = db
+    .select()
+    .from(session)
+    .where(and(eq(session.id, sessionId), eq(session.teamId, teamId)))
+    .get();
+  if (row === undefined || row.kind !== 'worker') throw notFound(`OAR session ${sessionId}`);
+  return row;
+}
+
+function linkedTodoForSession(db: Db, teamId: string, sessionId: string): TodoRow | undefined {
+  return db
+    .select()
+    .from(todo)
+    .where(and(eq(todo.latestBuildId, sessionId), eq(todo.teamId, teamId)))
+    .get();
+}
+
+export function syncWorkerSessionModel(
+  deps: { db: Db; store: OarStreamStore; machineHub?: MachineWakeHub | undefined },
+  input: {
+    teamId: string;
+    sessionId: string;
+    choice: TopModel | null;
+    resolvedNext: ModelRef | null;
+  },
+): void {
+  const row = deps.db
+    .select({
+      id: session.id,
+      status: session.status,
+      runtime: session.runtime,
+      machineId: session.machineId,
+      runEpoch: session.runEpoch,
+    })
+    .from(session)
+    .where(and(eq(session.id, input.sessionId), eq(session.teamId, input.teamId)))
+    .get();
+  if (row === undefined) return;
+  const targetRef = input.choice ?? input.resolvedNext;
+  const targetRuntime =
+    targetRef === null
+      ? undefined
+      : harnessRuntimeForTeamProvider(deps.db, input.teamId, targetRef.provider);
+  const wireModel =
+    targetRef === null || targetRuntime === undefined
+      ? undefined
+      : canonicalHarnessWireModel(targetRuntime, targetRef.modelId, targetRef.provider);
+  const meta = deps.store.readSessionMetadata(input.sessionId);
+  const ended = isEndedOarSessionStatus(row.status);
+  deps.store.writeSessionMetadata(input.sessionId, {
+    ...(meta ?? {}),
+    model: wireModel,
+    modelChoice: input.choice,
+    pendingModelSwitchEpoch: ended ? undefined : row.runEpoch,
+    accountId: undefined,
+  });
+  if (ended && targetRuntime !== undefined && row.runtime !== targetRuntime) {
+    deps.db
+      .update(session)
+      .set({ runtime: targetRuntime, updatedAt: Date.now() })
+      .where(and(eq(session.id, input.sessionId), eq(session.teamId, input.teamId)))
+      .run();
+    return;
+  }
+  if (row.status === 'warm_idle' && row.machineId !== null) {
+    deps.machineHub?.sendToMachine(
+      row.machineId,
+      machineOarWorkerDisposeEventSchema.parse({
+        type: 'oar.worker.dispose',
+        sessionId: row.id,
+        runEpoch: row.runEpoch,
+      }),
+    );
+  }
+}
+
+export function workerSessionModel(
+  db: Db,
+  teamId: string,
+  sessionId: string,
+  store: OarStreamStore,
+): ConversationModel {
+  const row = requireWorkerSession(db, teamId, sessionId);
+  const linked = linkedTodoForSession(db, teamId, sessionId);
+  if (linked !== undefined) {
+    return taskModel(db, teamId, linked.id);
+  }
+  const meta = store.readSessionMetadata(sessionId);
+  const defaultRoute = routeForStep(db, { teamId, routeOverride: null } as RoutedTodo, 'session');
+  const projectDefault = refOf(defaultRoute);
+  const choice = meta?.modelChoice ?? null;
+  const next =
+    choice !== null
+      ? { provider: choice.provider, modelId: choice.modelId }
+      : (parseSessionModelRef(meta?.model, row.runtime) ?? projectDefault);
+  const running = runningModel(db, sessionId, null, { db });
+  return {
+    choice,
+    next,
+    projectDefault,
+    fromNextTurn: running !== null && next !== null && !sameModel(running, next),
+    out: null,
+  };
+}
+
+export function setWorkerSessionModel(
+  deps: BuildDeps & { store: OarStreamStore; machineHub?: MachineWakeHub | undefined },
+  teamId: string,
+  sessionId: string,
+  model: TopModel | null,
+): ConversationModel {
+  requireWorkerSession(deps.db, teamId, sessionId);
+  const linked = linkedTodoForSession(deps.db, teamId, sessionId);
+  if (linked !== undefined) {
+    const result = setTaskModel(deps, teamId, linked.id, model);
+    syncWorkerSessionModel(deps, {
+      teamId,
+      sessionId,
+      choice: model,
+      resolvedNext: result.next,
+    });
+    return result;
+  }
+  if (model !== null) requireOfferedModel(deps.db, teamId, model);
+  const defaultRoute = routeForStep(
+    deps.db,
+    { teamId, routeOverride: null } as RoutedTodo,
+    'session',
+  );
+  const resolvedNext =
+    model !== null ? { provider: model.provider, modelId: model.modelId } : refOf(defaultRoute);
+  syncWorkerSessionModel(deps, {
+    teamId,
+    sessionId,
+    choice: model,
+    resolvedNext,
+  });
+  return workerSessionModel(deps.db, teamId, sessionId, deps.store);
 }

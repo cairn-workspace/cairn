@@ -134,15 +134,34 @@ export function useThreadModelControl(
  * read from and saved to `/api/todos/:id/model`, and the task's next turn runs on it.
  */
 export function useTaskModelControl(todoId: string | null): ModelControl | null {
+  return useScopedModelControl(
+    'task-model',
+    todoId,
+    `/api/todos/${encodeURIComponent(todoId ?? '')}/model`,
+  );
+}
+
+export function useSessionModelControl(sessionId: string | null): ModelControl | null {
+  return useScopedModelControl(
+    'session-model',
+    sessionId,
+    `/api/oar/sessions/${encodeURIComponent(sessionId ?? '')}/model`,
+  );
+}
+
+function useScopedModelControl(
+  scope: 'task-model' | 'session-model',
+  id: string | null,
+  path: string,
+): ModelControl | null {
   const { live, teamId } = useLiveData();
   const qc = useQueryClient();
-  const fixture = useFixtureModel(!live && todoId !== null);
-  const key = ['task-model', teamId, todoId];
-  const path = `/api/todos/${encodeURIComponent(todoId ?? '')}/model`;
+  const fixture = useFixtureModel(!live && id !== null);
+  const key = [scope, teamId, id];
   const modelQ = useQuery({
     queryKey: key,
     queryFn: () => api.get<ConversationModel>(path),
-    enabled: live && todoId !== null,
+    enabled: live && id !== null,
   });
   const save = useMutation({
     meta: { action: '切换模型' },
@@ -158,7 +177,7 @@ export function useTaskModelControl(todoId: string | null): ModelControl | null 
     },
     onSuccess: (saved) => qc.setQueryData(key, saved),
   });
-  if (todoId === null) return null;
+  if (id === null) return null;
   if (!live) return { model: fixture.model, noModel: false, choose: fixture.choose };
   const model = modelQ.data ?? null;
   if (model === null) return null;

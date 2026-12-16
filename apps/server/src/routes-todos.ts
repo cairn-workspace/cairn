@@ -1,5 +1,4 @@
 import {
-  canonicalHarnessWireModel,
   conversationModelBodySchema,
   createTodoBodySchema,
   IN_PROGRESS_PHASES,
@@ -11,11 +10,9 @@ import {
   tasksQuerySchema,
   threadMessageBodySchema,
 } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
-import { session } from './db/schema.js';
 import { AGENTS_REMOVED_MESSAGE } from './lib/agents-removed.js';
 import { conditionalGet } from './lib/conditional-get.js';
 import { conflict, HttpError, notFound, taskArchived } from './lib/errors.js';
@@ -34,14 +31,12 @@ import {
   stopActiveStepsForArchive,
 } from './services/builds.js';
 import { requireCoordinatorRule } from './services/chief/helpers.js';
-import { setTaskModel, taskModel } from './services/conversation-model.js';
-import { harnessRuntimeForTeamProvider } from './services/dispatch-eligibility.js';
+import { setTaskModel, syncWorkerSessionModel, taskModel } from './services/conversation-model.js';
 import { listNeedsYou } from './services/needs-you.js';
 import { oarStreamStoreOf } from './services/oar-worker-dispatch-context.js';
 import { orchestrateTodo } from './services/orchestrate.js';
 import { PhaseTransitionError } from './services/phase.js';
 import { assertProjectWritable } from './services/project-writable.js';
-import { isEndedOarSessionStatus } from './services/queued-send.js';
 import { setQuotaResume } from './services/quota-wait.js';
 import { assertPlatformUnlocked } from './services/routing-rules.js';
 import { moveTaskToMachine } from './services/task-move.js';
@@ -117,28 +112,16 @@ export function createTodoRoutes(ctx: AppContext) {
       const prior = requireTeamTodo(svc.db, id, ctx.team.id);
       assertProjectWritable(svc.db, prior.teamId, prior.projectId);
       const result = setTaskModel(svc, ctx.team.id, id, body.model);
-      if (body.model !== null && prior.latestBuildId) {
-        const store = oarStreamStoreOf(ctx);
-        const meta = store.readSessionMetadata(prior.latestBuildId);
-        const runtime = harnessRuntimeForTeamProvider(ctx.db, ctx.team.id, body.model.provider);
-        const model = canonicalHarnessWireModel(runtime, body.model.modelId, body.model.provider);
-        store.writeSessionMetadata(prior.latestBuildId, {
-          ...(meta ?? {}),
-          model,
-          accountId: undefined,
-        });
-        const row = ctx.db
-          .select({ status: session.status, runtime: session.runtime })
-          .from(session)
-          .where(and(eq(session.id, prior.latestBuildId), eq(session.teamId, ctx.team.id)))
-          .get();
-        if (row && isEndedOarSessionStatus(row.status) && row.runtime !== runtime) {
-          ctx.db
-            .update(session)
-            .set({ runtime, updatedAt: Date.now() })
-            .where(and(eq(session.id, prior.latestBuildId), eq(session.teamId, ctx.team.id)))
-            .run();
-        }
+      if (prior.latestBuildId) {
+        syncWorkerSessionModel(
+          { db: ctx.db, store: oarStreamStoreOf(ctx), machineHub: ctx.machineHub },
+          {
+            teamId: ctx.team.id,
+            sessionId: prior.latestBuildId,
+            choice: body.model,
+            resolvedNext: result.next,
+          },
+        );
       }
       return c.json(result);
     })

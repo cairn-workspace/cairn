@@ -1,7 +1,7 @@
 import type { AccountSwitchRecord, OarSession, StreamRecord } from '@cairn/shared';
 import { ArrowLeft } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
-import { useTaskModelControl } from '../api/conversation-model.js';
+import { useSessionModelControl, useTaskModelControl } from '../api/conversation-model.js';
 import { useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useComposerModel } from '../chief/composer-model-chip.js';
@@ -130,8 +130,14 @@ export function TaskStreamView({
   const [openedHelper, setOpenedHelper] = useState<OarSession | null>(initialHelper);
   const sessionId = oarSessionIdOfTodo(todo);
   const narrow = useNarrow();
-  const model = useTaskModelControl(sessionId === null ? null : todo.id);
-  const headModel = useComposerModel(narrow ? null : model, narrow, { mark: true }).chip;
+  const model = useTaskModelControl(todo.id);
+  const headModel = useComposerModel(narrow && sessionId !== null ? null : model, narrow, {
+    mark: sessionId === null ? true : 'compact',
+  }).chip;
+  const helperModel = useSessionModelControl(openedHelper?.id ?? null);
+  const helperHeadModel = useComposerModel(narrow ? null : helperModel, narrow, {
+    mark: 'compact',
+  }).chip;
   const chip = statusChipOf(streamStatus);
   const [accountSwitch, setAccountSwitch] = useState<AccountSwitchRecord | null>(null);
   const account = useTaskAccount(sessionId, accountSwitch);
@@ -193,7 +199,7 @@ export function TaskStreamView({
         data-testid="helper-stream-view"
         data-session-id={openedHelper.id}
         data-parent-session-id={openedHelper.parentSessionId ?? sessionId ?? ''}
-        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+        className="@container/task-view flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       >
         <DrawerHead toolbarSlot={toolbarSlot} onClose={onClose}>
           <IconTooltip
@@ -220,6 +226,7 @@ export function TaskStreamView({
           >
             {runtimeDisplayName(openedHelper.runtime)}
           </h2>
+          {helperHeadModel}
           <span className="flex-none text-caption text-content-secondary">{t(modeKey)}</span>
           <span data-testid="helper-stream-trace-link" className="flex-none">
             <RunTraceLink runId={openedHelper.id} appearance="toolbar" />
@@ -242,6 +249,7 @@ export function TaskStreamView({
           sessionId={openedHelper.id}
           draftScope={`helper:${openedHelper.id}`}
           onStreamStatus={setStreamStatus}
+          model={helperModel}
           {...(capabilities !== undefined ? { capabilities } : {})}
           {...(createController !== undefined ? { createController } : {})}
           {...(createClientMessageId !== undefined ? { createClientMessageId } : {})}
@@ -254,7 +262,7 @@ export function TaskStreamView({
     <div
       data-testid="task-stream-view"
       data-session-id={sessionId ?? ''}
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+      className="@container/task-view flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
     >
       <DrawerHead toolbarSlot={toolbarSlot} onClose={onClose}>
         <IconTooltip

@@ -41,11 +41,23 @@ const RECORDS = [
   record(5, 'lifecycle', { event: 'turn_active' }),
 ];
 
+const PENDING_TASK = {
+  ...TASK,
+  id: 'todo-pending',
+  title: '待派发的构建与回归检查',
+  phase: 'todo',
+  latestBuildId: null,
+  lastRunAt: null,
+  seqNum: 10,
+};
+
 interface TaskServer {
   inputs: { text: string }[];
   stops: number;
   stopReply: { status: number; body: unknown };
   modelPuts: unknown[];
+  pendingModelPuts: unknown[];
+  sessionModelPuts: unknown[];
 }
 
 const taskModelOf = (choice: { provider: string; modelId: string } | null) => ({
@@ -62,9 +74,16 @@ async function mount(page: Page): Promise<TaskServer> {
     stops: 0,
     stopReply: { status: 200, body: { ok: true, aborted: true, status: 'failed', sent: true } },
     modelPuts: [],
+    pendingModelPuts: [],
+    sessionModelPuts: [],
   };
   let taskModel = taskModelOf(null);
-  await mockLive(page, { threads: [THREAD], messages: [] }, (path, route, json) => {
+  let pendingTaskModel = taskModelOf(null);
+  let sessionModel = taskModelOf(null);
+  await mockLive(
+    page,
+    { threads: [THREAD], messages: [], todos: [TASK, PENDING_TASK] },
+    (path, route, json) => {
     const method = route.request().method();
     if (path === `/api/oar/sessions/${SESSION}/records`)
       return json({
@@ -93,6 +112,45 @@ async function mount(page: Page): Promise<TaskServer> {
         );
       }
       return json(taskModel);
+    }
+    if (path === `/api/todos/${PENDING_TASK.id}/model`) {
+      if (method === 'PUT') {
+        const body = route.request().postDataJSON() as {
+          model: { provider: string; modelId: string } | null;
+        };
+        server.pendingModelPuts.push(body);
+        pendingTaskModel = taskModelOf(
+          body.model === null ? null : { provider: body.model.provider, modelId: body.model.modelId },
+        );
+      }
+      return json(pendingTaskModel);
+    }
+    if (path === `/api/oar/sessions/${SESSION}/model`) {
+      if (method === 'PUT') {
+        const body = route.request().postDataJSON() as {
+          model: { provider: string; modelId: string } | null;
+        };
+        server.sessionModelPuts.push(body);
+        sessionModel = taskModelOf(
+          body.model === null ? null : { provider: body.model.provider, modelId: body.model.modelId },
+        );
+      }
+      return json(sessionModel);
+    }
+    if (path === `/api/oar/sessions/${SESSION}`) {
+      return json({
+        session: {
+          id: SESSION,
+          teamId: 't1',
+          kind: 'worker',
+          status: 'active',
+          runtime: 'pi',
+          machineId: 'm-ready',
+          runEpoch: 1,
+          createdAt: at,
+          updatedAt: at,
+        },
+      });
     }
     if (path === '/api/uploads/grant' && method === 'POST')
       return json({ uploadUrl: '/api/uploads', grant: 'grant-1', key: 't1/att-1.png', attachmentId: 'att-1' });
@@ -230,6 +288,8 @@ test('at desktop width the task head picks the task model through the task route
   const view = page.getByTestId('task-stream-view');
   const chip = view.getByTestId('composer-model-chip');
   await expect(chip).toHaveAccessibleName('这个对话的模型：Claude Sonnet 5.5');
+  await expect(chip).toContainText('Claude Sonnet 5.5');
+  await expect(chip.locator('svg.lucide-chevrons-up-down')).toHaveCount(1);
   await chip.hover();
   await expect(page.locator('[data-slot="tooltip-content"]')).toHaveText('这个对话的模型：Claude Sonnet 5.5');
   expect((await page.getByTestId('task-stream-title').boundingBox())?.width ?? 0).toBeGreaterThan(120);
@@ -241,6 +301,52 @@ test('at desktop width the task head picks the task model through the task route
   await expect.poll(() => server.modelPuts.length).toBe(1);
   expect(server.modelPuts[0]).toMatchObject({ model: OTHER_MODEL });
   await expect(chip).toHaveAccessibleName('这个对话的模型：Claude Opus 5');
+  await expect(chip).toContainText('Claude Opus 5');
+});
+
+test('a pending task without a session allows specifying a model on desktop and mobile', async ({
+  page,
+}) => {
+  const server = await mount(page);
+  await page.goto(`/app?pane=tasks&task=${PENDING_TASK.id}`);
+  const view = page.getByTestId('task-stream-view');
+  const chip = view.getByTestId('composer-model-chip');
+  await expect(chip).toBeVisible();
+  await expect(chip).toContainText('Claude Sonnet 5.5');
+  await chip.click();
+  const picker = page.getByTestId('composer-model-picker');
+  await expect(picker).toBeVisible();
+  await picker.getByTestId('composer-model-option').filter({ hasText: 'Claude Opus 5' }).click();
+  await expect.poll(() => server.pendingModelPuts.length).toBe(1);
+  expect(server.pendingModelPuts[0]).toMatchObject({ model: OTHER_MODEL });
+  await expect(chip).toContainText('Claude Opus 5');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(chip).toBeVisible();
+  await chip.click();
+  const sheet = page.getByTestId('composer-model-picker');
+  await expect(sheet).toBeVisible();
+  await sheet.getByTestId('composer-model-follow').click();
+  await expect.poll(() => server.pendingModelPuts.length).toBe(2);
+  expect(server.pendingModelPuts[1]).toMatchObject({ model: null });
+});
+
+test('full-page worker stream view allows switching model through the session model route', async ({
+  page,
+}) => {
+  const server = await mount(page);
+  await page.goto(`/oar/sessions/${SESSION}`);
+  await expect(page.getByText('在看计数逻辑。')).toBeVisible();
+  const chip = page.getByTestId('composer-model-chip');
+  await expect(chip).toBeVisible();
+  await expect(chip).toContainText('Claude Sonnet 5.5');
+  await chip.click();
+  const picker = page.getByTestId('composer-model-picker');
+  await expect(picker).toBeVisible();
+  await picker.getByTestId('composer-model-option').filter({ hasText: 'Claude Opus 5' }).click();
+  await expect.poll(() => server.sessionModelPuts.length).toBe(1);
+  expect(server.sessionModelPuts[0]).toMatchObject({ model: OTHER_MODEL });
+  await expect(chip).toContainText('Claude Opus 5');
 });
 
 test('editing favourite models from the task head picker leaves the picker for Settings', async ({
