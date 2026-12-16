@@ -137,7 +137,7 @@ export function clearClientPresence(
 }
 
 export function entityIdFromHref(href: string): string | null {
-  const todoPath = /^\/app\/todo\/([^/?#]+)$/.exec(href);
+  const todoPath = /^\/app\/todo\/([^/?#]+)/.exec(href);
   if (todoPath?.[1] !== undefined) return safeDecodeURIComponent(todoPath[1]);
   const threadQuery = /^\/app\?(?:.*&)?thread=([^&#]+)/.exec(href);
   if (threadQuery?.[1] !== undefined) return safeDecodeURIComponent(threadQuery[1]);

@@ -48,6 +48,7 @@ import { notifyTodo } from './notifications.js';
 import { reconcileOwners } from './owner.js';
 import { assertPhaseTransition, canManualMovePhase } from './phase.js';
 import { isPersonalSpace } from './project-scope.js';
+import { retireTodoPushState } from './push.js';
 import { cancelQuotaWaitControl, TERMINAL_QUOTA_PHASES } from './quota-classifier.js';
 import { ARCHIVED_SCHEDULE_PAUSE_REASON, pauseTodoSchedule } from './schedules.js';
 import {
@@ -594,7 +595,8 @@ export function settleSplitOnDone(deps: TodoDeps, childId: string): void {
 
 export function deleteTodo(deps: TodoDeps, id: string): boolean {
   const { db } = deps;
-  if (!getRow(deps, id)) return false;
+  const existing = getRow(deps, id);
+  if (!existing) return false;
   db.transaction(() => {
     const buildIds = db
       .select({ id: build.id })
@@ -607,6 +609,7 @@ export function deleteTodo(deps: TodoDeps, id: string): boolean {
     }
     db.delete(schedule).where(eq(schedule.todoId, id)).run();
     retireTodoDeliverables(db, [id]);
+    retireTodoPushState(db, existing.teamId, [id]);
     db.delete(todo).where(eq(todo.id, id)).run();
   });
   return true;

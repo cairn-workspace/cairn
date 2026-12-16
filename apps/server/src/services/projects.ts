@@ -59,6 +59,7 @@ import type { OarStreamStore } from './oar-stream-store.js';
 import type { OAuthClientConfig } from './oauth.js';
 import { pairedDeviceExists } from './paired-devices.js';
 import { assertProjectWritable } from './project-writable.js';
+import { retireTodoPushState } from './push.js';
 import { insertMessageRow } from './transcript.js';
 import { localeOfTeam } from './user-locale.js';
 
@@ -562,6 +563,7 @@ export function deleteProject(
       .where(or(eq(memoryCorrection.projectId, id), inArray(memoryCorrection.buildId, buildIds)))
       .run();
     retireTodoDeliverables(deps.db, todoIds);
+    retireTodoPushState(tx, row.teamId, todoIds);
     tx.delete(schedule).where(eq(schedule.projectId, id)).run();
     tx.delete(secret).where(eq(secret.projectId, id)).run();
     if (todoIds.length > 0) tx.delete(todo).where(inArray(todo.id, todoIds)).run();

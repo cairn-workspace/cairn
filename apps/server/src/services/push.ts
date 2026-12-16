@@ -11,11 +11,12 @@ import {
 import { dirname, resolve } from 'node:path';
 import { serverText } from '@cairn/shared';
 import { fchmodPosixSync } from '@cairn/shared/posix-fs';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import webpush from 'web-push';
 import type { Db } from '../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../db/commit-effects.js';
 import {
+  externalEffect,
   project,
   pushDelivery,
   pushDigestItem,
@@ -26,6 +27,7 @@ import {
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { safeDecodeURIComponent } from '../lib/safe-uri.js';
 import {
+  cancelPendingEffects,
   drainEffects,
   effectDedupeKey,
   effectRegistry,
@@ -277,15 +279,45 @@ export async function sendPushToUser(
 }
 
 export function isSilencedTodoPush(db: Db, teamId: string, href: string): boolean {
-  const match = /^\/app\/todo\/([^/?#]+)$/.exec(href);
+  const match = /^\/app\/todo\/([^/?#]+)/.exec(href);
   if (match?.[1] === undefined) return false;
+  const todoId = safeDecodeURIComponent(match[1]);
+  if (todoId === null) return true;
   const row = db
     .select({ todoArchivedAt: todo.archivedAt, projectArchivedAt: project.archivedAt })
     .from(todo)
     .innerJoin(project, eq(project.id, todo.projectId))
-    .where(and(eq(todo.id, match[1]), eq(todo.teamId, teamId)))
+    .where(and(eq(todo.id, todoId), eq(todo.teamId, teamId)))
     .get();
   return row?.todoArchivedAt != null || row?.projectArchivedAt != null;
+}
+
+export function retireTodoPushState(db: Db, teamId: string, todoIds: readonly string[]): void {
+  if (todoIds.length === 0) return;
+  const idSet = new Set(todoIds);
+  const digestRows = db
+    .select({ id: pushDigestItem.id, href: pushDigestItem.href })
+    .from(pushDigestItem)
+    .where(eq(pushDigestItem.teamId, teamId))
+    .all();
+  const digestIdsToDelete = digestRows
+    .filter((item) => {
+      const scope = pushScopeOf(item.href);
+      return scope?.kind === 'todo' && idSet.has(scope.id);
+    })
+    .map((item) => item.id);
+  if (digestIdsToDelete.length > 0) {
+    db.delete(pushDigestItem).where(inArray(pushDigestItem.id, digestIdsToDelete)).run();
+  }
+  cancelPendingEffects(
+    db,
+    and(
+      eq(externalEffect.teamId, teamId),
+      eq(externalEffect.kind, 'web-push'),
+      eq(externalEffect.scopeKind, 'todo'),
+      inArray(externalEffect.scopeId, [...todoIds]),
+    ),
+  );
 }
 
 interface WebPushPayload {
