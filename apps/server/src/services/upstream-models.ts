@@ -129,8 +129,6 @@ async function fetchCatalog(
 
 const ANTHROPIC_MODELS_URL = 'https://api.anthropic.com/v1/models';
 const ANTHROPIC_OAUTH_BETA = 'oauth-2025-04-20';
-const ANTHROPIC_PAGE_LIMIT = 1000;
-const ANTHROPIC_MAX_PAGES = 5;
 
 function parseAnthropicPage(
   raw: unknown,
