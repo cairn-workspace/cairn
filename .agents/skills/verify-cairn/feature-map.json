@@ -8,7 +8,7 @@
     "uncovered": 0,
     "webRoutes": 13,
     "apiRoutes": 335,
-    "coordinatorTools": 13,
+    "coordinatorTools": 15,
     "hostTools": 13,
     "runtimes": 25
   },
@@ -630,6 +630,7 @@
           "apps/server/test/im-routes.test.ts",
           "apps/server/test/im-slack.test.ts",
           "apps/server/test/im-task-return.test.ts",
+          "apps/server/test/image-preview.test.ts",
           "apps/server/test/info-fastlane.test.ts",
           "apps/server/test/info-report-artifact.test.ts",
           "apps/server/test/issue-5477-devin-unadvertised-model-guard.test.ts",
@@ -652,6 +653,7 @@
           "apps/server/test/oar-coordinator-mail-turn-tools.test.ts",
           "apps/server/test/oar-coordinator-mcp-s250-dispatch.test.ts",
           "apps/server/test/oar-coordinator-mcp-skills.test.ts",
+          "apps/server/test/oar-coordinator-mcp.test.ts",
           "apps/server/test/oar-coordinator-memory-write-stale.test.ts",
           "apps/server/test/oar-coordinator-skill-creator.test.ts",
           "apps/server/test/oar-coordinator-supervisor-s250-harness.test.ts",
@@ -2712,6 +2714,7 @@
           "apps/server/test/notification-restraint.test.ts",
           "apps/server/test/notifications.test.ts",
           "apps/server/test/oar-controls-routing.test.ts",
+          "apps/server/test/oar-coordinator-mcp.test.ts",
           "apps/server/test/oar-coordinator-supervisor.test.ts",
           "apps/server/test/oar-dispatch-parks-offline.test.ts",
           "apps/server/test/oar-quota-release-redispatches.test.ts",
@@ -4211,10 +4214,12 @@
         ]
       },
       "tools": [
+        "archive_todos",
         "dispatch_task",
         "inspect_task",
         "steer_task",
-        "stop_task"
+        "stop_task",
+        "unarchive_todos"
       ],
       "runtimes": [],
       "checks": {
@@ -4274,6 +4279,7 @@
           "apps/server/test/oar-controls-routing.test.ts",
           "apps/server/test/oar-coordinator-mail-turn-tools.test.ts",
           "apps/server/test/oar-coordinator-mcp-s250-dispatch.test.ts",
+          "apps/server/test/oar-coordinator-mcp.test.ts",
           "apps/server/test/oar-coordinator-supervisor.test.ts",
           "apps/server/test/oar-dispatch-parks-offline.test.ts",
           "apps/server/test/oar-gate3-handoff-approval.test.ts",
@@ -4362,6 +4368,7 @@
           "packages/shared/test/chief-tools-logic.test.ts",
           "packages/shared/test/chief-tools.test.ts",
           "packages/shared/test/machine-capabilities.test.ts",
+          "packages/shared/test/task-request.test.ts",
           "packages/shared/test/vocabulary.test.ts",
           "scripts/ops/agent-passage.test.mjs",
           "scripts/ops/agent-soak-fuzz.test.mjs",

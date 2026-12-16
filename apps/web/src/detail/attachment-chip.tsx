@@ -38,6 +38,7 @@ export function AttachmentChip({
   onOpen?: (() => void) | undefined;
 }) {
   const href = `/api/attachments/${encodeURIComponent(attachmentIdFromKey(attachmentKey))}`;
+  const thumbSrc = `${href}?w=360`;
   const isImage = isImageAttachmentKey(attachmentKey, name);
   if (isImage && onOpen !== undefined) {
     return (
@@ -52,7 +53,7 @@ export function AttachmentChip({
           onOpen();
         }}
       >
-        <img src={href} alt={name} className={SPEC_CHIP_IMG} />
+        <img src={thumbSrc} alt={name} loading="lazy" decoding="async" className={SPEC_CHIP_IMG} />
       </Button>
     );
   }
@@ -65,7 +66,7 @@ export function AttachmentChip({
         rel="noopener noreferrer"
         title={name}
       >
-        <img src={href} alt={name} className={SPEC_CHIP_IMG} />
+        <img src={thumbSrc} alt={name} loading="lazy" decoding="async" className={SPEC_CHIP_IMG} />
       </a>
     );
   }

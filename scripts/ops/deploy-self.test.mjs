@@ -1063,3 +1063,43 @@ test('deploy allows when recent online runners meet candidate protocol floor (b0
     f.close();
   }
 });
+
+test('pending coordinator_input and unclaimed activeRun do not block precheck or deploy drain', async () => {
+  const f = await fixture({ claimedSession: 1 });
+  try {
+    sqlite(f.db, `update chief_thread set activeRun='{"phase":"chief"}' where id='ts0'`);
+    const pre = await f.run(DEPLOY, ['--precheck']);
+    assert.equal(pre.status, 0, pre.stderr + pre.stdout);
+    const target = pushTarget(f, 'pending-input-unblocked');
+    const res = await f.run(DEPLOY, [target]);
+    assert.equal(res.status, 0, res.stderr + res.stdout);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
+  } finally {
+    f.close();
+  }
+});
+
+test('claimed Coordinator activeRun with claimedAt still blocks precheck and deploy drain', async () => {
+  const f = await fixture();
+  try {
+    const now = Date.now();
+    sqlite(
+      f.db,
+      `insert or ignore into project (id, teamId, name) values ('p-test', 'team-test', 'p')`,
+    );
+    sqlite(
+      f.db,
+      `insert or ignore into chief (id, userId, teamId, createdAt) values ('chief-test', 'user-test', 'team-test', 0)`,
+    );
+    sqlite(
+      f.db,
+      `insert into chief_thread (id, chiefId, userId, teamId, title, createdAt, updatedAt, sessionRuntime, sessionId, sessionOpenedAt, activeRun, projectId)
+       values ('t-claimed', 'chief-test', 'user-test', 'team-test', 't-claimed', ${now}, ${now}, 'pi', 'sess-claimed', ${now}, '{"phase":"chief","stepId":"s0","claimedAt":123}', 'p-test')`,
+    );
+    const pre = await f.run(DEPLOY, ['--precheck']);
+    assert.equal(pre.status, 1, pre.stderr + pre.stdout);
+    assert.match(pre.stdout + pre.stderr, /thread:t-claimed/);
+  } finally {
+    f.close();
+  }
+});

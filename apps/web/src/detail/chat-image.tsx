@@ -43,6 +43,7 @@ export function ChatImage({
   const [state, setState] = useState<State>('loading');
   const [problem, setProblem] = useState<WorkspaceFileNotice | null>(null);
   const waiting = useDelayedLoading(state === 'loading');
+  const imgSrc = src.startsWith('/api/attachments/') && !src.includes('?') ? `${src}?w=960` : src;
   const fail = () => {
     setState('broken');
     void mediaFileProblem(src).then(setProblem);
@@ -63,8 +64,10 @@ export function ChatImage({
       >
         {state !== 'broken' && (
           <img
-            src={src}
+            src={imgSrc}
             alt={alt}
+            loading="lazy"
+            decoding="async"
             onLoad={() => setState('ready')}
             onError={fail}
             className={cn(

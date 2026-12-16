@@ -13,6 +13,7 @@ import {
   requireAttachmentRow,
   uploadFile as uploadAttachmentFile,
 } from './services/attachments.js';
+import { normalizePreviewWidth, readOrCreateImagePreview } from './services/image-preview.js';
 import { assertDeviceActive } from './services/paired-devices.js';
 
 function parseByteRange(header: string, size: number): { start: number; end: number } | null {
@@ -57,9 +58,15 @@ export function createUploadRoutes(ctx: AppContext) {
       },
       id,
     );
+    const previewWidth = download ? null : normalizePreviewWidth(c.req.query('w'));
+    const preview =
+      previewWidth !== null && isInlineImageAttachment(row.storageKey, row.mimeType)
+        ? readOrCreateImagePreview(ctx.attachmentsDir, row, absPath, previewWidth)
+        : null;
+    const servedPath = preview?.absPath ?? absPath;
     let size: number;
     try {
-      size = statSync(absPath).size;
+      size = statSync(servedPath).size;
     } catch {
       throw new HttpError(410, 'attachment file is gone');
     }
@@ -69,9 +76,9 @@ export function createUploadRoutes(ctx: AppContext) {
           row.mimeType === 'application/pdf'
         : isInlineAttachment(row.storageKey, row.mimeType);
     const baseHeaders = {
-      'content-type': servedAttachmentMime(row.storageKey),
+      'content-type': preview?.contentType ?? servedAttachmentMime(row.storageKey),
       'accept-ranges': 'bytes',
-      'cache-control': 'private, max-age=300',
+      'cache-control': 'private, max-age=31536000, immutable',
       'x-content-type-options': 'nosniff',
       'content-security-policy': "sandbox; default-src 'none'",
       'content-disposition': download
@@ -102,7 +109,7 @@ export function createUploadRoutes(ctx: AppContext) {
         });
       }
       const stream = Readable.toWeb(
-        createReadStream(absPath, { start: parsed.start, end: parsed.end }),
+        createReadStream(servedPath, { start: parsed.start, end: parsed.end }),
       ) as ReadableStream;
       return new Response(stream, {
         status: 206,
@@ -113,7 +120,7 @@ export function createUploadRoutes(ctx: AppContext) {
         },
       });
     }
-    const stream = Readable.toWeb(createReadStream(absPath)) as ReadableStream;
+    const stream = Readable.toWeb(createReadStream(servedPath)) as ReadableStream;
     return new Response(stream, {
       status: 200,
       headers: {

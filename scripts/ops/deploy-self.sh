@@ -59,18 +59,15 @@ precheck_cadence_and_work() {
   [ -s "$DB" ] || return 0
   require_drain_table computer_call
   require_drain_table chief_thread
-  require_drain_table coordinator_input
-  local c r i active_count
+  local c r active_count
   c="$(sqlite_ro "$DB" "select count(*) from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'")" || refuse "cannot query drain table computer_call"
-  r="$(sqlite_ro "$DB" "select count(*) from chief_thread where activeRun is not null and archivedAt is null")" || refuse "cannot query drain table chief_thread"
-  i="$(sqlite_ro "$DB" "select count(*) from coordinator_input i join chief_thread t on t.id=i.threadId where i.state='pending' and t.archivedAt is null")" || refuse "cannot query drain table coordinator_input"
-  [[ "$c" =~ ^[0-9]+$ && "$r" =~ ^[0-9]+$ && "$i" =~ ^[0-9]+$ ]] || refuse "invalid drain count"
-  active_count=$((c + r + i))
+  r="$(sqlite_ro "$DB" "select count(*) from chief_thread where activeRun is not null and (json_extract(activeRun, '$.claimedAt') is not null or json_extract(activeRun, '$.id') is not null) and archivedAt is null")" || refuse "cannot query drain table chief_thread"
+  [[ "$c" =~ ^[0-9]+$ && "$r" =~ ^[0-9]+$ ]] || refuse "invalid drain count"
+  active_count=$((c + r))
   if [ "$active_count" -gt 0 ]; then
     local open_work=""
     open_work="$(sqlite_ro "$DB" "select 'call:' || id || ' ' || tool || ' ' || state from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'")" || refuse "cannot query drain table computer_call"
-    open_work="$open_work"$'\n'"$(sqlite_ro "$DB" "select 'thread:' || id from chief_thread where activeRun is not null and archivedAt is null")" || refuse "cannot query drain table chief_thread"
-    open_work="$open_work"$'\n'"$(sqlite_ro "$DB" "select 'input:' || i.id from coordinator_input i join chief_thread t on t.id=i.threadId where i.state='pending' and t.archivedAt is null")" || refuse "cannot query drain table coordinator_input"
+    open_work="$open_work"$'\n'"$(sqlite_ro "$DB" "select 'thread:' || id from chief_thread where activeRun is not null and (json_extract(activeRun, '$.claimedAt') is not null or json_extract(activeRun, '$.id') is not null) and archivedAt is null")" || refuse "cannot query drain table chief_thread"
     log "skipping auto deploy while active work is running (active=$active_count): $(printf '%s\n' "$open_work" | sed '/^$/d' | awk 'NR<=5' | paste -sd ';' - | sed 's/;/; /g')"
     return 1
   fi
@@ -336,27 +333,23 @@ write_local_deploy_hold() {
 }
 
 active_work_count() {
-  local computer=0 runs=0 inputs=0
+  local computer=0 runs=0
   if [ -s "$DB" ]; then
     require_drain_table computer_call
     require_drain_table chief_thread
-    require_drain_table coordinator_input
     computer="$(sqlite_ro "$DB" "select count(*) from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'")" || refuse "cannot query drain table computer_call"
-    runs="$(sqlite_ro "$DB" "select count(*) from chief_thread where activeRun is not null and archivedAt is null")" || refuse "cannot query drain table chief_thread"
-    inputs="$(sqlite_ro "$DB" "select count(*) from coordinator_input i join chief_thread t on t.id=i.threadId where i.state='pending' and t.archivedAt is null")" || refuse "cannot query drain table coordinator_input"
-    [[ "$computer" =~ ^[0-9]+$ && "$runs" =~ ^[0-9]+$ && "$inputs" =~ ^[0-9]+$ ]] || refuse "invalid drain count"
+    runs="$(sqlite_ro "$DB" "select count(*) from chief_thread where activeRun is not null and (json_extract(activeRun, '$.claimedAt') is not null or json_extract(activeRun, '$.id') is not null) and archivedAt is null")" || refuse "cannot query drain table chief_thread"
+    [[ "$computer" =~ ^[0-9]+$ && "$runs" =~ ^[0-9]+$ ]] || refuse "invalid drain count"
   fi
-  echo $((computer + runs + inputs))
+  echo $((computer + runs))
 }
 
 open_work_ids() {
   [ -s "$DB" ] || return 0
   require_drain_table computer_call
   require_drain_table chief_thread
-  require_drain_table coordinator_input
   sqlite_ro "$DB" "select 'call:' || id from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'" || refuse "cannot query drain table computer_call"
-  sqlite_ro "$DB" "select 'thread:' || id from chief_thread where activeRun is not null and archivedAt is null" || refuse "cannot query drain table chief_thread"
-  sqlite_ro "$DB" "select 'input:' || i.id from coordinator_input i join chief_thread t on t.id=i.threadId where i.state='pending' and t.archivedAt is null" || refuse "cannot query drain table coordinator_input"
+  sqlite_ro "$DB" "select 'thread:' || id from chief_thread where activeRun is not null and (json_extract(activeRun, '$.claimedAt') is not null or json_extract(activeRun, '$.id') is not null) and archivedAt is null" || refuse "cannot query drain table chief_thread"
 }
 
 still_open_blockers() {

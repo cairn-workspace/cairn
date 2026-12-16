@@ -48,7 +48,7 @@ import { executeAction } from './action-registry.js';
 import { attachOarCoordinatorFile } from './agent-attachments.js';
 import { beginAgentBrowserActivity, pinAgentBrowserComputer } from './agent-browser-computer.js';
 import { executeAutomationsTool } from './automations-tool.js';
-import { stopOarWorker } from './build-stop.js';
+import { stopActiveStepsForArchive, stopOarWorker } from './build-stop.js';
 import { restoreChiefWatchForWorkerSession } from './chief/wakes.js';
 import { addChiefWatch } from './chief.js';
 import { announceQuestion } from './chief-questions.js';
@@ -67,7 +67,7 @@ import {
   describeSteerOutcome,
   describeStopOutcome,
 } from './coordinator-tool-summary.js';
-import type { ConversationStreamHub, TeamStreamHub } from './events.js';
+import { type ConversationStreamHub, TeamStreamHub } from './events.js';
 import {
   callMachineTool,
   coordinatorMachineToolName,
@@ -95,7 +95,7 @@ import {
   scanLocalSkills,
 } from './skills.js';
 import { getTodo } from './todo-read.js';
-import { createAutonomousTodo } from './todos.js';
+import { createAutonomousTodo, setTodoArchived } from './todos.js';
 import {
   appendTopModel,
   isTopModelAvailable,
@@ -197,6 +197,8 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   'steer_task',
   'stop_task',
   'inspect_task',
+  'archive_todos',
+  'unarchive_todos',
   'list_models',
   'memory_search',
   'memory_write',
@@ -1012,6 +1014,36 @@ export function coordinatorToolNames(db: Db, teamId: string): string[] {
   ];
 }
 
+function resolveTeamTodoRow(db: Db, teamId: string, ref: string) {
+  const trimmed = ref.trim();
+  const byId = db
+    .select()
+    .from(todo)
+    .where(and(eq(todo.id, trimmed), eq(todo.teamId, teamId)))
+    .get();
+  if (byId) return byId;
+  const seqMatch = /^#?(\d+)$/.exec(trimmed);
+  if (!seqMatch) return undefined;
+  const seqNum = Number.parseInt(seqMatch[1] ?? '', 10);
+  if (!Number.isFinite(seqNum)) return undefined;
+  return db
+    .select()
+    .from(todo)
+    .where(and(eq(todo.seqNum, seqNum), eq(todo.teamId, teamId)))
+    .get();
+}
+
+function normalizeTodoRefs(args: Readonly<Record<string, unknown>>, toolName: string): string[] {
+  const rawIds = Array.isArray(args.todoIds) ? args.todoIds : [];
+  const uniqueIds = [
+    ...new Set(rawIds.filter((v): v is string => typeof v === 'string' && v.trim() !== '')),
+  ].slice(0, 50);
+  if (uniqueIds.length === 0) {
+    throw new HttpError(400, `${toolName} requires at least one todo id`);
+  }
+  return uniqueIds;
+}
+
 /**
  * Build the Coordinator core MCP tool definitions plus the machine tools reported by runners.
  */
@@ -1535,6 +1567,110 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           records: stream.records,
           latestGlobalSeq: stream.latestGlobalSeq,
         };
+      },
+    },
+    {
+      name: 'archive_todos',
+      description:
+        'Archive todos: stop their active OAR worker sessions, pause their schedules, and move them out of active task lists. Reversible with unarchive_todos.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          todoIds: {
+            type: 'array',
+            items: { type: 'string' },
+            minItems: 1,
+            maxItems: 50,
+          },
+          supersededBy: { type: 'string' },
+        },
+        required: ['todoIds'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const uniqueIds = normalizeTodoRefs(args, 'archive_todos');
+        const supersededByRef = str(args, 'supersededBy');
+        const replacement = supersededByRef
+          ? resolveTeamTodoRow(deps.db, deps.teamId, supersededByRef)
+          : undefined;
+        const baseArchiveDeps = {
+          db: deps.db,
+          hub: deps.hub ?? new TeamStreamHub(),
+          ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+          user:
+            deps.user ??
+            ({
+              id: 'system',
+              displayName: 'Coordinator',
+              email: 'coordinator@local',
+            } as unknown as UserRecord),
+        };
+        const archived: Array<{ id: string; title: string }> = [];
+        const missing: string[] = [];
+        for (const ref of uniqueIds) {
+          const row = resolveTeamTodoRow(deps.db, deps.teamId, ref);
+          if (!row) {
+            missing.push(ref);
+            continue;
+          }
+          const updated = setTodoArchived(baseArchiveDeps, row.id, true);
+          stopActiveStepsForArchive({ ...baseArchiveDeps, machineHub: deps.machineHub }, row.id, {
+            actor: 'coordinator',
+            reason: 'archived by Coordinator',
+          });
+          if (replacement !== undefined && replacement.id !== row.id) {
+            deps.db
+              .update(todo)
+              .set({ supersededBy: replacement.id })
+              .where(eq(todo.id, row.id))
+              .run();
+          }
+          archived.push({ id: row.id, title: updated?.title ?? row.title });
+        }
+        return { ok: true, archived, missing };
+      },
+    },
+    {
+      name: 'unarchive_todos',
+      description: 'Restore previously archived todos back into active task lists.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          todoIds: {
+            type: 'array',
+            items: { type: 'string' },
+            minItems: 1,
+            maxItems: 50,
+          },
+        },
+        required: ['todoIds'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const uniqueIds = normalizeTodoRefs(args, 'unarchive_todos');
+        const archiveDeps = {
+          db: deps.db,
+          hub: deps.hub ?? new TeamStreamHub(),
+          user:
+            deps.user ??
+            ({
+              id: 'system',
+              displayName: 'Coordinator',
+              email: 'coordinator@local',
+            } as unknown as UserRecord),
+        };
+        const unarchived: Array<{ id: string; title: string }> = [];
+        const missing: string[] = [];
+        for (const ref of uniqueIds) {
+          const row = resolveTeamTodoRow(deps.db, deps.teamId, ref);
+          if (!row) {
+            missing.push(ref);
+            continue;
+          }
+          const updated = setTodoArchived(archiveDeps, row.id, false);
+          unarchived.push({ id: row.id, title: updated?.title ?? row.title });
+        }
+        return { ok: true, unarchived, missing };
       },
     },
     {

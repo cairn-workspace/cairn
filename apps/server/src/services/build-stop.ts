@@ -111,8 +111,11 @@ function stoppableWorkerSessionForTodo(
   return linked !== undefined && !isEndedOarSessionStatus(linked.status) ? linked : undefined;
 }
 
+type StopArchiveDeps = Pick<BuildDeps, 'db' | 'hub' | 'convHub' | 'user' | 'commitEffects'> &
+  OarSessionControlDeps;
+
 function stopLiveOarSession(
-  deps: BuildDeps,
+  deps: StopArchiveDeps,
   todoRow: TodoRow,
   by: StopAttribution,
   options: { buildRow?: BuildRow; settleTaskPhase: boolean },
@@ -123,6 +126,7 @@ function stopLiveOarSession(
       : stoppableWorkerSessionForTodo(deps.db, todoRow);
   if (sessionRow === undefined) return false;
   stopOarWorker(deps, sessionRow, by.reason);
+  const { machineHub: _machineHub, ...todoDeps } = deps;
   if (options.buildRow !== undefined) {
     recordStop(deps.db, options.buildRow.id, by);
     if (options.buildRow.errorMessage === null) {
@@ -133,7 +137,7 @@ function stopLiveOarSession(
         .run();
     }
     const fresh = deps.db.select().from(build).where(eq(build.id, options.buildRow.id)).get();
-    if (fresh) publishBuild(deps, fresh);
+    if (fresh) publishBuild(todoDeps, fresh);
   }
   if (
     options.settleTaskPhase &&
@@ -142,10 +146,10 @@ function stopLiveOarSession(
     todoRow.phase !== 'closed' &&
     todoRow.phase !== 'todo'
   ) {
-    setTodoPhase(deps, todoRow.id, 'stopped', {}, { cause: 'stop' });
+    setTodoPhase(todoDeps, todoRow.id, 'stopped', {}, { cause: 'stop' });
   }
   if (by.actor === 'person') {
-    notifyCoordinatorOfStoppedWorker(deps, {
+    notifyCoordinatorOfStoppedWorker(todoDeps, {
       todoId: todoRow.id,
       sessionId: sessionRow.id,
       parentChiefThreadId: sessionRow.parentChiefThreadId,
@@ -274,7 +278,7 @@ export function stopActiveStepsAfterExit(
 }
 
 export function stopActiveStepsForArchive(
-  deps: BuildDeps,
+  deps: StopArchiveDeps,
   todoId: string,
   by: StopAttribution,
 ): void {

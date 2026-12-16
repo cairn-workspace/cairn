@@ -120,7 +120,8 @@ export function MadeRow({
       ? todo.deliverables?.items.find((item) => item.kind === 'image')
       : undefined;
   const previewSrc =
-    todo.previewUrl ?? (image === undefined ? undefined : `/api/attachments/${image.attachmentId}`);
+    todo.previewUrl ??
+    (image === undefined ? undefined : `/api/attachments/${image.attachmentId}?w=360`);
   return (
     <li ref={ref} data-testid="made-row" data-fresh={fresh ? 'true' : undefined} className="flex">
       <Button
@@ -138,6 +139,7 @@ export function MadeRow({
               src={previewSrc}
               alt=""
               loading="lazy"
+              decoding="async"
               className="size-full rounded-(--radius-tile) border border-border object-cover object-top"
             />
           ) : (

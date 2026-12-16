@@ -39,8 +39,18 @@ function isReferenced(corpus: RefCorpus, row: { id: string; storageKey: string }
   return corpus.chunks.some((c) => c.includes(row.id));
 }
 
+export const IMAGE_PREVIEW_WIDTHS = [360, 960] as const;
+export type ImagePreviewWidth = (typeof IMAGE_PREVIEW_WIDTHS)[number];
+
 export function thumbnailKeyOf(row: { id: string; teamId: string }): string {
   return `${row.teamId}/${row.id}.thumb.jpg`;
+}
+
+export function imagePreviewKeyOf(
+  row: { id: string; teamId: string },
+  width: ImagePreviewWidth,
+): string {
+  return `${row.teamId}/${row.id}.w${width}.jpg`;
 }
 
 export function teamAttachmentBytes(db: Db, teamId: string): number {
@@ -152,6 +162,11 @@ export function* sweepAttachmentBatches(
       try {
         unlinkSync(join(deps.attachmentsDir, thumbnailKeyOf(v)));
       } catch {}
+      for (const width of IMAGE_PREVIEW_WIDTHS) {
+        try {
+          unlinkSync(join(deps.attachmentsDir, imagePreviewKeyOf(v, width)));
+        } catch {}
+      }
       deps.db.delete(attachment).where(eq(attachment.id, v.id)).run();
       if (kind === 'pending') stats.pending += 1;
       else stats.orphan += 1;
