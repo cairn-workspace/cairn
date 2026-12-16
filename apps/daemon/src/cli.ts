@@ -851,7 +851,12 @@ function serviceStatusLine(home: string): string | null {
 
 export { ensureDaemonShellEnv } from './shell-env.js';
 
-export async function runForeground(opts: StartOptions): Promise<void> {
+export interface ForegroundRunDeps {
+  readonly connectRunner?: typeof connectOarMachineRunner;
+  readonly exitProcess?: (code: number) => void;
+}
+
+export async function runForeground(opts: StartOptions, deps?: ForegroundRunDeps): Promise<void> {
   yieldToServer();
   await ensureDaemonShellEnv();
   ensureStandardCliPathsInEnv();
@@ -902,18 +907,23 @@ export async function runForeground(opts: StartOptions): Promise<void> {
     const keepalive = setInterval(() => {}, 60_000);
     keepalive.unref?.();
     let runner: Awaited<ReturnType<typeof connectOarMachineRunner>> | undefined;
+    let runnerOptions: OarMachineRunnerOptions | undefined;
+    let swapExitCode: number | null = null;
     try {
       logger.machine(`connecting runner to ${config.serverUrl}`);
       try {
-        runner = await connectOarMachineRunner(
-          foregroundRunnerOptions({
+        if (deps?.connectRunner !== undefined) {
+          runner = await deps.connectRunner({} as OarMachineRunnerOptions);
+        } else {
+          runnerOptions = foregroundRunnerOptions({
             config,
             paths,
             logger,
             signal: stopController.signal,
             ...(opts.managedByDesktop ? { managedByDesktop: true } : {}),
-          }),
-        );
+          });
+          runner = await connectOarMachineRunner(runnerOptions);
+        }
       } catch (error) {
         if (!stopController.signal.aborted) throw error;
       }
@@ -922,18 +932,31 @@ export async function runForeground(opts: StartOptions): Promise<void> {
           `runner online (machineId=${runner.machineId}); streaming ${config.serverUrl}`,
         );
         await Promise.race([done, runner.done]);
-        if (runner.selfUpdateExitCode !== null) process.exitCode = runner.selfUpdateExitCode;
+        if (runner.selfUpdateExitCode !== null) {
+          swapExitCode = runner.selfUpdateExitCode;
+          process.exitCode = swapExitCode;
+        }
       } else {
         await done;
       }
     } finally {
       stopController.abort();
-      if (runner !== undefined) await runner.dispose();
+      if (runner !== undefined) {
+        await runner.dispose();
+      } else if (runnerOptions !== undefined) {
+        await runnerOptions.desktop?.close().catch(() => {});
+        await runnerOptions.machineTools.close?.().catch(() => {});
+      }
       clearInterval(keepalive);
       process.off('SIGTERM', onTerm);
       process.off('SIGINT', onInt);
       stopParentWatch();
       await shutdownDaemonOtel();
+    }
+    if (swapExitCode !== null) {
+      releaseRunnerLock(config.home);
+      (deps?.exitProcess ?? process.exit)(swapExitCode);
+      return;
     }
   } finally {
     releaseRunnerLock(config.home);

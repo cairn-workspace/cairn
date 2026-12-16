@@ -514,7 +514,6 @@ export async function connectOarMachineRunner(
     reclaim: reclaimFinishedWorkspaces,
     ...(options.diskFloorMb !== undefined ? { floorMb: options.diskFloorMb } : {}),
   });
-  const ownedDesktop = options.desktop === undefined;
   const ptySessions = new PtySessionManager({
     defaultWorkspacesDir: options.paths.workspacesDir,
     log: (line) => options.logger.machine(line),
@@ -1496,7 +1495,7 @@ export async function connectOarMachineRunner(
         keepAwake.stop();
         await ptySessions.disposeAll().catch(() => {});
         if (lanDirectServer !== undefined) await lanDirectServer.close().catch(() => {});
-        if (ownedDesktop) await desktop.close().catch(() => {});
+        await desktop.close().catch(() => {});
         await options.machineTools.close?.().catch(() => {});
         stopAccess();
       })();

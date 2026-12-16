@@ -230,7 +230,29 @@ export interface WarmDesktopStreamPool {
   dispose(): void;
 }
 
-export function createWarmDesktopStreamPool(): WarmDesktopStreamPool {
+const DEFAULT_VNC_KILL_GRACE_MS = 2_000;
+
+function terminateVncChild(child: ChildProcess, graceMs = DEFAULT_VNC_KILL_GRACE_MS): void {
+  if (child.exitCode != null || child.signalCode != null) return;
+  try {
+    child.kill('SIGTERM');
+  } catch {}
+  child.unref?.();
+  const forceKill = setTimeout(() => {
+    if (child.exitCode == null && child.signalCode == null) {
+      try {
+        child.kill('SIGKILL');
+      } catch {}
+    }
+  }, graceMs);
+  forceKill.unref?.();
+  child.once('exit', () => clearTimeout(forceKill));
+}
+
+export function createWarmDesktopStreamPool(options?: {
+  killGraceMs?: number;
+}): WarmDesktopStreamPool {
+  const killGraceMs = options?.killGraceMs ?? DEFAULT_VNC_KILL_GRACE_MS;
   const entries = new Map<string, WarmVncEntry>();
   const clearTimer = (entry: WarmVncEntry) => {
     if (entry.idleTimer !== null) {
@@ -243,8 +265,8 @@ export function createWarmDesktopStreamPool(): WarmDesktopStreamPool {
     if (entry === undefined) return;
     clearTimer(entry);
     entries.delete(display);
-    if (killProcess && entry.child.exitCode === null && !entry.child.killed) {
-      entry.child.kill();
+    if (killProcess) {
+      terminateVncChild(entry.child, killGraceMs);
     }
   };
   return {
@@ -1769,15 +1791,15 @@ export async function connectDesktopScreen(
       try {
         socket = await openWhenListening(openSocket, port, child, request.signal, sleep);
       } catch (error) {
-        child.kill();
+        terminateVncChild(child);
         throw error;
       }
-      socket.once('close', () => child.kill());
+      socket.once('close', () => terminateVncChild(child));
       return {
         stream: socket,
         close: () => {
           socket.destroy();
-          child.kill();
+          terminateVncChild(child);
         },
       };
     }
