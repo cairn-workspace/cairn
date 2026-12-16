@@ -5,7 +5,6 @@ import { HttpError } from '../lib/errors.js';
 import { extractText } from './chief/helpers.js';
 import { taskMatchesQuery } from './coordinator-task-list.js';
 
-/** How far back one search reads, newest first. Bounds the cost on long-lived teams. */
 const SCAN_LIMIT = 4000;
 const DEFAULT_LIMIT = 5;
 const MAX_LIMIT = 10;
@@ -32,18 +31,12 @@ function snippet(text: string, tokens: readonly string[]): string {
     .map((token) => lower.indexOf(token))
     .filter((index) => index >= 0)
     .sort((a, b) => a - b)[0];
-  // indexOf counts UTF-16 units; convert to a code-point offset for slicing.
   const startUnits = Math.max(0, (first ?? 0) - 60);
   const start = [...text.slice(0, startUnits)].length;
   const piece = chars.slice(start, start + SNIPPET_CHARS).join('');
   return `${start > 0 ? '…' : ''}${piece}${start + SNIPPET_CHARS < chars.length ? '…' : ''}`;
 }
 
-/**
- * Search what the owner and the Coordinator said earlier in this team's
- * Coordinator threads. Exists for facts that have dropped out of the working
- * context after compaction; it never reads Worker transcripts or other teams.
- */
 export function searchCoordinatorHistory(
   db: Db,
   input: {

@@ -266,13 +266,7 @@ export function eventReplyUnseen(
   return (
     isSilentWakePrompt(prompt) &&
     parseChiefTrigger(prompt) !== 'settle' &&
-    // A failed wake asks the Coordinator to tell the owner why the task
-    // failed (failedWakePrompt); hiding that text left the owner with only
-    // the raw error on the card. Repeated failed wakes are deduplicated
-    // upstream (s229), and `<noop/>` stays silent.
     parseChiefTrigger(prompt) !== 'failed' &&
-    // A hand-back wake asks the Coordinator to tell the owner what it did
-    // with the follow-up a Worker handed back.
     !isHandBackPrompt(prompt) &&
     !isPersonTurn(stepRow) &&
     !isChiefSideThreadId(stepRow.buildId) &&

@@ -1201,8 +1201,6 @@ export async function runBehaviorCase(
         closedStatus,
       );
     } else if (testCase.trigger === 'wake_hand_back') {
-      // Production path: OAR Workers have no Cairn tools, so a hand-back is two marked
-      // lines at the end of the Worker's final reply, read when the task settles.
       const sessionId =
         liveWakeTodoId !== undefined ? workerSessions.get(liveWakeTodoId) : undefined;
       if (sessionId === undefined)

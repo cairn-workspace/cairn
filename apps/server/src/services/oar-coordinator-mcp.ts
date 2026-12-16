@@ -334,7 +334,7 @@ function resolveCoordinatorUser(deps: Pick<CoordinatorMcpDeps, 'db' | 'user'>): 
 
 function defaultAutomations(deps: CoordinatorMcpDeps): AutomationsHandler {
   return (input) => {
-    const hub = deps.hub ?? ({ emit: () => {} } as unknown as TeamStreamHub);
+    const hub = deps.hub ?? new TeamStreamHub();
     const resolvedUser = resolveCoordinatorUser(deps);
     const ctx = {
       teamId: input.teamId,
@@ -702,7 +702,7 @@ function linkWorkerTodoAndWatch(
   const projectRow = resolveDispatchProject(deps.db, deps.teamId, args.projectId ?? deps.projectId);
   if (!projectRow) return null;
 
-  const hub = deps.hub ?? ({ publishTodoDoc: () => {} } as unknown as TeamStreamHub);
+  const hub = deps.hub ?? new TeamStreamHub();
   const title = args.title ?? (derivePlaceholderTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
   const origin = args.origin ?? resolveDispatchTodoOrigin(deps, args.prompt);
   const created = createAutonomousTodo(
@@ -795,7 +795,7 @@ function recordTodoWithoutStarting(
     );
   }
   const resolvedUser = resolveCoordinatorUser(deps);
-  const hub = deps.hub ?? ({ publishTodoDoc: () => {} } as unknown as TeamStreamHub);
+  const hub = deps.hub ?? new TeamStreamHub();
   const origin = resolveDispatchTodoOrigin(deps, args.prompt);
   const title = args.title ?? (derivePlaceholderTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
   const created = createAutonomousTodo(
@@ -995,9 +995,6 @@ function searchHistoryTool(deps: CoordinatorMcpDeps): HostToolDefinition {
 
 function machineToolHostTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
   return machineToolMounts(deps.db, deps.teamId).map(({ tool, machines }) => {
-    // Names only. Online and readiness change minute to minute; putting them in the
-    // description changed the tool block on every flip and broke the prompt cache.
-    // Live state is in list_tasks (machines) and in the refusal a call returns.
     const machineNames = [...new Set(machines.map((machineRow) => machineRow.name))]
       .sort((a, b) => a.localeCompare(b))
       .join(', ');

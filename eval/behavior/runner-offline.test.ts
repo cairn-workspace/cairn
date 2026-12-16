@@ -137,7 +137,6 @@ describe('behavior runner against the live coordinator, scripted model', () => {
     expect(wake).not.toContain('sessionId=');
     expect(obs.toolCalls.map((c) => c.name)).toEqual(['dispatch_task']);
     expect(obs.createdTodos).toHaveLength(1);
-    // Failed wakes are told to explain the failure to the owner, so their words are shown.
     expect(obs.replyTexts).toEqual(['好的，已经转过去了。']);
     expect(graded.failures).toEqual([]);
   });

@@ -170,9 +170,6 @@ export const modelFaultsSchema = z.object({
 });
 export type ModelFaults = z.infer<typeof modelFaultsSchema>;
 
-// Cases tagged with a gap need something the offline harness cannot give:
-// machine-tools needs a real computer's screen or shell; ask-card needs the
-// owner-facing question card, which the scripted harness does not render.
 export const LIVE_GAPS = ['machine-tools', 'ask-card'] as const;
 export const liveGapSchema = z.enum(LIVE_GAPS);
 export type LiveGap = z.infer<typeof liveGapSchema>;
@@ -260,7 +257,6 @@ export const behaviorCaseSchema = z.object({
   followUps: z.array(followUpSchema).default([]),
   modelFaults: modelFaultsSchema.optional(),
   requires: z.array(liveGapSchema).default([]),
-  /** Id of the "stay silent" case this positive case mirrors; a pair scores only when both pass. */
   twinOf: z.string().optional(),
   seed: seedSchema.default(() => ({
     projects: [],
@@ -407,11 +403,8 @@ export interface FamilyCounts {
 }
 
 export interface TwinPairMetrics {
-  /** Silent-case / act-case pairs that both ran. */
   pairs: number;
-  /** Trials (pair × repeat) where both halves were graded. */
   pairTrials: number;
-  /** Of those, how many passed both: stayed silent when it should and acted when it should. */
   bothPassed: number;
   bothPassRate: number;
 }

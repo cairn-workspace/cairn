@@ -18,7 +18,6 @@ describe('worker hand-back', () => {
       ),
     ).toEqual({ reason: '账单导出属于 billing-svc', followUp: '在 billing-svc 加月度 CSV 导出' });
     expect(parseWorkerHandBack('HAND_BACK：全角冒号也行')).toEqual({ reason: '全角冒号也行' });
-    // A later block replaces an earlier one, and its follow-up does not leak across.
     expect(
       parseWorkerHandBack('HAND_BACK: old\nHAND_BACK_FOLLOW_UP: old work\nHAND_BACK: new'),
     ).toEqual({ reason: 'new' });
