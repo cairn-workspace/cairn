@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { glanceOf } from '../src/records/diff-glance.js';
+import { diffGlanceMarkdown, glanceOf } from '../src/records/diff-glance.js';
 import type { DocumentDiffFile } from '../src/records/document-diff.js';
 
 const file = (path: string, hunks: { header: string; lines: string[] }[]): DocumentDiffFile => {
@@ -118,5 +118,31 @@ describe('a diff glance shows only the key lines', () => {
     const glance = glanceOf([coupon, small('x.ts')], [{ path: 'apps/web/src/x.ts' }]);
     expect(glance?.path).toBe('apps/web/src/x.ts');
     expect(glance?.lines.map((line) => line.kind)).toEqual(['del', 'add']);
+
+    const withMissingFirst = glanceOf(
+      [coupon, small('x.ts')],
+      [{ path: 'apps/web/src/missing.ts' }, { path: 'apps/web/src/x.ts' }],
+    );
+    expect(withMissingFirst?.path).toBe('apps/web/src/x.ts');
+  });
+
+  test('diffGlanceMarkdown formats diff lines, gaps, and trailing notes', () => {
+    const glance = glanceOf(
+      [coupon],
+      [
+        { path: coupon.path, start: 16, end: 16, note: 'One discount per order.' },
+        { path: coupon.path, start: 44, end: 45, note: 'The last line absorbs the rounding.' },
+      ],
+    );
+    expect(glance).not.toBeNull();
+    if (!glance) throw new Error('expected glance');
+    const md = diffGlanceMarkdown(glance);
+    expect(md).toContain(`${coupon.path}\n\`\`\`diff\n`);
+    expect(md).toContain('\n-  return lines.map((line) => roundCents(line.total * coupon.rate))\n');
+    expect(md).toContain(
+      '\n+  const orderTotal = lines.reduce((sum, line) => sum + line.total, 0)\n',
+    );
+    expect(md).toContain('\n⋯\n');
+    expect(md).toContain('\n```\nOne discount per order.\nThe last line absorbs the rounding.');
   });
 });

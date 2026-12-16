@@ -9,7 +9,9 @@ import {
   GENAI_OPERATION,
   langfuseTraceAttributes,
   observationAttributes,
+  otelEnvironment,
   otelErrorMessage,
+  stepAttributes,
 } from '../src/genai-conventions.js';
 
 test('names the operations and the convention keys the issue relies on', () => {
@@ -53,6 +55,11 @@ test('builders emit only keys from the maps and drop absent values', () => {
   }
   expect(attributes[0]?.[GENAI_ATTR.requestModel]).toBe('m');
   expect(attributes[0]?.[GENAI_ATTR.providerName]).toBe('p');
+  expect(attributes[0]?.[GENAI_ATTR.responseFinishReasons]).toEqual(['stop']);
+
+  const outputOnly = chatAttributes({ model: 'm', usage: { output: 5 } }, {});
+  expect(outputOnly).not.toHaveProperty(GENAI_ATTR.usageInputTokens);
+  expect(outputOnly[GENAI_ATTR.usageOutputTokens]).toBe(5);
 });
 
 test('chat spans carry cost as Langfuse cost details, and an unpriced turn carries none', () => {
@@ -121,8 +128,48 @@ test('observationAttributes serializes, redacts credentials, and caps unicode pa
   const messages = JSON.parse(String(attrs['langfuse.observation.input']));
   expect(messages).toHaveLength(16);
   expect(messages.at(-1).role).toBe('user');
-  expect(messages.at(-1).content).toContain('39 ');
+  expect(messages.at(-1).content.startsWith('39 ')).toBe(true);
   expect(messages.at(-1).content).toContain('[truncated]');
+
+  const exactLimit = 'a'.repeat(32_768);
+  expect(observationAttributes({ output: exactLimit })['langfuse.observation.output']).toBe(
+    exactLimit,
+  );
+});
+
+test('otelEnvironment validates pattern and rejects langfuse-prefixed values', () => {
+  expect(otelEnvironment({})).toBeNull();
+  expect(otelEnvironment({ CAIRN_OTEL_ENVIRONMENT: '  Prod_1  ' })).toBe('prod_1');
+  expect(otelEnvironment({ CAIRN_OTEL_ENVIRONMENT: 'invalid!' })).toBeNull();
+  expect(otelEnvironment({ CAIRN_OTEL_ENVIRONMENT: 'langfuse-prod' })).toBeNull();
+});
+
+test('stepAttributes includes route metadata only when route is defined', () => {
+  const withoutRoute = stepAttributes({ stepId: 's1', kind: 'code', checkpointCommit: null });
+  expect(withoutRoute).not.toHaveProperty(CAIRN_ATTR.routeRejected);
+
+  const nullRoute = stepAttributes({
+    stepId: 's2',
+    kind: 'code',
+    checkpointCommit: null,
+    route: null,
+  });
+  expect(nullRoute).not.toHaveProperty(CAIRN_ATTR.routeRejected);
+
+  const withRoute = stepAttributes({
+    stepId: 's3',
+    kind: 'code',
+    checkpointCommit: 'abc',
+    route: {
+      harness: 'pi',
+      provider: 'openai',
+      modelId: 'gpt-5',
+      difficulty: 'medium',
+      reason: 'default',
+      rejected: [{ model: 'other' }],
+    },
+  });
+  expect(withRoute[CAIRN_ATTR.routeRejected]).toBe('[{"model":"other"}]');
 });
 
 test.each([
