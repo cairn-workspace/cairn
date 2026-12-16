@@ -2,11 +2,14 @@ import {
   ACCOUNT_VENDOR_NAMES,
   ACCOUNT_VENDORS,
   type AccountVendor,
+  accountVendorOfHarnessRuntime,
   type MachineAccountEntry,
   type MachineAccountUsageWindow,
   type MachineVendorAccounts,
+  OAR_MANAGED_HARNESSES,
   OAR_RUNNER_ACCOUNT_VENDORS,
   OAR_SERVER_ONLY_ACCOUNT_VENDORS,
+  type OarManagedHarnessRuntime,
 } from '@cairn/shared';
 import type { AccountHost } from '../../api/runner-accounts.js';
 import type { TFunc } from '../../i18n/translate.js';
@@ -221,4 +224,103 @@ export function windowLabel(input: AccountWindowLike, t: TFunc): string {
     return period !== null ? `${modelScopeName} · ${period}` : modelScopeName;
   }
   return period ?? win.name;
+}
+
+export type HarnessTierId = 'directory_isolated' | 'vault_hotswap' | 'api_key_pool';
+
+export interface HarnessTierEntry {
+  readonly id: OarManagedHarnessRuntime;
+  readonly name: string;
+  readonly tier: HarnessTierId;
+  readonly configuredVendor?: AccountVendor;
+}
+
+export const HARNESS_TIER_META: Readonly<
+  Record<
+    HarnessTierId,
+    {
+      readonly shortLabel: string;
+      readonly title: string;
+      readonly summary: string;
+    }
+  >
+> = {
+  directory_isolated: {
+    shortLabel: '目录隔离',
+    title: '目录隔离订阅池',
+    summary: '每个账号分配独立配置目录（共享会话历史，隔离凭据），同一台执行机可同时并发多个账号。',
+  },
+  vault_hotswap: {
+    shortLabel: '快照热切',
+    title: '保险库快照热切池',
+    summary:
+      '原生 CLI 写死单机全局槽位；Cairn 保存多份账号快照到加密保险库，限流时单机自动覆写热切，跨机器可直接并发。',
+  },
+  api_key_pool: {
+    shortLabel: 'API Key 池',
+    title: 'API Key / 网关凭据池',
+    summary: '按进程注入对应 API Key 与 Base URL，天然并发无冲突，同时可作为订阅耗尽时的末端兜底。',
+  },
+};
+
+const VAULT_HOTSWAP_HARNESSES = new Set<OarManagedHarnessRuntime>(['antigravity', 'cursor']);
+const API_KEY_POOL_HARNESSES = new Set<OarManagedHarnessRuntime>([
+  'bub',
+  'cybion',
+  'dim',
+  'fx',
+  'minimax-code',
+  'morph',
+  'oi',
+]);
+
+export function harnessTierOf(runtime: OarManagedHarnessRuntime): HarnessTierId {
+  if (VAULT_HOTSWAP_HARNESSES.has(runtime)) return 'vault_hotswap';
+  if (API_KEY_POOL_HARNESSES.has(runtime)) return 'api_key_pool';
+  return 'directory_isolated';
+}
+
+export const ALL_24_HARNESS_CATALOG: readonly HarnessTierEntry[] = OAR_MANAGED_HARNESSES.map(
+  (descriptor) => {
+    const id = descriptor.id as OarManagedHarnessRuntime;
+    const configuredVendor =
+      id === 'grok' ? 'xai' : (accountVendorOfHarnessRuntime(id) ?? undefined);
+    return {
+      id,
+      name: descriptor.label,
+      tier: harnessTierOf(id),
+      ...(configuredVendor === undefined ? {} : { configuredVendor }),
+    };
+  },
+);
+
+export function vendorTierOf(vendor: AccountVendor): HarnessTierId {
+  if (vendor === 'antigravity') return 'vault_hotswap';
+  if (vendor === 'xai' || vendor === 'copilot') return 'api_key_pool';
+  return 'directory_isolated';
+}
+
+export function providerMatchesVendor(
+  providerId: string,
+  label: string,
+  vendor: AccountVendor,
+): boolean {
+  const id = providerId.toLowerCase();
+  const lbl = label.toLowerCase();
+  switch (vendor) {
+    case 'claude':
+      return id.includes('anthropic') || lbl.includes('anthropic') || id.includes('claude');
+    case 'codex':
+      return id === 'openai' || id.includes('codex');
+    case 'devin':
+      return id.includes('devin');
+    case 'opencode':
+      return id.includes('opencode');
+    case 'antigravity':
+      return id.includes('gemini') || id.includes('google') || id.includes('antigravity');
+    case 'xai':
+      return id === 'xai' || id.includes('grok');
+    case 'copilot':
+      return id.includes('copilot');
+  }
 }

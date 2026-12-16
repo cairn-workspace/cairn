@@ -26,6 +26,10 @@ export function readStoredLocale(
   storage: Pick<Storage, 'getItem'> | null,
   browserLanguage: string | undefined = globalThis.navigator?.language,
 ): Locale {
+  const search = globalThis.location?.search;
+  const params = typeof search === 'string' && search !== '' ? new URLSearchParams(search) : null;
+  const queryLocale = parseLocaleValue(params?.get('lang'));
+  if (queryLocale !== null) return queryLocale;
   try {
     for (const key of LOCALE_STORAGE_KEYS) {
       const parsed = parseLocaleValue(storage?.getItem(key));

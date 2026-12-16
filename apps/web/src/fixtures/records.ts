@@ -335,6 +335,7 @@ export interface MachineRow {
       automation: PermissionState;
       screenRecording: PermissionState;
     };
+    accounts?: import('@cairn/shared').MachineAccountsCapabilities;
     workspaceDisk?: import('@cairn/shared').MachineWorkspaceDisk;
     desktop?: RunnerDesktop;
   } | null;

@@ -94,6 +94,7 @@ interface PageShellProps {
   onTab?: (id: string) => void;
   actions?: ReactNode;
   bleed?: boolean;
+  fixedViewport?: boolean;
   children: ReactNode;
 }
 
@@ -108,6 +109,7 @@ export function PageShell({
   onTab,
   actions,
   bleed = false,
+  fixedViewport = false,
   children,
 }: PageShellProps) {
   const shell = useContext(EmbeddedShell);
@@ -143,7 +145,11 @@ export function PageShell({
               />
             )}
             <div
-              className={`flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto${bleed ? '' : ' px-4'}`}
+              className={
+                fixedViewport
+                  ? `flex min-h-0 flex-1 flex-col overflow-hidden max-md:overflow-y-auto${bleed ? '' : ' px-4'}`
+                  : `flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto${bleed ? '' : ' px-4'}`
+              }
             >
               {bleed ? (
                 children

@@ -11,6 +11,10 @@ import {
   type TeamRecord,
 } from '@cairn/shared';
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router';
+import type { FixtureSet } from '../fixtures/records.js';
+import { resolveScenario } from '../fixtures/scenario.js';
 import { ApiError, api } from './client.js';
 import { INSTANCE_QUERY_KEY, type InstanceEnvelope, useInstance, useMachines } from './hooks.js';
 import { useLiveData } from './provider.js';
@@ -61,6 +65,74 @@ const base = (teamId: string, hostId: string, vendor: AccountVendor) =>
   `${hostBase(teamId, hostId)}/${vendor}`;
 const loginPath = (teamId: string, hostId: string, loginId: string) =>
   `${hostBase(teamId, hostId)}/logins/${encodeURIComponent(loginId)}`;
+
+interface FixtureOverlayState {
+  hostAccounts: Record<string, MachineAccountsCapabilities>;
+  globalOrders: Record<string, string[]>;
+  runningSessions?: AccountSwitchRunningSessionsMode;
+  automatic?: boolean;
+}
+
+let fixtureState: FixtureOverlayState = { hostAccounts: {}, globalOrders: {} };
+let fixtureSourceKey = '';
+const fixtureListeners = new Set<() => void>();
+
+function notifyFixture() {
+  for (const listener of fixtureListeners) listener();
+}
+
+function useFixtureOverlay(): FixtureOverlayState {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const listener = () => setTick((count) => count + 1);
+    fixtureListeners.add(listener);
+    return () => {
+      fixtureListeners.delete(listener);
+    };
+  }, []);
+  return fixtureState;
+}
+
+function syncFixtureSeed(sourceKey: string) {
+  if (fixtureSourceKey !== sourceKey) {
+    fixtureSourceKey = sourceKey;
+    fixtureState = { hostAccounts: {}, globalOrders: {} };
+  }
+}
+
+function ensureFixtureHostAccounts(
+  baseHosts: readonly AccountHost[],
+  hostId: string,
+): MachineAccountsCapabilities | undefined {
+  if (fixtureState.hostAccounts[hostId] !== undefined) return fixtureState.hostAccounts[hostId];
+  const baseHost = baseHosts.find((host) => host.id === hostId);
+  if (baseHost === undefined) return undefined;
+  const copy = structuredClone(baseHost.accounts);
+  fixtureState = {
+    ...fixtureState,
+    hostAccounts: { ...fixtureState.hostAccounts, [hostId]: copy },
+  };
+  return copy;
+}
+
+function editFixtureVendor(
+  baseHosts: readonly AccountHost[],
+  hostId: string,
+  vendor: AccountVendor,
+  edit: (slot: MachineVendorAccounts) => MachineVendorAccounts,
+) {
+  const hostAccounts = ensureFixtureHostAccounts(baseHosts, hostId);
+  const slot = hostAccounts?.[vendor];
+  if (hostAccounts === undefined || slot === undefined) return;
+  fixtureState = {
+    ...fixtureState,
+    hostAccounts: {
+      ...fixtureState.hostAccounts,
+      [hostId]: { ...hostAccounts, [vendor]: edit(slot) },
+    },
+  };
+  notifyFixture();
+}
 
 /** An OAR session's record: which host it runs on, and its account. */
 export const oarSessionQuery = (sessionId: string | null) => ({
@@ -128,10 +200,65 @@ export interface AccountHosts {
  * order. The list waits for both, so the Coordinator never arrives after the runners; a failed read of the server's
  * accounts leaves it out rather than the runners.
  */
+function useCurrentFixture(): FixtureSet {
+  const [searchParams] = useSearchParams();
+  return resolveScenario(searchParams);
+}
+
+function fixtureBaseHosts(fixture: FixtureSet): {
+  hosts: AccountHost[];
+  runnerCount: number;
+} {
+  const rawMachines = fixture.resources?.machines ?? [];
+  const serverAccounts = fixture.resources?.accounts?.serverAccounts;
+  const machineHosts = rawMachines.flatMap((m, idx) => {
+    const accounts = m.capabilities?.accounts;
+    if (accounts === undefined) return [];
+    return [
+      {
+        id: m.id ?? `fixture-m-${idx}`,
+        name: m.name,
+        kind: m.kind ?? 'remote',
+        online: m.online ?? true,
+        lastSeenAt: m.lastSeenAt ?? null,
+        accounts,
+      } satisfies AccountHost,
+    ];
+  });
+  const hosts = [
+    ...(serverAccounts === undefined ? [] : [coordinatorHost(serverAccounts)]),
+    ...machineHosts,
+  ];
+  return { hosts, runnerCount: rawMachines.length };
+}
+
 export function useAccountHosts(): AccountHosts {
   const { live, teamId } = useLiveData();
+  const fixture = useCurrentFixture();
   const machinesQ = useMachines(teamId, live);
   const serverQ = useServerAccounts(teamId, live);
+  const overlay = useFixtureOverlay();
+
+  if (!live) {
+    const baseData = fixtureBaseHosts(fixture);
+    const sourceKey = `${fixture.now}:${baseData.hosts.map((h) => h.id).join(',')}`;
+    syncFixtureSeed(sourceKey);
+    const hosts = baseData.hosts.map((host) => ({
+      ...host,
+      accounts: overlay.hostAccounts[host.id] ?? host.accounts,
+    }));
+    return {
+      hosts,
+      runnerCount: baseData.runnerCount,
+      query: {
+        isPending: false,
+        isError: false,
+        isFetching: false,
+        refetch: () => Promise.resolve(),
+      },
+    };
+  }
+
   const machines = machinesQ.data ?? [];
   const server = serverQ.data ?? null;
   return {
@@ -141,8 +268,8 @@ export function useAccountHosts(): AccountHosts {
     ],
     runnerCount: machines.length,
     query: {
-      isPending: live && (machinesQ.isPending || serverQ.isPending),
-      isError: live && machinesQ.isError,
+      isPending: machinesQ.isPending || serverQ.isPending,
+      isError: machinesQ.isError,
       isFetching: machinesQ.isFetching || serverQ.isFetching,
       refetch: () => Promise.all([machinesQ.refetch(), serverQ.refetch()]),
     },
@@ -157,7 +284,16 @@ export interface AccountSwitchSettings {
 /** The team's switch settings, on its record (`GET /api/instance`). */
 export function useAccountSwitchSettings(): AccountSwitchSettings {
   const { live } = useLiveData();
+  const fixture = useCurrentFixture();
   const instance = useInstance(live).data?.instance ?? null;
+  const overlay = useFixtureOverlay();
+  if (!live) {
+    return {
+      runningSessions: overlay.runningSessions ?? 'ask',
+      automatic:
+        overlay.automatic ?? fixture.resources?.accounts?.automaticAccountSwitching ?? null,
+    };
+  }
   return {
     runningSessions: instance?.accountSwitchRunningSessions ?? 'ask',
     // Null while the team record does not carry the s125 setting: the toggle stays out of the page.
@@ -174,6 +310,19 @@ export function patchAccountSwitchSettings(
     automaticAccountSwitching?: boolean;
   },
 ): Promise<void> {
+  if (teamId === '') {
+    fixtureState = {
+      ...fixtureState,
+      ...(body.accountSwitchRunningSessions !== undefined
+        ? { runningSessions: body.accountSwitchRunningSessions }
+        : {}),
+      ...(body.automaticAccountSwitching !== undefined
+        ? { automatic: body.automaticAccountSwitching }
+        : {}),
+    };
+    notifyFixture();
+    return Promise.resolve();
+  }
   const before = client.getQueryData<InstanceEnvelope>(INSTANCE_QUERY_KEY);
   if (before?.instance != null)
     client.setQueryData<InstanceEnvelope>(INSTANCE_QUERY_KEY, {
@@ -270,34 +419,75 @@ const editAccount =
   });
 
 /** The account calls of one team; each one shows its change at once and puts it back when the call fails. */
+export function useGlobalPriorityOrder(vendor: AccountVendor) {
+  const overlay = useFixtureOverlay();
+  const order = overlay.globalOrders[vendor] ?? null;
+  const setOrder = (nextIds: string[]) => {
+    fixtureState = {
+      ...fixtureState,
+      globalOrders: { ...fixtureState.globalOrders, [vendor]: nextIds },
+    };
+    notifyFixture();
+  };
+  return { order, setOrder };
+}
+
 export function useAccountCalls() {
   const client = useQueryClient();
-  const { teamId } = useLiveData();
+  const { live, teamId } = useLiveData();
+  const fixture = useCurrentFixture();
   const team = teamId ?? '';
+  const baseHosts = fixtureBaseHosts(fixture).hosts;
   return {
-    setActive: (hostId: string, vendor: AccountVendor, accountId: string) =>
-      optimistic(
+    setActive: (hostId: string, vendor: AccountVendor, accountId: string) => {
+      if (!live) {
+        editFixtureVendor(baseHosts, hostId, vendor, (slot) => ({
+          ...slot,
+          activeAccountId: accountId,
+        }));
+        return Promise.resolve({ ok: true as const, runningSessions: [] });
+      }
+      return optimistic(
         client,
         team,
         hostId,
         vendor,
         (slot) => ({ ...slot, activeAccountId: accountId }),
         () =>
-          api.put<SetActiveAccountResponse>(`${base(team, hostId, vendor)}/active`, { accountId }),
-      ),
+          api.put<SetActiveAccountResponse>(`${base(team, hostId, vendor)}/active`, {
+            accountId,
+          }),
+      );
+    },
     moveSessions: (hostId: string, vendor: AccountVendor, sessionIds: string[]) =>
-      api.post<unknown>(`${base(team, hostId, vendor)}/move-sessions`, { sessionIds }),
+      !live
+        ? Promise.resolve({ ok: true })
+        : api.post<unknown>(`${base(team, hostId, vendor)}/move-sessions`, { sessionIds }),
     patch: (
       hostId: string,
       vendor: AccountVendor,
       accountId: string,
       body: { label?: string; paused?: boolean },
-    ) =>
-      optimistic(client, team, hostId, vendor, editAccount(accountId, body), () =>
+    ) => {
+      if (!live) {
+        editFixtureVendor(baseHosts, hostId, vendor, editAccount(accountId, body));
+        return Promise.resolve({ ok: true });
+      }
+      return optimistic(client, team, hostId, vendor, editAccount(accountId, body), () =>
         api.patch<unknown>(`${base(team, hostId, vendor)}/${encodeURIComponent(accountId)}`, body),
-      ),
-    reorder: (hostId: string, vendor: AccountVendor, accountIds: string[]) =>
-      optimistic(
+      );
+    },
+    reorder: (hostId: string, vendor: AccountVendor, accountIds: string[]) => {
+      if (!live) {
+        editFixtureVendor(baseHosts, hostId, vendor, (slot) => ({
+          ...slot,
+          accounts: accountIds.flatMap(
+            (id) => slot.accounts.find((account) => account.id === id) ?? [],
+          ),
+        }));
+        return Promise.resolve({ ok: true });
+      }
+      return optimistic(
         client,
         team,
         hostId,
@@ -309,9 +499,24 @@ export function useAccountCalls() {
           ),
         }),
         () => api.put<unknown>(`${base(team, hostId, vendor)}/order`, { accountIds }),
-      ),
-    remove: (hostId: string, vendor: AccountVendor, accountId: string) =>
-      optimistic(
+      );
+    },
+    remove: (hostId: string, vendor: AccountVendor, accountId: string) => {
+      if (!live) {
+        editFixtureVendor(baseHosts, hostId, vendor, (slot) => {
+          const remaining = slot.accounts.filter((account) => account.id !== accountId);
+          return {
+            ...slot,
+            accounts: remaining,
+            activeAccountId:
+              slot.activeAccountId === accountId
+                ? (remaining[0]?.id ?? null)
+                : slot.activeAccountId,
+          };
+        });
+        return Promise.resolve({ ok: true });
+      }
+      return optimistic(
         client,
         team,
         hostId,
@@ -328,7 +533,8 @@ export function useAccountCalls() {
           };
         },
         () => api.del<unknown>(`${base(team, hostId, vendor)}/${encodeURIComponent(accountId)}`),
-      ),
+      );
+    },
     switchSessionAccount: async (sessionId: string, accountId: string) => {
       const res = await api.put<{ ok: true; restarted: boolean; session?: unknown }>(
         `/api/oar/sessions/${encodeURIComponent(sessionId)}/account`,

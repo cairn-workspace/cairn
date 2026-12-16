@@ -148,37 +148,49 @@ function RoutingContent() {
     );
   };
 
+  const segmented = (
+    <div className="flex flex-none flex-wrap items-center justify-between gap-3">
+      <SettingsSegmented
+        label={t('模型设置分区')}
+        value={activeTab}
+        onChange={switchTab}
+        options={[
+          {
+            value: 'providers',
+            label:
+              providerCount > 0 ? t('服务商 ({count})', { count: providerCount }) : t('服务商'),
+            testId: 'routing-tab-providers',
+          },
+          {
+            value: 'routing',
+            label: t('路由与常用'),
+            testId: 'routing-tab-routing',
+          },
+        ]}
+      />
+    </div>
+  );
+
   return (
     <PageShell
       route={MODEL_ROUTING_HREF}
       title={t('模型')}
       selected={MODEL_ROUTING_HREF}
       fixture={fixture}
+      bleed={activeTab === 'providers'}
+      fixedViewport={activeTab === 'providers'}
     >
-      <div className="flex min-w-0 flex-col gap-6 pb-16">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <SettingsSegmented
-            label={t('模型设置分区')}
-            value={activeTab}
-            onChange={switchTab}
-            options={[
-              {
-                value: 'providers',
-                label:
-                  providerCount > 0 ? t('服务商 ({count})', { count: providerCount }) : t('服务商'),
-                testId: 'routing-tab-providers',
-              },
-              {
-                value: 'routing',
-                label: t('路由与常用'),
-                testId: 'routing-tab-routing',
-              },
-            ]}
-          />
-        </div>
-        {activeTab === 'providers' ? (
+      {activeTab === 'providers' ? (
+        <div
+          data-testid="providers-fixed-viewport"
+          className="mx-auto flex h-full min-h-0 w-full max-w-256 flex-col gap-3 overflow-hidden px-4 pt-1 pb-4 max-md:h-auto max-md:overflow-visible max-md:pb-12"
+        >
+          {segmented}
           <ProvidersSection />
-        ) : (
+        </div>
+      ) : (
+        <div className="flex min-w-0 flex-col gap-6 pb-16">
+          {segmented}
           <div className="flex min-w-0 flex-col gap-8">
             <ModelRulesSection
               repairOf={(issue) => issueRepair(issue, settings, targets, options)}
@@ -206,8 +218,8 @@ function RoutingContent() {
               )}
             </QueryBoundary>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </PageShell>
   );
 }

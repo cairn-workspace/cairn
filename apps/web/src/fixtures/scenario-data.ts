@@ -1,5 +1,10 @@
 import type { TeamRoutingSettings } from '@cairn/shared';
-import { accountsDefault, accountsEmpty, accountsNoRunner } from './accounts.js';
+import {
+  accountsDefault,
+  accountsEmpty,
+  accountsMultiHarnessDemo,
+  accountsNoRunner,
+} from './accounts.js';
 import { activityFixture } from './activity.js';
 import { chiefBubbleRuns } from './chief-bubble-runs.js';
 import { chiefDeliveryLab } from './chief-delivery-lab.js';
@@ -399,6 +404,7 @@ const scenarios = {
   'runners-order': runnersOrder,
   'providers-fleet': providersFleet,
   'providers-empty': providersEmpty,
+  'multi-account': accountsMultiHarnessDemo,
   'model-routing': accountsDefault,
   'model-routing-empty': accountsEmpty,
   'model-routing-no-runner': accountsNoRunner,

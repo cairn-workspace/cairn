@@ -34,13 +34,25 @@ import {
   Pencil,
   TriangleAlert,
 } from 'lucide-react';
-import type { ComponentType, CSSProperties, DOMAttributes, ReactNode, Ref, SVGProps } from 'react';
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  ComponentType,
+  CSSProperties,
+  DOMAttributes,
+  KeyboardEvent,
+  PointerEvent,
+  ReactNode,
+  Ref,
+  SVGProps,
+} from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useMediaQuery } from '../../board/use-narrow.js';
 import { useI18n } from '../../i18n/provider.js';
+import { safeLocalStorage, safeSetItem } from '../../safe-storage.js';
 import { SettingsPanel } from '../settings-list.js';
 import { Button } from '../ui/button.js';
 import { Input } from '../ui/input.js';
 import { RingSpinner } from '../ui/ring-spinner.js';
+import { Separator } from '../ui/separator.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.js';
 
 export type ProviderMark = ComponentType<SVGProps<SVGSVGElement>>;
@@ -134,7 +146,7 @@ export function ProviderInstanceRow({
       data-dragging={dragging ? 'true' : undefined}
       aria-current={selected ? 'true' : undefined}
       className={cn(
-        'group/row relative flex min-h-16 items-center gap-3 rounded-(--radius-control) px-2.5 py-1.5',
+        'group/row relative flex min-h-12 items-center gap-2 rounded-(--radius-control) px-2 py-1',
         grip !== undefined && 'pl-0.5',
         dragging
           ? 'z-10 cursor-grabbing bg-popover shadow-(--popover-edge)'
@@ -157,24 +169,26 @@ export function ProviderInstanceRow({
           .filter(Boolean)
           .join(' ')}
         onClick={onSelect}
-        className="h-auto min-w-0 flex-1 items-center justify-start gap-3 border-0 p-0 text-left font-normal whitespace-normal pointer-coarse:min-h-11 hover:bg-transparent dark:hover:bg-transparent"
+        className="h-auto min-h-9 min-w-0 flex-1 items-center justify-start gap-2 border-0 p-0 text-left font-normal whitespace-normal pointer-coarse:min-h-11 hover:bg-transparent dark:hover:bg-transparent"
       >
         <span className="flex min-w-0 flex-1 items-center gap-2 p-px">
           <item.Mark aria-hidden className="size-4 flex-none text-content-secondary" />
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="flex min-w-0 items-center gap-2">
+            <span className="flex min-w-0 items-center gap-1.5">
               <span title={item.name} className="truncate text-ui font-medium text-foreground">
                 {item.name}
               </span>
               {item.version != null && (
-                <code className="flex-none text-ui text-content-secondary">v{item.version}</code>
+                <code className="flex-none text-caption text-content-secondary">
+                  v{item.version}
+                </code>
               )}
             </span>
             {item.secondary != null && item.secondary !== '' && (
               <span
                 data-testid="provider-secondary"
                 title={item.secondary}
-                className="truncate text-ui text-content-secondary"
+                className="truncate text-caption leading-4 text-content-secondary"
               >
                 {item.secondary}
               </span>
@@ -195,9 +209,9 @@ export function ProviderInstanceRow({
               >
                 <StatusIcon aria-hidden className="size-4" />
               </span>
-            ) : (
+            ) : item.aside === undefined ? (
               <span data-testid="provider-status-slot" aria-hidden className="size-4 flex-none" />
-            )}
+            ) : null}
           </span>
         )}
       </Button>
@@ -319,7 +333,7 @@ export function SortableGrip({ dragging, testId }: { dragging: boolean; testId: 
             aria-hidden
             data-testid={testId}
             className={cn(
-              '-mr-2 flex h-5 w-4 flex-none items-center justify-center rounded-(--radius-mark) text-content-faint group-hover/row:text-content-secondary',
+              '-mr-1 flex h-5 w-4 flex-none items-center justify-center rounded-(--radius-mark) text-content-faint group-hover/row:text-content-secondary',
               dragging ? 'cursor-grabbing text-content-secondary' : 'cursor-grab',
             )}
           />
@@ -564,7 +578,166 @@ function SortableRows({
   );
 }
 
-const LIST_CAPTION_CLS = 'm-0 px-2.5 pt-2 pb-1 text-caption font-medium text-content-secondary';
+const LIST_CAPTION_CLS = 'm-0 px-2 pt-2 pb-1 text-caption font-medium text-content-secondary';
+
+export const PROVIDER_PANE_WIDTH_DEFAULT = 264;
+export const PROVIDER_PANE_WIDTH_MIN = 204;
+export const PROVIDER_PANE_WIDTH_MAX = 360;
+const PROVIDER_PANE_WIDTH_STEP = 16;
+const PROVIDER_PANE_WIDTH_STORAGE_KEY = 'cairn:provider-list-width';
+
+export function providerPaneMaxWidth(containerWidth?: number): number {
+  if (containerWidth === undefined || containerWidth <= 0) return PROVIDER_PANE_WIDTH_MAX;
+  return Math.max(
+    PROVIDER_PANE_WIDTH_MIN,
+    Math.min(PROVIDER_PANE_WIDTH_MAX, Math.floor(containerWidth * 0.45)),
+  );
+}
+
+export function clampProviderPaneWidth(width: number, containerWidth?: number): number {
+  const max = providerPaneMaxWidth(containerWidth);
+  return Math.max(PROVIDER_PANE_WIDTH_MIN, Math.min(max, Math.round(width)));
+}
+
+function readStoredPaneWidth(): number {
+  try {
+    const raw = safeLocalStorage()?.getItem(PROVIDER_PANE_WIDTH_STORAGE_KEY);
+    if (raw == null) return PROVIDER_PANE_WIDTH_DEFAULT;
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) ? clampProviderPaneWidth(parsed) : PROVIDER_PANE_WIDTH_DEFAULT;
+  } catch {
+    return PROVIDER_PANE_WIDTH_DEFAULT;
+  }
+}
+
+export function ProviderPaneResizeHandle({
+  width,
+  maxWidth,
+  onResizeWidth,
+}: {
+  width: number;
+  maxWidth: number;
+  onResizeWidth: (next: number, persist: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const [tip, setTip] = useState(false);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startWidth: number;
+    moved: boolean;
+    nextWidth: number;
+  } | null>(null);
+
+  const setDragCursor = (active: boolean) => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('cursor-col-resize', active);
+    }
+  };
+
+  useEffect(() => () => setDragCursor(false), []);
+
+  const onPointerDown = (event: PointerEvent<HTMLHRElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    setTip(false);
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragCursor(true);
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startWidth: width,
+      moved: false,
+      nextWidth: width,
+    };
+  };
+
+  const onPointerMove = (event: PointerEvent<HTMLHRElement>) => {
+    const drag = dragRef.current;
+    if (drag === null || drag.pointerId !== event.pointerId) return;
+    if (!drag.moved && event.clientX === drag.startX) return;
+    drag.moved = true;
+    const clamped = Math.max(
+      PROVIDER_PANE_WIDTH_MIN,
+      Math.min(maxWidth, Math.round(drag.startWidth + event.clientX - drag.startX)),
+    );
+    drag.nextWidth = clamped;
+    onResizeWidth(clamped, false);
+  };
+
+  const endDrag = (event: PointerEvent<HTMLHRElement>, commit: boolean) => {
+    const drag = dragRef.current;
+    if (drag === null || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    setDragCursor(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    if (commit && drag.moved) {
+      onResizeWidth(drag.nextWidth, true);
+    } else if (!commit) {
+      onResizeWidth(drag.startWidth, false);
+    }
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLHRElement>) => {
+    const next =
+      event.key === 'ArrowRight'
+        ? width + PROVIDER_PANE_WIDTH_STEP
+        : event.key === 'ArrowLeft'
+          ? width - PROVIDER_PANE_WIDTH_STEP
+          : event.key === 'Home'
+            ? PROVIDER_PANE_WIDTH_MIN
+            : event.key === 'End'
+              ? maxWidth
+              : null;
+    if (next === null) return;
+    event.preventDefault();
+    const clamped = Math.max(PROVIDER_PANE_WIDTH_MIN, Math.min(maxWidth, next));
+    onResizeWidth(clamped, true);
+  };
+
+  return (
+    <div
+      data-slot="provider-pane-resize-zone"
+      className="relative flex w-px flex-none items-stretch bg-border"
+    >
+      <Tooltip open={tip} onOpenChange={(next) => setTip(next && dragRef.current === null)}>
+        <TooltipTrigger
+          render={
+            <hr
+              aria-orientation="vertical"
+              aria-label={t('调整列表宽度')}
+              aria-valuenow={width}
+              aria-valuemin={PROVIDER_PANE_WIDTH_MIN}
+              aria-valuemax={maxWidth}
+              tabIndex={0}
+              data-testid="provider-pane-resize"
+              onPointerDown={onPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={(event) => endDrag(event, true)}
+              onPointerCancel={(event) => endDrag(event, false)}
+              onDoubleClick={() =>
+                onResizeWidth(
+                  Math.max(
+                    PROVIDER_PANE_WIDTH_MIN,
+                    Math.min(maxWidth, PROVIDER_PANE_WIDTH_DEFAULT),
+                  ),
+                  true,
+                )
+              }
+              onKeyDown={onKeyDown}
+              className="absolute inset-y-0 -left-3 z-10 m-0 h-full w-6 cursor-col-resize touch-none border-0 outline-none after:absolute after:inset-y-0 after:left-1/2 after:w-0.5 after:-translate-x-1/2 after:bg-transparent after:transition-colors after:duration-(--dur-fast) after:ease-(--ease-standard) hover:after:bg-(--border) focus-visible:after:bg-(--focus-ring) active:after:bg-(--focus-ring)"
+            />
+          }
+        />
+        <TooltipContent side="right" sideOffset={8} className="pointer-events-none">
+          {t('拖动调宽')}
+        </TooltipContent>
+      </Tooltip>
+    </div>
+  );
+}
 
 export function ProviderPanel({
   items,
@@ -577,6 +750,8 @@ export function ProviderPanel({
   header,
   footer,
   empty,
+  fixedLayout = false,
+  editorBleed = false,
   children,
 }: {
   items: ProviderItem[];
@@ -590,65 +765,150 @@ export function ProviderPanel({
   header?: ReactNode;
   footer?: ReactNode;
   empty?: ReactNode;
+  fixedLayout?: boolean;
+  editorBleed?: boolean;
   children: ReactNode;
 }) {
+  const narrow = useMediaQuery('(max-width: 767px)');
+  const splitRef = useRef<HTMLDivElement>(null);
+  const [paneWidth, setPaneWidth] = useState<number>(() => readStoredPaneWidth());
+  const [containerWidth, setContainerWidth] = useState<number | undefined>(undefined);
+
+  useLayoutEffect(() => {
+    const node = splitRef.current;
+    if (node === null || typeof ResizeObserver === 'undefined') return;
+    const measure = () => setContainerWidth(node.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [fixedLayout, narrow]);
+
+  const maxWidth = providerPaneMaxWidth(containerWidth);
+  const effectiveWidth = clampProviderPaneWidth(paneWidth, containerWidth);
+
+  const handleResizeWidth = useCallback((next: number, persist: boolean) => {
+    setPaneWidth(next);
+    if (persist) {
+      safeSetItem(PROVIDER_PANE_WIDTH_STORAGE_KEY, String(next));
+    }
+  }, []);
+
   if (items.length === 0 && lead === undefined)
     return (
       <div data-testid="provider-editor" className="flex min-w-0 flex-col py-8">
         {empty}
       </div>
     );
+
+  const listInner = (
+    <>
+      {lead !== undefined && (
+        <>
+          <p className={LIST_CAPTION_CLS}>{lead.caption}</p>
+          <div data-testid="provider-list-lead" className="flex flex-col gap-0.5">
+            {onReorderLead === undefined ? (
+              lead.items.map((item) => (
+                <ProviderInstanceRow
+                  key={item.id}
+                  item={item}
+                  selected={item.id === selectedId}
+                  onSelect={() => onSelect(item.id)}
+                />
+              ))
+            ) : (
+              <SortableRows
+                items={lead.items}
+                selectedId={selectedId}
+                onSelect={onSelect}
+                onReorder={onReorderLead}
+              />
+            )}
+          </div>
+          {caption !== undefined && <p className={cn(LIST_CAPTION_CLS, 'pt-3')}>{caption}</p>}
+        </>
+      )}
+      {onReorder === undefined ? (
+        items.map((item) => (
+          <ProviderInstanceRow
+            key={item.id}
+            item={item}
+            selected={item.id === selectedId}
+            onSelect={() => onSelect(item.id)}
+          />
+        ))
+      ) : (
+        <SortableRows
+          items={items}
+          selectedId={selectedId}
+          onSelect={onSelect}
+          onReorder={onReorder}
+        />
+      )}
+    </>
+  );
+
+  if (fixedLayout && !narrow) {
+    return (
+      <SettingsPanel header={header} className="h-full min-h-0 flex-1">
+        <div ref={splitRef} className="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
+          <div
+            data-testid="provider-list"
+            style={{ width: `${effectiveWidth}px` }}
+            className="flex h-full min-h-0 flex-none flex-col overflow-hidden"
+          >
+            <div
+              data-testid="provider-list-scroll"
+              className="flex min-h-0 flex-1 flex-col overflow-y-auto p-1.5"
+            >
+              {listInner}
+            </div>
+            {footer !== undefined && (
+              <>
+                <Separator />
+                <div className="flex-none p-1.5">{footer}</div>
+              </>
+            )}
+          </div>
+          <ProviderPaneResizeHandle
+            width={effectiveWidth}
+            maxWidth={maxWidth}
+            onResizeWidth={handleResizeWidth}
+          />
+          <div
+            data-testid="provider-editor"
+            className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden [&_[data-variant=destructive]]:text-foreground"
+          >
+            {editorBleed ? (
+              children
+            ) : (
+              <div
+                data-testid="provider-editor-scroll"
+                className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4"
+              >
+                {children}
+              </div>
+            )}
+          </div>
+        </div>
+      </SettingsPanel>
+    );
+  }
+
   return (
     <SettingsPanel header={header}>
-      <div className="flex min-w-0 flex-col @3xl:grid @3xl:grid-cols-[22rem_minmax(0,1fr)]">
-        <div data-testid="provider-list" className="flex flex-col p-1">
-          {lead !== undefined && (
-            <>
-              <p className={LIST_CAPTION_CLS}>{lead.caption}</p>
-              <div data-testid="provider-list-lead" className="flex flex-col gap-0.5">
-                {onReorderLead === undefined ? (
-                  lead.items.map((item) => (
-                    <ProviderInstanceRow
-                      key={item.id}
-                      item={item}
-                      selected={item.id === selectedId}
-                      onSelect={() => onSelect(item.id)}
-                    />
-                  ))
-                ) : (
-                  <SortableRows
-                    items={lead.items}
-                    selectedId={selectedId}
-                    onSelect={onSelect}
-                    onReorder={onReorderLead}
-                  />
-                )}
-              </div>
-              {caption !== undefined && <p className={cn(LIST_CAPTION_CLS, 'pt-4')}>{caption}</p>}
-            </>
-          )}
-          {onReorder === undefined ? (
-            items.map((item) => (
-              <ProviderInstanceRow
-                key={item.id}
-                item={item}
-                selected={item.id === selectedId}
-                onSelect={() => onSelect(item.id)}
-              />
-            ))
-          ) : (
-            <SortableRows
-              items={items}
-              selectedId={selectedId}
-              onSelect={onSelect}
-              onReorder={onReorder}
-            />
-          )}
-          {footer !== undefined && <div className="p-1.5">{footer}</div>}
+      <div className="flex min-w-0 flex-col">
+        <div data-testid="provider-list" className="flex flex-col p-1.5">
+          {listInner}
+          {footer !== undefined && <div className="pt-1.5">{footer}</div>}
         </div>
+        <Separator />
         <div
           data-testid="provider-editor"
-          className="flex min-w-0 flex-col gap-6 p-4 [&_[data-variant=destructive]]:text-foreground"
+          className={cn(
+            'flex min-w-0 flex-col [&_[data-variant=destructive]]:text-foreground',
+            editorBleed ? 'p-0' : 'gap-5 p-4',
+          )}
         >
           {children}
         </div>

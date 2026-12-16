@@ -3416,4 +3416,26 @@ export const EN: Record<string, string> = {
   '正在合并到 {target}…': 'Merging into {target}…',
   '已合入 main': 'Merged into main',
   合并失败: 'Merge failed',
+  目录隔离: 'Isolated dirs',
+  快照热切: 'Vault hot-swap',
+  'API Key 池': 'API key pool',
+  目录隔离订阅池: 'Isolated directory pool',
+  '每个账号分配独立配置目录（共享会话历史，隔离凭据），同一台执行机可同时并发多个账号。':
+    'Each account uses an isolated config directory (shared session history, isolated credentials), supporting concurrent runs on the same runner.',
+  保险库快照热切池: 'Vault snapshot hot-swap pool',
+  '原生 CLI 写死单机全局槽位；Cairn 保存多份账号快照到加密保险库，限流时单机自动覆写热切，跨机器可直接并发。':
+    'Native CLIs lock one global slot per machine; Cairn stores multiple snapshots in its vault, swaps on rate limit, and runs concurrently across machines.',
+  'API Key / 网关凭据池': 'API key / gateway pool',
+  '按进程注入对应 API Key 与 Base URL，天然并发无冲突，同时可作为订阅耗尽时的末端兜底。':
+    'Injects per-process API keys and base URLs with zero contention, also serving as fallback when subscriptions hit limits.',
+  'API Key 兜底': 'API key fallback',
+  当前使用: 'In use',
+  设为首位: 'Move to top',
+  打开配置: 'Open config',
+  '已将 {name} 设为首位': 'Moved {name} to #1',
+  '添加 API Key 兜底': 'Add API key fallback',
+  管理执行机: 'Manage runners',
+  切换后任务: 'Running tasks',
+  调整列表宽度: 'Resize list width',
+  额度用完自动切换: 'Auto-switch on quota limit',
 };

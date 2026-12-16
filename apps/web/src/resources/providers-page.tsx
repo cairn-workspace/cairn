@@ -27,7 +27,6 @@ import { AccountDialogsHost } from '../components/accounts/account-dialogs.js';
 import { useResetClock } from '../components/accounts/account-usage.js';
 import { listedVendors } from '../components/accounts/account-vendors.js';
 import {
-  AccountSwitchSettings,
   AccountVendorDetail,
   accountVendorItem,
 } from '../components/accounts/accounts-vendor-panel.js';
@@ -411,7 +410,15 @@ export function ProvidersSection() {
   const vendorEntries = orderByKeys(
     listedVendors(accountHosts.hosts).map((vendor) => ({
       item: accountVendorItem(vendor, accountHosts, t, (ts) => resetClock(ts, now)),
-      editor: <AccountVendorDetail vendor={vendor} accountHosts={accountHosts} />,
+      editor: (
+        <AccountVendorDetail
+          vendor={vendor}
+          accountHosts={accountHosts}
+          providers={providers}
+          onOpenProvider={(providerId) => setParams({ item: `provider:${providerId}` })}
+          onAddProvider={() => setAddView('picker')}
+        />
+      ),
     })),
     (entry) => [entry.item.id],
     order,
@@ -436,12 +443,12 @@ export function ProvidersSection() {
 
   return (
     <>
-      <div className="flex min-w-0 flex-col gap-3">
+      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden max-md:h-auto max-md:overflow-visible">
         {live && providersQ.isError && accountsSettled && (
           <p
             data-testid="providers-partial-error"
             role="alert"
-            className="m-0 flex items-center gap-2 px-1 text-ui text-content-secondary"
+            className="m-0 flex flex-none items-center gap-2 px-1 text-ui text-content-secondary"
           >
             {t('服务商未能加载')}
             <Button variant="ghost" size="sm" onClick={() => void providersQ.refetch()}>
@@ -450,6 +457,8 @@ export function ProvidersSection() {
           </p>
         )}
         <ProviderPanel
+          fixedLayout
+          editorBleed={selected?.item.id.startsWith('account:') === true}
           items={accountsSettled ? entries.map((e) => e.item) : []}
           {...(accountsSettled
             ? {
@@ -488,7 +497,6 @@ export function ProvidersSection() {
         >
           {selected?.editor}
         </ProviderPanel>
-        {accountsSettled && <AccountSwitchSettings />}
       </div>
       <AccountDialogsHost />
       <AddProviderFlow
