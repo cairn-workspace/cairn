@@ -1,4 +1,5 @@
-import { symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadRepoInstructionBackfillPrompt } from '@cairn/oar-runtime';
 import { describe, expect, test } from 'vitest';
@@ -94,5 +95,54 @@ describe('live repo instruction files & retired memory-imports', () => {
     const claudeV2 = loadRepoInstructionBackfillPrompt('claude', repoDir);
     expect(claudeV2.prompt).toContain('RULE_V2');
     expect(claudeV2.prompt).not.toContain('RULE_V1');
+  });
+
+  test('GET /api/projects/:id/repo-instructions reads committed instruction files from a hosted git repo', async () => {
+    const s = bootServer({ authToken: OWNER });
+    try {
+      const bareDir = join(s.reposDir, s.team.id, 'hosted-instr.git');
+      const workDir = makeTestTempDir('cairn-hosted-instr-work-');
+      mkdirSync(bareDir, { recursive: true });
+      const gitEnv = {
+        ...process.env,
+        GIT_AUTHOR_NAME: 'test',
+        GIT_AUTHOR_EMAIL: 'test@cairn.local',
+        GIT_COMMITTER_NAME: 'test',
+        GIT_COMMITTER_EMAIL: 'test@cairn.local',
+      };
+      execFileSync('git', ['init', '--bare', bareDir], { env: gitEnv });
+      execFileSync('git', ['init', workDir], { env: gitEnv });
+      writeFileSync(join(workDir, 'AGENTS.md'), '# Hosted Rules\n', 'utf8');
+      writeFileSync(join(workDir, 'README.md'), '# Readme\n', 'utf8');
+      execFileSync('git', ['-C', workDir, 'add', '.'], { env: gitEnv });
+      execFileSync('git', ['-C', workDir, 'commit', '-m', 'seed'], { env: gitEnv });
+      execFileSync('git', ['-C', workDir, 'push', bareDir, 'HEAD:refs/heads/main'], {
+        env: gitEnv,
+      });
+      execFileSync('git', ['-C', bareDir, 'symbolic-ref', 'HEAD', 'refs/heads/main'], {
+        env: gitEnv,
+      });
+
+      s.db
+        .insert(projectTable)
+        .values({
+          id: 'proj-hosted-instr',
+          teamId: s.team.id,
+          name: 'Hosted Repo',
+          repoKind: 'hosted',
+          repoName: 'hosted-instr',
+        })
+        .run();
+
+      const res = await s.app.request('/api/projects/proj-hosted-instr/repo-instructions', {
+        headers: { authorization: `Bearer ${OWNER}` },
+      });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        files: [{ path: 'AGENTS.md', bytes: Buffer.byteLength('# Hosted Rules\n', 'utf8') }],
+      });
+    } finally {
+      s.dispose();
+    }
   });
 });

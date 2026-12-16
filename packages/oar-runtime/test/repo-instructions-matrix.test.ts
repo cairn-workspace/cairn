@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -8,6 +8,7 @@ import {
 } from '@cairn/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  formatRepoInstructionBackfillPrompt,
   inspectRepoInstructionFiles,
   loadRepoInstructionBackfillPrompt,
   selectBackfillRepoInstructionFiles,
@@ -104,8 +105,43 @@ describe('24-harness repo instruction native-skip vs conditional-backfill matrix
     expect(codexResult.prompt).toBeNull();
 
     const files = inspectRepoInstructionFiles(repo);
+    expect(files[0]?.realPath).toBe(realpathSync(join(repo, 'AGENTS.md')));
     const cybionSelected = selectBackfillRepoInstructionFiles('cybion', files);
     expect(cybionSelected).toHaveLength(1);
     expect(cybionSelected[0]?.path).toBe('AGENTS.md');
+  });
+
+  it('deduplicates by realPath even when contents differ and handles exact truncation boundary and direct formatting', () => {
+    const nativeSameRealPath = selectBackfillRepoInstructionFiles('claude', [
+      { path: 'CLAUDE.md', content: 'Native rules', bytes: 12, realPath: '/shared/real' },
+      { path: 'AGENTS.md', content: 'Different text', bytes: 14, realPath: '/shared/real' },
+    ]);
+    expect(nativeSameRealPath).toEqual([]);
+
+    const nonNativeSameRealPath = selectBackfillRepoInstructionFiles('claude', [
+      { path: 'AGENTS.md', content: 'First non-native', bytes: 16, realPath: '/dup/real' },
+      { path: 'GEMINI.md', content: 'Second non-native', bytes: 17, realPath: '/dup/real' },
+    ]);
+    expect(nonNativeSameRealPath.map((f) => f.path)).toEqual(['AGENTS.md']);
+
+    expect(
+      formatRepoInstructionBackfillPrompt('claude', [
+        { path: 'CLAUDE.md', content: 'Only native', bytes: 11 },
+      ]),
+    ).toBeNull();
+
+    const exactLimit = 'x'.repeat(32_768);
+    const exactPrompt = formatRepoInstructionBackfillPrompt('claude', [
+      { path: 'AGENTS.md', content: exactLimit, bytes: 32_768 },
+    ]);
+    expect(exactPrompt).not.toBeNull();
+    expect(exactPrompt).toContain(exactLimit);
+    expect(exactPrompt).not.toContain('…(truncated)');
+
+    const overLimit = 'y'.repeat(32_769);
+    const truncatedPrompt = formatRepoInstructionBackfillPrompt('claude', [
+      { path: 'AGENTS.md', content: overLimit, bytes: 32_769 },
+    ]);
+    expect(truncatedPrompt).toContain('…(truncated)');
   });
 });
