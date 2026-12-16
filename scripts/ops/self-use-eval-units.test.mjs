@@ -160,6 +160,7 @@ test('eval-checkout.sh clones locally, follows DEPLOYED_SHA, and fails without m
   const env = {
     ...process.env,
     CAIRN_LOCAL_REPO: source,
+    CAIRN_FALLBACK_REPO: join(root, 'no-fallback'),
     CAIRN_EVAL_CHECKOUT: checkout,
     CAIRN_DEPLOYED_SHA_FILE: deployedShaFile,
   };
@@ -227,6 +228,67 @@ test('eval-checkout.sh clones locally, follows DEPLOYED_SHA, and fails without m
   assert.notEqual(missing.status, 0);
   assert.match(missing.stderr, /deployed sha file not found/);
   assert.equal(head(), second);
+});
+
+test('eval-checkout.sh resolves DEPLOYED_SHA locally from stale-main origin/main and detached deploy-build HEAD', (t) => {
+  const root = makeTestTempDir('eval-checkout-remote-ref-');
+  t.after(() => releaseTestTempDir(root));
+  const upstream = join(root, 'upstream');
+  const source = join(root, 'source');
+  const deployBuild = join(root, 'deploy-build');
+  const checkout = join(root, 'eval', 'repo');
+  const deployedShaFile = join(root, 'DEPLOYED_SHA');
+  mkdirSync(upstream, { recursive: true });
+  execFileSync('git', ['init', '--quiet', '-b', 'main', upstream]);
+
+  const commitUpstream = (name, message) => {
+    writeFileSync(join(upstream, name), `${message}\n`);
+    git(upstream, ['add', name]);
+    git(upstream, ['commit', '--quiet', '-m', message]);
+    return git(upstream, ['rev-parse', 'HEAD']);
+  };
+  const first = commitUpstream('one.txt', 'first');
+  execFileSync('git', ['clone', '--quiet', upstream, source]);
+  execFileSync('git', ['clone', '--quiet', upstream, deployBuild]);
+
+  const env = {
+    ...process.env,
+    CAIRN_LOCAL_REPO: source,
+    CAIRN_FALLBACK_REPO: deployBuild,
+    CAIRN_EVAL_CHECKOUT: checkout,
+    CAIRN_DEPLOYED_SHA_FILE: deployedShaFile,
+  };
+  const run = () => spawnSync(checkoutScript, [], { env, encoding: 'utf8' });
+  const head = () => git(checkout, ['rev-parse', 'HEAD']);
+
+  writeFileSync(deployedShaFile, `${first}\n`);
+  const initial = run();
+  assert.equal(initial.status, 0, initial.stderr);
+  assert.equal(head(), first);
+
+  const second = commitUpstream('two.txt', 'second');
+  git(source, ['fetch', '--quiet', 'origin', 'main']);
+  git(source, ['remote', 'set-url', 'origin', '/nonexistent/upstream']);
+  assert.equal(git(source, ['rev-parse', 'refs/heads/main']), first);
+  assert.equal(git(source, ['rev-parse', 'refs/remotes/origin/main']), second);
+
+  writeFileSync(deployedShaFile, `${second}\n`);
+  const fromRemoteRef = run();
+  assert.equal(fromRemoteRef.status, 0, fromRemoteRef.stderr);
+  assert.equal(head(), second);
+  assert.equal(git(checkout, ['remote', 'get-url', 'origin']), source);
+
+  const third = commitUpstream('three.txt', 'third');
+  git(deployBuild, ['fetch', '--quiet', 'origin', 'main']);
+  git(deployBuild, ['checkout', '--quiet', '--detach', third]);
+  assert.equal(git(deployBuild, ['rev-parse', 'refs/heads/main']), first);
+  assert.equal(git(deployBuild, ['rev-parse', 'HEAD']), third);
+
+  writeFileSync(deployedShaFile, `${third}\n`);
+  const fromDeployBuild = run();
+  assert.equal(fromDeployBuild.status, 0, fromDeployBuild.stderr);
+  assert.equal(head(), third);
+  assert.equal(git(checkout, ['remote', 'get-url', 'origin']), source);
 });
 
 test('eval-checkout.sh is executable and installer sets up checkout, srt, and settings without origin/main', () => {

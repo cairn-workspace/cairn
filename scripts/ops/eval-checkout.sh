@@ -28,13 +28,22 @@ if [[ ! -e "$CHECKOUT/.git" ]]; then
 fi
 
 git -C "$CHECKOUT" remote set-url origin "$LOCAL_REPO"
-git -C "$CHECKOUT" fetch --quiet origin \
-  +refs/heads/main:refs/remotes/origin/main
+fetch_specs=(+refs/heads/main:refs/remotes/origin/main)
+if git -C "$LOCAL_REPO" show-ref --verify --quiet refs/remotes/origin/main; then
+  fetch_specs+=(+refs/remotes/origin/main:refs/remotes/origin/upstream-main)
+fi
+git -C "$CHECKOUT" fetch --quiet origin "${fetch_specs[@]}"
 
 if ! git -C "$CHECKOUT" cat-file -e "${sha}^{commit}" 2>/dev/null; then
   if [[ -e "$FALLBACK_REPO/.git" ]]; then
-    git -C "$CHECKOUT" fetch --quiet "$FALLBACK_REPO" \
-      +refs/heads/main:refs/remotes/origin/main || true
+    fallback_specs=(HEAD)
+    if git -C "$FALLBACK_REPO" show-ref --verify --quiet refs/heads/main; then
+      fallback_specs+=(+refs/heads/main:refs/remotes/origin/fallback-main)
+    fi
+    if git -C "$FALLBACK_REPO" show-ref --verify --quiet refs/remotes/origin/main; then
+      fallback_specs+=(+refs/remotes/origin/main:refs/remotes/origin/fallback-upstream-main)
+    fi
+    git -C "$CHECKOUT" fetch --quiet "$FALLBACK_REPO" "${fallback_specs[@]}" || true
   fi
 fi
 
