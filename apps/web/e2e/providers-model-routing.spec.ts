@@ -15,15 +15,20 @@ test('fixture: the routing page separates providers from the rule graph tab', as
   await expect(rows.first().getByTestId('provider-subtitle')).toHaveCount(0);
 
   await page.getByTestId('routing-tab-routing').click();
-  const graph = page.getByTestId('routing-section');
-  await expect(graph.locator('[data-routing-source]')).toHaveCount(3);
-  await expect(graph.locator('[data-routing-source="claude-models"]')).toHaveCount(0);
-  await expect(graph.locator('[data-routing-source="coordinator"] [data-route-glyph="coordinator"]')).toBeVisible();
-  await expect(graph.locator('[data-routing-target]')).toHaveCount(3);
-  await expect(graph.locator('path[data-wire]')).toHaveCount(2);
-  await expect(graph.locator('path[data-wire][data-broken]')).toHaveCount(0);
-  await expect(graph.locator('[data-routing-source="citation_check"]')).toHaveCount(0);
-  await expect(graph.locator('[data-routing-source="coordinator"]')).not.toHaveAttribute('data-broken', '');
+  const matrix = page.getByTestId('role-routing-matrix');
+  await expect(matrix).toBeVisible();
+  await expect(matrix.locator('[data-testid^="role-matrix-row-"]')).toHaveCount(3);
+  await expect(matrix.getByTestId('role-matrix-row-coordinator')).toBeVisible();
+  await expect(matrix.getByTestId('role-matrix-row-session')).toBeVisible();
+  await expect(matrix.getByTestId('role-matrix-row-review')).toBeVisible();
+  await expect(
+    matrix.getByTestId('role-matrix-row-coordinator').locator('[data-route-glyph="coordinator"]'),
+  ).toBeVisible();
+  await expect(matrix.getByTestId('role-matrix-row-citation_check')).toHaveCount(0);
+  await expect(matrix.getByTestId('role-matrix-row-coordinator')).not.toHaveAttribute(
+    'data-unavailable',
+    '',
+  );
 });
 
 test('old provider, subscription and routing links all land on the routing page', async ({

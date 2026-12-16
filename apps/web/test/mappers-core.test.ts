@@ -153,7 +153,7 @@ describe('toModelOptions and toThinkingLevelDisplay', () => {
       {
         runtime: 'pi',
         provider: 'pi',
-        providerLabel: 'pi',
+        providerLabel: '',
         modelId: 'm-a',
         modelName: 'M A',
       },
@@ -182,7 +182,7 @@ describe('toModelOptions and toThinkingLevelDisplay', () => {
       ]).map((r) => [r.runtime, r.provider, r.providerLabel, r.modelId]),
     ).toEqual([
       ['pi', 'vani', 'Vani', 'm-relay'],
-      ['pi', 'local-llm', 'pi', 'm-relay'],
+      ['pi', 'local-llm', 'local-llm', 'm-relay'],
       ['claude-code', 'claude-code', 'Claude Code', 'm-relay'],
     ]);
 

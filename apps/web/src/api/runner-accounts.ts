@@ -47,6 +47,7 @@ export interface AccountHost {
   kind: MachineRecord['kind'];
   online: boolean;
   lastSeenAt: number | null;
+  capabilities?: MachineRecord['capabilities'];
   accounts: MachineAccountsCapabilities;
 }
 
@@ -80,6 +81,7 @@ function hostOfMachine(machine: MachineRecord): AccountHost | null {
     kind: machine.kind,
     online: machine.online,
     lastSeenAt: machine.lastSeenAt ?? null,
+    ...(machine.capabilities !== undefined ? { capabilities: machine.capabilities } : {}),
     accounts,
   };
 }

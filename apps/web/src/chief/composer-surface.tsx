@@ -253,7 +253,11 @@ export function ComposerSurface({
   const noModel = live && thread && coordinatorCanAnswer(chiefQ.data) === false;
   const threadModel = useThreadModelControl(thread ? threadId : null, noModel);
   const modelControl = facts !== undefined ? facts.model : threadModel;
-  const modelParts = useComposerModel(active ? modelControl : null, narrow);
+  const modelParts = useComposerModel(
+    active ? modelControl : null,
+    narrow,
+    narrow ? undefined : { pill: true },
+  );
   const showMeter = !live || contextPercent != null || contextLoading || running;
   const showPlus = composerPlusVisible({
     editable,
@@ -430,16 +434,28 @@ export function ComposerSurface({
             />
           </div>
           {trailing}
-          {!narrow && showMeter && (
-            <ContextMeterRing
-              context={meterContext}
-              running={running}
-              loading={contextLoading}
-              breakdown={breakdown}
-              onLoadBreakdown={live && thread && threadId ? handleLoadBreakdown : undefined}
-              onCompact={live && thread && threadId && !running ? handleCompact : undefined}
-              compacting={compacting}
-            />
+          {!narrow && (modelParts.chip !== null || showMeter) && (
+            <div
+              data-testid="composer-status-pill"
+              className="inline-flex h-7 max-w-full flex-none items-center rounded-full border border-border bg-(--tonal) p-0.5"
+            >
+              {modelParts.chip}
+              {modelParts.chip !== null && showMeter && (
+                <span aria-hidden="true" className="h-3.5 w-px flex-none bg-border" />
+              )}
+              {showMeter && (
+                <ContextMeterRing
+                  inPill
+                  context={meterContext}
+                  running={running}
+                  loading={contextLoading}
+                  breakdown={breakdown}
+                  onLoadBreakdown={live && thread && threadId ? handleLoadBreakdown : undefined}
+                  onCompact={live && thread && threadId && !running ? handleCompact : undefined}
+                  compacting={compacting}
+                />
+              )}
+            </div>
           )}
           <IconTooltip
             label={send?.label ?? t('发送')}

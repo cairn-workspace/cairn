@@ -12,7 +12,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import {
   type ProvidersEnvelope,
   useApiMutations,
@@ -30,6 +30,7 @@ import {
   AccountSwitchSettings,
   AccountVendorDetail,
   accountVendorItem,
+  runnerHosts,
 } from '../components/accounts/accounts-vendor-panel.js';
 import { useFoundProviderImport } from '../components/providers/found-providers.js';
 import { type ProviderItem, ProviderPanel } from '../components/providers/provider-panel.js';
@@ -40,6 +41,7 @@ import { resolveScenario } from '../fixtures/scenario.js';
 import { oauthReasonCopy } from '../i18n/oauth-reason.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
+import { settingsHref } from '../settings/settings-href.js';
 import { AddProviderFlow, type AddProviderView } from './add-provider-flow.js';
 import {
   applyListResponse,
@@ -429,10 +431,21 @@ export function ProvidersSection() {
     reorder(providerIds.length > 0 ? [...nextVendorIds, ...providerIds] : nextVendorIds);
   };
   const accountsSettled = !accountHosts.query.isPending && !accountHosts.query.isError;
+  const noRunners =
+    accountsSettled &&
+    accountHosts.runnerCount === 0 &&
+    runnerHosts(accountHosts.hosts).length === 0;
   const itemParam = searchParams.get('item');
   const selected =
     [...(accountsSettled ? vendorEntries : []), ...entries].find((e) => e.item.id === itemParam) ??
     (accountsSettled ? vendorEntries[0] : entries[0]);
+  const machinesSearch = (() => {
+    const kept = new URLSearchParams();
+    const scenario = searchParams.get('scenario');
+    if (scenario !== null) kept.set('scenario', scenario);
+    const qs = kept.toString();
+    return qs === '' ? undefined : `?${qs}`;
+  })();
 
   return (
     <>
@@ -454,10 +467,30 @@ export function ProvidersSection() {
           {...(accountsSettled
             ? {
                 lead: { caption: t('订阅'), items: vendorEntries.map((e) => e.item) },
+                ...(noRunners
+                  ? {
+                      leadNotice: (
+                        <div
+                          data-testid="providers-no-runner-banner"
+                          className="mx-0 mb-1.5 flex items-center justify-between gap-2 rounded-(--radius-control) bg-tint-wait px-2.5 py-2 text-caption text-tint-wait-ink"
+                        >
+                          <span>{t('订阅需要先接入执行机')}</span>
+                          <Link
+                            to={{ pathname: settingsHref('machines'), search: machinesSearch }}
+                            className="inline-flex min-h-6 flex-none items-center font-medium text-inherit underline underline-offset-2 max-sm:min-h-11 max-sm:-my-2"
+                          >
+                            {t('添加执行机')}
+                          </Link>
+                        </div>
+                      ),
+                    }
+                  : {}),
                 caption: t('API key'),
               }
             : {})}
           selectedId={selected?.item.id ?? null}
+          narrowDetailOpen={itemParam !== null}
+          onNarrowBack={() => setParams({ item: null })}
           onSelect={(id) => setParams({ item: id })}
           onReorder={reorderProviders}
           onReorderLead={reorderVendors}

@@ -15,9 +15,14 @@ describe('waiting status ink uses amber V5 tokens', () => {
     expect(taskStatusInk('confirm')).toBe('text-tint-wait-ink');
   });
 
-  test('TaskTile uses bg-tint-wait and never the retired --task-wait- token', () => {
+  test('TaskTile renders the unified I2 squircle waiting glyph in text-tint-wait-ink and never --task-wait-', () => {
     const html = renderToStaticMarkup(createElement(TaskTile, { phase: 'needs_input' }));
-    expect(html).toContain('bg-tint-wait');
+    expect(html).toContain('data-slot="task-tile"');
+    expect(html).toContain('data-glyph="attention"');
+    expect(html).toContain('rx="4"');
+    expect(html).toContain('i2-badge-plate');
+    expect(html).toContain('i2-waiting-breathe');
+    expect(html).toContain('text-tint-wait-ink');
     expect(html).not.toContain('--task-wait-');
   });
 

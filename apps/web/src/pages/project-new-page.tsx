@@ -680,7 +680,7 @@ export function ProjectNewPage() {
                 options={availableMachines.map((machine) => ({
                   value: machine.id,
                   label: machineDisplayName(machine),
-                  icon: <MachineIcon machine={machine} className="size-4 flex-none" />,
+                  icon: <MachineIcon machine={machine} className="size-4.5 flex-none" />,
                 }))}
                 value={localMachineId}
                 onPick={(nextId) => setPickedMachineId(nextId)}

@@ -558,7 +558,26 @@ export function SettingsDialog({
             data-testid="settings-title"
             className="desktop-titlebar-head flex h-11 flex-none items-center justify-between gap-2 pr-3 pl-4"
           >
-            <h1 className="m-0 text-title font-title text-foreground">{t('设置')}</h1>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <h1 className="m-0 flex-none text-title font-title text-foreground">{t('设置')}</h1>
+              {shown !== undefined && (
+                <>
+                  <span aria-hidden="true" className="flex-none text-ui text-content-secondary">
+                    ·
+                  </span>
+                  <h2
+                    data-testid="settings-head"
+                    className="m-0 min-w-0 truncate text-title font-title text-foreground"
+                  >
+                    {t(shown.label)}
+                  </h2>
+                  <div
+                    ref={setTitleMetaSlot}
+                    className="flex flex-none items-center empty:hidden"
+                  />
+                </>
+              )}
+            </div>
             {closeButton}
           </header>
         )}
@@ -599,47 +618,29 @@ export function SettingsDialog({
           }
         >
           {tabs ? (
-            <>
-              <div
-                onClickCapture={(event) => {
-                  if (
-                    event.target instanceof Element &&
-                    event.target.closest(
-                      '[data-testid="settings-search"], [data-testid="settings-search-results"]',
-                    ) !== null
-                  ) {
-                    return;
-                  }
-                  setMatchLabel(null);
-                  storePickedSection(event.target);
-                }}
-                className="flex flex-none flex-col gap-2 pt-3"
-              >
-                <div className="px-4">{searchField}</div>
-                <SettingsTabStrip
-                  groups={groups}
-                  current={shown?.id ?? null}
-                  hrefFor={hrefFor}
-                  onPrefetch={handlePrefetchSection}
-                />
-              </div>
-              {shown !== undefined && (
-                <div className="flex flex-none items-center gap-3 px-4 pt-4 pb-3">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <h2
-                      data-testid="settings-head"
-                      className="m-0 min-w-0 truncate text-title font-title text-foreground"
-                    >
-                      {t(shown.label)}
-                    </h2>
-                    <div
-                      ref={setTitleMetaSlot}
-                      className="flex flex-none items-center empty:hidden"
-                    />
-                  </div>
-                </div>
-              )}
-            </>
+            <div
+              onClickCapture={(event) => {
+                if (
+                  event.target instanceof Element &&
+                  event.target.closest(
+                    '[data-testid="settings-search"], [data-testid="settings-search-results"]',
+                  ) !== null
+                ) {
+                  return;
+                }
+                setMatchLabel(null);
+                storePickedSection(event.target);
+              }}
+              className="flex flex-none flex-col gap-2 pt-3 pb-2"
+            >
+              <div className="px-4">{searchField}</div>
+              <SettingsTabStrip
+                groups={groups}
+                current={shown?.id ?? null}
+                hrefFor={hrefFor}
+                onPrefetch={handlePrefetchSection}
+              />
+            </div>
           ) : (
             <header
               data-testid="settings-title"
@@ -655,7 +656,7 @@ export function SettingsDialog({
                     safeSetItem(SETTINGS_SECTION_STORAGE_KEY, 'account');
                     scrollActivePanelToTop();
                   }}
-                  className="flex-none rounded-(--radius-tile) text-ui font-normal text-content-secondary no-underline transition-colors hover:text-foreground"
+                  className="inline-flex min-h-6 flex-none items-center rounded-(--radius-tile) px-1 text-ui font-normal text-content-secondary no-underline transition-colors hover:text-foreground"
                 >
                   {t('设置')}
                 </Link>
@@ -681,7 +682,7 @@ export function SettingsDialog({
                               safeSetItem(SETTINGS_SECTION_STORAGE_KEY, shown.id);
                               scrollActivePanelToTop();
                             }}
-                            className="rounded-(--radius-tile) text-inherit no-underline transition-colors hover:text-foreground"
+                            className="inline-flex min-h-6 items-center rounded-(--radius-tile) px-1 text-inherit no-underline transition-colors hover:text-foreground"
                           >
                             {t(shown.label)}
                           </Link>
@@ -700,7 +701,7 @@ export function SettingsDialog({
                             setBreadcrumbTail(null);
                             scrollActivePanelToTop();
                           }}
-                          className="min-w-0 truncate rounded-(--radius-tile) text-ui font-normal text-content-secondary no-underline transition-colors hover:text-foreground"
+                          className="inline-flex min-h-6 min-w-0 items-center truncate rounded-(--radius-tile) px-1 text-ui font-normal text-content-secondary no-underline transition-colors hover:text-foreground"
                         >
                           {t(shown.label)}
                         </Link>

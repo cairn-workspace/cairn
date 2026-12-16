@@ -1,7 +1,13 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
-import { MachineIdentityContext, MachineName, machinePlatformLabel, type NamedMachine } from '../src/components/machine-label.js';
+import {
+  MachineIcon,
+  MachineIdentityContext,
+  MachineName,
+  machinePlatformLabel,
+  type NamedMachine,
+} from '../src/components/machine-label.js';
 
 function render(capabilities: NamedMachine['capabilities']): string {
   return renderToStaticMarkup(createElement(MachineName, { machine: { name: 'runner', capabilities } }));
@@ -75,5 +81,40 @@ describe('machine OS identity', () => {
       if (expected === null) expect(html).not.toContain('title=');
       else expect(html).toContain(`title="${expected}"`);
     }
+  });
+
+  test('renders 3B frosted plate with mask-cut presence dot reflecting online state and context lookup', () => {
+    const onlineHtml = renderToStaticMarkup(
+      createElement(MachineIcon, {
+        machine: { name: 'mac-mini', capabilities: { osPlatform: 'darwin' }, online: true },
+      }),
+    );
+    expect(onlineHtml).toContain('machine-plate-bg');
+    expect(onlineHtml).toContain('data-slot="machine-presence-dot"');
+    expect(onlineHtml).toContain('data-online="true"');
+    expect(onlineHtml).toContain('<mask');
+    expect(onlineHtml).toContain('fill="var(--mask-cut)"');
+
+    const offlineHtml = renderToStaticMarkup(
+      createElement(MachineIcon, {
+        machine: { name: 'ubuntu-box', capabilities: { osPlatform: 'linux', osDistribution: 'ubuntu' }, online: false },
+      }),
+    );
+    expect(offlineHtml).toContain('data-online="false"');
+
+    const resolvedOnlineHtml = renderToStaticMarkup(
+      createElement(MachineIdentityContext.Provider, {
+        value: [
+          {
+            id: 'm-1',
+            name: 'mini',
+            capabilities: { osPlatform: 'darwin' },
+            online: true,
+          },
+        ],
+        children: createElement(MachineName, { machine: { id: 'm-1', name: 'mini' } }),
+      }),
+    );
+    expect(resolvedOnlineHtml).toContain('data-online="true"');
   });
 });

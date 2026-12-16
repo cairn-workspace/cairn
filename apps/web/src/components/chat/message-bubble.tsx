@@ -29,13 +29,15 @@ const JOINED_CLS: Record<MessageSide, Record<BubbleRun, string>> = {
   },
 };
 
-export const REPLY_BUBBLE_SKIN_CLS = 'rounded-(--radius-window) bg-(--reply-bubble-fill) px-4';
+export const REPLY_BUBBLE_SKIN_CLS =
+  'rounded-(--radius-window) bg-(--reply-bubble-fill) px-4 shadow-(--e1)';
 
 const BUBBLE_CLS = `relative w-fit max-w-full min-w-0 rounded-(--radius-window) px-4 py-2 font-sans ${CHAT_BODY_CLS} text-(--foreground) [overflow-wrap:anywhere] transition-[opacity] duration-200 ease-out`;
 
 const SIDE_CLS: Record<MessageSide, string> = {
   owner: 'bg-(--bubble-fill) data-reply-highlight:bg-(--bubble-highlight)',
-  coordinator: 'bg-(--reply-bubble-fill) data-reply-highlight:bg-(--reply-bubble-highlight)',
+  coordinator:
+    'bg-(--reply-bubble-fill) shadow-(--e1) data-reply-highlight:bg-(--reply-bubble-highlight)',
 };
 
 const TAIL_CLS =

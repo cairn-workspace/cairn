@@ -6,7 +6,7 @@ import type {
 } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
-import { Check, Laptop, MoreHorizontal, Plus, Server } from 'lucide-react';
+import { Check, MoreHorizontal, Plus, Server } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useLiveData } from '../../api/provider.js';
@@ -25,6 +25,7 @@ import { DeleteConfirm } from '../../overlay/delete-confirm.js';
 import { settingsHref } from '../../settings/settings-href.js';
 import { EmptyState } from '../empty-state.js';
 import { FORM_CONTROL_CLS } from '../form-layout.js';
+import { MachineIcon } from '../machine-label.js';
 import {
   ProviderEditorHead,
   type ProviderItem,
@@ -90,7 +91,8 @@ export function vendorHosts(hosts: AccountHost[], vendor: AccountVendor) {
   });
 }
 
-const runnerHosts = (hosts: AccountHost[]) => hosts.filter((host) => !isCoordinatorHost(host));
+export const runnerHosts = (hosts: AccountHost[]) =>
+  hosts.filter((host) => !isCoordinatorHost(host));
 
 /**
  * Where a vendor's accounts are and how many: the Coordinator by name, runners by count, then the accounts or 未登录.
@@ -145,7 +147,7 @@ export function accountVendorItem(
   const secondary =
     rows.length === 0
       ? runnerCount === 0 && runnerHosts(hosts).length === 0
-        ? t('暂无执行机')
+        ? null
         : t('尚未在执行机上安装')
       : (attention ?? vendorSummary(rows, t).join(' · '));
   return {
@@ -163,7 +165,6 @@ export function accountVendorItem(
 /** A host's name over its accounts; the Coordinator is the server, which is online whenever this page is. */
 function HostGroupTitle({ host }: { host: AccountHost }) {
   const { t } = useI18n();
-  const Glyph = host.kind === 'local' ? Laptop : Server;
   const seen = relativeTime(host.lastSeenAt, Date.now(), t);
   const coordinator = isCoordinatorHost(host);
   return (
@@ -171,7 +172,11 @@ function HostGroupTitle({ host }: { host: AccountHost }) {
       data-testid="account-host-title"
       className="m-0 flex min-w-0 items-center gap-1.5 px-2.5 text-caption font-medium text-content-secondary"
     >
-      <Glyph aria-hidden className="size-3.5 flex-none" />
+      {coordinator ? (
+        <Server aria-hidden className="size-3.5 flex-none" />
+      ) : (
+        <MachineIcon machine={host} className="size-4.5 flex-none" />
+      )}
       <span className="truncate">{host.name}</span>
       {!coordinator && (
         <span className="flex-none font-normal">

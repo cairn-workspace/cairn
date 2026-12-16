@@ -219,3 +219,66 @@ test('hovering and clicking a chief-task-ref near Virtuoso reverse overscan neve
   await expect(page).toHaveURL(new RegExp(`[?&]task=${RUNNING.id}`));
   await expect(page).toHaveURL(/[?&]pane=tasks/);
 });
+
+test('hovering the second task branch never highlights the upper trunk above its elbow', async ({
+  page,
+}) => {
+  const stream = await open(page, [RUNNING, WAITING, DONE], '三个任务。');
+  const trunk = stream.getByTestId('chief-task-trunk');
+  const refs = trunk.getByTestId('chief-task-ref');
+  const lines = trunk.locator('[data-slot="task-ref-line"]');
+  await expect(refs).toHaveCount(3);
+  await expect(lines).toHaveCount(3);
+
+  const tokens = await page.evaluate(() => {
+    const probe = (expr: string) => {
+      const el = document.createElement('span');
+      el.style.color = expr;
+      document.body.append(el);
+      const color = getComputedStyle(el).color;
+      el.remove();
+      return color;
+    };
+    return {
+      hl: probe('var(--tint-working-ink)'),
+      base: probe('var(--task-ref-line)'),
+    };
+  });
+
+  await refs.nth(1).hover();
+  await expect(lines.nth(0)).not.toHaveAttribute('data-hl', '');
+  await expect(lines.nth(1)).toHaveAttribute('data-hl', '');
+  await expect(lines.nth(2)).not.toHaveAttribute('data-hl', '');
+  await expect(lines.nth(1).locator('[data-slot="task-ref-trunk"]')).not.toHaveAttribute('data-hl', '');
+  await expect(lines.nth(2).locator('[data-slot="task-ref-trunk"]')).toHaveAttribute('data-hl', '');
+  await expect(trunk.locator('> [data-slot="task-ref-guide"]')).toHaveAttribute('data-hl', '');
+
+  await expect
+    .poll(() =>
+      lines.evaluateAll((els) =>
+        els.map((el) => ({
+          elbow: (() => {
+            const node = el.querySelector('[data-slot="task-ref-elbow"]');
+            return node ? getComputedStyle(node).stroke : null;
+          })(),
+          trunk: (() => {
+            const node = el.querySelector('[data-slot="task-ref-trunk"]');
+            return node ? getComputedStyle(node).stroke : null;
+          })(),
+        })),
+      ),
+    )
+    .toEqual([
+      { elbow: tokens.base, trunk: null },
+      { elbow: tokens.hl, trunk: tokens.base },
+      { elbow: tokens.base, trunk: tokens.hl },
+    ]);
+
+  await expect
+    .poll(() =>
+      trunk
+        .locator('[data-slot="task-ref-stem"]')
+        .evaluate((el) => getComputedStyle(el).stroke),
+    )
+    .toBe(tokens.hl);
+});

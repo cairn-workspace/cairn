@@ -202,6 +202,7 @@ export function useMentionGroups(): MentionGroups {
         id: m.id,
         label: m.name,
         subtitle: machineSecondary(m, machinesQ.data ?? []) ?? undefined,
+        online: m.online,
         capabilities: m.capabilities ?? undefined,
       })),
     }),

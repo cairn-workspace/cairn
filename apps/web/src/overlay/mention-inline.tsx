@@ -30,7 +30,7 @@ function InlineKindIcon({ row }: { row: InlineCompletionRow }) {
     case 'project':
       return <ProjectGlyph icon={row.icon} name={row.label} className="size-4" />;
     case 'machine':
-      return <MachineIcon machine={row} className="size-4" />;
+      return <MachineIcon machine={row} className="size-4.5" />;
     case 'file':
       return <FileText className="size-4" />;
     case 'agent':

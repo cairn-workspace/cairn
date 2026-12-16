@@ -41,7 +41,7 @@ export function InfoTip({ info, className }: { info: string; className?: string 
               setOpen(nextOpen);
             }}
             className={cn(
-              '-my-1 flex-none align-middle text-content-secondary hover:text-foreground',
+              'relative -my-1 flex-none align-middle text-content-secondary hover:text-foreground pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5 max-sm:size-11 max-sm:-my-2.5 max-sm:-mx-1.5',
               className,
             )}
           />

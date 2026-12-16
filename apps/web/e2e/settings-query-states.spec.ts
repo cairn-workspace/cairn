@@ -15,16 +15,17 @@ const PANES = [
   },
   {
     section: 'routing?tab=routing',
-    endpoint: 'model-routing',
-    errText: '路由图未能加载',
+    endpoint: 'routing-settings',
+    errText: '模型未能加载',
     empty: '[data-testid="routing-section"]',
-    ok: { connections: [] },
+    ok: { rules: [], policies: [], ruleIssues: [] },
   },
   { section: 'mcp', endpoint: 'mcp-*', empty: '[data-testid="mcp-catalog"]', ok: [] },
   { section: 'secrets', endpoint: 'secrets', empty: '[data-testid="resource-empty"]', ok: [] },
 ] as const;
 
 const ROUTING_PAGE_OK: Record<string, unknown> = {
+  'routing-settings': { rules: [], policies: [], ruleIssues: [] },
   'model-routing': { connections: [] },
   providers: { providers: [] },
 };

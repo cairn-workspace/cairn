@@ -1126,49 +1126,6 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   background-image: linear-gradient(var(--raised-press), var(--raised-press));
 }
 
-/* Status marks (plan S7, round 2 items 4 and 5): every Details row and every runner leads with the same rounded square,
-   its status told by edge and fill alone (no spiral, no crossed circle). A task's mark is also its selection checkbox:
-   checked, it takes the accent. Ink-3 and the status inks keep 3:1 against the sheet and the row fills (N4).
-   `data-mark` belongs to these squares only; the Coordinator's spiral carries its state as `data-chief-mark`, so it never
-   picks up this edge (OWN-2: the spiral drew inside a second rounded square). */
-[data-mark] {
-  box-sizing: border-box;
-  width: var(--mark-size);
-  height: var(--mark-size);
-  flex: none;
-  border: var(--mark-stroke) solid var(--text-faint);
-  border-radius: var(--radius-mark);
-  background-color: transparent;
-}
-
-/* A task's mark is its checkbox: checking it is a press, so it changes in one frame (click feel). A runner's mark keeps
-   grow-light, so a runner coming online lights up instead of switching. */
-[data-mark][data-slot="checkbox"] {
-  transition: none;
-}
-
-[data-mark="running"] {
-  background-color: var(--mark-running-fill);
-}
-
-[data-mark="waiting"] {
-  border-color: var(--card-button);
-}
-
-[data-mark="failed"] {
-  border-color: var(--destructive);
-  background-color: var(--mark-failed-fill);
-}
-
-[data-mark="done"] {
-  background-color: var(--text-faint);
-}
-
-[data-mark][data-checked] {
-  border-color: var(--primary);
-  background-color: var(--primary);
-}
-
 /* Segments: an unselected one tints inside its own shape; the selected one darkens its capsule. */
 @media (hover: hover) {
   [data-segmented="option"]:not(
@@ -1553,6 +1510,68 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   @media (prefers-reduced-motion: reduce) {
     animation: none;
   }
+}
+
+@keyframes i2-breathe {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.56;
+    transform: scale(0.94);
+  }
+}
+
+@keyframes i2-arc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.i2-badge-plate {
+  fill: color-mix(in srgb, currentColor 15%, transparent);
+  stroke: color-mix(in srgb, currentColor 34%, transparent);
+  stroke-width: 1;
+}
+
+.i2-badge-dashed {
+  fill: color-mix(in srgb, currentColor 6%, transparent);
+  stroke: color-mix(in srgb, currentColor 58%, transparent);
+  stroke-width: 1.2;
+}
+
+.i2-waiting-breathe {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: i2-breathe 2.6s ease-in-out infinite;
+  :is(html[data-page-hidden="true"], [hidden], [data-state="closed"]) & {
+    animation-play-state: paused;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+.i2-running-arc {
+  transform-origin: 8px 8px;
+  animation: i2-arc-spin 1.1s linear infinite;
+  &.animate-none {
+    animation: none;
+  }
+  :is(html[data-page-hidden="true"], [hidden], [data-state="closed"]) & {
+    animation-play-state: paused;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+.machine-plate-bg {
+  fill: color-mix(in srgb, currentColor 11%, transparent);
+  stroke: color-mix(in srgb, currentColor 24%, transparent);
+  stroke-width: 1.25;
 }
 
 @keyframes shimmer-sweep {

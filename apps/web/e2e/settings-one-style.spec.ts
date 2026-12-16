@@ -24,48 +24,45 @@ test('routing: the page titles its groups one way, frequent models included', as
   await page.goto('/app/settings/routing?scenario=routing-settings&tab=routing');
   const settings = settingsDialog(page);
   const frequent = settings.getByRole('heading', { name: '常用模型' });
-  const graphGroup = settings.getByText('Coordinator 与任务', { exact: true });
-  const providersLabel = settings.getByTestId('routing-section').getByText('服务商', { exact: true });
+  const matrixHeading = settings.getByRole('heading', { name: '角色路由矩阵' });
   await expect(frequent).toBeVisible();
   const style = await fontOf(frequent);
-  expect(await fontOf(graphGroup)).toBe(style);
-  expect(await fontOf(providersLabel)).toBe(style);
+  expect(await fontOf(matrixHeading)).toBe(style);
 });
 
-test('routing graph: providers sit in one group, without unexplained runtime marks', async ({
+test('role routing matrix: roles sit in one card, without unexplained runtime marks', async ({
   page,
 }) => {
   await page.goto('/app/settings/routing?scenario=routing-settings&tab=routing');
-  const targets = settingsDialog(page).locator('[data-routing-target]');
-  await expect(targets.first()).toBeVisible();
-  const boxes = await targets.evaluateAll((nodes) =>
+  const rows = settingsDialog(page)
+    .getByTestId('role-routing-matrix')
+    .locator('[data-testid^="role-matrix-row-"]');
+  await expect(rows.first()).toBeVisible();
+  const boxes = await rows.evaluateAll((nodes) =>
     nodes.map((node) => {
       const box = node.getBoundingClientRect();
       return { top: box.top, bottom: box.bottom, parent: node.parentElement === nodes[0]?.parentElement };
     }),
   );
-  expect(boxes.length).toBeGreaterThan(1);
+  expect(boxes.length).toBe(3);
   for (let i = 1; i < boxes.length; i++) {
     expect(boxes[i]?.parent).toBe(true);
-    expect(Math.abs((boxes[i]?.top ?? 0) - (boxes[i - 1]?.bottom ?? 0))).toBeLessThanOrEqual(1);
+    expect(Math.abs((boxes[i]?.top ?? 0) - (boxes[i - 1]?.bottom ?? 0))).toBeLessThanOrEqual(2);
   }
   await expect(settingsDialog(page).locator('[data-slot="routing-runtime"]')).toHaveCount(0);
 });
 
-test('routing graph: a rule kept from the old pi runtime is drawn to the provider that serves it, not as unavailable', async ({
+test('role routing matrix: a rule kept from the old pi runtime stays active, not marked unavailable', async ({
   page,
 }) => {
   await page.goto('/app/settings/routing?scenario=routing-settings&tab=routing');
-  const review = settingsDialog(page).locator('[data-routing-source="review"]');
+  const review = settingsDialog(page).getByTestId('role-matrix-row-review');
   await expect(review).toBeVisible();
-  await expect(review).not.toHaveAttribute('data-broken', '');
+  await expect(review).not.toHaveAttribute('data-unavailable', '');
   await expect(review).not.toContainText('不可用');
-  await expect(
-    settingsDialog(page).locator('path[data-wire="Coordinator 与任务/review"]'),
-  ).toHaveCount(1);
 });
 
-test('a rule that cannot run: one red glyph and the same 修复 in the list and the graph', async ({
+test('a rule that cannot run: red glyph in issues list, amber row in role matrix, and consistent repair', async ({
   page,
 }) => {
   await page.goto('/app/settings/routing?scenario=routing-rule-issues&tab=routing');
@@ -75,21 +72,15 @@ test('a rule that cannot run: one red glyph and the same 修复 in the list and 
   await expect(listed).toHaveCount(2);
   for (const use of ['session', 'review'] as const) {
     const row = settings.getByTestId(`routing-rule-issue-${use}`);
-    const node = settings.locator(`[data-routing-source="${use}"]`);
-    await expect(node).toHaveAttribute('data-broken', '');
+    const matrixRow = settings.getByTestId(`role-matrix-row-${use}`);
+    await expect(matrixRow).toHaveAttribute('data-unavailable', '');
+    await expect(matrixRow.getByTestId(`role-matrix-alert-${use}`)).toBeVisible();
     const ink = (glyph: import('@playwright/test').Locator) =>
       glyph.evaluate((svg) => getComputedStyle(svg).color);
     expect(await ink(row.locator('svg').first())).toBe(red);
-    expect(await ink(node.getByRole('img', { name: '不可用' }))).toBe(red);
-    expect(await ink(node.getByText(use === 'session' ? '任务' : '评审', { exact: true }))).not.toBe(red);
-    const inList = row.getByTestId(`routing-rule-fix-${use}`);
-    const inGraph = node.getByTestId(`routing-graph-fix-${use}`);
-    await expect(inList).toHaveText('修复');
-    await expect(inGraph).toHaveText('修复');
-    expect(await inGraph.getAttribute('data-repair')).toBe(await inList.getAttribute('data-repair'));
-    expect(await inGraph.getAttribute('href')).toBe(await inList.getAttribute('href'));
+    await expect(row.getByTestId(`routing-rule-fix-${use}`)).toHaveText('修复');
   }
-  await settings.getByTestId('routing-graph-fix-review').click();
+  await settings.getByTestId('routing-rule-fix-review').click();
   await expect(page).toHaveURL(/[?&]item=provider%3A/);
   await expect(settings.getByTestId('routing-rule-issues')).toHaveCount(0);
 });

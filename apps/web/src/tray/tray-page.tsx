@@ -201,7 +201,14 @@ export function TrayPage() {
             <h2 className="tray-head">
               <span className="tray-head-name">
                 {group.os !== undefined && (
-                  <MachineIcon machine={{ capabilities: group.os }} className="size-3" />
+                  <MachineIcon
+                    machine={{
+                      capabilities: group.os,
+                      online:
+                        group.machine === undefined ? undefined : group.machine.kind !== 'offline',
+                    }}
+                    className="size-4"
+                  />
                 )}
                 <span className="min-w-0 truncate">
                   {group.literal ? group.label : t(group.label)}

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import {
   type CSSProperties,
+  createContext,
   memo,
   type ReactElement,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -118,6 +119,7 @@ const CANON_PROJECTS: readonly SidebarProject[] = [{ id: PROJECT_ID, name: PROJE
 
 interface BoardSidebarProps {
   collapsed?: boolean;
+  inDrawer?: boolean;
   onToggle?: () => void;
   onSetCollapsed?: (collapsed: boolean) => void;
   onSearch: () => void;
@@ -493,6 +495,8 @@ const SEARCH_OPEN_DIM_CURRENT =
 // Toolbar and footer icons are Rex's plate-less ink-2 glyphs; the shared press rules paint the 28px square plate.
 const SIDEBAR_ICON_BTN = `${ICON_BTN} ${FOCUS}`;
 
+const SidebarTooltipsDisabledContext = createContext(false);
+
 function SidebarTip({
   label,
   hint,
@@ -504,6 +508,7 @@ function SidebarTip({
   side?: 'top' | 'bottom' | 'right';
   children: ReactElement;
 }) {
+  if (useContext(SidebarTooltipsDisabledContext)) return children;
   return (
     <Tooltip>
       <TooltipTrigger render={children} />
@@ -718,7 +723,7 @@ const ProjectRowItem = memo(function ProjectRowItem({
   );
 });
 
-export function BoardSidebar({
+function BoardSidebarContent({
   collapsed = false,
   onToggle,
   onSetCollapsed,
@@ -1451,5 +1456,13 @@ export function BoardSidebar({
       />
       <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} route={pathname} />
     </aside>
+  );
+}
+
+export function BoardSidebar({ inDrawer = false, ...props }: BoardSidebarProps) {
+  return (
+    <SidebarTooltipsDisabledContext.Provider value={inDrawer}>
+      <BoardSidebarContent {...props} />
+    </SidebarTooltipsDisabledContext.Provider>
   );
 }

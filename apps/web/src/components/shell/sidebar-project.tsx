@@ -11,9 +11,9 @@ import {
 } from 'react';
 import { PROJECT_ICON_COMPONENTS } from '../../board/project-icon-map.js';
 import { GrowText } from '../growth.js';
+import { StatusGlyph } from '../status-glyph.js';
 import { Button } from '../ui/button.js';
 import { Input } from '../ui/input.js';
-import { RingSpinner } from '../ui/ring-spinner.js';
 import { Skeleton } from '../ui/skeleton.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.js';
 
@@ -319,18 +319,23 @@ export function SidebarProjectRow({
           aria-label={waiting}
           data-slot="needs-you-dot"
           className={cn(
-            'mr-1 size-1.5 flex-none rounded-full bg-(--card-button)',
+            'mr-0.5 inline-flex flex-none items-center justify-center',
             actions != null && HIDE_ON_REVEAL,
           )}
-        />
+        >
+          <StatusGlyph kind="attention" className="size-4 text-(--waiting-ink)" />
+        </span>
       )}
       {!rail && waiting == null && working && (
         <span
           aria-hidden
           data-slot="running-spinner"
-          className={cn('mr-0.5 flex flex-none', actions != null && HIDE_ON_REVEAL)}
+          className={cn(
+            'mr-0.5 inline-flex flex-none items-center justify-center',
+            actions != null && HIDE_ON_REVEAL,
+          )}
         >
-          <RingSpinner className="size-3.5 text-content-secondary" />
+          <StatusGlyph kind="working" className="size-4 text-tint-working-ink" />
         </span>
       )}
     </Button>

@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
@@ -183,6 +184,7 @@ export const AppSidebar = memo(function AppSidebar({
   const searchResults = useSearchResults(search.query, live && search.open, teamId);
   const [collapsed, setCollapsed] = useState(() => readCollapsed(safeLocalStorage()));
   const narrow = useNarrow();
+  const drawerRef = useRef<HTMLDivElement>(null);
   const drawerOpen = useDrawerOpen() && narrow;
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   useDrawerSwipeClose(drawerOpen);
@@ -407,7 +409,7 @@ export const AppSidebar = memo(function AppSidebar({
           <Dialog open={drawerOpen} onOpenChange={setDrawerOpen}>
             <DialogContent
               showCloseButton={false}
-              initialFocus={(openType) => openType !== 'touch'}
+              initialFocus={drawerRef}
               onClickCapture={(event) => {
                 const target = event.target as Element;
                 if (target.closest(DRAWER_NAV_TARGETS) != null) closeDrawer();
@@ -415,15 +417,22 @@ export const AppSidebar = memo(function AppSidebar({
               className="app-drawer top-0 left-0 flex h-full w-(--phone-sidebar-w) max-w-(--phone-sidebar-w) translate-x-0 translate-y-0 gap-0 rounded-none bg-(--sidebar-surface) p-0 ring-0 sm:max-w-(--phone-sidebar-w) data-open:slide-in-from-left data-open:zoom-in-100 data-closed:slide-out-to-left data-closed:zoom-out-100 [&>.board-sidebar]:w-full"
             >
               <DialogTitle className="sr-only">{t('侧边栏')}</DialogTitle>
-              <BoardSidebar
-                {...sidebarProps}
-                collapsed={false}
-                onToggle={closeDrawer}
-                onSearch={() => {
-                  closeDrawer();
-                  sidebarProps.onSearch();
-                }}
-              />
+              <div
+                ref={drawerRef}
+                tabIndex={-1}
+                className="flex h-full min-h-0 flex-1 flex-col outline-none"
+              >
+                <BoardSidebar
+                  {...sidebarProps}
+                  inDrawer
+                  collapsed={false}
+                  onToggle={closeDrawer}
+                  onSearch={() => {
+                    closeDrawer();
+                    sidebarProps.onSearch();
+                  }}
+                />
+              </div>
             </DialogContent>
           </Dialog>
         </>

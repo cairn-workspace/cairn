@@ -161,31 +161,20 @@ export function taskStatusInk(phase: Phase): string {
   return TONE_INK[PHASE_TONE[phase]];
 }
 
-const TONE_TILE: Record<StatusTone, string> = {
-  working: 'bg-tint-working',
-  wait: 'bg-tint-wait',
-  quiet: 'bg-tint-quiet',
-  fail: 'bg-tint-fail',
-};
-
 export function TaskTile({ phase, className }: { phase: Phase; className?: string | undefined }) {
   return (
     <span
       data-slot="task-tile"
-      className={cn(
-        'grid size-5 flex-none place-items-center rounded-(--radius-tile) transition-colors duration-(--dur-fast)',
-        TONE_TILE[PHASE_TONE[phase]],
-        className,
-      )}
+      className={cn('grid size-5 flex-none place-items-center', className)}
     >
-      <TaskGlyph phase={phase} className={cn('size-3', taskStatusInk(phase))} />
+      <TaskGlyph phase={phase} className="size-4" />
     </span>
   );
 }
 
 const QUIET_GLYPH = 'text-content-secondary';
 const WAIT_GLYPH = { glyph: 'attention', ink: 'text-tint-wait-ink' } as const;
-const RUN_GLYPH = { glyph: 'working', ink: 'text-running' } as const;
+const RUN_GLYPH = { glyph: 'working', ink: 'text-tint-working-ink' } as const;
 
 const TASK_GLYPH: Record<Phase, { glyph: GlyphKind; ink: string }> = {
   todo: { glyph: 'todo', ink: QUIET_GLYPH },
@@ -195,7 +184,7 @@ const TASK_GLYPH: Record<Phase, { glyph: GlyphKind; ink: string }> = {
   confirm: WAIT_GLYPH,
   needs_input: WAIT_GLYPH,
   failed: { glyph: 'failed', ink: 'text-tint-fail-ink' },
-  done: { glyph: 'done', ink: QUIET_GLYPH },
+  done: { glyph: 'done', ink: 'text-running-text' },
   stopped: { glyph: 'closed', ink: QUIET_GLYPH },
   closed: { glyph: 'closed', ink: QUIET_GLYPH },
 };

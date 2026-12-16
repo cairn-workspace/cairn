@@ -237,35 +237,35 @@
   --hover-1: var(--sidebar-hover);
   color-scheme: dark;
 
-  --top: inset 0 1px 0 rgb(255 255 255 / 0.08);
-  --e1-drop: rgb(0 0 0 / 0.26);
-  --canvas: #292c2f;
-  --background: #12161c;
-  --foreground: #e6edf3;
-  --card: #1e2023;
-  --card-foreground: #e6edf3;
-  --popover: #373c41;
-  --popover-foreground: #e6edf3;
+  --top: inset 0 1px 0 rgb(255 255 255 / 0.06);
+  --e1-drop: rgb(0 0 0 / 0.3);
+  --canvas: #121212;
+  --background: #191919;
+  --foreground: #ededec;
+  --card: #242424;
+  --card-foreground: #ededec;
+  --popover: #2e2e2e;
+  --popover-foreground: #ededec;
   --primary: #1c63c7;
   --primary-foreground: var(--text-on-veil);
-  --secondary: #2a2d33;
-  --secondary-foreground: #e6edf3;
-  --muted: #2a2d33;
-  --muted-foreground: #b7bbc0;
-  --accent: #2a2d33;
-  --accent-foreground: #e6edf3;
+  --secondary: #262626;
+  --secondary-foreground: #ededec;
+  --muted: #262626;
+  --muted-foreground: #a8a8a6;
+  --accent: #262626;
+  --accent-foreground: #ededec;
   --destructive: #ffa39c;
   --border-subtle: rgb(255 255 255 / 0.06);
   --border: rgb(255 255 255 / 0.1);
-  --border-strong: #84888d;
+  --border-strong: #7c7c7a;
   --ring: #4cabff;
   --sidebar-hover: rgb(255 255 255 / 0.05);
   --sidebar-press: rgb(255 255 255 / 0.13);
   --sidebar-ink: var(--text-secondary);
-  --tree-line: #4a4e53;
-  --surface-tertiary: #2e3135;
-  --text-secondary: #b7bbc0;
-  --text-faint: #84888d;
+  --tree-line: #4a4a49;
+  --surface-tertiary: #2c2c2c;
+  --text-secondary: #a8a8a6;
+  --text-faint: #7c7c7a;
   --icon: var(--text-secondary);
   --card-button: #ebb550;
   --accent-text: #ebb550;
@@ -324,7 +324,7 @@
   --tint-wait: #3d3014;
   --tint-wait-soft: #2e2510;
   --tint-wait-ink: var(--spot-text-on-tint);
-  --tint-quiet: #2a2e33;
+  --tint-quiet: #2a2a29;
   --tint-quiet-soft: var(--secondary);
   --tint-quiet-ink: var(--text-secondary);
   --task-chip-fill: #363735;
@@ -345,16 +345,16 @@
   --code-token-type: color-mix(in oklab, var(--spot-text-on-tint) 55%, var(--text-secondary));
   --code-token-punctuation: var(--text-secondary);
   --code-token-comment: var(--text-secondary);
-  --bubble-fill: #1f2329;
-  --bubble-highlight: #262b31;
-  --reply-bubble-fill: #191e24;
+  --bubble-fill: #2c2c2b;
+  --bubble-highlight: #363635;
+  --reply-bubble-fill: #202020;
   --chat-link: #4cabff;
   --task-ref-line: var(--chart-2);
-  --reply-bubble-highlight: #22262c;
+  --reply-bubble-highlight: #282828;
   --switch-off: var(--border-strong);
   --switch-thumb: var(--text-on-veil);
   --switch-thumb-on: var(--switch-thumb);
-  --running-track: #2e3135;
+  --running-track: #2c2c2c;
   --accent-hover: #33290f;
   --dialog-surface: var(--popover);
   --dialog-backdrop: rgb(0 0 0 / 0.5);
@@ -365,7 +365,7 @@
   --tonal: rgb(255 255 255 / 0.05);
   /* Rex's search and filter field: a tinted capsule with no edge (palette field #484b53, S8 N1 dE00 2.48); ink-2 at 12%
      keeps the ink-2 placeholder at 4.57:1 on it (N4). */
-  --search-field: rgb(183 187 192 / 0.12);
+  --search-field: rgb(255 255 255 / 0.1);
   /* Rex's grouped settings box: the sheet one small step lighter, no edge and no rule between its rows (Settings window
      35: group #10141a on #090d13, a 3% white step). */
   --group: rgb(255 255 255 / 0.03);
@@ -374,26 +374,24 @@
   --tonal-hover: rgb(255 255 255 / 0.02);
   --primary-hover: rgb(0 0 0 / 0.12);
   --primary-press: rgb(0 0 0 / 0.24);
-  --select-fill: #45494d;
+  --select-fill: #383838;
   --field-fill: var(--card);
-  --field-hover: #25282b;
-  --select-edge: inset 0 1px 0 #74797d, inset 0 -1px 0 #74797d;
+  --field-hover: #2b2b2a;
+  --select-edge: 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.08);
   /* Rex's sidebar tile: a dark hairline outside, a lighter rim along the top (16m material). */
   /* The drop paints over the outline so the outline darkens under the shadow, as Rex's does; the rim is the bright
      line top and bottom with a short glow under it, and a faint line down the sides (tuned on Rex captures, N3). */
-  --sheet-drop: 0 4px 4px rgb(0 0 0 / 0.3), 0 0 0 1px #1a1d20;
-  --sheet-rim:
-    inset 0 1px 0 #353b44, inset 0 -1px 0 #353b44, inset 1px 0 0 #1d2127, inset -1px 0 0 #1d2127,
-    inset 0 7px 6px -6px rgb(53 59 68 / 0.8), inset 0 -7px 6px -6px rgb(53 59 68 / 0.8);
+  --sheet-drop: 0 2px 10px rgb(0 0 0 / 0.32), 0 0 0 1px #141414;
+  --sheet-rim: inset 0 1px 0 #303030, inset 0 -1px 0 #262626;
   --sheet-edge: var(--sheet-drop), var(--sheet-rim);
   --popover-edge:
-    0 0 0 0.5px #050607, inset 0 -0.5px 0 #70757b, inset 0 0 0 0.5px #54585c,
-    0 12px 32px rgb(0 0 0 / 0.5);
+    0 0 0 0.5px #050505, inset 0 -0.5px 0 #4a4a4a, inset 0 0 0 0.5px #3e3e3e,
+    0 12px 32px rgb(0 0 0 / 0.55);
   --pebble-waiting: var(--badge-attention);
   --pebble-review: var(--col-dot-done);
   --pebble-working: var(--running);
   --pebble-idle: var(--text-faint);
-  --pebble-resolved: #424549;
+  --pebble-resolved: #424241;
   --danger-line: #8c4a3e;
 }
 
@@ -500,12 +498,12 @@
   --switch-on: #005eee;
   --avatar-tint: 15%;
   --avatar-ink: 70%;
-  --bubble-fill: #eeeeee;
-  --bubble-highlight: #e4e4e5;
-  --reply-bubble-fill: #f3f3f4;
+  --bubble-fill: #e8effa;
+  --bubble-highlight: #dce7f8;
+  --reply-bubble-fill: #ffffff;
   --chat-link: #0667d8;
   --task-ref-line: var(--chart-2);
-  --reply-bubble-highlight: #e9e9ea;
+  --reply-bubble-highlight: #f4f5f6;
   --switch-off: var(--border-strong);
   --switch-thumb: #ffffff;
   --switch-thumb-on: var(--switch-thumb);

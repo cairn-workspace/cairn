@@ -145,7 +145,12 @@ export function toModelOptions(all: ModelSource[]): ModelOption[] {
   for (const source of sources) {
     const provider = source.provider ?? source.runtime;
     const providerLabel =
-      source.providerLabel || (RUNTIME_LABELS[source.runtime] ?? source.runtime);
+      source.providerLabel ||
+      (source.runtime === 'pi'
+        ? provider !== 'pi'
+          ? provider
+          : ''
+        : (RUNTIME_LABELS[source.runtime] ?? source.runtime));
     for (const m of source.models) {
       if (m.id === '') continue;
       const key = keyOf(source, m.id);

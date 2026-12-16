@@ -12,6 +12,7 @@ export interface MentionGroupEntry {
   id: string;
   label: string;
   subtitle?: string;
+  online?: boolean;
   capabilities?: MachineCapabilities;
   /** A project's chosen icon, so its row wears the glyph the sidebar shows. */
   icon?: ProjectIcon | null;
@@ -30,6 +31,7 @@ export interface InlineCompletionRow {
   label: string;
   subtitle?: string;
   fileType?: 'blob' | 'tree';
+  online?: boolean;
   capabilities?: MachineCapabilities;
   icon?: ProjectIcon | null;
 }
@@ -73,6 +75,7 @@ export function buildInlineRows(
         id: m.id,
         label: m.label,
         ...(m.subtitle !== undefined ? { subtitle: m.subtitle } : {}),
+        ...(m.online !== undefined ? { online: m.online } : {}),
         ...(m.capabilities !== undefined ? { capabilities: m.capabilities } : {}),
       }),
     ),

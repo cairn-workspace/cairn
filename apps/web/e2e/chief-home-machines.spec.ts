@@ -458,6 +458,13 @@ test('runner switcher rows render distinct OS logo icons with subtle online/offl
   const colors = await marks.evaluateAll((els) => els.map((el) => getComputedStyle(el).color));
   expect(colors[0]).not.toBe(colors[3]);
 
-  await expect(rows(page).nth(0).getByTestId('runner-online-dot')).toBeVisible();
-  await expect(rows(page).nth(3).getByTestId('runner-online-dot')).toHaveCount(0);
+  await expect(rows(page).locator('[data-testid="runner-online-dot"]')).toHaveCount(0);
+  await expect(rows(page).nth(0).locator('[data-slot="machine-presence-dot"]')).toHaveAttribute(
+    'data-online',
+    'true',
+  );
+  await expect(rows(page).nth(3).locator('[data-slot="machine-presence-dot"]')).toHaveAttribute(
+    'data-online',
+    'false',
+  );
 });

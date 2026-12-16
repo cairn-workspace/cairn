@@ -8,9 +8,13 @@ import type { TFunc } from '../i18n/translate.js';
 import type { OarContextBreakdown } from '../oar/api.js';
 
 export const MOCK_CONTEXT_PERCENT = 5;
+export const CONTEXT_PERCENT_SHOW_THRESHOLD = 75;
 
 export const METER_BTN_CLS =
   'h-7 w-auto gap-1.5 px-1.5 pointer-coarse:h-11 cursor-default rounded-(--radius-control) text-caption font-normal tabular-nums text-(--text-secondary) hover:bg-(--menu-hover) hover:text-(--text-secondary) dark:hover:bg-(--menu-hover) dark:hover:text-(--text-secondary)';
+
+const METER_PILL_BTN_CLS =
+  'h-6 min-w-6 w-auto pointer-coarse:h-11 cursor-default rounded-full px-1.5 text-caption font-normal tabular-nums text-(--text-secondary) hover:bg-(--menu-hover) hover:text-foreground dark:hover:bg-(--menu-hover) dark:hover:text-foreground';
 
 const VIEW = 24;
 const STROKE = 3;
@@ -51,6 +55,16 @@ export function formatContextTokens(n: number): string {
 
 export function contextNearCompaction(context: ContextMeterReading | null): boolean {
   return context?.compactAt !== undefined && context.tokens >= context.compactAt * NEAR_COMPACTION;
+}
+
+export function shouldShowContextPercent(
+  context: ContextMeterReading | null,
+  loading: boolean,
+): boolean {
+  if (loading || context === null) return false;
+  const percent = contextPercentOf(context);
+  if (percent === null) return false;
+  return percent >= CONTEXT_PERCENT_SHOW_THRESHOLD || contextNearCompaction(context);
 }
 
 export function contextMeterLines(t: TFunc, context: ContextMeterReading | null): string[] {
@@ -110,7 +124,10 @@ export function ContextMeterGlyph({
           pathLength={100}
           style={{ strokeDasharray: `${clampContextPercent(filled)} 100` }}
           transform={`rotate(-90 ${CX} ${CY})`}
-          className={cn('grow-arc', near && 'text-foreground')}
+          className={cn(
+            'grow-arc',
+            (near || filled >= CONTEXT_PERCENT_SHOW_THRESHOLD) && 'text-(--waiting-ink)',
+          )}
         />
       )}
       {tick !== null && (
@@ -245,6 +262,7 @@ export type ContextMeterRingProps = {
   context?: ContextMeterReading | null;
   running?: boolean;
   loading?: boolean;
+  inPill?: boolean;
   breakdown?: OarContextBreakdown | null;
   onLoadBreakdown?: (() => void) | undefined;
   onCompact?: (() => void) | undefined;
@@ -254,6 +272,7 @@ export type ContextMeterRingProps = {
 export function ContextMeterRing({
   context = null,
   loading = false,
+  inPill = false,
   breakdown = null,
   onLoadBreakdown,
   onCompact,
@@ -261,6 +280,8 @@ export function ContextMeterRing({
 }: ContextMeterRingProps) {
   const { t } = useI18n();
   const filled = contextPercentOf(context) ?? MOCK_CONTEXT_PERCENT;
+  const near = contextNearCompaction(context);
+  const showPercent = shouldShowContextPercent(context, loading);
   const lines = loading ? [t('正在加载用量…')] : contextMeterLines(t, context);
   const openable = !loading && context != null;
   const trigger = (
@@ -273,14 +294,32 @@ export function ContextMeterRing({
       data-testid="composer-context-meter"
       data-mock={context == null ? '' : undefined}
       data-percent={filled}
-      className={cn(METER_BTN_CLS, openable && 'cursor-pointer aria-expanded:bg-(--menu-hover)')}
+      data-show-percent={showPercent ? 'true' : 'false'}
+      className={cn(
+        inPill ? METER_PILL_BTN_CLS : METER_BTN_CLS,
+        showPercent && 'gap-1 px-2',
+        openable && 'cursor-pointer aria-expanded:bg-(--menu-hover)',
+      )}
     />
   );
   const glyph = (
-    <ContextMeterGlyph
-      key={loading || context == null ? 'pending' : 'read'}
-      {...contextGlyphProps(context, loading ? 0 : filled)}
-    />
+    <>
+      <ContextMeterGlyph
+        key={loading || context == null ? 'pending' : 'read'}
+        {...contextGlyphProps(context, loading ? 0 : filled)}
+      />
+      {showPercent && (
+        <span
+          data-testid="composer-context-percent"
+          className={cn(
+            'text-caption font-medium tabular-nums',
+            near ? 'text-(--waiting-ink)' : 'text-foreground',
+          )}
+        >
+          {filled}%
+        </span>
+      )}
+    </>
   );
   const tip = (
     <TooltipContent side="top" sideOffset={8} className="flex-col items-start gap-0.5">
