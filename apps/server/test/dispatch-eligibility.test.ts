@@ -1,9 +1,16 @@
-import { OAR_MANAGED_HARNESSES } from '@cairn/shared';
+import {
+  type MachineCapabilities,
+  OAR_MANAGED_HARNESSES,
+  type OarRuntimeInventoryEntry,
+} from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { provider as providerTable } from '../src/db/schema.js';
 import {
+  availableRuntimes,
   harnessRuntimeForProvider,
   harnessRuntimeForTeamProvider,
+  runnerVendorSignedIn,
+  stepRuntimeFor,
 } from '../src/services/dispatch-eligibility.js';
 import { bootServer } from './helpers.js';
 
@@ -58,5 +65,308 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
     } finally {
       s.dispose();
     }
+  });
+
+  test('stepRuntimeFor normalizes claude aliases, preserves backend runtimes, and defaults unknown to pi', () => {
+    expect(stepRuntimeFor('claude-code')).toBe('claude-code');
+    expect(stepRuntimeFor('claude')).toBe('claude-code');
+    expect(stepRuntimeFor('codex')).toBe('codex');
+    expect(stepRuntimeFor('kimi')).toBe('kimi');
+    expect(stepRuntimeFor('openai')).toBe('pi');
+    expect(stepRuntimeFor(null)).toBe('pi');
+    expect(stepRuntimeFor(undefined)).toBe('pi');
+  });
+
+  test('availableRuntimes orders pi and claude-code first without duplicating aliases', () => {
+    const rt = (
+      runtime: OarRuntimeInventoryEntry['runtime'],
+      installState: OarRuntimeInventoryEntry['installState'],
+      authState: OarRuntimeInventoryEntry['authState'],
+    ): OarRuntimeInventoryEntry => ({
+      runtime,
+      installState,
+      authState,
+      installable: false,
+      probedAt: 0,
+    });
+    const runtimes = availableRuntimes({
+      claudeCodeReport: null,
+      capabilities: {
+        runtimes: [
+          rt('pi', 'available', 'unsupported'),
+          rt('claude', 'available', 'logged_in'),
+          rt('codex', 'available', 'logged_in'),
+          rt('kimi', 'available', 'logged_in'),
+          rt('devin', 'not_found', 'logged_out'),
+        ],
+      },
+    });
+    expect(runtimes).toEqual(['pi', 'claude-code', 'codex', 'kimi']);
+  });
+
+  test('runnerVendorSignedIn evaluates capabilities.accounts with paused, limited, and devinStaticKeyed rules', () => {
+    const caps = (extra: Partial<MachineCapabilities>): MachineCapabilities => ({
+      mcpServers: [],
+      skills: [],
+      ...extra,
+    });
+
+    expect(
+      runnerVendorSignedIn(
+        {
+          capabilities: caps({
+            accounts: {
+              codex: {
+                activeAccountId: 'a1',
+                accounts: [{ id: 'a1', label: 'A1', state: 'signed-in', paused: false }],
+              },
+            },
+          }),
+        },
+        'codex',
+      ),
+    ).toBe(true);
+
+    expect(
+      runnerVendorSignedIn(
+        {
+          capabilities: caps({
+            accounts: {
+              codex: {
+                activeAccountId: 'a1',
+                accounts: [{ id: 'a1', label: 'A1', state: 'limited', paused: false }],
+              },
+            },
+          }),
+        },
+        'codex',
+      ),
+    ).toBe(true);
+
+    expect(
+      runnerVendorSignedIn(
+        {
+          capabilities: caps({
+            accounts: {
+              codex: {
+                activeAccountId: 'a1',
+                accounts: [{ id: 'a1', label: 'A1', state: 'signed-in', paused: true }],
+              },
+            },
+          }),
+        },
+        'codex',
+      ),
+    ).toBe(false);
+
+    expect(
+      runnerVendorSignedIn(
+        {
+          capabilities: caps({
+            accounts: {
+              codex: {
+                activeAccountId: null,
+                accounts: [{ id: 'a1', label: 'A1', state: 'signed-out', paused: false }],
+              },
+            },
+          }),
+        },
+        'codex',
+        { devinStaticKeyed: true },
+      ),
+    ).toBe(false);
+
+    expect(
+      runnerVendorSignedIn(
+        {
+          capabilities: caps({
+            accounts: {
+              devin: {
+                activeAccountId: null,
+                accounts: [{ id: 'd1', label: 'D1', state: 'signed-out', paused: false }],
+              },
+            },
+          }),
+        },
+        'devin',
+        { devinStaticKeyed: false },
+      ),
+    ).toBe(false);
+
+    expect(
+      runnerVendorSignedIn(
+        {
+          capabilities: caps({
+            accounts: {
+              devin: {
+                activeAccountId: null,
+                accounts: [{ id: 'd1', label: 'D1', state: 'signed-out', paused: false }],
+              },
+            },
+          }),
+        },
+        'devin',
+        { devinStaticKeyed: true },
+      ),
+    ).toBe(true);
+  });
+
+  test('runnerVendorSignedIn evaluates capabilities.runtimes inventory and legacy fallbacks', () => {
+    const caps = (extra: Partial<MachineCapabilities>): MachineCapabilities => ({
+      mcpServers: [],
+      skills: [],
+      ...extra,
+    });
+    const rt = (
+      runtime: OarRuntimeInventoryEntry['runtime'],
+      installState: OarRuntimeInventoryEntry['installState'],
+      authState: OarRuntimeInventoryEntry['authState'],
+    ): OarRuntimeInventoryEntry => ({
+      runtime,
+      installState,
+      authState,
+      installable: false,
+      probedAt: 0,
+    });
+
+    expect(
+      runnerVendorSignedIn(
+        {
+          capabilities: caps({
+            runtimes: [
+              rt('codex', 'available', 'logged_out'),
+              rt('kimi', 'available', 'logged_in'),
+            ],
+          }),
+        },
+        'kimi',
+      ),
+    ).toBe(true);
+
+    expect(
+      runnerVendorSignedIn(
+        {
+          capabilities: caps({
+            runtimes: [
+              rt('codex', 'available', 'logged_in'),
+              rt('kimi', 'available', 'logged_out'),
+            ],
+          }),
+        },
+        'kimi',
+      ),
+    ).toBe(false);
+
+    expect(
+      runnerVendorSignedIn(
+        {
+          capabilities: caps({
+            runtimes: [rt('kimi', 'not_found', 'logged_in')],
+          }),
+        },
+        'kimi',
+      ),
+    ).toBe(false);
+
+    expect(
+      runnerVendorSignedIn(
+        {
+          capabilities: caps({
+            devin: { installed: true },
+            runtimes: [rt('devin', 'available', 'logged_out')],
+          }),
+        },
+        'devin',
+        { devinStaticKeyed: false },
+      ),
+    ).toBe(false);
+
+    expect(
+      runnerVendorSignedIn(
+        {
+          capabilities: caps({
+            runtimes: [rt('devin', 'available', 'logged_out')],
+          }),
+        },
+        'devin',
+        { devinStaticKeyed: true },
+      ),
+    ).toBe(true);
+
+    expect(
+      runnerVendorSignedIn(
+        {
+          capabilities: caps({
+            runtimes: [rt('claude', 'available', 'logged_out')],
+          }),
+        },
+        'claude',
+        { devinStaticKeyed: true },
+      ),
+    ).toBe(false);
+
+    expect(
+      runnerVendorSignedIn(
+        {
+          capabilities: caps({
+            devin: { installed: true },
+            runtimes: [rt('devin', 'available', 'unknown')],
+          }),
+        },
+        'devin',
+      ),
+    ).toBe(true);
+
+    expect(
+      runnerVendorSignedIn(
+        {
+          claudeCodeReport: { login: { state: 'ok' } } as never,
+        },
+        'claude',
+      ),
+    ).toBe(true);
+    expect(
+      runnerVendorSignedIn(
+        {
+          claudeCodeReport: { login: { state: 'ok' } } as never,
+        },
+        'codex',
+      ),
+    ).toBe(false);
+
+    expect(
+      runnerVendorSignedIn(
+        { capabilities: caps({ antigravity: { installed: true, authenticated: true } }) },
+        'antigravity',
+      ),
+    ).toBe(true);
+    expect(
+      runnerVendorSignedIn(
+        { capabilities: caps({ antigravity: { installed: true, authenticated: false } }) },
+        'antigravity',
+      ),
+    ).toBe(false);
+    expect(
+      runnerVendorSignedIn(
+        { capabilities: caps({ antigravity: { installed: true, authenticated: true } }) },
+        'kimi',
+      ),
+    ).toBe(false);
+
+    expect(
+      runnerVendorSignedIn({ capabilities: caps({ devin: { installed: true } }) }, 'devin'),
+    ).toBe(true);
+    expect(
+      runnerVendorSignedIn({ capabilities: caps({ devin: { installed: true } }) }, 'kimi'),
+    ).toBe(false);
+    expect(
+      runnerVendorSignedIn({ capabilities: caps({}) }, 'devin', { devinStaticKeyed: true }),
+    ).toBe(true);
+    expect(
+      runnerVendorSignedIn({ capabilities: caps({}) }, 'devin', { devinStaticKeyed: false }),
+    ).toBe(false);
+    expect(
+      runnerVendorSignedIn({ capabilities: caps({}) }, 'kimi', { devinStaticKeyed: true }),
+    ).toBe(false);
   });
 });

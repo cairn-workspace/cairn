@@ -3914,6 +3914,7 @@
           "apps/server/test/coordinator-prompt-split.test.ts",
           "apps/server/test/desktop-routes.test.ts",
           "apps/server/test/desktop-screen.test.ts",
+          "apps/server/test/dispatch-eligibility.test.ts",
           "apps/server/test/fixture-lifecycle.test.ts",
           "apps/server/test/fresh-install-equivalence.test.ts",
           "apps/server/test/historical-migrations.test.ts",
