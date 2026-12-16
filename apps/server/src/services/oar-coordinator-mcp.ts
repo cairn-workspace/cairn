@@ -67,6 +67,7 @@ import {
   describeInspectStatus,
   describeSteerOutcome,
   describeStopOutcome,
+  sanitizeDisplayMachineName,
 } from './coordinator-tool-summary.js';
 import { type ConversationStreamHub, TeamStreamHub } from './events.js';
 import {
@@ -1398,7 +1399,9 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             deps.convHub?.publishMessage(deps.threadId, storedCall);
           }
         }
-        const resolvedMachineName = machineNameOf(dispatched.machineId ?? machineId);
+        const resolvedMachineName = sanitizeDisplayMachineName(
+          machineNameOf(dispatched.machineId ?? machineId),
+        );
         const plain = describeDispatchOutcome({
           status: dispatched.status,
           machineName: resolvedMachineName,

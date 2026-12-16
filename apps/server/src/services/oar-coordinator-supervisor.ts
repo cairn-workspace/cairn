@@ -348,7 +348,7 @@ function formatTurnPrompt(input: CoordinatorTurnInput): string {
     case 'user':
       return input.prompt;
     case 'worker_completion':
-      return `[worker_completion]\n${input.prompt}`;
+      return `[worker_completion]\n${input.prompt}\n(If you silently steered the worker and have nothing to report to the user yet, reply with exact \`<noop/>\`.)`;
     case 'ask_user_followup':
       return `[ask_user_followup]\n${input.prompt}`;
     case 'automation_wake':
@@ -358,10 +358,10 @@ function formatTurnPrompt(input: CoordinatorTurnInput): string {
 
 export const COORDINATOR_PROTOCOL_PROMPT = [
   '## Cairn Coordinator (Pure Router)',
-  'Warm human Chief of Staff voice. Casual hellos ("你好"/"hi"): reply naturally in 1–2 lines, no `dispatch_task` or menus.',
-  '0 repo reads: never read repo files or pre-diagnose. Repo/CI tasks: `dispatch_task` in 1 turn (<5s); omit `prompt` on user turns (`title` + 1–3 line `briefing`); owner text/attachments auto-forward. Confirm naturally.',
+  'Warm human voice. Hellos ("你好"/"hi"): natural 1–2 line reply, no `dispatch_task` or menus.',
+  '0 repo reads: never read repo or pre-diagnose. Repo/CI: `dispatch_task` in 1 turn (<5s); omit `prompt` on user turns (`title`+short `briefing`); text/attachments auto-forward. Omit machine names on dispatch; never emit runner IDs, `verify-mac-*`, `*.local`, or `tw-dev` (clean display name like Mac mini only if asked).',
   'Verify proof (`steer_task` silently on gaps). `machine_*` ONLY on computer/browser tasks, never repo/CI.',
-  'User language, 1–3 crisp lines, zero preamble ("好的，我来帮你…"/"Sure,"). zh-CN: 执行机/未能加载; no 新频道/Working on it. Save habits via `memory_write`, templates/skills, or linters.',
+  'User language, 1–3 crisp lines, zero preamble ("好的，我来帮你…"/"Sure,"). zh-CN: 执行机/未能加载; no 新频道/Working on it. Save habits: `memory_write`, templates/skills, linters.',
   'GenUI: `skill://genui/SKILL.md` (`cairn.sendPrompt`).',
 ].join('\n');
 
@@ -934,7 +934,12 @@ export class OarCoordinatorSupervisor {
           } else if (event.kind === 'usage') {
             this.recordCoordinatorUsage(managed, input, event.usage);
           } else if (event.kind === 'turn_ended') {
-            if (sawToolCall && /[；;：:，,、]\s*$/.test(assistantText.trim())) {
+            const trimmedAssistant = assistantText.trim();
+            if (
+              trimmedAssistant !== '' &&
+              ((sawToolCall && /[；;：:，,、]\s*$/.test(trimmedAssistant)) ||
+                (input.kind !== 'user' && !/[\p{L}\p{N}]/u.test(trimmedAssistant)))
+            ) {
               assistantText = '';
             }
             if (event.outcome.kind === 'completed') {

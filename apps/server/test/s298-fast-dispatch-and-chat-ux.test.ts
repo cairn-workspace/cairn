@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { CAIRN_WORKER_DELIVERY_INSTRUCTIONS, oarSessionOptions } from '@cairn/oar-runtime';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
+import { DEFAULT_COORDINATOR_REANCHOR_NOTE } from '../src/coordinator/prompt-split.js';
 import {
   chiefMessage,
   coordinatorInput,
@@ -14,6 +15,10 @@ import {
 import { nowMs } from '../src/lib/ids.js';
 import { openProjectChannel } from '../src/services/chief/channels.js';
 import { channelGreetingPrompt } from '../src/services/chief/prompts.js';
+import {
+  describeDispatchOutcome,
+  sanitizeDisplayMachineName,
+} from '../src/services/coordinator-tool-summary.js';
 import { COORDINATOR_CORE_TOOL_NAMES } from '../src/services/oar-coordinator-mcp.js';
 import {
   COORDINATOR_DISALLOWED_HOST_TOOLS,
@@ -207,10 +212,30 @@ describe('s298 DuskBot fast dispatch & s181 chat UX fixes', () => {
   });
 
   it('2c & 3. Coordinator protocol prompt & shared i18n enforce <5s 1-turn dispatch and CONTEXT.md copy', () => {
+    expect(COORDINATOR_PROTOCOL_PROMPT.length).toBeLessThan(800);
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/dispatch_task/);
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/0 repo reads/i);
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/执行机/);
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/未能加载/);
+    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/Omit machine names on dispatch/i);
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('verify-mac-*');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('*.local');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('tw-dev');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('Mac mini');
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toMatch(
+      /omit machine names on default dispatch replies/i,
+    );
+    expect(sanitizeDisplayMachineName('verify-mac-e7005f22')).toBeNull();
+    expect(sanitizeDisplayMachineName('Ians-Mac-mini.local')).toBe('Ians-Mac-mini');
+    expect(sanitizeDisplayMachineName('Mac mini')).toBe('Mac mini');
+    const dispatchOutcome = describeDispatchOutcome({
+      status: 'opening',
+      machineName: 'verify-mac-e7005f22',
+    });
+    expect(dispatchOutcome.summary).not.toContain('verify-mac-e7005f22');
+    expect(dispatchOutcome.note).not.toContain('verify-mac-e7005f22');
+    expect(dispatchOutcome.note).not.toContain('which computer');
+    expect(dispatchOutcome.note).toMatch(/omit machine names in default dispatch confirmations/i);
 
     expect(channelGreetingPrompt('xmon', 'DuskBot', true)).not.toContain('新频道');
     expect(channelGreetingPrompt('xmon', 'DuskBot', false)).not.toContain('新频道');

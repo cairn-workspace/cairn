@@ -23,14 +23,23 @@ export interface InspectStatusInput {
   readonly machineName?: string | null;
 }
 
+const INTERNAL_EPHEMERAL_RUNNER_RE = /^verify-mac-[a-f0-9]+$/i;
+
+export function sanitizeDisplayMachineName(raw?: string | null): string | null {
+  const trimmed = raw?.trim() ?? '';
+  if (trimmed === '' || INTERNAL_EPHEMERAL_RUNNER_RE.test(trimmed)) return null;
+  const cleaned = trimmed.replace(/\.local$/i, '').trim();
+  return cleaned === '' ? null : cleaned;
+}
+
 const PLAIN_REPORT_REMINDER =
-  'Report the situation to the owner in plain everyday language (which computer, why it is waiting if not running yet, and what happens next); never quote internal status or phase codes and never talk about queues.';
+  'Report the situation to the owner in plain everyday language (whether it started or why it is waiting, and what happens next); never quote internal status or phase codes, never talk about queues, omit machine names in default dispatch confirmations, and never output runner IDs, temporary stack names (e.g. verify-mac-*), .local suffixes, or raw hostnames (mention a clean display name like Mac mini only when the owner explicitly asked to run on or inspect a specific machine).';
 
 export function describeDispatchOutcome(input: DispatchOutcomeInput): {
   readonly summary: string;
   readonly note: string;
 } {
-  const host = input.machineName?.trim() || null;
+  const host = sanitizeDisplayMachineName(input.machineName);
   switch (input.status) {
     case 'parked_offline': {
       const summary = host
@@ -67,16 +76,20 @@ export function describeDispatchOutcome(input: DispatchOutcomeInput): {
         fallback === undefined
           ? started
           : `${fallback.from} is ${fallback.reason === 'rate_limited' ? 'rate limited' : 'unavailable'}, so this task uses the next top model ${fallback.to}. ${started}`;
+      const noteLead =
+        fallback === undefined
+          ? 'Task started; Cairn will report back automatically when it finishes.'
+          : `${fallback.from} is ${fallback.reason === 'rate_limited' ? 'rate limited' : 'unavailable'}, so this task uses the next top model ${fallback.to}. Task started; Cairn will report back automatically when it finishes.`;
       return {
         summary,
-        note: `${summary} Briefly confirm${fallback === undefined ? '' : ' (mention the model switch in one short clause)'} and end your turn now. ${PLAIN_REPORT_REMINDER}`,
+        note: `${noteLead} Briefly confirm${fallback === undefined ? '' : ' (mention the model switch in one short clause)'} and end your turn now. ${PLAIN_REPORT_REMINDER}`,
       };
     }
   }
 }
 
 export function describeSteerOutcome(input: SteerOutcomeInput): string {
-  const host = input.machineName?.trim() || null;
+  const host = sanitizeDisplayMachineName(input.machineName);
   if (input.mode === 'live_steer') {
     return host
       ? `Follow-up message delivered to the running task on ${host}.`
@@ -100,7 +113,7 @@ export function describeStopOutcome(input: StopOutcomeInput): string {
 }
 
 export function describeInspectStatus(input: InspectStatusInput): string {
-  const host = input.machineName?.trim() || null;
+  const host = sanitizeDisplayMachineName(input.machineName);
   const onHost = host ? ` on ${host}` : '';
   switch (input.status) {
     case 'opening':

@@ -375,6 +375,7 @@ describe('OAR Coordinator Supervisor', () => {
       prompt: 'Worker finished build',
     });
     expect(wakeResult.assistantText).toContain('[worker_completion]');
+    expect(wakeResult.assistantText).toContain('<noop/>');
 
     const noTools = await runNoToolsOarTurn({
       prompt: 'Consolidate nightly memory',
@@ -2783,5 +2784,52 @@ describe('OAR Coordinator Supervisor', () => {
     coordinator.signalStop(threadId);
     await coordinator.idle();
     expect(disposed).toBe(true);
+  });
+
+  test('suppresses bare punctuation-only replies on non-user worker_completion turns', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const streamsDir = join(s.dataDir, 'streams');
+    const store = new OarStreamStore({ db: s.db, streamsDir });
+    const fake = createFakeOarRuntime({
+      onPrompt: (_input, emit, controls) => {
+        emit({
+          kind: 'frame',
+          seq: controls.seq(),
+          receivedAt: Date.now(),
+          sessionId: controls.sessionId,
+          agentPath: [],
+          body: {
+            type: 'assistant',
+            events: [
+              { kind: 'text_delta', text: '-' },
+              { kind: 'turn_ended', outcome: { kind: 'completed' } },
+            ],
+          },
+        } as unknown as RawEvent);
+        return { kind: 'accepted' } as unknown as ControlOutcome;
+      },
+    });
+    const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
+    const threadId = seedChiefThread(s);
+    const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
+      db: s.db,
+      store,
+      streamsDir,
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      registry,
+    });
+    disposables.push(() => supervisor.disposeAll());
+
+    const result = await supervisor.runTurn({
+      teamId: s.team.id,
+      threadId,
+      kind: 'worker_completion',
+      prompt: 'Worker finished build',
+    });
+    expect(result.status).toBe('completed');
+    expect(result.assistantText).toBe('');
   });
 });

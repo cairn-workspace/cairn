@@ -136,10 +136,23 @@ describe('Coordinator core prompt, plain words, reply shape, and experiment poli
     expect(COORDINATOR_REMINDER_SILENCE).toContain('in the language they wrote in');
   });
 
-  test('forbids task numbers, tool names, and internal mechanics in coordinator prompt', () => {
+  test('forbids task numbers, tool names, internal mechanics, and raw machine/runner names in coordinator prompt', () => {
+    expect(COORDINATOR_SYSTEM_PROMPT.length).toBeLessThanOrEqual(3_000);
     expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/never write a task number such as #142/);
     for (const word of ['a tool name', 'helpers', 'sub-agents', 'checkpoints', 'sessions'])
       expect(COORDINATOR_SYSTEM_PROMPT).toContain(word);
+    const talking = COORDINATOR_SYSTEM_PROMPT.slice(
+      COORDINATOR_SYSTEM_PROMPT.indexOf('<talking>'),
+      COORDINATOR_SYSTEM_PROMPT.indexOf('</talking>'),
+    );
+    expect(talking).toMatch(/runner IDs/i);
+    expect(talking).toContain('verify-mac-*');
+    expect(talking).toContain('.local');
+    expect(talking).toContain('tw-dev');
+    expect(talking).toMatch(/omit machine names in normal dispatch replies/i);
+    expect(talking).toMatch(
+      /clean display name \(e\.g\. Mac mini\) only when the user explicitly asked/i,
+    );
   });
 
   test('talking block asks for a short spoken answer first while keeping structured forms available', () => {

@@ -9,10 +9,24 @@ import {
 const STARTED = 'Started on tw-dev; Cairn will report back automatically when it finishes.';
 
 describe('describeDispatchOutcome', () => {
-  test('a plain start says only where it started', () => {
+  test('a plain start says only where it started and keeps raw runner names out of the reply note', () => {
     const plain = describeDispatchOutcome({ status: 'opening', machineName: 'tw-dev' });
     expect(plain.summary).toBe(STARTED);
     expect(plain.note).not.toContain('model switch');
+    expect(plain.note).not.toContain('which computer');
+    expect(plain.note).toMatch(/omit machine names in default dispatch confirmations/i);
+    const iso = describeDispatchOutcome({
+      status: 'opening',
+      machineName: 'verify-mac-e7005f22',
+    });
+    expect(iso.summary).not.toContain('verify-mac-e7005f22');
+    expect(iso.note).not.toContain('verify-mac-e7005f22');
+    const dotLocal = describeDispatchOutcome({
+      status: 'opening',
+      machineName: 'Mac-mini.local',
+    });
+    expect(dotLocal.summary).not.toContain('.local');
+    expect(dotLocal.summary).toContain('Mac-mini');
   });
 
   test('a rate-limited #1 is named in one short clause', () => {
