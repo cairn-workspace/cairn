@@ -1,10 +1,20 @@
-import { NOTHING_TO_STOP } from '@cairn/shared';
+import { CHIEF_MESSAGE_READ, NOTHING_TO_STOP } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, chiefThread, coordinatorInput } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
-import { stopChiefTurn, sweepOverlongChiefTurns } from '../src/services/chief-turns.js';
+import {
+  chiefPendingMessages,
+  hasEarlierLiveChiefStep,
+  hasRunningChiefTurn,
+  type StepRow,
+  steerChiefMessage,
+  stopChiefTurn,
+  sweepOverlongChiefTurns,
+  waitingStepOf,
+  withdrawChiefMessage,
+} from '../src/services/chief-turns.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();
@@ -38,9 +48,10 @@ function insertCoordinatorInput(opts: {
   state: 'pending' | 'consumed' | 'released';
   ownerMessageIds?: string[];
   kind?: 'initial' | 'steer';
+  stepId?: string;
 }) {
   const id = newUuidv7();
-  const stepId = newUuidv7();
+  const stepId = opts.stepId ?? newUuidv7();
   H.s.db
     .insert(coordinatorInput)
     .values({
@@ -201,5 +212,219 @@ describe('stopChiefTurn & sweepOverlongChiefTurns orphaned activeRun recovery', 
       nowMs(),
     );
     expect(currentActiveRun()).toEqual({ phase: 'thinking', stepId: 'run-sweep-pending' });
+  });
+});
+
+describe('hasRunningChiefTurn, hasEarlierLiveChiefStep & chiefPendingMessages', () => {
+  function stepCandidate(stepId: string): StepRow {
+    return {
+      id: stepId,
+      buildId: H.threadId,
+      kind: 'chief',
+      status: 'pending',
+      machineId: null,
+      prompt: 'hello',
+      ownerMessageIds: [],
+      claimedAt: null,
+      createdAt: nowMs(),
+      finishedAt: null,
+      holdReason: null,
+    };
+  }
+
+  test('hasRunningChiefTurn is true only for consumed initial input, false for pending or consumed steer', () => {
+    expect(hasRunningChiefTurn(H.s.db, H.threadId)).toBe(false);
+
+    insertCoordinatorInput({ state: 'pending', kind: 'initial' });
+    expect(hasRunningChiefTurn(H.s.db, H.threadId)).toBe(false);
+
+    insertCoordinatorInput({ state: 'consumed', kind: 'steer' });
+    expect(hasRunningChiefTurn(H.s.db, H.threadId)).toBe(false);
+
+    const running = insertCoordinatorInput({ state: 'consumed', kind: 'initial' });
+    setActiveRun({ phase: 'thinking', stepId: running.stepId });
+    expect(hasRunningChiefTurn(H.s.db, H.threadId)).toBe(true);
+  });
+
+  test('hasEarlierLiveChiefStep distinguishes head pending initial turn from later queued turns', () => {
+    const first = insertCoordinatorInput({ state: 'pending', kind: 'initial' });
+    const second = insertCoordinatorInput({ state: 'pending', kind: 'initial' });
+
+    expect(hasEarlierLiveChiefStep(H.s.db, stepCandidate(first.stepId))).toBe(false);
+    expect(hasEarlierLiveChiefStep(H.s.db, stepCandidate(second.stepId))).toBe(true);
+    expect(hasEarlierLiveChiefStep(H.s.db, stepCandidate('missing-step-id'))).toBe(false);
+  });
+
+  test('chiefPendingMessages reports queued pending/steer messages while skipping claimed, steer_sent, and missing user rows', () => {
+    const runningMsg = newUuidv7();
+    const headMsg = newUuidv7();
+    const secondMsg = newUuidv7();
+    const pendingSteerMsg = newUuidv7();
+    const consumedSteerMsg = newUuidv7();
+    const assistantMsg = newUuidv7();
+    insertUserMessage(runningMsg);
+    insertUserMessage(headMsg);
+    insertUserMessage(secondMsg);
+    insertUserMessage(pendingSteerMsg);
+    insertUserMessage(consumedSteerMsg);
+    H.s.db
+      .insert(chiefMessage)
+      .values({
+        id: assistantMsg,
+        threadId: H.threadId,
+        role: 'assistant',
+        content: 'reply',
+        createdAt: nowMs(),
+      })
+      .run();
+
+    insertCoordinatorInput({ state: 'pending', kind: 'initial', ownerMessageIds: [headMsg] });
+    expect(chiefPendingMessages(H.s.db, H.threadId)).toEqual([]);
+
+    insertCoordinatorInput({
+      state: 'pending',
+      kind: 'initial',
+      ownerMessageIds: [secondMsg, assistantMsg, 'missing-msg-id'],
+    });
+    insertCoordinatorInput({ state: 'pending', kind: 'steer', ownerMessageIds: [pendingSteerMsg] });
+    insertCoordinatorInput({
+      state: 'consumed',
+      kind: 'steer',
+      ownerMessageIds: [consumedSteerMsg],
+    });
+
+    expect(chiefPendingMessages(H.s.db, H.threadId)).toEqual([
+      { messageId: secondMsg, state: 'queued' },
+      { messageId: pendingSteerMsg, state: 'queued' },
+    ]);
+
+    const running = insertCoordinatorInput({
+      state: 'consumed',
+      kind: 'initial',
+      ownerMessageIds: [runningMsg],
+    });
+    setActiveRun({ phase: 'thinking', stepId: running.stepId });
+    expect(chiefPendingMessages(H.s.db, H.threadId)).toEqual([
+      { messageId: headMsg, state: 'queued' },
+      { messageId: secondMsg, state: 'queued' },
+      { messageId: pendingSteerMsg, state: 'queued' },
+    ]);
+  });
+});
+
+describe('waitingStepOf, withdrawChiefMessage & steerChiefMessage', () => {
+  test('waitingStepOf returns unstarted step owning messageId and throws 409 CHIEF_MESSAGE_READ when claimed', () => {
+    const pendingMsg = newUuidv7();
+    const runningMsg = newUuidv7();
+    insertUserMessage(pendingMsg);
+    insertUserMessage(runningMsg);
+    const pending = insertCoordinatorInput({
+      state: 'pending',
+      kind: 'initial',
+      ownerMessageIds: [pendingMsg],
+    });
+    const running = insertCoordinatorInput({
+      state: 'consumed',
+      kind: 'initial',
+      ownerMessageIds: [runningMsg],
+    });
+    setActiveRun({ phase: 'thinking', stepId: running.stepId });
+
+    expect(waitingStepOf(H.s.db, H.threadId, pendingMsg).id).toBe(pending.id);
+    expect(() => waitingStepOf(H.s.db, H.threadId, runningMsg)).toThrowError(HttpError);
+    try {
+      waitingStepOf(H.s.db, H.threadId, runningMsg);
+    } catch (err) {
+      expect((err as HttpError).status).toBe(409);
+      expect((err as HttpError).reason).toBe(CHIEF_MESSAGE_READ);
+    }
+  });
+
+  test('withdrawChiefMessage deletes pending user message, releases input, and rejects ended/running/non-user messages', async () => {
+    const pendingMsg = newUuidv7();
+    const endedMsg = newUuidv7();
+    const runningMsg = newUuidv7();
+    const steerSentMsg = newUuidv7();
+    const assistantMsg = newUuidv7();
+    insertUserMessage(pendingMsg);
+    insertUserMessage(endedMsg);
+    insertUserMessage(runningMsg);
+    insertUserMessage(steerSentMsg);
+    H.s.db
+      .insert(chiefMessage)
+      .values({
+        id: assistantMsg,
+        threadId: H.threadId,
+        role: 'assistant',
+        content: 'reply',
+        createdAt: nowMs(),
+      })
+      .run();
+
+    const pending = insertCoordinatorInput({
+      state: 'pending',
+      kind: 'initial',
+      ownerMessageIds: [pendingMsg],
+    });
+    const running = insertCoordinatorInput({
+      state: 'consumed',
+      kind: 'initial',
+      ownerMessageIds: [runningMsg],
+    });
+    setActiveRun({ phase: 'thinking', stepId: running.stepId });
+    insertCoordinatorInput({
+      state: 'consumed',
+      kind: 'steer',
+      ownerMessageIds: [steerSentMsg],
+      stepId: running.stepId,
+    });
+
+    await expect(withdrawChiefMessage(deps(), H.teamId, H.threadId, pendingMsg)).resolves.toEqual({
+      ok: true,
+    });
+    expect(
+      H.s.db.select().from(chiefMessage).where(eq(chiefMessage.id, pendingMsg)).get(),
+    ).toBeUndefined();
+    expect(
+      H.s.db.select().from(coordinatorInput).where(eq(coordinatorInput.id, pending.id)).get()
+        ?.state,
+    ).toBe('released');
+
+    await expect(
+      withdrawChiefMessage(deps(), H.teamId, H.threadId, assistantMsg),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      withdrawChiefMessage(deps(), H.teamId, H.threadId, endedMsg),
+    ).rejects.toMatchObject({
+      status: 409,
+      reason: NOTHING_TO_STOP,
+    });
+    setActiveRun({ phase: 'thinking', stepId: running.stepId });
+    await expect(
+      withdrawChiefMessage(deps(), H.teamId, H.threadId, runningMsg),
+    ).rejects.toMatchObject({ status: 409, reason: CHIEF_MESSAGE_READ });
+    await expect(
+      withdrawChiefMessage(deps(), H.teamId, H.threadId, steerSentMsg),
+    ).rejects.toMatchObject({ status: 409, reason: CHIEF_MESSAGE_READ });
+  });
+
+  test('steerChiefMessage returns steered:false without running turn and steered:true when running turn can be steered', () => {
+    const queuedMsg = newUuidv7();
+    insertUserMessage(queuedMsg);
+    const queued = insertCoordinatorInput({
+      state: 'pending',
+      kind: 'initial',
+      ownerMessageIds: [queuedMsg],
+    });
+
+    expect(steerChiefMessage(deps(), H.teamId, H.threadId, queuedMsg)).toEqual({ steered: false });
+
+    const running = insertCoordinatorInput({ state: 'consumed', kind: 'initial' });
+    setActiveRun({ phase: 'thinking', stepId: running.stepId });
+
+    expect(steerChiefMessage(deps(), H.teamId, H.threadId, queuedMsg)).toEqual({ steered: true });
+    expect(
+      H.s.db.select().from(coordinatorInput).where(eq(coordinatorInput.id, queued.id)).get()?.kind,
+    ).toBe('steer');
   });
 });
