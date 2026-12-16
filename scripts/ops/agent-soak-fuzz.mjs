@@ -2,6 +2,8 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runVerifyStackSoakSession } from './agent-soak-verify-stack.mjs';
+import { DEFAULT_REPO, syncSoakFailureIssues } from './self-use-failure-intake.mjs';
 import { appendSoakHistory, DEFAULT_SOAK_HISTORY } from './self-use-soak-section.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -106,8 +108,11 @@ export function checkSoakInvariants({
   blankScreens = [],
   unhandledErrors = [],
   stuckTasks = [],
+  splitPaneAnomalies = [],
   messageAnomalies = [],
+  orphanProcesses = [],
   tauriIdleRssSamplesMb = [],
+  serverRssSamplesMb = [],
   serverHeapSamplesMb = [],
   featureFailures = [],
   seed = 1,
@@ -116,7 +121,7 @@ export function checkSoakInvariants({
 }) {
   const findings = [];
   const repro = (step) =>
-    `node scripts/ops/agent-soak-fuzz.mjs --seed ${seed} --max-steps ${Math.max(1, step ?? 1)}`;
+    `node scripts/ops/agent-soak-fuzz.mjs --verify-stack --seed ${seed} --max-steps ${Math.max(1, step ?? 1)}`;
 
   for (const b of blankScreens) {
     findings.push({
@@ -128,7 +133,7 @@ export function checkSoakInvariants({
   }
   for (const e of unhandledErrors) {
     findings.push({
-      invariant: 'unhandled_error',
+      invariant: e.source === 'crash' ? 'server_crash' : 'unhandled_error',
       step: e.step,
       detail: `${e.source}: ${e.message}`,
       reproCommand: repro(e.step),
@@ -144,12 +149,28 @@ export function checkSoakInvariants({
       });
     }
   }
+  for (const s of splitPaneAnomalies) {
+    findings.push({
+      invariant: 'split_pane_anomaly',
+      step: s.step,
+      detail: `Split pane anomaly on ${s.route ?? 'unknown'}: ${s.detail ?? 'layout broken'}`,
+      reproCommand: repro(s.step),
+    });
+  }
   for (const m of messageAnomalies) {
     findings.push({
       invariant: 'lost_or_duplicated_message',
       step: m.step,
       detail: `${m.kind} message (${m.clientMessageId ?? 'unknown'})`,
       reproCommand: repro(m.step),
+    });
+  }
+  for (const o of orphanProcesses) {
+    findings.push({
+      invariant: 'orphan_process',
+      step: o.step ?? 1,
+      detail: `Orphan process pid=${o.pid} (${o.source ?? 'ps'}): ${o.command ?? 'unknown'}`,
+      reproCommand: repro(o.step ?? 1),
     });
   }
   const maxRss = tauriIdleRssSamplesMb.length > 0 ? Math.max(...tauriIdleRssSamplesMb) : null;
@@ -160,6 +181,19 @@ export function checkSoakInvariants({
       detail: `Tauri idle RSS ${maxRss.toFixed(1)} MB >= ${tauriIdleRssLimitMb} MB limit`,
       reproCommand: repro(tauriIdleRssSamplesMb.length),
     });
+  }
+  if (serverRssSamplesMb.length >= 2) {
+    const startIdx = serverRssSamplesMb.length >= 4 ? 1 : 0;
+    const baseline = Math.max(1, serverRssSamplesMb[startIdx]);
+    const ending = serverRssSamplesMb.at(-1);
+    if (ending / baseline > memoryGrowthRatioLimit) {
+      findings.push({
+        invariant: 'memory_growth_unbounded',
+        step: serverRssSamplesMb.length,
+        detail: `Server RSS grew from ${baseline.toFixed(1)} MB to ${ending.toFixed(1)} MB (${(ending / baseline).toFixed(2)}x > ${memoryGrowthRatioLimit}x)`,
+        reproCommand: repro(serverRssSamplesMb.length),
+      });
+    }
   }
   if (serverHeapSamplesMb.length >= 2) {
     const baseline = Math.max(1, serverHeapSamplesMb[0]);
@@ -243,11 +277,56 @@ export async function runSoakSession({
   maxSteps = Number.POSITIVE_INFINITY,
   faultEverySteps = 25,
   targetUrl = process.env.CAIRN_VERIFY_URL ?? null,
+  webUrl = process.env.CAIRN_VERIFY_WEB_URL ?? null,
+  homeDir = process.env.CAIRN_VERIFY_HOME_DIR ?? null,
+  serverPid = null,
+  verifyStack = false,
+  repoRoot = REPO_ROOT,
+  artifactDir = null,
   authToken = process.env.CAIRN_VERIFY_TOKEN ?? null,
   runners = ['tw-dev-linux', 'macmini-tauri', 'temp-home-client'],
   executeStep = null,
   recordHistory = true,
+  syncIssues = false,
+  dryRun = false,
+  repo = DEFAULT_REPO,
+  issueClient = null,
 } = {}) {
+  if ((verifyStack || (targetUrl && webUrl)) && !executeStep) {
+    const liveReport = await runVerifyStackSoakSession({
+      repoRoot,
+      targetUrl,
+      webUrl,
+      homeDir,
+      serverPid,
+      artifactDir,
+      runSoakSessionFn: runSoakSession,
+      soakOptions: {
+        featureMapPath,
+        resultsPath,
+        seed,
+        durationMs,
+        maxSteps,
+        faultEverySteps,
+        authToken,
+        runners,
+        recordHistory: false,
+      },
+    });
+    if (syncIssues) {
+      liveReport.issueSync = syncSoakFailureIssues({
+        report: liveReport,
+        repo,
+        dryRun,
+        client: issueClient,
+      });
+    }
+    if (recordHistory) {
+      appendSoakHistory(liveReport, resultsPath);
+    }
+    return liveReport;
+  }
+
   const model = loadFeatureMapModel(featureMapPath);
   const rng = createSeededRng(seed);
   const startedAtMs = Date.now();
@@ -256,14 +335,16 @@ export async function runSoakSession({
   const blankScreens = [];
   const unhandledErrors = [];
   const stuckTasks = [];
+  const splitPaneAnomalies = [];
   const messageAnomalies = [];
+  const orphanProcesses = [];
   const tauriIdleRssSamplesMb = [];
+  const serverRssSamplesMb = [];
   const serverHeapSamplesMb = [];
   const featureFailures = [];
   const coveredFeatures = new Set();
   const faultsInjected = [];
 
-  // Build shuffled round-robin deck so all 47 features are exercised before repeating.
   const deck = [...model.features];
   const shuffle = (arr) => {
     for (let i = arr.length - 1; i > 0; i -= 1) {
@@ -300,8 +381,10 @@ export async function runSoakSession({
             blankScreen: false,
             unhandledError: null,
             stuckTask: null,
+            splitPaneAnomaly: null,
             messageAnomaly: null,
             tauriIdleRssMb: 92.0,
+            serverRssMb: null,
             serverHeapMb: process.memoryUsage().heapUsed / (1024 * 1024),
           };
 
@@ -315,13 +398,22 @@ export async function runSoakSession({
     if (outcome.stuckTask) {
       stuckTasks.push({ step, ...outcome.stuckTask });
     }
+    if (outcome.splitPaneAnomaly) {
+      splitPaneAnomalies.push({ step, ...outcome.splitPaneAnomaly });
+    }
     if (outcome.messageAnomaly) {
       messageAnomalies.push({ step, ...outcome.messageAnomaly });
+    }
+    if (Array.isArray(outcome.orphanProcesses)) {
+      for (const o of outcome.orphanProcesses) orphanProcesses.push({ step, ...o });
     }
     if (typeof outcome.tauriIdleRssMb === 'number') {
       tauriIdleRssSamplesMb.push(outcome.tauriIdleRssMb);
     }
-    if (typeof outcome.serverHeapMb === 'number') {
+    if (typeof outcome.serverRssMb === 'number') {
+      serverRssSamplesMb.push(outcome.serverRssMb);
+    }
+    if (typeof outcome.serverHeapMb === 'number' && serverRssSamplesMb.length === 0) {
       serverHeapSamplesMb.push(outcome.serverHeapMb);
     }
     if (!outcome.ok) {
@@ -337,8 +429,11 @@ export async function runSoakSession({
     blankScreens,
     unhandledErrors,
     stuckTasks,
+    splitPaneAnomalies,
     messageAnomalies,
+    orphanProcesses,
     tauriIdleRssSamplesMb,
+    serverRssSamplesMb,
     serverHeapSamplesMb,
     featureFailures,
     seed: rng.seed,
@@ -347,6 +442,7 @@ export async function runSoakSession({
   const finishedAtMs = Date.now();
   const report = {
     schema: 'agent-soak-run/1',
+    mode: executeStep ? 'custom' : targetUrl ? 'http-probe' : 'synthetic',
     startedAt,
     finishedAt: new Date(finishedAtMs).toISOString(),
     durationMs: finishedAtMs - startedAtMs,
@@ -358,9 +454,20 @@ export async function runSoakSession({
     faultsInjected: faultsInjected.length,
     faultKindsCovered: [...new Set(faultsInjected.map((f) => f.kind))],
     maxTauriIdleRssMb: tauriIdleRssSamplesMb.length > 0 ? Math.max(...tauriIdleRssSamplesMb) : null,
+    maxServerRssMb: serverRssSamplesMb.length > 0 ? Math.max(...serverRssSamplesMb) : null,
+    orphanCount: orphanProcesses.length,
     verdict: findings.length === 0 ? 'pass' : 'fail',
     findings,
   };
+
+  if (syncIssues) {
+    report.issueSync = syncSoakFailureIssues({
+      report,
+      repo,
+      dryRun,
+      client: issueClient,
+    });
+  }
 
   if (recordHistory) {
     appendSoakHistory(report, resultsPath);
@@ -371,19 +478,37 @@ export async function runSoakSession({
 function parseCli(argv) {
   const opts = {
     seed: Date.now() & 0x7fffffff,
-    durationMs: DEFAULT_DURATION_MS,
-    maxSteps: Number.POSITIVE_INFINITY,
-    faultEverySteps: 25,
+    durationMs: 25 * 60_000,
+    maxSteps: 50,
+    faultEverySteps: 10,
     resultsPath: DEFAULT_SOAK_HISTORY,
     targetUrl: process.env.CAIRN_VERIFY_URL ?? null,
+    webUrl: process.env.CAIRN_VERIFY_WEB_URL ?? null,
+    homeDir: process.env.CAIRN_VERIFY_HOME_DIR ?? null,
+    serverPid: null,
+    verifyStack: true,
+    artifactDir: null,
+    syncIssues: false,
+    dryRun: false,
+    repo: DEFAULT_REPO,
+    recordHistory: true,
     json: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
     if (flag === '--smoke') {
-      opts.durationMs = 30_000;
-      opts.maxSteps = 125;
-      opts.faultEverySteps = 25;
+      opts.durationMs = 5 * 60_000;
+      opts.maxSteps = 15;
+      opts.faultEverySteps = 3;
+      opts.verifyStack = true;
+    } else if (flag === '--verify-stack') {
+      opts.verifyStack = true;
+    } else if (flag === '--no-record') {
+      opts.recordHistory = false;
+    } else if (flag === '--sync-issues') {
+      opts.syncIssues = true;
+    } else if (flag === '--dry-run') {
+      opts.dryRun = true;
     } else if (flag === '--json') {
       opts.json = true;
     } else if (flag === '--hours') {
@@ -392,12 +517,24 @@ function parseCli(argv) {
       opts.durationMs = Number(argv[++i]);
     } else if (flag === '--max-steps') {
       opts.maxSteps = Number(argv[++i]);
+    } else if (flag === '--fault-every') {
+      opts.faultEverySteps = Number(argv[++i]);
     } else if (flag === '--seed') {
       opts.seed = Number(argv[++i]);
     } else if (flag === '--results') {
       opts.resultsPath = argv[++i];
     } else if (flag === '--target-url') {
       opts.targetUrl = argv[++i];
+    } else if (flag === '--web-url') {
+      opts.webUrl = argv[++i];
+    } else if (flag === '--home-dir') {
+      opts.homeDir = argv[++i];
+    } else if (flag === '--server-pid') {
+      opts.serverPid = Number.parseInt(argv[++i], 10);
+    } else if (flag === '--artifact-dir') {
+      opts.artifactDir = argv[++i];
+    } else if (flag === '--repo') {
+      opts.repo = argv[++i];
     } else {
       throw new Error(`Unknown flag: ${flag}`);
     }

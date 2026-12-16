@@ -286,6 +286,23 @@ export function evaluateProductionSlos(summary, thresholds = DEFAULT_SLO_THRESHO
       threshold: `< ${thresholds.tauriIdleRssMaxMb} MB`,
     });
   }
+  const soakRssGrowth =
+    typeof latestSoak?.serverRssGrowthRatio === 'number' ? latestSoak.serverRssGrowthRatio : null;
+  if (soakRssGrowth !== null && soakRssGrowth > 1.5) {
+    breaches.push({
+      slo: 'soak_server_rss_growth_ratio',
+      actual: `${soakRssGrowth.toFixed(2)}x`,
+      threshold: '<= 1.50x',
+    });
+  }
+  const soakOrphans = typeof latestSoak?.orphanCount === 'number' ? latestSoak.orphanCount : null;
+  if (soakOrphans !== null && soakOrphans > 0) {
+    breaches.push({
+      slo: 'soak_orphan_processes',
+      actual: String(soakOrphans),
+      threshold: '0',
+    });
+  }
 
   const machineProbeSpawns = Array.isArray(summary?.machineProbeSpawns)
     ? summary.machineProbeSpawns

@@ -78,6 +78,7 @@ export function normalizeFailureText(rawText) {
     )
     .replace(/\bport\s+\d{2,5}\b/gi, 'port <PORT>')
     .replace(/\b(?:0x)?(?:(?=[0-9a-f]*\d)[0-9a-f]{8,64}|[0-9a-f]{16,64})\b/gi, '<HEX>')
+    .replace(/\b\d+(?:\.\d+)?(?=(?:x|ms|s|mb|gb|kb|%)\b)/gi, '<NUM>')
     .replace(/\b\d+(?:\.\d+)?\b/g, '<NUM>')
     .replace(/\s+/g, ' ')
     .trim()
@@ -94,6 +95,7 @@ export function computeFingerprint(kind, normalizedText) {
 export function computeCauseImpact(kind, count, options = {}) {
   const safeCount = Math.max(1, Number(count) || 1);
   if (kind === 'slo_breach') return 100 + safeCount * 10;
+  if (kind === 'soak_failure') return 80 + safeCount * 10;
   if (kind === 'eval_failure') return 60 + safeCount * 10;
   const unnamedBonus = options.unnamed ? 20 : 0;
   return safeCount * 10 + unnamedBonus;
@@ -375,6 +377,59 @@ export function extractFailureCauses({
     causes.push({
       ...group,
       impact: computeCauseImpact('slo_breach', group.count),
+    });
+  }
+
+  const soakRecent = Array.isArray(summary?.agentSoak?.recent) ? summary.agentSoak.recent : [];
+  const latestSoak = soakRecent.at(-1) ?? null;
+  const soakFindings = Array.isArray(latestSoak?.findings)
+    ? latestSoak.findings
+    : Array.isArray(summary?.agentSoak?.latestFindings)
+      ? summary.agentSoak.latestFindings
+      : [];
+  const soakGroups = new Map();
+  const soakAtMs = parseTimestampMs(latestSoak?.at) ?? windowUntilMs;
+  const soakAtIso = latestSoak?.at ?? new Date(soakAtMs).toISOString();
+  for (const finding of soakFindings) {
+    const invariant = String(finding?.invariant ?? '').trim();
+    if (invariant.length === 0) continue;
+    const rawDetail = String(finding?.detail ?? invariant).trim();
+    const normalized = normalizeFailureText(`soak:${invariant}:${rawDetail}`);
+    const fingerprint = computeFingerprint('soak_failure', normalized);
+    const redactedDetail = redactString(rawDetail);
+    const repro = typeof finding?.reproCommand === 'string' ? finding.reproCommand.trim() : '';
+    const detailText = repro ? `${redactedDetail} | repro: ${repro}` : redactedDetail;
+    const existing = soakGroups.get(fingerprint);
+    if (!existing) {
+      soakGroups.set(fingerprint, {
+        kind: 'soak_failure',
+        fingerprint,
+        normalized,
+        unnamed: false,
+        summary: `Agent soak ${invariant}: ${truncateText(redactedDetail, 110)}`,
+        count: 1,
+        timestamps: [soakAtMs],
+        lastSeenMs: soakAtMs,
+        newestExample: {
+          name: `agent-soak:${invariant}`,
+          id: null,
+          failureText: detailText,
+          models: [],
+          worker: null,
+          at: soakAtIso,
+          atMs: soakAtMs,
+        },
+      });
+    } else {
+      existing.count += 1;
+      existing.timestamps.push(soakAtMs);
+    }
+  }
+
+  for (const group of soakGroups.values()) {
+    causes.push({
+      ...group,
+      impact: computeCauseImpact('soak_failure', group.count),
     });
   }
 
@@ -666,6 +721,52 @@ export function syncFailureIssues({
     cappedCount: capped.length,
     skippedExternalBilling: diagnostics.skippedExternalBilling,
   };
+}
+
+export function syncSoakFailureIssues({
+  report,
+  nowMs = Date.now(),
+  repo = DEFAULT_REPO,
+  maxOpenIssues = DEFAULT_MAX_OPEN_ISSUES,
+  closeAfterDays = DEFAULT_CLOSE_AFTER_DAYS,
+  dryRun = false,
+  client = null,
+  evidenceCommand = null,
+} = {}) {
+  const effectiveNow = parseTimestampMs(report?.finishedAt ?? report?.startedAt) ?? nowMs;
+  const cmd =
+    evidenceCommand ??
+    `node scripts/ops/agent-soak-fuzz.mjs --verify-stack --seed ${report?.seed ?? 1} --max-steps ${report?.stepsCompleted ?? 1}`;
+  const summary = {
+    window: {
+      since: report?.startedAt ?? new Date(effectiveNow).toISOString(),
+      until: report?.finishedAt ?? new Date(effectiveNow).toISOString(),
+    },
+    target: report?.mode ?? 'verify-stack',
+    topFailures: [],
+    acceptanceEvals: { runsRecorded: 0, scenarios: [] },
+    productionSlos: { ok: true, breaches: [] },
+    agentSoak: {
+      runsRecorded: 1,
+      recent: [
+        {
+          at: report?.startedAt ?? new Date(effectiveNow).toISOString(),
+          verdict: report?.verdict ?? 'pass',
+          findings: Array.isArray(report?.findings) ? report.findings : [],
+        },
+      ],
+    },
+  };
+  return syncFailureIssues({
+    summary,
+    nowMs: effectiveNow,
+    repo,
+    maxOpenIssues,
+    closeAfterDays,
+    dryRun,
+    client,
+    evidenceCommand: cmd,
+  });
 }
 
 export function formatFailureIntakeLines(result) {

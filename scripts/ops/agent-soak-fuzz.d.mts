@@ -45,10 +45,13 @@ export interface SoakStepOutcome {
   blankScreen: boolean;
   unhandledError: { source: string; message: string } | null;
   stuckTask: { taskId: string; waitMs: number; reason: string | null } | null;
+  splitPaneAnomaly?: { route?: string; detail?: string } | null;
   messageAnomaly: { kind: string; clientMessageId?: string } | null;
+  orphanProcesses?: Array<{ pid: number; source?: string; command?: string }>;
   tauriIdleRssMb: number | null;
+  serverRssMb?: number | null;
   serverHeapMb: number;
-  detail?: string;
+  detail?: string | null;
 }
 
 export interface SoakFinding {
@@ -60,6 +63,7 @@ export interface SoakFinding {
 
 export interface SoakReport {
   schema: 'agent-soak-run/1';
+  mode: string;
   startedAt: string;
   finishedAt: string;
   durationMs: number;
@@ -71,6 +75,15 @@ export interface SoakReport {
   faultsInjected: number;
   faultKindsCovered: SoakFaultKind[];
   maxTauriIdleRssMb: number | null;
+  maxServerRssMb?: number | null;
+  serverRssBaselineMb?: number | null;
+  serverRssEndingMb?: number | null;
+  serverRssGrowthRatio?: number | null;
+  orphanCount?: number;
+  blankScreenCount?: number;
+  stuckTaskCount?: number;
+  splitPaneAnomalyCount?: number;
+  crashCount?: number;
   verdict: 'pass' | 'fail';
   findings: SoakFinding[];
 }
@@ -83,10 +96,20 @@ export interface RunSoakOptions {
   maxSteps?: number;
   faultEverySteps?: number;
   targetUrl?: string | null;
+  webUrl?: string | null;
+  homeDir?: string | null;
+  serverPid?: number | null;
+  verifyStack?: boolean;
+  repoRoot?: string;
+  artifactDir?: string | null;
   authToken?: string | null;
   runners?: string[];
   executeStep?: (ctx: SoakStepContext) => Promise<SoakStepOutcome>;
   recordHistory?: boolean;
+  syncIssues?: boolean;
+  dryRun?: boolean;
+  repo?: string;
+  issueClient?: unknown;
 }
 
 export declare function runSoakSession(options?: RunSoakOptions): Promise<SoakReport>;

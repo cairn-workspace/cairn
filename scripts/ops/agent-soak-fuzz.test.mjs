@@ -12,6 +12,7 @@ import {
   loadFeatureMapModel,
   runSoakSession,
 } from './agent-soak-fuzz.mjs';
+import { evaluateProductionSlos } from './coverage-fuzz-sim.mjs';
 import { formatSoakSection, readSoakHistory, soakSection } from './self-use-soak-section.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../..');
@@ -124,13 +125,87 @@ test('runSoakSession walks s167 feature map with scheduled fault injection and w
   }
 });
 
-test('nightly systemd timer and service exist for agent soak', () => {
+test('nightly systemd timer and service exist for daily isolated verify-cairn agent soak', () => {
   const svcPath = join(REPO_ROOT, 'scripts/ops/systemd/cairn-agent-soak.service');
   const timerPath = join(REPO_ROOT, 'scripts/ops/systemd/cairn-agent-soak.timer');
   assert.ok(existsSync(svcPath), 'cairn-agent-soak.service exists');
   assert.ok(existsSync(timerPath), 'cairn-agent-soak.timer exists');
   const svc = readFileSync(svcPath, 'utf8');
   const timer = readFileSync(timerPath, 'utf8');
-  assert.match(svc, /(?:coverage-fuzz-sim|agent-soak-fuzz)\.mjs/);
+  assert.match(svc, /agent-soak-fuzz\.mjs --verify-stack --sync-issues/);
+  assert.match(svc, /ExecStartPre=%h\/cairn-eval\/eval-checkout\.sh/);
   assert.match(timer, /OnCalendar=/);
+});
+
+test('checkSoakInvariants flags server RSS >1.5x, orphan processes, split-pane anomalies, and server crashes', () => {
+  const findings = checkSoakInvariants({
+    unhandledErrors: [{ step: 2, source: 'crash', message: 'server exited code=1' }],
+    splitPaneAnomalies: [{ step: 3, route: '/app/project/p1', detail: 'zero height split pane' }],
+    orphanProcesses: [{ step: 4, pid: 99999, source: 'ps', command: 'node stray-daemon' }],
+    serverRssSamplesMb: [45, 50, 62, 82],
+    seed: 21399,
+  });
+  const types = new Set(findings.map((f) => f.invariant));
+  assert.ok(types.has('server_crash'));
+  assert.ok(types.has('split_pane_anomaly'));
+  assert.ok(types.has('orphan_process'));
+  assert.ok(types.has('memory_growth_unbounded'));
+  assert.ok(
+    findings.every(
+      (f) => f.reproCommand.includes('--verify-stack') && f.reproCommand.includes('--seed 21399'),
+    ),
+  );
+});
+
+test('soakSection and evaluateProductionSlos surface daily verify-stack RSS growth, orphans, and fault coverage', () => {
+  const section = soakSection([
+    {
+      startedAt: '2026-12-16T01:00:00Z',
+      mode: 'verify-stack',
+      verdict: 'fail',
+      durationMs: 32_000,
+      stepsCompleted: 20,
+      featuresCovered: 20,
+      featuresTotal: 47,
+      faultsInjected: 5,
+      faultKindsCovered: [...FAULT_KINDS],
+      maxTauriIdleRssMb: null,
+      maxServerRssMb: 96.4,
+      serverRssGrowthRatio: 1.72,
+      orphanCount: 1,
+      blankScreenCount: 1,
+      stuckTaskCount: 0,
+      splitPaneAnomalyCount: 0,
+      crashCount: 0,
+      findings: [
+        {
+          invariant: 'blank_screen',
+          step: 5,
+          detail: 'Blank screen on route /app/schedules',
+          reproCommand:
+            'node scripts/ops/agent-soak-fuzz.mjs --verify-stack --seed 42 --max-steps 5',
+        },
+      ],
+      seed: 42,
+    },
+  ]);
+  assert.equal(section.latestMode, 'verify-stack');
+  assert.equal(section.latestServerRssGrowthRatio, 1.72);
+  assert.equal(section.latestOrphanCount, 1);
+  assert.equal(section.latestFindings.length, 1);
+
+  const lines = formatSoakSection(section);
+  assert.ok(lines.some((l) => l.includes('live:FAIL(1)')));
+  assert.ok(lines.some((l) => l.includes('server RSS 1.72x')));
+  assert.ok(lines.some((l) => l.includes('orphans 1')));
+  assert.ok(lines.some((l) => l.includes('faults 5/5')));
+
+  const slos = evaluateProductionSlos({
+    taskRuns: { successRateExcludingStops: 1.0 },
+    topFailures: [],
+    agentSoak: section,
+  });
+  assert.equal(slos.ok, false);
+  assert.ok(slos.breaches.some((b) => b.slo === 'soak_server_rss_growth_ratio'));
+  assert.ok(slos.breaches.some((b) => b.slo === 'soak_orphan_processes'));
 });

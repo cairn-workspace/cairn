@@ -30,24 +30,62 @@ export function appendSoakHistory(run, path = DEFAULT_SOAK_HISTORY) {
 
 /** Summarize the last N soak runs for the daily scorecard. */
 export function soakSection(runs, limit = RECENT_LIMIT) {
-  const recent = runs.slice(-limit).map((run) => ({
-    at: run.startedAt,
-    verdict: run.verdict,
-    durationMs: run.durationMs ?? 0,
-    stepsCompleted: run.stepsCompleted ?? 0,
-    featuresCovered: run.featuresCovered ?? 0,
-    featuresTotal: run.featuresTotal ?? 0,
-    faultsInjected: run.faultsInjected ?? 0,
-    findingsCount: Array.isArray(run.findings) ? run.findings.length : 0,
-    maxTauriIdleRssMb: run.maxTauriIdleRssMb ?? null,
-    seed: run.seed ?? null,
-  }));
-  return { runsRecorded: runs.length, recent };
+  const recent = runs.slice(-limit).map((run) => {
+    const findings = Array.isArray(run.findings)
+      ? run.findings.map((f) => ({
+          invariant: f.invariant,
+          step: f.step ?? null,
+          detail: f.detail ?? '',
+          reproCommand: f.reproCommand ?? '',
+        }))
+      : [];
+    return {
+      at: run.startedAt,
+      mode: run.mode ?? 'synthetic',
+      verdict: run.verdict,
+      durationMs: run.durationMs ?? 0,
+      stepsCompleted: run.stepsCompleted ?? 0,
+      featuresCovered: run.featuresCovered ?? 0,
+      featuresTotal: run.featuresTotal ?? 0,
+      faultsInjected: run.faultsInjected ?? 0,
+      faultKindsCovered: Array.isArray(run.faultKindsCovered) ? run.faultKindsCovered : [],
+      findingsCount: findings.length,
+      findings,
+      maxTauriIdleRssMb: run.maxTauriIdleRssMb ?? null,
+      maxServerRssMb: run.maxServerRssMb ?? null,
+      serverRssGrowthRatio: run.serverRssGrowthRatio ?? null,
+      orphanCount: typeof run.orphanCount === 'number' ? run.orphanCount : null,
+      blankScreenCount: typeof run.blankScreenCount === 'number' ? run.blankScreenCount : null,
+      stuckTaskCount: typeof run.stuckTaskCount === 'number' ? run.stuckTaskCount : null,
+      splitPaneAnomalyCount:
+        typeof run.splitPaneAnomalyCount === 'number' ? run.splitPaneAnomalyCount : null,
+      crashCount: typeof run.crashCount === 'number' ? run.crashCount : null,
+      issueSync: run.issueSync
+        ? {
+            created: run.issueSync.created?.length ?? 0,
+            updated: run.issueSync.updated?.length ?? 0,
+            capped: run.issueSync.cappedCount ?? 0,
+          }
+        : null,
+      seed: run.seed ?? null,
+    };
+  });
+  const latest = recent.at(-1) ?? null;
+  return {
+    runsRecorded: runs.length,
+    latestMode: latest?.mode ?? null,
+    latestVerdict: latest?.verdict ?? null,
+    latestFaultKindsCovered: latest?.faultKindsCovered ?? [],
+    latestServerRssGrowthRatio: latest?.serverRssGrowthRatio ?? null,
+    latestOrphanCount: latest?.orphanCount ?? null,
+    latestFindings: latest?.findings ?? [],
+    recent,
+  };
 }
 
 export function formatSoakSection(section) {
   if (!section || section.runsRecorded === 0) {
-    return ['8 agent soak: no run recorded yet (nightly 8h timer on tw-dev)'];
+    return ['8 agent soak: no run recorded yet (nightly verify-stack timer)'];
   }
   const marks = section.recent
     .map((r) => {
@@ -56,13 +94,26 @@ export function formatSoakSection(section) {
         r.durationMs >= 600_000
           ? `${(r.durationMs / 3_600_000).toFixed(1)}h`
           : `${Math.round(r.durationMs / 1000)}s`;
-      return `${tag}[${hrs},${r.featuresCovered}/${r.featuresTotal}]`;
+      const modePrefix = r.mode === 'verify-stack' ? 'live:' : '';
+      return `${modePrefix}${tag}[${hrs},${r.featuresCovered}/${r.featuresTotal}]`;
     })
     .join(' ');
   const latest = section.recent.at(-1);
-  const rssPart =
-    latest && latest.maxTauriIdleRssMb !== null
-      ? `; latest max Tauri idle RSS ${latest.maxTauriIdleRssMb.toFixed(1)} MB`
-      : '';
-  return ['8 agent soak (last 7 runs, oldest first):', `   ${marks}${rssPart}`];
+  const extras = [];
+  if (latest && latest.maxTauriIdleRssMb !== null) {
+    extras.push(`latest max Tauri idle RSS ${latest.maxTauriIdleRssMb.toFixed(1)} MB`);
+  }
+  if (latest && latest.serverRssGrowthRatio !== null) {
+    const peak =
+      latest.maxServerRssMb !== null ? ` (peak ${latest.maxServerRssMb.toFixed(1)} MB)` : '';
+    extras.push(`server RSS ${latest.serverRssGrowthRatio.toFixed(2)}x${peak}`);
+  }
+  if (latest && latest.orphanCount !== null) {
+    extras.push(`orphans ${latest.orphanCount}`);
+  }
+  if (latest && Array.isArray(latest.faultKindsCovered) && latest.faultKindsCovered.length > 0) {
+    extras.push(`faults ${latest.faultKindsCovered.length}/5`);
+  }
+  const extraPart = extras.length > 0 ? `; ${extras.join(', ')}` : '';
+  return ['8 agent soak (last 7 runs, oldest first):', `   ${marks}${extraPart}`];
 }

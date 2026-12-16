@@ -5,7 +5,7 @@ import {
   type PromptCacheAuditSummary,
   summarizePromptCacheAudit,
 } from '@cairn/shared/prompt-cache-audit';
-import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   chiefThread,
   coordinatorInput,
@@ -59,6 +59,7 @@ import {
 import { messageFileReferences } from '../services/message-file-references.js';
 import {
   type CoordinatorRuntimeRegistry,
+  createCoordinatorLifecycleStore,
   createCoordinatorRuntimeRegistry,
 } from '../services/oar-coordinator-runtime.js';
 import {
@@ -668,6 +669,28 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
   };
 
   const recoverOrphanedThreadsOnStartup = (): void => {
+    const lifecycleStore = createCoordinatorLifecycleStore({ db, streamsDir: options.storageDir });
+    const now = (options.now ?? nowMs)();
+    const orphanedSessions = db
+      .select({ id: session.id })
+      .from(session)
+      .where(
+        and(
+          eq(session.kind, 'coordinator'),
+          inArray(session.status, ['opening', 'active', 'stopping']),
+        ),
+      )
+      .all();
+    for (const orphan of orphanedSessions) {
+      db.update(session)
+        .set({ status: 'disposed', closedAt: now, updatedAt: now })
+        .where(eq(session.id, orphan.id))
+        .run();
+      const persisted = lifecycleStore.load(orphan.id);
+      if (persisted !== undefined && persisted.phase !== 'disposed') {
+        lifecycleStore.save({ ...persisted, phase: 'disposed' });
+      }
+    }
     for (const threadId of liveThreads()) {
       promoteOrphanedPendingSteers(db, threadId);
       settleStaleActiveRunIfIdle(threadId);

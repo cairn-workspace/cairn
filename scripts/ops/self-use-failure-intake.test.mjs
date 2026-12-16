@@ -11,6 +11,7 @@ import {
   parseAutoFailureMarker,
   parsePreviousCount,
   syncFailureIssues,
+  syncSoakFailureIssues,
 } from './self-use-failure-intake.mjs';
 
 function createFakeClient(initialOpenIssues = []) {
@@ -376,5 +377,65 @@ describe('s174 failure intake upsert, auto-close, cap, and dry-run', () => {
     assert.match(res.created[0].title, /invalid_request/);
     assert.equal(res.skippedExternalBilling, 2);
     assert.ok(formatFailureIntakeLines(res).some((l) => l.includes('skippedBilling=2')));
+  });
+
+  it('extracts and deduplicates soak_failure findings across repeated daily verify-stack runs (s213)', () => {
+    const client = createFakeClient();
+    const firstReport = {
+      startedAt: '2026-12-15T01:00:00.000Z',
+      finishedAt: '2026-12-15T01:05:00.000Z',
+      mode: 'verify-stack',
+      seed: 21301,
+      stepsCompleted: 20,
+      verdict: 'fail',
+      findings: [
+        {
+          invariant: 'blank_screen',
+          step: 3,
+          detail: 'Blank screen on route /app/schedules at http://127.0.0.1:51111',
+          reproCommand:
+            'node scripts/ops/agent-soak-fuzz.mjs --verify-stack --seed 21301 --max-steps 3',
+        },
+        {
+          invariant: 'memory_growth_unbounded',
+          step: 20,
+          detail: 'Server RSS grew from 50.0 MB to 85.0 MB (1.70x > 1.5x)',
+          reproCommand:
+            'node scripts/ops/agent-soak-fuzz.mjs --verify-stack --seed 21301 --max-steps 20',
+        },
+      ],
+    };
+    const secondReport = {
+      ...firstReport,
+      startedAt: '2026-12-16T01:00:00.000Z',
+      finishedAt: '2026-12-16T01:05:00.000Z',
+      seed: 21302,
+      findings: [
+        {
+          invariant: 'blank_screen',
+          step: 9,
+          detail: 'Blank screen on route /app/schedules at http://127.0.0.1:62222',
+          reproCommand:
+            'node scripts/ops/agent-soak-fuzz.mjs --verify-stack --seed 21302 --max-steps 9',
+        },
+        {
+          invariant: 'memory_growth_unbounded',
+          step: 20,
+          detail: 'Server RSS grew from 52.0 MB to 91.0 MB (1.75x > 1.5x)',
+          reproCommand:
+            'node scripts/ops/agent-soak-fuzz.mjs --verify-stack --seed 21302 --max-steps 20',
+        },
+      ],
+    };
+
+    const first = syncSoakFailureIssues({ report: firstReport, client, dryRun: false });
+    assert.equal(first.created.length, 2);
+    assert.equal(first.updated.length, 0);
+    assert.ok(first.created.every((c) => c.kind === 'soak_failure'));
+
+    const second = syncSoakFailureIssues({ report: secondReport, client, dryRun: false });
+    assert.equal(second.created.length, 0);
+    assert.equal(second.updated.length, 2);
+    assert.equal(client.issues.length, 2);
   });
 });

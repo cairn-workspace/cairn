@@ -16,13 +16,17 @@ import {
   chiefThread,
   coordinatorInput,
   provider as providerTable,
+  session,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { endDeadChiefTurn, sweepOverlongChiefTurns } from '../src/services/chief-turns.js';
 import { setCoordinatorWake } from '../src/services/coordinator-context.js';
 import { setCoordinatorSignal } from '../src/services/coordinator-signal.js';
 import { DEAD_TURN_MS } from '../src/services/dispatch-timeouts.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
+import {
+  createCoordinatorLifecycleStore,
+  createCoordinatorRuntimeRegistry,
+} from '../src/services/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
 import { bootServer, seedRoute, type TestServer } from './helpers.js';
@@ -1054,5 +1058,148 @@ describe('s278: coordinator stopTurn race & orphaned activeRun recovery', () => 
         .where(eq(chiefThread.id, threadId))
         .get()?.activeRun,
     ).toBeNull();
+  });
+
+  test('startCoordinator startup recovery disposes orphaned active/opening/stopping coordinator sessions without touching worker sessions (s213)', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const streamsDir = join(s.dataDir, 'coordinator');
+    const lifecycleStore = createCoordinatorLifecycleStore({ db: s.db, streamsDir });
+    const now = nowMs();
+
+    const tActive = seedChiefThread(s, 's213-orphan-active');
+    const tOpening = seedChiefThread(s, 's213-orphan-opening');
+    const tStopping = seedChiefThread(s, 's213-orphan-stopping');
+    const tIdle = seedChiefThread(s, 's213-warm-idle');
+
+    s.db
+      .insert(session)
+      .values([
+        {
+          id: 'coord-sess-active',
+          teamId: s.team.id,
+          kind: 'coordinator',
+          runtime: 'pi',
+          runtimeSessionId: 'native-active',
+          parentChiefThreadId: tActive,
+          dispatchClientMessageId: tActive,
+          status: 'active',
+          runEpoch: 3,
+          nextGlobalSeq: 5,
+          epochCursors: { '3': 2 },
+          checkpointEveryRecords: 1000,
+          createdAt: now - 30_000,
+          updatedAt: now - 10_000,
+        },
+        {
+          id: 'coord-sess-opening',
+          teamId: s.team.id,
+          kind: 'coordinator',
+          runtime: 'pi',
+          runtimeSessionId: null,
+          parentChiefThreadId: tOpening,
+          dispatchClientMessageId: tOpening,
+          status: 'opening',
+          runEpoch: 1,
+          nextGlobalSeq: 1,
+          epochCursors: {},
+          checkpointEveryRecords: 1000,
+          createdAt: now - 20_000,
+          updatedAt: now - 10_000,
+        },
+        {
+          id: 'coord-sess-stopping',
+          teamId: s.team.id,
+          kind: 'coordinator',
+          runtime: 'pi',
+          runtimeSessionId: 'native-stopping',
+          parentChiefThreadId: tStopping,
+          dispatchClientMessageId: tStopping,
+          status: 'stopping',
+          runEpoch: 2,
+          nextGlobalSeq: 3,
+          epochCursors: { '2': 1 },
+          checkpointEveryRecords: 1000,
+          createdAt: now - 20_000,
+          updatedAt: now - 10_000,
+        },
+        {
+          id: 'coord-sess-warm-idle',
+          teamId: s.team.id,
+          kind: 'coordinator',
+          runtime: 'pi',
+          runtimeSessionId: 'native-idle',
+          parentChiefThreadId: tIdle,
+          dispatchClientMessageId: tIdle,
+          status: 'warm_idle',
+          runEpoch: 1,
+          nextGlobalSeq: 2,
+          epochCursors: { '1': 0 },
+          checkpointEveryRecords: 1000,
+          createdAt: now - 20_000,
+          updatedAt: now - 10_000,
+        },
+        {
+          id: 'worker-sess-active',
+          teamId: s.team.id,
+          kind: 'worker',
+          runtime: 'pi',
+          runtimeSessionId: 'native-worker',
+          status: 'active',
+          runEpoch: 1,
+          nextGlobalSeq: 2,
+          epochCursors: { '1': 0 },
+          checkpointEveryRecords: 1000,
+          createdAt: now - 20_000,
+          updatedAt: now - 10_000,
+        },
+      ])
+      .run();
+
+    lifecycleStore.save({
+      sessionId: 'coord-sess-active',
+      nativeSessionId: 'native-active',
+      runEpoch: 3,
+      lastAckedGlobalSeq: 4,
+      nextOarSeq: 3,
+      phase: 'active',
+    });
+
+    const fake = createFakeOarRuntime();
+    const coordinator = startCoordinator({
+      machine: {
+        db: s.db,
+        hub: s.hub,
+        machineHub: s.machineHub,
+        box: s.secretBox,
+        user: s.user,
+        vapidKeys: s.vapidKeys,
+        reposDir: s.reposDir,
+        workspacesDir: s.workspacesDir,
+        attachmentsDir: s.attachmentsDir,
+        skillsDir: s.skillsDir,
+        dataDir: s.dataDir,
+        mcpConfigPath: s.ctx.mcpConfigPath,
+        convHub: s.convHub,
+        githubFetch: s.ctx.githubFetch,
+      },
+      storageDir: streamsDir,
+      logger: { info: () => {}, warn: () => {}, error: () => {} },
+      oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } }),
+      disableAutoSuggestions: true,
+      tickMs: 60_000,
+    });
+    disposables.push(() => coordinator.close());
+
+    const statusOf = (id: string) =>
+      s.db.select({ status: session.status }).from(session).where(eq(session.id, id)).get()?.status;
+
+    expect(statusOf('coord-sess-active')).toBe('disposed');
+    expect(statusOf('coord-sess-opening')).toBe('disposed');
+    expect(statusOf('coord-sess-stopping')).toBe('disposed');
+    expect(statusOf('coord-sess-warm-idle')).toBe('warm_idle');
+    expect(statusOf('worker-sess-active')).toBe('active');
+    expect(lifecycleStore.load('coord-sess-active')?.phase).toBe('disposed');
+    expect(lifecycleStore.load('coord-sess-active')?.runEpoch).toBe(3);
   });
 });
