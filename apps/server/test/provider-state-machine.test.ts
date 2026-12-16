@@ -897,4 +897,88 @@ describe('provider credential state machine', () => {
       );
     }
   });
+
+  test('classifyFailure enforces rejected-auth precedence and HTTP 403 permission boundaries', () => {
+    const db = openMemoryDb();
+    const sm = new ProviderCredentialStateMachine(db, () => 1_700_000_000_000);
+
+    const rejectedAuthWith403 = sm.recordFailure({
+      provider: 'openai',
+      credentialFingerprint: 'team-1:openai-auth-403',
+      failure: 'auth',
+      credential: 'rejected',
+      status: 403,
+      verificationUrl: 'https://verify.example/check',
+      reason: 'permission denied',
+    });
+    expect(rejectedAuthWith403.state).toBe('credential_terminal');
+
+    const nonAuthRejected = sm.recordFailure({
+      provider: 'openai',
+      credentialFingerprint: 'team-1:openai-non-auth-rejected',
+      failure: 'provider_error',
+      credential: 'rejected',
+      status: 500,
+      reason: 'upstream transient failure',
+    });
+    expect(nonAuthRejected.state).toBe('provider_error');
+
+    const bare403 = sm.recordFailure({
+      provider: 'openai',
+      credentialFingerprint: 'team-1:openai-bare-403',
+      failure: 'unknown',
+      status: 403,
+      reason: 'forbidden',
+    });
+    expect(bare403.state).toBe('permission_error');
+
+    const bare502 = sm.recordFailure({
+      provider: 'openai',
+      credentialFingerprint: 'team-1:openai-bare-502',
+      failure: 'unknown',
+      status: 502,
+      reason: 'bad gateway',
+    });
+    expect(bare502.state).toBe('provider_error');
+  });
+
+  test('recordAccountUsage maps reauth_required, unavailable, and unsupported snapshots accurately', () => {
+    const db = openMemoryDb();
+    const sm = new ProviderCredentialStateMachine(db, () => 1_700_000_000_000);
+
+    const scopeMissing = sm.recordAccountUsage({
+      provider: 'claude',
+      credentialFingerprint: 'team-1:claude-scope',
+      snapshot: { kind: 'reauth_required', reason: 'scope_missing' },
+    });
+    expect(scopeMissing.state).toBe('permission_error');
+
+    const tokenRevoked = sm.recordAccountUsage({
+      provider: 'claude',
+      credentialFingerprint: 'team-1:claude-revoked',
+      snapshot: { kind: 'reauth_required', reason: 'token_revoked' },
+    });
+    expect(tokenRevoked.state).toBe('credential_terminal');
+
+    const tokenExpired = sm.recordAccountUsage({
+      provider: 'codex',
+      credentialFingerprint: 'team-1:codex-expired',
+      snapshot: { kind: 'unavailable', reason: 'access_token_expired' },
+    });
+    expect(tokenExpired.state).toBe('credential_terminal');
+
+    const upstreamUnavailable = sm.recordAccountUsage({
+      provider: 'codex',
+      credentialFingerprint: 'team-1:codex-503',
+      snapshot: { kind: 'unavailable', reason: 'upstream_503' },
+    });
+    expect(upstreamUnavailable.state).toBe('provider_error');
+
+    const unsupported = sm.recordAccountUsage({
+      provider: 'gemini',
+      credentialFingerprint: 'team-1:gemini-unsupported',
+      snapshot: { kind: 'unsupported', reason: 'no_usage_endpoint' },
+    });
+    expect(unsupported.state).toBe('healthy');
+  });
 });
