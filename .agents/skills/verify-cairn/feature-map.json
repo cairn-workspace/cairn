@@ -2786,6 +2786,7 @@
           "apps/server/test/todo-usage-cost.test.ts",
           "apps/server/test/todos-quota-cancel.test.ts",
           "apps/server/test/token-auth.test.ts",
+          "apps/server/test/tool-guards.test.ts",
           "apps/server/test/transcript-origin-backfill.test.ts",
           "apps/server/test/unread-notifications.test.ts",
           "apps/server/test/wire.test.ts",
