@@ -1,11 +1,20 @@
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
+import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
-import { expect, onTestFinished, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { MIGRATIONS_FOLDER, migrateDatabase, openDbWithHandle } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
+import { ensureChief } from '../src/services/chief-store.js';
+import {
+  setTaskModel,
+  setThreadModel,
+  taskModel,
+  threadModel,
+} from '../src/services/conversation-model.js';
+import { bootServer, seedRoute, type TestServer } from './helpers.js';
 
 const RELAY_B = { provider: 'relay-b', modelId: 'm', thinkingLevel: null };
 
@@ -93,4 +102,272 @@ test('the upgrade moves a Coordinator-picked task model onto the task override',
   } finally {
     sqlite.close();
   }
+});
+
+function seedProvider(s: TestServer, providerId: string, modelIds: readonly string[]): void {
+  const now = Date.now();
+  s.db
+    .insert(schema.provider)
+    .values({
+      id: `prov-${providerId}`,
+      teamId: s.team.id,
+      kind: 'custom',
+      providerId,
+      label: providerId,
+      baseUrl: `https://${providerId}.example.test/v1`,
+      api: 'openai-completions',
+      authHeader: true,
+      compat: {},
+      models: modelIds.map((id) => ({ id, name: id })),
+      createdBy: s.user.id,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+}
+
+function writeWorkerStream(
+  homeDir: string,
+  sessionId: string,
+  records: ReadonlyArray<{ kind: string; payload: unknown }>,
+): void {
+  const dir = join(homeDir, 'streams');
+  mkdirSync(dir, { recursive: true });
+  const lines = records.map((record, index) =>
+    JSON.stringify({
+      v: 1,
+      sessionId,
+      runEpoch: 1,
+      globalSeq: index + 1,
+      oarSeq: index,
+      at: Date.now(),
+      kind: record.kind,
+      payload: record.payload,
+    }),
+  );
+  writeFileSync(join(dir, `${sessionId}.jsonl`), `${lines.join('\n')}\n`, 'utf8');
+}
+
+describe('conversation-model service', () => {
+  test('threadModel and setThreadModel validate offered models, handle partial profiles, and reset idle session on provider change', () => {
+    const s = bootServer({ authToken: null });
+    onTestFinished(() => s.dispose());
+
+    const chiefRow = ensureChief({ db: s.db, hub: s.hub, user: s.user }, s.team.id);
+    const now = Date.now();
+    const threadId = 'thread-conv-model';
+    s.db
+      .insert(schema.chiefThread)
+      .values({
+        id: threadId,
+        chiefId: chiefRow.id,
+        userId: s.user.id,
+        teamId: s.team.id,
+        title: 'Model test',
+        createdAt: now,
+        updatedAt: now,
+        sessionId: 'sess-initial',
+        sessionOpenedAt: now,
+        activeRun: null,
+      })
+      .run();
+
+    const partialThread = s.db
+      .select()
+      .from(schema.chiefThread)
+      .where(eq(schema.chiefThread.id, threadId))
+      .get();
+    expect(partialThread).toBeDefined();
+    if (!partialThread) return;
+    expect(threadModel(s.db, s.team.id, partialThread)).toEqual({
+      choice: null,
+      next: null,
+      projectDefault: null,
+      fromNextTurn: false,
+      out: null,
+    });
+
+    seedProvider(s, 'relay-a', ['model-a', 'model-a2']);
+    seedProvider(s, 'relay-b', ['model-b']);
+
+    seedRoute(s, 'coordinator', { provider: 'relay-a', modelId: 'model-a' });
+    const initialModel = threadModel(s.db, s.team.id, partialThread);
+    expect(initialModel.next).toEqual({ provider: 'relay-a', modelId: 'model-a' });
+    expect(initialModel.fromNextTurn).toBe(false);
+
+    const deps = { db: s.db, hub: s.hub, user: s.user };
+    expect(() =>
+      setThreadModel(deps, s.team.id, threadId, {
+        provider: 'other-provider',
+        modelId: 'model-a',
+        thinkingLevel: null,
+      }),
+    ).toThrow(/not offered by a connected model source/);
+
+    const sameProvider = setThreadModel(deps, s.team.id, threadId, {
+      provider: 'relay-a',
+      modelId: 'model-a2',
+      thinkingLevel: null,
+    });
+    expect(sameProvider.choice?.modelId).toBe('model-a2');
+    expect(
+      s.db
+        .select({ sessionId: schema.chiefThread.sessionId })
+        .from(schema.chiefThread)
+        .where(eq(schema.chiefThread.id, threadId))
+        .get()?.sessionId,
+    ).toBe('sess-initial');
+
+    const switchedProvider = setThreadModel(deps, s.team.id, threadId, {
+      provider: 'relay-b',
+      modelId: 'model-b',
+      thinkingLevel: null,
+    });
+    expect(switchedProvider.next).toEqual({ provider: 'relay-b', modelId: 'model-b' });
+    expect(
+      s.db
+        .select({ sessionId: schema.chiefThread.sessionId })
+        .from(schema.chiefThread)
+        .where(eq(schema.chiefThread.id, threadId))
+        .get()?.sessionId,
+    ).toBe('');
+
+    s.db
+      .update(schema.chiefThread)
+      .set({ sessionId: 'sess-busy', activeRun: { phase: 'running' } })
+      .where(eq(schema.chiefThread.id, threadId))
+      .run();
+    setThreadModel(deps, s.team.id, threadId, {
+      provider: 'relay-a',
+      modelId: 'model-a',
+      thinkingLevel: null,
+    });
+    expect(
+      s.db
+        .select({ sessionId: schema.chiefThread.sessionId })
+        .from(schema.chiefThread)
+        .where(eq(schema.chiefThread.id, threadId))
+        .get()?.sessionId,
+    ).toBe('sess-busy');
+
+    const cleared = setThreadModel(deps, s.team.id, threadId, null);
+    expect(cleared.choice).toBeNull();
+
+    expect(() => setThreadModel(deps, s.team.id, 'missing-thread', null)).toThrow(/chief thread/);
+  });
+
+  test('taskModel and setTaskModel resolve worker usage frames, validate offered models, reject archived tasks, and publish updates', () => {
+    const s = bootServer({ authToken: null });
+    onTestFinished(() => s.dispose());
+    const previousHome = process.env.CAIRN_HOME;
+    process.env.CAIRN_HOME = s.homeDir;
+    onTestFinished(() => {
+      if (previousHome === undefined) delete process.env.CAIRN_HOME;
+      else process.env.CAIRN_HOME = previousHome;
+    });
+
+    seedProvider(s, 'relay-a', ['model-a']);
+    seedProvider(s, 'relay-b', ['model-b']);
+    seedRoute(s, 'session', { provider: 'relay-a', modelId: 'model-a' });
+
+    const now = Date.now();
+    const projectId = 'proj-conv-model';
+    s.db
+      .insert(schema.project)
+      .values({
+        id: projectId,
+        name: 'Model project',
+        teamId: s.team.id,
+      })
+      .run();
+    const todoId = 'todo-conv-model';
+    s.db
+      .insert(schema.todo)
+      .values({
+        id: todoId,
+        teamId: s.team.id,
+        projectId,
+        title: 'Task model check',
+        phaseAt: now,
+        seqNum: 1,
+        latestBuildId: null,
+        archivedAt: null,
+      })
+      .run();
+
+    const idleTaskModel = taskModel(s.db, s.team.id, todoId);
+    expect(idleTaskModel.next).toEqual({ provider: 'relay-a', modelId: 'model-a' });
+    expect(idleTaskModel.fromNextTurn).toBe(false);
+
+    const deps = { db: s.db, hub: s.hub, user: s.user };
+    expect(() =>
+      setTaskModel(deps, s.team.id, todoId, {
+        provider: 'other-provider',
+        modelId: 'model-a',
+        thinkingLevel: null,
+      }),
+    ).toThrow(/not offered by a connected model source/);
+
+    const publishSpy = vi.spyOn(s.hub, 'publishTodoDoc');
+    const updated = setTaskModel(deps, s.team.id, todoId, {
+      provider: 'relay-b',
+      modelId: 'model-b',
+      thinkingLevel: null,
+    });
+    expect(updated.choice?.modelId).toBe('model-b');
+    expect(publishSpy).toHaveBeenCalledTimes(1);
+
+    const cleared = setTaskModel(deps, s.team.id, todoId, null);
+    expect(cleared.choice).toBeNull();
+
+    const archivedId = 'todo-conv-archived';
+    s.db
+      .insert(schema.todo)
+      .values({
+        id: archivedId,
+        teamId: s.team.id,
+        projectId,
+        title: 'Archived task',
+        phaseAt: now,
+        seqNum: 2,
+        archivedAt: now,
+      })
+      .run();
+    expect(() => setTaskModel(deps, s.team.id, archivedId, null)).toThrow(/Unarchive to continue/);
+
+    const workerSessionId = 'ws-conv-model-1';
+    s.db
+      .insert(schema.session)
+      .values({
+        id: workerSessionId,
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'pi',
+        status: 'active',
+        epochCursors: {},
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    s.db
+      .update(schema.todo)
+      .set({ latestBuildId: workerSessionId })
+      .where(eq(schema.todo.id, todoId))
+      .run();
+
+    writeWorkerStream(s.homeDir, workerSessionId, [
+      { kind: 'usage', payload: { model: 'relay-b/model-b' } },
+    ]);
+    expect(taskModel(s.db, s.team.id, todoId).fromNextTurn).toBe(true);
+
+    writeWorkerStream(s.homeDir, workerSessionId, [
+      { kind: 'usage', payload: { model: 'model-a', provider: 'relay-a' } },
+    ]);
+    expect(taskModel(s.db, s.team.id, todoId).fromNextTurn).toBe(false);
+
+    writeWorkerStream(s.homeDir, workerSessionId, [
+      { kind: 'usage', payload: { model: 'model-b', provider: 'relay-b' } },
+    ]);
+    expect(taskModel(s.db, s.team.id, todoId).fromNextTurn).toBe(true);
+  });
 });
