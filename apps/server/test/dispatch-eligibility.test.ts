@@ -1,18 +1,27 @@
 import {
+  type ClaudeCodeReport,
   type MachineCapabilities,
   OAR_MANAGED_HARNESSES,
   type OarRuntimeInventoryEntry,
 } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { provider as providerTable } from '../src/db/schema.js';
+import { machine, provider as providerTable } from '../src/db/schema.js';
 import {
+  antigravityUsable,
   availableRuntimes,
+  claudeCodeUsable,
+  devinUsable,
   harnessRuntimeForProvider,
   harnessRuntimeForTeamProvider,
+  hasDevinStaticProvider,
+  providerHasServerApiKey,
+  runnerCannotConnect,
   runnerVendorSignedIn,
+  runtimeGatePasses,
   stepRuntimeFor,
 } from '../src/services/dispatch-eligibility.js';
-import { bootServer } from './helpers.js';
+import { bootServer, insertMachine } from './helpers.js';
 
 describe('dispatch-eligibility fail-closed runtime routing', () => {
   test('never silently falls back non-Pi OAR harnesses to pi, while preserving keyed opencode-go', async () => {
@@ -368,5 +377,215 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
     expect(
       runnerVendorSignedIn({ capabilities: caps({}) }, 'kimi', { devinStaticKeyed: true }),
     ).toBe(false);
+
+    const claudeReport = (overrides: Partial<ClaudeCodeReport>): ClaudeCodeReport => ({
+      installed: true,
+      hostname: 'runner-1',
+      models: [],
+      ...overrides,
+    });
+    expect(
+      runnerVendorSignedIn(
+        { claudeCodeReport: claudeReport({ login: { state: 'expiring' } }) },
+        'claude',
+      ),
+    ).toBe(true);
+    expect(
+      runnerVendorSignedIn(
+        { claudeCodeReport: claudeReport({ login: { state: 'expired' } }) },
+        'claude',
+      ),
+    ).toBe(false);
+    expect(
+      runnerVendorSignedIn(
+        { claudeCodeReport: claudeReport({ auth: { state: 'logged-in' } }) },
+        'claude',
+      ),
+    ).toBe(true);
+    expect(
+      runnerVendorSignedIn(
+        { claudeCodeReport: claudeReport({ auth: { state: 'not-logged-in' } }) },
+        'claude',
+      ),
+    ).toBe(false);
+    expect(runnerVendorSignedIn({ claudeCodeReport: null }, 'claude')).toBe(false);
+  });
+
+  test('harnessRuntimeForProvider, providerHasServerApiKey, and hasDevinStaticProvider handle aliases and empty keys', () => {
+    const s = bootServer();
+    try {
+      expect(harnessRuntimeForProvider('claude-code')).toBe('claude');
+      expect(harnessRuntimeForProvider('openai')).toBe('pi');
+      expect(providerHasServerApiKey(s.db, s.team.id, '')).toBe(false);
+      expect(providerHasServerApiKey(s.db, s.team.id, null)).toBe(false);
+      expect(providerHasServerApiKey(s.db, s.team.id, undefined)).toBe(false);
+      expect(hasDevinStaticProvider(s.db, s.team.id)).toBe(false);
+
+      const now = Date.now();
+      s.db
+        .insert(providerTable)
+        .values({
+          id: 'prov-de-devin-static',
+          teamId: s.team.id,
+          providerId: 'devin',
+          label: 'Devin',
+          api: 'openai-completions',
+          baseUrl: 'https://api.example.invalid/v1',
+          apiKeyCipher: 'encrypted-devin-key',
+          compat: {},
+          models: [],
+          createdBy: s.user.id,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      expect(hasDevinStaticProvider(s.db, s.team.id)).toBe(true);
+    } finally {
+      s.dispose();
+    }
+  });
+
+  test('runnerCannotConnect and runtimeGatePasses enforce legacy mac sandbox TLS rules', () => {
+    const legacyMacCaps: MachineCapabilities = {
+      mcpServers: [],
+      skills: [],
+      osPlatform: 'darwin',
+      confinement: {
+        state: 'ready',
+        invocation: '00000000-0000-4000-8000-000000000001',
+        generation: 1,
+        revision: 1,
+      },
+      antigravity: { installed: true, authenticated: true },
+    };
+    const linuxCaps: MachineCapabilities = {
+      mcpServers: [],
+      skills: [],
+      osPlatform: 'linux',
+      devin: { installed: true },
+    };
+
+    expect(runnerCannotConnect(legacyMacCaps, 'devin', false)).toBe(true);
+    expect(runnerCannotConnect(legacyMacCaps, 'antigravity', false)).toBe(true);
+    expect(runnerCannotConnect(legacyMacCaps, 'antigravity', true)).toBe(false);
+    expect(runnerCannotConnect(legacyMacCaps, 'pi', false)).toBe(false);
+    expect(runnerCannotConnect(linuxCaps, 'devin', false)).toBe(false);
+
+    const legacyAntigravityMachine = { claudeCodeReport: null, capabilities: legacyMacCaps };
+    expect(runtimeGatePasses(legacyAntigravityMachine, 'antigravity')).toBe(false);
+    expect(runtimeGatePasses(legacyAntigravityMachine, 'antigravity', true)).toBe(true);
+    expect(runtimeGatePasses({ claudeCodeReport: null, capabilities: null }, 'devin')).toBe(false);
+  });
+
+  test('claudeCodeUsable, devinUsable, and antigravityUsable enforce online, availability, and login checks', () => {
+    const s = bootServer();
+    try {
+      const rt = (
+        runtime: OarRuntimeInventoryEntry['runtime'],
+        installState: OarRuntimeInventoryEntry['installState'],
+        authState: OarRuntimeInventoryEntry['authState'],
+      ): OarRuntimeInventoryEntry => ({
+        runtime,
+        installState,
+        authState,
+        installable: false,
+        probedAt: 0,
+      });
+
+      const machineCaps = (overrides: Partial<MachineCapabilities>): MachineCapabilities => ({
+        mcpServers: [],
+        skills: [],
+        ...overrides,
+      });
+
+      const claudeMachineId = insertMachine(s, { name: 'claude-box' });
+      s.db
+        .update(machine)
+        .set({
+          capabilities: machineCaps({ runtimes: [rt('claude', 'available', 'logged_out')] }),
+          claudeCodeReport: null,
+        })
+        .where(eq(machine.id, claudeMachineId))
+        .run();
+      expect(claudeCodeUsable(s.db, s.team.id)).toBe(false);
+
+      s.db
+        .update(machine)
+        .set({
+          capabilities: machineCaps({ runtimes: [rt('claude', 'available', 'logged_in')] }),
+        })
+        .where(eq(machine.id, claudeMachineId))
+        .run();
+      expect(claudeCodeUsable(s.db, s.team.id)).toBe(true);
+
+      const devinMachineId = insertMachine(s, { name: 'devin-box' });
+      s.db
+        .update(machine)
+        .set({
+          online: false,
+          capabilities: machineCaps({
+            devin: { installed: true },
+            runtimes: [rt('devin', 'available', 'logged_in')],
+          }),
+        })
+        .where(eq(machine.id, devinMachineId))
+        .run();
+      expect(devinUsable(s.db, s.team.id)).toBe(false);
+
+      s.db.update(machine).set({ online: true }).where(eq(machine.id, devinMachineId)).run();
+      expect(devinUsable(s.db, s.team.id)).toBe(true);
+
+      const now = Date.now();
+      s.db
+        .insert(providerTable)
+        .values({
+          id: 'prov-de-devin-usable',
+          teamId: s.team.id,
+          providerId: 'devin',
+          label: 'Devin',
+          api: 'openai-completions',
+          baseUrl: 'https://api.example.invalid/v1',
+          apiKeyCipher: 'encrypted-devin-key',
+          compat: {},
+          models: [],
+          createdBy: s.user.id,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      s.db
+        .update(machine)
+        .set({
+          capabilities: machineCaps({}),
+        })
+        .where(eq(machine.id, devinMachineId))
+        .run();
+      expect(devinUsable(s.db, s.team.id)).toBe(false);
+
+      s.db
+        .update(machine)
+        .set({
+          capabilities: machineCaps({ devin: { installed: false } }),
+        })
+        .where(eq(machine.id, devinMachineId))
+        .run();
+      expect(devinUsable(s.db, s.team.id)).toBe(true);
+
+      const agMachineId = insertMachine(s, { name: 'ag-box' });
+      s.db
+        .update(machine)
+        .set({
+          online: false,
+          capabilities: machineCaps({ antigravity: { installed: true, authenticated: true } }),
+        })
+        .where(eq(machine.id, agMachineId))
+        .run();
+      expect(antigravityUsable(s.db, s.team.id)).toBe(false);
+
+      s.db.update(machine).set({ online: true }).where(eq(machine.id, agMachineId)).run();
+      expect(antigravityUsable(s.db, s.team.id)).toBe(true);
+    } finally {
+      s.dispose();
+    }
   });
 });
