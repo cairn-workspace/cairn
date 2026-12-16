@@ -125,7 +125,7 @@ describe('bubbleRuns', () => {
     ]);
   });
 
-  it('a reply edge that is a table, code block or attachment keeps the block gap instead of joining', () => {
+  it('a robot reply edge that is a table or code block keeps the block gap instead of joining', () => {
     const table = '多列运行状态：\n\n| 任务 | 状态 |\n|---|---|\n| 重试 | 进行中 |';
     const runs = bubbleRuns(
       rows([
@@ -142,6 +142,32 @@ describe('bubbleRuns', () => {
       { joinsPrev: false, joinsNext: false, blockGap: true },
       { joinsPrev: false, joinsNext: false, blockGap: true },
       { joinsPrev: false, joinsNext: true, blockGap: true },
+      { joinsPrev: true, joinsNext: false },
+    ]);
+  });
+
+  it('a table-edged reply still joins the typing row and a chat block after it', () => {
+    const table = '多列运行状态：\n\n| 任务 | 状态 |\n|---|---|\n| 重试 | 进行中 |';
+    const streaming = bubbleRuns(
+      rows([
+        { kind: 'robot', id: 'r1', markdown: table, seconds: '' },
+        { kind: 'streaming', label: '正在回复' },
+      ]),
+      null,
+    );
+    expect(streaming).toEqual([
+      { joinsPrev: false, joinsNext: true },
+      { joinsPrev: true, joinsNext: false },
+    ]);
+    const chatBlock = bubbleRuns(
+      rows([
+        { kind: 'robot', id: 'r1', markdown: table, seconds: '' },
+        { kind: 'chat-block', id: 'cb1', tool: 'diff', state: 'pending' },
+      ]),
+      null,
+    );
+    expect(chatBlock).toEqual([
+      { joinsPrev: false, joinsNext: true },
       { joinsPrev: true, joinsNext: false },
     ]);
   });

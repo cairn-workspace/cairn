@@ -34,11 +34,15 @@ function opensWithLeadingChrome(
   return (startedBy?.get(item)?.length ?? 0) > 0;
 }
 
-function bubbleEdges(item: GroupedRow['item']): { first: boolean; last: boolean } {
-  if (item.kind !== 'robot' || typeof item.markdown !== 'string')
-    return { first: true, last: true };
-  const groups = chatBubbleGroups(item.markdown);
+function bubbleEdges(markdown: string | undefined): { first: boolean; last: boolean } {
+  if (typeof markdown !== 'string') return { first: true, last: true };
+  const groups = chatBubbleGroups(markdown);
   return { first: groups[0]?.bubble ?? true, last: groups.at(-1)?.bubble ?? true };
+}
+
+function meetsAtBlock(prev: GroupedRow['item'], curr: GroupedRow['item']): boolean {
+  if (prev.kind !== 'robot' || curr.kind !== 'robot') return false;
+  return !bubbleEdges(prev.markdown).last || !bubbleEdges(curr.markdown).first;
 }
 
 export function bubbleRuns(
@@ -70,7 +74,7 @@ export function bubbleRuns(
     ) {
       const prevRun = runs[prevVisibleIdx];
       const currRun = runs[n];
-      if (!bubbleEdges(prevItem).last || !bubbleEdges(item).first) {
+      if (meetsAtBlock(prevItem, item)) {
         if (currRun !== undefined) currRun.blockGap = true;
         prevVisibleIdx = n;
         continue;
