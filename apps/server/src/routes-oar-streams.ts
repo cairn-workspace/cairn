@@ -32,7 +32,7 @@ import {
   streamWriteCheckpointRequestSchema,
   streamWriteCheckpointResponseSchema,
 } from '@cairn/shared';
-import { and, desc, eq, or } from 'drizzle-orm';
+import { and, desc, eq, isNull, or } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
@@ -1168,7 +1168,13 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     const row = ctx.db
       .select()
       .from(machine)
-      .where(and(eq(machine.teamId, runner.teamId), or(eq(machine.id, id), eq(machine.name, id))))
+      .where(
+        and(
+          eq(machine.teamId, runner.teamId),
+          isNull(machine.retiredAt),
+          or(eq(machine.id, id), eq(machine.name, id)),
+        ),
+      )
       .get();
     if (row === undefined) throw new HttpError(404, `machine ${id} not found`);
     return c.json({

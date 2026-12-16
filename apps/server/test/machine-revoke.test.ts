@@ -242,6 +242,26 @@ describe('machine token revocation (#2494)', () => {
     }
   });
 
+  test('PATCH /api/machines/:id returns 404 for a revoked machine without mutating it', async () => {
+    const w = await setupWorld();
+    try {
+      const revoke = await call(w.s.app, 'POST', `/api/machines/${w.a.machineId}/revoke`);
+      expect(revoke.status).toBe(204);
+      const patch = await call(w.s.app, 'PATCH', `/api/machines/${w.a.machineId}`, {
+        body: { name: 'renamed-after-revoke' },
+      });
+      expect(patch.status).toBe(404);
+      const row = w.s.db
+        .select({ name: machineTable.name })
+        .from(machineTable)
+        .where(eq(machineTable.id, w.a.machineId))
+        .get();
+      expect(row?.name).toBe('host-a');
+    } finally {
+      w.s.dispose();
+    }
+  });
+
   test('a machine of another team is 404 and keeps its token', async () => {
     const w = await setupWorld();
     try {

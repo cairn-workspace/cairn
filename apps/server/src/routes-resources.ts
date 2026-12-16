@@ -398,7 +398,11 @@ export function createResourceRoutes(ctx: AppContext) {
 
     .patch('/api/machines/:id', zodJson(patchMachineBodySchema), (c) => {
       const id = c.req.param('id');
-      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
+      const row = ctx.db
+        .select()
+        .from(machine)
+        .where(and(eq(machine.id, id), isNull(machine.retiredAt)))
+        .get();
       if (!row) throw notFound(`machine ${id}`);
       requireTeam(ctx, row.teamId);
       const body = c.req.valid('json');

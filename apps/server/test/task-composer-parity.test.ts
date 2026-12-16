@@ -450,5 +450,10 @@ describe('task composer parity', () => {
     });
 
     expect((await resolve('skill:../../etc')).status).toBe(404);
+
+    const retiredId = insertMachine(s, { name: 'retired-box' });
+    s.db.update(machine).set({ retiredAt: nowMs() }).where(eq(machine.id, retiredId)).run();
+    expect((await resolve(`machine:${retiredId}`)).status).toBe(404);
+    expect((await resolve('machine:retired-box')).status).toBe(404);
   });
 });
