@@ -18,13 +18,16 @@ import {
 import { HttpError } from '../src/lib/errors.js';
 import {
   answerProposal,
+  CARD_ENDINGS,
   type Decision,
   dispatchActionWakes,
   proposalById,
   proposeAction,
+  requiresPersonInAppAction,
   sweepExpiredActionProposals,
 } from '../src/services/action-proposals.js';
 import { executeAction } from '../src/services/action-registry.js';
+import { BROWSER_SECRET_AUTHORIZE_ACTION } from '../src/services/browser-vault.js';
 import { upsertChiefMessage } from '../src/services/chief.js';
 import { askQuestionContentOf, cancelQuestion } from '../src/services/chief-question-store.js';
 import { answerQuestion } from '../src/services/chief-questions.js';
@@ -927,6 +930,15 @@ describe('outbound mail approval', () => {
     const res = await answerMail(s, proposalId, DECLINE_SEND_CHOICE);
     expect(res.status).toBe(200);
     expect(proposalById(s.db, proposalId)?.status).toBe('refused');
+    const declinedCard = askQuestionContentOf(
+      s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `approval-${proposalId}`))
+        .get()?.content,
+    );
+    expect(declinedCard?.answers?.[0]?.choices).toEqual([DECLINE_SEND_CHOICE]);
+    expect(declinedCard?.cancelReason).toBe(CARD_ENDINGS.refused);
     s.dispose();
   });
 
@@ -960,6 +972,15 @@ describe('outbound mail approval', () => {
     });
     expect(res.status).toBe(200);
     expect(proposalById(s.db, proposed.proposalId)?.status).toBe('executed');
+    const approvedCard = askQuestionContentOf(
+      s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `approval-${proposed.proposalId}`))
+        .get()?.content,
+    );
+    expect(approvedCard?.answers?.[0]?.choices).toEqual([SEND_CHOICE]);
+    expect(approvedCard?.cancelReason).toBe(CARD_ENDINGS.executed);
     s.dispose();
   });
 
@@ -981,6 +1002,55 @@ describe('outbound mail approval', () => {
     });
     expect(res.status).toBe(200);
     expect(proposalById(s.db, proposalId)?.status).toBe('executed');
+    s.dispose();
+  });
+
+  test('requiresPersonInAppAction and entryOf distinguish external-class, connector, browser-secret, and local actions', () => {
+    const externalEntry: ActionEntry = {
+      ...noted,
+      id: 'external.notify',
+      toolName: 'external_notify',
+      class: 'send',
+    };
+    const registry = [noted, externalEntry];
+
+    expect(requiresPersonInAppAction(noted.id, registry)).toBe(false);
+    expect(requiresPersonInAppAction(externalEntry.id, registry)).toBe(true);
+    expect(requiresPersonInAppAction('unknown.local.action', registry)).toBe(false);
+    expect(requiresPersonInAppAction('connector.cairn-mail.send', registry)).toBe(true);
+    expect(requiresPersonInAppAction(BROWSER_SECRET_AUTHORIZE_ACTION, registry)).toBe(true);
+
+    const s = world();
+    const proposed = proposeAction(s.db, {
+      teamId: s.team.id,
+      actionId: externalEntry.id,
+      targetId: 'project-a',
+      input: { projectId: 'project-a' },
+      threadId: 'thread-a',
+      scopeProjectId: 'project-a',
+      card: [
+        {
+          header: '审批',
+          question: '对外发送通知',
+          options: [
+            { label: APPROVE_CHOICE, decision: 'allow-once' },
+            { label: REFUSE_CHOICE, decision: 'refuse' },
+          ],
+        },
+      ],
+    });
+    expect(() =>
+      answerProposal(
+        { db: s.db, reposDir: s.reposDir, hub: s.hub, user: s.user, registry },
+        {
+          proposalId: proposed.proposalId,
+          teamId: s.team.id,
+          decision: 'allow-once',
+          decidedBy: s.user.id,
+          viaCard: true,
+        },
+      ),
+    ).toThrow(expect.objectContaining({ status: 403 }));
     s.dispose();
   });
 });
