@@ -310,4 +310,38 @@ describe('createReleaseWatcher', () => {
     expect(watcher.latestRunnerRelease?.()).toBe('0.1.1313');
     watcher.stop();
   });
+
+  test('stop cancels auto-started boot and poll timers and suppresses subsequent checkNow calls', async () => {
+    vi.useFakeTimers();
+    try {
+      const homeDir = makeTestTempDir('cairn-release-watcher-stop-');
+      cleanupDirs.push(homeDir);
+      const db = openMemoryDb();
+      let fetchCalls = 0;
+      const watcher = createReleaseWatcher({
+        db,
+        homeDir,
+        autoStart: true,
+        initialDelayMs: 50,
+        pollIntervalMs: 100,
+        hostUpdate: {
+          trigger: async () => {},
+        },
+        fetchImpl: async () => {
+          fetchCalls += 1;
+          return new Response('Not Found', { status: 404 });
+        },
+      });
+
+      expect(vi.getTimerCount()).toBe(2);
+      watcher.stop();
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(fetchCalls).toBe(0);
+      expect(await watcher.checkNow()).toBeNull();
+      expect(fetchCalls).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -215,6 +215,85 @@ describe('the one-time move to a Cairn-owned skills directory', () => {
     expect(w.marker()).toBeUndefined();
   });
 
+  test('skips symlinks to external files, internal directories, and nested escaping links while allowing .git and dereferencing internal file symlinks', async () => {
+    const w = world({ existing: true });
+    const outsideFile = join(w.base, 'outside-secret.txt');
+    writeFileSync(outsideFile, 'secret');
+
+    writeSkill(w.legacyDir, 'ext-file-link', skillMd('ext-file-link', '外链文件'));
+    symlinkSync(outsideFile, join(w.legacyDir, 'ext-file-link', 'secret.txt'));
+
+    writeSkill(w.legacyDir, 'dir-link', skillMd('dir-link', '目录软链'), { 'sub/a.txt': 'ok' });
+    symlinkSync(join(w.legacyDir, 'dir-link', 'sub'), join(w.legacyDir, 'dir-link', 'sub-alias'));
+
+    writeSkill(w.legacyDir, 'nested-escape', skillMd('nested-escape', '嵌套外链'), {
+      'nested/ok.txt': 'ok',
+    });
+    symlinkSync(outsideFile, join(w.legacyDir, 'nested-escape', 'nested', 'escape.txt'));
+
+    writeSkill(w.legacyDir, 'safe-skill', skillMd('safe-skill', '安全技能'), {
+      'guide.md': 'hello-guide',
+    });
+    mkdirSync(join(w.legacyDir, 'safe-skill', '.git'), { recursive: true });
+    symlinkSync(outsideFile, join(w.legacyDir, 'safe-skill', '.git', 'hooks-link'));
+    symlinkSync(
+      join(w.legacyDir, 'safe-skill', 'guide.md'),
+      join(w.legacyDir, 'safe-skill', 'guide-alias.md'),
+    );
+
+    const outcome = await w.run();
+    expect(outcome.kind).toBe('migrated');
+    if (outcome.kind !== 'migrated') return;
+    expect(outcome.copied).toEqual(['safe-skill']);
+    expect(outcome.skipped.map((s) => s.id).sort()).toEqual([
+      'dir-link',
+      'ext-file-link',
+      'nested-escape',
+    ]);
+    for (const entry of outcome.skipped) {
+      expect(entry.reason).toContain('holds a link Cairn will not follow:');
+    }
+    expect(existsSync(join(w.skillsDir, 'safe-skill', '.git'))).toBe(false);
+    const copiedAlias = join(w.skillsDir, 'safe-skill', 'guide-alias.md');
+    expect(lstatSync(copiedAlias).isSymbolicLink()).toBe(false);
+    expect(readFileSync(copiedAlias, 'utf8')).toBe('hello-guide');
+  });
+
+  test('skips legacy skills when either the skill id is already taken in another folder or the destination folder already exists', async () => {
+    const w = world({ existing: true });
+    writeSkill(w.skillsDir, 'existing-dir', skillMd('same-id', '已有 ID'));
+    writeSkill(w.legacyDir, 'legacy-other-dir', skillMd('same-id', '旧目录同 ID'));
+
+    mkdirSync(join(w.skillsDir, 'occupied-dir'), { recursive: true });
+    writeFileSync(join(w.skillsDir, 'occupied-dir', 'note.txt'), 'keep');
+    writeSkill(w.legacyDir, 'occupied-dir', skillMd('occupied-dir', '同名占位'));
+
+    const outcome = await w.run();
+    expect(outcome.kind).toBe('migrated');
+    if (outcome.kind !== 'migrated') return;
+    expect(outcome.copied).toEqual([]);
+    expect(outcome.skipped.map((s) => s.id).sort()).toEqual(['occupied-dir', 'same-id']);
+    for (const entry of outcome.skipped) {
+      expect(entry.reason).toBe('already in the Cairn skills directory');
+    }
+  });
+
+  test('cleans up staging temp directory and reports non-exists rename errors when destination is a dangling symlink', async () => {
+    const w = world({ existing: true });
+    writeSkill(w.legacyDir, 'dangling-target', skillMd('dangling-target', '目标被坏链占了'));
+    mkdirSync(w.skillsDir, { recursive: true });
+    symlinkSync(join(w.base, 'nonexistent-target'), join(w.skillsDir, 'dangling-target'));
+
+    const outcome = await w.run();
+    expect(outcome.kind).toBe('migrated');
+    if (outcome.kind !== 'migrated') return;
+    expect(outcome.copied).toEqual([]);
+    expect(outcome.skipped).toHaveLength(1);
+    expect(outcome.skipped[0]?.id).toBe('dangling-target');
+    expect(outcome.skipped[0]?.reason).not.toBe('already in the Cairn skills directory');
+    expect(existsSync(join(w.skillsDir, '.migrating'))).toBe(false);
+  });
+
   test('two starts racing on the marker both succeed', async () => {
     const w = world({ existing: true });
     writeSkill(w.legacyDir, 'deploy', skillMd('deploy', '部署'));
