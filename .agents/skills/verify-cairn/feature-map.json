@@ -2374,7 +2374,8 @@
           "scripts/ops/agent-soak-fuzz.test.mjs",
           "scripts/ops/evolver/evolver.test.mjs",
           "scripts/ops/heavy.test.mjs",
-          "scripts/ops/restore-drill.test.mjs"
+          "scripts/ops/restore-drill.test.mjs",
+          "scripts/ops/self-use-failure-intake.test.mjs"
         ]
       },
       "fakeDeps": [],
@@ -3496,7 +3497,9 @@
           "packages/shared/test/local-api-command.test.ts",
           "packages/shared/test/provider-schedules.test.ts",
           "packages/shared/test/skill-route.test.ts",
-          "packages/shared/test/vocabulary.test.ts"
+          "packages/shared/test/vocabulary.test.ts",
+          "scripts/ops/agent-soak-fuzz.test.mjs",
+          "scripts/ops/self-use-failure-intake.test.mjs"
         ]
       },
       "fakeDeps": [],
