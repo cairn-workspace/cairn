@@ -1,10 +1,11 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import {
   hasProviderUsageEndpoint,
   parseDeepSeekBalance,
   parseMoonshotBalance,
   parseOpenCodeGoUsage,
   parseOpenRouterKey,
+  readProviderUsage,
 } from '../src/services/provider-usage.js';
 
 const NOW = Date.UTC(2026, 10, 29, 4);
@@ -110,4 +111,116 @@ test('only providers with a first-party usage endpoint are probed', () => {
   for (const id of ['opencode', 'kimi-coding', 'qwen-token-plan', 'xiaomi-token-plan-ams']) {
     expect(hasProviderUsageEndpoint(id)).toBe(false);
   }
+});
+
+test('readProviderUsage probes each supported endpoint with bearer auth and parses results', async () => {
+  const cases = [
+    {
+      providerId: 'opencode-go',
+      baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+      expectedUrl: 'https://opencode.ai/inference/go/v1/usage',
+      body: { usage: { rolling: { status: 'ok', percent: 25 } } },
+      expected: {
+        windows: [{ name: 'five_hour', utilization: 0.25, resetsAt: null, observedAt: NOW }],
+        balances: [],
+      },
+    },
+    {
+      providerId: 'openrouter',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      expectedUrl: 'https://openrouter.ai/api/v1/key',
+      body: { data: { limit: null, usage: 1, limit_remaining: 42 } },
+      expected: { windows: [], balances: [{ currency: 'USD', total: 42 }] },
+    },
+    {
+      providerId: 'deepseek',
+      baseUrl: 'https://api.deepseek.com/v1',
+      expectedUrl: 'https://api.deepseek.com/user/balance',
+      body: { balance_infos: [{ currency: 'cny', total_balance: '88.5' }] },
+      expected: { windows: [], balances: [{ currency: 'CNY', total: 88.5 }] },
+    },
+    {
+      providerId: 'moonshotai',
+      baseUrl: 'https://api.moonshot.ai/v1',
+      expectedUrl: 'https://api.moonshot.ai/v1/users/me/balance',
+      body: { data: { available_balance: 19 } },
+      expected: { windows: [], balances: [{ currency: 'USD', total: 19 }] },
+    },
+    {
+      providerId: 'moonshotai-cn',
+      baseUrl: 'https://api.moonshot.cn/v1',
+      expectedUrl: 'https://api.moonshot.cn/v1/users/me/balance',
+      body: { data: { available_balance: 77 } },
+      expected: { windows: [], balances: [{ currency: 'USD', total: 77 }] },
+    },
+  ];
+
+  for (const item of cases) {
+    const fetch = vi.fn(async () => Response.json(item.body));
+    const result = await readProviderUsage(
+      { fetch, signal: new AbortController().signal, now: NOW },
+      { providerId: item.providerId, baseUrl: item.baseUrl, apiKey: 'fixture-key' },
+    );
+    expect(fetch).toHaveBeenCalledWith(
+      item.expectedUrl,
+      expect.objectContaining({
+        redirect: 'error',
+        headers: { authorization: 'Bearer fixture-key' },
+      }),
+    );
+    expect(result).toEqual(item.expected);
+  }
+});
+
+test('readProviderUsage returns empty without fetching for unknown providers or invalid URLs', async () => {
+  const fetch = vi.fn();
+  const signal = new AbortController().signal;
+
+  expect(
+    await readProviderUsage(
+      { fetch, signal, now: NOW },
+      { providerId: 'unknown-provider', baseUrl: 'https://example.com', apiKey: 'fixture-key' },
+    ),
+  ).toEqual({ windows: [], balances: [] });
+
+  for (const providerId of [
+    'opencode-go',
+    'openrouter',
+    'deepseek',
+    'moonshotai',
+    'moonshotai-cn',
+  ]) {
+    expect(
+      await readProviderUsage(
+        { fetch, signal, now: NOW },
+        { providerId, baseUrl: 'not-a-valid-url', apiKey: 'fixture-key' },
+      ),
+    ).toEqual({ windows: [], balances: [] });
+  }
+
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test('readProviderUsage returns empty on non-ok responses and network errors', async () => {
+  const signal = new AbortController().signal;
+  const badResponse = new Response('unavailable', { status: 503 });
+  expect(
+    await readProviderUsage(
+      { fetch: vi.fn(async () => badResponse), signal, now: NOW },
+      { providerId: 'deepseek', baseUrl: 'https://api.deepseek.com', apiKey: 'fixture-key' },
+    ),
+  ).toEqual({ windows: [], balances: [] });
+
+  expect(
+    await readProviderUsage(
+      {
+        fetch: vi.fn(async () => {
+          throw new Error('network down');
+        }),
+        signal,
+        now: NOW,
+      },
+      { providerId: 'deepseek', baseUrl: 'https://api.deepseek.com', apiKey: 'fixture-key' },
+    ),
+  ).toEqual({ windows: [], balances: [] });
 });
