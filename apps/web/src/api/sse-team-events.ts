@@ -40,6 +40,7 @@ const reconciled = new Set([
   'projects',
   'todos',
   'todo',
+  'todo-board',
   'tasks',
   'schedules',
   'notifications',

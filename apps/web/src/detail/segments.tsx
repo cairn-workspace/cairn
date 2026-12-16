@@ -1,4 +1,4 @@
-import type { TodoExecution, TodoWaitingOn } from '@cairn/shared';
+import type { TodoExecution, TodoSwarmSummary, TodoWaitingOn } from '@cairn/shared';
 import { workspaceFileReferences } from '@cairn/shared';
 import { cn } from 'cn';
 import { createContext, Fragment, lazy, type ReactNode, Suspense, useContext, useRef } from 'react';
@@ -83,6 +83,7 @@ export interface TodoGlance {
   buildId?: string;
   projectId?: string;
   execution?: TodoExecution;
+  swarm?: TodoSwarmSummary;
   failureReason?: string;
   waitingOn?: TodoWaitingOn;
 }

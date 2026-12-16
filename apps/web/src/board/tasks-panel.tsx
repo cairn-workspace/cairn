@@ -5,6 +5,7 @@ import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useApiMutations, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import type { PendingMergeItem } from '../chief/chief-delivery.js';
+import { hasSwarmActivity, SwarmRowBadge } from '../chief/swarm-capsule.js';
 import { useListFlip } from '../components/continuity-motion.js';
 import { RollNumber } from '../components/growth.js';
 import { ICON_BTN, ICON_BTN_ICON, IconTooltip } from '../components/icon-tooltip.js';
@@ -307,6 +308,7 @@ function PanelTaskRow({
   onToggle,
   now,
   onOpenThread,
+  onOpenBoard,
   helpers = [],
   onOpenHelper,
   readOnly = false,
@@ -321,6 +323,7 @@ function PanelTaskRow({
   moved: boolean;
   now: number;
   onOpenThread: (id: string) => void;
+  onOpenBoard?: ((id: string) => void) | undefined;
   helpers?: readonly OarSession[];
   onOpenHelper?: ((helper: OarSession, parentTodo: TaskEntry['todo']) => void) | undefined;
   readOnly?: boolean;
@@ -349,9 +352,13 @@ function PanelTaskRow({
         }}
       />
     );
+  const swarmNode = hasSwarmActivity(entry.todo.swarm) ? (
+    <SwarmRowBadge todoId={entry.todo.id} swarm={entry.todo.swarm} onOpenBoard={onOpenBoard} />
+  ) : null;
   const below =
-    relationNode === null && helperNode === null ? null : (
+    relationNode === null && helperNode === null && swarmNode === null ? null : (
       <>
+        {swarmNode}
         {relationNode}
         {helperNode}
       </>
@@ -635,6 +642,7 @@ export interface TasksPanelProps {
   now: number;
   openThreadId?: string | null;
   onOpenThread: (id: string) => void;
+  onOpenBoard?: ((id: string) => void) | undefined;
   onOpenQuestion: (question: QuestionTarget) => void;
   query?: QueryLike;
   helperSessions?: readonly OarSession[] | undefined;
@@ -656,6 +664,7 @@ export function TasksPanel({
   now,
   openThreadId = null,
   onOpenThread,
+  onOpenBoard,
   onOpenQuestion,
   query,
   helperSessions = [],
@@ -767,6 +776,7 @@ export function TasksPanel({
           onToggle={() => togglePicked(entry.todo.id)}
           now={now}
           onOpenThread={onOpenThread}
+          onOpenBoard={onOpenBoard}
           helpers={rowHelpers}
           onOpenHelper={onOpenHelper}
           readOnly={readOnly}

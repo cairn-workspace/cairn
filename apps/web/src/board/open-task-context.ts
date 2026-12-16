@@ -8,6 +8,14 @@ export type OpenTaskHandler = (todoId: string) => void;
  */
 export const OpenTaskContext = createContext<OpenTaskHandler | null>(null);
 
+export type OpenSwarmBoardHandler = (todoId: string) => void;
+
+export const OpenSwarmBoardContext = createContext<OpenSwarmBoardHandler | null>(null);
+
+export function useOpenSwarmBoard(): OpenSwarmBoardHandler | null {
+  return useContext(OpenSwarmBoardContext);
+}
+
 /** Intercepts plain left-clicks only; other surfaces keep the thread link. */
 export function useOpenTaskClick(todoId: string): (event: MouseEvent<HTMLAnchorElement>) => void {
   const openTask = useContext(OpenTaskContext);

@@ -5,7 +5,12 @@ import {
   notificationRecordSchema,
   projectUpdatedEventSchema,
   type TasksQuery,
+  type TodoBoardMember,
+  type TodoBoardMessage,
+  type TodoBoardResponse,
   type TodoRecord,
+  type TodoSwarmSummary,
+  todoBoardStreamEventSchema,
   todoRecordSchema,
 } from '@cairn/shared';
 import type { QueryClient } from '@tanstack/react-query';
@@ -57,6 +62,63 @@ function patchTaskEntries(data: TasksQuery | undefined, doc: TodoRecord): TasksQ
       ? data.entries.map((entry) => (entry.kind === 'todo' && entry.id === doc.id ? next : entry))
       : [...data.entries, next],
   };
+}
+
+export function todoBoardQueryKey(todoId: string): readonly ['todo-board', string] {
+  return ['todo-board', todoId] as const;
+}
+
+export function mergeBoardMessage(
+  current: TodoBoardResponse | undefined,
+  todoId: string,
+  event: {
+    message: TodoBoardMessage;
+    head: number;
+    summary: TodoSwarmSummary;
+    members?: readonly TodoBoardMember[] | undefined;
+  },
+): TodoBoardResponse {
+  const existing = current?.messages ?? [];
+  const filtered = existing.filter(
+    (row) => row.seq !== event.message.seq && row.id !== event.message.id,
+  );
+  const messages = [...filtered, event.message].sort((a, b) => a.seq - b.seq);
+  const members =
+    event.members !== undefined
+      ? [...event.members]
+      : event.summary.members !== undefined
+        ? [...event.summary.members]
+        : (current?.members ?? []);
+  return {
+    todoId,
+    head: Math.max(current?.head ?? 0, event.head, event.message.seq),
+    summary: event.summary,
+    members,
+    messages,
+  };
+}
+
+export function patchTodoSwarmSummary(
+  qc: QueryClient,
+  teamId: string,
+  todoId: string,
+  summary: TodoSwarmSummary,
+): void {
+  patchQueryData<TodoRecord>(qc, ['todo', todoId], (current) =>
+    current?.id === todoId ? { ...current, swarm: summary } : current,
+  );
+  patchQueryData<TodoRecord[]>(qc, ['todos', teamId], (records) =>
+    records?.map((row) => (row.id === todoId ? { ...row, swarm: summary } : row)),
+  );
+  patchQueryData<TasksQuery>(qc, ['tasks', teamId], (data) => {
+    if (data === undefined) return data;
+    return {
+      ...data,
+      entries: data.entries.map((entry) =>
+        entry.kind === 'todo' && entry.id === todoId ? { ...entry, swarm: summary } : entry,
+      ),
+    };
+  });
 }
 
 export function applyTodoDoc(qc: QueryClient, teamId: string, doc: TodoRecord): void {
@@ -186,6 +248,20 @@ export function applyTeamStreamEvent(
     case 'account_login': {
       const { data } = accountLoginEventSchema.safeParse(ev);
       if (data !== undefined) applyAccountLoginEvent(qc, data);
+      break;
+    }
+    case 'todo.board': {
+      const { data } = todoBoardStreamEventSchema.safeParse(ev);
+      if (data === undefined || data.teamId !== teamId) break;
+      patchQueryData<TodoBoardResponse>(qc, todoBoardQueryKey(data.todoId), (current) =>
+        mergeBoardMessage(current, data.todoId, {
+          message: data.message,
+          head: data.head,
+          summary: data.summary,
+          members: data.members,
+        }),
+      );
+      patchTodoSwarmSummary(qc, teamId, data.todoId, data.summary);
       break;
     }
     case 'project.updated': {

@@ -136,6 +136,7 @@ import type { FixtureSet } from './records.js';
 import { RESOURCES } from './resources.js';
 import { RUN_TRACE_SCENARIOS } from './run-trace.js';
 import { sidebarArchived } from './sidebar-archived.js';
+import { chiefSwarmBoard, chiefSwarmBoardEmpty } from './swarm-board.js';
 
 const ROUTING_SETTINGS: TeamRoutingSettings = {
   rules: [
@@ -474,6 +475,8 @@ const scenarios = {
   'chief-mermaid': chiefMermaid,
   'chief-question': chiefQuestion,
   'chief-quick-replies': chiefQuickReplies,
+  'chief-swarm-board': chiefSwarmBoard,
+  'chief-swarm-board-empty': chiefSwarmBoardEmpty,
   'chief-bubble-runs': chiefBubbleRuns,
   'chief-draft': chiefDraft,
   'sidebar-ref': sidebarRef,

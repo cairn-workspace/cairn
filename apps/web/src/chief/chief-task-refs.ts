@@ -3,6 +3,7 @@ import {
   RESEARCH_STUCK_SOURCE_KIND,
   type RouteOverride,
   type TodoExecution,
+  type TodoSwarmSummary,
   type TodoWaitingOn,
 } from '@cairn/shared';
 import type { TodoGlance } from '../detail/segments.js';
@@ -20,6 +21,7 @@ interface GlanceSource {
   latestBuildId?: string | null;
   projectId?: string;
   execution?: TodoExecution | null;
+  swarm?: TodoSwarmSummary | null;
   routeOverride?: RouteOverride | null;
   failureReason?: string | null;
   waitingOn?: TodoWaitingOn | null;
@@ -51,6 +53,7 @@ export function todoGlanceOf(todo: GlanceSource): TodoGlance {
     ...(todo.latestBuildId != null ? { buildId: todo.latestBuildId } : {}),
     ...(todo.projectId !== undefined ? { projectId: todo.projectId } : {}),
     ...(execution !== undefined ? { execution } : {}),
+    ...(todo.swarm != null ? { swarm: todo.swarm } : {}),
     ...(todo.failureReason != null && todo.failureReason.trim() !== ''
       ? { failureReason: todo.failureReason.trim() }
       : {}),

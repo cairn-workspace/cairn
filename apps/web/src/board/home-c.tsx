@@ -148,7 +148,7 @@ import {
 } from './message-jump.js';
 import { NARROW_ROUND_BTN, NarrowTopControls, useNarrowChrome } from './narrow-chrome.js';
 import { composeRequest } from './open-composer.js';
-import { OpenTaskContext } from './open-task-context.js';
+import { OpenSwarmBoardContext, OpenTaskContext } from './open-task-context.js';
 import {
   DRAWER_SECTION_PANE,
   type DrawerSection,
@@ -181,6 +181,7 @@ import { useMarkThreadRead } from './use-mark-thread-read.js';
 import { useNarrow, usePanelDocked } from './use-narrow.js';
 import {
   advancedRouteSync,
+  BOARD_PARAM,
   PANE_PARAM,
   paneOf,
   TASK_PARAM,
@@ -644,6 +645,7 @@ export const HomeC = memo(function HomeC({
     null,
   );
   const openedTaskId = activePane === 'tasks' ? searchParams.get(TASK_PARAM) : null;
+  const openedTaskBoard = openedTaskId !== null && searchParams.get(BOARD_PARAM) === '1';
   const [loadingDraft, setLoadingDraft] = useState('');
   const { chiefData } = surface;
   const chiefThreadId = chiefData.threadId ?? null;
@@ -665,6 +667,7 @@ export const HomeC = memo(function HomeC({
         pane: SidePanelPane | null;
         file: FileTarget | null;
         taskId?: string | null;
+        board?: boolean;
         tab?: 'scheduled' | null;
       },
       options: { replace?: boolean; state?: unknown; keepThread?: boolean } = {},
@@ -677,9 +680,18 @@ export const HomeC = memo(function HomeC({
       params.delete(PANE_PARAM);
       if (next.pane !== 'tasks') {
         params.delete(TASK_PARAM);
-      } else if (next.taskId !== undefined) {
-        if (next.taskId === null) params.delete(TASK_PARAM);
-        else params.set(TASK_PARAM, next.taskId);
+        params.delete(BOARD_PARAM);
+      } else {
+        if (next.taskId !== undefined) {
+          if (next.taskId === null) {
+            params.delete(TASK_PARAM);
+            params.delete(BOARD_PARAM);
+          } else {
+            params.set(TASK_PARAM, next.taskId);
+          }
+        }
+        if (next.board === true) params.set(BOARD_PARAM, '1');
+        else if (next.board === false) params.delete(BOARD_PARAM);
       }
       if (next.pane === 'artifact' && next.file !== null) {
         const withFile = withArtifact(params, next.file);
@@ -785,7 +797,22 @@ export const HomeC = memo(function HomeC({
       if (id !== null && (activePane !== 'tasks' || !sidePanelVisible)) {
         sidePanelStore.openPane(convKey, 'tasks', lifecycleCtx);
       }
-      navigateToPanelState({ pane: 'tasks', file: null, taskId: id }, { replace: true });
+      navigateToPanelState(
+        { pane: 'tasks', file: null, taskId: id, board: false },
+        { replace: true },
+      );
+    },
+    [activePane, convKey, lifecycleCtx, navigateToPanelState, sidePanelVisible],
+  );
+  const openSwarmBoardView = useCallback(
+    (id: string) => {
+      if (activePane !== 'tasks' || !sidePanelVisible) {
+        sidePanelStore.openPane(convKey, 'tasks', lifecycleCtx);
+      }
+      navigateToPanelState(
+        { pane: 'tasks', file: null, taskId: id, board: true },
+        { replace: true },
+      );
     },
     [activePane, convKey, lifecycleCtx, navigateToPanelState, sidePanelVisible],
   );
@@ -961,7 +988,11 @@ export const HomeC = memo(function HomeC({
         : undefined;
   const scopeQuestions = (node: ReactNode) => (
     <QuestionScopeContext.Provider value={questionScope}>
-      <OpenTaskContext.Provider value={openTaskView}>{node}</OpenTaskContext.Provider>
+      <OpenTaskContext.Provider value={openTaskView}>
+        <OpenSwarmBoardContext.Provider value={openSwarmBoardView}>
+          {node}
+        </OpenSwarmBoardContext.Provider>
+      </OpenTaskContext.Provider>
     </QuestionScopeContext.Provider>
   );
   const todoGlances = useMemo(
@@ -1417,6 +1448,7 @@ export const HomeC = memo(function HomeC({
         onOpenQuestion={openQuestion}
         query={tasksQuery}
         onOpenThread={openTaskView}
+        onOpenBoard={openSwarmBoardView}
         readOnly={archived !== null}
         pendingMerges={mergeNav === 'panel' ? pendingMerges : []}
         onJumpToMessage={jumpToDeliveryMessage}
@@ -2033,6 +2065,14 @@ export const HomeC = memo(function HomeC({
           <OpenedTaskDrawer
             todos={todos}
             openedTaskId={openedTaskId}
+            boardOpen={openedTaskBoard}
+            onToggleBoard={(open) =>
+              navigateToPanelState(
+                { pane: 'tasks', file: null, taskId: openedTaskId, board: open },
+                { replace: true },
+              )
+            }
+            readOnly={archived !== null}
             onOpenTask={openTaskView}
             onClose={collapsePanel}
             toolbarSlot={<SheetToolbarSlot active={layout.fullWidth} />}
