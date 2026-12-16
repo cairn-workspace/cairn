@@ -77,6 +77,12 @@ describe('Area 1: .worktreeinclude, sharedDirectories, wait-for-setup & Safe Wor
     expect(patterns).toEqual(['.env', '.env.local', 'certs/*.pem', '!certs/skip.pem']);
     expect(matchesWorktreeIncludePattern('certs/dev.pem', patterns)).toBe(true);
     expect(matchesWorktreeIncludePattern('certs/skip.pem', patterns)).toBe(false);
+    expect(matchesWorktreeIncludePattern('', patterns)).toBe(false);
+    expect(matchesWorktreeIncludePattern('./', patterns)).toBe(false);
+    expect(matchesWorktreeIncludePattern('nested/deep/secret.json', ['**/secret.json'])).toBe(true);
+    expect(matchesWorktreeIncludePattern('secret.json', ['**/secret.json'])).toBe(true);
+    expect(matchesWorktreeIncludePattern('config/a/b.yaml', ['config/**'])).toBe(true);
+    expect(matchesWorktreeIncludePattern('other/a/b.yaml', ['config/**'])).toBe(false);
 
     const copied = copyWorktreeIncludes({ sourceDir, targetDir });
     expect(copied.sort()).toEqual(['.env', '.env.local', 'certs/dev.pem']);
@@ -93,10 +99,21 @@ describe('Area 1: .worktreeinclude, sharedDirectories, wait-for-setup & Safe Wor
     mkdirSync(join(sourceDir, 'node_modules', 'pkg'), { recursive: true });
     mkdirSync(join(sourceDir, '.cache'), { recursive: true });
 
+    mkdirSync(join(sourceDir, 'existing-dir'), { recursive: true });
+    mkdirSync(join(targetDir, 'existing-dir'), { recursive: true });
     const linked = linkSharedDirectories({
       sourceDir,
       targetDir,
-      directories: ['node_modules', '.cache', '../escape', '/abs/path', '.git'],
+      directories: [
+        'node_modules',
+        '.cache',
+        'existing-dir',
+        'missing-dir',
+        'bad\0dir',
+        '../escape',
+        '/abs/path',
+        '.git',
+      ],
     });
     expect(linked).toEqual(['node_modules', '.cache']);
     expect(lstatSync(join(targetDir, 'node_modules')).isSymbolicLink()).toBe(true);
@@ -127,16 +144,18 @@ describe('Area 1: .worktreeinclude, sharedDirectories, wait-for-setup & Safe Wor
     expect(existsSync(join(targetDir, 'escaped-cache'))).toBe(false);
     expect(existsSync(join(siblingSecretDir, 'real'))).toBe(false);
 
-    expect(() =>
-      archiveWorktreeMetadata({
-        workspacesRoot: parent,
-        conversationId: '../escaped-archive',
-        branch: null,
-        baseRepoDir: null,
-        lastActivityMs: Date.now(),
-        reason: 'orphan',
-      }),
-    ).toThrow(/invalid conversationId/i);
+    for (const badId of ['', '.', '..', '../escaped-archive', 'sub/id', 'sub\\id', 'bad\0id']) {
+      expect(() =>
+        archiveWorktreeMetadata({
+          workspacesRoot: parent,
+          conversationId: badId,
+          branch: null,
+          baseRepoDir: null,
+          lastActivityMs: Date.now(),
+          reason: 'orphan',
+        }),
+      ).toThrow(/invalid conversationId/i);
+    }
     expect(existsSync(join(parent, 'escaped-archive.json'))).toBe(false);
   });
 

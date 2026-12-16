@@ -127,9 +127,6 @@ function isWithinRoot(rootPath: string, candidatePath: string): boolean {
 function isSafeRelativePath(rootDir: string, rel: string): boolean {
   if (!rel || rel.includes('\0') || isAbsolute(rel)) return false;
   const normalized = rel.replace(/\\/g, '/').replace(/\/+$/, '');
-  if (!normalized || normalized === '.' || normalized === '..' || normalized.startsWith('../')) {
-    return false;
-  }
   if (normalized === '.git' || normalized.startsWith('.git/')) return false;
   const rootResolved = resolve(rootDir);
   const resolved = resolve(rootResolved, normalized);
