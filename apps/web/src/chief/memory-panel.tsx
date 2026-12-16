@@ -501,7 +501,7 @@ export function MemoryPanel({
               key={project.id}
               project={project}
               teamId={teamId}
-              disabled={projectArchived || !connected}
+              disabled={projectArchived}
               testId="project-instructions-input"
             />
           </div>
