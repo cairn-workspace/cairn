@@ -65,6 +65,7 @@ import {
   type MachineToolService,
   type MachineToolServiceOptions,
 } from './machine-tools/service.js';
+import { runStdioMcpProxyCli } from './mcp-proxy-cli.js';
 import { browseLanCairnHosts } from './mdns-discovery.js';
 import { createRuntimeEnvResolver, type FetchOarWorkerCredential } from './oar-runtime-env.js';
 import { yieldToServer } from './priority.js';
@@ -1041,6 +1042,14 @@ export function buildProgram(): Command {
     .requiredOption('--socket <path>', 'runner host-tools Unix socket path')
     .action(async (opts: { socket: string }) => {
       await runStdioMcpBridge({ socketPath: opts.socket });
+    });
+
+  program
+    .command('mcp-proxy', { hidden: true })
+    .description('Proxy stdio MCP JSON-RPC requests to a Cairn-managed remote MCP connector')
+    .argument('<slug>', 'MCP connector slug')
+    .action(async (slug: string) => {
+      await runStdioMcpProxyCli({ slug });
     });
 
   program

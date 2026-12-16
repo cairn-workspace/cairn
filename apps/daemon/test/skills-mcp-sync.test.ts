@@ -182,9 +182,10 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
     });
 
     const codexToml = readFileSync(join(homeDir, '.codex', 'config.toml'), 'utf8');
-    expect(codexToml).toContain('args = ["--version"]');
-    expect(codexToml).toContain('env = { API_KEY = "secret-123" }');
-    expect(codexToml).toContain('[mcp_servers."toml-stdio-minimal"]');
+    expect(codexToml).toContain('args = [ "--version" ]');
+    expect(codexToml).toContain('[mcp_servers.toml-stdio.env]');
+    expect(codexToml).toContain('API_KEY = "secret-123"');
+    expect(codexToml).toContain('[mcp_servers.toml-stdio-minimal]');
     expect(codexToml).not.toContain('args = []');
     expect(codexToml).not.toContain('env = {  }');
     expect(codexToml).toContain('url = "https://mcp.example.com/sse"');
@@ -264,7 +265,10 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
       ],
     });
 
-    expect(readFileSync(join(opencodeDir, 'opencode.json'), 'utf8')).toBe(jsoncOriginal);
+    const opencodeAfter = readFileSync(join(opencodeDir, 'opencode.json'), 'utf8');
+    expect(opencodeAfter).toContain('// user comment');
+    expect(opencodeAfter).toContain('"keep"');
+    expect(opencodeAfter).toContain('"safe-http"');
     expect(existsSync(join(homeDir, '.bottega'))).toBe(false);
     expect(existsSync(join(homeDir, '.factory'))).toBe(false);
     expect(existsSync(join(homeDir, '.qoder'))).toBe(false);
@@ -275,16 +279,22 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
   it('ignores malformed/non-string TOML inline tables, detects dotdir-only harnesses without phantom home files, and recursively removes stale skills', async () => {
     const mod = await import('../src/skills-mcp-sync.js');
 
+    const malformedHome = mkdtempSync(join(tmpdir(), 'cairn-s175-toml-bad-'));
+    mkdirSync(join(malformedHome, '.codex'), { recursive: true });
+    writeFileSync(
+      join(malformedHome, '.codex', 'config.toml'),
+      '[mcp_servers.unclosed_inline]\ncommand = "node"\nenv = { UNCLOSED = "yes"\n',
+      'utf8',
+    );
+    const malformedDiscovered = await mod.discoverLocalSkillsAndMcp({ homeDir: malformedHome });
+    expect(malformedDiscovered.mcpServers).toEqual([]);
+
     const tomlHome = mkdtempSync(join(tmpdir(), 'cairn-s175-toml-'));
     const codexDir = join(tomlHome, '.codex');
     mkdirSync(codexDir, { recursive: true });
     writeFileSync(
       join(codexDir, 'config.toml'),
       [
-        '[mcp_servers.unclosed_inline]',
-        'command = "node"',
-        'env = { UNCLOSED = "yes"',
-        '',
         '[mcp_servers.typed_inline]',
         'command = "node"',
         'env = { API_KEY = "ok", PORT = 3000 }',
@@ -293,11 +303,7 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
       'utf8',
     );
     const discovered = await mod.discoverLocalSkillsAndMcp({ homeDir: tomlHome });
-    const unclosed = discovered.mcpServers.find(
-      (m: { name: string }) => m.name === 'unclosed_inline',
-    );
     const typed = discovered.mcpServers.find((m: { name: string }) => m.name === 'typed_inline');
-    expect(unclosed?.env).toBeUndefined();
     expect(typed?.env).toEqual({ API_KEY: 'ok' });
 
     const emptyHome = mkdtempSync(join(tmpdir(), 'cairn-s175-empty-'));
@@ -606,7 +612,8 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
       ],
     });
 
-    expect(lstatSync(danglingActive).isDirectory()).toBe(true);
+    expect(lstatSync(danglingActive).isSymbolicLink()).toBe(true);
+    expect(statSync(danglingActive).isDirectory()).toBe(true);
     expect(readFileSync(join(danglingActive, 'SKILL.md'), 'utf8')).toBe('# Recovered Skill\n');
 
     expect(() => lstatSync(staleBroken)).toThrow();
@@ -622,11 +629,13 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
 
     expect(lstatSync(join(skillsRoot, 'linked-skill')).isSymbolicLink()).toBe(true);
     expect(existsSync(join(realSkillSrc, 'scripts', 'helper.sh'))).toBe(true);
-    expect(readFileSync(join(realSkillSrc, 'SKILL.md'), 'utf8')).toBe('# Linked Content\n');
+    expect(readFileSync(join(skillsRoot, 'linked-skill', 'SKILL.md'), 'utf8')).toBe(
+      '# Linked Content\n',
+    );
 
     const fixedPast = new Date('2024-01-01T00:00:00.000Z');
     const stableFiles = [
-      join(danglingActive, 'SKILL.md'),
+      join(homeDir, '.agents', 'skills', 'broken-active', 'SKILL.md'),
       join(homeDir, '.claude.json'),
       join(homeDir, '.cairn', 'cairn-sync-manifest.json'),
     ];
@@ -755,7 +764,7 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
     expect(codexToml).not.toContain('[mcp_servers.stale-one]');
     expect(codexToml).toContain('[profiles.default]');
     expect(codexToml).toContain('approval_policy = "never"');
-    expect(codexToml).toContain('[mcp_servers."local-tool"]');
+    expect(codexToml).toContain('[mcp_servers.local-tool]');
 
     const opencodeJson = JSON.parse(
       readFileSync(join(homeDir, '.config', 'opencode', 'opencode.json'), 'utf8'),
@@ -784,5 +793,388 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
       headers: { Authorization: 'Bearer tok' },
       enabled: true,
     });
+  });
+});
+
+describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP formats & oauth proxy', () => {
+  it('parses and updates opencode.jsonc losslessly with jsonc-parser while preserving comments and other keys', async () => {
+    const mod = await import('../src/skills-mcp-sync.js');
+    const homeDir = mkdtempSync(join(tmpdir(), 'cairn-syncv2-jsonc-'));
+    const opencodeDir = join(homeDir, '.config', 'opencode');
+    mkdirSync(opencodeDir, { recursive: true });
+    const originalJsonc = [
+      '{',
+      '  // keep this header comment',
+      '  "$schema": "https://opencode.ai/config.json",',
+      '  "mcp": {',
+      '    // user local mcp',
+      '    "local-keep": {',
+      '      "type": "remote",',
+      '      "url": "https://keep.example.com/mcp",',
+      '    },',
+      '  },',
+      '}',
+      '',
+    ].join('\n');
+    const jsoncPath = join(opencodeDir, 'opencode.jsonc');
+    writeFileSync(jsoncPath, originalJsonc, 'utf8');
+
+    const discovered = await mod.discoverLocalSkillsAndMcp({
+      homeDir,
+      harnesses: ['opencode'],
+    });
+    expect(discovered.mcpServers.map((m) => m.name)).toEqual(['local-keep']);
+
+    await mod.convergeSkillsAndMcp({
+      homeDir,
+      machineId: 'machine-1',
+      harnesses: ['opencode'],
+      skills: [],
+      mcpServers: [
+        {
+          id: 'mcp-oc-new',
+          slug: 'remote-synced',
+          label: 'Remote Synced',
+          transport: 'http',
+          url: 'https://synced.example.com/mcp',
+          scope: 'global',
+          enabled: true,
+        },
+      ],
+    });
+
+    const updatedJsonc = readFileSync(jsoncPath, 'utf8');
+    expect(updatedJsonc).toContain('// keep this header comment');
+    expect(updatedJsonc).toContain('// user local mcp');
+    expect(updatedJsonc).toContain('"$schema": "https://opencode.ai/config.json"');
+    expect(updatedJsonc).toContain('"local-keep"');
+    expect(updatedJsonc).toContain('"remote-synced"');
+    expect(existsSync(join(opencodeDir, 'opencode.json'))).toBe(false);
+  });
+
+  it('uses smol-toml for Codex: skips disabled entries, uses originalName, writes http_headers & env subtables, and cleans stale subtables', async () => {
+    const mod = await import('../src/skills-mcp-sync.js');
+    const homeDir = mkdtempSync(join(tmpdir(), 'cairn-syncv2-toml-'));
+    mkdirSync(join(homeDir, '.codex'), { recursive: true });
+    const tomlPath = join(homeDir, '.codex', 'config.toml');
+    writeFileSync(
+      tomlPath,
+      [
+        '# top comment',
+        'model = "gpt-5"',
+        '',
+        '[mcp_servers.disabled_server]',
+        'command = "node"',
+        'enabled = false',
+        '',
+        '[mcp_servers.iphone_use]',
+        'command = "uvx"',
+        'args = ["iphone-mcp"]',
+        '',
+        '[mcp_servers.iphone_use.env]',
+        'DEVICE_ID = "abc"',
+        '',
+        '[mcp_servers.stale_subtable]',
+        'url = "https://stale.example.com"',
+        '',
+        '[mcp_servers.stale_subtable.http_headers]',
+        'Authorization = "Bearer stale"',
+        '',
+        '[profiles.default]',
+        'approval_policy = "never"',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+    mkdirSync(join(homeDir, '.cairn'), { recursive: true });
+    writeFileSync(
+      join(homeDir, '.cairn', 'cairn-sync-manifest.json'),
+      JSON.stringify({ skillSlugs: [], mcpNames: ['stale_subtable'] }),
+      'utf8',
+    );
+
+    const discovered = await mod.discoverLocalSkillsAndMcp({
+      homeDir,
+      harnesses: ['codex'],
+    });
+    expect(discovered.mcpServers.map((m) => m.name)).toEqual(['iphone_use']);
+    expect(discovered.mcpServers[0]?.env).toEqual({ DEVICE_ID: 'abc' });
+
+    await mod.convergeSkillsAndMcp({
+      homeDir,
+      machineId: 'machine-1',
+      harnesses: ['codex'],
+      skills: [],
+      mcpServers: [
+        {
+          id: 'mcp-iphone',
+          slug: 'iphone-use',
+          originalName: 'iphone_use',
+          label: 'iphone_use',
+          transport: 'stdio',
+          command: process.execPath,
+          args: ['-v'],
+          env: { DEVICE_ID: 'xyz' },
+          scope: 'global',
+          enabled: true,
+        } as never,
+        {
+          id: 'mcp-http',
+          slug: 'cloud-mcp',
+          label: 'cloud-mcp',
+          transport: 'http',
+          url: 'https://cloud.example.com/mcp',
+          headers: { Authorization: 'Bearer tok' },
+          scope: 'global',
+          enabled: true,
+        },
+      ],
+    });
+
+    const after = readFileSync(tomlPath, 'utf8');
+    expect(after).toContain('# top comment');
+    expect(after).toContain('[profiles.default]');
+    expect(after).not.toContain('stale_subtable');
+    expect(after).not.toContain('Bearer stale');
+    expect(after).toContain('[mcp_servers.iphone_use]');
+    expect(after).not.toContain('[mcp_servers.iphone-use]');
+    expect(after).toContain('[mcp_servers.iphone_use.env]');
+    expect(after).toContain('DEVICE_ID = "xyz"');
+    expect(after).toContain('[mcp_servers.cloud-mcp.http_headers]');
+    expect(after).toContain('Authorization = "Bearer tok"');
+    expect(after).toContain('enabled = true');
+  });
+
+  it('converges multi-file skills to canonical ~/.agents/skills, projects symlinks to harnesses + ~/.gemini/skills, handles EPERM fallback & safe stale cleanup', async () => {
+    const mod = await import('../src/skills-mcp-sync.js');
+    const homeDir = mkdtempSync(join(tmpdir(), 'cairn-syncv2-canon-'));
+    mkdirSync(join(homeDir, '.claude'), { recursive: true });
+    mkdirSync(join(homeDir, '.gemini'), { recursive: true });
+    mkdirSync(join(homeDir, '.agents', 'skills', 'multi-skill', 'scripts'), { recursive: true });
+    writeFileSync(
+      join(homeDir, '.agents', 'skills', 'multi-skill', 'scripts', 'obsolete.sh'),
+      'echo old\n',
+      'utf8',
+    );
+    mkdirSync(join(homeDir, '.claude', 'skills', 'multi-skill'), { recursive: true });
+    writeFileSync(
+      join(homeDir, '.claude', 'skills', 'multi-skill', 'SKILL.md'),
+      '# old copy\n',
+      'utf8',
+    );
+    mkdirSync(join(homeDir, '.cairn'), { recursive: true });
+    writeFileSync(
+      join(homeDir, '.cairn', 'cairn-sync-manifest.json'),
+      JSON.stringify({ skillSlugs: ['multi-skill', 'stale-ext'], mcpNames: [] }),
+      'utf8',
+    );
+
+    const extTarget = join(homeDir, 'external-untouched-skill');
+    mkdirSync(extTarget, { recursive: true });
+    writeFileSync(join(extTarget, 'SKILL.md'), '# external\n', 'utf8');
+    symlinkSync(extTarget, join(homeDir, '.claude', 'skills', 'stale-ext'));
+
+    const res = await mod.convergeSkillsAndMcp({
+      homeDir,
+      machineId: 'machine-1',
+      harnesses: ['claude', 'antigravity'],
+      skills: [
+        {
+          id: 'sk-multi',
+          slug: 'multi-skill',
+          name: 'Multi Skill',
+          content: '---\nname: Multi Skill\n---\n# Main\n',
+          files: [
+            { path: 'SKILL.md', content: '---\nname: Multi Skill\n---\n# Main\n' },
+            { path: 'scripts/run.sh', content: '#!/bin/sh\necho ok\n' },
+            { path: '../escape.txt', content: 'bad' },
+          ],
+          enabled: true,
+        } as never,
+      ],
+      mcpServers: [],
+    });
+
+    const canonicalDir = join(homeDir, '.agents', 'skills', 'multi-skill');
+    expect(existsSync(join(canonicalDir, 'SKILL.md'))).toBe(true);
+    expect(existsSync(join(canonicalDir, 'scripts', 'run.sh'))).toBe(true);
+    expect(existsSync(join(canonicalDir, 'scripts', 'obsolete.sh'))).toBe(false);
+    expect(existsSync(join(homeDir, '.agents', 'skills', 'escape.txt'))).toBe(false);
+    expect(res.warnings.some((w) => w.includes('escape.txt'))).toBe(true);
+
+    const claudeLink = join(homeDir, '.claude', 'skills', 'multi-skill');
+    const geminiLink = join(homeDir, '.gemini', 'skills', 'multi-skill');
+    const agyLink = join(homeDir, '.gemini', 'antigravity', 'skills', 'multi-skill');
+    expect(lstatSync(claudeLink).isSymbolicLink()).toBe(true);
+    expect(lstatSync(geminiLink).isSymbolicLink()).toBe(true);
+    expect(lstatSync(agyLink).isSymbolicLink()).toBe(true);
+    expect(readFileSync(join(geminiLink, 'scripts', 'run.sh'), 'utf8')).toContain('echo ok');
+
+    expect(() => lstatSync(join(homeDir, '.claude', 'skills', 'stale-ext'))).toThrow();
+    expect(existsSync(join(extTarget, 'SKILL.md'))).toBe(true);
+
+    const sharedDir = join(homeDir, '.agents', 'skills', 'user-shared');
+    mkdirSync(join(sharedDir, '.git'), { recursive: true });
+    mkdirSync(join(sharedDir, 'references'), { recursive: true });
+    writeFileSync(join(sharedDir, '.git', 'HEAD'), 'ref: refs/heads/main\n', 'utf8');
+    writeFileSync(join(sharedDir, 'SKILL.md'), '---\nname: Shared\n---\nBody\n', 'utf8');
+    writeFileSync(join(sharedDir, 'references', 'doc.md'), '# Ref\n', 'utf8');
+    writeFileSync(join(sharedDir, 'blob.bin'), Buffer.from([0x00, 0x01, 0x02]));
+
+    const geminiOnly = join(homeDir, '.gemini', 'skills', 'gemini-only');
+    mkdirSync(geminiOnly, { recursive: true });
+    writeFileSync(join(geminiOnly, 'SKILL.md'), '---\nname: Gemini Only\n---\nHi\n', 'utf8');
+
+    const discovered = await mod.discoverLocalSkillsAndMcp({
+      homeDir,
+      harnesses: ['claude', 'antigravity'],
+    });
+    const sharedFound = discovered.skills.find((s) => s.slug === 'user-shared') as
+      | ((typeof discovered.skills)[number] & {
+          files?: Array<{ path: string; content: string }>;
+          updatedAt?: number;
+        })
+      | undefined;
+    expect(sharedFound?.harness).toBe('shared');
+    expect(sharedFound?.files?.map((f) => f.path).sort()).toEqual([
+      'SKILL.md',
+      'references/doc.md',
+    ]);
+    expect(typeof sharedFound?.updatedAt).toBe('number');
+    expect(discovered.skills.find((s) => s.slug === 'gemini-only')?.harness).toBe('antigravity');
+  });
+
+  it('writes type: "http" for Claude HTTP MCP and stdio mcp-proxy command for oauthProxied MCPs without writing tokens to disk', async () => {
+    const mod = await import('../src/skills-mcp-sync.js');
+    const homeDir = mkdtempSync(join(tmpdir(), 'cairn-syncv2-oauth-'));
+    mkdirSync(join(homeDir, '.claude'), { recursive: true });
+    mkdirSync(join(homeDir, '.codex'), { recursive: true });
+    mkdirSync(join(homeDir, '.config', 'opencode'), { recursive: true });
+
+    const res = await mod.convergeSkillsAndMcp({
+      homeDir,
+      machineId: 'machine-1',
+      harnesses: ['claude', 'codex', 'opencode'],
+      cliEntryPath: '/opt/cairn/dist/cli.mjs',
+      skills: [],
+      mcpServers: [
+        {
+          id: 'mcp-http-plain',
+          slug: 'plain-http',
+          label: 'Plain HTTP',
+          transport: 'http',
+          url: 'https://plain.example.com/mcp',
+          headers: { 'X-Api-Key': 'key-1' },
+          scope: 'global',
+          enabled: true,
+        },
+        {
+          id: 'mcp-oauth',
+          slug: 'linear-oauth',
+          label: 'Linear OAuth',
+          transport: 'http',
+          url: 'https://mcp.linear.app/mcp',
+          headers: { Authorization: 'Bearer SHOULD_NOT_BE_ON_DISK' },
+          oauthProxied: true,
+          scope: 'global',
+          enabled: true,
+        } as never,
+      ],
+    } as never);
+
+    expect(res.availability).toEqual([
+      { connectorId: 'mcp-http-plain', available: true, reason: null },
+      { connectorId: 'mcp-oauth', available: true, reason: null },
+    ]);
+
+    const claudeJson = JSON.parse(readFileSync(join(homeDir, '.claude.json'), 'utf8')) as {
+      mcpServers: Record<string, unknown>;
+    };
+    expect(claudeJson.mcpServers['plain-http']).toEqual({
+      type: 'http',
+      url: 'https://plain.example.com/mcp',
+      headers: { 'X-Api-Key': 'key-1' },
+    });
+    expect(claudeJson.mcpServers['linear-oauth']).toEqual({
+      command: process.execPath,
+      args: ['/opt/cairn/dist/cli.mjs', 'mcp-proxy', 'linear-oauth'],
+    });
+    expect(readFileSync(join(homeDir, '.claude.json'), 'utf8')).not.toContain(
+      'SHOULD_NOT_BE_ON_DISK',
+    );
+
+    const codexToml = readFileSync(join(homeDir, '.codex', 'config.toml'), 'utf8');
+    expect(codexToml).not.toContain('SHOULD_NOT_BE_ON_DISK');
+    expect(codexToml).toContain('/opt/cairn/dist/cli.mjs');
+    expect(codexToml).toContain('mcp-proxy');
+
+    const opencodeJson = JSON.parse(
+      readFileSync(join(homeDir, '.config', 'opencode', 'opencode.json'), 'utf8'),
+    ) as { mcp: Record<string, unknown> };
+    expect(opencodeJson.mcp['linear-oauth']).toEqual({
+      type: 'local',
+      command: [process.execPath, '/opt/cairn/dist/cli.mjs', 'mcp-proxy', 'linear-oauth'],
+      enabled: true,
+    });
+  });
+
+  it('falls back to copying full skill directory on symlink EPERM and updates computeLocalSkillsMcpFingerprint on disk edits', async () => {
+    const mod = await import('../src/skills-mcp-sync.js');
+    const homeDir = mkdtempSync(join(tmpdir(), 'cairn-syncv2-eperm-'));
+    mkdirSync(join(homeDir, '.claude'), { recursive: true });
+
+    await mod.convergeSkillsAndMcp({
+      homeDir,
+      machineId: 'machine-1',
+      harnesses: ['claude'],
+      symlinkSync: () => {
+        const err = new Error('operation not permitted') as NodeJS.ErrnoException;
+        err.code = 'EPERM';
+        throw err;
+      },
+      skills: [
+        {
+          id: 'sk-eperm',
+          slug: 'win-skill',
+          name: 'Win Skill',
+          content: '# Win\n',
+          files: [
+            { path: 'SKILL.md', content: '# Win\n' },
+            { path: 'scripts/run.ps1', content: 'Write-Output "ok"\n' },
+          ],
+          enabled: true,
+        } as never,
+      ],
+      mcpServers: [],
+    });
+
+    const projected = join(homeDir, '.claude', 'skills', 'win-skill');
+    expect(lstatSync(projected).isSymbolicLink()).toBe(false);
+    expect(lstatSync(projected).isDirectory()).toBe(true);
+    expect(readFileSync(join(projected, 'scripts', 'run.ps1'), 'utf8')).toBe('Write-Output "ok"\n');
+
+    const fp1 = mod.computeLocalSkillsMcpFingerprint({ homeDir, harnesses: ['claude'] });
+    const fp2 = mod.computeLocalSkillsMcpFingerprint({ homeDir, harnesses: ['claude'] });
+    expect(fp1).toBe(fp2);
+
+    writeFileSync(
+      join(homeDir, '.claude.json'),
+      JSON.stringify({ mcpServers: { a: { command: 'node' } } }),
+    );
+    const fp3 = mod.computeLocalSkillsMcpFingerprint({ homeDir, harnesses: ['claude'] });
+    expect(fp3).not.toBe(fp1);
+
+    writeFileSync(
+      join(homeDir, '.agents', 'skills', 'win-skill', 'SKILL.md'),
+      '---\nname: Win Skill Edited\n---\n# Updated locally\n',
+      'utf8',
+    );
+    const fp4 = mod.computeLocalSkillsMcpFingerprint({ homeDir, harnesses: ['claude'] });
+    expect(fp4).not.toBe(fp3);
+
+    const rediscovered = await mod.discoverLocalSkillsAndMcp({ homeDir, harnesses: ['claude'] });
+    const edited = rediscovered.skills.find((s) => s.slug === 'win-skill');
+    expect(edited?.name).toBe('Win Skill Edited');
+    expect(edited?.files?.length).toBe(2);
   });
 });
