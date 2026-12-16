@@ -1,9 +1,11 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import {
+  CATALOG_CACHE_TTL_MS,
   getModelLiveness,
   markModelDead,
+  mergedCatalogModels,
   refreshRelayCatalog,
 } from '../src/services/model-liveness.js';
 import { bootServer, req } from './helpers.js';
@@ -109,6 +111,93 @@ test("liveness state is scoped per team: one team cannot share another team's ca
     expect(getModelLiveness(b.team.id, 'shared-relay', 'listed-model')).not.toBe('dead');
     expect(getModelLiveness(a.team.id, 'shared-relay', 'listed-model')).toBe('dead');
   } finally {
+    a.dispose();
+    b.dispose();
+  }
+});
+
+test('markModelDead handles uncached providers and dead marks expire after 10 minutes while alive stays alive', async () => {
+  const s = bootServer();
+  let now = 10_000_000;
+  const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+  try {
+    markModelDead(s.team.id, 'never-cached', 'ghost-model');
+    expect(getModelLiveness(s.team.id, 'never-cached', 'ghost-model')).toBe('dead');
+
+    const res = await req(s.app, 'POST', `/api/teams/${s.team.id}/providers`, {
+      providerId: 'ttl-relay',
+      label: 'TTL Relay',
+      baseUrl: `${origin}/v1`,
+      api: 'openai-completions',
+      apiKey: 'sk-probe',
+      models: [{ id: 'listed-model', name: 'Listed' }],
+    });
+    expect(res.status).toBe(201);
+    await refreshRelayCatalog({ db: s.db, box: s.secretBox }, s.team.id, 'ttl-relay');
+    expect(getModelLiveness(s.team.id, 'ttl-relay', 'listed-model')).toBe('alive');
+
+    now += 10 * 60_000 + 1;
+    expect(getModelLiveness(s.team.id, 'ttl-relay', 'listed-model')).toBe('alive');
+
+    markModelDead(s.team.id, 'ttl-relay', 'listed-model');
+    expect(getModelLiveness(s.team.id, 'ttl-relay', 'listed-model')).toBe('dead');
+    now += 10 * 60_000;
+    expect(getModelLiveness(s.team.id, 'ttl-relay', 'listed-model')).toBe('unknown');
+  } finally {
+    nowSpy.mockRestore();
+    s.dispose();
+  }
+});
+
+test('mergedCatalogModels scopes per team, respects cache TTL, merges dead over alive, and expires preserved dead entries', async () => {
+  const a = bootServer();
+  const b = bootServer();
+  let now = 20_000_000;
+  const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+  try {
+    for (const [s, providerId] of [
+      [a, 'relay-1'],
+      [a, 'relay-2'],
+      [b, 'relay-other'],
+    ] as const) {
+      const res = await req(s.app, 'POST', `/api/teams/${s.team.id}/providers`, {
+        providerId,
+        label: providerId,
+        baseUrl: `${origin}/v1`,
+        api: 'openai-completions',
+        apiKey: 'sk-probe',
+        models: [{ id: 'listed-model', name: 'Listed' }],
+      });
+      expect(res.status).toBe(201);
+    }
+
+    await refreshRelayCatalog({ db: a.db, box: a.secretBox }, a.team.id, 'relay-1');
+    await refreshRelayCatalog({ db: a.db, box: a.secretBox }, a.team.id, 'relay-2');
+    await refreshRelayCatalog({ db: b.db, box: b.secretBox }, b.team.id, 'relay-other');
+
+    expect(mergedCatalogModels(a.team.id)).toEqual([
+      { id: 'listed-model', name: 'listed-model', liveness: 'alive' },
+    ]);
+
+    markModelDead(a.team.id, 'relay-2', 'listed-model');
+    expect(mergedCatalogModels(a.team.id)).toEqual([
+      { id: 'listed-model', name: 'listed-model', liveness: 'dead' },
+    ]);
+    expect(mergedCatalogModels(b.team.id)).toEqual([
+      { id: 'listed-model', name: 'listed-model', liveness: 'alive' },
+    ]);
+
+    now += 10 * 60_000 - 10_000;
+    await refreshRelayCatalog({ db: a.db, box: a.secretBox }, a.team.id, 'relay-2');
+    now += 20_000;
+    expect(mergedCatalogModels(a.team.id)).toEqual([
+      { id: 'listed-model', name: 'listed-model', liveness: 'unknown' },
+    ]);
+
+    now += CATALOG_CACHE_TTL_MS;
+    expect(mergedCatalogModels(a.team.id)).toEqual([]);
+  } finally {
+    nowSpy.mockRestore();
     a.dispose();
     b.dispose();
   }

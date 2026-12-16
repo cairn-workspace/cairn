@@ -92,17 +92,15 @@ export function getModelLiveness(
   providerId: string,
   modelId: string,
 ): 'alive' | 'dead' | 'unknown' {
+  const now = Date.now();
   const cacheKey = `${teamId}/${providerId}/${modelId}`;
   const mpCached = minProbeCache.get(cacheKey);
-  if (mpCached !== undefined && Date.now() - mpCached.at < MIN_PROBE_TTL_MS) {
-    if (mpCached.liveness === 'dead' && Date.now() - mpCached.at >= DEAD_TTL_MS) {
-      return 'unknown';
-    }
+  if (mpCached !== undefined && now - mpCached.at < MIN_PROBE_TTL_MS) {
     return mpCached.liveness;
   }
   const catCached = catalogCache.get(`${teamId}/${providerId}`)?.models.get(modelId);
   if (catCached === undefined) return 'unknown';
-  if (catCached.liveness === 'dead' && Date.now() - catCached.at >= DEAD_TTL_MS) {
+  if (catCached.liveness === 'dead' && now - catCached.at >= DEAD_TTL_MS) {
     return 'unknown';
   }
   return catCached.liveness;
