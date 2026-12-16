@@ -40,7 +40,11 @@ function makeObs(
   };
 }
 
-const LIVE_COORDINATOR_TOOLS: readonly string[] = [...COORDINATOR_CORE_TOOL_NAMES, 'delete_todos'];
+const LIVE_COORDINATOR_TOOLS: readonly string[] = [
+  ...COORDINATOR_CORE_TOOL_NAMES,
+  'delete_todos',
+  'search_history',
+];
 
 function caseById(cases: readonly BehaviorCase[], id: string): BehaviorCase {
   const found = cases.find((c) => c.id === id);
@@ -256,10 +260,17 @@ describe('layer-2 behavioral eval suite', () => {
 
     const handBackCase = caseById(suite.cases, 'dp-pos-hand-back-routes-followup');
     expect(handBackCase.trigger).toBe('wake_hand_back');
-    expect(handBackCase.requires).toEqual(['hand-back']);
+    expect(handBackCase.requires).toEqual([]);
+    for (const twin of suite.cases.filter((c) => c.twinOf !== undefined)) {
+      const silent = caseById(suite.cases, twin.twinOf ?? '');
+      expect(silent.polarity, twin.id).toBe('negative');
+      expect(twin.polarity, twin.id).toBe('positive');
+      expect(twin.trigger, twin.id).toBe(silent.trigger);
+    }
+    expect(suite.cases.filter((c) => c.twinOf !== undefined)).toHaveLength(8);
     const gapped = suite.cases.filter((c) => c.requires.length > 0);
     const runnable = suite.cases.filter((c) => c.requires.length === 0);
-    expect(runnable.length).toBeGreaterThanOrEqual(57);
+    expect(runnable.length).toBeGreaterThanOrEqual(72);
     for (const testCase of runnable) {
       const named = [
         ...testCase.expect.mustCallTools,

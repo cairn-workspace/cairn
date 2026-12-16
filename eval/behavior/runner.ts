@@ -31,7 +31,6 @@ import {
 import { isStrictNoop } from '../../apps/server/src/lib/noop.js';
 import {
   coordinatorThreadRow,
-  enqueueWorkerHandBackWake,
   ensureChief,
   extractText,
   scheduleChiefThreadTurn,
@@ -1097,7 +1096,9 @@ export async function runBehaviorCase(
       }
     }
     const liveWakeTodoId =
-      testCase.trigger === 'wake_settle' || testCase.trigger === 'wake_failed'
+      testCase.trigger === 'wake_settle' ||
+      testCase.trigger === 'wake_failed' ||
+      testCase.trigger === 'wake_hand_back'
         ? (testCase.triggerTodoId ?? testCase.seed.todos[0]?.id)
         : undefined;
     const workerSessions = await seedWorkerSessions(
@@ -1110,13 +1111,6 @@ export async function runBehaviorCase(
     );
 
     let threadId = '';
-    const threadForWake = (turnId: string) =>
-      s.db
-        .select({ threadId: coordinatorInput.threadId })
-        .from(coordinatorInput)
-        .where(eq(coordinatorInput.stepId, turnId))
-        .get()?.threadId ?? coordinatorThreadRow(s.svc, ensureChief(s.svc, teamId)).id;
-
     if (testCase.trigger === 'user') {
       const channelProjectId = testCase.seed.channelProject
         ? projectMap.get(testCase.seed.channelProject)
@@ -1207,30 +1201,40 @@ export async function runBehaviorCase(
         closedStatus,
       );
     } else if (testCase.trigger === 'wake_hand_back') {
-      const todoId = testCase.triggerTodoId ?? testCase.seed.todos[0]?.id;
-      if (!todoId) throw new Error(`Missing triggerTodoId in ${testCase.id}`);
-      const wokeStepId = enqueueWorkerHandBackWake(
-        s.svc,
-        { id: todoId },
-        testCase.handBack ?? { reason: testCase.userPrompt },
+      // Production path: OAR Workers have no Cairn tools, so a hand-back is two marked
+      // lines at the end of the Worker's final reply, read when the task settles.
+      const sessionId =
+        liveWakeTodoId !== undefined ? workerSessions.get(liveWakeTodoId) : undefined;
+      if (sessionId === undefined)
+        throw new Error(`No worker session to hand back in ${testCase.id}`);
+      threadId = mainThreadId;
+      const handBack = testCase.handBack ?? { reason: testCase.userPrompt };
+      const lines = ['本任务已完成。', `HAND_BACK: ${handBack.reason}`];
+      if (handBack.followUp) lines.push(`HAND_BACK_FOLLOW_UP: ${handBack.followUp}`);
+      const existing = store.readAll(sessionId);
+      const runEpoch = Math.max(1, ...existing.map((rec) => rec.runEpoch));
+      store.appendServerOwnedSync({
+        sessionId,
+        runEpoch,
+        records: [
+          {
+            oarSeq: existing.filter((rec) => rec.runEpoch === runEpoch).length,
+            at: Date.now() - 1_000,
+            kind: 'assistant',
+            payload: { text: lines.join('\n') },
+          },
+        ],
+      });
+      s.db
+        .update(sessionTable)
+        .set({ status: 'completed' })
+        .where(eq(sessionTable.id, sessionId))
+        .run();
+      await syncOarWorkerTodoStatus(
+        { ...s.svc, store, wakeCoalesceMs: 0 },
+        { id: sessionId, teamId, kind: 'worker', parentChiefThreadId: mainThreadId },
+        'completed',
       );
-      if (typeof wokeStepId !== 'string') {
-        return {
-          caseId: testCase.id,
-          stepStatus: 'error',
-          model: modelLabel,
-          toolCalls: [],
-          createdTodos: [],
-          replyTexts: [],
-          notifications: [],
-          askQuestions: [],
-          scheduleNoUpdate: false,
-          tokens: 0,
-          wallMs: Date.now() - startedAt,
-          incompleteReason: `hand_back_enqueue_failed:${String(wokeStepId)}`,
-        };
-      }
-      threadId = threadForWake(wokeStepId);
     }
 
     liveCoordinators.set(threadId, live);
