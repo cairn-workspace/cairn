@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MACHINE_CREDENTIAL_SIGNATURE_PURPOSE } from '@cairn/shared';
 import { readDeviceKey } from '@cairn/shared/runner-credential';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { MachineClient } from '../src/machine-client.js';
 import { RunnerAccess, startRunnerAccess } from '../src/machine-credential.js';
@@ -12,6 +12,7 @@ const ORIGIN = 'http://server.test';
 const homes: string[] = [];
 
 afterEach(() => {
+  vi.useRealTimers();
   for (const home of homes.splice(0)) releaseTestTempDir(home);
 });
 
@@ -43,7 +44,7 @@ function fakeServer(pairingToken: string): FakeServer {
     bindStatus: null,
     mintStatus: null,
     expiresInMs: 600_000,
-    fetch: undefined as unknown as typeof fetch,
+    fetch: (async () => new Response(null, { status: 500 })) as typeof fetch,
   };
   state.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     if (state.offline) throw new TypeError('fetch failed');
@@ -260,5 +261,144 @@ describe('Runner device credential', () => {
     server.mintStatus = 401;
     await expect(client.me()).rejects.toMatchObject({ status: 401 });
     booted.access.stop();
+  });
+
+  test('fresh token is reused without re-minting until near expiry', async () => {
+    const server = fakeServer('p'.repeat(64));
+    const home = newHome();
+    const started = await start(home, server.fetch, 'p'.repeat(64));
+    if (started.kind !== 'device-key') throw new Error('expected device key');
+    started.access.stop();
+
+    let clock = Date.now();
+    const access = new RunnerAccess({
+      origin: ORIGIN,
+      machineId: 'm1',
+      key: readDeviceKey(home) as NonNullable<ReturnType<typeof readDeviceKey>>,
+      fetchImpl: server.fetch,
+      now: () => clock,
+    });
+    expect(await access.renew()).toBe(true);
+    const first = access.token();
+    const issuedBefore = server.issued.length;
+
+    clock += 10_000;
+    const res = await access.fetch(server.fetch)(`${ORIGIN}/api/machine/me`, {
+      headers: { authorization: `Bearer ${first}` },
+    });
+    expect(res.status).toBe(200);
+    expect(server.issued.length).toBe(issuedBefore);
+    expect(access.token()).toBe(first);
+    access.stop();
+  });
+
+  test('renew returns false on network failure and rejected mint', async () => {
+    const server = fakeServer('p'.repeat(64));
+    const home = newHome();
+    const started = await start(home, server.fetch, 'p'.repeat(64));
+    if (started.kind !== 'device-key') throw new Error('expected device key');
+    started.access.stop();
+
+    const access = new RunnerAccess({
+      origin: ORIGIN,
+      machineId: 'm1',
+      key: readDeviceKey(home) as NonNullable<ReturnType<typeof readDeviceKey>>,
+      fetchImpl: server.fetch,
+    });
+
+    server.offline = true;
+    expect(await access.renew()).toBe(false);
+
+    server.offline = false;
+    server.mintStatus = 401;
+    expect(await access.renew()).toBe(false);
+    access.stop();
+  });
+
+  test('scheduled renewal fires at 60% lifetime, replaces prior timer on manual renew, and stops cleanly', async () => {
+    const server = fakeServer('p'.repeat(64));
+    server.expiresInMs = 100_000;
+    const home = newHome();
+    const started = await start(home, server.fetch, 'p'.repeat(64));
+    if (started.kind !== 'device-key') throw new Error('expected device key');
+    started.access.stop();
+
+    vi.useFakeTimers();
+    const access = new RunnerAccess({
+      origin: ORIGIN,
+      machineId: 'm1',
+      key: readDeviceKey(home) as NonNullable<ReturnType<typeof readDeviceKey>>,
+      fetchImpl: server.fetch,
+    });
+
+    expect(await access.renew()).toBe(true);
+    const afterFirst = server.issued.length;
+
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(server.issued.length).toBe(afterFirst);
+
+    expect(await access.renew()).toBe(true);
+    const afterSecond = server.issued.length;
+    expect(afterSecond).toBe(afterFirst + 1);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(server.issued.length).toBe(afterSecond);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(server.issued.length).toBe(afterSecond + 1);
+
+    access.stop();
+    const afterStop = server.issued.length;
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(server.issued.length).toBe(afterStop);
+
+    expect(await access.renew()).toBe(true);
+    const afterStoppedRenew = server.issued.length;
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(server.issued.length).toBe(afterStoppedRenew);
+  });
+
+  test('fetch skips throwing exchange network error when token exists or request lacks machine auth', async () => {
+    const server = fakeServer('p'.repeat(64));
+    const home = newHome();
+    const started = await start(home, server.fetch, 'p'.repeat(64));
+    if (started.kind !== 'device-key') throw new Error('expected device key');
+    started.access.stop();
+
+    let clock = Date.now();
+    const access = new RunnerAccess({
+      origin: ORIGIN,
+      machineId: 'm1',
+      key: readDeviceKey(home) as NonNullable<ReturnType<typeof readDeviceKey>>,
+      fetchImpl: server.fetch,
+      now: () => clock,
+    });
+
+    const passthrough: typeof fetch = async () => new Response('ok', { status: 200 });
+    server.offline = true;
+    const nonMachine = await access.fetch(passthrough)(`${ORIGIN}/public`, {
+      headers: { authorization: 'Bearer other-token' },
+    });
+    expect(nonMachine.status).toBe(200);
+
+    server.offline = false;
+    expect(await access.renew()).toBe(true);
+    const existing = access.token();
+
+    clock += 590_000;
+    server.offline = true;
+    const withExisting = await access.fetch(passthrough)(`${ORIGIN}/api/machine/me`, {
+      headers: { authorization: `Bearer ${existing}` },
+    });
+    expect(withExisting.status).toBe(200);
+    access.stop();
+  });
+
+  test('falls back to legacy pairing token when both bind and mint are rejected', async () => {
+    const server = fakeServer('p'.repeat(64));
+    server.bindStatus = 401;
+    server.mintStatus = 401;
+    const started = await start(newHome(), server.fetch, 'p'.repeat(64));
+    expect(started).toEqual({ kind: 'legacy', token: 'p'.repeat(64) });
   });
 });

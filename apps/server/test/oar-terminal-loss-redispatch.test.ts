@@ -60,9 +60,9 @@ async function lostActiveWorker(records: Rec[]) {
     .run();
   await store.append({ sessionId: created.id, runEpoch: 1, records });
 
-  const events: Array<Record<string, unknown>> = [];
+  const events: Array<{ type?: string }> = [];
   s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
-    events.push(event as unknown as Record<string, unknown>);
+    events.push(event);
   });
   const { reconcileOarWorkerPresence } = await import('../src/services/oar-worker-dispatch.js');
   reconcileOarWorkerPresence(
