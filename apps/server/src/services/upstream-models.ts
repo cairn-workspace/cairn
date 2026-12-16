@@ -127,9 +127,6 @@ async function fetchCatalog(
   return { ok: true, models };
 }
 
-const ANTHROPIC_MODELS_URL = 'https://api.anthropic.com/v1/models';
-const ANTHROPIC_OAUTH_BETA = 'oauth-2025-04-20';
-
 function parseAnthropicPage(
   raw: unknown,
 ): { models: { id: string; name: string }[]; nextAfter: string | null } | null {
