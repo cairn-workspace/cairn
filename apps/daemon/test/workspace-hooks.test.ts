@@ -463,4 +463,74 @@ exit 2
       args: ['/d', '/c', 'C:\\repo\\.agents\\setup'],
     });
   });
+
+  test('Windows hook resolution reads single-line shebang files without trailing newline and discovers Git sh.exe from env/PATH', () => {
+    const root = tmpRoot();
+    const noNewlineHook = writeHook(root, 'setup', '#!/usr/bin/env node');
+    const nodeExe = 'C:\\Program Files\\nodejs\\node.exe';
+    const shExe = 'C:\\Program Files\\Git\\bin\\sh.exe';
+    const comSpec = 'C:\\Windows\\System32\\cmd.exe';
+
+    expect(
+      resolveHookCommand(noNewlineHook, {
+        platform: 'win32',
+        shPath: shExe,
+        execPath: nodeExe,
+        comSpec,
+      }),
+    ).toEqual({
+      command: nodeExe,
+      args: [noNewlineHook],
+    });
+
+    const localApp = join(root, 'local-app');
+    const localGitSh = join(localApp, 'Programs', 'Git', 'bin', 'sh.exe');
+    mkdirSync(join(localApp, 'Programs', 'Git', 'bin'), { recursive: true });
+    writeFileSync(localGitSh, '');
+    const shHook = writeHook(root, 'resume', '#!/bin/sh\necho ok\n');
+
+    expect(
+      resolveHookCommand(shHook, {
+        platform: 'win32',
+        execPath: nodeExe,
+        comSpec,
+        env: {
+          ProgramW6432: '',
+          ProgramFiles: '',
+          'ProgramFiles(x86)': '',
+          LocalAppData: localApp,
+          PATH: '',
+        },
+      }),
+    ).toEqual({
+      command: localGitSh,
+      args: [shHook],
+    });
+
+    const gitRoot = join(root, 'portable-git');
+    const gitCmdDir = join(gitRoot, 'cmd');
+    const gitBinDir = join(gitRoot, 'bin');
+    mkdirSync(gitCmdDir, { recursive: true });
+    mkdirSync(gitBinDir, { recursive: true });
+    writeFileSync(join(gitCmdDir, 'git.exe'), '');
+    const portableSh = join(gitBinDir, 'sh.exe');
+    writeFileSync(portableSh, '');
+
+    expect(
+      resolveHookCommand(shHook, {
+        platform: 'win32',
+        execPath: nodeExe,
+        comSpec,
+        env: {
+          ProgramW6432: '',
+          ProgramFiles: '',
+          'ProgramFiles(x86)': '',
+          PATH: `; ${gitCmdDir}`,
+        },
+      }),
+    ).toEqual({
+      command: portableSh,
+      args: [shHook],
+    });
+  });
 });

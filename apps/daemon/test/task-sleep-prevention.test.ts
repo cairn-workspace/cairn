@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
@@ -101,6 +101,11 @@ describe('task-scoped caffeinate', () => {
     journalError = null;
     prevention.sync();
     expect(children).toHaveLength(1);
+    journalError = new Error('outbox unavailable again');
+    prevention.sync();
+    expect(
+      events.filter((line) => line.includes('the step journal could not be read')),
+    ).toHaveLength(2);
     prevention.stop();
   });
 
@@ -135,13 +140,34 @@ describe('task-scoped caffeinate', () => {
     prevention.stop();
   });
 
-  test('non-ENOENT mode file read errors are logged once per failure streak instead of swallowed', () => {
-    const modeDir = tempDir();
-    const { prevention, events } = harness({ modeFile: modeDir });
-    prevention.claim();
+  test('non-ENOENT mode file read errors are logged once per failure streak and reset after recovery or ENOENT', () => {
+    const base = tempDir();
+    const modePath = join(base, 'keep-awake');
+    mkdirSync(modePath);
+    const { prevention, events, setPending } = harness({ modeFile: modePath });
+    setPending(true);
     prevention.sync();
-    const modeLogs = events.filter((e) => e.startsWith('log:') && /EISDIR|mode/i.test(e));
-    expect(modeLogs).toHaveLength(1);
+    prevention.sync();
+    const countModeLogs = () =>
+      events.filter((e) => e.startsWith('log:') && /EISDIR|mode/i.test(e)).length;
+    expect(countModeLogs()).toBe(1);
+
+    rmSync(modePath, { recursive: true, force: true });
+    writeFileSync(modePath, 'screen-on\n');
+    prevention.sync();
+
+    rmSync(modePath, { force: true });
+    mkdirSync(modePath);
+    prevention.sync();
+    prevention.sync();
+    expect(countModeLogs()).toBe(2);
+
+    rmSync(modePath, { recursive: true, force: true });
+    prevention.sync();
+
+    mkdirSync(modePath);
+    prevention.sync();
+    expect(countModeLogs()).toBe(3);
     prevention.stop();
   });
 
