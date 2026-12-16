@@ -706,7 +706,9 @@ function Inspector({
           {summary.length > 0 && <Facts rows={summary} />}
           {item.kind === 'error' && trace.kind === 'coordinator' && (
             <p className="m-0 rounded-(--radius-control) bg-card px-3 py-2 text-ui text-foreground shadow-(--edge-ring)">
-              {t('再发一条消息，Coordinator 会接着这一轮继续。')}
+              {trace.kind === 'coordinator'
+                ? t('再发一条消息，Coordinator 会接着这一轮继续。')
+                : t('这次任务运行出了问题，可以在任务页继续处理。')}
             </p>
           )}
           {item.kind === 'tool' && item.isError && (
@@ -954,8 +956,10 @@ export function RunTraceView({
   }, [runId, scopeKey]);
 
   const items = useMemo(() => (trace === null ? [] : ledgerItems(trace)), [trace]);
-  const selected = items.find((item) => item.id === stepId) ?? defaultItem(items);
   const needle = search.trim().toLocaleLowerCase();
+  const searching = needle !== '';
+  const visibleSteps = items.filter((item) => matches(item, needle, t));
+  const selected = visibleSteps.find((item) => item.id === stepId) ?? defaultItem(visibleSteps);
   const loadingList = useDelayed(list.isLoading);
   const ledgerRef = useRef<HTMLElement | null>(null);
   const scrolledRef = useRef<string | null>(null);
@@ -999,11 +1003,21 @@ export function RunTraceView({
     return index === -1 ? null : turns.length - index;
   };
 
-  const searching = needle !== '';
-  const visibleRuns = ledger.filter(
-    (row) =>
-      !searching || row.id === activeId || row.firstLine.toLocaleLowerCase().includes(needle),
-  );
+  const activeRunRow = activeId === null ? null : (rows.find((row) => row.id === activeId) ?? null);
+  const activeMatchesSearch =
+    !searching ||
+    (activeRunRow !== null &&
+      (activeRunRow.firstLine.toLocaleLowerCase().includes(needle) ||
+        (trace?.id === activeId && items.some((item) => matches(item, needle, t)))));
+  const visibleRuns = ledger.filter((row) => {
+    if (!searching) return true;
+    if (row.firstLine.toLocaleLowerCase().includes(needle)) return true;
+    return (
+      row.id === activeId &&
+      trace?.id === activeId &&
+      items.some((item) => matches(item, needle, t))
+    );
+  });
   const groupedEntries = useMemo(
     () =>
       searching || problems || trigger === 'sent'
@@ -1011,8 +1025,6 @@ export function RunTraceView({
         : groupQuietWakeRuns(visibleRuns, activeId),
     [searching, problems, trigger, visibleRuns, activeId],
   );
-
-  const visibleSteps = items.filter((item) => matches(item, needle, t));
 
   const renderRunRow = (row: RunListRow) => {
     const open = row.id === activeId;
@@ -1093,17 +1105,19 @@ export function RunTraceView({
                   onOpenConversation={onOpenConversation}
                 />
               )}
-              <SegmentedTabs
-                quiet
-                value={trigger}
-                onChange={setTrigger}
-                label={t('筛选轨迹')}
-                options={[
-                  { value: 'all', label: t('全部'), testId: 'trace-filter-all' },
-                  { value: 'sent', label: t('你发的'), testId: 'trace-filter-sent' },
-                  { value: 'wake', label: t('自动唤醒'), testId: 'trace-filter-wake' },
-                ]}
-              />
+              {scope.kind !== 'task' && (
+                <SegmentedTabs
+                  quiet
+                  value={trigger}
+                  onChange={setTrigger}
+                  label={t('筛选轨迹')}
+                  options={[
+                    { value: 'all', label: t('全部'), testId: 'trace-filter-all' },
+                    { value: 'sent', label: t('你发的'), testId: 'trace-filter-sent' },
+                    { value: 'wake', label: t('自动唤醒'), testId: 'trace-filter-wake' },
+                  ]}
+                />
+              )}
               {onLoadedTrace === undefined && <RunTraceExportButton trace={trace} />}
             </div>
             <div className="flex items-center gap-2">
@@ -1111,7 +1125,9 @@ export function RunTraceView({
                 <SearchInput
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
-                  placeholder={t('在这个对话里搜索')}
+                  placeholder={
+                    scope.kind === 'task' ? t('在这个任务里搜索') : t('在这个对话里搜索')
+                  }
                   aria-label={t('搜索轨迹')}
                 />
               </SearchField>
@@ -1224,122 +1240,131 @@ export function RunTraceView({
           </div>
         </section>
       )}
-      {(narrow
-        ? inspecting
-        : trace !== null ||
-          detail.isLoading ||
-          detail.isError ||
-          (activeId !== null && !list.isLoading)) && (
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label={t('步骤详情')}>
-          {narrow && (
-            <div className="flex flex-none items-center gap-2 border-b border-border px-3 py-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="-ml-1"
-                onClick={() => setInspecting(false)}
-              >
-                {t('返回轨迹')}
-              </Button>
-              <span className="flex-1" />
-              {onLoadedTrace === undefined && <RunTraceExportButton trace={trace} />}
-            </div>
-          )}
-          {trace === null && detail.isLoading && (
-            <div className="flex flex-col gap-2 p-5">
-              <Skeleton className="h-5 w-48" />
-              <Skeleton className="h-4 w-72" />
-              <Skeleton className="h-24" />
-            </div>
-          )}
-          {trace === null && detail.isError && (
-            <EmptyState
-              icon={TriangleAlert}
-              title={t('未能加载，重试')}
-              action={{ label: t('重试'), onClick: () => void detail.refetch() }}
-            />
-          )}
-          {trace === null && !detail.isLoading && !detail.isError && (
-            <EmptyState icon={ScrollText} title={t('找不到这条运行记录')} />
-          )}
-          {trace !== null && (
-            <>
-              <div className="flex flex-none flex-col gap-2 border-b border-border px-5 py-3.5">
-                <div className="flex items-center gap-2">
-                  <h2 className="m-0 min-w-0 flex-1 truncate text-ui font-medium text-foreground">
-                    {(() => {
-                      const turn = activeId === null ? null : turnOf(activeId);
-                      const title = trace.title === '' ? t('自动唤醒') : trace.title;
-                      return turn === null ? title : `${t('第 {n} 轮', { n: turn })} · ${title}`;
-                    })()}
-                  </h2>
-                  <div data-testid="run-trace-mode" className="flex-none">
-                    <SegmentedTabs
-                      value={detailMode}
-                      onChange={(next) => setDetailMode(next === 'stream' ? 'stream' : 'trace')}
-                      options={[
-                        { value: 'trace', label: t('轨迹'), testId: 'run-trace-mode-trace' },
-                        { value: 'stream', label: t('对话流'), testId: 'run-trace-mode-stream' },
-                      ]}
-                    />
-                  </div>
-                  <span
-                    data-testid="run-trace-status"
-                    className="flex-none text-ui text-content-secondary tabular-nums"
-                  >
-                    {`${t(STATUS_WORDS[trace.status] ?? '完成')} · ${formatRunHeader(trace.startedAt, locale)}`}
-                  </span>
-                </div>
-                <TurnFacts trace={trace} items={items} />
-                <PromptMeta trace={trace} />
-                <DurationStrip
-                  items={items}
-                  selectedId={selected?.id ?? null}
-                  needle={needle}
-                  onSelect={(id) => {
-                    setDetailMode('trace');
-                    selectStep(id);
-                  }}
-                />
-              </div>
-              {detailMode === 'stream' ? (
-                <div
-                  className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-3.5"
-                  data-testid="run-trace-stream"
+      {(!searching || activeMatchesSearch) &&
+        (narrow
+          ? inspecting
+          : trace !== null ||
+            detail.isLoading ||
+            detail.isError ||
+            (activeId !== null && !list.isLoading)) && (
+          <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label={t('步骤详情')}>
+            {narrow && (
+              <div className="flex flex-none items-center gap-2 border-b border-border px-3 py-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="-ml-1"
+                  onClick={() => setInspecting(false)}
                 >
-                  <OarStreamView
-                    items={items.map((item, idx) => mapTraceItemToDisplay(item, trace.id, idx + 1))}
-                    displayMode={trace.kind === 'coordinator' ? 'coordinator' : 'worker'}
-                    streamStatus={streamStatusOfTrace(trace.status)}
+                  {t('返回轨迹')}
+                </Button>
+                <span className="flex-1" />
+                {onLoadedTrace === undefined && <RunTraceExportButton trace={trace} />}
+              </div>
+            )}
+            {trace === null && detail.isLoading && (
+              <div className="flex flex-col gap-2 p-5">
+                <Skeleton className="h-5 w-48" />
+                <Skeleton className="h-4 w-72" />
+                <Skeleton className="h-24" />
+              </div>
+            )}
+            {trace === null && detail.isError && (
+              <EmptyState
+                icon={TriangleAlert}
+                title={t('未能加载，重试')}
+                action={{ label: t('重试'), onClick: () => void detail.refetch() }}
+              />
+            )}
+            {trace === null && !detail.isLoading && !detail.isError && (
+              <EmptyState icon={ScrollText} title={t('找不到这条运行记录')} />
+            )}
+            {trace !== null && (
+              <>
+                <div className="flex flex-none flex-col gap-2 border-b border-border px-5 py-3.5">
+                  <div className="flex items-center gap-2">
+                    <h2 className="m-0 min-w-0 flex-1 truncate text-ui font-medium text-foreground">
+                      {(() => {
+                        const turn = activeId === null ? null : turnOf(activeId);
+                        const title = trace.title === '' ? t('自动唤醒') : trace.title;
+                        return turn === null ? title : `${t('第 {n} 轮', { n: turn })} · ${title}`;
+                      })()}
+                    </h2>
+                    <div data-testid="run-trace-mode" className="flex-none">
+                      <SegmentedTabs
+                        value={detailMode}
+                        onChange={(next) => setDetailMode(next === 'stream' ? 'stream' : 'trace')}
+                        options={[
+                          { value: 'trace', label: t('轨迹'), testId: 'run-trace-mode-trace' },
+                          { value: 'stream', label: t('对话流'), testId: 'run-trace-mode-stream' },
+                        ]}
+                      />
+                    </div>
+                    <span
+                      data-testid="run-trace-status"
+                      className="flex-none text-ui text-content-secondary tabular-nums"
+                    >
+                      {`${t(STATUS_WORDS[trace.status] ?? '完成')} · ${formatRunHeader(trace.startedAt, locale)}`}
+                    </span>
+                  </div>
+                  <TurnFacts trace={trace} items={items} />
+                  <PromptMeta trace={trace} />
+                  <DurationStrip
+                    items={items}
+                    selectedId={selected?.id ?? null}
+                    needle={needle}
+                    onSelect={(id) => {
+                      setDetailMode('trace');
+                      selectStep(id);
+                    }}
                   />
                 </div>
-              ) : (
-                <>
+                {detailMode === 'stream' ? (
                   <div
-                    ref={stepsRef}
-                    className="flex max-h-56 flex-none flex-col gap-0.5 overflow-y-auto border-b border-border px-3 py-2"
-                    data-testid="run-trace-steps"
+                    className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-3.5"
+                    data-testid="run-trace-stream"
                   >
-                    {visibleSteps.map((item) => (
-                      <div key={item.id} data-run-item={item.id}>
-                        <TraceRowButton
-                          compact
-                          verb={<KindBadge item={item} />}
-                          target={<StepText item={item} />}
-                          onClick={() => selectStep(item.id)}
-                          aria-current={selected?.id === item.id ? 'true' : undefined}
-                          className="relative h-8 min-h-8 gap-2 rounded-(--radius-control) shadow-none aria-[current=true]:bg-(--hover-1) aria-[current=true]:text-foreground"
-                          trailing={itemTrailing(item, t)}
-                        />
-                      </div>
-                    ))}
+                    <OarStreamView
+                      items={items.map((item, idx) =>
+                        mapTraceItemToDisplay(item, trace.id, idx + 1),
+                      )}
+                      displayMode={trace.kind === 'coordinator' ? 'coordinator' : 'worker'}
+                      streamStatus={streamStatusOfTrace(trace.status)}
+                    />
                   </div>
-                  <div
-                    className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-3.5"
-                    data-testid="run-trace-inspector"
-                  >
+                ) : (
+                  <>
+                    {(visibleSteps.length > 0 || searching) && (
+                      <div
+                        ref={stepsRef}
+                        className="flex max-h-56 flex-none flex-col gap-0.5 overflow-y-auto border-b border-border px-3 py-2"
+                        data-testid="run-trace-steps"
+                      >
+                        {visibleSteps.map((item) => (
+                          <div key={item.id} data-run-item={item.id}>
+                            <TraceRowButton
+                              compact
+                              verb={<KindBadge item={item} />}
+                              target={<StepText item={item} />}
+                              onClick={() => selectStep(item.id)}
+                              aria-current={selected?.id === item.id ? 'true' : undefined}
+                              className="relative h-8 min-h-8 gap-2 rounded-(--radius-control) shadow-none aria-[current=true]:bg-(--hover-1) aria-[current=true]:text-foreground"
+                              trailing={itemTrailing(item, t)}
+                            />
+                          </div>
+                        ))}
+                        {searching && visibleSteps.length === 0 && (
+                          <p className="px-2 py-2 text-ui text-content-secondary">
+                            {t('没有符合条件的步骤')}
+                          </p>
+                        )}
+                      </div>
+                    )}
                     {selected !== undefined && (
-                      <>
+                      <div
+                        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-3.5"
+                        data-testid="run-trace-inspector"
+                      >
                         <div className="flex items-center gap-2">
                           <KindBadge item={selected} />
                           <h3 className="m-0 min-w-0 flex-1 truncate text-ui font-medium text-foreground tabular-nums">
@@ -1360,15 +1385,14 @@ export function RunTraceView({
                           locale={locale}
                           onSelect={selectStep}
                         />
-                      </>
+                      </div>
                     )}
-                  </div>
-                </>
-              )}
-            </>
-          )}
-        </section>
-      )}
+                  </>
+                )}
+              </>
+            )}
+          </section>
+        )}
     </div>
   );
 }

@@ -335,3 +335,78 @@ for (const [surface, url] of [
     expect(await redMarks(page, '[data-testid="run-trace-rail"]')).toBe(0);
   });
 }
+
+test('search with no matches keeps no stale run detail and shows no blank steps or inspector', async ({
+  page,
+}) => {
+  await page.goto(`${SCENARIO}&trace=1&run=turn-b`);
+  const view = page.getByTestId('run-trace-view');
+  const inspector = page.getByTestId('run-trace-inspector');
+  await expect(inspector).toContainText('ENOSPC: no space left on device, write');
+
+  await view.getByRole('textbox', { name: '搜索轨迹' }).fill('zzzz-no-match');
+  await expect(view.locator('[data-run-row="turn-b"]')).toHaveCount(0);
+  await expect(view.locator('[data-run-row]')).toHaveCount(0);
+  await expect(page.getByTestId('run-trace-steps')).toHaveCount(0);
+  await expect(page.getByTestId('run-trace-inspector')).toHaveCount(0);
+});
+
+test('search keeps a run only when first line or a step matches and shows empty step state when no step matches', async ({
+  page,
+}) => {
+  await page.goto(`${SCENARIO}&trace=1&run=build-r`);
+  const view = page.getByTestId('run-trace-view');
+  await expect(view.getByTestId('run-trace-steps').locator('[data-run-item]')).toHaveCount(5);
+
+  await view.getByRole('textbox', { name: '搜索轨迹' }).fill('横向滚动');
+  await expect(view.locator('[data-run-row="build-r"]')).toHaveCount(1);
+  await expect(view.getByTestId('run-trace-steps')).toContainText('没有符合条件的步骤');
+  await expect(view.getByTestId('run-trace-steps').locator('[data-run-item]')).toHaveCount(0);
+  await expect(view.getByTestId('run-trace-inspector')).toHaveCount(0);
+
+  await view.getByRole('textbox', { name: '搜索轨迹' }).fill('overflow');
+  await expect(view.locator('[data-run-row="build-r"]')).toHaveCount(1);
+  await expect(view.getByTestId('run-trace-steps').locator('[data-run-item]')).toHaveCount(2);
+  await expect(view.getByTestId('run-trace-inspector')).toHaveCount(1);
+});
+
+test('a failed task trace shows task guidance instead of coordinator guidance', async ({ page }) => {
+  await page.goto(`${SCENARIO}&trace=1&run=build-fail`);
+  const view = page.getByTestId('run-trace-view');
+  await view.locator('[data-run-item="err-build-fail"]').click();
+  const inspector = page.getByTestId('run-trace-inspector');
+  await expect(inspector).toContainText('Runner error: command failed');
+  await expect(inspector).toContainText('这次任务运行出了问题，可以在任务页继续处理。');
+  await expect(inspector).not.toContainText('再发一条消息，Coordinator 会接着这一轮继续。');
+});
+
+test('a failed coordinator trace keeps the coordinator recovery hint', async ({ page }) => {
+  await page.goto(`${SCENARIO}&trace=1&run=turn-b`);
+  const view = page.getByTestId('run-trace-view');
+  await view.locator('[data-run-item="chief-err-turn-b"]').click();
+  const inspector = page.getByTestId('run-trace-inspector');
+  await expect(inspector).toContainText('再发一条消息，Coordinator 会接着这一轮继续。');
+  await expect(inspector).not.toContainText('这次任务运行出了问题，可以在任务页继续处理。');
+});
+
+test('a task trace hides coordinator trigger filters and uses task search placeholder', async ({
+  page,
+}) => {
+  await page.goto(`${SCENARIO}&trace=1&run=build-r`);
+  const view = page.getByTestId('run-trace-view');
+  await expect(view.getByTestId('trace-filter-all')).toHaveCount(0);
+  await expect(view.getByTestId('trace-filter-sent')).toHaveCount(0);
+  await expect(view.getByTestId('trace-filter-wake')).toHaveCount(0);
+  await expect(view.getByRole('textbox', { name: '搜索轨迹' })).toHaveAttribute(
+    'placeholder',
+    '在这个任务里搜索',
+  );
+});
+
+test('long run durations format as minutes instead of raw seconds', async ({ page }) => {
+  await page.goto(`${SCENARIO}&trace=1&run=build-r`);
+  const view = page.getByTestId('run-trace-view');
+  const row = view.locator('[data-run-row="build-r"]');
+  await expect(row).toContainText('11m');
+  await expect(row).not.toContainText('660.0s');
+});
