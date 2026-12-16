@@ -227,4 +227,36 @@ describe('s302: workspace reaper TTL, patch-equivalence, orphan cleanup, and log
     expect(existsSync(wt.cwd)).toBe(false);
     expect(await gitPrim.hasLocalBranch(wt.baseRepoDir, wt.branch)).toBe(true);
   }, 30_000);
+
+  test('unmergedPatchCount returns 0 on an unborn HEAD repository', async () => {
+    const unbornDir = join(testTempDir('cairn-s302-unborn-'), 'repo');
+    mkdirSync(unbornDir, { recursive: true });
+    await runGit(['init'], { cwd: unbornDir });
+    expect(await gitPrim.unmergedPatchCount(unbornDir)).toBe(0);
+  }, 30_000);
+
+  test('unmergedPatchCount resolves a custom origin/HEAD symbolic ref when main and master do not exist', async () => {
+    const customOrigin = join(testTempDir('cairn-s302-trunk-origin-'), 'repo.git');
+    const customSeed = join(testTempDir('cairn-s302-trunk-seed-'), 'repo');
+    const customClone = join(testTempDir('cairn-s302-trunk-clone-'), 'repo');
+    await runGit(['init', '--bare', customOrigin]);
+    await runGit(['symbolic-ref', 'HEAD', 'refs/heads/trunk'], { cwd: customOrigin });
+    await runGit(['clone', customOrigin, customSeed]);
+    writeFileSync(join(customSeed, 'README.md'), '# trunk\n');
+    await runGit(['checkout', '-B', 'trunk'], { cwd: customSeed });
+    await runGit(['add', '-A'], { cwd: customSeed });
+    await runGit(['commit', '-m', 'seed trunk'], { cwd: customSeed, env: commitEnv(IDENTITY) });
+    await runGit(['push', 'origin', 'trunk'], { cwd: customSeed });
+    await runGit(['clone', customOrigin, customClone]);
+
+    expect(await gitPrim.unmergedPatchCount(customClone)).toBe(0);
+  }, 30_000);
+
+  test('unmergedPatchCount falls back to refs/remotes/origin/main when origin/HEAD is absent', async () => {
+    const fallbackClone = join(testTempDir('cairn-s302-fallback-clone-'), 'repo');
+    await runGit(['clone', originDir, fallbackClone]);
+    await runGit(['symbolic-ref', '-d', 'refs/remotes/origin/HEAD'], { cwd: fallbackClone });
+
+    expect(await gitPrim.unmergedPatchCount(fallbackClone)).toBe(0);
+  }, 30_000);
 });

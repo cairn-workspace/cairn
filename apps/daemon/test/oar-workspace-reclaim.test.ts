@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { commitEnv, runGit } from '../src/git.js';
 import type { DaemonLogger } from '../src/log.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
@@ -89,6 +89,10 @@ beforeEach(async () => {
   logger = fakeLogger();
   ws = new WorkspaceManager({ logger });
   await seedOrigin();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
@@ -391,4 +395,392 @@ describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
     const state = await guard.check();
     expect(state).toEqual({ freeMb: 100, floorMb: 1024, blocked: true, reclaimed: 0 });
   });
+
+  test('presence timer sweeps expired unpushed orphan worktrees once and respects the 15-minute cooldown on subsequent ticks', async () => {
+    const home = join(tmpRoot, 'home');
+    const paths = statePaths(home, workspacesRoot);
+    saveMachineJson(paths, {
+      machineId: 'm-disk-test',
+      token: 'a'.repeat(64),
+      teamId: 'team-1',
+      serverUrl: 'http://127.0.0.1:1',
+    });
+
+    await ws.prepare({
+      projectId: 'proj-1',
+      conversationId: CONV_UNPUSHED,
+      cloneUrl: originDir,
+      workspacesRoot,
+      baseBranch: 'main',
+      credentials: null,
+    });
+    const unpushedDir = join(workspacesRoot, CONV_UNPUSHED);
+    const expiredAt = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    const expiredIso = expiredAt.toISOString();
+    writeFileSync(join(unpushedDir, 'expired-local.txt'), 'expired unpushed');
+    await runGit(['add', '-A'], { cwd: unpushedDir });
+    await runGit(['commit', '-m', 'expired unpushed commit'], {
+      cwd: unpushedDir,
+      env: {
+        ...commitEnv(IDENTITY),
+        GIT_AUTHOR_DATE: expiredIso,
+        GIT_COMMITTER_DATE: expiredIso,
+      },
+    });
+    utimesSync(unpushedDir, expiredAt, expiredAt);
+
+    const secondOrphanDir = join(workspacesRoot, 'second-expired-orphan');
+    let secondOrphanCreated = false;
+    let presenceCount = 0;
+    const ac = new AbortController();
+
+    const sseBody = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const enc = new TextEncoder();
+        controller.enqueue(
+          enc.encode(
+            `data: ${JSON.stringify({ type: 'hello', connectionId: 'conn-presence' })}\n\n`,
+          ),
+        );
+        ac.signal.addEventListener('abort', () => {
+          try {
+            controller.close();
+          } catch {}
+        });
+      },
+    });
+
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/machine/credential/')) {
+        return new Response('not implemented', { status: 404 });
+      }
+      if (url.endsWith('/api/machine/presence')) {
+        presenceCount += 1;
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (url.includes('/workspaces/reclaimable')) {
+        return new Response(JSON.stringify({ conversationIds: [] }), { status: 200 });
+      }
+      if (url.endsWith('/api/machine/stream')) {
+        return new Response(sseBody, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      }
+      if (url.endsWith('/api/machine/offline')) {
+        return new Response(JSON.stringify({ applied: true }), { status: 200 });
+      }
+      return new Response('{}', { status: 200 });
+    };
+
+    const handle = await connectOarMachineRunner({
+      config: {
+        home,
+        workspacesDir: workspacesRoot,
+        serverUrl: 'http://127.0.0.1:1',
+        name: 'presence-reaper-runner',
+        foreground: true,
+        skillsDir: join(home, 'skills'),
+        mcpConfigPath: join(home, 'mcp.json'),
+        hookTimeoutMs: 5_000,
+      },
+      paths,
+      logger,
+      signal: ac.signal,
+      presenceIntervalMs: 30,
+      release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
+      probeCapabilities: async () => ({}),
+      machineTools: createMachineToolService({
+        serverUrl: 'http://127.0.0.1:1',
+        profilesRoot: join(home, 'browser-profiles'),
+      }),
+      fetchImpl,
+      diskFloorMb: 1,
+      freeDiskMb: () => 10_000,
+      worker: {
+        initialBackoffMs: 10,
+        maxBackoffMs: 20,
+        runSession: async () => ({
+          status: 'completed',
+          runtimeSessionId: 'r1',
+          unackedRecords: [],
+        }),
+      },
+    });
+
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+      if (!secondOrphanCreated && !existsSync(unpushedDir)) {
+        mkdirSync(secondOrphanDir, { recursive: true });
+        utimesSync(secondOrphanDir, expiredAt, expiredAt);
+        secondOrphanCreated = true;
+      }
+      if (secondOrphanCreated && presenceCount >= 5) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+
+    ac.abort();
+    await handle.done.catch(() => {});
+    await handle.dispose();
+
+    expect(existsSync(unpushedDir)).toBe(false);
+    expect(secondOrphanCreated).toBe(true);
+    expect(existsSync(secondOrphanDir)).toBe(true);
+  }, 15_000);
+
+  test('disk guard forces immediate orphan sweep when free disk drops below floor', async () => {
+    const home = join(tmpRoot, 'home');
+    const paths = statePaths(home, workspacesRoot);
+    saveMachineJson(paths, {
+      machineId: 'm-disk-test',
+      token: 'a'.repeat(64),
+      teamId: 'team-1',
+      serverUrl: 'http://127.0.0.1:1',
+    });
+
+    const orphanDir = join(workspacesRoot, 'disk-guard-expired-orphan');
+    mkdirSync(orphanDir, { recursive: true });
+    const expiredAt = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    utimesSync(orphanDir, expiredAt, expiredAt);
+
+    const ac = new AbortController();
+    const sseBody = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const enc = new TextEncoder();
+        controller.enqueue(
+          enc.encode(`data: ${JSON.stringify({ type: 'hello', connectionId: 'conn-guard' })}\n\n`),
+        );
+        controller.enqueue(
+          enc.encode(
+            `data: ${JSON.stringify({
+              type: 'oar.worker',
+              sessionId: CONV_CLEAN_OLD,
+              runtime: 'antigravity',
+              prompt: 'hello',
+              cwd: '/tmp',
+              runEpoch: 1,
+              clientMessageId: 'cm-guard-1',
+            })}\n\n`,
+          ),
+        );
+        setTimeout(() => {
+          try {
+            controller.close();
+          } catch {}
+          ac.abort();
+        }, 500);
+      },
+    });
+
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/machine/credential/')) {
+        return new Response('not implemented', { status: 404 });
+      }
+      if (url.endsWith('/api/machine/presence')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (url.includes('/workspaces/reclaimable')) {
+        return new Response(JSON.stringify({ conversationIds: [] }), { status: 200 });
+      }
+      if (url.includes('/api/machine/oar/sessions/') && url.endsWith('/append')) {
+        return new Response(
+          JSON.stringify({
+            sessionId: CONV_CLEAN_OLD,
+            runEpoch: 1,
+            accepted: 1,
+            duplicates: 0,
+            lastGlobalSeq: 1,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/machine/oar/sessions/') && url.endsWith('/status')) {
+        setTimeout(() => ac.abort(), 20);
+        return new Response(JSON.stringify(oarSessionResponse(CONV_CLEAN_OLD, 'failed')), {
+          status: 200,
+        });
+      }
+      if (url.endsWith('/api/machine/stream')) {
+        return new Response(sseBody, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      }
+      if (url.endsWith('/api/machine/offline')) {
+        return new Response(JSON.stringify({ applied: true }), { status: 200 });
+      }
+      return new Response('{}', { status: 200 });
+    };
+
+    const handle = await connectOarMachineRunner({
+      config: {
+        home,
+        workspacesDir: workspacesRoot,
+        serverUrl: 'http://127.0.0.1:1',
+        name: 'disk-guard-orphan-runner',
+        foreground: true,
+        skillsDir: join(home, 'skills'),
+        mcpConfigPath: join(home, 'mcp.json'),
+        hookTimeoutMs: 5_000,
+      },
+      paths,
+      logger,
+      signal: ac.signal,
+      presenceIntervalMs: 60_000,
+      release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
+      probeCapabilities: async () => ({}),
+      machineTools: createMachineToolService({
+        serverUrl: 'http://127.0.0.1:1',
+        profilesRoot: join(home, 'browser-profiles'),
+      }),
+      fetchImpl,
+      diskFloorMb: 10_000,
+      freeDiskMb: () => 256,
+      worker: {
+        initialBackoffMs: 10,
+        maxBackoffMs: 20,
+        runSession: async () => ({
+          status: 'completed',
+          runtimeSessionId: 'r1',
+          unackedRecords: [],
+        }),
+      },
+    });
+
+    await handle.done.catch(() => {});
+    await handle.dispose();
+
+    expect(existsSync(orphanDir)).toBe(false);
+  }, 15_000);
+
+  test('suppresses workspace reclaim and orphan sweep error logs after runner signal is aborted', async () => {
+    const home = join(tmpRoot, 'home');
+    const paths = statePaths(home, workspacesRoot);
+    saveMachineJson(paths, {
+      machineId: 'm-disk-test',
+      token: 'a'.repeat(64),
+      teamId: 'team-1',
+      serverUrl: 'http://127.0.0.1:1',
+    });
+
+    await ws.prepare({
+      projectId: 'proj-1',
+      conversationId: CONV_CLEAN_OLD,
+      cloneUrl: originDir,
+      workspacesRoot,
+      baseBranch: 'main',
+      credentials: null,
+    });
+
+    const ac = new AbortController();
+    let reclaimAttempted = false;
+    let orphanAttempted = false;
+
+    vi.spyOn(WorkspaceManager.prototype, 'cleanupOrphans').mockImplementation(async () => {
+      orphanAttempted = true;
+      ac.abort();
+      throw new Error('simulated aborted orphan sweep');
+    });
+
+    const sseBody = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const enc = new TextEncoder();
+        controller.enqueue(
+          enc.encode(`data: ${JSON.stringify({ type: 'hello', connectionId: 'conn-abort' })}\n\n`),
+        );
+        controller.enqueue(
+          enc.encode(
+            `data: ${JSON.stringify({
+              type: 'oar.worker',
+              sessionId: CONV_CLEAN_OLD,
+              runtime: 'antigravity',
+              prompt: 'hello',
+              cwd: '/tmp',
+              runEpoch: 1,
+              clientMessageId: 'cm-abort-1',
+            })}\n\n`,
+          ),
+        );
+        ac.signal.addEventListener('abort', () => {
+          try {
+            controller.close();
+          } catch {}
+        });
+      },
+    });
+
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/machine/credential/')) {
+        return new Response('not implemented', { status: 404 });
+      }
+      if (url.endsWith('/api/machine/presence')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (url.includes('/workspaces/reclaimable')) {
+        reclaimAttempted = true;
+        ac.abort();
+        throw new Error('simulated aborted reclaim');
+      }
+      if (url.endsWith('/api/machine/stream')) {
+        return new Response(sseBody, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      }
+      if (url.endsWith('/api/machine/offline')) {
+        return new Response(JSON.stringify({ applied: true }), { status: 200 });
+      }
+      return new Response('{}', { status: 200 });
+    };
+
+    const handle = await connectOarMachineRunner({
+      config: {
+        home,
+        workspacesDir: workspacesRoot,
+        serverUrl: 'http://127.0.0.1:1',
+        name: 'abort-log-runner',
+        foreground: true,
+        skillsDir: join(home, 'skills'),
+        mcpConfigPath: join(home, 'mcp.json'),
+        hookTimeoutMs: 5_000,
+      },
+      paths,
+      logger,
+      signal: ac.signal,
+      presenceIntervalMs: 60_000,
+      release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
+      probeCapabilities: async () => ({}),
+      machineTools: createMachineToolService({
+        serverUrl: 'http://127.0.0.1:1',
+        profilesRoot: join(home, 'browser-profiles'),
+      }),
+      fetchImpl,
+      diskFloorMb: 10_000,
+      freeDiskMb: () => 256,
+      worker: {
+        initialBackoffMs: 10,
+        maxBackoffMs: 20,
+        runSession: async () => ({
+          status: 'completed',
+          runtimeSessionId: 'r1',
+          unackedRecords: [],
+        }),
+      },
+    });
+
+    await handle.done.catch(() => {});
+    await handle.dispose();
+
+    expect(reclaimAttempted).toBe(true);
+    expect(orphanAttempted).toBe(true);
+    expect(logger.lines.some((line) => line.includes('workspace reclaim sweep failed'))).toBe(
+      false,
+    );
+    expect(logger.lines.some((line) => line.includes('workspace orphan sweep failed'))).toBe(false);
+  }, 15_000);
 });

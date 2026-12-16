@@ -554,7 +554,7 @@ export async function connectOarMachineRunner(
   };
   const diskGuard = new WorkspaceDiskGuard({
     freeMb: options.freeDiskMb ?? (() => workspaceDiskFreeMb(options.paths.workspacesDir)),
-    reclaim: () => reclaimFinishedWorkspaces({ includeOrphans: true, forceOrphanSweep: true }),
+    reclaim: () => reclaimFinishedWorkspaces({ forceOrphanSweep: true }),
     ...(options.diskFloorMb !== undefined ? { floorMb: options.diskFloorMb } : {}),
   });
   const ptySessions = new PtySessionManager({
