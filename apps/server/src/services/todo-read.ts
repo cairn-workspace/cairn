@@ -1,4 +1,4 @@
-import { closeSync, existsSync, fstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type {
@@ -10,6 +10,7 @@ import type {
   SecretBox,
   TaskShip,
   TodoDeliverables,
+  TodoExecution,
   TodoRecord,
   TodoSection,
   TodoWaitingOn,
@@ -122,6 +123,67 @@ export function oarStreamsDirOf(deps: Pick<TodoDeps, 'homeDir' | 'streamsDir'>):
  * written by OarStreamStore. Corrupt or partial tail lines are ignored rather than
  * breaking board/bootstrap reads.
  */
+export function readOarSessionMetaModel(
+  deps: Pick<TodoDeps, 'homeDir' | 'streamsDir'>,
+  sessionId: string,
+): string | null {
+  if (!/^[A-Za-z0-9][A-Za-z0-9-_]*$/.test(sessionId)) return null;
+  const path = join(oarStreamsDirOf(deps), `${sessionId}.meta.json`);
+  if (!existsSync(path)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(path, 'utf8')) as unknown;
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+    const model = (parsed as Record<string, unknown>).model;
+    return typeof model === 'string' && model.trim() !== '' ? model.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function todoExecutionOf(
+  row: TodoRow,
+  sessionRow: { runtime: string; machineId: string | null } | undefined,
+  metaModel: string | null,
+): TodoExecution | undefined {
+  const overrideModel = row.routeOverride?.model ?? null;
+  const runtime = sessionRow?.runtime;
+  const machineId = sessionRow?.machineId ?? row.routeOverride?.machineId ?? undefined;
+  let modelId: string | undefined;
+  let provider: string | undefined;
+  if (metaModel !== null) {
+    if (runtime === 'pi') {
+      const slash = metaModel.indexOf('/');
+      if (slash > 0 && slash < metaModel.length - 1) {
+        provider = metaModel.slice(0, slash);
+        modelId = metaModel.slice(slash + 1);
+      } else {
+        provider = overrideModel?.provider ?? 'pi';
+        modelId = metaModel;
+      }
+    } else {
+      modelId = metaModel;
+      provider = overrideModel?.provider ?? runtime;
+    }
+  } else if (overrideModel !== null) {
+    provider = overrideModel.provider;
+    modelId = overrideModel.modelId;
+  }
+  if (
+    runtime === undefined &&
+    modelId === undefined &&
+    provider === undefined &&
+    machineId === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    ...(runtime !== undefined ? { runtime } : {}),
+    ...(modelId !== undefined ? { modelId } : {}),
+    ...(provider !== undefined ? { provider } : {}),
+    ...(machineId !== undefined ? { machineId } : {}),
+  };
+}
+
 export function readOarStreamTail(
   deps: Pick<TodoDeps, 'homeDir' | 'streamsDir'>,
   sessionId: string,
@@ -436,7 +498,12 @@ function todoRelations(deps: OarStatusDeps, rows: readonly TodoRow[]) {
     latestBuildIds.length === 0
       ? []
       : db
-          .select({ id: session.id, ship: session.ship })
+          .select({
+            id: session.id,
+            runtime: session.runtime,
+            machineId: session.machineId,
+            ship: session.ship,
+          })
           .from(session)
           .where(
             and(
@@ -450,6 +517,10 @@ function todoRelations(deps: OarStatusDeps, rows: readonly TodoRow[]) {
           )
           .all();
   const oarSessionIds = new Set(oarSessionRows.map((row) => row.id));
+  const oarSessionsById = new Map(oarSessionRows.map((row) => [row.id, row]));
+  const sessionMetaModels = new Map<string, string | null>(
+    oarSessionRows.map((row) => [row.id, readOarSessionMetaModel(deps, row.id)]),
+  );
   const sessionShips = new Map<string, TaskShip>(
     oarSessionRows.flatMap((row): [string, TaskShip][] =>
       row.ship != null ? [[row.id, row.ship]] : [],
@@ -494,6 +565,11 @@ function todoRelations(deps: OarStatusDeps, rows: readonly TodoRow[]) {
       row.latestBuildId !== null && oarSessionIds.has(row.latestBuildId)
         ? sessionShips.get(row.latestBuildId)
         : undefined,
+    execution: todoExecutionOf(
+      row,
+      row.latestBuildId !== null ? oarSessionsById.get(row.latestBuildId) : undefined,
+      row.latestBuildId !== null ? (sessionMetaModels.get(row.latestBuildId) ?? null) : null,
+    ),
     quotaWait:
       row.archivedAt === null &&
       !TERMINAL_QUOTA_PHASES.has(row.phase) &&
@@ -582,6 +658,7 @@ function todoRecordOf(
     history,
     oarSessionId,
     ship,
+    execution,
     quotaWait,
     latestBuild,
     missingCommand,
@@ -647,6 +724,7 @@ function todoRecordOf(
       : {}),
     ...(deliverables !== undefined ? { deliverables } : {}),
     ...(ship !== undefined ? { ship } : {}),
+    ...(execution !== undefined ? { execution } : {}),
     ...(row.routeOverride != null ? { routeOverride: row.routeOverride } : {}),
     ...(row.request != null ? { request: row.request } : {}),
   };

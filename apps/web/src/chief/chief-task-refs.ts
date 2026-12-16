@@ -1,9 +1,16 @@
-import { isInfoOutput, RESEARCH_STUCK_SOURCE_KIND } from '@cairn/shared';
+import {
+  isInfoOutput,
+  RESEARCH_STUCK_SOURCE_KIND,
+  type RouteOverride,
+  type TodoExecution,
+  type TodoWaitingOn,
+} from '@cairn/shared';
 import type { TodoGlance } from '../detail/segments.js';
 import type { GroupedRow } from './thread-activity.js';
 
 interface GlanceSource {
   phase: string;
+  phaseAt?: number;
   seqNum?: number;
   title: string;
   sourceKind?: string | null;
@@ -12,11 +19,30 @@ interface GlanceSource {
   output?: string;
   latestBuildId?: string | null;
   projectId?: string;
+  execution?: TodoExecution | null;
+  routeOverride?: RouteOverride | null;
+  failureReason?: string | null;
+  waitingOn?: TodoWaitingOn | null;
+}
+
+function executionOf(todo: GlanceSource): TodoExecution | undefined {
+  if (todo.execution != null) return todo.execution;
+  const override = todo.routeOverride;
+  if (override == null) return undefined;
+  const model = override.model;
+  const machineId = override.machineId;
+  if (model == null && machineId == null) return undefined;
+  return {
+    ...(model != null ? { modelId: model.modelId, provider: model.provider } : {}),
+    ...(machineId != null ? { machineId } : {}),
+  };
 }
 
 export function todoGlanceOf(todo: GlanceSource): TodoGlance {
+  const execution = executionOf(todo);
   return {
     phase: todo.phase as TodoGlance['phase'],
+    ...(todo.phaseAt !== undefined ? { phaseAt: todo.phaseAt } : {}),
     ...(todo.seqNum !== undefined ? { seq: todo.seqNum } : {}),
     title: todo.title,
     ...(todo.sourceKind === RESEARCH_STUCK_SOURCE_KIND ? { internal: true } : {}),
@@ -24,6 +50,11 @@ export function todoGlanceOf(todo: GlanceSource): TodoGlance {
     ...(isInfoOutput(todo.output) ? { report: true } : {}),
     ...(todo.latestBuildId != null ? { buildId: todo.latestBuildId } : {}),
     ...(todo.projectId !== undefined ? { projectId: todo.projectId } : {}),
+    ...(execution !== undefined ? { execution } : {}),
+    ...(todo.failureReason != null && todo.failureReason.trim() !== ''
+      ? { failureReason: todo.failureReason.trim() }
+      : {}),
+    ...(todo.waitingOn != null ? { waitingOn: todo.waitingOn } : {}),
   };
 }
 

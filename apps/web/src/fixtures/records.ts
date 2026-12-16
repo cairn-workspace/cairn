@@ -43,6 +43,7 @@ import {
   type ThreadMessageContent,
   type ThreadReportContent,
   type TodoDeliverables,
+  type TodoExecution,
   type TodoOutputKind,
   type TodoOwner,
   type TodoRetryState,
@@ -119,6 +120,7 @@ export interface TodoRecord {
   previewUrl?: string;
   visibility?: 'private' | 'team';
   routeOverride?: RouteOverride | null;
+  execution?: TodoExecution;
   /** How 「合并」 went for this task's changes (s133). */
   ship?: TaskShip | null;
 }

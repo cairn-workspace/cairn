@@ -3396,4 +3396,6 @@ export const EN: Record<string, string> = {
   展开全部: 'Show all',
   '正在加载完整内容…': 'Loading full output…',
   加载完整内容: 'Load full output',
+  运行环境: 'Harness',
+  等待额度恢复: 'Waiting for quota reset',
 };

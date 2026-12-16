@@ -104,6 +104,14 @@ export const todoRetryStateSchema = z.discriminatedUnion('state', [
 ]);
 export type TodoRetryState = z.infer<typeof todoRetryStateSchema>;
 
+export const todoExecutionSchema = z.object({
+  runtime: z.string().min(1).optional(),
+  modelId: z.string().min(1).optional(),
+  provider: z.string().min(1).optional(),
+  machineId: recordId.optional(),
+});
+export type TodoExecution = z.infer<typeof todoExecutionSchema>;
+
 export const todoRecordSchema = z.object({
   id: recordId,
   teamId: recordId,
@@ -165,6 +173,7 @@ export const todoRecordSchema = z.object({
   verified: z.boolean().optional(),
   decisions: z.array(taskDecisionSchema).optional(),
   routeOverride: routeOverrideSchema.nullable().optional(),
+  execution: todoExecutionSchema.optional(),
   ship: taskShipSchema.nullable().optional(),
   request: z
     .lazy(() => taskRequestSchema)

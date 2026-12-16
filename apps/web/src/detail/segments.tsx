@@ -1,3 +1,4 @@
+import type { TodoExecution, TodoWaitingOn } from '@cairn/shared';
 import { workspaceFileReferences } from '@cairn/shared';
 import { cn } from 'cn';
 import { createContext, Fragment, lazy, type ReactNode, Suspense, useContext, useRef } from 'react';
@@ -5,6 +6,7 @@ import { Link } from 'react-router';
 import { OpenFileContext } from '../board/file-pane.js';
 import { useOpenTaskClick } from '../board/open-task-context.js';
 import { useThreadHref } from '../board/thread-link.js';
+import { taskExecutionDisplay } from '../chief/task-execution-display.js';
 import { hoverTaskRef, leaveTaskRef, useTaskRefSignal } from '../chief/task-ref-signal.js';
 import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { MachineName } from '../components/machine-label.js';
@@ -72,6 +74,7 @@ function mentionHref(seg: DocSegment, threadHref: (id: string) => string): strin
 
 export interface TodoGlance {
   phase: Phase;
+  phaseAt?: number;
   seq?: number;
   title?: string;
   internal?: boolean;
@@ -79,6 +82,9 @@ export interface TodoGlance {
   report?: boolean;
   buildId?: string;
   projectId?: string;
+  execution?: TodoExecution;
+  failureReason?: string;
+  waitingOn?: TodoWaitingOn;
 }
 
 export const TodoGlanceContext = createContext<ReadonlyMap<string, TodoGlance> | null>(null);
@@ -252,14 +258,17 @@ const TASK_WORD_CLS =
 
 function TaskWord({ todoId, label, href }: { todoId: string; label: string; href: string }) {
   const { t } = useI18n();
-  const phase = useContext(TodoGlanceContext)?.get(todoId)?.phase;
+  const glance = useContext(TodoGlanceContext)?.get(todoId);
+  const phase = glance?.phase;
   const startsAfter = useStartsAfter(todoId, phase);
+  const execSummary = taskExecutionDisplay(glance?.execution)?.summary ?? null;
   const unread = useContext(ThreadUnreadContext)?.has(todoId) === true;
   const signal = useTaskRefSignal(todoId);
   const openTaskClick = useOpenTaskClick(todoId);
   const lines = [
     label,
     phase === undefined ? null : t(PHASE_UI[phase].chip),
+    execSummary,
     startsAfter ?? null,
   ].filter((line): line is string => line !== null);
   return (

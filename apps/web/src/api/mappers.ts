@@ -337,6 +337,7 @@ export function toDisplayTodo(w: WireTodo): DisplayTodo {
         }
       : {}),
     ...(w.routeOverride !== undefined ? { routeOverride: w.routeOverride } : {}),
+    ...(w.execution !== undefined ? { execution: w.execution } : {}),
     ...(w.ship != null ? { ship: w.ship } : {}),
   };
 }

@@ -1,18 +1,24 @@
 import { cn } from 'cn';
-import { type CSSProperties, useContext, useEffect, useRef, useState } from 'react';
-import { useProjects } from '../api/hooks.js';
+import { type CSSProperties, type ReactNode, useContext, useEffect, useRef, useState } from 'react';
+import { useMachines, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
+import { ProjectAvatar } from '../board/project-avatar.js';
+import { relativeTime } from '../board/rel-time.js';
 import { ThreadLink } from '../board/thread-link.js';
 import { GrowText } from '../components/growth.js';
+import { MachineIcon, machineDisplayName } from '../components/machine-label.js';
+import { EngineMark, ModelMark } from '../components/model-identity.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import {
   TaskTile,
   ThreadUnreadContext,
   TodoGlanceContext,
+  taskStatusInk,
   useStartsAfter,
 } from '../detail/segments.js';
 import { useI18n } from '../i18n/provider.js';
 import { PHASE_UI } from '../phase.js';
+import { type TaskExecutionDisplay, taskExecutionDisplay } from './task-execution-display.js';
 import {
   growDelays,
   hoverTaskRef,
@@ -98,6 +104,40 @@ function BranchGuide({ top, grow, trunkHl }: { top: boolean; grow: boolean; trun
   );
 }
 
+function InlineExecutionChip({ exec }: { exec: TaskExecutionDisplay }) {
+  if (exec.summary === null) return null;
+  return (
+    <span
+      data-slot="task-ref-exec"
+      className="ml-1 inline-flex h-5 max-w-[46%] shrink-0 items-center gap-1 rounded-(--radius-tile) bg-group px-1.5 text-caption text-content-secondary"
+    >
+      {exec.modelId !== null ? (
+        <ModelMark modelId={exec.modelId} provider={exec.provider} className="size-3 flex-none" />
+      ) : (
+        <EngineMark runtime={exec.runtime} className="size-3 flex-none" />
+      )}
+      {exec.modelLabel !== null && (
+        <span data-slot="task-ref-model-inline" className="min-w-0 truncate">
+          {exec.modelLabel}
+        </span>
+      )}
+      {exec.modelLabel !== null && exec.harnessDistinctFromModel && (
+        <span aria-hidden="true" className="hidden flex-none text-content-faint sm:inline">
+          ·
+        </span>
+      )}
+      {exec.harnessDistinctFromModel && exec.harnessLabel !== null && (
+        <span
+          data-slot="task-ref-harness-inline"
+          className={cn('shrink-0 truncate', exec.modelLabel !== null && 'hidden sm:inline')}
+        >
+          {exec.harnessLabel}
+        </span>
+      )}
+    </span>
+  );
+}
+
 function TaskBranch({
   todoId,
   top,
@@ -127,6 +167,7 @@ function TaskBranch({
   if (glance === undefined) return null;
   const displayPhase = live && glance.phase === 'done' ? 'building' : glance.phase;
   const title = glance.title ?? t('任务');
+  const exec = taskExecutionDisplay(glance.execution);
   return (
     <div
       className="group/line relative flex h-7 items-center"
@@ -154,16 +195,15 @@ function TaskBranch({
               onFocus={() => hoverTaskRef(todoId)}
               onBlur={() => leaveTaskRef(todoId)}
               className={cn(
-                rooted ? 'ml-8 max-w-[calc(100%-2rem)]' : 'max-w-full',
-                'flex h-7 min-w-0 cursor-pointer items-center gap-1.5 text-ui text-foreground no-underline decoration-current/40 underline-offset-3 hover:underline focus-visible:underline',
+                rooted ? 'ml-7 max-w-[calc(100%-1.75rem)]' : 'max-w-full',
+                'flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-(--radius-control) px-1.5 text-ui text-foreground no-underline transition-colors duration-(--dur-fast) hover:bg-(--menu-hover) group-data-[hl]/line:bg-(--menu-hover)',
               )}
             />
           }
         >
           <TaskTile phase={displayPhase} className={grow ? 'grow-pop' : undefined} />
-          <span className="min-w-0 truncate group-data-[hl]/line:underline">
-            {grow ? <GrowText text={title} /> : title}
-          </span>
+          <span className="min-w-0 truncate">{grow ? <GrowText text={title} /> : title}</span>
+          {exec !== null && <InlineExecutionChip exec={exec} />}
           {unread && (
             <span
               role="img"
@@ -173,7 +213,7 @@ function TaskBranch({
             />
           )}
           <span className="sr-only">
-            {[t(PHASE_UI[displayPhase].chip), startsAfter]
+            {[t(PHASE_UI[displayPhase].chip), exec?.summary ?? undefined, startsAfter]
               .filter((line) => line !== undefined)
               .map((line) => `${t('，')}${line}`)
               .join('')}
@@ -183,13 +223,21 @@ function TaskBranch({
           side="top"
           align="start"
           data-testid="chief-task-ref-hover"
-          className={cn('w-80 gap-1.5 p-3.5', POPUP_STILL)}
+          className={cn('w-80 gap-2 p-3', POPUP_STILL)}
         >
           {card.root.open && <TaskPlace todoId={todoId} />}
         </PopoverContent>
       </Popover>
     </div>
   );
+}
+
+interface HoverMetaRow {
+  slot: string;
+  label: string;
+  value: string;
+  icon: ReactNode;
+  muted?: boolean;
 }
 
 function TaskPlace({ todoId }: { todoId: string }) {
@@ -199,30 +247,140 @@ function TaskPlace({ todoId }: { todoId: string }) {
   const project = useProjects(teamId, live, { includeArchived: true }).data?.find(
     (p) => p.id === glance?.projectId,
   );
+  const machines = useMachines(teamId, live).data ?? [];
   const startsAfter = useStartsAfter(todoId, glance?.phase);
   if (glance === undefined) return null;
-  const rows: [string, string, string][] =
-    project !== undefined ? [['project', t('项目'), project.name]] : [];
+
+  const exec = taskExecutionDisplay(glance.execution);
+  const machineId = exec?.machineId ?? glance.waitingOn?.waitingFor?.machineId ?? null;
+  const machine = machineId !== null ? machines.find((m) => m.id === machineId) : undefined;
+  const machineName =
+    machine !== undefined
+      ? machineDisplayName(machine)
+      : (glance.waitingOn?.waitingFor?.name ?? null);
+  const age = relativeTime(glance.phaseAt, Date.now(), t);
+
+  const waitNotice =
+    startsAfter ??
+    (glance.waitingOn?.on === 'machine'
+      ? t('等待执行机上线')
+      : glance.waitingOn?.on === 'quota'
+        ? t('等待额度恢复')
+        : null);
+
+  const rows: HoverMetaRow[] = [];
+  if (exec?.modelLabel != null) {
+    rows.push({
+      slot: 'model',
+      label: t('模型'),
+      value: exec.modelLabel,
+      icon: (
+        <ModelMark modelId={exec.modelId} provider={exec.provider} className="size-3.5 flex-none" />
+      ),
+    });
+  }
+  if (exec?.harnessLabel != null) {
+    rows.push({
+      slot: 'harness',
+      label: t('运行环境'),
+      value: exec.harnessLabel,
+      icon: <EngineMark runtime={exec.runtime} className="size-3.5 flex-none" />,
+    });
+  }
+  if (machineName !== null) {
+    const machineLabel =
+      machine !== undefined && !machine.online ? `${machineName} · ${t('离线')}` : machineName;
+    rows.push({
+      slot: 'machine',
+      label: t('所在执行机'),
+      value: machineLabel,
+      icon: (
+        <MachineIcon
+          machine={machine ?? { id: machineId, capabilities: undefined }}
+          className="size-3.5 flex-none text-content-secondary"
+        />
+      ),
+    });
+  }
+  if (project !== undefined) {
+    rows.push({
+      slot: 'project',
+      label: t('项目'),
+      value: project.name,
+      icon: (
+        <ProjectAvatar
+          name={project.name}
+          icon={project.icon}
+          className="size-3.5 [&_svg]:size-3.5"
+        />
+      ),
+      muted: true,
+    });
+  }
+
   return (
     <>
-      <div className="flex items-center gap-2 text-ui text-content-secondary">
-        <TaskTile phase={glance.phase} />
-        <span>{t(PHASE_UI[glance.phase].chip)}</span>
-        {startsAfter !== undefined && <span data-slot="task-ref-waits">{startsAfter}</span>}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <TaskTile phase={glance.phase} />
+          <span className={cn('truncate text-caption font-medium', taskStatusInk(glance.phase))}>
+            {t(PHASE_UI[glance.phase].chip)}
+          </span>
+        </div>
+        {age !== '' && (
+          <span
+            data-slot="task-ref-age"
+            className="flex-none text-caption text-content-secondary tabular-nums"
+          >
+            {age}
+          </span>
+        )}
       </div>
-      <p className="m-0 line-clamp-2 text-ui font-medium text-foreground">
+      <p className="m-0 line-clamp-2 text-ui leading-snug font-medium text-foreground">
         {glance.title ?? t('任务')}
       </p>
-      <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-ui">
-        {rows.map(([slot, label, value]) => (
-          <div key={slot} data-slot={`task-ref-${slot}`} className="contents">
-            <dt className="text-content-secondary">{label}</dt>
-            <dd className="m-0 truncate text-content-secondary" title={value}>
-              {value}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      {glance.phase === 'failed' && glance.failureReason !== undefined && (
+        <p
+          data-slot="task-ref-failure"
+          className="m-0 line-clamp-2 rounded-(--radius-control) bg-tint-fail-soft px-2.5 py-1.5 text-caption text-tint-fail-ink"
+        >
+          {glance.failureReason}
+        </p>
+      )}
+      {glance.phase !== 'failed' && waitNotice !== null && (
+        <p
+          data-slot="task-ref-waits"
+          className="m-0 line-clamp-2 rounded-(--radius-control) bg-tint-wait-soft px-2.5 py-1.5 text-caption text-tint-wait-ink"
+        >
+          {waitNotice}
+        </p>
+      )}
+      {rows.length > 0 && (
+        <dl
+          data-slot="task-ref-meta"
+          className="m-0 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 rounded-(--radius-control) bg-group px-2.5 py-2 text-caption"
+        >
+          {rows.map((row) => (
+            <div key={row.slot} data-slot={`task-ref-${row.slot}`} className="contents">
+              <dt className="text-content-secondary">{row.label}</dt>
+              <dd
+                className="m-0 flex min-w-0 items-center gap-1.5 text-foreground"
+                title={row.value}
+              >
+                {row.icon}
+                <span
+                  className={cn(
+                    'min-w-0 truncate',
+                    row.muted === true ? 'text-content-secondary' : 'font-medium',
+                  )}
+                >
+                  {row.value}
+                </span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </>
   );
 }

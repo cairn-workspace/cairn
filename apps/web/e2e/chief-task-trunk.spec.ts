@@ -219,3 +219,72 @@ test('hovering and clicking a chief-task-ref near Virtuoso reverse overscan neve
   await expect(page).toHaveURL(new RegExp(`[?&]task=${RUNNING.id}`));
   await expect(page).toHaveURL(/[?&]pane=tasks/);
 });
+
+test('task branches surface model and harness inline and show structured execution details on hover', async ({
+  page,
+}) => {
+  const neoTask = {
+    ...TASK,
+    id: 'todo-neo',
+    seqNum: 21,
+    title: '重新设计任务派发样式与 Hover 卡片',
+    phase: 'building',
+    phaseAt: Date.now() - 4 * 60_000,
+    execution: {
+      runtime: 'antigravity',
+      modelId: 'gemini-4-neon',
+      provider: 'antigravity',
+      machineId: 'm-mac',
+    },
+  };
+  const failedTask = {
+    ...TASK,
+    id: 'todo-fail',
+    seqNum: 22,
+    title: '验证失败态 Hover 原因提示',
+    phase: 'failed',
+    phaseAt: Date.now() - 15 * 60_000,
+    failureReason: '上游模型连接超时，已停止自动重试。',
+    execution: {
+      runtime: 'pi',
+      modelId: 'deepseek-reasoner',
+      provider: 'deepseek',
+      machineId: 'm-dev',
+    },
+  };
+  await mockLive(page, {
+    threads: [THREAD],
+    machines: [
+      { id: 'm-mac', name: 'Mac mini', online: true, capabilities: { osPlatform: 'darwin', arch: 'arm64' } },
+      { id: 'm-dev', name: 'tw-dev', online: false, capabilities: { osPlatform: 'linux', osDistribution: 'ubuntu', arch: 'x64' } },
+    ],
+    messages: [
+      { id: 'u1', role: 'user', content: '派发两个任务', createdAt: 10 },
+      createTodoRow('c1', neoTask, 11),
+      createTodoRow('c2', failedTask, 12),
+      { id: 'r1', role: 'assistant', content: '已派发。', createdAt: 20 },
+    ],
+    todos: [neoTask, failedTask],
+    tasks: [],
+  });
+  await page.goto('/app');
+  const refs = page.getByTestId('chief-task-trunk').getByTestId('chief-task-ref');
+  await expect(refs).toHaveCount(2);
+  await expect(refs.nth(0).locator('[data-slot="task-ref-exec"]')).toContainText('Gemini 4 Neon');
+  await expect(refs.nth(0).locator('[data-slot="task-ref-exec"]')).toContainText('Antigravity');
+  await expect(refs.nth(1).locator('[data-slot="task-ref-exec"]')).toContainText('DeepSeek Reasoner');
+
+  await refs.nth(0).hover();
+  const card = page.getByTestId('chief-task-ref-hover');
+  await expect(card).toBeVisible();
+  await expect(card.locator('[data-slot="task-ref-model"]')).toContainText('Gemini 4 Neon');
+  await expect(card.locator('[data-slot="task-ref-harness"]')).toContainText('Antigravity');
+  await expect(card.locator('[data-slot="task-ref-machine"]')).toContainText('Mac mini');
+  await expect(card.locator('[data-slot="task-ref-project"]')).toContainText('cairn');
+  await expect(card.locator('[data-slot="task-ref-age"]')).toBeVisible();
+
+  await refs.nth(1).hover();
+  await expect(card.locator('[data-slot="task-ref-failure"]')).toContainText('上游模型连接超时');
+  await expect(card.locator('[data-slot="task-ref-harness"]')).toContainText('Pi');
+  await expect(card.locator('[data-slot="task-ref-machine"]')).toContainText('tw-dev · 离线');
+});
