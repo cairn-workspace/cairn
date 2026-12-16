@@ -38,6 +38,7 @@ import {
   SKILL_ARCHIVE_DIR,
   scanLocalSkills,
 } from './skills.js';
+import { normalizeTeamMachineIds } from './team-machines.js';
 
 export type {
   EvaluateReflexionReplayOptions,
@@ -125,6 +126,49 @@ export function setSkillLocked(
       set: locked ? { locked } : { locked, trackedSince: at },
     })
     .run();
+}
+
+export function setSkillState(
+  db: Db,
+  skillsDir: string,
+  teamId: string,
+  skillId: string,
+  patch: { enabled?: boolean | undefined; machineIds?: readonly string[] | null | undefined },
+  at: number,
+): void {
+  if (resolveLocalSkill(skillsDir, skillId) === null) throw new NotFoundError(`skill ${skillId}`);
+  const normalizedMachineIds = normalizeTeamMachineIds(db, teamId, patch.machineIds);
+  const existing = db
+    .select({ skillId: skillState.skillId })
+    .from(skillState)
+    .where(eq(skillState.skillId, skillId))
+    .get();
+  if (existing) {
+    db.update(skillState)
+      .set({
+        ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
+        ...(normalizedMachineIds !== undefined ? { machineIds: normalizedMachineIds } : {}),
+      })
+      .where(eq(skillState.skillId, skillId))
+      .run();
+  } else {
+    db.insert(skillState)
+      .values({
+        skillId,
+        useCount: 0,
+        lastUsedAt: null,
+        locked: false,
+        trackedSince: at,
+        archivedAt: null,
+        archivedDir: null,
+        enabled: patch.enabled ?? true,
+        origin: 'cairn',
+        sourceHarness: null,
+        sourceMachineId: null,
+        machineIds: normalizedMachineIds ?? null,
+      })
+      .run();
+  }
 }
 
 export function skillLifecycles(

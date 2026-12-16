@@ -81,6 +81,7 @@ import {
   parseMcpPasteWithSecretValues,
 } from './mcp-paste-parser.js';
 import { assertProjectWritable } from './project-writable.js';
+import { normalizeTeamMachineIds } from './team-machines.js';
 
 export interface McpServerDeps {
   mcpConfigPath: string;
@@ -522,7 +523,7 @@ export function createMcpConnector(
         scope: resolvedScope.scope,
         projectId: resolvedScope.projectId,
         enabled: body.enabled ?? true,
-        machineIds: body.machineIds ?? null,
+        machineIds: normalizeTeamMachineIds(deps.db, teamId, body.machineIds) ?? null,
         origin: 'cairn',
         ...sealStdioEnv(deps, body.env ?? {}),
         authKind: 'none',
@@ -567,7 +568,7 @@ export function createMcpConnector(
       scope: resolvedScope.scope,
       projectId: resolvedScope.projectId,
       enabled: body.enabled ?? true,
-      machineIds: body.machineIds ?? null,
+      machineIds: normalizeTeamMachineIds(deps.db, teamId, body.machineIds) ?? null,
       origin: 'cairn',
       ...sealHeaders(deps, target.headers),
       authKind: staticAuthKind(target.headers),
@@ -683,7 +684,9 @@ export function updateMcpConnector(
         ? { scope: resolvedScope.scope, projectId: resolvedScope.projectId }
         : {}),
       ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
-      ...(patch.machineIds !== undefined ? { machineIds: patch.machineIds } : {}),
+      ...(patch.machineIds !== undefined
+        ? { machineIds: normalizeTeamMachineIds(deps.db, teamId, patch.machineIds) ?? null }
+        : {}),
       ...(stdioPatch !== null ? { command: stdioPatch.command, args: stdioPatch.args } : {}),
       ...(stdioEnvPatch !== null ? stdioEnvPatch : {}),
       ...(target !== null

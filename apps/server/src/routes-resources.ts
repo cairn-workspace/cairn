@@ -44,7 +44,6 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
-import { skillState } from './db/schema/machines.js';
 import { machine, provider, team, todo } from './db/schema.js';
 import { conditionalGet } from './lib/conditional-get.js';
 import { sha256Hex } from './lib/crypto.js';
@@ -217,6 +216,7 @@ import {
   restoreArchivedSkill,
   runReflexionCycle,
   setSkillLocked,
+  setSkillState,
 } from './services/skill-lifecycle.js';
 import {
   createLocalSkill,
@@ -670,43 +670,9 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .patch('/api/teams/:id/skills/:sid/state', zodJson(patchSkillStateBodySchema), async (c) => {
-      requireTeam(ctx, c.req.param('id'));
-      const skillId = c.req.param('sid');
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
-      const existing = ctx.db
-        .select()
-        .from(skillState)
-        .where(eq(skillState.skillId, skillId))
-        .get();
-      const now = nowMs();
-      if (existing) {
-        ctx.db
-          .update(skillState)
-          .set({
-            ...(body.enabled !== undefined ? { enabled: body.enabled } : {}),
-            ...(body.machineIds !== undefined ? { machineIds: body.machineIds } : {}),
-          })
-          .where(eq(skillState.skillId, skillId))
-          .run();
-      } else {
-        ctx.db
-          .insert(skillState)
-          .values({
-            skillId,
-            useCount: 0,
-            lastUsedAt: null,
-            locked: false,
-            trackedSince: now,
-            archivedAt: null,
-            archivedDir: null,
-            enabled: body.enabled ?? true,
-            origin: 'cairn',
-            sourceHarness: null,
-            sourceMachineId: null,
-            machineIds: body.machineIds ?? null,
-          })
-          .run();
-      }
+      setSkillState(ctx.db, ctx.skillsDir, teamId, c.req.param('sid'), body, nowMs());
       return c.json({ ok: true });
     })
 

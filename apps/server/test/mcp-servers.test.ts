@@ -6,7 +6,7 @@ import type { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { openMemoryDb } from '../src/db/client.js';
-import { agentMemory, mcpConnector, project } from '../src/db/schema.js';
+import { agentMemory, machine, mcpConnector, project } from '../src/db/schema.js';
 import {
   createMcpConnector,
   deleteMcpConnector,
@@ -839,6 +839,14 @@ describe('MCP connector stdio/http CRUD, scope/projectId/machineIds, and secret 
         oauthFetch: globalThis.fetch,
         oauthState: { registrations: new Map(), refreshes: new Map() },
       };
+
+      s.db
+        .insert(machine)
+        .values([
+          { id: 'm-1', teamId: s.team.id, name: 'Machine 1', online: true },
+          { id: 'm-2', teamId: s.team.id, name: 'Machine 2', online: true },
+        ])
+        .run();
 
       const stdioProject = createMcpConnector(deps, s.team.id, {
         kind: 'stdio',

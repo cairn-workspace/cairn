@@ -2780,6 +2780,7 @@
           "apps/server/test/server-basics.test.ts",
           "apps/server/test/server-version.test.ts",
           "apps/server/test/single-user-instance.test.ts",
+          "apps/server/test/skill-lifecycle-routes.test.ts",
           "apps/server/test/skills-sync.test.ts",
           "apps/server/test/subscription-quota.test.ts",
           "apps/server/test/task-composer-parity.test.ts",
