@@ -15,7 +15,10 @@ export function DelayedRouteFrame() {
       <span role="status" className="sr-only">
         {t('加载中…')}
       </span>
-      <aside className="hidden w-(--sidebar-w) flex-none flex-col gap-2 px-2.5 pt-14 min-[641px]:flex">
+      <div
+        aria-hidden
+        className="hidden w-(--sidebar-w) flex-none flex-col gap-2 px-2.5 pt-14 min-[641px]:flex"
+      >
         {shown && (
           <>
             <Skeleton className="h-8 w-full rounded-full" />
@@ -24,7 +27,7 @@ export function DelayedRouteFrame() {
             <Skeleton className="h-6 w-2/3" />
           </>
         )}
-      </aside>
+      </div>
       <div className={SHEET_ROW}>
         <div className={`${SHEET} flex-col`}>
           <div className="flex h-14 flex-none items-center px-4">

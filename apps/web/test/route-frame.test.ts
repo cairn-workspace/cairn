@@ -21,6 +21,7 @@ describe('DelayedRouteFrame (A4)', () => {
     expect(html).toContain('data-testid="route-loading-composer"');
     expect(html).toContain(HOME_COMPOSER_CLS);
     expect(html).not.toContain('border-r');
+    expect(html).not.toContain('<aside');
   });
 });
 
