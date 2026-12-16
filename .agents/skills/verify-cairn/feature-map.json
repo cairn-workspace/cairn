@@ -5809,6 +5809,7 @@
           "apps/server/test/chief-threads-list-cost.test.ts",
           "apps/server/test/client-message-chief.test.ts",
           "apps/server/test/conditional-requests.test.ts",
+          "apps/server/test/conversation-page.test.ts",
           "apps/server/test/conversation-usage.test.ts",
           "apps/server/test/coordinator-channel-retarget.test.ts",
           "apps/server/test/coordinator-diagnostics.test.ts",
