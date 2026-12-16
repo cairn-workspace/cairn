@@ -5,6 +5,7 @@ import {
   computeFingerprint,
   extractFailureCauses,
   formatFailureIntakeLines,
+  isExternalBillingFailure,
   MS_PER_DAY,
   normalizeFailureText,
   parseAutoFailureMarker,
@@ -270,5 +271,110 @@ describe('s174 failure intake upsert, auto-close, cap, and dry-run', () => {
     assert.equal(res.created.length, 1);
     assert.equal(client.calls.createIssue.length, 0);
     assert.equal(client.calls.ensureLabel.length, 0);
+  });
+
+  it('deduplicates provider API errors across volatile request_id, status prefix, and null JSON fields', () => {
+    const issue5478 =
+      'billing: 400 {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."},"request_id":"req_011Ci3VcpqcWa16XtPTxCrAw"}';
+    const issue5479 =
+      'billing: {"type":"error","error":{"details":null,"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."},"request_id":"req_011Ci31cG2eXyqDD7h8UfYCL" }';
+    assert.equal(
+      computeFingerprint('task_failure', normalizeFailureText(issue5478)),
+      computeFingerprint('task_failure', normalizeFailureText(issue5479)),
+    );
+
+    const issue5480 =
+      'invalid_request: 400 {"type":"error","error":{"type":"invalid_request_error","message":"messages.1.content.0: Invalid `signature` in `thinking` block."},"request_id":"req_011ChzxwaDwzZzbfs8427TZQ"}';
+    const issue5481 =
+      'invalid_request: 400 {"type":"error","error":{"type":"invalid_request_error","message":"messages.1.content.0: Invalid `signature` in `thinking` block."},"request_id":"req_011ChzsGqQqMEJm8dzuG6Xnq"}';
+    assert.equal(
+      computeFingerprint('task_failure', normalizeFailureText(issue5480)),
+      computeFingerprint('task_failure', normalizeFailureText(issue5481)),
+    );
+
+    const openaiA =
+      'provider: 500 {"error":{"message":"server error","param":null,"code":null},"requestId":"req_abc12345xyz9","id":"chatcmpl-9f8e7d6c5b4a"}';
+    const openaiB =
+      'provider: {"error":{"message":"server error"},"requestId":"req_zzz98765qwe1","id":"chatcmpl-1a2b3c4d5e6f"}';
+    assert.equal(
+      computeFingerprint('task_failure', normalizeFailureText(openaiA)),
+      computeFingerprint('task_failure', normalizeFailureText(openaiB)),
+    );
+
+    const distinctError =
+      'invalid_request: 400 {"type":"error","error":{"type":"invalid_request_error","message":"unexpected tool_use_id"},"request_id":"req_011ChzxwaDwzZzbfs8427TZQ"}';
+    assert.notEqual(
+      computeFingerprint('task_failure', normalizeFailureText(issue5480)),
+      computeFingerprint('task_failure', normalizeFailureText(distinctError)),
+    );
+  });
+
+  it('excludes external provider billing/credit exhaustion from auto:failure issues while keeping product failures', () => {
+    const billingCases = [
+      'billing: {"type":"error","error":{"details":null,"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."},"request_id":"req_011Ci31cG2eXyqDD7h8UfYCL"}',
+      'billing: 400 {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."},"request_id":"req_011Ci3VcpqcWa16XtPTxCrAw"}',
+      'provider: 429 {"error":{"code":"insufficient_quota","message":"You exceeded your current quota, please check your plan and billing details."}}',
+      'error: billing hard limit reached on account',
+      'error: HTTP 402 Payment Required — add credits to continue',
+    ];
+    for (const text of billingCases) {
+      assert.equal(isExternalBillingFailure(text), true, `expected billing exclusion for: ${text}`);
+    }
+
+    const productFailureCases = [
+      'invalid_request: 400 {"type":"error","error":{"type":"invalid_request_error","message":"Invalid signature in thinking block"}}',
+      'model_unavailable: Invalid params: Invalid value "swe-2-high" for config option "model"',
+      'runtime_exited: exited (code 143)',
+      'auth: 401 invalid_api_key',
+      'rate_limited: 429 too many requests',
+    ];
+    for (const text of productFailureCases) {
+      assert.equal(
+        isExternalBillingFailure(text),
+        false,
+        `must not exclude actionable failure: ${text}`,
+      );
+    }
+
+    const client = createFakeClient();
+    const res = syncFailureIssues({
+      summary: BASE_SUMMARY,
+      rawData: {
+        taskRuns: [
+          {
+            id: 'r-bill-1',
+            at: NOW - 60_000,
+            status: 'failed',
+            title: '#34 Billing exhausted',
+            failureText: billingCases[0],
+            models: ['anthropic-ultra/claude-opus-5-5'],
+          },
+          {
+            id: 'r-bill-2',
+            at: NOW - 30_000,
+            status: 'failed',
+            title: '#43 Billing exhausted',
+            failureText: billingCases[1],
+            models: ['anthropic-ultra/claude-opus-5-5'],
+          },
+          {
+            id: 'r-prod-1',
+            at: NOW - 10_000,
+            status: 'failed',
+            title: '#44 Real product bug',
+            failureText: productFailureCases[0],
+            models: ['anthropic-ultra/claude-sonnet-5-5'],
+          },
+        ],
+        coordRuns: [],
+      },
+      nowMs: NOW,
+      client,
+    });
+
+    assert.equal(res.created.length, 1);
+    assert.match(res.created[0].title, /invalid_request/);
+    assert.equal(res.skippedExternalBilling, 2);
+    assert.ok(formatFailureIntakeLines(res).some((l) => l.includes('skippedBilling=2')));
   });
 });

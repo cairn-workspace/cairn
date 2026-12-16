@@ -36,9 +36,35 @@ function truncateText(text, maxLen) {
   return `${clean.slice(0, Math.max(0, maxLen - 3))}...`;
 }
 
+const EXTERNAL_BILLING_PREFIX_RE = /^\s*billing\s*:/i;
+const EXTERNAL_BILLING_BODY_RE =
+  /\b(?:credit balance is too low|insufficient credits|out of credits|billing hard limit|billing_hard_limit_reached|billing_not_active|insufficient_quota|payment required|plans\s*&\s*billing|purchase credits|add credits)\b|\bexceeded your current quota\b[^.\n]{0,80}\bbilling\b|\b402\b[^.\n]{0,40}\b(?:payment|billing|credit)\b|余额不足|欠费/i;
+
+export function isExternalBillingFailure(rawText) {
+  if (typeof rawText !== 'string' || rawText.trim().length === 0) return false;
+  return EXTERNAL_BILLING_PREFIX_RE.test(rawText) || EXTERNAL_BILLING_BODY_RE.test(rawText);
+}
+
 export function normalizeFailureText(rawText) {
   const redacted = redactString(String(rawText ?? ''));
   const normalized = redacted
+    .replace(/^([a-z][a-z0-9_-]*:\s*)\d{3}\s+(?=\{)/i, '$1')
+    .replace(
+      /"(?:request_?id|req_?id|trace_?id|correlation_?id|x-request-id|cf[_-]ray)"\s*:\s*"[^"]*"/gi,
+      '"request_id":"<REQ_ID>"',
+    )
+    .replace(
+      /\b(?:request[_-]?id|req[_-]?id|trace[_-]?id|correlation[_-]?id|x-request-id|cf-ray)\s*[=:]\s*[^\s,;"'}\]]+/gi,
+      'request_id=<REQ_ID>',
+    )
+    .replace(
+      /\b(?:req|msg|resp|cmpl|chatcmpl|call|toolu|batch|file|ftjob|asst|thread|run)[_-][A-Za-z0-9_-]{8,}\b/g,
+      '<PROVIDER_ID>',
+    )
+    .replace(/"(?:details|param|code)"\s*:\s*null\s*,?\s*/gi, '')
+    .replace(/,\s*\}/g, '}')
+    .replace(/\s*\}/g, '}')
+    .replace(/\{\s+/g, '{')
     .replace(
       /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})\b/gi,
       '<ISO_TS>',
@@ -160,6 +186,7 @@ export function extractFailureCauses({
   rawData = null,
   nowMs = Date.now(),
   thresholds = {},
+  diagnostics = null,
 }) {
   const minFailureCount = Math.max(
     1,
@@ -168,11 +195,16 @@ export function extractFailureCauses({
   const windowUntilMs = parseTimestampMs(summary?.window?.until) ?? nowMs;
   const prodGroups = new Map();
   let hasRawProdFailures = false;
+  let skippedExternalBilling = 0;
 
   const taskRuns = Array.isArray(rawData?.taskRuns) ? rawData.taskRuns : [];
   for (const run of taskRuns) {
     if (run?.status !== 'failed') continue;
     hasRawProdFailures = true;
+    if (isExternalBillingFailure(run.failureText)) {
+      skippedExternalBilling += 1;
+      continue;
+    }
     addProdFailureGroup(
       prodGroups,
       {
@@ -194,6 +226,10 @@ export function extractFailureCauses({
   for (const run of coordRuns) {
     if (run?.status !== 'failed') continue;
     hasRawProdFailures = true;
+    if (isExternalBillingFailure(run.failureText)) {
+      skippedExternalBilling += 1;
+      continue;
+    }
     addProdFailureGroup(
       prodGroups,
       {
@@ -217,6 +253,10 @@ export function extractFailureCauses({
         ? item[0]
         : (item?.failureText ?? item?.cause ?? item?.reason ?? item?.text ?? '');
       const count = Array.isArray(item) ? Number(item[1]) || 1 : Number(item?.count) || 1;
+      if (isExternalBillingFailure(rawText)) {
+        skippedExternalBilling += count;
+        continue;
+      }
       const kind = item?.kind === 'coordinator_failure' ? 'coordinator_failure' : 'task_failure';
       addProdFailureGroup(
         prodGroups,
@@ -234,6 +274,10 @@ export function extractFailureCauses({
         windowUntilMs,
       );
     }
+  }
+
+  if (diagnostics && typeof diagnostics === 'object') {
+    diagnostics.skippedExternalBilling = skippedExternalBilling;
   }
 
   const causes = [];
@@ -487,7 +531,8 @@ export function syncFailureIssues({
   const safeCloseDays = Math.max(1, Number(closeAfterDays) || DEFAULT_CLOSE_AFTER_DAYS);
   const closeThresholdMs = safeCloseDays * MS_PER_DAY;
 
-  const causes = extractFailureCauses({ summary, rawData, nowMs, thresholds });
+  const diagnostics = { skippedExternalBilling: 0 };
+  const causes = extractFailureCauses({ summary, rawData, nowMs, thresholds, diagnostics });
   const activeByFingerprint = new Map(causes.map((cause) => [cause.fingerprint, cause]));
 
   if (!dryRun) {
@@ -619,15 +664,18 @@ export function syncFailureIssues({
     keptOpen,
     capped,
     cappedCount: capped.length,
+    skippedExternalBilling: diagnostics.skippedExternalBilling,
   };
 }
 
 export function formatFailureIntakeLines(result) {
   if (!result) return [];
   const modeTag = result.dryRun ? ' (dry-run)' : '';
+  const skippedSuffix =
+    result.skippedExternalBilling > 0 ? ` skippedBilling=${result.skippedExternalBilling}` : '';
   const lines = [
     `10 failure intake:${modeTag}`,
-    `   repo=${result.repo} open=${result.openBefore}->${result.openAfter}/${result.maxOpenIssues} causes=${result.totalCauses} created=${result.created.length} updated=${result.updated.length} closed=${result.closed.length} capped=${result.cappedCount}`,
+    `   repo=${result.repo} open=${result.openBefore}->${result.openAfter}/${result.maxOpenIssues} causes=${result.totalCauses} created=${result.created.length} updated=${result.updated.length} closed=${result.closed.length} capped=${result.cappedCount}${skippedSuffix}`,
   ];
   if (result.cappedCount > 0) {
     const cappedSummary = result.capped

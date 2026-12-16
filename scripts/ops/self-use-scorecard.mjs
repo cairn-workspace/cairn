@@ -555,9 +555,13 @@ async function main() {
     };
     if (opts.syncIssues) {
       const evidenceCommand = `node scripts/ops/self-use-scorecard.mjs --target ${opts.target} --team ${opts.team} --since ${summary.window.since} --until ${summary.window.until} --json`;
+      const filteredRawData = {
+        ...data,
+        taskRuns: data.taskRuns.filter((run) => !classifyTestSession(run).excluded),
+      };
       summary.failureIntake = syncFailureIssues({
         summary,
-        rawData: data,
+        rawData: filteredRawData,
         nowMs: opts.untilMs,
         repo: opts.repo,
         maxOpenIssues: opts.maxOpenIssues,
