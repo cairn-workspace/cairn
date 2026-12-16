@@ -268,6 +268,33 @@ describe('P2-4 Universal Single-Box MCP Paste Parser', () => {
     expect(() => assertSafeStdioCommand('node', ['-c', 'console.log(1)'])).toThrow(PasteParseError);
   });
 
+  test('tokenizeShellCommand handles quotes, whitespace, escapes, and safe parens while rejecting injection', () => {
+    expect(tokenizeShellCommand('  npx   -y  pkg  ')).toEqual(['npx', '-y', 'pkg']);
+    expect(tokenizeShellCommand("npx '' 'hello world'")).toEqual(['npx', '', 'hello world']);
+    expect(tokenizeShellCommand('npx ""')).toEqual(['npx', '']);
+    expect(tokenizeShellCommand('npx "hello (world)" foo(bar)')).toEqual([
+      'npx',
+      'hello (world)',
+      'foo(bar)',
+    ]);
+    expect(tokenizeShellCommand('npx "foo\\\\bar" "a\\"b" "c\\$d" "e\\`f" "g\\nh"')).toEqual([
+      'npx',
+      'foo\\bar',
+      'a"b',
+      'c$d',
+      'e`f',
+      'g\\nh',
+    ]);
+    expect(tokenizeShellCommand('npx \\a ')).toEqual(['npx', 'a']);
+
+    expect(() => tokenizeShellCommand('npx "$(whoami)"')).toThrow(PasteParseError);
+    expect(() => tokenizeShellCommand('npx $(whoami)')).toThrow(PasteParseError);
+    expect(() => tokenizeShellCommand('npx "abc\\')).toThrow(PasteParseError);
+    expect(() => tokenizeShellCommand('npx \\')).toThrow(PasteParseError);
+    expect(() => assertSafeStdioCommand('npx;rm', [])).toThrow(/forbidden shell metacharacters/);
+    expect(() => assertSafeStdioCommand('npx$(id)', [])).toThrow(/forbidden shell metacharacters/);
+  });
+
   test('8s bounded probe returns needs_reauth on 401 and 403', async () => {
     const target = parseMcpPaste('https://mcp.linear.app/mcp').primary;
 
