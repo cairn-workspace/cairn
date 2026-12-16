@@ -51,12 +51,18 @@ const toTop = (page: Page) =>
     node.scrollTop = 0;
   });
 
+const scrollUp = (page: Page) =>
+  viewport(page).evaluate((node) => {
+    node.dispatchEvent(new WheelEvent('wheel', { deltaY: -700, bubbles: true }));
+    node.scrollTop = Math.max(0, node.scrollTop - Math.max(Math.floor(node.clientHeight * 0.7), 350));
+  });
+
 async function scrollUntilShown(page: Page, text: string) {
   await expect
     .poll(async () => {
-      if ((await row(page, text).count()) === 0) await toTop(page);
+      if ((await row(page, text).count()) === 0) await scrollUp(page);
       return row(page, text).count();
-    }, { intervals: [100] })
+    }, { timeout: 10_000, intervals: [50] })
     .toBe(1);
 }
 

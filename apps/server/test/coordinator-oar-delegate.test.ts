@@ -1,3 +1,4 @@
+import { PEER_SWARM_AUTHOR_SYSTEM_NOTE } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -72,6 +73,7 @@ describe('Coordinator single-task delegation through the live MCP tools', () => 
         sessionId: body.workerSessionId,
         runtime: 'antigravity',
         prompt: 'Inspect the repository',
+        appendSystemPrompt: PEER_SWARM_AUTHOR_SYSTEM_NOTE,
         runEpoch: 1,
         clientMessageId: 'client-1',
         secretNames: [],

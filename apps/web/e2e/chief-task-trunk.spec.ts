@@ -195,7 +195,10 @@ test('hovering and clicking a chief-task-ref near Virtuoso reverse overscan neve
 
   const ref = page.getByTestId('chief-task-ref').first();
   const initialId = await ref.getAttribute('id');
-  await ref.scrollIntoViewIfNeeded();
+  await page.getByTestId('chief-body').evaluate((vp) => {
+    vp.dispatchEvent(new WheelEvent('wheel', { deltaY: -300, bubbles: true }));
+  });
+  await ref.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await page.waitForTimeout(200);
   await ref.hover({ timeout: 5000 });
   await expect(page.getByTestId('chief-task-ref-hover')).toBeVisible();
