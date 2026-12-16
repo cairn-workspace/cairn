@@ -597,6 +597,7 @@
           "apps/server/test/agent-browser-open-state.test.ts",
           "apps/server/test/agent-turn-kernel.test.ts",
           "apps/server/test/app.test.ts",
+          "apps/server/test/attachment-authorization.test.ts",
           "apps/server/test/attachment-download-name.test.ts",
           "apps/server/test/attachment-download-security.test.ts",
           "apps/server/test/attachment-gc.test.ts",
