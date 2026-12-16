@@ -270,7 +270,8 @@ describe('schedule editor wire values', () => {
     } as ScheduleRecord;
     const [mapped] = mapSchedules([wire]);
     expect(mapped).toBeDefined();
-    expect(scheduleTitle(mapped!)).toBe('Coordinator');
+    expect(scheduleTitle(mapped!)).toBe('每天早上 9 点总结竞品');
+    expect(scheduleTitle({ ...mapped!, prompt: '' })).toBe('Coordinator');
     expect(scheduleTitle({ ...mapped!, thread: null })).toBe('每天早上 9 点总结竞品');
     expect(schedulePauseReason('Thread archived', t)).toBe('对话已归档，定时随之停用');
     expect(toWireSchedule(mapped!).chiefThreadId).toBe('chief-thread-1');

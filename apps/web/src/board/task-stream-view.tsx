@@ -350,6 +350,7 @@ export function TaskStreamView({
               key={sessionId}
               sessionId={sessionId}
               draftScope={`todo:${todo.id}`}
+              taskPhase={todo.phase}
               onStreamStatus={setStreamStatus}
               account={account}
               onAccountSwitch={setAccountSwitch}

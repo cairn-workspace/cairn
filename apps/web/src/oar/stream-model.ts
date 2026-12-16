@@ -8,6 +8,7 @@ import {
   ACCOUNT_SWITCH_EVENT,
   accountSwitchRecordSchema,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
+  type Phase,
   type StreamRecord,
 } from '@cairn/shared';
 
@@ -832,6 +833,32 @@ export function terminalStatusValue(value: unknown): OarWorkerTerminalStatus | n
 
 /** `limited`: the turn stopped on a usage limit and goes on once quota is back or the account is switched. */
 export type OarStreamBadgeStatus = 'running' | 'done' | 'failed' | 'cancelled' | 'limited';
+
+export type OarStepTraceState = 'running' | 'settled' | 'interrupted';
+
+export function effectiveWorkerStreamStatus(
+  badge: OarStreamBadgeStatus | null,
+  taskPhase?: Phase | null,
+): OarStreamBadgeStatus | null {
+  if (taskPhase === 'failed') return 'failed';
+  if (taskPhase === 'stopped' || taskPhase === 'closed') return 'cancelled';
+  if (taskPhase === 'done') return 'done';
+  return badge;
+}
+
+export function stepTraceStateOf(input: {
+  streamStatus?: OarStreamBadgeStatus | null | undefined;
+  taskPhase?: Phase | null | undefined;
+  followedBy?: 'none' | 'content' | 'error' | undefined;
+}): OarStepTraceState {
+  if (input.followedBy === 'error') return 'interrupted';
+  if (input.followedBy === 'content') return 'settled';
+  const effective = effectiveWorkerStreamStatus(input.streamStatus ?? null, input.taskPhase);
+  if (effective === 'failed' || effective === 'cancelled') return 'interrupted';
+  if (effective === 'done' || effective === 'limited') return 'settled';
+  if (effective === 'running') return 'running';
+  return 'settled';
+}
 
 function badgeStatusOfLifecycle(item: UnknownObject): OarStreamBadgeStatus | null {
   const raw =

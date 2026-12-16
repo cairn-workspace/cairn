@@ -40,6 +40,7 @@ import type {
   OarDisplayAnswer,
   OarDisplayQuestion,
   OarQuestionDisplay,
+  OarStepTraceState,
   OarStreamBadgeStatus,
   OarStreamDisplayItem,
 } from './stream-model.js';
@@ -53,6 +54,7 @@ import {
   questionsOf,
   safeGet,
   settleStreamToolItems,
+  stepTraceStateOf,
   streamToolRuntimeOf,
 } from './stream-model.js';
 import { VirtuosoStream } from './virtuoso-stream.js';
@@ -775,13 +777,21 @@ function runtimeOfItems(items: readonly OarStreamDisplayItem[]): string {
   return 'claude';
 }
 
-function stepLabel(item: OarStreamDisplayItem, t: TFunc): string | null {
+function stepLabel(
+  item: OarStreamDisplayItem,
+  t: TFunc,
+  traceState: OarStepTraceState,
+): string | null {
   if (!isObject(item)) return null;
-  if (stringValue(safeGet(item, 'kind')) === 'thinking') return t('正在思考');
+  if (stringValue(safeGet(item, 'kind')) === 'thinking') {
+    if (traceState === 'running') return t('正在思考');
+    if (traceState === 'interrupted') return null;
+    return `· ${t('思考记录')}`;
+  }
   const name = nonEmptyString(safeGet(item, 'name')) ?? nonEmptyString(safeGet(item, 'title'));
   if (name === null) return null;
   const status = nonEmptyString(safeGet(item, 'status'));
-  const running = status === 'running' || status === 'streaming';
+  const running = traceState === 'running' && (status === 'running' || status === 'streaming');
   return `${t(running ? '正在调用' : '调用了')} ${name}`;
 }
 
@@ -792,21 +802,25 @@ function stepLabel(item: OarStreamDisplayItem, t: TFunc): string | null {
 export const OarStepTrace = memo(function OarStepTrace({
   steps,
   summary,
+  traceState = 'settled',
 }: {
   steps: readonly OarStreamDisplayItem[];
   summary?: string;
+  traceState?: OarStepTraceState | undefined;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [visibleCount, setVisibleCount] = useState(STEP_TRACE_PAGE_SIZE);
   const activeStep = useMemo(
     () =>
-      steps.find((item) => {
-        if (!isObject(item)) return false;
-        const status = nonEmptyString(safeGet(item, 'status'));
-        return status === 'running' || status === 'streaming';
-      }),
-    [steps],
+      traceState === 'running'
+        ? steps.find((item) => {
+            if (!isObject(item)) return false;
+            const status = nonEmptyString(safeGet(item, 'status'));
+            return status === 'running' || status === 'streaming';
+          })
+        : undefined,
+    [steps, traceState],
   );
   const groupSummary = useMemo(() => {
     if (summary !== undefined) return summary;
@@ -820,7 +834,11 @@ export const OarStepTrace = memo(function OarStepTrace({
   if (steps.length === 0) return null;
   const summaryStep = activeStep ?? steps[steps.length - 1];
   const description =
-    summaryStep === undefined ? undefined : (stepLabel(summaryStep, t) ?? undefined);
+    summaryStep === undefined ? undefined : (stepLabel(summaryStep, t, traceState) ?? undefined);
+  const title =
+    traceState === 'interrupted'
+      ? t('已在第 {n} 步中断', { n: steps.length })
+      : t('已执行 {n} 步', { n: steps.length });
   const visibleSteps = open
     ? steps.length > visibleCount
       ? steps.slice(0, visibleCount)
@@ -831,6 +849,7 @@ export const OarStepTrace = memo(function OarStepTrace({
     <Trace
       data-testid="oar-stream-steps"
       data-step-count={steps.length}
+      data-trace-state={traceState}
       data-group-summary={groupSummary}
     >
       <TraceCollapsible open={open} onOpenChange={setOpen}>
@@ -839,9 +858,7 @@ export const OarStepTrace = memo(function OarStepTrace({
           aria-label={open ? t('收起') : t('展开')}
         >
           <TraceLine status={activeStep !== undefined ? 'running' : undefined}>
-            <TraceTitle data-testid="oar-stream-steps-title">
-              {t('已执行 {n} 步', { n: steps.length })}
-            </TraceTitle>
+            <TraceTitle data-testid="oar-stream-steps-title">{title}</TraceTitle>
             {description !== undefined && <TraceDescription>{description}</TraceDescription>}
           </TraceLine>
         </TraceCollapsibleTrigger>
@@ -946,15 +963,37 @@ const entryKeyOf = (entry: StreamEntry): string =>
 const entryIndexOf = (entry: StreamEntry): number =>
   entry.kind === 'steps' ? entry.firstIndex : entry.row.index;
 
+function entryTraceState(
+  entries: readonly StreamEntry[],
+  entryIndex: number,
+  streamStatus: OarStreamBadgeStatus | null,
+): OarStepTraceState {
+  const next = entries[entryIndex + 1];
+  const followedBy =
+    next === undefined
+      ? 'none'
+      : next.kind === 'row' &&
+          isObject(next.row.item) &&
+          stringValue(safeGet(next.row.item, 'kind')) === 'error'
+        ? 'error'
+        : 'content';
+  return stepTraceStateOf({ streamStatus, followedBy });
+}
+
 function renderStreamEntry(
   entry: StreamEntry,
   handlers: Pick<
     OarStreamViewProps,
     'onQuestionAnswer' | 'onQuestionCancel' | 'onApprovalDecision'
   >,
+  traceState?: OarStepTraceState,
 ) {
   return entry.kind === 'steps' ? (
-    <OarStepTrace steps={entry.rows.map((row) => row.item)} summary={entry.summary} />
+    <OarStepTrace
+      steps={entry.rows.map((row) => row.item)}
+      summary={entry.summary}
+      traceState={traceState}
+    />
   ) : (
     <OarStreamItemView
       item={entry.row.item}
@@ -1049,15 +1088,25 @@ export function OarStreamView({
             if (entry === undefined) return null;
             return (
               <div data-oar-index={entryIndexOf(entry)} className="w-full min-w-0">
-                {renderStreamEntry(entry, handlers)}
+                {renderStreamEntry(
+                  entry,
+                  handlers,
+                  entry.kind === 'steps'
+                    ? entryTraceState(entries, index, streamStatus)
+                    : undefined,
+                )}
               </div>
             );
           }}
         />
       ) : (
-        entries.map((entry) => (
+        entries.map((entry, index) => (
           <div key={entryKeyOf(entry)} data-oar-index={entryIndexOf(entry)} className="min-w-0">
-            {renderStreamEntry(entry, handlers)}
+            {renderStreamEntry(
+              entry,
+              handlers,
+              entry.kind === 'steps' ? entryTraceState(entries, index, streamStatus) : undefined,
+            )}
           </div>
         ))
       )}

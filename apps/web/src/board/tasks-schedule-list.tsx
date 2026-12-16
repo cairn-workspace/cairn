@@ -20,7 +20,12 @@ import {
   ScheduleDialog,
   WebhookUrlRevealDialog,
 } from '../schedules/schedule-dialog.js';
-import { scheduleEnded, schedulePauseReason, scheduleTitle } from '../schedules/schedule-model.js';
+import {
+  scheduleContextLabel,
+  scheduleEnded,
+  schedulePauseReason,
+  scheduleTitle,
+} from '../schedules/schedule-model.js';
 import { TasksEmpty } from './tasks-empty.js';
 import { ScheduleRowMenu } from './tasks-schedule-menu.js';
 
@@ -97,6 +102,9 @@ export function TasksScheduleList({
     const deletedHere = editingDeleted && editing.id === schedule.id;
     const reason = schedule.enabled === false ? (schedule.pausedReason ?? null) : null;
     const cron = scheduleUnnamedCron(schedule, t);
+    const titleText = scheduleTitle(schedule);
+    const context = scheduleContextLabel(schedule);
+    const contextPrefix = context !== null ? `${context} · ` : null;
     const cadence =
       cron === null ? (
         scheduleCadence(schedule, t)
@@ -108,17 +116,28 @@ export function TasksScheduleList({
     const status = deletedHere ? (
       t('已删除')
     ) : reason !== null ? (
-      schedulePauseReason(reason, t)
+      <>
+        {contextPrefix}
+        {cadence} · {schedulePauseReason(reason, t)}
+      </>
     ) : scheduleEnded(schedule) ? (
-      t(schedule.lastRunAt ? '已运行' : '停止前没有运行')
+      <>
+        {contextPrefix}
+        {t(schedule.lastRunAt ? '已运行' : '停止前没有运行')}
+      </>
     ) : schedule.enabled === false ? (
       <>
+        {contextPrefix}
         {cadence} · {t('已暂停')}
       </>
     ) : cron === null ? (
-      scheduleSummary(schedule, now, t)
+      <>
+        {contextPrefix}
+        {scheduleSummary(schedule, now, t)}
+      </>
     ) : (
       <>
+        {contextPrefix}
         {cadence} · {scheduleNext(schedule, now, t)}
       </>
     );
@@ -138,8 +157,8 @@ export function TasksScheduleList({
             <Clock aria-hidden className="size-4 text-content-secondary" strokeWidth={1.75} />
           </span>
           <span className="flex min-h-7 min-w-0 flex-1 flex-col justify-center">
-            <span className="truncate text-ui leading-5 text-foreground">
-              {scheduleTitle(schedule)}
+            <span className="truncate text-ui leading-5 text-foreground" title={titleText}>
+              {titleText}
             </span>
             <span
               className="truncate text-ui leading-4.5 text-content-secondary"

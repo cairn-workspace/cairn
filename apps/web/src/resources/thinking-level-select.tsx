@@ -40,6 +40,13 @@ export function thinkingLevelLabel(
   return t('默认（{level}）', { level: translateRawLevel(resolvesTo, t) });
 }
 
+export function hasThinkingLevelChoices(
+  levels: readonly ThinkingLevel[] | undefined,
+  resolvesTo: ThinkingLevel | undefined,
+): boolean {
+  return new Set<string>([resolvesTo ?? DEFAULT_LEVEL, ...(levels ?? [])]).size >= 2;
+}
+
 export function ThinkingLevelSelect({
   levels,
   resolvesTo,
@@ -59,7 +66,7 @@ export function ThinkingLevelSelect({
 }) {
   const { t } = useI18n();
   const offered = levels ?? [];
-  if (new Set<string>([resolvesTo ?? DEFAULT_LEVEL, ...offered]).size < 2) return null;
+  if (!hasThinkingLevelChoices(offered, resolvesTo)) return null;
   const nameOf = (level: string) => thinkingLevelLabel(level, resolvesTo, t);
   const shown = offered.find((level) => level === value) ?? DEFAULT_LEVEL;
   return (

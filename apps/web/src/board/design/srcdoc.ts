@@ -187,6 +187,122 @@ export function handlePreviewOpenLinkMessage(
   return true;
 }
 
+function buildPreviewContainmentPayload(): string {
+  const css = [
+    '[data-cairn-table-scroll]{position:relative;display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box}',
+    '[data-cairn-table-scroller]{display:block;width:100%;max-width:100%;min-width:0;overflow-x:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;scrollbar-width:thin}',
+    "[data-cairn-table-scroll]::before,[data-cairn-table-scroll]::after{content:'';position:absolute;top:0;bottom:0;width:24px;pointer-events:none;opacity:0;transition:opacity 160ms ease;z-index:2}",
+    '[data-cairn-table-scroll]::before{left:0;background:linear-gradient(to right,var(--cairn-scroll-edge,rgba(0,0,0,0.22)),transparent)}',
+    '[data-cairn-table-scroll]::after{right:0;background:linear-gradient(to left,var(--cairn-scroll-edge,rgba(0,0,0,0.22)),transparent)}',
+    '[data-cairn-table-scroll][data-overflow-left="true"]::before{opacity:1}',
+    '[data-cairn-table-scroll][data-overflow-right="true"]::after{opacity:1}',
+    '[data-cairn-table-hint]{display:none;align-items:center;justify-content:flex-end;gap:4px;padding:4px 2px 0;font:500 11px/1.2 system-ui,-apple-system,sans-serif;opacity:0.68;pointer-events:none;user-select:none}',
+    '[data-cairn-table-scroll][data-overflow-right="true"][data-scrolled="false"]>[data-cairn-table-hint]{display:flex}',
+    '@media (max-width:720px){',
+    '[data-cairn-table-scroller]>table{min-width:100%}',
+    '[data-cairn-table-scroller]>table[data-cairn-wide-table="true"]{min-width:max(100%,520px)}',
+    'pre:not([data-cairn-scroll-ready]){max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}',
+    '}',
+  ].join('');
+  return `<style data-cairn-preview-containment>${css}</style><script data-cairn-preview-containment>(function(){
+  var root = document.documentElement;
+  if (!root || root.hasAttribute('data-cairn-deck') || root.hasAttribute('data-slides')) return;
+  var wrappers = [];
+  function isScrollableX(el){
+    if (!el || el === document.body || el === root) return false;
+    var ov = getComputedStyle(el).overflowX;
+    return ov === 'auto' || ov === 'scroll';
+  }
+  function resolveBg(el){
+    var cur = el;
+    while (cur && cur.nodeType === 1) {
+      var bg = getComputedStyle(cur).backgroundColor;
+      if (bg && bg !== 'transparent' && !/^rgba([^)]*,s*0(?:.0+)?s*)$/.test(bg)) return bg;
+      cur = cur.parentElement;
+    }
+    return '';
+  }
+  function colCount(table){
+    var max = 0;
+    var rows = table.rows || [];
+    for (var i = 0; i < Math.min(rows.length, 4); i += 1) {
+      var cells = rows[i].cells ? rows[i].cells.length : 0;
+      if (cells > max) max = cells;
+    }
+    return max;
+  }
+  function sync(entry){
+    var scroller = entry.scroller;
+    var wrap = entry.wrap;
+    if (!wrap.isConnected) return;
+    var maxScroll = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+    var overflowRight = maxScroll > 2 && scroller.scrollLeft < maxScroll - 2;
+    var overflowLeft = maxScroll > 2 && scroller.scrollLeft > 2;
+    wrap.setAttribute('data-overflow-right', overflowRight ? 'true' : 'false');
+    wrap.setAttribute('data-overflow-left', overflowLeft ? 'true' : 'false');
+    wrap.setAttribute('data-scrolled', scroller.scrollLeft > 4 ? 'true' : 'false');
+  }
+  function wrapTable(table){
+    if (!table || table.closest('[data-cairn-table-scroll]')) return;
+    var parent = table.parentElement;
+    if (!parent) return;
+    if (colCount(table) >= 3) table.setAttribute('data-cairn-wide-table', 'true');
+    if (isScrollableX(parent)) return;
+    var wrap = document.createElement('div');
+    wrap.setAttribute('data-cairn-table-scroll', '');
+    wrap.setAttribute('data-overflow-left', 'false');
+    wrap.setAttribute('data-overflow-right', 'false');
+    wrap.setAttribute('data-scrolled', 'false');
+    var bg = resolveBg(parent);
+    if (bg) wrap.style.setProperty('--cairn-scroll-edge', bg);
+    var scroller = document.createElement('div');
+    scroller.setAttribute('data-cairn-table-scroller', '');
+    scroller.setAttribute('tabindex', '0');
+    var hint = document.createElement('div');
+    hint.setAttribute('data-cairn-table-hint', '');
+    hint.setAttribute('aria-hidden', 'true');
+    hint.textContent = '↔';
+    parent.insertBefore(wrap, table);
+    scroller.appendChild(table);
+    wrap.appendChild(scroller);
+    wrap.appendChild(hint);
+    var entry = { wrap: wrap, scroller: scroller };
+    wrappers.push(entry);
+    scroller.addEventListener('scroll', function(){ sync(entry); }, { passive: true });
+    if (typeof ResizeObserver === 'function') {
+      var ro = new ResizeObserver(function(){ sync(entry); });
+      ro.observe(wrap);
+      ro.observe(table);
+    }
+    sync(entry);
+  }
+  function syncRootOverflow(){
+    if (!document.body) return;
+    if (window.innerWidth <= 720 && root.scrollWidth > window.innerWidth + 2) {
+      if (getComputedStyle(document.body).overflowX === 'hidden') {
+        document.body.style.overflowX = 'auto';
+      }
+      if (getComputedStyle(root).overflowX === 'hidden') {
+        root.style.overflowX = 'auto';
+      }
+    }
+  }
+  function scan(){
+    if (root.hasAttribute('data-cairn-deck') || root.hasAttribute('data-slides')) return;
+    var tables = document.querySelectorAll('table');
+    for (var i = 0; i < tables.length; i += 1) wrapTable(tables[i]);
+    for (var j = 0; j < wrappers.length; j += 1) sync(wrappers[j]);
+    syncRootOverflow();
+  }
+  scan();
+  window.addEventListener('resize', scan, { passive: true });
+  window.addEventListener('load', scan);
+  if (typeof MutationObserver === 'function' && document.body) {
+    new MutationObserver(scan).observe(document.body, { childList: true, subtree: true });
+  }
+})();</script>`;
+}
+
 export function designSrcdoc(html: string): string {
-  return injectBeforeBodyEnd(html, buildPreviewSandboxShim());
+  return injectBeforeBodyEnd(html, buildPreviewSandboxShim() + buildPreviewContainmentPayload());
 }

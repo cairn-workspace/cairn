@@ -663,7 +663,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
         <Message className={REPLY_ROW_CLS} data-testid="chief-step">
           <MessageContent className={BUBBLE_COL_CLS}>
             {item.kind === 'step-group' ? (
-              <OarStepTrace steps={item.steps} />
+              <OarStepTrace steps={item.steps} traceState={item.traceState} />
             ) : (
               <OarStreamItemView item={item.step} />
             )}

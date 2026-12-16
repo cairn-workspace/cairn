@@ -10,6 +10,39 @@ export function scrolledAway(shownTop: number, currentTop: number): boolean {
   return Math.abs(currentTop - shownTop) > SCROLL_DISMISS;
 }
 
+export interface VerticalSpan {
+  top: number;
+  bottom: number;
+}
+
+export function chooseSelectionPopupSide(input: {
+  selectionRect: VerticalSpan;
+  firstLineRect: VerticalSpan | null;
+  popupHeight: number;
+  viewportHeight: number;
+  sideOffset?: number;
+  collisionPadding?: number;
+}): 'top' | 'bottom' {
+  const sideOffset = input.sideOffset ?? 6;
+  const padding = input.collisionPadding ?? 12;
+  const height = Math.max(1, input.popupHeight);
+  const aboveBottom = input.selectionRect.top - sideOffset;
+  const aboveTop = aboveBottom - height;
+  const spaceAbove = aboveBottom - padding;
+  const spaceBelow = input.viewportHeight - padding - (input.selectionRect.bottom + sideOffset);
+  const startsBelowFirstLine =
+    input.firstLineRect !== null && input.selectionRect.top >= input.firstLineRect.bottom - 2;
+  const overlapsFirstLine =
+    input.firstLineRect !== null &&
+    aboveTop < input.firstLineRect.bottom &&
+    aboveBottom > input.firstLineRect.top;
+  const clipsTop = aboveTop < padding;
+  if (startsBelowFirstLine || overlapsFirstLine || clipsTop) {
+    return spaceBelow >= height || spaceBelow >= spaceAbove ? 'bottom' : 'top';
+  }
+  return 'top';
+}
+
 interface SelectionTrackerOptions<T> {
   targetOf: () => T | null;
   setTarget: (target: T | null, isTouch?: boolean) => void;

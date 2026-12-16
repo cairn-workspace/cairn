@@ -50,6 +50,7 @@ import { WorkspaceFileConversationContext } from '../detail/workspace-file-link.
 import type { ChiefContent, ChiefStreamItem } from '../fixtures/records.js';
 import { GenuiCapabilitiesProvider } from '../genui/capabilities-context.js';
 import { useI18n } from '../i18n/provider.js';
+import type { OarStreamBadgeStatus } from '../oar/stream-model.js';
 import {
   type EarlierPages,
   VirtuosoStream,
@@ -131,10 +132,11 @@ function layoutStream(
   cardFailure: string | null,
   focusMessageId: string | null,
   disclosure: ChiefDisclosure,
+  stepStreamStatus: OarStreamBadgeStatus | null = null,
 ): StreamLayout {
   const { rows: folded, startedBy } = foldTaskCards(groupThreadEvents(list));
-  const grouped = discloseSteps(collapseThinkingRuns(folded), disclosure).filter(({ item }) =>
-    chiefRowShows(item, cardFailure),
+  const grouped = discloseSteps(collapseThinkingRuns(folded), disclosure, stepStreamStatus).filter(
+    ({ item }) => chiefRowShows(item, cardFailure),
   );
   const { dividers, lastAt } = streamDividers(grouped, previousAt, cardFailure);
   return {
@@ -226,6 +228,7 @@ export interface ChiefConversationProps {
    * the same either way.
    */
   disclosure?: ChiefDisclosure;
+  stepStreamStatus?: OarStreamBadgeStatus | null | undefined;
   /** The model and context the composer shows; left out, the Coordinator thread's own (`chief.threadId`). */
   composerFacts?: ComposerFacts;
   /** Why this conversation takes no attachments; the composer keeps 添加附件, disabled, saying it. */
@@ -274,6 +277,7 @@ export interface ChiefConversationProps {
 export const ChiefConversation = memo(function ChiefConversation({
   chief,
   disclosure = 'replies',
+  stepStreamStatus = null,
   composerFacts,
   attachBlocked,
   streamKey = chief.threadId ?? '',
@@ -730,6 +734,7 @@ export const ChiefConversation = memo(function ChiefConversation({
       cardFailure,
       focusMessageId,
       disclosure,
+      'done',
     );
     return [
       before,
@@ -739,9 +744,10 @@ export const ChiefConversation = memo(function ChiefConversation({
         cardFailure,
         focusMessageId,
         disclosure,
+        stepStreamStatus,
       ),
     ] as const;
-  }, [shownRows, dayEarlier, cardFailure, focusMessageId, disclosure]);
+  }, [shownRows, dayEarlier, cardFailure, focusMessageId, disclosure, stepStreamStatus]);
   const effectiveTodos = todos ?? todosQ.data ?? [];
   const deliveryBindings = useMemo(() => {
     const projectMap = projectsById ?? new Map<string, Partial<ShipProjectMeta>>();

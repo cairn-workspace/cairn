@@ -2,6 +2,7 @@ import {
   type AccountSwitchRecord,
   gitReceiptOfStreamPayload,
   type OarSession,
+  type Phase,
   type StreamRecord,
 } from '@cairn/shared';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -34,6 +35,7 @@ import { extractNativeSubagents } from './helper-sessions.js';
 import { type OarWorkerControlCapabilities, terminalStatusOfRecords } from './stream-controller.js';
 import {
   coalesceStreamDisplayItems,
+  effectiveWorkerStreamStatus,
   isUsageLimitPayload,
   type OarStreamBadgeStatus,
   type OarStreamDisplayItem,
@@ -204,6 +206,7 @@ export interface WorkerConversationProps extends OarWorkerStreamDependencies {
   /** Where the unsent draft is kept (`todo:<id>`). */
   draftScope: string;
   capabilities?: OarWorkerControlCapabilities | undefined;
+  taskPhase?: Phase | null | undefined;
   rateLimited?: boolean;
   /** Lets the surrounding page badge follow a terminal outcome from the stream. */
   onTerminalStatus?: ((status: OarWorkerTerminalStatus | null) => void) | undefined;
@@ -228,6 +231,7 @@ export function WorkerConversation({
   sessionId,
   draftScope,
   capabilities,
+  taskPhase = null,
   rateLimited = false,
   onTerminalStatus,
   onRecordsChange,
@@ -250,8 +254,12 @@ export function WorkerConversation({
   });
   const { state } = stream;
   const badge = useMemo(
-    () => streamBadgeStatusOf({ items: state.items, connection: state.status }),
-    [state.items, state.status],
+    () =>
+      effectiveWorkerStreamStatus(
+        streamBadgeStatusOf({ items: state.items, connection: state.status }),
+        taskPhase,
+      ),
+    [state.items, state.status, taskPhase],
   );
   const terminal = useMemo(() => terminalStatusOfRecords(state.records), [state.records]);
   useEffect(() => {
@@ -278,6 +286,7 @@ export function WorkerConversation({
       draftScope={draftScope}
       stream={stream}
       badge={badge}
+      taskPhase={taskPhase}
       model={model}
       account={account}
       accountSwitch={accountSwitch}
@@ -295,6 +304,7 @@ export function WorkerConversationView({
   draftScope,
   stream: { state, sendInput, loadOlder },
   badge: providedBadge,
+  taskPhase = null,
   model = null,
   account = null,
   accountSwitch = null,
@@ -308,6 +318,7 @@ export function WorkerConversationView({
   draftScope: string;
   stream: OarWorkerStreamControllerHandle;
   badge?: OarStreamBadgeStatus | null;
+  taskPhase?: Phase | null | undefined;
   model?: ModelControl | null;
   account?: TaskAccount | null;
   accountSwitch?: AccountSwitchRecord | null;
@@ -319,14 +330,13 @@ export function WorkerConversationView({
 }) {
   const { t } = useI18n();
   const mentionGroups = useMentionGroups();
-  const derivedBadge = useMemo(
-    () =>
+  const badge = useMemo(() => {
+    const rawBadge =
       providedBadge !== undefined
         ? providedBadge
-        : streamBadgeStatusOf({ items: state.items, connection: state.status }),
-    [providedBadge, state.items, state.status],
-  );
-  const badge = derivedBadge;
+        : streamBadgeStatusOf({ items: state.items, connection: state.status });
+    return effectiveWorkerStreamStatus(rawBadge, taskPhase);
+  }, [providedBadge, state.items, state.status, taskPhase]);
   const accountHost = account?.host ?? null;
   const switching = useMemo(
     () =>
@@ -500,6 +510,7 @@ export function WorkerConversationView({
     <ChiefScrollProvider>
       <ChiefConversation
         disclosure="steps"
+        stepStreamStatus={badge}
         streamKey={`worker:${sessionId}`}
         chief={chief}
         composerFacts={composerFacts}

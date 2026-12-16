@@ -20,10 +20,17 @@ import { useKeyCommand } from '../keymap/keymap.js';
 import { cancelDialogEscape } from '../overlay/hotkeys.js';
 import { useQuoteMarks } from './quote-mark.js';
 import { REPLY_SOURCE_ATTR, type ReplyQuoteDraft } from './reply-source-highlight.js';
-import { createSelectionTracker, replyableText, scrolledAway } from './selection-reply-model.js';
+import {
+  chooseSelectionPopupSide,
+  createSelectionTracker,
+  replyableText,
+  scrolledAway,
+  type VerticalSpan,
+} from './selection-reply-model.js';
 
 interface Target {
   range: Range;
+  sourceElement: HTMLElement;
   sourceMessageId: string;
   text: string;
 }
@@ -41,6 +48,26 @@ function sourceOf(node: Node, container: HTMLElement): HTMLElement | null {
   return source !== null && container.contains(source) ? source : null;
 }
 
+function firstLineRectOf(source: HTMLElement): VerticalSpan | null {
+  const doc = source.ownerDocument;
+  const walker = doc.createTreeWalker(source, NodeFilter.SHOW_TEXT);
+  let node = walker.nextNode();
+  while (node !== null) {
+    const content = node.textContent ?? '';
+    const idx = content.search(/\S/);
+    if (idx !== -1) {
+      const probe = doc.createRange();
+      probe.setStart(node, idx);
+      probe.setEnd(node, Math.min(idx + 1, content.length));
+      const rect = probe.getBoundingClientRect();
+      if (rect.height > 0) return { top: rect.top, bottom: rect.bottom };
+    }
+    node = walker.nextNode();
+  }
+  const rect = source.getBoundingClientRect();
+  return rect.height > 0 ? { top: rect.top, bottom: Math.min(rect.bottom, rect.top + 24) } : null;
+}
+
 function targetOf(container: HTMLElement): Target | null {
   const selection = container.ownerDocument.getSelection();
   if (selection === null || selection.rangeCount === 0 || selection.isCollapsed) return null;
@@ -50,7 +77,7 @@ function targetOf(container: HTMLElement): Target | null {
   const sourceMessageId = start.getAttribute(REPLY_SOURCE_ATTR);
   const text = replyableText(selection.toString());
   if (sourceMessageId === null || sourceMessageId === '' || text === null) return null;
-  return { range: range.cloneRange(), sourceMessageId, text };
+  return { range: range.cloneRange(), sourceElement: start, sourceMessageId, text };
 }
 
 export function SelectionReply({
@@ -209,6 +236,18 @@ export function SelectionReply({
   };
   const multiline = text.includes('\n');
   const hasText = text.trim() !== '';
+  const selectionRect = target.range.getBoundingClientRect();
+  const firstLineRect = firstLineRectOf(target.sourceElement);
+  const measuredHeight = floatRef.current?.offsetHeight ?? 0;
+  const estimatedHeight = Math.max(measuredHeight, boxOpen ? (multiline ? 84 : 44) : 36);
+  const popupSide = chooseSelectionPopupSide({
+    selectionRect,
+    firstLineRect,
+    popupHeight: estimatedHeight,
+    viewportHeight: target.sourceElement.ownerDocument.defaultView?.innerHeight ?? 900,
+    sideOffset: 6,
+    collisionPadding: 12,
+  });
   return (
     // The pill's keys are keymap bindings; base-ui would take Escape at the document and stop it, so let it pass.
     <Popover open onOpenChange={(_open, details) => cancelDialogEscape(details)}>
@@ -216,7 +255,7 @@ export function SelectionReply({
         <PopoverPrimitive.Positioner
           anchor={virtualAnchor}
           positionMethod="fixed"
-          side="top"
+          side={popupSide}
           align="center"
           sideOffset={6}
           collisionPadding={12}

@@ -126,13 +126,45 @@ export function cronHasFiveFields(cron: string): boolean {
   return cron.trim().split(/\s+/).length === 5;
 }
 
+const SCHEDULE_PROMPT_TITLE_MAX = 72;
+
+function schedulePromptTitle(
+  prompt: string | null | undefined,
+  maxLength = SCHEDULE_PROMPT_TITLE_MAX,
+): string | null {
+  if (typeof prompt !== 'string') return null;
+  for (const rawLine of prompt.split(/\r?\n/)) {
+    const cleaned = rawLine
+      .trim()
+      .replace(/^(?:#{1,6}\s+|[-*•+]\s+|>\s+)+/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleaned === '' || /^[-_*=~`]{3,}$/.test(cleaned)) continue;
+    if (cleaned.length <= maxLength) return cleaned;
+    return `${cleaned.slice(0, Math.max(1, maxLength - 1)).trimEnd()}…`;
+  }
+  return null;
+}
+
+export function scheduleContextLabel(
+  schedule: Pick<DisplaySchedule, 'todo' | 'thread' | 'prompt'>,
+): string | null {
+  if (schedule.todo !== null) return null;
+  if (schedulePromptTitle(schedule.prompt) === null) return null;
+  const projectName = schedule.thread?.projectName?.trim() ?? '';
+  if (projectName !== '') return projectName;
+  const threadTitle = schedule.thread?.title?.trim() ?? '';
+  return threadTitle !== '' ? threadTitle : null;
+}
+
 export function scheduleTitle(
   schedule: Pick<DisplaySchedule, 'todo' | 'thread' | 'prompt'>,
 ): string {
   if (schedule.todo !== null) return schedule.todo.title;
+  const fromPrompt = schedulePromptTitle(schedule.prompt);
+  if (fromPrompt !== null) return fromPrompt;
   if (schedule.thread?.title) return schedule.thread.title;
-  const trimmed = schedule.prompt?.trim() ?? '';
-  return trimmed !== '' ? trimmed : 'Coordinator';
+  return 'Coordinator';
 }
 
 export function scheduleBody(

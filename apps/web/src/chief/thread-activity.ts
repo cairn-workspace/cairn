@@ -1,6 +1,11 @@
 import type { ThreadReportContent } from '@cairn/shared';
 import type { ChiefStreamItem } from '../fixtures/records.js';
-import type { OarStreamDisplayItem } from '../oar/stream-model.js';
+import {
+  type OarStepTraceState,
+  type OarStreamBadgeStatus,
+  type OarStreamDisplayItem,
+  stepTraceStateOf,
+} from '../oar/stream-model.js';
 
 export interface StreamRow {
   item: ChiefStreamItem;
@@ -27,6 +32,7 @@ export interface StepGroup {
   kind: 'step-group';
   id: string;
   steps: readonly OarStreamDisplayItem[];
+  traceState?: OarStepTraceState | undefined;
 }
 
 export interface GroupedRow {
@@ -48,6 +54,7 @@ const isTraceStep = (
 export function discloseSteps(
   rows: readonly GroupedRow[],
   disclosure: ChiefDisclosure,
+  streamStatus: OarStreamBadgeStatus | null = null,
 ): GroupedRow[] {
   if (disclosure === 'replies') return rows.filter(({ item }) => item.kind !== 'step');
   const disclosed: GroupedRow[] = [];
@@ -65,6 +72,21 @@ export function discloseSteps(
       continue;
     }
     disclosed.push(row);
+  }
+  for (let idx = 0; idx < disclosed.length; idx += 1) {
+    const current = disclosed[idx];
+    if (current?.item.kind !== 'step-group') continue;
+    let followedBy: 'none' | 'content' | 'error' = 'none';
+    for (let nextIdx = idx + 1; nextIdx < disclosed.length; nextIdx += 1) {
+      const nextKind = disclosed[nextIdx]?.item.kind;
+      if (nextKind === undefined || nextKind === 'note') continue;
+      followedBy = nextKind === 'error' || nextKind === 'stopped' ? 'error' : 'content';
+      break;
+    }
+    current.item = {
+      ...current.item,
+      traceState: stepTraceStateOf({ streamStatus, followedBy }),
+    };
   }
   return disclosed;
 }

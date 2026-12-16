@@ -17,7 +17,7 @@ import { Button } from '../components/ui/button.js';
 import type { ModelOption } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { FREQUENT_MODELS_ANCHOR } from './hrefs.js';
-import { ThinkingLevelSelect } from './thinking-level-select.js';
+import { hasThinkingLevelChoices, ThinkingLevelSelect } from './thinking-level-select.js';
 
 export interface ImportableProviderGroup {
   key: string;
@@ -163,12 +163,14 @@ function optionOf(model: TopModel, options: readonly ModelOption[]): ModelOption
 function FrequentModelRow({
   model,
   option,
+  reserveThinkingSlot,
   bind,
   onLevel,
   onRemove,
 }: {
   model: TopModel;
   option: ModelOption | undefined;
+  reserveThinkingSlot: boolean;
   bind?: SortableItemBind;
   onLevel: (level: ThinkingLevel | null) => void;
   onRemove: () => void;
@@ -176,6 +178,8 @@ function FrequentModelRow({
   const { t } = useI18n();
   const name = option?.modelName ?? model.modelId;
   const Vendor = vendorMark({ runtime: option?.runtime ?? model.provider, modelId: model.modelId });
+  const hasThinking =
+    option !== undefined && hasThinkingLevelChoices(option.thinkingLevels, option.thinkingDefault);
   return (
     <div
       ref={bind?.rowRef}
@@ -187,12 +191,12 @@ function FrequentModelRow({
       data-dragging={bind?.dragging ? 'true' : undefined}
       className={cn(
         SETTINGS_ROW_CLS,
-        'group/row relative flex-wrap gap-y-1 py-2 max-sm:gap-x-2',
+        'group/row relative flex-nowrap py-2 max-sm:gap-2',
         bind !== undefined && 'pl-2.5',
         bind?.dragging && 'z-10 cursor-grabbing bg-popover shadow-(--popover-edge)',
       )}
     >
-      <span className="flex min-w-0 flex-auto items-center gap-3">
+      <span className="flex min-w-0 flex-1 items-center gap-3 max-sm:gap-2">
         {bind !== undefined && (
           <SortableGripButton
             testId="frequent-model-drag-grip"
@@ -219,16 +223,31 @@ function FrequentModelRow({
           </span>
         </span>
       </span>
-      <span className="flex flex-none items-center gap-1 max-sm:ml-auto">
-        {option !== undefined && (
-          <ThinkingLevelSelect
-            levels={option.thinkingLevels}
-            resolvesTo={option.thinkingDefault}
-            value={model.thinkingLevel}
-            onChange={onLevel}
-            label={t('{model} 的思考强度', { model: name })}
-            className="frequent-model-level"
-          />
+      <span className="flex flex-none items-center gap-1">
+        {reserveThinkingSlot && (
+          <span
+            data-slot="frequent-model-thinking-slot"
+            className="flex w-36 flex-none items-center justify-end sm:w-40"
+          >
+            {hasThinking ? (
+              <ThinkingLevelSelect
+                levels={option.thinkingLevels}
+                resolvesTo={option.thinkingDefault}
+                value={model.thinkingLevel}
+                onChange={onLevel}
+                label={t('{model} 的思考强度', { model: name })}
+                className="frequent-model-level w-full justify-between max-sm:px-2"
+              />
+            ) : (
+              <span
+                aria-hidden="true"
+                data-slot="thinking-level-placeholder"
+                className="flex h-8 w-full items-center pl-3 text-ui text-content-faint select-none max-sm:h-7 max-sm:pl-2"
+              >
+                —
+              </span>
+            )}
+          </span>
         )}
         <IconTooltip
           label={t('删除 {model}', { model: name })}
@@ -263,6 +282,10 @@ export function FrequentModelsCard({
   const addable = addableModelOptions(models, importOptions);
   const providerGroups = importableProviderGroups(addable);
   const byKey = new Map(models.map((m) => [frequentKey(m), m]));
+  const reserveThinkingSlot = models.some((model) => {
+    const opt = optionOf(model, options);
+    return opt !== undefined && hasThinkingLevelChoices(opt.thinkingLevels, opt.thinkingDefault);
+  });
   const importTargets = (selected: readonly ModelOption[], providerLabel?: string) => {
     const { next, added } = mergeImportedModels(models, selected);
     if (added.length === 0) return;
@@ -401,6 +424,7 @@ export function FrequentModelsCard({
                 key={frequentKey(model)}
                 model={model}
                 option={optionOf(model, options)}
+                reserveThinkingSlot={reserveThinkingSlot}
                 onLevel={(thinkingLevel) =>
                   onChange(models.map((m, i) => (i === index ? { ...m, thinkingLevel } : m)))
                 }
@@ -426,6 +450,7 @@ export function FrequentModelsCard({
                   <FrequentModelRow
                     model={model}
                     option={optionOf(model, options)}
+                    reserveThinkingSlot={reserveThinkingSlot}
                     bind={bind}
                     onLevel={(thinkingLevel) =>
                       onChange(
