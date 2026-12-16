@@ -1,7 +1,15 @@
 import type { UserRecord } from '@cairn/shared';
 import { QueryClientContext } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { BOOTSTRAP_QUERY_KEY } from '../api/bootstrap-key.js';
 import { api } from '../api/client.js';
 import { isFixtureMode } from '../api/mode.js';
@@ -38,6 +46,8 @@ export function I18nProvider({
     () => initialLocale ?? readStoredLocale(safeLocalStorage()),
   );
   const [enDict, setEnDict] = useState<Record<string, string>>(() => currentEnDict());
+  const explicitLocaleRef = useRef(false);
+  const qc = useContext(QueryClientContext);
   setActiveLocale(locale);
   useDesktopLocaleSync(locale);
   useEffect(() => {
@@ -60,19 +70,24 @@ export function I18nProvider({
   }, []);
   const setLocale = useCallback(
     (next: Locale) => {
+      explicitLocaleRef.current = true;
       if (next === 'en' && !hasEnDictLoaded()) {
         void loadEnDict()
           .then(setEnDict)
           .catch((error) => console.debug('cairn: recoverable operation failed', error));
       }
       applyLocale(next);
+      if (qc !== undefined) {
+        qc.setQueryData<UserRecord>(['session'], (prev) =>
+          prev === undefined ? prev : { ...prev, locale: next },
+        );
+      }
       void api
         .patch('/api/user/me', { locale: next })
         .catch((error) => console.debug('cairn: recoverable operation failed', error));
     },
-    [applyLocale],
+    [applyLocale, qc],
   );
-  const qc = useContext(QueryClientContext);
   useEffect(() => {
     const search = typeof window === 'undefined' ? '' : (window.location?.search ?? '');
     if (initialLocale !== undefined || isFixtureMode(new URLSearchParams(search))) return;
@@ -82,6 +97,14 @@ export function I18nProvider({
       if (cancelled || me == null || syncedUserId === me.id) return;
       syncedUserId = me.id;
       const client = readStoredLocale(safeLocalStorage());
+      if (explicitLocaleRef.current) {
+        if (qc !== undefined && me.locale !== client) {
+          qc.setQueryData<UserRecord>(['session'], (prev) =>
+            prev === undefined ? prev : { ...prev, locale: client },
+          );
+        }
+        return;
+      }
       const action = localeSyncAction(me.locale, client);
       if (action === 'adopt' && me.locale != null) applyLocale(me.locale);
       if (action === 'seed' && client !== 'zh') {

@@ -397,6 +397,7 @@
           "apps/web/test/connection-state.test.ts",
           "apps/web/test/connector-directory-ui.test.tsx",
           "apps/web/test/dialog-shell-surface.test.ts",
+          "apps/web/test/i18n-session-race.test.tsx",
           "apps/web/test/made-groups.test.ts",
           "apps/web/test/model-stopped-notice.test.ts",
           "apps/web/test/oar-coordinator-stream-page.test.tsx",
