@@ -5,6 +5,7 @@ import { CAIRN_WORKER_DELIVERY_INSTRUCTIONS, oarSessionOptions } from '@cairn/oa
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  chiefMessage,
   coordinatorInput,
   project as projectTable,
   session as sessionTable,
@@ -35,7 +36,7 @@ afterEach(() => {
 });
 
 describe('s298 DuskBot fast dispatch & s181 chat UX fixes', () => {
-  it('1. openProjectChannel does not auto-enqueue channelGreetingPrompt LLM turn', async () => {
+  it('1. openProjectChannel persists static project-named greeting without enqueuing an LLM turn, and keeps it after user reply', async () => {
     const server = bootServer();
     const res = await server.app.request('/api/projects', {
       method: 'POST',
@@ -63,6 +64,53 @@ describe('s298 DuskBot fast dispatch & s181 chat UX fixes', () => {
       .where(eq(coordinatorInput.threadId, opened.thread.id))
       .all();
     expect(queued).toHaveLength(0);
+
+    const rowsBefore = server.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, opened.thread.id))
+      .all();
+    expect(rowsBefore).toHaveLength(1);
+    expect(rowsBefore[0]?.id).toBe(`greeting-${opened.thread.id}`);
+    expect(
+      (rowsBefore[0]?.content as { copy?: { vars?: { project?: string } } })?.copy?.vars?.project,
+    ).toBe('DuskBot');
+
+    await server.app.request(`/api/teams/${server.team.id}/providers`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        providerId: 'test-gw',
+        label: 'Test GW',
+        baseUrl: 'https://gw.example.com/v1',
+        api: 'openai-completions',
+        authHeader: true,
+        apiKey: 'sk-test-1234',
+        models: [{ id: 'test-model', name: 'Test Model' }],
+      }),
+    });
+    await server.app.request(`/api/teams/${server.team.id}/routing-rules/coordinator`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ provider: 'test-gw', modelId: 'test-model' }),
+    });
+    const sendRes = await server.app.request(`/api/teams/${server.team.id}/chief/threads`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        projectId: created.id,
+        content: '你好',
+        clientMessageId: 'u-hello-1',
+      }),
+    });
+    expect(sendRes.status).toBe(201);
+    const rowsAfter = server.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, opened.thread.id))
+      .all();
+    expect(rowsAfter.map((m) => m.role)).toEqual(['system', 'user']);
+    expect(rowsAfter[0]?.id).toBe(`greeting-${opened.thread.id}`);
   });
 
   it('2a. Coordinator strips host bash/write/edit and all read/search/web tools via disallowedTools dynamically by runtime capability', () => {

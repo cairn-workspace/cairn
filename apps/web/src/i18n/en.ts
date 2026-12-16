@@ -1672,6 +1672,7 @@ export const EN: Record<string, string> = {
   待你决定: 'Needs you',
   '在 {name} 里发消息': 'Message in {name}',
   '{name}，你想在 {project} 里做什么？': '{name}, what would you like to do in {project}?',
+  '你好，{name}。你想让我做什么？': 'Hi, {name}. What would you like me to do?',
   首页: 'Home',
   '{time} 重置': 'Resets {time}',
   '冷却至 {time}': 'Cooling until {time}',

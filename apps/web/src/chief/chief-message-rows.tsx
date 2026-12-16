@@ -103,12 +103,12 @@ const BUBBLE_MD_CLS = '[&>:first-child]:mt-0! [&>:last-child]:mb-0!';
 
 const SCROLLER_ITEM_STYLE: CSSProperties = { contentVisibility: 'visible' };
 
-const EVENT_ROW_CLS = 'mt-5';
-const REPLY_ROW_CLS = 'mt-6';
+const EVENT_ROW_CLS = 'mt-4';
+const REPLY_ROW_CLS = 'mt-4';
 
 function messageRowCls(joinsPrev: boolean, blockGap = false): string {
-  if (joinsPrev) return 'mt-0.5';
-  return blockGap ? 'mt-3' : 'mt-6';
+  if (joinsPrev) return 'mt-1';
+  return blockGap ? 'mt-3' : 'mt-4';
 }
 const MSG_COL_MID_CLS = `${MSG_COL_CLS} gap-0`;
 

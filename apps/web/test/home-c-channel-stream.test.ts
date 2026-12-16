@@ -45,10 +45,8 @@ describe('a project channel conversation', () => {
     expect(channelStream(stream, FALLBACK, false, true)).toEqual(stream);
   });
 
-  it('a channel with no greeting turn at all shows the fixed greeting', () => {
-    expect(channelStream([], FALLBACK, true)).toEqual([
-      { kind: 'robot', markdown: FALLBACK, seconds: '' },
-    ]);
+  it('a fresh channel relies on the persisted server greeting instead of a disappearing synthetic bubble', () => {
+    expect(channelStream([], FALLBACK, true)).toEqual([]);
   });
 
   it('a finished greeting whose message has not arrived yet shows nothing, not the fallback', () => {

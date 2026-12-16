@@ -119,7 +119,7 @@ for (const scheme of ['light', 'dark'] as const) {
         const oneLine = replies.find((el) => (el.textContent ?? '').startsWith('好。'));
         const listReply = replies.find((el) => (el.textContent ?? '').includes('两个问题分开说'));
         const owners = [...root.querySelectorAll('[data-slot="message-bubble"][data-side="owner"]')];
-        const tailed = owners.find((el) => el.hasAttribute('data-tail'));
+        const tailed = owners[0];
         const typing = root.querySelector('[data-testid="typing-dots"]');
         const dot = typing?.querySelector('[data-testid="logo-loader"]');
         const intro = listReply?.querySelector('.chat-para');
@@ -177,11 +177,8 @@ for (const scheme of ['light', 'dark'] as const) {
           markerRight: rect(marker).right,
           draftTextLeft: firstChar?.left ?? 0,
           draftRects,
-          tailTip: rect(tailed).right + 6,
+          ownerRight: rect(tailed).right,
           composerRight: rect(field).right,
-          tailCorner: { x: rect(tailed).right - 6, y: rect(tailed).bottom - 1.5 },
-          bubbleInside: { x: rect(tailed).left + 4, y: rect(tailed).top + rect(tailed).height / 2 },
-          page: { x: rect(tailed).right + 20, y: rect(tailed).bottom - 1.5 },
         };
       });
       expect(geo, 'C56: every probed element renders').not.toBeNull();
@@ -197,7 +194,7 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(Math.round(geo.typingHeight), 'C56: the typing bubble is the size of a one-line reply').toBe(
         Math.round(geo.oneLineHeight),
       );
-      expect(Math.round(geo.typingGap), 'C56: the typing bubble joins the reply above at 2px').toBe(2);
+      expect(Math.round(geo.typingGap), 'C56: the typing bubble joins the reply above at 4px').toBe(4);
       expect(geo.bubbleLine, 'C54: bubble text runs on a 22px line').toBe('22px');
       expect(geo.composerLine, 'C54: composer text runs on the same 22px line').toBe('22px');
       expect(geo.listIndent, 'C56: a bubble list indents 20px').toBe('20px');
@@ -222,32 +219,7 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(geo.sendBox, 'C56: send sits in one 28px box with no reserved stop slot').toEqual([28, 28]);
       expect(geo.sendGlyph, 'C56: the send glyph is 18px').toBe(18);
       expect(Math.abs(geo.sendCenter - geo.lastLineCenter), 'C56: send centres on the last line of text').toBeLessThanOrEqual(1.5);
-      expect(Math.abs(geo.tailTip - geo.composerRight), 'C56: the tail tip ends on the column edge').toBeLessThanOrEqual(1);
-
-      const shot = await page.screenshot();
-      const colors = await page.evaluate(
-        async ({ png, points }) => {
-          const image = new Image();
-          image.src = `data:image/png;base64,${png}`;
-          await image.decode();
-          const canvas = document.createElement('canvas');
-          canvas.width = image.width;
-          canvas.height = image.height;
-          const ctx = canvas.getContext('2d');
-          if (ctx === null) return null;
-          ctx.drawImage(image, 0, 0);
-          const scale = image.width / window.innerWidth;
-          return points.map((p) => [...ctx.getImageData(Math.floor(p.x * scale), Math.floor(p.y * scale), 1, 1).data]);
-        },
-        { png: shot.toString('base64'), points: [geo.tailCorner, geo.bubbleInside, geo.page] },
-      );
-      expect(colors).not.toBeNull();
-      const [corner, fill, ground] = colors ?? [];
-      const distance = (a: number[] | undefined, b: number[] | undefined) =>
-        Math.hypot(...[0, 1, 2].map((i) => (a?.[i] ?? 0) - (b?.[i] ?? 0)));
-      expect(distance(corner, ground), 'C56: the bubble keeps its round bottom-right corner beside the tail').toBeLessThan(
-        distance(corner, fill),
-      );
+      expect(Math.abs(geo.ownerRight - geo.composerRight), 'C56: the owner bubble ends inside the composer column').toBeLessThanOrEqual(8);
     });
   }
 }

@@ -90,6 +90,54 @@ export function chiefToolDefHashes(): Record<string, string> {
   return out;
 }
 
+export function seedCoordinatorChannelGreetingIfEmpty(
+  db: Db,
+  row: Pick<ThreadRow, 'id' | 'projectId' | 'createdAt'>,
+  userDisplayName: string,
+  scopeName: string | null,
+): boolean {
+  const existing = db
+    .select({ id: chiefMessage.id })
+    .from(chiefMessage)
+    .where(eq(chiefMessage.threadId, row.id))
+    .limit(1)
+    .get();
+  if (existing !== undefined) return false;
+  const name = userDisplayName.trim() || 'Owner';
+  const content =
+    scopeName !== null
+      ? {
+          kind: 'chief_notice' as const,
+          provenance: 'system' as const,
+          message: `${name}，你想在 ${scopeName} 里做什么？`,
+          copy: {
+            key: '{name}，你想在 {project} 里做什么？',
+            vars: { name, project: scopeName },
+          },
+        }
+      : {
+          kind: 'chief_notice' as const,
+          provenance: 'system' as const,
+          message: `你好，${name}。你想让我做什么？`,
+          copy: {
+            key: '你好，{name}。你想让我做什么？',
+            vars: { name },
+          },
+        };
+  db.insert(chiefMessage)
+    .values({
+      id: `greeting-${row.id}`,
+      threadId: row.id,
+      projectId: row.projectId,
+      role: 'system',
+      content,
+      createdAt: row.createdAt,
+    })
+    .onConflictDoNothing()
+    .run();
+  return true;
+}
+
 export function insertCoordinatorThread(
   deps: ChiefDeps,
   chiefRow: ChiefRow,
@@ -120,13 +168,15 @@ export function insertCoordinatorThread(
     .run();
   const row = existingCoordinatorThread(deps, chiefRow, scope?.id ?? null);
   if (!row) throw new Error('coordinator thread missing after insert');
+  seedCoordinatorChannelGreetingIfEmpty(deps.db, row, deps.user.displayName, scope?.name ?? null);
   return { row, created: inserted.changes > 0 };
 }
 
 export function coordinatorThreadRow(deps: ChiefDeps, chiefRow: ChiefRow): ThreadRow {
-  return (
-    existingCoordinatorThread(deps, chiefRow) ?? insertCoordinatorThread(deps, chiefRow, null).row
-  );
+  const row =
+    existingCoordinatorThread(deps, chiefRow) ?? insertCoordinatorThread(deps, chiefRow, null).row;
+  seedCoordinatorChannelGreetingIfEmpty(deps.db, row, deps.user.displayName, null);
+  return row;
 }
 
 function writingTurnProjectId(db: Db, row: { id: string; threadId: string }): string | null {

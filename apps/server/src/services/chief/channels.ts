@@ -11,6 +11,7 @@ import {
   type ChiefDeps,
   ensureChief,
   insertCoordinatorThread,
+  seedCoordinatorChannelGreetingIfEmpty,
   type ThreadRow,
 } from '../chief-store.js';
 import { wakeCoordinator } from '../coordinator-context.js';
@@ -87,7 +88,8 @@ export function openProjectChannel(
   if (tz !== undefined && !isValidTimezone(tz)) throw new HttpError(400, 'invalid time zone');
   const chiefRow = ensureChief(deps, teamId);
   rememberChiefTimeZone(deps.db, chiefRow, tz);
-  const { row, created } = ensureProjectChannelThread(deps, teamId, projectId);
+  const { row, picked, created } = ensureProjectChannelThread(deps, teamId, projectId);
+  seedCoordinatorChannelGreetingIfEmpty(deps.db, row, deps.user.displayName, picked.name);
   const thread = getChiefThread(deps, row.id) ?? row;
   return { thread: chiefThreadView(deps, teamId, thread), created };
 }

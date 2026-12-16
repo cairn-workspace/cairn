@@ -787,8 +787,12 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   );
   const runOf = (index: number): BubbleRun | undefined => {
     if (!painted[index]) return undefined;
-    const joinsAbove = index === 0 && (run === 'last' || run === 'middle');
-    const joinsBelow = index === painted.length - 1 && (run === 'first' || run === 'middle');
+    const joinsAbove =
+      (index > 0 && Boolean(painted[index - 1])) ||
+      (index === 0 && (run === 'last' || run === 'middle'));
+    const joinsBelow =
+      (index < painted.length - 1 && Boolean(painted[index + 1])) ||
+      (index === painted.length - 1 && (run === 'first' || run === 'middle'));
     if (joinsAbove && joinsBelow) return 'middle';
     if (joinsAbove) return 'last';
     if (joinsBelow) return 'first';
@@ -818,7 +822,10 @@ export const ChatMarkdown = memo(function ChatMarkdown({
     ) : null;
   const body =
     groups !== null ? (
-      <div className="flex flex-col items-start gap-3" data-slot="reply-blocks">
+      <div
+        className="flex flex-col items-start gap-3 [&>[data-bubble=true]+[data-bubble=true]]:-mt-2"
+        data-slot="reply-blocks"
+      >
         {groups.map((group, i) => (
           <ReplyGroup
             key={i}
