@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { agentMemory } from '../src/db/schema.js';
 import { ensureMemoryIndex } from '../src/services/memory.js';
-import { readMemoryDocument } from '../src/services/memory-files.js';
+import { readMemoryDocument, writeMemoryDocumentAtomic } from '../src/services/memory-files.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];
@@ -161,5 +161,44 @@ describe('routes-memories PATCH rename normalization', () => {
       expect(res.status, `expected 400 for index rename title=${JSON.stringify(title)}`).toBe(400);
       expect(readMemoryDocument(s.ctx.dataDir, scope, 'MEMORY.md')?.content).toBe('index body');
     }
+  });
+
+  test('rejects PATCH, DELETE, and memory-edits for archived project memories with 409', async () => {
+    const s = boot();
+    const createProj = await req(s.app, 'POST', `/api/teams/${s.team.id}/projects`, {
+      name: 'ArchivedMemProj',
+    });
+    expect(createProj.status).toBe(201);
+    const proj = (await createProj.json()) as { id: string };
+    const scope = { teamId: s.team.id, projectId: proj.id };
+    writeMemoryDocumentAtomic(
+      { db: s.db, dataDir: s.ctx.dataDir },
+      { scope, relPath: 'memory/deploy.md', content: 'keep me' },
+    );
+
+    const listRes = await req(s.app, 'GET', `/api/teams/${s.team.id}/memories`);
+    expect(listRes.status).toBe(200);
+    const memories = (await listRes.json()) as Array<{ id: string; projectId: string | null }>;
+    const projMem = memories.find((m) => m.projectId === proj.id);
+    expect(projMem).toBeDefined();
+
+    const archiveRes = await req(s.app, 'POST', `/api/projects/${proj.id}/archive`);
+    expect(archiveRes.status).toBe(200);
+
+    const patchRes = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/memories/${projMem!.id}`, {
+      content: 'mutated after archive',
+    });
+    expect(patchRes.status).toBe(409);
+    expect(readMemoryDocument(s.ctx.dataDir, scope, 'memory/deploy.md')?.content).toBe('keep me');
+
+    const deleteRes = await req(s.app, 'DELETE', `/api/teams/${s.team.id}/memories/${projMem!.id}`);
+    expect(deleteRes.status).toBe(409);
+    expect(readMemoryDocument(s.ctx.dataDir, scope, 'memory/deploy.md')?.content).toBe('keep me');
+
+    const editRes = await req(s.app, 'POST', `/api/teams/${s.team.id}/memory-edits`, {
+      text: 'update archived project memory',
+      projectId: proj.id,
+    });
+    expect(editRes.status).toBe(409);
   });
 });

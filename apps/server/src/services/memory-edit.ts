@@ -21,6 +21,7 @@ import {
   memoryEditProvenance,
   memoryEditReceipts,
 } from './memory-edit-turns.js';
+import { assertProjectWritable } from './project-writable.js';
 import { coordinatorMemoryOwner } from './routing-rules.js';
 
 type Deps = ChiefDeps;
@@ -195,7 +196,10 @@ export function submitMemoryEdit(
     const thread = ensureChiefMemoryThread({ ...deps, db: tx }, chiefRow);
     const owner: MemoryOwner = { agentId, teamId, projectId: null };
     const projectId = body.projectId ?? null;
-    if (projectId !== null) executeMemoryDocumentTool(tx, owner, 'memories', { scope: projectId });
+    if (projectId !== null) {
+      assertProjectWritable(tx, teamId, projectId);
+      executeMemoryDocumentTool(tx, owner, 'memories', { scope: projectId });
+    }
     const now = nowMs();
     let row: EditRow;
     const continuing = (existing: EditRow): EditRow => {

@@ -112,7 +112,9 @@ export function MemoryPanel({
 }: {
   live: boolean;
   teamId: string | undefined;
-  project: Pick<ProjectRecord, 'id' | 'name' | 'instructions'> | null;
+  project:
+    | (Pick<ProjectRecord, 'id' | 'name' | 'instructions'> & { archivedAt?: number | null })
+    | null;
   initialMemoryId?: string | null | undefined;
 }) {
   const { t } = useI18n();
@@ -177,6 +179,14 @@ export function MemoryPanel({
         ? t('未验证导入')
         : t('更新于 {date}', { date: updatedOn(memory.updatedAt, t) });
   const open = memories.find((memory) => memory.id === openId) ?? null;
+  const projectArchived = project?.archivedAt != null;
+  const openProjectArchived =
+    open === null
+      ? projectArchived
+      : open.projectId !== null &&
+        (project?.id === open.projectId
+          ? projectArchived
+          : (projectsQ.data ?? []).some((p) => p.id === open.projectId && p.archivedAt != null));
   const deleting = mutations.deleteMemory;
   const updating = mutations.updateMemory;
   const openProjectName =
@@ -561,7 +571,7 @@ export function MemoryPanel({
         )}
         {usageRows}
       </div>
-      {live && (
+      {live && !projectArchived && (
         <MemoryEditComposer
           teamId={teamId}
           projectId={project?.id ?? null}
@@ -583,7 +593,7 @@ export function MemoryPanel({
           setOpenId(null);
         }}
         headerAction={
-          live && connected && editing === null ? (
+          live && connected && editing === null && !openProjectArchived ? (
             // C27: the file's actions sit behind one icon-only ghost button beside close, leaving the title its line.
             <DropdownMenu>
               <IconTooltip
@@ -632,7 +642,7 @@ export function MemoryPanel({
                 {updating.isPending ? t('保存中…') : t('保存')}
               </Button>
             </>
-          ) : live && open !== null ? (
+          ) : live && open !== null && !openProjectArchived ? (
             <MemoryEditComposer
               embedded
               teamId={teamId}

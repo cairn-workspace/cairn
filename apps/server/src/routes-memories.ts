@@ -26,6 +26,7 @@ import {
   listProjectedMemoryFiles,
   memoryFileRecord,
 } from './services/memory-route-projection.js';
+import { assertProjectWritable } from './services/project-writable.js';
 
 const memoriesQuerySchema = z.object({ includeInvalid: z.string().optional() });
 
@@ -57,6 +58,9 @@ export function createMemoryRoutes(ctx: AppContext) {
       const mid = c.req.param('mid');
       const projected = decodeProjectedMemoryId(ctx.db, ctx.dataDir, teamId, mid);
       if (projected !== null) {
+        if (projected.scope.projectId != null) {
+          assertProjectWritable(ctx.db, teamId, projected.scope.projectId);
+        }
         let file = projected.file;
         let renameDestination: string | null = null;
         if (body.title !== undefined && body.title !== file.title) {
@@ -103,6 +107,9 @@ export function createMemoryRoutes(ctx: AppContext) {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const projected = decodeProjectedMemoryId(ctx.db, ctx.dataDir, teamId, c.req.param('mid'));
       if (projected !== null) {
+        if (projected.scope.projectId != null) {
+          assertProjectWritable(ctx.db, teamId, projected.scope.projectId);
+        }
         deleteMemoryDocument(
           { db: ctx.db, dataDir: ctx.dataDir },
           {
