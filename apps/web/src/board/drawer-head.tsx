@@ -22,8 +22,9 @@ export function DrawerHead({
   return (
     <div
       data-panel-head=""
+      data-tauri-drag-region="deep"
       data-testid="side-panel-head"
-      className="flex h-8.5 min-w-0 flex-none items-center gap-1 pr-1 pl-2"
+      className="desktop-titlebar-head flex h-8.5 min-w-0 flex-none items-center gap-1 pr-1 pl-2"
     >
       {toolbarSlot}
       {children}

@@ -556,6 +556,7 @@ export function SettingsDialog({
         {tabs && (
           <header
             data-testid="settings-title"
+            data-tauri-drag-region="deep"
             className="desktop-titlebar-head flex h-11 flex-none items-center justify-between gap-2 pr-3 pl-4"
           >
             <h1 className="m-0 text-title font-title text-foreground">{t('设置')}</h1>

@@ -1139,7 +1139,8 @@ export const HomeC = memo(function HomeC({
   const paneButtons = narrow ? null : (
     <header
       data-testid="home-c-pane-buttons"
-      className="relative z-20 flex h-8.5 flex-none items-center gap-1.5 pr-1 pl-3"
+      data-tauri-drag-region="deep"
+      className="desktop-titlebar-head relative z-20 flex h-8.5 flex-none items-center gap-1.5 pr-1 pl-3"
     >
       <SheetToolbarSlot active={!layout.chatInert && !artifactChatBarShown} />
       {channelIdentity}
@@ -1216,8 +1217,9 @@ export const HomeC = memo(function HomeC({
   const artifactChatBar = artifactChatBarShown ? (
     <div
       data-testid="artifact-chat-bar"
+      data-tauri-drag-region="deep"
       className={cn(
-        'flex flex-none items-center px-3',
+        'desktop-titlebar-head flex flex-none items-center px-3',
         narrow ? 'h-12 border-b border-border' : RULED_TITLE_ROW,
       )}
     >

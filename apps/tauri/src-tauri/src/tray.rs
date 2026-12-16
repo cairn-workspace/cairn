@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::TrayIconBuilder;
+use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::{App, AppHandle, Emitter, Manager, Wry};
 
 const TRAY_ID: &str = "cairn-tray";
@@ -196,6 +196,12 @@ pub(crate) enum PublishedCheckTarget {
     Other,
 }
 
+pub(crate) fn runner_check_state(runner: &str) -> (bool, bool) {
+    let checked = runner == "on" || runner == "starting";
+    let enabled = runner != "starting" && runner != "served";
+    (checked, enabled)
+}
+
 pub(crate) fn classify_published_check(id: &str) -> PublishedCheckTarget {
     if id == "keep-awake" {
         return PublishedCheckTarget::LegacyKeepAwake;
@@ -270,6 +276,11 @@ pub fn setup_tray(app: &App) -> tauri::Result<()> {
         .icon_templated(icon)
         .menu(&menu)
         .show_menu_on_left_click(true)
+        .on_tray_icon_event(|tray, event| {
+            if matches!(event, TrayIconEvent::Click { .. }) {
+                let _ = tray.app_handle().emit("cairn:tray-opened", ());
+            }
+        })
         .build(app)?;
 
     let state = app.state::<TrayState>();
@@ -306,18 +317,22 @@ pub fn set_tray_menu(app: AppHandle, items: Vec<TrayMenuItemSpec>) -> Result<(),
             }
             TrayMenuItemKind::Check => {
                 let label = spec.label.as_deref().unwrap_or(spec.id.as_str());
-                let enabled = spec.enabled.unwrap_or(true);
                 let target = classify_published_check(&spec.id);
-                let checked = match target {
-                    PublishedCheckTarget::LegacyKeepAwake => crate::awake::is_awake(&app),
-                    PublishedCheckTarget::KeepAwakeMode(mode) => {
-                        crate::awake::current_mode(&app) == mode
+                let (checked, enabled) = match target {
+                    PublishedCheckTarget::LegacyKeepAwake => {
+                        (crate::awake::is_awake(&app), spec.enabled.unwrap_or(true))
                     }
+                    PublishedCheckTarget::KeepAwakeMode(mode) => (
+                        crate::awake::current_mode(&app) == mode,
+                        spec.enabled.unwrap_or(true),
+                    ),
                     PublishedCheckTarget::Runner => {
                         let runner = current_tray_state(&app).runner;
-                        runner == "on" || runner == "starting"
+                        runner_check_state(runner)
                     }
-                    PublishedCheckTarget::Other => spec.checked.unwrap_or(false),
+                    PublishedCheckTarget::Other => {
+                        (spec.checked.unwrap_or(false), spec.enabled.unwrap_or(true))
+                    }
                 };
                 let item =
                     CheckMenuItem::with_id(&app, &spec.id, label, enabled, checked, None::<&str>)
@@ -467,8 +482,7 @@ pub fn sync_awake_indicator(app: &AppHandle, active: bool) {
 
 pub fn sync_runner_indicator(app: &AppHandle) {
     let runner = current_tray_state(app).runner;
-    let checked = runner == "on" || runner == "starting";
-    let enabled = runner != "starting" && runner != "served";
+    let (checked, enabled) = runner_check_state(runner);
     let state = app.state::<TrayState>();
     {
         let published = state.published.lock().expect("tray mutex poisoned");
@@ -572,8 +586,31 @@ mod tests {
         assert_eq!(alpha_at(&awake, 0, 0), 0);
         let non_zero_idle = idle.rgba().chunks_exact(4).filter(|px| px[3] > 0).count();
         assert!(non_zero_idle > 40, "expected Cairn strokes in idle icon");
+        assert!(
+            idle.rgba().chunks_exact(4).all(|px| px[0] == 0 && px[1] == 0 && px[2] == 0),
+            "macOS template idle icon must stay monochrome black alpha mask"
+        );
+        assert!(
+            awake.rgba().chunks_exact(4).all(|px| px[0] == 0 && px[1] == 0 && px[2] == 0),
+            "macOS template awake icon must stay monochrome black alpha mask"
+        );
+        let anti_aliased_edges = idle
+            .rgba()
+            .chunks_exact(4)
+            .filter(|px| px[3] > 0 && px[3] < 255)
+            .count();
+        assert!(anti_aliased_edges > 40, "expected smooth supersampled anti-aliased strokes");
         assert_eq!(alpha_at(&idle, offset + 30, offset + 28), 0);
         assert_eq!(alpha_at(&awake, offset + 30, offset + 28), 255);
+    }
+
+    #[test]
+    fn runner_check_state_matches_live_runner_transitions() {
+        assert_eq!(runner_check_state("on"), (true, true));
+        assert_eq!(runner_check_state("starting"), (true, false));
+        assert_eq!(runner_check_state("served"), (false, false));
+        assert_eq!(runner_check_state("off"), (false, true));
+        assert_eq!(runner_check_state("failed"), (false, true));
     }
 
     #[test]

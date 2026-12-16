@@ -59,13 +59,17 @@ test.describe('mac-desktop titlebar inset', () => {
           const closeBtn = el.querySelector('button');
           const closeStyle = closeBtn ? getComputedStyle(closeBtn) : null;
           return {
-            beforeAppRegion: (beforeStyle as CSSStyleDeclaration & { webkitAppRegion?: string })?.webkitAppRegion,
+            beforeAppRegion: beforeStyle?.getPropertyValue('--app-region').trim() ?? '',
             beforeHeight: beforeStyle ? Number.parseFloat(beforeStyle.height) : 0,
-            headerAppRegion: (headerStyle as CSSStyleDeclaration & { webkitAppRegion?: string }).webkitAppRegion,
-            closeAppRegion: (closeStyle as (CSSStyleDeclaration & { webkitAppRegion?: string }) | null)?.webkitAppRegion,
+            headerAppRegion: headerStyle.getPropertyValue('--app-region').trim(),
+            headerDragAttr: el.getAttribute('data-tauri-drag-region'),
+            closeAppRegion: closeStyle?.getPropertyValue('--app-region').trim() ?? '',
           };
         });
-        expect(dragCheck.beforeAppRegion === 'drag' || dragCheck.headerAppRegion === 'drag').toBe(true);
+        expect(dragCheck.beforeAppRegion === 'drag' || dragCheck.headerAppRegion === 'drag').toBe(
+          true,
+        );
+        expect(dragCheck.headerDragAttr).toBe('deep');
         expect(dragCheck.closeAppRegion).toBe('no-drag');
       });
     }

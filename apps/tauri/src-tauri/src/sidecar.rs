@@ -269,20 +269,27 @@ fn capability_id_for_origin(origin: &Url) -> String {
     sanitized
 }
 
+const REMOTE_CAPABILITY_PERMISSIONS: &[&str] = &[
+    "core:default",
+    "core:window:allow-start-dragging",
+    "store:default",
+    "window-state:default",
+    "notification:default",
+    "updater:default",
+    "process:default",
+    "opener:default",
+    "allow-cairn-commands",
+];
+
 fn grant_remote_capability(app: &AppHandle, origin: &Url) -> Result<(), String> {
     let pattern = remote_capability_pattern(origin);
     let cap_id = capability_id_for_origin(origin);
-    let cap = CapabilityBuilder::new(cap_id)
+    let mut cap = CapabilityBuilder::new(cap_id)
         .window("main")
-        .remote(pattern)
-        .permission("core:default")
-        .permission("store:default")
-        .permission("window-state:default")
-        .permission("notification:default")
-        .permission("updater:default")
-        .permission("process:default")
-        .permission("opener:default")
-        .permission("allow-cairn-commands");
+        .remote(pattern);
+    for permission in REMOTE_CAPABILITY_PERMISSIONS {
+        cap = cap.permission(*permission);
+    }
     app.add_capability(cap)
         .map_err(|e| format!("Failed to register remote capability: {e}"))
 }
@@ -626,5 +633,57 @@ mod tests {
 
         let without_port = Url::parse("https://cairn.example.com/foo").unwrap();
         assert_eq!(remote_capability_pattern(&without_port), "https://cairn.example.com");
+    }
+
+    #[test]
+    fn remote_capability_grants_every_default_permission_including_window_drag() {
+        assert!(
+            REMOTE_CAPABILITY_PERMISSIONS.contains(&"core:window:allow-start-dragging"),
+            "remote host origins must allow window dragging"
+        );
+        let default_cap: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/default.json"))
+                .expect("valid default capability");
+        let default_perms = default_cap["permissions"]
+            .as_array()
+            .expect("default permissions array");
+        for perm in default_perms {
+            let name = perm.as_str().expect("string permission identifier");
+            assert!(
+                REMOTE_CAPABILITY_PERMISSIONS.contains(&name),
+                "grant_remote_capability is missing permission '{name}' from capabilities/default.json"
+            );
+        }
+
+        let remote_drag_cap: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/remote-drag.json"))
+                .expect("valid remote-drag capability");
+        let urls: Vec<&str> = remote_drag_cap["remote"]["urls"]
+            .as_array()
+            .expect("remote drag urls")
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .collect();
+        assert!(urls.contains(&"http://127.0.0.1:*"));
+        assert!(urls.contains(&"http://localhost:*"));
+        assert!(urls.contains(&"https://*"));
+        let drag_perms: Vec<&str> = remote_drag_cap["permissions"]
+            .as_array()
+            .expect("remote drag permissions")
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .collect();
+        assert_eq!(drag_perms, vec!["core:window:allow-start-dragging"]);
+
+        let startup_cap: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/startup.json"))
+                .expect("valid startup capability");
+        let startup_perms: Vec<&str> = startup_cap["permissions"]
+            .as_array()
+            .expect("startup permissions")
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .collect();
+        assert!(startup_perms.contains(&"core:window:allow-start-dragging"));
     }
 }

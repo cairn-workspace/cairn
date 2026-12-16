@@ -23,6 +23,7 @@ function loadBridge(): {
     setKeepAwake: (mode: string) => Promise<unknown>;
     setRunner: (enabled: boolean) => Promise<unknown>;
     open: (target: unknown) => void;
+    onOpened: (listener: () => void) => () => void;
   };
   publish: Publish;
   invocations: InvokeCall[];
@@ -80,6 +81,7 @@ function loadBridge(): {
           setKeepAwake?: (mode: string) => Promise<unknown>;
           setRunner?: (enabled: boolean) => Promise<unknown>;
           open?: (target: unknown) => void;
+          onOpened?: (listener: () => void) => () => void;
         };
       }
     | undefined;
@@ -89,7 +91,8 @@ function loadBridge(): {
     desktop.tray.subscribe === undefined ||
     desktop.tray.setKeepAwake === undefined ||
     desktop.tray.setRunner === undefined ||
-    desktop.tray.open === undefined
+    desktop.tray.open === undefined ||
+    desktop.tray.onOpened === undefined
   ) {
     throw new Error('bridge did not install tray methods');
   }
@@ -100,6 +103,7 @@ function loadBridge(): {
     setKeepAwake: desktop.tray.setKeepAwake.bind(desktop.tray),
     setRunner: desktop.tray.setRunner.bind(desktop.tray),
     open: desktop.tray.open.bind(desktop.tray),
+    onOpened: desktop.tray.onOpened.bind(desktop.tray),
   };
   return {
     tray,
@@ -312,4 +316,18 @@ test('tray actions forward keep-awake modes, runner toggle, and app navigation',
     { command: 'set_runner_enabled', args: { enabled: false } },
   ]);
   expect(assigns).toEqual(['/app/usage', '/app/settings']);
+});
+
+test('tray onOpened subscribes to cairn:tray-opened for immediate refresh on tray click', async () => {
+  const { tray, emit } = loadBridge();
+  const opened = vi.fn();
+  const unsub = tray.onOpened(opened);
+  await Promise.resolve();
+
+  emit('cairn:tray-opened', null);
+  expect(opened).toHaveBeenCalledTimes(1);
+
+  unsub();
+  emit('cairn:tray-opened', null);
+  expect(opened).toHaveBeenCalledTimes(1);
 });

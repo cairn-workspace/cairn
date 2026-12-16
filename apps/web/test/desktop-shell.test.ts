@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { DESKTOP_SHELL_USER_AGENT, DESKTOP_TRAY_PATH } from '@cairn/shared';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
+  installWindowDrag,
+  isWindowDragPoint,
   MAC_DESKTOP_SHELL,
   MAC_TRAY_SHELL,
   markDesktopShell,
@@ -112,11 +115,23 @@ describe('syncDesktopFullScreen', () => {
 });
 
 describe('isWindowDragPoint', () => {
-  type Node = import('../src/desktop-shell.js').DragProbeElement & { region?: string; beforeRegion?: string };
-  const node = (parent: Node | null, region = '', beforeRegion = ''): Node => ({
+  type Node = import('../src/desktop-shell.js').DragProbeElement & {
+    region?: string;
+    beforeRegion?: string;
+    attrs?: Record<string, string>;
+  };
+  const node = (
+    parent: Node | null,
+    region = '',
+    beforeRegion = '',
+    extra?: { tagName?: string; attrs?: Record<string, string> },
+  ): Node => ({
     parentElement: parent,
     region,
     beforeRegion,
+    tagName: extra?.tagName,
+    attrs: extra?.attrs,
+    getAttribute: (name) => extra?.attrs?.[name] ?? null,
     getBoundingClientRect: () => ({ top: 0 }),
   });
   const read = (el: Node, pseudo?: '::before') => ({
@@ -124,8 +139,7 @@ describe('isWindowDragPoint', () => {
     height: '40px',
   });
 
-  test('blank topbar space drags, buttons inside it do not', async () => {
-    const { isWindowDragPoint } = await import('../src/desktop-shell.js');
+  test('blank topbar space drags, buttons inside it do not', () => {
     const bar = node(null, 'drag');
     const button = node(bar, 'no-drag');
     const label = node(button);
@@ -133,10 +147,135 @@ describe('isWindowDragPoint', () => {
     expect(isWindowDragPoint(label, 10, read)).toBe(false);
   });
 
-  test('a titlebar overlay pseudo-element drags only inside its height', async () => {
-    const { isWindowDragPoint } = await import('../src/desktop-shell.js');
+  test('a titlebar overlay pseudo-element drags only inside its height', () => {
     const overlay = node(null, '', 'drag');
     expect(isWindowDragPoint(overlay, 10, read)).toBe(true);
     expect(isWindowDragPoint(overlay, 60, read)).toBe(false);
+  });
+
+  test('data-tauri-drag-region="deep" drags non-interactive descendants but never steals clicks from controls', () => {
+    const header = node(null, 'drag', '', {
+      tagName: 'HEADER',
+      attrs: { 'data-tauri-drag-region': 'deep' },
+    });
+    const title = node(header, 'drag', '', { tagName: 'H1' });
+    const button = node(header, 'drag', '', { tagName: 'BUTTON' });
+    const buttonIcon = node(button, 'drag', '', { tagName: 'SVG' });
+    const tab = node(header, 'drag', '', { tagName: 'DIV', attrs: { role: 'tab' } });
+    const combobox = node(header, 'drag', '', { tagName: 'DIV', attrs: { role: 'combobox' } });
+    const optedOut = node(header, 'drag', '', {
+      tagName: 'DIV',
+      attrs: { 'data-tauri-drag-region': 'false' },
+    });
+    const optedOutChild = node(optedOut, 'drag', '', { tagName: 'SPAN' });
+
+    expect(isWindowDragPoint(header, 16, read)).toBe(true);
+    expect(isWindowDragPoint(title, 16, read)).toBe(true);
+    expect(isWindowDragPoint(button, 16, read)).toBe(false);
+    expect(isWindowDragPoint(buttonIcon, 16, read)).toBe(false);
+    expect(isWindowDragPoint(tab, 16, read)).toBe(false);
+    expect(isWindowDragPoint(combobox, 16, read)).toBe(false);
+    expect(isWindowDragPoint(optedOutChild, 16, read)).toBe(false);
+  });
+
+  test('the top drag strip drags only within its strip height and never over interactive controls', () => {
+    const root = node(null, '', '', { tagName: 'DIV' });
+    const button = node(root, '', '', { tagName: 'BUTTON' });
+
+    expect(isWindowDragPoint(root, 4, read, 8)).toBe(true);
+    expect(isWindowDragPoint(root, 12, read, 8)).toBe(false);
+    expect(isWindowDragPoint(button, 4, read, 8)).toBe(false);
+  });
+});
+
+describe('installWindowDrag', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  test('starts dragging on topbar blank areas and text nodes while preserving buttons, double-click, and fullscreen', () => {
+    class MockNode {
+      parentElement: MockElement | null = null;
+    }
+    class MockElement extends MockNode {
+      attrs = new Map<string, string>();
+      region = '';
+      constructor(public tagName: string) {
+        super();
+      }
+      getAttribute(name: string) {
+        return this.attrs.get(name) ?? null;
+      }
+      hasAttribute(name: string) {
+        return this.attrs.has(name);
+      }
+      getBoundingClientRect() {
+        return { top: 0 };
+      }
+    }
+    vi.stubGlobal('Node', MockNode);
+    vi.stubGlobal('Element', MockElement);
+
+    const startDragging = vi.fn().mockResolvedValue(undefined);
+    let onMouseDown: ((event: Record<string, unknown>) => void) | undefined;
+    const html = new MockElement('HTML');
+    const htmlWithDataset = Object.assign(html, { dataset: { shell: MAC_DESKTOP_SHELL } });
+    const mockWindow = {
+      __TAURI__: { window: { getCurrentWindow: () => ({ startDragging }) } },
+      getComputedStyle: (el: MockElement, pseudo?: string) => ({
+        getPropertyValue: (prop: string) =>
+          prop === '--app-region' && !pseudo ? el.region : '',
+        height: '40px',
+      }),
+    };
+    const doc = {
+      documentElement: htmlWithDataset,
+      defaultView: mockWindow,
+      addEventListener: (type: string, handler: (event: Record<string, unknown>) => void) => {
+        if (type === 'mousedown') onMouseDown = handler;
+      },
+    };
+    installWindowDrag(doc as unknown as Document);
+    expect(onMouseDown).toBeTypeOf('function');
+
+    const header = new MockElement('HEADER');
+    header.attrs.set('data-tauri-drag-region', 'deep');
+    header.region = 'drag';
+    const title = new MockElement('H1');
+    title.parentElement = header;
+    const textNode = new MockNode();
+    textNode.parentElement = title;
+    const button = new MockElement('BUTTON');
+    button.parentElement = header;
+    const body = new MockElement('MAIN');
+
+    onMouseDown?.({ button: 0, detail: 1, defaultPrevented: false, clientY: 20, target: header });
+    expect(startDragging).toHaveBeenCalledTimes(1);
+
+    onMouseDown?.({ button: 0, detail: 1, defaultPrevented: false, clientY: 20, target: textNode });
+    expect(startDragging).toHaveBeenCalledTimes(2);
+
+    onMouseDown?.({ button: 0, detail: 1, defaultPrevented: false, clientY: 4, target: body });
+    expect(startDragging).toHaveBeenCalledTimes(3);
+
+    onMouseDown?.({ button: 0, detail: 1, defaultPrevented: false, clientY: 20, target: button });
+    onMouseDown?.({ button: 0, detail: 2, defaultPrevented: false, clientY: 20, target: header });
+    onMouseDown?.({ button: 2, detail: 1, defaultPrevented: false, clientY: 20, target: header });
+    onMouseDown?.({ button: 0, detail: 1, defaultPrevented: true, clientY: 20, target: header });
+    expect(startDragging).toHaveBeenCalledTimes(3);
+
+    html.attrs.set('data-fullscreen', '');
+    onMouseDown?.({ button: 0, detail: 1, defaultPrevented: false, clientY: 20, target: header });
+    expect(startDragging).toHaveBeenCalledTimes(3);
+  });
+
+  test('app.css uses --app-region for all shared desktop topbars with zero dead -webkit-app-region rules', () => {
+    const css = readFileSync(new URL('../src/styles/app.css', import.meta.url), 'utf8');
+    expect(css).not.toContain('-webkit-app-region');
+    expect(css).toContain('.desktop-titlebar-head');
+    expect(css).toContain('.page-shell [data-testid="page-topbar"]');
+    expect(css).toContain('[data-testid="home-c-pane-buttons"]');
+    expect(css).toContain('[data-panel-head]');
+    expect(css).toContain('.sidebar-team-row');
   });
 });

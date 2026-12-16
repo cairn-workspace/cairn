@@ -44,9 +44,39 @@ export function markDesktopShell(root: HTMLElement, userAgent: string, pathname:
   return true;
 }
 
+const DESKTOP_DRAG_STRIP_HEIGHT = 8;
+
+const DRAG_INTERACTIVE_TAGS = new Set([
+  'A',
+  'BUTTON',
+  'INPUT',
+  'SELECT',
+  'TEXTAREA',
+  'LABEL',
+  'SUMMARY',
+]);
+
+const DRAG_INTERACTIVE_ROLES = new Set([
+  'button',
+  'link',
+  'menuitem',
+  'tab',
+  'checkbox',
+  'radio',
+  'switch',
+  'option',
+  'combobox',
+  'slider',
+  'spinbutton',
+  'textbox',
+  'searchbox',
+]);
+
 export interface DragProbeElement {
   parentElement: DragProbeElement | null;
   getBoundingClientRect: () => { top: number };
+  tagName?: string;
+  getAttribute?: (name: string) => string | null;
 }
 
 type DragStyleReader = (
@@ -57,12 +87,44 @@ type DragStyleReader = (
   height: string;
 };
 
+function isInteractiveDragElement(element: DragProbeElement): boolean {
+  const tag = element.tagName?.toUpperCase();
+  if (tag !== undefined && DRAG_INTERACTIVE_TAGS.has(tag)) return true;
+  if (typeof element.getAttribute !== 'function') return false;
+  const contentEditable = element.getAttribute('contenteditable');
+  if (contentEditable !== null && contentEditable !== 'false') return true;
+  const tabIndex = element.getAttribute('tabindex');
+  if (tabIndex !== null && tabIndex !== '-1') return true;
+  const role = element.getAttribute('role');
+  if (role !== null && DRAG_INTERACTIVE_ROLES.has(role)) return true;
+  return false;
+}
+
 export function isWindowDragPoint(
   target: DragProbeElement | null,
   clientY: number,
   readStyle: DragStyleReader,
+  topStripHeight = 0,
 ): boolean {
+  for (let probe = target; probe; probe = probe.parentElement) {
+    const attr =
+      typeof probe.getAttribute === 'function'
+        ? probe.getAttribute('data-tauri-drag-region')
+        : null;
+    if (attr === 'false') return false;
+    if (isInteractiveDragElement(probe) && attr === null) return false;
+    if (attr === 'deep') break;
+  }
   for (let element = target; element; element = element.parentElement) {
+    const attr =
+      typeof element.getAttribute === 'function'
+        ? element.getAttribute('data-tauri-drag-region')
+        : null;
+    if (attr === 'false') return false;
+    const own = readStyle(element).region;
+    if (own === 'no-drag') return false;
+    if (attr === 'deep') return true;
+    if ((attr === '' || attr === 'true') && element === target) return true;
     const before = readStyle(element, '::before');
     if (before.region === 'drag') {
       const height = Number.parseFloat(before.height);
@@ -70,11 +132,9 @@ export function isWindowDragPoint(
         return true;
       }
     }
-    const own = readStyle(element).region;
     if (own === 'drag') return true;
-    if (own === 'no-drag') return false;
   }
-  return false;
+  return topStripHeight > 0 && clientY >= 0 && clientY < topStripHeight;
 }
 
 interface TauriWindowApi {
@@ -91,10 +151,19 @@ export function installWindowDrag(doc: Document): void {
     };
   };
   doc.addEventListener('mousedown', (event) => {
-    if (event.button !== 0 || event.defaultPrevented) return;
-    const target = event.target instanceof Element ? event.target : null;
-    if (!isWindowDragPoint(target, event.clientY, readStyle)) return;
-    const tauriWindow = (window as Window & { __TAURI__?: { window?: TauriWindowApi } }).__TAURI__
+    if (event.button !== 0 || event.defaultPrevented || event.detail > 1) return;
+    if (doc.documentElement?.hasAttribute('data-fullscreen')) return;
+    const target =
+      event.target instanceof Element
+        ? event.target
+        : event.target instanceof Node
+          ? event.target.parentElement
+          : null;
+    const stripHeight =
+      doc.documentElement?.dataset?.shell === MAC_DESKTOP_SHELL ? DESKTOP_DRAG_STRIP_HEIGHT : 0;
+    if (!isWindowDragPoint(target, event.clientY, readStyle, stripHeight)) return;
+    const win = doc.defaultView ?? window;
+    const tauriWindow = (win as Window & { __TAURI__?: { window?: TauriWindowApi } }).__TAURI__
       ?.window;
     void tauriWindow?.getCurrentWindow?.().startDragging?.();
   });

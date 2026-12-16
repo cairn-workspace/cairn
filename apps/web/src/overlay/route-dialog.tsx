@@ -102,6 +102,7 @@ export function RouteDialog({
           >
             <header
               data-testid="route-dialog-head"
+              data-tauri-drag-region="deep"
               className="desktop-titlebar-head flex h-12 flex-none items-center gap-2 pr-3 pl-4"
             >
               <div className="flex min-w-0 flex-1 items-center gap-1.5 text-ui">
@@ -144,6 +145,7 @@ export function RouteDialog({
         <>
           <header
             data-testid="route-dialog-head"
+            data-tauri-drag-region={size === 'page' ? 'deep' : undefined}
             className={cn(
               'flex h-11 flex-none items-center gap-2 pr-12 pl-4',
               size === 'page' && 'desktop-titlebar-head',
@@ -158,7 +160,10 @@ export function RouteDialog({
               {title}
             </DialogTitle>
             {titleExtra !== undefined && (
-              <div className="desktop-titlebar-no-drag flex min-w-0 flex-1 items-center gap-2">
+              <div
+                data-tauri-drag-region="false"
+                className="desktop-titlebar-no-drag flex min-w-0 flex-1 items-center gap-2"
+              >
                 {titleExtra}
               </div>
             )}

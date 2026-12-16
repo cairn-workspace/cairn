@@ -70,7 +70,8 @@ export function PageTopbar({
   return (
     <header
       data-testid="page-topbar"
-      className="flex h-14 flex-none items-center gap-3 px-6 whitespace-nowrap"
+      data-tauri-drag-region="deep"
+      className="desktop-titlebar-head flex h-14 flex-none items-center gap-3 px-6 whitespace-nowrap"
     >
       <div className="flex min-w-0 items-center gap-1.5">
         <h1 className="min-w-0 truncate voice-title text-title text-foreground">{title}</h1>

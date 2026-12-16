@@ -440,14 +440,14 @@ pub fn on_menu_event(app: &AppHandle, id: &str) {
                 } else {
                     crate::awake::KeepAwakeMode::System
                 };
-                if let Ok(applied) = crate::awake::set_awake_mode(app, target) {
-                    crate::tray::sync_awake_mode(app, applied);
-                }
+                let applied = crate::awake::set_awake_mode(app, target)
+                    .unwrap_or_else(|_| crate::awake::current_mode(app));
+                crate::tray::sync_awake_mode(app, applied);
             }
             Some(TrayControlAction::SetKeepAwakeMode(target)) => {
-                if let Ok(applied) = crate::awake::set_awake_mode(app, target) {
-                    crate::tray::sync_awake_mode(app, applied);
-                }
+                let applied = crate::awake::set_awake_mode(app, target)
+                    .unwrap_or_else(|_| crate::awake::current_mode(app));
+                crate::tray::sync_awake_mode(app, applied);
             }
             Some(TrayControlAction::ToggleRunner) => {
                 crate::sidecar::toggle_runner_from_menu(app);

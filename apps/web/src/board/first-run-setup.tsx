@@ -647,7 +647,11 @@ export function FirstRunSetup({
       data-testid="first-run-setup"
       className="relative flex h-full min-h-0 w-full min-w-0 flex-col overflow-y-auto bg-background text-foreground lg:flex-row lg:overflow-hidden lg:bg-canvas"
     >
-      <div aria-hidden="true" className="first-run-drag absolute inset-x-0 top-0 h-10" />
+      <div
+        aria-hidden="true"
+        data-tauri-drag-region="deep"
+        className="first-run-drag absolute inset-x-0 top-0 h-10"
+      />
       <div className="absolute top-12 right-8 z-1 max-lg:hidden">
         <LanguageSwitch />
       </div>

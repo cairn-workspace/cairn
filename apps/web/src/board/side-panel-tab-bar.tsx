@@ -80,9 +80,10 @@ export function SidePanelTabBar({
       {!hideHead && (
         <div
           data-panel-head=""
+          data-tauri-drag-region="deep"
           data-testid={isArtifactActive ? 'artifact-panel-head' : 'side-panel-head'}
           className={cn(
-            'flex flex-none items-center gap-1 pr-2 pl-3',
+            'desktop-titlebar-head flex flex-none items-center gap-1 pr-2 pl-3',
             narrow ? 'h-12 border-b border-border' : RULED_TITLE_ROW,
           )}
         >

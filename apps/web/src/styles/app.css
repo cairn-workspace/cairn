@@ -545,7 +545,6 @@ html:has([data-slot="demo-banner"]) .app-drawer {
     z-index: 1;
     height: var(--titlebar-inset-top);
     pointer-events: auto;
-    -webkit-app-region: drag;
     --app-region: drag;
   }
 
@@ -1662,19 +1661,6 @@ html:has([data-slot="demo-banner"]) .app-drawer {
     height: calc(3.5rem + var(--titlebar-safe-top));
   }
 
-  :root[data-shell="mac-desktop"]:not([data-fullscreen]) .page-shell [data-testid="page-topbar"] {
-    -webkit-app-region: drag;
-    --app-region: drag;
-  }
-
-  :root[data-shell="mac-desktop"]:not([data-fullscreen])
-    .page-shell
-    [data-testid="page-topbar"]
-    :is(button, a, input, select, textarea, [role="button"], [role="tab"]) {
-    -webkit-app-region: no-drag;
-    --app-region: no-drag;
-  }
-
   body:has(.side-panel[data-phone-tab]) .app-menu-trigger {
     z-index: calc(var(--z-panel-low) + 1);
   }
@@ -2270,26 +2256,56 @@ html:not(.light)
   z-index: 1;
   height: var(--titlebar-inset-top);
   pointer-events: auto;
-  -webkit-app-region: drag;
   --app-region: drag;
 }
 
-:root[data-shell="mac-desktop"]:not([data-fullscreen]) .desktop-titlebar-head {
-  -webkit-app-region: drag;
+:root[data-shell="mac-desktop"]:not([data-fullscreen])
+  :is(
+    .desktop-titlebar-head,
+    .page-shell [data-testid="page-topbar"],
+    [data-testid="home-c-pane-buttons"],
+    [data-testid="artifact-chat-bar"],
+    [data-panel-head]
+  ) {
   --app-region: drag;
 }
 
 :root[data-shell="mac-desktop"]:not([data-fullscreen]) .desktop-titlebar-no-drag,
+:root[data-shell="mac-desktop"]:not([data-fullscreen]) [data-tauri-drag-region="false"],
 :root[data-shell="mac-desktop"]:not([data-fullscreen])
-  .desktop-titlebar-head
-  :is(button, a, input, select, textarea, [role="button"], [role="tab"]) {
-  -webkit-app-region: no-drag;
+  :is(
+    .desktop-titlebar-head,
+    .page-shell [data-testid="page-topbar"],
+    [data-testid="home-c-pane-buttons"],
+    [data-testid="artifact-chat-bar"],
+    [data-panel-head],
+    .sidebar-team-row
+  )
+  :is(
+    button,
+    a,
+    input,
+    select,
+    textarea,
+    label,
+    summary,
+    [contenteditable]:not([contenteditable="false"]),
+    [role="button"],
+    [role="link"],
+    [role="tab"],
+    [role="menuitem"],
+    [role="checkbox"],
+    [role="radio"],
+    [role="switch"],
+    [role="option"],
+    [role="combobox"],
+    [role="slider"]
+  ) {
   --app-region: no-drag;
 }
 
 :root[data-shell="mac-desktop"]:not([data-fullscreen]) .sidebar-team-row {
   padding-left: var(--titlebar-inset-left);
-  -webkit-app-region: drag;
   --app-region: drag;
 }
 
@@ -2297,14 +2313,8 @@ html:not(.light)
   visibility: hidden;
 }
 
-:root[data-shell="mac-desktop"]:not([data-fullscreen]) .sidebar-team-row :is(button, a) {
-  -webkit-app-region: no-drag;
-  --app-region: no-drag;
-}
-
 :root[data-shell="mac-desktop"]:not([data-fullscreen]) .first-run-drag {
   height: var(--titlebar-inset-top);
-  -webkit-app-region: drag;
   --app-region: drag;
 }
 
@@ -2337,7 +2347,6 @@ html:not(.light)
   z-index: var(--z-gate);
   height: 8px;
   pointer-events: none;
-  -webkit-app-region: drag;
   --app-region: drag;
 }
 

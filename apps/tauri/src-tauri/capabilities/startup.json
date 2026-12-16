@@ -3,5 +3,9 @@
   "identifier": "startup",
   "description": "Local-only Cairn startup window",
   "windows": ["startup"],
-  "permissions": ["core:event:default", "allow-startup-commands"]
+  "permissions": [
+    "core:event:default",
+    "core:window:allow-start-dragging",
+    "allow-startup-commands"
+  ]
 }

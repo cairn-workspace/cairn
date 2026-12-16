@@ -414,7 +414,8 @@ export function SidePanelHead({
   return (
     <div
       data-panel-head=""
-      className={cn('flex h-12 flex-none items-center gap-2 px-4', className)}
+      data-tauri-drag-region="deep"
+      className={cn('desktop-titlebar-head flex h-12 flex-none items-center gap-2 px-4', className)}
     >
       {children}
       <IconTooltip

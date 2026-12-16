@@ -511,7 +511,7 @@
         }
         return invoke('set_tray_menu', { items });
       },
-      onOpened: () => () => {},
+      onOpened: (listener) => listen('cairn:tray-opened', () => listener()),
     },
     host: {
       status: () => invoke('host_status'),

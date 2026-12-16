@@ -57,6 +57,7 @@ export function ImPairingRequestBanner() {
     <div className="pointer-events-none fixed top-[calc(1rem+var(--titlebar-safe-top))] right-4 z-(--z-gate) flex w-80 max-w-[calc(100vw-32px)] flex-col gap-2">
       <div
         data-testid="im-pairing-request-banner"
+        data-tauri-drag-region="false"
         role="status"
         className="desktop-titlebar-no-drag pointer-events-auto flex flex-col gap-2 rounded-(--radius-card) bg-popover p-4 shadow-(--popover-edge)"
       >

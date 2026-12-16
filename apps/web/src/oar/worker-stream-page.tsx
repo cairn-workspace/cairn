@@ -314,7 +314,10 @@ export function OarWorkerStreamPageView({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-(--surface-1)" data-route="oar-worker-stream">
-      <header className="flex h-14 flex-none items-center gap-3 border-b border-border px-6">
+      <header
+        data-tauri-drag-region="deep"
+        className="desktop-titlebar-head flex h-14 flex-none items-center gap-3 border-b border-border px-6"
+      >
         <OarBackLink to="/oar/sessions" label={t('返回轨迹')} testId="oar-worker-back-link" />
         <h1 className="min-w-0 truncate voice-title text-title text-foreground">
           {t('运行记录流')}

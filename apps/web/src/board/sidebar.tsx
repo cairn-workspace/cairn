@@ -1141,6 +1141,7 @@ export function BoardSidebar({
             sheet's title row (direction A). */}
         <div
           data-testid="team-row"
+          data-tauri-drag-region="deep"
           className="sidebar-team-row flex h-[calc(var(--corner-line)*2)] flex-none items-center gap-0.5 px-2.5 text-foreground"
         >
           <span className="sr-only sidebar-team-name voice-title text-title leading-none">

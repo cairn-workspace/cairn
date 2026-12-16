@@ -21,7 +21,10 @@ export const RULED_TITLE_ROW = 'h-8.75 border-b border-border pointer-coarse:h-1
 // pane header, holding only the slot, so the folded sidebar's toolbar is never stranded.
 export function SheetTitleRow() {
   return (
-    <div className="flex h-8.5 flex-none items-center pl-3">
+    <div
+      data-tauri-drag-region="deep"
+      className="desktop-titlebar-head flex h-8.5 flex-none items-center pl-3"
+    >
       <SheetToolbarSlot />
     </div>
   );
