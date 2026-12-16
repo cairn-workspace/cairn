@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
 import { actionJournal, hostedCleanupOutbox, project as projectTable } from '../src/db/schema.js';
 import { repoDirFor } from '../src/services/git.js';
-import { dispatchHostedCleanup } from '../src/services/hosted-cleanup.js';
+import { dispatchHostedCleanup, enqueueHostedCleanup } from '../src/services/hosted-cleanup.js';
 import { bootServer } from './helpers.js';
 
 function world() {
@@ -145,6 +145,37 @@ describe('hosted cleanup journal', () => {
     });
     expect(journals(s)).toHaveLength(1);
     remove.mockRestore();
+    s.dispose();
+  });
+
+  test('enqueueHostedCleanup enqueues hosted projects with a repoName and skips non-hosted or null repoName', () => {
+    const s = world();
+    s.db.transaction((tx) => {
+      enqueueHostedCleanup(
+        tx,
+        { id: 'p-local', teamId: s.team.id, repoKind: 'local', repoName: 'local-repo' },
+        'j-local',
+      );
+      enqueueHostedCleanup(
+        tx,
+        { id: 'p-null', teamId: s.team.id, repoKind: 'hosted', repoName: null },
+        'j-null',
+      );
+      enqueueHostedCleanup(
+        tx,
+        { id: 'p-hosted', teamId: s.team.id, repoKind: 'hosted', repoName: 'hosted-repo' },
+        'j-hosted',
+      );
+    });
+
+    const rows = s.db.select().from(hostedCleanupOutbox).all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      id: 'j-hosted',
+      projectId: 'p-hosted',
+      repoName: 'hosted-repo',
+      state: 'pending',
+    });
     s.dispose();
   });
 });

@@ -147,4 +147,31 @@ describe('listReclaimableMachineWorkspaces', () => {
     const ids = listReclaimableMachineWorkspaces(s.db, { machineId: 'm1', teamId: s.team.id });
     expect(ids).toEqual([]);
   });
+
+  test('filters by conversationIds, skips other machines, and ignores non-terminal unlinked statuses', () => {
+    const s = makeServer();
+    seedMachine(s, 'm1');
+    seedMachine(s, 'm2');
+    seedProject(s, 'p1', null);
+    seedWorker(s, { id: 's-m1-done', machineId: 'm1', status: 'completed' });
+    seedWorker(s, { id: 's-m2-done', machineId: 'm2', status: 'completed' });
+    seedWorker(s, { id: 's-unlinked-active', machineId: 'm1', status: 'active' });
+    seedWorker(s, { id: 's-unlinked-queued', machineId: 'm1', status: 'queued' });
+
+    expect(
+      listReclaimableMachineWorkspaces(s.db, {
+        machineId: 'm1',
+        teamId: s.team.id,
+        conversationIds: [],
+      }),
+    ).toEqual([]);
+
+    expect(
+      listReclaimableMachineWorkspaces(s.db, {
+        machineId: 'm1',
+        teamId: s.team.id,
+        conversationIds: ['s-m1-done', 's-m2-done', 's-unlinked-queued'],
+      }),
+    ).toEqual(['s-m1-done']);
+  });
 });
