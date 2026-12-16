@@ -53,7 +53,7 @@ function DialogContent({
   return (
     <DialogPortal>
       <DialogOverlay
-        {...(nestedOverlay ? { forceRender: true, 'data-nested': '' } : {})}
+        {...(nestedOverlay ? { forceRender: true } : {})}
         {...(overlayStyle === undefined ? {} : { style: overlayStyle })}
       />
       <DialogPrimitive.Popup
