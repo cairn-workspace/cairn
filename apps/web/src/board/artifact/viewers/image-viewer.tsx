@@ -31,6 +31,7 @@ export function ImageViewer({
         data-testid="file-preview-image"
         src={src}
         alt={name}
+        decoding="async"
         className="max-h-full max-w-full rounded-(--radius-tile) object-contain"
         onError={() => setBroken(true)}
       />

@@ -4,6 +4,43 @@ import { fetchWithSession } from './auth.js';
 export { isValidFileName };
 
 const MAX_BYTES = ATTACHMENT_MAX_BYTES;
+const COMPRESSIBLE_IMAGE_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const IMAGE_COMPRESS_MIN_BYTES = 512 * 1024;
+const IMAGE_MAX_DIMENSION = 2560;
+const JPEG_QUALITY = 0.86;
+
+export async function maybeCompressImageFile(file: File): Promise<File> {
+  const type = file.type.toLowerCase();
+  if (!COMPRESSIBLE_IMAGE_MIME.has(type) || file.size < IMAGE_COMPRESS_MIN_BYTES) return file;
+  if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') return file;
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  if (bitmap === null) return file;
+  try {
+    if (bitmap.width <= 0 || bitmap.height <= 0) return file;
+    const scale = Math.min(
+      1,
+      IMAGE_MAX_DIMENSION / bitmap.width,
+      IMAGE_MAX_DIMENSION / bitmap.height,
+    );
+    const targetW = Math.max(1, Math.round(bitmap.width * scale));
+    const targetH = Math.max(1, Math.round(bitmap.height * scale));
+    if (targetW === bitmap.width && targetH === bitmap.height && file.size < 2 * 1024 * 1024)
+      return file;
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (ctx === null) return file;
+    ctx.drawImage(bitmap, 0, 0, targetW, targetH);
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, type, type === 'image/png' ? undefined : JPEG_QUALITY),
+    );
+    if (blob === null || blob.size <= 0 || blob.size >= file.size) return file;
+    return new File([blob], file.name, { type, lastModified: file.lastModified });
+  } finally {
+    bitmap.close();
+  }
+}
 
 export type AttachmentRejectReason =
   | 'invalid-name'
@@ -45,7 +82,8 @@ interface GrantResponse {
 }
 
 export async function attachFile(input: AttachFileInput): Promise<AttachResult> {
-  const { file, scope } = input;
+  const file = await maybeCompressImageFile(input.file);
+  const { scope } = input;
   if (!isValidFileName(file.name)) {
     throw new AttachmentError('invalid-name', `invalid fileName: ${file.name}`);
   }

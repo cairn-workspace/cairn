@@ -417,7 +417,7 @@ test('an image a reply names opens in the overlay from the runner and says why w
   await expect.poll(() => naturalWidth(image)).toBe(1600);
   // The overlay reads the bytes from the runner's raw route and shows its own copy of them.
   expect(w.raw.calls.filter((call) => call === '?path=shots%2Fhome.png').length).toBeGreaterThanOrEqual(2);
-  await expect(image).toHaveAttribute('src', /^blob:/);
+  await expect(image).toHaveAttribute('src', /\/file\/raw\?path=shots%2Fhome\.png$/);
   await expect(panel(page)).toHaveCount(0);
   await page.keyboard.press('Escape');
 

@@ -379,36 +379,70 @@ function useFitScale(stage: HTMLElement | null, natural: Size | null, max: numbe
   return scale;
 }
 
-/**
- * The file as this overlay's own object URL, or null while it loads. WKWebView reports a cached image's natural size as
- * the size a chat tile drew it at (a 1600px PNG read 122 in the Mac app), so the overlay never shares the tiles' image:
- * it reads the bytes once, from the HTTP cache the tile filled, and measures its own copy.
- */
-function useOwnImage(src: string, onError: () => void): string | null {
-  const [url, setUrl] = useState<string | null>(null);
-  const fail = useRef(onError);
-  fail.current = onError;
+function probeImageElementSize(blob: Blob, signal: AbortSignal): Promise<Size | null> {
+  if (typeof URL.createObjectURL !== 'function' || typeof Image === 'undefined') {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve(null);
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    const done = (result: Size | null) => {
+      signal.removeEventListener('abort', onAbort);
+      URL.revokeObjectURL(url);
+      resolve(result);
+    };
+    const onAbort = () => done(null);
+    signal.addEventListener('abort', onAbort, { once: true });
+    img.onload = () =>
+      done(
+        img.naturalWidth > 0 && img.naturalHeight > 0
+          ? { width: img.naturalWidth, height: img.naturalHeight }
+          : null,
+      );
+    img.onerror = () => done(null);
+    img.src = url;
+  });
+}
+
+function probeBlobSize(blob: Blob, signal: AbortSignal): Promise<Size | null> {
+  if (typeof createImageBitmap === 'function') {
+    return createImageBitmap(blob)
+      .then((decoded) => {
+        const { width, height } = decoded;
+        decoded.close();
+        return width > 0 && height > 0 ? { width, height } : null;
+      })
+      .catch(() => probeImageElementSize(blob, signal));
+  }
+  return probeImageElementSize(blob, signal);
+}
+
+function useProbedNaturalSize(src: string): Size | null {
+  const [size, setSize] = useState<Size | null>(null);
   useEffect(() => {
+    setSize(null);
     const abort = new AbortController();
-    let own: string | null = null;
     fetch(src, { credentials: 'same-origin', signal: abort.signal })
       .then((response) => {
         if (!response.ok) throw new Error(`image ${response.status}`);
         return response.blob();
       })
-      .then((blob) => {
-        own = URL.createObjectURL(blob);
-        setUrl(own);
+      .then((blob) => probeBlobSize(blob, abort.signal))
+      .then((measured) => {
+        if (!abort.signal.aborted && measured !== null) {
+          setSize(measured);
+        }
       })
-      .catch(() => {
-        if (!abort.signal.aborted) fail.current();
-      });
+      .catch(() => undefined);
     return () => {
       abort.abort();
-      if (own !== null) URL.revokeObjectURL(own);
     };
   }, [src]);
-  return url;
+  return size;
 }
 
 function LightboxImage({
@@ -431,9 +465,10 @@ function LightboxImage({
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [natural, setNatural] = useState<Size | null>(null);
-  const own = useOwnImage(src, onError);
+  const probed = useProbedNaturalSize(src);
+  const size = probed ?? natural;
   // Fitting scales a small image up as far as the zoom range goes.
-  const fitScale = useFitScale(stage, natural, MAX_ZOOM) ?? 1;
+  const fitScale = useFitScale(stage, size, MAX_ZOOM) ?? 1;
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const [dragging, setDragging] = useState(false);
 
@@ -441,16 +476,16 @@ function LightboxImage({
 
   const scale = zoom === 'fit' ? fitScale : zoom;
   usePinchZoom({ stage, content: image, scale, onChange: onZoom });
-  const fit = zoom === 'fit' || natural === null;
+  const fit = zoom === 'fit' || size === null;
   const pannable =
     !fit &&
     stage !== null &&
-    natural !== null &&
-    (natural.width * scale > stage.clientWidth || natural.height * scale > stage.clientHeight);
+    size !== null &&
+    (size.width * scale > stage.clientWidth || size.height * scale > stage.clientHeight);
 
   const onLoad = (event: SyntheticEvent<HTMLImageElement>) => {
     const el = event.currentTarget;
-    if (el.naturalWidth > 0 && el.naturalHeight > 0)
+    if (probed === null && el.naturalWidth > 0 && el.naturalHeight > 0)
       setNatural({ width: el.naturalWidth, height: el.naturalHeight });
     onReady();
   };
@@ -486,9 +521,10 @@ function LightboxImage({
       <img
         ref={setImage}
         data-testid="media-lightbox-image"
-        src={own ?? undefined}
+        src={src}
         alt={name}
         draggable={false}
+        decoding="async"
         onLoad={onLoad}
         onError={onError}
         onDoubleClick={() =>
@@ -499,15 +535,13 @@ function LightboxImage({
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
         style={
-          natural === null
-            ? undefined
-            : { width: natural.width * scale, height: natural.height * scale }
+          size === null ? undefined : { width: size.width * scale, height: size.height * scale }
         }
         className={cn(
           NO_DRAG,
-          'm-auto block max-w-none flex-none',
+          'm-auto block flex-none',
           fit && 'rounded-(--radius-tile)',
-          natural === null && 'invisible',
+          size === null ? 'max-h-full max-w-full object-contain' : 'max-w-none',
           pannable
             ? dragging
               ? 'cursor-grabbing'
