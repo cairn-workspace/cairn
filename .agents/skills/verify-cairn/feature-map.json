@@ -1931,6 +1931,7 @@
           "apps/server/test/team-ownership-1470.test.ts",
           "apps/server/test/thread-owner.test.ts",
           "apps/server/test/thread-push.test.ts",
+          "apps/server/test/transcript-origin-backfill.test.ts",
           "apps/server/test/wire.test.ts",
           "apps/web/test/approval-card.test.ts",
           "apps/web/test/cache-dedup-and-invalidation.test.ts",

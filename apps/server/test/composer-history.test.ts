@@ -1,6 +1,8 @@
 import { COMPOSER_HISTORY_LIMIT } from '@cairn/shared';
 import { afterEach, expect, test } from 'vitest';
-import { chief, chiefMessage, chiefThread, user } from '../src/db/schema.js';
+import { chief, chiefMessage, chiefThread, session, user } from '../src/db/schema.js';
+import { readComposerHistory } from '../src/services/composer-history.js';
+import type { OarStreamStore } from '../src/services/oar-stream-store.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 let server: TestServer | null = null;
@@ -106,4 +108,35 @@ test('another team is refused', async () => {
   const s = boot();
   const res = await req(s.app, 'GET', '/api/teams/not-my-team/composer-history');
   expect(res.status).toBeGreaterThanOrEqual(400);
+});
+
+test('worker session ownerInputs skip blank entries and merge trimmed text by timestamp', () => {
+  const s = boot();
+  const now = Date.now();
+  s.db
+    .insert(session)
+    .values({
+      id: 'ws-hist-1',
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'pi',
+      status: 'active',
+      epochCursors: {},
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  const store = {
+    readSessionMetadata: (id: string) =>
+      id === 'ws-hist-1'
+        ? {
+            ownerInputs: [
+              { text: '   ', at: 5000 },
+              { text: '  worker follow-up  ', at: 4000 },
+            ],
+          }
+        : null,
+  } as unknown as OarStreamStore;
+  const result = readComposerHistory(s.db, { teamId: s.team.id, userId: s.user.id }, { store });
+  expect(result.entries).toEqual(['worker follow-up']);
 });

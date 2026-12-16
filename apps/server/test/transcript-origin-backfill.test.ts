@@ -1,12 +1,16 @@
 import {
   buildRestartPrompt,
+  buildTaskPromptText,
   CONTINUE_PROMPTS,
+  MERGED_PR_GUARD_PROMPT_SHAPE,
+  PLAN_CONTRACT_REWRITE_PROMPT_SHAPES,
+  REPLAN_PROMPT_SHAPE,
   SESSION_REWORK_BRIEF,
   transcriptPromptRowId,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
-import { build, message } from '../src/db/schema.js';
+import { build, message, todo } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { backfillTranscriptOrigins } from '../src/services/transcript-origin-backfill.js';
 import { bootServer, postProject, req } from './helpers.js';
@@ -265,4 +269,126 @@ test('both historical and current session/rework brief rows and acceptance nudge
 
   const counts = backfillTranscriptOrigins(s.db);
   expect(counts).toEqual({ 'task-prompt': 0, synthetic: 9, user: 0 });
+});
+
+test('backfill handles wrapped synthetic shapes, structured content blocks, trailing synthetic instructions, empty taskText, and delivered source prompt', async () => {
+  const s = bootServer();
+  const projectId = await postProject(s.app, 'Backfill edge cases');
+  const res = await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
+    title: TITLE,
+    spec: SPEC,
+  });
+  const { id: todoId } = (await res.json()) as { id: string };
+  s.db
+    .update(todo)
+    .set({ sourceKind: 'github-issue', sourceRef: 'https://github.com/o/r/issues/42' })
+    .where(eq(todo.id, todoId))
+    .run();
+  const convWithSource = newRecordId();
+  s.db
+    .insert(build)
+    .values({
+      id: convWithSource,
+      todoId,
+      withPlan: false,
+      prevPhase: 'todo',
+      triggerSource: 'user',
+      createdAt: nowMs(),
+    })
+    .run();
+  const delivered = buildTaskPromptText(TITLE, SPEC, {
+    sourceKind: 'github-issue',
+    sourceRef: 'https://github.com/o/r/issues/42',
+    request: null,
+  }).trim();
+  expect(delivered).not.toBe(buildTaskPromptText(TITLE, SPEC).trim());
+
+  const emptyRes = await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
+    title: 'temp',
+    spec: '',
+  });
+  const { id: emptyTodoId } = (await emptyRes.json()) as { id: string };
+  s.db.update(todo).set({ title: '', spec: '' }).where(eq(todo.id, emptyTodoId)).run();
+  const convEmpty = newRecordId();
+  s.db
+    .insert(build)
+    .values({
+      id: convEmpty,
+      todoId: emptyTodoId,
+      withPlan: false,
+      prevPhase: 'todo',
+      triggerSource: 'user',
+      createdAt: nowMs(),
+    })
+    .run();
+
+  const planContractShape = PLAN_CONTRACT_REWRITE_PROMPT_SHAPES[0];
+  s.db
+    .insert(message)
+    .values([
+      legacyRow(convWithSource, {
+        id: 'shape-replan',
+        content: `${REPLAN_PROMPT_SHAPE.head}adjust plan${REPLAN_PROMPT_SHAPE.tail}`,
+        createdAt: 1,
+      }),
+      legacyRow(convWithSource, {
+        id: 'shape-merged-pr',
+        content: `${MERGED_PR_GUARD_PROMPT_SHAPE.head}pr guard${MERGED_PR_GUARD_PROMPT_SHAPE.tail}`,
+        createdAt: 2,
+      }),
+      legacyRow(convWithSource, {
+        id: 'shape-plan-contract',
+        content: `${planContractShape.head}rewrite${planContractShape.tail}`,
+        createdAt: 3,
+      }),
+      legacyRow(convWithSource, {
+        id: 'blocks-synthetic',
+        content: [
+          null,
+          'ignored-primitive',
+          { type: 'image', text: 'skip-non-text' },
+          { type: 'text', text: CONTINUE_PROMPTS.build },
+        ],
+        createdAt: 4,
+      }),
+      legacyRow(convWithSource, {
+        id: 'tail-synthetic',
+        content: `prefix note\n\n${CONTINUE_PROMPTS.build}`,
+        createdAt: 5,
+      }),
+      legacyRow(convWithSource, {
+        id: 'delivered-source-prompt',
+        content: delivered,
+        createdAt: 6,
+      }),
+      legacyRow(convWithSource, {
+        id: 'plain-id-with-delivery',
+        content: `${TASK_TEXT}\n\n${DELIVERY_SECTION}`,
+        createdAt: 7,
+      }),
+      legacyRow(convEmpty, {
+        id: 'empty-task-user',
+        content: '\nhello from user',
+        createdAt: 8,
+      }),
+    ])
+    .run();
+
+  const counts = backfillTranscriptOrigins(s.db);
+  expect(counts).toEqual({ 'task-prompt': 2, synthetic: 5, user: 1 });
+  const origins = new Map(
+    s.db
+      .select()
+      .from(message)
+      .all()
+      .map((r) => [r.id, r.origin]),
+  );
+  expect(origins.get('shape-replan')).toBe('synthetic');
+  expect(origins.get('shape-merged-pr')).toBe('synthetic');
+  expect(origins.get('shape-plan-contract')).toBe('synthetic');
+  expect(origins.get('blocks-synthetic')).toBe('synthetic');
+  expect(origins.get('tail-synthetic')).toBe('synthetic');
+  expect(origins.get('delivered-source-prompt')).toBe('task-prompt');
+  expect(origins.get('plain-id-with-delivery')).toBe('task-prompt');
+  expect(origins.get('empty-task-user')).toBe('user');
 });

@@ -111,3 +111,45 @@ test('reaping a page attachment removes its stored thumbnail', async () => {
     s.dispose();
   }
 });
+
+test('capturePageOver ignores non-object, wrong-type, and non-string-id messages before resolving valid JPEG', async () => {
+  const port = Object.assign(new EventEmitter(), { sent: [] as unknown[] });
+  const portLike = {
+    postMessage: (message: unknown) => port.sent.push(message),
+    on: (event: 'message', listener: (message: { data: unknown }) => void) =>
+      port.on(event, listener),
+  };
+  const capture = capturePageOver(portLike, 500);
+  const pending = capture(PAGE);
+  const id = (port.sent[0] as { id: string }).id;
+  port.emit('message', { data: null });
+  port.emit('message', { data: 'not-an-object' });
+  port.emit('message', { data: { type: 'unrelated', id, image: Buffer.from('wrong') } });
+  port.emit('message', {
+    data: { type: PAGE_CAPTURE_RESULT, id: 123, image: Buffer.from('wrong') },
+  });
+  port.emit('message', { data: { type: PAGE_CAPTURE_RESULT, id, image: JPEG } });
+  expect(await pending).toEqual(JPEG);
+});
+
+test('non-JPEG and oversized JPEG captures are rejected', async () => {
+  const nonJpegServer = bootServer({
+    capturePage: async () => Buffer.from('not-a-jpeg'),
+  });
+  try {
+    const id = seedPage(nonJpegServer, 'page-non-jpeg');
+    expect((await nonJpegServer.app.request(`/api/attachments/${id}/thumbnail`)).status).toBe(404);
+  } finally {
+    nonJpegServer.dispose();
+  }
+
+  const hugeJpegServer = bootServer({
+    capturePage: async () => Buffer.concat([JPEG, Buffer.alloc(1024 * 1024)]),
+  });
+  try {
+    const id = seedPage(hugeJpegServer, 'page-huge-jpeg');
+    expect((await hugeJpegServer.app.request(`/api/attachments/${id}/thumbnail`)).status).toBe(404);
+  } finally {
+    hugeJpegServer.dispose();
+  }
+});

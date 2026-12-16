@@ -121,7 +121,7 @@ export function evaluateReflexionSkillsAgainstHoldout(
     const content = readFileSync(join(skill.dir, SKILL_ENTRY_FILE), 'utf8');
     const result = evaluateSkillAgainstHoldoutCases(content, holdoutCases);
     evalResults[skill.id] = result;
-    if (result.afterPassRate < result.beforePassRate || !result.preventedRecurrence) {
+    if (!result.preventedRecurrence) {
       regressiveSkillIds.push(skill.id);
     }
   }

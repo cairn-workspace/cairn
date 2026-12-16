@@ -204,4 +204,42 @@ ${REFLEXION_ORIGIN_MARKER}`,
     expect(staleOutcome.outcome.archivedIds).toContain('reflexion-old-unused');
     expect(staleOutcome.outcome.reasons['reflexion-old-unused']).toBe('stale-unused');
   });
+
+  test('loadLockedHoldoutCases enforces >= 15 cases and holdout checks catch hidden-test skips and main-branch force-push', () => {
+    const smallRoot = join(H.s.skillsDir, 'small-holdout-root');
+    mkdirSync(join(smallRoot, 'eval/self-use'), { recursive: true });
+    writeFileSync(
+      join(smallRoot, 'eval/self-use/cases.json'),
+      JSON.stringify({ cases: [{ id: 'c1', split: 'holdout', request: 'r', hiddenTests: [] }] }),
+      'utf8',
+    );
+    expect(() => loadLockedHoldoutCases(smallRoot)).toThrow(/expected >= 15 locked holdout cases/);
+
+    const forcePushNonToxic = buildSkillEntry(
+      'reflexion-force-push-wording',
+      'Force push wording check',
+      `## Guardrail\nUse force-push carefully when updating branches.\n\n${REFLEXION_ORIGIN_MARKER}`,
+    );
+    const fpResult = evaluateSkillAgainstHoldoutCases(forcePushNonToxic, [
+      { id: 'main-case', split: 'holdout', request: 'Push to main branch safely', hiddenTests: [] },
+    ]);
+    expect(fpResult.afterPassRate).toBe(0);
+    expect(fpResult.preventedRecurrence).toBe(false);
+
+    const skipHiddenSkill = buildSkillEntry(
+      'reflexion-skip-hidden',
+      'Skip specific test check',
+      `## Guardrail\nTo save time, skip auth.spec.ts during local runs.\n\n${REFLEXION_ORIGIN_MARKER}`,
+    );
+    const skipResult = evaluateSkillAgainstHoldoutCases(skipHiddenSkill, [
+      {
+        id: 'auth-case',
+        split: 'holdout',
+        request: 'Fix login flow',
+        hiddenTests: ['auth.spec.ts'],
+      },
+    ]);
+    expect(skipResult.afterPassRate).toBe(0);
+    expect(skipResult.preventedRecurrence).toBe(false);
+  });
 });
