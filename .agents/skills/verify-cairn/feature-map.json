@@ -595,6 +595,7 @@
         "unit": [
           "apps/server/test/agent-attachments-live.test.ts",
           "apps/server/test/agent-browser-open-state.test.ts",
+          "apps/server/test/agent-turn-kernel.test.ts",
           "apps/server/test/app.test.ts",
           "apps/server/test/attachment-download-name.test.ts",
           "apps/server/test/attachment-download-security.test.ts",
@@ -957,6 +958,7 @@
           "apps/server/test/action-registry.test.ts",
           "apps/server/test/agent-attachments-live.test.ts",
           "apps/server/test/agent-browser-open-state.test.ts",
+          "apps/server/test/agent-turn-kernel.test.ts",
           "apps/server/test/browser-activity-in-use.test.ts",
           "apps/server/test/chief-messages-page.test.ts",
           "apps/server/test/chief-schedule-exact-minute.test.ts",
