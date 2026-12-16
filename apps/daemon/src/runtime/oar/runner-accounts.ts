@@ -953,15 +953,32 @@ export class RunnerAccountsManager {
       } else {
         if (identity === undefined) identity = latestMeta.lastIdentity;
         if (plan === undefined) plan = latestMeta.lastPlan;
-        const nextIdentity = identity ?? latestMeta.lastIdentity;
+        const nextIdentity =
+          identity !== undefined && identity.trim().toLowerCase() !== 'default'
+            ? identity
+            : latestMeta.lastIdentity !== undefined &&
+                latestMeta.lastIdentity.trim().toLowerCase() !== 'default'
+              ? latestMeta.lastIdentity
+              : identity;
         const nextPlan = plan ?? latestMeta.lastPlan;
-        if (nextIdentity !== latestMeta.lastIdentity || nextPlan !== latestMeta.lastPlan) {
+        const shouldUpgradeLabel =
+          latestMeta.label.trim().toLowerCase() === 'default' &&
+          nextIdentity !== undefined &&
+          nextIdentity.trim() !== '' &&
+          nextIdentity.trim().toLowerCase() !== 'default';
+        const nextLabel = shouldUpgradeLabel ? nextIdentity : latestMeta.label;
+        if (
+          nextIdentity !== latestMeta.lastIdentity ||
+          nextPlan !== latestMeta.lastPlan ||
+          nextLabel !== latestMeta.label
+        ) {
           this.vendors[vendor] = {
             ...this.vendors[vendor],
             accounts: {
               ...this.vendors[vendor].accounts,
               [meta.id]: {
                 ...latestMeta,
+                label: nextLabel,
                 ...(nextIdentity !== undefined ? { lastIdentity: nextIdentity } : {}),
                 ...(nextPlan !== undefined ? { lastPlan: nextPlan } : {}),
               },
@@ -974,9 +991,10 @@ export class RunnerAccountsManager {
 
     this.lastProbedStates.set(`${vendor}:${meta.id}`, state);
 
+    const resolvedLabel = this.vendors[vendor].accounts[meta.id]?.label ?? meta.label;
     return {
       id: meta.id,
-      label: meta.label,
+      label: resolvedLabel,
       ...(identity !== undefined ? { identity } : {}),
       state,
       ...(plan !== undefined ? { plan } : {}),

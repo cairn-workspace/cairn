@@ -25,6 +25,7 @@ import {
   type ThinkingLevel,
 } from '@cairn/shared';
 import { resolveOarHarnessRuntime } from './harness-registry.js';
+import { probeOpencodeProviderAuth } from './provider-auth.js';
 import { singleFlightRuntimeProbe } from './runtime-probe-singleflight.js';
 
 const execFileAsync = promisify(execFile);
@@ -400,7 +401,7 @@ export async function probeManagedRuntime(
       const acct = auth.account as
         | { displayName?: string; label?: string; email?: string }
         | undefined;
-      const raw = acct?.displayName ?? acct?.label ?? acct?.email;
+      const raw = acct?.email ?? acct?.displayName ?? acct?.label;
       if (raw !== undefined) {
         const cleaned = redactText(raw).trim();
         if (cleaned !== '') accountLabel = cleaned.slice(0, MAX_ACCOUNT_LEN);
@@ -409,6 +410,34 @@ export async function probeManagedRuntime(
       authState = 'logged_out';
     } else {
       authState = 'unknown';
+    }
+  } else if (runtime === 'opencode' && snapshot !== undefined && snapshot.kind === 'available') {
+    const ocEnv: Record<string, string> = {};
+    for (const [k, v] of Object.entries(isolatedEnv ?? process.env)) {
+      if (typeof v === 'string') ocEnv[k] = v;
+    }
+    const ocAuth = await withTimeout(
+      probeOpencodeProviderAuth(snapshot, { env: ocEnv, timeoutMs }),
+      timeoutMs,
+      undefined,
+    );
+    if (ocAuth === undefined) {
+      authState = 'unknown';
+    } else if (ocAuth.kind === 'logged_in') {
+      const expiresMs =
+        ocAuth.account?.expiresAt !== undefined ? Date.parse(ocAuth.account.expiresAt) : Number.NaN;
+      if (Number.isFinite(expiresMs) && expiresMs <= now()) {
+        authState = 'logged_out';
+      } else {
+        authState = 'logged_in';
+        const raw = ocAuth.account?.email ?? ocAuth.account?.displayName ?? ocAuth.account?.plan;
+        if (raw !== undefined) {
+          const cleaned = redactText(raw).trim();
+          if (cleaned !== '') accountLabel = cleaned.slice(0, MAX_ACCOUNT_LEN);
+        }
+      }
+    } else {
+      authState = 'logged_out';
     }
   }
 
