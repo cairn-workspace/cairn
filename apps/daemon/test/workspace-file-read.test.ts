@@ -415,6 +415,57 @@ describe('workspace file reader', () => {
 
     const bad = await service.openRaw(instance, 'clip.mp4', { rangeStart: payload.byteLength });
     expect(bad).toEqual({ status: 'range-not-satisfiable', totalSize: payload.byteLength });
+
+    const single = await service.openRaw(instance, 'clip.mp4', { rangeStart: 5, rangeEnd: 5 });
+    expect(single.status).toBe('ok');
+    if (single.status !== 'ok') throw new Error('expected ok');
+    expect(single.partial).toBe(true);
+    expect(single.start).toBe(5);
+    expect(single.end).toBe(5);
+    const singleChunks: Buffer[] = [];
+    for await (const chunk of single.stream) singleChunks.push(Buffer.from(chunk));
+    expect(Buffer.concat(singleChunks).equals(payload.subarray(5, 6))).toBe(true);
+
+    const suffix = await service.openRaw(instance, 'clip.mp4', { rangeSuffix: 16 });
+    expect(suffix.status).toBe('ok');
+    if (suffix.status !== 'ok') throw new Error('expected ok');
+    expect(suffix.partial).toBe(true);
+    expect(suffix.start).toBe(payload.byteLength - 16);
+    expect(suffix.end).toBe(payload.byteLength - 1);
+    const suffixChunks: Buffer[] = [];
+    for await (const chunk of suffix.stream) suffixChunks.push(Buffer.from(chunk));
+    expect(Buffer.concat(suffixChunks).equals(payload.subarray(payload.byteLength - 16))).toBe(
+      true,
+    );
+
+    writeFileSync(join(root, 'empty.bin'), Buffer.alloc(0));
+    expect(await service.openRaw(instance, 'empty.bin', { rangeSuffix: 8 })).toEqual({
+      status: 'range-not-satisfiable',
+      totalSize: 0,
+    });
+  });
+
+  test('enforces maxConcurrent across read and openRaw and releases slots immediately on completion', async () => {
+    writeFileSync(join(root, 'tiny.bin'), 'abcdef');
+    const service = await ready({ maxConcurrent: 1 });
+    const instance = bound(service);
+
+    const opened = await service.openRaw(instance, 'tiny.bin', { rangeStart: 0, rangeEnd: 2 });
+    expect(opened.status).toBe('ok');
+    if (opened.status !== 'ok') throw new Error('expected ok');
+
+    expect(await service.read(instance, 'tiny.bin')).toEqual({ status: 'unavailable' });
+    expect(await service.openRaw(instance, 'tiny.bin')).toEqual({ status: 'unavailable' });
+
+    const streamReader = opened.stream.getReader();
+    const first = await streamReader.read();
+    expect(first.done).toBe(false);
+    expect(Buffer.from(first.value!).toString('utf8')).toBe('abc');
+
+    expect(await service.read(instance, 'tiny.bin')).toEqual({ status: 'ok', text: 'abcdef' });
+    const reopened = await service.openRaw(instance, 'tiny.bin', { rangeStart: 3, rangeEnd: 3 });
+    expect(reopened.status).toBe('ok');
+    if (reopened.status === 'ok') await reopened.stream.cancel();
   });
 
   test('openRaw refuses missing files, symlinks, and files over 200 MiB', async () => {

@@ -73,6 +73,11 @@ describe('daemon mDNS LAN discovery & Tailscale deduplication (s210)', () => {
         url: 'https://studio-mini.tail4c2a.ts.net',
       },
       {
+        instanceId: 'env-shared',
+        hostName: 'studio-mini-dup',
+        url: 'https://studio-mini-dup.tail4c2a.ts.net',
+      },
+      {
         instanceId: 'env-ts-only',
         hostName: 'cloud-devbox',
         url: 'https://cloud-devbox.tail4c2a.ts.net',
@@ -107,6 +112,13 @@ describe('daemon mDNS LAN discovery & Tailscale deduplication (s210)', () => {
       env: {},
       createBonjour: () => ({
         find: (_opts, onUp) => {
+          onUp?.({
+            name: 'Invalid',
+            host: '',
+            port: 0,
+            addresses: [],
+            txt: {},
+          } as never);
           onUp?.({
             name: 'Cairn (mini)',
             host: 'mini.local.',
