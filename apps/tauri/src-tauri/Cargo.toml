@@ -36,4 +36,4 @@ libc = "0.2"
 block2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSWorkspace"] }
-objc2-foundation = { version = "0.3", features = ["std", "block2", "NSArray", "NSLocale", "NSNotification", "NSDistributedNotificationCenter", "NSObject", "NSOperation", "NSString"] }
+objc2-foundation = { version = "0.3", features = ["std", "block2", "NSArray", "NSBundle", "NSDictionary", "NSError", "NSLocale", "NSNotification", "NSDistributedNotificationCenter", "NSObject", "NSOperation", "NSString"] }

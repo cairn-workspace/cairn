@@ -492,3 +492,127 @@ test('desktop presence waits for bridge.state, refreshes systemIdleSec on heartb
   expect(deleteCount).toBe(0);
   expect(posted.at(-1)?.focused).toBe(true);
 });
+
+test('browser SSE notification passes the unified Cairn icon to ServiceWorker showNotification', async () => {
+  const showNotification = vi.fn(async () => undefined);
+  class Source {
+    static OPEN = 1;
+    readyState = 1;
+    set onmessage(handler: (event: { data: string }) => void) {
+      receive = handler;
+    }
+    close() {}
+  }
+  const map = new Map<string, string>([['cairn.locale', 'zh']]);
+  vi.stubGlobal('EventSource', Source);
+  vi.stubGlobal('document', {
+    hidden: true,
+    visibilityState: 'hidden',
+    hasFocus: () => false,
+  });
+  vi.stubGlobal('window', {
+    localStorage: {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => void map.set(k, v),
+    },
+    location: { pathname: '/app' },
+  });
+  vi.stubGlobal('navigator', {
+    language: 'zh-CN',
+    serviceWorker: { ready: Promise.resolve({ showNotification }) },
+  });
+  const StubNotification = vi.fn();
+  Object.defineProperty(StubNotification, 'permission', { value: 'granted', configurable: true });
+  vi.stubGlobal('Notification', StubNotification);
+
+  const record = {
+    id: 'user:todo-icon-sw',
+    teamId: 'team',
+    userId: 'user',
+    type: 'build_review',
+    entityId: 'todo-icon-sw',
+    entityRef: { title: 'Unify notification icon', projectId: 'proj', seqNum: 7 },
+    agent: { name: 'Builder', avatarUrl: null },
+    snippet: null,
+    readAt: null,
+    createdAt: Date.now(),
+    channels: ['in_app'],
+  };
+
+  disconnect = startTeamStream('team', new QueryClient());
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  receive?.({ data: JSON.stringify({ type: 'notification', notification: record }) });
+
+  await vi.waitFor(() => expect(showNotification).toHaveBeenCalledTimes(1));
+  expect(showNotification).toHaveBeenCalledWith('构建待审核', {
+    body: 'Unify notification icon',
+    tag: 'user:todo-icon-sw',
+    icon: '/icon-192.png',
+    data: { href: '/app?thread=todo-icon-sw' },
+  });
+  expect(StubNotification).not.toHaveBeenCalled();
+});
+
+test('browser SSE notification fallback passes the unified Cairn icon to Notification constructor', async () => {
+  class Source {
+    static OPEN = 1;
+    readyState = 1;
+    set onmessage(handler: (event: { data: string }) => void) {
+      receive = handler;
+    }
+    close() {}
+  }
+  const map = new Map<string, string>([['cairn.locale', 'zh']]);
+  vi.stubGlobal('EventSource', Source);
+  vi.stubGlobal('document', {
+    hidden: true,
+    visibilityState: 'hidden',
+    hasFocus: () => false,
+  });
+  vi.stubGlobal('window', {
+    localStorage: {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => void map.set(k, v),
+    },
+    location: { pathname: '/app' },
+  });
+  vi.stubGlobal('navigator', { language: 'zh-CN' });
+  const created: Array<{ title: string; options: unknown }> = [];
+  class StubNotification {
+    static permission = 'granted';
+    onclick: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    constructor(title: string, options?: unknown) {
+      created.push({ title, options });
+    }
+  }
+  vi.stubGlobal('Notification', StubNotification);
+
+  const record = {
+    id: 'user:todo-icon-fallback',
+    teamId: 'team',
+    userId: 'user',
+    type: 'build_review',
+    entityId: 'todo-icon-fallback',
+    entityRef: { title: 'Fallback icon', projectId: 'proj', seqNum: 8 },
+    agent: { name: 'Builder', avatarUrl: null },
+    snippet: null,
+    readAt: null,
+    createdAt: Date.now(),
+    channels: ['in_app'],
+  };
+
+  disconnect = startTeamStream('team', new QueryClient());
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  receive?.({ data: JSON.stringify({ type: 'notification', notification: record }) });
+
+  await vi.waitFor(() => expect(created).toHaveLength(1));
+  expect(created[0]).toEqual({
+    title: '构建待审核',
+    options: {
+      body: 'Fallback icon',
+      tag: 'user:todo-icon-fallback',
+      icon: '/icon-192.png',
+    },
+  });
+});

@@ -73,7 +73,19 @@ test('ordinary foreground pushes still display', async () => {
   const w = worker({ focused: true });
   await w.push({ notification: payload.notification });
   assert.equal(w.displayed.length, 1);
+  assert.equal(w.displayed[0][1].icon, '/icon-192.png');
   assert.equal(w.requests.length, 0);
+});
+test('push worker preserves explicit notification icon URL from payload', async () => {
+  const w = worker();
+  await w.push({
+    notification: {
+      ...payload.notification,
+      icon: 'https://example.com/icon-192.png',
+    },
+  });
+  assert.equal(w.displayed.length, 1);
+  assert.equal(w.displayed[0][1].icon, 'https://example.com/icon-192.png');
 });
 test('receipt works without a stored token and refuses external receipt URLs', async () => {
   const w = worker({ token: null });

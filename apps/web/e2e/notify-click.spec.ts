@@ -46,7 +46,10 @@ interface DesktopNotifyCall {
 declare global {
   interface Window {
     __es: { url: string; readyState: number; emit: (ev: unknown) => void }[];
-    __swNotifs: { title: string; options: { body?: string; tag?: string; data?: unknown } }[];
+    __swNotifs: {
+      title: string;
+      options: { body?: string; tag?: string; icon?: string; data?: unknown };
+    }[];
     __pageNotifs: { title: string; options: unknown; onclick: (() => void) | null }[];
     __desktopNotifs: DesktopNotifyCall[];
     cairnDesktop?: {
@@ -360,6 +363,7 @@ test.describe('push notification click loop (XMON-106)', () => {
     expect(calls[0].title).toBe('构建待审核');
     expect(calls[0].options.body).toBe('修一下按钮');
     expect(calls[0].options.tag).toBe('u1:todo-x');
+    expect(calls[0].options.icon).toBe('/icon-192.png');
     expect(calls[0].options.data).toEqual({ href: '/app?thread=todo-x' });
 
     expect(calls[1].title).toBe('方案已就绪');
@@ -391,9 +395,14 @@ test.describe('push notification click loop (XMON-106)', () => {
     const fallen = await page.evaluate(() => {
       const n = window.__pageNotifs[0];
 
-      return { title: n.title, onclickType: typeof n.onclick };
+      return {
+        title: n.title,
+        icon: (n.options as { icon?: string } | undefined)?.icon,
+        onclickType: typeof n.onclick,
+      };
     });
     expect(fallen.title).toBe('构建待审核');
+    expect(fallen.icon).toBe('/icon-192.png');
     expect(fallen.onclickType).toBe('function');
 
     await page.evaluate(() => window.__pageNotifs[0].onclick?.());

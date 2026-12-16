@@ -4,6 +4,7 @@ mod host_switch;
 mod locale;
 mod mdns;
 mod menu;
+mod notifications;
 mod presence;
 mod sidecar;
 mod tray;
@@ -14,7 +15,6 @@ mod updater;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::webview::PageLoadEvent;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
-use tauri_plugin_notification::NotificationExt;
 
 const DESKTOP_USER_AGENT: &str =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) CairnDesktop/mac";
@@ -28,13 +28,14 @@ fn quit_app(app: tauri::AppHandle) {
 }
 
 #[tauri::command]
-fn send_notification(app: tauri::AppHandle, title: String, body: String) -> Result<(), String> {
-    app.notification()
-        .builder()
-        .title(&title)
-        .body(&body)
-        .show()
-        .map_err(|e| format!("Failed to show notification: {e}"))
+fn send_notification(
+    app: tauri::AppHandle,
+    title: String,
+    body: String,
+    tag: Option<String>,
+    href: Option<String>,
+) -> Result<(), String> {
+    notifications::send(&app, &title, &body, tag.as_deref(), href.as_deref())
 }
 
 #[tauri::command]
@@ -273,6 +274,7 @@ pub fn run() {
             style_startup_window(&startup)?;
 
             menu::rebuild(app.handle());
+            notifications::setup(app.handle());
             tray::setup_tray(app)?;
             presence::start_listener(app.handle().clone());
             updater::start_background_loop(app.handle().clone());

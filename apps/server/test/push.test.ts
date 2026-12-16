@@ -665,6 +665,7 @@ describe('push payload format', () => {
       title: '构建待审核',
       body: '#9 写周报',
       navigate: 'https://cairn.example/app/todo/todo-1',
+      icon: 'https://cairn.example/icon-192.png',
       tag: 'user-1:todo-1',
     });
   });

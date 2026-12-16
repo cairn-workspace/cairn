@@ -466,6 +466,8 @@
         invoke('send_notification', {
           title: String(payload?.title ?? 'Cairn'),
           body: String(payload?.body ?? ''),
+          tag: typeof payload?.tag === 'string' ? payload.tag : null,
+          href: typeof payload?.href === 'string' ? payload.href : null,
         });
       },
       dismiss: () => {},

@@ -159,6 +159,7 @@ export function buildPushPayload(
       title: msg.title.slice(0, 200),
       body: msg.body,
       navigate: `${origin}${msg.href}`,
+      icon: `${origin}/icon-192.png`,
       tag: msg.tag,
     },
   });

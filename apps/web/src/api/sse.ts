@@ -205,6 +205,8 @@ function syncDeliveredBanners(unreadEntityIds: readonly string[]): void {
   }
 }
 
+const NOTIFICATION_ICON_PATH = '/icon-192.png';
+
 async function showViaServiceWorker(
   title: string,
   body: string,
@@ -218,7 +220,12 @@ async function showViaServiceWorker(
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
     ]);
     if (registration === null) return false;
-    await registration.showNotification(title, { body, tag, data: { href } });
+    await registration.showNotification(title, {
+      body,
+      tag,
+      icon: NOTIFICATION_ICON_PATH,
+      data: { href },
+    });
     return true;
   } catch {
     return false;
@@ -291,7 +298,11 @@ async function handleNotificationEvent(
   void showViaServiceWorker(title, body, record.id, href).then((shown) => {
     if (shown) return;
     try {
-      const fallback = new Notification(title, { body, tag: record.id });
+      const fallback = new Notification(title, {
+        body,
+        tag: record.id,
+        icon: NOTIFICATION_ICON_PATH,
+      });
       fallback.onclick = () => {
         window.focus();
         window.location.assign(href);

@@ -148,4 +148,21 @@ describe('brand assets match scripts/brand/generate-logo.mjs', () => {
     expect(linked.length).toBeGreaterThan(4);
     for (const src of linked) expect(existsSync(resolve(ROOT, `apps/web/public${src}`))).toBe(true);
   });
+
+  it('tauri.conf.json bundles AppIcon.icon for macOS 26+ Assets.car alongside icon.icns fallback', () => {
+    const tauriConf = JSON.parse(
+      readFileSync(resolve(ROOT, 'apps/tauri/src-tauri/tauri.conf.json'), 'utf8'),
+    ) as { bundle: { icon: string[] } };
+    expect(tauriConf.bundle.icon).toEqual(
+      expect.arrayContaining([
+        'icons/AppIcon.icon',
+        'icons/icon.icns',
+        'icons/icon.ico',
+        'icons/icon.png',
+      ]),
+    );
+    for (const iconPath of tauriConf.bundle.icon) {
+      expect(existsSync(resolve(ROOT, 'apps/tauri/src-tauri', iconPath)), iconPath).toBe(true);
+    }
+  });
 });

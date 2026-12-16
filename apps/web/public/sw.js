@@ -19,6 +19,7 @@ self.addEventListener('push', (event) => {
     await self.registration.showNotification(n.title || 'Cairn', {
       body: n.body,
       tag: n.tag,
+      icon: n.icon || '/icon-192.png',
       data: { href },
     })
     if (typeof data.id === 'string' && typeof data.receiptUrl === 'string' && /^\/api\/teams\/[^/]+\/push\/receipts$/.test(data.receiptUrl)) {
