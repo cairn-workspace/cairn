@@ -784,4 +784,54 @@ describe('createWarmDesktopStreamPool child termination guards', () => {
     expect(stuckKill).toHaveBeenNthCalledWith(1, 'SIGTERM');
     expect(stuckKill).toHaveBeenNthCalledWith(2, 'SIGKILL');
   });
+
+  test('evict defaults to killing child and clearing idleTimer, and set replaces distinct entries', () => {
+    const firstChild = new EventEmitter() as ChildProcess;
+    const firstKill = vi.fn(() => true);
+    Object.assign(firstChild, { exitCode: null, signalCode: null, kill: firstKill });
+
+    const secondChild = new EventEmitter() as ChildProcess;
+    const secondKill = vi.fn(() => true);
+    Object.assign(secondChild, { exitCode: null, signalCode: null, kill: secondKill });
+
+    let fired = false;
+    const firstTimer = setTimeout(() => {
+      fired = true;
+    }, 60_000);
+    const secondTimer = setTimeout(() => {
+      fired = true;
+    }, 60_000);
+
+    const pool = createWarmDesktopStreamPool({ killGraceMs: 5000 });
+    const firstEntry = {
+      display: ':20',
+      port: 5920,
+      child: firstChild,
+      activeConnections: 0,
+      idleTimer: firstTimer,
+    };
+    const secondEntry = {
+      display: ':20',
+      port: 5921,
+      child: secondChild,
+      activeConnections: 0,
+      idleTimer: secondTimer,
+    };
+
+    pool.set(':20', firstEntry);
+    pool.set(':20', firstEntry);
+    expect(firstKill).not.toHaveBeenCalled();
+    expect(firstEntry.idleTimer).toBe(firstTimer);
+
+    pool.set(':20', secondEntry);
+    expect(firstKill).toHaveBeenCalledWith('SIGTERM');
+    expect(firstEntry.idleTimer).toBeNull();
+    expect(pool.get(':20')).toBe(secondEntry);
+
+    pool.evict(':20');
+    expect(secondKill).toHaveBeenCalledWith('SIGTERM');
+    expect(secondEntry.idleTimer).toBeNull();
+    expect(pool.get(':20')).toBeUndefined();
+    expect(fired).toBe(false);
+  });
 });

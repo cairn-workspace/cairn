@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +12,7 @@ import {
   buildStrykerArgs,
   evaluateMutationReport,
   parseChangedLineRanges,
+  runMutationGateCli,
 } from './mutation-gate.mjs';
 import { runSimGate, shouldRunSimGate } from './sim-gate.mjs';
 
@@ -199,5 +202,44 @@ describe('s175-tests-that-find-real-bugs gates', () => {
       inventory.webRoutes.some((r) => r.includes('/Users/')),
       false,
     );
+  });
+
+  it('mutation-gate handles >1 MiB non-mutatable diffs without git ENOBUFS', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cairn-mutation-enobufs-'));
+    try {
+      const git = (args) => execFileSync('git', args, { cwd: tmpDir, stdio: 'pipe' });
+      git(['init', '-q']);
+      git(['config', 'user.email', 'test@example.com']);
+      git(['config', 'user.name', 'Test']);
+      fs.mkdirSync(path.join(tmpDir, 'apps/server/src'), { recursive: true });
+      fs.writeFileSync(path.join(tmpDir, 'apps/server/src/sample.ts'), 'export const a = 1;\n');
+      fs.writeFileSync(path.join(tmpDir, 'pnpm-lock.yaml'), 'base\n');
+      git(['add', '.']);
+      git(['commit', '-q', '-m', 'base']);
+
+      fs.writeFileSync(
+        path.join(tmpDir, 'apps/server/src/sample.ts'),
+        'export const a = 1;\nexport const ok = (x: number) => x === 1;\n',
+      );
+      fs.writeFileSync(path.join(tmpDir, 'pnpm-lock.yaml'), `${'x'.repeat(120)}\n`.repeat(12000));
+      git(['add', '.']);
+      git(['commit', '-q', '-m', 'large-lockfile-change']);
+
+      const logs = [];
+      const code = runMutationGateCli(['--base', 'HEAD~1', '--dry-run', '--json'], {
+        cwd: tmpDir,
+        logger: {
+          log: (line) => logs.push(String(line)),
+          error: (line) => logs.push(String(line)),
+        },
+      });
+      assert.equal(code, 0);
+      const payload = JSON.parse(logs.join('\n'));
+      assert.equal(payload.ok, true);
+      assert.equal(payload.ranges.length, 1);
+      assert.equal(payload.ranges[0].file, 'apps/server/src/sample.ts');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

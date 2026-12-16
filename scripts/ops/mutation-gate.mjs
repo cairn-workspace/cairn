@@ -7,6 +7,8 @@ import { parseArgs } from 'node:util';
 
 const MUTATABLE_SCOPE_RE = /^(?:apps\/(?:server|daemon)|packages\/shared)\/src\/.+\.ts$/;
 const EXCLUDED_FILE_RE = /\.(?:test|spec|d)\.ts$/;
+const MUTATABLE_DIFF_PATHS = ['apps/server/src', 'apps/daemon/src', 'packages/shared/src'];
+const GIT_DIFF_MAX_BUFFER = 64 * 1024 * 1024;
 
 const LINE_MUTATORS = [
   { name: 'EqualityOperator', pattern: /===/, replacement: '!==' },
@@ -252,10 +254,15 @@ export function calibrateFromRecentMerges(repoRoot, { limit = 30, base = 'HEAD' 
     if (samples.length >= limit) break;
     const [sha, ...rest] = line.trim().split('\t');
     if (!sha) continue;
-    const diff = execFileSync('git', ['diff', '-U0', `${sha}~1`, sha], {
-      cwd: repoRoot,
-      encoding: 'utf8',
-    });
+    const diff = execFileSync(
+      'git',
+      ['diff', '-U0', `${sha}~1`, sha, '--', ...MUTATABLE_DIFF_PATHS],
+      {
+        cwd: repoRoot,
+        encoding: 'utf8',
+        maxBuffer: GIT_DIFF_MAX_BUFFER,
+      },
+    );
     const ranges = parseChangedLineRanges(diff);
     if (ranges.length === 0) continue;
     const changedLines = ranges.reduce((acc, r) => acc + (r.end - r.start + 1), 0);
@@ -325,10 +332,15 @@ export function runMutationGateCli(
     return result.ok ? 0 : 1;
   }
 
-  const diffText = execFileSync('git', ['diff', '-U0', `${values.base}...HEAD`], {
-    cwd,
-    encoding: 'utf8',
-  });
+  const diffText = execFileSync(
+    'git',
+    ['diff', '-U0', `${values.base}...HEAD`, '--', ...MUTATABLE_DIFF_PATHS],
+    {
+      cwd,
+      encoding: 'utf8',
+      maxBuffer: GIT_DIFF_MAX_BUFFER,
+    },
+  );
   const ranges = parseChangedLineRanges(diffText);
 
   if (ranges.length === 0) {
