@@ -261,4 +261,91 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
     const claudeAfter = JSON.parse(readFileSync(join(homeDir, '.claude.json'), 'utf8'));
     expect(claudeAfter.mcpServers['safe-http']).toBeDefined();
   });
+
+  it('ignores malformed/non-string TOML inline tables, detects dotdir-only harnesses without phantom home files, and recursively removes stale skills', async () => {
+    const mod = await import('../src/skills-mcp-sync.js');
+
+    const tomlHome = mkdtempSync(join(tmpdir(), 'cairn-s175-toml-'));
+    const codexDir = join(tomlHome, '.codex');
+    mkdirSync(codexDir, { recursive: true });
+    writeFileSync(
+      join(codexDir, 'config.toml'),
+      [
+        '[mcp_servers.unclosed_inline]',
+        'command = "node"',
+        'env = { UNCLOSED = "yes"',
+        '',
+        '[mcp_servers.typed_inline]',
+        'command = "node"',
+        'env = { API_KEY = "ok", PORT = 3000 }',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+    const discovered = await mod.discoverLocalSkillsAndMcp({ homeDir: tomlHome });
+    const unclosed = discovered.mcpServers.find(
+      (m: { name: string }) => m.name === 'unclosed_inline',
+    );
+    const typed = discovered.mcpServers.find((m: { name: string }) => m.name === 'typed_inline');
+    expect(unclosed?.env).toBeUndefined();
+    expect(typed?.env).toEqual({ API_KEY: 'ok' });
+
+    const emptyHome = mkdtempSync(join(tmpdir(), 'cairn-s175-empty-'));
+    await mod.convergeSkillsAndMcp({
+      homeDir: emptyHome,
+      machineId: 'machine-1',
+      harnesses: ['claude'],
+      skills: [
+        {
+          id: 'sk-1',
+          slug: 'stale-demo',
+          name: 'Stale Demo',
+          content: '# Demo\n',
+          enabled: true,
+        },
+      ],
+      mcpServers: [
+        {
+          id: 'mcp-1',
+          slug: 'demo-http',
+          label: 'Demo HTTP',
+          transport: 'http',
+          url: 'https://demo.example.com',
+          scope: 'global',
+          enabled: true,
+        },
+      ],
+    });
+    expect(existsSync(join(emptyHome, '.claude'))).toBe(false);
+    expect(existsSync(join(emptyHome, '.claude.json'))).toBe(false);
+
+    const claudeParentHome = mkdtempSync(join(tmpdir(), 'cairn-s175-parent-'));
+    mkdirSync(join(claudeParentHome, '.claude'), { recursive: true });
+    await mod.convergeSkillsAndMcp({
+      homeDir: claudeParentHome,
+      machineId: 'machine-1',
+      harnesses: ['claude'],
+      skills: [
+        {
+          id: 'sk-1',
+          slug: 'stale-demo',
+          name: 'Stale Demo',
+          content: '# Demo\n',
+          enabled: true,
+        },
+      ],
+      mcpServers: [],
+    });
+    const syncedSkillDir = join(claudeParentHome, '.claude', 'skills', 'stale-demo');
+    expect(existsSync(join(syncedSkillDir, 'SKILL.md'))).toBe(true);
+
+    await mod.convergeSkillsAndMcp({
+      homeDir: claudeParentHome,
+      machineId: 'machine-1',
+      harnesses: ['claude'],
+      skills: [],
+      mcpServers: [],
+    });
+    expect(existsSync(syncedSkillDir)).toBe(false);
+  });
 });

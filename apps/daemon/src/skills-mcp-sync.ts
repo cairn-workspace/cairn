@@ -382,7 +382,7 @@ export async function convergeSkillsAndMcp(opts: {
 
   const presentHarnesses = harnesses.filter((harness) => {
     const loc = OAR_HARNESS_CONFIG_LOCATIONS[harness];
-    return loc ? isHarnessPresent(loc, homeDir, opts.projectDir) : false;
+    return Boolean(loc && isHarnessPresent(loc, homeDir, opts.projectDir));
   });
 
   if (activeSkills.length > 0 || staleSkillSlugs.length > 0) {
