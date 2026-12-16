@@ -2,7 +2,7 @@ import type { TasksQuery } from '@cairn/shared';
 import { and, asc, eq, gte, isNull, or } from 'drizzle-orm';
 import { chiefMessage, chiefThread, todo } from '../db/schema.js';
 import { askQuestionContentOf } from './chief-question-store.js';
-import { activeOrchestrationTodoIds, ownershipOf, sectionOf, TASKS_RECENT_MS } from './owner.js';
+import { ownershipOf, sectionOf, TASKS_RECENT_MS } from './owner.js';
 import { outsideArchivedProject } from './project-visibility.js';
 import { type TodoDeps, toTodoRecords } from './todos.js';
 
@@ -23,10 +23,6 @@ export function listTasks(
     )
     .orderBy(asc(todo.seqNum), asc(todo.id))
     .all();
-  const orchestrating =
-    sectionedOnly && candidates.some((row) => row.phase === 'todo')
-      ? activeOrchestrationTodoIds(deps.db, teamId)
-      : new Set<string>();
   const supersededIds = new Set(
     candidates
       .filter((row) => row.sourceTodo !== null && row.phase !== 'closed')
@@ -36,8 +32,7 @@ export function listTasks(
     (row) =>
       !sectionedOnly ||
       (!(row.phase === 'failed' && (row.supersededBy !== null || supersededIds.has(row.id))) &&
-        sectionOf(row, ownershipOf(deps.db, row, now), now, false, orchestrating.has(row.id)) !==
-          null),
+        sectionOf(row, ownershipOf(deps.db, row, now), now) !== null),
   );
   const todos = toTodoRecords(deps, rows, now).map((record) => ({
     kind: 'todo' as const,

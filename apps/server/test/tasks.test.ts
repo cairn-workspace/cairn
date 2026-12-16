@@ -12,6 +12,7 @@ import { chiefMessage, chiefThread, project, schedule, team, todo } from '../src
 import { cancelQuestion } from '../src/services/chief-question-store.js';
 import { answerQuestion, createOrGetQuestion } from '../src/services/chief-questions.js';
 import * as ownership from '../src/services/owner.js';
+import { listTasks } from '../src/services/tasks.js';
 import { createTodo, getTodo } from '../src/services/todos.js';
 import { bootServer, postProject, req, seedRoute } from './helpers.js';
 
@@ -367,5 +368,65 @@ test('start: true saves the todo without opening an execution step', async () =>
   ).toEqual([
     ['Deferred task', 'up_next'],
     ['Immediate task', 'working'],
+  ]);
+});
+
+test('listTasks defaults to unsectioned and hides only failed todos superseded by non-closed retries', async () => {
+  const s = bootServer();
+  const projectId = await postProject(s.app);
+  const now = Date.now();
+  const rows: Array<{
+    id: string;
+    phase: Phase;
+    archivedAt?: number | null;
+    sourceTodo?: string | null;
+    supersededBy?: string | null;
+  }> = [
+    { id: 'abandoned-building', phase: 'building', archivedAt: now },
+    { id: 'failed-by-prop', phase: 'failed', supersededBy: 'replacement-1' },
+    { id: 'failed-by-open-retry', phase: 'failed' },
+    { id: 'open-retry', phase: 'todo', sourceTodo: 'failed-by-open-retry' },
+    { id: 'failed-by-closed-retry', phase: 'failed' },
+    { id: 'closed-retry', phase: 'closed', sourceTodo: 'failed-by-closed-retry' },
+    { id: 'todo-with-superseded-by', phase: 'todo', supersededBy: 'replacement-2' },
+  ];
+  for (const row of rows) {
+    s.db
+      .insert(todo)
+      .values({
+        id: row.id,
+        teamId: s.team.id,
+        projectId,
+        title: row.id,
+        spec: '',
+        phase: row.phase,
+        archivedAt: row.archivedAt ?? null,
+        phaseAt: now,
+        seqNum: 1,
+        sourceTodo: row.sourceTodo ?? null,
+        supersededBy: row.supersededBy ?? null,
+      })
+      .run();
+  }
+
+  const defaultResult = listTasks(s.svc, s.team.id);
+  const defaultIds = defaultResult.entries
+    .filter((entry) => entry.kind === 'todo')
+    .map((entry) => entry.id)
+    .sort();
+  expect(defaultIds).toContain('abandoned-building');
+  expect(defaultIds).toContain('failed-by-prop');
+  expect(defaultIds).toContain('failed-by-open-retry');
+
+  const sectionedResult = listTasks(s.svc, s.team.id, { sectionedOnly: true, now });
+  const sectionedIds = sectionedResult.entries
+    .filter((entry) => entry.kind === 'todo')
+    .map((entry) => entry.id)
+    .sort();
+  expect(sectionedIds).toEqual([
+    'closed-retry',
+    'failed-by-closed-retry',
+    'open-retry',
+    'todo-with-superseded-by',
   ]);
 });

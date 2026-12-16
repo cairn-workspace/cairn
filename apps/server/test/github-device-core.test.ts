@@ -162,4 +162,14 @@ describe('storage-free GitHub device transport', () => {
     expect(w.requests[0]?.body.get('refresh_token')).toBe('old-refresh');
     expect(w.requests[0]?.body.has('client_secret')).toBe(false);
   });
+
+  test('preserves string scope and defaults missing or non-string scope to empty string', async () => {
+    const w = world();
+    w.replies.push({ ...GRANT, scope: 'repo read:org' }, { ...GRANT, scope: 123 }, GRANT);
+    expect((await refreshGithubDeviceToken(w.deps, 'shared-client', 'r1')).scope).toBe(
+      'repo read:org',
+    );
+    expect((await refreshGithubDeviceToken(w.deps, 'shared-client', 'r2')).scope).toBe('');
+    expect((await refreshGithubDeviceToken(w.deps, 'shared-client', 'r3')).scope).toBe('');
+  });
 });

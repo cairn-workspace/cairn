@@ -188,6 +188,67 @@ describe('team GitHub connection through device flow', () => {
     expect((await req(server.app, 'DELETE', `${base(server)}/${attemptId}`)).status).toBe(204);
     expect((await poll(server, attemptId)).status).toBe(404);
   });
+
+  test('start sweeps exact-expiry attempts, replaces only same-team attempts, preserves target, and deduplicates concurrent polls', async () => {
+    const gh = githubAuthFake();
+    const server = boot(gh.fetch);
+    const attempts = new Map();
+    const deps = {
+      db: server.db,
+      box: server.secretBox,
+      fetch: gh.fetch,
+      app: APP,
+      attempts,
+    };
+
+    const t1First = await startGithubConnectionDevice(deps, {
+      teamId: 't1',
+      userId: 'u1',
+      target: { kind: 'repo', name: 'cairn' },
+    });
+    expect(attempts.get(t1First.attemptId)?.target).toEqual({ kind: 'repo', name: 'cairn' });
+
+    const t2First = await startGithubConnectionDevice(deps, { teamId: 't2', userId: 'u2' });
+    expect('target' in attempts.get(t2First.attemptId)).toBe(false);
+
+    const t1Second = await startGithubConnectionDevice(deps, { teamId: 't1', userId: 'u1' });
+    expect(attempts.has(t1First.attemptId)).toBe(false);
+    expect(attempts.has(t2First.attemptId)).toBe(true);
+    expect(attempts.has(t1Second.attemptId)).toBe(true);
+
+    vi.advanceTimersByTime(900_000);
+    const t3First = await startGithubConnectionDevice(deps, { teamId: 't3', userId: 'u3' });
+    expect(attempts.has(t2First.attemptId)).toBe(false);
+    expect(attempts.has(t1Second.attemptId)).toBe(false);
+    expect(attempts.has(t3First.attemptId)).toBe(true);
+
+    let releaseFetch!: () => void;
+    let pollFetchCalls = 0;
+    const gatedFetch: FetchLike = async (input, init) => {
+      pollFetchCalls += 1;
+      await new Promise<void>((resolve) => {
+        releaseFetch = resolve;
+      });
+      return gh.fetch(input, init);
+    };
+    const concurrentDeps = { ...deps, fetch: gatedFetch };
+    vi.advanceTimersByTime(5_000);
+    const firstPoll = pollGithubConnectionDevice(concurrentDeps, {
+      teamId: 't3',
+      userId: 'u3',
+      attemptId: t3First.attemptId,
+    });
+    const secondPoll = await pollGithubConnectionDevice(concurrentDeps, {
+      teamId: 't3',
+      userId: 'u3',
+      attemptId: t3First.attemptId,
+    });
+    expect(secondPoll).toEqual({ status: 'pending', intervalSeconds: 5 });
+    expect(pollFetchCalls).toBe(1);
+    releaseFetch();
+    expect(await firstPoll).toEqual({ status: 'pending', intervalSeconds: 5 });
+    expect(pollFetchCalls).toBe(1);
+  });
 });
 
 describe('GitHub profile adoption on connect', () => {
