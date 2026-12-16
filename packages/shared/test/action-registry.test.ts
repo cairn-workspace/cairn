@@ -1,11 +1,17 @@
 import { describe, expect, test } from 'vitest';
 import {
   ACTION_PROPOSAL_TTL_MS,
+  actionByToolName,
   CHIEF_REMOTE_TOOLS,
+  connectorActionEntry,
+  connectorActionForId,
   MCP_TOOL_REGISTRY,
   OWNER_ONLY_EXCEPTION_IDS,
+  projectArchiveAction,
   projectDeleteAction,
+  projectUnarchiveAction,
   SLICE1_ACTIONS,
+  todoDeleteAction,
 } from '../src/index.js';
 
 describe('slice 1 action registry', () => {
@@ -41,5 +47,57 @@ describe('slice 1 action registry', () => {
     expect(CHIEF_REMOTE_TOOLS.map((entry) => entry.name)).not.toContain('delete_project');
     expect(CHIEF_REMOTE_TOOLS.map((entry) => entry.name)).not.toContain('archive_project');
     expect(CHIEF_REMOTE_TOOLS.map((entry) => entry.name)).not.toContain('unarchive_project');
+  });
+
+  test('every slice 1 action forbids standing grants, resolves by tool name, and enforces delete output schema', () => {
+    for (const entry of [
+      projectArchiveAction,
+      projectUnarchiveAction,
+      projectDeleteAction,
+      todoDeleteAction,
+    ]) {
+      expect(entry.standingGrant).toBe(false);
+    }
+    expect(actionByToolName('archive_project')).toBe(projectArchiveAction);
+    expect(actionByToolName('unarchive_project')).toBe(projectUnarchiveAction);
+    expect(actionByToolName('delete_project')).toBe(projectDeleteAction);
+    expect(actionByToolName('delete_todos')).toBe(todoDeleteAction);
+    expect(actionByToolName('nonexistent_tool')).toBeUndefined();
+
+    expect(
+      projectDeleteAction.outputSchema.safeParse({ projectId: 'proj-1', deleted: true }).success,
+    ).toBe(true);
+    expect(
+      projectDeleteAction.outputSchema.safeParse({ projectId: 'proj-1', deleted: false }).success,
+    ).toBe(false);
+  });
+
+  test('connector actions classify hints, disallow standing grants, and validate connector action ids', () => {
+    const readOnly = connectorActionEntry('github', 'list_issues', { readOnlyHint: true });
+    expect(readOnly.class).toBe('free');
+    expect(readOnly.standingGrant).toBe(false);
+    expect(readOnly.id).toBe('connector.github.list_issues');
+    expect(readOnly.toolName).toBe('connector_github__list_issues');
+
+    const destructive = connectorActionEntry('github', 'delete_repo', { destructiveHint: true });
+    expect(destructive.class).toBe('submit');
+    expect(destructive.standingGrant).toBe(false);
+
+    const write = connectorActionEntry('github', 'create_issue', {
+      readOnlyHint: false,
+      destructiveHint: false,
+    });
+    expect(write.class).toBe('send');
+    expect(connectorActionEntry('github', 'comment', undefined).class).toBe('send');
+
+    const resolved = connectorActionForId('connector.github.create_issue');
+    expect(resolved?.id).toBe('connector.github.create_issue');
+    expect(resolved?.class).toBe('send');
+    expect(resolved?.standingGrant).toBe(false);
+
+    expect(connectorActionForId('project.archive')).toBeUndefined();
+    expect(connectorActionForId('connector..tool')).toBeUndefined();
+    expect(connectorActionForId('connector.github.')).toBeUndefined();
+    expect(connectorActionForId('connector.nodot')).toBeUndefined();
   });
 });

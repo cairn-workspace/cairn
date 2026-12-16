@@ -1499,6 +1499,7 @@
           "apps/web/test/tasks-sections.test.ts",
           "apps/web/test/thread-copy.test.ts",
           "apps/web/test/web-helpers-dedupe.test.ts",
+          "packages/shared/test/action-registry.test.ts",
           "packages/shared/test/blocker-handoff.test.ts",
           "packages/shared/test/build-pr-number.test.ts",
           "packages/shared/test/chief-tools-logic.test.ts",

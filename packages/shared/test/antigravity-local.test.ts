@@ -5,6 +5,7 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { cleanupTestTempDirs, makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import {
   antigravityKeyFromText,
+  compareVersions,
   createAntigravitySubscriptionSchema,
   DEFAULT_ANTIGRAVITY_MODELS,
   DEFAULT_DEVIN_MODELS,
@@ -187,5 +188,13 @@ describe('antigravity local helpers and schemas', () => {
     expect(
       antigravityInstallRoot('/home/alice/.cairn', { HOME: '/home/alice' }, 'linux', mounts),
     ).toBe('/home/alice/.cairn/tools/antigravity');
+  });
+
+  test('compareVersions orders semver, prereleases, partial versions, and non-semver strings', () => {
+    expect(compareVersions('1.10.0', '1.2.0')).toBeGreaterThan(0);
+    expect(compareVersions('1.2.0-alpha.1', '1.2.0')).toBeLessThan(0);
+    expect(compareVersions('1.2', '1.10')).toBeLessThan(0);
+    expect(compareVersions('beta', 'alpha')).toBeGreaterThan(0);
+    expect(compareVersions('1.2.0', 'beta')).toBeLessThan(0);
   });
 });
