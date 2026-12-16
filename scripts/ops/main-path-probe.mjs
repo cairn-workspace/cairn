@@ -213,6 +213,19 @@ export function extractProbeFailureCause(run) {
   };
 }
 
+function isIgnoredReadOnlyHealthCheck(check, machines) {
+  const id = String(check?.id ?? '');
+  if (id === 'project-local-path') {
+    return true;
+  }
+  if (id.startsWith('runner-current:')) {
+    const machineName = id.slice('runner-current:'.length);
+    const matched = machines.find((m) => String(m?.name ?? m?.id ?? '') === machineName);
+    return matched !== undefined && matched.online === false;
+  }
+  return false;
+}
+
 export function parsePassageHealthOutput(stdout) {
   const trimmed = String(stdout ?? '').trim();
   if (!trimmed) {
@@ -221,6 +234,36 @@ export function parsePassageHealthOutput(stdout) {
 
   try {
     const parsed = JSON.parse(trimmed);
+    const machines = Array.isArray(parsed?.machines) ? parsed.machines : [];
+    const checks = Array.isArray(parsed?.checks) ? parsed.checks : null;
+    const sha =
+      parsed?.effectiveSha ??
+      parsed?.serverVersion?.commit ??
+      parsed?.macbook?.sha ??
+      parsed?.sha ??
+      'unknown';
+    const version =
+      parsed?.serverVersion?.version ?? parsed?.macbook?.version ?? parsed?.version ?? null;
+
+    if (checks !== null) {
+      const blockingFailures = checks.filter(
+        (c) => c && c.ok === false && !isIgnoredReadOnlyHealthCheck(c, machines),
+      );
+      const ok = blockingFailures.length === 0;
+      const error = ok
+        ? null
+        : blockingFailures
+            .map((c) => `${c.id}${c.detail ? `: ${c.detail}` : ''}`)
+            .join('; ')
+            .slice(0, 240);
+      return {
+        ok,
+        sha: String(sha || 'unknown').slice(0, 12),
+        version: version ? String(version) : null,
+        error,
+      };
+    }
+
     const macNode =
       parsed?.macbook ??
       parsed?.runners?.macbook ??
@@ -236,14 +279,14 @@ export function parsePassageHealthOutput(stdout) {
           ? macNode.healthy
           : macNode?.status === 'ok' || macNode?.status === 'healthy';
 
-    const sha = macNode?.sha ?? macNode?.gitSha ?? macNode?.commit ?? parsed?.sha ?? 'unknown';
-    const version = macNode?.version ?? parsed?.version ?? null;
+    const fallbackSha = macNode?.sha ?? macNode?.gitSha ?? macNode?.commit ?? sha ?? 'unknown';
+    const fallbackVersion = macNode?.version ?? version ?? null;
     const error = ok ? null : (macNode?.error ?? parsed?.error ?? 'unhealthy_status');
 
     return {
       ok: Boolean(ok),
-      sha: String(sha || 'unknown').slice(0, 12),
-      version: version ? String(version) : null,
+      sha: String(fallbackSha || 'unknown').slice(0, 12),
+      version: fallbackVersion ? String(fallbackVersion) : null,
       error,
     };
   } catch {
@@ -269,7 +312,7 @@ export async function checkMacbookHealthReadOnly({
   timeoutMs = 20_000,
 } = {}) {
   const checkedAt = new Date().toISOString();
-  const args = [agentPassageScript, 'health', '--target', 'prod'];
+  const args = [agentPassageScript, 'health', '--target', 'prod', '--json'];
 
   try {
     const { stdout } = await execFileFn(process.execPath, args, {
@@ -288,6 +331,19 @@ export async function checkMacbookHealthReadOnly({
       ...(parsed.error ? { error: parsed.error } : {}),
     };
   } catch (err) {
+    const stdout = typeof err?.stdout === 'string' ? err.stdout.trim() : '';
+    if (stdout) {
+      const parsed = parsePassageHealthOutput(stdout);
+      return {
+        ok: parsed.ok,
+        sha: parsed.sha,
+        version: parsed.version,
+        readOnly: true,
+        dispatchedTasks: 0,
+        checkedAt,
+        ...(parsed.error ? { error: parsed.error } : {}),
+      };
+    }
     const message = err instanceof Error ? err.message : String(err);
     return {
       ok: false,

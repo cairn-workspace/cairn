@@ -9,6 +9,7 @@ import {
   appendProbeRun,
   assertSafeProbeBranch,
   buildProbeBranchName,
+  checkMacbookHealthReadOnly,
   evaluateProbeRun,
   extractProbeFailureCause,
   formatProbeSection,
@@ -141,6 +142,95 @@ describe('s177-main-path-probe-daily', () => {
     );
     assert.equal(parsed.ok, true);
     assert.equal(parsed.version, '0.2.0-hot.20261213132558.ga1943ca');
+  });
+
+  it('parses real agent-passage --json output, ignoring offline-only runner-current and project-local-path', () => {
+    const prodJson = JSON.stringify({
+      command: 'health',
+      ok: false,
+      effectiveSha: '3f1126f8902760ef741c72aca8ee1828444ee336',
+      serverVersion: { version: '0.2.0', commit: '3f1126f' },
+      machines: [
+        { name: 'tw-dev', online: true },
+        { name: 'Ians-Mac-mini.local', online: true },
+        { name: 'xmonsMac-3574.local', online: false },
+      ],
+      checks: [
+        { id: 'server-user-me', ok: true, detail: 'status=200' },
+        { id: 'prod-deploy-sha', ok: true, detail: '3f1126f8902760ef741c72aca8ee1828444ee336' },
+        { id: 'runner-current:tw-dev', ok: true, detail: 'protocol=6 release=0.1.1341' },
+        {
+          id: 'runner-current:xmonsMac-3574.local',
+          ok: false,
+          detail: 'protocol=6 release=0.1.1327 floor protocol=6 latestRelease=0.1.1341',
+        },
+        {
+          id: 'project-local-path',
+          ok: false,
+          detail: 'Cairn: main is 1 commit(s) behind origin/main',
+        },
+      ],
+      errors: [
+        'Runner stale on xmonsMac-3574.local: protocol=6 release=0.1.1327',
+        'project localPath check failed: Cairn: main is 1 commit(s) behind origin/main',
+      ],
+    });
+    const parsed = parsePassageHealthOutput(prodJson);
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.sha, '3f1126f89027');
+    assert.equal(parsed.version, '0.2.0');
+    assert.equal(parsed.error, null);
+  });
+
+  it('fails with exact check error and real sha when an online runner or core prod check fails', () => {
+    const failedJson = JSON.stringify({
+      command: 'health',
+      ok: false,
+      effectiveSha: '3f1126f8902760ef741c72aca8ee1828444ee336',
+      serverVersion: { version: '0.2.0', commit: '3f1126f' },
+      machines: [{ name: 'tw-dev', online: true }],
+      checks: [
+        { id: 'server-user-me', ok: true, detail: 'status=200' },
+        {
+          id: 'runner-current:tw-dev',
+          ok: false,
+          detail: 'protocol=6 release=0.1.1300 latestRelease=0.1.1341',
+        },
+      ],
+      errors: ['Runner stale on tw-dev: protocol=6 release=0.1.1300 latestRelease=0.1.1341'],
+    });
+    const parsed = parsePassageHealthOutput(failedJson);
+    assert.equal(parsed.ok, false);
+    assert.equal(parsed.sha, '3f1126f89027');
+    assert.match(parsed.error ?? '', /runner-current:tw-dev/);
+  });
+
+  it('checkMacbookHealthReadOnly passes --json and parses stdout even when agent-passage exits non-zero', async () => {
+    let capturedArgs = [];
+    const res = await checkMacbookHealthReadOnly({
+      execFileFn: async (_cmd, args) => {
+        capturedArgs = args;
+        const err = new Error('Command failed: node agent-passage.mjs health --target prod --json');
+        err.stdout = JSON.stringify({
+          command: 'health',
+          ok: false,
+          effectiveSha: '3f1126f8902760ef741c72aca8ee1828444ee336',
+          serverVersion: { version: '0.2.0', commit: '3f1126f' },
+          machines: [{ name: 'xmonsMac-3574.local', online: false }],
+          checks: [
+            { id: 'server-user-me', ok: true, detail: 'status=200' },
+            { id: 'runner-current:xmonsMac-3574.local', ok: false, detail: 'release=0.1.1327' },
+          ],
+          errors: ['Runner stale on xmonsMac-3574.local'],
+        });
+        throw err;
+      },
+    });
+    assert.ok(capturedArgs.includes('--json'));
+    assert.equal(res.ok, true);
+    assert.equal(res.sha, '3f1126f89027');
+    assert.equal(res.readOnly, true);
+    assert.equal(res.dispatchedTasks, 0);
   });
 
   it('runs a real isolated scratch-repo probe end-to-end and persists history atomically', async () => {
