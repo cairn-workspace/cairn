@@ -5,6 +5,9 @@ import type BetterSqlite3 from 'better-sqlite3';
 import { afterEach, describe, expect, test } from 'vitest';
 import { openMemoryDb } from '../src/db/client.js';
 import {
+  buildBigramMatchQuery,
+  buildTrigramMatchQuery,
+  clearCjkDualFts,
   deleteCjkDualFts,
   dualFtsTableNames,
   searchCjkDualFts,
@@ -224,5 +227,41 @@ describe('P2-6 cjk-fts5 dual index', () => {
     expect(
       searchMemoryFts(db, { teamId: 'team-cjk', query: '部署' }).hits.map((h) => h.relPath),
     ).toEqual(['memory/deploy.md']);
+  });
+
+  test('query builders enforce MAX_QUERY_TERMS caps, 3-char trigram boundaries, clearCjkDualFts modes, and deterministic docKey tie-breaking', () => {
+    const seventyWords = Array.from({ length: 70 }, (_, i) => `word${i}`).join(' ');
+    expect(buildBigramMatchQuery(seventyWords).split(' OR ')).toHaveLength(64);
+
+    expect(buildTrigramMatchQuery('abc')).toBe('"abc"');
+    expect(buildTrigramMatchQuery('abcd')).toBe('("abc" AND "bcd")');
+    const longRun = Array.from({ length: 72 }, (_, i) => String.fromCharCode(97 + (i % 26))).join(
+      '',
+    );
+    const longTrigramClause = buildTrigramMatchQuery(longRun);
+    expect(longTrigramClause.startsWith('(') && longTrigramClause.endsWith(')')).toBe(true);
+    expect(longTrigramClause.slice(1, -1).split(' AND ')).toHaveLength(64);
+
+    const db = openMemoryDb();
+    const sqlite = (db as unknown as { $client: BetterSqlite3.Database }).$client;
+    cleanups.push(() => sqlite.close());
+
+    upsertCjkDualFts(sqlite, {
+      docKey: 'doc-z',
+      title: '相同标题',
+      content: '完全一致的检索测试内容',
+    });
+    upsertCjkDualFts(sqlite, {
+      docKey: 'doc-a',
+      title: '相同标题',
+      content: '完全一致的检索测试内容',
+    });
+    expect(searchCjkDualFts(sqlite, '检索测试').map((h) => h.docKey)).toEqual(['doc-a', 'doc-z']);
+
+    clearCjkDualFts(sqlite, ['doc-z']);
+    expect(searchCjkDualFts(sqlite, '检索测试').map((h) => h.docKey)).toEqual(['doc-a']);
+
+    clearCjkDualFts(sqlite);
+    expect(searchCjkDualFts(sqlite, '检索测试')).toEqual([]);
   });
 });

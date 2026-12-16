@@ -211,6 +211,14 @@ describe('coordinator diagnostics', () => {
     expect(diag.coordinator.coreToolsPresent).toBe(true);
     expect(diag.coordinator.missingCoreTools).toEqual([]);
     expect(diag.coordinator.offeredTools.some((name) => name.startsWith('machine_'))).toBe(false);
+    expect('lastModelRequest' in diag.coordinator).toBe(false);
+
+    const withLastReq = buildCoordinatorDiagnostics(
+      { db: s.db, machineHub: s.machineHub, user: s.user, lastModelRequest: null },
+      s.team.id,
+    );
+    expect('lastModelRequest' in withLastReq.coordinator).toBe(true);
+    expect(withLastReq.coordinator.lastModelRequest).toBeNull();
   });
 
   test('does not hydrate uncached connected HTTP connectors in diagnostics snapshot', () => {

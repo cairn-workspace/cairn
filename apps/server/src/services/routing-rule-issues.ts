@@ -81,8 +81,7 @@ function pinnedMachineProblem(
   rule: RoutingRuleRow,
   machines: readonly MachineRow[],
   defaultMachineId: string | null,
-  codexProvider: boolean,
-  requireRuntimeCheck: boolean,
+  codexProvider: boolean | null,
 ): RuleProblem | null {
   if (rule.machineId === null) return null;
   const pinned = machines.find((m) => m.id === rule.machineId);
@@ -93,7 +92,7 @@ function pinnedMachineProblem(
     const fallback = isLiveOnlineDefault(machines, defaultMachineId, rule.machineId);
     if (
       fallback !== undefined &&
-      (!requireRuntimeCheck ||
+      (codexProvider === null ||
         (runsRule(fallback, rule, codexProvider) &&
           machineSatisfies(fallback, { machineId: null, required: rule.requiredCapabilities })))
     ) {
@@ -115,7 +114,7 @@ function ruleProblem(
     if ('refusal' in verdict) {
       return { reason: COORDINATOR_REFUSAL_REASON[verdict.refusal], provider: rule.provider };
     }
-    return pinnedMachineProblem(rule, machines, defaultMachineId, false, false);
+    return pinnedMachineProblem(rule, machines, defaultMachineId, null);
   }
   const runtime = stepRuntimeFor(rule.provider);
   if (machines.length > 0 && !machines.some((m) => runsRule(m, rule, codexProvider))) {
@@ -135,7 +134,7 @@ function ruleProblem(
         ...(rule.machineId === null ? {} : { machineId: rule.machineId }),
       };
     }
-    const stalePin = pinnedMachineProblem(rule, machines, defaultMachineId, codexProvider, true);
+    const stalePin = pinnedMachineProblem(rule, machines, defaultMachineId, codexProvider);
     if (stalePin !== null) return stalePin;
   }
   return runtime === 'pi' && !capabilityRouted(rule) ? providerProblem(db, rule) : null;
