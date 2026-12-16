@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, openSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs';
 import { platform, userInfo } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -19,7 +19,12 @@ vi.mock('node:child_process', async (original) => {
 });
 vi.mock('node:fs', async (original) => {
   const actual = await original<typeof import('node:fs')>();
-  return { ...actual, openSync: vi.fn(actual.openSync) };
+  return {
+    ...actual,
+    openSync: vi.fn(actual.openSync),
+    readFileSync: vi.fn(actual.readFileSync),
+    readSync: vi.fn(actual.readSync),
+  };
 });
 
 let home: string;
@@ -292,6 +297,7 @@ describe('server OS account avatar fallback', () => {
     expect(command?.[1]).toContain('-NoProfile');
     expect(command?.[1]).toContain('-NonInteractive');
     expect(command?.[1]?.join(' ')).toContain('WindowsIdentity]::GetCurrent().User.Value');
+    expect(command?.[1]?.join(' ')).toContain('[Text.UTF8Encoding]::new($false)');
     expect(command?.[2]).toMatchObject({ timeout: 2000, windowsHide: true });
   });
 
@@ -314,5 +320,60 @@ describe('server OS account avatar fallback', () => {
     const missing = { avatarUrl: null as string | null };
     await fillSystemAvatar(missing);
     expect(missing.avatarUrl).toBeNull();
+  });
+
+  test('rejects directories and oversize files before reading their contents', async () => {
+    const owner = { avatarUrl: null as string | null };
+    mkdirSync(join(home, '.face'));
+    vi.mocked(readSync).mockClear();
+    await fillSystemAvatar(owner);
+    expect(owner.avatarUrl).toBeNull();
+    expect(readSync).not.toHaveBeenCalled();
+
+    rmSync(join(home, '.face'), { recursive: true });
+    writeFileSync(join(home, '.face'), Buffer.alloc(2 * 1024 * 1024 + 1, 0xff));
+    vi.mocked(readSync).mockClear();
+    await fillSystemAvatar(owner);
+    expect(owner.avatarUrl).toBeNull();
+    expect(readSync).not.toHaveBeenCalled();
+  });
+
+  test.each(['', 'alice/bob', 'alice\\bob', 'alice\0bob'])(
+    'skips avatar lookup for empty or path-unsafe username %j',
+    async (username) => {
+      writeFileSync(join(home, '.face'), png);
+      vi.mocked(userInfo).mockReturnValue({
+        username,
+        homedir: home,
+        uid: 1001,
+        gid: 1001,
+        shell: null,
+      });
+      vi.mocked(openSync).mockClear();
+      const owner = { avatarUrl: null as string | null };
+      await fillSystemAvatar(owner);
+      expect(owner.avatarUrl).toBeNull();
+      expect(openSync).not.toHaveBeenCalled();
+    },
+  );
+
+  test('aborts external avatar commands once the query deadline is reached', async () => {
+    vi.mocked(platform).mockReturnValue('darwin');
+    vi.spyOn(Date, 'now').mockReturnValueOnce(10_000).mockReturnValue(13_000);
+    vi.mocked(execFileSync).mockClear();
+    const owner = { avatarUrl: null as string | null };
+    await fillSystemAvatar(owner);
+    expect(owner.avatarUrl).toBeNull();
+    expect(execFileSync).not.toHaveBeenCalled();
+  });
+
+  test('initializes the image decoder once across repeated avatar reads', async () => {
+    writeFileSync(join(home, '.face'), png);
+    await fillSystemAvatar({ avatarUrl: null });
+    vi.mocked(readFileSync).mockClear();
+    const second = { avatarUrl: null as string | null };
+    await fillSystemAvatar(second);
+    expect(readFileSync).not.toHaveBeenCalled();
+    await decoded(second.avatarUrl);
   });
 });
