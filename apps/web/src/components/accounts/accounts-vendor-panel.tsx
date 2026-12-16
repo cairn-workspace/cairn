@@ -49,7 +49,6 @@ import { Input } from '../ui/input.js';
 import { Select, SelectContent, SelectItem, SelectValue } from '../ui/select.js';
 import { Separator } from '../ui/separator.js';
 import { toastError, toastSuccess } from '../ui/toaster.js';
-import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.js';
 import { openAccountDialog, useSwitchAccount } from './account-actions.js';
 import {
   accountStateWord,
@@ -220,72 +219,46 @@ function UsageWindows({ account }: { account: MachineAccountEntry }) {
   const clock = useResetClock();
   const now = Date.now();
   const windows = visibleUsageWindows(account);
-  const primary = tightestWindow(account) ?? windows[0];
-  if (windows.length === 0 || primary === undefined) {
+  if (windows.length === 0) {
     return account.state === 'signed-in' ? (
       <span data-testid="account-usage-unavailable" className="text-caption text-content-secondary">
         {t('未获取配额')}
       </span>
     ) : null;
   }
-  const resets = resetsAtMs(primary.resetsAt);
-  const label = windowLabel(primary, t);
-  const inline = (
-    <span
-      data-testid="account-usage-window"
-      title={[
-        t('{window} 已用 {used}%', {
-          window: label,
-          used: Math.round(primary.usedPercent),
-        }),
-        resets === null ? null : t('{time} 重置', { time: clock(resets, now) }),
-        account.usage === undefined
-          ? null
-          : t('更新于 {time}', { time: relativeTime(account.usage.updatedAt, now, t) }),
-      ]
-        .filter(Boolean)
-        .join(' · ')}
-      className="inline-flex items-center gap-2 text-caption whitespace-nowrap text-content-secondary"
-    >
-      <span>{label}</span>
-      <span className="w-11 flex-none">
-        <UsageBar usedPercent={primary.usedPercent} />
-      </span>
-      <UsageLeft usedPercent={primary.usedPercent} className="min-w-11 text-right tabular-nums" />
-      {resets !== null && <span className="min-w-7 tabular-nums">{clock(resets, now)}</span>}
-      {windows.length > 1 && (
-        <span className="text-caption text-content-secondary">+{windows.length - 1}</span>
-      )}
-    </span>
-  );
-  if (windows.length <= 1) return inline;
   return (
-    <Tooltip>
-      <TooltipTrigger render={<span className="inline-flex cursor-help items-center" />}>
-        {inline}
-      </TooltipTrigger>
-      <TooltipContent side="left" sideOffset={6} className="max-w-none p-2.5">
-        <div className="grid grid-cols-[auto_3.5rem_auto_auto] items-center gap-x-2 gap-y-1 text-caption">
-          {windows.map((window) => {
-            const wResets = resetsAtMs(window.resetsAt);
-            const wLabel = windowLabel(window, t);
-            return (
-              <div
-                key={window.id ?? window.name}
-                className="col-span-4 grid grid-cols-subgrid items-center"
-              >
-                <span className="text-right whitespace-nowrap">{wLabel}</span>
-                <UsageBar usedPercent={window.usedPercent} />
-                <UsageLeft usedPercent={window.usedPercent} className="text-right tabular-nums" />
-                <span className="min-w-7 whitespace-nowrap tabular-nums">
-                  {wResets === null ? '' : clock(wResets, now)}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </TooltipContent>
-    </Tooltip>
+    <span className="grid max-w-full grid-cols-[auto_3.5rem_auto_auto] items-center gap-x-2 gap-y-0.5 text-caption text-content-secondary">
+      {windows.map((window) => {
+        const resets = resetsAtMs(window.resetsAt);
+        const label = windowLabel(window, t);
+        return (
+          <span
+            key={window.id ?? window.name}
+            data-testid="account-usage-window"
+            title={[
+              t('{window} 已用 {used}%', {
+                window: label,
+                used: Math.round(window.usedPercent),
+              }),
+              resets === null ? null : t('{time} 重置', { time: clock(resets, now) }),
+              account.usage === undefined
+                ? null
+                : t('更新于 {time}', { time: relativeTime(account.usage.updatedAt, now, t) }),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+            className="col-span-4 grid grid-cols-subgrid items-center"
+          >
+            <span className="text-right whitespace-nowrap">{label}</span>
+            <UsageBar usedPercent={window.usedPercent} />
+            <UsageLeft usedPercent={window.usedPercent} className="text-right tabular-nums" />
+            <span className="min-w-7 whitespace-nowrap tabular-nums">
+              {resets === null ? '' : clock(resets, now)}
+            </span>
+          </span>
+        );
+      })}
+    </span>
   );
 }
 
@@ -366,9 +339,10 @@ function AccountRow({
         ? t('离线')
         : t('离线 · {seen}', { seen })
       : '';
-  const metaText = [detail, showHostMeta ? host.name : '', offlineLabel]
+  const hostMeta = [showHostMeta ? host.name : '', offlineLabel]
     .filter((part) => part !== '')
     .join(' · ');
+  const metaText = [detail, hostMeta].filter((part) => part !== '').join(' · ');
   const usage = needsSignIn(account) ? (
     host.online ? (
       <Button
@@ -464,18 +438,29 @@ function AccountRow({
           </span>
         </div>
         {(metaText !== '' || usage !== null) && (
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+          <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1">
             {metaText !== '' && (
               <span
-                data-testid="account-detail"
-                className="min-w-0 truncate text-caption text-content-secondary"
+                className="flex min-w-0 items-center gap-1 text-caption text-content-secondary"
                 title={metaText}
               >
-                {metaText}
+                {detail !== '' && (
+                  <span data-testid="account-detail" className="min-w-0 truncate">
+                    {detail}
+                  </span>
+                )}
+                {detail !== '' && hostMeta !== '' && <span aria-hidden>·</span>}
+                {hostMeta !== '' && (
+                  <span data-testid="account-host-meta" className="min-w-0 truncate">
+                    {hostMeta}
+                  </span>
+                )}
               </span>
             )}
             {usage !== null && (
-              <span className="relative ml-auto flex flex-none items-center">{usage}</span>
+              <span className="relative ml-auto flex max-w-full flex-none items-center">
+                {usage}
+              </span>
             )}
           </div>
         )}
@@ -971,6 +956,7 @@ export function AccountVendorDetail({
           {priorityEntries.length === 0 ? (
             <div
               data-testid="account-host-empty"
+              data-host-id={rows.length === 1 ? rows[0]?.host.id : undefined}
               className="flex min-h-12 items-center justify-between gap-3 rounded-(--radius-control) px-2.5 py-2 text-ui text-content-secondary"
             >
               <span>{t('未登录')}</span>

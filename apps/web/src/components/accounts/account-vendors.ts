@@ -3,6 +3,9 @@ import {
   ACCOUNT_VENDORS,
   type AccountVendor,
   accountVendorOfHarnessRuntime,
+  getOarHarnessDescriptor,
+  type HarnessCredentialStorageMode,
+  isHarnessRuntime,
   type MachineAccountEntry,
   type MachineAccountUsageWindow,
   type MachineVendorAccounts,
@@ -226,7 +229,7 @@ export function windowLabel(input: AccountWindowLike, t: TFunc): string {
   return period ?? win.name;
 }
 
-export type HarnessTierId = 'directory_isolated' | 'vault_hotswap' | 'api_key_pool';
+export type HarnessTierId = HarnessCredentialStorageMode;
 
 export interface HarnessTierEntry {
   readonly id: OarManagedHarnessRuntime;
@@ -263,21 +266,8 @@ export const HARNESS_TIER_META: Readonly<
   },
 };
 
-const VAULT_HOTSWAP_HARNESSES = new Set<OarManagedHarnessRuntime>(['antigravity', 'cursor']);
-const API_KEY_POOL_HARNESSES = new Set<OarManagedHarnessRuntime>([
-  'bub',
-  'cybion',
-  'dim',
-  'fx',
-  'minimax-code',
-  'morph',
-  'oi',
-]);
-
 export function harnessTierOf(runtime: OarManagedHarnessRuntime): HarnessTierId {
-  if (VAULT_HOTSWAP_HARNESSES.has(runtime)) return 'vault_hotswap';
-  if (API_KEY_POOL_HARNESSES.has(runtime)) return 'api_key_pool';
-  return 'directory_isolated';
+  return getOarHarnessDescriptor(runtime).credentialStorage;
 }
 
 export const ALL_24_HARNESS_CATALOG: readonly HarnessTierEntry[] = OAR_MANAGED_HARNESSES.map(
@@ -295,9 +285,9 @@ export const ALL_24_HARNESS_CATALOG: readonly HarnessTierEntry[] = OAR_MANAGED_H
 );
 
 export function vendorTierOf(vendor: AccountVendor): HarnessTierId {
-  if (vendor === 'antigravity') return 'vault_hotswap';
-  if (vendor === 'xai' || vendor === 'copilot') return 'api_key_pool';
-  return 'directory_isolated';
+  return isHarnessRuntime(vendor)
+    ? getOarHarnessDescriptor(vendor).credentialStorage
+    : 'api_key_pool';
 }
 
 export function providerMatchesVendor(

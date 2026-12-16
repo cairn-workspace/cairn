@@ -14,10 +14,10 @@ import {
 // its accounts sit in the same list as each runner's. Its 系统默认 starts signed out: that is how a Coordinator without
 // a subscription rests, so it asks nothing of the owner. The sidebar's 切换执行机 menu lists runners only.
 
-const host = (page: Page, id: string) =>
-  page.locator(`[data-testid="account-host"][data-host-id="${id}"]`);
+const hostRows = (page: Page, id: string) =>
+  page.locator(`[data-testid="account-row"][data-host-id="${id}"]`);
 const row = (page: Page, hostId: string, accountId: string) =>
-  host(page, hostId).locator(`[data-testid="account-row"][data-account-id="${accountId}"]`);
+  page.locator(`[data-testid="account-row"][data-host-id="${hostId}"][data-account-id="${accountId}"]`);
 const entry = (page: Page, vendor: string) =>
   page.getByTestId('provider-list-lead').locator(`[data-instance-id="account:${vendor}"]`);
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name });
@@ -43,9 +43,9 @@ test('the Coordinator is an account host only where needed, and empty vendors av
   await mountAccounts(page, server);
   await page.goto('/app/settings/routing?item=account%3Acodex');
 
-  await expect(page.getByTestId('account-host')).toHaveCount(1);
-  await expect(page.getByTestId('account-host').first()).toHaveAttribute('data-host-id', OMARCHY.id);
-  await expect(host(page, 'server')).toHaveCount(0);
+  await expect(page.getByTestId('account-row')).toHaveCount(1);
+  await expect(page.getByTestId('account-row').first()).toHaveAttribute('data-host-id', OMARCHY.id);
+  await expect(hostRows(page, 'server')).toHaveCount(0);
   await expect(page.getByText('系统默认')).toHaveCount(0);
 
   await expect(entry(page, 'codex')).toContainText('1 台执行机 · 1 个账号');
@@ -57,9 +57,9 @@ test('the Coordinator is an account host only where needed, and empty vendors av
   await expect(page.getByTestId('provider-list-lead')).not.toContainText('需要登录');
 
   await page.goto('/app/settings/routing?item=account%3Axai');
-  await expect(host(page, 'server').getByTestId('account-host-title')).toHaveCount(0);
-  await expect(host(page, 'server').getByTestId('account-host-empty')).toContainText('未登录');
-  await expect(host(page, 'server').getByTestId('account-host-add')).toBeVisible();
+  await expect(page.getByTestId('account-host-title')).toHaveCount(0);
+  await expect(page.getByTestId('account-host-empty')).toContainText('未登录');
+  await expect(page.getByTestId('account-add')).toBeVisible();
 
   await page.goto('/app');
   await expect(page.getByTestId('sidebar-place-switcher')).toBeVisible();
@@ -115,7 +115,7 @@ test('an account added on the Coordinator signs in through the relay and becomes
   const confirm = page.getByRole('alertdialog', { name: '移除账号' });
   await expect(confirm).toContainText('它是当前账号，移除后 Coordinator 将没有可用的 xAI 账号。');
   await confirm.getByRole('button', { name: '移除' }).click();
-  await expect(host(page, 'server').getByTestId('account-host-empty')).toContainText('未登录');
+  await expect(page.getByTestId('account-host-empty')).toContainText('未登录');
 });
 
 for (const theme of ['light', 'dark'] as const) {
@@ -217,7 +217,8 @@ for (const theme of ['light', 'dark'] as const) {
       const codexRow = page.getByTestId('account-row').first();
       await expect(codexRow).toContainText('xmon345@gmail.com');
       await expect(codexRow.getByTestId('account-detail')).toHaveText('plus');
-      await expect(page.getByTestId('account-host')).toHaveCount(1);
+      await expect(page.getByTestId('account-row')).toHaveCount(1);
+      await expect(codexRow).toHaveAttribute('data-host-id', OMARCHY.id);
     });
   }
 }

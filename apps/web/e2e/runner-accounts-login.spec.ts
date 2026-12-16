@@ -133,7 +133,7 @@ test('signing an expired account in again reuses it, and an offline runner canno
   await mountAccounts(page, server);
   await page.goto(PAGE);
   await page
-    .locator('[data-testid="account-host"][data-host-id="m-omarchy"] [data-account-id="old"]')
+    .locator('[data-testid="account-row"][data-host-id="m-omarchy"][data-account-id="old"]')
     .getByTestId('account-relogin')
     .click();
   const relogin = dialog(page, '重新登录 Claude 账号');

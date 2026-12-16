@@ -10,25 +10,46 @@ describe('OAR_HARNESS_CATALOG s245 runtimes', () => {
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: ['AGENTS.md'],
     });
 
     const communityCases = [
-      { id: 'bub', label: 'Bub', cliCommand: 'bub', nativeInstructionFiles: [] },
+      {
+        id: 'bub',
+        label: 'Bub',
+        cliCommand: 'bub',
+        credentialStorage: 'api_key_pool',
+        nativeInstructionFiles: [],
+      },
       {
         id: 'minimax-code',
         label: 'MiniMax Code',
         cliCommand: 'mcode',
+        credentialStorage: 'api_key_pool',
         nativeInstructionFiles: [],
       },
-      { id: 'fx', label: 'fx', cliCommand: 'fx', nativeInstructionFiles: [] },
+      {
+        id: 'fx',
+        label: 'fx',
+        cliCommand: 'fx',
+        credentialStorage: 'api_key_pool',
+        nativeInstructionFiles: [],
+      },
       {
         id: 'vibe',
         label: 'Mistral Vibe',
         cliCommand: 'vibe-acp',
+        credentialStorage: 'directory_isolated',
         nativeInstructionFiles: ['AGENTS.md'],
       },
-      { id: 'oi', label: 'oi', cliCommand: 'oi', nativeInstructionFiles: [] },
+      {
+        id: 'oi',
+        label: 'oi',
+        cliCommand: 'oi',
+        credentialStorage: 'api_key_pool',
+        nativeInstructionFiles: [],
+      },
     ] as const;
 
     for (const expected of communityCases) {
@@ -39,6 +60,7 @@ describe('OAR_HARNESS_CATALOG s245 runtimes', () => {
         executionEnvironment: 'host-local',
         isolatesConfigDir: false,
         supportsModelSelection: true,
+        credentialStorage: expected.credentialStorage,
         community: true,
         nativeInstructionFiles: expected.nativeInstructionFiles,
       });

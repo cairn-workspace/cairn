@@ -22,10 +22,12 @@ import {
   type MachineOarSessionStatusBody,
   OAR_HARNESS_CATALOG,
   OAR_MANAGED_HARNESSES,
+  type OarManagedHarnessRuntime,
   type StreamAppendRequest,
   type StreamAppendResponse,
 } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
+import { resolveOarHarnessRuntime } from '../src/harness-registry.js';
 import {
   createOarRuntimeClientFor,
   type OarRuntimeClient,
@@ -232,6 +234,16 @@ describe('multi-harness OAR adapter', () => {
       expect(descriptor.id).toBe(rt);
       expect(descriptor.executionEnvironment).toBe('host-local');
       expect(descriptor.isolatesConfigDir).toBe(false);
+    }
+    for (const entry of OAR_MANAGED_HARNESSES) {
+      const runtime = resolveOarHarnessRuntime(entry.id as OarManagedHarnessRuntime);
+      const stores = runtime.credentials?.stores ?? [];
+      const expectedStorage = stores.some((store) => Boolean(store.directoryEnv))
+        ? 'directory_isolated'
+        : stores.length > 0
+          ? 'vault_hotswap'
+          : 'api_key_pool';
+      expect(entry.credentialStorage, `${entry.id} credentialStorage`).toBe(expectedStorage);
     }
     expect(OAR_MANAGED_HARNESSES.map((entry) => entry.id)).toEqual([
       'claude',

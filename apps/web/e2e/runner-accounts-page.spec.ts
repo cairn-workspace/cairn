@@ -7,10 +7,10 @@ import { accountsServer, callsTo, MINI, mountAccounts, OMARCHY } from './runner-
 
 const PAGE = '/app/settings/routing?item=account%3Aclaude';
 
-const host = (page: Page, id: string) =>
-  page.locator(`[data-testid="account-host"][data-host-id="${id}"]`);
+const hostRows = (page: Page, id: string) =>
+  page.locator(`[data-testid="account-row"][data-host-id="${id}"]`);
 const row = (page: Page, hostId: string, accountId: string) =>
-  host(page, hostId).locator(`[data-testid="account-row"][data-account-id="${accountId}"]`);
+  page.locator(`[data-testid="account-row"][data-host-id="${hostId}"][data-account-id="${accountId}"]`);
 
 test('each runner lists its accounts with state, usage left in bands, and the current one', async ({ page }) => {
   const server = accountsServer();
@@ -24,7 +24,7 @@ test('each runner lists its accounts with state, usage left in bands, and the cu
   await expect(entry).toContainText('Claude');
   await expect(entry).toContainText('额度用完');
 
-  await expect(host(page, OMARCHY.id).getByTestId('account-row')).toHaveCount(6);
+  await expect(hostRows(page, OMARCHY.id)).toHaveCount(6);
   await expect(row(page, OMARCHY.id, 'personal')).toHaveAttribute('data-active', 'true');
   await expect(page.locator('[data-testid="account-row"][data-active="true"]')).toHaveCount(2);
 
@@ -50,8 +50,8 @@ test('each runner lists its accounts with state, usage left in bands, and the cu
   await expect(row(page, OMARCHY.id, 'fresh')).toContainText('未检查');
   await expect(page.getByText('系统默认')).toHaveCount(0);
 
-  await expect(host(page, MINI.id)).toContainText('离线');
-  await expect(host(page, 'm-build')).toHaveCount(0);
+  await expect(hostRows(page, MINI.id).first()).toContainText('离线');
+  await expect(hostRows(page, 'm-build')).toHaveCount(0);
 });
 
 test('a click makes an account current at once; a failed switch puts the old one back', async ({ page }) => {

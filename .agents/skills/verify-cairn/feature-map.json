@@ -30,6 +30,7 @@
         "testid:account-desktop-update-status",
         "testid:account-detail",
         "testid:account-host-empty",
+        "testid:account-host-meta",
         "testid:account-manage-runners",
         "testid:account-menu-relogin",
         "testid:account-more",

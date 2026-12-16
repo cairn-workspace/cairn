@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import type { AccountHost } from '../src/api/runner-accounts.js';
 import {
   ALL_24_HARNESS_CATALOG,
+  harnessTierOf,
   providerMatchesVendor,
   vendorTierOf,
 } from '../src/components/accounts/account-vendors.js';
@@ -89,9 +90,14 @@ describe('s303 unified 24-harness accounts fixed layout', () => {
   it('maps all 24 managed harnesses from @cairn/shared to isolation tiers and matches fallback providers', () => {
     expect(ALL_24_HARNESS_CATALOG).toHaveLength(OAR_MANAGED_HARNESSES.length);
     expect(ALL_24_HARNESS_CATALOG.length).toBe(24);
+    expect(harnessTierOf('antigravity')).toBe('vault_hotswap');
+    expect(harnessTierOf('cursor')).toBe('vault_hotswap');
+    expect(harnessTierOf('vibe')).toBe('directory_isolated');
+    expect(harnessTierOf('bub')).toBe('api_key_pool');
     expect(vendorTierOf('antigravity')).toBe('vault_hotswap');
     expect(vendorTierOf('claude')).toBe('directory_isolated');
     expect(vendorTierOf('xai')).toBe('api_key_pool');
+    expect(vendorTierOf('copilot')).toBe('api_key_pool');
     expect(providerMatchesVendor('gemini', 'Google AI Studio', 'antigravity')).toBe(true);
     expect(providerMatchesVendor('anthropic-ultra', 'Anthropic API Key', 'claude')).toBe(true);
     expect(providerMatchesVendor('openai', 'OpenAI', 'codex')).toBe(true);
@@ -191,6 +197,10 @@ describe('s303 unified 24-harness accounts fixed layout', () => {
 
     expect(html).toContain('data-testid="account-vendor-scroll"');
     expect(html).toContain('data-testid="account-row"');
+    expect(html).toContain('data-testid="account-detail"');
+    expect(html).toContain('data-testid="account-host-meta"');
+    expect(html).toContain('Gemini · 5 小时');
+    expect(html).toContain('Claude / GPT · 每周');
     expect(html).toContain('data-testid="account-apikey-row"');
     expect(html).toContain('data-testid="account-drag-grip"');
     expect(html).toContain('data-testid="account-vendor-footer"');

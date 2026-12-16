@@ -20,6 +20,13 @@ const NATIVE_GEMINI_AGENTS: readonly RepoInstructionFilename[] = Object.freeze([
 ]);
 const NATIVE_NONE: readonly RepoInstructionFilename[] = Object.freeze([]);
 
+export const HARNESS_CREDENTIAL_STORAGE_MODES = [
+  'directory_isolated',
+  'vault_hotswap',
+  'api_key_pool',
+] as const;
+export type HarnessCredentialStorageMode = (typeof HARNESS_CREDENTIAL_STORAGE_MODES)[number];
+
 export interface OarHarnessDescriptor {
   readonly id: HarnessRuntime;
   readonly label: string;
@@ -27,6 +34,7 @@ export interface OarHarnessDescriptor {
   readonly executionEnvironment: 'host-local';
   readonly isolatesConfigDir: false;
   readonly supportsModelSelection: boolean;
+  readonly credentialStorage: HarnessCredentialStorageMode;
   readonly nativeInstructionFiles: readonly RepoInstructionFilename[];
   readonly community?: true;
 }
@@ -40,6 +48,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_CLAUDE,
     }),
     codex: Object.freeze({
@@ -49,6 +58,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
     }),
     antigravity: Object.freeze({
@@ -58,6 +68,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'vault_hotswap',
       nativeInstructionFiles: NATIVE_GEMINI_AGENTS,
     }),
     devin: Object.freeze({
@@ -67,6 +78,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS_CLAUDE,
     }),
     opencode: Object.freeze({
@@ -76,6 +88,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS_CLAUDE,
     }),
     pi: Object.freeze({
@@ -85,6 +98,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS_CLAUDE,
     }),
     cursor: Object.freeze({
@@ -94,6 +108,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'vault_hotswap',
       nativeInstructionFiles: NATIVE_AGENTS_CLAUDE,
     }),
     kimi: Object.freeze({
@@ -103,6 +118,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
     }),
     grok: Object.freeze({
@@ -112,6 +128,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
     }),
     qwen: Object.freeze({
@@ -121,6 +138,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
     }),
     qoder: Object.freeze({
@@ -130,6 +148,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
     }),
     codebuddy: Object.freeze({
@@ -139,6 +158,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS_CLAUDE,
     }),
     factory: Object.freeze({
@@ -148,6 +168,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
     }),
     bottega: Object.freeze({
@@ -157,6 +178,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
     }),
     dsh: Object.freeze({
@@ -166,6 +188,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
     }),
     muse: Object.freeze({
@@ -175,6 +198,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
     }),
     morph: Object.freeze({
@@ -184,6 +208,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
       community: true,
     }),
@@ -194,6 +219,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
       community: true,
     }),
@@ -204,6 +230,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
       community: true,
     }),
@@ -214,6 +241,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
       community: true,
     }),
@@ -224,6 +252,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
       community: true,
     }),
@@ -234,6 +263,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
       community: true,
     }),
@@ -244,6 +274,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
       community: true,
     }),
@@ -254,6 +285,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
       community: true,
     }),
@@ -264,6 +296,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: false,
+      credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
     }),
   });
