@@ -1,12 +1,22 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PhotonImage } from '@silvia-odwyer/photon/photon_rs.js';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, test } from 'vitest';
+import sharp from 'sharp';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { attachment } from '../src/db/schema.js';
 import { imagePreviewKeyOf, sweepAttachments } from '../src/services/attachment-gc.js';
-import { ensurePhoton, normalizePreviewWidth } from '../src/services/image-preview.js';
+import {
+  ensurePhoton,
+  normalizePreviewWidth,
+  readOrCreateImagePreview,
+} from '../src/services/image-preview.js';
 import { bootServer, req } from './helpers.js';
+
+vi.mock('node:fs', async (original) => {
+  const actual = await original<typeof import('node:fs')>();
+  return { ...actual, readFileSync: vi.fn(actual.readFileSync) };
+});
 
 function makePng(width: number, height: number): Uint8Array {
   ensurePhoton();
@@ -102,5 +112,95 @@ describe('image preview route and cache headers', () => {
       Date.now(),
     );
     expect(existsSync(cachedPath)).toBe(false);
+  });
+
+  test('ensurePhoton initializes photon WASM only once across repeated calls', () => {
+    ensurePhoton();
+    vi.mocked(readFileSync).mockClear();
+    ensurePhoton();
+    expect(readFileSync).not.toHaveBeenCalled();
+  });
+
+  test('skips resizing small JPEGs while still converting small PNGs to JPEG previews', async () => {
+    const s = bootServer({});
+    disposables.push(() => s.dispose());
+
+    const smallJpg = await sharp({
+      create: { width: 200, height: 150, channels: 3, background: '#2266aa' },
+    })
+      .jpeg({ quality: 80 })
+      .toBuffer();
+    const jpgPath = join(s.attachmentsDir, 'small.jpg');
+    writeFileSync(jpgPath, smallJpg);
+    expect(
+      readOrCreateImagePreview(
+        s.attachmentsDir,
+        { id: 'att-small-jpg', teamId: s.team.id, storageKey: 'small.jpg', mimeType: 'image/jpeg' },
+        jpgPath,
+        360,
+      ),
+    ).toBeNull();
+
+    const smallPng = await sharp({
+      create: { width: 200, height: 150, channels: 3, background: '#2266aa' },
+    })
+      .png()
+      .toBuffer();
+    const pngPath = join(s.attachmentsDir, 'small.png');
+    writeFileSync(pngPath, smallPng);
+    const pngPreview = readOrCreateImagePreview(
+      s.attachmentsDir,
+      { id: 'att-small-png', teamId: s.team.id, storageKey: 'small.png', mimeType: 'image/png' },
+      pngPath,
+      360,
+    );
+    expect(pngPreview).not.toBeNull();
+    expect(pngPreview?.contentType).toBe('image/jpeg');
+  });
+
+  test('applies EXIF orientation rotation before generating a preview', async () => {
+    const s = bootServer({});
+    disposables.push(() => s.dispose());
+
+    const rotatedJpg = await sharp({
+      create: { width: 600, height: 300, channels: 3, background: '#aa4422' },
+    })
+      .withMetadata({ orientation: 6 })
+      .jpeg({ quality: 85 })
+      .toBuffer();
+    const srcPath = join(s.attachmentsDir, 'rotated.jpg');
+    writeFileSync(srcPath, rotatedJpg);
+
+    const preview = readOrCreateImagePreview(
+      s.attachmentsDir,
+      { id: 'att-rot', teamId: s.team.id, storageKey: 'rotated.jpg', mimeType: 'image/jpeg' },
+      srcPath,
+      360,
+    );
+    expect(preview).not.toBeNull();
+    const meta = await sharp(preview!.absPath).metadata();
+    expect(meta.height!).toBeGreaterThan(meta.width!);
+  });
+
+  test('returns null when a raster image exceeds MAX_SOURCE_PIXELS', async () => {
+    const s = bootServer({});
+    disposables.push(() => s.dispose());
+
+    const hugePng = await sharp({
+      create: { width: 8001, height: 5000, channels: 3, background: '#112233' },
+    })
+      .png()
+      .toBuffer();
+    const srcPath = join(s.attachmentsDir, 'huge.png');
+    writeFileSync(srcPath, hugePng);
+
+    expect(
+      readOrCreateImagePreview(
+        s.attachmentsDir,
+        { id: 'att-huge', teamId: s.team.id, storageKey: 'huge.png', mimeType: 'image/png' },
+        srcPath,
+        360,
+      ),
+    ).toBeNull();
   });
 });
