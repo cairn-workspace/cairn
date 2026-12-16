@@ -254,7 +254,7 @@ export const HARNESS_TIER_META: Readonly<
     shortLabel: '快照热切',
     title: '保险库快照热切池',
     summary:
-      '原生 CLI 写死单机全局槽位；Cairn 保存多份账号快照到加密保险库，限流时单机自动覆写热切，跨机器可直接并发。',
+      '原生 CLI 写死单机全局槽位；Cairn 保存多份账号快照到加密保险库，限流时单机自动覆写热切，跨执行机可直接并发。',
   },
   api_key_pool: {
     shortLabel: 'API Key 池',

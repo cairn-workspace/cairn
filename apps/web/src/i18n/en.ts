@@ -3269,7 +3269,6 @@ export const EN: Record<string, string> = {
   '设为当前：{name}': 'Make current: {name}',
   '设置未能保存，已恢复原来的设置。': 'The setting was not saved; the old setting is back.',
   '设置未能保存，请重试。': 'The setting was not saved. Try again.',
-  账号切换: 'Account switching',
   账号名称: 'Account name',
   '重启 {n} 个任务': 'Restart {n#1 task|# tasks}',
   重启任务: 'Restart tasks',
@@ -3423,7 +3422,7 @@ export const EN: Record<string, string> = {
   '每个账号分配独立配置目录（共享会话历史，隔离凭据），同一台执行机可同时并发多个账号。':
     'Each account uses an isolated config directory (shared session history, isolated credentials), supporting concurrent runs on the same runner.',
   保险库快照热切池: 'Vault snapshot hot-swap pool',
-  '原生 CLI 写死单机全局槽位；Cairn 保存多份账号快照到加密保险库，限流时单机自动覆写热切，跨机器可直接并发。':
+  '原生 CLI 写死单机全局槽位；Cairn 保存多份账号快照到加密保险库，限流时单机自动覆写热切，跨执行机可直接并发。':
     'Native CLIs lock one global slot per machine; Cairn stores multiple snapshots in its vault, swaps on rate limit, and runs concurrently across machines.',
   'API Key / 网关凭据池': 'API key / gateway pool',
   '按进程注入对应 API Key 与 Base URL，天然并发无冲突，同时可作为订阅耗尽时的末端兜底。':

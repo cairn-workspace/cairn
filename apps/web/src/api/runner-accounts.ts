@@ -422,10 +422,16 @@ const editAccount =
 export function useGlobalPriorityOrder(vendor: AccountVendor) {
   const overlay = useFixtureOverlay();
   const order = overlay.globalOrders[vendor] ?? null;
-  const setOrder = (nextIds: string[]) => {
+  const setOrder = (nextIds: string[] | null) => {
+    const nextOrders = { ...fixtureState.globalOrders };
+    if (nextIds === null) {
+      delete nextOrders[vendor];
+    } else {
+      nextOrders[vendor] = nextIds;
+    }
     fixtureState = {
       ...fixtureState,
-      globalOrders: { ...fixtureState.globalOrders, [vendor]: nextIds },
+      globalOrders: nextOrders,
     };
     notifyFixture();
   };

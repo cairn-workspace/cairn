@@ -149,7 +149,7 @@ export function accountVendorItem(
     (rows.length === 0
       ? runnerCount === 0 && runnerHosts(hosts).length === 0
         ? t('暂无执行机')
-        : t('尚未安装')
+        : t('尚未在执行机上安装')
       : vendorSummary(rows, t).join(' · '));
   return {
     id: `account:${vendor}`,
@@ -265,7 +265,7 @@ function UsageWindows({ account }: { account: MachineAccountEntry }) {
         {inline}
       </TooltipTrigger>
       <TooltipContent side="left" sideOffset={6} className="max-w-none p-2.5">
-        <div className="grid grid-cols-[auto_3.5rem_auto_auto] items-center gap-x-2.5 gap-y-1 text-caption">
+        <div className="grid grid-cols-[auto_3.5rem_auto_auto] items-center gap-x-2 gap-y-1 text-caption">
           {windows.map((window) => {
             const wResets = resetsAtMs(window.resetsAt);
             const wLabel = windowLabel(window, t);
@@ -666,7 +666,7 @@ export function AccountVendorDetail({
 }) {
   const { t } = useI18n();
   const client = useQueryClient();
-  const { teamId } = useLiveData();
+  const { live, teamId } = useLiveData();
   const navigate = useNavigate();
   const calls = useAccountCalls();
   const settings = useAccountSwitchSettings();
@@ -678,8 +678,8 @@ export function AccountVendorDetail({
   } | null>(null);
 
   const saveSwitch = (body: Parameters<typeof patchAccountSwitchSettings>[2]) => {
-    if (teamId === undefined) return;
-    patchAccountSwitchSettings(client, teamId, body).catch((error: unknown) =>
+    if (live && teamId === undefined) return;
+    patchAccountSwitchSettings(client, live ? (teamId ?? '') : '', body).catch((error: unknown) =>
       toastError(t('设置未能保存，已恢复原来的设置。'), error),
     );
   };
@@ -729,6 +729,7 @@ export function AccountVendorDetail({
   }, [rawPriorityEntries, globalOrder]);
 
   const reorderGlobal = (nextKeys: string[]) => {
+    const prevOrder = globalOrder;
     setGlobalOrder(nextKeys);
     for (const { host, slot } of rows) {
       const prefix = `acct:${host.id}:`;
@@ -736,21 +737,26 @@ export function AccountVendorDetail({
         .filter((key) => key.startsWith(prefix))
         .map((key) => key.slice(prefix.length));
       if (hostIds.length === slot.accounts.length && hostIds.length > 1) {
-        void calls
-          .reorder(host.id, vendor, hostIds)
-          .catch((error: unknown) => toastError(t('顺序未能保存，已恢复原来的顺序。'), error));
+        void calls.reorder(host.id, vendor, hostIds).catch((error: unknown) => {
+          setGlobalOrder(prevOrder);
+          toastError(t('顺序未能保存，已恢复原来的顺序。'), error);
+        });
       }
     }
   };
 
   const promoteKeyToPrimary = (entry: UnifiedPriorityEntry) => {
+    const prevOrder = globalOrder;
     const rest = priorityEntries.filter((item) => item.key !== entry.key).map((item) => item.key);
     reorderGlobal([entry.key, ...rest]);
     if (entry.kind === 'account') {
       const nextName = accountLabel(entry.account);
       void calls.setActive(entry.host.id, vendor, entry.account.id).then(
         () => toastSuccess(t('已将 {name} 设为首位', { name: nextName })),
-        (error: unknown) => toastError(t('未能切换到 {next}', { next: nextName }), error),
+        (error: unknown) => {
+          setGlobalOrder(prevOrder);
+          toastError(t('未能切换到 {next}', { next: nextName }), error);
+        },
       );
     } else {
       toastSuccess(t('已将 {name} 设为首位', { name: entry.provider.label }));
