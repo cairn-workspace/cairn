@@ -728,29 +728,38 @@ export async function discoverLocalSkillsAndMcp(
         const errors: JsoncParseError[] = [];
         const parsedJsonc = parseJsonc(rawText, errors, { allowTrailingComma: true });
         if (errors.length > 0 || !isPlainObject(parsedJsonc)) continue;
-        const serversObj = parsedJsonc.mcp;
-        if (!isPlainObject(serversObj)) continue;
-        for (const [name, rawEntry] of Object.entries(serversObj)) {
-          if (managedMcp.has(name) || seenMcp.has(name)) continue;
-          if (!isPlainObject(rawEntry)) continue;
-          if (rawEntry.enabled === false) continue;
-          const cmdArr = Array.isArray(rawEntry.command) ? rawEntry.command.map(String) : null;
-          const url = typeof rawEntry.url === 'string' ? rawEntry.url : undefined;
-          if (!cmdArr && !url) continue;
-          const env = toStringRecord(rawEntry.environment ?? rawEntry.env);
-          const headers = toStringRecord(rawEntry.headers);
-          seenMcp.add(name);
-          mcpServers.push({
-            name,
-            transport: cmdArr ? 'stdio' : 'http',
-            ...(cmdArr ? { command: cmdArr[0], args: cmdArr.slice(1) } : {}),
-            ...(url ? { url } : {}),
-            ...(env ? { env } : {}),
-            ...(headers ? { headers } : {}),
-            harness,
-            scope: cfg.scope,
-            configPath: filePath,
-          });
+        const mcpRoot = parsedJsonc.mcp;
+        if (!isPlainObject(mcpRoot)) continue;
+        const serverMaps: Array<Record<string, unknown>> = [];
+        if (isPlainObject(mcpRoot.servers)) serverMaps.push(mcpRoot.servers);
+        serverMaps.push(mcpRoot);
+        for (const mapObj of serverMaps) {
+          for (const [name, rawEntry] of Object.entries(mapObj)) {
+            if (mapObj === mcpRoot && name === 'servers') continue;
+            if (managedMcp.has(name) || seenMcp.has(name)) continue;
+            if (!isPlainObject(rawEntry)) continue;
+            if (rawEntry.disabled === true || rawEntry.enabled === false) continue;
+            const cmdArr =
+              Array.isArray(rawEntry.command) && rawEntry.command.length > 0
+                ? rawEntry.command.map(String)
+                : null;
+            const url = typeof rawEntry.url === 'string' ? rawEntry.url : undefined;
+            if (!cmdArr && !url) continue;
+            const env = toStringRecord(rawEntry.environment ?? rawEntry.env);
+            const headers = toStringRecord(rawEntry.headers);
+            seenMcp.add(name);
+            mcpServers.push({
+              name,
+              transport: cmdArr ? 'stdio' : 'http',
+              ...(cmdArr ? { command: cmdArr[0], args: cmdArr.slice(1) } : {}),
+              ...(url ? { url } : {}),
+              ...(env ? { env } : {}),
+              ...(headers ? { headers } : {}),
+              harness,
+              scope: cfg.scope,
+              configPath: filePath,
+            });
+          }
         }
         continue;
       }
@@ -820,14 +829,12 @@ function formatOpenCodeMcpEntry(m: ExtendedDesiredMcp): Record<string, unknown> 
       type: 'local',
       command: [m.command, ...(m.args ?? [])],
       ...(m.env && Object.keys(m.env).length > 0 ? { environment: m.env } : {}),
-      enabled: true,
     };
   }
   return {
     type: 'remote',
     url: m.url,
     ...(m.headers && Object.keys(m.headers).length > 0 ? { headers: m.headers } : {}),
-    enabled: true,
   };
 }
 
@@ -864,6 +871,7 @@ function updateOpenCodeJsoncFile(opts: {
     throw new Error(`invalid JSONC in ${opts.filePath}`);
   }
   const existingMcp = isPlainObject(parsed.mcp) ? parsed.mcp : {};
+  const existingServers = isPlainObject(existingMcp.servers) ? existingMcp.servers : {};
   const formattingOptions: FormattingOptions = {
     tabSize: 2,
     insertSpaces: true,
@@ -871,20 +879,30 @@ function updateOpenCodeJsoncFile(opts: {
   };
   let modified = false;
 
-  for (const stale of opts.staleNames) {
-    if (stale in existingMcp) {
-      const edits = modifyJsonc(text, ['mcp', stale], undefined, { formattingOptions });
-      if (edits.length > 0) {
-        text = applyEdits(text, edits);
-        modified = true;
-      }
-    }
-  }
-  for (const { key, value } of opts.entries) {
-    const edits = modifyJsonc(text, ['mcp', key], value, { formattingOptions });
+  const removeJsoncPath = (jsonPath: string[]) => {
+    const edits = modifyJsonc(text, jsonPath, undefined, { formattingOptions });
     if (edits.length > 0) {
       text = applyEdits(text, edits);
       modified = true;
+    }
+  };
+
+  for (const stale of opts.staleNames) {
+    if (stale in existingServers) {
+      removeJsoncPath(['mcp', 'servers', stale]);
+    }
+    if (stale !== 'servers' && stale in existingMcp) {
+      removeJsoncPath(['mcp', stale]);
+    }
+  }
+  for (const { key, value } of opts.entries) {
+    const edits = modifyJsonc(text, ['mcp', 'servers', key], value, { formattingOptions });
+    if (edits.length > 0) {
+      text = applyEdits(text, edits);
+      modified = true;
+    }
+    if (key !== 'servers' && key in existingMcp) {
+      removeJsoncPath(['mcp', key]);
     }
   }
 
@@ -1078,16 +1096,21 @@ export async function convergeSkillsAndMcp(opts: {
             warnings.push(`${harness} mcp ${primaryPath}: ${errorMessage(err)}`);
           }
         }
-        if (secondaryPath && existsSync(secondaryPath) && staleMcpNames.length > 0) {
-          try {
-            updateOpenCodeJsoncFile({
-              filePath: secondaryPath,
-              createIfMissing: false,
-              staleNames: staleMcpNames,
-              entries: [],
-            });
-          } catch (err) {
-            warnings.push(`${harness} mcp ${secondaryPath}: ${errorMessage(err)}`);
+        if (secondaryPath && existsSync(secondaryPath)) {
+          const secondaryCleanupNames = [
+            ...new Set([...staleMcpNames, ...scopedMcp.map((m) => m.slug)]),
+          ];
+          if (secondaryCleanupNames.length > 0) {
+            try {
+              updateOpenCodeJsoncFile({
+                filePath: secondaryPath,
+                createIfMissing: false,
+                staleNames: secondaryCleanupNames,
+                entries: [],
+              });
+            } catch (err) {
+              warnings.push(`${harness} mcp ${secondaryPath}: ${errorMessage(err)}`);
+            }
           }
         }
       }
