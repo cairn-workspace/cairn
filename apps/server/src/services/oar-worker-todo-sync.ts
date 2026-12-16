@@ -25,6 +25,7 @@ import {
 import type { TeamStreamHub } from './events.js';
 import { appendWorkerCloseJournal } from './memory-journal.js';
 import { isCoordinatorWatchedWorker } from './oar-control-plane-hooks.js';
+import { onAuthorTurnCompletedForPeerSwarm } from './oar-peer-swarm.js';
 import { expireStalledStops } from './oar-stop-timeout.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import { disposeWarmWorkersWithoutRunner } from './oar-worker-dispatch.js';
@@ -43,6 +44,7 @@ export interface OarWorkerTodoSyncDeps extends ChiefDeps {
   store: OarStreamStore;
   dataDir?: string;
   wakeCoalesceMs?: number;
+  dispatchDeps?: OarWorkerDispatchDeps;
 }
 
 export type OarWorkerTerminalStatus =
@@ -164,7 +166,7 @@ async function workerRecords(
  * Wake the Coordinator thread that watches this todo, or the team's main
  * Coordinator thread when nothing watches it.
  */
-function wakeThreadOf(
+export function wakeThreadOf(
   deps: ChiefDeps,
   record: TodoRecord,
   parentChiefThreadId?: string | null,
@@ -194,10 +196,20 @@ interface SurfacedDeliverable {
   readonly storageKey: string;
 }
 
-function surfaceWorkerDeliverables(
-  deps: OarWorkerTodoSyncDeps,
-  args: { sessionId: string; record: TodoRecord; threadId: string },
+export function surfaceWorkerDeliverables(
+  deps: Pick<OarWorkerTodoSyncDeps, 'db' | 'convHub'>,
+  args: {
+    sessionId?: string;
+    sessionIds?: readonly string[];
+    record: TodoRecord;
+    threadId: string;
+  },
 ): SurfacedDeliverable[] {
+  const creatorValues = [
+    ...(args.sessionId ? [`oar-session:${args.sessionId}`] : []),
+    ...(args.sessionIds ?? []).filter(Boolean).map((sid) => `oar-session:${sid}`),
+  ];
+  if (creatorValues.length === 0) return [];
   const rows = deps.db
     .select({
       id: attachment.id,
@@ -206,10 +218,7 @@ function surfaceWorkerDeliverables(
     })
     .from(attachment)
     .where(
-      and(
-        eq(attachment.teamId, args.record.teamId),
-        eq(attachment.createdBy, `oar-session:${args.sessionId}`),
-      ),
+      and(eq(attachment.teamId, args.record.teamId), inArray(attachment.createdBy, creatorValues)),
     )
     .orderBy(asc(attachment.createdAt))
     .all();
@@ -541,6 +550,26 @@ async function syncOarWorkerTodoStatusInner(
   const threadId = wakeThreadOf(deps, record, sessionRow.parentChiefThreadId);
   if (status === 'completed') {
     const result = assistantTextOf(records, targetEpoch);
+    const peerSwarmOutcome = await onAuthorTurnCompletedForPeerSwarm(
+      {
+        ...deps,
+        wakeThreadOf,
+        surfaceDeliverables: (args) => surfaceWorkerDeliverables(deps, args),
+      },
+      deps.dispatchDeps,
+      {
+        record,
+        sessionId: sessionRow.id,
+        ...(targetEpoch !== undefined ? { runEpoch: targetEpoch } : {}),
+        parentChiefThreadId: sessionRow.parentChiefThreadId,
+        result,
+        gitReceipt,
+        settledShip,
+      },
+    );
+    if (peerSwarmOutcome.handled) {
+      return peerSwarmOutcome.todo;
+    }
     const deliverables = surfaceWorkerDeliverables(deps, {
       sessionId: sessionRow.id,
       record,

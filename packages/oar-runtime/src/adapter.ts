@@ -8,6 +8,7 @@ import {
   type MachineOarWorkerEvent,
   redactSecrets,
   type StreamRecordInput,
+  VERIFIER_DISALLOWED_TOOLS,
 } from '@cairn/shared';
 import { resolveOarHarnessRuntime } from './harness-registry.js';
 import {
@@ -1394,9 +1395,14 @@ export async function runOarWorkerSession(
       resolvedInput.env !== undefined || runtimeEnv !== undefined
         ? { ...resolvedInput.env, ...runtimeEnv }
         : undefined;
+    const verifierDisallowed =
+      resolvedInput.role === 'verifier'
+        ? [...new Set([...(resolvedInput.disallowedTools ?? []), ...VERIFIER_DISALLOWED_TOOLS])]
+        : resolvedInput.disallowedTools;
     const sessionOptions = oarWorkerSessionOptions(
       {
         ...resolvedInput,
+        ...(verifierDisallowed !== undefined ? { disallowedTools: verifierDisallowed } : {}),
         runtime,
         ...(mergedEnv !== undefined ? { env: mergedEnv } : {}),
         onOpenStep: (step) => {

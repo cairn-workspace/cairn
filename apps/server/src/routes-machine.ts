@@ -801,7 +801,7 @@ export function createMachineRoutes(ctx: AppContext) {
       const store = oarStreamStoreOf(ctx);
       const hasRequiredGitReceipt = (sessionId: string, runEpoch: number): boolean => {
         const metadata = store.readSessionMetadata(sessionId);
-        if (metadata?.workspace === undefined) return true;
+        if (metadata?.workspace === undefined || metadata.workspace.readOnly === true) return true;
         try {
           const receipt = gitReceiptOfEpoch(store.readAll(sessionId), runEpoch);
           return receipt !== null && gitReceiptDelivered(receipt);

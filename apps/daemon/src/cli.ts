@@ -334,6 +334,7 @@ export function createOarHostTools(
   worker: {
     cwd: string;
     sessionId: string;
+    role?: 'worker' | 'verifier';
     runEpoch: () => number;
     isClosed: () => boolean;
     onSessionClosed: () => void;
@@ -561,6 +562,94 @@ export function createOarHostTools(
         return JSON.stringify(result);
       },
     },
+    {
+      name: 'board_read',
+      alwaysLoad: true,
+      description:
+        'Read append-only peer swarm board messages (#seq, mentions, statusTag, attachments) for this task.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          since: { type: 'integer', minimum: 0 },
+          limit: { type: 'integer', minimum: 1, maximum: 500 },
+        },
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const since =
+          typeof args.since === 'number' && Number.isInteger(args.since) && args.since >= 0
+            ? args.since
+            : undefined;
+        const limit =
+          typeof args.limit === 'number' && Number.isInteger(args.limit) && args.limit >= 1
+            ? Math.min(500, args.limit)
+            : undefined;
+        const result = await transport.post<Record<string, unknown>>(
+          '/api/machine/oar/board/read',
+          {
+            ...sessionBinding(),
+            ...(since !== undefined ? { since } : {}),
+            ...(limit !== undefined ? { limit } : {}),
+          },
+        );
+        return JSON.stringify(result);
+      },
+    },
+    {
+      name: 'board_post',
+      alwaysLoad: true,
+      description:
+        'Post a message to this task peer swarm board (#seq). Authors post @verifier with statusTag "ready"; verifiers post @author with statusTag "bounce" or @chief with statusTag "done".',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          body: { type: 'string', minLength: 1, maxLength: 32000 },
+          mentions: {
+            type: 'array',
+            maxItems: 16,
+            items: { type: 'string', minLength: 1, maxLength: 64 },
+          },
+          statusTag: { type: 'string', enum: ['ready', 'bounce', 'done', 'note'] },
+          attachmentIds: {
+            type: 'array',
+            maxItems: 32,
+            items: { type: 'string', minLength: 1 },
+          },
+          requestId: { type: 'string', minLength: 1 },
+        },
+        required: ['body'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const body = typeof args.body === 'string' ? args.body.trim() : '';
+        if (!body) throw new Error('board_post requires a non-empty body');
+        const mentions = Array.isArray(args.mentions)
+          ? args.mentions.filter((m): m is string => typeof m === 'string' && m.trim() !== '')
+          : undefined;
+        const statusTag =
+          args.statusTag === 'ready' ||
+          args.statusTag === 'bounce' ||
+          args.statusTag === 'done' ||
+          args.statusTag === 'note'
+            ? args.statusTag
+            : undefined;
+        const attachmentIds = Array.isArray(args.attachmentIds)
+          ? args.attachmentIds.filter((a): a is string => typeof a === 'string' && a.trim() !== '')
+          : undefined;
+        const result = await transport.post<Record<string, unknown>>(
+          '/api/machine/oar/board/post',
+          {
+            ...sessionBinding(),
+            body,
+            ...(mentions !== undefined ? { mentions } : {}),
+            ...(statusTag !== undefined ? { statusTag } : {}),
+            ...(attachmentIds !== undefined ? { attachmentIds } : {}),
+            clientMessageId: requestIdOf(args),
+          },
+        );
+        return JSON.stringify(result);
+      },
+    },
   ];
   const connectorTools: HostToolDefinition[] = (options?.connectorTools ?? []).map((tool) => ({
     name: tool.name,
@@ -585,7 +674,9 @@ export function createOarHostTools(
           signal: new AbortController().signal,
         });
   const helperTools =
-    options?.helperCrew === undefined ? [] : buildHelperHostTools(options.helperCrew);
+    worker.role === 'verifier' || options?.helperCrew === undefined
+      ? []
+      : buildHelperHostTools(options.helperCrew);
   return [...coreTools, ...connectorTools, ...machineHostTools, ...helperTools].map(guard);
 }
 
@@ -752,6 +843,7 @@ export function foregroundRunnerOptions(
           {
             cwd: worker.cwd,
             sessionId: worker.sessionId,
+            ...(worker.role !== undefined ? { role: worker.role } : {}),
             runEpoch: live.runEpoch,
             isClosed: live.isClosed,
             onSessionClosed: live.onSessionClosed,

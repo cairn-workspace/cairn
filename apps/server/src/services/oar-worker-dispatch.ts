@@ -23,6 +23,8 @@ import {
   type OarWorkerShipSpec,
   type OarWorkerWorkspace,
   oarWorkerDispatchResponseSchema,
+  PEER_SWARM_AUTHOR_SYSTEM_NOTE,
+  PEER_SWARM_VERIFIER_SYSTEM_NOTE,
   PROVIDER_OAUTH_PRESET_IDS,
   projectMergeConfigSchema,
   RETRY_PARKED_MARK,
@@ -33,6 +35,7 @@ import {
   type SecretBox,
   type StreamRecord,
   type TodoRecord,
+  VERIFIER_DISALLOWED_TOOLS,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -49,6 +52,7 @@ import {
   session,
   team,
   todo,
+  todoSwarmState,
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
@@ -447,6 +451,8 @@ export function runnersInProtocolWindow<T extends RunnerRow>(connected: readonly
 
 /** Owner dispatch may scope a worker to a project; instructions travel append-only. */
 export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
+  role?: 'worker' | 'verifier';
+  workspaceOverride?: OarWorkerWorkspace;
   projectId?: string;
   parentChiefThreadId?: string | null;
   runtime?: HarnessRuntime;
@@ -1176,7 +1182,7 @@ export function buildOarWorkerEventPlan(
   },
 ): { event: MachineOarWorkerEvent; recordMetadata: () => void } {
   const row = deps.db
-    .select({ teamId: session.teamId })
+    .select({ teamId: session.teamId, kind: session.kind })
     .from(session)
     .where(eq(session.id, input.sessionId))
     .get();
@@ -1196,19 +1202,23 @@ export function buildOarWorkerEventPlan(
       ? { model: canonicalHarnessWireModel(input.runtime, resolvedRaw.model) }
       : {}),
   };
+  const isVerifier = row.kind === 'verifier';
+  const effectiveWorkspaceOverride =
+    input.workspaceOverride ?? (isVerifier ? existingMeta?.workspace : undefined);
   const placement =
-    input.workspaceOverride !== undefined
-      ? ({ kind: 'repo-worktree', workspace: input.workspaceOverride } as const)
+    effectiveWorkspaceOverride !== undefined
+      ? ({ kind: 'repo-worktree', workspace: effectiveWorkspaceOverride } as const)
       : resolveOarWorkerPlacement(deps, {
           sessionId: input.sessionId,
           projectId: input.projectId,
         });
   const projectId = input.projectId;
+  const effectiveHelperPolicy = isVerifier ? 'none' : input.helperPolicy;
   const promptContext = buildOarAppendSystemPrompt(deps.db, {
     teamId: row.teamId,
     agentId: null,
     projectId,
-    ...(input.helperPolicy !== undefined ? { helperPolicy: input.helperPolicy } : {}),
+    ...(effectiveHelperPolicy !== undefined ? { helperPolicy: effectiveHelperPolicy } : {}),
   });
   const skillsDir = deps.dataDir ? join(deps.dataDir, 'skills') : null;
   const localSkills = skillsDir && existsSync(skillsDir) ? scanLocalSkills(skillsDir) : [];
@@ -1221,8 +1231,17 @@ export function buildOarWorkerEventPlan(
     },
   );
   const lazySkillsBlock = buildLazySkillsIndexBlock(enabledSkills);
+  const peerSwarmNote = isVerifier
+    ? PEER_SWARM_VERIFIER_SYSTEM_NOTE
+    : deps.db
+          .select({ todoId: todoSwarmState.todoId })
+          .from(todoSwarmState)
+          .where(eq(todoSwarmState.authorSessionId, input.sessionId))
+          .get() !== undefined
+      ? PEER_SWARM_AUTHOR_SYSTEM_NOTE
+      : null;
   const baseAppendPrompt =
-    [promptContext.appendSystemPrompt, lazySkillsBlock]
+    [promptContext.appendSystemPrompt, peerSwarmNote, lazySkillsBlock]
       .filter((part): part is string => Boolean(part?.trim()))
       .join('\n\n') || null;
   const appendSystemPrompt = UI_PROTOTYPE_PROMPT_RE.test(input.prompt)
@@ -1256,6 +1275,9 @@ export function buildOarWorkerEventPlan(
     ...(resolved.accountId !== undefined ? { accountId: resolved.accountId } : {}),
     ...(deps.commitIdentity !== undefined ? { commitIdentity: deps.commitIdentity } : {}),
     ...(input.ship !== undefined ? { ship: input.ship } : {}),
+    ...(isVerifier
+      ? { role: 'verifier' as const, disallowedTools: [...VERIFIER_DISALLOWED_TOOLS] }
+      : {}),
   });
   return {
     event,
@@ -1665,12 +1687,13 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
     `oar-worker-dispatch:${deps.teamId}`,
     body.clientMessageId,
     async () => {
+      const dispatchRole = body.role === 'verifier' ? 'verifier' : 'worker';
       const existing =
         body.clientMessageId === undefined
           ? undefined
           : deps.store.sessionByDispatchClientMessageId(
               deps.teamId,
-              'worker',
+              dispatchRole,
               body.clientMessageId,
             );
       if (existing !== undefined) return { row: existing, created: false };
@@ -1710,7 +1733,8 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
           requiredCapabilities: body.requiredCapabilities,
         },
       );
-      const { runner, workspaceOverride, rateLimited } = target;
+      const { runner, workspaceOverride: targetWorkspaceOverride, rateLimited } = target;
+      const workspaceOverride = body.workspaceOverride ?? targetWorkspaceOverride;
       const dedupKey = dispatchFingerprint({
         teamId: deps.teamId,
         parentChiefThreadId: body.parentChiefThreadId ?? null,
@@ -1751,7 +1775,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
       }
       const created = await deps.store.createSessionIfAbsent({
         teamId: deps.teamId,
-        kind: 'worker',
+        kind: dispatchRole,
         runtime: route.runtime,
         ...(runner !== null ? { machineId: runner.id } : {}),
         projectId,

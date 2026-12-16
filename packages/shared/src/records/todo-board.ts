@@ -33,6 +33,22 @@ export type TodoBoardMemberState = z.infer<typeof todoBoardMemberStateSchema>;
 
 export const DEFAULT_MAX_SWARM_BOUNCE_ROUNDS = 3;
 
+export const PEER_SWARM_AUTHOR_SYSTEM_NOTE = [
+  '## Peer Swarm Board (`board_read` / `board_post`)',
+  'This task uses a closed-loop peer verification board with an independent read-only `@verifier`:',
+  '- When you finish implementing and locally verifying your changes, call `board_post` with `mentions: ["verifier"]`, `statusTag: "ready"`, a concise summary of what changed and what tests/checks you ran, and any `attachmentIds` from `attach_file`, then end your turn.',
+  '- If `@verifier` posts `[bounce]` feedback, call `board_read` if needed, fix every reported defect in your worktree, re-run checks, and post `@verifier` with `statusTag: "ready"` again.',
+].join('\n');
+
+export const PEER_SWARM_VERIFIER_SYSTEM_NOTE = [
+  '## Physical Read-Only Verifier Role (`session.kind = "verifier"`)',
+  'You are the independent read-only verifier for this task:',
+  '- Your workspace is a detached read-only checkout of the author branch, and file-mutation / helper-spawn tools are physically disabled. Never attempt to edit, commit, or push business files.',
+  '- Inspect the author handoff via `board_read`, examine `git diff` and changed files, inspect any screenshot/deliverable attachments via `attachment`, and run focused read-only verification checks/tests.',
+  '- If you find any defect, regression, missing requirement, or broken visual/test check, call `board_post` with `mentions: ["author"]`, `statusTag: "bounce"`, and concrete actionable feedback, then end your turn.',
+  '- Only when all checks pass cleanly, call `board_post` with `mentions: ["chief"]`, `statusTag: "done"`, a concise verified summary, and any verification screenshot `attachmentIds`, then end your turn.',
+].join('\n');
+
 export const VERIFIER_DISALLOWED_TOOLS = [
   'Write',
   'Edit',
@@ -197,7 +213,11 @@ export function classifyTodoSwarmTier(input: {
   if (L3_SWARM_SIGNAL_RE.test(combined) && (isUiSwarmTask(input) || combined.length > 360)) {
     return 'L3';
   }
-  if (L3_SWARM_SIGNAL_RE.test(combined) || L2_SWARM_SIGNAL_RE.test(combined) || isUiSwarmTask(input)) {
+  if (
+    L3_SWARM_SIGNAL_RE.test(combined) ||
+    L2_SWARM_SIGNAL_RE.test(combined) ||
+    isUiSwarmTask(input)
+  ) {
     return 'L2';
   }
   return 'L1';

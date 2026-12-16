@@ -56,6 +56,7 @@ import {
   TERMINAL_QUOTA_PHASES,
 } from './quota-classifier.js';
 import { type RetryBuildSlice, todoRetryStateOf } from './retry-policy.js';
+import { hydrateTodoSwarmSummaries } from './todo-board.js';
 
 export type TodoRow = typeof todo.$inferSelect;
 
@@ -553,6 +554,10 @@ function todoRelations(deps: OarStatusDeps, rows: readonly TodoRow[]) {
   const orchestratingIds = rows.some((row) => row.phase === 'todo')
     ? activeOrchestrationTodoIds(db, teamIds.size === 1 ? rows[0]?.teamId : undefined)
     : new Set<string>();
+  const swarmSummaries = hydrateTodoSwarmSummaries(
+    { db, resolveModelId: (sid) => readOarSessionMetaModel(deps, sid) },
+    rows,
+  );
   return (row: TodoRow) => ({
     deliverables: row.latestBuildId === null ? undefined : deliverables.get(row.latestBuildId),
     githubLabelIds: (labels.get(row.id) ?? []).map((r) => r.labelId),
@@ -583,6 +588,7 @@ function todoRelations(deps: OarStatusDeps, rows: readonly TodoRow[]) {
     failureError: row.latestBuildId === null ? undefined : failureErrors.get(row.latestBuildId),
     usage: usage.get(row.id),
     orchestrating: orchestratingIds.has(row.id),
+    swarm: swarmSummaries.get(row.id),
   });
 }
 
@@ -666,6 +672,7 @@ function todoRecordOf(
     failureError,
     usage,
     orchestrating,
+    swarm,
   }: ReturnType<ReturnType<typeof todoRelations>>,
   now: number,
 ): TodoRecord & { section: TodoSection | null } {
@@ -723,8 +730,10 @@ function todoRecordOf(
         }
       : {}),
     ...(deliverables !== undefined ? { deliverables } : {}),
+    ...(swarm?.stage === 'approved' ? { verified: true } : {}),
     ...(ship !== undefined ? { ship } : {}),
     ...(execution !== undefined ? { execution } : {}),
+    ...(swarm !== undefined ? { swarm } : {}),
     ...(row.routeOverride != null ? { routeOverride: row.routeOverride } : {}),
     ...(row.request != null ? { request: row.request } : {}),
   };

@@ -464,6 +464,20 @@ export const gitPrim = {
     await runGitOk(args, { cwd: repoDir, timeoutMs: CHECKOUT_TIMEOUT_MS });
   },
 
+  async worktreeAddDetached(repoDir: string, dir: string, ref: string): Promise<void> {
+    await runGitOk(['worktree', 'add', '--detach', dir, ref], {
+      cwd: repoDir,
+      timeoutMs: CHECKOUT_TIMEOUT_MS,
+    });
+  },
+
+  async checkoutDetached(dir: string, ref: string): Promise<void> {
+    await runGitOk(['checkout', '--detach', '--force', ref], {
+      cwd: dir,
+      timeoutMs: CHECKOUT_TIMEOUT_MS,
+    });
+  },
+
   async exportTree(repoDir: string, ref: string, dir: string): Promise<void> {
     const indexFile = join(dir, '.cairn-export-index');
     const env = { GIT_INDEX_FILE: indexFile };
@@ -521,6 +535,18 @@ export const gitPrim = {
   async dirtyPaths(dir: string): Promise<string[]> {
     const out = await runGit(
       ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames'],
+      { cwd: dir, timeoutMs: META_TIMEOUT_MS },
+    );
+    if (out.code !== 0) throw new Error(gitFailureMessage('status', out, META_TIMEOUT_MS));
+    return out.stdout
+      .split('\0')
+      .filter((entry) => entry.length > 3)
+      .map((entry) => entry.slice(3));
+  },
+
+  async trackedDirtyPaths(dir: string): Promise<string[]> {
+    const out = await runGit(
+      ['status', '--porcelain=v1', '-z', '--untracked-files=no', '--no-renames'],
       { cwd: dir, timeoutMs: META_TIMEOUT_MS },
     );
     if (out.code !== 0) throw new Error(gitFailureMessage('status', out, META_TIMEOUT_MS));

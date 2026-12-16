@@ -218,6 +218,8 @@ const INFERRED_ROUTES = [
   'PUT /api/teams/{id}/chief/threads/{tid}/model',
   'GET /api/todos/{id}/model',
   'PUT /api/todos/{id}/model',
+  'GET /api/todos/{id}/board',
+  'POST /api/todos/{id}/board',
   'GET /api/teams/{id}/usage/conversations',
   'POST /api/builds/{id}/tasks/{taskId}/stop',
   'GET /api/teams/{id}/model-sources',

@@ -4,11 +4,13 @@ import {
   IN_PROGRESS_PHASES,
   isStartedTodo,
   needsYouQuerySchema,
+  postTodoBoardMessageBodySchema,
   resumedAtBodySchema,
   runTodoOnBodySchema,
   type TodoRecord,
   tasksQuerySchema,
   threadMessageBodySchema,
+  todoBoardQuerySchema,
 } from '@cairn/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -33,7 +35,8 @@ import {
 import { requireCoordinatorRule } from './services/chief/helpers.js';
 import { setTaskModel, syncWorkerSessionModel, taskModel } from './services/conversation-model.js';
 import { listNeedsYou } from './services/needs-you.js';
-import { oarStreamStoreOf } from './services/oar-worker-dispatch-context.js';
+import { handleOwnerBoardDoorbell } from './services/oar-peer-swarm.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from './services/oar-worker-dispatch-context.js';
 import { orchestrateTodo } from './services/orchestrate.js';
 import { PhaseTransitionError } from './services/phase.js';
 import { assertProjectWritable } from './services/project-writable.js';
@@ -42,6 +45,7 @@ import { assertPlatformUnlocked } from './services/routing-rules.js';
 import { moveTaskToMachine } from './services/task-move.js';
 import { listTasks } from './services/tasks.js';
 import { messageThreadAsUser } from './services/thread-message.js';
+import { appendTodoBoardMessage, readTodoBoard } from './services/todo-board.js';
 import {
   createTodo,
   deleteTodo,
@@ -277,6 +281,68 @@ export function createTodoRoutes(ctx: AppContext) {
       }
       if (!record) throw notFound(`todo ${id}`);
       return c.json({ state: 'done' as const, todo: record });
+    })
+    .get('/api/todos/:id/board', conditionalGet(), zodQuery(todoBoardQuerySchema), (c) => {
+      const id = c.req.param('id');
+      const teamTodo = requireTeamTodo(ctx.db, id, ctx.team.id);
+      return c.json(
+        readTodoBoard(
+          { db: ctx.db, hub: ctx.hub, store: oarStreamStoreOf(ctx) },
+          teamTodo,
+          c.req.valid('query'),
+        ),
+      );
+    })
+    .post('/api/todos/:id/board', zodJson(postTodoBoardMessageBodySchema), async (c) => {
+      const id = c.req.param('id');
+      const teamTodo = requireTeamTodo(ctx.db, id, ctx.team.id);
+      if (teamTodo.archivedAt !== null) throw taskArchived();
+      assertProjectWritable(svc.db, teamTodo.teamId, teamTodo.projectId);
+      const body = c.req.valid('json');
+      const appended = appendTodoBoardMessage(
+        {
+          db: ctx.db,
+          hub: ctx.hub,
+          store: oarStreamStoreOf(ctx),
+          readTodo: (todoId) => getTodo(svc, todoId),
+        },
+        {
+          todoId: teamTodo.id,
+          teamId: teamTodo.teamId,
+          senderKind: 'owner',
+          senderName: svc.user.displayName,
+          sessionId: null,
+          ...body,
+        },
+      );
+      if (!appended.duplicate) {
+        const record = getTodo(svc, id);
+        if (record !== null) {
+          await handleOwnerBoardDoorbell(
+            {
+              db: ctx.db,
+              hub: ctx.hub,
+              user: ctx.user,
+              machineHub: ctx.machineHub,
+              ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+              store: oarStreamStoreOf(ctx),
+              dataDir: ctx.dataDir,
+            },
+            oarWorkerDispatchOf(ctx),
+            record,
+            appended.message,
+          );
+        }
+      }
+      return c.json(
+        {
+          message: appended.message,
+          head: appended.head,
+          summary: appended.summary,
+          members: appended.members,
+        },
+        201,
+      );
     })
     .delete('/api/todos/:id', (c) => {
       const id = c.req.param('id');

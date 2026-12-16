@@ -80,6 +80,7 @@ import type { MachineWakeHub } from './machine-wake-hub.js';
 import { connectorSlugs } from './mcp-servers.js';
 import { readMemoryDocument } from './memory-files.js';
 import { executeMemorySearchTool, executeMemoryWriteTool } from './memory-tools-vnext.js';
+import { seedTodoPeerSwarmOnDispatch } from './oar-peer-swarm.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import {
   dispatchOarWorker,
@@ -1351,6 +1352,16 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           ...(targetTodoId !== undefined ? { targetTodoId } : {}),
           ...(routeOverrideUpdate !== undefined ? { routeOverrideUpdate } : {}),
         });
+        if (linkedTodo !== null) {
+          const hasRepoWorkspace =
+            deps.store.readSessionMetadata(dispatched.workerSessionId)?.workspace !== undefined ||
+            Boolean(resolvedProject?.repoKind);
+          seedTodoPeerSwarmOnDispatch(deps.db, {
+            todo: linkedTodo,
+            authorSessionId: dispatched.workerSessionId,
+            hasRepoWorkspace,
+          });
+        }
         const todoResult =
           linkedTodo !== null
             ? {

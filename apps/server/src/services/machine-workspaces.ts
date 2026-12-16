@@ -1,6 +1,6 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { machine, project, session, todo } from '../db/schema.js';
+import { machine, project, session, todo, todoSwarmState } from '../db/schema.js';
 import { notFound } from '../lib/errors.js';
 
 const ACTIVE_OAR_SESSION_STATUSES = new Set<string>([
@@ -62,7 +62,7 @@ export function listReclaimableMachineWorkspaces(
       runEpoch: session.runEpoch,
     })
     .from(session)
-    .where(and(eq(session.teamId, input.teamId), eq(session.kind, 'worker')))
+    .where(and(eq(session.teamId, input.teamId), inArray(session.kind, ['worker', 'verifier'])))
     .all();
 
   const teamTodos = db
@@ -76,9 +76,26 @@ export function listReclaimableMachineWorkspaces(
     .where(eq(todo.teamId, input.teamId))
     .all();
 
+  const todoById = new Map<string, (typeof teamTodos)[number]>(teamTodos.map((t) => [t.id, t]));
   const todoByBuildId = new Map<string, (typeof teamTodos)[number]>();
   for (const t of teamTodos) {
     if (t.latestBuildId !== null) todoByBuildId.set(t.latestBuildId, t);
+  }
+  const swarmRows = db
+    .select({
+      todoId: todoSwarmState.todoId,
+      stage: todoSwarmState.stage,
+      authorSessionId: todoSwarmState.authorSessionId,
+      verifierSessionId: todoSwarmState.verifierSessionId,
+    })
+    .from(todoSwarmState)
+    .where(eq(todoSwarmState.teamId, input.teamId))
+    .all();
+  for (const sr of swarmRows) {
+    const t = todoById.get(sr.todoId);
+    if (t === undefined) continue;
+    if (sr.authorSessionId !== null) todoByBuildId.set(sr.authorSessionId, t);
+    if (sr.verifierSessionId !== null) todoByBuildId.set(sr.verifierSessionId, t);
   }
 
   const archivedProjects = new Set<string>(
@@ -96,6 +113,11 @@ export function listReclaimableMachineWorkspaces(
     if (!ACTIVE_OAR_SESSION_STATUSES.has(worker.status)) continue;
     const linked = todoByBuildId.get(worker.id);
     if (linked !== undefined) activeTodoIds.add(linked.id);
+  }
+  for (const sr of swarmRows) {
+    if (sr.stage === 'verifying' || sr.stage === 'bounced') {
+      activeTodoIds.add(sr.todoId);
+    }
   }
 
   const filterSet =
@@ -116,7 +138,7 @@ export function listReclaimableMachineWorkspaces(
           .where(
             and(
               eq(session.teamId, input.teamId),
-              eq(session.kind, 'worker'),
+              inArray(session.kind, ['worker', 'verifier']),
               inArray(session.id, [...filterSet]),
             ),
           )

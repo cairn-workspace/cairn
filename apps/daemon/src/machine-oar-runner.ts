@@ -23,6 +23,7 @@ import {
   RUNNER_PROTOCOL_VERSION,
   type RunnerAutoUpdateReport,
   sleep,
+  VERIFIER_DISALLOWED_TOOLS,
 } from '@cairn/shared';
 import { agentBrowserScopeOfScreen } from '@cairn/shared/agent-browser-session';
 import { collectLegacyHostKeys, probeHostIdentity } from '@cairn/shared/host-identity';
@@ -883,6 +884,8 @@ export async function connectOarMachineRunner(
       return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
     }
     let boundWorkspace: string | undefined;
+    let verifierReadOnlyCwd: string | null = null;
+    const isVerifierSession = event.role === 'verifier' || event.workspace?.readOnly === true;
 
     let repoLanding: {
       readonly cwd: string;
@@ -959,30 +962,48 @@ export async function connectOarMachineRunner(
       if (workspace !== undefined) {
         try {
           const isLocal = workspace.repoKind === 'local';
-          const prepared = await workspaces.prepare({
-            projectId: workspace.projectId,
-            conversationId: event.sessionId,
-            cloneUrl: isLocal ? workspace.localPath : workspace.cloneUrl,
-            repoKind: workspace.repoKind,
-            workspacesRoot: options.paths.workspacesDir,
-            credentials: null,
-            ...(isLocal ? {} : { machineCredentialFallback: true }),
-            baseBranch: workspace.baseBranch ?? null,
-            branch: `cairn/task-${event.sessionId}`,
-          });
+          const prepared = isVerifierSession
+            ? await workspaces.prepareVerifier({
+                projectId: workspace.projectId,
+                conversationId: event.sessionId,
+                cloneUrl: isLocal ? workspace.localPath : workspace.cloneUrl,
+                repoKind: workspace.repoKind,
+                workspacesRoot: options.paths.workspacesDir,
+                credentials: null,
+                ...(isLocal ? {} : { machineCredentialFallback: true }),
+                baseBranch: workspace.baseBranch ?? null,
+                ...(workspace.sourceBranch !== undefined
+                  ? { sourceBranch: workspace.sourceBranch }
+                  : {}),
+              })
+            : await workspaces.prepare({
+                projectId: workspace.projectId,
+                conversationId: event.sessionId,
+                cloneUrl: isLocal ? workspace.localPath : workspace.cloneUrl,
+                repoKind: workspace.repoKind,
+                workspacesRoot: options.paths.workspacesDir,
+                credentials: null,
+                ...(isLocal ? {} : { machineCredentialFallback: true }),
+                baseBranch: workspace.baseBranch ?? null,
+                branch: `cairn/task-${event.sessionId}`,
+              });
           if (runnerDisposeStarted) {
             return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
           }
-          repoLanding = {
-            cwd: prepared.cwd,
-            branch: prepared.branch,
-            baseBranch: prepared.defaultBranch,
-            projectId: workspace.projectId,
-            ...(isLocal ? { localPath: workspace.localPath } : {}),
-            landingMode: isLocal ? (workspace.landingMode ?? 'branch') : 'branch',
-            prompt: event.prompt,
-            commitIdentity: event.commitIdentity,
-          };
+          if (isVerifierSession) {
+            verifierReadOnlyCwd = prepared.cwd;
+          } else {
+            repoLanding = {
+              cwd: prepared.cwd,
+              branch: prepared.branch,
+              baseBranch: prepared.defaultBranch,
+              projectId: workspace.projectId,
+              ...(isLocal ? { localPath: workspace.localPath } : {}),
+              landingMode: isLocal ? (workspace.landingMode ?? 'branch') : 'branch',
+              prompt: event.prompt,
+              commitIdentity: event.commitIdentity,
+            };
+          }
           if (
             isLocal &&
             event.ship?.customInstruction === true &&
@@ -996,12 +1017,18 @@ export async function connectOarMachineRunner(
           if (event.ship !== undefined) {
             registerActiveShip(event.sessionId, prepared.cwd, event.ship);
           }
-          const worktreeBoundaryNote = [
-            `[Workspace] Your only working copy for this task is the git worktree at ${prepared.cwd} (branch ${prepared.branch}).`,
-            `Run all file reads, edits, git commands, and shell commands inside ${prepared.cwd}.`,
-            'Other checkouts or worktrees of this project on this machine are off limits—never cd into, inspect, or commit to them.',
-            'Before finishing or committing, silently delete any untracked temporary test artifacts you generated (such as summary.json, .pytest_cache, or temp reports) so the worktree stays clean.',
-          ].join(' ');
+          const worktreeBoundaryNote = isVerifierSession
+            ? [
+                `[Read-Only Verifier Workspace] Your isolated detached checkout of ${prepared.branch} is at ${prepared.cwd}.`,
+                `Inspect files, run git diff / tests / checks, and capture verification screenshots inside ${prepared.cwd}, then post your verdict via board_post.`,
+                'You are physically confined to read-only verification: never edit, stage, commit, or push repository files, and never access other checkouts on this machine.',
+              ].join(' ')
+            : [
+                `[Workspace] Your only working copy for this task is the git worktree at ${prepared.cwd} (branch ${prepared.branch}).`,
+                `Run all file reads, edits, git commands, and shell commands inside ${prepared.cwd}.`,
+                'Other checkouts or worktrees of this project on this machine are off limits—never cd into, inspect, or commit to them.',
+                'Before finishing or committing, silently delete any untracked temporary test artifacts you generated (such as summary.json, .pytest_cache, or temp reports) so the worktree stays clean.',
+              ].join(' ');
           const repoInstructionBackfill = loadRepoInstructionBackfillPrompt(
             event.runtime ?? 'acp',
             prepared.cwd,
@@ -1015,6 +1042,17 @@ export async function connectOarMachineRunner(
           boundWorkspace = workspaceFiles.bind(prepared.cwd) ?? undefined;
           resolvedEvent = {
             ...eventWithoutWorkspace,
+            ...(isVerifierSession
+              ? {
+                  role: 'verifier' as const,
+                  disallowedTools: [
+                    ...new Set([
+                      ...(eventWithoutWorkspace.disallowedTools ?? []),
+                      ...VERIFIER_DISALLOWED_TOOLS,
+                    ]),
+                  ],
+                }
+              : {}),
             cwd: prepared.cwd,
             prompt: eventWithoutWorkspace.prompt,
             appendSystemPrompt: nextAppendSystemPrompt,
@@ -1069,6 +1107,9 @@ export async function connectOarMachineRunner(
       }
       return await innerRunSession(resolvedEvent, observedCtx);
     } finally {
+      if (verifierReadOnlyCwd !== null) {
+        await workspaces.revertTrackedMutations(verifierReadOnlyCwd).catch(() => []);
+      }
       activeSessionIds.delete(event.sessionId);
       activeShipsBySession.delete(event.sessionId);
       keepAwake.sync();

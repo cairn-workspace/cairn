@@ -1259,6 +1259,16 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/oar/board/read',
+    reason: '[design] OAR runner host-tool peer swarm board read for its owned session',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/oar/board/post',
+    reason: '[design] OAR runner host-tool peer swarm board post for its owned session',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/oar/mentions/read',
     reason: '[design] OAR runner host-tool mention read for its owned session',
   },
