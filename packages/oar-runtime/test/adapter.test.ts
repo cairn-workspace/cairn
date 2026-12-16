@@ -458,4 +458,63 @@ describe('shared OAR session adapter', () => {
     expect(appends.length).toBeGreaterThan(0);
     expect(appends.every((input) => input.runEpoch === 4)).toBe(true);
   });
+
+  test('isolates failing resolveStdioMcpServers proxies without crashing the worker session', async () => {
+    const session = new FakeOarSession();
+    const client: OarRuntimeClient = {
+      probeInstallation: async () => INSTALLATION,
+      openSession: async () => session,
+    };
+    const directory = mkdtempSync(join(tmpdir(), 'cairn-oar-stdio-isolate-'));
+    const failedMcp: Array<[string, string]> = [];
+    try {
+      const result = await runOarSession(
+        {
+          sessionId: 'sess-isolate',
+          runEpoch: 1,
+          prompt: 'Continue despite broken stdio mcp',
+          cwd: '/tmp/project',
+        },
+        {
+          createClient: () => client,
+          append: (input) =>
+            Promise.resolve({
+              sessionId: input.sessionId,
+              runEpoch: input.runEpoch,
+              accepted: input.records.length,
+              duplicates: 0,
+              lastGlobalSeq: input.records.length,
+            }),
+          reportStatus: async () => undefined,
+          retryBaseMs: 0,
+          retryMaxMs: 0,
+          sleep: async () => {},
+          resolveStdioMcpServers: async () => [
+            {
+              slug: 'broken-local',
+              command: process.execPath,
+              args: [join(directory, 'nonexistent-mcp-entry.mjs')],
+              env: {},
+            },
+          ],
+          onMcpStartupFailure: (failures) => {
+            for (const entry of failures.entries()) {
+              failedMcp.push(entry);
+            }
+          },
+          hostToolsBridge: {
+            directory,
+            runnerCommand: 'cairn',
+            tools: [],
+          },
+        },
+      );
+
+      expect(result.status).toBe('completed');
+      expect(session.promptCalls.length).toBeGreaterThan(0);
+      expect(failedMcp).toEqual([['broken-local', 'failed']]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
 });

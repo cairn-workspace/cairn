@@ -1002,7 +1002,11 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       },
       'OAR worker credential requested',
     );
-    const stdioMcpServers = stdioMcpServerSpecs({ db: ctx.db, box: ctx.secretBox }, runner.teamId);
+    const stdioMcpServers = stdioMcpServerSpecs(
+      { db: ctx.db, box: ctx.secretBox },
+      runner.teamId,
+      runner.id,
+    );
     if (bound.runtime === 'pi') {
       const linkedTodo =
         metadata?.projectId !== undefined && metadata?.model !== undefined

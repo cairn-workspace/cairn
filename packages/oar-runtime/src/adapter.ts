@@ -1325,8 +1325,16 @@ export async function runOarWorkerSession(
               runEpoch: resolvedInput.runEpoch,
             })
           : [];
+      const failedStdioMcp = new Map<string, McpStartupStatus>();
       for (const spec of stdioSpecs) {
-        stdioMcpProxies.push(await startStdioMcpProxy(spec));
+        try {
+          stdioMcpProxies.push(await startStdioMcpProxy(spec));
+        } catch {
+          failedStdioMcp.set(spec.slug, 'failed');
+        }
+      }
+      if (failedStdioMcp.size > 0) {
+        options.onMcpStartupFailure?.(failedStdioMcp);
       }
       const extraTools = stdioMcpProxies.flatMap((proxy) => proxy.tools);
       const hostTools = extraTools.length > 0 ? [...baseTools, ...extraTools] : baseTools;

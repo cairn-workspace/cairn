@@ -1443,6 +1443,7 @@ export async function connectorEndpointBySlug(
 export function stdioMcpServerSpecs(
   deps: Pick<McpConnectorDeps, 'db' | 'box'>,
   teamId: string,
+  machineId?: string,
 ): Array<{ slug: string; command: string; args: string[]; env: Record<string, string> }> {
   const specs: Array<{
     slug: string;
@@ -1459,6 +1460,18 @@ export function stdioMcpServerSpecs(
       row.command.trim() === ''
     ) {
       continue;
+    }
+    if (machineId !== undefined) {
+      if (
+        Array.isArray(row.machineIds) &&
+        row.machineIds.length > 0 &&
+        !row.machineIds.includes(machineId)
+      ) {
+        continue;
+      }
+      if (row.machineAvailability?.[machineId]?.available === false) {
+        continue;
+      }
     }
     try {
       const env =

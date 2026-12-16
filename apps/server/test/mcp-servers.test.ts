@@ -541,3 +541,144 @@ test('stepConnectorEndpoints ignores disabled HTTP connectors', async () => {
     s.dispose();
   }
 });
+
+test('stdioMcpServerSpecs filters connectors by machineIds and machineAvailability when machineId is provided', async () => {
+  const dir = makeTestTempDir('cairn-mcp-stdio-machine-');
+  const mcpConfigPath = join(dir, 'claude.json');
+  writeFileSync(mcpConfigPath, JSON.stringify({ mcpServers: {} }), 'utf8');
+  const s = bootServer({ mcpConfigPath });
+  try {
+    const now = Date.now();
+    s.db
+      .insert(mcpConnector)
+      .values([
+        {
+          id: 'mac-only-1',
+          teamId: s.team.id,
+          slug: 'iphone-use',
+          label: 'iphone-use',
+          catalogId: null,
+          transport: 'stdio',
+          url: null,
+          command: 'python3',
+          args: ['/Users/test-user/iphone_use.py'],
+          scope: 'global',
+          projectId: null,
+          enabled: true,
+          machineIds: ['machine-mac'],
+          origin: 'local',
+          sourceHarness: 'codex',
+          sourceMachineId: 'machine-mac',
+          machineAvailability: null,
+          headerNames: [],
+          valuesCipher: null,
+          authKind: 'none',
+          status: 'unchecked',
+          statusReason: null,
+          toolCount: null,
+          checkedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'linux-unavail-1',
+          teamId: s.team.id,
+          slug: 'missing-on-linux',
+          label: 'missing-on-linux',
+          catalogId: null,
+          transport: 'stdio',
+          url: null,
+          command: 'node',
+          args: ['/missing.js'],
+          scope: 'global',
+          projectId: null,
+          enabled: true,
+          machineIds: null,
+          origin: 'local',
+          sourceHarness: 'pi',
+          sourceMachineId: 'machine-mac',
+          machineAvailability: {
+            'machine-linux': { available: false, reason: 'command_not_found', checkedAt: now },
+            'machine-mac': { available: true, reason: null, checkedAt: now },
+          },
+          headerNames: [],
+          valuesCipher: null,
+          authKind: 'none',
+          status: 'unchecked',
+          statusReason: null,
+          toolCount: null,
+          checkedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'linux-ok-1',
+          teamId: s.team.id,
+          slug: 'linux-tool',
+          label: 'linux-tool',
+          catalogId: null,
+          transport: 'stdio',
+          url: null,
+          command: 'npx',
+          args: ['-y', '@acme/linux-tool'],
+          scope: 'global',
+          projectId: null,
+          enabled: true,
+          machineIds: ['machine-linux'],
+          origin: 'local',
+          sourceHarness: 'pi',
+          sourceMachineId: 'machine-linux',
+          machineAvailability: {
+            'machine-linux': { available: true, reason: null, checkedAt: now },
+          },
+          headerNames: [],
+          valuesCipher: null,
+          authKind: 'none',
+          status: 'unchecked',
+          statusReason: null,
+          toolCount: null,
+          checkedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'global-all-1',
+          teamId: s.team.id,
+          slug: 'global-tool',
+          label: 'global-tool',
+          catalogId: null,
+          transport: 'stdio',
+          url: null,
+          command: 'npx',
+          args: ['-y', '@acme/global-tool'],
+          scope: 'global',
+          projectId: null,
+          enabled: true,
+          machineIds: [],
+          origin: 'cairn',
+          sourceHarness: null,
+          sourceMachineId: null,
+          machineAvailability: null,
+          headerNames: [],
+          valuesCipher: null,
+          authKind: 'none',
+          status: 'unchecked',
+          statusReason: null,
+          toolCount: null,
+          checkedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    const linuxSpecs = stdioMcpServerSpecs(
+      { db: s.db, box: s.secretBox },
+      s.team.id,
+      'machine-linux',
+    );
+    expect(linuxSpecs.map((spec) => spec.slug)).toEqual(['global-tool', 'linux-tool']);
+  } finally {
+    s.dispose();
+  }
+});
