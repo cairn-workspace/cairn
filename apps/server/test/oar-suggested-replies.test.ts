@@ -1,10 +1,12 @@
 import type { AvailableInstallation, RawEvent, Runtime, SessionOptions } from '@cairn/oar-runtime';
+import { QUICK_REPLIES_MAX, QUICK_REPLY_MAX_CHARS } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { openMemoryDb } from '../src/db/client.js';
 import { chief, chiefMessage, chiefThread } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
 import { nowMs } from '../src/lib/ids.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
 import { generateAndStoreSuggestedReplies } from '../src/services/oar-suggested-replies.js';
 
 function seedConversation(db: ReturnType<typeof openMemoryDb>, threadId = 'chief-qr-1') {
@@ -35,8 +37,10 @@ function seedConversation(db: ReturnType<typeof openMemoryDb>, threadId = 'chief
 function fakeNoToolsRuntime(replyText: string | (() => never)): {
   runtime: Runtime;
   openedOptions: SessionOptions[];
+  prompts: string[];
 } {
   const openedOptions: SessionOptions[] = [];
+  const prompts: string[] = [];
   const runtime = {
     async installation() {
       return { kind: 'available', version: '1.0.0-fake' } as unknown as AvailableInstallation;
@@ -54,7 +58,8 @@ function fakeNoToolsRuntime(replyText: string | (() => never)): {
           observers.add(fn);
           return () => observers.delete(fn);
         },
-        async prompt() {
+        async prompt(input: string) {
+          prompts.push(input);
           const text = typeof replyText === 'function' ? replyText() : replyText;
           emit({
             kind: 'frame',
@@ -81,7 +86,7 @@ function fakeNoToolsRuntime(replyText: string | (() => never)): {
       };
     },
   } as unknown as Runtime;
-  return { runtime, openedOptions };
+  return { runtime, openedOptions, prompts };
 }
 
 describe('oar post-turn suggested replies', () => {
@@ -325,20 +330,86 @@ describe('oar post-turn suggested replies', () => {
       '```',
     ].join('\n');
 
+    const readonlyReplies = await generateAndStoreSuggestedReplies(
+      { db, runtimeOverride: runtime },
+      {
+        threadId,
+        stepId: 's-genui-readonly',
+        kind: 'user',
+        status: 'completed',
+        suppressNoop: false,
+        userPrompt: '给我看原型',
+        assistantText: readonlyGenui,
+      },
+    );
+    expect(readonlyReplies).toEqual(['不应生成']);
+    expect(openedOptions).toHaveLength(1);
+  });
+
+  test('caps parsed replies at QUICK_REPLIES_MAX, forwards cwd & registry, states <= max chars, and logs unusable non-empty output', async () => {
+    const db = openMemoryDb();
+    const threadId = seedConversation(db);
+    const { runtime, openedOptions, prompts } = fakeNoToolsRuntime(
+      '["One","Two","Three","Four","Five"]',
+    );
+    const registry = createCoordinatorRuntimeRegistry({ piRuntime: runtime });
+
+    const replies = await generateAndStoreSuggestedReplies(
+      { db, registry },
+      {
+        threadId,
+        stepId: 's-cap-and-forward',
+        kind: 'user',
+        status: 'completed',
+        suppressNoop: false,
+        userPrompt: '下一步可以做什么？',
+        assistantText: '已完成检查，接下来可以运行回归测试、合并代码或查看日志详情。',
+        cwd: '/tmp/suggested-replies-cwd',
+      },
+    );
+
+    expect(replies).toHaveLength(QUICK_REPLIES_MAX);
+    expect(replies).toEqual(['One', 'Two', 'Three']);
+    expect(openedOptions[0]?.cwd).toBe('/tmp/suggested-replies-cwd');
+    expect(prompts[0]).toContain(`each <= ${QUICK_REPLY_MAX_CHARS} characters`);
+
+    const info = vi.fn();
+    const { runtime: badRuntime } = fakeNoToolsRuntime('plain text not json');
     expect(
       await generateAndStoreSuggestedReplies(
-        { db, runtimeOverride: runtime },
+        { db, runtimeOverride: badRuntime, logger: { info } },
         {
           threadId,
-          stepId: 's-genui-readonly',
+          stepId: 's-unusable-log',
           kind: 'user',
           status: 'completed',
           suppressNoop: false,
-          userPrompt: '画一个只读原型',
-          assistantText: readonlyGenui,
+          userPrompt: '请给我建议',
+          assistantText: '我已经整理好了两套详细方案供你对比和选择，请查看下方细节。',
         },
       ),
-    ).toEqual(['不应生成']);
-    expect(openedOptions).toHaveLength(1);
+    ).toEqual([]);
+    expect(info).toHaveBeenCalledWith(
+      expect.objectContaining({ stepId: 's-unusable-log', sample: 'plain text not json' }),
+      'post-turn suggested replies returned no usable items',
+    );
+
+    info.mockClear();
+    const { runtime: emptyRuntime } = fakeNoToolsRuntime('[]');
+    expect(
+      await generateAndStoreSuggestedReplies(
+        { db, runtimeOverride: emptyRuntime, logger: { info } },
+        {
+          threadId,
+          stepId: 's-empty-array',
+          kind: 'user',
+          status: 'completed',
+          suppressNoop: false,
+          userPrompt: '请给我建议',
+          assistantText: '我已经整理好了两套详细方案供你对比和选择，请查看下方细节。',
+        },
+      ),
+    ).toEqual([]);
+    expect(info).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { describeDispatchOutcome } from '../src/services/coordinator-tool-summary.js';
+import {
+  describeDispatchOutcome,
+  describeInspectStatus,
+  describeSteerOutcome,
+  describeStopOutcome,
+} from '../src/services/coordinator-tool-summary.js';
 
 const STARTED = 'Started on tw-dev; Cairn will report back automatically when it finishes.';
 
@@ -35,5 +40,60 @@ describe('describeDispatchOutcome', () => {
     expect(
       plain.summary.startsWith('a/x is unavailable, so this task uses the next top model b/y.'),
     ).toBe(true);
+  });
+});
+
+describe('describeSteerOutcome', () => {
+  test('formats live_steer, followup_queued, and followup_resume with and without trimmed host', () => {
+    expect(describeSteerOutcome({ mode: 'live_steer', machineName: ' tw-dev ' })).toBe(
+      'Follow-up message delivered to the running task on tw-dev.',
+    );
+    expect(describeSteerOutcome({ mode: 'live_steer', machineName: '   ' })).toBe(
+      'Follow-up message delivered to the running task.',
+    );
+    expect(describeSteerOutcome({ mode: 'followup_queued', machineName: 'macmini' })).toBe(
+      'Follow-up received; it will continue on macmini after the current step finishes.',
+    );
+    expect(describeSteerOutcome({ mode: 'followup_queued', machineName: null })).toBe(
+      'Follow-up received; it will continue after the current step finishes.',
+    );
+    expect(describeSteerOutcome({ mode: 'followup_resume', machineName: 'tw-dev' })).toBe(
+      'Follow-up sent; the task resumed on tw-dev and will report back automatically when finished.',
+    );
+    expect(describeSteerOutcome({ mode: 'followup_resume' })).toBe(
+      'Follow-up sent; the task resumed on an online computer and will report back automatically when finished.',
+    );
+  });
+});
+
+describe('describeStopOutcome', () => {
+  test('distinguishes delivered, already stopped, and pending stop', () => {
+    expect(describeStopOutcome({ status: 'active', delivered: true })).toBe(
+      'Stop request sent; the task is shutting down now.',
+    );
+    expect(describeStopOutcome({ status: 'disposed', delivered: false })).toBe(
+      'The task is already stopped.',
+    );
+    expect(describeStopOutcome({ status: 'failed', delivered: false })).toBe(
+      'The task is already stopped.',
+    );
+    expect(describeStopOutcome({ status: 'active', delivered: false })).toBe(
+      'The task has been marked to stop.',
+    );
+  });
+});
+
+describe('describeInspectStatus', () => {
+  test('includes trimmed machine name when present and omits it when absent', () => {
+    expect(describeInspectStatus({ status: 'active', machineName: ' tw-dev ' })).toBe(
+      'Running on tw-dev.',
+    );
+    expect(describeInspectStatus({ status: 'active', machineName: '  ' })).toBe('Running.');
+    expect(describeInspectStatus({ status: 'parked_offline', machineName: 'macmini' })).toBe(
+      'Waiting because macmini is offline; will start automatically once it reconnects.',
+    );
+    expect(describeInspectStatus({ status: 'parked_offline', machineName: null })).toBe(
+      'Waiting because no computer is online; will start automatically once one reconnects.',
+    );
   });
 });
