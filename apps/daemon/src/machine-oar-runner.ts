@@ -721,13 +721,14 @@ export async function connectOarMachineRunner(
           const nextKey = JSON.stringify(converged.availability);
           lastReportedAvailability = converged.availability;
           if (prevKey !== nextKey && converged.availability.length > 0) {
-            await authenticated.client.syncSkillsAndMcp(
+            const availBundle = await authenticated.client.syncSkillsAndMcp(
               {
                 machineId: authenticated.machineId,
                 availability: converged.availability,
               },
               options.signal,
             );
+            lastSyncedRevision = availBundle.syncRevision;
           }
         } catch (error: unknown) {
           options.logger.machine(`skills/mcp sync failed: ${messageOf(error)}`);

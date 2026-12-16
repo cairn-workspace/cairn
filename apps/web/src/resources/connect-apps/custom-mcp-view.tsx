@@ -56,7 +56,7 @@ export function CustomMcpView({
                   ? [connector.command ?? '', ...(connector.args ?? [])].join(' ').trim()
                   : hostOf(connector.url ?? '');
               const unavailable =
-                connector.machineAvailability !== undefined &&
+                connector.machineAvailability != null &&
                 Object.values(connector.machineAvailability).some((a) => !a.available);
               const scopeLabel = connector.scope === 'project' ? t('项目') : t('全局');
               const originLabel =

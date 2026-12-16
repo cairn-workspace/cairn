@@ -83,6 +83,9 @@ export function mapSkills(rows: SkillRecord[]): SkillRow[] {
   return rows.map((s) => ({
     name: s.name,
     description: s.description ?? '',
+    ...(s.enabled !== undefined ? { enabled: s.enabled } : {}),
+    ...(s.origin !== undefined ? { origin: s.origin } : {}),
+    ...(s.sourceHarness !== undefined ? { sourceHarness: s.sourceHarness } : {}),
     ...(s.computerName !== undefined ? { computerName: s.computerName } : {}),
     ...(s.source !== undefined ? { source: s.source } : {}),
     ...(s.lifecycle !== undefined ? { lifecycle: s.lifecycle } : {}),

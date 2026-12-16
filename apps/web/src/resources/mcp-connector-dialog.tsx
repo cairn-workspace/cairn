@@ -13,7 +13,7 @@ import { cn } from 'cn';
 import { ChevronDown, Plus, X } from 'lucide-react';
 import { type ClipboardEvent, type MouseEvent, type Ref, useRef, useState } from 'react';
 import { ApiError } from '../api/client.js';
-import { useApiMutations } from '../api/hooks.js';
+import { useApiMutations, useMachines } from '../api/hooks.js';
 import { relativeTime } from '../board/rel-time.js';
 import { FORM_CONTROL_CLS, FormField, FormStack } from '../components/form-layout.js';
 import { SegmentedTabs } from '../components/segmented.js';
@@ -401,7 +401,9 @@ export function CustomServerDialog({
 }) {
   const { t } = useI18n();
   const mutations = useApiMutations(teamId);
+  const { data: machines = [] } = useMachines(teamId, live && teamId !== undefined);
   const [transport, setTransport] = useState<'http' | 'stdio'>('http');
+  const [selectedMachineIds, setSelectedMachineIds] = useState<string[]>([]);
   const [url, setUrl] = useState('');
   const [command, setCommand] = useState('');
   const [argsText, setArgsText] = useState('');
@@ -436,6 +438,11 @@ export function CustomServerDialog({
 
   const setHeader = (index: number, patch: Partial<HeaderDraft>) =>
     setHeaders((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+
+  const toggleMachineId = (machineId: string) =>
+    setSelectedMachineIds((prev) =>
+      prev.includes(machineId) ? prev.filter((id) => id !== machineId) : [...prev, machineId],
+    );
 
   const handleUrlPaste = async (event: ClipboardEvent<HTMLInputElement>) => {
     const raw = event.clipboardData.getData('text').trim();
@@ -512,6 +519,7 @@ export function CustomServerDialog({
             args,
             scope,
             enabled: true,
+            ...(selectedMachineIds.length > 0 ? { machineIds: selectedMachineIds } : {}),
             ...(kv ? { env: kv } : {}),
           }
         : {
@@ -521,6 +529,7 @@ export function CustomServerDialog({
             url: url.trim(),
             scope,
             enabled: true,
+            ...(selectedMachineIds.length > 0 ? { machineIds: selectedMachineIds } : {}),
             ...(kv ? { headers: kv } : {}),
           },
       {
@@ -694,34 +703,39 @@ export function CustomServerDialog({
                   onChange={(event) => setSlug(event.target.value)}
                 />
               </FormField>
-              <FormField label={t('请求头')} htmlFor="mcp-header-name-0">
+              <FormField
+                label={transport === 'stdio' ? t('环境变量') : t('请求头')}
+                htmlFor="mcp-header-name-0"
+              >
                 <div className="flex flex-col gap-2">
                   {headers.map((header, index) => (
                     <div key={index} className="flex items-center gap-2">
                       <Input
                         id={`mcp-header-name-${index}`}
-                        aria-label={t('请求头名称')}
+                        aria-label={transport === 'stdio' ? t('变量名') : t('请求头名称')}
                         spellCheck={false}
                         className={cn(FIELD_CLS, 'w-32 flex-none sm:w-40')}
                         value={header.name}
-                        placeholder="Authorization"
+                        placeholder={transport === 'stdio' ? t('例如：API_KEY') : 'Authorization'}
                         onChange={(event) => setHeader(index, { name: event.target.value })}
                       />
                       <Input
-                        aria-label={t('请求头的值')}
+                        aria-label={transport === 'stdio' ? t('变量值') : t('请求头的值')}
                         type="password"
                         autoComplete="off"
                         spellCheck={false}
                         className={cn(FIELD_CLS, 'min-w-0 flex-1')}
                         value={header.value}
-                        placeholder="Bearer …"
+                        placeholder={transport === 'stdio' ? t('例如：sk-…') : 'Bearer …'}
                         onChange={(event) => setHeader(index, { value: event.target.value })}
                       />
                       <Button
                         variant="ghost"
                         size="icon"
-                        aria-label={t('删除这个请求头')}
-                        title={t('删除这个请求头')}
+                        aria-label={
+                          transport === 'stdio' ? t('删除这个环境变量') : t('删除这个请求头')
+                        }
+                        title={transport === 'stdio' ? t('删除这个环境变量') : t('删除这个请求头')}
                         onClick={() => setHeaders((rows) => rows.filter((_, i) => i !== index))}
                       >
                         <X aria-hidden />
@@ -735,24 +749,53 @@ export function CustomServerDialog({
                     onClick={() => setHeaders((rows) => [...rows, { name: '', value: '' }])}
                   >
                     <Plus aria-hidden />
-                    {t('添加请求头')}
+                    {transport === 'stdio' ? t('添加环境变量') : t('添加请求头')}
                   </Button>
                 </div>
               </FormField>
-              <label
-                htmlFor="mcp-use-oauth"
-                className="flex items-center gap-2 text-ui text-foreground select-none"
-              >
-                <input
-                  id="mcp-use-oauth"
-                  type="checkbox"
-                  checked={useBrowserSignIn}
-                  disabled={filled.length > 0}
-                  onChange={(event) => setUseBrowserSignIn(event.target.checked)}
-                  className="size-4 accent-foreground"
-                />
-                <span>{t('通过浏览器登录授权')}</span>
-              </label>
+              {machines.length > 0 && (
+                <FormField
+                  label={t('仅在指定执行机生效')}
+                  htmlFor={machines[0] ? `mcp-machine-${machines[0].id}` : 'mcp-machine-filter'}
+                  help={t('留空表示同步到全部执行机')}
+                >
+                  <div data-testid="mcp-machine-filter" className="flex flex-col gap-2">
+                    {machines.map((machine) => (
+                      <label
+                        key={machine.id}
+                        htmlFor={`mcp-machine-${machine.id}`}
+                        className="flex items-center gap-2 text-ui text-foreground select-none"
+                      >
+                        <input
+                          id={`mcp-machine-${machine.id}`}
+                          data-testid={`mcp-machine-filter-${machine.id}`}
+                          type="checkbox"
+                          checked={selectedMachineIds.includes(machine.id)}
+                          onChange={() => toggleMachineId(machine.id)}
+                          className="size-4 accent-foreground"
+                        />
+                        <span className="truncate">{machine.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                </FormField>
+              )}
+              {transport === 'http' && (
+                <label
+                  htmlFor="mcp-use-oauth"
+                  className="flex items-center gap-2 text-ui text-foreground select-none"
+                >
+                  <input
+                    id="mcp-use-oauth"
+                    type="checkbox"
+                    checked={useBrowserSignIn}
+                    disabled={filled.length > 0}
+                    onChange={(event) => setUseBrowserSignIn(event.target.checked)}
+                    className="size-4 accent-foreground"
+                  />
+                  <span>{t('通过浏览器登录授权')}</span>
+                </label>
+              )}
             </div>
           )}
         </div>

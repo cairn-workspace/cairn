@@ -192,4 +192,73 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
       reason: null,
     });
   });
+
+  it('preserves JSONC config files, skips phantom directories for uninstalled harnesses, and discovers env/headers', async () => {
+    const mod = await import('../src/skills-mcp-sync.js');
+    const homeDir = mkdtempSync(join(tmpdir(), 'cairn-s290-safe-'));
+    const projectDir = mkdtempSync(join(tmpdir(), 'cairn-s290-safe-proj-'));
+
+    const opencodeDir = join(homeDir, '.config', 'opencode');
+    mkdirSync(opencodeDir, { recursive: true });
+    const jsoncOriginal =
+      '{\n  // user comment\n  "mcp": { "keep": { "type": "remote", "url": "https://keep.example" } },\n}\n';
+    writeFileSync(join(opencodeDir, 'opencode.json'), jsoncOriginal, 'utf8');
+
+    writeFileSync(
+      join(homeDir, '.claude.json'),
+      JSON.stringify({
+        mcpServers: {
+          'secret-stdio': {
+            command: 'node',
+            args: ['-v'],
+            env: { MY_TOKEN: 'tok-stdio-1' },
+          },
+          'secret-http': {
+            url: 'https://mcp.example.com',
+            headers: { Authorization: 'Bearer tok-http-2' },
+          },
+        },
+      }),
+      'utf8',
+    );
+
+    const discovered = await mod.discoverLocalSkillsAndMcp({ homeDir, projectDir });
+    const stdioMcp = discovered.mcpServers.find((m: { name: string }) => m.name === 'secret-stdio');
+    const httpMcp = discovered.mcpServers.find((m: { name: string }) => m.name === 'secret-http');
+    expect(stdioMcp?.env).toEqual({ MY_TOKEN: 'tok-stdio-1' });
+    expect(httpMcp?.headers).toEqual({ Authorization: 'Bearer tok-http-2' });
+
+    await mod.convergeSkillsAndMcp({
+      homeDir,
+      projectDir,
+      machineId: 'machine-1',
+      skills: [
+        {
+          id: 'sk-safe',
+          slug: 'safe-skill',
+          name: 'Safe Skill',
+          content: '# Safe\n',
+          enabled: true,
+        },
+      ],
+      mcpServers: [
+        {
+          id: 'mcp-safe',
+          slug: 'safe-http',
+          label: 'Safe HTTP',
+          transport: 'http',
+          url: 'https://safe.example.com',
+          scope: 'global',
+          enabled: true,
+        },
+      ],
+    });
+
+    expect(readFileSync(join(opencodeDir, 'opencode.json'), 'utf8')).toBe(jsoncOriginal);
+    expect(existsSync(join(homeDir, '.bottega'))).toBe(false);
+    expect(existsSync(join(homeDir, '.factory'))).toBe(false);
+    expect(existsSync(join(homeDir, '.qoder'))).toBe(false);
+    const claudeAfter = JSON.parse(readFileSync(join(homeDir, '.claude.json'), 'utf8'));
+    expect(claudeAfter.mcpServers['safe-http']).toBeDefined();
+  });
 });

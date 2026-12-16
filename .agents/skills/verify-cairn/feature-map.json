@@ -2191,6 +2191,7 @@
         "testid:mcp-github-delete-note",
         "testid:mcp-github-primary",
         "testid:mcp-github-waiting",
+        "testid:mcp-machine-filter",
         "testid:mcp-manage-url-error",
         "testid:mcp-relay-callback-input",
         "testid:mcp-relay-open",

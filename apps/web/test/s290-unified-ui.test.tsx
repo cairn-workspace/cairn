@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { mapSkills } from '../src/api/mappers-resources.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { CustomMcpView } from '../src/resources/connect-apps/custom-mcp-view.js';
 import { McpConnectorDialog } from '../src/resources/mcp-connector-dialog.js';
@@ -89,5 +90,63 @@ describe('s290 unified Skills & MCP UI constraints', () => {
     expect(html).toContain('claude');
     expect(html).toContain('本机未安装/不可用');
     expect(html).not.toContain('暂停同步');
+  });
+  it("handles null machineAvailability without throwing and preserves skill origin/enabled in mapSkills", () => {
+    const now = Date.now();
+    const html = renderToStaticMarkup(
+      <I18nProvider initialLocale="zh">
+        <CustomMcpView
+          customConnectors={[
+            {
+              id: "c-null-avail",
+              teamId: "t-1",
+              slug: "team-wiki",
+              label: "Team Wiki",
+              catalogId: null,
+              transport: "http",
+              url: "https://mcp.wiki.example.com",
+              scope: "project",
+              projectId: "p-1",
+              enabled: true,
+              machineIds: null,
+              origin: "cairn",
+              sourceHarness: null,
+              sourceMachineId: null,
+              machineAvailability: JSON.parse('null'),
+              headerNames: [],
+              authKind: "none",
+              account: null,
+              status: "connected",
+              statusReason: null,
+              toolCount: 4,
+              checkedAt: now,
+              createdAt: now,
+              updatedAt: now,
+            },
+          ]}
+          local={[]}
+          onBack={() => {}}
+          onAddServer={() => {}}
+          onManageConnector={() => {}}
+        />
+      </I18nProvider>,
+    );
+    expect(html).toContain("Team Wiki");
+    expect(html).toContain("项目");
+
+    const mapped = mapSkills([
+      {
+        id: "sk-1",
+        teamId: "t-1",
+        name: "local-claude-skill",
+        description: "from claude",
+        enabled: false,
+        origin: "local",
+        sourceHarness: "claude",
+      },
+    ]);
+    expect(mapped[0]?.enabled).toBe(false);
+    expect(mapped[0]?.origin).toBe("local");
+    expect(mapped[0]?.sourceHarness).toBe("claude");
   });
 });

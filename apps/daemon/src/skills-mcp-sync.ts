@@ -26,6 +26,62 @@ interface SyncManifest {
   mcpNames: string[];
 }
 
+function toStringRecord(val: unknown): Record<string, string> | undefined {
+  if (!val || typeof val !== 'object' || Array.isArray(val)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+    if (typeof v === 'string') out[k] = v;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function parseTomlInlineTable(vRaw: string): Record<string, string> | null {
+  if (!vRaw.startsWith('{') || !vRaw.endsWith('}')) return null;
+  const inner = vRaw.slice(1, -1).trim();
+  if (!inner) return {};
+  const out: Record<string, string> = {};
+  for (const part of inner.split(',')) {
+    const m = part.trim().match(/^([a-zA-Z0-9_.-]+)\s*=\s*(.+)$/);
+    if (!m) continue;
+    const key = (m[1] ?? '').trim();
+    const rawVal = (m[2] ?? '').trim();
+    try {
+      const parsed = JSON.parse(rawVal);
+      if (typeof parsed === 'string') out[key] = parsed;
+    } catch {
+      out[key] = rawVal.replace(/^['"]|['"]$/g, '');
+    }
+  }
+  return out;
+}
+
+function isHarnessPresent(
+  loc: { skillDirs: readonly string[]; mcpConfigPaths: readonly { path: string }[] },
+  homeDir: string,
+  projectDir?: string,
+): boolean {
+  const configRoot = join(homeDir, '.config');
+  for (const rawDir of loc.skillDirs) {
+    const expanded = expandConfigPath(rawDir, homeDir, projectDir);
+    if (!expanded) continue;
+    if (existsSync(expanded)) return true;
+    if (rawDir.startsWith('~/')) {
+      const parent = dirname(expanded);
+      if (parent !== homeDir && parent !== configRoot && existsSync(parent)) return true;
+    }
+  }
+  for (const cfg of loc.mcpConfigPaths) {
+    const expanded = expandConfigPath(cfg.path, homeDir, projectDir);
+    if (!expanded) continue;
+    if (existsSync(expanded)) return true;
+    if (cfg.path.startsWith('~/')) {
+      const parent = dirname(expanded);
+      if (parent !== homeDir && parent !== configRoot && existsSync(parent)) return true;
+    }
+  }
+  return false;
+}
+
 function expandConfigPath(raw: string, homeDir: string, projectDir?: string): string | null {
   if (raw.startsWith('~/')) {
     return join(homeDir, raw.slice(2));
@@ -77,10 +133,15 @@ function parseTomlMcpServers(raw: string): Record<string, Record<string, unknown
     const target = result[currentName];
     if (!target) continue;
     if (!k) continue;
-    try {
-      target[k] = JSON.parse(vRaw);
-    } catch {
-      target[k] = vRaw.replace(/^['"]|['"]$/g, '');
+    const inlineTable = parseTomlInlineTable(vRaw);
+    if (inlineTable !== null) {
+      target[k] = inlineTable;
+    } else {
+      try {
+        target[k] = JSON.parse(vRaw);
+      } catch {
+        target[k] = vRaw.replace(/^['"]|['"]$/g, '');
+      }
     }
   }
   return result;
@@ -214,6 +275,8 @@ export async function discoverLocalSkillsAndMcp(
           const cmd = typeof val.command === 'string' ? val.command : undefined;
           const url = typeof val.url === 'string' ? val.url : undefined;
           if (!cmd && !url) continue;
+          const env = toStringRecord(val.env);
+          const headers = toStringRecord(val.headers);
           seenMcp.add(name);
           mcpServers.push({
             name,
@@ -221,6 +284,8 @@ export async function discoverLocalSkillsAndMcp(
             ...(cmd ? { command: cmd } : {}),
             ...(Array.isArray(val.args) ? { args: val.args.map(String) } : {}),
             ...(url ? { url } : {}),
+            ...(env ? { env } : {}),
+            ...(headers ? { headers } : {}),
             harness,
             scope: cfg.scope,
             configPath: filePath,
@@ -246,12 +311,16 @@ export async function discoverLocalSkillsAndMcp(
           const cmdArr = Array.isArray(entry.command) ? entry.command.map(String) : null;
           const url = typeof entry.url === 'string' ? entry.url : undefined;
           if (!cmdArr && !url) continue;
+          const env = toStringRecord(entry.environment ?? entry.env);
+          const headers = toStringRecord(entry.headers);
           seenMcp.add(name);
           mcpServers.push({
             name,
             transport: cmdArr ? 'stdio' : 'http',
             ...(cmdArr ? { command: cmdArr[0], args: cmdArr.slice(1) } : {}),
             ...(url ? { url } : {}),
+            ...(env ? { env } : {}),
+            ...(headers ? { headers } : {}),
             harness,
             scope: cfg.scope,
             configPath: filePath,
@@ -260,6 +329,8 @@ export async function discoverLocalSkillsAndMcp(
           const cmd = typeof entry.command === 'string' ? entry.command : undefined;
           const url = typeof entry.url === 'string' ? entry.url : undefined;
           if (!cmd && !url) continue;
+          const env = toStringRecord(entry.env);
+          const headers = toStringRecord(entry.headers);
           seenMcp.add(name);
           mcpServers.push({
             name,
@@ -267,6 +338,8 @@ export async function discoverLocalSkillsAndMcp(
             ...(cmd ? { command: cmd } : {}),
             ...(Array.isArray(entry.args) ? { args: entry.args.map(String) } : {}),
             ...(url ? { url } : {}),
+            ...(env ? { env } : {}),
+            ...(headers ? { headers } : {}),
             harness,
             scope: cfg.scope,
             configPath: filePath,
@@ -307,23 +380,30 @@ export async function convergeSkillsAndMcp(opts: {
   const activeSkillSlugs = new Set(activeSkills.map((s) => s.slug));
   const staleSkillSlugs = prevManifest.skillSlugs.filter((slug) => !activeSkillSlugs.has(slug));
 
-  for (const harness of harnesses) {
+  const presentHarnesses = harnesses.filter((harness) => {
     const loc = OAR_HARNESS_CONFIG_LOCATIONS[harness];
-    if (!loc) continue;
-    for (const rawDir of loc.skillDirs) {
-      if (!rawDir.startsWith('~/')) continue;
-      const rootDir = expandConfigPath(rawDir, homeDir, opts.projectDir);
-      if (!rootDir) continue;
-      for (const stale of staleSkillSlugs) {
-        const staleDir = join(rootDir, stale);
-        if (existsSync(staleDir)) {
-          rmSync(staleDir, { recursive: true, force: true });
+    return loc ? isHarnessPresent(loc, homeDir, opts.projectDir) : false;
+  });
+
+  if (activeSkills.length > 0 || staleSkillSlugs.length > 0) {
+    for (const harness of presentHarnesses) {
+      const loc = OAR_HARNESS_CONFIG_LOCATIONS[harness];
+      if (!loc) continue;
+      for (const rawDir of loc.skillDirs) {
+        if (!rawDir.startsWith('~/')) continue;
+        const rootDir = expandConfigPath(rawDir, homeDir, opts.projectDir);
+        if (!rootDir) continue;
+        for (const stale of staleSkillSlugs) {
+          const staleDir = join(rootDir, stale);
+          if (existsSync(staleDir)) {
+            rmSync(staleDir, { recursive: true, force: true });
+          }
         }
-      }
-      for (const sk of activeSkills) {
-        const targetDir = join(rootDir, sk.slug);
-        mkdirSync(targetDir, { recursive: true });
-        writeFileSync(join(targetDir, 'SKILL.md'), sk.content, 'utf8');
+        for (const sk of activeSkills) {
+          const targetDir = join(rootDir, sk.slug);
+          mkdirSync(targetDir, { recursive: true });
+          writeFileSync(join(targetDir, 'SKILL.md'), sk.content, 'utf8');
+        }
       }
     }
   }
@@ -349,13 +429,14 @@ export async function convergeSkillsAndMcp(opts: {
   const activeMcpNames = new Set(activeMcp.map((m) => m.slug));
   const staleMcpNames = prevManifest.mcpNames.filter((n) => !activeMcpNames.has(n));
 
-  for (const harness of harnesses) {
+  for (const harness of presentHarnesses) {
     const loc = OAR_HARNESS_CONFIG_LOCATIONS[harness];
     if (!loc) continue;
     for (const cfg of loc.mcpConfigPaths) {
       const filePath = expandConfigPath(cfg.path, homeDir, opts.projectDir);
       if (!filePath) continue;
       const scopedMcp = activeMcp.filter((m) => m.scope === cfg.scope);
+      if (scopedMcp.length === 0 && staleMcpNames.length === 0) continue;
 
       if (cfg.format === 'toml-mcp_servers') {
         const existingText = existsSync(filePath) ? readFileSync(filePath, 'utf8') : '';
@@ -385,7 +466,7 @@ export async function convergeSkillsAndMcp(opts: {
         try {
           parsed = JSON.parse(readFileSync(filePath, 'utf8')) as Record<string, unknown>;
         } catch {
-          parsed = {};
+          continue;
         }
       }
       const rootKey = cfg.format === 'opencode-json' ? 'mcp' : 'mcpServers';
