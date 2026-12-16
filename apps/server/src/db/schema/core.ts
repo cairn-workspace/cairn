@@ -10,8 +10,12 @@ import type {
   RouteOverride,
   TaskDecision,
   TaskRequest,
+  TodoBoardSenderKind,
+  TodoBoardStatusTag,
   TodoOutputKind,
   TodoSourceKind,
+  TodoSwarmStage,
+  TodoSwarmTier,
   TurnOrigin,
 } from '@cairn/shared';
 import { sql } from 'drizzle-orm';
@@ -136,6 +140,60 @@ export const todoTransition = sqliteTable(
     at: epochMs('at').notNull(),
   },
   (t) => [index('todo_transition_todo_idx').on(t.todoId, t.at)],
+);
+
+export const todoBoardMessage = sqliteTable(
+  'todo_board_message',
+  {
+    id: text('id').primaryKey(),
+    todoId: text('todoId')
+      .notNull()
+      .references(() => todo.id, { onDelete: 'cascade' }),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id, { onDelete: 'cascade' }),
+    seq: integer('seq').notNull(),
+    senderKind: text('senderKind').$type<TodoBoardSenderKind>().notNull(),
+    senderName: text('senderName').notNull(),
+    sessionId: text('sessionId'),
+    mentions: json<string[]>('mentions').notNull().default(sql`'[]'`),
+    statusTag: text('statusTag').$type<TodoBoardStatusTag>().notNull().default('note'),
+    body: text('body').notNull(),
+    attachmentIds: json<string[]>('attachmentIds').notNull().default(sql`'[]'`),
+    clientMessageId: text('clientMessageId'),
+    createdAt: epochMs('createdAt').notNull(),
+  },
+  (t) => [
+    uniqueIndex('todo_board_message_todo_seq_idx').on(t.todoId, t.seq),
+    index('todo_board_message_team_todo_idx').on(t.teamId, t.todoId),
+    uniqueIndex('todo_board_message_todo_client_idx').on(t.todoId, t.clientMessageId),
+  ],
+);
+
+export const todoSwarmState = sqliteTable(
+  'todo_swarm_state',
+  {
+    todoId: text('todoId')
+      .primaryKey()
+      .references(() => todo.id, { onDelete: 'cascade' }),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id, { onDelete: 'cascade' }),
+    tier: text('tier').$type<TodoSwarmTier>().notNull(),
+    stage: text('stage').$type<TodoSwarmStage>().notNull(),
+    authorSessionId: text('authorSessionId'),
+    verifierSessionId: text('verifierSessionId'),
+    bounceRound: integer('bounceRound').notNull().default(0),
+    maxBounceRounds: integer('maxBounceRounds').notNull().default(3),
+    lastNotifiedAuthorSeq: integer('lastNotifiedAuthorSeq').notNull().default(0),
+    lastNotifiedVerifierSeq: integer('lastNotifiedVerifierSeq').notNull().default(0),
+    updatedAt: epochMs('updatedAt').notNull(),
+  },
+  (t) => [
+    index('todo_swarm_state_team_idx').on(t.teamId),
+    index('todo_swarm_state_verifier_session_idx').on(t.verifierSessionId),
+    index('todo_swarm_state_author_session_idx').on(t.authorSessionId),
+  ],
 );
 
 export const taskIssueClose = sqliteTable('task_issue_close', {

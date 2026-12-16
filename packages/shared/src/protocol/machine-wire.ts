@@ -488,6 +488,8 @@ export const oarWorkerLocalWorkspaceSchema = z.object({
   projectId: recordId,
   localPath: z.string().min(1).max(4096),
   baseBranch: z.string().min(1).max(256).nullable().optional(),
+  sourceBranch: z.string().min(1).max(256).optional(),
+  readOnly: z.boolean().optional(),
   landingMode: projectLandingModeSchema.optional(),
 });
 export type OarWorkerLocalWorkspace = z.infer<typeof oarWorkerLocalWorkspaceSchema>;
@@ -497,6 +499,8 @@ export const oarWorkerGithubWorkspaceSchema = z.object({
   projectId: recordId,
   cloneUrl: z.string().min(1).max(4096),
   baseBranch: z.string().min(1).max(256).nullable().optional(),
+  sourceBranch: z.string().min(1).max(256).optional(),
+  readOnly: z.boolean().optional(),
   landingMode: projectLandingModeSchema.optional(),
 });
 export type OarWorkerGithubWorkspace = z.infer<typeof oarWorkerGithubWorkspaceSchema>;
@@ -545,6 +549,8 @@ export const machineOarWorkerEventSchema = z
       .object({ name: z.string().min(1).max(200), email: z.string().min(1).max(320) })
       .optional(),
     ship: oarWorkerShipSpecSchema.optional(),
+    role: z.enum(['worker', 'verifier']).optional(),
+    disallowedTools: z.array(z.string().min(1).max(128)).max(64).optional(),
   })
   .superRefine((val, ctx) => {
     const badKey = findForbiddenServerPathEnvKey(val.env);

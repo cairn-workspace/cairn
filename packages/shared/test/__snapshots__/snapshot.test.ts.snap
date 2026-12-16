@@ -3544,6 +3544,15 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           ],
           "type": "object",
         },
+        "disallowedTools": {
+          "items": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string",
+          },
+          "maxItems": 64,
+          "type": "array",
+        },
         "effort": {
           "minLength": 1,
           "type": "string",
@@ -3564,6 +3573,13 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
         "prompt": {
           "maxLength": 100000,
           "minLength": 1,
+          "type": "string",
+        },
+        "role": {
+          "enum": [
+            "worker",
+            "verifier",
+          ],
           "type": "string",
         },
         "runEpoch": {
@@ -3672,8 +3688,16 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
                 "projectId": {
                   "type": "string",
                 },
+                "readOnly": {
+                  "type": "boolean",
+                },
                 "repoKind": {
                   "const": "local",
+                  "type": "string",
+                },
+                "sourceBranch": {
+                  "maxLength": 256,
+                  "minLength": 1,
                   "type": "string",
                 },
               },
@@ -3714,8 +3738,16 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
                 "projectId": {
                   "type": "string",
                 },
+                "readOnly": {
+                  "type": "boolean",
+                },
                 "repoKind": {
                   "const": "github",
+                  "type": "string",
+                },
+                "sourceBranch": {
+                  "maxLength": 256,
+                  "minLength": 1,
                   "type": "string",
                 },
               },
@@ -11384,6 +11416,130 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
             },
             "spec": {
               "type": "string",
+            },
+            "swarm": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "bounceRound": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    "lastActivityAt": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer",
+                    },
+                    "lastSeq": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    "maxBounceRounds": {
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991,
+                      "type": "integer",
+                    },
+                    "members": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "modelId": {
+                            "type": [
+                              "string",
+                              "null",
+                            ],
+                          },
+                          "name": {
+                            "type": "string",
+                          },
+                          "readOnly": {
+                            "type": "boolean",
+                          },
+                          "role": {
+                            "enum": [
+                              "author",
+                              "verifier",
+                              "chief",
+                              "monitor",
+                            ],
+                            "type": "string",
+                          },
+                          "runtime": {
+                            "type": [
+                              "string",
+                              "null",
+                            ],
+                          },
+                          "sessionId": {
+                            "type": [
+                              "string",
+                              "null",
+                            ],
+                          },
+                          "state": {
+                            "enum": [
+                              "working",
+                              "sleeping",
+                              "done",
+                              "failed",
+                            ],
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "name",
+                          "role",
+                          "state",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "messageCount": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    "stage": {
+                      "enum": [
+                        "authoring",
+                        "verifying",
+                        "bounced",
+                        "approved",
+                        "escalated",
+                      ],
+                      "type": "string",
+                    },
+                    "tier": {
+                      "enum": [
+                        "L1",
+                        "L2",
+                        "L3",
+                      ],
+                      "type": "string",
+                    },
+                    "verifierSessionId": {
+                      "type": [
+                        "string",
+                        "null",
+                      ],
+                    },
+                  },
+                  "required": [
+                    "stage",
+                    "messageCount",
+                    "bounceRound",
+                    "lastSeq",
+                  ],
+                  "type": "object",
+                },
+                {
+                  "type": "null",
+                },
+              ],
             },
             "teamId": {
               "type": "string",
@@ -20858,6 +21014,130 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
     },
     "spec": {
       "type": "string",
+    },
+    "swarm": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "bounceRound": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "lastActivityAt": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer",
+            },
+            "lastSeq": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "maxBounceRounds": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer",
+            },
+            "members": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "modelId": {
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "name": {
+                    "type": "string",
+                  },
+                  "readOnly": {
+                    "type": "boolean",
+                  },
+                  "role": {
+                    "enum": [
+                      "author",
+                      "verifier",
+                      "chief",
+                      "monitor",
+                    ],
+                    "type": "string",
+                  },
+                  "runtime": {
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "sessionId": {
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "state": {
+                    "enum": [
+                      "working",
+                      "sleeping",
+                      "done",
+                      "failed",
+                    ],
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "name",
+                  "role",
+                  "state",
+                ],
+                "type": "object",
+              },
+              "type": "array",
+            },
+            "messageCount": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "stage": {
+              "enum": [
+                "authoring",
+                "verifying",
+                "bounced",
+                "approved",
+                "escalated",
+              ],
+              "type": "string",
+            },
+            "tier": {
+              "enum": [
+                "L1",
+                "L2",
+                "L3",
+              ],
+              "type": "string",
+            },
+            "verifierSessionId": {
+              "type": [
+                "string",
+                "null",
+              ],
+            },
+          },
+          "required": [
+            "stage",
+            "messageCount",
+            "bounceRound",
+            "lastSeq",
+          ],
+          "type": "object",
+        },
+        {
+          "type": "null",
+        },
+      ],
     },
     "teamId": {
       "type": "string",

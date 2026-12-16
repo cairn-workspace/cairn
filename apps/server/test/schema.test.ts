@@ -53,6 +53,8 @@ const SCHEMA_TABLES = [
   'session',
   'stream_checkpoint',
   'helper_report',
+  'todo_board_message',
+  'todo_swarm_state',
 ].filter((name) => !RETIRED_TABLE_SET.has(name));
 
 describe('the schema and migration journal (the 01 §6 list)', () => {
