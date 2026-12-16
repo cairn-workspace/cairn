@@ -58,7 +58,7 @@ const ROW_CLS =
   'relative grid min-h-10 w-full grid-cols-[24px_minmax(0,1fr)] items-center gap-x-3 rounded-(--radius-control) p-2 text-left pointer-coarse:min-h-11';
 
 const ROW_BUTTON_CLS =
-  'h-auto cursor-pointer justify-items-stretch border-0 font-normal whitespace-normal select-auto disabled:cursor-default disabled:opacity-100';
+  'h-auto cursor-pointer justify-items-stretch border-0 font-normal whitespace-normal disabled:cursor-default disabled:opacity-100';
 
 const OTHER_INPUT_CLS =
   'h-6 -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 outline-hidden text-ui text-foreground shadow-none placeholder:text-content-secondary focus-visible:ring-0 disabled:bg-transparent disabled:opacity-100 md:text-ui dark:bg-transparent dark:disabled:bg-transparent';

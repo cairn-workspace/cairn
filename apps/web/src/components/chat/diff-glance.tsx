@@ -85,7 +85,7 @@ export function DiffGlanceBlock({ glance }: { glance: DiffGlance }) {
             <p
               key={i}
               data-testid="glance-note"
-              className="my-1.5 mr-3 ml-8 w-fit max-w-[calc(100%-2.75rem)] rounded-(--radius-control) bg-background px-2.5 py-1.5 text-ui text-foreground shadow-(--e1)"
+              className="my-1.5 mr-3 ml-8 w-fit max-w-[calc(100%-2.75rem)] rounded-(--radius-control) bg-background px-2.5 py-1.5 text-ui text-foreground shadow-(--e1) select-text"
             >
               {part.note}
             </p>

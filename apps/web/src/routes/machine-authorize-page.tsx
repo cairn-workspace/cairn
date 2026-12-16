@@ -184,14 +184,14 @@ export function MachineAuthorizePage() {
               {code !== null && (
                 <div className="flex items-baseline justify-between gap-3 rounded-(--radius-control) border border-border px-3 py-2 text-ui">
                   <span className="text-content-secondary">{t('确认码')}</span>
-                  <span className="font-mono text-foreground tabular-nums">{code}</span>
+                  <span className="font-mono text-foreground tabular-nums select-text">{code}</span>
                 </div>
               )}
               {name !== null && (
                 <>
                   <div className="flex items-baseline justify-between gap-3 rounded-(--radius-control) border border-border px-3 py-2 text-ui">
                     <span className="text-content-secondary">{t('执行机名称')}</span>
-                    <span className="font-mono text-foreground break-all">{name}</span>
+                    <span className="font-mono text-foreground break-all select-text">{name}</span>
                   </div>
                   <p className="m-0 text-ui text-content-secondary">
                     {t('名字是那台电脑自己报的。和终端里显示的一样才确认。')}

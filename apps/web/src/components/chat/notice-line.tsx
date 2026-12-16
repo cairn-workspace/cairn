@@ -73,7 +73,7 @@ export function RawError({
     <span
       id={id}
       data-testid={testId}
-      className="relative mt-1 block rounded-(--radius-control) bg-card py-2 pr-9 pl-2.5 text-left font-mono text-caption whitespace-pre-wrap text-content-secondary shadow-(--edge-ring) [overflow-wrap:anywhere]"
+      className="relative mt-1 block rounded-(--radius-control) bg-card py-2 pr-9 pl-2.5 text-left font-mono text-caption whitespace-pre-wrap text-content-secondary shadow-(--edge-ring) select-text [overflow-wrap:anywhere]"
     >
       {lines.map((line) => (
         <span key={line} className="mb-1.5 block font-sans text-ui text-foreground">

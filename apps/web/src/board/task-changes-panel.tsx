@@ -502,7 +502,12 @@ export function TaskChangesPanel({
                                     <span className="w-4 shrink-0 select-none text-center">
                                       {diffLineGlyph(line.kind)}
                                     </span>
-                                    <span className={cn('pr-3', wrapLines && 'min-w-0 flex-1')}>
+                                    <span
+                                      className={cn(
+                                        'pr-3 select-text',
+                                        wrapLines && 'min-w-0 flex-1',
+                                      )}
+                                    >
                                       {line.text}
                                     </span>
                                   </div>

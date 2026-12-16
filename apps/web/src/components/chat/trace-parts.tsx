@@ -274,7 +274,7 @@ export function TraceCommandBox({
       )}
       data-trace-command=""
     >
-      {prompt && <span className="text-(--text-secondary)">$ </span>}
+      {prompt && <span className="text-(--text-secondary) select-none">$ </span>}
       {command}
     </div>
   );

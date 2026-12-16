@@ -61,10 +61,10 @@ export function DiffFileBody({
     [file.hunks],
   );
   const lineText = glance
-    ? 'min-w-0 flex-1 overflow-hidden pr-3 pl-2 whitespace-pre mask-r-from-[calc(100%-3rem)]'
+    ? 'min-w-0 flex-1 overflow-hidden pr-3 pl-2 whitespace-pre select-text mask-r-from-[calc(100%-3rem)]'
     : wrap
-      ? 'min-w-0 pl-2 whitespace-pre-wrap [overflow-wrap:anywhere]'
-      : 'pl-2 whitespace-pre';
+      ? 'min-w-0 pl-2 whitespace-pre-wrap select-text [overflow-wrap:anywhere]'
+      : 'pl-2 whitespace-pre select-text';
   const lineRow = wrap ? `${DIFF_LINE} items-start` : DIFF_LINE;
   return (
     <>
@@ -156,7 +156,7 @@ export function DiffFileBody({
           );
         })}
       {full.kind === 'text' && (
-        <div data-testid="diff-full">
+        <div data-testid="diff-full" className="select-text">
           {full.content
             .replace(/\n$/, '')
             .split('\n')

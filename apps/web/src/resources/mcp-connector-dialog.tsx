@@ -41,7 +41,7 @@ const FIELD_CLS = cn(FORM_CONTROL_CLS, 'placeholder:text-content-secondary');
 export const DIALOG_FORM_CLS = 'max-w-none text-balance [word-break:keep-all]';
 
 const VALUE_BOX_CLS =
-  'm-0 rounded-(--radius-control) bg-muted px-3 py-2 font-mono text-ui text-foreground break-all';
+  'm-0 rounded-(--radius-control) bg-muted px-3 py-2 font-mono text-ui text-foreground break-all select-text';
 
 export type McpDialogTarget =
   | { kind: 'catalog'; entry: McpCatalogEntry }

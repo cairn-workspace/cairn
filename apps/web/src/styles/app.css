@@ -72,6 +72,7 @@
     font-variant-numeric: tabular-nums;
     text-autospace: normal;
     overflow: hidden;
+    user-select: none;
   }
   b,
   strong {
@@ -98,6 +99,29 @@
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
   }
+  input,
+  textarea,
+  [contenteditable]:not([contenteditable="false"]) {
+    user-select: text;
+  }
+  pre,
+  code,
+  [data-slot="message-bubble"],
+  [data-slot="reply-bubble"],
+  .chat-md-block:not(
+    [data-kind="code"],
+    [data-kind="attachment"],
+    [data-kind="images"],
+    [data-kind="rule"]
+  ),
+  [data-testid="file-preview-text"],
+  [data-testid="artifact-sheet"],
+  [data-trace-command],
+  .textLayer,
+  .artifact-docx {
+    user-select: text;
+  }
+  ::placeholder,
   button,
   [role="button"],
   [role="tab"],
@@ -105,7 +129,19 @@
   [role="menuitem"],
   [role="switch"],
   [role="checkbox"],
-  summary {
+  summary,
+  :is(
+      button,
+      [role="button"],
+      [role="tab"],
+      [role="option"],
+      [role="menuitem"],
+      [role="switch"],
+      [role="checkbox"],
+      summary,
+      label
+    )
+    :is(pre, code) {
     user-select: none;
   }
   input,
@@ -150,6 +186,17 @@
 }
 
 @layer utilities {
+  @media (pointer: coarse) {
+    [data-press-menu]:not([data-selecting]),
+    [data-press-menu]:not([data-selecting]) * {
+      user-select: none;
+    }
+  }
+
+  html.select-none * {
+    user-select: none;
+  }
+
   :where(
     button,
     a,

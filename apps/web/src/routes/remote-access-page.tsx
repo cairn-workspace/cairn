@@ -89,7 +89,7 @@ export function RemoteRoutesSection({
         {addresses.map((address) => (
           <ResourceRow key={address.origin}>
             <RowText>
-              <RowTitle className="font-mono">{address.origin}</RowTitle>
+              <RowTitle className="font-mono select-text">{address.origin}</RowTitle>
               <RowDesc>{hostAddressLabel(addresses, address, t)}</RowDesc>
             </RowText>
             <CopyIconButton
@@ -255,7 +255,7 @@ export function PairingDialog({
         )}
         <p
           title={displayTarget}
-          className="m-0 max-w-full truncate rounded-(--radius-control) border border-border bg-card px-2.5 py-1 font-mono text-caption text-content-secondary"
+          className="m-0 max-w-full truncate rounded-(--radius-control) border border-border bg-card px-2.5 py-1 font-mono text-caption text-content-secondary select-text"
         >
           {t('手机将连接到 {origin}', { origin: displayTarget })}
         </p>

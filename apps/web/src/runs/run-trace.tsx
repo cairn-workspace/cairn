@@ -601,7 +601,9 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
       {rows.map(([label, value]) => (
         <Fragment key={label}>
           <dt className="text-content-secondary">{label}</dt>
-          <dd className="m-0 min-w-0 break-words text-foreground tabular-nums">{value}</dd>
+          <dd className="m-0 min-w-0 break-words text-foreground tabular-nums select-text">
+            {value}
+          </dd>
         </Fragment>
       ))}
     </dl>

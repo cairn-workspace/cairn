@@ -330,13 +330,16 @@ export function TraceSteps({
         const { step } = block;
         if (step.kind === 'say')
           return (
-            <p key={block.key} className="m-0 mb-3 text-body text-foreground">
+            <p key={block.key} className="m-0 mb-3 text-body text-foreground select-text">
               {step.text}
             </p>
           );
         if (step.kind === 'wait')
           return (
-            <p key={block.key} className="m-0 mb-3 text-ui leading-6 text-(--text-secondary)">
+            <p
+              key={block.key}
+              className="m-0 mb-3 text-ui leading-6 text-(--text-secondary) select-text"
+            >
               {step.text}
             </p>
           );

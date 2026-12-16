@@ -556,7 +556,7 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
       className="w-fit min-w-48 max-w-full rounded-(--radius-card) border border-border bg-card dark:bg-background"
       data-testid="md-code-block"
     >
-      <div className="flex h-10 items-center gap-0 border-b border-border pr-1.5 pl-5">
+      <div className="flex h-10 items-center gap-0 border-b border-border pr-1.5 pl-5 select-none">
         <span
           className="min-w-0 flex-1 truncate font-sans text-code-lang text-content-secondary"
           data-testid="md-code-lang"

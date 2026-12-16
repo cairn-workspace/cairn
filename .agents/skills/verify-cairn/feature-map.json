@@ -710,6 +710,7 @@
           "apps/web/e2e/sidebar-direction-a.spec.ts",
           "apps/web/e2e/sidebar-loading-regions.spec.ts",
           "apps/web/e2e/task-composer-parity.spec.ts",
+          "apps/web/e2e/user-select-scope.spec.ts",
           "apps/web/e2e/web-vitals-perf.spec.ts"
         ],
         "eval": [
@@ -975,6 +976,7 @@
           "apps/web/e2e/sidebar-loading-regions.spec.ts",
           "apps/web/e2e/task-composer-parity.spec.ts",
           "apps/web/e2e/task-ship.spec.ts",
+          "apps/web/e2e/user-select-scope.spec.ts",
           "apps/web/e2e/web-vitals-perf.spec.ts"
         ],
         "eval": [],
@@ -1127,6 +1129,7 @@
           "apps/web/e2e/sidebar-projects.spec.ts",
           "apps/web/e2e/task-composer-parity.spec.ts",
           "apps/web/e2e/unified-side-panel.spec.ts",
+          "apps/web/e2e/user-select-scope.spec.ts",
           "apps/web/e2e/web-vitals-perf.spec.ts"
         ],
         "eval": [],
@@ -1352,6 +1355,7 @@
           "apps/web/e2e/unified-side-panel.spec.ts",
           "apps/web/e2e/usage-page.spec.ts",
           "apps/web/e2e/usage-popover-icons.spec.ts",
+          "apps/web/e2e/user-select-scope.spec.ts",
           "apps/web/e2e/web-vitals-perf.spec.ts"
         ],
         "eval": [
@@ -2215,6 +2219,7 @@
           "apps/web/e2e/tray-awake.spec.ts",
           "apps/web/e2e/unified-side-panel.spec.ts",
           "apps/web/e2e/usage-page.spec.ts",
+          "apps/web/e2e/user-select-scope.spec.ts",
           "apps/web/e2e/web-vitals-perf.spec.ts"
         ],
         "eval": [
@@ -2404,6 +2409,7 @@
           "apps/web/e2e/paper-sidebar.spec.ts",
           "apps/web/e2e/settings-master-detail.spec.ts",
           "apps/web/e2e/settings-window.spec.ts",
+          "apps/web/e2e/user-select-scope.spec.ts",
           "apps/web/e2e/web-vitals-perf.spec.ts"
         ],
         "eval": [],
@@ -3328,6 +3334,7 @@
           "apps/web/e2e/tray-awake.spec.ts",
           "apps/web/e2e/unified-side-panel.spec.ts",
           "apps/web/e2e/usage-page.spec.ts",
+          "apps/web/e2e/user-select-scope.spec.ts",
           "apps/web/e2e/web-vitals-perf.spec.ts"
         ],
         "eval": [],
@@ -3358,6 +3365,7 @@
           "apps/web/test/oar-inspector-panels.test.tsx",
           "apps/web/test/project-home-redirect.test.ts",
           "apps/web/test/ui-basics.test.ts",
+          "apps/web/test/user-select-scope.test.ts",
           "apps/web/test/worker-conversation.test.tsx",
           "scripts/ops/agent-soak-fuzz.test.mjs"
         ]
@@ -3951,6 +3959,7 @@
           "apps/web/e2e/tray-awake.spec.ts",
           "apps/web/e2e/unified-side-panel.spec.ts",
           "apps/web/e2e/usage-page.spec.ts",
+          "apps/web/e2e/user-select-scope.spec.ts",
           "apps/web/e2e/web-vitals-perf.spec.ts"
         ],
         "eval": [
@@ -4643,6 +4652,7 @@
           "apps/web/e2e/sidebar-archived.spec.ts",
           "apps/web/e2e/sidebar-loading-regions.spec.ts",
           "apps/web/e2e/task-composer-parity.spec.ts",
+          "apps/web/e2e/user-select-scope.spec.ts",
           "apps/web/e2e/web-vitals-perf.spec.ts"
         ],
         "eval": [
@@ -5281,7 +5291,8 @@
           "apps/web/e2e/storage-unavailable.spec.ts",
           "apps/web/e2e/title-band-clicks.spec.ts",
           "apps/web/e2e/token-gate.spec.ts",
-          "apps/web/e2e/unified-side-panel.spec.ts"
+          "apps/web/e2e/unified-side-panel.spec.ts",
+          "apps/web/e2e/user-select-scope.spec.ts"
         ],
         "eval": [],
         "journeys": [],
@@ -5838,6 +5849,7 @@
           "apps/web/e2e/unified-side-panel.spec.ts",
           "apps/web/e2e/usage-page.spec.ts",
           "apps/web/e2e/usage-popover-icons.spec.ts",
+          "apps/web/e2e/user-select-scope.spec.ts",
           "apps/web/e2e/web-vitals-perf.spec.ts"
         ],
         "eval": [

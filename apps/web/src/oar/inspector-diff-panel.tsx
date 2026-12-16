@@ -121,7 +121,7 @@ const LINE_SKIN: Record<OarDiffLineKind, string> = {
 };
 
 const SIGN = 'w-4 flex-none text-center select-none';
-const LINE_TEXT = 'min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]';
+const LINE_TEXT = 'min-w-0 flex-1 whitespace-pre-wrap select-text [overflow-wrap:anywhere]';
 
 function mergeLabels(
   overrides?: Partial<OarInspectorDiffPanelLabels>,
