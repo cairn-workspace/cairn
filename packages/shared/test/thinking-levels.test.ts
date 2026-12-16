@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  acpThoughtLevel,
+  acpThoughtLevels,
   canonicalHarnessWireModel,
   claudeCodeThinkingDefault,
   claudeCodeThinkingLevels,
+  devinCatalogFamilies,
+  devinInferredThinking,
+  devinVariantEffort,
   devinWireModel,
   devinWireModelAtEffort,
+  distinctThinkingLevels,
 } from '../src/thinking-levels.js';
 
 const FULL = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -148,5 +154,106 @@ describe('canonicalHarnessWireModel', () => {
     expect(canonicalHarnessWireModel('devin', 'swe-2-1', 'devin')).toBe('swe-2-1-medium');
     expect(canonicalHarnessWireModel('devin', 'swe-2-1-high')).toBe('swe-2-1-medium');
     expect(canonicalHarnessWireModel('codex', 'gpt-5.4', 'codex')).toBe('gpt-5.4');
+  });
+});
+
+describe('acpThoughtLevels and distinctThinkingLevels', () => {
+  it('maps ACP none to off and preserves canonical THINKING_LEVELS order', () => {
+    expect(acpThoughtLevel('none')).toBe('off');
+    expect(acpThoughtLevel('high')).toBe('high');
+    expect(acpThoughtLevel('unknown')).toBeUndefined();
+    expect(acpThoughtLevels(['high', 'none', 'low', 'invalid'])).toEqual(['off', 'low', 'high']);
+  });
+
+  it('drops levels whose wire alias collides with another supported level while keeping unique aliases', () => {
+    expect(
+      distinctThinkingLevels(['off', 'low', 'medium', 'high', 'max'], {
+        off: 'none',
+        max: 'high',
+      }),
+    ).toEqual(['off', 'low', 'medium', 'high']);
+  });
+});
+
+describe('devinVariantEffort', () => {
+  it('parses off, none, and standard effort suffixes and returns null without a suffix', () => {
+    expect(devinVariantEffort('swe-2-off')).toEqual({ baseId: 'swe-2', level: 'off' });
+    expect(devinVariantEffort('swe-2-none')).toEqual({ baseId: 'swe-2', level: 'off' });
+    expect(devinVariantEffort('swe-2-high')).toEqual({ baseId: 'swe-2', level: 'high' });
+    expect(devinVariantEffort('swe-2')).toBeNull();
+  });
+});
+
+describe('devinCatalogFamilies', () => {
+  it('merges SWE effort variants into one family and keeps the first entry for duplicate non-SWE models', () => {
+    const result = devinCatalogFamilies([
+      { id: 'claude-opus-5-5', name: 'Claude First' },
+      { id: 'claude-opus-5-5', name: 'Claude Duplicate' },
+      { id: 'swe-2-high', name: 'SWE-2 High' },
+      { id: 'swe-2-low', name: 'SWE-2 Low' },
+    ]);
+
+    expect(result).toEqual([
+      { id: 'claude-opus-5-5', name: 'Claude First' },
+      {
+        id: 'swe-2',
+        name: 'SWE-2',
+        thinkingLevels: ['low', 'high'],
+        thinkingDefault: 'high',
+      },
+    ]);
+  });
+});
+
+describe('devinInferredThinking', () => {
+  it('returns empty for blank, adaptive, fusion, unsuffixed, and denied models', () => {
+    expect(devinInferredThinking('')).toEqual({});
+    expect(devinInferredThinking('adaptive')).toEqual({});
+    expect(devinInferredThinking('fusion-pro')).toEqual({});
+    expect(devinInferredThinking('gpt-6')).toEqual({});
+    expect(devinInferredThinking('claude-haiku-4-5-high')).toEqual({});
+    expect(devinInferredThinking('unknown-model-high')).toEqual({});
+  });
+
+  it('infers GLM-5, Claude, GPT-6, Gemini, and Kimi K3 effort ranges accurately', () => {
+    expect(devinInferredThinking('glm-5-max')).toEqual({
+      thinkingLevels: ['off', 'high', 'max'],
+      thinkingDefault: 'max',
+    });
+    expect(devinInferredThinking('glm-5-high')).toEqual({
+      thinkingLevels: ['off', 'high', 'max'],
+      thinkingDefault: 'high',
+    });
+    expect(devinInferredThinking('claude-5-opus-high')).toEqual({
+      thinkingLevels: FULL,
+      thinkingDefault: 'high',
+    });
+    expect(devinInferredThinking('claude-opus-5-5-off')).toEqual({
+      thinkingLevels: FULL,
+    });
+    expect(devinInferredThinking('gpt-6-xhigh')).toEqual({
+      thinkingLevels: ['off', 'low', 'medium', 'high', 'xhigh', 'max'],
+      thinkingDefault: 'xhigh',
+    });
+    expect(devinInferredThinking('gemini-3-pro-low')).toEqual({
+      thinkingLevels: ['low', 'medium', 'high'],
+      thinkingDefault: 'low',
+    });
+    expect(devinInferredThinking('gemini-3-pro-medium')).toEqual({
+      thinkingLevels: ['low', 'medium', 'high'],
+      thinkingDefault: 'medium',
+    });
+    expect(devinInferredThinking('gemini-3-pro-high')).toEqual({
+      thinkingLevels: ['low', 'medium', 'high'],
+      thinkingDefault: 'high',
+    });
+    expect(devinInferredThinking('gemini-3-pro-max')).toEqual({});
+    expect(devinInferredThinking('kimi-k3-high')).toEqual({
+      thinkingLevels: ['low', 'medium', 'high', 'max'],
+      thinkingDefault: 'high',
+    });
+    expect(devinInferredThinking('kimi-k3-off')).toEqual({});
+    expect(devinInferredThinking('kimi-k3-minimal')).toEqual({});
+    expect(devinInferredThinking('kimi-k3-xhigh')).toEqual({});
   });
 });
