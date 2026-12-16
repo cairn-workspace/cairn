@@ -3301,6 +3301,7 @@
           "apps/server/test/fresh-user-journey-contracts.test.ts",
           "apps/server/test/historical-migrations.test.ts",
           "apps/server/test/host-migration.test.ts",
+          "apps/server/test/issue-5475-canonical-wire-model.test.ts",
           "apps/server/test/issue-5477-devin-unadvertised-model-guard.test.ts",
           "apps/server/test/local-api.test.ts",
           "apps/server/test/machine-exit.test.ts",

@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AvailableInstallation } from '@botiverse/oar';
+import type { AvailableInstallation, UtcInstant } from '@botiverse/oar';
 import { devinWireModel, devinWireModelAtEffort } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -201,5 +201,82 @@ describe('issue #5476: Devin unreadable credentials failover & canonical ACP wir
     expect(devinWireModelAtEffort('devin', 'swe-2-flash-max', null)).toBe('swe-2-flash-medium');
     expect(devinWireModel('devin', 'swe-2-1', 'xhigh')).toBe('swe-2-1-medium');
     expect(devinWireModel('devin', 'swe-2', 'off')).toBe('swe-2-high');
+  });
+
+  test('resolveLaunchEnv keeps signed-in active account and fails over expired or paused accounts', async () => {
+    const home = makeTempHome();
+    const expiredAt = new Date(Date.now() - 60_000).toISOString();
+    const devinStub: RunnerAccountRuntime = makeRuntime({
+      installation: async () => CLI_INSTALL,
+      authStatus: async (_inst, opts) => {
+        const xdg = opts?.env?.XDG_DATA_HOME ?? '';
+        if (xdg.includes('acct_expired')) {
+          return {
+            kind: 'logged_in',
+            source: 'devin auth status',
+            account: { email: 'expired@example.com', expiresAt: expiredAt as UtcInstant },
+          };
+        }
+        return {
+          kind: 'logged_in',
+          source: 'devin auth status',
+          account: { email: 'ok@example.com' },
+        };
+      },
+      listModels: async () => ({
+        kind: 'ok',
+        models: [{ id: 'swe-2-1-medium', displayName: 'SWE-2.1' }],
+      }),
+    });
+
+    const mgr = new RunnerAccountsManager({
+      home,
+      runtimes: allStubRuntimes({ devin: devinStub }),
+    });
+    mgr.ensureAccount('devin', 'acct_first', 'First Healthy');
+    mgr.ensureAccount('devin', 'acct_second', 'Second Healthy');
+    mgr.ensureAccount('devin', 'acct_expired', 'Expired');
+    mgr.ensureAccount('devin', 'acct_paused', 'Paused');
+    mgr.patchAccount('devin', 'acct_paused', { paused: true });
+
+    mgr.setActive('devin', 'acct_second');
+    await mgr.snapshot();
+    expect(mgr.resolveLaunchEnv('devin')?.accountId).toBe('acct_second');
+
+    mgr.setActive('devin', 'acct_expired');
+    expect(mgr.resolveLaunchEnv('devin')?.accountId).toBe('acct_first');
+
+    mgr.setActive('devin', 'acct_paused');
+    expect(mgr.resolveLaunchEnv('devin')?.accountId).toBe('acct_first');
+  });
+
+  test('falls back to probeDevinLocalAuth only when devin authStatus times out', async () => {
+    const home = makeTempHome();
+    const credDir = join(home, 'accounts', 'devin', 'acct_timeout', 'data', 'devin');
+    mkdirSync(credDir, { recursive: true });
+    writeFileSync(
+      join(credDir, 'credentials.toml'),
+      'api_token = "apk_user_valid_token"\n',
+      'utf8',
+    );
+
+    const devinStub: RunnerAccountRuntime = makeRuntime({
+      installation: async () => CLI_INSTALL,
+      authStatus: async () => await new Promise(() => {}),
+      listModels: async () => ({
+        kind: 'ok',
+        models: [{ id: 'swe-2-1-medium', displayName: 'SWE-2.1' }],
+      }),
+    });
+
+    const mgr = new RunnerAccountsManager({
+      home,
+      probeTimeoutMs: 50,
+      runtimes: allStubRuntimes({ devin: devinStub }),
+    });
+    mgr.ensureAccount('devin', 'acct_timeout', 'Timeout Local Creds');
+
+    const snap = await mgr.snapshot();
+    expect(snap.devin?.accounts.find((a) => a.id === 'acct_timeout')?.state).toBe('signed-in');
   });
 });
