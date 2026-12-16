@@ -2817,6 +2817,7 @@
           "apps/web/test/ui-basics.test.ts",
           "apps/web/test/usage-model.test.ts",
           "packages/shared/test/chief-tools.test.ts",
+          "packages/shared/test/plain-folder-path.test.ts",
           "packages/shared/test/records.test.ts",
           "packages/shared/test/vocabulary.test.ts",
           "scripts/ops/agent-passage.test.mjs",
