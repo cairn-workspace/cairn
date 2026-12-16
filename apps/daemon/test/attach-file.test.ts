@@ -49,7 +49,44 @@ describe('attach_file workspace boundary', () => {
           : mode === 'symlink'
             ? 'escape.txt'
             : 'external/outside.txt';
-    expect(() => prepareFileAttachment(cwd, { path })).toThrow(/outside.*worktree/i);
+    expect(() => prepareFileAttachment(cwd, { path })).toThrow(
+      'attach_file path is outside the step worktree',
+    );
+  });
+  test('enforces evidenceDirectory containment and rejects symlinked or escaping evidence directories', () => {
+    const { root, cwd } = workspace();
+    const evidenceDir = join(cwd, 'evidence');
+    mkdirSync(evidenceDir);
+    writeFileSync(join(evidenceDir, 'proof.txt'), 'proof-bytes');
+    symlinkSync(evidenceDir, join(cwd, 'evidence-link'));
+
+    expect(prepareFileAttachment(cwd, { path: 'evidence/proof.txt' }, 'evidence')).toEqual({
+      fileName: 'proof.txt',
+      contentBase64: Buffer.from('proof-bytes').toString('base64'),
+    });
+    expect(() => prepareFileAttachment(cwd, { path: 'report.txt' }, 'evidence')).toThrow(
+      'attach_file path is outside the step worktree',
+    );
+    expect(() => prepareFileAttachment(cwd, { path: 'evidence/proof.txt' }, '..')).toThrow(
+      /evidence directory must be a real directory inside the worktree/i,
+    );
+    expect(() =>
+      prepareFileAttachment(cwd, { path: 'evidence/proof.txt' }, 'evidence-link'),
+    ).toThrow(/evidence directory must be a real directory inside the worktree/i);
+
+    const aliasParent = join(root, 'alias-parent');
+    mkdirSync(aliasParent);
+    const symlinkCwd = join(aliasParent, 'worktree-link');
+    symlinkSync(cwd, symlinkCwd);
+    const siblingOutside = join(aliasParent, 'outside-sibling.txt');
+    writeFileSync(siblingOutside, 'outside');
+    expect(prepareFileAttachment(symlinkCwd, { path: join(symlinkCwd, 'report.txt') })).toEqual({
+      fileName: 'report.txt',
+      contentBase64: Buffer.from('workspace report').toString('base64'),
+    });
+    expect(() => prepareFileAttachment(symlinkCwd, { path: siblingOutside })).toThrow(
+      'attach_file path is outside the step worktree',
+    );
   });
   test('rejects oversized sparse files before allocating their content', () => {
     const { cwd } = workspace();

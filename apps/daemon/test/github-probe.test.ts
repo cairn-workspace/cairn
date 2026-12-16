@@ -41,9 +41,9 @@ describe('gh ladder (failure modes 1/2)', () => {
   test('gh hit → open preferred, multiple open take the largest number', async () => {
     const gh = fakeGh(
       JSON.stringify([
-        { number: 12, url: 'https://github.com/o/r/pull/12', state: 'closed' },
-        { number: 14, url: 'https://github.com/o/r/pull/14', state: 'open' },
-        { number: 13, url: 'https://github.com/o/r/pull/13', state: 'open' },
+        { number: 12, url: 'https://github.com/o/r/pull/12', state: 'closed', baseRefName: 'main' },
+        { number: 14, url: 'https://github.com/o/r/pull/14', state: 'open', baseRefName: 'main' },
+        { number: 13, url: 'https://github.com/o/r/pull/13', state: 'open', baseRefName: 'main' },
       ]),
     );
     const probe = await probeGithubPr({

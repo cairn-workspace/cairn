@@ -9,6 +9,7 @@ import {
   resolveHookCommand,
   runWorkspaceHook,
   WorkspaceHookError,
+  workspaceHookErrorMessage,
 } from '../src/workspace-hooks.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
@@ -354,6 +355,7 @@ exit 2
     }).catch((e: unknown) => e)) as WorkspaceHookError;
     expect(setupErr).toBeInstanceOf(WorkspaceHookError);
     expect(setupErr.failureCode).toBe('setup_hook');
+    expect(setupErr.message).not.toContain('missing command');
 
     const missingRoot = tmpRoot();
     writeHook(
@@ -371,6 +373,7 @@ exit 2
     expect(missingErr).toBeInstanceOf(WorkspaceHookError);
     expect(missingErr.failureCode).toBe('missing_tool');
     expect(missingErr.missingCommand).toBe('pnpm');
+    expect(missingErr.message).toContain('(missing command: pnpm)');
 
     const timeoutRoot = tmpRoot();
     writeHook(timeoutRoot, 'setup', '#!/bin/sh\nsleep 5\n');
@@ -383,7 +386,36 @@ exit 2
     }).catch((e: unknown) => e)) as WorkspaceHookError;
     expect(timeoutErr).toBeInstanceOf(WorkspaceHookError);
     expect(timeoutErr.failureCode).toBeUndefined();
+    expect(timeoutErr.message).not.toContain('last output');
+    expect(
+      workspaceHookErrorMessage({
+        name: 'setup',
+        status: 'timeout',
+        exitCode: null,
+        output: 'still installing deps\n',
+        totalChars: 22,
+        ms: 5_000,
+      }),
+    ).toContain('— last output: still installing deps');
   }, 15_000);
+
+  test.runIf(process.platform !== 'win32')(
+    'signal-terminated hook without timeout is classified as failed, not timeout',
+    async () => {
+      const root = tmpRoot();
+      writeHook(root, 'setup', '#!/bin/sh\nkill -KILL $$\n');
+      const err = (await runWorkspaceHook({
+        cwd: root,
+        name: 'setup',
+        credentials: null,
+        timeoutMs: 10_000,
+        log: () => {},
+      }).catch((e: unknown) => e)) as WorkspaceHookError;
+      expect(err).toBeInstanceOf(WorkspaceHookError);
+      expect(err.note.status).toBe('failed');
+      expect(err.note.exitCode).toBeNull();
+    },
+  );
 
   test('Windows hook resolution skips POSIX mode gate and resolves shebangs and batch scripts', () => {
     expect(isHookExecutable(0o644, 'win32')).toBe(true);
