@@ -3,6 +3,7 @@ import {
   OarWorkerLifecycle,
   type WorkerLifecycleClock,
   type WorkerLifecycleTimer,
+  type WorkerPersistedState,
 } from '../src/lifecycle.js';
 
 function createFakeClock() {
@@ -64,6 +65,7 @@ describe('OAR session lifecycle', () => {
     });
 
     expect(lifecycle.phase).toBe('active');
+    expect(lifecycle.snapshot().cleanupPending).toBe(false);
     lifecycle.enterWarmIdle();
     expect(lifecycle.phase).toBe('warm_idle');
     lifecycle.reuse();
@@ -80,6 +82,7 @@ describe('OAR session lifecycle', () => {
     const fake = createFakeClock();
     const { handle, disposeCalls } = createHandle('native-7');
     const cleanup = vi.fn();
+    const persisted: WorkerPersistedState[] = [];
     const lifecycle = new OarWorkerLifecycle({
       sessionId: 'session-7',
       handle,
@@ -87,23 +90,33 @@ describe('OAR session lifecycle', () => {
       clock: fake.clock,
       cleanupDescendants: cleanup,
       reopen: () => createHandle('native-7').handle,
+      persist: (state) => persisted.push(state),
     });
 
     lifecycle.enterWarmIdle();
     fake.advance(500);
     expect(lifecycle.phase).toBe('disposed');
+    expect(persisted.at(-1)?.cleanupPending).toBe(true);
     await lifecycle.whenSettled();
+    expect(persisted.at(-1)?.cleanupPending).toBe(false);
     expect(disposeCalls()).toBe(1);
     expect(cleanup).toHaveBeenCalledTimes(1);
     expect(cleanup).toHaveBeenCalledWith('native-7');
 
+    await lifecycle.drain();
+    expect(disposeCalls()).toBe(1);
+
     const resumed = await lifecycle.resume();
     expect(lifecycle.phase).toBe('active');
+    expect(lifecycle.snapshot().cleanupPending).toBe(false);
     expect(resumed.runEpoch).toBe(1);
     expect(resumed.nativeSessionId).toBe('native-7');
+
+    await lifecycle.drain();
+    expect(lifecycle.phase).toBe('disposed');
   });
 
-  test('dispose -> resume replays only records above the ack watermark', async () => {
+  test('dispose -> resume replays only records above the ack watermark and syncs ackedNextOarSeq', async () => {
     const fake = createFakeClock();
     const { handle } = createHandle('native-9');
     const lifecycle = new OarWorkerLifecycle({
@@ -116,14 +129,81 @@ describe('OAR session lifecycle', () => {
 
     lifecycle.enqueue([part(1)]);
     lifecycle.enqueue([part(2)]);
-    lifecycle.ack(1);
+    lifecycle.ack(1, 5);
+    expect(lifecycle.enqueue([part(3)])).toMatchObject([{ oarSeq: 5, globalSeq: 3, runEpoch: 1 }]);
+
     lifecycle.enterWarmIdle();
     fake.advance(100);
     await lifecycle.whenSettled();
 
     const resumed = await lifecycle.resume();
-    expect(resumed.replayed).toMatchObject([{ oarSeq: 1, globalSeq: 2, runEpoch: 1 }]);
+    expect(resumed.replayed).toMatchObject([
+      { oarSeq: 1, globalSeq: 2, runEpoch: 1 },
+      { oarSeq: 5, globalSeq: 3, runEpoch: 1 },
+    ]);
     expect(lifecycle.phase).toBe('active');
     expect(lifecycle.runEpoch).toBe(1);
+  });
+
+  test('restores disposed and warm_idle initial states and computes nextOarSeq per epoch', async () => {
+    const fake = createFakeClock();
+    const cleanup = vi.fn();
+    const persisted: WorkerPersistedState[] = [];
+    const { handle: disposedHandle, disposeCalls: disposedHandleCalls } = createHandle('native-d');
+
+    const restoredDisposed = new OarWorkerLifecycle({
+      sessionId: 'session-d',
+      handle: disposedHandle,
+      initialState: 'disposed',
+      initialEpoch: 2,
+      unackedBuffer: [
+        {
+          at: 1,
+          kind: 'assistant',
+          payload: { text: 'old-epoch' },
+          runEpoch: 1,
+          oarSeq: 5,
+          globalSeq: 1,
+        },
+        {
+          at: 2,
+          kind: 'assistant',
+          payload: { text: 'cur-epoch' },
+          runEpoch: 2,
+          oarSeq: 2,
+          globalSeq: 2,
+        },
+      ],
+      cleanupDescendants: cleanup,
+      persist: (state) => persisted.push(state),
+      reopen: () => createHandle('native-d').handle,
+    });
+
+    expect(restoredDisposed.snapshot().cleanupPending).toBe(true);
+    await restoredDisposed.drain();
+    expect(disposedHandleCalls()).toBe(0);
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(restoredDisposed.snapshot().cleanupPending).toBe(false);
+
+    const resumed = await restoredDisposed.resume();
+    expect(resumed.runEpoch).toBe(2);
+    expect(restoredDisposed.enqueue([part(3)])).toMatchObject([
+      { runEpoch: 2, oarSeq: 3, globalSeq: 3 },
+    ]);
+
+    const { handle: warmHandle, disposeCalls: warmDisposeCalls } = createHandle('native-w');
+    const restoredWarm = new OarWorkerLifecycle({
+      sessionId: 'session-w',
+      handle: warmHandle,
+      initialState: 'warm_idle',
+      keepaliveTtlMs: 250,
+      clock: fake.clock,
+    });
+    expect(restoredWarm.phase).toBe('warm_idle');
+    expect(restoredWarm.warmIdleSince).toBe(0);
+    fake.advance(250);
+    await restoredWarm.whenSettled();
+    expect(restoredWarm.phase).toBe('disposed');
+    expect(warmDisposeCalls()).toBe(1);
   });
 });
