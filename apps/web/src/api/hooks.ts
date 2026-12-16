@@ -155,6 +155,7 @@ export const useInstance = (enabled: boolean) => {
     queryFn: ({ signal }) => api.get<InstanceEnvelope>('/api/instance', signal),
     enabled: enabled && !waitingForBootstrap,
     staleTime: Number.POSITIVE_INFINITY,
+    retryOnMount: false,
   });
 };
 
@@ -176,6 +177,7 @@ export const useProjects = (
         : records.filter((record) => record.archivedAt == null),
     enabled: enabled && teamId !== undefined && !waitingForBootstrap,
     staleTime: STREAM_KEPT_FRESH_MS,
+    retryOnMount: false,
   });
 };
 
