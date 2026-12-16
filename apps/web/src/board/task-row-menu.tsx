@@ -108,11 +108,13 @@ export function TaskRowMenu({
   deadEndBlockers = [],
   onOpen,
   onMarkDone,
+  readOnly = false,
 }: {
   todo: TodoRecord;
   deadEndBlockers?: readonly string[];
   onOpen: () => void;
-  onMarkDone: () => void;
+  onMarkDone?: () => void;
+  readOnly?: boolean;
 }) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
@@ -200,66 +202,70 @@ export function TaskRowMenu({
             <ArrowUpRight />
             {t('打开任务')}
           </KeyedMenuItem>
-          {quotaHeld && quotaResume.armed && todo.latestBuildId != null && (
-            <KeyedMenuItem
-              shortcut="T"
-              data-action="quota-resume"
-              data-scheduled=""
-              aria-pressed={true}
-              disabled={quotaResume.pending}
-              onClick={() => {
-                if (!live) {
-                  blockDemoWrite();
-                  return;
-                }
-                quotaResume.cancel();
-              }}
-            >
-              <RotateCw />
-              {t('取消自动继续')}
-            </KeyedMenuItem>
-          )}
-          {deadEndBlockers.length > 0 && (
-            <KeyedMenuItem data-action="continue-anyway" onClick={continueAnyway}>
-              <Play />
-              {t('继续运行')}
-            </KeyedMenuItem>
-          )}
+          {!readOnly && (
+            <>
+              {quotaHeld && quotaResume.armed && todo.latestBuildId != null && (
+                <KeyedMenuItem
+                  shortcut="T"
+                  data-action="quota-resume"
+                  data-scheduled=""
+                  aria-pressed={true}
+                  disabled={quotaResume.pending}
+                  onClick={() => {
+                    if (!live) {
+                      blockDemoWrite();
+                      return;
+                    }
+                    quotaResume.cancel();
+                  }}
+                >
+                  <RotateCw />
+                  {t('取消自动继续')}
+                </KeyedMenuItem>
+              )}
+              {deadEndBlockers.length > 0 && (
+                <KeyedMenuItem data-action="continue-anyway" onClick={continueAnyway}>
+                  <Play />
+                  {t('继续运行')}
+                </KeyedMenuItem>
+              )}
 
-          {canRetryTodo(todo) && (
-            <KeyedMenuItem shortcut="T" data-action="retry" onClick={retry}>
-              <RotateCw />
-              {t('重试')}
-            </KeyedMenuItem>
+              {canRetryTodo(todo) && (
+                <KeyedMenuItem shortcut="T" data-action="retry" onClick={retry}>
+                  <RotateCw />
+                  {t('重试')}
+                </KeyedMenuItem>
+              )}
+              <MoveToProjectSub todo={todo} />
+              {canMarkDone(todo) && onMarkDone !== undefined && (
+                <KeyedMenuItem shortcut="C" data-action="done" onClick={onMarkDone}>
+                  <Check />
+                  {t('标记完成')}
+                </KeyedMenuItem>
+              )}
+              <KeyedMenuItem shortcut="R" data-action="rename" onClick={() => setDialog('rename')}>
+                <Pencil />
+                {t('重命名')}
+              </KeyedMenuItem>
+              <DropdownMenuSeparator />
+              {canArchiveTodo(todo) && (
+                <KeyedMenuItem shortcut="A" data-action="archive" onClick={archive}>
+                  <Archive />
+                  {t('归档')}
+                </KeyedMenuItem>
+              )}
+              <KeyedMenuItem
+                shortcut="D"
+                confirms
+                variant="destructive"
+                data-action="delete"
+                onClick={() => setDialog('delete')}
+              >
+                <Trash2 />
+                {t('删除')}
+              </KeyedMenuItem>
+            </>
           )}
-          <MoveToProjectSub todo={todo} />
-          {canMarkDone(todo) && (
-            <KeyedMenuItem shortcut="C" data-action="done" onClick={onMarkDone}>
-              <Check />
-              {t('标记完成')}
-            </KeyedMenuItem>
-          )}
-          <KeyedMenuItem shortcut="R" data-action="rename" onClick={() => setDialog('rename')}>
-            <Pencil />
-            {t('重命名')}
-          </KeyedMenuItem>
-          <DropdownMenuSeparator />
-          {canArchiveTodo(todo) && (
-            <KeyedMenuItem shortcut="A" data-action="archive" onClick={archive}>
-              <Archive />
-              {t('归档')}
-            </KeyedMenuItem>
-          )}
-          <KeyedMenuItem
-            shortcut="D"
-            confirms
-            variant="destructive"
-            data-action="delete"
-            onClick={() => setDialog('delete')}
-          >
-            <Trash2 />
-            {t('删除')}
-          </KeyedMenuItem>
         </KeyedMenuContent>
       </DropdownMenu>
       {dialog === 'rename' && <RenameDialog todo={todo} open onClose={() => setDialog(null)} />}

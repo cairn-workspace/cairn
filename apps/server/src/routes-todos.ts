@@ -95,7 +95,8 @@ export function createTodoRoutes(ctx: AppContext) {
     })
     .post('/api/todos/:id/resume', zodJson(resumedAtBodySchema), (c) => {
       const id = c.req.param('id');
-      requireTeamTodo(ctx.db, id, ctx.team.id);
+      const prior = requireTeamTodo(ctx.db, id, ctx.team.id);
+      assertProjectWritable(svc.db, prior.teamId, prior.projectId);
       const body = c.req.valid('json');
       const record = getTodo(svc, id);
       if (!record) throw notFound(`todo ${id}`);
@@ -245,7 +246,8 @@ export function createTodoRoutes(ctx: AppContext) {
     })
     .post('/api/todos/:id/archive', (c) => {
       const id = c.req.param('id');
-      requireTeamTodo(ctx.db, id, ctx.team.id);
+      const prior = requireTeamTodo(ctx.db, id, ctx.team.id);
+      assertProjectWritable(svc.db, prior.teamId, prior.projectId);
       const record = setTodoArchived(svc, id, true);
       if (!record) throw notFound(`todo ${id}`);
       stopActiveStepsForArchive(svc, id, {
@@ -256,14 +258,16 @@ export function createTodoRoutes(ctx: AppContext) {
     })
     .post('/api/todos/:id/unarchive', (c) => {
       const id = c.req.param('id');
-      requireTeamTodo(ctx.db, id, ctx.team.id);
+      const prior = requireTeamTodo(ctx.db, id, ctx.team.id);
+      assertProjectWritable(svc.db, prior.teamId, prior.projectId);
       const record = setTodoArchived(svc, id, false);
       if (!record) throw notFound(`todo ${id}`);
       return c.json(record);
     })
     .post('/api/todos/:id/stop-and-done', async (c) => {
       const id = c.req.param('id');
-      requireTeamTodo(ctx.db, id, ctx.team.id);
+      const teamTodo = requireTeamTodo(ctx.db, id, ctx.team.id);
+      assertProjectWritable(svc.db, teamTodo.teamId, teamTodo.projectId);
       const prior = getTodo(svc, id);
       if (!prior) throw notFound(`todo ${id}`);
       let prep: ReturnType<typeof prepareStopForDone>;
@@ -293,7 +297,8 @@ export function createTodoRoutes(ctx: AppContext) {
     })
     .delete('/api/todos/:id', (c) => {
       const id = c.req.param('id');
-      requireTeamTodo(ctx.db, id, ctx.team.id);
+      const prior = requireTeamTodo(ctx.db, id, ctx.team.id);
+      assertProjectWritable(svc.db, prior.teamId, prior.projectId);
       if (!deleteTodo(svc, id)) throw notFound(`todo ${id}`);
       return c.body(null, 204);
     });

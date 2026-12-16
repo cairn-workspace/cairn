@@ -167,6 +167,7 @@ import {
   type QuestionTarget,
   scopeTasks,
   type TasksView,
+  tasksForArchivedProject,
 } from './tasks-sections.js';
 import { useMarkThreadRead } from './use-mark-thread-read.js';
 import { useNarrow, usePanelDocked } from './use-narrow.js';
@@ -921,7 +922,13 @@ export const HomeC = memo(function HomeC({
     () => new Map(todos.map((todo) => [todo.id, todoGlanceOf(todo)])),
     [todos],
   );
-  const scopedTasks = useMemo(() => scopeTasks(tasks, projectId), [tasks, projectId]);
+  const scopedTasks = useMemo(
+    () =>
+      archived !== null && projectId !== null
+        ? tasksForArchivedProject(todos, projectId)
+        : scopeTasks(tasks, projectId),
+    [archived, projectId, todos, tasks],
+  );
   const badge = needsYouBadge(scopedTasks.entries, scopedTasks.questions);
   const openQuestion = (question: QuestionTarget) => {
     const baseSearch = new URLSearchParams(location.search);
@@ -1326,6 +1333,7 @@ export const HomeC = memo(function HomeC({
         onOpenQuestion={openQuestion}
         query={tasksQuery}
         onOpenThread={openTaskView}
+        readOnly={archived !== null}
       />
     ) : null;
 

@@ -306,6 +306,7 @@ function PanelTaskRow({
   onOpenThread,
   helpers = [],
   onOpenHelper,
+  readOnly = false,
 }: {
   selected: boolean;
   open: boolean;
@@ -319,6 +320,7 @@ function PanelTaskRow({
   onOpenThread: (id: string) => void;
   helpers?: readonly OarSession[];
   onOpenHelper?: ((helper: OarSession, parentTodo: TaskEntry['todo']) => void) | undefined;
+  readOnly?: boolean;
 }) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
@@ -356,10 +358,10 @@ function PanelTaskRow({
     entry.todo.waitingOn != null ||
     (entry.section === 'working' && (entry.todo.retry != null || entry.todo.quotaWait != null));
   const open = () => onOpenThread(entry.todo.id);
-  const leftControl = leftControlOf(entry.todo);
+  const leftControl = readOnly ? 'status-icon' : leftControlOf(entry.todo);
   const unfinishable = leftControl === 'checkbox' ? null : unfinishableLead(entry.todo);
-  const showRetry = leftControl === 'status-icon' && canRetryTodo(entry.todo);
-  const showArchive = showRetry && canArchiveTodo(entry.todo);
+  const showRetry = !readOnly && leftControl === 'status-icon' && canRetryTodo(entry.todo);
+  const showArchive = !readOnly && showRetry && canArchiveTodo(entry.todo);
   const retry = () => {
     if (!live) {
       blockDemoWrite();
@@ -466,6 +468,7 @@ function PanelTaskRow({
             deadEndBlockers={deadEndBlockers(entry.todo, lookup)}
             onOpen={open}
             onMarkDone={markDone}
+            readOnly={readOnly}
           />
         }
         below={below}
@@ -489,6 +492,7 @@ export interface TasksPanelProps {
   query?: QueryLike;
   helperSessions?: readonly OarSession[] | undefined;
   onOpenHelper?: ((helper: OarSession, parentTodo: TaskEntry['todo']) => void) | undefined;
+  readOnly?: boolean;
 }
 
 /**
@@ -506,6 +510,7 @@ export function TasksPanel({
   query,
   helperSessions = [],
   onOpenHelper,
+  readOnly = false,
 }: TasksPanelProps) {
   const { t } = useI18n();
   const groups = bySection(entries);
@@ -544,6 +549,7 @@ export function TasksPanel({
   const mutations = useApiMutations(teamId);
   const [archivingFailed, setArchivingFailed] = useState(false);
   const archiveAllFailed = async () => {
+    if (readOnly) return;
     const failedTodos = groups.failed.map((entry) => entry.todo);
     if (failedTodos.length === 0 || archivingFailed) return;
     if (!connected) {
@@ -610,6 +616,7 @@ export function TasksPanel({
           onOpenThread={onOpenThread}
           helpers={rowHelpers}
           onOpenHelper={onOpenHelper}
+          readOnly={readOnly}
         />
       </div>
     );
@@ -671,7 +678,7 @@ export function TasksPanel({
                     count={n}
                     flash={received(section)}
                     action={
-                      section === 'failed' ? (
+                      !readOnly && section === 'failed' ? (
                         <Button
                           variant="ghost"
                           size="xs"
@@ -719,7 +726,7 @@ export function TasksPanel({
           </FoldSection>
         </div>
       </QueryBoundary>
-      {selectedTodos.length > 0 && (
+      {!readOnly && selectedTodos.length > 0 && (
         <SelectionBar
           todos={selectedTodos}
           onClear={clearPicked}

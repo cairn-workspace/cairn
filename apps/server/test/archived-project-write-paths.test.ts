@@ -205,4 +205,29 @@ describe('an archived project refuses every todo write path', () => {
     expect(deleteRestored.status).toBe(204);
     s.dispose();
   });
+
+  test('archive, unarchive, stop-and-done, resume, and delete todo answer 409 on archived project and succeed after unarchive', async () => {
+    const s = world();
+    await archive(s);
+
+    for (const [method, path, body] of [
+      ['POST', `/api/todos/${CARD}/archive`, undefined],
+      ['POST', `/api/todos/${CARD}/unarchive`, undefined],
+      ['POST', `/api/todos/${CARD}/stop-and-done`, undefined],
+      ['POST', `/api/todos/${CARD}/resume`, { resume: true }],
+      ['DELETE', `/api/todos/${CARD}`, undefined],
+    ] as const) {
+      const res = await req(s.app, method, path, body);
+      expect(res.status, `${method} ${path}`).toBe(409);
+      expect(((await res.json()) as { error: string }).error).toBe(ARCHIVED);
+    }
+
+    expect((await req(s.app, 'POST', `/api/projects/${PROJECT}/unarchive`)).status).toBe(200);
+
+    expect((await req(s.app, 'POST', `/api/todos/${CARD}/archive`)).status).toBe(200);
+    expect((await req(s.app, 'POST', `/api/todos/${CARD}/unarchive`)).status).toBe(200);
+    expect((await req(s.app, 'POST', `/api/todos/${CARD}/stop-and-done`)).status).toBe(200);
+    expect((await req(s.app, 'DELETE', `/api/todos/${CARD}`)).status).toBe(204);
+    s.dispose();
+  });
 });

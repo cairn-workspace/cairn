@@ -1,6 +1,7 @@
 import {
   type PrPanelRow,
   type TasksQuery,
+  TODO_PHASE_CONTRACT,
   type TodoLeftControl,
   type TodoSection,
   todoAllowsAction,
@@ -533,6 +534,20 @@ export function scopeTasks(view: TasksView, projectId: string | null): TasksView
     entries: view.entries.filter((entry) => entry.todo.projectId === projectId),
     questions: view.questions.filter((question) => question.projectId === projectId),
   };
+}
+
+export function tasksForArchivedProject(
+  todos: readonly TodoRecord[],
+  projectId: string,
+): TasksView {
+  const entries = dropSupersededFailed(
+    todos.flatMap((todo) => {
+      if (todo.projectId !== projectId || todo.archivedAt != null) return [];
+      const section = todo.section ?? TODO_PHASE_CONTRACT[todo.phase].section;
+      return [{ todo: { ...todo, section }, section }];
+    }),
+  );
+  return { entries, questions: [] };
 }
 
 export type QuestionTarget = Pick<StandaloneQuestion, 'requestId' | 'threadId' | 'projectId'>;
