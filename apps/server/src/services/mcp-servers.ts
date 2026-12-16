@@ -80,6 +80,7 @@ import {
   type PasteProbeResult,
   parseMcpPasteWithSecretValues,
 } from './mcp-paste-parser.js';
+import { assertProjectWritable } from './project-writable.js';
 
 export interface McpServerDeps {
   mcpConfigPath: string;
@@ -477,6 +478,19 @@ function sealStdioEnv(deps: McpConnectorDeps, env: Record<string, string>) {
   };
 }
 
+function resolveConnectorScope(
+  db: Db,
+  teamId: string,
+  scope: 'global' | 'project',
+  projectId: string | null | undefined,
+): { scope: 'global' | 'project'; projectId: string | null } {
+  if (scope !== 'project') return { scope: 'global', projectId: null };
+  const trimmed = projectId?.trim() ?? '';
+  if (trimmed === '') throw new HttpError(400, 'projectId is required when scope is project');
+  assertProjectWritable(db, teamId, trimmed);
+  return { scope: 'project', projectId: trimmed };
+}
+
 export function createMcpConnector(
   deps: McpConnectorDeps,
   teamId: string,
@@ -484,6 +498,12 @@ export function createMcpConnector(
 ): McpConnectorRecord {
   const now = nowMs();
   const id = newRecordId();
+  const resolvedScope = resolveConnectorScope(
+    deps.db,
+    teamId,
+    body.scope ?? 'global',
+    body.projectId,
+  );
   if (body.kind === 'stdio') {
     const safe = assertSafeStdioCommand(body.command, body.args ?? []);
     assertSlugFree(deps, teamId, body.slug);
@@ -499,8 +519,8 @@ export function createMcpConnector(
         url: null,
         command: safe.command,
         args: safe.args,
-        scope: body.scope ?? 'global',
-        projectId: (body.scope ?? 'global') === 'project' ? (body.projectId ?? null) : null,
+        scope: resolvedScope.scope,
+        projectId: resolvedScope.projectId,
         enabled: body.enabled ?? true,
         machineIds: body.machineIds ?? null,
         origin: 'cairn',
@@ -544,8 +564,8 @@ export function createMcpConnector(
       url: target.url,
       command: null,
       args: null,
-      scope: body.scope ?? 'global',
-      projectId: (body.scope ?? 'global') === 'project' ? (body.projectId ?? null) : null,
+      scope: resolvedScope.scope,
+      projectId: resolvedScope.projectId,
       enabled: body.enabled ?? true,
       machineIds: body.machineIds ?? null,
       origin: 'cairn',
@@ -569,6 +589,7 @@ export function updateMcpConnector(
   patch: PatchMcpConnectorBody,
 ): { record: McpConnectorRecord; targetChanged: boolean } {
   const row = connectorRow(deps, teamId, id);
+  if (row.projectId !== null) assertProjectWritable(deps.db, teamId, row.projectId);
   const oauth = row.authKind === 'oauth';
   if (
     row.authKind === 'github-app' &&
@@ -645,19 +666,22 @@ export function updateMcpConnector(
   if (target !== null && new URL(target.url).protocol === 'http:') {
     assertAllowedMcpConnectorUrl(target.url);
   }
+  const resolvedScope =
+    patch.scope !== undefined || patch.projectId !== undefined
+      ? resolveConnectorScope(
+          deps.db,
+          teamId,
+          patch.scope ?? row.scope,
+          patch.projectId !== undefined ? patch.projectId : row.projectId,
+        )
+      : null;
   deps.db
     .update(mcpConnector)
     .set({
       ...(patch.label !== undefined ? { label: patch.label } : {}),
-      ...(patch.scope !== undefined
-        ? {
-            scope: patch.scope,
-            projectId:
-              patch.scope === 'project' ? (patch.projectId ?? row.projectId ?? null) : null,
-          }
-        : patch.projectId !== undefined
-          ? { projectId: patch.projectId }
-          : {}),
+      ...(resolvedScope !== null
+        ? { scope: resolvedScope.scope, projectId: resolvedScope.projectId }
+        : {}),
       ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
       ...(patch.machineIds !== undefined ? { machineIds: patch.machineIds } : {}),
       ...(stdioPatch !== null ? { command: stdioPatch.command, args: stdioPatch.args } : {}),
@@ -684,6 +708,13 @@ export function updateMcpConnector(
 }
 
 export function deleteMcpConnector(deps: McpConnectorDeps, teamId: string, id: string): boolean {
+  const row = deps.db
+    .select({ projectId: mcpConnector.projectId })
+    .from(mcpConnector)
+    .where(and(eq(mcpConnector.id, id), eq(mcpConnector.teamId, teamId)))
+    .get();
+  if (row === undefined) return false;
+  if (row.projectId !== null) assertProjectWritable(deps.db, teamId, row.projectId);
   return (
     deps.db
       .delete(mcpConnector)

@@ -2150,6 +2150,16 @@ export const EN: Record<string, string> = {
     'The server has not allowlisted this local or private http:// host yet. Add it to CAIRN_ALLOW_PRIVATE_MCP_HOSTS on the server and try again.',
   '有字段格式有误。地址需为 https:// 或本机、内网、Tailscale 的 http://，标识只能使用小写字母、数字和连字符（-）。':
     'A field is not valid. The URL must use https:// or a local, private network, or Tailscale http:// address, and the identifier may use only lowercase letters, digits and hyphens (-).',
+  '该项目已归档，请先取消归档后再修改。':
+    'This project is archived. Unarchive it before making changes.',
+  '启动命令不受支持，请使用允许的启动器（如 npx、uvx、node、python3 等）。':
+    'This command is not an allowed launcher. Use a supported launcher such as npx, uvx, node, or python3.',
+  '请选择一个所属项目。': 'Select a project.',
+  '命令、参数或标识格式有误，请检查后重试。':
+    'Command, arguments, or identifier is invalid. Check them and try again.',
+  所属项目: 'Project',
+  '暂无可用项目，请先创建或取消归档一个项目，或改用「全局」范围。':
+    'No active projects available. Create or unarchive a project first, or use Global scope.',
   '例如：团队知识库': 'For example: Team wiki',
   '例如：team-wiki': 'For example: team-wiki',
   '例如：http://127.0.0.1:{port}{path}?code=…': 'For example: http://127.0.0.1:{port}{path}?code=…',

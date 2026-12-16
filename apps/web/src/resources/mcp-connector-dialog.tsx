@@ -11,9 +11,9 @@ import {
 } from '@cairn/shared';
 import { cn } from 'cn';
 import { ChevronDown, Plus, X } from 'lucide-react';
-import { type ClipboardEvent, type MouseEvent, type Ref, useRef, useState } from 'react';
+import { type ClipboardEvent, type MouseEvent, type Ref, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../api/client.js';
-import { useApiMutations, useMachines } from '../api/hooks.js';
+import { useApiMutations, useMachines, useProjects } from '../api/hooks.js';
 import { relativeTime } from '../board/rel-time.js';
 import { FORM_CONTROL_CLS, FormField, FormStack } from '../components/form-layout.js';
 import { SegmentedTabs } from '../components/segmented.js';
@@ -21,6 +21,14 @@ import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Field } from '../components/ui/field.js';
 import { Input } from '../components/ui/input.js';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../components/ui/select.js';
 import { useI18n } from '../i18n/provider.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { CheckResultPopover } from './provider-editors.js';
@@ -131,9 +139,12 @@ function mcpUrlErrorMessage(t: Translate, issue: McpConnectorUrlIssue): string {
   }
 }
 
-function submitError(t: Translate, error: unknown): string {
-  if (error instanceof ApiError && error.status === 409)
+function submitError(t: Translate, error: unknown, transport: 'http' | 'stdio' = 'http'): string {
+  if (error instanceof ApiError && error.status === 409) {
+    if (error.message.toLowerCase().includes('archived'))
+      return t('该项目已归档，请先取消归档后再修改。');
     return t('这个标识已经被占用了，换一个标识再试。');
+  }
   if (
     error instanceof ApiError &&
     error.status === 400 &&
@@ -142,10 +153,18 @@ function submitError(t: Translate, error: unknown): string {
     return t(
       '服务端尚未放行这个本机或内网 http:// 地址，请先在服务端配置 CAIRN_ALLOW_PRIVATE_MCP_HOSTS 后再试。',
     );
-  if (error instanceof ApiError && error.status === 400)
+  if (error instanceof ApiError && error.status === 400) {
+    if (
+      error.message.includes('not an allowed launcher') ||
+      error.message.includes('shell wrapper')
+    )
+      return t('启动命令不受支持，请使用允许的启动器（如 npx、uvx、node、python3 等）。');
+    if (error.message.includes('projectId')) return t('请选择一个所属项目。');
+    if (transport === 'stdio') return t('命令、参数或标识格式有误，请检查后重试。');
     return t(
       '有字段格式有误。地址需为 https:// 或本机、内网、Tailscale 的 http://，标识只能使用小写字母、数字和连字符（-）。',
     );
+  }
   return t('未能保存，请稍后重试。');
 }
 
@@ -402,12 +421,18 @@ export function CustomServerDialog({
   const { t } = useI18n();
   const mutations = useApiMutations(teamId);
   const { data: machines = [] } = useMachines(teamId, live && teamId !== undefined);
+  const { data: allProjects = [] } = useProjects(teamId, live && teamId !== undefined);
+  const activeProjects = useMemo(
+    () => allProjects.filter((project) => project.archivedAt === null),
+    [allProjects],
+  );
   const [transport, setTransport] = useState<'http' | 'stdio'>('http');
   const [selectedMachineIds, setSelectedMachineIds] = useState<string[]>([]);
   const [url, setUrl] = useState('');
   const [command, setCommand] = useState('');
   const [argsText, setArgsText] = useState('');
   const [scope, setScope] = useState<'global' | 'project'>('global');
+  const [projectId, setProjectId] = useState('');
   const [label, setLabel] = useState('');
   const [slug, setSlug] = useState('');
   const [headers, setHeaders] = useState<HeaderDraft[]>([]);
@@ -431,10 +456,17 @@ export function CustomServerDialog({
   const effectiveSlug = slug.trim() !== '' ? slug.trim() : derived.slug;
   const slugInvalid = slug.trim() !== '' && !mcpConnectorSlugSchema.safeParse(slug.trim()).success;
   const filled = headers.filter((header) => header.name.trim() !== '' && header.value !== '');
+  const effectiveProjectId =
+    scope === 'project'
+      ? activeProjects.some((project) => project.id === projectId)
+        ? projectId
+        : (activeProjects[0]?.id ?? '')
+      : '';
   const valid =
     (transport === 'stdio' ? command.trim() !== '' : urlValidation?.ok === true) &&
     effectiveLabel !== '' &&
-    mcpConnectorSlugSchema.safeParse(effectiveSlug).success;
+    mcpConnectorSlugSchema.safeParse(effectiveSlug).success &&
+    (scope === 'global' || effectiveProjectId !== '');
 
   const setHeader = (index: number, patch: Partial<HeaderDraft>) =>
     setHeaders((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
@@ -518,6 +550,7 @@ export function CustomServerDialog({
             command: command.trim(),
             args,
             scope,
+            ...(scope === 'project' ? { projectId: effectiveProjectId } : {}),
             enabled: true,
             ...(selectedMachineIds.length > 0 ? { machineIds: selectedMachineIds } : {}),
             ...(kv ? { env: kv } : {}),
@@ -528,6 +561,7 @@ export function CustomServerDialog({
             label: effectiveLabel,
             url: url.trim(),
             scope,
+            ...(scope === 'project' ? { projectId: effectiveProjectId } : {}),
             enabled: true,
             ...(selectedMachineIds.length > 0 ? { machineIds: selectedMachineIds } : {}),
             ...(kv ? { headers: kv } : {}),
@@ -538,7 +572,7 @@ export function CustomServerDialog({
           if (message === null) onClose();
           else setProblem(message);
         },
-        onError: (error) => setProblem(submitError(t, error)),
+        onError: (error) => setProblem(submitError(t, error, transport)),
       },
     );
   };
@@ -581,13 +615,54 @@ export function CustomServerDialog({
           <SegmentedTabs
             value={scope}
             label={t('生效范围')}
-            onChange={setScope}
+            onChange={(next) => {
+              setScope(next);
+              if (problem !== null) setProblem(null);
+            }}
             options={[
               { value: 'global', label: t('全局'), testId: 'mcp-scope-global' },
               { value: 'project', label: t('项目'), testId: 'mcp-scope-project' },
             ]}
           />
         </div>
+
+        {scope === 'project' &&
+          (activeProjects.length > 0 ? (
+            <FormField label={t('所属项目')} htmlFor="mcp-project-select">
+              <Select
+                items={activeProjects.map((project) => ({
+                  value: project.id,
+                  label: project.name,
+                }))}
+                value={effectiveProjectId}
+                onValueChange={(next) => {
+                  setProjectId(next ?? '');
+                  if (problem !== null) setProblem(null);
+                }}
+              >
+                <SelectTrigger id="mcp-project-select" data-testid="mcp-project-select">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {activeProjects.map((project) => (
+                      <SelectItem key={project.id} value={project.id}>
+                        {project.name}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </FormField>
+          ) : (
+            <p
+              data-testid="mcp-project-empty"
+              role="status"
+              className="m-0 rounded-(--radius-control) bg-muted px-3 py-2 text-ui text-content-secondary"
+            >
+              {t('暂无可用项目，请先创建或取消归档一个项目，或改用「全局」范围。')}
+            </p>
+          ))}
 
         {transport === 'stdio' ? (
           <>

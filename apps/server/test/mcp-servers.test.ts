@@ -6,9 +6,10 @@ import type { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { openMemoryDb } from '../src/db/client.js';
-import { agentMemory, mcpConnector } from '../src/db/schema.js';
+import { agentMemory, mcpConnector, project } from '../src/db/schema.js';
 import {
   createMcpConnector,
+  deleteMcpConnector,
   listMcpServers,
   openConnectorHeaders,
   openStdioEnv,
@@ -960,6 +961,113 @@ describe('MCP connector stdio/http CRUD, scope/projectId/machineIds, and secret 
       expect(row).toBeDefined();
       if (!row) throw new Error('row missing');
       expect(openStdioEnv(deps, row)).toEqual({ NEW_KEY: 'new-val' });
+    } finally {
+      s.dispose();
+    }
+  });
+
+  test('rejects scope=project without projectId and blocks writes on archived projects (#5488)', () => {
+    const mcpConfigPath = configPath({});
+    const s = bootServer({ mcpConfigPath });
+    try {
+      const deps = {
+        db: s.db,
+        box: s.secretBox,
+        mcpConfigPath,
+        fetch: globalThis.fetch,
+        oauthFetch: globalThis.fetch,
+        oauthState: { registrations: new Map(), refreshes: new Map() },
+      };
+
+      expect(() =>
+        createMcpConnector(deps, s.team.id, {
+          kind: 'stdio',
+          slug: 'missing-proj-stdio',
+          label: 'Missing Proj Stdio',
+          command: 'npx',
+          args: ['-y', '@acme/mcp'],
+          scope: 'project',
+        }),
+      ).toThrow(/projectId is required/);
+
+      expect(() =>
+        createMcpConnector(deps, s.team.id, {
+          kind: 'custom',
+          slug: 'missing-proj-http',
+          label: 'Missing Proj Http',
+          url: 'https://mcp.example.com/sse',
+          scope: 'project',
+        }),
+      ).toThrow(/projectId is required/);
+
+      const globalConnector = createMcpConnector(deps, s.team.id, {
+        kind: 'stdio',
+        slug: 'global-to-proj',
+        label: 'Global To Proj',
+        command: 'npx',
+        args: ['-y', '@acme/mcp'],
+        scope: 'global',
+      });
+
+      expect(() =>
+        updateMcpConnector(deps, s.team.id, globalConnector.id, {
+          scope: 'project',
+        }),
+      ).toThrow(/projectId is required/);
+
+      const now = Date.now();
+      const archivedProjectId = 'proj-archived-5488';
+      s.db
+        .insert(project)
+        .values({
+          id: archivedProjectId,
+          teamId: s.team.id,
+          name: 'Archived MCP Project',
+        })
+        .run();
+
+      const bound = createMcpConnector(deps, s.team.id, {
+        kind: 'stdio',
+        slug: 'bound-to-proj',
+        label: 'Bound To Proj',
+        command: 'npx',
+        args: ['-y', '@acme/mcp'],
+        scope: 'project',
+        projectId: archivedProjectId,
+      });
+
+      s.db
+        .update(project)
+        .set({ archivedAt: now + 10 })
+        .where(eq(project.id, archivedProjectId))
+        .run();
+
+      expect(() =>
+        createMcpConnector(deps, s.team.id, {
+          kind: 'stdio',
+          slug: 'new-on-archived',
+          label: 'New On Archived',
+          command: 'npx',
+          args: ['-y', '@acme/mcp'],
+          scope: 'project',
+          projectId: archivedProjectId,
+        }),
+      ).toThrow(/archived/);
+
+      expect(() =>
+        updateMcpConnector(deps, s.team.id, bound.id, {
+          label: 'Renamed On Archived',
+        }),
+      ).toThrow(/archived/);
+
+      expect(() =>
+        updateMcpConnector(deps, s.team.id, globalConnector.id, {
+          scope: 'project',
+          projectId: archivedProjectId,
+        }),
+      ).toThrow(/archived/);
+
+      expect(() => deleteMcpConnector(deps, s.team.id, bound.id)).toThrow(/archived/);
     } finally {
       s.dispose();
     }
