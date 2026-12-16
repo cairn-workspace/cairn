@@ -35,6 +35,7 @@ import {
 import { projectTurnContextTraced } from './project-instructions.js';
 import { evaluatePresenceRouting, type PresenceRoutingDecision } from './thread-presence.js';
 import { formatTopModelsPromptSection } from './top-models.js';
+import { WORKER_HAND_BACK_INSTRUCTIONS } from './worker-hand-back.js';
 
 export interface OarControlPlaneDeps extends ChiefQuestionDeps {
   hub: TeamStreamHub;
@@ -597,7 +598,14 @@ export function buildOarAppendSystemPrompt(
     input.helperPolicy !== undefined && input.helperPolicy !== 'none'
       ? formatTopModelsPromptSection(db, input.teamId)
       : '';
-  const appendSystemPrompt = [existing, traced?.text ?? '', helperSection, topModelsSection]
+  const handBackSection = input.helperPolicy !== undefined ? WORKER_HAND_BACK_INSTRUCTIONS : '';
+  const appendSystemPrompt = [
+    existing,
+    traced?.text ?? '',
+    helperSection,
+    handBackSection,
+    topModelsSection,
+  ]
     .filter((part) => part !== '')
     .join('\n\n');
   return {

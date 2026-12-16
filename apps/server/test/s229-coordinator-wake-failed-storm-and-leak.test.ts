@@ -337,7 +337,7 @@ describe('s229: watch:failed wake storm & [wake:…] plain-text leak', () => {
     expect(wakes[0]?.stepId).toBe(stepId);
   });
 
-  test('plain assistant text from [wake:failed] and non-schedule [wake:wake] turns never leaks to chiefMessage or convHub stream, while user turns still work', async () => {
+  test('plain assistant text from non-schedule [wake:wake] turns never leaks, a [wake:failed] explanation reaches the owner once, and <noop/> stays silent', async () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     const { teamId, now, threadId } = setupFailedTodoFixture(s);
@@ -440,7 +440,13 @@ describe('s229: watch:failed wake storm & [wake:…] plain-text leak', () => {
             return () => {};
           },
           async prompt(input: string) {
-            const text = input.includes('USER_HELLO') ? '用户可见回复。' : '重复报错，无新进展。';
+            const text = input.includes('USER_HELLO')
+              ? '用户可见回复。'
+              : input.includes('boom-again')
+                ? '<noop/>'
+                : input.includes('boom')
+                  ? '任务 #1 失败了：boom。'
+                  : '重复报错，无新进展。';
             emit({
               kind: 'frame',
               seq: nextSeq++,
@@ -539,6 +545,25 @@ describe('s229: watch:failed wake storm & [wake:…] plain-text leak', () => {
       })
       .run();
 
+    const failedAgainStepId = newUuidv7();
+    s.db
+      .insert(coordinatorInput)
+      .values({
+        id: failedAgainStepId,
+        threadId,
+        stepId: failedAgainStepId,
+        kind: 'initial',
+        ownerMessageIds: [],
+        content: '[wake:failed] provenance=watch:todo-s229-b\n任务 #2 运行失败：boom-again',
+        conversationId: null,
+        state: 'pending',
+        attempt: 1,
+        entryId: null,
+        successorStepId: null,
+        createdAt: now + 0.5,
+      })
+      .run();
+
     const wakeStepId = newUuidv7();
     s.db
       .insert(coordinatorInput)
@@ -587,9 +612,13 @@ describe('s229: watch:failed wake storm & [wake:…] plain-text leak', () => {
       .all()
       .filter((m) => m.role === 'assistant');
 
-    expect(assistantRows).toHaveLength(1);
-    expect(JSON.stringify(assistantRows[0]?.content)).toContain('用户可见回复。');
-    expect(JSON.stringify(assistantRows)).not.toContain('重复报错，无新进展。');
-    expect(streamedDeltas).toEqual(['用户可见回复。']);
+    expect(assistantRows).toHaveLength(2);
+    const stored = JSON.stringify(assistantRows);
+    expect(stored).toContain('任务 #1 失败了：boom。');
+    expect(stored).toContain('用户可见回复。');
+    expect(stored).not.toContain('重复报错，无新进展。');
+    expect(stored).not.toContain('noop');
+    expect(streamedDeltas).not.toContain('重复报错，无新进展。');
+    expect(streamedDeltas).toContain('用户可见回复。');
   });
 });

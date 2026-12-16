@@ -61,6 +61,7 @@ import {
   executeConnectorToolCall,
 } from './connector-broker.js';
 import { coordinatorAttachmentTool } from './coordinator-attachment-tool.js';
+import { searchCoordinatorHistory } from './coordinator-history-search.js';
 import { liveCoordinatorInputs } from './coordinator-inputs.js';
 import {
   listCoordinatorTasks,
@@ -783,6 +784,56 @@ function linkWorkerTodoAndWatch(
   return linked;
 }
 
+function recordTodoWithoutStarting(
+  deps: CoordinatorMcpDeps,
+  args: { prompt: string; title: string | undefined; projectId: string | undefined },
+) {
+  const rawProjectId = args.projectId ?? deps.projectId ?? undefined;
+  const projectRow =
+    rawProjectId !== undefined
+      ? findTeamProjectByIdOrName(deps.db, deps.teamId, rawProjectId)
+      : resolveDispatchProject(deps.db, deps.teamId, undefined);
+  if (rawProjectId !== undefined && !projectRow) throw notFound(`project ${rawProjectId}`);
+  if (!projectRow) {
+    throw new HttpError(
+      400,
+      'start: false needs a project: pass projectId (name or ID) so the task can be saved under it.',
+    );
+  }
+  const resolvedUser = resolveCoordinatorUser(deps);
+  const hub = deps.hub ?? ({ publishTodoDoc: () => {} } as unknown as TeamStreamHub);
+  const origin = resolveDispatchTodoOrigin(deps, args.prompt);
+  const title = args.title ?? (derivePlaceholderTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
+  const created = createAutonomousTodo(
+    { db: deps.db, hub, user: resolvedUser },
+    {
+      teamId: deps.teamId,
+      projectId: projectRow.id,
+      title,
+      spec: args.prompt,
+      createdBy: deps.user?.id ?? null,
+      ownerId: deps.user?.id ?? null,
+      turnOrigin: origin.turnOrigin,
+      ...(origin.request !== undefined ? { request: origin.request } : {}),
+      output: projectRow.repoKind === null ? 'info' : 'code',
+      publish: false,
+      ...(deps.threadId?.startsWith('chief-')
+        ? { orchestration: { threadId: deps.threadId } }
+        : {}),
+    },
+  );
+  return {
+    ok: true,
+    started: false,
+    id: created.id,
+    todoId: created.id,
+    seqNum: created.seqNum,
+    title: created.title,
+    projectId: created.projectId,
+    summary: `Saved "${created.title}" under Up next in ${projectRow.name}; no Worker was started. Call dispatch_task with todoId "${created.id}" when the owner wants it run.`,
+  };
+}
+
 function objectSchemaWithMachine(
   inputSchema: Readonly<Record<string, unknown>>,
 ): HostToolDefinition['inputSchema'] {
@@ -922,19 +973,43 @@ function resolveCoordinatorBrowserActivityTitle(deps: CoordinatorMcpDeps): strin
   return PLACEHOLDER_TITLE_FALLBACK;
 }
 
+function searchHistoryTool(deps: CoordinatorMcpDeps): HostToolDefinition {
+  return {
+    name: 'search_history',
+    description:
+      'Search what the owner and you said earlier in this team\'s Coordinator chats, newest and best match first. Use it when the owner refers to something said before ("我之前跟你说的…", "like I told you") that is not in the conversation you can see. Returns short quotes with their time; if nothing matches, say you have no record and do not guess.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: {
+          type: 'string',
+          description: 'A few keywords in the words the owner would have used, Chinese or English.',
+        },
+        limit: { type: 'number', description: 'How many quotes to return, 1 to 10. Default 5.' },
+      },
+      required: ['query'],
+    },
+    invoke: async (args) =>
+      searchCoordinatorHistory(deps.db, {
+        teamId: deps.teamId,
+        threadId: deps.threadId ?? null,
+        query: str(args, 'query') ?? '',
+        ...(typeof args.limit === 'number' ? { limit: args.limit } : {}),
+      }),
+  };
+}
+
 function machineToolHostTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
   return machineToolMounts(deps.db, deps.teamId).map(({ tool, machines }) => {
-    const machineLines = machines
-      .map((machineRow) => {
-        const readiness = machineRow.ready
-          ? 'ready'
-          : `not ready: ${machineRow.unavailableReason ?? 'no reason reported'}`;
-        return `${machineRow.name} (${machineRow.online ? 'online' : 'offline'}, ${readiness})`;
-      })
-      .join('; ');
+    // Names only. Online and readiness change minute to minute; putting them in the
+    // description changed the tool block on every flip and broke the prompt cache.
+    // Live state is in list_tasks (machines) and in the refusal a call returns.
+    const machineNames = [...new Set(machines.map((machineRow) => machineRow.name))]
+      .sort((a, b) => a.localeCompare(b))
+      .join(', ');
     return {
       name: coordinatorMachineToolName(tool.name),
-      description: `ONLY when the owner explicitly asks to view or operate a computer/browser. NEVER use for project repo, code, GitHub issue/PR/release, or CI lookups (use dispatch_task). ${tool.description ?? `Run ${tool.name} on a machine.`} Machines: ${machineLines}.`,
+      description: `ONLY when the owner explicitly asks to view or operate a computer/browser. NEVER use for project repo, code, GitHub issue/PR/release, or CI lookups (use dispatch_task). ${tool.description ?? `Run ${tool.name} on a machine.`} Machines: ${machineNames}. Call list_tasks to see which are online now.`,
       inputSchema: objectSchemaWithMachine(tool.inputSchema),
       invoke: async (args) => {
         const machineName = args.machine;
@@ -1185,6 +1260,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             type: 'string',
             description: 'Optional prior failed todo ID that this dispatch retries and supersedes.',
           },
+          start: {
+            type: 'boolean',
+            description:
+              'Default true. Pass false only when the owner asks to record the task for later without running it now (e.g. "先记下来，先别开始"): the task is saved under Up next with no Worker. Start it later with dispatch_task and its todoId.',
+          },
           clientMessageId: { type: 'string' },
         },
         required: [],
@@ -1206,6 +1286,19 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           if (targetTodo.archivedAt != null) {
             throw taskArchived();
           }
+        }
+        if (args.start === false) {
+          if (targetTodo !== null) {
+            throw new HttpError(
+              400,
+              'start: false records a new task; this todo already exists. Call dispatch_task with its todoId and no start flag to run it.',
+            );
+          }
+          return recordTodoWithoutStarting(deps, {
+            prompt,
+            title,
+            projectId: str(args, 'projectId'),
+          });
         }
         const rawProjectId =
           str(args, 'projectId') ?? targetTodo?.projectId ?? deps.projectId ?? undefined;
@@ -1685,7 +1778,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: 'list_tasks',
       description:
-        'Read-only list of this team\'s tasks with their todoId, sessionId, status group, computer (online or offline) and last activity, newest first. Use it to find the task the owner refers to ("that login task"), to review what is failing or waiting, and before dispatching work that may already exist. Without filters it returns open tasks plus tasks resolved in the last 24 hours. It returns no logs: call inspect_task with the todoId or sessionId for details.',
+        'Read-only list of this team\'s tasks with their todoId, sessionId, status group, computer (online or offline) and last activity, newest first. Use it to find the task the owner refers to ("that login task"), to review what is failing or waiting, and before dispatching work that may already exist. It also lists the team\'s computers and which are online now, so call it before a machine_* tool or when the owner asks what is running. Without filters it returns open tasks plus tasks resolved in the last 24 hours. It returns no logs: call inspect_task with the todoId or sessionId for details.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -2221,6 +2314,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
   return [
     ...alwaysLoadCore,
     ...coordinatorActionTools(deps),
+    searchHistoryTool(deps),
     ...alwaysLoadMachine,
     ...connectorTools,
   ].map(guardTool);

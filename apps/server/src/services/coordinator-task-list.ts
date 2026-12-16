@@ -1,4 +1,9 @@
-import { type Phase, TODO_PHASE_CONTRACT, type TodoContractSection } from '@cairn/shared';
+import {
+  isRegisteredMachine,
+  type Phase,
+  TODO_PHASE_CONTRACT,
+  type TodoContractSection,
+} from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { machine, project, session, todo } from '../db/schema.js';
@@ -44,9 +49,16 @@ export interface TaskListItem {
   readonly error?: string;
 }
 
+export interface TaskListMachine {
+  readonly name: string;
+  readonly online: boolean;
+}
+
 export interface TaskListResult {
   readonly summary: string;
   readonly tasks: readonly TaskListItem[];
+  /** The team's computers and whether each is online now. Live state lives here, not in tool descriptions. */
+  readonly machines: readonly TaskListMachine[];
   readonly total: number;
   readonly nextCursor: string | null;
 }
@@ -126,6 +138,32 @@ async function lastErrorLine(store: OarStreamStore, sessionId: string): Promise<
     }
   }
   return null;
+}
+
+function machinesLine(machines: readonly TaskListMachine[]): string {
+  if (machines.length === 0) return '';
+  const shown = machines
+    .slice(0, 8)
+    .map((row) => `${row.name} ${row.online ? 'online' : 'offline'}`)
+    .join(', ');
+  const more = machines.length > 8 ? `, +${machines.length - 8} more` : '';
+  return ` Computers: ${shown}${more}.`;
+}
+
+export function listTeamMachines(db: Db, teamId: string): TaskListMachine[] {
+  return db
+    .select({
+      name: machine.name,
+      online: machine.online,
+      kind: machine.kind,
+      lastSeenAt: machine.lastSeenAt,
+    })
+    .from(machine)
+    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+    .all()
+    .filter((row) => isRegisteredMachine(row))
+    .map((row) => ({ name: row.name, online: row.online === true }))
+    .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
 }
 
 function summarize(tasks: readonly TaskListItem[], total: number): string {
@@ -236,9 +274,11 @@ export async function listCoordinatorTasks(
     });
   }
   const nextOffset = offset + page.length;
+  const machines = listTeamMachines(deps.db, input.teamId);
   return {
-    summary: summarize(tasks, matched.length),
+    summary: `${summarize(tasks, matched.length)}${machinesLine(machines)}`,
     tasks,
+    machines,
     total: matched.length,
     nextCursor: nextOffset < matched.length ? String(nextOffset) : null,
   };

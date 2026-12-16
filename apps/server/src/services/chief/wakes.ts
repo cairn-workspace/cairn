@@ -49,7 +49,7 @@ import {
 } from '../report-turn.js';
 import { getTodo } from '../todo-read.js';
 import { insertMessageRow } from '../transcript.js';
-import { reportProvenance, turnProvenance } from '../turn-provenance.js';
+import { handBackProvenance, reportProvenance, turnProvenance } from '../turn-provenance.js';
 import {
   extractText,
   getChiefThread,
@@ -372,7 +372,7 @@ export function enqueueWorkerHandBackWake(
   return enqueueChiefStep(deps, threadId, {
     prompt: wakeFacts('hand_back', record, parts.filter(Boolean).join('; ')),
     trigger: 'wake',
-    provenance: watchProvenance(record.id),
+    provenance: handBackProvenance(record.id),
     ownerMessageIds: [],
     turnOrigin: 'woken',
     scopeProjectId: record.projectId,
