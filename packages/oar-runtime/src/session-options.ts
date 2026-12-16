@@ -18,6 +18,7 @@ export interface OarWorkerSessionOpenInput {
   readonly appendSystemPrompt?: string;
   readonly env?: Readonly<Record<string, string | null>>;
   readonly model?: string;
+  readonly effort?: string;
   readonly runtime?: HarnessRuntime;
   readonly disallowedTools?: readonly string[];
   readonly userConfiguration?: SessionOptions['userConfiguration'];
@@ -73,6 +74,7 @@ export function oarWorkerSessionOptions(
       ? { appendSystemPrompt: input.appendSystemPrompt }
       : {}),
     ...(input.model !== undefined ? { model: input.model } : {}),
+    ...(input.effort !== undefined ? { effort: input.effort } : {}),
     ...(input.disallowedTools !== undefined && input.disallowedTools.length > 0
       ? { disallowedTools: [...input.disallowedTools] }
       : {}),

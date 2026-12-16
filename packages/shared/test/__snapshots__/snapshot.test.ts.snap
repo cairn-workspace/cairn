@@ -3544,6 +3544,10 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           ],
           "type": "object",
         },
+        "effort": {
+          "minLength": 1,
+          "type": "string",
+        },
         "env": {
           "additionalProperties": {
             "type": "string",

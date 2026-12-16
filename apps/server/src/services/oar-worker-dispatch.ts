@@ -80,6 +80,7 @@ export type { OarWorkerDispatchDeps, OarWorkerReconcileScope };
 export interface ResolvedWorkerRoute {
   runtime: HarnessRuntime;
   model?: string;
+  effort?: string;
   accountId?: string;
 }
 
@@ -265,6 +266,16 @@ function resolveHarnessWireModel(
   return modelId;
 }
 
+function resolveHarnessEffort(
+  runtime: HarnessRuntime,
+  thinkingLevel?: string | null,
+): string | undefined {
+  const trimmed = thinkingLevel?.trim();
+  if (!trimmed) return undefined;
+  if (runtime === 'devin' && trimmed === 'off') return 'none';
+  return trimmed;
+}
+
 export function resolveWorkerRouteCandidates(
   db: Db,
   teamId: string,
@@ -293,7 +304,8 @@ export function resolveWorkerRouteCandidates(
         `Unknown or invalid model: ${override.provider}/${override.modelId}.${suffix}`,
       );
     }
-    return [{ runtime, model, source: 'override' }];
+    const effort = resolveHarnessEffort(runtime, override.thinkingLevel);
+    return [{ runtime, model, ...(effort !== undefined ? { effort } : {}), source: 'override' }];
   }
   const top = listAvailableTopModels(db, teamId)
     .map((picked, index) => {
@@ -313,13 +325,17 @@ export function resolveWorkerRouteCandidates(
         entry.model !== null &&
         (opts.explicitRuntime === undefined || entry.runtime === opts.explicitRuntime),
     )
-    .map(({ picked, rank, runtime, model }) => ({
-      runtime,
-      model,
-      source: 'top_models' as const,
-      rank,
-      ref: `${picked.provider}/${picked.modelId}`,
-    }));
+    .map(({ picked, rank, runtime, model }) => {
+      const effort = resolveHarnessEffort(runtime, picked.thinkingLevel);
+      return {
+        runtime,
+        model,
+        ...(effort !== undefined ? { effort } : {}),
+        source: 'top_models' as const,
+        rank,
+        ref: `${picked.provider}/${picked.modelId}`,
+      };
+    });
   if (top.length > 0) return top;
   const coord = coordinatorRuleRow(db, teamId);
   const route =
@@ -344,10 +360,15 @@ export function resolveWorkerRouteCandidates(
           route.thinkingLevel,
         ) ?? undefined)
       : undefined;
+  const effort =
+    route !== null && runtime === routedRuntime
+      ? resolveHarnessEffort(runtime, route.thinkingLevel)
+      : undefined;
   return [
     {
       runtime,
       ...(model !== undefined ? { model } : {}),
+      ...(effort !== undefined ? { effort } : {}),
       source: route === null ? 'default' : 'coordinator_rule',
     },
   ];
@@ -368,7 +389,11 @@ export function resolveWorkerRoute(
       : explicitRuntimeOrOpts;
   const [best] = resolveWorkerRouteCandidates(db, teamId, opts);
   if (best === undefined) throw new Error('worker routing produced no candidate');
-  return { runtime: best.runtime, ...(best.model !== undefined ? { model: best.model } : {}) };
+  return {
+    runtime: best.runtime,
+    ...(best.model !== undefined ? { model: best.model } : {}),
+    ...(best.effort !== undefined ? { effort: best.effort } : {}),
+  };
 }
 
 /** Resolves `kind: 'env'` plaintext grants for safe worker environment injection. */
@@ -1142,6 +1167,7 @@ export function buildOarWorkerEventPlan(
     projectId: string | null;
     workspaceOverride?: OarWorkerWorkspace | undefined;
     model?: string | undefined;
+    effort?: string | undefined;
     accountId?: string | undefined;
     ship?: OarWorkerShipSpec | undefined;
     helperPolicy?: HelperPolicy | undefined;
@@ -1155,12 +1181,12 @@ export function buildOarWorkerEventPlan(
   if (row === undefined) throw notFound(`OAR session ${input.sessionId}`);
   const existingMeta = deps.store.readSessionMetadata(input.sessionId);
   const resolvedRaw =
-    input.model !== undefined || input.accountId !== undefined
-      ? { model: input.model, accountId: input.accountId }
+    input.model !== undefined || input.effort !== undefined || input.accountId !== undefined
+      ? { model: input.model, effort: input.effort, accountId: input.accountId }
       : existingMeta?.model !== undefined ||
           existingMeta?.accountId !== undefined ||
           existingMeta?.prompt !== undefined
-        ? { model: existingMeta.model, accountId: existingMeta.accountId }
+        ? { model: existingMeta.model, effort: undefined, accountId: existingMeta.accountId }
         : resolveWorkerRoute(deps.db, row.teamId, input.runtime);
   const resolved = {
     ...resolvedRaw,
@@ -1224,6 +1250,7 @@ export function buildOarWorkerEventPlan(
     ...(env !== undefined ? { env } : {}),
     secretNames: workerDispatchSecretNames(deps.db, row.teamId, projectId),
     ...(resolved.model !== undefined ? { model: resolved.model } : {}),
+    ...(resolved.effort !== undefined ? { effort: resolved.effort } : {}),
     ...(resolved.accountId !== undefined ? { accountId: resolved.accountId } : {}),
     ...(deps.commitIdentity !== undefined ? { commitIdentity: deps.commitIdentity } : {}),
     ...(input.ship !== undefined ? { ship: input.ship } : {}),
@@ -1260,6 +1287,7 @@ export function buildOarWorkerEvent(
     projectId: string | null;
     workspaceOverride?: OarWorkerWorkspace | undefined;
     model?: string | undefined;
+    effort?: string | undefined;
     accountId?: string | undefined;
     ship?: OarWorkerShipSpec | undefined;
     helperPolicy?: HelperPolicy | undefined;
@@ -1772,6 +1800,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         projectId,
         ...(workspaceOverride !== undefined ? { workspaceOverride } : {}),
         model: route.model,
+        ...(route.effort !== undefined ? { effort: route.effort } : {}),
         accountId: effectiveAccountId,
         ...(body.helperPolicy !== undefined ? { helperPolicy: body.helperPolicy } : {}),
       });

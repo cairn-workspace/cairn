@@ -730,6 +730,7 @@ export const OPTIONAL_REFUSABLE_OPTIONS: ReadonlySet<string> = new Set<keyof Ses
   'sessionLogUpload',
   'userQuestions',
   'modelRequests',
+  'effort',
   'effortFallback',
   'serviceTierFallback',
   'resumeCwdPageTimeoutMs',

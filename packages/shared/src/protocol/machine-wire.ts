@@ -539,6 +539,7 @@ export const machineOarWorkerEventSchema = z
     env: z.record(z.string(), z.string()).optional(),
     secretNames: z.array(z.string().min(1).max(200)).optional(),
     model: z.string().min(1).optional(),
+    effort: z.string().min(1).optional(),
     accountId: z.string().min(1).max(200).optional(),
     commitIdentity: z
       .object({ name: z.string().min(1).max(200), email: z.string().min(1).max(320) })

@@ -630,7 +630,12 @@ export class RunnerAccountsManager {
     if (explicitAccountId === undefined && chosenId !== null) {
       const state = this.lastProbedStates.get(`${vendor}:${chosenId}`);
       const meta = cur.accounts[chosenId];
-      if (state === 'signed-out' || state === 'expired' || meta?.paused === true) {
+      if (
+        state === 'signed-out' ||
+        state === 'expired' ||
+        state === 'unknown' ||
+        meta?.paused === true
+      ) {
         const healthyId = cur.order.find((id) => {
           const m = cur.accounts[id];
           if (m === undefined || m.paused) return false;
@@ -712,23 +717,7 @@ export class RunnerAccountsManager {
               this.probeTimeoutMs,
               null,
             ).then((res) => {
-              if (vendor !== 'devin') return res;
-              const unwrapped =
-                res &&
-                typeof res === 'object' &&
-                'kind' in res &&
-                res.kind === 'ok' &&
-                'value' in res
-                  ? res.value
-                  : res;
-              if (
-                unwrapped &&
-                typeof unwrapped === 'object' &&
-                'kind' in unwrapped &&
-                unwrapped.kind === 'logged_in'
-              ) {
-                return res;
-              }
+              if (vendor !== 'devin' || res !== null) return res;
               const local = probeDevinLocalAuth(probeEnv);
               return local.kind === 'logged_in' ? local : res;
             })
@@ -775,6 +764,7 @@ export class RunnerAccountsManager {
     if (auth && typeof auth === 'object' && 'kind' in auth) {
       const a = auth as {
         kind: string;
+        detail?: unknown;
         account?: { email?: string; displayName?: string; plan?: string; expiresAt?: string };
       };
       if (a.kind === 'logged_in') {
@@ -793,6 +783,12 @@ export class RunnerAccountsManager {
           }
         }
       } else if (a.kind === 'logged_out') {
+        state = 'signed-out';
+      } else if (
+        a.kind === 'unknown' &&
+        typeof a.detail === 'string' &&
+        /unreadable.*credentials|corrupt.*credentials/i.test(a.detail)
+      ) {
         state = 'signed-out';
       }
     }
@@ -917,7 +913,7 @@ export class RunnerAccountsManager {
           'listModels',
           () => Reflect.apply(listModelsFn, runtime, [inst, { env: probeEnv }]) as Promise<unknown>,
           { scopeKey: `account:${meta.id}` },
-        ),
+        ).catch(() => ({ kind: 'error' as const })),
         this.probeTimeoutMs,
         null,
       );
@@ -1390,6 +1386,7 @@ export class RunnerAccountsManager {
           activeEntry === undefined ||
           activeEntry.state === 'signed-out' ||
           activeEntry.state === 'expired' ||
+          activeEntry.state === 'unknown' ||
           activeEntry.paused
         ) {
           const healthy = entries.find((entry) => entry.state === 'signed-in' && !entry.paused);
