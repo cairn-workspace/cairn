@@ -24,7 +24,7 @@ const SCREENS = [
   },
   {
     title: 'Schedules',
-    url: '/app?scenario=r3-93&pane=tasks&tab=scheduled',
+    url: '/app?scenario=r3-93&pane=memory&tab=scheduled',
     parts: 'Tasks panel schedule rows, frequency, next run',
   },
   {

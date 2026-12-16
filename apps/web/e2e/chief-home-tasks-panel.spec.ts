@@ -705,6 +705,24 @@ test('legacy pane=tasks&tab=scheduled URL normalizes to pane=memory&tab=schedule
   await expect(drawer.getByTestId('schedule-new')).toBeVisible();
 });
 
+test('bare tab=scheduled URL syncs pane=memory&tab=scheduled and survives drawer collapse and reopen', async ({
+  page,
+}) => {
+  await page.goto('/app?scenario=home-c&tab=scheduled');
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory&tab=scheduled');
+  const drawer = page.locator('aside.side-panel');
+  await expect(drawer.getByTestId('drawer-tab-advanced')).toHaveAttribute('aria-selected', 'true');
+  await expect(drawer.getByTestId('schedule-new')).toBeVisible();
+
+  await page.getByTestId('drawer-toggle').click();
+  await expect(page).toHaveURL('/app?scenario=home-c');
+  await expect(drawer).toHaveCount(0);
+
+  await page.getByTestId('drawer-toggle').click();
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory&tab=scheduled');
+  await expect(drawer.getByTestId('schedule-new')).toBeVisible();
+});
+
 test('at phone width the panel overlays without horizontal overflow', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${HOME}&pane=tasks`);

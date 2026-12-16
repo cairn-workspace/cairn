@@ -36,6 +36,35 @@ export function paneOf(value: string | null): WorkPane | null {
   return value !== null && isSidePanelPane(value) ? value : null;
 }
 
+export type AdvancedRouteSync =
+  | { kind: 'none'; syncUrl: false }
+  | { kind: 'memory-detail'; syncUrl: boolean }
+  | { kind: 'schedules'; syncUrl: boolean };
+
+export function advancedRouteSync({
+  searchParams,
+  activePane,
+}: {
+  searchParams: URLSearchParams;
+  activePane: string | null;
+}): AdvancedRouteSync {
+  const isSchedulesTab = searchParams.get(TASKS_TAB_PARAM) === 'scheduled';
+  if (searchParams.get('memories') === '1' || searchParams.get('memoryId') !== null) {
+    return {
+      kind: 'memory-detail',
+      syncUrl:
+        activePane !== 'memory' || isSchedulesTab || searchParams.get(PANE_PARAM) !== 'memory',
+    };
+  }
+  if (isSchedulesTab) {
+    return {
+      kind: 'schedules',
+      syncUrl: activePane !== 'memory' || searchParams.get(PANE_PARAM) !== 'memory',
+    };
+  }
+  return { kind: 'none', syncUrl: false };
+}
+
 type MadeTab = 'all' | 'archived';
 
 interface WorkPanelProps {

@@ -1,7 +1,7 @@
 import { Navigate, useParams, useSearchParams } from 'react-router';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM } from '../board/file-pane.js';
 import { THREAD_PARAM, VIEW_PARAM } from '../board/thread-copy.js';
-import { PANE_PARAM, TASKS_TAB_PARAM } from '../board/work-panel.js';
+import { PANE_PARAM, TASK_PARAM, TASKS_TAB_PARAM } from '../board/work-panel.js';
 
 export function ProjectHomeRedirect({
   pane,
@@ -26,6 +26,7 @@ export function ProjectHomeRedirect({
   if (resolvedTab === 'scheduled') {
     next.delete('memories');
     next.delete('memoryId');
+    next.delete(TASK_PARAM);
     next.set(PANE_PARAM, 'memory');
     next.set(TASKS_TAB_PARAM, resolvedTab);
   } else {

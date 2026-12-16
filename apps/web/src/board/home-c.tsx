@@ -172,6 +172,7 @@ import {
 import { useMarkThreadRead } from './use-mark-thread-read.js';
 import { useNarrow, usePanelDocked } from './use-narrow.js';
 import {
+  advancedRouteSync,
   PANE_PARAM,
   paneOf,
   TASK_PARAM,
@@ -1042,33 +1043,40 @@ export const HomeC = memo(function HomeC({
   const [newGroupDialogOpen, setNewGroupDialogOpen] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
   useEffect(() => {
-    if (searchParams.get('memories') === '1' || searchParams.get('memoryId') !== null) {
+    const sync = advancedRouteSync({ searchParams, activePane });
+    if (sync.kind === 'memory-detail') {
       setAdvancedExtraPage('memory-detail');
       setAdvancedNavMotion('push');
-      if (activePane !== 'memory') {
+      if (sync.syncUrl) {
         openSidePane('memory');
       }
-    } else if (isSchedulesTab) {
+    } else if (sync.kind === 'schedules') {
       setAdvancedExtraPage(null);
-      if (activePane !== 'memory') {
+      if (sync.syncUrl) {
         openSidePane('memory', location.state, 'scheduled');
       }
     }
-  }, [searchParams, isSchedulesTab, activePane, location.state, openSidePane]);
+  }, [searchParams, activePane, location.state, openSidePane]);
   const toggleBrowserWide = () => {
     setCustomWideWidth(null);
     setIsBrowserWide((prev) => !prev);
   };
   const lastDrawerPaneRef = useRef<WorkPane>('tasks');
+  const lastDrawerTabRef = useRef<'scheduled' | null>(null);
   if (activePane !== null && activePane !== 'artifact') {
     lastDrawerPaneRef.current = activePane;
+    lastDrawerTabRef.current = activePane === 'memory' && isSchedulesTab ? 'scheduled' : null;
   }
   const toggleRightDrawer = () => {
     if (sidePanelVisible && activePane !== 'artifact') {
       collapsePanel();
       return;
     }
-    openSidePane(lastDrawerPaneRef.current);
+    openSidePane(
+      lastDrawerPaneRef.current,
+      location.state,
+      lastDrawerPaneRef.current === 'memory' ? lastDrawerTabRef.current : undefined,
+    );
   };
 
   const drawerOpen = sidePanelVisible && activePane !== 'artifact';

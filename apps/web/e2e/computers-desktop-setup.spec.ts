@@ -834,6 +834,16 @@ test('local runner defaults to browser without auto-connecting desktop, remote r
   await browserPanel.getByTestId('computer-view-desktop').click();
   await expect(browserPanel.getByTestId('computer-view-desktop')).toHaveAttribute('aria-selected', 'true');
   await expect(browserPanel.getByTestId('computer-screen')).not.toHaveAttribute('data-state', 'browser');
+
+  await browserPanel.getByTestId('runner-row').filter({ hasText: 'xmonsMac' }).click();
+  await expect(page).toHaveURL(/pane=machines/);
+  await expect(panel(page).getByTestId('computer-view-browser')).toHaveAttribute('aria-selected', 'true');
+
+  await panel(page).getByTestId('computer-view-desktop').click();
+  await expect(panel(page).getByTestId('computer-view-desktop')).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId('drawer-tab-tasks').click();
+  await page.getByTestId('drawer-tab-computer').click();
+  await expect(panel(page).getByTestId('computer-view-desktop')).toHaveAttribute('aria-selected', 'true');
 });
 
 test('local runner with an idle agent browser defaults to browser and switches to desktop and back', async ({

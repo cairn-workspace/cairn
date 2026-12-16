@@ -46,9 +46,12 @@ import {
 } from './memory-edit-composer.js';
 import {
   isAutoInjected,
+  isMemoryTitleUnchanged,
   memoriesByLayer,
+  memoryFileNameHint,
   memoryFileNameIssueMessage,
   memorySaveErrorMessage,
+  normalizeMemoryFileName,
   resolveCorrectionCheckProjectId,
   splitMemoryContent,
   validateMemoryFileName,
@@ -238,14 +241,19 @@ export function MemoryPanel({
     updating.reset();
     setEditing(null);
   };
-  const editUnchanged =
+  const titleUnchanged =
     open !== null &&
     editing !== null &&
-    editing.content === open.content &&
-    editing.title === open.title;
+    (isAutoInjected(open.layer) || isMemoryTitleUnchanged(editing.title, open.title));
+  const editUnchanged =
+    open !== null && editing !== null && editing.content === open.content && titleUnchanged;
   const titleIssue =
     open !== null && editing !== null && !isAutoInjected(open.layer)
       ? validateMemoryFileName(editing.title)
+      : null;
+  const titleHint =
+    open !== null && editing !== null && !isAutoInjected(open.layer)
+      ? memoryFileNameHint(editing.title, t)
       : null;
   const saveAlert =
     titleIssue !== null && titleIssue !== 'empty'
@@ -257,7 +265,9 @@ export function MemoryPanel({
     if (open === null || editing === null || updating.isPending || titleIssue !== null) return;
     const body: PatchMemoryBody = {};
     if (editing.content !== open.content) body.content = editing.content;
-    if (!isAutoInjected(open.layer) && editing.title !== open.title) body.title = editing.title;
+    if (!isAutoInjected(open.layer) && !isMemoryTitleUnchanged(editing.title, open.title)) {
+      body.title = normalizeMemoryFileName(editing.title) ?? editing.title;
+    }
     if (body.content === undefined && body.title === undefined) {
       setEditing(null);
       return;
@@ -673,14 +683,29 @@ export function MemoryPanel({
                   id="memory-edit-title"
                   data-testid="memory-edit-title"
                   className="mt-0.5"
+                  placeholder={t('例如 code-style.md')}
                   value={editing.title}
                   aria-invalid={titleIssue !== null && titleIssue !== 'empty'}
+                  aria-describedby={
+                    saveAlert !== null
+                      ? 'memory-edit-alert'
+                      : titleHint !== null
+                        ? 'memory-edit-title-hint'
+                        : undefined
+                  }
                   disabled={updating.isPending}
                   onChange={(e) => {
                     if (updating.isError) updating.reset();
                     setEditing({ ...editing, title: e.target.value });
                   }}
                 />
+                <p
+                  id="memory-edit-title-hint"
+                  data-testid="memory-edit-title-hint"
+                  className="m-0 mt-1 min-h-4.5 text-caption text-content-secondary"
+                >
+                  {titleHint}
+                </p>
               </div>
             )}
             <div>
@@ -702,7 +727,7 @@ export function MemoryPanel({
             </div>
             <div className="min-h-5">
               {saveAlert !== null && (
-                <p role="alert" className="m-0 text-ui text-destructive">
+                <p id="memory-edit-alert" role="alert" className="m-0 text-ui text-destructive">
                   {saveAlert}
                 </p>
               )}

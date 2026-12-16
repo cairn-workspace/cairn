@@ -571,6 +571,40 @@ test('rename validation explains unsafe names, reserved index, and 409 conflicts
 
   await title.fill('code-style-v2');
   await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(dialog.getByTestId('memory-edit-title-hint')).toHaveText(
+    '保存时自动补全为 code-style-v2.md',
+  );
+  await title.fill('');
+  await expect(save).toBeDisabled();
+  await expect(dialog.getByTestId('memory-edit-title-hint')).toHaveText('请输入文件名。');
+});
+
+test('rename without .md suffix previews and saves normalized .md filename', async ({ page }) => {
+  const { memoryPatches } = await openMemory(page);
+  await memoryRow(page, '代码风格').click();
+  const dialog = page.getByRole('dialog', { name: '代码风格' });
+  await fileAction(page, dialog, '编辑');
+  const title = dialog.getByTestId('memory-edit-title');
+  const hint = dialog.getByTestId('memory-edit-title-hint');
+  const save = dialog.getByRole('button', { name: '保存' });
+
+  await title.fill('code-style-v2');
+  await expect(hint).toHaveText('保存时自动补全为 code-style-v2.md');
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect.poll(() => memoryPatches.length).toBe(1);
+  expect(memoryPatches[0]?.body).toEqual({ title: 'code-style-v2.md' });
+
+  const renamed = page.getByRole('dialog', { name: 'code-style-v2.md' });
+  await expect(renamed).toBeVisible();
+  await fileAction(page, renamed, '编辑');
+  const renamedTitle = renamed.getByTestId('memory-edit-title');
+  const renamedSave = renamed.getByRole('button', { name: '保存' });
+  await expect(renamed.getByTestId('memory-edit-title-hint')).toHaveText(
+    '可省略 .md 后缀，保存时自动补全',
+  );
+  await renamedTitle.fill('code-style-v2');
+  await expect(renamedSave).toBeDisabled();
 });
 
 test('loading shows row-shaped skeletons, not an empty list', async ({ page }) => {

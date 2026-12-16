@@ -1173,6 +1173,7 @@
         "testid:memory-detail-actions",
         "testid:memory-edit-content",
         "testid:memory-edit-title",
+        "testid:memory-edit-title-hint",
         "testid:memory-list",
         "testid:project-repo-instructions",
         "testid:provider-instance",

@@ -33,6 +33,7 @@ import { useI18n } from '../i18n/provider.js';
 import { useKeyCommand } from '../keymap/keymap.js';
 import { OarInspectorShellPanel } from '../oar/inspector-shell-panel.js';
 import { createMachineShellAdapter } from '../oar/machine-shell-adapter.js';
+import { safeSessionStorage } from '../safe-storage.js';
 import { settingsHref } from '../settings/settings-href.js';
 import { BrowserAction, BrowserPane, BrowserStatus, useBrowserPane } from './browser-pane.js';
 import { MachineMenu } from './computer-actions-menu.js';
@@ -334,6 +335,99 @@ export function resolveComputerView({
 }
 
 const MACHINE_PARAM = 'machine';
+const COMPUTER_VIEW_PICKS_KEY = 'cairn.computer-view-picks';
+let fallbackComputerViewPicks: Readonly<Record<string, ComputerView>> = {};
+
+type SessionStorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+export function readComputerViewPicks(
+  storage: SessionStorageLike | null = safeSessionStorage(),
+): Readonly<Record<string, ComputerView>> {
+  if (storage === null) return { ...fallbackComputerViewPicks };
+  try {
+    const raw = storage.getItem(COMPUTER_VIEW_PICKS_KEY);
+    if (raw === null) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
+    const result: Record<string, ComputerView> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v === 'desktop' || v === 'browser') result[k] = v;
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function writeComputerViewPicks(
+  picks: Readonly<Record<string, ComputerView>>,
+  storage: SessionStorageLike | null,
+): Readonly<Record<string, ComputerView>> {
+  if (storage === null) {
+    fallbackComputerViewPicks = picks;
+    return picks;
+  }
+  try {
+    if (Object.keys(picks).length === 0) {
+      storage.removeItem(COMPUTER_VIEW_PICKS_KEY);
+    } else {
+      storage.setItem(COMPUTER_VIEW_PICKS_KEY, JSON.stringify(picks));
+    }
+  } catch {
+    fallbackComputerViewPicks = picks;
+  }
+  return picks;
+}
+
+export function saveComputerViewPick(
+  machineKey: string,
+  view: ComputerView,
+  storage: SessionStorageLike | null = safeSessionStorage(),
+): Readonly<Record<string, ComputerView>> {
+  const next: Record<string, ComputerView> = {
+    ...readComputerViewPicks(storage),
+    [machineKey]: view,
+  };
+  return writeComputerViewPicks(next, storage);
+}
+
+export function clearComputerViewPick(
+  machineKey: string,
+  storage: SessionStorageLike | null = safeSessionStorage(),
+): Readonly<Record<string, ComputerView>> {
+  const current = readComputerViewPicks(storage);
+  if (current[machineKey] === undefined) return current;
+  const { [machineKey]: _, ...rest } = current;
+  return writeComputerViewPicks(rest, storage);
+}
+
+export function browserDeepLinkTarget({
+  herePending,
+  computersPending,
+  agentBrowserMachineId,
+  hereKey,
+}: {
+  herePending: boolean;
+  computersPending: boolean;
+  agentBrowserMachineId: string | null;
+  hereKey: string | null;
+}): { ready: boolean; targetKey: string | null } {
+  if (herePending || computersPending) return { ready: false, targetKey: null };
+  return { ready: true, targetKey: agentBrowserMachineId ?? hereKey };
+}
+
+export function nextComputerSelectParams(
+  prev: URLSearchParams,
+  nextKey: string,
+  currentKey: string | null,
+): URLSearchParams {
+  const next = new URLSearchParams(prev);
+  if (next.get(PANE_PARAM) === 'browser' && nextKey !== currentKey) {
+    next.set(PANE_PARAM, 'machines');
+  }
+  next.set(MACHINE_PARAM, nextKey);
+  return next;
+}
 
 const keyOf = (machine: MachineRow) => machine.id ?? machine.name;
 
@@ -344,11 +438,15 @@ function useHere(
   refetchIntervalMs: number,
 ): { key: string | null; pending: boolean } {
   const { live, teamId } = useLiveData();
+  const auth = useAuth();
   const hereQ = useHereMachine(teamId, live, refetchIntervalMs);
   const here = live
     ? machines.find((machine) => machine.id !== undefined && machine.id === hereQ.data)
     : machines.find((machine) => machine.kind === 'local');
-  return { key: here === undefined ? null : keyOf(here), pending: live && hereQ.isLoading };
+  return {
+    key: here === undefined ? null : keyOf(here),
+    pending: live && !auth.gateOpen && (teamId === undefined || hereQ.isPending),
+  };
 }
 
 // The frame: a 16:10 sheet inside the drawer sheet (V37, Rex's window material), r10 with the sheet edge.
@@ -611,7 +709,9 @@ export function ComputersTab({
   const [waking, setWaking] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [terminalFor, setTerminalFor] = useState<string | null>(null);
-  const [viewPicks, setViewPicks] = useState<Readonly<Record<string, ComputerView>>>({});
+  const [viewPicks, setViewPicks] = useState<Readonly<Record<string, ComputerView>>>(() =>
+    readComputerViewPicks(),
+  );
   const [enlarged, setEnlarged] = useState(false);
   const enlargedRef = useRef(enlarged);
   enlargedRef.current = enlarged;
@@ -665,19 +765,25 @@ export function ComputersTab({
   const asked = searchParams.get(MACHINE_PARAM);
   // An entry that opens the browser (`pane=browser`: a login card, the browser row) lands on the runner it runs on.
   const browserAsked = searchParams.get(PANE_PARAM) === 'browser';
-  const prevBrowserAsked = useRef(browserAsked);
+  const [lastBrowserAsked, setLastBrowserAsked] = useState(browserAsked);
+  const [browserDeepLinkPending, setBrowserDeepLinkPending] = useState(browserAsked);
+  if (browserAsked !== lastBrowserAsked) {
+    setLastBrowserAsked(browserAsked);
+    setBrowserDeepLinkPending(browserAsked);
+  }
+  const deepLink = browserDeepLinkTarget({
+    herePending: here.pending,
+    computersPending: live && !auth.gateOpen && computersQ.isPending,
+    agentBrowserMachineId: agentBrowser?.machine.id ?? null,
+    hereKey,
+  });
   useEffect(() => {
-    const enteredBrowserLink = browserAsked && !prevBrowserAsked.current;
-    prevBrowserAsked.current = browserAsked;
-    if (!enteredBrowserLink) return;
-    const targetKey = agentBrowser?.machine.id ?? hereKey;
-    if (targetKey === null) return;
-    setViewPicks((picks) => {
-      if (picks[targetKey] === undefined) return picks;
-      const { [targetKey]: _, ...rest } = picks;
-      return rest;
-    });
-  }, [browserAsked, agentBrowser?.machine.id, hereKey]);
+    if (!browserDeepLinkPending || !deepLink.ready) return;
+    if (deepLink.targetKey !== null) {
+      setViewPicks(clearComputerViewPick(deepLink.targetKey));
+    }
+    setBrowserDeepLinkPending(false);
+  }, [browserDeepLinkPending, deepLink.ready, deepLink.targetKey]);
   const selected =
     machines.find((machine) => keyOf(machine) === asked) ??
     (browserAsked && agentBrowser !== null
@@ -685,15 +791,11 @@ export function ComputersTab({
       : undefined) ??
     machines.find((machine) => keyOf(machine) === hereKey) ??
     host;
+  const selectedKey = selected === null ? null : keyOf(selected);
   const select = (machine: MachineRow) => {
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.set(MACHINE_PARAM, keyOf(machine));
-        return next;
-      },
-      { replace: true },
-    );
+    setSearchParams((prev) => nextComputerSelectParams(prev, keyOf(machine), selectedKey), {
+      replace: true,
+    });
   };
 
   const computers = useMemo(
@@ -730,7 +832,6 @@ export function ComputersTab({
     return map;
   }, [computers, machines, screens, teamId]);
   const validDesktopIds = useMemo(() => new Set(liveDesktopTargets.keys()), [liveDesktopTargets]);
-  const selectedKey = selected === null ? null : keyOf(selected);
   const selectedIsHere = selectedKey !== null && hereKey === selectedKey;
   const selectedFixture = selectedKey === null ? undefined : screens?.[selectedKey];
   const selectedBrowser =
@@ -763,7 +864,10 @@ export function ComputersTab({
           desktopState: selectedDesktopState,
           isHere: selectedIsHere,
           hasBrowser: selectedBrowser !== null,
-          pickedView: viewPicks[selectedKey],
+          pickedView:
+            browserDeepLinkPending && (!deepLink.ready || deepLink.targetKey === selectedKey)
+              ? undefined
+              : viewPicks[selectedKey],
           browserAsked,
         });
   const activeLiveComputerId =
@@ -801,6 +905,9 @@ export function ComputersTab({
   }, [activeLiveComputerId, validDesktopIds]);
   const screen = useScreenControl(control);
   useKeyCommand('desktop.shrink', () => setEnlarged(false), enlarged && !screen.held);
+  useEffect(() => {
+    if (selectedView === 'browser' && enlarged) setEnlarged(false);
+  }, [selectedView, enlarged]);
   useEffect(() => {
     if (!live || teamId === undefined || screens !== undefined || desktopPrewarmKey === '') return;
     for (const id of desktopPrewarmKey.split('\u0000')) {
@@ -865,12 +972,17 @@ export function ComputersTab({
       desktopState,
       isHere,
       hasBrowser,
-      pickedView: viewPicks[key],
+      pickedView:
+        browserDeepLinkPending && (!deepLink.ready || deepLink.targetKey === key)
+          ? undefined
+          : viewPicks[key],
       browserAsked,
     });
     const state: ScreenState = view === 'browser' ? 'browser' : desktopState;
     const pickView = (next: ComputerView) => {
-      setViewPicks((picks) => ({ ...picks, [key]: next }));
+      setBrowserDeepLinkPending(false);
+      setViewPicks(saveComputerViewPick(key, next));
+      if (next === 'browser') setEnlarged(false);
     };
     const machineSettings =
       selected.id === undefined

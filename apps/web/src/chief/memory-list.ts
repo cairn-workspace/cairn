@@ -4,18 +4,56 @@ import type { TFunc } from '../i18n/translate.js';
 
 export type MemoryFileNameIssue = 'empty' | 'reserved_index' | 'invalid_path';
 
-export function validateMemoryFileName(raw: string): MemoryFileNameIssue | null {
+function parseMemoryFileName(
+  raw: string,
+): { ok: true; normalized: string } | { ok: false; issue: MemoryFileNameIssue } {
   const trimmed = raw.trim();
-  if (trimmed === '') return 'empty';
-  if (trimmed.includes('\0') || trimmed.includes('\\')) return 'invalid_path';
+  if (trimmed === '') return { ok: false, issue: 'empty' };
+  if (trimmed.includes('\0') || trimmed.includes('\\')) {
+    return { ok: false, issue: 'invalid_path' };
+  }
   const name = trimmed.startsWith('memory/') ? trimmed.slice('memory/'.length) : trimmed;
-  if (name === '' || name === '.' || name === '..' || name.startsWith('.') || name.includes('/')) {
-    return 'invalid_path';
+  if (
+    name === '' ||
+    name !== name.trim() ||
+    name === '.' ||
+    name === '..' ||
+    name.startsWith('.') ||
+    name.includes('/')
+  ) {
+    return { ok: false, issue: 'invalid_path' };
   }
   const normalized = /\.md$/i.test(name) ? `${name.slice(0, -3)}.md` : `${name}.md`;
-  if (normalized === 'MEMORY.md') return 'reserved_index';
-  if (normalized === '_removed.md') return 'invalid_path';
-  return null;
+  if (normalized === 'MEMORY.md') return { ok: false, issue: 'reserved_index' };
+  if (normalized === '_removed.md') return { ok: false, issue: 'invalid_path' };
+  return { ok: true, normalized };
+}
+
+export function validateMemoryFileName(raw: string): MemoryFileNameIssue | null {
+  const parsed = parseMemoryFileName(raw);
+  return parsed.ok ? null : parsed.issue;
+}
+
+export function normalizeMemoryFileName(raw: string): string | null {
+  const parsed = parseMemoryFileName(raw);
+  return parsed.ok ? parsed.normalized : null;
+}
+
+export function isMemoryTitleUnchanged(draft: string, original: string): boolean {
+  if (draft === original) return true;
+  const normalized = normalizeMemoryFileName(draft);
+  return normalized !== null && normalized === original;
+}
+
+export function memoryFileNameHint(raw: string, t: TFunc): string | null {
+  const parsed = parseMemoryFileName(raw);
+  if (!parsed.ok) {
+    return parsed.issue === 'empty' ? t('请输入文件名。') : null;
+  }
+  if (raw.trim() !== parsed.normalized) {
+    return t('保存时自动补全为 {name}', { name: parsed.normalized });
+  }
+  return t('可省略 .md 后缀，保存时自动补全');
 }
 
 export function memoryFileNameIssueMessage(

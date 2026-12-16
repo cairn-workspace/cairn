@@ -196,7 +196,14 @@ function normalizeMemoryRelPath(relPath: string): string {
     normalized.startsWith('/') ||
     normalized
       .split('/')
-      .some((part) => part === '' || part === '.' || part === '..' || part.startsWith('.'))
+      .some(
+        (part) =>
+          part === '' ||
+          part !== part.trim() ||
+          part === '.' ||
+          part === '..' ||
+          part.startsWith('.'),
+      )
   ) {
     throw new HttpError(400, `invalid memory path ${relPath}`);
   }
@@ -236,6 +243,7 @@ export function canonicalMemoryDocumentPath(path: string): string {
     const fileName = raw.slice('memory/'.length);
     if (
       fileName !== '' &&
+      fileName === fileName.trim() &&
       !fileName.includes('/') &&
       fileName !== '.' &&
       fileName !== '..' &&

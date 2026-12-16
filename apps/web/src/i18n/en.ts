@@ -1326,6 +1326,10 @@ export const EN: Record<string, string> = {
   '索引文件名不能修改。': 'The index file name cannot be changed.',
   '文件名格式有误，不能包含路径或以点开头。':
     'Invalid file name. Do not include a path or start with a dot.',
+  '请输入文件名。': 'Enter a file name.',
+  '保存时自动补全为 {name}': 'Saves as {name}',
+  '可省略 .md 后缀，保存时自动补全': 'You can omit .md; it is added automatically on save.',
+  '例如 code-style.md': 'e.g. code-style.md',
   '离线中。记忆只能查看，重新连接后才能编辑或删除。':
     'Offline. Memories are read-only until you reconnect.',
   '离线中。重新连接后才能让 Coordinator 修改。':

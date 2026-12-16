@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { desktopSetupState } from '../src/board/desktop-setup.js';
 import {
+  browserDeepLinkTarget,
   canShowBrowserView,
+  clearComputerViewPick,
   defaultComputerView,
+  nextComputerSelectParams,
+  readComputerViewPicks,
   resolveComputerView,
+  saveComputerViewPick,
 } from '../src/board/machines-panel.js';
 
 describe('computer panel default and resolved view', () => {
@@ -121,5 +126,97 @@ describe('computer panel default and resolved view', () => {
         browserAsked: true,
       }),
     ).toBe('desktop');
+  });
+});
+
+describe('computer panel view persistence and browser deep-link coordination', () => {
+  it('persists and clears per-machine view picks across storage sessions', () => {
+    const backing = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => backing.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        backing.set(key, value);
+      },
+      removeItem: (key: string) => {
+        backing.delete(key);
+      },
+    } as Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+    expect(readComputerViewPicks(storage)).toEqual({});
+    expect(saveComputerViewPick('m-here', 'desktop', storage)).toEqual({ 'm-here': 'desktop' });
+    expect(saveComputerViewPick('m-remote', 'browser', storage)).toEqual({
+      'm-here': 'desktop',
+      'm-remote': 'browser',
+    });
+    expect(readComputerViewPicks(storage)).toEqual({
+      'm-here': 'desktop',
+      'm-remote': 'browser',
+    });
+    expect(clearComputerViewPick('m-remote', storage)).toEqual({ 'm-here': 'desktop' });
+    expect(readComputerViewPicks(storage)).toEqual({ 'm-here': 'desktop' });
+  });
+
+  it('waits for here and computers queries before resolving browser deep-link override target', () => {
+    expect(
+      browserDeepLinkTarget({
+        herePending: true,
+        computersPending: false,
+        agentBrowserMachineId: null,
+        hereKey: 'm-here',
+      }),
+    ).toEqual({ ready: false, targetKey: null });
+
+    expect(
+      browserDeepLinkTarget({
+        herePending: false,
+        computersPending: true,
+        agentBrowserMachineId: null,
+        hereKey: 'm-here',
+      }),
+    ).toEqual({ ready: false, targetKey: null });
+
+    expect(
+      browserDeepLinkTarget({
+        herePending: false,
+        computersPending: false,
+        agentBrowserMachineId: 'm-remote',
+        hereKey: 'm-here',
+      }),
+    ).toEqual({ ready: true, targetKey: 'm-remote' });
+
+    expect(
+      browserDeepLinkTarget({
+        herePending: false,
+        computersPending: false,
+        agentBrowserMachineId: null,
+        hereKey: 'm-here',
+      }),
+    ).toEqual({ ready: true, targetKey: 'm-here' });
+  });
+
+  it('clears sticky pane=browser when manually switching to a different runner', () => {
+    const switched = nextComputerSelectParams(
+      new URLSearchParams('pane=browser'),
+      'm-other',
+      'm-remote',
+    );
+    expect(switched.get('pane')).toBe('machines');
+    expect(switched.get('machine')).toBe('m-other');
+
+    const same = nextComputerSelectParams(
+      new URLSearchParams('pane=browser'),
+      'm-remote',
+      'm-remote',
+    );
+    expect(same.get('pane')).toBe('browser');
+    expect(same.get('machine')).toBe('m-remote');
+
+    const regular = nextComputerSelectParams(
+      new URLSearchParams('pane=machines'),
+      'm-other',
+      'm-here',
+    );
+    expect(regular.get('pane')).toBe('machines');
+    expect(regular.get('machine')).toBe('m-other');
   });
 });

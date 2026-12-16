@@ -81,7 +81,7 @@ export function ProductPagesSection({ theme }: { theme: GalleryTheme }) {
       >
         <ScenarioFrame
           title="Schedule rows"
-          url="/app?scenario=r3-93&pane=tasks&tab=scheduled"
+          url="/app?scenario=r3-93&pane=memory&tab=scheduled"
           theme={theme}
         />
       </Specimen>

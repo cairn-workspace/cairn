@@ -3,8 +3,11 @@ import { expect, test } from 'vitest';
 import { ApiError } from '../src/api/client.js';
 import {
   isAutoInjected,
+  isMemoryTitleUnchanged,
   memoriesByLayer,
+  memoryFileNameHint,
   memorySaveErrorMessage,
+  normalizeMemoryFileName,
   resolveCorrectionCheckProjectId,
   splitMemoryContent,
   validateMemoryFileName,
@@ -93,6 +96,10 @@ test('validateMemoryFileName accepts bare names without .md and rejects reserved
     'memory/.hidden',
     'memory/../escape',
     'memory/a/b',
+    'memory/ .md',
+    'memory/ ..',
+    'memory/ foo',
+    'memory/ MEMORY.md',
     '..\\escape',
     '_removed',
     '_removed.md',
@@ -136,4 +143,38 @@ test('resolveCorrectionCheckProjectId never targets archived projects', () => {
   expect(resolveCorrectionCheckProjectId(null, null, [archived, active])).toBe('p-active');
   expect(resolveCorrectionCheckProjectId(null, 'p-archived', [archived])).toBeNull();
   expect(resolveCorrectionCheckProjectId(null, null, [archived])).toBeNull();
+});
+
+test('normalizeMemoryFileName appends .md, normalizes case/prefix, and rejects invalid names', () => {
+  expect(normalizeMemoryFileName('code-style-v2')).toBe('code-style-v2.md');
+  expect(normalizeMemoryFileName('  release-notes  ')).toBe('release-notes.md');
+  expect(normalizeMemoryFileName('code-style.MD')).toBe('code-style.md');
+  expect(normalizeMemoryFileName('memory/code-style-v2')).toBe('code-style-v2.md');
+  expect(normalizeMemoryFileName('memory/code-style-v2.md')).toBe('code-style-v2.md');
+  for (const rejected of ['', '   ', '../escape', 'MEMORY.md', 'MEMORY', 'memory/ .md', 'memory/ ..']) {
+    expect(normalizeMemoryFileName(rejected), rejected).toBeNull();
+  }
+});
+
+test('isMemoryTitleUnchanged treats equivalent .md-omitted names as unchanged without breaking fixture titles', () => {
+  expect(isMemoryTitleUnchanged('code-style.md', 'code-style.md')).toBe(true);
+  expect(isMemoryTitleUnchanged('code-style', 'code-style.md')).toBe(true);
+  expect(isMemoryTitleUnchanged('code-style.MD', 'code-style.md')).toBe(true);
+  expect(isMemoryTitleUnchanged('  memory/code-style  ', 'code-style.md')).toBe(true);
+  expect(isMemoryTitleUnchanged('code-style-v2', 'code-style.md')).toBe(false);
+  expect(isMemoryTitleUnchanged('代码风格', '代码风格')).toBe(true);
+  expect(isMemoryTitleUnchanged('代码风格.md', '代码风格')).toBe(false);
+});
+
+test('memoryFileNameHint previews auto .md suffix and explains empty vs valid inputs', () => {
+  const t = ((key: string, params?: Record<string, string | number>) =>
+    params ? key.replace(/\{(\w+)\}/g, (_, k) => String(params[k] ?? '')) : key) as TFunc;
+  expect(memoryFileNameHint('code-style-v2', t)).toBe('保存时自动补全为 code-style-v2.md');
+  expect(memoryFileNameHint('code-style.MD', t)).toBe('保存时自动补全为 code-style.md');
+  expect(memoryFileNameHint('memory/notes', t)).toBe('保存时自动补全为 notes.md');
+  expect(memoryFileNameHint('code-style.md', t)).toBe('可省略 .md 后缀，保存时自动补全');
+  expect(memoryFileNameHint('', t)).toBe('请输入文件名。');
+  expect(memoryFileNameHint('   ', t)).toBe('请输入文件名。');
+  expect(memoryFileNameHint('../escape', t)).toBeNull();
+  expect(memoryFileNameHint('MEMORY.md', t)).toBeNull();
 });

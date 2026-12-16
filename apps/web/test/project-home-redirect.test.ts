@@ -1,4 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
+import { advancedRouteSync } from '../src/board/work-panel.js';
 import { ProjectHomeRedirect } from '../src/pages/project-redirect.js';
 
 const route = vi.hoisted(() => ({ id: 'project-1' as string | undefined, search: '' }));
@@ -54,4 +55,61 @@ test('an unknown project tab is normalized back to the conversation', () => {
     pathname: '/app',
     params: { scenario: 'home-c', project: 'project-1', chat: '1' },
   });
+});
+
+test('top-level schedules redirect drops stale task selection while preserving tab=scheduled', () => {
+  route.id = undefined;
+  route.search = '?scenario=home-c&task=todo-1&pane=tasks';
+  expect(redirectTarget({ pane: 'memory', tab: 'scheduled' })).toEqual({
+    pathname: '/app',
+    params: {
+      scenario: 'home-c',
+      pane: 'memory',
+      tab: 'scheduled',
+    },
+  });
+});
+
+test('advancedRouteSync canonicalizes bare tab=scheduled and resolves memories vs scheduled conflicts', () => {
+  expect(
+    advancedRouteSync({
+      searchParams: new URLSearchParams('tab=scheduled'),
+      activePane: 'memory',
+    }),
+  ).toEqual({ kind: 'schedules', syncUrl: true });
+
+  expect(
+    advancedRouteSync({
+      searchParams: new URLSearchParams('pane=tasks&tab=scheduled'),
+      activePane: 'tasks',
+    }),
+  ).toEqual({ kind: 'schedules', syncUrl: true });
+
+  expect(
+    advancedRouteSync({
+      searchParams: new URLSearchParams('pane=memory&tab=scheduled'),
+      activePane: 'memory',
+    }),
+  ).toEqual({ kind: 'schedules', syncUrl: false });
+
+  expect(
+    advancedRouteSync({
+      searchParams: new URLSearchParams('pane=memory&tab=scheduled&memories=1'),
+      activePane: 'memory',
+    }),
+  ).toEqual({ kind: 'memory-detail', syncUrl: true });
+
+  expect(
+    advancedRouteSync({
+      searchParams: new URLSearchParams('memories=1'),
+      activePane: 'memory',
+    }),
+  ).toEqual({ kind: 'memory-detail', syncUrl: true });
+
+  expect(
+    advancedRouteSync({
+      searchParams: new URLSearchParams('pane=memory'),
+      activePane: 'memory',
+    }),
+  ).toEqual({ kind: 'none', syncUrl: false });
 });
