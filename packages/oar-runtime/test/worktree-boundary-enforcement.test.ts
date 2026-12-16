@@ -89,6 +89,52 @@ describe('worktree boundary runtime enforcement (s115 root cause)', () => {
     ).toBeNull();
   });
 
+  test('walks ancestor directories to detect nested files in foreign git checkouts, honors toolName fallback, and parses JSON-encoded string inputs', () => {
+    const { worktreeDir, foreignCheckout } = makeTempFixture();
+    const nestedDir = join(foreignCheckout, 'packages', 'nested');
+    mkdirSync(nestedDir, { recursive: true });
+    const nestedFile = join(nestedDir, 'index.ts');
+    writeFileSync(nestedFile, 'export const x = 1;\n');
+
+    expect(
+      detectOutOfWorktreeAccess(
+        {
+          at: 10,
+          kind: 'tool',
+          payload: {
+            stage: 'input',
+            toolName: 'edit_file',
+            input: { path: nestedFile },
+          },
+        },
+        { worktreeCwd: worktreeDir },
+      ),
+    ).toEqual({
+      tool: 'edit_file',
+      path: nestedFile,
+      worktreeCwd: worktreeDir,
+    });
+
+    const escapedJsonInput = JSON.stringify({ path: nestedFile }).replaceAll('/', '\\u002f');
+    expect(
+      detectOutOfWorktreeAccess(
+        {
+          at: 11,
+          kind: 'tool',
+          payload: {
+            stage: 'started',
+            input: escapedJsonInput,
+          },
+        },
+        { worktreeCwd: worktreeDir },
+      ),
+    ).toEqual({
+      tool: 'tool',
+      path: nestedFile,
+      worktreeCwd: worktreeDir,
+    });
+  });
+
   test('runOarWorkerSession records a boundary violation and steers the live worker back to its worktree', async () => {
     const { worktreeDir, foreignCheckout } = makeTempFixture();
     const delivered: Array<{ input: string; when?: string }> = [];

@@ -3,6 +3,7 @@ import { harnessRuntimeSchema, OAR_MANAGED_HARNESSES } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import {
   createOarHarnessRegistry,
+  isContextOverflowError,
   OAR_HARNESS_RUNTIME_IDS,
   type OarRuntimeSession,
   OPTIONAL_REFUSABLE_OPTIONS,
@@ -195,5 +196,53 @@ describe('s250 ③ hot-switch controls degrade by session capabilities', () => {
       compaction: 'native',
       system_prompt: 'native',
     });
+  });
+
+  test('reports effortFallback detail, empty vs non-empty mcpTransports, and classifies context overflow errors', () => {
+    const withRestrictions = planHarnessDegradations({
+      runtime: 'codex',
+      supportsModelSelection: true,
+      declaration: {
+        refusedSessionOptions: { effortFallback: 'fixed set' },
+        mcpTransports: [],
+      },
+      session: { canSteer: true, canCompact: true },
+      droppedOptions: [],
+    });
+    const byControlRestricted = Object.fromEntries(withRestrictions.map((e) => [e.control, e]));
+    expect(byControlRestricted.thinking_depth).toEqual({
+      control: 'thinking_depth',
+      mode: 'cold_reopen',
+      reason: 'effort applies on reopen, exact levels only (fixed set)',
+    });
+    expect(byControlRestricted.mcp).toEqual({
+      control: 'mcp',
+      mode: 'unavailable',
+      reason: 'no MCP transport',
+    });
+
+    const withNativeMcp = planHarnessDegradations({
+      runtime: 'codex',
+      supportsModelSelection: true,
+      declaration: {
+        mcpTransports: ['stdio'],
+      },
+      session: { canSteer: true, canCompact: true },
+      droppedOptions: [],
+    });
+    const byControlNative = Object.fromEntries(withNativeMcp.map((e) => [e.control, e]));
+    expect(byControlNative.thinking_depth?.reason).toBe(
+      'effort applies when the native session reopens',
+    );
+    expect(byControlNative.mcp).toEqual({
+      control: 'mcp',
+      mode: 'native',
+      reason: 'native MCP servers',
+    });
+
+    expect(isContextOverflowError('API error: prompt is too long for this model')).toBe(true);
+    expect(isContextOverflowError('context_length_exceeded')).toBe(true);
+    expect(isContextOverflowError('rate_limited')).toBe(false);
+    expect(isContextOverflowError(undefined)).toBe(false);
   });
 });
