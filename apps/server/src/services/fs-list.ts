@@ -30,7 +30,7 @@ export function listDir(dir: string | undefined): FsListResult {
   } catch (err) {
     throw errnoHttpError('dir not accessible', err);
   }
-  let isDir = false;
+  let isDir: boolean;
   try {
     isDir = statSync(real).isDirectory();
   } catch (err) {

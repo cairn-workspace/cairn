@@ -3033,6 +3033,7 @@
           "apps/server/test/oar-worker-todo-sync.test.ts",
           "apps/server/test/project-binding-commit-auth.test.ts",
           "apps/server/test/project-github-refresh-pin.test.ts",
+          "apps/server/test/project-instructions.test.ts",
           "apps/server/test/project-memory.test.ts",
           "apps/server/test/provider-configuration.test.ts",
           "apps/server/test/provider-health.test.ts",
