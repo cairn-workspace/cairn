@@ -58,9 +58,6 @@ export function readOrCreateImagePreview(
   if (existsSync(previewPath)) {
     return { absPath: previewPath, contentType: 'image/jpeg' };
   }
-  let source: PhotonImage | undefined;
-  let oriented: PhotonImage | undefined;
-  let scaled: PhotonImage | undefined;
   try {
     const stat = statSync(absPath);
     if (!stat.isFile() || stat.size === 0 || stat.size > MAX_SOURCE_BYTES) return null;
@@ -75,27 +72,59 @@ export function readOrCreateImagePreview(
     if (info.width <= width && info.type === 'jpg' && bytes.length <= SKIP_RESIZE_BYTES) {
       return null;
     }
+    const jpeg = orientedScaledJpeg(bytes, info.orientation, (w) => Math.min(1, width / w));
+    writeAttachmentFile(attachmentsDir, key, Buffer.from(jpeg));
+    return { absPath: previewPath, contentType: 'image/jpeg' };
+  } catch {
+    return null;
+  }
+}
+
+function orientedScaledJpeg(
+  bytes: Buffer,
+  orientation: number | undefined,
+  scaleOf: (width: number, height: number) => number,
+): Uint8Array {
+  let source: PhotonImage | undefined;
+  let oriented: PhotonImage | undefined;
+  let scaled: PhotonImage | undefined;
+  try {
     ensurePhoton();
     source = PhotonImage.new_from_byteslice(bytes);
-    if ([2, 4, 5, 7].includes(info.orientation ?? 1)) fliph(source);
-    const angle = ORIENTATION_ANGLES[info.orientation ?? 1];
+    if ([2, 4, 5, 7].includes(orientation ?? 1)) fliph(source);
+    const angle = ORIENTATION_ANGLES[orientation ?? 1];
     if (angle !== undefined) oriented = rotate(source, angle);
     const image = oriented ?? source;
-    const scale = Math.min(1, width / image.get_width());
+    const scale = scaleOf(image.get_width(), image.get_height());
     scaled = resize(
       image,
       Math.max(1, Math.round(image.get_width() * scale)),
       Math.max(1, Math.round(image.get_height() * scale)),
       SamplingFilter.Triangle,
     );
-    const jpeg = scaled.get_bytes_jpeg(PREVIEW_JPEG_QUALITY);
-    writeAttachmentFile(attachmentsDir, key, Buffer.from(jpeg));
-    return { absPath: previewPath, contentType: 'image/jpeg' };
-  } catch {
-    return null;
+    return scaled.get_bytes_jpeg(PREVIEW_JPEG_QUALITY);
   } finally {
     scaled?.free();
     oriented?.free();
     source?.free();
+  }
+}
+
+export function downscaleImageToJpeg(bytes: Buffer, maxEdge: number): Buffer | null {
+  try {
+    if (bytes.length === 0 || bytes.length > MAX_SOURCE_BYTES) return null;
+    const info = imageSize(bytes);
+    if (
+      !['jpg', 'png', 'webp'].includes(info.type ?? '') ||
+      info.width * info.height > MAX_SOURCE_PIXELS
+    ) {
+      return null;
+    }
+    const jpeg = orientedScaledJpeg(bytes, info.orientation, (w, h) =>
+      Math.min(1, maxEdge / Math.max(w, h)),
+    );
+    return Buffer.from(jpeg);
+  } catch {
+    return null;
   }
 }

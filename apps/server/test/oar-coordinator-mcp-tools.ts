@@ -8,6 +8,7 @@ export function testCoordinatorMcpTools(
     threadId?: string | null;
     projectId?: string | null;
     sessionId?: string;
+    turnPrompt?: string | null;
   } = {},
 ) {
   return buildCoordinatorMcpTools({
@@ -25,6 +26,7 @@ export function testCoordinatorMcpTools(
     projectId: opts.projectId ?? null,
     attachmentsDir: s.attachmentsDir,
     reposDir: s.reposDir,
+    ...(opts.turnPrompt !== undefined ? { turnPrompt: () => opts.turnPrompt ?? null } : {}),
   });
 }
 

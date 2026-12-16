@@ -165,6 +165,17 @@ function reportTurnAllows(
   return false;
 }
 
+export function reportTurnGrantsAttachment(
+  db: Db,
+  prompt: string | null,
+  threadId: string,
+  attachmentId: string,
+): boolean {
+  const ref = reportRefOfPrompt(prompt);
+  if (ref === null || ref.threadId !== threadId) return false;
+  return reportTurnAllows(db, ref, 'attachment', { attachmentId });
+}
+
 export type RestrictedTurnKind = 'mail' | 'memory-edit' | 'report';
 
 export function restrictedTurnKind(

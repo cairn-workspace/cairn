@@ -60,6 +60,7 @@ import {
   connectorToolDefsForTeam,
   executeConnectorToolCall,
 } from './connector-broker.js';
+import { coordinatorAttachmentTool } from './coordinator-attachment-tool.js';
 import { liveCoordinatorInputs } from './coordinator-inputs.js';
 import {
   describeDispatchOutcome,
@@ -204,6 +205,7 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   'memory_write',
   'automations',
   'attach_file',
+  'attachment',
   'create_skill',
 ] as const;
 
@@ -1954,6 +1956,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         };
       },
     },
+    coordinatorAttachmentTool(deps),
     {
       name: 'create_skill',
       description:
