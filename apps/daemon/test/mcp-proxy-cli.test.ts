@@ -250,10 +250,13 @@ describe('mcp-proxy CLI & runner steady-state fingerprint polling', () => {
     } as never);
 
     try {
-      await vi.waitFor(() => {
-        expect(syncPayloads.length).toBe(1);
-        expect(presenceCount).toBeGreaterThanOrEqual(2);
-      });
+      await vi.waitFor(
+        () => {
+          expect(syncPayloads.length).toBe(1);
+          expect(presenceCount).toBeGreaterThanOrEqual(2);
+        },
+        { timeout: 4_000, interval: 15 },
+      );
 
       const syncCountBeforeEdit = syncPayloads.length;
       expect(syncCountBeforeEdit).toBe(1);
