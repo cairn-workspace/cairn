@@ -1,6 +1,10 @@
 import { type HarnessRuntime, OAR_HARNESS_CATALOG } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
-import { OAR_HARNESS_CONFIG_LOCATIONS } from '../src/harness-config-locations.js';
+import {
+  CANONICAL_GLOBAL_SKILL_DIR,
+  OAR_HARNESS_CONFIG_LOCATIONS,
+} from '../src/harness-config-locations.js';
+import * as oarRuntime from '../src/index.js';
 
 describe('s290 harness config locations', () => {
   it('covers all OAR_HARNESS_CATALOG harnesses in OAR_HARNESS_CONFIG_LOCATIONS', () => {
@@ -12,5 +16,37 @@ describe('s290 harness config locations', () => {
       expect(loc.skillDirs.length).toBeGreaterThan(0);
       expect(loc.mcpConfigPaths.length).toBeGreaterThan(0);
     }
+  });
+
+  it('exports CANONICAL_GLOBAL_SKILL_DIR and includes antigravity ~/.gemini/skills and opencode jsonc paths before json', () => {
+    expect(CANONICAL_GLOBAL_SKILL_DIR).toBe('~/.agents/skills');
+    expect((oarRuntime as Record<string, unknown>).CANONICAL_GLOBAL_SKILL_DIR).toBe(
+      '~/.agents/skills',
+    );
+    expect(OAR_HARNESS_CONFIG_LOCATIONS.antigravity.skillDirs).toContain('~/.gemini/skills');
+
+    const opencodePaths = OAR_HARNESS_CONFIG_LOCATIONS.opencode.mcpConfigPaths;
+    const globalJsoncIdx = opencodePaths.findIndex(
+      (p) =>
+        p.path === '~/.config/opencode/opencode.jsonc' &&
+        p.format === 'opencode-json' &&
+        p.scope === 'global',
+    );
+    const globalJsonIdx = opencodePaths.findIndex(
+      (p) =>
+        p.path === '~/.config/opencode/opencode.json' &&
+        p.format === 'opencode-json' &&
+        p.scope === 'global',
+    );
+    const projectJsoncIdx = opencodePaths.findIndex(
+      (p) => p.path === 'opencode.jsonc' && p.format === 'opencode-json' && p.scope === 'project',
+    );
+    const projectJsonIdx = opencodePaths.findIndex(
+      (p) => p.path === 'opencode.json' && p.format === 'opencode-json' && p.scope === 'project',
+    );
+    expect(globalJsoncIdx).toBeGreaterThanOrEqual(0);
+    expect(globalJsonIdx).toBeGreaterThan(globalJsoncIdx);
+    expect(projectJsoncIdx).toBeGreaterThanOrEqual(0);
+    expect(projectJsonIdx).toBeGreaterThan(projectJsoncIdx);
   });
 });

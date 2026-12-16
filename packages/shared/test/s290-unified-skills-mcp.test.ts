@@ -62,4 +62,75 @@ describe('s290 unified skills & mcp shared contracts', () => {
     expect(parsed.discoveredMcpServers?.length).toBe(1);
     expect(parsed.availability?.[0]?.reason).toBe('command_not_found');
   });
+
+  it('supports multi-file skill files/updatedAt and MCP originalName/oauthProxied while keeping backwards compatibility', () => {
+    const discoveredWithFiles = shared.machineDiscoveredSkillSchema.parse({
+      slug: 'multi-skill',
+      name: 'Multi Skill',
+      harness: 'claude',
+      path: '~/.claude/skills/multi-skill/SKILL.md',
+      content: '# Multi Skill',
+      files: [
+        { path: 'SKILL.md', content: '# Multi Skill' },
+        { path: 'scripts/ping.sh', content: '#!/bin/sh\necho pong\n' },
+      ],
+      updatedAt: 1_700_000_000_000,
+    });
+    expect(discoveredWithFiles.files).toHaveLength(2);
+    expect(discoveredWithFiles.updatedAt).toBe(1_700_000_000_000);
+
+    const legacyDiscovered = shared.machineDiscoveredSkillSchema.parse({
+      slug: 'legacy-skill',
+      name: 'Legacy Skill',
+      harness: 'claude',
+      path: '~/.claude/skills/legacy-skill/SKILL.md',
+      content: '# Legacy',
+    });
+    expect(legacyDiscovered.files).toBeUndefined();
+    expect(legacyDiscovered.updatedAt).toBeUndefined();
+
+    const desiredResponse = shared.machineSyncResponseSchema.parse({
+      syncRevision: 'rev-1',
+      skills: [
+        {
+          id: 'multi-skill',
+          slug: 'multi-skill',
+          name: 'Multi Skill',
+          content: '# Multi Skill',
+          enabled: true,
+          files: [{ path: 'scripts/ping.sh', content: 'echo ok' }],
+          updatedAt: 1_700_000_001_000,
+        },
+      ],
+      mcpServers: [
+        {
+          id: 'mcp-1',
+          slug: 'iphone-use',
+          label: 'iphone_use',
+          transport: 'stdio',
+          command: 'npx',
+          args: ['iphone-mcp'],
+          scope: 'global',
+          enabled: true,
+          originalName: 'iphone_use',
+          oauthProxied: false,
+        },
+        {
+          id: 'mcp-2',
+          slug: 'linear',
+          label: 'Linear',
+          transport: 'http',
+          url: 'https://mcp.linear.app/mcp',
+          scope: 'global',
+          enabled: true,
+          originalName: 'Linear',
+          oauthProxied: true,
+        },
+      ],
+    });
+    expect(desiredResponse.skills[0]?.files).toHaveLength(1);
+    expect(desiredResponse.skills[0]?.updatedAt).toBe(1_700_000_001_000);
+    expect(desiredResponse.mcpServers[0]?.originalName).toBe('iphone_use');
+    expect(desiredResponse.mcpServers[1]?.oauthProxied).toBe(true);
+  });
 });

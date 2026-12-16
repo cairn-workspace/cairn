@@ -13,6 +13,8 @@ export interface OarHarnessConfigLocations {
   readonly mcpConfigPaths: readonly OarHarnessMcpConfigLocation[];
 }
 
+export const CANONICAL_GLOBAL_SKILL_DIR = '~/.agents/skills';
+
 export const OAR_HARNESS_CONFIG_LOCATIONS: Readonly<
   Record<HarnessRuntime, OarHarnessConfigLocations>
 > = Object.freeze({
@@ -31,7 +33,7 @@ export const OAR_HARNESS_CONFIG_LOCATIONS: Readonly<
     ]),
   }),
   antigravity: Object.freeze({
-    skillDirs: Object.freeze(['~/.gemini/antigravity/skills', '.agent/skills']),
+    skillDirs: Object.freeze(['~/.gemini/antigravity/skills', '~/.gemini/skills', '.agent/skills']),
     mcpConfigPaths: Object.freeze([
       Object.freeze({
         path: '~/.gemini/antigravity/mcp_config.json',
@@ -51,10 +53,16 @@ export const OAR_HARNESS_CONFIG_LOCATIONS: Readonly<
     skillDirs: Object.freeze(['~/.config/opencode/skills', '.opencode/skills']),
     mcpConfigPaths: Object.freeze([
       Object.freeze({
+        path: '~/.config/opencode/opencode.jsonc',
+        format: 'opencode-json',
+        scope: 'global',
+      }),
+      Object.freeze({
         path: '~/.config/opencode/opencode.json',
         format: 'opencode-json',
         scope: 'global',
       }),
+      Object.freeze({ path: 'opencode.jsonc', format: 'opencode-json', scope: 'project' }),
       Object.freeze({ path: 'opencode.json', format: 'opencode-json', scope: 'project' }),
     ]),
   }),
