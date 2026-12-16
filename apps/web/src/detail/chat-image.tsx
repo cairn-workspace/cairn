@@ -43,10 +43,6 @@ export function rememberLoadedImageSize(src: string, width: number, height: numb
   }
 }
 
-export function clearLoadedImageSizeCache(): void {
-  loadedImageSizes.clear();
-}
-
 export function reservedImageFrameStyle(size: CachedImageSize | null): CSSProperties | undefined {
   if (size === null) return undefined;
   return {

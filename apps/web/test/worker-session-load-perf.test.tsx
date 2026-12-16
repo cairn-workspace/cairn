@@ -11,7 +11,6 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import {
   ChatImage,
-  clearLoadedImageSizeCache,
   getCachedImageSize,
   rememberLoadedImageSize,
   reservedImageFrameStyle,
@@ -50,7 +49,6 @@ afterEach(async () => {
   await act(async () => {
     while (roots.length > 0) roots.pop()?.unmount();
   });
-  clearLoadedImageSizeCache();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
