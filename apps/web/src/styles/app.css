@@ -1402,14 +1402,6 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   }
 }
 
-@utility grow-arc {
-  @media (prefers-reduced-motion: no-preference) {
-    transition:
-      stroke-dasharray 400ms var(--ease-out-strong),
-      color 400ms var(--ease-standard);
-  }
-}
-
 @utility grow-char {
   @media (prefers-reduced-motion: no-preference) {
     animation: grow-fade-in 160ms var(--ease-out-strong) both;

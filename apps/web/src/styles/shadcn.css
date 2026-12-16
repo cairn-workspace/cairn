@@ -202,8 +202,6 @@
      every dialog, floating buttons and bars); a dialog and a menu differ by the scrim, not the shadow. `--sheet-edge`
      and `--select-edge` are materials, not layers. */
   --e1: var(--top), 0 1px 2px var(--e1-drop), 0 0 0 1px var(--border);
-  /* The composer and its stand-ins (question card, archived bar) take the popover fill at L1. Focus shows the caret
-     only, as in Rex's palette field. */
   --chief-launcher-size: 40px;
   --chief-launcher-inset: 8px;
   --chief-launcher-clearance: calc(var(--chief-launcher-size) + var(--chief-launcher-inset) * 2);
