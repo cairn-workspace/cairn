@@ -769,29 +769,28 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
     const opencodeJson = JSON.parse(
       readFileSync(join(homeDir, '.config', 'opencode', 'opencode.json'), 'utf8'),
     ) as {
-      mcp: Record<
-        string,
-        {
-          type: string;
-          command?: string[];
-          environment?: Record<string, string>;
-          url?: string;
-          headers?: Record<string, string>;
-          enabled: boolean;
-        }
-      >;
+      mcp: {
+        servers?: Record<
+          string,
+          {
+            type: string;
+            command?: string[];
+            environment?: Record<string, string>;
+            url?: string;
+            headers?: Record<string, string>;
+          }
+        >;
+      };
     };
-    expect(opencodeJson.mcp['local-tool']).toEqual({
+    expect(opencodeJson.mcp.servers?.['local-tool']).toEqual({
       type: 'local',
       command: [process.execPath, '-v'],
       environment: { FOO: 'bar' },
-      enabled: true,
     });
-    expect(opencodeJson.mcp['remote-tool']).toEqual({
+    expect(opencodeJson.mcp.servers?.['remote-tool']).toEqual({
       type: 'remote',
       url: 'https://remote.example.com/mcp',
       headers: { Authorization: 'Bearer tok' },
-      enabled: true,
     });
   });
 });
@@ -807,10 +806,23 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
       '  // keep this header comment',
       '  "$schema": "https://opencode.ai/config.json",',
       '  "mcp": {',
-      '    // user local mcp',
-      '    "local-keep": {',
+      '    "servers": {',
+      '      // user local mcp',
+      '      "local-keep": {',
+      '        "type": "remote",',
+      '        "url": "https://keep.example.com/mcp",',
+      '      },',
+      '      "disabled-oc": {',
+      '        "type": "local",',
+      '        "command": ["node", "-v"],',
+      '        "disabled": true,',
+      '      },',
+      '    },',
+      '    // legacy top-level duplicate to prune',
+      '    "remote-synced": {',
       '      "type": "remote",',
-      '      "url": "https://keep.example.com/mcp",',
+      '      "url": "https://old-top-level.example.com/mcp",',
+      '      "enabled": true,',
       '    },',
       '  },',
       '}',
@@ -818,12 +830,37 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
     ].join('\n');
     const jsoncPath = join(opencodeDir, 'opencode.jsonc');
     writeFileSync(jsoncPath, originalJsonc, 'utf8');
+    const legacyJsonPath = join(opencodeDir, 'opencode.json');
+    writeFileSync(
+      legacyJsonPath,
+      JSON.stringify(
+        {
+          mcp: {
+            'remote-synced': {
+              type: 'remote',
+              url: 'https://stale.example.com/mcp',
+              enabled: true,
+            },
+            'user-unmanaged': { type: 'local', command: ['echo', 'hi'] },
+          },
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+    mkdirSync(join(homeDir, '.cairn'), { recursive: true });
+    writeFileSync(
+      join(homeDir, '.cairn', 'cairn-sync-manifest.json'),
+      JSON.stringify({ skillSlugs: [], mcpNames: ['remote-synced'] }),
+      'utf8',
+    );
 
     const discovered = await mod.discoverLocalSkillsAndMcp({
       homeDir,
       harnesses: ['opencode'],
     });
-    expect(discovered.mcpServers.map((m) => m.name)).toEqual(['local-keep']);
+    expect(discovered.mcpServers.map((m) => m.name)).toEqual(['local-keep', 'user-unmanaged']);
 
     await mod.convergeSkillsAndMcp({
       homeDir,
@@ -837,6 +874,7 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
           label: 'Remote Synced',
           transport: 'http',
           url: 'https://synced.example.com/mcp',
+          headers: { 'X-Custom': 'v2' },
           scope: 'global',
           enabled: true,
         },
@@ -848,8 +886,23 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
     expect(updatedJsonc).toContain('// user local mcp');
     expect(updatedJsonc).toContain('"$schema": "https://opencode.ai/config.json"');
     expect(updatedJsonc).toContain('"local-keep"');
-    expect(updatedJsonc).toContain('"remote-synced"');
-    expect(existsSync(join(opencodeDir, 'opencode.json'))).toBe(false);
+    const parsedJsonc = (await import('jsonc-parser/lib/esm/main.js')).parse(updatedJsonc) as {
+      mcp: { servers?: Record<string, unknown>; 'remote-synced'?: unknown };
+    };
+    expect(parsedJsonc.mcp['remote-synced']).toBeUndefined();
+    expect(parsedJsonc.mcp.servers?.['remote-synced']).toEqual({
+      type: 'remote',
+      url: 'https://synced.example.com/mcp',
+      headers: { 'X-Custom': 'v2' },
+    });
+    const updatedLegacy = JSON.parse(readFileSync(legacyJsonPath, 'utf8')) as {
+      mcp: Record<string, unknown>;
+    };
+    expect(updatedLegacy.mcp['remote-synced']).toBeUndefined();
+    expect(updatedLegacy.mcp['user-unmanaged']).toEqual({
+      type: 'local',
+      command: ['echo', 'hi'],
+    });
   });
 
   it('uses smol-toml for Codex: skips disabled entries, uses originalName, writes http_headers & env subtables, and cleans stale subtables', async () => {
@@ -1110,11 +1163,73 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
 
     const opencodeJson = JSON.parse(
       readFileSync(join(homeDir, '.config', 'opencode', 'opencode.json'), 'utf8'),
-    ) as { mcp: Record<string, unknown> };
-    expect(opencodeJson.mcp['linear-oauth']).toEqual({
+    ) as { mcp: { servers?: Record<string, unknown> } };
+    expect(opencodeJson.mcp.servers?.['linear-oauth']).toEqual({
       type: 'local',
       command: [process.execPath, '/opt/cairn/dist/cli.mjs', 'mcp-proxy', 'linear-oauth'],
-      enabled: true,
+    });
+    expect(opencodeJson.mcp.servers?.['plain-http']).toEqual({
+      type: 'remote',
+      url: 'https://plain.example.com/mcp',
+      headers: { 'X-Api-Key': 'key-1' },
+    });
+  });
+
+  it('converges static HTTP MCP with custom headers across Claude, Codex, OpenCode, and Pi', async () => {
+    const mod = await import('../src/skills-mcp-sync.js');
+    const homeDir = mkdtempSync(join(tmpdir(), 'cairn-syncv2-http-headers-'));
+    mkdirSync(join(homeDir, '.claude'), { recursive: true });
+    mkdirSync(join(homeDir, '.codex'), { recursive: true });
+    mkdirSync(join(homeDir, '.config', 'opencode'), { recursive: true });
+    mkdirSync(join(homeDir, '.pi', 'agent'), { recursive: true });
+
+    await mod.convergeSkillsAndMcp({
+      homeDir,
+      machineId: 'machine-1',
+      harnesses: ['claude', 'codex', 'opencode', 'pi'],
+      skills: [],
+      mcpServers: [
+        {
+          id: 'mcp-ctx7',
+          slug: 'custom-ctx7',
+          label: 'Custom Context7',
+          transport: 'http',
+          url: 'https://mcp.context7.com/mcp',
+          headers: { 'X-Probe-Key': 'ok' },
+          scope: 'global',
+          enabled: true,
+        },
+      ],
+    });
+
+    const claudeJson = JSON.parse(readFileSync(join(homeDir, '.claude.json'), 'utf8')) as {
+      mcpServers: Record<string, unknown>;
+    };
+    expect(claudeJson.mcpServers['custom-ctx7']).toEqual({
+      type: 'http',
+      url: 'https://mcp.context7.com/mcp',
+      headers: { 'X-Probe-Key': 'ok' },
+    });
+
+    const piJson = JSON.parse(readFileSync(join(homeDir, '.pi', 'agent', 'mcp.json'), 'utf8')) as {
+      mcpServers: Record<string, unknown>;
+    };
+    expect(piJson.mcpServers['custom-ctx7']).toEqual({
+      url: 'https://mcp.context7.com/mcp',
+      headers: { 'X-Probe-Key': 'ok' },
+    });
+
+    const codexToml = readFileSync(join(homeDir, '.codex', 'config.toml'), 'utf8');
+    expect(codexToml).toContain('[mcp_servers.custom-ctx7.http_headers]');
+    expect(codexToml).toContain('X-Probe-Key = "ok"');
+
+    const opencodeJson = JSON.parse(
+      readFileSync(join(homeDir, '.config', 'opencode', 'opencode.json'), 'utf8'),
+    ) as { mcp: { servers?: Record<string, unknown> } };
+    expect(opencodeJson.mcp.servers?.['custom-ctx7']).toEqual({
+      type: 'remote',
+      url: 'https://mcp.context7.com/mcp',
+      headers: { 'X-Probe-Key': 'ok' },
     });
   });
 
