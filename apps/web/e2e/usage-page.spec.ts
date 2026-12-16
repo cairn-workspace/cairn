@@ -225,3 +225,80 @@ test('the year and its totals share one card, and the rankings separate rows by 
     await expect(page.getByTestId(list).locator('[data-slot="separator"]')).toHaveCount(0);
   }
 });
+
+test('usage keeps one typeface, softened top heat step, and faded scroll edges', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 760 });
+  await page.addInitScript(() => localStorage.setItem('cairn.theme', 'light'));
+  await page.goto('/app/usage?scenario=home-c');
+  await expect(page.getByTestId('usage-heatmap')).toBeVisible();
+
+  const typography = await page.evaluate(() => {
+    const dialog = document.querySelector('[data-testid="route-dialog-body"]');
+    const stat = document.querySelector('[data-testid="usage-stats"] .text-title');
+    const ranking = document.querySelector('[data-testid="usage-models"] .tabular-nums');
+    const conv = document.querySelector('[data-testid="usage-conversation"] .tabular-nums');
+    const font = (el: Element | null) => (el ? getComputedStyle(el).fontFamily : '');
+    return {
+      base: font(dialog),
+      stat: font(stat),
+      ranking: font(ranking),
+      conv: font(conv),
+    };
+  });
+  expect(typography.base).not.toBe('');
+  expect(typography.stat).toBe(typography.base);
+  expect(typography.ranking).toBe(typography.base);
+  expect(typography.conv).toBe(typography.base);
+
+  const heat4Rgb = await page
+    .locator('[data-testid="usage-heatmap"] [data-level="4"]')
+    .first()
+    .evaluate((el) => {
+      const match = getComputedStyle(el).backgroundColor.match(/\d+/g);
+      return match ? match.slice(0, 3).map(Number) : [];
+    });
+  expect(heat4Rgb).toHaveLength(3);
+  expect(Math.min(...heat4Rgb)).toBeGreaterThan(60);
+
+  const body = page.getByTestId('route-dialog-body');
+  await expect(body).toHaveClass(/\bscroll-fade\b/);
+  await expect
+    .poll(() =>
+      body.evaluate((el) => ({
+        overflow: el.scrollHeight > el.clientHeight,
+        top: Number.parseFloat(getComputedStyle(el).getPropertyValue('--scroll-fade-top')) || 0,
+        bottom:
+          Number.parseFloat(getComputedStyle(el).getPropertyValue('--scroll-fade-bottom')) || 0,
+      })),
+    )
+    .toEqual({ overflow: true, top: 0, bottom: expect.any(Number) });
+  await expect
+    .poll(() =>
+      body.evaluate(
+        (el) =>
+          Number.parseFloat(getComputedStyle(el).getPropertyValue('--scroll-fade-bottom')) || 0,
+      ),
+    )
+    .toBeGreaterThan(0);
+
+  await body.evaluate((el) => {
+    el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) * 0.45);
+  });
+  await expect
+    .poll(() =>
+      body.evaluate(
+        (el) => Number.parseFloat(getComputedStyle(el).getPropertyValue('--scroll-fade-top')) || 0,
+      ),
+    )
+    .toBeGreaterThan(0);
+  await expect
+    .poll(() =>
+      body.evaluate(
+        (el) =>
+          Number.parseFloat(getComputedStyle(el).getPropertyValue('--scroll-fade-bottom')) || 0,
+      ),
+    )
+    .toBeGreaterThan(0);
+});

@@ -131,7 +131,10 @@ export function RouteDialog({
               ref={bodyRef}
               tabIndex={-1}
               data-testid="route-dialog-body"
-              className="flex min-h-0 flex-auto flex-col overflow-y-auto outline-none"
+              className={cn(
+                'flex min-h-0 flex-auto flex-col overflow-y-auto outline-none',
+                'scroll-fade',
+              )}
             >
               {children}
             </div>
@@ -167,6 +170,7 @@ export function RouteDialog({
             data-testid="route-dialog-body"
             className={cn(
               'min-h-0 flex-auto overflow-y-auto outline-none',
+              'scroll-fade',
               !bleed && 'px-4 pt-4 pb-5',
             )}
           >

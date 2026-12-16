@@ -77,7 +77,7 @@ function Stat({ label, value, note }: { label: string; value: string; note: stri
   return (
     <div className="flex min-w-0 flex-col items-center gap-1 bg-card px-5 py-4 text-center max-sm:px-4 max-sm:py-3">
       <span className="text-ui text-content-secondary">{label}</span>
-      <span className="voice-title text-title text-foreground tabular-nums">{value}</span>
+      <span className="text-title font-title text-foreground tabular-nums">{value}</span>
       <span className="max-w-full truncate text-ui text-content-secondary tabular-nums">
         {note}
       </span>
@@ -528,7 +528,7 @@ function Ranking({
                 )}
               </span>
             </span>
-            <span className="font-mono text-ui tabular-nums text-foreground">
+            <span className="text-ui tabular-nums text-foreground">
               {formatTokens(row.tokens)}
               <span className="ml-2 text-content-secondary">{percent(row.tokens / total)}</span>
             </span>
@@ -564,7 +564,7 @@ function Conversations({ rows }: { rows: ConversationUsageEntry[] }) {
               {row.kind === 'coordinator' ? t('Coordinator') : t('任务对话')}
             </span>
           </span>
-          <span className="font-mono text-ui tabular-nums text-foreground">
+          <span className="text-ui tabular-nums text-foreground">
             {amount(row.tokens, row.cost)}
           </span>
           <span className="col-span-2 min-w-0 truncate text-ui text-content-secondary">
