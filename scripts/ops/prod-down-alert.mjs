@@ -288,8 +288,23 @@ export function probeTailscalePeer(
   return { reachable: tsmpResult.reachable, detail: tsmpResult.detail };
 }
 
+export function deriveFallbackHealthUrl(url) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!host.endsWith('.ts.net') || parsed.protocol !== 'http:' || !parsed.port) {
+    return null;
+  }
+  return `https://${parsed.hostname}${parsed.pathname}${parsed.search}`;
+}
+
 export async function runCheck({
   url = DEFAULT_HEALTH_URL,
+  fallbackUrl = process.env.CAIRN_PROD_FALLBACK_HEALTH_URL ?? deriveFallbackHealthUrl(url),
   statePath = DEFAULT_STATE_PATH,
   thresholdMs = DEFAULT_DOWN_THRESHOLD_MS,
   cooldownMs = DEFAULT_ALERT_COOLDOWN_MS,
@@ -342,7 +357,12 @@ export async function runCheck({
     const mins = (downForMs / 60_000).toFixed(1);
     const isConnRefused = /ECONNREFUSED/i.test(probe.error || '');
     const peerProbe = !drill && probe.status === null && !isConnRefused ? probePeerImpl(url) : null;
-    const isTailscaleLinkDown = peerProbe?.reachable === false;
+    const fallbackProbe =
+      !drill && probe.status === null && !isConnRefused && fallbackUrl && fallbackUrl !== url
+        ? await probeHealth(fallbackUrl, timeoutMs, fetchImpl)
+        : null;
+    const isFallbackHealthy = fallbackProbe?.ok === true;
+    const isTailscaleLinkDown = peerProbe?.reachable === false || isFallbackHealthy;
     if (isTailscaleLinkDown) {
       diagnosis = 'tailscale-link-down';
     }
@@ -373,7 +393,9 @@ export async function runCheck({
       const actionLine = drill
         ? 'Mode: s188 scheduled alert drill (safe to close).'
         : isTailscaleLinkDown
-          ? `Diagnosis: Tailscale peer link to ${hostname} failed (${peerProbe.detail}). Prod cairn-server/cairn-proxy may still be healthy; check tailscaled / mihomo fake-ip-filter (+.ts.net, +.tailscale.com, +.tailscale.io) on Mac mini or DERP relay.`
+          ? isFallbackHealthy
+            ? `Diagnosis: direct Tailscale URL failed (${probe.error}), but public Funnel endpoint ${fallbackUrl} returned HTTP ${fallbackProbe.status}. Prod cairn-server/cairn-proxy is healthy; issue is Mac mini <-> tw-dev Tailscale mesh/DERP path (${peerProbe?.detail || 'no peer detail'}).`
+            : `Diagnosis: Tailscale peer link to ${hostname} failed (${peerProbe.detail}). Prod cairn-server/cairn-proxy may still be healthy; check tailscaled / mihomo fake-ip-filter (+.ts.net, +.tailscale.com, +.tailscale.io) on Mac mini or DERP relay.`
           : 'Action: check tw-dev cairn-server / cairn-proxy.';
       const body = [
         `Target: ${url}`,
@@ -413,6 +435,7 @@ export async function runCheck({
 function parseArgs(argv) {
   const opts = {
     url: process.env.CAIRN_PROD_HEALTH_URL || DEFAULT_HEALTH_URL,
+    fallbackUrl: process.env.CAIRN_PROD_FALLBACK_HEALTH_URL,
     statePath: process.env.CAIRN_PROD_ALERT_STATE || DEFAULT_STATE_PATH,
     thresholdMs: DEFAULT_DOWN_THRESHOLD_MS,
     cooldownMs: DEFAULT_ALERT_COOLDOWN_MS,
@@ -425,6 +448,7 @@ function parseArgs(argv) {
     if (a === '--drill') opts.drill = true;
     else if (a === '--json') opts.json = true;
     else if (a === '--url') opts.url = argv[++i];
+    else if (a === '--fallback-url') opts.fallbackUrl = argv[++i];
     else if (a === '--state') opts.statePath = argv[++i];
     else if (a === '--threshold-ms') opts.thresholdMs = Number(argv[++i]);
     else if (a === '--cooldown-ms') opts.cooldownMs = Number(argv[++i]);

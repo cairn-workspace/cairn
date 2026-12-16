@@ -3,7 +3,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { probeTailscalePeer, runCheck, sendOwnerAlert } from './prod-down-alert.mjs';
+import {
+  deriveFallbackHealthUrl,
+  probeTailscalePeer,
+  runCheck,
+  sendOwnerAlert,
+} from './prod-down-alert.mjs';
 
 describe('s188 prod-down-alert external watchdog', () => {
   it('stays quiet for transient <2m outage, fires once at >=2m, and resets on recovery', async () => {
@@ -337,5 +342,64 @@ describe('s188 prod-down-alert external watchdog', () => {
     assert.equal(channels[0].ok, true);
     assert.equal(channels[0].deduplicated, true);
     assert.equal(channels[0].detail, 'https://github.com/xiechimon/cairn/issues/5465');
+  });
+
+  it('derives public HTTPS Funnel fallback URL only for plain HTTP .ts.net port URLs', () => {
+    assert.equal(
+      deriveFallbackHealthUrl('http://gcloud-devbox.tailac09a9.ts.net:8787/health'),
+      'https://gcloud-devbox.tailac09a9.ts.net/health',
+    );
+    assert.equal(deriveFallbackHealthUrl('https://gcloud-devbox.tailac09a9.ts.net/health'), null);
+    assert.equal(deriveFallbackHealthUrl('http://127.0.0.1:8787/health'), null);
+    assert.equal(deriveFallbackHealthUrl('not-a-url'), null);
+  });
+
+  it('classifies direct Tailscale timeout as tailscale-link-down when public Funnel health returns 200 even if DERP ping reports reachable', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 's188-funnel-test-'));
+    const statePath = join(dir, 'state.json');
+    const alerts = [];
+    const seenUrls = [];
+    const fetchImpl = async (targetUrl) => {
+      seenUrls.push(targetUrl);
+      if (targetUrl === 'https://gcloud-devbox.tailac09a9.ts.net/health') {
+        return { status: 200 };
+      }
+      throw new Error('This operation was aborted');
+    };
+    const notifyImpl = (payload) => {
+      alerts.push(payload);
+      return [
+        { channel: 'github', ok: true, detail: 'https://github.com/xiechimon/cairn/issues/5462' },
+      ];
+    };
+
+    try {
+      const t0 = 1_700_000_000_000;
+      await runCheck({
+        statePath,
+        nowMs: t0,
+        fetchImpl,
+        notifyImpl,
+        probePeerImpl: () => ({ reachable: true, detail: 'pong from gcloud-devbox via DERP(hkg)' }),
+      });
+      const res = await runCheck({
+        statePath,
+        nowMs: t0 + 150_000,
+        fetchImpl,
+        notifyImpl,
+        probePeerImpl: () => ({ reachable: true, detail: 'pong from gcloud-devbox via DERP(hkg)' }),
+      });
+      assert.equal(res.status, 'alerted');
+      assert.equal(res.diagnosis, 'tailscale-link-down');
+      assert.ok(seenUrls.includes('https://gcloud-devbox.tailac09a9.ts.net/health'));
+      assert.equal(alerts.length, 1);
+      assert.match(alerts[0].title, /^\[tailscale-link-down\]/);
+      assert.match(
+        alerts[0].body,
+        /public Funnel endpoint https:\/\/gcloud-devbox\.tailac09a9\.ts\.net\/health returned HTTP 200/,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
