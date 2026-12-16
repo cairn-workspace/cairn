@@ -1,5 +1,6 @@
 import {
   distinctAccountName,
+  isValidProviderBaseUrl,
   PROVIDER_CODEX_PRESET,
   PROVIDER_OAUTH_PRESET_IDS,
   PROVIDER_PRESET_IDS,
@@ -35,6 +36,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu.js';
+import { FieldError } from '../components/ui/field.js';
 import { Input } from '../components/ui/input.js';
 import { Popover, PopoverContent } from '../components/ui/popover.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
@@ -83,21 +85,31 @@ export function CommitInput({
   label,
   value,
   onCommit,
+  validate,
   className,
 }: {
   label: string;
   value: string;
   onCommit?: (next: string) => unknown;
+  validate?: (next: string) => string | null;
   className?: string;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const commit = () => {
     if (draft === null) return;
     const next = draft.trim();
     if (next === '' || next === value) {
       setDraft(null);
+      setError(null);
       return;
     }
+    const invalid = validate?.(next) ?? null;
+    if (invalid !== null) {
+      setError(invalid);
+      return;
+    }
+    setError(null);
     Promise.resolve(onCommit?.(next)).then(
       (ok) => {
         if (ok !== false) setDraft(null);
@@ -106,17 +118,27 @@ export function CommitInput({
     );
   };
   return (
-    <Input
-      aria-label={label}
-      className={cn(FORM_CONTROL_CLS, 'w-full sm:w-64', className)}
-      value={draft ?? value}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') commit();
-        if (event.key === 'Escape') setDraft(null);
-      }}
-    />
+    <div className="flex min-w-0 flex-col gap-1">
+      <Input
+        aria-label={label}
+        aria-invalid={error !== null || undefined}
+        className={cn(FORM_CONTROL_CLS, 'w-full sm:w-64', className)}
+        value={draft ?? value}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          if (error !== null) setError(null);
+        }}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') commit();
+          if (event.key === 'Escape') {
+            setDraft(null);
+            setError(null);
+          }
+        }}
+      />
+      {error !== null && <FieldError className="text-ui">{error}</FieldError>}
+    </div>
   );
 }
 
@@ -863,6 +885,9 @@ export function TeamProviderEditor({
               label={t('地址')}
               value={record.baseUrl}
               className="font-mono sm:w-full"
+              validate={(next) =>
+                isValidProviderBaseUrl(next) ? null : t('请输入有效的 http:// 或 https:// 地址')
+              }
               onCommit={(baseUrl) => fire({ baseUrl })}
             />
           </Field>

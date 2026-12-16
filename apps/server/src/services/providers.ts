@@ -804,10 +804,70 @@ export function markProviderModelTextOnly(
     .run();
 }
 
+function cleanupProviderReferences(
+  db: Db,
+  teamId: string,
+  recordId: string,
+  providerId: string,
+): void {
+  db.delete(routingRule)
+    .where(and(eq(routingRule.teamId, teamId), eq(routingRule.provider, providerId)))
+    .run();
+
+  for (const row of db
+    .select({ id: project.id, modelOverrides: project.modelOverrides })
+    .from(project)
+    .where(eq(project.teamId, teamId))
+    .all()) {
+    const overrides = row.modelOverrides;
+    if (overrides?.coordinator?.provider !== providerId) continue;
+    const { coordinator: _removed, ...rest } = overrides;
+    const nextOverrides = Object.keys(rest).length === 0 ? null : rest;
+    db.update(project).set({ modelOverrides: nextOverrides }).where(eq(project.id, row.id)).run();
+  }
+
+  const topModelsRow = db
+    .select({ models: teamTopModels.models, updatedAt: teamTopModels.updatedAt })
+    .from(teamTopModels)
+    .where(eq(teamTopModels.teamId, teamId))
+    .get();
+  if (topModelsRow !== undefined) {
+    const rawModels = safeParseJson(topModelsRow.models);
+    const parsed = rawModels.ok ? topModelsSchema.safeParse(rawModels.value) : null;
+    if (parsed?.success && parsed.data.some((m) => m.provider === providerId)) {
+      const remaining = parsed.data.filter((m) => m.provider !== providerId);
+      if (remaining.length === 0) {
+        db.delete(teamTopModels).where(eq(teamTopModels.teamId, teamId)).run();
+      } else {
+        db.update(teamTopModels)
+          .set({
+            models: JSON.stringify(remaining),
+            updatedAt: Math.max(nowMs(), topModelsRow.updatedAt + 1),
+          })
+          .where(eq(teamTopModels.teamId, teamId))
+          .run();
+      }
+    }
+  }
+
+  const order = readProviderOrder(db, teamId);
+  const orderKey = `provider:${recordId}`;
+  if (order?.includes(orderKey)) {
+    writeProviderOrder(
+      db,
+      teamId,
+      order.filter((key) => key !== orderKey),
+    );
+  }
+}
+
 export function deleteProvider(deps: ProviderDeps, teamId: string, id: string): boolean {
   const row = getProviderRow(deps, teamId, id);
   if (!row) return false;
-  deps.db.delete(provider).where(eq(provider.id, id)).run();
+  deps.db.transaction(() => {
+    deps.db.delete(provider).where(eq(provider.id, id)).run();
+    cleanupProviderReferences(deps.db, teamId, id, row.providerId);
+  });
   providerHealth.recordSuccess(`${teamId}/${row.providerId}`);
   return true;
 }

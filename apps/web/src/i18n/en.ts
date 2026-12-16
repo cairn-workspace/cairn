@@ -1075,6 +1075,7 @@ export const EN: Record<string, string> = {
   原生鉴权: 'native auth',
   '把 Base URL 中的占位符换成你的账户值':
     'Replace the placeholders in the Base URL with your account values',
+  '请输入有效的 http:// 或 https:// 地址': 'Enter a valid http:// or https:// URL',
   '搜索服务商…': 'Search providers…',
   自定义端点: 'Custom endpoint',
   模型厂商: 'Model vendors',

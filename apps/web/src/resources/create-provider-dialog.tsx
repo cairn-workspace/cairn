@@ -1,5 +1,6 @@
 import {
   type AccountVendor,
+  isValidProviderBaseUrl,
   OAUTH_FAMILIES,
   PROVIDER_CODEX_PRESET,
   PROVIDER_OAUTH_PRESET_IDS,
@@ -268,15 +269,13 @@ export function CreateProviderDialog({
   }, [probeModels]);
 
   const baseUrlHasPlaceholder = BASE_URL_PLACEHOLDER.test(baseUrl);
+  const baseUrlValid = isValidProviderBaseUrl(baseUrl);
+  const baseUrlInvalid = baseUrl.trim() !== '' && !baseUrlHasPlaceholder && !baseUrlValid;
   const presetDefaults = preset === null ? undefined : PROVIDER_PRESET_DEFAULTS[preset.id];
   const ready =
     preset !== null
-      ? label.trim() !== '' && !baseUrlHasPlaceholder && probe.phase === 'ok' && modelIds.length > 0
-      : providerId.trim() !== '' &&
-        label.trim() !== '' &&
-        baseUrl.trim() !== '' &&
-        !baseUrlHasPlaceholder &&
-        modelIds.length > 0;
+      ? label.trim() !== '' && baseUrlValid && probe.phase === 'ok' && modelIds.length > 0
+      : providerId.trim() !== '' && label.trim() !== '' && baseUrlValid && modelIds.length > 0;
 
   useEffect(() => {
     if (open) return;
@@ -632,6 +631,11 @@ export function CreateProviderDialog({
               onChange={(event) => setBaseUrl(event.target.value)}
               placeholder="https://api.example.com/v1"
             />
+            {baseUrlInvalid && (
+              <FieldError className="text-ui">
+                {t('请输入有效的 http:// 或 https:// 地址')}
+              </FieldError>
+            )}
           </FormField>
         )}
         <FormField
@@ -706,6 +710,11 @@ export function CreateProviderDialog({
                   onChange={(event) => setBaseUrl(event.target.value)}
                   placeholder="https://api.example.com/v1"
                 />
+                {baseUrlInvalid && (
+                  <FieldError className="text-ui">
+                    {t('请输入有效的 http:// 或 https:// 地址')}
+                  </FieldError>
+                )}
               </FormField>
               <FormField label={t('API 协议')} htmlFor="dlg-provider-api">
                 <Select

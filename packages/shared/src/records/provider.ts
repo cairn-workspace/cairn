@@ -56,10 +56,31 @@ export const providerRecordSchema = z.object({
 });
 export type ProviderRecord = z.infer<typeof providerRecordSchema>;
 
+const BASE_URL_PLACEHOLDER_RE = /\{[^}]+\}/;
+
+export function isValidProviderBaseUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed === '' || BASE_URL_PLACEHOLDER_RE.test(trimmed)) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname !== '';
+}
+
+const providerIdSchema = z.string().trim().min(1);
+const providerLabelSchema = z.string().trim().min(1);
+const providerBaseUrlSchema = z
+  .string()
+  .trim()
+  .refine(isValidProviderBaseUrl, 'baseUrl must be a valid http(s) URL');
+
 export const createProviderBodySchema = z.object({
-  providerId: z.string(),
-  label: z.string(),
-  baseUrl: z.string(),
+  providerId: providerIdSchema,
+  label: providerLabelSchema,
+  baseUrl: providerBaseUrlSchema,
   api: providerApiSchema,
   authHeader: z.boolean().optional(),
   compat: providerCompatSchema.optional(),
