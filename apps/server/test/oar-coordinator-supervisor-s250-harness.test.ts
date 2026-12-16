@@ -281,7 +281,7 @@ describe('s250 ② context overflow routes by manualCompaction.kind', () => {
     expect(fake.prompts[1]).toBe('go on');
   });
 
-  test('a requested compaction on a handoff harness flushes MEMORY.md first, then cold-starts', async () => {
+  test('a threshold compaction on a handoff harness flushes MEMORY.md first, then cold-starts', async () => {
     const s = bootServer({});
     disposables.push(() => s.dispose());
     const fake = scriptedRuntime({
@@ -293,10 +293,10 @@ describe('s250 ② context overflow routes by manualCompaction.kind', () => {
     const threadId = seedThread(s, 'thread-s250-flush');
     await supervisor.runTurn({ teamId: s.team.id, threadId, kind: 'user', prompt: 'warm up' });
 
-    const outcome = await supervisor.compactThread(threadId);
+    const outcome = await supervisor.compactThread(threadId, 'context_threshold');
     await supervisor.runTurn({ teamId: s.team.id, threadId, kind: 'user', prompt: 'after reset' });
 
-    expect(outcome).toEqual({ route: 'handoff', trigger: 'requested', flush: 'done' });
+    expect(outcome).toEqual({ route: 'handoff', trigger: 'context_threshold', flush: 'done' });
     expect(fake.prompts[1]).toContain('MEMORY.md');
     expect(fake.opened).toHaveLength(2);
     expect(fake.prompts[2]).toContain('[Conversation handoff summary');

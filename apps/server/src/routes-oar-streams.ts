@@ -1758,12 +1758,6 @@ export function createOarStreamRoutes(ctx: AppContext) {
       return c.json(await handoffOarSession(oarHandoffDepsOf(ctx), { sessionId, ...body }));
     })
 
-    .post('/api/oar/sessions/:id/compact', async (c) => {
-      const sessionId = c.req.param('id');
-      const res = await dispatchOarWorkerControlWithResult(ctx, sessionId, { action: 'compact' });
-      return c.json(res);
-    })
-
     .get('/api/oar/sessions/:id/context-breakdown', async (c) => {
       const sessionId = c.req.param('id');
       const res = await dispatchOarWorkerControlWithResult(ctx, sessionId, {

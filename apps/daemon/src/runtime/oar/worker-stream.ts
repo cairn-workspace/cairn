@@ -271,17 +271,6 @@ export class OarWorkerSessionDispatcher {
         });
         return;
       }
-      if (payload.action === 'compact') {
-        const res = await ctrl.compact();
-        await sendResult({
-          requestId: event.requestId,
-          runEpoch: event.runEpoch,
-          ok: res.kind === 'completed',
-          result: res,
-          ...(res.kind !== 'completed' ? { error: res.reason ?? res.kind } : {}),
-        });
-        return;
-      }
       if (payload.action === 'contextBreakdown') {
         const res = await ctrl.contextBreakdown();
         await sendResult({

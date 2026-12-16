@@ -187,7 +187,7 @@ interface QueuedTurn {
 
 export interface CoordinatorCompactionRecord {
   readonly route: 'native' | 'handoff';
-  readonly trigger: 'context_overflow' | 'context_threshold' | 'requested' | 'idle_pre_ttl';
+  readonly trigger: 'context_overflow' | 'context_threshold' | 'idle_pre_ttl';
   readonly flush: 'done' | 'failed' | 'skipped_overflow';
 }
 
@@ -1323,7 +1323,7 @@ export class OarCoordinatorSupervisor {
 
   async compactThread(
     threadId: string,
-    trigger: 'requested' | 'context_threshold' | 'idle_pre_ttl' = 'requested',
+    trigger: 'context_threshold' | 'idle_pre_ttl',
   ): Promise<CoordinatorCompactionRecord> {
     const managed = this.threads.get(threadId);
     if (!managed) throw notFound(`coordinator session for thread ${threadId}`);
@@ -1371,7 +1371,7 @@ export class OarCoordinatorSupervisor {
 
   private async compactIdleThread(
     managed: ManagedThreadSession,
-    trigger: 'requested' | 'context_threshold' | 'idle_pre_ttl',
+    trigger: 'context_threshold' | 'idle_pre_ttl',
   ): Promise<CoordinatorCompactionRecord> {
     this.clearIdleCompactionTimer(managed);
     const flush = await this.runPreCompactionMemoryFlush(managed);

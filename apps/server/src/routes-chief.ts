@@ -220,17 +220,6 @@ export function createChiefRoutes(ctx: AppContext) {
         return c.json(saved);
       },
     )
-    .post('/api/teams/:id/chief/threads/:tid/compact', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const tid = c.req.param('tid');
-      const row = getChiefThread(svc, tid);
-      if (row === undefined || row.teamId !== teamId) throw notFound(`chief thread ${tid}`);
-      if (!ctx.oarCoordinatorSupervisor?.hasSession(tid)) {
-        return c.json({ ok: false as const, reason: 'no_live_session' }, 409);
-      }
-      const record = await ctx.oarCoordinatorSupervisor.compactThread(tid, 'requested');
-      return c.json({ ok: true as const, ...record });
-    })
     .get('/api/teams/:id/chief/threads/:tid/context-breakdown', async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const tid = c.req.param('tid');
