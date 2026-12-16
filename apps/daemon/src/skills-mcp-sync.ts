@@ -19,7 +19,11 @@ import {
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { OAR_HARNESS_CONFIG_LOCATIONS, type OarHarnessMcpConfigLocation } from '@cairn/oar-runtime';
+import {
+  CANONICAL_GLOBAL_SKILL_DIR,
+  OAR_HARNESS_CONFIG_LOCATIONS,
+  type OarHarnessMcpConfigLocation,
+} from '@cairn/oar-runtime';
 import type {
   HarnessRuntime,
   MachineConnectorAvailabilityReport,
@@ -27,6 +31,7 @@ import type {
   MachineDiscoveredSkill,
   MachineSyncDesiredMcp,
   MachineSyncDesiredSkill,
+  MachineSyncSkillFile,
 } from '@cairn/shared';
 import { parseSkillFrontmatter as parseSharedSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
 import {
@@ -38,29 +43,15 @@ import {
 } from 'jsonc-parser/lib/esm/main.js';
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
 
-export const CANONICAL_GLOBAL_SKILL_DIR = '~/.agents/skills';
+export { CANONICAL_GLOBAL_SKILL_DIR };
+
 const MAX_SKILL_FILE_BYTES = 262_144;
 const WINDOWS_DRIVE_RE = /^[a-zA-Z]:/;
 
-export interface SkillFileEntry {
-  path: string;
-  content: string;
-}
-
-export interface ExtendedDiscoveredSkill extends MachineDiscoveredSkill {
-  files?: SkillFileEntry[];
-  updatedAt?: number;
-}
-
-export interface ExtendedDesiredSkill extends MachineSyncDesiredSkill {
-  files?: readonly SkillFileEntry[];
-  updatedAt?: number;
-}
-
-export interface ExtendedDesiredMcp extends MachineSyncDesiredMcp {
-  originalName?: string | null;
-  oauthProxied?: boolean;
-}
+export type SkillFileEntry = MachineSyncSkillFile;
+export type ExtendedDiscoveredSkill = MachineDiscoveredSkill;
+export type ExtendedDesiredSkill = MachineSyncDesiredSkill;
+export type ExtendedDesiredMcp = MachineSyncDesiredMcp;
 
 interface SyncManifest {
   skillSlugs: string[];
