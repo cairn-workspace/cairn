@@ -80,7 +80,11 @@ import {
   startOarWorkerMachineStream,
 } from './runtime/oar/worker-stream.js';
 import type { RunnerSelfUpdater } from './self-update.js';
-import { convergeSkillsAndMcp, discoverLocalSkillsAndMcp } from './skills-mcp-sync.js';
+import {
+  computeLocalSkillsMcpFingerprint,
+  convergeSkillsAndMcp,
+  discoverLocalSkillsAndMcp,
+} from './skills-mcp-sync.js';
 import { loadMachineJson, type StatePaths, saveMachineJson } from './state.js';
 import { createTaskSleepPrevention } from './task-sleep-prevention.js';
 import { DAEMON_VERSION } from './version.js';
@@ -135,6 +139,7 @@ export interface OarMachineRunnerOptions {
   readonly accounts?: RunnerAccountsManager;
   readonly fetchImpl?: typeof fetch;
   readonly presenceIntervalMs?: number;
+  readonly skillsSyncHomeDir?: string;
   readonly diskFloorMb?: number;
   readonly freeDiskMb?: () => number | null;
   readonly agyOps?: ReturnType<typeof createAgySessionlessOperations>;
@@ -471,6 +476,7 @@ export async function connectOarMachineRunner(
   const streamHandleRef: { dispatcher?: DispatcherRef } = {};
   let dispatcherRef: DispatcherRef | undefined;
   let lastSyncedRevision: string | null = null;
+  let lastLocalFingerprint: string | null = null;
   let lastReportedAvailability: Array<{
     connectorId: string;
     available: boolean;
@@ -731,13 +737,19 @@ export async function connectOarMachineRunner(
         },
         options.signal,
       );
+      const fingerprintOpts =
+        options.skillsSyncHomeDir !== undefined ? { homeDir: options.skillsSyncHomeDir } : {};
+      const localFingerprint = computeLocalSkillsMcpFingerprint(fingerprintOpts);
+      const localChanged =
+        lastLocalFingerprint !== null && localFingerprint !== lastLocalFingerprint;
       if (
         authenticated.client.syncSkillsAndMcp &&
         (lastSyncedRevision === null ||
+          localChanged ||
           (presence.syncRevision !== undefined && presence.syncRevision !== lastSyncedRevision))
       ) {
         try {
-          const discovered = await discoverLocalSkillsAndMcp();
+          const discovered = await discoverLocalSkillsAndMcp(fingerprintOpts);
           const bundle = await authenticated.client.syncSkillsAndMcp(
             {
               machineId: authenticated.machineId,
@@ -748,6 +760,7 @@ export async function connectOarMachineRunner(
             options.signal,
           );
           const converged = await convergeSkillsAndMcp({
+            ...fingerprintOpts,
             machineId: authenticated.machineId,
             skills: bundle.skills,
             mcpServers: bundle.mcpServers,
@@ -769,9 +782,12 @@ export async function connectOarMachineRunner(
             );
             lastSyncedRevision = availBundle.syncRevision;
           }
+          lastLocalFingerprint = computeLocalSkillsMcpFingerprint(fingerprintOpts);
         } catch (error: unknown) {
           options.logger.machine(`skills/mcp sync failed: ${messageOf(error)}`);
         }
+      } else if (lastLocalFingerprint === null) {
+        lastLocalFingerprint = localFingerprint;
       }
       const updater = options.selfUpdate?.updater;
       updater?.markBooted();
