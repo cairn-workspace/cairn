@@ -3531,6 +3531,7 @@
           "apps/web/e2e/project-settings-repo.spec.ts",
           "apps/web/e2e/registry-focus-ring.spec.ts",
           "apps/web/e2e/s186-changes-panel-screenshots.spec.ts",
+          "apps/web/e2e/s290-unified-skills-mcp.spec.ts",
           "apps/web/e2e/schedules-detail.spec.ts",
           "apps/web/e2e/schedules-dialog.spec.ts",
           "apps/web/e2e/search-live-project-name.spec.ts",

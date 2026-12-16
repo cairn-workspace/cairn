@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { McpConnectorRecord } from '@cairn/shared';
-import { mockLive } from './chief-home-mock';
+import { mockLive, PROJECT } from './chief-home-mock';
 
 const SHOTS = process.env.S290_CAPTURE_DIR;
 const SCHEME = process.env.S290_SCHEME === 'dark' ? 'dark' : 'light';
@@ -160,7 +160,10 @@ const SKILLS = [
 ];
 
 async function setupRoutes(page: Page, createdPayloads: unknown[] = []) {
-  await mockLive(page, { threads: [], messages: [] }, (path, route, json) => {
+  await mockLive(
+    page,
+    { threads: [], messages: [], projects: [{ ...PROJECT, id: 'p1', archivedAt: null }] },
+    (path, route, json) => {
     const method = route.request().method();
     if (path === '/api/teams/t1/mcp-connectors' && method === 'GET') {
       return json(CUSTOM_CONNECTORS);
@@ -242,6 +245,7 @@ test('custom MCP list shows stdio, 2-tier scope, local discovery, unavailable pr
     kind: 'stdio',
     command: 'npx',
     scope: 'project',
+    projectId: 'p1',
     machineIds: ['m-macbook'],
   });
 });
