@@ -2,7 +2,7 @@ import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { StreamAppendRequest, StreamRecordInput } from '@cairn/shared';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { OarStreamRecordPump } from '../src/record-pump.js';
 import {
   buildTuiResumeCommand,
@@ -138,5 +138,169 @@ describe('Area 5: §11 GUI ⇄ TUI Same-Session Exclusive --resume <id> Handoff'
     expect(tail.records).toHaveLength(1);
     expect(tail.records[0]?.kind).toBe('assistant');
     expect(tail.records[0]?.payload).toEqual({ text: 'partial trailing' });
+  });
+
+  test('parses array content blocks, message roles, tool_use/tool_call/tool_result, and handles EOF offsets', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-tui-jsonl-'));
+    dirs.push(dir);
+    const transcriptPath = join(dir, 'events.jsonl');
+
+    expect(readIncrementalJsonlRecords(join(dir, 'missing.jsonl'), -5)).toEqual({
+      records: [],
+      nextByteOffset: 0,
+    });
+
+    const lines = [
+      JSON.stringify({
+        timestamp: 1001,
+        role: 'user',
+        message: null,
+        content: ['hello', { text: 'world' }, { text: 123 }, null, { other: 'skip' }],
+      }),
+      JSON.stringify({
+        timestamp: 1002,
+        message: { role: 'assistant', content: [{ text: 'from-msg' }] },
+      }),
+      JSON.stringify({
+        timestamp: 1003,
+        type: 'tool_use',
+        id: 'call-1',
+        name: 'bash',
+        input: { cmd: 'ls' },
+      }),
+      JSON.stringify({
+        timestamp: 1004,
+        type: 'tool_call',
+        toolName: 'read_file',
+      }),
+      JSON.stringify({
+        timestamp: 1005,
+        type: 'tool_call',
+      }),
+      JSON.stringify({
+        timestamp: 1006,
+        type: 'tool_result',
+        tool_use_id: 'call-1',
+        output: { ok: true },
+        is_error: true,
+      }),
+      JSON.stringify({
+        timestamp: 1007,
+        type: 'tool_result',
+        content: 'done',
+        isError: true,
+      }),
+      JSON.stringify({
+        timestamp: 1008,
+        type: 'tool_result',
+        tool_use_id: 'call-2',
+        content: 'ok',
+      }),
+      JSON.stringify({
+        timestamp: 1009,
+        type: 'custom_event',
+        text: 'fallback-text',
+      }),
+      JSON.stringify({
+        timestamp: 1010,
+        type: 'custom_event',
+        content: '   ',
+      }),
+    ];
+    writeFileSync(transcriptPath, `${lines.join('\n')}\n`, 'utf8');
+
+    const parsed = readIncrementalJsonlRecords(transcriptPath, 0);
+    expect(parsed.records).toEqual([
+      { at: 1001, kind: 'user', payload: { text: 'hello\nworld' } },
+      { at: 1002, kind: 'assistant', payload: { text: 'from-msg' } },
+      {
+        at: 1003,
+        kind: 'tool',
+        payload: { phase: 'call', callId: 'call-1', toolName: 'bash', input: { cmd: 'ls' } },
+      },
+      {
+        at: 1004,
+        kind: 'tool',
+        payload: { phase: 'call', callId: 'tui-1004', toolName: 'read_file', input: {} },
+      },
+      {
+        at: 1005,
+        kind: 'tool',
+        payload: { phase: 'call', callId: 'tui-1005', toolName: 'tool', input: {} },
+      },
+      {
+        at: 1006,
+        kind: 'tool',
+        payload: { phase: 'result', callId: 'call-1', output: '{"ok":true}', isError: true },
+      },
+      {
+        at: 1007,
+        kind: 'tool',
+        payload: { phase: 'result', callId: 'tui-1007', output: 'done', isError: true },
+      },
+      {
+        at: 1008,
+        kind: 'tool',
+        payload: { phase: 'result', callId: 'call-2', output: 'ok', isError: false },
+      },
+      { at: 1009, kind: 'assistant', payload: { text: 'fallback-text' } },
+    ]);
+
+    expect(readIncrementalJsonlRecords(transcriptPath, parsed.nextByteOffset)).toEqual({
+      records: [],
+      nextByteOffset: parsed.nextByteOffset,
+    });
+  });
+
+  test('guards invalid handoff transitions, default confirmAbort=false, abortTurn, pi sessionFile, and missing transcriptPath', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-tui-guard-'));
+    dirs.push(dir);
+    const coordinator = new GuiTuiHandoffCoordinator();
+    const sid = 'cairn-sess-guard';
+
+    expect(() =>
+      coordinator.activateTui(sid, {
+        worktreePath: dir,
+        env: {},
+        runtime: 'pi',
+        runtimeSessionId: 'pi-1',
+      }),
+    ).toThrow(/Cannot activate TUI/);
+
+    const defaultDeclined = await coordinator.beginHandoffToTui(sid, {
+      isTurnActive: () => true,
+    });
+    expect(defaultDeclined).toEqual({ ok: false, state: 'OAR_ACTIVE', reason: 'aborted_by_user' });
+
+    const abortTurn = vi.fn();
+    const confirmed = await coordinator.beginHandoffToTui(sid, {
+      isTurnActive: () => true,
+      confirmAbort: () => true,
+      abortTurn,
+    });
+    expect(confirmed).toEqual({ ok: true, state: 'HANDOFF_DRAINING' });
+    expect(abortTurn).toHaveBeenCalledTimes(1);
+
+    const duplicate = await coordinator.beginHandoffToTui(sid, {
+      isTurnActive: () => false,
+    });
+    expect(duplicate).toEqual({
+      ok: false,
+      state: 'HANDOFF_DRAINING',
+      reason: 'cannot_begin_from_HANDOFF_DRAINING',
+    });
+
+    const launch = coordinator.activateTui(sid, {
+      worktreePath: dir,
+      env: {},
+      runtime: 'pi',
+      runtimeSessionId: 'pi-1',
+      sessionFile: '/tmp/custom-pi.jsonl',
+      transcriptPath: join(dir, 'nonexistent.jsonl'),
+    });
+    expect(launch.command).toBe('pi');
+    expect(launch.args).toEqual(['--session', '/tmp/custom-pi.jsonl']);
+    expect(launch.startByteOffset).toBe(0);
+    expect(coordinator.getLaunchSpec(sid)).toEqual(launch);
   });
 });
