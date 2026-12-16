@@ -6,7 +6,11 @@ import {
   todo as todoTable,
   tokenUsage,
 } from '../src/db/schema.js';
-import { backfillTokenUsageCost } from '../src/services/token-usage-cost.js';
+import {
+  backfillTokenUsageCost,
+  ratesForModel,
+  upsertTokenUsageWithCost,
+} from '../src/services/token-usage-cost.js';
 import { bootServer, postProject, type TestServer } from './helpers.js';
 
 const RATES = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 };
@@ -165,6 +169,126 @@ describe('token usage cost backfill', () => {
       const after = w.s.db.select().from(tokenUsage).all();
       backfillTokenUsageCost(w.s.db);
       expect(w.s.db.select().from(tokenUsage).all()).toEqual(after);
+    } finally {
+      w.s.dispose();
+    }
+  });
+
+  test('ratesForModel rejects leading-slash model keys even if an empty providerId row exists', async () => {
+    const w = await world();
+    try {
+      w.s.db
+        .insert(providerTable)
+        .values({
+          id: 'prov-empty-id',
+          teamId: w.s.team.id,
+          kind: 'custom',
+          providerId: '',
+          label: 'Empty Provider',
+          baseUrl: 'http://127.0.0.1:9/v1',
+          api: 'openai-completions',
+          authHeader: true,
+          compat: { supportsDeveloperRole: false },
+          models: [{ id: 'org/stub-model', name: 'Stub', cost: RATES }],
+          createdBy: w.s.user.id,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        })
+        .run();
+      expect(ratesForModel(w.s.db, w.s.team.id, '/org/stub-model')).toBeUndefined();
+      expect(ratesForModel(w.s.db, w.s.team.id, 'no-slash')).toBeUndefined();
+      expect(ratesForModel(w.s.db, null, PRICED_MODEL)).toBeUndefined();
+      expect(ratesForModel(w.s.db, w.s.team.id, PRICED_MODEL)).toEqual(RATES);
+    } finally {
+      w.s.dispose();
+    }
+  });
+
+  test('upsertTokenUsageWithCost accumulates priced rates, honors non-zero reported costs, ignores all-zero entries, and preserves prior cost when unpriced', async () => {
+    const w = await world();
+    try {
+      const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+      const zeroReported = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
+
+      upsertTokenUsageWithCost(w.s.db, {
+        buildId: 'build-noop',
+        teamId: w.s.team.id,
+        model: UNKNOWN_MODEL,
+        delta: zero,
+      });
+      expect(usageRow(w.s, UNKNOWN_MODEL)).toBeUndefined();
+
+      upsertTokenUsageWithCost(w.s.db, {
+        buildId: 'build-zero-reported',
+        teamId: w.s.team.id,
+        model: UNKNOWN_MODEL,
+        delta: { input: 50, output: 0, cacheRead: 0, cacheWrite: 0 },
+        reportedCost: zeroReported,
+      });
+      expectUnknown(usageRow(w.s, UNKNOWN_MODEL)!);
+
+      upsertTokenUsageWithCost(w.s.db, {
+        buildId: 'build-reported',
+        teamId: w.s.team.id,
+        model: 'stub-gw/reported-only',
+        delta: zero,
+        reportedCost: {
+          input: 0.02,
+          output: 0.03,
+          cacheRead: 0.001,
+          cacheWrite: 0.004,
+          total: 0.055,
+        },
+      });
+      expect(usageRow(w.s, 'stub-gw/reported-only')).toMatchObject({
+        input: 0,
+        output: 0,
+        costInput: 0.02,
+        costOutput: 0.03,
+        costCacheRead: 0.001,
+        costCacheWrite: 0.004,
+        costTotal: 0.055,
+      });
+
+      upsertTokenUsageWithCost(w.s.db, {
+        buildId: 'build-reported',
+        teamId: w.s.team.id,
+        model: 'stub-gw/reported-only',
+        delta: { input: 100, output: 20, cacheRead: 0, cacheWrite: 0 },
+        reportedCost: { input: 0.01, output: 0.02, cacheRead: 0, cacheWrite: 0, total: 0.03 },
+      });
+      const updatedReported = usageRow(w.s, 'stub-gw/reported-only')!;
+      expect(updatedReported.input).toBe(100);
+      expect(updatedReported.output).toBe(20);
+      expect(updatedReported.costInput).toBeCloseTo(0.03, 9);
+      expect(updatedReported.costOutput).toBeCloseTo(0.05, 9);
+      expect(updatedReported.costTotal).toBeCloseTo(0.085, 9);
+
+      upsertTokenUsageWithCost(w.s.db, {
+        buildId: 'build-reported',
+        teamId: w.s.team.id,
+        model: 'stub-gw/reported-only',
+        delta: { input: 50, output: 10, cacheRead: 0, cacheWrite: 0 },
+      });
+      const preservedCost = usageRow(w.s, 'stub-gw/reported-only')!;
+      expect(preservedCost.input).toBe(150);
+      expect(preservedCost.output).toBe(30);
+      expect(preservedCost.costTotal).toBeCloseTo(0.085, 9);
+
+      upsertTokenUsageWithCost(w.s.db, {
+        buildId: 'build-priced',
+        teamId: w.s.team.id,
+        model: PRICED_MODEL,
+        delta: TOKENS,
+      });
+      expectRates(usageRow(w.s, PRICED_MODEL)!, 1);
+      upsertTokenUsageWithCost(w.s.db, {
+        buildId: 'build-priced',
+        teamId: w.s.team.id,
+        model: PRICED_MODEL,
+        delta: TOKENS,
+      });
+      expectRates(usageRow(w.s, PRICED_MODEL)!, 2);
     } finally {
       w.s.dispose();
     }
