@@ -22,9 +22,11 @@ import type { ChiefDeliveryShipItem, DeliveryTodo, PendingMergeItem } from './ch
 export function ChiefShipReceipt({
   item,
   onFixtureShip,
+  readOnly = false,
 }: {
   item: ChiefDeliveryShipItem;
   onFixtureShip?: ((todoId: string, target: string | null) => void) | undefined;
+  readOnly?: boolean;
 }) {
   const { t } = useI18n();
   const { live } = useLiveData();
@@ -44,7 +46,7 @@ export function ChiefShipReceipt({
   const target = 'target' in view ? view.target : null;
 
   const press = () => {
-    if (running || busy) return;
+    if (readOnly || running || busy) return;
     setRefusal(null);
     setPressed({ shipAt });
     if (!live && onFixtureShip !== undefined) {
@@ -63,6 +65,7 @@ export function ChiefShipReceipt({
   };
 
   const showButton =
+    !readOnly &&
     (view.state === 'ready' || view.state === 'failed') &&
     !busy &&
     !(refused !== null && FINAL_SHIP_CONFLICTS.has(refused));
@@ -82,7 +85,7 @@ export function ChiefShipReceipt({
       aria-disabled={waiting || undefined}
       onClick={press}
       className={cn(
-        'inline cursor-pointer appearance-none border-0 bg-transparent p-0 align-baseline font-inherit text-[length:inherit] leading-[inherit] font-normal text-(--chat-link) underline decoration-(--chat-link)/40 underline-offset-3 hover:decoration-(--chat-link) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+        'inline pointer-coarse:inline-flex pointer-coarse:h-11 pointer-coarse:items-center cursor-pointer appearance-none border-0 bg-transparent p-0 align-baseline font-inherit text-[length:inherit] leading-[inherit] font-normal text-(--chat-link) underline decoration-(--chat-link)/40 underline-offset-3 hover:decoration-(--chat-link) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         waiting && 'cursor-default text-content-faint no-underline hover:no-underline',
       )}
     >
@@ -130,7 +133,7 @@ export function ChiefShipReceipt({
             {view.headSha !== null && (
               <>
                 <span> · </span>
-                <span className="font-mono text-[0.92em]" title={view.headSha}>
+                <span className="select-text font-mono text-[0.92em]" title={view.headSha}>
                   {view.headSha.slice(0, 7)}
                 </span>
               </>
@@ -174,7 +177,7 @@ export function ChiefShipReceipt({
       data-todo-id={todo.id}
       data-state={busy ? 'shipping' : view.state}
       role="status"
-      className="inline tabular-nums"
+      className="inline select-none tabular-nums"
     >
       <span data-testid="chief-ship-summary" className="inline">
         {inlineBody}
@@ -182,7 +185,7 @@ export function ChiefShipReceipt({
       {(view.state === 'failed' || view.state === 'pull-request') && view.reason !== null && (
         <span
           data-testid="task-ship-reason"
-          className="mt-1 block text-caption leading-5 text-pretty text-content-secondary [overflow-wrap:anywhere]"
+          className="mt-1 block select-text text-caption leading-5 text-pretty text-content-secondary [overflow-wrap:anywhere]"
         >
           {view.reason}
         </span>

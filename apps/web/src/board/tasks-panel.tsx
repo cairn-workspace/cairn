@@ -490,12 +490,14 @@ function PendingMergeRow({
   onJumpToMessage,
   onOpenThread,
   onFixtureShip,
+  readOnly = false,
 }: {
   item: PendingMergeItem;
   now: number;
   onJumpToMessage?: ((messageId: string) => void) | undefined;
   onOpenThread: (id: string) => void;
   onFixtureShip?: ((todoId: string, target: string | null) => void) | undefined;
+  readOnly?: boolean;
 }) {
   const { t } = useI18n();
   const { live } = useLiveData();

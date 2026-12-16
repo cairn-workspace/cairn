@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { OAR_MANAGED_HARNESSES, type ProviderRecord } from '@cairn/shared';
+import { getOarHarnessDescriptor, OAR_MANAGED_HARNESSES, type OarManagedHarnessRuntime, type ProviderRecord } from '@cairn/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -8,8 +8,6 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import type { AccountHost } from '../src/api/runner-accounts.js';
 import {
-  ALL_24_HARNESS_CATALOG,
-  harnessTierOf,
   providerMatchesVendor,
   vendorTierOf,
 } from '../src/components/accounts/account-vendors.js';
@@ -88,12 +86,16 @@ function sampleProvider(): ProviderRecord {
 
 describe('s303 unified 24-harness accounts fixed layout', () => {
   it('maps all 24 managed harnesses from @cairn/shared to isolation tiers and matches fallback providers', () => {
-    expect(ALL_24_HARNESS_CATALOG).toHaveLength(OAR_MANAGED_HARNESSES.length);
-    expect(ALL_24_HARNESS_CATALOG.length).toBe(24);
-    expect(harnessTierOf('antigravity')).toBe('vault_hotswap');
-    expect(harnessTierOf('cursor')).toBe('vault_hotswap');
-    expect(harnessTierOf('vibe')).toBe('directory_isolated');
-    expect(harnessTierOf('bub')).toBe('api_key_pool');
+    expect(OAR_MANAGED_HARNESSES).toHaveLength(24);
+    for (const descriptor of OAR_MANAGED_HARNESSES) {
+      expect(['directory_isolated', 'vault_hotswap', 'api_key_pool']).toContain(
+        getOarHarnessDescriptor(descriptor.id as OarManagedHarnessRuntime).credentialStorage,
+      );
+    }
+    expect(getOarHarnessDescriptor('antigravity').credentialStorage).toBe('vault_hotswap');
+    expect(getOarHarnessDescriptor('cursor').credentialStorage).toBe('vault_hotswap');
+    expect(getOarHarnessDescriptor('vibe').credentialStorage).toBe('directory_isolated');
+    expect(getOarHarnessDescriptor('bub').credentialStorage).toBe('api_key_pool');
     expect(vendorTierOf('antigravity')).toBe('vault_hotswap');
     expect(vendorTierOf('claude')).toBe('directory_isolated');
     expect(vendorTierOf('xai')).toBe('api_key_pool');

@@ -2,14 +2,12 @@ import {
   ACCOUNT_VENDOR_NAMES,
   ACCOUNT_VENDORS,
   type AccountVendor,
-  accountVendorOfHarnessRuntime,
   getOarHarnessDescriptor,
   type HarnessCredentialStorageMode,
   isHarnessRuntime,
   type MachineAccountEntry,
   type MachineAccountUsageWindow,
   type MachineVendorAccounts,
-  OAR_MANAGED_HARNESSES,
   OAR_RUNNER_ACCOUNT_VENDORS,
   OAR_SERVER_ONLY_ACCOUNT_VENDORS,
   type OarManagedHarnessRuntime,
@@ -265,24 +263,6 @@ export const HARNESS_TIER_META: Readonly<
     summary: '按进程注入对应 API Key 与 Base URL，天然并发无冲突，同时可作为订阅耗尽时的末端兜底。',
   },
 };
-
-export function harnessTierOf(runtime: OarManagedHarnessRuntime): HarnessTierId {
-  return getOarHarnessDescriptor(runtime).credentialStorage;
-}
-
-export const ALL_24_HARNESS_CATALOG: readonly HarnessTierEntry[] = OAR_MANAGED_HARNESSES.map(
-  (descriptor) => {
-    const id = descriptor.id as OarManagedHarnessRuntime;
-    const configuredVendor =
-      id === 'grok' ? 'xai' : (accountVendorOfHarnessRuntime(id) ?? undefined);
-    return {
-      id,
-      name: descriptor.label,
-      tier: harnessTierOf(id),
-      ...(configuredVendor === undefined ? {} : { configuredVendor }),
-    };
-  },
-);
 
 export function vendorTierOf(vendor: AccountVendor): HarnessTierId {
   return isHarnessRuntime(vendor)

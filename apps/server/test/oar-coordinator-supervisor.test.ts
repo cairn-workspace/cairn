@@ -2672,6 +2672,33 @@ describe('OAR Coordinator Supervisor', () => {
     await coordinator.idle();
   });
 
+  function acceptedOutcome(sessionId: string): ControlOutcome {
+    return {
+      kind: 'accepted',
+      seq: 0,
+      requestId: 'req-0',
+      request: {
+        kind: 'request',
+        sessionId,
+        agentPath: [],
+        seq: 0,
+        receivedAt: 0,
+        id: 'req-0',
+        direction: 'toRuntime',
+        body: { kind: 'compact' },
+      },
+      response: {
+        kind: 'response',
+        sessionId,
+        agentPath: [],
+        seq: 0,
+        receivedAt: 0,
+        requestId: 'req-0',
+        body: { kind: 'accepted' },
+      },
+    };
+  }
+
   test('stopping a running turn aborts it without an assistant row and the next message opens a new turn', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
@@ -2681,7 +2708,7 @@ describe('OAR Coordinator Supervisor', () => {
     const fake = createFakeOarRuntime({
       onPrompt: async (input, emit, { sessionId, seq }) => {
         prompts.push(input);
-        if (prompts.length === 1) return { kind: 'accepted' } as unknown as ControlOutcome;
+        if (prompts.length === 1) return acceptedOutcome(sessionId);
         emit({
           kind: 'frame',
           seq: seq(),
@@ -2690,13 +2717,14 @@ describe('OAR Coordinator Supervisor', () => {
           agentPath: [],
           body: {
             type: 'assistant',
+            native: {},
             events: [
               { kind: 'text_delta', text: 'second answer' },
               { kind: 'turn_ended', outcome: { kind: 'completed' } },
             ],
           },
-        } as unknown as RawEvent);
-        return { kind: 'accepted' } as unknown as ControlOutcome;
+        });
+        return acceptedOutcome(sessionId);
       },
     });
     const coordinator = startInServerCoordinator(s, fake);

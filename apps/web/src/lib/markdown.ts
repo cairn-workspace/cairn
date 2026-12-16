@@ -628,7 +628,7 @@ function topBlocks(text: string): TopBlock[] {
 const MARKDOWN_CACHE_MAX_ENTRIES = 256;
 const MARKDOWN_CACHE_MAX_CHARS = 100_000;
 const UNBUBBLED_BLOCK_HINT =
-  /```|~~~|\||!\[|\[[~/]\]|(?:^|\n)(?: {4}|\t|[ \t]*[-*_][ \t]*[-*_][ \t]*[-*_])/;
+  /```|~~~|\||!\[|\[[~/]\]|attachment:|(?:^|\n)(?: {4}|\t|[ \t]*[-*_][ \t]*[-*_][ \t]*[-*_])/;
 
 const parsedBlocksCache = new Map<string, ChatBlock[]>();
 const bubbleGroupsCache = new Map<string, ChatBubbleGroup[]>();

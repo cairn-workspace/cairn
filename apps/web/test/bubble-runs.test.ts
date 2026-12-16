@@ -1,3 +1,4 @@
+import { chatBubbleGroups, mayContainUnbubbledBlock } from '../src/lib/markdown.js';
 import { describe, expect, it } from 'vitest';
 import { bubbleRuns } from '../src/chief/bubble-runs.js';
 import type { GroupedRow } from '../src/chief/thread-activity.js';
@@ -260,6 +261,18 @@ describe('bubbleRuns', () => {
       true,
       false,
       false,
+    ]);
+  });
+});
+
+describe('mayContainUnbubbledBlock', () => {
+  it('detects prototype-entry attachment links so they stay unbubbled', () => {
+    const md = '已完成修改\n\n[交互原型.html](attachment:proto-1)';
+    expect(mayContainUnbubbledBlock(md)).toBe(true);
+    const groups = chatBubbleGroups(md);
+    expect(groups.map((g) => ({ bubble: g.bubble, kinds: g.blocks.map((b) => b.kind) }))).toEqual([
+      { bubble: true, kinds: ['para'] },
+      { bubble: false, kinds: ['prototype-entry'] },
     ]);
   });
 });

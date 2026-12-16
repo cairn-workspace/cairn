@@ -272,6 +272,7 @@ export interface ChiefConversationProps {
   onJumpToMessage?: (messageId: string) => void;
   onOpenTask?: (todoId: string) => void;
   onFixtureShip?: (todoId: string, target: string | null) => void;
+  readOnly?: boolean;
 }
 
 export const ChiefConversation = memo(function ChiefConversation({
@@ -317,6 +318,7 @@ export const ChiefConversation = memo(function ChiefConversation({
   onJumpToMessage,
   onOpenTask,
   onFixtureShip,
+  readOnly = false,
 }: ChiefConversationProps) {
   const questionPending = useQuestionPending();
   const { t } = useI18n();
@@ -870,6 +872,7 @@ export const ChiefConversation = memo(function ChiefConversation({
       glancesReady={glancesReady}
       delivery={deliveryBindings.get(item)}
       deliveryFlow={deliveryFlow}
+      readOnly={readOnly}
       deliveryFocused={
         focusedDeliveryId !== null && item.kind === 'robot' && item.id === focusedDeliveryId
       }

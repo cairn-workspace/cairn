@@ -111,6 +111,8 @@
   .chat-md-block:not(
     [data-kind="code"],
     [data-kind="attachment"],
+    [data-kind="image-compare"],
+    [data-kind="prototype-entry"],
     [data-kind="images"],
     [data-kind="rule"]
   ),

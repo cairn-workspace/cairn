@@ -2320,6 +2320,7 @@ export const HomeC = memo(function HomeC({
               onJumpToMessage={jumpToDeliveryMessage}
               onOpenTask={openTaskView}
               onFixtureShip={onFixtureShip}
+              readOnly={archived !== null}
               draftScope={chiefDraftScope}
               draftStorageKey={chiefDraftStorageKey}
               prefill={prefill}

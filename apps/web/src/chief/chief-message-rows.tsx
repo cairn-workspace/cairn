@@ -362,6 +362,7 @@ interface ChiefStreamRowProps {
   deliveryFlow?: DeliveryFlowMode;
   deliveryFocused?: boolean;
   onFixtureShip?: ((todoId: string, target: string | null) => void) | undefined;
+  readOnly?: boolean;
 }
 
 const NO_TASKS: readonly string[] = [];
@@ -625,6 +626,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   deliveryFlow = 'anchor',
   deliveryFocused = false,
   onFixtureShip,
+  readOnly = false,
 }: ChiefStreamRowProps) {
   const { t, locale } = useI18n();
   const highlightedSource = useContext(ReplySourceHighlightContext);
@@ -947,7 +949,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
         {shipItems.map((shipItem, idx) => (
           <Fragment key={shipItem.todo.id}>
             {idx > 0 && ' · '}
-            <ChiefShipReceipt item={shipItem} onFixtureShip={onFixtureShip} />
+            <ChiefShipReceipt item={shipItem} onFixtureShip={onFixtureShip} readOnly={readOnly} />
           </Fragment>
         ))}
       </span>
