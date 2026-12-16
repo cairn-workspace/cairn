@@ -2,11 +2,13 @@ import {
   accessSync,
   constants,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
@@ -24,6 +26,76 @@ import type {
 interface SyncManifest {
   skillSlugs: string[];
   mcpNames: string[];
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function isEnoent(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'ENOENT';
+}
+
+function readExistingUtf8(filePath: string): string | undefined {
+  try {
+    return readFileSync(filePath, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
+function writeFileIfChanged(filePath: string, content: string): void {
+  if (readExistingUtf8(filePath) === content) return;
+  mkdirSync(dirname(filePath), { recursive: true });
+  writeFileSync(filePath, content, 'utf8');
+}
+
+function removePathIfPresent(targetPath: string): void {
+  let st: ReturnType<typeof lstatSync>;
+  try {
+    st = lstatSync(targetPath);
+  } catch (err) {
+    if (isEnoent(err)) return;
+    throw err;
+  }
+  if (!st.isDirectory()) {
+    unlinkSync(targetPath);
+    return;
+  }
+  rmSync(targetPath, { recursive: true, force: true });
+}
+
+function prepareSkillTargetDir(targetDir: string): void {
+  let st: ReturnType<typeof lstatSync>;
+  try {
+    st = lstatSync(targetDir);
+  } catch (err) {
+    if (isEnoent(err)) {
+      mkdirSync(targetDir, { recursive: true });
+      return;
+    }
+    throw err;
+  }
+  if (st.isSymbolicLink()) {
+    let targetStat: ReturnType<typeof statSync>;
+    try {
+      targetStat = statSync(targetDir);
+    } catch (err) {
+      if (isEnoent(err)) {
+        unlinkSync(targetDir);
+        mkdirSync(targetDir);
+        return;
+      }
+      throw err;
+    }
+    if (!targetStat.isDirectory()) {
+      throw new Error(`skill path is a symlink to non-directory: ${targetDir}`);
+    }
+    return;
+  }
+  if (!st.isDirectory()) {
+    throw new Error(`skill path exists and is not a directory: ${targetDir}`);
+  }
 }
 
 function toStringRecord(val: unknown): Record<string, string> | undefined {
@@ -207,8 +279,7 @@ function readManifest(homeDir: string): SyncManifest {
 
 function writeManifest(homeDir: string, manifest: SyncManifest): void {
   const path = join(homeDir, '.cairn', 'cairn-sync-manifest.json');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify(manifest, null, 2), 'utf8');
+  writeFileIfChanged(path, JSON.stringify(manifest, null, 2));
 }
 
 export async function discoverLocalSkillsAndMcp(
@@ -243,8 +314,13 @@ export async function discoverLocalSkillsAndMcp(
       for (const entry of entries) {
         if (managedSkills.has(entry) || seenSkills.has(entry)) continue;
         const skillMd = join(dir, entry, 'SKILL.md');
-        if (!existsSync(skillMd)) continue;
-        const content = readFileSync(skillMd, 'utf8');
+        let content: string;
+        try {
+          if (!existsSync(skillMd)) continue;
+          content = readFileSync(skillMd, 'utf8');
+        } catch {
+          continue;
+        }
         const meta = parseSkillFrontmatter(content, entry);
         seenSkills.add(entry);
         skills.push({
@@ -368,11 +444,13 @@ export async function convergeSkillsAndMcp(opts: {
   availability: MachineConnectorAvailabilityReport[];
   syncedSkillsCount: number;
   syncedMcpCount: number;
+  warnings: string[];
 }> {
   const homeDir = opts.homeDir ?? homedir();
   const harnesses =
     opts.harnesses ?? (Object.keys(OAR_HARNESS_CONFIG_LOCATIONS) as HarnessRuntime[]);
   const prevManifest = readManifest(homeDir);
+  const warnings: string[] = [];
 
   const activeSkills = opts.skills.filter(
     (s) => s.enabled && isAllowedOnMachine(s.machineIds, opts.machineId),
@@ -395,14 +473,20 @@ export async function convergeSkillsAndMcp(opts: {
         if (!rootDir) continue;
         for (const stale of staleSkillSlugs) {
           const staleDir = join(rootDir, stale);
-          if (existsSync(staleDir)) {
-            rmSync(staleDir, { recursive: true, force: true });
+          try {
+            removePathIfPresent(staleDir);
+          } catch (err) {
+            warnings.push(`${harness} remove ${stale}: ${errorMessage(err)}`);
           }
         }
         for (const sk of activeSkills) {
           const targetDir = join(rootDir, sk.slug);
-          mkdirSync(targetDir, { recursive: true });
-          writeFileSync(join(targetDir, 'SKILL.md'), sk.content, 'utf8');
+          try {
+            prepareSkillTargetDir(targetDir);
+            writeFileIfChanged(join(targetDir, 'SKILL.md'), sk.content);
+          } catch (err) {
+            warnings.push(`${harness} skill ${sk.slug}: ${errorMessage(err)}`);
+          }
         }
       }
     }
@@ -438,79 +522,81 @@ export async function convergeSkillsAndMcp(opts: {
       const scopedMcp = activeMcp.filter((m) => m.scope === cfg.scope);
       if (scopedMcp.length === 0 && staleMcpNames.length === 0) continue;
 
-      if (cfg.format === 'toml-mcp_servers') {
-        const existingText = existsSync(filePath) ? readFileSync(filePath, 'utf8') : '';
-        const managedNames = new Set([...prevManifest.mcpNames, ...scopedMcp.map((m) => m.slug)]);
-        const keptLines: string[] = [];
-        let skipSection = false;
-        for (const line of existingText.split(/\r?\n/)) {
-          const secMatch = line.trim().match(/^\[mcp_servers\.([^\]]+)\]$/);
-          if (secMatch) {
-            const name = (secMatch[1] ?? '').trim().replace(/^['"]|['"]$/g, '');
-            skipSection = managedNames.has(name);
+      try {
+        if (cfg.format === 'toml-mcp_servers') {
+          const existingText = existsSync(filePath) ? readFileSync(filePath, 'utf8') : '';
+          const managedNames = new Set([...prevManifest.mcpNames, ...scopedMcp.map((m) => m.slug)]);
+          const keptLines: string[] = [];
+          let skipSection = false;
+          for (const line of existingText.split(/\r?\n/)) {
+            const secMatch = line.trim().match(/^\[mcp_servers\.([^\]]+)\]$/);
+            if (secMatch) {
+              const name = (secMatch[1] ?? '').trim().replace(/^['"]|['"]$/g, '');
+              skipSection = managedNames.has(name);
+              if (!skipSection) keptLines.push(line);
+              continue;
+            }
+            if (line.trim().startsWith('[')) skipSection = false;
             if (!skipSection) keptLines.push(line);
-            continue;
           }
-          if (line.trim().startsWith('[')) skipSection = false;
-          if (!skipSection) keptLines.push(line);
-        }
-        const sections = scopedMcp.map((m) => serializeTomlMcpSection(m.slug, m));
-        const nextText = `${[keptLines.join('\n').trimEnd(), ...sections].filter(Boolean).join('\n\n')}\n`;
-        mkdirSync(dirname(filePath), { recursive: true });
-        writeFileSync(filePath, nextText, 'utf8');
-        continue;
-      }
-
-      let parsed: Record<string, unknown> = {};
-      if (existsSync(filePath)) {
-        try {
-          parsed = JSON.parse(readFileSync(filePath, 'utf8')) as Record<string, unknown>;
-        } catch {
+          const sections = scopedMcp.map((m) => serializeTomlMcpSection(m.slug, m));
+          const nextText = `${[keptLines.join('\n').trimEnd(), ...sections].filter(Boolean).join('\n\n')}\n`;
+          writeFileIfChanged(filePath, nextText);
           continue;
         }
-      }
-      const rootKey = cfg.format === 'opencode-json' ? 'mcp' : 'mcpServers';
-      const currentMap =
-        parsed[rootKey] && typeof parsed[rootKey] === 'object'
-          ? { ...(parsed[rootKey] as Record<string, unknown>) }
-          : {};
 
-      for (const stale of staleMcpNames) {
-        delete currentMap[stale];
-      }
-      for (const m of scopedMcp) {
-        if (cfg.format === 'opencode-json') {
-          currentMap[m.slug] =
-            m.transport === 'stdio' && m.command
-              ? {
-                  type: 'local',
-                  command: [m.command, ...(m.args ?? [])],
-                  ...(m.env ? { environment: m.env } : {}),
-                  enabled: true,
-                }
-              : {
-                  type: 'remote',
-                  url: m.url,
-                  ...(m.headers ? { headers: m.headers } : {}),
-                  enabled: true,
-                };
-        } else {
-          currentMap[m.slug] =
-            m.transport === 'stdio' && m.command
-              ? {
-                  command: m.command,
-                  args: m.args ?? [],
-                  ...(m.env ? { env: m.env } : {}),
-                }
-              : {
-                  url: m.url,
-                  ...(m.headers ? { headers: m.headers } : {}),
-                };
+        let parsed: Record<string, unknown> = {};
+        if (existsSync(filePath)) {
+          try {
+            parsed = JSON.parse(readFileSync(filePath, 'utf8')) as Record<string, unknown>;
+          } catch {
+            continue;
+          }
         }
+        const rootKey = cfg.format === 'opencode-json' ? 'mcp' : 'mcpServers';
+        const currentMap =
+          parsed[rootKey] && typeof parsed[rootKey] === 'object'
+            ? { ...(parsed[rootKey] as Record<string, unknown>) }
+            : {};
+
+        for (const stale of staleMcpNames) {
+          delete currentMap[stale];
+        }
+        for (const m of scopedMcp) {
+          if (cfg.format === 'opencode-json') {
+            currentMap[m.slug] =
+              m.transport === 'stdio' && m.command
+                ? {
+                    type: 'local',
+                    command: [m.command, ...(m.args ?? [])],
+                    ...(m.env ? { environment: m.env } : {}),
+                    enabled: true,
+                  }
+                : {
+                    type: 'remote',
+                    url: m.url,
+                    ...(m.headers ? { headers: m.headers } : {}),
+                    enabled: true,
+                  };
+          } else {
+            currentMap[m.slug] =
+              m.transport === 'stdio' && m.command
+                ? {
+                    command: m.command,
+                    args: m.args ?? [],
+                    ...(m.env ? { env: m.env } : {}),
+                  }
+                : {
+                    url: m.url,
+                    ...(m.headers ? { headers: m.headers } : {}),
+                  };
+          }
+        }
+        parsed[rootKey] = currentMap;
+        writeFileIfChanged(filePath, JSON.stringify(parsed, null, 2));
+      } catch (err) {
+        warnings.push(`${harness} mcp ${filePath}: ${errorMessage(err)}`);
       }
-      parsed[rootKey] = currentMap;
-      mkdirSync(dirname(filePath), { recursive: true });
-      writeFileSync(filePath, JSON.stringify(parsed, null, 2), 'utf8');
     }
   }
 
@@ -523,5 +609,6 @@ export async function convergeSkillsAndMcp(opts: {
     availability,
     syncedSkillsCount: activeSkills.length,
     syncedMcpCount: activeMcp.length,
+    warnings,
   };
 }
