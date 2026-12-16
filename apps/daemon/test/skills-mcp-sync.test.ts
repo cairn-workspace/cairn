@@ -348,4 +348,183 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
     });
     expect(existsSync(syncedSkillDir)).toBe(false);
   });
+
+  it('discovers without projectDir, deduplicates skills/MCP across harnesses and manifest, and parses TOML/opencode HTTP entries', async () => {
+    const mod = await import('../src/skills-mcp-sync.js');
+    const homeDir = mkdtempSync(join(tmpdir(), 'cairn-s175-disc-'));
+    mkdirSync(join(homeDir, '.claude', 'skills', 'dup-sk'), { recursive: true });
+    mkdirSync(join(homeDir, '.codex', 'skills', 'dup-sk'), { recursive: true });
+    mkdirSync(join(homeDir, '.config', 'opencode'), { recursive: true });
+
+    await mod.convergeSkillsAndMcp({
+      homeDir,
+      machineId: 'm-1',
+      harnesses: ['claude', 'codex', 'opencode'],
+      skills: [
+        {
+          id: 'sk-managed',
+          slug: 'managed-sk',
+          name: 'Managed Skill',
+          content: '# Managed\n',
+          enabled: true,
+        },
+      ],
+      mcpServers: [
+        {
+          id: 'mcp-managed',
+          slug: 'managed-mcp',
+          label: 'Managed MCP',
+          transport: 'http',
+          url: 'https://managed.example.com',
+          scope: 'global',
+          enabled: true,
+        },
+      ],
+    });
+
+    writeFileSync(
+      join(homeDir, '.claude', 'skills', 'dup-sk', 'SKILL.md'),
+      '---\nname: Dup Skill\n---\nBody\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(homeDir, '.codex', 'skills', 'dup-sk', 'SKILL.md'),
+      '---\nname: Dup Skill Codex\n---\nBody\n',
+      'utf8',
+    );
+
+    const claudeJson = JSON.parse(readFileSync(join(homeDir, '.claude.json'), 'utf8')) as {
+      mcpServers: Record<string, unknown>;
+    };
+    claudeJson.mcpServers['dup-mcp'] = { url: 'https://dup.example.com' };
+    writeFileSync(join(homeDir, '.claude.json'), JSON.stringify(claudeJson, null, 2), 'utf8');
+
+    const prevToml = readFileSync(join(homeDir, '.codex', 'config.toml'), 'utf8');
+    writeFileSync(
+      join(homeDir, '.codex', 'config.toml'),
+      prevToml +
+        '\n[mcp_servers."dup-mcp"]\nurl = "https://dup-codex.example.com"\n\n[mcp_servers."toml-http"]\nurl = "https://toml.example.com/mcp"\n',
+      'utf8',
+    );
+
+    const ocJson = JSON.parse(
+      readFileSync(join(homeDir, '.config', 'opencode', 'opencode.json'), 'utf8'),
+    ) as { mcp: Record<string, unknown> };
+    ocJson.mcp['dup-mcp'] = { url: 'https://dup-oc.example.com' };
+    ocJson.mcp['oc-stdio'] = { command: ['node', '-v'] };
+    ocJson.mcp['oc-http'] = { url: 'https://oc.example.com/mcp' };
+    ocJson.mcp['oc-empty'] = {};
+    writeFileSync(
+      join(homeDir, '.config', 'opencode', 'opencode.json'),
+      JSON.stringify(ocJson, null, 2),
+      'utf8',
+    );
+
+    const discovered = await mod.discoverLocalSkillsAndMcp({
+      homeDir,
+      harnesses: ['claude', 'codex', 'opencode'],
+    });
+
+    expect(discovered.skills.map((sk) => sk.slug)).toEqual(['dup-sk']);
+    expect(discovered.mcpServers.map((m) => m.name)).toEqual([
+      'dup-mcp',
+      'toml-http',
+      'oc-stdio',
+      'oc-http',
+    ]);
+    expect(discovered.mcpServers.find((m) => m.name === 'toml-http')).toMatchObject({
+      transport: 'http',
+      url: 'https://toml.example.com/mcp',
+    });
+    expect(discovered.mcpServers.find((m) => m.name === 'oc-stdio')).toMatchObject({
+      transport: 'stdio',
+      command: 'node',
+      args: ['-v'],
+    });
+    expect(discovered.mcpServers.find((m) => m.name === 'oc-http')).toMatchObject({
+      transport: 'http',
+      url: 'https://oc.example.com/mcp',
+    });
+  });
+
+  it('filters enabled and machineIds (including empty array) during convergence and reports HTTP MCP availability', async () => {
+    const mod = await import('../src/skills-mcp-sync.js');
+    const homeDir = mkdtempSync(join(tmpdir(), 'cairn-s175-filter-'));
+    mkdirSync(join(homeDir, '.claude'), { recursive: true });
+
+    const result = await mod.convergeSkillsAndMcp({
+      homeDir,
+      machineId: 'machine-a',
+      harnesses: ['claude'],
+      skills: [
+        {
+          id: 'sk-all',
+          slug: 'sk-empty-machines',
+          name: 'All Machines',
+          content: '# All\n',
+          enabled: true,
+          machineIds: [],
+        },
+        {
+          id: 'sk-off',
+          slug: 'sk-disabled',
+          name: 'Disabled',
+          content: '# Off\n',
+          enabled: false,
+          machineIds: null,
+        },
+        {
+          id: 'sk-other',
+          slug: 'sk-other-machine',
+          name: 'Other Machine',
+          content: '# Other\n',
+          enabled: true,
+          machineIds: ['machine-b'],
+        },
+      ],
+      mcpServers: [
+        {
+          id: 'mcp-http-ok',
+          slug: 'http-ok',
+          label: 'HTTP OK',
+          transport: 'http',
+          url: 'https://ok.example.com',
+          scope: 'global',
+          enabled: true,
+          machineIds: [],
+        },
+        {
+          id: 'mcp-disabled',
+          slug: 'http-off',
+          label: 'HTTP Off',
+          transport: 'http',
+          url: 'https://off.example.com',
+          scope: 'global',
+          enabled: false,
+          machineIds: null,
+        },
+        {
+          id: 'mcp-other',
+          slug: 'http-other',
+          label: 'HTTP Other',
+          transport: 'http',
+          url: 'https://other.example.com',
+          scope: 'global',
+          enabled: true,
+          machineIds: ['machine-b'],
+        },
+      ],
+    });
+
+    expect(result.syncedSkillsCount).toBe(1);
+    expect(result.syncedMcpCount).toBe(1);
+    expect(result.availability).toEqual([
+      { connectorId: 'mcp-http-ok', available: true, reason: null },
+    ]);
+    expect(existsSync(join(homeDir, '.claude', 'skills', 'sk-empty-machines', 'SKILL.md'))).toBe(
+      true,
+    );
+    expect(existsSync(join(homeDir, '.claude', 'skills', 'sk-disabled'))).toBe(false);
+    expect(existsSync(join(homeDir, '.claude', 'skills', 'sk-other-machine'))).toBe(false);
+  });
 });

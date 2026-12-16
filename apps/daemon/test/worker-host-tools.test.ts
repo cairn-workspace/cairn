@@ -50,11 +50,17 @@ function workerFor(paths: ReturnType<typeof statePaths>, runEpoch: () => number 
   };
 }
 
+function mockFetch(
+  impl: (input: string | URL | Request, init?: RequestInit) => Promise<Response>,
+): typeof fetch {
+  return vi.fn<typeof fetch>(impl);
+}
+
 function capturePosts(): {
   calls: Array<{ path: string; authorization: string | null; body: unknown }>;
 } {
   const calls: Array<{ path: string; authorization: string | null; body: unknown }> = [];
-  globalThis.fetch = vi.fn(async (input, init) => {
+  globalThis.fetch = mockFetch(async (input, init) => {
     const url = new URL(String(input));
     const headers = new Headers(init?.headers);
     calls.push({
@@ -63,7 +69,7 @@ function capturePosts(): {
       body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
     });
     return Response.json({ ok: true, requestId: 'req-1', cardId: 'card-1' });
-  }) as unknown as typeof fetch;
+  });
   return { calls };
 }
 
@@ -132,13 +138,13 @@ describe('worker HostTools', () => {
   test('a session_closed response closes the local session and every later tool call refuses', async () => {
     const { config, paths } = fixture();
     let calls = 0;
-    globalThis.fetch = vi.fn(async () => {
+    globalThis.fetch = mockFetch(async () => {
       calls += 1;
       return Response.json(
         { error: 'OAR session is closed', code: 'session_closed' },
         { status: 409 },
       );
-    }) as unknown as typeof fetch;
+    });
     let closed = false;
     let closedNotices = 0;
     const tool = toolOf(
@@ -164,7 +170,7 @@ describe('worker HostTools', () => {
     const { config, paths } = fixture();
     const calls: Array<{ path: string; authorization: string | null; body: unknown }> = [];
     let resolveFetch!: (value: Response) => void;
-    globalThis.fetch = vi.fn(async (input, init) => {
+    globalThis.fetch = mockFetch(async (input, init) => {
       const url = new URL(String(input));
       const headers = new Headers(init?.headers);
       calls.push({
@@ -175,7 +181,7 @@ describe('worker HostTools', () => {
       return await new Promise<Response>((resolve) => {
         resolveFetch = resolve;
       });
-    }) as unknown as typeof fetch;
+    });
 
     const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'ask_user');
     let settled = false;
@@ -218,7 +224,7 @@ describe('worker HostTools', () => {
     const { config, paths } = fixture();
     const calls: Array<{ path: string; authorization: string | null; body: unknown }> = [];
     let resolveFetch!: (value: Response) => void;
-    globalThis.fetch = vi.fn(async (input, init) => {
+    globalThis.fetch = mockFetch(async (input, init) => {
       const url = new URL(String(input));
       const headers = new Headers(init?.headers);
       calls.push({
@@ -229,7 +235,7 @@ describe('worker HostTools', () => {
       return await new Promise<Response>((resolve) => {
         resolveFetch = resolve;
       });
-    }) as unknown as typeof fetch;
+    });
 
     const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'request_approval');
     let settled = false;
@@ -309,7 +315,7 @@ describe('worker HostTools', () => {
   test('attachment reads a granted file through the session-bound machine route', async () => {
     const { config, paths } = fixture();
     const calls: Array<{ path: string; body: unknown }> = [];
-    globalThis.fetch = vi.fn(async (input, init) => {
+    globalThis.fetch = mockFetch(async (input, init) => {
       calls.push({
         path: new URL(String(input)).pathname,
         body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
@@ -322,7 +328,7 @@ describe('worker HostTools', () => {
         encoding: 'utf8',
         content: 'hello',
       });
-    }) as unknown as typeof fetch;
+    });
     const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'attachment');
 
     const result = await tool.invoke({ attachmentId: 'att-1', sessionId: 'other', runEpoch: 99 });
@@ -342,7 +348,7 @@ describe('worker HostTools', () => {
 
   test('attachment returns an MCP image block so pasted images stay viewable', async () => {
     const { config, paths } = fixture();
-    globalThis.fetch = vi.fn(async () =>
+    globalThis.fetch = mockFetch(async () =>
       Response.json({
         id: 'img-1',
         filename: 'pixel.png',
@@ -351,7 +357,7 @@ describe('worker HostTools', () => {
         encoding: 'base64',
         content: 'iVBORw0=',
       }),
-    ) as unknown as typeof fetch;
+    );
     const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'attachment');
 
     const result = await tool.invoke({ attachmentId: 'img-1' });
@@ -367,13 +373,13 @@ describe('worker HostTools', () => {
   test('read_mention resolves skill, project and machine refs for the worker', async () => {
     const { config, paths } = fixture();
     const calls: Array<{ path: string; body: unknown }> = [];
-    globalThis.fetch = vi.fn(async (input, init) => {
+    globalThis.fetch = mockFetch(async (input, init) => {
       calls.push({
         path: new URL(String(input)).pathname,
         body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
       });
       return Response.json({ kind: 'skill', id: 'demo', name: 'demo' });
-    }) as unknown as typeof fetch;
+    });
     const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'read_mention');
 
     const result = await tool.invoke({ ref: 'skill:demo' });

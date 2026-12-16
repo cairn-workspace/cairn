@@ -232,7 +232,7 @@ export async function discoverLocalSkillsAndMcp(
 
     for (const rawDir of loc.skillDirs) {
       const dir = expandConfigPath(rawDir, homeDir, opts.projectDir);
-      if (!dir || !existsSync(dir)) continue;
+      if (!dir) continue;
       const scope = rawDir.startsWith('~/') ? 'global' : 'project';
       let entries: string[] = [];
       try {
@@ -261,7 +261,7 @@ export async function discoverLocalSkillsAndMcp(
 
     for (const cfg of loc.mcpConfigPaths) {
       const filePath = expandConfigPath(cfg.path, homeDir, opts.projectDir);
-      if (!filePath || !existsSync(filePath)) continue;
+      if (!filePath) continue;
       let rawText = '';
       try {
         rawText = readFileSync(filePath, 'utf8');
