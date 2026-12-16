@@ -26,6 +26,10 @@ import {
 } from '../src/services/oar-pi-agent-dir.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
 import { catalogContextWindow } from '../src/services/provider-catalog.js';
+import {
+  registerServerAccountsForDb,
+  ServerAccountsManager,
+} from '../src/services/server-host-accounts.js';
 import { bootServer } from './helpers.js';
 
 const tempDirs: string[] = [];
@@ -657,5 +661,255 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  test('buildPiAgentCredential and syncCoordinatorPiAgentDir enforce allowedProviderIds, keyless providers, loopback detection, invalid URLs, and NO_PROXY merging', () => {
+    const { db, team } = bootServer();
+    const root = makeTempDir('cairn-pi-agent-gating-');
+    const dataDir = join(root, 'server-data');
+    const box = createKeyfileSecretBox(join(root, 'secret.key'));
+    const now = Date.now();
+    db.insert(provider)
+      .values([
+        {
+          id: 'prov-allowed-keyed',
+          teamId: team.id,
+          kind: 'custom',
+          providerId: 'allowed-keyed',
+          label: 'Allowed Keyed',
+          baseUrl: 'https://api.allowed.example/v1',
+          api: 'openai-completions',
+          authHeader: true,
+          compat: {},
+          models: [{ id: 'm1', name: 'm1' }],
+          apiKeyCipher: box.seal('sk-allowed'),
+          createdBy: 'u-test',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'prov-disallowed-keyed',
+          teamId: team.id,
+          kind: 'custom',
+          providerId: 'disallowed-keyed',
+          label: 'Disallowed Keyed',
+          baseUrl: 'https://api.disallowed.example/v1',
+          api: 'openai-completions',
+          authHeader: true,
+          compat: {},
+          models: [{ id: 'm2', name: 'm2' }],
+          apiKeyCipher: box.seal('sk-disallowed'),
+          createdBy: 'u-test',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'prov-allowed-keyless',
+          teamId: team.id,
+          kind: 'custom',
+          providerId: 'allowed-keyless',
+          label: 'Allowed Keyless',
+          baseUrl: 'not-a-valid-url',
+          api: 'openai-completions',
+          authHeader: true,
+          compat: {},
+          models: [{ id: 'm3', name: 'm3' }],
+          apiKeyCipher: '',
+          createdBy: 'u-test',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    const allowed = new Set(['allowed-keyed', 'allowed-keyless']);
+    const cred = buildPiAgentCredential({ db, box, teamId: team.id, allowedProviderIds: allowed });
+    expect(cred.hasLoopback).toBe(false);
+    expect((cred.providers['allowed-keyed'] as { apiKey?: string }).apiKey).toBe('sk-allowed');
+    expect((cred.providers['disallowed-keyed'] as { apiKey?: string }).apiKey).toBeUndefined();
+    expect((cred.providers['allowed-keyless'] as { apiKey?: string }).apiKey).toBeUndefined();
+    expect(cred.auth['allowed-keyed']).toEqual({ type: 'api_key', key: 'sk-allowed' });
+    expect(cred.auth['disallowed-keyed']).toBeUndefined();
+    expect(cred.auth['allowed-keyless']).toBeUndefined();
+
+    const envNoLoop = syncCoordinatorPiAgentDir({
+      db,
+      box,
+      dataDir,
+      teamId: team.id,
+      allowedProviderIds: allowed,
+    });
+    expect(envNoLoop.NO_PROXY).toBeUndefined();
+    const modelsNoLoop = JSON.parse(
+      readFileSync(join(envNoLoop.PI_CODING_AGENT_DIR ?? '', 'models.json'), 'utf8'),
+    ) as { providers: Record<string, { apiKey?: string }> };
+    const authNoLoop = JSON.parse(
+      readFileSync(join(envNoLoop.PI_CODING_AGENT_DIR ?? '', 'auth.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(modelsNoLoop.providers['allowed-keyed']?.apiKey).toBe('sk-allowed');
+    expect(modelsNoLoop.providers['disallowed-keyed']?.apiKey).toBeUndefined();
+    expect(modelsNoLoop.providers['allowed-keyless']?.apiKey).toBeUndefined();
+    expect(authNoLoop['allowed-keyed']).toEqual({ type: 'api_key', key: 'sk-allowed' });
+    expect(authNoLoop['disallowed-keyed']).toBeUndefined();
+    expect(authNoLoop['allowed-keyless']).toBeUndefined();
+
+    db.insert(provider)
+      .values({
+        id: 'prov-loopback',
+        teamId: team.id,
+        kind: 'custom',
+        providerId: 'local-gw',
+        label: 'Local GW',
+        baseUrl: 'http://127.0.0.1:41999/v1',
+        api: 'openai-completions',
+        authHeader: true,
+        compat: {},
+        models: [{ id: 'm4', name: 'm4' }],
+        apiKeyCipher: box.seal('sk-local'),
+        createdBy: 'u-test',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const credLoop = buildPiAgentCredential({
+      db,
+      box,
+      teamId: team.id,
+      allowedProviderIds: new Set(['local-gw']),
+    });
+    expect(credLoop.hasLoopback).toBe(true);
+
+    const prevNoProxy = process.env.NO_PROXY;
+    process.env.NO_PROXY = 'corp.internal, , 10.0.0.1';
+    try {
+      const envLoop = syncCoordinatorPiAgentDir({
+        db,
+        box,
+        dataDir,
+        teamId: team.id,
+        allowedProviderIds: new Set(['local-gw']),
+      });
+      expect(envLoop.NO_PROXY).toBe('corp.internal,10.0.0.1,127.0.0.1,localhost');
+    } finally {
+      if (prevNoProxy === undefined) delete process.env.NO_PROXY;
+      else process.env.NO_PROXY = prevNoProxy;
+    }
+  });
+
+  test('syncCoordinatorPiAgentDir merges server-host accounts unless disabled or shadowed by DB providers and detects server loopback overrides', () => {
+    const { db, team } = bootServer();
+    const root = makeTempDir('cairn-pi-agent-srv-');
+    const dataDir = join(root, 'server-data');
+    const box = createKeyfileSecretBox(join(root, 'secret.key'));
+    const now = Date.now();
+
+    const acctDir = join(dataDir, 'server-accounts', 'codex', 'acct-1');
+    mkdirSync(acctDir, { recursive: true });
+    writeFileSync(
+      join(dataDir, 'server-accounts', 'state.json'),
+      JSON.stringify({
+        version: 1,
+        deviceId: 'dev-1',
+        vendors: {
+          codex: {
+            activeAccountId: 'acct-1',
+            order: ['acct-1'],
+            accounts: {
+              'acct-1': { id: 'acct-1', label: 'Codex Loop', createdAt: now, updatedAt: now },
+            },
+          },
+          xai: { activeAccountId: null, order: [], accounts: {} },
+          copilot: { activeAccountId: null, order: [], accounts: {} },
+        },
+      }),
+    );
+    writeFileSync(
+      join(acctDir, 'auth.json'),
+      JSON.stringify({ 'openai-codex': { type: 'api_key', key: 'srv-codex-key' } }),
+    );
+    writeFileSync(
+      join(acctDir, 'models.json'),
+      JSON.stringify({
+        providers: {
+          'openai-codex': {
+            baseUrl: 'http://127.0.0.1:45555/v1',
+            api: 'openai-responses',
+            authHeader: true,
+            models: [{ id: 'gpt-5.4', name: 'gpt-5.4' }],
+          },
+        },
+      }),
+    );
+
+    const mgr = new ServerAccountsManager({ dataDir });
+    registerServerAccountsForDb(db, mgr);
+
+    const envDisabled = syncCoordinatorPiAgentDir({
+      db,
+      box,
+      dataDir,
+      teamId: team.id,
+      allowedProviderIds: new Set(['openai-codex']),
+      includeServerAccounts: false,
+    });
+    expect(envDisabled.NO_PROXY).toBeUndefined();
+    const authDisabled = JSON.parse(
+      readFileSync(join(envDisabled.PI_CODING_AGENT_DIR ?? '', 'auth.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(authDisabled['openai-codex']).toBeUndefined();
+
+    const envEnabled = syncCoordinatorPiAgentDir({
+      db,
+      box,
+      dataDir,
+      teamId: team.id,
+      allowedProviderIds: new Set(['openai-codex']),
+    });
+    expect(envEnabled.NO_PROXY).toContain('127.0.0.1');
+    const authEnabled = JSON.parse(
+      readFileSync(join(envEnabled.PI_CODING_AGENT_DIR ?? '', 'auth.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    const modelsEnabled = JSON.parse(
+      readFileSync(join(envEnabled.PI_CODING_AGENT_DIR ?? '', 'models.json'), 'utf8'),
+    ) as { providers: Record<string, { baseUrl?: string }> };
+    expect(authEnabled['openai-codex']).toEqual({ type: 'api_key', key: 'srv-codex-key' });
+    expect(modelsEnabled.providers['openai-codex']?.baseUrl).toBe('http://127.0.0.1:45555/v1');
+
+    db.insert(provider)
+      .values({
+        id: 'prov-db-codex',
+        teamId: team.id,
+        kind: 'custom',
+        providerId: 'openai-codex',
+        label: 'DB Codex',
+        baseUrl: 'https://db-codex.example/v1',
+        api: 'openai-responses',
+        authHeader: true,
+        compat: {},
+        models: [{ id: 'gpt-5.4', name: 'gpt-5.4' }],
+        apiKeyCipher: box.seal('db-codex-key'),
+        createdBy: 'u-test',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const envShadowed = syncCoordinatorPiAgentDir({
+      db,
+      box,
+      dataDir,
+      teamId: team.id,
+      allowedProviderIds: new Set(['openai-codex']),
+    });
+    expect(envShadowed.NO_PROXY).toBeUndefined();
+    const authShadowed = JSON.parse(
+      readFileSync(join(envShadowed.PI_CODING_AGENT_DIR ?? '', 'auth.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    const modelsShadowed = JSON.parse(
+      readFileSync(join(envShadowed.PI_CODING_AGENT_DIR ?? '', 'models.json'), 'utf8'),
+    ) as { providers: Record<string, { baseUrl?: string }> };
+    expect(authShadowed['openai-codex']).toEqual({ type: 'api_key', key: 'db-codex-key' });
+    expect(modelsShadowed.providers['openai-codex']?.baseUrl).toBe('https://db-codex.example/v1');
   });
 });
