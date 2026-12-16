@@ -463,6 +463,7 @@ export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
   routeOverrideModel?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
   /** Internal: false when the prompt is model-authored (Coordinator dispatch), so it grants nothing. */
   grantPromptAttachments?: boolean;
+  peerSwarmAuthor?: boolean;
 };
 
 function sessionRow(db: Db, sessionId: string): SessionRow | undefined {
@@ -1179,6 +1180,7 @@ export function buildOarWorkerEventPlan(
     accountId?: string | undefined;
     ship?: OarWorkerShipSpec | undefined;
     helperPolicy?: HelperPolicy | undefined;
+    peerSwarmAuthor?: boolean | undefined;
   },
 ): { event: MachineOarWorkerEvent; recordMetadata: () => void } {
   const row = deps.db
@@ -1233,7 +1235,8 @@ export function buildOarWorkerEventPlan(
   const lazySkillsBlock = buildLazySkillsIndexBlock(enabledSkills);
   const peerSwarmNote = isVerifier
     ? PEER_SWARM_VERIFIER_SYSTEM_NOTE
-    : deps.db
+    : input.peerSwarmAuthor === true ||
+        deps.db
           .select({ todoId: todoSwarmState.todoId })
           .from(todoSwarmState)
           .where(eq(todoSwarmState.authorSessionId, input.sessionId))
@@ -1829,6 +1832,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         ...(route.effort !== undefined ? { effort: route.effort } : {}),
         accountId: effectiveAccountId,
         ...(body.helperPolicy !== undefined ? { helperPolicy: body.helperPolicy } : {}),
+        ...(body.peerSwarmAuthor !== undefined ? { peerSwarmAuthor: body.peerSwarmAuthor } : {}),
       });
       if (rateLimited !== undefined) {
         if (deps.applyQuotaWait !== undefined && rateLimited.vendor !== null) {

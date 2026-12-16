@@ -13,6 +13,7 @@ import {
 } from '@cairn/oar-runtime';
 import {
   chiefIdFormat,
+  classifyTodoSwarmTier,
   derivePlaceholderTitle,
   type GitIdentity,
   imPlatformOfTranscriptRow,
@@ -1307,9 +1308,25 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           ...(targetTodo?.spec ? [targetTodo.spec] : []),
         ];
 
+        const peerSwarmAuthor =
+          targetTodo !== null
+            ? classifyTodoSwarmTier({
+                output: targetTodo.output,
+                hasRepoWorkspace: Boolean(resolvedProject?.repoKind),
+                title: targetTodo.title,
+                spec: targetTodo.spec,
+              }) !== null
+            : classifyTodoSwarmTier({
+                output: 'code',
+                hasRepoWorkspace: Boolean(resolvedProject?.repoKind),
+                ...(title !== undefined ? { title } : {}),
+                spec: storedPrompt,
+              }) !== null;
+
         const dispatched = await dispatchOarWorker(dispatchDeps, {
           prompt: workerPrompt,
           parentChiefThreadId: deps.threadId ?? null,
+          ...(peerSwarmAuthor ? { peerSwarmAuthor: true } : {}),
           ...(projectId !== undefined ? { projectId } : {}),
           ...(machineId !== undefined ? { machineId } : {}),
           ...(accountId !== undefined ? { accountId } : {}),

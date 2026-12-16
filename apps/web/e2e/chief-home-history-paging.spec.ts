@@ -160,7 +160,7 @@ test('a failing older page is not retried on its own while the reader stays at t
   await page.goto('/app');
   await expect(row(page, 'answer 249')).toBeInViewport();
   await scrollUntilShown(page, 'question 150');
-  await offsetOf(page, 'question 150', true);
+  await toTop(page);
   await expect.poll(() => requested.filter((before) => before !== null).length).toBe(2);
   await page.waitForTimeout(3_000);
   expect(requested.filter((before) => before !== null)).toHaveLength(2);

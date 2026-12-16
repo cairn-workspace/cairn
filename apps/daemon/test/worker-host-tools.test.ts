@@ -80,7 +80,7 @@ function toolOf(tools: readonly HostToolDefinition[], name: string): HostToolDef
 }
 
 describe('worker HostTools', () => {
-  test('mounts ask_user, request_approval, attach_file, attachment, read_mention, and get_secret', () => {
+  test('mounts ask_user, request_approval, attach_file, attachment, read_mention, get_secret, board_read, and board_post', () => {
     const { config, paths } = fixture();
     expect(createOarHostTools(config, paths, workerFor(paths)).map((tool) => tool.name)).toEqual([
       'ask_user',
@@ -89,6 +89,8 @@ describe('worker HostTools', () => {
       'attachment',
       'read_mention',
       'get_secret',
+      'board_read',
+      'board_post',
     ]);
   });
 
