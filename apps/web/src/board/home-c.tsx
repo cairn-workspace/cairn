@@ -219,14 +219,14 @@ export function homeStarters(input: { activeProjects: number; todos: number }): 
 export function channelStream(
   stream: readonly ChiefStreamItem[],
   fallback: string,
-  _fresh: boolean,
+  fresh: boolean,
   recoverGreeting = false,
 ): ChiefStreamItem[] {
   if (recoverGreeting || stream.some((item) => item.kind === 'user')) return [...stream];
   const opening = stream.filter((item) => item.kind !== 'error');
   if (opening.length > 0) return opening;
   const failed = opening.length < stream.length;
-  return failed ? [{ kind: 'robot', markdown: fallback, seconds: '' }] : [];
+  return fresh || failed ? [{ kind: 'robot', markdown: fallback, seconds: '' }] : [];
 }
 
 interface HomeCProps {

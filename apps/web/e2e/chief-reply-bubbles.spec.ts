@@ -361,7 +361,7 @@ test('C46: in the task drawer a 机器 | 文件内容 | 所在目录 reply table
   await expectFits(table, 'the drawer table');
 });
 
-test('consecutive assistant replies separated by thinking or tool calls cluster at 2px like user bubbles, while user-to-assistant stays 24px', async ({
+test('consecutive assistant replies separated by thinking or tool calls cluster at 4px like user bubbles, while user-to-assistant stays 16px', async ({
   page,
 }) => {
   const now = Date.now();
@@ -431,9 +431,9 @@ test('consecutive assistant replies separated by thinking or tool calls cluster 
   const rGap = Math.round(boxes.replies[1]!.top - boxes.replies[0]!.bottom);
   const turnGap = Math.round(boxes.replies[0]!.top - boxes.users[1]!.bottom);
 
-  expect(uGap).toBe(2);
-  expect(rGap).toBe(2);
-  expect(turnGap).toBe(24);
+  expect(uGap).toBe(4);
+  expect(rGap).toBe(4);
+  expect(turnGap).toBe(16);
 
   const corners = await page.evaluate(() => {
     const radius = (el: Element | null) => {
@@ -452,8 +452,8 @@ test('consecutive assistant replies separated by thinking or tool calls cluster 
     ];
     return { first: radius(blocks[0] ?? null), last: radius(blocks.at(-1) ?? null) };
   });
-  expect(corners.first?.bottomLeft).toBeLessThan(corners.first?.topLeft ?? 0);
-  expect(corners.last?.topLeft).toBeLessThan(corners.last?.bottomLeft ?? 0);
+  expect(corners.first?.bottomLeft).toBe(corners.first?.topLeft);
+  expect(corners.last?.bottomLeft).toBeLessThan(corners.last?.topLeft ?? 0);
 });
 
 test('Coordinator code is separate from the grey reply bubble and carries its name at the top-left', async ({
@@ -804,10 +804,10 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(metrics.tableToText, 'table-ended reply to next reply keeps 12px block gap').toBe(12);
       expect(metrics.textToCode, 'reply to code-started reply keeps 12px block gap').toBe(12);
       expect(metrics.codeToText, 'code-ended reply to next reply keeps 12px block gap').toBe(12);
-      expect(metrics.textToText, 'consecutive plain replies still cluster at 2px').toBe(2);
-      expect(metrics.r2Corners?.topLeft).toBe(metrics.r2Corners?.bottomLeft);
-      expect(metrics.r4Corners?.bottomLeft).toBeLessThan(metrics.r4Corners?.topLeft ?? 0);
-      expect(metrics.r5Corners?.topLeft).toBeLessThan(metrics.r5Corners?.bottomLeft ?? 0);
+      expect(metrics.textToText, 'consecutive plain replies still cluster at 4px').toBe(4);
+      expect(metrics.r2Corners?.bottomLeft).toBeLessThan(metrics.r2Corners?.topLeft ?? 0);
+      expect(metrics.r4Corners?.bottomLeft).toBe(metrics.r4Corners?.topLeft);
+      expect(metrics.r5Corners?.bottomLeft).toBeLessThan(metrics.r5Corners?.topLeft ?? 0);
     });
   }
 }
@@ -849,7 +849,7 @@ for (const scheme of ['light', 'dark'] as const) {
       if (tableBlock == null || typing == null) return null;
       return Math.round(typing.getBoundingClientRect().top - tableBlock.getBoundingClientRect().bottom);
     });
-    expect(typingGap, 'typing row stays joined at 2px after a table reply').toBe(2);
+    expect(typingGap, 'typing row stays joined at 4px after a table reply').toBe(4);
 
     await mockLive(page, {
       threads: [THREAD],

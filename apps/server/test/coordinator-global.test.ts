@@ -159,7 +159,10 @@ describe('one global Coordinator thread per team (D58)', () => {
     expect(untagged.thread.id).toBe(H.threadId);
 
     const page = await readCoordinator();
-    expect(page.messages.map((m) => [m.content, m.projectId])).toEqual([
+    expect(page.messages[0]?.id).toBe(`greeting-${H.threadId}`);
+    expect(
+      page.messages.filter((m) => m.role === 'user').map((m) => [m.content, m.projectId]),
+    ).toEqual([
       ['plan the next batch', H.projectId],
       ['and the site', other],
       ['anything else', null],

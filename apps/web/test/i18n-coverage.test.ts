@@ -131,6 +131,8 @@ const COMPUTED_KEYS = new Set<string>([
   ...GATE_ANNOUNCEMENTS.map((announcement) => `{name} ${announcement}`),
 
   ...Object.values(PROVIDER_PRESET_LABELS).filter((label) => /[一-鿿]/.test(label)),
+
+  '你好，{name}。你想让我做什么？',
 ]);
 
 const EXCLUDED_DIRS = ['fixtures'];

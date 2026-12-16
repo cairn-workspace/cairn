@@ -175,7 +175,10 @@ describe('agent-turn-kernel', () => {
       createdAt: now,
     });
 
-    expect(readTurnTranscriptContents(s.db, chiefStep)).toEqual(['chief-only-text']);
+    expect(readTurnTranscriptContents(s.db, chiefStep)).toEqual([
+      expect.objectContaining({ kind: 'chief_notice', provenance: 'system' }),
+      'chief-only-text',
+    ]);
     expect(readTurnTranscriptContents(s.db, taskStep)).toEqual(['task-only-text']);
   });
 

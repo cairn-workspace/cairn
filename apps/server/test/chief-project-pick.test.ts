@@ -61,7 +61,11 @@ describe('composer project chip reaches the chief (#2009)', () => {
       .from(chiefMessage)
       .where(eq(chiefMessage.threadId, thread.id))
       .all();
-    expect(stored.map((m) => m.content)).toEqual(['把按钮颜色统一一下']);
+    expect(stored.map((m) => m.role)).toEqual(['system', 'user']);
+    expect(stored[0]?.id).toBe(`greeting-${thread.id}`);
+    expect(stored.filter((m) => m.role === 'user').map((m) => m.content)).toEqual([
+      '把按钮颜色统一一下',
+    ]);
     const [prompt] = chiefPrompts(thread.id);
     expect(prompt).toContain(`cairn-site（id: ${site}）`);
     expect(prompt?.endsWith('把按钮颜色统一一下')).toBe(true);

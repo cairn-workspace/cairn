@@ -280,7 +280,7 @@ test('390px: no horizontal scroll and no hover meta row on either side', async (
   expect(overflow, 'R1: no horizontal scroll at 390px').toBeLessThanOrEqual(0);
 });
 
-test('the meta sits beside its bubble and takes no line, so the turn gap is 24px (C3)', async ({
+test('the meta sits beside its bubble and takes no line, so the turn gap is 16px (C3)', async ({
   page,
 }) => {
   const { stream } = await openConversation(page, 1440, 'light');
@@ -292,7 +292,7 @@ test('the meta sits beside its bubble and takes no line, so the turn gap is 24px
   expect(
     Math.round(replyBox.y - (userBox.y + userBox.height)),
     'C3: the turn gap holds no meta line',
-  ).toBe(24);
+  ).toBe(16);
 
   const wideRow = rowOf(stream, WIDE_USER_MSG);
   await bubbleIn(wideRow).scrollIntoViewIfNeeded();

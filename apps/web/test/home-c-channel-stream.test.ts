@@ -45,8 +45,40 @@ describe('a project channel conversation', () => {
     expect(channelStream(stream, FALLBACK, false, true)).toEqual(stream);
   });
 
-  it('a fresh channel relies on the persisted server greeting instead of a disappearing synthetic bubble', () => {
-    expect(channelStream([], FALLBACK, true)).toEqual([]);
+  it('a channel with no greeting turn at all shows the fixed greeting when fresh', () => {
+    expect(channelStream([], FALLBACK, true)).toEqual([
+      { kind: 'robot', markdown: FALLBACK, seconds: '' },
+    ]);
+  });
+
+  it('keeps a persisted server greeting row before and after the owner sends a message', () => {
+    const persisted = mapChiefStream([
+      {
+        id: 'greeting-t1',
+        role: 'system',
+        content: {
+          kind: 'chief_notice',
+          provenance: 'system',
+          message: FALLBACK,
+        },
+        createdAt: 1,
+      },
+    ]);
+    expect(channelStream(persisted, FALLBACK, true)).toEqual(persisted);
+    const afterUser = mapChiefStream([
+      {
+        id: 'greeting-t1',
+        role: 'system',
+        content: {
+          kind: 'chief_notice',
+          provenance: 'system',
+          message: FALLBACK,
+        },
+        createdAt: 1,
+      },
+      { id: 'u1', role: 'user', content: '你好', createdAt: 2 },
+    ]);
+    expect(channelStream(afterUser, FALLBACK, true)).toEqual(afterUser);
   });
 
   it('a finished greeting whose message has not arrived yet shows nothing, not the fallback', () => {

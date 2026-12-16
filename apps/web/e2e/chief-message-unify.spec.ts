@@ -60,16 +60,15 @@ async function expectGroup(stream: Locator, texts: string[], inner: 'left' | 'ri
     const gap = boxes[n].y - (boxes[n - 1].y + boxes[n - 1].height);
     expect(gap, `${texts[n]}: tight gap inside the group`).toBeLessThanOrEqual(4);
   }
-  const [topIndex, bottomIndex] = inner === 'left' ? [0, 3] : [1, 2];
   for (const [n, text] of texts.entries()) {
     const r = await corners(bubbleOf(stream, text));
-    const top = r[topIndex];
-    const bottom = r[bottomIndex];
-    expect(top < 18, `${text}: inner top corner joins the one above`).toBe(n > 0);
-    if (inner === 'left' || n < texts.length - 1)
-      expect(bottom < 18, `${text}: inner bottom corner joins the one below`).toBe(n < texts.length - 1);
-    const outer = inner === 'left' ? [r[1], r[2]] : [r[0], r[3]];
-    expect(outer, `${text}: outer corners stay round`).toEqual([18, 18]);
+    if (inner === 'left') {
+      const isLast = n === texts.length - 1;
+      expect(r.slice(0, 3), `${text}: top and outer corners stay round`).toEqual([18, 18, 18]);
+      expect(r[3] < 18, `${text}: final Coordinator bubble has 6px end-start corner`).toBe(isLast);
+    } else {
+      expect(r, `${text}: owner bubble stays a full 18px pill`).toEqual([18, 18, 18, 18]);
+    }
   }
 }
 
