@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Navigate, type RouteObject, useLocation } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { ApiProvider, LiveDataBridge } from './api/provider.js';
-import { DelayedRouteFrame } from './components/route-frame.js';
+import { DelayedRouteFrame, TrayRouteFrame } from './components/route-frame.js';
 import { retryableLazy, SubtreeErrorBoundary } from './components/subtree-error-boundary.js';
 import { I18nProvider } from './i18n/provider.js';
 import {
@@ -203,7 +203,7 @@ export const router = createBrowserRouter([
       {
         path: '/tray',
         element: (
-          <Suspense fallback={<DelayedRouteFrame />}>
+          <Suspense fallback={<TrayRouteFrame />}>
             <TrayPage />
           </Suspense>
         ),
