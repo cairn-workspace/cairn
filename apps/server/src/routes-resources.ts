@@ -44,7 +44,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
-import { machine, provider, team, todo } from './db/schema.js';
+import { machine, provider, schedule, team, todo } from './db/schema.js';
 import { conditionalGet } from './lib/conditional-get.js';
 import { sha256Hex } from './lib/crypto.js';
 import { HttpError, notFound, parseWith } from './lib/errors.js';
@@ -353,10 +353,11 @@ export function createResourceRoutes(ctx: AppContext) {
     )
 
     .get('/api/schedules/:id/runs', zodQuery(z.object({ limit: z.string().optional() })), (c) => {
+      const id = c.req.param('id');
+      const existing = ctx.db.select().from(schedule).where(eq(schedule.id, id)).get();
+      if (!existing || existing.teamId !== ctx.team.id) throw notFound(`schedule ${id}`);
       const limit = Number(c.req.valid('query').limit ?? '20');
-      return c.json(
-        listAutomationRuns(ctx.db, c.req.param('id'), Number.isFinite(limit) ? limit : 20),
-      );
+      return c.json(listAutomationRuns(ctx.db, id, Number.isFinite(limit) ? limit : 20));
     })
 
     .get('/api/search', zodQuery(z.object({ q: z.string().optional() })), (c) =>

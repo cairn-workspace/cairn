@@ -304,6 +304,30 @@ export function listSchedules(deps: ScheduleDeps, teamId: string): ScheduleRecor
     .filter((r): r is ScheduleRecord => r !== null);
 }
 
+export function assertScheduleTargetActive(
+  db: Db,
+  teamId: string,
+  target: { todoId: string | null; chiefThreadId: string | null; projectId: string | null },
+): void {
+  if (target.todoId !== null) {
+    const todoRow = db.select().from(todo).where(eq(todo.id, target.todoId)).get();
+    if (todoRow && todoRow.archivedAt !== null) {
+      throw new HttpError(409, 'This schedule belongs to an archived thread');
+    }
+  }
+  if (target.chiefThreadId !== null) {
+    const threadRow = db
+      .select()
+      .from(chiefThread)
+      .where(eq(chiefThread.id, target.chiefThreadId))
+      .get();
+    if (threadRow && threadRow.archivedAt !== null) {
+      throw new HttpError(409, 'This schedule belongs to an archived thread');
+    }
+  }
+  if (target.projectId !== null) assertProjectWritable(db, teamId, target.projectId);
+}
+
 export function createSchedule(
   deps: ScheduleDeps,
   input: CreateScheduleBody & { teamId: string; createdBy: string },
@@ -354,7 +378,7 @@ export function createSchedule(
     }
     chiefThreadId = threadRow.id;
   }
-  if (projectId !== null) assertProjectWritable(deps.db, input.teamId, projectId);
+  assertScheduleTargetActive(deps.db, input.teamId, { todoId, chiefThreadId, projectId });
   const tz = input.tz ?? ownerTimeZone(deps.db, input.teamId);
   assertValidTimezone(tz);
   const now = nowMs();
@@ -447,7 +471,7 @@ export function updateSchedule(
   if (input.projectId !== undefined && input.projectId !== existing.projectId) {
     throw new HttpError(400, 'invalid projectId: target belongs to another project');
   }
-  if (existing.projectId !== null) assertProjectWritable(deps.db, input.teamId, existing.projectId);
+  assertScheduleTargetActive(deps.db, input.teamId, existing);
   const nextPrompt = input.prompt ?? existing.prompt;
   if (existing.chiefThreadId !== null && input.kind === 'event') {
     throw new HttpError(400, 'Coordinator-thread schedule cannot use event trigger');
@@ -596,7 +620,11 @@ export function setScheduleEnabled(
 ): ScheduleRecord | null {
   const row = deps.db.select().from(schedule).where(eq(schedule.id, id)).get();
   if (!row || row.teamId !== teamId) return null;
-  if (row.projectId !== null) assertProjectWritable(deps.db, teamId, row.projectId);
+  if (body.enabled) {
+    assertScheduleTargetActive(deps.db, teamId, row);
+  } else if (row.projectId !== null) {
+    assertProjectWritable(deps.db, teamId, row.projectId);
+  }
   if (row.enabled !== body.enabled) {
     if (body.enabled) {
       const updated = reenableSchedule(deps, id);
