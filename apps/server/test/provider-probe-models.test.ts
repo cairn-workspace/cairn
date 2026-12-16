@@ -113,4 +113,71 @@ describe('provider model probe before creation', () => {
     });
     expect(result.json.models).toBeUndefined();
   });
+
+  test('captures upstream error detail at HTTP 400 and redacts the pasted API key', async () => {
+    const s = bootServer();
+    transport({
+      status: 400,
+      body: { error: { message: `Malformed request for key ${HEADER_VALUE}` } },
+    });
+
+    const result = await probe(s);
+
+    expect(result.status).toBe(200);
+    expect(result.json).toMatchObject({
+      status: 'failed',
+      failure: 'upstream',
+      httpStatus: 400,
+    });
+    expect(String(result.json.detail)).toContain('Malformed request');
+    expect(String(result.json.detail)).not.toContain(HEADER_VALUE);
+  });
+
+  test('defaults authHeader to true for anthropic-messages when omitted', async () => {
+    const s = bootServer();
+    const calls = transport({
+      status: 200,
+      body: { data: [{ id: 'claude-sonnet-4-6', display_name: 'Claude Sonnet 4.6' }] },
+    });
+
+    const response = await req(s.app, 'POST', `/api/teams/${s.team.id}/providers/probe-models`, {
+      providerId: 'anthropic',
+      baseUrl: 'https://probe.example/v1',
+      api: 'anthropic-messages',
+      apiKey: HEADER_VALUE,
+    });
+
+    expect(response.status).toBe(200);
+    expect(calls[0]?.headers.get('authorization')).toBe(`Bearer ${HEADER_VALUE}`);
+    expect(calls[0]?.headers.get('x-api-key')).toBeNull();
+  });
+
+  test('falls back to preset catalog on 405/501 upstream responses but fails on 500', async () => {
+    const s = bootServer();
+    transport({ status: 405, body: { error: { message: 'Method Not Allowed' } } });
+    const r405 = await probe(s);
+    expect(r405.json).toMatchObject({
+      status: 'fallback',
+      failure: 'upstream',
+      httpStatus: 405,
+    });
+    expect((r405.json.models as { id: string }[]).length).toBeGreaterThan(0);
+
+    transport({ status: 501, body: { error: { message: 'Not Implemented' } } });
+    const r501 = await probe(s);
+    expect(r501.json).toMatchObject({
+      status: 'fallback',
+      failure: 'upstream',
+      httpStatus: 501,
+    });
+
+    transport({ status: 500, body: { error: { message: 'Internal Server Error' } } });
+    const r500 = await probe(s);
+    expect(r500.json).toMatchObject({
+      status: 'failed',
+      failure: 'upstream',
+      httpStatus: 500,
+    });
+    expect(r500.json.models).toBeUndefined();
+  });
 });

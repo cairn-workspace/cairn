@@ -1,10 +1,15 @@
+import type { SecretBox } from '@cairn/shared';
 import { afterEach, expect, expectTypeOf, test, vi } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { openMemoryDb } from '../src/db/client.js';
 import type { githubMergePull } from '../src/lib/github.js';
 import type { AppToken, UserToken } from '../src/lib/github-token.js';
 import * as app from '../src/services/github-app-token.js';
-import { autonomousToken, githubReadToken } from '../src/services/github-autonomous-token.js';
+import {
+  autonomousToken,
+  githubReadToken,
+  githubReadTokenAccess,
+} from '../src/services/github-autonomous-token.js';
 import * as connection from '../src/services/github-connection.js';
 
 const repo = { owner: 'octo', repo: 'alpha' };
@@ -16,6 +21,7 @@ test('each resolver requests the narrowest policy for its use', async () => {
   await githubReadToken({ db }, 'team', repo);
   await autonomousToken({ db }, 'team', repo);
   expect(provider.mock.calls.map((call) => call[4])).toEqual(['server-read', 'server-write']);
+  expect(provider.mock.calls.map((call) => call[2])).toEqual([false, false]);
 });
 
 test('autonomous resolver prefers App and records only safe fallback context', async () => {
@@ -31,6 +37,14 @@ test('autonomous resolver prefers App and records only safe fallback context', a
     return null;
   });
   expect(await autonomousToken(deps, 'team', repo)).toBe('fake-user');
+  expect(user).toHaveBeenLastCalledWith(deps, 'team', { minimumValidityMs: 300_000 });
+  expect(
+    await autonomousToken(deps, 'team', repo, false, 300_000, { forceUserRefresh: true }),
+  ).toBe('fake-user');
+  expect(user).toHaveBeenLastCalledWith(deps, 'team', {
+    minimumValidityMs: 300_000,
+    forceRefresh: true,
+  });
   expect(log).toHaveBeenCalledWith(
     'github write unattributed',
     expect.objectContaining({
@@ -68,3 +82,30 @@ test.each([autonomousToken, githubReadToken])(
     }
   },
 );
+
+test('githubReadTokenAccess returns App token directly and falls back to teamUserToken when unavailable', async () => {
+  const db = openMemoryDb();
+  const provider = vi.spyOn(app, 'appTokenOrNull').mockResolvedValue('fake-app' as AppToken);
+  const teamUser = vi
+    .spyOn(connection, 'teamUserToken')
+    .mockResolvedValue({ token: 'fake-user' as UserToken, box: {} as SecretBox });
+  expect(await githubReadTokenAccess({ db }, 'team', repo)).toEqual({
+    token: 'fake-app',
+    reason: null,
+  });
+  expect(provider.mock.calls[0]?.[2]).toBe(false);
+  expect(teamUser).not.toHaveBeenCalled();
+
+  provider.mockResolvedValue(null);
+  expect(await githubReadTokenAccess({ db }, 'team', repo)).toEqual({
+    token: 'fake-user',
+    reason: null,
+  });
+  expect(teamUser).toHaveBeenCalledTimes(1);
+
+  teamUser.mockResolvedValue({ reason: 'no-github-connection' });
+  expect(await githubReadTokenAccess({ db }, 'team', repo)).toEqual({
+    token: null,
+    reason: 'no-github-connection',
+  });
+});

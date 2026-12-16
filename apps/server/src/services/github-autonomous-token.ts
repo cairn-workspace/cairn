@@ -16,8 +16,8 @@ async function writeToken(
   deps: GithubTokenDeps,
   teamId: string,
   repo: { owner: string; repo: string },
-  force = false,
-  minimumValidityMs = 300_000,
+  force: boolean,
+  minimumValidityMs: number,
   options?: { forceUserRefresh?: boolean },
 ): Promise<AutonomousToken | null> {
   let reason: AppTokenReason = 'app-token-unavailable';
