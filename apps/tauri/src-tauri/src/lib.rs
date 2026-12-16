@@ -47,6 +47,8 @@ async fn retry_boot(app: tauri::AppHandle) -> Result<(), String> {
     host::boot_active(&app).await
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const STARTUP_WINDOW_SIZE: (f64, f64) = (520.0, 272.0);
 #[cfg(target_os = "macos")]
 const STARTUP_LABEL: &str = "startup";
 
@@ -254,7 +256,7 @@ pub fn run() {
                 WebviewUrl::App("index.html".into()),
             )
             .title("Cairn")
-            .inner_size(288.0, 288.0)
+            .inner_size(STARTUP_WINDOW_SIZE.0, STARTUP_WINDOW_SIZE.1)
             .center()
             .decorations(false)
             .resizable(false)
@@ -311,4 +313,15 @@ pub fn run() {
             }
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::STARTUP_WINDOW_SIZE;
+
+    #[test]
+    fn startup_window_is_horizontal_landscape() {
+        assert_eq!(STARTUP_WINDOW_SIZE, (520.0, 272.0));
+        assert!(STARTUP_WINDOW_SIZE.0 > STARTUP_WINDOW_SIZE.1);
+    }
 }
