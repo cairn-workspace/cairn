@@ -127,7 +127,7 @@ async function fetchCatalog(
   return { ok: true, models };
 }
 
-function parseAnthropicPage(
+function _parseAnthropicPage(
   raw: unknown,
 ): { models: { id: string; name: string }[]; nextAfter: string | null } | null {
   if (typeof raw !== 'object' || raw === null) return null;
