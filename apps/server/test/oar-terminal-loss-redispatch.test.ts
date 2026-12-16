@@ -71,9 +71,8 @@ async function lostActiveWorker(records: Rec[]) {
       machineHub: s.machineHub,
       store,
       teamId: s.team.id,
-      secretBox: (s.ctx as unknown as { secretBox: never }).secretBox,
-      logger: undefined,
-    } as unknown as Parameters<typeof reconcileOarWorkerPresence>[0],
+      secretBox: s.secretBox,
+    },
     { machineId, bootId: 'boot-after-lost-terminal', held: [] },
   );
   const row = s.db.select().from(sessionTable).where(eq(sessionTable.id, created.id)).get();
