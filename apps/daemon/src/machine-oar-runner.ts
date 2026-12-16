@@ -752,6 +752,9 @@ export async function connectOarMachineRunner(
             skills: bundle.skills,
             mcpServers: bundle.mcpServers,
           });
+          if (converged.warnings.length > 0) {
+            options.logger.machine(`skills/mcp sync warnings: ${converged.warnings.join('; ')}`);
+          }
           lastSyncedRevision = bundle.syncRevision;
           const prevKey = JSON.stringify(lastReportedAvailability);
           const nextKey = JSON.stringify(converged.availability);

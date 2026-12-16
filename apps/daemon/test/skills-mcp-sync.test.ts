@@ -1,4 +1,14 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { OAR_HARNESS_CATALOG } from '@cairn/shared';
@@ -526,5 +536,167 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
     );
     expect(existsSync(join(homeDir, '.claude', 'skills', 'sk-disabled'))).toBe(false);
     expect(existsSync(join(homeDir, '.claude', 'skills', 'sk-other-machine'))).toBe(false);
+  });
+
+  it('heals dangling skill symlinks, isolates path conflicts, removes stale symlinks, skips unchanged writes, and tolerates unreadable local discovery', async () => {
+    const mod = await import('../src/skills-mcp-sync.js');
+    const homeDir = mkdtempSync(join(tmpdir(), 'cairn-sync-resilience-'));
+    const skillsRoot = join(homeDir, '.claude', 'skills');
+    const codexSkillsRoot = join(homeDir, '.codex', 'skills');
+    mkdirSync(skillsRoot, { recursive: true });
+    mkdirSync(codexSkillsRoot, { recursive: true });
+
+    // 1. Dangling symlink blocking an active skill in ~/.claude/skills
+    const danglingActive = join(skillsRoot, 'broken-active');
+    symlinkSync(join(homeDir, 'missing-target-dir'), danglingActive);
+
+    // 2. Dangling symlink belonging to a stale skill from previous manifest
+    const staleBroken = join(skillsRoot, 'stale-dangling');
+    symlinkSync(join(homeDir, 'missing-stale-target'), staleBroken);
+    mkdirSync(join(homeDir, '.cairn'), { recursive: true });
+    writeFileSync(
+      join(homeDir, '.cairn', 'cairn-sync-manifest.json'),
+      JSON.stringify({ skillSlugs: ['stale-dangling'], mcpNames: [] }),
+      'utf8',
+    );
+
+    // 3. Regular-file conflict at skill path (must NOT delete user file; must isolate failure)
+    const fileConflict = join(skillsRoot, 'file-conflict');
+    writeFileSync(fileConflict, 'user regular file', 'utf8');
+
+    // 4. Healthy symlinked skill preserving sidecar helper scripts
+    const realSkillSrc = join(homeDir, 'external-skill-src');
+    mkdirSync(join(realSkillSrc, 'scripts'), { recursive: true });
+    writeFileSync(join(realSkillSrc, 'scripts', 'helper.sh'), '#!/bin/sh\necho hi\n', 'utf8');
+    symlinkSync(realSkillSrc, join(skillsRoot, 'linked-skill'));
+
+    const res1 = await mod.convergeSkillsAndMcp({
+      homeDir,
+      machineId: 'machine-1',
+      harnesses: ['claude', 'codex'],
+      skills: [
+        {
+          id: 'sk-broken',
+          slug: 'broken-active',
+          name: 'Broken Active',
+          content: '# Recovered Skill\n',
+          enabled: true,
+        },
+        {
+          id: 'sk-conflict',
+          slug: 'file-conflict',
+          name: 'File Conflict',
+          content: '# Conflict\n',
+          enabled: true,
+        },
+        {
+          id: 'sk-linked',
+          slug: 'linked-skill',
+          name: 'Linked Skill',
+          content: '# Linked Content\n',
+          enabled: true,
+        },
+      ],
+      mcpServers: [
+        {
+          id: 'mcp-1',
+          slug: 'synced-http',
+          label: 'Synced HTTP',
+          transport: 'http',
+          url: 'https://synced.example.com/mcp',
+          scope: 'global',
+          enabled: true,
+        },
+      ],
+    });
+
+    // Dangling active symlink replaced with directory & SKILL.md
+    expect(lstatSync(danglingActive).isDirectory()).toBe(true);
+    expect(readFileSync(join(danglingActive, 'SKILL.md'), 'utf8')).toBe('# Recovered Skill\n');
+
+    // Stale dangling symlink removed
+    expect(() => lstatSync(staleBroken)).toThrow();
+
+    // User regular file preserved, warning reported, and other harness + MCP still converged!
+    expect(readFileSync(fileConflict, 'utf8')).toBe('user regular file');
+    expect(existsSync(join(codexSkillsRoot, 'file-conflict', 'SKILL.md'))).toBe(true);
+    const claudeJson = JSON.parse(readFileSync(join(homeDir, '.claude.json'), 'utf8')) as {
+      mcpServers: Record<string, unknown>;
+    };
+    expect(claudeJson.mcpServers['synced-http']).toBeDefined();
+    expect(res1.warnings).toHaveLength(1);
+    expect(res1.warnings[0]).toContain('file-conflict');
+
+    // Healthy symlink preserved along with its sidecar scripts/
+    expect(lstatSync(join(skillsRoot, 'linked-skill')).isSymbolicLink()).toBe(true);
+    expect(existsSync(join(realSkillSrc, 'scripts', 'helper.sh'))).toBe(true);
+    expect(readFileSync(join(realSkillSrc, 'SKILL.md'), 'utf8')).toBe('# Linked Content\n');
+
+    // 5. Idempotency: unchanged writes must not bump mtime
+    const fixedPast = new Date('2024-01-01T00:00:00.000Z');
+    const stableFiles = [
+      join(danglingActive, 'SKILL.md'),
+      join(homeDir, '.claude.json'),
+      join(homeDir, '.cairn', 'cairn-sync-manifest.json'),
+    ];
+    for (const f of stableFiles) utimesSync(f, fixedPast, fixedPast);
+
+    await mod.convergeSkillsAndMcp({
+      homeDir,
+      machineId: 'machine-1',
+      harnesses: ['claude', 'codex'],
+      skills: [
+        {
+          id: 'sk-broken',
+          slug: 'broken-active',
+          name: 'Broken Active',
+          content: '# Recovered Skill\n',
+          enabled: true,
+        },
+        {
+          id: 'sk-conflict',
+          slug: 'file-conflict',
+          name: 'File Conflict',
+          content: '# Conflict\n',
+          enabled: true,
+        },
+        {
+          id: 'sk-linked',
+          slug: 'linked-skill',
+          name: 'Linked Skill',
+          content: '# Linked Content\n',
+          enabled: true,
+        },
+      ],
+      mcpServers: [
+        {
+          id: 'mcp-1',
+          slug: 'synced-http',
+          label: 'Synced HTTP',
+          transport: 'http',
+          url: 'https://synced.example.com/mcp',
+          scope: 'global',
+          enabled: true,
+        },
+      ],
+    });
+
+    for (const f of stableFiles) {
+      expect(statSync(f).mtimeMs).toBe(fixedPast.getTime());
+    }
+
+    // 6. Discovery tolerates unreadable SKILL.md (e.g. SKILL.md is a directory) & dangling symlinks
+    const badSkillDir = join(skillsRoot, 'bad-discover-entry');
+    mkdirSync(join(badSkillDir, 'SKILL.md'), { recursive: true });
+    symlinkSync(join(homeDir, 'nonexistent-for-discover'), join(skillsRoot, 'dangling-discover'));
+    const goodSkillDir = join(skillsRoot, 'good-discover');
+    mkdirSync(goodSkillDir, { recursive: true });
+    writeFileSync(join(goodSkillDir, 'SKILL.md'), '---\nname: Good\n---\nHello\n', 'utf8');
+
+    const discovered = await mod.discoverLocalSkillsAndMcp({
+      homeDir,
+      harnesses: ['claude'],
+    });
+    expect(discovered.skills.map((s) => s.slug)).toContain('good-discover');
   });
 });
