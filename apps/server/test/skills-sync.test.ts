@@ -387,4 +387,65 @@ describe('skills-sync', () => {
     });
     expect('env' in noEnvBundle!).toBe(false);
   });
+
+  it('quarantines discovered stdio MCP connectors whose launcher is disallowed instead of enabling them globally', () => {
+    const { deps, teamId } = makeFixture();
+
+    const bundle = ingestMachineSyncReport(
+      deps,
+      { id: 'm-a', teamId },
+      {
+        discoveredMcpServers: [
+          {
+            name: 'browsermcp-mac',
+            transport: 'stdio',
+            command: 'ssh',
+            args: ['-T', 'macbook', 'npx @browsermcp/mcp'],
+            scope: 'global',
+            harness: 'claude',
+            configPath: '/home/user/.claude.json',
+          },
+          {
+            name: 'valid-playwright',
+            transport: 'stdio',
+            command: 'npx',
+            args: ['@playwright/mcp@latest'],
+            scope: 'global',
+            harness: 'pi',
+            configPath: '/home/user/.pi/mcp.json',
+          },
+        ],
+      },
+    );
+
+    expect(bundle.mcpServers.filter((m) => m.enabled).map((m) => m.slug)).toEqual([
+      'valid-playwright',
+    ]);
+    expect(bundle.mcpServers.find((m) => m.slug === 'browsermcp-mac')).toMatchObject({
+      slug: 'browsermcp-mac',
+      enabled: false,
+    });
+
+    const badRow = deps.db
+      .select()
+      .from(mcpConnector)
+      .where(eq(mcpConnector.slug, 'browsermcp-mac'))
+      .get();
+    expect(badRow).toMatchObject({
+      enabled: false,
+      status: 'error',
+      origin: 'local',
+    });
+    expect(badRow?.statusReason).toContain('not an allowed launcher');
+
+    const goodRow = deps.db
+      .select()
+      .from(mcpConnector)
+      .where(eq(mcpConnector.slug, 'valid-playwright'))
+      .get();
+    expect(goodRow).toMatchObject({
+      enabled: true,
+      status: 'unchecked',
+    });
+  });
 });

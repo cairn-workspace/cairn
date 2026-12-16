@@ -17,6 +17,7 @@ export interface SecretBox {
 }
 
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { assertSafeStdioCommand } from './mcp-paste-parser.js';
 import { openConnectorHeaders, openStdioEnv } from './mcp-servers.js';
 import { readSkillFile, scanLocalSkills } from './skills.js';
 
@@ -196,6 +197,18 @@ export function ingestMachineSyncReport(
       const secretObj = item.transport === 'stdio' ? (item.env ?? {}) : (item.headers ?? {});
       const headerNames = Object.keys(secretObj);
       const valuesCipher = headerNames.length > 0 ? deps.box.seal(JSON.stringify(secretObj)) : null;
+      let mcpEnabled = true;
+      let mcpStatus: 'unchecked' | 'error' = 'unchecked';
+      let statusReason: string | null = null;
+      if (item.transport === 'stdio') {
+        try {
+          assertSafeStdioCommand(item.command ?? '', item.args ?? []);
+        } catch (err) {
+          mcpEnabled = false;
+          mcpStatus = 'error';
+          statusReason = err instanceof Error ? err.message : String(err);
+        }
+      }
 
       deps.db
         .insert(mcpConnector)
@@ -211,7 +224,7 @@ export function ingestMachineSyncReport(
           args: item.transport === 'stdio' ? (item.args ?? []) : null,
           scope: item.scope ?? 'global',
           projectId: null,
-          enabled: true,
+          enabled: mcpEnabled,
           machineIds: null,
           origin: 'local',
           sourceHarness: item.harness,
@@ -220,8 +233,8 @@ export function ingestMachineSyncReport(
           headerNames,
           valuesCipher,
           authKind: item.transport === 'http' && headerNames.length > 0 ? 'static' : 'none',
-          status: 'unchecked',
-          statusReason: null,
+          status: mcpStatus,
+          statusReason,
           toolCount: null,
           checkedAt: null,
           createdAt: now,

@@ -11,6 +11,8 @@ import {
   listMcpServers,
   readClaudeMcpServers,
   stdioMcpServerSpecs,
+  stepConnectorEndpoints,
+  updateMcpConnector,
 } from '../src/services/mcp-servers.js';
 import { bootServer, type TestServer } from './helpers.js';
 
@@ -407,6 +409,134 @@ test('stdioMcpServerSpecs returns command/args/env for worker dispatch', async (
     // secret is present in spec (for runner) but was not leaked in the record
     const listed = listMcpServers({ mcpConfigPath, db: s.db }, s.team.id);
     expect(JSON.stringify(listed)).not.toContain('sekret');
+  } finally {
+    s.dispose();
+  }
+});
+
+test('stdioMcpServerSpecs skips disabled and disallowed-launcher rows without aborting valid connectors', async () => {
+  const dir = makeTestTempDir('cairn-mcp-stdio-skip-');
+  const mcpConfigPath = join(dir, 'claude.json');
+  writeFileSync(mcpConfigPath, JSON.stringify({ mcpServers: {} }), 'utf8');
+  const s = bootServer({ mcpConfigPath });
+  try {
+    const deps = {
+      db: s.db,
+      box: s.secretBox,
+      mcpConfigPath,
+      fetch: globalThis.fetch,
+      oauthFetch: globalThis.fetch,
+      oauthState: { registrations: new Map(), refreshes: new Map() },
+    };
+    createMcpConnector(deps, s.team.id, {
+      kind: 'stdio',
+      slug: 'allowed-tool',
+      label: 'Allowed Tool',
+      command: 'npx',
+      args: ['-y', '@acme/allowed'],
+    });
+    const disabled = createMcpConnector(deps, s.team.id, {
+      kind: 'stdio',
+      slug: 'disabled-tool',
+      label: 'Disabled Tool',
+      command: 'node',
+      args: ['server.js'],
+    });
+    updateMcpConnector(deps, s.team.id, disabled.id, { enabled: false });
+    const now = Date.now();
+    s.db
+      .insert(mcpConnector)
+      .values({
+        id: 'legacy-ssh-mcp',
+        teamId: s.team.id,
+        slug: 'browsermcp-mac',
+        label: 'browsermcp-mac',
+        catalogId: null,
+        transport: 'stdio',
+        url: null,
+        command: 'ssh',
+        args: ['-T', 'macbook', 'npx @browsermcp/mcp'],
+        scope: 'global',
+        projectId: null,
+        enabled: true,
+        machineIds: null,
+        origin: 'local',
+        sourceHarness: 'claude',
+        sourceMachineId: null,
+        machineAvailability: null,
+        headerNames: [],
+        valuesCipher: null,
+        authKind: 'none',
+        status: 'unchecked',
+        statusReason: null,
+        toolCount: null,
+        checkedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const specs = stdioMcpServerSpecs({ db: s.db, box: s.secretBox }, s.team.id);
+    expect(specs).toEqual([
+      { slug: 'allowed-tool', command: 'npx', args: ['-y', '@acme/allowed'], env: {} },
+    ]);
+  } finally {
+    s.dispose();
+  }
+});
+
+test('stepConnectorEndpoints ignores disabled HTTP connectors', async () => {
+  const dir = makeTestTempDir('cairn-mcp-http-disabled-');
+  const mcpConfigPath = join(dir, 'claude.json');
+  writeFileSync(mcpConfigPath, JSON.stringify({ mcpServers: {} }), 'utf8');
+  const s = bootServer({ mcpConfigPath });
+  try {
+    const now = Date.now();
+    s.db
+      .insert(mcpConnector)
+      .values({
+        id: 'http-disabled-1',
+        teamId: s.team.id,
+        slug: 'disabled-remote',
+        label: 'Disabled Remote',
+        catalogId: null,
+        transport: 'http',
+        url: 'https://mcp.example.com/sse',
+        command: null,
+        args: null,
+        scope: 'global',
+        projectId: null,
+        enabled: false,
+        machineIds: null,
+        origin: 'cairn',
+        sourceHarness: null,
+        sourceMachineId: null,
+        machineAvailability: null,
+        headerNames: [],
+        valuesCipher: null,
+        authKind: 'none',
+        status: 'connected',
+        statusReason: null,
+        toolCount: null,
+        checkedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const granted = await stepConnectorEndpoints(
+      {
+        db: s.db,
+        box: s.secretBox,
+        mcpConfigPath,
+        fetch: globalThis.fetch,
+        oauthFetch: globalThis.fetch,
+        oauthState: { registrations: new Map(), refreshes: new Map() },
+      },
+      s.team.id,
+      ['disabled-remote'],
+    );
+    expect(granted).toEqual({ withheldMcp: ['disabled-remote'] });
   } finally {
     s.dispose();
   }

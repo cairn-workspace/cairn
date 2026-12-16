@@ -1379,7 +1379,7 @@ async function deliverableConnector(
   teamId: string,
   row: ConnectorRow,
 ): Promise<McpConnectorEndpoint | null> {
-  if (row.status === 'needs_auth' || row.status === 'revoked') return null;
+  if (!row.enabled || row.status === 'needs_auth' || row.status === 'revoked') return null;
   if (row.url === null) return null;
   const headers = openHeaders(deps, row);
   if (!signsIn(row)) return { slug: row.slug, transport: 'http', url: row.url, headers };
@@ -1444,30 +1444,40 @@ export function stdioMcpServerSpecs(
   deps: Pick<McpConnectorDeps, 'db' | 'box'>,
   teamId: string,
 ): Array<{ slug: string; command: string; args: string[]; env: Record<string, string> }> {
-  return connectorRows(deps.db, teamId)
-    .filter(
-      (row) =>
-        row.transport === 'stdio' &&
-        row.status !== 'revoked' &&
-        typeof row.command === 'string' &&
-        row.command.trim() !== '',
-    )
-    .map((row) => {
+  const specs: Array<{
+    slug: string;
+    command: string;
+    args: string[];
+    env: Record<string, string>;
+  }> = [];
+  for (const row of connectorRows(deps.db, teamId)) {
+    if (
+      !row.enabled ||
+      row.transport !== 'stdio' ||
+      row.status === 'revoked' ||
+      typeof row.command !== 'string' ||
+      row.command.trim() === ''
+    ) {
+      continue;
+    }
+    try {
       const env =
         row.valuesCipher === null
           ? {}
           : (JSON.parse(deps.box.open(row.valuesCipher)) as Record<string, string>);
-      const command = row.command as string;
+      const command = row.command;
       const args = Array.isArray(row.args) ? row.args : [];
       // Defensive validation at the point of delivery (defense in depth).
       const safe = assertSafeStdioCommand(command, args);
-      return {
+      specs.push({
         slug: row.slug,
         command: safe.command,
         args: safe.args,
         env,
-      };
-    });
+      });
+    } catch {}
+  }
+  return specs;
 }
 
 async function callConnectorToolOnce(
