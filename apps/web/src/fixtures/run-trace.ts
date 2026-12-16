@@ -211,7 +211,7 @@ const taskTrace: RunTrace = {
       kind: 'prompt',
       id: 'user-build-r',
       at: base - HOUR / 2 + 100,
-      text: '修复设置页 390 宽度下的横向滚动',
+      text: '修复 settings-list.tsx 的 overflow',
     },
     tool(
       'call_r1',
@@ -231,7 +231,51 @@ const taskTrace: RunTrace = {
       kind: 'reply',
       id: 'msg-build-r-1',
       at: base - HOUR / 2 + 660_000,
-      text: '去掉了设置列表的固定最小宽度，390 下不再横向滚动。',
+      text: '去掉了设置列表的固定最小宽度，390 下不再溢出。',
+    },
+  ],
+};
+
+const taskFailedTrace: RunTrace = {
+  kind: 'task',
+  id: 'build-fail',
+  title: '#13 构建失败的任务',
+  threadId: null,
+  todoId: 'r3-contributing',
+  status: 'failed',
+  startedAt: base - HOUR / 4,
+  finishedAt: base - HOUR / 4 + 120_000,
+  models: ['claude-sonnet-5'],
+  usage: { input: 12_000, output: 800, cacheRead: 8_000, cacheWrite: 0 },
+  failure: { text: 'Runner error: command failed', itemId: 'err-build-fail' },
+  items: [
+    {
+      kind: 'step',
+      id: 'step-build-fail',
+      at: base - HOUR / 4,
+      stepKind: 'build',
+      status: 'failed',
+    },
+    {
+      kind: 'prompt',
+      id: 'user-build-fail',
+      at: base - HOUR / 4 + 100,
+      text: '运行测试并修复失败',
+    },
+    tool(
+      'call_build_fail',
+      base - HOUR / 4 + 1_000,
+      'bash',
+      { command: 'pnpm test' },
+      'FAIL src/foo.test.ts',
+      true,
+      base - HOUR / 4 + 60_000,
+    ),
+    {
+      kind: 'error',
+      id: 'err-build-fail',
+      at: base - HOUR / 4 + 120_000,
+      text: 'Runner error: command failed',
     },
   ],
 };
@@ -305,6 +349,18 @@ const runs: RunListRow[] = [
     toolCount: 2,
     durationMs: 48_000,
   }),
+  {
+    id: 'build-fail',
+    kind: 'task',
+    threadId: null,
+    at: taskFailedTrace.startedAt,
+    status: 'failed',
+    firstLine: '运行测试并修复失败',
+    woke: false,
+    source: 'r3-lifecycle',
+    toolCount: 1,
+    durationMs: 120_000,
+  },
   {
     id: 'build-r',
     kind: 'task',
@@ -665,6 +721,7 @@ export const RUN_TRACE_SCENARIOS: Record<string, FixtureSet> = {
       'turn-w': wakeTrace,
       'turn-live': liveTrace,
       'build-r': taskTrace,
+      'build-fail': taskFailedTrace,
     },
   },
   'run-trace-empty': {

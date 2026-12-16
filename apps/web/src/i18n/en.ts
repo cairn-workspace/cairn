@@ -28,7 +28,9 @@ export const EN: Record<string, string> = {
   任务失败: 'task failed',
   唤醒: 'Wake',
   在这个对话里搜索: 'Search this conversation',
+  在这个任务里搜索: 'Search this task',
   搜索轨迹: 'Search trace',
+  没有符合条件的步骤: 'No matching steps',
   '正在加载轨迹…': 'Loading trace…',
   未能加载轨迹: 'Trace could not load',
   暂无轨迹: 'No trace yet',
@@ -75,6 +77,8 @@ export const EN: Record<string, string> = {
   吞吐: 'Throughput',
   '再发一条消息，Coordinator 会接着这一轮继续。':
     'Send another message and the Coordinator picks this turn up again.',
+  '这次任务运行出了问题，可以在任务页继续处理。':
+    'This task run failed. You can continue from the task page.',
   占本轮: 'Share of turn',
   时间来源: 'Timing source',
   只记录了开始时间: 'Start time only',

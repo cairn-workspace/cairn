@@ -42,8 +42,19 @@ export function toolTarget(name: string, args: unknown): string {
 }
 
 export function durationText(ms: number): string {
-  if (ms < 1000) return `${Math.max(0, Math.round(ms))} ms`;
-  return `${(Math.max(0, ms) / 1000).toFixed(1)}s`;
+  const safe = Math.max(0, ms);
+  if (safe < 1000) return `${Math.round(safe)} ms`;
+  if (safe < 60_000) return `${(safe / 1000).toFixed(1)}s`;
+  const totalSeconds = Math.round(safe / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (hours > 0) {
+    if (minutes > 0) return `${hours}h ${minutes}m`;
+    return `${hours}h`;
+  }
+  if (seconds > 0) return `${minutes}m ${seconds}s`;
+  return `${minutes}m`;
 }
 
 export type TriggerFilter = 'all' | 'sent' | 'wake';
