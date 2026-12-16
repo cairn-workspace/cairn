@@ -259,7 +259,7 @@ describe('layer-2 behavioral eval suite', () => {
     expect(handBackCase.requires).toEqual(['hand-back']);
     const gapped = suite.cases.filter((c) => c.requires.length > 0);
     const runnable = suite.cases.filter((c) => c.requires.length === 0);
-    expect(runnable.length).toBeGreaterThanOrEqual(30);
+    expect(runnable.length).toBeGreaterThanOrEqual(57);
     for (const testCase of runnable) {
       const named = [
         ...testCase.expect.mustCallTools,

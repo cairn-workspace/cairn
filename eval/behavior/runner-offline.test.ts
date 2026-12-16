@@ -145,7 +145,7 @@ describe('behavior runner against the live coordinator, scripted model', () => {
     timeout: 180_000,
   }, async () => {
     const report = await runBehaviorSuite({
-      ids: ['mt-pos-correction-reaches-running-task', 'dp-pos-steer-with-link'],
+      ids: ['mt-pos-correction-reaches-running-task', 'dp-pos-hand-back-routes-followup'],
       repeats: 2,
       concurrency: 1,
       decide: oracle,
@@ -155,7 +155,7 @@ describe('behavior runner against the live coordinator, scripted model', () => {
       'mt-pos-correction-reaches-running-task',
     ]);
     expect(report.skippedForGaps).toEqual([
-      { caseId: 'dp-pos-steer-with-link', requires: ['task-lookup'] },
+      { caseId: 'dp-pos-hand-back-routes-followup', requires: ['hand-back'] },
     ]);
     expect(report.summary.spread.repeats).toBe(2);
     expect(report.summary.spread.passRates).toEqual([1, 1]);
