@@ -1154,7 +1154,7 @@ describe('foreground OAR machine presence heartbeat', () => {
         requestId: 'req-ctrl-1',
         sessionId: 's1',
         runEpoch: 1,
-        payload: { action: 'compact' },
+        payload: { action: 'contextBreakdown' },
       },
       hello: { type: 'hello', connectionId: 'c1' },
       shutdown: { type: 'shutdown' },

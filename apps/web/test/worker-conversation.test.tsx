@@ -269,9 +269,10 @@ describe('task conversation notices', () => {
   });
 
   test('renders the follow-up composer for a running task and a finished one', () => {
-    expect(renderView(streamState({ items: [assistantItem('处理中')] }))).toContain(
-      '给这个任务补充说明…',
-    );
+    const runningHtml = renderView(streamState({ items: [assistantItem('处理中')] }));
+    expect(runningHtml).toContain('给这个任务补充说明…');
+    expect(runningHtml).toContain('data-testid="oar-worker-side-question-toggle"');
+    expect(runningHtml).not.toContain('data-testid="oar-worker-compact-btn"');
     const done = streamState({
       items: [assistantItem('完成了'), itemOf('lifecycle', { event: 'turn_ended', outcome: 'completed' }, 2)],
     });

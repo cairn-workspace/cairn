@@ -222,19 +222,6 @@ export type SideQuestionResult =
   | { readonly kind: 'ok'; readonly answer: string }
   | { readonly kind: 'failed'; readonly reason: string };
 
-export async function compactOarSession(
-  sessionId: string,
-  fetcher: FetchWithSession = fetchWithSession,
-): Promise<{ ok: boolean; error?: string }> {
-  const path = `/api/oar/sessions/${encodeURIComponent(sessionId)}/compact`;
-  const body = (await responseJson(path, fetcher, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: '{}',
-  })) as { ok?: boolean; error?: string };
-  return { ok: body.ok === true, ...(body.error !== undefined ? { error: body.error } : {}) };
-}
-
 export async function askOarSideQuestion(
   sessionId: string,
   input: { question: string; model?: string },

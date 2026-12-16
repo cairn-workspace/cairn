@@ -664,7 +664,6 @@ export const machineOarWorkerStopTaskEventSchema = z.object({
 export type MachineOarWorkerStopTaskEvent = z.infer<typeof machineOarWorkerStopTaskEventSchema>;
 
 export const machineOarWorkerControlActionSchema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('compact') }),
   z.object({ action: z.literal('contextBreakdown') }),
   z.object({ action: z.literal('setModel'), model: z.string().min(1) }),
   z.object({ action: z.literal('setEffort'), effort: z.string().min(1) }),

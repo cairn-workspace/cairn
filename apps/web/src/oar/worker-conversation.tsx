@@ -29,7 +29,7 @@ import { toast, toastError } from '../components/ui/toaster.js';
 import type { ChiefStreamItem } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { randomId } from '../lib/random-id.js';
-import { askOarSideQuestion, compactOarSession, stopOarWorker } from './api.js';
+import { askOarSideQuestion, stopOarWorker } from './api.js';
 import { extractNativeSubagents } from './helper-sessions.js';
 import { type OarWorkerControlCapabilities, terminalStatusOfRecords } from './stream-controller.js';
 import {
@@ -328,7 +328,6 @@ export function WorkerConversationView({
   const [sideInput, setSideInput] = useState('');
   const [sideAnswer, setSideAnswer] = useState<string | null>(null);
   const [sideBusy, setSideBusy] = useState(false);
-  const [compacting, setCompacting] = useState(false);
 
   const handleSideAsk = () => {
     const q = sideInput.trim();
@@ -352,20 +351,6 @@ export function WorkerConversationView({
     );
   };
 
-  const handleCompactWorker = () => {
-    if (compacting) return;
-    setCompacting(true);
-    compactOarSession(sessionId).then(
-      (res) => {
-        setCompacting(false);
-        toast(res.ok ? t('已压缩上下文') : (res.error ?? t('当前运行方式不支持手动压缩')));
-      },
-      (error: unknown) => {
-        setCompacting(false);
-        toastError(t('压缩失败，请重试。'), error);
-      },
-    );
-  };
   // The server stops any worker's turn; an answer that stopped nothing says what the turn is doing instead.
   const stop = () => {
     stopOarWorker(sessionId).then(
@@ -536,17 +521,6 @@ export function WorkerConversationView({
                       {t('运行中可旁路提问（不打断当前任务）')}
                     </span>
                     <div className="flex items-center gap-1">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        data-testid="oar-worker-compact-btn"
-                        disabled={compacting}
-                        onClick={handleCompactWorker}
-                        className="h-6 cursor-pointer px-2 text-caption font-normal"
-                      >
-                        {compacting ? t('压缩中…') : t('压缩')}
-                      </Button>
                       <Button
                         type="button"
                         variant="ghost"

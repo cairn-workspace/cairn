@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { compactChiefThread, fetchChiefContextBreakdown } from '../api/compaction.js';
+import { fetchChiefContextBreakdown } from '../api/compaction.js';
 import { type ModelControl, useThreadModelControl } from '../api/conversation-model.js';
 import { useChief, useComposerHistory } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
@@ -24,7 +24,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu.js';
-import { toast, toastError } from '../components/ui/toaster.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import type { ChiefContextUsage, ComposerFileSeed } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
@@ -157,7 +156,6 @@ export function ComposerSurface({
   const chiefQ = useChief(teamId, live && thread, threadId);
   const historyQ = useComposerHistory(teamId, live && editable);
   const [breakdown, setBreakdown] = useState<OarContextBreakdown | null>(null);
-  const [compacting, setCompacting] = useState(false);
   const handleLoadBreakdown = useCallback(() => {
     if (!live || !thread || !threadId || !teamId) return;
     void fetchChiefContextBreakdown({ teamId, threadId }).then(
@@ -165,20 +163,6 @@ export function ComposerSurface({
       () => {},
     );
   }, [live, thread, teamId, threadId]);
-  const handleCompact = useCallback(() => {
-    if (!live || !thread || !threadId || !teamId || compacting) return;
-    setCompacting(true);
-    void compactChiefThread({ teamId, threadId }).then(
-      () => {
-        toast(t('已压缩上下文'));
-        setCompacting(false);
-      },
-      (error: unknown) => {
-        toastError(t('压缩失败，请重试。'), error);
-        setCompacting(false);
-      },
-    );
-  }, [live, thread, threadId, compacting, t]);
   const shownContext = facts !== undefined ? facts.context : live ? chiefQ.data?.context : context;
   const contextPercent = contextPercentOf(shownContext);
   const meterContext = contextPercent == null ? null : (shownContext ?? null);
@@ -437,8 +421,6 @@ export function ComposerSurface({
               loading={contextLoading}
               breakdown={breakdown}
               onLoadBreakdown={live && thread && threadId ? handleLoadBreakdown : undefined}
-              onCompact={live && thread && threadId && !running ? handleCompact : undefined}
-              compacting={compacting}
             />
           )}
           <IconTooltip

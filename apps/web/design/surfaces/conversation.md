@@ -56,7 +56,7 @@ Scope: `apps/web/src/chief/`, `apps/web/src/detail/`, `apps/web/src/components/c
 
 ## Composer
 
-- One-row composer on the page in the popover fill with the resting edge (`--composer-fill` = `--popover` at L1 `--e1`: a hairline on every side and a 2px drop, not the floating popover edge; the 12px card radius, V33); focus shows the caret only. + tools menu and model chip (chief/composer-model-chip.tsx: 跟随项目默认, 常用模型, 只改这个对话，下一轮起生效). Send is a 28px plate: a quiet `ink-2` glyph while there is nothing to send, the accent (primary) once there is; the narrow round face takes the accent too. Stop and Send share button weight and bottom baseline alignment.
+- One-row composer on the page in the popover fill with the resting edge (`--composer-fill` = `--popover` at L1 `--e1`: a hairline on every side and a 2px drop, not the floating popover edge; the 12px card radius, V33); focus shows the caret only. + tools menu and model chip (chief/composer-model-chip.tsx: 跟随项目默认, 常用模型, 只改这个对话，下一轮起生效). Send is a 28px plate: a quiet `ink-2` glyph while there is nothing to send, the accent (primary) once there is; the narrow round face takes the accent too. Stop and Send share button weight and bottom baseline alignment. The context meter (chief/context-meter-ring.tsx) popover shows the reading and breakdown only; compaction is automatic and no surface offers a manual compact, for the Coordinator or a worker.
 - Sending shows the user bubble immediately at reduced opacity with retry/withdraw (未发送 · 重试, 撤回) on failure.
 - Quick-reply chips are Rex secondary capsules (tonal fill, no outline, 28px) above the composer when present and vanish behind active questions (C33). Toasts stack bottom-right 16px from edge using popover + text-ui.
 

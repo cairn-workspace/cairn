@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import {
   clampContextPercent,
+  ContextMeterPanel,
   ContextMeterRing,
   contextMeterLines,
   contextPercentOf,
@@ -74,5 +75,22 @@ describe('ContextMeterRing', () => {
     expect(html).toContain('aria-busy="true"');
     expect(html).toContain('aria-label="正在加载用量…"');
     expect(html).not.toContain('上下文（示意）');
+  });
+
+  test('meter panel shows reading and auto-compact point without a manual compact button', () => {
+    const html = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(ContextMeterPanel, {
+          context: { tokens: 96_000, contextWindow: 200_000, compactAt: 150_000 },
+        }),
+      }),
+    );
+    expect(html).toContain('data-testid="context-panel-reading"');
+    expect(html).toContain('96K / 200K');
+    expect(html).toContain('data-testid="context-panel-compact"');
+    expect(html).toContain('150K');
+    expect(html).not.toContain('data-testid="context-panel-compact-btn"');
+    expect(html).not.toContain('压缩上下文');
   });
 });
