@@ -192,6 +192,62 @@ describe('UI-05 & UI-06 memory learning loop and search', () => {
     expect(panelHtml).toContain('1 条');
   });
 
+  test('MemoryPanel disables creating correction check tasks on archived projects', () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(['memories', 'team-1'], []);
+    qc.setQueryData(['memory-corrections', 'team-1'], {
+      corrections: [
+        {
+          id: 'corr-arch-1',
+          projectId: 'proj-arch',
+          pointedFile: 'MEMORY.md',
+          pointedRule: 'Run typecheck before pushing',
+          inTurnIndex: true,
+          buildId: 'b-1',
+          stepId: 's-1',
+          ownerMessageId: 'u-1',
+          ownerWords: 'Always run typecheck before commit',
+          createdAt: NOW,
+        },
+      ],
+    });
+    const archivedProject = {
+      id: 'proj-arch',
+      teamId: 'team-1',
+      name: 'archived-repo',
+      repoUrl: null,
+      repoPath: null,
+      defaultBranch: null,
+      instructions: null,
+      archivedAt: NOW,
+      createdAt: NOW,
+      updatedAt: NOW,
+    };
+    qc.setQueryData(['projects', 'team-1'], [archivedProject]);
+
+    const panelHtml = renderWithQuery(
+      qc,
+      createElement(
+        LiveDataContext.Provider,
+        { value: LIVE_DATA },
+        createElement(MemoryPanel, {
+          live: true,
+          teamId: 'team-1',
+          project: archivedProject as never,
+        }),
+      ),
+    );
+    expect(panelHtml).toMatch(
+      /<textarea[^>]*data-testid="project-instructions-input"[^>]*disabled=""/,
+    );
+    const panelSrc = readFileSync(
+      resolve(import.meta.dirname, '../src/chief/memory-panel.tsx'),
+      'utf8',
+    );
+    expect(panelSrc).toContain('resolveCorrectionCheckProjectId');
+    expect(panelSrc).toMatch(/!connected\s*\|\|\s*projectArchived\s*\|\|/);
+  });
+
   test('Cmd+K search indexes Memory & Rules navigation and matching saved memories', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     qc.setQueryData(['memories', 'team-1'], [

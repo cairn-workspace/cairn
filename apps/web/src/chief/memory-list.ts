@@ -61,6 +61,24 @@ export function memoriesByLayer(
   };
 }
 
+export function resolveCorrectionCheckProjectId(
+  currentProject: { id: string; archivedAt?: number | null } | null,
+  correctionProjectId: string | null,
+  projects: ReadonlyArray<{ id: string; archivedAt?: number | null }>,
+): string | null {
+  if (currentProject !== null) {
+    return currentProject.archivedAt == null ? currentProject.id : null;
+  }
+  const active = projects.filter((project) => project.archivedAt == null);
+  if (
+    correctionProjectId !== null &&
+    active.some((project) => project.id === correctionProjectId)
+  ) {
+    return correctionProjectId;
+  }
+  return active[0]?.id ?? null;
+}
+
 // A memory file is Markdown: its first line, without the heading or list marker, is the
 // summary; the rest stays Markdown for the detail view to render.
 export function splitMemoryContent(content: string): { summary: string; details: string } {

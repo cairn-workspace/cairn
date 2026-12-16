@@ -205,6 +205,10 @@ export function submitMemoryEdit(
     const continuing = (existing: EditRow): EditRow => {
       if (body.attempt !== undefined && body.attempt !== existing.attempt)
         throw new HttpError(409, `memory edit moved to attempt ${existing.attempt}`);
+      const nextProjectId = body.projectId !== undefined ? projectId : existing.projectId;
+      if (nextProjectId !== null) {
+        assertProjectWritable(tx, teamId, nextProjectId);
+      }
       tx.update(memoryEdit)
         .set({
           status: 'working',
@@ -224,7 +228,7 @@ export function submitMemoryEdit(
         attempt: existing.attempt + 1,
         instruction: body.text,
         file: body.file !== undefined ? body.file : existing.file,
-        projectId: body.projectId !== undefined ? projectId : existing.projectId,
+        projectId: nextProjectId,
       };
     };
     if (body.editId !== undefined) {

@@ -49,6 +49,7 @@ import {
   memoriesByLayer,
   memoryFileNameIssueMessage,
   memorySaveErrorMessage,
+  resolveCorrectionCheckProjectId,
   splitMemoryContent,
   validateMemoryFileName,
 } from './memory-list.js';
@@ -444,7 +445,12 @@ export function MemoryPanel({
     (entry) => project === null || entry.projectId === null || entry.projectId === project.id,
   );
   const createCorrectionCheck = (correction: (typeof corrections)[number]) => {
-    const targetProjectId = project?.id ?? correction.projectId ?? projectsQ.data?.[0]?.id ?? null;
+    if (projectArchived) return;
+    const targetProjectId = resolveCorrectionCheckProjectId(
+      project,
+      correction.projectId,
+      projectsQ.data ?? [],
+    );
     const rule = correction.pointedRule ?? correction.ownerWords;
     if (targetProjectId !== null) {
       mutations.createTodo.mutate(
@@ -495,6 +501,7 @@ export function MemoryPanel({
               key={project.id}
               project={project}
               teamId={teamId}
+              disabled={projectArchived || !connected}
               testId="project-instructions-input"
             />
           </div>
@@ -557,7 +564,10 @@ export function MemoryPanel({
                     variant="secondary"
                     size="sm"
                     disabled={
-                      !connected || mutations.createTodo.isPending || mutations.chiefSend.isPending
+                      !connected ||
+                      projectArchived ||
+                      mutations.createTodo.isPending ||
+                      mutations.chiefSend.isPending
                     }
                     data-testid="create-correction-check-btn"
                     onClick={() => createCorrectionCheck(correction)}

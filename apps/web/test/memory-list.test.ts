@@ -5,6 +5,7 @@ import {
   isAutoInjected,
   memoriesByLayer,
   memorySaveErrorMessage,
+  resolveCorrectionCheckProjectId,
   splitMemoryContent,
   validateMemoryFileName,
 } from '../src/chief/memory-list.js';
@@ -122,4 +123,17 @@ test('memorySaveErrorMessage maps 400 and 409 API errors to actionable Chinese c
   expect(memorySaveErrorMessage(new Error('network'), t)).toBe(
     '没有保存成功，原内容保持不变，请重试。',
   );
+});
+
+test('resolveCorrectionCheckProjectId never targets archived projects', () => {
+  const active = { id: 'p-active', archivedAt: null };
+  const archived = { id: 'p-archived', archivedAt: 1_758_000_000_000 };
+
+  expect(resolveCorrectionCheckProjectId(active, null, [archived, active])).toBe('p-active');
+  expect(resolveCorrectionCheckProjectId(archived, 'p-active', [archived, active])).toBeNull();
+  expect(resolveCorrectionCheckProjectId(null, 'p-archived', [archived, active])).toBe('p-active');
+  expect(resolveCorrectionCheckProjectId(null, 'p-active', [archived, active])).toBe('p-active');
+  expect(resolveCorrectionCheckProjectId(null, null, [archived, active])).toBe('p-active');
+  expect(resolveCorrectionCheckProjectId(null, 'p-archived', [archived])).toBeNull();
+  expect(resolveCorrectionCheckProjectId(null, null, [archived])).toBeNull();
 });

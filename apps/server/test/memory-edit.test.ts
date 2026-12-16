@@ -8,6 +8,7 @@ import {
   coordinatorInput,
   memoryEdit,
   memoryEditReceipt,
+  project,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { listChiefThreads, rewindChiefThread, submitChiefMessage } from '../src/services/chief.js';
@@ -362,4 +363,32 @@ test('a stop aimed at an earlier attempt names that reason', async () => {
   );
   expect(refused.status).toBe(409);
   expect(await refused.json()).toMatchObject({ reason: 'memory-edit-moved' });
+});
+
+test('continuing an awaiting project memory edit after archiving the project fails 409 upfront', async () => {
+  const created = await req(H.s.app, 'POST', `/api/teams/${H.teamId}/projects`, {
+    name: 'archived-mem-proj',
+  });
+  expect(created.status).toBe(201);
+  const { id: projectId } = (await created.json()) as { id: string };
+
+  const record = submitMemoryEdit(deps(), H.teamId, {
+    text: '把部署口令改成 rotate-9',
+    projectId,
+  });
+  settle(record, 'success', `${MEMORY_EDIT_CLARIFY_PREFIX} 哪个文件？`);
+
+  H.s.db.update(project).set({ archivedAt: nowMs() }).where(eq(project.id, projectId)).run();
+
+  expect(() =>
+    submitMemoryEdit(deps(), H.teamId, {
+      text: '就改 notes',
+      editId: record.id,
+      attempt: record.attempt,
+    }),
+  ).toThrow(/archived/);
+
+  const row = H.s.db.select().from(memoryEdit).where(eq(memoryEdit.id, record.id)).get()!;
+  expect(row.status).toBe('awaiting_input');
+  expect(row.attempt).toBe(1);
 });
