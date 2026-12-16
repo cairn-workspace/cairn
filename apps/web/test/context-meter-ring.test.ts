@@ -67,4 +67,20 @@ describe('ContextMeterRing', () => {
     expect(html).toContain('aria-label="上下文 90K / 500K, 150K 时自动压缩"');
     expect(html).toContain('data-compact-tick');
   });
+
+  test('with no compaction point it shows from half the window', () => {
+    const html = renderRing({ context: { tokens: 100_000, contextWindow: 200_000 } });
+    expect(html).toContain('data-slot="context-pie"');
+    expect(html).toContain('data-percent="50"');
+    expect(html).not.toContain('data-compact-tick');
+  });
+
+  test('shows exactly at half of the compaction point and not one token before', () => {
+    expect(renderRing({ context: { tokens: 74_999, contextWindow: 500_000, compactAt: 150_000 } })).toBe(
+      '',
+    );
+    expect(
+      renderRing({ context: { tokens: 75_000, contextWindow: 500_000, compactAt: 150_000 } }),
+    ).toContain('data-slot="context-pie"');
+  });
 });
