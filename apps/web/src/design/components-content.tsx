@@ -19,9 +19,9 @@ import { NoticeLine } from '../components/chat/notice-line.js';
 import { TraceGroup, type TraceStep, TraceSteps } from '../components/chat/trace-steps.js';
 import { UnsentSendRetry } from '../components/chat/unsent-send-retry.js';
 import { EmptyState } from '../components/empty-state.js';
-import { FORM_CONTROL_CLS } from '../components/form-layout.js';
 import { MacPermissionOpenButton, MacPermissionRows } from '../components/mac-permission-rows.js';
 import {
+  SETTINGS_POPUP_TRIGGER_CLS,
   SettingsCard,
   SettingsDangerZone,
   SettingsHeader,
@@ -222,10 +222,14 @@ export function SettingsSection() {
                   if (next !== null) setLang(next);
                 }}
               >
-                <SettingsSelectTrigger className={`${FORM_CONTROL_CLS} w-48`}>
+                <SettingsSelectTrigger
+                  size="sm"
+                  data-variant="secondary"
+                  className={SETTINGS_POPUP_TRIGGER_CLS}
+                >
                   <SelectValue>{LANGS.find((l) => l.value === lang)?.label}</SelectValue>
                 </SettingsSelectTrigger>
-                <SelectContent>
+                <SelectContent align="end" alignItemWithTrigger={false}>
                   {LANGS.map((l) => (
                     <SelectItem key={l.value} value={l.value}>
                       {l.label}

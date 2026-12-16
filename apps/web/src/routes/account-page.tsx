@@ -7,7 +7,7 @@ import { useNotificationPermission } from '../board/notify-banner.js';
 import { type NotifyPref, persistNotifyPref, readNotifyPref } from '../board/notify-pref.js';
 import { ProfileHeader } from '../components/profile-card.js';
 import {
-  SETTINGS_SELECT_TRIGGER_CLS,
+  SETTINGS_POPUP_TRIGGER_CLS,
   SettingsCard,
   SettingsRow,
   SettingsSegmented,
@@ -152,7 +152,12 @@ export function AccountPage() {
                 if (next !== null) setLocale(next);
               }}
             >
-              <SelectTrigger aria-label={t('语言')} className={SETTINGS_SELECT_TRIGGER_CLS}>
+              <SelectTrigger
+                size="sm"
+                data-variant="secondary"
+                aria-label={t('语言')}
+                className={SETTINGS_POPUP_TRIGGER_CLS}
+              >
                 <SelectValue>{LOCALE_NAMES[locale]}</SelectValue>
               </SelectTrigger>
               <SelectContent aria-label={t('语言')} align="end" alignItemWithTrigger={false}>

@@ -112,9 +112,30 @@ test('the switch setting saves on the team; automatic switching asks before it t
   await page.goto(PAGE);
 
   const settings = page.getByTestId('account-switch-settings');
-  await settings.getByTestId('account-switch-running-select').click();
+  const runningSelect = settings.getByTestId('account-switch-running-select');
+  const runningLook = await runningSelect.evaluate((el) => {
+    const css = getComputedStyle(el);
+    const probe = document.createElement('span');
+    probe.style.backgroundColor = 'var(--tonal)';
+    document.body.append(probe);
+    const tonal = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return {
+      height: Math.round(el.getBoundingClientRect().height),
+      background: css.backgroundColor,
+      tonal,
+      borderWidth: css.borderTopWidth,
+    };
+  });
+  expect(runningLook).toEqual({
+    height: 28,
+    background: runningLook.tonal,
+    tonal: runningLook.tonal,
+    borderWidth: '0px',
+  });
+  await runningSelect.click();
   await page.getByRole('option', { name: '总是重启' }).click();
-  await expect(settings.getByTestId('account-switch-running-select')).toContainText('总是重启');
+  await expect(runningSelect).toContainText('总是重启');
   expect(callsTo(server, 'PATCH', '/api/teams/t1').map((call) => call.body)).toEqual([
     { accountSwitchRunningSessions: 'restart' },
   ]);

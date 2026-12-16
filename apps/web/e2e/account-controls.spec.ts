@@ -394,3 +394,63 @@ test('settings account: section titles align with rows below and account name us
   await page.getByTestId('settings-head').locator('a').click();
   await expect(page).toHaveURL('/app/settings/routing?scenario=providers-fleet');
 });
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`settings language select matches the theme segmented control (${theme}) while shared select stays bordered`, async ({
+    page,
+  }) => {
+    await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
+    await page.goto('/app/settings/account?scenario=13');
+    const langTrigger = page.getByRole('combobox', { name: '语言', exact: true });
+    const themeTrack = page.locator('[data-testid="account-appearance"] [data-segmented="track"]');
+    await expect(langTrigger).toBeVisible();
+    await expect(themeTrack).toBeVisible();
+
+    const accountLook = await page.evaluate(() => {
+      const lang = document.querySelector('[data-settings-label="语言"] [data-slot="select-trigger"]');
+      const track = document.querySelector('[data-testid="account-appearance"] [data-segmented="track"]');
+      const probe = document.createElement('span');
+      probe.style.backgroundColor = 'var(--tonal)';
+      document.body.append(probe);
+      const tonal = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      const measure = (el: Element | null) => {
+        if (el === null) return null;
+        const css = getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
+        return {
+          height: Math.round(rect.height),
+          background: css.backgroundColor,
+          borderWidth: css.borderTopWidth,
+          radius: Number.parseFloat(css.borderTopLeftRadius) || 0,
+        };
+      };
+      return { tonal, lang: measure(lang), track: measure(track) };
+    });
+
+    expect(accountLook.lang).not.toBeNull();
+    expect(accountLook.track).not.toBeNull();
+    expect(accountLook.lang?.height).toBe(accountLook.track?.height);
+    expect(accountLook.lang?.background).toBe(accountLook.track?.background);
+    expect(accountLook.lang?.background).toBe(accountLook.tonal);
+    expect(accountLook.lang?.borderWidth).toBe('0px');
+    expect(accountLook.lang?.radius ?? 0).toBeGreaterThanOrEqual((accountLook.lang?.height ?? 0) / 2 - 0.5);
+
+    await langTrigger.click();
+    await expect(page.getByRole('listbox')).toBeVisible();
+    await page.getByRole('option', { name: 'English' }).click();
+    await expect(page.getByRole('combobox', { name: 'Language', exact: true })).toContainText('English');
+
+    await page.goto('/design.html?only=select');
+    const sharedTrigger = page.locator('[data-slot="select-trigger"]').first();
+    await expect(sharedTrigger).toBeVisible();
+    const sharedLook = await sharedTrigger.evaluate((el) => {
+      const css = getComputedStyle(el);
+      return {
+        height: Math.round(el.getBoundingClientRect().height),
+        borderWidth: css.borderTopWidth,
+      };
+    });
+    expect(sharedLook).toEqual({ height: 32, borderWidth: '1px' });
+  });
+}

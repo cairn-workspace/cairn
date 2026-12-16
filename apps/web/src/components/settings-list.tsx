@@ -58,6 +58,9 @@ export function SettingsFieldSlot({
 
 export const SETTINGS_SELECT_TRIGGER_CLS = FORM_CONTROL_CLS;
 
+export const SETTINGS_POPUP_TRIGGER_CLS =
+  'relative h-7 gap-1 rounded-full border-0 bg-tonal py-0 pr-2 pl-3 text-ui font-normal text-foreground data-[size=sm]:rounded-full dark:bg-tonal dark:hover:bg-tonal pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:top-1/2 pointer-coarse:before:h-11 pointer-coarse:before:-translate-y-1/2';
+
 interface SettingsHeaderProps {
   avatar?: ReactNode;
   title: string;

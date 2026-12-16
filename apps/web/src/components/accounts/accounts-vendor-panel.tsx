@@ -24,7 +24,6 @@ import type { TFunc } from '../../i18n/translate.js';
 import { DeleteConfirm } from '../../overlay/delete-confirm.js';
 import { settingsHref } from '../../settings/settings-href.js';
 import { EmptyState } from '../empty-state.js';
-import { FORM_CONTROL_CLS } from '../form-layout.js';
 import {
   ProviderEditorHead,
   type ProviderItem,
@@ -33,6 +32,7 @@ import {
   SortableList,
 } from '../providers/provider-panel.js';
 import {
+  SETTINGS_POPUP_TRIGGER_CLS,
   SettingsCard,
   SettingsRow,
   SettingsSection,
@@ -735,12 +735,18 @@ export function AccountSwitchSettings() {
             }}
           >
             <SettingsSelectTrigger
+              size="sm"
+              data-variant="secondary"
               data-testid="account-switch-running-select"
-              className={cn(FORM_CONTROL_CLS, 'w-56')}
+              className={cn(SETTINGS_POPUP_TRIGGER_CLS, 'max-w-full')}
             >
               <SelectValue>{running === undefined ? '' : t(running.label)}</SelectValue>
             </SettingsSelectTrigger>
-            <SelectContent>
+            <SelectContent
+              align="end"
+              alignItemWithTrigger={false}
+              className="w-auto min-w-(--anchor-width)"
+            >
               {RUNNING_OPTIONS.map((option) => (
                 <SelectItem key={option.value} value={option.value}>
                   {t(option.label)}
