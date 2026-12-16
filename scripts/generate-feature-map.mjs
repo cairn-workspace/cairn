@@ -873,7 +873,14 @@ export function generateFeatureMap(cwd) {
       'apps/server/test/thread-push.test.ts',
       'apps/web/e2e/push-device-switch.spec.ts',
     ],
-    'research-loop': ['apps/server/test/agent-turn-kernel.test.ts'],
+    'research-loop': [
+      'apps/server/test/agent-turn-kernel.test.ts',
+      'apps/server/test/report-turn.test.ts',
+      'apps/server/test/info-report-artifact.test.ts',
+      'apps/server/test/thread-report-line.test.ts',
+      'apps/web/e2e/made-deliverables.spec.ts',
+      'apps/web/e2e/chief-task-trunk.spec.ts',
+    ],
     'server-status': [
       'apps/server/test/app.test.ts',
       'apps/server/test/provider-health.test.ts',

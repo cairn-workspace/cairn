@@ -4339,12 +4339,18 @@
       "tools": [],
       "runtimes": [],
       "checks": {
-        "e2e": [],
+        "e2e": [
+          "apps/web/e2e/chief-task-trunk.spec.ts",
+          "apps/web/e2e/made-deliverables.spec.ts"
+        ],
         "eval": [],
         "journeys": [],
         "vp": [],
         "unit": [
-          "apps/server/test/agent-turn-kernel.test.ts"
+          "apps/server/test/agent-turn-kernel.test.ts",
+          "apps/server/test/info-report-artifact.test.ts",
+          "apps/server/test/report-turn.test.ts",
+          "apps/server/test/thread-report-line.test.ts"
         ]
       },
       "fakeDeps": [],

@@ -77,6 +77,7 @@ test('scans apps/web/e2e specs and maps verified e2e coverage without feature-ma
     ['git-hosting', 'apps/web/e2e/project-new-github.spec.ts'],
     ['design-surface', 'apps/web/e2e/design-scale.spec.ts'],
     ['tailnet-login', 'apps/web/e2e/machine-tailnet-add.spec.ts'],
+    ['research-loop', 'apps/web/e2e/made-deliverables.spec.ts'],
   ]) {
     const row = byId.get(fid);
     assert.ok(row, `missing feature ${fid}`);
@@ -85,6 +86,9 @@ test('scans apps/web/e2e specs and maps verified e2e coverage without feature-ma
       `expected ${fid} checks.e2e to include ${expectedSpec}, got ${JSON.stringify(row.checks.e2e)}`,
     );
   }
+  const strict = evaluateFeatureMap(process.cwd(), { strictCoverage: true });
+  assert.equal(strict.ok, true, `strict coverage errors: ${JSON.stringify(strict.errors)}`);
+  assert.deepEqual(strict.uncovered, []);
 });
 
 test('gate passes on freshly generated map and fails immediately on drift or unmapped route', () => {
