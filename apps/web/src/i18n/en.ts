@@ -3377,4 +3377,14 @@ export const EN: Record<string, string> = {
   未能加载视口: 'Could not load the viewport',
   暂未捕获画面: 'No frame captured yet',
   '捕获于 {time}': 'Captured {time}',
+  执行机可用状态: 'Runner availability',
+  '{name}：可用': '{name}: Available',
+  '{name}：未安装命令': '{name}: Command not found',
+  '{name}：不可用': '{name}: Unavailable',
+  '已保存，留空则保留当前值': 'Saved; leave blank to keep current value',
+  '不回显已保存的密钥；仅输入非空的新值时才会覆盖。':
+    'Saved values are hidden; only non-empty entries overwrite existing values.',
+  '变量名须以字母或下划线开头，只能含字母、数字和下划线。':
+    'Variable names must start with a letter or underscore and contain only letters, digits, and underscores.',
+  共享目录: 'Shared directory',
 };

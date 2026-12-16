@@ -59,12 +59,18 @@ export function CustomMcpView({
                 connector.machineAvailability != null &&
                 Object.values(connector.machineAvailability).some((a) => !a.available);
               const scopeLabel = connector.scope === 'project' ? t('项目') : t('全局');
+              const harnessLabel =
+                connector.sourceHarness === 'shared'
+                  ? t('共享目录')
+                  : (connector.sourceHarness?.trim() ?? '');
               const originLabel =
                 connector.origin === 'local'
                   ? t('本机发现{harness}', {
-                      harness: connector.sourceHarness ? ` · ${connector.sourceHarness}` : '',
+                      harness: harnessLabel !== '' ? ` · ${harnessLabel}` : '',
                     })
-                  : null;
+                  : harnessLabel !== ''
+                    ? harnessLabel
+                    : null;
               const baseMeta =
                 connector.status === 'connected' && connector.toolCount !== null
                   ? t('{host} · {n} 个工具', { host: targetLabel, n: String(connector.toolCount) })

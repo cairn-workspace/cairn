@@ -461,14 +461,22 @@ export function SkillsPage() {
                     <RowDesc>{skill.description}</RowDesc>
                   </RowText>
                   {(() => {
-                    const meta = [
-                      ...(skill.origin === 'local'
+                    const harnessLabel =
+                      skill.sourceHarness === 'shared'
+                        ? t('共享目录')
+                        : (skill.sourceHarness?.trim() ?? '');
+                    const originMeta =
+                      skill.origin === 'local'
                         ? [
                             t('本机发现{harness}', {
-                              harness: skill.sourceHarness ? ` · ${skill.sourceHarness}` : '',
+                              harness: harnessLabel !== '' ? ` · ${harnessLabel}` : '',
                             }),
                           ]
-                        : []),
+                        : harnessLabel !== ''
+                          ? [harnessLabel]
+                          : [];
+                    const meta = [
+                      ...originMeta,
                       ...(skill.enabled === false ? [t('已停用')] : []),
                       ...skillSourceMarks(skill.source, t),
                       ...lifecycleMeta(skill),

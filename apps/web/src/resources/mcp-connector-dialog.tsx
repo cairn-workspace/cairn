@@ -7,6 +7,7 @@ import {
   type McpOAuthRelayCallbackInfo,
   mcpCatalogEntry,
   mcpConnectorSlugSchema,
+  type PatchMcpConnectorBody,
   validateMcpConnectorUrl,
 } from '@cairn/shared';
 import { cn } from 'cn';
@@ -18,6 +19,7 @@ import { relativeTime } from '../board/rel-time.js';
 import { FORM_CONTROL_CLS, FormField, FormStack } from '../components/form-layout.js';
 import { SegmentedTabs } from '../components/segmented.js';
 import { Button } from '../components/ui/button.js';
+import { Checkbox } from '../components/ui/checkbox.js';
 import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Field } from '../components/ui/field.js';
 import { Input } from '../components/ui/input.js';
@@ -29,6 +31,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../components/ui/select.js';
+import { toastSuccess } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { CheckResultPopover } from './provider-editors.js';
@@ -407,6 +410,218 @@ interface HeaderDraft {
   value: string;
 }
 
+const STDIO_ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+function parseArgsText(text: string): string[] {
+  const trimmed = text.trim();
+  return trimmed === '' ? [] : trimmed.split(/\s+/);
+}
+
+function normalizeIdList(ids: readonly string[] | null | undefined): string[] {
+  return [...new Set(ids ?? [])].sort();
+}
+
+function arraysEqual(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+function resolveEffectiveProjectId(
+  scope: 'global' | 'project',
+  projectId: string,
+  activeProjects: readonly { id: string }[],
+): string {
+  if (scope !== 'project') return '';
+  return activeProjects.some((project) => project.id === projectId)
+    ? projectId
+    : (activeProjects[0]?.id ?? '');
+}
+
+function ProjectSelectField({
+  scope,
+  projectId,
+  activeProjects,
+  selectId,
+  onProjectChange,
+}: {
+  scope: 'global' | 'project';
+  projectId: string;
+  activeProjects: readonly { id: string; name: string }[];
+  selectId: string;
+  onProjectChange: (next: string) => void;
+}) {
+  const { t } = useI18n();
+  if (scope !== 'project') return null;
+  const effectiveProjectId = resolveEffectiveProjectId(scope, projectId, activeProjects);
+  return activeProjects.length > 0 ? (
+    <FormField label={t('所属项目')} htmlFor={selectId}>
+      <Select
+        items={activeProjects.map((project) => ({
+          value: project.id,
+          label: project.name,
+        }))}
+        value={effectiveProjectId}
+        onValueChange={(next) => onProjectChange(next ?? '')}
+      >
+        <SelectTrigger id={selectId} data-testid="mcp-project-select">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectGroup>
+            {activeProjects.map((project) => (
+              <SelectItem key={project.id} value={project.id}>
+                {project.name}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+    </FormField>
+  ) : (
+    <p
+      data-testid="mcp-project-empty"
+      role="status"
+      className="m-0 rounded-(--radius-control) bg-muted px-3 py-2 text-ui text-content-secondary"
+    >
+      {t('暂无可用项目，请先创建或取消归档一个项目，或改用「全局」范围。')}
+    </p>
+  );
+}
+
+function KeyValueRowsField({
+  label,
+  help,
+  rows,
+  idPrefix,
+  valueTestIdPrefix,
+  nameAriaLabel,
+  valueAriaLabel,
+  removeAriaLabel,
+  addLabel,
+  namePlaceholder,
+  valuePlaceholder,
+  onChange,
+}: {
+  label: string;
+  help?: string;
+  rows: readonly HeaderDraft[];
+  idPrefix: string;
+  valueTestIdPrefix?: string;
+  nameAriaLabel: string;
+  valueAriaLabel: string;
+  removeAriaLabel: string;
+  addLabel: string;
+  namePlaceholder: string;
+  valuePlaceholder: string | ((row: HeaderDraft, index: number) => string);
+  onChange: (next: HeaderDraft[]) => void;
+}) {
+  return (
+    <FormField label={label} htmlFor={`${idPrefix}-name-0`} help={help}>
+      <div className="flex flex-col gap-2">
+        {rows.map((row, index) => (
+          <div key={index} className="flex items-center gap-2">
+            <Input
+              id={`${idPrefix}-name-${index}`}
+              aria-label={nameAriaLabel}
+              spellCheck={false}
+              className={cn(FIELD_CLS, 'w-32 flex-none sm:w-40')}
+              value={row.name}
+              placeholder={namePlaceholder}
+              onChange={(event) =>
+                onChange(
+                  rows.map((item, i) =>
+                    i === index ? { ...item, name: event.target.value } : item,
+                  ),
+                )
+              }
+            />
+            <Input
+              {...(valueTestIdPrefix !== undefined
+                ? { 'data-testid': `${valueTestIdPrefix}-${index}` }
+                : {})}
+              aria-label={valueAriaLabel}
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              className={cn(FIELD_CLS, 'min-w-0 flex-1')}
+              value={row.value}
+              placeholder={
+                typeof valuePlaceholder === 'function'
+                  ? valuePlaceholder(row, index)
+                  : valuePlaceholder
+              }
+              onChange={(event) =>
+                onChange(
+                  rows.map((item, i) =>
+                    i === index ? { ...item, value: event.target.value } : item,
+                  ),
+                )
+              }
+            />
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={removeAriaLabel}
+              title={removeAriaLabel}
+              onClick={() => onChange(rows.filter((_, i) => i !== index))}
+            >
+              <X aria-hidden />
+            </Button>
+          </div>
+        ))}
+        <Button
+          variant="secondary"
+          size="sm"
+          className={`${DIALOG_BUTTON} self-start`}
+          onClick={() => onChange([...rows, { name: '', value: '' }])}
+        >
+          <Plus aria-hidden />
+          {addLabel}
+        </Button>
+      </div>
+    </FormField>
+  );
+}
+
+function MachineFilterField({
+  machines,
+  selectedMachineIds,
+  idPrefix,
+  onToggle,
+}: {
+  machines: readonly { id: string; name: string }[];
+  selectedMachineIds: readonly string[];
+  idPrefix: string;
+  onToggle: (machineId: string) => void;
+}) {
+  const { t } = useI18n();
+  if (machines.length === 0) return null;
+  return (
+    <FormField
+      label={t('仅在指定执行机生效')}
+      htmlFor={`${idPrefix}-${machines[0]?.id ?? 'filter'}`}
+      help={t('留空表示同步到全部执行机')}
+    >
+      <div data-testid="mcp-machine-filter" className="flex flex-col gap-2">
+        {machines.map((machine) => (
+          <label
+            key={machine.id}
+            htmlFor={`${idPrefix}-${machine.id}`}
+            className="flex items-center gap-2 text-ui text-foreground select-none"
+          >
+            <Checkbox
+              id={`${idPrefix}-${machine.id}`}
+              data-testid={`mcp-machine-filter-${machine.id}`}
+              checked={selectedMachineIds.includes(machine.id)}
+              onCheckedChange={() => onToggle(machine.id)}
+            />
+            <span className="truncate">{machine.name}</span>
+          </label>
+        ))}
+      </div>
+    </FormField>
+  );
+}
+
 export function CustomServerDialog({
   live,
   teamId,
@@ -456,20 +671,12 @@ export function CustomServerDialog({
   const effectiveSlug = slug.trim() !== '' ? slug.trim() : derived.slug;
   const slugInvalid = slug.trim() !== '' && !mcpConnectorSlugSchema.safeParse(slug.trim()).success;
   const filled = headers.filter((header) => header.name.trim() !== '' && header.value !== '');
-  const effectiveProjectId =
-    scope === 'project'
-      ? activeProjects.some((project) => project.id === projectId)
-        ? projectId
-        : (activeProjects[0]?.id ?? '')
-      : '';
+  const effectiveProjectId = resolveEffectiveProjectId(scope, projectId, activeProjects);
   const valid =
     (transport === 'stdio' ? command.trim() !== '' : urlValidation?.ok === true) &&
     effectiveLabel !== '' &&
     mcpConnectorSlugSchema.safeParse(effectiveSlug).success &&
     (scope === 'global' || effectiveProjectId !== '');
-
-  const setHeader = (index: number, patch: Partial<HeaderDraft>) =>
-    setHeaders((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
 
   const toggleMachineId = (machineId: string) =>
     setSelectedMachineIds((prev) =>
@@ -536,7 +743,7 @@ export function CustomServerDialog({
   const submit = () => {
     if (!live) return onClose();
     setProblem(null);
-    const args = argsText.trim() ? argsText.trim().split(/\s+/) : [];
+    const args = parseArgsText(argsText);
     const kv =
       filled.length > 0
         ? Object.fromEntries(filled.map((h) => [h.name.trim(), h.value]))
@@ -626,43 +833,16 @@ export function CustomServerDialog({
           />
         </div>
 
-        {scope === 'project' &&
-          (activeProjects.length > 0 ? (
-            <FormField label={t('所属项目')} htmlFor="mcp-project-select">
-              <Select
-                items={activeProjects.map((project) => ({
-                  value: project.id,
-                  label: project.name,
-                }))}
-                value={effectiveProjectId}
-                onValueChange={(next) => {
-                  setProjectId(next ?? '');
-                  if (problem !== null) setProblem(null);
-                }}
-              >
-                <SelectTrigger id="mcp-project-select" data-testid="mcp-project-select">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {activeProjects.map((project) => (
-                      <SelectItem key={project.id} value={project.id}>
-                        {project.name}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </FormField>
-          ) : (
-            <p
-              data-testid="mcp-project-empty"
-              role="status"
-              className="m-0 rounded-(--radius-control) bg-muted px-3 py-2 text-ui text-content-secondary"
-            >
-              {t('暂无可用项目，请先创建或取消归档一个项目，或改用「全局」范围。')}
-            </p>
-          ))}
+        <ProjectSelectField
+          scope={scope}
+          projectId={projectId}
+          activeProjects={activeProjects}
+          selectId="mcp-project-select"
+          onProjectChange={(next) => {
+            setProjectId(next);
+            if (problem !== null) setProblem(null);
+          }}
+        />
 
         {transport === 'stdio' ? (
           <>
@@ -778,95 +958,36 @@ export function CustomServerDialog({
                   onChange={(event) => setSlug(event.target.value)}
                 />
               </FormField>
-              <FormField
+              <KeyValueRowsField
                 label={transport === 'stdio' ? t('环境变量') : t('请求头')}
-                htmlFor="mcp-header-name-0"
-              >
-                <div className="flex flex-col gap-2">
-                  {headers.map((header, index) => (
-                    <div key={index} className="flex items-center gap-2">
-                      <Input
-                        id={`mcp-header-name-${index}`}
-                        aria-label={transport === 'stdio' ? t('变量名') : t('请求头名称')}
-                        spellCheck={false}
-                        className={cn(FIELD_CLS, 'w-32 flex-none sm:w-40')}
-                        value={header.name}
-                        placeholder={transport === 'stdio' ? t('例如：API_KEY') : 'Authorization'}
-                        onChange={(event) => setHeader(index, { name: event.target.value })}
-                      />
-                      <Input
-                        aria-label={transport === 'stdio' ? t('变量值') : t('请求头的值')}
-                        type="password"
-                        autoComplete="off"
-                        spellCheck={false}
-                        className={cn(FIELD_CLS, 'min-w-0 flex-1')}
-                        value={header.value}
-                        placeholder={transport === 'stdio' ? t('例如：sk-…') : 'Bearer …'}
-                        onChange={(event) => setHeader(index, { value: event.target.value })}
-                      />
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={
-                          transport === 'stdio' ? t('删除这个环境变量') : t('删除这个请求头')
-                        }
-                        title={transport === 'stdio' ? t('删除这个环境变量') : t('删除这个请求头')}
-                        onClick={() => setHeaders((rows) => rows.filter((_, i) => i !== index))}
-                      >
-                        <X aria-hidden />
-                      </Button>
-                    </div>
-                  ))}
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className={`${DIALOG_BUTTON} self-start`}
-                    onClick={() => setHeaders((rows) => [...rows, { name: '', value: '' }])}
-                  >
-                    <Plus aria-hidden />
-                    {transport === 'stdio' ? t('添加环境变量') : t('添加请求头')}
-                  </Button>
-                </div>
-              </FormField>
-              {machines.length > 0 && (
-                <FormField
-                  label={t('仅在指定执行机生效')}
-                  htmlFor={machines[0] ? `mcp-machine-${machines[0].id}` : 'mcp-machine-filter'}
-                  help={t('留空表示同步到全部执行机')}
-                >
-                  <div data-testid="mcp-machine-filter" className="flex flex-col gap-2">
-                    {machines.map((machine) => (
-                      <label
-                        key={machine.id}
-                        htmlFor={`mcp-machine-${machine.id}`}
-                        className="flex items-center gap-2 text-ui text-foreground select-none"
-                      >
-                        <input
-                          id={`mcp-machine-${machine.id}`}
-                          data-testid={`mcp-machine-filter-${machine.id}`}
-                          type="checkbox"
-                          checked={selectedMachineIds.includes(machine.id)}
-                          onChange={() => toggleMachineId(machine.id)}
-                          className="size-4 accent-foreground"
-                        />
-                        <span className="truncate">{machine.name}</span>
-                      </label>
-                    ))}
-                  </div>
-                </FormField>
-              )}
+                rows={headers}
+                idPrefix="mcp-header"
+                nameAriaLabel={transport === 'stdio' ? t('变量名') : t('请求头名称')}
+                valueAriaLabel={transport === 'stdio' ? t('变量值') : t('请求头的值')}
+                removeAriaLabel={
+                  transport === 'stdio' ? t('删除这个环境变量') : t('删除这个请求头')
+                }
+                addLabel={transport === 'stdio' ? t('添加环境变量') : t('添加请求头')}
+                namePlaceholder={transport === 'stdio' ? t('例如：API_KEY') : 'Authorization'}
+                valuePlaceholder={transport === 'stdio' ? t('例如：sk-…') : 'Bearer …'}
+                onChange={setHeaders}
+              />
+              <MachineFilterField
+                machines={machines}
+                selectedMachineIds={selectedMachineIds}
+                idPrefix="mcp-machine"
+                onToggle={toggleMachineId}
+              />
               {transport === 'http' && (
                 <label
                   htmlFor="mcp-use-oauth"
                   className="flex items-center gap-2 text-ui text-foreground select-none"
                 >
-                  <input
+                  <Checkbox
                     id="mcp-use-oauth"
-                    type="checkbox"
                     checked={useBrowserSignIn}
                     disabled={filled.length > 0}
-                    onChange={(event) => setUseBrowserSignIn(event.target.checked)}
-                    className="size-4 accent-foreground"
+                    onCheckedChange={(checked) => setUseBrowserSignIn(checked === true)}
                   />
                   <span>{t('通过浏览器登录授权')}</span>
                 </label>
@@ -896,20 +1017,38 @@ function ManageConnectorDialog({
 }) {
   const { t } = useI18n();
   const mutations = useApiMutations(teamId);
+  const { data: machines = [] } = useMachines(teamId, live && teamId !== undefined);
+  const { data: allProjects = [] } = useProjects(teamId, live && teamId !== undefined);
+  const activeProjects = useMemo(
+    () => allProjects.filter((project) => project.archivedAt === null),
+    [allProjects],
+  );
   const entry = connector.catalogId !== null ? mcpCatalogEntry(connector.catalogId) : undefined;
   const [token, setToken] = useState('');
   const [current, setCurrent] = useState(connector);
   const [url, setUrl] = useState(connector.url ?? '');
+  const [command, setCommand] = useState(connector.command ?? '');
+  const [argsText, setArgsText] = useState((connector.args ?? []).join(' '));
+  const [envRows, setEnvRows] = useState<HeaderDraft[]>(() =>
+    (connector.envKeys ?? []).map((name) => ({ name, value: '' })),
+  );
+  const [scope, setScope] = useState<'global' | 'project'>(connector.scope ?? 'global');
+  const [projectId, setProjectId] = useState(connector.projectId ?? '');
+  const [selectedMachineIds, setSelectedMachineIds] = useState<string[]>(
+    connector.machineIds ?? [],
+  );
   const [saveError, setSaveError] = useState<string | null>(null);
   const [report, setReport] = useState<RecheckReport | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const primaryRef = useRef<HTMLButtonElement>(null);
+
+  const isStdio = current.transport === 'stdio';
   const github = current.authKind === 'github-app';
   const oauth = current.authKind === 'oauth' || github;
   const needsAuth = oauth && current.status === 'needs_auth';
   const signInAgain = needsAuth || (oauth && SIGN_IN_REASONS.has(current.statusReason ?? ''));
   const healthy = current.status === 'connected' && connectorProblem(t, current) === null;
-  const urlEditable = !oauth && current.catalogId === null;
+  const urlEditable = !isStdio && !oauth && current.catalogId === null;
   const trimmedUrl = url.trim();
   const manageUrlDirty = urlEditable && trimmedUrl !== (current.url ?? '');
   const manageUrlValidation = manageUrlDirty ? validateMcpConnectorUrl(trimmedUrl) : null;
@@ -917,15 +1056,65 @@ function ManageConnectorDialog({
     manageUrlValidation !== null && !manageUrlValidation.ok
       ? mcpUrlErrorMessage(t, manageUrlValidation.issue)
       : null;
-  const edit = {
+
+  const trimmedCommand = command.trim();
+  const parsedArgs = parseArgsText(argsText);
+  const currentArgs = current.args ?? [];
+  const commandDirty = isStdio && trimmedCommand !== (current.command ?? '');
+  const argsDirty = isStdio && !arraysEqual(parsedArgs, currentArgs);
+  const effectiveProjectId = resolveEffectiveProjectId(scope, projectId, activeProjects);
+  const currentScope = current.scope ?? 'global';
+  const currentProjectId = current.projectId ?? '';
+  const scopeDirty =
+    isStdio &&
+    (scope !== currentScope ||
+      (scope === 'project' &&
+        effectiveProjectId !== '' &&
+        effectiveProjectId !== currentProjectId));
+  const filledEnv = envRows.filter((row) => row.name.trim() !== '' && row.value !== '');
+  const invalidEnvKey = envRows.some(
+    (row) => row.value !== '' && !STDIO_ENV_KEY_RE.test(row.name.trim()),
+  );
+  const envCleared = isStdio && (current.envKeys?.length ?? 0) > 0 && envRows.length === 0;
+  const envDirty = isStdio && (filledEnv.length > 0 || envCleared);
+  const machineIdsDirty =
+    isStdio &&
+    !arraysEqual(normalizeIdList(current.machineIds), normalizeIdList(selectedMachineIds));
+
+  const stdioEdit: PatchMcpConnectorBody = {
+    ...(commandDirty ? { command: trimmedCommand } : {}),
+    ...(argsDirty ? { args: parsedArgs } : {}),
+    ...(scopeDirty ? { scope, projectId: scope === 'project' ? effectiveProjectId : null } : {}),
+    ...(envDirty
+      ? {
+          env: envCleared
+            ? {}
+            : Object.fromEntries(filledEnv.map((row) => [row.name.trim(), row.value])),
+        }
+      : {}),
+    ...(machineIdsDirty
+      ? { machineIds: selectedMachineIds.length > 0 ? selectedMachineIds : null }
+      : {}),
+  };
+  const httpEdit: PatchMcpConnectorBody = {
     ...(token !== '' ? { token } : {}),
     ...(manageUrlDirty ? { url: trimmedUrl } : {}),
   };
+  const edit = isStdio ? stdioEdit : httpEdit;
   const dirty = Object.keys(edit).length > 0;
+  const stdioValid =
+    trimmedCommand !== '' && (scope === 'global' || effectiveProjectId !== '') && !invalidEnvKey;
+  const canSubmit = isStdio ? stdioValid : manageUrlError === null;
   const pending =
     mutations.patchMcpConnector.isPending ||
     mutations.checkMcpConnector.isPending ||
     mutations.deleteMcpConnector.isPending;
+
+  const toggleMachineId = (machineId: string) =>
+    setSelectedMachineIds((prev) =>
+      prev.includes(machineId) ? prev.filter((id) => id !== machineId) : [...prev, machineId],
+    );
+
   const settle = (anchor: Element, failure: (error: unknown) => string | null) => ({
     onSuccess: (record: McpConnectorRecord) => {
       setCurrent(record);
@@ -938,8 +1127,28 @@ function ManageConnectorDialog({
   });
   const save = (event: MouseEvent<HTMLButtonElement>) => {
     if (!live) return onClose();
-    const anchor = event.currentTarget;
     setSaveError(null);
+    if (isStdio) {
+      mutations.patchMcpConnector.mutate(
+        { id: current.id, body: stdioEdit },
+        {
+          onSuccess: (record) => {
+            setCurrent(record);
+            setCommand(record.command ?? '');
+            setArgsText((record.args ?? []).join(' '));
+            setEnvRows((record.envKeys ?? []).map((name) => ({ name, value: '' })));
+            setScope(record.scope ?? 'global');
+            setProjectId(record.projectId ?? '');
+            setSelectedMachineIds(record.machineIds ?? []);
+            toastSuccess(t('已保存'));
+            onClose();
+          },
+          onError: (error) => setSaveError(submitError(t, error, 'stdio')),
+        },
+      );
+      return;
+    }
+    const anchor = event.currentTarget;
     setReport({ phase: 'checking', anchor, open: true });
     mutations.patchMcpConnector.mutate(
       { id: current.id, body: edit },
@@ -974,7 +1183,7 @@ function ManageConnectorDialog({
       },
       onError: (error) => {
         setConfirmDelete(false);
-        setSaveError(submitError(t, error));
+        setSaveError(submitError(t, error, isStdio ? 'stdio' : 'http'));
       },
     });
   };
@@ -985,13 +1194,23 @@ function ManageConnectorDialog({
   };
   const done = { label: t('完成'), onClick: onClose };
   const primary: FootAction = dirty
-    ? { label: t('保存'), onClick: save, disabled: pending || manageUrlError !== null }
-    : signInAgain
-      ? signIn
-      : !healthy
-        ? { label: t('重新连接'), onClick: reconnectNow, disabled: pending }
-        : done;
-  const nothingToSave = !dirty && healthy;
+    ? {
+        label: pending ? t('正在保存…') : t('保存'),
+        onClick: save,
+        disabled: pending || !canSubmit,
+      }
+    : isStdio
+      ? done
+      : signInAgain
+        ? signIn
+        : !healthy
+          ? { label: t('重新连接'), onClick: reconnectNow, disabled: pending }
+          : done;
+  const nothingToSave = !dirty && (isStdio || healthy);
+  const existingEnvKeySet = new Set(current.envKeys ?? []);
+  const machineById = new Map(machines.map((machine) => [machine.id, machine]));
+  const availabilityEntries = Object.entries(current.machineAvailability ?? {});
+
   if (confirmDelete)
     return (
       <DeleteConfirm
@@ -1011,29 +1230,33 @@ function ManageConnectorDialog({
     <DialogShell
       title={current.label}
       subtitle={
-        <span className="relative block">
-          <span className={checking ? 'invisible' : undefined}>
-            {current.status === 'error' ? (
-              <Button
-                variant="ghost"
-                aria-haspopup="dialog"
-                aria-expanded={report?.open === true}
-                disabled={checking}
-                onClick={showProblem}
-                className="relative h-auto min-h-0 rounded-(--radius-tile) border-0 p-0 text-ui font-normal after:absolute aria-expanded:bg-transparent after:-inset-1 hover:bg-transparent focus-visible:ring-2 focus-visible:ring-(--focus-ring) dark:hover:bg-transparent pointer-coarse:after:-inset-3"
-              >
+        isStdio && current.status === 'unchecked' ? (
+          <span className="text-ui text-content-secondary">{t('本机命令 (stdio)')}</span>
+        ) : (
+          <span className="relative block">
+            <span className={checking ? 'invisible' : undefined}>
+              {current.status === 'error' ? (
+                <Button
+                  variant="ghost"
+                  aria-haspopup="dialog"
+                  aria-expanded={report?.open === true}
+                  disabled={checking}
+                  onClick={showProblem}
+                  className="relative h-auto min-h-0 rounded-(--radius-tile) border-0 p-0 text-ui font-normal after:absolute aria-expanded:bg-transparent after:-inset-1 hover:bg-transparent focus-visible:ring-2 focus-visible:ring-(--focus-ring) dark:hover:bg-transparent pointer-coarse:after:-inset-3"
+                >
+                  <ConnectorStatus record={current} />
+                </Button>
+              ) : (
                 <ConnectorStatus record={current} />
-              </Button>
-            ) : (
-              <ConnectorStatus record={current} />
+              )}
+            </span>
+            {checking && !report.open && (
+              <span role="status" className="absolute inset-0 truncate">
+                {checkingMessage}
+              </span>
             )}
           </span>
-          {checking && !report.open && (
-            <span role="status" className="absolute inset-0 truncate">
-              {checkingMessage}
-            </span>
-          )}
-        </span>
+        )
       }
       size="s"
       initialFocus={primaryRef}
@@ -1053,71 +1276,204 @@ function ManageConnectorDialog({
           onCancel={onClose}
           hideCancel={nothingToSave}
           danger={{ label: t('删除'), onClick: () => setConfirmDelete(true), disabled: pending }}
-          {...(oauth && healthy && !dirty ? { secondary: signIn } : {})}
+          {...(!isStdio && oauth && healthy && !dirty ? { secondary: signIn } : {})}
         />
       }
     >
       <FormStack className={DIALOG_FORM_CLS}>
-        {urlEditable ? (
+        {isStdio ? (
           <>
-            <FormField label={t('地址')} htmlFor="mcp-manage-url">
+            <FormField label={t('启动命令')} htmlFor="mcp-manage-command">
               <Input
-                id="mcp-manage-url"
+                id="mcp-manage-command"
+                data-testid="mcp-manage-command-input"
                 className={FIELD_CLS}
+                value={command}
+                placeholder={t('例如：npx')}
                 spellCheck={false}
-                aria-invalid={manageUrlError !== null}
-                aria-describedby={manageUrlError !== null ? 'mcp-manage-url-error' : undefined}
-                value={url}
-                onChange={(event) => setUrl(event.target.value)}
+                onChange={(event) => {
+                  setCommand(event.target.value);
+                  if (saveError !== null) setSaveError(null);
+                }}
               />
             </FormField>
-            {manageUrlError !== null && (
-              <p
-                id="mcp-manage-url-error"
-                data-testid="mcp-manage-url-error"
-                role="alert"
-                className="-mt-2 m-0 text-ui text-destructive"
-              >
-                {manageUrlError}
+            <FormField label={t('命令参数')} htmlFor="mcp-manage-args">
+              <Input
+                id="mcp-manage-args"
+                data-testid="mcp-manage-args-input"
+                className={FIELD_CLS}
+                value={argsText}
+                placeholder={t('例如：-y @modelcontextprotocol/server-filesystem /tmp')}
+                spellCheck={false}
+                onChange={(event) => {
+                  setArgsText(event.target.value);
+                  if (saveError !== null) setSaveError(null);
+                }}
+              />
+            </FormField>
+            <FormField label={t('生效范围')} htmlFor="mcp-manage-scope">
+              <SegmentedTabs
+                value={scope}
+                label={t('生效范围')}
+                onChange={(next) => {
+                  setScope(next);
+                  if (saveError !== null) setSaveError(null);
+                }}
+                options={[
+                  { value: 'global', label: t('全局'), testId: 'mcp-scope-global' },
+                  { value: 'project', label: t('项目'), testId: 'mcp-scope-project' },
+                ]}
+              />
+            </FormField>
+            <ProjectSelectField
+              scope={scope}
+              projectId={projectId}
+              activeProjects={activeProjects}
+              selectId="mcp-manage-project-select"
+              onProjectChange={(next) => {
+                setProjectId(next);
+                if (saveError !== null) setSaveError(null);
+              }}
+            />
+            <KeyValueRowsField
+              label={t('环境变量')}
+              help={
+                (current.envKeys?.length ?? 0) > 0
+                  ? t('不回显已保存的密钥；仅输入非空的新值时才会覆盖。')
+                  : undefined
+              }
+              rows={envRows}
+              idPrefix="mcp-manage-env"
+              valueTestIdPrefix="mcp-manage-env-value"
+              nameAriaLabel={t('变量名')}
+              valueAriaLabel={t('变量值')}
+              removeAriaLabel={t('删除这个环境变量')}
+              addLabel={t('添加环境变量')}
+              namePlaceholder={t('例如：API_KEY')}
+              valuePlaceholder={(row) =>
+                existingEnvKeySet.has(row.name.trim())
+                  ? t('已保存，留空则保留当前值')
+                  : t('例如：sk-…')
+              }
+              onChange={(next) => {
+                setEnvRows(next);
+                if (saveError !== null) setSaveError(null);
+              }}
+            />
+            {invalidEnvKey && (
+              <p role="alert" className="-mt-2 m-0 text-ui text-destructive">
+                {t('变量名须以字母或下划线开头，只能含字母、数字和下划线。')}
               </p>
+            )}
+            <MachineFilterField
+              machines={machines}
+              selectedMachineIds={selectedMachineIds}
+              idPrefix="mcp-manage-machine"
+              onToggle={toggleMachineId}
+            />
+            {availabilityEntries.length > 0 && (
+              <FormField label={t('执行机可用状态')} htmlFor="mcp-machine-availability">
+                <div
+                  id="mcp-machine-availability"
+                  data-testid="mcp-machine-availability"
+                  className="flex flex-col gap-1.5 rounded-(--radius-card) bg-group px-3 py-2"
+                >
+                  {availabilityEntries.map(([machineId, avail]) => {
+                    const machine = machineById.get(machineId);
+                    const machineName = machine?.name || machine?.hostname || machineId;
+                    const statusText = avail.available
+                      ? t('{name}：可用', { name: machineName })
+                      : avail.reason === 'command_not_found'
+                        ? t('{name}：未安装命令', { name: machineName })
+                        : t('{name}：不可用', { name: machineName });
+                    return (
+                      <div
+                        key={machineId}
+                        className="flex items-center gap-2 text-ui text-foreground"
+                        title={!avail.available && avail.reason ? avail.reason : undefined}
+                      >
+                        <span
+                          aria-hidden
+                          className={cn(
+                            'size-1.5 flex-none rounded-full',
+                            avail.available ? 'bg-running' : 'bg-destructive',
+                          )}
+                        />
+                        <span className="min-w-0 truncate">{statusText}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </FormField>
             )}
           </>
         ) : (
-          <Field>
-            <span className="text-ui font-medium text-foreground">{t('地址')}</span>
-            <p className={VALUE_BOX_CLS}>{current.url}</p>
-          </Field>
-        )}
-        {github && (
-          <p data-testid="mcp-github-delete-note" className="m-0 text-ui text-content-secondary">
-            <span className="block">{t('删除只移除 Cairn 里的连接。')}</span>
-            <span className="block">{t('Cairn 发 PR 也靠这份授权，别去 GitHub 撤销。')}</span>
-          </p>
-        )}
-        {oauth && !github && (
-          <p className="m-0 text-ui text-content-secondary">
-            {t(
-              '用浏览器登录连接。删除只移除本机保存的令牌，{name} 中的授权需要在它的设置里撤销。',
-              {
-                name: current.label,
-              },
+          <>
+            {urlEditable ? (
+              <>
+                <FormField label={t('地址')} htmlFor="mcp-manage-url">
+                  <Input
+                    id="mcp-manage-url"
+                    className={FIELD_CLS}
+                    spellCheck={false}
+                    aria-invalid={manageUrlError !== null}
+                    aria-describedby={manageUrlError !== null ? 'mcp-manage-url-error' : undefined}
+                    value={url}
+                    onChange={(event) => setUrl(event.target.value)}
+                  />
+                </FormField>
+                {manageUrlError !== null && (
+                  <p
+                    id="mcp-manage-url-error"
+                    data-testid="mcp-manage-url-error"
+                    role="alert"
+                    className="-mt-2 m-0 text-ui text-destructive"
+                  >
+                    {manageUrlError}
+                  </p>
+                )}
+              </>
+            ) : (
+              <Field>
+                <span className="text-ui font-medium text-foreground">{t('地址')}</span>
+                <p className={VALUE_BOX_CLS}>{current.url}</p>
+              </Field>
             )}
-          </p>
-        )}
-        {!oauth && entry?.auth.includes('token') && (
-          <TokenField
-            entry={
-              current.authKind === 'none'
-                ? entry
-                : {
-                    ...entry,
-                    tokenLabel: t('换一个{label}', { label: t(entry.tokenLabel ?? '令牌') }),
-                  }
-            }
-            value={token}
-            onChange={setToken}
-            required={current.authKind !== 'none'}
-          />
+            {github && (
+              <p
+                data-testid="mcp-github-delete-note"
+                className="m-0 text-ui text-content-secondary"
+              >
+                <span className="block">{t('删除只移除 Cairn 里的连接。')}</span>
+                <span className="block">{t('Cairn 发 PR 也靠这份授权，别去 GitHub 撤销。')}</span>
+              </p>
+            )}
+            {oauth && !github && (
+              <p className="m-0 text-ui text-content-secondary">
+                {t(
+                  '用浏览器登录连接。删除只移除本机保存的令牌，{name} 中的授权需要在它的设置里撤销。',
+                  {
+                    name: current.label,
+                  },
+                )}
+              </p>
+            )}
+            {!oauth && entry?.auth.includes('token') && (
+              <TokenField
+                entry={
+                  current.authKind === 'none'
+                    ? entry
+                    : {
+                        ...entry,
+                        tokenLabel: t('换一个{label}', { label: t(entry.tokenLabel ?? '令牌') }),
+                      }
+                }
+                value={token}
+                onChange={setToken}
+                required={current.authKind !== 'none'}
+              />
+            )}
+          </>
         )}
         <DialogError message={saveError} />
       </FormStack>
