@@ -694,3 +694,94 @@ cat >> "${outFile}"
     expect(readFileSync(outFile, 'utf8')).toBe(':12|fallback');
   });
 });
+
+describe('createWarmDesktopStreamPool child termination guards', () => {
+  test('skips SIGTERM when child already exited with exitCode or signalCode', () => {
+    const exitedChild = new EventEmitter() as ChildProcess;
+    const exitedKill = vi.fn(() => true);
+    Object.assign(exitedChild, { exitCode: 0, signalCode: null, kill: exitedKill });
+
+    const signaledChild = new EventEmitter() as ChildProcess;
+    const signaledKill = vi.fn(() => true);
+    Object.assign(signaledChild, { exitCode: null, signalCode: 'SIGTERM', kill: signaledKill });
+
+    const pool = createWarmDesktopStreamPool({ killGraceMs: 20 });
+    pool.set(':1', {
+      display: ':1',
+      port: 5901,
+      child: exitedChild,
+      activeConnections: 0,
+      idleTimer: null,
+    });
+    pool.set(':2', {
+      display: ':2',
+      port: 5902,
+      child: signaledChild,
+      activeConnections: 0,
+      idleTimer: null,
+    });
+
+    pool.dispose();
+
+    expect(exitedKill).not.toHaveBeenCalled();
+    expect(signaledKill).not.toHaveBeenCalled();
+  });
+
+  test('does not send SIGKILL after grace period if child already recorded exitCode or signalCode', async () => {
+    const exitedLate = new EventEmitter() as ChildProcess;
+    const exitedLateKill = vi.fn((sig?: NodeJS.Signals | number) => {
+      if (sig === 'SIGTERM') {
+        Object.assign(exitedLate, { exitCode: 0 });
+      }
+      return true;
+    });
+    Object.assign(exitedLate, { exitCode: null, signalCode: null, kill: exitedLateKill });
+
+    const signaledLate = new EventEmitter() as ChildProcess;
+    const signaledLateKill = vi.fn((sig?: NodeJS.Signals | number) => {
+      if (sig === 'SIGTERM') {
+        Object.assign(signaledLate, { signalCode: 'SIGTERM' });
+      }
+      return true;
+    });
+    Object.assign(signaledLate, { exitCode: null, signalCode: null, kill: signaledLateKill });
+
+    const stuckChild = new EventEmitter() as ChildProcess;
+    const stuckKill = vi.fn(() => true);
+    Object.assign(stuckChild, { exitCode: null, signalCode: null, kill: stuckKill });
+
+    const pool = createWarmDesktopStreamPool({ killGraceMs: 25 });
+    pool.set(':10', {
+      display: ':10',
+      port: 5910,
+      child: exitedLate,
+      activeConnections: 0,
+      idleTimer: null,
+    });
+    pool.set(':11', {
+      display: ':11',
+      port: 5911,
+      child: signaledLate,
+      activeConnections: 0,
+      idleTimer: null,
+    });
+    pool.set(':12', {
+      display: ':12',
+      port: 5912,
+      child: stuckChild,
+      activeConnections: 0,
+      idleTimer: null,
+    });
+
+    pool.dispose();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    expect(exitedLateKill).toHaveBeenCalledTimes(1);
+    expect(exitedLateKill).toHaveBeenCalledWith('SIGTERM');
+    expect(signaledLateKill).toHaveBeenCalledTimes(1);
+    expect(signaledLateKill).toHaveBeenCalledWith('SIGTERM');
+    expect(stuckKill).toHaveBeenCalledTimes(2);
+    expect(stuckKill).toHaveBeenNthCalledWith(1, 'SIGTERM');
+    expect(stuckKill).toHaveBeenNthCalledWith(2, 'SIGKILL');
+  });
+});
