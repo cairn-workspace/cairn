@@ -15,15 +15,7 @@ import { X } from '../../icons/index.js';
 import { IconTooltip } from '../icon-tooltip.js';
 import { InfoTip } from '../info-tip.js';
 import { Button } from './button.js';
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogOverlay,
-  DialogPortal,
-  DialogTitle,
-} from './dialog.js';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from './dialog.js';
 
 const SHELL_EXIT_BRIDGE_CLS =
   '[transition:visibility_0s_linear_var(--dur-overlay)] data-[ending-style]:invisible';
@@ -213,7 +205,7 @@ function useViewportDismissal(
   }, [shellId, enabled]);
 }
 
-// A dialog opened from inside another dialog draws its own clear backdrop over the one underneath, so a click outside
+// A dialog opened from inside another dialog draws its own backdrop over the one underneath, so a click outside
 // it reaches this dialog (which closes, or stays while busy) and never closes the dialog it was opened from.
 const InsideDialogShell = createContext(false);
 
@@ -277,6 +269,7 @@ export function DialogShell({
         <DialogPrimitive.Portal>
           <DialogPrimitive.Backdrop
             data-slot="dialog-overlay"
+            {...(nested && !viewportRoot ? { forceRender: true } : {})}
             style={{ zIndex: backdropZ }}
             className={backdropClass}
             onClick={
@@ -343,14 +336,6 @@ export function DialogShell({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange} modal>
-      {stacked && (
-        <DialogPortal>
-          <DialogOverlay
-            forceRender
-            {...(zIndex === undefined ? {} : { style: { zIndex: backdropZ } })}
-          />
-        </DialogPortal>
-      )}
       <DialogContent
         initialFocus={initialFocus}
         finalFocus={restore}
@@ -361,7 +346,7 @@ export function DialogShell({
         data-size={size}
         style={{ width: width ?? dialogWidth(size), ...(zIndex === undefined ? {} : { zIndex }) }}
         {...(zIndex === undefined ? {} : { overlayStyle: { zIndex: backdropZ } })}
-        clearOverlay={nested && !stacked}
+        nestedOverlay={nested || stacked}
         className={cn(
           DIALOG_PANEL_CLS,
           footer != null || hint != null

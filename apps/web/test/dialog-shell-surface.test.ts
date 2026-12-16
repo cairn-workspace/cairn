@@ -11,7 +11,7 @@ vi.mock('@base-ui/react/dialog', () => {
       initialFocus: _initialFocus,
       finalFocus: _finalFocus,
       keepMounted: _keepMounted,
-      forceRender: _forceRender,
+      forceRender,
       render,
       ...rest
     }: {
@@ -19,14 +19,15 @@ vi.mock('@base-ui/react/dialog', () => {
       initialFocus?: unknown;
       finalFocus?: unknown;
       keepMounted?: unknown;
-      forceRender?: unknown;
+      forceRender?: boolean;
       render?: ReactNode;
       [key: string]: unknown;
     }) => {
+      const attrs = forceRender === true ? { ...extra, ...rest, 'data-force-render': 'true' } : { ...extra, ...rest };
       if (render !== undefined) {
-        return createElement(tag, { ...extra, ...rest }, render, children);
+        return createElement(tag, attrs, render, children);
       }
-      return createElement(tag, { ...extra, ...rest }, children);
+      return createElement(tag, attrs, children);
     };
 
   const Dialog = {
@@ -202,6 +203,39 @@ describe('DialogShell paper elevation and 4px-grid breathing padding', () => {
     expect(rootClasses).not.toMatch(/animate-in|fade-in|zoom-in|transition:opacity/);
     const backdropClasses = classListForSlot(html, 'data-slot', 'dialog-overlay').join(' ');
     expect(backdropClasses).not.toMatch(/animate-in|fade-in/);
+  });
+
+  it('force-renders a dimming backdrop on a nested dialog and avoids duplicate backdrops on stacked dialogs', () => {
+    const nestedHtml = renderWithLocale(
+      'zh',
+      createElement(DialogShell, {
+        bare: true,
+        title: '设置',
+        onClose: () => {},
+        children: createElement(DialogShell, {
+          title: '添加服务商',
+          onClose: () => {},
+          children: createElement('div', null, '表单'),
+        }),
+      }),
+    );
+    const overlays = nestedHtml.match(/<div[^>]*data-slot="dialog-overlay"[^>]*>/g) ?? [];
+    expect(overlays).toHaveLength(2);
+    expect(overlays[1]).toContain('data-force-render="true"');
+    expect(overlays[1]).not.toContain('data-clear');
+
+    const stackedHtml = renderWithLocale(
+      'zh',
+      createElement(DialogShell, {
+        title: '连接 GitHub',
+        stacked: true,
+        onClose: () => {},
+        children: createElement('div', null, '步骤'),
+      }),
+    );
+    const stackedOverlays = stackedHtml.match(/<div[^>]*data-slot="dialog-overlay"[^>]*>/g) ?? [];
+    expect(stackedOverlays).toHaveLength(1);
+    expect(stackedOverlays[0]).toContain('data-force-render="true"');
   });
 });
 
