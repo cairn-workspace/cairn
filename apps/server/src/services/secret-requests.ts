@@ -1,4 +1,5 @@
 import {
+  isReservedSecretEnvName,
   SECRET_REQUEST_CANCELLED,
   SECRET_REQUEST_NOT_SAVED,
   SECRET_REQUEST_REFUSED_PREFIX,
@@ -69,14 +70,12 @@ function matching(
   );
 }
 
-function projectListed(db: Db, teamId: string, projectId: string): boolean {
-  return (
-    db
-      .select({ id: project.id })
-      .from(project)
-      .where(and(eq(project.id, projectId), listedProjects(teamId)))
-      .get() !== undefined
-  );
+function projectTarget(db: Db, teamId: string, projectId: string) {
+  return db
+    .select({ id: project.id, archivedAt: project.archivedAt })
+    .from(project)
+    .where(and(eq(project.id, projectId), listedProjects(teamId)))
+    .get();
 }
 
 export async function holdSecretRequest(
@@ -88,8 +87,15 @@ export async function holdSecretRequest(
   if (!parsed.success)
     return `${SECRET_REQUEST_REFUSED_PREFIX}${parsed.error.issues[0]?.message ?? 'invalid parameters'}`;
   const { name, scope, projectId } = parsed.data;
-  if (projectId !== undefined && !projectListed(db, input.teamId, projectId))
-    return `${SECRET_REQUEST_REFUSED_PREFIX}${projectNotFound(db, input.teamId, projectId).message}`;
+  if (isReservedSecretEnvName(name))
+    return `${SECRET_REQUEST_REFUSED_PREFIX}secret name ${name} is reserved and cannot be granted`;
+  if (projectId !== undefined) {
+    const target = projectTarget(db, input.teamId, projectId);
+    if (target === undefined)
+      return `${SECRET_REQUEST_REFUSED_PREFIX}${projectNotFound(db, input.teamId, projectId).message}`;
+    if (target.archivedAt !== null)
+      return `${SECRET_REQUEST_REFUSED_PREFIX}project ${projectId} is archived; unarchive it before changing it`;
+  }
   const entry: WaitingRequest = {
     teamId: input.teamId,
     projectId: projectId ?? null,
