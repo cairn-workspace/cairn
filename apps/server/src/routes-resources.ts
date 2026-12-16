@@ -40,12 +40,12 @@ import {
   testProviderBodySchema,
   updateScheduleBodySchema,
 } from '@cairn/shared';
-import { and, eq, isNotNull, isNull, ne } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
 import { skillState } from './db/schema/machines.js';
-import { machine, provider, routingRule, team, todo } from './db/schema.js';
+import { machine, provider, team, todo } from './db/schema.js';
 import { conditionalGet } from './lib/conditional-get.js';
 import { sha256Hex } from './lib/crypto.js';
 import { HttpError, notFound, parseWith } from './lib/errors.js';
@@ -128,7 +128,7 @@ import {
   publishEnrollmentsChanged,
   rejectEnrollment,
 } from './services/machine-enrollment.js';
-import { revokeMachineToken } from './services/machine-revoke.js';
+import { deleteMachineRecord, revokeMachineToken } from './services/machine-revoke.js';
 import { machineRunningCount, toMachineRecord } from './services/machines.js';
 import {
   bindGithubConnector,
@@ -439,43 +439,7 @@ export function createResourceRoutes(ctx: AppContext) {
       const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
       if (!row) throw notFound(`machine ${id}`);
       requireTeam(ctx, row.teamId);
-      ctx.db
-        .update(routingRule)
-        .set({ machineId: null, updatedAt: nowMs() })
-        .where(eq(routingRule.machineId, id))
-        .run();
-      const isCurrentDefault =
-        ctx.db
-          .select({ defaultMachineId: team.defaultMachineId })
-          .from(team)
-          .where(eq(team.id, row.teamId))
-          .get()?.defaultMachineId === id;
-      let nextDefaultId: string | null = null;
-      if (isCurrentDefault) {
-        const remaining = ctx.db
-          .select({ id: machine.id, online: machine.online })
-          .from(machine)
-          .where(
-            and(
-              eq(machine.teamId, row.teamId),
-              ne(machine.id, id),
-              isNull(machine.retiredAt),
-              isNotNull(machine.tokenHash),
-            ),
-          )
-          .all()
-          .sort(
-            (a, b) =>
-              Number(b.online) - Number(a.online) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-          );
-        nextDefaultId = remaining[0]?.id ?? null;
-        ctx.db
-          .update(team)
-          .set({ defaultMachineId: nextDefaultId })
-          .where(and(eq(team.id, row.teamId), eq(team.defaultMachineId, id)))
-          .run();
-      }
-      ctx.db.delete(machine).where(eq(machine.id, id)).run();
+      const { isCurrentDefault, nextDefaultId } = deleteMachineRecord(ctx.db, row.teamId, id);
       ctx.machineHub.revokeMachine(id);
       if (isCurrentDefault && nextDefaultId !== null) {
         ctx.machineHub.wake(row.teamId);
