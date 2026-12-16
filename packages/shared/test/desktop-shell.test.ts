@@ -1,11 +1,19 @@
 import { describe, expect, test } from 'vitest';
 import {
+  createDesktopShellDescriptor,
+  createKeepAwakeDisclosure,
   type DesktopNotifyPayload,
   desktopNotificationOptions,
   desktopReleaseManifestSchema,
   desktopUpdateFrom,
+  isDesktopActivity,
+  isDesktopDismissTag,
   isDesktopNotifyPayload,
   isHotStampRunnerVersion,
+  isKeepAwakeMode,
+  keepAwakeModeForItemId,
+  keepAwakeModeFromPersisted,
+  parseNativeTrayMenu,
   RUNNER_ARTIFACTS_TAG,
   resolveUpdateFeedBase,
   runnerReleaseManifestSchema,
@@ -109,6 +117,13 @@ describe('isDesktopNotifyPayload and desktopNotificationOptions', () => {
     expect(
       isDesktopNotifyPayload({ ...payload, dialog: { title: 'x'.repeat(201), detail: 'd' } }),
     ).toBe(false);
+    expect(
+      isDesktopNotifyPayload({ ...payload, dialog: { title: 't', detail: 'x'.repeat(500) } }),
+    ).toBe(true);
+    expect(isDesktopNotifyPayload({ ...payload, deliveryId: 'deliv-1' })).toBe(true);
+    expect(isDesktopNotifyPayload({ ...payload, deliveryId: '' })).toBe(false);
+    expect(isDesktopNotifyPayload({ ...payload, deliveryId: 'x'.repeat(129) })).toBe(false);
+    expect(isDesktopNotifyPayload({ ...payload, deliveryId: 123 })).toBe(false);
   });
 
   test('always uses the audible system default sound', () => {
@@ -283,6 +298,186 @@ describe('runnerUpdateFrom and resolveUpdateFeedBase', () => {
         },
         '0.2.0-hot.20261214171008.g915cb6f',
       ),
+    ).toBe(false);
+  });
+});
+
+describe('createDesktopShellDescriptor', () => {
+  test('populates shell capabilities for local and remote modes', () => {
+    expect(
+      createDesktopShellDescriptor({ shellVersion: '0.1.9', localMode: true, isMac: true }),
+    ).toEqual({
+      shellVersion: '0.1.9',
+      bridgeVersion: 1,
+      capabilities: {
+        updateInstall: true,
+        remoteServerUpdate: false,
+        antigravitySignIn: true,
+        hostSwitch: true,
+        localProviders: true,
+        devinSignIn: true,
+        localRunner: true,
+        ownComputer: true,
+      },
+    });
+    expect(
+      createDesktopShellDescriptor({ shellVersion: '0.1.9', localMode: false, isMac: false })
+        .capabilities,
+    ).toMatchObject({
+      updateInstall: false,
+      remoteServerUpdate: false,
+      devinSignIn: false,
+      ownComputer: false,
+    });
+  });
+});
+
+describe('keep-awake mode helpers and disclosure', () => {
+  test('validates modes, migrates persisted values, and maps tray item IDs', () => {
+    expect(isKeepAwakeMode('screen-on')).toBe(true);
+    expect(isKeepAwakeMode('system')).toBe(true);
+    expect(isKeepAwakeMode('lid-closed')).toBe(true);
+    expect(isKeepAwakeMode('on')).toBe(false);
+    expect(isKeepAwakeMode(42)).toBe(false);
+
+    expect(keepAwakeModeFromPersisted(' on ')).toBe('screen-on');
+    expect(keepAwakeModeFromPersisted('lid-closed')).toBe('lid-closed');
+    expect(keepAwakeModeFromPersisted('unknown')).toBe('system');
+
+    expect(keepAwakeModeForItemId('keep-awake-screen-on')).toBe('screen-on');
+    expect(keepAwakeModeForItemId('keep-awake-system')).toBe('system');
+    expect(keepAwakeModeForItemId('keep-awake-lid-closed')).toBe('lid-closed');
+    expect(keepAwakeModeForItemId('other')).toBeNull();
+  });
+
+  test('falls back from lid-closed when unavailable and marks unavailable tip', () => {
+    const fallback = createKeepAwakeDisclosure({
+      title: '防休眠',
+      help: '说明',
+      titles: { 'screen-on': '屏幕常亮', system: '系统不休眠', 'lid-closed': '合盖不休眠' },
+      unavailable: '需要权限',
+      mode: 'lid-closed',
+      enabled: true,
+      lidClosedAvailable: false,
+    });
+    expect(fallback.detail).toBe('系统不休眠');
+    expect(fallback.children[0]).toMatchObject({
+      id: 'keep-awake-screen-on',
+      on: false,
+      enabled: true,
+    });
+    expect(fallback.children[1]).toMatchObject({
+      id: 'keep-awake-system',
+      on: true,
+      enabled: true,
+    });
+    expect(fallback.children[2]).toEqual({
+      kind: 'choice',
+      id: 'keep-awake-lid-closed',
+      title: '合盖不休眠',
+      on: false,
+      enabled: false,
+      tip: '需要权限',
+    });
+
+    const available = createKeepAwakeDisclosure({
+      title: '防休眠',
+      help: '说明',
+      titles: { 'screen-on': '屏幕常亮', system: '系统不休眠', 'lid-closed': '合盖不休眠' },
+      unavailable: '需要权限',
+      mode: 'lid-closed',
+      enabled: true,
+      lidClosedAvailable: true,
+    });
+    expect(available.detail).toBe('合盖不休眠');
+    expect(available.children[2]).toEqual({
+      kind: 'choice',
+      id: 'keep-awake-lid-closed',
+      title: '合盖不休眠',
+      on: true,
+      enabled: true,
+    });
+  });
+});
+
+describe('parseNativeTrayMenu', () => {
+  test('accepts valid menus, drops malformed entries, and rejects invalid envelopes or all-bad items', () => {
+    const valid = parseNativeTrayMenu({
+      label: 'Cairn',
+      items: [{ kind: 'separator', id: 'sep-1' }],
+    });
+    expect(valid).toEqual({
+      ok: true,
+      menu: { label: 'Cairn', items: [{ kind: 'separator', id: 'sep-1' }] },
+      dropped: [],
+    });
+
+    const badEnvelope = parseNativeTrayMenu({ items: [] });
+    expect(badEnvelope.ok).toBe(false);
+    if (!badEnvelope.ok) {
+      expect(badEnvelope.issues[0]).toContain('label');
+    }
+
+    const partial = parseNativeTrayMenu({
+      label: 'Cairn',
+      items: [
+        null,
+        { kind: 'row', id: 'bad-row', open: { kind: 'path', path: '/evil' } },
+        { kind: 123, id: 456 },
+        { kind: 'separator', id: 'sep-ok' },
+      ],
+    });
+    expect(partial.ok).toBe(true);
+    if (partial.ok) {
+      expect(partial.menu.items).toEqual([{ kind: 'separator', id: 'sep-ok' }]);
+      expect(partial.dropped[0]).toMatch(/^items\[0\]: /);
+      expect(partial.dropped[1]).toContain('items[1] (row/bad-row):');
+      expect(partial.dropped[2]).toContain('items[2] (?/?):');
+    }
+
+    const allBad = parseNativeTrayMenu({
+      label: 'Cairn',
+      items: [null],
+    });
+    expect(allBad.ok).toBe(false);
+    if (!allBad.ok) {
+      expect(allBad.issues).toHaveLength(1);
+    }
+  });
+});
+
+describe('isDesktopDismissTag and isDesktopActivity', () => {
+  test('validates dismiss tag bounds and type', () => {
+    expect(isDesktopDismissTag('tag-1')).toBe(true);
+    expect(isDesktopDismissTag('x'.repeat(100))).toBe(true);
+    expect(isDesktopDismissTag('')).toBe(false);
+    expect(isDesktopDismissTag('x'.repeat(101))).toBe(false);
+    expect(isDesktopDismissTag(123)).toBe(false);
+  });
+
+  test('validates desktop activity required booleans and optional non-negative integers', () => {
+    expect(isDesktopActivity({ turnInFlight: true, dialogOpen: false })).toBe(true);
+    expect(
+      isDesktopActivity({
+        turnInFlight: false,
+        dialogOpen: true,
+        activeAgentTurns: 0,
+        liveLocalPtys: 2,
+        unsentDraftCount: 1,
+      }),
+    ).toBe(true);
+    expect(isDesktopActivity(null)).toBe(false);
+    expect(isDesktopActivity('bad')).toBe(false);
+    expect(isDesktopActivity({ turnInFlight: 'yes', dialogOpen: false })).toBe(false);
+    expect(isDesktopActivity({ turnInFlight: false, dialogOpen: 'no' })).toBe(false);
+    expect(
+      isDesktopActivity({ turnInFlight: false, dialogOpen: false, activeAgentTurns: -1 }),
+    ).toBe(false);
+    expect(isDesktopActivity({ turnInFlight: false, dialogOpen: false, liveLocalPtys: 1.5 })).toBe(
+      false,
+    );
+    expect(
+      isDesktopActivity({ turnInFlight: false, dialogOpen: false, unsentDraftCount: '1' }),
     ).toBe(false);
   });
 });
