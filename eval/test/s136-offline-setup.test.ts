@@ -8,6 +8,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,7 +16,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createProjectBodySchema } from '@cairn/shared';
 import { afterEach, describe, expect, it } from 'vitest';
-import { linkDependencyDirs } from '../harness/snapshot.js';
+import { isolateDependencyDirs, linkDependencyDirs } from '../harness/snapshot.js';
 import { prepareProjectRepo, scorerCommandEnv } from '../self-use/code-task.js';
 
 const THIS_DIR = dirname(fileURLToPath(import.meta.url));
@@ -273,5 +274,52 @@ describe('s136 offline setup hook & wechat local repo seeding', () => {
     expect(
       existsSync(join(dstRoot, 'apps', 'server', 'node_modules', '@acme', 'moved', 'index.js')),
     ).toBe(true);
+  });
+
+  it('linkDependencyDirs and isolateDependencyDirs skip dangling symlinks and backfill from node_modules/.pnpm', () => {
+    const srcRoot = makeTempDir('s136-dangling-src-');
+    const dstRoot = makeTempDir('s136-dangling-dst-');
+    const isoRoot = makeTempDir('s136-dangling-iso-');
+    mkdirSync(join(srcRoot, 'apps', 'daemon', 'node_modules', '@acme'), { recursive: true });
+    symlinkSync(
+      '../../../../node_modules/.pnpm/@acme+pi-ai@1.5.0/node_modules/@acme/pi-ai',
+      join(srcRoot, 'apps', 'daemon', 'node_modules', '@acme', 'pi-ai'),
+    );
+    mkdirSync(
+      join(srcRoot, 'node_modules', '.pnpm', '@acme+pi-ai@1.9.1', 'node_modules', '@acme', 'pi-ai'),
+      { recursive: true },
+    );
+    writeFileSync(
+      join(
+        srcRoot,
+        'node_modules',
+        '.pnpm',
+        '@acme+pi-ai@1.9.1',
+        'node_modules',
+        '@acme',
+        'pi-ai',
+        'index.js',
+      ),
+      'export const ver = "1.9.1";\n',
+      'utf8',
+    );
+    mkdirSync(join(dstRoot, 'apps', 'daemon'), { recursive: true });
+    writeFileSync(
+      join(dstRoot, 'apps', 'daemon', 'package.json'),
+      JSON.stringify({ name: '@fixture/daemon', dependencies: { '@acme/pi-ai': '^1.9.1' } }),
+      'utf8',
+    );
+    linkDependencyDirs(srcRoot, dstRoot);
+    expect(
+      existsSync(join(dstRoot, 'apps', 'daemon', 'node_modules', '@acme', 'pi-ai', 'index.js')),
+    ).toBe(true);
+
+    isolateDependencyDirs(srcRoot, isoRoot);
+    let hasDangling = false;
+    try {
+      lstatSync(join(isoRoot, 'apps', 'daemon', 'node_modules', '@acme', 'pi-ai'));
+      hasDangling = true;
+    } catch {}
+    expect(hasDangling).toBe(false);
   });
 });

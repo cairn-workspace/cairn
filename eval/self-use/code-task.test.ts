@@ -832,4 +832,18 @@ describe('OAR code-task grading with frozen pass-to-pass regressions (s16)', () 
     expect(env.GIT_COMMITTER_NAME).toBeTruthy();
     expect(env.GIT_COMMITTER_EMAIL).toBeTruthy();
   });
+
+  it('classifies missing transitive/removed package startup errors (e.g. @modelcontextprotocol/sdk) as infra when no tests executed', async () => {
+    const { detectScorerInfraError } = await import('./code-task.js');
+    const missingPkg = detectScorerInfraError({
+      status: 1,
+      signal: null,
+      timedOut: false,
+      stdout: '\n Test Files  1 failed (1)\n      Tests  no tests\n',
+      stderr:
+        "Error: Cannot find package '@modelcontextprotocol/sdk/client/auth.js' imported from /tmp/scorer/apps/server/src/services/mcp-servers.ts",
+    });
+    expect(missingPkg).toBeDefined();
+    expect(missingPkg).toContain('test runner dependency missing');
+  });
 });

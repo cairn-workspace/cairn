@@ -284,11 +284,13 @@ export function renderOfflineSetupScript(repoRoot: string): string {
     '    if (depth === 0 && SKIP.has(entry)) continue;',
     '    const srcEntry = path.join(srcDir, entry);',
     '    const dstEntry = path.join(dstDir, entry);',
-    '    try { fs.lstatSync(dstEntry); continue; } catch {}',
+    '    if (fs.existsSync(dstEntry)) continue;',
+    '    try { fs.lstatSync(dstEntry); fs.rmSync(dstEntry, { force: true }); } catch {}',
     '    const st = fs.lstatSync(srcEntry);',
     '    if (st.isSymbolicLink()) {',
     '      const raw = path.resolve(srcDir, fs.readlinkSync(srcEntry));',
-    '      const abs = fs.existsSync(raw) ? fs.realpathSync(raw) : raw;',
+    '      if (!fs.existsSync(raw)) continue;',
+    '      const abs = fs.realpathSync(raw);',
     '      const rel = path.relative(SRC_ROOT, abs);',
     "      const isWorkspace = rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel) && !rel.split(/[\\\\/]/).includes('node_modules') && fs.existsSync(path.join(DEST_ROOT, rel));",
     '      fs.symlinkSync(isWorkspace ? path.join(DEST_ROOT, rel) : abs, dstEntry);',
@@ -417,7 +419,7 @@ const SCORER_INFRA_PATTERNS: readonly { pattern: RegExp; label: string }[] = [
     label: 'test runner binary/package unavailable',
   },
   {
-    pattern: /Cannot find (?:module|package) ['"](?:vitest|tsx|pnpm|@vitest\/)/i,
+    pattern: /Cannot find (?:module|package) ['"][^'"]+['"]/i,
     label: 'test runner dependency missing',
   },
 ];
@@ -442,7 +444,12 @@ export function detectScorerInfraError(res: {
   const combined = [res.stderr, res.stdout].filter(Boolean).join('\n');
   for (const { pattern, label } of SCORER_INFRA_PATTERNS) {
     if (pattern.test(combined)) {
-      if (label === 'corepack bootstrap failed' || !TEST_EXECUTION_SIGNAL_RE.test(combined)) {
+      const noTestsExecuted = /\bTests\s+no tests\b/i.test(combined);
+      if (
+        label === 'corepack bootstrap failed' ||
+        noTestsExecuted ||
+        !TEST_EXECUTION_SIGNAL_RE.test(combined)
+      ) {
         const line = combined
           .split('\n')
           .map((l) => l.trim())

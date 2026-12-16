@@ -150,7 +150,8 @@ function mirrorNodeModulesDir(
     const stat = lstatSync(srcEntry);
     if (stat.isSymbolicLink()) {
       const rawTarget = resolve(srcDir, readlinkSync(srcEntry));
-      const absTarget = existsSync(rawTarget) ? realpathSync(rawTarget) : rawTarget;
+      if (!existsSync(rawTarget)) continue;
+      const absTarget = realpathSync(rawTarget);
       const relTarget = relative(repoRoot, absTarget);
       const isWorkspacePkg =
         relTarget !== '' &&
@@ -197,7 +198,8 @@ function isolateNodeModulesDir(
     const stat = lstatSync(srcEntry);
     if (stat.isSymbolicLink()) {
       const rawTarget = resolve(srcDir, readlinkSync(srcEntry));
-      const absTarget = existsSync(rawTarget) ? realpathSync(rawTarget) : rawTarget;
+      if (!existsSync(rawTarget)) continue;
+      const absTarget = realpathSync(rawTarget);
       const relTarget = relative(repoRoot, absTarget);
       const insideRepo = relTarget !== '' && !relTarget.startsWith('..') && !isAbsolute(relTarget);
       const isNodeModulesTarget = relTarget.split(/[\\/]/).includes('node_modules');
@@ -286,9 +288,10 @@ function backfillDeclaredWorkspaceDeps(repoRoot: string, destDir: string): void 
     const pkgNodeModules = join(destDir, rel, 'node_modules');
     for (const dep of declared) {
       const targetPath = join(pkgNodeModules, ...dep.split('/'));
+      if (existsSync(targetPath)) continue;
       try {
         lstatSync(targetPath);
-        continue;
+        rmSync(targetPath, { force: true });
       } catch {}
       const storeTarget = findInPnpmStore(dep);
       if (!storeTarget) continue;

@@ -2212,6 +2212,7 @@
         "e2e": [],
         "eval": [
           "eval/self-use:mail",
+          "eval/self-use/code-task.test.ts",
           "eval/self-use/feature-map.ts",
           "eval/self-use/run.ts"
         ],
