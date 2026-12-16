@@ -2740,6 +2740,7 @@
           "apps/server/test/remote-access.test.ts",
           "apps/server/test/routes-projects.test.ts",
           "apps/server/test/routing-rules.test.ts",
+          "apps/server/test/s125-automatic-account-switch.test.ts",
           "apps/server/test/s131-preview-origin-token.test.ts",
           "apps/server/test/s133-task-ship.test.ts",
           "apps/server/test/s135-dispatch-status-jargon.test.ts",
