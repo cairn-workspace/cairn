@@ -1,7 +1,16 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { chiefMessage, machine as machineTable } from '../src/db/schema.js';
+import {
+  chiefMessage,
+  machine as machineTable,
+  type session as sessionTable,
+} from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
+import {
+  evaluateSessionAccountSwitchEligibility,
+  isRunnerVendorAccountEligible,
+  resolveNextRunnerVendorAccount,
+} from '../src/services/automatic-account-switch.js';
 import { createSecret } from '../src/services/secrets.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
@@ -857,5 +866,176 @@ describe('s125 automatic account switching (Orca model)', () => {
       automatic: true,
       reason: 'history-cannot-move',
     });
+  });
+
+  test('isRunnerVendorAccountEligible enforces quota windows and limitedUntil timestamps', () => {
+    const now = 1_700_000_000_000;
+    expect(
+      isRunnerVendorAccountEligible(
+        {
+          id: 'acct-ok',
+          label: 'OK',
+          state: 'signed-in',
+          paused: false,
+          usage: {
+            updatedAt: now,
+            windows: [
+              { name: '5h', usedPercent: 80 },
+              { name: '7d', usedPercent: 100, resetsAt: new Date(now - 1000).toISOString() },
+            ],
+          },
+        },
+        now,
+      ),
+    ).toBe(true);
+
+    expect(
+      isRunnerVendorAccountEligible(
+        {
+          id: 'acct-no-reset',
+          label: 'Exhausted no reset',
+          state: 'signed-in',
+          paused: false,
+          usage: { updatedAt: now, windows: [{ name: '5h', usedPercent: 100 }] },
+        },
+        now,
+      ),
+    ).toBe(false);
+
+    expect(
+      isRunnerVendorAccountEligible(
+        {
+          id: 'acct-limited',
+          label: 'Limited',
+          state: 'signed-in',
+          paused: false,
+          limitedUntil: now + 60_000,
+        },
+        now,
+      ),
+    ).toBe(false);
+  });
+
+  test('resolveNextRunnerVendorAccount wraps from middle account in configured order', () => {
+    const now = 1_700_000_000_000;
+    const picked = resolveNextRunnerVendorAccount(
+      {
+        activeAccountId: 'acct-2',
+        accounts: [
+          { id: 'acct-1', label: 'A1', state: 'signed-in', paused: false },
+          { id: 'acct-2', label: 'A2', state: 'signed-in', paused: false },
+          { id: 'acct-3', label: 'A3', state: 'signed-in', paused: false },
+        ],
+      },
+      'acct-2',
+      now,
+    );
+    expect(picked?.id).toBe('acct-3');
+
+    const wrapped = resolveNextRunnerVendorAccount(
+      {
+        activeAccountId: 'acct-2',
+        accounts: [
+          { id: 'acct-1', label: 'A1', state: 'signed-in', paused: false },
+          { id: 'acct-2', label: 'A2', state: 'signed-in', paused: false },
+          { id: 'acct-3', label: 'A3', state: 'signed-in', paused: true },
+        ],
+      },
+      'acct-2',
+      now,
+    );
+    expect(wrapped?.id).toBe('acct-1');
+
+    const firstNext = resolveNextRunnerVendorAccount(
+      {
+        activeAccountId: 'acct-1',
+        accounts: [
+          { id: 'acct-1', label: 'A1', state: 'signed-in', paused: false },
+          { id: 'acct-2', label: 'A2', state: 'signed-in', paused: false },
+          { id: 'acct-3', label: 'A3', state: 'signed-in', paused: false },
+        ],
+      },
+      'acct-1',
+      now,
+    );
+    expect(firstNext?.id).toBe('acct-2');
+  });
+
+  test('evaluateSessionAccountSwitchEligibility respects meta.projectId secrets and fromAccountId plan', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+
+    const projRes = await s.app.request('/api/projects', {
+      method: 'POST',
+      headers: ownerHeaders(),
+      body: JSON.stringify({ name: 's125-elig', repoUrl: 'https://example.com/org/repo.git' }),
+    });
+    expect(projRes.status).toBe(201);
+    const { id: projectId } = (await projRes.json()) as { id: string };
+    const secret = createSecret(
+      { db: s.db, box: s.ctx.secretBox },
+      {
+        teamId: s.team.id,
+        projectId,
+        name: 'OPENAI_API_KEY',
+        value: 'sk-proj-override',
+        kind: 'env',
+      },
+    );
+    const wpRes = await s.app.request(`/api/teams/${s.team.id}/work-policies/session`, {
+      method: 'PATCH',
+      headers: ownerHeaders(),
+      body: JSON.stringify({ secrets: [secret.id] }),
+    });
+    expect(wpRes.status).toBe(200);
+    const now = Date.now();
+
+    const row = {
+      id: 'sess-s125-elig',
+      teamId: s.team.id,
+      machineId: 'mach-1',
+      kind: 'worker' as const,
+      runtime: 'codex' as const,
+      status: 'failed' as const,
+      runEpoch: 1,
+      runtimeSessionId: 'rt-1',
+      createdAt: now,
+      updatedAt: now,
+    } as typeof sessionTable.$inferSelect;
+
+    expect(
+      evaluateSessionAccountSwitchEligibility(s.ctx, {
+        row,
+        vendor: 'codex',
+        fromAccountId: 'acct-1',
+        capabilities: null,
+        meta: { projectId },
+        records: [],
+      }),
+    ).toEqual({ ok: false, reason: 'non-subscription' });
+
+    expect(
+      evaluateSessionAccountSwitchEligibility(s.ctx, {
+        row,
+        vendor: 'codex',
+        fromAccountId: 'acct-2',
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          runnerProtocolVersion: 6,
+          accounts: {
+            codex: {
+              activeAccountId: 'acct-2',
+              accounts: [
+                { id: 'acct-1', label: 'Sub', state: 'signed-in', paused: false, plan: 'plus' },
+                { id: 'acct-2', label: 'API', state: 'signed-in', paused: false, plan: 'api-key' },
+              ],
+            },
+          },
+        },
+        meta: null,
+        records: [],
+      }),
+    ).toEqual({ ok: false, reason: 'non-subscription' });
   });
 });

@@ -207,7 +207,7 @@ export function resolveNextRunnerVendorAccount(
   if (!vendorAccounts || vendorAccounts.accounts.length === 0) return null;
   const list = vendorAccounts.accounts;
   const fromIdx = list.findIndex((a) => a.id === fromAccountId);
-  const startIdx = fromIdx >= 0 ? (fromIdx + 1) % list.length : 0;
+  const startIdx = (fromIdx + 1) % list.length;
   for (let offset = 0; offset < list.length; offset += 1) {
     const candidate = list[(startIdx + offset) % list.length];
     if (candidate === undefined) continue;
@@ -232,6 +232,10 @@ function sessionProjectId(
   return linked?.projectId ?? null;
 }
 
+type SwitchEligibilityResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason: 'non-subscription' | 'history-cannot-move' };
+
 export function evaluateSessionAccountSwitchEligibility(
   ctx: Pick<AppContext, 'db' | 'secretBox'>,
   input: {
@@ -242,9 +246,7 @@ export function evaluateSessionAccountSwitchEligibility(
     meta: OarSessionStreamMetadata | null;
     records: readonly StreamRecord[];
   },
-):
-  | { readonly ok: true }
-  | { readonly ok: false; readonly reason: 'non-subscription' | 'history-cannot-move' } {
+): SwitchEligibilityResult {
   const projectId = sessionProjectId(ctx, input.row, input.meta);
   const grantedEnv = workerDispatchEnv(ctx.db, ctx.secretBox, input.row.teamId, projectId) ?? {};
 
