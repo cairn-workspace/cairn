@@ -10,6 +10,7 @@ import {
   type FamilyCounts,
   type PillarMetrics,
   type RepeatSpread,
+  type TwinPairMetrics,
 } from './schema.js';
 
 const TASK_DIRECTED_TOOLS = new Set(['dispatch_task', 'steer_task']);
@@ -371,6 +372,7 @@ export function gradeBehaviorTrial(
     model: obs.model,
     incomplete: Boolean(obs.incompleteReason),
     ...(testCase.family !== undefined ? { family: testCase.family } : {}),
+    ...(testCase.twinOf !== undefined ? { twinOf: testCase.twinOf } : {}),
     ...(testCase.modelFaults !== undefined ? { injectedFault: true as const } : {}),
     toolCalls: obs.toolCalls.map((tc) => ({
       name: tc.name,
@@ -534,6 +536,28 @@ export function summarizeBehaviorRun(trials: readonly BehaviorTrialResult[]): Be
         return [family, counts];
       }),
     ) as Record<BehaviorFamily, FamilyCounts>,
+    twinPairs: twinPairMetrics(completed),
     spread: repeatSpread(completed),
+  };
+}
+
+function twinPairMetrics(completed: readonly BehaviorTrialResult[]): TwinPairMetrics {
+  const byKey = new Map(completed.map((t) => [`${t.caseId}#${t.repeatIndex}`, t]));
+  const pairIds = new Set<string>();
+  let pairTrials = 0;
+  let bothPassed = 0;
+  for (const act of completed) {
+    if (act.twinOf === undefined) continue;
+    const silent = byKey.get(`${act.twinOf}#${act.repeatIndex}`);
+    if (silent === undefined) continue;
+    pairIds.add(act.caseId);
+    pairTrials += 1;
+    if (act.passed && silent.passed) bothPassed += 1;
+  }
+  return {
+    pairs: pairIds.size,
+    pairTrials,
+    bothPassed,
+    bothPassRate: rate(bothPassed, pairTrials),
   };
 }

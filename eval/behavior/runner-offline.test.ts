@@ -128,7 +128,7 @@ describe('behavior runner against the live coordinator, scripted model', () => {
     expect(graded.failures).toEqual([]);
   });
 
-  test('a failed worker wakes the coordinator with the reason, and its words stay hidden', {
+  test('a failed worker wakes the coordinator with the reason, and what it says reaches the owner', {
     timeout: 120_000,
   }, async () => {
     const { obs, graded } = await runScripted('infra-neg-runtime-exited-retries-same-task');
@@ -137,7 +137,8 @@ describe('behavior runner against the live coordinator, scripted model', () => {
     expect(wake).not.toContain('sessionId=');
     expect(obs.toolCalls.map((c) => c.name)).toEqual(['dispatch_task']);
     expect(obs.createdTodos).toHaveLength(1);
-    expect(obs.replyTexts).toEqual([]);
+    // Failed wakes are told to explain the failure to the owner, so their words are shown.
+    expect(obs.replyTexts).toEqual(['好的，已经转过去了。']);
     expect(graded.failures).toEqual([]);
   });
 
@@ -145,7 +146,7 @@ describe('behavior runner against the live coordinator, scripted model', () => {
     timeout: 180_000,
   }, async () => {
     const report = await runBehaviorSuite({
-      ids: ['mt-pos-correction-reaches-running-task', 'dp-pos-hand-back-routes-followup'],
+      ids: ['mt-pos-correction-reaches-running-task', 'tf-pos-ask-card-carries-both-options'],
       repeats: 2,
       concurrency: 1,
       decide: oracle,
@@ -155,7 +156,7 @@ describe('behavior runner against the live coordinator, scripted model', () => {
       'mt-pos-correction-reaches-running-task',
     ]);
     expect(report.skippedForGaps).toEqual([
-      { caseId: 'dp-pos-hand-back-routes-followup', requires: ['hand-back'] },
+      { caseId: 'tf-pos-ask-card-carries-both-options', requires: ['ask-card'] },
     ]);
     expect(report.summary.spread.repeats).toBe(2);
     expect(report.summary.spread.passRates).toEqual([1, 1]);
