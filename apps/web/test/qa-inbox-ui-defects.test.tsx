@@ -295,6 +295,285 @@ describe('Defect 4 (qa-5435043dd48c): ArtifactPanel HTML srcdoc injects narrow-c
     expect(transparentRgba.test('rgba(18, 18, 18, 0.5)')).toBe(false);
     expect(transparentRgba.test('rgb(18, 18, 18)')).toBe(false);
   });
+
+  function createContainmentDom(options: { rootAttrs?: Record<string, string>; innerWidth?: number } = {}) {
+    class MockText {
+      readonly nodeType = 3;
+      parentElement: MockEl | null = null;
+      textContent: string;
+      constructor(text: string) {
+        this.textContent = text;
+      }
+    }
+
+    class MockEl {
+      readonly nodeType = 1;
+      readonly tagName: string;
+      parentElement: MockEl | null = null;
+      readonly childNodes: Array<MockEl | MockText> = [];
+      readonly attributes = new Map<string, string>();
+      readonly styleProps = new Map<string, string>();
+      readonly listeners = new Map<string, Array<() => void>>();
+      computedStyle: { overflowX: string; backgroundColor: string; display: string } = {
+        overflowX: "visible",
+        backgroundColor: "rgba(0, 0, 0, 0)",
+        display: "block",
+      };
+      scrollWidth = 0;
+      clientWidth = 0;
+      scrollLeft = 0;
+      textContent = "";
+      rows: Array<{ cells: unknown[] }> = [];
+      readonly style = {
+        overflowX: "",
+        setProperty: (key: string, value: string) => {
+          this.styleProps.set(key, value);
+        },
+        getPropertyValue: (key: string) => this.styleProps.get(key) ?? "",
+      };
+
+      constructor(tag: string) {
+        this.tagName = tag.toUpperCase();
+      }
+
+      get children(): MockEl[] {
+        return this.childNodes.filter((n): n is MockEl => n instanceof MockEl);
+      }
+
+      get isConnected(): boolean {
+        let cur: MockEl | null = this;
+        while (cur) {
+          if (cur === root) return true;
+          cur = cur.parentElement;
+        }
+        return false;
+      }
+
+      setAttribute(name: string, value: string) {
+        this.attributes.set(name, value);
+      }
+
+      getAttribute(name: string): string | null {
+        return this.attributes.get(name) ?? null;
+      }
+
+      hasAttribute(name: string): boolean {
+        return this.attributes.has(name);
+      }
+
+      detach(child: MockEl | MockText) {
+        if (!child.parentElement) return;
+        const siblings = child.parentElement.childNodes;
+        const idx = siblings.indexOf(child);
+        if (idx >= 0) siblings.splice(idx, 1);
+        child.parentElement = null;
+      }
+
+      appendChild<T extends MockEl | MockText>(child: T): T {
+        this.detach(child);
+        this.childNodes.push(child);
+        child.parentElement = this;
+        return child;
+      }
+
+      insertBefore<T extends MockEl | MockText>(child: T, ref: MockEl | MockText | null): T {
+        this.detach(child);
+        const idx = ref ? this.childNodes.indexOf(ref) : -1;
+        if (idx >= 0) this.childNodes.splice(idx, 0, child);
+        else this.childNodes.push(child);
+        child.parentElement = this;
+        return child;
+      }
+
+      contains(other: MockEl | MockText | null): boolean {
+        let cur: MockEl | MockText | null = other;
+        while (cur) {
+          if (cur === this) return true;
+          cur = cur.parentElement;
+        }
+        return false;
+      }
+
+      matches(selector: string): boolean {
+        return selector.split(",").some((part) => {
+          const trimmed = part.trim();
+          const attrMatch = /^\[([^\]=]+)(?:="([^"]*)")?\]$/.exec(trimmed);
+          if (attrMatch) {
+            const key = attrMatch[1]!;
+            const val = attrMatch[2];
+            if (val === undefined) return this.attributes.has(key);
+            return this.attributes.get(key) === val;
+          }
+          return this.tagName === trimmed.toUpperCase();
+        });
+      }
+
+      closest(selector: string): MockEl | null {
+        let cur: MockEl | null = this;
+        while (cur) {
+          if (cur.matches(selector)) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      }
+
+      addEventListener(type: string, fn: () => void) {
+        const list = this.listeners.get(type) ?? [];
+        list.push(fn);
+        this.listeners.set(type, list);
+      }
+
+      dispatch(type: string) {
+        for (const fn of this.listeners.get(type) ?? []) fn();
+      }
+
+      querySelectorAll(selector: string): MockEl[] {
+        const out: MockEl[] = [];
+        const walk = (node: MockEl) => {
+          for (const child of node.children) {
+            if (child.matches(selector)) out.push(child);
+            walk(child);
+          }
+        };
+        walk(this);
+        return out;
+      }
+    }
+
+    const root = new MockEl("html");
+    for (const [k, v] of Object.entries(options.rootAttrs ?? {})) {
+      root.setAttribute(k, v);
+    }
+    const body = new MockEl("body");
+    root.appendChild(body);
+    const doc = {
+      documentElement: root,
+      body,
+      createElement: (tag: string) => new MockEl(tag),
+      querySelectorAll: (selector: string) => root.querySelectorAll(selector),
+    };
+    const win = {
+      innerWidth: options.innerWidth ?? 390,
+      addEventListener: () => {},
+    };
+    const getComputedStyle = (el: MockEl) => ({
+      overflowX: el.style.overflowX || el.computedStyle.overflowX,
+      backgroundColor: el.computedStyle.backgroundColor,
+      display: el.computedStyle.display,
+    });
+    const runContainment = (html: string) => {
+      const out = designSrcdoc(html);
+      const match = /<script data-cairn-preview-containment>([\s\S]*?)<\/script>/.exec(out);
+      expect(match).not.toBeNull();
+      const runner = new Function(
+        "window",
+        "document",
+        "getComputedStyle",
+        "ResizeObserver",
+        "MutationObserver",
+        match![1]!,
+      );
+      runner(win, doc, getComputedStyle, undefined, undefined);
+    };
+    return { root, body, MockEl, MockText, doc, runContainment };
+  }
+
+  test("attaches [data-cairn-table-scroll] edge-fade and scroll hint to pre-wrapped overflow-x:auto tables without double-wrapping", () => {
+    const html =
+      '<!doctype html><html><body><div class="card-box"><div style="overflow-x:auto"><table class="diag-table"><thead><tr><th>C1</th><th>C2</th><th>C3</th><th>C4</th></tr></thead></table></div></div></body></html>';
+    const { body, MockEl, MockText, doc, runContainment } = createContainmentDom({ innerWidth: 390 });
+    const card = new MockEl("div");
+    card.computedStyle.backgroundColor = "rgb(31, 31, 31)";
+    const preWrap = new MockEl("div");
+    preWrap.setAttribute("class", "table-scroll");
+    preWrap.computedStyle.overflowX = "auto";
+    preWrap.scrollWidth = 683;
+    preWrap.clientWidth = 442;
+    const table = new MockEl("table");
+    table.rows = [{ cells: [1, 2, 3, 4] }];
+    preWrap.appendChild(new MockText("\n  "));
+    preWrap.appendChild(table);
+    card.appendChild(preWrap);
+    body.appendChild(card);
+
+    runContainment(html);
+
+    const wraps = doc.querySelectorAll("[data-cairn-table-scroll]");
+    const scrollers = doc.querySelectorAll("[data-cairn-table-scroller]");
+    const hints = doc.querySelectorAll("[data-cairn-table-hint]");
+    expect(wraps).toHaveLength(1);
+    expect(scrollers).toHaveLength(1);
+    expect(hints).toHaveLength(1);
+    expect(scrollers[0]).toBe(preWrap);
+    expect(table.parentElement).toBe(preWrap);
+    expect(preWrap.parentElement).toBe(wraps[0]);
+    expect(preWrap.getAttribute("tabindex")).toBe("0");
+    expect(wraps[0]!.getAttribute("data-overflow-right")).toBe("true");
+    expect(wraps[0]!.getAttribute("data-overflow-left")).toBe("false");
+    expect(wraps[0]!.getAttribute("data-scrolled")).toBe("false");
+    expect(wraps[0]!.style.getPropertyValue("--cairn-scroll-edge")).toBe("rgb(31, 31, 31)");
+    expect(hints[0]!.textContent).toBe("↔");
+
+    preWrap.scrollLeft = 100;
+    preWrap.dispatch("scroll");
+    expect(wraps[0]!.getAttribute("data-overflow-left")).toBe("true");
+    expect(wraps[0]!.getAttribute("data-overflow-right")).toBe("true");
+    expect(wraps[0]!.getAttribute("data-scrolled")).toBe("true");
+
+    preWrap.scrollLeft = 241;
+    preWrap.dispatch("scroll");
+    expect(wraps[0]!.getAttribute("data-overflow-left")).toBe("true");
+    expect(wraps[0]!.getAttribute("data-overflow-right")).toBe("false");
+  });
+
+  test("reuses a scrollable ancestor through a single inner table wrapper, wraps only the table inside mixed scrollable sections, and skips slide decks", () => {
+    const html = "<!doctype html><html><body><table></table></body></html>";
+    const { body, MockEl, doc, runContainment } = createContainmentDom({ innerWidth: 390 });
+
+    const outerScroll = new MockEl("div");
+    outerScroll.computedStyle.overflowX = "auto";
+    outerScroll.scrollWidth = 620;
+    outerScroll.clientWidth = 340;
+    const innerBox = new MockEl("div");
+    const nestedTable = new MockEl("table");
+    nestedTable.rows = [{ cells: [1, 2, 3] }];
+    innerBox.appendChild(nestedTable);
+    outerScroll.appendChild(innerBox);
+    body.appendChild(outerScroll);
+
+    const mixedSection = new MockEl("section");
+    mixedSection.computedStyle.overflowX = "auto";
+    const heading = new MockEl("h2");
+    const mixedTable = new MockEl("table");
+    mixedTable.rows = [{ cells: [1, 2, 3, 4] }];
+    mixedSection.appendChild(heading);
+    mixedSection.appendChild(mixedTable);
+    body.appendChild(mixedSection);
+
+    const deck = new MockEl("div");
+    deck.setAttribute("data-cairn-deck", "");
+    const deckScroll = new MockEl("div");
+    deckScroll.computedStyle.overflowX = "auto";
+    const deckTable = new MockEl("table");
+    deckTable.rows = [{ cells: [1, 2, 3] }];
+    deckScroll.appendChild(deckTable);
+    deck.appendChild(deckScroll);
+    body.appendChild(deck);
+
+    runContainment(html);
+
+    expect(outerScroll.hasAttribute("data-cairn-table-scroller")).toBe(true);
+    expect(outerScroll.parentElement?.hasAttribute("data-cairn-table-scroll")).toBe(true);
+    expect(outerScroll.parentElement?.getAttribute("data-overflow-right")).toBe("true");
+    expect(nestedTable.parentElement).toBe(innerBox);
+
+    expect(mixedSection.hasAttribute("data-cairn-table-scroller")).toBe(false);
+    expect(heading.closest("[data-cairn-table-scroll]")).toBeNull();
+    expect(mixedTable.closest("[data-cairn-table-scroll]")?.parentElement).toBe(mixedSection);
+
+    expect(deckTable.closest("[data-cairn-table-scroll]")).toBeNull();
+    expect(doc.querySelectorAll("[data-cairn-table-scroll]")).toHaveLength(2);
+  });
 });
 
 describe('Defect 5 (qa-4325b7ddac59): FrequentModelsCard reserves a consistent thinking-effort column slot', () => {
