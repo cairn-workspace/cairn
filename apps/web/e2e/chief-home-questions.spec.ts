@@ -759,7 +759,7 @@ for (const locale of ['zh', 'en'] as const) {
 }
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`the composer rests on the sheet in the popover fill: the resting e1 edge on every side, no floating shadow, unchanged by focus (${theme})`, async ({
+  test(`the composer rests on the sheet in the composer fill: the resting e1 edge on every side, no floating shadow, unchanged by focus (${theme})`, async ({
     page,
   }) => {
     await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
@@ -777,7 +777,7 @@ for (const theme of ['light', 'dark'] as const) {
             .filter((layer) => !layer.startsWith('rgba(0, 0, 0, 0)'));
         const probe = document.createElement('div');
         probe.style.boxShadow = 'var(--e1)';
-        probe.style.backgroundColor = 'var(--popover)';
+        probe.style.backgroundColor = 'var(--composer-fill)';
         el.parentElement?.append(probe);
         const material = getComputedStyle(probe);
         const want = { edge: visible(material.boxShadow), fill: material.backgroundColor };
@@ -792,7 +792,7 @@ for (const theme of ['light', 'dark'] as const) {
           restingEdge: edge.join(', ') === want.edge.join(', '),
           aroundEveryside: edge.some((layer) => / 0px 0px 0px 1px$/.test(layer)),
           noFloatingShadow: Math.max(0, ...blurs) <= 4,
-          popoverFill: style.backgroundColor === want.fill,
+          composerFill: style.backgroundColor === want.fill,
           radius: style.borderTopLeftRadius,
           height: Math.round(el.getBoundingClientRect().height),
         };
@@ -803,7 +803,7 @@ for (const theme of ['light', 'dark'] as const) {
       restingEdge: true,
       aroundEveryside: true,
       noFloatingShadow: true,
-      popoverFill: true,
+      composerFill: true,
       radius: '12px',
       height: 46,
     });
