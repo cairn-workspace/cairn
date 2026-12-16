@@ -659,9 +659,9 @@ function loadCoverageSources(cwd) {
   const vpRegistry = readJsonIfExists(
     path.join(cwd, '.claude/skills/verify-cairn/vp-registry.json'),
   );
-  const e2eFiles = walkFiles(path.join(cwd, 'e2e'), cwd, (rel) => rel.endsWith('.spec.ts')).map(
-    (rel) => ({ file: rel, content: readTextIfExists(path.join(cwd, rel)) ?? '' }),
-  );
+  const e2eFiles = walkFiles(path.join(cwd, 'apps/web/e2e'), cwd, (rel) =>
+    rel.endsWith('.spec.ts'),
+  ).map((rel) => ({ file: rel, content: readTextIfExists(path.join(cwd, rel)) ?? '' }));
   const evalFiles = walkFiles(path.join(cwd, 'eval'), cwd, (rel) =>
     /^eval\/(?:self-use\/.+\.ts|behavior\/cases\.json)$/.test(rel),
   ).map((rel) => ({ file: rel, content: readTextIfExists(path.join(cwd, rel)) ?? '' }));
@@ -851,25 +851,43 @@ export function generateFeatureMap(cwd) {
       'apps/web/test/srcdoc-csp.test.ts',
       'apps/web/e2e/artifact-slides.spec.ts',
       'apps/web/e2e/oar-preview-sandbox-gate4.spec.ts',
+      'apps/web/e2e/design-scale.spec.ts',
     ],
     'git-hosting': [
       'apps/server/test/github-connection.test.ts',
       'apps/server/test/github-oauth.test.ts',
       'apps/server/test/project-github-no-local-path.test.ts',
+      'apps/web/e2e/project-new-github.spec.ts',
     ],
-    'mobile-web': ['apps/web/test/mobile-shell-polish.test.ts'],
+    'machine-enrollment': [
+      'apps/web/e2e/token-gate-enroll-poll.spec.ts',
+      'apps/web/e2e/machine-tailnet-add.spec.ts',
+    ],
+    'mobile-web': [
+      'apps/web/test/mobile-shell-polish.test.ts',
+      'apps/web/e2e/mobile-narrow.spec.ts',
+    ],
     'push-notifications': [
       'apps/server/test/push.test.ts',
       'apps/server/test/push-outcomes.test.ts',
       'apps/server/test/thread-push.test.ts',
+      'apps/web/e2e/push-device-switch.spec.ts',
     ],
     'research-loop': ['apps/server/test/agent-turn-kernel.test.ts'],
-    'server-status': ['apps/server/test/app.test.ts', 'apps/server/test/provider-health.test.ts'],
+    'server-status': [
+      'apps/server/test/app.test.ts',
+      'apps/server/test/provider-health.test.ts',
+      'apps/web/e2e/providers-status-marks.spec.ts',
+      'apps/web/e2e/live-server-reap.spec.ts',
+    ],
     'tailnet-login': [
       'apps/server/test/cloudflare-access.test.ts',
       'apps/server/test/clerk-auth.test.ts',
       'apps/server/test/restart-and-proxy-auth.test.ts',
+      'apps/web/e2e/machine-tailnet-add.spec.ts',
+      'apps/web/e2e/remote-access-dialogs.spec.ts',
     ],
+    'token-usage': ['apps/web/e2e/usage-page.spec.ts', 'apps/web/e2e/usage-popover-icons.spec.ts'],
   };
   for (const [fid, testFiles] of Object.entries(VERIFIED_FEATURE_TEST_ANCHORS)) {
     const row = featureMap.get(fid);
