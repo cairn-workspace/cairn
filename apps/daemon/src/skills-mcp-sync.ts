@@ -59,7 +59,6 @@ function parseTomlMcpServers(raw: string): Record<string, Record<string, unknown
   let currentName: string | null = null;
   for (const line of raw.split(/\r?\n/)) {
     const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
     const secMatch = trimmed.match(/^\[mcp_servers\.([^\]]+)\]$/);
     if (secMatch) {
       currentName = (secMatch[1] ?? '').trim().replace(/^['"]|['"]$/g, '');
@@ -76,7 +75,8 @@ function parseTomlMcpServers(raw: string): Record<string, Record<string, unknown
     const k = kv[1] ?? '';
     const vRaw = (kv[2] ?? '').trim();
     const target = result[currentName];
-    if (!target || !k) continue;
+    if (!target) continue;
+    if (!k) continue;
     try {
       target[k] = JSON.parse(vRaw);
     } catch {

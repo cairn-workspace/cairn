@@ -149,6 +149,17 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
           enabled: true,
         },
         {
+          id: 'mcp-toml-stdio-minimal',
+          slug: 'toml-stdio-minimal',
+          label: 'toml-stdio-minimal',
+          transport: 'stdio',
+          command: process.execPath,
+          args: [],
+          env: {},
+          scope: 'global',
+          enabled: true,
+        },
+        {
           id: 'mcp-toml-http',
           slug: 'toml-http',
           label: 'toml-http',
@@ -163,11 +174,22 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
     const codexToml = readFileSync(join(homeDir, '.codex', 'config.toml'), 'utf8');
     expect(codexToml).toContain('args = ["--version"]');
     expect(codexToml).toContain('env = { API_KEY = "secret-123" }');
+    expect(codexToml).toContain('[mcp_servers."toml-stdio-minimal"]');
+    expect(codexToml).not.toContain('args = []');
+    expect(codexToml).not.toContain('env = {  }');
     expect(codexToml).toContain('url = "https://mcp.example.com/sse"');
 
     expect(mod.checkStdioCommandAvailable('').available).toBe(false);
     expect(mod.checkStdioCommandAvailable('   ').available).toBe(false);
     expect(mod.checkStdioCommandAvailable(homeDir).available).toBe(false);
+    expect(mod.checkStdioCommandAvailable(join(homeDir, 'nonexistent-binary'))).toEqual({
+      available: false,
+      reason: 'command_not_found',
+    });
     expect(mod.checkStdioCommandAvailable(process.execPath).available).toBe(true);
+    expect(mod.checkStdioCommandAvailable('node')).toEqual({
+      available: true,
+      reason: null,
+    });
   });
 });
