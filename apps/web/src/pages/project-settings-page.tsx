@@ -180,10 +180,12 @@ function ProjectModels({
   project,
   live,
   teamId,
+  disabled = false,
 }: {
   project: Pick<ProjectRecord, 'id' | 'modelOverrides'> | undefined;
   live: boolean;
   teamId: string | undefined;
+  disabled?: boolean;
 }) {
   const { t } = useI18n();
   const [searchParams] = useSearchParams();
@@ -217,6 +219,7 @@ function ProjectModels({
         testId="project-model-coordinator"
         rule={project?.modelOverrides?.coordinator ?? null}
         options={options}
+        disabled={disabled}
         followDefault={{
           label: t('跟随团队默认'),
           detail: coordinatorModelLabel(settings, options),
@@ -252,8 +255,13 @@ export function ProjectSettingsPage() {
   const saveRepo = () => {
     const current = (wireProject?.githubRepo ?? '').trim();
     const next = (repoDraft ?? '').trim();
-    if (id === undefined || repoDraft === null || next === current) return;
-    if (next === '' || mutations.patchProject.isPending) return;
+    if (wireProject?.archivedAt != null || id === undefined || repoDraft === null) return;
+    if (next === '' || next === current) {
+      setRepoDraft(null);
+      setRepoError(null);
+      return;
+    }
+    if (mutations.patchProject.isPending) return;
     const repo = githubRepoInputToRef(next);
     if (repo === null) {
       setRepoError(t('GitHub 仓库格式应为 owner/repo。'));
@@ -303,7 +311,7 @@ export function ProjectSettingsPage() {
     body: Parameters<typeof mutations.patchProject.mutate>[0]['body'],
     options?: { onSuccess?: () => void },
   ) => {
-    if (id === undefined) return;
+    if (id === undefined || archived) return;
     if (!live) {
       blockDemoWrite();
       return;
@@ -320,7 +328,7 @@ export function ProjectSettingsPage() {
     );
   };
   const saveName = () => {
-    if (nameDraft === null) return;
+    if (archived || nameDraft === null) return;
     const next = nameDraft.trim();
     if (next === '' || next === project?.name) {
       setNameDraft(null);
@@ -390,7 +398,7 @@ export function ProjectSettingsPage() {
             <ProjectIconPicker
               icon={project?.icon}
               color={project?.color}
-              disabled={id === undefined}
+              disabled={id === undefined || archived}
               onChange={patch}
               triggerClassName={ICON_BTN}
               trigger={<ProjectAvatar name={project?.name} icon={project?.icon} />}
@@ -399,6 +407,7 @@ export function ProjectSettingsPage() {
               aria-label={t('项目名称')}
               data-testid="project-name-input"
               className={ROW_INPUT_CLS}
+              disabled={archived}
               value={nameDraft ?? project?.name ?? ''}
               onChange={(event) => setNameDraft(event.target.value)}
               onBlur={saveName}
@@ -424,12 +433,13 @@ export function ProjectSettingsPage() {
             project={fieldProject}
             teamId={teamId}
             testId="project-goal-input"
+            disabled={archived}
             textareaClassName="min-h-14 w-full"
           />
         )}
       </Section>
       <Section title={t('模型')}>
-        <ProjectModels project={wireProject} live={live} teamId={teamId} />
+        <ProjectModels project={wireProject} live={live} teamId={teamId} disabled={archived} />
       </Section>
       {repoKind === undefined && project !== undefined && (
         <SettingsCard>
@@ -448,6 +458,7 @@ export function ProjectSettingsPage() {
                     aria-label={t('GitHub 仓库（owner/repo）')}
                     className={`${ROW_INPUT_CLS} font-mono`}
                     placeholder="owner/repo"
+                    disabled={archived}
                     value={repoDraft ?? wireProject.githubRepo ?? ''}
                     onChange={(event) => {
                       setRepoDraft(event.target.value);
@@ -488,7 +499,7 @@ export function ProjectSettingsPage() {
                 : {})}
             >
               {live && wireProject?.repoKind !== undefined ? (
-                <ProjectBaseBranchSelect project={wireProject} />
+                <ProjectBaseBranchSelect project={wireProject} disabled={archived} />
               ) : (
                 <span
                   className={`prj-set-branch inline-flex w-32 items-center justify-between font-mono ${SETTINGS_SELECT_TRIGGER_CLS}`}
@@ -512,6 +523,7 @@ export function ProjectSettingsPage() {
                       aria-label={t('GitHub 仓库（owner/repo）')}
                       className={`${ROW_INPUT_CLS} font-mono`}
                       placeholder="owner/repo"
+                      disabled={archived}
                       value={convRepo}
                       onChange={(event) => {
                         setConvRepo(event.target.value);
@@ -520,7 +532,9 @@ export function ProjectSettingsPage() {
                     />
                     <Button
                       className={DIALOG_BUTTON}
-                      disabled={mutations.patchProject.isPending || convRepo.trim() === ''}
+                      disabled={
+                        archived || mutations.patchProject.isPending || convRepo.trim() === ''
+                      }
                       onClick={() => {
                         if (id === undefined) return;
                         const repo = githubRepoInputToRef(convRepo.trim());
@@ -599,6 +613,7 @@ export function ProjectSettingsPage() {
             project={wireProject}
             teamId={teamId}
             testId="project-ship-instruction"
+            disabled={archived}
           />
         </Section>
       )}

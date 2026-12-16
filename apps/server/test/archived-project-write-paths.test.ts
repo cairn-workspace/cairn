@@ -64,6 +64,11 @@ describe('an archived project refuses every todo write path', () => {
     });
     expect(create.status).toBe(409);
     expect(((await create.json()) as { error: string }).error).toBe(ARCHIVED);
+    const patchProject = await req(s.app, 'PATCH', `/api/projects/${PROJECT}`, {
+      name: 'mutated',
+    });
+    expect(patchProject.status).toBe(409);
+    expect(((await patchProject.json()) as { error: string }).error).toBe(ARCHIVED);
     s.dispose();
   });
 
@@ -73,6 +78,11 @@ describe('an archived project refuses every todo write path', () => {
     const read = await req(s.app, 'GET', `/api/todos/${CARD}`);
     expect(read.status).toBe(200);
     expect((await req(s.app, 'POST', `/api/projects/${PROJECT}/unarchive`)).status).toBe(200);
+    const patchProject = await req(s.app, 'PATCH', `/api/projects/${PROJECT}`, {
+      name: 'Read only renamed',
+    });
+    expect(patchProject.status).toBe(200);
+    expect(((await patchProject.json()) as { name: string }).name).toBe('Read only renamed');
     const edit = await req(s.app, 'PATCH', `/api/todos/${CARD}`, { title: 'renamed' });
     expect(edit.status).toBe(200);
     expect(((await edit.json()) as { title: string }).title).toBe('renamed');

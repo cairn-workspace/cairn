@@ -58,6 +58,7 @@ import { moveProjectMemoriesToTeam } from './memory.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import type { OAuthClientConfig } from './oauth.js';
 import { pairedDeviceExists } from './paired-devices.js';
+import { assertProjectWritable } from './project-writable.js';
 import { insertMessageRow } from './transcript.js';
 import { localeOfTeam } from './user-locale.js';
 
@@ -628,6 +629,7 @@ export async function updateProject(
   const { db } = deps;
   const row = db.select().from(project).where(eq(project.id, id)).get();
   if (row === undefined) return null;
+  assertProjectWritable(db, row.teamId, row.id);
 
   const carriesKey =
     body.name !== undefined ||
@@ -851,6 +853,7 @@ export async function updateProject(
   };
   db.transaction(
     (tx) => {
+      assertProjectWritable(tx as unknown as Db, row.teamId, row.id);
       assertProjectGithubBindingCurrent(tx, row.teamId, bindingPin, pairedDeviceId);
       // The in-flight check must live inside this immediate write transaction:
       // the reachability probe above suspends the conversion for a network

@@ -32,12 +32,14 @@ export function ProjectInstructionsField({
   teamId,
   testId,
   field = 'instructions',
+  disabled = false,
   textareaClassName = 'min-h-28 w-full',
 }: {
   project: Pick<ProjectRecord, 'id' | 'instructions' | 'description' | 'shipInstruction'>;
   teamId: string | undefined;
   testId?: string;
   field?: keyof typeof FIELDS;
+  disabled?: boolean;
   textareaClassName?: string;
 }) {
   const { t } = useI18n();
@@ -48,7 +50,7 @@ export function ProjectInstructionsField({
   const value = draft ?? saved;
   // Commits on blur like every settings field; a failed save keeps the draft and says so.
   const commit = () => {
-    if (draft === null || draft === saved || patchProject.isPending) return;
+    if (disabled || draft === null || draft === saved || patchProject.isPending) return;
     const next = draft.trim();
     patchProject.mutate(
       { id: project.id, body: { [field]: next === '' ? null : next } },
@@ -64,6 +66,7 @@ export function ProjectInstructionsField({
         aria-label={t(copy.label)}
         data-testid={testId}
         className={textareaClassName}
+        disabled={disabled}
         maxLength={copy.max}
         placeholder={t(copy.placeholder)}
         value={value}

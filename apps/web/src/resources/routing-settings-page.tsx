@@ -122,6 +122,7 @@ export function RuleRow({
   onSave,
   followDefault,
   testId,
+  disabled = false,
 }: {
   use: RouteUse;
   label: string;
@@ -135,6 +136,7 @@ export function RuleRow({
   }) => void;
   followDefault?: { label: string; detail: string | null; onPick: () => void };
   testId?: string;
+  disabled?: boolean;
 }) {
   const { t } = useI18n();
   const picked = currentOption(rule, options);
@@ -157,6 +159,7 @@ export function RuleRow({
               levels={picked.coordinatorThinkingLevels}
               resolvesTo={picked.coordinatorThinkingDefault}
               value={rule.thinkingLevel ?? null}
+              disabled={disabled}
               onChange={(thinkingLevel) =>
                 onSave({ provider: rule.provider, modelId: rule.modelId, thinkingLevel })
               }
@@ -168,6 +171,7 @@ export function RuleRow({
             use={use}
             rule={rule}
             options={options}
+            disabled={disabled}
             {...(followDefault !== undefined ? { followDefault } : {})}
             onPick={(option) =>
               onSave({

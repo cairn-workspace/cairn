@@ -7,7 +7,13 @@ import { SettingsFieldSlot } from '../components/settings-list.js';
 import { toastError } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
 
-export function ProjectBaseBranchSelect({ project }: { project: ProjectRecord }) {
+export function ProjectBaseBranchSelect({
+  project,
+  disabled = false,
+}: {
+  project: ProjectRecord;
+  disabled?: boolean;
+}) {
   const { t } = useI18n();
   const mutations = useApiMutations(project.teamId);
   const branches = useQuery({
@@ -41,7 +47,7 @@ export function ProjectBaseBranchSelect({ project }: { project: ProjectRecord })
       <FilterPicker
         options={items}
         value={picked}
-        disabled={branches.data === undefined || mutations.patchProject.isPending}
+        disabled={disabled || branches.data === undefined || mutations.patchProject.isPending}
         onPick={(value) =>
           mutations.patchProject.mutate(
             { id: project.id, body: { baseBranch: value || null } },

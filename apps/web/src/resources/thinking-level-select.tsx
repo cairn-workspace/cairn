@@ -47,6 +47,7 @@ export function ThinkingLevelSelect({
   onChange,
   label,
   className,
+  disabled = false,
 }: {
   levels: readonly ThinkingLevel[] | undefined;
   resolvesTo: ThinkingLevel | undefined;
@@ -54,6 +55,7 @@ export function ThinkingLevelSelect({
   onChange: (level: ThinkingLevel | null) => void;
   label: string;
   className: string;
+  disabled?: boolean;
 }) {
   const { t } = useI18n();
   const offered = levels ?? [];
@@ -63,6 +65,7 @@ export function ThinkingLevelSelect({
   return (
     <Select
       value={shown}
+      disabled={disabled}
       onValueChange={(next) => {
         if (next === null) return;
         onChange(offered.find((level) => level === next) ?? null);

@@ -37,6 +37,7 @@ export function ModelPicker({
   triggerClassName,
   followDefault,
   pickerLabel,
+  disabled = false,
 }: {
   use: RouteUse;
   rule: RuleModel | null;
@@ -46,6 +47,7 @@ export function ModelPicker({
   triggerClassName?: string;
   followDefault?: { label: string; detail: string | null; onPick: () => void };
   pickerLabel?: string;
+  disabled?: boolean;
 }) {
   const { t } = useI18n();
   const picked = currentOption(rule, options);
@@ -58,6 +60,7 @@ export function ModelPicker({
   const rows = [...byKey.values()];
   return (
     <FilterPicker
+      disabled={disabled}
       options={[
         ...(followDefault === undefined
           ? []
