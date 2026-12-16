@@ -417,4 +417,237 @@ describe('GithubPushProbe', () => {
     expect(seenArgs[0]).toContain('name=true');
     expect(probe.current()?.repos[0]?.state).toBe('write');
   });
+
+  test('distinguishes GraphQL repository=null error types between no-write and unknown', async () => {
+    const probe = new GithubPushProbe({
+      execGh: async (args) => {
+        if (args[0] === 'auth') return okResult('Logged in to github.com account octo');
+        const ownerArg = args.find((a) => a.startsWith('owner='));
+        if (ownerArg === 'owner=notfound') {
+          return failResult({
+            code: 1,
+            stdout: JSON.stringify({
+              data: { repository: null },
+              errors: [{ type: 'NOT_FOUND', message: 'gone' }],
+            }),
+          });
+        }
+        if (ownerArg === 'owner=forbidden') {
+          return failResult({
+            code: 1,
+            stdout: JSON.stringify({
+              data: { repository: null },
+              errors: [{ type: 'FORBIDDEN', message: 'denied' }],
+            }),
+          });
+        }
+        if (ownerArg === 'owner=msgmatch') {
+          return failResult({
+            code: 1,
+            stdout: JSON.stringify({
+              data: { repository: null },
+              errors: [{ type: 'OTHER', message: 'Could not resolve to a Repository' }],
+            }),
+          });
+        }
+        return failResult({
+          code: 1,
+          stdout: JSON.stringify({
+            data: { repository: null },
+            errors: [{ type: 'INTERNAL', message: 'backend unavailable' }],
+          }),
+        });
+      },
+    });
+    probe.setRepos(['notfound/r', 'forbidden/r', 'msgmatch/r', 'internal/r']);
+    await probe.settled();
+    expect(probe.current()?.repos.map((r) => [r.repo, r.state])).toEqual([
+      ['forbidden/r', 'no-write'],
+      ['internal/r', 'unknown'],
+      ['msgmatch/r', 'no-write'],
+      ['notfound/r', 'no-write'],
+    ]);
+  });
+
+  test('setRepos updates report on same-length swap, skips refresh on removal, and keeps report identity when empty list repeats', async () => {
+    let calls = 0;
+    const probe = new GithubPushProbe({
+      execGh: async (args) => {
+        calls += 1;
+        if (args[0] === 'auth') return okResult('Logged in to github.com account octo');
+        return okResult(JSON.stringify({ data: { repository: { viewerPermission: 'WRITE' } } }));
+      },
+    });
+
+    probe.setRepos([]);
+    await probe.settled();
+    const emptyReport = probe.current();
+    expect(emptyReport?.repos).toEqual([]);
+    const callsAfterEmpty = calls;
+    probe.setRepos([]);
+    expect(probe.current()).toBe(emptyReport);
+    expect(calls).toBe(callsAfterEmpty);
+
+    probe.setRepos(['octo/a', 'octo/b']);
+    await probe.settled();
+    const callsAfterPair = calls;
+    probe.setRepos(['octo/a']);
+    await probe.settled();
+    expect(calls).toBe(callsAfterPair);
+    expect(probe.current()?.repos.map((r) => r.repo)).toEqual(['octo/a']);
+
+    probe.setRepos(['octo/c']);
+    expect(probe.current()?.repos.map((r) => r.repo)).toEqual(['octo/c']);
+    await probe.settled();
+    expect(probe.current()?.repos.map((r) => [r.repo, r.state])).toEqual([['octo/c', 'write']]);
+  });
+
+  test('refresh returns change status, emits heartbeat freshness bump at 4m only with repos, and handles login changes on empty repos', async () => {
+    let now = 8_000_000;
+    let loggedIn = true;
+    const onChange = vi.fn();
+    const probe = new GithubPushProbe({
+      now: () => now,
+      onChange,
+      execGh: async (args) => {
+        if (args[0] === 'auth') {
+          return loggedIn
+            ? okResult('Logged in')
+            : failResult({ code: 1, stderr: 'not logged in' });
+        }
+        return okResult(JSON.stringify({ data: { repository: { viewerPermission: 'WRITE' } } }));
+      },
+    });
+
+    probe.setRepos([]);
+    await probe.settled();
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    now += 4 * 60_000;
+    expect(await probe.refresh()).toBe(false);
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    loggedIn = false;
+    expect(await probe.refresh()).toBe(true);
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(await probe.refresh()).toBe(false);
+    expect(onChange).toHaveBeenCalledTimes(2);
+
+    loggedIn = true;
+    probe.setRepos(['octo/app']);
+    await probe.settled();
+    const changesAfterRepo = onChange.mock.calls.length;
+
+    now += 60_000;
+    expect(await probe.refresh()).toBe(false);
+    expect(onChange).toHaveBeenCalledTimes(changesAfterRepo);
+
+    now += 3 * 60_000;
+    expect(await probe.refresh()).toBe(true);
+    expect(onChange).toHaveBeenCalledTimes(changesAfterRepo + 1);
+  });
+
+  test('coalesces concurrent refresh calls into a follow-up pass', async () => {
+    let releaseAuth: (() => void) | undefined;
+    let authCalls = 0;
+    const authProbe = new GithubPushProbe({
+      execGh: async (args) => {
+        if (args[1] === 'status') {
+          authCalls += 1;
+          if (authCalls === 1) {
+            await new Promise<void>((resolve) => {
+              releaseAuth = resolve;
+            });
+            return failResult({ code: 1, stderr: 'not logged in' });
+          }
+          return okResult('Logged in');
+        }
+        if (args[1] === 'token') return okResult('');
+        return okResult(JSON.stringify({ data: { repository: { viewerPermission: 'WRITE' } } }));
+      },
+    });
+    const first = authProbe.refresh();
+    await vi.waitFor(() => expect(releaseAuth).toBeDefined());
+    const queued = authProbe.refresh();
+    releaseAuth?.();
+    expect(await first).toBe(true);
+    expect(await queued).toBe(true);
+    expect(authCalls).toBe(2);
+    expect(authProbe.current()?.login).toBe('ok');
+  });
+
+  test('aborts cleanly before start, after auth, and during repo probing', async () => {
+    const preAborted = new AbortController();
+    preAborted.abort();
+    let preCalls = 0;
+    const p1 = new GithubPushProbe({
+      signal: preAborted.signal,
+      execGh: async () => {
+        preCalls += 1;
+        return okResult('Logged in');
+      },
+    });
+    expect(await p1.refresh()).toBe(false);
+    expect(preCalls).toBe(0);
+
+    const afterAuth = new AbortController();
+    let afterAuthGraphql = 0;
+    const p2 = new GithubPushProbe({
+      signal: afterAuth.signal,
+      execGh: async (args) => {
+        if (args[1] === 'status') {
+          afterAuth.abort();
+          return okResult('Logged in');
+        }
+        if (args[0] === 'auth') return okResult('');
+        afterAuthGraphql += 1;
+        return okResult(JSON.stringify({ data: { repository: { viewerPermission: 'WRITE' } } }));
+      },
+    });
+    p2.setRepos(['octo/a']);
+    await p2.settled();
+    expect(afterAuthGraphql).toBe(0);
+    expect(p2.current()).toBeUndefined();
+
+    const afterAuthDirect = new AbortController();
+    const p2Direct = new GithubPushProbe({
+      signal: afterAuthDirect.signal,
+      execGh: async (args) => {
+        if (args[1] === 'status') {
+          afterAuthDirect.abort();
+          return okResult('Logged in');
+        }
+        return okResult('');
+      },
+    });
+    expect(await p2Direct.refresh()).toBe(false);
+
+    const duringRepo = new AbortController();
+    let repoProbes = 0;
+    const p3 = new GithubPushProbe({
+      signal: duringRepo.signal,
+      execGh: async (args) => {
+        if (args[0] === 'auth') return okResult('Logged in');
+        repoProbes += 1;
+        duringRepo.abort();
+        return okResult(JSON.stringify({ data: { repository: { viewerPermission: 'WRITE' } } }));
+      },
+    });
+    p3.setRepos(['octo/1', 'octo/2', 'octo/3', 'octo/4', 'octo/5', 'octo/6']);
+    await p3.settled();
+    expect(repoProbes).toBeLessThan(6);
+    expect(p3.current()).toBeUndefined();
+
+    const duringRepoDirect = new AbortController();
+    const p3Direct = new GithubPushProbe({
+      signal: duringRepoDirect.signal,
+      execGh: async (args) => {
+        if (args[0] === 'auth') return okResult('Logged in');
+        duringRepoDirect.abort();
+        return okResult(JSON.stringify({ data: { repository: { viewerPermission: 'WRITE' } } }));
+      },
+    });
+    p3Direct.setRepos(['octo/only']);
+    expect(await p3Direct.refresh()).toBe(false);
+  });
 });
