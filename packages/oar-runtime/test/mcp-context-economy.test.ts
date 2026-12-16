@@ -7,9 +7,13 @@ import { type HostToolDefinition, startHostToolsBridge } from '../src/mcp.js';
 import { runStdioMcpBridge } from '../src/mcp-bridge.js';
 import { McpResultGate, QUERY_RESULT_TOOL_NAME } from '../src/mcp-result-gate.js';
 import {
+  buildEconomyToolsList,
+  MCP_CALL_TOOL_DESCRIPTOR,
   MCP_CALL_TOOL_NAME,
+  MCP_SEARCH_TOOLS_DESCRIPTOR,
   MCP_SEARCH_TOOLS_NAME,
   searchToolsBm25f,
+  tokenizeText,
 } from '../src/mcp-tool-economy.js';
 import { oarWorkerSessionOptions } from '../src/session-options.js';
 
@@ -775,4 +779,118 @@ describe('P1-1 measured clientInfo names pick the tools/list path', () => {
       }
     });
   }
+});
+
+describe('P1-1 mcp-tool-economy tokenizer, BM25F scoring, and descriptor formatting', () => {
+  test('tokenizes single CJK chars, bigrams, and handles non-object schema properties', () => {
+    expect(tokenizeText('')).toEqual([]);
+    expect(tokenizeText('测')).toEqual(['测']);
+    expect(tokenizeText('测试工具')).toEqual(['测试', '试工', '工具']);
+
+    const matches = searchToolsBm25f(
+      [
+        {
+          name: 'array_props_tool',
+          inputSchema: {
+            type: 'object',
+            properties: ['ignored'],
+          },
+        },
+        {
+          name: 'null_props_tool',
+          inputSchema: { type: 'object', properties: null },
+        },
+      ],
+      '0',
+    );
+    expect(matches).toEqual([]);
+  });
+
+  test('computes BM25F docFreq across name/desc/props, omits absent description, and skips zero-tf terms', () => {
+    const tools = [
+      {
+        name: 'alpha',
+        description: 'rare_desc_token',
+        inputSchema: { type: 'object', properties: { commonProp: { type: 'string' } } },
+      },
+      {
+        name: 'beta',
+        description: 'other text',
+        inputSchema: { type: 'object', properties: { commonProp: { type: 'string' } } },
+      },
+      {
+        name: 'gamma_bare',
+        inputSchema: { type: 'object', properties: {} },
+      },
+    ];
+
+    const descMatch = searchToolsBm25f(tools, 'rare_desc_token');
+    expect(descMatch).toHaveLength(1);
+    expect(descMatch[0]?.name).toBe('alpha');
+    expect(descMatch[0]?.description).toBe('rare_desc_token');
+
+    const propMatches = searchToolsBm25f(tools, 'commonProp rare_desc_token');
+    expect(propMatches.map((m) => m.name)).toEqual(['alpha', 'beta']);
+    expect(propMatches[0]?.score ?? 0).toBeGreaterThan(propMatches[1]?.score ?? 0);
+
+    const bareMatches = searchToolsBm25f(tools, 'gamma_bare');
+    expect(bareMatches).toHaveLength(1);
+    expect(Object.hasOwn(bareMatches[0] ?? {}, 'description')).toBe(false);
+  });
+
+  test('preserves meta-tool schema flags and keeps anthropic/alwaysLoad off non-Claude tool lists', () => {
+    expect(MCP_SEARCH_TOOLS_DESCRIPTOR.inputSchema.additionalProperties).toBe(false);
+    expect(MCP_SEARCH_TOOLS_DESCRIPTOR.annotations?.readOnlyHint).toBe(true);
+    expect(MCP_CALL_TOOL_DESCRIPTOR.inputSchema.additionalProperties).toBe(false);
+
+    const queryResultTool = {
+      name: QUERY_RESULT_TOOL_NAME,
+      description: 'Query stored result',
+      inputSchema: { type: 'object', properties: {} },
+      alwaysLoad: true,
+    };
+    const alwaysTool = {
+      name: 'pinned_tool',
+      description: 'Always loaded',
+      inputSchema: { type: 'object', properties: {} },
+      annotations: { readOnlyHint: true },
+      alwaysLoad: true,
+    };
+    const plainTool = {
+      name: 'plain_tool',
+      inputSchema: { type: 'object', properties: {} },
+    };
+
+    const directGeneric = buildEconomyToolsList({
+      permittedTools: [alwaysTool, plainTool],
+      clientName: 'codex-cli',
+      economy: { enabled: true, maxDirectTools: 10 },
+      queryResultTool,
+      hasStoredResults: false,
+    });
+    expect(directGeneric.find((t) => t.name === 'pinned_tool')?._meta).toBeUndefined();
+    expect(directGeneric.find((t) => t.name === 'pinned_tool')?.annotations).toEqual({
+      readOnlyHint: true,
+    });
+    expect(
+      Object.hasOwn(directGeneric.find((t) => t.name === 'plain_tool') ?? {}, 'annotations'),
+    ).toBe(false);
+    expect(directGeneric.find((t) => t.name === QUERY_RESULT_TOOL_NAME)?._meta).toBeUndefined();
+
+    const deferredGeneric = buildEconomyToolsList({
+      permittedTools: [alwaysTool, plainTool],
+      clientName: 'codex-cli',
+      economy: { enabled: true, maxDirectTools: 1 },
+      queryResultTool,
+      hasStoredResults: false,
+    });
+    expect(deferredGeneric.map((t) => t.name)).toEqual([
+      'pinned_tool',
+      MCP_SEARCH_TOOLS_NAME,
+      MCP_CALL_TOOL_NAME,
+      QUERY_RESULT_TOOL_NAME,
+    ]);
+    expect(deferredGeneric.find((t) => t.name === 'pinned_tool')?._meta).toBeUndefined();
+    expect(deferredGeneric.find((t) => t.name === QUERY_RESULT_TOOL_NAME)?._meta).toBeUndefined();
+  });
 });
