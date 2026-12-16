@@ -57,7 +57,6 @@ export interface TaskListMachine {
 export interface TaskListResult {
   readonly summary: string;
   readonly tasks: readonly TaskListItem[];
-  /** The team's computers and whether each is online now. Live state lives here, not in tool descriptions. */
   readonly machines: readonly TaskListMachine[];
   readonly total: number;
   readonly nextCursor: string | null;
