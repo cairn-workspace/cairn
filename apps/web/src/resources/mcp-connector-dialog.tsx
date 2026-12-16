@@ -1195,7 +1195,7 @@ function ManageConnectorDialog({
   const done = { label: t('完成'), onClick: onClose };
   const primary: FootAction = dirty
     ? {
-        label: pending ? t('正在保存…') : t('保存'),
+        label: t('保存'),
         onClick: save,
         disabled: pending || !canSubmit,
       }

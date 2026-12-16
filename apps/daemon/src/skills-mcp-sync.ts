@@ -299,44 +299,7 @@ function toStringRecord(val: unknown): Record<string, string> | undefined {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-function getSkillDirsForHarness(
-  harness: HarnessRuntime,
-  loc: { skillDirs: readonly string[] },
-): string[] {
-  const dirs = [...loc.skillDirs];
-  if (harness === 'antigravity' && !dirs.includes('~/.gemini/skills')) {
-    dirs.push('~/.gemini/skills');
-  }
-  return dirs;
-}
-
-function getMcpConfigPathsForHarness(
-  harness: HarnessRuntime,
-  loc: { mcpConfigPaths: readonly OarHarnessMcpConfigLocation[] },
-): OarHarnessMcpConfigLocation[] {
-  const paths = [...loc.mcpConfigPaths];
-  if (harness === 'opencode') {
-    const extras: OarHarnessMcpConfigLocation[] = [
-      { path: '~/.config/opencode/opencode.jsonc', format: 'opencode-json', scope: 'global' },
-      { path: 'opencode.jsonc', format: 'opencode-json', scope: 'project' },
-    ];
-    for (const extra of extras) {
-      if (!paths.some((p) => p.path === extra.path)) {
-        const jsonPath = extra.path.replace(/\.jsonc$/, '.json');
-        const idx = paths.findIndex((p) => p.path === jsonPath);
-        if (idx >= 0) {
-          paths.splice(idx, 0, extra);
-        } else {
-          paths.push(extra);
-        }
-      }
-    }
-  }
-  return paths;
-}
-
 function isHarnessPresent(
-  harness: HarnessRuntime,
   loc: {
     skillDirs: readonly string[];
     mcpConfigPaths: readonly OarHarnessMcpConfigLocation[];
@@ -345,7 +308,7 @@ function isHarnessPresent(
   projectDir?: string,
 ): boolean {
   const configRoot = join(homeDir, '.config');
-  for (const rawDir of getSkillDirsForHarness(harness, loc)) {
+  for (const rawDir of loc.skillDirs) {
     const expanded = expandConfigPath(rawDir, homeDir, projectDir);
     if (!expanded) continue;
     if (existsSync(expanded)) return true;
@@ -354,7 +317,7 @@ function isHarnessPresent(
       if (parent !== homeDir && parent !== configRoot && existsSync(parent)) return true;
     }
   }
-  for (const cfg of getMcpConfigPathsForHarness(harness, loc)) {
+  for (const cfg of loc.mcpConfigPaths) {
     const expanded = expandConfigPath(cfg.path, homeDir, projectDir);
     if (!expanded) continue;
     if (existsSync(expanded)) return true;
@@ -701,7 +664,7 @@ export async function discoverLocalSkillsAndMcp(
     const loc = OAR_HARNESS_CONFIG_LOCATIONS[harness];
     if (!loc) continue;
 
-    for (const rawDir of getSkillDirsForHarness(harness, loc)) {
+    for (const rawDir of loc.skillDirs) {
       const dir = expandConfigPath(rawDir, homeDir, opts.projectDir);
       if (!dir) continue;
       if (canonicalSkillRoot && resolve(dir) === resolve(canonicalSkillRoot)) continue;
@@ -717,7 +680,7 @@ export async function discoverLocalSkillsAndMcp(
       });
     }
 
-    for (const cfg of getMcpConfigPathsForHarness(harness, loc)) {
+    for (const cfg of loc.mcpConfigPaths) {
       const filePath = expandConfigPath(cfg.path, homeDir, opts.projectDir);
       if (!filePath) continue;
       let rawText = '';
@@ -963,7 +926,7 @@ export async function convergeSkillsAndMcp(opts: {
 
   const presentHarnesses = harnesses.filter((harness) => {
     const loc = OAR_HARNESS_CONFIG_LOCATIONS[harness];
-    return Boolean(loc && isHarnessPresent(harness, loc, homeDir, opts.projectDir));
+    return Boolean(loc && isHarnessPresent(loc, homeDir, opts.projectDir));
   });
 
   const canonicalRoot = expandConfigPath(CANONICAL_GLOBAL_SKILL_DIR, homeDir);
@@ -1007,7 +970,7 @@ export async function convergeSkillsAndMcp(opts: {
     for (const harness of presentHarnesses) {
       const loc = OAR_HARNESS_CONFIG_LOCATIONS[harness];
       if (!loc) continue;
-      for (const rawDir of getSkillDirsForHarness(harness, loc)) {
+      for (const rawDir of loc.skillDirs) {
         if (!rawDir.startsWith('~/')) continue;
         const rootDir = expandConfigPath(rawDir, homeDir, opts.projectDir);
         if (!rootDir) continue;
@@ -1081,7 +1044,7 @@ export async function convergeSkillsAndMcp(opts: {
   for (const harness of presentHarnesses) {
     const loc = OAR_HARNESS_CONFIG_LOCATIONS[harness];
     if (!loc) continue;
-    const mcpConfigs = getMcpConfigPathsForHarness(harness, loc);
+    const mcpConfigs = loc.mcpConfigPaths;
 
     if (harness === 'opencode') {
       for (const scope of ['global', 'project'] as const) {
@@ -1265,9 +1228,9 @@ export function computeLocalSkillsMcpFingerprint(
 
   for (const harness of harnesses) {
     const loc = OAR_HARNESS_CONFIG_LOCATIONS[harness];
-    if (!loc || !isHarnessPresent(harness, loc, homeDir, opts.projectDir)) continue;
+    if (!loc || !isHarnessPresent(loc, homeDir, opts.projectDir)) continue;
 
-    for (const rawDir of getSkillDirsForHarness(harness, loc)) {
+    for (const rawDir of loc.skillDirs) {
       if (!rawDir.startsWith('~/')) continue;
       const dir = expandConfigPath(rawDir, homeDir, opts.projectDir);
       if (!dir) continue;
@@ -1277,7 +1240,7 @@ export function computeLocalSkillsMcpFingerprint(
       fingerprintSkillRoot(dir, entries);
     }
 
-    for (const cfg of getMcpConfigPathsForHarness(harness, loc)) {
+    for (const cfg of loc.mcpConfigPaths) {
       const filePath = expandConfigPath(cfg.path, homeDir, opts.projectDir);
       if (!filePath) continue;
       const resolved = resolve(filePath);
