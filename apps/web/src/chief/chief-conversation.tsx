@@ -61,10 +61,19 @@ import type { MentionGroups } from '../overlay/mention-token.js';
 import { useServerDraft } from '../overlay/use-server-draft.js';
 import { turnRunIdOf } from '../runs/run-trace-link.js';
 import { type BubbleRun, bubbleRuns } from './bubble-runs.js';
+import {
+  buildDeliveryBindings,
+  type DeliveryFlowMode,
+  type DeliveryTodo,
+  type MergeNavMode,
+  type PendingMergeItem,
+  type ShipProjectMeta,
+} from './chief-delivery.js';
 import { ChiefStreamRow, chiefStreamRowKey, chiefStreamRowKeys } from './chief-message-rows.js';
 import { ChiefConnectionBanner, ChiefOutageBanner } from './chief-outage-banner.js';
 import { QuestionArrivals } from './chief-question.js';
 import { chiefRowShows } from './chief-row-kinds.js';
+import { PendingMergeStrip } from './chief-ship-receipt.js';
 import { foldTaskCards, todoGlanceOf } from './chief-task-refs.js';
 import { CompactionDialogHost } from './compaction-dialog.js';
 import { serverDraftBinding } from './composer-binding.js';
@@ -252,6 +261,14 @@ export interface ChiefConversationProps {
   notice?: ReactNode;
   focusMessageId?: string | null;
   onFocusMessage?: (found: boolean) => void;
+  todos?: readonly DeliveryTodo[];
+  projectsById?: ReadonlyMap<string, Partial<ShipProjectMeta>>;
+  deliveryFlow?: DeliveryFlowMode;
+  mergeNav?: MergeNavMode;
+  pendingMerges?: readonly PendingMergeItem[];
+  onJumpToMessage?: (messageId: string) => void;
+  onOpenTask?: (todoId: string) => void;
+  onFixtureShip?: (todoId: string, target: string | null) => void;
 }
 
 export const ChiefConversation = memo(function ChiefConversation({
@@ -288,6 +305,14 @@ export const ChiefConversation = memo(function ChiefConversation({
   notice,
   focusMessageId = null,
   onFocusMessage,
+  todos,
+  projectsById,
+  deliveryFlow = 'anchor',
+  mergeNav = 'panel',
+  pendingMerges,
+  onJumpToMessage,
+  onOpenTask,
+  onFixtureShip,
 }: ChiefConversationProps) {
   const questionPending = useQuestionPending();
   const { t } = useI18n();
@@ -692,6 +717,12 @@ export const ChiefConversation = memo(function ChiefConversation({
   const cardFailure =
     connected && chief.outage == null && queueWait === null ? (failure?.id ?? null) : null;
   const dayEarlier = day?.earlier ?? 0;
+  const [focusedDeliveryId, setFocusedDeliveryId] = useState<string | null>(null);
+  useEffect(() => {
+    if (focusedDeliveryId === null) return;
+    const timer = window.setTimeout(() => setFocusedDeliveryId(null), 2400);
+    return () => window.clearTimeout(timer);
+  }, [focusedDeliveryId]);
   const [earlierLayout, streamLayout] = useMemo(() => {
     const before = layoutStream(
       shownRows.slice(0, dayEarlier),
@@ -711,6 +742,31 @@ export const ChiefConversation = memo(function ChiefConversation({
       ),
     ] as const;
   }, [shownRows, dayEarlier, cardFailure, focusMessageId, disclosure]);
+  const effectiveTodos = todos ?? todosQ.data ?? [];
+  const deliveryBindings = useMemo(() => {
+    const projectMap = projectsById ?? new Map<string, Partial<ShipProjectMeta>>();
+    const earlierPart = buildDeliveryBindings(
+      earlierLayout.grouped,
+      earlierLayout.started,
+      effectiveTodos,
+      projectMap,
+    );
+    const currentPart = buildDeliveryBindings(
+      streamLayout.grouped,
+      streamLayout.started,
+      effectiveTodos,
+      projectMap,
+    );
+    if (earlierPart.byItem.size === 0) return currentPart.byItem;
+    return new Map([...earlierPart.byItem, ...currentPart.byItem]);
+  }, [
+    earlierLayout.grouped,
+    earlierLayout.started,
+    streamLayout.grouped,
+    streamLayout.started,
+    effectiveTodos,
+    projectsById,
+  ]);
   const focusStreamIndex = useMemo(() => {
     if (focusMessageId === null || focusMessageId === '') return null;
     const index = streamLayout.grouped.findIndex(
@@ -767,6 +823,7 @@ export const ChiefConversation = memo(function ChiefConversation({
           ) {
             setReaderLeft(false);
           }
+          setFocusedDeliveryId(focusMessageId);
           onFocusMessageRef.current?.(true);
         });
       });
@@ -805,6 +862,12 @@ export const ChiefConversation = memo(function ChiefConversation({
       continuesChannel={run?.continuesChannel === true}
       {...(started !== undefined ? { started } : {})}
       glancesReady={glancesReady}
+      delivery={deliveryBindings.get(item)}
+      deliveryFlow={deliveryFlow}
+      deliveryFocused={
+        focusedDeliveryId !== null && item.kind === 'robot' && item.id === focusedDeliveryId
+      }
+      onFixtureShip={onFixtureShip}
     />
   );
   const quickAfter =
@@ -992,6 +1055,19 @@ export const ChiefConversation = memo(function ChiefConversation({
         ) : (
           notice
         )}
+        {!hideComposer &&
+          composerReplacement == null &&
+          mergeNav === 'inline' &&
+          pendingMerges !== undefined &&
+          pendingMerges.length > 0 &&
+          onJumpToMessage !== undefined &&
+          onOpenTask !== undefined && (
+            <PendingMergeStrip
+              items={pendingMerges}
+              onJumpToMessage={onJumpToMessage}
+              onOpenTask={onOpenTask}
+            />
+          )}
         {!hideComposer && (
           <div
             {...drop.bind}

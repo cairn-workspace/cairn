@@ -37,7 +37,12 @@ import {
   type TaskItem,
   type TaskState,
 } from '../lib/markdown.js';
-import { ArtifactAttachment, isHtmlAttachmentKey } from './artifact-attachment.js';
+import {
+  ArtifactAttachment,
+  ChatImageComparison,
+  isHtmlAttachmentKey,
+  PrototypeEntryRow,
+} from './artifact-attachment.js';
 import { attachmentIdFromKey, COMPOSER_CHIP_LABEL } from './attachment-chip.js';
 import { type CodeToken, useCodeTokens } from './code-highlight.js';
 import { Segments } from './segments.js';
@@ -428,7 +433,15 @@ const BUBBLE_SPACED_GAP = 'mt-3';
 const ReplyContext = createContext(false);
 const GenuiMessageIdContext = createContext<string | undefined>(undefined);
 
-function MarkdownBlock({ block, depth }: { block: ChatBlock; depth: number }) {
+function MarkdownBlock({
+  block,
+  depth,
+  inlineTail,
+}: {
+  block: ChatBlock;
+  depth: number;
+  inlineTail?: ReactNode;
+}) {
   const reply = useContext(ReplyContext);
   const messageId = useContext(GenuiMessageIdContext);
   switch (block.kind) {
@@ -469,6 +482,18 @@ function MarkdownBlock({ block, depth }: { block: ChatBlock; depth: number }) {
     }
     case 'attachment':
       return <AttachmentBlock name={block.name} attachmentKey={block.key} />;
+    case 'image-compare':
+      return (
+        <div className="chat-md-attachment w-full">
+          <ChatImageComparison items={block.items} />
+        </div>
+      );
+    case 'prototype-entry':
+      return (
+        <div className="chat-md-attachment w-full">
+          <PrototypeEntryRow name={block.name} attachmentKey={block.key} />
+        </div>
+      );
     case 'images':
       return (
         <div className="flex flex-col items-start gap-2">
@@ -494,6 +519,7 @@ function MarkdownBlock({ block, depth }: { block: ChatBlock; depth: number }) {
       return (
         <p className="chat-para m-0">
           <Segments segments={block.segments} codeClassName="chat-code" />
+          {inlineTail != null && <> {inlineTail}</>}
         </p>
       );
   }
@@ -504,11 +530,13 @@ function MarkdownBlocks({
   depth,
   flow,
   spaced,
+  inlineTail,
 }: {
   blocks: ChatBlock[];
   depth: number;
   flow: Flow;
   spaced?: boolean[];
+  inlineTail?: ReactNode;
 }) {
   return blocks.map((block, i) => (
     <div
@@ -519,7 +547,11 @@ function MarkdownBlocks({
       )}
       data-kind={block.kind}
     >
-      <MarkdownBlock block={block} depth={depth} />
+      <MarkdownBlock
+        block={block}
+        depth={depth}
+        inlineTail={i === blocks.length - 1 ? inlineTail : undefined}
+      />
     </div>
   ));
 }
@@ -647,6 +679,7 @@ const isFullWidthBlock = (group: ChatBubbleGroup) =>
     (group.blocks[0].lang === 'diff' ||
       group.blocks[0].lang === 'patch' ||
       group.blocks[0].lang === 'genui')) ||
+    group.blocks[0]?.kind === 'image-compare' ||
     (group.blocks[0]?.kind === 'attachment' &&
       isHtmlAttachmentKey(group.blocks[0].key, group.blocks[0].name)));
 
@@ -665,6 +698,7 @@ function ReplyGroup({
   surface: ReplySurface | undefined;
   run: BubbleRun | undefined;
 }) {
+  const tailInLastPara = group.bubble && footer != null && group.blocks.at(-1)?.kind === 'para';
   const content = group.bubble ? (
     <div
       className={REPLY_TEXT_CLS}
@@ -672,8 +706,14 @@ function ReplyGroup({
       data-testid="chief-reply-bubble"
       {...(highlighted ? { 'data-reply-highlight': '' } : {})}
     >
-      <MarkdownBlocks blocks={group.blocks} depth={0} flow="bubble" spaced={group.spaced} />
-      {footer}
+      <MarkdownBlocks
+        blocks={group.blocks}
+        depth={0}
+        flow="bubble"
+        spaced={group.spaced}
+        inlineTail={tailInLastPara ? footer : undefined}
+      />
+      {!tailInLastPara && footer}
     </div>
   ) : (
     <>
@@ -754,6 +794,28 @@ export const ChatMarkdown = memo(function ChatMarkdown({
     if (joinsBelow) return 'first';
     return undefined;
   };
+  const lastBubbleIndex = groups === null ? -1 : groups.findLastIndex((group) => group.bubble);
+  const trailingBubbleFooter =
+    groups !== null && lastBubbleIndex === -1 && bubbleFooter != null ? (
+      <div className="relative w-fit max-w-full" data-slot="reply-block" data-bubble="true">
+        {surface !== undefined ? (
+          surface(
+            <div
+              className={REPLY_TEXT_CLS}
+              data-slot="reply-bubble"
+              data-testid="chief-reply-bubble"
+            >
+              {bubbleFooter}
+            </div>,
+            run === 'first' || run === 'middle' ? 'first' : undefined,
+          )
+        ) : (
+          <div className={REPLY_TEXT_CLS} data-slot="reply-bubble" data-testid="chief-reply-bubble">
+            {bubbleFooter}
+          </div>
+        )}
+      </div>
+    ) : null;
   const body =
     groups !== null ? (
       <div className="flex flex-col items-start gap-3" data-slot="reply-blocks">
@@ -762,11 +824,12 @@ export const ChatMarkdown = memo(function ChatMarkdown({
             key={i}
             group={group}
             highlighted={highlight?.(group) === true}
-            footer={i === groups.length - 1 ? bubbleFooter : null}
+            footer={i === lastBubbleIndex ? bubbleFooter : null}
             surface={surface}
             run={runOf(i)}
           />
         ))}
+        {trailingBubbleFooter}
       </div>
     ) : (
       <MarkdownBlocks blocks={blocks ?? []} depth={0} flow="prose" />

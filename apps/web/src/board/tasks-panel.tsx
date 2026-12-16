@@ -1,9 +1,10 @@
-import { IN_PROGRESS_PHASES, type OarSession } from '@cairn/shared';
+import { IN_PROGRESS_PHASES, type OarSession, type TaskShipConflictReason } from '@cairn/shared';
 import { cn } from 'cn';
-import { Archive, ChevronRight, CircleCheck, RotateCw, X } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { Archive, ArrowUpRight, ChevronRight, CircleCheck, RotateCw, X } from 'lucide-react';
+import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useApiMutations, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
+import type { PendingMergeItem } from '../chief/chief-delivery.js';
 import { useListFlip } from '../components/continuity-motion.js';
 import { RollNumber } from '../components/growth.js';
 import { ICON_BTN, ICON_BTN_ICON, IconTooltip } from '../components/icon-tooltip.js';
@@ -17,6 +18,7 @@ import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
 import { useI18n } from '../i18n/provider.js';
 import { useKeyCommand } from '../keymap/keymap.js';
+import { shipOarSession, taskShipConflictOf } from '../oar/api.js';
 import { groupHelpersByParent } from '../oar/helper-sessions.js';
 import { HelperSubRows } from '../oar/helper-sub-rows.js';
 import { oarSessionIdOfTodo } from '../oar/session-link.js';
@@ -25,6 +27,7 @@ import { DRAWER_ROW, DRAWER_SECTION_LABEL, ROW_STACK } from './drawer-rows.js';
 import { compactAge, relativeTime, shortDate } from './rel-time.js';
 import { StopAndDoneConfirm } from './stop-and-done-confirm.js';
 import { TaskRowMenu } from './task-row-menu.js';
+import { FINAL_SHIP_CONFLICTS, SHIP_CONFLICT_WORDS, ShipStateIcon } from './task-ship.js';
 import {
   ACTIVE_SECTIONS,
   type ActiveSection,
@@ -481,6 +484,148 @@ function PanelTaskRow({
   );
 }
 
+function PendingMergeRow({
+  item,
+  now,
+  onJumpToMessage,
+  onOpenThread,
+  onFixtureShip,
+}: {
+  item: PendingMergeItem;
+  now: number;
+  onJumpToMessage?: ((messageId: string) => void) | undefined;
+  onOpenThread: (id: string) => void;
+  onFixtureShip?: ((todoId: string, target: string | null) => void) | undefined;
+}) {
+  const { t } = useI18n();
+  const { live } = useLiveData();
+  const [pressed, setPressed] = useState<{ shipAt: number | null } | null>(null);
+  const moment = `${item.shipAt ?? ''}:${item.running}:${item.view.state}`;
+  const [refusal, setRefusal] = useState<{ reason: TaskShipConflictReason; moment: string } | null>(
+    null,
+  );
+  const refused = refusal !== null && refusal.moment === moment ? refusal.reason : null;
+  const pending =
+    pressed !== null &&
+    pressed.shipAt === item.shipAt &&
+    (item.view.state === 'ready' || item.view.state === 'failed');
+  const busy = pending || item.view.state === 'shipping';
+  const waiting = item.running && !busy;
+  const target = 'target' in item.view ? item.view.target : null;
+  const showShip = !(refused !== null && FINAL_SHIP_CONFLICTS.has(refused));
+
+  const pressShip = () => {
+    if (waiting || busy) return;
+    setRefusal(null);
+    setPressed({ shipAt: item.shipAt });
+    if (!live && onFixtureShip !== undefined) {
+      onFixtureShip(item.todo.id, target);
+      return;
+    }
+    shipOarSession(item.sessionId).then(
+      () => undefined,
+      (error: unknown) => {
+        setPressed(null);
+        const reason = taskShipConflictOf(error);
+        if (reason !== null) setRefusal({ reason, moment });
+        else toastError(t('未能开始合并，请重试。'), error);
+      },
+    );
+  };
+
+  const subtitle = (() => {
+    if (refused !== null && item.view.state !== 'shipping') return t(SHIP_CONFLICT_WORDS[refused]);
+    if (item.view.state === 'shipping') {
+      return target === null ? t('正在合并') : t('正在合并到 {target}', { target });
+    }
+    if (item.view.state === 'failed') {
+      return (
+        item.view.reason ?? (target === null ? t('未能合并') : t('未能合并到 {target}', { target }))
+      );
+    }
+    return target === null ? t('可合并') : t('合并到 {target}', { target });
+  })();
+
+  const jump = () => {
+    if (item.deliveryMessageId !== null && onJumpToMessage !== undefined) {
+      onJumpToMessage(item.deliveryMessageId);
+      return;
+    }
+    onOpenThread(item.todo.id);
+  };
+
+  return (
+    <div
+      data-testid="tasks-pending-merge-row"
+      data-todo-id={item.todo.id}
+      data-state={item.view.state}
+      className="group/merge flex min-h-11 w-full items-center gap-2 rounded-(--radius-control) px-2.5 py-1.5 transition-colors hover:bg-(--menu-hover)"
+    >
+      <button
+        type="button"
+        data-testid="tasks-pending-merge-jump"
+        onClick={jump}
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        {busy ? (
+          <RingSpinner className="size-4 flex-none" />
+        ) : (
+          <ShipStateIcon state={item.view.state} />
+        )}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-ui font-medium text-foreground">{item.todo.title}</span>
+          <span
+            className={cn(
+              'truncate text-caption tabular-nums',
+              item.view.state === 'failed' ? 'text-destructive' : 'text-content-secondary',
+            )}
+          >
+            {subtitle} · {compactAge(item.todo.phaseAt, now)}
+          </span>
+        </span>
+      </button>
+      <div className="flex flex-none items-center gap-1">
+        <IconTooltip
+          label={t('打开任务：{title}', { title: item.todo.title })}
+          side="top"
+          trigger={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              data-testid="tasks-pending-merge-open"
+              aria-label={t('打开任务：{title}', { title: item.todo.title })}
+              onClick={() => onOpenThread(item.todo.id)}
+              className="size-7 text-content-secondary hover:text-foreground pointer-coarse:size-11"
+            />
+          }
+        >
+          <ArrowUpRight aria-hidden="true" className="size-3.5" strokeWidth={1.75} />
+        </IconTooltip>
+        {showShip && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            data-testid="tasks-pending-merge-ship"
+            aria-disabled={busy || waiting || undefined}
+            aria-busy={busy || undefined}
+            onClick={pressShip}
+            className={cn(
+              'h-7 flex-none rounded-full px-2.5 text-caption font-medium pointer-coarse:h-11',
+              (busy || waiting) &&
+                'cursor-default bg-secondary/50 text-content-faint hover:bg-secondary/50 active:bg-secondary/50',
+            )}
+          >
+            {busy && <RingSpinner data-icon="inline-start" />}
+            {busy ? t('正在合并') : item.view.state === 'failed' ? t('重试') : t('合并')}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export interface TasksPanelProps {
   entries: readonly TaskEntry[];
   questions: readonly StandaloneQuestion[];
@@ -493,6 +638,9 @@ export interface TasksPanelProps {
   helperSessions?: readonly OarSession[] | undefined;
   onOpenHelper?: ((helper: OarSession, parentTodo: TaskEntry['todo']) => void) | undefined;
   readOnly?: boolean;
+  pendingMerges?: readonly PendingMergeItem[];
+  onJumpToMessage?: ((messageId: string) => void) | undefined;
+  onFixtureShip?: ((todoId: string, target: string | null) => void) | undefined;
 }
 
 /**
@@ -511,6 +659,9 @@ export function TasksPanel({
   helperSessions = [],
   onOpenHelper,
   readOnly = false,
+  pendingMerges = [],
+  onJumpToMessage,
+  onFixtureShip,
 }: TasksPanelProps) {
   const { t } = useI18n();
   const groups = bySection(entries);
@@ -650,6 +801,25 @@ export function TasksPanel({
     <p className="m-0 flex h-8 items-center px-3 text-ui text-content-secondary">{text}</p>
   );
 
+  const pendingMergeSection = pendingMerges.length > 0 && (
+    <section data-testid="tasks-pending-merge" data-section="pending_merge" className={ROW_STACK}>
+      <h3 className={DRAWER_SECTION_LABEL}>
+        {t('待合并')}
+        <span className="tabular-nums text-(--waiting-ink)">{pendingMerges.length}</span>
+      </h3>
+      {pendingMerges.map((item) => (
+        <PendingMergeRow
+          key={item.todo.id}
+          item={item}
+          now={now}
+          onJumpToMessage={onJumpToMessage}
+          onOpenThread={onOpenThread}
+          onFixtureShip={onFixtureShip}
+        />
+      ))}
+    </section>
+  );
+
   return (
     <div ref={listRef} className="flex flex-col gap-3 px-2 pt-1 pb-4">
       <QueryBoundary
@@ -665,41 +835,53 @@ export function TasksPanel({
           <div className="flex flex-col gap-2">
             {ACTIVE_SECTIONS.map((section) => {
               const n = count(section);
-              if (n === 0) return null;
-              return (
-                <section
-                  key={section}
-                  data-testid="tasks-section"
-                  data-section={section}
-                  className={ROW_STACK}
-                >
-                  <SectionHeader
-                    section={section}
-                    count={n}
-                    flash={received(section)}
-                    action={
-                      !readOnly && section === 'failed' ? (
-                        <Button
-                          variant="ghost"
-                          size="xs"
-                          data-testid="failed-archive-all"
-                          disabled={archivingFailed}
-                          onClick={() => void archiveAllFailed()}
-                          className="h-6 px-2 text-caption font-normal text-content-secondary hover:text-foreground"
-                        >
-                          {t('全部归档')}
-                        </Button>
-                      ) : null
-                    }
-                  />
-                  {section === 'needs_input' && questionRows}
-                  {groups[section].map(row)}
-                </section>
-              );
+              const renderedSection =
+                n === 0 ? null : (
+                  <section
+                    key={section}
+                    data-testid="tasks-section"
+                    data-section={section}
+                    className={ROW_STACK}
+                  >
+                    <SectionHeader
+                      section={section}
+                      count={n}
+                      flash={received(section)}
+                      action={
+                        !readOnly && section === 'failed' ? (
+                          <Button
+                            variant="ghost"
+                            size="xs"
+                            data-testid="failed-archive-all"
+                            disabled={archivingFailed}
+                            onClick={() => void archiveAllFailed()}
+                            className="h-6 px-2 text-caption font-normal text-content-secondary hover:text-foreground"
+                          >
+                            {t('全部归档')}
+                          </Button>
+                        ) : null
+                      }
+                    />
+                    {section === 'needs_input' && questionRows}
+                    {groups[section].map(row)}
+                  </section>
+                );
+              if (section === 'needs_input') {
+                return (
+                  <Fragment key={section}>
+                    {renderedSection}
+                    {pendingMergeSection}
+                  </Fragment>
+                );
+              }
+              return renderedSection;
             })}
           </div>
         ) : (
-          note(t('现在没有进行中的任务'))
+          <>
+            {note(t('现在没有进行中的任务'))}
+            {pendingMergeSection}
+          </>
         )}
         <div className={ROW_STACK}>
           <FoldSection

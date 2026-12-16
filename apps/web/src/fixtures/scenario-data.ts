@@ -2,6 +2,7 @@ import type { TeamRoutingSettings } from '@cairn/shared';
 import { accountsDefault, accountsEmpty, accountsNoRunner } from './accounts.js';
 import { activityFixture } from './activity.js';
 import { chiefBubbleRuns } from './chief-bubble-runs.js';
+import { chiefDeliveryLab } from './chief-delivery-lab.js';
 import { chiefDraft, sidebarA, sidebarRef } from './chief-draft.js';
 import { CHIEF_FILES_SCENARIOS } from './chief-files.js';
 import { CHIEF_MARK_SCENARIOS } from './chief-mark.js';
@@ -475,6 +476,7 @@ const scenarios = {
   'archived-project-view': sidebarArchived,
   'secrets-list': secretsList,
   'chief-agent-chip': chiefAgentChip,
+  'chief-delivery-lab': chiefDeliveryLab,
   'fab-avatar': chiefFabAvatar,
   'fab-avatar-override': chiefFabAvatarOverride,
   ...CHIEF_MARK_SCENARIOS,

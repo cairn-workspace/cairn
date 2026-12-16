@@ -11,6 +11,7 @@ import { cn } from 'cn';
 import { CircleAlert, CircleStop } from 'lucide-react';
 import {
   type CSSProperties,
+  Fragment,
   memo,
   type ReactNode,
   useCallback,
@@ -63,8 +64,10 @@ import { settingsHref } from '../settings/settings-href.js';
 import { isApprovalRequest } from './approval-card-model.js';
 import { BrowserEntryRow } from './browser-entry-row.js';
 import { ChatBlockRow } from './chat-block-row.js';
+import type { DeliveryFlowMode, MessageDeliveryBinding } from './chief-delivery.js';
 import { PendingQuestion } from './chief-question.js';
 import { chiefRowShows } from './chief-row-kinds.js';
+import { ChiefShipReceipt, DeliveryTurnAnchor } from './chief-ship-receipt.js';
 import { TaskTrunk } from './chief-task-trunk.js';
 import { useCompactionOpen } from './compaction-dialog.js';
 import { imPlatformLabel } from './im-channel.js';
@@ -239,6 +242,37 @@ function TaskStartedRow({ todoId, title }: { todoId: string; title: string | nul
   );
 }
 
+function TaskFailureRow({ item }: { item: Extract<GroupedRow['item'], { kind: 'task-failure' }> }) {
+  const { t } = useI18n();
+  const glance = useContext(TodoGlanceContext)?.get(item.todoId);
+  const taskTitle = item.title ?? glance?.title;
+  return (
+    <MessageScrollerItem style={SCROLLER_ITEM_STYLE} className="my-3">
+      <NoticeLine
+        tone="danger"
+        testId="chief-task-failure"
+        label={
+          taskTitle !== undefined && taskTitle !== ''
+            ? t('{title} 失败：{summary}', { title: taskTitle, summary: item.summary })
+            : item.summary
+        }
+        detail={item.detail !== undefined ? { lines: [], raw: item.detail } : undefined}
+        detailTestId="chief-task-failure-raw"
+        actions={
+          <>
+            {item.detail === undefined && item.runId !== undefined && (
+              <RunTraceLink runId={item.runId} />
+            )}
+            <ThreadLink todoId={item.todoId} className={NOTICE_ACTION_CLS}>
+              {t('查看任务')}
+            </ThreadLink>
+          </>
+        }
+      />
+    </MessageScrollerItem>
+  );
+}
+
 function HandoffRow({ todoId }: { todoId: string }) {
   const { t } = useI18n();
   const glance = useContext(TodoGlanceContext)?.get(todoId);
@@ -299,6 +333,7 @@ export function chiefStreamRowKey(item: GroupedRow['item'], index: number): stri
     case 'own-browser-setup':
     case 'secret-request':
     case 'task-card':
+    case 'task-failure':
     case 'runner-offline':
     case 'stopped':
     case 'error':
@@ -323,6 +358,10 @@ interface ChiefStreamRowProps {
   continuesChannel?: boolean;
   started?: readonly string[];
   glancesReady?: boolean;
+  delivery?: MessageDeliveryBinding | undefined;
+  deliveryFlow?: DeliveryFlowMode;
+  deliveryFocused?: boolean;
+  onFixtureShip?: ((todoId: string, target: string | null) => void) | undefined;
 }
 
 const NO_TASKS: readonly string[] = [];
@@ -582,6 +621,10 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   continuesChannel = false,
   started = NO_TASKS,
   glancesReady = true,
+  delivery,
+  deliveryFlow = 'anchor',
+  deliveryFocused = false,
+  onFixtureShip,
 }: ChiefStreamRowProps) {
   const { t, locale } = useI18n();
   const highlightedSource = useContext(ReplySourceHighlightContext);
@@ -660,6 +703,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   if (item.kind === 'own-browser-setup') return <OwnBrowserSetupCard item={item} />;
   if (item.kind === 'secret-request') return <SecretRequestCard item={item} />;
   if (item.kind === 'task-card') return <TaskStartedRow todoId={item.todoId} title={item.title} />;
+  if (item.kind === 'task-failure') return <TaskFailureRow item={item} />;
   if (item.kind === 'runner-offline') return <RunnerOfflineRow notice={item.notice} />;
   if (item.kind === 'memory-receipt') return <MemoryReceiptRow item={item} />;
   if (item.kind === 'note')
@@ -896,7 +940,22 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
           text: whole,
           ...(resolvedMachine !== undefined ? { machine: resolvedMachine } : {}),
         };
-  const hasBody = hasStreamingText || whole.trim() !== '';
+  const shipItems = delivery !== undefined && !hasStreamingText ? delivery.shipItems : [];
+  const inlineShipFooter =
+    shipItems.length > 0 ? (
+      <span data-testid="chief-delivery-receipts" className="inline">
+        {shipItems.map((shipItem, idx) => (
+          <Fragment key={shipItem.todo.id}>
+            {idx > 0 && ' · '}
+            <ChiefShipReceipt item={shipItem} onFixtureShip={onFixtureShip} />
+          </Fragment>
+        ))}
+      </span>
+    ) : null;
+  const paragraphs = robotItem?.paragraphs ?? [];
+  const hasBullets = robotItem?.bullets != null && robotItem.bullets.length > 0;
+  const tailInLastParagraph = inlineShipFooter !== null && paragraphs.length > 0 && !hasBullets;
+  const hasBody = hasStreamingText || whole.trim() !== '' || inlineShipFooter !== null;
   const pureHtmlAttachment =
     robotItem !== null &&
     markdown != null &&
@@ -916,6 +975,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
           fileMessageId={robotItem?.workspaceFileLinks === true ? robotItem.id : undefined}
           filePaths={robotItem?.workspaceFilePaths}
           bubbles
+          bubbleFooter={inlineShipFooter}
           run={replyRun}
           surface={animateEnter ? ENTERING_COORDINATOR_SURFACE : STATIC_COORDINATOR_SURFACE}
           highlight={sourceHighlighted ? highlightReplyGroup : undefined}
@@ -937,29 +997,32 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
           )}
           {...(sourceHighlighted ? { [REPLY_HIGHLIGHT_ATTR]: '' } : {})}
         >
-          {(robotItem?.paragraphs ?? []).map((p, j) => (
+          {paragraphs.map((p, j) => (
             <p key={j} className={j > 0 ? 'mt-3' : undefined}>
               <Segments segments={p} />
+              {tailInLastParagraph && j === paragraphs.length - 1 && <> {inlineShipFooter}</>}
             </p>
           ))}
-          {robotItem?.bullets != null && robotItem.bullets.length > 0 && (
+          {hasBullets && (
             <ul className="mt-1 list-disc ps-5">
-              {robotItem.bullets.map((b, j) => (
+              {robotItem.bullets?.map((b, j) => (
                 <li key={`b${j}`}>
                   <Segments segments={b} />
                 </li>
               ))}
             </ul>
           )}
+          {!tailInLastParagraph && inlineShipFooter}
         </div>
       </MessageBubble>
     );
   return (
     <MessageScrollerItem messageId={robotItem?.id} style={SCROLLER_ITEM_STYLE}>
       <Message
-        className={messageRowCls(
-          joinsPrev && started.length === 0,
-          blockGap && started.length === 0,
+        className={cn(
+          messageRowCls(joinsPrev && started.length === 0, blockGap && started.length === 0),
+          deliveryFocused &&
+            'rounded-(--radius-card) bg-(--spot-soft) transition-colors duration-(--dur-base)',
         )}
         data-testid="chief-msg"
         data-run={runAttr(joinsPrev, joinsNext)}
@@ -972,6 +1035,13 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
           data-testid="chief-msg-col"
         >
           <TaskTrunk todoIds={started} live={hasStreamingText} ready={glancesReady} />
+          {deliveryFlow === 'anchor' && delivery?.anchorTodo != null && !hasStreamingText && (
+            <DeliveryTurnAnchor
+              todo={delivery.anchorTodo}
+              projectName={delivery.anchorProjectName}
+              createdAt={robotItem?.createdAt}
+            />
+          )}
           {hasBody &&
             (pureHtmlAttachment ? (
               bubble

@@ -1,12 +1,18 @@
-import type { DiffGlance, GlanceLine } from '@cairn/shared';
+import type { DiffGlance, DocumentDiffFile, GlanceLine } from '@cairn/shared';
 import { cn } from 'cn';
-import { SquareArrowOutUpRight } from 'lucide-react';
-import { type ReactNode, useMemo } from 'react';
+import { ChevronDown, FileDiff, SquareArrowOutUpRight } from 'lucide-react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { threadHrefFrom } from '../../board/thread-copy.js';
 import { DiffFileBody } from '../../detail/docpane.js';
 import { useI18n } from '../../i18n/provider.js';
-import { fenceGlances, glanceDiffFile } from '../../lib/diff-format.js';
+import {
+  diffFileFromParsed,
+  fenceGlances,
+  glanceDiffFile,
+  parseFenceDiffFiles,
+} from '../../lib/diff-format.js';
+import { truncateMiddle } from '../../lib/truncate-middle.js';
 import { FileGlyph } from '../file-glyph.js';
 import { IconTooltip } from '../icon-tooltip.js';
 import { Button } from '../ui/button.js';
@@ -136,9 +142,90 @@ export function DiffGlanceSkeleton({ path, rows = 6 }: { path: string | null; ro
   );
 }
 
+function CollapsibleDiffBlock({ files }: { files: readonly DocumentDiffFile[] }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const totalAdditions = files.reduce((sum, file) => sum + file.additions, 0);
+  const totalDeletions = files.reduce((sum, file) => sum + file.deletions, 0);
+  const firstFile = files[0];
+  const label =
+    files.length === 1 && firstFile !== undefined
+      ? truncateMiddle(firstFile.path, 48)
+      : t('{n} 个文件改动', { n: files.length });
+
+  return (
+    <div className={FRAME_CLS} data-testid="diff-fold-block" data-open={open ? 'true' : 'false'}>
+      <button
+        type="button"
+        data-testid="diff-fold-toggle"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+        className="flex min-h-9 w-full min-w-0 cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover) pointer-coarse:min-h-11"
+      >
+        <span className="flex min-w-0 flex-1 items-center gap-2">
+          <FileDiff aria-hidden="true" className="size-4 flex-none text-content-secondary" />
+          <span
+            data-testid="diff-fold-title"
+            title={files.map((file) => file.path).join(', ')}
+            className="min-w-0 flex-1 truncate font-medium text-foreground"
+          >
+            {label}
+          </span>
+        </span>
+        <span className="flex flex-none items-center gap-2 font-mono text-caption tabular-nums">
+          <span className="text-(--diff-add-fg)">+{totalAdditions}</span>
+          <span className="text-destructive">−{totalDeletions}</span>
+          <ChevronDown
+            aria-hidden="true"
+            className={cn(
+              'size-4 text-content-secondary transition-transform duration-(--dur-fast)',
+              open && 'rotate-180',
+            )}
+          />
+        </span>
+      </button>
+      {open && (
+        <div data-testid="diff-fold-body" className="border-t border-border">
+          {files.map((file) => (
+            <div key={file.path} className="border-b border-border last:border-b-0">
+              <div className="flex h-8 items-center justify-between gap-2 bg-secondary/40 px-3 text-caption">
+                <span className="flex min-w-0 flex-1 items-center gap-1.5 text-content-secondary">
+                  <FileGlyph name={file.path} />
+                  <span title={file.path} className="min-w-0 truncate font-mono text-foreground">
+                    {truncateMiddle(file.path, 48)}
+                  </span>
+                </span>
+                <span className="flex flex-none items-center gap-1.5 font-mono tabular-nums">
+                  <span className="text-(--diff-add-fg)">+{file.additions}</span>
+                  <span className="text-destructive">−{file.deletions}</span>
+                </span>
+              </div>
+              <div className="w-full min-w-0 overflow-x-auto overscroll-x-contain py-1">
+                <DiffFileBody file={diffFileFromParsed(file)} showFull={false} glance />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function DiffFence({ text, fallback }: { text: string; fallback: ReactNode }) {
+  const parsedFiles = useMemo(() => parseFenceDiffFiles(text), [text]);
   const glances = useMemo(() => fenceGlances(text), [text]);
-  if (glances.length === 0) return fallback;
+  const totalLines = useMemo(
+    () =>
+      parsedFiles.reduce(
+        (sum, file) => sum + file.hunks.reduce((hunkSum, hunk) => hunkSum + hunk.lines.length, 0),
+        0,
+      ),
+    [parsedFiles],
+  );
+  if (parsedFiles.length === 0 || glances.length === 0) return fallback;
+  if (parsedFiles.length > 1 || totalLines > 6) {
+    return <CollapsibleDiffBlock files={parsedFiles} />;
+  }
   return (
     <div className="flex flex-col gap-3">
       {glances.map((glance) => (

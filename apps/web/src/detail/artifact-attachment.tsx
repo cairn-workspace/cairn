@@ -1,6 +1,6 @@
 import { attachmentExtOf, isVideoExt } from '@cairn/shared';
 import { cn } from 'cn';
-import { Maximize2 } from 'lucide-react';
+import { ArrowUpRight, Globe, Maximize2 } from 'lucide-react';
 import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { useArtifactOf } from '../api/hooks.js';
@@ -294,6 +294,113 @@ function stripExt(name: string): string {
   return ext === '' ? name : name.slice(0, -(ext.length + 1));
 }
 
+function ImageAttachment({
+  name,
+  attachmentKey,
+  onOpen,
+  testId,
+}: {
+  name: string;
+  attachmentKey: string;
+  onOpen: (() => void) | undefined;
+  testId: string;
+}) {
+  const { src } = useAttachmentFiles(attachmentKey, { name });
+  return <ChatImage src={src} alt={name} name={name} onOpen={onOpen} testId={testId} />;
+}
+
+export function ChatImageComparison({
+  items,
+}: {
+  items: readonly { name: string; key: string }[];
+}) {
+  const openFile = useContext(OpenFileContext);
+  return (
+    <div data-testid="chat-image-compare" className="grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
+      {items.map((item) => {
+        const label = stripExt(item.name);
+        const onOpen =
+          openFile === undefined ? undefined : () => openFile({ name: item.name, key: item.key });
+        return (
+          <figure
+            key={item.key}
+            data-testid="chat-compare-item"
+            className="m-0 flex min-w-0 flex-col gap-1.5"
+          >
+            <ImageAttachment
+              name={item.name}
+              attachmentKey={item.key}
+              onOpen={onOpen}
+              testId="chat-compare-image"
+            />
+            <figcaption
+              data-testid="chat-compare-caption"
+              title={label}
+              className="truncate text-caption text-content-secondary"
+            >
+              {label}
+            </figcaption>
+          </figure>
+        );
+      })}
+    </div>
+  );
+}
+
+function ensureHtmlFileName(name: string, key: string): string {
+  const lower = name.toLowerCase();
+  if (lower.endsWith('.html') || lower.endsWith('.htm')) return name;
+  const ext = attachmentExtOf(key);
+  return ext === 'htm' ? `${name}.htm` : `${name}.html`;
+}
+
+export function PrototypeEntryRow({
+  name,
+  attachmentKey,
+}: {
+  name: string;
+  attachmentKey: string;
+}) {
+  const { t } = useI18n();
+  const { live } = useLiveData();
+  const openFile = useContext(OpenFileContext);
+  const { search } = useLocation();
+  const artifact = useArtifactOf(attachmentIdFromKey(attachmentKey), live).data;
+  const displayTitle = stripExt(artifact?.fileName ?? name);
+  const targetName = ensureHtmlFileName(artifact?.fileName ?? name, attachmentKey);
+  const active = artifactTargetOf(new URLSearchParams(search))?.key === attachmentKey;
+  const open =
+    openFile === undefined ? undefined : () => openFile({ name: targetName, key: attachmentKey });
+
+  return (
+    <Button
+      variant="ghost"
+      data-testid="chat-prototype-entry"
+      data-active={active || undefined}
+      disabled={open === undefined}
+      onClick={open}
+      className={cn(
+        'flex h-auto min-h-11 w-fit max-w-[min(100%,32rem)] items-center justify-start gap-3 rounded-(--radius-control) bg-group px-3.5 py-2 text-left font-normal whitespace-normal hover:bg-(--hover-1) dark:hover:bg-(--hover-1)',
+        active && 'ring-1 ring-(--text-secondary)',
+      )}
+    >
+      <Globe aria-hidden="true" className="size-4 flex-none text-content-secondary" />
+      <span className="flex min-w-0 flex-1 flex-col text-left">
+        <span
+          data-testid="chat-prototype-title"
+          className="truncate text-ui font-medium text-foreground"
+        >
+          {displayTitle}
+        </span>
+        <span className="truncate text-caption text-content-secondary">
+          {t('交互原型 · 在面板预览')}
+        </span>
+      </span>
+      <ArrowUpRight aria-hidden="true" className="size-4 flex-none text-content-secondary" />
+    </Button>
+  );
+}
+
 export function ArtifactAttachment({
   name,
   attachmentKey,
@@ -308,7 +415,12 @@ export function ArtifactAttachment({
   const src = attachmentUrl(attachmentKey);
   if (isImageAttachmentKey(attachmentKey, name)) {
     return (
-      <ChatImage src={src} alt={name} name={name} onOpen={open} testId="chat-artifact-image" />
+      <ImageAttachment
+        name={name}
+        attachmentKey={attachmentKey}
+        onOpen={open}
+        testId="chat-artifact-image"
+      />
     );
   }
   if (isVideoAttachmentKey(attachmentKey, name)) {

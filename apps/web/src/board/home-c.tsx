@@ -33,6 +33,14 @@ import {
   useMentionGroups,
 } from '../chief/chief-conversation.js';
 import {
+  collectPendingMergeItems,
+  deliveryMessageMapFromStream,
+  fixtureShipStore,
+  readDeliveryFlowMode,
+  readMergeNavMode,
+  type ShipProjectMeta,
+} from '../chief/chief-delivery.js';
+import {
   CoordinatorGlyph,
   setCoordinatorIcon,
   useCoordinatorIcon,
@@ -846,9 +854,46 @@ export const HomeC = memo(function HomeC({
       { replace: true, state: null },
     );
   }, [composeAt, loaded, navigate, location.pathname, location.search]);
+  const fixtureShipVersion = useSyncExternalStore(
+    fixtureShipStore.subscribe,
+    fixtureShipStore.getSnapshot,
+    fixtureShipStore.getSnapshot,
+  );
+  const effectiveTodos = useMemo(
+    () => (live || fixtureShipVersion < 0 ? todos : fixtureShipStore.apply(todos)),
+    [live, todos, fixtureShipVersion],
+  );
+  const deliveryFlow = readDeliveryFlowMode(location.search);
+  const mergeNav = readMergeNavMode(location.search);
+  const projectsById = useMemo(() => {
+    const map = new Map<string, Partial<ShipProjectMeta>>();
+    if (live) {
+      for (const proj of projectsQuery.data ?? []) {
+        map.set(proj.id, {
+          id: proj.id,
+          name: proj.name,
+          repoKind: proj.repoKind,
+          baseBranch: proj.baseBranch,
+          shipInstruction: proj.shipInstruction,
+        });
+      }
+      return map;
+    }
+    const defaultBranch = activeScenarioFixture.project?.defaultBranch ?? 'main';
+    const repoKind = activeScenarioFixture.project?.repoKind ?? 'github';
+    for (const proj of listFixtureProjects(activeScenarioFixture, archiveEdits)) {
+      map.set(proj.id, {
+        id: proj.id,
+        name: proj.name,
+        repoKind,
+        baseBranch: defaultBranch,
+      });
+    }
+    return map;
+  }, [live, projectsQuery.data, activeScenarioFixture, archiveEdits]);
   const scoped = useMemo(
-    () => todos.filter((todo) => projectId === null || todo.projectId === projectId),
-    [todos, projectId],
+    () => effectiveTodos.filter((todo) => projectId === null || todo.projectId === projectId),
+    [effectiveTodos, projectId],
   );
   const channelGreeting =
     projectName === null
@@ -920,15 +965,26 @@ export const HomeC = memo(function HomeC({
     </QuestionScopeContext.Provider>
   );
   const todoGlances = useMemo(
-    () => new Map(todos.map((todo) => [todo.id, todoGlanceOf(todo)])),
-    [todos],
+    () => new Map(effectiveTodos.map((todo) => [todo.id, todoGlanceOf(todo)])),
+    [effectiveTodos],
   );
+  const deliveryMessageByTodoId = useMemo(
+    () => deliveryMessageMapFromStream(conversation, effectiveTodos),
+    [conversation, effectiveTodos],
+  );
+  const pendingMerges = useMemo(
+    () => collectPendingMergeItems(scoped, projectsById, deliveryMessageByTodoId),
+    [scoped, projectsById, deliveryMessageByTodoId],
+  );
+  const onFixtureShip = live
+    ? undefined
+    : (todoId: string, target: string | null) => fixtureShipStore.trigger(todoId, target);
   const scopedTasks = useMemo(
     () =>
       archived !== null && projectId !== null
-        ? tasksForArchivedProject(todos, projectId)
+        ? tasksForArchivedProject(effectiveTodos, projectId)
         : scopeTasks(tasks, projectId),
-    [archived, projectId, todos, tasks],
+    [archived, projectId, effectiveTodos, tasks],
   );
   const badge = needsYouBadge(scopedTasks.entries, scopedTasks.questions);
   const openQuestion = (question: QuestionTarget) => {
@@ -983,6 +1039,24 @@ export const HomeC = memo(function HomeC({
       clearJumpParam();
     },
     [clearJumpParam, t],
+  );
+  const jumpToDeliveryMessage = useCallback(
+    (messageId: string) => {
+      if (!wide && sidePanelStore.isShown()) sidePanelStore.collapse();
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set(MESSAGE_PARAM, messageId);
+          if (!wide) {
+            next.delete(PANE_PARAM);
+            next.delete(TASK_PARAM);
+          }
+          return next;
+        },
+        { replace: true, state: location.state },
+      );
+    },
+    [setSearchParams, wide, location.state],
   );
   useEffect(() => {
     if (jumpMessageId === null || jumpMessageId === '') return;
@@ -1344,6 +1418,9 @@ export const HomeC = memo(function HomeC({
         query={tasksQuery}
         onOpenThread={openTaskView}
         readOnly={archived !== null}
+        pendingMerges={mergeNav === 'panel' ? pendingMerges : []}
+        onJumpToMessage={jumpToDeliveryMessage}
+        onFixtureShip={onFixtureShip}
       />
     ) : null;
 
@@ -2235,6 +2312,14 @@ export const HomeC = memo(function HomeC({
               earlier={surface.earlier}
               onSettings={openChiefModelSetup}
               todoGlances={todoGlances}
+              todos={effectiveTodos}
+              projectsById={projectsById}
+              deliveryFlow={deliveryFlow}
+              mergeNav={mergeNav}
+              pendingMerges={pendingMerges}
+              onJumpToMessage={jumpToDeliveryMessage}
+              onOpenTask={openTaskView}
+              onFixtureShip={onFixtureShip}
               draftScope={chiefDraftScope}
               draftStorageKey={chiefDraftStorageKey}
               prefill={prefill}

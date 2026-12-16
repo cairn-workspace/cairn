@@ -37,6 +37,8 @@ export type ChatBlock =
       offset?: number;
     }
   | { kind: 'attachment'; name: string; key: string }
+  | { kind: 'image-compare'; items: { name: string; key: string }[] }
+  | { kind: 'prototype-entry'; name: string; key: string }
   /** A paragraph of nothing but Markdown images of runner files: each segment carries `workspaceFile.image`. */
   | { kind: 'images'; segments: DocSegment[] }
   | { kind: 'rule' }
@@ -366,6 +368,43 @@ function attachmentOf(paragraph: Tokens.Paragraph): ChatBlock | null {
   return { kind: 'attachment', name: (only as Tokens.Image).text, key: target[1] ?? '' };
 }
 
+function imageAttachmentsOf(paragraph: Tokens.Paragraph): ChatBlock | null {
+  const tokens = paragraph.tokens.filter(
+    (token) => token.type !== 'br' && !(token.type === 'text' && token.raw.trim() === ''),
+  );
+  if (tokens.length < 2 || tokens.some((token) => token.type !== 'image')) return null;
+  const items: { name: string; key: string }[] = [];
+  for (const token of tokens) {
+    const image = token as Tokens.Image;
+    const target = ATTACHMENT_TARGET.exec(image.href);
+    if (target === null) return null;
+    const key = target[1] ?? '';
+    const ext = attachmentExtOf(key) || attachmentExtOf(image.text);
+    if (!isImageAttachmentExt(ext)) return null;
+    items.push({ name: image.text, key });
+  }
+  return { kind: 'image-compare', items };
+}
+
+function prototypeEntryOf(paragraph: Tokens.Paragraph): ChatBlock | null {
+  const [only, ...rest] = paragraph.tokens.filter(
+    (token) => !(token.type === 'text' && token.raw.trim() === ''),
+  );
+  if (only === undefined || rest.length > 0 || only.type !== 'link') return null;
+  const link = only as Tokens.Link;
+  const target = ATTACHMENT_TARGET.exec(link.href);
+  if (target === null) return null;
+  const key = target[1] ?? '';
+  const label = plainText(link.tokens).trim();
+  const ext = (attachmentExtOf(key) || attachmentExtOf(label)).toLowerCase();
+  if (ext !== 'html' && ext !== 'htm') return null;
+  return {
+    kind: 'prototype-entry',
+    name: label !== '' ? label : key.slice(key.lastIndexOf('/') + 1),
+    key,
+  };
+}
+
 /** A paragraph that holds only Markdown images of runner pictures stands as a block, as an attached image does. */
 function workspaceImagesOf(paragraph: Tokens.Paragraph): ChatBlock | null {
   const tokens = paragraph.tokens.filter(
@@ -468,6 +507,8 @@ function blockOf(token: Token, offset?: number): ChatBlock[] {
     case 'paragraph':
       return [
         attachmentOf(token as Tokens.Paragraph) ??
+          imageAttachmentsOf(token as Tokens.Paragraph) ??
+          prototypeEntryOf(token as Tokens.Paragraph) ??
           workspaceImagesOf(token as Tokens.Paragraph) ?? {
             kind: 'para',
             segments: segmentsOf((token as Tokens.Paragraph).tokens),
@@ -630,6 +671,8 @@ const UNBUBBLED = new Set<ChatBlock['kind']>([
   'code',
   'table',
   'attachment',
+  'image-compare',
+  'prototype-entry',
   'images',
   'tasks',
   'rule',

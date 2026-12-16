@@ -681,6 +681,16 @@ export type ChiefStreamItem =
       title: string | null;
     }
   | {
+      kind: 'task-failure';
+      id: string;
+      todoId: string;
+      title?: string;
+      summary: string;
+      detail?: string;
+      runId?: string;
+      createdAt?: number;
+    }
+  | {
       kind: 'question';
       id?: string;
       requestId: string;

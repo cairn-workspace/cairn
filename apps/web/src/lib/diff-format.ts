@@ -62,7 +62,7 @@ function recountHunks(text: string): string {
     .join('\n');
 }
 
-function parseFenceDiffFiles(text: string): DocumentDiffFile[] {
+export function parseFenceDiffFiles(text: string): DocumentDiffFile[] {
   let patches: ReturnType<typeof parsePatch>;
   try {
     patches = parsePatch(recountHunks(text));
@@ -88,6 +88,42 @@ function parseFenceDiffFiles(text: string): DocumentDiffFile[] {
       },
     ];
   });
+}
+
+export function diffFileFromParsed(file: DocumentDiffFile): DiffFile {
+  const hunks: DiffHunk[] = file.hunks.map((hunk) => {
+    const match = HUNK_HEAD.exec(hunk.header);
+    let oldNo = match === null ? 1 : Number(match[1]);
+    let newNo = match === null ? 1 : Number(match[2]);
+    const lines: DiffLine[] = hunk.lines.map((raw) => {
+      if (raw.startsWith('+')) {
+        const line: DiffLine = { kind: 'add', text: raw.slice(1), newNo };
+        newNo += 1;
+        return line;
+      }
+      if (raw.startsWith('-')) {
+        const line: DiffLine = { kind: 'del', text: raw.slice(1), oldNo };
+        oldNo += 1;
+        return line;
+      }
+      const line: DiffLine = {
+        kind: 'context',
+        text: raw.startsWith(' ') ? raw.slice(1) : raw,
+        oldNo,
+        newNo,
+      };
+      oldNo += 1;
+      newNo += 1;
+      return line;
+    });
+    return { header: hunk.header, lines };
+  });
+  return {
+    path: file.path,
+    added: file.additions,
+    removed: file.deletions,
+    hunks,
+  };
 }
 
 /** Parse a unified diff fence into condensed `DiffGlance` blocks. */
