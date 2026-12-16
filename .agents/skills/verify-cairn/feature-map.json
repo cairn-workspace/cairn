@@ -8,7 +8,7 @@
     "uncovered": 0,
     "webRoutes": 13,
     "apiRoutes": 335,
-    "coordinatorTools": 15,
+    "coordinatorTools": 13,
     "hostTools": 13,
     "runtimes": 25
   },
@@ -987,7 +987,6 @@
           "apps/server/test/coordinator-project-channels.test.ts",
           "apps/server/test/coordinator-prompt-split.test.ts",
           "apps/server/test/coordinator-prompts.test.ts",
-          "apps/server/test/coordinator-repo-read.test.ts",
           "apps/server/test/coordinator-steps.test.ts",
           "apps/server/test/coordinator-text-delta.test.ts",
           "apps/server/test/coordinator-turn.test.ts",
@@ -2647,10 +2646,7 @@
           "POST /api/teams/:id/projects"
         ]
       },
-      "tools": [
-        "list_repo_tree",
-        "read_repo_file"
-      ],
+      "tools": [],
       "runtimes": [],
       "checks": {
         "e2e": [],
@@ -2683,7 +2679,6 @@
           "apps/server/test/coordinator-channel-retarget.test.ts",
           "apps/server/test/coordinator-global.test.ts",
           "apps/server/test/coordinator-parked-question.test.ts",
-          "apps/server/test/coordinator-repo-read.test.ts",
           "apps/server/test/correction-classification.test.ts",
           "apps/server/test/due-events.test.ts",
           "apps/server/test/enroll-confirm-auth.test.ts",
@@ -3619,6 +3614,7 @@
           "apps/server/test/routes-memories.test.ts",
           "apps/server/test/s135-dispatch-status-jargon.test.ts",
           "apps/server/test/s136-eval-runtime-truth.test.ts",
+          "apps/server/test/s298-fast-dispatch-and-chat-ux.test.ts",
           "apps/server/test/search-messages.test.ts",
           "apps/server/test/search-syntax.test.ts",
           "apps/server/test/search.test.ts",

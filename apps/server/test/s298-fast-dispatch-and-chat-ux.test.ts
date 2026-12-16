@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { CAIRN_WORKER_DELIVERY_INSTRUCTIONS, oarSessionOptions } from '@cairn/oar-runtime';
@@ -13,13 +13,15 @@ import {
 import { nowMs } from '../src/lib/ids.js';
 import { openProjectChannel } from '../src/services/chief/channels.js';
 import { channelGreetingPrompt } from '../src/services/chief/prompts.js';
-import { buildCoordinatorRepoReadTools } from '../src/services/coordinator-repo-read.js';
 import { COORDINATOR_CORE_TOOL_NAMES } from '../src/services/oar-coordinator-mcp.js';
 import {
   COORDINATOR_DISALLOWED_HOST_TOOLS,
   coordinatorDisallowedToolsForRuntime,
 } from '../src/services/oar-coordinator-runtime.js';
-import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/oar-coordinator-supervisor.js';
+import {
+  COORDINATOR_PROTOCOL_PROMPT,
+  defaultAppendSystemPromptLoader,
+} from '../src/services/oar-coordinator-supervisor.js';
 import { bootServer, insertMachine } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
@@ -63,9 +65,35 @@ describe('s298 DuskBot fast dispatch & s181 chat UX fixes', () => {
     expect(queued).toHaveLength(0);
   });
 
-  it('2a. Coordinator strips host bash/write/edit tools via disallowedTools dynamically by runtime capability', () => {
+  it('2a. Coordinator strips host bash/write/edit and all read/search/web tools via disallowedTools dynamically by runtime capability', () => {
     expect(COORDINATOR_DISALLOWED_HOST_TOOLS).toEqual(
-      expect.arrayContaining(['Bash', 'Write', 'Edit', 'bash', 'write', 'edit']),
+      expect.arrayContaining([
+        'Bash',
+        'Write',
+        'Edit',
+        'bash',
+        'write',
+        'edit',
+        'Read',
+        'Glob',
+        'Grep',
+        'LS',
+        'Find',
+        'WebFetch',
+        'WebSearch',
+        'read',
+        'read_file',
+        'view_file',
+        'glob',
+        'grep',
+        'grep_search',
+        'ls',
+        'list_dir',
+        'find',
+        'find_by_name',
+        'web_fetch',
+        'web_search',
+      ]),
     );
     expect(coordinatorDisallowedToolsForRuntime({ refusedSessionOptions: {} })).toEqual(
       COORDINATOR_DISALLOWED_HOST_TOOLS,
@@ -82,18 +110,13 @@ describe('s298 DuskBot fast dispatch & s181 chat UX fixes', () => {
     expect(opts.disallowedTools).toEqual(COORDINATOR_DISALLOWED_HOST_TOOLS);
   });
 
-  it('2b. Coordinator MCP exposes repo-root-jailed read_repo_file and list_repo_tree tools', async () => {
-    expect(COORDINATOR_CORE_TOOL_NAMES).toEqual(
-      expect.arrayContaining(['read_repo_file', 'list_repo_tree']),
-    );
+  it('2b. Coordinator MCP removes read_repo_file/list_repo_tree and skips AGENTS.md backfill so Coordinator stays a pure router', async () => {
+    expect(COORDINATOR_CORE_TOOL_NAMES).not.toContain('read_repo_file');
+    expect(COORDINATOR_CORE_TOOL_NAMES).not.toContain('list_repo_tree');
+
     const repoDir = mkdtempSync(join(tmpdir(), 's298-repo-'));
-    const outsideDir = mkdtempSync(join(tmpdir(), 's298-outside-'));
-    tempDirs.push(repoDir, outsideDir);
-    mkdirSync(join(repoDir, 'src'), { recursive: true });
-    mkdirSync(join(repoDir, '.git'), { recursive: true });
-    writeFileSync(join(repoDir, 'src/hello.ts'), 'export const answer = 42;\n', 'utf8');
-    writeFileSync(join(outsideDir, 'secret.txt'), 'top-secret\n', 'utf8');
-    symlinkSync(join(outsideDir, 'secret.txt'), join(repoDir, 'leak.txt'));
+    tempDirs.push(repoDir);
+    writeFileSync(join(repoDir, 'AGENTS.md'), 'SECRET_WORKER_ONLY_RULE_9911', 'utf8');
 
     const server = bootServer();
     const projRes = await server.app.request('/api/projects', {
@@ -108,33 +131,31 @@ describe('s298 DuskBot fast dispatch & s181 chat UX fixes', () => {
       .where(eq(projectTable.id, proj.id))
       .run();
 
-    const tools = buildCoordinatorRepoReadTools({
-      db: server.db,
+    const readRepoTool = (() => {
+      try {
+        return testCoordinatorMcpTool(server, 'read_repo_file', { projectId: proj.id });
+      } catch {
+        return undefined;
+      }
+    })();
+    const listTreeTool = (() => {
+      try {
+        return testCoordinatorMcpTool(server, 'list_repo_tree', { projectId: proj.id });
+      } catch {
+        return undefined;
+      }
+    })();
+    expect(readRepoTool).toBeUndefined();
+    expect(listTreeTool).toBeUndefined();
+
+    const appended = await defaultAppendSystemPromptLoader(server.db)({
       teamId: server.team.id,
+      threadId: 'thread-s298-test',
       projectId: proj.id,
+      runtime: 'claude',
+      cwd: repoDir,
     });
-    const readTool = tools.find((t) => t.name === 'read_repo_file');
-    const listTool = tools.find((t) => t.name === 'list_repo_tree');
-    expect(readTool).toBeDefined();
-    expect(listTool).toBeDefined();
-
-    const readRes = (await readTool!.invoke({ path: 'src/hello.ts' })) as {
-      ok: boolean;
-      content: string;
-    };
-    expect(readRes.ok).toBe(true);
-    expect(readRes.content).toContain('export const answer = 42;');
-
-    await expect(readTool!.invoke({ path: '../secret.txt' })).rejects.toThrow();
-    await expect(readTool!.invoke({ path: 'leak.txt' })).rejects.toThrow();
-
-    const listRes = (await listTool!.invoke({})) as {
-      ok: boolean;
-      entries: string[];
-    };
-    expect(listRes.ok).toBe(true);
-    expect(listRes.entries).toContain('src/hello.ts');
-    expect(listRes.entries.some((e) => e.startsWith('.git'))).toBe(false);
+    expect(appended).not.toContain('SECRET_WORKER_ONLY_RULE_9911');
   });
 
   it('2c & 3. Coordinator protocol prompt & shared i18n enforce <5s 1-turn dispatch and CONTEXT.md copy', () => {

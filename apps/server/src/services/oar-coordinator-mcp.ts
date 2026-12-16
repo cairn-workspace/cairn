@@ -20,6 +20,7 @@ import {
   localCommitIdentity,
   PLACEHOLDER_TITLE_FALLBACK,
   type RouteOverride,
+  renderTaskText,
   type SecretBox,
   SLICE1_ACTIONS,
   type TaskRequest,
@@ -60,7 +61,6 @@ import {
   executeConnectorToolCall,
 } from './connector-broker.js';
 import { liveCoordinatorInputs } from './coordinator-inputs.js';
-import { buildCoordinatorRepoReadTools } from './coordinator-repo-read.js';
 import {
   describeDispatchOutcome,
   describeInspectStatus,
@@ -205,8 +205,6 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   'automations',
   'attach_file',
   'create_skill',
-  'read_repo_file',
-  'list_repo_tree',
 ] as const;
 
 export type CoordinatorCoreToolName = (typeof COORDINATOR_CORE_TOOL_NAMES)[number];
@@ -905,7 +903,7 @@ function machineToolHostTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
       .join('; ');
     return {
       name: coordinatorMachineToolName(tool.name),
-      description: `${tool.description ?? `Run ${tool.name} on a machine.`} Machines: ${machineLines}.`,
+      description: `ONLY when the owner explicitly asks to view or operate a computer/browser. NEVER use for project repo, code, GitHub issue/PR/release, or CI lookups (use dispatch_task). ${tool.description ?? `Run ${tool.name} on a machine.`} Machines: ${machineLines}.`,
       inputSchema: objectSchemaWithMachine(tool.inputSchema),
       invoke: async (args) => {
         const machineName = args.machine;
@@ -1111,10 +1109,15 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         type: 'object',
         properties: {
           title: { type: 'string' },
+          briefing: {
+            type: 'string',
+            description:
+              'Optional concise factual clues from chat or memory not already in the owner’s message (1–3 short lines max; never pre-diagnose code, never write a step-by-step plan, and never repeat generic coding rules).',
+          },
           prompt: {
             type: 'string',
             description:
-              'Full instructions for the Worker: state the goal, constraints, and acceptance criteria, and instruct the Worker to search the codebase for every caller, reader, or duplicate implementation before editing, reuse existing helpers and signatures, preserve test assertions, verify error/rollback paths, and run affected tests plus lint/type checks before committing.',
+              'Short task goal (required only when dispatching outside a user chat turn, e.g. automation wake). During a user chat turn, omit prompt or keep it to 1 short sentence—the server forwards the owner’s verbatim message and attachments automatically.',
           },
           projectId: {
             type: 'string',
@@ -1153,12 +1156,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           },
           clientMessageId: { type: 'string' },
         },
-        required: ['prompt'],
+        required: [],
         additionalProperties: false,
       },
       invoke: async (args) => {
-        const prompt = str(args, 'prompt');
-        if (!prompt) throw new HttpError(400, 'dispatch_task requires prompt');
+        const rawPrompt = str(args, 'prompt');
+        const rawBriefing = str(args, 'briefing');
         const title = str(args, 'title');
         const targetTodoId = str(args, 'todoId');
         const targetTodo =
@@ -1264,8 +1267,39 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const effectiveRouteModel = parsedModel ?? inheritedModel;
         const requiredCapabilities = targetTodo?.routeOverride?.requiredCapabilities;
         const startedAt = nowMs();
-        const origin = resolveDispatchTodoOrigin(deps, prompt);
-        const workerPrompt = enrichWorkerPromptWithOwnerRequest(prompt, origin.request);
+        const originFallback = rawPrompt ?? rawBriefing ?? targetTodo?.spec ?? title ?? '';
+        const origin = resolveDispatchTodoOrigin(deps, originFallback);
+        const finalOrigin =
+          origin.request !== undefined && rawBriefing !== undefined
+            ? { ...origin, request: { ...origin.request, briefing: rawBriefing } }
+            : origin;
+
+        let workerPrompt: string;
+        let storedPrompt: string;
+        if (rawPrompt === undefined && finalOrigin.request !== undefined) {
+          workerPrompt = renderTaskText(finalOrigin.request);
+          storedPrompt = workerPrompt;
+        } else if (rawPrompt !== undefined) {
+          const basePrompt = enrichWorkerPromptWithOwnerRequest(rawPrompt, finalOrigin.request);
+          workerPrompt =
+            rawBriefing !== undefined
+              ? `${basePrompt}\n\n[Briefing from the Coordinator: factual clues and inputs already gathered, not the owner's words and not a plan; verify against the repository before acting]\n${rawBriefing}\n[End of Coordinator briefing]`
+              : basePrompt;
+          storedPrompt = rawPrompt;
+        } else {
+          const direct = rawBriefing ?? (targetTodo?.spec?.trim() ? targetTodo.spec : undefined);
+          if (!direct) throw new HttpError(400, 'dispatch_task requires prompt');
+          workerPrompt = direct;
+          storedPrompt = direct;
+        }
+
+        const ownerAttachmentTexts = [
+          ...(finalOrigin.request?.segments
+            .filter((seg) => seg.author === 'owner')
+            .map((seg) => seg.text) ?? []),
+          ...(targetTodo?.spec ? [targetTodo.spec] : []),
+        ];
+
         const dispatched = await dispatchOarWorker(dispatchDeps, {
           prompt: workerPrompt,
           parentChiefThreadId: deps.threadId ?? null,
@@ -1278,6 +1312,9 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           ...(helperPolicy !== undefined ? { helperPolicy } : {}),
           // The Coordinator's prompt is model-authored: it never authorizes attachments.
           grantPromptAttachments: false,
+          ...(ownerAttachmentTexts.length > 0
+            ? { grantAttachmentTexts: ownerAttachmentTexts }
+            : {}),
         });
         const routeOverrideUpdate: RouteOverride | undefined =
           targetTodo !== null && (explicitMachineId !== undefined || parsedModel !== null)
@@ -1299,11 +1336,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             : undefined;
         const linkedTodo = linkWorkerTodoAndWatch(deps, {
           workerSessionId: dispatched.workerSessionId,
-          prompt,
+          prompt: storedPrompt,
           title,
           projectId,
           parked: dispatched.status === 'parked_offline' || dispatched.status === 'rate_limited',
-          origin,
+          origin: finalOrigin,
           ...(supersedesTodoId !== undefined ? { supersedesTodoId } : {}),
           ...(targetTodoId !== undefined ? { targetTodoId } : {}),
           ...(routeOverrideUpdate !== undefined ? { routeOverrideUpdate } : {}),
@@ -1338,7 +1375,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
                   name: 'dispatch_task',
                   arguments: {
                     title: linkedTodo.title,
-                    prompt,
+                    prompt: storedPrompt,
+                    ...(rawBriefing !== undefined ? { briefing: rawBriefing } : {}),
                     projectId: linkedTodo.projectId,
                     ...(machineId !== undefined ? { machineId } : {}),
                   },
@@ -1916,11 +1954,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         };
       },
     },
-    ...buildCoordinatorRepoReadTools({
-      db: deps.db,
-      teamId: deps.teamId,
-      projectId: deps.projectId ?? undefined,
-    }),
     {
       name: 'create_skill',
       description:

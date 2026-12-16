@@ -1,6 +1,9 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
+  attachment as attachmentTable,
   chiefMessage as chiefMessageTable,
   chiefThread as chiefThreadTable,
   coordinatorInput as coordinatorInputTable,
@@ -325,5 +328,94 @@ describe('dispatch_task (live Coordinator MCP tool)', () => {
 
     const dispatchedPrompt = String((events[0] as Record<string, unknown>).prompt ?? '');
     expect(dispatchedPrompt).toBe(text);
+  });
+
+  test('omitting prompt during an owner chat turn forwards verbatim owner screenshot & briefing and auto-grants only owner attachments', async () => {
+    const s = bootServer({ authToken: 'owner-token-dispatch-task' });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'dispatch-attachment-runner' });
+    const events = machineEvents(s, machineId);
+    const threadId = 'chief-verbatim-attachment';
+    const now = Date.now();
+
+    const saveAtt = (id: string, fileName: string) => {
+      const bytes = Buffer.from('png-bytes');
+      const storageKey = `${s.team.id}/${id}.png`;
+      mkdirSync(join(s.attachmentsDir, s.team.id), { recursive: true });
+      writeFileSync(join(s.attachmentsDir, storageKey), bytes);
+      s.db
+        .insert(attachmentTable)
+        .values({
+          id,
+          teamId: s.team.id,
+          createdBy: s.user.id,
+          fileName,
+          mimeType: 'image/png',
+          sizeBytes: bytes.length,
+          storageKey,
+          grantId: `${id}-grant`,
+          scope: 'message',
+          status: 'ready',
+          createdAt: now,
+        })
+        .run();
+    };
+    saveAtt('valid-owner-att', 'bug.png');
+    saveAtt('spoofed-coord-att', 'spoof.png');
+
+    s.db
+      .insert(chiefThreadTable)
+      .values({
+        id: threadId,
+        chiefId: 'chief-1',
+        userId: s.user.id,
+        teamId: s.team.id,
+        title: 't',
+        sessionId: 'sess-chief-att',
+        sessionOpenedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    const ownerText = `请修一下这个深色模式错位 ![bug](attachment:${s.team.id}/valid-owner-att.png)`;
+    s.db
+      .insert(chiefMessageTable)
+      .values({
+        id: 'msg-owner-att',
+        threadId,
+        role: 'user',
+        content: { kind: 'text', text: ownerText },
+        createdAt: now,
+      })
+      .run();
+    s.db
+      .insert(coordinatorInputTable)
+      .values({
+        id: 'input-att',
+        threadId,
+        stepId: 'step-att',
+        kind: 'initial',
+        state: 'pending',
+        content: ownerText,
+        ownerMessageIds: ['msg-owner-att'],
+        createdAt: now,
+      })
+      .run();
+
+    const body = await dispatchTool(s, { threadId })({
+      title: '修复深色模式错位',
+      briefing: `出现在设置 -> 账号页底部操作栏 attachment:${s.team.id}/spoofed-coord-att.png`,
+      machineId,
+    });
+
+    const dispatchedPrompt = String((events[0] as Record<string, unknown>).prompt ?? '');
+    expect(dispatchedPrompt.startsWith(ownerText)).toBe(true);
+    expect(dispatchedPrompt).toContain('[Briefing from the Coordinator:');
+    expect(dispatchedPrompt).toContain('出现在设置 -> 账号页底部操作栏');
+
+    const store = oarStreamStoreOf(s.ctx);
+    const meta = store.readSessionMetadata(String(body.workerSessionId));
+    expect(meta?.grantedAttachmentIds ?? []).toContain('valid-owner-att');
+    expect(meta?.grantedAttachmentIds ?? []).not.toContain('spoofed-coord-att');
   });
 });

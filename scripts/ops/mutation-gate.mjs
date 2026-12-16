@@ -285,6 +285,76 @@ function findCandidateTestsForFile(repoRoot, relFile) {
   return { pkgDir, tests: matches.slice(0, 3) };
 }
 
+const PGID_SUPERVISOR_SCRIPT = `
+const { spawn } = require('node:child_process');
+const cfg = JSON.parse(process.argv[1]);
+const child = spawn(cfg.cmd, cfg.args, { cwd: cfg.cwd, stdio: 'ignore', detached: true });
+let finished = false;
+const killGroup = () => {
+  if (child.pid > 0) {
+    try { process.kill(-child.pid, 'SIGKILL'); } catch {}
+  }
+};
+const timer = cfg.timeoutMs > 0
+  ? setTimeout(() => {
+      if (finished) return;
+      finished = true;
+      killGroup();
+      process.exit(124);
+    }, cfg.timeoutMs)
+  : null;
+child.on('error', () => {
+  if (finished) return;
+  finished = true;
+  if (timer) clearTimeout(timer);
+  killGroup();
+  process.exit(127);
+});
+child.on('exit', (code) => {
+  if (finished) return;
+  finished = true;
+  if (timer) clearTimeout(timer);
+  killGroup();
+  process.exit(code ?? 1);
+});
+`.trim();
+
+export function appendMaxOldSpace(nodeOptions, limitMb = 2048) {
+  const existing = String(nodeOptions ?? '').trim();
+  if (/--max-old-space-size(?:=|\s+)\d+/.test(existing)) return existing;
+  const flag = `--max-old-space-size=${limitMb}`;
+  return existing ? `${flag} ${existing}` : flag;
+}
+
+export function runCommandInProcessGroupSync(
+  cmd,
+  args,
+  { cwd, timeoutMs = 45_000, env = process.env } = {},
+) {
+  const mergedEnv = {
+    ...env,
+    NODE_OPTIONS: appendMaxOldSpace(env.NODE_OPTIONS, 2048),
+  };
+  const res = spawnSync(
+    process.execPath,
+    ['-e', PGID_SUPERVISOR_SCRIPT, JSON.stringify({ cmd, args, cwd, timeoutMs })],
+    {
+      cwd,
+      encoding: 'utf8',
+      env: mergedEnv,
+      timeout: timeoutMs > 0 ? timeoutMs + 5000 : undefined,
+    },
+  );
+  const timedOut = res.status === 124 || res.error?.code === 'ETIMEDOUT';
+  return {
+    status: res.status ?? (timedOut ? 124 : 1),
+    timedOut,
+    stdout: res.stdout ?? '',
+    stderr: res.stderr ?? '',
+    error: res.error,
+  };
+}
+
 export function runBuiltinDiffMutator(
   repoRoot,
   ranges,
@@ -303,29 +373,28 @@ export function runBuiltinDiffMutator(
     let status = 'NoCoverage';
     try {
       fs.writeFileSync(m.absPath, mutatedContent, 'utf8');
+      const runEnv = { ...process.env, TMPDIR: process.env.TMPDIR || '/home/xmon/.cache/ctl' };
       if (testCmd) {
-        const res = spawnSync('bash', ['-c', testCmd], {
+        const res = runCommandInProcessGroupSync('bash', ['-c', testCmd], {
           cwd: repoRoot,
-          encoding: 'utf8',
-          timeout: timeoutMs,
-          env: { ...process.env, TMPDIR: process.env.TMPDIR || '/home/xmon/.cache/ctl' },
+          timeoutMs,
+          env: runEnv,
         });
-        if (res.error && res.error.code === 'ETIMEDOUT') status = 'Timeout';
+        if (res.timedOut) status = 'Timeout';
         else status = res.status === 0 ? 'Survived' : 'Killed';
       } else {
         const found = findCandidateTestsForFile(repoRoot, m.file);
         if (found && found.tests.length > 0) {
-          const res = spawnSync(
+          const res = runCommandInProcessGroupSync(
             'pnpm',
             ['--dir', found.pkgDir, 'exec', 'vitest', 'run', ...found.tests],
             {
               cwd: repoRoot,
-              encoding: 'utf8',
-              timeout: timeoutMs,
-              env: { ...process.env, TMPDIR: process.env.TMPDIR || '/home/xmon/.cache/ctl' },
+              timeoutMs,
+              env: runEnv,
             },
           );
-          if (res.error && res.error.code === 'ETIMEDOUT') status = 'Timeout';
+          if (res.timedOut) status = 'Timeout';
           else status = res.status === 0 ? 'Survived' : 'Killed';
         } else {
           status = 'NoCoverage';
@@ -489,7 +558,11 @@ export function runMutationGateCli(
   let reportToPersist;
   if (hasStryker) {
     try {
-      execFileSync('pnpm', ['exec', ...strykerArgs], { cwd, stdio: 'inherit' });
+      execFileSync('pnpm', ['exec', ...strykerArgs], {
+        cwd,
+        stdio: 'inherit',
+        env: { ...process.env, NODE_OPTIONS: appendMaxOldSpace(process.env.NODE_OPTIONS, 2048) },
+      });
     } catch {
       void 0;
     }

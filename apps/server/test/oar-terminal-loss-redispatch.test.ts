@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { localCommitIdentity } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
@@ -60,7 +61,8 @@ async function lostActiveWorker(records: Rec[]) {
     .run();
   await store.append({ sessionId: created.id, runEpoch: 1, records });
 
-  const events: Array<{ type?: string }> = [];
+  type MachineEvent = Parameters<Parameters<typeof s.machineHub.subscribeMachine>[2]>[0];
+  const events: MachineEvent[] = [];
   s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
     events.push(event);
   });
@@ -71,9 +73,9 @@ async function lostActiveWorker(records: Rec[]) {
       machineHub: s.machineHub,
       store,
       teamId: s.team.id,
-      secretBox: (s.ctx as unknown as { secretBox: never }).secretBox,
-      logger: undefined,
-    } as unknown as Parameters<typeof reconcileOarWorkerPresence>[0],
+      secretBox: s.secretBox,
+      commitIdentity: localCommitIdentity('Cairn'),
+    },
     { machineId, bootId: 'boot-after-lost-terminal', held: [] },
   );
   const row = s.db.select().from(sessionTable).where(eq(sessionTable.id, created.id)).get();

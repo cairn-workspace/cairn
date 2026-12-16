@@ -1,4 +1,4 @@
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import {
   type AnswerQuestionOutcome,
   askSideQuestion,
@@ -6,7 +6,6 @@ import {
   type ContextBreakdown,
   type HarnessDegradation,
   isContextOverflowError,
-  loadRepoInstructionBackfillPrompt,
   type McpServer,
   type ModelRequest,
   type OarSessionForkResult,
@@ -37,7 +36,6 @@ import {
   chiefThread,
   chiefTurnUsage,
   coordinatorInput,
-  project,
   session,
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
@@ -359,13 +357,13 @@ function formatTurnPrompt(input: CoordinatorTurnInput): string {
 }
 
 export const COORDINATOR_PROTOCOL_PROMPT = [
-  '## Cairn Coordinator',
-  'Concrete coding/repo tasks: `dispatch_task` in 1 turn (<5s), 0 repo reads (`projectId` accepts name or ID); `read_repo_file`/`list_repo_tree` only for Q&A/breakdown.',
-  'Verify proof before done (`steer_task` silently for missing checks/temp artifacts; no extra attachments).',
-  'Drive native GUI via `machine_*` (background `cua-driver`, no focus steal).',
-  'Reply in user’s language: 1–3 crisp sentences, answer first, zero preamble or tool narration (never "好的，我来帮你…", "让我看看…", "Sure,", "Let me…", "I\'ll…").',
-  'Plain status, no jargon (zh-CN: 执行机/未能加载, no 新频道/Working on it). Save habits via `memory_write`, templates/skills, or linters.',
-  'GenUI guides: `skill://genui/SKILL.md`, `skill://genui/references/*.md` for `cairn.sendPrompt`.',
+  '## Cairn Coordinator (Pure Router)',
+  '0 repo reads: never read/search repo files, guess paths, or pre-diagnose. Project/code/CI tasks: `dispatch_task` in 1 turn (<5s) (`projectId` takes name/ID); omit `prompt` on user turns (pass `title` + 1–3 line `briefing`); owner text & attachments forward automatically.',
+  'Verify proof before done (`steer_task` silently for missing checks/temp artifacts).',
+  'Use `machine_*` (`cua-driver`) ONLY when asked to operate a computer/browser, never for repo/GitHub/CI.',
+  'Reply in user’s language: 1–3 crisp sentences, answer first, zero preamble (never "好的，我来帮你…", "Sure,", "Let me…").',
+  'zh-CN: 执行机/未能加载; no 新频道/Working on it. Save habits via `memory_write`, templates/skills, or linters.',
+  'GenUI: `skill://genui/SKILL.md` (`cairn.sendPrompt`).',
 ].join('\n');
 
 const MEMORY_PROMPT_MAX_LINES = 200;
@@ -463,25 +461,9 @@ export function defaultAppendSystemPromptLoader(
   dataDir?: string,
   skillsDir?: string,
 ): AppendSystemPromptLoader {
-  return ({ teamId, projectId, runtime, cwd }) => {
+  return ({ teamId, projectId }) => {
     assertCoordinatorStablePrefix(COORDINATOR_PROTOCOL_PROMPT);
     const sections: string[] = [COORDINATOR_PROTOCOL_PROMPT, COORDINATOR_HELPER_BOUNDARY_NOTE];
-    if (projectId !== null) {
-      const projectRow = db
-        .select({ localPath: project.localPath })
-        .from(project)
-        .where(eq(project.id, projectId))
-        .get();
-      const repoRoot = projectRow?.localPath ?? null;
-      if (repoRoot !== null && repoRoot.trim() !== '') {
-        const runningInsideRepo = cwd !== undefined && resolve(cwd) === resolve(repoRoot);
-        const backfillRuntime = runningInsideRepo ? (runtime ?? 'pi') : 'acp';
-        const repoBackfill = loadRepoInstructionBackfillPrompt(backfillRuntime, repoRoot);
-        if (repoBackfill.prompt !== null) {
-          sections.push(repoBackfill.prompt);
-        }
-      }
-    }
     if (dataDir) {
       const teamMem = readMemoryDocument(dataDir, { teamId, projectId: null }, 'MEMORY.md');
       if (teamMem !== null) {
