@@ -217,7 +217,7 @@ function buildPreviewContainmentPayload(): string {
     var cur = el;
     while (cur && cur.nodeType === 1) {
       var bg = getComputedStyle(cur).backgroundColor;
-      if (bg && bg !== 'transparent' && !/^rgba([^)]*,s*0(?:.0+)?s*)$/.test(bg)) return bg;
+      if (bg && bg !== 'transparent' && !/^rgba\\([^)]*,\\s*0(?:\\.0+)?\\s*\\)$/.test(bg)) return bg;
       cur = cur.parentElement;
     }
     return '';

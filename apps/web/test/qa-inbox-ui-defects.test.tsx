@@ -287,6 +287,13 @@ describe('Defect 4 (qa-5435043dd48c): ArtifactPanel HTML srcdoc injects narrow-c
     expect(out).toContain('-webkit-overflow-scrolling:touch');
     expect(out).toContain('data-cairn-table-scroll');
     expect(out).toContain('data-overflow-right');
+    const regexMatch = /!\/(\^rgba[^/]+)\/\.test\(bg\)/.exec(out);
+    expect(regexMatch).not.toBeNull();
+    const transparentRgba = new RegExp(regexMatch![1]!);
+    expect(transparentRgba.test('rgba(0, 0, 0, 0)')).toBe(true);
+    expect(transparentRgba.test('rgba(0,0,0,0.0)')).toBe(true);
+    expect(transparentRgba.test('rgba(18, 18, 18, 0.5)')).toBe(false);
+    expect(transparentRgba.test('rgb(18, 18, 18)')).toBe(false);
   });
 });
 
