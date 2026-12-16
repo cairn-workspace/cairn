@@ -1,6 +1,7 @@
 import { utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { mcpServerRecordSchema } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
@@ -9,6 +10,8 @@ import { agentMemory, mcpConnector } from '../src/db/schema.js';
 import {
   createMcpConnector,
   listMcpServers,
+  openConnectorHeaders,
+  openStdioEnv,
   readClaudeMcpServers,
   stdioMcpServerSpecs,
   stepConnectorEndpoints,
@@ -767,4 +770,198 @@ test('stepConnectorEndpoints delivers enabled connected HTTP connectors and with
   } finally {
     s.dispose();
   }
+});
+
+describe('MCP connector stdio/http CRUD, scope/projectId/machineIds, and secret isolation', () => {
+  test('separates stdio envKeys from http headerNames and isolates openStdioEnv/openConnectorHeaders', () => {
+    const mcpConfigPath = configPath();
+    const s = bootServer({ mcpConfigPath });
+    try {
+      const deps = {
+        db: s.db,
+        box: s.secretBox,
+        mcpConfigPath,
+        fetch: globalThis.fetch,
+        oauthFetch: globalThis.fetch,
+        oauthState: { registrations: new Map(), refreshes: new Map() },
+      };
+
+      const stdioRec = createMcpConnector(deps, s.team.id, {
+        kind: 'stdio',
+        slug: 'iso-stdio',
+        label: 'Iso Stdio',
+        command: 'npx',
+        args: ['-y', '@acme/iso'],
+        env: { SECRET_KEY: 'val-1' },
+      });
+      expect(stdioRec.envKeys).toEqual(['SECRET_KEY']);
+
+      const httpRec = createMcpConnector(deps, s.team.id, {
+        kind: 'custom',
+        slug: 'iso-http',
+        label: 'Iso Http',
+        url: 'https://mcp.example.com/iso',
+        headers: { 'x-api-key': 'hdr-1' },
+      });
+      expect(httpRec.envKeys).toEqual([]);
+      expect(httpRec.headerNames).toEqual(['x-api-key']);
+      expect(httpRec.enabled).toBe(true);
+
+      const stdioRow = s.db
+        .select()
+        .from(mcpConnector)
+        .where(eq(mcpConnector.id, stdioRec.id))
+        .get();
+      const httpRow = s.db.select().from(mcpConnector).where(eq(mcpConnector.id, httpRec.id)).get();
+      expect(stdioRow).toBeDefined();
+      expect(httpRow).toBeDefined();
+      if (!stdioRow || !httpRow) throw new Error('rows missing');
+
+      expect(openStdioEnv(deps, stdioRow)).toEqual({ SECRET_KEY: 'val-1' });
+      expect(openStdioEnv(deps, { ...stdioRow, valuesCipher: null })).toEqual({});
+      expect(openConnectorHeaders(deps, stdioRow)).toEqual({});
+      expect(openConnectorHeaders(deps, httpRow)).toEqual({ 'x-api-key': 'hdr-1' });
+    } finally {
+      s.dispose();
+    }
+  });
+
+  test('enforces scope/projectId on stdio and http create and preserves fields across partial updates', () => {
+    const mcpConfigPath = configPath();
+    const s = bootServer({ mcpConfigPath });
+    try {
+      const deps = {
+        db: s.db,
+        box: s.secretBox,
+        mcpConfigPath,
+        fetch: globalThis.fetch,
+        oauthFetch: globalThis.fetch,
+        oauthState: { registrations: new Map(), refreshes: new Map() },
+      };
+
+      const stdioProject = createMcpConnector(deps, s.team.id, {
+        kind: 'stdio',
+        slug: 'stdio-proj',
+        label: 'Stdio Proj',
+        command: 'npx',
+        args: ['-y', '@acme/p'],
+        scope: 'project',
+        projectId: 'proj-1',
+        machineIds: ['m-1'],
+      });
+      expect(stdioProject.scope).toBe('project');
+      expect(stdioProject.projectId).toBe('proj-1');
+      expect(stdioProject.machineIds).toEqual(['m-1']);
+
+      const stdioGlobal = createMcpConnector(deps, s.team.id, {
+        kind: 'stdio',
+        slug: 'stdio-glob',
+        label: 'Stdio Glob',
+        command: 'npx',
+        args: [],
+        scope: 'global',
+        projectId: 'ignored-proj',
+      });
+      expect(stdioGlobal.scope).toBe('global');
+      expect(stdioGlobal.projectId).toBeNull();
+
+      const httpProject = createMcpConnector(deps, s.team.id, {
+        kind: 'custom',
+        slug: 'http-proj',
+        label: 'Http Proj',
+        url: 'https://mcp.example.com/proj',
+        scope: 'project',
+        projectId: 'proj-2',
+      });
+      expect(httpProject.projectId).toBe('proj-2');
+
+      const httpGlobal = createMcpConnector(deps, s.team.id, {
+        kind: 'custom',
+        slug: 'http-glob',
+        label: 'Http Glob',
+        url: 'https://mcp.example.com/glob',
+        scope: 'global',
+        projectId: 'ignored-proj',
+      });
+      expect(httpGlobal.projectId).toBeNull();
+
+      const { record: renamed } = updateMcpConnector(deps, s.team.id, stdioProject.id, {
+        label: 'Stdio Proj Renamed',
+      });
+      expect(renamed.label).toBe('Stdio Proj Renamed');
+      expect(renamed.scope).toBe('project');
+      expect(renamed.projectId).toBe('proj-1');
+      expect(renamed.machineIds).toEqual(['m-1']);
+
+      const { record: reProject } = updateMcpConnector(deps, s.team.id, stdioProject.id, {
+        projectId: 'proj-9',
+        machineIds: ['m-1', 'm-2'],
+      });
+      expect(reProject.projectId).toBe('proj-9');
+      expect(reProject.machineIds).toEqual(['m-1', 'm-2']);
+
+      const { record: toGlobal } = updateMcpConnector(deps, s.team.id, stdioProject.id, {
+        scope: 'global',
+      });
+      expect(toGlobal.scope).toBe('global');
+      expect(toGlobal.projectId).toBeNull();
+
+      const { record: backToProject } = updateMcpConnector(deps, s.team.id, stdioProject.id, {
+        scope: 'project',
+        projectId: 'proj-3',
+      });
+      expect(backToProject.scope).toBe('project');
+      expect(backToProject.projectId).toBe('proj-3');
+    } finally {
+      s.dispose();
+    }
+  });
+
+  test('updates stdio command, args, and env while keeping existing env on non-env patches', () => {
+    const mcpConfigPath = configPath();
+    const s = bootServer({ mcpConfigPath });
+    try {
+      const deps = {
+        db: s.db,
+        box: s.secretBox,
+        mcpConfigPath,
+        fetch: globalThis.fetch,
+        oauthFetch: globalThis.fetch,
+        oauthState: { registrations: new Map(), refreshes: new Map() },
+      };
+
+      const created = createMcpConnector(deps, s.team.id, {
+        kind: 'stdio',
+        slug: 'stdio-edit',
+        label: 'Stdio Edit',
+        command: 'npx',
+        args: ['-y', '@acme/v1'],
+        env: { OLD_KEY: 'old-val' },
+      });
+
+      const { record: afterCmd } = updateMcpConnector(deps, s.team.id, created.id, {
+        command: 'node',
+      });
+      expect(afterCmd.command).toBe('node');
+      expect(afterCmd.args).toEqual(['-y', '@acme/v1']);
+      expect(afterCmd.envKeys).toEqual(['OLD_KEY']);
+
+      const { record: afterArgs } = updateMcpConnector(deps, s.team.id, created.id, {
+        args: ['server.js', '--port=3000'],
+      });
+      expect(afterArgs.command).toBe('node');
+      expect(afterArgs.args).toEqual(['server.js', '--port=3000']);
+
+      const { record: afterEnv } = updateMcpConnector(deps, s.team.id, created.id, {
+        env: { NEW_KEY: 'new-val' },
+      });
+      expect(afterEnv.envKeys).toEqual(['NEW_KEY']);
+      const row = s.db.select().from(mcpConnector).where(eq(mcpConnector.id, created.id)).get();
+      expect(row).toBeDefined();
+      if (!row) throw new Error('row missing');
+      expect(openStdioEnv(deps, row)).toEqual({ NEW_KEY: 'new-val' });
+    } finally {
+      s.dispose();
+    }
+  });
 });
