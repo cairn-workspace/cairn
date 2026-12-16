@@ -62,6 +62,13 @@ import {
 import { liveCoordinatorInputs } from './coordinator-inputs.js';
 import { buildCoordinatorRepoReadTools } from './coordinator-repo-read.js';
 import {
+  listCoordinatorTasks,
+  resolveTaskSessionId,
+  TASK_LIST_MAX_LIMIT,
+  TASK_LIST_SECTIONS,
+  undispatchedTaskView,
+} from './coordinator-task-list.js';
+import {
   describeDispatchOutcome,
   describeInspectStatus,
   describeSteerOutcome,
@@ -197,6 +204,7 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   'steer_task',
   'stop_task',
   'inspect_task',
+  'list_tasks',
   'archive_todos',
   'unarchive_todos',
   'list_models',
@@ -224,6 +232,21 @@ function num(raw: Readonly<Record<string, unknown>>, key: string): number | unde
 function bool(raw: Readonly<Record<string, unknown>>, key: string): boolean | undefined {
   const value = raw[key];
   return typeof value === 'boolean' ? value : undefined;
+}
+
+const TODO_ID_PARAM_DESCRIPTION =
+  "Task todoId, from list_tasks or a (todo:<id>) link; give it instead of sessionId to target the task's latest Worker session.";
+
+function sessionOrTodo(raw: Readonly<Record<string, unknown>>): {
+  sessionId?: string;
+  todoId?: string;
+} {
+  const sessionId = str(raw, 'sessionId');
+  const todoId = str(raw, 'todoId');
+  return {
+    ...(sessionId !== undefined ? { sessionId } : {}),
+    ...(todoId !== undefined ? { todoId } : {}),
+  };
 }
 
 function defaultMemorySearch(deps: CoordinatorMcpDeps): MemorySearchHandler {
@@ -1384,18 +1407,22 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         type: 'object',
         properties: {
           sessionId: { type: 'string' },
+          todoId: { type: 'string', description: TODO_ID_PARAM_DESCRIPTION },
           text: { type: 'string' },
           clientMessageId: { type: 'string' },
         },
-        required: ['sessionId', 'text'],
+        required: ['text'],
         additionalProperties: false,
       },
       invoke: async (args) => {
-        const targetSessionId = str(args, 'sessionId');
         const text = str(args, 'text');
-        if (!targetSessionId || !text) {
-          throw new HttpError(400, 'steer_task requires sessionId and text');
-        }
+        if (!text) throw new HttpError(400, 'steer_task requires text');
+        const targetSessionId = resolveTaskSessionId(
+          deps.db,
+          deps.teamId,
+          sessionOrTodo(args),
+          'steer_task',
+        );
         const row = deps.db
           .select()
           .from(session)
@@ -1484,14 +1511,18 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         type: 'object',
         properties: {
           sessionId: { type: 'string' },
+          todoId: { type: 'string', description: TODO_ID_PARAM_DESCRIPTION },
           reason: { type: 'string' },
         },
-        required: ['sessionId'],
         additionalProperties: false,
       },
       invoke: async (args) => {
-        const targetSessionId = str(args, 'sessionId');
-        if (!targetSessionId) throw new HttpError(400, 'stop_task requires sessionId');
+        const targetSessionId = resolveTaskSessionId(
+          deps.db,
+          deps.teamId,
+          sessionOrTodo(args),
+          'stop_task',
+        );
         const row = deps.db
           .select()
           .from(session)
@@ -1518,20 +1549,25 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     },
     {
       name: 'inspect_task',
-      description: 'Read-only inspection of an OAR Worker status, stream tail, and trace metadata.',
+      description:
+        'Read-only inspection of an OAR Worker status, stream tail, and trace metadata. With a todoId for a task that was never dispatched, it returns the recorded request instead.',
       inputSchema: {
         type: 'object',
         properties: {
           sessionId: { type: 'string' },
+          todoId: { type: 'string', description: TODO_ID_PARAM_DESCRIPTION },
           limit: { type: 'number' },
           afterSeq: { type: 'number' },
         },
-        required: ['sessionId'],
         additionalProperties: false,
       },
       invoke: async (args) => {
-        const targetSessionId = str(args, 'sessionId');
-        if (!targetSessionId) throw new HttpError(400, 'inspect_task requires sessionId');
+        const target = sessionOrTodo(args);
+        if (target.sessionId === undefined && target.todoId !== undefined) {
+          const undispatched = undispatchedTaskView(deps.db, deps.teamId, target.todoId);
+          if (undispatched !== null) return undispatched;
+        }
+        const targetSessionId = resolveTaskSessionId(deps.db, deps.teamId, target, 'inspect_task');
         const row = deps.db
           .select()
           .from(session)
@@ -1567,6 +1603,68 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           records: stream.records,
           latestGlobalSeq: stream.latestGlobalSeq,
         };
+      },
+    },
+    {
+      name: 'list_tasks',
+      description:
+        'Read-only list of this team\'s tasks with their todoId, sessionId, status group, computer (online or offline) and last activity, newest first. Use it to find the task the owner refers to ("that login task"), to review what is failing or waiting, and before dispatching work that may already exist. Without filters it returns open tasks plus tasks resolved in the last 24 hours. It returns no logs: call inspect_task with the todoId or sessionId for details.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          status: {
+            type: 'array',
+            items: { type: 'string', enum: [...TASK_LIST_SECTIONS] },
+            description:
+              'Status groups to include: working (queued or running), needs_input (waiting for the owner), failed, up_next (recorded, not started), resolved (done, stopped or closed).',
+          },
+          query: {
+            type: 'string',
+            description: 'Words from the task title or request, in any language.',
+          },
+          sinceHours: {
+            type: 'number',
+            description: 'Only tasks with activity in the last N hours.',
+          },
+          projectId: { type: 'string' },
+          limit: {
+            type: 'number',
+            description: `Maximum tasks to return (default 10, at most ${TASK_LIST_MAX_LIMIT}).`,
+          },
+          cursor: {
+            type: 'string',
+            description: 'The nextCursor value from the previous call, to read the next page.',
+          },
+        },
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const rawStatus = args.status;
+        const status =
+          rawStatus === undefined
+            ? undefined
+            : (Array.isArray(rawStatus) ? rawStatus : [rawStatus]).filter(
+                (value): value is (typeof TASK_LIST_SECTIONS)[number] =>
+                  typeof value === 'string' &&
+                  (TASK_LIST_SECTIONS as readonly string[]).includes(value),
+              );
+        const query = str(args, 'query');
+        const sinceHours = num(args, 'sinceHours');
+        const limit = num(args, 'limit');
+        const cursor = str(args, 'cursor');
+        const projectId = str(args, 'projectId') ?? deps.projectId ?? undefined;
+        return listCoordinatorTasks(
+          { db: deps.db, store: deps.store },
+          {
+            teamId: deps.teamId,
+            ...(status !== undefined ? { status } : {}),
+            ...(query !== undefined ? { query } : {}),
+            ...(sinceHours !== undefined ? { sinceHours } : {}),
+            ...(projectId !== undefined ? { projectId } : {}),
+            ...(limit !== undefined ? { limit } : {}),
+            ...(cursor !== undefined ? { cursor } : {}),
+          },
+        );
       },
     },
     {

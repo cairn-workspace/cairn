@@ -1327,9 +1327,16 @@ export async function runBehaviorCase(
     const todoBySession = new Map(
       todosAfter.flatMap((t) => (t.latestBuildId !== null ? [[t.latestBuildId, t] as const] : [])),
     );
+    const todoById = new Map(todosAfter.map((t) => [t.id, t] as const));
     const toolCalls = (laneCalls ?? rowCalls).map((call): ObservedToolCall => {
       const sessionId = call.arguments.sessionId;
-      const target = typeof sessionId === 'string' ? todoBySession.get(sessionId) : undefined;
+      const todoId = call.arguments.todoId;
+      const target =
+        typeof sessionId === 'string'
+          ? todoBySession.get(sessionId)
+          : typeof todoId === 'string'
+            ? todoById.get(todoId)
+            : undefined;
       return target === undefined
         ? call
         : { ...call, arguments: { ...call.arguments, todoId: target.id, todoTitle: target.title } };

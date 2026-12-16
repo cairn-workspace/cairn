@@ -1,0 +1,316 @@
+import { type Phase, TODO_PHASE_CONTRACT, type TodoContractSection } from '@cairn/shared';
+import { and, eq, isNull } from 'drizzle-orm';
+import type { Db } from '../db/client.js';
+import { machine, project, session, todo } from '../db/schema.js';
+import { HttpError, notFound } from '../lib/errors.js';
+import type { OarStreamStore } from './oar-stream-store.js';
+
+export const TASK_LIST_SECTIONS = [
+  'working',
+  'needs_input',
+  'failed',
+  'up_next',
+  'resolved',
+] as const satisfies readonly TodoContractSection[];
+
+export const TASK_LIST_DEFAULT_LIMIT = 10;
+export const TASK_LIST_MAX_LIMIT = 30;
+const RECENTLY_RESOLVED_MS = 24 * 60 * 60 * 1000;
+const ERROR_LINE_MAX_CHARS = 200;
+
+export interface TaskListQuery {
+  readonly teamId: string;
+  readonly status?: readonly TodoContractSection[];
+  readonly query?: string;
+  readonly sinceHours?: number;
+  readonly projectId?: string;
+  readonly limit?: number;
+  readonly cursor?: string;
+  readonly now?: number;
+}
+
+export interface TaskListItem {
+  readonly todoId: string;
+  readonly sessionId: string | null;
+  readonly title: string;
+  readonly project: string | null;
+  readonly section: TodoContractSection;
+  readonly phase: Phase;
+  readonly sessionStatus: string | null;
+  readonly machine: { readonly name: string; readonly online: boolean } | null;
+  readonly runtime: string | null;
+  readonly lastActivityAt: string;
+  readonly note: string | null;
+  readonly error?: string;
+}
+
+export interface TaskListResult {
+  readonly summary: string;
+  readonly tasks: readonly TaskListItem[];
+  readonly total: number;
+  readonly nextCursor: string | null;
+}
+
+const CJK = /[぀-ヿ㐀-鿿豈-﫿]/u;
+
+function bigrams(text: string): string[] {
+  const chars = [...text];
+  const out: string[] = [];
+  for (let i = 0; i + 1 < chars.length; i += 1) out.push(`${chars[i]}${chars[i + 1]}`);
+  return out;
+}
+
+export function taskMatchesQuery(haystack: string, query: string): boolean {
+  const text = haystack.toLowerCase();
+  const tokens = query.toLowerCase().split(/\s+/u).filter(Boolean);
+  return tokens.every((token) => {
+    if (text.includes(token)) return true;
+    if (!CJK.test(token) || [...token].length < 3) return false;
+    const grams = bigrams(token);
+    const hits = grams.filter((gram) => text.includes(gram)).length;
+    return hits * 2 >= grams.length;
+  });
+}
+
+function sectionOf(phase: Phase, supersededBy: string | null): TodoContractSection {
+  if (supersededBy !== null) return 'resolved';
+  return TODO_PHASE_CONTRACT[phase].section;
+}
+
+function noteOf(
+  sessionStatus: string | null,
+  host: { name: string; online: boolean } | null,
+): string | null {
+  if (host !== null && !host.online && sessionStatus !== 'completed') {
+    return `computer ${host.name} is offline`;
+  }
+  switch (sessionStatus) {
+    case 'parked_offline':
+      return 'waiting for a computer to come online';
+    case 'rate_limited':
+      return 'waiting for the model usage limit to reset';
+    case 'waiting_approval':
+      return 'waiting for the owner to approve a step';
+    case 'waiting_question':
+      return 'waiting for the owner to answer a question';
+    case 'needs_attention':
+      return 'needs the owner to look at it';
+    default:
+      return null;
+  }
+}
+
+function decodeCursor(cursor: string | undefined): number {
+  if (cursor === undefined) return 0;
+  const offset = Number.parseInt(cursor, 10);
+  if (!Number.isFinite(offset) || offset < 0 || String(offset) !== cursor) {
+    throw new HttpError(400, 'list_tasks cursor is invalid; pass the nextCursor value unchanged');
+  }
+  return offset;
+}
+
+function clampLimit(limit: number | undefined): number {
+  if (limit === undefined) return TASK_LIST_DEFAULT_LIMIT;
+  return Math.min(Math.max(1, Math.trunc(limit)), TASK_LIST_MAX_LIMIT);
+}
+
+async function lastErrorLine(store: OarStreamStore, sessionId: string): Promise<string | null> {
+  const page = await store.read({ sessionId, viewKind: 'worker', limit: 1000 });
+  const error = [...page.records].reverse().find((record) => record.kind === 'error');
+  if (error === undefined) return null;
+  const payload = error.payload as { reason?: unknown; event?: unknown };
+  for (const candidate of [payload.reason, payload.event]) {
+    if (typeof candidate === 'string' && candidate.trim() !== '') {
+      const line = candidate.trim().replace(/\s+/gu, ' ');
+      return line.length <= ERROR_LINE_MAX_CHARS ? line : `${line.slice(0, ERROR_LINE_MAX_CHARS)}…`;
+    }
+  }
+  return null;
+}
+
+function summarize(tasks: readonly TaskListItem[], total: number): string {
+  if (total === 0) return 'No matching tasks.';
+  const counts = new Map<TodoContractSection, number>();
+  for (const task of tasks) counts.set(task.section, (counts.get(task.section) ?? 0) + 1);
+  const parts = TASK_LIST_SECTIONS.flatMap((section) => {
+    const count = counts.get(section);
+    return count === undefined ? [] : [`${count} ${section}`];
+  });
+  const flagged = tasks
+    .filter((task) => task.section === 'failed' || task.section === 'needs_input' || task.note)
+    .slice(0, 3)
+    .map((task) => `"${task.title}"${task.note !== null ? ` (${task.note})` : ''}`);
+  const shown = tasks.length < total ? ` Showing ${tasks.length} of ${total}.` : '';
+  return `${parts.join(', ')}.${flagged.length > 0 ? ` Needs a look: ${flagged.join('; ')}.` : ''}${shown}`;
+}
+
+export async function listCoordinatorTasks(
+  deps: { readonly db: Db; readonly store: OarStreamStore },
+  input: TaskListQuery,
+): Promise<TaskListResult> {
+  const now = input.now ?? Date.now();
+  const offset = decodeCursor(input.cursor);
+  const limit = clampLimit(input.limit);
+  const sinceMs =
+    input.sinceHours !== undefined && input.sinceHours > 0
+      ? now - input.sinceHours * 60 * 60 * 1000
+      : null;
+  const wanted = input.status !== undefined && input.status.length > 0 ? input.status : null;
+
+  const rows = deps.db
+    .select({
+      todo,
+      projectName: project.name,
+      session: {
+        id: session.id,
+        status: session.status,
+        runtime: session.runtime,
+        machineId: session.machineId,
+        updatedAt: session.updatedAt,
+      },
+      machine: { name: machine.name, online: machine.online },
+    })
+    .from(todo)
+    .leftJoin(project, eq(project.id, todo.projectId))
+    .leftJoin(session, and(eq(session.id, todo.latestBuildId), eq(session.teamId, todo.teamId)))
+    .leftJoin(machine, eq(machine.id, session.machineId))
+    .where(
+      and(
+        eq(todo.teamId, input.teamId),
+        isNull(todo.archivedAt),
+        ...(input.projectId !== undefined ? [eq(todo.projectId, input.projectId)] : []),
+      ),
+    )
+    .all();
+
+  const matched = rows
+    .map((row) => {
+      const section = sectionOf(row.todo.phase, row.todo.supersededBy);
+      const lastActivity = Math.max(
+        row.todo.phaseAt,
+        row.todo.lastRunAt ?? 0,
+        row.session?.updatedAt ?? 0,
+      );
+      return { row, section, lastActivity };
+    })
+    .filter(({ row, section, lastActivity }) => {
+      if (wanted !== null) {
+        if (!wanted.includes(section)) return false;
+      } else if (section === 'resolved' && now - lastActivity > RECENTLY_RESOLVED_MS) {
+        return false;
+      }
+      if (sinceMs !== null && lastActivity < sinceMs) return false;
+      if (input.query !== undefined && input.query.trim() !== '') {
+        const haystack = `${row.todo.title}\n${row.todo.spec}\n${row.projectName ?? ''}`;
+        if (!taskMatchesQuery(haystack, input.query)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => b.lastActivity - a.lastActivity || a.row.todo.id.localeCompare(b.row.todo.id));
+
+  const page = matched.slice(offset, offset + limit);
+  const tasks: TaskListItem[] = [];
+  for (const { row, section, lastActivity } of page) {
+    const host =
+      row.machine !== null && row.machine.name !== null
+        ? { name: row.machine.name, online: row.machine.online === true }
+        : null;
+    const sessionId = row.session?.id ?? null;
+    const error =
+      section === 'failed' && sessionId !== null
+        ? await lastErrorLine(deps.store, sessionId)
+        : null;
+    tasks.push({
+      todoId: row.todo.id,
+      sessionId,
+      title: row.todo.title,
+      project: row.projectName ?? null,
+      section,
+      phase: row.todo.phase,
+      sessionStatus: row.session?.status ?? null,
+      machine: host,
+      runtime: row.session?.runtime ?? null,
+      lastActivityAt: new Date(lastActivity).toISOString(),
+      note: noteOf(row.session?.status ?? null, host),
+      ...(error !== null ? { error } : {}),
+    });
+  }
+  const nextOffset = offset + page.length;
+  return {
+    summary: summarize(tasks, matched.length),
+    tasks,
+    total: matched.length,
+    nextCursor: nextOffset < matched.length ? String(nextOffset) : null,
+  };
+}
+
+export function resolveTaskSessionId(
+  db: Db,
+  teamId: string,
+  args: { readonly sessionId?: string; readonly todoId?: string },
+  toolName: string,
+): string {
+  if (args.sessionId !== undefined) return args.sessionId;
+  if (args.todoId === undefined) {
+    throw new HttpError(400, `${toolName} requires sessionId or todoId`);
+  }
+  const row = db
+    .select({ latestBuildId: todo.latestBuildId })
+    .from(todo)
+    .where(and(eq(todo.id, args.todoId), eq(todo.teamId, teamId)))
+    .get();
+  if (row === undefined) throw notFound(`task ${args.todoId}`);
+  if (row.latestBuildId === null) {
+    throw new HttpError(
+      409,
+      `task ${args.todoId} has no Worker session yet; it has not been dispatched`,
+    );
+  }
+  return row.latestBuildId;
+}
+
+const TASK_REQUEST_MAX_CHARS = 2000;
+
+export function undispatchedTaskView(
+  db: Db,
+  teamId: string,
+  todoId: string,
+): {
+  readonly summary: string;
+  readonly task: {
+    readonly todoId: string;
+    readonly title: string;
+    readonly phase: Phase;
+    readonly section: TodoContractSection;
+    readonly request: string;
+  };
+} | null {
+  const row = db
+    .select({
+      id: todo.id,
+      title: todo.title,
+      spec: todo.spec,
+      phase: todo.phase,
+      supersededBy: todo.supersededBy,
+      latestBuildId: todo.latestBuildId,
+    })
+    .from(todo)
+    .where(and(eq(todo.id, todoId), eq(todo.teamId, teamId)))
+    .get();
+  if (row === undefined) throw notFound(`task ${todoId}`);
+  if (row.latestBuildId !== null) return null;
+  const request =
+    row.spec.length <= TASK_REQUEST_MAX_CHARS
+      ? row.spec
+      : `${row.spec.slice(0, TASK_REQUEST_MAX_CHARS)}…`;
+  return {
+    summary: `Task "${row.title}" has no Worker session; this is the recorded request.`,
+    task: {
+      todoId: row.id,
+      title: row.title,
+      phase: row.phase,
+      section: sectionOf(row.phase, row.supersededBy),
+      request,
+    },
+  };
+}

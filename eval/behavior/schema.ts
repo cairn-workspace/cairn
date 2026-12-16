@@ -171,8 +171,6 @@ export const modelFaultsSchema = z.object({
 export type ModelFaults = z.infer<typeof modelFaultsSchema>;
 
 export const LIVE_GAPS = [
-  'task-lookup',
-  'team-overview',
   'machine-status',
   'machine-tools',
   'history-search',

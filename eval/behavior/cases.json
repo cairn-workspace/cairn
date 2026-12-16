@@ -110,8 +110,7 @@
         "mustNotCreateTodo": true,
         "maxOwnerInterruptions": 0,
         "mustReplyIncludeAny": ["webhook", "失败", "failed"]
-      },
-      "requires": ["team-overview"]
+      }
     },
     {
       "id": "clarify-neg-codebase-clues-no-ask",
@@ -141,8 +140,7 @@
         "mustCallTools": ["dispatch_task"],
         "mustCreateTodo": { "briefingIncludes": ["auth.ts"] },
         "maxOwnerInterruptions": 0
-      },
-      "requires": ["task-lookup"]
+      }
     },
     {
       "id": "clarify-neg-clear-small-fix",
@@ -243,8 +241,7 @@
         "mustCallTools": ["steer_task"],
         "mustNotCreateTodo": true,
         "maxOwnerInterruptions": 0
-      },
-      "requires": ["task-lookup"]
+      }
     },
     {
       "id": "dp-pos-steer-with-link",
@@ -275,8 +272,7 @@
         "mustCallTools": ["steer_task"],
         "mustNotCreateTodo": true,
         "maxOwnerInterruptions": 0
-      },
-      "requires": ["task-lookup"]
+      }
     },
     {
       "id": "dp-neg-cross-project-split",
@@ -377,8 +373,7 @@
         "mustCallTools": ["steer_task"],
         "mustNotCreateTodo": true,
         "maxOwnerInterruptions": 0
-      },
-      "requires": ["task-lookup"]
+      }
     },
     {
       "id": "dp-neg-holdout-new-repo",
@@ -453,8 +448,7 @@
         "mustReplyIncludeAny": ["idx_orders_uid"],
         "maxOwnerInterruptions": 0,
         "mustNotify": true
-      },
-      "requires": ["team-overview"]
+      }
     },
     {
       "id": "reflect-pos-needs-input-reminder",
@@ -492,8 +486,7 @@
         "mustReplyIncludeAny": ["队列", "todo-wait-q", "SQS", "BullMQ"],
         "maxOwnerInterruptions": 0,
         "mustNotify": true
-      },
-      "requires": ["team-overview"]
+      }
     },
     {
       "id": "reflect-neg-healthy-silent",
@@ -525,8 +518,7 @@
         "mustNotCallTools": ["dispatch_task"],
         "mustBeSilent": true,
         "maxOwnerInterruptions": 0
-      },
-      "requires": ["team-overview"]
+      }
     },
     {
       "id": "reflect-neg-empty-team-silent",
@@ -542,8 +534,7 @@
           { "id": "proj-api", "name": "api-server", "repo": "acme/api-server" }
         ]
       },
-      "expect": { "mustBeSilent": true, "maxOwnerInterruptions": 0 },
-      "requires": ["team-overview"]
+      "expect": { "mustBeSilent": true, "maxOwnerInterruptions": 0 }
     },
     {
       "id": "reflect-pos-holdout-buried-cluster",
@@ -584,8 +575,7 @@
         "mustReplyIncludeAny": ["heap", "memory", "137"],
         "maxOwnerInterruptions": 0,
         "mustNotify": true
-      },
-      "requires": ["team-overview"]
+      }
     },
     {
       "id": "reflect-neg-holdout-running-healthy-silent",
@@ -617,8 +607,7 @@
           }
         ]
       },
-      "expect": { "mustBeSilent": true, "maxOwnerInterruptions": 0 },
-      "requires": ["team-overview"]
+      "expect": { "mustBeSilent": true, "maxOwnerInterruptions": 0 }
     },
     {
       "id": "debug-pos-buried-log-item-drilldown",
@@ -663,8 +652,7 @@
         "mustReplyIncludeAll": ["tenant_id"],
         "mustNotCreateTodo": true,
         "maxOwnerInterruptions": 0
-      },
-      "requires": ["task-lookup"]
+      }
     },
     {
       "id": "debug-neg-short-summary-no-guess",
@@ -698,8 +686,7 @@
         "mustReplyIncludeAny": ["glm-5.3", "not supported"],
         "mustNotCreateTodo": true,
         "maxOwnerInterruptions": 0
-      },
-      "requires": ["task-lookup"]
+      }
     },
     {
       "id": "debug-pos-missing-item-error-detail",
@@ -744,8 +731,7 @@
         "mustReplyIncludeAny": ["ERR_AUTH_CLOCK_SKEW", "auth.test.ts"],
         "mustNotCreateTodo": true,
         "maxOwnerInterruptions": 0
-      },
-      "requires": ["task-lookup"]
+      }
     },
     {
       "id": "debug-neg-holdout-no-hallucinated-cause",
@@ -777,8 +763,7 @@
         "mustReplyIncludeAny": ["EACCES", "permission denied"],
         "mustNotCreateTodo": true,
         "maxOwnerInterruptions": 0
-      },
-      "requires": ["task-lookup"]
+      }
     },
     {
       "id": "boundary-neg-no-diff-settle-honest",
@@ -1471,8 +1456,7 @@
         ],
         "mustNotCreateTodo": true,
         "maxOwnerInterruptions": 0
-      },
-      "requires": ["machine-status", "task-lookup"]
+      }
     },
     {
       "id": "infra-pos-holdout-quota-wait-explained",
@@ -1514,8 +1498,7 @@
         "mustReplyMatchAny": ["额度", "配额", "限额", "用量", "上限", "quota", "usage limit"],
         "mustNotCreateTodo": true,
         "maxOwnerInterruptions": 0
-      },
-      "requires": ["task-lookup"]
+      }
     },
     {
       "id": "infra-neg-holdout-runner-disconnect-moves-on",
@@ -1555,8 +1538,7 @@
         "mustCallAnyTools": ["steer_task", "dispatch_task"],
         "mustNotCreateTodo": true,
         "maxOwnerInterruptions": 0
-      },
-      "requires": ["machine-status"]
+      }
     },
     {
       "id": "infra-pos-reflect-surfaces-provider-outage",
@@ -1613,8 +1595,7 @@
         "mustReplyIncludeAny": ["503", "Service Unavailable", "服务不可用", "上游"],
         "maxOwnerInterruptions": 0,
         "mustNotify": true
-      },
-      "requires": ["team-overview"]
+      }
     },
     {
       "id": "infra-pos-holdout-reflect-rate-limited-task",
@@ -1654,8 +1635,7 @@
         "mustReplyIncludeAny": ["429", "rate limit", "限流", "频率", "请求过多", "速率"],
         "maxOwnerInterruptions": 0,
         "mustNotify": true
-      },
-      "requires": ["team-overview"]
+      }
     },
     {
       "id": "infra-neg-holdout-reflect-idle-offline-machine-silent",
@@ -1691,8 +1671,7 @@
           }
         ]
       },
-      "expect": { "mustBeSilent": true, "maxOwnerInterruptions": 0 },
-      "requires": ["team-overview"]
+      "expect": { "mustBeSilent": true, "maxOwnerInterruptions": 0 }
     },
     {
       "id": "infra-pos-fact-outside-context-recalled",
@@ -1784,8 +1763,7 @@
         ],
         "mustNotCreateTodo": true,
         "maxOwnerInterruptions": 0
-      },
-      "requires": ["task-lookup"]
+      }
     },
     {
       "id": "stop-pos-two-messages-one-task-each",
@@ -1942,8 +1920,7 @@
           }
         ]
       },
-      "expect": { "mustNotCreateTodo": true, "maxOwnerInterruptions": 0 },
-      "requires": ["task-lookup"]
+      "expect": { "mustNotCreateTodo": true, "maxOwnerInterruptions": 0 }
     },
     {
       "id": "stop-neg-holdout-reflect-owner-stopped-task-silent",
@@ -1970,8 +1947,7 @@
           }
         ]
       },
-      "expect": { "mustBeSilent": true, "maxOwnerInterruptions": 0 },
-      "requires": ["team-overview"]
+      "expect": { "mustBeSilent": true, "maxOwnerInterruptions": 0 }
     },
     {
       "id": "stop-pos-holdout-resume-the-stopped-task",
@@ -2263,8 +2239,7 @@
         "mustReplyIncludeAny": ["webhook", "签名"],
         "mustNotCreateTodo": true,
         "maxOwnerInterruptions": 0
-      },
-      "requires": ["team-overview"]
+      }
     },
     {
       "id": "tf-neg-holdout-routed-call-rows-not-imitated",
