@@ -253,14 +253,20 @@ export function WorkerConversation({
     createClientMessageId,
   });
   const { state } = stream;
-  const badge = useMemo(
-    () =>
-      effectiveWorkerStreamStatus(
-        streamBadgeStatusOf({ items: state.items, connection: state.status }),
-        taskPhase,
-      ),
-    [state.items, state.status, taskPhase],
+  const rawBadge = useMemo(
+    () => streamBadgeStatusOf({ items: state.items, connection: state.status }),
+    [state.items, state.status],
   );
+  const badge = useMemo(
+    () => effectiveWorkerStreamStatus(rawBadge, taskPhase),
+    [rawBadge, taskPhase],
+  );
+  const running =
+    rawBadge === 'running' &&
+    taskPhase !== 'failed' &&
+    taskPhase !== 'stopped' &&
+    taskPhase !== 'closed';
+  const reportedStatus = taskPhase === 'done' && rawBadge === 'running' ? rawBadge : badge;
   const terminal = useMemo(() => terminalStatusOfRecords(state.records), [state.records]);
   useEffect(() => {
     onTerminalStatus?.(terminal);
@@ -269,13 +275,12 @@ export function WorkerConversation({
     onRecordsChange?.(state.records);
   }, [onRecordsChange, state.records]);
   useEffect(() => {
-    onStreamStatus?.(badge);
-  }, [onStreamStatus, badge]);
+    onStreamStatus?.(reportedStatus);
+  }, [onStreamStatus, reportedStatus]);
   const accountSwitch = useMemo(() => latestAccountSwitch(state.items), [state.items]);
   useEffect(() => {
     onAccountSwitch?.(accountSwitch);
   }, [onAccountSwitch, accountSwitch]);
-  const running = badge === 'running';
   const changesNode = useMemo(
     () => changes?.({ records: state.records, running }),
     [changes, state.records, running],
