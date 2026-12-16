@@ -29,6 +29,12 @@ describe('encodeReplyQuotes', () => {
   });
 
   test('cuts a long quote with an ellipsis without splitting a surrogate pair', () => {
+    const exact = 'a'.repeat(REPLY_QUOTE_LIMIT);
+    expect(first(one('m', exact, 'x'))?.quote).toBe(exact);
+
+    const bmpOver = `${exact}z`;
+    expect(first(one('m', bmpOver, 'x'))?.quote).toBe(`${exact}…`);
+
     const quote = `${'a'.repeat(REPLY_QUOTE_LIMIT - 1)}😀tail`;
     const parsed = first(one('m', quote, 'x'));
     expect(parsed?.quote).toBe(`${'a'.repeat(REPLY_QUOTE_LIMIT - 1)}…`);
