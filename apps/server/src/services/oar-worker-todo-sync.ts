@@ -117,7 +117,7 @@ function assistantTextOf(records: readonly StreamRecord[], targetRunEpoch?: numb
       lastBoundary = i;
     }
   }
-  const finalTurn = lastBoundary >= 0 ? joinAssistantText(scoped.slice(lastBoundary + 1)) : '';
+  const finalTurn = lastBoundary > 0 ? joinAssistantText(scoped.slice(lastBoundary + 1)) : '';
   if (finalTurn !== '') return finalTurn;
   const all = joinAssistantText(scoped);
   return all === '' ? null : all;

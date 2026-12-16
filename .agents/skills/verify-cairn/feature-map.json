@@ -1444,6 +1444,7 @@
           "apps/server/test/oar-worker-dispatch.test.ts",
           "apps/server/test/oar-worker-project-placement-lifecycle.test.ts",
           "apps/server/test/oar-worker-secrets.test.ts",
+          "apps/server/test/oar-worker-todo-sync.test.ts",
           "apps/server/test/oauth.test.ts",
           "apps/server/test/orchestration-source.test.ts",
           "apps/server/test/paired-full-rights.test.ts",

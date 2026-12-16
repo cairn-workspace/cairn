@@ -17,6 +17,7 @@ import { readMemoryDocument } from '../src/services/memory-files.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
 import { drainOarSessionFollowups } from '../src/services/oar-worker-dispatch.js';
 import {
+  OAR_WORKER_RESULT_MAX_CHARS,
   reconcileOpeningWorkerSessions,
   syncOarWorkerTodoStatus,
 } from '../src/services/oar-worker-todo-sync.js';
@@ -900,5 +901,301 @@ describe('OAR worker lifecycle sync', () => {
     expect(s.db.select().from(todoTable).where(eq(todoTable.id, failedTask.id)).get()?.phase).toBe(
       'failed',
     );
+  });
+
+  test('does not truncate assistant output at exact OAR_WORKER_RESULT_MAX_CHARS boundary', async () => {
+    const s = bootServer({ authToken: 'owner-token-exact-max-chars' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-exact-max' });
+    const token = machineToken(s, machineId);
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+
+    const task = await dispatchTask(s, machineId, 'Exact boundary report');
+    const exactText = 'B'.repeat(OAR_WORKER_RESULT_MAX_CHARS);
+    await appendRecords(s, token, task.workerSessionId, [
+      { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: exactText } },
+    ]);
+    expect((await setStatus(s, token, task.workerSessionId, 'completed')).status).toBe(200);
+
+    const wake = wakePromptFor(s, task.id);
+    expect(wake).toContain(exactText);
+    expect(wake).not.toContain('truncated');
+  });
+
+  test('failed worker without error record falls back to assistant text or empty-failure notice', async () => {
+    const s = bootServer({ authToken: 'owner-token-failed-fallback' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-failed-fallback' });
+    const token = machineToken(s, machineId);
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+
+    const withAssistant = await dispatchTask(s, machineId, 'Failed with assistant output');
+    await appendRecords(s, token, withAssistant.workerSessionId, [
+      { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'PARTIAL_FAILURE_REASON' } },
+    ]);
+    expect((await setStatus(s, token, withAssistant.workerSessionId, 'failed')).status).toBe(200);
+    expect(wakePromptFor(s, withAssistant.id)).toContain('PARTIAL_FAILURE_REASON');
+
+    const withNothing = await dispatchTask(s, machineId, 'Failed silently');
+    expect((await setStatus(s, token, withNothing.workerSessionId, 'failed')).status).toBe(200);
+    expect(wakePromptFor(s, withNothing.id)).toContain('没有留下可读的错误或输出');
+  });
+
+  test('selects latest epoch when session row omits runEpoch, respects matching watch thread, and skips archived parent thread', async () => {
+    const s = bootServer({ authToken: 'owner-token-watch-and-epoch' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const chiefRow = ensureChief({ db: s.db, hub: s.hub, user: s.user }, s.team.id);
+    const research = ensureResearchProject(s.db, s.team.id);
+    const now = Date.now();
+
+    const otherThreadId = 'chief-thread-other-watch';
+    const archivedThreadId = 'chief-thread-archived-parent';
+    s.db
+      .insert(chiefThread)
+      .values([
+        {
+          id: otherThreadId,
+          chiefId: chiefRow.id,
+          userId: s.user.id,
+          teamId: s.team.id,
+          projectId: research.id,
+          title: 'Other watch thread',
+          createdAt: now,
+          updatedAt: now,
+          sessionId: '',
+          sessionOpenedAt: now,
+        },
+        {
+          id: archivedThreadId,
+          chiefId: chiefRow.id,
+          userId: s.user.id,
+          teamId: s.team.id,
+          title: 'Archived parent thread',
+          createdAt: now,
+          updatedAt: now,
+          archivedAt: now,
+          sessionId: '',
+          sessionOpenedAt: now,
+        },
+      ])
+      .run();
+
+    const fakeStore = {
+      read: async () => ({
+        records: [
+          {
+            seq: 1,
+            sessionId: 'sess-unlisted-epoch',
+            runEpoch: 1,
+            oarSeq: 0,
+            at: 1,
+            kind: 'assistant' as const,
+            payload: { text: 'OLD_EPOCH_1_TEXT' },
+          },
+          {
+            seq: 2,
+            sessionId: 'sess-unlisted-epoch',
+            runEpoch: 2,
+            oarSeq: 0,
+            at: 2,
+            kind: 'assistant' as const,
+            payload: { text: 'LATEST_EPOCH_2_TEXT' },
+          },
+        ],
+        nextAfter: 2,
+      }),
+    } as unknown as OarStreamStore;
+
+    s.db
+      .insert(todoTable)
+      .values({
+        id: 'todo-watch-match',
+        teamId: s.team.id,
+        projectId: research.id,
+        title: 'Matched watch task',
+        spec: 'spec',
+        phase: 'building',
+        phaseAt: now,
+        seqNum: 10,
+        latestBuildId: 'sess-unlisted-epoch',
+      })
+      .run();
+
+    s.db
+      .update(chief)
+      .set({
+        watches: [
+          {
+            todoId: 'unrelated-todo',
+            projectId: research.id,
+            seqNum: 9,
+            title: 'Unrelated task',
+            projectName: research.name,
+            phase: 'building',
+            reason: 'watch',
+            createdAt: now,
+            threadId: otherThreadId,
+            threadTitle: 'Other watch thread',
+          },
+          {
+            todoId: 'todo-watch-match',
+            projectId: research.id,
+            seqNum: 10,
+            title: 'Matched watch task',
+            projectName: research.name,
+            phase: 'building',
+            reason: 'watch',
+            createdAt: now,
+            threadId: THREAD_ID,
+            threadTitle: 'Coordinator',
+          },
+        ],
+      })
+      .where(eq(chief.id, chiefRow.id))
+      .run();
+
+    await syncOarWorkerTodoStatus(
+      { db: s.db, hub: s.hub, convHub: s.convHub, user: s.user, store: fakeStore },
+      { id: 'sess-unlisted-epoch', teamId: s.team.id, kind: 'worker' },
+      'completed',
+    );
+
+    const matchedWake = wakePromptFor(s, 'todo-watch-match');
+    expect(matchedWake).toContain('LATEST_EPOCH_2_TEXT');
+    expect(matchedWake).not.toContain('OLD_EPOCH_1_TEXT');
+    expect(
+      s.db
+        .select()
+        .from(coordinatorInput)
+        .where(eq(coordinatorInput.threadId, otherThreadId))
+        .all(),
+    ).toHaveLength(0);
+
+    s.db
+      .insert(todoTable)
+      .values({
+        id: 'todo-archived-parent',
+        teamId: s.team.id,
+        projectId: research.id,
+        title: 'Archived parent fallback',
+        spec: 'spec',
+        phase: 'building',
+        phaseAt: now,
+        seqNum: 11,
+        latestBuildId: 'sess-archived-parent',
+      })
+      .run();
+
+    await syncOarWorkerTodoStatus(
+      { db: s.db, hub: s.hub, convHub: s.convHub, user: s.user, store: fakeStore },
+      {
+        id: 'sess-archived-parent',
+        teamId: s.team.id,
+        kind: 'worker',
+        parentChiefThreadId: archivedThreadId,
+      },
+      'completed',
+    );
+
+    expect(
+      s.db
+        .select()
+        .from(coordinatorInput)
+        .where(eq(coordinatorInput.threadId, archivedThreadId))
+        .all(),
+    ).toHaveLength(0);
+    const allMainWakes = s.db
+      .select()
+      .from(coordinatorInput)
+      .all()
+      .map((r) => r.content);
+    expect(allMainWakes.some((c) => c.includes('todo:todo-archived-parent'))).toBe(true);
+  });
+
+  test('includes ship outcome details (target, headSha, prUrl, failure reason) and epoch>=2 owner followup text', async () => {
+    const s = bootServer({ authToken: 'owner-token-ship-and-followup' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-ship-followup' });
+    const token = machineToken(s, machineId);
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+
+    const { session: sessionTable } = await import('../src/db/schema.js');
+
+    const shippedTask = await dispatchTask(s, machineId, 'Shipped with followup');
+    s.db
+      .update(sessionTable)
+      .set({
+        runEpoch: 2,
+        ship: {
+          state: 'shipped',
+          target: 'main',
+          headSha: 'abcdef1234567890deadbeef0000000000000000',
+          prUrl: 'https://github.com/xiechimon/cairn/pull/999',
+          at: Date.now(),
+        },
+      })
+      .where(eq(sessionTable.id, shippedTask.workerSessionId))
+      .run();
+
+    const appShip = await s.app.request(
+      `/api/machine/oar/sessions/${shippedTask.workerSessionId}/append`,
+      {
+        method: 'POST',
+        headers: machineHeaders(token),
+        body: JSON.stringify({
+          sessionId: shippedTask.workerSessionId,
+          runEpoch: 2,
+          records: [
+            { oarSeq: 0, at: 1, kind: 'user', payload: { text: '   ' } },
+            { oarSeq: 1, at: 2, kind: 'user', payload: { text: 12345 } },
+            { oarSeq: 2, at: 3, kind: 'user', payload: { text: '  OWNER_FOLLOWUP_INSTRUCTION  ' } },
+            { oarSeq: 3, at: 4, kind: 'assistant', payload: { text: 'SHIPPED_ASSISTANT_REPLY' } },
+          ],
+        }),
+      },
+    );
+    expect(appShip.status).toBe(200);
+    const shipStatusRes = await setStatus(s, token, shippedTask.workerSessionId, 'completed', 2);
+    expect(shipStatusRes.status, await shipStatusRes.clone().text()).toBe(200);
+
+    const shippedWake = wakePromptFor(s, shippedTask.id);
+    expect(shippedWake).toContain(
+      '合并结果：已合并到 main (abcdef123456) https://github.com/xiechimon/cairn/pull/999。',
+    );
+    expect(shippedWake).toContain('用户在该任务输入框发送了追加指令：\nOWNER_FOLLOWUP_INSTRUCTION');
+    expect(shippedWake).not.toContain(
+      '用户在该任务输入框发送了追加指令：\nSHIPPED_ASSISTANT_REPLY',
+    );
+
+    s.db
+      .update(coordinatorInput)
+      .set({ state: 'consumed', entryId: 'entry-ship-1' })
+      .where(eq(coordinatorInput.threadId, THREAD_ID))
+      .run();
+
+    const failedShipTask = await dispatchTask(s, machineId, 'Failed ship outcome');
+    s.db
+      .update(sessionTable)
+      .set({
+        ship: {
+          state: 'failed',
+          reason: 'merge conflict on main',
+          at: Date.now(),
+        },
+      })
+      .where(eq(sessionTable.id, failedShipTask.workerSessionId))
+      .run();
+    expect((await setStatus(s, token, failedShipTask.workerSessionId, 'failed')).status).toBe(200);
+
+    const failedWake = wakePromptFor(s, failedShipTask.id);
+    expect(failedWake).toContain('合并结果：合并失败（merge conflict on main）。');
+    expect(failedWake).not.toContain('用户在该任务输入框发送了追加指令');
   });
 });
