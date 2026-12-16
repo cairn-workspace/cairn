@@ -256,13 +256,17 @@ if (!('getAttributeNames' in ElementNode.prototype)) {
   });
 }
 
+function createTestRoot(host: ElementNode): Root {
+  return createRoot(host as unknown as Element);
+}
+
 function mountManageDialog(
   connector: McpConnectorRecord,
   onClose = vi.fn(),
 ): { container: ElementNode; onClose: ReturnType<typeof vi.fn> } {
   const { host } = installDom();
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  root = createRoot(host as unknown as Element);
+  root = createTestRoot(host);
   flushSync(() => {
     root?.render(
       h(
@@ -465,7 +469,7 @@ describe('ManageConnectorDialog stdio management', () => {
     });
     const { host } = installDom();
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    root = createRoot(host as unknown as Element);
+    root = createTestRoot(host);
     flushSync(() => {
       root?.render(
         h(
@@ -611,7 +615,7 @@ describe('Skills & Custom MCP source display and multi-file skill detail', () =>
 
     const { host } = installDom();
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    root = createRoot(host as unknown as Element);
+    root = createTestRoot(host);
     flushSync(() => {
       root?.render(
         h(

@@ -169,7 +169,7 @@ describe('s290 server bidirectional skills/mcp sync, secrets, and lazy skill:// 
               },
               { path: '../escaped.txt', content: 'should-not-write' },
               { path: '/abs-escaped.txt', content: 'should-not-write' },
-            ] as unknown as Array<{ path: string; content: string }>,
+            ],
             updatedAt: t1,
           },
         ],
