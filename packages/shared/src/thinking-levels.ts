@@ -111,9 +111,13 @@ export function devinVariantEffort(modelId: string): {
 }
 
 const DEVIN_SWE = {
-  'swe-2': { name: 'SWE-2', defaultEffort: 'high' },
-  'swe-2-flash': { name: 'SWE-2 Flash', defaultEffort: 'medium' },
-  'swe-2-1': { name: 'SWE-2.1', defaultEffort: 'medium' },
+  'swe-2': { name: 'SWE-2', defaultEffort: 'high', canonicalWireId: 'swe-2-high' },
+  'swe-2-flash': {
+    name: 'SWE-2 Flash',
+    defaultEffort: 'medium',
+    canonicalWireId: 'swe-2-flash-medium',
+  },
+  'swe-2-1': { name: 'SWE-2.1', defaultEffort: 'medium', canonicalWireId: 'swe-2-1-medium' },
 } as const;
 
 function sweModel(id: string) {
@@ -128,28 +132,40 @@ export function devinSweVariant(id: string) {
 export function devinWireModel(
   provider: string | null,
   id: string | null,
-  effort?: string | null,
+  _effort?: string | null,
 ): string | null {
-  const model = provider === 'devin' && id !== null ? sweModel(id) : undefined;
-  if (model === undefined || id === null) return id;
-  const level = thinkingLevelSchema.safeParse(effort);
-  const suffix = level.success ? level.data : model.defaultEffort;
-  return `${id}-${suffix === 'off' ? 'none' : suffix}`;
+  if (provider !== 'devin' || id === null) return id;
+  const variant = devinSweVariant(id);
+  const model = sweModel(variant?.baseId ?? id);
+  return model === undefined ? id : model.canonicalWireId;
 }
 
 export function devinWireModelAtEffort(
   provider: string | null,
   id: string | null,
-  effort?: string | null,
+  _effort?: string | null,
 ): string | null {
   if (provider !== 'devin' || id === null) return id;
   const variant = devinSweVariant(id);
-  const baseId = variant?.baseId ?? id;
-  const model = sweModel(baseId);
-  if (model === undefined) return id;
-  const chosen = thinkingLevelSchema.safeParse(effort);
-  const suffix = chosen.success ? chosen.data : (variant?.level ?? model.defaultEffort);
-  return `${baseId}-${suffix === 'off' ? 'none' : suffix}`;
+  const model = sweModel(variant?.baseId ?? id);
+  return model === undefined ? id : model.canonicalWireId;
+}
+
+export function canonicalHarnessWireModel(
+  runtime: string,
+  modelId: string,
+  providerId?: string | null,
+): string {
+  const trimmed = modelId.trim();
+  if (trimmed === '') return trimmed;
+  if (runtime === 'pi') {
+    if (trimmed.includes('/') || !providerId) return trimmed;
+    return `${providerId}/${trimmed}`;
+  }
+  if (runtime === 'devin' || providerId === 'devin') {
+    return devinWireModelAtEffort('devin', trimmed, null) ?? trimmed;
+  }
+  return trimmed;
 }
 
 export function devinCatalogFamilies<

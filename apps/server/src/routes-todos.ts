@@ -1,4 +1,5 @@
 import {
+  canonicalHarnessWireModel,
   conversationModelBodySchema,
   createTodoBodySchema,
   IN_PROGRESS_PHASES,
@@ -119,8 +120,7 @@ export function createTodoRoutes(ctx: AppContext) {
         const store = oarStreamStoreOf(ctx);
         const meta = store.readSessionMetadata(prior.latestBuildId);
         const runtime = harnessRuntimeForTeamProvider(ctx.db, ctx.team.id, body.model.provider);
-        const model =
-          runtime === 'pi' ? `${body.model.provider}/${body.model.modelId}` : body.model.modelId;
+        const model = canonicalHarnessWireModel(runtime, body.model.modelId, body.model.provider);
         store.writeSessionMetadata(prior.latestBuildId, {
           ...(meta ?? {}),
           model,

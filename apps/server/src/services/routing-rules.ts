@@ -703,7 +703,7 @@ function toRoutingRuleRecord(row: RoutingRuleRow): RoutingRuleRecord {
     use: row.use,
     provider: row.provider,
     modelId: variant?.baseId ?? row.modelId,
-    thinkingLevel: variant?.level ?? row.thinkingLevel ?? null,
+    thinkingLevel: row.thinkingLevel ?? variant?.level ?? null,
     machineId: row.machineId,
     requiredCapabilities: row.requiredCapabilities,
     seededFromAgentId: row.seededFromAgentId,

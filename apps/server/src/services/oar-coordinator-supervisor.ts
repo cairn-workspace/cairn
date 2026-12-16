@@ -18,6 +18,7 @@ import {
 } from '@cairn/oar-runtime';
 import {
   cacheTtlMsFor,
+  canonicalHarnessWireModel,
   redactSecrets,
   resolveCacheRetentionTier,
   type SecretBox,
@@ -599,11 +600,15 @@ export class OarCoordinatorSupervisor {
       await this.pendingDisposals.get(input.threadId);
     }
     const runtime = input.runtime ?? this.defaultRuntime;
+    const wireModel =
+      input.model !== undefined
+        ? canonicalHarnessWireModel(runtime, input.model, input.provider)
+        : undefined;
     const existing = this.threads.get(input.threadId);
     if (existing) {
       if (
         existing.runtime !== runtime ||
-        (input.model !== undefined && existing.model !== input.model) ||
+        (wireModel !== undefined && existing.model !== wireModel) ||
         existing.connectorFingerprint !== connectorFingerprint
       ) {
         await this.disposeThreadSession(input.threadId);
@@ -708,7 +713,7 @@ export class OarCoordinatorSupervisor {
         store: this.deps.store,
         lifecycleStore: this.lifecycleStore,
         cwd,
-        ...(input.model !== undefined ? { model: input.model } : {}),
+        ...(wireModel !== undefined ? { model: wireModel } : {}),
         ...(piEnv !== undefined ? { env: piEnv } : {}),
         ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
         mcpServers: mcpMount.mcpServers,
@@ -727,7 +732,7 @@ export class OarCoordinatorSupervisor {
         teamId: input.teamId,
         threadId: input.threadId,
         projectId: input.projectId ?? null,
-        model: input.model,
+        model: wireModel,
         cwd,
         sessionId,
         runtime,
@@ -757,7 +762,7 @@ export class OarCoordinatorSupervisor {
           sessionId,
           threadId: input.threadId,
           runtime,
-          ...(input.model !== undefined ? { model: input.model } : {}),
+          ...(wireModel !== undefined ? { model: wireModel } : {}),
           mcpTools: mcpMount.tools.map((t) => t.name),
           appendSystemPromptChars: appendSystemPrompt?.length ?? 0,
           streamFile: join(this.deps.streamsDir, `${sessionId}.jsonl`),
@@ -1436,11 +1441,15 @@ export class OarCoordinatorSupervisor {
     try {
       let hotSwitched = false;
       let needsColdReopen = false;
-      if (opts.model !== undefined) {
+      const wireModel =
+        opts.model !== undefined
+          ? canonicalHarnessWireModel(managed.runtime, opts.model)
+          : undefined;
+      if (wireModel !== undefined) {
         if (managed.live.setModel) {
-          const outcome = await managed.live.setModel(opts.model);
+          const outcome = await managed.live.setModel(wireModel);
           if (outcome.kind === 'accepted') {
-            managed.model = opts.model;
+            managed.model = wireModel;
             hotSwitched = true;
           } else {
             needsColdReopen = true;
@@ -1462,7 +1471,7 @@ export class OarCoordinatorSupervisor {
         }
       }
       if (needsColdReopen) {
-        if (opts.model !== undefined) managed.model = opts.model;
+        if (wireModel !== undefined) managed.model = wireModel;
         await this.reopenFreshSession(managed);
         managed.pendingHandoff = true;
         return { ok: true, mode: 'cold_reopen' };

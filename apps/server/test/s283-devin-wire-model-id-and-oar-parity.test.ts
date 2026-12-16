@@ -98,7 +98,7 @@ describe('s283: OAR harness coordinator parity & Devin ACP wire model IDs', () =
       modelId: 'swe-2-1-high',
     });
     expect(fromWire.ok).toBe(true);
-    expect(fromWire.canonical).toEqual({ provider: 'devin', modelId: 'swe-2-1-high' });
+    expect(fromWire.canonical).toEqual({ provider: 'devin', modelId: 'swe-2-1-medium' });
   });
 
   test('resolveWorkerRouteCandidates resolves Devin family IDs to exact ACP wire IDs across override, top_models, and coordinator_rule', () => {
@@ -109,7 +109,7 @@ describe('s283: OAR harness coordinator parity & Devin ACP wire model IDs', () =
     });
     expect(overrideCandidates[0]).toMatchObject({
       runtime: 'devin',
-      model: 'swe-2-1-high',
+      model: 'swe-2-1-medium',
       source: 'override',
     });
 

@@ -21,7 +21,7 @@ describe('s283: live devin acp session/set_config_option wire model verification
       return;
     }
 
-    const wireModel = devinWireModelAtEffort('devin', 'swe-2-1', null);
+    const wireModel = devinWireModelAtEffort('devin', 'swe-2-1', 'high');
     expect(wireModel).toBe('swe-2-1-medium');
 
     const cwd = mkdtempSync(join(tmpdir(), 'cairn-s283-devin-live-'));
@@ -36,6 +36,7 @@ describe('s283: live devin acp session/set_config_option wire model verification
       cwd,
       env,
       model: wireModel!,
+      effort: 'high',
     });
     try {
       expect(session).toBeDefined();

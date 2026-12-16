@@ -7,6 +7,7 @@ import {
   accountVendorOfHarnessRuntime,
   accountVendorScope,
   assertNoServerFilesystemPathInRemoteDispatch,
+  canonicalHarnessWireModel,
   capabilityMissingLabels,
   type HarnessRuntime,
   type HelperPolicy,
@@ -1134,7 +1135,7 @@ export function buildOarWorkerEventPlan(
     .get();
   if (row === undefined) throw notFound(`OAR session ${input.sessionId}`);
   const existingMeta = deps.store.readSessionMetadata(input.sessionId);
-  const resolved =
+  const resolvedRaw =
     input.model !== undefined || input.accountId !== undefined
       ? { model: input.model, accountId: input.accountId }
       : existingMeta?.model !== undefined ||
@@ -1142,6 +1143,12 @@ export function buildOarWorkerEventPlan(
           existingMeta?.prompt !== undefined
         ? { model: existingMeta.model, accountId: existingMeta.accountId }
         : resolveWorkerRoute(deps.db, row.teamId, input.runtime);
+  const resolved = {
+    ...resolvedRaw,
+    ...(resolvedRaw.model !== undefined
+      ? { model: canonicalHarnessWireModel(input.runtime, resolvedRaw.model) }
+      : {}),
+  };
   const placement =
     input.workspaceOverride !== undefined
       ? ({ kind: 'repo-worktree', workspace: input.workspaceOverride } as const)
@@ -1958,7 +1965,7 @@ export function redispatchMeteredWorker(
         runEpoch,
         clientMessageId: epochRestart?.clientMessageId ?? `oar-metered-${row.id}-${runEpoch}`,
         projectId: plan.projectId ?? null,
-        model: plan.runtime === 'pi' ? `${plan.provider}/${plan.modelId}` : plan.modelId,
+        model: canonicalHarnessWireModel(plan.runtime, plan.modelId, plan.provider),
         ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),
       });
       return { epochRestart, eventPlan };

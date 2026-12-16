@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canonicalHarnessWireModel,
   claudeCodeThinkingDefault,
   claudeCodeThinkingLevels,
   devinWireModel,
@@ -97,16 +98,17 @@ describe('claudeCodeThinkingDefault', () => {
 describe('devinWireModel', () => {
   it.each([
     ['swe-2', 'high', 'swe-2-high'],
-    ['swe-2', 'off', 'swe-2-none'],
-    ['swe-2-flash', 'low', 'swe-2-flash-low'],
+    ['swe-2', 'off', 'swe-2-high'],
+    ['swe-2-flash', 'low', 'swe-2-flash-medium'],
     ['swe-2-1', null, 'swe-2-1-medium'],
+    ['swe-2-1', 'high', 'swe-2-1-medium'],
     ['swe-2-high', null, 'swe-2-high'],
-    ['swe-2-flash-low', undefined, 'swe-2-flash-low'],
-  ] as const)('encodes %s with effort %s as %s', (id, effort, expected) => {
+    ['swe-2-flash-low', undefined, 'swe-2-flash-medium'],
+  ] as const)('resolves %s with effort %s to canonical ACP wire id %s', (id, effort, expected) => {
     expect(devinWireModel('devin', id, effort)).toBe(expected);
   });
 
-  it('keeps a saved variant as the exact model it names', () => {
+  it('keeps canonical wire model regardless of effort', () => {
     expect(devinWireModel('devin', 'swe-2-high', 'off')).toBe('swe-2-high');
   });
 
@@ -117,23 +119,34 @@ describe('devinWireModel', () => {
 });
 
 describe('devinWireModelAtEffort', () => {
-  it('encodes a family at the chosen effort', () => {
-    expect(devinWireModelAtEffort('devin', 'swe-2-1', 'xhigh')).toBe('swe-2-1-xhigh');
-    expect(devinWireModelAtEffort('devin', 'swe-2', 'off')).toBe('swe-2-none');
+  it('resolves SWE families to their canonical ACP wire IDs without fabricating effort suffixes', () => {
+    expect(devinWireModelAtEffort('devin', 'swe-2-1', 'xhigh')).toBe('swe-2-1-medium');
+    expect(devinWireModelAtEffort('devin', 'swe-2', 'off')).toBe('swe-2-high');
   });
 
-  it('replaces an existing suffix when a different effort is chosen', () => {
-    expect(devinWireModelAtEffort('devin', 'swe-2-high', 'low')).toBe('swe-2-low');
-    expect(devinWireModelAtEffort('devin', 'swe-2-flash-medium', 'max')).toBe('swe-2-flash-max');
-  });
-
-  it('keeps an existing suffix when no effort is chosen', () => {
-    expect(devinWireModelAtEffort('devin', 'swe-2-low', null)).toBe('swe-2-low');
+  it('normalizes legacy effort-suffixed SWE IDs to canonical ACP wire IDs', () => {
+    expect(devinWireModelAtEffort('devin', 'swe-2-high', 'low')).toBe('swe-2-high');
+    expect(devinWireModelAtEffort('devin', 'swe-2-flash-medium', 'max')).toBe('swe-2-flash-medium');
+    expect(devinWireModelAtEffort('devin', 'swe-2-low', null)).toBe('swe-2-high');
     expect(devinWireModelAtEffort('devin', 'swe-2-flash', null)).toBe('swe-2-flash-medium');
   });
 
   it('leaves other providers and unknown families alone', () => {
     expect(devinWireModelAtEffort('claude', 'swe-2-high', 'low')).toBe('swe-2-high');
     expect(devinWireModelAtEffort('devin', 'glm-5-high', 'low')).toBe('glm-5-high');
+  });
+});
+
+describe('canonicalHarnessWireModel', () => {
+  it('normalizes pi, devin, and other harnesses idempotently', () => {
+    expect(canonicalHarnessWireModel('pi', 'claude-opus-5-5', 'anthropic')).toBe(
+      'anthropic/claude-opus-5-5',
+    );
+    expect(canonicalHarnessWireModel('pi', 'anthropic/claude-opus-5-5', 'anthropic')).toBe(
+      'anthropic/claude-opus-5-5',
+    );
+    expect(canonicalHarnessWireModel('devin', 'swe-2-1', 'devin')).toBe('swe-2-1-medium');
+    expect(canonicalHarnessWireModel('devin', 'swe-2-1-high')).toBe('swe-2-1-medium');
+    expect(canonicalHarnessWireModel('codex', 'gpt-5.4', 'codex')).toBe('gpt-5.4');
   });
 });

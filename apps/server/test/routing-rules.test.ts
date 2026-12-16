@@ -833,14 +833,14 @@ describe('rules store provider ids, with a read-time default for Session', () =>
     expect(rule).toMatchObject({ provider: 'devin', modelId: 'swe-2', thinkingLevel: 'high' });
   });
 
-  test('changing only the effort of a saved Devin variant rewrites the model it runs', () => {
+  test('changing only the effort of a saved Devin variant preserves its canonical ACP wire model', () => {
     const s = bare();
     seedRoute(s, 'session', { provider: 'devin', modelId: 'swe-2-high', thinkingLevel: 'high' });
     upsertRoutingRule(s.db, s.team.id, 'session', { thinkingLevel: 'low' });
     const row = s.db.select().from(routingRule).where(eq(routingRule.use, 'session')).get();
-    expect(row?.modelId).toBe('swe-2-low');
+    expect(row?.modelId).toBe('swe-2-high');
     expect(row?.thinkingLevel).toBe('low');
-    expect(routeProfile(row!)).toMatchObject({ modelId: 'swe-2-low', thinkingLevel: 'low' });
+    expect(routeProfile(row!)).toMatchObject({ modelId: 'swe-2-high', thinkingLevel: 'low' });
     expect(listRoutingSettings(s.db, s.team.id).rules[0]).toMatchObject({
       modelId: 'swe-2',
       thinkingLevel: 'low',
@@ -853,7 +853,7 @@ describe('rules store provider ids, with a read-time default for Session', () =>
     const rule = listRoutingSettings(s.db, s.team.id).rules.find(
       (entry) => entry.use === 'session',
     );
-    expect(rule).toMatchObject({ modelId: 'swe-2', thinkingLevel: 'high' });
+    expect(rule).toMatchObject({ modelId: 'swe-2', thinkingLevel: 'off' });
     const row = s.db.select().from(routingRule).where(eq(routingRule.use, 'session')).get();
     expect(routeProfile(row!).modelId).toBe('swe-2-high');
   });

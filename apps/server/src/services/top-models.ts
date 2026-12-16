@@ -296,18 +296,14 @@ export function selectLiveDevinWireModel(
   modelId: string,
   thinkingLevel?: string | null,
 ): string {
-  const atEffort = devinWireModelAtEffort('devin', modelId, thinkingLevel) ?? modelId;
-  if (liveModelIds.length === 0 || liveModelIds.includes(atEffort)) {
-    return atEffort;
-  }
   if (liveModelIds.includes(modelId)) {
     return modelId;
   }
-  const defaultWire = devinWireModelAtEffort('devin', modelId, null);
-  if (defaultWire !== null && liveModelIds.includes(defaultWire)) {
-    return defaultWire;
+  const canonical = devinWireModelAtEffort('devin', modelId, thinkingLevel) ?? modelId;
+  if (liveModelIds.length === 0 || liveModelIds.includes(canonical)) {
+    return canonical;
   }
-  return atEffort;
+  return canonical;
 }
 
 export function resolveLiveDevinWireModel(
@@ -359,20 +355,6 @@ export function validateLiveModelRef(
           canonical: { provider: 'devin', modelId: defaultWire },
           validModels: providerModels,
         };
-      }
-      const variant = devinSweVariant(modelId);
-      if (variant !== null) {
-        const baseWire = devinWireModelAtEffort('devin', variant.baseId, null);
-        if (
-          providerModels.includes(`devin/${variant.baseId}`) ||
-          (baseWire !== null && providerModels.includes(`devin/${baseWire}`))
-        ) {
-          return {
-            ok: true,
-            canonical: { provider: 'devin', modelId },
-            validModels: providerModels,
-          };
-        }
       }
     }
     return {
