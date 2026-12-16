@@ -95,7 +95,7 @@ export function createLocalApiApp(
     reposDir: deps.reposDir,
     attachmentsDir: deps.attachmentsDir,
     box: deps.secretBox,
-    ...(deps.oarWorkers !== undefined ? { oarWorkers: deps.oarWorkers } : {}),
+    oarWorkers: deps.oarWorkers,
   };
 
   app.use('*', async (c, next) => {

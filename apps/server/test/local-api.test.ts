@@ -1,13 +1,18 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BROWSER_AUTH_HEADER, connectorActionId, ENV_VARS } from '@cairn/shared';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { chief, chiefMessage, chiefThread, schedule } from '../src/db/schema.js';
+import { HttpError } from '../src/lib/errors.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createServerLogger } from '../src/lib/logger.js';
 import { proposeAction } from '../src/services/action-proposals.js';
 import { createLocalApiService } from '../src/services/local-api.js';
+import {
+  OAR_METERED_DISPATCH_ACTION,
+  type OarWorkerDispatchDeps,
+} from '../src/services/oar-worker-dispatch.js';
 import { bootServer, postProject, seedRoute } from './helpers.js';
 
 const tempDirs: string[] = [];
@@ -323,6 +328,9 @@ describe('Local Scripts Safe HTTP API (127.0.0.1 + Bearer + CSRF/Host guard)', (
       headers: { Authorization: `Bearer ${token}` },
     });
     expect(runSchedRes.status).toBe(202);
+    const runSchedBody = (await runSchedRes.json()) as { ok: boolean; schedule: { id: string } };
+    expect(runSchedBody.ok).toBe(true);
+    expect(runSchedBody.schedule.id).toBe(schedId);
 
     const runSchedAgain = await fetch(`${baseUrl}/v1/schedules/${schedId}/run`, {
       method: 'POST',
@@ -399,6 +407,8 @@ describe('Local Scripts Safe HTTP API (127.0.0.1 + Bearer + CSRF/Host guard)', (
       body: JSON.stringify({ answers: [{ header: 'Target', choices: ['Debug'] }] }),
     });
     expect(ansRes.status).toBe(200);
+    const ansBody = (await ansRes.json()) as { ok: boolean };
+    expect(ansBody.ok).toBe(true);
 
     const ansAgain = await fetch(`${baseUrl}/v1/questions/${qId}/answer`, {
       method: 'POST',
@@ -423,6 +433,8 @@ describe('Local Scripts Safe HTTP API (127.0.0.1 + Bearer + CSRF/Host guard)', (
       body: JSON.stringify({ decision: 'decline' }),
     });
     expect(safeDecline.status).toBe(200);
+    const safeDeclineBody = (await safeDecline.json()) as { ok: boolean; status: string };
+    expect(safeDeclineBody).toEqual({ ok: true, status: 'refused' });
 
     const logs = logLines.join('\n');
     expect(logs).not.toContain(token);
@@ -580,4 +592,239 @@ describe('Local Scripts Safe HTTP API (127.0.0.1 + Bearer + CSRF/Host guard)', (
       });
     },
   );
+
+  test('validates CAIRN_LOCAL_API_PORT, recursively creates custom nested CAIRN_LOCAL_API_DIR, and keeps listener stopped after stop()+sync()', async () => {
+    const homeDir = tempDir('local-api-lifecycle-');
+    const dataDir = join(homeDir, 'server');
+    const nestedStateDir = join(homeDir, 'custom', 'nested', 'state-dir');
+    mkdirSync(dataDir, { recursive: true });
+
+    const s = bootServer({ homeDir, dataDir });
+    const baseDeps = {
+      db: s.db,
+      hub: s.hub,
+      machineHub: s.machineHub,
+      convHub: s.convHub,
+      secretBox: s.secretBox,
+      vapidKeys: null,
+      user: s.user,
+      team: s.team,
+      reposDir: s.reposDir,
+      attachmentsDir: s.attachmentsDir,
+      homeDir,
+    };
+
+    for (const invalidPort of ['-1', '3.14', 'abc', '65536']) {
+      expect(() =>
+        createLocalApiService(baseDeps, {
+          env: { [ENV_VARS.localApiPort]: invalidPort },
+        }),
+      ).toThrow(`${ENV_VARS.localApiPort} must be an integer between 0 and 65535`);
+    }
+
+    const localApi = createLocalApiService(baseDeps, {
+      env: { [ENV_VARS.localApiDir]: nestedStateDir },
+    });
+    cleanups.push(() => localApi.stop());
+
+    await localApi.sync();
+    expect(localApi.status().stateDir).toBe(nestedStateDir);
+    expect(localApi.status().running).toBe(true);
+    expect(existsSync(join(nestedStateDir, 'url'))).toBe(true);
+    expect(existsSync(join(homeDir, 'local-api', 'url'))).toBe(false);
+
+    await localApi.stop();
+    expect(localApi.status().running).toBe(false);
+    await localApi.sync();
+    expect(localApi.status().running).toBe(false);
+    expect(existsSync(join(nestedStateDir, 'url'))).toBe(false);
+  });
+
+  test('routes project channel messages, preserves main-thread replays and explicit threadId, and handles carded & metered approvals', async () => {
+    const homeDir = tempDir('local-api-routing-');
+    const dataDir = join(homeDir, 'server');
+    const stateDir = join(homeDir, 'state');
+    mkdirSync(dataDir, { recursive: true });
+
+    const s = bootServer({ homeDir, dataDir });
+    seedRoute(s, 'coordinator', {
+      id: 'agent-chief-1',
+      provider: 'stub-gw',
+      modelId: 'stub-model',
+    });
+    const projectId = await postProject(s.app, 'Beta');
+
+    const localApi = createLocalApiService(
+      {
+        db: s.db,
+        hub: s.hub,
+        machineHub: s.machineHub,
+        convHub: s.convHub,
+        secretBox: s.secretBox,
+        vapidKeys: null,
+        user: s.user,
+        team: s.team,
+        reposDir: s.reposDir,
+        attachmentsDir: s.attachmentsDir,
+        oarWorkers: () => ({}) as OarWorkerDispatchDeps,
+        homeDir,
+      },
+      { env: { [ENV_VARS.localApi]: '1', [ENV_VARS.localApiDir]: stateDir } },
+    );
+    cleanups.push(() => localApi.stop());
+    await localApi.sync();
+
+    const baseUrl = readFileSync(join(stateDir, 'url'), 'utf8').trim();
+    const token = readFileSync(join(stateDir, 'token'), 'utf8').trim();
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    };
+
+    const mainRes = await fetch(`${baseUrl}/v1/coordinator/messages`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        text: 'Initial main thread message',
+        projectId,
+        clientMessageId: 'main-msg-replay-1',
+      }),
+    });
+    expect(mainRes.status).toBe(202);
+    const mainBody = (await mainRes.json()) as {
+      threadId: string;
+      messageId: string;
+      replayed: boolean;
+    };
+    expect(mainBody.replayed).toBe(false);
+
+    const chiefRow = s.db.select().from(chief).get();
+    if (chiefRow === undefined) throw new Error('chief row missing');
+    const channelThreadId = `chief-${newRecordId()}`;
+    s.db
+      .insert(chiefThread)
+      .values({
+        id: channelThreadId,
+        chiefId: chiefRow.id,
+        userId: s.user.id,
+        teamId: s.team.id,
+        projectId,
+        title: 'Beta channel',
+        createdAt: nowMs(),
+        updatedAt: nowMs(),
+        sessionRuntime: 'pi',
+        sessionId: '',
+        sessionOpenedAt: nowMs(),
+        toolDefHashes: {},
+        toolResultHashes: {},
+      })
+      .run();
+
+    const chanRes = await fetch(`${baseUrl}/v1/coordinator/messages`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        text: 'Channel routed message',
+        projectId,
+        clientMessageId: 'chan-msg-1',
+      }),
+    });
+    expect(chanRes.status).toBe(202);
+    const chanBody = (await chanRes.json()) as { threadId: string; replayed: boolean };
+    expect(chanBody.threadId).toBe(channelThreadId);
+    expect(chanBody.replayed).toBe(false);
+
+    const replayMainRes = await fetch(`${baseUrl}/v1/coordinator/messages`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        text: 'Initial main thread message',
+        projectId,
+        clientMessageId: 'main-msg-replay-1',
+      }),
+    });
+    expect(replayMainRes.status).toBe(202);
+    const replayMainBody = (await replayMainRes.json()) as {
+      threadId: string;
+      messageId: string;
+      replayed: boolean;
+    };
+    expect(replayMainBody.threadId).toBe(mainBody.threadId);
+    expect(replayMainBody.messageId).toBe(mainBody.messageId);
+    expect(replayMainBody.replayed).toBe(true);
+
+    const explicitRes = await fetch(`${baseUrl}/v1/coordinator/messages`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        text: 'Pinned to global thread',
+        projectId,
+        threadId: mainBody.threadId,
+        clientMessageId: 'explicit-main-1',
+      }),
+    });
+    expect(explicitRes.status).toBe(202);
+    const explicitBody = (await explicitRes.json()) as { threadId: string; replayed: boolean };
+    expect(explicitBody.threadId).toBe(mainBody.threadId);
+    expect(explicitBody.replayed).toBe(false);
+
+    const cardedProposal = proposeAction(s.db, {
+      teamId: s.team.id,
+      actionId: 'todo.delete',
+      targetId: 'todo-carded-1',
+      input: { todoIds: [], versions: {} },
+      threadId: mainBody.threadId,
+      scopeProjectId: projectId,
+      card: [
+        {
+          header: 'Confirm',
+          question: 'Delete empty todo batch?',
+          options: [
+            { label: 'Allow once', description: 'Run once' },
+            { label: 'Refuse', description: 'Cancel' },
+          ],
+        },
+      ],
+    });
+    const cardedRes = await fetch(`${baseUrl}/v1/approvals/${cardedProposal.proposalId}/respond`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ decision: 'decline' }),
+    });
+    expect(cardedRes.status).toBe(200);
+    expect(await cardedRes.json()).toEqual({ ok: true, status: 'refused' });
+
+    const meteredProposal = proposeAction(s.db, {
+      teamId: s.team.id,
+      actionId: OAR_METERED_DISPATCH_ACTION,
+      targetId: 'todo-metered-1',
+      input: { todoId: 'todo-metered-1', provider: 'anthropic-api', modelId: 'claude-sonnet' },
+      threadId: mainBody.threadId,
+      scopeProjectId: projectId,
+    });
+    const meteredRes = await fetch(
+      `${baseUrl}/v1/approvals/${meteredProposal.proposalId}/respond`,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ decision: 'decline' }),
+      },
+    );
+    expect(meteredRes.status).toBe(200);
+    expect(await meteredRes.json()).toEqual({ ok: true, status: 'refused' });
+
+    vi.spyOn(s.convHub, 'publishMessage').mockImplementationOnce(() => {
+      throw new HttpError(409, 'stream busy', 'stream_busy');
+    });
+    const reasonRes = await fetch(`${baseUrl}/v1/coordinator/messages`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        text: 'Trigger HttpError reason',
+        clientMessageId: 'reason-err-1',
+      }),
+    });
+    expect(reasonRes.status).toBe(409);
+    expect(await reasonRes.json()).toEqual({ error: 'stream busy', reason: 'stream_busy' });
+  });
 });

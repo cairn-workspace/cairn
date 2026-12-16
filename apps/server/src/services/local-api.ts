@@ -152,8 +152,7 @@ export function createLocalApiService(
   const reconcile = async (): Promise<LocalApiStatus> => {
     const want = !stopped && isEnabled();
     if (want && server === null) await startListener();
-    if (!want && server !== null) await closeListener();
-    if (!want && server === null) removeStateFiles();
+    if (!want) removeStateFiles();
     return currentStatus();
   };
 
