@@ -40,6 +40,11 @@ describe('notificationPlainText', () => {
     expect(notificationPlainText('[x](todo:abc)')).toBe('x');
     expect(notificationPlainText('[x](todo:)')).toBe('[x](todo:)');
     expect(notificationPlainText('[](attachment:x)')).toBe('[](attachment:x)');
+    expect(notificationPlainText('[docs](https://example.com/guide/long-path)')).toBe(
+      '[docs](https://example.com/guide/long-path)',
+    );
+    expect(notificationPlainText('[bad](todo:abc def)')).toBe('[bad](todo:abc def)');
+    expect(notificationPlainText('[#1](todo:a1)[#2](todo:b2)')).toBe('#1#2');
   });
 
   test('drops heading, list and quote markers', () => {

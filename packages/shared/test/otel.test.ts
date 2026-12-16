@@ -1,7 +1,14 @@
-import { describe, expect, test } from 'vitest';
+import { chmodSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, describe, expect, test } from 'vitest';
+import { cleanupTestTempDirs, makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import {
+  createTracingPool,
+  OTEL_ENV_FILE,
   type OtlpTarget,
   OtlpTargetConfigError,
+  otelConfigEnv,
+  otelJsonText,
   otlpRootSpanIdOfBuild,
   otlpStepSpanIdOfBuild,
   otlpTraceIdOfBuild,
@@ -11,6 +18,9 @@ import {
   stepOtelContext,
   traceparentFor,
 } from '../src/otel.js';
+
+const tmp = makeTestTempDir('otel-env-');
+afterAll(() => cleanupTestTempDirs());
 
 describe('deterministic trace and span ids (same derivation as trajectory packs)', () => {
   test('pins the derivation rule with fixed vectors', () => {
@@ -78,6 +88,10 @@ describe('parseOtlpTarget', () => {
       { CAIRN_OTEL_ENDPOINT: 'http://x', CAIRN_OTEL_HEADERS: 'nonsense' },
       'CAIRN_OTEL_HEADERS must look like name=value,name=value',
     ],
+    [
+      { CAIRN_OTEL_ENDPOINT: 'http://x', CAIRN_OTEL_HEADERS: '=missing-name' },
+      'CAIRN_OTEL_HEADERS must look like name=value,name=value',
+    ],
   ])('rejects malformed config %o', (env, message) => {
     expect(() => parseOtlpTarget(env)).toThrowError(OtlpTargetConfigError);
     expect(() => parseOtlpTarget(env)).toThrowError(message);
@@ -108,5 +122,63 @@ describe('turn trace ids', () => {
       otlpTraceIdOfBuild('b1'),
     );
     expect(otlpTraceIdOfTurn('s1')).not.toBe(otlpTraceIdOfTurn('s2'));
+  });
+});
+
+describe('otelConfigEnv, otelJsonText, and createTracingPool', () => {
+  test('passes env through unchanged when CAIRN_OTEL_ENV_FILE is unset', () => {
+    const env = { CAIRN_OTEL_ENDPOINT: 'http://127.0.0.1:4318', OTHER: 'keep' };
+    expect(otelConfigEnv(env)).toBe(env);
+  });
+
+  test('loads only 0600 env files and strips ambient CAIRN_OTEL_* variables', () => {
+    const privateFile = join(tmp, 'otel-private.env');
+    writeFileSync(
+      privateFile,
+      'CAIRN_OTEL_ENDPOINT=http://127.0.0.1:4318\nCAIRN_OTEL_ENVIRONMENT=staging\nIGNORED=1\n',
+      { mode: 0o600 },
+    );
+    chmodSync(privateFile, 0o600);
+
+    const loaded = otelConfigEnv({
+      [OTEL_ENV_FILE]: privateFile,
+      CAIRN_OTEL_ENDPOINT: 'http://ambient.invalid',
+      CAIRN_OTEL_HEADERS: 'x-ambient=1',
+      OTHER: 'keep',
+    });
+    expect(loaded).toEqual({
+      OTHER: 'keep',
+      CAIRN_OTEL_ENDPOINT: 'http://127.0.0.1:4318',
+      CAIRN_OTEL_ENVIRONMENT: 'staging',
+    });
+
+    const looseFile = join(tmp, 'otel-loose.env');
+    writeFileSync(looseFile, 'CAIRN_OTEL_ENDPOINT=http://127.0.0.1:4318\n', { mode: 0o644 });
+    chmodSync(looseFile, 0o644);
+    expect(
+      otelConfigEnv({
+        [OTEL_ENV_FILE]: looseFile,
+        CAIRN_OTEL_ENDPOINT: 'http://ambient.invalid',
+        OTHER: 'keep',
+      }),
+    ).toEqual({ OTHER: 'keep' });
+  });
+
+  test('otelJsonText preserves strings and serializes non-strings', () => {
+    expect(otelJsonText('plain text')).toBe('plain text');
+    expect(otelJsonText({ ok: true, count: 2 })).toBe('{"ok":true,"count":2}');
+    expect(otelJsonText(undefined)).toBe('');
+  });
+
+  test('createTracingPool caches tracing instances by target and environment', async () => {
+    const pool = createTracingPool('cairn.pool.test');
+    const target = parseOtlpTarget({ CAIRN_OTEL_ENDPOINT: 'http://127.0.0.1:1/otel' });
+    const first = pool.get(target as OtlpTarget, { 'service.name': 'cairn' }, 'prod');
+    const second = pool.get(target as OtlpTarget, { 'service.name': 'cairn' }, 'prod');
+    const otherEnv = pool.get(target as OtlpTarget, { 'service.name': 'cairn' }, 'dev');
+    expect(first).toBeDefined();
+    expect(second).toBe(first);
+    expect(otherEnv).not.toBe(first);
+    await pool.shutdown();
   });
 });
