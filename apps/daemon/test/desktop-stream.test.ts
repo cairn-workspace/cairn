@@ -44,6 +44,10 @@ const linux = {
   cuaBinary: '/tools/cua-driver',
 };
 
+function asSocket(stream: PassThrough): Socket {
+  return stream as unknown as Socket;
+}
+
 function fakeChild() {
   const child = new EventEmitter() as ChildProcess;
   Object.assign(child, { exitCode: null, kill: vi.fn(() => true) });
@@ -473,7 +477,7 @@ describe('desktop RFB stream & view-only input filtering', () => {
         },
         openSocket: () => {
           queueMicrotask(() => socket.emit('connect'));
-          return socket as unknown as Socket;
+          return asSocket(socket);
         },
       },
     );
@@ -505,7 +509,7 @@ describe('desktop RFB stream & view-only input filtering', () => {
         },
         openSocket: () => {
           queueMicrotask(() => socket.emit('connect'));
-          return socket as unknown as Socket;
+          return asSocket(socket);
         },
       },
     );
@@ -534,7 +538,7 @@ describe('desktop RFB stream & view-only input filtering', () => {
         },
         openSocket: () => {
           queueMicrotask(() => socket.emit('connect'));
-          return socket as unknown as Socket;
+          return asSocket(socket);
         },
       },
     );
@@ -833,5 +837,248 @@ describe('createWarmDesktopStreamPool child termination guards', () => {
     expect(secondEntry.idleTimer).toBeNull();
     expect(pool.get(':20')).toBeUndefined();
     expect(fired).toBe(false);
+  });
+});
+
+describe('connectDesktopScreen Linux warm pool lifecycle', () => {
+  test('uses one-shot x11vnc when warmIdleTtlMs is zero or non-finite', async () => {
+    for (const warmIdleTtlMs of [0, Number.POSITIVE_INFINITY]) {
+      const started: { command: string; args: readonly string[] }[] = [];
+      const children: ChildProcess[] = [];
+      const socket = new PassThrough();
+      const connection = await connectDesktopScreen(
+        { kind: 'view', signal: new AbortController().signal },
+        {
+          ...linux,
+          warmIdleTtlMs,
+          freePort: async () => 5930,
+          spawnProcess: (command, args) => {
+            started.push({ command, args });
+            const child = fakeChild();
+            children.push(child);
+            return child;
+          },
+          openSocket: () => {
+            queueMicrotask(() => socket.emit('connect'));
+            return asSocket(socket);
+          },
+        },
+      );
+      const vnc = started.find((entry) => entry.command === 'x11vnc');
+      expect(vnc?.args).toContain('-once');
+      expect(vnc?.args).not.toContain('-forever');
+      await connection.close();
+      expect(children.at(-1)?.kill).toHaveBeenCalledWith('SIGTERM');
+    }
+  });
+
+  test('reuses warm entry, keeps refcount idempotent on double close, clears timers, and evicts after idle TTL', async () => {
+    const warmPool = createWarmDesktopStreamPool({ killGraceMs: 5000 });
+    const vncChildren: ChildProcess[] = [];
+    const deps = {
+      ...linux,
+      warmPool,
+      warmIdleTtlMs: 30,
+      freePort: async () => 5931,
+      spawnProcess: (command: string) => {
+        const child = fakeChild();
+        Object.assign(child, { signalCode: null, killed: false });
+        if (command === 'x11vnc') vncChildren.push(child);
+        return child;
+      },
+      openSocket: () => {
+        const socket = new PassThrough();
+        queueMicrotask(() => socket.emit('connect'));
+        return asSocket(socket);
+      },
+    };
+
+    const conn1 = await connectDesktopScreen(
+      { kind: 'view', signal: new AbortController().signal },
+      deps,
+    );
+    const conn2 = await connectDesktopScreen(
+      { kind: 'view', signal: new AbortController().signal },
+      deps,
+    );
+    expect(vncChildren).toHaveLength(1);
+    const entry = warmPool.get(':0');
+    expect(entry?.activeConnections).toBe(2);
+
+    await conn1.close();
+    await conn1.close();
+    conn1.stream.emit('close');
+    expect(entry?.activeConnections).toBe(1);
+    expect(entry?.idleTimer).toBeNull();
+
+    let sentinelFired = false;
+    if (entry) {
+      entry.idleTimer = setTimeout(() => {
+        sentinelFired = true;
+      }, 15);
+    }
+
+    await conn2.close();
+    expect(entry?.activeConnections).toBe(0);
+    expect(entry?.idleTimer).not.toBeNull();
+
+    const conn3 = await connectDesktopScreen(
+      { kind: 'view', signal: new AbortController().signal },
+      deps,
+    );
+    expect(vncChildren).toHaveLength(1);
+    expect(entry?.activeConnections).toBe(1);
+    expect(entry?.idleTimer).toBeNull();
+
+    await new Promise((resolve) => setTimeout(resolve, 45));
+    expect(sentinelFired).toBe(false);
+    expect(warmPool.get(':0')).toBe(entry);
+    expect(vncChildren[0]?.kill).not.toHaveBeenCalled();
+
+    await conn3.close();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(warmPool.get(':0')).toBeUndefined();
+    expect(vncChildren[0]?.kill).toHaveBeenCalledWith('SIGTERM');
+    warmPool.dispose();
+  });
+
+  test('evicts and kills broken warm entry on attach failure, and evicts killed stale entry without re-killing', async () => {
+    const warmPool = createWarmDesktopStreamPool({ killGraceMs: 5000 });
+    const brokenChild = fakeChild();
+    Object.assign(brokenChild, { signalCode: null, killed: false });
+    warmPool.set(':0', {
+      display: ':0',
+      port: 5932,
+      child: brokenChild,
+      activeConnections: 0,
+      idleTimer: null,
+    });
+
+    const freshChildren: ChildProcess[] = [];
+    let attempts = 0;
+    const conn = await connectDesktopScreen(
+      { kind: 'view', signal: new AbortController().signal },
+      {
+        ...linux,
+        warmPool,
+        warmIdleTtlMs: 5000,
+        freePort: async () => 5933,
+        sleep: async () => {},
+        spawnProcess: (command) => {
+          const child = fakeChild();
+          Object.assign(child, { signalCode: null, killed: false });
+          if (command === 'x11vnc') freshChildren.push(child);
+          return child;
+        },
+        openSocket: (port) => {
+          attempts += 1;
+          const socket = new PassThrough();
+          queueMicrotask(() => {
+            if (port === 5932) {
+              brokenChild.emit('exit', 1, null);
+              socket.emit('error', new Error('ECONNREFUSED'));
+            } else {
+              socket.emit('connect');
+            }
+          });
+          return asSocket(socket);
+        },
+      },
+    );
+    expect(attempts).toBeGreaterThanOrEqual(2);
+    expect(brokenChild.kill).toHaveBeenCalledWith('SIGTERM');
+    expect(freshChildren).toHaveLength(1);
+    expect(warmPool.get(':0')?.child).toBe(freshChildren[0]);
+    await conn.close();
+
+    const staleChild = fakeChild();
+    Object.assign(staleChild, { exitCode: null, signalCode: null, killed: true });
+    warmPool.evict(':0', false);
+    warmPool.set(':0', {
+      display: ':0',
+      port: 5934,
+      child: staleChild,
+      activeConnections: 0,
+      idleTimer: null,
+    });
+
+    const conn2 = await connectDesktopScreen(
+      { kind: 'view', signal: new AbortController().signal },
+      {
+        ...linux,
+        warmPool,
+        warmIdleTtlMs: 5000,
+        freePort: async () => 5935,
+        spawnProcess: () => {
+          const child = fakeChild();
+          Object.assign(child, { signalCode: null, killed: false });
+          return child;
+        },
+        openSocket: () => {
+          const socket = new PassThrough();
+          queueMicrotask(() => socket.emit('connect'));
+          return asSocket(socket);
+        },
+      },
+    );
+    expect(staleChild.kill).not.toHaveBeenCalled();
+    await conn2.close();
+    warmPool.dispose();
+  });
+
+  test('evicts entry without killing on child exit, and evicts with kill when fresh attach fails', async () => {
+    const warmPool = createWarmDesktopStreamPool({ killGraceMs: 5000 });
+    const vncChildren: ChildProcess[] = [];
+    const conn = await connectDesktopScreen(
+      { kind: 'view', signal: new AbortController().signal },
+      {
+        ...linux,
+        warmPool,
+        warmIdleTtlMs: 5000,
+        freePort: async () => 5936,
+        spawnProcess: (command) => {
+          const child = fakeChild();
+          Object.assign(child, { signalCode: null, killed: false });
+          if (command === 'x11vnc') vncChildren.push(child);
+          return child;
+        },
+        openSocket: () => {
+          const socket = new PassThrough();
+          queueMicrotask(() => socket.emit('connect'));
+          return asSocket(socket);
+        },
+      },
+    );
+    expect(warmPool.get(':0')?.child).toBe(vncChildren[0]);
+    vncChildren[0]?.emit('exit', 1, null);
+    expect(warmPool.get(':0')).toBeUndefined();
+    expect(vncChildren[0]?.kill).not.toHaveBeenCalled();
+    await conn.close();
+
+    const aborted = new AbortController();
+    aborted.abort();
+    const failedChildren: ChildProcess[] = [];
+    await expect(
+      connectDesktopScreen(
+        { kind: 'view', signal: aborted.signal },
+        {
+          ...linux,
+          warmPool,
+          warmIdleTtlMs: 5000,
+          freePort: async () => 5937,
+          spawnProcess: (command) => {
+            const child = fakeChild();
+            Object.assign(child, { signalCode: null, killed: false });
+            if (command === 'x11vnc') failedChildren.push(child);
+            return child;
+          },
+          openSocket: () => asSocket(new PassThrough()),
+        },
+      ),
+    ).rejects.toThrow();
+    expect(failedChildren).toHaveLength(1);
+    expect(failedChildren[0]?.kill).toHaveBeenCalledWith('SIGTERM');
+    expect(warmPool.get(':0')).toBeUndefined();
+    warmPool.dispose();
   });
 });
