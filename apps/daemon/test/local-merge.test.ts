@@ -81,3 +81,84 @@ test('interrupted result recording is recovered without a second squash commit',
   expect(await landLocalMerge(f.dir, f.command)).toEqual(result);
   expect(await f.git(['rev-list', '--count', `${f.base}..main`])).toBe('1');
 });
+
+test('advancing main on another file creates a clean merge commit and removes the temp worktree', async () => {
+  const f = await fixture();
+  writeFileSync(join(f.dir, 'other.txt'), 'main change\n');
+  await f.git(['add', 'other.txt']);
+  await f.git(['commit', '-m', 'main advances']);
+  const movedMain = await f.git(['rev-parse', 'main']);
+
+  const result = await landLocalMerge(f.dir, f.command);
+  expect(result.outcome).toBe('merged');
+  if (result.outcome !== 'merged') throw new Error('expected merged');
+  expect(result.commit).not.toBe(movedMain);
+  expect(await f.git(['rev-parse', 'main'])).toBe(result.commit);
+  expect(await f.git(['rev-list', '--parents', '-n', '1', 'main'])).toBe(
+    `${result.commit} ${movedMain} ${f.head}`,
+  );
+  expect(readFileSync(join(f.dir, 'file.txt'), 'utf8')).toBe('candidate\n');
+  expect(readFileSync(join(f.dir, 'other.txt'), 'utf8')).toBe('main change\n');
+  const worktrees = (await f.git(['worktree', 'list', '--porcelain']))
+    .split('\n')
+    .filter((line) => line.startsWith('worktree '));
+  expect(worktrees).toHaveLength(1);
+});
+
+test('conflicting advance on main reports the conflicting file and cleans up the temp worktree', async () => {
+  const f = await fixture();
+  writeFileSync(join(f.dir, 'file.txt'), 'conflicting main change\n');
+  await f.git(['commit', '-am', 'main conflict']);
+  const movedMain = await f.git(['rev-parse', 'main']);
+
+  expect(await landLocalMerge(f.dir, f.command)).toEqual({
+    outcome: 'failed',
+    reason: '有冲突：file.txt',
+  });
+  expect(await f.git(['rev-parse', 'main'])).toBe(movedMain);
+  const worktrees = (await f.git(['worktree', 'list', '--porcelain']))
+    .split('\n')
+    .filter((line) => line.startsWith('worktree '));
+  expect(worktrees).toHaveLength(1);
+});
+
+test('judgedHead already an ancestor of main returns current main without an extra commit', async () => {
+  const f = await fixture();
+  await f.git(['merge', '--no-ff', 'work', '-m', 'manual merge']);
+  writeFileSync(join(f.dir, 'after.txt'), 'follow-up\n');
+  await f.git(['add', 'after.txt']);
+  await f.git(['commit', '-m', 'follow-up']);
+  const currentMain = await f.git(['rev-parse', 'main']);
+
+  expect(await landLocalMerge(f.dir, f.command)).toEqual({
+    outcome: 'merged',
+    commit: currentMain,
+  });
+  expect(await f.git(['rev-parse', 'main'])).toBe(currentMain);
+});
+
+test('prior receipt ref returns the original landed commit even after main advances further', async () => {
+  const f = await fixture();
+  const first = await landLocalMerge(f.dir, f.command);
+  expect(first.outcome).toBe('merged');
+  if (first.outcome !== 'merged') throw new Error('expected merged');
+
+  writeFileSync(join(f.dir, 'later.txt'), 'later\n');
+  await f.git(['add', 'later.txt']);
+  await f.git(['commit', '-m', 'later commit']);
+  const laterMain = await f.git(['rev-parse', 'main']);
+
+  expect(await landLocalMerge(f.dir, f.command)).toEqual(first);
+  expect(await f.git(['rev-parse', 'main'])).toBe(laterMain);
+});
+
+test('stale receipt ref not reachable from main is ignored and re-lands cleanly', async () => {
+  const f = await fixture();
+  const first = await landLocalMerge(f.dir, f.command);
+  expect(first.outcome).toBe('merged');
+  await f.git(['reset', '--hard', f.base]);
+
+  const retried = await landLocalMerge(f.dir, f.command);
+  expect(retried.outcome).toBe('merged');
+  expect(readFileSync(join(f.dir, 'file.txt'), 'utf8')).toBe('candidate\n');
+});
