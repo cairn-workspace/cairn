@@ -1424,6 +1424,7 @@
           "apps/server/test/github-issue-bridge-retired.test.ts",
           "apps/server/test/github-label-migration.test.ts",
           "apps/server/test/github-label-state.test.ts",
+          "apps/server/test/github-labels.test.ts",
           "apps/server/test/github-oauth-base.test.ts",
           "apps/server/test/github-oauth.test.ts",
           "apps/server/test/github-repo-dot-segments.test.ts",
