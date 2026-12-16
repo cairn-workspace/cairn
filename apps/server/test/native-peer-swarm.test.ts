@@ -790,4 +790,44 @@ describe('Native Peer Swarm v1: todo_board_message, bounce loop, and read-only v
     const missingTodoRes = await req(s.app, 'GET', '/api/todos/nonexistent-todo-id/board');
     expect(missingTodoRes.status).toBe(404);
   });
+
+  test('omits stale authoring swarm summary when a dispatched repo task settles to done with zero repo changes and zero board messages', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'zero-diff-runner' });
+    const machineToken = 'tok-zero-diff-runner';
+    bindMachineToken(s, machineId, machineToken);
+    subscribeMachineEvents(s, machineId);
+
+    s.db
+      .insert(projectTable)
+      .values({
+        id: 'proj-zero-diff',
+        name: 'Zero Diff Repo',
+        teamId: s.team.id,
+        repoKind: 'github',
+        githubRepo: 'acme/zero-diff',
+        baseBranch: 'main',
+      })
+      .run();
+
+    const dispatched = await dispatchTool(s)({
+      title: 'Check README formatting',
+      prompt: 'Inspect README and answer if anything needs changing.',
+      projectId: 'proj-zero-diff',
+      machineId,
+    });
+    const todoId = String(dispatched.todoId);
+    const authorSessionId = String(dispatched.workerSessionId);
+
+    await reportMachineSessionStatus(s, machineToken, authorSessionId, 'active', 1);
+    await appendGitReceipt(s, authorSessionId, 1, []);
+    await reportMachineSessionStatus(s, machineToken, authorSessionId, 'completed', 1);
+
+    const settledRes = await req(s.app, 'GET', `/api/todos/${todoId}`);
+    expect(settledRes.status).toBe(200);
+    const settledTodo = (await settledRes.json()) as { phase: string; swarm?: unknown };
+    expect(settledTodo.phase).toBe('done');
+    expect(settledTodo.swarm).toBeUndefined();
+  });
 });

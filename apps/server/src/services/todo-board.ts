@@ -274,6 +274,17 @@ export function hydrateTodoSwarmSummaries(
     const stats = statsByTodoId.get(row.id);
     const messageCount = Number(stats?.messageCount ?? 0);
     if (st === undefined && messageCount === 0) continue;
+    if (
+      messageCount === 0 &&
+      st?.stage === 'authoring' &&
+      st.verifierSessionId === null &&
+      (row.phase === 'done' ||
+        row.phase === 'closed' ||
+        row.phase === 'stopped' ||
+        row.phase === 'failed')
+    ) {
+      continue;
+    }
 
     const stage: TodoSwarmStage = st?.stage ?? (row.phase === 'done' ? 'approved' : 'authoring');
     const authorSid = st?.authorSessionId ?? row.latestBuildId;
