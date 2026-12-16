@@ -148,11 +148,11 @@ test('select-to-quote works on both user and Coordinator messages without a hove
     .filter({ hasText: SHORT_ASSISTANT_MSG })
     .getByTestId('chief-reply-bubble');
   await dragSelectBubble(page, assistantBubble);
-  const bar = page.getByTestId('selection-reply-bar');
-  await expect(bar).toBeVisible();
-  await expect(bar).toHaveAttribute('data-source', 'a-short');
-  await bar.getByTestId('selection-quote').click();
+  const box = page.getByTestId('selection-quote-box');
+  await expect(box).toBeVisible();
+  await expect(box).toHaveAttribute('data-source', 'a-short');
   const quoteInput = page.getByTestId('selection-quote-input');
+  await expect(quoteInput).toBeFocused();
   await quoteInput.fill('明白');
   await quoteInput.press('Enter');
   await expect(page.getByTestId('composer-quote-text')).toContainText('有结果马上同步你');
@@ -165,9 +165,9 @@ test('select-to-quote works on both user and Coordinator messages without a hove
     .filter({ hasText: SHORT_USER_MSG })
     .getByTestId('chief-bubble');
   await dragSelectBubble(page, userBubble);
-  await expect(bar).toBeVisible();
-  await expect(bar).toHaveAttribute('data-source', 'u-short');
-  await bar.getByTestId('selection-quote').click();
+  await expect(box).toBeVisible();
+  await expect(box).toHaveAttribute('data-source', 'u-short');
+  await expect(quoteInput).toBeFocused();
   await quoteInput.fill('再补一句');
   await quoteInput.press('Enter');
   await expect(page.getByTestId('composer-quote-text')).toContainText('跑完告诉我');

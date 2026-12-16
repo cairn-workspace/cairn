@@ -21,7 +21,6 @@ import { UnsentSendRetry } from '../components/chat/unsent-send-retry.js';
 import { EmptyState } from '../components/empty-state.js';
 import { MacPermissionOpenButton, MacPermissionRows } from '../components/mac-permission-rows.js';
 import {
-  SETTINGS_POPUP_TRIGGER_CLS,
   SettingsCard,
   SettingsDangerZone,
   SettingsHeader,
@@ -222,11 +221,7 @@ export function SettingsSection() {
                   if (next !== null) setLang(next);
                 }}
               >
-                <SettingsSelectTrigger
-                  size="sm"
-                  data-variant="secondary"
-                  className={SETTINGS_POPUP_TRIGGER_CLS}
-                >
+                <SettingsSelectTrigger size="sm" className="w-48">
                   <SelectValue>{LANGS.find((l) => l.value === lang)?.label}</SelectValue>
                 </SettingsSelectTrigger>
                 <SelectContent align="end" alignItemWithTrigger={false}>

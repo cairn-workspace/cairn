@@ -32,7 +32,6 @@ import {
   SortableList,
 } from '../providers/provider-panel.js';
 import {
-  SETTINGS_POPUP_TRIGGER_CLS,
   SettingsCard,
   SettingsRow,
   SettingsSection,
@@ -736,9 +735,8 @@ export function AccountSwitchSettings() {
           >
             <SettingsSelectTrigger
               size="sm"
-              data-variant="secondary"
               data-testid="account-switch-running-select"
-              className={cn(SETTINGS_POPUP_TRIGGER_CLS, 'max-w-full')}
+              className="max-w-full"
             >
               <SelectValue>{running === undefined ? '' : t(running.label)}</SelectValue>
             </SettingsSelectTrigger>

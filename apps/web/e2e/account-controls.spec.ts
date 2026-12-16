@@ -396,7 +396,7 @@ test('settings account: section titles align with rows below and account name us
 });
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`settings language select matches the theme segmented control (${theme}) while shared select stays bordered`, async ({
+  test(`settings language select matches the theme segmented control (${theme}) and shared select uses the unified tonal trigger`, async ({
     page,
   }) => {
     await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
@@ -446,11 +446,23 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(sharedTrigger).toBeVisible();
     const sharedLook = await sharedTrigger.evaluate((el) => {
       const css = getComputedStyle(el);
+      const probe = document.createElement('span');
+      probe.style.backgroundColor = 'var(--tonal)';
+      document.body.append(probe);
+      const tonal = getComputedStyle(probe).backgroundColor;
+      probe.remove();
       return {
         height: Math.round(el.getBoundingClientRect().height),
+        background: css.backgroundColor,
+        tonal,
         borderWidth: css.borderTopWidth,
       };
     });
-    expect(sharedLook).toEqual({ height: 32, borderWidth: '1px' });
+    expect(sharedLook).toEqual({
+      height: 32,
+      background: sharedLook.tonal,
+      tonal: sharedLook.tonal,
+      borderWidth: '0px',
+    });
   });
 }

@@ -271,7 +271,7 @@ describe('task conversation notices', () => {
   test('renders the follow-up composer for a running task and a finished one', () => {
     const runningHtml = renderView(streamState({ items: [assistantItem('处理中')] }));
     expect(runningHtml).toContain('给这个任务补充说明…');
-    expect(runningHtml).toContain('data-testid="oar-worker-side-question-toggle"');
+    expect(runningHtml).not.toContain('data-testid="oar-worker-side-question-toggle"');
     expect(runningHtml).not.toContain('data-testid="oar-worker-compact-btn"');
     const done = streamState({
       items: [assistantItem('完成了'), itemOf('lifecycle', { event: 'turn_ended', outcome: 'completed' }, 2)],
@@ -320,6 +320,13 @@ describe('task conversation notices', () => {
 
   test('omits the rate-limited notice on a live conversation', () => {
     expect(renderView(streamState())).not.toContain('data-testid="oar-worker-rate-limited"');
+  });
+
+  test('does not render the retired running side-question bar', () => {
+    const running = renderView(streamState({ items: [assistantItem('处理中')] }));
+    expect(running).not.toContain('data-testid="oar-worker-side-question-toggle"');
+    expect(running).not.toContain('旁路提问');
+    expect(running).not.toContain('data-testid="oar-worker-notices"');
   });
 });
 

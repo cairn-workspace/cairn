@@ -217,22 +217,3 @@ export interface OarContextBreakdown {
   readonly contextWindow: number;
   readonly categories: readonly ContextBreakdownCategory[];
 }
-
-export type SideQuestionResult =
-  | { readonly kind: 'ok'; readonly answer: string }
-  | { readonly kind: 'failed'; readonly reason: string };
-
-export async function askOarSideQuestion(
-  sessionId: string,
-  input: { question: string; model?: string },
-  fetcher: FetchWithSession = fetchWithSession,
-): Promise<SideQuestionResult> {
-  const path = `/api/oar/sessions/${encodeURIComponent(sessionId)}/side-question`;
-  const body = (await responseJson(path, fetcher, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(input),
-  })) as { ok?: boolean; result?: SideQuestionResult; error?: string };
-  if (body.ok && body.result) return body.result;
-  return { kind: 'failed', reason: body.error ?? 'side_question_failed' };
-}

@@ -345,11 +345,7 @@ function LoginDialog({
                   if (next !== null) setVendor(next as AccountVendor);
                 }}
               >
-                <SelectTrigger
-                  id="account-login-vendor"
-                  data-testid="account-login-vendor"
-                  className={FORM_CONTROL_CLS}
-                >
+                <SelectTrigger id="account-login-vendor" data-testid="account-login-vendor">
                   <SelectValue>{vendorName}</SelectValue>
                 </SelectTrigger>
                 <SelectContent aria-label={t('服务商')}>
@@ -373,11 +369,7 @@ function LoginDialog({
                   if (next !== null) setChosenHost(next);
                 }}
               >
-                <SelectTrigger
-                  id="account-login-host"
-                  data-testid="account-login-host"
-                  className={FORM_CONTROL_CLS}
-                >
+                <SelectTrigger id="account-login-host" data-testid="account-login-host">
                   <SelectValue>{host === null ? '' : host.name}</SelectValue>
                 </SelectTrigger>
                 <SelectContent aria-label={t('保存在')}>

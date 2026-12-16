@@ -28,10 +28,11 @@ async function replyTo(page: Page, sourceId: string) {
   await page.mouse.down();
   await page.mouse.move(box.x + box.width - 4, box.y + box.height / 2, { steps: 6 });
   await page.mouse.up();
-  const bar = page.getByTestId('selection-reply-bar');
-  await expect(bar).toBeVisible();
-  await bar.getByTestId('selection-quote').click();
-  await page.getByTestId('selection-quote-input').press('Enter');
+  const quoteBox = page.getByTestId('selection-quote-box');
+  await expect(quoteBox).toBeVisible();
+  const input = quoteBox.getByTestId('selection-quote-input');
+  await expect(input).toBeFocused();
+  await input.press('Enter');
 }
 
 test('neither user nor Coordinator hover toolbar shows a reply button; select-to-quote quotes Coordinator replies', async ({
@@ -61,7 +62,7 @@ test('neither user nor Coordinator hover toolbar shows a reply button; select-to
   await input.fill('好的，收到');
   await input.press('Enter');
   await expect.poll(() => sent.at(-1)).toBe(`${LAST_WIRE}\n\n好的，收到`);
-  await expect(stream.getByTestId('chief-bubble').last().getByTestId('reply-quote')).toHaveText(
+  await expect(stream.getByTestId('chief-bubble').last().getByTestId('reply-quote')).toContainText(
     LAST_REPLY,
   );
 });
@@ -83,7 +84,7 @@ test.describe('reply to your own message from its toolbar', () => {
     await expect.poll(() => sent.at(-1)).toBe(`${OWN_WIRE}\n\n补完记得跑一下拖拽的 e2e`);
     await expect(staged).toHaveCount(0);
     const bubble = stream.getByTestId('chief-bubble').last();
-    await expect(bubble.getByTestId('reply-quote')).toHaveText(OWN);
+    await expect(bubble.getByTestId('reply-quote')).toContainText(OWN);
     await expect(bubble).toContainText('补完记得跑一下拖拽的 e2e');
     await expect(bubble).not.toContainText('<!--');
     await evidenceShot(page, 'sent-with-quote.png');

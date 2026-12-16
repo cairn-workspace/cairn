@@ -12,7 +12,7 @@ export function scrolledAway(shownTop: number, currentTop: number): boolean {
 
 interface SelectionTrackerOptions<T> {
   targetOf: () => T | null;
-  setTarget: (target: T | null) => void;
+  setTarget: (target: T | null, isTouch?: boolean) => void;
   floatingHasFocus: () => boolean;
   timers: {
     setTimeout: (callback: () => void, ms: number) => number;
@@ -36,7 +36,7 @@ export function createSelectionTracker<T>({
   const read = () => {
     cancel();
     if (floatingHasFocus()) return;
-    setTarget(touch ? null : targetOf());
+    setTarget(targetOf(), touch);
   };
   return {
     cancel,
@@ -44,7 +44,7 @@ export function createSelectionTracker<T>({
       if (floatingHasFocus()) return;
       if (collapsed) {
         cancel();
-        setTarget(null);
+        setTarget(null, touch);
         return;
       }
       if (dragging) return;
@@ -55,7 +55,7 @@ export function createSelectionTracker<T>({
       if (insideFloating) return;
       touch = pointerType === 'touch' || pointerType === 'pen';
       dragging = pointerType === 'mouse';
-      if (dragging) setTarget(null);
+      if (dragging) setTarget(null, false);
     },
     pointerUp(pointerType: string) {
       if (!dragging || pointerType !== 'mouse') return;

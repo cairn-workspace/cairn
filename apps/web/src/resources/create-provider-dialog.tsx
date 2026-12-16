@@ -714,7 +714,7 @@ export function CreateProviderDialog({
                     if (next !== null) setApi(next as ProviderApi);
                   }}
                 >
-                  <SelectTrigger id="dlg-provider-api" className={FORM_CONTROL_CLS}>
+                  <SelectTrigger id="dlg-provider-api">
                     <SelectValue>
                       {API_OPTIONS.find((option) => option.value === api)?.label}
                     </SelectValue>

@@ -78,24 +78,17 @@ async function dragSelectFastRelease(page: Page, sourceId: string) {
   await Promise.all([move, up]);
 }
 
-test('selecting a reply shows the pill; R opens the quote box and Enter stages the quote with its own reply, leaving the main input free', async ({
+test('selecting a reply immediately opens the minimal quote box and Enter stages the quote with its own reply, leaving the main input free', async ({
   page,
 }) => {
   const { sent } = await openChat(page);
   await dragSelect(page, 'm6');
-  const pill = page.getByTestId('selection-reply-bar');
-  await expect(pill).toBeVisible();
-  await expect(pill).toHaveAttribute('data-source', 'm6');
-  await expect(pill.getByTestId('selection-ask-side-chat')).toHaveCount(0);
-  await expect(pill.getByTestId('selection-quote')).toContainText('引用');
-
-  await page.keyboard.press('r');
   const box = page.getByTestId('selection-quote-box');
   await expect(box).toBeVisible();
-  await expect(pill).toHaveCount(0);
-  await expect(box.getByTestId('selection-quote-text')).toHaveText(LAST_REPLY);
-  await expect(box.getByTestId('selection-quote-hint')).toContainText('加到输入框');
-  await expect(box.getByTestId('selection-quote-hint')).toContainText('直接发送');
+  await expect(box).toHaveAttribute('data-source', 'm6');
+  await expect(page.getByTestId('selection-reply-bar')).toHaveCount(0);
+  await expect(box.getByTestId('selection-quote-text')).toHaveCount(0);
+  await expect(box.getByTestId('selection-quote-hint')).toHaveCount(0);
   const input = box.getByTestId('selection-quote-input');
   await expect(input).toBeFocused();
   await input.fill('拖拽的 e2e 也补上');
@@ -113,16 +106,14 @@ test('selecting a reply shows the pill; R opens the quote box and Enter stages t
     .toBe(`<!-- reply source=m6 -->\n> ${LAST_REPLY}\n\n拖拽的 e2e 也补上`);
 });
 
-test('R pressed while the post-release selection settle is pending keeps the quote box open', async ({
+test('fast post-release selection keeps the minimal quote box open and focused', async ({
   page,
 }) => {
   await openChat(page);
   await dragSelectFastRelease(page, 'm6');
-  await page.waitForTimeout(100);
-  await expect(page.getByTestId('selection-reply-bar')).toBeVisible();
-  await page.keyboard.press('r');
   const box = page.getByTestId('selection-quote-box');
   await expect(box).toBeVisible();
+  await expect(box.getByTestId('selection-quote-input')).toBeFocused();
   await page.waitForTimeout(240);
   await expect(box).toBeVisible();
   await expect(box.getByTestId('selection-quote-input')).toBeFocused();
@@ -133,13 +124,13 @@ test('Cmd+Enter in the quote box sends the quote and the text at once; Escape cl
 }) => {
   const { sent } = await openChat(page);
   await dragSelect(page, 'm6');
-  await page.getByTestId('selection-quote').click();
   const input = page.getByTestId('selection-quote-input');
+  await expect(input).toBeFocused();
   await input.press('Escape');
   await expect(page.getByTestId('selection-quote-box')).toHaveCount(0);
 
   await dragSelect(page, 'm6');
-  await page.getByTestId('selection-quote').click();
+  await expect(input).toBeFocused();
   await input.fill('那就合并吧');
   await input.press('ControlOrMeta+Enter');
   await expect
@@ -198,23 +189,19 @@ for (const theme of ['light', 'dark'] as const) {
     const before = await page.screenshot({ clip, animations: 'disabled' });
 
     await dragSelect(page, 'm6');
-    await expect(page.getByTestId('selection-reply-bar')).toBeVisible();
-    expect(
-      await changedShare(page, clip, before),
-      'C40: the native selection on a reply bubble must differ from the bubble fill',
-    ).toBeGreaterThan(0.4);
-
-    await page.keyboard.press('r');
+    const box = page.getByTestId('selection-quote-box');
+    await expect(box).toBeVisible();
     await expect(page.getByTestId('selection-quote-input')).toBeFocused();
     expect(
       await changedShare(page, clip, before),
-      'C40: the span being quoted stays marked while the quote box has focus',
+      'C40: the span being quoted stays marked while the immediate quote box has focus',
     ).toBeGreaterThan(0.4);
 
     await page.getByTestId('selection-quote-input').press('Enter');
     await expect(page.getByTestId('composer-quote-text')).toContainText('已经补给它了');
+    const stagedClip = await textClip(page, 'm6');
     expect(
-      await changedShare(page, clip, before),
+      await changedShare(page, stagedClip, before),
       'C40: a staged quote keeps its span marked',
     ).toBeGreaterThan(0.4);
   });
@@ -222,8 +209,8 @@ for (const theme of ['light', 'dark'] as const) {
 
 async function quoteWith(page: Page, sourceId: string, reply: string) {
   await dragSelect(page, sourceId);
-  await page.getByTestId('selection-quote').click();
   const input = page.getByTestId('selection-quote-input');
+  await expect(input).toBeFocused();
   if (reply !== '') await input.fill(reply);
   await input.press('Enter');
 }
@@ -311,8 +298,8 @@ test('Send now from the quote box sends only that quote and leaves the staged on
   const { sent } = await openChat(page);
   await quoteWith(page, 'm6', '留着');
   await dragSelect(page, 'm4');
-  await page.getByTestId('selection-quote').click();
   const input = page.getByTestId('selection-quote-input');
+  await expect(input).toBeFocused();
   await input.fill('马上发');
   await input.press('ControlOrMeta+Enter');
   await expect.poll(() => sent.at(-1)).toMatch(/^<!-- reply source=m4 -->\n> [^\n]+\n\n马上发$/);

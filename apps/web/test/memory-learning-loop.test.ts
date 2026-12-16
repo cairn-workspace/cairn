@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, test, vi } from 'vitest';
 import { type MessageRow, mapChiefStream } from '../src/api/mappers.js';
-import { LiveDataContext } from '../src/api/provider.js';
+import { type LiveData, LiveDataContext } from '../src/api/provider.js';
 import { CHIEF_ROW_CLASS } from '../src/chief/chief-row-kinds.js';
 import { MemoryPanel } from '../src/chief/memory-panel.js';
 import { MemoryReceiptRow } from '../src/chief/memory-receipt-row.js';
@@ -31,6 +31,14 @@ vi.mock('../src/components/ui/dialog-shell.js', () => ({
 }));
 
 const MINIMAL_FIXTURE = { todos: [] } as unknown as FixtureSet;
+
+const LIVE_DATA: LiveData = {
+  live: true,
+  teamId: 'team-1',
+  userName: '我',
+  user: { displayName: '我', avatarUrl: null },
+  instanceQuery: undefined,
+};
 
 const NOW = 1_758_000_000_000;
 
@@ -109,7 +117,7 @@ describe('UI-05 & UI-06 memory learning loop and search', () => {
       createElement(
         LiveDataContext.Provider,
         {
-          value: { live: true, teamId: 'team-1', instanceQuery: undefined } as unknown as React.ContextType<typeof LiveDataContext>,
+          value: LIVE_DATA,
         },
         createElement(MemoryReceiptRow, {
           item: receipt as Extract<(typeof stream)[number], { kind: 'memory-receipt' }>,
@@ -174,7 +182,7 @@ describe('UI-05 & UI-06 memory learning loop and search', () => {
       createElement(
         LiveDataContext.Provider,
         {
-          value: { live: true, teamId: 'team-1', instanceQuery: undefined } as unknown as React.ContextType<typeof LiveDataContext>,
+          value: LIVE_DATA,
         },
         createElement(MemoryPanel, { live: true, teamId: 'team-1', project: null }),
       ),
@@ -206,7 +214,7 @@ describe('UI-05 & UI-06 memory learning loop and search', () => {
       createElement(
         LiveDataContext.Provider,
         {
-          value: { live: true, teamId: 'team-1', instanceQuery: undefined } as unknown as React.ContextType<typeof LiveDataContext>,
+          value: LIVE_DATA,
         },
         createElement(SearchPanel, {
           fixture: MINIMAL_FIXTURE,
@@ -224,7 +232,7 @@ describe('UI-05 & UI-06 memory learning loop and search', () => {
       createElement(
         LiveDataContext.Provider,
         {
-          value: { live: true, teamId: 'team-1', instanceQuery: undefined } as unknown as React.ContextType<typeof LiveDataContext>,
+          value: LIVE_DATA,
         },
         createElement(SearchPanel, {
           fixture: MINIMAL_FIXTURE,
@@ -411,7 +419,7 @@ describe('UI-05 & UI-06 memory learning loop and search', () => {
       createElement(
         LiveDataContext.Provider,
         {
-          value: { live: true, teamId: 'team-1', instanceQuery: undefined } as unknown as React.ContextType<typeof LiveDataContext>,
+          value: LIVE_DATA,
         },
         createElement(MemoryReceiptRow, { item }),
       ),
@@ -439,7 +447,7 @@ describe('UI-05 & UI-06 memory learning loop and search', () => {
       createElement(
         LiveDataContext.Provider,
         {
-          value: { live: true, teamId: 'team-1', instanceQuery: undefined } as unknown as React.ContextType<typeof LiveDataContext>,
+          value: LIVE_DATA,
         },
         createElement(MemoryReceiptRow, { item }),
       ),

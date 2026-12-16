@@ -543,7 +543,7 @@ export function SkillDetailView({
               value={activeFile}
               onValueChange={(next) => next !== null && setActiveFile(next)}
             >
-              <SelectTrigger className={FORM_CONTROL_CLS}>
+              <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
