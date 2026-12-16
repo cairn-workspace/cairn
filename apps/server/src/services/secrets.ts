@@ -25,6 +25,7 @@ import { sha256Hex } from '../lib/crypto.js';
 import { conflict, HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { listedProjects } from './project-scope.js';
+import { assertProjectWritable } from './project-writable.js';
 
 export interface SecretDeps {
   db: Db;
@@ -224,6 +225,7 @@ export function createSecret(
       .where(and(eq(project.id, projectId), listedProjects(input.teamId)))
       .get();
     if (!owned) throw notFound(`project ${projectId}`);
+    assertProjectWritable(deps.db, input.teamId, projectId);
   }
   assertNameFree(deps, input.teamId, projectId, input.name);
   const id = newRecordId();
@@ -262,6 +264,7 @@ export function updateSecret(
 ): SecretRecord {
   const row = getRow(deps, teamId, id);
   if (!row) throw notFound(`secret ${id}`);
+  if (row.projectId !== null) assertProjectWritable(deps.db, teamId, row.projectId);
   if (patch.name !== undefined && !SECRET_NAME_PATTERN.test(patch.name)) {
     throw new HttpError(400, SECRET_NAME_RULE);
   }
@@ -327,6 +330,7 @@ export function deleteSecret(
 ): boolean {
   const row = getRow(deps, teamId, id);
   if (!row) return false;
+  if (row.projectId !== null) assertProjectWritable(deps.db, teamId, row.projectId);
   deps.db.delete(secret).where(eq(secret.id, id)).run();
   syncRegisteredTeamSecrets(deps);
   return true;

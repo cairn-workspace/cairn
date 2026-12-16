@@ -45,13 +45,21 @@ export function SecretsPage() {
   const secretsQ = useSecrets(teamId, live);
   const secrets = live ? (secretsQ.data ?? []) : (fixture.resources?.secrets ?? []);
   const mutations = useApiMutations(teamId);
-  const projectsQ = useProjects(teamId, live);
-  const projects = (projectsQ.data ?? []).map((project) => ({
-    id: project.id,
-    name: project.name,
-  }));
-  const projectName = (id: string | null | undefined) =>
-    id == null ? null : (projects.find((project) => project.id === id)?.name ?? null);
+  const projectsQ = useProjects(teamId, live, { includeArchived: true });
+  const allProjects = projectsQ.data ?? [];
+  const projects = allProjects
+    .filter((project) => project.archivedAt == null)
+    .map((project) => ({
+      id: project.id,
+      name: project.name,
+    }));
+  const projectOf = (id: string | null | undefined) =>
+    id == null ? null : (allProjects.find((project) => project.id === id) ?? null);
+  const rawDefaultProject = searchParams.get('project');
+  const defaultProjectId =
+    rawDefaultProject !== null && projects.some((project) => project.id === rawDefaultProject)
+      ? rawDefaultProject
+      : null;
   const [query, setQuery] = useState('');
   const filterRef = useRef<HTMLInputElement>(null);
   const [dialog, setDialog] = useState<DialogState | null>(null);
@@ -226,11 +234,18 @@ export function SecretsPage() {
             </div>
           )}
           {shown.map((secret) => {
-            const scope = projectName(secret.projectId);
+            const scopeProject = projectOf(secret.projectId);
+            const archivedProject = scopeProject?.archivedAt != null;
+            const scopeLabel =
+              scopeProject === null
+                ? null
+                : archivedProject
+                  ? t('仅 {name}（已归档）', { name: scopeProject.name })
+                  : t('仅 {name}', { name: scopeProject.name });
             const isEnv = secret.kind === 'env';
             const envValue = secret.value ?? '';
             const detail = [
-              ...(scope !== null ? [t('仅 {name}', { name: scope })] : []),
+              ...(scopeLabel !== null ? [scopeLabel] : []),
               ...(secret.description != null ? [secret.description] : []),
             ].join(' · ');
             return (
@@ -275,13 +290,19 @@ export function SecretsPage() {
                   <span className="flex justify-end max-sm:col-start-2 max-sm:row-span-3 max-sm:row-start-1">
                     <DropdownMenu>
                       <IconTooltip
-                        label={t('{name} 的菜单', { name: secret.name })}
+                        label={
+                          archivedProject
+                            ? t('所属项目已归档，解归档后可修改')
+                            : t('{name} 的菜单', { name: secret.name })
+                        }
                         trigger={
                           <DropdownMenuTrigger
+                            disabled={archivedProject}
                             render={
                               <Button
                                 variant="ghost"
                                 size="icon-sm"
+                                disabled={archivedProject}
                                 data-testid="secret-menu"
                                 className="text-content-secondary hover:bg-transparent hover:text-foreground aria-expanded:bg-menu-hover aria-expanded:text-foreground pointer-coarse:size-11 dark:hover:bg-transparent dark:aria-expanded:bg-menu-hover"
                               />
@@ -342,15 +363,15 @@ export function SecretsPage() {
         editing={dialog?.editing ?? null}
         startSecret={dialog?.startSecret ?? false}
         projects={projects}
-        defaultProjectId={searchParams.get('project')}
+        defaultProjectId={defaultProjectId}
         onClose={() => setDialog(null)}
         onSave={save}
       />
       <BulkSecretDialog
-        key={`bulk:${bulkOpen ? 1 : 0}:${searchParams.get('project') ?? ''}`}
+        key={`bulk:${bulkOpen ? 1 : 0}:${defaultProjectId ?? ''}`}
         open={bulkOpen}
         projects={projects}
-        defaultProjectId={searchParams.get('project')}
+        defaultProjectId={defaultProjectId}
         onClose={() => setBulkOpen(false)}
         onCreate={
           live

@@ -376,6 +376,8 @@ export const EN: Record<string, string> = {
   已暂停: 'Paused',
   全团队: 'Whole team',
   '仅 {name}': 'Only {name}',
+  '仅 {name}（已归档）': 'Only {name} (archived)',
+  '所属项目已归档，解归档后可修改': 'Project is archived; unarchive it before editing',
   项目说明: 'Instructions',
   定时任务: 'Schedules',
   '例如：仓库内容用英文；改动后运行 pnpm lint；不要 force push。':

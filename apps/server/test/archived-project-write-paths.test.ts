@@ -124,4 +124,85 @@ describe('an archived project refuses every todo write path', () => {
     expect(move.status).toBe(409);
     s.dispose();
   });
+
+  test('archived project secrets refuse POST, PATCH, and DELETE while unarchive restores them', async () => {
+    const s = world();
+    const createdProj = await req(s.app, 'POST', `/api/teams/${s.team.id}/secrets`, {
+      name: 'ARCHIVED_PROJ_VAR',
+      value: 'v1',
+      kind: 'env',
+      projectId: PROJECT,
+    });
+    expect(createdProj.status).toBe(201);
+    const projSecret = (await createdProj.json()) as { id: string };
+    const createdTeam = await req(s.app, 'POST', `/api/teams/${s.team.id}/secrets`, {
+      name: 'TEAM_WIDE_VAR',
+      value: 't1',
+      kind: 'env',
+    });
+    expect(createdTeam.status).toBe(201);
+    const teamSecret = (await createdTeam.json()) as { id: string };
+
+    await archive(s);
+
+    const postArchived = await req(s.app, 'POST', `/api/teams/${s.team.id}/secrets`, {
+      name: 'NEW_ON_ARCHIVED',
+      value: 'v2',
+      kind: 'env',
+      projectId: PROJECT,
+    });
+    expect(postArchived.status).toBe(409);
+    expect(((await postArchived.json()) as { error: string }).error).toBe(ARCHIVED);
+
+    const patchArchived = await req(
+      s.app,
+      'PATCH',
+      `/api/teams/${s.team.id}/secrets/${projSecret.id}`,
+      { value: 'mutated' },
+    );
+    expect(patchArchived.status).toBe(409);
+    expect(((await patchArchived.json()) as { error: string }).error).toBe(ARCHIVED);
+
+    const deleteArchived = await req(
+      s.app,
+      'DELETE',
+      `/api/teams/${s.team.id}/secrets/${projSecret.id}`,
+    );
+    expect(deleteArchived.status).toBe(409);
+    expect(((await deleteArchived.json()) as { error: string }).error).toBe(ARCHIVED);
+
+    const patchTeam = await req(
+      s.app,
+      'PATCH',
+      `/api/teams/${s.team.id}/secrets/${teamSecret.id}`,
+      { value: 't2' },
+    );
+    expect(patchTeam.status).toBe(200);
+
+    expect((await req(s.app, 'POST', `/api/projects/${PROJECT}/unarchive`)).status).toBe(200);
+
+    const patchRestored = await req(
+      s.app,
+      'PATCH',
+      `/api/teams/${s.team.id}/secrets/${projSecret.id}`,
+      { value: 'v2' },
+    );
+    expect(patchRestored.status).toBe(200);
+
+    const postRestored = await req(s.app, 'POST', `/api/teams/${s.team.id}/secrets`, {
+      name: 'NEW_AFTER_UNARCHIVE',
+      value: 'v3',
+      kind: 'env',
+      projectId: PROJECT,
+    });
+    expect(postRestored.status).toBe(201);
+
+    const deleteRestored = await req(
+      s.app,
+      'DELETE',
+      `/api/teams/${s.team.id}/secrets/${projSecret.id}`,
+    );
+    expect(deleteRestored.status).toBe(204);
+    s.dispose();
+  });
 });
