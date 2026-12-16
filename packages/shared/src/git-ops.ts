@@ -116,6 +116,7 @@ export interface OrphanCleanupInput {
   now: number;
   activeConversationIds: Iterable<string>;
   archiveMetadata?: Record<string, Record<string, unknown>>;
+  reclaimUnpushedAfterGrace?: boolean;
 }
 
 export interface PlainFolderActionInput {

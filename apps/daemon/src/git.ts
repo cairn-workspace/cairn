@@ -1024,7 +1024,43 @@ export const gitPrim = {
     }
     return n;
   },
+
+  async unmergedPatchCount(dir: string, ref = 'HEAD'): Promise<number | null> {
+    if (ref === 'HEAD') {
+      const head = await gitPrim.head(dir);
+      if (head === null) return 0;
+    }
+    const upstream = await resolveRemoteDefaultRef(dir);
+    if (upstream === null) return null;
+    const r = await runGit(['cherry', upstream, ref], {
+      cwd: dir,
+      timeoutMs: META_TIMEOUT_MS,
+    });
+    if (r.code !== 0) return null;
+    let unmerged = 0;
+    for (const line of r.stdout.split('\n')) {
+      if (line.startsWith('+')) unmerged += 1;
+    }
+    return unmerged;
+  },
 };
+
+async function resolveRemoteDefaultRef(dir: string): Promise<string | null> {
+  const sym = await runGit(['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'], {
+    cwd: dir,
+    timeoutMs: META_TIMEOUT_MS,
+  });
+  const target = sym.stdout.trim();
+  if (sym.code === 0 && target !== '') return target;
+  for (const candidate of ['refs/remotes/origin/main', 'refs/remotes/origin/master']) {
+    const check = await runGit(['rev-parse', '--verify', '--quiet', candidate], {
+      cwd: dir,
+      timeoutMs: META_TIMEOUT_MS,
+    });
+    if (check.code === 0) return candidate;
+  }
+  return null;
+}
 
 async function localBaseRefs(dir: string): Promise<string[]> {
   const refs: string[] = [];

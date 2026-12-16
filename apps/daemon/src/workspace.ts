@@ -133,30 +133,54 @@ function readSetupDrift(file: string): PathFingerprints {
 const CONV_DIR_PATTERN =
   /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[A-Za-z0-9][A-Za-z0-9_-]{20})$/i;
 const SCRATCH_MARKER = '.cairn-scratch-session';
+export const DEFAULT_UNPUSHED_RECLAIM_GRACE_MS = 24 * 60 * 60 * 1000;
+export const DEFAULT_ORPHAN_SWEEP_TTL_MS = 24 * 60 * 60 * 1000;
+export const KEEP_LOG_DEDUP_MS = 60 * 60 * 1000;
 
 export interface ReclaimFinishedInput {
   workspacesRoot: string;
   conversationIds: readonly string[];
   activeConversationIds: readonly string[];
   archiveMetadata?: Record<string, Record<string, unknown>>;
+  now?: number;
+  unpushedGraceTtlMs?: number;
 }
 
 export interface WorkspaceManagerOpts {
   logger: DaemonLogger;
   orphanTtlMs?: number;
   hookTimeoutMs?: number;
+  skipLogDedupMs?: number;
 }
 
 export class WorkspaceManager implements WorktreeOps {
   private readonly locks = new Map<string, Promise<unknown>>();
+  private readonly skipLogAt = new Map<string, number>();
   private readonly logger: DaemonLogger;
   private readonly orphanTtlMs: number;
   private readonly hookTimeoutMs: number;
+  private readonly skipLogDedupMs: number;
 
   constructor(opts: WorkspaceManagerOpts) {
     this.logger = opts.logger;
     this.orphanTtlMs = opts.orphanTtlMs ?? ORPHAN_WORKTREE_TTL_MS;
     this.hookTimeoutMs = opts.hookTimeoutMs ?? WORKSPACE_HOOK_TIMEOUT_MS;
+    this.skipLogDedupMs = opts.skipLogDedupMs ?? KEEP_LOG_DEDUP_MS;
+  }
+
+  private logSkipOnce(name: string, reasonKey: string, message: string, now: number): void {
+    const key = `${name}\0${reasonKey}`;
+    const prev = this.skipLogAt.get(key);
+    if (prev !== undefined && now - prev < this.skipLogDedupMs) return;
+    this.skipLogAt.set(key, now);
+    this.logger.workspace(message);
+  }
+
+  private clearSkipLogs(name: string): void {
+    const prefix = `${name}\0`;
+    for (const key of this.skipLogAt.keys()) {
+      if (key.startsWith(prefix)) this.skipLogAt.delete(key);
+    }
   }
 
   private async withProjectLock<T>(projectId: string, fn: () => Promise<T>): Promise<T> {
@@ -715,8 +739,16 @@ export class WorkspaceManager implements WorktreeOps {
       return removed;
     }
     for (const name of entries) {
-      if (!CONV_DIR_PATTERN.test(name) || active.has(name)) continue;
+      if (name.startsWith('.') || active.has(name)) continue;
       const dir = join(input.workspacesRoot, name);
+      let isDir = false;
+      try {
+        isDir = lstatSync(dir).isDirectory();
+      } catch {
+        continue;
+      }
+      if (!isDir) continue;
+      if (isProjectCloneDir(dir)) continue;
       if (isReadonlyExportDir(dir)) {
         const activity = Math.max(
           statSync(dir).mtimeMs,
@@ -724,29 +756,73 @@ export class WorkspaceManager implements WorktreeOps {
         );
         if (input.now - activity < ttlMs) continue;
         rmSync(dir, { recursive: true, force: true });
+        this.clearSkipLogs(name);
         removed.push(name);
         continue;
       }
-      if (!isWorktreeDir(dir)) continue;
+      if (!isWorktreeDir(dir)) {
+        let activity = statSync(dir).mtimeMs;
+        if (isScratchDir(dir)) {
+          try {
+            activity = Math.max(activity, statSync(join(dir, SCRATCH_MARKER)).mtimeMs);
+          } catch {}
+        }
+        if (input.now - activity < ttlMs) continue;
+        try {
+          rmSync(dir, { recursive: true, force: true });
+          this.clearSkipLogs(name);
+          this.logger.workspace(`removed orphan workspace dir ${name}`);
+          removed.push(name);
+        } catch (err) {
+          this.logger.workspace(
+            `orphan cleanup failed for ${name}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+        continue;
+      }
       const age = input.now - (await this.lastActivity(dir));
       if (age < ttlMs) continue;
       try {
         const dirty = await gitPrim.dirtyPaths(dir);
         if (dirty.length > 0) {
-          this.logger.workspace(
+          this.logSkipOnce(
+            name,
+            'orphan-dirty',
             `skipping orphan cleanup for ${name}: worktree has uncommitted changes`,
+            input.now,
           );
           continue;
         }
         const unpushed = await gitPrim.unpushedCommitCount(dir);
+        let preserveBranch = false;
+        let extraMeta: Record<string, unknown> | undefined;
         if (unpushed > 0) {
-          this.logger.workspace(
-            `skipping orphan cleanup for ${name}: worktree has ${unpushed} unpushed commit(s)`,
-          );
-          continue;
+          const unmerged = await gitPrim.unmergedPatchCount(dir);
+          if (unmerged === 0) {
+            extraMeta = { patchEquivalentOnRemote: true, unpushedCommits: unpushed };
+          } else if (input.reclaimUnpushedAfterGrace === true) {
+            preserveBranch = true;
+            extraMeta = {
+              unpushedCommits: unpushed,
+              reclaimedAfterGraceTtl: true,
+              preservedBranchRef: true,
+            };
+          } else {
+            this.logSkipOnce(
+              name,
+              `orphan-unpushed:${unpushed}`,
+              `skipping orphan cleanup for ${name}: worktree has ${unpushed} unpushed commit(s)`,
+              input.now,
+            );
+            continue;
+          }
         }
         const branch = await gitPrim.currentBranch(dir);
         const commonDir = await gitPrim.commonGitDir(dir);
+        const mergedMetadata =
+          input.archiveMetadata?.[name] !== undefined || extraMeta !== undefined
+            ? { ...(input.archiveMetadata?.[name] ?? {}), ...(extraMeta ?? {}) }
+            : undefined;
         archiveWorktreeMetadata({
           workspacesRoot: input.workspacesRoot,
           conversationId: name,
@@ -754,11 +830,19 @@ export class WorkspaceManager implements WorktreeOps {
           baseRepoDir: commonDir === null ? null : dirname(commonDir),
           lastActivityMs: input.now - age,
           reason: 'orphan',
-          ...(input.archiveMetadata?.[name] !== undefined
-            ? { metadata: input.archiveMetadata[name] }
-            : {}),
+          ...(mergedMetadata !== undefined ? { metadata: mergedMetadata } : {}),
         });
-        await this.removeStale(dir);
+        if (preserveBranch && commonDir !== null) {
+          const baseRepoDir = dirname(commonDir);
+          await gitPrim.worktreeRemoveForce(baseRepoDir, dir);
+          await gitPrim.worktreePrune(baseRepoDir);
+          this.logger.workspace(
+            `released orphan workspace ${name}${branch === null ? '' : ` (branch ${branch} kept)`}`,
+          );
+        } else {
+          await this.removeStale(dir);
+        }
+        this.clearSkipLogs(name);
         removed.push(name);
       } catch (err) {
         this.logger.workspace(
@@ -794,6 +878,8 @@ export class WorkspaceManager implements WorktreeOps {
   async reclaimFinished(input: ReclaimFinishedInput): Promise<string[]> {
     const active = new Set(input.activeConversationIds);
     const wanted = new Set(input.conversationIds);
+    const now = input.now ?? Date.now();
+    const unpushedGraceTtlMs = input.unpushedGraceTtlMs ?? DEFAULT_UNPUSHED_RECLAIM_GRACE_MS;
     let entries: string[] = [];
     try {
       entries = readdirSync(input.workspacesRoot);
@@ -822,6 +908,7 @@ export class WorkspaceManager implements WorktreeOps {
       if (!existsSync(dir)) continue;
       if (isScratchDir(dir)) {
         rmSync(dir, { recursive: true, force: true });
+        this.clearSkipLogs(name);
         this.logger.workspace(`released finished scratch folder ${name}`);
         removed.push(name);
         continue;
@@ -829,22 +916,40 @@ export class WorkspaceManager implements WorktreeOps {
       try {
         const dirty = await gitPrim.dirtyPaths(dir);
         if (dirty.length > 0) {
-          this.logger.workspace(
+          this.logSkipOnce(
+            name,
+            'reclaim-dirty',
             `keeping finished workspace ${name}: worktree has uncommitted changes`,
+            now,
           );
           continue;
         }
         const unpushed = await gitPrim.unpushedCommitCount(dir);
+        let extraMeta: Record<string, unknown> | undefined;
         if (unpushed > 0) {
-          this.logger.workspace(
-            `keeping finished workspace ${name}: worktree has ${unpushed} unpushed commit(s)`,
-          );
-          continue;
+          const unmerged = await gitPrim.unmergedPatchCount(dir);
+          if (unmerged === 0) {
+            extraMeta = { patchEquivalentOnRemote: true, unpushedCommits: unpushed };
+          } else if (now - candidate.activity >= unpushedGraceTtlMs) {
+            extraMeta = { unpushedCommits: unpushed, reclaimedAfterGraceTtl: true };
+          } else {
+            this.logSkipOnce(
+              name,
+              `reclaim-unpushed:${unpushed}`,
+              `keeping finished workspace ${name}: worktree has ${unpushed} unpushed commit(s)`,
+              now,
+            );
+            continue;
+          }
         }
         const branch = await gitPrim.currentBranch(dir);
         const commonDir = await gitPrim.commonGitDir(dir);
         if (commonDir === null) continue;
         const baseRepoDir = dirname(commonDir);
+        const mergedMetadata =
+          input.archiveMetadata?.[name] !== undefined || extraMeta !== undefined
+            ? { ...(input.archiveMetadata?.[name] ?? {}), ...(extraMeta ?? {}) }
+            : undefined;
         archiveWorktreeMetadata({
           workspacesRoot: input.workspacesRoot,
           conversationId: name,
@@ -852,12 +957,11 @@ export class WorkspaceManager implements WorktreeOps {
           baseRepoDir,
           lastActivityMs: candidate.activity,
           reason: 'reclaim',
-          ...(input.archiveMetadata?.[name] !== undefined
-            ? { metadata: input.archiveMetadata[name] }
-            : {}),
+          ...(mergedMetadata !== undefined ? { metadata: mergedMetadata } : {}),
         });
         await gitPrim.worktreeRemoveForce(baseRepoDir, dir);
         await gitPrim.worktreePrune(baseRepoDir);
+        this.clearSkipLogs(name);
         this.logger.workspace(
           `released finished workspace ${name}${branch === null ? '' : ` (branch ${branch} kept)`}`,
         );
@@ -906,6 +1010,10 @@ export class WorkspaceManager implements WorktreeOps {
 
 function isWorktreeDir(dir: string): boolean {
   return existsSync(join(dir, '.git'));
+}
+
+function isProjectCloneDir(dir: string): boolean {
+  return existsSync(join(dir, 'repo'));
 }
 
 function isScratchDir(dir: string): boolean {

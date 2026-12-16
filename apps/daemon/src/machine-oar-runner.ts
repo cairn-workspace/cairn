@@ -84,7 +84,7 @@ import { convergeSkillsAndMcp, discoverLocalSkillsAndMcp } from './skills-mcp-sy
 import { loadMachineJson, type StatePaths, saveMachineJson } from './state.js';
 import { createTaskSleepPrevention } from './task-sleep-prevention.js';
 import { DAEMON_VERSION } from './version.js';
-import { WorkspaceManager } from './workspace.js';
+import { DEFAULT_ORPHAN_SWEEP_TTL_MS, WorkspaceManager } from './workspace.js';
 import { WorkspaceDiskGuard, workspaceDiskFreeMb } from './workspace-disk.js';
 import { createWorkspaceFileService, type WorkspaceFileService } from './workspace-file-read.js';
 
@@ -494,35 +494,67 @@ export async function connectOarMachineRunner(
           import('./task-sleep-prevention.js').CaffeinateSpawn
         >),
   });
-  const reclaimFinishedWorkspaces = async (): Promise<number> => {
+  const ORPHAN_SWEEP_INTERVAL_MS = 15 * 60 * 1000;
+  let lastOrphanSweepAt = 0;
+  const reclaimFinishedWorkspaces = async (opts?: {
+    includeOrphans?: boolean;
+    forceOrphanSweep?: boolean;
+  }): Promise<number> => {
+    let totalRemoved = 0;
     const localIds = workspaces.listConversationWorkspaces(options.paths.workspacesDir);
-    if (localIds.length === 0) return 0;
-    try {
-      const { conversationIds } = await authenticated.client.reclaimableWorkspaces(
-        authenticated.machineId,
-        localIds,
-        options.signal,
-      );
-      if (conversationIds.length === 0) return 0;
-      for (const id of conversationIds) {
-        if (!activeSessionIds.has(id)) cleanupPiAgentDir(options.paths.home, id);
+    if (localIds.length > 0) {
+      try {
+        const { conversationIds } = await authenticated.client.reclaimableWorkspaces(
+          authenticated.machineId,
+          localIds,
+          options.signal,
+        );
+        if (conversationIds.length > 0) {
+          for (const id of conversationIds) {
+            if (!activeSessionIds.has(id)) cleanupPiAgentDir(options.paths.home, id);
+          }
+          const removed = await workspaces.reclaimFinished({
+            workspacesRoot: options.paths.workspacesDir,
+            conversationIds,
+            activeConversationIds: [...activeSessionIds],
+          });
+          totalRemoved += removed.length;
+        }
+      } catch (error) {
+        if (!options.signal.aborted && !serverShutdown) {
+          options.logger.machine(`workspace reclaim sweep failed: ${messageOf(error)}`);
+        }
       }
-      const removed = await workspaces.reclaimFinished({
-        workspacesRoot: options.paths.workspacesDir,
-        conversationIds,
-        activeConversationIds: [...activeSessionIds],
-      });
-      return removed.length;
-    } catch (error) {
-      if (!options.signal.aborted && !serverShutdown) {
-        options.logger.machine(`workspace reclaim sweep failed: ${messageOf(error)}`);
-      }
-      return 0;
     }
+    const now = Date.now();
+    const shouldSweepOrphans =
+      opts?.forceOrphanSweep === true ||
+      (opts?.includeOrphans === true && now - lastOrphanSweepAt >= ORPHAN_SWEEP_INTERVAL_MS);
+    if (shouldSweepOrphans) {
+      lastOrphanSweepAt = now;
+      try {
+        const orphans = await workspaces.cleanupOrphans({
+          workspacesRoot: options.paths.workspacesDir,
+          ttlMs: DEFAULT_ORPHAN_SWEEP_TTL_MS,
+          now,
+          activeConversationIds: [...activeSessionIds],
+          reclaimUnpushedAfterGrace: true,
+        });
+        for (const id of orphans) {
+          if (!activeSessionIds.has(id)) cleanupPiAgentDir(options.paths.home, id);
+        }
+        totalRemoved += orphans.length;
+      } catch (error) {
+        if (!options.signal.aborted && !serverShutdown) {
+          options.logger.machine(`workspace orphan sweep failed: ${messageOf(error)}`);
+        }
+      }
+    }
+    return totalRemoved;
   };
   const diskGuard = new WorkspaceDiskGuard({
     freeMb: options.freeDiskMb ?? (() => workspaceDiskFreeMb(options.paths.workspacesDir)),
-    reclaim: reclaimFinishedWorkspaces,
+    reclaim: () => reclaimFinishedWorkspaces({ includeOrphans: true, forceOrphanSweep: true }),
     ...(options.diskFloorMb !== undefined ? { floorMb: options.diskFloorMb } : {}),
   });
   const ptySessions = new PtySessionManager({
@@ -1064,7 +1096,7 @@ export async function connectOarMachineRunner(
       void sendPresence(connectionId);
       presenceTimer = setInterval(() => {
         void sendPresence(connectionId);
-        void reclaimFinishedWorkspaces();
+        void reclaimFinishedWorkspaces({ includeOrphans: true });
       }, presenceIntervalMs);
       presenceTimer.unref?.();
     },
