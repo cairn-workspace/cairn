@@ -499,6 +499,7 @@ export function parseCuaPermissionsStatus(stdout: string): MacDesktopPermissions
 }
 
 async function reapStalePermissionProbes(): Promise<number> {
+  if (runningUnderVitest()) return 0;
   let stdout = '';
   try {
     const res = await execFileAsync('ps', ['-eo', 'pid=,args='], {

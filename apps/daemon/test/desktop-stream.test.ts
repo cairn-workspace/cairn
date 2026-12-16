@@ -12,6 +12,7 @@ import {
   createDesktopController,
   createWarmDesktopStreamPool,
   type MacDesktopPermissions,
+  parseCuaPermissionsStatus,
   probeDesktop,
   probeMacScreenSharingPort,
   resolveCuaDriverBinary,
@@ -1445,5 +1446,238 @@ describe('macOS Screen Sharing probe, binary resolution, and lockscreen polling'
       for (const socket of sockets) socket.destroy();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  test('parseCuaPermissionsStatus handles boolean fields, string states, reason trimming, and invalid inputs', () => {
+    expect(
+      parseCuaPermissionsStatus(
+        JSON.stringify({
+          accessibility: true,
+          screen_recording: false,
+          daemon_running: true,
+          reason: 'Screen recording disabled',
+        }),
+      ),
+    ).toEqual({
+      accessibility: 'granted',
+      screenRecording: 'denied',
+      daemonRunning: true,
+      detail: 'Screen recording disabled',
+    });
+
+    expect(
+      parseCuaPermissionsStatus(
+        JSON.stringify({
+          accessibility: 'unknown',
+          screen_recording: 'granted',
+          reason: '   ',
+        }),
+      ),
+    ).toEqual({
+      accessibility: 'unknown',
+      screenRecording: 'granted',
+    });
+
+    expect(
+      parseCuaPermissionsStatus(
+        JSON.stringify({
+          accessibility: 'invalid',
+          screen_recording: 'granted',
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  test('createDesktopController defaultReadMacPermissions parses real subprocess JSON, stderr fallback, and timeout', async () => {
+    const dir = makeTempDir('cairn-mac-default-perms-');
+    const okBin = join(dir, 'cua-ok');
+    writeFileSync(
+      okBin,
+      '#!/bin/sh\necho \'{"accessibility":"granted","screen_recording":"denied","reason":"missing sr"}\'\n',
+      'utf8',
+    );
+    chmodSync(okBin, 0o755);
+    const ctrlOk = createDesktopController({
+      cairnHome: makeTempDir('cairn-mac-default-ok-'),
+      platform: 'darwin',
+      arch: 'arm64',
+      env: {},
+      cuaBinaryOverride: okBin,
+      execCommand: async () => ({ stdout: '', stderr: '' }),
+    });
+    try {
+      const state = await ctrlOk.refresh();
+      expect(state).toMatchObject({
+        ready: false,
+        reason: 'needs-permission',
+        detail: 'missing sr',
+        permissions: { accessibility: 'granted', screenRecording: 'denied' },
+      });
+    } finally {
+      await ctrlOk.close();
+    }
+
+    const errBin = join(dir, 'cua-err');
+    writeFileSync(errBin, '#!/bin/sh\necho "stderr detail" >&2\nexit 1\n', 'utf8');
+    chmodSync(errBin, 0o755);
+    const ctrlErr = createDesktopController({
+      cairnHome: makeTempDir('cairn-mac-default-err-'),
+      platform: 'darwin',
+      arch: 'arm64',
+      env: {},
+      cuaBinaryOverride: errBin,
+      execCommand: async () => ({ stdout: '', stderr: '' }),
+    });
+    try {
+      const state = await ctrlErr.refresh();
+      expect(state).toMatchObject({
+        ready: false,
+        reason: 'needs-permission',
+        detail: 'stderr detail',
+        permissions: { accessibility: 'unknown', screenRecording: 'unknown' },
+      });
+    } finally {
+      await ctrlErr.close();
+    }
+
+    const slowBin = join(dir, 'cua-slow');
+    writeFileSync(slowBin, '#!/bin/sh\nsleep 2\n', 'utf8');
+    chmodSync(slowBin, 0o755);
+    const ctrlSlow = createDesktopController({
+      cairnHome: makeTempDir('cairn-mac-default-slow-'),
+      platform: 'darwin',
+      arch: 'arm64',
+      env: {},
+      cuaBinaryOverride: slowBin,
+      permissionProbeTimeoutMs: 40,
+      execCommand: async () => ({ stdout: '', stderr: '' }),
+    });
+    try {
+      const state = await ctrlSlow.refresh();
+      expect(state).toMatchObject({
+        ready: false,
+        reason: 'needs-permission',
+        detail: 'Timed out reading macOS desktop permission status',
+      });
+    } finally {
+      await ctrlSlow.close();
+    }
+  });
+
+  test('createDesktopController refreshMacPerms handles rejection messages, timeout retry bypass, and TTL caching', async () => {
+    const fakeHome = makeMacCuaHome();
+    let mode: 'reject-msg' | 'reject-empty' | 'timeout' | 'ok' = 'reject-msg';
+    const readMacPermissions = vi.fn(async (): Promise<MacDesktopPermissions> => {
+      if (mode === 'reject-msg') throw new Error('ipc broken');
+      if (mode === 'reject-empty') throw new Error('');
+      if (mode === 'timeout') {
+        await new Promise((resolve) => setTimeout(resolve, 120));
+      }
+      return { accessibility: 'granted', screenRecording: 'granted' };
+    });
+    const clearTimeoutSpy = vi.spyOn(globalThis, 'clearTimeout');
+    const ctrl = createDesktopController({
+      cairnHome: makeTempDir('cairn-mac-refresh-edge-'),
+      platform: 'darwin',
+      arch: 'arm64',
+      env: {},
+      darwinAppDirs: [join(fakeHome, 'Applications')],
+      permissionProbeTimeoutMs: 30,
+      readMacPermissions,
+      probeMacScreenSharing: async () => ({ ready: true }),
+      execCommand: async () => ({ stdout: '', stderr: '' }),
+    });
+    try {
+      const first = await ctrl.refresh();
+      expect(first.detail).toBe('ipc broken');
+      expect(clearTimeoutSpy).toHaveBeenCalled();
+
+      await ctrl.refresh();
+      expect(readMacPermissions).toHaveBeenCalledTimes(1);
+
+      mode = 'timeout';
+      await ctrl.startDriver();
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      const callsAfterStartDriver = readMacPermissions.mock.calls.length;
+      expect(callsAfterStartDriver).toBeGreaterThanOrEqual(2);
+
+      mode = 'ok';
+      const recovered = await ctrl.refresh();
+      expect(recovered.ready).toBe(true);
+      expect(readMacPermissions.mock.calls.length).toBe(callsAfterStartDriver + 1);
+    } finally {
+      clearTimeoutSpy.mockRestore();
+      await ctrl.close();
+    }
+
+    const ctrlEmpty = createDesktopController({
+      cairnHome: makeTempDir('cairn-mac-refresh-empty-'),
+      platform: 'darwin',
+      arch: 'arm64',
+      env: {},
+      darwinAppDirs: [join(fakeHome, 'Applications')],
+      readMacPermissions: async () => {
+        throw new Error('');
+      },
+      execCommand: async () => ({ stdout: '', stderr: '' }),
+    });
+    try {
+      const state = await ctrlEmpty.refresh();
+      expect(state.detail).toBe('Could not read macOS desktop permission status');
+    } finally {
+      await ctrlEmpty.close();
+    }
+  });
+
+  test('createDesktopController auto-start guards against timeout and closed controller', async () => {
+    const fakeHome = makeMacCuaHome();
+    const execTimedOut = vi.fn(async () => ({ stdout: '', stderr: '' }));
+    const ctrlTimeout = createDesktopController({
+      cairnHome: makeTempDir('cairn-mac-autostart-timeout-'),
+      platform: 'darwin',
+      arch: 'arm64',
+      env: {},
+      darwinAppDirs: [join(fakeHome, 'Applications')],
+      permissionProbeTimeoutMs: 25,
+      readMacPermissions: async () =>
+        await new Promise((resolve) =>
+          setTimeout(
+            () =>
+              resolve({
+                accessibility: 'unknown',
+                screenRecording: 'unknown',
+                daemonRunning: false,
+              }),
+            100,
+          ),
+        ),
+      execCommand: execTimedOut,
+    });
+    try {
+      await ctrlTimeout.refresh();
+      expect(execTimedOut).not.toHaveBeenCalled();
+    } finally {
+      await ctrlTimeout.close();
+    }
+
+    let resolvePerms!: (perms: MacDesktopPermissions) => void;
+    const execClosed = vi.fn(async () => ({ stdout: '', stderr: '' }));
+    const ctrlClosed = createDesktopController({
+      cairnHome: makeTempDir('cairn-mac-autostart-closed-'),
+      platform: 'darwin',
+      arch: 'arm64',
+      env: {},
+      darwinAppDirs: [join(fakeHome, 'Applications')],
+      readMacPermissions: () =>
+        new Promise((resolve) => {
+          resolvePerms = resolve;
+        }),
+      execCommand: execClosed,
+    });
+    const pendingRefresh = ctrlClosed.refresh();
+    await ctrlClosed.close();
+    resolvePerms({ accessibility: 'unknown', screenRecording: 'unknown', daemonRunning: false });
+    await pendingRefresh;
+    expect(execClosed).not.toHaveBeenCalled();
   });
 });
