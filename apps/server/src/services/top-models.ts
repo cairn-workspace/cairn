@@ -295,7 +295,7 @@ export function selectLiveDevinWireModel(
   liveModelIds: readonly string[],
   modelId: string,
   thinkingLevel?: string | null,
-): string {
+): string | null {
   if (liveModelIds.includes(modelId)) {
     return modelId;
   }
@@ -303,7 +303,7 @@ export function selectLiveDevinWireModel(
   if (liveModelIds.length === 0 || liveModelIds.includes(canonical)) {
     return canonical;
   }
-  return canonical;
+  return null;
 }
 
 export function resolveLiveDevinWireModel(
@@ -311,9 +311,19 @@ export function resolveLiveDevinWireModel(
   teamId: string,
   modelId: string,
   thinkingLevel?: string | null,
-): string {
-  const catalog = listLiveModelCatalog(db, teamId, { provider: 'devin' });
-  const liveIds = catalog.sources.flatMap((src) => src.models.map((m) => m.id));
+  opts: { machineId?: string } = {},
+): string | null {
+  const scopedCatalog =
+    opts.machineId !== undefined
+      ? listLiveModelCatalog(db, teamId, { provider: 'devin', machineId: opts.machineId })
+      : null;
+  const scopedIds = scopedCatalog?.sources.flatMap((src) => src.models.map((m) => m.id)) ?? [];
+  const liveIds =
+    scopedIds.length > 0
+      ? scopedIds
+      : listLiveModelCatalog(db, teamId, { provider: 'devin' }).sources.flatMap((src) =>
+          src.models.map((m) => m.id),
+        );
   return selectLiveDevinWireModel(liveIds, modelId, thinkingLevel);
 }
 

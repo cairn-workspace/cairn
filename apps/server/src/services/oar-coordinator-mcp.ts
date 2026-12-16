@@ -1207,6 +1207,28 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
                 modelId: targetTodo.routeOverride.model.modelId,
               }
             : null;
+        if (inheritedModel !== null) {
+          const inheritedCatalog = listLiveModelCatalog(deps.db, deps.teamId, {
+            provider: inheritedModel.provider,
+            ...(machineId !== undefined ? { machineId } : {}),
+          });
+          if (inheritedCatalog.models.length > 0) {
+            const checked = validateLiveModelRef(deps.db, deps.teamId, inheritedModel, {
+              ...(machineId !== undefined ? { machineId } : {}),
+            });
+            if (!checked.ok) {
+              const preview = checked.validModels.slice(0, 25);
+              const suffix =
+                preview.length > 0
+                  ? ` Valid models: ${preview.join(', ')}. Pass an explicit valid model to override it.`
+                  : ' Call list_models to inspect available models.';
+              throw new HttpError(
+                400,
+                `Task's saved model (${inheritedModel.provider}/${inheritedModel.modelId}) is not in the live catalog.${suffix}`,
+              );
+            }
+          }
+        }
         const effectiveRouteModel = parsedModel ?? inheritedModel;
         const requiredCapabilities = targetTodo?.routeOverride?.requiredCapabilities;
         const startedAt = nowMs();

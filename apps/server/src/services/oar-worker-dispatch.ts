@@ -69,7 +69,11 @@ import { coordinatorRuleRow, workPolicyFor } from './routing-rules.js';
 import { grantedSecretNames, openEnvSecretValues } from './secrets.js';
 import { activeServerPiProviders } from './server-host-accounts.js';
 import { scanLocalSkills } from './skills.js';
-import { listAvailableTopModels, resolveLiveDevinWireModel } from './top-models.js';
+import {
+  listAvailableTopModels,
+  listLiveModelCatalog,
+  resolveLiveDevinWireModel,
+} from './top-models.js';
 
 export type { OarWorkerDispatchDeps, OarWorkerReconcileScope };
 
@@ -253,7 +257,7 @@ function resolveHarnessWireModel(
   providerId: string,
   modelId: string,
   thinkingLevel?: string | null,
-): string {
+): string | null {
   if (runtime === 'pi') return `${providerId}/${modelId}`;
   if (runtime === 'devin' || providerId === 'devin') {
     return resolveLiveDevinWireModel(db, teamId, modelId, thinkingLevel);
@@ -278,25 +282,40 @@ export function resolveWorkerRouteCandidates(
       override.modelId,
       override.thinkingLevel,
     );
+    if (model === null) {
+      const validModels = listLiveModelCatalog(db, teamId, { provider: override.provider }).models;
+      const suffix =
+        validModels.length > 0
+          ? ` Valid models: ${validModels.slice(0, 25).join(', ')}. Call list_models to inspect the live catalog.`
+          : ' Call list_models to inspect the live catalog.';
+      throw new HttpError(
+        400,
+        `Unknown or invalid model: ${override.provider}/${override.modelId}.${suffix}`,
+      );
+    }
     return [{ runtime, model, source: 'override' }];
   }
   const top = listAvailableTopModels(db, teamId)
-    .map((picked, index) => ({
-      picked,
-      rank: index + 1,
-      runtime: harnessRuntimeForTeamProvider(db, teamId, picked.provider),
-    }))
-    .filter((entry) => opts.explicitRuntime === undefined || entry.runtime === opts.explicitRuntime)
-    .map(({ picked, rank, runtime }) => ({
-      runtime,
-      model: resolveHarnessWireModel(
+    .map((picked, index) => {
+      const runtime = harnessRuntimeForTeamProvider(db, teamId, picked.provider);
+      const model = resolveHarnessWireModel(
         db,
         teamId,
         runtime,
         picked.provider,
         picked.modelId,
         picked.thinkingLevel,
-      ),
+      );
+      return { picked, rank: index + 1, runtime, model };
+    })
+    .filter(
+      (entry): entry is typeof entry & { model: string } =>
+        entry.model !== null &&
+        (opts.explicitRuntime === undefined || entry.runtime === opts.explicitRuntime),
+    )
+    .map(({ picked, rank, runtime, model }) => ({
+      runtime,
+      model,
       source: 'top_models' as const,
       rank,
       ref: `${picked.provider}/${picked.modelId}`,
@@ -316,14 +335,14 @@ export function resolveWorkerRouteCandidates(
   const runtime = opts.explicitRuntime ?? routedRuntime;
   const model =
     route !== null && runtime === routedRuntime
-      ? resolveHarnessWireModel(
+      ? (resolveHarnessWireModel(
           db,
           teamId,
           runtime,
           route.provider,
           route.modelId,
           route.thinkingLevel,
-        )
+        ) ?? undefined)
       : undefined;
   return [
     {
@@ -2422,8 +2441,13 @@ export function redispatchCompletedWorkerWithPrompt(
   const resolved = overrideModel
     ? resolveWorkerRoute(deps.db, deps.teamId, { explicitRuntime: row.runtime, overrideModel })
     : null;
-  const model =
-    resolved?.model ?? (typeof priorMetadata?.model === 'string' ? priorMetadata.model : undefined);
+  const priorModel =
+    typeof priorMetadata?.model === 'string'
+      ? row.runtime === 'devin'
+        ? (resolveLiveDevinWireModel(deps.db, deps.teamId, priorMetadata.model, null) ?? undefined)
+        : priorMetadata.model
+      : undefined;
+  const model = resolved?.model ?? priorModel;
   const eventPlan = buildOarWorkerEventPlan(deps, {
     sessionId: row.id,
     runtime: row.runtime,
