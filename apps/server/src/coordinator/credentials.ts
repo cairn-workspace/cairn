@@ -175,6 +175,20 @@ export function backgroundModelRoute(
   return { kind: 'turn', provider: fallback.provider, modelId: fallback.modelId };
 }
 
+export function suggestedRepliesRoute(
+  deps: CredentialDeps,
+  teamId: string,
+  projectId: string | null,
+  preferred: Pick<CoordinatorModelRoute, 'provider' | 'modelId'> | undefined,
+): CoordinatorModelRoute | null {
+  if (preferred !== undefined) {
+    const route = httpRoute(deps, teamId, preferred.provider, preferred.modelId, null);
+    if (route !== null) return route;
+  }
+  const background = backgroundModelRoute(deps, teamId, projectId);
+  return background?.kind === 'http' ? background.route : null;
+}
+
 export function coordinatorProviders(
   deps: CredentialDeps,
   teamId: string,

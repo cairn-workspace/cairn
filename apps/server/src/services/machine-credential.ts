@@ -12,6 +12,7 @@ import { hashCredential } from '../lib/hash.js';
 import type { KeySecretBox } from '../lib/secret-box.js';
 
 export const MACHINE_ACCESS_TOKEN_TTL_MS = 10 * 60 * 1000;
+export const MACHINE_ACCESS_TOKEN_EXPIRY_GRACE_MS = 5 * 60 * 1000;
 export const MACHINE_CHALLENGE_TTL_MS = 60 * 1000;
 
 type MachineRow = typeof machine.$inferSelect;
@@ -83,7 +84,12 @@ export function findMachineByBearer(
   if (row.tokenHash === null) return undefined;
   const expected = mac(box, 'access', row.id, expiry, row.devicePublicKey, row.tokenHash);
   if (!sameMac(expected, signature)) return undefined;
-  if (opts.allowExpired !== true && Number(expiry) <= (opts.now ?? Date.now())) return undefined;
+  if (
+    opts.allowExpired !== true &&
+    Number(expiry) + MACHINE_ACCESS_TOKEN_EXPIRY_GRACE_MS <= (opts.now ?? Date.now())
+  ) {
+    return undefined;
+  }
   return row;
 }
 

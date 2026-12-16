@@ -394,6 +394,30 @@ describe('Runner device credential', () => {
     access.stop();
   });
 
+  test('a rejected renewal keeps the renewal loop alive instead of waiting for the token to lapse', async () => {
+    const server = fakeServer('p'.repeat(64));
+    const home = newHome();
+    const started = await start(home, server.fetch, 'p'.repeat(64));
+    if (started.kind !== 'device-key') throw new Error('expected device key');
+    started.access.stop();
+
+    vi.useFakeTimers();
+    const access = new RunnerAccess({
+      origin: ORIGIN,
+      machineId: 'm1',
+      key: readDeviceKey(home) as NonNullable<ReturnType<typeof readDeviceKey>>,
+      fetchImpl: server.fetch,
+    });
+    server.mintStatus = 401;
+    expect(await access.renew()).toBe(false);
+    server.mintStatus = null;
+    const before = server.issued.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(server.issued.length).toBe(before + 1);
+    expect(access.token()).toBe(server.issued.at(-1));
+    access.stop();
+  });
+
   test('falls back to legacy pairing token when both bind and mint are rejected', async () => {
     const server = fakeServer('p'.repeat(64));
     server.bindStatus = 401;

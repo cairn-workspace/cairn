@@ -48,7 +48,7 @@ import {
 import { type LanDirectServer, startLanDirectServer } from './desktop/lan-direct-server.js';
 import type { DaemonLogger } from './log.js';
 import { MachineApiError, MachineClient } from './machine-client.js';
-import { type RunnerAccess, startRunnerAccess } from './machine-credential.js';
+import { RunnerCredential } from './machine-credential.js';
 import { enrollThroughBrowser, RetryableEnrollmentError } from './machine-enroll.js';
 import type { MachineToolService } from './machine-tools/service.js';
 import {
@@ -415,42 +415,24 @@ async function authenticatedMachineClient(options: {
   readonly client: MachineClient;
   readonly stop: () => void;
 }> {
-  const baseFetch = options.fetchImpl ?? fetch;
-  let activeFetch: typeof fetch = baseFetch;
-  let runnerAccess: RunnerAccess | undefined;
-  let inMemoryToken = '';
+  const credential = new RunnerCredential({
+    paths: options.paths,
+    fetchImpl: options.fetchImpl ?? fetch,
+    log: (line) => options.logger.machine(line),
+  });
   const client = new MachineClient({
     serverUrl: options.config.serverUrl,
-    getToken: () => runnerAccess?.bearerHint() ?? inMemoryToken,
-    fetchImpl: (input, init) => activeFetch(input, init),
+    getToken: () => credential.bearer(),
+    fetchImpl: credential.fetch,
+    onUnauthorized: () => credential.refresh(),
   });
-  let machineJson = await enrollMachineIfNeeded({ ...options, client });
-  inMemoryToken = machineJson.token ?? '';
-  const started = await startRunnerAccess({
-    home: options.paths.home,
-    origin: machineJson.serverUrl,
-    machineId: machineJson.machineId,
-    pairingToken: machineJson.token,
-    fetchImpl: baseFetch,
-  });
-  if (started.kind === 'device-key') {
-    runnerAccess = started.access;
-    activeFetch = started.access.fetch(baseFetch);
-    inMemoryToken = '';
-    if (started.pairingTokenSpent && machineJson.token !== undefined) {
-      const { token: _spent, ...withoutToken } = machineJson;
-      machineJson = withoutToken;
-      saveMachineJson(options.paths, machineJson);
-    }
-  } else {
-    inMemoryToken = started.token;
-  }
+  const machineJson = await credential.start(await enrollMachineIfNeeded({ ...options, client }));
   return {
     machineId: machineJson.machineId,
     serverUrl: machineJson.serverUrl,
-    authHeader: () => `Bearer ${runnerAccess ? runnerAccess.token() : inMemoryToken}`,
+    authHeader: () => credential.authorization(),
     client,
-    stop: () => runnerAccess?.stop(),
+    stop: () => credential.stop(),
   };
 }
 

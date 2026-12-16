@@ -73,7 +73,7 @@ import { coordinatorPiProviderIds } from '../services/oar-worker-dispatch.js';
 import { stepScopeProjectId } from '../services/picked-project.js';
 import { ProviderCredentialStateMachine } from '../services/provider-state-machine.js';
 import { turnProvenance } from '../services/turn-provenance.js';
-import { coordinatorProviders, scrubProviderError } from './credentials.js';
+import { coordinatorProviders, scrubProviderError, suggestedRepliesRoute } from './credentials.js';
 
 const TICK_MS = 5_000;
 
@@ -476,46 +476,45 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
 
       if (!closing && !options.disableAutoSuggestions) {
         try {
-          const summaryModel = providers?.summary
-            ? `${providers.summary.provider}/${providers.summary.modelId}`
-            : providers?.router
-              ? `${providers.router.provider}/${providers.router.modelId}`
-              : undefined;
-          const piEnv = syncCoordinatorPiAgentDir({
-            db,
-            box: machine.box,
-            dataDir: options.storageDir,
+          const suggestionRoute = suggestedRepliesRoute(
+            { db, box: machine.box },
             teamId,
-            allowedProviderIds: coordinatorPiProviderIds(
+            projectId,
+            providers?.summary,
+          );
+          if (suggestionRoute !== null) {
+            const piEnv = syncCoordinatorPiAgentDir({
               db,
+              box: machine.box,
+              dataDir: options.storageDir,
               teamId,
-              providers?.summary.provider ?? providers?.router.provider,
-            ),
-          });
-          const suggestionTask = generateAndStoreSuggestedReplies(
-            { db, convHub: machine.convHub, registry, logger },
-            {
-              threadId: row.buildId,
-              stepId: row.id,
-              kind,
-              status: result.status,
-              suppressNoop: noop.suppress || unseenWakeAfterRun,
-              userPrompt: row.prompt ?? '',
-              assistantText: result.assistantText,
-              ...(summaryModel !== undefined ? { model: summaryModel } : {}),
-              ...(piEnv !== undefined ? { env: piEnv } : {}),
-              cwd: ensureCoordinatorWorkspace(options.storageDir, 'ephemeral-helpers'),
-            },
-          )
-            .then(() => undefined)
-            .catch((error: unknown) => {
-              logger.warn(
-                { stepId: row.id, error: String(error) },
-                'post-turn suggested replies failed',
-              );
+              allowedProviderIds: coordinatorPiProviderIds(db, teamId, suggestionRoute.provider),
             });
-          inflightSuggestions.add(suggestionTask);
-          void suggestionTask.finally(() => inflightSuggestions.delete(suggestionTask));
+            const suggestionTask = generateAndStoreSuggestedReplies(
+              { db, convHub: machine.convHub, registry, logger },
+              {
+                threadId: row.buildId,
+                stepId: row.id,
+                kind,
+                status: result.status,
+                suppressNoop: noop.suppress || unseenWakeAfterRun,
+                userPrompt: row.prompt ?? '',
+                assistantText: result.assistantText,
+                model: `${suggestionRoute.provider}/${suggestionRoute.modelId}`,
+                env: piEnv,
+                cwd: ensureCoordinatorWorkspace(options.storageDir, 'ephemeral-helpers'),
+              },
+            )
+              .then(() => undefined)
+              .catch((error: unknown) => {
+                logger.warn(
+                  { stepId: row.id, error: String(error) },
+                  'post-turn suggested replies failed',
+                );
+              });
+            inflightSuggestions.add(suggestionTask);
+            void suggestionTask.finally(() => inflightSuggestions.delete(suggestionTask));
+          }
         } catch (error) {
           logger.warn(
             { stepId: row.id, error: String(error) },

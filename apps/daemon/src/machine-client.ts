@@ -80,10 +80,36 @@ function hasKnownStreamEventType(raw: unknown): boolean {
   return typeof type === 'string' && KNOWN_STREAM_EVENT_TYPES.has(type);
 }
 
+export const DEFAULT_UNAUTHORIZED_RETRY_DELAYS_MS: readonly number[] = [
+  500, 2_000, 5_000, 15_000, 30_000,
+];
+
 export interface MachineClientOpts {
   serverUrl: string;
   getToken?: () => string;
   fetchImpl?: typeof fetch;
+  onUnauthorized?: () => Promise<boolean>;
+  unauthorizedRetryDelaysMs?: readonly number[];
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+}
+
+function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    timer.unref?.();
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 export interface MachineApi {
@@ -186,16 +212,32 @@ export class MachineClient implements MachineApi {
       parse?: (raw: unknown) => T;
     } = {},
   ): Promise<T> {
-    const token = opts.bearer ?? this.opts.getToken?.();
-    const headers: Record<string, string> = { ...opts.headers };
-    if (token) headers.authorization = `Bearer ${token}`;
-    if (opts.body !== undefined) headers['content-type'] = 'application/json';
-    const res = await this.fetchImpl(this.url(path), {
-      method,
-      headers,
-      ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
-      ...(opts.signal ? { signal: opts.signal } : {}),
-    });
+    const send = () => {
+      const token = opts.bearer ?? this.opts.getToken?.();
+      const headers: Record<string, string> = { ...opts.headers };
+      if (token) headers.authorization = `Bearer ${token}`;
+      if (opts.body !== undefined) headers['content-type'] = 'application/json';
+      return this.fetchImpl(this.url(path), {
+        method,
+        headers,
+        ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
+        ...(opts.signal ? { signal: opts.signal } : {}),
+      });
+    };
+    let res = await send();
+    const refresh = opts.bearer === undefined ? this.opts.onUnauthorized : undefined;
+    if (res.status === 401 && refresh !== undefined) {
+      const sleep = this.opts.sleep ?? abortableSleep;
+      for (const delayMs of this.opts.unauthorizedRetryDelaysMs ??
+        DEFAULT_UNAUTHORIZED_RETRY_DELAYS_MS) {
+        const rejectedBody = await res.text();
+        const replay = await refresh().catch(() => false);
+        if (replay) await sleep(delayMs, opts.signal);
+        if (!replay || opts.signal?.aborted) throw new MachineApiError(401, rejectedBody);
+        res = await send();
+        if (res.status !== 401) break;
+      }
+    }
     if (!res.ok) {
       throw new MachineApiError(res.status, await res.text());
     }
