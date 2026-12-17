@@ -195,7 +195,7 @@ export function DesktopHostPanel() {
             {unlockEditing && (
               <div
                 data-testid="desktop-macos-unlock-form"
-                className="flex flex-col gap-2 rounded-(--radius-control) border border-border bg-subtle/40 p-3"
+                className="flex flex-col gap-2 rounded-(--radius-control) border border-border bg-group p-3"
               >
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <input

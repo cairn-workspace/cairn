@@ -56,7 +56,7 @@ function TabLink({
       aria-current={current ? 'page' : undefined}
       onClick={onClick}
       className={cn(
-        'relative z-1 flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-full text-caption text-content-secondary no-underline transition-colors duration-(--dur-fast) outline-none focus-visible:ring-2 focus-visible:ring-(--focus-ring)',
+        'relative z-1 flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-full text-caption text-content-secondary no-underline transition-colors duration-(--dur-fast) outline-none',
         current && 'font-semibold text-foreground',
       )}
     >

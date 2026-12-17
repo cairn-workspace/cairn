@@ -10,8 +10,7 @@ import { Input } from './input.js';
 const FIELD_CLS =
   'flex flex-none items-center gap-2 bg-search-field pr-3 pl-2.5 text-content-secondary pointer-coarse:h-11';
 
-const FREE_FIELD_CLS =
-  'rounded-full has-[input:focus-visible]:ring-3 has-[input:focus-visible]:ring-ring/50';
+const FREE_FIELD_CLS = 'rounded-full';
 
 const HEAD_FIELD_CLS = 'rounded-(--radius-control)';
 

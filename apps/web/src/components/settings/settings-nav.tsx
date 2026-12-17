@@ -31,7 +31,7 @@ export interface SettingsNavGroup {
 // a 20px neutral tile at x 20 and its label at x 48. Labels rest in ink, as in Rex's Settings window; hover is the flat
 // 8% fill, the current section the selection capsule, and the press comes from the shared row rules in styles/app.css.
 const SETTINGS_NAV_ROW =
-  'flex h-(--row-h) flex-none items-center gap-2 rounded-full pr-2 pl-3 text-ui no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11';
+  'flex h-(--row-h) flex-none items-center gap-2 rounded-full pr-2 pl-3 text-ui no-underline outline-none pointer-coarse:h-11';
 
 export function SettingsNav({
   groups,
@@ -128,10 +128,22 @@ export function SettingsTabStrip({
   const measure = () => {
     const el = scroller.current;
     if (el === null) return;
-    setEdges({
-      start: el.scrollLeft > 1,
-      end: el.scrollLeft + el.clientWidth < el.scrollWidth - 1,
-    });
+    const start = el.scrollLeft > 1;
+    const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setEdges((prev) => (prev.start === start && prev.end === end ? prev : { start, end }));
+  };
+  const ensureTabVisible = (target: HTMLElement) => {
+    const el = scroller.current;
+    if (el === null) return;
+    const pad = 4;
+    const tr = target.getBoundingClientRect();
+    const sr = el.getBoundingClientRect();
+    if (tr.left < sr.left + pad) {
+      el.scrollLeft -= sr.left + pad - tr.left;
+    } else if (tr.right > sr.right - pad) {
+      el.scrollLeft += tr.right - (sr.right - pad);
+    }
+    measure();
   };
   useEffect(() => {
     const el = scroller.current;
@@ -145,11 +157,16 @@ export function SettingsTabStrip({
         active.scrollIntoView({ inline: 'center', block: 'nearest' });
       }
     };
-    measure();
     scrollCurrentIntoView();
+    measure();
     const observer = new ResizeObserver(() => {
-      measure();
-      scrollCurrentIntoView();
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && el.contains(focused)) {
+        ensureTabVisible(focused);
+      } else {
+        scrollCurrentIntoView();
+        measure();
+      }
     });
     observer.observe(el);
     return () => observer.disconnect();
@@ -183,7 +200,7 @@ export function SettingsTabStrip({
         data-testid="settings-tabs"
         onScroll={measure}
         className={cn(
-          '-m-1 flex min-w-0 flex-auto items-center gap-1 overflow-x-auto p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+          '-m-1 flex min-w-0 flex-auto items-center gap-1 overflow-x-auto scroll-px-1 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
           edges.start && 'mask-l-from-90%',
           edges.end && 'mask-r-from-90%',
         )}
@@ -198,10 +215,13 @@ export function SettingsTabStrip({
             aria-description={item.note}
             aria-current={current === item.id ? 'page' : undefined}
             onPointerEnter={() => onPrefetch?.(item.id)}
-            onFocus={() => onPrefetch?.(item.id)}
+            onFocus={(event) => {
+              onPrefetch?.(item.id);
+              ensureTabVisible(event.currentTarget);
+            }}
             data-slot="settings-nav-row"
             className={cn(
-              'flex min-h-11 flex-none items-center gap-1.5 rounded-full px-3.5 text-ui whitespace-nowrap no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'flex min-h-11 flex-none items-center gap-1.5 rounded-full px-3.5 text-ui whitespace-nowrap no-underline outline-none',
               current === item.id ? SIDEBAR_ROW_CURRENT : 'text-foreground',
             )}
           >

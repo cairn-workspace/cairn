@@ -201,6 +201,7 @@ export function MemoryEditComposer({
       )}
     >
       <div
+        data-slot="memory-edit-composer"
         className={cn(
           COMPOSER_FIELD_CLS,
           'rounded-(--radius-card) border-0 bg-(--composer-fill) px-3.5 py-2.5',
@@ -251,6 +252,7 @@ export function MemoryEditComposer({
           <div className="relative min-w-0 flex-1">
             <Textarea
               data-testid="memory-edit-input"
+              data-compose-target=""
               className="h-7 max-h-30 min-h-0 resize-none overflow-y-auto rounded-none border-none bg-transparent px-0.5 py-1 font-sans text-ui leading-5 tabular-nums shadow-none field-sizing-fixed placeholder:text-(--text-secondary) focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-none dark:bg-transparent"
               readOnly={!connected || sending}
               value={draft}

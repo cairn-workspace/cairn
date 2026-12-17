@@ -39,7 +39,7 @@ export function PhoneTabBar({ tabs, active, onChange }: PhoneTabBarProps) {
           {tab.icon}
           {tab.label}
           {tab.badge != null && tab.badge > 0 && (
-            <span className="absolute top-1.5 left-[calc(50%+6px)] grid h-4 min-w-4 place-items-center rounded-full bg-pebble-waiting px-1 text-caption leading-none font-semibold text-(--text-on-accent)">
+            <span className="absolute top-1.5 left-[calc(50%+6px)] grid h-4 min-w-4 place-items-center rounded-full bg-(--card-button) px-1 text-caption leading-none font-semibold text-(--text-on-accent)">
               <BadgeCount value={tab.badge} />
             </span>
           )}

@@ -348,7 +348,7 @@ export function OarInspectorShellPanel({
                 data-runner-id={runner.id}
                 aria-pressed={runner.id === activeRunnerId}
                 onClick={() => selectRunner(runner.id)}
-                className="inline-flex h-7 min-w-0 items-center justify-center rounded-(--radius-control) px-2 text-caption text-content-secondary focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-(--e1)"
+                className="inline-flex h-7 min-w-0 items-center justify-center rounded-(--radius-control) px-2 text-caption text-content-secondary aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-(--e1)"
               >
                 <span className="truncate" title={runner.label}>
                   {runner.label}

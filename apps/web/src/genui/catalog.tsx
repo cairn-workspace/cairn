@@ -528,8 +528,9 @@ function GenuiSlider({ value, onChange, min, max, step, disabled }: GenuiProps) 
           <SliderPrimitive.Track className="relative h-1.5 w-full grow rounded-full bg-secondary">
             <SliderPrimitive.Indicator className="absolute h-full rounded-full bg-primary" />
             <SliderPrimitive.Thumb
+              data-slot="slider-thumb"
               aria-valuetext={String(current)}
-              className="block size-4 cursor-grab rounded-full border-2 border-primary bg-card shadow-(--e1) outline-none active:cursor-grabbing focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="block size-4 cursor-grab rounded-full border-2 border-primary bg-card shadow-(--e1) outline-none active:cursor-grabbing"
             />
           </SliderPrimitive.Track>
         </SliderPrimitive.Control>

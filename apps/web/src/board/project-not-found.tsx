@@ -71,7 +71,7 @@ export function ProjectNotFound({
                 key={project.id}
                 to={projectHref(project.id)}
                 data-testid="project-suggestion"
-                className="block focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                className="block"
               >
                 <ListRow
                   icon={

@@ -208,7 +208,7 @@ export function PageArtifact({
               srcdoc={srcdoc}
               title={`${fileName} · ${versionLabel(shown, t)}`}
               frameKey={`${shown.id}:${reloads}`}
-              pageFrameClassName={`h-full min-h-0 flex-1 rounded-(--radius-control) border border-line bg-(--page-preview) ${VIEWPORT_WIDTH[frameViewport]}`}
+              pageFrameClassName={`h-full min-h-0 flex-1 rounded-(--radius-control) border border-border bg-(--page-preview) ${VIEWPORT_WIDTH[frameViewport]}`}
             />
           )}
         </div>

@@ -438,7 +438,7 @@ function Heatmap({
               title={label}
               tabIndex={cell.date === focusDate ? 0 : -1}
               className={cn(
-                'size-(--cell) rounded-(--radius-mark) border-0 p-0 hover:outline-solid hover:outline-2 hover:outline-offset-1 hover:outline-content-secondary focus-visible:ring-2 focus-visible:ring-ring',
+                'size-(--cell) rounded-(--radius-mark) border-0 p-0 hover:outline-solid hover:outline-2 hover:outline-offset-1 hover:outline-content-secondary',
                 LEVEL_BG[cell.level],
                 cell.date === selected &&
                   'outline-solid outline-2 outline-offset-1 outline-foreground hover:outline-foreground',

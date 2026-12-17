@@ -624,7 +624,7 @@ function OarInspectorDiffPanel({
               data-testid="oar-diff-mode-unified"
               aria-pressed={mode === 'unified'}
               onClick={() => changeMode('unified')}
-              className="inline-flex h-7 items-center justify-center rounded-(--radius-control) px-2 text-caption text-content-secondary focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-(--e1)"
+              className="inline-flex h-7 items-center justify-center rounded-(--radius-control) px-2 text-caption text-content-secondary aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-(--e1)"
             >
               {labels.unified}
             </button>
@@ -633,7 +633,7 @@ function OarInspectorDiffPanel({
               data-testid="oar-diff-mode-split"
               aria-pressed={mode === 'split'}
               onClick={() => changeMode('split')}
-              className="inline-flex h-7 items-center justify-center rounded-(--radius-control) px-2 text-caption text-content-secondary focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-(--e1)"
+              className="inline-flex h-7 items-center justify-center rounded-(--radius-control) px-2 text-caption text-content-secondary aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-(--e1)"
             >
               {labels.split}
             </button>

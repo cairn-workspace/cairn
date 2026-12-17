@@ -206,7 +206,7 @@ export function ContextMeterPanel({
       {breakdown !== null && breakdown.categories.length > 0 && (
         <dl
           data-testid="context-panel-breakdown"
-          className="mt-2.5 flex flex-col gap-1 border-t border-(--hairline) pt-2 text-caption"
+          className="mt-2.5 flex flex-col gap-1 border-t border-border pt-2 text-caption"
         >
           {breakdown.categories.map((cat) => (
             <div key={cat.name} className="flex items-baseline justify-between gap-3">

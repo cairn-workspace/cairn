@@ -70,10 +70,7 @@ export function DeviceCode({
   const { copied, copy } = clipboard ?? manual;
   if (cells) {
     return (
-      <div
-        data-testid="mcp-github-code"
-        className={cn('flex items-center justify-center gap-1.5', expired && 'opacity-40')}
-      >
+      <div data-testid="mcp-github-code" className="flex items-center justify-center gap-1.5">
         <span className="sr-only">{code}</span>
         {code.split('').map((char, i) =>
           /[A-Za-z0-9]/.test(char) ? (
@@ -81,8 +78,10 @@ export function DeviceCode({
               key={i}
               aria-hidden="true"
               className={cn(
-                'flex h-12 w-9 items-center justify-center rounded-(--radius-control) border border-border-strong bg-card font-mono text-title leading-none text-foreground',
-                expired && 'line-through',
+                'flex h-12 w-9 items-center justify-center rounded-(--radius-control) border font-mono text-title leading-none',
+                expired
+                  ? 'border-border bg-group text-content-secondary line-through'
+                  : 'border-border-strong bg-card text-foreground',
               )}
             >
               {char}
@@ -101,18 +100,13 @@ export function DeviceCode({
     );
   }
   return (
-    <div
-      className={cn(
-        'flex min-h-14 items-center gap-3 rounded-(--radius-control) bg-muted px-4 py-3 pointer-coarse:min-h-17',
-        expired && 'opacity-40',
-      )}
-    >
+    <div className="flex min-h-14 items-center gap-3 rounded-(--radius-control) bg-muted px-4 py-3 pointer-coarse:min-h-17">
       <code
         data-testid="sign-in-code"
         translate="no"
         className={cn(
-          'min-w-0 flex-1 font-mono text-title [overflow-wrap:anywhere] text-foreground',
-          expired && 'line-through',
+          'min-w-0 flex-1 font-mono text-title [overflow-wrap:anywhere]',
+          expired ? 'text-content-secondary line-through' : 'text-foreground',
         )}
       >
         {/* A command too long for the line breaks after a path separator, never inside a name. */}

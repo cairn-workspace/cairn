@@ -20,7 +20,7 @@ export function ProviderConnectionDisclosure({
     <Collapsible open={open} onOpenChange={onOpenChange} className="group/conn">
       <CollapsibleTrigger
         data-variant="ghost"
-        className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-(--radius-control) px-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-(--radius-control) px-3 text-left outline-none"
       >
         <ChevronRight className="size-4 flex-none text-content-secondary transition-transform duration-(--dur-fast) ease-(--ease-out-strong) group-data-open/conn:rotate-90" />
         <span className="flex-none text-ui font-medium text-foreground">{t('连接设置')}</span>

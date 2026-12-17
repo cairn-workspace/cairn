@@ -2,7 +2,7 @@ import { type RefObject, useEffect } from 'react';
 
 /** Focus ring for a box `useScrollRegion` turns into a tab stop. */
 export const SCROLL_REGION_FOCUS_CLS =
-  'focus-visible:outline-2 focus-visible:outline-(--focus-ring) focus-visible:outline-offset-0';
+  'focus-visible:outline-solid focus-visible:outline-1 focus-visible:outline-(--focus-ring) focus-visible:-outline-offset-1 focus-visible:shadow-(--focus-glow-inset)';
 
 export interface ScrollRegionElement {
   readonly isConnected: boolean;

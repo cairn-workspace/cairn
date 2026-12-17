@@ -181,7 +181,7 @@ export function RunnerRuntimesPanel({ machine, online }: { machine: MachineRow; 
       </button>
 
       {expanded && (
-        <div className="mt-2 flex flex-col gap-3 rounded-(--radius-control) bg-(--group-fill) p-3">
+        <div className="mt-2 flex flex-col gap-3 rounded-(--radius-control) bg-group p-3">
           <div className="flex flex-col gap-1" data-testid="machine-runtimes-list">
             {OAR_MANAGED_HARNESSES.map((descriptor) => {
               const entry = byRuntime.get(descriptor.id);

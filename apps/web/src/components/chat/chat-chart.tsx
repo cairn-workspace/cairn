@@ -461,7 +461,7 @@ function ChartView({ chart }: { chart: ChatChart }) {
                 data-testid="chat-chart-series"
                 className={cn(
                   'cursor-pointer gap-1.5 rounded-full border-border font-normal hover:bg-(--menu-hover) dark:hover:bg-(--menu-hover)',
-                  on ? 'text-(--text-secondary)' : 'text-(--text-secondary) [&_svg]:opacity-35',
+                  on ? 'text-foreground' : 'text-content-secondary line-through [&_svg]:opacity-35',
                 )}
                 onClick={() => toggle(series.index)}
               >
@@ -473,7 +473,7 @@ function ChartView({ chart }: { chart: ChatChart }) {
         </fieldset>
       )}
       <div
-        className="relative mt-2 touch-pan-y rounded-(--radius-tile) outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-(--text-secondary)"
+        className="relative mt-2 touch-pan-y rounded-(--radius-tile) outline-none"
         role="slider"
         tabIndex={0}
         aria-label={label}

@@ -534,8 +534,9 @@ export function BrowserPane({
         </IconTooltip>
         <label
           data-testid="browser-pane-url"
+          data-slot="browser-omnibox"
           title={url ?? undefined}
-          className="flex h-7.5 min-w-0 flex-1 cursor-text items-center gap-1.5 rounded-full bg-(--select-fill) px-2.5 shadow-(--select-edge) focus-within:ring-1 focus-within:ring-(--focus-ring)"
+          className="flex h-7.5 min-w-0 flex-1 cursor-text items-center gap-1.5 rounded-full bg-(--select-fill) px-2.5 shadow-(--select-edge)"
         >
           {secure && !editingUrl ? (
             <Lock aria-hidden className="size-3 flex-none text-content-secondary" />

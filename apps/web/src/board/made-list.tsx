@@ -129,7 +129,7 @@ export function MadeRow({
         aria-label={todo.title}
         title={todo.title}
         onClick={onOpen}
-        className="h-auto min-h-14 w-full justify-start gap-3 rounded-(--radius-control) px-2 py-2 text-left font-normal whitespace-normal hover:bg-(--menu-hover) focus-visible:ring-2 focus-visible:ring-(--focus-ring) focus-visible:ring-inset dark:hover:bg-(--menu-hover)"
+        className="h-auto min-h-14 w-full justify-start gap-3 rounded-(--radius-control) px-2 py-2 text-left font-normal whitespace-normal hover:bg-(--menu-hover) dark:hover:bg-(--menu-hover)"
       >
         <span className={LEAD_CLS}>
           {thumbSrc !== undefined ? (

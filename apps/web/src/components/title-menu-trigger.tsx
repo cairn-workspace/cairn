@@ -25,7 +25,7 @@ export function TitleMenuTrigger({
     <DropdownMenuTrigger
       data-testid={testId}
       className={cn(
-        'inline-flex min-w-0 items-center text-(--foreground) outline-none hover:bg-(--menu-hover) focus-visible:ring-2 focus-visible:ring-(--ring) aria-expanded:bg-(--menu-hover)',
+        'inline-flex min-w-0 items-center text-(--foreground) outline-none hover:bg-(--menu-hover) aria-expanded:bg-(--menu-hover)',
         SIZE_CLS[size],
       )}
     >

@@ -329,7 +329,7 @@ export function HostChangeDialog({
       <label
         data-testid="host-change-target"
         data-host-id={id}
-        className="flex min-w-0 flex-1 cursor-pointer flex-col items-start gap-0.5 rounded-(--radius-control) px-3 py-2 has-[:focus-visible]:[outline:var(--focus-width)_solid_var(--focus-ring)] has-[:focus-visible]:-outline-offset-2"
+        className="flex min-w-0 flex-1 cursor-pointer flex-col items-start gap-0.5 rounded-(--radius-control) px-3 py-2 has-[:focus-visible]:[outline:var(--focus-width)_solid_var(--focus-ring)] has-[:focus-visible]:-outline-offset-1 has-[:focus-visible]:shadow-(--focus-glow-inset)"
       >
         <input
           type="radio"

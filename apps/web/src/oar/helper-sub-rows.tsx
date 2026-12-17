@@ -61,7 +61,7 @@ export function HelperSubRows({
           {t(statusKey)}
         </span>
         {age !== '' && (
-          <span className="flex-none text-caption text-content-faint tabular-nums">{age}</span>
+          <span className="flex-none text-caption text-content-secondary tabular-nums">{age}</span>
         )}
       </button>
     );
@@ -93,7 +93,7 @@ export function HelperSubRows({
                 data-testid="task-helper-completed-toggle"
                 aria-expanded={doneOpen}
                 onClick={() => setDoneOpen((prev) => !prev)}
-                className="flex h-6 items-center gap-1 rounded-(--radius-tile) px-2 text-caption text-content-faint hover:text-content-secondary"
+                className="flex h-6 items-center gap-1 rounded-(--radius-tile) px-2 text-caption text-content-secondary hover:text-foreground"
               >
                 <ChevronRight
                   aria-hidden="true"

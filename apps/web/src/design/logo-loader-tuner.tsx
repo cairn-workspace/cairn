@@ -131,12 +131,12 @@ function resolveLayerColors(
     return { tail: 'currentColor', mid: 'currentColor', tip: 'var(--primary)' };
   }
   if (styleKey === 'amber-tip') {
-    return { tail: 'currentColor', mid: 'currentColor', tip: 'var(--tone-waiting)' };
+    return { tail: 'currentColor', mid: 'currentColor', tip: 'var(--waiting-ink)' };
   }
   if (styleKey === 'dual-tone') {
     return strokeIndex === 0
       ? { tail: 'currentColor', mid: 'currentColor', tip: 'var(--primary)' }
-      : { tail: 'var(--ink-3)', mid: 'currentColor', tip: 'currentColor' };
+      : { tail: 'var(--text-faint)', mid: 'currentColor', tip: 'currentColor' };
   }
   return { tail: 'currentColor', mid: 'currentColor', tip: 'currentColor' };
 }
@@ -398,7 +398,7 @@ export function LogoLoaderTuner() {
         className="grid gap-3 rounded-(--radius-card) border border-(--border) bg-background p-4 sm:grid-cols-3"
       >
         <div className="flex flex-col gap-2">
-          <span className="text-caption text-(--ink-3)">Coordinator Thinking Pill</span>
+          <span className="text-caption text-content-secondary">Coordinator Thinking Pill</span>
           <div className="flex min-h-14 items-center">
             <span className="inline-flex h-9.5 w-fit items-center gap-2 rounded-full bg-secondary px-4">
               <InteractiveLogoPreview
@@ -419,7 +419,7 @@ export function LogoLoaderTuner() {
                   >
                     Thinking
                   </span>
-                  <span className="tabular-nums text-caption text-(--ink-3)">· 8s</span>
+                  <span className="tabular-nums text-caption text-content-secondary">· 8s</span>
                 </>
               )}
             </span>
@@ -427,7 +427,7 @@ export function LogoLoaderTuner() {
         </div>
 
         <div className="flex flex-col gap-2">
-          <span className="text-caption text-(--ink-3)">Inline Trace Row</span>
+          <span className="text-caption text-content-secondary">Inline Trace Row</span>
           <div className="flex min-h-14 items-center gap-2 text-ui text-(--text-secondary)">
             <InteractiveLogoPreview
               config={config}
@@ -445,7 +445,7 @@ export function LogoLoaderTuner() {
         </div>
 
         <div className="flex flex-col gap-2">
-          <span className="text-caption text-(--ink-3)">48px Inspection Loupe</span>
+          <span className="text-caption text-content-secondary">48px Inspection Loupe</span>
           <div className="flex min-h-14 items-center justify-center rounded-(--radius-control) bg-secondary">
             <InteractiveLogoPreview
               config={config}
@@ -470,7 +470,7 @@ export function LogoLoaderTuner() {
             >
               <span className="flex items-center justify-between gap-2">
                 <span>{spec.label}</span>
-                <span className="font-mono text-(--text-primary)">{spec.format(value)}</span>
+                <span className="font-mono text-foreground">{spec.format(value)}</span>
               </span>
               <Input
                 id={inputId}
@@ -495,7 +495,7 @@ export function LogoLoaderTuner() {
             id={`${idPrefix}-ink-style`}
             value={config.inkStyle}
             onChange={(e) => updateKey('inkStyle', e.target.value as LogoLoaderInkStyle)}
-            className="h-8 rounded-(--radius-control) border border-(--border) bg-background px-2 text-ui text-(--text-primary)"
+            className="h-8 rounded-(--radius-control) border border-(--border) bg-background px-2 text-ui text-foreground"
           >
             {INK_STYLE_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -514,7 +514,7 @@ export function LogoLoaderTuner() {
             id={`${idPrefix}-easing`}
             value={config.easing}
             onChange={(e) => updateKey('easing', e.target.value)}
-            className="h-8 rounded-(--radius-control) border border-(--border) bg-background px-2 text-ui text-(--text-primary)"
+            className="h-8 rounded-(--radius-control) border border-(--border) bg-background px-2 text-ui text-foreground"
           >
             {EASING_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -526,7 +526,7 @@ export function LogoLoaderTuner() {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-(--border) pt-3">
-        <span className="text-caption text-(--ink-3)">
+        <span className="text-caption text-content-secondary">
           Preview-only P8 parameter surface — never rendered inside production /app routes.
         </span>
         <div className="flex items-center gap-2">

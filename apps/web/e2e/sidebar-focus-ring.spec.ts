@@ -40,10 +40,14 @@ test('keyboard focus rings on sidebar rows stay whole', async ({ page }) => {
   };
   for (const [name, row] of Object.entries(rows)) {
     await keyboardFocus(page, row);
-    expect({ name, ...(await readRing(row)), ringShown: (await boxRing(row)) !== 'none' }).toEqual({
+    expect({
+      name,
+      ...(await readRing(row)),
+      ringShown: (await boxRing(row)).includes('inset'),
+    }).toEqual({
       name,
       focused: true,
-      outline: 'solid 2px',
+      outline: 'solid 1px',
       clippedBy: [],
       ringShown: true,
     });
@@ -57,8 +61,8 @@ test('Escape after Tab keeps the keyboard focus ring', async ({ page }) => {
   await keyboardFocus(page, board);
   await page.keyboard.press('Escape');
   await settleTransitions(page);
-  expect(await readRing(board)).toEqual({ focused: true, outline: 'solid 2px', clippedBy: [] });
-  expect(await boxRing(board)).not.toBe('none');
+  expect(await readRing(board)).toEqual({ focused: true, outline: 'solid 1px', clippedBy: [] });
+  expect(await boxRing(board)).toContain('inset');
 });
 
 // OAR vNext retired the task transcript scroller; the remaining panels keep

@@ -411,7 +411,7 @@ function AccountRow({
                   if (!blocked) switchAccount(host, vendor, account.id);
                 }}
                 className={cn(
-                  'min-w-0 truncate text-left text-ui font-medium outline-none after:absolute after:inset-0 after:rounded-(--radius-control) focus-visible:after:ring-2 focus-visible:after:ring-(--focus-ring)',
+                  'min-w-0 truncate text-left text-ui font-medium outline-none after:absolute after:inset-0 after:rounded-(--radius-control)',
                   blocked
                     ? 'cursor-default text-content-secondary'
                     : 'cursor-pointer text-foreground',
@@ -509,7 +509,7 @@ function ApiKeyPriorityRow({
             ref={bind.activatorRef}
             {...bind.activatorProps}
             onClick={onOpen}
-            className="min-w-0 cursor-pointer truncate text-left text-ui font-medium text-foreground outline-none after:absolute after:inset-0 after:rounded-(--radius-control) focus-visible:after:ring-2 focus-visible:after:ring-(--focus-ring)"
+            className="min-w-0 cursor-pointer truncate text-left text-ui font-medium text-foreground outline-none after:absolute after:inset-0 after:rounded-(--radius-control)"
           >
             {provider.label}
           </button>

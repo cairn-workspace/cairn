@@ -106,13 +106,13 @@ export function ArchivedProjectCard({
       data-slot="project-card"
       data-archived=""
       className={cn(
-        'flex items-start gap-3 rounded-(--radius-card) bg-card p-4 opacity-60 shadow-(--e1)',
+        'flex items-start gap-3 rounded-(--radius-card) bg-card p-4 shadow-(--e1)',
         className,
       )}
     >
       <ProjectAvatar name={name} tone={tone} />
       <div className="min-w-0 flex-1">
-        <b className="block truncate text-body font-semibold text-foreground">{name}</b>
+        <b className="block truncate text-body font-semibold text-content-secondary">{name}</b>
         <p className="mt-0.5 mb-0 text-ui text-content-secondary">{note}</p>
       </div>
     </article>

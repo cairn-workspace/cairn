@@ -25,11 +25,10 @@ export interface ComposerAttachmentTileProps {
 const PILL_CLS =
   'mt-auto w-fit max-w-full truncate rounded-full px-1.5 text-caption leading-4 font-normal';
 
-const TRIGGER_CLS =
-  'absolute inset-0 cursor-pointer rounded-(--radius-tile) focus-visible:ring-2 focus-visible:ring-(--focus-ring)';
+const TRIGGER_CLS = 'absolute inset-0 cursor-pointer rounded-(--radius-tile)';
 
 const MEDIA_TRIGGER_CLS =
-  'relative block size-full cursor-pointer overflow-hidden rounded-(--radius-tile) focus-visible:ring-2 focus-visible:ring-(--focus-ring)';
+  'relative block size-full cursor-pointer overflow-hidden rounded-(--radius-tile)';
 
 export function ComposerAttachmentTile({
   name,

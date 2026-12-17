@@ -17,8 +17,7 @@ const buttonVariants = cva(
         secondary:
           'bg-tonal text-foreground disabled:bg-tonal/50 disabled:text-content-faint disabled:opacity-100 dark:disabled:border-border dark:disabled:bg-transparent',
         ghost: 'hover:bg-(--menu-hover) hover:text-foreground aria-expanded:text-foreground',
-        destructive:
-          'bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40',
+        destructive: 'bg-tint-fail text-tint-fail-ink focus-visible:border-destructive/40',
         link: 'text-foreground underline decoration-border underline-offset-4 hover:decoration-current',
       },
       size: {

@@ -612,7 +612,6 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
         className={cn(
           'overflow-x-auto overscroll-x-contain rounded-b-(--radius-card)',
           SCROLL_REGION_FOCUS_CLS,
-          'focus-visible:-outline-offset-2',
           'scroll-fade-h',
         )}
       >
@@ -638,7 +637,6 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
             className={cn(
               'overflow-x-auto overscroll-x-contain',
               SCROLL_REGION_FOCUS_CLS,
-              'focus-visible:-outline-offset-2',
               'scroll-fade-h',
             )}
           >

@@ -161,7 +161,7 @@ export function AlertDialogActions({
       <Button
         variant="destructive"
         size="default"
-        className={`${confirmClassName ?? 'delete-confirm-delete'} ${DIALOG_BUTTON} bg-destructive text-(--text-on-veil) hover:bg-destructive/90 dark:bg-destructive dark:text-(--text-on-accent) dark:hover:bg-destructive/90`}
+        className={`${confirmClassName ?? 'delete-confirm-delete'} ${DIALOG_BUTTON} bg-destructive-fill text-(--text-on-veil) hover:bg-destructive-fill/90`}
         disabled={confirmDisabled || busy}
         onClick={onConfirm}
       >

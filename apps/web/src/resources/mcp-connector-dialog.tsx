@@ -921,7 +921,7 @@ export function CustomServerDialog({
             data-testid="mcp-advanced-toggle"
             aria-expanded={advancedOpen}
             onClick={() => setAdvancedOpen((open) => !open)}
-            className="inline-flex items-center gap-1.5 self-start rounded-(--radius-control) px-1 py-0.5 text-ui text-content-secondary select-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)"
+            className="inline-flex items-center gap-1.5 self-start rounded-(--radius-control) px-1 py-0.5 text-ui text-content-secondary select-none hover:text-foreground"
           >
             <span>{t('高级设置')}</span>
             <ChevronDown
@@ -1242,7 +1242,7 @@ function ManageConnectorDialog({
                   aria-expanded={report?.open === true}
                   disabled={checking}
                   onClick={showProblem}
-                  className="relative h-auto min-h-0 rounded-(--radius-tile) border-0 p-0 text-ui font-normal after:absolute aria-expanded:bg-transparent after:-inset-1 hover:bg-transparent focus-visible:ring-2 focus-visible:ring-(--focus-ring) dark:hover:bg-transparent pointer-coarse:after:-inset-3"
+                  className="relative h-auto min-h-0 rounded-(--radius-tile) border-0 p-0 text-ui font-normal after:absolute aria-expanded:bg-transparent after:-inset-1 hover:bg-transparent dark:hover:bg-transparent pointer-coarse:after:-inset-3"
                 >
                   <ConnectorStatus record={current} />
                 </Button>

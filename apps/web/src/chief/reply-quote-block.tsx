@@ -23,10 +23,7 @@ export function ReplyQuoteBlock({ quote, sourceHref }: { quote: string; sourceHr
           {sourceHref === undefined ? (
             quote
           ) : (
-            <a
-              href={sourceHref}
-              className="text-inherit no-underline focus-visible:outline-2 focus-visible:outline-ring"
-            >
+            <a href={sourceHref} className="text-inherit no-underline">
               {quote}
             </a>
           )}

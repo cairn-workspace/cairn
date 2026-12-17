@@ -1448,7 +1448,7 @@ export function BoardSidebar({
           setSidebarWidth(next);
           safeSetItem(SIDEBAR_W_KEY, String(next));
         }}
-        className="absolute inset-y-0 -right-1.5 z-30 m-0 h-auto w-3 cursor-col-resize touch-none border-0 bg-transparent p-0 outline-none after:absolute after:inset-y-0 after:left-[5px] after:w-0.5 after:bg-transparent focus-visible:after:bg-(--focus-ring)"
+        className="absolute inset-y-0 -right-1.5 z-30 m-0 h-auto w-3 cursor-col-resize touch-none border-0 bg-transparent p-0 after:absolute after:inset-y-0 after:left-[5px] after:w-0.5 after:bg-transparent focus-visible:after:bg-(--focus-ring)"
       />
       <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} route={pathname} />
     </aside>

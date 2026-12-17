@@ -374,7 +374,7 @@ export function SortableGripButton({
             aria-label={label}
             {...activatorProps}
             className={cn(
-              '-ml-1 flex-none text-content-faint group-hover/row:text-content-secondary hover:bg-transparent focus-visible:ring-2 focus-visible:ring-ring/50 dark:hover:bg-transparent pointer-coarse:size-11',
+              '-ml-1 flex-none text-content-faint group-hover/row:text-content-secondary hover:bg-transparent dark:hover:bg-transparent pointer-coarse:size-11',
               dragging ? 'cursor-grabbing text-content-secondary' : 'cursor-grab',
             )}
           />

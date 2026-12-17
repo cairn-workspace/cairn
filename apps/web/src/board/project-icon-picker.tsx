@@ -13,8 +13,6 @@ import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { useI18n } from '../i18n/provider.js';
 import { PROJECT_ICON_COMPONENTS } from './project-icon-map.js';
 
-const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring';
-
 export interface ProjectIconPickerProps {
   icon: ProjectIcon | null | undefined;
   color: ProjectColor | null | undefined;
@@ -39,7 +37,7 @@ export function ProjectIconPicker({
   const { t } = useI18n();
   const [query, setQuery] = useState('');
   const shown = searchProjectIcons(query);
-  const triggerCls = cn('block size-full cursor-pointer', FOCUS, triggerClassName);
+  const triggerCls = cn('block size-full cursor-pointer', triggerClassName);
   return (
     <Popover onOpenChange={() => setQuery('')}>
       {row ? (
@@ -97,7 +95,6 @@ export function ProjectIconPicker({
                 className={cn(
                   'grid size-8 h-8 min-w-0 cursor-pointer p-0 font-normal place-items-center pointer-coarse:size-11 rounded-(--radius-control) text-content-secondary hover:bg-(--menu-hover) hover:text-foreground',
                   selected && 'bg-(--menu-hover) text-foreground',
-                  FOCUS,
                 )}
               >
                 <Icon className="size-5" />

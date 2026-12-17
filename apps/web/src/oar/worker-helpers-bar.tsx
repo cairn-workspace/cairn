@@ -128,7 +128,7 @@ export function WorkerHelpersBar({
                 <h4 className="m-0 text-caption font-medium text-content-secondary">
                   {t('内置子智能体')}
                 </h4>
-                <span className="text-caption text-content-faint">{t('只读')}</span>
+                <span className="text-caption text-content-secondary">{t('只读')}</span>
               </div>
               <div className="flex flex-col gap-1">
                 {nativeSubagents.map((sub) => (
@@ -139,11 +139,13 @@ export function WorkerHelpersBar({
                     className="flex items-center justify-between gap-2 rounded-(--radius-tile) px-2 py-1 text-caption text-content-secondary"
                   >
                     <span className="min-w-0 flex-1 truncate text-foreground">{sub.label}</span>
-                    <span className="flex-none text-content-faint">{t('只读')}</span>
+                    <span className="flex-none text-content-secondary">{t('只读')}</span>
                   </div>
                 ))}
               </div>
-              <p className="m-0 px-2 text-caption text-content-faint">{t('内置子智能体未拆分')}</p>
+              <p className="m-0 px-2 text-caption text-content-secondary">
+                {t('内置子智能体未拆分')}
+              </p>
             </section>
           )}
         </div>

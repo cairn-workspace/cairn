@@ -70,10 +70,20 @@ async function focusKeyboard(locator: Locator) {
 function expectGlobalOutline(info: FocusInfo) {
   expect(info.focusVisible).toBe(true);
   expect(info.outlineStyle).toBe('solid');
-  expect(info.outlineWidth).toBe('2px');
+  expect(info.outlineWidth).toBe('1px');
   expect(info.outlineOffset).toBe('0px');
   expect(info.outlineColor).toBe(hexToRgb(info.focusRing));
-  expect(info.boxShadow).not.toContain('0px 0px 0px 3px');
+  expect(info.boxShadow).toContain('0px 0px 0px 3px');
+  expect(info.borderTopColor).not.toBe(hexToRgb(info.ringColor));
+}
+
+function expectInsetSoftGlow(info: FocusInfo) {
+  expect(info.focusVisible).toBe(true);
+  expect(info.outlineStyle).toBe('solid');
+  expect(info.outlineWidth).toBe('1px');
+  expect(info.outlineOffset).toBe('-1px');
+  expect(info.outlineColor).toBe(hexToRgb(info.focusRing));
+  expect(info.boxShadow).toContain('inset');
   expect(info.borderTopColor).not.toBe(hexToRgb(info.ringColor));
 }
 
@@ -81,7 +91,7 @@ function expectFieldRing(info: FocusInfo) {
   expect(info.focusVisible).toBe(true);
   expect(info.outlineStyle).toBe('none');
   expect(info.borderTopColor).toBe(hexToRgb(info.focusRing));
-  expect(info.boxShadow).toBe('none');
+  expect(info.boxShadow).toContain('0px 0px 0px 3px');
 }
 
 async function themed(page: Page, theme: 'dark' | 'light', url: string) {
@@ -107,7 +117,7 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
 
     const button = dialog.getByRole('button', { name: '关闭' });
     await focusKeyboard(button);
-    expectGlobalOutline(await readFocus(button));
+    expectInsetSoftGlow(await readFocus(button));
   });
 
   test('the same controls in light', async ({ page }) => {
@@ -116,7 +126,7 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     await focusKeyboard(input);
     expectFieldRing(await readFocus(input));
     await focusKeyboard(dialog.getByRole('button', { name: '关闭' }));
-    expectGlobalOutline(await readFocus(dialog.getByRole('button', { name: '关闭' })));
+    expectInsetSoftGlow(await readFocus(dialog.getByRole('button', { name: '关闭' })));
   });
 
   test('a default textarea wears the field ring in both themes', async ({ page }) => {
@@ -213,29 +223,249 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
 
   test('a segmented option draws the focus ring inset', async ({ page }) => {
     await themed(page, 'dark', ACCOUNT);
-    const option = page.getByRole('radiogroup', { name: '颜色主题' }).getByRole('radio', { checked: true });
+    const option = page
+      .getByRole('radiogroup', { name: '颜色主题' })
+      .getByRole('radio', { checked: true });
     await expect(option).toBeVisible();
     await focusKeyboard(option);
-    const info = await readFocus(option);
-    expect(info.focusVisible).toBe(true);
-    expect(info.outlineStyle).toBe('solid');
-    expect(info.outlineWidth).toBe('2px');
-    expect(info.outlineOffset).toBe('-2px');
-    expect(info.outlineColor).toBe(hexToRgb(info.focusRing));
-    expect(info.boxShadow).not.toContain('0px 0px 0px 3px');
+    expectInsetSoftGlow(await readFocus(option));
   });
 
-  test('the sidebar settings link uses the global outline', async ({ page }) => {
+  test('the sidebar settings link uses the global soft glow', async ({ page }) => {
     await themed(page, 'dark', '/app?scenario=01');
     const user = page.getByTestId('sidebar-settings');
     await expect(user).toBeVisible();
     await focusKeyboard(user);
-    const info = await readFocus(user);
-    expect(info.focusVisible).toBe(true);
-    expect(info.outlineStyle).toBe('solid');
-    expect(info.outlineWidth).toBe('2px');
-    expect(info.outlineOffset).toBe('0px');
-    expect(info.outlineColor).toBe(hexToRgb(info.focusRing));
-    expect(info.boxShadow).not.toContain('0px 0px 0px 3px');
+    expectGlobalOutline(await readFocus(user));
+  });
+
+  test('composer pointer click stays caret-only while keyboard Tab shows soft glow', async ({
+    page,
+  }) => {
+    await themed(page, 'dark', '/app?scenario=01');
+    const input = page.getByTestId('chief-composer-input');
+    const surface = page.locator('.chief-composer');
+    await expect(input).toBeVisible();
+    const restingShadow = await surface.evaluate((el) => getComputedStyle(el).boxShadow);
+
+    await input.click();
+    await page.keyboard.type('hello');
+    await settleTransitions(page);
+    await expect(page.locator('html')).toHaveAttribute('data-pointer-focus', '');
+    expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toBe(restingShadow);
+    expect(await input.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
+
+    await focusKeyboard(input);
+    await expect(page.locator('html')).not.toHaveAttribute('data-pointer-focus', '');
+    expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toContain(
+      '0px 0px 0px 3px',
+    );
+  });
+
+  test('Cmd-K head search field stays caret-only on pointer focus and wears inset soft glow on keyboard Tab', async ({
+    page,
+  }) => {
+    await themed(page, 'dark', '/app?scenario=01');
+    await page.locator('.sidebar-search').click();
+    const dialog = page.getByRole('dialog', { name: '搜索' });
+    await expect(dialog).toBeVisible();
+    const field = dialog.locator('[data-slot="search-field"][data-head]');
+    const control = dialog.getByRole('textbox');
+    await expect(control).toBeFocused();
+    await settleTransitions(page);
+    await expect(page.locator('html')).toHaveAttribute('data-pointer-focus', '');
+    expect(await field.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
+    expect(await field.evaluate((el) => getComputedStyle(el).boxShadow)).toBe('none');
+
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await settleTransitions(page);
+    await expect(page.locator('html')).not.toHaveAttribute('data-pointer-focus', '');
+    const fieldStyle = await field.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return {
+        outlineStyle: cs.outlineStyle,
+        outlineWidth: cs.outlineWidth,
+        boxShadow: cs.boxShadow,
+      };
+    });
+    expect(fieldStyle.outlineStyle).toBe('solid');
+    expect(fieldStyle.outlineWidth).toBe('1px');
+    expect(fieldStyle.boxShadow).toContain('inset');
+  });
+
+  test('keyboard-focused buttons inside .chat-interactions retain the 3px soft glow', async ({
+    page,
+  }) => {
+    await themed(page, 'dark', '/app?scenario=home-c');
+    const drawerToggle = page.locator('.chat-interactions [data-testid="drawer-toggle"]');
+    await expect(drawerToggle).toBeVisible();
+    await focusKeyboard(drawerToggle);
+    expectGlobalOutline(await readFocus(drawerToggle));
+
+    const composerPlus = page.locator('.chat-interactions [data-testid="composer-plus"]');
+    await expect(composerPlus).toBeVisible();
+    await focusKeyboard(composerPlus);
+    expectGlobalOutline(await readFocus(composerPlus));
+  });
+
+  test('aria-invalid SelectTrigger, Checkbox, and Switch show distinct destructive focus with no blue halo', async ({
+    page,
+  }) => {
+    await themed(page, 'dark', BADGES);
+    const destructive = await page.evaluate(() => {
+      const probe = document.createElement('div');
+      probe.style.color = 'var(--destructive)';
+      document.body.append(probe);
+      const out = getComputedStyle(probe).color;
+      probe.remove();
+      return out;
+    });
+
+    const selectTrigger = page.locator('[data-slot="select-trigger"]').first();
+    await expect(selectTrigger).toBeVisible();
+    await selectTrigger.evaluate((el) => el.setAttribute('aria-invalid', 'true'));
+    await settleTransitions(page);
+    const selectRest = await readFocus(selectTrigger);
+    expect(selectRest.boxShadow).toContain(destructive);
+    expect(selectRest.boxShadow).toContain('inset');
+
+    await focusKeyboard(selectTrigger);
+    const selectFocused = await readFocus(selectTrigger);
+    expect(selectFocused.focusVisible).toBe(true);
+    expect(selectFocused.outlineStyle).toBe('solid');
+    expect(selectFocused.outlineWidth).toBe('1px');
+    expect(selectFocused.outlineColor).toBe(destructive);
+    expect(selectFocused.boxShadow).toContain('0px 0px 0px 3px');
+    expect(selectFocused.boxShadow).not.toContain(hexToRgb(selectFocused.focusRing));
+
+    const checkbox = page.locator('[data-slot="checkbox"]').first();
+    await expect(checkbox).toBeVisible();
+    await checkbox.evaluate((el) => el.setAttribute('aria-invalid', 'true'));
+    await settleTransitions(page);
+    const cbRest = await readFocus(checkbox);
+    await focusKeyboard(checkbox);
+    const cbFocused = await readFocus(checkbox);
+    expect(cbFocused.focusVisible).toBe(true);
+    expect(cbFocused.outlineStyle).toBe('solid');
+    expect(cbFocused.outlineWidth).toBe('1px');
+    expect(cbFocused.outlineColor).toBe(destructive);
+    expect(cbFocused.outlineStyle).not.toBe(cbRest.outlineStyle);
+    expect(cbFocused.boxShadow).not.toContain(hexToRgb(cbFocused.focusRing));
+
+    const sw = page.locator('[data-slot="switch"]').first();
+    await expect(sw).toBeVisible();
+    await sw.evaluate((el) => el.setAttribute('aria-invalid', 'true'));
+    await settleTransitions(page);
+    const swRest = await readFocus(sw);
+    await focusKeyboard(sw);
+    const swFocused = await readFocus(sw);
+    expect(swFocused.focusVisible).toBe(true);
+    expect(swFocused.outlineStyle).toBe('solid');
+    expect(swFocused.outlineWidth).toBe('1px');
+    expect(swFocused.outlineColor).toBe(destructive);
+    expect(swFocused.outlineStyle).not.toBe(swRest.outlineStyle);
+    expect(swFocused.boxShadow).not.toContain(hexToRgb(swFocused.focusRing));
+  });
+
+  test('borderless range Input wears unified soft glow on keyboard focus and clears pointer mode on ArrowRight', async ({
+    page,
+  }) => {
+    await themed(page, 'dark', BADGES);
+    const slider = page.locator('input[type="range"]').first();
+    await expect(slider).toBeVisible();
+    await focusKeyboard(slider);
+    expectGlobalOutline(await readFocus(slider));
+
+    await slider.click();
+    await settleTransitions(page);
+    await expect(page.locator('html')).toHaveAttribute('data-pointer-focus', '');
+    await page.keyboard.press('ArrowRight');
+    await settleTransitions(page);
+    await expect(page.locator('html')).not.toHaveAttribute('data-pointer-focus', '');
+    expectGlobalOutline(await readFocus(slider));
+  });
+
+  test('bare borderless and bare bordered outline-none inputs wear unified soft glow', async ({
+    page,
+  }) => {
+    await themed(page, 'dark', '/app/settings/machines?scenario=06&machine=TlZ2sSD4EJCxjNJqVhdo_');
+    const toggle = page.getByRole('button', { name: /运行环境与 ACP 代理/ }).first();
+    await expect(toggle).toBeVisible();
+    await toggle.click();
+    const customInput = page.locator('[data-testid="runner-acp-custom-form"] input').first();
+    await expect(customInput).toBeVisible();
+    await focusKeyboard(customInput);
+    expectGlobalOutline(await readFocus(customInput));
+
+    await page.evaluate(() => {
+      const bareBordered = document.createElement('input');
+      bareBordered.type = 'text';
+      bareBordered.dataset.testid = 'probe-bare-bordered';
+      bareBordered.className = 'h-8 rounded-(--radius-control) border border-border outline-none';
+      document.body.append(bareBordered);
+    });
+    const bareBordered = page.getByTestId('probe-bare-bordered');
+    await focusKeyboard(bareBordered);
+    expectFieldRing(await readFocus(bareBordered));
+  });
+
+  test('slider-thumb wrapper and MemoryPanel heading wear 1px solid soft glow on keyboard focus', async ({
+    page,
+  }) => {
+    await themed(page, 'dark', '/app?pane=memory');
+    await page.getByTestId('advanced-row-memory').click();
+    const heading = page.locator('h3[tabindex="-1"]').first();
+    await expect(heading).toBeVisible();
+    await page.keyboard.press('Tab');
+    await heading.evaluate((el) => (el as HTMLElement).focus());
+    await settleTransitions(page);
+    expectGlobalOutline(await readFocus(heading));
+
+    await page.evaluate(() => {
+      const thumb = document.createElement('div');
+      thumb.dataset.slot = 'slider-thumb';
+      thumb.dataset.testid = 'probe-slider-thumb';
+      thumb.className =
+        'block size-4 rounded-full border-2 border-primary bg-card shadow-(--e1) outline-none';
+      const input = document.createElement('input');
+      input.type = 'range';
+      input.min = '0';
+      input.max = '100';
+      input.value = '50';
+      input.dataset.testid = 'probe-slider-input';
+      input.style.clipPath = 'inset(50%)';
+      thumb.append(input);
+      document.body.append(thumb);
+    });
+
+    const thumb = page.getByTestId('probe-slider-thumb');
+    const sliderInput = page.getByTestId('probe-slider-input');
+    await focusKeyboard(sliderInput);
+    const thumbFocused = await readFocus(thumb);
+    expect(thumbFocused.outlineStyle).toBe('solid');
+    expect(thumbFocused.outlineWidth).toBe('1px');
+    expect(thumbFocused.outlineOffset).toBe('0px');
+    expect(thumbFocused.outlineColor).toBe(hexToRgb(thumbFocused.focusRing));
+    expect(thumbFocused.boxShadow).toContain('0px 0px 0px 3px');
+
+    const inputFocused = await readFocus(sliderInput);
+    expect(inputFocused.focusVisible).toBe(true);
+    expect(inputFocused.outlineStyle).toBe('none');
+    expect(inputFocused.boxShadow).toBe('none');
+
+    await thumb.click();
+    await sliderInput.evaluate((el) => (el as HTMLElement).focus());
+    await settleTransitions(page);
+    await expect(page.locator('html')).toHaveAttribute('data-pointer-focus', '');
+    expect(await thumb.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
+
+    await page.keyboard.press('ArrowRight');
+    await settleTransitions(page);
+    await expect(page.locator('html')).not.toHaveAttribute('data-pointer-focus', '');
+    const thumbAfterArrow = await readFocus(thumb);
+    expect(thumbAfterArrow.outlineStyle).toBe('solid');
+    expect(thumbAfterArrow.outlineWidth).toBe('1px');
+    expect(thumbAfterArrow.boxShadow).toContain('0px 0px 0px 3px');
   });
 });

@@ -495,6 +495,7 @@ export function QuestionCard({
             );
           })}
           <div
+            data-slot="question-other-row"
             className={cn(
               ROW_CLS,
               'grid-cols-[24px_minmax(0,1fr)_auto] focus-within:bg-(--menu-hover)',

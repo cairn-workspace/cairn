@@ -176,7 +176,7 @@ export function HtmlPreviewStage({
       {deck ? (
         <div
           data-testid="design-stage"
-          className="relative aspect-video w-full max-h-full max-w-full overflow-hidden rounded-(--radius-control) border border-line bg-(--page-preview)"
+          className="relative aspect-video w-full max-h-full max-w-full overflow-hidden rounded-(--radius-control) border border-border bg-(--page-preview)"
         >
           <iframe
             key={frameKey}

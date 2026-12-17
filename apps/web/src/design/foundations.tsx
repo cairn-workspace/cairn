@@ -280,12 +280,23 @@ export function ColorSection() {
                   <div className="font-mono text-code text-content-secondary">{ink.name}</div>
                   <div className="text-caption text-content-secondary">{tokenHex(ink.cssVar)}</div>
                 </div>
-                <div
-                  className="min-w-0 flex-auto text-body"
-                  style={{ color: `var(${ink.cssVar})` }}
-                >
-                  {ink.use}
-                </div>
+                {ink.need < 4.5 ? (
+                  <div className="flex min-w-0 flex-auto items-center gap-2 text-body text-content-secondary">
+                    <span
+                      aria-hidden="true"
+                      className="inline-block size-3 flex-none rounded-full"
+                      style={{ background: `var(${ink.cssVar})` }}
+                    />
+                    <span className="min-w-0">{ink.use}</span>
+                  </div>
+                ) : (
+                  <div
+                    className="min-w-0 flex-auto text-body"
+                    style={{ color: `var(${ink.cssVar})` }}
+                  >
+                    {ink.use}
+                  </div>
+                )}
                 <div className="w-24 flex-none text-right">
                   <div className="text-ui text-foreground tabular-nums">{k.toFixed(2)}</div>
                   <div

@@ -116,7 +116,7 @@ export function LiveRow({
         {elapsedText !== null && (
           <span
             data-slot="live-elapsed"
-            className="shrink-0 tabular-nums text-caption text-(--ink-3)"
+            className="shrink-0 tabular-nums text-caption text-content-secondary"
           >
             · {elapsedText}
           </span>

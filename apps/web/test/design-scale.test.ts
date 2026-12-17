@@ -48,7 +48,19 @@ const RADIUS_STEPS: Record<string, string> = {
 const RADIUS_TOKENS = new Set(Object.keys(RADIUS_STEPS));
 
 /** The elevation scale (V39): L1 resting, L2 floating, plus the sheet and selection materials and the L0 edge. */
-const SHADOW_TOKENS = new Set(['--e1', '--popover-edge', '--sheet-edge', '--select-edge', '--edge-ring']);
+const SHADOW_TOKENS = new Set([
+  '--e1',
+  '--popover-edge',
+  '--sheet-edge',
+  '--select-edge',
+  '--edge-ring',
+  '--focus-glow',
+  '--focus-glow-ring',
+  '--focus-glow-inset',
+  '--focus-glow-surface',
+  '--focus-glow-popover',
+  '--focus-glow-destructive',
+]);
 const SHADOW_PARTS = new Set(['--sheet-drop', '--sheet-rim']);
 
 const TAILWIND_RADIUS = '(?:xs|sm|md|lg|xl|2xl|3xl|4xl)';

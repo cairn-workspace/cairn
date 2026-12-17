@@ -38,7 +38,7 @@ interface Target {
 const PILL_CLS =
   'z-(--z-dialog) flex h-9 items-center gap-0.5 rounded-full bg-popover p-0.5 text-popover-foreground shadow-(--popover-edge) outline-hidden select-none';
 const PILL_BUTTON_CLS =
-  'cursor-pointer gap-1.5 rounded-full border-0 text-ui font-medium text-foreground hover:bg-menu-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-(--focus-ring) dark:hover:bg-menu-hover [&_svg]:text-content-secondary';
+  'cursor-pointer gap-1.5 rounded-full border-0 text-ui font-medium text-foreground hover:bg-menu-hover hover:text-foreground dark:hover:bg-menu-hover [&_svg]:text-content-secondary';
 const BOX_CLS =
   'z-(--z-dialog) flex w-56 max-w-[calc(100vw-24px)] min-h-9 gap-2 bg-popover pr-1 pl-3 text-popover-foreground shadow-(--popover-edge) outline-hidden data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 duration-100';
 
@@ -268,6 +268,7 @@ export function SelectionReply({
             role={boxOpen ? undefined : 'toolbar'}
             aria-label={boxOpen ? t('引用这段话') : t('选中文字的操作')}
             data-slot="popover-content"
+            data-selection-reply-composer={boxOpen ? '' : undefined}
             data-testid={boxOpen ? 'selection-quote-box' : 'selection-reply-bar'}
             data-source={target.sourceMessageId}
             className={
@@ -290,6 +291,7 @@ export function SelectionReply({
                 />
                 <Textarea
                   data-testid="selection-quote-input"
+                  data-compose-target=""
                   aria-label={t('针对这段话说点什么')}
                   placeholder={t('回复…')}
                   rows={1}

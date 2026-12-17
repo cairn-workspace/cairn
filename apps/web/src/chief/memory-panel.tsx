@@ -86,7 +86,7 @@ function MoreSection({
 }) {
   return (
     <Collapsible data-testid={testId}>
-      <CollapsibleTrigger className="group flex min-h-11 w-full cursor-pointer items-center gap-3 px-0 py-2.5 text-left text-ui text-content-secondary outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-(--focus-ring)">
+      <CollapsibleTrigger className="group flex min-h-11 w-full cursor-pointer items-center gap-3 px-0 py-2.5 text-left text-ui text-content-secondary outline-none hover:text-foreground">
         <span className="min-w-0 flex-1 truncate">{label}</span>
         {meta !== null && <span className="flex-none text-content-secondary">{meta}</span>}
         <ChevronRight
@@ -523,7 +523,7 @@ export function MemoryPanel({
           tabIndex={-1}
           className={cn(
             HEAD_CLS,
-            'outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-(--focus-ring)',
+            'rounded-(--radius-mark) outline-none focus-visible:outline-solid focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-(--focus-ring) focus-visible:shadow-(--focus-glow)',
           )}
         >
           {t('自动记忆')}

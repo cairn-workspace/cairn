@@ -23,6 +23,7 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-fill: var(--destructive-fill);
   --color-border: var(--border);
   --color-border-subtle: var(--border-subtle);
   --color-border-strong: var(--border-strong);
@@ -39,12 +40,16 @@
   --color-pr-failed: var(--pr-failed);
   --color-pr-pending: var(--pr-pending);
   --color-tint-working: var(--tint-working);
+  --color-tint-working-soft: var(--tint-working-soft);
   --color-tint-working-ink: var(--tint-working-ink);
   --color-tint-wait: var(--tint-wait);
+  --color-tint-wait-soft: var(--tint-wait-soft);
   --color-tint-wait-ink: var(--tint-wait-ink);
   --color-tint-quiet: var(--tint-quiet);
+  --color-tint-quiet-soft: var(--tint-quiet-soft);
   --color-tint-quiet-ink: var(--tint-quiet-ink);
   --color-tint-fail: var(--tint-fail);
+  --color-tint-fail-soft: var(--tint-fail-soft);
   --color-tint-fail-ink: var(--tint-fail-ink);
   --color-dialog-surface: var(--dialog-surface);
   --color-menu-hover: var(--menu-hover);
@@ -176,7 +181,7 @@
   --settings-h: 88dvh;
   --settings-nav-w: 215px;
   --menu-pad: 4px;
-  --focus-width: 2.4px;
+  --focus-width: 1px;
   --mask-keep: #ffffff;
   --mask-cut: #000000;
   --heat-0: rgb(255 255 255 / 0.06);
@@ -186,6 +191,13 @@
   --heat-4: #b9b8b4;
   --focus-field-border: var(--focus-ring);
   --focus-halo: color-mix(in srgb, var(--focus-ring) 22%, transparent);
+  --focus-glow: 0 0 0 3px var(--focus-halo);
+  --focus-glow-ring: 0 0 0 1px var(--focus-ring), 0 0 0 3px var(--focus-halo);
+  --focus-glow-inset: inset 0 0 0 1px var(--focus-ring), inset 0 0 0 3px var(--focus-halo);
+  --focus-glow-surface: 0 0 0 1px var(--focus-ring), 0 0 0 3px var(--focus-halo), var(--e1);
+  --focus-glow-popover:
+    0 0 0 1px var(--focus-ring), 0 0 0 3px var(--focus-halo), var(--popover-edge);
+  --focus-glow-destructive: 0 0 0 3px color-mix(in srgb, var(--destructive) 24%, transparent);
   --dialog-w-s: 400px;
   --dialog-w-m: 480px;
   --dialog-w-l: 640px;
@@ -255,6 +267,7 @@
   --accent: #2a2d33;
   --accent-foreground: #e6edf3;
   --destructive: #ffa39c;
+  --destructive-fill: #c93640;
   --border-subtle: rgb(255 255 255 / 0.06);
   --border: rgb(255 255 255 / 0.1);
   --border-strong: #84888d;
@@ -424,6 +437,7 @@
   --accent: #ededed;
   --accent-foreground: #1f2328;
   --destructive: #c41e2a;
+  --destructive-fill: #c41e2a;
   --border-subtle: rgb(0 0 0 / 0.07);
   --border: rgb(0 0 0 / 0.12);
   --border-strong: #8a8b8f;
