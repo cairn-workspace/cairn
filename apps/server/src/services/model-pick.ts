@@ -27,7 +27,7 @@ import {
 import { saveThreadModel } from './conversation-model-store.js';
 import { wakeCoordinator } from './coordinator-context.js';
 import { taskRunnableSources } from './providers.js';
-import { readWaitingQuotaWait } from './quota-classifier.js';
+import { readWaitingQuotaWaits } from './quota-classifier.js';
 import { releaseParkedSteps } from './quota-wait.js';
 import { coordinatorProfile } from './routing-rules.js';
 import { getTodo } from './todos.js';
@@ -218,7 +218,7 @@ function stoppedOarSession(
     .where(and(eq(session.id, sessionId), eq(session.teamId, teamId)))
     .get();
   if (row === undefined || row.status !== 'rate_limited') return null;
-  const quota = readWaitingQuotaWait(db, sessionId);
+  const quota = readWaitingQuotaWaits(db, [sessionId]).get(sessionId) ?? null;
   const runtimeProvider = row.runtime === 'claude' ? 'claude-code' : row.runtime;
   const providerId = quota?.providerId ?? configured?.provider ?? runtimeProvider;
   return {
