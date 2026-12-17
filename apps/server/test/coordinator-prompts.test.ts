@@ -63,7 +63,7 @@ describe('wakeFacts gate text', () => {
   });
 
   test('settle distinguishes task completion from merging and failed restricts Coordinator planning', () => {
-    const settle = wakeFacts('settle', todo(), null);
+    const settle = wakeFacts('settle', todo({ phase: 'done' }), null);
     expect(settle).toContain('已完成（done）');
     expect(settle).toContain('done 本身不代表分支或 PR 已合并');
     expect(settle).not.toContain('confirm_builds');
@@ -265,6 +265,16 @@ describe('Coordinator core prompt, plain words, reply shape, and experiment poli
       expect(text).toContain('工作分支 cairn/task-b-1');
       expect(text).toContain('尚未合并到 main');
       expect(text).not.toContain('无代码分支改动');
+    });
+
+    test('headline states the todo real phase and never says 完成 for a stopped todo', () => {
+      const text = settleText({
+        phase: 'stopped',
+        ship: { state: 'shipping', target: 'main', at: 1 },
+      });
+      expect(text).toContain('当前状态是 stopped，不是 done');
+      expect(text).not.toContain('已完成（done）');
+      expect(text).toContain('正在合并到 main，尚未完成');
     });
 
     test('no commits and no ship: genuinely no code change', () => {
