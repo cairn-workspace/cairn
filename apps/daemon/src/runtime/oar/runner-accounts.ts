@@ -42,6 +42,7 @@ import {
   type MachineAccountLoginEventBody,
   type MachineAccountsCapabilities,
   type MachineAccountUsage,
+  type MachineAccountUsageWindow,
   type MachineVendorAccounts,
   OAR_RUNNER_ACCOUNT_VENDORS,
   type OarManagedHarnessRuntime,
@@ -94,6 +95,56 @@ export interface RunnerAccountsManagerOptions {
 }
 
 const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
+
+interface ProbedUsageRecord {
+  readonly fingerprint: string;
+  readonly usage: MachineAccountUsage;
+}
+
+function usageWindowSortKey(window: MachineAccountUsageWindow): string {
+  const scopeName =
+    window.scope !== undefined && window.scope.kind !== 'account' ? window.scope.name : '';
+  return JSON.stringify([
+    window.id ?? '',
+    window.name,
+    window.scope?.kind ?? '',
+    scopeName,
+    window.durationMs ?? -1,
+    window.resetsAt ?? '',
+    window.usedPercent,
+  ]);
+}
+
+function compareUsageWindows(a: MachineAccountUsageWindow, b: MachineAccountUsageWindow): number {
+  const keyA = usageWindowSortKey(a);
+  const keyB = usageWindowSortKey(b);
+  return keyA < keyB ? -1 : keyA > keyB ? 1 : 0;
+}
+
+function canonicalUsageFingerprint(input: {
+  readonly windows: readonly MachineAccountUsageWindow[];
+  readonly state: AccountState;
+  readonly plan: string | undefined;
+  readonly identity: string | undefined;
+}): string {
+  const sortedWindows = [...input.windows].sort(compareUsageWindows);
+  return JSON.stringify({
+    state: input.state,
+    plan: input.plan ?? null,
+    identity: input.identity ?? null,
+    windows: sortedWindows,
+  });
+}
+
+function cloneUsage(usage: MachineAccountUsage): MachineAccountUsage {
+  return {
+    windows: usage.windows.map((window) => ({
+      ...window,
+      ...(window.scope !== undefined ? { scope: { ...window.scope } } : {}),
+    })),
+    updatedAt: usage.updatedAt,
+  };
+}
 
 function ensureDir0700(dir: string): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -412,6 +463,8 @@ export class RunnerAccountsManager {
   private readonly onChange?: () => void;
   private readonly activeLogins = new Map<string, ActiveLoginEntry>();
   private readonly lastProbedStates = new Map<string, AccountState>();
+  private readonly lastProbedUsage = new Map<string, ProbedUsageRecord>();
+  private readonly accountGenerations = new Map<string, number>();
   private readonly antigravityPlanCache = new Map<string, { plan: string; expiresAt: number }>();
   private vendors: Record<RunnerAccountVendor, StoredVendorState>;
 
@@ -566,6 +619,8 @@ export class RunnerAccountsManager {
           : existing.cooldownUntil !== undefined
             ? { cooldownUntil: existing.cooldownUntil }
             : {}),
+      ...(existing.lastIdentity !== undefined ? { lastIdentity: existing.lastIdentity } : {}),
+      ...(existing.lastPlan !== undefined ? { lastPlan: existing.lastPlan } : {}),
     };
     this.vendors[vendor] = {
       ...cur,
@@ -598,6 +653,19 @@ export class RunnerAccountsManager {
     return nextOrder;
   }
 
+  private resetAccountProbeCache(vendor: RunnerAccountVendor, accountId: string): void {
+    const accountKey = `${vendor}:${accountId}`;
+    this.accountGenerations.set(accountKey, (this.accountGenerations.get(accountKey) ?? 0) + 1);
+    this.lastProbedUsage.delete(accountKey);
+    this.lastProbedStates.delete(accountKey);
+    if (vendor === 'antigravity') {
+      const prefix = `${accountId}:`;
+      for (const key of [...this.antigravityPlanCache.keys()]) {
+        if (key.startsWith(prefix)) this.antigravityPlanCache.delete(key);
+      }
+    }
+  }
+
   deleteAccount(vendor: RunnerAccountVendor, accountId: string): boolean {
     const cur = this.vendors[vendor];
     if (cur.accounts[accountId] === undefined) return false;
@@ -613,6 +681,7 @@ export class RunnerAccountsManager {
       systemLoginDismissed: true,
     };
     rmSync(accountDirFor(this.home, vendor, accountId), { recursive: true, force: true });
+    this.resetAccountProbeCache(vendor, accountId);
     this.saveState();
     this.onChange?.();
     return true;
@@ -668,6 +737,11 @@ export class RunnerAccountsManager {
     installation?: unknown,
     prefetchedAuth?: unknown,
   ): Promise<MachineAccountEntry> {
+    const accountKey = `${vendor}:${meta.id}`;
+    const startGen = (this.accountGenerations.get(accountKey) ?? 0) + 1;
+    this.accountGenerations.set(accountKey, startGen);
+    const isCurrentProbe = (): boolean =>
+      (this.accountGenerations.get(accountKey) ?? 0) === startGen;
     const runtime = this.runtimes[vendor];
     const extraEnv = accountEnvFor(this.home, vendor, meta.id);
     const probeEnv: Record<string, string> =
@@ -793,7 +867,7 @@ export class RunnerAccountsManager {
       }
     }
 
-    let usage: MachineAccountUsage | undefined;
+    let probedWindows: MachineAccountUsageWindow[] | undefined;
     if (usageRaw && typeof usageRaw === 'object') {
       const u = usageRaw as {
         kind?: string;
@@ -832,10 +906,11 @@ export class RunnerAccountsManager {
             if (pct === null) return null;
             const id =
               typeof w.id === 'string' && w.id.trim() !== '' ? w.id.trim().slice(0, 64) : undefined;
-            const durationMs =
-              typeof w.durationMs === 'number' && Number.isFinite(w.durationMs) && w.durationMs > 0
+            const roundedDuration =
+              typeof w.durationMs === 'number' && Number.isFinite(w.durationMs)
                 ? Math.round(w.durationMs)
-                : undefined;
+                : 0;
+            const durationMs = roundedDuration > 0 ? roundedDuration : undefined;
             const rawScope = w.scope;
             const scope =
               rawScope?.kind === 'account'
@@ -845,8 +920,11 @@ export class RunnerAccountsManager {
                     rawScope.name.trim() !== ''
                   ? ({ kind: rawScope.kind, name: rawScope.name.trim().slice(0, 64) } as const)
                   : undefined;
+            const trimmedName = typeof w.name === 'string' ? w.name.trim() : '';
+            const trimmedLabel = typeof w.label === 'string' ? w.label.trim() : '';
+            const name = (id ?? (trimmedName || trimmedLabel || 'window')).slice(0, 64);
             return {
-              name: String(id ?? w.name ?? w.label ?? 'window').slice(0, 64),
+              name,
               ...(id !== undefined ? { id } : {}),
               ...(durationMs !== undefined ? { durationMs } : {}),
               ...(scope !== undefined ? { scope } : {}),
@@ -859,7 +937,7 @@ export class RunnerAccountsManager {
           .filter((w): w is NonNullable<typeof w> => w !== null)
           .slice(0, 16);
         if (windows.length > 0) {
-          usage = { windows, updatedAt: nowMs };
+          probedWindows = windows;
         }
       }
     }
@@ -892,10 +970,12 @@ export class RunnerAccountsManager {
           });
           if (probedPlan !== undefined) {
             plan = probedPlan;
-            this.antigravityPlanCache.set(cacheKey, {
-              plan: probedPlan,
-              expiresAt: nowMs + 5 * 60_000,
-            });
+            if (isCurrentProbe()) {
+              this.antigravityPlanCache.set(cacheKey, {
+                plan: probedPlan,
+                expiresAt: nowMs + 5 * 60_000,
+              });
+            }
           }
         }
       }
@@ -935,59 +1015,91 @@ export class RunnerAccountsManager {
       }
     }
 
-    const latestMeta = this.vendors[vendor].accounts[meta.id];
-    if (latestMeta !== undefined) {
-      if (state === 'signed-out') {
-        if (latestMeta.lastIdentity !== undefined || latestMeta.lastPlan !== undefined) {
-          const { lastIdentity: _li, lastPlan: _lp, ...cleaned } = latestMeta;
-          this.vendors[vendor] = {
-            ...this.vendors[vendor],
-            accounts: { ...this.vendors[vendor].accounts, [meta.id]: cleaned },
-          };
-          this.saveState();
-        }
-      } else {
-        if (identity === undefined) identity = latestMeta.lastIdentity;
-        if (plan === undefined) plan = latestMeta.lastPlan;
-        const nextIdentity =
-          identity !== undefined && identity.trim().toLowerCase() !== 'default'
-            ? identity
-            : latestMeta.lastIdentity !== undefined &&
-                latestMeta.lastIdentity.trim().toLowerCase() !== 'default'
-              ? latestMeta.lastIdentity
-              : identity;
-        const nextPlan = plan ?? latestMeta.lastPlan;
-        const shouldUpgradeLabel =
-          latestMeta.label.trim().toLowerCase() === 'default' &&
-          nextIdentity !== undefined &&
-          nextIdentity.trim() !== '' &&
-          nextIdentity.trim().toLowerCase() !== 'default';
-        const nextLabel = shouldUpgradeLabel ? nextIdentity : latestMeta.label;
-        if (
-          nextIdentity !== latestMeta.lastIdentity ||
-          nextPlan !== latestMeta.lastPlan ||
-          nextLabel !== latestMeta.label
-        ) {
-          this.vendors[vendor] = {
-            ...this.vendors[vendor],
-            accounts: {
-              ...this.vendors[vendor].accounts,
-              [meta.id]: {
-                ...latestMeta,
-                label: nextLabel,
-                ...(nextIdentity !== undefined ? { lastIdentity: nextIdentity } : {}),
-                ...(nextPlan !== undefined ? { lastPlan: nextPlan } : {}),
+    const currentProbe = isCurrentProbe();
+    if (currentProbe) {
+      const latestMeta = this.vendors[vendor].accounts[meta.id];
+      if (latestMeta !== undefined) {
+        if (state === 'signed-out') {
+          if (latestMeta.lastIdentity !== undefined || latestMeta.lastPlan !== undefined) {
+            const { lastIdentity: _li, lastPlan: _lp, ...cleaned } = latestMeta;
+            this.vendors[vendor] = {
+              ...this.vendors[vendor],
+              accounts: { ...this.vendors[vendor].accounts, [meta.id]: cleaned },
+            };
+            this.saveState();
+          }
+        } else {
+          if (identity === undefined) identity = latestMeta.lastIdentity;
+          if (plan === undefined) plan = latestMeta.lastPlan;
+          const nextIdentity =
+            identity !== undefined && identity.trim().toLowerCase() !== 'default'
+              ? identity
+              : latestMeta.lastIdentity !== undefined &&
+                  latestMeta.lastIdentity.trim().toLowerCase() !== 'default'
+                ? latestMeta.lastIdentity
+                : identity;
+          const nextPlan = plan ?? latestMeta.lastPlan;
+          const shouldUpgradeLabel =
+            latestMeta.label.trim().toLowerCase() === 'default' &&
+            nextIdentity !== undefined &&
+            nextIdentity.trim() !== '' &&
+            nextIdentity.trim().toLowerCase() !== 'default';
+          const nextLabel = shouldUpgradeLabel ? nextIdentity : latestMeta.label;
+          if (
+            nextIdentity !== latestMeta.lastIdentity ||
+            nextPlan !== latestMeta.lastPlan ||
+            nextLabel !== latestMeta.label
+          ) {
+            this.vendors[vendor] = {
+              ...this.vendors[vendor],
+              accounts: {
+                ...this.vendors[vendor].accounts,
+                [meta.id]: {
+                  ...latestMeta,
+                  label: nextLabel,
+                  ...(nextIdentity !== undefined ? { lastIdentity: nextIdentity } : {}),
+                  ...(nextPlan !== undefined ? { lastPlan: nextPlan } : {}),
+                },
               },
-            },
-          };
-          this.saveState();
+            };
+            this.saveState();
+          }
         }
       }
     }
 
-    this.lastProbedStates.set(`${vendor}:${meta.id}`, state);
+    let usage: MachineAccountUsage | undefined;
+    if (probedWindows !== undefined && probedWindows.length > 0) {
+      const fingerprint = canonicalUsageFingerprint({
+        windows: probedWindows,
+        state,
+        plan,
+        identity,
+      });
+      const previous = currentProbe ? this.lastProbedUsage.get(accountKey) : undefined;
+      if (previous !== undefined && previous.fingerprint === fingerprint) {
+        usage = cloneUsage(previous.usage);
+      } else {
+        const fresh: MachineAccountUsage = {
+          windows: probedWindows,
+          updatedAt: Number.isFinite(nowMs) ? Math.max(0, Math.trunc(nowMs)) : 0,
+        };
+        if (currentProbe) {
+          this.lastProbedUsage.set(accountKey, { fingerprint, usage: cloneUsage(fresh) });
+        }
+        usage = fresh;
+      }
+    } else if (currentProbe) {
+      this.lastProbedUsage.delete(accountKey);
+    }
 
-    const resolvedLabel = this.vendors[vendor].accounts[meta.id]?.label ?? meta.label;
+    if (currentProbe) {
+      this.lastProbedStates.set(accountKey, state);
+    }
+
+    const resolvedLabel = currentProbe
+      ? (this.vendors[vendor].accounts[meta.id]?.label ?? meta.label)
+      : meta.label;
     return {
       id: meta.id,
       label: resolvedLabel,
@@ -1162,12 +1274,25 @@ export class RunnerAccountsManager {
         openBrowser: false,
       });
       if (result.kind === 'logged_in') {
+        this.resetAccountProbeCache(vendor, targetAccountId);
         const resolvedLabel = label?.trim() || result.account?.email?.trim();
         if (isFresh) {
           this.ensureAccount(vendor, targetAccountId, resolvedLabel);
-        } else if (label !== undefined && label.trim() !== '') {
-          this.patchAccount(vendor, targetAccountId, { label: label.trim() });
         } else {
+          const cur = this.vendors[vendor];
+          const existing = cur.accounts[targetAccountId];
+          if (existing !== undefined) {
+            const { lastIdentity: _li, lastPlan: _lp, ...withoutCachedMeta } = existing;
+            const nextMeta: StoredAccountMeta = {
+              ...withoutCachedMeta,
+              ...(label !== undefined && label.trim() !== '' ? { label: label.trim() } : {}),
+            };
+            this.vendors[vendor] = {
+              ...cur,
+              accounts: { ...cur.accounts, [targetAccountId]: nextMeta },
+            };
+            this.saveState();
+          }
           this.onChange?.();
         }
         await emit({

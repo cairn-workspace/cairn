@@ -1184,6 +1184,7 @@ describe('macOS Screen Sharing probe, binary resolution, and lockscreen polling'
       readMacLockscreen,
       hasMacAutoUnlock: () => autoUnlock,
       lockPollMs: 15,
+      idleLockPollMs: 15,
       onStateChange,
     });
 

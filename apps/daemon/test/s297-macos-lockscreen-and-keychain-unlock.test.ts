@@ -189,14 +189,14 @@ describe('s297 macOS CoreGraphics lockscreen detection & RFB ARD priority', () =
 
   test.runIf(process.platform === 'darwin')(
     'real macOS CGSessionCopyCurrentDictionary and ioreg fallback agree on this unlocked Mac',
-    () => {
-      const primary = probeMacLockscreen();
+    async () => {
+      const primary = await probeMacLockscreen();
       expect(primary.screenLocked).toBe(false);
       expect(primary.onConsole).toBe(true);
       expect(primary.loginWindow).toBe(false);
       expect(primary.consoleUser).toBeTruthy();
 
-      const ioregOnly = probeMacLockscreen({ existsSyncImpl: () => false });
+      const ioregOnly = await probeMacLockscreen({ pathExists: () => false });
       expect(ioregOnly.source).toBe('ioreg');
       expect(ioregOnly.screenLocked).toBe(primary.screenLocked);
       expect(ioregOnly.onConsole).toBe(primary.onConsole);
@@ -257,10 +257,10 @@ describe('s297 macOS CoreGraphics lockscreen detection & RFB ARD priority', () =
       const syntheticPw = 's297-Synthet!c"Pw\\99';
       cleanups.push(() => clearMacUnlockCredentials({ serviceName }));
 
-      expect(hasMacUnlockCredentials({ serviceName })).toBe(false);
-      expect(getMacUnlockStatus({ serviceName })).toEqual({ enabled: false });
+      expect(await hasMacUnlockCredentials({ serviceName })).toBe(false);
+      expect(await getMacUnlockStatus({ serviceName })).toEqual({ enabled: false });
 
-      const saved = saveMacUnlockCredentials({
+      const saved = await saveMacUnlockCredentials({
         serviceName,
         username: 'synthetic-mac-user',
         password: syntheticPw,
@@ -268,11 +268,11 @@ describe('s297 macOS CoreGraphics lockscreen detection & RFB ARD priority', () =
       expect(saved.username).toBe('synthetic-mac-user');
       expect(readdirSync(cairnHome)).toEqual([]);
 
-      const status = getMacUnlockStatus({ serviceName });
+      const status = await getMacUnlockStatus({ serviceName });
       expect(status).toEqual({ enabled: true, username: 'synthetic-mac-user' });
       expect(JSON.stringify(status)).not.toContain(syntheticPw);
 
-      const loaded = loadMacUnlockCredentials({ serviceName });
+      const loaded = await loadMacUnlockCredentials({ serviceName });
       expect(loaded).toEqual({ username: 'synthetic-mac-user', password: syntheticPw });
 
       const probed = probeDesktop({
@@ -316,9 +316,9 @@ describe('s297 macOS CoreGraphics lockscreen detection & RFB ARD priority', () =
       expect(server.chosenTypes).toEqual([SECURITY_TYPE_ARD]);
       expect(existsSync(join(cairnHome, 'vnc-credentials.enc.json'))).toBe(false);
 
-      clearMacUnlockCredentials({ serviceName });
-      expect(hasMacUnlockCredentials({ serviceName })).toBe(false);
-      expect(loadMacUnlockCredentials({ serviceName })).toBeUndefined();
+      await clearMacUnlockCredentials({ serviceName });
+      expect(await hasMacUnlockCredentials({ serviceName })).toBe(false);
+      expect(await loadMacUnlockCredentials({ serviceName })).toBeUndefined();
     },
   );
 

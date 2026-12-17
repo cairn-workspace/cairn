@@ -1,4 +1,4 @@
-import { type ChildProcess, execFile, execFileSync, spawn } from 'node:child_process';
+import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   accessSync,
@@ -65,8 +65,88 @@ const MAC_PERMISSIONS_GRANTED_TTL_MS = 30_000;
 const MAC_PERMISSIONS_DENIED_TTL_MS = 5_000;
 /** How often a needs-permission macOS desktop re-reads TCC grants, read-only. */
 const MAC_PERMISSIONS_POLL_MS = 4_000;
+const MAC_LOCK_ACTIVE_POLL_MS = 10_000;
 const MAC_PERMISSION_PROBE_TIMEOUT_MS = 8_000;
 const MAC_AUTO_START_COOLDOWN_MS = 15_000;
+
+const UNPROBED_MAC_PERMISSIONS: MacDesktopPermissions = {
+  accessibility: 'unknown',
+  screenRecording: 'unknown',
+  detail: 'Could not read CuaDriver.app permission status',
+};
+
+const FALLBACK_MAC_LOCKSCREEN_STATE: MacLockscreenState = {
+  screenLocked: false,
+  onConsole: true,
+  loginWindow: false,
+  source: 'fallback',
+};
+
+function isPromiseLike<T>(value: T | PromiseLike<T>): value is PromiseLike<T> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'then' in value &&
+    typeof value.then === 'function'
+  );
+}
+
+function createAbortError(signal: AbortSignal): Error {
+  const err = new Error('desktop screen connection aborted');
+  err.name = 'AbortError';
+  if (signal.reason !== undefined) {
+    err.cause = signal.reason;
+  }
+  return err;
+}
+
+function throwIfAborted(signal: AbortSignal): void {
+  if (signal.aborted) {
+    throw createAbortError(signal);
+  }
+}
+
+function awaitWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    promise.catch(() => {});
+    return Promise.reject(createAbortError(signal));
+  }
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => {
+      signal.removeEventListener('abort', onAbort);
+    };
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(createAbortError(signal));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(value);
+      },
+      (error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(error);
+      },
+    );
+  });
+}
+
+function invokeAsync<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return Promise.resolve(fn());
+  } catch (error) {
+    return Promise.reject(error);
+  }
+}
 
 export const CUA_DRIVER_VERSION = '0.73.7';
 export const CUA_DRIVER_MIN_SELF_CHECK_VERSION = '0.70.0';
@@ -587,27 +667,85 @@ export function missingMacPermissionsDetail(
   return `Could not verify macOS permissions for ${grantTarget.appName}.app`;
 }
 
-function probeMacPermissionsSync(binary: string): MacDesktopPermissions {
-  try {
-    const stdout = execFileSync(binary, ['permissions', 'status', '--json'], {
-      encoding: 'utf8',
-      timeout: 5_000,
-      stdio: ['ignore', 'pipe', 'ignore'],
+function probeMacPermissionsAsync(
+  binary: string,
+  timeoutMs = MAC_PERMISSION_PROBE_TIMEOUT_MS,
+  signal?: AbortSignal,
+): Promise<MacDesktopPermissions> {
+  if (signal?.aborted) {
+    return Promise.reject(createAbortError(signal));
+  }
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let stdout = '';
+    let stderr = '';
+    const child = spawn(binary, ['permissions', 'status', '--json'], {
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
-    return (
-      parseCuaPermissionsStatus(stdout) ?? {
+    const cleanup = () => {
+      clearTimeout(timer);
+      if (signal !== undefined) {
+        signal.removeEventListener('abort', onAbort);
+      }
+    };
+    const finish = (result: MacDesktopPermissions) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(result);
+    };
+    const onAbort = () => {
+      if (settled || signal === undefined) return;
+      settled = true;
+      cleanup();
+      try {
+        child.kill('SIGKILL');
+      } catch {}
+      reject(createAbortError(signal));
+    };
+    const timer = setTimeout(() => {
+      try {
+        child.kill('SIGKILL');
+      } catch {}
+      finish({
         accessibility: 'unknown',
         screenRecording: 'unknown',
-        detail: 'Could not read CuaDriver.app permission status',
-      }
-    );
-  } catch {
-    return {
-      accessibility: 'unknown',
-      screenRecording: 'unknown',
-      detail: 'Could not read CuaDriver.app permission status',
-    };
-  }
+        detail: 'Timed out reading macOS desktop permission status',
+      });
+    }, timeoutMs);
+    timer.unref?.();
+    child.stdout?.on('data', (chunk: Buffer | string) => {
+      if (stdout.length < 1024 * 1024) stdout += String(chunk);
+    });
+    child.stderr?.on('data', (chunk: Buffer | string) => {
+      if (stderr.length < 64 * 1024) stderr += String(chunk);
+    });
+    child.once('error', (error) => {
+      finish({
+        accessibility: 'unknown',
+        screenRecording: 'unknown',
+        detail:
+          error instanceof Error && error.message !== ''
+            ? error.message
+            : 'Could not read macOS desktop permission status',
+      });
+    });
+    child.once('close', () => {
+      finish(
+        parseCuaPermissionsStatus(stdout) ?? {
+          accessibility: 'unknown',
+          screenRecording: 'unknown',
+          detail:
+            stderr.trim() !== ''
+              ? stderr.trim().slice(0, 200)
+              : 'Could not read macOS desktop permission status',
+        },
+      );
+    });
+    if (signal !== undefined) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+  });
 }
 
 export function cuaReleaseFor(
@@ -664,7 +802,7 @@ export function probeDesktop(deps: DesktopStreamDeps = {}): MachineDesktop {
       };
     }
     const grantTarget = deps.macGrantTarget ?? readMacAppGrantTarget(cuaBin);
-    const perms = deps.macPermissions ?? probeMacPermissionsSync(cuaBin);
+    const perms = deps.macPermissions ?? UNPROBED_MAC_PERMISSIONS;
     const nextStep = resolveMacNextStep({
       installed: true,
       perms,
@@ -768,9 +906,10 @@ export interface DesktopControllerOptions {
     command: string,
     args: readonly string[],
   ) => Promise<{ stdout: string; stderr: string }>;
-  readonly readMacLockscreen?: () => MacLockscreenState;
-  readonly hasMacAutoUnlock?: () => boolean;
+  readonly readMacLockscreen?: () => Promise<MacLockscreenState> | MacLockscreenState;
+  readonly hasMacAutoUnlock?: () => Promise<boolean> | boolean;
   readonly lockPollMs?: number;
+  readonly idleLockPollMs?: number | null;
   readonly linuxDeps?: Omit<
     LinuxDesktopDeps,
     'platform' | 'env' | 'hasBinary' | 'onStateChange' | 'log'
@@ -871,61 +1010,9 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
 
   const probeTimeoutMs = options.permissionProbeTimeoutMs ?? MAC_PERMISSION_PROBE_TIMEOUT_MS;
 
-  const defaultReadMacPermissions = (binary: string): Promise<MacDesktopPermissions> =>
-    new Promise((resolve) => {
-      let settled = false;
-      let stdout = '';
-      let stderr = '';
-      const child = spawn(binary, ['permissions', 'status', '--json'], {
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      const finish = (result: MacDesktopPermissions) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve(result);
-      };
-      const timer = setTimeout(() => {
-        try {
-          child.kill('SIGKILL');
-        } catch {}
-        finish({
-          accessibility: 'unknown',
-          screenRecording: 'unknown',
-          detail: 'Timed out reading macOS desktop permission status',
-        });
-      }, probeTimeoutMs);
-      timer.unref?.();
-      child.stdout?.on('data', (chunk: Buffer | string) => {
-        if (stdout.length < 1024 * 1024) stdout += String(chunk);
-      });
-      child.stderr?.on('data', (chunk: Buffer | string) => {
-        if (stderr.length < 64 * 1024) stderr += String(chunk);
-      });
-      child.once('error', (error) => {
-        finish({
-          accessibility: 'unknown',
-          screenRecording: 'unknown',
-          detail:
-            error instanceof Error && error.message !== ''
-              ? error.message
-              : 'Could not read macOS desktop permission status',
-        });
-      });
-      child.once('close', () => {
-        finish(
-          parseCuaPermissionsStatus(stdout) ?? {
-            accessibility: 'unknown',
-            screenRecording: 'unknown',
-            detail:
-              stderr.trim() !== ''
-                ? stderr.trim().slice(0, 200)
-                : 'Could not read macOS desktop permission status',
-          },
-        );
-      });
-    });
-  const readMacPerms = options.readMacPermissions ?? defaultReadMacPermissions;
+  const readMacPerms =
+    options.readMacPermissions ??
+    ((binary: string) => probeMacPermissionsAsync(binary, probeTimeoutMs));
 
   let installPhase: 'idle' | 'installing' | 'failed' = 'idle';
   let installDetail: string | undefined;
@@ -935,10 +1022,14 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
   let macPermsCheckedAt = Number.NEGATIVE_INFINITY;
   let lastMacProbeTimedOut = false;
   let macPermsInFlight: Promise<void> | null = null;
+  let unprobedPermsObserved = false;
+  let unprobedLockStateObserved = false;
   let lastAutoStartAt = Number.NEGATIVE_INFINITY;
   let autoStartInFlight: Promise<void> | null = null;
   let permPollTimer: ReturnType<typeof setTimeout> | undefined;
   let lockPollTimer: ReturnType<typeof setTimeout> | undefined;
+  let lockStateInFlight: Promise<void> | null = null;
+  let activeScreenConnections = 0;
   let cachedMacLockState:
     | {
         readonly screenLocked: boolean;
@@ -1048,32 +1139,22 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
   const lockDetectionEnabled =
     platform === 'darwin' && (options.readMacLockscreen !== undefined || !runningUnderVitest(env));
 
-  const readCurrentMacLockState = (): {
+  const applyMacLockState = (next: {
     readonly screenLocked: boolean;
     readonly loginWindow: boolean;
     readonly autoUnlockConfigured: boolean;
-  } => {
-    const lock = (options.readMacLockscreen ?? (() => probeMacLockscreen({ platform })))();
-    const autoUnlock = (
-      options.hasMacAutoUnlock ?? (() => hasMacUnlockCredentials({ platform }))
-    )();
-    return {
-      screenLocked: lock.screenLocked,
-      loginWindow: lock.loginWindow,
-      autoUnlockConfigured: autoUnlock,
-    };
-  };
-
-  const refreshMacLockState = (): void => {
-    if (!lockDetectionEnabled) return;
+  }): void => {
+    if (controllerClosed) return;
     const prev = cachedMacLockState;
-    const next = readCurrentMacLockState();
+    const observedUnprobedLock = unprobedLockStateObserved;
     cachedMacLockState = next;
+    unprobedLockStateObserved = false;
     if (
-      prev !== undefined &&
-      (prev.screenLocked !== next.screenLocked ||
-        prev.loginWindow !== next.loginWindow ||
-        prev.autoUnlockConfigured !== next.autoUnlockConfigured)
+      (prev !== undefined &&
+        (prev.screenLocked !== next.screenLocked ||
+          prev.loginWindow !== next.loginWindow ||
+          prev.autoUnlockConfigured !== next.autoUnlockConfigured)) ||
+      (prev === undefined && observedUnprobedLock)
     ) {
       options.onStateChange?.();
     }
@@ -1085,17 +1166,82 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     lockPollTimer = undefined;
   };
 
-  const scheduleLockPoll = (): void => {
-    if (controllerClosed || !lockDetectionEnabled || lockPollTimer !== undefined) return;
-    const delay = options.lockPollMs ?? MAC_PERMISSIONS_POLL_MS;
+  const resolveLockPollDelayMs = (): number | null => {
+    if (controllerClosed || !lockDetectionEnabled) return null;
+    if (activeScreenConnections > 0) {
+      return options.lockPollMs ?? MAC_LOCK_ACTIVE_POLL_MS;
+    }
+    if (options.idleLockPollMs !== undefined) {
+      return options.idleLockPollMs;
+    }
+    return null;
+  };
+
+  const refreshMacLockState = (): Promise<void> => {
+    if (!lockDetectionEnabled || controllerClosed) return Promise.resolve();
+    if (lockStateInFlight !== null) return lockStateInFlight;
+
+    const readLock = options.readMacLockscreen ?? (() => probeMacLockscreen({ platform }));
+    const readUnlock = options.hasMacAutoUnlock ?? (() => hasMacUnlockCredentials({ platform }));
+
+    let lockResult: Promise<MacLockscreenState> | MacLockscreenState;
+    try {
+      lockResult = readLock();
+    } catch {
+      lockResult = FALLBACK_MAC_LOCKSCREEN_STATE;
+    }
+
+    let unlockResult: Promise<boolean> | boolean;
+    try {
+      unlockResult = readUnlock();
+    } catch {
+      unlockResult = false;
+    }
+
+    if (!isPromiseLike(lockResult) && !isPromiseLike(unlockResult)) {
+      applyMacLockState({
+        screenLocked: lockResult.screenLocked,
+        loginWindow: lockResult.loginWindow,
+        autoUnlockConfigured: unlockResult,
+      });
+      return Promise.resolve();
+    }
+
+    const run = Promise.all([
+      Promise.resolve(lockResult).catch(() => FALLBACK_MAC_LOCKSCREEN_STATE),
+      Promise.resolve(unlockResult).catch(() => false),
+    ])
+      .then(([lock, autoUnlock]) => {
+        applyMacLockState({
+          screenLocked: lock.screenLocked,
+          loginWindow: lock.loginWindow,
+          autoUnlockConfigured: autoUnlock,
+        });
+      })
+      .finally(() => {
+        if (lockStateInFlight === run) lockStateInFlight = null;
+        if (!controllerClosed) scheduleLockPoll();
+      });
+    lockStateInFlight = run;
+    return run;
+  };
+
+  function scheduleLockPoll(): void {
+    const delay = resolveLockPollDelayMs();
+    if (delay === null) {
+      stopLockPoll();
+      return;
+    }
+    if (lockPollTimer !== undefined || lockStateInFlight !== null) return;
     lockPollTimer = setTimeout(() => {
       lockPollTimer = undefined;
-      if (controllerClosed) return;
-      refreshMacLockState();
-      scheduleLockPoll();
+      if (controllerClosed || resolveLockPollDelayMs() === null) return;
+      void refreshMacLockState().finally(() => {
+        if (!controllerClosed) scheduleLockPoll();
+      });
     }, delay);
     lockPollTimer.unref?.();
-  };
+  }
 
   const macPermsMissing = (): boolean => {
     if (platform !== 'darwin' || resolveBinary() === null) return false;
@@ -1118,14 +1264,14 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     if (permPollTimer !== undefined) return;
     permPollTimer = setTimeout(() => {
       permPollTimer = undefined;
-      if (controllerClosed) return;
+      if (controllerClosed || !macPermsMissing()) return;
       void refreshMacPerms(true).finally(schedulePermPoll);
     }, options.permissionPollMs ?? MAC_PERMISSIONS_POLL_MS);
     permPollTimer.unref?.();
   }
 
   const refreshMacPerms = async (force = false): Promise<void> => {
-    if (platform !== 'darwin') return;
+    if (platform !== 'darwin' || controllerClosed) return;
     const bin = resolveBinary();
     if (bin === null) {
       cachedMacPerms = undefined;
@@ -1151,7 +1297,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
         timer.unref?.();
       });
       const perms = await Promise.race([
-        readMacPerms(bin).catch(
+        invokeAsync(() => readMacPerms(bin)).catch(
           (error): MacDesktopPermissions => ({
             accessibility: 'unknown',
             screenRecording: 'unknown',
@@ -1164,26 +1310,33 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
         timeoutPromise,
       ]);
       if (timer !== undefined) clearTimeout(timer);
+      if (controllerClosed) return;
       const hitTimeout =
         timedOut || perms.detail === 'Timed out reading macOS desktop permission status';
       if (hitTimeout) {
         lastMacProbeTimedOut = true;
         macPermsCheckedAt = Number.NEGATIVE_INFINITY;
         await reapStalePermissionProbes();
+        if (controllerClosed) return;
       } else {
         lastMacProbeTimedOut = false;
         macPermsCheckedAt = Date.now();
       }
       const prev = cachedMacPerms;
       const prevScreenSharing = cachedMacScreenSharing;
+      const observedUnprobed = unprobedPermsObserved;
       cachedMacPerms = perms;
+      unprobedPermsObserved = false;
+      if (!macPermsMissing()) {
+        stopPermPoll();
+      }
       if (
         perms.accessibility === 'granted' &&
         perms.screenRecording === 'granted' &&
         (options.probeMacScreenSharing !== undefined || !runningUnderVitest(env))
       ) {
         const probeScreen = options.probeMacScreenSharing ?? (() => probeMacScreenSharingPort());
-        cachedMacScreenSharing = await probeScreen().catch(
+        const screenStatus = await invokeAsync(probeScreen).catch(
           (error): MacScreenSharingStatus => ({
             ready: false,
             detail:
@@ -1192,15 +1345,21 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
                 : 'macOS Screen Sharing unavailable',
           }),
         );
+        if (controllerClosed) return;
+        cachedMacScreenSharing = screenStatus;
       } else {
         cachedMacScreenSharing = undefined;
       }
       if (
-        (prev !== undefined &&
+        !controllerClosed &&
+        ((prev !== undefined &&
           (prev.accessibility !== perms.accessibility ||
             prev.screenRecording !== perms.screenRecording)) ||
-        prevScreenSharing?.ready !== cachedMacScreenSharing?.ready ||
-        prevScreenSharing?.detail !== cachedMacScreenSharing?.detail
+          (prev === undefined &&
+            observedUnprobed &&
+            (perms.accessibility !== 'unknown' || perms.screenRecording !== 'unknown')) ||
+          prevScreenSharing?.ready !== cachedMacScreenSharing?.ready ||
+          prevScreenSharing?.detail !== cachedMacScreenSharing?.detail)
       ) {
         options.onStateChange?.();
       }
@@ -1264,10 +1423,14 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
       };
     }
     if (platform === 'darwin' && cachedMacPerms === undefined && resolveBinary() !== null) {
+      unprobedPermsObserved = true;
       void refreshMacPerms(true);
     }
     if (lockDetectionEnabled && cachedMacLockState === undefined) {
-      refreshMacLockState();
+      void refreshMacLockState();
+      if (cachedMacLockState === undefined) {
+        unprobedLockStateObserved = true;
+      }
     }
     schedulePermPoll();
     scheduleLockPoll();
@@ -1290,8 +1453,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     if (linuxController !== null) {
       await linuxController.refresh();
     }
-    await refreshMacPerms(false);
-    refreshMacLockState();
+    await Promise.all([refreshMacPerms(false), refreshMacLockState()]);
     return current();
   };
 
@@ -1348,8 +1510,14 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     }
     if (platform === 'darwin') {
       const grantTarget = options.macGrantTarget ?? readMacAppGrantTarget(bin);
-      const perms = cachedMacPerms ?? probeMacPermissionsSync(bin);
-      cachedMacPerms = perms;
+      if (cachedMacPerms === undefined) {
+        unprobedPermsObserved = true;
+        if (!controllerClosed) {
+          void refreshMacPerms(true);
+          schedulePermPoll();
+        }
+      }
+      const perms = cachedMacPerms ?? UNPROBED_MAC_PERMISSIONS;
       if (perms.accessibility !== 'granted' || perms.screenRecording !== 'granted') {
         const nextStep = resolveMacNextStep({
           installed: true,
@@ -1595,11 +1763,63 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     }
   };
 
+  const trackActiveScreenConnection = (
+    connection: ComputerScreenConnection,
+    signal: AbortSignal,
+  ): ComputerScreenConnection => {
+    if (!lockDetectionEnabled) return connection;
+    activeScreenConnections += 1;
+    if (activeScreenConnections === 1) {
+      stopLockPoll();
+      scheduleLockPoll();
+    }
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      signal.removeEventListener('abort', release);
+      connection.stream.off('close', release);
+      connection.stream.off('end', release);
+      connection.stream.off('error', release);
+      activeScreenConnections = Math.max(0, activeScreenConnections - 1);
+      if (activeScreenConnections === 0) {
+        stopLockPoll();
+        scheduleLockPoll();
+      }
+    };
+    if (signal.aborted || connection.stream.destroyed || connection.stream.closed) {
+      release();
+    } else {
+      signal.addEventListener('abort', release, { once: true });
+      connection.stream.once('close', release);
+      connection.stream.once('end', release);
+      connection.stream.once('error', release);
+    }
+    return {
+      stream: connection.stream,
+      close: async () => {
+        release();
+        await connection.close();
+      },
+    };
+  };
+
   const warmPool = createWarmDesktopStreamPool();
   const connectScreen = async (
     request: Pick<ComputerScreenRequest, 'kind'> & { signal: AbortSignal },
   ): Promise<ComputerScreenConnection> => {
-    await refreshMacPerms(false);
+    if (controllerClosed) {
+      throw new Error('desktop controller is closed');
+    }
+    throwIfAborted(request.signal);
+    if (lockDetectionEnabled && !controllerClosed) {
+      void refreshMacLockState();
+    }
+    await awaitWithAbort(refreshMacPerms(false), request.signal);
+    if (controllerClosed) {
+      throw new Error('desktop controller is closed');
+    }
+    throwIfAborted(request.signal);
     const bin = resolveBinary();
     try {
       const connection = await connectDesktopScreen(request, {
@@ -1618,13 +1838,19 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
         mcpClient,
         warmPool,
       });
+      if (controllerClosed || request.signal.aborted) {
+        await Promise.resolve(connection.close()).catch(() => {});
+        throw controllerClosed
+          ? new Error('desktop controller is closed')
+          : createAbortError(request.signal);
+      }
       if (platform === 'darwin' && cachedMacScreenSharing?.ready === false) {
         cachedMacScreenSharing = { ready: true };
         options.onStateChange?.();
       }
-      return connection;
+      return trackActiveScreenConnection(connection, request.signal);
     } catch (error) {
-      if (platform === 'darwin') {
+      if (platform === 'darwin' && !controllerClosed && !request.signal.aborted) {
         const detail = error instanceof Error ? error.message : String(error);
         if (/Screen Sharing|VNC|RFB|5900/i.test(detail)) {
           cachedMacScreenSharing = { ready: false, detail };
@@ -1648,6 +1874,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     mcpClient,
     close: async () => {
       controllerClosed = true;
+      activeScreenConnections = 0;
       stopPermPoll();
       stopLockPoll();
       for (const timer of scheduledTimers) clearTimeout(timer);
@@ -1767,7 +1994,31 @@ export async function connectDesktopScreen(
 ): Promise<ComputerScreenConnection> {
   const platform = deps.platform ?? process.platform;
   const env = deps.env ?? process.env;
-  const probe = probeDesktop(deps);
+  let effectiveDeps = deps;
+  if (platform === 'darwin' && deps.macPermissions === undefined) {
+    throwIfAborted(request.signal);
+    const cuaBin =
+      deps.cuaBinary !== undefined
+        ? deps.cuaBinary
+        : resolveCuaDriverBinary({
+            platform,
+            env,
+            ...(deps.home !== undefined ? { home: deps.home } : {}),
+            ...(deps.cairnHome !== undefined ? { cairnHome: deps.cairnHome } : {}),
+            ...(deps.hasBinary !== undefined ? { hasBinary: deps.hasBinary } : {}),
+            ...(deps.darwinAppDirs !== undefined ? { darwinAppDirs: deps.darwinAppDirs } : {}),
+          });
+    if (cuaBin !== null) {
+      const macPermissions = await probeMacPermissionsAsync(
+        cuaBin,
+        MAC_PERMISSION_PROBE_TIMEOUT_MS,
+        request.signal,
+      );
+      throwIfAborted(request.signal);
+      effectiveDeps = { ...deps, cuaBinary: cuaBin, macPermissions };
+    }
+  }
+  const probe = probeDesktop(effectiveDeps);
   if (!probe.ready) throw new Error(`the desktop is unavailable (${probe.reason})`);
   if (request.kind === 'terminal') throw new Error('the desktop has no terminal');
 
@@ -1902,21 +2153,30 @@ export async function connectDesktopScreen(
   }
 
   if (platform === 'darwin') {
-    const vncPassword = resolveLocalVncPassword({
-      ...(deps.macVncPassword !== undefined ? { explicitPassword: deps.macVncPassword } : {}),
-      env,
-      ...(deps.cairnHome !== undefined ? { cairnHome: deps.cairnHome } : {}),
-    });
+    throwIfAborted(request.signal);
+    const vncPassword = await awaitWithAbort(
+      resolveLocalVncPassword({
+        ...(deps.macVncPassword !== undefined ? { explicitPassword: deps.macVncPassword } : {}),
+        env,
+        ...(deps.cairnHome !== undefined ? { cairnHome: deps.cairnHome } : {}),
+      }),
+      request.signal,
+    );
+    throwIfAborted(request.signal);
     const explicitArdUsername = deps.macArdUsername ?? env.CAIRN_MAC_ARD_USERNAME;
     const unlockCreds =
       explicitArdUsername !== undefined && explicitArdUsername !== '' && vncPassword !== undefined
         ? undefined
-        : loadMacUnlockCredentials({
-            platform,
-            ...(deps.macUnlockServiceName !== undefined
-              ? { serviceName: deps.macUnlockServiceName }
-              : {}),
-          });
+        : await awaitWithAbort(
+            loadMacUnlockCredentials({
+              platform,
+              ...(deps.macUnlockServiceName !== undefined
+                ? { serviceName: deps.macUnlockServiceName }
+                : {}),
+            }),
+            request.signal,
+          );
+    throwIfAborted(request.signal);
     const password =
       explicitArdUsername !== undefined && explicitArdUsername !== '' && vncPassword !== undefined
         ? vncPassword

@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { access, constants } from 'node:fs/promises';
 
 export interface MacLockscreenState {
   readonly screenLocked: boolean;
@@ -9,11 +9,20 @@ export interface MacLockscreenState {
   readonly source: 'cgsession' | 'ioreg' | 'fallback';
 }
 
+export type LockscreenCommandRunner = (
+  file: string,
+  args: readonly string[],
+  options?: { readonly input?: string; readonly timeoutMs?: number },
+) => Promise<string>;
+
 export interface ProbeMacLockscreenOptions {
   readonly platform?: NodeJS.Platform;
-  readonly execFileSyncImpl?: typeof execFileSync;
-  readonly existsSyncImpl?: typeof existsSync;
+  readonly runCommand?: LockscreenCommandRunner;
+  readonly pathExists?: (path: string) => Promise<boolean> | boolean;
 }
+
+const LOCKSCREEN_PROBE_TIMEOUT_MS = 2_000;
+const MAX_LOCKSCREEN_STDOUT_BYTES = 4 * 1024 * 1024;
 
 const LOGINWINDOW_USERS: readonly string[] = ['root', 'loginwindow', '_mbsetupuser'];
 
@@ -113,18 +122,98 @@ function selectConsoleUserEntry(entries: readonly unknown[]): Record<string, unk
   return firstRecord;
 }
 
-function probeViaCgSession(
-  execSyncFn: typeof execFileSync,
-  existsFn: typeof existsSync,
-): MacLockscreenState | null {
-  const py = PYTHON_CANDIDATES.find((candidate) => existsFn(candidate));
-  if (py === undefined) return null;
+async function defaultPathExists(filePath: string): Promise<boolean> {
   try {
-    const stdout = execSyncFn(py, ['-c', CGSESSION_PY_SCRIPT], {
-      encoding: 'utf8',
-      timeout: 2_000,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim();
+    await access(filePath, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function runLockscreenCommand(
+  file: string,
+  args: readonly string[],
+  options?: { readonly input?: string; readonly timeoutMs?: number },
+): Promise<string> {
+  const timeoutMs = options?.timeoutMs ?? LOCKSCREEN_PROBE_TIMEOUT_MS;
+  const hasInput = options?.input !== undefined;
+  return new Promise<string>((resolve, reject) => {
+    let settled = false;
+    const chunks: Buffer[] = [];
+    let stdoutBytes = 0;
+    const child = spawn(file, [...args], {
+      stdio: [hasInput ? 'pipe' : 'ignore', 'pipe', 'ignore'],
+    });
+    const finishResolve = (output: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(output);
+    };
+    const finishReject = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err);
+    };
+    const timer = setTimeout(() => {
+      try {
+        child.kill('SIGKILL');
+      } catch {}
+      finishReject(new Error(`${file} timed out`));
+    }, timeoutMs);
+    timer.unref?.();
+    child.stdout?.on('data', (chunk: Buffer | string) => {
+      if (settled) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      stdoutBytes += buf.length;
+      if (stdoutBytes > MAX_LOCKSCREEN_STDOUT_BYTES) {
+        try {
+          child.kill('SIGKILL');
+        } catch {}
+        finishReject(new Error(`${file} exceeded stdout limit`));
+        return;
+      }
+      chunks.push(buf);
+    });
+    if (hasInput) {
+      child.stdin?.on('error', () => {});
+      child.stdin?.end(options.input, 'utf8');
+    }
+    child.once('error', (err) => {
+      finishReject(err instanceof Error ? err : new Error(String(err)));
+    });
+    child.once('close', (code, signal) => {
+      if (code === 0 && signal === null) {
+        finishResolve(Buffer.concat(chunks).toString('utf8'));
+      } else {
+        finishReject(
+          new Error(`${file} exited with code ${code ?? 'null'} signal ${signal ?? 'null'}`),
+        );
+      }
+    });
+  });
+}
+
+async function probeViaCgSession(
+  runCommand: LockscreenCommandRunner,
+  pathExists: (path: string) => Promise<boolean> | boolean,
+): Promise<MacLockscreenState | null> {
+  try {
+    let py: string | undefined;
+    for (const candidate of PYTHON_CANDIDATES) {
+      if (await pathExists(candidate)) {
+        py = candidate;
+        break;
+      }
+    }
+    if (py === undefined) return null;
+    const stdout = (
+      await runCommand(py, ['-c', CGSESSION_PY_SCRIPT], {
+        timeoutMs: LOCKSCREEN_PROBE_TIMEOUT_MS,
+      })
+    ).trim();
     if (stdout === '' || stdout === 'null') {
       return {
         ...parseCgSessionDictionary(null),
@@ -145,18 +234,16 @@ function probeViaCgSession(
   }
 }
 
-function probeViaIoreg(execSyncFn: typeof execFileSync): MacLockscreenState | null {
+async function probeViaIoreg(
+  runCommand: LockscreenCommandRunner,
+): Promise<MacLockscreenState | null> {
   try {
-    const plistXml = execSyncFn('/usr/sbin/ioreg', ['-n', 'Root', '-d1', '-a'], {
-      encoding: 'utf8',
-      timeout: 2_000,
-      stdio: ['ignore', 'pipe', 'ignore'],
+    const plistXml = await runCommand('/usr/sbin/ioreg', ['-n', 'Root', '-d1', '-a'], {
+      timeoutMs: LOCKSCREEN_PROBE_TIMEOUT_MS,
     });
-    const jsonOut = execSyncFn('/usr/bin/plutil', ['-convert', 'json', '-o', '-', '-'], {
+    const jsonOut = await runCommand('/usr/bin/plutil', ['-convert', 'json', '-o', '-', '-'], {
       input: plistXml,
-      encoding: 'utf8',
-      timeout: 2_000,
-      stdio: ['pipe', 'pipe', 'ignore'],
+      timeoutMs: LOCKSCREEN_PROBE_TIMEOUT_MS,
     });
     const parsed: unknown = JSON.parse(jsonOut);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
@@ -183,7 +270,9 @@ function probeViaIoreg(execSyncFn: typeof execFileSync): MacLockscreenState | nu
   }
 }
 
-export function probeMacLockscreen(options: ProbeMacLockscreenOptions = {}): MacLockscreenState {
+export async function probeMacLockscreen(
+  options: ProbeMacLockscreenOptions = {},
+): Promise<MacLockscreenState> {
   const platform = options.platform ?? process.platform;
   if (platform !== 'darwin') {
     return {
@@ -193,13 +282,13 @@ export function probeMacLockscreen(options: ProbeMacLockscreenOptions = {}): Mac
       source: 'fallback',
     };
   }
-  const execSyncFn = options.execFileSyncImpl ?? execFileSync;
-  const existsFn = options.existsSyncImpl ?? existsSync;
+  const runCommand = options.runCommand ?? runLockscreenCommand;
+  const pathExists = options.pathExists ?? defaultPathExists;
 
-  const fromCg = probeViaCgSession(execSyncFn, existsFn);
+  const fromCg = await probeViaCgSession(runCommand, pathExists);
   if (fromCg !== null) return fromCg;
 
-  const fromIoreg = probeViaIoreg(execSyncFn);
+  const fromIoreg = await probeViaIoreg(runCommand);
   if (fromIoreg !== null) return fromIoreg;
 
   return {

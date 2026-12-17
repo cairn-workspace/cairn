@@ -1254,13 +1254,13 @@ export function buildProgram(): Command {
     .description('Save, check, or clear the encrypted local macOS Screen Sharing VNC password')
     .argument('<action>', 'status | set | clear')
     .argument('[password]', 'VNC password when action is set')
-    .action((action: string, password?: string) => {
+    .action(async (action: string, password?: string) => {
       if (action === 'status') {
-        process.stdout.write(hasLocalVncPassword() ? 'configured\n' : 'not configured\n');
+        process.stdout.write((await hasLocalVncPassword()) ? 'configured\n' : 'not configured\n');
         return;
       }
       if (action === 'clear') {
-        clearLocalVncPassword();
+        await clearLocalVncPassword();
         process.stdout.write('cleared\n');
         return;
       }
@@ -1271,7 +1271,7 @@ export function buildProgram(): Command {
           process.exitCode = 1;
           return;
         }
-        saveLocalVncPassword({ password: value });
+        await saveLocalVncPassword({ password: value });
         process.stdout.write('saved\n');
         return;
       }
@@ -1287,16 +1287,16 @@ export function buildProgram(): Command {
     .argument('<action>', 'status | set | clear')
     .argument('[password]', 'macOS login password when action is set')
     .option('--username <username>', 'macOS short username (defaults to current OS user)')
-    .action((action: string, password: string | undefined, opts: { username?: string }) => {
+    .action(async (action: string, password: string | undefined, opts: { username?: string }) => {
       if (action === 'status') {
-        const status = getMacUnlockStatus();
+        const status = await getMacUnlockStatus();
         process.stdout.write(
           status.enabled ? `enabled (${status.username ?? ''})\n` : 'disabled\n',
         );
         return;
       }
       if (action === 'clear') {
-        clearMacUnlockCredentials();
+        await clearMacUnlockCredentials();
         process.stdout.write('cleared from macOS Keychain\n');
         return;
       }
@@ -1307,7 +1307,7 @@ export function buildProgram(): Command {
           process.exitCode = 1;
           return;
         }
-        const saved = saveMacUnlockCredentials({
+        const saved = await saveMacUnlockCredentials({
           ...(opts.username !== undefined ? { username: opts.username } : {}),
           password: value,
         });
