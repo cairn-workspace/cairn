@@ -1,7 +1,12 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import {
+  assertSelfContainedBundle,
+  createBundlerCompatPlugin,
+} from '../../scripts/esbuild-bundle-guard.mjs';
 import { resolveBuildVersion } from '../server/build-info-resolve.mjs';
 import { buildPiRpcEntry } from '../server/pi-rpc-build.mjs';
 import { EXTERNALS } from './externals.mjs';
@@ -33,18 +38,23 @@ const banner = [
   'const require = __cairnCreateRequire(import.meta.url);',
 ].join('\n');
 
+const cliOutfile = resolve(root, outDir, 'cli.mjs');
+
 await build({
   entryPoints: ['src/cli.ts'],
-  outfile: join(outDir, 'cli.mjs'),
+  outfile: cliOutfile,
   bundle: true,
   platform: 'node',
   target: 'node22',
   format: 'esm',
   external: EXTERNALS,
-  plugins: [releaseVersionPlugin],
+  plugins: [releaseVersionPlugin, createBundlerCompatPlugin()],
   banner: { js: banner },
   sourcemap: true,
   logLevel: 'info',
 });
 
 await buildPiRpcEntry(resolve(root, outDir, 'pi-rpc-entry.mjs'));
+
+assertSelfContainedBundle(cliOutfile);
+execFileSync(process.execPath, ['--check', cliOutfile], { stdio: 'inherit' });

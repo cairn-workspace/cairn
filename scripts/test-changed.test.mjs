@@ -74,6 +74,7 @@ const auditTests = [
   'apps/web/test/gallery-coverage.test.ts',
   'apps/web/test/i18n-coverage.test.ts',
   'apps/web/test/unslop-signs.test.ts',
+  'apps/daemon/test/esbuild-bundle-guard.test.ts',
   'packages/shared/test/vocabulary.test.ts',
 ];
 
@@ -90,6 +91,18 @@ test('tree-scanning audit tests run when the scanned trees change', () => {
       'apps/web/test/brand-assets.test.ts',
     ),
   );
+  for (const buildFile of [
+    'scripts/esbuild-bundle-guard.mjs',
+    'apps/daemon/build.mjs',
+    'apps/server/build.mjs',
+    'apps/server/pi-rpc-build.mjs',
+  ])
+    assert.ok(
+      selectTests([buildFile], auditTests).includes(
+        'apps/daemon/test/esbuild-bundle-guard.test.ts',
+      ),
+      buildFile,
+    );
   assert.ok(
     !selectTests(['apps/web/e2e/overlay-focus.spec.ts'], auditTests).includes(
       'apps/web/test/i18n-coverage.test.ts',

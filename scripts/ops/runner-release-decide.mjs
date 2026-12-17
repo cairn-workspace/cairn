@@ -20,6 +20,8 @@ export const RUNNER_PATHS = [
   'scripts/ops/prune-staged-runner.mjs',
   'scripts/ops/check-virtual-store.mjs',
   'apps/server/build-info-resolve.mjs',
+  'apps/server/pi-rpc-build.mjs',
+  'scripts/esbuild-bundle-guard.mjs',
   'pnpm-lock.yaml',
   '.github/workflows/runner-release.yml',
   'scripts/ops/runner-release-decide.mjs',

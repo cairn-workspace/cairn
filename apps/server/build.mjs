@@ -11,6 +11,10 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import {
+  assertSelfContainedBundle,
+  createBundlerCompatPlugin,
+} from '../../scripts/esbuild-bundle-guard.mjs';
 import { resolveBuildVersion } from './build-info-resolve.mjs';
 import { buildPiRpcEntry } from './pi-rpc-build.mjs';
 
@@ -75,7 +79,7 @@ await build({
   target: 'node22',
   format: 'esm',
   external: ['better-sqlite3'],
-  plugins: [bundleFormFlag, serverBuildInfoPlugin],
+  plugins: [bundleFormFlag, serverBuildInfoPlugin, createBundlerCompatPlugin()],
   banner: { js: banner },
   sourcemap: true,
   logLevel: 'info',
@@ -89,6 +93,7 @@ await build({
   target: 'node22',
   format: 'esm',
   external: ['better-sqlite3'],
+  plugins: [createBundlerCompatPlugin()],
   banner: { js: banner },
   sourcemap: false,
   logLevel: 'info',
@@ -105,6 +110,7 @@ await build({
   platform: 'node',
   target: 'node22',
   format: 'esm',
+  plugins: [createBundlerCompatPlugin()],
   // The entry keeps its own hashbang; the banner adds only the require shim.
   banner: { js: banner.split('\n').slice(1).join('\n') },
   sourcemap: false,
@@ -249,7 +255,9 @@ for (const file of [
   'cairn-oar-mcp-bridge.mjs',
   'rehearse-migrations.mjs',
 ]) {
-  const code = readFileSync(resolve(root, 'dist', file), 'utf8');
+  const bundlePath = resolve(root, 'dist', file);
+  assertSelfContainedBundle(bundlePath);
+  const code = readFileSync(bundlePath, 'utf8');
   const specs = runtimeBareSpecifiers(code);
   if (specs.length > 0)
     throw new Error(

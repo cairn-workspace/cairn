@@ -56,6 +56,10 @@ const AUDIT_TESTS = [
     ],
   ],
   [/^scripts\/brand\//, ['apps/web/test/brand-assets.test.ts']],
+  [
+    /^(?:scripts\/esbuild-bundle-guard\.|apps\/(?:daemon\/build|server\/(?:build|build-info-resolve|pi-rpc-build))\.mjs$)/,
+    ['apps/daemon/test/esbuild-bundle-guard.test.ts'],
+  ],
 ];
 const TREE_CHECK_TESTS = new Set([
   ...CONTRACT_TESTS,
