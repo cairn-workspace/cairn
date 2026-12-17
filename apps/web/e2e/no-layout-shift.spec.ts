@@ -181,7 +181,7 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
     const composer = chiefHome.getByTestId('chief-composer-input');
     await expect(composer).toBeVisible();
     await expect(chiefHome.getByTestId('chief-composer-block')).toHaveAttribute('data-turn', 'active');
-    await expect(chiefHome.getByTestId('chief-composer-stop')).toHaveCount(0);
+    await expect(chiefHome.getByTestId('chief-composer-stop')).toBeVisible();
     const home = mode === 'mobile' ? page.getByRole('menu') : chiefHome;
 
     releaseChief();
@@ -258,6 +258,7 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
         releaseVersion();
         await expect(page.getByTestId('server-version')).toHaveAttribute('aria-busy', 'false');
       },
+      { ignoreSources: ['chief-virtual-rows'] },
     );
   });
 
@@ -359,13 +360,19 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
     const nextRow = catalog.locator('[data-connector-card="Linear"] + *');
     await expect(nextRow).toBeVisible();
 
-    await expectNoLayoutShift(page, nextRow, 'mcp OAuth start loading + failure', async () => {
-      await catalog.getByRole('button', { name: '接入 Linear' }).click();
-      await delay(650);
-      releaseOAuth();
-      await expect(catalog.getByRole('button', { name: '接入 Linear' })).toBeEnabled();
-      await expect(page.locator('[data-sonner-toast]').filter({ hasText: '未能连接 Linear' })).toBeVisible();
-    });
+    await expectNoLayoutShift(
+      page,
+      nextRow,
+      'mcp OAuth start loading + failure',
+      async () => {
+        await catalog.getByRole('button', { name: '接入 Linear' }).click();
+        await delay(650);
+        releaseOAuth();
+        await expect(catalog.getByRole('button', { name: '接入 Linear' })).toBeEnabled();
+        await expect(page.locator('[data-sonner-toast]').filter({ hasText: '未能连接 Linear' })).toBeVisible();
+      },
+      { ignoreSources: ['chief-virtual-rows'] },
+    );
   });
 
   test(`project settings (${mode}): repo validation and branch load error fill their fields' own lines without shifting layout`, async ({

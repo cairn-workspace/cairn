@@ -59,7 +59,7 @@ async function openConversation(page: Page, scheme: 'light' | 'dark', width: num
   const home = page.getByTestId('home-c');
   await expect(home.getByTestId('chief-stream')).toContainText('我接着去查这一轮的运行记录');
   await expect(home.getByTestId('typing-dots')).toBeVisible();
-  await expect(home.getByTestId('chief-composer-stop')).toHaveCount(0);
+  await expect(home.getByTestId('chief-composer-stop')).toBeVisible();
   const composer = home.getByTestId('chief-composer-input');
   await composer.fill(DRAFT);
   await expect(home.getByTestId('mention-highlight').locator('[data-list-marker]')).toHaveCount(4);

@@ -276,31 +276,31 @@ export function MemoryEditComposer({
                   size="icon"
                   data-testid="memory-edit-stop"
                   disabled={stopping}
-                  className="ml-auto size-7 cursor-pointer rounded-(--radius-control) text-foreground hover:bg-(--menu-hover)"
+                  className="ml-auto size-7 flex-none cursor-pointer rounded-full border-0 bg-foreground p-0 text-background hover:bg-foreground/85 pointer-coarse:size-11 dark:hover:bg-foreground/85"
                   onClick={stop}
                 />
               }
             >
-              <Square width={14} height={14} fill="currentColor" />
+              <Square className="size-3 fill-current" />
             </IconTooltip>
           ) : (
             <IconTooltip
               label={t('发送')}
               trigger={
                 <Button
-                  variant="ghost"
+                  variant={canSend ? 'primary' : 'ghost'}
                   size="icon"
                   data-testid="memory-edit-send"
                   disabled={!canSend}
                   className={cn(
-                    'ml-auto size-7 cursor-pointer rounded-(--radius-control) text-(--text-secondary) hover:bg-(--menu-hover)',
-                    draft.trim() !== '' && 'text-foreground',
+                    'ml-auto size-7 flex-none cursor-pointer rounded-full border-0 p-0 pointer-coarse:size-11',
+                    !canSend && 'bg-tonal text-content-secondary hover:bg-(--menu-hover)',
                   )}
                   onClick={send}
                 />
               }
             >
-              <ArrowUp width={20} height={20} />
+              <ArrowUp className="size-4.5" />
             </IconTooltip>
           )}
         </div>

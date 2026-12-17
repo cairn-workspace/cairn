@@ -276,7 +276,7 @@ export function OarSessionsPageView({ state, onRetry }: OarSessionsPageViewProps
         className="desktop-titlebar-head flex h-14 flex-none items-center gap-3 border-b border-border px-6"
       >
         <OarBackLink to="/app" label={t('返回首页')} testId="oar-sessions-back-link" />
-        <h1 className="min-w-0 truncate voice-title text-title text-foreground">{t('轨迹')}</h1>
+        <h1 className="min-w-0 truncate text-title font-semibold text-foreground">{t('轨迹')}</h1>
       </header>
       <div className="flex min-h-0 flex-1 justify-center overflow-hidden px-4 py-4">
         <SessionsListPanel state={state} onRetry={onRetry} />

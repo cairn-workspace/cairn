@@ -26,7 +26,6 @@ import { refreshQueries } from '../api/invalidate.js';
 import { useLiveData } from '../api/provider.js';
 import { ICON_BTN, IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
-import { isDesktopShell } from '../desktop-env.js';
 import { useI18n } from '../i18n/provider.js';
 import { truncateMiddle } from '../lib/truncate-middle.js';
 import {
@@ -37,12 +36,10 @@ import {
 } from './browser-live-view.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM } from './file-pane.js';
 import { THREAD_PARAM, VIEW_PARAM } from './thread-copy.js';
-import { useMediaQuery } from './use-narrow.js';
 
 const RENEW_MS = 15_000;
 const IDLE_CHECK_MS = 5_000;
 const COMPUTERS_REFRESH_MS = 3_000;
-const TAKE_OVER_QUERY = '(min-width: 768px)';
 const BROWSER_PANE = 'browser';
 const TAKE_OVER_STATE = 'browserTakeOver';
 
@@ -115,8 +112,7 @@ export function useAgentBrowser(options?: {
 }
 
 export function useCanTakeOverBrowser(): boolean {
-  const wide = useMediaQuery(TAKE_OVER_QUERY);
-  return wide || isDesktopShell();
+  return true;
 }
 
 export function useOpenBrowserPane(): (takeOver: boolean) => void {
@@ -279,7 +275,10 @@ function normalizeNavUrl(raw: string): string {
 }
 
 // The toolbar's icon buttons are chrome icon plates (D4); hover and press come from the shared plate rules.
-const TOOLBAR_ICON_BTN = cn(ICON_BTN, 'disabled:cursor-default disabled:opacity-35');
+const TOOLBAR_ICON_BTN = cn(
+  ICON_BTN,
+  'pointer-coarse:size-11 disabled:cursor-default disabled:opacity-35',
+);
 
 // The Coordinator's browser and who holds it. The 电脑 tab draws its frame (`BrowserPane`) and its status and 接管
 // (`BrowserControls`) in different rows, so both read this one state.
@@ -414,14 +413,14 @@ export function BrowserPane({
   return (
     <div
       data-testid="browser-pane-frame"
-      className="flex aspect-[16/10] w-full min-w-0 flex-none flex-col overflow-hidden rounded-(--radius-sheet) bg-background p-1 shadow-(--sheet-edge)"
+      className="flex aspect-[16/10] w-full min-w-0 flex-none flex-col overflow-hidden rounded-(--radius-sheet) bg-background p-1 shadow-(--sheet-edge) max-sm:aspect-auto max-sm:min-h-[60dvh] max-sm:flex-1"
     >
       {tabs.length > 1 && (
         <div
           role="tablist"
           aria-label={t('浏览器标签页')}
           data-testid="browser-pane-tabs"
-          className="flex h-9 flex-none items-center gap-1 overflow-x-auto overflow-y-hidden p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="flex min-h-9 flex-none items-center gap-1 overflow-x-auto overflow-y-hidden p-1 pointer-coarse:min-h-12 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {tabs.map((tab) => (
             <div
@@ -436,7 +435,7 @@ export function BrowserPane({
                 data-testid={`browser-tab-${tab.id}`}
                 onClick={() => runAction({ action: 'tab_select', target: tab.id })}
                 className={cn(
-                  'flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-(--radius-control) border-0 px-2 pr-6 text-left text-caption',
+                  'flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-(--radius-control) border-0 px-2 pr-6 text-left text-caption pointer-coarse:h-11 pointer-coarse:pr-8',
                   tab.active
                     ? 'bg-(--select-fill) font-medium text-foreground shadow-(--select-edge)'
                     : 'bg-transparent text-content-secondary hover:text-foreground',
@@ -454,7 +453,7 @@ export function BrowserPane({
                     aria-label={t('关闭标签页')}
                     data-testid={`browser-tab-close-${tab.id}`}
                     onClick={() => runAction({ action: 'tab_close', target: tab.id })}
-                    className="icon-plate absolute top-1/2 right-1 grid size-4.5 -translate-y-1/2 cursor-pointer place-items-center rounded-(--radius-tile) border-0 bg-transparent p-0 text-content-secondary opacity-0 group-hover/btab:opacity-100 hover:text-foreground focus-visible:opacity-100"
+                    className="icon-plate absolute top-1/2 right-1 grid size-4.5 -translate-y-1/2 cursor-pointer place-items-center rounded-(--radius-tile) border-0 bg-transparent p-0 text-content-secondary opacity-0 group-hover/btab:opacity-100 hover:text-foreground focus-visible:opacity-100 pointer-coarse:size-7 pointer-coarse:opacity-100 pointer-coarse:after:absolute pointer-coarse:after:-inset-2"
                   />
                 }
               >
@@ -481,7 +480,7 @@ export function BrowserPane({
       )}
       <form
         data-testid="browser-pane-toolbar"
-        className="flex h-9.5 flex-none items-center gap-1 px-1 py-1"
+        className="flex min-h-9.5 flex-none items-center gap-1 px-1 py-1 pointer-coarse:min-h-11"
         onSubmit={(event) => {
           event.preventDefault();
           const target = normalizeNavUrl(draftUrl);
@@ -542,7 +541,7 @@ export function BrowserPane({
           data-testid="browser-pane-url"
           data-slot="browser-omnibox"
           title={url ?? undefined}
-          className="flex h-7.5 min-w-0 flex-1 cursor-text items-center gap-1.5 rounded-full bg-(--select-fill) px-2.5 shadow-(--select-edge)"
+          className="flex h-7.5 min-w-0 flex-1 cursor-text items-center gap-1.5 rounded-full bg-(--select-fill) px-2.5 shadow-(--select-edge) pointer-coarse:h-10"
         >
           {secure && !editingUrl ? (
             <Lock aria-hidden className="size-3 flex-none text-content-secondary" />
@@ -584,7 +583,7 @@ export function BrowserPane({
               aria-pressed={wide}
               aria-label={wide ? t('收起浏览器宽度') : t('展开浏览器')}
               onClick={onToggleWide}
-              className={TOOLBAR_ICON_BTN}
+              className={cn(TOOLBAR_ICON_BTN, 'max-sm:hidden')}
             />
           }
         >
@@ -597,7 +596,7 @@ export function BrowserPane({
       </form>
       <div
         data-testid="browser-pane-page"
-        className="flex min-h-0 w-full flex-1 overflow-hidden rounded-(--radius-tile) bg-(--screen-letterbox)"
+        className="flex min-h-0 w-full flex-1 overflow-hidden rounded-(--radius-tile) bg-group"
       >
         {teamId !== undefined && (
           <BrowserLiveView

@@ -64,9 +64,12 @@ import {
 export { attachmentIdFromKey, COMPOSER_CHIP_LABEL };
 
 const HEAD_SIZE: Record<number, string> = {
-  1: 'text-md-h1',
-  2: 'text-body',
-  3: 'text-body',
+  1: 'text-md-h1 text-(--foreground)',
+  2: 'text-body text-(--foreground)',
+  3: 'text-ui text-content-secondary',
+  4: 'text-ui text-content-secondary',
+  5: 'text-caption text-content-secondary',
+  6: 'text-caption text-content-secondary',
 };
 
 function HeadingTag({ level, segments }: { level: number; segments: DocSegment[] }) {
@@ -74,7 +77,7 @@ function HeadingTag({ level, segments }: { level: number; segments: DocSegment[]
   const Tag = `h${clamped}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
   return (
     <Tag
-      className={`chat-md-head chat-md-head--${clamped} m-0 font-semibold text-(--foreground) ${HEAD_SIZE[clamped] ?? ''}`}
+      className={`chat-md-head chat-md-head--${clamped} m-0 font-semibold ${HEAD_SIZE[clamped] ?? ''}`}
     >
       <Segments segments={segments} codeClassName="chat-code" />
     </Tag>
@@ -217,6 +220,7 @@ interface TableFitSnapshot {
   columns: number;
   block: Extract<ChatBlock, { kind: 'table' }>;
   compact: boolean;
+  scrollable: boolean;
   floor: string;
 }
 
@@ -367,6 +371,11 @@ function fitTable(
   if (cached === null || cached.compact !== compact) {
     table.toggleAttribute('data-compact', compact);
   }
+  let domScrollable = cached?.scrollable ?? false;
+  if (domScrollable) {
+    table.toggleAttribute('data-scrollable', false);
+    domScrollable = false;
+  }
   const share = Math.floor((room - 1) / Math.max(1, columns)) - (compact ? 16 : 24);
   const baseFloor = `clamp(4rem, ${share}px, 7rem)`;
   let domFloor = cached?.floor ?? null;
@@ -374,11 +383,24 @@ function fitTable(
     table.style.setProperty('--md-table-floor', baseFloor);
     domFloor = baseFloor;
   }
-  const nextFloor = scroller.scrollWidth > scroller.clientWidth ? '10rem' : baseFloor;
+  const headHeight = table.tHead?.getBoundingClientRect().height ?? 0;
+  const scrollable = scroller.scrollWidth > scroller.clientWidth || headHeight > 56;
+  if (domScrollable !== scrollable) {
+    table.toggleAttribute('data-scrollable', scrollable);
+    domScrollable = scrollable;
+  }
+  const nextFloor = scrollable ? '10rem' : baseFloor;
   if (domFloor !== nextFloor) {
     table.style.setProperty('--md-table-floor', nextFloor);
   }
-  lastFitRef.current = { room, columns, block, compact, floor: nextFloor };
+  lastFitRef.current = {
+    room,
+    columns,
+    block,
+    compact,
+    scrollable: domScrollable,
+    floor: nextFloor,
+  };
   return container;
 }
 
@@ -468,14 +490,24 @@ function MarkdownTable({ block }: { block: Extract<ChatBlock, { kind: 'table' }>
       data-testid="md-table"
     >
       <table ref={tableRef} className="group/md-table border-collapse text-ui text-(--foreground)">
-        <thead className="bg-secondary">
+        <thead className="bg-secondary group-data-scrollable/md-table:[&_wbr]:hidden">
           <tr className="border-b border-border">
             {block.header.map((cell, ci) => (
               <th
                 key={ci}
-                className={cn(TABLE_CELL_CLS, 'font-semibold', cellAlignClass(block.align[ci]))}
+                className={cn(
+                  TABLE_CELL_CLS,
+                  'font-semibold group-data-scrollable/md-table:whitespace-nowrap',
+                  cellAlignClass(block.align[ci]),
+                )}
               >
-                <div className={TABLE_CELL_INNER_CLS} style={cellFloor(cell)}>
+                <div
+                  className={cn(
+                    TABLE_CELL_INNER_CLS,
+                    'group-data-scrollable/md-table:whitespace-nowrap',
+                  )}
+                  style={cellFloor(cell)}
+                >
                   <Segments segments={cell} codeClassName="chat-code" breakTokens />
                 </div>
               </th>
@@ -484,7 +516,7 @@ function MarkdownTable({ block }: { block: Extract<ChatBlock, { kind: 'table' }>
         </thead>
         <tbody>
           {block.rows.map((row, ri) => (
-            <tr key={ri} className="border-b border-border last:border-b-0">
+            <tr key={ri} className="border-b border-border-subtle last:border-b-0">
               {row.map((cell, ci) => (
                 <td key={ci} className={cn(TABLE_CELL_CLS, cellAlignClass(block.align[ci]))}>
                   <div className={TABLE_CELL_INNER_CLS} style={cellFloor(cell)}>

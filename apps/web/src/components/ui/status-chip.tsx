@@ -1,18 +1,10 @@
 import { cn } from 'cn';
-import {
-  CircleAlert,
-  CircleCheck,
-  CircleDashed,
-  CircleDot,
-  CircleX,
-  ListChecks,
-} from 'lucide-react';
+import { CircleAlert, CircleCheck, CircleDashed, CircleDot, CircleX } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Badge } from './badge.js';
 
 const TONE_SKIN = {
   idle: 'bg-tint-quiet text-tint-quiet-ink',
-  plan: 'bg-tint-working text-tint-working-ink',
   running: 'bg-tint-running text-running',
   confirm: 'bg-tint-wait text-tint-wait-ink',
   done: 'bg-tint-quiet text-tint-quiet-ink',
@@ -21,7 +13,6 @@ const TONE_SKIN = {
 
 const TONE_DOT = {
   idle: 'bg-content-secondary',
-  plan: 'bg-tint-working-ink',
   running: 'bg-running',
   confirm: 'bg-(--waiting-ink)',
   done: 'bg-content-secondary',
@@ -30,7 +21,6 @@ const TONE_DOT = {
 
 const TONE_INLINE_TEXT = {
   idle: 'text-content-secondary',
-  plan: 'text-tint-working-ink',
   running: 'text-running',
   confirm: 'text-(--waiting-ink)',
   done: 'text-content-secondary',
@@ -39,7 +29,6 @@ const TONE_INLINE_TEXT = {
 
 const TONE_ICON = {
   idle: CircleDashed,
-  plan: ListChecks,
   running: CircleDot,
   confirm: CircleAlert,
   done: CircleCheck,

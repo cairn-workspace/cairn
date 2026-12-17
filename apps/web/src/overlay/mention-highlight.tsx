@@ -101,12 +101,14 @@ function syncGeometry(field: HTMLDivElement, mirror: HTMLDivElement) {
   const style = getComputedStyle(field);
   const left = field.offsetLeft;
   const top = field.offsetTop;
-  const width = field.offsetWidth;
-  const height = field.offsetHeight;
+  const rect = field.getBoundingClientRect();
+  const width = rect.width;
+  const height = rect.height;
+  const offsetWidth = field.offsetWidth;
   const clientWidth = field.clientWidth;
   const scrollTop = field.scrollTop;
   const scrollbar =
-    width -
+    offsetWidth -
     clientWidth -
     Number.parseFloat(style.borderLeftWidth) -
     Number.parseFloat(style.borderRightWidth);

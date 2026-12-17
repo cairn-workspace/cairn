@@ -43,7 +43,7 @@ test('an open dialog keeps its keys', async ({ page }) => {
   await page.goto(HOME);
   await expect(page.getByTestId('home-c')).toBeVisible();
   await page.keyboard.press('Meta+k');
-  const field = page.getByRole('dialog', { name: '搜索' }).getByRole('textbox');
+  const field = page.getByRole('dialog', { name: '搜索' }).getByRole('combobox');
   await expect(field).toBeFocused();
   await page.keyboard.type('ab');
   await expect(field).toHaveValue('ab');

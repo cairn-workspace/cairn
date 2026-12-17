@@ -19,7 +19,7 @@ import { Button } from '../ui/button.js';
 import { Skeleton } from '../ui/skeleton.js';
 
 const FRAME_CLS =
-  'w-full min-w-0 overflow-hidden rounded-(--radius-card) bg-card font-sans ring-1 ring-border';
+  'w-full min-w-0 overflow-hidden rounded-(--radius-card) border border-border bg-card font-sans dark:bg-background';
 const HEAD_CLS = 'flex h-9 items-center gap-2 border-b border-border pr-1.5 pl-3';
 
 function FileHead({ path, todoId }: { path: string; todoId?: string }) {

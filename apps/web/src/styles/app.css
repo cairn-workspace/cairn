@@ -51,9 +51,6 @@
 }
 
 @layer base {
-  ::placeholder {
-    text-indent: 2px;
-  }
   html {
     -webkit-text-size-adjust: 100%;
     scroll-padding-block-start: 4rem;
@@ -75,6 +72,12 @@
     text-autospace: normal;
     overflow: hidden;
     user-select: none;
+  }
+  code,
+  kbd,
+  pre,
+  samp {
+    text-autospace: no-autospace;
   }
   b,
   strong {
@@ -392,7 +395,7 @@
     ) {
     outline: none;
     border-color: var(--focus-field-border);
-    box-shadow: var(--focus-glow);
+    box-shadow: var(--focus-field-glow);
   }
 
   :root
@@ -1783,7 +1786,7 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 
   html[data-narrow-chrome] {
     --narrow-top: calc(var(--titlebar-safe-top) + 5.75rem);
-    --narrow-bottom: calc(max(0.75rem, env(safe-area-inset-bottom)) + 4.375rem);
+    --narrow-bottom: calc(max(0.75rem, env(safe-area-inset-bottom)) + 3.5rem);
   }
 
   html[data-narrow-chrome] .board-sheet .side-panel {
@@ -1806,7 +1809,7 @@ html:has([data-slot="demo-banner"]) .app-drawer {
     inset: 0;
     z-index: calc(var(--z-narrow-chrome) + 1);
     padding-top: var(--titlebar-safe-top);
-    padding-bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom);
   }
 
   html[data-narrow-chrome] [data-testid="artifact-chat-bar"] {
@@ -1832,6 +1835,10 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 
   html[data-narrow-chrome] [data-testid="home-c"] {
     padding-bottom: var(--narrow-bottom);
+  }
+
+  html[data-narrow-chrome]:not([data-keyboard-open]) [data-slot="home-composer"] {
+    margin-bottom: var(--composer-bottom-gap);
   }
 
   html[data-narrow-chrome][data-keyboard-open] [data-testid="home-c"] {

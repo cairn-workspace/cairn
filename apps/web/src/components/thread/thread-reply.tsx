@@ -85,8 +85,9 @@ export function ThreadReply({ delivery, onSend, autoFocus, className }: ThreadRe
           trigger={
             <InputGroupButton
               size="icon-xs"
-              variant="primary"
+              variant={text !== '' ? 'primary' : 'ghost'}
               disabled={text === '' || state === 'sending'}
+              className={cn('rounded-full', text === '' && 'bg-tonal text-content-secondary')}
               onClick={submit}
             />
           }

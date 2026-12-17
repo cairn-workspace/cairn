@@ -73,7 +73,7 @@ test('editable focus swallows C and ⌘J — the c lands IN the input', async ({
   await page.waitForSelector('.board-sidebar', { state: 'attached' });
 
   await pressAndExpect(page, 'Meta+k', page.getByRole('dialog', { name: '搜索' }));
-  const field = page.getByRole('dialog', { name: '搜索' }).getByRole('textbox');
+  const field = page.getByRole('dialog', { name: '搜索' }).getByRole('combobox');
   await expect(field).toBeFocused();
 
   await page.keyboard.press('c');

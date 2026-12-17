@@ -201,10 +201,9 @@ describe('P1-02: running indicator convergence and semantic StatusChip', () => {
     expect(shadcn).toContain('--mark-running-fill: color-mix(in srgb, var(--running) 24%, transparent);');
   });
 
-  test('StatusChip renders semantic opaque tints across all 6 tones including running and quiet neutral done dot', () => {
+  test('StatusChip renders semantic opaque tints across all 5 tones including running and quiet neutral done dot', () => {
     const expectedPill: Record<StatusTone, [string, string]> = {
       idle: ['bg-tint-quiet', 'text-tint-quiet-ink'],
-      plan: ['bg-tint-working', 'text-tint-working-ink'],
       running: ['bg-tint-running', 'text-running'],
       confirm: ['bg-tint-wait', 'text-tint-wait-ink'],
       done: ['bg-tint-quiet', 'text-tint-quiet-ink'],
@@ -465,6 +464,7 @@ describe('P1-04: unified waiting cards, quick replies, message meta, and chief c
     );
     expect(approvalChoiceSrc).not.toContain('allow-session');
     expect(readSrc('chief/approval-card.tsx')).not.toContain('allow-session');
+    expect(readSrc('chief/approval-card.tsx')).not.toContain('min-w-20');
 
     const approvalHtml = renderWithApp(
       createElement(ApprovalCard, {

@@ -467,7 +467,8 @@ export function BrowserLiveView({
       data-status={offline ? 'offline' : status}
       data-interactive={interactive ? 'true' : 'false'}
       className={cn(
-        'relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-(--screen-letterbox)',
+        'relative flex min-h-0 flex-1 items-center justify-center overflow-hidden',
+        drawn ? 'bg-(--screen-letterbox)' : 'bg-group',
         interactive && 'ring-2 ring-foreground ring-inset',
       )}
     >
@@ -515,7 +516,10 @@ export function BrowserLiveView({
       {notice !== null && (
         <div
           data-testid="browser-live-notice"
-          className="absolute inset-0 grid place-items-center px-6 text-center text-ui text-(--lightbox-ink)"
+          className={cn(
+            'absolute inset-0 grid place-items-center px-6 text-center text-ui',
+            drawn ? 'text-(--lightbox-ink)' : 'text-content-secondary',
+          )}
         >
           <span className="flex max-w-96 flex-col items-center gap-3">
             <Globe aria-hidden="true" className="size-5.5 opacity-60" strokeWidth={1.75} />

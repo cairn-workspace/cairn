@@ -138,7 +138,11 @@ async function mockLive(page: Page, state: State) {
         return json({ ok: true });
       }
       if (p.endsWith('/steer')) return json({ steered: true });
-      if (p.endsWith('/stop')) return json({ delegated: true });
+      if (p.endsWith('/stop')) {
+        state.turnQueue = null;
+        state.activeRun = null;
+        return json({ delegated: true });
+      }
     }
     if (p.startsWith('/api/streams/') && p.endsWith('/conversations') && request.method() === 'PUT') {
       const body = request.postDataJSON() as { revision?: number } | null;
@@ -587,14 +591,17 @@ test.describe('send and stop while the Coordinator is replying (T5)', () => {
     await expect(row).not.toContainText('<!--');
   });
 
-  test('a busy Coordinator keeps the send button and never shows a stop square', async ({ page }) => {
+  test('a busy Coordinator shows stop when empty and morphs back to send while typing', async ({
+    page,
+  }) => {
     await mockLive(page, busyState());
     await page.goto('/app');
     const home = page.getByTestId('home-c');
-    await expect(home.getByRole('button', { name: '发送' })).toBeVisible();
-    await expect(home.getByRole('button', { name: '停止 Coordinator 这次回复' })).toHaveCount(0);
+    await expect(home.getByTestId('chief-composer-stop')).toBeVisible();
+    await expect(home.getByTestId('chief-composer-send')).toHaveCount(0);
     await home.getByTestId('chief-composer-input').fill('再加一句');
     await expect(home.getByRole('button', { name: '发送' })).toBeVisible();
+    await expect(home.getByTestId('chief-composer-stop')).toHaveCount(0);
   });
 
   test('Esc in the composer stops the running reply', async ({ page }) => {

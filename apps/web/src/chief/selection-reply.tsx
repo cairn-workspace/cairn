@@ -1,6 +1,6 @@
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover';
 import { cn } from 'cn';
-import { CornerDownLeft, TextQuote } from 'lucide-react';
+import { ArrowUp, TextQuote } from 'lucide-react';
 import {
   type ClipboardEvent as ReactClipboardEvent,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -321,7 +321,7 @@ export function SelectionReply({
                     />
                   }
                 >
-                  <CornerDownLeft aria-hidden strokeWidth={2} />
+                  <ArrowUp aria-hidden className="size-4" />
                 </IconTooltip>
               </>
             ) : (

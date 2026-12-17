@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
@@ -184,6 +185,7 @@ export const AppSidebar = memo(function AppSidebar({
   const [collapsed, setCollapsed] = useState(() => readCollapsed(safeLocalStorage()));
   const narrow = useNarrow();
   const drawerOpen = useDrawerOpen() && narrow;
+  const drawerRef = useRef<HTMLDivElement | null>(null);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   useDrawerSwipeClose(drawerOpen);
   const location = useLocation();
@@ -406,8 +408,10 @@ export const AppSidebar = memo(function AppSidebar({
           )}
           <Dialog open={drawerOpen} onOpenChange={setDrawerOpen}>
             <DialogContent
+              ref={drawerRef}
+              tabIndex={-1}
               showCloseButton={false}
-              initialFocus={(openType) => openType !== 'touch'}
+              initialFocus={drawerRef}
               onClickCapture={(event) => {
                 const target = event.target as Element;
                 if (target.closest(DRAWER_NAV_TARGETS) != null) closeDrawer();
@@ -418,6 +422,7 @@ export const AppSidebar = memo(function AppSidebar({
               <BoardSidebar
                 {...sidebarProps}
                 collapsed={false}
+                inDrawer
                 onToggle={closeDrawer}
                 onSearch={() => {
                   closeDrawer();

@@ -118,6 +118,7 @@ const CANON_PROJECTS: readonly SidebarProject[] = [{ id: PROJECT_ID, name: PROJE
 
 interface BoardSidebarProps {
   collapsed?: boolean;
+  inDrawer?: boolean;
   onToggle?: () => void;
   onSetCollapsed?: (collapsed: boolean) => void;
   onSearch: () => void;
@@ -147,6 +148,7 @@ function readArchivedSectionOpen(storage: Storage | null): boolean {
 }
 
 const DRAG_THRESHOLD_PX = 5;
+const TOUCH_DRAG_HOLD_MS = 250;
 const SLIDE_MS = 180;
 const SLIDE_EASE = 'cubic-bezier(0.2, 0, 0, 1)';
 const LIFT_SCALE = '1.02';
@@ -261,11 +263,24 @@ function useSidebarProjectDrag(onCommitListOrder: (listIds: readonly string[]) =
       if (wrapper === null) return;
       const listEl = wrapper.parentElement;
       if (listEl === null) return;
+      const isTouch = event.pointerType === 'touch';
       const pointerId = event.pointerId;
+      const startX = event.clientX;
       const startY = event.clientY;
+      let lastY = startY;
+      let armed = !isTouch;
+      let holdTimer: number | null = null;
       let lifted = false;
 
+      const clearHoldTimer = () => {
+        if (holdTimer !== null) {
+          window.clearTimeout(holdTimer);
+          holdTimer = null;
+        }
+      };
+
       const cleanupPending = () => {
+        clearHoldTimer();
         window.removeEventListener('pointermove', onMove, true);
         window.removeEventListener('pointerup', onUp, true);
         window.removeEventListener('pointercancel', onCancel, true);
@@ -412,6 +427,13 @@ function useSidebarProjectDrag(onCommitListOrder: (listIds: readonly string[]) =
 
       const onMove = (moveEvt: PointerEvent) => {
         if (moveEvt.pointerId !== pointerId) return;
+        lastY = moveEvt.clientY;
+        if (!armed) {
+          if (Math.hypot(moveEvt.clientX - startX, moveEvt.clientY - startY) >= DRAG_THRESHOLD_PX) {
+            cleanupPending();
+          }
+          return;
+        }
         if (!lifted) {
           if (Math.abs(moveEvt.clientY - startY) < DRAG_THRESHOLD_PX) return;
           lift(moveEvt.clientY);
@@ -463,6 +485,13 @@ function useSidebarProjectDrag(onCommitListOrder: (listIds: readonly string[]) =
       window.addEventListener('pointerup', onUp, true);
       window.addEventListener('pointercancel', onCancel, true);
       window.addEventListener('blur', onWindowBlur);
+      if (isTouch) {
+        holdTimer = window.setTimeout(() => {
+          holdTimer = null;
+          armed = true;
+          if (!lifted && sessionRef.current === null) lift(lastY);
+        }, TOUCH_DRAG_HOLD_MS);
+      }
     },
     [],
   );
@@ -497,13 +526,16 @@ function SidebarTip({
   label,
   hint,
   side = 'top',
+  disabled = false,
   children,
 }: {
   label: ReactNode;
   hint?: ReactNode;
   side?: 'top' | 'bottom' | 'right';
+  disabled?: boolean;
   children: ReactElement;
 }) {
+  if (disabled) return children;
   return (
     <Tooltip>
       <TooltipTrigger render={children} />
@@ -521,6 +553,7 @@ function FooterIcon({
   testId,
   onIntent,
   command,
+  disabled = false,
   children,
 }: {
   label: string;
@@ -528,12 +561,14 @@ function FooterIcon({
   testId?: string;
   onIntent?: () => void;
   command?: KeyedCommandId;
+  disabled?: boolean;
   children: ReactNode;
 }) {
   return (
     <SidebarTip
       label={label}
       hint={command === undefined ? undefined : <Kbd>{keyLabel(command)}</Kbd>}
+      disabled={disabled}
     >
       <Link
         to={to}
@@ -720,6 +755,7 @@ const ProjectRowItem = memo(function ProjectRowItem({
 
 export function BoardSidebar({
   collapsed = false,
+  inDrawer = false,
   onToggle,
   onSetCollapsed,
   onSearch,
@@ -1053,7 +1089,12 @@ export function BoardSidebar({
   }, [toggleHost]);
   const toggleLabel = collapsed ? t('展开侧边栏') : t('收起侧边栏');
   const sidebarToggle = (
-    <SidebarTip label={toggleLabel} hint={<Kbd>{keyLabel('sidebar.toggle')}</Kbd>} side="bottom">
+    <SidebarTip
+      label={toggleLabel}
+      hint={<Kbd>{keyLabel('sidebar.toggle')}</Kbd>}
+      side="bottom"
+      disabled={inDrawer}
+    >
       <Button
         ref={toggleRef}
         type="button"
@@ -1083,7 +1124,7 @@ export function BoardSidebar({
     </SidebarTip>
   );
   const searchButton = (
-    <SidebarTip label={<Kbd>{keyLabel('search.toggle')}</Kbd>} side="bottom">
+    <SidebarTip label={<Kbd>{keyLabel('search.toggle')}</Kbd>} side="bottom" disabled={inDrawer}>
       <Button
         variant="ghost"
         size="icon"
@@ -1097,7 +1138,7 @@ export function BoardSidebar({
     </SidebarTip>
   );
   const newProjectButton = (
-    <SidebarTip label={t('新建项目')} side="bottom">
+    <SidebarTip label={t('新建项目')} side="bottom" disabled={inDrawer}>
       <Link
         to={newProjectTarget}
         data-testid="sidebar-new-top"
@@ -1158,6 +1199,7 @@ export function BoardSidebar({
                   <SidebarTip
                     label={activePlace !== null ? activePlace.name : t('切换执行机')}
                     side="bottom"
+                    disabled={inDrawer}
                   >
                     <DropdownMenuTrigger
                       render={
@@ -1361,6 +1403,7 @@ export function BoardSidebar({
               label={t('设置')}
               hint={<Kbd>{keyLabel('settings.open')}</Kbd>}
               side="right"
+              disabled={inDrawer}
             >
               <Link
                 to={settingsTarget}
@@ -1396,6 +1439,7 @@ export function BoardSidebar({
                 to={settingsTarget}
                 onIntent={settingsIntent}
                 command="settings.open"
+                disabled={inDrawer}
               >
                 <Settings className={ICON_BTN_ICON} strokeWidth={STROKE} />
               </FooterIcon>
@@ -1404,52 +1448,54 @@ export function BoardSidebar({
         )}
       </div>
 
-      <hr
-        aria-orientation="vertical"
-        aria-label={t('拖动调宽')}
-        aria-valuemin={SIDEBAR_RAIL_W}
-        aria-valuemax={SIDEBAR_MAX_W}
-        aria-valuenow={collapsed ? SIDEBAR_RAIL_W : sidebarWidth}
-        tabIndex={0}
-        data-testid="sidebar-resize-handle"
-        onPointerDown={onSidebarResizeDown}
-        onPointerMove={onSidebarResizeMove}
-        onPointerUp={onSidebarResizeEnd}
-        onPointerCancel={onSidebarResizeEnd}
-        onDoubleClick={() => {
-          if (collapsed) {
-            triggerRailExpand();
-            return;
-          }
-          triggerSnapTransition();
-          const fallback = tokenSidebarWidth();
-          sidebarWidthRef.current = fallback;
-          setSidebarWidth(fallback);
-          safeLocalStorage()?.removeItem(SIDEBAR_W_KEY);
-        }}
-        onKeyDown={(event) => {
-          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-          event.preventDefault();
-          if (collapsed) {
-            if (event.key === 'ArrowRight') triggerRailExpand();
-            return;
-          }
-          if (event.key === 'ArrowLeft' && sidebarWidthRef.current <= SIDEBAR_MIN_W) {
+      {!inDrawer && (
+        <hr
+          aria-orientation="vertical"
+          aria-label={t('拖动调宽')}
+          aria-valuemin={SIDEBAR_RAIL_W}
+          aria-valuemax={SIDEBAR_MAX_W}
+          aria-valuenow={collapsed ? SIDEBAR_RAIL_W : sidebarWidth}
+          tabIndex={0}
+          data-testid="sidebar-resize-handle"
+          onPointerDown={onSidebarResizeDown}
+          onPointerMove={onSidebarResizeMove}
+          onPointerUp={onSidebarResizeEnd}
+          onPointerCancel={onSidebarResizeEnd}
+          onDoubleClick={() => {
+            if (collapsed) {
+              triggerRailExpand();
+              return;
+            }
             triggerSnapTransition();
-            applyCollapsedChange(true);
-            return;
-          }
-          const delta = event.key === 'ArrowRight' ? 16 : -16;
-          const next = Math.min(
-            SIDEBAR_MAX_W,
-            Math.max(SIDEBAR_MIN_W, sidebarWidthRef.current + delta),
-          );
-          sidebarWidthRef.current = next;
-          setSidebarWidth(next);
-          safeSetItem(SIDEBAR_W_KEY, String(next));
-        }}
-        className="absolute inset-y-0 -right-1.5 z-(--z-panel-max) m-0 h-auto w-3 cursor-col-resize touch-none border-0 bg-transparent p-0 after:absolute after:inset-y-0 after:left-[5px] after:w-0.5 after:bg-transparent focus-visible:after:bg-(--focus-ring)"
-      />
+            const fallback = tokenSidebarWidth();
+            sidebarWidthRef.current = fallback;
+            setSidebarWidth(fallback);
+            safeLocalStorage()?.removeItem(SIDEBAR_W_KEY);
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            event.preventDefault();
+            if (collapsed) {
+              if (event.key === 'ArrowRight') triggerRailExpand();
+              return;
+            }
+            if (event.key === 'ArrowLeft' && sidebarWidthRef.current <= SIDEBAR_MIN_W) {
+              triggerSnapTransition();
+              applyCollapsedChange(true);
+              return;
+            }
+            const delta = event.key === 'ArrowRight' ? 16 : -16;
+            const next = Math.min(
+              SIDEBAR_MAX_W,
+              Math.max(SIDEBAR_MIN_W, sidebarWidthRef.current + delta),
+            );
+            sidebarWidthRef.current = next;
+            setSidebarWidth(next);
+            safeSetItem(SIDEBAR_W_KEY, String(next));
+          }}
+          className="absolute inset-y-0 -right-1.5 z-(--z-panel-max) m-0 h-auto w-3 cursor-col-resize touch-none border-0 bg-transparent p-0 after:absolute after:inset-y-0 after:left-[5px] after:w-0.5 after:bg-transparent focus-visible:after:bg-(--focus-ring)"
+        />
+      )}
       <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} route={pathname} />
     </aside>
   );

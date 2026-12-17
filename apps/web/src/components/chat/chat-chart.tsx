@@ -57,6 +57,11 @@ function niceMax(value: number): number {
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * power;
 }
 
+function chartPadLeft(shown: Series[]): number {
+  const max = niceMax(Math.max(1, ...shown.flatMap((series) => series.values)));
+  return Math.max(PAD.left, fmt(Math.round(max)).length * 7 + 16);
+}
+
 function seriesOf(chart: ChatChart): Series[] {
   const slots = chartSlots(chart);
   return chart.series.map((series, index) => ({
@@ -188,7 +193,8 @@ function Plot({
   hover: number | null;
 }) {
   const height = PLOT_HEIGHT[chart.type];
-  const plotWidth = width - PAD.left - PAD.right;
+  const padLeft = chartPadLeft(shown);
+  const plotWidth = width - padLeft - PAD.right;
   const plotHeight = height - PAD.top - PAD.bottom;
   const max = niceMax(Math.max(1, ...shown.flatMap((series) => series.values)));
   const ticks = max % 4 === 0 && Number.isInteger(max / 4) ? 4 : 5;
@@ -200,14 +206,14 @@ function Plot({
     return (
       <g key={i}>
         <line
-          x1={PAD.left}
+          x1={padLeft}
           x2={width - PAD.right}
           y1={at}
           y2={at}
           strokeWidth="1"
           className={i === 0 ? 'stroke-(--border-strong)' : 'stroke-(--border)'}
         />
-        <text x={PAD.left - 8} y={at + 4} textAnchor="end" className={AXIS_TEXT_CLS}>
+        <text x={padLeft - 8} y={at + 4} textAnchor="end" className={AXIS_TEXT_CLS}>
           {fmt(Math.round(value))}
         </text>
       </g>
@@ -219,12 +225,13 @@ function Plot({
     const gap = shown.length > 1 ? 4 : 0;
     const barWidth = (inner - gap * (shown.length - 1)) / shown.length;
     const base = PAD.top + plotHeight;
+    const labelEvery = band < 48 ? Math.ceil(48 / band) : 1;
     return (
       <>
         {grid}
         {hover !== null && (
           <rect
-            x={PAD.left + hover * band + 2}
+            x={padLeft + hover * band + 2}
             y={PAD.top}
             width={band - 4}
             height={plotHeight}
@@ -233,7 +240,7 @@ function Plot({
           />
         )}
         {chart.categories.map((category, i) => {
-          const start = PAD.left + i * band + (band - inner) / 2;
+          const start = padLeft + i * band + (band - inner) / 2;
           return (
             <g key={category}>
               {shown.map((series, j) => {
@@ -249,14 +256,16 @@ function Plot({
                   />
                 );
               })}
-              <text
-                x={PAD.left + i * band + band / 2}
-                y={height - 8}
-                textAnchor="middle"
-                className={AXIS_TEXT_CLS}
-              >
-                {category}
-              </text>
+              {i % labelEvery === 0 ? (
+                <text
+                  x={padLeft + i * band + band / 2}
+                  y={height - 8}
+                  textAnchor="middle"
+                  className={AXIS_TEXT_CLS}
+                >
+                  {category}
+                </text>
+              ) : null}
             </g>
           );
         })}
@@ -264,7 +273,7 @@ function Plot({
     );
   }
   const step = n > 1 ? plotWidth / (n - 1) : 0;
-  const x = (i: number) => PAD.left + i * step;
+  const x = (i: number) => padLeft + i * step;
   const every = step === 0 ? 1 : Math.max(1, Math.ceil(52 / step));
   return (
     <>
@@ -345,11 +354,12 @@ function Readout({
     if (ref.current !== null) setOwn(ref.current.offsetWidth);
   });
   const n = chart.categories.length;
-  const plotWidth = width - PAD.left - PAD.right;
+  const padLeft = chartPadLeft(shown);
+  const plotWidth = width - padLeft - PAD.right;
   const at =
     chart.type === 'bar'
-      ? PAD.left + (hover + 0.5) * (plotWidth / n)
-      : PAD.left + hover * (n > 1 ? plotWidth / (n - 1) : 0);
+      ? padLeft + (hover + 0.5) * (plotWidth / n)
+      : padLeft + hover * (n > 1 ? plotWidth / (n - 1) : 0);
   let left = at + 16;
   if (left + own > width) left = at - 16 - own;
   if (left < 0) left = Math.max(0, Math.min(width - own, at - own / 2));
@@ -410,15 +420,16 @@ function ChartView({ chart }: { chart: ChatChart }) {
   const shown = all.filter((series) => !off.has(series.index));
   const n = chart.categories.length;
   const height = PLOT_HEIGHT[chart.type];
+  const padLeft = chartPadLeft(shown);
   const indexAt = (event: PointerEvent<HTMLDivElement>): number | null => {
     const box = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - box.left;
-    const plotWidth = box.width - PAD.left - PAD.right;
-    if (x < PAD.left - 10) return null;
+    const plotWidth = box.width - padLeft - PAD.right;
+    if (x < padLeft - 10) return null;
     const raw =
       chart.type === 'bar'
-        ? Math.floor((x - PAD.left) / (plotWidth / n))
-        : Math.round((x - PAD.left) / (plotWidth / Math.max(1, n - 1)));
+        ? Math.floor((x - padLeft) / (plotWidth / n))
+        : Math.round((x - padLeft) / (plotWidth / Math.max(1, n - 1)));
     return Math.max(0, Math.min(n - 1, raw));
   };
   const onKey = (event: KeyboardEvent<HTMLDivElement>) => {

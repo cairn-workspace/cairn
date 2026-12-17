@@ -239,7 +239,7 @@ test('the dialog icon derives from the typed name until one is picked', async ({
   await expect(mark.locator('[data-project-icon-auto]')).toHaveCount(0);
 });
 
-test('the name input focus is the field ring: one --focus-ring border, soft --focus-glow halo, not the UA default', async ({
+test('the name input focus is the field ring: one --focus-ring border, soft --focus-field-glow halo, not the UA default', async ({
   page,
 }) => {
   await page.goto(NEW_PROJECT);
@@ -248,7 +248,7 @@ test('the name input focus is the field ring: one --focus-ring border, soft --fo
   const tokens = await name.evaluate((el) => {
     const probe = document.createElement('div');
     probe.style.color = 'var(--focus-ring)';
-    probe.style.boxShadow = 'var(--focus-glow)';
+    probe.style.boxShadow = 'var(--focus-field-glow)';
     el.ownerDocument.body.append(probe);
     const css = getComputedStyle(probe);
     const result = { ring: css.color, glow: css.boxShadow };

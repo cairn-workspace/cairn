@@ -14,6 +14,7 @@ import { type GlyphKind, StatusGlyph } from '../components/status-glyph.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import type { DocSegment, Phase } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import { citationLabel } from '../lib/truncate-middle.js';
 import { mentionChipClass } from '../overlay/mention-chip.js';
 import { PHASE_UI } from '../phase.js';
 import { AttachmentChip } from './attachment-chip.js';
@@ -70,6 +71,32 @@ function mentionHref(seg: DocSegment, threadHref: (id: string) => string): strin
   if (seg.mentionId == null) return null;
   if (seg.mentionKind === 'todo') return threadHref(seg.mentionId);
   return null;
+}
+
+const GITHUB_PR_PATH_RE = /^\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/pull\/(\d+)(?:\/.*)?$/;
+
+function parseGitHubPrLink(
+  href: string | undefined,
+  text: string,
+): { owner: string; repo: string; number: string } | null {
+  if (href === undefined || !URL.canParse(href)) return null;
+  const url = new URL(href);
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  if (url.hostname.toLowerCase() !== 'github.com') return null;
+  const match = GITHUB_PR_PATH_RE.exec(url.pathname);
+  if (match === null) return null;
+  const [, owner, repo, number] = match;
+  if (owner === undefined || repo === undefined || number === undefined) return null;
+  const trimmed = text.trim();
+  const label = citationLabel(href);
+  const matchesText =
+    trimmed === href ||
+    trimmed === label ||
+    trimmed === `#${number}` ||
+    trimmed === `PR #${number}` ||
+    trimmed === `${repo}#${number}` ||
+    trimmed === `${owner}/${repo}#${number}`;
+  return matchesText ? { owner, repo, number } : null;
 }
 
 export interface TodoGlance {
@@ -689,19 +716,43 @@ export function Segments({
                 );
               })()
             ) : (
-              <a
-                key={j}
-                href={seg.href}
-                title={seg.text === seg.href ? undefined : seg.href}
-                target="_blank"
-                rel="noreferrer"
-                className={cn(
-                  codeClassName === 'chat-code' ? CHAT_ANCHOR_SKIN : ANCHOR_SKIN,
-                  seg.strong === true && 'font-semibold',
-                )}
-              >
-                {leafText(seg.text)}
-              </a>
+              (() => {
+                const pr = parseGitHubPrLink(seg.href, seg.text);
+                if (pr !== null) {
+                  return (
+                    <a
+                      key={j}
+                      data-slot="pr-chip"
+                      data-pr-state="open"
+                      href={seg.href}
+                      title={seg.href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-tonal px-2 py-0.5 align-baseline font-sans text-caption font-medium text-foreground no-underline transition-[border-color,background-color] duration-(--dur-fast) hover:border-(--border-strong) hover:bg-(--menu-hover)"
+                    >
+                      <span aria-hidden className="size-1.5 flex-none rounded-full bg-pr-open" />
+                      <span className="truncate">
+                        {pr.repo}#{pr.number}
+                      </span>
+                    </a>
+                  );
+                }
+                return (
+                  <a
+                    key={j}
+                    href={seg.href}
+                    title={seg.text === seg.href ? undefined : seg.href}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={cn(
+                      codeClassName === 'chat-code' ? CHAT_ANCHOR_SKIN : ANCHOR_SKIN,
+                      seg.strong === true && 'font-semibold',
+                    )}
+                  >
+                    {leafText(seg.text)}
+                  </a>
+                );
+              })()
             )
           ) : seg.style === 'strong' ? (
             <strong key={j}>

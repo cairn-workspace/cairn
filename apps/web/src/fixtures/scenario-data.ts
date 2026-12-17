@@ -240,7 +240,7 @@ const scenarios = {
   'notify-banner': { ...boardDefault, ui: { notificationBanner: true } },
   'chief-unread-cap': { ...boardDefault, chiefUnread: 100 },
   'chief-unread-99': { ...boardDefault, chiefUnread: 99 },
-  'chief-busy': { ...boardDefault, chiefBusy: true },
+  'chief-busy': { ...boardDefault, chiefBusy: true, chief: chiefStreaming.chief },
   'team-no-sources': {
     ...resourcesDefault,
     resources: { ...RESOURCES, providerSources: [] },

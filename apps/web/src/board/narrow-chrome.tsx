@@ -85,19 +85,20 @@ export function NarrowTopControls({
               data-testid="narrow-menu"
               aria-expanded={drawerOpen}
               onClick={() => setDrawerOpen(true)}
-              className={cn(NARROW_ROUND_BTN, 'absolute top-3 left-4')}
+              className={cn(
+                NARROW_ROUND_BTN,
+                'fixed top-[calc(var(--titlebar-safe-top,0px)+0.75rem)] left-4 z-(--z-narrow-chrome)',
+              )}
             />
           }
         >
           <TextAlignStart aria-hidden className={NARROW_ICON_CLS} strokeWidth={1.75} />
         </IconTooltip>
-        <div className="absolute top-3 right-18.5 left-18.5 flex h-11.5 items-center">
-          <div
-            data-slot="narrow-identity"
-            className="flex h-8 min-w-0 items-center gap-1.5 rounded-full bg-popover/90 px-3 shadow-(--e1)"
-          >
-            {identity}
-          </div>
+        <div
+          data-slot="narrow-identity"
+          className="pointer-events-auto fixed top-[calc(var(--titlebar-safe-top,0px)+1.1875rem)] left-18.5 z-(--z-narrow-chrome) flex h-8 max-w-[calc(100vw-9.25rem)] min-w-0 items-center gap-1.5 rounded-full bg-popover px-3 shadow-(--popover-edge)"
+        >
+          {identity}
         </div>
         <div className="absolute top-3 right-4 flex">{trailing}</div>
       </div>

@@ -5,7 +5,7 @@ import { decodePng, type DecodedPng } from './png.js';
 const BOARD = '/app?scenario=01';
 
 const panel = (page: Page) => page.getByRole('dialog', { name: '搜索' });
-const input = (page: Page) => panel(page).getByRole('textbox');
+const input = (page: Page) => panel(page).getByRole('combobox');
 
 const litPill = (page: Page) =>
   page.getByRole('complementary', { includeHidden: true }).locator('[aria-current="page"]');
@@ -94,7 +94,7 @@ test('always-on mutual exclusion: page-layer pill dims while the panel is open, 
   await expect.poll(() => pillBg(pill)).toBe(TRANSPARENT); // extinguished
 
   await expect(panel(page).locator('[data-selected]')).toHaveCount(0);
-  const row = panel(page).getByRole('button').first();
+  const row = panel(page).getByRole('option').first();
   await row.hover();
   await expect.poll(() => isLit(row)).toBe(true);
 

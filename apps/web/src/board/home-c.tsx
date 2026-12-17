@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
 import {
+  ArrowLeft,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -2076,6 +2077,27 @@ export const HomeC = memo(function HomeC({
               {/* Rex's pane header on the drawer sheet: the section tabs on the corner line at the top left (the
                   selected one is the selection capsule; no track, no underline), close at the top right. Below 640px
                   the bottom bar is this row (C13), so the panel draws none. */}
+              {narrow && activePane === 'browser' && (
+                <div
+                  data-testid="browser-pane-mobile-head"
+                  className="flex h-12 flex-none items-center gap-2 border-b border-border px-2"
+                >
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    data-testid="browser-pane-back"
+                    className="h-11 flex-none gap-1.5 px-2.5 text-ui font-normal text-foreground"
+                    onClick={collapsePanel}
+                  >
+                    <ArrowLeft aria-hidden className="size-4" />
+                    {t('返回')}
+                  </Button>
+                  <span className="min-w-0 flex-1 truncate text-ui font-medium text-foreground">
+                    {t('Coordinator 的浏览器')}
+                  </span>
+                </div>
+              )}
               {!narrow && (
                 <DrawerHead
                   toolbarSlot={<SheetToolbarSlot active={layout.fullWidth} />}
@@ -2233,10 +2255,12 @@ export const HomeC = memo(function HomeC({
       : t('给 Coordinator 发消息');
   const archivedBar =
     archived === null ? null : (
-      <ArchivedProjectBar
-        state={archived}
+      <div
+        data-slot="home-composer"
         className="mx-auto mb-[max(var(--composer-bottom-gap),env(safe-area-inset-bottom))] w-[calc(100%-2rem)] max-w-chat"
-      />
+      >
+        <ArchivedProjectBar state={archived} className="w-full" />
+      </div>
     );
   const handedOver = load === 'ready' && loadingDraft !== '';
   useEffect(() => {

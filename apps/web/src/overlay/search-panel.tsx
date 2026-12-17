@@ -8,7 +8,7 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useMemories, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
@@ -26,6 +26,7 @@ import { ShortcutHint } from '../components/shortcut-hint.js';
 import { StatusGlyph } from '../components/status-glyph.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_FACE, DialogShell } from '../components/ui/dialog-shell.js';
+import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { PROJECT_ID, PROJECT_NAME } from '../fixtures/core.js';
 import type { FixtureSet, TodoRecord } from '../fixtures/records.js';
@@ -115,12 +116,14 @@ function TodoRow({
   todo,
   selected,
   index,
+  optionId,
   onActivate,
   projectName,
 }: {
   todo: TodoRowItem;
   selected: boolean;
   index: number;
+  optionId: string;
   onActivate: () => void;
   projectName?: string;
 }) {
@@ -130,6 +133,9 @@ function TodoRow({
   return (
     <Button
       variant="ghost"
+      id={optionId}
+      role="option"
+      aria-selected={selected}
       data-row-kind="todo"
       data-row-index={index}
       data-flip-id={`todo:${todo.id}`}
@@ -156,11 +162,13 @@ function MessageRow({
   message,
   selected,
   index,
+  optionId,
   onActivate,
 }: {
   message: SearchMessageHit;
   selected: boolean;
   index: number;
+  optionId: string;
   onActivate: () => void;
 }) {
   const projectMark = useProjectMark();
@@ -168,6 +176,9 @@ function MessageRow({
   return (
     <Button
       variant="ghost"
+      id={optionId}
+      role="option"
+      aria-selected={selected}
       data-row-kind="message"
       data-row-index={index}
       data-flip-id={`msg:${message.id}`}
@@ -223,6 +234,7 @@ export function SearchPanel({
   const { t } = useI18n();
   const navigate = useNavigate();
   const { search } = useLocation();
+  const listId = useId();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const openRef = useRef(open);
   openRef.current = open;
@@ -251,6 +263,7 @@ export function SearchPanel({
     q !== '' &&
     !searchFailed &&
     (serverQueryText === undefined || serverQueryText.trim().toLowerCase() === q);
+  const searching = q !== '' && serverQuery?.isFetching === true && !serverFresh;
   const useServer = serverFresh;
   const localSearch =
     !useServer && hasFilters
@@ -390,8 +403,8 @@ export function SearchPanel({
   const releaseCursor = () => setCursor(null);
 
   useEffect(() => {
-    setCursor(null);
-  }, [query, open, serverQueryText]);
+    setCursor(q !== '' && actions.length > 0 && !endsInFilter(text, Date.now()) ? 0 : null);
+  }, [query, open, serverQueryText, actions.length, q, text]);
 
   useListFlip(
     listRef,
@@ -406,6 +419,7 @@ export function SearchPanel({
   }, [cursor]);
 
   const kbd = cursor != null;
+  const listOpen = q === '' || hitCount > 0 || searchFailed;
 
   return (
     <DialogShell
@@ -416,7 +430,7 @@ export function SearchPanel({
       zIndex="var(--z-modal)"
     >
       <div
-        className={`search-panel fixed top-36.5 left-1/2 z-(--z-modal) flex max-h-110 w-160 max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col overflow-hidden ${DIALOG_FACE}`}
+        className={`search-panel fixed top-36.5 left-1/2 z-(--z-modal) flex max-h-110 w-160 max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col overflow-hidden max-sm:top-[calc(var(--titlebar-safe-top,0px)+1rem)] max-sm:max-h-[calc(100dvh-var(--titlebar-safe-top,0px)-2rem)] ${DIALOG_FACE}`}
         role="dialog"
         aria-label={t('搜索')}
         onKeyDown={(event) => {
@@ -470,9 +484,21 @@ export function SearchPanel({
                 }}
               />
             ))}
+            trailing={
+              searching ? (
+                <RingSpinner aria-hidden className="size-3.5 flex-none text-content-secondary" />
+              ) : undefined
+            }
           >
             <SearchInput
               ref={attachInput}
+              role="combobox"
+              aria-expanded={listOpen}
+              aria-controls={listOpen ? listId : undefined}
+              aria-autocomplete="list"
+              aria-activedescendant={
+                listOpen && cursor != null ? `${listId}-opt-${cursor}` : undefined
+              }
               className="h-auto min-w-24 leading-5 pointer-coarse:text-body"
               value={text}
               aria-label={t('搜索')}
@@ -515,11 +541,7 @@ export function SearchPanel({
                         : actions.length - 1
                       : (prev + step + actions.length) % actions.length,
                   );
-                } else if (
-                  event.key === 'Enter' &&
-                  cursor == null &&
-                  endsInFilter(text, Date.now())
-                ) {
+                } else if (event.key === 'Enter' && endsInFilter(text, Date.now())) {
                   event.preventDefault();
                   onQuery(`${query} `);
                 } else if (event.key === 'Enter' && cursor != null) {
@@ -551,7 +573,16 @@ export function SearchPanel({
             </Button>
           </div>
         )}
-        {q !== '' && hitCount === 0 && !searchFailed ? (
+        {!listOpen && searching ? (
+          <div
+            role="status"
+            data-testid="search-loading"
+            className="flex items-center gap-2 px-4 py-6 text-ui text-content-secondary"
+          >
+            <RingSpinner aria-hidden className="size-4 flex-none" />
+            <span>{t('正在搜索…')}</span>
+          </div>
+        ) : !listOpen ? (
           <div className="flex flex-col gap-2 px-4 py-6 text-ui text-content-secondary">
             <span>
               {chips.length > 0
@@ -573,18 +604,26 @@ export function SearchPanel({
           </div>
         ) : (
           <div
+            id={listId}
+            role="listbox"
+            aria-label={t('结果列表')}
             data-slot="search-list"
             data-kbd={kbd ? '' : undefined}
             className="min-h-12 flex-1 overflow-y-auto px-1 pt-1 pb-1"
             ref={listRef}
           >
             {commands.length > 0 && (
-              <>
-                <div className={GROUP_LABEL}>{t('这个任务')}</div>
+              <fieldset aria-label={t('这个任务')} className="min-w-0 border-0 p-0">
+                <div aria-hidden="true" className={GROUP_LABEL}>
+                  {t('这个任务')}
+                </div>
                 {commands.map((command, index) => (
                   <Button
                     variant="ghost"
                     key={command.id}
+                    id={`${listId}-opt-${index}`}
+                    role="option"
+                    aria-selected={cursor === index}
                     data-row-kind="command"
                     data-slot="search-row"
                     data-row-index={index}
@@ -597,15 +636,20 @@ export function SearchPanel({
                     {command.label}
                   </Button>
                 ))}
-              </>
+              </fieldset>
             )}
             {q === '' ? (
-              <>
-                <div className={GROUP_LABEL}>{t('前往')}</div>
+              <fieldset aria-label={t('前往')} className="min-w-0 border-0 p-0">
+                <div aria-hidden="true" className={GROUP_LABEL}>
+                  {t('前往')}
+                </div>
                 {NAV_ROWS.map(({ label, Icon, href, command }, index) => (
                   <Button
                     variant="ghost"
                     key={label}
+                    id={`${listId}-opt-${base + index}`}
+                    role="option"
+                    aria-selected={cursor === base + index}
                     data-row-kind="nav"
                     data-slot="search-row"
                     data-row-index={base + index}
@@ -617,41 +661,52 @@ export function SearchPanel({
                     <Icon className="size-4" />
                     {t(label)}
                     {command !== undefined && (
-                      <KeyHint data-slot="search-shortcut" className="ml-auto pl-3">
+                      <KeyHint
+                        data-slot="search-shortcut"
+                        className="ml-auto pl-3 pointer-coarse:hidden"
+                      >
                         {keyLabel(command)}
                       </KeyHint>
                     )}
                   </Button>
                 ))}
-              </>
+              </fieldset>
             ) : (
               <>
                 {todos.length > 0 && (
-                  <>
-                    <div className={GROUP_LABEL}>{t('任务')}</div>
+                  <fieldset aria-label={t('任务')} className="min-w-0 border-0 p-0">
+                    <div aria-hidden="true" className={GROUP_LABEL}>
+                      {t('任务')}
+                    </div>
                     {todos.map((todo, index) => (
                       <TodoRow
                         key={todo.id}
                         todo={todo}
                         selected={cursor === base + index}
                         index={base + index}
+                        optionId={`${listId}-opt-${base + index}`}
                         onActivate={() => goThread(todo.id)}
                         projectName={
                           useServer ? todo.projectName : clientProjectName(todo.projectId)
                         }
                       />
                     ))}
-                  </>
+                  </fieldset>
                 )}
                 {projects.length > 0 && (
-                  <>
-                    <div className={GROUP_LABEL}>{t('项目')}</div>
+                  <fieldset aria-label={t('项目')} className="min-w-0 border-0 p-0">
+                    <div aria-hidden="true" className={GROUP_LABEL}>
+                      {t('项目')}
+                    </div>
                     {projects.map((project, index) => {
                       const rowIndex = base + todos.length + index;
                       return (
                         <Button
                           variant="ghost"
                           key={project.id}
+                          id={`${listId}-opt-${rowIndex}`}
+                          role="option"
+                          aria-selected={cursor === rowIndex}
                           data-row-kind="project"
                           data-slot="search-row"
                           data-row-index={rowIndex}
@@ -665,11 +720,13 @@ export function SearchPanel({
                         </Button>
                       );
                     })}
-                  </>
+                  </fieldset>
                 )}
                 {messages.length > 0 && (
-                  <>
-                    <div className={GROUP_LABEL}>{t('消息')}</div>
+                  <fieldset aria-label={t('消息')} className="min-w-0 border-0 p-0">
+                    <div aria-hidden="true" className={GROUP_LABEL}>
+                      {t('消息')}
+                    </div>
                     {messages.map((message, index) => {
                       const rowIndex = base + todos.length + projects.length + index;
                       return (
@@ -678,15 +735,18 @@ export function SearchPanel({
                           message={message}
                           selected={cursor === rowIndex}
                           index={rowIndex}
+                          optionId={`${listId}-opt-${rowIndex}`}
                           onActivate={() => goMessage(message)}
                         />
                       );
                     })}
-                  </>
+                  </fieldset>
                 )}
                 {memoryMatches.length > 0 && (
-                  <>
-                    <div className={GROUP_LABEL}>{t('记忆')}</div>
+                  <fieldset aria-label={t('记忆')} className="min-w-0 border-0 p-0">
+                    <div aria-hidden="true" className={GROUP_LABEL}>
+                      {t('记忆')}
+                    </div>
                     {memoryMatches.map((memory, index) => {
                       const rowIndex =
                         base + todos.length + projects.length + messages.length + index;
@@ -694,6 +754,9 @@ export function SearchPanel({
                         <Button
                           variant="ghost"
                           key={memory.id}
+                          id={`${listId}-opt-${rowIndex}`}
+                          role="option"
+                          aria-selected={cursor === rowIndex}
                           data-row-kind="memory"
                           data-slot="search-row"
                           data-row-index={rowIndex}
@@ -712,11 +775,13 @@ export function SearchPanel({
                         </Button>
                       );
                     })}
-                  </>
+                  </fieldset>
                 )}
                 {navMatches.length > 0 && (
-                  <>
-                    <div className={GROUP_LABEL}>{t('前往')}</div>
+                  <fieldset aria-label={t('前往')} className="min-w-0 border-0 p-0">
+                    <div aria-hidden="true" className={GROUP_LABEL}>
+                      {t('前往')}
+                    </div>
                     {navMatches.map(({ label, Icon, href, command }, index) => {
                       const rowIndex =
                         base +
@@ -729,6 +794,9 @@ export function SearchPanel({
                         <Button
                           variant="ghost"
                           key={label}
+                          id={`${listId}-opt-${rowIndex}`}
+                          role="option"
+                          aria-selected={cursor === rowIndex}
                           data-row-kind="nav"
                           data-slot="search-row"
                           data-row-index={rowIndex}
@@ -740,14 +808,17 @@ export function SearchPanel({
                           <Icon className="size-4" />
                           {t(label)}
                           {command !== undefined && (
-                            <KeyHint data-slot="search-shortcut" className="ml-auto pl-3">
+                            <KeyHint
+                              data-slot="search-shortcut"
+                              className="ml-auto pl-3 pointer-coarse:hidden"
+                            >
                               {keyLabel(command)}
                             </KeyHint>
                           )}
                         </Button>
                       );
                     })}
-                  </>
+                  </fieldset>
                 )}
               </>
             )}

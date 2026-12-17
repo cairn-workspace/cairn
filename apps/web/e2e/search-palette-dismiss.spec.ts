@@ -3,7 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 const BOARD = '/app?scenario=01';
 
 const panel = (page: Page) => page.getByRole('dialog', { name: '搜索' });
-const input = (page: Page) => panel(page).getByRole('textbox');
+const input = (page: Page) => panel(page).getByRole('combobox');
 
 async function openFromSidebarButton(page: Page) {
   await expect(page.getByRole('complementary')).toBeVisible();

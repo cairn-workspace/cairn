@@ -91,7 +91,7 @@ function expectFieldRing(info: FocusInfo) {
   expect(info.focusVisible).toBe(true);
   expect(info.outlineStyle).toBe('none');
   expect(info.borderTopColor).toBe(hexToRgb(info.focusRing));
-  expect(info.boxShadow).toContain('0px 0px 0px 3px');
+  expect(info.boxShadow).toContain('0px 0px 0px 2px');
 }
 
 async function themed(page: Page, theme: 'dark' | 'light', url: string) {
@@ -270,7 +270,7 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     const dialog = page.getByRole('dialog', { name: '搜索' });
     await expect(dialog).toBeVisible();
     const field = dialog.locator('[data-slot="search-field"][data-head]');
-    const control = dialog.getByRole('textbox');
+    const control = dialog.getByRole('combobox');
     await expect(control).toBeFocused();
     await settleTransitions(page);
     await expect(page.locator('html')).toHaveAttribute('data-pointer-focus', '');

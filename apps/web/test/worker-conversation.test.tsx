@@ -23,7 +23,11 @@ import type {
   OarWorkerStreamState,
 } from '../src/oar/stream-controller.js';
 import { controlRejectionOfRecords } from '../src/oar/stream-controller.js';
-import { displayItemOfStreamRecord, type OarStreamDisplayItem } from '../src/oar/stream-model.js';
+import {
+  displayItemOfStreamRecord,
+  type OarStreamBadgeStatus,
+  type OarStreamDisplayItem,
+} from '../src/oar/stream-model.js';
 import { useOarWorkerStreamController } from '../src/oar/use-worker-stream.js';
 import {
   useWorkerSends,
@@ -76,7 +80,11 @@ function tagWith(html: string, testId: string): string {
   return html.slice(html.lastIndexOf('<', at), html.indexOf('>', at) + 1);
 }
 
-function renderView(state: OarWorkerStreamState, rateLimited = false): string {
+function renderView(
+  state: OarWorkerStreamState,
+  rateLimited = false,
+  badge?: OarStreamBadgeStatus,
+): string {
   return renderToStaticMarkup(
     createElement(QueryClientProvider, {
       client: new QueryClient(),
@@ -88,6 +96,7 @@ function renderView(state: OarWorkerStreamState, rateLimited = false): string {
               sessionId: 'session-1',
               draftScope: 'todo:task-1',
               stream: { state, sendInput: async () => {}, loadOlder: async () => {} },
+              badge,
               rateLimited,
             }),
           }),
@@ -198,7 +207,8 @@ describe('a task conversation is the Coordinator conversation at the steps discl
     const html = renderView(worked());
     expect(html).toContain('data-testid="chief-stream"');
     expect(html.match(/data-testid="chief-composer-input"/g)).toHaveLength(1);
-    expect(html).toContain('data-testid="chief-composer-send"');
+    expect(html).toContain('data-testid="chief-composer-stop"');
+    expect(renderView(worked(), false, 'done')).toContain('data-testid="chief-composer-send"');
     expect(html.indexOf('data-testid="chief-body"')).toBeLessThan(
       html.indexOf('data-testid="chief-composer-block"'),
     );

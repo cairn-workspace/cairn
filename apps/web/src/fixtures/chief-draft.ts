@@ -27,6 +27,7 @@ export const chiefDraft: FixtureSet = {
     threadTitle: 'Coordinator',
     threadId: 'chief-global',
     running: true,
+    noRunningTurn: true,
     runningTool: 'bash',
     stream: [
       {

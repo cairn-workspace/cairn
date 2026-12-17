@@ -55,6 +55,7 @@ const SHADOW_TOKENS = new Set([
   '--select-edge',
   '--edge-ring',
   '--focus-glow',
+  '--focus-field-glow',
   '--focus-glow-ring',
   '--focus-glow-inset',
   '--focus-glow-surface',

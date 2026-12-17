@@ -49,8 +49,12 @@ async function pressEscape(page: Page) {
   await page.keyboard.press('Escape');
 }
 
-async function expectNoStopControl(page: Page, turn: 'active' | 'idle') {
-  await expect(page.getByTestId('chief-composer-stop')).toHaveCount(0);
+async function expectStopSurface(page: Page, turn: 'active' | 'idle') {
+  if (turn === 'idle') {
+    await expect(page.getByTestId('chief-composer-stop')).toHaveCount(0);
+  } else {
+    await expect(page.getByTestId('chief-composer-stop')).toBeVisible();
+  }
   await expect(page.getByTestId('chief-composer-block').locator('.composer-stop')).toHaveCount(0);
   await expect(page.getByTestId('chief-composer-block')).toHaveAttribute('data-turn', turn);
 }
@@ -70,7 +74,7 @@ for (const [name, thread] of [
   test(`a system turn ${name} shows no stop control and Esc sends nothing`, async ({ page }) => {
     const stops = await open(page, thread, HISTORY);
     await expect(page.getByText('上一轮回复。')).toBeVisible();
-    await expectNoStopControl(page, 'idle');
+    await expectStopSurface(page, 'idle');
     await expect(page.getByTestId('chief-composer-input')).toHaveAttribute(
       'aria-placeholder',
       '尚未开始，新消息会排在后面',
@@ -81,7 +85,7 @@ for (const [name, thread] of [
   });
 }
 
-test('a queued message waiting for a computer shows no stop control and Esc stops it without deleting it', async ({
+test('a queued message waiting for a computer shows stop control and Esc stops it without deleting it', async ({
   page,
 }) => {
   const stops = await open(
@@ -89,35 +93,35 @@ test('a queued message waiting for a computer shows no stop control and Esc stop
     { turnRunning: false, turnQueue: { ...QUEUED, stepId: 'q1' } },
     [{ id: 'q1', role: 'user', content: '排着队的一句', createdAt: 10 }],
   );
-  await expectNoStopControl(page, 'active');
+  await expectStopSurface(page, 'active');
   await pressEscape(page);
   await expect.poll(() => stops).toEqual([`${STOP} {"messageId":"q1"}`]);
   await expectDraft(page.getByTestId('chief-composer-input')).toBe('');
 });
 
 for (const waitingRerun of ['ready', 'held'] as const) {
-  test(`a started turn waiting to run again (${waitingRerun}) shows no stop control and Esc stops it`, async ({
+  test(`a started turn waiting to run again (${waitingRerun}) shows stop control and Esc stops it`, async ({
     page,
   }) => {
     const stops = await open(page, { turnRunning: false, waitingRerun, turnQueue: null }, [
       { id: 'm1', role: 'user', content: '读过的一句', createdAt: 10 },
     ]);
-    await expectNoStopControl(page, 'active');
+    await expectStopSurface(page, 'active');
     await pressEscape(page);
     await expect.poll(() => stops).toEqual([`${STOP} {}`]);
   });
 }
 
-test('a running turn shows no stop control and Esc stops it', async ({ page }) => {
+test('a running turn shows stop control and Esc stops it', async ({ page }) => {
   const stops = await open(page, { turnRunning: true, turnQueue: null }, [
     { id: 'm1', role: 'user', content: '正在跑的一句', createdAt: 10 },
   ]);
-  await expectNoStopControl(page, 'active');
+  await expectStopSurface(page, 'active');
   await pressEscape(page);
   await expect.poll(() => stops).toEqual([`${STOP} {}`]);
 });
 
-test('a running turn with a later held message shows no stop control and Esc stops it', async ({
+test('a running turn with a later held message shows stop control and Esc stops it', async ({
   page,
 }) => {
   const stops = await open(
@@ -129,7 +133,7 @@ test('a running turn with a later held message shows no stop control and Esc sto
     ],
   );
   await expect(page.getByText('暂缓的一句')).toBeVisible();
-  await expectNoStopControl(page, 'active');
+  await expectStopSurface(page, 'active');
   await pressEscape(page);
   await expect.poll(() => stops).toEqual([`${STOP} {}`]);
 });

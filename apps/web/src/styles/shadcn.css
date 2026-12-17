@@ -197,6 +197,7 @@
   --focus-field-border: var(--focus-ring);
   --focus-halo: color-mix(in srgb, var(--focus-ring) 22%, transparent);
   --focus-glow: 0 0 0 3px var(--focus-halo);
+  --focus-field-glow: 0 0 0 2px var(--focus-halo);
   --focus-glow-ring: 0 0 0 1px var(--focus-ring), 0 0 0 3px var(--focus-halo);
   --focus-glow-inset: inset 0 0 0 1px var(--focus-ring), inset 0 0 0 3px var(--focus-halo);
   --focus-glow-surface: 0 0 0 1px var(--focus-ring), 0 0 0 3px var(--focus-halo), var(--e1);
@@ -226,7 +227,7 @@
   --chief-launcher-inset: 8px;
   --chief-launcher-clearance: calc(var(--chief-launcher-size) + var(--chief-launcher-inset) * 2);
   --title-weight: 600;
-  --voice-greeting-weight: 320;
+  --voice-greeting-weight: 600;
   --voice-title-weight: 600;
   --voice-response-weight: 400;
   --rem-scale: calc(16 / 17);
@@ -423,7 +424,7 @@
   --heat-2: #a5a4a1;
   --heat-3: #7d7d7a;
   --heat-4: #535451;
-  --voice-greeting-weight: 360;
+  --voice-greeting-weight: 600;
   --top: inset 0 1px 0 rgb(255 255 255 / 0.78);
   --e1-drop: rgb(24 24 24 / 0.05);
   --prose-code-fill: rgb(0 0 0 / 0.05);

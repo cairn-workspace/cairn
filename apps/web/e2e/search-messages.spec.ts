@@ -18,7 +18,7 @@ const COORD_MESSAGES = [
 ];
 
 const panel = (page: Page) => page.getByRole('dialog', { name: '搜索' });
-const field = (page: Page) => panel(page).getByRole('textbox', { name: '搜索' });
+const field = (page: Page) => panel(page).getByRole('combobox', { name: '搜索' });
 const messageRows = (page: Page) => panel(page).locator('[data-row-kind="message"]');
 
 type SearchMockMessage = {
@@ -112,7 +112,6 @@ test('navigates message hits via keyboard arrows and Enter and surfaces missing-
   await pressAndExpect(page, 'Meta+k', panel(page));
   await field(page).fill('1+1');
   await expect(messageRows(page)).toHaveCount(3);
-  await field(page).press('ArrowDown');
   await expect(messageRows(page).first()).toHaveAttribute('data-selected', '');
   await field(page).press('Enter');
   await expect(panel(page)).toBeHidden();

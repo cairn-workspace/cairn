@@ -37,7 +37,7 @@ const KIND_ICON: Record<ApprovalKind, ComponentType<SVGProps<SVGSVGElement>>> = 
 
 const FOLD_LINES = 5;
 const FOLD_CHARS = 360;
-const ACTION_BUTTON_CLS = 'min-w-20 pointer-coarse:h-11 pointer-coarse:px-4';
+const ACTION_BUTTON_CLS = 'pointer-coarse:h-11 pointer-coarse:px-4';
 const INLINE_LINK_CLS = 'relative h-auto min-h-6 p-0 text-ui font-normal text-content-secondary';
 
 function variantAt(index: number, count: number): 'primary' | 'secondary' | 'ghost' {

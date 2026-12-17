@@ -174,6 +174,7 @@ describe('P0-03 unified soft-glow focus system', () => {
     const rootBlock = themeSection(SHADCN_CSS, '\n:root {');
     expect(rootBlock).toContain('--focus-width: 1px;');
     expect(rootBlock).toContain('--focus-glow: 0 0 0 3px var(--focus-halo);');
+    expect(rootBlock).toContain('--focus-field-glow: 0 0 0 2px var(--focus-halo);');
     expect(rootBlock).toContain('--focus-glow-inset:');
     expect(rootBlock).toContain(
       '--focus-glow-surface: 0 0 0 1px var(--focus-ring), 0 0 0 3px var(--focus-halo), var(--e1);',

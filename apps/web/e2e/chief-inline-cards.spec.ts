@@ -237,7 +237,7 @@ test('a choice card keeps its own text row for a written answer', async ({ page 
   await expect.poll(() => JSON.stringify(answers)).toContain('"choices":["glm-5"]');
 });
 
-test('the caret never sits on the first glyph of a placeholder', async ({ page }) => {
+test('placeholders align flush with typed text without a 2px horizontal jump', async ({ page }) => {
   await mockLive(page, { threads: [THREAD], messages: [KINDS[0].row], todos: [] });
   await page.goto('/app');
   const other = page.getByTestId('chief-stream').getByTestId('chief-question-other-0');
@@ -245,7 +245,7 @@ test('the caret never sits on the first glyph of a placeholder', async ({ page }
   const nativeGap = await other.evaluate((el) =>
     Number.parseFloat(getComputedStyle(el, '::placeholder').textIndent),
   );
-  expect(nativeGap, 'the question input placeholder starts clear of the caret').toBeGreaterThanOrEqual(2);
+  expect(nativeGap, 'the question input placeholder has no text-indent jump').toBe(0);
   const editor = page.getByRole('textbox', { name: '给 Coordinator 发消息' });
   await editor.click();
   const composerGap = await page.getByTestId('chief-composer-placeholder').evaluate((span) => {
@@ -261,7 +261,7 @@ test('the caret never sits on the first glyph of a placeholder', async ({ page }
     const start = Number.isNaN(caret) || caret === 0 ? (field?.getBoundingClientRect().left ?? 0) + Number.parseFloat(getComputedStyle(field as Element).paddingLeft) : caret;
     return glyph - start;
   });
-  expect(composerGap, 'the composer placeholder starts clear of the caret').toBeGreaterThanOrEqual(2);
+  expect(Math.abs(composerGap), 'the composer placeholder aligns flush with the first typed glyph').toBeLessThan(1);
 });
 
 test('a question with no options is an ordinary Coordinator message, answered by the next message sent from the composer', async ({

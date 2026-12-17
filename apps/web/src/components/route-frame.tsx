@@ -45,12 +45,16 @@ export function DelayedRouteFrame() {
               </>
             )}
           </div>
-          <div data-testid="route-loading-composer" className={HOME_COMPOSER_CLS}>
+          <div
+            data-slot="home-composer"
+            data-testid="route-loading-composer"
+            className={HOME_COMPOSER_CLS}
+          >
             {shown && (
               <Skeleton className="h-12 w-full rounded-(--radius-card) min-[641px]:h-11.5" />
             )}
           </div>
-          <div className="mx-auto mt-1 mb-[max(0.75rem,env(safe-area-inset-bottom))] h-16.5 w-[calc(100%-1.5rem)] max-w-96 flex-none min-[641px]:hidden">
+          <div className="mx-auto mt-1 mb-[max(0.75rem,env(safe-area-inset-bottom))] h-13 w-[calc(100%-1.5rem)] max-w-96 flex-none min-[641px]:hidden">
             {shown && <Skeleton className="h-full w-full rounded-full" />}
           </div>
         </div>

@@ -33,7 +33,7 @@ test('a project picked in search opens its conversation', async ({ page }) => {
   await page.goto('/app?scenario=home-c');
   await page.getByRole('complementary').getByRole('button', { name: 'Search' }).click();
   const search = page.getByRole('dialog', { name: 'Search' });
-  await search.getByRole('textbox').fill('cairn');
+  await search.getByRole('combobox').fill('cairn');
   await search.locator('[data-row-kind="project"]', { hasText: 'cairn' }).click();
   await expect(page).toHaveURL(new RegExp(`project=${PROJECT_ID}&chat=1$`));
   await expect(conversation(page).getByRole('heading', { level: 1 })).toHaveText('cairn');

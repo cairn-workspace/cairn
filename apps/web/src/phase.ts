@@ -3,7 +3,7 @@ import type { Phase } from './fixtures/records.js';
 
 export interface PhaseUi {
   chip: string;
-  tone: 'idle' | 'plan' | 'confirm' | 'done' | 'failed';
+  tone: 'idle' | 'running' | 'confirm' | 'done' | 'failed';
   action: string | null;
   placeholder: string | null;
 }
@@ -17,14 +17,14 @@ export const PHASE_UI: Record<Phase, PhaseUi> = {
   queued: { chip: '运行中', tone: 'idle', action: null, placeholder: null },
   planning: {
     chip: '规划中',
-    tone: 'plan',
+    tone: 'running',
     action: null,
     placeholder: '补充说明，执行过程中即可送达',
   },
   confirm: { chip: '确认', tone: 'confirm', action: '确认', placeholder: '请求修改…' },
   building: {
     chip: '执行中',
-    tone: 'plan',
+    tone: 'running',
     action: null,
     placeholder: '补充说明，执行过程中即可送达',
   },

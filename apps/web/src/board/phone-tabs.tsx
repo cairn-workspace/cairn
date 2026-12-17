@@ -56,7 +56,7 @@ function TabLink({
       aria-current={current ? 'page' : undefined}
       onClick={onClick}
       className={cn(
-        'relative z-1 flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-full text-caption text-content-secondary no-underline transition-colors duration-(--dur-fast) outline-none',
+        'relative z-1 flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-(--radius-control) text-caption text-content-secondary no-underline transition-colors duration-(--dur-fast) outline-none',
         current && 'font-semibold text-foreground',
       )}
     >
@@ -98,24 +98,24 @@ export function PhoneTabs({
   return (
     <div
       data-slot="phone-bar"
-      className="pointer-events-none fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-(--z-narrow-chrome) flex items-center justify-center px-3"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-(--z-narrow-chrome)"
     >
       <nav
         data-slot="phone-tabs"
         aria-label={t('对话和面板分区')}
         className={cn(
           NARROW_FLOAT_CLS,
-          'relative flex h-16.5 max-w-96 min-w-0 flex-1 rounded-full p-1.25',
+          'fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-(--z-narrow-chrome) mx-auto flex h-13 max-w-96 min-w-0 rounded-(--radius-card) p-1',
         )}
       >
         <span
           aria-hidden="true"
           data-slot="phone-tabs-indicator"
           style={{
-            width: `calc((100% - 10px) / ${SECTIONS.length})`,
+            width: `calc((100% - 8px) / ${SECTIONS.length})`,
             transform: `translateX(${activeIndex * 100}%)`,
           }}
-          className="pointer-events-none absolute inset-y-1.25 left-1.25 z-0 rounded-full bg-(--hover-1) transition-transform duration-(--dur-overlay) ease-(--ease-out-strong)"
+          className="pointer-events-none absolute inset-y-1 left-1 z-0 rounded-(--radius-control) bg-(--hover-1) transition-transform duration-(--dur-overlay) ease-(--ease-out-strong)"
         />
         {SECTIONS.map(({ section, label, Icon }) => (
           <TabLink
@@ -126,11 +126,11 @@ export function PhoneTabs({
             onClick={() => onSection(section)}
           >
             <span className="relative">
-              <Icon aria-hidden className={NARROW_ICON_CLS} strokeWidth={1.75} />
+              <Icon aria-hidden className="size-5" strokeWidth={1.75} />
               {section === 'tasks' && (
                 <NeedsYouCount
                   count={badge}
-                  className="absolute -top-2 left-3 ring-2 ring-popover"
+                  className="absolute -top-1.5 left-3 ring-2 ring-popover"
                 />
               )}
             </span>

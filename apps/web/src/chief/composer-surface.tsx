@@ -1,6 +1,6 @@
 import { ATTACHMENT_ACCEPT } from '@cairn/shared';
 import { cn } from 'cn';
-import { ArrowUp, CornerDownLeft, Paperclip, Plus } from 'lucide-react';
+import { ArrowUp, Paperclip, Plus, Square } from 'lucide-react';
 import {
   memo,
   type ReactNode,
@@ -11,14 +11,19 @@ import {
   useState,
 } from 'react';
 import { fetchChiefContextBreakdown } from '../api/compaction.js';
-import { type ModelControl, useThreadModelControl } from '../api/conversation-model.js';
-import { useChief, useComposerHistory } from '../api/hooks.js';
+import {
+  type ModelControl,
+  useModelCatalog,
+  useThreadModelControl,
+} from '../api/conversation-model.js';
+import { registeredMachines, useChief, useComposerHistory, useMachines } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { coordinatorCanAnswer } from '../board/first-run-checklist-model.js';
 import { useNarrow } from '../board/use-narrow.js';
 import { CHAT_BODY_CLS } from '../components/chat/chat-body.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
+import { modelMarkFor } from '../components/model-identity.js';
 import { HOME_COMPOSER_CLS } from '../components/sheet.js';
 import { Button } from '../components/ui/button.js';
 import {
@@ -39,6 +44,7 @@ import { PlainEditor } from '../overlay/plain-editor.js';
 import type { ComposerBinding } from './composer-binding.js';
 import { useComposerModel } from './composer-model-chip.js';
 import { ContextMeterLine, ContextMeterRing, contextPercentOf } from './context-meter-ring.js';
+import { modelNameOf, needsModelSource, optionOf } from './model-pane-data.js';
 
 export const TOOL_BTN_CLS =
   "size-7 cursor-pointer rounded-(--radius-control) text-(--text-secondary) hover:bg-(--menu-hover) hover:text-foreground dark:hover:bg-(--menu-hover) dark:hover:text-foreground [&_svg:not([class*='size-'])]:size-auto";
@@ -46,8 +52,11 @@ export const TOOL_BTN_CLS =
 // Send is a 28px plate (plan D4): a quiet glyph while there is nothing to send, the accent once there is (plan D1).
 // The fill comes from the Button variant (ghost or primary) so the shared press rules paint hover and press.
 export const SEND_BTN_CLS =
-  'ml-auto size-7 flex-none cursor-pointer rounded-(--radius-control) border-0 p-0 aria-expanded:bg-transparent';
-const SEND_OFF_CLS = 'text-content-secondary hover:text-content-secondary';
+  'ml-auto size-7 flex-none cursor-pointer rounded-full border-0 p-0 aria-expanded:bg-transparent';
+const SEND_OFF_CLS =
+  'bg-tonal text-content-secondary hover:bg-(--menu-hover) hover:text-content-secondary';
+const STOP_BTN_CLS =
+  'size-7 flex-none cursor-pointer rounded-full border-0 bg-foreground p-0 text-background hover:bg-foreground/85 dark:hover:bg-foreground/85';
 export const SEND_ICON_CLS = 'size-4.5';
 export const ROUND_HIT_CLS =
   'group/round -mx-1.5 -mt-1 -mb-2 size-11 flex-none cursor-pointer rounded-full border-0 bg-transparent p-0 text-foreground hover:bg-transparent dark:hover:bg-transparent aria-expanded:bg-transparent';
@@ -238,6 +247,27 @@ export const ComposerSurface = memo(function ComposerSurface({
   const threadModel = useThreadModelControl(thread ? threadId : null, noModel);
   const modelControl = facts !== undefined ? facts.model : threadModel;
   const modelParts = useComposerModel(active ? modelControl : null, narrow);
+  const { options: catalogOptions, ready: catalogReady } = useModelCatalog(false);
+  const machinesQ = useMachines(teamId, live && !narrow && active);
+  const onlineMachines = registeredMachines(machinesQ.data ?? []).filter((m) => m.online);
+  const envModel = modelControl?.model;
+  const envOption =
+    envModel !== null && envModel !== undefined
+      ? optionOf(envModel.next, catalogOptions)
+      : undefined;
+  const envModelName =
+    modelControl !== null &&
+    envModel !== null &&
+    envModel !== undefined &&
+    !needsModelSource(modelControl, catalogOptions, catalogReady)
+      ? (modelNameOf(envModel.next, catalogOptions) ?? t('跟随项目默认'))
+      : null;
+  const EnvMark = modelMarkFor(
+    envOption ?? {
+      runtime: envModel?.next?.provider ?? '',
+      modelId: envModel?.next?.modelId ?? '',
+    },
+  );
   const showMeter = !live || contextPercent != null || contextLoading || running;
   const showPlus = composerPlusVisible({
     editable,
@@ -247,6 +277,8 @@ export const ComposerSurface = memo(function ComposerSurface({
     showMeter,
     noModel,
   });
+  const showStop = send === undefined && stop?.available === true && !hasDraft;
+  const showSend = !showStop;
   const plusMenu = (
     <DropdownMenu>
       <Tooltip>
@@ -312,6 +344,7 @@ export const ComposerSurface = memo(function ComposerSurface({
       hidden={!active}
       inert={!active}
       aria-hidden={active ? undefined : true}
+      data-slot="home-composer"
       data-narrow={narrow || undefined}
       className={HOME_COMPOSER_CLS}
       style={active ? { viewTransitionName: 'chief-composer' } : undefined}
@@ -390,7 +423,7 @@ export const ComposerSurface = memo(function ComposerSurface({
               <span
                 aria-hidden
                 data-testid={active ? 'chief-composer-placeholder' : undefined}
-                className={`pointer-events-none absolute inset-x-0 top-0 truncate px-0.5 py-0.75 indent-0.5 font-sans ${CHAT_BODY_CLS} tabular-nums text-(--text-secondary)`}
+                className={`pointer-events-none absolute inset-x-0 top-0 truncate px-0.5 py-0.75 font-sans ${CHAT_BODY_CLS} tabular-nums text-(--text-secondary)`}
               >
                 {dropActive ? (attachBlocked ?? t('松开即可添加附件')) : placeholder}
               </span>
@@ -414,6 +447,26 @@ export const ComposerSurface = memo(function ComposerSurface({
             />
           </div>
           {trailing}
+          {!narrow && active && (envModelName !== null || onlineMachines.length > 0) && (
+            <span
+              data-testid="composer-env-pill"
+              className="hidden min-w-0 max-w-52 flex-none items-center gap-1.5 truncate rounded-full bg-(--hover-1) px-2 py-0.5 text-caption text-content-secondary sm:inline-flex"
+            >
+              {envModelName !== null && <EnvMark aria-hidden className="size-3.5 flex-none" />}
+              <span className="min-w-0 truncate">
+                {[
+                  envModelName,
+                  onlineMachines[0] !== undefined
+                    ? onlineMachines.length === 1
+                      ? onlineMachines[0].name
+                      : `${onlineMachines[0].name} +${onlineMachines.length - 1}`
+                    : null,
+                ]
+                  .filter((part): part is string => part !== null)
+                  .join(' · ')}
+              </span>
+            </span>
+          )}
           {!narrow && showMeter && (
             <ContextMeterRing
               context={meterContext}
@@ -423,48 +476,73 @@ export const ComposerSurface = memo(function ComposerSurface({
               onLoadBreakdown={live && thread && threadId ? handleLoadBreakdown : undefined}
             />
           )}
-          <IconTooltip
-            label={send?.label ?? t('发送')}
-            trigger={
-              <Button
-                variant={send?.text === undefined && !narrow && hasDraft ? 'primary' : 'ghost'}
-                size={send?.text !== undefined ? 'sm' : 'icon'}
-                data-testid={send?.testId ?? 'chief-composer-send'}
-                disabled={send !== undefined && !send.enabled}
-                className={
-                  send?.text !== undefined
-                    ? cn(
-                        'ml-auto h-7 flex-none cursor-pointer gap-1 px-2 text-ui font-normal pointer-coarse:h-11',
-                        hasDraft ? 'text-foreground' : 'text-content-secondary',
-                      )
-                    : narrow
-                      ? cn(ROUND_HIT_CLS, 'ml-auto')
-                      : cn(SEND_BTN_CLS, !hasDraft && SEND_OFF_CLS)
-                }
-                onClick={() => (send?.onClick ?? wire.send)()}
-              />
-            }
-          >
-            {send?.text !== undefined ? (
-              <>
-                {send.icon}
-                {send.text}
-              </>
-            ) : narrow ? (
-              <span
-                className={cn(
-                  ROUND_FACE_CLS,
-                  hasDraft
-                    ? 'bg-primary text-primary-foreground'
-                    : 'bg-(--hover-1) text-content-secondary',
-                )}
-              >
+          {showStop && (
+            <IconTooltip
+              label={t('停止')}
+              trigger={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  data-testid="chief-composer-stop"
+                  aria-label={t('停止')}
+                  className={narrow ? cn(ROUND_HIT_CLS, 'ml-auto') : cn(STOP_BTN_CLS, 'ml-auto')}
+                  onClick={() => stop?.onStop()}
+                />
+              }
+            >
+              {narrow ? (
+                <span className={cn(ROUND_FACE_CLS, 'bg-foreground text-background')}>
+                  <Square className="size-3 fill-current" />
+                </span>
+              ) : (
+                <Square className="size-3 fill-current" />
+              )}
+            </IconTooltip>
+          )}
+          {showSend && (
+            <IconTooltip
+              label={send?.label ?? t('发送')}
+              trigger={
+                <Button
+                  variant={send?.text === undefined && !narrow && hasDraft ? 'primary' : 'ghost'}
+                  size={send?.text !== undefined ? 'sm' : 'icon'}
+                  data-testid={send?.testId ?? 'chief-composer-send'}
+                  disabled={send !== undefined && !send.enabled}
+                  className={
+                    send?.text !== undefined
+                      ? cn(
+                          'ml-auto h-7 flex-none cursor-pointer gap-1 px-2 text-ui font-normal pointer-coarse:h-11',
+                          hasDraft ? 'text-foreground' : 'text-content-secondary',
+                        )
+                      : narrow
+                        ? cn(ROUND_HIT_CLS, 'ml-auto')
+                        : cn(SEND_BTN_CLS, !hasDraft && SEND_OFF_CLS)
+                  }
+                  onClick={() => (send?.onClick ?? wire.send)()}
+                />
+              }
+            >
+              {send?.text !== undefined ? (
+                <>
+                  {send.icon}
+                  {send.text}
+                </>
+              ) : narrow ? (
+                <span
+                  className={cn(
+                    ROUND_FACE_CLS,
+                    hasDraft
+                      ? 'bg-primary text-primary-foreground'
+                      : 'bg-tonal text-content-secondary',
+                  )}
+                >
+                  <ArrowUp className={SEND_ICON_CLS} />
+                </span>
+              ) : (
                 <ArrowUp className={SEND_ICON_CLS} />
-              </span>
-            ) : (
-              <CornerDownLeft className={SEND_ICON_CLS} />
-            )}
-          </IconTooltip>
+              )}
+            </IconTooltip>
+          )}
         </div>
         {/* deliberate-native: hidden file picker trigger (display:none, opened programmatically); the visible skin is the attachment Button */}
         {onAttachment != null && (

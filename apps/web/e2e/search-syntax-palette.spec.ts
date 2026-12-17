@@ -7,7 +7,7 @@ import { pressAndExpect, settleTransitions } from './helpers.js';
 const BOARD = '/app?scenario=activity';
 
 const panel = (page: Page) => page.getByRole('dialog', { name: 'Search' });
-const field = (page: Page) => panel(page).getByRole('textbox', { name: 'Search' });
+const field = (page: Page) => panel(page).getByRole('combobox', { name: 'Search' });
 const chips = (page: Page) => panel(page).getByTestId('query-chip');
 const todoRows = (page: Page) => panel(page).locator('[data-row-kind="todo"]');
 

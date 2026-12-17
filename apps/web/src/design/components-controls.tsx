@@ -48,7 +48,6 @@ const ICON_SIZES = ['icon-xs', 'icon-sm', 'icon', 'icon-lg'] as const;
 
 const TONES: { tone: StatusTone; label: string }[] = [
   { tone: 'idle', label: 'Idle' },
-  { tone: 'plan', label: 'Planning' },
   { tone: 'running', label: 'Running' },
   { tone: 'confirm', label: 'Awaiting confirmation' },
   { tone: 'done', label: 'Done' },

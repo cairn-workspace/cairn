@@ -155,7 +155,7 @@ function Toaster({ ...props }: ToasterProps) {
         containerAriaLabel={t('通知')}
         position="top-center"
         offset={{ top: 16 }}
-        mobileOffset={{ top: 66, left: 16, right: 16 }}
+        mobileOffset={{ top: 'calc(var(--titlebar-safe-top, 0px) + 66px)', left: 16, right: 16 }}
         className="group"
         icons={icons}
         style={

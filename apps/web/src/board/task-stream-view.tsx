@@ -115,7 +115,6 @@ function statusChipOf(
 function phaseStatusTone(phase: TodoRecord['phase']): StatusTone {
   switch (phase) {
     case 'planning':
-      return 'plan';
     case 'building':
       return 'running';
     case 'confirm':

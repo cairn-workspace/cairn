@@ -97,7 +97,7 @@ const TYPE = [
     cls: 'voice-greeting text-greeting',
     sample: 'Good afternoon, ian',
     token: '--type-greeting',
-    weight: 360,
+    weight: 600,
   },
   {
     name: 'Title',

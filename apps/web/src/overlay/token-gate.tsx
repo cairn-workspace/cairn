@@ -14,17 +14,69 @@ import {
   signInWithPassword,
   useAuth,
 } from '../api/auth.js';
+import { BrandGlyph } from '../components/brand-glyph.js';
 import { Button } from '../components/ui/button.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { Separator } from '../components/ui/separator.js';
+import { useSonnerTheme } from '../components/ui/toaster.js';
 import { type DesktopHostStatus, desktopHost } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
 import { type ClerkBrowserGlobal, loadClerkScript } from '../lib/clerk-loader.js';
 import { HostChangeDialog } from '../resources/host-change-dialog.js';
 
 const stayOpen = () => undefined;
+
+function cssToken(name: string): string {
+  return typeof document === 'undefined'
+    ? ''
+    : getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function clerkAppearance() {
+  return {
+    variables: {
+      colorBackground: cssToken('--card'),
+      colorText: cssToken('--foreground'),
+      colorTextSecondary: cssToken('--text-secondary'),
+      colorPrimary: cssToken('--primary'),
+      colorPrimaryForeground: cssToken('--primary-foreground'),
+      colorInputBackground: cssToken('--field-fill'),
+      colorInputText: cssToken('--foreground'),
+      colorNeutral: cssToken('--foreground'),
+      colorDanger: cssToken('--destructive'),
+      borderRadius: cssToken('--radius-control'),
+    },
+    elements: {
+      rootBox: { width: '100%' },
+      cardBox: { width: '100%', boxShadow: 'none' },
+      card: {
+        width: '100%',
+        boxShadow: 'none',
+        border: 'none',
+        background: 'transparent',
+        padding: '0',
+      },
+      headerTitle: { color: 'var(--foreground)' },
+      headerSubtitle: { color: 'var(--text-secondary)' },
+      formFieldLabel: { color: 'var(--foreground)' },
+      formFieldInput: {
+        backgroundColor: 'var(--field-fill)',
+        color: 'var(--foreground)',
+        borderColor: 'var(--border-strong)',
+      },
+      socialButtonsBlockButton: {
+        backgroundColor: 'var(--secondary)',
+        color: 'var(--foreground)',
+        borderColor: 'var(--border)',
+      },
+      footerActionText: { color: 'var(--text-secondary)' },
+      dividerText: { color: 'var(--text-secondary)' },
+      dividerLine: { backgroundColor: 'var(--border)' },
+    },
+  };
+}
 
 type ClerkPhase = 'loading' | 'ready' | 'exchanging' | 'not-allowed' | 'invalid' | 'unavailable';
 
@@ -38,6 +90,7 @@ function ClerkSignInCard({
   switchLocal: ReactNode;
 }) {
   const { t } = useI18n();
+  const theme = useSonnerTheme();
   const mountRef = useRef<HTMLDivElement | null>(null);
   const exchangingRef = useRef(false);
   const [phase, setPhase] = useState<ClerkPhase>('loading');
@@ -84,19 +137,7 @@ function ClerkSignInCard({
         setPhase('ready');
         if (node !== null) {
           clerk.mountSignIn(node, {
-            appearance: {
-              elements: {
-                rootBox: { width: '100%' },
-                cardBox: { width: '100%', boxShadow: 'none' },
-                card: {
-                  width: '100%',
-                  boxShadow: 'none',
-                  border: 'none',
-                  background: 'transparent',
-                  padding: '0',
-                },
-              },
-            },
+            appearance: clerkAppearance(),
           });
         }
         unsubscribe = clerk.addListener(() => {
@@ -120,7 +161,7 @@ function ClerkSignInCard({
         }
       }
     };
-  }, [config.enabled, config.issuer, config.publishableKey, attempt, exchangeSession]);
+  }, [config.enabled, config.issuer, config.publishableKey, attempt, exchangeSession, theme]);
 
   const switchAccount = async () => {
     try {
@@ -136,7 +177,10 @@ function ClerkSignInCard({
       className="token-gate flex w-104 max-w-[calc(100vw-48px)] flex-col gap-3 rounded-(--radius-card) bg-card p-6 shadow-(--e1)"
       data-testid="clerk-sign-in-gate"
     >
-      <h1 className="m-0 text-title font-semibold text-foreground">{t('登录 Cairn')}</h1>
+      <div className="flex items-center gap-2">
+        <BrandGlyph aria-hidden="true" className="size-6 flex-none text-foreground" />
+        <h1 className="m-0 text-title font-semibold text-foreground">{t('登录 Cairn')}</h1>
+      </div>
       <p className="m-0 text-ui leading-normal text-content-secondary">
         {t('使用已授权的账号登录，即可同步访问此实例。')}
       </p>
@@ -327,7 +371,10 @@ export function PasswordSignInCard({
       className="token-gate flex w-90 max-w-[calc(100vw-48px)] flex-col gap-3 rounded-(--radius-card) bg-card p-6 shadow-(--e1)"
       data-testid="password-sign-in-gate"
     >
-      <h1 className="m-0 text-title font-semibold text-foreground">{t('登录 Cairn')}</h1>
+      <div className="flex items-center gap-2">
+        <BrandGlyph aria-hidden="true" className="size-6 flex-none text-foreground" />
+        <h1 className="m-0 text-title font-semibold text-foreground">{t('登录 Cairn')}</h1>
+      </div>
       {missing && (
         <p
           className="m-0 text-ui leading-normal text-content-secondary"
@@ -358,10 +405,11 @@ export function PasswordSignInCard({
             placeholder={t('配对码或配对链接')}
             aria-label={t('配对码或配对链接')}
             data-testid="pairing-input"
+            className="h-9 pointer-coarse:h-11"
             disabled={pairingSubmitting || auth.pairing}
           />
           <p
-            className="m-0 min-h-4 text-xs text-destructive"
+            className="m-0 min-h-4 text-caption text-destructive"
             role="alert"
             data-testid="pairing-error"
           >
@@ -411,10 +459,11 @@ export function PasswordSignInCard({
             placeholder={t('服务器登录密码')}
             aria-label={t('服务器登录密码')}
             data-testid="password-input"
+            className="h-9 pointer-coarse:h-11"
             disabled={submitting}
           />
           <p
-            className="m-0 min-h-4 text-xs text-destructive"
+            className="m-0 min-h-4 text-caption text-destructive"
             role="alert"
             data-testid="password-error"
           >
@@ -460,7 +509,7 @@ export function PasswordSignInCard({
         </p>
       )}
       {auth.rejected && !pairingMode && (
-        <p className="m-0 text-xs text-destructive" role="alert">
+        <p className="m-0 text-caption text-destructive" role="alert">
           {t('配对链接无效或已过期。')}
         </p>
       )}
@@ -557,22 +606,24 @@ export function TokenGate() {
       title={t('登录 Cairn')}
       width="auto"
       height="100dvh"
-      className="desktop-titlebar-overlay inset-0! top-0! left-0! max-h-none! translate-x-0! translate-y-0! animate-none! items-center justify-center rounded-none! bg-background! pb-[env(safe-area-inset-bottom)] shadow-none! duration-0!"
+      className="desktop-titlebar-overlay inset-0! top-0! left-0! max-h-none! translate-x-0! translate-y-0! animate-none! items-center overflow-y-auto rounded-none! bg-background! px-4 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-none! duration-0!"
     >
-      {showClerk ? (
-        <ClerkSignInCard
-          config={clerkConfig}
-          onUsePassword={passwordSet ? () => setUsePassword(true) : null}
-          switchLocal={switchLocal}
-        />
-      ) : (
-        <PasswordSignInCard
-          key={String(passwordSet)}
-          passwordSet={passwordSet}
-          onUseAccount={clerkConfig?.enabled === true ? () => setUsePassword(false) : null}
-          switchLocal={switchLocal}
-        />
-      )}
+      <div className="my-auto flex w-full flex-col items-center">
+        {showClerk ? (
+          <ClerkSignInCard
+            config={clerkConfig}
+            onUsePassword={passwordSet ? () => setUsePassword(true) : null}
+            switchLocal={switchLocal}
+          />
+        ) : (
+          <PasswordSignInCard
+            key={String(passwordSet)}
+            passwordSet={passwordSet}
+            onUseAccount={clerkConfig?.enabled === true ? () => setUsePassword(false) : null}
+            switchLocal={switchLocal}
+          />
+        )}
+      </div>
       {hostBridge !== null && remoteStatus !== null && (
         <HostChangeDialog
           open={changingHost}

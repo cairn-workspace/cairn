@@ -36,6 +36,7 @@ import { CHAT_BODY_CLS } from '../components/chat/chat-body.js';
 import { LiveRow, TYPING_JOINED_CLS } from '../components/chat/live-row.js';
 import {
   type BubbleRun,
+  COORDINATOR_COL_MAX_CLS,
   MESSAGE_COL_MAX_CLS,
   MessageBubble,
   REPLY_BUBBLE_SKIN_CLS,
@@ -108,6 +109,7 @@ function runAttr(joinsPrev: boolean, joinsNext: boolean): BubbleRun | undefined 
 
 const MSG_COL_CLS = `relative min-w-0 flex-1 ${CHAT_BODY_CLS} text-(--foreground) [&_.chat-para+.chat-para]:mt-0.5!`;
 const BUBBLE_COL_CLS = `relative ${MESSAGE_COL_MAX_CLS} flex-none gap-0`;
+const COORDINATOR_COL_CLS = `relative ${COORDINATOR_COL_MAX_CLS} flex-none gap-0`;
 const BUBBLE_MD_CLS = '[&>:first-child]:mt-0! [&>:last-child]:mb-0!';
 
 const SCROLLER_ITEM_STYLE: CSSProperties = { contentVisibility: 'visible' };
@@ -1324,7 +1326,7 @@ function AssistantReplyRow({
         <MessageContent
           ref={morphRowRef}
           className={
-            pureHtmlAttachment ? 'relative w-full max-w-full flex-none gap-0' : BUBBLE_COL_CLS
+            pureHtmlAttachment ? 'relative w-full max-w-full flex-none gap-0' : COORDINATOR_COL_CLS
           }
           data-testid="chief-msg-col"
         >

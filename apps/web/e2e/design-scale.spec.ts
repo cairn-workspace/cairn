@@ -75,7 +75,6 @@ test('⌘K: the field and the rows sit 4px in from the 12px panel, concentric, a
   await page.keyboard.type('r3 lifecycle probe');
   const row = panel.locator('[data-slot="search-row"]').first();
   await expect(row).toBeVisible();
-  await page.keyboard.press('ArrowDown');
   await expect(row).toHaveAttribute('data-selected', '');
   await expect.poll(() => bg(row)).toBe(await tokenColor(page, '--menu-hover'));
   expect(await bg(row)).not.toBe(await tokenColor(page, '--primary'));

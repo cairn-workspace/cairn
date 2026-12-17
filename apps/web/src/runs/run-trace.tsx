@@ -776,7 +776,7 @@ function TurnFacts({ trace, items }: { trace: RunTrace; items: readonly RunTrace
       className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui text-content-secondary tabular-nums"
       data-testid="run-trace-stats"
     >
-      {modelsText !== '' && <span className="min-w-0 break-all">{modelsText}</span>}
+      {modelsText !== '' && <span className="min-w-0 [overflow-wrap:anywhere]">{modelsText}</span>}
       {modelsText !== '' && <span className="text-content-secondary">·</span>}
       <span>
         {t('本轮 {steps} 步 · {tools} 次工具', { steps: stats.steps, tools: stats.tools })}

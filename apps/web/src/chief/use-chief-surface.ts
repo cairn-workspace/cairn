@@ -962,7 +962,11 @@ export function useChiefSurface(
               { onError: (e) => toastError(cur.t('停止失败，请重试。'), e) },
             );
           }
-        : undefined,
+        : DEMO_MODE
+          ? () => {
+              blockDemoWrite();
+            }
+          : () => {},
     [live],
   );
   const onSend = useMemo(

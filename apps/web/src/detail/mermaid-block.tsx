@@ -1,3 +1,4 @@
+import { cn } from 'cn';
 import type * as PeleLazy from 'pele/lazy';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { MIN_ZOOM, usePinchZoom, type Zoom } from '../board/artifact/viewers/zoom.js';
@@ -97,16 +98,20 @@ export function MermaidBlock({ text, source }: { text: string; source: ReactNode
   const drawn = outcome === 'drawn';
   return (
     <div
-      className="relative flex min-w-0 flex-col gap-1.5"
+      className={cn(
+        'relative flex min-w-0 flex-col gap-1.5',
+        drawn && 'rounded-(--radius-card) border border-border bg-card dark:bg-background',
+      )}
       data-testid="md-mermaid"
       data-state={failure ?? (drawn ? 'drawn' : 'pending')}
+      aria-busy={outcome === null ? true : undefined}
     >
       <div
         ref={host}
         role="img"
         aria-label={t('图表')}
         hidden={failure !== null}
-        className="chat-md-diagram w-(--container-reply-bubble) max-w-full overflow-x-auto overscroll-x-contain rounded-(--radius-card) border border-border bg-background p-4 data-[pending]:invisible data-[pending]:absolute"
+        className="chat-md-diagram w-(--container-reply-bubble) max-w-full overflow-x-auto overscroll-x-contain p-4 data-[pending]:invisible data-[pending]:absolute"
         data-testid="md-mermaid-diagram"
         {...(drawn ? {} : { 'data-pending': '' })}
       />

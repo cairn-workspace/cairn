@@ -14,7 +14,7 @@ colors-dark:
   pebble-working: '#3fb950'; pebble-idle: '#84888d'; pebble-resolved: '#424549'; tint-working: '#142134'; tint-working-soft: '#111a29'; tint-working-ink: '#4cabff'
   tint-wait: '#3d3014'; tint-wait-soft: '#2e2510'; tint-wait-ink: '#f2cf86'; tint-quiet: '#2a2e33'; tint-quiet-soft: '#2a2d33'; tint-quiet-ink: '#b7bbc0'; tint-fail: '#2e2125'; tint-fail-soft: '#241a1d'; tint-fail-ink: '#ffa39c'
 typography:
-  greeting: { fontFamily: serif, fontSize: 32px, fontWeight: '360', lineHeight: '38px' }; title: { fontFamily: display, fontSize: 18px, fontWeight: '600', lineHeight: '24px' }; body: { fontFamily: sans, fontSize: 16px, fontWeight: '400', lineHeight: '22px' }
+  greeting: { fontFamily: serif, fontSize: 32px, fontWeight: '600', lineHeight: '38px' }; title: { fontFamily: display, fontSize: 18px, fontWeight: '600', lineHeight: '24px' }; body: { fontFamily: sans, fontSize: 16px, fontWeight: '400', lineHeight: '22px' }
   reply: { fontFamily: reply, fontSize: 16px, fontWeight: '400', lineHeight: '30px' }; ui: { fontFamily: sans, fontSize: 14px, fontWeight: '400', lineHeight: '20px' }; chat: { fontFamily: sans, fontSize: 14px, fontWeight: '400', lineHeight: '22px' }
   code: { fontFamily: mono, fontSize: 13px, fontWeight: '400', lineHeight: '20px' }; caption: { fontFamily: sans, fontSize: 12px, fontWeight: '500', lineHeight: '18px' }
 fonts:

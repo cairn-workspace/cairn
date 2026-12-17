@@ -12,6 +12,9 @@ export const BARE_MESSAGE_COL_MAX_CLS = 'max-w-[min(85%,42rem)]';
  */
 export const MESSAGE_COL_MAX_CLS = `${BARE_MESSAGE_COL_MAX_CLS} @min-[28rem]/chat:max-w-[min(85%,42rem,calc(100%-10rem))]`;
 
+export const COORDINATOR_COL_MAX_CLS =
+  'w-full max-w-full @min-[28rem]/chat:max-w-[min(85%,42rem,calc(100%-10rem))]';
+
 export type MessageSide = 'owner' | 'coordinator';
 
 export type BubbleRun = 'first' | 'middle' | 'last';

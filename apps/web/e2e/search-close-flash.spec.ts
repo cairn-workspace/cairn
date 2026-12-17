@@ -69,5 +69,5 @@ test('triple click: close→open lands on open with the input focused', async ({
   await page.keyboard.press('Control+k');
   await page.keyboard.press('Control+k');
   await expect(panel(page)).toBeVisible({ timeout: 3000 });
-  await expect(panel(page).getByRole('textbox')).toBeFocused({ timeout: 3000 });
+  await expect(panel(page).getByRole('combobox')).toBeFocused({ timeout: 3000 });
 });

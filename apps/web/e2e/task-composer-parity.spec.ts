@@ -235,6 +235,7 @@ async function controlsOf(page: Page, block: Locator): Promise<Controls> {
     plus,
     meter: await count('composer-context-meter'),
     send: await count('chief-composer-send'),
+    stop: await count('chief-composer-stop'),
     menu,
   };
 }
@@ -254,9 +255,14 @@ test('at desktop width a task composer offers the Coordinator composer controls 
     plus: 1,
     meter: 1,
     send: 1,
+    stop: 0,
     menu: { rows: ['添加附件'], disabled: [], meter: false },
   });
-  expect(await controlsOf(page, taskBlock(page))).toEqual(coordinator);
+  expect(await controlsOf(page, taskBlock(page))).toEqual({
+    ...coordinator,
+    send: 0,
+    stop: 1,
+  });
 
   const task = taskBlock(page);
   await task.getByTestId('composer-context-meter').click();
@@ -412,12 +418,17 @@ test('at phone width a task composer offers the Coordinator composer controls, i
     plus: 1,
     meter: 0,
     send: 1,
+    stop: 0,
     menu: { rows: ['添加附件', 'composer-model-row'], disabled: [], meter: true },
   });
 
   await openTask(page);
   const task = taskBlock(page);
-  expect(await controlsOf(page, task)).toEqual(coordinator);
+  expect(await controlsOf(page, task)).toEqual({
+    ...coordinator,
+    send: 0,
+    stop: 1,
+  });
 
   await task.getByTestId('composer-plus').click();
   await page.getByRole('menu', { name: '更多' }).getByTestId('composer-model-row').click();

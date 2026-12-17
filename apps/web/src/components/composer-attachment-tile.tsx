@@ -2,6 +2,7 @@ import { cn } from 'cn';
 import { Play, X } from 'lucide-react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { useI18n } from '../i18n/provider.js';
+import { splitFileExt } from '../lib/truncate-middle.js';
 import { FileGlyph } from './file-glyph.js';
 import { IconTooltip } from './icon-tooltip.js';
 import { AttachmentTrigger } from './ui/attachment.js';
@@ -47,6 +48,7 @@ export function ComposerAttachmentTile({
   const { t } = useI18n();
   const uploading = state === 'uploading';
   const failed = state === 'error';
+  const { stem, ext } = splitFileExt(name);
   const removeOnKey = (event: KeyboardEvent<HTMLElement>) => {
     if (onRemove === undefined) return;
     if (event.key !== 'Delete' && event.key !== 'Backspace') return;
@@ -152,11 +154,12 @@ export function ComposerAttachmentTile({
             <FileGlyph name={name} />
             <span
               className={cn(
-                'min-w-0 truncate text-caption',
+                'flex min-w-0 flex-1 items-baseline text-caption',
                 uploading ? 'text-content-secondary' : 'text-foreground',
               )}
             >
-              {name}
+              <span className="min-w-0 truncate">{stem}</span>
+              {ext !== '' && <span className="flex-none">{ext}</span>}
             </span>
           </div>
         </div>

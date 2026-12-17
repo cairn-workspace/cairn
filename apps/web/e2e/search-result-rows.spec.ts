@@ -59,7 +59,7 @@ test('clicking a go-to row → panel closes + jumps to the matching route', asyn
   await page.goto(BOARD);
   await openPanel(page);
 
-  await panel(page).getByRole('button', { name: '定时' }).click();
+  await panel(page).getByRole('option', { name: '定时' }).click();
   await expect(page).toHaveURL('/app?scenario=01&pane=memory&tab=scheduled');
   await expect(panel(page)).toBeHidden();
   // schedules live under the drawer's 高级 tab (plan S7): the tab is selected and its 定时 page is open
@@ -68,22 +68,19 @@ test('clicking a go-to row → panel closes + jumps to the matching route', asyn
   await expect(drawer.getByText('定时', { exact: true })).toBeVisible();
 });
 
-test('idle: no always-on; hovering a row lights exactly that one row, and pressing it takes the press step', async ({
+test('idle: row 0 is highlighted for Enter; hovering another row takes the highlight, and pressing it takes the press step', async ({
   page,
 }) => {
   await page.goto(BOARD);
   await searchProbe(page);
 
-  // typed-in results at rest: no fixed lit row (#159 replaces the r7 05
-  // default-selected keyboard-cursor row)
-  await expect(panel(page).locator('[data-selected]')).toHaveCount(0);
-
   const first = todoRows(page).first();
   const second = todoRows(page).nth(1);
-  await first.hover();
-  await expect.poll(() => isLit(first)).toBe(true);
+  await expect(first).toHaveAttribute('data-selected', '');
+  await expect.poll(() => isCursor(first)).toBe(true);
 
   await second.hover();
+  await expect(panel(page).locator('[data-selected]')).toHaveCount(0);
   await expect.poll(() => isLit(second)).toBe(true);
   await expect.poll(() => rowBg(first)).toBe(TRANSPARENT);
 
@@ -92,12 +89,10 @@ test('idle: no always-on; hovering a row lights exactly that one row, and pressi
   await expect.poll(() => rowBg(second)).toBe(await tokenColor(page, '--menu-press'));
 });
 
-test('↑↓ keyboard cursor takes over the highlight; Enter jumps to the cursor row', async ({ page }) => {
+test('↑↓ keyboard cursor moves from row 0; Enter jumps to the cursor row', async ({ page }) => {
   await page.goto(BOARD);
   await searchProbe(page);
-  await expect(panel(page).getByText('打开', { exact: true })).toHaveCount(0);
 
-  await page.keyboard.press('ArrowDown');
   const first = todoRows(page).first();
   await expect(first).toHaveAttribute('data-selected', '');
   await expect(panel(page).getByText('打开', { exact: true })).toBeVisible();
@@ -120,7 +115,6 @@ test('mouse movement yields: keyboard cursor hands back to hover', async ({ page
   await page.goto(BOARD);
   await searchProbe(page);
 
-  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   const first = todoRows(page).first();
   const second = todoRows(page).nth(1);

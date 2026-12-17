@@ -264,7 +264,7 @@ export function ModelPanes({
     if (next > 0) setShownIndex(next - 1);
   };
 
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLFieldSetElement>) => {
     const key = event.key;
     if (providers.length === 0) return;
     const down = key === 'ArrowDown';
@@ -375,12 +375,11 @@ export function ModelPanes({
   );
 
   return (
-    <div
-      role="application"
+    <fieldset
       aria-label={t('模型')}
       data-testid="composer-model-panes"
       data-column={column}
-      className="flex min-h-0 flex-1 flex-col"
+      className="m-0 flex min-h-0 min-w-0 flex-1 flex-col border-0 p-0"
       onKeyDown={onKeyDown}
     >
       <div className="flex-none border-b border-border p-1">{follow}</div>
@@ -401,7 +400,7 @@ export function ModelPanes({
           {modelList}
         </div>
       )}
-    </div>
+    </fieldset>
   );
 }
 
