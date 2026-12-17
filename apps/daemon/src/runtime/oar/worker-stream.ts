@@ -134,6 +134,8 @@ export class OarWorkerSessionDispatcher {
   private readonly abortedEpochs = new Set<string>();
   private readonly pendingTerminals = new Map<string, MachineOarSessionStatusBody>();
   private accepting = true;
+  private holdingNewWork = false;
+  private readonly heldStarts = new Map<string, MachineOarWorkerEvent>();
 
   constructor(private readonly options: OarWorkerDispatcherOptions) {}
 
@@ -147,8 +149,22 @@ export class OarWorkerSessionDispatcher {
     return count;
   }
 
+  holdNewWork(): void {
+    this.holdingNewWork = true;
+  }
+
+  releaseHeldWork(): void {
+    this.holdingNewWork = false;
+    const waiting = [...this.heldStarts.values()];
+    this.heldStarts.clear();
+    for (const event of waiting) this.enqueue(event);
+  }
+
   heldSessions(): OarWorkerHeldSession[] {
     const held: OarWorkerHeldSession[] = [];
+    for (const event of this.heldStarts.values()) {
+      held.push({ sessionId: event.sessionId, runEpoch: event.runEpoch, phase: 'opening' });
+    }
     for (const [sessionId, epochs] of this.controls.entries()) {
       for (const [runEpoch] of epochs.entries()) {
         held.push({ sessionId, runEpoch, phase: 'active' });
@@ -189,6 +205,10 @@ export class OarWorkerSessionDispatcher {
     if (!this.accepting) throw new Error('the OAR worker dispatcher is disposed');
     const key = this.epochKey(event.sessionId, event.runEpoch);
     if (this.abortedEpochs.has(key) || this.runningEpochs.has(key)) return;
+    if (this.holdingNewWork) {
+      this.heldStarts.set(key, event);
+      return;
+    }
     this.runningEpochs.add(key);
     const queue = new OarWorkerInputQueue();
     const control = new OarWorkerControl();
@@ -242,6 +262,7 @@ export class OarWorkerSessionDispatcher {
 
   abort(event: MachineOarWorkerAbortEvent): void {
     const key = this.epochKey(event.sessionId, event.runEpoch);
+    this.heldStarts.delete(key);
     const control = this.controls.get(event.sessionId)?.get(event.runEpoch);
     if (!control) {
       // Remember abort for an epoch we do not hold yet (rule 7/8).
@@ -478,12 +499,14 @@ export class OarWorkerSessionDispatcher {
   dispose(): Promise<void>;
   dispose(event?: MachineOarWorkerDisposeEvent): void | Promise<void> {
     if (event !== undefined) {
+      this.heldStarts.delete(this.epochKey(event.sessionId, event.runEpoch));
       const control = this.controls.get(event.sessionId)?.get(event.runEpoch);
       if (!control) return;
       void control.dispose().catch((error: unknown) => this.emitError(error, event.sessionId));
       return;
     }
     this.accepting = false;
+    this.heldStarts.clear();
     // Shutdown and self-update drain running turns but never wait out a warm keepalive: a finished
     // turn settles instead of being held, and a worker already warm is released now.
     for (const [sessionId, epochControls] of this.controls) {

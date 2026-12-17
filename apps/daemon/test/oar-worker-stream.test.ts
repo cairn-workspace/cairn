@@ -459,6 +459,38 @@ describe('OAR worker stream dispatcher', () => {
     });
   });
 
+  test('work held for a self-update drain starts on release and is dropped by abort', async () => {
+    const started: string[] = [];
+    const dispatcher = new OarWorkerSessionDispatcher({
+      append: async (input) => ({
+        sessionId: input.sessionId,
+        runEpoch: input.runEpoch,
+        accepted: input.records.length,
+        duplicates: 0,
+        lastGlobalSeq: 0,
+      }),
+      reportStatus: async () => ({}),
+      runSession: async (input) => {
+        started.push(input.sessionId);
+        return COMPLETED;
+      },
+    });
+    dispatcher.holdNewWork();
+    dispatcher.enqueue({ ...DISPATCH, sessionId: 'held-a' });
+    dispatcher.enqueue({ ...DISPATCH, sessionId: 'held-b' });
+    dispatcher.abort({ type: 'oar.worker.abort', sessionId: 'held-b', runEpoch: 1 });
+    await flushMicrotasks();
+    expect(started).toEqual([]);
+    expect(dispatcher.inFlightCount).toBe(0);
+    expect(dispatcher.heldSessions()).toEqual([
+      { sessionId: 'held-a', runEpoch: 1, phase: 'opening' },
+    ]);
+
+    dispatcher.releaseHeldWork();
+    await dispatcher.dispose();
+    expect(started).toEqual(['held-a']);
+  });
+
   test('an unexpected runner failure is terminally reported as failed instead of disappearing', async () => {
     const statuses: MachineOarSessionStatusBody[] = [];
     const errors: unknown[] = [];

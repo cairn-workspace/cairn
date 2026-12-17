@@ -1638,8 +1638,8 @@ export async function connectOarMachineRunner(
         activePtyRelays === 0 &&
         activeBrowserActions === 0 &&
         activeMachineTools === 0,
-      pauseClaims: () => undefined,
-      resumeClaims: () => undefined,
+      pauseClaims: () => stream.dispatcher.holdNewWork(),
+      resumeClaims: () => stream.dispatcher.releaseHeldWork(),
       exitForSwap: (code) => {
         selfUpdateExitCode = code;
         // runner.dispose() posts the best-effort offline report immediately after runner.done;
