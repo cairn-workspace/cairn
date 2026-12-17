@@ -90,9 +90,15 @@ function storedDelivery(
 // A follow-up in these phases continues the task's own worker session: a running turn takes it
 // as a steer, and a settled session (done, stopped, or waiting at confirm) resumes with it as
 // the next turn.
-const CONTINUE_PHASES: ReadonlySet<string> = new Set(['building', 'done', 'stopped', 'confirm']);
+const CONTINUE_PHASES: ReadonlySet<string> = new Set([
+  'building',
+  'waiting_merge',
+  'done',
+  'stopped',
+  'confirm',
+]);
 // No turn is running in these phases, so the follow-up always opens the next one.
-const NO_TURN_PHASES: ReadonlySet<string> = new Set(['stopped', 'confirm']);
+const NO_TURN_PHASES: ReadonlySet<string> = new Set(['stopped', 'confirm', 'waiting_merge']);
 
 async function deliver(
   deps: BuildDeps,

@@ -78,7 +78,7 @@ async function mount(
 }
 
 async function openTask(page: Page) {
-  await page.goto(`/app?pane=tasks&task=${TASK.id}&changesUi=before`);
+  await page.goto(`/app?pane=tasks&task=${TASK.id}`);
   await expect(page.getByTestId('task-stream-panel').getByText('修复看板拖拽后计数不刷新')).toBeVisible();
 }
 
@@ -90,33 +90,33 @@ async function emitTodo(page: Page, todo: Record<string, unknown>) {
   }, taskEntry(todo) as Record<string, unknown> & { v: number });
 }
 
-const ship = (page: Page) => page.getByTestId('task-ship');
-const shipButton = (page: Page) => ship(page).getByTestId('task-ship-button');
+const changesToggle = (page: Page) => page.getByTestId('task-changes-toggle');
+const changesPanel = (page: Page) => page.getByTestId('task-changes-panel');
 
-test('a finished task shows read-only changes and follows conversational merge to shipped with the short SHA', async ({ page }) => {
-  await mount(page);
+test('a waiting_merge task shows 待合并 in header, read-only changes in panel, and settles to 已合并到 main', async ({ page }) => {
+  await mount(page, { todo: { ...FINISHED, phase: 'waiting_merge' } });
   await openTask(page);
-  await expect(ship(page)).toHaveAttribute('data-state', 'ready');
-  await expect(ship(page).getByTestId('task-ship-summary')).toHaveText('3 个文件 · 合并到 main');
-  await expect(shipButton(page)).toHaveCount(0);
-  // The receipt is the changes above the composer now, not a 「调用了 git_receipt」 step in the conversation.
+  await expect(page.getByTestId('task-ship')).toHaveCount(0);
+  await expect(page.getByTestId('task-stream-status')).toContainText('待合并');
   await expect(page.getByTestId('task-stream-panel').getByText('git_receipt')).toHaveCount(0);
-  await ship(page).getByTestId('task-ship-files').click();
-  await expect(ship(page).getByTestId('task-ship-file')).toHaveCount(3);
+  await changesToggle(page).click();
+  await expect(changesPanel(page)).toHaveAttribute('data-state', 'ready');
+  await expect(changesPanel(page).getByTestId('task-changes-status')).toHaveText('3 个改动文件 · 待合并');
+  await expect(changesPanel(page).getByTestId('task-changes-file-row')).toHaveCount(3);
 
   await emitTodo(page, { ...FINISHED, phase: 'building', v: 2, ship: { state: 'shipping', target: 'main', at: Date.now() } });
-  await expect(ship(page)).toHaveAttribute('data-state', 'shipping');
-  await expect(ship(page).getByTestId('task-ship-summary')).toHaveText('3 个文件 · 正在合并到 main');
-  await expect(shipButton(page)).toHaveCount(0);
+  await expect(changesPanel(page)).toHaveAttribute('data-state', 'shipping');
+  await expect(changesPanel(page).getByTestId('task-changes-status')).toHaveText('正在合并到 main');
 
   await emitTodo(page, {
     ...FINISHED,
+    phase: 'done',
     v: 3,
     ship: { state: 'shipped', target: 'main', headSha: SHIPPED_SHA, at: Date.now() },
   });
-  await expect(ship(page)).toHaveAttribute('data-state', 'shipped');
-  await expect(ship(page).getByTestId('task-ship-summary')).toHaveText('已合并到 main · 8d41c0e');
-  await expect(shipButton(page)).toHaveCount(0);
+  await expect(page.getByTestId('task-stream-status')).toContainText('已完成');
+  await expect(changesPanel(page)).toHaveAttribute('data-state', 'shipped');
+  await expect(changesPanel(page).getByTestId('task-changes-status')).toHaveText('已合并到 main · 8d41c0e');
 });
 
 test('a later turn that adds no commits keeps 已合并, without 合并 again', async ({ page }) => {
@@ -130,15 +130,14 @@ test('a later turn that adds no commits keeps 已合并, without 合并 again', 
       record(7, 'lifecycle', { event: 'turn_ended' }, 2),
       record(8, 'user', { text: '只回复 ok', clientMessageId: 'cm-2' }, 3),
       record(9, 'assistant', { text: 'ok', messageId: 'reply-3' }, 3),
-      // the runner's receipt still counts the commit against the task's original base
       receiptRecord(10, { headSha: SHIPPED_SHA, ahead: 1 }, 3),
       record(11, 'lifecycle', { event: 'turn_ended' }, 3),
     ],
   });
   await openTask(page);
   await expect(page.getByText('ok', { exact: true })).toBeVisible();
-  await expect(ship(page)).toHaveAttribute('data-state', 'shipped');
-  await expect(ship(page).getByTestId('task-ship-button')).toHaveCount(0);
+  await changesToggle(page).click();
+  await expect(changesPanel(page)).toHaveAttribute('data-state', 'shipped');
 });
 
 test('a ship that fell back to a pull request links the PR and says why', async ({ page }) => {
@@ -156,10 +155,12 @@ test('a ship that fell back to a pull request links the PR and says why', async 
     },
   });
   await openTask(page);
-  await expect(ship(page)).toHaveAttribute('data-state', 'pull-request');
-  const link = ship(page).getByRole('link', { name: 'PR #42' });
+  await changesToggle(page).click();
+  await expect(changesPanel(page)).toHaveAttribute('data-state', 'pull-request');
+  await expect(changesPanel(page).getByTestId('task-changes-status')).toHaveText('PR #42');
+  const link = changesPanel(page).getByRole('link', { name: '打开 Pull Request' });
   await expect(link).toHaveAttribute('href', 'https://github.com/acme/board/pull/42');
-  await expect(ship(page).getByTestId('task-ship-reason')).toHaveText('分支 main 开启了分支保护，拒绝直接合并。');
+  await expect(changesPanel(page).getByTestId('task-changes-pr')).toContainText('分支 main 开启了分支保护，拒绝直接合并。');
 });
 
 test('the ship turn reads as 开始合并, not as a message the owner wrote', async ({ page }) => {
@@ -169,7 +170,6 @@ test('the ship turn reads as 开始合并, not as a message the owner wrote', as
     records: [
       ...FINISHED_RECORDS,
       record(5, 'user', { text: prompt, clientMessageId: 'ship-ship_1' }, 1),
-      // the resumed runtime records its own prompt of the instruction, then echoes it
       record(6, 'user', { requestId: 'r-ship', control: 'prompt', input: prompt }, 2),
       record(7, 'user', { event: 'user_message', frameType: 'message_start', input: prompt, evidence: 'acknowledged' }, 2),
       record(8, 'assistant', { text: '已推送到 main。', messageId: 'reply-2' }, 2),
@@ -182,21 +182,23 @@ test('the ship turn reads as 开始合并, not as a message the owner wrote', as
   await expect(page.getByTestId('chief-note').filter({ hasText: '开始合并' })).toBeVisible();
 });
 
-test('a failed ship says why in plain words without an interactive retry button', async ({ page }) => {
+test('a failed ship stays waiting_merge and explains why inside the changes panel', async ({ page }) => {
   await mount(page, {
     todo: {
       ...FINISHED,
+      phase: 'waiting_merge',
       ship: { state: 'failed', target: 'main', reason: '本地仓库工作区存在未提交改动，已拒绝合并以保护当前工作区。', at: Date.now() },
     },
   });
   await openTask(page);
-  await expect(ship(page)).toHaveAttribute('data-state', 'failed');
-  await expect(ship(page).getByTestId('task-ship-summary')).toHaveText('未能合并到 main');
-  await expect(ship(page).getByTestId('task-ship-reason')).toHaveText('本地仓库工作区存在未提交改动，已拒绝合并以保护当前工作区。');
-  await expect(shipButton(page)).toHaveCount(0);
+  await expect(page.getByTestId('task-stream-status')).toContainText('待合并');
+  await changesToggle(page).click();
+  await expect(changesPanel(page)).toHaveAttribute('data-state', 'failed');
+  await expect(changesPanel(page).getByTestId('task-changes-status')).toHaveText('未能合并');
+  await expect(changesPanel(page).getByTestId('task-changes-reason')).toContainText('本地仓库工作区存在未提交改动，已拒绝合并以保护当前工作区。');
 });
 
-test('change summary is absent when the task left nothing to ship', async ({ page }) => {
+test('change toggle is absent when the task left nothing to ship', async ({ page }) => {
   await mount(page, {
     records: [
       FINISHED_RECORDS[0],
@@ -207,14 +209,14 @@ test('change summary is absent when the task left nothing to ship', async ({ pag
   });
   await openTask(page);
   await expect(page.getByText('已修复：拖拽结束后重新计算两列的计数。')).toBeVisible();
-  await expect(ship(page)).toHaveCount(0);
+  await expect(changesToggle(page)).toHaveCount(0);
 });
 
-test('合并 is absent on a task whose project has no repository', async ({ page }) => {
+test('change toggle is absent on a task whose project has no repository', async ({ page }) => {
   await mount(page, { project: PROJECT });
   await openTask(page);
   await expect(page.getByText('已修复：拖拽结束后重新计算两列的计数。')).toBeVisible();
-  await expect(ship(page)).toHaveCount(0);
+  await expect(changesToggle(page)).toHaveCount(0);
 });
 
 test('a project sets its 合并方式, sent as written, and clearing it returns to the default', async ({ page }) => {

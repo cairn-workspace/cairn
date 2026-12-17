@@ -185,10 +185,9 @@ const SCENARIOS: readonly ScenarioDef[] = [
 async function captureScenario(
   page: Page,
   scenario: ScenarioDef,
-  mode: 'before' | 'optionB',
   width: 1440 | 390,
   theme: 'light' | 'dark',
-  tag = mode,
+  tag: string,
 ) {
   await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
   await page.emulateMedia({ colorScheme: theme });
@@ -221,24 +220,20 @@ async function captureScenario(
       return undefined;
     },
   );
-  await page.goto(`/app?pane=tasks&task=${TASK.id}&changesUi=${mode}`);
+  await page.goto(`/app?pane=tasks&task=${TASK.id}`);
   await page.evaluate((selectedTheme) => {
     document.documentElement.classList.toggle('dark', selectedTheme === 'dark');
   }, theme);
   await expect(page.getByTestId('task-stream-panel').getByText('修复看板拖拽后两列计数不刷新的问题')).toBeVisible();
 
-  if (mode !== 'before') {
-    if (scenario.hasChanges) {
-      const toggle = page.getByTestId('task-changes-toggle');
-      await expect(toggle).toBeVisible();
-      await toggle.click();
-      await expect(page.getByTestId('task-changes-panel')).toBeVisible();
-      await expect(page.getByTestId('task-changes-ship-button')).toHaveCount(0);
-    } else {
-      await expect(page.getByTestId('task-changes-toggle')).toHaveCount(0);
-    }
+  if (scenario.hasChanges) {
+    const toggle = page.getByTestId('task-changes-toggle');
+    await expect(toggle).toBeVisible();
+    await toggle.click();
+    await expect(page.getByTestId('task-changes-panel')).toBeVisible();
+    await expect(page.getByTestId('task-changes-ship-button')).toHaveCount(0);
   } else {
-    await expect(page.getByTestId('task-ship-button')).toHaveCount(0);
+    await expect(page.getByTestId('task-changes-toggle')).toHaveCount(0);
   }
 
   mkdirSync(SHOT_DIR, { recursive: true });
@@ -254,13 +249,8 @@ test('capture all s186 real changes panel screenshots', async ({ page }) => {
   for (const scenario of SCENARIOS) {
     for (const width of widths) {
       for (const theme of themes) {
-        await captureScenario(page, scenario, 'optionB', width, theme, DIR_TAG);
+        await captureScenario(page, scenario, width, theme, DIR_TAG);
       }
     }
-  }
-  if (!SKIP_BEFORE) {
-    await captureScenario(page, SCENARIOS[0], 'before', 1440, 'light', 'before');
-    await captureScenario(page, SCENARIOS[0], 'before', 1440, 'dark', 'before');
-    await captureScenario(page, SCENARIOS[0], 'before', 390, 'light', 'before');
   }
 });

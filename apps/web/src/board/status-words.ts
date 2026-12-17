@@ -2,6 +2,7 @@ import type { ThreadReportContent } from '@cairn/shared';
 
 export const STATUS_WORDS = {
   needsYou: '待你决定',
+  waitingMerge: '待合并',
   running: '运行中',
   waitingChecks: '等待检查',
   waitingQuota: '额度用完',

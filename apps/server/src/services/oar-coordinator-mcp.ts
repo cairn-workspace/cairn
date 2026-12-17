@@ -1293,7 +1293,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       .where(and(eq(todo.teamId, deps.teamId), eq(todo.latestBuildId, sessionId)))
       .get();
     if (!linked) return;
-    if (linked.phase === 'done' || linked.phase === 'stopped' || linked.phase === 'failed') {
+    if (
+      linked.phase === 'done' ||
+      linked.phase === 'waiting_merge' ||
+      linked.phase === 'stopped' ||
+      linked.phase === 'failed'
+    ) {
       const at = Date.now();
       deps.db
         .update(todo)

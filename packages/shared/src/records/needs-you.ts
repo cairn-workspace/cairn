@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { todoRecordSchema } from './todo.js';
 
-export const NEEDS_YOU_REASONS = ['question', 'confirm', 'handoff'] as const;
+export const NEEDS_YOU_REASONS = ['question', 'confirm', 'waiting_merge', 'handoff'] as const;
 export const needsYouReasonSchema = z.enum(NEEDS_YOU_REASONS);
 export type NeedsYouReason = z.infer<typeof needsYouReasonSchema>;
 

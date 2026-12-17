@@ -454,15 +454,6 @@ export function settleOarSessionShipIfPending(input: {
     });
   }
 
-  // Ensure a finished task whose ship turn failed remains in `done` phase so the owner can retry Ship.
-  const todoRow = input.db.select().from(todo).where(eq(todo.latestBuildId, input.sessionId)).get();
-  if (todoRow?.hasChanges && todoRow.phase !== 'done') {
-    input.db
-      .update(todo)
-      .set({ phase: 'done', phaseAt: at, v: todoRow.v + 1 })
-      .where(eq(todo.id, todoRow.id))
-      .run();
-  }
   publishLinkedTodoForSession(input.db, input.hub, input.sessionId);
   return settled;
 }

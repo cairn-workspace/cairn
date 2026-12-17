@@ -1635,61 +1635,9 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   }
 }
 
-@keyframes task-ref-draw {
-  from {
-    stroke-dashoffset: 1;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  [data-slot="task-ref-guide"] {
-    transition: color var(--dur-fast) var(--ease-standard);
-  }
-
-  [data-slot="task-ref-trunk"],
-  [data-slot="task-ref-elbow"],
-  [data-slot="task-ref-stem"] {
-    transition: stroke var(--dur-fast) var(--ease-standard);
-  }
-}
-
-[data-slot="task-ref-line"][data-hl] [data-slot="task-ref-elbow"],
-[data-slot="task-ref-trunk"][data-hl],
-[data-slot="task-ref-guide"][data-hl] [data-slot="task-ref-stem"] {
-  stroke: var(--tint-working-ink);
-}
-
 [data-slot="task-mention"][data-hl] {
   background-color: var(--menu-hover);
   text-decoration: underline;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  [data-slot="task-ref-guide"][data-grow] [data-slot="task-ref-stem"] {
-    stroke-dasharray: 1 2;
-    animation: task-ref-draw 60ms linear both;
-  }
-
-  [data-slot="task-ref-line"][data-grow] [data-slot="task-ref-trunk"],
-  [data-slot="task-ref-line"][data-grow] [data-slot="task-ref-elbow"] {
-    stroke-dasharray: 1 2;
-    animation: task-ref-draw 220ms var(--ease-standard) both;
-    animation-delay: calc(var(--grow-delay, 0ms) + 60ms);
-  }
-
-  [data-slot="task-ref-line"][data-grow] [data-slot="task-ref-trunk"] {
-    animation-duration: 150ms;
-    animation-timing-function: linear;
-    animation-delay: var(--grow-delay, 0ms);
-  }
-
-  [data-slot="task-ref-line"][data-grow] [data-slot="task-ref-elbow"][data-end] {
-    animation-duration: 320ms;
-    animation-delay: var(--grow-delay, 0ms);
-  }
 }
 
 @keyframes spiral-trace {

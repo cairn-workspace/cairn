@@ -26,14 +26,6 @@ function opensAs(item: GroupedRow['item']): Author {
   return null;
 }
 
-function opensWithLeadingChrome(
-  item: GroupedRow['item'],
-  startedBy: ReadonlyMap<GroupedRow['item'], readonly string[]> | undefined,
-): boolean {
-  if (item.kind !== 'robot' && item.kind !== 'streaming') return false;
-  return (startedBy?.get(item)?.length ?? 0) > 0;
-}
-
 function bubbleEdges(markdown: string | undefined): { first: boolean; last: boolean } {
   if (typeof markdown !== 'string' || !mayContainUnbubbledBlock(markdown)) {
     return { first: true, last: true };
@@ -61,7 +53,6 @@ export function bubbleRuns(
   options?: BubbleRunOptions,
 ): BubbleRun[] {
   const cardFailure = options?.cardFailure ?? null;
-  const startedBy = options?.startedBy;
   const runs: BubbleRun[] = rows.map(() => ({ joinsPrev: false, joinsNext: false }));
   let clock = previousAt;
   let prevVisibleIdx = -1;
@@ -75,13 +66,7 @@ export function bubbleRuns(
     if (at !== null) clock = at;
     const author = opensAs(item);
     const prevItem = prevVisibleIdx >= 0 ? rows[prevVisibleIdx]?.item : undefined;
-    if (
-      author !== null &&
-      prevItem !== undefined &&
-      opensAs(prevItem) === author &&
-      !divided &&
-      !opensWithLeadingChrome(item, startedBy)
-    ) {
+    if (author !== null && prevItem !== undefined && opensAs(prevItem) === author && !divided) {
       const prevRun = runs[prevVisibleIdx];
       const currRun = runs[n];
       if (meetsAtBlock(prevItem, item)) {

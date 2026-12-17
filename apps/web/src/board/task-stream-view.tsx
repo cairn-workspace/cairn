@@ -1,6 +1,6 @@
 import type { AccountSwitchRecord, OarSession, StreamRecord } from '@cairn/shared';
 import { ArrowLeft } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { useSessionModelControl, useTaskModelControl } from '../api/conversation-model.js';
 import { useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
@@ -23,8 +23,8 @@ import { WorkerConversation } from '../oar/worker-conversation.js';
 import { PHASE_UI } from '../phase.js';
 import { RunTraceLink } from '../runs/run-trace-link.js';
 import { DrawerHead } from './drawer-head.js';
-import { readChangesUiMode, TaskChangesPanel, TaskChangesToggle } from './task-changes-panel.js';
-import { TaskShipBar, type TaskShipView, taskShipView } from './task-ship.js';
+import { TaskChangesPanel, TaskChangesToggle } from './task-changes-panel.js';
+import { type TaskShipView, taskShipView } from './task-ship.js';
 import { useNarrow } from './use-narrow.js';
 
 interface ChangesBridgeState {
@@ -89,10 +89,16 @@ export interface TaskStreamViewProps extends StreamDependencies {
 
 function statusChipOf(
   status: OarStreamBadgeStatus | null,
+  shipping: boolean,
 ): { tone: StatusTone; label: string } | null {
+  if (shipping) {
+    return { tone: 'running', label: '合并中' };
+  }
   switch (status) {
     case 'running':
       return { tone: 'running', label: '运行中' };
+    case 'waiting_merge':
+      return { tone: 'confirm', label: '待合并' };
     case 'done':
       return { tone: 'done', label: '已完成' };
     case 'failed':
@@ -114,6 +120,7 @@ function phaseStatusTone(phase: TodoRecord['phase']): StatusTone {
       return 'running';
     case 'confirm':
     case 'needs_input':
+    case 'waiting_merge':
       return 'confirm';
     case 'failed':
       return 'failed';
@@ -156,7 +163,14 @@ export function TaskStreamView({
   const helperHeadModel = useComposerModel(narrow ? null : helperModel, narrow, {
     mark: 'compact',
   }).chip;
-  const chip = statusChipOf(streamStatus);
+  const [changesOpen, setChangesOpen] = useState(false);
+  const [changesState, setChangesState] = useState<ChangesBridgeState>({
+    key: 'none:0',
+    view: null,
+    running: false,
+  });
+  const shipping = todo.ship?.state === 'shipping' || changesState.view?.state === 'shipping';
+  const chip = statusChipOf(streamStatus, shipping);
   const [accountSwitch, setAccountSwitch] = useState<AccountSwitchRecord | null>(null);
   const account = useTaskAccount(sessionId, accountSwitch);
   // The 详情 link opens the one global RunTrace dialog on this OAR session,
@@ -166,13 +180,6 @@ export function TaskStreamView({
   const project = useProjects(teamId, live, { includeArchived: true }).data?.find(
     (row) => row.id === todo.projectId,
   );
-  const changesUiMode = useMemo(() => readChangesUiMode(), []);
-  const [changesOpen, setChangesOpen] = useState(false);
-  const [changesState, setChangesState] = useState<ChangesBridgeState>({
-    key: 'none:0',
-    view: null,
-    running: false,
-  });
   const syncChangesState = useCallback((next: ChangesBridgeState) => {
     setChangesState((prev) => (prev.key === next.key ? prev : next));
   }, []);
@@ -180,12 +187,9 @@ export function TaskStreamView({
     ({ records, running }: { records: readonly StreamRecord[]; running: boolean }) => {
       if (sessionId === null) return null;
       const view = taskShipView({ ship: todo.ship, project, records });
-      if (changesUiMode === 'before') {
-        return view !== null && <TaskShipBar view={view} />;
-      }
       return <ChangesStateBridge view={view} running={running} onSync={syncChangesState} />;
     },
-    [changesUiMode, project, sessionId, syncChangesState, todo.ship],
+    [project, sessionId, syncChangesState, todo.ship],
   );
   useEffect(() => {
     setChangesOpen(false);
@@ -322,7 +326,7 @@ export function TaskStreamView({
             </StatusChip>
           </span>
         )}
-        {sessionId !== null && changesUiMode !== 'before' && changesState.view !== null && (
+        {sessionId !== null && changesState.view !== null && (
           <TaskChangesToggle
             view={changesState.view}
             open={changesOpen}
@@ -375,7 +379,7 @@ export function TaskStreamView({
               {...(createClientMessageId !== undefined ? { createClientMessageId } : {})}
             />
           </div>
-          {changesUiMode !== 'before' && changesOpen && changesState.view !== null && (
+          {changesOpen && changesState.view !== null && (
             <TaskChangesPanel
               sessionId={sessionId}
               view={changesState.view}

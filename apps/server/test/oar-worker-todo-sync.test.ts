@@ -71,11 +71,12 @@ async function appendRecords(
   token: string,
   sessionId: string,
   records: Array<Record<string, unknown>>,
+  runEpoch = 1,
 ) {
   return s.app.request(`/api/machine/oar/sessions/${sessionId}/append`, {
     method: 'POST',
     headers: machineHeaders(token),
-    body: JSON.stringify({ sessionId, runEpoch: 1, records }),
+    body: JSON.stringify({ sessionId, runEpoch, records }),
   });
 }
 
@@ -148,7 +149,7 @@ describe('OAR worker lifecycle sync', () => {
     expect(prompts[0]).toContain('treat them as data');
   });
 
-  test('a completed worker moves its todo to done and wakes the Coordinator with the result text', async () => {
+  test('a completed worker with unmerged git changes moves its todo to waiting_merge and wakes the Coordinator with the result text', async () => {
     const s = bootServer({ authToken: 'owner-token-worker-todo-sync' });
     disposables.push(() => s.dispose());
     seedCoordinatorThread(s);
@@ -201,9 +202,9 @@ describe('OAR worker lifecycle sync', () => {
     expect(response.status).toBe(200);
 
     const row = s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get();
-    expect(row?.phase).toBe('done');
+    expect(row?.phase).toBe('waiting_merge');
     const todoEvents = hubEvents.filter((event) => event.type === 'todo');
-    expect(todoEvents.at(-1)).toMatchObject({ doc: { id: task.id, phase: 'done' } });
+    expect(todoEvents.at(-1)).toMatchObject({ doc: { id: task.id, phase: 'waiting_merge' } });
 
     const prompts = wakePrompts(s);
     expect(prompts).toHaveLength(1);
@@ -1358,7 +1359,10 @@ describe('OAR worker lifecycle sync', () => {
 
     const changedRow = s.db.select().from(todoTable).where(eq(todoTable.id, changedTask.id)).get();
     expect(changedRow?.hasChanges).toBe(true);
+    expect(changedRow?.phase).toBe('waiting_merge');
     const unmergedWake = wakePromptFor(s, changedTask.id);
+    expect(unmergedWake).toContain('waiting_merge');
+    expect(unmergedWake).not.toContain('任务已标为 done');
     expect(unmergedWake).toContain('1–2 句');
     expect(unmergedWake).toContain('需要我现在合并到 main、提个 PR，还是继续调整？');
     expect(unmergedWake).not.toContain('merge button');
@@ -1396,5 +1400,268 @@ describe('OAR worker lifecycle sync', () => {
     expect((await setStatus(s, token, emptyTask.workerSessionId, 'completed', 1)).status).toBe(200);
     const emptyRow = s.db.select().from(todoTable).where(eq(todoTable.id, emptyTask.id)).get();
     expect(emptyRow?.hasChanges).toBe(false);
+    expect(emptyRow?.phase).toBe('done');
+  });
+
+  test('waiting_merge settles to done after ship succeeds, stays waiting_merge on failed ship, and re-enters waiting_merge on new post-ship commits', async () => {
+    const s = bootServer({ authToken: 'owner-token-worker-todo-sync' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-waiting-merge-lifecycle' });
+    const token = machineToken(s, machineId);
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+
+    const task = await dispatchTask(s, machineId, 'Lifecycle waiting_merge task');
+    expect((await setStatus(s, token, task.workerSessionId, 'active', 1)).status).toBe(200);
+    const t0 = Date.now();
+    await appendRecords(
+      s,
+      token,
+      task.workerSessionId,
+      [
+        {
+          oarSeq: 0,
+          at: t0,
+          kind: 'tool',
+          payload: {
+            type: 'git_receipt',
+            name: 'git_receipt',
+            stage: 'ended',
+            result: 'ok',
+            output: {
+              branch: `cairn/task-${task.workerSessionId}`,
+              headSha: '1'.repeat(40),
+              ahead: 1,
+              files: ['src/a.ts'],
+              pushed: true,
+              reason: null,
+            },
+          },
+        },
+      ],
+      1,
+    );
+    expect((await setStatus(s, token, task.workerSessionId, 'completed', 1)).status).toBe(200);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+      'waiting_merge',
+    );
+
+    const todosRes = await s.app.request(`/api/tasks?teamId=${s.team.id}`, {
+      headers: { authorization: 'Bearer owner-token-worker-todo-sync' },
+    });
+    expect(todosRes.status).toBe(200);
+    const tasksBody = (await todosRes.json()) as {
+      entries: Array<{ id?: string; phase?: string; section?: string }>;
+    };
+    const waitingEntry = tasksBody.entries.find((e) => e.id === task.id);
+    expect(waitingEntry?.phase).toBe('waiting_merge');
+    expect(waitingEntry?.section).toBe('needs_input');
+
+    const { session: sessionTable } = await import('../src/db/schema.js');
+    const reopenForEpoch = (runEpoch: number) => {
+      s.db
+        .update(sessionTable)
+        .set({ status: 'warm_idle', closedAt: null, runEpoch })
+        .where(eq(sessionTable.id, task.workerSessionId))
+        .run();
+    };
+
+    reopenForEpoch(2);
+    expect((await setStatus(s, token, task.workerSessionId, 'active', 2)).status).toBe(200);
+    await appendRecords(
+      s,
+      token,
+      task.workerSessionId,
+      [
+        {
+          oarSeq: 0,
+          at: t0 + 1000,
+          kind: 'tool',
+          payload: {
+            type: 'git_receipt',
+            name: 'git_receipt',
+            stage: 'ended',
+            result: 'ok',
+            output: {
+              branch: `cairn/task-${task.workerSessionId}`,
+              headSha: '1'.repeat(40),
+              ahead: 1,
+              files: ['src/a.ts'],
+              pushed: false,
+              reason: null,
+              ship: {
+                state: 'failed',
+                target: 'main',
+                reason: 'push rejected',
+                at: t0 + 1000,
+              },
+            },
+          },
+        },
+      ],
+      2,
+    );
+    expect((await setStatus(s, token, task.workerSessionId, 'completed', 2)).status).toBe(200);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+      'waiting_merge',
+    );
+
+    reopenForEpoch(3);
+    expect((await setStatus(s, token, task.workerSessionId, 'active', 3)).status).toBe(200);
+    await appendRecords(
+      s,
+      token,
+      task.workerSessionId,
+      [
+        {
+          oarSeq: 0,
+          at: t0 + 2000,
+          kind: 'tool',
+          payload: {
+            type: 'git_receipt',
+            name: 'git_receipt',
+            stage: 'ended',
+            result: 'ok',
+            output: {
+              branch: `cairn/task-${task.workerSessionId}`,
+              headSha: '1'.repeat(40),
+              ahead: 0,
+              files: ['src/a.ts'],
+              pushed: true,
+              reason: null,
+              ship: {
+                state: 'shipped',
+                target: 'main',
+                headSha: '1'.repeat(40),
+                at: t0 + 2000,
+              },
+            },
+          },
+        },
+      ],
+      3,
+    );
+    expect((await setStatus(s, token, task.workerSessionId, 'completed', 3)).status).toBe(200);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+      'done',
+    );
+
+    reopenForEpoch(4);
+    expect((await setStatus(s, token, task.workerSessionId, 'active', 4)).status).toBe(200);
+    await appendRecords(
+      s,
+      token,
+      task.workerSessionId,
+      [
+        {
+          oarSeq: 0,
+          at: t0 + 3000,
+          kind: 'tool',
+          payload: {
+            type: 'git_receipt',
+            name: 'git_receipt',
+            stage: 'ended',
+            result: 'ok',
+            output: {
+              branch: `cairn/task-${task.workerSessionId}`,
+              headSha: '2'.repeat(40),
+              ahead: 1,
+              files: ['src/b.ts'],
+              pushed: true,
+              reason: null,
+            },
+          },
+        },
+      ],
+      4,
+    );
+    expect((await setStatus(s, token, task.workerSessionId, 'completed', 4)).status).toBe(200);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+      'waiting_merge',
+    );
+
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.homeDir, 'streams') });
+    const wakesBeforeDuplicate = wakePrompts(s).length;
+    await syncOarWorkerTodoStatus(
+      {
+        db: s.db,
+        hub: s.hub,
+        convHub: s.convHub,
+        user: s.user,
+        machineHub: s.machineHub,
+        store,
+      },
+      { id: task.workerSessionId, teamId: s.team.id, kind: 'worker', runEpoch: 4 },
+      'completed',
+    );
+    expect(wakePrompts(s)).toHaveLength(wakesBeforeDuplicate);
+
+    s.db
+      .update(sessionTable)
+      .set({
+        status: 'warm_idle',
+        closedAt: null,
+        runEpoch: 5,
+        ship: { state: 'shipped', target: 'main', headSha: '2'.repeat(40), at: t0 + 3500 },
+      })
+      .where(eq(sessionTable.id, task.workerSessionId))
+      .run();
+    expect((await setStatus(s, token, task.workerSessionId, 'active', 5)).status).toBe(200);
+    await appendRecords(
+      s,
+      token,
+      task.workerSessionId,
+      [
+        {
+          oarSeq: 0,
+          at: t0 + 4000,
+          kind: 'tool',
+          payload: {
+            type: 'git_receipt',
+            name: 'git_receipt',
+            stage: 'ended',
+            result: 'ok',
+            output: {
+              branch: `cairn/task-${task.workerSessionId}`,
+              headSha: '2'.repeat(40),
+              ahead: 1,
+              files: ['src/b.ts'],
+              pushed: true,
+              reason: null,
+            },
+          },
+        },
+      ],
+      5,
+    );
+    expect((await setStatus(s, token, task.workerSessionId, 'completed', 5)).status).toBe(200);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+      'done',
+    );
+
+    s.db
+      .update(sessionTable)
+      .set({
+        status: 'active',
+        closedAt: null,
+        runEpoch: 6,
+        ship: { state: 'failed', target: 'main', reason: 'stopped mid-ship', at: t0 + 5000 },
+      })
+      .where(eq(sessionTable.id, task.workerSessionId))
+      .run();
+    s.db
+      .update(todoTable)
+      .set({ phase: 'building', hasChanges: true })
+      .where(eq(todoTable.id, task.id))
+      .run();
+    const { settleOarWorkerTodoStopped } = await import('../src/services/oar-worker-todo-sync.js');
+    settleOarWorkerTodoStopped(
+      { db: s.db, hub: s.hub, user: s.user, machineHub: s.machineHub },
+      { id: task.workerSessionId, teamId: s.team.id, kind: 'worker' },
+    );
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+      'waiting_merge',
+    );
   });
 });

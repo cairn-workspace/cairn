@@ -14,6 +14,7 @@ const SECTION: Record<TodoRecord['phase'], Pick<TodoRecord, 'section' | 'owner'>
   building: { section: 'working', owner: null },
   confirm: { section: 'needs_input', owner: 'owner' },
   needs_input: { section: 'needs_input', owner: 'owner' },
+  waiting_merge: { section: 'needs_input', owner: 'owner' },
   failed: { section: 'working', owner: 'coordinator' },
   done: { section: 'resolved', owner: null },
   stopped: { section: 'resolved', owner: null },

@@ -112,6 +112,10 @@ export const UI_SHARED = {
     zh: 'agent 问了问题，等按 requestId 回答',
     en: 'The agent asked a question; the answer is matched by requestId',
   },
+  'phase.waiting_merge.semantics': {
+    zh: '代码改动已就绪，等待合并',
+    en: 'Code changes ready, waiting to merge',
+  },
   'phase.done.semantics': {
     zh: '已接受，若选了则已合并',
     en: 'Accepted, and merged if merge was chosen',

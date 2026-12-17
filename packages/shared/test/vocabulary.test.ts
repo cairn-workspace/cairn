@@ -60,6 +60,7 @@ describe('phase values authoritative single source (02 §4.1, locked)', () => {
       'confirm',
       'building',
       'needs_input',
+      'waiting_merge',
       'done',
       'failed',
       'stopped',

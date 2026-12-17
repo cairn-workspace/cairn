@@ -75,8 +75,8 @@ test.describe('lazy face zero change (#741 negative case)', () => {
     await expect(stream.getByTestId('chief-msg').locator('> svg')).toHaveCount(0);
 
     const links = stream.getByRole('link');
-    await expect(links).toHaveCount(2);
-    await expect(stream.getByTestId('chief-task-trunk').getByRole('link')).toHaveCount(1);
+    await expect(links).toHaveCount(1);
+    await expect(stream.getByTestId('chief-task-trunk')).toHaveCount(0);
     for (const link of await links.all())
       await expect(link).toHaveAttribute('href', /[?&]thread=r3-contributing$/);
     await expect(stream).not.toContainText('r5-scribe');

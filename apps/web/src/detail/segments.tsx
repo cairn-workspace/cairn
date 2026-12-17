@@ -255,6 +255,7 @@ const PHASE_TONE: Record<Phase, StatusTone> = {
   building: 'working',
   confirm: 'wait',
   needs_input: 'wait',
+  waiting_merge: 'wait',
   failed: 'fail',
   done: 'quiet',
   stopped: 'quiet',
@@ -298,6 +299,7 @@ const TASK_GLYPH: Record<Phase, { glyph: GlyphKind; ink: string }> = {
   building: RUN_GLYPH,
   confirm: WAIT_GLYPH,
   needs_input: WAIT_GLYPH,
+  waiting_merge: WAIT_GLYPH,
   failed: { glyph: 'failed', ink: 'text-tint-fail-ink' },
   done: { glyph: 'done', ink: QUIET_GLYPH },
   stopped: { glyph: 'closed', ink: QUIET_GLYPH },
@@ -352,30 +354,58 @@ export function useStartsAfter(todoId: string, phase: Phase | undefined): string
 }
 
 const TASK_WORD_CLS =
-  'mx-0.5 inline-flex max-w-[min(22em,calc(100%-20px))] cursor-pointer items-baseline rounded-(--radius-tile) pr-px align-baseline font-sans text-ui font-medium text-foreground no-underline decoration-current/40 underline-offset-3 hover:bg-(--menu-hover) hover:underline focus-visible:underline';
+  'mx-0.5 inline-flex max-w-[min(24em,calc(100%-8px))] cursor-pointer items-center gap-1 rounded-(--radius-tile) bg-group px-1.5 py-px align-baseline font-sans text-ui font-medium text-foreground no-underline transition-colors duration-(--dur-fast) hover:bg-(--menu-hover) focus-visible:bg-(--menu-hover)';
 
-function TaskWord({ todoId, label, href }: { todoId: string; label: string; href: string }) {
+const INLINE_STATUS_PHASES: ReadonlySet<Phase> = new Set([
+  'planning',
+  'building',
+  'confirm',
+  'needs_input',
+  'waiting_merge',
+  'failed',
+]);
+
+export function TaskWord({
+  todoId,
+  label,
+  href,
+  live = false,
+}: {
+  todoId: string;
+  label: string;
+  href: string;
+  live?: boolean;
+}) {
   const { t } = useI18n();
   const glance = useContext(TodoGlanceContext)?.get(todoId);
-  const phase = glance?.phase;
-  const startsAfter = useStartsAfter(todoId, phase);
+  const rawPhase = glance?.phase;
+  const displayPhase = live && rawPhase === 'done' ? 'building' : rawPhase;
+  const startsAfter = useStartsAfter(todoId, displayPhase);
   const execSummary = taskExecutionDisplay(glance?.execution)?.summary ?? null;
   const unread = useContext(ThreadUnreadContext)?.has(todoId) === true;
   const signal = useTaskRefSignal(todoId);
   const openTaskClick = useOpenTaskClick(todoId);
+  const waitNotice =
+    startsAfter ??
+    (glance?.waitingOn?.on === 'machine'
+      ? t('等待执行机上线')
+      : glance?.waitingOn?.on === 'quota'
+        ? t('等待额度恢复')
+        : null);
   const lines = [
     label,
-    phase === undefined ? null : t(PHASE_UI[phase].chip),
+    displayPhase === undefined ? null : t(PHASE_UI[displayPhase].chip),
     execSummary,
-    startsAfter ?? null,
+    displayPhase === 'failed' ? (glance?.failureReason ?? null) : waitNotice,
   ].filter((line): line is string => line !== null);
+  const showInlineStatus = displayPhase !== undefined && INLINE_STATUS_PHASES.has(displayPhase);
   return (
     <Tooltip>
       <TooltipTrigger
         render={
           <Link
             to={href}
-            data-phase={phase}
+            data-phase={displayPhase}
             data-slot="task-mention"
             data-testid="task-mention"
             data-hl={signal.hovered ? '' : undefined}
@@ -389,16 +419,28 @@ function TaskWord({ todoId, label, href }: { todoId: string; label: string; href
           />
         }
       >
-        {phase !== undefined && (
-          <TaskGlyph phase={phase} label={t(PHASE_UI[phase].chip)} className="mr-1 self-center" />
+        {displayPhase !== undefined && (
+          <TaskGlyph
+            phase={displayPhase}
+            label={t(PHASE_UI[displayPhase].chip)}
+            className="shrink-0"
+          />
         )}
         <span className="min-w-0 truncate">{label}</span>
+        {showInlineStatus && (
+          <span
+            data-slot="task-mention-status"
+            className={cn('shrink-0 text-caption font-normal', taskStatusInk(displayPhase))}
+          >
+            {t(PHASE_UI[displayPhase].chip)}
+          </span>
+        )}
         {unread && (
           <span
             role="img"
             aria-label={t('有新动态')}
             data-slot="task-mention-unread"
-            className="ml-1 size-1.5 flex-none self-center rounded-full bg-(--card-button)"
+            className="size-1.5 flex-none rounded-full bg-(--card-button)"
           />
         )}
       </TooltipTrigger>

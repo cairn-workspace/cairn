@@ -121,6 +121,30 @@ export function taskRowCopy(
   const waiting = waitPhrase(todo);
   switch (section) {
     case 'needs_input': {
+      if (todo.phase === 'waiting_merge') {
+        const what: Phrase =
+          todo.ship?.state === 'failed'
+            ? (() => {
+                const raw = todo.ship.reason?.trim() ?? '';
+                const firstLine = raw.split('\n')[0] ?? '';
+                const summary = firstLine.length > 64 ? `${firstLine.slice(0, 63)}…` : firstLine;
+                return summary !== ''
+                  ? { key: '合并未能完成：{reason}', params: { reason: summary } }
+                  : { key: '合并未能完成，可重试或继续调整' };
+              })()
+            : todo.ship?.target != null && todo.ship.target.trim() !== ''
+              ? {
+                  key: '代码改动已就绪，待合并到 {target}',
+                  params: { target: todo.ship.target.trim() },
+                }
+              : { key: '代码改动已就绪，待合并' };
+        return {
+          ...base,
+          word: '待合并',
+          what,
+          where: '到任务里查看改动并合并',
+        };
+      }
       if (todo.phase === 'confirm' || todo.phase === 'needs_input' || todo.owner === 'owner')
         return {
           ...base,

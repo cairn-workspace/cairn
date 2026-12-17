@@ -16,6 +16,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useSyncExternalStore,
 } from 'react';
@@ -24,7 +25,7 @@ import { machinesQuery, registeredMachines, useMachines } from '../api/hooks.js'
 import { useLiveData } from '../api/provider.js';
 import { relativeTime } from '../board/rel-time.js';
 import { reportStatusWord } from '../board/status-words.js';
-import { ThreadLink } from '../board/thread-link.js';
+import { ThreadLink, useThreadHref } from '../board/thread-link.js';
 import { CHAT_BODY_CLS } from '../components/chat/chat-body.js';
 import { LiveRow, TYPING_JOINED_CLS } from '../components/chat/live-row.js';
 import {
@@ -50,7 +51,13 @@ import { Marker, MarkerContent, MarkerIcon } from '../components/ui/marker.js';
 import { Message, MessageContent } from '../components/ui/message.js';
 import { MessageScrollerItem } from '../components/ui/message-scroller.js';
 import { ChatMarkdown } from '../detail/chat-markdown.js';
-import { Segments as DocSegments, TodoGlanceContext } from '../detail/segments.js';
+import {
+  Segments as DocSegments,
+  linkTaskNumbers,
+  TaskWord,
+  type TodoGlance,
+  TodoGlanceContext,
+} from '../detail/segments.js';
 import type { ChiefSegment } from '../fixtures/records.js';
 import { useMinuteClock } from '../hooks/use-minute-clock.js';
 import { useI18n } from '../i18n/provider.js';
@@ -65,7 +72,6 @@ import { BrowserEntryRow } from './browser-entry-row.js';
 import { ChatBlockRow } from './chat-block-row.js';
 import { PendingQuestion } from './chief-question.js';
 import { chiefRowShows } from './chief-row-kinds.js';
-import { TaskTrunk } from './chief-task-trunk.js';
 import { useCompactionOpen } from './compaction-dialog.js';
 import { imPlatformLabel } from './im-channel.js';
 import { MemoryReceiptRow } from './memory-receipt-row.js';
@@ -219,23 +225,102 @@ function Segments({ segments }: { segments: ChiefSegment[] }) {
   );
 }
 
+function mentionedSeqsOf(item: GroupedRow['item']): Set<number> {
+  const seqs = new Set<number>();
+  if (item.kind !== 'robot') return seqs;
+  for (const line of [...(item.paragraphs ?? []), ...(item.bullets ?? [])]) {
+    for (const seg of line) {
+      if (seg.todo != null) seqs.add(seg.todo);
+    }
+  }
+  return seqs;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function unmentionedStartedIds(
+  todoIds: readonly string[],
+  text: string,
+  glances: ReadonlyMap<string, TodoGlance> | null,
+  mentionedSeqs: ReadonlySet<number>,
+): string[] {
+  if (todoIds.length === 0 || glances === null) return [];
+  const linked = text !== '' ? (linkTaskNumbers(text, glances) ?? []) : [];
+  const linkedIds = new Set(
+    linked.flatMap((seg) =>
+      seg.style === 'mention' && seg.mentionKind === 'todo' && seg.mentionId !== undefined
+        ? [seg.mentionId]
+        : [],
+    ),
+  );
+  return todoIds.filter((id) => {
+    const glance = glances.get(id);
+    if (glance === undefined || glance.internal === true) return false;
+    const idMentioned = new RegExp(`todo:${escapeRegExp(id)}(?![\\w-])`).test(text);
+    if (
+      idMentioned ||
+      linkedIds.has(id) ||
+      (glance.seq !== undefined && mentionedSeqs.has(glance.seq))
+    )
+      return false;
+    return true;
+  });
+}
+
+function InlineStartedTasks({
+  todoIds,
+  live = false,
+  standalone = false,
+  className,
+}: {
+  todoIds: readonly string[];
+  live?: boolean;
+  standalone?: boolean;
+  className?: string;
+}) {
+  const { t } = useI18n();
+  const glances = useContext(TodoGlanceContext);
+  const threadHref = useThreadHref();
+  const shown = todoIds.filter((id) => {
+    const glance = glances?.get(id);
+    return glance !== undefined && glance.internal !== true;
+  });
+  if (shown.length === 0) return null;
+  return (
+    <div
+      data-testid="chief-inline-tasks"
+      className={cn(
+        'flex flex-wrap items-center gap-1.5',
+        !standalone && 'mt-2 first:mt-0',
+        className,
+      )}
+    >
+      {shown.map((todoId) => (
+        <TaskWord
+          key={todoId}
+          todoId={todoId}
+          label={glances?.get(todoId)?.title ?? t('任务')}
+          href={threadHref(todoId)}
+          live={live}
+        />
+      ))}
+    </div>
+  );
+}
+
 function TaskStartedRow({ todoId, title }: { todoId: string; title: string | null }) {
   const { t } = useI18n();
   const glance = useContext(TodoGlanceContext)?.get(todoId);
   return (
-    <MessageScrollerItem
-      style={SCROLLER_ITEM_STYLE}
-      data-testid="chief-task-started"
-      className={EVENT_ROW_CLS}
-    >
+    <CoordinatorSaid testId="chief-task-started">
       {glance !== undefined ? (
-        <TaskTrunk todoIds={[todoId]} rooted={false} />
+        <InlineStartedTasks todoIds={[todoId]} standalone />
       ) : (
-        <span className="text-ui text-foreground">
-          <TaskChip todoId={todoId} label={title ?? t('任务')} />
-        </span>
+        <TaskChip todoId={todoId} label={title ?? t('任务')} />
       )}
-    </MessageScrollerItem>
+    </CoordinatorSaid>
   );
 }
 
@@ -586,11 +671,39 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   const { t, locale } = useI18n();
   const highlightedSource = useContext(ReplySourceHighlightContext);
   const cardFailure = useContext(CardFailureContext);
+  const glances = useContext(TodoGlanceContext);
   const hasStreamingText =
     item.kind === 'streaming' &&
     item.blocked !== true &&
     item.text !== undefined &&
     item.text !== '';
+  const visibleStarted = useMemo(
+    () =>
+      started.filter((id) => {
+        const glance = glances?.get(id);
+        return glance !== undefined && glance.internal !== true;
+      }),
+    [started, glances],
+  );
+  const replyWholeText = hasStreamingText
+    ? (item.text ?? '')
+    : item.kind === 'robot'
+      ? item.plain !== undefined
+        ? (serverTextOrNull(locale, item.plain.key, item.plain.vars) ??
+          t(item.plain.key, item.plain.vars))
+        : (item.markdown ?? robotText(item))
+      : '';
+  const unmentioned = useMemo(
+    () => unmentionedStartedIds(visibleStarted, replyWholeText, glances, mentionedSeqsOf(item)),
+    [visibleStarted, replyWholeText, glances, item],
+  );
+  const trailingTasks = useMemo(
+    () =>
+      unmentioned.length > 0 ? (
+        <InlineStartedTasks todoIds={unmentioned} live={hasStreamingText} />
+      ) : undefined,
+    [unmentioned, hasStreamingText],
+  );
   const hadStreamedTextRef = useRef(false);
   if (hasStreamingText) hadStreamedTextRef.current = true;
   else if (item.kind !== 'streaming' && item.kind !== 'robot') hadStreamedTextRef.current = false;
@@ -804,7 +917,14 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
       <MessageScrollerItem messageId={item.id} style={SCROLLER_ITEM_STYLE}>
         <Message className={`chief-msg ${REPLY_ROW_CLS}`}>
           <MessageContent className={MSG_COL_MID_CLS} data-testid="chief-msg-col">
-            <TaskTrunk todoIds={started} live={item.status === 'pending'} ready={glancesReady} />
+            {visibleStarted.length > 0 && (
+              <InlineStartedTasks
+                todoIds={visibleStarted}
+                live={item.status === 'pending'}
+                standalone
+                className="mb-2"
+              />
+            )}
             {item.forwardedTodoId !== undefined && <ForwardedFrom todoId={item.forwardedTodoId} />}
             {item.status === 'pending' ? (
               questionState.isAnswerCommitting(item.requestId) ? null : (
@@ -824,10 +944,12 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
       const blocked = splitBlockedNotice(t(item.label, item.labelVars));
       return (
         <MessageScrollerItem style={SCROLLER_ITEM_STYLE} className={EVENT_ROW_CLS}>
-          {started.length > 0 && (
+          {visibleStarted.length > 0 && (
             <Message className={`${messageRowCls(joinsPrev)} mb-4`} data-testid="chief-msg">
               <MessageContent className={BUBBLE_COL_CLS} data-testid="chief-msg-col">
-                <TaskTrunk todoIds={started} live ready={glancesReady} />
+                <MessageBubble side="coordinator" className="max-w-full">
+                  <InlineStartedTasks todoIds={visibleStarted} live standalone />
+                </MessageBubble>
               </MessageContent>
             </Message>
           )}
@@ -845,12 +967,16 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
     return (
       <MessageScrollerItem style={SCROLLER_ITEM_STYLE}>
         <Message
-          className={messageRowCls(joinsPrev && started.length === 0)}
+          className={messageRowCls(joinsPrev)}
           data-testid="chief-msg"
           data-run={runAttr(joinsPrev, joinsNext)}
         >
           <MessageContent ref={morphRowRef} className={BUBBLE_COL_CLS} data-testid="chief-msg-col">
-            <TaskTrunk todoIds={started} live ready={glancesReady} />
+            {visibleStarted.length > 0 && (
+              <MessageBubble side="coordinator" className="mb-1.5 max-w-full">
+                <InlineStartedTasks todoIds={visibleStarted} live standalone />
+              </MessageBubble>
+            )}
             <LiveRow
               variant="chief"
               label={item.label}
@@ -902,7 +1028,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
     markdown != null &&
     /^!\[[^\]\n]*\]\(attachment:[^)\s]+\.html?\)$/i.test(markdown.trim());
   const animateEnter = robotItem !== null && entering && !hadStreamedTextRef.current;
-  const replyRun = runAttr(joinsPrev && started.length === 0, joinsNext);
+  const replyRun = runAttr(joinsPrev, joinsNext);
   const bubble =
     markdown != null ? (
       <div
@@ -919,6 +1045,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
           run={replyRun}
           surface={animateEnter ? ENTERING_COORDINATOR_SURFACE : STATIC_COORDINATOR_SURFACE}
           highlight={sourceHighlighted ? highlightReplyGroup : undefined}
+          trailing={trailingTasks}
         />
       </div>
     ) : (
@@ -951,16 +1078,14 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
               ))}
             </ul>
           )}
+          {trailingTasks}
         </div>
       </MessageBubble>
     );
   return (
     <MessageScrollerItem messageId={robotItem?.id} style={SCROLLER_ITEM_STYLE}>
       <Message
-        className={messageRowCls(
-          joinsPrev && started.length === 0,
-          blockGap && started.length === 0,
-        )}
+        className={messageRowCls(joinsPrev, blockGap)}
         data-testid="chief-msg"
         data-run={runAttr(joinsPrev, joinsNext)}
       >
@@ -971,9 +1096,8 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
           }
           data-testid="chief-msg-col"
         >
-          <TaskTrunk todoIds={started} live={hasStreamingText} ready={glancesReady} />
-          {hasBody &&
-            (pureHtmlAttachment ? (
+          {hasBody ? (
+            pureHtmlAttachment ? (
               bubble
             ) : (
               <MessageMeta
@@ -984,7 +1108,14 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
               >
                 {bubble}
               </MessageMeta>
-            ))}
+            )
+          ) : (
+            unmentioned.length > 0 && (
+              <MessageBubble side="coordinator" run={replyRun} className="max-w-full">
+                <InlineStartedTasks todoIds={unmentioned} live={hasStreamingText} standalone />
+              </MessageBubble>
+            )
+          )}
           {hasStreamingText && item.kind === 'streaming' && (
             <div className="mt-1">
               <LiveRow
