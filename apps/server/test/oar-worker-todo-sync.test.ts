@@ -1258,6 +1258,27 @@ describe('OAR worker lifecycle sync', () => {
     expect(failedWake).not.toContain('用户在该任务输入框发送了追加指令');
   });
 
+  test('a failed wake built with no commits reads the commit that lands before the claim', async () => {
+    const s = bootServer({ authToken: 'owner-token-failed-claim-state' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-failed-claim' });
+    const token = machineToken(s, machineId);
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+    const { todo: todoTable } = await import('../src/db/schema.js');
+
+    const task = await dispatchTask(s, machineId, 'Failed then commit lands');
+    expect((await setStatus(s, token, task.workerSessionId, 'failed')).status).toBe(200);
+    expect(wakePromptFor(s, task.id)).toContain('合并结果：无代码分支改动');
+
+    s.db.update(todoTable).set({ hasChanges: true }).where(eq(todoTable.id, task.id)).run();
+
+    const claimed = wakePromptFor(s, task.id);
+    expect(claimed).toContain(`工作分支 cairn/task-${task.workerSessionId}`);
+    expect(claimed).not.toContain('合并结果：无代码分支改动');
+  });
+
   test('completion wake never calls a task-branch-only ship merged into main', async () => {
     const s = bootServer({ authToken: 'owner-token-branch-only-ship' });
     disposables.push(() => s.dispose());
