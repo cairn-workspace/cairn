@@ -8,9 +8,9 @@ import { MessageBubble } from '@/components/chat/message-bubble';
 import { Message, MessageContent } from '@/components/ui/message';
 import { LiveRow } from '@/components/chat/live-row';
 import { TaskRow } from '@/components/thread/task-row';
-import { TaskTrunk } from '@/chief/chief-task-trunk';
+import { StatusGlyph } from '@/components/status-glyph';
 import { BrandGlyph } from '@/components/brand-glyph';
-import { TodoGlanceContext } from './bridge';
+import { ThreadLink, TodoGlanceContext, taskStatusInk } from './bridge';
 import { Trace, TraceLine, TraceTitle } from '@/components/ui/trace';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
@@ -305,6 +305,41 @@ function Inspect({ s }) {
     </div>
   );
 }
+function InlineTasks({ todoIds }) {
+  const glances = React.useContext(TodoGlanceContext);
+  if (!todoIds.length) return null;
+  return (
+    <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+      {todoIds.map((todoId) => {
+        const glance = glances?.get(todoId);
+        if (!glance) return null;
+        const working = glance.phase === 'building';
+        return (
+          <ThreadLink
+            key={todoId}
+            todoId={todoId}
+            data-slot="task-mention"
+            data-phase={glance.phase}
+            className="inline-flex max-w-[min(24em,calc(100%-8px))] cursor-pointer items-center gap-1 rounded-(--radius-tile) bg-group px-1.5 py-px font-sans text-ui font-medium text-foreground no-underline transition-colors duration-(--dur-fast) hover:bg-(--menu-hover)"
+          >
+            <StatusGlyph
+              kind={working ? 'working' : 'done'}
+              className={
+                'size-3.5 shrink-0 ' + (working ? 'text-tint-working-ink' : 'text-tint-quiet-ink')
+              }
+            />
+            <span className="min-w-0 truncate">{glance.title}</span>
+            {working && (
+              <span className={'shrink-0 text-caption font-normal ' + taskStatusInk(glance.phase)}>
+                {l('Running', '执行中')}
+              </span>
+            )}
+          </ThreadLink>
+        );
+      })}
+    </div>
+  );
+}
 function Story({ s }) {
   const titles = taskNames();
   const ids = titles.map((_, i) => s.cycle + '-' + i);
@@ -369,7 +404,7 @@ function Story({ s }) {
               </Bubble>
               <div className="dispatch" data-flip-id="branch">
                 <TodoGlanceContext.Provider value={glances}>
-                  <TaskTrunk todoIds={ids.slice(0, s.tasks)} live={!s.static} />
+                  <InlineTasks todoIds={ids.slice(0, s.tasks)} />
                 </TodoGlanceContext.Provider>
                 <Bubble typing={!s.train}>
                   {s.ci

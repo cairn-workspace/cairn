@@ -132,24 +132,16 @@ export function threadCopy(todo: TodoRecord): ThreadCopy {
     case 'confirm':
     case 'needs_input':
       return { state: STATUS_WORDS.needsYou, reason: '在问你一个问题', primary: '回答' };
-    case 'waiting_merge': {
-      if (todo.ship?.state === 'failed') {
-        const raw = todo.ship.reason?.trim() ?? '';
-        const firstLine = raw.split('\n')[0] ?? '';
-        const summary = firstLine.length > 64 ? `${firstLine.slice(0, 63)}…` : firstLine;
-        return {
-          state: STATUS_WORDS.waitingMerge,
-          reason: summary !== '' ? `合并未能完成：${summary}` : '合并未能完成，可重试或继续调整',
-        };
-      }
-      return {
-        state: STATUS_WORDS.waitingMerge,
-        reason:
-          todo.ship?.target != null && todo.ship.target.trim() !== ''
-            ? `代码改动已就绪，待合并到 ${todo.ship.target}`
-            : '代码改动已就绪，待合并',
-      };
-    }
+    case 'waiting_merge':
+      return todo.ship?.state === 'failed'
+        ? {
+            state: STATUS_WORDS.waitingMerge,
+            reason: '合并未能完成，可重试或继续调整',
+          }
+        : {
+            state: STATUS_WORDS.waitingMerge,
+            reason: '代码改动已就绪，待合并',
+          };
     case 'failed':
       return { state: STATUS_WORDS.failed, reason: failedThreadReason(todo), primary: '重试' };
     case 'queued':
