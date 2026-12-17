@@ -55,6 +55,10 @@ export class RunnerAccess {
     return this.current === undefined || this.now() >= this.expiresAt - EXPIRY_MARGIN_MS;
   }
 
+  private isExpired(): boolean {
+    return this.current === undefined || this.now() >= this.expiresAt;
+  }
+
   renew(): Promise<boolean> {
     this.inflight ??= this.exchange().finally(() => {
       this.inflight = undefined;
@@ -105,12 +109,17 @@ export class RunnerAccess {
       const wantsMachineAuth = this.hasMachineAuth(init);
       if (this.nearExpiry()) await this.renew();
       const sent = this.token();
-      if (wantsMachineAuth && sent === '' && this.lastExchangeFailure?.kind === 'network') {
+      if (wantsMachineAuth && this.isExpired() && this.lastExchangeFailure?.kind === 'network') {
         throw this.lastExchangeFailure.error;
       }
       const first = await base(input, this.withToken(init, sent));
       if (first.status !== 401 || sent === '' || !isReplayable(init?.body)) return first;
-      if (this.token() === sent && !(await this.renew())) return first;
+      if (this.token() === sent && !(await this.renew())) {
+        if (this.lastExchangeFailure?.kind === 'network') {
+          throw this.lastExchangeFailure.error;
+        }
+        return first;
+      }
       if (this.token() === sent) return first;
       return base(input, this.withToken(init, this.token()));
     };

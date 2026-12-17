@@ -1,4 +1,4 @@
-import { createHmac, createPublicKey, timingSafeEqual, verify } from 'node:crypto';
+import { createHmac, createPublicKey, randomBytes, timingSafeEqual, verify } from 'node:crypto';
 import {
   MACHINE_ACCESS_TOKEN_PREFIX,
   MACHINE_CREDENTIAL_SIGNATURE_PURPOSE,
@@ -99,7 +99,8 @@ export function newMachineChallenge(
   now = Date.now(),
 ): string {
   const expiry = String(now + MACHINE_CHALLENGE_TTL_MS);
-  return `${expiry}.${mac(box, 'challenge', machineId, expiry).toString('base64url')}`;
+  const nonce = randomBytes(16).toString('base64url');
+  return `${expiry}.${nonce}.${mac(box, 'challenge', machineId, expiry, nonce).toString('base64url')}`;
 }
 
 function challengeIsFresh(
@@ -108,10 +109,13 @@ function challengeIsFresh(
   challenge: string,
   now: number,
 ): boolean {
-  const [expiry, signature, ...rest] = challenge.split('.');
-  if (expiry === undefined || signature === undefined || rest.length > 0) return false;
+  const [expiry, nonce, signature, ...rest] = challenge.split('.');
+  if (expiry === undefined || nonce === undefined || signature === undefined || rest.length > 0) {
+    return false;
+  }
   if (!/^\d{1,16}$/.test(expiry) || Number(expiry) <= now) return false;
-  return sameMac(mac(box, 'challenge', machineId, expiry), signature);
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(nonce)) return false;
+  return sameMac(mac(box, 'challenge', machineId, expiry, nonce), signature);
 }
 
 function consumeChallenge(box: KeySecretBox, challenge: string, now: number): boolean {

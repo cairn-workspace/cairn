@@ -1,3 +1,4 @@
+import type { RawEvent } from '@botiverse/oar';
 import { describe, expect, test } from 'vitest';
 import { type OarRuntimeClient, runOarWorkerSession } from '../src/adapter.js';
 import { OarStreamRecordPump } from '../src/record-pump.js';
@@ -71,5 +72,108 @@ describe('OarStreamRecordPump & adapter terminal append invariant (s82 root caus
         (r) => r.kind === 'error' && (r.payload as { code?: unknown }).code === 'runtime_exit',
       ),
     ).toBe(false);
+  });
+
+  test('reportStatus in runOarWorkerSession survives more than 8 transient network failures', async () => {
+    let statusCalls = 0;
+    let observer: ((record: RawEvent) => void) | undefined;
+    const runtimeClient: OarRuntimeClient = {
+      probeInstallation: async () => ({
+        kind: 'available',
+        via: 'executable',
+        command: '/usr/local/bin/pi',
+        version: 'test',
+      }),
+      openSession: async () => ({
+        id: 'rt-sess-retry',
+        rawEvents: (obs) => {
+          observer = obs;
+          return () => {
+            if (observer === obs) observer = undefined;
+          };
+        },
+        prompt: async (text) => {
+          const req = {
+            sessionId: 'rt-sess-retry',
+            agentPath: [],
+            seq: 0,
+            receivedAt: 1,
+            kind: 'request' as const,
+            id: 'r1',
+            direction: 'toRuntime' as const,
+            body: { kind: 'prompt' as const, input: text },
+          };
+          observer?.(req);
+          const res = {
+            sessionId: 'rt-sess-retry',
+            agentPath: [],
+            seq: 1,
+            receivedAt: 2,
+            kind: 'response' as const,
+            requestId: 'r1',
+            body: { kind: 'accepted' as const },
+          };
+          observer?.(res);
+          observer?.({
+            sessionId: 'rt-sess-retry',
+            agentPath: [],
+            seq: 2,
+            receivedAt: 3,
+            kind: 'frame',
+            body: {
+              type: 'fake/frame',
+              native: { fake: true },
+              events: [{ kind: 'turn_ended', outcome: { kind: 'completed' } }],
+            },
+          });
+          return {
+            kind: 'accepted' as const,
+            seq: req.seq,
+            requestId: req.id,
+            request: req,
+            response: res,
+          };
+        },
+        deliver: async () => ({
+          landed: 'steered',
+          inputId: 'in-1',
+          result: { kind: 'accepted' },
+        }),
+        abort: async () => ({ kind: 'accepted' }),
+        dispose: async () => {},
+      }),
+    };
+
+    const result = await runOarWorkerSession(
+      {
+        sessionId: 'sess-status-retry-window',
+        runEpoch: 1,
+        runtime: 'pi',
+        prompt: 'hello',
+        cwd: '/tmp',
+        model: 'test-model',
+      },
+      {
+        createClient: () => runtimeClient,
+        append: async () => ({
+          sessionId: 'sess-status-retry-window',
+          runEpoch: 1,
+          accepted: 1,
+          duplicates: 0,
+          lastGlobalSeq: 0,
+        }),
+        reportStatus: async () => {
+          statusCalls += 1;
+          if (statusCalls <= 12) throw new TypeError('fetch failed');
+          return {};
+        },
+        retryBaseMs: 1,
+        retryMaxMs: 1,
+        sleep: async () => {},
+      },
+    );
+
+    expect(result.status).toBe('completed');
+    expect(statusCalls).toBeGreaterThan(12);
   });
 });

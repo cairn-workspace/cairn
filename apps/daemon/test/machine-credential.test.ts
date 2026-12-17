@@ -425,4 +425,66 @@ describe('Runner device credential', () => {
     const started = await start(newHome(), server.fetch, 'p'.repeat(64));
     expect(started).toEqual({ kind: 'legacy', token: 'p'.repeat(64) });
   });
+
+  test('expired token with renewal network failure throws renewal error instead of sending expired token for 401', async () => {
+    const server = fakeServer('p'.repeat(64));
+    const home = newHome();
+    const started = await start(home, server.fetch, 'p'.repeat(64));
+    if (started.kind !== 'device-key') throw new Error('expected device key');
+    started.access.stop();
+
+    let clock = Date.now();
+    const access = new RunnerAccess({
+      origin: ORIGIN,
+      machineId: 'm1',
+      key: readDeviceKey(home) as NonNullable<ReturnType<typeof readDeviceKey>>,
+      fetchImpl: server.fetch,
+      now: () => clock,
+    });
+    expect(await access.renew()).toBe(true);
+    const first = access.token();
+    const client = new MachineClient({
+      serverUrl: ORIGIN,
+      getToken: () => access.bearerHint(),
+      fetchImpl: access.fetch(server.fetch),
+    });
+
+    clock += 610_000;
+    server.validTokens.delete(first);
+    server.mintStatus = 503;
+    const callsBefore = server.calls.length;
+
+    await expect(client.me()).rejects.toThrow('credential token failed: 503');
+    expect(server.calls.slice(callsBefore)).not.toContain('/api/machine/me');
+
+    server.mintStatus = null;
+    const me = await client.me();
+    expect(me.id).toBe('m1');
+    expect(access.token()).not.toBe(first);
+    access.stop();
+  });
+
+  test('server-expired 401 replay whose renewal fails over network throws renewal error instead of returning 401', async () => {
+    const server = fakeServer('p'.repeat(64));
+    const home = newHome();
+    const started = await start(home, server.fetch, 'p'.repeat(64));
+    if (started.kind !== 'device-key') throw new Error('expected device key');
+    const stale = started.access.token();
+    const client = new MachineClient({
+      serverUrl: ORIGIN,
+      getToken: () => started.access.bearerHint(),
+      fetchImpl: started.access.fetch(server.fetch),
+    });
+
+    server.validTokens.delete(stale);
+    server.mintStatus = 503;
+
+    await expect(client.me()).rejects.toThrow('credential token failed: 503');
+
+    server.mintStatus = null;
+    const me = await client.me();
+    expect(me.id).toBe('m1');
+    expect(started.access.token()).not.toBe(stale);
+    started.access.stop();
+  });
 });

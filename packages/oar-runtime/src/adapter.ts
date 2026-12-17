@@ -731,11 +731,11 @@ async function reportStatusWithRetry(
   let backoff = options.retryBaseMs ?? 100;
   const retryMaxMs = options.retryMaxMs ?? 2_000;
   const sleep = options.sleep ?? defaultStatusSleep;
-  for (let attempt = 0; attempt < 8; attempt += 1) {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
     try {
       return await reportStatus(input);
     } catch (error) {
-      if (isTerminalOarAppendError(error) || attempt === 7) throw error;
+      if (isTerminalOarAppendError(error) || attempt === 19) throw error;
       await sleep(backoff);
       backoff = Math.min(Math.max(backoff * 2, 1), retryMaxMs);
     }

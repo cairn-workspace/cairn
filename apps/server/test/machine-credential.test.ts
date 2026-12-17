@@ -397,4 +397,16 @@ describe('machine device credentials', () => {
       .get();
     expect(stored?.devicePublicKey).toBeNull();
   });
+
+  test('two challenges minted in the same millisecond are distinct and both redeem to 200', async () => {
+    const s = bootServer();
+    const r = await boundRunner(s, 'host-same-ms');
+    const fixedNow = Date.now();
+    const c1 = newMachineChallenge(s.secretBox, r.machineId, fixedNow);
+    const c2 = newMachineChallenge(s.secretBox, r.machineId, fixedNow);
+    expect(c1).not.toBe(c2);
+    expect((await mint(s, r.machineId, r.device, c1)).status).toBe(200);
+    expect((await mint(s, r.machineId, r.device, c2)).status).toBe(200);
+    expect((await mint(s, r.machineId, r.device, c1)).status).toBe(401);
+  });
 });

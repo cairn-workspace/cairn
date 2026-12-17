@@ -264,4 +264,35 @@ describe('OAR status and progress reads', () => {
     ]);
     expect(page.messages[0]).toMatchObject({ role: 'system', createdAt: base + 100 });
   });
+
+  test('failed worker session is excluded from machine running', async () => {
+    const s = boot();
+    const machineId = insertMachine(s, { name: 'status-failed' });
+    const token = machineToken(s, machineId);
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+    const task = await dispatchTask(s, machineId);
+
+    const statusRes = await s.app.request(
+      `/api/machine/oar/sessions/${task.workerSessionId}/status`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: task.workerSessionId,
+          runEpoch: 1,
+          status: 'failed',
+        }),
+      },
+    );
+    expect(statusRes.status).toBe(200);
+
+    const response = await s.app.request(`/api/bootstrap?teamId=${s.team.id}`);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      machines: Array<{ id: string; running: Array<{ threadId: string }> }>;
+    };
+    const machineDoc = body.machines.find((row) => row.id === machineId);
+    expect(machineDoc?.running).toEqual([]);
+  });
 });
