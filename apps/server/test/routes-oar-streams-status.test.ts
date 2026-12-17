@@ -1,19 +1,23 @@
-import type { MachineCapabilities, OarSessionStatus } from '@cairn/shared';
+import { type MachineCapabilities, newChiefThreadId, type OarSessionStatus } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import {
+  attachment as attachmentTable,
   chiefMessage as chiefMessageTable,
+  chiefThread as chiefThreadTable,
   machine as machineTable,
   project as projectTable,
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
+import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
 import { askQuestionContentOf } from '../src/services/chief-question-store.js';
+import { ensureChief } from '../src/services/chief-store.js';
 import { oarApprovalCardId } from '../src/services/oar-control-plane-hooks.js';
 import { providerQuotaCooldownUntil } from '../src/services/oar-worker-dispatch.js';
-import { bootServer, insertMachine, req } from './helpers.js';
+import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 
 describe('routes-oar-streams worker status sync and quota exit', () => {
   test.each([
@@ -317,5 +321,238 @@ describe('PUT /api/oar/sessions/:id/model handoff rules', () => {
     expect(updated?.status).toBe('active');
     expect(updated?.runEpoch).toBe(1);
     expect(events.some((ev) => ev.type === 'oar.worker')).toBe(false);
+  });
+});
+
+describe('routes-oar-streams question parking and attachment surfacing', () => {
+  const OWNER_TOKEN = 'owner-token-routes-oar-streams-questions';
+
+  function authHeaders(token: string) {
+    return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  }
+
+  function setupWorker(s: TestServer, suffix: string) {
+    const machineId = insertMachine(s, { name: `runner-stream-${suffix}` });
+    const mToken = `machine-token-${machineId}`;
+    s.db
+      .update(machineTable)
+      .set({ tokenHash: sha256Hex(mToken) })
+      .where(eq(machineTable.id, machineId))
+      .run();
+    const projectId = newUuidv7();
+    s.db
+      .insert(projectTable)
+      .values({ id: projectId, name: `proj-stream-${suffix}`, teamId: s.team.id })
+      .run();
+    const chiefRow = ensureChief({ db: s.db, hub: s.ctx.hub, user: s.user }, s.team.id);
+    const threadId = newChiefThreadId(newUuidv7());
+    const now = nowMs();
+    s.db
+      .insert(chiefThreadTable)
+      .values({
+        id: threadId,
+        chiefId: chiefRow.id,
+        userId: s.user.id,
+        teamId: s.team.id,
+        projectId,
+        title: `Stream Thread ${suffix}`,
+        createdAt: now,
+        updatedAt: now,
+        sessionRuntime: 'pi',
+        sessionId: '',
+        sessionOpenedAt: now,
+        toolDefHashes: {},
+        toolResultHashes: {},
+      })
+      .run();
+    const sessionId = newRecordId();
+    s.db
+      .insert(sessionTable)
+      .values({
+        id: sessionId,
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'antigravity',
+        machineId,
+        parentChiefThreadId: threadId,
+        status: 'active',
+        runEpoch: 1,
+        epochCursors: {},
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    const todoId = newRecordId();
+    s.db
+      .insert(todoTable)
+      .values({
+        id: todoId,
+        teamId: s.team.id,
+        projectId,
+        title: `stream-task-${suffix}`,
+        phase: 'building',
+        phaseAt: now,
+        seqNum: 1,
+        latestBuildId: sessionId,
+      })
+      .run();
+    return { machineId, mToken, threadId, sessionId, todoId };
+  }
+
+  test('surfaces attachments via convHub strictly before the question card and answers without parking when owner replies in time', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    onTestFinished(() => s.dispose());
+    const { mToken, threadId, sessionId } = setupWorker(s, 'attach-and-answer');
+
+    const imgRes = await s.app.request('/api/machine/oar/attachments', {
+      method: 'POST',
+      headers: authHeaders(mToken),
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        requestId: 'att-stream-1',
+        fileName: 'preview.png',
+        contentBase64: Buffer.from(
+          '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+          'hex',
+        ).toString('base64'),
+      }),
+    });
+    expect(imgRes.status).toBe(200);
+    const img = (await imgRes.json()) as { id: string; token: string };
+
+    const futureTs = Date.now() + 5_000;
+    s.db
+      .update(attachmentTable)
+      .set({ createdAt: futureTs })
+      .where(eq(attachmentTable.id, img.id))
+      .run();
+
+    const convEvents: Array<Record<string, unknown>> = [];
+    s.ctx.convHub?.subscribe(threadId, {
+      send(event) {
+        convEvents.push(event as Record<string, unknown>);
+      },
+    });
+
+    const pending = s.app.request('/api/machine/oar/questions', {
+      method: 'POST',
+      headers: authHeaders(mToken),
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        requestId: 'req-stream-attach-1',
+        questions: [
+          {
+            header: 'Choice',
+            question: `Inspect preview:\n\n${img.token}`,
+            options: [{ label: 'Ship it' }],
+          },
+        ],
+      }),
+    });
+
+    let cardRow: typeof chiefMessageTable.$inferSelect | undefined;
+    for (let i = 0; i < 40; i += 1) {
+      cardRow = s.db
+        .select()
+        .from(chiefMessageTable)
+        .where(eq(chiefMessageTable.id, 'req-stream-attach-1'))
+        .get();
+      if (cardRow) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    expect(cardRow).toBeTruthy();
+
+    const attachMsgRow = s.db
+      .select()
+      .from(chiefMessageTable)
+      .where(eq(chiefMessageTable.id, `worker-attach-${img.id}`))
+      .get();
+    expect(attachMsgRow).toBeTruthy();
+    expect(cardRow!.createdAt).toBeGreaterThan(attachMsgRow!.createdAt);
+    expect(
+      convEvents.some(
+        (ev) =>
+          ev.type === 'message' &&
+          (ev.message as { id?: string } | undefined)?.id === `worker-attach-${img.id}`,
+      ),
+    ).toBe(true);
+
+    const answerRes = await s.app.request(
+      `/api/teams/${s.team.id}/chief/threads/${threadId}/questions/req-stream-attach-1/answer`,
+      {
+        method: 'POST',
+        headers: authHeaders(OWNER_TOKEN),
+        body: JSON.stringify({ answers: [{ header: 'Choice', choices: ['Ship it'] }] }),
+      },
+    );
+    expect(answerRes.status).toBe(200);
+
+    const toolRes = await pending;
+    expect(toolRes.status).toBe(200);
+    const toolBody = (await toolRes.json()) as {
+      requestId: string;
+      answer?: string;
+      parked?: boolean;
+    };
+    expect(toolBody.parked).toBeUndefined();
+    expect(toolBody.answer).toContain('Ship it');
+  });
+
+  test('parks ask_user after parkMs, persists parkedAt, and keeps card pending with todo needs_input on completion', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    onTestFinished(() => s.dispose());
+    s.ctx.oarQuestionParkMs = 60;
+    const { mToken, sessionId, todoId } = setupWorker(s, 'park-timeout');
+
+    const parkedRes = await s.app.request('/api/machine/oar/questions', {
+      method: 'POST',
+      headers: authHeaders(mToken),
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        requestId: 'req-stream-park-1',
+        questions: [{ header: 'Choice', question: 'Proceed?', options: [{ label: 'Yes' }] }],
+      }),
+    });
+    expect(parkedRes.status).toBe(200);
+    const parkedBody = (await parkedRes.json()) as {
+      requestId: string;
+      parked?: boolean;
+      reason?: string;
+    };
+    expect(parkedBody.requestId).toBe('req-stream-park-1');
+    expect(parkedBody.parked).toBe(true);
+    expect(parkedBody.reason).toBeTruthy();
+
+    const persisted = askQuestionContentOf(
+      s.db
+        .select()
+        .from(chiefMessageTable)
+        .where(eq(chiefMessageTable.id, 'req-stream-park-1'))
+        .get()?.content,
+    );
+    expect(persisted?.status).toBe('pending');
+    expect(typeof persisted?.parkedAt).toBe('number');
+
+    const statusRes = await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+      method: 'POST',
+      headers: authHeaders(mToken),
+      body: JSON.stringify({ sessionId, runEpoch: 1, status: 'completed' }),
+    });
+    expect(statusRes.status).toBe(200);
+
+    const afterComplete = askQuestionContentOf(
+      s.db
+        .select()
+        .from(chiefMessageTable)
+        .where(eq(chiefMessageTable.id, 'req-stream-park-1'))
+        .get()?.content,
+    );
+    expect(afterComplete?.status).toBe('pending');
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()?.phase).toBe(
+      'needs_input',
+    );
   });
 });
