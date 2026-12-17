@@ -727,7 +727,7 @@ function fireChiefWake(
       .where(eq(chief.id, chiefId))
       .run();
     enqueueChiefStep(deps, String(wake.threadId), {
-      prompt: `${note}。请回头核实相关任务状态；只有需要用户知道或决定时，才用 notify_user 或 ask_user 告诉用户。`,
+      prompt: `${note}。请回头核实相关任务状态；这一轮你写的文字用户看不到。`,
       trigger: 'wake',
       provenance: wakeProvenance(String(wake.id)),
       ownerMessageIds: [],

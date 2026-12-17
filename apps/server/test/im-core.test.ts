@@ -1698,7 +1698,7 @@ describe('Wave 4B UX fixes', () => {
       'A? B?',
       'A is the first letter; B is the second.',
       (threadId) => {
-        toolRow('notify-a', threadId, 'notify_user', nowMs());
+        toolRow('notify-a', threadId, 'suggest_replies', nowMs());
         reply(threadId, 'close-a', 'A is letter one, B is letter two.', 5);
       },
     );
@@ -1710,15 +1710,10 @@ describe('Wave 4B UX fixes', () => {
     });
     expect(worked).toEqual(['Looking it up.', 'The latest version is 2.1.']);
 
-    const sameMessage = await runTurn(
-      'look it up again',
-      'Checking now.',
-      (threadId, startedAt) => {
-        toolRow('notify-c', threadId, 'notify_user', startedAt);
-        toolRow('search-c', threadId, 'web_search', startedAt);
-        reply(threadId, 'answer-c', 'The latest version is 2.2.', 5);
-      },
-    );
+    const sameMessage = await runTurn('look it up again', 'Checking now.', (threadId) => {
+      toolRow('search-c', threadId, 'web_search', nowMs());
+      reply(threadId, 'answer-c', 'The latest version is 2.2.', 5);
+    });
     expect(sameMessage).toEqual(['Checking now.', 'The latest version is 2.2.']);
   });
 

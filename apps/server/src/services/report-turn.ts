@@ -36,7 +36,6 @@ const REPORT_OPEN_TOOLS = new Set([
   'search_history',
   'projects',
   'docs',
-  'notify_user',
 ]);
 
 const MAIL_TURN_OPEN_TOOLS: ReadonlySet<string> = new Set([
@@ -158,8 +157,8 @@ function reportTurnAllows(
       return deliverableAttachmentIds(db, ref.buildId).has(rawId);
     }
   }
-  if (name === 'message_thread') return params.todoId === ref.todoId;
-  if (name === 'complete_todos' || name === 'archive_todos') {
+  if (name === 'steer_task') return params.todoId === ref.todoId;
+  if (name === 'archive_todos') {
     const ids = params.todoIds;
     return Array.isArray(ids) && ids.length === 1 && ids[0] === ref.todoId;
   }

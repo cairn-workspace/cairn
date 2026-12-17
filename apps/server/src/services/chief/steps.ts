@@ -144,10 +144,23 @@ export function notifyChiefTurn(
   threadId: string,
   stepPrompt?: string | null,
   consumedUserMessage = false,
+  stepId?: string,
 ): void {
-  if (parseChiefTrigger(stepPrompt ?? null) !== 'user' && !consumedUserMessage) return;
+  const trigger = parseChiefTrigger(stepPrompt ?? null);
+  const seenWake = trigger === 'settle' || trigger === 'failed';
+  if (trigger !== 'user' && !seenWake && !consumedUserMessage) return;
   const threadRow = getChiefThread(deps, threadId);
   if (!threadRow) return;
+  if (
+    seenWake &&
+    stepId !== undefined &&
+    deps.db
+      .select({ id: chiefMessage.id })
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, `notice-result-${stepId}`))
+      .get() !== undefined
+  )
+    return;
   const candidates = deps.db
     .select()
     .from(chiefMessage)
@@ -156,6 +169,9 @@ export function notifyChiefTurn(
         eq(chiefMessage.threadId, threadId),
         eq(chiefMessage.role, 'assistant'),
         sql`coalesce(case when json_valid(${chiefMessage.content}) then json_extract(${chiefMessage.content}, '$.kind') end, '') not in ('modelCall', 'toolcall')`,
+        seenWake && !consumedUserMessage && stepId !== undefined
+          ? eq(chiefMessage.id, `chief-msg-${stepId}`)
+          : undefined,
       ),
     )
     .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
@@ -174,7 +190,7 @@ export function notifyChiefTurn(
     }
   }
   if (text === null || text === '') return;
-  const isDirectUserTurn = parseChiefTrigger(stepPrompt ?? null) === 'user' || consumedUserMessage;
+  const isDirectUserTurn = trigger === 'user' || consumedUserMessage;
   if (isStrictNoop(text, { isDirectUserTurn })) return;
   const chiefRow = deps.db.select().from(chief).where(eq(chief.id, threadRow.chiefId)).get();
   const agentRow = chiefRow ? coordinatorProfile(deps.db, chiefRow.teamId) : null;
@@ -236,7 +252,7 @@ export function promoteSilentResultReply(
   if (
     text === undefined ||
     isStrictNoop(text, { isDirectUserTurn: false }) ||
-    /\bnotify_user\b|\bprovenance\s*[:=]/i.test(text)
+    /\bprovenance\s*[:=]/i.test(text)
   )
     return;
   const stored = insertChiefMessageOnce(deps.db, {

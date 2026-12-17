@@ -70,8 +70,8 @@ describe('wakeFacts gate text', () => {
 
     const failed = wakeFacts('failed', todo(), 'ENOENT: no such file');
     expect(failed).toContain('运行失败');
-    expect(failed).toContain('machines');
-    expect(failed).toContain('move_task');
+    expect(failed).toContain('inspect_task');
+    expect(failed).toContain('steer_task');
     expect(failed).toContain('不要替线程拍板实现方案');
     expect(failed).not.toContain('或换做法');
     expect(failed).not.toContain('confirm_builds');

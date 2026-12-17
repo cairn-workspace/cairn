@@ -306,7 +306,7 @@ function enqueueResumedTurn(
     ownerMessageIds: [...(answered.askedFor ?? []), answered.requestId],
     prompt: promptWithPickedProject(
       pickedProjectOf(deps.db, teamId, projectId),
-      `你之前用 ask_user 提的问题，用户现在答复了：\n${lines.join('\n')}\n请从这里继续。`,
+      `你之前提的问题，用户现在答复了：\n${lines.join('\n')}\n请从这里继续。`,
     ),
     trigger: 'user',
     turnOrigin: 'woken',

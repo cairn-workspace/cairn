@@ -431,6 +431,7 @@ export function finishCoordinatorTurn(
       stepRow.buildId,
       stepRow.prompt,
       steeredMessageScopes(deps.db, stepRow).length > 0,
+      stepRow.id,
     );
   if (outcome.status === 'failed') recoverGateWake(deps, stepRow);
   if (outcome.status === 'failed') {

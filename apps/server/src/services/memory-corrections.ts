@@ -54,8 +54,8 @@ export function hasCheckPointerText(text: string): boolean {
   if (lastClose < 0) return false;
   return /\(todo:[^)]/i.test(text.slice(0, lastClose));
 }
-const RECURRENCE_NEXT =
-  'This rule was repeated. If a repository check (regression test, lint rule, or CI gate) can stop it, call ask_user offering to create a task to add that check (recommended) or keep it as advice — never install a check unasked. On accept, call create_todo citing both the correction message and the answered question card in messageIds, then update_memory on this rule to add one pointer to the task link. On decline, leave the rule unmarked. If no check can enforce it, state so plainly and keep it as advice.';
+export const RECURRENCE_NEXT =
+  'This rule was repeated. If a repository check (regression test, lint rule, or CI gate) can stop it, offer in your reply to dispatch a task that adds that check (recommended) or keep it as advice — never install a check unasked. When the owner accepts, call dispatch_task citing the correction, then memory_write on this rule to add one pointer to the task link. When the owner declines, leave the rule unmarked. If no check can enforce it, state so plainly and keep it as advice.';
 
 interface Entry {
   projectId: string | null;

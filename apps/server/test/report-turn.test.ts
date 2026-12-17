@@ -218,7 +218,7 @@ describe('report-turn restricted turn classification and tool guards', () => {
     ).toBeNull();
   });
 
-  test('report turn allows scoped attachment, deliverables, message_thread, and single-todo completion', () => {
+  test('report turn allows scoped attachment, deliverables, steer_task, and single-todo archive', () => {
     const db = openMemoryDb();
 
     expect(() =>
@@ -291,23 +291,20 @@ describe('report-turn restricted turn classification and tool guards', () => {
     ).not.toThrow();
 
     expect(() =>
-      refuseRestrictedTurnTool(db, REPORT_PROMPT, 'message_thread', { todoId: 'todo-7' }),
+      refuseRestrictedTurnTool(db, REPORT_PROMPT, 'steer_task', { todoId: 'todo-7' }),
     ).not.toThrow();
     expect(() =>
-      refuseRestrictedTurnTool(db, REPORT_PROMPT, 'message_thread', { todoId: 'todo-other' }),
-    ).toThrowError(new HttpError(403, 'report turn cannot call message_thread'));
+      refuseRestrictedTurnTool(db, REPORT_PROMPT, 'steer_task', { todoId: 'todo-other' }),
+    ).toThrowError(new HttpError(403, 'report turn cannot call steer_task'));
 
-    expect(() =>
-      refuseRestrictedTurnTool(db, REPORT_PROMPT, 'complete_todos', { todoIds: ['todo-7'] }),
-    ).not.toThrow();
     expect(() =>
       refuseRestrictedTurnTool(db, REPORT_PROMPT, 'archive_todos', { todoIds: ['todo-7'] }),
     ).not.toThrow();
     expect(() =>
-      refuseRestrictedTurnTool(db, REPORT_PROMPT, 'complete_todos', {
+      refuseRestrictedTurnTool(db, REPORT_PROMPT, 'archive_todos', {
         todoIds: ['todo-7', 'todo-8'],
       }),
-    ).toThrowError(new HttpError(403, 'report turn cannot call complete_todos'));
+    ).toThrowError(new HttpError(403, 'report turn cannot call archive_todos'));
     expect(() =>
       refuseRestrictedTurnTool(db, REPORT_PROMPT, 'archive_todos', { todoIds: ['todo-other'] }),
     ).toThrowError(new HttpError(403, 'report turn cannot call archive_todos'));

@@ -34,7 +34,7 @@ const TURN_FAILURE_REASONS: readonly [RegExp, ServerTextKey][] = [
   [/team skills distribution failed/i, 'im_failure_skills'],
 ];
 
-const REPLY_ONLY_TOOL_RE = /notify_user|suggest_replies|tool_search/;
+const REPLY_ONLY_TOOL_RE = /suggest_replies|tool_search/;
 
 function safeJson(text: string): unknown {
   try {
@@ -262,13 +262,8 @@ export function unsentFinalAssistantText(
       )
       .all()
       .map((row) => ({ name: toolCallNameOf(row.content), createdAt: row.createdAt }));
-    const noticeCalls = turnCalls.filter((row) => row.name === 'notify_user');
-    const noticeCallAt =
-      noticeCalls.length === 0
-        ? lastNoticeAt
-        : Math.max(...noticeCalls.map((row) => row.createdAt));
     const workedAfterNotice = turnCalls.some(
-      (row) => row.createdAt >= noticeCallAt && !REPLY_ONLY_TOOL_RE.test(row.name),
+      (row) => row.createdAt >= lastNoticeAt && !REPLY_ONLY_TOOL_RE.test(row.name),
     );
     if (!workedAfterNotice) return null;
   }
@@ -337,7 +332,7 @@ export function unsentFinalAssistantText(
     if (!isAfterLastNotice(row)) return null;
     if (sentTexts.has(trimmed)) return null;
     if (isStrictNoop(trimmed, opts)) return null;
-    if (/\bnotify_user\b|\bprovenance\s*[:=]/i.test(trimmed)) return null;
+    if (/\bprovenance\s*[:=]/i.test(trimmed)) return null;
     return trimmed;
   }
   return null;
