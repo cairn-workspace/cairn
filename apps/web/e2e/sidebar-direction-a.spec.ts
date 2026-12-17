@@ -8,7 +8,7 @@ import { expect, type Page, test } from '@playwright/test';
 const sidebar = (page: Page) => page.locator('aside.board-sidebar');
 const nav = (page: Page) => sidebar(page).locator('nav');
 const current = (page: Page) => nav(page).locator('[aria-current="page"]');
-const tooltip = (page: Page) => page.locator('[data-slot="tooltip-content"]');
+const tooltip = (page: Page) => page.locator('[data-slot="tooltip-content"]:not([data-closed])');
 const fold = (page: Page) =>
   page.addInitScript(() => localStorage.setItem('cairn.sidebar-collapsed', '1'));
 
