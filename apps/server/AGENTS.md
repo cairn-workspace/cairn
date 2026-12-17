@@ -84,7 +84,7 @@ Review outcomes belong in product state. When a task is part of a landing flow, 
 
 ## Follow-up and retries
 
-Retries should be explicit and bounded. Preserve the relationship between an original run and its retry/follow-up so the user can understand why work restarted. Do not silently loop failed workers.
+Retries should be explicit and bounded. Preserve the relationship between an original run and its retry/follow-up so the user can understand why work restarted. Do not silently loop failed workers. A follow-up whose epoch fails before doing any work is reopened at most `RETRY_STREAK_LIMIT` times for the same cause (a deterministic cause: once); the session then stays `failed` with the cause until the owner sends new input (`resumeRelayedFollowupsOnTerminalStatus`).
 
 ## Task orchestration
 

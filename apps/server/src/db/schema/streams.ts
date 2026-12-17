@@ -109,6 +109,8 @@ export const oarSessionFollowup = sqliteTable(
     state: text('state').$type<'queued_offline' | 'relayed' | 'resuming' | 'delivered'>().notNull(),
     targetEpoch: integer('target_epoch'),
     userRecordEmitted: integer('user_record_emitted').notNull().default(0),
+    failureStreak: integer('failure_streak').notNull().default(0),
+    failureCause: text('failure_cause'),
     createdAt: epochMs('created_at').notNull(),
     updatedAt: epochMs('updated_at').notNull(),
   },

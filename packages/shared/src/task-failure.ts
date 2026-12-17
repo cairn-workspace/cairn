@@ -13,6 +13,7 @@ import {
 import { trimEndChars, trimStartChars } from './linear-text.js';
 
 export const RETRY_PARKED_MARK = 'Task parked';
+export const RETRY_STREAK_LIMIT = 3;
 
 export const STEP_FAILURE_KINDS = [
   'disk',

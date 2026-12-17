@@ -9,6 +9,7 @@ import {
   assertNoServerFilesystemPathInRemoteDispatch,
   canonicalHarnessWireModel,
   capabilityMissingLabels,
+  classifyRetryFailureWithCode,
   type HarnessRuntime,
   type HelperPolicy,
   harnessRuntimeSchema,
@@ -26,6 +27,7 @@ import {
   PROVIDER_OAUTH_PRESET_IDS,
   projectMergeConfigSchema,
   RETRY_PARKED_MARK,
+  RETRY_STREAK_LIMIT,
   type RequiredCapabilities,
   RUNNER_OUT_OF_WINDOW,
   runnerOutOfWindow,
@@ -2683,6 +2685,8 @@ type FollowupRow = {
   state: FollowupState;
   targetEpoch: number | null;
   userRecordEmitted: number;
+  failureStreak: number;
+  failureCause: string | null;
   createdAt: number;
   updatedAt: number;
 };
@@ -3040,6 +3044,8 @@ function insertFollowup(
     state: input.state,
     targetEpoch: input.targetEpoch,
     userRecordEmitted: input.userRecordEmitted ? 1 : 0,
+    failureStreak: 0,
+    failureCause: null,
     createdAt: now,
     updatedAt: now,
   };
@@ -3088,7 +3094,12 @@ export function enqueueOarWorkerFollowup(
 function updateFollowup(
   db: Db,
   id: string,
-  patch: Partial<Pick<FollowupRow, 'state' | 'targetEpoch' | 'userRecordEmitted' | 'machineId'>>,
+  patch: Partial<
+    Pick<
+      FollowupRow,
+      'state' | 'targetEpoch' | 'userRecordEmitted' | 'machineId' | 'failureStreak' | 'failureCause'
+    >
+  >,
 ): void {
   db.update(oarSessionFollowup)
     .set({ ...patch, updatedAt: nowMs() })
@@ -3685,9 +3696,9 @@ export async function drainOarSessionFollowups(
 ): Promise<void> {
   const initialRow = sessionRow(deps.db, sessionId);
   if (
-    initialRow?.status === 'failed' &&
+    initialRow !== undefined &&
     options.allowTerminalRetry !== true &&
-    epochHasTerminalNonRetriableRefusal(deps.store, sessionId, initialRow.runEpoch)
+    failedEpochRetryStopped(deps, initialRow)
   ) {
     return;
   }
@@ -3847,22 +3858,24 @@ const TERMINAL_NON_RETRIABLE_PREPARE_FAILURES: readonly string[] = [
   'model_unavailable',
 ];
 
-function epochHasTerminalNonRetriableRefusal(
-  store: OarStreamStore,
-  sessionId: string,
-  runEpoch: number,
-): boolean {
-  return store.readAll(sessionId).some((record) => {
-    if (record.runEpoch !== runEpoch || record.kind !== 'error') return false;
+interface EpochFailure {
+  deterministic: boolean;
+  cause: string;
+}
+
+function epochFailure(store: OarStreamStore, sessionId: string, runEpoch: number): EpochFailure {
+  let deterministic = false;
+  let text = '';
+  for (const record of store.readAll(sessionId)) {
+    if (record.runEpoch !== runEpoch || record.kind !== 'error') continue;
     if (
       typeof record.payload !== 'object' ||
       record.payload === null ||
       Array.isArray(record.payload)
     ) {
-      return false;
+      continue;
     }
     const payload = record.payload as Record<string, unknown>;
-    if (payload.code === 'workspace_prepare_failed') return true;
     const reason =
       typeof payload.reason === 'string'
         ? payload.reason
@@ -3871,16 +3884,32 @@ function epochHasTerminalNonRetriableRefusal(
           : typeof payload.detail === 'string'
             ? payload.detail
             : '';
-    if (reason.startsWith(RETRY_PARKED_MARK)) return true;
+    if (reason !== '') text = reason;
     if (
-      payload.event === 'runner_refused' &&
-      typeof payload.failure === 'string' &&
-      TERMINAL_NON_RETRIABLE_PREPARE_FAILURES.includes(payload.failure)
+      payload.code === 'workspace_prepare_failed' ||
+      reason.includes(RETRY_PARKED_MARK) ||
+      (payload.event === 'runner_refused' &&
+        typeof payload.failure === 'string' &&
+        TERMINAL_NON_RETRIABLE_PREPARE_FAILURES.includes(payload.failure))
     ) {
-      return true;
+      deterministic = true;
     }
-    return false;
-  });
+  }
+  const classified = classifyRetryFailureWithCode(text, null);
+  return {
+    deterministic: deterministic || (text !== '' && classified.failureClass === 'permanent'),
+    cause:
+      classified.reasonCode === 'unknown' ? `unknown:${text.slice(0, 80)}` : classified.reasonCode,
+  };
+}
+
+function failedEpochRetryStopped(deps: OarWorkerDispatchDeps, row: SessionRow): boolean {
+  if (row.status !== 'failed') return false;
+  return (
+    listPendingFollowupsForSession(deps.db, row.id).some(
+      (followup) => followup.failureStreak >= RETRY_STREAK_LIMIT,
+    ) || epochFailure(deps.store, row.id, row.runEpoch).deterministic
+  );
 }
 
 /**
@@ -3892,27 +3921,31 @@ export async function resumeRelayedFollowupsOnTerminalStatus(
   input: { sessionId: string; runEpoch: number; status: string },
 ): Promise<void> {
   if (!isSettledOarFollowupStatus(input.status)) return;
-  const terminalRefusal =
-    input.status === 'failed' &&
-    epochHasTerminalNonRetriableRefusal(deps.store, input.sessionId, input.runEpoch);
+  const hadProgress = epochHasExecutionEvidence(deps.store, input.sessionId, input.runEpoch);
+  const failure =
+    input.status === 'failed' && !hadProgress
+      ? epochFailure(deps.store, input.sessionId, input.runEpoch)
+      : null;
   let retry = false;
   for (const followup of listPendingFollowupsForSession(deps.db, input.sessionId)) {
     if (followup.targetEpoch !== input.runEpoch) continue;
-    if (followup.state === 'resuming') {
-      if (epochHasExecutionEvidence(deps.store, input.sessionId, input.runEpoch)) {
-        updateFollowup(deps.db, followup.id, { state: 'delivered', userRecordEmitted: 1 });
-        continue;
-      }
-      updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
-      if (!terminalRefusal) retry = true;
+    if (followup.state === 'resuming' && hadProgress) {
+      updateFollowup(deps.db, followup.id, { state: 'delivered', userRecordEmitted: 1 });
       continue;
     }
-    if (followup.state === 'relayed' || followup.state === 'queued_offline') {
-      updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
-      if (!terminalRefusal) retry = true;
+    updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
+    if (failure === null) {
+      if (input.status === 'failed') {
+        updateFollowup(deps.db, followup.id, { failureStreak: 0, failureCause: null });
+      }
+      retry = true;
+      continue;
     }
+    const streak = followup.failureCause === failure.cause ? followup.failureStreak + 1 : 1;
+    updateFollowup(deps.db, followup.id, { failureStreak: streak, failureCause: failure.cause });
+    if (!failure.deterministic && streak < RETRY_STREAK_LIMIT) retry = true;
   }
-  if (retry && !terminalRefusal) await drainOarSessionFollowups(deps, input.sessionId);
+  if (retry) await drainOarSessionFollowups(deps, input.sessionId);
 }
 
 /** Presence drain: every queued/unconfirmed follow-up for a reconnecting runner. */
@@ -3925,12 +3958,7 @@ export async function drainQueuedOarFollowupsForMachine(
   );
   for (const sessionId of sessionIds) {
     const row = sessionRow(deps.db, sessionId);
-    if (
-      row?.status === 'failed' &&
-      epochHasTerminalNonRetriableRefusal(deps.store, sessionId, row.runEpoch)
-    ) {
-      continue;
-    }
+    if (row !== undefined && failedEpochRetryStopped(deps, row)) continue;
     await drainOarSessionFollowups(deps, sessionId, { resendInFlight: true });
   }
 }
@@ -3983,6 +4011,11 @@ export async function relayOarWorkerInput(
     row.machineId ??
     (row.status === 'rate_limited' ? (resolveFollowupRunner(deps, row)?.id ?? null) : null);
   if (machineId === null) throw new HttpError(409, 'OAR session has no runner.');
+  if (row.status === 'failed') {
+    for (const stopped of listPendingFollowupsForSession(deps.db, sessionId)) {
+      updateFollowup(deps.db, stopped.id, { failureStreak: 0, failureCause: null });
+    }
+  }
 
   const clientMessageId = body.clientMessageId ?? `auto-${newRecordId()}`;
   if (!isQuestionOutcomeClientMessageId(clientMessageId)) {

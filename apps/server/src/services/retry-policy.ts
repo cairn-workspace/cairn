@@ -4,6 +4,7 @@ import {
   classifyRetryFailureWithCode,
   RETRY_AFTER_MIN_MS,
   RETRY_PARKED_MARK,
+  RETRY_STREAK_LIMIT,
   type RetryFailureClass,
   type RetryFailureClassification,
   type RetryReasonCode,
@@ -22,7 +23,7 @@ import { nowMs } from '../lib/ids.js';
 import { isLiveOarSessionStatus, workerSessionForTodo } from './queued-send.js';
 import { pendingWorkerQuestions } from './worker-question-store.js';
 
-export { RETRY_PARKED_MARK };
+export { RETRY_PARKED_MARK, RETRY_STREAK_LIMIT };
 export const AUTOMATIC_RETRY_BASE_MS = 60_000;
 export const AUTOMATIC_RETRY_CAP_MS = 30 * 60_000;
 
@@ -148,8 +149,6 @@ function classifyBuildSlice(
 export function nextRetryAttempt(previousAttempt: number, continuesEpisode: boolean): number {
   return continuesEpisode ? previousAttempt + 1 : 0;
 }
-
-export const RETRY_STREAK_LIMIT = 3;
 
 export interface RetryStreak {
   retryStreak: number;

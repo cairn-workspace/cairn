@@ -1590,4 +1590,113 @@ describe('oar follow-up resume lifecycle', () => {
     await postPresence(s, token, []);
     expect(events.filter((e) => e.type === 'oar.worker' && Number(e.runEpoch) > 1)).toHaveLength(0);
   });
+
+  describe('a follow-up whose epoch cannot start', () => {
+    async function openSettledSession(label: string) {
+      const s = bootServer({ authToken: OWNER_TOKEN });
+      const machineId = `m-${label}`;
+      const token = registerMachine(s, machineId);
+      const { events } = connectMachine(s, machineId);
+      const sessionId = await createWorkerSession(s, machineId, token);
+      const { todoId } = seedProjectTodo(s, sessionId, machineId, label);
+      s.db
+        .update(sessionTable)
+        .set({ status: 'completed', runEpoch: 1, closedAt: Date.now() })
+        .where(eq(sessionTable.id, sessionId))
+        .run();
+      return { s, token, events, sessionId, todoId };
+    }
+
+    async function failEveryStart(
+      ctx: Awaited<ReturnType<typeof openSettledSession>>,
+      reason: string,
+    ): Promise<number[]> {
+      const { s, token, events, sessionId } = ctx;
+      const started = () =>
+        events.filter((e) => e.type === 'oar.worker').map((e) => Number(e.runEpoch));
+      for (let round = 0; round < 12; round += 1) {
+        const epochs = started();
+        const epoch = epochs[epochs.length - 1];
+        if (epoch === undefined || epoch !== round + 2) break;
+        await appendRecords(s, sessionId, token, epoch, [
+          { oarSeq: 0, at: Date.now(), kind: 'error', payload: { reason } },
+        ]);
+        await setStatus(s, sessionId, token, 'failed', epoch);
+      }
+      return started();
+    }
+
+    function coordinatorWakes(s: TestServer): number {
+      return s.db
+        .select()
+        .from(coordinatorInputTable)
+        .all()
+        .filter((row) => JSON.stringify(row).includes('wake:failed')).length;
+    }
+
+    test('stops reopening after the same transient cause three times in a row', async () => {
+      const ctx = await openSettledSession('transient-cap');
+      const res = await postFollowup(ctx.s, ctx.sessionId, 'carry on', 'cm-transient-cap');
+      expect(res.status).toBe(200);
+
+      const epochs = await failEveryStart(ctx, 'Connection closed');
+
+      expect(epochs).toEqual([2, 3, 4]);
+      const row = ctx.s.db
+        .select()
+        .from(sessionTable)
+        .where(eq(sessionTable.id, ctx.sessionId))
+        .get();
+      expect(row?.status).toBe('failed');
+      expect(row?.runEpoch).toBe(4);
+      const stoppedTodo = ctx.s.db
+        .select()
+        .from(todoTable)
+        .where(eq(todoTable.id, ctx.todoId))
+        .get();
+      expect(stoppedTodo?.phase).toBe('failed');
+      await postPresence(ctx.s, ctx.token, []);
+      expect(ctx.events.filter((e) => e.type === 'oar.worker')).toHaveLength(3);
+    });
+
+    test('an owner retry after the stop gets a fresh budget of three attempts', async () => {
+      const ctx = await openSettledSession('owner-retry');
+      await postFollowup(ctx.s, ctx.sessionId, 'carry on', 'cm-owner-retry-1');
+      expect(await failEveryStart(ctx, 'Connection closed')).toEqual([2, 3, 4]);
+
+      const retry = await postFollowup(ctx.s, ctx.sessionId, 'retry now', 'cm-owner-retry-2');
+      expect(retry.status).toBe(200);
+      const started = ctx.events.filter((e) => e.type === 'oar.worker');
+      expect(started).toHaveLength(4);
+      expect(started[3]).toMatchObject({ runEpoch: 5 });
+    });
+
+    test('a deterministic configuration failure stops after the first attempt', async () => {
+      const ctx = await openSettledSession('config-stop');
+      await postFollowup(ctx.s, ctx.sessionId, 'carry on', 'cm-config-stop');
+
+      const epochs = await failEveryStart(
+        ctx,
+        'workspace prepare failed: Task parked: cairn/task-x cannot be reconciled with origin/cairn/task-x',
+      );
+
+      expect(epochs).toEqual([2]);
+      await postPresence(ctx.s, ctx.token, []);
+      expect(ctx.events.filter((e) => e.type === 'oar.worker')).toHaveLength(1);
+    });
+
+    test('one failed start wakes the Coordinator exactly once', async () => {
+      const ctx = await openSettledSession('one-wake');
+      await postFollowup(ctx.s, ctx.sessionId, 'carry on', 'cm-one-wake');
+      const before = coordinatorWakes(ctx.s);
+
+      const epochs = await failEveryStart(
+        ctx,
+        'workspace prepare failed: Task parked: cairn/task-x cannot be reconciled with origin/cairn/task-x',
+      );
+
+      expect(epochs).toEqual([2]);
+      expect(coordinatorWakes(ctx.s) - before).toBe(1);
+    });
+  });
 });
