@@ -41,6 +41,7 @@ import type {
   PatchUserBody,
   ProbeProviderModelsRequest,
   ProjectRecord,
+  ResolveGlobalInstructionsConflictBody,
   RouteOverride,
   RunnerBootstrapJob,
   ScheduleRecord,
@@ -51,6 +52,7 @@ import type {
   TailnetBootstrapRetryBody,
   TailnetBootstrapStartBody,
   TailscaleAccess,
+  TeamGlobalInstructionsRecord,
   TeamProviderTestResult,
   TeamRecord,
   TodoRecord,
@@ -969,6 +971,21 @@ export const useSkills = (teamId: string | undefined, enabled: boolean) => {
   return useQuery({
     ...skillsQuery(teamId),
     enabled: enabled && teamId !== undefined && !waitingForBootstrap,
+  });
+};
+
+export const globalInstructionsQueryKey = (teamId: string | undefined) =>
+  ['global-instructions', teamId] as const;
+
+export const useTeamGlobalInstructions = (teamId: string | undefined, enabled: boolean) => {
+  const waitingForBootstrap = useBootstrapWaiting();
+  return useQuery({
+    queryKey: globalInstructionsQueryKey(teamId),
+    queryFn: () =>
+      api.get<TeamGlobalInstructionsRecord>(`/api/teams/${teamId}/global-instructions`),
+    enabled: enabled && teamId !== undefined && !waitingForBootstrap,
+    staleTime: STREAM_KEPT_FRESH_MS,
+    retry: false,
   });
 };
 
@@ -2325,6 +2342,29 @@ export function useApiMutations(teamId: string | undefined) {
           }),
         ),
       onSuccess: invalidateSkillScope,
+    }),
+    updateGlobalInstructions: useMutation({
+      meta: { action: '保存全局指令' },
+      mutationFn: (content: string) =>
+        api.put<TeamGlobalInstructionsRecord>(`/api/teams/${teamId}/global-instructions`, {
+          content,
+        }),
+      onSuccess: (record) => {
+        qc.setQueryData<TeamGlobalInstructionsRecord>(globalInstructionsQueryKey(teamId), record);
+      },
+      onError: markErrorSurfaced,
+    }),
+    resolveGlobalInstructionsConflict: useMutation({
+      meta: { action: '解决全局指令冲突' },
+      mutationFn: (body: ResolveGlobalInstructionsConflictBody) =>
+        api.post<TeamGlobalInstructionsRecord>(
+          `/api/teams/${teamId}/global-instructions/resolve`,
+          body,
+        ),
+      onSuccess: (record) => {
+        qc.setQueryData<TeamGlobalInstructionsRecord>(globalInstructionsQueryKey(teamId), record);
+      },
+      onError: markErrorSurfaced,
     }),
     deleteMemory: useMutation({
       meta: { action: '删除记忆' },

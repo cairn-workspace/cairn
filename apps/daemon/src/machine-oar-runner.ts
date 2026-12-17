@@ -465,6 +465,18 @@ export async function connectOarMachineRunner(
     available: boolean;
     reason?: string | null;
   }> = [];
+  let lastReportedSyncHealthKey: string | null = null;
+  let pendingSyncHealth:
+    | {
+        syncedAt: number;
+        syncedSkillsCount: number;
+        syncedMcpCount: number;
+        globalInstructionsStatus: 'synced' | 'conflict' | 'none';
+        warnings: string[];
+        brokenSymlinks: string[];
+      }
+    | undefined;
+  let pendingSyncHealthKey: string | undefined;
   let activeConnectionId: string | undefined;
   let presenceTimer: ReturnType<typeof setInterval> | undefined;
   let presenceInFlight = false;
@@ -717,9 +729,15 @@ export async function connectOarMachineRunner(
           ...(legacyHostKeys.length > 0 ? { legacyHostKeys } : {}),
           bootId,
           ...(held.length > 0 ? { held } : {}),
+          ...(pendingSyncHealth !== undefined ? { syncHealth: pendingSyncHealth } : {}),
         },
         options.signal,
       );
+      if (pendingSyncHealth !== undefined && pendingSyncHealthKey !== undefined) {
+        lastReportedSyncHealthKey = pendingSyncHealthKey;
+        pendingSyncHealth = undefined;
+        pendingSyncHealthKey = undefined;
+      }
       const fingerprintOpts =
         options.skillsSyncHomeDir !== undefined ? { homeDir: options.skillsSyncHomeDir } : {};
       const localFingerprint = computeLocalSkillsMcpFingerprint(fingerprintOpts);
@@ -739,6 +757,7 @@ export async function connectOarMachineRunner(
               discoveredSkills: discovered.skills,
               discoveredMcpServers: discovered.mcpServers,
               availability: lastReportedAvailability,
+              globalInstructions: discovered.globalInstructions,
             },
             options.signal,
           );
@@ -747,6 +766,7 @@ export async function connectOarMachineRunner(
             machineId: authenticated.machineId,
             skills: bundle.skills,
             mcpServers: bundle.mcpServers,
+            globalInstructions: bundle.globalInstructions,
           });
           if (converged.warnings.length > 0) {
             options.logger.machine(`skills/mcp sync warnings: ${converged.warnings.join('; ')}`);
@@ -755,15 +775,47 @@ export async function connectOarMachineRunner(
           const prevKey = JSON.stringify(lastReportedAvailability);
           const nextKey = JSON.stringify(converged.availability);
           lastReportedAvailability = converged.availability;
-          if (prevKey !== nextKey && converged.availability.length > 0) {
-            const availBundle = await authenticated.client.syncSkillsAndMcp(
+          const nextHealthKey = JSON.stringify([
+            converged.syncedSkillsCount,
+            converged.syncedMcpCount,
+            converged.globalInstructionsStatus,
+            converged.warnings,
+            converged.brokenSymlinks,
+          ]);
+          const nextSyncHealth = {
+            syncedAt: Date.now(),
+            syncedSkillsCount: converged.syncedSkillsCount,
+            syncedMcpCount: converged.syncedMcpCount,
+            globalInstructionsStatus: converged.globalInstructionsStatus,
+            warnings: converged.warnings,
+            brokenSymlinks: converged.brokenSymlinks,
+          };
+          const needsImmediateFollowup =
+            (prevKey !== nextKey && converged.availability.length > 0) ||
+            bundle.globalInstructions?.forceApply === true;
+          if (needsImmediateFollowup) {
+            const postConverge =
+              converged.globalInstructionsStatus === 'synced'
+                ? (await discoverLocalSkillsAndMcp(fingerprintOpts)).globalInstructions
+                : undefined;
+            const followBundle = await authenticated.client.syncSkillsAndMcp(
               {
                 machineId: authenticated.machineId,
-                availability: converged.availability,
+                ...(converged.availability.length > 0
+                  ? { availability: converged.availability }
+                  : {}),
+                ...(postConverge ? { globalInstructions: postConverge } : {}),
+                syncHealth: nextSyncHealth,
               },
               options.signal,
             );
-            lastSyncedRevision = availBundle.syncRevision;
+            lastSyncedRevision = followBundle.syncRevision;
+            lastReportedSyncHealthKey = nextHealthKey;
+            pendingSyncHealth = undefined;
+            pendingSyncHealthKey = undefined;
+          } else if (lastReportedSyncHealthKey !== nextHealthKey) {
+            pendingSyncHealth = nextSyncHealth;
+            pendingSyncHealthKey = nextHealthKey;
           }
           lastLocalFingerprint = computeLocalSkillsMcpFingerprint(fingerprintOpts);
         } catch (error: unknown) {

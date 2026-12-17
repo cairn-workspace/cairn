@@ -374,6 +374,13 @@ export function createMachineRoutes(ctx: AppContext) {
           if (admission !== 'ignore') {
             markPresence(deps, row.id, body, admission === 'online');
           }
+          if (body.syncHealth !== undefined) {
+            ctx.db
+              .update(machine)
+              .set({ syncHealth: body.syncHealth })
+              .where(eq(machine.id, row.id))
+              .run();
+          }
           const githubRepos = activeTeamGithubRepos(ctx.db, row.teamId);
           const update = presenceUpdateFor(ctx, row, body.capabilities);
           const reconcile =

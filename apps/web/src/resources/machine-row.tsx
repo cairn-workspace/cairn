@@ -7,11 +7,14 @@ import {
   runnerOutOfWindow,
 } from '@cairn/shared';
 import { cn } from 'cn';
-import { Ellipsis } from 'lucide-react';
+import { ChevronRight, Ellipsis } from 'lucide-react';
 import { useState } from 'react';
 import { useApiMutations, useCheckRuntimeUpdates } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useAlignMachineRuntimes } from '../api/runner-runtimes.js';
+import { relativeTime } from '../board/rel-time.js';
+import { CODE_PILL_CLS } from '../components/code-pill.js';
+import { Disclosure } from '../components/disclosure.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { MachineName, machinePlatformLabel } from '../components/machine-label.js';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
@@ -23,6 +26,7 @@ import { blockDemoWrite } from '../demo/demo-gate.js';
 import type { MachineRow } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
+import { truncateMiddle } from '../lib/truncate-middle.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { RunnerRuntimesPanel } from './runner-runtimes-panel.js';
 
@@ -181,6 +185,10 @@ export function MachineRowView({
   const alignment = harnessAlignmentDisplay(machine.harnessDrift, online, t);
 
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
+  const syncHealth = machine.syncHealth ?? null;
+  const syncIssueCount =
+    syncHealth === null ? 0 : syncHealth.warnings.length + syncHealth.brokenSymlinks.length;
 
   const alignRuntimes = () => {
     if (!live) {
@@ -368,6 +376,63 @@ export function MachineRowView({
               {specItems.join(' · ')}
             </div>
           )}
+          {syncHealth !== null && (
+            <div
+              data-testid="machine-sync-health"
+              className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-caption text-content-secondary"
+            >
+              <span>
+                {t('同步：{skills} 个技能 · {mcp} 个 MCP · {time}', {
+                  skills: syncHealth.syncedSkillsCount,
+                  mcp: syncHealth.syncedMcpCount,
+                  time: relativeTime(syncHealth.syncedAt, Date.now(), t),
+                })}
+              </span>
+              {syncHealth.globalInstructionsStatus !== 'none' && (
+                <>
+                  <span aria-hidden className="text-content-faint">
+                    ·
+                  </span>
+                  <span
+                    data-testid="machine-gi-status"
+                    className={
+                      syncHealth.globalInstructionsStatus === 'conflict'
+                        ? 'text-tint-fail-ink'
+                        : 'text-content-secondary'
+                    }
+                  >
+                    {syncHealth.globalInstructionsStatus === 'conflict'
+                      ? t('全局指令冲突')
+                      : t('全局指令已同步')}
+                  </span>
+                </>
+              )}
+              {syncIssueCount > 0 && (
+                <>
+                  <span aria-hidden className="text-content-faint">
+                    ·
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    data-testid="machine-sync-issues-toggle"
+                    aria-expanded={syncOpen}
+                    className="h-auto px-1 py-0 text-caption font-normal text-(--accent-text)"
+                    onClick={() => setSyncOpen((open) => !open)}
+                  >
+                    <span>{t('{count} 项告警或失效软链', { count: syncIssueCount })}</span>
+                    <ChevronRight
+                      aria-hidden
+                      className={cn(
+                        'size-3.5 transition-transform duration-(--dur-fast) ease-(--ease-out-strong)',
+                        syncOpen && 'rotate-90',
+                      )}
+                    />
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
         </div>
         {alignment.retryAlignLabel !== null && (
           <Button
@@ -429,6 +494,37 @@ export function MachineRowView({
           </KeyedMenuContent>
         </DropdownMenu>
       </div>
+      {syncHealth !== null && syncIssueCount > 0 && (
+        <Disclosure open={syncOpen}>
+          <div
+            data-testid="machine-sync-issues-detail"
+            className="flex flex-col gap-2 px-3 pb-2 text-caption"
+          >
+            {syncHealth.warnings.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <span className="font-medium text-content-secondary">{t('同步告警')}</span>
+                {syncHealth.warnings.map((w) => (
+                  <span key={w} className="wrap-anywhere text-content-secondary">
+                    {w}
+                  </span>
+                ))}
+              </div>
+            )}
+            {syncHealth.brokenSymlinks.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <span className="font-medium text-content-secondary">{t('失效软链')}</span>
+                <div className="flex flex-wrap gap-1">
+                  {syncHealth.brokenSymlinks.map((p) => (
+                    <code key={p} className={CODE_PILL_CLS} title={p}>
+                      {truncateMiddle(p, 48)}
+                    </code>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </Disclosure>
+      )}
       <RunnerRuntimesPanel machine={machine} online={online} />
       <DeleteConfirm
         open={confirmOpen}

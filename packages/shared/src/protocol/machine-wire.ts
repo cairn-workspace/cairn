@@ -7,7 +7,7 @@ import { MACHINE_DEVICE_KEY_PATTERN, MACHINE_TOKEN_PATTERN } from '../brand.js';
 import { desiredHarnessVersionsSchema } from '../harness-desired-state.js';
 import { acpAgentSpecSchema } from '../oar-harnesses.js';
 import { epochMs, recordId } from '../records/common.js';
-import { hostKeySchema, machineRecordSchema } from '../records/machine.js';
+import { hostKeySchema, machineRecordSchema, machineSyncHealthSchema } from '../records/machine.js';
 import { antigravityModelSchema, GITHUB_PUSH_MAX_REPOS } from '../records/machine-capabilities.js';
 import {
   answerDeliveryViaSchema,
@@ -198,6 +198,7 @@ export const machinePresenceBodySchema = z.object({
   legacyHostKeys: legacyHostKeysSchema.optional(),
   bootId: z.string().min(1).max(128).optional(),
   held: z.array(machinePresenceHeldSessionSchema).max(500).optional(),
+  syncHealth: machineSyncHealthSchema.optional(),
 });
 export type MachinePresenceBody = z.infer<typeof machinePresenceBodySchema>;
 export const machineOkResponseSchema = z.object({ ok: z.literal(true) });
@@ -1377,6 +1378,7 @@ export const MACHINE_WIRE_EXTENSIONS = [
 export const machineSyncSkillFileSchema = z.object({
   path: z.string().min(1).max(300),
   content: z.string().max(262_144),
+  executable: z.boolean().optional(),
 });
 export type MachineSyncSkillFile = z.infer<typeof machineSyncSkillFileSchema>;
 
@@ -1416,11 +1418,32 @@ export type MachineConnectorAvailabilityReport = z.infer<
   typeof machineConnectorAvailabilityReportSchema
 >;
 
+export const machineGlobalInstructionsReportSchema = z.object({
+  contentHash: z.string().min(1).max(128),
+  content: z.string().max(512_000),
+  baseHash: z.string().max(128).nullable().optional(),
+  sourcePath: z.string().max(1000).optional(),
+  updatedAt: z.number().int().nonnegative(),
+});
+export type MachineGlobalInstructionsReport = z.infer<typeof machineGlobalInstructionsReportSchema>;
+
+export const machineDesiredGlobalInstructionsSchema = z.object({
+  content: z.string().max(512_000),
+  contentHash: z.string().min(1).max(128),
+  updatedAt: z.number().int().nonnegative(),
+  forceApply: z.boolean().optional(),
+});
+export type MachineDesiredGlobalInstructions = z.infer<
+  typeof machineDesiredGlobalInstructionsSchema
+>;
+
 export const machineSyncPayloadSchema = z.object({
   machineId: z.string().min(1).max(128).optional(),
   discoveredSkills: z.array(machineDiscoveredSkillSchema).max(500).optional(),
   discoveredMcpServers: z.array(machineDiscoveredMcpSchema).max(500).optional(),
   availability: z.array(machineConnectorAvailabilityReportSchema).max(500).optional(),
+  globalInstructions: machineGlobalInstructionsReportSchema.nullable().optional(),
+  syncHealth: machineSyncHealthSchema.optional(),
 });
 export type MachineSyncPayload = z.infer<typeof machineSyncPayloadSchema>;
 
@@ -1460,6 +1483,7 @@ export const machineSyncResponseSchema = z.object({
   syncRevision: z.string().min(1),
   skills: z.array(machineSyncDesiredSkillSchema),
   mcpServers: z.array(machineSyncDesiredMcpSchema),
+  globalInstructions: machineDesiredGlobalInstructionsSchema.nullable().optional(),
 });
 export type MachineSyncResponse = z.infer<typeof machineSyncResponseSchema>;
 

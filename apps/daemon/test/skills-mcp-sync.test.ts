@@ -1,9 +1,13 @@
+import { createHash } from 'node:crypto';
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  realpathSync,
   statSync,
   symlinkSync,
   utimesSync,
@@ -1291,5 +1295,163 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
     const edited = rediscovered.skills.find((s) => s.slug === 'win-skill');
     expect(edited?.name).toBe('Win Skill Edited');
     expect(edited?.files?.length).toBe(2);
+  });
+
+  it('preserves POSIX executable bit on discovery/materialization and updates fingerprint on chmod', async () => {
+    const mod = await import('../src/skills-mcp-sync.js');
+    const homeDir = mkdtempSync(join(tmpdir(), 'cairn-sync-exec-'));
+    const skillDir = join(homeDir, '.claude', 'skills', 'exec-skill');
+    mkdirSync(join(skillDir, 'scripts'), { recursive: true });
+    writeFileSync(join(skillDir, 'SKILL.md'), '---\nname: exec-skill\n---\n# Exec\n', 'utf8');
+    const scriptPath = join(skillDir, 'scripts', 'run.sh');
+    writeFileSync(scriptPath, '#!/bin/sh\necho ok\n', 'utf8');
+    chmodSync(scriptPath, 0o755);
+
+    const discovered = await mod.discoverLocalSkillsAndMcp({ homeDir, harnesses: ['claude'] });
+    const sk = discovered.skills.find((s) => s.slug === 'exec-skill');
+    expect(sk?.files?.find((f) => f.path === 'scripts/run.sh')?.executable).toBe(true);
+    expect(sk?.files?.find((f) => f.path === 'SKILL.md')?.executable).toBeUndefined();
+
+    const fpBefore = mod.computeLocalSkillsMcpFingerprint({ homeDir, harnesses: ['claude'] });
+    chmodSync(scriptPath, 0o644);
+    const fpAfter = mod.computeLocalSkillsMcpFingerprint({ homeDir, harnesses: ['claude'] });
+    expect(fpAfter).not.toBe(fpBefore);
+
+    const targetHome = mkdtempSync(join(tmpdir(), 'cairn-sync-exec-dst-'));
+    mkdirSync(join(targetHome, '.claude'), { recursive: true });
+    await mod.convergeSkillsAndMcp({
+      homeDir: targetHome,
+      machineId: 'm-dst',
+      harnesses: ['claude'],
+      skills: [
+        {
+          id: 'exec-skill',
+          slug: 'exec-skill',
+          name: 'exec-skill',
+          content: '# Exec\n',
+          files: [
+            { path: 'SKILL.md', content: '# Exec\n' },
+            { path: 'scripts/run.sh', content: '#!/bin/sh\necho ok\n', executable: true },
+          ],
+          enabled: true,
+        },
+      ],
+      mcpServers: [],
+    });
+
+    const materializedScript = join(
+      targetHome,
+      '.agents',
+      'skills',
+      'exec-skill',
+      'scripts',
+      'run.sh',
+    );
+    const materializedMd = join(targetHome, '.agents', 'skills', 'exec-skill', 'SKILL.md');
+    expect((statSync(materializedScript).mode & 0o111) !== 0).toBe(true);
+    expect((statSync(materializedMd).mode & 0o111) !== 0).toBe(false);
+  });
+
+  it('discovers symlinked global instructions, refuses conflicting overwrite, backs up before forceApply, projects across installed harnesses without phantom dirs, and scans broken symlinks', async () => {
+    const mod = await import('../src/skills-mcp-sync.js');
+    const homeDir = mkdtempSync(join(tmpdir(), 'cairn-gi-home-'));
+    mkdirSync(join(homeDir, '.agents', 'claude'), { recursive: true });
+    const legacyTarget = join(homeDir, '.agents', 'claude', 'CLAUDE.md');
+    writeFileSync(legacyTarget, '# Legacy Local Rules\nKeep me safe!\n', 'utf8');
+    symlinkSync('.agents/claude/CLAUDE.md', join(homeDir, 'AGENTS.md'));
+
+    mkdirSync(join(homeDir, '.claude', 'skills'), { recursive: true });
+    mkdirSync(join(homeDir, '.codex'), { recursive: true });
+    mkdirSync(join(homeDir, '.gemini'), { recursive: true });
+    mkdirSync(join(homeDir, '.config', 'opencode'), { recursive: true });
+    mkdirSync(join(homeDir, '.pi', 'agent'), { recursive: true });
+    symlinkSync(
+      '/nonexistent/missing-skill-target',
+      join(homeDir, '.claude', 'skills', 'broken-skill'),
+    );
+
+    const allHarnesses = Object.keys(OAR_HARNESS_CATALOG) as Array<
+      keyof typeof OAR_HARNESS_CATALOG
+    >;
+    const discovered = await mod.discoverLocalSkillsAndMcp({ homeDir, harnesses: allHarnesses });
+    expect(discovered.globalInstructions?.content).toBe('# Legacy Local Rules\nKeep me safe!\n');
+    expect(discovered.globalInstructions?.baseHash).toBeNull();
+
+    const conflictRes = await mod.convergeSkillsAndMcp({
+      homeDir,
+      machineId: 'm-1',
+      harnesses: allHarnesses,
+      skills: [],
+      mcpServers: [],
+      globalInstructions: {
+        content: '# Team Canonical Rules\n',
+        contentHash: 'hash-canonical-1',
+        updatedAt: Date.now(),
+      },
+    });
+    expect(conflictRes.globalInstructionsStatus).toBe('conflict');
+    expect(conflictRes.brokenSymlinks).toContain('~/.claude/skills/broken-skill');
+    expect(readFileSync(join(homeDir, 'AGENTS.md'), 'utf8')).toBe(
+      '# Legacy Local Rules\nKeep me safe!\n',
+    );
+
+    const canonicalContentV1 = '# Team Canonical Rules\n';
+    const canonicalHashV1 = createHash('sha256').update(canonicalContentV1, 'utf8').digest('hex');
+    const resolvedRes = await mod.convergeSkillsAndMcp({
+      homeDir,
+      machineId: 'm-1',
+      harnesses: allHarnesses,
+      skills: [],
+      mcpServers: [],
+      globalInstructions: {
+        content: canonicalContentV1,
+        contentHash: canonicalHashV1,
+        updatedAt: Date.now(),
+        forceApply: true,
+      },
+    });
+    expect(resolvedRes.globalInstructionsStatus).toBe('synced');
+    const canonicalPath = join(homeDir, '.agents', 'AGENTS.md');
+    expect(readFileSync(canonicalPath, 'utf8')).toBe('# Team Canonical Rules\n');
+
+    const backupDir = join(homeDir, '.cairn', 'backups', 'instructions');
+    const backups = readdirSync(backupDir);
+    expect(backups.length).toBeGreaterThanOrEqual(1);
+    const backedUpContents = backups.map((f) => readFileSync(join(backupDir, f), 'utf8'));
+    expect(backedUpContents).toContain('# Legacy Local Rules\nKeep me safe!\n');
+
+    const canonicalReal = realpathSync(canonicalPath);
+    for (const relLink of [
+      'AGENTS.md',
+      '.claude/CLAUDE.md',
+      '.codex/AGENTS.md',
+      '.gemini/GEMINI.md',
+      '.gemini/AGENTS.md',
+      '.config/opencode/AGENTS.md',
+      '.pi/agent/AGENTS.md',
+    ]) {
+      const linkPath = join(homeDir, relLink);
+      expect(lstatSync(linkPath).isSymbolicLink()).toBe(true);
+      expect(realpathSync(linkPath)).toBe(canonicalReal);
+    }
+
+    expect(existsSync(join(homeDir, '.cursor'))).toBe(false);
+    expect(existsSync(join(homeDir, '.kimi'))).toBe(false);
+    expect(existsSync(join(homeDir, '.vibe'))).toBe(false);
+
+    const ffRes = await mod.convergeSkillsAndMcp({
+      homeDir,
+      machineId: 'm-1',
+      harnesses: allHarnesses,
+      skills: [],
+      mcpServers: [],
+      globalInstructions: {
+        content: '# Team Canonical Rules v2\n',
+        contentHash: 'hash-canonical-2',
+        updatedAt: Date.now() + 1000,
+      },
+    });
+    expect(ffRes.globalInstructionsStatus).toBe('synced');
+    expect(readFileSync(canonicalPath, 'utf8')).toBe('# Team Canonical Rules v2\n');
   });
 });

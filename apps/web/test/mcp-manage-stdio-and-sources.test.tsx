@@ -37,6 +37,7 @@ vi.mock('../src/api/hooks.js', async (importOriginal) => {
       error: null,
     }),
     useArchivedSkills: () => ({ data: [], isSuccess: true }),
+    useTeamGlobalInstructions: () => ({ data: undefined, isPending: false, isError: false }),
     useSkillDetail: (_teamId: string | undefined, skillId: string) => ({
       data: mockSkillDetails.get(skillId),
       isSuccess: mockSkillDetails.has(skillId),
@@ -67,6 +68,8 @@ vi.mock('../src/api/hooks.js', async (importOriginal) => {
       updateSkill: { isPending: false, mutate: vi.fn() },
       refreshSkill: { isPending: false, mutate: vi.fn() },
       importSkill: { isPending: false, mutate: vi.fn() },
+      updateGlobalInstructions: { isPending: false, mutate: vi.fn() },
+      resolveGlobalInstructionsConflict: { isPending: false, mutate: vi.fn() },
     }),
   };
 });

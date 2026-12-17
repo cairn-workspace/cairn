@@ -18,13 +18,15 @@ import {
   useApiMutations,
   useComposioApps,
   useGithubConnector,
+  useMachines,
   useMcpConnectors,
   useMcpServers,
 } from '../api/hooks.js';
-import { mapMcpServers } from '../api/mappers.js';
+import { mapMachines, mapMcpServers } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
 import { NoticeBanner } from '../components/notice-banner.js';
 import { mergeQueries, QueryBoundary } from '../components/query-state.js';
+import { SyncHealthBanner } from '../components/sync-health-banner.js';
 import { Button } from '../components/ui/button.js';
 import { toast, toastError } from '../components/ui/toaster.js';
 import type { GithubDeviceFixtureStep } from '../fixtures/records.js';
@@ -151,6 +153,8 @@ export function McpServersPage() {
   const mcpQ = useMcpServers(teamId, live);
   const connectorsQ = useMcpConnectors(teamId, live);
   const composioQ = useComposioApps(teamId, live);
+  const machinesQ = useMachines(teamId, live);
+  const machines = live ? mapMachines(machinesQ.data ?? []) : (fixture.resources?.machines ?? []);
   const {
     toolkits,
     error: composioSnapshotError,
@@ -391,6 +395,7 @@ export function McpServersPage() {
         className="mt-2"
         empty={null}
       >
+        <SyncHealthBanner machines={machines} className="mt-2 mb-3" />
         {notice !== null && (
           <div className="mt-2 mb-4">
             <NoticeBanner

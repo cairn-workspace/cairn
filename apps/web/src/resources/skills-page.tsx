@@ -4,8 +4,8 @@ import { ChevronDown, ChevronRight, Download, Ellipsis, Puzzle } from 'lucide-re
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiError } from '../api/client.js';
-import { useApiMutations, useArchivedSkills, useSkills } from '../api/hooks.js';
-import { mapSkills } from '../api/mappers.js';
+import { useApiMutations, useArchivedSkills, useMachines, useSkills } from '../api/hooks.js';
+import { mapMachines, mapSkills } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
 import { TOPBAR_TEXT_BUTTON } from '../board/filter-panel.js';
 import { shortDate } from '../board/rel-time.js';
@@ -17,6 +17,7 @@ import { KeyedMenuContent, KeyedMenuItem, KeyedMenuRadioItem } from '../componen
 import { QueryBoundary } from '../components/query-state.js';
 import { SETTINGS_ROW_CLS, SettingsCard } from '../components/settings-list.js';
 import { retryableLazy } from '../components/subtree-error-boundary.js';
+import { SyncHealthBanner } from '../components/sync-health-banner.js';
 import { Button } from '../components/ui/button.js';
 import {
   DropdownMenu,
@@ -30,6 +31,7 @@ import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { PageShell } from '../pages/shell.js';
+import { GlobalInstructionsCard } from './global-instructions-card.js';
 import { SKILLS_HREF } from './hrefs.js';
 import {
   RES_SEARCH_ROW_CLS,
@@ -62,6 +64,8 @@ export function SkillsPage() {
   const mutations = useApiMutations(teamId);
   const skillsQ = useSkills(teamId, live);
   const archivedQ = useArchivedSkills(teamId, live);
+  const machinesQ = useMachines(teamId, live);
+  const machines = live ? mapMachines(machinesQ.data ?? []) : (fixture.resources?.machines ?? []);
   const rows = live ? mapSkills(skillsQ.data ?? []) : (fixture.resources?.skills ?? []);
   const archivedRows = live ? (archivedQ.data ?? []) : (fixture.resources?.archivedSkills ?? []);
   const [archivedOpen, setArchivedOpen] = useState(false);
@@ -300,22 +304,80 @@ export function SkillsPage() {
           onRequestDelete={(target) => setDeleting({ ...target, fromDetail: true })}
         />
       ) : (
-        <QueryBoundary
-          query={live ? skillsQ : undefined}
-          isEmpty={managedRows.length === 0}
-          loadingLabel={t('正在加载技能')}
-          errorTitle={t('技能未能加载')}
-          className="mt-2"
-          empty={
-            <>
-              <EmptyState
-                testId="resource-empty"
-                className="mt-6"
-                icon={Puzzle}
-                title={t(SKILL_PAGE_COPY.empty)}
-                action={{ label: t('新建技能'), onClick: () => setCreateOpen(true) }}
-              />
-              <div className="mt-2 flex justify-center">
+        <>
+          <SyncHealthBanner machines={machines} className="mt-2 mb-3" />
+          <GlobalInstructionsCard teamId={teamId} live={live} />
+          <QueryBoundary
+            query={live ? skillsQ : undefined}
+            isEmpty={managedRows.length === 0}
+            loadingLabel={t('正在加载技能')}
+            errorTitle={t('技能未能加载')}
+            className="mt-2"
+            empty={
+              <>
+                <EmptyState
+                  testId="resource-empty"
+                  className="mt-6"
+                  icon={Puzzle}
+                  title={t(SKILL_PAGE_COPY.empty)}
+                  action={{ label: t('新建技能'), onClick: () => setCreateOpen(true) }}
+                />
+                <div className="mt-2 flex justify-center">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className={TOPBAR_TEXT_BUTTON}
+                    onClick={() => setImportOpen(true)}
+                    data-testid="resource-import"
+                  >
+                    <Download aria-hidden className="size-4 text-content-secondary" />
+                    {t('导入')}
+                  </Button>
+                </div>
+                {archivedSection}
+                {computerSkillsSection}
+              </>
+            }
+          >
+            <div
+              data-testid="skills-toolbar"
+              className={cn(RES_SEARCH_ROW_CLS, 'mt-2 flex-wrap items-center')}
+            >
+              <SearchField className="min-w-44 flex-1">
+                <SearchInput
+                  type="text"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder={t('搜索技能')}
+                  aria-label={t('搜索技能')}
+                />
+              </SearchField>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={<Button variant="secondary" className="pointer-coarse:h-11" />}
+                >
+                  <span>{t('排序：{option}', { option: t(sort) })}</span>
+                  <ChevronDown className="size-5" />
+                </DropdownMenuTrigger>
+                <KeyedMenuContent align="end" side="bottom" sideOffset={8} aria-label={t('排序')}>
+                  <DropdownMenuRadioGroup
+                    value={sort}
+                    onValueChange={(next) => setSort(next as SortKind)}
+                  >
+                    {SORT_OPTIONS.map((option) => (
+                      <KeyedMenuRadioItem
+                        key={option}
+                        value={option}
+                        shortcut={SORT_KEYS[option]}
+                        closeOnClick
+                      >
+                        <span>{t(option)}</span>
+                      </KeyedMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </KeyedMenuContent>
+              </DropdownMenu>
+              <div className="flex flex-none items-center gap-2">
                 <Button
                   variant="ghost"
                   size="sm"
@@ -326,182 +388,128 @@ export function SkillsPage() {
                   <Download aria-hidden className="size-4 text-content-secondary" />
                   {t('导入')}
                 </Button>
+                {!empty && <ResourceNewButton onClick={() => setCreateOpen(true)} />}
               </div>
-              {archivedSection}
-              {computerSkillsSection}
-            </>
-          }
-        >
-          <div
-            data-testid="skills-toolbar"
-            className={cn(RES_SEARCH_ROW_CLS, 'mt-2 flex-wrap items-center')}
-          >
-            <SearchField className="min-w-44 flex-1">
-              <SearchInput
-                type="text"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder={t('搜索技能')}
-                aria-label={t('搜索技能')}
-              />
-            </SearchField>
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={<Button variant="secondary" className="pointer-coarse:h-11" />}
-              >
-                <span>{t('排序：{option}', { option: t(sort) })}</span>
-                <ChevronDown className="size-5" />
-              </DropdownMenuTrigger>
-              <KeyedMenuContent align="end" side="bottom" sideOffset={8} aria-label={t('排序')}>
-                <DropdownMenuRadioGroup
-                  value={sort}
-                  onValueChange={(next) => setSort(next as SortKind)}
-                >
-                  {SORT_OPTIONS.map((option) => (
-                    <KeyedMenuRadioItem
-                      key={option}
-                      value={option}
-                      shortcut={SORT_KEYS[option]}
-                      closeOnClick
-                    >
-                      <span>{t(option)}</span>
-                    </KeyedMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </KeyedMenuContent>
-            </DropdownMenu>
-            <div className="flex flex-none items-center gap-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                className={TOPBAR_TEXT_BUTTON}
-                onClick={() => setImportOpen(true)}
-                data-testid="resource-import"
-              >
-                <Download aria-hidden className="size-4 text-content-secondary" />
-                {t('导入')}
-              </Button>
-              {!empty && <ResourceNewButton onClick={() => setCreateOpen(true)} />}
             </div>
-          </div>
-          {managedSkills.length === 0 ? (
-            <Empty
-              data-testid="skill-search-empty"
-              className="mt-4 flex-none items-start justify-start p-0 text-left text-ui text-content-secondary"
-            >
-              {t('没有匹配的技能。')}
-            </Empty>
-          ) : (
-            <ResourceList>
-              {managedSkills.map((skill) => (
-                <ResourceRow
-                  key={skill.name}
-                  onOpen={() => openSkill(skill.name)}
-                  menu={
-                    <DropdownMenu>
-                      <IconTooltip
-                        label={t('{name} 的菜单', { name: skill.name })}
-                        trigger={
-                          <DropdownMenuTrigger
-                            render={
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                data-testid="skill-row-menu"
-                                className="text-content-secondary hover:bg-transparent hover:text-foreground aria-expanded:bg-menu-hover aria-expanded:text-foreground pointer-coarse:size-11 dark:hover:bg-transparent dark:aria-expanded:bg-menu-hover"
-                              />
-                            }
-                          />
-                        }
-                      >
-                        <Ellipsis aria-hidden strokeWidth={1.75} />
-                      </IconTooltip>
-                      <KeyedMenuContent
-                        side="bottom"
-                        align="end"
-                        sideOffset={4}
-                        className="w-auto min-w-40"
-                      >
-                        <KeyedMenuItem
-                          data-testid="skill-row-menu-toggle"
-                          onClick={() =>
-                            live &&
-                            mutations.patchSkillState.mutate({
-                              skillId: skill.name,
-                              enabled: skill.enabled === false,
-                            })
+            {managedSkills.length === 0 ? (
+              <Empty
+                data-testid="skill-search-empty"
+                className="mt-4 flex-none items-start justify-start p-0 text-left text-ui text-content-secondary"
+              >
+                {t('没有匹配的技能。')}
+              </Empty>
+            ) : (
+              <ResourceList>
+                {managedSkills.map((skill) => (
+                  <ResourceRow
+                    key={skill.name}
+                    onOpen={() => openSkill(skill.name)}
+                    menu={
+                      <DropdownMenu>
+                        <IconTooltip
+                          label={t('{name} 的菜单', { name: skill.name })}
+                          trigger={
+                            <DropdownMenuTrigger
+                              render={
+                                <Button
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  data-testid="skill-row-menu"
+                                  className="text-content-secondary hover:bg-transparent hover:text-foreground aria-expanded:bg-menu-hover aria-expanded:text-foreground pointer-coarse:size-11 dark:hover:bg-transparent dark:aria-expanded:bg-menu-hover"
+                                />
+                              }
+                            />
                           }
                         >
-                          {skill.enabled === false ? t('启用') : t('停用')}
-                        </KeyedMenuItem>
-                        {skill.lifecycle !== undefined && (
-                          <KeyedMenuItem
-                            shortcut="L"
-                            data-testid="skill-row-menu-lock"
-                            onClick={() => toggleLock(skill.name, !skill.lifecycle?.locked)}
-                          >
-                            {skill.lifecycle.locked ? t('解锁') : t('锁定')}
-                          </KeyedMenuItem>
-                        )}
-                        <KeyedMenuItem
-                          shortcut="D"
-                          confirms
-                          variant="destructive"
-                          data-testid="skill-row-menu-delete"
-                          onClick={() => setDeleting({ id: skill.name, name: skill.name })}
+                          <Ellipsis aria-hidden strokeWidth={1.75} />
+                        </IconTooltip>
+                        <KeyedMenuContent
+                          side="bottom"
+                          align="end"
+                          sideOffset={4}
+                          className="w-auto min-w-40"
                         >
-                          {t('删除')}
-                        </KeyedMenuItem>
-                      </KeyedMenuContent>
-                    </DropdownMenu>
-                  }
-                >
-                  <RowText>
-                    <RowTitle>{skill.name}</RowTitle>
-                    <RowDesc>{skill.description}</RowDesc>
-                  </RowText>
-                  {(() => {
-                    const harnessLabel =
-                      skill.sourceHarness === 'shared'
-                        ? t('共享目录')
-                        : (skill.sourceHarness?.trim() ?? '');
-                    const originMeta =
-                      skill.origin === 'local'
-                        ? [
-                            t('本机发现{harness}', {
-                              harness: harnessLabel !== '' ? ` · ${harnessLabel}` : '',
-                            }),
-                          ]
-                        : harnessLabel !== ''
-                          ? [harnessLabel]
-                          : [];
-                    const meta = [
-                      ...originMeta,
-                      ...(skill.enabled === false ? [t('已停用')] : []),
-                      ...skillSourceMarks(skill.source, t),
-                      ...lifecycleMeta(skill),
-                    ];
-                    return (
-                      meta.length > 0 && (
-                        <RowMeta className="max-sm:flex max-sm:flex-col max-sm:items-end">
-                          {meta.map((part, index) => (
-                            <span key={part}>
-                              {index > 0 && <span className="max-sm:hidden">{' · '}</span>}
-                              {part}
-                            </span>
-                          ))}
-                        </RowMeta>
-                      )
-                    );
-                  })()}
-                  <RowChevron />
-                </ResourceRow>
-              ))}
-            </ResourceList>
-          )}
-          {archivedSection}
-          {computerSkillsSection}
-        </QueryBoundary>
+                          <KeyedMenuItem
+                            data-testid="skill-row-menu-toggle"
+                            onClick={() =>
+                              live &&
+                              mutations.patchSkillState.mutate({
+                                skillId: skill.name,
+                                enabled: skill.enabled === false,
+                              })
+                            }
+                          >
+                            {skill.enabled === false ? t('启用') : t('停用')}
+                          </KeyedMenuItem>
+                          {skill.lifecycle !== undefined && (
+                            <KeyedMenuItem
+                              shortcut="L"
+                              data-testid="skill-row-menu-lock"
+                              onClick={() => toggleLock(skill.name, !skill.lifecycle?.locked)}
+                            >
+                              {skill.lifecycle.locked ? t('解锁') : t('锁定')}
+                            </KeyedMenuItem>
+                          )}
+                          <KeyedMenuItem
+                            shortcut="D"
+                            confirms
+                            variant="destructive"
+                            data-testid="skill-row-menu-delete"
+                            onClick={() => setDeleting({ id: skill.name, name: skill.name })}
+                          >
+                            {t('删除')}
+                          </KeyedMenuItem>
+                        </KeyedMenuContent>
+                      </DropdownMenu>
+                    }
+                  >
+                    <RowText>
+                      <RowTitle>{skill.name}</RowTitle>
+                      <RowDesc>{skill.description}</RowDesc>
+                    </RowText>
+                    {(() => {
+                      const harnessLabel =
+                        skill.sourceHarness === 'shared'
+                          ? t('共享目录')
+                          : (skill.sourceHarness?.trim() ?? '');
+                      const originMeta =
+                        skill.origin === 'local'
+                          ? [
+                              t('本机发现{harness}', {
+                                harness: harnessLabel !== '' ? ` · ${harnessLabel}` : '',
+                              }),
+                            ]
+                          : harnessLabel !== ''
+                            ? [harnessLabel]
+                            : [];
+                      const meta = [
+                        ...originMeta,
+                        ...(skill.enabled === false ? [t('已停用')] : []),
+                        ...skillSourceMarks(skill.source, t),
+                        ...lifecycleMeta(skill),
+                      ];
+                      return (
+                        meta.length > 0 && (
+                          <RowMeta className="max-sm:flex max-sm:flex-col max-sm:items-end">
+                            {meta.map((part, index) => (
+                              <span key={part}>
+                                {index > 0 && <span className="max-sm:hidden">{' · '}</span>}
+                                {part}
+                              </span>
+                            ))}
+                          </RowMeta>
+                        )
+                      );
+                    })()}
+                    <RowChevron />
+                  </ResourceRow>
+                ))}
+              </ResourceList>
+            )}
+            {archivedSection}
+            {computerSkillsSection}
+          </QueryBoundary>
+        </>
       )}
       <Suspense
         fallback={

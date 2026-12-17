@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -11,21 +12,32 @@ import {
 } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import type {
+  GlobalInstructionConflict,
+  MachineDesiredGlobalInstructions,
+  MachineGlobalInstructionsReport,
   MachineSyncDesiredMcp,
   MachineSyncDesiredSkill,
   MachineSyncPayload,
   MachineSyncResponse,
   MachineSyncSkillFile,
+  ResolveGlobalInstructionsConflictBody,
+  TeamGlobalInstructionsRecord,
 } from '@cairn/shared';
 import { parseSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { mcpConnector, skillState } from '../db/schema/machines.js';
+import {
+  machine,
+  mcpConnector,
+  skillState,
+  teamGlobalInstructions,
+} from '../db/schema/machines.js';
 export interface SecretBox {
   seal(plaintext: string): string;
   open(ciphertext: string): string;
 }
 
+import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { assertSafeStdioCommand } from './mcp-paste-parser.js';
 import { openConnectorHeaders, openStdioEnv } from './mcp-servers.js';
@@ -41,6 +53,7 @@ export interface SkillsSyncDeps {
 export interface SyncMachineRef {
   id: string;
   teamId: string;
+  name?: string;
 }
 
 const MAX_SYNC_SKILL_FILES = 100;
@@ -96,6 +109,30 @@ function skillDirUpdatedAtMs(skillDir: string, relPaths: readonly string[]): num
   return Math.max(0, Math.floor(maxMtime));
 }
 
+function isExecutableFile(fullPath: string): boolean {
+  if (process.platform === 'win32') return false;
+  try {
+    return (statSync(fullPath).mode & 0o111) !== 0;
+  } catch {
+    return false;
+  }
+}
+
+function executablePathsKey(files: ReadonlyArray<{ path: string; executable?: boolean }>): string {
+  return files
+    .filter((f) => f.executable === true)
+    .map((f) => f.path)
+    .sort()
+    .join('\0');
+}
+
+function dirExecutablePathsKey(skillDir: string, relPaths: readonly string[]): string {
+  return relPaths
+    .filter((p) => isExecutableFile(join(skillDir, p)))
+    .sort()
+    .join('\0');
+}
+
 function readBundleSkillFiles(skillDir: string): {
   files: MachineSyncSkillFile[];
   updatedAt: number;
@@ -122,7 +159,12 @@ function readBundleSkillFiles(skillDir: string): {
     ) {
       continue;
     }
-    files.push({ path: relPath, content: fileContent });
+    const executable = isExecutableFile(join(skillDir, relPath));
+    files.push(
+      executable
+        ? { path: relPath, content: fileContent, executable: true }
+        : { path: relPath, content: fileContent },
+    );
   }
   return {
     files,
@@ -130,7 +172,12 @@ function readBundleSkillFiles(skillDir: string): {
   };
 }
 
-function writeSafeSkillFile(skillDir: string, relPath: string, content: string): string | null {
+function writeSafeSkillFile(
+  skillDir: string,
+  relPath: string,
+  content: string,
+  executable?: boolean,
+): string | null {
   if (!isSafeSkillRelPath(relPath)) return null;
   const root = resolve(skillDir);
   const target = resolve(root, relPath);
@@ -150,6 +197,11 @@ function writeSafeSkillFile(skillDir: string, relPath: string, content: string):
   } catch {}
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, content, 'utf8');
+  if (process.platform !== 'win32') {
+    try {
+      chmodSync(target, executable ? 0o755 : 0o644);
+    } catch {}
+  }
   return target;
 }
 
@@ -219,8 +271,12 @@ export function computeSyncRevision(deps: SkillsSyncDeps, teamId: string): strin
     const st = stateById.get(sk.id) ?? stateById.get(sk.dirName);
     if (st?.archivedAt) continue;
     const dirHash = hashSkillDir(sk.dir);
+    const execKey = dirExecutablePathsKey(
+      sk.dir,
+      listSkillFiles(sk.dir).filter((p) => !isIgnoredSkillPath(p)),
+    );
     hash.update(
-      `skill:${sk.id}:${st?.enabled ?? true}:${JSON.stringify(st?.machineIds ?? null)}:${dirHash}:`,
+      `skill:${sk.id}:${st?.enabled ?? true}:${JSON.stringify(st?.machineIds ?? null)}:${dirHash}:${execKey}:`,
     );
   }
   const connectors = deps.db
@@ -234,12 +290,22 @@ export function computeSyncRevision(deps: SkillsSyncDeps, teamId: string): strin
       `mcp:${c.id}:${c.enabled}:${c.scope}:${c.projectId ?? ''}:${c.label}:${c.authKind}:${JSON.stringify(c.machineIds ?? null)}:${c.updatedAt}:`,
     );
   }
+  const giRow = deps.db
+    .select()
+    .from(teamGlobalInstructions)
+    .where(eq(teamGlobalInstructions.teamId, teamId))
+    .get();
+  if (giRow) {
+    hash.update(
+      `gi:${giRow.contentHash ?? ''}:${giRow.updatedAt ?? 0}:${JSON.stringify(giRow.forceApplyMachineIds)}:`,
+    );
+  }
   return hash.digest('hex').slice(0, 24);
 }
 
 export function buildMachineSyncBundle(
   deps: SkillsSyncDeps,
-  machine: SyncMachineRef,
+  machineRef: SyncMachineRef,
 ): MachineSyncResponse {
   const stateRows = deps.db.select().from(skillState).all();
   const stateById = new Map(stateRows.map((r) => [r.skillId, r]));
@@ -251,7 +317,7 @@ export function buildMachineSyncBundle(
     if (st?.archivedAt) continue;
     const enabled = st?.enabled ?? true;
     const machineIds = st?.machineIds ?? null;
-    if (!machineAllowed(machineIds, machine.id)) continue;
+    if (!machineAllowed(machineIds, machineRef.id)) continue;
     const content = readSkillFile(sk.dir, 'SKILL.md') ?? '';
     const { files, updatedAt } = readBundleSkillFiles(sk.dir);
     skills.push({
@@ -270,12 +336,12 @@ export function buildMachineSyncBundle(
   const connectors = deps.db
     .select()
     .from(mcpConnector)
-    .where(eq(mcpConnector.teamId, machine.teamId))
+    .where(eq(mcpConnector.teamId, machineRef.teamId))
     .all();
 
   const mcpServers: MachineSyncDesiredMcp[] = [];
   for (const row of connectors) {
-    if (!machineAllowed(row.machineIds, machine.id)) continue;
+    if (!machineAllowed(row.machineIds, machineRef.id)) continue;
     const oauthProxied = row.authKind === 'oauth' || row.authKind === 'github-app';
     const env = row.transport === 'stdio' ? openStdioEnv(deps, row) : undefined;
     const headers =
@@ -306,16 +372,32 @@ export function buildMachineSyncBundle(
     });
   }
 
+  const giRow = deps.db
+    .select()
+    .from(teamGlobalInstructions)
+    .where(eq(teamGlobalInstructions.teamId, machineRef.teamId))
+    .get();
+  const globalInstructions: MachineDesiredGlobalInstructions | null =
+    giRow && giRow.content !== null && giRow.contentHash !== null
+      ? {
+          content: giRow.content,
+          contentHash: giRow.contentHash,
+          updatedAt: giRow.updatedAt ?? 0,
+          ...(giRow.forceApplyMachineIds.includes(machineRef.id) ? { forceApply: true } : {}),
+        }
+      : null;
+
   return {
-    syncRevision: computeSyncRevision(deps, machine.teamId),
+    syncRevision: computeSyncRevision(deps, machineRef.teamId),
     skills,
     mcpServers,
+    globalInstructions,
   };
 }
 
 export function ingestMachineSyncReport(
   deps: SkillsSyncDeps,
-  machine: SyncMachineRef,
+  machineRef: SyncMachineRef,
   payload: MachineSyncPayload,
 ): MachineSyncResponse {
   const now = nowMs();
@@ -333,7 +415,7 @@ export function ingestMachineSyncReport(
       const skillDir = resolve(skillsRoot, slug);
       if (skillDir === skillsRoot || !skillDir.startsWith(skillsRoot + sep)) continue;
 
-      const incomingByPath = new Map<string, string>();
+      const incomingByPath = new Map<string, { content: string; executable?: boolean }>();
       if (item.files && item.files.length > 0) {
         for (const f of item.files) {
           if (incomingByPath.size >= MAX_SYNC_SKILL_FILES) break;
@@ -345,17 +427,21 @@ export function ingestMachineSyncReport(
           ) {
             continue;
           }
-          incomingByPath.set(f.path, f.content);
+          incomingByPath.set(f.path, {
+            content: f.content,
+            ...(f.executable === true ? { executable: true } : {}),
+          });
         }
       }
       if (!incomingByPath.has('SKILL.md')) {
-        incomingByPath.set('SKILL.md', item.content);
+        incomingByPath.set('SKILL.md', { content: item.content });
       }
-      const incomingFiles = [...incomingByPath.entries()].map(([path, content]) => ({
+      const incomingFiles = [...incomingByPath.entries()].map(([path, entry]) => ({
         path,
-        content,
+        content: entry.content,
+        ...(entry.executable === true ? { executable: true } : {}),
       }));
-      const entryContent = incomingByPath.get('SKILL.md') ?? item.content;
+      const entryContent = incomingByPath.get('SKILL.md')?.content ?? item.content;
       const nextSkillId = parseSkillFrontmatter(entryContent).name ?? slug;
       const prevSkill = localBySlug.get(slug);
       const existingState =
@@ -369,7 +455,7 @@ export function ingestMachineSyncReport(
         mkdirSync(skillDir, { recursive: true });
         const writtenPaths: string[] = [];
         for (const f of incomingFiles) {
-          if (writeSafeSkillFile(skillDir, f.path, f.content) !== null) {
+          if (writeSafeSkillFile(skillDir, f.path, f.content, f.executable) !== null) {
             writtenPaths.push(f.path);
           }
         }
@@ -387,7 +473,7 @@ export function ingestMachineSyncReport(
           enabled: true,
           origin: 'local' as const,
           sourceHarness: item.harness,
-          sourceMachineId: machine.id,
+          sourceMachineId: machineRef.id,
           machineIds: null,
         };
         deps.db.insert(skillState).values(insertedState).onConflictDoNothing().run();
@@ -403,7 +489,9 @@ export function ingestMachineSyncReport(
           blobSha: gitBlobSha(Buffer.from(f.content, 'utf8')),
         })),
       );
-      if (currentHash === incomingHash) continue;
+      const execMatches =
+        dirExecutablePathsKey(skillDir, currentFiles) === executablePathsKey(incomingFiles);
+      if (currentHash === incomingHash && execMatches) continue;
 
       const serverUpdatedAt = skillDirUpdatedAtMs(skillDir, currentFiles);
       const isNewer = item.updatedAt !== undefined && item.updatedAt > serverUpdatedAt;
@@ -415,7 +503,7 @@ export function ingestMachineSyncReport(
       if (isNewer) {
         const writtenPaths: string[] = [];
         for (const f of incomingFiles) {
-          if (writeSafeSkillFile(skillDir, f.path, f.content) !== null) {
+          if (writeSafeSkillFile(skillDir, f.path, f.content, f.executable) !== null) {
             writtenPaths.push(f.path);
           }
         }
@@ -432,7 +520,7 @@ export function ingestMachineSyncReport(
             .set({
               skillId: targetSkillId,
               sourceHarness: item.harness,
-              sourceMachineId: machine.id,
+              sourceMachineId: machineRef.id,
             })
             .where(eq(skillState.skillId, existingState.skillId))
             .run();
@@ -440,7 +528,7 @@ export function ingestMachineSyncReport(
             ...existingState,
             skillId: targetSkillId,
             sourceHarness: item.harness,
-            sourceMachineId: machine.id,
+            sourceMachineId: machineRef.id,
           };
           if (canRenameState) stateById.delete(existingState.skillId);
           stateById.set(targetSkillId, nextState);
@@ -456,7 +544,7 @@ export function ingestMachineSyncReport(
             enabled: true,
             origin: 'local' as const,
             sourceHarness: item.harness,
-            sourceMachineId: machine.id,
+            sourceMachineId: machineRef.id,
             machineIds: null,
           };
           deps.db.insert(skillState).values(insertedState).onConflictDoNothing().run();
@@ -467,12 +555,16 @@ export function ingestMachineSyncReport(
         const writtenPaths: string[] = [];
         for (const f of incomingFiles) {
           if (f.path === 'SKILL.md' || currentSet.has(f.path)) continue;
-          if (writeSafeSkillFile(skillDir, f.path, f.content) !== null) {
+          if (writeSafeSkillFile(skillDir, f.path, f.content, f.executable) !== null) {
             writtenPaths.push(f.path);
           }
         }
         if (item.updatedAt === undefined || item.updatedAt >= serverUpdatedAt) {
-          if (writeSafeSkillFile(skillDir, 'SKILL.md', entryContent) !== null) {
+          const skillMdEntry = incomingFiles.find((f) => f.path === 'SKILL.md');
+          if (
+            writeSafeSkillFile(skillDir, 'SKILL.md', entryContent, skillMdEntry?.executable) !==
+            null
+          ) {
             writtenPaths.push('SKILL.md');
           }
         }
@@ -495,7 +587,7 @@ export function ingestMachineSyncReport(
             enabled: true,
             origin: 'local' as const,
             sourceHarness: item.harness,
-            sourceMachineId: machine.id,
+            sourceMachineId: machineRef.id,
             machineIds: null,
           };
           deps.db.insert(skillState).values(insertedState).onConflictDoNothing().run();
@@ -514,7 +606,7 @@ export function ingestMachineSyncReport(
         origin: mcpConnector.origin,
       })
       .from(mcpConnector)
-      .where(eq(mcpConnector.teamId, machine.teamId))
+      .where(eq(mcpConnector.teamId, machineRef.teamId))
       .all();
     const existingBySlug = new Map(existingRows.map((r) => [r.slug, r]));
 
@@ -559,7 +651,7 @@ export function ingestMachineSyncReport(
         .insert(mcpConnector)
         .values({
           id,
-          teamId: machine.teamId,
+          teamId: machineRef.teamId,
           slug,
           label: item.name,
           catalogId: null,
@@ -573,7 +665,7 @@ export function ingestMachineSyncReport(
           machineIds: null,
           origin: 'local',
           sourceHarness: item.harness,
-          sourceMachineId: machine.id,
+          sourceMachineId: machineRef.id,
           machineAvailability: null,
           headerNames,
           valuesCipher,
@@ -597,13 +689,13 @@ export function ingestMachineSyncReport(
         .select()
         .from(mcpConnector)
         .where(
-          and(eq(mcpConnector.id, report.connectorId), eq(mcpConnector.teamId, machine.teamId)),
+          and(eq(mcpConnector.id, report.connectorId), eq(mcpConnector.teamId, machineRef.teamId)),
         )
         .get();
       if (!row) continue;
       const nextAvailability = {
         ...(row.machineAvailability ?? {}),
-        [machine.id]: {
+        [machineRef.id]: {
           available: report.available,
           reason: report.reason ?? null,
           checkedAt: now,
@@ -620,5 +712,260 @@ export function ingestMachineSyncReport(
     }
   }
 
-  return buildMachineSyncBundle(deps, machine);
+  if (payload.globalInstructions !== undefined && payload.globalInstructions !== null) {
+    ingestGlobalInstructionsReport(deps.db, machineRef, payload.globalInstructions, now);
+  }
+
+  if (payload.syncHealth !== undefined) {
+    deps.db
+      .update(machine)
+      .set({ syncHealth: payload.syncHealth })
+      .where(and(eq(machine.id, machineRef.id), eq(machine.teamId, machineRef.teamId)))
+      .run();
+  }
+
+  return buildMachineSyncBundle(deps, machineRef);
+}
+
+function sha256Text(content: string): string {
+  return createHash('sha256').update(content, 'utf8').digest('hex');
+}
+
+function ingestGlobalInstructionsReport(
+  db: Db,
+  machineRef: SyncMachineRef,
+  report: MachineGlobalInstructionsReport,
+  now: number,
+): void {
+  const giRow = db
+    .select()
+    .from(teamGlobalInstructions)
+    .where(eq(teamGlobalInstructions.teamId, machineRef.teamId))
+    .get();
+
+  if (!giRow || giRow.content === null || giRow.contentHash === null) {
+    db.insert(teamGlobalInstructions)
+      .values({
+        teamId: machineRef.teamId,
+        content: report.content,
+        contentHash: report.contentHash,
+        updatedAt: now,
+        updatedByMachineId: machineRef.id,
+        conflicts: [],
+        forceApplyMachineIds: [],
+      })
+      .onConflictDoUpdate({
+        target: teamGlobalInstructions.teamId,
+        set: {
+          content: report.content,
+          contentHash: report.contentHash,
+          updatedAt: now,
+          updatedByMachineId: machineRef.id,
+          conflicts: [],
+          forceApplyMachineIds: [],
+        },
+      })
+      .run();
+    return;
+  }
+
+  if (report.contentHash === giRow.contentHash) {
+    const nextConflicts = giRow.conflicts.filter((c) => c.machineId !== machineRef.id);
+    const nextForceIds = giRow.forceApplyMachineIds.filter((id) => id !== machineRef.id);
+    if (
+      nextConflicts.length !== giRow.conflicts.length ||
+      nextForceIds.length !== giRow.forceApplyMachineIds.length
+    ) {
+      db.update(teamGlobalInstructions)
+        .set({ conflicts: nextConflicts, forceApplyMachineIds: nextForceIds })
+        .where(eq(teamGlobalInstructions.teamId, machineRef.teamId))
+        .run();
+    }
+    return;
+  }
+
+  if (giRow.forceApplyMachineIds.includes(machineRef.id)) {
+    return;
+  }
+
+  if (report.baseHash != null && report.baseHash === giRow.contentHash) {
+    const nextConflicts = giRow.conflicts.filter((c) => c.machineId !== machineRef.id);
+    db.update(teamGlobalInstructions)
+      .set({
+        content: report.content,
+        contentHash: report.contentHash,
+        updatedAt: now,
+        updatedByMachineId: machineRef.id,
+        conflicts: nextConflicts,
+        forceApplyMachineIds: [],
+      })
+      .where(eq(teamGlobalInstructions.teamId, machineRef.teamId))
+      .run();
+    return;
+  }
+
+  const machineName =
+    machineRef.name ??
+    db.select({ name: machine.name }).from(machine).where(eq(machine.id, machineRef.id)).get()
+      ?.name ??
+    machineRef.id;
+  const existing = giRow.conflicts.find((c) => c.machineId === machineRef.id);
+  const stableId =
+    existing &&
+    existing.contentHash === report.contentHash &&
+    (existing.baseHash ?? null) === (report.baseHash ?? null)
+      ? existing.id
+      : newRecordId();
+  const nextEntry: GlobalInstructionConflict = {
+    id: stableId,
+    machineId: machineRef.id,
+    machineName,
+    sourcePath: report.sourcePath ?? null,
+    content: report.content,
+    contentHash: report.contentHash,
+    baseHash: report.baseHash ?? null,
+    detectedAt: existing && existing.id === stableId ? existing.detectedAt : now,
+  };
+  const nextConflicts = [
+    ...giRow.conflicts.filter((c) => c.machineId !== machineRef.id),
+    nextEntry,
+  ];
+  db.update(teamGlobalInstructions)
+    .set({ conflicts: nextConflicts })
+    .where(eq(teamGlobalInstructions.teamId, machineRef.teamId))
+    .run();
+}
+
+export function getTeamGlobalInstructions(db: Db, teamId: string): TeamGlobalInstructionsRecord {
+  const row = db
+    .select()
+    .from(teamGlobalInstructions)
+    .where(eq(teamGlobalInstructions.teamId, teamId))
+    .get();
+  if (!row) {
+    return {
+      teamId,
+      content: null,
+      contentHash: null,
+      updatedAt: null,
+      updatedByMachineId: null,
+      conflicts: [],
+    };
+  }
+  return {
+    teamId: row.teamId,
+    content: row.content ?? null,
+    contentHash: row.contentHash ?? null,
+    updatedAt: row.updatedAt ?? null,
+    updatedByMachineId: row.updatedByMachineId ?? null,
+    conflicts: row.conflicts ?? [],
+  };
+}
+
+export function updateTeamGlobalInstructions(
+  db: Db,
+  teamId: string,
+  content: string,
+): TeamGlobalInstructionsRecord {
+  const now = nowMs();
+  const contentHash = sha256Text(content);
+  const existing = db
+    .select()
+    .from(teamGlobalInstructions)
+    .where(eq(teamGlobalInstructions.teamId, teamId))
+    .get();
+  if (!existing) {
+    db.insert(teamGlobalInstructions)
+      .values({
+        teamId,
+        content,
+        contentHash,
+        updatedAt: now,
+        updatedByMachineId: null,
+        conflicts: [],
+        forceApplyMachineIds: [],
+      })
+      .run();
+  } else {
+    db.update(teamGlobalInstructions)
+      .set({
+        content,
+        contentHash,
+        updatedAt: now,
+        updatedByMachineId: null,
+        conflicts: existing.conflicts.filter((c) => c.contentHash !== contentHash),
+      })
+      .where(eq(teamGlobalInstructions.teamId, teamId))
+      .run();
+  }
+  return getTeamGlobalInstructions(db, teamId);
+}
+
+export function resolveTeamGlobalInstructionsConflict(
+  db: Db,
+  teamId: string,
+  body: ResolveGlobalInstructionsConflictBody,
+): TeamGlobalInstructionsRecord {
+  const row = db
+    .select()
+    .from(teamGlobalInstructions)
+    .where(eq(teamGlobalInstructions.teamId, teamId))
+    .get();
+  if (!row) throw notFound('global instructions');
+  const conflict = row.conflicts.find((c) => c.id === body.conflictId);
+  if (!conflict) throw notFound(`global instructions conflict ${body.conflictId}`);
+  const remaining = row.conflicts.filter((c) => c.id !== body.conflictId);
+  const now = nowMs();
+
+  if (body.resolution === 'keep_canonical') {
+    if (row.content === null || row.contentHash === null) {
+      throw new HttpError(400, 'canonical global instructions are empty');
+    }
+    const nextForceIds = row.forceApplyMachineIds.includes(conflict.machineId)
+      ? row.forceApplyMachineIds
+      : [...row.forceApplyMachineIds, conflict.machineId];
+    db.update(teamGlobalInstructions)
+      .set({ conflicts: remaining, forceApplyMachineIds: nextForceIds })
+      .where(eq(teamGlobalInstructions.teamId, teamId))
+      .run();
+    return getTeamGlobalInstructions(db, teamId);
+  }
+
+  if (body.resolution === 'use_machine') {
+    const nextContent = conflict.content;
+    const nextHash = conflict.contentHash;
+    db.update(teamGlobalInstructions)
+      .set({
+        content: nextContent,
+        contentHash: nextHash,
+        updatedAt: now,
+        updatedByMachineId: conflict.machineId,
+        conflicts: remaining.filter((c) => c.contentHash !== nextHash),
+        forceApplyMachineIds: row.forceApplyMachineIds.filter((id) => id !== conflict.machineId),
+      })
+      .where(eq(teamGlobalInstructions.teamId, teamId))
+      .run();
+    return getTeamGlobalInstructions(db, teamId);
+  }
+
+  if (body.customContent === undefined) {
+    throw new HttpError(400, 'customContent is required for custom resolution');
+  }
+  const nextContent = body.customContent;
+  const nextHash = sha256Text(nextContent);
+  const nextForceIds = row.forceApplyMachineIds.includes(conflict.machineId)
+    ? row.forceApplyMachineIds
+    : [...row.forceApplyMachineIds, conflict.machineId];
+  db.update(teamGlobalInstructions)
+    .set({
+      content: nextContent,
+      contentHash: nextHash,
+      updatedAt: now,
+      updatedByMachineId: null,
+      conflicts: remaining.filter((c) => c.contentHash !== nextHash),
+      forceApplyMachineIds: nextForceIds,
+    })
+    .where(eq(teamGlobalInstructions.teamId, teamId))
+    .run();
+  return getTeamGlobalInstructions(db, teamId);
 }

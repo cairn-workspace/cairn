@@ -17,6 +17,8 @@ function budgetOf(c: Context): number {
       return 4 * KIB;
     case '/api/machine/computer-skills':
       return 16 * MIB;
+    case '/api/machine/sync':
+      return 8 * MIB;
     case '/api/machine/computer-skills/files':
       return 4 * MIB;
     case '/api/machine/antigravity/verify':

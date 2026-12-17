@@ -27,6 +27,7 @@ import {
   REMOTE_MCP_DIRECTORY,
   refreshSkillBodySchema,
   registerSecretValue,
+  resolveGlobalInstructionsConflictBodySchema,
   type SecretListEntry,
   SKILL_ENTRY_FILE,
   secretRequestAnswerSchema,
@@ -38,6 +39,7 @@ import {
   submitAccountLoginCodeBodySchema,
   THINKING_LEVELS,
   testProviderBodySchema,
+  updateGlobalInstructionsBodySchema,
   updateScheduleBodySchema,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -226,6 +228,11 @@ import {
   resolveTeamSkill,
   updateLocalSkill,
 } from './services/skills.js';
+import {
+  getTeamGlobalInstructions,
+  resolveTeamGlobalInstructionsConflict,
+  updateTeamGlobalInstructions,
+} from './services/skills-sync.js';
 import { getSubscriptionQuota } from './services/subscription-quota.js';
 
 export function createResourceRoutes(ctx: AppContext) {
@@ -824,7 +831,28 @@ export function createResourceRoutes(ctx: AppContext) {
         minIntervalMs: SKILL_UPDATE_CHECK_MIN_INTERVAL_MS,
       });
       return c.json(listTeamSkills(ctx, teamId));
-    });
+    })
+
+    .get('/api/teams/:id/global-instructions', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      return c.json(getTeamGlobalInstructions(ctx.db, teamId));
+    })
+
+    .put('/api/teams/:id/global-instructions', zodJson(updateGlobalInstructionsBodySchema), (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const body = c.req.valid('json');
+      return c.json(updateTeamGlobalInstructions(ctx.db, teamId, body.content));
+    })
+
+    .post(
+      '/api/teams/:id/global-instructions/resolve',
+      zodJson(resolveGlobalInstructionsConflictBodySchema),
+      (c) => {
+        const teamId = requireTeam(ctx, c.req.param('id'));
+        const body = c.req.valid('json');
+        return c.json(resolveTeamGlobalInstructionsConflict(ctx.db, teamId, body));
+      },
+    );
 
   const keysvc = { db: ctx.db, box: ctx.secretBox };
 
