@@ -7,6 +7,7 @@ import {
   nextStreamAfterSeq,
   settleStreamToolItems,
   streamBadgeStatusOf,
+  workerChipStatusOf,
 } from '../src/oar/stream-model.js';
 
 function record(kind: StreamRecord['kind'], payload: unknown, globalSeq = 1): StreamRecord {
@@ -727,5 +728,41 @@ describe('displayItemOfStreamRecord OAR observe parity', () => {
       expect(claudeItem.questions[0]?.question).toBe('Ship to staging?');
       expect(claudeItem.questions[0]?.options.map((o) => o.label)).toEqual(['Yes', 'No']);
     }
+  });
+});
+
+describe('worker status chip comes from the server, records only refine it', () => {
+  const thinking = displayItemOfStreamRecord(record('thinking', { text: 'mid turn' }, 5));
+  const tool = displayItemOfStreamRecord(record('tool', { name: 'bash', input: {} }, 6));
+  const midTurn = [thinking, tool];
+
+  it('reads no outcome from records that carry none', () => {
+    expect(streamBadgeStatusOf({ items: midTurn })).toBeNull();
+  });
+
+  it('a disposed session never reads running, even cut off mid-turn', () => {
+    const raw = streamBadgeStatusOf({ items: midTurn });
+    expect(workerChipStatusOf(raw, 'done', 'disposed')).toBe('done');
+    expect(workerChipStatusOf('running', 'done', 'disposed')).toBe('done');
+    expect(workerChipStatusOf('running', 'building', 'disposed')).not.toBe('running');
+    expect(workerChipStatusOf('running', 'waiting_merge', 'disposed')).toBe('waiting_merge');
+    expect(workerChipStatusOf('running', 'building', 'completed')).toBe('done');
+    expect(workerChipStatusOf('running', 'building', 'failed')).toBe('failed');
+    expect(workerChipStatusOf('running', 'building', 'interrupted')).toBe('cancelled');
+  });
+
+  it('a done todo whose outcome record is outside the loaded page shows its real state', () => {
+    expect(workerChipStatusOf(null, 'done', 'completed')).toBe('done');
+    expect(workerChipStatusOf(null, 'done', null)).toBe('done');
+    expect(workerChipStatusOf(null, 'failed', 'failed')).toBe('failed');
+    expect(workerChipStatusOf(null, 'stopped', 'disposed')).toBe('cancelled');
+  });
+
+  it('while the session is active the records refine the chip', () => {
+    expect(workerChipStatusOf('limited', 'building', 'active')).toBe('limited');
+    expect(workerChipStatusOf('failed', 'building', 'active')).toBe('failed');
+    expect(workerChipStatusOf(null, 'building', 'active')).toBe('running');
+    expect(workerChipStatusOf(null, 'done', 'active')).toBe('running');
+    expect(workerChipStatusOf('done', 'done', 'active')).toBe('done');
   });
 });

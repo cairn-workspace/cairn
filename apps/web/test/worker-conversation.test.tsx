@@ -204,7 +204,7 @@ describe('a task conversation is the Coordinator conversation at the steps discl
     );
 
   test('it is the Coordinator conversation and composer, the composer docked under the transcript', () => {
-    const html = renderView(worked());
+    const html = renderView(worked(), false, 'running');
     expect(html).toContain('data-testid="chief-stream"');
     expect(html.match(/data-testid="chief-composer-input"/g)).toHaveLength(1);
     expect(html).toContain('data-testid="chief-composer-stop"');

@@ -18,6 +18,7 @@ import { RuntimeBrandIcon, runtimeDisplayName } from '../oar/runtime-brand-icon.
 import { oarSessionIdOfTodo } from '../oar/session-link.js';
 import type { OarWorkerControlCapabilities } from '../oar/stream-controller.js';
 import type { OarStreamBadgeStatus } from '../oar/stream-model.js';
+import { useOarSessionStatus } from '../oar/use-session-status.js';
 import type { OarWorkerStreamDependencies } from '../oar/use-worker-stream.js';
 import { WorkerConversation } from '../oar/worker-conversation.js';
 import { PHASE_UI } from '../phase.js';
@@ -153,6 +154,8 @@ export function TaskStreamView({
   const [streamStatus, setStreamStatus] = useState<OarStreamBadgeStatus | null>(null);
   const [openedHelper, setOpenedHelper] = useState<OarSession | null>(initialHelper);
   const sessionId = oarSessionIdOfTodo(todo);
+  const sessionStatus = useOarSessionStatus(sessionId);
+  const helperSessionStatus = useOarSessionStatus(openedHelper?.id ?? null);
   const narrow = useNarrow();
   const model = useTaskModelControl(todo.id);
   const headModel = useComposerModel(narrow && sessionId !== null ? null : model, narrow, {
@@ -260,6 +263,7 @@ export function TaskStreamView({
           key={openedHelper.id}
           sessionId={openedHelper.id}
           draftScope={`helper:${openedHelper.id}`}
+          sessionStatus={helperSessionStatus}
           onStreamStatus={setStreamStatus}
           model={helperModel}
           rateLimited={helperModel?.model?.out != null}
@@ -364,6 +368,7 @@ export function TaskStreamView({
               sessionId={sessionId}
               draftScope={`todo:${todo.id}`}
               taskPhase={todo.phase}
+              sessionStatus={sessionStatus}
               onStreamStatus={setStreamStatus}
               account={account}
               onAccountSwitch={setAccountSwitch}

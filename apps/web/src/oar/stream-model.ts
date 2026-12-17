@@ -9,6 +9,7 @@ import {
   accountSwitchRecordSchema,
   gitReceiptOfStreamPayload,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
+  type OarSessionStatus,
   type Phase,
   type StreamRecord,
 } from '@cairn/shared';
@@ -843,15 +844,54 @@ export type OarStreamBadgeStatus =
 
 export type OarStepTraceState = 'running' | 'settled' | 'interrupted';
 
+const ENDED_SESSION_STATUSES: ReadonlySet<OarSessionStatus> = new Set([
+  'disposed',
+  'completed',
+  'failed',
+  'interrupted',
+]);
+const TURN_SESSION_STATUSES: ReadonlySet<OarSessionStatus> = new Set(['opening', 'active']);
+
+function endedSessionStatusOf(
+  sessionStatus: OarSessionStatus,
+  taskPhase: Phase | null | undefined,
+): OarStreamBadgeStatus | null {
+  if (sessionStatus === 'failed') return 'failed';
+  if (sessionStatus === 'interrupted') return 'cancelled';
+  if (taskPhase === 'waiting_merge') return 'waiting_merge';
+  if (sessionStatus === 'completed' || taskPhase === 'done') return 'done';
+  return null;
+}
+
 export function effectiveWorkerStreamStatus(
   badge: OarStreamBadgeStatus | null,
   taskPhase?: Phase | null,
+  sessionStatus: OarSessionStatus | null = null,
 ): OarStreamBadgeStatus | null {
   if (taskPhase === 'failed') return 'failed';
   if (taskPhase === 'stopped' || taskPhase === 'closed') return 'cancelled';
+  if (sessionStatus !== null && ENDED_SESSION_STATUSES.has(sessionStatus)) {
+    return endedSessionStatusOf(sessionStatus, taskPhase);
+  }
   if (taskPhase === 'waiting_merge') return badge === 'running' ? 'running' : 'waiting_merge';
   if (taskPhase === 'done') return 'done';
+  if (badge === null && sessionStatus !== null && TURN_SESSION_STATUSES.has(sessionStatus)) {
+    return 'running';
+  }
   return badge;
+}
+
+export function workerChipStatusOf(
+  badge: OarStreamBadgeStatus | null,
+  taskPhase: Phase | null | undefined,
+  sessionStatus: OarSessionStatus | null,
+): OarStreamBadgeStatus | null {
+  const followUpRunning =
+    taskPhase === 'done' &&
+    sessionStatus !== null &&
+    TURN_SESSION_STATUSES.has(sessionStatus) &&
+    (badge === 'running' || badge === null);
+  return followUpRunning ? 'running' : effectiveWorkerStreamStatus(badge, taskPhase, sessionStatus);
 }
 
 export function stepTraceStateOf(input: {
@@ -965,9 +1005,13 @@ export function streamBadgeStatusOf(input: {
 }): OarStreamBadgeStatus | null {
   let found: OarStreamBadgeStatus | null = null;
   let foundEpoch = 0;
+  let resumedAfterOutcome = false;
   for (const entry of input.items) {
     if (!isObject(entry)) continue;
-    if (found !== null && outlivesOutcome(entry, foundEpoch, found)) found = null;
+    if (found !== null && outlivesOutcome(entry, foundEpoch, found)) {
+      found = null;
+      resumedAfterOutcome = true;
+    }
     const kind = nonEmptyString(safeGet(entry, 'kind'));
     if (kind === 'error') {
       found = isUsageLimitPayload(safeGet(entry, 'payload')) ? 'limited' : 'failed';
@@ -977,13 +1021,14 @@ export function streamBadgeStatusOf(input: {
       if (status !== null) {
         found = status;
         foundEpoch = entry.runEpoch;
+        resumedAfterOutcome = false;
       }
     }
   }
   if (found !== null) return found;
   if (input.connection === 'error') return 'failed';
   if (input.connection === 'loading') return null;
-  return input.items.length > 0 ? 'running' : null;
+  return resumedAfterOutcome ? 'running' : null;
 }
 
 /** The payload of the latest record of `kind` the worker's own agent wrote (empty `agentPath`) that `read` accepts. */

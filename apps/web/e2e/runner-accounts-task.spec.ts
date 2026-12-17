@@ -139,6 +139,21 @@ test('a task that goes on after its quota comes back drops the limit notice', as
   await expect(page.getByTestId('task-stream-status')).not.toHaveText(/额度用完|失败/);
 });
 
+test('a task whose session was disposed mid-turn never reads 运行中', async ({ page }) => {
+  const midTurn = [
+    ...BASE,
+    record(3, 'thinking', { text: '接着改计数逻辑' }),
+    record(4, 'tool', { name: 'bash', input: { command: 'ls' } }),
+  ];
+  await openTask(page, accountsServer(), midTurn, undefined, 'claude', 'disposed');
+  await expect(page.getByTestId('task-stream-status')).not.toHaveText('运行中');
+});
+
+test('a completed session reads 已完成 when its outcome record is not in the loaded page', async ({ page }) => {
+  await openTask(page, accountsServer(), BASE, undefined, 'claude', 'completed');
+  await expect(page.getByTestId('task-stream-status')).toHaveText('已完成');
+});
+
 test('an OpenCode task names its runner, vendor and account', async ({ page }) => {
   const server = accountsServer();
   const omarchy = server.machines.find((machine) => machine.id === OMARCHY.id);
