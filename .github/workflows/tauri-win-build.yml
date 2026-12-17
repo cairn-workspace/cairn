@@ -237,6 +237,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $installDir | Out-Null
           $msiLog = Join-Path $outDir 'msi-install.log'
           Write-Host "Installing $msiPath into $installDir..."
+          $installTimer = [System.Diagnostics.Stopwatch]::StartNew()
           $installProc = Start-Process -FilePath 'msiexec.exe' -ArgumentList @(
             '/i', "`"$msiPath`"",
             "INSTALLDIR=`"$installDir`"",
@@ -244,6 +245,8 @@ jobs:
             '/norestart',
             '/l*e', "`"$msiLog`""
           ) -Wait -PassThru
+          $installTimer.Stop()
+          Write-Host ("MSI install completed in {0:N1}s" -f $installTimer.Elapsed.TotalSeconds)
           if ($installProc.ExitCode -ne 0) {
             if (Test-Path $msiLog) { Get-Content $msiLog -Tail 80 | Write-Host }
             throw "msiexec failed with exit code $($installProc.ExitCode)"
@@ -270,7 +273,8 @@ jobs:
             'resources\node.exe',
             'resources\server\dist\index.mjs',
             'resources\server\web\index.html',
-            'resources\runner\dist\cli.mjs'
+            'resources\runner\dist\cli.mjs',
+            'resources\runner\node_modules\node-pty\prebuilds\win32-x64\pty.node'
           )
           $installedFiles = @()
           foreach ($rel in $requiredRel) {
@@ -279,6 +283,10 @@ jobs:
             $item = Get-Item $full
             $installedFiles += @{ path = $rel; bytes = $item.Length }
           }
+          $bloatPdb = Get-ChildItem -Path (Join-Path $installDir 'resources') -Recurse -Filter '*.pdb' -ErrorAction SilentlyContinue
+          if ($bloatPdb.Count -gt 0) { throw "Unexpected .pdb files installed: $($bloatPdb.Count)" }
+          $bloatSnap = Get-ChildItem -Path (Join-Path $installDir 'resources') -Recurse -Filter '*_snapshot.json' -ErrorAction SilentlyContinue
+          if ($bloatSnap.Count -gt 0) { throw "Unexpected drizzle snapshot json files installed: $($bloatSnap.Count)" }
 
           $nodeBin = Join-Path $installDir 'resources\node.exe'
           $nodeVersion = (& $nodeBin -v).Trim()
