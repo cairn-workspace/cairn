@@ -1,6 +1,6 @@
 import { gitReceiptStreamPayload } from '@cairn/shared';
 import { expect, test } from '@playwright/test';
-import { mockLive, PROJECT, TASK, THREAD } from './chief-home-mock';
+import { mockLive, PROJECT, sessionRecordsBody, TASK, THREAD } from './chief-home-mock';
 
 const SESSION = TASK.latestBuildId;
 
@@ -10,32 +10,32 @@ test('the session page inspector has localized tabs, back nav, and wired diff/sh
   await mockLive(
     page,
     { threads: [THREAD], messages: [], todos: [TASK], projects: [PROJECT] },
-    (path, _route, json) => {
+    (path, route, json) => {
       if (path === `/api/oar/sessions/${SESSION}/records`)
-        return json({
-          sessionId: SESSION,
-          records: [
-            {
-              sessionId: SESSION,
-              runEpoch: 1,
-              oarSeq: 0,
-              at: 1_700_000_000_000,
-              globalSeq: 1,
-              kind: 'tool',
-              payload: gitReceiptStreamPayload({
-                branch: 'lane/s261-demo',
-                headSha: 'a'.repeat(40),
-                ahead: 1,
-                files: ['apps/web/src/oar/worker-stream-page.tsx'],
-                pushed: true,
-                reason: null,
-              }),
-            },
-          ],
-          checkpoint: null,
-          latestGlobalSeq: 1,
-          nextBeforeSeq: null,
-        });
+        return json(
+          sessionRecordsBody(
+            SESSION,
+            [
+              {
+                sessionId: SESSION,
+                runEpoch: 1,
+                oarSeq: 0,
+                at: 1_700_000_000_000,
+                globalSeq: 1,
+                kind: 'tool',
+                payload: gitReceiptStreamPayload({
+                  branch: 'lane/s261-demo',
+                  headSha: 'a'.repeat(40),
+                  ahead: 1,
+                  files: ['apps/web/src/oar/worker-stream-page.tsx'],
+                  pushed: true,
+                  reason: null,
+                }),
+              },
+            ],
+            route,
+          ),
+        );
       if (path === `/api/oar/sessions/${SESSION}`)
         return json({
           session: {

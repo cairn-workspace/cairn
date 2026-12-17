@@ -23,6 +23,7 @@ import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
 import { isUsageLimitPayload, type OarStreamDisplayItem } from '../../oar/stream-model.js';
 import { NOTICE_ACTION_CLS, NoticeLine } from '../chat/notice-line.js';
+import { machineDisplayName } from '../machine-display-name.js';
 import { Button } from '../ui/button.js';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '../ui/dropdown-menu.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover.js';
@@ -62,8 +63,8 @@ export function useTaskAccount(
   const automatic = useAccountSwitchSettings().automatic === true;
   if (session == null) return null;
   const host = hosts.find((row) => row.id === session.machineId) ?? null;
-  const hostName =
-    host?.name ?? machines.find((machine) => machine.id === session.machineId)?.name ?? null;
+  const machine = machines.find((row) => row.id === session.machineId);
+  const hostName = host?.name ?? (machine === undefined ? null : machineDisplayName(machine));
   const accountId =
     moved?.state === 'switched' && moved.toAccountId !== undefined
       ? moved.toAccountId

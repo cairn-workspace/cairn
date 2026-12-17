@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { TASK, THREAD } from './chief-home-mock';
+import { type SessionRecord, sessionRecordsBody, TASK, THREAD } from './chief-home-mock';
 import { type AccountsServer, accountsServer, callsTo, mountAccounts, OMARCHY } from './runner-accounts-fixture';
 
 // A task names where it runs (执行机 · 服务商 · 账号) under its head. Out of quota, its notice says when it can go on
@@ -61,7 +61,7 @@ const session = (account: { vendor: string; accountId: string } | null, runtime 
 async function openTask(
   page: Page,
   server: AccountsServer,
-  records: unknown[],
+  records: SessionRecord[],
   account: { vendor: string; accountId: string } | null = { vendor: 'claude', accountId: 'personal' },
   runtime = 'claude',
   status = 'active',
@@ -69,9 +69,8 @@ async function openTask(
   await mountAccounts(
     page,
     server,
-    (path, _route, json) => {
-      if (path === `/api/oar/sessions/${SESSION}/records`)
-        return json({ sessionId: SESSION, records, checkpoint: null, latestGlobalSeq: records.length, nextBeforeSeq: null });
+    (path, route, json) => {
+      if (path === `/api/oar/sessions/${SESSION}/records`) return json(sessionRecordsBody(SESSION, records, route));
       if (path === `/api/oar/sessions/${SESSION}`) return json({ session: session(account, runtime, status) });
       return undefined;
     },

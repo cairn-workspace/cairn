@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
-import { mockLive, PROJECT, TASK, THREAD } from './chief-home-mock';
+import { mockLive, PROJECT, sessionRecordsBody, TASK, THREAD } from './chief-home-mock';
 
 const SHOT_DIR = process.env.S186_SHOT_DIR ?? '/tmp/s186-shots';
 const DIR_TAG = process.env.S186_DIR_TAG ?? 'dirA';
@@ -205,13 +205,7 @@ async function captureScenario(
     (path, route, json) => {
       const method = route.request().method();
       if (path === `/api/oar/sessions/${SESSION}/records`) {
-        return json({
-          sessionId: SESSION,
-          records: scenario.records,
-          checkpoint: null,
-          latestGlobalSeq: scenario.records.length,
-          nextBeforeSeq: null,
-        });
+        return json(sessionRecordsBody(SESSION, scenario.records, route));
       }
       if (path === `/api/oar/sessions/${SESSION}/ship` && method === 'POST') {
         const reply = scenario.conflictReply ?? { status: 202, body: { shipId: 'ship_1' } };

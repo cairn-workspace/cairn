@@ -1,4 +1,10 @@
-import type { StreamReadResponse, StreamRecord, StreamViewCheckpoint } from '@cairn/shared';
+import {
+  EMPTY_STREAM_SUMMARY,
+  foldStreamSummary,
+  type OarSessionRecordsResponse,
+  type StreamRecord,
+  type StreamViewCheckpoint,
+} from '@cairn/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StreamSourceSink, StreamTransport } from '../src/api/sse-connection.js';
 import type {
@@ -8,9 +14,9 @@ import type {
 } from '../src/oar/stream-cache.js';
 import type { ReadOarSessionRecordsOptions } from '../src/oar/api.js';
 import type { SubscribeOarWorkerStreamOptions } from '../src/oar/stream-client.js';
+import { NEWEST_PAGE_RECORDS } from '../src/oar/newest-page.js';
 import {
   createOarWorkerStreamController,
-  NEWEST_PAGE_RECORDS,
   terminalStatusOfRecords,
 } from '../src/oar/stream-controller.js';
 
@@ -26,13 +32,14 @@ function record(globalSeq: number, sessionId = 'session-1'): StreamRecord {
   };
 }
 
-function readResponse(records: StreamRecord[], latestGlobalSeq: number): StreamReadResponse {
+function readResponse(records: StreamRecord[], latestGlobalSeq: number): OarSessionRecordsResponse {
   return {
     sessionId: 'session-1',
     records,
     checkpoint: null,
     latestGlobalSeq,
     nextBeforeSeq: null,
+    summary: foldStreamSummary(EMPTY_STREAM_SUMMARY, records),
   };
 }
 
@@ -290,10 +297,10 @@ describe('OAR worker stream controller', () => {
   });
 
   it('hydrates cached checkpoint and tail before the initial read resolves', async () => {
-    let resolveRead: (response: StreamReadResponse) => void = () => undefined;
+    let resolveRead: (response: OarSessionRecordsResponse) => void = () => undefined;
     const readWindow = vi.fn(
       () =>
-        new Promise<StreamReadResponse>((resolve) => {
+        new Promise<OarSessionRecordsResponse>((resolve) => {
           resolveRead = resolve;
         }),
     );
@@ -334,7 +341,7 @@ describe('OAR worker stream controller', () => {
   it('opens on the newest page and drops cached rows the page does not reach, so no middle goes missing', async () => {
     const reads: ReadOarSessionRecordsOptions[] = [];
     const readWindow = vi.fn(
-      async (_sessionId: string, opts: ReadOarSessionRecordsOptions): Promise<StreamReadResponse> => {
+      async (_sessionId: string, opts: ReadOarSessionRecordsOptions): Promise<OarSessionRecordsResponse> => {
         reads.push(opts);
         return opts.beforeSeq === undefined
           ? { ...readResponse([record(500), record(501)], 501), nextBeforeSeq: 500 }
@@ -442,17 +449,17 @@ describe('OAR worker stream controller', () => {
   it('pages older records backwards from the earliest globalSeq and settles hasOlder honestly', async () => {
     const subscription = capturedSubscription();
     const beforeSeqs: (number | undefined)[] = [];
-    let resolveOlder: (response: StreamReadResponse) => void = () => undefined;
+    let resolveOlder: (response: OarSessionRecordsResponse) => void = () => undefined;
     let olderPages = 0;
     const readWindow = vi.fn(
-      async (_sessionId: string, opts: ReadOarSessionRecordsOptions): Promise<StreamReadResponse> => {
+      async (_sessionId: string, opts: ReadOarSessionRecordsOptions): Promise<OarSessionRecordsResponse> => {
         beforeSeqs.push(opts.beforeSeq);
         if (opts.beforeSeq === undefined) {
           return { ...readResponse([record(7), record(8)], 9), nextBeforeSeq: 7 };
         }
         olderPages += 1;
         if (olderPages === 1) {
-          return new Promise<StreamReadResponse>((resolve) => {
+          return new Promise<OarSessionRecordsResponse>((resolve) => {
             resolveOlder = resolve;
           });
         }
@@ -507,7 +514,7 @@ describe('OAR worker stream controller', () => {
     const subscription = capturedSubscription();
     let olderAttempts = 0;
     const readWindow = vi.fn(
-      async (_sessionId: string, opts: ReadOarSessionRecordsOptions): Promise<StreamReadResponse> => {
+      async (_sessionId: string, opts: ReadOarSessionRecordsOptions): Promise<OarSessionRecordsResponse> => {
         if (opts.beforeSeq === undefined) {
           return { ...readResponse([record(7), record(8)], 9), nextBeforeSeq: 7 };
         }
@@ -548,7 +555,7 @@ describe('OAR worker stream controller', () => {
   it('dedupes overlapping older pages without dropping live records or rewinding afterSeq', async () => {
     const subscription = capturedSubscription();
     const readWindow = vi.fn(
-      async (_sessionId: string, opts: ReadOarSessionRecordsOptions): Promise<StreamReadResponse> => {
+      async (_sessionId: string, opts: ReadOarSessionRecordsOptions): Promise<OarSessionRecordsResponse> => {
         if (opts.beforeSeq === undefined) {
           return { ...readResponse([record(6), record(7)], 7), nextBeforeSeq: 6 };
         }

@@ -19,6 +19,8 @@ import { join } from 'node:path';
 import {
   createStreamViewCheckpointAccumulator,
   DEFAULT_CHECKPOINT_EVERY_RECORDS,
+  EMPTY_STREAM_SUMMARY,
+  foldStreamSummary,
   foldStreamViewCheckpointRecord,
   formatGitReceiptLine,
   gitReceiptOfStreamPayload,
@@ -39,6 +41,7 @@ import {
   type StreamReadResponse,
   type StreamRecord,
   type StreamServerEvent,
+  type StreamSummary,
   type StreamViewCheckpoint,
   type StreamViewCheckpointAccumulator,
   type StreamViewCheckpointState,
@@ -1170,6 +1173,11 @@ export class OarStreamStore implements RecordStream {
       kind: match.kind,
       payload: match.payload,
     };
+  }
+
+  summarize(sessionId: string): StreamSummary {
+    this.requireSession(sessionId);
+    return foldStreamSummary(EMPTY_STREAM_SUMMARY, this.readFileRecords(sessionId));
   }
 
   /** Synchronous full read for trace/list projections; reads never rewrite the file. */

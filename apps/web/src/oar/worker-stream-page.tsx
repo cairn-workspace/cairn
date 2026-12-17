@@ -1,4 +1,4 @@
-import { latestGitReceipt, type OarSessionStatus, type StreamRecord } from '@cairn/shared';
+import type { OarSessionStatus, StreamSummary } from '@cairn/shared';
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Navigate, useParams } from 'react-router';
 import { fetchWithSession } from '../api/auth.js';
@@ -95,46 +95,11 @@ function useOarWorkerSessionMeta(
   };
 }
 
-const FILE_EDIT_TOOL_RE =
-  /^(?:write|edit|multiedit|multi_edit|replace_file_content|write_to_file|apply_patch)$/i;
-
-function toolTouchedPath(payload: unknown): string | null {
-  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return null;
-  const record = payload as Record<string, unknown>;
-  const name = typeof record.name === 'string' ? record.name : '';
-  if (!FILE_EDIT_TOOL_RE.test(name)) return null;
-  const input =
-    typeof record.input === 'object' && record.input !== null && !Array.isArray(record.input)
-      ? (record.input as Record<string, unknown>)
-      : null;
-  if (input === null) return null;
-  for (const key of ['file_path', 'filePath', 'path', 'TargetFile']) {
-    const value = input[key];
-    if (typeof value === 'string' && value.trim() !== '') return value.trim();
-  }
-  return null;
-}
-
-export function sessionDiffFilesOf(records: readonly StreamRecord[]): OarInspectorDiffFile[] {
-  const receipt = latestGitReceipt(records);
-  if (receipt !== null && receipt.files.length > 0) {
-    return receipt.files.map((path) => ({
-      path,
-      status: 'modified',
-      additions: 0,
-      deletions: 0,
-    }));
-  }
-  const seen = new Set<string>();
-  const files: OarInspectorDiffFile[] = [];
-  for (const record of records) {
-    if (record.kind !== 'tool') continue;
-    const path = toolTouchedPath(record.payload);
-    if (path === null || seen.has(path)) continue;
-    seen.add(path);
-    files.push({ path, status: 'modified', additions: 0, deletions: 0 });
-  }
-  return files;
+function sessionDiffFilesOf(summary: StreamSummary | null): OarInspectorDiffFile[] {
+  if (summary === null) return [];
+  const receiptFiles = summary.gitReceipt?.receipt.files ?? [];
+  const paths = receiptFiles.length > 0 ? receiptFiles : summary.editedFiles;
+  return paths.map((path) => ({ path, status: 'modified', additions: 0, deletions: 0 }));
 }
 
 interface OarWorkerInspectorProps {
@@ -281,10 +246,10 @@ export function OarWorkerStreamPageView({
     sessionId: string;
     status: OarStreamBadgeStatus | null;
   } | null>(null);
-  const [streamRecordsState, setStreamRecordsState] = useState<{
+  const [streamSummaryState, setStreamSummaryState] = useState<{
     sessionId: string;
-    records: readonly StreamRecord[];
-  }>({ sessionId, records: [] });
+    summary: StreamSummary | null;
+  }>({ sessionId, summary: null });
   const handleTerminalStatus = useCallback(
     (status: OarWorkerTerminalStatus | null) => {
       setStreamTerminalState((prev) =>
@@ -305,13 +270,10 @@ export function OarWorkerStreamPageView({
     },
     [sessionId],
   );
-  const handleRecordsChange = useCallback(
-    (records: readonly StreamRecord[]) => {
-      setStreamRecordsState((prev) =>
-        prev.sessionId === sessionId &&
-        (prev.records === records || (prev.records.length === 0 && records.length === 0))
-          ? prev
-          : { sessionId, records },
+  const handleSummaryChange = useCallback(
+    (summary: StreamSummary | null) => {
+      setStreamSummaryState((prev) =>
+        prev.sessionId === sessionId && prev.summary === summary ? prev : { sessionId, summary },
       );
     },
     [sessionId],
@@ -319,9 +281,9 @@ export function OarWorkerStreamPageView({
   const streamTerminal =
     streamTerminalState?.sessionId === sessionId ? streamTerminalState.status : null;
   const streamBadge = streamBadgeState?.sessionId === sessionId ? streamBadgeState.status : null;
-  const streamRecords =
-    streamRecordsState.sessionId === sessionId ? streamRecordsState.records : [];
-  const diffFiles = useMemo(() => sessionDiffFilesOf(streamRecords), [streamRecords]);
+  const streamSummary =
+    streamSummaryState.sessionId === sessionId ? streamSummaryState.summary : null;
+  const diffFiles = useMemo(() => sessionDiffFilesOf(streamSummary), [streamSummary]);
   // Closed by default so the conversation keeps the page's focus and its whole width.
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const inspectorId = useId();
@@ -385,7 +347,7 @@ export function OarWorkerStreamPageView({
               createClientMessageId={createClientMessageId}
               onTerminalStatus={handleTerminalStatus}
               onStreamStatus={handleStreamStatus}
-              onRecordsChange={handleRecordsChange}
+              onSummaryChange={handleSummaryChange}
               rateLimited={terminalStatus === 'rate_limited'}
             />
           </div>

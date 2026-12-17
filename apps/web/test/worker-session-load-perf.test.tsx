@@ -1,6 +1,8 @@
 import {
+  EMPTY_STREAM_SUMMARY,
+  foldStreamSummary,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
-  type StreamReadResponse,
+  type OarSessionRecordsResponse,
   type StreamRecord,
 } from '@cairn/shared';
 import { act, createElement } from 'react';
@@ -22,7 +24,7 @@ import {
   mayContainUnbubbledBlock,
   parseChatMarkdown,
 } from '../src/lib/markdown.js';
-import { parseStreamReadResponseFast, readOarSessionRecord } from '../src/oar/api.js';
+import { parseSessionRecordsResponseFast, readOarSessionRecord } from '../src/oar/api.js';
 import type { StreamCache, StreamCacheSnapshot } from '../src/oar/stream-cache.js';
 import type { SubscribeOarWorkerStreamOptions } from '../src/oar/stream-client.js';
 import { createOarWorkerStreamController } from '../src/oar/stream-controller.js';
@@ -73,23 +75,25 @@ const byTestId = (host: ElementNode, testId: string) =>
   descendants(host).filter((node) => node.getAttribute('data-testid') === testId);
 
 describe('worker session transcript load performance and stability', () => {
-  test('parseStreamReadResponseFast accepts valid large windows and falls back to Zod errors on invalid data', () => {
+  test('parseSessionRecordsResponseFast accepts valid large windows and falls back to Zod errors on invalid data', () => {
     const records = Array.from({ length: 1500 }, (_, i) => makeRecord(i + 1));
-    const parsed = parseStreamReadResponseFast({
+    const parsed = parseSessionRecordsResponseFast({
       sessionId: 'session-perf',
       records,
       checkpoint: null,
       latestGlobalSeq: 1500,
       nextBeforeSeq: null,
+      summary: EMPTY_STREAM_SUMMARY,
     });
     expect(parsed.records).toHaveLength(1500);
     expect(() =>
-      parseStreamReadResponseFast({
+      parseSessionRecordsResponseFast({
         sessionId: 'session-perf',
         records: [{ globalSeq: -1 }],
         checkpoint: null,
         latestGlobalSeq: 1,
         nextBeforeSeq: null,
+        summary: EMPTY_STREAM_SUMMARY,
       }),
     ).toThrow();
   });
@@ -131,12 +135,13 @@ describe('worker session transcript load performance and stability', () => {
     const controller = createOarWorkerStreamController({
       sessionId: 'session-perf',
       cache,
-      readWindow: async (): Promise<StreamReadResponse> => ({
+      readWindow: async (): Promise<OarSessionRecordsResponse> => ({
         sessionId: 'session-perf',
         records: initialRecords,
         checkpoint: null,
         latestGlobalSeq: 11,
         nextBeforeSeq: 10,
+        summary: foldStreamSummary(EMPTY_STREAM_SUMMARY, initialRecords),
       }),
       subscribeStream: (opts) => {
         subCalls.push(opts);

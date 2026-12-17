@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { mockLive, PROJECT, TASK, taskEntry, THREAD } from './chief-home-mock';
+import { mockLive, PROJECT, type SessionRecord, sessionRecordsBody, TASK, taskEntry, THREAD } from './chief-home-mock';
 
 const SESSION = TASK.latestBuildId;
 const BRANCH = `cairn/task-${SESSION}`;
@@ -52,15 +52,14 @@ interface ShipServer {
 
 async function mount(
   page: Page,
-  options: { records?: unknown[]; project?: Record<string, unknown>; todo?: Record<string, unknown> } = {},
+  options: { records?: SessionRecord[]; project?: Record<string, unknown>; todo?: Record<string, unknown> } = {},
 ): Promise<ShipServer> {
   const server: ShipServer = { posts: 0, reply: { status: 202, body: { shipId: 'ship_1' } }, patches: [] };
   const records = options.records ?? FINISHED_RECORDS;
   const project = { ...(options.project ?? GITHUB_PROJECT) };
   await mockLive(page, { threads: [THREAD], messages: [], todos: [options.todo ?? FINISHED], projects: [project] }, (path, route, json) => {
     const method = route.request().method();
-    if (path === `/api/oar/sessions/${SESSION}/records`)
-      return json({ sessionId: SESSION, records, checkpoint: null, latestGlobalSeq: records.length, nextBeforeSeq: null });
+    if (path === `/api/oar/sessions/${SESSION}/records`) return json(sessionRecordsBody(SESSION, records, route));
     if (path === `/api/oar/sessions/${SESSION}/ship` && method === 'POST') {
       server.posts += 1;
       return json(server.reply.body, server.reply.status);
@@ -196,6 +195,37 @@ test('a failed ship stays waiting_merge and explains why inside the changes pane
   await expect(changesPanel(page)).toHaveAttribute('data-state', 'failed');
   await expect(changesPanel(page).getByTestId('task-changes-status')).toHaveText('未能合并');
   await expect(changesPanel(page).getByTestId('task-changes-reason')).toContainText('本地仓库工作区存在未提交改动，已拒绝合并以保护当前工作区。');
+});
+
+test('a long task opens with an earlier turn’s changes and subagents, however much history came after them', async ({ page }) => {
+  const later = Array.from({ length: 300 }, (_, n) =>
+    n % 2 === 0
+      ? record(n + 7, 'assistant', { text: `第 ${n} 步`, messageId: `step-${n}` }, 2)
+      : record(n + 7, 'tool', { name: 'bash', callId: `bash-${n}`, stage: 'ended', result: 'ok' }, 2),
+  );
+  await mount(page, {
+    todo: { ...FINISHED, phase: 'building' },
+    records: [
+      ...FINISHED_RECORDS,
+      record(5, 'user', { text: '再把测试补上', clientMessageId: 'cm-2' }, 2),
+      record(6, 'tool', { name: 'grep', callId: 'explore-1', stage: 'ended', agentPath: ['Explore'] }, 2),
+      ...later,
+    ],
+  });
+  await page.goto(`/app?pane=tasks&task=${TASK.id}`);
+  await expect(page.getByTestId('task-stream-panel').getByText('第 298 步')).toBeVisible();
+
+  await expect(changesToggle(page)).toHaveText('改动3');
+  await expect(page.getByTestId('worker-helpers-pill')).toHaveText('内置子智能体 1');
+
+  await page.evaluate(
+    ({ session, receipt }) => {
+      const source = window.__es.find((entry) => entry.url.includes(`/api/oar/sessions/${session}/events`));
+      source?.emit({ type: 'records', sessionId: session, records: [receipt] });
+    },
+    { session: SESSION, receipt: receiptRecord(307, { files: [...FILES, 'apps/web/test/drag-end.test.ts'] }, 2) },
+  );
+  await expect(changesToggle(page)).toHaveText('改动4');
 });
 
 test('change toggle is absent when the task left nothing to ship', async ({ page }) => {

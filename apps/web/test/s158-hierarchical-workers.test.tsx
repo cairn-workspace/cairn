@@ -1,17 +1,16 @@
-import type { OarSession } from '@cairn/shared';
+import { EMPTY_STREAM_SUMMARY, foldStreamSummary, type OarSession } from '@cairn/shared';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { I18nProvider } from '../src/i18n/provider.js';
 import {
-  extractNativeSubagents,
   groupHelpersByParent,
   helperStatusLabelKey,
   helperWorkspaceModeLabelKey,
+  nativeSubagentsOf,
 } from '../src/oar/helper-sessions.js';
 import { HelperSubRows } from '../src/oar/helper-sub-rows.js';
 import { RuntimeBrandIcon, runtimeBrandIconUri } from '../src/oar/runtime-brand-icon.js';
-import type { OarStreamDisplayItem } from '../src/oar/stream-model.js';
 import { WorkerHelpersBar } from '../src/oar/worker-helpers-bar.js';
 
 function makeHelper(overrides: Partial<OarSession> & Pick<OarSession, 'id'>): OarSession {
@@ -104,30 +103,15 @@ describe('s158 P4 hierarchical workers UI', () => {
   });
 
   it('E20: separates 助手 and read-only 内置子智能体 derived from agentPath', () => {
-    const items: OarStreamDisplayItem[] = [
+    const summary = foldStreamSummary(EMPTY_STREAM_SUMMARY, [
       {
-        id: 'rec-1',
-        kind: 'tool',
-        sessionId: 'worker-1',
-        runEpoch: 1,
-        oarSeq: 1,
         globalSeq: 1,
         at: 1_700_000_010_000,
-        title: 'grep',
-        text: 'Searching files',
-        status: 'ok',
-        messageId: null,
-        agentPath: ['Explore'],
-        spanId: null,
-        payload: {},
-        callId: 'c1',
-        name: 'grep',
-        input: {},
-        output: {},
-        isError: false,
+        kind: 'tool',
+        payload: { name: 'grep', callId: 'c1', agentPath: ['Explore'] },
       },
-    ];
-    const nativeSubagents = extractNativeSubagents(items);
+    ]);
+    const nativeSubagents = nativeSubagentsOf(summary.subagentPaths);
     expect(nativeSubagents).toHaveLength(1);
     expect(nativeSubagents[0]?.agentPath).toEqual(['Explore']);
 

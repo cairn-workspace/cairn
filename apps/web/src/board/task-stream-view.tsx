@@ -1,4 +1,4 @@
-import type { AccountSwitchRecord, OarSession, StreamRecord } from '@cairn/shared';
+import type { AccountSwitchRecord, OarSession, StreamSummary } from '@cairn/shared';
 import { ArrowLeft } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { useSessionModelControl, useTaskModelControl } from '../api/conversation-model.js';
@@ -183,9 +183,9 @@ export function TaskStreamView({
     setChangesState((prev) => (prev.key === next.key ? prev : next));
   }, []);
   const renderChanges = useCallback(
-    ({ records, running }: { records: readonly StreamRecord[]; running: boolean }) => {
+    ({ summary, running }: { summary: StreamSummary | null; running: boolean }) => {
       if (sessionId === null) return null;
-      const view = taskShipView({ ship: todo.ship, project, records });
+      const view = taskShipView({ ship: todo.ship, project, latest: summary?.gitReceipt ?? null });
       return <ChangesStateBridge view={view} running={running} onSync={syncChangesState} />;
     },
     [project, sessionId, syncChangesState, todo.ship],

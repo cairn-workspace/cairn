@@ -1,14 +1,15 @@
 import {
   type OarSessionKind,
   type OarSessionListResponse,
+  type OarSessionRecordsResponse,
   type OarSessionStatus,
   oarSessionListResponseSchema,
-  type StreamReadResponse,
+  oarSessionRecordsResponseSchema,
   type StreamRecord,
   type StreamRecordKind,
   type StreamViewCheckpoint,
-  streamReadResponseSchema,
   streamRecordDetailResponseSchema,
+  streamSummarySchema,
 } from '@cairn/shared';
 import { fetchWithSession } from '../api/auth.js';
 
@@ -173,9 +174,10 @@ function isValidCheckpointFast(value: unknown): value is StreamViewCheckpoint {
   );
 }
 
-export function parseStreamReadResponseFast(body: unknown): StreamReadResponse {
+export function parseSessionRecordsResponseFast(body: unknown): OarSessionRecordsResponse {
+  const fallback = () => oarSessionRecordsResponseSchema.parse(body);
   if (!isPlainRecord(body) || typeof body.sessionId !== 'string' || !Array.isArray(body.records)) {
-    return streamReadResponseSchema.parse(body);
+    return fallback();
   }
   const latestGlobalSeq = body.latestGlobalSeq;
   const nextBeforeSeq = body.nextBeforeSeq;
@@ -184,29 +186,32 @@ export function parseStreamReadResponseFast(body: unknown): StreamReadResponse {
     !Number.isInteger(latestGlobalSeq) ||
     latestGlobalSeq < 0
   ) {
-    return streamReadResponseSchema.parse(body);
+    return fallback();
   }
   if (
     nextBeforeSeq !== null &&
     (typeof nextBeforeSeq !== 'number' || !Number.isInteger(nextBeforeSeq) || nextBeforeSeq <= 0)
   ) {
-    return streamReadResponseSchema.parse(body);
+    return fallback();
   }
   const checkpoint = body.checkpoint;
   if (checkpoint !== null && !isValidCheckpointFast(checkpoint)) {
-    return streamReadResponseSchema.parse(body);
+    return fallback();
   }
   for (let index = 0; index < body.records.length; index += 1) {
     if (!isValidStreamRecordFast(body.records[index])) {
-      return streamReadResponseSchema.parse(body);
+      return fallback();
     }
   }
+  const summary = streamSummarySchema.safeParse(body.summary);
+  if (!summary.success) return fallback();
   return {
     sessionId: body.sessionId,
     records: body.records as StreamRecord[],
     checkpoint,
     latestGlobalSeq,
     nextBeforeSeq,
+    summary: summary.data,
   };
 }
 
@@ -214,7 +219,7 @@ export async function readOarSessionRecords(
   sessionId: string,
   options: ReadOarSessionRecordsOptions,
   fetcher: FetchWithSession = fetchWithSession,
-): Promise<StreamReadResponse> {
+): Promise<OarSessionRecordsResponse> {
   const query = queryString([
     ['viewKind', options.viewKind],
     ['afterSeq', options.afterSeq],
@@ -223,7 +228,7 @@ export async function readOarSessionRecords(
   ]);
   const path = `/api/oar/sessions/${encodeURIComponent(sessionId)}/records${query}`;
   const body = await responseJson(path, fetcher);
-  return parseStreamReadResponseFast(body);
+  return parseSessionRecordsResponseFast(body);
 }
 
 export async function readOarSessionRecord(

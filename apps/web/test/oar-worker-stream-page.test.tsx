@@ -1,4 +1,9 @@
-import { gitReceiptStreamPayload, type StreamRecord } from '@cairn/shared';
+import {
+  EMPTY_STREAM_SUMMARY,
+  foldStreamSummary,
+  gitReceiptStreamPayload,
+  type StreamRecord,
+} from '@cairn/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, createElement, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -149,7 +154,12 @@ function fakeStreamController(sessionId = 'session-1') {
   return {
     controller,
     emit: (records: StreamRecord[]) => {
-      current = { ...current, records, items: records.map(displayItemOfStreamRecord) };
+      current = {
+        ...current,
+        records,
+        items: records.map(displayItemOfStreamRecord),
+        summary: foldStreamSummary(EMPTY_STREAM_SUMMARY, records),
+      };
       for (const listener of [...listeners]) listener(current);
     },
   };

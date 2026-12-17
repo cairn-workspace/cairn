@@ -1,8 +1,10 @@
-import type {
-  CapabilityState,
-  StreamReadResponse,
-  StreamRecord,
-  StreamViewCheckpoint,
+import {
+  type CapabilityState,
+  foldStreamSummary,
+  type OarSessionRecordsResponse,
+  type StreamRecord,
+  type StreamSummary,
+  type StreamViewCheckpoint,
 } from '@cairn/shared';
 import type {
   StreamSource,
@@ -18,6 +20,7 @@ import {
   type SendOarWorkerInputResponse,
   sendOarWorkerInput,
 } from './api.js';
+import { NEWEST_PAGE_QUERY, takePrefetchedNewestPage } from './newest-page.js';
 import {
   type StreamCache,
   type StreamCacheSaveInput,
@@ -153,6 +156,7 @@ export interface OarWorkerStreamState {
   capabilities?: OarWorkerControlCapabilities;
   /** Latest typed `control_rejected` error record, if the stream carries one. */
   controlRejection?: OarWorkerControlRejection | null;
+  summary?: StreamSummary | null;
 }
 
 export interface OarWorkerStreamSendInputOptions {
@@ -187,7 +191,7 @@ export interface OarWorkerStreamControllerOptions {
   readWindow?: (
     sessionId: string,
     options: ReadOarSessionRecordsOptions,
-  ) => Promise<StreamReadResponse>;
+  ) => Promise<OarSessionRecordsResponse>;
   subscribeStream?: OarWorkerStreamSubscriber;
   resolveTarget?: OarStreamTargetResolver;
   sendInput?: (
@@ -266,8 +270,6 @@ function asError(value: unknown): Error {
   return value instanceof Error ? value : new Error(String(value));
 }
 
-export const NEWEST_PAGE_RECORDS = 200;
-
 function cachedJoiningPage(
   cached: readonly StreamRecord[],
   page: readonly StreamRecord[],
@@ -318,6 +320,7 @@ export function createOarWorkerStreamController(
     error: null,
     capabilities: options.capabilities ?? {},
     controlRejection: null,
+    summary: null,
   };
   const listeners = new Set<(next: OarWorkerStreamState) => void>();
 
@@ -386,6 +389,7 @@ export function createOarWorkerStreamController(
       records,
       items: mapDisplayItems(records),
       controlRejection: nextRejection,
+      summary: state.summary == null ? null : foldStreamSummary(state.summary, scoped),
       afterSeq: nextStreamAfterSeq({
         afterSeq: state.afterSeq,
         latestGlobalSeq: state.afterSeq,
@@ -427,13 +431,14 @@ export function createOarWorkerStreamController(
 
   const initialize = async (): Promise<void> => {
     const readOptions: ReadOarSessionRecordsOptions = {
-      viewKind: 'worker',
-      limit: options.limit ?? NEWEST_PAGE_RECORDS,
+      ...NEWEST_PAGE_QUERY,
+      ...(options.limit === undefined ? {} : { limit: options.limit }),
+      ...(options.afterSeq === undefined ? {} : { afterSeq: options.afterSeq }),
     };
-    if (options.afterSeq !== undefined) readOptions.afterSeq = options.afterSeq;
 
     try {
-      const response = await readWindow(sessionId, readOptions);
+      const response = await (takePrefetchedNewestPage(sessionId) ??
+        readWindow(sessionId, readOptions));
       if (closed) return;
       initialReadSettled = true;
       const page = response.records.filter((record) => record.sessionId === sessionId);
@@ -448,6 +453,7 @@ export function createOarWorkerStreamController(
         items: mapDisplayItems(records),
         afterSeq,
         hasOlder: response.nextBeforeSeq !== null,
+        summary: response.summary,
       });
       persistSnapshot({ checkpoint: response.checkpoint, records });
       if (closed) return;

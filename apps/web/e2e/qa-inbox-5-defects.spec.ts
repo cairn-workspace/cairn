@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
-import { mockLive, PROJECT, TASK, THREAD } from './chief-home-mock.js';
+import { mockLive, PROJECT, sessionRecordsBody, TASK, THREAD } from './chief-home-mock.js';
 import { settleTransitions } from './helpers.js';
 
 const SHOT_DIR = process.env.QA_SHOT_DIR ?? '';
@@ -207,15 +207,9 @@ test.describe('QA Inbox 5 UI defects', () => {
       await mockLive(
         page,
         { threads: [THREAD], messages: [], todos: [failedTodo] },
-        (path, _route, json) =>
+        (path, route, json) =>
           path === `/api/oar/sessions/${failedTodo.latestBuildId}/records`
-            ? json({
-                sessionId: failedTodo.latestBuildId,
-                records,
-                checkpoint: null,
-                latestGlobalSeq: 5,
-                nextBeforeSeq: null,
-              })
+            ? json(sessionRecordsBody(failedTodo.latestBuildId, records, route))
             : undefined,
       );
       await page.goto(`/app?pane=tasks&task=${failedTodo.id}`);

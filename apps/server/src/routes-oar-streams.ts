@@ -1975,7 +1975,8 @@ export function createOarStreamRoutes(ctx: AppContext) {
       if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
       const hasExplicitLimit = c.req.query('limit') !== undefined;
       const { limit, ...restQuery } = parseWith(streamReadQuerySchema, c.req.query(), 'query');
-      const response = await oarStreamStoreOf(ctx).read({
+      const store = oarStreamStoreOf(ctx);
+      const response = await store.read({
         sessionId,
         ...restQuery,
         ...(hasExplicitLimit || restQuery.afterSeq !== undefined ? { limit } : {}),
@@ -1984,7 +1985,7 @@ export function createOarStreamRoutes(ctx: AppContext) {
         restQuery.viewKind === 'worker' && c.req.query('full') !== '1'
           ? compactWorkerStreamRecords(response.records)
           : response.records;
-      return c.json({ ...response, records });
+      return c.json({ ...response, records, summary: store.summarize(sessionId) });
     })
 
     .get('/api/oar/sessions/:id/records/:globalSeq', async (c) => {

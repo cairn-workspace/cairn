@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { CHIEF_MACHINE_TABLE_REPLY } from '../src/fixtures/chief.js';
-import { mockLive, TASK, THREAD } from './chief-home-mock.js';
+import { mockLive, sessionRecordsBody, TASK, THREAD } from './chief-home-mock.js';
 import { evidenceShot } from './evidence';
 
 const ROUTE = '/app?scenario=chief-md-ref';
@@ -343,9 +343,9 @@ test('C46: in the task drawer a 机器 | 文件内容 | 所在目录 reply table
     record(1, 'user', { event: 'user_message', input: '两台机器各建一个 hello.txt' }),
     record(2, 'assistant', { text: CHIEF_MACHINE_TABLE_REPLY, messageId: 'm-2' }),
   ];
-  await mockLive(page, { threads: [THREAD], messages: [], todos: [TASK] }, (path, _route, json) =>
+  await mockLive(page, { threads: [THREAD], messages: [], todos: [TASK] }, (path, route, json) =>
     path === `/api/oar/sessions/${TASK.latestBuildId}/records`
-      ? json({ sessionId: TASK.latestBuildId, records, checkpoint: null, latestGlobalSeq: 2, nextBeforeSeq: null })
+      ? json(sessionRecordsBody(TASK.latestBuildId, records, route))
       : undefined,
   );
   await page.goto(`/app?pane=tasks&task=${TASK.id}`);

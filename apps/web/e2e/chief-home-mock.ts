@@ -1,3 +1,4 @@
+import { EMPTY_STREAM_SUMMARY, foldStreamSummary } from '@cairn/shared';
 import type { Page, Route } from '@playwright/test';
 import { installConversationStreams } from './tab-stream-fakes.js';
 
@@ -176,6 +177,32 @@ function pendingQuestionEntries(messages: Row[]) {
       },
     ];
   });
+}
+
+export interface SessionRecord {
+  globalSeq: number;
+  kind: string;
+  at: number;
+  payload: unknown;
+}
+
+export function sessionRecordsBody(sessionId: string, records: readonly SessionRecord[], route: Route) {
+  const query = new URL(route.request().url()).searchParams;
+  const before = Number(query.get('beforeSeq') ?? Number.POSITIVE_INFINITY);
+  const after = Number(query.get('afterSeq') ?? 0);
+  const limit = query.get('limit');
+  const inRange = records.filter((record) => record.globalSeq < before && record.globalSeq > after);
+  const page =
+    limit === null ? inRange : query.has('afterSeq') ? inRange.slice(0, Number(limit)) : inRange.slice(-Number(limit));
+  const first = page[0]?.globalSeq;
+  return {
+    sessionId,
+    records: page,
+    checkpoint: null,
+    latestGlobalSeq: records.at(-1)?.globalSeq ?? 0,
+    nextBeforeSeq: first !== undefined && first > 1 ? first : null,
+    summary: foldStreamSummary(EMPTY_STREAM_SUMMARY, records),
+  };
 }
 
 export async function mockLive(

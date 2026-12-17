@@ -3,7 +3,7 @@ import {
   gitReceiptOfStreamPayload,
   type OarSession,
   type Phase,
-  type StreamRecord,
+  type StreamSummary,
 } from '@cairn/shared';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ModelControl } from '../api/conversation-model.js';
@@ -32,7 +32,7 @@ import type { ChiefStreamItem } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { randomId } from '../lib/random-id.js';
 import { stopOarWorker } from './api.js';
-import { extractNativeSubagents } from './helper-sessions.js';
+import { nativeSubagentsOf } from './helper-sessions.js';
 import { type OarWorkerControlCapabilities, terminalStatusOfRecords } from './stream-controller.js';
 import {
   coalesceStreamDisplayItems,
@@ -211,13 +211,13 @@ export interface WorkerConversationProps extends OarWorkerStreamDependencies {
   rateLimited?: boolean;
   /** Lets the surrounding page badge follow a terminal outcome from the stream. */
   onTerminalStatus?: ((status: OarWorkerTerminalStatus | null) => void) | undefined;
-  onRecordsChange?: ((records: readonly StreamRecord[]) => void) | undefined;
+  onSummaryChange?: ((summary: StreamSummary | null) => void) | undefined;
   /** Lifecycle and error records feed the header status chip, never chat rows. */
   onStreamStatus?: ((status: OarStreamBadgeStatus | null) => void) | undefined;
   /** The task's model picker (its override); null where the conversation belongs to no task. */
   model?: ModelControl | null | undefined;
   changes?:
-    | ((stream: { records: readonly StreamRecord[]; running: boolean }) => ReactNode)
+    | ((stream: { summary: StreamSummary | null; running: boolean }) => ReactNode)
     | undefined;
   account?: TaskAccount | null | undefined;
   onAccountSwitch?: ((record: AccountSwitchRecord | null) => void) | undefined;
@@ -234,7 +234,7 @@ export function WorkerConversation({
   taskPhase = null,
   rateLimited = false,
   onTerminalStatus,
-  onRecordsChange,
+  onSummaryChange,
   onStreamStatus,
   model = null,
   changes,
@@ -271,9 +271,10 @@ export function WorkerConversation({
   useEffect(() => {
     onTerminalStatus?.(terminal);
   }, [onTerminalStatus, terminal]);
+  const summary = state.summary ?? null;
   useEffect(() => {
-    onRecordsChange?.(state.records);
-  }, [onRecordsChange, state.records]);
+    onSummaryChange?.(summary);
+  }, [onSummaryChange, summary]);
   useEffect(() => {
     onStreamStatus?.(reportedStatus);
   }, [onStreamStatus, reportedStatus]);
@@ -281,10 +282,7 @@ export function WorkerConversation({
   useEffect(() => {
     onAccountSwitch?.(accountSwitch);
   }, [onAccountSwitch, accountSwitch]);
-  const changesNode = useMemo(
-    () => changes?.({ records: state.records, running }),
-    [changes, state.records, running],
-  );
+  const changesNode = useMemo(() => changes?.({ summary, running }), [changes, summary, running]);
   return (
     <WorkerConversationView
       sessionId={sessionId}
@@ -363,7 +361,8 @@ export function WorkerConversationView({
     [recorded, sends.rows],
   );
   const context = useMemo(() => workerContextOf(state.records), [state.records]);
-  const nativeSubagents = useMemo(() => extractNativeSubagents(state.items), [state.items]);
+  const subagentPaths = state.summary?.subagentPaths;
+  const nativeSubagents = useMemo(() => nativeSubagentsOf(subagentPaths ?? []), [subagentPaths]);
   const resetsAt = useMemo(
     () => (rateLimited || switching ? limitResetsAt(state.items) : null),
     [rateLimited, switching, state.items],

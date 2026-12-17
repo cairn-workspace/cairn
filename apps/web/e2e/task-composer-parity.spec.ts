@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { AGENT, mockLive, TASK, THREAD } from './chief-home-mock';
+import { AGENT, mockLive, sessionRecordsBody, TASK, THREAD } from './chief-home-mock';
 
 // A task's conversation in the drawer and the Coordinator's conversation share one composer: the same + menu, context
 // meter, @ mentions, attachments, Esc to stop and model picker, fed by the task's own stream (its `usage` context) and
@@ -85,14 +85,7 @@ async function mount(page: Page): Promise<TaskServer> {
     { threads: [THREAD], messages: [], todos: [TASK, PENDING_TASK] },
     (path, route, json) => {
     const method = route.request().method();
-    if (path === `/api/oar/sessions/${SESSION}/records`)
-      return json({
-        sessionId: SESSION,
-        records: RECORDS,
-        checkpoint: null,
-        latestGlobalSeq: RECORDS.length,
-        nextBeforeSeq: null,
-      });
+    if (path === `/api/oar/sessions/${SESSION}/records`) return json(sessionRecordsBody(SESSION, RECORDS, route));
     if (path === `/api/oar/sessions/${SESSION}/input` && method === 'POST') {
       server.inputs.push(route.request().postDataJSON() as { text: string });
       return json({ ok: true });

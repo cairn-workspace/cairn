@@ -1,4 +1,4 @@
-import type { OarSession, StreamRecord } from '@cairn/shared';
+import { EMPTY_STREAM_SUMMARY, foldStreamSummary, type OarSession, type StreamRecord } from '@cairn/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
   listOarSessions,
@@ -69,6 +69,7 @@ describe('OAR typed API client', () => {
       checkpoint: null,
       latestGlobalSeq: 8,
       nextBeforeSeq: null,
+      summary: foldStreamSummary(EMPTY_STREAM_SUMMARY, [record(8)]),
     };
     const fetcher = vi.fn(async (_path: string, _init?: RequestInit) => jsonResponse(200, body));
 

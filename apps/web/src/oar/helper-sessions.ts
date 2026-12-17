@@ -1,5 +1,4 @@
 import type { HelperWorkspaceMode, OarSession, OarSessionStatus } from '@cairn/shared';
-import type { OarStreamDisplayItem } from './stream-model.js';
 
 const ACTIVE_HELPER_STATUSES = new Set<OarSessionStatus>([
   'opening',
@@ -83,37 +82,11 @@ export interface NativeSubagentSummary {
   readonly id: string;
   readonly agentPath: readonly string[];
   readonly label: string;
-  readonly recordCount: number;
-  readonly latestText: string;
-  readonly latestAt: number;
 }
 
-export function extractNativeSubagents(
-  items: readonly OarStreamDisplayItem[],
-): NativeSubagentSummary[] {
-  const byKey = new Map<string, NativeSubagentSummary>();
-  for (const item of items) {
-    if (item.agentPath.length === 0) continue;
-    const key = item.agentPath.join(' / ');
-    const text = item.text.trim() || item.title?.trim() || '';
-    const existing = byKey.get(key);
-    if (existing === undefined) {
-      byKey.set(key, {
-        id: key,
-        agentPath: [...item.agentPath],
-        label: item.agentPath[item.agentPath.length - 1] ?? key,
-        recordCount: 1,
-        latestText: text,
-        latestAt: item.at,
-      });
-    } else {
-      byKey.set(key, {
-        ...existing,
-        recordCount: existing.recordCount + 1,
-        latestText: text !== '' ? text : existing.latestText,
-        latestAt: Math.max(existing.latestAt, item.at),
-      });
-    }
-  }
-  return [...byKey.values()];
+export function nativeSubagentsOf(paths: readonly (readonly string[])[]): NativeSubagentSummary[] {
+  return paths.map((agentPath) => {
+    const id = agentPath.join(' / ');
+    return { id, agentPath, label: agentPath[agentPath.length - 1] ?? id };
+  });
 }

@@ -108,6 +108,8 @@ import {
   prefetchSettingsShell,
   scheduleWorkbenchChunkWarmup,
 } from '../lib/route-prefetch-bus.js';
+import { prefetchNewestPage } from '../oar/newest-page.js';
+import { oarSessionIdOfTodo } from '../oar/session-link.js';
 import { useThreadPresence } from '../pwa/thread-presence.js';
 import { COORDINATOR_ROUTING_HREF } from '../resources/hrefs.js';
 import type { TraceScope } from '../runs/run-items.js';
@@ -861,8 +863,12 @@ export const HomeC = memo(function HomeC({
     },
     [convKey, lifecycleCtx, location.state, navigateToPanelState],
   );
+  const liveTodosRef = useRef(live ? todos : []);
+  liveTodosRef.current = live ? todos : [];
   const openTaskView = useCallback(
     (id: string | null) => {
+      const sessionId = oarSessionIdOfTodo(liveTodosRef.current.find((item) => item.id === id));
+      if (sessionId !== null) prefetchNewestPage(sessionId);
       if (id !== null && (activePane !== 'tasks' || !sidePanelVisible)) {
         sidePanelStore.openPane(convKey, 'tasks', lifecycleCtx);
       }

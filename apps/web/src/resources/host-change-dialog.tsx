@@ -5,6 +5,7 @@ import { useMachines } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { BrandGlyph } from '../components/brand-glyph.js';
 import { ICON_BTN_ICON, IconTooltip, PANE_ICON_BTN } from '../components/icon-tooltip.js';
+import { machineDisplayName } from '../components/machine-display-name.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
@@ -159,7 +160,8 @@ export function HostChangeDialog({
   const lanHosts = deduplicateLanHosts(lanDiscovery.hosts, {
     existingOrigins: status.connections.map((conn) => conn.url),
   });
-  const runnerName = machinesQ.data?.find((machine) => machine.kind === 'local')?.name;
+  const localRunner = machinesQ.data?.find((machine) => machine.kind === 'local');
+  const runnerName = localRunner === undefined ? undefined : machineDisplayName(localRunner);
   const note =
     pairing === null ? copy.note : step?.outcome === 'has-data' ? copy.hasDataNote : copy.moveNote;
 

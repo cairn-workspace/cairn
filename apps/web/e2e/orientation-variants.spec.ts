@@ -1,14 +1,13 @@
 import { expect, test } from '@playwright/test';
-import { mockLive, PROJECT, TASK, THREAD } from './chief-home-mock';
+import { mockLive, PROJECT, sessionRecordsBody, TASK, THREAD } from './chief-home-mock';
 
 // The shared Tabs, horizontal by default, stack the tab list above the panel. The session inspector is the page that
 // renders them (the drawer's section tabs are plain buttons).
 const SESSION = TASK.latestBuildId;
 
 test('horizontal tabs stack the list above the panel', async ({ page }) => {
-  await mockLive(page, { threads: [THREAD], messages: [], todos: [TASK], projects: [PROJECT] }, (path, _route, json) => {
-    if (path === `/api/oar/sessions/${SESSION}/records`)
-      return json({ sessionId: SESSION, records: [], checkpoint: null, latestGlobalSeq: 0, nextBeforeSeq: null });
+  await mockLive(page, { threads: [THREAD], messages: [], todos: [TASK], projects: [PROJECT] }, (path, route, json) => {
+    if (path === `/api/oar/sessions/${SESSION}/records`) return json(sessionRecordsBody(SESSION, [], route));
     if (path === `/api/oar/sessions/${SESSION}`) return json({ id: SESSION, status: 'running' });
     return undefined;
   });

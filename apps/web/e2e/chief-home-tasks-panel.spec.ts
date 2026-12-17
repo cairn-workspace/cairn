@@ -1,6 +1,6 @@
 import { todoDocEventSchema } from '@cairn/shared';
 import { expect, type Page, test } from '@playwright/test';
-import { mockLive, TASK, taskEntry, THREAD } from './chief-home-mock';
+import { mockLive, sessionRecordsBody, TASK, taskEntry, THREAD } from './chief-home-mock';
 import { tops } from './live-stability';
 
 const HOME = '/app?scenario=home-c';
@@ -1180,21 +1180,12 @@ test('a task with a long history shows its newest reply without waiting for the 
       ? { ...base, kind: 'assistant', payload: { text: `第 ${globalSeq} 条回复`, messageId: `m-${globalSeq}` } }
       : { ...base, kind: 'tool', payload: { name: 'bash', callId: `c-${globalSeq}`, stage: 'ended', result: 'ok' } };
   });
-  const recordsPage = (query: URLSearchParams) => {
-    const before = Number(query.get('beforeSeq') ?? total + 1);
-    const limit = query.get('limit');
-    const older = records.filter((record) => record.globalSeq < before);
-    return limit === null ? older : older.slice(-Number(limit));
-  };
   const task = taskEntry({ id: 'todo-long', title: '检查整个仓库', phase: 'done', latestBuildId: sessionId, section: 'resolved' });
   await mockLive(page, { threads: [THREAD], messages: [], tasks: [task], todos: [task] }, (path, route, json) => {
     if (path !== `/api/oar/sessions/${sessionId}/records`) return undefined;
-    const served = recordsPage(new URL(route.request().url()).searchParams);
-    const first = served[0]?.globalSeq ?? 1;
-    const wireMs = served.length;
-    return new Promise<void>((resolve) => setTimeout(resolve, wireMs)).then(() =>
-      json({ sessionId, records: served, checkpoint: null, latestGlobalSeq: total, nextBeforeSeq: first > 1 ? first : null }),
-    );
+    const body = sessionRecordsBody(sessionId, records, route);
+    const wireMs = body.records.length;
+    return new Promise<void>((resolve) => setTimeout(resolve, wireMs)).then(() => json(body));
   });
   await page.goto('/app?pane=tasks');
   await openFold(page, 'done');
@@ -1224,9 +1215,9 @@ test('an opened task is the Coordinator conversation under the drawer head, its 
       messageId: 'm-4',
     }),
   ];
-  await mockLive(page, { threads: [THREAD], messages: [], todos: [TASK] }, (path, _route, json) =>
+  await mockLive(page, { threads: [THREAD], messages: [], todos: [TASK] }, (path, route, json) =>
     path === `/api/oar/sessions/${TASK.latestBuildId}/records`
-      ? json({ sessionId: TASK.latestBuildId, records, checkpoint: null, latestGlobalSeq: 4, nextBeforeSeq: null })
+      ? json(sessionRecordsBody(TASK.latestBuildId, records, route))
       : undefined,
   );
   await page.goto(`/app?pane=tasks&task=${TASK.id}`);

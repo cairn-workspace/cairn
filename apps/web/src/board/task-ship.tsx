@@ -1,10 +1,4 @@
-import {
-  type GitReceipt,
-  gitReceiptOfStreamPayload,
-  type ProjectRecord,
-  type StreamRecord,
-  type TaskShip,
-} from '@cairn/shared';
+import type { GitReceipt, ProjectRecord, StreamSummary, TaskShip } from '@cairn/shared';
 
 export type TaskShipView =
   | { state: 'ready'; receipt: GitReceipt; target: string | null; custom: boolean }
@@ -14,18 +8,6 @@ export type TaskShipView =
   | { state: 'failed'; target: string | null; reason: string | null };
 
 type ShipProject = Pick<ProjectRecord, 'repoKind' | 'baseBranch' | 'shipInstruction'>;
-
-function latestReceipt(
-  records: readonly Pick<StreamRecord, 'kind' | 'payload' | 'at'>[],
-): { receipt: GitReceipt; at: number } | null {
-  for (let index = records.length - 1; index >= 0; index -= 1) {
-    const record = records[index];
-    if (record?.kind !== 'tool') continue;
-    const receipt = gitReceiptOfStreamPayload(record.payload);
-    if (receipt !== null) return { receipt, at: record.at };
-  }
-  return null;
-}
 
 // What POST /ship accepts (apps/server task-ship.ts, its no-git-workspace and nothing-to-ship checks): the button is
 // offered exactly when the server would take it.
@@ -50,12 +32,11 @@ function shipViewOf(ship: TaskShip): TaskShipView {
 export function taskShipView(input: {
   ship: TaskShip | null | undefined;
   project: ShipProject | undefined;
-  records: readonly Pick<StreamRecord, 'kind' | 'payload' | 'at'>[];
+  latest: StreamSummary['gitReceipt'];
 }): TaskShipView | null {
-  const { project, ship } = input;
+  const { latest, project, ship } = input;
   if (project?.repoKind !== 'github' && project?.repoKind !== 'local') return null;
   const custom = (project.shipInstruction ?? '').trim() !== '';
-  const latest = latestReceipt(input.records);
   if (ship?.state === 'shipping')
     return {
       state: 'shipping',
