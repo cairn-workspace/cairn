@@ -16,6 +16,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { attachment, chief, chiefMessage, session, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
+import { baseBranchOf, shipLandedOnBase } from './chief/delivery-fact.js';
 import { getChiefThread } from './chief/helpers.js';
 import { wakeStateToken } from './chief/wake-state.js';
 import { restoreChiefWatchForWorkerSession } from './chief/watch-store.js';
@@ -37,7 +38,11 @@ import { enqueueCoalescedWorkerWake } from './oar-worker-wake-coalesce.js';
 import { canTransitionPhase } from './phase.js';
 import { getTodo } from './todo-read.js';
 import { setTodoPhase } from './todos.js';
-import { handBackInstruction, parseWorkerHandBack } from './worker-hand-back.js';
+import {
+  handBackInstruction,
+  parseWorkerHandBack,
+  parseWorkerNeedsOwner,
+} from './worker-hand-back.js';
 
 /** How much of the worker's own assistant text travels into the Coordinator wake. */
 export const OAR_WORKER_RESULT_MAX_CHARS = 12_000;
@@ -64,11 +69,12 @@ export function hasUnmergedRepoChanges(input: {
   latestReceipt: { receipt: GitReceipt; at: number } | null;
   settledShip: TaskShip | null;
   hasRecordedChanges: boolean;
+  baseBranch: string;
 }): boolean {
-  const { latestReceipt, settledShip, hasRecordedChanges } = input;
+  const { latestReceipt, settledShip, hasRecordedChanges, baseBranch } = input;
   const receiptHasChanges = gitReceiptHasChanges(latestReceipt?.receipt ?? null);
   if (!receiptHasChanges && !hasRecordedChanges) return false;
-  if (settledShip === null || settledShip.state !== 'shipped') return true;
+  if (settledShip === null || !shipLandedOnBase(settledShip, baseBranch)) return true;
   if (latestReceipt === null || latestReceipt.receipt.ship !== undefined) return false;
   if (!receiptHasChanges) return false;
   if (settledShip.headSha !== undefined && latestReceipt.receipt.headSha === settledShip.headSha) {
@@ -105,8 +111,8 @@ export function todoPhaseForWorkerSessionStatus(
       return 'done';
     case 'failed':
     case 'rate_limited':
-      return 'failed';
     case 'interrupted':
+      return 'failed';
     case 'disposed':
       return 'stopped';
     case 'opening':
@@ -451,7 +457,7 @@ function failedWakePrompt(
 function directTerminalPhase(
   deps: OarWorkerTodoSyncDeps,
   record: TodoRecord,
-  to: 'waiting_merge' | 'done' | 'failed' | 'stopped',
+  to: 'needs_input' | 'waiting_merge' | 'done' | 'failed' | 'stopped',
 ): TodoRecord | null {
   const at = nowMs();
   deps.db
@@ -463,7 +469,8 @@ function directTerminalPhase(
   if (updated === null) return null;
   deps.hub.publishTodoDoc(updated.teamId, updated);
   if (to === 'done' || to === 'failed') postThreadReport(deps, updated, to);
-  if (to !== 'waiting_merge') removeChiefWatches(deps, updated.teamId, [updated.id]);
+  if (to !== 'waiting_merge' && to !== 'needs_input')
+    removeChiefWatches(deps, updated.teamId, [updated.id]);
   return updated;
 }
 
@@ -525,7 +532,7 @@ export function settleOarWorkerTodoStopped(
     .from(session)
     .where(eq(session.id, sessionRow.id))
     .get()?.ship;
-  if (row.hasChanges && ship?.state !== 'shipped') {
+  if (row.hasChanges && !shipLandedOnBase(ship, baseBranchOf(deps.db, row.projectId))) {
     if (row.phase === 'waiting_merge') return getTodo(deps, row.id);
     return setTodoPhase(deps, row.id, 'waiting_merge', { lastRunAt: nowMs() }, { cause: 'stop' });
   }
@@ -549,6 +556,10 @@ const LIVE_OR_RESUMED_STATUSES = new Set([
   'waiting_question',
   'needs_attention',
 ]);
+
+function isSystemFailureStatus(status: OarWorkerTerminalStatus): boolean {
+  return status === 'failed' || status === 'rate_limited' || status === 'interrupted';
+}
 
 const syncTodoInFlightByDb = new WeakMap<object, Map<string, Promise<TodoRecord | null>>>();
 
@@ -644,7 +655,7 @@ async function syncOarWorkerTodoStatusInner(
     record.phase === 'closed' ||
     disposalAfterSettled ||
     duplicateCompleted ||
-    ((status === 'failed' || status === 'rate_limited') && record.phase === 'failed') ||
+    (isSystemFailureStatus(status) && record.phase === 'failed') ||
     (!resumedFromLive && (record.phase === status || isEndedPhase(record.phase)))
   ) {
     return record;
@@ -663,7 +674,7 @@ async function syncOarWorkerTodoStatusInner(
     latestRecord.phase === 'closed' ||
     (status === 'disposed' && isSettledTodoPhase(latestRecord.phase)) ||
     (status === 'completed' && !resumedFromLive && latestRecord.phase === 'waiting_merge') ||
-    ((status === 'failed' || status === 'rate_limited') && latestRecord.phase === 'failed') ||
+    (isSystemFailureStatus(status) && latestRecord.phase === 'failed') ||
     (!resumedFromLive && (latestRecord.phase === status || isEndedPhase(latestRecord.phase)))
   ) {
     return latestRecord;
@@ -694,8 +705,10 @@ async function syncOarWorkerTodoStatusInner(
       latestReceipt,
       settledShip,
       hasRecordedChanges: currentRecord.hasChanges,
+      baseBranch: baseBranchOf(deps.db, currentRecord.projectId),
     });
-    const completedPhase: 'waiting_merge' | 'done' = unmerged ? 'waiting_merge' : 'done';
+    const completedPhase: 'needs_input' | 'waiting_merge' | 'done' =
+      parseWorkerNeedsOwner(result) !== null ? 'needs_input' : unmerged ? 'waiting_merge' : 'done';
     if (currentRecord.phase !== completedPhase) {
       if (canTransitionPhase(currentRecord.phase, completedPhase)) {
         setTodoPhase(
@@ -726,7 +739,7 @@ async function syncOarWorkerTodoStatusInner(
     return getTodo(deps, record.id);
   }
 
-  if (status === 'interrupted' || status === 'disposed') {
+  if (status === 'disposed') {
     if (canTransitionPhase(record.phase, 'stopped')) {
       setTodoPhase(
         deps,
@@ -750,9 +763,9 @@ async function syncOarWorkerTodoStatusInner(
     return getTodo(deps, record.id);
   }
   const failure =
-    status === 'rate_limited'
+    status === 'rate_limited' || status === 'interrupted'
       ? failureTextOf(records, sessionRow.id, targetEpoch) ||
-        'worker session ended with status rate_limited'
+        `worker session ended with status ${status}`
       : failureTextOf(records, sessionRow.id, targetEpoch);
   const { stepId: wakeStepId } = enqueueCoalescedWorkerWake(deps, threadId, {
     todoId: record.id,

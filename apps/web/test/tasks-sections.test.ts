@@ -654,3 +654,10 @@ describe('read-only DAG clustering and relation links', () => {
     ]);
   });
 });
+
+describe('a task the owner stopped sits in the resolved group without claiming completion', () => {
+  test('stopped row says 已停止 and done row says 已完成', () => {
+    expect(taskRowCopy(entry(1, 'stopped', 'resolved')).word).toBe('已停止');
+    expect(taskRowCopy(entry(2, 'done', 'resolved')).word).toBe('已完成');
+  });
+});

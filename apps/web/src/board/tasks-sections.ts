@@ -214,7 +214,8 @@ export function taskRowCopy(
       };
     }
     case 'resolved': {
-      const word = todo.phase === 'closed' ? '已归档' : '已完成';
+      const word =
+        todo.phase === 'closed' ? '已归档' : todo.phase === 'stopped' ? '已停止' : '已完成';
       if (pr?.state === 'merged')
         return {
           ...base,
@@ -281,7 +282,7 @@ export function glyphOf(entry: TaskEntry): GlyphKind {
     case 'failed':
       return isWaitingToRetry(entry.todo) ? 'queued' : 'failed';
     case 'resolved':
-      return entry.todo.phase === 'closed' ? 'closed' : 'done';
+      return entry.todo.phase === 'closed' || entry.todo.phase === 'stopped' ? 'closed' : 'done';
     case 'up_next':
       return 'todo';
     case 'working':

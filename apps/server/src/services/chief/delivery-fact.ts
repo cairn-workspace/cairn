@@ -23,13 +23,17 @@ function shortSha(sha: string | null | undefined): string {
   return sha ? ` (${sha.slice(0, 12)})` : '';
 }
 
-function baseBranchOf(db: Db, projectId: string): string {
+export function baseBranchOf(db: Db, projectId: string): string {
   const row = db
     .select({ baseBranch: project.baseBranch })
     .from(project)
     .where(eq(project.id, projectId))
     .get();
   return row?.baseBranch?.trim() || 'main';
+}
+
+export function shipLandedOnBase(ship: TaskShip | null | undefined, base: string): boolean {
+  return ship?.state === 'shipped' && ship.target === base;
 }
 
 export function deliveryFact(input: DeliveryFactInput): DeliveryFact {
@@ -44,7 +48,7 @@ export function deliveryFact(input: DeliveryFactInput): DeliveryFact {
   const pr = settled?.prUrl !== undefined ? ` ${settled.prUrl}` : '';
 
   if (settled?.state === 'shipped') {
-    const landed = settled.target === base;
+    const landed = shipLandedOnBase(settled, base);
     const shipText = landed
       ? `已合并到 ${base}${shortSha(settled.headSha)}${pr}`
       : settled.target === undefined

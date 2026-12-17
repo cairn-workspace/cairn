@@ -1721,3 +1721,148 @@ describe('OAR worker lifecycle sync', () => {
     );
   });
 });
+
+describe('a finished worker lands in the section that matches what the owner does next', () => {
+  async function phaseAfter(
+    authToken: string,
+    run: (ctx: {
+      s: TestServer;
+      token: string;
+      task: { id: string; workerSessionId: string };
+    }) => Promise<void>,
+  ) {
+    const s = bootServer({ authToken });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: `phase-${authToken}` });
+    const token = machineToken(s, machineId);
+    disposables.push(s.machineHub.subscribeMachine(s.team.id, machineId, () => {}));
+    const task = await dispatchTask(s, machineId, 'Phase check task');
+    await run({ s, token, task });
+    const section = (await (
+      await s.app.request(`/api/tasks?teamId=${s.team.id}`, {
+        headers: { authorization: `Bearer ${authToken}` },
+      })
+    ).json()) as { entries: Array<{ id?: string; phase?: string; section?: string }> };
+    return section.entries.find((e) => e.id === task.id);
+  }
+
+  const gitReceipt = (sessionId: string, extra: Record<string, unknown> = {}) => ({
+    oarSeq: 0,
+    at: 2,
+    kind: 'tool',
+    payload: {
+      type: 'git_receipt',
+      name: 'git_receipt',
+      stage: 'ended',
+      result: 'ok',
+      output: {
+        branch: `cairn/task-${sessionId}`,
+        headSha: 'b'.repeat(40),
+        ahead: 1,
+        files: ['src/a.ts'],
+        pushed: true,
+        reason: null,
+        ...extra,
+      },
+    },
+  });
+
+  test('a final reply ending with NEEDS_OWNER lands in needs_input, not done', async () => {
+    const entry = await phaseAfter('owner-token-needs-owner', async ({ s, token, task }) => {
+      await appendRecords(s, token, task.workerSessionId, [
+        {
+          oarSeq: 0,
+          at: 1,
+          kind: 'assistant',
+          payload: { text: '截图读不到。\nNEEDS_OWNER: 请重新发送截图' },
+        },
+      ]);
+      expect((await setStatus(s, token, task.workerSessionId, 'completed')).status).toBe(200);
+    });
+    expect(entry).toMatchObject({ phase: 'needs_input', section: 'needs_input' });
+  });
+
+  test('a pending request_approval puts the task in needs_input while the worker waits', async () => {
+    const entry = await phaseAfter('owner-token-approval-wait', async ({ s, token, task }) => {
+      void s.app.request('/api/machine/oar/approvals', {
+        method: 'POST',
+        headers: machineHeaders(token),
+        body: JSON.stringify({
+          sessionId: task.workerSessionId,
+          runEpoch: 1,
+          requestId: 'req-approval-1',
+          text: 'Push to main?',
+        }),
+      });
+      for (let i = 0; i < 50; i += 1) {
+        const phase = s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase;
+        if (phase === 'needs_input') break;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    });
+    expect(entry).toMatchObject({ phase: 'needs_input', section: 'needs_input' });
+  });
+
+  test('a ship that only reached a task branch keeps the task in waiting_merge', async () => {
+    const entry = await phaseAfter('owner-token-branch-ship', async ({ s, token, task }) => {
+      const { session: sessionTable } = await import('../src/db/schema.js');
+      await appendRecords(s, token, task.workerSessionId, [gitReceipt(task.workerSessionId)]);
+      s.db
+        .update(sessionTable)
+        .set({
+          ship: {
+            state: 'shipped',
+            target: 'preflight/m-33872759',
+            headSha: 'b'.repeat(40),
+            at: 3,
+          },
+        })
+        .where(eq(sessionTable.id, task.workerSessionId))
+        .run();
+      expect((await setStatus(s, token, task.workerSessionId, 'completed')).status).toBe(200);
+    });
+    expect(entry).toMatchObject({ phase: 'waiting_merge', section: 'needs_input' });
+  });
+
+  test('a ship that landed on the base branch is done', async () => {
+    const entry = await phaseAfter('owner-token-base-ship', async ({ s, token, task }) => {
+      const { session: sessionTable } = await import('../src/db/schema.js');
+      await appendRecords(s, token, task.workerSessionId, [gitReceipt(task.workerSessionId)]);
+      s.db
+        .update(sessionTable)
+        .set({ ship: { state: 'shipped', target: 'main', headSha: 'b'.repeat(40), at: 3 } })
+        .where(eq(sessionTable.id, task.workerSessionId))
+        .run();
+      expect((await setStatus(s, token, task.workerSessionId, 'completed')).status).toBe(200);
+    });
+    expect(entry).toMatchObject({ phase: 'done', section: 'resolved' });
+  });
+
+  test('an interrupted worker (runner lost) lands in failed, not stopped', async () => {
+    const entry = await phaseAfter('owner-token-interrupted', async ({ s, token, task }) => {
+      expect((await setStatus(s, token, task.workerSessionId, 'active')).status).toBe(200);
+      expect((await setStatus(s, token, task.workerSessionId, 'interrupted')).status).toBe(200);
+    });
+    expect(entry).toMatchObject({ phase: 'failed', section: 'failed' });
+  });
+
+  test('a task the owner stopped by hand stays stopped in the resolved group', async () => {
+    const entry = await phaseAfter('owner-token-owner-stop', async ({ s, token, task }) => {
+      const stop = await s.app.request(`/api/oar/sessions/${task.workerSessionId}/stop`, {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer owner-token-owner-stop',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({}),
+      });
+      expect(stop.status).toBe(200);
+      expect(token).not.toBe('');
+      expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+        'stopped',
+      );
+    });
+    expect(entry).toMatchObject({ phase: 'stopped', section: 'resolved' });
+  });
+});

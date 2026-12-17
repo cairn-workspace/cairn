@@ -288,6 +288,9 @@ function workOwnership(db: Db, row: TodoRow, prefetch?: OwnershipPrefetch): Owne
       workKey: `question:${row.latestBuildId}:${pending.join(',')}`,
     };
   }
+  if (row.phase === 'needs_input') {
+    return { owner: 'owner', reason: 'question', workKey: `needs_input:${phaseWork(row)}` };
+  }
   if (row.phase === 'confirm') {
     return { owner: 'owner', reason: 'confirm', workKey: `confirm:${phaseWork(row)}` };
   }

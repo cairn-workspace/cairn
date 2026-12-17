@@ -22,13 +22,13 @@ import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 describe('routes-oar-streams worker status sync and quota exit', () => {
   test.each([
     { reported: 'rate_limited', expectedPhase: 'failed', expectsCooldown: true, closesCard: true },
-    { reported: 'interrupted', expectedPhase: 'stopped', expectsCooldown: false, closesCard: true },
+    { reported: 'interrupted', expectedPhase: 'failed', expectsCooldown: false, closesCard: true },
     { reported: 'disposed', expectedPhase: 'stopped', expectsCooldown: false, closesCard: true },
     { reported: 'failed', expectedPhase: 'failed', expectsCooldown: false, closesCard: true },
     { reported: 'completed', expectedPhase: 'done', expectsCooldown: false, closesCard: true },
     {
       reported: 'waiting_question',
-      expectedPhase: 'building',
+      expectedPhase: 'needs_input',
       expectsCooldown: false,
       closesCard: false,
     },

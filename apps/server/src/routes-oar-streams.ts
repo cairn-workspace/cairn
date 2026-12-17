@@ -808,6 +808,16 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       sessionId: bound.id,
       status: 'waiting_question',
     });
+    parkOarWorkerTodoForQuestion(
+      {
+        db: ctx.db,
+        hub: ctx.hub,
+        user: ctx.user,
+        machineHub: ctx.machineHub,
+        ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+      },
+      bound,
+    );
     const resolved = await waitForOarQuestionResolution(ctx, {
       sessionId: bound.id,
       threadId: forwarded.threadId,
@@ -858,6 +868,16 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       sessionId: bound.id,
       status: 'waiting_approval',
     });
+    parkOarWorkerTodoForQuestion(
+      {
+        db: ctx.db,
+        hub: ctx.hub,
+        user: ctx.user,
+        machineHub: ctx.machineHub,
+        ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+      },
+      bound,
+    );
     if (forwarded.created) {
       try {
         routeOarLifecycleOutcome(
