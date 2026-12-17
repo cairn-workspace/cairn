@@ -1934,6 +1934,92 @@ test('runHealth fails when an active local project points to a missing localPath
   assert.match(report.errors.join('\n'), /missing localPath/);
 });
 
+test('runHealth skips remote-machine local projects and flags missing local or unknown machine bindings', async () => {
+  const mkClient = (projects) => ({
+    target: 'prod',
+    repoRoot: '/tmp/nonexistent-repo-root-s192',
+    readDeployArtifacts: () => ({ deployedShaFile: null, deployJson: null, localHeadSha: null }),
+    isAncestor: () => true,
+    async requestJson(_method, path) {
+      if (path === '/api/user/me') return { status: 200, data: { displayName: 'Owner' } };
+      if (path === '/api/server/deploy') return { status: 200, data: {} };
+      if (path === '/api/server/version') return { status: 200, data: {} };
+      if (path === '/api/teams') return { status: 200, data: [{ id: 'team-1' }] };
+      if (path === '/api/teams/team-1/machines') {
+        return {
+          status: 200,
+          data: [
+            { id: 'm-tw', name: 'tw-dev', online: true, protocolVersion: 6 },
+            { id: 'm-mini', name: 'Ians-Mac-mini.local', online: true, protocolVersion: 6 },
+          ],
+        };
+      }
+      if (path === '/api/teams/team-1/chief/diagnostics') {
+        return {
+          status: 200,
+          data: { coordinator: { coreToolsPresent: true, offeredToolCount: 10 }, machines: [] },
+        };
+      }
+      if (path === '/api/teams/team-1/projects') return { status: 200, data: projects };
+      return { status: 404, data: null };
+    },
+  });
+
+  const remotePass = await runHealth(
+    mkClient([
+      {
+        id: 'proj-remote',
+        name: 'Peer Swarm 实测仓',
+        repoKind: 'local',
+        localPath: '/Users/ian/nonexistent-on-tw-dev',
+        localMachineId: 'm-mini',
+        baseBranch: 'main',
+        archivedAt: null,
+      },
+    ]),
+    { host: 'tw-dev' },
+  );
+  const remoteCheck = remotePass.checks.find((c) => c.id === 'project-local-path');
+  assert.equal(remoteCheck?.ok, true);
+  assert.match(remoteCheck?.detail ?? '', /remote skipped: Peer Swarm 实测仓@Ians-Mac-mini\.local/);
+
+  const localFail = await runHealth(
+    mkClient([
+      {
+        id: 'proj-local-missing',
+        name: 'Local Missing',
+        repoKind: 'local',
+        localPath: '/tmp/nonexistent-cairn-local-path-tw',
+        localMachineId: 'm-tw',
+        baseBranch: 'main',
+        archivedAt: null,
+      },
+    ]),
+    { host: 'tw-dev' },
+  );
+  assert.equal(localFail.ok, false);
+  assert.equal(localFail.checks.find((c) => c.id === 'project-local-path')?.ok, false);
+  assert.match(localFail.errors.join('\n'), /missing localPath/);
+
+  const unknownMachineFail = await runHealth(
+    mkClient([
+      {
+        id: 'proj-unknown-machine',
+        name: 'Ghost Machine',
+        repoKind: 'local',
+        localPath: '/Users/ian/ghost',
+        localMachineId: 'm-missing',
+        baseBranch: 'main',
+        archivedAt: null,
+      },
+    ]),
+    { host: 'tw-dev' },
+  );
+  assert.equal(unknownMachineFail.ok, false);
+  assert.equal(unknownMachineFail.checks.find((c) => c.id === 'project-local-path')?.ok, false);
+  assert.match(unknownMachineFail.errors.join('\n'), /unknown localMachineId m-missing/);
+});
+
 test('evaluateDeployAlignment resolves official runner release SHA from runnerLatest manifest', () => {
   const alignment = evaluateDeployAlignment({
     target: 'prod',

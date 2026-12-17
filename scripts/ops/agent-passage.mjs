@@ -1617,6 +1617,15 @@ function resolveMachine(machines, selector) {
   return machines.find((m) => m.id === selector || m.name === selector) ?? null;
 }
 
+function shortHostName(value) {
+  return (
+    String(value ?? '')
+      .trim()
+      .toLowerCase()
+      .split('.')[0] ?? ''
+  );
+}
+
 export async function runHealth(client, opts) {
   const [userMe, deployRes, versionRes, teamsRes, runnerLatestMeta] = await Promise.all([
     client.requestJson('GET', '/api/user/me'),
@@ -1692,9 +1701,25 @@ export async function runHealth(client, opts) {
   }
 
   const projects = Array.isArray(projectsRes?.data) ? projectsRes.data : [];
+  const currentHost = opts?.host ?? hostname();
+  const currentShortHost = shortHostName(currentHost);
   const localProjectIssues = [];
+  const skippedRemoteLocalProjects = [];
   for (const project of projects) {
     if (project?.archivedAt || project?.repoKind !== 'local' || !project?.localPath) continue;
+    if (project.localMachineId && machines.length > 0) {
+      const ownerMachine = machines.find((m) => m.id === project.localMachineId);
+      if (!ownerMachine) {
+        localProjectIssues.push(
+          `${project.name ?? project.id}: unknown localMachineId ${project.localMachineId}`,
+        );
+        continue;
+      }
+      if (shortHostName(ownerMachine.name) !== currentShortHost) {
+        skippedRemoteLocalProjects.push(`${project.name ?? project.id}@${ownerMachine.name}`);
+        continue;
+      }
+    }
     if (!existsSync(project.localPath)) {
       localProjectIssues.push(
         `${project.name ?? project.id}: missing localPath ${project.localPath}`,
@@ -1738,10 +1763,14 @@ export async function runHealth(client, opts) {
     });
     health.errors.push(`project localPath check failed: ${localProjectIssues.join('; ')}`);
   } else if (projects.some((p) => !p?.archivedAt && p?.repoKind === 'local' && p?.localPath)) {
+    const detail =
+      skippedRemoteLocalProjects.length > 0
+        ? `all active local projects exist and base branches are current (remote skipped: ${skippedRemoteLocalProjects.join(', ')})`
+        : 'all active local projects exist and base branches are current';
     health.checks.push({
       id: 'project-local-path',
       ok: true,
-      detail: 'all active local projects exist and base branches are current',
+      detail,
     });
   }
 
