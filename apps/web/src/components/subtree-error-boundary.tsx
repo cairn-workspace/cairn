@@ -16,26 +16,12 @@ import { useConnectionOutage } from '../api/connection-state.js';
 import { useI18n } from '../i18n/provider.js';
 import { EmptyState } from './empty-state.js';
 
-const registeredLazyPreloaders = new Set<() => Promise<unknown>>();
-
-/**
- * Pre-resolves all registered `retryableLazy` wrappers (including newly registered nested lazy
- * chunks such as Settings sub-pages) so their very first render mounts synchronously in 0ms
- * without throwing a microtask Promise to `<Suspense>`.
- */
-export async function warmAllRetryableLazy(): Promise<void> {
-  for (let pass = 0; pass < 2; pass += 1) {
-    const batch = [...registeredLazyPreloaders];
-    await Promise.allSettled(batch.map((preload) => preload()));
-  }
-}
-
 /** Wraps React.lazy so preloaded modules render synchronously and rejected imports reset on remount. */
 // biome-ignore lint/suspicious/noExplicitAny: React.lazy requires ComponentType<any> as its generic constraint
 export function retryableLazy<T extends ComponentType<any>>(
   load: () => Promise<{ default: T }>,
-  options?: { warmup?: boolean },
-): ComponentType<ComponentProps<T>> {
+  _options?: { warmup?: boolean },
+): ComponentType<ComponentProps<T>> & { preload: () => Promise<{ default: T }> } {
   let resolved: T | null = null;
   let inflight: Promise<{ default: T }> | null = null;
   const loadFresh = (): Promise<{ default: T }> => {
@@ -55,15 +41,14 @@ export function retryableLazy<T extends ComponentType<any>>(
     return pending;
   };
   let LazyComponent = lazy(loadFresh);
-  if (options?.warmup !== false) {
-    registeredLazyPreloaders.add(loadFresh);
-  }
-  return function RetryableLazyWrapper(props: ComponentProps<T>) {
+  function RetryableLazyWrapper(props: ComponentProps<T>) {
     // Pin the element type for the lifetime of this mounted instance so resolving `loadFresh`
     // never swaps `LazyComponent` -> `resolved` on a subsequent re-render and remounts the subtree.
     const [{ Target }] = useState(() => ({ Target: resolved ?? LazyComponent }));
     return createElement(Target, props);
-  };
+  }
+  RetryableLazyWrapper.preload = loadFresh;
+  return RetryableLazyWrapper;
 }
 
 interface BoundaryProps {

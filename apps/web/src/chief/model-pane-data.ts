@@ -23,12 +23,12 @@ export interface PaneProvider {
   outNote: string | null;
 }
 
-export function sameRef(a: ModelRef | null, option: ModelOption): boolean {
-  return a !== null && a.provider === option.provider && a.modelId === option.modelId;
+export function sameRef(a: ModelRef | null | undefined, option: ModelOption): boolean {
+  return a != null && a.provider === option.provider && a.modelId === option.modelId;
 }
 
 export function optionOf(
-  ref: ModelRef | null,
+  ref: ModelRef | null | undefined,
   options: readonly ModelOption[],
 ): ModelOption | undefined {
   return options.find((option) => sameRef(ref, option));
@@ -36,13 +36,13 @@ export function optionOf(
 
 export function isOut(model: ConversationModel | null, option: ModelOption): boolean {
   const out = model?.out ?? null;
-  if (out === null || out.provider !== option.provider) return false;
+  if (out == null || out.provider !== option.provider) return false;
   return out.wholeProvider || out.modelId === option.modelId;
 }
 
 export function outReason(model: ConversationModel, t: TFunc, now: number): string | null {
   const out = model.out;
-  if (out === null) return null;
+  if (out == null) return null;
   const when = out.resumesAt === null ? null : formatRetryWhen(out.resumesAt, now);
   if (out.reason === 'quota') {
     return when === null ? t('额度用完') : t('额度用完 · {time} 恢复', { time: when });
@@ -53,8 +53,11 @@ export function outReason(model: ConversationModel, t: TFunc, now: number): stri
   return t('暂时不可用');
 }
 
-export function modelNameOf(ref: ModelRef | null, options: readonly ModelOption[]): string | null {
-  if (ref === null) return null;
+export function modelNameOf(
+  ref: ModelRef | null | undefined,
+  options: readonly ModelOption[],
+): string | null {
+  if (ref == null) return null;
   const option = optionOf(ref, options);
   if (option === undefined) return ref.modelId;
   const twin = options.some(

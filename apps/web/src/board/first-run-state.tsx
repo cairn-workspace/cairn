@@ -60,7 +60,9 @@ export function useFirstRunSetup(options?: { onlyWhenEmpty?: boolean }) {
   const projectsQ = useProjects(teamId, live, { includeArchived: true });
   const needDetails =
     live &&
-    !(options?.onlyWhenEmpty === true && projectsQ.data !== undefined && projectsQ.data.length > 0);
+    (options?.onlyWhenEmpty === true
+      ? projectsQ.data !== undefined && projectsQ.data.length === 0
+      : true);
   const providersQ = useProviders(teamId, needDetails);
   const routingQ = useModelRouting(teamId, needDetails);
   const machinesQ = useMachines(teamId, needDetails);

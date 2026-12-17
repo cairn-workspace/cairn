@@ -9,6 +9,7 @@ import {
 import { api } from '../api/client.js';
 import type { DesktopHostBridge } from '../desktop-shell.js';
 import type { TFunc } from '../i18n/translate.js';
+import { writeCachedHostStatus } from './desktop-host-cache.js';
 
 export interface ParsedRemoteHost {
   origin: string;
@@ -59,6 +60,7 @@ export async function addRemoteHost(
   const trimmedName = input.name?.trim() ?? '';
   const name = trimmedName === '' ? parsed.defaultName : trimmedName;
   const status = await bridge.addRemote({ name, url: parsed.origin });
+  if (status !== null) writeCachedHostStatus(bridge, status);
   const target = status?.connections.find(
     (conn) => conn.kind === 'remote' && conn.url === parsed.origin,
   );

@@ -183,9 +183,10 @@ test('archived skills sit in a collapsed section; Restore moves one back to the 
   const s = await stub(page);
   await page.goto(SKILLS);
   const toggle = page.getByTestId('archived-skills-toggle');
-  await expect(toggle).toHaveText('已归档（1）');
+  await expect(toggle).toHaveText('已归档');
   await expect(page.getByTestId('archived-skill-row')).toBeHidden();
   await toggle.click();
+  await expect(toggle).toHaveText('已归档（1）');
   await expect(page.getByTestId('archived-skill-row')).toContainText('old-ci-fix');
   await page.getByTestId('archived-skill-restore').click();
   await expect(page.getByTestId('archived-skills-section')).toBeHidden();

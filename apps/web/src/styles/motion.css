@@ -121,12 +121,35 @@
   }
 }
 
+@supports not (animation-timeline: scroll()) {
+  .scroll-fade {
+    transition:
+      --scroll-fade-top 160ms var(--ease-out-strong),
+      --scroll-fade-bottom 160ms var(--ease-out-strong);
+  }
+
+  .scroll-fade-top {
+    transition: --scroll-fade-top 160ms var(--ease-out-strong);
+  }
+
+  .scroll-fade-h {
+    transition:
+      --scroll-fade-left 160ms var(--ease-out-strong),
+      --scroll-fade-right 160ms var(--ease-out-strong);
+  }
+
+  .scroll-fade-both {
+    transition:
+      --scroll-fade-top 160ms var(--ease-out-strong),
+      --scroll-fade-bottom 160ms var(--ease-out-strong),
+      --scroll-fade-left 160ms var(--ease-out-strong),
+      --scroll-fade-right 160ms var(--ease-out-strong);
+  }
+}
+
 .scroll-fade {
   --scroll-fade-top: 0px;
   --scroll-fade-bottom: 0px;
-  transition:
-    --scroll-fade-top 160ms var(--ease-out-strong),
-    --scroll-fade-bottom 160ms var(--ease-out-strong);
   --fade-from: min(var(--scroll-fade-top), var(--scroll-fade-inset-top, 0px));
   -webkit-mask-image: linear-gradient(
     to bottom,
@@ -171,7 +194,6 @@
 .scroll-fade-top {
   --scroll-fade-top: 0px;
   --scroll-fade-bottom: 0px;
-  transition: --scroll-fade-top 160ms var(--ease-out-strong);
   --fade-from: min(var(--scroll-fade-top), var(--scroll-fade-inset-top, 0px));
   -webkit-mask-image: linear-gradient(
     to bottom,
@@ -202,9 +224,6 @@
 .scroll-fade-h {
   --scroll-fade-left: 0px;
   --scroll-fade-right: 0px;
-  transition:
-    --scroll-fade-left 160ms var(--ease-out-strong),
-    --scroll-fade-right 160ms var(--ease-out-strong);
   -webkit-mask-image: linear-gradient(
     to right,
     transparent,
@@ -250,11 +269,6 @@
   --scroll-fade-bottom: 0px;
   --scroll-fade-left: 0px;
   --scroll-fade-right: 0px;
-  transition:
-    --scroll-fade-top 160ms var(--ease-out-strong),
-    --scroll-fade-bottom 160ms var(--ease-out-strong),
-    --scroll-fade-left 160ms var(--ease-out-strong),
-    --scroll-fade-right 160ms var(--ease-out-strong);
   -webkit-mask-image:
     linear-gradient(
       to bottom,
@@ -535,32 +549,19 @@
   }
 }
 
-@keyframes panel-tab-swap {
-  from {
-    opacity: 0;
-  }
-}
-
 @keyframes panel-subpage-push {
   from {
-    opacity: 0;
     transform: translate3d(18px, 0, 0);
   }
 }
 
 @keyframes panel-subpage-pop {
   from {
-    opacity: 0;
     transform: translate3d(-14px, 0, 0);
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .panel-tab-swap,
-  .settings-pane-swap {
-    animation: panel-tab-swap 120ms var(--ease-out-strong) both;
-  }
-
   .panel-subpage-push {
     animation: panel-subpage-push 180ms var(--ease-out-strong) both;
   }
@@ -587,23 +588,10 @@
   transition: none;
 }
 
-@keyframes settings-sheet-in {
-  from {
-    opacity: 0;
-    scale: 0.97;
-  }
-}
-
 @keyframes settings-sheet-out {
   to {
     opacity: 0;
     scale: 0.985;
-  }
-}
-
-@keyframes settings-backdrop-in {
-  from {
-    opacity: 0;
   }
 }
 
@@ -618,16 +606,13 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  [data-slot="dialog-overlay"].settings-sheet-backdrop[data-open] {
-    animation: settings-backdrop-in 160ms ease-out both;
+  [data-slot="dialog-overlay"].settings-sheet-backdrop[data-open],
+  [data-slot="dialog-content"].settings-sheet-panel[data-open] {
+    animation: none;
   }
 
   [data-slot="dialog-overlay"].settings-sheet-backdrop[data-closed] {
     animation: settings-backdrop-out 100ms ease-out both;
-  }
-
-  [data-slot="dialog-content"].settings-sheet-panel[data-open] {
-    animation: settings-sheet-in 200ms var(--ease-out-strong) both;
   }
 
   [data-slot="dialog-content"].settings-sheet-panel[data-closed] {
@@ -636,10 +621,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .panel-tab-swap,
   .panel-subpage-push,
   .panel-subpage-pop,
-  .settings-pane-swap,
   .settings-sheet-backdrop,
   .settings-sheet-panel {
     animation: none;

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tan
 import {
   createContext,
   lazy,
+  memo,
   type ReactNode,
   Suspense,
   useContext,
@@ -10,7 +11,10 @@ import {
   useState,
 } from 'react';
 import { Outlet, useLocation } from 'react-router';
-import { MachineIdentityContext } from '../components/machine-identity-context.js';
+import {
+  MachineIdentityContext,
+  type NamedMachine,
+} from '../components/machine-identity-context.js';
 
 const OutageOverlayBadge = lazy(() =>
   import('../components/outage-overlay-badge.js').then((m) => ({
@@ -55,6 +59,7 @@ export interface CurrentUser {
 }
 
 const FIXTURE_USER: CurrentUser = { displayName: USER_NAME, avatarUrl: null };
+const EMPTY_MACHINES: readonly NamedMachine[] = [];
 
 export interface LiveData {
   live: boolean;
@@ -131,12 +136,28 @@ export function ApiProvider({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }
 
-export function LiveDataBridge({
+const OutageOverlayBadgeSlot = memo(function OutageOverlayBadgeSlot({ live }: { live: boolean }) {
+  const { pathname } = useLocation();
+  const outage = useConnectionOutage();
+  const showOverlayBadge =
+    live &&
+    pathname !== '/app' &&
+    settingsSectionOf(pathname) === null &&
+    (outage.phase === 'reconnecting' || outage.phase === 'long-outage');
+  if (!showOverlayBadge) return null;
+  return (
+    <Suspense fallback={null}>
+      <OutageOverlayBadge retryNow={outage.retryNow} />
+    </Suspense>
+  );
+});
+
+export const LiveDataBridge = memo(function LiveDataBridge({
   onLiveReady,
 }: {
   onLiveReady?: (qc: QueryClient, teamId: string) => (() => void) | undefined;
 } = {}) {
-  const { pathname, search } = useLocation();
+  const { search } = useLocation();
   const searchParams = useMemo(() => new URLSearchParams(search), [search]);
   const live = useMemo(() => !isFixtureMode(searchParams), [searchParams]);
   const [fixturesReady, setFixturesReady] = useState(false);
@@ -175,63 +196,82 @@ export function LiveDataBridge({
     () => (live && teamId !== undefined ? onLiveReady?.(qc, teamId) : undefined),
     [live, onLiveReady, qc, teamId],
   );
-  const outage = useConnectionOutage();
   const { t } = useI18n();
-  const showOverlayBadge =
-    live &&
-    pathname !== '/app' &&
-    settingsSectionOf(pathname) === null &&
-    (outage.phase === 'reconnecting' || outage.phase === 'long-outage');
+  const {
+    data: instanceData,
+    isError: instanceIsError,
+    isFetching: instanceIsFetching,
+    refetch: instanceRefetch,
+  } = instance;
+  const effectiveInstanceFetching =
+    instanceData !== undefined && !instanceIsError ? false : instanceIsFetching;
+  const instanceQuery = useMemo<LiveData['instanceQuery']>(
+    () =>
+      live
+        ? {
+            isError: instanceIsError,
+            isFetching: effectiveInstanceFetching,
+            refetch: instanceRefetch,
+          }
+        : undefined,
+    [live, instanceIsError, effectiveInstanceFetching, instanceRefetch],
+  );
+  const displayName = session.data?.displayName;
+  const avatarUrl = session.data?.avatarUrl ?? null;
   const value = useMemo<LiveData>(
     () => ({
       live,
       teamId,
-      userName: session.data?.displayName ?? t('我'),
+      userName: displayName ?? t('我'),
       user: live
         ? {
-            displayName: session.data?.displayName ?? USER_NAME,
-            avatarUrl: session.data?.avatarUrl ?? null,
+            displayName: displayName ?? USER_NAME,
+            avatarUrl,
           }
         : FIXTURE_USER,
-      instanceQuery: live ? instance : undefined,
+      instanceQuery,
     }),
-    [live, teamId, session.data, instance, t],
+    [live, teamId, displayName, avatarUrl, instanceQuery, t],
   );
-  const scenarioId =
-    live || !SCENARIOS_ENABLED ? null : new URLSearchParams(search).get(SCENARIO_PARAM);
+  const scenarioId = live || !SCENARIOS_ENABLED ? null : searchParams.get(SCENARIO_PARAM);
+  const fixtureMachines = useMemo(
+    () =>
+      live
+        ? EMPTY_MACHINES
+        : fixturesReady
+          ? (resolveScenario(searchParams).resources?.machines ?? EMPTY_MACHINES)
+          : EMPTY_MACHINES,
+    [live, searchParams, fixturesReady],
+  );
+  const machineIdentityValue = live ? (machines.data ?? EMPTY_MACHINES) : fixtureMachines;
+  const outletTree = useMemo(
+    () =>
+      DEMO_MODE ? (
+        <div className="flex h-full flex-col">
+          <DemoBanner />
+          <div data-slot="demo-body" className="relative min-h-0 flex-1 contain-layout">
+            {fixturesReady ? <Outlet /> : null}
+          </div>
+        </div>
+      ) : (
+        <>
+          {scenarioId != null && <FixtureModeChip id={scenarioId} />}
+          {live || fixturesReady ? <Outlet /> : null}
+        </>
+      ),
+    [live, fixturesReady, scenarioId],
+  );
   return (
     <BootstrapGateContext.Provider value={bootstrapPending}>
       <LiveDataContext.Provider value={value}>
-        {showOverlayBadge && (
-          <Suspense fallback={null}>
-            <OutageOverlayBadge retryNow={outage.retryNow} />
-          </Suspense>
-        )}
-        <MachineIdentityContext.Provider
-          value={
-            live
-              ? (machines.data ?? [])
-              : (resolveScenario(new URLSearchParams(search)).resources?.machines ?? [])
-          }
-        >
-          {DEMO_MODE ? (
-            <div className="flex h-full flex-col">
-              <DemoBanner />
-              <div data-slot="demo-body" className="relative min-h-0 flex-1 contain-layout">
-                {fixturesReady ? <Outlet /> : null}
-              </div>
-            </div>
-          ) : (
-            <>
-              {scenarioId != null && <FixtureModeChip id={scenarioId} />}
-              {live || fixturesReady ? <Outlet /> : null}
-            </>
-          )}
+        <OutageOverlayBadgeSlot live={live} />
+        <MachineIdentityContext.Provider value={machineIdentityValue}>
+          {outletTree}
         </MachineIdentityContext.Provider>
       </LiveDataContext.Provider>
     </BootstrapGateContext.Provider>
   );
-}
+});
 
 function FixtureModeChip({ id }: { id: string }) {
   const { t } = useI18n();

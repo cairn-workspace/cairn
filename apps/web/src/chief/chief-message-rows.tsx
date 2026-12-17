@@ -11,17 +11,23 @@ import { cn } from 'cn';
 import { CircleAlert, CircleStop } from 'lucide-react';
 import {
   type CSSProperties,
+  createContext,
   memo,
+  type ReactElement,
   type ReactNode,
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
 } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
+import { activityLabel, activityStore } from '../api/activity.js';
 import { machinesQuery, registeredMachines, useMachines } from '../api/hooks.js';
+import { liveTextStore } from '../api/live-thinking.js';
 import { useLiveData } from '../api/provider.js';
 import { relativeTime } from '../board/rel-time.js';
 import { reportStatusWord } from '../board/status-words.js';
@@ -165,6 +171,7 @@ const MIRROR_LINK_CLS =
 
 function ChannelMirrorRow({ mirror }: { mirror: ChannelMirror }) {
   const { t } = useI18n();
+  const { search } = useLocation();
   const channel = useChannelOf()(mirror.fromThreadId);
   const name =
     channel?.projectId === null
@@ -191,7 +198,7 @@ function ChannelMirrorRow({ mirror }: { mirror: ChannelMirror }) {
           <span className="flex-none">{t(reportStatusWord(mirror))}</span>
           {channel?.projectId != null ? (
             <Link
-              to={channelHref(channel.projectId)}
+              to={channelHref(channel.projectId, search)}
               aria-label={t('去{channel}', { channel: name })}
               className={MIRROR_LINK_CLS}
             >
@@ -310,6 +317,20 @@ function InlineStartedTasks({
   );
 }
 
+const EMPTY_MENTIONED_SEQS: ReadonlySet<number> = new Set();
+
+function useVisibleStarted(started: readonly string[]): string[] {
+  const glances = useContext(TodoGlanceContext);
+  return useMemo(
+    () =>
+      started.filter((id) => {
+        const glance = glances?.get(id);
+        return glance !== undefined && glance.internal !== true;
+      }),
+    [started, glances],
+  );
+}
+
 function TaskStartedRow({ todoId, title }: { todoId: string; title: string | null }) {
   const { t } = useI18n();
   const glance = useContext(TodoGlanceContext)?.get(todoId);
@@ -368,7 +389,9 @@ export function chiefStreamRowKey(item: GroupedRow['item'], index: number): stri
     case 'user':
       return item.outboxKey != null ? `outbox-${item.outboxKey}` : (item.id ?? index);
     case 'streaming':
-      return LIVE_TURN_KEY;
+      return item.blocked === true || item.queueWait !== undefined
+        ? `streaming-wait-${index}`
+        : LIVE_TURN_KEY;
     case 'robot':
       return item.id ?? index;
     case 'step':
@@ -408,6 +431,26 @@ interface ChiefStreamRowProps {
   continuesChannel?: boolean;
   started?: readonly string[];
   glancesReady?: boolean;
+}
+
+export interface ChiefLiveStreamState {
+  threadId: string | null;
+  knownIds: ReadonlySet<string>;
+}
+
+export const ChiefLiveStreamContext = createContext<ChiefLiveStreamState | null>(null);
+
+const NOOP_SUBSCRIBE = () => () => {};
+const mutableKnownIdsCache = new WeakMap<ReadonlySet<string>, Set<string>>();
+
+export function asKnownIdsSet(knownIds: ReadonlySet<string> | undefined): Set<string> | undefined {
+  if (knownIds === undefined) return undefined;
+  let cached = mutableKnownIdsCache.get(knownIds);
+  if (cached === undefined) {
+    cached = new Set(knownIds);
+    mutableKnownIdsCache.set(knownIds, cached);
+  }
+  return cached;
 }
 
 const NO_TASKS: readonly string[] = [];
@@ -656,6 +699,682 @@ function MachineFallbackNote({
   );
 }
 
+function ErrorStreamRow({ item }: { item: Extract<GroupedRow['item'], { kind: 'error' }> }) {
+  const { t } = useI18n();
+  const cardFailure = useContext(CardFailureContext);
+  if (!chiefRowShows(item, cardFailure)) return null;
+  const runId = turnRunIdOf(item.id);
+  return (
+    <MessageScrollerItem style={SCROLLER_ITEM_STYLE} className="my-3">
+      <NoticeLine
+        label={t('未完成')}
+        testId="chief-turn-error"
+        tone="danger"
+        detail={
+          runId !== null
+            ? undefined
+            : item.error === undefined
+              ? { lines: [], raw: item.text }
+              : turnErrorDetail(item.error, t)
+        }
+        detailTestId="chief-turn-error-raw"
+        actions={runId === null ? undefined : <RunTraceLink runId={runId} />}
+      />
+    </MessageScrollerItem>
+  );
+}
+
+function NoteStreamRow({ item }: { item: Extract<GroupedRow['item'], { kind: 'note' }> }) {
+  const { t, locale } = useI18n();
+  return (
+    <MessageScrollerItem style={SCROLLER_ITEM_STYLE} className={EVENT_ROW_CLS}>
+      {item.machineFallback !== undefined ? (
+        <MachineFallbackNote
+          fromId={item.machineFallback.fromId}
+          toId={item.machineFallback.toId}
+          text={item.text}
+        />
+      ) : (
+        <NoticeLine icon={null} testId="chief-note">
+          {item.key === undefined
+            ? t(item.text, item.vars)
+            : serverText(locale, item.key, item.vars)}
+          {item.machineName && (
+            <>
+              <span className="underline decoration-current/40 underline-offset-3">
+                <MachineName machine={{ name: item.machineName }} compact />
+              </span>
+              {t(' 上')}
+            </>
+          )}
+        </NoticeLine>
+      )}
+    </MessageScrollerItem>
+  );
+}
+
+function UserStreamRow({
+  item,
+  onWithdraw,
+  unsentActions,
+  entering,
+  joinsPrev,
+  joinsNext,
+  continuesChannel,
+}: {
+  item: Extract<GroupedRow['item'], { kind: 'user' }>;
+  onWithdraw?: ((messageId: string, text: string) => void) | undefined;
+  unsentActions?: UnsentActions | undefined;
+  entering: boolean;
+  joinsPrev: boolean;
+  joinsNext: boolean;
+  continuesChannel: boolean;
+}) {
+  const { t } = useI18n();
+  const highlightedSource = useContext(ReplySourceHighlightContext);
+  const reply = parseSentReply(item.text);
+  const shown = reply?.body ?? item.markdown;
+  const split = splitDraft(shown ?? item.text);
+  const sentFiles = parseAttachmentTokens(split.tokens.join('\n'));
+  const bubbleText = sentFiles.length > 0 ? split.text.trim() : split.text;
+  const showBubble = bubbleText !== '' || reply !== null || sentFiles.length === 0;
+  const sending = item.delivery === 'sending';
+  const failed = item.delivery === 'failed';
+  const outboxKey = item.outboxKey;
+  const steering = item.pending === 'steering';
+  const actions: MessageActions = {
+    at: item.createdAt,
+    fallbackAt: item.at,
+    text: item.text,
+    onWithdraw:
+      failed && outboxKey != null && unsentActions?.withdraw !== undefined
+        ? () => unsentActions.withdraw?.(outboxKey)
+        : steering && onWithdraw !== undefined && item.id != null
+          ? () => onWithdraw(item.id ?? '', item.text)
+          : undefined,
+  };
+  const channelNote =
+    item.channel !== undefined && !continuesChannel ? (
+      <span data-testid="chief-user-channel">
+        {t('来自{platform}', { platform: imPlatformLabel(item.channel, t) })}
+      </span>
+    ) : undefined;
+  const sourceHighlighted = item.id !== undefined && item.id === highlightedSource?.sourceMessageId;
+  const bubble = (
+    <MessageBubble
+      side="owner"
+      data-testid="chief-bubble"
+      run={runAttr(joinsPrev, joinsNext)}
+      data-md={shown != null ? '' : undefined}
+      {...(item.id != null ? { [REPLY_SOURCE_ATTR]: item.id } : {})}
+      {...(sourceHighlighted ? { [REPLY_HIGHLIGHT_ATTR]: '' } : {})}
+      {...(sending ? { 'data-delivery': 'sending' } : failed ? { 'data-delivery': 'failed' } : {})}
+      {...(steering ? { 'data-steering': '' } : {})}
+      className={shown != null ? BUBBLE_MD_CLS : undefined}
+    >
+      {reply !== null && <QuotedReplies quotes={reply.quotes} />}
+      {shown != null ? bubbleText !== '' && <ChatMarkdown text={bubbleText} /> : bubbleText}
+    </MessageBubble>
+  );
+  return (
+    <MessageScrollerItem messageId={item.id} style={SCROLLER_ITEM_STYLE}>
+      <Message
+        className={`${messageRowCls(joinsPrev)} justify-end ${entering ? 'message-enter' : ''}`}
+        data-testid="chief-msg"
+        data-run={runAttr(joinsPrev, joinsNext)}
+      >
+        <MessageContent
+          className={`${BUBBLE_COL_CLS} items-end pe-1.5`}
+          data-testid="chief-msg-col"
+        >
+          {sentFiles.length > 0 && showBubble && (
+            <div className="relative mb-2 max-w-full">
+              <SentAttachments files={sentFiles} />
+            </div>
+          )}
+          <MessageMeta side="owner" actions={actions} note={channelNote} disabled={sending}>
+            {showBubble ? (
+              bubble
+            ) : (
+              <div className="max-w-full">
+                <SentAttachments files={sentFiles} />
+              </div>
+            )}
+          </MessageMeta>
+          {failed && (
+            <UnsentSendRetry
+              onRetry={
+                outboxKey != null && unsentActions !== undefined
+                  ? () => unsentActions.retry(outboxKey)
+                  : undefined
+              }
+            />
+          )}
+          {sending && (
+            <span role="status" className="sr-only" data-testid="chief-msg-sending">
+              {t('发送中')}
+            </span>
+          )}
+        </MessageContent>
+      </Message>
+    </MessageScrollerItem>
+  );
+}
+
+function QuestionStreamRow({
+  item,
+  joinsPrev,
+  joinsNext,
+  blockGap,
+  started,
+  entering,
+}: {
+  item: Extract<GroupedRow['item'], { kind: 'question' }>;
+  joinsPrev: boolean;
+  joinsNext: boolean;
+  blockGap: boolean;
+  started: readonly string[];
+  entering: boolean;
+}) {
+  useSyncExternalStore(questionState.subscribe, questionState.snapshot, () => 0);
+  const visibleStarted = useVisibleStarted(started);
+  const asked = plainQuestionText(item);
+  if (asked !== null) {
+    return (
+      <ChiefStreamRow
+        item={{
+          kind: 'robot',
+          id: item.id,
+          markdown: asked,
+          seconds: '',
+          ...(item.createdAt !== undefined ? { createdAt: item.createdAt } : {}),
+        }}
+        joinsPrev={joinsPrev}
+        joinsNext={joinsNext}
+        blockGap={blockGap}
+        started={started}
+        entering={entering}
+      />
+    );
+  }
+  return (
+    <MessageScrollerItem messageId={item.id} style={SCROLLER_ITEM_STYLE}>
+      <Message className={`chief-msg ${REPLY_ROW_CLS}`}>
+        <MessageContent className={MSG_COL_MID_CLS} data-testid="chief-msg-col">
+          {visibleStarted.length > 0 && (
+            <InlineStartedTasks
+              todoIds={visibleStarted}
+              live={item.status === 'pending'}
+              standalone
+              className="mb-2"
+            />
+          )}
+          {item.forwardedTodoId !== undefined && <ForwardedFrom todoId={item.forwardedTodoId} />}
+          {item.status === 'pending' ? (
+            questionState.isAnswerCommitting(item.requestId) ? null : (
+              <PendingQuestion item={item} />
+            )
+          ) : isApprovalRequest(item.requestId) ? (
+            <ApprovalAnswered item={item} />
+          ) : (
+            <QuestionReceipt item={item} />
+          )}
+        </MessageContent>
+      </Message>
+    </MessageScrollerItem>
+  );
+}
+
+function BlockedStreamingRow({
+  item,
+  joinsPrev,
+  started,
+}: {
+  item: Extract<GroupedRow['item'], { kind: 'streaming' }>;
+  joinsPrev: boolean;
+  started: readonly string[];
+}) {
+  const { t } = useI18n();
+  const visibleStarted = useVisibleStarted(started);
+  const blocked = splitBlockedNotice(t(item.label, item.labelVars));
+  return (
+    <MessageScrollerItem style={SCROLLER_ITEM_STYLE} className={EVENT_ROW_CLS}>
+      {visibleStarted.length > 0 && (
+        <Message className={`${messageRowCls(joinsPrev)} mb-4`} data-testid="chief-msg">
+          <MessageContent className={BUBBLE_COL_CLS} data-testid="chief-msg-col">
+            <MessageBubble side="coordinator" className="max-w-full">
+              <InlineStartedTasks todoIds={visibleStarted} live standalone />
+            </MessageBubble>
+          </MessageContent>
+        </Message>
+      )}
+      <NoticeLine
+        label={blocked.label}
+        info={blocked.info}
+        testId="queue-blocked"
+        tone="waiting"
+        waiting
+        actions={<CoordinatorFixLinks kind={item.blockedKind} />}
+      />
+    </MessageScrollerItem>
+  );
+}
+
+function QueueWaitStreamingRow({
+  item,
+  joinsPrev,
+  joinsNext,
+  started,
+}: {
+  item: Extract<GroupedRow['item'], { kind: 'streaming' }>;
+  joinsPrev: boolean;
+  joinsNext: boolean;
+  started: readonly string[];
+}) {
+  const visibleStarted = useVisibleStarted(started);
+  return (
+    <MessageScrollerItem style={SCROLLER_ITEM_STYLE}>
+      <Message
+        className={messageRowCls(joinsPrev)}
+        data-testid="chief-msg"
+        data-run={runAttr(joinsPrev, joinsNext)}
+      >
+        <MessageContent className={BUBBLE_COL_CLS} data-testid="chief-msg-col">
+          {visibleStarted.length > 0 && (
+            <MessageBubble side="coordinator" className="mb-1.5 max-w-full">
+              <InlineStartedTasks todoIds={visibleStarted} live standalone />
+            </MessageBubble>
+          )}
+          <LiveRow
+            variant="chief"
+            label={item.label}
+            labelVars={item.labelVars}
+            startedAt={item.startedAt}
+            typingClassName={cn(REPLY_BUBBLE_SKIN_CLS, joinsPrev && TYPING_JOINED_CLS)}
+          />
+        </MessageContent>
+      </Message>
+    </MessageScrollerItem>
+  );
+}
+
+function ResolvedRobotMeta({
+  machineIds,
+  at,
+  text,
+  note,
+  children,
+}: {
+  machineIds: readonly string[];
+  at: number | undefined;
+  text: string;
+  note: ReactNode;
+  children: ReactElement;
+}) {
+  const resolvedMachine = useResolvedTurnMachines(machineIds);
+  const actions: MessageActions = {
+    at,
+    text,
+    ...(resolvedMachine !== undefined ? { machine: resolvedMachine } : {}),
+  };
+  return (
+    <MessageMeta side="coordinator" streaming={false} actions={actions} note={note}>
+      {children}
+    </MessageMeta>
+  );
+}
+
+function LiveStreamingContent({
+  item,
+  joinsPrev,
+  joinsNext,
+  started,
+  liveHasText,
+  onHasText,
+}: {
+  item: Extract<GroupedRow['item'], { kind: 'streaming' }>;
+  joinsPrev: boolean;
+  joinsNext: boolean;
+  started: readonly string[];
+  liveHasText: boolean;
+  onHasText: () => void;
+}) {
+  const { live } = useLiveData();
+  const liveStream = useContext(ChiefLiveStreamContext);
+  const liveThreadId = liveStream?.threadId ?? null;
+  const canStreamLive = live && liveThreadId !== null;
+  const storeLiveText = useSyncExternalStore(
+    canStreamLive ? liveTextStore.subscribe : NOOP_SUBSCRIBE,
+    () =>
+      canStreamLive &&
+      liveThreadId !== null &&
+      liveTextStore.preSteerUserIds(liveThreadId).size === 0
+        ? liveTextStore.getVisible(liveThreadId, asKnownIdsSet(liveStream?.knownIds))
+        : '',
+    () => '',
+  );
+  const storeActivity = useSyncExternalStore(
+    canStreamLive ? activityStore.subscribe : NOOP_SUBSCRIBE,
+    () => (canStreamLive && liveThreadId !== null ? activityStore.get(liveThreadId) : null),
+    () => null,
+  );
+  const glances = useContext(TodoGlanceContext);
+  const visibleStarted = useVisibleStarted(started);
+  const effectiveStreamingText = storeLiveText !== '' ? storeLiveText : item.text;
+  const liveActivity =
+    canStreamLive && storeActivity !== null ? activityLabel(storeActivity) : null;
+  const effectiveStreamingLabel = liveActivity?.label ?? item.label;
+  const effectiveStreamingLabelVars = liveActivity?.vars ?? item.labelVars;
+  const hasStreamingText = effectiveStreamingText !== undefined && effectiveStreamingText !== '';
+  useLayoutEffect(() => {
+    if (hasStreamingText && !liveHasText) {
+      onHasText();
+    }
+  }, [hasStreamingText, liveHasText, onHasText]);
+  const whole = effectiveStreamingText ?? '';
+  const hasBody = whole.trim() !== '';
+  const unmentioned = useMemo(
+    () =>
+      unmentionedStartedIds(
+        visibleStarted,
+        hasStreamingText ? whole : '',
+        glances,
+        EMPTY_MENTIONED_SEQS,
+      ),
+    [visibleStarted, hasStreamingText, whole, glances],
+  );
+  const trailingTasks = useMemo(
+    () => (unmentioned.length > 0 ? <InlineStartedTasks todoIds={unmentioned} live /> : undefined),
+    [unmentioned],
+  );
+  if (!hasStreamingText) {
+    return (
+      <>
+        {visibleStarted.length > 0 && (
+          <MessageBubble side="coordinator" className="mb-1.5 max-w-full">
+            <InlineStartedTasks todoIds={visibleStarted} live standalone />
+          </MessageBubble>
+        )}
+        <LiveRow
+          variant="chief"
+          label={effectiveStreamingLabel}
+          labelVars={effectiveStreamingLabelVars}
+          startedAt={item.startedAt}
+          typingClassName={cn(REPLY_BUBBLE_SKIN_CLS, joinsPrev && TYPING_JOINED_CLS)}
+        />
+      </>
+    );
+  }
+  const replyRun = runAttr(joinsPrev, joinsNext);
+  const bubble = (
+    <div
+      data-testid="chief-streaming-text"
+      data-run={replyRun}
+      className={`relative w-fit max-w-full has-[[data-full-width=true]]:w-full font-sans ${CHAT_BODY_CLS} text-(--foreground)`}
+    >
+      <ChatMarkdown
+        text={effectiveStreamingText}
+        bubbles
+        run={replyRun}
+        surface={(children, surfaceRun) => (
+          <MessageBubble side="coordinator" run={surfaceRun} className="max-w-full">
+            {children}
+          </MessageBubble>
+        )}
+        trailing={trailingTasks}
+      />
+    </div>
+  );
+  return (
+    <>
+      {hasBody ? (
+        <MessageMeta side="coordinator" streaming actions={{ text: whole }}>
+          {bubble}
+        </MessageMeta>
+      ) : (
+        unmentioned.length > 0 && (
+          <MessageBubble side="coordinator" run={replyRun} className="max-w-full">
+            <InlineStartedTasks todoIds={unmentioned} live standalone />
+          </MessageBubble>
+        )
+      )}
+      <div className="mt-1">
+        <LiveRow
+          variant="chief"
+          label={effectiveStreamingLabel}
+          labelVars={effectiveStreamingLabelVars}
+          startedAt={item.startedAt}
+          typingClassName={cn(REPLY_BUBBLE_SKIN_CLS, TYPING_JOINED_CLS)}
+        />
+      </div>
+    </>
+  );
+}
+
+function RobotReplyContent({
+  item,
+  markdown,
+  pureHtmlAttachment,
+  entering,
+  joinsPrev,
+  joinsNext,
+  started,
+  hadStreamedText,
+}: {
+  item: Extract<GroupedRow['item'], { kind: 'robot' }>;
+  markdown: string | undefined;
+  pureHtmlAttachment: boolean;
+  entering: boolean;
+  joinsPrev: boolean;
+  joinsNext: boolean;
+  started: readonly string[];
+  hadStreamedText: boolean;
+}) {
+  const { t } = useI18n();
+  const highlightedSource = useContext(ReplySourceHighlightContext);
+  const glances = useContext(TodoGlanceContext);
+  const visibleStarted = useVisibleStarted(started);
+  const whole = markdown ?? robotText(item);
+  const fallbackResolved =
+    item.fallbackModel != null ? resolveModelClientEntry(item.fallbackModel) : null;
+  const fallbackNote =
+    item.fallbackModel != null && fallbackResolved !== null ? (
+      <span data-testid="chief-fallback-note" className="inline-flex items-center gap-1">
+        <ModelMark modelId={fallbackResolved.modelId} provider={fallbackResolved.provider} />
+        <span>
+          {t('由备用模型 {model} 回答', { model: formatModelDisplayName(item.fallbackModel) })}
+        </span>
+      </span>
+    ) : undefined;
+  const sourceHighlighted =
+    highlightedSource !== null && highlightedSource.sourceMessageId === item.id;
+  const quoted = highlightedSource?.quote ?? '';
+  const highlightReplyGroup = useCallback(
+    (group: ChatBubbleGroup) => group.source.includes(quoted) || quoted.includes(group.source),
+    [quoted],
+  );
+  const unmentioned = useMemo(
+    () => unmentionedStartedIds(visibleStarted, whole, glances, mentionedSeqsOf(item)),
+    [visibleStarted, whole, glances, item],
+  );
+  const trailingTasks = useMemo(
+    () =>
+      unmentioned.length > 0 ? (
+        <InlineStartedTasks todoIds={unmentioned} live={false} />
+      ) : undefined,
+    [unmentioned],
+  );
+  const hasBody = whole.trim() !== '';
+  const animateEnter = entering && !hadStreamedText;
+  const replyRun = runAttr(joinsPrev, joinsNext);
+  if (!hasBody) {
+    return unmentioned.length > 0 ? (
+      <MessageBubble side="coordinator" run={replyRun} className="max-w-full">
+        <InlineStartedTasks todoIds={unmentioned} live={false} standalone />
+      </MessageBubble>
+    ) : null;
+  }
+  const bubble =
+    markdown != null ? (
+      <div
+        data-testid="chief-reply"
+        data-run={replyRun}
+        className={`relative w-fit max-w-full has-[[data-full-width=true]]:w-full font-sans ${CHAT_BODY_CLS} text-(--foreground)`}
+        {...(item.id != null ? { [REPLY_SOURCE_ATTR]: item.id } : {})}
+      >
+        <ChatMarkdown
+          text={markdown}
+          fileMessageId={item.workspaceFileLinks === true ? item.id : undefined}
+          filePaths={item.workspaceFilePaths}
+          bubbles
+          run={replyRun}
+          surface={animateEnter ? ENTERING_COORDINATOR_SURFACE : STATIC_COORDINATOR_SURFACE}
+          highlight={sourceHighlighted ? highlightReplyGroup : undefined}
+          trailing={trailingTasks}
+        />
+      </div>
+    ) : (
+      <MessageBubble
+        side="coordinator"
+        run={replyRun}
+        data-testid="chief-reply"
+        {...(item.id != null ? { [REPLY_SOURCE_ATTR]: item.id } : {})}
+      >
+        <div
+          data-slot="reply-bubble"
+          data-testid="chief-reply-bubble"
+          className={cn(
+            'rounded-(--radius-tile) data-reply-highlight:bg-(--reply-bubble-highlight)',
+            animateEnter && 'reply-enter',
+          )}
+          {...(sourceHighlighted ? { [REPLY_HIGHLIGHT_ATTR]: '' } : {})}
+        >
+          {(item.paragraphs ?? []).map((p, j) => (
+            <p key={j} className={j > 0 ? 'mt-3' : undefined}>
+              <Segments segments={p} />
+            </p>
+          ))}
+          {item.bullets != null && item.bullets.length > 0 && (
+            <ul className="mt-1 list-disc ps-5">
+              {item.bullets.map((b, j) => (
+                <li key={`b${j}`}>
+                  <Segments segments={b} />
+                </li>
+              ))}
+            </ul>
+          )}
+          {trailingTasks}
+        </div>
+      </MessageBubble>
+    );
+  const hasMachineIds = item.machineIds !== undefined && item.machineIds.length > 0;
+  if (pureHtmlAttachment) return bubble;
+  if (hasMachineIds) {
+    return (
+      <ResolvedRobotMeta
+        machineIds={item.machineIds ?? []}
+        at={item.createdAt}
+        text={whole}
+        note={fallbackNote}
+      >
+        {bubble}
+      </ResolvedRobotMeta>
+    );
+  }
+  return (
+    <MessageMeta
+      side="coordinator"
+      streaming={false}
+      actions={{ at: item.createdAt, text: whole }}
+      note={fallbackNote}
+    >
+      {bubble}
+    </MessageMeta>
+  );
+}
+
+function AssistantReplyRow({
+  item,
+  entering,
+  joinsPrev,
+  joinsNext,
+  blockGap,
+  started,
+}: {
+  item: Extract<GroupedRow['item'], { kind: 'robot' | 'streaming' }>;
+  entering: boolean;
+  joinsPrev: boolean;
+  joinsNext: boolean;
+  blockGap: boolean;
+  started: readonly string[];
+}) {
+  const { t, locale } = useI18n();
+  const [liveHasText, setLiveHasText] = useState(false);
+  const hadStreamedTextRef = useRef(false);
+  const hasText =
+    item.kind === 'streaming' && ((item.text !== undefined && item.text !== '') || liveHasText);
+  if (hasText) hadStreamedTextRef.current = true;
+  const morphRowRef = useTypingToReplyMorph(
+    item.kind === 'robot' ? 'reply' : hasText ? 'reply' : 'typing',
+  );
+  const handleHasText = useCallback(() => {
+    setLiveHasText(true);
+  }, []);
+  const robotMarkdown =
+    item.kind === 'robot'
+      ? item.plain !== undefined
+        ? (serverTextOrNull(locale, item.plain.key, item.plain.vars) ??
+          t(item.plain.key, item.plain.vars))
+        : item.markdown
+      : undefined;
+  const pureHtmlAttachment =
+    item.kind === 'robot' &&
+    robotMarkdown != null &&
+    /^!\[[^\]\n]*\]\(attachment:[^)\s]+\.html?\)$/i.test(robotMarkdown.trim());
+  return (
+    <MessageScrollerItem
+      messageId={item.kind === 'robot' ? item.id : undefined}
+      style={SCROLLER_ITEM_STYLE}
+    >
+      <Message
+        className={messageRowCls(joinsPrev, (item.kind === 'robot' || hasText) && blockGap)}
+        data-testid="chief-msg"
+        data-run={runAttr(joinsPrev, joinsNext)}
+      >
+        <MessageContent
+          ref={morphRowRef}
+          className={
+            pureHtmlAttachment ? 'relative w-full max-w-full flex-none gap-0' : BUBBLE_COL_CLS
+          }
+          data-testid="chief-msg-col"
+        >
+          {item.kind === 'streaming' ? (
+            <LiveStreamingContent
+              item={item}
+              joinsPrev={joinsPrev}
+              joinsNext={joinsNext}
+              started={started}
+              liveHasText={liveHasText}
+              onHasText={handleHasText}
+            />
+          ) : (
+            <RobotReplyContent
+              item={item}
+              markdown={robotMarkdown}
+              pureHtmlAttachment={pureHtmlAttachment}
+              entering={entering}
+              joinsPrev={joinsPrev}
+              joinsNext={joinsNext}
+              started={started}
+              hadStreamedText={hadStreamedTextRef.current}
+            />
+          )}
+        </MessageContent>
+      </Message>
+    </MessageScrollerItem>
+  );
+}
+
 export const ChiefStreamRow = memo(function ChiefStreamRow({
   item,
   onWithdraw,
@@ -666,67 +1385,9 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   blockGap = false,
   continuesChannel = false,
   started = NO_TASKS,
-  glancesReady = true,
 }: ChiefStreamRowProps) {
-  const { t, locale } = useI18n();
-  const highlightedSource = useContext(ReplySourceHighlightContext);
-  const cardFailure = useContext(CardFailureContext);
-  const glances = useContext(TodoGlanceContext);
-  const hasStreamingText =
-    item.kind === 'streaming' &&
-    item.blocked !== true &&
-    item.text !== undefined &&
-    item.text !== '';
-  const visibleStarted = useMemo(
-    () =>
-      started.filter((id) => {
-        const glance = glances?.get(id);
-        return glance !== undefined && glance.internal !== true;
-      }),
-    [started, glances],
-  );
-  const replyWholeText = hasStreamingText
-    ? (item.text ?? '')
-    : item.kind === 'robot'
-      ? item.plain !== undefined
-        ? (serverTextOrNull(locale, item.plain.key, item.plain.vars) ??
-          t(item.plain.key, item.plain.vars))
-        : (item.markdown ?? robotText(item))
-      : '';
-  const unmentioned = useMemo(
-    () => unmentionedStartedIds(visibleStarted, replyWholeText, glances, mentionedSeqsOf(item)),
-    [visibleStarted, replyWholeText, glances, item],
-  );
-  const trailingTasks = useMemo(
-    () =>
-      unmentioned.length > 0 ? (
-        <InlineStartedTasks todoIds={unmentioned} live={hasStreamingText} />
-      ) : undefined,
-    [unmentioned, hasStreamingText],
-  );
-  const hadStreamedTextRef = useRef(false);
-  if (hasStreamingText) hadStreamedTextRef.current = true;
-  else if (item.kind !== 'streaming' && item.kind !== 'robot') hadStreamedTextRef.current = false;
-  const robotMachineIds = item.kind === 'robot' ? item.machineIds : undefined;
-  const resolvedMachine = useResolvedTurnMachines(robotMachineIds);
-  const morphRowRef = useTypingToReplyMorph(
-    item.kind === 'streaming' && item.blocked !== true && !hasStreamingText
-      ? 'typing'
-      : hasStreamingText || item.kind === 'robot'
-        ? 'reply'
-        : 'other',
-  );
-  useSyncExternalStore(questionState.subscribe, questionState.snapshot, () => 0);
-  const quoted = highlightedSource?.quote ?? '';
-  const highlightReplyGroup = useCallback(
-    (group: ChatBubbleGroup) => group.source.includes(quoted) || quoted.includes(group.source),
-    [quoted],
-  );
-  const highlight = (id: string | undefined) =>
-    id !== undefined && id === highlightedSource?.sourceMessageId
-      ? { [REPLY_HIGHLIGHT_ATTR]: '' }
-      : {};
-  if (!chiefRowShows(item, cardFailure)) return null;
+  if (item.kind === 'error') return <ErrorStreamRow item={item} />;
+  if (!chiefRowShows(item, null)) return null;
   if (item.kind === 'step-group' || item.kind === 'step')
     return (
       <MessageScrollerItem messageId={item.id} style={SCROLLER_ITEM_STYLE}>
@@ -744,27 +1405,6 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   if (item.kind === 'compaction') return <CompactionRow id={item.id} />;
   if (item.kind === 'stopped') return <StoppedRow id={item.id} todos={item.todos} />;
   if (item.kind === 'channel-mirror') return <ChannelMirrorRow mirror={item} />;
-  if (item.kind === 'error') {
-    const runId = turnRunIdOf(item.id);
-    return (
-      <MessageScrollerItem style={SCROLLER_ITEM_STYLE} className="my-3">
-        <NoticeLine
-          label={t('未完成')}
-          testId="chief-turn-error"
-          tone="danger"
-          detail={
-            runId !== null
-              ? undefined
-              : item.error === undefined
-                ? { lines: [], raw: item.text }
-                : turnErrorDetail(item.error, t)
-          }
-          detailTestId="chief-turn-error-raw"
-          actions={runId === null ? undefined : <RunTraceLink runId={runId} />}
-        />
-      </MessageScrollerItem>
-    );
-  }
   if (item.kind === 'chat-block')
     return <ChatBlockRow item={item} joinsPrev={joinsPrev} joinsNext={joinsNext} />;
   if (item.kind === 'handoff') return <HandoffRow todoId={item.todoId} />;
@@ -775,360 +1415,49 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   if (item.kind === 'task-card') return <TaskStartedRow todoId={item.todoId} title={item.title} />;
   if (item.kind === 'runner-offline') return <RunnerOfflineRow notice={item.notice} />;
   if (item.kind === 'memory-receipt') return <MemoryReceiptRow item={item} />;
-  if (item.kind === 'note')
+  if (item.kind === 'note') return <NoteStreamRow item={item} />;
+  if (item.kind === 'user')
     return (
-      <MessageScrollerItem style={SCROLLER_ITEM_STYLE} className={EVENT_ROW_CLS}>
-        {item.machineFallback !== undefined ? (
-          <MachineFallbackNote
-            fromId={item.machineFallback.fromId}
-            toId={item.machineFallback.toId}
-            text={item.text}
-          />
-        ) : (
-          <NoticeLine icon={null} testId="chief-note">
-            {item.key === undefined
-              ? t(item.text, item.vars)
-              : serverText(locale, item.key, item.vars)}
-            {item.machineName && (
-              <>
-                <span className="underline decoration-current/40 underline-offset-3">
-                  <MachineName machine={{ name: item.machineName }} compact />
-                </span>
-                {t(' 上')}
-              </>
-            )}
-          </NoticeLine>
-        )}
-      </MessageScrollerItem>
-    );
-  if (item.kind === 'user') {
-    const reply = parseSentReply(item.text);
-    const shown = reply?.body ?? item.markdown;
-    const split = splitDraft(shown ?? item.text);
-    const sentFiles = parseAttachmentTokens(split.tokens.join('\n'));
-    const bubbleText = sentFiles.length > 0 ? split.text.trim() : split.text;
-    const showBubble = bubbleText !== '' || reply !== null || sentFiles.length === 0;
-    const sending = item.delivery === 'sending';
-    const failed = item.delivery === 'failed';
-    const outboxKey = item.outboxKey;
-    const steering = item.pending === 'steering';
-    const actions: MessageActions = {
-      at: item.createdAt,
-      fallbackAt: item.at,
-      text: item.text,
-      onWithdraw:
-        failed && outboxKey != null && unsentActions?.withdraw !== undefined
-          ? () => unsentActions.withdraw?.(outboxKey)
-          : steering && onWithdraw !== undefined && item.id != null
-            ? () => onWithdraw(item.id ?? '', item.text)
-            : undefined,
-    };
-    const channelNote =
-      item.channel !== undefined && !continuesChannel ? (
-        <span data-testid="chief-user-channel">
-          {t('来自{platform}', { platform: imPlatformLabel(item.channel, t) })}
-        </span>
-      ) : undefined;
-    const bubble = (
-      <MessageBubble
-        side="owner"
-        data-testid="chief-bubble"
-        run={runAttr(joinsPrev, joinsNext)}
-        data-md={shown != null ? '' : undefined}
-        {...(item.id != null ? { [REPLY_SOURCE_ATTR]: item.id } : {})}
-        {...highlight(item.id)}
-        {...(sending
-          ? { 'data-delivery': 'sending' }
-          : failed
-            ? { 'data-delivery': 'failed' }
-            : {})}
-        {...(steering ? { 'data-steering': '' } : {})}
-        className={shown != null ? BUBBLE_MD_CLS : undefined}
-      >
-        {reply !== null && <QuotedReplies quotes={reply.quotes} />}
-        {shown != null ? bubbleText !== '' && <ChatMarkdown text={bubbleText} /> : bubbleText}
-      </MessageBubble>
-    );
-    return (
-      <MessageScrollerItem messageId={item.id} style={SCROLLER_ITEM_STYLE}>
-        <Message
-          className={`${messageRowCls(joinsPrev)} justify-end ${entering ? 'message-enter' : ''}`}
-          data-testid="chief-msg"
-          data-run={runAttr(joinsPrev, joinsNext)}
-        >
-          <MessageContent
-            className={`${BUBBLE_COL_CLS} items-end pe-1.5`}
-            data-testid="chief-msg-col"
-          >
-            {sentFiles.length > 0 && showBubble && (
-              <div className="relative mb-2 max-w-full">
-                <SentAttachments files={sentFiles} />
-              </div>
-            )}
-            <MessageMeta side="owner" actions={actions} note={channelNote} disabled={sending}>
-              {showBubble ? (
-                bubble
-              ) : (
-                <div className="max-w-full">
-                  <SentAttachments files={sentFiles} />
-                </div>
-              )}
-            </MessageMeta>
-            {failed && (
-              <UnsentSendRetry
-                onRetry={
-                  outboxKey != null && unsentActions !== undefined
-                    ? () => unsentActions.retry(outboxKey)
-                    : undefined
-                }
-              />
-            )}
-            {sending && (
-              <span role="status" className="sr-only" data-testid="chief-msg-sending">
-                {t('发送中')}
-              </span>
-            )}
-          </MessageContent>
-        </Message>
-      </MessageScrollerItem>
-    );
-  }
-  const asked = item.kind === 'question' ? plainQuestionText(item) : null;
-  if (item.kind === 'question' && asked !== null)
-    return (
-      <ChiefStreamRow
-        item={{
-          kind: 'robot',
-          id: item.id,
-          markdown: asked,
-          seconds: '',
-          ...(item.createdAt !== undefined ? { createdAt: item.createdAt } : {}),
-        }}
+      <UserStreamRow
+        item={item}
+        onWithdraw={onWithdraw}
+        unsentActions={unsentActions}
+        entering={entering}
         joinsPrev={joinsPrev}
         joinsNext={joinsNext}
-        blockGap={blockGap}
-        started={started}
-        glancesReady={glancesReady}
-        entering={entering}
+        continuesChannel={continuesChannel}
       />
     );
   if (item.kind === 'question')
     return (
-      <MessageScrollerItem messageId={item.id} style={SCROLLER_ITEM_STYLE}>
-        <Message className={`chief-msg ${REPLY_ROW_CLS}`}>
-          <MessageContent className={MSG_COL_MID_CLS} data-testid="chief-msg-col">
-            {visibleStarted.length > 0 && (
-              <InlineStartedTasks
-                todoIds={visibleStarted}
-                live={item.status === 'pending'}
-                standalone
-                className="mb-2"
-              />
-            )}
-            {item.forwardedTodoId !== undefined && <ForwardedFrom todoId={item.forwardedTodoId} />}
-            {item.status === 'pending' ? (
-              questionState.isAnswerCommitting(item.requestId) ? null : (
-                <PendingQuestion item={item} />
-              )
-            ) : isApprovalRequest(item.requestId) ? (
-              <ApprovalAnswered item={item} />
-            ) : (
-              <QuestionReceipt item={item} />
-            )}
-          </MessageContent>
-        </Message>
-      </MessageScrollerItem>
+      <QuestionStreamRow
+        item={item}
+        joinsPrev={joinsPrev}
+        joinsNext={joinsNext}
+        blockGap={blockGap}
+        started={started}
+        entering={entering}
+      />
     );
-  if (item.kind === 'streaming' && !hasStreamingText) {
-    if (item.blocked === true) {
-      const blocked = splitBlockedNotice(t(item.label, item.labelVars));
-      return (
-        <MessageScrollerItem style={SCROLLER_ITEM_STYLE} className={EVENT_ROW_CLS}>
-          {visibleStarted.length > 0 && (
-            <Message className={`${messageRowCls(joinsPrev)} mb-4`} data-testid="chief-msg">
-              <MessageContent className={BUBBLE_COL_CLS} data-testid="chief-msg-col">
-                <MessageBubble side="coordinator" className="max-w-full">
-                  <InlineStartedTasks todoIds={visibleStarted} live standalone />
-                </MessageBubble>
-              </MessageContent>
-            </Message>
-          )}
-          <NoticeLine
-            label={blocked.label}
-            info={blocked.info}
-            testId="queue-blocked"
-            tone="waiting"
-            waiting
-            actions={<CoordinatorFixLinks kind={item.blockedKind} />}
-          />
-        </MessageScrollerItem>
-      );
-    }
+  if (item.kind === 'streaming' && item.blocked === true)
+    return <BlockedStreamingRow item={item} joinsPrev={joinsPrev} started={started} />;
+  if (item.kind === 'streaming' && item.queueWait !== undefined)
     return (
-      <MessageScrollerItem style={SCROLLER_ITEM_STYLE}>
-        <Message
-          className={messageRowCls(joinsPrev)}
-          data-testid="chief-msg"
-          data-run={runAttr(joinsPrev, joinsNext)}
-        >
-          <MessageContent ref={morphRowRef} className={BUBBLE_COL_CLS} data-testid="chief-msg-col">
-            {visibleStarted.length > 0 && (
-              <MessageBubble side="coordinator" className="mb-1.5 max-w-full">
-                <InlineStartedTasks todoIds={visibleStarted} live standalone />
-              </MessageBubble>
-            )}
-            <LiveRow
-              variant="chief"
-              label={item.label}
-              labelVars={item.labelVars}
-              startedAt={item.startedAt}
-              typingClassName={cn(REPLY_BUBBLE_SKIN_CLS, joinsPrev && TYPING_JOINED_CLS)}
-            />
-          </MessageContent>
-        </Message>
-      </MessageScrollerItem>
-    );
-  }
-  const robotItem = item.kind === 'robot' ? item : null;
-  const markdown = hasStreamingText
-    ? item.text
-    : robotItem?.plain !== undefined
-      ? (serverTextOrNull(locale, robotItem.plain.key, robotItem.plain.vars) ??
-        t(robotItem.plain.key, robotItem.plain.vars))
-      : robotItem?.markdown;
-  const whole = hasStreamingText
-    ? (item.text ?? '')
-    : (markdown ?? (robotItem !== null ? robotText(robotItem) : ''));
-  const fallbackResolved =
-    robotItem?.fallbackModel != null ? resolveModelClientEntry(robotItem.fallbackModel) : null;
-  const fallbackNote =
-    robotItem?.fallbackModel != null && fallbackResolved !== null ? (
-      <span data-testid="chief-fallback-note" className="inline-flex items-center gap-1">
-        <ModelMark modelId={fallbackResolved.modelId} provider={fallbackResolved.provider} />
-        <span>
-          {t('由备用模型 {model} 回答', { model: formatModelDisplayName(robotItem.fallbackModel) })}
-        </span>
-      </span>
-    ) : undefined;
-  const sourceHighlighted =
-    robotItem !== null &&
-    highlightedSource !== null &&
-    highlightedSource.sourceMessageId === robotItem.id;
-  const actions: MessageActions =
-    robotItem === null
-      ? { text: whole }
-      : {
-          at: robotItem.createdAt,
-          text: whole,
-          ...(resolvedMachine !== undefined ? { machine: resolvedMachine } : {}),
-        };
-  const hasBody = hasStreamingText || whole.trim() !== '';
-  const pureHtmlAttachment =
-    robotItem !== null &&
-    markdown != null &&
-    /^!\[[^\]\n]*\]\(attachment:[^)\s]+\.html?\)$/i.test(markdown.trim());
-  const animateEnter = robotItem !== null && entering && !hadStreamedTextRef.current;
-  const replyRun = runAttr(joinsPrev, joinsNext);
-  const bubble =
-    markdown != null ? (
-      <div
-        data-testid={hasStreamingText ? 'chief-streaming-text' : 'chief-reply'}
-        data-run={replyRun}
-        className={`relative w-fit max-w-full has-[[data-full-width=true]]:w-full font-sans ${CHAT_BODY_CLS} text-(--foreground)`}
-        {...(robotItem?.id != null ? { [REPLY_SOURCE_ATTR]: robotItem.id } : {})}
-      >
-        <ChatMarkdown
-          text={markdown}
-          fileMessageId={robotItem?.workspaceFileLinks === true ? robotItem.id : undefined}
-          filePaths={robotItem?.workspaceFilePaths}
-          bubbles
-          run={replyRun}
-          surface={animateEnter ? ENTERING_COORDINATOR_SURFACE : STATIC_COORDINATOR_SURFACE}
-          highlight={sourceHighlighted ? highlightReplyGroup : undefined}
-          trailing={trailingTasks}
-        />
-      </div>
-    ) : (
-      <MessageBubble
-        side="coordinator"
-        run={replyRun}
-        data-testid="chief-reply"
-        {...(robotItem?.id != null ? { [REPLY_SOURCE_ATTR]: robotItem.id } : {})}
-      >
-        <div
-          data-slot="reply-bubble"
-          data-testid="chief-reply-bubble"
-          className={cn(
-            'rounded-(--radius-tile) data-reply-highlight:bg-(--reply-bubble-highlight)',
-            animateEnter && 'reply-enter',
-          )}
-          {...(sourceHighlighted ? { [REPLY_HIGHLIGHT_ATTR]: '' } : {})}
-        >
-          {(robotItem?.paragraphs ?? []).map((p, j) => (
-            <p key={j} className={j > 0 ? 'mt-3' : undefined}>
-              <Segments segments={p} />
-            </p>
-          ))}
-          {robotItem?.bullets != null && robotItem.bullets.length > 0 && (
-            <ul className="mt-1 list-disc ps-5">
-              {robotItem.bullets.map((b, j) => (
-                <li key={`b${j}`}>
-                  <Segments segments={b} />
-                </li>
-              ))}
-            </ul>
-          )}
-          {trailingTasks}
-        </div>
-      </MessageBubble>
+      <QueueWaitStreamingRow
+        item={item}
+        joinsPrev={joinsPrev}
+        joinsNext={joinsNext}
+        started={started}
+      />
     );
   return (
-    <MessageScrollerItem messageId={robotItem?.id} style={SCROLLER_ITEM_STYLE}>
-      <Message
-        className={messageRowCls(joinsPrev, blockGap)}
-        data-testid="chief-msg"
-        data-run={runAttr(joinsPrev, joinsNext)}
-      >
-        <MessageContent
-          ref={morphRowRef}
-          className={
-            pureHtmlAttachment ? 'relative w-full max-w-full flex-none gap-0' : BUBBLE_COL_CLS
-          }
-          data-testid="chief-msg-col"
-        >
-          {hasBody ? (
-            pureHtmlAttachment ? (
-              bubble
-            ) : (
-              <MessageMeta
-                side="coordinator"
-                streaming={hasStreamingText}
-                actions={actions}
-                note={fallbackNote}
-              >
-                {bubble}
-              </MessageMeta>
-            )
-          ) : (
-            unmentioned.length > 0 && (
-              <MessageBubble side="coordinator" run={replyRun} className="max-w-full">
-                <InlineStartedTasks todoIds={unmentioned} live={hasStreamingText} standalone />
-              </MessageBubble>
-            )
-          )}
-          {hasStreamingText && item.kind === 'streaming' && (
-            <div className="mt-1">
-              <LiveRow
-                variant="chief"
-                label={item.label}
-                labelVars={item.labelVars}
-                startedAt={item.startedAt}
-                typingClassName={cn(REPLY_BUBBLE_SKIN_CLS, TYPING_JOINED_CLS)}
-              />
-            </div>
-          )}
-        </MessageContent>
-      </Message>
-    </MessageScrollerItem>
+    <AssistantReplyRow
+      item={item}
+      entering={entering}
+      joinsPrev={joinsPrev}
+      joinsNext={joinsNext}
+      blockGap={blockGap}
+      started={started}
+    />
   );
 });

@@ -35,7 +35,13 @@ import { OarInspectorShellPanel } from '../oar/inspector-shell-panel.js';
 import { createMachineShellAdapter } from '../oar/machine-shell-adapter.js';
 import { safeSessionStorage } from '../safe-storage.js';
 import { settingsHref } from '../settings/settings-href.js';
-import { BrowserAction, BrowserPane, BrowserStatus, useBrowserPane } from './browser-pane.js';
+import {
+  BrowserAction,
+  BrowserPane,
+  BrowserPaneActiveContext,
+  BrowserStatus,
+  useBrowserPane,
+} from './browser-pane.js';
 import { MachineMenu } from './computer-actions-menu.js';
 import { DEFAULT_WARM_DESKTOP_POOL_LIMIT, touchWarmDesktopPool } from './desktop-live-cache.js';
 import { type DesktopLiveStatus, DesktopLiveView } from './desktop-live-view.js';
@@ -434,7 +440,7 @@ const keyOf = (machine: MachineRow) => machine.id ?? machine.name;
 // `pending` holds while the first answer is on its way, so the tab does not draw one runner and then jump to another.
 function useHere(
   machines: readonly MachineRow[],
-  refetchIntervalMs: number,
+  refetchIntervalMs: number | false,
 ): { key: string | null; pending: boolean } {
   const { live, teamId } = useLiveData();
   const auth = useAuth();
@@ -684,6 +690,7 @@ const COMPUTERS_TAB_REFRESH_MS = 5_000;
  * status strip below, then the runner switcher. Watching is the default; 接管 is explicit.
  */
 export function ComputersTab({
+  active = true,
   machines,
   query,
   screens,
@@ -695,15 +702,49 @@ export function ComputersTab({
   screens?: Readonly<Record<string, FixtureScreen>>;
   wide: boolean;
   onToggleWide: () => void;
+  active?: boolean;
+}) {
+  return (
+    <BrowserPaneActiveContext.Provider value={active}>
+      <ComputersTabContent
+        machines={machines}
+        query={query}
+        screens={screens}
+        wide={wide}
+        onToggleWide={onToggleWide}
+        active={active}
+      />
+    </BrowserPaneActiveContext.Provider>
+  );
+}
+
+function ComputersTabContent({
+  machines,
+  query,
+  screens,
+  wide,
+  onToggleWide,
+  active,
+}: {
+  machines: readonly MachineRow[];
+  query?: QueryLike;
+  screens?: Readonly<Record<string, FixtureScreen>>;
+  wide: boolean;
+  onToggleWide: () => void;
+  active: boolean;
 }) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
   const auth = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const computersQ = useComputers(teamId, live && !auth.gateOpen, COMPUTERS_TAB_REFRESH_MS);
+  const computersQ = useComputers(
+    teamId,
+    live && !auth.gateOpen,
+    active ? COMPUTERS_TAB_REFRESH_MS : false,
+  );
   const browserPane = useBrowserPane();
   const agentBrowser = browserPane.computer;
-  const here = useHere(machines, COMPUTERS_TAB_REFRESH_MS);
+  const here = useHere(machines, active ? COMPUTERS_TAB_REFRESH_MS : false);
   const hereKey = here.key;
   const [waking, setWaking] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
@@ -870,6 +911,7 @@ export function ComputersTab({
           browserAsked,
         });
   const activeLiveComputerId =
+    active &&
     !here.pending &&
     selected !== null &&
     selectedView !== 'browser' &&
@@ -908,11 +950,19 @@ export function ComputersTab({
     if (selectedView === 'browser' && enlarged) setEnlarged(false);
   }, [selectedView, enlarged]);
   useEffect(() => {
-    if (!live || teamId === undefined || screens !== undefined || desktopPrewarmKey === '') return;
+    if (
+      !active ||
+      !live ||
+      teamId === undefined ||
+      screens !== undefined ||
+      desktopPrewarmKey === ''
+    ) {
+      return;
+    }
     for (const id of desktopPrewarmKey.split('\u0000')) {
       prewarmComputerScreen(teamId, id);
     }
-  }, [live, teamId, screens, desktopPrewarmKey]);
+  }, [active, live, teamId, screens, desktopPrewarmKey]);
   const loadShellAdapter = useMemo(
     () =>
       createMachineShellAdapter(t('手动终端已就绪；当前未连接执行机终端，按键不会发送到执行机。')),
@@ -1121,7 +1171,7 @@ export function ComputersTab({
           ))}
         <ScreenFrame
           state={desktopState}
-          hidden={state === 'browser'}
+          hidden={state === 'browser' || !active}
           machine={selected}
           name={name}
           here={isHere}
@@ -1169,8 +1219,9 @@ export function ComputersTab({
   return (
     <div data-testid="computers-tab" className="flex flex-col gap-3 px-2 pt-1 pb-6">
       <QueryBoundary
-        query={query === undefined || !here.pending ? query : { ...query, isPending: true }}
+        query={query}
         isEmpty={machines.length === 0}
+        active={active}
         loadingLabel={t('正在加载执行机')}
         errorTitle={t('执行机未能加载')}
         empty={

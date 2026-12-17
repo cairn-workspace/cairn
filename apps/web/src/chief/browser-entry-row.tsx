@@ -11,12 +11,22 @@ function hostOf(url: string): string {
   return URL.canParse(url) ? new URL(url).host || url : url;
 }
 
+let machinesPanelPreloaded = false;
+
+function preloadComputersTab(): void {
+  if (machinesPanelPreloaded) return;
+  machinesPanelPreloaded = true;
+  void import('../board/machines-panel.js').catch(() => {
+    machinesPanelPreloaded = false;
+  });
+}
+
 export function BrowserEntryRow({ url }: { url: string }) {
   const { t } = useI18n();
   const { search } = useLocation();
   const browser = useAgentBrowser();
   const openPane = useOpenBrowserPane();
-  if (browser === null) return null;
+  if (browser === null) return <div aria-hidden="true" className="h-px" />;
   const open = new URLSearchParams(search).get('pane') === 'browser';
   return (
     <MessageScrollerItem style={{ contentVisibility: 'visible' }} className="mt-5">
@@ -34,6 +44,8 @@ export function BrowserEntryRow({ url }: { url: string }) {
               size="sm"
               className={NOTICE_ACTION_CLS}
               data-testid="chief-browser-entry-open"
+              onPointerEnter={preloadComputersTab}
+              onFocus={preloadComputersTab}
               onClick={() => openPane(false)}
             >
               {t('查看')}

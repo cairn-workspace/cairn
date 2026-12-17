@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { type ReactNode, StrictMode, Suspense, useEffect, useState } from 'react';
+import { type ReactNode, StrictMode, Suspense, startTransition, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Navigate, type RouteObject, useLocation } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
@@ -7,6 +7,10 @@ import { ApiProvider, LiveDataBridge } from './api/provider.js';
 import { DelayedRouteFrame, TrayRouteFrame } from './components/route-frame.js';
 import { retryableLazy, SubtreeErrorBoundary } from './components/subtree-error-boundary.js';
 import { I18nProvider } from './i18n/provider.js';
+import {
+  registerRoutePrefetchHandlers,
+  resetRoutePrefetchHandlers,
+} from './lib/route-prefetch-bus.js';
 import {
   MACHINES_HREF,
   MCP_HREF,
@@ -153,11 +157,32 @@ const SettingsDialog = retryableLazy(() =>
   import('./settings/settings-page.js').then((m) => ({ default: m.SettingsDialog })),
 );
 
+const IDLE_PREFETCH_DELAY_MS = 1_800;
+
+let routePrefetchPromise: Promise<typeof import('./lib/route-prefetch.js')> | null = null;
+
+function loadRoutePrefetch(): Promise<typeof import('./lib/route-prefetch.js')> {
+  if (routePrefetchPromise === null) {
+    routePrefetchPromise = import('./lib/route-prefetch.js').catch((error: unknown) => {
+      routePrefetchPromise = null;
+      throw error;
+    });
+  }
+  return routePrefetchPromise;
+}
+
+function logRoutePreloadFailure(error: unknown): void {
+  console.debug('cairn: route preload failed', error);
+}
+
 if (typeof window !== 'undefined') {
   const path = window.location.pathname;
-  if (path.startsWith(SETTINGS_HREF)) {
-    void import('./chief/chief-root.js');
-    void import('./settings/settings-page.js');
+  if (path === '/' || path === '/app' || path === '/app/' || path.startsWith('/app/todo')) {
+    void ChiefRoot.preload().catch(logRoutePreloadFailure);
+    void BoardPage.preload().catch(logRoutePreloadFailure);
+  } else if (path.startsWith(SETTINGS_HREF)) {
+    void ChiefRoot.preload().catch(logRoutePreloadFailure);
+    void SettingsDialog.preload().catch(logRoutePreloadFailure);
     if (path.startsWith(`${SETTINGS_HREF}/machines`)) {
       void import('./resources/machines-page.js');
     } else if (path.startsWith(`${SETTINGS_HREF}/mcp`)) {
@@ -179,13 +204,18 @@ if (typeof window !== 'undefined') {
 }
 
 function handleLiveReady(qc: QueryClient, teamId: string): () => void {
+  let disposed = false;
   let cancel: (() => void) | undefined;
   const timer = window.setTimeout(() => {
-    void import('./lib/route-prefetch.js').then((m) => {
-      cancel = m.scheduleIdlePrefetch(qc, teamId);
-    });
-  }, 300);
+    void loadRoutePrefetch()
+      .then((m) => {
+        if (disposed) return;
+        cancel = m.scheduleIdlePrefetch(qc, teamId);
+      })
+      .catch(logRoutePreloadFailure);
+  }, IDLE_PREFETCH_DELAY_MS);
   return () => {
+    disposed = true;
     window.clearTimeout(timer);
     cancel?.();
   };
@@ -225,11 +255,98 @@ export const router = createBrowserRouter([
   },
 ]);
 
+export function RoutePrefetchBridge() {
+  useEffect(() => {
+    let disposed = false;
+    const activeCleanups = new Set<() => void>();
+    registerRoutePrefetchHandlers({
+      prefetchSettingsShell: (qc, teamId) => {
+        if (disposed) return;
+        void SettingsDialog.preload().catch(logRoutePreloadFailure);
+        void loadRoutePrefetch()
+          .then((m) => {
+            if (disposed) return;
+            m.prefetchSettingsShell(qc, teamId);
+          })
+          .catch(logRoutePreloadFailure);
+      },
+      prefetchNewProjectRoute: () => {
+        if (disposed) return;
+        void ProjectNewPage.preload().catch(logRoutePreloadFailure);
+        void loadRoutePrefetch()
+          .then((m) => {
+            if (disposed) return;
+            m.prefetchNewProjectRoute();
+          })
+          .catch(logRoutePreloadFailure);
+      },
+      prefetchProjectChannel: (qc, teamId, projectId) => {
+        if (disposed) return;
+        void loadRoutePrefetch()
+          .then((m) => {
+            if (disposed) return;
+            m.prefetchProjectChannel(qc, teamId, projectId);
+          })
+          .catch(logRoutePreloadFailure);
+      },
+      prefetchProjectSettingsRoute: (qc, teamId) => {
+        if (disposed) return;
+        void ProjectSettingsPage.preload().catch(logRoutePreloadFailure);
+        void loadRoutePrefetch()
+          .then((m) => {
+            if (disposed) return;
+            m.prefetchProjectSettingsRoute(qc, teamId);
+          })
+          .catch(logRoutePreloadFailure);
+      },
+      prefetchRunTraceRoute: () => {
+        if (disposed) return;
+        void loadRoutePrefetch()
+          .then((m) => {
+            if (disposed) return;
+            m.prefetchRunTraceRoute();
+          })
+          .catch(logRoutePreloadFailure);
+      },
+      scheduleWorkbenchChunkWarmup: () => {
+        if (disposed) return () => {};
+        let cancelled = false;
+        let stop: (() => void) | undefined;
+        const cancel = () => {
+          if (cancelled) return;
+          cancelled = true;
+          activeCleanups.delete(cancel);
+          window.clearTimeout(warmupTimer);
+          stop?.();
+        };
+        const warmupTimer = window.setTimeout(() => {
+          void loadRoutePrefetch()
+            .then((m) => {
+              if (disposed || cancelled) return;
+              stop = m.scheduleWorkbenchChunkWarmup();
+            })
+            .catch(logRoutePreloadFailure);
+        }, IDLE_PREFETCH_DELAY_MS);
+        activeCleanups.add(cancel);
+        return cancel;
+      },
+    });
+    return () => {
+      disposed = true;
+      for (const cancel of [...activeCleanups]) {
+        cancel();
+      }
+      activeCleanups.clear();
+      resetRoutePrefetchHandlers();
+    };
+  }, []);
+  return null;
+}
+
 export function App() {
   const [chromeReady, setChromeReady] = useState(false);
   useEffect(() => {
     let idleId: number | null = null;
-    let prefetchTimer: number | null = null;
     let stopPwa: (() => void) | undefined;
     let disposed = false;
     const mountChrome = () => {
@@ -241,34 +358,17 @@ export function App() {
         });
       });
     };
-    const registerPrefetch = () => {
-      void Promise.all([
-        import('./lib/route-prefetch.js'),
-        import('./lib/route-prefetch-bus.js'),
-      ]).then(([prefetch, bus]) => {
-        bus.registerRoutePrefetchHandlers({
-          prefetchSettingsShell: prefetch.prefetchSettingsShell,
-          prefetchNewProjectRoute: prefetch.prefetchNewProjectRoute,
-          prefetchProjectChannel: prefetch.prefetchProjectChannel,
-          prefetchProjectSettingsRoute: prefetch.prefetchProjectSettingsRoute,
-          prefetchRunTraceRoute: prefetch.prefetchRunTraceRoute,
-          scheduleWorkbenchChunkWarmup: prefetch.scheduleWorkbenchChunkWarmup,
-        });
-      });
-    };
     const timer = window.setTimeout(() => {
       if (typeof window.requestIdleCallback === 'function') {
         idleId = window.requestIdleCallback(mountChrome, { timeout: 1000 });
       } else {
         mountChrome();
       }
-      prefetchTimer = window.setTimeout(registerPrefetch, 400);
     }, 1000);
     return () => {
       disposed = true;
       stopPwa?.();
       window.clearTimeout(timer);
-      if (prefetchTimer !== null) window.clearTimeout(prefetchTimer);
       if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
         window.cancelIdleCallback(idleId);
       }
@@ -277,6 +377,7 @@ export function App() {
   return (
     <ApiProvider>
       <I18nProvider>
+        <RoutePrefetchBridge />
         <RouterProvider router={router} />
         <Suspense fallback={null}>
           <TokenGate />
@@ -297,9 +398,12 @@ export function App() {
 }
 
 export function mountApp(container: HTMLElement): void {
-  createRoot(container).render(
-    <StrictMode>
-      <App />
-    </StrictMode>,
-  );
+  const root = createRoot(container);
+  startTransition(() => {
+    root.render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+  });
 }

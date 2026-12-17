@@ -22,11 +22,55 @@ export interface RoutingTarget {
   unavailable?: boolean;
 }
 
-interface Wire {
+export interface RoutingWire {
   from: string;
   to: string;
   d: string;
   broken: boolean;
+}
+
+export function routingGraphSignature(
+  groups: readonly RoutingSourceGroup[],
+  targets: readonly RoutingTarget[],
+): string {
+  if (groups.length === 0 && targets.length === 0) return '';
+  const groupSig = groups
+    .map(
+      (group) =>
+        `${group.label}:${group.nodes
+          .map(
+            (node) =>
+              `${node.id}\u0000${node.name}\u0000${node.tag ?? ''}\u0000${node.target ?? ''}\u0000${node.broken === true ? '1' : '0'}\u0000${node.fix !== undefined ? '1' : '0'}`,
+          )
+          .join('\u0002')}`,
+    )
+    .join('\u0003');
+  const targetSig = targets
+    .map(
+      (target) =>
+        `${target.id}\u0000${target.name}\u0000${target.unavailable === true ? '1' : '0'}`,
+    )
+    .join('\u0002');
+  return `${groupSig}\u0004${targetSig}`;
+}
+
+export function sameWires(prev: readonly RoutingWire[], next: readonly RoutingWire[]): boolean {
+  if (prev.length !== next.length) return false;
+  for (let i = 0; i < prev.length; i += 1) {
+    const a = prev[i];
+    const b = next[i];
+    if (
+      a === undefined ||
+      b === undefined ||
+      a.from !== b.from ||
+      a.to !== b.to ||
+      a.d !== b.d ||
+      a.broken !== b.broken
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 const sourceKey = (group: string, id: string) => `${group}/${id}`;
@@ -40,16 +84,23 @@ export function RoutingGraph({
 }) {
   const { t } = useI18n();
   const boxRef = useRef<HTMLDivElement>(null);
-  const [wires, setWires] = useState<Wire[]>([]);
+  const groupsRef = useRef(groups);
+  groupsRef.current = groups;
+  const graphSignature = routingGraphSignature(groups, targets);
+  const [wires, setWires] = useState<RoutingWire[]>([]);
   const [hot, setHot] = useState<string | null>(null);
 
   useLayoutEffect(() => {
     const box = boxRef.current;
     if (box == null) return;
+    if (graphSignature === '') {
+      setWires((prev) => (prev.length === 0 ? prev : []));
+      return;
+    }
     const draw = () => {
       const origin = box.getBoundingClientRect();
       const ends: { key: string; target: string; broken: boolean; a: DOMRect; b: DOMRect }[] = [];
-      for (const group of groups) {
+      for (const group of groupsRef.current) {
         for (const node of group.nodes) {
           if (node.target == null) continue;
           const key = sourceKey(group.label, node.id);
@@ -83,13 +134,13 @@ export function RoutingGraph({
           broken,
         };
       });
-      setWires(next);
+      setWires((prev) => (sameWires(prev, next) ? prev : next));
     };
     draw();
     const observer = new ResizeObserver(draw);
     observer.observe(box);
     return () => observer.disconnect();
-  }, [groups, targets]);
+  }, [graphSignature]);
 
   const rank = new Map<string, number[]>();
   groups
@@ -103,7 +154,7 @@ export function RoutingGraph({
   };
   const column = [...targets].sort((a, b) => place(a.id) - place(b.id));
 
-  const lit = (wire: Wire) => hot !== null && (wire.from === hot || wire.to === hot);
+  const lit = (wire: RoutingWire) => hot !== null && (wire.from === hot || wire.to === hot);
   const hotNodes = new Set(
     hot === null ? [] : wires.filter(lit).flatMap((wire) => [wire.from, wire.to]),
   );

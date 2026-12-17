@@ -1,5 +1,6 @@
-import type { ChiefThread } from '@cairn/shared';
-import type { QueryClient } from '@tanstack/react-query';
+import type { ChiefThread, OwnerPasswordState } from '@cairn/shared';
+import type { FetchQueryOptions, QueryClient, QueryKey } from '@tanstack/react-query';
+import { frequentModelsQuery } from '../api/frequent-models.js';
 import {
   chiefQuery,
   conversationMessagesQuery,
@@ -12,9 +13,28 @@ import {
   sessionQuery,
   skillsQuery,
 } from '../api/hooks.js';
+import { modelRoutingQuery } from '../api/model-routing.js';
 import { routingSettingsQuery } from '../api/routing-settings.js';
+import {
+  clerkAuthConfigQuery,
+  composioAppsQuery,
+  githubConnectorQuery,
+  imConnectionsQuery,
+  imPairingRequestsQuery,
+  mcpConnectorsQuery,
+  ownerPasswordStateQuery,
+  pairingGrantsQuery,
+  remoteDevicesQuery,
+  remoteRoutesQuery,
+  secretsQuery,
+  serverAccountsQuery,
+} from '../api/settings-queries.js';
 import { conversationUsageQuery, dailyUsageQuery } from '../api/usage-daily.js';
-import { warmAllRetryableLazy } from '../components/subtree-error-boundary.js';
+import { desktopHost, desktopMacosUnlock } from '../desktop-shell.js';
+import {
+  loadCachedHostStatus,
+  loadCachedMacosUnlockStatus,
+} from '../resources/desktop-host-cache.js';
 import { storedSettingsSection } from '../settings/settings-href.js';
 import { USAGE_FETCH_DAYS } from '../usage/usage-model.js';
 
@@ -42,27 +62,50 @@ function isSaveDataEnabled(): boolean {
   return conn?.saveData === true;
 }
 
-export function prefetchSettingsShell(qc?: QueryClient, teamId?: string): void {
-  warmupChunk('settings-shell', () =>
-    import('../settings/settings-page.js').then(() => warmAllRetryableLazy()),
-  );
-  prefetchSettingsSection(storedSettingsSection(), qc, teamId);
-  for (const section of [
-    'account',
-    'routing',
-    'machines',
-    'mcp',
-    'skills',
-    'secrets',
-    'im',
-    'remote',
-  ]) {
-    prefetchSettingsSection(section);
+function logPrefetchFailure(error: unknown): void {
+  console.debug('cairn: route prefetch failed', error);
+}
+
+function evictObserverlessError(qc: QueryClient, queryKey: QueryKey): void {
+  const query = qc.getQueryCache().find({ queryKey, exact: true });
+  if (
+    query !== undefined &&
+    query.state.status === 'error' &&
+    query.state.data === undefined &&
+    query.getObserversCount() === 0
+  ) {
+    qc.getQueryCache().remove(query);
   }
-  void warmAllRetryableLazy();
-  if (qc !== undefined && teamId !== undefined) {
-    void qc.prefetchQuery(routingSettingsQuery(teamId));
-    void qc.prefetchQuery(modelSourcesQuery(teamId));
+}
+
+function prefetchQueryQuiet<
+  TQueryFnData = unknown,
+  TError = Error,
+  TData = TQueryFnData,
+  TQueryKey extends QueryKey = QueryKey,
+>(qc: QueryClient, options: FetchQueryOptions<TQueryFnData, TError, TData, TQueryKey>): void {
+  const existing = qc.getQueryCache().find({ queryKey: options.queryKey, exact: true });
+  if (
+    existing !== undefined &&
+    existing.getObserversCount() > 0 &&
+    existing.state.status === 'error'
+  ) {
+    return;
+  }
+  void qc.prefetchQuery(options).then(() => {
+    evictObserverlessError(qc, options.queryKey);
+  });
+}
+
+export function prefetchSettingsShell(qc?: QueryClient, teamId?: string): void {
+  const section = storedSettingsSection();
+  warmupChunk('settings-shell', () => import('../settings/settings-page.js'));
+  void import('../settings/settings-page.js')
+    .then((m) => m.preloadSettingsSectionModule(section))
+    .catch(logPrefetchFailure);
+  prefetchSettingsSection(section, qc, teamId);
+  if (qc !== undefined) {
+    prefetchQueryQuiet(qc, serverVersionQuery());
   }
 }
 
@@ -71,38 +114,79 @@ export function prefetchSettingsSection(section: string, qc?: QueryClient, teamI
     case 'account':
       warmupChunk('settings-account', () => import('../routes/account-page.js'));
       if (qc !== undefined) {
-        void qc.prefetchQuery(sessionQuery());
-        void qc.prefetchQuery(serverVersionQuery());
+        prefetchQueryQuiet(qc, sessionQuery());
+        prefetchQueryQuiet(qc, serverVersionQuery());
       }
       return;
     case 'routing':
       warmupChunk('settings-routing', () => import('../resources/model-routing-page.js'));
       if (qc !== undefined && teamId !== undefined) {
-        void qc.prefetchQuery(routingSettingsQuery(teamId));
-        void qc.prefetchQuery(modelSourcesQuery(teamId));
-        void qc.prefetchQuery(providersQuery(teamId));
+        prefetchQueryQuiet(qc, routingSettingsQuery(teamId));
+        prefetchQueryQuiet(qc, modelSourcesQuery(teamId));
+        prefetchQueryQuiet(qc, providersQuery(teamId));
+        prefetchQueryQuiet(qc, modelRoutingQuery(teamId));
+        prefetchQueryQuiet(qc, frequentModelsQuery(teamId));
+        prefetchQueryQuiet(qc, serverAccountsQuery(teamId));
       }
       return;
     case 'machines':
       warmupChunk('settings-machines', () => import('../resources/machines-page.js'));
-      if (qc !== undefined && teamId !== undefined) void qc.prefetchQuery(machinesQuery(teamId));
+      void loadCachedHostStatus(desktopHost());
+      void loadCachedMacosUnlockStatus(desktopMacosUnlock());
+      if (qc !== undefined) {
+        prefetchQueryQuiet(qc, serverVersionQuery());
+        if (teamId !== undefined) prefetchQueryQuiet(qc, machinesQuery(teamId));
+      }
       return;
     case 'skills':
       warmupChunk('settings-skills', () => import('../resources/skills-page.js'));
-      if (qc !== undefined && teamId !== undefined) void qc.prefetchQuery(skillsQuery(teamId));
+      if (qc !== undefined && teamId !== undefined) prefetchQueryQuiet(qc, skillsQuery(teamId));
       return;
     case 'mcp':
       warmupChunk('settings-mcp', () => import('../resources/mcp-servers-page.js'));
-      if (qc !== undefined && teamId !== undefined) void qc.prefetchQuery(mcpServersQuery(teamId));
+      void import('../resources/connect-apps/composio-snapshot.js')
+        .then((m) => m.loadComposioSnapshot())
+        .catch(logPrefetchFailure);
+      if (qc !== undefined && teamId !== undefined) {
+        prefetchQueryQuiet(qc, mcpServersQuery(teamId));
+        prefetchQueryQuiet(qc, mcpConnectorsQuery(teamId));
+        prefetchQueryQuiet(qc, githubConnectorQuery(teamId));
+        prefetchQueryQuiet(qc, composioAppsQuery(teamId));
+      }
       return;
     case 'secrets':
       warmupChunk('settings-secrets', () => import('../resources/secrets-page.js'));
+      if (qc !== undefined && teamId !== undefined) prefetchQueryQuiet(qc, secretsQuery(teamId));
       return;
     case 'remote':
       warmupChunk('settings-remote', () => import('../routes/remote-access-page.js'));
+      if (qc !== undefined) {
+        prefetchQueryQuiet(qc, remoteRoutesQuery());
+        prefetchQueryQuiet(qc, clerkAuthConfigQuery());
+        const pwOptions = ownerPasswordStateQuery();
+        const existingPw = qc.getQueryCache().find({ queryKey: pwOptions.queryKey, exact: true });
+        if (
+          existingPw === undefined ||
+          existingPw.getObserversCount() === 0 ||
+          existingPw.state.status !== 'error'
+        ) {
+          void qc.prefetchQuery(pwOptions).then(() => {
+            evictObserverlessError(qc, pwOptions.queryKey);
+            const state = qc.getQueryData<OwnerPasswordState>(pwOptions.queryKey);
+            if (state?.available !== false) {
+              prefetchQueryQuiet(qc, remoteDevicesQuery());
+              prefetchQueryQuiet(qc, pairingGrantsQuery());
+            }
+          });
+        }
+      }
       return;
     case 'im':
       warmupChunk('settings-im', () => import('../routes/im-page.js'));
+      if (qc !== undefined && teamId !== undefined) {
+        prefetchQueryQuiet(qc, imConnectionsQuery(teamId));
+        prefetchQueryQuiet(qc, imPairingRequestsQuery(teamId));
+      }
       return;
     default:
       return;
@@ -113,8 +197,8 @@ export function prefetchUsageRoute(qc?: QueryClient, teamId?: string): void {
   warmupChunk('route-usage', () => import('../routes/usage-page.js'));
   if (qc !== undefined && teamId !== undefined) {
     const tz = resolveTimeZone();
-    void qc.prefetchQuery(dailyUsageQuery(teamId, USAGE_FETCH_DAYS, tz));
-    void qc.prefetchQuery(conversationUsageQuery(teamId));
+    prefetchQueryQuiet(qc, dailyUsageQuery(teamId, USAGE_FETCH_DAYS, tz));
+    prefetchQueryQuiet(qc, conversationUsageQuery(teamId));
   }
 }
 
@@ -125,15 +209,12 @@ export function prefetchNewProjectRoute(): void {
 export function prefetchProjectSettingsRoute(qc?: QueryClient, teamId?: string): void {
   warmupChunk('route-project-settings', () => import('../pages/project-settings-page.js'));
   if (qc !== undefined && teamId !== undefined) {
-    void qc.prefetchQuery(routingSettingsQuery(teamId));
+    prefetchQueryQuiet(qc, routingSettingsQuery(teamId));
   }
 }
 
 export function prefetchRunTraceRoute(): void {
-  warmupChunk('route-run-trace', () =>
-    import('../runs/run-trace.js').then(() => warmAllRetryableLazy()),
-  );
-  void warmAllRetryableLazy();
+  warmupChunk('route-run-trace', () => import('../runs/run-trace.js'));
 }
 
 function scheduleIdleSteps(steps: Array<() => void>, initialDelayMs: number): () => void {
@@ -205,18 +286,21 @@ export function prefetchProjectChannel(qc: QueryClient, teamId: string, projectI
     .getQueryData<ChiefThread[]>(['chiefThreads', teamId])
     ?.find((thread) => thread.projectId === projectId);
   if (channel === undefined) return;
-  void qc.prefetchQuery(chiefQuery(teamId, channel.id));
-  void qc.prefetchInfiniteQuery({
+  prefetchQueryQuiet(qc, chiefQuery(teamId, channel.id));
+  const messagesOptions = {
     ...conversationMessagesQuery(channel.id),
     staleTime: PREFETCH_FRESH_MS,
+  };
+  void qc.prefetchInfiniteQuery(messagesOptions).then(() => {
+    evictObserverlessError(qc, messagesOptions.queryKey);
   });
 }
 
-export function scheduleIdlePrefetch(_qc: QueryClient, _teamId: string): () => void {
+export function scheduleIdlePrefetch(qc: QueryClient, teamId: string): () => void {
   return scheduleIdleSteps(
     [
       () => warmupChunk('settings-shell', () => import('../settings/settings-page.js')),
-      () => prefetchSettingsSection(storedSettingsSection()),
+      () => prefetchSettingsSection(storedSettingsSection(), qc, teamId),
       () => prefetchUsageRoute(),
       () => prefetchNewProjectRoute(),
       () => prefetchProjectSettingsRoute(),

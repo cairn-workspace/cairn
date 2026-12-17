@@ -1,13 +1,27 @@
 import { useChiefThreads, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 
+import { PANE_PARAM, paneOf } from '../board/work-panel.js';
+
 export interface Channel {
   projectId: string | null;
   name: string | null;
 }
 
-export function channelHref(projectId: string): string {
-  return `/app?${new URLSearchParams({ project: projectId, chat: '1' })}`;
+export function channelHref(projectId: string, currentSearch = ''): string {
+  const params = new URLSearchParams();
+  if (currentSearch !== '') {
+    const current = new URLSearchParams(currentSearch);
+    const scenario = current.get('scenario');
+    if (scenario !== null) params.set('scenario', scenario);
+    const sim = current.get('sim');
+    if (sim !== null) params.set('sim', sim);
+    const pane = paneOf(current.get(PANE_PARAM));
+    if (pane !== null && pane !== 'artifact') params.set(PANE_PARAM, pane);
+  }
+  params.set('project', projectId);
+  params.set('chat', '1');
+  return `/app?${params.toString()}`;
 }
 
 export function useChannelOf(): (threadId: string) => Channel | undefined {

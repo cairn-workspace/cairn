@@ -1,5 +1,5 @@
 import type { RouteUse, TeamRoutingSettings } from '@cairn/shared';
-import type { ReactNode } from 'react';
+import { type ReactNode, useMemo } from 'react';
 import { Navigate, useLocation, useSearchParams } from 'react-router';
 import { useModelSources, useProjects, useProviders } from '../api/hooks.js';
 import { toModelOptions } from '../api/mappers.js';
@@ -21,7 +21,7 @@ import { SettingsSegmented } from '../components/settings-list.js';
 import { ProjectGlyph } from '../components/shell/sidebar-project.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
-import { PageShell } from '../pages/shell.js';
+import { PageShell, useEmbeddedShellActive } from '../pages/shell.js';
 import { settingsHref } from '../settings/settings-href.js';
 import { legacyAccountsSearch, opensLegacyAccounts } from '../settings/settings-redirect.js';
 import { MODEL_ROUTING_HREF } from './hrefs.js';
@@ -47,6 +47,7 @@ export function resolveModelRoutingTab(
 }
 
 const EMPTY_SETTINGS: TeamRoutingSettings = { rules: [], policies: [] };
+const EMPTY_LIST: never[] = [];
 
 const GRAPH_LEAD_USES: readonly RouteUse[] = ['coordinator', 'session', 'review'];
 
@@ -59,15 +60,16 @@ function RoutingContent() {
   const { live, teamId } = useLiveData();
   const activeTab = resolveModelRoutingTab(searchParams, location.hash);
 
+  const active = useEmbeddedShellActive();
   const providersQ = useProviders(teamId, live);
-  const routingQ = useModelRouting(teamId, live);
+  const routingQ = useModelRouting(teamId, live, active);
   const settingsQ = useRoutingSettings(teamId, live);
   const sourcesQ = useModelSources(teamId, live);
   const projectsQ = useProjects(teamId, live);
 
   const providers = live
-    ? (providersQ.data?.providers ?? [])
-    : (fixture.resources?.providers ?? []);
+    ? (providersQ.data?.providers ?? EMPTY_LIST)
+    : (fixture.resources?.providers ?? EMPTY_LIST);
   const { hosts: accountHosts } = useAccountHosts();
   const accountVendors = listedVendors(accountHosts).length;
   const providerCount = accountVendors + providers.length;
@@ -77,65 +79,85 @@ function RoutingContent() {
       ? routingQ.data
       : undefined
     : fixtureAccounts?.routing;
-  const targets = routingTargets({ providers, routing });
+  const targets = useMemo(() => routingTargets({ providers, routing }), [providers, routing]);
   const settings = live
     ? Array.isArray(settingsQ.data?.rules)
       ? settingsQ.data
       : EMPTY_SETTINGS
     : (fixture.resources?.routingSettings ?? EMPTY_SETTINGS);
-  const options = toModelOptions(
-    live ? (sourcesQ.data?.sources ?? []) : (fixture.resources?.providerSources ?? []),
+  const rawSources = live
+    ? (sourcesQ.data?.sources ?? EMPTY_LIST)
+    : (fixture.resources?.providerSources ?? EMPTY_LIST);
+  const options = useMemo(() => toModelOptions(rawSources), [rawSources]);
+  const projects = projectsQ.data ?? EMPTY_LIST;
+  const projectChoices = useMemo(
+    () =>
+      projects.flatMap((project) => {
+        const choice = project.modelOverrides?.coordinator;
+        return choice == null
+          ? []
+          : [
+              {
+                id: `${project.id}:coordinator`,
+                projectId: project.id,
+                name: `${project.name} · Coordinator`,
+                choice,
+              },
+            ];
+      }),
+    [projects],
   );
-  const projects = projectsQ.data ?? [];
-  const projectChoices = projects.flatMap((project) => {
-    const choice = project.modelOverrides?.coordinator;
-    return choice == null
-      ? []
-      : [
-          {
-            id: `${project.id}:coordinator`,
-            projectId: project.id,
-            name: `${project.name} · Coordinator`,
-            choice,
-          },
-        ];
-  });
-  const leads = new Map<string, ReactNode>([
-    ...GRAPH_LEAD_USES.map((use) => [use, <RouteUseGlyph key={use} use={use} />] as const),
-    ...projects.map(
-      (project) =>
-        [
-          `project:${project.id}:coordinator`,
-          <ProjectGlyph
-            key={project.id}
-            icon={project.icon}
-            name={project.name}
-            className="size-4"
-          />,
-        ] as const,
-    ),
-  ]);
   const fixer = useRuleFix();
-  const groups = ruleGraphGroups(settings, targets, options, t, projectChoices).map((group) => ({
-    ...group,
-    nodes: group.nodes.map(({ repair, ...node }) => ({
-      ...node,
-      lead: leads.get(node.id),
-      ...(repair === undefined
-        ? {}
-        : {
-            fix: (
-              <RuleRepairButton
-                repair={repair}
-                label={node.name}
-                size="xs"
-                fixer={fixer}
-                testId={`routing-graph-fix-${node.id}`}
-              />
-            ),
-          }),
-    })),
-  }));
+  const graphTargets = useMemo(
+    () =>
+      activeTab !== 'routing'
+        ? []
+        : targets.map((target) => ({
+            id: target.id,
+            name: target.name,
+            Mark: providerMark(target.record),
+            unavailable: target.unavailable,
+          })),
+    [activeTab, targets],
+  );
+  const groups = useMemo(() => {
+    if (activeTab !== 'routing') return [];
+    const leads = new Map<string, ReactNode>([
+      ...GRAPH_LEAD_USES.map((use) => [use, <RouteUseGlyph key={use} use={use} />] as const),
+      ...projects.map(
+        (project) =>
+          [
+            `project:${project.id}:coordinator`,
+            <ProjectGlyph
+              key={project.id}
+              icon={project.icon}
+              name={project.name}
+              className="size-4"
+            />,
+          ] as const,
+      ),
+    ]);
+    return ruleGraphGroups(settings, targets, options, t, projectChoices).map((group) => ({
+      ...group,
+      nodes: group.nodes.map(({ repair, ...node }) => ({
+        ...node,
+        lead: leads.get(node.id),
+        ...(repair === undefined
+          ? {}
+          : {
+              fix: (
+                <RuleRepairButton
+                  repair={repair}
+                  label={node.name}
+                  size="xs"
+                  fixer={fixer}
+                  testId={`routing-graph-fix-${node.id}`}
+                />
+              ),
+            }),
+      })),
+    }));
+  }, [activeTab, fixer, options, projectChoices, projects, settings, t, targets]);
 
   const switchTab = (next: ModelRoutingTab) => {
     setSearchParams(
@@ -205,15 +227,7 @@ function RoutingContent() {
             >
               {groups.length > 0 && (
                 <section data-testid="routing-section" className="min-w-0 overflow-x-auto">
-                  <RoutingGraph
-                    groups={groups}
-                    targets={targets.map((target) => ({
-                      id: target.id,
-                      name: target.name,
-                      Mark: providerMark(target.record),
-                      unavailable: target.unavailable,
-                    }))}
-                  />
+                  <RoutingGraph groups={groups} targets={graphTargets} />
                 </section>
               )}
             </QueryBoundary>

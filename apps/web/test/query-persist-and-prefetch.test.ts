@@ -291,12 +291,12 @@ describe('Slice 3: hover/idle prefetch and list-to-detail cache seeding', () => 
 });
 
 describe('Slice 3: Settings keep-alive order and scroll restoration', () => {
-  test('keeps visited panels in state while always placing active section first in DOM order and restores scrollTop', () => {
+  test('keeps visited panels in stable first-visit DOM order and restores scrollTop', () => {
     const visit1 = planVisitedSettingsPanels([], 'routing');
     expect(visit1).toEqual(['routing']);
 
     const visit2 = planVisitedSettingsPanels(visit1, 'machines');
-    expect(visit2).toEqual(['machines', 'routing']);
+    expect(visit2).toEqual(['routing', 'machines']);
 
     const visit3 = planVisitedSettingsPanels(visit2, 'routing');
     expect(visit3).toEqual(['routing', 'machines']);

@@ -12,9 +12,10 @@ import type { QueryKey } from '@tanstack/react-query';
 export type StreamQueryEvent =
   | { type: 'todo'; teamId: string; doc: TodoRecord; previous?: TodoRecord | undefined }
   | {
-      type: 'notification' | 'machine_presence' | 'computer.state' | 'chief.updated';
+      type: 'notification' | 'computer.state' | 'chief.updated';
       teamId: string;
     }
+  | { type: 'machine_presence'; teamId: string; facets?: readonly string[] }
   | { type: 'project.updated'; teamId: string; projectId: string }
   | {
       type: 'message';
@@ -135,6 +136,42 @@ function searchEffect(
   return previous === false && current === false ? 'ignore' : 'stale';
 }
 
+const PRESENCE_ACCOUNT_OR_RUNTIME_FACETS = new Set(['online', 'accounts', 'runtimes']);
+const PRESENCE_COMPUTER_FACETS = new Set(['online', 'desktop']);
+
+function machinePresenceEffect(
+  kind: unknown,
+  id: unknown,
+  teamId: string,
+  facets: readonly string[] | undefined,
+): QueryEffect {
+  if (id !== teamId) return 'ignore';
+  if (facets === undefined || facets.length === 0) {
+    return kind === 'machines' ||
+      kind === 'server-accounts' ||
+      kind === 'model-sources' ||
+      kind === 'computers' ||
+      kind === 'model-routing' ||
+      kind === 'chief' ||
+      kind === 'chiefThreads'
+      ? 'cancel'
+      : 'ignore';
+  }
+  if (kind === 'machines') return 'cancel';
+  if (kind === 'computers') {
+    return facets.some((facet) => PRESENCE_COMPUTER_FACETS.has(facet)) ? 'cancel' : 'ignore';
+  }
+  if (kind === 'server-accounts' || kind === 'model-sources' || kind === 'model-routing') {
+    return facets.some((facet) => PRESENCE_ACCOUNT_OR_RUNTIME_FACETS.has(facet))
+      ? 'cancel'
+      : 'ignore';
+  }
+  if (kind === 'chief' || kind === 'chiefThreads') {
+    return facets.includes('online') ? 'cancel' : 'ignore';
+  }
+  return 'ignore';
+}
+
 export function streamEventQueryEffect(
   event: StreamQueryEvent,
   [kind, id]: QueryKey,
@@ -169,16 +206,7 @@ export function streamEventQueryEffect(
         ? 'cancel'
         : 'ignore';
     case 'machine_presence':
-      return id === event.teamId &&
-        (kind === 'machines' ||
-          kind === 'server-accounts' ||
-          kind === 'model-sources' ||
-          kind === 'computers' ||
-          kind === 'model-routing' ||
-          kind === 'chief' ||
-          kind === 'chiefThreads')
-        ? 'cancel'
-        : 'ignore';
+      return machinePresenceEffect(kind, id, event.teamId, event.facets);
     case 'computer.state':
       return kind === 'computers' && id === event.teamId ? 'cancel' : 'ignore';
     case 'chief.updated':

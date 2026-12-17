@@ -234,7 +234,8 @@ export function useComposerModel(
   { row = null, mark = false }: { row?: ModelRow | null; mark?: MarkMode } = {},
 ): { chip: ReactNode; menuRow: ReactNode } {
   const { t } = useI18n();
-  const { options, ready } = useModelCatalog();
+  const needsCatalog = control !== null && (narrow || row !== null || mark !== false);
+  const { options, ready } = useModelCatalog(needsCatalog);
   const [open, setOpen] = useState(false);
   if (control === null) return { chip: null, menuRow: null };
   const model = control.model;

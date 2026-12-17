@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useServerVersion } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { formatServerVersion } from '../board/remote-update-toast.js';
@@ -6,63 +6,40 @@ import { SETTINGS_SECTION_TITLE_CLS, SettingsPanel } from '../components/setting
 import { ToggleSwitch } from '../components/toggle-switch.js';
 import { Button } from '../components/ui/button.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
-import {
-  type DesktopHostStatus,
-  type DesktopMacosUnlockStatus,
-  desktopHost,
-  desktopMacosUnlock,
-} from '../desktop-shell.js';
+import { desktopHost, desktopMacosUnlock } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
+import { useEmbeddedShellActive } from '../pages/embedded-shell.js';
+import {
+  useCachedHostStatus,
+  useCachedMacosUnlockStatus,
+  writeCachedHostStatus,
+  writeCachedMacosUnlockStatus,
+} from './desktop-host-cache.js';
 import { HostChangeDialog, hostOriginOf } from './host-change-dialog.js';
 
 export function DesktopHostPanel() {
   const { t } = useI18n();
   const { live } = useLiveData();
+  const active = useEmbeddedShellActive();
   const bridge = desktopHost();
   const unlockBridge = desktopMacosUnlock();
-  const [status, setStatus] = useState<DesktopHostStatus | null>(null);
-  const [unlockStatus, setUnlockStatus] = useState<DesktopMacosUnlockStatus | null>(null);
+  const status = useCachedHostStatus(bridge);
+  const unlockStatus = useCachedMacosUnlockStatus(unlockBridge);
   const [unlockEditing, setUnlockEditing] = useState(false);
-  const [unlockUsername, setUnlockUsername] = useState('');
+  const [unlockUsername, setUnlockUsername] = useState(
+    () => unlockStatus?.username ?? unlockStatus?.defaultUsername ?? '',
+  );
+  const unlockUsernameDirty = useRef(false);
   const [unlockPassword, setUnlockPassword] = useState('');
   const [unlockBusy, setUnlockBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [changing, setChanging] = useState(false);
-  const serverVersion = useServerVersion(live);
+  const serverVersion = useServerVersion(live, active);
 
   useEffect(() => {
-    if (bridge === null) return;
-    let active = true;
-    void bridge
-      .status()
-      .then((next) => {
-        if (active && next !== null) setStatus(next);
-      })
-      .catch(() => {
-        if (active) setStatus(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [bridge]);
-
-  useEffect(() => {
-    if (unlockBridge === null) return;
-    let active = true;
-    void unlockBridge
-      .status()
-      .then((next) => {
-        if (!active || next === null) return;
-        setUnlockStatus(next);
-        setUnlockUsername(next.username ?? next.defaultUsername ?? '');
-      })
-      .catch(() => {
-        if (active) setUnlockStatus(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [unlockBridge]);
+    if (unlockStatus === null || unlockUsernameDirty.current) return;
+    setUnlockUsername(unlockStatus.username ?? unlockStatus.defaultUsername ?? '');
+  }, [unlockStatus]);
 
   const showHost = bridge !== null && status !== null;
   const showUnlock = unlockBridge !== null && unlockStatus?.supported === true;
@@ -76,7 +53,7 @@ export function DesktopHostPanel() {
     setBusy(true);
     try {
       const next = await bridge.setResident(checked);
-      if (next !== null) setStatus(next);
+      if (next !== null) writeCachedHostStatus(bridge, next);
     } catch (error) {
       toastError(t('更新常驻主机设置失败，请重试。'), error);
     } finally {
@@ -87,6 +64,7 @@ export function DesktopHostPanel() {
   const handleUnlockToggle = async (checked: boolean) => {
     if (unlockBridge === null || unlockBusy) return;
     if (checked) {
+      unlockUsernameDirty.current = false;
       setUnlockUsername(unlockStatus?.username ?? unlockStatus?.defaultUsername ?? '');
       setUnlockPassword('');
       setUnlockEditing(true);
@@ -95,7 +73,8 @@ export function DesktopHostPanel() {
     setUnlockBusy(true);
     try {
       const next = await unlockBridge.clear();
-      setUnlockStatus(next);
+      unlockUsernameDirty.current = false;
+      writeCachedMacosUnlockStatus(unlockBridge, next);
       setUnlockEditing(false);
       setUnlockPassword('');
       toastSuccess(t('已从本机 macOS Keychain 清除解锁凭据'));
@@ -118,9 +97,10 @@ export function DesktopHostPanel() {
         ...(unlockUsername.trim() !== '' ? { username: unlockUsername.trim() } : {}),
         password: unlockPassword,
       });
+      unlockUsernameDirty.current = false;
       setUnlockPassword('');
       setUnlockEditing(false);
-      setUnlockStatus(next);
+      writeCachedMacosUnlockStatus(unlockBridge, next);
       toastSuccess(t('已保存到本机 macOS Keychain'));
     } catch (error) {
       toastError(t('保存到本机 macOS Keychain 失败，请重试。'), error);
@@ -202,7 +182,10 @@ export function DesktopHostPanel() {
                     type="text"
                     autoComplete="off"
                     value={unlockUsername}
-                    onChange={(e) => setUnlockUsername(e.target.value)}
+                    onChange={(e) => {
+                      unlockUsernameDirty.current = true;
+                      setUnlockUsername(e.target.value);
+                    }}
                     placeholder={t('macOS 用户名')}
                     aria-label={t('macOS 用户名')}
                     data-testid="desktop-macos-unlock-username"
@@ -284,7 +267,7 @@ export function DesktopHostPanel() {
           status={status}
           bridge={bridge}
           onClose={() => setChanging(false)}
-          onStatus={setStatus}
+          onStatus={(next) => writeCachedHostStatus(bridge, next)}
         />
       )}
     </SettingsPanel>

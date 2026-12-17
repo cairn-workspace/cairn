@@ -17,7 +17,7 @@ export interface ModelControl {
   choose: (model: TopModel | null) => void;
 }
 
-export function useModelCatalog(): {
+export function useModelCatalog(enabled = true): {
   options: ModelOption[];
   favorites: TopModel[];
   ready: boolean;
@@ -25,8 +25,8 @@ export function useModelCatalog(): {
 } {
   const { live, teamId } = useLiveData();
   const [params] = useSearchParams();
-  const sourcesQ = useModelSources(teamId, live);
-  const favoritesQ = useFrequentModels(teamId, live);
+  const sourcesQ = useModelSources(teamId, live && enabled);
+  const favoritesQ = useFrequentModels(teamId, live && enabled);
   if (live) {
     return {
       options: toModelOptions(sourcesQ.data?.sources ?? []),
@@ -48,7 +48,7 @@ function useFixtureModel(enabled: boolean): {
   model: ConversationModel | null;
   choose: (model: TopModel | null) => void;
 } {
-  const { options } = useModelCatalog();
+  const { options } = useModelCatalog(enabled);
   const [params] = useSearchParams();
   const [choice, setChoice] = useState<TopModel | null>(null);
   const first = options[0];
@@ -75,6 +75,16 @@ function optimistic(prior: ConversationModel, choice: TopModel | null): Conversa
         ? prior.projectDefault
         : { provider: choice.provider, modelId: choice.modelId },
   };
+}
+
+function isConversationModel(value: unknown): value is ConversationModel {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    'next' in value &&
+    'choice' in value
+  );
 }
 
 export function useThreadModelControl(
@@ -122,7 +132,8 @@ export function useThreadModelControl(
     };
   }
   if (threadId === null) return null;
-  const model = chiefQ.data?.conversationModel ?? null;
+  const rawModel = chiefQ.data?.conversationModel;
+  const model = isConversationModel(rawModel) ? rawModel : null;
   if (model === null && !noModel) return null;
   return {
     model,
@@ -185,7 +196,7 @@ function useScopedModelControl(
   });
   if (id === null) return null;
   if (!live) return { model: fixture.model, noModel: false, choose: fixture.choose };
-  const model = modelQ.data ?? null;
+  const model = isConversationModel(modelQ.data) ? modelQ.data : null;
   if (model === null) return null;
   return { model, noModel: false, choose: (choice) => save.mutate(choice) };
 }

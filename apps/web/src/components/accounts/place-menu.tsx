@@ -2,7 +2,7 @@ import type { MachineRecord } from '@cairn/shared';
 import { ChevronLeft, ChevronRight, Laptop, Plus, Server } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { isCoordinatorHost, useAccountHosts } from '../../api/runner-accounts.js';
+import { hostOfMachine, useAccountHosts } from '../../api/runner-accounts.js';
 import { useNarrow } from '../../board/use-narrow.js';
 import { useI18n } from '../../i18n/provider.js';
 import { settingsHref } from '../../settings/settings-href.js';
@@ -33,8 +33,8 @@ function HostGlyph({ kind }: { kind: MachineRecord['kind'] }) {
  * lists runners, so the Coordinator's accounts, kept in Settings › 模型 › 服务商, raise no dot here.
  */
 export function usePlacesNeedYou(): boolean {
-  const { hosts } = useAccountHosts();
-  return hosts.some((host) => !isCoordinatorHost(host) && hostNeedsYou(host));
+  const { hosts } = useAccountHosts({ includeServer: false });
+  return hosts.some((host) => hostNeedsYou(host));
 }
 
 /**
@@ -54,13 +54,12 @@ export function PlaceMenu({
   const { t } = useI18n();
   const navigate = useNavigate();
   const narrow = useNarrow();
-  const { hosts } = useAccountHosts();
   const [drill, setDrill] = useState<string | null>(null);
   const now = Date.now();
   const places = machines.map((machine) => ({
     id: machine.id,
     machine,
-    host: hosts.find((host) => host.id === machine.id) ?? null,
+    host: hostOfMachine(machine),
   }));
   const drilled = narrow ? places.find((place) => place.id === drill)?.host : undefined;
   const openMachines = () => navigate({ pathname: settingsHref('machines'), search });

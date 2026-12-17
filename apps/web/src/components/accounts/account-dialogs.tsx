@@ -6,7 +6,6 @@ import { type ReactNode, useEffect, useId, useState } from 'react';
 import { ApiError } from '../../api/client.js';
 import { useLiveData } from '../../api/provider.js';
 import {
-  type AccountHost,
   type AccountRunningSession,
   patchAccountSwitchSettings,
   useAccountCalls,
@@ -36,14 +35,12 @@ import { listedVendors, VENDOR_MARKS } from './account-vendors.js';
 /** Renders whichever account dialog is open. Mounted once at the app root and once inside Settings, whichever is on top. */
 export function AccountDialogsHost() {
   const dialog = useAccountDialog();
-  const { hosts } = useAccountHosts();
   if (dialog === null) return null;
   if (dialog.kind === 'login')
     return (
       <LoginDialog
         key={`${dialog.vendor}:${dialog.hostId}:${dialog.reloginAccountId}`}
         dialog={dialog}
-        hosts={hosts}
       />
     );
   return <SwitchPromptDialog key={`${dialog.hostId}:${dialog.next}`} dialog={dialog} />;
@@ -236,14 +233,9 @@ function errorText(error: unknown): string {
   return String(error);
 }
 
-function LoginDialog({
-  dialog,
-  hosts,
-}: {
-  dialog: Extract<AccountDialog, { kind: 'login' }>;
-  hosts: AccountHost[];
-}) {
+function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login' }> }) {
   const { t } = useI18n();
+  const { hosts } = useAccountHosts();
   const calls = useAccountCalls();
   const switchAccount = useSwitchAccount();
   const relogin = dialog.reloginAccountId;

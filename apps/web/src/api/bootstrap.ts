@@ -15,6 +15,7 @@ import type {
   UserRecord,
 } from '@cairn/shared';
 import type { QueryClient } from '@tanstack/react-query';
+import { globalCoordinatorThread } from '../chief/coordinator-load.js';
 import { BOOTSTRAP_QUERY_KEY } from './bootstrap-key.js';
 import { FREQUENT_MODELS_KEY } from './frequent-models.js';
 import {
@@ -98,6 +99,10 @@ export function hydrateBootstrapCache(
   qc.setQueryData(['todos', teamId, 'archived'], payload.archivedTodos, opts);
   qc.setQueryData(tasksQueryKey(teamId), payload.tasks, opts);
   qc.setQueryData(['chief', teamId, null], payload.chief, opts);
+  const globalThread = globalCoordinatorThread(payload.chiefThreads);
+  if (globalThread !== null) {
+    qc.setQueryData(['chief', teamId, globalThread.id], payload.chief, opts);
+  }
   qc.setQueryData(['chiefThreads', teamId], payload.chiefThreads, opts);
   qc.setQueryData(['machines', teamId], payload.machines, opts);
   qc.setQueryData(['providers', teamId], payload.providers, opts);

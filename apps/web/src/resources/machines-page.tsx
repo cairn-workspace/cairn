@@ -10,7 +10,7 @@ import { SETTINGS_SECTION_TITLE_CLS, SettingsPanel } from '../components/setting
 import { Button } from '../components/ui/button.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
-import { PageShell } from '../pages/shell.js';
+import { PageShell, useEmbeddedShellActive } from '../pages/shell.js';
 import { CreateMachineDialog } from './create-machine-dialog.js';
 import { DesktopHostPanel } from './desktop-host-panel.js';
 import { MACHINES_HREF } from './hrefs.js';
@@ -22,6 +22,7 @@ export function MachinesPage() {
   const [searchParams] = useSearchParams();
   const fixture = resolveScenario(searchParams);
   const { live, teamId } = useLiveData();
+  const active = useEmbeddedShellActive();
   const machinesQ = useMachines(teamId, live);
   const rawMachines = live
     ? mapMachines(machinesQ.data ?? [])
@@ -101,7 +102,11 @@ export function MachinesPage() {
         </QueryBoundary>
         <DesktopHostPanel />
       </div>
-      <CreateMachineDialog open={addOpen} onClose={() => setAddOpen(false)} teamId={teamId} />
+      <CreateMachineDialog
+        open={addOpen && active}
+        onClose={() => setAddOpen(false)}
+        teamId={teamId}
+      />
     </PageShell>
   );
 }

@@ -1,5 +1,6 @@
 import { cn } from 'cn';
 import {
+  Children,
   Fragment,
   forwardRef,
   type HTMLAttributes,
@@ -13,9 +14,15 @@ import {
   useRef,
   useState,
 } from 'react';
-import { type Components, Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
+import { type Components, type ScrollerProps, Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 
 export const SNAP_BOTTOM_DEADBAND_PX = 2;
+
+const virtuosoPinnedScrollers = new WeakMap<HTMLElement, () => boolean>();
+
+export function isVirtuosoScrollPinned(node: HTMLElement): boolean {
+  return virtuosoPinnedScrollers.get(node)?.() === true;
+}
 
 export function shouldSnapToBottom(
   scrollTop: number,
@@ -198,41 +205,128 @@ const VIRTUALIZE_MIN_ROWS = 21;
 interface ListContext {
   listTestId?: string | undefined;
   listClassName?: string | undefined;
+  layoutVersion?: number;
   onListElement?: (el: HTMLDivElement | null) => void;
+  onListLayout?: (el: HTMLDivElement) => void;
+  onScrollerLayout?: (scrollerHeight: string | number) => void;
 }
+
+function areKeysEqual(
+  prev: readonly (string | number)[],
+  next: readonly (string | number)[],
+): boolean {
+  if (prev === next) return true;
+  if (prev.length !== next.length) return false;
+  for (let i = 0; i < prev.length; i += 1) {
+    if (prev[i] !== next[i]) return false;
+  }
+  return true;
+}
+
+function syncScrollerMinHeight(
+  el: HTMLDivElement,
+  clientHeight: number,
+  allowShrink: boolean,
+): number | null {
+  const scroller = el.parentElement?.parentElement;
+  if (scroller == null || !scroller.hasAttribute('data-virtuoso-scroller')) return null;
+  const declaredHeight = Number.parseFloat(
+    scroller.style.height || scroller.style.getPropertyValue('height'),
+  );
+  if (!Number.isFinite(declaredHeight) || declaredHeight <= 0) return null;
+  const actualHeight = Math.ceil(el.getBoundingClientRect().height);
+  const currentMin = Number.parseFloat(scroller.style.getPropertyValue('min-height'));
+  const maxSafeMin = declaredHeight + Math.max(0, clientHeight - 200);
+  if (el.childElementCount > 0 && actualHeight > declaredHeight) {
+    const nextMin = Math.min(actualHeight, maxSafeMin);
+    if (nextMin > declaredHeight) {
+      if (currentMin !== nextMin) {
+        scroller.style.setProperty('min-height', `${nextMin}px`);
+      }
+    } else if (Number.isFinite(currentMin) && currentMin > 0) {
+      scroller.style.removeProperty('min-height');
+    }
+  } else if (
+    Number.isFinite(currentMin) &&
+    currentMin > 0 &&
+    (allowShrink || el.childElementCount === 0 || declaredHeight >= currentMin)
+  ) {
+    scroller.style.removeProperty('min-height');
+  }
+  return declaredHeight;
+}
+
+const VirtuosoScroller = forwardRef<HTMLDivElement, ScrollerProps & { context?: ListContext }>(
+  function VirtuosoScroller({ context, ...props }, ref) {
+    const onScrollerLayoutRef = useRef(context?.onScrollerLayout);
+    onScrollerLayoutRef.current = context?.onScrollerLayout;
+    const scrollerHeight = props.style?.height;
+    useLayoutEffect(() => {
+      if (scrollerHeight !== undefined) {
+        onScrollerLayoutRef.current?.(scrollerHeight);
+      }
+    }, [scrollerHeight]);
+    return <div {...props} ref={ref} />;
+  },
+);
 
 const VirtuosoList = forwardRef<
   HTMLDivElement,
   HTMLAttributes<HTMLDivElement> & { context?: ListContext }
 >(function VirtuosoList({ context, className, style, ...props }, ref) {
-  const setRef = useCallback(
-    (node: HTMLDivElement | null) => {
-      if (typeof ref === 'function') {
-        ref(node);
-      } else if (ref != null) {
-        ref.current = node;
-      }
-      context?.onListElement?.(node);
-    },
-    [ref, context],
-  );
+  const nodeRef = useRef<HTMLDivElement | null>(null);
+  const onListElement = context?.onListElement;
+  const onListElementRef = useRef(onListElement);
+  onListElementRef.current = onListElement;
+  const onListLayoutRef = useRef(context?.onListLayout);
+  onListLayoutRef.current = context?.onListLayout;
+  const prevForwardRef = useRef(ref);
+  useLayoutEffect(() => {
+    if (prevForwardRef.current === ref) return;
+    const prev = prevForwardRef.current;
+    const node = nodeRef.current;
+    if (typeof prev === 'function') prev(null);
+    else if (prev != null) prev.current = null;
+    if (typeof ref === 'function') ref(node);
+    else if (ref != null) ref.current = node;
+    prevForwardRef.current = ref;
+  }, [ref]);
+  const paddingTop = style?.paddingTop;
+  const paddingBottom = style?.paddingBottom;
+  const marginTop = style?.marginTop;
+  const childCount = Children.count(props.children);
+  const layoutVersion = context?.layoutVersion ?? 0;
+  useLayoutEffect(() => {
+    if (nodeRef.current !== null) {
+      onListLayoutRef.current?.(nodeRef.current);
+    }
+  }, [paddingTop, paddingBottom, marginTop, childCount, layoutVersion]);
+  const setRef = useCallback((node: HTMLDivElement | null) => {
+    nodeRef.current = node;
+    const curRef = prevForwardRef.current;
+    if (typeof curRef === 'function') curRef(node);
+    else if (curRef != null) curRef.current = node;
+    onListElementRef.current?.(node);
+  }, []);
+  const fallbackTestId = (props as { 'data-testid'?: string })['data-testid'];
   return (
     <div
+      {...props}
       ref={setRef}
-      data-testid={context?.listTestId}
+      data-testid={context?.listTestId ?? fallbackTestId}
       className={cn(
         'w-full min-w-0 [&>[data-item-index]]:flow-root',
         context?.listClassName,
         className,
       )}
       style={{ ...style, overflowAnchor: 'none', visibility: 'visible' }}
-      {...props}
     />
   );
 });
 
 const virtuosoComponents: Components<unknown, ListContext> = {
   List: VirtuosoList,
+  Scroller: VirtuosoScroller,
 };
 
 export function computePrependedCount(
@@ -287,14 +381,21 @@ export function VirtuosoStream({
   const settledRef = useRef(false);
   const prevFollowOutputRef = useRef(followOutput);
   const justPinnedRef = useRef(false);
+  const userLeftBottomRef = useRef(false);
+  const imperativeScrollToUntilRef = useRef(0);
+  const focusIndexRef = useRef(focusIndex);
+  focusIndexRef.current = focusIndex;
   const lastScrollTopRef = useRef<number | null>(null);
+  const lastScrollHeightRef = useRef(0);
+  const minObservedScrollHeightRef = useRef(0);
+  const pendingHeightBounceSnapRef = useRef(false);
+  const allowScrollerShrinkRef = useRef(false);
+  const lastCommitSyncedHeightRef = useRef<number | null>(null);
+  const keysLayoutVersionRef = useRef(0);
   const snapFrameRef = useRef(0);
+  const sawInitialScrollRef = useRef(false);
   const wheelUpGuardRef = useRef(createWheelUpYankGuard());
-  const virtualized = keys.length >= VIRTUALIZE_MIN_ROWS;
-  const virtualizedRef = useRef(virtualized);
-  virtualizedRef.current = virtualized;
   const [initialJumpDone, setInitialJumpDone] = useState(false);
-  const [listElement, setListElement] = useState<HTMLDivElement | null>(null);
   const listElementRef = useRef<HTMLDivElement | null>(null);
   const pendingAnchorRef = useRef<{
     index: string;
@@ -303,6 +404,19 @@ export function VirtuosoStream({
     shifted: boolean;
     appendOnly: boolean;
   } | null>(null);
+  const virtualizedLatchRef = useRef<{ cacheKey: string; virtualized: boolean | null }>({
+    cacheKey,
+    virtualized: keys.length > 0 ? keys.length >= VIRTUALIZE_MIN_ROWS : null,
+  });
+  if (virtualizedLatchRef.current.cacheKey !== cacheKey) {
+    virtualizedLatchRef.current = {
+      cacheKey,
+      virtualized: keys.length > 0 ? keys.length >= VIRTUALIZE_MIN_ROWS : null,
+    };
+  } else if (virtualizedLatchRef.current.virtualized === null && keys.length > 0) {
+    virtualizedLatchRef.current.virtualized = keys.length >= VIRTUALIZE_MIN_ROWS;
+  }
+  const useVirtualized = virtualizedLatchRef.current.virtualized === true;
 
   const captureVisibleAnchor = (untilMs: number, appendOnly: boolean) => {
     if (pendingAnchorRef.current !== null && Date.now() <= pendingAnchorRef.current.until) {
@@ -340,8 +454,17 @@ export function VirtuosoStream({
     settledRef.current = false;
     pendingAnchorRef.current = null;
     justPinnedRef.current = false;
+    userLeftBottomRef.current = false;
+    imperativeScrollToUntilRef.current = 0;
     lastScrollTopRef.current = null;
-  } else if (prevKeysRef.current !== keys) {
+    lastScrollHeightRef.current = 0;
+    minObservedScrollHeightRef.current = 0;
+    pendingHeightBounceSnapRef.current = false;
+    allowScrollerShrinkRef.current = false;
+    lastCommitSyncedHeightRef.current = null;
+    sawInitialScrollRef.current = false;
+    keysLayoutVersionRef.current += 1;
+  } else if (!areKeysEqual(prevKeysRef.current, keys)) {
     const prepended = computePrependedCount(prevKeysRef.current, keys);
     if (prepended > 0) {
       if (!pinBottomRef.current) {
@@ -353,6 +476,8 @@ export function VirtuosoStream({
     } else if (!pinBottomRef.current && settledRef.current) {
       captureVisibleAnchor(600, true);
     }
+    allowScrollerShrinkRef.current = keys.length < prevKeysRef.current.length;
+    keysLayoutVersionRef.current += 1;
   }
   prevKeysRef.current = keys;
 
@@ -370,6 +495,7 @@ export function VirtuosoStream({
   } else if (!prevFollowOutputRef.current && followOutput && initialScroll === 'bottom') {
     pinBottomRef.current = true;
     justPinnedRef.current = true;
+    userLeftBottomRef.current = false;
     wheelUpGuardRef.current.clear();
   }
   prevFollowOutputRef.current = followOutput;
@@ -377,21 +503,52 @@ export function VirtuosoStream({
   const firstItemIndex = firstItemIndexRef.current;
 
   const snapControllerRef = useRef(createBottomSnapController());
-  const lastScrollHeightRef = useRef(0);
   const programmaticScrollRef = useRef(false);
   const programmaticFrameRef = useRef(0);
+
+  const recordObservedScrollHeight = useCallback((sh: number) => {
+    if (!pinBottomRef.current || !settledRef.current || sh <= 0) return;
+    if (minObservedScrollHeightRef.current === 0 || sh < minObservedScrollHeightRef.current) {
+      minObservedScrollHeightRef.current = sh;
+    }
+    if (
+      !allowScrollerShrinkRef.current &&
+      lastScrollHeightRef.current > 0 &&
+      sh < lastScrollHeightRef.current
+    ) {
+      pendingHeightBounceSnapRef.current = true;
+    }
+  }, []);
 
   const snapToBottom = useCallback((): boolean => {
     if (scrollParent === null) return false;
     programmaticScrollRef.current = true;
     const moved = snapControllerRef.current.snap(scrollParent);
-    lastScrollHeightRef.current = scrollParent.scrollHeight;
-    lastScrollTopRef.current = scrollParent.scrollTop;
-    if (programmaticFrameRef.current === 0) {
-      programmaticFrameRef.current = requestAnimationFrame(() => {
-        programmaticFrameRef.current = 0;
-        programmaticScrollRef.current = false;
-      });
+    const sh = scrollParent.scrollHeight;
+    const maxTop = Math.max(0, sh - scrollParent.clientHeight);
+    if (moved || !shouldSnapToBottom(scrollParent.scrollTop, maxTop)) {
+      if (
+        !allowScrollerShrinkRef.current &&
+        lastScrollHeightRef.current > 0 &&
+        sh < lastScrollHeightRef.current
+      ) {
+        pendingHeightBounceSnapRef.current = true;
+      } else {
+        pendingHeightBounceSnapRef.current = false;
+      }
+      lastScrollTopRef.current = scrollParent.scrollTop;
+      lastScrollHeightRef.current = sh;
+      minObservedScrollHeightRef.current = sh;
+    }
+    if (moved) {
+      if (programmaticFrameRef.current === 0) {
+        programmaticFrameRef.current = requestAnimationFrame(() => {
+          programmaticFrameRef.current = 0;
+          programmaticScrollRef.current = false;
+        });
+      }
+    } else if (programmaticFrameRef.current === 0) {
+      programmaticScrollRef.current = false;
     }
     return moved;
   }, [scrollParent]);
@@ -479,14 +636,9 @@ export function VirtuosoStream({
     settledRef.current = false;
     snapControllerRef.current.reset();
     wheelUpGuardRef.current.clear();
+    sawInitialScrollRef.current = false;
     setInitialJumpDone(false);
   }, [cacheKey]);
-
-  useEffect(() => {
-    if (!virtualized) {
-      setInitialJumpDone(false);
-    }
-  }, [virtualized]);
 
   const earlierRef = useRef(earlier);
   earlierRef.current = earlier;
@@ -500,68 +652,199 @@ export function VirtuosoStream({
     current.onLoad();
   }, []);
 
+  const hasRows = keys.length > 0;
+
+  const needsInitialVirtuosoSettle =
+    useVirtualized && initialScroll === 'bottom' && focusIndex === null;
+
   useEffect(() => {
-    if (scrollParent === null || keys.length === 0) return;
-    let frame2 = 0;
-    const frame1 = requestAnimationFrame(() => {
-      if (pinBottomRef.current) snapToBottom();
-      frame2 = requestAnimationFrame(() => {
-        if (pinBottomRef.current) snapToBottom();
-        settledRef.current = true;
-        if (virtualizedRef.current) setInitialJumpDone(true);
-        const curEarlier = earlierRef.current;
+    if (scrollParent === null || !hasRows || settledRef.current) return;
+    const settleFrames = needsInitialVirtuosoSettle ? 5 : 2;
+    let remaining = settleFrames;
+    let yieldBudget = 1;
+    let extra = 0;
+    let prevSh = 0;
+    let frameId = 0;
+    const step = () => {
+      if (sawInitialScrollRef.current && yieldBudget > 0) {
+        sawInitialScrollRef.current = false;
+        yieldBudget -= 1;
+        frameId = requestAnimationFrame(step);
+        return;
+      }
+      sawInitialScrollRef.current = false;
+      const moved = pinBottomRef.current ? snapToBottom() : false;
+      const sh = scrollParent.scrollHeight;
+      const maxTop = Math.max(0, sh - scrollParent.clientHeight);
+      const needsMore =
+        pinBottomRef.current &&
+        (moved ||
+          (prevSh > 0 && sh !== prevSh) ||
+          shouldSnapToBottom(scrollParent.scrollTop, maxTop));
+      prevSh = sh;
+      if (remaining > 1) {
+        remaining -= 1;
+        frameId = requestAnimationFrame(step);
+        return;
+      }
+      remaining = 0;
+      if (needsMore && extra < 12) {
+        extra += 1;
+        frameId = requestAnimationFrame(step);
+        return;
+      }
+      frameId = 0;
+      lastScrollTopRef.current = scrollParent.scrollTop;
+      lastScrollHeightRef.current = sh;
+      minObservedScrollHeightRef.current = sh;
+      settledRef.current = true;
+      setInitialJumpDone(true);
+      const curEarlier = earlierRef.current;
+      if (
+        hasEarlierRef.current &&
+        curEarlier != null &&
+        !curEarlier.loading &&
+        !curEarlier.failed
+      ) {
         if (
-          hasEarlierRef.current &&
-          curEarlier != null &&
-          !curEarlier.loading &&
-          !curEarlier.failed
+          (listElementRef.current?.childElementCount ?? 0) > 0 &&
+          sh <= scrollParent.clientHeight
         ) {
-          if (
-            (listElementRef.current?.childElementCount ?? 0) > 0 &&
-            scrollParent.scrollHeight <= scrollParent.clientHeight
-          ) {
-            maybeLoadEarlier(false);
-          }
+          maybeLoadEarlier(false);
         }
-      });
-    });
-    return () => {
-      cancelAnimationFrame(frame1);
-      if (frame2 !== 0) cancelAnimationFrame(frame2);
+      }
     };
-  }, [scrollParent, keys.length, followOutput, cacheKey, snapToBottom, maybeLoadEarlier]);
+    frameId = requestAnimationFrame(step);
+    return () => {
+      if (frameId !== 0) cancelAnimationFrame(frameId);
+    };
+  }, [scrollParent, hasRows, cacheKey, needsInitialVirtuosoSettle, snapToBottom, maybeLoadEarlier]);
+
+  const resizeObserverRef = useRef<ResizeObserver | null>(null);
+  const observedTargetsRef = useRef<{
+    el: HTMLDivElement;
+    scrollParent: HTMLElement | null;
+  } | null>(null);
+  const attachResizeObserver = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (
+        el !== null &&
+        resizeObserverRef.current !== null &&
+        observedTargetsRef.current?.el === el &&
+        observedTargetsRef.current.scrollParent === scrollParent
+      ) {
+        return;
+      }
+      resizeObserverRef.current?.disconnect();
+      resizeObserverRef.current = null;
+      observedTargetsRef.current = null;
+      if (el === null || typeof ResizeObserver === 'undefined') return;
+      const observer = new ResizeObserver(() => {
+        if (pinBottomRef.current) {
+          if (settledRef.current) {
+            if (scrollParent !== null) {
+              recordObservedScrollHeight(scrollParent.scrollHeight);
+              syncScrollerMinHeight(el, scrollParent.clientHeight, allowScrollerShrinkRef.current);
+            }
+            snapToBottom();
+          }
+          return;
+        }
+        scheduleSnapOrAlign();
+      });
+      observer.observe(el);
+      if (scrollParent !== null) observer.observe(scrollParent);
+      resizeObserverRef.current = observer;
+      observedTargetsRef.current = { el, scrollParent };
+    },
+    [scrollParent, scheduleSnapOrAlign, snapToBottom, recordObservedScrollHeight],
+  );
 
   const handleListElement = useCallback(
     (el: HTMLDivElement | null) => {
       listElementRef.current = el;
-      setListElement((prev) => (prev === el ? prev : el));
-      if (el !== null && pinBottomRef.current && settledRef.current) {
-        scheduleSnapOrAlign();
+      attachResizeObserver(el);
+      if (el !== null && pinBottomRef.current && settledRef.current && scrollParent !== null) {
+        recordObservedScrollHeight(scrollParent.scrollHeight);
+        syncScrollerMinHeight(el, scrollParent.clientHeight, allowScrollerShrinkRef.current);
+        snapToBottom();
       }
     },
-    [scheduleSnapOrAlign],
+    [attachResizeObserver, scrollParent, snapToBottom, recordObservedScrollHeight],
+  );
+
+  const handleListLayout = useCallback(
+    (el: HTMLDivElement) => {
+      if (!pinBottomRef.current || !settledRef.current || scrollParent === null) return;
+      recordObservedScrollHeight(scrollParent.scrollHeight);
+      const declaredHeight = syncScrollerMinHeight(
+        el,
+        scrollParent.clientHeight,
+        allowScrollerShrinkRef.current,
+      );
+      if (declaredHeight !== null) {
+        lastCommitSyncedHeightRef.current = declaredHeight;
+        queueMicrotask(() => {
+          lastCommitSyncedHeightRef.current = null;
+        });
+      }
+      snapToBottom();
+    },
+    [scrollParent, snapToBottom, recordObservedScrollHeight],
+  );
+
+  const handleScrollerLayout = useCallback(
+    (scrollerHeight: string | number) => {
+      if (
+        listElementRef.current === null ||
+        !pinBottomRef.current ||
+        !settledRef.current ||
+        scrollParent === null
+      ) {
+        return;
+      }
+      const parsed =
+        typeof scrollerHeight === 'number' ? scrollerHeight : Number.parseFloat(scrollerHeight);
+      if (Number.isFinite(parsed) && parsed === lastCommitSyncedHeightRef.current) {
+        return;
+      }
+      recordObservedScrollHeight(scrollParent.scrollHeight);
+      syncScrollerMinHeight(
+        listElementRef.current,
+        scrollParent.clientHeight,
+        allowScrollerShrinkRef.current,
+      );
+      snapToBottom();
+    },
+    [scrollParent, snapToBottom, recordObservedScrollHeight],
   );
 
   useEffect(() => {
-    if (listElement === null || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
-      scheduleSnapOrAlign();
-    });
-    observer.observe(listElement);
-    if (scrollParent !== null) observer.observe(scrollParent);
-    return () => observer.disconnect();
-  }, [listElement, scrollParent, scheduleSnapOrAlign]);
+    attachResizeObserver(listElementRef.current);
+  }, [attachResizeObserver]);
+
+  useEffect(
+    () => () => {
+      resizeObserverRef.current?.disconnect();
+      resizeObserverRef.current = null;
+      observedTargetsRef.current = null;
+    },
+    [],
+  );
 
   useEffect(() => {
     if (scrollParent === null || initialScroll !== 'bottom') return;
+    const readPinned = () => pinBottomRef.current;
+    virtuosoPinnedScrollers.set(scrollParent, readPinned);
     const onWheel = (event: WheelEvent) => {
       pendingAnchorRef.current = null;
       lastScrollTopRef.current = scrollParent.scrollTop;
       if (event.deltaY < 0) {
         pinBottomRef.current = false;
+        userLeftBottomRef.current = true;
         settledRef.current = true;
         wheelUpGuardRef.current.arm(scrollParent.scrollTop);
-        if (virtualizedRef.current) setInitialJumpDone(true);
+        setInitialJumpDone(true);
       } else if (event.deltaY > 0) {
         wheelUpGuardRef.current.clear();
       }
@@ -569,14 +852,22 @@ export function VirtuosoStream({
     const onTouchMove = () => {
       pendingAnchorRef.current = null;
       pinBottomRef.current = false;
+      userLeftBottomRef.current = true;
       settledRef.current = true;
-      if (virtualizedRef.current) setInitialJumpDone(true);
+      setInitialJumpDone(true);
     };
     const onScroll = () => {
       if (programmaticScrollRef.current && pinBottomRef.current) {
+        const sh = scrollParent.scrollHeight;
+        lastScrollTopRef.current = scrollParent.scrollTop;
+        lastScrollHeightRef.current = sh;
+        minObservedScrollHeightRef.current = sh;
+        pendingHeightBounceSnapRef.current = false;
         return;
       }
       if (!settledRef.current && pinBottomRef.current) {
+        sawInitialScrollRef.current = true;
+        lastScrollTopRef.current = scrollParent.scrollTop;
         return;
       }
       if (!pinBottomRef.current) {
@@ -606,14 +897,40 @@ export function VirtuosoStream({
         pinBottomRef.current &&
         snapFrameRef.current === 0 &&
         (prevTop === null || currentTop < prevTop - 4);
+      const checkBounceRecover =
+        settledRef.current &&
+        pinBottomRef.current &&
+        snapFrameRef.current === 0 &&
+        pendingHeightBounceSnapRef.current;
       const needsTopLoadCheck = settledRef.current && currentTop <= TOP_LOAD_EDGE;
-      if (!needsScrollUpCheck && !needsTopLoadCheck) return;
+      if (!needsScrollUpCheck && !checkBounceRecover && !needsTopLoadCheck) return;
       const currentHeight = scrollParent.scrollHeight;
+      const prevHeight = lastScrollHeightRef.current;
+      const minObserved = minObservedScrollHeightRef.current;
+      const effectiveMinHeight =
+        minObserved > 0 ? Math.min(currentHeight, minObserved) : currentHeight;
       lastScrollHeightRef.current = currentHeight;
-      if (needsScrollUpCheck) {
+      minObservedScrollHeightRef.current = currentHeight;
+      if (needsScrollUpCheck || checkBounceRecover) {
+        const shrink = prevHeight > 0 ? Math.max(0, prevHeight - effectiveMinHeight) : 0;
+        const maxTop = Math.max(0, currentHeight - scrollParent.clientHeight);
         const gap = currentHeight - currentTop - scrollParent.clientHeight;
-        if (gap > 48) {
-          pinBottomRef.current = false;
+        if (needsScrollUpCheck) {
+          const userScrollUpDist = prevTop === null ? gap : prevTop - currentTop - shrink;
+          if (userScrollUpDist > 48 && gap > 48) {
+            pendingHeightBounceSnapRef.current = false;
+            pinBottomRef.current = false;
+            userLeftBottomRef.current = true;
+          }
+        }
+        if (
+          pinBottomRef.current &&
+          (shrink > 0 || checkBounceRecover || needsScrollUpCheck) &&
+          shouldSnapToBottom(currentTop, maxTop)
+        ) {
+          snapToBottom();
+        } else if (pinBottomRef.current && !shouldSnapToBottom(currentTop, maxTop)) {
+          pendingHeightBounceSnapRef.current = false;
         }
       }
       if (
@@ -623,22 +940,87 @@ export function VirtuosoStream({
         maybeLoadEarlier(false);
       }
     };
+    const prevScrollToDesc = Object.getOwnPropertyDescriptor(scrollParent, 'scrollTo');
+    const baseScrollTo = scrollParent.scrollTo.bind(scrollParent);
+    const guardedScrollTo = (options?: ScrollToOptions | number, y?: number) => {
+      const top = typeof options === 'number' ? y : options?.top;
+      const behavior =
+        typeof options === 'object' && options !== null ? options.behavior : undefined;
+      if (
+        !pinBottomRef.current &&
+        userLeftBottomRef.current &&
+        focusIndexRef.current === null &&
+        behavior !== 'instant' &&
+        Date.now() > imperativeScrollToUntilRef.current
+      ) {
+        return;
+      }
+      if (
+        pinBottomRef.current &&
+        !settledRef.current &&
+        typeof top === 'number' &&
+        Number.isFinite(top) &&
+        top < scrollParent.scrollTop - 20
+      ) {
+        return;
+      }
+      if (
+        pinBottomRef.current &&
+        settledRef.current &&
+        typeof top === 'number' &&
+        Number.isFinite(top)
+      ) {
+        const maxTop = Math.max(0, scrollParent.scrollHeight - scrollParent.clientHeight);
+        if (top < maxTop - SNAP_BOTTOM_DEADBAND_PX) {
+          snapToBottom();
+          return;
+        }
+      }
+      wheelUpGuardRef.current.clear();
+      if (typeof options === 'number') {
+        baseScrollTo(options, y ?? 0);
+      } else {
+        baseScrollTo(options);
+      }
+    };
+    Object.defineProperty(scrollParent, 'scrollTo', {
+      value: guardedScrollTo,
+      configurable: true,
+      writable: true,
+    });
     scrollParent.addEventListener('wheel', onWheel, { passive: true });
     scrollParent.addEventListener('touchmove', onTouchMove, { passive: true });
-    scrollParent.addEventListener('scroll', onScroll, { passive: true });
+    scrollParent.addEventListener('scroll', onScroll, { capture: true, passive: true });
     return () => {
+      if (virtuosoPinnedScrollers.get(scrollParent) === readPinned) {
+        virtuosoPinnedScrollers.delete(scrollParent);
+      }
+      if (prevScrollToDesc !== undefined) {
+        Object.defineProperty(scrollParent, 'scrollTo', prevScrollToDesc);
+      } else {
+        Reflect.deleteProperty(scrollParent, 'scrollTo');
+      }
       scrollParent.removeEventListener('wheel', onWheel);
       scrollParent.removeEventListener('touchmove', onTouchMove);
-      scrollParent.removeEventListener('scroll', onScroll);
+      scrollParent.removeEventListener('scroll', onScroll, { capture: true });
     };
-  }, [scrollParent, initialScroll, maybeLoadEarlier, alignAnchor, scheduleSnapOrAlign]);
+  }, [
+    scrollParent,
+    initialScroll,
+    maybeLoadEarlier,
+    alignAnchor,
+    scheduleSnapOrAlign,
+    snapToBottom,
+  ]);
 
   useImperativeHandle(
     handleRef,
     () => ({
       scrollToIndex: (index, options) => {
-        if (index < 0 || index >= keys.length) return;
+        if (index < 0 || index >= prevKeysRef.current.length) return;
         pendingAnchorRef.current = null;
+        imperativeScrollToUntilRef.current = Date.now() + 1500;
+        userLeftBottomRef.current = false;
         wheelUpGuardRef.current.clear();
         virtuosoRef.current?.scrollToIndex({
           index,
@@ -647,7 +1029,7 @@ export function VirtuosoStream({
         });
       },
     }),
-    [keys.length],
+    [],
   );
 
   useEffect(() => {
@@ -687,17 +1069,40 @@ export function VirtuosoStream({
   const initialTopMostItemIndex = useMemo(
     () =>
       resolveInitialTopMostIndex({
-        virtualized,
+        virtualized: useVirtualized,
         initialScroll,
         focusIndex,
         rowCount: prevKeysRef.current.length,
       }),
-    [cacheKey, focusIndex, initialScroll, virtualized],
+    [cacheKey, focusIndex, initialScroll, useVirtualized],
   );
 
+  const layoutVersion = keysLayoutVersionRef.current;
   const context = useMemo<ListContext>(
-    () => ({ listTestId, listClassName, onListElement: handleListElement }),
-    [listTestId, listClassName, handleListElement],
+    () => ({
+      listTestId,
+      listClassName,
+      layoutVersion,
+      onListElement: handleListElement,
+      onListLayout: handleListLayout,
+      onScrollerLayout: handleScrollerLayout,
+    }),
+    [
+      listTestId,
+      listClassName,
+      layoutVersion,
+      handleListElement,
+      handleListLayout,
+      handleScrollerLayout,
+    ],
+  );
+
+  const increaseViewportBy = useMemo(
+    () => ({
+      top: Math.min(overscan * 40, 240),
+      bottom: 360,
+    }),
+    [overscan],
   );
 
   const computeItemKey = useCallback(
@@ -731,15 +1136,27 @@ export function VirtuosoStream({
 
   const handleTotalListHeightChanged = useCallback(() => {
     if (pinBottomRef.current) {
-      scheduleSnapOrAlign();
+      if (settledRef.current) {
+        if (scrollParent !== null) {
+          recordObservedScrollHeight(scrollParent.scrollHeight);
+          if (listElementRef.current !== null) {
+            syncScrollerMinHeight(
+              listElementRef.current,
+              scrollParent.clientHeight,
+              allowScrollerShrinkRef.current,
+            );
+          }
+        }
+        snapToBottom();
+      }
     } else {
       alignAnchor();
     }
-  }, [scheduleSnapOrAlign, alignAnchor]);
+  }, [scrollParent, snapToBottom, alignAnchor, recordObservedScrollHeight]);
 
-  if (scrollParent === null || keys.length === 0) return null;
+  if (scrollParent === null || !hasRows) return null;
 
-  if (keys.length < VIRTUALIZE_MIN_ROWS) {
+  if (!useVirtualized) {
     return (
       <div
         ref={handleListElement}
@@ -763,10 +1180,7 @@ export function VirtuosoStream({
       firstItemIndex={firstItemIndex}
       initialTopMostItemIndex={initialJumpDone ? undefined : initialTopMostItemIndex}
       defaultItemHeight={defaultItemHeight}
-      increaseViewportBy={{
-        top: Math.min(overscan * 40, 240),
-        bottom: 900,
-      }}
+      increaseViewportBy={increaseViewportBy}
       computeItemKey={computeItemKey}
       itemContent={itemContent}
       startReached={handleStartReached}

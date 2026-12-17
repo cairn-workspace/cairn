@@ -85,6 +85,17 @@ function optionClass(option: SegmentedOption<string>) {
   );
 }
 
+export function segmentedOptionsSignature<T extends string>(
+  options: readonly SegmentedOption<T>[],
+): string {
+  return options
+    .map(
+      (option) =>
+        `${option.value}\u0000${option.label ?? option.ariaLabel ?? ''}\u0000${option.disabled === true ? '1' : '0'}`,
+    )
+    .join('\u0001');
+}
+
 function OptionContent({ option }: { option: SegmentedOption<string> }) {
   return (
     <>
@@ -124,30 +135,31 @@ export function SegmentedTabs<T extends string>({
     const frame = window.requestAnimationFrame(() => setPillReady(true));
     return () => window.cancelAnimationFrame(frame);
   }, [sliding]);
+  const activeIndex = options.findIndex((option) => option.value === value);
+  const optionsSignature = segmentedOptionsSignature(options);
   useLayoutEffect(() => {
     const el = indicatorRef.current;
     const stretchEl = stretchRef.current;
-    if (!sliding || el === null || stretchEl === null) return;
-    const index = options.findIndex((option) => option.value === value);
+    if (!sliding || el === null || stretchEl === null || optionsSignature === '') return;
     const width = el.offsetWidth;
     const prev = prevSelectionRef.current;
     if (
       prev !== null &&
-      index >= 0 &&
+      activeIndex >= 0 &&
       prev.index >= 0 &&
-      prev.index !== index &&
+      prev.index !== activeIndex &&
       !prefersReducedMotion() &&
       typeof stretchEl.animate === 'function'
     ) {
       const approxStep = Math.max(width, prev.width, 56);
-      const travel = Math.abs(index - prev.index) * approxStep;
+      const travel = Math.abs(activeIndex - prev.index) * approxStep;
       stretchEl.animate(computePillStretchTransform(0, travel, prev.width, width || approxStep), {
         duration: 220,
         easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
       });
     }
-    prevSelectionRef.current = { index, width };
-  }, [value, sliding, options]);
+    prevSelectionRef.current = { index: activeIndex, width };
+  }, [value, activeIndex, sliding, optionsSignature]);
   return (
     <Tabs className="contents" value={value} onValueChange={(next: unknown) => onChange(next as T)}>
       <TabsList
@@ -218,6 +230,7 @@ export function SegmentedRadio<T extends string>({
   const enabled = options.flatMap((option, index) => (option.disabled === true ? [] : [index]));
   const checkedIndex = options.findIndex((option) => option.value === value);
   const tabStop = checkedIndex >= 0 ? checkedIndex : (enabled[0] ?? -1);
+  const optionsSignature = segmentedOptionsSignature(options);
   const measure = useCallback(
     (animate: boolean) => {
       const tops = refs.current.flatMap((el) => (el == null ? [] : [el.offsetTop]));
@@ -247,9 +260,16 @@ export function SegmentedRadio<T extends string>({
     [checkedIndex],
   );
   useLayoutEffect(() => {
+    refs.current.length = options.length;
+    if (optionsSignature === '') {
+      setWrapped(false);
+      setPill(null);
+      mounted.current = true;
+      return;
+    }
     measure(mounted.current);
     mounted.current = true;
-  }, [measure, options]);
+  }, [measure, optionsSignature, options.length]);
   useLayoutEffect(() => {
     const track = trackRef.current;
     if (track == null) return;
@@ -328,7 +348,11 @@ export function SegmentedRadio<T extends string>({
           <Button
             key={option.value}
             ref={(el) => {
-              refs.current[index] = el;
+              if (el === null) {
+                if (index < refs.current.length) refs.current[index] = null;
+              } else {
+                refs.current[index] = el;
+              }
             }}
             variant="ghost"
             role="radio"

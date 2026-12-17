@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
   useApiMutations,
@@ -40,6 +40,7 @@ import { QuotaNotice, quotaNoticeFingerprint, quotaNoticeInfo } from '../board/q
 import { SheetTitleRow } from '../board/sheet-toolbar-slot.js';
 import { useTasksView } from '../board/use-tasks-view.js';
 import { useChiefRoot } from '../chief/chief-root.js';
+import type { QueryLike } from '../components/query-state.js';
 import { SHEET, SHEET_ROW } from '../components/sheet.js';
 import { toastError } from '../components/ui/toaster.js';
 import { withoutClosed } from '../fixtures/deletions.js';
@@ -52,7 +53,7 @@ import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { SearchPanel, useSearchState } from '../overlay/search-panel.js';
 
-export function BoardPage() {
+export const BoardPage = memo(function BoardPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { live, teamId } = useLiveData();
   const fixture = resolveScenario(searchParams);
@@ -92,27 +93,30 @@ export function BoardPage() {
   const archivedProjectId =
     (homeArchived ? homeProjectId : null) ??
     (chiefChannel?.projectArchived === true ? chiefChannel.projectId : null);
-  const archivedState: ArchivedProjectState | null =
-    !projectArchived && !threadArchived
-      ? null
-      : {
-          pending: mutations.setProjectArchived.isPending,
-          ...(archivedProjectId !== null
-            ? {
-                onUnarchive: () => {
-                  if (!live) {
-                    setFixtureProjectArchived(archivedProjectId, null);
-                    return;
-                  }
-                  mutations.setProjectArchived.mutate(
-                    { id: archivedProjectId, archived: false },
-                    { onError: (error) => toastError(t('取消归档失败，请重试。'), error) },
-                  );
-                },
-              }
-            : {}),
-          ...(projectArchived ? {} : { text: t('这个对话已归档。') }),
-        };
+  const unarchivePending = mutations.setProjectArchived.isPending;
+  const mutateSetProjectArchived = mutations.setProjectArchived.mutate;
+  const onUnarchive = useCallback(() => {
+    if (archivedProjectId === null) return;
+    if (!live) {
+      setFixtureProjectArchived(archivedProjectId, null);
+      return;
+    }
+    mutateSetProjectArchived(
+      { id: archivedProjectId, archived: false },
+      { onError: (error) => toastError(t('取消归档失败，请重试。'), error) },
+    );
+  }, [archivedProjectId, live, mutateSetProjectArchived, t]);
+  const archivedState = useMemo<ArchivedProjectState | null>(
+    () =>
+      !projectArchived && !threadArchived
+        ? null
+        : {
+            pending: unarchivePending,
+            ...(archivedProjectId !== null ? { onUnarchive } : {}),
+            ...(projectArchived ? {} : { text: t('这个对话已归档。') }),
+          },
+    [projectArchived, threadArchived, unarchivePending, archivedProjectId, onUnarchive, t],
+  );
   const projectLookup =
     homeProjectId === null || homeProjectName !== null || (!live && fixture.projectNames == null)
       ? 'resolved'
@@ -169,7 +173,10 @@ export function BoardPage() {
     [projectsQ.data],
   );
   // Work that cannot run waits above the composer (C32).
-  const quotaInfos = quotaNoticeInfo(todos, archivedProjectIds);
+  const quotaInfos = useMemo(
+    () => quotaNoticeInfo(todos, archivedProjectIds),
+    [todos, archivedProjectIds],
+  );
   const quotaFingerprint = quotaInfos !== null ? quotaNoticeFingerprint(quotaInfos) : null;
   const [dismissedQuotaFp, setDismissedQuotaFp] = useState<string | null>(() => {
     try {
@@ -188,7 +195,7 @@ export function BoardPage() {
       }
     }
   }, [quotaFingerprint, dismissedQuotaFp]);
-  const dismissQuotaNotice = () => {
+  const dismissQuotaNotice = useCallback(() => {
     if (quotaFingerprint === null) return;
     setDismissedQuotaFp(quotaFingerprint);
     try {
@@ -196,12 +203,33 @@ export function BoardPage() {
     } catch (err) {
       console.debug('localStorage unavailable:', err);
     }
-  };
+  }, [quotaFingerprint]);
+  const waitNotice = useMemo(
+    () =>
+      quotaInfos != null && quotaFingerprint !== dismissedQuotaFp ? (
+        <QuotaNotice infos={quotaInfos} onDismiss={dismissQuotaNotice} />
+      ) : undefined,
+    [quotaInfos, quotaFingerprint, dismissedQuotaFp, dismissQuotaNotice],
+  );
   const setup = useFirstRunSetup({ onlyWhenEmpty: true });
   const [setupSkipped, setSetupSkipped] = useState(firstRunSkipped);
-  const homeBanner = notifyBanner.visible ? (
-    <NotificationBanner onEnable={notifyBanner.enable} onDismiss={notifyBanner.dismiss} />
-  ) : undefined;
+  const notifyBannerActionsRef = useRef({
+    enable: notifyBanner.enable,
+    dismiss: notifyBanner.dismiss,
+  });
+  notifyBannerActionsRef.current = {
+    enable: notifyBanner.enable,
+    dismiss: notifyBanner.dismiss,
+  };
+  const onNotifyEnable = useCallback(() => notifyBannerActionsRef.current.enable(), []);
+  const onNotifyDismiss = useCallback(() => notifyBannerActionsRef.current.dismiss(), []);
+  const homeBanner = useMemo(
+    () =>
+      notifyBanner.visible ? (
+        <NotificationBanner onEnable={onNotifyEnable} onDismiss={onNotifyDismiss} />
+      ) : undefined,
+    [notifyBanner.visible, onNotifyEnable, onNotifyDismiss],
+  );
   const setupHome = live && homeProjectId === null;
   const setupDecision = setupShown({
     projects: setup.projects,
@@ -223,6 +251,46 @@ export function BoardPage() {
   const setSearchOpen = search.setOpen;
   const openSearch = useCallback(() => setSearchOpen(true), [setSearchOpen]);
   const closeSearch = useCallback(() => setSearchOpen(false), [setSearchOpen]);
+  const stableMachinesQuery = useMemo<QueryLike | undefined>(
+    () =>
+      live
+        ? {
+            isPending: machinesQ.isPending,
+            isError: machinesQ.isError,
+            isFetching: machinesQ.isFetching,
+            refetch: machinesQ.refetch,
+          }
+        : undefined,
+    [live, machinesQ.isPending, machinesQ.isError, machinesQ.isFetching, machinesQ.refetch],
+  );
+  const stableTodosQuery = useMemo<QueryLike | undefined>(
+    () =>
+      live
+        ? {
+            isPending: todosQ.isPending,
+            isError: todosQ.isError,
+            isFetching: todosQ.isFetching,
+            refetch: todosQ.refetch,
+          }
+        : undefined,
+    [live, todosQ.isPending, todosQ.isError, todosQ.isFetching, todosQ.refetch],
+  );
+  const stableTasksQuery = useMemo<QueryLike | undefined>(
+    () =>
+      live
+        ? {
+            isPending: tasksQ.isPending,
+            isError: tasksQ.isError,
+            isFetching: tasksQ.isFetching,
+            refetch: tasksQ.refetch,
+          }
+        : undefined,
+    [live, tasksQ.isPending, tasksQ.isError, tasksQ.isFetching, tasksQ.refetch],
+  );
+  const searchFixture = useMemo(
+    () => (live && search.open ? { ...fixture, todos, now: Date.now() } : fixture),
+    [live, search.open, fixture, todos],
+  );
   const homeShown =
     !showSetup &&
     projectLookup !== 'loading' &&
@@ -319,20 +387,16 @@ export function BoardPage() {
                 draftProjectId={resolvedProjectId}
                 projectName={resolvedProjectName}
                 banner={homeBanner}
-                waitNotice={
-                  quotaInfos != null && quotaFingerprint !== dismissedQuotaFp ? (
-                    <QuotaNotice infos={quotaInfos} onDismiss={dismissQuotaNotice} />
-                  ) : undefined
-                }
+                waitNotice={waitNotice}
                 machines={machines}
                 coordinatorMachineId={live ? (chiefQ.data?.agentActor?.machineId ?? null) : null}
                 defaultMachineId={
                   live ? (instanceQ.data?.instance?.defaultMachineId ?? null) : null
                 }
-                machinesQuery={live ? machinesQ : undefined}
-                todosQuery={live ? todosQ : undefined}
+                machinesQuery={stableMachinesQuery}
+                todosQuery={stableTodosQuery}
                 tasks={tasks}
-                tasksQuery={live ? tasksQ : undefined}
+                tasksQuery={stableTasksQuery}
                 archived={archivedState}
                 channelMissing={chiefChannel?.missing === true}
                 fixtureProjects={live ? undefined : fixtureActive}
@@ -343,7 +407,7 @@ export function BoardPage() {
       </div>
       <SearchPanel
         open={search.open}
-        fixture={live ? { ...fixture, todos, now: Date.now() } : fixture}
+        fixture={searchFixture}
         query={search.query}
         onQuery={search.setQuery}
         onClose={closeSearch}
@@ -353,4 +417,4 @@ export function BoardPage() {
       />
     </div>
   );
-}
+});

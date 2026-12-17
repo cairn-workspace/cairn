@@ -19,6 +19,7 @@ import {
 } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
 import { X } from '../icons/index.js';
+import { invalidateCachedHostStatus, writeCachedHostStatus } from './desktop-host-cache.js';
 import { hostChangeCopy } from './desktop-host-confirm.js';
 import { deduplicateLanHosts, useLanDiscovery } from './lan-discovery.js';
 import {
@@ -55,9 +56,11 @@ export function hostChangeTargets(status: DesktopHostStatus): {
 
 // Restarts the app on a saved host. 更换 below is the only caller (biome plugin no-host-switch).
 // A host the shell did not save throws, so the caller shows the failure and releases 更换.
-const switchTo = async (id: string | null, pressedAtMs: number) => {
+const switchTo = async (bridge: DesktopHostBridge, id: string | null, pressedAtMs: number) => {
   if (id === null) throw new Error('the desktop shell did not save the host');
-  await switchDesktopHost(id, pressedAtMs);
+  const next = await switchDesktopHost(id, pressedAtMs);
+  if (next !== null) writeCachedHostStatus(bridge, next);
+  else invalidateCachedHostStatus(bridge);
 };
 
 // From the press of 更换 until the new host's page is up: the dialog's own steps (pairing, moving this computer's data),
@@ -237,6 +240,7 @@ export function HostChangeDialog({
       }
       failure = t('更换主机失败，请重试。');
       await switchTo(
+        bridge,
         await addRemoteHost(bridge, { url: parsed.origin, name: parsed.defaultName }),
         pressedAtMs,
       );
@@ -272,6 +276,7 @@ export function HostChangeDialog({
     );
     try {
       await switchTo(
+        bridge,
         choice === NEW_ADDRESS ? await addRemoteHost(bridge, { url: address }) : choice,
         pressedAtMs,
       );
@@ -293,7 +298,10 @@ export function HostChangeDialog({
     setBusy(true);
     try {
       const next = await bridge.removeRemote(id);
-      if (next !== null) onStatus(next);
+      if (next !== null) {
+        writeCachedHostStatus(bridge, next);
+        onStatus(next);
+      }
     } catch (err) {
       toastError(t('移除远程主机失败，请重试。'), err);
     } finally {

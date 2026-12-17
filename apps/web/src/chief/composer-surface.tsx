@@ -2,6 +2,7 @@ import { ATTACHMENT_ACCEPT } from '@cairn/shared';
 import { cn } from 'cn';
 import { ArrowUp, CornerDownLeft, Paperclip, Plus } from 'lucide-react';
 import {
+  memo,
   type ReactNode,
   type Ref,
   useCallback,
@@ -120,7 +121,7 @@ export interface ComposerSurfaceProps {
   trailing?: ReactNode;
 }
 
-export function ComposerSurface({
+export const ComposerSurface = memo(function ComposerSurface({
   binding,
   editable,
   onSend,
@@ -479,4 +480,4 @@ export function ComposerSurface({
       </div>
     </div>
   );
-}
+});

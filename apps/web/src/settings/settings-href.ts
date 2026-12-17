@@ -39,3 +39,7 @@ export function storedSettingsSection(): SettingsSectionId {
   }
   return isSettingsSectionId(stored) ? stored : 'account';
 }
+
+export function defaultSettingsHref(): string {
+  return settingsHref(storedSettingsSection());
+}

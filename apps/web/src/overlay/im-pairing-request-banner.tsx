@@ -9,6 +9,11 @@ import { DEMO_MODE } from '../demo/demo-gate.js';
 import { useI18n } from '../i18n/provider.js';
 
 const APPROVE_ARM_DELAY_MS = 1_500;
+const IM_BANNER_POLL_MS = 60_000;
+
+function readDocumentVisible(): boolean {
+  return typeof document === 'undefined' || document.visibilityState === 'visible';
+}
 
 export function ImPairingRequestBanner() {
   const { t } = useI18n();
@@ -16,9 +21,20 @@ export function ImPairingRequestBanner() {
   const hasFixtureScenario =
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('scenario');
   const enabled = !DEMO_MODE && !auth.gateOpen && !hasFixtureScenario;
+  const [pageVisible, setPageVisible] = useState(readDocumentVisible);
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const syncVisibility = () => setPageVisible(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', syncVisibility);
+    return () => document.removeEventListener('visibilitychange', syncVisibility);
+  }, []);
   const instanceQ = useInstance(false);
   const teamId = instanceQ.data?.instance?.id;
-  const imRequestsQ = useImPairingRequests(teamId, enabled);
+  const imRequestsQ = useImPairingRequests(
+    teamId,
+    enabled,
+    pageVisible ? IM_BANNER_POLL_MS : false,
+  );
   const imMutations = useImMutations(teamId);
   const imRequests = imRequestsQ.data?.requests;
   const pendingIm = Array.isArray(imRequests)

@@ -178,7 +178,17 @@ export function applyTeamStreamEvent(
       });
       return record;
     }
-    case 'machine_presence':
+    case 'machine_presence': {
+      const facets = Array.isArray(ev.facets)
+        ? ev.facets.filter((facet): facet is string => typeof facet === 'string')
+        : undefined;
+      void invalidateEventQueries(qc, {
+        type: 'machine_presence',
+        teamId,
+        ...(facets !== undefined ? { facets } : {}),
+      });
+      break;
+    }
     case 'computer.state':
     case 'chief.updated':
       void invalidateEventQueries(qc, { type: ev.type, teamId });

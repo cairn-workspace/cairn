@@ -13,6 +13,16 @@ import { useI18n } from '../i18n/provider.js';
 const SCROLLER_ITEM_STYLE: CSSProperties = { contentVisibility: 'visible' };
 const EVENT_ROW_CLS = 'mt-5';
 
+let memoryPanelPreloaded = false;
+
+function preloadMemoryPanel(): void {
+  if (memoryPanelPreloaded) return;
+  memoryPanelPreloaded = true;
+  void import('./memory-panel.js').catch(() => {
+    memoryPanelPreloaded = false;
+  });
+}
+
 export function MemoryReceiptRow({
   item,
 }: {
@@ -111,6 +121,8 @@ export function MemoryReceiptRow({
                 size="sm"
                 className={NOTICE_ACTION_CLS}
                 data-testid="memory-receipt-view"
+                onPointerEnter={preloadMemoryPanel}
+                onFocus={preloadMemoryPanel}
                 onClick={openMemory}
               >
                 {t('查看')}

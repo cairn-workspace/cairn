@@ -1,6 +1,6 @@
 import { BRAND } from '@cairn/shared';
 import { BookOpen, MessageSquare, Monitor, Search } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useLiveData } from '../api/provider.js';
 import { KeyHint } from '../components/key-hint.js';
 import { Button } from '../components/ui/button.js';
@@ -10,9 +10,14 @@ import { MENU_SEPARATOR_CLS } from '../components/ui/menu.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import { SeededAvatar } from '../components/ui/seeded-avatar.js';
 import { Separator } from '../components/ui/separator.js';
-import { type DesktopHostStatus, desktopHost } from '../desktop-shell.js';
+import { desktopHost } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
 import { keyLabel, listedKeyCommands, useKeyCommand } from '../keymap/keymap.js';
+import {
+  loadCachedHostStatus,
+  useCachedHostStatus,
+  writeCachedHostStatus,
+} from '../resources/desktop-host-cache.js';
 import { HostChangeDialog } from '../resources/host-change-dialog.js';
 
 const ACCOUNT_AVATAR_CLS = 'size-5 flex-none';
@@ -123,27 +128,12 @@ export function SidebarAccount({
   const { user } = useLiveData();
   const [open, setOpen] = useState(false);
   const [docsOpen, setDocsOpen] = useState(false);
-  const [hostStatus, setHostStatus] = useState<DesktopHostStatus | null>(null);
   const [changingHost, setChangingHost] = useState(false);
 
   const displayName = user.displayName.trim() !== '' ? user.displayName : BRAND.manifestName;
   const avatarSrc = user.avatarUrl;
   const hostBridge = desktopHost();
-  useEffect(() => {
-    if (!open || hostBridge === null) return;
-    let cancelled = false;
-    void hostBridge.status().then(
-      (next) => {
-        if (!cancelled) setHostStatus(next);
-      },
-      () => {
-        if (!cancelled) setHostStatus(null);
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [hostBridge, open]);
+  const hostStatus = useCachedHostStatus(hostBridge);
 
   const openCommandPalette = () => {
     setOpen(false);
@@ -170,17 +160,17 @@ export function SidebarAccount({
     'host.change',
     () => {
       if (hostBridge === null) return false;
-      void hostBridge.status().then(
-        (next) => {
-          setHostStatus(next);
-          setChangingHost(true);
-        },
-        () => setHostStatus(null),
-      );
+      void loadCachedHostStatus(hostBridge).then((next) => {
+        if (next !== null) setChangingHost(true);
+      });
       return undefined;
     },
     hostBridge !== null,
   );
+
+  const warmHostStatus = () => {
+    void loadCachedHostStatus(hostBridge);
+  };
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -191,6 +181,8 @@ export function SidebarAccount({
             size={compact ? 'icon' : 'sm'}
             data-testid="sidebar-account"
             aria-label={compact ? displayName : undefined}
+            onPointerEnter={warmHostStatus}
+            onFocus={warmHostStatus}
             // Plate-less at rest like Rex's footer icons; the shared press rules paint hover, press and menu-open. The
             // avatar's centre sits 25px from the sidebar's left edge (the corner line).
             className={
@@ -231,7 +223,7 @@ export function SidebarAccount({
           status={hostStatus}
           bridge={hostBridge}
           onClose={() => setChangingHost(false)}
-          onStatus={setHostStatus}
+          onStatus={(next) => writeCachedHostStatus(hostBridge, next)}
         />
       )}
       {docsOpen && (

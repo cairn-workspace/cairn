@@ -36,13 +36,17 @@ export const MODEL_ROUTING_KEY = 'model-routing';
 
 export const QUOTA_REFRESH_MS = 60_000;
 
-export function useModelRouting(teamId: string | undefined, live: boolean) {
+export const modelRoutingQuery = (teamId: string | undefined) => ({
+  queryKey: [MODEL_ROUTING_KEY, teamId] as const,
+  queryFn: () => api.get<ModelRouting>(`/api/teams/${teamId}/model-routing`),
+  staleTime: 60_000,
+});
+
+export function useModelRouting(teamId: string | undefined, live: boolean, poll = true) {
   return useQuery({
-    queryKey: [MODEL_ROUTING_KEY, teamId],
-    queryFn: () => api.get<ModelRouting>(`/api/teams/${teamId}/model-routing`),
+    ...modelRoutingQuery(teamId),
     enabled: live && teamId !== undefined,
-    staleTime: 60_000,
-    refetchInterval: QUOTA_REFRESH_MS,
+    refetchInterval: poll ? QUOTA_REFRESH_MS : false,
   });
 }
 

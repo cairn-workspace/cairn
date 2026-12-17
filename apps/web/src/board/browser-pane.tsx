@@ -13,7 +13,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import {
   acquireComputerControl,
@@ -97,11 +97,16 @@ export function releaseBrowserPaneResources(
   if (changed) notifyLeaseListeners();
 }
 
-// The Coordinator's browser while it is open: its runner reports the browser's session, and a browser that closed
-// (agent-browser closes an idle one after an hour) is `stopped`, with nothing to show.
-export function useAgentBrowser(): ComputerRecord | null {
+export const BrowserPaneActiveContext = createContext(true);
+
+export function useAgentBrowser(options?: {
+  poll?: boolean;
+  enabled?: boolean;
+}): ComputerRecord | null {
   const { live, teamId } = useLiveData();
-  const computersQ = useComputers(teamId, live, COMPUTERS_REFRESH_MS);
+  const enabled = options?.enabled ?? true;
+  const poll = options?.poll ?? false;
+  const computersQ = useComputers(teamId, live && enabled, poll ? COMPUTERS_REFRESH_MS : false);
   return (
     computersQ.data?.find(
       (computer) => computer.kind === 'browser' && computer.state === 'running',
@@ -278,10 +283,11 @@ const TOOLBAR_ICON_BTN = cn(ICON_BTN, 'disabled:cursor-default disabled:opacity-
 
 // The Coordinator's browser and who holds it. The 电脑 tab draws its frame (`BrowserPane`) and its status and 接管
 // (`BrowserControls`) in different rows, so both read this one state.
-export function useBrowserPane() {
+export function useBrowserPane(active?: boolean) {
   const { t } = useI18n();
   const { teamId } = useLiveData();
-  const computer = useAgentBrowser();
+  const contextActive = useContext(BrowserPaneActiveContext);
+  const computer = useAgentBrowser({ poll: active ?? contextActive });
   const control = useBrowserControl(teamId, computer);
   const canTakeOver = useCanTakeOverBrowser();
   const [status, setStatus] = useState<BrowserLiveStatus>('connecting');

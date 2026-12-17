@@ -4,7 +4,9 @@ import {
   CHIEF_INPUT_PLACEHOLDER_STEERING,
   encodeReplyQuotes,
   replySummary,
+  type TodoRecord,
 } from '@cairn/shared';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown } from 'lucide-react';
 import {
   type CSSProperties,
@@ -18,10 +20,19 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { flushSync } from 'react-dom';
 import { useConnected, useConnectionOutage } from '../api/connection-state.js';
-import { useArchivedTodos, useMachines, useProjects, useSkills, useTodos } from '../api/hooks.js';
+import {
+  BootstrapGateContext,
+  skillsQuery,
+  useArchivedTodos,
+  useMachines,
+  useProjects,
+  useTodos,
+} from '../api/hooks.js';
+import { liveTextStore } from '../api/live-thinking.js';
 import { useLiveData } from '../api/provider.js';
 import { useUnreadThreadIds } from '../board/use-thread-unread.js';
 import { FadeScrollerViewport } from '../components/chat/fade-scroller-viewport.js';
@@ -62,9 +73,16 @@ import type { MentionGroups } from '../overlay/mention-token.js';
 import { useServerDraft } from '../overlay/use-server-draft.js';
 import { turnRunIdOf } from '../runs/run-trace-link.js';
 import { type BubbleRun, bubbleRuns } from './bubble-runs.js';
-import { ChiefStreamRow, chiefStreamRowKey, chiefStreamRowKeys } from './chief-message-rows.js';
+import {
+  asKnownIdsSet,
+  ChiefLiveStreamContext,
+  ChiefStreamRow,
+  chiefStreamRowKey,
+  chiefStreamRowKeys,
+} from './chief-message-rows.js';
 import { ChiefConnectionBanner, ChiefOutageBanner } from './chief-outage-banner.js';
 import { QuestionArrivals } from './chief-question.js';
+import { useOptionalChiefRoot } from './chief-root.js';
 import { chiefRowShows } from './chief-row-kinds.js';
 import { foldTaskCards, todoGlanceOf } from './chief-task-refs.js';
 import { CompactionDialogHost } from './compaction-dialog.js';
@@ -103,9 +121,52 @@ import { CardFailureContext, QueueWaitCard, TurnFailureCard } from './turn-failu
 
 const SCROLLER_ROOT_CLS = 'h-auto min-h-0 min-w-0 flex-1 pointer-fine:overscroll-none';
 const SCROLLER_CONTENT_CLS =
-  '@container/chat mx-auto flex w-full max-w-[68rem] min-w-0 flex-col justify-end gap-0 overflow-x-clip pt-8 [overflow-wrap:anywhere] [&_[data-slot=message-scroller-item]]:mx-auto [&_[data-slot=message-scroller-item]]:w-full [&_[data-slot=message-scroller-item]]:max-w-chat-gutter [&_[data-slot=message-scroller-item]]:px-4 [&_[data-slot=message-scroller-item]:has([data-immersive-html=true])]:max-w-[66rem]';
+  '@container/chat mx-auto flex w-full max-w-[68rem] min-w-0 flex-col justify-end gap-0 overflow-x-clip pt-8 [overflow-wrap:anywhere] [&_[data-slot=message-scroller-item]]:mx-auto [&_[data-slot=message-scroller-item]]:w-full [&_[data-slot=message-scroller-item]]:max-w-chat-gutter [&_[data-slot=message-scroller-item]]:px-4';
+const SCROLLER_CONTENT_IMMERSIVE_CLS = `${SCROLLER_CONTENT_CLS} [&_[data-slot=message-scroller-item]:has([data-immersive-html=true])]:max-w-[66rem]`;
 
 const VISIBLE_ITEM_STYLE: CSSProperties = { contentVisibility: 'visible' };
+const NOOP_STREAM_SUBSCRIBE = () => () => {};
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
+const EMPTY_QUEUED_MESSAGES: QueuedMessage[] = [];
+const EMPTY_GLANCES_MAP: ReadonlyMap<string, TodoGlance> = new Map();
+const todosGlancesCache = new WeakMap<readonly TodoRecord[], ReadonlyMap<string, TodoGlance>>();
+const mergedGlancesCache = new WeakMap<
+  ReadonlyMap<string, TodoGlance>,
+  WeakMap<readonly TodoRecord[], ReadonlyMap<string, TodoGlance>>
+>();
+
+function buildTodosGlancesMap(todos: readonly TodoRecord[]): ReadonlyMap<string, TodoGlance> {
+  if (todos.length === 0) return EMPTY_GLANCES_MAP;
+  const cached = todosGlancesCache.get(todos);
+  if (cached !== undefined) return cached;
+  const map = new Map<string, TodoGlance>();
+  for (const td of todos) map.set(td.id, todoGlanceOf(td));
+  todosGlancesCache.set(todos, map);
+  return map;
+}
+
+function buildGlancesMap(
+  active: ReadonlyMap<string, TodoGlance>,
+  archived: readonly TodoRecord[] | undefined,
+): ReadonlyMap<string, TodoGlance> {
+  if (archived === undefined || archived.length === 0) return active;
+  let byArchived = mergedGlancesCache.get(active);
+  const cached = byArchived?.get(archived);
+  if (cached !== undefined) return cached;
+  let merged: Map<string, TodoGlance> | null = null;
+  for (const td of archived) {
+    if (active.has(td.id)) continue;
+    if (merged === null) merged = new Map(active);
+    merged.set(td.id, todoGlanceOf(td));
+  }
+  const result = merged ?? active;
+  if (byArchived === undefined) {
+    byArchived = new WeakMap();
+    mergedGlancesCache.set(active, byArchived);
+  }
+  byArchived.set(archived, result);
+  return result;
+}
 
 interface StreamLayout {
   grouped: GroupedRow[];
@@ -208,10 +269,48 @@ export function ChiefScrollProvider({ children }: { children: React.ReactNode })
   );
 }
 
+const MENTION_SKILLS_WARMUP_MS = 1_800;
+
+function isEditableFocusTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.tagName === 'TEXTAREA') return true;
+  if ('isContentEditable' in target && target.isContentEditable === true) return true;
+  const host = typeof target.closest === 'function' ? target.closest('[contenteditable]') : target;
+  const attr = host?.getAttribute('contenteditable')?.toLowerCase();
+  return attr === '' || attr === 'true' || attr === 'plaintext-only';
+}
+
 export function useMentionGroups(): MentionGroups {
   const { live, teamId } = useLiveData();
+  const qc = useQueryClient();
+  const waitingForBootstrap = useContext(BootstrapGateContext);
+  const [skillsWarm, setSkillsWarm] = useState(false);
+  useEffect(() => {
+    if (!live || teamId === undefined || skillsWarm) return;
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    if (isEditableFocusTarget(document.activeElement)) {
+      setSkillsWarm(true);
+      return;
+    }
+    const warm = () => setSkillsWarm(true);
+    const onFocusIn = (event: Event) => {
+      if (isEditableFocusTarget(event.target)) warm();
+    };
+    document.addEventListener('focusin', onFocusIn);
+    const timer = window.setTimeout(() => {
+      if (!waitingForBootstrap) void qc.prefetchQuery(skillsQuery(teamId));
+    }, MENTION_SKILLS_WARMUP_MS);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn);
+      window.clearTimeout(timer);
+    };
+  }, [live, teamId, skillsWarm, waitingForBootstrap, qc]);
   const projectsQ = useProjects(teamId, live);
-  const skillsQ = useSkills(teamId, live);
+  const skillsQ = useQuery({
+    ...skillsQuery(teamId),
+    enabled: live && skillsWarm && teamId !== undefined && !waitingForBootstrap,
+    ...(skillsWarm ? {} : { notifyOnChangeProps: [] }),
+  });
   const machinesQ = useMachines(teamId, live);
   return useMemo(
     () => ({
@@ -282,6 +381,7 @@ export interface ChiefConversationProps {
   notice?: ReactNode;
   focusMessageId?: string | null;
   onFocusMessage?: (found: boolean) => void;
+  knownMessageIds?: ReadonlySet<string>;
 }
 
 export const ChiefConversation = memo(function ChiefConversation({
@@ -319,7 +419,10 @@ export const ChiefConversation = memo(function ChiefConversation({
   notice,
   focusMessageId = null,
   onFocusMessage,
+  knownMessageIds,
 }: ChiefConversationProps) {
+  const chiefRoot = useOptionalChiefRoot();
+  const resolvedKnownIds = knownMessageIds ?? chiefRoot?.surface.knownMessageIds;
   const questionPending = useQuestionPending();
   const { t } = useI18n();
   const [replyQuotes, setReplyQuotes] = useState<readonly StagedQuote[]>([]);
@@ -332,6 +435,10 @@ export const ChiefConversation = memo(function ChiefConversation({
   );
   useQuoteMarks(markedRanges);
   const quickKey = (chief.quickReplies ?? []).join('\n');
+  const stableQuickReplies = useMemo(
+    () => (quickKey === '' ? undefined : quickKey.split('\n')),
+    [quickKey],
+  );
   const [preview, setPreview] = useState<{ key: string; text: string } | null>(null);
   const previewReply = preview !== null && preview.key === quickKey ? preview.text : null;
   const composerPlaceholder =
@@ -345,10 +452,16 @@ export const ChiefConversation = memo(function ChiefConversation({
           : (placeholder ?? t(CHIEF_INPUT_PLACEHOLDER)));
   const { live, teamId } = useLiveData();
   const todosQ = useTodos(teamId, live);
-  const onAttachment =
-    onSend != null && attachBlocked === undefined
-      ? (files: File[]) => uploadMessageAttachments(files, t)
-      : undefined;
+  const onSendRef = useRef(onSend);
+  onSendRef.current = onSend;
+  const hasOnSend = onSend != null;
+  const onAttachment = useMemo(
+    () =>
+      hasOnSend && attachBlocked === undefined
+        ? (files: File[]) => uploadMessageAttachments(files, t)
+        : undefined,
+    [hasOnSend, attachBlocked, t],
+  );
   const { scrollToEnd, scrollToMessage } = useMessageScroller();
   const { setReaderLeft } = useContext(ReaderFollowContext);
   const readerLeft = useReaderLeft();
@@ -396,32 +509,45 @@ export const ChiefConversation = memo(function ChiefConversation({
     setLiveDraft(update);
     surfaceRef.current?.focus({ preventScroll: true });
   };
-  const composerBinding = serverDraftBinding(
-    onSend != null ? liveDraft : (chief.draft ?? ''),
-    onSend != null ? (value: string) => setLiveDraft(value) : undefined,
+  const boundDraft = hasOnSend ? liveDraft : (chief.draft ?? '');
+  const boundSetDraft = useCallback((value: string) => setLiveDraft(value), [setLiveDraft]);
+  const composerBinding = useMemo(
+    () => serverDraftBinding(boundDraft, hasOnSend ? boundSetDraft : undefined),
+    [boundDraft, hasOnSend, boundSetDraft],
   );
-  const sendQuoted =
-    onSend == null
-      ? undefined
-      : (quoted: readonly StagedQuote[], text: string) => {
-          followSentRef.current = true;
-          userKeyAtSendRef.current = latestUserKeyRef.current;
-          const sent = onSend(quoted.length === 0 ? text : encodeReplyQuotes(quoted, text));
-          const clearSent = () =>
-            setReplyQuotes((current) => current.filter((quote) => !quoted.includes(quote)));
-          if (sent instanceof Promise) {
-            Promise.resolve(sent).then(clearSent, () => {
-              followSentRef.current = false;
-            });
-          } else {
-            clearSent();
-          }
-          return sent;
-        };
-  const sendFromComposer =
-    sendQuoted === undefined
-      ? undefined
-      : (text: string) => sendQuoted(replyQuotesRef.current, text);
+  const sendQuoted = useMemo(
+    () =>
+      !hasOnSend
+        ? undefined
+        : (quoted: readonly StagedQuote[], text: string) => {
+            const sendFn = onSendRef.current;
+            if (sendFn == null) return undefined;
+            followSentRef.current = true;
+            userKeyAtSendRef.current = latestUserKeyRef.current;
+            const sent = sendFn(quoted.length === 0 ? text : encodeReplyQuotes(quoted, text));
+            const clearSent = () =>
+              setReplyQuotes((current) => current.filter((quote) => !quoted.includes(quote)));
+            if (sent instanceof Promise) {
+              Promise.resolve(sent).then(clearSent, () => {
+                followSentRef.current = false;
+              });
+            } else {
+              clearSent();
+            }
+            return sent;
+          },
+    [hasOnSend],
+  );
+  const sendFromComposer = useMemo(
+    () =>
+      sendQuoted === undefined
+        ? undefined
+        : (text: string) => sendQuoted(replyQuotesRef.current, text),
+    [sendQuoted],
+  );
+  const sendGenuiPrompt = useCallback((prompt: string) => {
+    void onSendRef.current?.(prompt);
+  }, []);
   const stageQuote = useCallback((draft: ReplyQuoteDraft, reply: string) => {
     setReplyQuotes((current) => [...current, stagedQuote(draft, reply)]);
     surfaceRef.current?.focus({ preventScroll: true });
@@ -442,10 +568,9 @@ export const ChiefConversation = memo(function ChiefConversation({
   const archivedQ = useArchivedTodos(teamId, live);
   const glances = useMemo(() => {
     const active =
-      todoGlances ?? new Map((todosQ.data ?? []).map((td) => [td.id, todoGlanceOf(td)]));
-    const archived = (archivedQ.data ?? []).filter((td) => !active.has(td.id));
-    if (archived.length === 0) return active;
-    return new Map([...active, ...archived.map((td) => [td.id, todoGlanceOf(td)] as const)]);
+      todoGlances ??
+      (todosQ.data === undefined ? EMPTY_GLANCES_MAP : buildTodosGlancesMap(todosQ.data));
+    return buildGlancesMap(active, archivedQ.data);
   }, [todoGlances, todosQ.data, archivedQ.data]);
   const glancesReady = !live || todoGlances !== undefined || todosQ.isSuccess || todosQ.isError;
   const unread = useUnreadThreadIds(glances);
@@ -502,14 +627,43 @@ export const ChiefConversation = memo(function ChiefConversation({
   const stopTurn = onStop === undefined || !stoppable ? undefined : () => onStop(waitingMessageId);
   stopTurnRef.current = stopTurn;
   const canStop = stopTurn !== undefined && (waitingRerun || chief.running === true);
-  const allRows = useMemo(
+  const hasNonBlockedStreamingItem = useMemo(
     () =>
-      awaitingStream(workingRowLast(chief.stream ?? [])).map((item, i) => ({
-        item,
-        i,
-      })),
+      (chief.stream ?? []).some(
+        (item) =>
+          item.kind === 'streaming' && item.blocked !== true && item.queueWait === undefined,
+      ),
     [chief.stream],
   );
+  const chiefThreadKey = chief.threadId ?? null;
+  const watchLiveText = live && chiefThreadKey !== null && !hasNonBlockedStreamingItem;
+  const hasLiveText = useSyncExternalStore(
+    watchLiveText ? liveTextStore.subscribe : NOOP_STREAM_SUBSCRIBE,
+    () =>
+      watchLiveText && chiefThreadKey !== null
+        ? liveTextStore.preSteerUserIds(chiefThreadKey).size === 0 &&
+          liveTextStore.getVisible(chiefThreadKey, asKnownIdsSet(resolvedKnownIds)) !== ''
+        : false,
+    () => false,
+  );
+  const liveStreamValue = useMemo(
+    () => ({
+      threadId: chiefThreadKey,
+      knownIds: resolvedKnownIds ?? EMPTY_STRING_SET,
+    }),
+    [chiefThreadKey, resolvedKnownIds],
+  );
+  const allRows = useMemo(() => {
+    const baseStream = chief.stream ?? [];
+    const streamWithLiveText =
+      hasLiveText && !hasNonBlockedStreamingItem
+        ? [...baseStream, { kind: 'streaming' as const, label: '正在回复…' }]
+        : baseStream;
+    return awaitingStream(workingRowLast(streamWithLiveText)).map((item, i) => ({
+      item,
+      i,
+    }));
+  }, [chief.stream, hasLiveText, hasNonBlockedStreamingItem]);
   const rows = useMemo(
     () =>
       allRows.filter(
@@ -523,10 +677,15 @@ export const ChiefConversation = memo(function ChiefConversation({
       rows.flatMap(({ item }) => (item.kind === 'robot' && item.id !== undefined ? [item.id] : [])),
     [rows],
   );
-  const arrivedReplies = useArrivals(replyIds, chief.stream !== undefined, {
+  const rawArrivedReplies = useArrivals(replyIds, chief.stream !== undefined, {
     scope: `${draftScope}:${chief.threadId ?? chief.threadTitle ?? ''}`,
     tailOnly: true,
   });
+  const arrivedRepliesKey = [...rawArrivedReplies].join('\n');
+  const arrivedReplies = useMemo(
+    () => (arrivedRepliesKey === '' ? EMPTY_STRING_SET : new Set(arrivedRepliesKey.split('\n'))),
+    [arrivedRepliesKey],
+  );
   const latestUser = rows.findLast(({ item }) => item.kind === 'user');
   const latestError = rows.findLast(({ item }) => item.kind === 'error');
   const latestUserKey =
@@ -563,52 +722,68 @@ export const ChiefConversation = memo(function ChiefConversation({
       if (vp.scrollTop < targetMax) vp.scrollTop = targetMax;
     }
   }, [latestUserKey, keyAtSend, sentRowPosition, latestUserPosition, scrollToEnd, reader]);
-  const queuedMessages: QueuedMessage[] = allRows.flatMap(({ item }) =>
-    item.kind === 'user' && (item.pending === 'queued' || item.pending === 'held')
-      ? [
-          {
-            id: item.id ?? item.outboxKey ?? '',
-            text: replySummary(item.text),
-            held: item.pending === 'held',
-            sending: item.id == null,
-          },
-        ]
-      : [],
+  const allRowsRef = useRef(allRows);
+  allRowsRef.current = allRows;
+  const queuedMessages = useMemo<QueuedMessage[]>(() => {
+    const list = allRows.flatMap(({ item }) =>
+      item.kind === 'user' && (item.pending === 'queued' || item.pending === 'held')
+        ? [
+            {
+              id: item.id ?? item.outboxKey ?? '',
+              text: replySummary(item.text),
+              held: item.pending === 'held',
+              sending: item.id == null,
+            },
+          ]
+        : [],
+    );
+    return list.length === 0 ? EMPTY_QUEUED_MESSAGES : list;
+  }, [allRows]);
+  const removeReplyQuote = useCallback((removed: StagedQuote) => {
+    setReplyQuotes((current) => current.filter((quote) => quote !== removed));
+    setHighlightedSource((current) => (current === removed ? null : current));
+  }, []);
+  const capsules = useMemo(
+    () => (
+      <StagedQuotes
+        quotes={replyQuotes}
+        onRemove={removeReplyQuote}
+        onHighlight={setHighlightedSource}
+      />
+    ),
+    [replyQuotes, removeReplyQuote],
   );
-  const rawQueuedText = (message: QueuedMessage) => {
-    const row = allRows.find(({ item }) => item.kind === 'user' && item.id === message.id);
-    return row?.item.kind === 'user' ? row.item.text : message.text;
-  };
-  const capsules = (
-    <StagedQuotes
-      quotes={replyQuotes}
-      onRemove={(removed) => {
-        setReplyQuotes((current) => current.filter((quote) => quote !== removed));
-        setHighlightedSource((current) => (current === removed ? null : current));
-      }}
-      onHighlight={setHighlightedSource}
-    />
+  const hasOnWithdraw = onWithdraw !== undefined;
+  const onWithdrawRef = useRef(onWithdraw);
+  onWithdrawRef.current = onWithdraw;
+  const removeQueuedMessage = useCallback((message: QueuedMessage) => {
+    const row = allRowsRef.current.find(
+      ({ item }) => item.kind === 'user' && item.id === message.id,
+    );
+    const raw = row?.item.kind === 'user' ? row.item.text : message.text;
+    if (message.held) {
+      withdrawRef.current?.(message.id, raw);
+      return;
+    }
+    onWithdrawRef.current?.(message.id).then(
+      () => restoreSentRef.current(raw),
+      () => {},
+    );
+  }, []);
+  const queueTab = useMemo(
+    () => (
+      <QueueTabs
+        messages={queuedMessages}
+        onRemove={hasOnWithdraw ? removeQueuedMessage : undefined}
+      />
+    ),
+    [queuedMessages, hasOnWithdraw, removeQueuedMessage],
   );
-  const queueTab = (
-    <QueueTabs
-      messages={queuedMessages}
-      onRemove={
-        onWithdraw === undefined
-          ? undefined
-          : (message) => {
-              const raw = rawQueuedText(message);
-              if (message.held) {
-                withdraw?.(message.id, raw);
-                return;
-              }
-              onWithdraw(message.id).then(
-                () => restoreSent(raw),
-                () => {},
-              );
-            }
-      }
-    />
+  const composerStop = useMemo(
+    () => ({ available: canStop, onStop: () => stopTurnRef.current?.() }),
+    [canStop],
   );
+  const clearReplyQuotes = useCallback(() => setReplyQuotes([]), []);
   const lastUserId = latestUser?.item.kind === 'user' ? (latestUser.item.id ?? null) : null;
   const retryLastUser = useMemo(
     () =>
@@ -693,7 +868,9 @@ export const ChiefConversation = memo(function ChiefConversation({
     [rows, retryingRow],
   );
   const [dismissedWait, setDismissedWait] = useState<string | null>(null);
-  const liveWait = rows.findLast(({ item }) => item.kind === 'streaming')?.item;
+  const liveWait = rows.findLast(
+    ({ item }) => item.kind === 'streaming' && item.queueWait !== undefined,
+  )?.item;
   const waitNow = liveWait?.kind === 'streaming' ? (liveWait.queueWait ?? null) : null;
   useEffect(() => {
     if (waitNow === null) setDismissedWait(null);
@@ -817,87 +994,134 @@ export const ChiefConversation = memo(function ChiefConversation({
     setReaderLeft,
     scrollToMessage,
   ]);
-  const lastRobotIndex = rows.findLastIndex(({ item }) => item.kind === 'robot');
-  const row = (
-    item: GroupedRow['item'],
-    i: number,
-    run: BubbleRun | undefined,
-    started: readonly string[] | undefined,
-  ) => (
-    <ChiefStreamRow
-      item={item}
-      entering={
-        (activeEnteringKey !== null && chiefStreamRowKey(item, i) === activeEnteringKey) ||
-        (item.kind === 'robot' && item.id !== undefined && arrivedReplies.has(item.id))
-      }
-      onWithdraw={onWithdraw != null ? withdrawSteer : undefined}
-      {...(unsent !== undefined ? { unsentActions } : {})}
-      joinsPrev={run?.joinsPrev === true}
-      joinsNext={run?.joinsNext === true}
-      blockGap={run?.blockGap === true}
-      continuesChannel={run?.continuesChannel === true}
-      {...(started !== undefined ? { started } : {})}
-      glancesReady={glancesReady}
-    />
-  );
-  const quickAfter =
-    lastRobotIndex >= 0 && !rows.slice(lastRobotIndex).some(({ item }) => item.kind === 'user')
+  const quickAfter = useMemo(() => {
+    const lastRobotIndex = rows.findLastIndex(({ item }) => item.kind === 'robot');
+    return lastRobotIndex >= 0 &&
+      !rows.slice(lastRobotIndex).some(({ item }) => item.kind === 'user')
       ? rows[lastRobotIndex]?.item
       : undefined;
-  const quickReplies = (
-    <QuickReplies
-      replies={chief.quickReplies}
-      hidden={questionPending}
-      onPreview={(text) => setPreview(text === null ? null : { key: quickKey, text })}
-      onSend={
-        onSend == null
-          ? undefined
-          : (text) => {
-              followSentRef.current = true;
-              userKeyAtSendRef.current = latestUserKeyRef.current;
-              return onSend(text);
-            }
-      }
-    />
+  }, [rows]);
+  const quickKeyRef = useRef(quickKey);
+  quickKeyRef.current = quickKey;
+  const onPreviewQuickReply = useCallback(
+    (text: string | null) => setPreview(text === null ? null : { key: quickKeyRef.current, text }),
+    [],
   );
-  const streamEntry = (layout: StreamLayout, n: number) => {
-    const entry = layout.grouped[n];
-    if (entry === undefined) return null;
-    const at = layout.dividers[n];
-    return (
-      <>
-        {at != null && (
-          <MessageScrollerItem style={VISIBLE_ITEM_STYLE}>
-            <TimeDivider at={at} className="mt-5" />
-          </MessageScrollerItem>
-        )}
-        {row(entry.item, entry.i, layout.runs[n], layout.started.get(entry.item))}
-        {quickAfter !== undefined && entry.item === quickAfter && quickReplies}
-      </>
-    );
-  };
+  const onSendQuickReply = useCallback((text: string) => {
+    followSentRef.current = true;
+    userKeyAtSendRef.current = latestUserKeyRef.current;
+    return onSendRef.current?.(text);
+  }, []);
+  const quickRepliesElement = useMemo(
+    () => (
+      <QuickReplies
+        replies={stableQuickReplies}
+        hidden={questionPending}
+        onPreview={onPreviewQuickReply}
+        onSend={hasOnSend ? onSendQuickReply : undefined}
+      />
+    ),
+    [stableQuickReplies, questionPending, onPreviewQuickReply, hasOnSend, onSendQuickReply],
+  );
+  const withdrawOnRow = hasOnWithdraw ? withdrawSteer : undefined;
+  const unsentActionsOnRow = unsent !== undefined ? unsentActions : undefined;
+  const renderLayoutEntry = useCallback(
+    (layout: StreamLayout, n: number) => {
+      const entry = layout.grouped[n];
+      if (entry === undefined) return null;
+      const at = layout.dividers[n];
+      const run = layout.runs[n];
+      const started = layout.started.get(entry.item);
+      return (
+        <>
+          {at != null && (
+            <MessageScrollerItem style={VISIBLE_ITEM_STYLE}>
+              <TimeDivider at={at} className="mt-5" />
+            </MessageScrollerItem>
+          )}
+          <ChiefStreamRow
+            item={entry.item}
+            entering={
+              (activeEnteringKey !== null &&
+                chiefStreamRowKey(entry.item, entry.i) === activeEnteringKey) ||
+              (entry.item.kind === 'robot' &&
+                entry.item.id !== undefined &&
+                arrivedReplies.has(entry.item.id))
+            }
+            onWithdraw={withdrawOnRow}
+            {...(unsentActionsOnRow !== undefined ? { unsentActions: unsentActionsOnRow } : {})}
+            joinsPrev={run?.joinsPrev === true}
+            joinsNext={run?.joinsNext === true}
+            blockGap={run?.blockGap === true}
+            continuesChannel={run?.continuesChannel === true}
+            {...(started !== undefined ? { started } : {})}
+            glancesReady={glancesReady}
+          />
+          {quickAfter !== undefined && entry.item === quickAfter && quickRepliesElement}
+        </>
+      );
+    },
+    [
+      activeEnteringKey,
+      arrivedReplies,
+      withdrawOnRow,
+      unsentActionsOnRow,
+      glancesReady,
+      quickAfter,
+      quickRepliesElement,
+    ],
+  );
+  const renderStreamRow = useCallback(
+    (n: number) => renderLayoutEntry(streamLayout, n),
+    [renderLayoutEntry, streamLayout],
+  );
   const renderRows = (layout: StreamLayout) =>
-    layout.keys.map((key, n) => <Fragment key={key}>{streamEntry(layout, n)}</Fragment>);
+    layout.keys.map((key, n) => <Fragment key={key}>{renderLayoutEntry(layout, n)}</Fragment>);
+  const replyHighlightValue = useMemo(
+    () =>
+      highlightedSource !== null && replyQuotes.includes(highlightedSource)
+        ? highlightedSource
+        : null,
+    [highlightedSource, replyQuotes],
+  );
   const estimatedItemHeight = useMemo(() => {
     const items = chief.stream;
     if (!items || items.length === 0) return 64;
     const start = Math.max(0, items.length - 12);
     let totalChars = 0;
     let count = 0;
+    let userShort = 0;
+    let richBlocks = 0;
+    const tailLen = items.length - start;
     for (let i = start; i < items.length; i += 1) {
       const entry = items[i];
-      if (!entry) continue;
-      if ('text' in entry && typeof entry.text === 'string') {
-        totalChars += entry.text.length;
+      const text =
+        entry === undefined
+          ? null
+          : 'text' in entry && typeof entry.text === 'string'
+            ? entry.text
+            : 'markdown' in entry && typeof entry.markdown === 'string'
+              ? entry.markdown
+              : null;
+      if (text !== null) {
+        totalChars += text.length;
         count += 1;
-      } else if ('markdown' in entry && typeof entry.markdown === 'string') {
-        totalChars += entry.markdown.length;
-        count += 1;
+        if (entry?.kind === 'user' && text.length <= 45) userShort += 1;
+        if (text.includes('```') || text.includes('\n- ') || text.includes('\n1. ')) {
+          richBlocks += 1;
+        }
       }
     }
     const avg = count > 0 ? totalChars / count : 0;
-    return avg >= 140 ? 120 : 64;
+    if (avg >= 140 && richBlocks >= 2) return 210;
+    if (avg >= 140) return 140;
+    if (userShort === tailLen && tailLen >= 4) return 40;
+    return 64;
   }, [chief.stream]);
+  const streamClassName =
+    hasNonBlockedStreamingItem || (chief.stream ?? []).some((entry) => entry.kind === 'robot')
+      ? SCROLLER_CONTENT_IMMERSIVE_CLS
+      : SCROLLER_CONTENT_CLS;
   return (
     <CompactionDialogHost threadId={chief.threadId ?? null}>
       <QuestionArrivals>
@@ -924,62 +1148,52 @@ export const ChiefConversation = memo(function ChiefConversation({
               >
                 <MessageScrollerContent
                   ref={streamRef}
-                  className={SCROLLER_CONTENT_CLS}
+                  className={streamClassName}
                   data-testid="chief-stream"
                 >
                   <NarrowColumnProvider columnRef={streamRef}>
                     <TodoGlanceContext.Provider value={glances}>
                       <ThreadUnreadContext.Provider value={unread}>
-                        <ReplySourceHighlightContext.Provider
-                          value={
-                            highlightedSource !== null && replyQuotes.includes(highlightedSource)
-                              ? highlightedSource
-                              : null
-                          }
-                        >
+                        <ReplySourceHighlightContext.Provider value={replyHighlightValue}>
                           <CardFailureContext.Provider value={cardFailure}>
                             <WorkspaceFileConversationContext.Provider
                               value={chief.threadId ?? null}
                             >
-                              <GenuiCapabilitiesProvider
-                                sessionId={streamKey || 'chief'}
-                                sendPrompt={
-                                  onSend == null
-                                    ? undefined
-                                    : (prompt) => {
-                                        void onSend(prompt);
-                                      }
-                                }
-                              >
-                                {lead}
-                                {day == null ? (
-                                  <VirtuosoStream
-                                    cacheKey={streamKey}
-                                    keys={streamLayout.keys}
-                                    scrollParent={viewportElement}
-                                    focusIndex={focusStreamIndex}
-                                    earlier={earlier}
-                                    hasEarlier={chief.hasEarlier === true}
-                                    initialScroll="bottom"
-                                    followOutput={!readerLeft}
-                                    defaultItemHeight={estimatedItemHeight}
-                                    listTestId="chief-virtual-rows"
-                                    handleRef={virtuosoRef}
-                                    renderRow={(n) => streamEntry(streamLayout, n)}
-                                  />
-                                ) : (
-                                  <>
-                                    <div
-                                      data-testid="chief-earlier"
-                                      className="mb-2 border-b border-border-subtle pb-4 text-content-secondary"
-                                    >
-                                      {renderRows(earlierLayout)}
-                                    </div>
-                                    {day.today}
-                                    {renderRows(streamLayout)}
-                                  </>
-                                )}
-                              </GenuiCapabilitiesProvider>
+                              <ChiefLiveStreamContext.Provider value={liveStreamValue}>
+                                <GenuiCapabilitiesProvider
+                                  sessionId={streamKey || 'chief'}
+                                  sendPrompt={hasOnSend ? sendGenuiPrompt : undefined}
+                                >
+                                  {lead}
+                                  {day == null ? (
+                                    <VirtuosoStream
+                                      cacheKey={streamKey}
+                                      keys={streamLayout.keys}
+                                      scrollParent={viewportElement}
+                                      focusIndex={focusStreamIndex}
+                                      earlier={earlier}
+                                      hasEarlier={chief.hasEarlier === true}
+                                      initialScroll="bottom"
+                                      followOutput={!readerLeft}
+                                      defaultItemHeight={estimatedItemHeight}
+                                      listTestId="chief-virtual-rows"
+                                      handleRef={virtuosoRef}
+                                      renderRow={renderStreamRow}
+                                    />
+                                  ) : (
+                                    <>
+                                      <div
+                                        data-testid="chief-earlier"
+                                        className="mb-2 border-b border-border-subtle pb-4 text-content-secondary"
+                                      >
+                                        {renderRows(earlierLayout)}
+                                      </div>
+                                      {day.today}
+                                      {renderRows(streamLayout)}
+                                    </>
+                                  )}
+                                </GenuiCapabilitiesProvider>
+                              </ChiefLiveStreamContext.Provider>
                             </WorkspaceFileConversationContext.Provider>
                           </CardFailureContext.Provider>
                         </ReplySourceHighlightContext.Provider>
@@ -1040,16 +1254,13 @@ export const ChiefConversation = memo(function ChiefConversation({
                 key="thread"
                 handleRef={surfaceRef}
                 binding={composerBinding}
-                editable={onSend != null}
-                onSend={onSend != null ? sendFromComposer : onBlockedSend}
+                editable={hasOnSend}
+                onSend={hasOnSend ? sendFromComposer : onBlockedSend}
                 onAttachment={onAttachment}
                 attachBlocked={attachBlocked}
                 mentionGroups={mentionGroups}
-                stop={{
-                  available: canStop,
-                  onStop: () => stopTurnRef.current?.(),
-                }}
-                onCancelReply={replyQuotes.length === 0 ? undefined : () => setReplyQuotes([])}
+                stop={composerStop}
+                onCancelReply={replyQuotes.length === 0 ? undefined : clearReplyQuotes}
                 sendEmpty={replyQuotes.length > 0}
                 placeholder={composerPlaceholder}
                 composerRef={composerRef}

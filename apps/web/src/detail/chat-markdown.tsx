@@ -9,6 +9,7 @@ import {
   type ReactNode,
   Suspense,
   useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -45,7 +46,7 @@ import {
   PrototypeEntryRow,
 } from './artifact-attachment.js';
 import { attachmentIdFromKey, COMPOSER_CHIP_LABEL } from './attachment-chip.js';
-import { type CodeToken, useCodeTokens } from './code-highlight.js';
+import { type CodeToken, highlightCode } from './code-highlight.js';
 import { Segments } from './segments.js';
 
 const LazyGenuiSurface = lazy(() =>
@@ -207,31 +208,231 @@ function cellFloor(cell: DocSegment[]): CSSProperties {
   return { minWidth: `min(${cellTextEm(cell)}em, var(--md-table-floor, 7rem))` };
 }
 
-/** Below 28rem of room a table's cells tighten from `px-3` to `px-2`. */
 const COMPACT_ROOM = 448;
+const TABLE_ANCESTOR_ROOT_SELECTOR =
+  '[data-slot="message"], [data-testid="chief-body"], [data-testid="side-panel-scroll"], [data-testid="dialog-body"]';
 
-/** The scroller's width once its table asks for more room than the reply has. */
-function roomOf(scroller: HTMLElement): number {
-  const { width } = scroller.style;
-  scroller.style.width = '100vw';
-  const room = scroller.clientWidth;
-  scroller.style.width = width;
-  return room;
+interface TableFitSnapshot {
+  room: number;
+  columns: number;
+  block: Extract<ChatBlock, { kind: 'table' }>;
+  compact: boolean;
+  floor: string;
 }
 
-/**
- * The columns share the room the reply gives the table: each column's floor is its share of that room, between 4rem
- * and 7rem, and longer text wraps above it. When even 4rem columns overflow, the table scrolls sideways inside its own
- * surface instead, its floor widened to 10rem so its labels stay on one line.
- */
-function fitTable(scroller: HTMLElement, table: HTMLTableElement, columns: number): void {
-  const room = roomOf(scroller);
+function horizontalInset(el: HTMLElement, includeBorder: boolean): number {
+  const cs = getComputedStyle(el);
+  const padding =
+    (Number.parseFloat(cs.paddingLeft) || 0) + (Number.parseFloat(cs.paddingRight) || 0);
+  if (!includeBorder) return padding;
+  const border =
+    (Number.parseFloat(cs.borderLeftWidth) || 0) + (Number.parseFloat(cs.borderRightWidth) || 0);
+  return padding + border;
+}
+
+const FIXED_WIDTH_CLASS =
+  /^(?:w|max-w|basis)-(?:\d+(?:\/\d+)?|\[[^\]]+\]|px|xs|sm|md|lg|xl|[2-7]xl)$/;
+
+function hasExplicitSizeValue(value: string | undefined): boolean {
+  return (
+    value !== undefined &&
+    value !== '' &&
+    value !== 'auto' &&
+    value !== 'fit-content' &&
+    value !== 'max-content' &&
+    value !== 'min-content'
+  );
+}
+
+function hasConstrainedMaxWidth(value: string | undefined): boolean {
+  return (
+    value !== undefined && hasExplicitSizeValue(value) && value !== 'none' && !value.endsWith('%')
+  );
+}
+
+function hasFixedFlexBasis(value: string | undefined): boolean {
+  return hasExplicitSizeValue(value) && value !== 'content' && value !== '0px' && value !== '0%';
+}
+
+function hasConstrainedSizing(el: HTMLElement, cs: CSSStyleDeclaration): boolean {
+  if (hasExplicitSizeValue(el.style.width)) return true;
+  if (hasConstrainedMaxWidth(cs.maxWidth) || hasConstrainedMaxWidth(el.style.maxWidth)) return true;
+  if (hasFixedFlexBasis(cs.flexBasis) || hasFixedFlexBasis(el.style.flexBasis)) return true;
+  const classAttr = el.getAttribute('class') ?? '';
+  for (const token of classAttr.split(/\s+/)) {
+    if (
+      token !== '' &&
+      FIXED_WIDTH_CLASS.test(token) &&
+      !(token.startsWith('max-w-[') && token.endsWith('%]'))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isShrinkWrapped(
+  el: HTMLElement,
+  cs: CSSStyleDeclaration,
+  parentCs: CSSStyleDeclaration | null,
+): boolean {
+  if (el.classList.contains('w-fit') || cs.width === 'fit-content') return true;
+  if (cs.display.startsWith('inline')) return true;
+  if (parentCs !== null && (parentCs.display === 'flex' || parentCs.display === 'inline-flex')) {
+    if (parentCs.flexDirection.startsWith('column')) {
+      const align =
+        cs.alignSelf === 'auto' || cs.alignSelf === '' ? parentCs.alignItems : cs.alignSelf;
+      const alignsContent =
+        align === 'flex-start' ||
+        align === 'start' ||
+        align === 'flex-end' ||
+        align === 'end' ||
+        align === 'center' ||
+        align === 'self-start' ||
+        align === 'self-end';
+      if (alignsContent && !el.classList.contains('w-full')) {
+        return true;
+      }
+    } else if (
+      parentCs.flexDirection.startsWith('row') &&
+      cs.flexGrow === '0' &&
+      !el.classList.contains('w-full') &&
+      !hasConstrainedSizing(el, cs)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function resolveTableRoom(scroller: HTMLElement): {
+  container: HTMLElement | null;
+  room: number;
+} {
+  const ancestors: HTMLElement[] = [];
+  let cur = scroller.parentElement;
+  for (let depth = 0; cur !== null && depth < 12; depth += 1) {
+    ancestors.push(cur);
+    if (
+      cur === document.body ||
+      cur === document.documentElement ||
+      cur.matches(TABLE_ANCESTOR_ROOT_SELECTOR)
+    ) {
+      break;
+    }
+    cur = cur.parentElement;
+  }
+  if (ancestors.length === 0) {
+    return { container: null, room: scroller.clientWidth };
+  }
+  const styles = ancestors.map((el) => getComputedStyle(el));
+  let lastShrinkIndex = -1;
+  for (let i = 0; i < ancestors.length - 1; i += 1) {
+    const el = ancestors[i];
+    const cs = styles[i];
+    const parentCs = styles[i + 1] ?? null;
+    if (el !== undefined && cs !== undefined && isShrinkWrapped(el, cs, parentCs)) {
+      lastShrinkIndex = i;
+    }
+  }
+  const containerIndex = lastShrinkIndex + 1;
+  const container = ancestors[containerIndex] ?? ancestors[0] ?? null;
+  if (container === null) return { container: null, room: scroller.clientWidth };
+  let inset = horizontalInset(container, false) + horizontalInset(scroller, true);
+  for (let i = 0; i < containerIndex; i += 1) {
+    const intermediate = ancestors[i];
+    if (intermediate !== undefined) inset += horizontalInset(intermediate, true);
+  }
+  return { container, room: Math.max(0, Math.floor(container.clientWidth - inset)) };
+}
+
+function fitTable(
+  scroller: HTMLElement,
+  table: HTMLTableElement,
+  block: Extract<ChatBlock, { kind: 'table' }>,
+  lastFitRef: { current: TableFitSnapshot | null },
+): HTMLElement | null {
+  const columns = block.header.length;
+  const { container, room } = resolveTableRoom(scroller);
+  const cached = lastFitRef.current;
+  if (
+    cached !== null &&
+    cached.room === room &&
+    cached.columns === columns &&
+    cached.block === block
+  ) {
+    return container;
+  }
   const compact = room < COMPACT_ROOM;
-  table.toggleAttribute('data-compact', compact);
+  if (cached === null || cached.compact !== compact) {
+    table.toggleAttribute('data-compact', compact);
+  }
   const share = Math.floor((room - 1) / Math.max(1, columns)) - (compact ? 16 : 24);
-  table.style.setProperty('--md-table-floor', `clamp(4rem, ${share}px, 7rem)`);
-  if (scroller.scrollWidth > scroller.clientWidth)
-    table.style.setProperty('--md-table-floor', '10rem');
+  const baseFloor = `clamp(4rem, ${share}px, 7rem)`;
+  let domFloor = cached?.floor ?? null;
+  if (domFloor !== baseFloor) {
+    table.style.setProperty('--md-table-floor', baseFloor);
+    domFloor = baseFloor;
+  }
+  const nextFloor = scroller.scrollWidth > scroller.clientWidth ? '10rem' : baseFloor;
+  if (domFloor !== nextFloor) {
+    table.style.setProperty('--md-table-floor', nextFloor);
+  }
+  lastFitRef.current = { room, columns, block, compact, floor: nextFloor };
+  return container;
+}
+
+const tableSyncCallbacks = new Map<Element, Set<() => void>>();
+const tablePendingCallbacks = new Set<() => void>();
+let tableSyncFrame = 0;
+let sharedTableResizeObserver: ResizeObserver | null = null;
+
+function flushTableSyncs(): void {
+  tableSyncFrame = 0;
+  const callbacks = [...tablePendingCallbacks];
+  tablePendingCallbacks.clear();
+  for (const run of callbacks) run();
+}
+
+function observeTableContainer(target: Element, callback: () => void): () => void {
+  if (typeof ResizeObserver === 'undefined') return () => {};
+  if (sharedTableResizeObserver === null) {
+    sharedTableResizeObserver = new ResizeObserver((entries) => {
+      let scheduled = false;
+      for (const entry of entries) {
+        const listeners = tableSyncCallbacks.get(entry.target);
+        if (listeners === undefined) continue;
+        for (const listener of listeners) {
+          tablePendingCallbacks.add(listener);
+          scheduled = true;
+        }
+      }
+      if (scheduled && tableSyncFrame === 0) {
+        tableSyncFrame = requestAnimationFrame(flushTableSyncs);
+      }
+    });
+  }
+  let listeners = tableSyncCallbacks.get(target);
+  if (listeners === undefined) {
+    listeners = new Set();
+    tableSyncCallbacks.set(target, listeners);
+    sharedTableResizeObserver.observe(target);
+  }
+  listeners.add(callback);
+  return () => {
+    tablePendingCallbacks.delete(callback);
+    const current = tableSyncCallbacks.get(target);
+    if (current === undefined) return;
+    current.delete(callback);
+    if (current.size === 0) {
+      tableSyncCallbacks.delete(target);
+      sharedTableResizeObserver?.unobserve(target);
+    }
+    if (tablePendingCallbacks.size === 0 && tableSyncFrame !== 0) {
+      cancelAnimationFrame(tableSyncFrame);
+      tableSyncFrame = 0;
+    }
+  };
 }
 
 const TABLE_CELL_CLS = 'px-3 py-1.5 align-top group-data-compact/md-table:px-2';
@@ -241,34 +442,18 @@ function MarkdownTable({ block }: { block: Extract<ChatBlock, { kind: 'table' }>
   const scrollLabel = t('可横向滚动的表格');
   const scrollerRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLTableElement>(null);
+  const lastFitRef = useRef<TableFitSnapshot | null>(null);
 
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
     const table = tableRef.current;
     if (scroller === null || table === null) return;
-    let lastClientWidth = -1;
-    let lastScrollWidth = -1;
-    const sync = () => {
-      const cw = scroller.clientWidth;
-      const sw = scroller.scrollWidth;
-      if (cw === lastClientWidth && sw === lastScrollWidth) return;
-      fitTable(scroller, table, block.header.length);
-      lastClientWidth = scroller.clientWidth;
-      lastScrollWidth = scroller.scrollWidth;
-    };
-    sync();
-    if (typeof ResizeObserver === 'undefined') return;
-    let frame = 0;
-    const observer = new ResizeObserver(() => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(sync);
+    const sync = () => fitTable(scroller, table, block, lastFitRef);
+    const container = sync();
+    if (container === null) return;
+    return observeTableContainer(container, () => {
+      sync();
     });
-    observer.observe(scroller);
-    observer.observe(table);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-    };
   }, [block]);
   useScrollRegion(scrollerRef, scrollLabel);
 
@@ -652,6 +837,49 @@ function CodeLines({ lines, text }: { lines: CodeToken[][] | null; text: string 
 const CODE_BTN_CLS =
   'size-8 flex-none cursor-pointer rounded-(--radius-control) text-foreground transition-none hover:bg-(--menu-hover) dark:hover:bg-(--menu-hover)';
 
+const CODE_TOKEN_CACHE = new Map<string, CodeToken[][]>();
+const MAX_CODE_TOKEN_CACHE = 256;
+
+function readCachedTokens(key: string): CodeToken[][] | null {
+  const hit = CODE_TOKEN_CACHE.get(key);
+  if (hit === undefined) return null;
+  CODE_TOKEN_CACHE.delete(key);
+  CODE_TOKEN_CACHE.set(key, hit);
+  return hit;
+}
+
+function writeCachedTokens(key: string, lines: CodeToken[][]): void {
+  if (CODE_TOKEN_CACHE.has(key)) CODE_TOKEN_CACHE.delete(key);
+  else if (CODE_TOKEN_CACHE.size >= MAX_CODE_TOKEN_CACHE) {
+    const oldest = CODE_TOKEN_CACHE.keys().next().value;
+    if (oldest !== undefined) CODE_TOKEN_CACHE.delete(oldest);
+  }
+  CODE_TOKEN_CACHE.set(key, lines);
+}
+
+function useCachedCodeTokens(text: string, lang: string | undefined): CodeToken[][] | null {
+  const cacheKey = lang === undefined ? null : `${lang}\0${text}`;
+  const cached = cacheKey === null ? null : readCachedTokens(cacheKey);
+  const [resolved, setResolved] = useState<{ key: string; lines: CodeToken[][] } | null>(null);
+  useEffect(() => {
+    if (lang === undefined || cacheKey === null || readCachedTokens(cacheKey) !== null) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      void highlightCode(text, lang).then((lines) => {
+        if (lines === null) return;
+        writeCachedTokens(cacheKey, lines);
+        if (live) setResolved({ key: cacheKey, lines });
+      });
+    }, 150);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [cacheKey, lang, text]);
+  if (cached !== null) return cached;
+  return resolved !== null && resolved.key === cacheKey ? resolved.lines : null;
+}
+
 function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: string }) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
@@ -660,7 +888,7 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
   const scrollLabel = t('可横向滚动的代码');
   useScrollRegion(codeScrollerRef, scrollLabel);
   useScrollRegion(dialogCodeScrollerRef, scrollLabel, expanded);
-  const lines = useCodeTokens(text, lang);
+  const lines = useCachedCodeTokens(text, lang);
   const label = name ?? lang ?? t('代码');
   const title =
     name ?? (lang === undefined ? t('代码') : t('{lang} 代码', { lang: capitalize(lang) }));

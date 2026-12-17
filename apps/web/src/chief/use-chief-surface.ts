@@ -2,6 +2,7 @@ import {
   type AskUserAnswer,
   CHIEF_MESSAGE_MERGED,
   CHIEF_MESSAGE_READ,
+  liveQuickReplies,
   NOTHING_TO_STOP,
   type TranscriptRow,
   transcriptRowSchema,
@@ -16,7 +17,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { type Location, useLocation, useNavigate } from 'react-router';
 import { activityStore } from '../api/activity.js';
 import { ApiError } from '../api/client.js';
 import { useConnected } from '../api/connection-state.js';
@@ -106,6 +107,7 @@ export interface ChiefSurface {
   onWithdraw?: (messageId: string) => Promise<void>;
   unsent?: UnsentSends;
   onStop?: () => void;
+  knownMessageIds?: ReadonlySet<string>;
 }
 
 export interface ChiefDeepLink {
@@ -233,10 +235,16 @@ export function appendOptimisticChiefStream(
   return [...combined, { kind: 'streaming', label: '处理中…' }];
 }
 
-export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): ChiefSurface {
+export function useChiefSurface(
+  fixture: FixtureSet,
+  deepLink: ChiefDeepLink,
+  location?: Pick<Location, 'pathname' | 'search' | 'hash' | 'state' | 'key'>,
+): ChiefSurface {
   const { live, teamId } = useLiveData();
   const connected = useConnected();
   const navigate = useNavigate();
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
   const { t } = useI18n();
   const chiefThreadsQ = useChiefThreads(teamId, live);
   const projectsQ = useProjects(teamId, live, { includeArchived: true });
@@ -244,18 +252,22 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
   const userId = useSession(live).data?.id;
   const mutations = useApiMutations(teamId);
 
-  const { pathname, search } = useLocation();
+  const routerLocation = useLocation();
+  const { pathname, search } = location ?? routerLocation;
   const activeFixture = fixture;
   const chief = activeFixture.chief;
   const place = placeOf(pathname, search);
+  const livePlace = placeOf(routerLocation.pathname, routerLocation.search);
   const [pinned, setPinned] = useState<{ threadId: string; place: string } | null>(null);
   const [deepMissing, setDeepMissing] = useState<{ threadId: string; place: string } | null>(null);
-  const pinnedId = pinned?.place === place ? pinned.threadId : null;
-  const missingId = deepMissing?.place === place ? deepMissing.threadId : null;
+  const pinnedId = pinned?.place === place && pinned.place === livePlace ? pinned.threadId : null;
+  const missingId =
+    deepMissing?.place === place && deepMissing.place === livePlace ? deepMissing.threadId : null;
   useEffect(() => {
-    if (pinned !== null && pinned.place !== place) setPinned(null);
-    if (deepMissing !== null && deepMissing.place !== place) setDeepMissing(null);
-  }, [pinned, deepMissing, place]);
+    if (pinned !== null && (pinned.place !== place || pinned.place !== livePlace)) setPinned(null);
+    if (deepMissing !== null && (deepMissing.place !== place || deepMissing.place !== livePlace))
+      setDeepMissing(null);
+  }, [pinned, deepMissing, place, livePlace]);
   const liveThreads = chiefThreadsQ.data ?? [];
   const channel = new URLSearchParams(search).get('project');
   const channelProject = projectsQ.data?.find((row) => row.id === channel);
@@ -429,6 +441,8 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
   useWarmConversationMessages(
     live ? liveThreads.map((thread) => thread.id) : [],
     live && channel !== null ? (globalCoordinatorThread(liveThreads)?.id ?? null) : null,
+    activeThreadId,
+    3,
   );
   useEffect(() => {
     const prev = prevChannelRef.current;
@@ -455,23 +469,25 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
     }
     return map;
   }, [chiefMessages]);
-  const liveThinking = useSyncExternalStore(liveThinkingStore.subscribe, () =>
-    activeThreadId !== null ? liveThinkingStore.getVisible(activeThreadId, knownChiefIds) : '',
-  );
-  const liveText = useSyncExternalStore(liveTextStore.subscribe, () =>
-    activeThreadId !== null ? liveTextStore.getVisible(activeThreadId, knownChiefIds) : '',
-  );
   const preSteerUserIds = useSyncExternalStore(liveTextStore.subscribe, () =>
     activeThreadId !== null ? liveTextStore.preSteerUserIds(activeThreadId) : undefined,
   );
+  const preSteerLiveText = useSyncExternalStore(liveTextStore.subscribe, () => {
+    if (activeThreadId === null) return '';
+    const ids = liveTextStore.preSteerUserIds(activeThreadId);
+    if (ids === undefined || ids.size === 0) return '';
+    return liveTextStore.getVisible(activeThreadId, knownChiefIds);
+  });
   useEffect(() => {
     if (activeThreadId !== null) {
       liveThinkingStore.prune(activeThreadId, knownChiefIds);
       liveTextStore.prune(activeThreadId, knownChiefIds);
     }
   }, [activeThreadId, knownChiefIds]);
-  const activity = useSyncExternalStore(activityStore.subscribe, () =>
-    activeThreadId !== null ? activityStore.get(activeThreadId) : null,
+  const activityStepId = useSyncExternalStore(
+    activityStore.subscribe,
+    () => (activeThreadId !== null ? (activityStore.get(activeThreadId)?.stepId ?? null) : null),
+    () => null,
   );
   const hasEarlier = chiefMessagesQ.hasNextPage;
   const mappedThreads = useMemo(
@@ -487,13 +503,27 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
       threads: mappedThreads,
       activeThreadId: activeThread?.id ?? null,
       messages: chiefMessages,
-      liveThinking,
-      activity,
+      liveThinking: '',
+      activity: null,
       hasEarlier,
     });
-    if (liveText === '') return { ...mapped, hasEarlier };
-    const stream = applyLiveTextToChiefStream(mapped.stream ?? [], liveText, preSteerUserIds);
-    return { ...mapped, stream, hasEarlier };
+    const stream =
+      preSteerLiveText !== ''
+        ? applyLiveTextToChiefStream(mapped.stream ?? [], preSteerLiveText, preSteerUserIds)
+        : mapped.stream;
+    const quickReplies =
+      activeThread !== null && activeThread.activeRun != null && activityStepId !== null
+        ? liveQuickReplies(chiefMessages, {
+            running: true,
+            runningStepId: activityStepId,
+          })
+        : mapped.quickReplies;
+    return {
+      ...mapped,
+      ...(stream !== mapped.stream ? { stream } : {}),
+      ...(quickReplies !== undefined && quickReplies.length > 0 ? { quickReplies } : {}),
+      hasEarlier,
+    };
   }, [
     live,
     chiefQ.data,
@@ -501,10 +531,9 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
     activeThread,
     chiefMessages,
     hasEarlier,
-    liveThinking,
-    liveText,
+    activityStepId,
+    preSteerLiveText,
     preSteerUserIds,
-    activity,
   ]);
   const outbox = useSyncExternalStore(chiefOutbox.subscribe, chiefOutbox.entries);
   const globalThreadId = live ? (globalCoordinatorThread(liveThreads)?.id ?? null) : null;
@@ -691,7 +720,7 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
         error,
         {
           label: t('接入模型来源'),
-          onClick: () => navigate(settingsHref('routing')),
+          onClick: () => navigateRef.current(settingsHref('routing')),
         },
       );
   };
@@ -1008,6 +1037,7 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
       onWithdraw,
       ...(unsent !== undefined ? { unsent } : {}),
       onStop,
+      ...(live ? { knownMessageIds: knownChiefIds } : {}),
     }),
     [
       load,
@@ -1027,6 +1057,8 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
       onWithdraw,
       unsent,
       onStop,
+      live,
+      knownChiefIds,
     ],
   );
 }

@@ -12,6 +12,7 @@ import { useMachines } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
 import {
   type AccountHost,
+  COORDINATOR_HOST_ID,
   oarSessionQuery,
   useAccountHosts,
   useAccountSwitchSettings,
@@ -53,10 +54,12 @@ export function useTaskAccount(
     ...oarSessionQuery(sessionId),
     enabled: live && sessionId !== null,
   });
-  const machines = useMachines(teamId, live).data ?? [];
-  const { hosts } = useAccountHosts();
-  const automatic = useAccountSwitchSettings().automatic === true;
   const session = sessionQ.data;
+  const machines = useMachines(teamId, live).data ?? [];
+  const { hosts } = useAccountHosts({
+    includeServer: session?.machineId === COORDINATOR_HOST_ID,
+  });
+  const automatic = useAccountSwitchSettings().automatic === true;
   if (session == null) return null;
   const host = hosts.find((row) => row.id === session.machineId) ?? null;
   const hostName =

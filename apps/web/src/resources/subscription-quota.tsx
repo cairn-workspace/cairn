@@ -73,22 +73,31 @@ export function QuotaSection({
   now,
   windows = [],
   revision = null,
+  spacingClassName,
 }: {
   id: string;
   kind: string;
   now: number;
   windows?: readonly QuotaWindow[];
   revision?: string | number | null;
+  spacingClassName?: string;
 }) {
   const { live, teamId } = useLiveData();
   const at = useQuotaTime(now, live, windows);
   const ordered = currentQuotaWindows(windows, at);
-  if (ordered.length) return <QuotaReadings now={at} windows={ordered} />;
+  if (ordered.length) {
+    const readings = <QuotaReadings now={at} windows={ordered} />;
+    return spacingClassName === undefined ? (
+      readings
+    ) : (
+      <div className={spacingClassName}>{readings}</div>
+    );
+  }
   if (live && teamId) {
     return (
       <LiveQuota
         key={`${teamId}/${kind}/${id}/${revision}`}
-        {...{ teamId, id, kind, now: at, revision }}
+        {...{ teamId, id, kind, now: at, revision, spacingClassName }}
       />
     );
   }
@@ -110,12 +119,20 @@ function useQuotaTime(
   }
   useEffect(() => {
     if (!live || next === Infinity) return;
-    const timer = setTimeout(
-      () => setClock(Date.now()),
-      Math.min(2_147_483_647, Math.max(0, next - Date.now())),
-    );
-    return () => clearTimeout(timer);
-  }, [live, next, at]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      const remaining = next - Date.now();
+      if (remaining <= 0) {
+        setClock(Date.now());
+        return;
+      }
+      timer = setTimeout(schedule, Math.min(2_147_483_647, remaining));
+    };
+    schedule();
+    return () => {
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [live, next]);
   return at;
 }
 
@@ -147,19 +164,27 @@ function LiveQuota({
   id,
   now,
   revision,
+  spacingClassName,
 }: {
   teamId: string;
   kind: string;
   id: string;
   now: number;
   revision: string | number | null;
+  spacingClassName?: string;
 }) {
   const query = useSubscriptionQuota(teamId, kind, id, revision);
   const at = useQuotaTime(now, true, query.data?.windows ?? [], query.data?.activity.resetsAt);
   const ordered = currentQuotaWindows(query.data?.windows ?? [], at);
   const balances = query.data?.balances ?? [];
-  if (query.isPending || (ordered.length === 0 && balances.length === 0)) return null;
-  return <QuotaReadings now={at} windows={ordered} balances={balances} />;
+  const hasQuota = !query.isPending && (ordered.length > 0 || balances.length > 0);
+  if (!hasQuota) return null;
+  const readings = <QuotaReadings now={at} windows={ordered} balances={balances} />;
+  return spacingClassName === undefined ? (
+    readings
+  ) : (
+    <div className={spacingClassName}>{readings}</div>
+  );
 }
 
 function QuotaReadings({

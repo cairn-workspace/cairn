@@ -836,36 +836,39 @@ export function TeamProviderEditor({
   const accountMeta = distinctAccountName(record.label, record.accountName);
   return (
     <>
-      <ProviderEditorHead
-        Mark={providerMark(record)}
-        name={record.label}
-        kind={[...(accountMeta === null ? [] : [accountMeta]), t(providerKind(record))]}
-        {...(actions.patch === undefined ? {} : { onRename: (label: string) => fire({ label }) })}
-        aside={
-          <span className="flex items-center gap-2">
-            {actions.onSignInAgain !== undefined && (
-              <SignInAgainButton
-                onClick={actions.onSignInAgain}
-                pending={actions.signingInAgain === true}
-                testId="provider-sign-in-again"
+      <div className="flex min-w-0 flex-col">
+        <ProviderEditorHead
+          Mark={providerMark(record)}
+          name={record.label}
+          kind={[...(accountMeta === null ? [] : [accountMeta]), t(providerKind(record))]}
+          {...(actions.patch === undefined ? {} : { onRename: (label: string) => fire({ label }) })}
+          aside={
+            <span className="flex items-center gap-2">
+              {actions.onSignInAgain !== undefined && (
+                <SignInAgainButton
+                  onClick={actions.onSignInAgain}
+                  pending={actions.signingInAgain === true}
+                  testId="provider-sign-in-again"
+                />
+              )}
+              <ProviderMoreActionsMenu
+                onReplaceCredential={
+                  oauth || actions.patch === undefined ? undefined : (apiKey) => fire({ apiKey })
+                }
+                credentialAriaLabel={t('新的 API key')}
+                onRemove={() => setConfirming(true)}
               />
-            )}
-            <ProviderMoreActionsMenu
-              onReplaceCredential={
-                oauth || actions.patch === undefined ? undefined : (apiKey) => fire({ apiKey })
-              }
-              credentialAriaLabel={t('新的 API key')}
-              onRemove={() => setConfirming(true)}
-            />
-          </span>
-        }
-      />
-      <QuotaSection
-        id={record.id}
-        kind={record.providerId}
-        now={Date.now()}
-        revision={record.updatedAt}
-      />
+            </span>
+          }
+        />
+        <QuotaSection
+          id={record.id}
+          kind={record.providerId}
+          now={Date.now()}
+          revision={record.updatedAt}
+          spacingClassName="pt-6"
+        />
+      </div>
       <div className="@container">
         <div
           data-testid="provider-connection"

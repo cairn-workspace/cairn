@@ -493,6 +493,7 @@ export interface TasksPanelProps {
   helperSessions?: readonly OarSession[] | undefined;
   onOpenHelper?: ((helper: OarSession, parentTodo: TaskEntry['todo']) => void) | undefined;
   readOnly?: boolean;
+  active?: boolean;
 }
 
 /**
@@ -511,6 +512,7 @@ export function TasksPanel({
   helperSessions = [],
   onOpenHelper,
   readOnly = false,
+  active = true,
 }: TasksPanelProps) {
   const { t } = useI18n();
   const groups = bySection(entries);
@@ -527,7 +529,10 @@ export function TasksPanel({
       else next.add(id);
       return next;
     });
-  useKeyCommand('tasks.clearPicks', () => setPicked(new Set()), picked.size > 0);
+  useEffect(() => {
+    if (!active) setPicked((prev) => (prev.size === 0 ? prev : new Set()));
+  }, [active]);
+  useKeyCommand('tasks.clearPicks', () => setPicked(new Set()), active && picked.size > 0);
   const listRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const list = listRef.current;
@@ -656,6 +661,7 @@ export function TasksPanel({
         query={query}
         isEmpty={false}
         errorWins={nothingAtAll}
+        active={active}
         loadingLabel={t('正在加载任务')}
         skeleton={<TasksSkeleton />}
         errorTitle={t('任务未能加载')}

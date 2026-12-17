@@ -12,6 +12,7 @@ export const useMemories = (teamId: string | undefined, enabled: boolean) =>
         }),
       ),
     enabled: enabled && teamId !== undefined,
+    staleTime: 60_000,
   });
 
 export const useMemoryCorrections = (teamId: string | undefined, enabled: boolean) =>
@@ -24,6 +25,7 @@ export const useMemoryCorrections = (teamId: string | undefined, enabled: boolea
         }),
       ),
     enabled: enabled && teamId !== undefined,
+    staleTime: 60_000,
   });
 
 export const useCurrentMemoryEdit = (teamId: string | undefined, enabled: boolean) =>
@@ -62,4 +64,5 @@ export const useChiefMemoryUsage = (teamId: string | undefined, enabled: boolean
         }),
       ),
     enabled: enabled && teamId !== undefined,
+    staleTime: 60_000,
   });

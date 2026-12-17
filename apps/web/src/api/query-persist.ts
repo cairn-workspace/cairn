@@ -11,7 +11,7 @@ import { entryScriptOf } from '../stale-build-reload.js';
 export const QUERY_CACHE_STORAGE_KEY = 'cairn.query-cache.v1';
 export const PERSIST_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const MAX_PERSISTED_MESSAGE_THREADS = 6;
-const DEFAULT_THROTTLE_MS = 400;
+const DEFAULT_THROTTLE_MS = 2_500;
 
 const PERSISTABLE_QUERY_ROOTS = new Set([
   'session',
@@ -293,15 +293,27 @@ export function installQueryCachePersistence(
   const initialEnvelope =
     target === null ? null : readEnvelope(target, buster, initialNow, maxAgeMs);
   let activeUserId: string | null = initialEnvelope?.userId ?? currentUserIdOf(queryClient);
+  let dirty = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let cancelIdle: (() => void) | null = null;
   let stopped = false;
 
-  const flush = () => {
-    if (stopped) return;
+  const cancelScheduled = () => {
     if (timer !== null) {
       clearTimeout(timer);
       timer = null;
     }
+    if (cancelIdle !== null) {
+      cancelIdle();
+      cancelIdle = null;
+    }
+  };
+
+  const flush = () => {
+    if (stopped) return;
+    cancelScheduled();
+    if (!dirty) return;
+    dirty = false;
     persistQueryClientNow(queryClient, {
       buster,
       storage: target,
@@ -310,16 +322,43 @@ export function installQueryCachePersistence(
     });
   };
 
+  const scheduleIdleFlush = () => {
+    if (stopped || cancelIdle !== null) return;
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(
+        () => {
+          cancelIdle = null;
+          flush();
+        },
+        { timeout: 1_000 },
+      );
+      cancelIdle = () => {
+        if (typeof window.cancelIdleCallback === 'function') {
+          window.cancelIdleCallback(id);
+        }
+      };
+      return;
+    }
+    const id = setTimeout(() => {
+      cancelIdle = null;
+      flush();
+    }, 0);
+    cancelIdle = () => {
+      clearTimeout(id);
+    };
+  };
+
   const scheduleFlush = () => {
     if (stopped) return;
+    dirty = true;
     if (throttleMs <= 0) {
       flush();
       return;
     }
-    if (timer !== null) return;
+    if (timer !== null || cancelIdle !== null) return;
     timer = setTimeout(() => {
       timer = null;
-      flush();
+      if (dirty) scheduleIdleFlush();
     }, throttleMs);
   };
 
@@ -333,6 +372,7 @@ export function installQueryCachePersistence(
       if (activeUserId !== null && nextUserId !== null && activeUserId !== nextUserId) {
         activeUserId = nextUserId;
         clearUserScopedQueries(queryClient);
+        dirty = true;
         flush();
         return;
       }
@@ -362,10 +402,7 @@ export function installQueryCachePersistence(
   return () => {
     stopped = true;
     if (activePersistedClient === queryClient) activePersistedClient = null;
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
+    cancelScheduled();
     unsubscribeCache();
     if (hasWindowListeners) window.removeEventListener('pagehide', flush);
     if (hasDocListeners) document.removeEventListener('visibilitychange', onVisibilityChange);

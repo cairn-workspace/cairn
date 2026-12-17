@@ -6,7 +6,6 @@ import {
   type MachineAccountsCapabilities,
   type MachineRecord,
   type MachineVendorAccounts,
-  machineAccountsCapabilitiesSchema,
   oarSessionSchema,
   type TeamRecord,
 } from '@cairn/shared';
@@ -18,6 +17,7 @@ import { resolveScenario } from '../fixtures/scenario.js';
 import { ApiError, api } from './client.js';
 import { INSTANCE_QUERY_KEY, type InstanceEnvelope, useInstance, useMachines } from './hooks.js';
 import { useLiveData } from './provider.js';
+import { serverAccountsKey, serverAccountsQuery } from './settings-queries.js';
 import { ACCOUNT_LOGIN_KEY } from './team-stream-cache.js';
 
 export { ACCOUNT_LOGIN_KEY };
@@ -143,7 +143,7 @@ export const oarSessionQuery = (sessionId: string | null) => ({
   staleTime: 30_000,
 });
 
-function hostOfMachine(machine: MachineRecord): AccountHost | null {
+export function hostOfMachine(machine: MachineRecord): AccountHost | null {
   const accounts = machine.capabilities?.accounts;
   if (accounts === undefined) return null;
   return {
@@ -156,23 +156,10 @@ function hostOfMachine(machine: MachineRecord): AccountHost | null {
   };
 }
 
-const serverAccountsKey = (teamId: string) => ['server-accounts', teamId] as const;
-
 /** The Coordinator's accounts on the server; null where the server keeps none (a server from before s127 answers 404). */
 function useServerAccounts(teamId: string | undefined, enabled: boolean) {
   return useQuery({
-    queryKey: serverAccountsKey(teamId ?? ''),
-    queryFn: async (): Promise<MachineAccountsCapabilities | null> => {
-      try {
-        const body = await api.get<{ accounts?: unknown }>(
-          hostBase(teamId ?? '', COORDINATOR_HOST_ID),
-        );
-        return machineAccountsCapabilitiesSchema.safeParse(body?.accounts).data ?? null;
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 404) return null;
-        throw error;
-      }
-    },
+    ...serverAccountsQuery(teamId),
     enabled: enabled && teamId !== undefined,
   });
 }
@@ -232,11 +219,12 @@ function fixtureBaseHosts(fixture: FixtureSet): {
   return { hosts, runnerCount: rawMachines.length };
 }
 
-export function useAccountHosts(): AccountHosts {
+export function useAccountHosts(options?: { includeServer?: boolean }): AccountHosts {
   const { live, teamId } = useLiveData();
+  const includeServer = options?.includeServer ?? true;
   const fixture = useCurrentFixture();
   const machinesQ = useMachines(teamId, live);
-  const serverQ = useServerAccounts(teamId, live);
+  const serverQ = useServerAccounts(teamId, live && includeServer);
   const overlay = useFixtureOverlay();
 
   if (!live) {
@@ -260,7 +248,7 @@ export function useAccountHosts(): AccountHosts {
   }
 
   const machines = machinesQ.data ?? [];
-  const server = serverQ.data ?? null;
+  const server = includeServer ? (serverQ.data ?? null) : null;
   return {
     hosts: [
       ...(server === null ? [] : [coordinatorHost(server)]),
@@ -268,10 +256,11 @@ export function useAccountHosts(): AccountHosts {
     ],
     runnerCount: machines.length,
     query: {
-      isPending: machinesQ.isPending || serverQ.isPending,
-      isError: machinesQ.isError,
-      isFetching: machinesQ.isFetching || serverQ.isFetching,
-      refetch: () => Promise.all([machinesQ.refetch(), serverQ.refetch()]),
+      isPending: live && (machinesQ.isPending || (includeServer && serverQ.isPending)),
+      isError: live && machinesQ.isError,
+      isFetching: machinesQ.isFetching || (includeServer && serverQ.isFetching),
+      refetch: () =>
+        includeServer ? Promise.all([machinesQ.refetch(), serverQ.refetch()]) : machinesQ.refetch(),
     },
   };
 }

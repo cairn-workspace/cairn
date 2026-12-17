@@ -12,12 +12,15 @@ import {
   X,
 } from 'lucide-react';
 import {
+  memo,
   type ReactNode,
   Suspense,
+  type UIEvent,
   useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -43,7 +46,11 @@ import { useI18n } from '../i18n/provider.js';
 import { isEditableTarget } from '../keymap/keymap.js';
 import { prefetchSettingsSection } from '../lib/route-prefetch.js';
 import { cancelDialogEscape, isDraggingSortable, useTypeToFocus } from '../overlay/hotkeys.js';
-import { EmbeddedShell, type SettingsBreadcrumbTail } from '../pages/shell.js';
+import {
+  EmbeddedShell,
+  type EmbeddedShellValue,
+  type SettingsBreadcrumbTail,
+} from '../pages/shell.js';
 import { safeSetItem } from '../safe-storage.js';
 import {
   isSettingsSectionId,
@@ -78,6 +85,41 @@ const ImConnectionsPage = retryableLazy(() =>
 const RemoteAccessPage = retryableLazy(() =>
   import('../routes/remote-access-page.js').then((m) => ({ default: m.RemoteAccessPage })),
 );
+
+function logSectionPreloadFailure(error: unknown): void {
+  console.debug('cairn: settings section preload failed', error);
+}
+
+export function preloadSettingsSectionModule(section: string): void {
+  switch (section) {
+    case 'account':
+      void AccountPage.preload().catch(logSectionPreloadFailure);
+      return;
+    case 'routing':
+      void ModelRoutingPage.preload().catch(logSectionPreloadFailure);
+      return;
+    case 'machines':
+      void MachinesPage.preload().catch(logSectionPreloadFailure);
+      return;
+    case 'skills':
+      void SkillsPage.preload().catch(logSectionPreloadFailure);
+      return;
+    case 'mcp':
+      void McpServersPage.preload().catch(logSectionPreloadFailure);
+      return;
+    case 'secrets':
+      void SecretsPage.preload().catch(logSectionPreloadFailure);
+      return;
+    case 'remote':
+      void RemoteAccessPage.preload().catch(logSectionPreloadFailure);
+      return;
+    case 'im':
+      void ImConnectionsPage.preload().catch(logSectionPreloadFailure);
+      return;
+    default:
+      return;
+  }
+}
 
 function SettingsPanelFallback() {
   return (
@@ -270,7 +312,7 @@ function trapTab(root: HTMLElement, event: KeyboardEvent, hasLayerAbove: () => b
   }
 }
 
-const HIDDEN_EMBEDDED_SHELL = { titleMetaSlot: null };
+const HIDDEN_EMBEDDED_SHELL: EmbeddedShellValue = { titleMetaSlot: null, active: false };
 
 interface ScrollPanelContainer {
   querySelector: (selector: string) => { scrollTop: number } | null;
@@ -280,7 +322,7 @@ export function planVisitedSettingsPanels(
   visited: readonly SettingsSectionId[],
   current: SettingsSectionId,
 ): SettingsSectionId[] {
-  return [current, ...visited.filter((id) => id !== current)];
+  return visited.includes(current) ? [...visited] : [...visited, current];
 }
 
 export function captureSectionScrollTop(
@@ -305,6 +347,47 @@ export function restoreSectionScrollTop(
 }
 
 const SECTION_BY_ID = new Map(SECTIONS.map((entry) => [entry.id, entry]));
+
+const SettingsSectionPane = memo(function SettingsSectionPane({
+  entry,
+  active,
+  shell,
+  onMountNode,
+  onPanelScroll,
+}: {
+  entry: Section;
+  active: boolean;
+  shell: EmbeddedShellValue;
+  onMountNode: (id: SettingsSectionId, node: HTMLDivElement | null) => void;
+  onPanelScroll: (id: SettingsSectionId, active: boolean, event: UIEvent<HTMLDivElement>) => void;
+}) {
+  const refCallback = useCallback(
+    (node: HTMLDivElement | null) => {
+      onMountNode(entry.id, node);
+    },
+    [entry.id, onMountNode],
+  );
+  const handleScrollCapture = useCallback(
+    (event: UIEvent<HTMLDivElement>) => {
+      onPanelScroll(entry.id, active, event);
+    },
+    [entry.id, active, onPanelScroll],
+  );
+  return (
+    <div
+      data-settings-panel={entry.id}
+      hidden={!active}
+      aria-hidden={!active || undefined}
+      ref={refCallback}
+      onScrollCapture={handleScrollCapture}
+      className={active ? 'flex min-h-0 min-w-0 flex-1' : 'hidden'}
+    >
+      <EmbeddedShell.Provider value={shell}>
+        <Suspense fallback={<SettingsPanelFallback />}>{entry.element()}</Suspense>
+      </EmbeddedShell.Provider>
+    </div>
+  );
+});
 
 export function SettingsDialog({
   section: sectionParam,
@@ -343,12 +426,37 @@ export function SettingsDialog({
   const panelRefs = useRef<Map<SettingsSectionId, HTMLDivElement | null>>(new Map());
   const scrollOffsetsRef = useRef<Map<string, number>>(new Map());
   const shownId = shown?.id;
-  const openedOnSectionRef = useRef(shownId);
-  const paneSwapped = shownId !== undefined && shownId !== openedOnSectionRef.current;
+  if (shownId !== undefined && !visitedSections.includes(shownId)) {
+    setVisitedSections([...visitedSections, shownId]);
+  }
+  const activeEmbeddedShell = useMemo<EmbeddedShellValue>(
+    () => ({ titleMetaSlot, setBreadcrumbTail, active: true }),
+    [titleMetaSlot],
+  );
+  const handleMountPanelNode = useCallback((id: SettingsSectionId, node: HTMLDivElement | null) => {
+    panelRefs.current.set(id, node);
+  }, []);
+  const handlePanelScroll = useCallback(
+    (id: SettingsSectionId, isActive: boolean, event: UIEvent<HTMLDivElement>) => {
+      if (!isActive) return;
+      if (event.target instanceof Element && !event.target.classList.contains('overflow-y-auto')) {
+        return;
+      }
+      captureSectionScrollTop(scrollOffsetsRef.current, id, event.currentTarget);
+    },
+    [],
+  );
+  const captureActiveScrollTop = () => {
+    if (shownId !== undefined) {
+      captureSectionScrollTop(
+        scrollOffsetsRef.current,
+        shownId,
+        panelRefs.current.get(shownId) ?? null,
+      );
+    }
+  };
   useEffect(() => {
     lastShown.current = shownId ?? null;
-    if (shownId === undefined) return;
-    setVisitedSections((prev) => (prev.includes(shownId) ? prev : [...prev, shownId]));
   }, [shownId]);
   useLayoutEffect(() => {
     if (shownId === undefined) return;
@@ -359,8 +467,12 @@ export function SettingsDialog({
     );
   }, [shownId]);
   const handlePrefetchSection = useCallback(
-    (id: string) => prefetchSettingsSection(id, qc, live ? teamId : undefined),
-    [qc, live, teamId],
+    (id: string) => {
+      if (id === shownId) return;
+      preloadSettingsSectionModule(id);
+      prefetchSettingsSection(id, qc, live ? teamId : undefined);
+    },
+    [qc, live, teamId, shownId],
   );
   const [opener] = useState<HTMLElement | undefined>(() =>
     document.activeElement instanceof HTMLElement && document.activeElement !== document.body
@@ -468,38 +580,14 @@ export function SettingsDialog({
         if (entry === undefined) return null;
         const active = shown !== undefined && entry.id === shown.id;
         return (
-          <div
+          <SettingsSectionPane
             key={entry.id}
-            data-settings-panel={entry.id}
-            hidden={!active}
-            aria-hidden={!active || undefined}
-            ref={(node) => {
-              panelRefs.current.set(entry.id, node);
-            }}
-            onScrollCapture={(event) => {
-              if (!active) return;
-              if (
-                event.target instanceof Element &&
-                !event.target.classList.contains('overflow-y-auto')
-              ) {
-                return;
-              }
-              captureSectionScrollTop(scrollOffsetsRef.current, entry.id, event.currentTarget);
-            }}
-            className={
-              active
-                ? paneSwapped && !tabs
-                  ? 'settings-pane-swap flex min-h-0 min-w-0 flex-1'
-                  : 'contents'
-                : 'hidden'
-            }
-          >
-            <EmbeddedShell.Provider
-              value={active ? { titleMetaSlot, setBreadcrumbTail } : HIDDEN_EMBEDDED_SHELL}
-            >
-              <Suspense fallback={<SettingsPanelFallback />}>{entry.element()}</Suspense>
-            </EmbeddedShell.Provider>
-          </div>
+            entry={entry}
+            active={active}
+            shell={active ? activeEmbeddedShell : HIDDEN_EMBEDDED_SHELL}
+            onMountNode={handleMountPanelNode}
+            onPanelScroll={handlePanelScroll}
+          />
         );
       })}
     </SettingsMatchProvider>
@@ -574,7 +662,8 @@ export function SettingsDialog({
               ) {
                 return;
               }
-              setMatchLabel(null);
+              setMatchLabel((prev) => (prev === null ? prev : null));
+              captureActiveScrollTop();
               storePickedSection(event.target);
             }}
             className="w-(--settings-nav-w) flex-none"
@@ -592,7 +681,7 @@ export function SettingsDialog({
         <div
           data-testid="settings-content"
           data-slot={tabs ? undefined : 'sheet'}
-          onPointerDownCapture={() => setMatchLabel(null)}
+          onPointerDownCapture={() => setMatchLabel((prev) => (prev === null ? prev : null))}
           className={
             tabs
               ? 'flex min-h-0 min-w-0 flex-auto flex-col'
@@ -611,7 +700,8 @@ export function SettingsDialog({
                   ) {
                     return;
                   }
-                  setMatchLabel(null);
+                  setMatchLabel((prev) => (prev === null ? prev : null));
+                  captureActiveScrollTop();
                   storePickedSection(event.target);
                 }}
                 className="flex flex-none flex-col gap-2 pt-3"

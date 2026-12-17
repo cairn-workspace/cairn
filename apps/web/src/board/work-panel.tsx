@@ -79,6 +79,7 @@ interface WorkPanelProps {
   onOpenThread: (id: string) => void;
   todosQuery?: QueryLike;
   hosted?: boolean;
+  active?: boolean;
 }
 
 export function useProjectNames(): ReadonlyMap<string, string> {
@@ -103,6 +104,7 @@ export function WorkPanel({
   onOpenThread,
   todosQuery,
   hosted = false,
+  active = true,
 }: WorkPanelProps) {
   const { t } = useI18n();
   const title = t('成果');
@@ -291,6 +293,7 @@ export function WorkPanel({
         <QueryBoundary
           query={activeQuery}
           isEmpty={made.length === 0}
+          active={active}
           loadingLabel={t('正在加载成果')}
           errorTitle={t('成果未能加载')}
           skeleton={<MadeSkeleton />}

@@ -42,11 +42,13 @@ export function TasksScheduleList({
   now,
   candidates,
   candidatesQuery,
+  active = true,
 }: {
   projectId: string | null;
   now: number;
   candidates: readonly ScheduleCandidate[];
   candidatesQuery: QueryLike | undefined;
+  active?: boolean;
 }) {
   const { t } = useI18n();
   const [searchParams] = useSearchParams();
@@ -184,6 +186,7 @@ export function TasksScheduleList({
       <QueryBoundary
         query={live ? query : undefined}
         isEmpty={rows.length === 0}
+        active={active}
         loadingLabel={t('正在加载定时')}
         errorTitle={t('定时未能加载')}
         empty={<TasksEmpty title={t('暂无定时任务')} action={newSchedule(true)} />}

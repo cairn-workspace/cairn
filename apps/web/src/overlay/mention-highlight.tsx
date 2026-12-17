@@ -72,23 +72,22 @@ function pieces(text: string, mentions: DisplayMention[], markers: ListMarkerSpa
 }
 
 function listHang(mirror: HTMLDivElement): number {
+  const markers = mirror.querySelectorAll<HTMLElement>('[data-list-marker]');
+  if (markers.length === 0) return 0;
   const box = mirror.getBoundingClientRect();
   const style = getComputedStyle(mirror);
   const lineLeft =
     box.left + Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.paddingLeft);
-  return [...mirror.querySelectorAll<HTMLElement>('[data-list-marker]')].reduce(
-    (widest, marker) => {
-      const token = marker.firstChild;
-      const rest = marker.nextElementSibling?.firstChild;
-      if (token === null || rest == null) return widest;
-      const spaces = /^ */.exec(rest.textContent ?? '')?.[0].length ?? 0;
-      const range = document.createRange();
-      range.setStart(token, 0);
-      range.setEnd(rest, spaces);
-      return Math.max(widest, range.getBoundingClientRect().right - lineLeft);
-    },
-    0,
-  );
+  return [...markers].reduce((widest, marker) => {
+    const token = marker.firstChild;
+    const rest = marker.nextElementSibling?.firstChild;
+    if (token === null || rest == null) return widest;
+    const spaces = /^ */.exec(rest.textContent ?? '')?.[0].length ?? 0;
+    const range = document.createRange();
+    range.setStart(token, 0);
+    range.setEnd(rest, spaces);
+    return Math.max(widest, range.getBoundingClientRect().right - lineLeft);
+  }, 0);
 }
 
 function hangLists(field: HTMLDivElement, mirror: HTMLDivElement) {
@@ -99,18 +98,25 @@ function hangLists(field: HTMLDivElement, mirror: HTMLDivElement) {
 }
 
 function syncGeometry(field: HTMLDivElement, mirror: HTMLDivElement) {
-  mirror.style.left = `${field.offsetLeft}px`;
-  mirror.style.top = `${field.offsetTop}px`;
-  mirror.style.width = `${field.offsetWidth}px`;
-  mirror.style.height = `${field.offsetHeight}px`;
   const style = getComputedStyle(field);
+  const left = field.offsetLeft;
+  const top = field.offsetTop;
+  const width = field.offsetWidth;
+  const height = field.offsetHeight;
+  const clientWidth = field.clientWidth;
+  const scrollTop = field.scrollTop;
   const scrollbar =
-    field.offsetWidth -
-    field.clientWidth -
+    width -
+    clientWidth -
     Number.parseFloat(style.borderLeftWidth) -
     Number.parseFloat(style.borderRightWidth);
-  mirror.style.paddingRight = `${Number.parseFloat(style.paddingRight) + Math.max(0, scrollbar)}px`;
-  mirror.scrollTop = field.scrollTop;
+  const paddingRight = `${Number.parseFloat(style.paddingRight) + Math.max(0, scrollbar)}px`;
+  mirror.style.left = `${left}px`;
+  mirror.style.top = `${top}px`;
+  mirror.style.width = `${width}px`;
+  mirror.style.height = `${height}px`;
+  mirror.style.paddingRight = paddingRight;
+  mirror.scrollTop = scrollTop;
 }
 
 export function MentionHighlight({
@@ -125,6 +131,10 @@ export function MentionHighlight({
   suppressedListLines?: ReadonlySet<number> | null;
 }) {
   const mirrorRef = useRef<HTMLDivElement | null>(null);
+  const textRef = useRef(text);
+  textRef.current = text;
+  const syncedRef = useRef(false);
+  const syncRef = useRef<(() => void) | null>(null);
   const parts = useMemo(
     () =>
       pieces(text, findDisplayMentions(text, registry), findListMarkers(text, suppressedListLines)),
@@ -135,18 +145,41 @@ export function MentionHighlight({
     const field = editorRef.current;
     const mirror = mirrorRef.current;
     if (field == null || mirror == null) return;
-    mirror.style.boxSizing = 'border-box';
     const sync = () => {
+      if (textRef.current === '' && !syncedRef.current) return;
       const style = getComputedStyle(field);
-      for (const key of MIRRORED) mirror.style[key] = style[key];
-      syncGeometry(field, mirror);
+      const mirroredValues = MIRRORED.map((key) => [key, style[key]] as const);
+      const left = field.offsetLeft;
+      const top = field.offsetTop;
+      const width = field.offsetWidth;
+      const height = field.offsetHeight;
+      const clientWidth = field.clientWidth;
+      const scrollTop = field.scrollTop;
+      const scrollbar =
+        width -
+        clientWidth -
+        Number.parseFloat(style.borderLeftWidth) -
+        Number.parseFloat(style.borderRightWidth);
+      const paddingRight = `${Number.parseFloat(style.paddingRight) + Math.max(0, scrollbar)}px`;
+      mirror.style.boxSizing = 'border-box';
+      for (const [key, value] of mirroredValues) mirror.style[key] = value;
+      mirror.style.left = `${left}px`;
+      mirror.style.top = `${top}px`;
+      mirror.style.width = `${width}px`;
+      mirror.style.height = `${height}px`;
+      mirror.style.paddingRight = paddingRight;
+      mirror.scrollTop = scrollTop;
+      syncedRef.current = true;
     };
-    sync();
+    syncRef.current = sync;
+    syncedRef.current = false;
+    if (textRef.current !== '') sync();
     const frame = requestAnimationFrame(sync);
     const observer = new ResizeObserver(sync);
     observer.observe(field);
     field.addEventListener('scroll', sync);
     return () => {
+      syncRef.current = null;
       cancelAnimationFrame(frame);
       observer.disconnect();
       field.removeEventListener('scroll', sync);
@@ -154,15 +187,20 @@ export function MentionHighlight({
   }, [editorRef]);
 
   useLayoutEffect(() => {
-    let current = true;
-    queueMicrotask(() => {
-      const field = editorRef.current;
-      const mirror = mirrorRef.current;
-      if (current && field != null && mirror != null) syncGeometry(field, mirror);
-    });
     const field = editorRef.current;
     const mirror = mirrorRef.current;
-    if (field != null && mirror != null) hangLists(field, mirror);
+    if (field == null || mirror == null) return;
+    if (text === '' && field.style.textIndent === '' && mirror.style.textIndent === '') return;
+    if (!syncedRef.current) syncRef.current?.();
+    let current = true;
+    queueMicrotask(() => {
+      const currentField = editorRef.current;
+      const currentMirror = mirrorRef.current;
+      if (current && currentField != null && currentMirror != null) {
+        syncGeometry(currentField, currentMirror);
+      }
+    });
+    hangLists(field, mirror);
     return () => {
       current = false;
     };

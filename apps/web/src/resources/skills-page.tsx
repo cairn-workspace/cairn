@@ -1,7 +1,7 @@
 import { SKILL_ARCHIVE_AFTER_DAYS, SKILL_PAGE_COPY } from '@cairn/shared';
 import { cn } from 'cn';
 import { ChevronDown, ChevronRight, Download, Ellipsis, Puzzle } from 'lucide-react';
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiError } from '../api/client.js';
 import { useApiMutations, useArchivedSkills, useMachines, useSkills } from '../api/hooks.js';
@@ -55,6 +55,25 @@ const SORT_OPTIONS = ['默认', '名称'] as const;
 const SORT_KEYS: Record<(typeof SORT_OPTIONS)[number], string> = { 默认: 'D', 名称: 'N' };
 type SortKind = (typeof SORT_OPTIONS)[number];
 const DAY_MS = 24 * 60 * 60_000;
+const SKILL_UPDATE_CHECK_COOLDOWN_MS = 5 * 60_000;
+const lastSkillUpdateCheckByTeam = new Map<string, number>();
+
+export function shouldCheckSkillUpdates(
+  teamId: string,
+  now: number = Date.now(),
+  seen: Map<string, number> = lastSkillUpdateCheckByTeam,
+): boolean {
+  const previous = seen.get(teamId);
+  if (
+    previous !== undefined &&
+    now >= previous &&
+    now - previous < SKILL_UPDATE_CHECK_COOLDOWN_MS
+  ) {
+    return false;
+  }
+  seen.set(teamId, now);
+  return true;
+}
 
 export function SkillsPage() {
   const { t } = useI18n();
@@ -62,13 +81,13 @@ export function SkillsPage() {
   const fixture = resolveScenario(searchParams);
   const { live, teamId } = useLiveData();
   const mutations = useApiMutations(teamId);
+  const [archivedOpen, setArchivedOpen] = useState(false);
   const skillsQ = useSkills(teamId, live);
-  const archivedQ = useArchivedSkills(teamId, live);
+  const archivedQ = useArchivedSkills(teamId, live && archivedOpen);
   const machinesQ = useMachines(teamId, live);
   const machines = live ? mapMachines(machinesQ.data ?? []) : (fixture.resources?.machines ?? []);
   const rows = live ? mapSkills(skillsQ.data ?? []) : (fixture.resources?.skills ?? []);
   const archivedRows = live ? (archivedQ.data ?? []) : (fixture.resources?.archivedSkills ?? []);
-  const [archivedOpen, setArchivedOpen] = useState(false);
   const now = Date.now();
   const managedRows = rows.filter((row) => row.computerName === undefined);
   const computerRows = rows.filter((row) => row.computerName !== undefined);
@@ -87,10 +106,9 @@ export function SkillsPage() {
   const computerSkills = sortItems(filterByNeedle(computerRows));
 
   const checkUpdates = mutations.checkSkillUpdates.mutate;
-  const checkedOnOpen = useRef(false);
   useEffect(() => {
-    if (!live || teamId === undefined || checkedOnOpen.current) return;
-    checkedOnOpen.current = true;
+    if (!live || teamId === undefined) return;
+    if (!shouldCheckSkillUpdates(teamId)) return;
     checkUpdates();
   }, [live, teamId, checkUpdates]);
 
@@ -200,34 +218,58 @@ export function SkillsPage() {
     return items;
   };
 
-  const archivedSection =
-    archivedRows.length === 0 ? null : (
-      <div className="mt-4" data-testid="archived-skills-section">
-        <SettingsCard>
-          <Button
-            variant="ghost"
-            data-testid="archived-skills-toggle"
-            aria-expanded={archivedOpen}
+  const hideArchivedSection = live
+    ? archivedQ.isSuccess && archivedRows.length === 0
+    : archivedRows.length === 0;
+
+  const archivedSection = hideArchivedSection ? null : (
+    <div className="mt-4" data-testid="archived-skills-section">
+      <SettingsCard>
+        <Button
+          variant="ghost"
+          data-testid="archived-skills-toggle"
+          aria-expanded={archivedOpen}
+          className={cn(
+            SETTINGS_ROW_CLS,
+            'h-auto w-full rounded-none font-normal text-content-secondary hover:bg-menu-hover hover:text-foreground dark:hover:bg-menu-hover',
+          )}
+          onClick={() => setArchivedOpen((open) => !open)}
+        >
+          <span className="truncate text-ui">
+            {archivedQ.data !== undefined || !live
+              ? t('已归档（{count}）', { count: archivedRows.length })
+              : t('已归档')}
+          </span>
+          <ChevronRight
+            aria-hidden
             className={cn(
-              SETTINGS_ROW_CLS,
-              'h-auto w-full rounded-none font-normal text-content-secondary hover:bg-menu-hover hover:text-foreground dark:hover:bg-menu-hover',
+              'size-5 flex-none text-content-secondary transition-transform duration-(--dur-fast) ease-(--ease-out-strong)',
+              archivedOpen && 'rotate-90',
             )}
-            onClick={() => setArchivedOpen((open) => !open)}
-          >
-            <span className="truncate text-ui">
-              {t('已归档（{count}）', { count: archivedRows.length })}
-            </span>
-            <ChevronRight
-              aria-hidden
-              className={cn(
-                'size-5 flex-none text-content-secondary transition-transform duration-(--dur-fast) ease-(--ease-out-strong)',
-                archivedOpen && 'rotate-90',
-              )}
-            />
-          </Button>
-          <Disclosure open={archivedOpen}>
-            <div>
-              {archivedRows.map((skill) => (
+          />
+        </Button>
+        <Disclosure open={archivedOpen}>
+          <div>
+            {live && archivedQ.isError && archivedQ.data === undefined ? (
+              <div
+                role={archivedOpen ? 'alert' : undefined}
+                data-testid="archived-skills-error"
+                className={cn(SETTINGS_ROW_CLS, 'text-ui text-content-secondary')}
+              >
+                <span>{t('技能未能加载')}</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="pointer-coarse:h-11"
+                  data-testid="archived-skills-retry"
+                  disabled={archivedQ.isFetching}
+                  onClick={() => void archivedQ.refetch()}
+                >
+                  {t('重试')}
+                </Button>
+              </div>
+            ) : (
+              archivedRows.map((skill) => (
                 <ResourceRow key={skill.id} data-testid="archived-skill-row">
                   <RowText>
                     <RowTitle>{skill.name}</RowTitle>
@@ -243,12 +285,13 @@ export function SkillsPage() {
                     {t('恢复')}
                   </Button>
                 </ResourceRow>
-              ))}
-            </div>
-          </Disclosure>
-        </SettingsCard>
-      </div>
-    );
+              ))
+            )}
+          </div>
+        </Disclosure>
+      </SettingsCard>
+    </div>
+  );
 
   const computerSkillsSection =
     computerSkills.length === 0 ? null : (

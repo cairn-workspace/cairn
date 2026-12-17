@@ -48,6 +48,12 @@ test('sandboxed iframe without allow-same-origin renders /app (no white screen)'
 
   // F1/F2/F4-F7: the boot survived — the React tree rendered into #root.
   await expect(frame.locator('#root')).not.toBeEmpty({ timeout: 20_000 });
+  await expect
+    .poll(
+      () => frame.locator('#root').evaluate(() => document.body.innerText.trim().length),
+      { timeout: 20_000 },
+    )
+    .toBeGreaterThan(0);
 
   const probe = await frame.locator('#root').evaluate((root) => ({
     kids: root.childElementCount,

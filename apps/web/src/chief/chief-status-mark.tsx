@@ -1,6 +1,7 @@
 import type { ProjectIcon } from '@cairn/shared';
 import { cn } from 'cn';
-import { useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
+import { activityStore } from '../api/activity.js';
 import { PROJECT_ICON_COMPONENTS } from '../board/project-icon-map.js';
 import { BrandGlyph } from '../components/brand-glyph.js';
 import { useOptionalChiefRoot } from './chief-root.js';
@@ -70,6 +71,8 @@ export function setCoordinatorIcon(next: ProjectIcon | null): void {
   for (const listener of coordinatorIconListeners) listener();
 }
 
+const NOOP_ACTIVITY_SUBSCRIBE = () => () => {};
+
 // The Coordinator's spiral, carrying its state. `inChat` is the glyph in the conversation's own header: a failed turn
 // reads idle there, its marker in the chat being the one failure notice; elsewhere (the sidebar row) it shows the X.
 export function CoordinatorGlyph({
@@ -82,9 +85,68 @@ export function CoordinatorGlyph({
   const root = useOptionalChiefRoot();
   const questionPending = useQuestionPending();
   const customIcon = useCoordinatorIcon();
+  const chiefData = root?.surface.chiefData;
+  const threadId = chiefData?.threadId ?? null;
+  const activeActivity = chiefData?.running === true && threadId !== null;
+  const activitySignature = useSyncExternalStore(
+    activeActivity ? activityStore.subscribe : NOOP_ACTIVITY_SUBSCRIBE,
+    () => {
+      if (!activeActivity || threadId === null) return '';
+      const act = activityStore.get(threadId);
+      return act === null ? '' : `${act.phase}\0${act.tool ?? ''}`;
+    },
+    () => '',
+  );
+  const markChief = useMemo(() => {
+    if (chiefData === undefined || activitySignature === '') return chiefData;
+    const sep = activitySignature.indexOf('\0');
+    const phase = sep >= 0 ? activitySignature.slice(0, sep) : activitySignature;
+    const tool = sep >= 0 ? activitySignature.slice(sep + 1) : '';
+    const baseStream = chiefData.stream ?? [];
+    const idx = baseStream.findLastIndex((item) => item.kind === 'streaming');
+    const existing = idx >= 0 ? baseStream[idx] : undefined;
+    if (
+      existing?.kind === 'streaming' &&
+      (existing.blocked === true || existing.queueWait !== undefined)
+    ) {
+      return chiefData;
+    }
+    if (phase === 'tool' && tool !== '') {
+      return { ...chiefData, runningTool: tool };
+    }
+    const clearLiveTools = (items: typeof baseStream) =>
+      idx >= 0 &&
+      existing?.kind === 'streaming' &&
+      existing.tools?.some((row) => row.running === true)
+        ? items.map((item, i) =>
+            i === idx && item.kind === 'streaming' && item.tools !== undefined
+              ? {
+                  ...item,
+                  tools: item.tools.map((row) =>
+                    row.running === true ? { ...row, running: false } : row,
+                  ),
+                }
+              : item,
+          )
+        : items;
+    if (phase === 'responding') {
+      const cleaned = clearLiveTools(baseStream);
+      const stream =
+        idx >= 0
+          ? cleaned.map((item, i) =>
+              i === idx && item.kind === 'streaming' ? { ...item, label: '模型输出中…' } : item,
+            )
+          : [...cleaned, { kind: 'streaming' as const, label: '模型输出中…' }];
+      return { ...chiefData, runningTool: undefined, stream };
+    }
+    const cleaned = clearLiveTools(baseStream);
+    if (chiefData.runningTool !== undefined || cleaned !== baseStream) {
+      return { ...chiefData, runningTool: undefined, stream: cleaned };
+    }
+    return chiefData;
+  }, [chiefData, activitySignature]);
   const markView = inChat ? chatMarkView : statusMarkView;
-  const id =
-    root == null ? 'idle' : markView({ chief: root.surface.chiefData, questionPending }).id;
+  const id = markChief === undefined ? 'idle' : markView({ chief: markChief, questionPending }).id;
   if (id === 'error')
     return (
       <svg aria-hidden="true" viewBox="0 0 16 16" className={className} data-chief-mark={id}>

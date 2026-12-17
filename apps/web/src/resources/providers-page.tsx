@@ -40,6 +40,7 @@ import { resolveScenario } from '../fixtures/scenario.js';
 import { oauthReasonCopy } from '../i18n/oauth-reason.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
+import { useEmbeddedShellActive } from '../pages/embedded-shell.js';
 import type { AddProviderView } from './add-provider-flow.js';
 import {
   applyListResponse,
@@ -143,9 +144,10 @@ export function ProvidersSection() {
   const [searchParams, setSearchParams] = useSearchParams();
   const fixture = resolveScenario(searchParams);
   const { live, teamId } = useLiveData();
+  const active = useEmbeddedShellActive();
   const sourcesQ = useModelSources(teamId, live);
   const providersQ = useProviders(teamId, live);
-  const routingQ = useModelRouting(teamId, live);
+  const routingQ = useModelRouting(teamId, live, active);
   const mutations = useApiMutations(teamId);
   const client = useQueryClient();
   const [addView, setAddView] = useState<AddProviderView>(() =>
@@ -211,12 +213,17 @@ export function ProvidersSection() {
   ]);
 
   const setParams = (patch: Record<string, string | null>) => {
-    const params = new URLSearchParams(searchParams);
-    for (const [key, value] of Object.entries(patch)) {
-      if (value === null) params.delete(key);
-      else params.set(key, value);
-    }
-    setSearchParams(params);
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        for (const [key, value] of Object.entries(patch)) {
+          if (value === null) params.delete(key);
+          else params.set(key, value);
+        }
+        return params;
+      },
+      { replace: true },
+    );
   };
 
   const writeProviderCheck = (id: string, model: string, result: TeamProviderTestResult) => {
@@ -439,19 +446,18 @@ export function ProvidersSection() {
     (entry) => [entry.item.id],
     order,
   );
+  const accountsSettled = !accountHosts.query.isPending && !accountHosts.query.isError;
   const reorderProviders = (nextProviderIds: string[]) => {
     const hasLeadOrder = order?.some((key) => key.startsWith('account:')) === true;
-    reorder(
-      hasLeadOrder
-        ? [...vendorEntries.map((entry) => entry.item.id), ...nextProviderIds]
-        : nextProviderIds,
-    );
+    const leadOrder = accountsSettled
+      ? vendorEntries.map((entry) => entry.item.id)
+      : (order ?? []).filter((key) => key.startsWith('account:'));
+    reorder(hasLeadOrder ? [...leadOrder, ...nextProviderIds] : nextProviderIds);
   };
   const reorderVendors = (nextVendorIds: string[]) => {
     const providerIds = entries.map((entry) => entry.item.id);
     reorder(providerIds.length > 0 ? [...nextVendorIds, ...providerIds] : nextVendorIds);
   };
-  const accountsSettled = !accountHosts.query.isPending && !accountHosts.query.isError;
   const itemParam = searchParams.get('item');
   const selected =
     [...(accountsSettled ? vendorEntries : []), ...entries].find((e) => e.item.id === itemParam) ??
@@ -475,7 +481,7 @@ export function ProvidersSection() {
         <ProviderPanel
           fixedLayout
           editorBleed={selected?.item.id.startsWith('account:') === true}
-          items={accountsSettled ? entries.map((e) => e.item) : []}
+          items={entries.map((e) => e.item)}
           {...(accountsSettled
             ? {
                 lead: { caption: t('订阅'), items: vendorEntries.map((e) => e.item) },

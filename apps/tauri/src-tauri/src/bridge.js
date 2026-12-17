@@ -600,6 +600,17 @@
     },
   };
 
+  const UI_BUSY_DEBOUNCE_MS = 250;
+  let lastReportedComposerDirty = null;
+  let lastReportedDialogOpen = null;
+  let uiBusyDebounceTimer = null;
+  const clearUiBusyTimer = () => {
+    if (uiBusyDebounceTimer === null) return;
+    if (typeof clearTimeout === 'function') {
+      clearTimeout(uiBusyDebounceTimer);
+    }
+    uiBusyDebounceTimer = null;
+  };
   const reportUiBusyState = () => {
     try {
       const inputs = document.querySelectorAll(
@@ -615,10 +626,26 @@
       }
       const dialogOpen =
         document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]') !== null;
+      if (composerDirty === lastReportedComposerDirty && dialogOpen === lastReportedDialogOpen) {
+        return;
+      }
+      lastReportedComposerDirty = composerDirty;
+      lastReportedDialogOpen = dialogOpen;
       invoke('report_ui_busy_state', { composerDirty, dialogOpen }).catch(() => {});
     } catch {
       void 0;
     }
+  };
+  const scheduleUiBusyReport = () => {
+    if (typeof setTimeout !== 'function') {
+      reportUiBusyState();
+      return;
+    }
+    clearUiBusyTimer();
+    uiBusyDebounceTimer = setTimeout(() => {
+      uiBusyDebounceTimer = null;
+      reportUiBusyState();
+    }, UI_BUSY_DEBOUNCE_MS);
   };
   if (
     typeof window !== 'undefined' &&
@@ -626,9 +653,10 @@
     typeof document !== 'undefined' &&
     typeof document.querySelectorAll === 'function'
   ) {
-    window.addEventListener('input', reportUiBusyState, true);
-    window.addEventListener('change', reportUiBusyState, true);
-    window.addEventListener('focusin', reportUiBusyState, true);
+    window.addEventListener('input', scheduleUiBusyReport, true);
+    window.addEventListener('change', scheduleUiBusyReport, true);
+    window.addEventListener('focusin', scheduleUiBusyReport, true);
+    window.addEventListener('pagehide', clearUiBusyTimer);
     if (typeof setInterval === 'function') {
       setInterval(reportUiBusyState, 15_000);
     }

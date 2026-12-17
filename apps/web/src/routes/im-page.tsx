@@ -32,7 +32,7 @@ import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { SLACK_APP_CREATE_URL } from '../lib/slack-app-manifest.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
-import { PageShell } from '../pages/shell.js';
+import { PageShell, useEmbeddedShellActive } from '../pages/shell.js';
 import { IntegrationRow, ResourceRow, RowDesc, RowText, RowTitle } from '../resources/parts.js';
 import { imSendErrorText } from './im-send-error.js';
 
@@ -255,8 +255,9 @@ export function ImConnectionsPage() {
   const [searchParams] = useSearchParams();
   const fixture = resolveScenario(searchParams);
   const { live, teamId } = useLiveData();
-  const connectionsQ = useImConnections(teamId, live);
-  const requestsQ = useImPairingRequests(teamId, live);
+  const active = useEmbeddedShellActive();
+  const connectionsQ = useImConnections(teamId, live, active);
+  const requestsQ = useImPairingRequests(teamId, live, active);
   const mutations = useImMutations(teamId);
   const [connectingSlack, setConnectingSlack] = useState(false);
   const [wechatLogin, setWechatLogin] = useState<ImWechatLoginStart | null>(null);

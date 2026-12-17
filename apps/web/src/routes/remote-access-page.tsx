@@ -25,6 +25,7 @@ import { CopyIconButton } from '../components/copy-icon-button.js';
 import { EmptyState } from '../components/empty-state.js';
 import { FORM_CONTROL_CLS, FormField } from '../components/form-layout.js';
 import { QrCode } from '../components/qr-code.js';
+import { QueryBoundary, type QueryLike } from '../components/query-state.js';
 import { SettingsCard, SettingsRow, SettingsSection } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
@@ -50,7 +51,7 @@ import {
   isLoopbackOrigin,
 } from '../lib/pairing-origin.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
-import { PageShell } from '../pages/shell.js';
+import { PageShell, useEmbeddedShellActive } from '../pages/shell.js';
 import {
   ResourceList,
   ResourceRow,
@@ -348,11 +349,13 @@ export function RemoteAccessPage() {
   const [searchParams] = useSearchParams();
   const fixture = resolveScenario(searchParams);
   const { live } = useLiveData();
-  const routesQ = useRemoteRoutes(live);
+  const active = useEmbeddedShellActive();
+  const routesQ = useRemoteRoutes(live, active);
   const clerkConfigQ = useClerkAuthConfig(live);
-  const devicesQ = useRemoteDevices(live);
-  const grantsQ = usePairingGrants(live);
   const passwordQ = useOwnerPasswordState(live);
+  const pairingAvailable = live && !passwordQ.isPending && passwordQ.data?.available !== false;
+  const devicesQ = useRemoteDevices(pairingAvailable, active);
+  const grantsQ = usePairingGrants(pairingAvailable, active);
   const [settingPassword, setSettingPassword] = useState(false);
   const mutations = useRemoteMutations();
   const [pairing, setPairing] = useState<PairingCodeResponse | null>(null);
@@ -360,6 +363,27 @@ export function RemoteAccessPage() {
   const routesSnapshotRef = useRef(routesQ.data?.routes ?? []);
   routesSnapshotRef.current = routesQ.data?.routes ?? [];
   const routesFailed = live && routesQ.isError && routesQ.data === undefined;
+  const primaryPending =
+    live &&
+    (routesQ.isPending ||
+      passwordQ.isPending ||
+      clerkConfigQ.isPending ||
+      (pairingAvailable && (devicesQ.isPending || grantsQ.isPending)));
+  const remoteBoundaryQuery: QueryLike | undefined = live
+    ? {
+        isPending: primaryPending && !routesFailed,
+        isError: routesFailed,
+        isFetching: routesQ.isFetching,
+        refetch: () =>
+          Promise.all([
+            routesQ.refetch(),
+            ...(passwordQ.isError ? [passwordQ.refetch()] : []),
+            ...(clerkConfigQ.isError ? [clerkConfigQ.refetch()] : []),
+            ...(pairingAvailable && devicesQ.isError ? [devicesQ.refetch()] : []),
+            ...(pairingAvailable && grantsQ.isError ? [grantsQ.refetch()] : []),
+          ]),
+      }
+    : undefined;
   const { candidates, pairingBlocked } = resolveRemoteAccessState({
     live,
     routesData: routesQ.data,
@@ -418,121 +442,114 @@ export function RemoteAccessPage() {
 
   return (
     <PageShell route={REMOTE_ACCESS_ROUTE} fixture={fixture} selected="none" title={t('远程访问')}>
-      {pairButton !== null && routesLoaded && !pairInRoutes && candidates.length > 0 && (
-        <div className="mt-2 flex justify-end">{pairButton}</div>
-      )}
-      {passwordQ.data?.available === true && (
-        <SettingsCard className="mt-3">
-          <SettingsRow label={t('登录密码')} testId="sign-in-password-row">
-            <Button
-              size="sm"
-              variant="secondary"
-              className="pointer-coarse:h-11"
-              data-testid="sign-in-password-open"
-              onClick={() => setSettingPassword(true)}
-            >
-              {passwordQ.data.set ? t('更改密码') : t('设置密码')}
-            </Button>
-          </SettingsRow>
-        </SettingsCard>
-      )}
-      {live && clerkConfigQ.data?.enabled === true && (
-        <SettingsCard className="mt-3" data-testid="clerk-account-card">
-          <SettingsRow label={t('账号登录')}>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="pointer-coarse:h-11"
-              disabled={signingOut}
-              data-testid="clerk-signout-btn"
-              onClick={() => void handleSignOut()}
-            >
-              {signingOut ? t('正在退出…') : t('退出登录')}
-            </Button>
-          </SettingsRow>
-        </SettingsCard>
-      )}
-      {routesFailed && (
-        <SettingsCard className="mt-3">
-          <div className="flex items-center justify-between gap-3 px-4 py-3 text-ui text-destructive">
-            <span data-testid="remote-routes-error">{t('远程访问状态加载失败，请重试')}</span>
-            <Button
-              size="sm"
-              variant="secondary"
-              className={DIALOG_BUTTON}
-              data-testid="remote-routes-retry"
-              disabled={routesQ.isFetching}
-              onClick={() => void routesQ.refetch()}
-            >
-              {t('重试')}
-            </Button>
-          </div>
-        </SettingsCard>
-      )}
-      {live && routesQ.data === undefined ? null : candidates.length === 0 ? (
-        <EmptyState
-          testId="remote-routes-empty"
-          className="mt-6"
-          icon={Smartphone}
-          title={t('手机尚无法连接这台电脑')}
-          description={t(
-            '这台电脑不在局域网里，也没开 Tailscale。连上 Wi-Fi 或开启 Tailscale 后，地址会出现在这里。',
-          )}
-          {...(live
-            ? {
-                action: {
-                  label: t('重新检查'),
-                  onClick: () => void routesQ.refetch(),
-                  disabled: routesQ.isFetching,
-                  testId: 'remote-routes-recheck',
-                },
-              }
-            : {})}
-        />
-      ) : (
-        <RemoteRoutesSection
-          addresses={candidates}
-          action={pairInRoutes ? pairButton : undefined}
-        />
-      )}
-      {grants.length > 0 && (
-        <ResourceList>
-          {grants.map((grant) => (
-            <ResourceRow key={grant.id}>
-              <RowText>
-                <RowTitle>{t('未使用的配对码')}</RowTitle>
-                <RowDesc>
-                  {t('有效期至 {time}', {
-                    time: new Date(grant.expiresAt).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    }),
-                  })}
-                </RowDesc>
-              </RowText>
+      <QueryBoundary
+        query={remoteBoundaryQuery}
+        isEmpty={routesFailed}
+        errorWins
+        loadingLabel={t('加载中…')}
+        errorTitle={t('远程访问状态加载失败，请重试')}
+        empty={null}
+        className="mt-4"
+      >
+        {pairButton !== null && routesLoaded && !pairInRoutes && candidates.length > 0 && (
+          <div className="mt-2 flex justify-end">{pairButton}</div>
+        )}
+        {passwordQ.data?.available === true && (
+          <SettingsCard className="mt-3">
+            <SettingsRow label={t('登录密码')} testId="sign-in-password-row">
               <Button
-                variant="ghost"
-                className={DIALOG_BUTTON}
-                disabled={mutations.revokePairingCode.isPending}
-                onClick={() =>
-                  mutations.revokePairingCode.mutate(grant.id, {
-                    onError: (error) => toastError(t('作废配对码失败，请重试。'), error),
-                  })
-                }
+                size="sm"
+                variant="secondary"
+                className="pointer-coarse:h-11"
+                data-testid="sign-in-password-open"
+                onClick={() => setSettingPassword(true)}
               >
-                {t('作废配对码')}
+                {passwordQ.data.set ? t('更改密码') : t('设置密码')}
               </Button>
-            </ResourceRow>
-          ))}
-        </ResourceList>
-      )}
-      {devices.length > 0 && (
-        <PairedDevicesSection
-          devices={devices}
-          revokingPending={mutations.revokeDevice.isPending}
-          onRevoke={setRevokingDevice}
-        />
-      )}
+            </SettingsRow>
+          </SettingsCard>
+        )}
+        {live && clerkConfigQ.data?.enabled === true && (
+          <SettingsCard className="mt-3" data-testid="clerk-account-card">
+            <SettingsRow label={t('账号登录')}>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="pointer-coarse:h-11"
+                disabled={signingOut}
+                data-testid="clerk-signout-btn"
+                onClick={() => void handleSignOut()}
+              >
+                {signingOut ? t('正在退出…') : t('退出登录')}
+              </Button>
+            </SettingsRow>
+          </SettingsCard>
+        )}
+        {live && routesQ.data === undefined ? null : candidates.length === 0 ? (
+          <EmptyState
+            testId="remote-routes-empty"
+            className="mt-6"
+            icon={Smartphone}
+            title={t('手机尚无法连接这台电脑')}
+            description={t(
+              '这台电脑不在局域网里，也没开 Tailscale。连上 Wi-Fi 或开启 Tailscale 后，地址会出现在这里。',
+            )}
+            {...(live
+              ? {
+                  action: {
+                    label: t('重新检查'),
+                    onClick: () => void routesQ.refetch(),
+                    disabled: routesQ.isFetching,
+                    testId: 'remote-routes-recheck',
+                  },
+                }
+              : {})}
+          />
+        ) : (
+          <RemoteRoutesSection
+            addresses={candidates}
+            action={pairInRoutes ? pairButton : undefined}
+          />
+        )}
+        {grants.length > 0 && (
+          <ResourceList>
+            {grants.map((grant) => (
+              <ResourceRow key={grant.id}>
+                <RowText>
+                  <RowTitle>{t('未使用的配对码')}</RowTitle>
+                  <RowDesc>
+                    {t('有效期至 {time}', {
+                      time: new Date(grant.expiresAt).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      }),
+                    })}
+                  </RowDesc>
+                </RowText>
+                <Button
+                  variant="ghost"
+                  className={DIALOG_BUTTON}
+                  disabled={mutations.revokePairingCode.isPending}
+                  onClick={() =>
+                    mutations.revokePairingCode.mutate(grant.id, {
+                      onError: (error) => toastError(t('作废配对码失败，请重试。'), error),
+                    })
+                  }
+                >
+                  {t('作废配对码')}
+                </Button>
+              </ResourceRow>
+            ))}
+          </ResourceList>
+        )}
+        {devices.length > 0 && (
+          <PairedDevicesSection
+            devices={devices}
+            revokingPending={mutations.revokeDevice.isPending}
+            onRevoke={setRevokingDevice}
+          />
+        )}
+      </QueryBoundary>
       {pairing !== null && routesQ.data !== undefined && candidates.length > 0 && (
         <PairingDialog
           pairing={pairing}

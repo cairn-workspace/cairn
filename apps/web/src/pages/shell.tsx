@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useContext } from 'react';
+import { type ReactNode, useContext } from 'react';
 import { createPortal } from 'react-dom';
 import { AppSidebar } from '../board/app-sidebar.js';
 import type { SidebarSelected } from '../board/sidebar.js';
@@ -7,16 +7,14 @@ import { SegmentedTabs } from '../components/segmented.js';
 import { SHEET, SHEET_ROW } from '../components/sheet.js';
 import type { FixtureSet } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import { EmbeddedShell } from './embedded-shell.js';
 
-export interface SettingsBreadcrumbTail {
-  label: string;
-  onBack?: () => void;
-}
-
-export const EmbeddedShell = createContext<{
-  titleMetaSlot: HTMLElement | null;
-  setBreadcrumbTail?: (tail: SettingsBreadcrumbTail | null) => void;
-} | null>(null);
+export {
+  EmbeddedShell,
+  type EmbeddedShellValue,
+  type SettingsBreadcrumbTail,
+  useEmbeddedShellActive,
+} from './embedded-shell.js';
 
 export interface PageTab {
   id: string;

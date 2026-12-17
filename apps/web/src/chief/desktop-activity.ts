@@ -10,16 +10,33 @@ function useDialogOpen(enabled: boolean): boolean {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!enabled) return;
+    let frame = 0;
     const read = (): void => setOpen(document.querySelector(OPEN_DIALOG) !== null);
+    const schedule = (): void => {
+      if (typeof requestAnimationFrame !== 'function') {
+        read();
+        return;
+      }
+      if (frame !== 0) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        read();
+      });
+    };
     read();
-    const observer = new MutationObserver(read);
+    const observer = new MutationObserver(schedule);
     observer.observe(document.body, {
       childList: true,
       subtree: true,
       attributes: true,
       attributeFilter: ['role'],
     });
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (frame !== 0 && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(frame);
+      }
+    };
   }, [enabled]);
   return open;
 }
@@ -36,10 +53,27 @@ function useUnsentDraftCount(enabled: boolean): number {
   const [count, setCount] = useState(0);
   useEffect(() => {
     if (!enabled) return;
+    let frame = 0;
     const sync = (): void => setCount(countUnsentDrafts());
+    const schedule = (): void => {
+      if (typeof requestAnimationFrame !== 'function') {
+        sync();
+        return;
+      }
+      if (frame !== 0) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        sync();
+      });
+    };
     sync();
-    document.addEventListener('input', sync, true);
-    return () => document.removeEventListener('input', sync, true);
+    document.addEventListener('input', schedule, true);
+    return () => {
+      document.removeEventListener('input', schedule, true);
+      if (frame !== 0 && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(frame);
+      }
+    };
   }, [enabled]);
   return count;
 }

@@ -1,7 +1,7 @@
 import { cn } from 'cn';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { createBottomSnapController } from '../../oar/virtuoso-stream.js';
+import { createBottomSnapController, isVirtuosoScrollPinned } from '../../oar/virtuoso-stream.js';
 import { IconTooltip } from '../icon-tooltip.js';
 import { Button } from '../ui/button.js';
 import { useMessageScroller } from '../ui/message-scroller.js';
@@ -109,7 +109,12 @@ export function useReaderFollow() {
             }
             return;
           }
-          if (prevTop !== null && node.scrollTop < prevTop - 20 && gapOf(node) > FOLLOW_THRESHOLD) {
+          if (
+            prevTop !== null &&
+            node.scrollTop < prevTop - 20 &&
+            gapOf(node) > FOLLOW_THRESHOLD &&
+            !isVirtuosoScrollPinned(node)
+          ) {
             setReaderLeft(true);
           }
         },

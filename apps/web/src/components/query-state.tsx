@@ -57,6 +57,7 @@ interface QueryBoundaryProps {
   loadingLabel: string;
   errorTitle: string;
   errorWins?: boolean;
+  active?: boolean;
   className?: string;
   skeletonRows?: number;
   skeleton?: ReactNode;
@@ -70,6 +71,7 @@ export function QueryBoundary({
   loadingLabel,
   errorTitle,
   errorWins,
+  active = true,
   className,
   skeletonRows = 3,
   skeleton,
@@ -92,6 +94,7 @@ export function QueryBoundary({
     if (effective?.isError) void effective.refetch();
   }, [connected, effective]);
   if (phase === 'loading') {
+    if (!active) return null;
     if (!showSkeleton) {
       return (
         <div
@@ -118,6 +121,7 @@ export function QueryBoundary({
     );
   }
   if (phase === 'error') {
+    if (!active) return null;
     return (
       <EmptyState
         testId="query-error"

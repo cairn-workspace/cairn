@@ -73,7 +73,7 @@ import {
   prefetchSettingsShell,
 } from '../lib/route-prefetch-bus.js';
 import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
-import { SETTINGS_HREF } from '../settings/settings-href.js';
+import { defaultSettingsHref } from '../settings/settings-href.js';
 import { DesktopUpdateButton } from './desktop-update.js';
 import { DRAWER_SECTION_LABEL, ROW_STACK } from './drawer-rows.js';
 import { coordinatorSearch } from './open-composer.js';
@@ -867,7 +867,7 @@ export function BoardSidebar({
   const coordinatorActive = selected === 'board' && projectParam === null;
   useSidebarActiveFlip(navRef, `${pathname}:${activeProject ?? ''}`);
 
-  const settingsTarget = { pathname: SETTINGS_HREF, search: plain };
+  const settingsTarget = { pathname: defaultSettingsHref(), search: plain };
   const machinesQ = useMachines(teamId, live);
   const machines = machinesQ.data ?? [];
   const activePlace = machines.find((m) => m.online) ?? machines[0] ?? null;

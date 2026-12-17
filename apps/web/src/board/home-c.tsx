@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
 import {
   Check,
@@ -49,6 +50,10 @@ const MemoryPanel = retryableLazy(
   { warmup: false },
 );
 
+const preloadMemoryPanel = () => {
+  void MemoryPanel.preload();
+};
+
 import { needsModelSource } from '../chief/model-pane-data.js';
 import { QuestionScopeContext } from '../chief/question-pending.js';
 import type { ChiefSurface } from '../chief/use-chief-surface.js';
@@ -56,7 +61,11 @@ import { useStageEnterTransition } from '../components/continuity-motion.js';
 import { ConversationSkeleton } from '../components/conversation-skeleton.js';
 import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip, PANE_ICON_BTN, TOOLBAR_GLYPH_FRAMED } from '../components/icon-tooltip.js';
-import { DelayedDialogFallback, DelayedThreadSkeleton } from '../components/loading-frames.js';
+import {
+  DelayedArtifactFrame,
+  DelayedDialogFallback,
+  DelayedThreadSkeleton,
+} from '../components/loading-frames.js';
 import { type QueryLike, queryPhase, withInstanceFailure } from '../components/query-state.js';
 import { SegmentedTabs } from '../components/segmented.js';
 import { SHEET } from '../components/sheet.js';
@@ -133,6 +142,10 @@ const ComputersTab = retryableLazy(
   { warmup: false },
 );
 
+const preloadComputersTab = () => {
+  void ComputersTab.preload();
+};
+
 import {
   MAX_MESSAGE_JUMP_PAGES,
   MESSAGE_PARAM,
@@ -151,7 +164,7 @@ import {
 } from './phone-tabs.js';
 import { splitProjectsByArchive } from './project-archive.js';
 import { ProjectIconPicker } from './project-icon-picker.js';
-import { SetupPrompt, useSetupStep } from './setup-prompt.js';
+import { SetupPrompt, type SetupStep, useSetupStep } from './setup-prompt.js';
 import { RULED_TITLE_ROW, SheetToolbarSlot } from './sheet-toolbar-slot.js';
 import {
   SIDE_PANEL_PANES,
@@ -189,6 +202,44 @@ const RunTraceDialog = retryableLazy(() =>
 const RunTraceView = retryableLazy(() =>
   import('../runs/run-trace.js').then((m) => ({ default: m.RunTraceView })),
 );
+
+const DRAWER_SECTION_ORDER: readonly DrawerSection[] = ['tasks', 'computer', 'advanced'];
+
+function DelayedComputersFallback() {
+  const { t } = useI18n();
+  const shown = useDelayedLoading(true);
+  return (
+    <div
+      data-testid="computers-tab-loading"
+      aria-busy="true"
+      className="flex flex-col gap-3 px-2 pt-1 pb-6"
+    >
+      <span role="status" className="sr-only">
+        {t('正在加载执行机')}
+      </span>
+      {shown && (
+        <>
+          <Skeleton className="aspect-[16/10] w-full rounded-(--radius-sheet)" />
+          <Skeleton className="h-8 w-36" />
+          <Skeleton className="h-8 w-full" />
+        </>
+      )}
+    </div>
+  );
+}
+
+function DelayedArtifactSwitchFallback() {
+  const { t } = useI18n();
+  const shown = useDelayedLoading(true);
+  return (
+    <div aria-busy="true" className="inline-flex h-8 min-w-28 items-center">
+      <span role="status" className="sr-only">
+        {t('加载中…')}
+      </span>
+      {shown && <Skeleton className="h-7 w-28 rounded-full" />}
+    </div>
+  );
+}
 
 const GREETINGS: [number, string][] = [
   [5, '夜深了'],
@@ -482,6 +533,7 @@ export const HomeC = memo(function HomeC({
 }: HomeCProps) {
   const { t } = useI18n();
   const { user, live, teamId, instanceQuery } = useLiveData();
+  const qc = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
   const composeAt = composeRequest(location.state);
@@ -549,13 +601,25 @@ export const HomeC = memo(function HomeC({
   const trace = useTraceNav();
   const { patchProject, setProjectArchived } = useApiMutations(teamId);
   const projectsQuery = useProjects(teamId, live, { includeArchived: true });
-  const memoriesQuery = useMemories(teamId, live);
   const archiveEdits = useFixtureArchiveEdits();
   const groupEdits = useFixtureGroupEdits();
   useEffect(() => scheduleWorkbenchChunkWarmup(), []);
   const mentionGroups = useMentionGroups();
   const liveSetupStep = useSetupStep();
-  const setupStep = archived === null ? liveSetupStep : null;
+  const rawSetupStep = archived === null ? liveSetupStep : null;
+  const setupNext = rawSetupStep?.next ?? null;
+  const setupModelsCoordinator = rawSetupStep?.models.coordinator ?? false;
+  const setupModelsTasks = rawSetupStep?.models.tasks ?? false;
+  const setupStep = useMemo<SetupStep | null>(
+    () =>
+      setupNext === null
+        ? null
+        : {
+            next: setupNext,
+            models: { coordinator: setupModelsCoordinator, tasks: setupModelsTasks },
+          },
+    [setupNext, setupModelsCoordinator, setupModelsTasks],
+  );
   const modelsMissing = setupStep?.next === 'models';
   const activeProjects = splitProjectsByArchive(projectsQuery.data ?? []).active;
   const shownProjects = fixtureProjects ?? activeProjects;
@@ -654,17 +718,22 @@ export const HomeC = memo(function HomeC({
   const [loadingDraft, setLoadingDraft] = useState('');
   const { chiefData } = surface;
   const chiefThreadId = chiefData.threadId ?? null;
-  const agentBrowser = useAgentBrowser();
+  const agentBrowser = useAgentBrowser({ enabled: false, poll: false });
+  const agentBrowserId = agentBrowser?.id ?? null;
+  const fileKeys = useMemo(() => convPanel.files.map((item) => item.key), [convPanel.files]);
+  const traceRef = useRef(trace);
+  traceRef.current = trace;
+  const onReleaseTrace = useCallback(() => {
+    if (traceRef.current.tracing) traceRef.current.close();
+  }, []);
   const lifecycleCtx = useMemo<SidePanelLifecycleContext>(
     () => ({
       teamId,
-      browserId: agentBrowser?.id ?? null,
-      fileKeys: convPanel.files.map((item) => item.key),
-      onReleaseTrace: () => {
-        if (trace.tracing) trace.close();
-      },
+      browserId: agentBrowserId,
+      fileKeys,
+      onReleaseTrace,
     }),
-    [teamId, agentBrowser?.id, convPanel.files, trace],
+    [teamId, agentBrowserId, fileKeys, onReleaseTrace],
   );
   const navigateToPanelState = useCallback(
     (
@@ -1222,7 +1291,7 @@ export const HomeC = memo(function HomeC({
           };
   const focusSwitcher =
     !wide && activePane === 'artifact' ? (
-      <Suspense fallback={null}>
+      <Suspense fallback={<DelayedArtifactSwitchFallback />}>
         <ArtifactFocusSwitch
           value={artifactFocus === 'panel' ? 'artifact' : 'chat'}
           onChange={(next) => setArtifactFocus(next === 'artifact' ? 'panel' : 'chat')}
@@ -1251,7 +1320,7 @@ export const HomeC = memo(function HomeC({
       )}
     >
       {!narrow && <SheetToolbarSlot active={!layout.chatInert} />}
-      <Suspense fallback={null}>
+      <Suspense fallback={<DelayedArtifactSwitchFallback />}>
         <ArtifactFocusSwitch
           value="chat"
           onChange={(next) => setArtifactFocus(next === 'artifact' ? 'panel' : 'chat')}
@@ -1265,12 +1334,21 @@ export const HomeC = memo(function HomeC({
         ? 'error'
         : 'loading'
       : surface.load;
+  const drawerSection: DrawerSection =
+    (activePane === null ? null : drawerSectionOf(activePane)) ?? 'tasks';
+  const isArtifactPane = activePane === 'artifact' && activeFile !== null;
+  const drawerOpenForTabs = sidePanelVisible && !isArtifactPane;
+  const showAdvancedModelRow = drawerOpenForTabs && drawerSection === 'advanced';
   const modelsBlocked = modelsMissing && !setupEmpty && !setupCoveredByOfflineCard;
-  const modelCatalog = useModelCatalog();
+  const modelCatalog = useModelCatalog(showAdvancedModelRow);
   const drawerModelControl = useThreadModelControl(chiefThreadId, modelsBlocked);
-  const drawerModelParts = useComposerModel(drawerModelControl, narrow, {
-    row: { label: t('模型'), className: DRAWER_ROW },
-  });
+  const drawerModelParts = useComposerModel(
+    showAdvancedModelRow ? drawerModelControl : null,
+    narrow,
+    {
+      row: { label: t('模型'), className: DRAWER_ROW },
+    },
+  );
   // The 模型 row is a value row while this conversation has a model to pick. With no model source connected it goes
   // to Settings → 模型 and says so; while the conversation and its model load, the row holds its place (A4, C34).
   const modelSourceMissing =
@@ -1278,26 +1356,29 @@ export const HomeC = memo(function HomeC({
   const modelPickable =
     drawerModelControl !== null &&
     !needsModelSource(drawerModelControl, modelCatalog.options, modelCatalog.ready);
-  const modelLoadingSkeleton = useDelayedLoading(!modelPickable && !modelSourceMissing);
+  const modelLoadingSkeleton = useDelayedLoading(
+    showAdvancedModelRow && !modelPickable && !modelSourceMissing,
+  );
 
-  const drawerSection: DrawerSection =
-    (activePane === null ? null : drawerSectionOf(activePane)) ?? 'tasks';
-
-  const [tabSwapped, setTabSwapped] = useState(false);
+  const [visitedDrawerSections, setVisitedDrawerSections] = useState<DrawerSection[]>(() =>
+    drawerOpenForTabs ? [drawerSection] : [],
+  );
+  if (drawerOpenForTabs && !visitedDrawerSections.includes(drawerSection)) {
+    setVisitedDrawerSections([...visitedDrawerSections, drawerSection]);
+  }
   useEffect(() => {
-    if (!sidePanelVisible) setTabSwapped(false);
-  }, [sidePanelVisible]);
+    if (!drawerOpenForTabs && visitedDrawerSections.length > 0) {
+      setVisitedDrawerSections([]);
+    }
+  }, [drawerOpenForTabs, visitedDrawerSections.length]);
   const prevProjectIdRef = useRef(projectId);
   useEffect(() => {
     if (prevProjectIdRef.current === projectId) return;
     prevProjectIdRef.current = projectId;
-    setTabSwapped(false);
     setAdvancedNavMotion(null);
   }, [projectId]);
 
-  // Choosing a section shows its first page (高级 its overview), from the drawer's tabs or the phone's bottom bar.
-  const resetDrawerSection = (section: DrawerSection) => {
-    if (sidePanelVisible && section !== drawerSection) setTabSwapped(true);
+  const resetDrawerSection = (_section: DrawerSection) => {
     setAdvancedNavMotion(null);
     setAdvancedExtraPage(null);
   };
@@ -1316,44 +1397,40 @@ export const HomeC = memo(function HomeC({
     openSidePane(nextPane);
   };
 
-  const isArtifactPane = activePane === 'artifact' && activeFile !== null;
-  const drawerOpenForTabs = sidePanelVisible && !isArtifactPane;
-
-  const modelRow =
-    drawerOpenForTabs && drawerSection === 'advanced' ? (
-      modelPickable ? (
-        <div data-testid="panel-model-row" className="contents">
-          {drawerModelParts.chip}
-        </div>
-      ) : modelSourceMissing ? (
-        <Link
-          to={settingsHref('routing')}
-          data-slot="drawer-row"
-          data-testid="panel-model-row"
-          className={DRAWER_ROW}
-        >
-          <span>{t('模型')}</span>
-          <span className={ROW_TAIL}>
-            <span>{t('接入模型来源')}</span>
-            <NavChevron />
-          </span>
-        </Link>
-      ) : (
-        <div
-          data-testid="panel-model-row"
-          aria-busy="true"
-          className={cn(DRAWER_ROW, 'cursor-default')}
-        >
-          <span>{t('模型')}</span>
-          {modelLoadingSkeleton && (
-            <Skeleton data-testid="advanced-model-loading" className="h-3.5 w-24" />
-          )}
-        </div>
-      )
-    ) : null;
+  const modelRow = showAdvancedModelRow ? (
+    modelPickable ? (
+      <div data-testid="panel-model-row" className="contents">
+        {drawerModelParts.chip}
+      </div>
+    ) : modelSourceMissing ? (
+      <Link
+        to={settingsHref('routing')}
+        data-slot="drawer-row"
+        data-testid="panel-model-row"
+        className={DRAWER_ROW}
+      >
+        <span>{t('模型')}</span>
+        <span className={ROW_TAIL}>
+          <span>{t('接入模型来源')}</span>
+          <NavChevron />
+        </span>
+      </Link>
+    ) : (
+      <div
+        data-testid="panel-model-row"
+        aria-busy="true"
+        className={cn(DRAWER_ROW, 'cursor-default')}
+      >
+        <span>{t('模型')}</span>
+        {modelLoadingSkeleton && (
+          <Skeleton data-testid="advanced-model-loading" className="h-3.5 w-24" />
+        )}
+      </div>
+    )
+  ) : null;
 
   const tasksBodyNode =
-    drawerOpenForTabs && drawerSection === 'tasks' ? (
+    drawerOpenForTabs && visitedDrawerSections.includes('tasks') ? (
       <TasksPanel
         entries={scopedTasks.entries}
         questions={scopedTasks.questions}
@@ -1363,18 +1440,20 @@ export const HomeC = memo(function HomeC({
         query={tasksQuery}
         onOpenThread={openTaskView}
         readOnly={archived !== null}
+        active={drawerOpenForTabs && drawerSection === 'tasks'}
       />
     ) : null;
 
   const computerBodyNode =
-    drawerOpenForTabs && drawerSection === 'computer' ? (
-      <Suspense fallback={null}>
+    drawerOpenForTabs && visitedDrawerSections.includes('computer') ? (
+      <Suspense fallback={<DelayedComputersFallback />}>
         <ComputersTab
           machines={computers}
           query={machinesQuery}
           screens={live ? undefined : activeScenarioFixture.screens}
           wide={isBrowserWide}
           onToggleWide={toggleBrowserWide}
+          active={drawerOpenForTabs && drawerSection === 'computer'}
         />
       </Suspense>
     ) : null;
@@ -1400,6 +1479,8 @@ export const HomeC = memo(function HomeC({
     scoped.length === 0,
   );
   const madeCountSkeleton = useDelayedLoading(madeCountPhase === 'loading');
+
+  const memoriesQuery = useMemories(teamId, live && (drawerOpenForTabs || activePane === 'memory'));
 
   const scopedMemoryCount = useMemo(() => {
     const rawList = memoriesQuery.data ?? [];
@@ -1526,14 +1607,14 @@ export const HomeC = memo(function HomeC({
   };
 
   const advancedBodyNode =
-    drawerOpenForTabs && drawerSection === 'advanced' ? (
+    drawerOpenForTabs && visitedDrawerSections.includes('advanced') ? (
       <div className="flex flex-auto flex-col">
         {advancedSubPane !== 'overview' ? (
           <div
             key={advancedSubPane}
             className={cn(
               'flex min-h-0 flex-1 flex-col',
-              advancedNavMotion === 'push' ? 'panel-subpage-push' : 'panel-tab-swap',
+              advancedNavMotion === 'push' && 'panel-subpage-push',
             )}
           >
             <div className="flex h-8 flex-none items-center gap-2 px-2">
@@ -1563,12 +1644,14 @@ export const HomeC = memo(function HomeC({
                 data-testid="memory-side-panel"
                 className="flex flex-auto flex-col px-4 pt-1 [--dialog-surface:var(--background)]"
               >
-                <MemoryPanel
-                  live={live}
-                  teamId={teamId}
-                  project={memoryProject}
-                  initialMemoryId={searchParams.get('memoryId')}
-                />
+                <Suspense fallback={<DelayedThreadSkeleton />}>
+                  <MemoryPanel
+                    live={live}
+                    teamId={teamId}
+                    project={memoryProject}
+                    initialMemoryId={searchParams.get('memoryId')}
+                  />
+                </Suspense>
               </div>
             ) : advancedSubPane === 'made' ? (
               <WorkPanel
@@ -1579,6 +1662,7 @@ export const HomeC = memo(function HomeC({
                 onClose={collapsePanel}
                 onOpenThread={openTaskView}
                 todosQuery={todosQuery}
+                active={drawerOpenForTabs && drawerSection === 'advanced'}
               />
             ) : advancedSubPane === 'schedules' ? (
               <div className="px-3 py-3">
@@ -1593,6 +1677,7 @@ export const HomeC = memo(function HomeC({
                       title: entry.todo.title,
                       projectId: entry.todo.projectId,
                     }))}
+                  active={drawerOpenForTabs && drawerSection === 'advanced'}
                 />
               </div>
             ) : (
@@ -1722,6 +1807,8 @@ export const HomeC = memo(function HomeC({
                 type="button"
                 data-slot="drawer-row"
                 data-testid="advanced-row-memory"
+                onPointerEnter={preloadMemoryPanel}
+                onFocus={preloadMemoryPanel}
                 onClick={() => {
                   setAdvancedNavMotion('push');
                   setAdvancedExtraPage('memory-detail');
@@ -1814,12 +1901,14 @@ export const HomeC = memo(function HomeC({
                 data-slot="drawer-row"
                 data-testid="advanced-row-settings"
                 onPointerEnter={() => {
-                  if (projectId !== null) prefetchProjectSettingsRoute();
-                  else prefetchSettingsShell();
+                  if (projectId !== null)
+                    prefetchProjectSettingsRoute(qc, live ? teamId : undefined);
+                  else prefetchSettingsShell(qc, live ? teamId : undefined);
                 }}
                 onFocus={() => {
-                  if (projectId !== null) prefetchProjectSettingsRoute();
-                  else prefetchSettingsShell();
+                  if (projectId !== null)
+                    prefetchProjectSettingsRoute(qc, live ? teamId : undefined);
+                  else prefetchSettingsShell(qc, live ? teamId : undefined);
                 }}
                 onClick={openSupervisorSettings}
                 className={DRAWER_ROW}
@@ -1963,7 +2052,7 @@ export const HomeC = memo(function HomeC({
             onToggleMaximized={toggleMaximized}
             onCollapse={collapsePanel}
           >
-            <Suspense fallback={null}>
+            <Suspense fallback={<DelayedArtifactFrame testId="artifact-loading" mode="panel" />}>
               <ArtifactBody
                 target={activeFile}
                 active={!layout.panelHidden}
@@ -2009,6 +2098,10 @@ export const HomeC = memo(function HomeC({
                           role="tab"
                           aria-selected={selected}
                           data-testid={item.testId}
+                          onPointerEnter={
+                            item.value === 'computer' ? preloadComputersTab : undefined
+                          }
+                          onFocus={item.value === 'computer' ? preloadComputersTab : undefined}
                           onClick={() => selectDrawerSection(item.value)}
                           className={cn(
                             DRAWER_TAB,
@@ -2029,17 +2122,25 @@ export const HomeC = memo(function HomeC({
                 data-testid="side-panel-scroll"
                 className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain scroll-fade pt-2 pb-8"
               >
-                <div
-                  key={drawerSection}
-                  data-testid={`drawer-body-${drawerSection}`}
-                  className={cn('flex shrink-0 grow flex-col', tabSwapped && 'panel-tab-swap')}
-                >
-                  {drawerSection === 'computer'
-                    ? computerBodyNode
-                    : drawerSection === 'advanced'
-                      ? advancedBodyNode
-                      : tasksBodyNode}
-                </div>
+                {DRAWER_SECTION_ORDER.map((section) => {
+                  if (!drawerOpenForTabs || !visitedDrawerSections.includes(section)) return null;
+                  const activeSection = drawerSection === section;
+                  return (
+                    <div
+                      key={section}
+                      data-testid={`drawer-body-${section}`}
+                      hidden={!activeSection}
+                      aria-hidden={!activeSection || undefined}
+                      className={activeSection ? 'flex shrink-0 grow flex-col' : 'hidden'}
+                    >
+                      {section === 'computer'
+                        ? computerBodyNode
+                        : section === 'advanced'
+                          ? advancedBodyNode
+                          : tasksBodyNode}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </OpenedTaskDrawer>

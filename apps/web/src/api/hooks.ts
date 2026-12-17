@@ -5,7 +5,6 @@ import type {
   AskUserQuestionContent,
   ChiefThread,
   CodexDevicePollResponse,
-  ComposioApps,
   ComposioAuthorizeResponse,
   ComposioConfigured,
   ComposioConnectBody,
@@ -31,7 +30,6 @@ import type {
   MemoryEditRecord,
   MemoryRecord,
   NotificationsResponse,
-  OwnerPasswordState,
   PatchMachineBody,
   PatchMcpConnectorBody,
   PatchMemoryBody,
@@ -58,7 +56,6 @@ import type {
   TranscriptRow,
   UpdateScheduleBody,
   UpdateSkillBody,
-  WebRtcConfigResponse,
   XaiDevicePollResponse,
 } from '@cairn/shared';
 import {
@@ -81,7 +78,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import type { InferResponseType } from 'hono/client';
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { threadTurnInFlight } from '../chief/orchestration-inflight.js';
 import { isServerUnreachable } from '../lib/error-copy.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
@@ -96,6 +93,22 @@ import { cacheMessage } from './message-cache.js';
 import { keepNewerProvider, keepNewerProviders } from './provider-freshness.js';
 import { resumeRefreshDelayMs } from './resume-refresh-delay.js';
 import { rpcClient, unwrapRpc } from './rpc.js';
+import {
+  clerkAuthConfigQuery,
+  composioAppsQuery,
+  DEVICES_POLL_MS,
+  githubConnectorQuery,
+  IM_POLL_MS,
+  imConnectionsQuery,
+  imPairingRequestsQuery,
+  mcpConnectorsQuery,
+  ownerPasswordStateQuery,
+  pairingGrantsQuery,
+  REMOTE_POLL_MS,
+  remoteDevicesQuery,
+  remoteRoutesQuery,
+  secretsQuery,
+} from './settings-queries.js';
 import { usePatchSkillState } from './skill-state-hook.js';
 import { applyTodoDoc, cachedTodo, optimisticTodo } from './team-stream-cache.js';
 import { keepNewerTasks, keepNewerTodo, keepNewerTodos } from './todo-freshness.js';
@@ -308,9 +321,13 @@ export const conversationMessagesQuery = (conversationId: string | null | undefi
 export function useWarmConversationMessages(
   retainedIds: readonly string[],
   prefetchId: string | null,
+  excludeId?: string | null,
+  warmLimit = 3,
 ): void {
   const queryClient = useQueryClient();
   const retained = retainedIds.join('\n');
+  const excludedRef = useRef(excludeId ?? null);
+  excludedRef.current = excludeId ?? null;
   useEffect(() => {
     if (retained === '') return;
     const ids = retained.split('\n');
@@ -320,13 +337,33 @@ export function useWarmConversationMessages(
         enabled: false,
       }).subscribe(() => {}),
     );
-    for (const conversationId of ids.slice(0, 6)) {
-      void queryClient.prefetchInfiniteQuery({
-        ...conversationMessagesQuery(conversationId),
-        staleTime: STREAM_KEPT_FRESH_MS,
-      });
+    const warm = () => {
+      const excluded = excludedRef.current;
+      const warmIds = (excluded === null ? ids : ids.filter((id) => id !== excluded)).slice(
+        0,
+        warmLimit,
+      );
+      for (const conversationId of warmIds) {
+        void queryClient.prefetchInfiniteQuery({
+          ...conversationMessagesQuery(conversationId),
+          staleTime: STREAM_KEPT_FRESH_MS,
+        });
+      }
+    };
+    let cancelWarm: () => void;
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      const idleId = window.requestIdleCallback(warm, { timeout: 150 });
+      cancelWarm = () => {
+        window.cancelIdleCallback?.(idleId);
+      };
+    } else {
+      const timerId = setTimeout(warm, 50);
+      cancelWarm = () => {
+        clearTimeout(timerId);
+      };
     }
     return () => {
+      cancelWarm();
       for (const release of releases) release();
     };
   }, [retained, queryClient]);
@@ -387,6 +424,7 @@ export const useSchedules = (enabled: boolean) =>
     queryFn: ({ signal }) =>
       unwrapRpc(rpcClient.api.schedules.$get({ query: {} }, { init: { signal } })),
     enabled,
+    staleTime: STREAM_KEPT_FRESH_MS,
   });
 
 export const useAutomationRuns = (scheduleId: string | null, enabled: boolean) =>
@@ -425,13 +463,14 @@ export const useMachines = (teamId: string | undefined, enabled: boolean) => {
 export function useComputers(
   teamId: string | undefined,
   enabled: boolean,
-  refetchIntervalMs?: number,
+  refetchIntervalMs?: number | false,
 ) {
   const auth = useAuth();
   return useQuery({
     queryKey: computerQueryKeys(teamId, auth.generation).computers,
     queryFn: async () => (await unwrapRpc(rpcClient.api.computers.$get())).computers,
     enabled: enabled && teamId !== undefined && !auth.gateOpen,
+    staleTime: 30_000,
     ...(refetchIntervalMs !== undefined ? { refetchInterval: refetchIntervalMs } : {}),
   });
 }
@@ -441,7 +480,7 @@ export function useComputers(
 export function useHereMachine(
   teamId: string | undefined,
   enabled: boolean,
-  refetchIntervalMs: number,
+  refetchIntervalMs: number | false,
 ) {
   const auth = useAuth();
   return useQuery({
@@ -453,6 +492,7 @@ export function useHereMachine(
         )
       ).machineId,
     enabled: enabled && teamId !== undefined && !auth.gateOpen,
+    staleTime: 30_000,
     refetchInterval: refetchIntervalMs,
   });
 }
@@ -463,11 +503,11 @@ export const serverVersionQuery = () => ({
   staleTime: STREAM_KEPT_FRESH_MS,
 });
 
-export function useServerVersion(enabled: boolean) {
+export function useServerVersion(enabled: boolean, poll = true) {
   return useQuery({
     ...serverVersionQuery(),
     enabled,
-    refetchInterval: 60_000,
+    refetchInterval: poll ? 60_000 : false,
     retry: false,
   });
 }
@@ -571,39 +611,21 @@ export const useFsList = (dir: string | null, enabled: boolean) =>
 
 export const useSecrets = (teamId: string | undefined, enabled: boolean) =>
   useQuery({
-    queryKey: ['secrets', teamId],
-    queryFn: () =>
-      unwrapRpc(rpcClient.api.teams[':id'].secrets.$get({ param: { id: teamId ?? '' } })),
+    ...secretsQuery(teamId),
     enabled: enabled && teamId !== undefined,
   });
 
-const REMOTE_POLL_MS = 10_000;
-const DEVICES_POLL_MS = 3_000;
-
-export const useRemoteRoutes = (enabled: boolean) =>
+export const useRemoteRoutes = (enabled: boolean, poll = true) =>
   useQuery({
-    queryKey: ['remoteRoutes'],
-    queryFn: () => unwrapRpc(rpcClient.api.remote.routes.$get()),
+    ...remoteRoutesQuery(),
     enabled,
-    retry: false,
-    refetchInterval: REMOTE_POLL_MS,
-  });
-
-export const useWebRtcConfig = (enabled: boolean) =>
-  useQuery({
-    queryKey: ['webrtcConfig'],
-    queryFn: () => api.get<WebRtcConfigResponse>('/api/remote/webrtc'),
-    enabled,
-    retry: false,
-    refetchInterval: REMOTE_POLL_MS,
+    refetchInterval: poll ? REMOTE_POLL_MS : false,
   });
 
 export const useClerkAuthConfig = (enabled: boolean) =>
   useQuery({
-    queryKey: ['clerkAuthConfig'],
-    queryFn: () => unwrapRpc(rpcClient.api.auth.clerk.config.$get()),
+    ...clerkAuthConfigQuery(),
     enabled,
-    staleTime: 60_000,
   });
 
 export function useSubmitFeedback() {
@@ -614,13 +636,11 @@ export function useSubmitFeedback() {
   });
 }
 
-export const useRemoteDevices = (enabled: boolean) =>
+export const useRemoteDevices = (enabled: boolean, poll = true) =>
   useQuery({
-    queryKey: ['remoteDevices'],
-    queryFn: () => unwrapRpc(rpcClient.api.remote.devices.$get()),
+    ...remoteDevicesQuery(),
     enabled,
-    retry: false,
-    refetchInterval: DEVICES_POLL_MS,
+    refetchInterval: poll ? DEVICES_POLL_MS : false,
   });
 
 const TAILSCALE_READY_POLL_MS = 30_000;
@@ -631,6 +651,7 @@ export const useTailscaleAccess = (enabled: boolean) =>
     queryKey: ['tailscaleAccess'],
     queryFn: () => api.get<TailscaleAccess>('/api/remote/tailscale'),
     enabled,
+    staleTime: 10_000,
     retry: false,
     refetchInterval: (query) =>
       query.state.data?.state === 'ready' ? TAILSCALE_READY_POLL_MS : TAILSCALE_SETUP_POLL_MS,
@@ -650,6 +671,7 @@ export const useTailnetDiscovery = (enabled: boolean) =>
     queryKey: ['tailnetDiscovery'],
     queryFn: () => unwrapRpc(rpcClient.api.remote.tailnet.peers.$get()),
     enabled,
+    staleTime: 10_000,
     retry: false,
     refetchInterval: (query) =>
       query.state.data?.jobs.some((job) =>
@@ -760,41 +782,36 @@ export function useRemoteMutations() {
 
 export const useOwnerPasswordState = (enabled: boolean) =>
   useQuery({
-    queryKey: ['ownerPasswordState'],
-    queryFn: () => api.get<OwnerPasswordState>(OWNER_PASSWORD_SETTING_PATH),
+    ...ownerPasswordStateQuery(),
     enabled,
   });
 
-export const usePairingGrants = (enabled: boolean) =>
+export const usePairingGrants = (enabled: boolean, poll = true) =>
   useQuery({
-    queryKey: ['pairingGrants'],
-    queryFn: () => unwrapRpc(rpcClient.api.remote.pairing.$get()),
+    ...pairingGrantsQuery(),
     enabled,
-    refetchInterval: DEVICES_POLL_MS,
+    refetchInterval: poll ? DEVICES_POLL_MS : false,
   });
 
-const IM_POLL_MS = 5_000;
-
-export const useImConnections = (teamId: string | undefined, enabled: boolean) =>
+export const useImConnections = (teamId: string | undefined, enabled: boolean, poll = true) =>
   useQuery({
-    queryKey: ['imConnections', teamId],
-    queryFn: () =>
-      unwrapRpc(rpcClient.api.teams[':id'].im.connections.$get({ param: { id: teamId ?? '' } })),
+    ...imConnectionsQuery(teamId),
     enabled: enabled && teamId !== undefined,
-    refetchInterval: IM_POLL_MS,
+    refetchInterval: poll ? IM_POLL_MS : false,
   });
 
-export const useImPairingRequests = (teamId: string | undefined, enabled: boolean) => {
+export const useImPairingRequests = (
+  teamId: string | undefined,
+  enabled: boolean,
+  poll: boolean | number = true,
+) => {
   const waitingForBootstrap = useBootstrapWaiting();
+  const refetchInterval =
+    typeof poll === 'number' ? (poll > 0 ? poll : false) : poll ? IM_POLL_MS : false;
   return useQuery({
-    queryKey: ['imPairingRequests', teamId],
-    queryFn: () =>
-      unwrapRpc(
-        rpcClient.api.teams[':id'].im['pairing-requests'].$get({ param: { id: teamId ?? '' } }),
-      ),
+    ...imPairingRequestsQuery(teamId),
     enabled: enabled && teamId !== undefined && !waitingForBootstrap,
-    staleTime: IM_POLL_MS,
-    refetchInterval: IM_POLL_MS,
+    refetchInterval,
   });
 };
 
@@ -893,26 +910,19 @@ export const useMcpServers = (teamId: string | undefined, enabled: boolean) =>
 
 export const useMcpConnectors = (teamId: string | undefined, enabled: boolean) =>
   useQuery({
-    queryKey: ['mcpConnectors', teamId],
-    queryFn: () =>
-      unwrapRpc(rpcClient.api.teams[':id']['mcp-connectors'].$get({ param: { id: teamId ?? '' } })),
+    ...mcpConnectorsQuery(teamId),
     enabled: enabled && teamId !== undefined,
   });
 
 export const useGithubConnector = (teamId: string | undefined, enabled: boolean) =>
   useQuery({
-    queryKey: ['githubConnector', teamId],
-    queryFn: () =>
-      unwrapRpc(
-        rpcClient.api.teams[':id']['mcp-connectors'].github.$get({ param: { id: teamId ?? '' } }),
-      ),
+    ...githubConnectorQuery(teamId),
     enabled: enabled && teamId !== undefined,
   });
 
 export const useComposioApps = (teamId: string | undefined, enabled: boolean) =>
   useQuery({
-    queryKey: ['composioApps', teamId],
-    queryFn: () => api.get<ComposioApps>(`/api/teams/${teamId}/mcp-connectors/composio`),
+    ...composioAppsQuery(teamId),
     enabled: enabled && teamId !== undefined,
   });
 
@@ -1023,6 +1033,7 @@ export const useSkillDetail = (
         }),
       ),
     enabled: enabled && teamId !== undefined && skillId !== undefined,
+    staleTime: STREAM_KEPT_FRESH_MS,
     retry: false,
   });
 
@@ -1039,6 +1050,7 @@ export const useSkillFile = (
         `/api/teams/${teamId}/skills/${encodeURIComponent(skillId ?? '')}/file?fileName=${encodeURIComponent(fileName)}`,
       ),
     enabled: enabled && teamId !== undefined && skillId !== undefined,
+    staleTime: STREAM_KEPT_FRESH_MS,
     retry: false,
   });
 

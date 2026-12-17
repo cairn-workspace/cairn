@@ -82,7 +82,6 @@ test('switch during read on a narrow dark screen without showing loading fallbac
   await select(page, 'chatgpt');
   await expect(editor(page)).not.toContainText('正在读取额度');
   await expect(quota(page)).toHaveCount(0);
-  await page.goBack();
   await select(page, 'chatgpt-idle');
   resolve();
   await expect(quota(page)).toHaveCount(0);

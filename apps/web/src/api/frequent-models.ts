@@ -4,12 +4,16 @@ import { api } from './client.js';
 
 export const FREQUENT_MODELS_KEY = 'frequent-models';
 
+export const frequentModelsQuery = (teamId: string | undefined) => ({
+  queryKey: [FREQUENT_MODELS_KEY, teamId] as const,
+  queryFn: () => api.get<TopModelsEnvelope>(`/api/teams/${teamId}/top-models`),
+  staleTime: 60_000,
+});
+
 export function useFrequentModels(teamId: string | undefined, live: boolean) {
   return useQuery({
-    queryKey: [FREQUENT_MODELS_KEY, teamId],
-    queryFn: () => api.get<TopModelsEnvelope>(`/api/teams/${teamId}/top-models`),
+    ...frequentModelsQuery(teamId),
     enabled: live && teamId !== undefined,
-    staleTime: 60_000,
   });
 }
 

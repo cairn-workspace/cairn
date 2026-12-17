@@ -80,6 +80,7 @@ vi.mock('../src/api/model-routing.js', () => ({
   useModelRouting: () => ({ data: { connections: [] } }),
 }));
 vi.mock('../src/i18n/provider.js', () => ({ useI18n: () => ({ t: (key: string) => key, locale: 'zh' }) }));
+vi.mock('../src/pages/embedded-shell.js', () => ({ useEmbeddedShellActive: () => true }));
 
 const RECORD = {
   kind: 'custom', providerId: 'relay-fixture', id: 'prov-relay', label: 'Relay connection',
