@@ -52,7 +52,7 @@ import { beginAgentBrowserActivity, pinAgentBrowserComputer } from './agent-brow
 import { executeAutomationsTool } from './automations-tool.js';
 import { stopActiveStepsForArchive, stopOarWorker } from './build-stop.js';
 import { restoreChiefWatchForWorkerSession } from './chief/wakes.js';
-import { addChiefWatch } from './chief.js';
+import { addChiefWatch, safeTaskLink } from './chief.js';
 import { announceQuestion } from './chief-questions.js';
 import { parseChiefTrigger, upsertChiefMessage } from './chief-store.js';
 import type { MachineWakePort } from './chief-turns.js';
@@ -65,6 +65,7 @@ import { coordinatorAttachmentTool } from './coordinator-attachment-tool.js';
 import { searchCoordinatorHistory } from './coordinator-history-search.js';
 import { liveCoordinatorInputs } from './coordinator-inputs.js';
 import {
+  linkedTaskRefForSession,
   listCoordinatorTasks,
   resolveTaskSessionId,
   TASK_LIST_MAX_LIMIT,
@@ -832,6 +833,7 @@ function recordTodoWithoutStarting(
     todoId: created.id,
     seqNum: created.seqNum,
     title: created.title,
+    link: safeTaskLink(created),
     projectId: created.projectId,
     summary: `Saved "${created.title}" under Up next in ${projectRow.name}; no Worker was started. Call dispatch_task with todoId "${created.id}" when the owner wants it run.`,
   };
@@ -1215,7 +1217,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       inputSchema: {
         type: 'object',
         properties: {
-          title: { type: 'string' },
+          title: {
+            type: 'string',
+            description:
+              'Short specific task title naming the concrete issue or work (never a generic verb like "排查并修复").',
+          },
           briefing: {
             type: 'string',
             description:
@@ -1480,6 +1486,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
                 todoId: linkedTodo.id,
                 seqNum: linkedTodo.seqNum,
                 title: linkedTodo.title,
+                link: safeTaskLink(linkedTodo),
                 projectId: linkedTodo.projectId,
                 record: { projectId: linkedTodo.projectId },
               }
@@ -1603,6 +1610,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           )
           .get();
         reopenSteeredTodo(targetSessionId);
+        const linkedTask = linkedTaskRefForSession(deps.db, deps.teamId, targetSessionId);
         const machineId = freshRow?.machineId ?? row.machineId;
         if (
           liveBefore &&
@@ -1613,6 +1621,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             ok: true,
             mode: 'live_steer',
             sessionId: targetSessionId,
+            ...(linkedTask ?? {}),
             summary: describeSteerOutcome({
               mode: 'live_steer',
               machineName: machineNameOf(machineId),
@@ -1629,6 +1638,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             ok: true,
             mode: 'followup_resume',
             sessionId: row.id,
+            ...(linkedTask ?? {}),
             runEpoch: freshRow.runEpoch,
             ...(machineId !== null ? { machineId } : {}),
             summary: describeSteerOutcome({
@@ -1641,6 +1651,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           ok: true,
           mode: 'followup_queued',
           sessionId: row.id,
+          ...(linkedTask ?? {}),
           ...(machineId !== null ? { machineId } : {}),
           summary: describeSteerOutcome({
             mode: 'followup_queued',
@@ -1670,10 +1681,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           { db: deps.db },
           { teamId: deps.teamId, sessionId: targetSessionId, threadId: deps.threadId },
         );
+        const linkedTask = linkedTaskRefForSession(deps.db, deps.teamId, targetSessionId);
         return {
           ok: true,
           shipId: result.shipId,
           sessionId: targetSessionId,
+          ...(linkedTask ?? {}),
           summary: `Started ship/merge turn (${result.shipId}) for worker session ${targetSessionId}; end your turn to wait for completion.`,
         };
       },
@@ -1709,9 +1722,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           row,
           reason,
         );
+        const linkedTask = linkedTaskRefForSession(deps.db, deps.teamId, row.id);
         return {
           ok: true,
           sessionId: row.id,
+          ...(linkedTask ?? {}),
           delivered: stopped.delivered,
           status: stopped.status,
           summary: describeStopOutcome({
@@ -1757,7 +1772,9 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           ...(afterSeq !== undefined ? { afterSeq: Math.trunc(afterSeq) } : {}),
         });
         const metadata = deps.store.readSessionMetadata(row.id);
+        const linkedTask = linkedTaskRefForSession(deps.db, deps.teamId, row.id);
         return {
+          ...(linkedTask ?? {}),
           summary: describeInspectStatus({
             status: row.status,
             machineName: machineNameOf(row.machineId),

@@ -300,4 +300,47 @@ describe('task side panel stream', () => {
     });
     expect(captured.view).toBe('list');
   });
+
+  test('opens an archived task directly into its worker stream when it is not in active todos', async () => {
+    const installed = installPresenceDom();
+    const host = installed.host;
+    const doc = (installed as unknown as { doc: { createElement: (tag: string) => unknown } }).doc;
+    const createDomElement = doc.createElement.bind(doc);
+    doc.createElement = ((tag: string) => {
+      const element = createDomElement(tag) as unknown as {
+        attributes: Map<string, string>;
+        removeAttribute?: (key: string) => void;
+      };
+      element.removeAttribute = (key: string) => {
+        element.attributes.delete(key);
+      };
+      return element;
+    }) as typeof doc.createElement;
+    const archivedItem = todo({
+      id: 'todo-archived',
+      title: '已归档的排查任务',
+      phase: 'done',
+      latestBuildId: 'session-archived',
+      archivedAt: 1_700_000_000_000,
+    });
+    const root = createRoot(host as HTMLElement);
+    roots.push(root);
+    await act(async () => {
+      root.render(
+        providers(
+          createElement(OpenedTaskDrawer, {
+            todos: [],
+            archivedTodos: [archivedItem],
+            openedTaskId: archivedItem.id,
+            onOpenTask: () => {},
+            onClose: () => {},
+            toolbarSlot: null,
+            children: createElement('div', { 'data-testid': 'fallback-list' }),
+          }),
+        ) as never,
+      );
+    });
+    expect(captured.sessionId).toBe('session-archived');
+    expect(captured.view).toBe('stream');
+  });
 });

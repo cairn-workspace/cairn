@@ -11,6 +11,7 @@ export {
   latestThreadTurnError,
   pickedProjectOf,
   requireUnarchivedProject,
+  safeTaskLink,
   type ThreadTurnErrorRecord,
   taskLink,
   turnErrorOf,

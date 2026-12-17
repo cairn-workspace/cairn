@@ -8,6 +8,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { machine, project, session, todo } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
+import { safeTaskLink } from './chief/helpers.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 
 export const TASK_LIST_SECTIONS = [
@@ -38,6 +39,7 @@ export interface TaskListItem {
   readonly todoId: string;
   readonly sessionId: string | null;
   readonly title: string;
+  readonly link: string;
   readonly project: string | null;
   readonly section: TodoContractSection;
   readonly phase: Phase;
@@ -261,6 +263,7 @@ export async function listCoordinatorTasks(
       todoId: row.todo.id,
       sessionId,
       title: row.todo.title,
+      link: safeTaskLink(row.todo),
       project: row.projectName ?? null,
       section,
       phase: row.todo.phase,
@@ -308,6 +311,37 @@ export function resolveTaskSessionId(
   return row.latestBuildId;
 }
 
+export interface LinkedTaskRef {
+  readonly todoId: string;
+  readonly title: string;
+  readonly link: string;
+}
+
+export function linkedTaskRefForSession(
+  db: Db,
+  teamId: string,
+  sessionId: string,
+): LinkedTaskRef | null {
+  const row = db
+    .select({
+      id: todo.id,
+      title: todo.title,
+      seqNum: todo.seqNum,
+      sourceKind: todo.sourceKind,
+      sourceRef: todo.sourceRef,
+      request: todo.request,
+    })
+    .from(todo)
+    .where(and(eq(todo.teamId, teamId), eq(todo.latestBuildId, sessionId)))
+    .get();
+  if (row === undefined) return null;
+  return {
+    todoId: row.id,
+    title: row.title,
+    link: safeTaskLink(row),
+  };
+}
+
 const TASK_REQUEST_MAX_CHARS = 2000;
 
 export function undispatchedTaskView(
@@ -319,6 +353,7 @@ export function undispatchedTaskView(
   readonly task: {
     readonly todoId: string;
     readonly title: string;
+    readonly link: string;
     readonly phase: Phase;
     readonly section: TodoContractSection;
     readonly request: string;
@@ -328,6 +363,10 @@ export function undispatchedTaskView(
     .select({
       id: todo.id,
       title: todo.title,
+      seqNum: todo.seqNum,
+      sourceKind: todo.sourceKind,
+      sourceRef: todo.sourceRef,
+      request: todo.request,
       spec: todo.spec,
       phase: todo.phase,
       supersededBy: todo.supersededBy,
@@ -347,6 +386,7 @@ export function undispatchedTaskView(
     task: {
       todoId: row.id,
       title: row.title,
+      link: safeTaskLink(row),
       phase: row.phase,
       section: sectionOf(row.phase, row.supersededBy),
       request,

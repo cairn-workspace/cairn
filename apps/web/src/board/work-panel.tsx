@@ -48,6 +48,10 @@ export function advancedRouteSync({
   searchParams: URLSearchParams;
   activePane: string | null;
 }): AdvancedRouteSync {
+  const thread = searchParams.get('thread');
+  if (thread !== null && thread.trim() !== '') {
+    return { kind: 'none', syncUrl: false };
+  }
   const isSchedulesTab = searchParams.get(TASKS_TAB_PARAM) === 'scheduled';
   if (searchParams.get('memories') === '1' || searchParams.get('memoryId') !== null) {
     return {
