@@ -4401,6 +4401,7 @@
           "apps/server/test/oar-suggested-replies.test.ts",
           "apps/server/test/oar-t31-live-hooks.test.ts",
           "apps/server/test/oar-worker-cards-survive-owner-message.test.ts",
+          "apps/server/test/oar-worker-todo-sync.test.ts",
           "apps/server/test/owner-channel.test.ts",
           "apps/server/test/push.test.ts",
           "apps/server/test/routes-chief-model.test.ts",

@@ -175,7 +175,7 @@ describe('s265 all-24-harness catalog, fail-closed routing, and SessionStatus->T
         completed: 'done',
         failed: 'failed',
         rate_limited: 'failed',
-        interrupted: 'stopped',
+        interrupted: 'failed',
         disposed: 'stopped',
       };
     for (const st of Object.keys(expectedMap) as OarSessionStatus[]) {
@@ -197,7 +197,7 @@ describe('s265 all-24-harness catalog, fail-closed routing, and SessionStatus->T
         { status: 'completed', expectedPhase: 'done' },
         { status: 'failed', expectedPhase: 'failed' },
         { status: 'rate_limited', expectedPhase: 'failed' },
-        { status: 'interrupted', expectedPhase: 'stopped' },
+        { status: 'interrupted', expectedPhase: 'failed' },
         { status: 'disposed', expectedPhase: 'stopped' },
       ];
       for (const [idx, tc] of cases.entries()) {
