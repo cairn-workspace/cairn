@@ -44,6 +44,7 @@ import { registerMachineOarRuntimeRoutes } from './routes-oar-runtimes.js';
 import {
   oarStreamStoreOf,
   oarWorkerDispatchOf,
+  oarWorkerTodoSyncDepsOf,
   registerMachineOarStreamRoutes,
 } from './routes-oar-streams.js';
 import { redeemBrowserSecretGrant } from './services/browser-vault.js';
@@ -400,17 +401,7 @@ export function createMachineRoutes(ctx: AppContext) {
           for (const lost of reconcile.interrupted) {
             try {
               await syncOarWorkerTodoStatus(
-                {
-                  db: ctx.db,
-                  hub: ctx.hub,
-                  user: ctx.user,
-                  machineHub: ctx.machineHub,
-                  ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
-                  store: oarStreamStoreOf(ctx),
-                  homeDir: ctx.homeDir,
-                  dataDir: ctx.dataDir,
-                  dispatchDeps: oarWorkerDispatchOf(ctx),
-                },
+                oarWorkerTodoSyncDepsOf(ctx),
                 { id: lost.sessionId, teamId: row.teamId, kind: 'worker' },
                 'interrupted',
                 { fromStatus: lost.fromStatus },

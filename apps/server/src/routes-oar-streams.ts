@@ -150,6 +150,20 @@ import { oarFailureReasonOf, readOarStreamTail } from './services/todo-read.js';
 
 export { oarStreamStoreOf, oarWorkerDispatchOf };
 
+export function oarWorkerTodoSyncDepsOf(ctx: AppContext) {
+  return {
+    db: ctx.db,
+    hub: ctx.hub,
+    user: ctx.user,
+    machineHub: ctx.machineHub,
+    ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+    store: oarStreamStoreOf(ctx),
+    homeDir: ctx.homeDir,
+    dataDir: ctx.dataDir,
+    dispatchDeps: oarWorkerDispatchOf(ctx),
+  };
+}
+
 function payloadText(value: unknown): string {
   if (typeof value === 'string') return value;
   if (Array.isArray(value)) return value.map(payloadText).join('');
@@ -1647,17 +1661,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     ) {
       try {
         await syncOarWorkerTodoStatus(
-          {
-            db: ctx.db,
-            hub: ctx.hub,
-            user: ctx.user,
-            machineHub: ctx.machineHub,
-            ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
-            store: oarStreamStoreOf(ctx),
-            homeDir: ctx.homeDir,
-            dataDir: ctx.dataDir,
-            dispatchDeps: oarWorkerDispatchOf(ctx),
-          },
+          oarWorkerTodoSyncDepsOf(ctx),
           { ...updated, kind: 'worker' },
           updated.status as Parameters<typeof syncOarWorkerTodoStatus>[2],
           { fromStatus: row.status },
