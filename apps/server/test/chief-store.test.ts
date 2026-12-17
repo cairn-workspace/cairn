@@ -5,6 +5,7 @@ import {
   coordinatorThreadRow,
   ensureChief,
   insertCoordinatorThread,
+  parseChiefTrigger,
 } from '../src/services/chief-store.js';
 import { bootServer, postProject } from './helpers.js';
 
@@ -53,5 +54,16 @@ describe('coordinator channel greeting seeding', () => {
       kind: 'chief_notice',
       message: 'Ian，你想在 Cairn 里做什么？',
     });
+  });
+});
+
+describe('parseChiefTrigger', () => {
+  test('known wake kinds keep their name, retired or unknown kinds read as a generic wake, plain text is a user turn', () => {
+    expect(parseChiefTrigger('[wake:settle] x')).toBe('settle');
+    expect(parseChiefTrigger('[wake:failed] x')).toBe('failed');
+    expect(parseChiefTrigger('[wake:wake] x')).toBe('wake');
+    expect(parseChiefTrigger('[wake:gate] x')).toBe('wake');
+    expect(parseChiefTrigger('hello')).toBe('user');
+    expect(parseChiefTrigger(null)).toBe('user');
   });
 });
