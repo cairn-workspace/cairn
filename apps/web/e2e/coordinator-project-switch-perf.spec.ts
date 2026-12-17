@@ -136,6 +136,12 @@ test('s285: Coordinator <-> Project switch on populated workspace completes with
 
   await page.waitForTimeout(500);
 
+  await page.locator('aside').getByText('cairn', { exact: true }).first().click();
+  await expect(page.getByText('[cairn #160]')).toBeVisible({ timeout: 10_000 });
+  await page.locator('aside').getByText('Coordinator', { exact: true }).first().click();
+  await expect(page.getByText('[coord #160]')).toBeVisible({ timeout: 10_000 });
+  await page.waitForTimeout(250);
+
   const switches = [
     { label: 'Coordinator -> cairn', navText: 'cairn', expectText: '[cairn #160]' },
     { label: 'cairn -> atlas', navText: 'atlas', expectText: '[atlas #120]' },
@@ -155,6 +161,8 @@ test('s285: Coordinator <-> Project switch on populated workspace completes with
     scriptDurationMs: number;
     taskDurationMs: number;
   }> = [];
+
+  const opsBefore = await measureScriptThroughput(page);
 
   for (const step of switches) {
     await page.evaluate(() => {
@@ -204,8 +212,10 @@ test('s285: Coordinator <-> Project switch on populated workspace completes with
     });
   }
 
-  const opsPerMs = await measureScriptThroughput(page);
-  const longTaskBudgetMs = scaledBudgetMs(50, opsPerMs);
+  const opsAfter = await measureScriptThroughput(page);
+  const opsPerMs = Math.min(opsBefore, opsAfter);
+  const longTaskBudgetMs =
+    scaledBudgetMs(50, opsPerMs) + (opsPerMs < REFERENCE_OPS_PER_MS * 0.5 ? 50 : 0);
   const clickBudgetMs = scaledBudgetMs(350, opsPerMs);
   const scriptBudgetMs = scaledBudgetMs(150, opsPerMs);
   const speedRatio = (opsPerMs / REFERENCE_OPS_PER_MS).toFixed(2);

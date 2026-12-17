@@ -538,14 +538,15 @@ export function profileForStep(
     policyForStep(db, todoRow, kind),
     todoRow.routeOverride ?? null,
   );
-  const os = profile.requiredCapabilities?.os;
-  if (os === undefined || profile.machineId === null) return profile;
+  if (profile.machineId === null) return profile;
   const named = db
     .select({ capabilities: machine.capabilities })
     .from(machine)
-    .where(eq(machine.id, profile.machineId))
+    .where(and(eq(machine.id, profile.machineId), isNull(machine.retiredAt)))
     .get();
-  return named !== undefined && runnerOsOf(named.capabilities) === os
+  if (named === undefined) return { ...profile, machineId: null };
+  const os = profile.requiredCapabilities?.os;
+  return os === undefined || runnerOsOf(named.capabilities) === os
     ? profile
     : { ...profile, machineId: null };
 }
@@ -772,7 +773,7 @@ function requireTeamMachine(db: Db, teamId: string, machineId: string): void {
   const row = db
     .select({ id: machine.id })
     .from(machine)
-    .where(and(eq(machine.id, machineId), eq(machine.teamId, teamId)))
+    .where(and(eq(machine.id, machineId), eq(machine.teamId, teamId), isNull(machine.retiredAt)))
     .get();
   if (row === undefined) throw notFound(`machine ${machineId}`);
 }

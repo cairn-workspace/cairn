@@ -51,10 +51,10 @@ test('chips and words combine, and Backspace on an empty field turns the last ch
 
 test('Enter commits a filter token that is still being typed', async ({ page }) => {
   await openPalette(page);
-  await field(page).fill('is:review');
+  await field(page).fill('is:waiting');
   await expect(chips(page)).toHaveCount(0);
   await field(page).press('Enter');
-  await expect(chips(page)).toHaveText(['is:review']);
+  await expect(chips(page)).toHaveText(['is:waiting']);
 });
 
 test('Enter commits a closed quoted filter after words and leaves an open quote in the field', async ({
@@ -73,10 +73,11 @@ test('Enter commits a closed quoted filter after words and leaves an open quote 
 
 test('an invalid value is flagged on its chip with a readable reason', async ({ page }) => {
   await openPalette(page);
-  await field(page).fill('is:failed cost:lots after:soon ');
+  await field(page).fill('is:failed is:review cost:lots after:soon ');
   const bad = panel(page).locator('[data-testid="query-chip"][data-invalid]');
-  await expect(bad).toHaveCount(2);
+  await expect(bad).toHaveCount(3);
   const problems = panel(page).getByTestId('chip-problems');
+  await expect(problems).toContainText('State must be failed, waiting, running or done');
   await expect(problems).toContainText('Use > or < with a number, like >5');
   await expect(problems).toContainText('Use a date like 2026-11-01, or a span like 7d');
   await expect(panel(page).locator('[data-testid="query-chip"]:not([data-invalid])')).toHaveText([
@@ -131,6 +132,8 @@ test('the Syntax button opens the filter list and closes it again', async ({ pag
   await panel(page).getByRole('button', { name: 'Syntax' }).click();
   await expect(help).toBeVisible();
   await expect(help.locator('dt')).toHaveText(['is:', 'project:', 'pr:', 'by:', 'after:', 'cost:']);
+  await expect(help).toContainText('State: failed, waiting, running, done');
+  await expect(help).not.toContainText('review');
   await panel(page).getByRole('button', { name: 'Syntax' }).click();
   await expect(help).toHaveCount(0);
 });

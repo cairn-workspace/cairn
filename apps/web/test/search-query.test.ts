@@ -1,11 +1,14 @@
-import { parseSearchQuery, type SearchFilterResult } from '@cairn/shared';
+import { parseSearchQuery, SEARCH_IS_STATES, type SearchFilterResult } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
+import { EN } from '../src/i18n/en.js';
 import {
+  CHIP_PROBLEM_COPY,
   chipProblem,
   completeTrailingToken,
   endsInFilter,
   joinQuery,
   removeChipAt,
+  SYNTAX_ROWS,
   splitQuery,
 } from '../src/search/search-query.js';
 
@@ -195,5 +198,40 @@ describe('chipProblem', () => {
 
   test('no server answer yet leaves the chip clean', () => {
     expect(chip && chipProblem(chip, undefined)).toBeNull();
+  });
+});
+
+describe('search is: state copy parity', () => {
+  const extractStates = (copy: string) => copy.match(/\b[a-z]+\b/g) ?? [];
+
+  test('SYNTAX_ROWS is: meaning and its EN translation match SEARCH_IS_STATES exactly', () => {
+    const isRow = SYNTAX_ROWS.find((row) => row.key === 'is:');
+    expect(isRow).toBeDefined();
+    const zhMeaning = isRow?.meaning ?? '';
+    expect(extractStates(zhMeaning)).toEqual([...SEARCH_IS_STATES]);
+    const enMeaning = EN[zhMeaning];
+    expect(enMeaning).toBeDefined();
+    expect(extractStates((enMeaning ?? '').replace(/^State:\s*/, ''))).toEqual([
+      ...SEARCH_IS_STATES,
+    ]);
+  });
+
+  test('CHIP_PROBLEM_COPY unknown_state and its EN translation match SEARCH_IS_STATES exactly', () => {
+    const zhError = CHIP_PROBLEM_COPY.unknown_state;
+    expect(extractStates(zhError)).toEqual([...SEARCH_IS_STATES]);
+    const enError = EN[zhError];
+    expect(enError).toBeDefined();
+    expect(
+      extractStates((enError ?? '').replace(/^State must be\s*/, '').replace(/\bor\b/g, '')),
+    ).toEqual([...SEARCH_IS_STATES]);
+  });
+
+  test('every advertised state parses cleanly and retired review state is rejected', () => {
+    for (const state of SEARCH_IS_STATES) {
+      const [parsed] = split(`is:${state} `).chips;
+      expect(parsed?.problem, state).toBeNull();
+    }
+    const [retired] = split('is:review ').chips;
+    expect(retired?.problem).toBe('unknown_state');
   });
 });

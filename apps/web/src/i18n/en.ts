@@ -1824,15 +1824,14 @@ export const EN: Record<string, string> = {
   '可以任意组合，需同时满足': 'Combine any; they all apply',
   '没有筛选的词匹配标题。在筛选前加 - 表示排除。':
     'Words without a filter match titles. Prefix a filter with - to exclude it.',
-  '状态：failed、waiting、review、running、done': 'State: failed, waiting, review, running, done',
+  '状态：failed、waiting、running、done': 'State: failed, waiting, running, done',
   项目名: 'A project name',
   'PR 编号，或 any': 'A pull request number, or any',
   发起它的成员: 'The member who started it',
   '日期，或距今的时间段': 'A date or a span back from now',
   '花费，用 > 或 <': 'Spend, with > or <',
   这个筛选暂无值: 'This filter has no value',
-  '状态只能是 failed、waiting、review、running 或 done':
-    'State must be failed, waiting, review, running or done',
+  '状态只能是 failed、waiting、running 或 done': 'State must be failed, waiting, running or done',
   '请写 PR 编号，或 any': 'Use a PR number, or any',
   '请写日期如 2026-11-01，或时间段如 7d': 'Use a date like 2026-11-01, or a span like 7d',
   '请写 > 或 < 加数字，如 >5': 'Use > or < with a number, like >5',

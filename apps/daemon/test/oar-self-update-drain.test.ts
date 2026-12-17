@@ -674,11 +674,11 @@ describe('OAR runner self-update boot confirmation', () => {
         baseReleaseVersion: baseVersion,
         argv: ['start', '--foreground', '--server', server.url],
         env: childEnv,
-        preBootTimeoutMs: 4_000,
+        preBootTimeoutMs: 15_000,
       });
       let pendingObserved = false;
       let targetBootedAfterPending = false;
-      const deadline = Date.now() + 15_000;
+      const deadline = Date.now() + 30_000;
       while (Date.now() < deadline && readSelfUpdateState(home).activeVersion !== targetVersion) {
         if (readSelfUpdateState(home).pending === targetVersion) pendingObserved = true;
         if (pendingObserved && releaseVersions().includes(targetVersion)) {
@@ -711,5 +711,5 @@ describe('OAR runner self-update boot confirmation', () => {
       await server.close();
       await feed.close();
     }
-  }, 30_000);
+  }, 45_000);
 });

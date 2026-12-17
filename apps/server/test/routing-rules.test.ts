@@ -868,4 +868,53 @@ describe('rules store provider ids, with a read-time default for Session', () =>
       machineId,
     });
   });
+
+  test('PATCH routing rule rejects a retired machine with 404', async () => {
+    const s = bare();
+    const machineId = piOnlyRunner(s);
+    addProvider(s, 'vani', { models: ['m1'] });
+    const revokeRes = await req(s.app, 'POST', `/api/machines/${machineId}/revoke`);
+    expect(revokeRes.status).toBe(204);
+    const patchRes = await req(
+      s.app,
+      'PATCH',
+      `/api/teams/${s.team.id}/routing-rules/coordinator`,
+      {
+        provider: 'vani',
+        modelId: 'm1',
+        machineId,
+      },
+    );
+    expect(patchRes.status).toBe(404);
+  });
+
+  test('profileForStep drops machine pin when the pinned machine is retired', async () => {
+    const s = bare();
+    const machineId = piOnlyRunner(s);
+    addProvider(s, 'vani', { models: ['m1'] });
+    seedRoute(s, 'session', {
+      provider: 'vani',
+      modelId: 'm1',
+      machineId,
+    });
+    const todoId = newRecordId();
+    s.db
+      .insert(todoTable)
+      .values({
+        id: todoId,
+        teamId: s.team.id,
+        projectId: await postProject(s.app, 'retired-pin-proj'),
+        title: 'retired pin',
+        spec: 'probe',
+        phase: 'building',
+        phaseAt: 1,
+        seqNum: 1,
+      })
+      .run();
+    const todoRow = s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()!;
+    expect(profileForStep(s.db, todoRow, 'session')?.machineId).toBe(machineId);
+    const revokeRes = await req(s.app, 'POST', `/api/machines/${machineId}/revoke`);
+    expect(revokeRes.status).toBe(204);
+    expect(profileForStep(s.db, todoRow, 'session')?.machineId).toBeNull();
+  });
 });

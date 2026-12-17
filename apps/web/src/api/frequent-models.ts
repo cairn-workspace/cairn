@@ -16,6 +16,17 @@ export function useFrequentModels(teamId: string | undefined, live: boolean) {
 const pendingSaves = new Map<string, Promise<TopModelsEnvelope>>();
 const savedEnvelopes = new Map<string, TopModelsEnvelope>();
 
+function latestEnvelope(
+  saved: TopModelsEnvelope | undefined,
+  cached: TopModelsEnvelope | undefined,
+): TopModelsEnvelope | undefined {
+  if (saved === undefined) return cached;
+  if (cached === undefined) return saved;
+  if (saved.updatedAt === null) return cached;
+  if (cached.updatedAt === null) return saved;
+  return cached.updatedAt >= saved.updatedAt ? cached : saved;
+}
+
 export function saveFrequentModels(
   client: QueryClient,
   key: readonly unknown[],
@@ -28,16 +39,30 @@ export function saveFrequentModels(
       console.warn('cairn: previous frequent-model save failed', error);
     })
     .then(async () => {
-      const current = savedEnvelopes.get(teamId) ?? client.getQueryData<TopModelsEnvelope>(key);
-      const saved = await api.put<TopModelsEnvelope>(`/api/teams/${teamId}/top-models`, {
-        models,
-        updatedAt: current?.updatedAt ?? null,
-      });
-      savedEnvelopes.set(teamId, saved);
-      return saved;
+      const current = latestEnvelope(
+        savedEnvelopes.get(teamId),
+        client.getQueryData<TopModelsEnvelope>(key),
+      );
+      try {
+        const saved = await api.put<TopModelsEnvelope>(`/api/teams/${teamId}/top-models`, {
+          models,
+          updatedAt: current?.updatedAt ?? null,
+        });
+        savedEnvelopes.set(teamId, saved);
+        return saved;
+      } catch (error) {
+        savedEnvelopes.delete(teamId);
+        throw error;
+      }
     });
-  pendingSaves.set(teamId, run);
-  return run;
+  const tracked = run.finally(() => {
+    if (pendingSaves.get(teamId) === tracked) {
+      pendingSaves.delete(teamId);
+      savedEnvelopes.delete(teamId);
+    }
+  });
+  pendingSaves.set(teamId, tracked);
+  return tracked;
 }
 
 export function useFrequentModelsMutations(teamId: string | undefined) {
