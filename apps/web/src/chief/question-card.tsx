@@ -437,7 +437,7 @@ export function QuestionCard({
           title={question.header === '' ? undefined : question.header}
           className="min-w-0 flex-1 font-sans text-body text-pretty text-foreground wrap-anywhere [&_p]:m-0"
         >
-          <ChatMarkdown text={question.question} />
+          <ChatMarkdown text={question.question} inlineOnly />
         </div>
         {questions.length > 1 && (
           <StepPager at={step} total={questions.length} onMove={(to) => commit(drafts, to)} />

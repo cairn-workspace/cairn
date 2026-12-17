@@ -6,6 +6,7 @@ import {
   type AskUserQuestionContent,
   askUserAnswerBodySchema,
   isChiefConversationId,
+  sanitizeAskUserQuestions,
   stripUnsafeRecommendations,
   type UserRecord,
 } from '@cairn/shared';
@@ -59,7 +60,7 @@ export function createOrGetQuestion(
   }
   const existing = readQuestion(deps.db, input.threadId, input.requestId);
   if (existing !== null) return { content: existing, created: false };
-  const questions = stripUnsafeRecommendations(input.questions);
+  const questions = sanitizeAskUserQuestions(stripUnsafeRecommendations(input.questions));
   const content: AskUserQuestionContent = {
     kind: ASK_USER_QUESTION_KIND,
     requestId: input.requestId,

@@ -48,6 +48,15 @@ const INLINE_ATTACHMENT_TOKEN: BracketLinkShape = {
   targetEnd: /[)\s]/,
 };
 
+const INLINE_ATTACHMENT_LINK: BracketLinkShape = {
+  opener: /\[/,
+  labelEnd: /[\]\n]/,
+  head: '](attachment:',
+  targetEnd: /[)\s]/,
+};
+
+const QUESTION_ATTACHMENT_LINE = /^ {0,3}!?\[([^\]\n]*)\]\(attachment:([^)\s]+)\)\s*$/;
+
 export function renderAttachmentTokensToLabels(text: string): string {
   return replaceBracketLinks(
     text,
@@ -55,6 +64,23 @@ export function renderAttachmentTokensToLabels(text: string): string {
     (link) => link.label,
     (_label, target) => target !== '',
   );
+}
+
+export function renderAttachmentRefsToLabels(text: string): string {
+  const withoutImages = renderAttachmentTokensToLabels(text);
+  return replaceBracketLinks(
+    withoutImages,
+    INLINE_ATTACHMENT_LINK,
+    (link) => link.label,
+    (_label, target) => target !== '',
+  );
+}
+
+export function stripAttachmentTokensForQuestion(text: string): string {
+  const remainingLines = text.split(/\r?\n/).filter((line) => !QUESTION_ATTACHMENT_LINE.test(line));
+  return renderAttachmentRefsToLabels(remainingLines.join('\n'))
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 export const INLINE_IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'gif', 'webp'] as const;

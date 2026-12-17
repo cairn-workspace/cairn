@@ -22,6 +22,7 @@ import {
   askUserQuestionSchema,
   BRAND,
   machineOarWorkerCredentialResponseSchema,
+  OAR_WORKER_ASK_PARKED_REASON,
   PROVIDER_COMMAND_NOTICE,
   type RunnerAutoUpdateReport,
   sleep,
@@ -377,7 +378,8 @@ export function createOarHostTools(
     {
       name: 'ask_user',
       alwaysLoad: true,
-      description: 'Ask the owner a question; delivered as a Needs You card.',
+      description:
+        'Ask the owner structured questions; delivered as a compact Needs You card. Keep question text concise plain/inline prose only—never embed ![...](attachment:...) tokens, images, HTML prototypes, or GenUI inside ask_user (call attach_file first and Cairn surfaces attached files in the chat above the card).',
       inputSchema: {
         type: 'object',
         properties: {
@@ -390,7 +392,12 @@ export function createOarHostTools(
               required: ['header', 'question', 'options'],
               properties: {
                 header: { type: 'string', minLength: 1 },
-                question: { type: 'string', minLength: 1 },
+                question: {
+                  type: 'string',
+                  minLength: 1,
+                  description:
+                    'Concise plain/inline question text only; never embed attachment tokens, images, prototypes, or GenUI.',
+                },
                 options: {
                   type: 'array',
                   maxItems: 8,
@@ -400,7 +407,7 @@ export function createOarHostTools(
                     properties: {
                       label: { type: 'string', minLength: 1 },
                       description: { type: 'string' },
-                      multiSelect: { type: 'boolean' },
+                      recommended: { type: 'boolean' },
                     },
                   },
                 },
@@ -414,10 +421,19 @@ export function createOarHostTools(
       },
       invoke: async (args) => {
         const questions = askUserQuestionSchema.array().min(1).max(4).parse(args.questions);
-        const result = await transport.post<{ answer?: string; cancelled?: boolean }>(
-          '/api/machine/oar/questions',
-          { ...sessionBinding(), requestId: requestIdOf(args), questions },
-        );
+        const result = await transport.post<{
+          answer?: string;
+          cancelled?: boolean;
+          parked?: boolean;
+          reason?: string;
+        }>('/api/machine/oar/questions', {
+          ...sessionBinding(),
+          requestId: requestIdOf(args),
+          questions,
+        });
+        if (result.parked === true) {
+          return result.reason ?? OAR_WORKER_ASK_PARKED_REASON;
+        }
         if (result.cancelled === true) return 'The owner cancelled this question.';
         return result.answer ?? '';
       },

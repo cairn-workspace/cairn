@@ -202,6 +202,66 @@ interface SurfacedDeliverable {
   readonly storageKey: string;
 }
 
+export interface SurfacedSessionAttachments {
+  readonly deliverables: SurfacedDeliverable[];
+  readonly latestCreatedAt: number | null;
+}
+
+export function surfaceWorkerSessionAttachments(
+  deps: Pick<OarWorkerTodoSyncDeps, 'db' | 'convHub'>,
+  args: {
+    sessionIds: readonly string[];
+    teamId: string;
+    projectId: string | null;
+    threadId: string;
+  },
+): SurfacedSessionAttachments {
+  const creatorValues = args.sessionIds.filter(Boolean).map((sid) => `oar-session:${sid}`);
+  if (creatorValues.length === 0) return { deliverables: [], latestCreatedAt: null };
+  const rows = deps.db
+    .select({
+      id: attachment.id,
+      fileName: attachment.fileName,
+      storageKey: attachment.storageKey,
+    })
+    .from(attachment)
+    .where(and(eq(attachment.teamId, args.teamId), inArray(attachment.createdBy, creatorValues)))
+    .orderBy(asc(attachment.createdAt))
+    .all();
+  if (rows.length === 0) return { deliverables: [], latestCreatedAt: null };
+  const existingRows = deps.db
+    .select({ id: chiefMessage.id, createdAt: chiefMessage.createdAt })
+    .from(chiefMessage)
+    .where(
+      and(
+        eq(chiefMessage.threadId, args.threadId),
+        inArray(
+          chiefMessage.id,
+          rows.map((att) => `worker-attach-${att.id}`),
+        ),
+      ),
+    )
+    .all();
+  const existingMessageIds = new Set(existingRows.map((row) => row.id));
+  let latestCreatedAt: number | null =
+    existingRows.length === 0 ? null : Math.max(...existingRows.map((row) => row.createdAt));
+  const freshRows = rows.filter((att) => !existingMessageIds.has(`worker-attach-${att.id}`));
+  for (const att of freshRows) {
+    const createdAt = nowMs();
+    const stored = upsertChiefMessage(deps.db, {
+      id: `worker-attach-${att.id}`,
+      threadId: args.threadId,
+      projectId: args.projectId,
+      role: 'assistant',
+      content: formatAttachmentToken(att.fileName, att.storageKey),
+      createdAt,
+    });
+    latestCreatedAt = Math.max(latestCreatedAt ?? 0, stored.createdAt);
+    deps.convHub?.publishMessage(args.threadId, stored);
+  }
+  return { deliverables: freshRows, latestCreatedAt };
+}
+
 export function surfaceWorkerDeliverables(
   deps: Pick<OarWorkerTodoSyncDeps, 'db' | 'convHub'>,
   args: {
@@ -211,53 +271,43 @@ export function surfaceWorkerDeliverables(
     threadId: string;
   },
 ): SurfacedDeliverable[] {
-  const creatorValues = [
-    ...(args.sessionId ? [`oar-session:${args.sessionId}`] : []),
-    ...(args.sessionIds ?? []).filter(Boolean).map((sid) => `oar-session:${sid}`),
+  const sessionIds = [
+    ...(args.sessionId ? [args.sessionId] : []),
+    ...(args.sessionIds ?? []).filter(Boolean),
   ];
-  if (creatorValues.length === 0) return [];
-  const rows = deps.db
-    .select({
-      id: attachment.id,
-      fileName: attachment.fileName,
-      storageKey: attachment.storageKey,
-    })
-    .from(attachment)
-    .where(
-      and(eq(attachment.teamId, args.record.teamId), inArray(attachment.createdBy, creatorValues)),
-    )
-    .orderBy(asc(attachment.createdAt))
-    .all();
-  if (rows.length === 0) return [];
-  const existingMessageIds = new Set(
-    deps.db
-      .select({ id: chiefMessage.id })
-      .from(chiefMessage)
-      .where(
-        and(
-          eq(chiefMessage.threadId, args.threadId),
-          inArray(
-            chiefMessage.id,
-            rows.map((att) => `worker-attach-${att.id}`),
-          ),
-        ),
-      )
-      .all()
-      .map((row) => row.id),
-  );
-  const freshRows = rows.filter((att) => !existingMessageIds.has(`worker-attach-${att.id}`));
-  for (const att of freshRows) {
-    const stored = upsertChiefMessage(deps.db, {
-      id: `worker-attach-${att.id}`,
-      threadId: args.threadId,
-      projectId: args.record.projectId,
-      role: 'assistant',
-      content: formatAttachmentToken(att.fileName, att.storageKey),
-      createdAt: nowMs(),
-    });
-    deps.convHub?.publishMessage(args.threadId, stored);
+  return surfaceWorkerSessionAttachments(deps, {
+    sessionIds,
+    teamId: args.record.teamId,
+    projectId: args.record.projectId,
+    threadId: args.threadId,
+  }).deliverables;
+}
+
+export function parkOarWorkerTodoForQuestion(
+  deps: Pick<OarWorkerTodoSyncDeps, 'db' | 'hub' | 'user' | 'machineHub' | 'convHub'>,
+  sessionRow: { id: string; teamId: string; parentChiefThreadId?: string | null },
+): TodoRecord | null {
+  const row = linkedTodo(deps.db, sessionRow.id);
+  if (row === undefined || row.teamId !== sessionRow.teamId) return null;
+  const record = getTodo(deps, row.id);
+  if (
+    record === null ||
+    record.archivedAt !== null ||
+    record.phase === 'closed' ||
+    record.phase === 'needs_input'
+  ) {
+    return record;
   }
-  return freshRows;
+  if (!canTransitionPhase(record.phase, 'needs_input')) return record;
+  const threadId = wakeThreadOf(deps, record, sessionRow.parentChiefThreadId);
+  setTodoPhase(
+    deps,
+    record.id,
+    'needs_input',
+    { lastRunAt: nowMs() },
+    { silentNotification: true, silentSettleThreadId: threadId },
+  );
+  return getTodo(deps, record.id);
 }
 
 function formatShipOutcomeLine(ship: TaskShip | null | undefined): string | null {

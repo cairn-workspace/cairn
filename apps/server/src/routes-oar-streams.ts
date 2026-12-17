@@ -11,6 +11,8 @@ import {
   machineOarWorkerControlResultBodySchema,
   machineOarWorkerCredentialRequestSchema,
   machineOarWorkerCredentialResponseSchema,
+  OAR_WORKER_ASK_PARKED_REASON,
+  oarQuestionParkMsForRuntime,
   oarSessionAccountSwitchRequestSchema,
   oarSessionAccountSwitchResponseSchema,
   oarSessionEventsQuerySchema,
@@ -38,6 +40,7 @@ import { z } from 'zod';
 import type { AppContext } from './context.js';
 import { attachment, chiefThread, machine, project, session, todo } from './db/schema.js';
 import { HttpError, notFound, parseWith } from './lib/errors.js';
+import { nowMs } from './lib/ids.js';
 import { openSseStream } from './lib/sse-headers.js';
 import { jsonBody, svcOf } from './routes-helpers.js';
 import { proposalCardId } from './services/action-proposals.js';
@@ -49,7 +52,13 @@ import {
   withOarSessionAccount,
 } from './services/automatic-account-switch.js';
 import { settleAutomationRun } from './services/automation-pipeline.js';
-import { readQuestion } from './services/chief-question-store.js';
+import {
+  chiefQuestionWakeups,
+  hasPendingParkedOarQuestion,
+  publishQuestion,
+  readQuestion,
+  writeQuestion,
+} from './services/chief-question-store.js';
 import {
   connectorToolDescriptorsForTeam,
   executeConnectorToolCall,
@@ -71,6 +80,7 @@ import {
   type OarLifecycleOutcome,
   oarLifecycleTargetOf,
   oarQuestionAnswerText,
+  resolveOarTargetThread,
   routeOarLifecycleOutcome,
 } from './services/oar-control-plane-hooks.js';
 import { buildPiAgentCredential } from './services/oar-pi-agent-dir.js';
@@ -96,6 +106,7 @@ import {
   dispatchOarWorker,
   disposeWarmWorkersWithoutRunner,
   drainOarSessionFollowups,
+  hasPendingQuestionFollowup,
   isDeterministicDispatchError,
   markOarFollowupDeliveredFromRecord,
   markOarFollowupInputRejected,
@@ -109,8 +120,10 @@ import {
 } from './services/oar-worker-dispatch.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from './services/oar-worker-dispatch-context.js';
 import {
+  parkOarWorkerTodoForQuestion,
   reconcileOpeningWorkerSessions,
   settleOarWorkerTodoStopped,
+  surfaceWorkerSessionAttachments,
   syncOarWorkerTodoStatus,
   todoPhaseForWorkerSessionStatus,
 } from './services/oar-worker-todo-sync.js';
@@ -465,12 +478,20 @@ type OarQuestionResolution =
       };
     }
   | { kind: 'cancelled' }
+  | { kind: 'parked' }
   | { kind: 'closed' };
 
 async function waitForOarQuestionResolution(
   ctx: AppContext,
-  input: { sessionId: string; threadId: string; requestId: string },
+  input: {
+    sessionId: string;
+    threadId: string;
+    requestId: string;
+    parkMs: number;
+    signal?: AbortSignal;
+  },
 ): Promise<OarQuestionResolution> {
+  const deadline = Date.now() + Math.max(0, input.parkMs);
   for (;;) {
     const content = readQuestion(ctx.db, input.threadId, input.requestId);
     if (content?.status === 'answered' && content.answers !== null) {
@@ -490,7 +511,26 @@ async function waitForOarQuestionResolution(
     ) {
       return { kind: 'closed' };
     }
-    await sleep(400);
+    const now = Date.now();
+    if (
+      content !== null &&
+      content.status === 'pending' &&
+      (content.parkedAt !== undefined || input.signal?.aborted === true || now >= deadline)
+    ) {
+      if (content.parkedAt === undefined) {
+        writeQuestion(
+          ctx.db,
+          input.threadId,
+          input.requestId,
+          { ...content, parkedAt: nowMs() },
+          nowMs(),
+        );
+        publishQuestion(oarControlPlaneDepsOf(ctx), input.threadId, input.requestId);
+      }
+      return { kind: 'parked' };
+    }
+    const waitMs = Math.min(400, Math.max(1, deadline - now));
+    await chiefQuestionWakeups.wait(input.requestId, waitMs, input.signal);
   }
 }
 
@@ -732,10 +772,28 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(oarHostToolQuestionBodySchema, await jsonBody(c), 'body');
     const bound = hostToolWorkerSession(ctx, runner, body);
-    const forwarded = forwardOarQuestion(oarControlPlaneDepsOf(ctx), {
+    const controlDeps = oarControlPlaneDepsOf(ctx);
+    const targetThread = resolveOarTargetThread(controlDeps, {
       teamId: runner.teamId,
       sessionId: bound.id,
       parentChiefThreadId: bound.parentChiefThreadId,
+    });
+    const surfaced = surfaceWorkerSessionAttachments(
+      { db: ctx.db, ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}) },
+      {
+        sessionIds: [bound.id],
+        teamId: runner.teamId,
+        projectId: targetThread.projectId ?? null,
+        threadId: targetThread.id,
+      },
+    );
+    const cardCreatedAt =
+      surfaced.latestCreatedAt === null ? nowMs() : Math.max(nowMs(), surfaced.latestCreatedAt + 1);
+    const forwarded = forwardOarQuestion(controlDeps, {
+      teamId: runner.teamId,
+      sessionId: bound.id,
+      parentChiefThreadId: bound.parentChiefThreadId,
+      createdAt: cardCreatedAt,
       record: {
         kind: 'ask_user',
         requestId: body.requestId,
@@ -752,6 +810,8 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       sessionId: bound.id,
       threadId: forwarded.threadId,
       requestId: forwarded.requestId,
+      parkMs: ctx.oarQuestionParkMs ?? oarQuestionParkMsForRuntime(bound.runtime),
+      signal: c.req.raw.signal,
     });
     if (resolved.kind === 'answered') {
       const text = oarQuestionAnswerText(resolved.content);
@@ -765,6 +825,13 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     }
     if (resolved.kind === 'cancelled') {
       return c.json({ requestId: forwarded.requestId, cancelled: true });
+    }
+    if (resolved.kind === 'parked') {
+      return c.json({
+        requestId: forwarded.requestId,
+        parked: true,
+        reason: OAR_WORKER_ASK_PARKED_REASON,
+      });
     }
     throw new HttpError(409, 'session closed', undefined, { code: 'session_closed' });
   });
@@ -1375,7 +1442,9 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         updated.status === 'rate_limited' ||
         updated.status === 'interrupted')
     ) {
-      closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), updated.id);
+      closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), updated.id, {
+        includeParked: updated.status !== 'completed',
+      });
       settleOarSessionShipIfPending({
         db: ctx.db,
         store: oarStreamStoreOf(ctx),
@@ -1390,6 +1459,11 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
               : updated.status,
       });
     }
+    const parkedForQuestion =
+      updated.kind === 'worker' &&
+      updated.status === 'completed' &&
+      (hasPendingParkedOarQuestion(ctx.db, updated.id) ||
+        hasPendingQuestionFollowup(ctx.db, updated.id));
     let automationQuiet = false;
     let scheduledFailureRecorded = false;
     const watchedByCoordinator =
@@ -1400,6 +1474,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         parentChiefThreadId: updated.parentChiefThreadId,
       });
     if (
+      !parkedForQuestion &&
       updated.kind === 'worker' &&
       row.status !== updated.status &&
       (updated.status === 'completed' || updated.status === 'failed')
@@ -1462,6 +1537,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       watchedByCoordinator &&
       (updated.status === 'completed' || updated.status === 'failed');
     if (
+      !parkedForQuestion &&
       !automationQuiet &&
       !scheduledFailureRecorded &&
       !suppressWatchedTerminalNotification &&
@@ -1491,7 +1567,30 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         );
       }
     }
-    if (
+    if (parkedForQuestion) {
+      try {
+        parkOarWorkerTodoForQuestion(
+          {
+            db: ctx.db,
+            hub: ctx.hub,
+            user: ctx.user,
+            machineHub: ctx.machineHub,
+            ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+          },
+          updated,
+        );
+      } catch (error) {
+        ctx.logger?.warn(
+          {
+            component: 'oar-control-plane',
+            event: 'worker_todo_park_failed',
+            err: error,
+            sessionId,
+          },
+          'OAR worker todo park for question failed after status committed',
+        );
+      }
+    } else if (
       updated.kind === 'worker' &&
       row.status !== updated.status &&
       todoPhaseForWorkerSessionStatus(updated.status) !== null
@@ -2039,6 +2138,11 @@ export async function stopOarSessionByOwner(
     'warm_idle',
   ]);
   if (settled.has(row.status) || row.status === 'stopping') {
+    if (row.status === 'completed') {
+      closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), sessionId, {
+        includeParked: true,
+      });
+    }
     return { ok: true, aborted: false, status: row.status };
   }
   cancelPendingOarSessionFollowups(ctx.db, sessionId);

@@ -18,7 +18,12 @@ import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { KeyedWakeup } from '../lib/wait-signal.js';
 import type { ConversationStreamHub } from './events.js';
-import { isOarWorkerCard, oarCardSessionIdOf, oarSessionMarkers } from './oar-card-markers.js';
+import {
+  isOarWorkerCard,
+  OAR_QUESTION_SESSION_PREFIX,
+  oarCardSessionIdOf,
+  oarSessionMarkers,
+} from './oar-card-markers.js';
 
 export interface StoreDeps {
   db: Db;
@@ -344,10 +349,38 @@ export function closeQuestionsForOwnerMessage(
   return closed;
 }
 
+function isOarQuestionCardForSession(content: AskUserQuestionContent, sessionId: string): boolean {
+  const expected = `${OAR_QUESTION_SESSION_PREFIX}${sessionId}`;
+  return (content.askedFor ?? []).includes(expected);
+}
+
+export function hasPendingParkedOarQuestion(db: Db, sessionId: string): boolean {
+  const marker = `${OAR_QUESTION_SESSION_PREFIX}${sessionId}`;
+  const rows = db
+    .select({ content: chiefMessage.content })
+    .from(chiefMessage)
+    .where(and(eq(chiefMessage.role, 'assistant'), like(chiefMessage.content, `%${marker}%`)))
+    .all();
+  return rows.some((row) => {
+    const content = askQuestionContentOf(row.content);
+    return (
+      content !== null &&
+      content.status === 'pending' &&
+      content.parkedAt !== undefined &&
+      oarCardSessionIdOf(content) === sessionId &&
+      isOarQuestionCardForSession(content, sessionId)
+    );
+  });
+}
+
 export function closeTaskCardsForSession(
   deps: StoreDeps,
   sessionId: string,
   reason: string,
+  {
+    includeParked = true,
+    parkedOnly = false,
+  }: { includeParked?: boolean; parkedOnly?: boolean } = {},
 ): number {
   const patterns = oarSessionMarkers(sessionId).map((marker) => `%${marker}%`);
   const rows = deps.db
@@ -365,6 +398,10 @@ export function closeTaskCardsForSession(
     const content = askQuestionContentOf(row.content);
     if (content === null || content.status !== 'pending') continue;
     if (oarCardSessionIdOf(content) !== sessionId) continue;
+    const isParkedQuestion =
+      content.parkedAt !== undefined && isOarQuestionCardForSession(content, sessionId);
+    if (parkedOnly && !isParkedQuestion) continue;
+    if (!includeParked && isParkedQuestion) continue;
     writeQuestion(
       deps.db,
       row.threadId,

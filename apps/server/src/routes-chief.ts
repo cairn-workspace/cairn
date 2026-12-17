@@ -68,7 +68,7 @@ import {
   oarQuestionRefOf,
   settleOarApproval,
 } from './services/oar-control-plane-hooks.js';
-import { redispatchCompletedWorkerWithPrompt } from './services/oar-worker-dispatch.js';
+import { deliverParkedQuestionOutcome } from './services/oar-worker-dispatch.js';
 import {
   cancelQueuedMessage,
   deliverQueuedMessage,
@@ -411,10 +411,10 @@ export function createChiefRoutes(ctx: AppContext) {
         if (!workerRow || workerRow.teamId !== teamId) {
           throw notFound(`oar session ${questionRef.sessionId}`);
         }
-        if (workerRow.status === 'completed') {
+        if (workerRow.status === 'completed' || card.parkedAt !== undefined) {
           const answered = answerQuestion(svc, { threadId, requestId, answers });
           const text = oarQuestionAnswerText(answered);
-          redispatchCompletedWorkerWithPrompt(oarWorkerDispatchOf(ctx), {
+          await deliverParkedQuestionOutcome(oarWorkerDispatchOf(ctx), {
             sessionId: workerRow.id,
             prompt: text,
             clientMessageId: `question-answer-${requestId}`,
@@ -486,6 +486,29 @@ export function createChiefRoutes(ctx: AppContext) {
             Date.now(),
           );
           publishQuestion(svc, threadId, requestId);
+          const workerRow = ctx.db
+            .select()
+            .from(session)
+            .where(eq(session.id, questionRef.sessionId))
+            .get();
+          if (
+            workerRow &&
+            workerRow.teamId === teamId &&
+            (workerRow.status === 'completed' || content.parkedAt !== undefined)
+          ) {
+            try {
+              await deliverParkedQuestionOutcome(oarWorkerDispatchOf(ctx), {
+                sessionId: workerRow.id,
+                prompt: 'The owner cancelled this question.',
+                clientMessageId: `question-cancel-${requestId}`,
+              });
+            } catch (error) {
+              ctx.logger?.warn(
+                { err: error, sessionId: workerRow.id, requestId },
+                'failed to resume worker after cancelling parked question',
+              );
+            }
+          }
         }
         // Leave session waiting_question (spec): the blocking tool call resolves with {cancelled:true}.
         return c.json({ ok: true as const });

@@ -8,7 +8,7 @@ import {
 import type { Logger } from 'pino';
 import type { Db } from '../db/client.js';
 import { nowMs } from '../lib/ids.js';
-import type { TeamStreamHub } from './events.js';
+import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { OarStreamStore } from './oar-stream-store.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch.js';
@@ -25,6 +25,7 @@ export interface OarWorkerDispatchContext {
   user?: UserRecord | undefined;
   githubAppIdentity?: GitIdentity | null | undefined;
   hub?: TeamStreamHub | undefined;
+  convHub?: ConversationStreamHub | undefined;
   logger?: Pick<Logger, 'warn'> | undefined;
 }
 
@@ -47,6 +48,7 @@ export function oarWorkerDispatchOf(ctx: OarWorkerDispatchContext): OarWorkerDis
     commitIdentity: ctx.githubAppIdentity ?? localCommitIdentity(user?.displayName ?? 'Cairn'),
     ...(ctx.dataDir !== undefined ? { dataDir: ctx.dataDir } : {}),
     ...(hub !== undefined ? { hub } : {}),
+    ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
     ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
     ...(hub !== undefined && user !== undefined
       ? {

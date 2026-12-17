@@ -12,6 +12,7 @@ import {
   DONE_ANNOUNCEMENT,
   derivePlaceholderTitle,
   isRegisteredMachine,
+  OAR_TASK_ENDED_REASON,
   orchestrationSourceRef,
   PLACEHOLDER_TITLE_FALLBACK,
   renderTaskText,
@@ -35,6 +36,7 @@ import { t } from '../lib/ui.js';
 import { includingArchived } from './active-records.js';
 import { checkBlockedBy } from './blockers.js';
 import { triggerChiefWakes } from './chief.js';
+import { closeTaskCardsForSession } from './chief-question-store.js';
 import { assertCorrectionDone } from './correction.js';
 import { projectOfTodo } from './git.js';
 import { userTokenOrNull } from './github-connection.js';
@@ -551,6 +553,9 @@ export function setTodoPhase(
         row.latestBuildId,
         'The thread moved on before an answer.',
       );
+      closeTaskCardsForSession(txDeps, row.latestBuildId, OAR_TASK_ENDED_REASON, {
+        includeParked: true,
+      });
     }
     txDeps.db
       .update(todo)

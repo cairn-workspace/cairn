@@ -8,7 +8,9 @@ import {
   isImageAttachmentExt,
   parseAttachmentTokenLines,
   renderAttachmentTokensToLabels,
+  stripAttachmentTokensForQuestion,
 } from '../src/attachment-token.js';
+import { sanitizeAskUserQuestions } from '../src/records/message.js';
 
 const KEY = 'team_abc/att_xyz123.png';
 
@@ -114,5 +116,53 @@ describe('renderAttachmentTokensToLabels (#757 title surface: bare token -> chip
 
   test('empty label falls back to empty string (caller skips the empty line)', () => {
     expect(renderAttachmentTokensToLabels('![](attachment:t/i.png)')).toBe('');
+  });
+});
+
+describe('stripAttachmentTokensForQuestion & sanitizeAskUserQuestions', () => {
+  test('removes standalone attachment lines and replaces inline attachment tokens with labels', () => {
+    const raw = [
+      '先看对比图和原型，再选方案：',
+      '',
+      '![对比图](attachment:t1/compare.png)',
+      '',
+      '![原型](attachment:t1/proto.html)',
+      '',
+      '[可点链接](attachment:t1/link.html)',
+      '',
+      '参考 ![细则](attachment:t1/spec.md) 与 [方案页](attachment:t1/doc.html) 确认。',
+    ].join('\n');
+    expect(stripAttachmentTokensForQuestion(raw)).toBe(
+      '先看对比图和原型，再选方案：\n\n参考 细则 与 方案页 确认。',
+    );
+  });
+
+  test('sanitizeAskUserQuestions keeps non-empty question fallback and strips tokens in option descriptions', () => {
+    const cleaned = sanitizeAskUserQuestions([
+      {
+        header: '展示方案',
+        question: '![对比图](attachment:t1/compare.png)',
+        options: [
+          {
+            label: '方案 A',
+            description: '![缩略图](attachment:t1/thumb.png)',
+            recommended: true,
+          },
+          {
+            label: '方案 B ![图标](attachment:t1/icon.png)',
+            description: '保持简洁\n![图](attachment:t1/b.png)',
+          },
+          {
+            label: '![](attachment:t1/empty.png)',
+          },
+        ],
+      },
+    ]);
+    expect(cleaned[0]?.question).toBe('对比图');
+    expect(cleaned[0]?.options[0]?.description).toBeUndefined();
+    expect(cleaned[0]?.options[1]?.label).toBe('方案 B 图标');
+    expect(cleaned[0]?.options[1]?.description).toBe('保持简洁');
+    expect(cleaned[0]?.options[2]?.label).toBe('展示方案 #3');
+    expect(cleaned[0]?.options[2]?.label).not.toContain('](attachment:');
   });
 });
