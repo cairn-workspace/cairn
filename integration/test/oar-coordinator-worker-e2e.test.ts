@@ -26,6 +26,7 @@ import {
   type OarWorkerDispatchDeps,
   relayOarWorkerInput,
 } from '../../apps/server/src/services/oar-worker-dispatch.js';
+import { WORKER_HAND_BACK_INSTRUCTIONS } from '../../apps/server/src/services/worker-hand-back.js';
 import { makeTestTempDir } from '../../scripts/test-tmpdir.mjs';
 import { bootRealServer, type RealServer, waitFor } from './helpers.js';
 
@@ -475,7 +476,7 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
     expect(fakeRuntime.openedOptions).toHaveLength(1);
     expect(fakeRuntime.openedOptions[0]).toMatchObject({
       cwd: WORKER_CWD,
-      appendSystemPrompt: buildWorkerHelperInstructions('inherit'),
+      appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}`,
       endTurnProcessesOnAbort: true,
       nativeMemoryDefault: 'off',
     });

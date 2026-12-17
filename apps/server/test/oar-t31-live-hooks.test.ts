@@ -5,6 +5,7 @@ import { chiefMessage, machine as machineTable, notification, project } from '..
 import { sha256Hex } from '../src/lib/crypto.js';
 import { askQuestionContentOf } from '../src/services/chief-question-store.js';
 import { buildWorkerHelperInstructions } from '../src/services/hierarchical-workers.js';
+import { WORKER_HAND_BACK_INSTRUCTIONS } from '../src/services/worker-hand-back.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const hookFaults = vi.hoisted(() => ({ question: false, lifecycle: false }));
@@ -293,7 +294,7 @@ describe('OAR T3.1 live control-plane hooks', () => {
       expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({
         helperPolicy: 'inherit',
-        appendSystemPrompt: buildWorkerHelperInstructions('inherit'),
+        appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}`,
       });
     } finally {
       release();

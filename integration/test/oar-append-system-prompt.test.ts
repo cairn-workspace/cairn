@@ -13,6 +13,7 @@ import {
 import { project } from '../../apps/server/src/db/schema.js';
 import { buildWorkerHelperInstructions } from '../../apps/server/src/services/hierarchical-workers.js';
 import { buildOarAppendSystemPrompt } from '../../apps/server/src/services/oar-control-plane-hooks.js';
+import { WORKER_HAND_BACK_INSTRUCTIONS } from '../../apps/server/src/services/worker-hand-back.js';
 import { bootRealServer, type RealServer, waitFor } from './helpers.js';
 
 const ROOT_PROMPT = 'Inspect the repository';
@@ -208,7 +209,7 @@ test('server dispatch keeps appendSystemPrompt across machine SSE and the daemon
   if (baseAppend === null)
     throw new Error('expected project instructions to produce an append prompt');
   expect(baseAppend).toContain(instructions);
-  const expected = `${baseAppend}\n\n${buildWorkerHelperInstructions('inherit')}`;
+  const expected = `${baseAppend}\n\n${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}`;
 
   const fakeSession = new MockOarSession();
   const fakeRuntime = createFakeRuntimeClient(fakeSession);

@@ -29,6 +29,7 @@ import { handoffOarSession } from '../src/services/oar-session-handoff.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
 import { buildOarWorkerEvent, dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
 import { createPairedDevice } from '../src/services/paired-devices.js';
+import { WORKER_HAND_BACK_INSTRUCTIONS } from '../src/services/worker-hand-back.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-worker-dispatch';
@@ -150,7 +151,7 @@ describe('OAR worker dispatch', () => {
           sessionId: body.session.id,
           runtime: 'antigravity',
           prompt: 'Inspect the repository',
-          appendSystemPrompt: buildWorkerHelperInstructions('inherit'),
+          appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}`,
           helperPolicy: 'inherit',
           runEpoch: 1,
           clientMessageId: 'client-1',
@@ -531,7 +532,7 @@ describe('OAR worker dispatch', () => {
           sessionId: body.workerSessionId,
           runtime: 'antigravity',
           prompt: 'Inspect the repository',
-          appendSystemPrompt: buildWorkerHelperInstructions('inherit'),
+          appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}`,
           helperPolicy: 'inherit',
           runEpoch: 1,
           clientMessageId: 'request-auto-1',
