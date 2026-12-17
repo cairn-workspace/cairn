@@ -58,6 +58,8 @@ export const EN: Record<string, string> = {
   暂无记录: 'No records',
   'Coordinator 开始回复后，它的每一步会出现在这里。':
     'Each step the Coordinator takes shows here once it starts replying.',
+  '任务结束前未留下任何步骤，可在「详情」查看运行记录。':
+    'The task ended without recording any steps. Open Details to see its run.',
   '任务开始运行后，它的每一步会出现在这里。':
     'Once the task runs, each of its steps shows up here.',
   'Coordinator 或任务运行后，每一次运行会列在这里。':

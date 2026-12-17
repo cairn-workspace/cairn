@@ -82,6 +82,28 @@ const failedTrace: RunTrace = {
   items: failedItems,
 };
 
+const failedTaskTrace: RunTrace = {
+  kind: 'task',
+  id: 'build-f',
+  title: '#13 运行集成回归',
+  threadId: null,
+  todoId: 'r3-contributing',
+  status: 'failed',
+  startedAt: base,
+  finishedAt: base + 600_000,
+  models: ['claude-sonnet-5'],
+  usage: { input: 4_200, output: 300, cacheRead: 0, cacheWrite: 0 },
+  failure: { text: 'Worker turn timed out after 600s', itemId: 'task-err-build-f' },
+  items: [
+    {
+      kind: 'error',
+      id: 'task-err-build-f',
+      at: base + 600_000,
+      text: 'Worker turn timed out after 600s',
+    },
+  ],
+};
+
 const doneTrace: RunTrace = {
   ...failedTrace,
   id: 'turn-a',
@@ -665,6 +687,7 @@ export const RUN_TRACE_SCENARIOS: Record<string, FixtureSet> = {
       'turn-w': wakeTrace,
       'turn-live': liveTrace,
       'build-r': taskTrace,
+      'build-f': failedTaskTrace,
     },
   },
   'run-trace-empty': {

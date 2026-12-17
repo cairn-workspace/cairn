@@ -6,10 +6,39 @@ import {
   clearComputerViewPick,
   defaultComputerView,
   nextComputerSelectParams,
+  prewarmDesktopIds,
   readComputerViewPicks,
   resolveComputerView,
   saveComputerViewPick,
+  streamableDesktopMachineIds,
 } from '../src/board/machines-panel.js';
+
+describe('opening the 电脑 pane', () => {
+  it('warms only the desktops their runner reports ready, so no screen request is refused', () => {
+    const machines = [
+      { id: 'm-ready', displayName: 'ready', registeredName: 'ready', online: true, capabilities: { mcpServers: [], skills: [], desktop: { ready: true } } },
+      {
+        id: 'm-setup',
+        displayName: 'setup', registeredName: 'setup',
+        online: true,
+        capabilities: { mcpServers: [], skills: [], desktop: { ready: false, reason: 'needs-permission' } },
+      },
+      { id: 'm-old', displayName: 'old', registeredName: 'old', online: true, capabilities: { mcpServers: [], skills: [] } },
+    ] as Parameters<typeof streamableDesktopMachineIds>[0];
+    const desktop = (id: string, machineId: string) => ({
+      id,
+      kind: 'desktop',
+      state: 'running',
+      machine: { id: machineId, online: true },
+    });
+    expect(
+      prewarmDesktopIds(
+        [desktop('c-ready', 'm-ready'), desktop('c-setup', 'm-setup'), desktop('c-old', 'm-old')],
+        streamableDesktopMachineIds(machines),
+      ),
+    ).toEqual(['c-ready']);
+  });
+});
 
 describe('computer panel default and resolved view', () => {
   it('defaults this computer to browser and remote runners to desktop when desktop needs no setup', () => {

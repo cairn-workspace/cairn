@@ -422,6 +422,8 @@ export function WorkerConversationView({
     );
   }, [sessionId, t]);
   const settled = badge !== null && badge !== 'running';
+  const ended =
+    badge === 'done' || badge === 'failed' || badge === 'cancelled' || badge === 'waiting_merge';
   const placeholder = steerUnsupported
     ? t('当前运行方式不支持追问')
     : settled
@@ -565,7 +567,11 @@ export function WorkerConversationView({
               className="py-8 text-center text-ui text-content-secondary"
             >
               <p className="m-0 text-foreground">{t('暂无记录')}</p>
-              <p className="m-0">{t('任务开始运行后，它的每一步会出现在这里。')}</p>
+              <p className="m-0">
+                {ended
+                  ? t('任务结束前未留下任何步骤，可在「详情」查看运行记录。')
+                  : t('任务开始运行后，它的每一步会出现在这里。')}
+              </p>
             </div>
           ) : undefined
         }

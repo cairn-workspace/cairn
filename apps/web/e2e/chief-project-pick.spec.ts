@@ -78,6 +78,7 @@ const RUNNING = todo({
   phase: 'building',
   seqNum: 12,
   latestBuildId: 'build-2',
+  oarSessionId: 'build-2',
   lastRunAt: 1,
   hasPlan: true,
 });
@@ -88,6 +89,7 @@ const DONE = todo({
   phase: 'done',
   seqNum: 10,
   latestBuildId: 'build-3',
+  oarSessionId: 'build-3',
   lastRunAt: 1,
   hasChanges: true,
   hasPlan: true,

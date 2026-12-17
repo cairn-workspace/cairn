@@ -246,3 +246,32 @@ test('a deep link to a missing thread says so and never becomes the Coordinator'
   await page.getByRole('button', { name: '回到 Coordinator' }).click();
   await expect(page.getByTestId('chief-composer-input')).toBeVisible();
 });
+
+test('a project conversation that failed to open offers a retry, and coming back to it tries again', async ({
+  page,
+}) => {
+  const other = { ...PROJECT, id: 'proj-2', name: 'notes', archivedAt: null };
+  const state = { threads: [THREAD], messages: [], projects: [{ ...PROJECT, archivedAt: null }, other] };
+  let failures = 2;
+  await mockLive(page, state, (path, route, json) => {
+    if (path === `/api/teams/t1/chief/channels/${PROJECT.id}` && route.request().method() === 'POST' && failures > 0) {
+      failures -= 1;
+      return json({ error: 'Simulated 500 Internal Server Error' }, 500);
+    }
+    return undefined;
+  });
+  await page.goto(`/app?project=${PROJECT.id}&chat=1`);
+  await expect(page.getByTestId('home-c-error')).toBeVisible();
+  await expect(page.getByTestId('chief-conversation-missing')).toHaveCount(0);
+
+  const row = (name: string) => page.locator('[data-slot="sidebar-project-row"]').filter({ hasText: name });
+  await row(other.name).click();
+  await expect(page.getByTestId('home-c').getByTestId('chief-composer-input')).toBeVisible();
+  await row(PROJECT.name).click();
+  await expect(page.getByTestId('home-c-error')).toBeVisible();
+  expect(failures).toBe(0);
+
+  await page.getByTestId('home-c-error').getByRole('button', { name: '重试' }).click();
+  await expect(page.getByTestId('home-c').getByTestId('chief-composer-input')).toBeVisible();
+  await expect(page.getByTestId('home-c-error')).toHaveCount(0);
+});

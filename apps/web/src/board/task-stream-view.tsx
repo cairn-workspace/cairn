@@ -23,9 +23,12 @@ import type { OarWorkerStreamDependencies } from '../oar/use-worker-stream.js';
 import { WorkerConversation } from '../oar/worker-conversation.js';
 import { PHASE_UI } from '../phase.js';
 import { RunTraceLink } from '../runs/run-trace-link.js';
+import { useTraceNav } from '../runs/trace-nav.js';
 import { DrawerHead } from './drawer-head.js';
+import { STATUS_WORDS } from './status-words.js';
 import { TaskChangesPanel, TaskChangesToggle } from './task-changes-panel.js';
 import { type TaskShipView, taskShipView } from './task-ship.js';
+import { failureCauseCopy } from './thread-copy.js';
 import { useNarrow } from './use-narrow.js';
 
 interface ChangesBridgeState {
@@ -100,7 +103,7 @@ function statusChipOf(
     case 'failed':
       return { tone: 'failed', label: '失败' };
     case 'cancelled':
-      return { tone: 'idle', label: '已取消' };
+      return { tone: 'idle', label: STATUS_WORDS.stopped };
     case 'limited':
       return { tone: 'confirm', label: '额度用完' };
     case 'waiting_runner':
@@ -140,6 +143,31 @@ function phaseStatusTone(phase: TodoRecord['phase']): StatusTone {
     default:
       return 'idle';
   }
+}
+
+function TaskWithoutSession({ todo }: { todo: TodoRecord }) {
+  const { t } = useI18n();
+  const trace = useTraceNav();
+  const runId = todo.latestBuildId;
+  return (
+    <EmptyState
+      testId={runId === null ? 'task-stream-waiting' : 'task-stream-ended'}
+      className="py-8"
+      title={todo.title}
+      description={
+        todo.phase === 'failed' ? t(failureCauseCopy(todo)) : t(PHASE_UI[todo.phase].chip)
+      }
+      {...(runId !== null
+        ? {
+            action: {
+              label: t('详情'),
+              testId: 'task-stream-ended-trace',
+              onClick: () => trace.open(runId),
+            },
+          }
+        : {})}
+    />
+  );
 }
 
 /**
@@ -372,12 +400,7 @@ export function TaskStreamView({
           )}
         </div>
       ) : (
-        <EmptyState
-          testId="task-stream-waiting"
-          className="py-8"
-          title={todo.title}
-          description={t(PHASE_UI[todo.phase].chip)}
-        />
+        <TaskWithoutSession todo={todo} />
       )}
     </div>
   );

@@ -24,6 +24,7 @@ function activityTodo(
     projectId,
     phaseAt,
     latestBuildId: `build-${id}`,
+    oarSessionId: `build-${id}`,
     ...(total === undefined
       ? {}
       : {

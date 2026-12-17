@@ -100,6 +100,18 @@ const isMade = (todo: TodoRecord) =>
   madeGroupOf(todo) !== null &&
   (threadStatus(todo) === 'done' || (isInfoOutput(todo.output) && todo.phase === 'needs_input'));
 
+export function madeTodosOf(
+  todos: readonly TodoRecord[],
+  archivedProjects: ReadonlySet<string>,
+  archived: boolean,
+): TodoRecord[] {
+  return todos.filter(
+    (todo) =>
+      isMade(todo) &&
+      (todo.archivedAt != null || archivedProjects.has(todo.projectId)) === archived,
+  );
+}
+
 export function WorkPanel({
   todos,
   projectId = null,
@@ -135,10 +147,10 @@ export function WorkPanel({
         .filter((todo) => projectId === null || todo.projectId === projectId),
     [archivedQ.data, projectId],
   );
-  const isArchived = (todo: TodoRecord) =>
-    todo.archivedAt != null || archivedProjects.has(todo.projectId);
-  const source = (tab === 'archived' && connected ? [...todos, ...archivedLive] : todos).filter(
-    (todo) => isMade(todo) && isArchived(todo) === (tab === 'archived'),
+  const source = madeTodosOf(
+    tab === 'archived' && connected ? [...todos, ...archivedLive] : todos,
+    archivedProjects,
+    tab === 'archived',
   );
   const showProject = projectId === null;
   const projectOf = (todo: TodoRecord) =>

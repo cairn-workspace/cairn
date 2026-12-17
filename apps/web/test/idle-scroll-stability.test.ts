@@ -88,24 +88,25 @@ describe('s280 idle scroll stability & animation pause', () => {
   });
 
   it('MachinesPanel prewarmDesktopKey stays stable across array rebuilds', () => {
+    const ready = new Set(['m1', 'm2', 'm3', 'm5']);
     const first = [
-      { id: 'c1', kind: 'desktop', state: 'running', machine: { online: true } },
-      { id: 'c2', kind: 'desktop', state: 'stopped', machine: { online: true } },
-      { id: 'c3', kind: 'desktop', state: 'running', machine: { online: false } },
-      { id: 'c4', kind: 'browser', state: 'running', machine: { online: true } },
+      { id: 'c1', kind: 'desktop', state: 'running', machine: { id: 'm1', online: true } },
+      { id: 'c2', kind: 'desktop', state: 'stopped', machine: { id: 'm2', online: true } },
+      { id: 'c3', kind: 'desktop', state: 'running', machine: { id: 'm3', online: false } },
+      { id: 'c4', kind: 'browser', state: 'running', machine: { id: 'm1', online: true } },
     ];
     const second = [
-      { id: 'c1', kind: 'desktop', state: 'running', machine: { online: true } },
-      { id: 'c2', kind: 'desktop', state: 'stopped', machine: { online: true } },
+      { id: 'c1', kind: 'desktop', state: 'running', machine: { id: 'm1', online: true } },
+      { id: 'c2', kind: 'desktop', state: 'stopped', machine: { id: 'm2', online: true } },
     ];
-    expect(prewarmDesktopIds(first)).toEqual(['c1']);
-    expect(prewarmDesktopKey(first)).toBe(prewarmDesktopKey(second));
+    expect(prewarmDesktopIds(first, ready)).toEqual(['c1']);
+    expect(prewarmDesktopKey(first, ready)).toBe(prewarmDesktopKey(second, ready));
     expect(
-      prewarmDesktopKey([
-        ...first,
-        { id: 'c5', kind: 'desktop', state: 'running', machine: { online: true } },
-      ]),
-    ).not.toBe(prewarmDesktopKey(first));
+      prewarmDesktopKey(
+        [...first, { id: 'c5', kind: 'desktop', state: 'running', machine: { id: 'm5', online: true } }],
+        ready,
+      ),
+    ).not.toBe(prewarmDesktopKey(first, ready));
   });
 
   it('app.css pauses infinite animations when page or ancestor is hidden/closed', () => {

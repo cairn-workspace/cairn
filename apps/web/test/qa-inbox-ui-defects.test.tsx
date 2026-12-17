@@ -130,7 +130,7 @@ describe('Defect 2 (qa-31412934b413): SelectionQuoteBox avoids covering message 
         selectionRect: { top: 200, bottom: 220 },
         firstLineRect: { top: 200, bottom: 220 },
         popupHeight: 44,
-        viewportHeight: 900,
+        bounds: { top: 0, bottom: 900 },
       }),
     ).toBe('top');
 
@@ -139,7 +139,7 @@ describe('Defect 2 (qa-31412934b413): SelectionQuoteBox avoids covering message 
         selectionRect: { top: 224, bottom: 244 },
         firstLineRect: { top: 200, bottom: 220 },
         popupHeight: 44,
-        viewportHeight: 900,
+        bounds: { top: 0, bottom: 900 },
       }),
     ).toBe('bottom');
 
@@ -148,7 +148,7 @@ describe('Defect 2 (qa-31412934b413): SelectionQuoteBox avoids covering message 
         selectionRect: { top: 224, bottom: 244 },
         firstLineRect: { top: 200, bottom: 220 },
         popupHeight: 84,
-        viewportHeight: 900,
+        bounds: { top: 0, bottom: 900 },
       }),
     ).toBe('bottom');
 
@@ -157,7 +157,7 @@ describe('Defect 2 (qa-31412934b413): SelectionQuoteBox avoids covering message 
         selectionRect: { top: 32, bottom: 52 },
         firstLineRect: { top: 32, bottom: 52 },
         popupHeight: 44,
-        viewportHeight: 900,
+        bounds: { top: 0, bottom: 900 },
       }),
     ).toBe('bottom');
 
@@ -166,9 +166,32 @@ describe('Defect 2 (qa-31412934b413): SelectionQuoteBox avoids covering message 
         selectionRect: { top: 845, bottom: 865 },
         firstLineRect: { top: 820, bottom: 840 },
         popupHeight: 44,
-        viewportHeight: 900,
+        bounds: { top: 0, bottom: 900 },
       }),
     ).toBe('top');
+  });
+
+  test('a quote box opened on the last lines above the composer goes up instead of covering the composer', () => {
+    const nearComposer = {
+      selectionRect: { top: 700, bottom: 720 },
+      firstLineRect: { top: 640, bottom: 660 },
+      popupHeight: 84,
+    };
+    expect(chooseSelectionPopupSide({ ...nearComposer, bounds: { top: 0, bottom: 900 } })).toBe('bottom');
+    expect(chooseSelectionPopupSide({ ...nearComposer, bounds: { top: 48, bottom: 790 } })).toBe('top');
+  });
+
+  test('a quote box on line 2 that ends above the composer stays below even close to the conversation edge', () => {
+    expect(
+      chooseSelectionPopupSide({
+        selectionRect: { top: 728, bottom: 746 },
+        firstLineRect: { top: 706, bottom: 722 },
+        popupHeight: 56,
+        bounds: { top: 42, bottom: 815 },
+        sideOffset: 6,
+        collisionPadding: 12,
+      }),
+    ).toBe('bottom');
   });
 });
 

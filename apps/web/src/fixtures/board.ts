@@ -272,6 +272,7 @@ function chiefProbe(
     assignment: { agentId: R3_BUILDER.id },
     agent: R3_BUILDER,
     latestBuildId: `chief-conv-${seqNum}`,
+    oarSessionId: `chief-conv-${seqNum}`,
     lastRunAt: phaseAt,
     hasChanges: phase === 'done',
     hasPlan: phase !== 'done',

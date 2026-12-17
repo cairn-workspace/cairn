@@ -92,6 +92,7 @@ export interface TodoRecord {
   assignment: AssignmentRecord | null;
   agent: AgentRef | null;
   latestBuildId: string | null;
+  oarSessionId?: string | null;
   lastRunAt: number | null;
   hasChanges: boolean;
   hasPlan: boolean;

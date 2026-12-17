@@ -12,11 +12,12 @@ import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 
 import { useLocation, useNavigate } from 'react-router';
 import { useMemories, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
-import { messageHitHref } from '../board/message-jump.js';
+import { memoryHitHref, messageHitHref } from '../board/message-jump.js';
 import { coordinatorSearch } from '../board/open-composer.js';
 import { ProjectAvatar } from '../board/project-avatar.js';
 import { useProjectMark } from '../board/project-mark.js';
 import { threadHrefFrom } from '../board/thread-copy.js';
+import { useNarrow } from '../board/use-narrow.js';
 import { BrandGlyph } from '../components/brand-glyph.js';
 import { useListFlip } from '../components/continuity-motion.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
@@ -233,6 +234,7 @@ export function SearchPanel({
   const projectMark = useProjectMark();
   const { t } = useI18n();
   const navigate = useNavigate();
+  const narrow = useNarrow();
   const { search } = useLocation();
   const listId = useId();
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -378,7 +380,7 @@ export function SearchPanel({
     onClose();
   };
   const goMessage = (hit: SearchMessageHit) => {
-    navigate(messageHitHref(hit, search));
+    navigate(messageHitHref(hit, search, { keepPane: !narrow }));
     onClose();
   };
   const runCommand = (command: SearchCommand) => {
@@ -393,9 +395,7 @@ export function SearchPanel({
           ...todos.map((todo) => () => goThread(todo.id)),
           ...projects.map((project) => () => go(`/app/project/${project.id}`)),
           ...messages.map((message) => () => goMessage(message)),
-          ...memoryMatches.map(
-            (memory) => () => go(`/app?memories=1&memoryId=${encodeURIComponent(memory.id)}`),
-          ),
+          ...memoryMatches.map((memory) => () => go(memoryHitHref(memory, search))),
           ...navMatches.map((row) => () => go(row.href)),
         ]),
   ];
@@ -763,9 +763,7 @@ export function SearchPanel({
                           data-flip-id={`mem:${memory.id}`}
                           data-selected={cursor === rowIndex ? '' : undefined}
                           className={ROW_BASE}
-                          onClick={() =>
-                            go(`/app?memories=1&memoryId=${encodeURIComponent(memory.id)}`)
-                          }
+                          onClick={() => go(memoryHitHref(memory, search))}
                         >
                           <BookOpen className="size-4" />
                           <span className="min-w-0 truncate">{memory.title}</span>

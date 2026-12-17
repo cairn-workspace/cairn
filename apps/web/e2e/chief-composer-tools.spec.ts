@@ -28,6 +28,7 @@ const WIRE_CARD = {
   assignment: null,
   agent: null,
   latestBuildId: 'build-1',
+  oarSessionId: 'build-1',
   lastRunAt: 0,
   hasChanges: false,
   hasPlan: true,

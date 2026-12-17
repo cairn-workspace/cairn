@@ -704,7 +704,7 @@ function Inspector({
             <span>{formatRunHeader(span.start, locale)}</span>
           </div>
           {summary.length > 0 && <Facts rows={summary} />}
-          {item.kind === 'error' && (
+          {item.kind === 'error' && trace.kind === 'coordinator' && (
             <p className="m-0 rounded-(--radius-control) bg-card px-3 py-2 text-ui text-foreground shadow-(--edge-ring)">
               {t('再发一条消息，Coordinator 会接着这一轮继续。')}
             </p>

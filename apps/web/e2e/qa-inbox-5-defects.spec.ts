@@ -186,6 +186,7 @@ test.describe('QA Inbox 5 UI defects', () => {
         title: '修复 Coordinator 无法加载问题',
         phase: 'failed' as const,
         latestBuildId: 'sess-failed-qa',
+        oarSessionId: 'sess-failed-qa',
       };
       const at = Date.now() - 60_000;
       const rec = (globalSeq: number, kind: string, payload: unknown) => ({

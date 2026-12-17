@@ -507,6 +507,7 @@ export type DetailsFold = 'up_next' | 'resolved';
 
 export interface DetailsListMemory {
   folds: Readonly<Record<DetailsFold, boolean>>;
+  returnedTaskId: string | null;
   toggleFold: (fold: DetailsFold) => void;
   scrollRef: (node: HTMLElement | null) => void;
   onScroll: (event: UIEvent<HTMLElement>) => void;
@@ -514,14 +515,21 @@ export interface DetailsListMemory {
 
 const COLLAPSED_FOLDS: Readonly<Record<DetailsFold, boolean>> = { up_next: false, resolved: false };
 
-export function useDetailsListMemory(conversation: string): DetailsListMemory {
+export function useDetailsListMemory(
+  conversation: string,
+  openedTaskId: string | null,
+): DetailsListMemory {
   const [shown, setShown] = useState(conversation);
   const [folds, setFolds] = useState<Readonly<Record<DetailsFold, boolean>>>(COLLAPSED_FOLDS);
+  const [returnedTaskId, setReturnedTaskId] = useState<string | null>(openedTaskId);
   const scrollTop = useRef(0);
   if (shown !== conversation) {
     setShown(conversation);
     setFolds(COLLAPSED_FOLDS);
+    setReturnedTaskId(openedTaskId);
     scrollTop.current = 0;
+  } else if (openedTaskId !== null && openedTaskId !== returnedTaskId) {
+    setReturnedTaskId(openedTaskId);
   }
   const toggleFold = useCallback(
     (fold: DetailsFold) => setFolds((prev) => ({ ...prev, [fold]: !prev[fold] })),
@@ -534,8 +542,8 @@ export function useDetailsListMemory(conversation: string): DetailsListMemory {
     scrollTop.current = event.currentTarget.scrollTop;
   }, []);
   return useMemo(
-    () => ({ folds, toggleFold, scrollRef, onScroll }),
-    [folds, toggleFold, scrollRef, onScroll],
+    () => ({ folds, returnedTaskId, toggleFold, scrollRef, onScroll }),
+    [folds, returnedTaskId, toggleFold, scrollRef, onScroll],
   );
 }
 
@@ -546,7 +554,7 @@ export interface TasksPanelProps {
   questions: readonly StandaloneQuestion[];
   projectId: string | null;
   now: number;
-  openThreadId?: string | null;
+  returnedTaskId?: string | null;
   onOpenThread: (id: string) => void;
   onOpenQuestion: (question: QuestionTarget) => void;
   query?: QueryLike;
@@ -567,7 +575,7 @@ export function TasksPanel({
   questions,
   projectId,
   now,
-  openThreadId = null,
+  returnedTaskId = null,
   onOpenThread,
   onOpenQuestion,
   query,
@@ -597,21 +605,14 @@ export function TasksPanel({
   useKeyCommand('tasks.clearPicks', () => setPicked(new Set()), active && selectedTodos.length > 0);
   const listRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    const list = listRef.current;
-    if (openThreadId === null || list === null) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-      const rows = [...list.querySelectorAll<HTMLElement>('[data-thread-row]')];
-      const at = rows.findIndex((row) => row.contains(event.target as Node));
-      const next = at === -1 ? undefined : rows[at + (event.key === 'ArrowDown' ? 1 : -1)];
-      if (next === undefined) return;
-      event.preventDefault();
-      next.focus();
-      next.click();
-    };
-    list.addEventListener('keydown', onKey);
-    return () => list.removeEventListener('keydown', onKey);
-  }, [openThreadId]);
+    if (returnedTaskId === null) return;
+    const row = listRef.current?.querySelector<HTMLElement>(
+      `[data-flip-id="${CSS.escape(returnedTaskId)}"] [data-slot="task-row"]`,
+    );
+    if (row == null) return;
+    row.scrollIntoView({ block: 'nearest' });
+    row.focus({ preventScroll: true });
+  }, [returnedTaskId]);
   const { live: connected, teamId } = useLiveData();
   const mutations = useApiMutations(teamId);
   const [archivingFailed, setArchivingFailed] = useState(false);
@@ -677,7 +678,7 @@ export function TasksPanel({
           place={rowPlace(entry)}
           moved={moved.has(entry.todo.id)}
           selected={picked.has(entry.todo.id)}
-          open={entry.todo.id === openThreadId}
+          open={entry.todo.id === returnedTaskId}
           onToggle={() => togglePicked(entry.todo.id)}
           now={now}
           onOpenThread={onOpenThread}

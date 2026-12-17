@@ -1,4 +1,5 @@
 import type { HelperWorkspaceMode, OarSession, OarSessionStatus } from '@cairn/shared';
+import { STATUS_WORDS } from '../board/status-words.js';
 
 const ACTIVE_HELPER_STATUSES = new Set<OarSessionStatus>([
   'opening',
@@ -70,7 +71,7 @@ export function helperStatusLabelKey(session: Pick<OarSession, 'status' | 'queue
     case 'failed':
       return '失败';
     case 'interrupted':
-      return '已取消';
+      return STATUS_WORDS.stopped;
     case 'warm_idle':
       return '已连接';
     case 'disposed':

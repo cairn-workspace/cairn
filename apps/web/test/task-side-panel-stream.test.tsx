@@ -1,4 +1,4 @@
-import { act, cloneElement, createElement, type ReactElement, useState } from 'react';
+import { act, cloneElement, createElement, type ReactElement, type ReactNode, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -23,7 +23,16 @@ const captured: {
   back?: () => void;
   sessionId?: string;
   view?: 'list' | 'stream';
+  streamStatus?: string | null;
+  chipLabel?: unknown;
 } = {};
+
+vi.mock('../src/components/ui/status-chip.js', () => ({
+  StatusChip: ({ children }: { children: ReactNode }) => {
+    captured.chipLabel = children;
+    return createElement('span', null, children);
+  },
+}));
 
 vi.mock('../src/board/tasks-panel.js', () => ({
   TasksPanel: ({ onOpenThread }: { onOpenThread: (id: string) => void }) => {
@@ -33,17 +42,27 @@ vi.mock('../src/board/tasks-panel.js', () => ({
   },
 }));
 
-vi.mock('../src/oar/worker-conversation.js', () => ({
-  WorkerConversation: ({ sessionId }: { sessionId: string }) => {
+vi.mock('../src/oar/worker-conversation.js', async () => {
+  const { useEffect } = await import('react');
+  return {
+  WorkerConversation: ({
+    sessionId,
+    onStreamStatus,
+  }: {
+    sessionId: string;
+    onStreamStatus?: (status: string | null) => void;
+  }) => {
     captured.sessionId = sessionId;
     captured.view = 'stream';
+    useEffect(() => onStreamStatus?.(captured.streamStatus ?? null), [onStreamStatus]);
     return createElement(
       'div',
       { 'data-testid': 'worker-conversation', 'data-session-id': sessionId },
       'Worker conversation',
     );
   },
-}));
+  };
+});
 
 // The head's model picker reads the task's model over the API; this wiring test has no query client or media queries.
 vi.mock('../src/api/conversation-model.js', () => ({
@@ -163,7 +182,7 @@ function panelProps(item: TodoRecord) {
 
 describe('task side panel stream', () => {
   test('reads the OAR session id safely from a task without widening its type', () => {
-    expect(oarSessionIdOfTodo(todo({ latestBuildId: 'build-1' }))).toBe('build-1');
+    expect(oarSessionIdOfTodo(todo({ latestBuildId: 'build-1' }))).toBeNull();
     expect(
       oarSessionIdOfTodo(
         todo({ latestBuildId: 'build-1', oarSessionId: 'session-9' } as Partial<TodoRecord>),
@@ -178,7 +197,7 @@ describe('task side panel stream', () => {
     const html = renderToStaticMarkup(
       providers(
         createElement(TaskStreamView, {
-          todo: todo({ latestBuildId: 'session-1' }),
+          todo: todo({ latestBuildId: 'session-1', oarSessionId: 'session-1' }),
           onBack: () => {},
           onClose: () => {},
           toolbarSlot: null,
@@ -226,6 +245,44 @@ describe('task side panel stream', () => {
     expect(html).not.toContain('data-testid="worker-conversation"');
   });
 
+  test('a finished task whose latest run is a build, not an OAR session, shows its outcome and 详情 instead of a stream', () => {
+    const html = renderToStaticMarkup(
+      providers(
+        createElement(TaskStreamView, {
+          todo: todo({ phase: 'failed', latestBuildId: 'bld-1', failureCode: 'auth' }),
+          onBack: () => {},
+          onClose: () => {},
+          toolbarSlot: null,
+        }),
+      ) as never,
+    );
+    expect(html).not.toContain('data-testid="worker-conversation"');
+    expect(html).toContain('data-testid="task-stream-ended"');
+    expect(html).toContain('认证或登录已失效，请检查凭据后重试');
+    expect(html).toContain('data-testid="task-stream-ended-trace"');
+  });
+
+  test('a stopped task reads 已停止 in the drawer head, as it does in the list', async () => {
+    const { host } = installPresenceDom();
+    captured.streamStatus = 'cancelled';
+    const root = createRoot(host as HTMLElement);
+    roots.push(root);
+    await act(async () => {
+      root.render(
+        providers(
+          createElement(TaskStreamView, {
+            todo: todo({ phase: 'stopped', latestBuildId: 's-stop', oarSessionId: 's-stop' }),
+            onBack: () => {},
+            onClose: () => {},
+            toolbarSlot: null,
+          }),
+        ) as never,
+      );
+    });
+    captured.streamStatus = null;
+    expect(captured.chipLabel).toBe('已停止');
+  });
+
   test('a chat task mention hands the task to the side panel handler', () => {
     const openTask = vi.fn();
     let handler: ReturnType<typeof useOpenTaskClick> | undefined;
@@ -253,7 +310,7 @@ describe('task side panel stream', () => {
   test('clicking a task opens the worker stream with its session id and back returns to the list', async () => {
     const { host } = installPresenceDom();
 
-    const item = todo({ latestBuildId: 'session-1' });
+    const item = todo({ latestBuildId: 'session-1', oarSessionId: 'session-1' });
     function Host() {
       const [openedTaskId, setOpenedTaskId] = useState<string | null>(null);
       return createElement(OpenedTaskDrawer, {
@@ -295,6 +352,7 @@ describe('task side panel stream', () => {
       title: '已归档的排查任务',
       phase: 'done',
       latestBuildId: 'session-archived',
+      oarSessionId: 'session-archived',
       archivedAt: 1_700_000_000_000,
     });
     const root = createRoot(host as HTMLElement);

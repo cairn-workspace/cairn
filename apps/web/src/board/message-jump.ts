@@ -23,11 +23,37 @@ export type MessageJumpStep =
 export function messageHitHref(
   hit: { id: string; threadId: string; projectId: string | null },
   currentSearch: string,
+  { keepPane = false }: { keepPane?: boolean } = {},
 ): string {
   return landHref(
     { requestId: hit.id, threadId: hit.threadId, projectId: hit.projectId },
     currentSearch,
+    keepPane ? [PANE_PARAM] : [],
   );
+}
+
+export function memoryHitHref(
+  memory: { id: string; projectId: string | null },
+  currentSearch: string,
+): string {
+  const params = carriedParams(currentSearch);
+  if (memory.projectId !== null) {
+    params.set('project', memory.projectId);
+    params.set('chat', '1');
+  }
+  params.set('memories', '1');
+  params.set('memoryId', memory.id);
+  return `/app?${params.toString()}`;
+}
+
+function carriedParams(currentSearch: string): URLSearchParams {
+  const params = new URLSearchParams();
+  const current = new URLSearchParams(currentSearch);
+  for (const key of ['scenario', 'sim']) {
+    const value = current.get(key);
+    if (value !== null) params.set(key, value);
+  }
+  return params;
 }
 
 export function questionHitHref(
@@ -43,12 +69,8 @@ function landHref(
   currentSearch: string,
   keep: readonly string[] = [],
 ): string {
-  const params = new URLSearchParams();
+  const params = carriedParams(currentSearch);
   const current = new URLSearchParams(currentSearch);
-  const scenario = current.get('scenario');
-  if (scenario !== null) params.set('scenario', scenario);
-  const sim = current.get('sim');
-  if (sim !== null) params.set('sim', sim);
   for (const key of keep) {
     const value = current.get(key);
     if (value !== null) params.set(key, value);

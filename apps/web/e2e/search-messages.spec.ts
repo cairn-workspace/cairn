@@ -197,6 +197,33 @@ test('pins and centers off-screen virtualized messages in long threads without s
   ).not.toBeInViewport();
 });
 
+test('a hit opened with the side panel docked keeps the panel, so the message stays where it was centred', async ({
+  page,
+}) => {
+  const longMessages: SearchMockMessage[] = Array.from({ length: 25 }, (_, i) => ({
+    id: `mx-long-${i + 1}`,
+    role: (i % 2 === 0 ? 'assistant' : 'user') as 'user' | 'assistant',
+    ...(i % 2 === 1 ? { origin: 'user' as const } : {}),
+    projectId: 'proj-x',
+    content: `ScaleConv-${i + 1} ScaleToken${String(i + 1).padStart(2, '0')}\n${'很长的一段说明文字，用来让每条消息在不同栏宽下换行成不同的高度。'.repeat(6)}`,
+    createdAt: (i + 1) * 10,
+  }));
+  await installLiveSearch(page, { xMessages: longMessages });
+  await page.goto('/app?project=proj-x&chat=1&pane=tasks');
+  await expect(page.getByRole('complementary', { name: '任务' })).toBeVisible();
+
+  await pressAndExpect(page, 'Meta+k', panel(page));
+  await field(page).fill('ScaleToken03');
+  await expect(messageRows(page)).toHaveCount(1);
+  await messageRows(page).first().click();
+
+  await expect(panel(page)).toBeHidden();
+  await expect(page).toHaveURL(/pane=tasks/);
+  await expect(page.getByRole('complementary', { name: '任务' })).toBeVisible();
+  await settleTransitions(page);
+  await expect(page.locator('[data-testid="chief-stream"] [data-message-id="mx-long-3"]')).toBeInViewport();
+});
+
 test('does not activate stale cached message hits when pressing Enter while a newer query is pending', async ({
   page,
 }) => {

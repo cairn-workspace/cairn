@@ -315,6 +315,16 @@ describe('task conversation notices', () => {
     expect(html).toContain('任务开始运行后，它的每一步会出现在这里。');
   });
 
+  test.each(['failed', 'done', 'cancelled'] as const)(
+    'a %s task with no records says it ended, never that it has yet to run',
+    (badge) => {
+      const html = renderView(streamState({ status: 'live' }), false, badge);
+      expect(html).toContain('暂无记录');
+      expect(html).toContain('任务结束前未留下任何步骤，可在「详情」查看运行记录。');
+      expect(html).not.toContain('任务开始运行后');
+    },
+  );
+
   test('keeps the failed state from claiming there are no records', () => {
     const html = renderView(streamState({ status: 'error', error: new Error('服务器不可用') }));
     expect(html).toContain('无法连接');

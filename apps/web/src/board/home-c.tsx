@@ -161,7 +161,7 @@ import {
   NARROW_ICON_CLS,
   PhoneTabs,
 } from './phone-tabs.js';
-import { splitProjectsByArchive } from './project-archive.js';
+import { splitProjectsByArchive, useArchivedProjectIds } from './project-archive.js';
 import { ProjectIconPicker } from './project-icon-picker.js';
 import { SetupPrompt, type SetupStep, useSetupStep } from './setup-prompt.js';
 import { RULED_TITLE_ROW, SheetToolbarSlot } from './sheet-toolbar-slot.js';
@@ -187,6 +187,7 @@ import { useMarkThreadRead } from './use-mark-thread-read.js';
 import { useNarrow, usePanelDocked } from './use-narrow.js';
 import {
   advancedRouteSync,
+  madeTodosOf,
   PANE_PARAM,
   paneOf,
   TASK_PARAM,
@@ -481,11 +482,15 @@ function DockedPanelSlideSlot({
     return () => window.clearTimeout(timer);
   }, [open, dockedAnimatable]);
 
-  if (!dockedAnimatable) {
-    return open ? children : null;
-  }
-  if (!mounted && !open) return null;
+  if (!open && (!dockedAnimatable || !mounted)) return null;
 
+  if (!dockedAnimatable) {
+    return (
+      <div className="contents">
+        <div className="contents">{children}</div>
+      </div>
+    );
+  }
   const content = open ? children : lastChildrenRef.current;
   return (
     <div
@@ -706,8 +711,8 @@ export const HomeC = memo(function HomeC({
   const [prefill, setPrefill] = useState<{ text: string; key: number; merge?: boolean } | null>(
     null,
   );
-  const detailsList = useDetailsListMemory(convKey);
   const openedTaskId = activePane === 'tasks' ? (urlThreadId ?? urlTaskId) : null;
+  const detailsList = useDetailsListMemory(convKey, openedTaskId);
   const needsArchivedOpenedTask =
     live && openedTaskId !== null && !todos.some((item) => item.id === openedTaskId);
   const archivedOpenedQ = useArchivedTodos(teamId, needsArchivedOpenedTask);
@@ -1403,6 +1408,7 @@ export const HomeC = memo(function HomeC({
         entries={scopedTasks.entries}
         folds={detailsList.folds}
         onToggleFold={detailsList.toggleFold}
+        returnedTaskId={detailsList.returnedTaskId}
         questions={scopedTasks.questions}
         projectId={projectId}
         now={now}
@@ -1439,9 +1445,10 @@ export const HomeC = memo(function HomeC({
             ? 'schedules'
             : 'overview';
 
-  const doneScopedCount = useMemo(
-    () => scoped.filter((todo) => todo.hasChanges || todo.phase === 'done').length,
-    [scoped],
+  const archivedProjects = useArchivedProjectIds(activeScenarioFixture);
+  const madeCount = useMemo(
+    () => madeTodosOf(scoped, archivedProjects, false).length,
+    [scoped, archivedProjects],
   );
   // The 成果 count is a conclusion: none while the tasks load (a skeleton after the A4 delay) or failed to load.
   const madeCountPhase = queryPhase(
@@ -1826,7 +1833,7 @@ export const HomeC = memo(function HomeC({
                       <Skeleton data-testid="advanced-made-loading" className="h-3.5 w-4" />
                     )
                   ) : madeCountPhase === 'error' ? null : (
-                    <span>{doneScopedCount}</span>
+                    <span>{madeCount}</span>
                   )}
                   <NavChevron />
                 </span>

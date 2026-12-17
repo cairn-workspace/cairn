@@ -460,6 +460,7 @@ const queued = taskEntry({
   title: 'Draft the release notes',
   phase: 'todo',
   latestBuildId: null,
+  oarSessionId: null,
   section: 'up_next',
 });
 
@@ -793,6 +794,7 @@ test('Made lists finished documents with the opening line of each report and lea
     phase: 'done',
     output: 'info',
     latestBuildId: 'build-research',
+    oarSessionId: 'build-research',
   };
   const merged = { ...TASK, id: 'todo-merged', seqNum: 11, title: 'Wire the export', phase: 'done', output: 'code' };
   const report = {
@@ -815,6 +817,8 @@ test('Made lists finished documents with the opening line of each report and lea
   await expect(madePanel(page).getByTestId('made-group').locator('h3')).toHaveText(['文档1']);
   await expect(madePanel(page)).not.toContainText('Wire the export');
   await expect(madePanel(page).getByTestId('made-row')).toContainText('Research export formats');
+  await page.goto('/app?pane=memory');
+  await expect(page.getByTestId('advanced-row-made').getByText(/^\d+$/)).toHaveText('1');
 });
 
 test('the scheduled tab opens from the URL, creates and edits schedules in the dialog, and folds ended ones', async ({
@@ -1186,6 +1190,7 @@ test('going back from a task opened in 已完成 finds the fold still open at th
       phase: 'done',
       phaseAt: Date.now() - (n + 1) * 60_000,
       latestBuildId: null,
+      oarSessionId: null,
       section: 'resolved',
     }),
   );
@@ -1206,6 +1211,29 @@ test('going back from a task opened in 已完成 finds the fold still open at th
   await expect(panel(page).getByTestId('details-fold-done-toggle')).toHaveAttribute('aria-expanded', 'true');
   await expect(row).toBeInViewport();
   expect(await scroll.evaluate((node) => node.scrollTop)).toBe(top);
+  await expect(row).toHaveAttribute('aria-current', 'true');
+  await expect(row).toBeFocused();
+});
+
+test('a task title with no spaces wraps inside the drawer instead of running off its edge', async ({ page }) => {
+  const title = 'VeryLongUnbrokenIdentifier_ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const task = taskEntry({ id: 'todo-unbroken', title, phase: 'todo', latestBuildId: null, oarSessionId: null, section: 'up_next' });
+  await mockLive(page, { threads: [THREAD], messages: [], tasks: [task], todos: [task] });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/app?pane=tasks&task=todo-unbroken');
+    const heading = page.getByTestId('task-stream-waiting').locator('h2');
+    await expect(heading).toHaveText(title);
+    const spill = await heading.evaluate((node) => {
+      const frame = node.closest('aside')?.getBoundingClientRect();
+      return {
+        scroll: node.scrollWidth - node.clientWidth,
+        right: node.getBoundingClientRect().right - (frame?.right ?? 0),
+      };
+    });
+    expect(spill.scroll).toBe(0);
+    expect(spill.right).toBeLessThanOrEqual(0);
+  }
 });
 
 test('a task with a long history shows its newest reply without waiting for the whole history', async ({ page }) => {
@@ -1221,7 +1249,7 @@ test('a task with a long history shows its newest reply without waiting for the 
       ? { ...base, kind: 'assistant', payload: { text: `第 ${globalSeq} 条回复`, messageId: `m-${globalSeq}` } }
       : { ...base, kind: 'tool', payload: { name: 'bash', callId: `c-${globalSeq}`, stage: 'ended', result: 'ok' } };
   });
-  const task = taskEntry({ id: 'todo-long', title: '检查整个仓库', phase: 'done', latestBuildId: sessionId, section: 'resolved' });
+  const task = taskEntry({ id: 'todo-long', title: '检查整个仓库', phase: 'done', latestBuildId: sessionId, oarSessionId: sessionId, section: 'resolved' });
   await mockLive(page, { threads: [THREAD], messages: [], tasks: [task], todos: [task] }, (path, route, json) => {
     if (path !== `/api/oar/sessions/${sessionId}/records`) return undefined;
     const body = sessionRecordsBody(sessionId, records, route);

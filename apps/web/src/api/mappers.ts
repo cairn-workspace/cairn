@@ -309,6 +309,7 @@ export function toDisplayTodo(w: WireTodo): DisplayTodo {
     assignment: null,
     agent: null,
     latestBuildId: w.latestBuildId,
+    ...(w.oarSessionId != null ? { oarSessionId: w.oarSessionId } : {}),
     lastRunAt: w.lastRunAt,
     hasChanges: w.hasChanges,
     hasPlan: w.hasPlan,

@@ -47,6 +47,7 @@ const PENDING_TASK = {
   title: '待派发的构建与回归检查',
   phase: 'todo',
   latestBuildId: null,
+  oarSessionId: null,
   lastRunAt: null,
   seqNum: 10,
 };

@@ -1,5 +1,6 @@
 import { cn } from 'cn';
 import { type ReactNode, useId } from 'react';
+import { DRAWER_ROW_CURRENT } from '../../board/drawer-rows.js';
 import { IconTooltip } from '../icon-tooltip.js';
 import { type GlyphKind, StatusGlyph } from '../status-glyph.js';
 import { Button } from '../ui/button.js';
@@ -124,6 +125,7 @@ export function TaskRow({
               actions != null && 'pr-22 pointer-coarse:pr-28',
               actions == null && menu != null && 'pointer-coarse:pr-12',
               below != null && 'hover:bg-transparent dark:hover:bg-transparent',
+              open === true && DRAWER_ROW_CURRENT,
             )}
           />
         }

@@ -19,7 +19,7 @@ export function chooseSelectionPopupSide(input: {
   selectionRect: VerticalSpan;
   firstLineRect: VerticalSpan | null;
   popupHeight: number;
-  viewportHeight: number;
+  bounds: VerticalSpan;
   sideOffset?: number;
   collisionPadding?: number;
 }): 'top' | 'bottom' {
@@ -28,15 +28,15 @@ export function chooseSelectionPopupSide(input: {
   const height = Math.max(1, input.popupHeight);
   const aboveBottom = input.selectionRect.top - sideOffset;
   const aboveTop = aboveBottom - height;
-  const spaceAbove = aboveBottom - padding;
-  const spaceBelow = input.viewportHeight - padding - (input.selectionRect.bottom + sideOffset);
+  const spaceAbove = aboveBottom - (input.bounds.top + padding);
+  const spaceBelow = input.bounds.bottom - (input.selectionRect.bottom + sideOffset);
   const startsBelowFirstLine =
     input.firstLineRect !== null && input.selectionRect.top >= input.firstLineRect.bottom - 2;
   const overlapsFirstLine =
     input.firstLineRect !== null &&
     aboveTop < input.firstLineRect.bottom &&
     aboveBottom > input.firstLineRect.top;
-  const clipsTop = aboveTop < padding;
+  const clipsTop = aboveTop < input.bounds.top + padding;
   if (startsBelowFirstLine || overlapsFirstLine || clipsTop) {
     return spaceBelow >= height || spaceBelow >= spaceAbove ? 'bottom' : 'top';
   }

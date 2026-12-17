@@ -38,6 +38,7 @@ function homeTodo(
     spec: title,
     projectId,
     latestBuildId: phase === 'todo' ? null : `build-${id}`,
+    oarSessionId: phase === 'todo' ? null : `build-${id}`,
     ...SERVER_SECTION[phase],
   };
 }

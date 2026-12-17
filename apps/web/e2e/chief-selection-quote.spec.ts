@@ -106,6 +106,55 @@ test('selecting a reply immediately opens the minimal quote box and Enter stages
     .toBe(`<!-- reply source=m6 -->\n> ${LAST_REPLY}\n\n拖拽的 e2e 也补上`);
 });
 
+test('a quote box opened on the last lines of a reply above the composer never covers the composer', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 600 });
+  const closing = '最后请在合并前确认门禁结果';
+  const earlier = Array.from({ length: 8 }, (_, n) => ({
+    id: `early-${n}`,
+    role: n % 2 === 0 ? 'user' : 'assistant',
+    content: `较早的第 ${n} 条消息`,
+    createdAt: 1 + n,
+  }));
+  const long = {
+    id: 'm-long',
+    role: 'assistant',
+    content: `第一段说明这次改了什么。\n\n第二段说明怎么验证。\n\n${closing}。`,
+    createdAt: 30,
+  };
+  await mockLive(page, { threads: [THREAD], messages: [...earlier, ...HISTORY, long] }, (path, _route, json) =>
+    path === '/api/todos/todo-1' ? json(TASK) : undefined,
+  );
+  await page.goto('/app');
+  const source = page.locator('[data-reply-source="m-long"]');
+  await expect(source).toContainText(closing);
+  const line = await source.evaluate((el, phrase) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      const at = (node.textContent ?? '').indexOf(phrase);
+      if (at === -1) continue;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + phrase.length);
+      const box = range.getBoundingClientRect();
+      return { x0: box.left + 2, x1: box.right - 2, y: box.top + box.height / 2 };
+    }
+    return null;
+  }, closing);
+  if (line === null) throw new Error('closing line not found');
+  await page.mouse.move(line.x0, line.y);
+  await page.mouse.down();
+  await page.mouse.move(line.x1, line.y, { steps: 6 });
+  await page.mouse.up();
+  const box = page.getByTestId('selection-quote-box');
+  await box.getByTestId('selection-quote-input').fill('两行的引用说明\n第二行');
+  const quote = await box.boundingBox();
+  const composer = await page.getByTestId('chief-composer-block').boundingBox();
+  if (quote === null || composer === null) throw new Error('no box');
+  expect(quote.y + quote.height).toBeLessThanOrEqual(composer.y);
+});
+
 test('fast post-release selection keeps the minimal quote box open and focused', async ({
   page,
 }) => {

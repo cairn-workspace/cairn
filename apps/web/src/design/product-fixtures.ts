@@ -29,6 +29,7 @@ export function todo(patch: Partial<TodoRecord> & Pick<TodoRecord, 'title' | 'ph
     assignment: started ? { agentId: BUILDER.id } : null,
     agent: started ? BUILDER : null,
     latestBuildId: started ? `build-${seq}` : null,
+    oarSessionId: started ? `build-${seq}` : null,
     lastRunAt: started ? NOW - 20 * MIN : null,
     hasChanges: patch.phase === 'done',
     hasPlan: patch.phase === 'confirm' || patch.phase === 'done',

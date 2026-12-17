@@ -145,6 +145,7 @@ function todo(
     spec: title,
     projectId,
     latestBuildId: phase === 'todo' ? null : `build-${id}`,
+    oarSessionId: phase === 'todo' ? null : `build-${id}`,
     ...SECTION[phase],
   };
 }

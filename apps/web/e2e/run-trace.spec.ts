@@ -230,6 +230,13 @@ test('a stopped step is described as stopped, not as an error', async ({ page })
   await expect(inspector).not.toContainText('报错');
 });
 
+test("a task run's error step names no Coordinator, which does not run that task", async ({ page }) => {
+  await page.goto(`${SCENARIO}&trace=1&run=build-f`);
+  const inspector = page.getByTestId('run-trace-inspector');
+  await expect(inspector).toContainText('报错');
+  await expect(inspector).not.toContainText('Coordinator');
+});
+
 test('Escape closes the run log dialog', async ({ page }) => {
   await page.goto(SCENARIO);
   await traceToggle(page).click();

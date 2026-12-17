@@ -47,6 +47,7 @@ function demoFixtureOf(): FixtureSet {
       assignment: input.agent != null ? { agentId: input.agent.id } : null,
       agent: input.agent ?? null,
       latestBuildId: input.latestBuildId ?? null,
+      oarSessionId: input.latestBuildId ?? null,
       lastRunAt: input.lastRunAt ?? null,
       hasChanges: input.hasChanges ?? false,
       hasPlan: input.hasPlan ?? false,

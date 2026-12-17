@@ -30,6 +30,7 @@ import {
 } from './selection-reply-model.js';
 
 interface Target {
+  conversation: HTMLElement;
   range: Range;
   sourceElement: HTMLElement;
   sourceMessageId: string;
@@ -78,7 +79,13 @@ function targetOf(container: HTMLElement): Target | null {
   const sourceMessageId = start.getAttribute(REPLY_SOURCE_ATTR);
   const text = replyableText(selection.toString());
   if (sourceMessageId === null || sourceMessageId === '' || text === null) return null;
-  return { range: range.cloneRange(), sourceElement: start, sourceMessageId, text };
+  return {
+    conversation: container,
+    range: range.cloneRange(),
+    sourceElement: start,
+    sourceMessageId,
+    text,
+  };
 }
 
 export function SelectionReply({
@@ -240,12 +247,12 @@ export function SelectionReply({
   const selectionRect = target.range.getBoundingClientRect();
   const firstLineRect = firstLineRectOf(target.sourceElement);
   const measuredHeight = floatRef.current?.offsetHeight ?? 0;
-  const estimatedHeight = Math.max(measuredHeight, boxOpen ? (multiline ? 84 : 44) : 36);
+  const estimatedHeight = Math.max(measuredHeight, boxOpen ? 44 : 36);
   const popupSide = chooseSelectionPopupSide({
     selectionRect,
     firstLineRect,
     popupHeight: estimatedHeight,
-    viewportHeight: target.sourceElement.ownerDocument.defaultView?.innerHeight ?? 900,
+    bounds: target.conversation.getBoundingClientRect(),
     sideOffset: 6,
     collisionPadding: 12,
   });
@@ -259,7 +266,8 @@ export function SelectionReply({
           side={popupSide}
           align="center"
           sideOffset={6}
-          collisionPadding={12}
+          collisionPadding={{ top: 12, right: 12, bottom: 0, left: 12 }}
+          collisionBoundary={target.conversation}
           className="isolate z-(--z-popover)"
         >
           <PopoverPrimitive.Popup

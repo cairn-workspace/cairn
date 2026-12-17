@@ -71,6 +71,7 @@ test('quoted task title in a reply and ?thread= deep link both open that Worker 
     title: '排查并修复登录弹窗闪烁',
     phase: 'building',
     latestBuildId: 'worker-sess-issue-31',
+    oarSessionId: 'worker-sess-issue-31',
   };
   await mockLive(page, {
     threads: [THREAD],

@@ -27,6 +27,7 @@ function research(id: string, seqNum: number, title: string, deliverables?: unkn
     phase: 'done',
     output: 'info',
     latestBuildId: `build-${id}`,
+    oarSessionId: `build-${id}`,
     ...(deliverables === undefined ? {} : { deliverables }),
   };
 }

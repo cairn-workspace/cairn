@@ -302,6 +302,7 @@ function makeResearchTodoWithDeliverable() {
     phase: 'done',
     output: 'info',
     latestBuildId: 'build-made-1',
+    oarSessionId: 'build-made-1',
     deliverables: {
       items: [
         {

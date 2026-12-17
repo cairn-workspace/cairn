@@ -273,8 +273,15 @@ export function useChiefSurface(
   const channelProjectArchived = channelProject?.archivedAt != null;
   const channelThread =
     channel === null ? null : (liveThreads.find((thread) => thread.projectId === channel) ?? null);
-  const openChannel = mutations.chiefOpenChannel.mutate;
+  const openChannelAsync = mutations.chiefOpenChannel.mutateAsync;
   const openedChannels = useRef(new Set<string>());
+  const openChannel = useCallback(
+    (projectId: string) => {
+      openedChannels.current.add(projectId);
+      openChannelAsync(projectId).catch(() => openedChannels.current.delete(projectId));
+    },
+    [openChannelAsync],
+  );
   const channelMissing =
     live &&
     channel !== null &&
@@ -284,9 +291,10 @@ export function useChiefSurface(
     !channelProjectArchived;
   useEffect(() => {
     if (!channelMissing || channel === null || openedChannels.current.has(channel)) return;
-    openedChannels.current.add(channel);
     openChannel(channel);
   }, [channelMissing, channel, openChannel]);
+  const channelOpenError =
+    mutations.chiefOpenChannel.isError && mutations.chiefOpenChannel.variables === channel;
   const deepLinkId = deepLink.threadId;
   const onDeepLinkConsumed = deepLink.onConsumed;
   const deepLinkInList =
@@ -359,15 +367,14 @@ export function useChiefSurface(
     channelId: channel,
     channelThread,
     channelProjectArchived,
-    channelOpening: channelMissing && !mutations.chiefOpenChannel.isError,
-    channelOpenFailed:
-      channelMissing && mutations.chiefOpenChannel.isError
-        ? true
-        : channel !== null &&
-          chiefThreadsQ.isSuccess &&
-          projectsQ.isSuccess &&
-          channelThread === null &&
-          channelProject === undefined,
+    channelOpening: channelMissing && !channelOpenError,
+    channelOpenFailed: channelMissing && channelOpenError,
+    channelProjectMissing:
+      channel !== null &&
+      chiefThreadsQ.isSuccess &&
+      projectsQ.isSuccess &&
+      channelThread === null &&
+      channelProject === undefined,
     pinnedThread: pinnedThread !== null && pinnedThread.id === pinnedId ? pinnedThread : null,
     pinnedPending:
       (pendingDeepId !== null && !pendingDeepQ.isError) ||
@@ -756,11 +763,12 @@ export function useChiefSurface(
         wasReady: wasReadyRef.current,
       })
     : 'ready';
-  const load: CoordinatorLoad = pinnedError
-    ? 'error'
-    : routeTarget.kind === 'pending'
-      ? 'loading'
-      : baseLoad;
+  const load: CoordinatorLoad =
+    pinnedError || routeTarget.kind === 'failed'
+      ? 'error'
+      : routeTarget.kind === 'pending'
+        ? 'loading'
+        : baseLoad;
   if (activeThread === null && chiefQ.isSuccess && chiefThreadsQ.isSuccess)
     wasReadyRef.current = true;
   else if (activeThread !== null && !chiefMessagesQ.isPending) wasReadyRef.current = false;

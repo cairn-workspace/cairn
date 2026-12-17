@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { useSearchResults } from '../src/api/hooks.js';
 import {
   MAX_MESSAGE_JUMP_PAGES,
+  memoryHitHref,
   messageHitHref,
   messageJumpStep,
   questionHitHref,
@@ -181,6 +182,23 @@ describe('messageHitHref & messageJumpStep', () => {
     expect(
       messageHitHref({ id: 'm2', threadId: 'ct-coord', projectId: null }, '?thread=t1&pane=made'),
     ).toBe('/app?chief=ct-coord&msg=m2');
+  });
+
+  test('a message hit keeps a docked side panel open when asked to, so the column does not reflow under it', () => {
+    expect(
+      messageHitHref({ id: 'm3', threadId: 'ct-x', projectId: 'p-x' }, '?pane=tasks&task=t1', {
+        keepPane: true,
+      }),
+    ).toBe('/app?pane=tasks&project=p-x&chat=1&msg=m3');
+  });
+
+  test('a project memory hit opens under its project; a team memory opens at home', () => {
+    expect(memoryHitHref({ id: 'mem-p', projectId: 'p-x' }, '?scenario=01&pane=tasks')).toBe(
+      '/app?scenario=01&project=p-x&chat=1&memories=1&memoryId=mem-p',
+    );
+    expect(memoryHitHref({ id: 'mem-t', projectId: null }, '?project=p-x&chat=1')).toBe(
+      '/app?memories=1&memoryId=mem-t',
+    );
   });
 
   test('a question row lands on its card through the same message jump the search uses', () => {

@@ -219,6 +219,18 @@ test('source view and back keeps the slide', async ({ page }) => {
   await expect(frame.getByRole('heading', { name: '本季目标' })).toBeVisible();
 });
 
+test('the source view stays open when the page goes full screen and back', async ({ page }) => {
+  const { panel } = await openFile(page, 'pricing.html', LANDING);
+  await panel.getByTestId('design-source-toggle').click();
+  await expect(panel.getByTestId('design-source')).toBeVisible();
+  await panel.getByTestId('artifact-full').click();
+  await expect(panel.getByTestId('artifact-full')).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.getByTestId('design-source')).toBeVisible();
+  await panel.getByTestId('artifact-full').click();
+  await expect(panel.getByTestId('artifact-full')).toHaveAttribute('aria-pressed', 'false');
+  await expect(panel.getByTestId('design-source')).toBeVisible();
+});
+
 test('a marked file without any slide falls back to the page', async ({ page }) => {
   const { panel, frame } = await openFile(
     page,

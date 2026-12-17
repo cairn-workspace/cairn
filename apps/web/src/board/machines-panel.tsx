@@ -63,11 +63,21 @@ type PrewarmComputerCandidate = {
   id: string;
   kind: string;
   state: string;
-  machine: { id?: string; online: boolean };
+  machine: { id: string; online: boolean };
 };
+
+export function streamableDesktopMachineIds(machines: readonly MachineRow[]): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const machine of machines) {
+    if (machine.id !== undefined && machine.capabilities?.desktop?.ready === true)
+      ids.add(machine.id);
+  }
+  return ids;
+}
 
 export function prewarmDesktopIds(
   computers: readonly PrewarmComputerCandidate[],
+  streamable: ReadonlySet<string>,
   skipMachineId?: string | null,
 ): string[] {
   const ids: string[] = [];
@@ -76,6 +86,7 @@ export function prewarmDesktopIds(
       candidate.kind === 'desktop' &&
       candidate.state === 'running' &&
       candidate.machine.online &&
+      streamable.has(candidate.machine.id) &&
       (skipMachineId == null || candidate.machine.id !== skipMachineId)
     ) {
       ids.push(candidate.id);
@@ -86,9 +97,10 @@ export function prewarmDesktopIds(
 
 export function prewarmDesktopKey(
   computers: readonly PrewarmComputerCandidate[],
+  streamable: ReadonlySet<string>,
   skipMachineId?: string | null,
 ): string {
-  return prewarmDesktopIds(computers, skipMachineId).join('\u0000');
+  return prewarmDesktopIds(computers, streamable, skipMachineId).join('\u0000');
 }
 
 export function coordinatorMachine(machines: readonly MachineRow[]): MachineRow | null {
@@ -842,9 +854,10 @@ function ComputersTabContent({
     () => (computersQ.data ?? []).filter((computer) => computer.kind !== 'browser'),
     [computersQ.data],
   );
+  const streamableDesktops = useMemo(() => streamableDesktopMachineIds(machines), [machines]);
   const desktopPrewarmKey = useMemo(
-    () => (here.pending ? '' : prewarmDesktopKey(computers, hereKey)),
-    [computers, here.pending, hereKey],
+    () => (here.pending ? '' : prewarmDesktopKey(computers, streamableDesktops, hereKey)),
+    [computers, streamableDesktops, here.pending, hereKey],
   );
   const computer = selected === null ? null : machineScreenComputer(computers, selected.id);
   const desktopComputer = selected === null ? null : machineDesktopComputer(computers, selected.id);
@@ -860,6 +873,7 @@ function ComputersTabContent({
     if (teamId === undefined) return map;
     for (const machine of machines) {
       if (machine.online !== true) continue;
+      if (machine.id === undefined || !streamableDesktops.has(machine.id)) continue;
       if (screens?.[keyOf(machine)] !== undefined) continue;
       const target = machineDesktopComputer(computers, machine.id);
       if (target === null) continue;
@@ -870,7 +884,7 @@ function ComputersTabContent({
       });
     }
     return map;
-  }, [computers, machines, screens, teamId]);
+  }, [computers, machines, screens, streamableDesktops, teamId]);
   const validDesktopIds = useMemo(() => new Set(liveDesktopTargets.keys()), [liveDesktopTargets]);
   const selectedIsHere = selectedKey !== null && hereKey === selectedKey;
   const selectedFixture = selectedKey === null ? undefined : screens?.[selectedKey];
@@ -981,7 +995,10 @@ function ComputersTabContent({
         ? agentBrowser
         : null;
     const live: LiveDesktop | null =
-      desktopComputer !== null && fixture === undefined && teamId !== undefined
+      desktopComputer !== null &&
+      liveDesktopTargets.has(desktopComputer.id) &&
+      fixture === undefined &&
+      teamId !== undefined
         ? {
             teamId,
             computer: desktopComputer,

@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, type Route, test } from '@playwright/test';
 import { mockLive, PROJECT, THREAD } from './chief-home-mock';
 import { evidenceShot } from './evidence';
+import { pressAndExpect } from './helpers.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOV_8 = new Date(2026, 10, 8, 10).getTime();
@@ -351,6 +352,17 @@ test('project instructions save from the project memory tab', async ({ page }) =
   await expect(list.getByText('12 / 16,000')).toBeVisible();
   await input.blur();
   await expect.poll(() => projectPatches).toEqual([{ instructions: '仓库内容用英文。' }]);
+});
+
+test('a project memory found in search opens under its own project, where the panel lists it', async ({ page }) => {
+  await mockMemory(page);
+  await page.goto('/app');
+  const search = page.getByRole('dialog', { name: '搜索' });
+  await pressAndExpect(page, 'Meta+k', search);
+  await search.getByRole('combobox', { name: '搜索' }).fill('发布交接');
+  await search.locator('[data-row-kind="memory"]').filter({ hasText: '发布交接' }).click();
+  await expect(page).toHaveURL(/project=p-notes/);
+  await expect(memoryRow(page, '发布交接')).toBeVisible();
 });
 
 test('a project memory opens the same detail dialog with the project as scope', async ({

@@ -13,6 +13,7 @@ const readRepo: TodoRecord = {
   spec: '查看 cairn 仓库（测试）',
   projectId: CAIRN_PROJECT,
   latestBuildId: `build-${READ_REPO_ID}`,
+  oarSessionId: `build-${READ_REPO_ID}`,
   section: 'working',
   owner: null,
 };
@@ -119,6 +120,7 @@ const aRunning: TodoRecord = {
   spec: '跑一遍 r3 生命周期探针',
   projectId: PROJECT_ID,
   latestBuildId: 'build-sidebar-a-r3-run',
+  oarSessionId: 'build-sidebar-a-r3-run',
 };
 
 const aLedgerAsk: TodoRecord = {

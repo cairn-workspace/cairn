@@ -8,6 +8,7 @@ const base = {
   channelProjectArchived: false,
   channelOpening: false,
   channelOpenFailed: false,
+  channelProjectMissing: false,
   pinnedThread: null,
   pinnedPending: false,
   pinnedMissing: false,
@@ -45,14 +46,24 @@ describe('a named channel never becomes the main Coordinator conversation', () =
     ).toBe('pending');
   });
 
-  test('a project route whose channel cannot be opened is unavailable, not main', () => {
+  test('a project route whose project is gone is unavailable, not main', () => {
+    expect(
+      chiefRouteTarget({
+        ...base,
+        channelId: 'proj-1',
+        channelProjectMissing: true,
+      }).kind,
+    ).toBe('missing');
+  });
+
+  test('a project route whose channel failed to open offers a retry instead of saying it does not exist', () => {
     expect(
       chiefRouteTarget({
         ...base,
         channelId: 'proj-1',
         channelOpenFailed: true,
       }).kind,
-    ).toBe('missing');
+    ).toBe('failed');
   });
 
   test('no project route and no resolved thread is the main conversation', () => {
@@ -95,15 +106,18 @@ describe('a named channel never becomes the main Coordinator conversation', () =
         for (const channelProjectArchived of [false, true]) {
           for (const channelOpening of [false, true]) {
             for (const channelOpenFailed of [false, true]) {
-              const target = chiefRouteTarget({
-                ...base,
-                channelId,
-                channelThread,
-                channelProjectArchived,
-                channelOpening,
-                channelOpenFailed,
-              });
-              expect(target.kind, `${channelId} ${JSON.stringify(channelThread)}`).not.toBe('main');
+              for (const channelProjectMissing of [false, true]) {
+                const target = chiefRouteTarget({
+                  ...base,
+                  channelId,
+                  channelThread,
+                  channelProjectArchived,
+                  channelOpening,
+                  channelOpenFailed,
+                  channelProjectMissing,
+                });
+                expect(target.kind, `${channelId} ${JSON.stringify(channelThread)}`).not.toBe('main');
+              }
             }
           }
         }

@@ -14,6 +14,7 @@ export type ChiefRouteTarget =
     }
   | { kind: 'channel-archived'; projectId: string }
   | { kind: 'pending' }
+  | { kind: 'failed' }
   | { kind: 'missing' };
 
 export function chiefRouteTarget(input: {
@@ -23,6 +24,7 @@ export function chiefRouteTarget(input: {
   channelProjectArchived: boolean;
   channelOpening: boolean;
   channelOpenFailed: boolean;
+  channelProjectMissing: boolean;
   pinnedThread: ChiefRouteThread | null;
   pinnedPending: boolean;
   pinnedMissing: boolean;
@@ -38,7 +40,8 @@ export function chiefRouteTarget(input: {
       };
     if (input.channelProjectArchived)
       return { kind: 'channel-archived', projectId: input.channelId };
-    if (input.channelOpenFailed) return { kind: 'missing' };
+    if (input.channelProjectMissing) return { kind: 'missing' };
+    if (input.channelOpenFailed) return { kind: 'failed' };
     return { kind: 'pending' };
   }
   if (input.pinnedThread !== null)

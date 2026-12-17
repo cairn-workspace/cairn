@@ -33,6 +33,13 @@ export function installPresenceDom(
       this.childNodes.push(child);
       return child;
     }
+    insertBefore(child: MiniEl, before: MiniEl | null) {
+      child.parentNode = this;
+      const at = before === null ? -1 : this.childNodes.indexOf(before);
+      if (at === -1) this.childNodes.push(child);
+      else this.childNodes.splice(at, 0, child);
+      return child;
+    }
     removeChild(child: MiniEl) {
       this.childNodes = this.childNodes.filter((c) => c !== child);
       child.parentNode = null;

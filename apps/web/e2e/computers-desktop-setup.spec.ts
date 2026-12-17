@@ -977,3 +977,52 @@ test('switching runners clears stale canvas frames and surfaces macOS screen-sha
   await setup(page).getByRole('button', { name: '详情' }).click();
   await expect(setup(page).getByTestId('desktop-install-detail')).toContainText('ECONNREFUSED');
 });
+
+test('opening the pane asks for no screen of a desktop its runner does not report ready', async ({ page }) => {
+  const screenOpens: string[] = [];
+  const desktop = (machineId: string, name: string) => ({
+    id: `comp-desk-${machineId}`,
+    kind: 'desktop',
+    scopeKey: `desktop:${machineId}`,
+    state: 'running',
+    controlHolder: 'none',
+    handoffReason: null,
+    machine: { id: machineId, name, online: true },
+    activity: null,
+  });
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      messages: [],
+      machines: [
+        runner('m-setup', 'setup-mac', 'darwin', macSetup({ accessibility: 'granted', screenRecording: 'denied' }, 'grant-screen-recording')),
+        runner('m-ready', 'ready-linux', 'linux', { ready: true }),
+      ],
+    },
+    (path, route, json) => {
+      if (path === '/api/computers' && route.request().method() === 'GET') {
+        return json({ computers: [desktop('m-setup', 'setup-mac'), desktop('m-ready', 'ready-linux')] });
+      }
+      if (path.endsWith('/screen') && route.request().method() === 'POST') {
+        screenOpens.push(path);
+        return path.includes('comp-desk-m-setup')
+          ? json({ error: 'the desktop is unavailable (needs-permission)' }, 409)
+          : json({
+              path: '/ws/mock-screen',
+              wsProtocols: ['binary'],
+              kind: 'view',
+              expiresAt: Date.now() + 60_000,
+              generation: 1,
+            });
+      }
+      return undefined;
+    },
+  );
+  await page.goto('/app?pane=machines');
+  const rows = panel(page).getByTestId('runner-row');
+  await rows.filter({ hasText: 'setup-mac' }).click();
+  await expect(setup(page)).toBeVisible();
+  await expect.poll(() => screenOpens.some((p) => p.includes('comp-desk-m-ready'))).toBe(true);
+  expect(screenOpens.filter((p) => p.includes('comp-desk-m-setup'))).toEqual([]);
+});

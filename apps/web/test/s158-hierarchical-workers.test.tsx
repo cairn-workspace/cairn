@@ -151,6 +151,7 @@ describe('s158 P4 hierarchical workers UI', () => {
       }),
     );
     expect(stoppedHtml).not.toContain('data-testid="worker-helper-stop"');
+    expect(helperStatusLabelKey(makeHelper({ id: 'h-stopped', status: 'interrupted' }))).toBe('已停止');
   });
 
   it('E12: represents helper waiting_question under parent task status without leaking standalone questions', () => {

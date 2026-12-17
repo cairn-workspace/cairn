@@ -31,6 +31,7 @@ test.describe('Slice 4: zero forced reload, persisted repeat boot, and unified 2
       projectId: project.id,
       title: 'Instant thread open',
       latestBuildId: null,
+      oarSessionId: null,
     };
     await mockLive(
       page,
