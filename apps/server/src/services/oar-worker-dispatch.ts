@@ -2442,8 +2442,12 @@ export function redispatchQuotaParkedWorker(
   const runtimeChanged = effectiveRuntime !== row.runtime;
   let targetRunner: FullMachineRow | null = null;
   if (row.machineId !== null && deps.machineHub.isConnected(row.machineId)) {
-    const preferred = tryWorkerDispatchRunner(deps, row.machineId, { runtime: effectiveRuntime });
-    if (preferred.kind === 'selected') targetRunner = preferred.runner;
+    try {
+      const preferred = tryWorkerDispatchRunner(deps, row.machineId, { runtime: effectiveRuntime });
+      if (preferred.kind === 'selected') targetRunner = preferred.runner;
+    } catch {
+      targetRunner = null;
+    }
   }
   if (targetRunner === null) {
     try {
@@ -3493,9 +3497,13 @@ function resolveFollowupRunner(
       .where(and(eq(machine.id, row.machineId), eq(machine.teamId, deps.teamId)))
       .get();
     if (existing !== undefined) {
-      if (!allowRetarget) return existing;
-      const check = tryWorkerDispatchRunner(deps, existing.id, { runtime: effectiveRuntime });
-      if (check.kind === 'selected') return check.runner;
+      if (!runtimeChanged) return existing;
+      if (
+        runtimeUnsupportedReason(existing, effectiveRuntime) === null &&
+        runnerAccountEligibility(existing, effectiveRuntime).kind === 'eligible'
+      ) {
+        return existing;
+      }
     }
   }
   if (allowRetarget) {
