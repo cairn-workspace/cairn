@@ -13,6 +13,7 @@ import type { MachineWakeHub } from './machine-wake-hub.js';
 import { OarStreamStore } from './oar-stream-store.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch.js';
 import { applyOarQuotaWait, releaseOarQuotaWaitForHandoff } from './quota-wait.js';
+import { getTodo } from './todo-read.js';
 
 export interface OarWorkerDispatchContext {
   db: Db;
@@ -46,7 +47,7 @@ export function oarWorkerDispatchOf(ctx: OarWorkerDispatchContext): OarWorkerDis
     teamId: ctx.team.id,
     secretBox: ctx.secretBox,
     commitIdentity: ctx.githubAppIdentity ?? localCommitIdentity(user?.displayName ?? 'Cairn'),
-    homeDir: ctx.homeDir,
+    readTodo: (todoId: string) => getTodo({ db: ctx.db, homeDir: ctx.homeDir }, todoId),
     ...(ctx.dataDir !== undefined ? { dataDir: ctx.dataDir } : {}),
     ...(hub !== undefined ? { hub } : {}),
     ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),

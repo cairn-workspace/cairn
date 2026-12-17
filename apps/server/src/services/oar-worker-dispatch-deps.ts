@@ -19,10 +19,10 @@ export interface OarWorkerDispatchDeps {
   store: OarStreamStore;
   teamId: string;
   secretBox: SecretBox;
-  homeDir?: string | undefined;
   dataDir?: string | undefined;
   hub?: OarWorkerTeamHub | undefined;
   convHub?: ConversationStreamHub | undefined;
+  readTodo?: ((todoId: string) => TodoRecord | null) | undefined;
   logger?: Pick<Logger, 'warn'>;
   commitIdentity?: GitIdentity | undefined;
   /** Clears a quota wait so an owner follow-up can resume a rate-limited session. */

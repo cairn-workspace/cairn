@@ -72,7 +72,6 @@ import { coordinatorRuleRow, workPolicyFor } from './routing-rules.js';
 import { grantedSecretNames, openEnvSecretValues } from './secrets.js';
 import { activeServerPiProviders } from './server-host-accounts.js';
 import { scanLocalSkills } from './skills.js';
-import { getTodo } from './todo-read.js';
 import {
   listAvailableTopModels,
   listLiveModelCatalog,
@@ -3368,7 +3367,7 @@ async function queueFollowupOffline(
 
 /** Reopen the task the worker runs so the Coordinator hears the follow-up's result too. */
 export function reopenTodoForFollowup(
-  deps: Pick<OarWorkerDispatchDeps, 'db' | 'hub' | 'homeDir'>,
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'hub' | 'readTodo'>,
   sessionId: string,
 ): TodoRecord | null {
   const linked = deps.db.select().from(todo).where(eq(todo.latestBuildId, sessionId)).get();
@@ -3395,10 +3394,7 @@ export function reopenTodoForFollowup(
     .set({ phase: 'building', phaseAt: ts, lastRunAt: ts, v: linked.v + 1 })
     .where(eq(todo.id, linked.id))
     .run();
-  const updated = getTodo(
-    { db: deps.db, ...(deps.homeDir !== undefined ? { homeDir: deps.homeDir } : {}) },
-    linked.id,
-  );
+  const updated = deps.readTodo?.(linked.id) ?? null;
   if (updated !== null && deps.hub) {
     try {
       deps.hub.publishTodoDoc(updated.teamId, updated);
