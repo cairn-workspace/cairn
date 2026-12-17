@@ -7,6 +7,7 @@ import {
 import {
   ACCOUNT_SWITCH_EVENT,
   accountSwitchRecordSchema,
+  gitReceiptOfStreamPayload,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
   type Phase,
   type StreamRecord,
@@ -905,18 +906,57 @@ function badgeStatusOfLifecycle(item: UnknownObject): OarStreamBadgeStatus | nul
  * Reads lifecycle/error records only to drive the compact header status pill.
  * The records themselves stay out of the conversation stream.
  */
+function isRootStreamRecord(record: { payload: unknown; agentPath?: readonly string[] }): boolean {
+  if (Array.isArray(record.agentPath) && record.agentPath.length > 0) return false;
+  if (isObject(record.payload)) {
+    const path = safeGet(record.payload, 'agentPath');
+    if (Array.isArray(path) && path.length > 0) return false;
+  }
+  return true;
+}
+
 /**
  * True when a record shows the worker went on after an outcome settled in run epoch `outcomeEpoch`: any record of a
  * later epoch, or the account switch (s125 `account_switch`, `switched`) that restarts it on another account.
  */
 export function outlivesOutcome(
-  record: { kind: string; runEpoch: number; payload: unknown },
+  record: { kind: string; runEpoch: number; payload: unknown; agentPath?: readonly string[] },
   outcomeEpoch: number,
+  outcome?: OarStreamBadgeStatus | OarWorkerTerminalStatus | null,
 ): boolean {
   if (record.runEpoch > outcomeEpoch) return true;
-  if (record.kind !== 'lifecycle' || !isObject(record.payload)) return false;
-  if (safeGet(record.payload, 'event') !== ACCOUNT_SWITCH_EVENT) return false;
-  return accountSwitchRecordSchema.safeParse(record.payload).data?.state === 'switched';
+  if (record.kind === 'lifecycle' && isObject(record.payload)) {
+    const event = safeGet(record.payload, 'event');
+    if (event === ACCOUNT_SWITCH_EVENT) {
+      return accountSwitchRecordSchema.safeParse(record.payload).data?.state === 'switched';
+    }
+    if (
+      (outcome === 'done' || outcome === 'completed') &&
+      record.runEpoch === outcomeEpoch &&
+      isRootStreamRecord(record) &&
+      event === 'input_delivery'
+    ) {
+      const deliveryOutcome = safeGet(record.payload, 'outcome');
+      return deliveryOutcome === 'landed' || deliveryOutcome === 'queued';
+    }
+    return false;
+  }
+  if (
+    (outcome === 'done' || outcome === 'completed') &&
+    record.runEpoch === outcomeEpoch &&
+    isRootStreamRecord(record)
+  ) {
+    if (record.kind === 'tool') {
+      return gitReceiptOfStreamPayload(record.payload) === null;
+    }
+    return (
+      record.kind === 'assistant' ||
+      record.kind === 'thinking' ||
+      record.kind === 'question' ||
+      record.kind === 'approval'
+    );
+  }
+  return false;
 }
 
 export function streamBadgeStatusOf(input: {
@@ -927,7 +967,7 @@ export function streamBadgeStatusOf(input: {
   let foundEpoch = 0;
   for (const entry of input.items) {
     if (!isObject(entry)) continue;
-    if (found !== null && outlivesOutcome(entry, foundEpoch)) found = null;
+    if (found !== null && outlivesOutcome(entry, foundEpoch, found)) found = null;
     const kind = nonEmptyString(safeGet(entry, 'kind'));
     if (kind === 'error') {
       found = isUsageLimitPayload(safeGet(entry, 'payload')) ? 'limited' : 'failed';

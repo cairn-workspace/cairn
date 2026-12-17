@@ -17,6 +17,7 @@ import type { Db } from '../db/client.js';
 import { attachment, chief, chiefMessage, session, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { getChiefThread } from './chief/helpers.js';
+import { restoreChiefWatchForWorkerSession } from './chief/watch-store.js';
 import { postThreadReport, removeChiefWatches, safeTaskLink } from './chief.js';
 import {
   type ChiefDeps,
@@ -79,6 +80,7 @@ const HEAD_RATIO = 0.75;
 
 export interface OarWorkerTodoSyncDeps extends ChiefDeps {
   store: OarStreamStore;
+  homeDir?: string | null;
   dataDir?: string;
   wakeCoalesceMs?: number;
   dispatchDeps?: OarWorkerDispatchDeps;
@@ -631,6 +633,7 @@ async function syncOarWorkerTodoStatusInner(
       .run();
     const updated = getTodo(deps, record.id);
     if (updated !== null) deps.hub.publishTodoDoc(updated.teamId, updated);
+    restoreChiefWatchForWorkerSession(deps, { teamId: record.teamId, sessionId: sessionRow.id });
     return updated;
   }
 

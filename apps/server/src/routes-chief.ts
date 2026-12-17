@@ -19,7 +19,7 @@ import { z } from 'zod';
 import type { AppContext } from './context.js';
 import { chiefMessage, session } from './db/schema.js';
 import { conditionalGet } from './lib/conditional-get.js';
-import { notFound, parseWith } from './lib/errors.js';
+import { HttpError, notFound, parseWith } from './lib/errors.js';
 import { pairedDeviceIdOf, sameOriginPageWrite } from './lib/token-auth.js';
 import { t } from './lib/ui.js';
 import { jsonBody, requireTeam, svcOf, zodJson, zodQuery } from './routes-helpers.js';
@@ -53,7 +53,7 @@ import {
   readQuestion,
   writeQuestion,
 } from './services/chief-question-store.js';
-import { answerQuestion, parseAnswerBody } from './services/chief-questions.js';
+import { answerQuestion, parseAnswerBody, validateAnswers } from './services/chief-questions.js';
 import { chiefRowOf, existingCoordinatorThread } from './services/chief-rows.js';
 import { steerChiefMessage, stopChiefTurn, withdrawChiefMessage } from './services/chief-turns.js';
 import { findClientMessage } from './services/client-message.js';
@@ -74,6 +74,7 @@ import {
 import {
   deliverParkedQuestionOutcome,
   grantWorkerAttachments,
+  reopenTodoForFollowup,
 } from './services/oar-worker-dispatch.js';
 import {
   cancelQueuedMessage,
@@ -402,7 +403,7 @@ export function createChiefRoutes(ctx: AppContext) {
       const approvalRef = card === null ? null : oarApprovalRefOf(card);
       if (card !== null && approvalRef !== null) {
         const settled = settleOarApproval(svc, { threadId, requestId, answers });
-        ctx.db
+        const resumed = ctx.db
           .update(session)
           .set({ status: 'active', updatedAt: Date.now() })
           .where(
@@ -412,6 +413,9 @@ export function createChiefRoutes(ctx: AppContext) {
             ),
           )
           .run();
+        if (resumed.changes > 0) {
+          reopenTodoForFollowup(oarWorkerDispatchOf(ctx), approvalRef.sessionId);
+        }
         return c.json(settled.content);
       }
       const questionRef = card === null ? null : oarQuestionRefOf(card);
@@ -424,19 +428,27 @@ export function createChiefRoutes(ctx: AppContext) {
         if (!workerRow || workerRow.teamId !== teamId) {
           throw notFound(`oar session ${questionRef.sessionId}`);
         }
-        if (workerRow.status === 'completed' || card.parkedAt !== undefined) {
-          const answered = answerQuestion(svc, { threadId, requestId, answers });
-          const text = oarQuestionAnswerText(answered);
-          const ownerAnswerTexts = oarQuestionOwnerAnswerTexts(answered);
+        if (workerRow.status !== 'waiting_question' || card.parkedAt !== undefined) {
+          if (card.status !== 'pending') {
+            const reason = card.status === 'cancelled' ? card.cancelReason : undefined;
+            throw new HttpError(
+              409,
+              `question ${requestId} already ${card.status}${reason ? `: ${reason}` : ''}`,
+            );
+          }
+          const validated = validateAnswers(card, answers);
+          const answeredCard = { ...card, answers: validated };
+          const text = oarQuestionAnswerText(answeredCard);
+          const ownerAnswerTexts = oarQuestionOwnerAnswerTexts(answeredCard);
           await deliverParkedQuestionOutcome(oarWorkerDispatchOf(ctx), {
             sessionId: workerRow.id,
             prompt: text,
             clientMessageId: `question-answer-${requestId}`,
             grantAttachmentTexts: ownerAnswerTexts,
           });
+          const answered = answerQuestion(svc, { threadId, requestId, answers: validated });
           return c.json(answered);
         }
-        // Blocked ask_user: mark answered + resume active; the held host-tool call resolves.
         const answered = answerQuestion(svc, { threadId, requestId, answers });
         const ownerAnswerTexts = oarQuestionOwnerAnswerTexts(answered);
         if (ownerAnswerTexts.length > 0) {
@@ -447,11 +459,14 @@ export function createChiefRoutes(ctx: AppContext) {
             });
           } catch {}
         }
-        ctx.db
+        const resumed = ctx.db
           .update(session)
           .set({ status: 'active', updatedAt: Date.now() })
           .where(and(eq(session.id, workerRow.id), eq(session.status, 'waiting_question')))
           .run();
+        if (resumed.changes > 0) {
+          reopenTodoForFollowup(oarWorkerDispatchOf(ctx), workerRow.id);
+        }
         return c.json(answered);
       }
       if (card?.forwardedFrom !== undefined) {

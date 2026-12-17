@@ -544,7 +544,7 @@ describe('OAR worker stream controller', () => {
 
 function terminalRecord(
   globalSeq: number,
-  kind: 'lifecycle' | 'error' | 'assistant',
+  kind: 'lifecycle' | 'error' | 'assistant' | 'tool',
   payload: Record<string, unknown>,
 ): StreamRecord {
   return {
@@ -590,5 +590,31 @@ describe('terminalStatusOfRecords', () => {
     ];
     expect(terminalStatusOfRecords(records)).toBe('rate_limited');
     expect(terminalStatusOfRecords([...records].reverse())).toBe('completed');
+  });
+
+  it('clears completed when same-epoch warm_idle follow-up resumes and ignores post-turn git_receipt', () => {
+    const done = terminalRecord(1, 'lifecycle', { event: 'turn_ended', outcome: 'completed' });
+    const receipt = terminalRecord(2, 'tool', {
+      type: 'git_receipt',
+      name: 'git_receipt',
+      output: {
+        branch: 'cairn/task-1',
+        headSha: 'a'.repeat(40),
+        ahead: 0,
+        files: [],
+        pushed: false,
+        reason: 'no_changes',
+      },
+    });
+    const delivered = terminalRecord(3, 'lifecycle', {
+      event: 'input_delivery',
+      clientMessageId: 'cm-1',
+      outcome: 'landed',
+    });
+    const nextDone = terminalRecord(4, 'lifecycle', { event: 'turn_ended', outcome: 'completed' });
+
+    expect(terminalStatusOfRecords([done, receipt])).toBe('completed');
+    expect(terminalStatusOfRecords([done, receipt, delivered])).toBeNull();
+    expect(terminalStatusOfRecords([done, receipt, delivered, nextDone])).toBe('completed');
   });
 });

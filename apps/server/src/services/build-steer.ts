@@ -122,7 +122,7 @@ async function relayLiveOarSteer(
   if (task.phase === 'closed') throw new HttpError(409, 'Task cannot accept a steer');
   if (sessionRow.status === 'stopping') throw new HttpError(409, 'Worker is stopping');
   let sent: BuildSteerResult;
-  let drainFollowup: { sessionId: string; grantText?: string } | undefined;
+  let drainFollowup: { sessionId: string; reopenTodo: boolean; grantText?: string } | undefined;
   try {
     sent = withPublishFencedTransaction(deps, (fencedDeps): BuildSteerResult => {
       continuationOptions.replacing?.commit();
@@ -185,6 +185,7 @@ async function relayLiveOarSteer(
       });
       drainFollowup = {
         sessionId: sessionRow.id,
+        reopenTodo: liveInput,
         ...(grantsHumanAttachments ? { grantText: body.content } : {}),
       };
       if (!liveInput) {
@@ -271,7 +272,9 @@ async function relayLiveOarSteer(
           });
         } catch {}
       }
-      await drainOarSessionFollowups(dispatchDeps, drainFollowup.sessionId, { reopenTodo: false });
+      await drainOarSessionFollowups(dispatchDeps, drainFollowup.sessionId, {
+        reopenTodo: drainFollowup.reopenTodo,
+      });
     }
   } catch (error) {
     return replayAfterConflict<BuildSteerResult>(

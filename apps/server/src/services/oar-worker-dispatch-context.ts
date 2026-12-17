@@ -46,6 +46,7 @@ export function oarWorkerDispatchOf(ctx: OarWorkerDispatchContext): OarWorkerDis
     teamId: ctx.team.id,
     secretBox: ctx.secretBox,
     commitIdentity: ctx.githubAppIdentity ?? localCommitIdentity(user?.displayName ?? 'Cairn'),
+    homeDir: ctx.homeDir,
     ...(ctx.dataDir !== undefined ? { dataDir: ctx.dataDir } : {}),
     ...(hub !== undefined ? { hub } : {}),
     ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
