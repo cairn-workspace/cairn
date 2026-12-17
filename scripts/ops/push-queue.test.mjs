@@ -42,6 +42,7 @@ import {
   isCheckLagRefusal,
   isTransientGitNetworkError,
   laneName,
+  localLane,
   machineLaneId,
   missingGreenContexts,
   pushToMain,
@@ -81,6 +82,20 @@ test('a machine keeps one lane id, two machines differ, and a damaged id is refu
     assert.notEqual(machineLaneId(join(root, 'b')), id);
     writeFileSync(join(root, 'a/.config/cairn-dev/lane-machine-id'), 'my-host.local\n');
     assert.throws(() => machineLaneId(join(root, 'a')), /delete it and run again/);
+  } finally {
+    releaseTestTempDir(root);
+  }
+});
+
+test('two worktrees with the same basename get different lanes, each stable across rounds', () => {
+  const root = makeTestTempDir('lane-same-basename-');
+  try {
+    const home = join(root, 'home');
+    const first = localLane(join(root, 'one/wt'), home);
+    const second = localLane(join(root, 'two/wt'), home);
+    assert.notEqual(first, second);
+    assert.equal(localLane(join(root, 'one/wt'), home), first);
+    assert.match(first, /^m-[0-9a-f]{8}\/wt-[0-9a-f]{6}$/);
   } finally {
     releaseTestTempDir(root);
   }
@@ -268,8 +283,7 @@ test('preflight and push-queue stamp unowned commits with the same machine lane'
 const args = process.argv.slice(2);
 const apiArg = args.find((a) => a.includes('head_sha=')) || '';
 const sha = (apiArg.match(/head_sha=([0-9a-f]+)/) || [])[1] || '';
-const id = require('node:fs').readFileSync(process.env.HOME + '/.config/cairn-dev/lane-machine-id', 'utf8').trim();
-const branch = 'preflight/' + id + '/wt';
+const branch = 'preflight/' + process.env.STUB_LANE;
 const checkRunsSha = args.join(' ').match(/commits\\/([0-9a-f]+)\\/check-runs/)?.[1];
 const git = (...a) => require('node:child_process').execFileSync('git', a, { encoding: 'utf8' }).trim();
 const during = process.env.STUB_COMMIT_DURING;
@@ -310,6 +324,7 @@ console.log(JSON.stringify(checkRunsSha ? [{ check_runs: checkRuns }] : { workfl
       ...process.env,
       PATH: `${bin}:${process.env.PATH}`,
       HOME: home,
+      STUB_LANE: localLane(work, home),
       CAIRN_PREFLIGHT_GATE_WRAPPER: '',
       CAIRN_HEAVY_SLOTS_DIR: join(root, 'slots'),
       ...extraEnv,
@@ -331,7 +346,7 @@ console.log(JSON.stringify(checkRunsSha ? [{ check_runs: checkRuns }] : { workfl
     assert.equal(git(work, ['ls-remote', '--tags', 'origin']), '');
     const body = git(work, ['log', '-1', '--format=%B', 'HEAD']);
     const id = readFileSync(join(home, '.config/cairn-dev/lane-machine-id'), 'utf8').trim();
-    const lane = `${id}/wt`;
+    const lane = localLane(work, home);
     assert.match(id, /^m-[0-9a-f]{8}$/);
     assert.match(body, new RegExp(`^Lane: ${lane}$`, 'm'));
     assert.ok(!`${body}\n${run.stdout}`.includes(laneName(hostname(), 'wt')));
@@ -348,7 +363,12 @@ console.log(JSON.stringify(checkRunsSha ? [{ check_runs: checkRuns }] : { workfl
       {
         cwd: work,
         encoding: 'utf8',
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: home },
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          HOME: home,
+          STUB_LANE: localLane(work, home),
+        },
       },
     );
     assert.equal(queued.status, 1, queued.stderr);
@@ -665,6 +685,7 @@ test('preflight --stamp-only stamps Lane trailer and exits 0 without running fas
       ...process.env,
       NODE_TEST_CONTEXT: undefined,
       HOME: home,
+      STUB_LANE: localLane(work, home),
       GIT_AUTHOR_NAME: 'xiechimon',
       GIT_AUTHOR_EMAIL: '157263579+xiechimon@users.noreply.github.com',
       GIT_COMMITTER_NAME: 'xiechimon',
@@ -695,7 +716,7 @@ test('preflight --stamp-only stamps Lane trailer and exits 0 without running fas
     assert.equal(res.status, 0, res.stderr);
     assert.match(res.stdout, /stamped/i);
     const body = git(['log', '-1', '--format=%B']);
-    assert.match(body, /^Lane: m-[0-9a-f]{8}\/work$/m);
+    assert.match(body, /^Lane: m-[0-9a-f]{8}\/work-[0-9a-f]{6}$/m);
     assert.equal(git(['ls-remote', 'origin', 'refs/heads/preflight/*']), '');
   } finally {
     releaseTestTempDir(root);
@@ -774,6 +795,7 @@ test('preflight waits for a ci run that first appears on the thirteenth poll', (
       ...process.env,
       NODE_TEST_CONTEXT: undefined,
       HOME: home,
+      STUB_LANE: localLane(work, home),
       PATH: `${bin}:${process.env.PATH}`,
       GIT_AUTHOR_NAME: 'xiechimon',
       GIT_AUTHOR_EMAIL: '157263579+xiechimon@users.noreply.github.com',
@@ -808,8 +830,7 @@ if (url.includes('status=') || url.includes('workflows/ci.yml/runs')) {
   const polls = Number(fs.readFileSync(pollsFile, 'utf8')) + 1;
   fs.writeFileSync(pollsFile, String(polls));
   const sha = (url.match(/head_sha=([0-9a-f]+)/) || [])[1] || '';
-  const id = fs.readFileSync(process.env.HOME + '/.config/cairn-dev/lane-machine-id', 'utf8').trim();
-  const run = { id: 1, name: 'fix: delayed ci run', path: '.github/workflows/ci.yml', head_sha: sha, head_branch: 'preflight/' + id + '/work', status: 'completed', conclusion: 'success', html_url: 'https://example/run/1' };
+  const run = { id: 1, name: 'fix: delayed ci run', path: '.github/workflows/ci.yml', head_sha: sha, head_branch: 'preflight/' + process.env.STUB_LANE, status: 'completed', conclusion: 'success', html_url: 'https://example/run/1' };
   console.log(JSON.stringify({ workflow_runs: polls >= 13 ? [run] : [] }));
 } else {
   console.log('{}');
@@ -982,6 +1003,7 @@ test('preflight CLI enforces --reason on 3rd green rerun for same lane+branch an
       ...process.env,
       NODE_TEST_CONTEXT: undefined,
       HOME: home,
+      STUB_LANE: localLane(work, home),
       PATH: `${bin}:${process.env.PATH}`,
       GIT_AUTHOR_NAME: 'xiechimon',
       GIT_AUTHOR_EMAIL: '157263579+xiechimon@users.noreply.github.com',
@@ -1009,9 +1031,7 @@ test('preflight CLI enforces --reason on 3rd green rerun for same lane+branch an
       `#!/usr/bin/env node
 const fs = require('node:fs');
 const args = process.argv.slice(2);
-const idFile = process.env.HOME + '/.config/cairn-dev/lane-machine-id';
-const id = fs.existsSync(idFile) ? fs.readFileSync(idFile, 'utf8').trim() : 'uninitialized';
-const branch = 'preflight/' + id + '/work';
+const branch = 'preflight/' + process.env.STUB_LANE;
 const runsFile = ${JSON.stringify(runsFile)};
 const runs = JSON.parse(fs.readFileSync(runsFile, 'utf8'));
 const apiUrl = args.find((a) => a.startsWith('repos/')) || '';
@@ -1063,19 +1083,13 @@ if (apiUrl.includes('status=')) {
     assert.notEqual(r3Blocked.status, 0, '3rd green rerun without --reason must refuse');
     assert.match(r3Blocked.stderr, /停下/);
     assert.equal(readFileSync(gateLog, 'utf8').trim().split('\n').length, gateCountBefore);
-    const id = readFileSync(join(home, '.config/cairn-dev/lane-machine-id'), 'utf8').trim();
-    assert.notEqual(
-      git(['ls-remote', 'origin', preflightRef(`${id}/work`)]).split(/\s+/)[0],
-      sha3Before,
-    );
+    const lane = localLane(work, home);
+    assert.notEqual(git(['ls-remote', 'origin', preflightRef(lane)]).split(/\s+/)[0], sha3Before);
 
     const r3Allowed = runCli(['--reason', '修评审发现的归档属主']);
     assert.equal(r3Allowed.status, 0, r3Allowed.stderr);
     const sha3After = git(['rev-parse', 'HEAD']);
-    assert.equal(
-      git(['ls-remote', 'origin', preflightRef(`${id}/work`)]).split(/\s+/)[0],
-      sha3After,
-    );
+    assert.equal(git(['ls-remote', 'origin', preflightRef(lane)]).split(/\s+/)[0], sha3After);
     assert.match(git(['log', '-1', '--format=%B']), /^Preflight-Reason: 修评审发现的归档属主$/m);
 
     const r3RestampSame = runCli(['--stamp-only', '--reason', '修评审发现的归档属主']);
@@ -1108,7 +1122,7 @@ if (apiUrl.includes('status=')) {
       name: 'ci',
       path: '.github/workflows/ci.yml',
       head_sha: '0'.repeat(40),
-      head_branch: `preflight/${id}/work`,
+      head_branch: `preflight/${lane}`,
       status: 'completed',
       conclusion: 'success',
       html_url: 'https://example/run/999',
@@ -1173,6 +1187,7 @@ test('push-queue --wait --reason arms the post-reason SHA once while checks stay
       ...process.env,
       NODE_TEST_CONTEXT: undefined,
       HOME: home,
+      STUB_LANE: localLane(work, home),
       PATH: `${bin}:${process.env.PATH}`,
       GIT_AUTHOR_NAME: 'xiechimon',
       GIT_AUTHOR_EMAIL: '157263579+xiechimon@users.noreply.github.com',
@@ -1200,9 +1215,7 @@ test('push-queue --wait --reason arms the post-reason SHA once while checks stay
       `#!/usr/bin/env node
 const fs = require('node:fs');
 const args = process.argv.slice(2);
-const idFile = process.env.HOME + '/.config/cairn-dev/lane-machine-id';
-const id = fs.existsSync(idFile) ? fs.readFileSync(idFile, 'utf8').trim() : 'uninitialized';
-const branch = 'preflight/' + id + '/work';
+const branch = 'preflight/' + process.env.STUB_LANE;
 const apiUrl = args.find((a) => a.startsWith('repos/')) || '';
 const gitOut = (...a) => require('node:child_process').execFileSync('git', a, { encoding: 'utf8' }).trim();
 if (apiUrl.includes('status=')) {
@@ -1269,6 +1282,7 @@ test('push-queue runs secret-scan before landing a rebase-only head whose commit
       ...process.env,
       PATH: `${bin}:${process.env.PATH}`,
       HOME: home,
+      STUB_LANE: localLane(work, home),
       GIT_AUTHOR_NAME: 'xiechimon',
       GIT_AUTHOR_EMAIL: '157263579+xiechimon@users.noreply.github.com',
       GIT_COMMITTER_NAME: 'xiechimon',
@@ -1294,10 +1308,10 @@ test('push-queue runs secret-scan before landing a rebase-only head whose commit
     );
     assert.equal(stampOut.status, 0, stampOut.stderr);
     const testedSha = git(['rev-parse', 'HEAD']);
-    const id = readFileSync(join(home, '.config/cairn-dev/lane-machine-id'), 'utf8').trim();
-    git(['push', '-q', 'origin', `${testedSha}:refs/heads/preflight/${id}/wt`]);
+    const lane = localLane(work, home);
+    git(['push', '-q', 'origin', `${testedSha}:refs/heads/preflight/${lane}`]);
 
-    git(['commit', '--quiet', '--amend', '-m', `feat: work\n\nAmended body\n\nLane: ${id}/wt`]);
+    git(['commit', '--quiet', '--amend', '-m', `feat: work\n\nAmended body\n\nLane: ${lane}`]);
     writeFileSync(
       join(bin, 'gitleaks'),
       '#!/bin/sh\ncat > /dev/null\necho "WRN leaks found: 1" >&2\nexit 1\n',
@@ -1348,6 +1362,7 @@ function landingRepo(prefix) {
     ...process.env,
     PATH: `${bin}:${process.env.PATH}`,
     HOME: home,
+    STUB_LANE: localLane(work, home),
     GIT_AUTHOR_NAME: 'xiechimon',
     GIT_AUTHOR_EMAIL: '157263579+xiechimon@users.noreply.github.com',
     GIT_COMMITTER_NAME: 'xiechimon',
@@ -1397,8 +1412,8 @@ if (joined.includes('/statuses/')) {
     );
     assert.equal(stamp.status, 0, stamp.stderr);
     const tested = git(['rev-parse', 'HEAD']);
-    const id = readFileSync(join(home, '.config/cairn-dev/lane-machine-id'), 'utf8').trim();
-    git(['push', '-q', 'origin', `${tested}:refs/heads/preflight/${id}/wt`]);
+    const lane = localLane(work, home);
+    git(['push', '-q', 'origin', `${tested}:refs/heads/preflight/${lane}`]);
     return tested;
   };
   const landOther = (file, text) => {
@@ -1663,9 +1678,8 @@ test('two CLI preflight processes hold FIFO lock across stale-id and moved-head 
     );
     const sha1 = gitAt(wt1, ['rev-parse', 'HEAD']);
     const sha2 = gitAt(wt2, ['rev-parse', 'HEAD']);
-    const id = readFileSync(join(home, '.config/cairn-dev/lane-machine-id'), 'utf8').trim();
-    const ref1 = `preflight/${id}/wt1`;
-    const ref2 = `preflight/${id}/wt2`;
+    const ref1 = `preflight/${localLane(wt1, home)}`;
+    const ref2 = `preflight/${localLane(wt2, home)}`;
 
     writeFileSync(
       join(bin, 'git'),
@@ -1859,6 +1873,7 @@ test('preflight refuses to push when a test file from the branch previous red pr
       ...process.env,
       NODE_TEST_CONTEXT: undefined,
       HOME: home,
+      STUB_LANE: localLane(work, home),
       PATH: `${bin}:${process.env.PATH}`,
       GIT_AUTHOR_NAME: 'xiechimon',
       GIT_AUTHOR_EMAIL: '157263579+xiechimon@users.noreply.github.com',
@@ -1907,9 +1922,7 @@ test('demo flag must be ok', () => {
       `#!/usr/bin/env node
 const fs = require('node:fs');
 const args = process.argv.slice(2);
-const idFile = process.env.HOME + '/.config/cairn-dev/lane-machine-id';
-const id = fs.existsSync(idFile) ? fs.readFileSync(idFile, 'utf8').trim() : 'uninitialized';
-const branch = 'preflight/' + id + '/work';
+const branch = 'preflight/' + process.env.STUB_LANE;
 const runsFile = ${JSON.stringify(runsFile)};
 const runs = JSON.parse(fs.readFileSync(runsFile, 'utf8'));
 const apiUrl = args.find((a) => a.startsWith('repos/')) || '';
@@ -1954,9 +1967,9 @@ if (args[0] === 'run' && args[1] === 'view' && args.includes('--log-failed')) {
     git(['commit', '--quiet', '-m', 'fix: broken change']);
     const r1 = runCli(['--wait'], { STUB_CONCLUSION: 'failure' });
     assert.equal(r1.status, 1);
-    const id = readFileSync(join(home, '.config/cairn-dev/lane-machine-id'), 'utf8').trim();
+    const lane = localLane(work, home);
     const sha1 = git(['rev-parse', 'HEAD']);
-    assert.equal(git(['ls-remote', 'origin', preflightRef(`${id}/work`)]).split(/\s+/)[0], sha1);
+    assert.equal(git(['ls-remote', 'origin', preflightRef(lane)]).split(/\s+/)[0], sha1);
 
     writeFileSync(join(work, 'unrelated.txt'), 'noise\n');
     git(['add', 'unrelated.txt']);
@@ -1968,7 +1981,7 @@ if (args[0] === 'run' && args[1] === 'view' && args.includes('--log-failed')) {
       `preflight must block pushing while previously failed test still fails\nr1.out=${r1.stdout}\nr1.err=${r1.stderr}\nr2.out=${r2.stdout}\nr2.err=${r2.stderr}`,
     );
     assert.equal(
-      git(['ls-remote', 'origin', preflightRef(`${id}/work`)]).split(/\s+/)[0],
+      git(['ls-remote', 'origin', preflightRef(lane)]).split(/\s+/)[0],
       sha1,
       'broken commit must not be pushed to preflight ref',
     );
@@ -1980,7 +1993,7 @@ if (args[0] === 'run' && args[1] === 'view' && args.includes('--log-failed')) {
     const r3 = runCli(['--reason', 'the flag file is restored']);
     assert.equal(r3.status, 0, r3.stderr);
     const sha3 = git(['rev-parse', 'HEAD']);
-    assert.equal(git(['ls-remote', 'origin', preflightRef(`${id}/work`)]).split(/\s+/)[0], sha3);
+    assert.equal(git(['ls-remote', 'origin', preflightRef(lane)]).split(/\s+/)[0], sha3);
   } finally {
     releaseTestTempDir(root);
   }

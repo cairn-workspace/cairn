@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { isCleanRebaseOf, ownerOf, rebaseOwnerLane } from './rebase-equivalence.mjs';
 import { scanBranch } from './secret-scan.mjs';
 
@@ -90,7 +90,8 @@ export function machineLaneId(home = homedir()) {
 }
 
 export function localLane(worktreeRoot, home) {
-  return laneName(machineLaneId(home), basename(worktreeRoot));
+  const pathHash = createHash('sha256').update(resolve(worktreeRoot)).digest('hex').slice(0, 6);
+  return laneName(machineLaneId(home), `${basename(worktreeRoot)}-${pathHash}`);
 }
 
 export const GREEN_CONTEXTS = ['check'];
