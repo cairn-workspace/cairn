@@ -124,7 +124,7 @@ export function DiffGlanceSkeleton({ path, rows = 6 }: { path: string | null; ro
     >
       {path === null ? (
         <div className={HEAD_CLS}>
-          <Skeleton className="h-3 w-2/5 rounded-full" />
+          <Skeleton className="ml-0.5 h-2.5 w-2/5 rounded-full" />
         </div>
       ) : (
         <FileHead path={path} />

@@ -14,6 +14,7 @@ import {
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { Input } from '../components/ui/input.js';
+import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { ChatMarkdown } from '../detail/chat-markdown.js';
 import { useI18n } from '../i18n/provider.js';
 import { ApprovalCard } from './approval-card.js';
@@ -49,10 +50,10 @@ const GO_CLS = cn(SEND_BTN_CLS, 'ml-0 pointer-coarse:size-11');
 
 // The composer's material (Rex L2): options are rows grouped by space, with no lines between them or above the foot.
 const CARD_CLS =
-  'flex max-h-[min(60dvh,560px)] min-h-0 w-full flex-col overflow-hidden rounded-(--radius-card) bg-(--composer-fill) shadow-(--e1)';
+  'flex max-h-[min(60dvh,560px)] min-h-0 w-full flex-col overflow-hidden rounded-(--radius-card) border border-border bg-card shadow-(--e1)';
 
 const ICON_BTN_CLS =
-  'size-6 rounded-(--radius-control) p-0 text-content-secondary hover:bg-(--menu-hover) hover:text-foreground disabled:opacity-40 pointer-coarse:size-11';
+  'size-6 rounded-(--radius-control) p-0 text-content-secondary hover:bg-(--menu-hover) hover:text-foreground disabled:text-content-faint disabled:opacity-100 pointer-coarse:size-11';
 
 const ROW_CLS =
   'relative grid min-h-10 w-full grid-cols-[24px_minmax(0,1fr)] items-center gap-x-3 rounded-(--radius-control) p-2 text-left pointer-coarse:min-h-11';
@@ -61,7 +62,7 @@ const ROW_BUTTON_CLS =
   'h-auto cursor-pointer justify-items-stretch border-0 font-normal whitespace-normal disabled:cursor-default disabled:opacity-100';
 
 const OTHER_INPUT_CLS =
-  'h-6 -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 outline-hidden text-ui text-foreground shadow-none placeholder:text-content-secondary focus-visible:ring-0 disabled:bg-transparent disabled:opacity-100 md:text-ui dark:bg-transparent dark:disabled:bg-transparent';
+  'h-6 pointer-coarse:h-7 -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 outline-hidden text-ui text-foreground shadow-none placeholder:text-content-secondary focus-visible:ring-0 disabled:bg-transparent disabled:opacity-100 md:text-ui dark:bg-transparent dark:disabled:bg-transparent';
 
 const KEY_CLS =
   'grid size-6 place-items-center rounded-(--radius-control) bg-secondary text-ui text-content-secondary tabular-nums';
@@ -137,7 +138,7 @@ function CheckBox({ on }: { on: boolean }) {
       aria-hidden
       data-slot="dock-check"
       className={cn(
-        'm-1 grid size-4 place-items-center rounded-(--radius-tile) transition-colors duration-(--dur-fast) ease-(--ease-out-strong)',
+        'm-1 grid size-4 place-items-center rounded-(--radius-mark) transition-colors duration-(--dur-fast) ease-(--ease-out-strong)',
         on
           ? 'bg-primary text-primary-foreground'
           : 'shadow-[inset_0_0_0_1.5px_var(--border-strong)]',
@@ -396,13 +397,14 @@ export function QuestionCard({
           size="icon-sm"
           data-testid={testId}
           aria-label={submitLabel}
+          aria-busy={submitting || undefined}
           disabled={!enabled}
           className={GO_CLS}
           onClick={advance}
         />
       }
     >
-      <ArrowUp className="size-4" />
+      {submitting ? <RingSpinner className="size-4" /> : <ArrowUp className="size-4" />}
     </IconTooltip>
   );
   const skipButton = onCancel !== undefined && (

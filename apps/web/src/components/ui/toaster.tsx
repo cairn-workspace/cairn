@@ -60,7 +60,11 @@ function generational(data?: ExternalToast): ExternalToast | undefined {
 }
 
 function shown(kind: ToastKind, title: ToastTitle, data?: ExternalToast) {
-  return generational(collapsing(kind, title, data));
+  const persistent =
+    (kind === 'error' || data?.action !== undefined) && data?.duration === undefined
+      ? { ...data, duration: Number.POSITIVE_INFINITY }
+      : data;
+  return generational(collapsing(kind, title, persistent));
 }
 
 export const toast = Object.assign(
@@ -172,9 +176,9 @@ function Toaster({ ...props }: ToasterProps) {
             title: 'text-ui font-medium! text-foreground!',
             description: 'text-ui text-content-secondary',
             actionButton:
-              'col-start-2 row-start-2 ms-0! h-7! justify-self-start rounded-full! bg-tonal! px-3! text-ui! font-medium! text-foreground! transition-none! hover:bg-(--menu-hover)! active:bg-(--menu-press)!',
+              'col-start-2 row-start-2 ms-0! h-7! pointer-coarse:h-11! justify-self-start rounded-full! bg-tonal! px-3! text-ui! font-medium! text-foreground! transition-none! hover:bg-(--menu-hover)! active:bg-(--menu-press)!',
             closeButton:
-              'static! col-start-3 row-start-1 size-7! transform-none! rounded-(--radius-control)! border-0! bg-transparent! text-foreground! transition-none! hover:bg-(--menu-hover)! active:bg-(--menu-press)!',
+              'static! col-start-3 row-start-1 size-7! pointer-coarse:size-11! transform-none! rounded-(--radius-control)! border-0! bg-transparent! text-foreground! transition-none! hover:bg-(--menu-hover)! active:bg-(--menu-press)!',
           },
         }}
         {...props}

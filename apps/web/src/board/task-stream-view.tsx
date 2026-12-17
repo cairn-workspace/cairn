@@ -9,7 +9,7 @@ import { useTaskAccount } from '../components/accounts/task-account.js';
 import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip, PANE_ICON_BTN, TOOLBAR_GLYPH_OPEN } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
-import { StatusChip } from '../components/ui/status-chip.js';
+import { StatusChip, type StatusTone } from '../components/ui/status-chip.js';
 import type { TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { useKeyCommand } from '../keymap/keymap.js';
@@ -89,10 +89,10 @@ export interface TaskStreamViewProps extends StreamDependencies {
 
 function statusChipOf(
   status: OarStreamBadgeStatus | null,
-): { tone: 'idle' | 'done' | 'failed'; label: string } | null {
+): { tone: StatusTone; label: string } | null {
   switch (status) {
     case 'running':
-      return { tone: 'idle', label: '运行中' };
+      return { tone: 'running', label: '运行中' };
     case 'done':
       return { tone: 'done', label: '已完成' };
     case 'failed':
@@ -100,9 +100,27 @@ function statusChipOf(
     case 'cancelled':
       return { tone: 'idle', label: '已取消' };
     case 'limited':
-      return { tone: 'idle', label: '额度用完' };
+      return { tone: 'confirm', label: '额度用完' };
     default:
       return null;
+  }
+}
+
+function phaseStatusTone(phase: TodoRecord['phase']): StatusTone {
+  switch (phase) {
+    case 'planning':
+      return 'plan';
+    case 'building':
+      return 'running';
+    case 'confirm':
+    case 'needs_input':
+      return 'confirm';
+    case 'failed':
+      return 'failed';
+    case 'done':
+      return 'done';
+    default:
+      return 'idle';
   }
 }
 
@@ -298,7 +316,7 @@ export function TaskStreamView({
           )
         ) : (
           <span data-testid="task-stream-status" className="flex-none">
-            <StatusChip tone="idle" variant="inline">
+            <StatusChip tone={phaseStatusTone(todo.phase)} variant="inline">
               {t(PHASE_UI[todo.phase].chip)}
             </StatusChip>
           </span>

@@ -13,10 +13,10 @@ function ContextMenuTrigger({ ...props }: ContextMenuPrimitive.Trigger.Props) {
 function ContextMenuContent({ className, ...props }: ContextMenuPrimitive.Popup.Props) {
   return (
     <ContextMenuPrimitive.Portal>
-      <ContextMenuPrimitive.Positioner className="isolate z-(--z-dialog) outline-none">
+      <ContextMenuPrimitive.Positioner className="isolate z-(--z-popover) outline-none">
         <ContextMenuPrimitive.Popup
           data-slot="context-menu-content"
-          className={cn(MENU_SURFACE_CLS, 'z-(--z-dialog) min-w-40 outline-none', className)}
+          className={cn(MENU_SURFACE_CLS, 'z-(--z-popover) min-w-40 outline-none', className)}
           {...props}
         />
       </ContextMenuPrimitive.Positioner>

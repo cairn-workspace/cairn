@@ -38,6 +38,7 @@ export function ModelPicker({
   followDefault,
   pickerLabel,
   disabled = false,
+  variant = 'tonal',
 }: {
   use: RouteUse;
   rule: RuleModel | null;
@@ -48,6 +49,7 @@ export function ModelPicker({
   followDefault?: { label: string; detail: string | null; onPick: () => void };
   pickerLabel?: string;
   disabled?: boolean;
+  variant?: 'tonal' | 'ghost';
 }) {
   const { t } = useI18n();
   const picked = currentOption(rule, options);
@@ -61,6 +63,7 @@ export function ModelPicker({
   return (
     <FilterPicker
       disabled={disabled}
+      variant={variant}
       options={[
         ...(followDefault === undefined
           ? []
@@ -123,7 +126,7 @@ export function ModelPicker({
       triggerClassName={
         triggerClassName ??
         trigger?.className ??
-        'routing-rule-model-select w-auto max-w-104 min-w-0 border-transparent bg-transparent shadow-none hover:bg-muted dark:bg-transparent dark:hover:bg-muted max-sm:h-7 max-sm:max-w-full max-sm:text-ui'
+        'routing-rule-model-select w-auto max-w-104 min-w-0 max-sm:max-w-full'
       }
       triggerContent={
         trigger !== undefined ? (

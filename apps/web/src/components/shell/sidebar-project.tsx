@@ -218,7 +218,7 @@ function SidebarNameField({
           }
         }}
         className={cn(
-          'h-auto min-w-0 flex-1 -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 text-foreground outline-hidden focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent',
+          'h-auto min-w-0 flex-1 -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 text-foreground outline-hidden focus-visible:border-0 focus-visible:ring-0 pointer-coarse:h-auto dark:bg-transparent',
           textClassName,
         )}
       />
@@ -293,7 +293,7 @@ export function SidebarProjectRow({
             data-slot={waiting != null ? 'needs-you-dot' : 'running-dot'}
             className={cn(
               railMarkClass(active),
-              waiting != null ? 'bg-(--card-button)' : 'bg-content-secondary',
+              waiting != null ? 'bg-(--card-button)' : 'bg-running',
             )}
           />
         )}
@@ -330,7 +330,7 @@ export function SidebarProjectRow({
           data-slot="running-spinner"
           className={cn('mr-0.5 flex flex-none', actions != null && HIDE_ON_REVEAL)}
         >
-          <RingSpinner className="size-3.5 text-content-secondary" />
+          <RingSpinner className="size-3.5 text-running" />
         </span>
       )}
     </Button>

@@ -15,7 +15,7 @@ const FREE_FIELD_CLS = 'rounded-full';
 const HEAD_FIELD_CLS = 'rounded-(--radius-control)';
 
 export const SEARCH_INPUT_CLS =
-  'h-full min-w-0 flex-1 -ml-0.5 rounded-none border-0 bg-transparent py-0 pr-0 pl-0.5 text-ui text-foreground shadow-none outline-hidden placeholder:text-content-secondary focus-visible:border-0 focus-visible:ring-0 md:text-ui dark:bg-transparent';
+  'h-full pointer-coarse:h-full min-w-0 flex-1 -ml-0.5 rounded-none border-0 bg-transparent py-0 pr-0 pl-0.5 text-ui text-foreground shadow-none outline-hidden placeholder:text-content-secondary focus-visible:border-0 focus-visible:ring-0 md:text-ui dark:bg-transparent';
 
 export interface SearchFieldProps extends ComponentProps<'div'> {
   /** The head of a floating panel, 4px in from its corner. */

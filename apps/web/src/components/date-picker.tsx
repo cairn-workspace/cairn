@@ -143,7 +143,7 @@ export function DatePicker({
         <span data-slot="select-value" className="min-w-0 flex-1 truncate text-left">
           {dayLabel(value, today, tag)}
         </span>
-        <ChevronDownIcon aria-hidden className="size-4 text-muted-foreground" />
+        <ChevronDownIcon aria-hidden className="size-4 text-content-secondary" />
       </PopoverTrigger>
       <PopoverContent
         align="end"

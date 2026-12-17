@@ -66,7 +66,7 @@ export function AlertDialogShell({
           forceRender
           data-slot="alert-dialog-overlay"
           className="overlay-backdrop fixed inset-0 duration-200 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0"
-          style={{ zIndex: 'calc(var(--z-dialog) + 1)' }}
+          style={{ zIndex: 'calc(var(--z-alert) - 1)' }}
           onClick={(event) => {
             event.stopPropagation();
             if (canDismiss) onClose();
@@ -83,7 +83,7 @@ export function AlertDialogShell({
             DIALOG_PANEL_CLS,
             className,
           )}
-          style={{ width: dialogWidth(size), zIndex: 'calc(var(--z-dialog) + 2)' }}
+          style={{ width: dialogWidth(size), zIndex: 'var(--z-alert)' }}
           aria-label={ariaLabel}
         >
           <div data-testid="dialog-head" className={DIALOG_HEAD_CLS}>

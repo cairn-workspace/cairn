@@ -411,8 +411,11 @@ for (const theme of ['light', 'dark'] as const) {
       const track = document.querySelector('[data-testid="account-appearance"] [data-segmented="track"]');
       const probe = document.createElement('span');
       probe.style.backgroundColor = 'var(--tonal)';
+      probe.style.borderTopLeftRadius = 'var(--radius-control)';
       document.body.append(probe);
-      const tonal = getComputedStyle(probe).backgroundColor;
+      const probeCss = getComputedStyle(probe);
+      const tonal = probeCss.backgroundColor;
+      const controlRadius = Number.parseFloat(probeCss.borderTopLeftRadius) || 0;
       probe.remove();
       const measure = (el: Element | null) => {
         if (el === null) return null;
@@ -425,7 +428,7 @@ for (const theme of ['light', 'dark'] as const) {
           radius: Number.parseFloat(css.borderTopLeftRadius) || 0,
         };
       };
-      return { tonal, lang: measure(lang), track: measure(track) };
+      return { tonal, controlRadius, lang: measure(lang), track: measure(track) };
     });
 
     expect(accountLook.lang).not.toBeNull();
@@ -434,7 +437,7 @@ for (const theme of ['light', 'dark'] as const) {
     expect(accountLook.lang?.background).toBe(accountLook.track?.background);
     expect(accountLook.lang?.background).toBe(accountLook.tonal);
     expect(accountLook.lang?.borderWidth).toBe('0px');
-    expect(accountLook.lang?.radius ?? 0).toBeGreaterThanOrEqual((accountLook.lang?.height ?? 0) / 2 - 0.5);
+    expect(accountLook.lang?.radius).toBe(accountLook.controlRadius);
 
     await langTrigger.click();
     await expect(page.getByRole('listbox')).toBeVisible();

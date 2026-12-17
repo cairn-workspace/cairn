@@ -5,6 +5,7 @@ import { ApiError } from '../../api/client.js';
 import { useDesignPageHtml } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
 import { EmptyState } from '../../components/empty-state.js';
+import { IconTooltip } from '../../components/icon-tooltip.js';
 import { DelayedArtifactFrame } from '../../components/loading-frames.js';
 import { KeyedMenuItem } from '../../components/menu-keys.js';
 import { SegmentedRadio } from '../../components/segmented.js';
@@ -131,29 +132,41 @@ export function PageArtifact({
                 className="max-sm:hidden"
               />
             )}
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={source ? t('预览') : t('源码')}
-              aria-pressed={source}
-              data-testid="design-source-toggle"
-              className={TOOL_BUTTON}
-              onClick={() => setSource((prev) => !prev)}
+            <IconTooltip
+              label={source ? t('预览') : t('源码')}
+              side="bottom"
+              trigger={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={source ? t('预览') : t('源码')}
+                  aria-pressed={source}
+                  data-testid="design-source-toggle"
+                  className={TOOL_BUTTON}
+                  onClick={() => setSource((prev) => !prev)}
+                />
+              }
             >
               <Code aria-hidden className="size-4" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t('重新加载')}
-              data-testid="design-reload"
-              className={TOOL_BUTTON}
-              onClick={() => setReloads((n) => n + 1)}
+            </IconTooltip>
+            <IconTooltip
+              label={t('重新加载')}
+              side="bottom"
+              trigger={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={t('重新加载')}
+                  data-testid="design-reload"
+                  className={TOOL_BUTTON}
+                  onClick={() => setReloads((n) => n + 1)}
+                />
+              }
             >
               <RotateCw aria-hidden className="size-4" />
-            </Button>
+            </IconTooltip>
           </>
         }
         comments={null}

@@ -4,6 +4,7 @@ import { Ellipsis } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { ProjectAvatar } from '../../board/project-avatar.js';
 import { useI18n } from '../../i18n/provider.js';
+import { IconTooltip } from '../icon-tooltip.js';
 import { ToneGlyph } from '../tone-glyph.js';
 import { Button } from '../ui/button.js';
 import { StatusChip } from '../ui/status-chip.js';
@@ -76,14 +77,19 @@ export function ProjectCard({
       </div>
       <span className="relative z-10 flex-none">
         {menu ?? (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={t('{name} 的菜单', { name })}
-            className="text-content-secondary"
+          <IconTooltip
+            label={t('更多操作')}
+            trigger={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={t('{name} 的菜单', { name })}
+                className="text-content-secondary"
+              />
+            }
           >
             <Ellipsis />
-          </Button>
+          </IconTooltip>
         )}
       </span>
     </article>

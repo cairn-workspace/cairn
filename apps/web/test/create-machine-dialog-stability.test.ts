@@ -134,7 +134,7 @@ afterEach(() => {
 describe('CreateMachineDialog & dialog-content stability', () => {
   it('does not transition translate or transform on [data-slot="dialog-content"]', () => {
     const css = readFileSync(APP_CSS_PATH, 'utf8');
-    const rule = css.match(/\[data-slot="dialog-content"\][^{]*\{[^}]*\}/)?.[0] ?? '';
+    const rule = css.match(/\[data-slot="dialog-content"\](?=,|\s*\{)[^{]*\{[^}]*\}/)?.[0] ?? '';
     expect(rule).toContain('transition-property');
     expect(rule).not.toMatch(/\btranslate\b/);
     expect(rule).not.toMatch(/\btransform\b/);

@@ -1,8 +1,8 @@
 import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip';
 import { cn } from 'cn';
 
-function TooltipProvider(props: TooltipPrimitive.Provider.Props) {
-  return <TooltipPrimitive.Provider data-slot="tooltip-provider" {...props} />;
+function TooltipProvider({ delay = 500, ...props }: TooltipPrimitive.Provider.Props) {
+  return <TooltipPrimitive.Provider data-slot="tooltip-provider" delay={delay} {...props} />;
 }
 
 function Tooltip({ ...props }: TooltipPrimitive.Root.Props) {
@@ -61,12 +61,12 @@ function TooltipContent({
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
-        className="pointer-events-none isolate z-(--z-dialog)"
+        className="pointer-events-none isolate z-(--z-tooltip)"
       >
         <TooltipPrimitive.Popup
           data-slot="tooltip-content"
           className={cn(
-            'z-(--z-dialog) inline-flex w-fit max-w-xs items-center gap-1.5 rounded-(--radius-control) bg-tooltip px-2.5 py-1 text-caption text-popover-foreground shadow-(--popover-edge) has-data-[slot=kbd]:pr-1.5',
+            'z-(--z-tooltip) inline-flex w-fit max-w-xs items-center gap-1.5 rounded-(--radius-control) bg-tooltip px-2.5 py-1 text-caption text-popover-foreground shadow-(--popover-edge) has-data-[slot=kbd]:pr-1.5',
             className,
           )}
           {...props}

@@ -116,10 +116,8 @@ describe('V16 no texture or gradient surfaces', () => {
 });
 
 describe('V3 no blurred surfaces', () => {
-  test('only the pristine dialog overlays carry a blur class', () => {
+  test('only styles/app.css carries the first-run entrance blur', () => {
     expect(offenders(/backdrop-blur|backdrop-filter:\s*blur|filter:\s*blur\(/).sort()).toEqual([
-      'components/ui/alert-dialog.tsx',
-      'components/ui/dialog.tsx',
       'styles/app.css',
     ]);
   });

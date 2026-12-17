@@ -56,7 +56,7 @@ export function SettingsFieldSlot({
 }
 
 export const SETTINGS_SELECT_TRIGGER_CLS =
-  'relative h-8 rounded-(--radius-control) border-0 bg-tonal px-2.5 text-ui font-normal text-foreground hover:bg-(--menu-hover) dark:bg-tonal dark:hover:bg-(--menu-hover) pointer-coarse:h-11';
+  'relative h-8 rounded-(--radius-control) border-0 border-transparent bg-tonal px-2.5 text-ui font-normal text-foreground hover:bg-(--menu-hover) dark:bg-tonal dark:hover:bg-(--menu-hover) pointer-coarse:h-11';
 
 interface SettingsHeaderProps {
   avatar?: ReactNode;

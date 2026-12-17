@@ -1,27 +1,37 @@
 import { cn } from 'cn';
-import { CircleAlert, CircleCheck, CircleDashed, CircleX, ListChecks } from 'lucide-react';
+import {
+  CircleAlert,
+  CircleCheck,
+  CircleDashed,
+  CircleDot,
+  CircleX,
+  ListChecks,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Badge } from './badge.js';
 
 const TONE_SKIN = {
-  idle: 'bg-secondary text-content-secondary',
-  plan: 'bg-secondary text-content-secondary',
-  confirm: 'bg-secondary text-(--waiting-ink)',
-  done: 'bg-secondary text-content-secondary',
-  failed: 'bg-secondary text-destructive',
+  idle: 'bg-tint-quiet text-tint-quiet-ink',
+  plan: 'bg-tint-working text-tint-working-ink',
+  running: 'bg-tint-running text-running',
+  confirm: 'bg-tint-wait text-tint-wait-ink',
+  done: 'bg-tint-quiet text-tint-quiet-ink',
+  failed: 'bg-tint-fail text-tint-fail-ink',
 } as const;
 
 const TONE_DOT = {
   idle: 'bg-content-secondary',
-  plan: 'bg-content-secondary',
+  plan: 'bg-tint-working-ink',
+  running: 'bg-running',
   confirm: 'bg-(--waiting-ink)',
-  done: 'bg-(--diff-add-fg)',
+  done: 'bg-content-secondary',
   failed: 'bg-destructive',
 } as const;
 
 const TONE_INLINE_TEXT = {
   idle: 'text-content-secondary',
-  plan: 'text-content-secondary',
+  plan: 'text-tint-working-ink',
+  running: 'text-running',
   confirm: 'text-(--waiting-ink)',
   done: 'text-content-secondary',
   failed: 'text-destructive',
@@ -30,6 +40,7 @@ const TONE_INLINE_TEXT = {
 const TONE_ICON = {
   idle: CircleDashed,
   plan: ListChecks,
+  running: CircleDot,
   confirm: CircleAlert,
   done: CircleCheck,
   failed: CircleX,

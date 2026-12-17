@@ -124,14 +124,14 @@ const ringOf = (locator: Locator) =>
       .replace(/,\s*$/, '')
       .trim();
     const probe = document.createElement('div');
-    probe.style.color = 'color-mix(in oklab, var(--focus-ring) 50%, transparent)';
+    probe.style.boxShadow = 'var(--focus-glow-ring)';
     document.body.append(probe);
-    const focusRing = getComputedStyle(probe).color;
+    const expectedShadow = getComputedStyle(probe).boxShadow;
     probe.remove();
     return {
       outline: css.outlineStyle,
       shadow: shadow === '' ? 'none' : shadow,
-      focusRing: shadow === `${focusRing} 0px 0px 0px 3px`,
+      focusRing: shadow === expectedShadow,
     };
   });
 

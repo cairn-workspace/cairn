@@ -218,7 +218,7 @@ export function ChiefRoot({
   }, []);
   const renderedSettingsSection = settings.section ?? closingSettingsSection;
   return (
-    <TooltipProvider>
+    <TooltipProvider delay={500}>
       <ChiefRootContext.Provider value={api}>
         <Suspense>
           <RemoteUpdateToasts />

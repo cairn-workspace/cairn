@@ -6,7 +6,7 @@ export type NoticeTone = 'info' | 'waiting' | 'warning' | 'danger';
 
 const TONE_INK: Record<NoticeTone, string> = {
   info: 'text-icon',
-  waiting: 'text-content-secondary',
+  waiting: 'text-(--waiting-ink)',
   warning: 'text-(--accent-text)',
   danger: 'text-destructive',
 };
@@ -24,7 +24,7 @@ export function withCodeSpans(text: string): ReactNode[] {
 }
 
 // A banner groups its footer by space, with no rule above it (plan D3).
-const BANNER_CLS = 'rounded-(--radius-card) bg-card px-4 py-3 inset-ring-1 inset-ring-border';
+const BANNER_CLS = 'rounded-(--radius-card) bg-card border border-border px-4 py-3 shadow-(--e1)';
 
 export function NoticeBanner({
   tone,

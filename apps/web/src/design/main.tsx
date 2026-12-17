@@ -25,7 +25,7 @@ if (container == null) {
 createRoot(container).render(
   <StrictMode>
     <I18nProvider initialLocale="en">
-      <TooltipProvider>
+      <TooltipProvider delay={500}>
         {params.only == null ? (
           <Gallery />
         ) : (

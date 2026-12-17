@@ -16,8 +16,7 @@ import { MessageTime } from './message-time.js';
 const TOOL_CLS =
   'size-7 cursor-pointer rounded-(--radius-control) text-(--text-secondary) hover:bg-(--menu-hover) hover:text-foreground';
 
-const REVEAL_CLS =
-  'opacity-0 transition-opacity duration-(--dur-fast) ease-(--ease-standard) group-hover/message:opacity-100 focus-within:opacity-100';
+const REVEAL_CLS = 'opacity-0 group-hover/message:opacity-100 focus-within:opacity-100';
 
 const PLACE_CLS = {
   owner: 'absolute right-full bottom-1 mr-2',
@@ -110,7 +109,10 @@ function MessageTools({
         at={actions.at}
         fallback={actions.fallbackAt}
         machine={actions.machine}
-        className={placement === 'beside' && side === 'coordinator' ? 'ml-1.5' : 'mr-1.5'}
+        className={cn(
+          placement === 'beside' && 'max-w-36 min-w-0 truncate',
+          placement === 'beside' && side === 'coordinator' ? 'ml-1.5' : 'mr-1.5',
+        )}
       />
       <CopyIconButton
         text={actions.text}
@@ -133,7 +135,7 @@ function MessageTools({
               />
             }
           >
-            <Undo width={16} height={16} />
+            <Undo aria-hidden className="size-4" />
           </TooltipTrigger>
           <TooltipContent side="top" sideOffset={8}>
             {t('撤回')}

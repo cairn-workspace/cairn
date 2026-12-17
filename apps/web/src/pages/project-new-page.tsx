@@ -690,7 +690,7 @@ export function ProjectNewPage() {
                 countLabel={(count) => t('{count} 台执行机', { count })}
                 triggerId="prj-new-local-machine"
                 triggerTestId="project-new-local-machine"
-                triggerClassName={cn(FORM_CONTROL_CLS, 'w-full')}
+                triggerClassName="w-full pointer-coarse:h-11"
                 triggerContent={
                   localMachineId === null ? (
                     <span className="truncate text-content-secondary">{t('选择执行机')}</span>

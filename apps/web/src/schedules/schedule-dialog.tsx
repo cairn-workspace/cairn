@@ -1,5 +1,4 @@
 import { conversationAppHref } from '@cairn/shared';
-import { cn } from 'cn';
 import { useId, useState } from 'react';
 import { Link } from 'react-router';
 import { useApiMutations, useAutomationRuns } from '../api/hooks.js';
@@ -8,7 +7,7 @@ import { joinMeta, relativeTime } from '../board/rel-time.js';
 import { useThreadHref } from '../board/thread-link.js';
 import { CopyIconButton } from '../components/copy-icon-button.js';
 import { FilterPicker } from '../components/filter-picker.js';
-import { FORM_CONTROL_CLS, FormActions, FormField, FormStack } from '../components/form-layout.js';
+import { FormActions, FormField, FormStack } from '../components/form-layout.js';
 import { QueryBoundary, type QueryLike, queryPhase } from '../components/query-state.js';
 import { AlertDialogActions, AlertDialogShell } from '../components/ui/alert-dialog-shell.js';
 import { Button } from '../components/ui/button.js';
@@ -400,7 +399,7 @@ function ScheduleEditor({
                 noun={t('任务')}
                 countLabel={(count) => t('{count} 个任务', { count })}
                 triggerId={taskId}
-                triggerClassName={cn(FORM_CONTROL_CLS, 'w-60 max-w-full')}
+                triggerClassName="w-60 max-w-full pointer-coarse:h-11"
                 align="end"
                 triggerContent={target === undefined ? t('选择任务') : undefined}
               />

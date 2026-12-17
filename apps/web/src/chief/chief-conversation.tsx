@@ -969,7 +969,10 @@ export const ChiefConversation = memo(function ChiefConversation({
                                   />
                                 ) : (
                                   <>
-                                    <div data-testid="chief-earlier" className="opacity-60">
+                                    <div
+                                      data-testid="chief-earlier"
+                                      className="mb-2 border-b border-border-subtle pb-4 text-content-secondary"
+                                    >
                                       {renderRows(earlierLayout)}
                                     </div>
                                     {day.today}
@@ -1003,7 +1006,7 @@ export const ChiefConversation = memo(function ChiefConversation({
           </>
         )}
 
-        {!hideComposer && (outage.phase === 'reconnecting' || outage.phase === 'long-outage') ? (
+        {outage.phase === 'reconnecting' || outage.phase === 'long-outage' ? (
           <ChiefConnectionBanner onRetry={outage.retryNow} />
         ) : shownOutage != null ? (
           <ChiefOutageBanner outage={shownOutage} thread={threadRef} onSettings={onSettings} />

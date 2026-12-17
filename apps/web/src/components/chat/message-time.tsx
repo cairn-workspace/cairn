@@ -26,7 +26,11 @@ export function MessageTime({
   const now = useMinuteClock();
   if (at == null || !isUsableTimestamp(at, now)) {
     return fallback == null ? null : (
-      <span className={cn(STAMP_CLS, className)} data-testid="msg-stamp">
+      <span
+        className={cn(STAMP_CLS, className)}
+        data-testid="msg-stamp"
+        title={withMachine(fallback, machine)}
+      >
         {withMachine(fallback, machine)}
       </span>
     );
@@ -40,7 +44,7 @@ export function MessageTime({
       className={cn(STAMP_CLS, className)}
       data-testid="msg-stamp"
       dateTime={new Date(at).toISOString()}
-      title={absolute}
+      title={withMachine(absolute, machine)}
     >
       {withMachine(messageStampLabel(at, Math.max(now, at), locale, t), machine)}
     </time>

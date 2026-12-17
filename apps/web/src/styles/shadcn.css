@@ -51,6 +51,7 @@
   --color-tint-fail: var(--tint-fail);
   --color-tint-fail-soft: var(--tint-fail-soft);
   --color-tint-fail-ink: var(--tint-fail-ink);
+  --color-tint-running: var(--tint-running);
   --color-dialog-surface: var(--dialog-surface);
   --color-menu-hover: var(--menu-hover);
   --color-tonal: var(--tonal);
@@ -151,9 +152,13 @@
   --z-backdrop-low: 20;
   --z-panel-low: 21;
   --z-narrow-chrome: 23;
+  --z-panel-max: 25;
   --z-modal-scrim: 40;
   --z-modal: 41;
   --z-dialog: 50;
+  --z-alert: 52;
+  --z-popover: 55;
+  --z-tooltip: 58;
   --z-gate: 60;
 
   --font-sans:
@@ -206,7 +211,7 @@
   --mark-stroke: 1.5px;
   /* A runner's mark in the switcher is one step smaller (owner-picked round-2 prototype B): 12px. */
   --mark-size-s: 12px;
-  --mark-running-fill: color-mix(in srgb, var(--text-faint) 32%, transparent);
+  --mark-running-fill: color-mix(in srgb, var(--running) 24%, transparent);
   --mark-failed-fill: color-mix(in srgb, var(--destructive) 20%, transparent);
   /* Elevation (V39) has three layers. L0 is flat: no shadow, layered by fill, `--edge-ring` when it needs an edge. L1
      rests on the page: `--e1`, a hairline on every side and a 2px drop (cards, in-text cards, the composer and the
@@ -331,6 +336,7 @@
   --pr-open: #3fb950;
   --pr-failed: #f85149;
   --running-bar: var(--running);
+  --tint-running: #162b1c;
   --tint-working: #142134;
   --tint-working-soft: #111a29;
   --tint-working-ink: var(--chat-link);
@@ -365,8 +371,8 @@
   --task-ref-line: var(--chart-2);
   --reply-bubble-highlight: #22262c;
   --switch-off: var(--border-strong);
-  --switch-thumb: var(--text-on-veil);
-  --switch-thumb-on: var(--switch-thumb);
+  --switch-thumb: #f0f0f0;
+  --switch-thumb-on: var(--text-on-veil);
   --running-track: #2e3135;
   --accent-hover: #33290f;
   --dialog-surface: var(--popover);
@@ -496,6 +502,7 @@
   --pr-open: #1a7f37;
   --pr-failed: #cf222e;
   --running-bar: var(--running);
+  --tint-running: #e3f3e8;
   --tint-working: #e6effc;
   --tint-working-soft: #f2f7fd;
   --tint-working-ink: var(--chat-link);

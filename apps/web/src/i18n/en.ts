@@ -316,6 +316,8 @@ export const EN: Record<string, string> = {
   '，会替换现有的值': ', replacing the current value',
   '{name} 的值': 'Value of {name}',
   粘贴密钥值: 'Paste the value',
+  显示密钥: 'Show secret',
+  隐藏密钥: 'Hide secret',
   不提供: 'Not now',
   没有提供: 'Not provided',
   请求已结束: 'Request ended',

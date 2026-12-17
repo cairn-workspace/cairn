@@ -384,7 +384,7 @@ export function SidePanel({
         className={cn(
           'side-panel sheet flex min-h-0 min-w-0 flex-col',
           expanded
-            ? 'absolute inset-0 z-20'
+            ? 'absolute inset-0 z-(--z-panel-max)'
             : 'relative w-(--side-panel-w) flex-none min-[1101px]:ml-(--sheet-gap) min-[1101px]:w-[calc(var(--side-panel-w)-var(--sheet-gap))] max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-(--z-panel-low) max-[1100px]:w-[min(420px,100%)] max-[1100px]:shadow-(--popover-edge) max-[1100px]:after:hidden max-[640px]:w-full max-[640px]:shadow-none',
           hidden && 'hidden',
         )}

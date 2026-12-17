@@ -385,7 +385,7 @@ function LanguageSwitch() {
       value={locale}
       onChange={setLocale}
       className="pointer-coarse:h-8"
-      optionHandle="pointer-coarse:h-7 pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-2 pointer-coarse:before:content-['']"
+      optionHandle="pointer-coarse:h-7"
       options={LOCALES.map((code) => ({
         value: code,
         label: LOCALE_NAMES[code],

@@ -1,13 +1,14 @@
 import { type CSSProperties, useState } from 'react';
 import { Button } from '../components/ui/button.js';
 import { MessageScrollerItem } from '../components/ui/message-scroller.js';
+import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { useI18n } from '../i18n/provider.js';
 import { reportFailedSend } from '../lib/report-failed-send.js';
 
 // Suggested replies are Rex secondary capsules (plan D4): the tonal fill, no outline; hover and press come from the
 // shared press rules.
 const REPLY_CHIP_CLS =
-  'min-h-7 pointer-coarse:h-11 pointer-coarse:min-h-11 max-w-full cursor-pointer py-0 text-left font-normal whitespace-normal';
+  'min-h-7 pointer-coarse:h-11 pointer-coarse:min-h-11 max-w-full cursor-pointer py-0 text-left font-normal whitespace-nowrap dark:border-border';
 
 export function QuickReplies({
   replies,
@@ -21,17 +22,17 @@ export function QuickReplies({
   onPreview: (text: string | null) => void;
 }) {
   const { t } = useI18n();
-  const [sending, setSending] = useState(false);
+  const [sendingIndex, setSendingIndex] = useState<number | null>(null);
   if (hidden || onSend == null || replies == null || replies.length === 0) return null;
-  const send = (text: string) => {
+  const send = (text: string, index: number) => {
     onPreview(null);
-    setSending(true);
+    setSendingIndex(index);
     Promise.resolve()
       .then(() => onSend(text))
       .catch((error: unknown) => {
         setTimeout(() => reportFailedSend(error, error), 0);
       })
-      .finally(() => setSending(false));
+      .finally(() => setSendingIndex(null));
   };
   return (
     <MessageScrollerItem className="pb-4">
@@ -42,20 +43,22 @@ export function QuickReplies({
       >
         {replies.map((text, index) => (
           <Button
-            key={text}
+            key={`${index}:${text}`}
             variant="secondary"
             size="sm"
             data-testid="chief-quick-reply"
             title={text}
             style={{ '--chip-i': index } as CSSProperties}
             className={`${REPLY_CHIP_CLS} chip-enter min-w-0`}
-            disabled={sending}
-            onClick={() => send(text)}
+            disabled={sendingIndex !== null}
+            aria-busy={sendingIndex === index || undefined}
+            onClick={() => send(text, index)}
             onPointerEnter={() => onPreview(text)}
             onPointerLeave={() => onPreview(null)}
             onFocus={() => onPreview(text)}
             onBlur={() => onPreview(null)}
           >
+            {sendingIndex === index && <RingSpinner className="size-3.5 flex-none" />}
             <span className="min-w-0 truncate">{text}</span>
           </Button>
         ))}

@@ -1342,6 +1342,7 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 }
 
 [data-mark="running"] {
+  border-color: var(--running);
   background-color: var(--mark-running-fill);
 }
 

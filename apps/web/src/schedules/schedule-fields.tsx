@@ -182,7 +182,7 @@ export function ScheduleFields({
                 today={today}
                 label={t(trigger === 'weekly' ? '开始日期' : '日期')}
                 disabled={disabled}
-                className={cn(FORM_CONTROL_CLS, 'min-w-32')}
+                className="min-w-32 pointer-coarse:h-11"
                 onChange={(date) => onChange({ ...value, date })}
               />
             </SettingsRow>

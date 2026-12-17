@@ -1,3 +1,4 @@
+import { cn } from 'cn';
 import { CircleAlert, Monitor } from 'lucide-react';
 import { createContext } from 'react';
 import { Link } from 'react-router';
@@ -116,45 +117,47 @@ export function TurnFailureCard({
       dismissTestId="chief-turn-error-card-dismiss"
       actions={
         <>
-          {actions.map((action, n) => {
-            const href = actionHref(action, error);
-            const label = t(ACTION_LABELS[action], notice.vars);
-            const pending = retrying && action === 'retry';
-            const variant = n === 0 ? ('primary' as const) : ('secondary' as const);
-            return href === null ? (
-              <Button
-                key={action}
-                size="sm"
-                variant={variant}
-                className={COMPOSER_NOTICE_ACTION_CLS}
-                data-testid={action === 'update' ? 'chief-turn-update' : 'chief-turn-retry'}
-                data-pending={pending ? 'true' : undefined}
-                aria-busy={pending || undefined}
-                disabled={pending}
-                onClick={action === 'update' ? () => void updateDesktopNow() : onRetry}
-              >
-                {pending ? (
-                  <>
-                    <RingSpinner className="size-3.5" />
-                    {t('重试中…')}
-                  </>
-                ) : (
-                  label
-                )}
-              </Button>
-            ) : (
-              <Button
-                key={action}
-                size="sm"
-                variant={variant}
-                className={COMPOSER_NOTICE_ACTION_CLS}
-                render={<Link to={href} />}
-              >
-                {label}
-              </Button>
-            );
-          })}
           {runId !== null && <RunTraceLink runId={runId} className="h-7" />}
+          {actions
+            .map((action, n) => {
+              const href = actionHref(action, error);
+              const label = t(ACTION_LABELS[action], notice.vars);
+              const pending = retrying && action === 'retry';
+              const variant = n === 0 ? ('primary' as const) : ('secondary' as const);
+              return href === null ? (
+                <Button
+                  key={action}
+                  size="sm"
+                  variant={variant}
+                  className={cn(COMPOSER_NOTICE_ACTION_CLS, action === 'retry' && 'sm:min-w-22')}
+                  data-testid={action === 'update' ? 'chief-turn-update' : 'chief-turn-retry'}
+                  data-pending={pending ? 'true' : undefined}
+                  aria-busy={pending || undefined}
+                  disabled={pending}
+                  onClick={action === 'update' ? () => void updateDesktopNow() : onRetry}
+                >
+                  {pending ? (
+                    <>
+                      <RingSpinner className="size-3.5" />
+                      {t('重试中…')}
+                    </>
+                  ) : (
+                    label
+                  )}
+                </Button>
+              ) : (
+                <Button
+                  key={action}
+                  size="sm"
+                  variant={variant}
+                  className={COMPOSER_NOTICE_ACTION_CLS}
+                  render={<Link to={href} />}
+                >
+                  {label}
+                </Button>
+              );
+            })
+            .reverse()}
         </>
       }
     />

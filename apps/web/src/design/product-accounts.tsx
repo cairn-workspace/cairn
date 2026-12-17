@@ -101,7 +101,7 @@ function SettingsNavSpecimen() {
   const [current, setCurrent] = useState('providers');
   return (
     <MemoryRouter>
-      <div className="h-80 w-60 rounded-(--radius-card) bg-(--surface-1)">
+      <div className="h-80 w-60 rounded-(--radius-window) bg-(--surface-1)">
         <SettingsNav
           groups={[
             {

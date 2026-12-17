@@ -20,15 +20,8 @@ function walk(dir: string): string[] {
   });
 }
 
-const VENDORED_UPSTREAM = new Set(
-  readdirSync(join(SRC, 'components', 'ui'))
-    .filter((file) => file.endsWith('.tsx'))
-    .map((file) => `src/components/ui/${file}`),
-);
-
 const sources = walk(SRC)
   .filter((path) => /\.(tsx?|css)$/.test(path))
-  .filter((path) => !VENDORED_UPSTREAM.has(relative(WEB, path)))
   .map((path) => ({ path: relative(WEB, path), text: readFileSync(path, 'utf8') }));
 
 function hits(pattern: RegExp): string[] {

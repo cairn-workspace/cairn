@@ -32,7 +32,7 @@ function DropdownMenuContent({
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner
-        className="isolate z-(--z-dialog) outline-none"
+        className="isolate z-(--z-popover) outline-none"
         align={align}
         alignOffset={alignOffset}
         anchor={anchor}
@@ -43,7 +43,7 @@ function DropdownMenuContent({
           data-slot="dropdown-menu-content"
           className={cn(
             MENU_SURFACE_CLS,
-            'z-(--z-dialog) max-h-(--available-height) w-(--anchor-width) min-w-32 overflow-x-hidden overflow-y-auto outline-none',
+            'z-(--z-popover) max-h-(--available-height) w-(--anchor-width) min-w-32 overflow-x-hidden overflow-y-auto outline-none',
             className,
           )}
           {...props}

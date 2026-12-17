@@ -1,12 +1,16 @@
 import { secretRequestAnswerSchema } from '@cairn/shared';
-import { cn } from 'cn';
-import { Ban, CircleAlert, CircleCheck } from 'lucide-react';
+import { Ban, CircleAlert, CircleCheck, Eye, EyeOff } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { ApiError } from '../api/client.js';
 import { useApiMutations, useProjects, useSecrets } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
-import { FORM_CONTROL_CLS } from '../components/form-layout.js';
-import { Input } from '../components/ui/input.js';
+import { IconTooltip } from '../components/icon-tooltip.js';
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '../components/ui/input-group.js';
 import { MessageScrollerItem } from '../components/ui/message-scroller.js';
 import type { ChiefStreamItem } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
@@ -27,6 +31,7 @@ export function SecretRequestCard({ item }: { item: SecretRequestItem }) {
   const { teamId } = useLiveData();
   const { answerSecretRequest } = useApiMutations(teamId);
   const [value, setValue] = useState('');
+  const [revealed, setRevealed] = useState(false);
   const [decided, setDecided] = useState<Decision | null>(null);
   const [problem, setProblem] = useState<Problem>(null);
   const waiting = item.outcome === 'waiting';
@@ -130,27 +135,54 @@ export function SecretRequestCard({ item }: { item: SecretRequestItem }) {
           card={card}
           busy={busy}
           actions={[
-            { label: t('保存'), testId: SAVE_TEST_ID, onClick: () => send('save') },
+            {
+              label: t('保存'),
+              testId: SAVE_TEST_ID,
+              disabled: value.trim() === '',
+              onClick: () => send('save'),
+            },
             { label: t('不提供'), testId: CANCEL_TEST_ID, onClick: () => send('cancel') },
           ]}
           problem={problemText}
         >
           <form className="mt-2 flex" onSubmit={submit}>
-            <Input
-              className={cn(FORM_CONTROL_CLS, 'w-full min-w-0')}
-              data-testid="chief-secret-request-input"
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              aria-label={t('{name} 的值', { name: item.name })}
-              aria-invalid={problem === 'invalid' ? true : undefined}
-              placeholder={t('粘贴密钥值')}
-              value={value}
-              onChange={(event) => {
-                setValue(event.target.value);
-                if (problem !== null) setProblem(null);
-              }}
-            />
+            <InputGroup className="w-full min-w-0 bg-popover pointer-coarse:h-11 dark:bg-(--field-fill)">
+              <InputGroupInput
+                className="h-full"
+                data-testid="chief-secret-request-input"
+                type={revealed ? 'text' : 'password'}
+                autoComplete="off"
+                spellCheck={false}
+                aria-label={t('{name} 的值', { name: item.name })}
+                aria-invalid={problem === 'invalid' ? true : undefined}
+                placeholder={t('粘贴密钥值')}
+                value={value}
+                onChange={(event) => {
+                  setValue(event.target.value);
+                  if (problem !== null) setProblem(null);
+                }}
+              />
+              <InputGroupAddon align="inline-end">
+                <IconTooltip
+                  label={revealed ? t('隐藏密钥') : t('显示密钥')}
+                  trigger={
+                    <InputGroupButton
+                      size="icon-xs"
+                      aria-label={revealed ? t('隐藏密钥') : t('显示密钥')}
+                      aria-pressed={revealed}
+                      data-testid="chief-secret-request-toggle-visibility"
+                      onClick={() => setRevealed((prev) => !prev)}
+                    />
+                  }
+                >
+                  {revealed ? (
+                    <EyeOff aria-hidden className="size-4" />
+                  ) : (
+                    <Eye aria-hidden className="size-4" />
+                  )}
+                </IconTooltip>
+              </InputGroupAddon>
+            </InputGroup>
           </form>
         </ApprovalCard>
       ) : (

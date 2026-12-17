@@ -11,6 +11,7 @@ import {
 import { useI18n } from '../../i18n/provider.js';
 import { useCopyWithToast } from '../copy-icon-button.js';
 import { Disclosure } from '../disclosure.js';
+import { IconTooltip } from '../icon-tooltip.js';
 import { InfoTip } from '../info-tip.js';
 import { Button } from '../ui/button.js';
 import { Marker, MarkerContent, MarkerIcon } from '../ui/marker.js';
@@ -81,16 +82,20 @@ export function RawError({
         </span>
       ))}
       {text}
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        className="absolute top-1 right-1 text-content-secondary pointer-coarse:size-11"
-        aria-label={t('复制原始错误')}
-        title={t('复制原始错误')}
-        onClick={() => copy(text)}
+      <IconTooltip
+        label={t('复制原始错误')}
+        trigger={
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="absolute top-1 right-1 text-content-secondary pointer-coarse:size-11"
+            aria-label={t('复制原始错误')}
+            onClick={() => copy(text)}
+          />
+        }
       >
         <Copy className="size-4" />
-      </Button>
+      </IconTooltip>
     </span>
   );
 }

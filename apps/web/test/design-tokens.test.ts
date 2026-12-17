@@ -70,7 +70,7 @@ const COLOR_PROP_RE =
   /(?<![\w-])["']?(?:fill|stroke|stopColor|color|caretColor|accentColor|background\w*|border\w*|outline\w*|boxShadow|textShadow)["']?\s*[=:]\s*\{?\s*(["'`])((?:(?!\1)[^\\])*)\1/g;
 const RAW_COLOR_VALUE_RE = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab)\(/i;
 const COLOR_SCAN_EXEMPT = [
-  /^src\/(?:components\/ui|design|fixtures|icons|i18n|styles)\//,
+  /^src\/(?:design|fixtures|icons|i18n|styles)\//,
   /^src\/components\/brand-marks\.tsx$/,
   /\.test\.tsx?$/,
 ];

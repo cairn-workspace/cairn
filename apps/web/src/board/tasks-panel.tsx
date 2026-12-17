@@ -261,7 +261,7 @@ function SelectionBar({
         className="h-8 gap-2 px-3 text-ui"
       >
         {resolving ? (
-          <RingSpinner className="size-4" />
+          <RingSpinner className="size-4 text-running" />
         ) : (
           <CircleCheck aria-hidden className="size-4" strokeWidth={1.75} />
         )}

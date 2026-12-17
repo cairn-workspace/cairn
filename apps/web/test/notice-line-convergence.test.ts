@@ -106,6 +106,9 @@ describe('conversation style convergence onto NoticeLine', () => {
         },
       }),
     );
-    expect(waitingHtml).toContain('data-slot="message-bubble"');
+    expect(waitingHtml).toContain('rounded-(--radius-card)');
+    expect(waitingHtml).toContain('bg-card');
+    expect(waitingHtml).toContain('shadow-(--e1)');
+    expect(waitingHtml).not.toContain('data-slot="message-bubble"');
   });
 });

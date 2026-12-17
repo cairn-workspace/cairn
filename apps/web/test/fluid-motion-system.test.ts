@@ -73,7 +73,7 @@ describe('fluid motion system: icon cross-fade, gliding indicators, and direct-m
     expect(copyBtn).toContain("t('已复制')");
 
     expect(toolbar).toContain('<CopyIconButton');
-    expect(toolbar).toContain('transition-opacity');
+    expect(toolbar).not.toContain('transition-opacity');
   });
 
   test('SidePanel updates --side-panel-w directly on DOM during drag without per-move React setState', () => {

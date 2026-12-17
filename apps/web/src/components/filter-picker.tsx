@@ -28,7 +28,10 @@ export const FILTER_THRESHOLD = 10;
 
 // A picker's trigger reads as a Select trigger (data-slot="select-trigger" picks up the same face in styles/app.css).
 export const PICKER_TRIGGER_CLS =
-  "flex h-8 w-fit min-w-0 items-center justify-between gap-1.5 rounded-(--radius-control) border border-border-strong bg-transparent py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none aria-expanded:bg-muted focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-50 dark:bg-(--field-fill) dark:hover:bg-(--field-hover) [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
+  "relative flex h-8 w-fit min-w-0 cursor-pointer items-center justify-between gap-1.5 rounded-(--radius-control) border-0 border-transparent bg-tonal py-0 pr-2 pl-3 text-ui font-normal text-foreground whitespace-nowrap transition-colors outline-none select-none hover:bg-(--menu-hover) aria-expanded:bg-(--menu-hover) disabled:cursor-not-allowed disabled:opacity-50 dark:bg-tonal dark:hover:bg-(--menu-hover) pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:top-1/2 pointer-coarse:before:h-11 pointer-coarse:before:-translate-y-1/2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
+
+export const PICKER_TRIGGER_GHOST_CLS =
+  "relative flex h-8 w-fit min-w-0 cursor-pointer items-center justify-between gap-1.5 rounded-(--radius-control) border-0 border-transparent bg-transparent py-0 pr-2 pl-3 text-ui font-normal text-foreground whitespace-nowrap transition-colors outline-none select-none hover:bg-(--menu-hover) aria-expanded:bg-(--menu-hover) disabled:cursor-not-allowed disabled:opacity-50 dark:bg-transparent dark:hover:bg-(--menu-hover) pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:top-1/2 pointer-coarse:before:h-11 pointer-coarse:before:-translate-y-1/2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
 
 const fold = (text: string) => text.toLowerCase().replace(/[\s\-_.()（）·/]/g, '');
 
@@ -113,6 +116,7 @@ export function FilterPicker({
   popupClassName,
   rowClassName,
   align = 'start',
+  variant = 'tonal',
 }: {
   options: readonly PickOption[];
   value: string | null;
@@ -139,6 +143,7 @@ export function FilterPicker({
   popupClassName?: string;
   rowClassName?: string;
   align?: 'start' | 'end';
+  variant?: 'tonal' | 'ghost';
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState('');
@@ -187,7 +192,12 @@ export function FilterPicker({
         aria-label={label}
         {...(trigger === undefined ? {} : { render: trigger })}
         className={
-          trigger === undefined ? cn(PICKER_TRIGGER_CLS, triggerClassName) : triggerClassName
+          trigger === undefined
+            ? cn(
+                variant === 'ghost' ? PICKER_TRIGGER_GHOST_CLS : PICKER_TRIGGER_CLS,
+                triggerClassName,
+              )
+            : triggerClassName
         }
       >
         {trigger === undefined ? (
@@ -212,7 +222,7 @@ export function FilterPicker({
                 </>
               )}
             </span>
-            <ChevronDownIcon aria-hidden className="size-4 text-muted-foreground" />
+            <ChevronDownIcon aria-hidden className="size-4 text-content-secondary" />
           </>
         ) : (
           triggerContent
@@ -224,7 +234,7 @@ export function FilterPicker({
           align={align}
           sideOffset={6}
           collisionPadding={16}
-          className="isolate z-50"
+          className="isolate z-(--z-popover)"
         >
           <Combobox.Popup
             data-slot="select-content"

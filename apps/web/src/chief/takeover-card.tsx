@@ -1,4 +1,5 @@
 import { COMPUTER_HANDOFF_TIMEOUT_MS } from '@cairn/shared';
+import { Monitor } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useComputers } from '../api/hooks.js';
 import { clockTime } from '../api/mappers.js';
@@ -7,8 +8,8 @@ import { useComputerControl } from '../api/use-computer-control.js';
 import { useCanTakeOverBrowser, useOpenBrowserPane } from '../board/browser-pane.js';
 import { takeoverComputer } from '../board/machine-screen-target.js';
 import { useScreenControl } from '../board/screen-control.js';
-import { MessageBubble } from '../components/chat/message-bubble.js';
 import { NoticeLine } from '../components/chat/notice-line.js';
+import { NoticeBanner } from '../components/notice-banner.js';
 import { Button } from '../components/ui/button.js';
 import { MessageScrollerItem } from '../components/ui/message-scroller.js';
 import { toastError } from '../components/ui/toaster.js';
@@ -87,7 +88,6 @@ export function TakeoverCard({ item }: { item: TakeoverItem }) {
 function ActiveTakeoverCard({ item }: { item: TakeoverItem }) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
-  const waiting = true;
   const computersQ = useComputers(teamId, live, COMPUTERS_REFRESH_MS);
   const computer = takeoverComputer(computersQ.data ?? []);
   const browser = computer?.kind === 'browser';
@@ -95,7 +95,6 @@ function ActiveTakeoverCard({ item }: { item: TakeoverItem }) {
   const canTakeOverBrowser = useCanTakeOverBrowser();
   const control = useComputerControl({ teamId, computer: browser ? null : computer });
   const screen = useScreenControl(control);
-  const [_open, setOpen] = useState(false);
   const now = useIntervalNow(true, TICK_MS, false);
   const push = useDevicePushOff(teamId, true);
   const left = minutesLeft(item.startedAt, now);
@@ -111,42 +110,68 @@ function ActiveTakeoverCard({ item }: { item: TakeoverItem }) {
     : item.reason;
   const blocked = browser && online && !canTakeOverBrowser;
   const timeLeft = left !== null ? t('还剩 {n} 分钟', { n: left }) : null;
+  const statusFooter = !online ? (
+    <span>{computer === null ? t('尚未连接电脑') : t('电脑离线')}</span>
+  ) : blocked ? (
+    <span>{t('在桌面端或更宽的窗口里接管')}</span>
+  ) : control.failed ? (
+    <span className="text-destructive" data-testid="chief-takeover-failed">
+      {t('未能接管，电脑没有响应')}
+    </span>
+  ) : (
+    <span />
+  );
 
   return (
     <MessageScrollerItem style={{ contentVisibility: 'visible' }} className="mt-5">
-      <MessageBubble
-        side="coordinator"
+      <NoticeBanner
+        tone="waiting"
+        icon={Monitor}
         role="region"
         data-testid="chief-takeover"
         data-outcome={item.outcome}
         data-held={held ? 'true' : 'false'}
         aria-label={t('需要你登录')}
-        className="flex max-w-[min(100%,var(--container-reply-bubble))] flex-col gap-1 py-3"
+        className="w-reply-bubble max-w-full"
+        title={title}
+        body={meta !== '' ? meta : undefined}
+        footer={statusFooter}
+        actions={
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            className="pointer-coarse:h-11 pointer-coarse:px-4"
+            disabled={!online || blocked}
+            data-testid="chief-takeover-open"
+            onClick={() => {
+              if (browser) {
+                openBrowserPane(true);
+                return;
+              }
+              screen.want(true);
+            }}
+          >
+            {t('接管')}
+          </Button>
+        }
       >
-        <p className="m-0 flex items-center gap-2 text-ui font-title text-foreground">
-          {waiting && !held && (
-            <span
-              aria-hidden="true"
-              data-slot="needs-you-dot"
-              className="size-1.5 flex-none rounded-full bg-(--card-button)"
-            />
-          )}
-          {title}
-        </p>
-        {meta !== '' && <p className="m-0 text-ui text-content-secondary">{meta}</p>}
         {timeLeft !== null && (
-          <p className="m-0 text-ui text-content-secondary" data-testid="chief-takeover-time-left">
+          <p
+            className="m-0 mt-1 text-ui text-content-secondary"
+            data-testid="chief-takeover-time-left"
+          >
             {timeLeft}
           </p>
         )}
-        {waiting && push.off && (
-          <p className="m-0 text-ui text-content-secondary">
+        {push.off && (
+          <p className="m-0 mt-1 text-ui text-content-secondary">
             {t('这台设备未开启推送，可能无法收到下次提醒。')}{' '}
             <Button
               type="button"
               variant="link"
               size="sm"
-              className="h-auto p-0 text-ui"
+              className="relative h-auto p-0 text-ui"
               data-testid="chief-takeover-push-on"
               onClick={push.turnOn}
             >
@@ -154,43 +179,7 @@ function ActiveTakeoverCard({ item }: { item: TakeoverItem }) {
             </Button>
           </p>
         )}
-        {waiting && (
-          <div className="mt-2 flex flex-wrap items-center gap-3">
-            <Button
-              type="button"
-              size="sm"
-              className="pointer-coarse:h-11 pointer-coarse:px-4"
-              disabled={!online || blocked}
-              data-testid="chief-takeover-open"
-              onClick={() => {
-                if (browser) {
-                  openBrowserPane(true);
-                  return;
-                }
-                screen.want(true);
-                setOpen(true);
-              }}
-            >
-              {t('接管')}
-            </Button>
-            {!online ? (
-              <span className="text-ui text-content-secondary">
-                {computer === null ? t('尚未连接电脑') : t('电脑离线')}
-              </span>
-            ) : blocked ? (
-              <span className="text-ui text-content-secondary">
-                {t('在桌面端或更宽的窗口里接管')}
-              </span>
-            ) : (
-              control.failed && (
-                <span className="text-ui text-destructive" data-testid="chief-takeover-failed">
-                  {t('未能接管，电脑没有响应')}
-                </span>
-              )
-            )}
-          </div>
-        )}
-      </MessageBubble>
+      </NoticeBanner>
     </MessageScrollerItem>
   );
 }

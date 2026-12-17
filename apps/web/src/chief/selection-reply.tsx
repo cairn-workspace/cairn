@@ -12,6 +12,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { Popover } from '../components/ui/popover.js';
 import { Textarea } from '../components/ui/textarea.js';
@@ -36,11 +37,11 @@ interface Target {
 }
 
 const PILL_CLS =
-  'z-(--z-dialog) flex h-9 items-center gap-0.5 rounded-full bg-popover p-0.5 text-popover-foreground shadow-(--popover-edge) outline-hidden select-none';
+  'z-(--z-popover) flex h-9 items-center gap-0.5 rounded-full bg-popover p-0.5 text-popover-foreground shadow-(--popover-edge) outline-hidden select-none';
 const PILL_BUTTON_CLS =
   'cursor-pointer gap-1.5 rounded-full border-0 text-ui font-medium text-foreground hover:bg-menu-hover hover:text-foreground dark:hover:bg-menu-hover [&_svg]:text-content-secondary';
 const BOX_CLS =
-  'z-(--z-dialog) flex w-56 max-w-[calc(100vw-24px)] min-h-9 gap-2 bg-popover pr-1 pl-3 text-popover-foreground shadow-(--popover-edge) outline-hidden data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 duration-100';
+  'z-(--z-popover) flex w-56 max-w-[calc(100vw-24px)] min-h-9 gap-2 bg-popover pr-1 pl-3 text-popover-foreground shadow-(--popover-edge) outline-hidden data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 duration-100';
 
 function sourceOf(node: Node, container: HTMLElement): HTMLElement | null {
   const element = node instanceof HTMLElement ? node : node.parentElement;
@@ -259,7 +260,7 @@ export function SelectionReply({
           align="center"
           sideOffset={6}
           collisionPadding={12}
-          className="isolate z-(--z-dialog)"
+          className="isolate z-(--z-popover)"
         >
           <PopoverPrimitive.Popup
             ref={floatRef}
@@ -302,22 +303,26 @@ export function SelectionReply({
                   onKeyDown={onBoxKey}
                   className="max-h-24 min-h-5 flex-1 resize-none border-0 bg-transparent py-0.5 pr-0 pl-0.5 text-ui leading-5 text-foreground placeholder:text-content-faint shadow-none outline-hidden focus-visible:ring-0 md:text-ui dark:bg-transparent"
                 />
-                <Button
-                  type="button"
-                  variant={hasText ? 'primary' : 'secondary'}
-                  size="icon"
-                  data-testid="selection-quote-submit"
-                  aria-label={t('加入消息')}
-                  title={t('回车加入消息 · ⌘回车直接发送')}
-                  className="size-7 flex-none cursor-pointer rounded-full [&_svg:not([class*='size-'])]:size-3.5"
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => {
-                    onAddQuote(draft, text.trim());
-                    dismiss();
-                  }}
+                <IconTooltip
+                  label={t('回车加入消息 · ⌘回车直接发送')}
+                  trigger={
+                    <Button
+                      type="button"
+                      variant={hasText ? 'primary' : 'secondary'}
+                      size="icon"
+                      data-testid="selection-quote-submit"
+                      aria-label={t('加入消息')}
+                      className="size-7 flex-none cursor-pointer rounded-full [&_svg:not([class*='size-'])]:size-3.5"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => {
+                        onAddQuote(draft, text.trim());
+                        dismiss();
+                      }}
+                    />
+                  }
                 >
                   <CornerDownLeft aria-hidden strokeWidth={2} />
-                </Button>
+                </IconTooltip>
               </>
             ) : (
               <Button

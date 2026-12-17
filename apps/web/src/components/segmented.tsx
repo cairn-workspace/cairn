@@ -41,7 +41,7 @@ const TRACK_CLS =
   'inline-flex h-8 w-fit items-center justify-center gap-0.5 rounded-full bg-tonal p-0.5 text-foreground group-data-horizontal/tabs:h-8';
 
 const OPTION_HIT_CLS =
-  'pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:top-1/2 pointer-coarse:before:h-11 pointer-coarse:before:-translate-y-1/2';
+  'pointer-coarse:before:absolute pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-full pointer-coarse:before:min-h-11 pointer-coarse:before:min-w-11 pointer-coarse:before:-translate-x-1/2 pointer-coarse:before:-translate-y-1/2';
 
 const OPTION_CLS =
   "relative inline-flex h-7 flex-none items-center justify-center gap-1.5 rounded-full border-0 px-3 py-0 text-ui font-normal whitespace-nowrap text-foreground dark:text-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
@@ -65,10 +65,10 @@ const OPTION_UNDER_PILL_CLS =
   'z-[1] data-active:bg-transparent data-active:shadow-none dark:data-active:bg-transparent group-data-[variant=default]/tabs-list:data-active:shadow-none';
 
 const PILL_BASE_CLS =
-  'pointer-events-none absolute top-(--active-tab-top) left-(--active-tab-left) z-0 h-(--active-tab-height) w-(--active-tab-width) rounded-full';
+  'pointer-events-none absolute top-0 left-0 z-0 h-(--active-tab-height) w-(--active-tab-width) [transform:translate3d(var(--active-tab-left),var(--active-tab-top),0)] rounded-full';
 
 const PILL_TRANSITION_CLS =
-  '[transition:left_var(--dur-overlay)_var(--ease-out-strong),top_var(--dur-overlay)_var(--ease-out-strong),width_var(--dur-overlay)_var(--ease-out-strong),height_var(--dur-overlay)_var(--ease-out-strong)]';
+  'transition-[transform,width,height] duration-(--dur-overlay) ease-(--ease-out-strong)';
 
 const RADIO_PILL_CLS =
   'pointer-events-none absolute top-0 left-0 z-0 rounded-full transition-[transform,width] duration-(--dur-overlay) ease-(--ease-out-strong)';
@@ -111,6 +111,7 @@ export function SegmentedTabs<T extends string>({
   onPick?: (picked: T) => void;
 }) {
   const sliding = slide && !quiet;
+  const fullWidth = className?.split(/\s+/).includes('w-full') === true;
   const indicatorRef = useRef<HTMLSpanElement | null>(null);
   const stretchRef = useRef<HTMLSpanElement | null>(null);
   const prevSelectionRef = useRef<{ index: number; width: number } | null>(null);
@@ -175,6 +176,7 @@ export function SegmentedTabs<T extends string>({
             {...option.data}
             className={cn(
               optionClass(option),
+              fullWidth && 'flex-1',
               quiet ? QUIET_OPTION_CLS : sliding ? OPTION_UNDER_PILL_CLS : OPTION_SELECTED_FACE_CLS,
               optionHandle,
             )}
@@ -197,6 +199,7 @@ export function SegmentedRadio<T extends string>({
 }: SegmentedProps<T> & {
   label: string;
 }) {
+  const fullWidth = className?.split(/\s+/).includes('w-full') === true;
   const trackRef = useRef<HTMLDivElement>(null);
   const stretchRef = useRef<HTMLSpanElement>(null);
   const prevPillRef = useRef<{ left: number; width: number } | null>(null);
@@ -339,6 +342,7 @@ export function SegmentedRadio<T extends string>({
             {...option.data}
             className={cn(
               optionClass(option),
+              fullWidth && !wrapped && 'flex-1',
               RADIO_BUTTON_NEUTRAL_CLS,
               pill !== null ? OPTION_UNDER_PILL_CLS : OPTION_SELECTED_FACE_CLS,
               wrapped && 'rounded-(--radius-tile)',

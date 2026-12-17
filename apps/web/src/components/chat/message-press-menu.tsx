@@ -110,7 +110,7 @@ export function MessagePressMenu({
       <ContextMenuTrigger
         ref={body}
         render={children}
-        className={selecting ? 'select-text' : 'pointer-coarse:select-none'}
+        className={selecting ? 'select-text' : undefined}
         data-selecting={selecting ? '' : undefined}
         data-press-menu=""
         onPointerDown={() => {

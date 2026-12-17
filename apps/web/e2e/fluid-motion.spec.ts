@@ -230,15 +230,15 @@ test.describe('fluid motion system', () => {
     await expect(indicator).toBeVisible();
     const indicatorStyle = await indicator.evaluate((el) => ({
       timing: getComputedStyle(el).transitionTimingFunction,
-      leftBefore: getComputedStyle(el).left,
+      transformBefore: getComputedStyle(el).transform,
     }));
     expect(indicatorStyle.timing).toContain(MOTION_OUT_STRONG);
 
     await panel.getByRole('tab', { name: '已归档' }).click();
     // Wait on the indicator itself, not a timer: it leaves its old place once the tab change has painted.
     await expect
-      .poll(() => indicator.evaluate((el) => getComputedStyle(el).left))
-      .not.toBe(indicatorStyle.leftBefore);
+      .poll(() => indicator.evaluate((el) => getComputedStyle(el).transform))
+      .not.toBe(indicatorStyle.transformBefore);
   });
 
   test('direct-manipulation SidePanel resize tracks the pointer 1:1', async ({ page }) => {

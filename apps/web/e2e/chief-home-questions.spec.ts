@@ -759,7 +759,7 @@ for (const locale of ['zh', 'en'] as const) {
 }
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`the composer rests on the sheet in the popover fill: the resting e1 edge on every side, no floating shadow, unchanged by focus (${theme})`, async ({
+  test(`the composer rests on the sheet in the popover fill: resting e1 edge on pointer click, soft-glow focus ring on keyboard focus (${theme})`, async ({
     page,
   }) => {
     await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
@@ -781,6 +781,8 @@ for (const theme of ['light', 'dark'] as const) {
         el.parentElement?.append(probe);
         const material = getComputedStyle(probe);
         const want = { edge: visible(material.boxShadow), fill: material.backgroundColor };
+        probe.style.boxShadow = 'var(--focus-glow-surface)';
+        const wantFocusEdge = visible(getComputedStyle(probe).boxShadow).join(', ');
         probe.remove();
         const style = getComputedStyle(el);
         const edge = visible(style.boxShadow);
@@ -789,6 +791,7 @@ for (const theme of ['light', 'dark'] as const) {
           .map((layer) => Number.parseFloat(layer.replace(/rgba?\([^)]*\)/, '').trim().split(/\s+/)[2] ?? '0'));
         return {
           edge: edge.join(', '),
+          wantFocusEdge,
           restingEdge: edge.join(', ') === want.edge.join(', '),
           aroundEveryside: edge.some((layer) => / 0px 0px 0px 1px$/.test(layer)),
           noFloatingShadow: Math.max(0, ...blurs) <= 4,
@@ -798,8 +801,9 @@ for (const theme of ['light', 'dark'] as const) {
         };
       });
     const resting = await read();
-    expect({ ...resting, edge: undefined }).toEqual({
+    expect({ ...resting, edge: undefined, wantFocusEdge: undefined }).toEqual({
       edge: undefined,
+      wantFocusEdge: undefined,
       restingEdge: true,
       aroundEveryside: true,
       noFloatingShadow: true,
@@ -807,9 +811,13 @@ for (const theme of ['light', 'dark'] as const) {
       radius: '12px',
       height: 46,
     });
-    await composer.locator('[data-compose-target]').focus();
-    await expect(composer.locator('[data-compose-target]')).toBeFocused();
-    expect((await read()).edge).toBe(resting.edge);
+    const target = composer.locator('[data-compose-target]');
+    await target.focus();
+    await expect(target).toBeFocused();
+    expect((await read()).edge).toBe(resting.wantFocusEdge);
+    await target.click();
+    await expect(target).toBeFocused();
+    await expect.poll(async () => (await read()).edge).toBe(resting.edge);
   });
 }
 

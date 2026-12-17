@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useDelayedLoading } from '../hooks/use-delayed-loading.js';
 import { useI18n } from '../i18n/provider.js';
 import { X } from '../icons/index.js';
+import { IconTooltip } from './icon-tooltip.js';
 import { Button } from './ui/button.js';
 import {
   DIALOG_BODY_CLS,
@@ -223,20 +224,26 @@ export function DelayedDialogFallback({
           width: page ? 'var(--settings-w)' : dialogWidth(DIALOG_SHELL_SIZE[size]),
           ...(page ? { height: 'var(--settings-h)' } : {}),
         }}
-        className={`relative z-10 grid max-h-[calc(100vh-48px)] max-w-[calc(100%-2rem)] grid-rows-[auto_minmax(0,1fr)] overflow-hidden p-0 text-ui text-popover-foreground ${DIALOG_FACE}${page ? ' route-page-dialog h-(--settings-h)' : ''}`}
+        className={`relative z-10 grid max-h-[calc(100dvh-48px)] max-w-[calc(100%-2rem)] grid-rows-[auto_minmax(0,1fr)] overflow-hidden p-0 text-ui text-popover-foreground ${DIALOG_FACE}${page ? ' route-page-dialog h-(--settings-h)' : ''}`}
       >
         <div className={`${DIALOG_HEAD_CLS} items-center justify-between pr-4`}>
           <span className={DIALOG_TITLE_CLS}>{title}</span>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            tabIndex={-1}
-            aria-label={t('关闭')}
-            className="text-content-secondary hover:text-foreground"
-            onClick={onClose}
+          <IconTooltip
+            label={t('关闭')}
+            side="bottom"
+            trigger={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                tabIndex={-1}
+                aria-label={t('关闭')}
+                className="text-content-secondary hover:text-foreground"
+                onClick={onClose}
+              />
+            }
           >
             <X />
-          </Button>
+          </IconTooltip>
         </div>
         <div className={`${DIALOG_BODY_CLS} flex min-h-48 flex-col gap-4`}>
           <Skeleton className="h-5 w-32" />

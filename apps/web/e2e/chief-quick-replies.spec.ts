@@ -108,18 +108,21 @@ test('shows the latest reply suggestions under the reply as filled, keyboard-rea
     const css = getComputedStyle(el);
     const probe = document.createElement('div');
     probe.style.backgroundColor = 'var(--tonal)';
+    probe.style.borderTopColor = 'var(--border)';
     el.parentElement?.append(probe);
-    const tonal = getComputedStyle(probe).backgroundColor;
+    const probeCss = getComputedStyle(probe);
+    const tonal = probeCss.backgroundColor;
+    const border = probeCss.borderTopColor;
     probe.remove();
     return {
       height: el.getBoundingClientRect().height,
-      outline: css.borderTopColor,
+      outline: css.borderTopColor === border ? 'border' : css.borderTopColor,
       fill: css.backgroundColor === tonal ? 'tonal' : css.backgroundColor,
       round: Number.parseFloat(css.borderTopLeftRadius) >= el.getBoundingClientRect().height / 2,
       weight: css.fontWeight,
     };
   });
-  expect(look).toEqual({ height: 28, outline: 'rgba(0, 0, 0, 0)', fill: 'tonal', round: true, weight: '400' });
+  expect(look).toEqual({ height: 28, outline: 'border', fill: 'tonal', round: true, weight: '400' });
   const boxes = await chips(page).evaluateAll((els) => els.map((el) => el.getBoundingClientRect()));
   expect(Math.round(boxes[1]!.x - (boxes[0]!.x + boxes[0]!.width))).toBe(12);
   await first.focus();

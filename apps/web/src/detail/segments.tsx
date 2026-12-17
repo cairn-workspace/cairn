@@ -144,7 +144,7 @@ export function linkTaskNumbers(
 type StatusTone = 'working' | 'wait' | 'quiet' | 'fail';
 
 const TONE_INK: Record<StatusTone, string> = {
-  working: 'text-tint-working-ink',
+  working: 'text-running',
   wait: 'text-tint-wait-ink',
   quiet: 'text-tint-quiet-ink',
   fail: 'text-tint-fail-ink',
@@ -168,7 +168,7 @@ export function taskStatusInk(phase: Phase): string {
 }
 
 const TONE_TILE: Record<StatusTone, string> = {
-  working: 'bg-tint-working',
+  working: 'bg-tint-running',
   wait: 'bg-tint-wait',
   quiet: 'bg-tint-quiet',
   fail: 'bg-tint-fail',

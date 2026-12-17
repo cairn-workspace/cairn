@@ -1,5 +1,6 @@
 import { OWN_BROWSER_EXTENSION_URL } from '@cairn/shared';
-import { MessageBubble } from '../components/chat/message-bubble.js';
+import { Globe } from 'lucide-react';
+import { NoticeBanner } from '../components/notice-banner.js';
 import { Button } from '../components/ui/button.js';
 import { MessageScrollerItem } from '../components/ui/message-scroller.js';
 import type { ChiefStreamItem } from '../fixtures/records.js';
@@ -26,34 +27,21 @@ export function OwnBrowserSetupCard({ item }: { item: OwnBrowserSetupItem }) {
         : t('在扩展弹窗里点 Resume，然后回复继续');
   return (
     <MessageScrollerItem style={{ contentVisibility: 'visible' }} className="mt-5">
-      <MessageBubble
-        side="coordinator"
+      <NoticeBanner
+        tone="waiting"
+        icon={Globe}
         role="region"
         data-testid="chief-own-browser-setup"
         data-state={setup.state}
         aria-label={title}
-        className="flex max-w-[min(100%,var(--container-reply-bubble))] flex-col gap-1 py-3"
-      >
-        <p className="m-0 flex items-center gap-2 text-ui font-title text-foreground">
-          <span
-            aria-hidden="true"
-            data-slot="needs-you-dot"
-            className="size-1.5 flex-none rounded-full bg-(--card-button)"
-          />
-          {title}
-        </p>
-        <p className="m-0 text-ui text-content-secondary">{meta}</p>
-        {setup.state === 'pairing' && setup.code !== null && (
-          <p
-            className="m-0 mt-1 font-mono text-body text-foreground tabular-nums"
-            data-testid="chief-own-browser-setup-code"
-          >
-            {setup.code}
-          </p>
-        )}
-        {setup.state === 'not-connected' && (
-          <div className="mt-2 flex flex-wrap items-center gap-3">
+        className="w-reply-bubble max-w-full"
+        title={title}
+        body={meta}
+        footer={setup.state === 'not-connected' ? <span /> : undefined}
+        actions={
+          setup.state === 'not-connected' ? (
             <Button
+              variant="primary"
               size="sm"
               className="pointer-coarse:h-11 pointer-coarse:px-4"
               data-testid="chief-own-browser-setup-install"
@@ -62,9 +50,18 @@ export function OwnBrowserSetupCard({ item }: { item: OwnBrowserSetupItem }) {
             >
               {t('安装扩展')}
             </Button>
-          </div>
+          ) : undefined
+        }
+      >
+        {setup.state === 'pairing' && setup.code !== null && (
+          <p
+            className="m-0 mt-1 font-mono text-body text-foreground tabular-nums"
+            data-testid="chief-own-browser-setup-code"
+          >
+            {setup.code}
+          </p>
         )}
-      </MessageBubble>
+      </NoticeBanner>
     </MessageScrollerItem>
   );
 }

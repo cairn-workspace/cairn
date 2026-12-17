@@ -239,21 +239,23 @@ test('the dialog icon derives from the typed name until one is picked', async ({
   await expect(mark.locator('[data-project-icon-auto]')).toHaveCount(0);
 });
 
-test('the name input focus is the field ring: one --focus-ring border, no halo, not the UA default', async ({
+test('the name input focus is the field ring: one --focus-ring border, soft --focus-glow halo, not the UA default', async ({
   page,
 }) => {
   await page.goto(NEW_PROJECT);
   const name = page.locator('#prj-new-name');
   await name.click();
-  const ring = await name.evaluate((el) => {
+  const tokens = await name.evaluate((el) => {
     const probe = document.createElement('div');
     probe.style.color = 'var(--focus-ring)';
+    probe.style.boxShadow = 'var(--focus-glow)';
     el.ownerDocument.body.append(probe);
-    const color = getComputedStyle(probe).color;
+    const css = getComputedStyle(probe);
+    const result = { ring: css.color, glow: css.boxShadow };
     probe.remove();
-    return color;
+    return result;
   });
-  await expect.poll(() => name.evaluate((el) => getComputedStyle(el).borderTopColor)).toBe(ring);
+  await expect.poll(() => name.evaluate((el) => getComputedStyle(el).borderTopColor)).toBe(tokens.ring);
   const cs = await name.evaluate((el) => {
     const s = getComputedStyle(el);
     return {
@@ -264,7 +266,7 @@ test('the name input focus is the field ring: one --focus-ring border, no halo, 
   });
   expect(cs.visible).toBe(true);
   expect(cs.outline).toBe('none');
-  expect(cs.shadow).toBe('none');
+  expect(cs.shadow).toBe(tokens.glow);
 });
 
 // ——— submit + error face (live build, stubbed network) ———

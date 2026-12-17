@@ -12,6 +12,7 @@ import type { ApprovalCardModel, ApprovalField, ApprovalKind } from './approval-
 export interface ApprovalAction {
   label: string;
   testId: string;
+  disabled?: boolean;
   onClick: () => void;
 }
 
@@ -36,8 +37,8 @@ const KIND_ICON: Record<ApprovalKind, ComponentType<SVGProps<SVGSVGElement>>> = 
 
 const FOLD_LINES = 5;
 const FOLD_CHARS = 360;
-const ACTION_BUTTON_CLS = 'pointer-coarse:h-11 pointer-coarse:px-4';
-const INLINE_LINK_CLS = 'h-auto min-h-6 p-0 text-ui font-normal text-content-secondary';
+const ACTION_BUTTON_CLS = 'min-w-20 pointer-coarse:h-11 pointer-coarse:px-4';
+const INLINE_LINK_CLS = 'relative h-auto min-h-6 p-0 text-ui font-normal text-content-secondary';
 
 function variantAt(index: number, count: number): 'primary' | 'secondary' | 'ghost' {
   if (index === 0) return 'primary';
@@ -160,23 +161,32 @@ export function ApprovalCard({
         actions.length === 0
           ? undefined
           : actions
-              .map((action, index) => (
-                <Button
-                  key={action.testId}
-                  type="button"
-                  size="sm"
-                  variant={variantAt(index, actions.length)}
-                  className={ACTION_BUTTON_CLS}
-                  disabled={busy === null ? disabled : busy !== action.testId}
-                  aria-disabled={busy === action.testId || undefined}
-                  aria-busy={busy === action.testId || undefined}
-                  data-testid={action.testId}
-                  onClick={busy === null ? action.onClick : undefined}
-                >
-                  {busy === action.testId && <RingSpinner data-icon="inline-start" />}
-                  {action.label}
-                </Button>
-              ))
+              .map((action, index) => {
+                const isBusy = busy === action.testId;
+                return (
+                  <Button
+                    key={action.testId}
+                    type="button"
+                    size="sm"
+                    variant={variantAt(index, actions.length)}
+                    className={ACTION_BUTTON_CLS}
+                    disabled={
+                      busy === null ? disabled || action.disabled === true : busy !== action.testId
+                    }
+                    aria-disabled={isBusy || undefined}
+                    aria-busy={isBusy || undefined}
+                    data-testid={action.testId}
+                    onClick={busy === null ? action.onClick : undefined}
+                  >
+                    <span className="inline-grid place-items-center">
+                      <span className={cn('col-start-1 row-start-1', isBusy && 'invisible')}>
+                        {action.label}
+                      </span>
+                      {isBusy && <RingSpinner className="col-start-1 row-start-1 size-4" />}
+                    </span>
+                  </Button>
+                );
+              })
               .reverse()
       }
     >

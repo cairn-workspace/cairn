@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
@@ -325,16 +326,22 @@ export function TaskChangesPanel({
     >
       <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
         <div className="flex min-w-0 items-center gap-1.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={onClose}
-            aria-label={t('返回对话')}
-            className="size-7 shrink-0 md:hidden"
+          <IconTooltip
+            label={t('返回对话')}
+            side="bottom"
+            trigger={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onClose}
+                aria-label={t('返回对话')}
+                className="size-7 shrink-0 md:hidden"
+              />
+            }
           >
             <ChevronLeft aria-hidden="true" className="size-4" />
-          </Button>
+          </IconTooltip>
           {view.state === 'shipped' ? (
             <CheckCircle2 aria-hidden="true" className="size-3.5 shrink-0 text-(--diff-add-fg)" />
           ) : view.state === 'pull-request' ? (
@@ -361,17 +368,23 @@ export function TaskChangesPanel({
               <span className="text-destructive">-{totals.deletions}</span>
             </div>
           ) : null}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            data-testid="task-changes-close"
-            onClick={onClose}
-            aria-label={t('关闭改动面板')}
-            className="hidden size-7 shrink-0 text-content-secondary hover:text-foreground md:inline-flex"
+          <IconTooltip
+            label={t('关闭改动面板')}
+            side="bottom"
+            trigger={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                data-testid="task-changes-close"
+                onClick={onClose}
+                aria-label={t('关闭改动面板')}
+                className="hidden size-7 shrink-0 text-content-secondary hover:text-foreground md:inline-flex"
+              />
+            }
           >
             <X aria-hidden="true" className="size-3.5" />
-          </Button>
+          </IconTooltip>
         </div>
       </div>
 

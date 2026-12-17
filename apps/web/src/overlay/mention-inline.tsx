@@ -77,7 +77,7 @@ export function MentionInline({
               side="top"
               align="start"
               sideOffset={10}
-              className="isolate z-40"
+              className="isolate z-(--z-popover)"
             >
               <PopoverPrimitive.Popup
                 ref={listboxRef}
