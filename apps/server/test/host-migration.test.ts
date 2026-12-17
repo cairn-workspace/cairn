@@ -500,4 +500,23 @@ describe('host migration', () => {
       target.dispose();
     }
   });
+
+  test('import refuses an empty or non-archive bundle with 400 and says why', async () => {
+    const target = bootServer();
+    try {
+      const post = (body: string) =>
+        target.app.request('http://localhost/api/server/host-migration/import', {
+          method: 'POST',
+          body,
+        });
+      const empty = await post('');
+      expect(empty.status).toBe(400);
+      expect(((await empty.json()) as { error: string }).error).toBe('migration bundle is empty');
+      const garbage = await post('not-a-tar-gz');
+      expect(garbage.status).toBe(400);
+      expect(((await garbage.json()) as { error: string }).error).toContain('valid tar.gz');
+    } finally {
+      target.dispose();
+    }
+  });
 });
