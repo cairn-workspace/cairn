@@ -51,8 +51,7 @@ Scope: `apps/web/src/chief/`, `apps/web/src/detail/`, `apps/web/src/components/c
 
 ## Task references and chips
 
-- Task mentions stay inline prose (TaskWord, detail/segments.tsx, text-ui, StatusGlyph using --running, --tint-wait-ink, --tint-fail-ink, --menu-hover, 等「…」). Never print raw #n alone (C15).
-- Newly started tasks in one turn hang on TaskTrunk (chief/chief-task-trunk.tsx, chief-task-started, 已建任务) above the reply bubble via chief/task-ref-signal.ts.
+- Task mentions stay inline inside the conversation bubble (TaskWord, detail/segments.tsx, text-ui, StatusGlyph using --running, --tint-wait-ink, --tint-fail-ink, --menu-hover, 等「…」); never render a separate outer task-trunk layer above bubbles or print raw #n alone (C15). Newly started tasks not already named in prose appear as inline TaskWord chips inside the same reply bubble.
 
 ## Composer
 

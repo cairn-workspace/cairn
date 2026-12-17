@@ -832,7 +832,13 @@ export function terminalStatusValue(value: unknown): OarWorkerTerminalStatus | n
 }
 
 /** `limited`: the turn stopped on a usage limit and goes on once quota is back or the account is switched. */
-export type OarStreamBadgeStatus = 'running' | 'done' | 'failed' | 'cancelled' | 'limited';
+export type OarStreamBadgeStatus =
+  | 'running'
+  | 'waiting_merge'
+  | 'done'
+  | 'failed'
+  | 'cancelled'
+  | 'limited';
 
 export type OarStepTraceState = 'running' | 'settled' | 'interrupted';
 
@@ -842,6 +848,7 @@ export function effectiveWorkerStreamStatus(
 ): OarStreamBadgeStatus | null {
   if (taskPhase === 'failed') return 'failed';
   if (taskPhase === 'stopped' || taskPhase === 'closed') return 'cancelled';
+  if (taskPhase === 'waiting_merge') return badge === 'running' ? 'running' : 'waiting_merge';
   if (taskPhase === 'done') return 'done';
   return badge;
 }
@@ -855,7 +862,9 @@ export function stepTraceStateOf(input: {
   if (input.followedBy === 'content') return 'settled';
   const effective = effectiveWorkerStreamStatus(input.streamStatus ?? null, input.taskPhase);
   if (effective === 'failed' || effective === 'cancelled') return 'interrupted';
-  if (effective === 'done' || effective === 'limited') return 'settled';
+  if (effective === 'done' || effective === 'waiting_merge' || effective === 'limited') {
+    return 'settled';
+  }
   if (effective === 'running') return 'running';
   return 'settled';
 }

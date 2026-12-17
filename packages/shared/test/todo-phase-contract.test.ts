@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   canOrchestrate,
+  isEndedPhase,
+  isWaitingPhase,
   PHASE_VALUES,
   TODO_PHASE_CONTRACT,
   todoAllowsAction,
@@ -48,5 +50,15 @@ describe('TODO_PHASE_CONTRACT state-matrix invariants (s230)', () => {
     expect(todoAllowsAction('unknown_phase', 'complete')).toBe(false);
     expect(todoAllowsAction('unknown_phase', 'archive')).toBe(false);
     expect(todoLeftControl('unknown_phase')).toBe('status-icon');
+  });
+
+  it('waiting_merge belongs to needs_input, stays non-ended, and allows manual complete', () => {
+    expect(PHASE_VALUES).toContain('waiting_merge');
+    const contract = todoPhaseContract('waiting_merge' as (typeof PHASE_VALUES)[number]);
+    expect(contract.section).toBe('needs_input');
+    expect(contract.leftControl).toBe('checkbox');
+    expect(contract.allowedActions).toEqual(['complete', 'archive', 'open']);
+    expect(isWaitingPhase('waiting_merge')).toBe(true);
+    expect(isEndedPhase('waiting_merge')).toBe(false);
   });
 });

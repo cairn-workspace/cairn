@@ -216,7 +216,6 @@ export interface WorkerConversationProps extends OarWorkerStreamDependencies {
   onStreamStatus?: ((status: OarStreamBadgeStatus | null) => void) | undefined;
   /** The task's model picker (its override); null where the conversation belongs to no task. */
   model?: ModelControl | null | undefined;
-  /** What sits above the composer for this task's changes (`TaskShipBar`), from the stream it reads. */
   changes?:
     | ((stream: { records: readonly StreamRecord[]; running: boolean }) => ReactNode)
     | undefined;

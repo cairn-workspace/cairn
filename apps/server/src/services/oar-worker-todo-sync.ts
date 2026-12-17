@@ -2,8 +2,8 @@ import {
   formatAttachmentToken,
   formatGitReceiptLine,
   type GitReceipt,
+  gitReceiptOfStreamPayload,
   isEndedPhase,
-  latestGitReceipt,
   type OarSessionStatus,
   redactSecrets,
   type StreamRecord,
@@ -42,6 +42,35 @@ export function gitReceiptHasChanges(receipt: GitReceipt | null): boolean {
   if (receipt === null || receipt.headSha === null) return false;
   if (receipt.reason === 'no_changes' || receipt.reason === 'repo_missing') return false;
   return receipt.ahead > 0 || receipt.files.length > 0;
+}
+
+function latestGitReceiptEntry(
+  records: readonly StreamRecord[],
+): { receipt: GitReceipt; at: number } | null {
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    const record = records[index];
+    if (record?.kind !== 'tool') continue;
+    const receipt = gitReceiptOfStreamPayload(record.payload);
+    if (receipt !== null) return { receipt, at: record.at };
+  }
+  return null;
+}
+
+export function hasUnmergedRepoChanges(input: {
+  latestReceipt: { receipt: GitReceipt; at: number } | null;
+  settledShip: TaskShip | null;
+  hasRecordedChanges: boolean;
+}): boolean {
+  const { latestReceipt, settledShip, hasRecordedChanges } = input;
+  const receiptHasChanges = gitReceiptHasChanges(latestReceipt?.receipt ?? null);
+  if (!receiptHasChanges && !hasRecordedChanges) return false;
+  if (settledShip === null || settledShip.state !== 'shipped') return true;
+  if (latestReceipt === null || latestReceipt.receipt.ship !== undefined) return false;
+  if (!receiptHasChanges) return false;
+  if (settledShip.headSha !== undefined && latestReceipt.receipt.headSha === settledShip.headSha) {
+    return false;
+  }
+  return latestReceipt.at > settledShip.at;
 }
 
 const HEAD_RATIO = 0.75;
@@ -301,19 +330,24 @@ function completedWakePrompt(
   gitReceipt?: GitReceipt | null,
   ship?: TaskShip | null,
   ownerFollowup?: string | null,
+  targetPhase: 'waiting_merge' | 'done' = 'done',
 ): string {
   const sid = sessionId ? ` (sessionId=${sessionId})` : '';
   const settledShip = ship ?? gitReceipt?.ship ?? null;
   const shipLine = formatShipOutcomeLine(settledShip);
-  const hasUnmergedRepoChanges = gitReceiptHasChanges(gitReceipt ?? null) && settledShip == null;
+  const hasUnmerged = targetPhase === 'waiting_merge';
   const closingInstruction =
-    settledShip?.state === 'shipped'
+    settledShip?.state === 'shipped' && !hasUnmerged
       ? '本次合并/发货已成功完成：只用 1 句干脆简短的确认回复用户（例如：「已合并到 main（d11074f）。」或附上 PR 链接），严禁把功能改动摘要再重复写一遍。'
-      : hasUnmergedRepoChanges
+      : hasUnmerged
         ? '请先替用户把关：若该任务理应有实测凭证或遗留临时测试文件（如 summary.json），请直接静默调用 steer_task 让该会话补验或清理，暂不向用户报完工；确认靠谱后，用 1–2 句简练人话向用户汇总改动内容与关键验证结果（第一句点名这个任务），并在结尾用一句自然的短问句主动询问用户接下来如何处理（例如：「需要我现在合并到 main、提个 PR，还是继续调整？」），不要声称已合并或已上线。'
         : '请先替用户把关：若该任务理应有交付文件或实测凭证（如做幻灯片/表格/文档、改界面、跑代码），但 Worker 空口交差、预览明显有误或遗留临时测试文件（如 summary.json），请直接静默调用 steer_task 让该会话补验、修正或清理，暂不向用户报完工，也不要在用户聊天里暴露内部清理细节；确认靠谱后，在当前聊天框用 1–3 句精炼人话向用户汇总结果与关键取舍（第一句点名这个任务；交付状态不确定就说不确定，不要声称已合并或已上线）。';
+  const statusHeadline =
+    targetPhase === 'waiting_merge'
+      ? `任务 ${taskLink(record.id, record.title)}${sid} status=completed。Worker 已结束，有未合并改动，任务当前处于 waiting_merge（待合并）。`
+      : `任务 ${taskLink(record.id, record.title)}${sid} status=completed。Worker 已结束，任务已标为 done。`;
   return [
-    `任务 ${taskLink(record.id, record.title)}${sid} status=completed。Worker 已结束，任务已标为 done。`,
+    statusHeadline,
     ...(ownerFollowup != null
       ? [`用户在该任务输入框发送了追加指令：\n${bounded(ownerFollowup, sessionId)}`]
       : []),
@@ -366,7 +400,7 @@ function failedWakePrompt(
 function directTerminalPhase(
   deps: OarWorkerTodoSyncDeps,
   record: TodoRecord,
-  to: 'done' | 'failed' | 'stopped',
+  to: 'waiting_merge' | 'done' | 'failed' | 'stopped',
 ): TodoRecord | null {
   const at = nowMs();
   deps.db
@@ -377,8 +411,8 @@ function directTerminalPhase(
   const updated = getTodo(deps, record.id);
   if (updated === null) return null;
   deps.hub.publishTodoDoc(updated.teamId, updated);
-  if (to !== 'stopped') postThreadReport(deps, updated, to);
-  removeChiefWatches(deps, updated.teamId, [updated.id]);
+  if (to === 'done' || to === 'failed') postThreadReport(deps, updated, to);
+  if (to !== 'waiting_merge') removeChiefWatches(deps, updated.teamId, [updated.id]);
   return updated;
 }
 
@@ -435,6 +469,15 @@ export function settleOarWorkerTodoStopped(
   const row = linkedTodo(deps.db, sessionRow.id);
   if (row === undefined || row.teamId !== sessionRow.teamId) return null;
   if (row.phase === 'todo' || isEndedPhase(row.phase)) return getTodo(deps, row.id);
+  const ship = deps.db
+    .select({ ship: session.ship })
+    .from(session)
+    .where(eq(session.id, sessionRow.id))
+    .get()?.ship;
+  if (row.hasChanges && ship?.state !== 'shipped') {
+    if (row.phase === 'waiting_merge') return getTodo(deps, row.id);
+    return setTodoPhase(deps, row.id, 'waiting_merge', { lastRunAt: nowMs() }, { cause: 'stop' });
+  }
   return setTodoPhase(deps, row.id, 'stopped', { lastRunAt: nowMs() }, { cause: 'stop' });
 }
 
@@ -539,12 +582,16 @@ async function syncOarWorkerTodoStatusInner(
   }
   const resumedFromLive =
     options.fromStatus !== undefined && LIVE_OR_RESUMED_STATUSES.has(options.fromStatus);
-  const isSettledTodoPhase = (phase: string) => isEndedPhase(phase) || phase === 'failed';
+  const isSettledTodoPhase = (phase: string) =>
+    isEndedPhase(phase) || phase === 'failed' || phase === 'waiting_merge';
   const disposalAfterSettled = status === 'disposed' && isSettledTodoPhase(record.phase);
+  const duplicateCompleted =
+    status === 'completed' && !resumedFromLive && record.phase === 'waiting_merge';
   if (
     record.archivedAt !== null ||
     record.phase === 'closed' ||
     disposalAfterSettled ||
+    duplicateCompleted ||
     ((status === 'failed' || status === 'rate_limited') && record.phase === 'failed') ||
     (!resumedFromLive && (record.phase === status || isEndedPhase(record.phase)))
   ) {
@@ -563,12 +610,14 @@ async function syncOarWorkerTodoStatusInner(
     latestRecord.archivedAt !== null ||
     latestRecord.phase === 'closed' ||
     (status === 'disposed' && isSettledTodoPhase(latestRecord.phase)) ||
+    (status === 'completed' && !resumedFromLive && latestRecord.phase === 'waiting_merge') ||
     ((status === 'failed' || status === 'rate_limited') && latestRecord.phase === 'failed') ||
     (!resumedFromLive && (latestRecord.phase === status || isEndedPhase(latestRecord.phase)))
   ) {
     return latestRecord;
   }
-  const gitReceipt = latestGitReceipt(records);
+  const latestReceipt = latestGitReceiptEntry(records);
+  const gitReceipt = latestReceipt?.receipt ?? null;
   const receiptHasChanges = gitReceiptHasChanges(gitReceipt);
   let currentRecord = latestRecord;
   if (receiptHasChanges && !currentRecord.hasChanges) {
@@ -589,16 +638,24 @@ async function syncOarWorkerTodoStatusInner(
       record: currentRecord,
       threadId,
     });
-    if (canTransitionPhase(currentRecord.phase, 'done')) {
-      setTodoPhase(
-        deps,
-        currentRecord.id,
-        'done',
-        { lastRunAt: nowMs() },
-        { silentNotification: true, silentSettleThreadId: threadId },
-      );
-    } else {
-      directTerminalPhase(deps, currentRecord, 'done');
+    const unmerged = hasUnmergedRepoChanges({
+      latestReceipt,
+      settledShip,
+      hasRecordedChanges: currentRecord.hasChanges,
+    });
+    const completedPhase: 'waiting_merge' | 'done' = unmerged ? 'waiting_merge' : 'done';
+    if (currentRecord.phase !== completedPhase) {
+      if (canTransitionPhase(currentRecord.phase, completedPhase)) {
+        setTodoPhase(
+          deps,
+          currentRecord.id,
+          completedPhase,
+          { lastRunAt: nowMs() },
+          { silentNotification: true, silentSettleThreadId: threadId },
+        );
+      } else {
+        directTerminalPhase(deps, currentRecord, completedPhase);
+      }
     }
     enqueueCoalescedWorkerWake(deps, threadId, {
       todoId: currentRecord.id,
@@ -612,6 +669,7 @@ async function syncOarWorkerTodoStatusInner(
         gitReceipt,
         settledShip,
         ownerFollowup,
+        completedPhase,
       ),
       scopeProjectId: record.projectId,
     });
@@ -645,16 +703,20 @@ async function syncOarWorkerTodoStatusInner(
     body: failedWakePrompt(record, failure, gitReceipt, settledShip, ownerFollowup),
     scopeProjectId: record.projectId,
   });
-  if (canTransitionPhase(record.phase, 'failed')) {
-    setTodoPhase(
-      deps,
-      record.id,
-      'failed',
-      { lastRunAt: nowMs() },
-      { silentNotification: true, silentSettleThreadId: threadId, adoptedWakeStepId: wakeStepId },
-    );
-  } else {
-    directTerminalPhase(deps, record, 'failed');
+  const failedPhase: 'waiting_merge' | 'failed' =
+    settledShip?.state === 'failed' && currentRecord.hasChanges ? 'waiting_merge' : 'failed';
+  if (currentRecord.phase !== failedPhase) {
+    if (canTransitionPhase(currentRecord.phase, failedPhase)) {
+      setTodoPhase(
+        deps,
+        record.id,
+        failedPhase,
+        { lastRunAt: nowMs() },
+        { silentNotification: true, silentSettleThreadId: threadId, adoptedWakeStepId: wakeStepId },
+      );
+    } else {
+      directTerminalPhase(deps, currentRecord, failedPhase);
+    }
   }
   return getTodo(deps, record.id);
 }

@@ -65,6 +65,7 @@ function continuationTodo(
   const row = deps.db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
   const resumable =
     row?.phase === 'done' ||
+    row?.phase === 'waiting_merge' ||
     row?.phase === 'building' ||
     (options.afterTurn === true &&
       options.schedule === undefined &&

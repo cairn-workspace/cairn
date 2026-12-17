@@ -7,6 +7,7 @@ export const PHASE_VALUES = [
   'confirm',
   'building',
   'needs_input',
+  'waiting_merge',
   'done',
   'failed',
   'stopped',
@@ -65,6 +66,12 @@ export const TODO_PHASE_CONTRACT: Readonly<Record<Phase, TodoPhaseContractEntry>
     allowedActions: ['complete', 'archive', 'open'],
     primaryAction: 'open',
   },
+  waiting_merge: {
+    section: 'needs_input',
+    leftControl: 'checkbox',
+    allowedActions: ['complete', 'archive', 'open'],
+    primaryAction: 'open',
+  },
   done: {
     section: 'resolved',
     leftControl: 'status-icon',
@@ -112,6 +119,7 @@ export const PHASE_SEMANTICS: Readonly<Record<Phase, string>> = {
   confirm: UI_SHARED['phase.confirm.semantics'].zh,
   building: UI_SHARED['phase.building.semantics'].zh,
   needs_input: UI_SHARED['phase.needs_input.semantics'].zh,
+  waiting_merge: UI_SHARED['phase.waiting_merge.semantics'].zh,
   done: UI_SHARED['phase.done.semantics'].zh,
   failed: UI_SHARED['phase.failed.semantics'].zh,
   stopped: UI_SHARED['phase.stopped.semantics'].zh,
@@ -120,7 +128,7 @@ export const PHASE_SEMANTICS: Readonly<Record<Phase, string>> = {
 
 export const IN_PROGRESS_PHASES = ['queued', 'planning', 'building'] as const;
 
-export const WAITING_PHASES = ['confirm', 'needs_input'] as const;
+export const WAITING_PHASES = ['confirm', 'needs_input', 'waiting_merge'] as const;
 
 export function isWaitingPhase(phase: string): boolean {
   return (WAITING_PHASES as readonly string[]).includes(phase);
@@ -178,6 +186,7 @@ export function boardColumnFor(phase: Phase): BoardColumn | null {
       return BOARD_COLUMN_RUNNING;
     case 'confirm':
     case 'needs_input':
+    case 'waiting_merge':
     case 'failed':
       return BOARD_COLUMN_NEEDS_ATTENTION;
     case 'done':

@@ -20,11 +20,11 @@ describe('s298 scroll-fade bottom smudge, honest task trunk & zh-CN copy regress
     expect(motionCss).toContain('.scroll-fade-top');
   });
 
-  it('TaskBranch does not render completed checkmark while Coordinator turn is still live', () => {
-    const trunkSrc = readFileSync(
-      resolve(__dirname, '../src/chief/chief-task-trunk.tsx'),
+  it('TaskWord does not render completed checkmark while Coordinator turn is still live', () => {
+    const segmentsSrc = readFileSync(
+      resolve(__dirname, '../src/detail/segments.tsx'),
       'utf8',
     );
-    expect(trunkSrc).toContain("const displayPhase = live && glance.phase === 'done' ? 'building' : glance.phase;");
+    expect(segmentsSrc).toContain("const displayPhase = live && rawPhase === 'done' ? 'building' : rawPhase;");
   });
 });

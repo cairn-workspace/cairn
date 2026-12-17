@@ -22,8 +22,6 @@ import { DIFF_GUTTER_CLS, DIFF_LINE_SKIN, diffLineGlyph } from '../lib/diff-form
 import { truncateMiddle } from '../lib/truncate-middle.js';
 import type { TaskShipView } from './task-ship.js';
 
-export type ChangesUiMode = 'before' | 'optionB';
-
 export type ChangesDiffLineKind = keyof typeof DIFF_LINE_SKIN;
 
 export interface ChangesDiffLine {
@@ -67,13 +65,6 @@ export interface TaskChangesToggleProps {
   view: TaskShipView;
   open: boolean;
   onToggle: () => void;
-}
-
-export function readChangesUiMode(): ChangesUiMode {
-  if (typeof window === 'undefined') return 'optionB';
-  const raw = new URLSearchParams(window.location.search).get('changesUi');
-  if (raw === 'before') return 'before';
-  return 'optionB';
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -207,14 +198,13 @@ function resolvePanelFiles(
 function summarizeStatus(view: TaskShipView, fileCount: number, t: TFunc): string {
   switch (view.state) {
     case 'ready':
-      return fileCount > 0 ? t('{count} 个改动文件', { count: fileCount }) : t('改动文件');
+      return fileCount > 0 ? t('{count} 个改动文件 · 待合并', { count: fileCount }) : t('待合并');
     case 'shipping':
-      return fileCount > 0
-        ? t('{count} 个改动文件 · 处理中', { count: fileCount })
-        : t('改动处理中');
+      return view.target ? t('正在合并到 {target}', { target: view.target }) : t('正在合并');
     case 'shipped': {
+      const base = view.target ? t('已合并到 {target}', { target: view.target }) : t('已合并');
       const shortSha = view.headSha ? view.headSha.slice(0, 7) : null;
-      return shortSha ? t('已交付 · {sha}', { sha: shortSha }) : t('已交付');
+      return shortSha ? `${base} · ${shortSha}` : base;
     }
     case 'pull-request': {
       const prNum = extractPrNumber(view.prUrl);
@@ -222,8 +212,8 @@ function summarizeStatus(view: TaskShipView, fileCount: number, t: TFunc): strin
     }
     case 'failed':
       return fileCount > 0
-        ? t('{count} 个改动文件 · 交付失败', { count: fileCount })
-        : t('交付失败');
+        ? t('{count} 个改动文件 · 未能合并', { count: fileCount })
+        : t('未能合并');
   }
 }
 
@@ -235,10 +225,12 @@ export function TaskChangesToggle({ view, open, onToggle }: TaskChangesTogglePro
     view.state === 'failed'
       ? 'bg-destructive'
       : view.state === 'shipping'
-        ? 'bg-foreground animate-pulse'
+        ? 'bg-running animate-pulse'
         : view.state === 'ready'
-          ? 'bg-(--diff-add-fg)'
-          : null;
+          ? 'bg-(--waiting-ink)'
+          : view.state === 'shipped'
+            ? 'bg-(--diff-add-fg)'
+            : null;
 
   return (
     <Button

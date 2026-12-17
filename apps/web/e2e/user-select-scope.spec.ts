@@ -88,7 +88,6 @@ test('C40: desktop chat, sidebar and tasks drawer keep chrome unselectable while
 
   expect(await computedUserSelect(page.locator('body'))).toBe('none');
   expect(await computedUserSelect(page.locator('.board-sidebar'))).toBe('none');
-  expect(await computedUserSelect(page.getByTestId('chief-task-ref'))).toBe('none');
   expect(await computedUserSelect(page.getByTestId('chief-question-option-0-0'))).toBe('none');
   expect(await computedUserSelect(page.getByTestId('chief-composer-placeholder'))).toBe('none');
 

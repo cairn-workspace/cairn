@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { canMarkDone } from '../src/board/use-mark-done.js';
 import { probeTodo } from '../src/fixtures/core.js';
 
-const OPEN = ['todo', 'queued', 'planning', 'confirm', 'building', 'needs_input'];
+const OPEN = ['todo', 'queued', 'planning', 'confirm', 'building', 'needs_input', 'waiting_merge'];
 
 describe('canMarkDone', () => {
   for (const phase of PHASE_VALUES) {

@@ -9,6 +9,7 @@ export function replyDeliveryOf(phase: Phase): ThreadReplyDelivery | null {
       return 'restart';
     case 'building':
     case 'needs_input':
+    case 'waiting_merge':
     case 'done':
       return 'steer';
     default:

@@ -673,11 +673,13 @@ function ReplyGroup({
   highlighted,
   surface,
   run,
+  trailing,
 }: {
   group: ChatBubbleGroup;
   highlighted: boolean;
   surface: ReplySurface | undefined;
   run: BubbleRun | undefined;
+  trailing?: ReactNode;
 }) {
   const content = group.bubble ? (
     <div
@@ -687,6 +689,7 @@ function ReplyGroup({
       {...(highlighted ? { 'data-reply-highlight': '' } : {})}
     >
       <MarkdownBlocks blocks={group.blocks} depth={0} flow="bubble" spaced={group.spaced} />
+      {trailing}
     </div>
   ) : (
     <MarkdownBlocks blocks={group.blocks} depth={0} flow="bubble" spaced={group.spaced} />
@@ -726,6 +729,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   filePaths,
   surface,
   run,
+  trailing,
 }: {
   text: string;
   fileMessageId?: string | undefined;
@@ -734,6 +738,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   surface?: ReplySurface;
   run?: BubbleRun | undefined;
   highlight?: (group: ChatBubbleGroup) => boolean;
+  trailing?: ReactNode;
 }) {
   const conversationId = useContext(WorkspaceFileConversationContext);
   const fileSource = useMemo(
@@ -753,6 +758,13 @@ export const ChatMarkdown = memo(function ChatMarkdown({
     () => (groups === null ? [] : groups.map((group) => surface !== undefined && group.bubble)),
     [groups, surface],
   );
+  const lastBubbleIndex = useMemo(() => {
+    if (groups === null) return -1;
+    for (let i = groups.length - 1; i >= 0; i -= 1) {
+      if (groups[i]?.bubble) return i;
+    }
+    return -1;
+  }, [groups]);
   const runOf = (index: number): BubbleRun | undefined => {
     if (!painted[index]) return undefined;
     const joinsAbove =
@@ -779,8 +791,14 @@ export const ChatMarkdown = memo(function ChatMarkdown({
             highlighted={highlight?.(group) === true}
             surface={surface}
             run={runOf(i)}
+            trailing={i === lastBubbleIndex ? trailing : undefined}
           />
         ))}
+        {trailing != null && lastBubbleIndex === -1 && (
+          <div className="relative w-fit max-w-full" data-slot="reply-block" data-bubble="true">
+            {surface !== undefined ? surface(trailing, undefined) : trailing}
+          </div>
+        )}
       </div>
     ) : (
       <MarkdownBlocks blocks={blocks ?? []} depth={0} flow="prose" />

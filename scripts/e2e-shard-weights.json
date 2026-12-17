@@ -67,7 +67,6 @@
   "chief-send-dead-turn.spec.ts": 14500,
   "chief-send-retry.spec.ts": 21542,
   "chief-stream-markdown.spec.ts": 25357,
-  "chief-task-ref-grow.spec.ts": 8900,
   "chief-task-trunk.spec.ts": 4474,
   "chief-thinking-collapse.spec.ts": 4000,
   "chief-turn-error.spec.ts": 27806,

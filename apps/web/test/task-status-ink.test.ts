@@ -13,6 +13,7 @@ describe('waiting status ink uses amber V5 tokens', () => {
   test('taskStatusInk returns text-tint-wait-ink for waiting phases', () => {
     expect(taskStatusInk('needs_input')).toBe('text-tint-wait-ink');
     expect(taskStatusInk('confirm')).toBe('text-tint-wait-ink');
+    expect(taskStatusInk('waiting_merge')).toBe('text-tint-wait-ink');
   });
 
   test('TaskTile uses bg-tint-wait and never the retired --task-wait- token', () => {
@@ -25,6 +26,8 @@ describe('waiting status ink uses amber V5 tokens', () => {
     const samples: TodoRecord[] = [
       todo({ phase: 'needs_input' }),
       todo({ phase: 'confirm' }),
+      todo({ phase: 'waiting_merge' }),
+      todo({ phase: 'waiting_merge', ship: { state: 'failed', reason: 'push rejected', at: 1 } }),
       todo({ phase: 'building' }),
       todo({ phase: 'queued', section: 'working' }),
       todo({ phase: 'queued', section: 'up_next' }),

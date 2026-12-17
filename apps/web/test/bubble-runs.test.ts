@@ -30,7 +30,7 @@ describe('bubbleRuns', () => {
     ]);
   });
 
-  it('a time divider, a status row, or a reply with leading task chrome breaks the run while hidden subagent tools do not', () => {
+  it('a time divider or a status row breaks the run while replies with inline started tasks and hidden subagent tools join naturally', () => {
     const taskRobot: GroupedRow['item'] = { kind: 'robot', paragraphs: [], seconds: '' };
     const subagentRobot: GroupedRow['item'] = {
       kind: 'robot',
@@ -62,11 +62,11 @@ describe('bubbleRuns', () => {
       false,
       false,
       false,
-      false,
+      true,
       true,
     ]);
-    expect(runs[4]).toEqual({ joinsPrev: false, joinsNext: false });
-    expect(runs[5]).toEqual({ joinsPrev: false, joinsNext: true });
+    expect(runs[4]).toEqual({ joinsPrev: false, joinsNext: true });
+    expect(runs[5]).toEqual({ joinsPrev: true, joinsNext: true });
     expect(runs[6]).toEqual({ joinsPrev: true, joinsNext: false });
   });
 
@@ -116,13 +116,13 @@ describe('bubbleRuns', () => {
     });
   });
 
-  it('breaks the run on both sides when a reply starts with a task trunk', () => {
+  it('keeps consecutive replies joined even when the second reply carries inline started tasks', () => {
     const r1: GroupedRow['item'] = { kind: 'robot', id: 'r1', markdown: 'one', seconds: '' };
     const r2: GroupedRow['item'] = { kind: 'robot', id: 'r2', markdown: 'two', seconds: '' };
     const runs = bubbleRuns(rows([r1, r2]), null, { startedBy: new Map([[r2, ['todo-1']]]) });
     expect(runs).toEqual([
-      { joinsPrev: false, joinsNext: false },
-      { joinsPrev: false, joinsNext: false },
+      { joinsPrev: false, joinsNext: true },
+      { joinsPrev: true, joinsNext: false },
     ]);
   });
 
