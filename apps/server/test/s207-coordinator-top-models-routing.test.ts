@@ -108,7 +108,7 @@ describe('s207 Coordinator & Worker routing via team_top_models (常用模型)',
     });
   });
 
-  it('supports explicit dispatch_task(model) override, removes profile & list_profiles, and auto-adds named models to team_top_models', async () => {
+  it('supports explicit dispatch_task(model) override, removes profile & list_profiles, and leaves team_top_models to the owner', async () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
 
@@ -161,10 +161,9 @@ describe('s207 Coordinator & Worker routing via team_top_models (常用模型)',
     })) as { workerSessionId: string; status: string };
     expect(res.workerSessionId).toBeTruthy();
 
-    const updatedTop = readTopModels(s.db, s.team.id).models ?? [];
-    expect(
-      updatedTop.some((m) => m.provider === 'openrouter' && m.modelId === 'qwen-3-coder'),
-    ).toBe(true);
+    expect(readTopModels(s.db, s.team.id).models).toEqual([
+      { provider: 'anthropic-ultra', modelId: 'claude-sonnet-5-5', thinkingLevel: null },
+    ]);
 
     const workerEvent = sentEvents.find(
       (e) => typeof e === 'object' && e !== null && (e as { type?: string }).type === 'oar.worker',
