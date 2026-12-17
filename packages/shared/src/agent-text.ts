@@ -10,6 +10,11 @@ export const AGENT_MAIL_READ_LABEL = '邮件: read';
 
 export const AGENT_TURN_END_REASON = '回合已结束';
 
+export const OAR_TASK_ENDED_REASON = '任务已结束';
+
+export const OAR_WORKER_ASK_PARKED_REASON =
+  'No answer yet. The question card remains open for the owner; when they answer, this same session resumes with their answer. End this turn quietly now without repeating the question, options, or attachments; do not keep waiting.';
+
 export const AGENT_ASK_PARKED_REASON =
   '用户还没有回答。问题已留在用户的待办和对话里，用户回答后会开新一轮把问题和答复一起带给你。请现在简短说明在等用户回答，然后结束本轮，不要继续等待。';
 

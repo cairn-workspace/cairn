@@ -1,4 +1,8 @@
-import { AGENT_ASK_CLOSED_BY_MESSAGE_REASON } from '@cairn/shared';
+import {
+  AGENT_ASK_CLOSED_BY_MESSAGE_REASON,
+  AGENT_TURN_END_REASON,
+  OAR_TASK_ENDED_REASON,
+} from '@cairn/shared';
 import { cn } from 'cn';
 import { Ban, CircleCheck } from 'lucide-react';
 import { useEffect } from 'react';
@@ -26,7 +30,11 @@ export function QuestionReceipt({
   const unanswered =
     item.status === 'cancelled' && item.cancelReason === AGENT_ASK_CLOSED_BY_MESSAGE_REASON
       ? t('已在对话里回复')
-      : t('已跳过');
+      : item.status === 'cancelled' && item.cancelReason === OAR_TASK_ENDED_REASON
+        ? t('任务已结束')
+        : item.status === 'cancelled' && item.cancelReason === AGENT_TURN_END_REASON
+          ? t('回合已结束')
+          : t('已跳过');
   const lines = item.questions.map((question, n) => ({
     question,
     answer: answerLineOf(item.answers?.[n]),
@@ -48,7 +56,7 @@ export function QuestionReceipt({
                 data-testid="chief-question-receipt-question"
                 className="min-w-0 truncate [&_p]:m-0 [&_p]:inline"
               >
-                <ChatMarkdown text={question.question} />
+                <ChatMarkdown text={question.question} inlineOnly />
               </div>
             </div>
             {answer !== '' && (
@@ -76,7 +84,7 @@ export function QuestionReceipt({
                 data-testid="chief-question-receipt-question"
                 className="text-ui text-content-secondary [&_p]:m-0 [&_p]:inline"
               >
-                <ChatMarkdown text={question.question} />
+                <ChatMarkdown text={question.question} inlineOnly />
               </span>
               <span
                 data-testid="chief-question-receipt-answer"

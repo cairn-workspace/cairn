@@ -54,6 +54,7 @@ import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { attachmentIdsInUserText, normalizeAttachmentIdRef } from './attachment-authorization.js';
 import { restoreChiefWatchForWorkerSession } from './chief/watch-store.js';
+import { ASK_CLOSED_BY_MESSAGE_REASON, closeTaskCardsForSession } from './chief-question-store.js';
 import { coalesceClientMessage } from './client-message.js';
 import { harnessRuntimeForTeamProvider, missingCapabilityItems } from './dispatch-eligibility.js';
 import { projectRepoRef, readLocalCheckoutOriginUrl } from './git.js';
@@ -3181,6 +3182,30 @@ function listPendingFollowupsForSession(db: Db, sessionId: string): FollowupRow[
     .all() as FollowupRow[];
 }
 
+const QUESTION_FOLLOWUP_PREFIXES = ['question-answer-', 'question-cancel-'] as const;
+
+function isQuestionOutcomeClientMessageId(clientMessageId: string): boolean {
+  return QUESTION_FOLLOWUP_PREFIXES.some((prefix) => clientMessageId.startsWith(prefix));
+}
+
+export function hasPendingQuestionFollowup(db: Db, sessionId: string): boolean {
+  return listPendingFollowupsForSession(db, sessionId).some((row) =>
+    isQuestionOutcomeClientMessageId(row.clientMessageId),
+  );
+}
+
+export function deliverParkedQuestionOutcome(
+  deps: OarWorkerDispatchDeps,
+  input: { sessionId: string; prompt: string; clientMessageId: string },
+): Promise<{ ok: true; queued?: boolean }> {
+  return relayOarWorkerInput(
+    deps,
+    input.sessionId,
+    { text: input.prompt, clientMessageId: input.clientMessageId },
+    { origin: 'user' },
+  );
+}
+
 function listQueuedFollowupsForMachine(db: Db, machineId: string): FollowupRow[] {
   return db
     .select()
@@ -3968,6 +3993,14 @@ export async function relayOarWorkerInput(
   if (machineId === null) throw new HttpError(409, 'OAR session has no runner.');
 
   const clientMessageId = body.clientMessageId ?? `auto-${newRecordId()}`;
+  if (!isQuestionOutcomeClientMessageId(clientMessageId)) {
+    closeTaskCardsForSession(
+      { db: deps.db, ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}) },
+      sessionId,
+      ASK_CLOSED_BY_MESSAGE_REASON,
+      { includeParked: true, parkedOnly: true },
+    );
+  }
   const existing = getFollowup(deps.db, sessionId, clientMessageId);
   if (existing) {
     const runnerOnline = deps.machineHub.isConnected(machineId);

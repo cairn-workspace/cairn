@@ -1069,3 +1069,81 @@ test('the tab title stops counting the question once it is skipped', async ({ pa
   await expect.poll(() => cancelled.length, { timeout: 8000 }).toBe(1);
   await expect(page).toHaveTitle('Cairn');
 });
+
+test('embedded attachment tokens never render images or prototype cards inside QuestionCard', async ({
+  page,
+}) => {
+  const pngBytes = Buffer.from(
+    '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+    'hex',
+  );
+  const state = {
+    threads: [THREAD],
+    messages: [
+      { id: 'request', role: 'user', content: '对比一下三个展示方案', createdAt: 10 },
+      {
+        id: 'worker-attach-1',
+        role: 'assistant',
+        content: '![对比图](attachment:t1/compare.png)',
+        createdAt: 15,
+      },
+      {
+        id: 'worker-attach-2',
+        role: 'assistant',
+        content: '![交互原型](attachment:t1/proto.html)',
+        createdAt: 16,
+      },
+      question(
+        'ask-0000000a',
+        '展示方案',
+        [
+          '任务改完代码、等待你确认合并时，不再自动标为「已完成」。先看对比图或点开交互原型试玩 A / B / C，再选你更喜欢哪种展示方式：',
+          '',
+          '![对比图](attachment:t1/compare.png)',
+          '',
+          '![交互原型](attachment:t1/proto.html)',
+        ].join('\n'),
+        [
+          {
+            label: '方案 A：并入顶部「待你处理」区 · 琥珀色「待合并」',
+            description: '把「待你回答」升级为「待你处理」，阻塞提问与未合并代码同区置顶',
+            recommended: true,
+          },
+          {
+            label: '方案 B：独立「待合并」分组 · 钢蓝色标签',
+            description: '在「待你回答」和「进行中」之间单开分组，与提问彻底隔开',
+          },
+          {
+            label: '方案 C：留在「进行中」 · 静止「待合并」标签',
+            description: '不占顶部提问区也不开新分组',
+          },
+        ],
+      ),
+    ],
+    todos: [],
+  };
+  await mockLive(page, state, (path, route) => {
+    if (path.includes('/attachments/')) {
+      if (path.endsWith('.html')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'text/html; charset=utf-8',
+          body: '<!doctype html><html><body><h1>Interactive Prototype</h1></body></html>',
+        });
+      }
+      return route.fulfill({ status: 200, contentType: 'image/png', body: pngBytes });
+    }
+    return undefined;
+  });
+  await page.goto('/app');
+  const card = cardA(page);
+  await expect(card).toBeVisible();
+  await expect(card.getByTestId('chief-question-text')).toContainText(
+    '先看对比图或点开交互原型试玩 A / B / C',
+  );
+  await expect(card.locator('.chat-md-attachment')).toHaveCount(0);
+  await expect(card.locator('img')).toHaveCount(0);
+  await expect(card.getByTestId('chief-question-option-0-0')).toBeVisible();
+  await expect(card.getByTestId('chief-question-option-0-1')).toBeVisible();
+  await expect(card.getByTestId('chief-question-option-0-2')).toBeVisible();
+});

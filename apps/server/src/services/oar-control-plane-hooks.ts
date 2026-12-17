@@ -5,7 +5,9 @@ import {
   type HelperPolicy,
   type NotificationRecord,
   type NotificationType,
+  OAR_TASK_ENDED_REASON,
   redactSecrets,
+  sanitizeAskUserQuestions,
   stripUnsafeRecommendations,
   type UserRecord,
 } from '@cairn/shared';
@@ -111,6 +113,7 @@ export function forwardOarQuestion(
     record: OarQuestionStreamRecord;
     sessionId?: string;
     parentChiefThreadId?: string | null;
+    createdAt?: number;
   },
 ): OarQuestionForwardResult {
   const { record } = input;
@@ -167,7 +170,7 @@ export function forwardOarQuestion(
     kind: ASK_USER_QUESTION_KIND,
     requestId: record.requestId,
     status: 'pending',
-    questions: stripUnsafeRecommendations(record.questions),
+    questions: sanitizeAskUserQuestions(stripUnsafeRecommendations(record.questions)),
     answers: null,
     ...(record.provenance !== undefined ? { provenance: record.provenance } : {}),
     askedFor: [
@@ -185,7 +188,7 @@ export function forwardOarQuestion(
       role: 'assistant',
       content: JSON.stringify(content),
       projectId: thread.projectId ?? null,
-      createdAt: nowMs(),
+      createdAt: input.createdAt ?? nowMs(),
     })
     .onConflictDoNothing()
     .run();
@@ -354,11 +357,15 @@ export function oarQuestionAnswerText(content: {
   ].join('\n');
 }
 
-export const OAR_TASK_ENDED_REASON = '任务已结束';
+export { OAR_TASK_ENDED_REASON };
 
 /** A session's pending cards belong to the task: they close only when it ends. */
-export function closeOarWorkerCardsForSession(deps: StoreDeps, sessionId: string): number {
-  return closeTaskCardsForSession(deps, sessionId, OAR_TASK_ENDED_REASON);
+export function closeOarWorkerCardsForSession(
+  deps: StoreDeps,
+  sessionId: string,
+  options: { includeParked?: boolean } = {},
+): number {
+  return closeTaskCardsForSession(deps, sessionId, OAR_TASK_ENDED_REASON, options);
 }
 
 export interface OarApprovalStreamRecord {

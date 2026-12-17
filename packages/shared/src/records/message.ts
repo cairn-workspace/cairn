@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { agentTodoItemSchema } from '../agent-todo.js';
 import {
+  renderAttachmentRefsToLabels,
+  stripAttachmentTokensForQuestion,
+} from '../attachment-token.js';
+import {
   AFFIRMATIVE_OPTION_ZH,
   NEGATED_ACTION_ZH,
   UNSAFE_DESCRIPTION_ACTION_ZH,
@@ -401,6 +405,38 @@ export function stripAllRecommendations(questions: readonly AskUserQuestion[]): 
     ...question,
     options: question.options.map(({ recommended: _removed, ...rest }) => rest),
   }));
+}
+
+export function sanitizeAskUserQuestions(questions: readonly AskUserQuestion[]): AskUserQuestion[] {
+  return questions.map((question) => {
+    const cleanedQuestion = stripAttachmentTokensForQuestion(question.question);
+    const fallbackQuestion =
+      cleanedQuestion !== ''
+        ? cleanedQuestion
+        : renderAttachmentRefsToLabels(question.question).trim() || question.header;
+    return {
+      ...question,
+      question: fallbackQuestion,
+      options: question.options.map((option, index) => {
+        const cleanedLabel =
+          stripAttachmentTokensForQuestion(option.label) ||
+          renderAttachmentRefsToLabels(option.label).trim() ||
+          `${question.header} #${index + 1}`;
+        const cleanedDescription =
+          option.description === undefined
+            ? undefined
+            : stripAttachmentTokensForQuestion(option.description);
+        const { description: _drop, ...rest } = option;
+        return {
+          ...rest,
+          label: cleanedLabel,
+          ...(cleanedDescription !== undefined && cleanedDescription !== ''
+            ? { description: cleanedDescription }
+            : {}),
+        };
+      }),
+    };
+  });
 }
 
 export const askUserAnswerSchema = z

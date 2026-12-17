@@ -1,6 +1,7 @@
 import type { AccountVendor, GitIdentity, SecretBox, TodoRecord } from '@cairn/shared';
 import type { Logger } from 'pino';
 import type { Db } from '../db/client.js';
+import type { ConversationStreamHub } from './events.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 
@@ -20,6 +21,7 @@ export interface OarWorkerDispatchDeps {
   secretBox: SecretBox;
   dataDir?: string | undefined;
   hub?: OarWorkerTeamHub | undefined;
+  convHub?: ConversationStreamHub | undefined;
   logger?: Pick<Logger, 'warn'>;
   commitIdentity?: GitIdentity | undefined;
   /** Clears a quota wait so an owner follow-up can resume a rate-limited session. */

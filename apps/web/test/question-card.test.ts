@@ -137,4 +137,22 @@ describe('an answered question leaves one receipt', () => {
     const html = page(createElement(QuestionReceipt, { item: { ...ask(), status: 'cancelled' } }));
     expect(text(html)).toContain('已跳过');
   });
+
+  test('a question closed because the task or turn ended does not claim the owner skipped it', () => {
+    const taskEnded = page(
+      createElement(QuestionReceipt, {
+        item: { ...ask(), status: 'cancelled', cancelReason: '任务已结束' },
+      }),
+    );
+    expect(text(taskEnded)).toContain('任务已结束');
+    expect(text(taskEnded)).not.toContain('已跳过');
+
+    const turnEnded = page(
+      createElement(QuestionReceipt, {
+        item: { ...ask(), status: 'cancelled', cancelReason: '回合已结束' },
+      }),
+    );
+    expect(text(turnEnded)).toContain('回合已结束');
+    expect(text(turnEnded)).not.toContain('已跳过');
+  });
 });

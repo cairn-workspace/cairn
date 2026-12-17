@@ -220,6 +220,24 @@ describe('worker HostTools', () => {
     await expect(pending).resolves.toBe('Use option A.');
   });
 
+  test('ask_user returns the park instruction when the server parks the pending question', async () => {
+    const { config, paths } = fixture();
+    globalThis.fetch = mockFetch(async () =>
+      Response.json({
+        requestId: 'req-parked',
+        parked: true,
+        reason: 'Question parked; end this turn quietly.',
+      }),
+    );
+
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'ask_user');
+    const result = await tool.invoke({
+      requestId: 'req-parked',
+      questions: [{ header: 'Choice', question: 'Which one?', options: [{ label: 'A' }] }],
+    });
+    expect(result).toBe('Question parked; end this turn quietly.');
+  });
+
   test('request_approval stays pending until the server decides, then resolves approved:false on decline', async () => {
     const { config, paths } = fixture();
     const calls: Array<{ path: string; authorization: string | null; body: unknown }> = [];

@@ -30,6 +30,7 @@ import { probeReworkTargetPr } from './build-pr-probe.js';
 import { hasFailureRow } from './build-rows.js';
 import { assertParkedBuildIdle } from './build-step-state.js';
 import { endDeadBuildTurn } from './build-stop.js';
+import { ASK_CLOSED_BY_MESSAGE_REASON, closeTaskCardsForSession } from './chief-question-store.js';
 import {
   claimClientMessage,
   completeClientMessage,
@@ -165,6 +166,10 @@ async function relayLiveOarSteer(
       if (deliverySessionRow.machineId === null) {
         throw new HttpError(409, 'OAR session has no runner.');
       }
+      closeTaskCardsForSession(fencedDeps, sessionRow.id, ASK_CLOSED_BY_MESSAGE_REASON, {
+        includeParked: true,
+        parkedOnly: true,
+      });
       enqueueOarWorkerFollowup(fencedDeps.db, {
         sessionId: sessionRow.id,
         teamId: task.teamId,

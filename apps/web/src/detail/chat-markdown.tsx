@@ -16,6 +16,7 @@ import {
 } from 'react';
 import { DiffFence } from '../components/chat/diff-glance.js';
 import type { BubbleRun } from '../components/chat/message-bubble.js';
+import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { CopyIconButton } from '../components/copy-icon-button.js';
 import { useArrivals } from '../components/growth.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
@@ -432,10 +433,93 @@ const BUBBLE_SPACED_GAP = 'mt-3';
 
 const ReplyContext = createContext(false);
 const GenuiMessageIdContext = createContext<string | undefined>(undefined);
+const InlineOnlyContext = createContext(false);
+
+const EMBEDDED_MEDIA_BLOCK_KINDS = new Set<ChatBlock['kind']>([
+  'attachment',
+  'image-compare',
+  'prototype-entry',
+  'images',
+]);
+
+function embeddedBlockLabel(block: ChatBlock): string | null {
+  switch (block.kind) {
+    case 'attachment':
+    case 'prototype-entry':
+      return block.name;
+    case 'image-compare':
+      return block.items.map((item) => item.name).join(' · ');
+    case 'images':
+      return block.segments.map((seg) => seg.text).join(' ');
+    default:
+      return null;
+  }
+}
+
+function visibleBlocksForMode(blocks: ChatBlock[], inlineOnly: boolean): ChatBlock[] {
+  if (!inlineOnly) return blocks;
+  const nonMedia = blocks.filter(
+    (block) =>
+      !EMBEDDED_MEDIA_BLOCK_KINDS.has(block.kind) &&
+      !(block.kind === 'code' && (block.lang === 'genui' || block.lang === 'mermaid')),
+  );
+  if (nonMedia.length > 0) return nonMedia;
+  const labels = blocks
+    .map(embeddedBlockLabel)
+    .filter((label): label is string => label !== null && label.trim() !== '');
+  if (labels.length === 0) return [];
+  return [{ kind: 'para', segments: [{ text: labels.join(' · ') }] }];
+}
 
 function MarkdownBlock({ block, depth }: { block: ChatBlock; depth: number }) {
   const reply = useContext(ReplyContext);
   const messageId = useContext(GenuiMessageIdContext);
+  const inlineOnly = useContext(InlineOnlyContext);
+  if (inlineOnly) {
+    switch (block.kind) {
+      case 'attachment':
+      case 'image-compare':
+      case 'prototype-entry':
+      case 'images':
+        return null;
+      case 'code':
+        if (block.lang === 'genui' || block.lang === 'mermaid') return null;
+        return (
+          <p className="chat-para m-0">
+            <code translate="no" className={CODE_PILL_CLS}>
+              {block.text}
+            </code>
+          </p>
+        );
+      case 'tasks':
+        return (
+          <div className="flex flex-col gap-0.5">
+            {block.items.map((item, i) => (
+              <p key={i} className="chat-para m-0">
+                <Segments segments={item.segments} codeClassName="chat-code" />
+              </p>
+            ))}
+          </div>
+        );
+      case 'table':
+        return (
+          <div className="flex flex-col gap-0.5">
+            {[block.header, ...block.rows].map((row, rowIndex) => (
+              <p key={rowIndex} className="chat-para m-0">
+                {row.map((cell, cellIndex) => (
+                  <Fragment key={cellIndex}>
+                    {cellIndex > 0 && ' · '}
+                    <Segments segments={cell} codeClassName="chat-code" />
+                  </Fragment>
+                ))}
+              </p>
+            ))}
+          </div>
+        );
+      default:
+        break;
+    }
+  }
   switch (block.kind) {
     case 'head':
       return <HeadingTag level={block.level} segments={block.segments} />;
@@ -527,7 +611,9 @@ function MarkdownBlocks({
   flow: Flow;
   spaced?: boolean[];
 }) {
-  return blocks.map((block, i) => (
+  const inlineOnly = useContext(InlineOnlyContext);
+  const visible = visibleBlocksForMode(blocks, inlineOnly);
+  return visible.map((block, i) => (
     <div
       key={i}
       className={cn(
@@ -721,6 +807,7 @@ function ReplyGroup({
 export const ChatMarkdown = memo(function ChatMarkdown({
   text,
   bubbles = false,
+  inlineOnly = false,
   highlight,
   fileMessageId,
   filePaths,
@@ -731,6 +818,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   fileMessageId?: string | undefined;
   filePaths?: string[] | undefined;
   bubbles?: boolean;
+  inlineOnly?: boolean;
   surface?: ReplySurface;
   run?: BubbleRun | undefined;
   highlight?: (group: ChatBubbleGroup) => boolean;
@@ -786,12 +874,14 @@ export const ChatMarkdown = memo(function ChatMarkdown({
       <MarkdownBlocks blocks={blocks ?? []} depth={0} flow="prose" />
     );
   return (
-    <ReplyContext.Provider value={bubbles}>
-      <GenuiMessageIdContext.Provider value={fileMessageId}>
-        <WorkspaceFileSourceContext.Provider value={fileSource}>
-          {body}
-        </WorkspaceFileSourceContext.Provider>
-      </GenuiMessageIdContext.Provider>
-    </ReplyContext.Provider>
+    <InlineOnlyContext.Provider value={inlineOnly}>
+      <ReplyContext.Provider value={bubbles}>
+        <GenuiMessageIdContext.Provider value={fileMessageId}>
+          <WorkspaceFileSourceContext.Provider value={fileSource}>
+            {body}
+          </WorkspaceFileSourceContext.Provider>
+        </GenuiMessageIdContext.Provider>
+      </ReplyContext.Provider>
+    </InlineOnlyContext.Provider>
   );
 });

@@ -667,6 +667,8 @@ export const EN: Record<string, string> = {
   暂时跳过: 'Skip for now',
   已跳过: 'Skipped',
   已在对话里回复: 'Replied in chat',
+  任务已结束: 'Task ended',
+  回合已结束: 'Turn ended',
   无更新: 'No update',
   '定时未能保存，请重试。': 'Could not save the schedule. Try again.',
   这条定时已被删除: 'This schedule was deleted.',

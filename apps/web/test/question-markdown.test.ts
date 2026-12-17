@@ -82,4 +82,56 @@ describe('question markdown rendering (dogfood)', () => {
     expect(html).toContain('data-variant="answer"');
     expect(html).not.toMatch(/<p\b[^>]*>(?:(?!<\/p>).)*<(?:div|p)\b/s);
   });
+
+  test('a pending question card never embeds attachment images, prototype cards, or genui blocks', () => {
+    const item: ChiefQuestionItem = {
+      ...questionItem('pending'),
+      questions: [
+        {
+          header: '展示方案',
+          question: [
+            '先看对比图或点开交互原型，再选展示方式：',
+            '',
+            '![对比图](attachment:t1/compare.png)',
+            '',
+            '![交互原型](attachment:t1/proto.html)',
+            '',
+            '```genui',
+            '<Card><Text>nested</Text></Card>',
+            '```',
+          ].join('\n'),
+          options: [{ label: '方案 A', description: '推荐方案', recommended: true }],
+        },
+      ],
+    };
+    const html = page(
+      createElement(QuestionCard, {
+        item,
+        onAnswer: () => {},
+        onCancel: () => {},
+      }),
+    );
+    expect(plain(html)).toContain('先看对比图或点开交互原型，再选展示方式：');
+    expect(html).not.toContain('chat-md-attachment');
+    expect(html).not.toContain('<img');
+    expect(html).not.toContain('data-testid="prototype-entry"');
+    expect(html).not.toContain('data-testid="md-code"');
+  });
+
+  test('a question receipt never embeds attachment images or prototype cards', () => {
+    const item: ChiefQuestionItem = {
+      ...questionItem('cancelled'),
+      questions: [
+        {
+          header: '展示方案',
+          question: '选哪个？\n\n![对比图](attachment:t1/compare.png)\n\n![原型](attachment:t1/proto.html)',
+          options: [],
+        },
+      ],
+    };
+    const html = page(createElement(QuestionReceipt, { item }));
+    expect(plain(html)).toContain('选哪个？');
+    expect(html).not.toContain('chat-md-attachment');
+    expect(html).not.toContain('<img');
+  });
 });
