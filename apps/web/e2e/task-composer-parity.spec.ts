@@ -138,10 +138,16 @@ async function mount(page: Page): Promise<TaskServer> {
           kind: 'worker',
           status: 'active',
           runtime: 'pi',
+          runtimeSessionId: 'rt-1',
           machineId: 'm-ready',
           runEpoch: 1,
+          nextGlobalSeq: 10,
+          epochCursors: {},
+          checkpointEveryRecords: 50,
+          disposeAfterIdleMs: null,
           createdAt: at,
           updatedAt: at,
+          closedAt: null,
         },
       });
     }

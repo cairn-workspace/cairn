@@ -146,7 +146,7 @@ test('a task whose session was disposed mid-turn never reads 运行中', async (
     record(4, 'tool', { name: 'bash', input: { command: 'ls' } }),
   ];
   await openTask(page, accountsServer(), midTurn, undefined, 'claude', 'disposed');
-  await expect(page.getByTestId('task-stream-status')).not.toHaveText('运行中');
+  await expect(page.getByTestId('task-stream-status')).toHaveCount(0);
 });
 
 test('a completed session reads 已完成 when its outcome record is not in the loaded page', async ({ page }) => {
