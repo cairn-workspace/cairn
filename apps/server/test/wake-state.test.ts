@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import type { RawEvent, Runtime } from '@cairn/oar-runtime';
+import type { TaskShip } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { startCoordinator } from '../src/coordinator/index.js';
@@ -12,6 +13,7 @@ import {
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { settleWakePrompt } from '../src/services/chief/prompts.js';
+import { renderWakeState, wakeStateToken } from '../src/services/chief/wake-state.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/chief-store.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
 import { enqueueCoalescedWorkerWake } from '../src/services/oar-worker-wake-coalesce.js';
@@ -272,5 +274,101 @@ describe('wake text is rendered from the todo as it is when the turn is claimed'
     expect(wake).toContain('正在合并到 main，尚未完成');
     expect(wake).not.toContain('⟦wake:');
     expect(s.db.select().from(coordinatorInput).all().length).toBeGreaterThan(0);
+  });
+});
+
+describe('renderWakeState resolves each token from the current todo', () => {
+  const SHA = '5ffd14fd86d5e16fe79164e13db9b277bac72c80';
+
+  function render(
+    todoState: { phase: 'done' | 'waiting_merge' | 'stopped'; hasChanges: boolean },
+    ship: TaskShip | null,
+    kinds: Array<'headline-chief' | 'headline-worker' | 'delivery' | 'closing'>,
+  ) {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    s.db.insert(projectTable).values({ id: 'p1', teamId: s.team.id, name: 'svc' }).run();
+    s.db
+      .insert(sessionTable)
+      .values({
+        id: 'sess-r',
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'pi',
+        status: 'completed',
+        epochCursors: {},
+        ship,
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+    s.db
+      .insert(todoTable)
+      .values({
+        id: 't-r',
+        teamId: s.team.id,
+        projectId: 'p1',
+        title: 'x',
+        phase: todoState.phase,
+        phaseAt: 1,
+        seqNum: 1,
+        latestBuildId: 'sess-r',
+        hasChanges: todoState.hasChanges,
+      })
+      .run();
+    return renderWakeState(
+      s.db,
+      kinds.map((k) => wakeStateToken(k, 't-r', { sessionId: 'sess-r' })).join('\n'),
+    );
+  }
+
+  test('headlines name the real phase', () => {
+    const done = render({ phase: 'done', hasChanges: true }, null, [
+      'headline-chief',
+      'headline-worker',
+    ]);
+    expect(done).toBe('已完成（done）\nWorker 已结束，任务已标为 done。');
+    const waiting = render({ phase: 'waiting_merge', hasChanges: true }, null, ['headline-worker']);
+    expect(waiting).toContain('任务当前处于 waiting_merge（待合并）');
+    const stopped = render({ phase: 'stopped', hasChanges: true }, null, [
+      'headline-chief',
+      'headline-worker',
+    ]);
+    expect(stopped).toContain('当前状态是 stopped，不是 done，不能说完成');
+    expect(stopped).toContain('任务当前状态是 stopped，不是 done');
+  });
+
+  test('closing instruction follows phase and landed state', () => {
+    const landed: TaskShip = { state: 'shipped', target: 'main', headSha: SHA, at: 1 };
+    expect(render({ phase: 'done', hasChanges: true }, landed, ['closing'])).toContain(
+      '只用 1 句干脆简短',
+    );
+    expect(render({ phase: 'done', hasChanges: true }, null, ['closing'])).toContain(
+      '交付状态不确定就说不确定',
+    );
+    expect(render({ phase: 'waiting_merge', hasChanges: true }, null, ['closing'])).toContain(
+      '主动询问用户接下来如何处理',
+    );
+    expect(render({ phase: 'stopped', hasChanges: true }, landed, ['closing'])).toContain(
+      '该任务没有完成，当前状态是 stopped',
+    );
+  });
+
+  test('delivery after a landed ship plus new work is unmerged; no change carries the buildId guard', () => {
+    const landed: TaskShip = { state: 'shipped', target: 'main', headSha: SHA, at: 1 };
+    expect(render({ phase: 'waiting_merge', hasChanges: true }, landed, ['delivery'])).toContain(
+      '之后又有新改动',
+    );
+    expect(render({ phase: 'done', hasChanges: false }, null, ['delivery'])).toBe(
+      '无代码分支改动，未生成提交或 PR（buildId=sess-r；不要声称已修改代码、已提交或已合并）',
+    );
+  });
+
+  test('a token for a deleted todo renders as a plain notice, not a raw token', () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    expect(renderWakeState(s.db, wakeStateToken('headline-chief', 'gone'))).toBe(
+      '（任务记录已不存在）',
+    );
   });
 });
