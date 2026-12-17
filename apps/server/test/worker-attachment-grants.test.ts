@@ -446,6 +446,7 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
     const projectId = seedProject(s, 'cairn');
     const { sessionId } = seedWorkerWithTodo(s, { machineId: runner.id, projectId });
     const answerKey = seedImageAttachment(s, 'ask-answer-att', 'answer.png');
+    const missingKey = `${s.team.id}/ask-missing-att.png`;
 
     const pending = s.app.request('/api/machine/oar/questions', {
       method: 'POST',
@@ -485,7 +486,10 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
         },
         body: JSON.stringify({
           answers: [
-            { header: 'Screenshot', text: `见截图 ![answer.png](attachment:${answerKey})` },
+            {
+              header: 'Screenshot',
+              text: `见截图 ![answer.png](attachment:${answerKey}) 和 attachment:${missingKey}`,
+            },
           ],
         }),
       },
@@ -496,6 +500,10 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
     expect((await readWorkerAttachment(s, runner.token, sessionId, 'ask-answer-att')).status).toBe(
       200,
     );
+    const granted =
+      oarStreamStoreOf(s.ctx).readSessionMetadata(sessionId)?.grantedAttachmentIds ?? [];
+    expect(granted).toContain('ask-answer-att');
+    expect(granted).not.toContain('ask-missing-att');
   });
 
   test('ask_user never grants attachments smuggled in worker-authored question, header, or option labels', async () => {

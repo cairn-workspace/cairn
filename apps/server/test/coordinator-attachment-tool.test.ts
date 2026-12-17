@@ -10,6 +10,7 @@ import {
   COORDINATOR_ATTACHMENT_IMAGE_MAX_BYTES,
   COORDINATOR_ATTACHMENT_IMAGE_MAX_EDGE,
   COORDINATOR_ATTACHMENT_TEXT_MAX_BYTES,
+  ownerReferencedAttachmentIdsInThread,
 } from '../src/services/coordinator-attachment-tool.js';
 import { ensurePhoton } from '../src/services/image-preview.js';
 import { bootServer, type TestServer } from './helpers.js';
@@ -367,5 +368,59 @@ describe('coordinator attachment tool', () => {
     await expect(foreign.invoke({ attachmentId: 'att-report' })).rejects.toMatchObject({
       status: 403,
     });
+  });
+
+  it('extracts owner attachment ids across structured text objects and non-string content rows', () => {
+    const s = bootServer();
+    const threadId = 'chief-test-thread-9';
+    seedThread(s, threadId);
+    const structuredKey = `${s.team.id}/att-struct.png`;
+    const ignoredKey = `${s.team.id}/att-ignored.png`;
+    const fallbackKey = `${s.team.id}/att-fallback.png`;
+    const ts = nowMs();
+
+    s.db
+      .insert(chiefMessage)
+      .values([
+        {
+          id: 'msg-struct-text',
+          threadId,
+          role: 'user',
+          content: {
+            text: `see ![s.png](attachment:${structuredKey})`,
+            metadata: `attachment:${ignoredKey}`,
+          },
+          projectId: null,
+          origin: 'user',
+          sentByAgent: null,
+          createdAt: ts,
+        },
+        {
+          id: 'msg-nonstring-text',
+          threadId,
+          role: 'user',
+          content: { text: 42, extra: `attachment:${fallbackKey}` },
+          projectId: null,
+          origin: 'user',
+          sentByAgent: null,
+          createdAt: ts + 1,
+        },
+        {
+          id: 'msg-number-content',
+          threadId,
+          role: 'user',
+          content: 42,
+          projectId: null,
+          origin: 'user',
+          sentByAgent: null,
+          createdAt: ts + 2,
+        },
+      ])
+      .run();
+
+    const ids = ownerReferencedAttachmentIdsInThread(s.db, s.team.id, threadId);
+    expect(ids.has('att-struct')).toBe(true);
+    expect(ids.has('att-ignored')).toBe(false);
+    expect(ids.has('att-fallback')).toBe(true);
   });
 });
