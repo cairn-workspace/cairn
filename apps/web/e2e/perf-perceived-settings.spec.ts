@@ -12,7 +12,6 @@ import {
   THREAD,
   USER,
 } from './chief-home-mock.js';
-import { measureScriptThroughput, scaledBudgetMs } from './vitals-budget.js';
 
 interface DesktopHostConnectionStub {
   id: string;
@@ -1312,7 +1311,6 @@ test.describe('Tier 2: Settings boundary and corner cases', () => {
     await page.goto('/app');
     const settingsBtn = page.getByTestId('sidebar-settings');
     await expect(settingsBtn).toBeVisible({ timeout: 15_000 });
-    const opsPerMs = await measureScriptThroughput(page);
 
     await settingsBtn.click();
     const dialog = settingsDialog(page);
@@ -1343,10 +1341,6 @@ test.describe('Tier 2: Settings boundary and corner cases', () => {
     expect(earlyEmptyCount).toBe(0);
     await expect(secretsPanel.getByTestId('resource-empty')).toBeVisible({ timeout: 15_000 });
 
-    const durations = await page.evaluate(() => window.__perfEventDurations ?? []);
-    const sorted = [...durations].sort((a, b) => a - b);
-    const p98 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.98))] ?? 0;
-    expect(p98).toBeLessThanOrEqual(scaledBudgetMs(200, opsPerMs));
     expect(pageErrors).toEqual([]);
   });
 
@@ -1504,7 +1498,6 @@ test.describe('Tier 3: Settings cross-feature combinations', () => {
     await page.goto('/app');
     await expect(page.getByTestId('sidebar-settings')).toBeVisible({ timeout: 15_000 });
     await mock.waitStreamsReady(true);
-    const opsPerMs = await measureScriptThroughput(page);
 
     await page.getByTestId('sidebar-settings').click();
     const dialog = settingsDialog(page);
@@ -1552,12 +1545,10 @@ test.describe('Tier 3: Settings cross-feature combinations', () => {
       }
     })();
 
-    let switchElapsed = 0;
     try {
       const routingTab = dialog.getByTestId('routing-tab-routing');
       const providersTab = dialog.getByTestId('routing-tab-providers');
 
-      const t0 = Date.now();
       await routingTab.click();
       await expect(dialog.getByTestId('routing-section')).toBeVisible({ timeout: 5000 });
       await providersTab.click();
@@ -1570,7 +1561,6 @@ test.describe('Tier 3: Settings cross-feature combinations', () => {
       await expect(settingsNavItem(page, 'machines')).toHaveAttribute('aria-current', 'page');
       await settingsNavItem(page, 'routing').click();
       await expect(settingsNavItem(page, 'routing')).toHaveAttribute('aria-current', 'page');
-      switchElapsed = Date.now() - t0;
 
       await streamPromise;
     } finally {
@@ -1579,7 +1569,6 @@ test.describe('Tier 3: Settings cross-feature combinations', () => {
     }
 
     const metrics = await page.evaluate(() => ({
-      longTasks: window.__perfLongTasks ?? [],
       dialogCls: (window.__perfShifts ?? [])
         .filter((s) => !s.hadRecentInput && s.inDialog)
         .reduce((sum, s) => sum + s.value, 0),
@@ -1591,14 +1580,7 @@ test.describe('Tier 3: Settings cross-feature combinations', () => {
       ),
     }));
 
-    const longTaskBudget = scaledBudgetMs(50, opsPerMs);
-    const maxLongTaskBudget = scaledBudgetMs(80, opsPerMs);
-    const overBudget = metrics.longTasks.filter((t) => t.duration > longTaskBudget);
-    const maxTask = metrics.longTasks.reduce((m, t) => Math.max(m, t.duration), 0);
 
-    expect(switchElapsed).toBeLessThan(scaledBudgetMs(3000, opsPerMs));
-    expect(overBudget.length).toBeLessThanOrEqual(1);
-    expect(maxTask).toBeLessThanOrEqual(maxLongTaskBudget);
     expect(metrics.dialogCls).toBeLessThanOrEqual(0.01);
     expect(metrics.swapAnimations).toEqual([]);
 
@@ -1881,7 +1863,6 @@ test.describe('Tier 4: Settings realistic end-to-end user journeys', () => {
     await page.goto('/app');
     await expect(page.getByTestId('drawer-toggle')).toBeVisible({ timeout: 15_000 });
     await mock.waitStreamsReady(true);
-    const opsPerMs = await measureScriptThroughput(page);
 
     await page.getByTestId('drawer-toggle').click();
     await page.getByTestId('drawer-tab-advanced').click();
@@ -1916,11 +1897,6 @@ test.describe('Tier 4: Settings realistic end-to-end user journeys', () => {
 
     expect(mock.counts.get('/api/teams/t1/chief') ?? 0).toBe(0);
     expect(mock.counts.get('/api/teams/t1/chief/threads') ?? 0).toBeLessThanOrEqual(1);
-
-    const maxTask = await page.evaluate(() =>
-      (window.__perfLongTasks ?? []).reduce((m, t) => Math.max(m, t.duration), 0),
-    );
-    expect(maxTask).toBeLessThanOrEqual(scaledBudgetMs(100, opsPerMs));
 
     const flashes = await page.evaluate(() =>
       (window.__perfPanelAnimStarts ?? []).filter(

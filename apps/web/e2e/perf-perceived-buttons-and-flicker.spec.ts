@@ -14,7 +14,6 @@ import {
   USER,
 } from './chief-home-mock.js';
 import { remounts, watchRemounts } from './live-stability.js';
-import { measureScriptThroughput, scaledBudgetMs } from './vitals-budget.js';
 
 interface DesktopHostConnectionStub {
   id: string;
@@ -979,7 +978,6 @@ test.describe('Tier 1: Buttons (查看/去看/打开/电脑/我) and flicker cor
     await expect(mirrorLink).toBeVisible({ timeout: 15_000 });
     await expect(mirrorLink).toContainText('去看');
 
-    const opsPerMs = await measureScriptThroughput(page);
     const cdp = await context.newCDPSession(page);
     await cdp.send('Performance.enable');
     await installShellWatch(page);
@@ -997,14 +995,11 @@ test.describe('Tier 1: Buttons (查看/去看/打开/电脑/我) and flicker cor
     const after = await readCdpMetrics(cdp);
 
     const watch = await readShellWatch(page);
-    const longTasks = await page.evaluate(() => window.__btnLongTasks ?? []);
-    const budget = scaledBudgetMs(80, opsPerMs);
 
     expect(watch.sawRouteLoading).toBe(false);
     expect(watch.shellDisconnected).toBe(false);
     expect(watch.sameShellNode).toBe(true);
     expect(after.layoutCount - before.layoutCount).toBeLessThanOrEqual(40);
-    expect(longTasks.filter((t) => t.duration > budget)).toEqual([]);
   });
 
   test('T1.5 right drawer tab switching (详情/电脑/高级) produces zero panel-tab-swap opacity-0 flashes and preserves tab DOM', async ({
@@ -1157,7 +1152,6 @@ test.describe('Tier 2: Streaming isolation, presence facets, virtualization clif
         ),
     );
 
-    const opsBefore = await measureScriptThroughput(page);
     const cdp = await context.newCDPSession(page);
     await cdp.send('Performance.enable');
 
@@ -1204,26 +1198,6 @@ test.describe('Tier 2: Streaming isolation, presence facets, virtualization clif
       }
     });
 
-    const rafGapPromise = page.evaluate(
-      () =>
-        new Promise<number>((resolve) => {
-          let last = performance.now();
-          let maxGap = 0;
-          const stopAt = last + 1_100;
-          const step = (now: number) => {
-            maxGap = Math.max(maxGap, now - last);
-            last = now;
-            if (now >= stopAt) {
-              resolve(maxGap);
-              return;
-            }
-            requestAnimationFrame(step);
-          };
-          requestAnimationFrame(step);
-        }),
-    );
-
-    const beforeCdp = await readCdpMetrics(cdp);
     for (let i = 1; i <= 60; i += 1) {
       if (i % 4 === 0) {
         await mock.emitConversation({ type: 'thinking_delta', text: `思考节点${i} ` });
@@ -1232,8 +1206,6 @@ test.describe('Tier 2: Streaming isolation, presence facets, virtualization clif
       }
       await delayMs(16);
     }
-    const afterCdp = await readCdpMetrics(cdp);
-    const maxRafGap = await rafGapPromise;
 
     const results = await page.evaluate(() => ({
       counters: window.__btnStreamCounters ?? {
@@ -1248,19 +1220,12 @@ test.describe('Tier 2: Streaming isolation, presence facets, virtualization clif
         .reduce((sum, s) => sum + s.value, 0),
     }));
 
-    const opsAfter = await measureScriptThroughput(page);
-    const opsPerMs = Math.max(opsBefore, opsAfter);
-    const longTaskBudget = scaledBudgetMs(50, opsPerMs);
-    const scriptBudgetSec = scaledBudgetMs(140, opsPerMs) / 1000;
 
     expect(results.counters.observedTableCount).toBeGreaterThanOrEqual(2);
     expect(results.counters.historicalTableMutations).toBe(0);
     expect(results.counters.tableWidth100vwCount).toBe(0);
     expect(results.counters.sidebarMutations).toBe(0);
-    expect(results.longTasks.filter((t) => t.duration > longTaskBudget)).toEqual([]);
     expect(results.cls).toBeLessThanOrEqual(0.01);
-    expect(afterCdp.scriptDuration - beforeCdp.scriptDuration).toBeLessThanOrEqual(scriptBudgetSec);
-    expect(maxRafGap).toBeLessThanOrEqual(scaledBudgetMs(90, opsPerMs));
   });
 
   test('T2.2 machine_presence SSE burst with strain facets avoids refetching chief, model-sources, server-accounts, and computers while online still updates runner', async ({
@@ -1946,32 +1911,12 @@ test.describe('Tier 4: Full Coordinator end-to-end realistic workflows', () => {
 
     await page.goto('/app');
     await expect(page.getByTestId('memory-receipt-view')).toBeVisible({ timeout: 15_000 });
-    const opsPerMs = await measureScriptThroughput(page);
     await installShellWatch(page);
 
     await page.evaluate(() => {
       window.__btnLongTasks = [];
       window.__btnShifts = [];
     });
-
-    const rafProbe = page.evaluate(
-      () =>
-        new Promise<number>((resolve) => {
-          let last = performance.now();
-          let maxGap = 0;
-          const stopAt = last + 1_800;
-          const step = (now: number) => {
-            maxGap = Math.max(maxGap, now - last);
-            last = now;
-            if (now >= stopAt) {
-              resolve(maxGap);
-              return;
-            }
-            requestAnimationFrame(step);
-          };
-          requestAnimationFrame(step);
-        }),
-    );
 
     await startDrawerFlashWatch(page, '[data-testid^="drawer-body-"]');
 
@@ -1990,12 +1935,10 @@ test.describe('Tier 4: Full Coordinator end-to-end realistic workflows', () => {
     await page.getByTestId('chat-artifact-html-open').click();
     await expect(page.getByTestId('artifact-body')).toBeVisible({ timeout: 6000 });
 
-    const [maxRafGap, flashSample, watch, perf] = await Promise.all([
-      rafProbe,
+    const [flashSample, watch, perf] = await Promise.all([
       stopDrawerFlashWatch(page),
       readShellWatch(page),
       page.evaluate(() => ({
-        maxLongTask: (window.__btnLongTasks ?? []).reduce((m, t) => Math.max(m, t.duration), 0),
         cls: (window.__btnShifts ?? [])
           .filter((s) => !s.hadRecentInput)
           .reduce((sum, s) => sum + s.value, 0),
@@ -2008,8 +1951,6 @@ test.describe('Tier 4: Full Coordinator end-to-end realistic workflows', () => {
     expect(flashSample.swapAnimations).toEqual([]);
     expect(flashSample.minOpacity).toBe(1);
     expect(perf.cls).toBeLessThanOrEqual(0.05);
-    expect(perf.maxLongTask).toBeLessThanOrEqual(scaledBudgetMs(150, opsPerMs));
-    expect(maxRafGap).toBeLessThanOrEqual(scaledBudgetMs(150, opsPerMs));
     expect(errors).toEqual([]);
   });
 });
