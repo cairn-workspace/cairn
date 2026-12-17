@@ -32,6 +32,30 @@ async function waitForFiniteAnimations(page: Page): Promise<void> {
   });
 }
 
+async function waitForQuiescentLayout(below: Locator): Promise<void> {
+  await below.evaluate(
+    (el) =>
+      new Promise<void>((resolve) => {
+        const QUIET_FRAMES = 15;
+        const GIVE_UP_FRAMES = 600;
+        const snapshot = () =>
+          `${el.getBoundingClientRect().top + window.scrollY}|${document.documentElement.scrollHeight}`;
+        let last = snapshot();
+        let quiet = 0;
+        let frames = 0;
+        const tick = () => {
+          const now = snapshot();
+          quiet = now === last ? quiet + 1 : 0;
+          last = now;
+          frames += 1;
+          if (quiet >= QUIET_FRAMES || frames >= GIVE_UP_FRAMES) resolve();
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
+}
+
 async function expectNoLayoutShift(
   page: Page,
   below: Locator,
@@ -40,6 +64,7 @@ async function expectNoLayoutShift(
 ): Promise<void> {
   await expect(below, `C34: ${label} anchor should be visible before trigger`).toBeVisible();
   await waitForFiniteAnimations(page);
+  await waitForQuiescentLayout(below);
   const beforeY = await relativeY(below);
 
   await page.evaluate(() => {
@@ -352,7 +377,9 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
       return undefined;
     });
 
+    const toolkits = page.waitForResponse((res) => res.url().includes('/data/composio/toolkits.json'));
     await page.goto('/app/settings/mcp');
+    await toolkits;
     const catalog = page.getByTestId('mcp-catalog');
     const nextRow = catalog.locator('[data-connector-card="Linear"] + *');
     await expect(nextRow).toBeVisible();
