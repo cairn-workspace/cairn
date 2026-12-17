@@ -323,6 +323,48 @@ test('the reference list says how long an offline runner has been away', async (
   await expect(panel(page).getByRole('button', { name: /云|cloud/i })).toHaveCount(0);
 });
 
+test('the Coordinator names a runner that came back the way the 电脑 tab names it, never by its network hostname', async ({
+  page,
+}) => {
+  await mockLive(page, {
+    threads: [THREAD],
+    machines: [
+      {
+        id: 'm-mini',
+        kind: 'remote',
+        name: 'Studio-Mac-mini.local',
+        online: true,
+        capabilities: {
+          osPlatform: 'darwin',
+          hostname: 'Studio-Mac-mini-9.local',
+          computerName: '工作室的 Mac mini',
+        },
+      },
+    ],
+    messages: [
+      {
+        id: 'runner-back-m-mini',
+        role: 'system',
+        createdAt: 11,
+        content: JSON.stringify({
+          kind: 'runner_offline',
+          machineId: 'm-mini',
+          machineName: 'Studio-Mac-mini.local',
+          lastSeenAt: 10,
+          todos: [{ id: 'todo-1', seqNum: 9, title: '修复看板拖拽后计数不刷新', state: 'waiting' }],
+          backAt: 12,
+          recoveredAt: 12,
+        }),
+      },
+    ],
+  });
+  await page.goto('/app?pane=machines');
+  await expect(rows(page)).toHaveText(['工作室的 Mac mini']);
+  await expect(page.getByTestId('chief-runner-offline')).toHaveText(
+    '工作室的 Mac mini 已恢复。还有 1 个在排队。',
+  );
+});
+
 test('a runner coming online lights its mark up instead of switching it', async ({ page }) => {
   const state = {
     threads: [THREAD],

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useApiMutations, useTeamGlobalInstructions } from '../api/hooks.js';
 import { relativeTime } from '../board/rel-time.js';
 import { CODE_PILL_CLS } from '../components/code-pill.js';
+import { useMachineNameOf } from '../components/machine-label.js';
 import { SettingsCard } from '../components/settings-list.js';
 import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
@@ -29,6 +30,7 @@ export function GlobalInstructionsCard({
   live: boolean;
 }) {
   const { t } = useI18n();
+  const machineNameOf = useMachineNameOf();
   const giQ = useTeamGlobalInstructions(teamId, live);
   const mutations = useApiMutations(teamId);
   const [editorMode, setEditorMode] = useState<EditorMode | null>(null);
@@ -158,6 +160,7 @@ export function GlobalInstructionsCard({
           >
             {conflicts.map((c) => {
               const conflictBytes = byteLengthOf(c.content);
+              const machineName = machineNameOf(c.machineId, c.machineName);
               return (
                 <div
                   key={c.id}
@@ -166,7 +169,7 @@ export function GlobalInstructionsCard({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <span className="text-ui font-medium text-foreground">{c.machineName}</span>
+                      <span className="text-ui font-medium text-foreground">{machineName}</span>
                       {c.sourcePath && (
                         <code className={CODE_PILL_CLS} title={c.sourcePath}>
                           {truncateMiddle(c.sourcePath, 36)}
@@ -190,7 +193,7 @@ export function GlobalInstructionsCard({
                     <div className="flex min-w-0 flex-col gap-1">
                       <span className="text-caption font-medium text-content-secondary">
                         {t('{name} 本机版本 ({bytes} 字节)', {
-                          name: c.machineName,
+                          name: machineName,
                           bytes: conflictBytes,
                         })}
                       </span>
@@ -217,7 +220,7 @@ export function GlobalInstructionsCard({
                       data-testid={`gi-resolve-use-${c.machineId}`}
                       onClick={() => resolveConflict(c, 'use_machine')}
                     >
-                      {t('采用 {name} 的版本', { name: c.machineName })}
+                      {t('采用 {name} 的版本', { name: machineName })}
                     </Button>
                     <Button
                       variant="ghost"

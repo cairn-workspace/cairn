@@ -266,6 +266,18 @@ function asError(value: unknown): Error {
   return value instanceof Error ? value : new Error(String(value));
 }
 
+export const NEWEST_PAGE_RECORDS = 200;
+
+function cachedJoiningPage(
+  cached: readonly StreamRecord[],
+  page: readonly StreamRecord[],
+): readonly StreamRecord[] {
+  const pageStart = page[0]?.globalSeq;
+  const cachedEnd = cached[cached.length - 1]?.globalSeq;
+  if (pageStart === undefined || cachedEnd === undefined) return cached;
+  return cachedEnd >= pageStart - 1 ? cached : [];
+}
+
 export function createOarWorkerStreamController(
   options: OarWorkerStreamControllerOptions,
 ): OarWorkerStreamController {
@@ -414,18 +426,18 @@ export function createOarWorkerStreamController(
       }));
 
   const initialize = async (): Promise<void> => {
-    const readOptions: ReadOarSessionRecordsOptions = { viewKind: 'worker' };
+    const readOptions: ReadOarSessionRecordsOptions = {
+      viewKind: 'worker',
+      limit: options.limit ?? NEWEST_PAGE_RECORDS,
+    };
     if (options.afterSeq !== undefined) readOptions.afterSeq = options.afterSeq;
-    if (options.limit !== undefined) readOptions.limit = options.limit;
 
     try {
       const response = await readWindow(sessionId, readOptions);
       if (closed) return;
       initialReadSettled = true;
-      const records = mergeStreamRecords(
-        state.records,
-        response.records.filter((record) => record.sessionId === sessionId),
-      );
+      const page = response.records.filter((record) => record.sessionId === sessionId);
+      const records = mergeStreamRecords(cachedJoiningPage(state.records, page), page);
       const afterSeq = nextStreamAfterSeq({
         afterSeq: state.afterSeq,
         latestGlobalSeq: response.latestGlobalSeq,

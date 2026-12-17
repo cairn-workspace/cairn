@@ -30,6 +30,8 @@ function renderTasksPanel(): string {
           children: createElement(TooltipProvider, null,
             createElement(TasksPanel, {
               entries: [],
+              folds: { up_next: false, resolved: false },
+              onToggleFold: () => {},
               questions: [],
               projectId: 'project-1',
               now: 0,

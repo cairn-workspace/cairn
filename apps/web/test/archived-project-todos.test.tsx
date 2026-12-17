@@ -90,6 +90,8 @@ describe('archived project todos read-only view', () => {
     const html = wrap(
       createElement(TasksPanel, {
         entries: view.entries,
+        folds: { up_next: false, resolved: false },
+        onToggleFold: () => {},
         questions: [],
         projectId: 'proj-archived',
         now: 1_700_000_060_000,

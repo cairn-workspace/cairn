@@ -26,7 +26,7 @@ import {
 } from 'react';
 import { Link, useLocation } from 'react-router';
 import { activityLabel, activityStore } from '../api/activity.js';
-import { machinesQuery, registeredMachines, useMachines } from '../api/hooks.js';
+import { machinesQuery, registeredMachines } from '../api/hooks.js';
 import { liveTextStore } from '../api/live-thinking.js';
 import { useLiveData } from '../api/provider.js';
 import { relativeTime } from '../board/rel-time.js';
@@ -50,7 +50,7 @@ import {
 import { type UnsentActions, UnsentSendRetry } from '../components/chat/unsent-send-retry.js';
 import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { useTypingToReplyMorph } from '../components/continuity-motion.js';
-import { MachineName, machineDisplayName } from '../components/machine-label.js';
+import { MachineName, machineDisplayName, useMachineNameOf } from '../components/machine-label.js';
 import { ModelMark, resolveModelClientEntry } from '../components/model-identity.js';
 import { Button } from '../components/ui/button.js';
 import { Marker, MarkerContent, MarkerIcon } from '../components/ui/marker.js';
@@ -590,7 +590,7 @@ function RunnerOfflineRow({ notice }: { notice: RunnerOfflineContent }) {
   const now = useMinuteClock();
   const count = (state: RunnerOfflineContent['todos'][number]['state']) =>
     notice.todos.filter((todo) => todo.state === state).length;
-  const name = notice.machineName;
+  const name = useMachineNameOf()(notice.machineId, notice.machineName);
   if (notice.backAt !== null) {
     const queued = count('waiting');
     const moved = count('moved');
@@ -676,29 +676,6 @@ function useResolvedTurnMachines(ids: readonly string[] | undefined): string | u
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
-function MachineFallbackNote({
-  fromId,
-  toId,
-  text,
-}: {
-  fromId: string;
-  toId: string;
-  text: string;
-}) {
-  const { t } = useI18n();
-  const { live, teamId } = useLiveData();
-  const machines = useMachines(teamId, live).data ?? [];
-  const nameOf = (id: string) => {
-    const found = machines.find((m) => m.id === id);
-    return found === undefined ? id : machineDisplayName(found);
-  };
-  return (
-    <NoticeLine icon={null} testId="chief-machine-fallback">
-      {t(text, { from: nameOf(fromId), to: nameOf(toId) })}
-    </NoticeLine>
-  );
-}
-
 function ErrorStreamRow({ item }: { item: Extract<GroupedRow['item'], { kind: 'error' }> }) {
   const { t } = useI18n();
   const cardFailure = useContext(CardFailureContext);
@@ -726,29 +703,32 @@ function ErrorStreamRow({ item }: { item: Extract<GroupedRow['item'], { kind: 'e
 
 function NoteStreamRow({ item }: { item: Extract<GroupedRow['item'], { kind: 'note' }> }) {
   const { t, locale } = useI18n();
+  const nameOf = useMachineNameOf();
+  const vars =
+    item.machineVars === undefined
+      ? item.vars
+      : {
+          ...item.vars,
+          ...Object.fromEntries(
+            Object.entries(item.machineVars).map(([key, id]) => [
+              key,
+              nameOf(id, item.vars?.[key] ?? id),
+            ]),
+          ),
+        };
   return (
     <MessageScrollerItem style={SCROLLER_ITEM_STYLE} className={EVENT_ROW_CLS}>
-      {item.machineFallback !== undefined ? (
-        <MachineFallbackNote
-          fromId={item.machineFallback.fromId}
-          toId={item.machineFallback.toId}
-          text={item.text}
-        />
-      ) : (
-        <NoticeLine icon={null} testId="chief-note">
-          {item.key === undefined
-            ? t(item.text, item.vars)
-            : serverText(locale, item.key, item.vars)}
-          {item.machineName && (
-            <>
-              <span className="underline decoration-current/40 underline-offset-3">
-                <MachineName machine={{ name: item.machineName }} compact />
-              </span>
-              {t(' 上')}
-            </>
-          )}
-        </NoticeLine>
-      )}
+      <NoticeLine icon={null} testId="chief-note">
+        {item.key === undefined ? t(item.text, vars) : serverText(locale, item.key, vars)}
+        {item.machineName && (
+          <>
+            <span className="underline decoration-current/40 underline-offset-3">
+              <MachineName machine={{ name: item.machineName }} compact />
+            </span>
+            {t(' 上')}
+          </>
+        )}
+      </NoticeLine>
     </MessageScrollerItem>
   );
 }

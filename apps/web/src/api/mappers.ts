@@ -1253,10 +1253,7 @@ function computeChiefStream(
           items.push({
             kind: 'note',
             text: '{from} 离线，这轮改在 {to} 上运行',
-            machineFallback: {
-              fromId: ranOn.data.fallbackFromMachineId,
-              toId: ranOn.data.machineId,
-            },
+            machineVars: { from: ranOn.data.fallbackFromMachineId, to: ranOn.data.machineId },
             id: m.id,
           });
         }
@@ -1279,6 +1276,7 @@ function computeChiefStream(
             to: row.toLabel,
             n: String(row.moved),
           },
+          machineVars: { host: row.machineId },
           id: m.id,
         });
         continue;

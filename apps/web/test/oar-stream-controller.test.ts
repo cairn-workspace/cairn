@@ -10,6 +10,7 @@ import type { ReadOarSessionRecordsOptions } from '../src/oar/api.js';
 import type { SubscribeOarWorkerStreamOptions } from '../src/oar/stream-client.js';
 import {
   createOarWorkerStreamController,
+  NEWEST_PAGE_RECORDS,
   terminalStatusOfRecords,
 } from '../src/oar/stream-controller.js';
 
@@ -327,6 +328,46 @@ describe('OAR worker stream controller', () => {
     expect(controller.getState().records.map((row) => row.globalSeq)).toEqual([3, 4, 5, 6]);
     expect(controller.getState().afterSeq).toBe(6);
     expect(subscription.calls[0]?.afterSeq).toBe(6);
+    controller.dispose();
+  });
+
+  it('opens on the newest page and drops cached rows the page does not reach, so no middle goes missing', async () => {
+    const reads: ReadOarSessionRecordsOptions[] = [];
+    const readWindow = vi.fn(
+      async (_sessionId: string, opts: ReadOarSessionRecordsOptions): Promise<StreamReadResponse> => {
+        reads.push(opts);
+        return opts.beforeSeq === undefined
+          ? { ...readResponse([record(500), record(501)], 501), nextBeforeSeq: 500 }
+          : { ...readResponse([record(498), record(499)], 501), nextBeforeSeq: 498 };
+      },
+    );
+    const cache = createFakeCache({
+      snapshot: {
+        sessionId: 'session-1',
+        checkpoint: null,
+        records: [record(3), record(4), record(5)],
+        updatedAt: 1_000,
+      },
+    });
+    const controller = createOarWorkerStreamController({
+      sessionId: 'session-1',
+      readWindow,
+      subscribeStream: capturedSubscription().subscribeStream,
+      sendInput: vi.fn(),
+      cache,
+    });
+    await settled();
+
+    expect(reads[0]).toEqual({ viewKind: 'worker', limit: NEWEST_PAGE_RECORDS });
+    expect(controller.getState().records.map((row) => row.globalSeq)).toEqual([500, 501]);
+    expect(controller.getState().hasOlder).toBe(true);
+
+    await controller.loadOlder?.();
+
+    expect(reads[1]).toEqual({ viewKind: 'worker', beforeSeq: 500 });
+    expect(controller.getState().records.map((row) => row.globalSeq)).toEqual([
+      498, 499, 500, 501,
+    ]);
     controller.dispose();
   });
 

@@ -12,9 +12,10 @@ import {
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { machineDisplayName } from '../components/machine-display-name.js';
 import type { FixtureSet } from '../fixtures/records.js';
 import { resolveScenario } from '../fixtures/scenario.js';
-import { ApiError, api } from './client.js';
+import { api } from './client.js';
 import { INSTANCE_QUERY_KEY, type InstanceEnvelope, useInstance, useMachines } from './hooks.js';
 import { useLiveData } from './provider.js';
 import { serverAccountsKey, serverAccountsQuery } from './settings-queries.js';
@@ -148,7 +149,7 @@ export function hostOfMachine(machine: MachineRecord): AccountHost | null {
   if (accounts === undefined) return null;
   return {
     id: machine.id,
-    name: machine.name,
+    name: machineDisplayName(machine),
     kind: machine.kind,
     online: machine.online,
     lastSeenAt: machine.lastSeenAt ?? null,
@@ -204,7 +205,7 @@ function fixtureBaseHosts(fixture: FixtureSet): {
     return [
       {
         id: m.id ?? `fixture-m-${idx}`,
-        name: m.name,
+        name: machineDisplayName(m),
         kind: m.kind ?? 'remote',
         online: m.online ?? true,
         lastSeenAt: m.lastSeenAt ?? null,

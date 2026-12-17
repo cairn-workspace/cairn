@@ -16,7 +16,11 @@ import { relativeTime } from '../board/rel-time.js';
 import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { Disclosure } from '../components/disclosure.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
-import { MachineName, machinePlatformLabel } from '../components/machine-label.js';
+import {
+  MachineName,
+  machineDisplayName,
+  machinePlatformLabel,
+} from '../components/machine-label.js';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
 import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
@@ -461,7 +465,7 @@ export function MachineRowView({
         )}
         <DropdownMenu>
           <IconTooltip
-            label={t('{name} 的菜单', { name: machine.name })}
+            label={t('{name} 的菜单', { name: machineDisplayName(machine) })}
             trigger={
               <DropdownMenuTrigger
                 render={

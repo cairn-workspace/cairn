@@ -1,7 +1,15 @@
 import { IN_PROGRESS_PHASES, type OarSession } from '@cairn/shared';
 import { cn } from 'cn';
 import { Archive, ChevronRight, CircleCheck, RotateCw, X } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type UIEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useApiMutations, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useListFlip } from '../components/continuity-motion.js';
@@ -481,8 +489,41 @@ function PanelTaskRow({
   );
 }
 
+export type DetailsFold = 'up_next' | 'resolved';
+
+export interface DetailsListMemory {
+  folds: Readonly<Record<DetailsFold, boolean>>;
+  toggleFold: (fold: DetailsFold) => void;
+  scrollRef: (node: HTMLElement | null) => void;
+  onScroll: (event: UIEvent<HTMLElement>) => void;
+}
+
+export function useDetailsListMemory(): DetailsListMemory {
+  const [folds, setFolds] = useState<Readonly<Record<DetailsFold, boolean>>>({
+    up_next: false,
+    resolved: false,
+  });
+  const scrollTop = useRef(0);
+  const toggleFold = useCallback(
+    (fold: DetailsFold) => setFolds((prev) => ({ ...prev, [fold]: !prev[fold] })),
+    [],
+  );
+  const scrollRef = useCallback((node: HTMLElement | null) => {
+    if (node !== null) node.scrollTop = scrollTop.current;
+  }, []);
+  const onScroll = useCallback((event: UIEvent<HTMLElement>) => {
+    scrollTop.current = event.currentTarget.scrollTop;
+  }, []);
+  return useMemo(
+    () => ({ folds, toggleFold, scrollRef, onScroll }),
+    [folds, toggleFold, scrollRef, onScroll],
+  );
+}
+
 export interface TasksPanelProps {
   entries: readonly TaskEntry[];
+  folds: DetailsListMemory['folds'];
+  onToggleFold: DetailsListMemory['toggleFold'];
   questions: readonly StandaloneQuestion[];
   projectId: string | null;
   now: number;
@@ -502,6 +543,8 @@ export interface TasksPanelProps {
  */
 export function TasksPanel({
   entries,
+  folds,
+  onToggleFold,
   questions,
   projectId,
   now,
@@ -647,9 +690,7 @@ export function TasksPanel({
     groups[section].length + (section === 'needs_input' ? questions.length : 0);
   const nothingAtAll = entries.length === 0 && questions.length === 0;
   const activeCount = ACTIVE_SECTIONS.reduce((sum, section) => sum + count(section), 0);
-  const [foldNextOpen, setFoldNextOpen] = useState(false);
-  const [foldDoneOpen, setFoldDoneOpen] = useState(false);
-  const flipSignature = `${foldNextOpen}:${foldDoneOpen}:${entries.map((entry) => `${entry.todo.id}:${entry.section}`).join(',')}`;
+  const flipSignature = `${folds.up_next}:${folds.resolved}:${entries.map((entry) => `${entry.todo.id}:${entry.section}`).join(',')}`;
   useListFlip(listRef, flipSignature, projectId ?? 'all');
   const note = (text: string) => (
     <p className="m-0 flex h-8 items-center px-3 text-ui text-content-secondary">{text}</p>
@@ -714,8 +755,8 @@ export function TasksPanel({
             label={t('接下来')}
             count={groups.up_next.length}
             flash={received('up_next')}
-            open={foldNextOpen}
-            onToggle={() => setFoldNextOpen((prev) => !prev)}
+            open={folds.up_next}
+            onToggle={() => onToggleFold('up_next')}
           >
             {groups.up_next.length > 0 ? groups.up_next.map(row) : note(t('接下来没有安排'))}
           </FoldSection>
@@ -725,8 +766,8 @@ export function TasksPanel({
             label={t('已完成')}
             count={groups.resolved.length}
             flash={received('resolved')}
-            open={foldDoneOpen}
-            onToggle={() => setFoldDoneOpen((prev) => !prev)}
+            open={folds.resolved}
+            onToggle={() => onToggleFold('resolved')}
           >
             {groups.resolved.length > 0 ? groups.resolved.map(row) : note(t('暂无已完成的任务'))}
           </FoldSection>

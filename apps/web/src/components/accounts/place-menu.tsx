@@ -6,6 +6,7 @@ import { hostOfMachine, useAccountHosts } from '../../api/runner-accounts.js';
 import { useNarrow } from '../../board/use-narrow.js';
 import { useI18n } from '../../i18n/provider.js';
 import { settingsHref } from '../../settings/settings-href.js';
+import { machineDisplayName } from '../machine-display-name.js';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -97,7 +98,7 @@ export function PlaceMenu({
                 host === null ? (
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="truncate text-ui leading-4.5 font-medium text-foreground">
-                      {machine.name}
+                      {machineDisplayName(machine)}
                     </span>
                     {machine.hostname && (
                       <span className="truncate text-caption leading-4 text-content-secondary">

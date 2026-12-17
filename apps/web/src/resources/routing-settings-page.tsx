@@ -24,6 +24,7 @@ import { ROUTE_USE_LABELS, type RuleRepair } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
 import { useRoutingSettings, useRoutingSettingsMutations } from '../api/routing-settings.js';
 import { InfoTip } from '../components/info-tip.js';
+import { machineDisplayName } from '../components/machine-display-name.js';
 import { ModelMark } from '../components/model-identity.js';
 import { QueryBoundary } from '../components/query-state.js';
 import { RouteUseGlyph } from '../components/route-use-glyph.js';
@@ -416,7 +417,10 @@ export function ModelRulesSection({
         <RuleIssueNotices
           issues={settings.ruleIssues ?? []}
           options={options}
-          machineName={(id) => machineRows.find((m) => m.id === id)?.name ?? id}
+          machineName={(id) => {
+            const found = machineRows.find((m) => m.id === id);
+            return found === undefined ? id : machineDisplayName(found);
+          }}
           repairOf={repairOf}
           fixer={fixer}
         />

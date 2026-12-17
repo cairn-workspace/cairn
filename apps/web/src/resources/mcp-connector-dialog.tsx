@@ -17,6 +17,8 @@ import { ApiError } from '../api/client.js';
 import { useApiMutations, useMachines, useProjects } from '../api/hooks.js';
 import { relativeTime } from '../board/rel-time.js';
 import { FORM_CONTROL_CLS, FormField, FormStack } from '../components/form-layout.js';
+import { machineDisplayName } from '../components/machine-display-name.js';
+import type { NamedMachine } from '../components/machine-identity-context.js';
 import { SegmentedTabs } from '../components/segmented.js';
 import { Button } from '../components/ui/button.js';
 import { Checkbox } from '../components/ui/checkbox.js';
@@ -588,7 +590,7 @@ function MachineFilterField({
   idPrefix,
   onToggle,
 }: {
-  machines: readonly { id: string; name: string }[];
+  machines: readonly (NamedMachine & { id: string })[];
   selectedMachineIds: readonly string[];
   idPrefix: string;
   onToggle: (machineId: string) => void;
@@ -614,7 +616,7 @@ function MachineFilterField({
               checked={selectedMachineIds.includes(machine.id)}
               onCheckedChange={() => onToggle(machine.id)}
             />
-            <span className="truncate">{machine.name}</span>
+            <span className="truncate">{machineDisplayName(machine)}</span>
           </label>
         ))}
       </div>
@@ -1380,7 +1382,8 @@ function ManageConnectorDialog({
                 >
                   {availabilityEntries.map(([machineId, avail]) => {
                     const machine = machineById.get(machineId);
-                    const machineName = machine?.name || machine?.hostname || machineId;
+                    const machineName =
+                      machine === undefined ? machineId : machineDisplayName(machine);
                     const statusText = avail.available
                       ? t('{name}：可用', { name: machineName })
                       : avail.reason === 'command_not_found'

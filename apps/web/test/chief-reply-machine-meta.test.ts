@@ -6,18 +6,23 @@ import { describe, expect, test } from 'vitest';
 import { LiveDataContext } from '../src/api/provider.js';
 import { mapChiefStream, type MessageRow } from '../src/api/mappers.js';
 import { ChiefStreamRow } from '../src/chief/chief-message-rows.js';
+import { MachineIdentityContext } from '../src/components/machine-identity-context.js';
 import { MessageScroller, MessageScrollerProvider } from '../src/components/ui/message-scroller.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
 const machine = (id: string, name: string) => ({ id, name, capabilities: null });
 
+const MACHINES = [machine('m1', 'MacBook'), machine('m2', 'Mac mini')];
+
 function render(children: ReactNode): string {
   const client = new QueryClient();
-  client.setQueryData(['machines', 'team-1'], [machine('m1', 'MacBook'), machine('m2', 'Mac mini')]);
+  client.setQueryData(['machines', 'team-1'], MACHINES);
   return renderToStaticMarkup(
     createElement(QueryClientProvider, {
       client,
-      children: createElement(LiveDataContext.Provider, {
+      children: createElement(MachineIdentityContext.Provider, {
+        value: MACHINES,
+        children: createElement(LiveDataContext.Provider, {
         value: {
           live: false,
           teamId: 'team-1',
@@ -25,11 +30,12 @@ function render(children: ReactNode): string {
           user: { displayName: 'me', avatarUrl: null },
           instanceQuery: undefined,
         },
-        children: createElement(MemoryRouter, {
-          children: createElement(I18nProvider, {
-            initialLocale: 'zh',
-            children: createElement(MessageScrollerProvider, {
-              children: createElement(MessageScroller, { children }),
+          children: createElement(MemoryRouter, {
+            children: createElement(I18nProvider, {
+              initialLocale: 'zh',
+              children: createElement(MessageScrollerProvider, {
+                children: createElement(MessageScroller, { children }),
+              }),
             }),
           }),
         }),
@@ -83,10 +89,10 @@ describe('Coordinator reply meta machine name', () => {
       ),
       row('assistant', 'assistant', 'Done.'),
     ]);
-    const note = items.find((item) => item.kind === 'note' && item.machineFallback !== undefined);
+    const note = items.find((item) => item.kind === 'note' && item.machineVars !== undefined);
     expect(note).toBeDefined();
     const html = render(createElement(ChiefStreamRow, { item: note! }));
-    expect(html).toContain('data-testid="chief-machine-fallback"');
+    expect(html).toContain('data-testid="chief-note"');
     expect(html).toContain('MacBook 离线，这轮改在 Mac mini 上运行');
   });
 
@@ -112,7 +118,7 @@ describe('Coordinator reply meta machine name', () => {
       ),
       row('assistant', 'assistant', 'Done.'),
     ]);
-    const note = items.find((item) => item.kind === 'note' && item.machineFallback !== undefined);
+    const note = items.find((item) => item.kind === 'note' && item.machineVars !== undefined);
     expect(note).toBeDefined();
     const html = render(createElement(ChiefStreamRow, { item: note! }));
     expect(html).toContain('deleted-host 离线，这轮改在 Mac mini 上运行');

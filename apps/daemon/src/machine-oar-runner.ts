@@ -1,4 +1,4 @@
-import { spawn as spawnChild } from 'node:child_process';
+import { execFileSync, spawn as spawnChild } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { cpus, freemem, hostname, loadavg, totalmem } from 'node:os';
@@ -16,6 +16,7 @@ import {
   type HarnessRuntime,
   type MachineCapabilities,
   type MachineWorkspaceDisk,
+  machineCapabilitiesSchema,
   normalizeManagedUpdateRuntime,
   OAR_HARNESS_CATALOG,
   type OarWorkerShipSpec,
@@ -222,8 +223,22 @@ export function createCachedAccountProber(options: {
   };
 }
 
+export function probeComputerName(
+  platform: string = process.platform,
+  readComputerName: () => string = () =>
+    execFileSync('scutil', ['--get', 'ComputerName'], { encoding: 'utf8', timeout: 2_000 }),
+): string | undefined {
+  if (platform !== 'darwin') return undefined;
+  try {
+    return machineCapabilitiesSchema.shape.computerName.safeParse(readComputerName()).data;
+  } catch {
+    return undefined;
+  }
+}
+
 export function buildOarRunnerPresenceCapabilities(
   input: {
+    readonly computerName?: string | undefined;
     readonly disk: MachineWorkspaceDisk;
     readonly runtimes: OarPresenceCapabilities;
     readonly release: OarRunnerRelease;
@@ -247,6 +262,7 @@ export function buildOarRunnerPresenceCapabilities(
     osPlatform: osPlatformOf(env.platform ?? process.platform),
     arch: archOf(env.arch ?? process.arch),
     hostname: env.host ?? hostname(),
+    ...(input.computerName !== undefined ? { computerName: input.computerName } : {}),
     hardware: {
       cpuCores: Math.max(1, env.cpuCores ?? cpus().length),
       memoryTotalMb: Math.max(0, env.memoryTotalMb ?? Math.round(totalmem() / (1024 * 1024))),
@@ -446,6 +462,7 @@ export async function connectOarMachineRunner(
   const legacyHostKeys = collectLegacyHostKeys(hostKey, host?.legacyHostKeys ?? []);
   const presenceIntervalMs = options.presenceIntervalMs ?? DEFAULT_PRESENCE_INTERVAL_MS;
   const bootId = randomUUID();
+  const computerName = probeComputerName();
   type DispatcherRef = {
     abort: (ev: { type: 'oar.worker.abort'; sessionId: string; runEpoch: number }) => void;
     heldSessions?: () => Array<{
@@ -723,6 +740,7 @@ export async function connectOarMachineRunner(
           connectionId,
           cliVersion: DAEMON_VERSION,
           capabilities: buildOarRunnerPresenceCapabilities({
+            computerName,
             disk,
             runtimes: enrichedRuntimes,
             release: options.release,

@@ -27,7 +27,9 @@ import {
 } from 'simple-icons';
 import { LOBEHUB_MONO } from '../icons/lobehub-mono.js';
 
-export { machineDisplayName } from './machine-display-name.js';
+import { machineDisplayName } from './machine-display-name.js';
+
+export { machineDisplayName };
 
 const SUFFIX_LENGTH = 4;
 const NON_ALPHANUMERIC = /[^a-z0-9]/gi;
@@ -134,9 +136,20 @@ export function machineSecondary(
   all: readonly NamedMachine[],
 ): string | null {
   if (machine.id == null) return null;
-  const twins = all.filter((other) => other.id !== machine.id && other.name === machine.name);
+  const name = machineDisplayName(machine);
+  const twins = all.filter(
+    (other) => other.id !== machine.id && machineDisplayName(other) === name,
+  );
   if (twins.length === 0) return null;
   return `#${machine.id.replace(NON_ALPHANUMERIC, '').slice(-SUFFIX_LENGTH)}`;
+}
+
+export function useMachineNameOf(): (id: string | null | undefined, recorded: string) => string {
+  const machines = useContext(MachineIdentityContext);
+  return (id, recorded) => {
+    const known = id == null ? undefined : machines.find((row) => row.id === id);
+    return machineDisplayName(known ?? { name: recorded });
+  };
 }
 
 export function MachineName({
@@ -150,6 +163,7 @@ export function MachineName({
   showIcon?: boolean;
   compact?: boolean;
 }) {
+  const name = useMachineNameOf()(machine.id, machine.name);
   const secondary = machineSecondary(machine, all);
   return (
     <span
@@ -160,7 +174,7 @@ export function MachineName({
     >
       {showIcon && <MachineIcon machine={machine} className={compact ? 'size-3.5' : undefined} />}
       <span className="min-w-0 wrap-anywhere">
-        {machine.name}
+        {name}
         {secondary !== null && (
           <span className="text-content-secondary">
             {' · '}

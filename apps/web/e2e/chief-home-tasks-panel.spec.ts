@@ -1136,6 +1136,72 @@ test('Details says the tasks did not load instead of claiming there are none', a
 
 // C14: an opened task is its conversation under the drawer's one head row (back, title, status, 详情 and close), in the
 // Coordinator's own bubbles and composer, the composer docked at the sheet's bottom edge.
+test('going back from a task opened in 已完成 finds the fold still open at the same scroll position', async ({ page }) => {
+  const done = Array.from({ length: 40 }, (_, n) =>
+    taskEntry({
+      id: `todo-done-${n}`,
+      seqNum: 100 + n,
+      title: `已完成的任务 ${n}`,
+      phase: 'done',
+      phaseAt: Date.now() - (n + 1) * 60_000,
+      latestBuildId: null,
+      section: 'resolved',
+    }),
+  );
+  await mockLive(page, { threads: [THREAD], messages: [], tasks: done, todos: done });
+  await page.goto('/app?pane=tasks');
+  await openFold(page, 'done');
+  const scroll = page.getByTestId('side-panel-scroll');
+  const row = panel(page).locator('[data-slot="task-row"]').filter({ hasText: '已完成的任务 20' });
+  await row.scrollIntoViewIfNeeded();
+  await scroll.evaluate((node) => node.scrollBy(0, 40));
+  const top = await scroll.evaluate((node) => node.scrollTop);
+  expect(top).toBeGreaterThan(200);
+
+  await row.getByText('已完成的任务 20').click();
+  await expect(page.getByTestId('task-stream-title')).toHaveText('已完成的任务 20');
+  await page.getByTestId('task-stream-back').click();
+
+  await expect(panel(page).getByTestId('details-fold-done-toggle')).toHaveAttribute('aria-expanded', 'true');
+  await expect(row).toBeInViewport();
+  expect(await scroll.evaluate((node) => node.scrollTop)).toBe(top);
+});
+
+test('a task with a long history shows its newest reply without waiting for the whole history', async ({ page }) => {
+  const sessionId = 'worker-long';
+  const total = 3000;
+  const at = Date.now() - total * 1000;
+  const records = Array.from({ length: total }, (_, n) => {
+    const globalSeq = n + 1;
+    const base = { sessionId, runEpoch: 1, oarSeq: n, globalSeq, at: at + n * 1000 };
+    if (globalSeq === 1) return { ...base, kind: 'user', payload: { text: '把整个仓库检查一遍' } };
+    if (globalSeq === total) return { ...base, kind: 'assistant', payload: { text: '这是最新的回复', messageId: 'm-last' } };
+    return globalSeq % 3 === 0
+      ? { ...base, kind: 'assistant', payload: { text: `第 ${globalSeq} 条回复`, messageId: `m-${globalSeq}` } }
+      : { ...base, kind: 'tool', payload: { name: 'bash', callId: `c-${globalSeq}`, stage: 'ended', result: 'ok' } };
+  });
+  const recordsPage = (query: URLSearchParams) => {
+    const before = Number(query.get('beforeSeq') ?? total + 1);
+    const limit = query.get('limit');
+    const older = records.filter((record) => record.globalSeq < before);
+    return limit === null ? older : older.slice(-Number(limit));
+  };
+  const task = taskEntry({ id: 'todo-long', title: '检查整个仓库', phase: 'done', latestBuildId: sessionId, section: 'resolved' });
+  await mockLive(page, { threads: [THREAD], messages: [], tasks: [task], todos: [task] }, (path, route, json) => {
+    if (path !== `/api/oar/sessions/${sessionId}/records`) return undefined;
+    const served = recordsPage(new URL(route.request().url()).searchParams);
+    const first = served[0]?.globalSeq ?? 1;
+    const wireMs = served.length;
+    return new Promise<void>((resolve) => setTimeout(resolve, wireMs)).then(() =>
+      json({ sessionId, records: served, checkpoint: null, latestGlobalSeq: total, nextBeforeSeq: first > 1 ? first : null }),
+    );
+  });
+  await page.goto('/app?pane=tasks');
+  await openFold(page, 'done');
+  await panel(page).getByText('检查整个仓库').click();
+  await expect(panel(page).getByText('这是最新的回复')).toBeVisible({ timeout: 1500 });
+});
+
 test('an opened task is the Coordinator conversation under the drawer head, its composer docked at the bottom', async ({
   page,
 }) => {

@@ -174,7 +174,7 @@ import {
 import { conversationPanelKey, sidePanelStore } from './side-panel-store.js';
 import { SidePanelTabBar } from './side-panel-tab-bar.js';
 import { OpenedTaskDrawer } from './task-stream-view.js';
-import { TasksPanel } from './tasks-panel.js';
+import { TasksPanel, useDetailsListMemory } from './tasks-panel.js';
 import { TasksScheduleList } from './tasks-schedule-list.js';
 import {
   needsYouBadge,
@@ -707,6 +707,7 @@ export const HomeC = memo(function HomeC({
   const [prefill, setPrefill] = useState<{ text: string; key: number; merge?: boolean } | null>(
     null,
   );
+  const detailsList = useDetailsListMemory();
   const openedTaskId = activePane === 'tasks' ? (urlThreadId ?? urlTaskId) : null;
   const needsArchivedOpenedTask =
     live && openedTaskId !== null && !todos.some((item) => item.id === openedTaskId);
@@ -1433,6 +1434,8 @@ export const HomeC = memo(function HomeC({
     drawerOpenForTabs && visitedDrawerSections.includes('tasks') ? (
       <TasksPanel
         entries={scopedTasks.entries}
+        folds={detailsList.folds}
+        onToggleFold={detailsList.toggleFold}
         questions={scopedTasks.questions}
         projectId={projectId}
         now={now}
@@ -2120,6 +2123,8 @@ export const HomeC = memo(function HomeC({
 
               <div
                 data-testid="side-panel-scroll"
+                ref={drawerSection === 'tasks' ? detailsList.scrollRef : undefined}
+                onScroll={drawerSection === 'tasks' ? detailsList.onScroll : undefined}
                 className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain scroll-fade pt-2 pb-8"
               >
                 {DRAWER_SECTION_ORDER.map((section) => {

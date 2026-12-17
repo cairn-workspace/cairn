@@ -4,7 +4,10 @@ import { createContext } from 'react';
 export interface NamedMachine {
   id?: string | null;
   name: string;
-  capabilities?: Pick<MachineCapabilities, 'osPlatform' | 'osDistribution' | 'arch'> | null;
+  capabilities?: Pick<
+    MachineCapabilities,
+    'osPlatform' | 'osDistribution' | 'arch' | 'computerName' | 'hostname'
+  > | null;
 }
 
 export const MachineIdentityContext = createContext<readonly NamedMachine[]>([]);
