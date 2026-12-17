@@ -11,7 +11,7 @@ import {
 import { and, asc, desc, eq, inArray, isNull, like, notLike, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chief, chiefThread, coordinatorInput, machine, provider, todo } from '../../db/schema.js';
-import { notChiefSideThread } from '../chief-rows.js';
+import { existingCoordinatorThread, notChiefSideThread } from '../chief-rows.js';
 import { type ChiefDeps, ensureChief, type ThreadRow } from '../chief-store.js';
 import { chiefPendingMessages, hasRunningChiefTurn } from '../chief-turns.js';
 import { channelUsageSummary, lastTurnContext } from '../coordinator-context.js';
@@ -175,14 +175,18 @@ function chiefOutage(
     precomputed?.chiefRow ?? db.select().from(chief).where(eq(chief.id, chiefId)).get();
   if (chiefRow === undefined) return null;
   const threadRow =
-    precomputed !== undefined && 'threadRow' in precomputed
-      ? (precomputed.threadRow ?? undefined)
+    precomputed?.threadRow != null
+      ? precomputed.threadRow
       : threadId === null
-        ? undefined
-        : db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
+        ? existingCoordinatorThread({ db }, chiefRow)
+        : precomputed !== undefined && 'threadRow' in precomputed
+          ? undefined
+          : db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
   const snapshot = precomputed?.snapshot;
   const profile =
-    precomputed !== undefined && 'profile' in precomputed
+    precomputed !== undefined &&
+    'profile' in precomputed &&
+    (precomputed.threadRow ?? undefined)?.id === threadRow?.id
       ? (precomputed.profile ?? null)
       : coordinatorProfile(
           db,

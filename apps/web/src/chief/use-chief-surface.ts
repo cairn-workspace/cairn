@@ -238,7 +238,6 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
   const connected = useConnected();
   const navigate = useNavigate();
   const { t } = useI18n();
-  const chiefQ = useChief(teamId, live);
   const chiefThreadsQ = useChiefThreads(teamId, live);
   const projectsQ = useProjects(teamId, live, { includeArchived: true });
   const notificationsQ = useNotifications(teamId, live);
@@ -426,6 +425,7 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
   );
   const queryClient = useQueryClient();
   const activeThreadId = live ? (activeThread?.id ?? null) : null;
+  const chiefQ = useChief(teamId, live, activeThreadId);
   useWarmConversationMessages(
     live ? liveThreads.map((thread) => thread.id) : [],
     live && channel !== null ? (globalCoordinatorThread(liveThreads)?.id ?? null) : null,
