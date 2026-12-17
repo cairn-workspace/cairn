@@ -1263,6 +1263,89 @@ describe('OAR Coordinator Supervisor', () => {
     }
   });
 
+  test('re-anchors the first turn of a resumed session after supervisor restart (runEpoch > 1)', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const streamsDir = join(s.dataDir, 'streams');
+    const store = new OarStreamStore({ db: s.db, streamsDir });
+    const prompts: string[] = [];
+    const fake = createFakeOarRuntime({
+      nativeSessionId: 'native-resumed-1',
+      onPrompt: async (input, emit, { sessionId, seq }) => {
+        prompts.push(input);
+        emit({
+          kind: 'frame',
+          seq: seq(),
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          body: {
+            type: 'assistant',
+            events: [
+              { kind: 'text_delta', text: 'ok' },
+              { kind: 'turn_ended', outcome: { kind: 'completed' } },
+            ],
+          },
+        } as unknown as RawEvent);
+        return { kind: 'accepted' } as unknown as ControlOutcome;
+      },
+    });
+    const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
+    const threadId = seedChiefThread(s);
+
+    const supervisor1 = new OarCoordinatorSupervisor({
+      db: s.db,
+      store,
+      streamsDir,
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      box: s.secretBox,
+      registry,
+    });
+    disposables.push(() => supervisor1.disposeAll());
+    const epoch1Result = await supervisor1.runTurn({
+      teamId: s.team.id,
+      threadId,
+      kind: 'user',
+      prompt: 'msg-epoch-1',
+    });
+    expect(epoch1Result.status).toBe('completed');
+    expect(epoch1Result.runEpoch).toBe(1);
+    const reminder = '[Coordinator discipline reminder]';
+    expect(prompts[0]?.startsWith(reminder)).toBe(false);
+    await supervisor1.disposeAll();
+
+    const supervisor2 = new OarCoordinatorSupervisor({
+      db: s.db,
+      store,
+      streamsDir,
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      box: s.secretBox,
+      registry,
+    });
+    disposables.push(() => supervisor2.disposeAll());
+    const epoch2Turn1 = await supervisor2.runTurn({
+      teamId: s.team.id,
+      threadId,
+      kind: 'user',
+      prompt: 'msg-epoch-2',
+    });
+    expect(epoch2Turn1.status).toBe('completed');
+    expect(epoch2Turn1.runEpoch).toBe(2);
+    expect(prompts[1]?.startsWith(reminder)).toBe(true);
+    expect(prompts[1]).toContain('list_tasks');
+
+    const epoch2Turn2 = await supervisor2.runTurn({
+      teamId: s.team.id,
+      threadId,
+      kind: 'user',
+      prompt: 'msg-epoch-2-turn-2',
+    });
+    expect(epoch2Turn2.status).toBe('completed');
+    expect(prompts[2]?.startsWith(reminder)).toBe(false);
+  });
+
   test('a failed session open closes the MCP mount', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());

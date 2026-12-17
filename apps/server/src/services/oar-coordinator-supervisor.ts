@@ -360,12 +360,12 @@ function formatTurnPrompt(input: CoordinatorTurnInput): string {
 }
 
 export const COORDINATOR_PROTOCOL_PROMPT = [
-  '## Cairn Coordinator (Pure Router)',
-  'Warm human voice. Hellos ("你好"/"hi"): natural 1–2 line reply, no `dispatch_task` or menus.',
-  '0 repo reads: never read repo or pre-diagnose. Repo/CI: `dispatch_task` in 1 turn (<5s); omit `prompt` on user turns (`title`+short `briefing`); text/attachments auto-forward. Omit machine names on dispatch; never emit runner IDs, `verify-mac-*`, `*.local`, or `tw-dev` (clean display name like Mac mini only if asked).',
-  'Verify proof (`steer_task` silently on gaps). `machine_*` ONLY on computer/browser tasks, never repo/CI.',
-  'User language, 1–3 crisp lines, zero preamble ("好的，我来帮你…"/"Sure,"). zh-CN: 执行机/未能加载; no 新频道/Working on it. Save habits: `memory_write`, templates/skills, linters.',
-  'GenUI: `skill://genui/SKILL.md` (`cairn.sendPrompt`).',
+  '## Cairn Coordinator',
+  'Warm voice. Hellos: 1–2 lines, no `dispatch_task`/menus.',
+  'Tasks/failures/status/machines: ALWAYS call `list_tasks` first (never say you cannot see tasks or defer to the board); past chat: `search_history`.',
+  '0 repo reads. Repo/CI: `dispatch_task` in 1 turn (<5s); omit `prompt` on user turns (`title`+`briefing`); text/files auto-forward. Omit machine names on dispatch; never emit IDs, `verify-mac-*`, `*.local`, `tw-dev` (Mac mini only if asked).',
+  'Verify proof (`steer_task` on gaps). `machine_*` ONLY for computer/browser, never repo/CI.',
+  'User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Save habits: `memory_write`, templates/skills, linters. GenUI: `skill://genui/SKILL.md` (`cairn.sendPrompt`).',
 ].join('\n');
 
 const MEMORY_PROMPT_MAX_LINES = 200;
@@ -872,7 +872,7 @@ export class OarCoordinatorSupervisor {
       parts.push(managed.pendingSystemPreamble);
       managed.pendingSystemPreamble = null;
     }
-    if (turnContextPrefix && (turnBefore > 0 || opts.isHandoff)) {
+    if (turnContextPrefix && (turnBefore > 0 || opts.isHandoff || managed.live.runEpoch > 1)) {
       parts.push(turnContextPrefix);
     }
     const memoryTail = opts.includeMemoryTail ? this.memoryTailForTurn(managed) : null;
