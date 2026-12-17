@@ -1257,6 +1257,40 @@ describe('OAR worker lifecycle sync', () => {
     expect(failedWake).not.toContain('用户在该任务输入框发送了追加指令');
   });
 
+  test('completion wake never calls a task-branch-only ship merged into main', async () => {
+    const s = bootServer({ authToken: 'owner-token-branch-only-ship' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-branch-only' });
+    const token = machineToken(s, machineId);
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+    const { session: sessionTable } = await import('../src/db/schema.js');
+
+    const task = await dispatchTask(s, machineId, 'Branch only ship');
+    const branchSha = '5ffd14fd86d5e16fe79164e13db9b277bac72c80';
+    s.db
+      .update(sessionTable)
+      .set({
+        ship: {
+          state: 'shipped',
+          target: `cairn/task-${task.workerSessionId}`,
+          headSha: branchSha,
+          at: Date.now(),
+        },
+      })
+      .where(eq(sessionTable.id, task.workerSessionId))
+      .run();
+    expect((await setStatus(s, token, task.workerSessionId, 'completed')).status).toBe(200);
+
+    const wake = wakePromptFor(s, task.id);
+    expect(wake).toContain(
+      `合并结果：未合并到 main，改动只推送到分支 cairn/task-${task.workerSessionId} (${branchSha.slice(0, 12)})。`,
+    );
+    expect(wake).not.toContain('已合并到 main');
+    expect(wake).not.toContain('严禁把功能改动摘要再重复写一遍');
+  });
+
   test('gitReceiptHasChanges and syncOarWorkerTodoStatus persist hasChanges=true only on real committed branch diffs', async () => {
     expect(gitReceiptHasChanges(null)).toBe(false);
     expect(

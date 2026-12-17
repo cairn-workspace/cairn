@@ -212,4 +212,64 @@ describe('Coordinator core prompt, plain words, reply shape, and experiment poli
     expect(text).toContain('无代码分支改动，未生成提交或 PR');
     expect(text).toContain('不要声称已修改代码、已提交或已合并');
   });
+
+  describe('settleWakePrompt delivery fact comes from the ship record', () => {
+    const MAIN_SHA = 'a7ade612fd123b610f62d1a6f326f4d2909affe4';
+    const BRANCH_SHA = '5ffd14fd86d5e16fe79164e13db9b277bac72c80';
+
+    function settleText(over: Partial<Record<keyof TodoRecord, unknown>>) {
+      const s = bootServer();
+      s.db.insert(projectTable).values({ id: 'p1', teamId: s.team.id, name: 'auth-svc' }).run();
+      s.db
+        .insert(todoTable)
+        .values({
+          id: 't1',
+          teamId: s.team.id,
+          projectId: 'p1',
+          title: '改登录',
+          phase: 'done',
+          phaseAt: 1,
+          seqNum: 1,
+        })
+        .run();
+      s.db
+        .insert(buildTable)
+        .values({ id: 'b-1', todoId: 't1', withPlan: false, triggerSource: 'chief', createdAt: 1 })
+        .run();
+      return settleWakePrompt(
+        s.db,
+        todo({ teamId: s.team.id, latestBuildId: 'b-1', hasChanges: true, ...over }),
+      );
+    }
+
+    test('landed on main: says merged into main with the landed main SHA', () => {
+      const text = settleText({
+        ship: { state: 'shipped', target: 'main', headSha: MAIN_SHA, at: 1 },
+      });
+      expect(text).toContain(`已合并到 main (${MAIN_SHA.slice(0, 12)})`);
+      expect(text).not.toContain('无代码分支改动');
+    });
+
+    test('commits only on a task branch: says unmerged on that branch, never no-code-change', () => {
+      const text = settleText({
+        ship: { state: 'shipped', target: 'cairn/task-b-1', headSha: BRANCH_SHA, at: 1 },
+      });
+      expect(text).toContain('未合并到 main');
+      expect(text).toContain(`分支 cairn/task-b-1 (${BRANCH_SHA.slice(0, 12)})`);
+      expect(text).not.toContain('已合并到 main');
+      expect(text).not.toContain('无代码分支改动');
+    });
+
+    test('changed but never shipped: unmerged work branch, never no-code-change', () => {
+      const text = settleText({ ship: null });
+      expect(text).toContain('工作分支 cairn/task-b-1');
+      expect(text).toContain('尚未合并到 main');
+      expect(text).not.toContain('无代码分支改动');
+    });
+
+    test('no commits and no ship: genuinely no code change', () => {
+      const text = settleText({ hasChanges: false, ship: null });
+      expect(text).toContain('无代码分支改动，未生成提交或 PR');
+    });
+  });
 });

@@ -1,7 +1,6 @@
 import type { ChiefWakeKind, TodoRecord } from '@cairn/shared';
 import {
   CHANNEL_GREETING_OPEN,
-  conversationBranch,
   fencedTitle,
   isChannelGreetingPrompt,
   MEMORY_VERIFY_NOTE,
@@ -25,6 +24,7 @@ import { outsideArchivedProject } from '../project-visibility.js';
 import { coordinatorMemoryOwner, coordinatorProfile } from '../routing-rules.js';
 import { buildCoordinatorShipPromptSection } from '../task-ship.js';
 import { handBackInstruction } from '../worker-hand-back.js';
+import { deliveryFact } from './delivery-fact.js';
 import { extractText, getChiefThread, promptProjectName, taskLink } from './helpers.js';
 
 export function channelGreetingPrompt(
@@ -150,26 +150,18 @@ function settleDeliveryBlock(db: Db, record: TodoRecord): string | null {
     .from(project)
     .where(eq(project.id, record.projectId))
     .get();
-  // Worker `step` rows (merge kind, checkpoint commit) are retired with the dropped step table.
-  // Delivery facts now come from the surviving build row and its assistant transcript.
-  const doneSteps: { kind: string; checkpointCommit: string | null }[] = [];
-  const head = doneSteps.find((s) => s.checkpointCommit !== null)?.checkpointCommit ?? null;
-  const merged = doneSteps.some((s) => s.kind === 'merge');
-  let deliveryState: string;
-  if (merged) {
-    deliveryState =
-      buildRow?.prNumber != null
-        ? `PR #${buildRow.prNumber} 已合并`
-        : `改动已合并${head !== null ? `（commit ${head.slice(0, 8)}）` : ''}`;
-  } else if (buildRow?.prNumber != null) {
-    deliveryState = `已提交 PR #${buildRow.prNumber}${buildRow.prUrl ? `（${buildRow.prUrl}）` : ''}，尚未记录合并`;
-  } else if (head !== null) {
-    deliveryState = `改动保存在工作分支 ${conversationBranch(buildId)}（commit ${head.slice(0, 8)}，尚未合并）`;
-  } else if (!record.hasChanges) {
-    deliveryState = `无代码分支改动，未生成提交或 PR（buildId=${buildId}；不要声称已修改代码、已提交或已合并）`;
-  } else {
-    deliveryState = `buildId=${buildId}`;
-  }
+  const fact = deliveryFact({
+    db,
+    projectId: record.projectId,
+    sessionId: buildId,
+    ship: record.ship,
+    receipt: null,
+    hasChanges: record.hasChanges,
+  });
+  const noChange = !record.hasChanges && record.ship == null;
+  const deliveryState = noChange
+    ? `${fact.text}（buildId=${buildId}；不要声称已修改代码、已提交或已合并）`
+    : fact.text;
   const projectLabel =
     projectRow === undefined ? '' : `项目「${promptProjectName(projectRow.name)}」，`;
   const deliveryLine = `交付事实：${projectLabel}${deliveryState}。`;

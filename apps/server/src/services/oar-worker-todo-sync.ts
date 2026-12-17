@@ -16,6 +16,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { attachment, chief, chiefMessage, session, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
+import { type DeliveryFact, deliveryFact } from './chief/delivery-fact.js';
 import { getChiefThread } from './chief/helpers.js';
 import { restoreChiefWatchForWorkerSession } from './chief/watch-store.js';
 import { postThreadReport, removeChiefWatches, safeTaskLink } from './chief.js';
@@ -343,22 +344,6 @@ export function parkOarWorkerTodoForQuestion(
   return getTodo(deps, record.id);
 }
 
-function formatShipOutcomeLine(ship: TaskShip | null | undefined): string | null {
-  if (ship == null) return null;
-  const target = ship.target ?? '目标分支';
-  const sha = ship.headSha !== undefined ? ` (${ship.headSha.slice(0, 12)})` : '';
-  const pr = ship.prUrl !== undefined ? ` ${ship.prUrl}` : '';
-  const reason = ship.reason !== undefined ? `（${ship.reason}）` : '';
-  switch (ship.state) {
-    case 'shipped':
-      return `合并结果：已合并到 ${target}${sha}${pr}。`;
-    case 'failed':
-      return `合并结果：合并失败${reason}。`;
-    default:
-      return null;
-  }
-}
-
 function ownerFollowupTextOf(
   records: readonly StreamRecord[],
   targetRunEpoch?: number,
@@ -393,16 +378,15 @@ function completedWakePrompt(
   deliverables: readonly SurfacedDeliverable[] = [],
   sessionId?: string,
   gitReceipt?: GitReceipt | null,
-  ship?: TaskShip | null,
+  delivery?: DeliveryFact,
   ownerFollowup?: string | null,
   targetPhase: 'waiting_merge' | 'done' = 'done',
 ): string {
   const sid = sessionId ? ` (sessionId=${sessionId})` : '';
-  const settledShip = ship ?? gitReceipt?.ship ?? null;
-  const shipLine = formatShipOutcomeLine(settledShip);
+  const shipLine = delivery !== undefined ? `合并结果：${delivery.text}。` : null;
   const hasUnmerged = targetPhase === 'waiting_merge';
   const closingInstruction =
-    settledShip?.state === 'shipped' && !hasUnmerged
+    delivery?.landed === true && !hasUnmerged
       ? '本次合并/发货已成功完成：只用 1 句干脆简短的确认回复用户（例如：「已合并到 main（d11074f）。」或附上 PR 链接），严禁把功能改动摘要再重复写一遍。'
       : hasUnmerged
         ? '请先替用户把关：若该任务理应有实测凭证或遗留临时测试文件（如 summary.json），请直接静默调用 steer_task 让该会话补验或清理，暂不向用户报完工；确认靠谱后，用 1–2 句简练人话向用户汇总改动内容与关键验证结果（第一句必须用上面这个 [标题](todo:<id>) 任务链接点名，不要只写纯文字标题，用户点击即可进入该 Worker 对话），并在结尾用一句自然的短问句主动询问用户接下来如何处理（例如：「需要我现在合并到 main、提个 PR，还是继续调整？」），不要声称已合并或已上线。'
@@ -444,10 +428,10 @@ function failedWakePrompt(
   record: TodoRecord,
   failure: string | null,
   gitReceipt?: GitReceipt | null,
-  ship?: TaskShip | null,
+  delivery?: DeliveryFact,
   ownerFollowup?: string | null,
 ): string {
-  const shipLine = formatShipOutcomeLine(ship ?? gitReceipt?.ship);
+  const shipLine = delivery !== undefined ? `合并结果：${delivery.text}。` : null;
   return [
     ...wakeTaskHeader(record, ' status=failed。'),
     ...(ownerFollowup != null
@@ -696,6 +680,16 @@ async function syncOarWorkerTodoStatusInner(
   }
   const settledShip = dbSession?.ship ?? gitReceipt?.ship ?? null;
   const ownerFollowup = ownerFollowupTextOf(records, targetEpoch);
+  const deliveryOf = (unmergedAfterShip: boolean): DeliveryFact =>
+    deliveryFact({
+      db: deps.db,
+      projectId: currentRecord.projectId,
+      sessionId: sessionRow.id,
+      ship: settledShip,
+      receipt: gitReceipt,
+      hasChanges: currentRecord.hasChanges,
+      unmergedAfterShip,
+    });
   const threadId = wakeThreadOf(deps, currentRecord, sessionRow.parentChiefThreadId);
   if (status === 'completed') {
     const result = assistantTextOf(records, targetEpoch);
@@ -733,7 +727,7 @@ async function syncOarWorkerTodoStatusInner(
         deliverables,
         sessionRow.id,
         gitReceipt,
-        settledShip,
+        deliveryOf(unmerged),
         ownerFollowup,
         completedPhase,
       ),
@@ -766,7 +760,7 @@ async function syncOarWorkerTodoStatusInner(
     todoId: record.id,
     sessionId: sessionRow.id,
     status: 'failed',
-    body: failedWakePrompt(record, failure, gitReceipt, settledShip, ownerFollowup),
+    body: failedWakePrompt(record, failure, gitReceipt, deliveryOf(false), ownerFollowup),
     scopeProjectId: record.projectId,
   });
   const failedPhase: 'waiting_merge' | 'failed' =
