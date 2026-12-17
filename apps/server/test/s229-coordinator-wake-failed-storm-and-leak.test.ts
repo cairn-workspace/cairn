@@ -135,8 +135,8 @@ describe('s229: watch:failed wake storm & [wake:…] plain-text leak', () => {
       .where(eq(coordinatorInput.threadId, threadId))
       .all();
     expect(wakes).toHaveLength(1);
-    const matches = wakes[0]?.content.match(new RegExp(`provenance=watch:${todoId}\\b`, 'g')) ?? [];
-    expect(matches).toHaveLength(1);
+    const occurrences = (wakes[0]?.content ?? '').split(`provenance=watch:${todoId} `).length - 1;
+    expect(occurrences).toBe(1);
     expect(wakes[0]?.content).toContain('repeated failure for same todo');
     expect(wakes[0]?.content).not.toContain('first failure');
   });
