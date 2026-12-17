@@ -14,6 +14,7 @@ import { completeClientMessage, findClientMessage, removedFromQueue } from './cl
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import {
   buildOarWorkerEvent,
+  grantWorkerAttachments,
   isLiveOarInputStatus,
   LIVE_OAR_INPUT_STATUSES,
   type OarWorkerDispatchDeps,
@@ -257,6 +258,7 @@ export function dispatchOarWorkerSession(
     projectId: string | null;
     prompt: string;
     clientMessageId?: string;
+    grantAttachmentTexts?: readonly string[];
   },
 ): { machineId: string; runEpoch: number } {
   const dispatchDeps = deps.oarWorkers?.();
@@ -333,6 +335,14 @@ export function dispatchOarWorkerSession(
       })
       .where(eq(session.id, input.sessionId))
       .run();
+  }
+  if (input.grantAttachmentTexts !== undefined && input.grantAttachmentTexts.length > 0) {
+    try {
+      grantWorkerAttachments(dispatchDeps, input.sessionId, {
+        texts: input.grantAttachmentTexts,
+        verify: true,
+      });
+    } catch {}
   }
   const event = buildOarWorkerEvent(dispatchDeps, {
     sessionId: input.sessionId,

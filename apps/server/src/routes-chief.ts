@@ -67,10 +67,14 @@ import { chiefModelChoices, pickChiefTurnModel } from './services/model-pick.js'
 import {
   oarApprovalRefOf,
   oarQuestionAnswerText,
+  oarQuestionOwnerAnswerTexts,
   oarQuestionRefOf,
   settleOarApproval,
 } from './services/oar-control-plane-hooks.js';
-import { deliverParkedQuestionOutcome } from './services/oar-worker-dispatch.js';
+import {
+  deliverParkedQuestionOutcome,
+  grantWorkerAttachments,
+} from './services/oar-worker-dispatch.js';
 import {
   cancelQueuedMessage,
   deliverQueuedMessage,
@@ -423,15 +427,26 @@ export function createChiefRoutes(ctx: AppContext) {
         if (workerRow.status === 'completed' || card.parkedAt !== undefined) {
           const answered = answerQuestion(svc, { threadId, requestId, answers });
           const text = oarQuestionAnswerText(answered);
+          const ownerAnswerTexts = oarQuestionOwnerAnswerTexts(answered);
           await deliverParkedQuestionOutcome(oarWorkerDispatchOf(ctx), {
             sessionId: workerRow.id,
             prompt: text,
             clientMessageId: `question-answer-${requestId}`,
+            grantAttachmentTexts: ownerAnswerTexts,
           });
           return c.json(answered);
         }
         // Blocked ask_user: mark answered + resume active; the held host-tool call resolves.
         const answered = answerQuestion(svc, { threadId, requestId, answers });
+        const ownerAnswerTexts = oarQuestionOwnerAnswerTexts(answered);
+        if (ownerAnswerTexts.length > 0) {
+          try {
+            grantWorkerAttachments(oarWorkerDispatchOf(ctx), workerRow.id, {
+              texts: ownerAnswerTexts,
+              verify: true,
+            });
+          } catch {}
+        }
         ctx.db
           .update(session)
           .set({ status: 'active', updatedAt: Date.now() })
@@ -510,6 +525,7 @@ export function createChiefRoutes(ctx: AppContext) {
                 sessionId: workerRow.id,
                 prompt: 'The owner cancelled this question.',
                 clientMessageId: `question-cancel-${requestId}`,
+                grantAttachmentTexts: [],
               });
             } catch (error) {
               ctx.logger?.warn(

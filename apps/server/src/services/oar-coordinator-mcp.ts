@@ -19,6 +19,7 @@ import {
   latestGitReceipt,
   localCommitIdentity,
   PLACEHOLDER_TITLE_FALLBACK,
+  parseAttachmentTokenLines,
   type RouteOverride,
   renderForwardedWorkerPrompt,
   renderTaskText,
@@ -49,6 +50,7 @@ import { proposalCardId } from './action-proposals.js';
 import { executeAction } from './action-registry.js';
 import { attachOarCoordinatorFile } from './agent-attachments.js';
 import { beginAgentBrowserActivity, pinAgentBrowserComputer } from './agent-browser-computer.js';
+import { attachmentIdsInUserText } from './attachment-authorization.js';
 import { executeAutomationsTool } from './automations-tool.js';
 import { stopActiveStepsForArchive, stopOarWorker } from './build-stop.js';
 import { restoreChiefWatchForWorkerSession } from './chief/wakes.js';
@@ -61,7 +63,11 @@ import {
   connectorToolDefsForTeam,
   executeConnectorToolCall,
 } from './connector-broker.js';
-import { coordinatorAttachmentTool } from './coordinator-attachment-tool.js';
+import {
+  coordinatorAttachmentTool,
+  isOwnerChiefMessageRow,
+  ownerAuthorizedAttachmentIdsInText,
+} from './coordinator-attachment-tool.js';
 import { searchCoordinatorHistory } from './coordinator-history-search.js';
 import { liveCoordinatorInputs } from './coordinator-inputs.js';
 import {
@@ -581,6 +587,106 @@ function resolveDispatchTodoOrigin(
     turnOrigin: isImOrigin ? 'woken' : 'typed',
     request,
   };
+}
+
+function currentTurnOwnerMessageIds(deps: CoordinatorMcpDeps, threadId: string): readonly string[] {
+  if (deps.turnOwnerMessageIds !== undefined) {
+    return deps.turnOwnerMessageIds();
+  }
+  const live = liveCoordinatorInputs(deps.db, threadId);
+  if (live.length === 0) return [];
+  const activeEntries = live.filter((entry) => entry.active);
+  if (activeEntries.length > 0) {
+    const ids = new Set<string>();
+    for (const entry of activeEntries) {
+      for (const id of entry.input.ownerMessageIds) ids.add(id);
+    }
+    return [...ids];
+  }
+  let best: (typeof live)[number]['input'] | undefined;
+  for (const entry of live) {
+    if (entry.input.ownerMessageIds.length === 0) continue;
+    if (!best || entry.input.createdAt >= best.createdAt) best = entry.input;
+  }
+  return best?.ownerMessageIds ?? [];
+}
+
+function attachmentTokenByIdInOwnerText(text: string, teamId: string): Map<string, string> {
+  const tokens = new Map<string, string>();
+  const prefix = `${teamId}/`;
+  for (const ref of parseAttachmentTokenLines(text)) {
+    if (!ref.key.startsWith(prefix) || ref.attachmentId === '' || tokens.has(ref.attachmentId)) {
+      continue;
+    }
+    tokens.set(ref.attachmentId, ref.line.trim());
+  }
+  const inlineMarkdownRe =
+    /!?\[[^\]\n]*\]\(attachment:([A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9]{1,10})?)?)\)/g;
+  for (const match of text.matchAll(inlineMarkdownRe)) {
+    const raw = match[1];
+    if (!raw) continue;
+    const ids = attachmentIdsInUserText(match[0], teamId);
+    const id = ids[0];
+    if (id && !tokens.has(id)) tokens.set(id, match[0]);
+  }
+  for (const id of attachmentIdsInUserText(text, teamId)) {
+    if (!tokens.has(id)) tokens.set(id, `attachment:${id}`);
+  }
+  return tokens;
+}
+
+function resolveSteerOwnerAttachments(
+  deps: CoordinatorMcpDeps,
+  text: string,
+): { readonly text: string; readonly grantAttachmentIds: readonly string[] } {
+  const threadId = deps.threadId;
+  if (!threadId) return { text, grantAttachmentIds: [] };
+  const granted = new Set<string>(
+    ownerAuthorizedAttachmentIdsInText(deps.db, deps.teamId, threadId, text),
+  );
+  const ownerIds = currentTurnOwnerMessageIds(deps, threadId);
+  const missingTokens: string[] = [];
+  if (ownerIds.length > 0) {
+    const thread = deps.db
+      .select({ id: chiefThread.id })
+      .from(chiefThread)
+      .where(and(eq(chiefThread.id, threadId), eq(chiefThread.teamId, deps.teamId)))
+      .get();
+    if (thread !== undefined) {
+      const rows = deps.db
+        .select({
+          id: chiefMessage.id,
+          content: chiefMessage.content,
+          origin: chiefMessage.origin,
+          sentByAgent: chiefMessage.sentByAgent,
+        })
+        .from(chiefMessage)
+        .where(
+          and(
+            eq(chiefMessage.threadId, threadId),
+            eq(chiefMessage.role, 'user'),
+            inArray(chiefMessage.id, [...ownerIds]),
+          ),
+        )
+        .all();
+      const rowById = new Map(rows.map((row) => [row.id, row]));
+      for (const messageId of ownerIds) {
+        const row = rowById.get(messageId);
+        if (row === undefined || !isOwnerChiefMessageRow(row)) continue;
+        const msgText = extractChiefMessageText(row.content, '');
+        for (const [id, token] of attachmentTokenByIdInOwnerText(msgText, deps.teamId)) {
+          if (granted.has(id)) continue;
+          granted.add(id);
+          missingTokens.push(token);
+        }
+      }
+    }
+  }
+  const relayedText =
+    missingTokens.length > 0
+      ? `${text}\n\n[Owner attachments from this message]\n${missingTokens.join('\n')}`
+      : text;
+  return { text: relayedText, grantAttachmentIds: [...granted] };
 }
 
 function normalizeRetryTitle(title: string): string {
@@ -1434,6 +1540,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             .map((seg) => seg.text) ?? []),
           ...(targetTodo?.spec ? [targetTodo.spec] : []),
         ];
+        const threadOwnerAttachmentIds = ownerAuthorizedAttachmentIdsInText(
+          deps.db,
+          deps.teamId,
+          deps.threadId,
+          workerPrompt,
+        );
 
         const dispatched = await dispatchOarWorker(dispatchDeps, {
           prompt: workerPrompt,
@@ -1449,6 +1561,9 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           grantPromptAttachments: false,
           ...(ownerAttachmentTexts.length > 0
             ? { grantAttachmentTexts: ownerAttachmentTexts }
+            : {}),
+          ...(threadOwnerAttachmentIds.length > 0
+            ? { grantAttachmentIds: threadOwnerAttachmentIds }
             : {}),
         });
         const routeOverrideUpdate: RouteOverride | undefined =
@@ -1561,7 +1676,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         properties: {
           sessionId: { type: 'string' },
           todoId: { type: 'string', description: TODO_ID_PARAM_DESCRIPTION },
-          text: { type: 'string' },
+          text: {
+            type: 'string',
+            description:
+              'Instruction or owner follow-up text. When forwarding owner attachments/screenshots from this conversation, include their `attachment:...` token(s) so the Worker can read them.',
+          },
           clientMessageId: { type: 'string' },
         },
         required: ['text'],
@@ -1583,13 +1702,19 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         if (row.status === 'stopping') {
           throw new HttpError(409, 'Worker is stopping');
         }
+        const steerForward = resolveSteerOwnerAttachments(deps, text);
         const inputClientMessageId = clientMessageId ?? `steer-followup-${row.id}-${newRecordId()}`;
         const liveBefore = isLiveOarInputStatus(row.status);
         await relayOarWorkerInput(
           dispatchDeps,
           targetSessionId,
-          { text, clientMessageId: inputClientMessageId },
-          { origin: 'coordinator' },
+          { text: steerForward.text, clientMessageId: inputClientMessageId },
+          {
+            origin: 'coordinator',
+            ...(steerForward.grantAttachmentIds.length > 0
+              ? { grantAttachmentIds: steerForward.grantAttachmentIds }
+              : {}),
+          },
         );
         const freshRow = deps.db
           .select()

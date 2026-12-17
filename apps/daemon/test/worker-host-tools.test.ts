@@ -349,6 +349,7 @@ describe('worker HostTools', () => {
     });
     const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'attachment');
 
+    expect(tool.alwaysLoad).toBe(true);
     const result = await tool.invoke({ attachmentId: 'att-1', sessionId: 'other', runEpoch: 99 });
 
     expect(calls[0]?.path).toBe('/api/machine/oar/attachments/read');

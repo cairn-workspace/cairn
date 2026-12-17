@@ -1,7 +1,7 @@
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import type { HostToolDefinition } from '@cairn/oar-runtime';
-import { attachmentKindOf } from '@cairn/shared';
+import { attachmentKindOf, TRANSCRIPT_PROMPT_ROW_ID_PREFIX } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { imageSize } from 'image-size';
 import type { Db } from '../db/client.js';
@@ -41,7 +41,89 @@ type AttachmentMeta = {
 };
 
 function messageText(content: unknown): string {
-  return typeof content === 'string' ? content : JSON.stringify(content ?? '');
+  if (typeof content === 'string') return content;
+  if (
+    content !== null &&
+    typeof content === 'object' &&
+    'text' in content &&
+    typeof (content as { text?: unknown }).text === 'string'
+  ) {
+    return (content as { text: string }).text;
+  }
+  return JSON.stringify(content ?? '');
+}
+
+const BARE_ID_MIN_LENGTH = 6;
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function containsIdentifierToken(text: string, id: string): boolean {
+  return new RegExp(`(?<![A-Za-z0-9_-])${escapeRegExp(id)}(?![A-Za-z0-9_-])`).test(text);
+}
+
+export function isOwnerChiefMessageRow(row: {
+  id: string;
+  origin: string | null;
+  sentByAgent: boolean | null;
+}): boolean {
+  return (
+    (row.origin === null || row.origin === 'user') &&
+    row.sentByAgent !== true &&
+    !row.id.startsWith(TRANSCRIPT_PROMPT_ROW_ID_PREFIX)
+  );
+}
+
+export function ownerReferencedAttachmentIdsInThread(
+  db: Db,
+  teamId: string,
+  threadId: string,
+): Set<string> {
+  const thread = db
+    .select({ id: chiefThread.id })
+    .from(chiefThread)
+    .where(and(eq(chiefThread.id, threadId), eq(chiefThread.teamId, teamId)))
+    .get();
+  if (thread === undefined) return new Set();
+  const rows = db
+    .select({
+      id: chiefMessage.id,
+      content: chiefMessage.content,
+      origin: chiefMessage.origin,
+      sentByAgent: chiefMessage.sentByAgent,
+    })
+    .from(chiefMessage)
+    .where(and(eq(chiefMessage.threadId, threadId), eq(chiefMessage.role, 'user')))
+    .all();
+  const ids = new Set<string>();
+  for (const row of rows) {
+    if (!isOwnerChiefMessageRow(row)) continue;
+    for (const id of attachmentIdsInUserText(messageText(row.content), teamId)) {
+      ids.add(id);
+    }
+  }
+  return ids;
+}
+
+export function ownerAuthorizedAttachmentIdsInText(
+  db: Db,
+  teamId: string,
+  threadId: string | null | undefined,
+  text: string,
+): string[] {
+  if (!threadId || text.trim() === '') return [];
+  const allowed = ownerReferencedAttachmentIdsInThread(db, teamId, threadId);
+  if (allowed.size === 0) return [];
+  const matched = new Set<string>();
+  for (const id of attachmentIdsInUserText(text, teamId)) {
+    if (allowed.has(id)) matched.add(id);
+  }
+  for (const id of allowed) {
+    if (matched.has(id) || id.length < BARE_ID_MIN_LENGTH) continue;
+    if (containsIdentifierToken(text, id)) matched.add(id);
+  }
+  return [...matched];
 }
 
 export function ownerReferencedAttachment(
@@ -50,27 +132,7 @@ export function ownerReferencedAttachment(
   threadId: string,
   attachmentId: string,
 ): boolean {
-  const thread = db
-    .select({ id: chiefThread.id })
-    .from(chiefThread)
-    .where(and(eq(chiefThread.id, threadId), eq(chiefThread.teamId, teamId)))
-    .get();
-  if (thread === undefined) return false;
-  const rows = db
-    .select({
-      content: chiefMessage.content,
-      origin: chiefMessage.origin,
-      sentByAgent: chiefMessage.sentByAgent,
-    })
-    .from(chiefMessage)
-    .where(and(eq(chiefMessage.threadId, threadId), eq(chiefMessage.role, 'user')))
-    .all();
-  return rows.some(
-    (row) =>
-      row.origin !== 'synthetic' &&
-      row.sentByAgent !== true &&
-      attachmentIdsInUserText(messageText(row.content), teamId).includes(attachmentId),
-  );
+  return ownerReferencedAttachmentIdsInThread(db, teamId, threadId).has(attachmentId);
 }
 
 function attachmentPath(attachmentsDir: string, storageKey: string): string {

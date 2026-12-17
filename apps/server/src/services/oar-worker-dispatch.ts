@@ -456,6 +456,7 @@ export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
   requiredCapabilities?: RequiredCapabilities | null;
   /** Internal: extra human-authored texts (e.g. linked todo description) to scan for attachment grants. */
   grantAttachmentTexts?: string[];
+  grantAttachmentIds?: readonly string[];
   /** Internal: per-task model override (todo.routeOverride.model). */
   routeOverrideModel?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
   /** Internal: false when the prompt is model-authored (Coordinator dispatch), so it grants nothing. */
@@ -1787,7 +1788,11 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         ...(body.grantAttachmentTexts ?? []),
       ];
       try {
-        grantWorkerAttachments(deps, row.id, { texts: grantTexts, verify: true });
+        grantWorkerAttachments(deps, row.id, {
+          texts: grantTexts,
+          attachmentIds: body.grantAttachmentIds ?? [],
+          verify: true,
+        });
       } catch {
         // Attachment grants are best-effort; dispatch must not fail on grant scan.
       }
@@ -3124,13 +3129,23 @@ export function hasPendingQuestionFollowup(db: Db, sessionId: string): boolean {
 
 export function deliverParkedQuestionOutcome(
   deps: OarWorkerDispatchDeps,
-  input: { sessionId: string; prompt: string; clientMessageId: string },
+  input: {
+    sessionId: string;
+    prompt: string;
+    clientMessageId: string;
+    grantAttachmentTexts?: readonly string[];
+  },
 ): Promise<{ ok: true; queued?: boolean }> {
   return relayOarWorkerInput(
     deps,
     input.sessionId,
     { text: input.prompt, clientMessageId: input.clientMessageId },
-    { origin: 'user' },
+    {
+      origin: 'user',
+      ...(input.grantAttachmentTexts !== undefined
+        ? { grantAttachmentTexts: input.grantAttachmentTexts }
+        : {}),
+    },
   );
 }
 
@@ -3909,7 +3924,11 @@ export async function relayOarWorkerInput(
   deps: OarWorkerDispatchDeps,
   sessionId: string,
   body: OarWorkerInputRequest,
-  opts?: { origin?: 'user' | 'coordinator' },
+  opts?: {
+    origin?: 'user' | 'coordinator';
+    grantAttachmentIds?: readonly string[];
+    grantAttachmentTexts?: readonly string[];
+  },
 ): Promise<{ ok: true; queued?: boolean }> {
   const origin = opts?.origin ?? 'user';
   const row = sessionRow(deps.db, sessionId);
@@ -3961,8 +3980,8 @@ export async function relayOarWorkerInput(
     if (origin === 'user') {
       try {
         grantWorkerAttachments(deps, sessionId, {
-          texts: [body.text],
-          attachmentIds: body.attachmentIds ?? [],
+          texts: opts?.grantAttachmentTexts ?? [body.text],
+          attachmentIds: [...(body.attachmentIds ?? []), ...(opts?.grantAttachmentIds ?? [])],
           verify: true,
         });
       } catch {}
@@ -3976,6 +3995,13 @@ export async function relayOarWorkerInput(
       } catch {
         // best-effort metadata enrichment
       }
+    } else if (opts?.grantAttachmentIds !== undefined && opts.grantAttachmentIds.length > 0) {
+      try {
+        grantWorkerAttachments(deps, sessionId, {
+          attachmentIds: opts.grantAttachmentIds,
+          verify: true,
+        });
+      } catch {}
     }
     return followup;
   };
