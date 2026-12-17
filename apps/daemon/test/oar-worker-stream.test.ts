@@ -1135,6 +1135,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onComputerClipboard: () => {
         handled.push('computer.clipboard');
       },
+      onCleanBrokenSymlinks: () => {
+        handled.push('machine.sync.clean_broken_symlinks');
+      },
     } as Parameters<typeof createOarWorkerStreamEventHandler>[0]);
 
     const samples: Record<string, MachineStreamEvent> = {
@@ -1274,6 +1277,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       'computer.clipboard': {
         type: 'computer.clipboard',
         text: 'hello',
+      },
+      'machine.sync.clean_broken_symlinks': {
+        type: 'machine.sync.clean_broken_symlinks',
       },
     };
 
