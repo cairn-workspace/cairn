@@ -47,7 +47,7 @@ function sameModel(a: ModelRef | null, b: ModelRef | null): boolean {
   return a?.provider === b?.provider && a?.modelId === b?.modelId;
 }
 
-function requireOfferedModel(db: Db, teamId: string, model: TopModel): void {
+export function requireOfferedModel(db: Db, teamId: string, model: TopModel): void {
   const offered = getModelSources({ db }, teamId).sources.some(
     (source) =>
       (source.provider ?? source.runtime) === model.provider &&

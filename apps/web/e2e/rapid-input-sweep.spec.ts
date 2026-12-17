@@ -19,6 +19,7 @@ async function slowNetwork(page: Page) {
 }
 
 async function pressInMotion(page: Page, target: Locator) {
+  await target.scrollIntoViewIfNeeded();
   const box = await target.boundingBox();
   if (box === null) throw new Error('control not laid out');
   const x = box.x + box.width / 2;

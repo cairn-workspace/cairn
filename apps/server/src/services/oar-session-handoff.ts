@@ -21,6 +21,7 @@ import type { Db } from '../db/client.js';
 import { session, todo } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
+import { requireOfferedModel } from './conversation-model.js';
 import { saveTaskModel } from './conversation-model-store.js';
 import { harnessRuntimeForTeamProvider } from './dispatch-eligibility.js';
 import type { TeamStreamHub } from './events.js';
@@ -34,7 +35,6 @@ import {
   resolveFollowupEpochRestartInTransaction,
   resolveOarWorkerRunner,
 } from './oar-worker-dispatch.js';
-import { getModelSources } from './providers.js';
 import { releaseOarQuotaWaitForHandoff } from './quota-wait.js';
 import { profileForStep } from './routing-rules.js';
 import { getTodo } from './todo-read.js';
@@ -321,24 +321,6 @@ function linkedProjectId(db: Db, sessionId: string): string | null {
   );
 }
 
-function requireOfferedHandoffModel(db: Db, teamId: string, model: TopModel): void {
-  const offered = getModelSources({ db }, teamId).sources.some(
-    (source) =>
-      (source.provider ?? source.runtime) === model.provider &&
-      source.runnable === true &&
-      source.auth?.state !== 'not-logged-in' &&
-      source.models.some(
-        (m) => m.id === model.modelId && m.liveness !== 'dead' && m.updateRequired === undefined,
-      ),
-  );
-  if (!offered) {
-    throw new HttpError(
-      400,
-      `model ${model.provider}/${model.modelId} is not offered by a connected model source`,
-    );
-  }
-}
-
 function handoffEffortOf(
   runtime: HarnessRuntime,
   thinkingLevel?: string | null,
@@ -405,7 +387,7 @@ export async function handoffOarSession(
     .where(and(eq(todo.latestBuildId, input.sessionId), eq(todo.teamId, deps.teamId)))
     .get();
   if (input.model !== undefined && input.model !== null) {
-    requireOfferedHandoffModel(deps.db, deps.teamId, input.model);
+    requireOfferedModel(deps.db, deps.teamId, input.model);
   }
   const effectiveModelChoice =
     input.model !== undefined

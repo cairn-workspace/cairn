@@ -425,7 +425,7 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
   );
   const queryClient = useQueryClient();
   const activeThreadId = live ? (activeThread?.id ?? null) : null;
-  const chiefQ = useChief(teamId, live, activeThreadId);
+  const chiefQ = useChief(teamId, live, channelThread?.id ?? null);
   useWarmConversationMessages(
     live ? liveThreads.map((thread) => thread.id) : [],
     live && channel !== null ? (globalCoordinatorThread(liveThreads)?.id ?? null) : null,

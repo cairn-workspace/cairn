@@ -450,12 +450,6 @@ function stripEnvKeys(
   return out;
 }
 
-export function stripClaudeAuthEnv(
-  env: Readonly<Record<string, string | undefined>>,
-): Record<string, string> {
-  return stripEnvKeys(env, CLAUDE_STRIPPED_ENV_KEYS);
-}
-
 function baseVendorProbeEnv(
   vendor: RunnerAccountVendor,
   env: Readonly<Record<string, string | undefined>>,
@@ -1502,8 +1496,7 @@ export class RunnerAccountsManager {
 
   async snapshot(): Promise<MachineAccountsCapabilities> {
     if (!this.disableHostProbes) ensureStandardCliPathsInEnv();
-    const out: Partial<Record<RunnerAccountVendor, MachineVendorAccounts>> = {};
-    await Promise.all(
+    const vendorEntries = await Promise.all(
       RUNNER_ACCOUNT_VENDORS.map(async (vendor) => {
         const runtime = this.runtimes[vendor];
         const inst =
@@ -1549,13 +1542,20 @@ export class RunnerAccountsManager {
             activeAccountId = healthy.id;
           }
         }
-        out[vendor] = {
-          activeAccountId,
-          accounts: entries,
-          scope: accountVendorScope(vendor),
-        };
+        return [
+          vendor,
+          {
+            activeAccountId,
+            accounts: entries,
+            scope: accountVendorScope(vendor),
+          },
+        ] as const;
       }),
     );
+    const out: Partial<Record<RunnerAccountVendor, MachineVendorAccounts>> = {};
+    for (const [vendor, data] of vendorEntries) {
+      out[vendor] = data;
+    }
     return out;
   }
 }
