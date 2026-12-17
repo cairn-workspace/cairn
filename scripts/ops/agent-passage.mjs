@@ -1740,16 +1740,16 @@ export async function runHealth(client, opts) {
           timeout: 10_000,
         });
       }
-      const behind = spawnSync(
+      const unpushed = spawnSync(
         'git',
-        ['-C', project.localPath, 'rev-list', '--count', `${baseBranch}..origin/${baseBranch}`],
+        ['-C', project.localPath, 'rev-list', '--count', `origin/${baseBranch}..${baseBranch}`],
         { encoding: 'utf8', timeout: 5_000 },
       );
-      if (behind.status === 0) {
-        const count = Number.parseInt(behind.stdout.trim(), 10);
+      if (unpushed.status === 0) {
+        const count = Number.parseInt(unpushed.stdout.trim(), 10);
         if (Number.isFinite(count) && count > 0) {
           localProjectIssues.push(
-            `${project.name ?? project.id}: ${baseBranch} is ${count} commit(s) behind origin/${baseBranch}`,
+            `${project.name ?? project.id}: ${baseBranch} has ${count} commit(s) not on origin/${baseBranch}; it cannot fast-forward`,
           );
         }
       }
@@ -1766,8 +1766,8 @@ export async function runHealth(client, opts) {
   } else if (projects.some((p) => !p?.archivedAt && p?.repoKind === 'local' && p?.localPath)) {
     const detail =
       skippedRemoteLocalProjects.length > 0
-        ? `all active local projects exist and base branches are current (remote skipped: ${skippedRemoteLocalProjects.join(', ')})`
-        : 'all active local projects exist and base branches are current';
+        ? `all active local projects exist and base branches can fast-forward (remote skipped: ${skippedRemoteLocalProjects.join(', ')})`
+        : 'all active local projects exist and base branches can fast-forward';
     health.checks.push({
       id: 'project-local-path',
       ok: true,

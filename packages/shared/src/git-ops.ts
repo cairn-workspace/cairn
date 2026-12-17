@@ -87,6 +87,7 @@ export interface PreparedWorkspace {
   reused: boolean;
   hooks?: WorkspaceHookNoteData[];
   credentialSource?: GitCredentialSource;
+  localBaseSyncFailure?: string;
   readonly?: boolean;
   copiedIncludeFiles?: string[];
   linkedSharedDirectories?: string[];

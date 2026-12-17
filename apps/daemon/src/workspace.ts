@@ -38,6 +38,7 @@ import {
 import { protectedFolderReason } from '@cairn/shared/plain-folder-path';
 import {
   GIT_NET_RETRY_DELAYS_MS,
+  type GitRunResult,
   gitPrim,
   rebaseBranchOntoPublishedTip,
   rebaseCommitterEnv,
@@ -220,34 +221,49 @@ export class WorkspaceManager implements WorktreeOps {
 
     return this.withProjectLock(input.projectId, async () => {
       let targetOrigin = cloneUrl;
+      let localBaseSyncFailure: string | undefined;
       if (input.repoKind === 'local') {
         const localOrigin = await gitPrim.originConfigUrl(cloneUrl).catch(() => null);
         if (localOrigin !== null && localOrigin.trim() !== '') {
           targetOrigin = localOrigin.trim();
-          await gitPrim.fetch(cloneUrl, input.credentials ?? null).catch(() => undefined);
+          const fetchError = await gitPrim
+            .fetch(cloneUrl, input.credentials ?? null)
+            .then(() => null)
+            .catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
           const syncBranch =
             input.baseBranch ?? (await gitPrim.remoteDefaultBranch(cloneUrl).catch(() => null));
-          if (
+          if (fetchError !== null) {
+            localBaseSyncFailure = `fetch in ${cloneUrl} failed: ${fetchError}`;
+          } else if (
             syncBranch &&
             (await gitPrim.hasRemoteBranch(cloneUrl, syncBranch).catch(() => false))
           ) {
             const current = await gitPrim.currentBranch(cloneUrl).catch(() => null);
+            let sync: GitRunResult | null = null;
             if (current === syncBranch) {
               const statusRes = await runGit(['status', '--porcelain'], { cwd: cloneUrl }).catch(
                 () => null,
               );
               if (statusRes?.code === 0 && statusRes.stdout.trim() === '') {
-                await runGit(['merge', '--ff-only', `origin/${syncBranch}`], {
+                sync = await runGit(['merge', '--ff-only', `origin/${syncBranch}`], {
                   cwd: cloneUrl,
-                }).catch(() => undefined);
+                });
               }
             } else {
-              await runGit(['fetch', 'origin', `${syncBranch}:${syncBranch}`], {
+              sync = await runGit(['fetch', 'origin', `${syncBranch}:${syncBranch}`], {
                 cwd: cloneUrl,
-              }).catch(() => undefined);
+              });
+            }
+            if (sync !== null && sync.code !== 0) {
+              localBaseSyncFailure = `${syncBranch} in ${cloneUrl} cannot fast-forward to origin/${syncBranch}: ${sync.stderr.trim() || sync.stdout.trim()}`;
             }
           }
         }
+      }
+      if (localBaseSyncFailure !== undefined) {
+        this.logger.workspace(
+          `Local checkout not synced (task still branches from origin/${input.baseBranch ?? 'default'} of the remote): ${localBaseSyncFailure}`,
+        );
       }
       const baseRepoDir = join(input.workspacesRoot, input.projectId, 'repo');
 
@@ -345,6 +361,7 @@ export class WorkspaceManager implements WorktreeOps {
           readonly: true,
           hooks: [],
           credentialSource,
+          ...(localBaseSyncFailure !== undefined ? { localBaseSyncFailure } : {}),
         };
       }
 
@@ -402,6 +419,7 @@ export class WorkspaceManager implements WorktreeOps {
           reused: true,
           hooks,
           credentialSource,
+          ...(localBaseSyncFailure !== undefined ? { localBaseSyncFailure } : {}),
         };
       }
 
@@ -460,6 +478,7 @@ export class WorkspaceManager implements WorktreeOps {
           reused: false,
           hooks: [],
           credentialSource,
+          ...(localBaseSyncFailure !== undefined ? { localBaseSyncFailure } : {}),
           copiedIncludeFiles,
           linkedSharedDirectories,
           setupPending,
@@ -474,6 +493,7 @@ export class WorkspaceManager implements WorktreeOps {
         reused: false,
         hooks,
         credentialSource,
+        ...(localBaseSyncFailure !== undefined ? { localBaseSyncFailure } : {}),
         copiedIncludeFiles,
         linkedSharedDirectories,
       };

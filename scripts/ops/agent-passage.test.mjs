@@ -2079,3 +2079,89 @@ test('readRunnerProtocolFloor reads runner-protocol.ts and falls back to legacy 
   );
   assert.equal(readRunnerProtocolFloor(legacyRoot), 4);
 });
+
+function seedLocalProjectCheckout(prefix) {
+  const root = realpathSync(makeTestTempDir(prefix));
+  const git = (cwd, args) =>
+    execFileSync('git', args, {
+      cwd,
+      stdio: 'pipe',
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: 't',
+        GIT_AUTHOR_EMAIL: 't@t',
+        GIT_COMMITTER_NAME: 't',
+        GIT_COMMITTER_EMAIL: 't@t',
+      },
+    });
+  const remote = join(root, 'remote.git');
+  const checkout = join(root, 'checkout');
+  const peer = join(root, 'peer');
+  git(root, ['init', '--bare', '-b', 'main', remote]);
+  git(root, ['clone', remote, checkout]);
+  git(checkout, ['commit', '--allow-empty', '-m', 'seed']);
+  git(checkout, ['push', 'origin', 'main']);
+  git(root, ['clone', remote, peer]);
+  return { git, checkout, peer, root };
+}
+
+async function localProjectCheck(localPath) {
+  const { runHealth } = await import('./agent-passage.mjs');
+  const report = await runHealth(
+    {
+      target: 'prod',
+      repoRoot: '/tmp/nonexistent-repo-root-local-base',
+      readDeployArtifacts: () => ({ deployedShaFile: null, deployJson: null, localHeadSha: null }),
+      isAncestor: () => true,
+      async requestJson(_method, path) {
+        if (path === '/api/user/me') return { status: 200, data: { displayName: 'Owner' } };
+        if (path === '/api/server/deploy') return { status: 200, data: {} };
+        if (path === '/api/server/version') return { status: 200, data: {} };
+        if (path === '/api/teams') return { status: 200, data: [{ id: 'team-1' }] };
+        if (path === '/api/teams/team-1/machines') return { status: 200, data: [] };
+        if (path === '/api/teams/team-1/chief/diagnostics') {
+          return {
+            status: 200,
+            data: { coordinator: { coreToolsPresent: true, offeredToolCount: 10 }, machines: [] },
+          };
+        }
+        if (path === '/api/teams/team-1/projects') {
+          return {
+            status: 200,
+            data: [
+              {
+                id: 'p1',
+                name: 'Cairn',
+                repoKind: 'local',
+                localPath,
+                baseBranch: 'main',
+                archivedAt: null,
+              },
+            ],
+          };
+        }
+        return { status: 404, data: null };
+      },
+    },
+    {},
+  );
+  return report.checks.find((c) => c.id === 'project-local-path');
+}
+
+test('project-local-path passes when the local base is only behind origin', async () => {
+  const { git, checkout, peer } = seedLocalProjectCheckout('health-behind-');
+  git(peer, ['commit', '--allow-empty', '-m', 'next']);
+  git(peer, ['push', 'origin', 'main']);
+  const check = await localProjectCheck(checkout);
+  assert.equal(check?.ok, true, check?.detail);
+});
+
+test('project-local-path fails when the local base has commits origin lacks', async () => {
+  const { git, checkout, peer } = seedLocalProjectCheckout('health-diverged-');
+  git(peer, ['commit', '--allow-empty', '-m', 'remote side']);
+  git(peer, ['push', 'origin', 'main']);
+  git(checkout, ['commit', '--allow-empty', '-m', 'local only']);
+  const check = await localProjectCheck(checkout);
+  assert.equal(check?.ok, false);
+  assert.match(check?.detail ?? '', /1 commit\(s\) not on origin\/main; it cannot fast-forward/);
+});
