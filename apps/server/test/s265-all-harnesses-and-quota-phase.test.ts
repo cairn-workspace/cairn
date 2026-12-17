@@ -15,6 +15,7 @@ import { sha256Hex } from '../src/lib/crypto.js';
 import {
   harnessRuntimeForProvider,
   harnessRuntimeForTeamProvider,
+  workerToolsRefusal,
 } from '../src/services/dispatch-eligibility.js';
 import {
   providerQuotaCooldownUntil,
@@ -73,6 +74,11 @@ describe('s265 all-24-harness catalog, fail-closed routing, and SessionStatus->T
           (h.id === 'claude' && src.runtime === 'claude-code') ||
           src.provider === h.id;
         const found = env.sources.find(match);
+        if (workerToolsRefusal(h.id) !== null) {
+          expect(found, `${h.id} cannot run Cairn workers`).toBeUndefined();
+          expect(httpEnv.sources.find(match), `HTTP ${h.id}`).toBeUndefined();
+          continue;
+        }
         expect(found, `missing ${h.id}`).toBeDefined();
         expect(found?.installed, `${h.id} installed`).toBe(true);
         expect(found?.runnable, `${h.id} runnable`).toBe(true);
