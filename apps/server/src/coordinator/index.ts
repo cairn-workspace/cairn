@@ -36,6 +36,7 @@ import {
   scheduleRowOfStep,
   serverTurnModel,
 } from '../services/coordinator-steps.js';
+import { normalizeTeamCoordinatorTaskLinks } from '../services/coordinator-task-links.js';
 import {
   COORDINATOR_WORKSPACE_GC_INTERVAL_MS,
   ensureCoordinatorWorkspace,
@@ -432,6 +433,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         isDirectUserTurn: kind === 'user',
       });
       let unseenWakeAfterRun = unseenWakeBeforeRun;
+      let assistantText = result.assistantText;
 
       withFencedTransaction(machine, (txDeps) => {
         consumeCoordinatorInput(txDeps.db, row.id);
@@ -442,19 +444,26 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
           result.status === 'completed' &&
           result.assistantText.trim() !== ''
         ) {
+          const scopeProjectId = stepScopeProjectId(row);
+          assistantText = normalizeTeamCoordinatorTaskLinks(
+            txDeps.db,
+            teamId,
+            result.assistantText,
+            scopeProjectId ?? projectId,
+          );
           const fileSource = resolveCoordinatorReplyFileSource(
             txDeps.db,
             store,
             row,
-            result.assistantText,
+            assistantText,
           );
           upsertChiefRow(txDeps, {
             id: `chief-msg-${row.id}`,
             threadId: row.buildId,
             role: 'assistant',
-            content: [{ type: 'text', text: result.assistantText }],
+            content: [{ type: 'text', text: assistantText }],
             createdAt: nowMs(),
-            projectId: stepScopeProjectId(row),
+            projectId: scopeProjectId,
             ...(fileSource !== null ? { fileSource } : {}),
           });
         }
@@ -471,7 +480,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
             ...(result.error !== undefined ? { errorMessage: result.error } : {}),
             sessionId: result.sessionId,
           },
-          { assistantText: result.assistantText },
+          { assistantText },
         );
       });
 
@@ -500,7 +509,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
                 status: result.status,
                 suppressNoop: noop.suppress || unseenWakeAfterRun,
                 userPrompt: row.prompt ?? '',
-                assistantText: result.assistantText,
+                assistantText,
                 model: `${suggestionRoute.provider}/${suggestionRoute.modelId}`,
                 env: piEnv,
                 cwd: ensureCoordinatorWorkspace(options.storageDir, 'ephemeral-helpers'),

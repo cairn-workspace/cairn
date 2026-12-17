@@ -52,7 +52,7 @@ import { beginAgentBrowserActivity, pinAgentBrowserComputer } from './agent-brow
 import { executeAutomationsTool } from './automations-tool.js';
 import { stopActiveStepsForArchive, stopOarWorker } from './build-stop.js';
 import { restoreChiefWatchForWorkerSession } from './chief/wakes.js';
-import { addChiefWatch } from './chief.js';
+import { addChiefWatch, taskLink } from './chief.js';
 import { announceQuestion } from './chief-questions.js';
 import { parseChiefTrigger, upsertChiefMessage } from './chief-store.js';
 import type { MachineWakePort } from './chief-turns.js';
@@ -825,6 +825,7 @@ function recordTodoWithoutStarting(
         : {}),
     },
   );
+  const link = taskLink(created.id, created.title);
   return {
     ok: true,
     started: false,
@@ -832,8 +833,9 @@ function recordTodoWithoutStarting(
     todoId: created.id,
     seqNum: created.seqNum,
     title: created.title,
+    link,
     projectId: created.projectId,
-    summary: `Saved "${created.title}" under Up next in ${projectRow.name}; no Worker was started. Call dispatch_task with todoId "${created.id}" when the owner wants it run.`,
+    summary: `Saved ${link} under Up next in ${projectRow.name}; no Worker was started. Call dispatch_task with todoId "${created.id}" when the owner wants it run.`,
   };
 }
 
@@ -1177,6 +1179,31 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     );
   };
 
+  const todoLinkInfoForSession = (
+    sessionId: string,
+    explicitTodoId?: string,
+  ): { todoId: string; title: string; link: string } | null => {
+    const linked =
+      (explicitTodoId !== undefined
+        ? deps.db
+            .select({ id: todo.id, title: todo.title })
+            .from(todo)
+            .where(and(eq(todo.teamId, deps.teamId), eq(todo.id, explicitTodoId)))
+            .get()
+        : undefined) ??
+      deps.db
+        .select({ id: todo.id, title: todo.title })
+        .from(todo)
+        .where(and(eq(todo.teamId, deps.teamId), eq(todo.latestBuildId, sessionId)))
+        .get();
+    if (!linked) return null;
+    return {
+      todoId: linked.id,
+      title: linked.title,
+      link: taskLink(linked.id, linked.title),
+    };
+  };
+
   const reopenSteeredTodo = (sessionId: string): void => {
     const linked = deps.db
       .select()
@@ -1480,6 +1507,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
                 todoId: linkedTodo.id,
                 seqNum: linkedTodo.seqNum,
                 title: linkedTodo.title,
+                link: taskLink(linkedTodo.id, linkedTodo.title),
                 projectId: linkedTodo.projectId,
                 record: { projectId: linkedTodo.projectId },
               }
@@ -1562,12 +1590,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: async (args) => {
         const text = str(args, 'text');
         if (!text) throw new HttpError(400, 'steer_task requires text');
-        const targetSessionId = resolveTaskSessionId(
-          deps.db,
-          deps.teamId,
-          sessionOrTodo(args),
-          'steer_task',
-        );
+        const target = sessionOrTodo(args);
+        const targetSessionId = resolveTaskSessionId(deps.db, deps.teamId, target, 'steer_task');
         const row = deps.db
           .select()
           .from(session)
@@ -1603,6 +1627,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           )
           .get();
         reopenSteeredTodo(targetSessionId);
+        const taskRef = todoLinkInfoForSession(targetSessionId, target.todoId);
         const machineId = freshRow?.machineId ?? row.machineId;
         if (
           liveBefore &&
@@ -1613,6 +1638,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             ok: true,
             mode: 'live_steer',
             sessionId: targetSessionId,
+            ...(taskRef ?? {}),
             summary: describeSteerOutcome({
               mode: 'live_steer',
               machineName: machineNameOf(machineId),
@@ -1630,6 +1656,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             mode: 'followup_resume',
             sessionId: row.id,
             runEpoch: freshRow.runEpoch,
+            ...(taskRef ?? {}),
             ...(machineId !== null ? { machineId } : {}),
             summary: describeSteerOutcome({
               mode: 'followup_resume',
@@ -1641,6 +1668,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           ok: true,
           mode: 'followup_queued',
           sessionId: row.id,
+          ...(taskRef ?? {}),
           ...(machineId !== null ? { machineId } : {}),
           summary: describeSteerOutcome({
             mode: 'followup_queued',
@@ -1670,11 +1698,13 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           { db: deps.db },
           { teamId: deps.teamId, sessionId: targetSessionId, threadId: deps.threadId },
         );
+        const taskRef = todoLinkInfoForSession(targetSessionId);
         return {
           ok: true,
           shipId: result.shipId,
           sessionId: targetSessionId,
-          summary: `Started ship/merge turn (${result.shipId}) for worker session ${targetSessionId}; end your turn to wait for completion.`,
+          ...(taskRef ?? {}),
+          summary: `Started ship/merge turn (${result.shipId}) for ${taskRef?.link ?? `worker session ${targetSessionId}`}; end your turn to wait for completion.`,
         };
       },
     },
@@ -1691,12 +1721,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         additionalProperties: false,
       },
       invoke: async (args) => {
-        const targetSessionId = resolveTaskSessionId(
-          deps.db,
-          deps.teamId,
-          sessionOrTodo(args),
-          'stop_task',
-        );
+        const target = sessionOrTodo(args);
+        const targetSessionId = resolveTaskSessionId(deps.db, deps.teamId, target, 'stop_task');
         const row = deps.db
           .select()
           .from(session)
@@ -1709,9 +1735,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           row,
           reason,
         );
+        const taskRef = todoLinkInfoForSession(row.id, target.todoId);
         return {
           ok: true,
           sessionId: row.id,
+          ...(taskRef ?? {}),
           delivered: stopped.delivered,
           status: stopped.status,
           summary: describeStopOutcome({
@@ -1757,7 +1785,9 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           ...(afterSeq !== undefined ? { afterSeq: Math.trunc(afterSeq) } : {}),
         });
         const metadata = deps.store.readSessionMetadata(row.id);
+        const taskRef = todoLinkInfoForSession(row.id, target.todoId);
         return {
+          ...(taskRef ?? {}),
           summary: describeInspectStatus({
             status: row.status,
             machineName: machineNameOf(row.machineId),
@@ -1782,7 +1812,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: 'list_tasks',
       description:
-        'Read-only list of this team\'s tasks with their todoId, sessionId, status group, computer (online or offline) and last activity, newest first. Use it to find the task the owner refers to ("that login task"), to review what is failing or waiting, and before dispatching work that may already exist. It also lists the team\'s computers and which are online now, so call it before a machine_* tool or when the owner asks what is running. Without filters it returns open tasks plus tasks resolved in the last 24 hours. It returns no logs: call inspect_task with the todoId or sessionId for details.',
+        'Read-only list of this team\'s tasks with their todoId, sessionId, link ([title](todo:<id>) for citing the task in replies), status group, computer (online or offline) and last activity, newest first. Use it to find the task the owner refers to ("that login task"), to review what is failing or waiting, and before dispatching work that may already exist. It also lists the team\'s computers and which are online now, so call it before a machine_* tool or when the owner asks what is running. Without filters it returns open tasks plus tasks resolved in the last 24 hours. It returns no logs: call inspect_task with the todoId or sessionId for details.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -1877,7 +1907,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
               email: 'coordinator@local',
             } as unknown as UserRecord),
         };
-        const archived: Array<{ id: string; title: string }> = [];
+        const archived: Array<{ id: string; title: string; link: string }> = [];
         const missing: string[] = [];
         for (const ref of uniqueIds) {
           const row = resolveTeamTodoRow(deps.db, deps.teamId, ref);
@@ -1897,7 +1927,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
               .where(eq(todo.id, row.id))
               .run();
           }
-          archived.push({ id: row.id, title: updated?.title ?? row.title });
+          const finalTitle = updated?.title ?? row.title;
+          archived.push({ id: row.id, title: finalTitle, link: taskLink(row.id, finalTitle) });
         }
         return { ok: true, archived, missing };
       },
@@ -1931,7 +1962,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
               email: 'coordinator@local',
             } as unknown as UserRecord),
         };
-        const unarchived: Array<{ id: string; title: string }> = [];
+        const unarchived: Array<{ id: string; title: string; link: string }> = [];
         const missing: string[] = [];
         for (const ref of uniqueIds) {
           const row = resolveTeamTodoRow(deps.db, deps.teamId, ref);
@@ -1940,7 +1971,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             continue;
           }
           const updated = setTodoArchived(archiveDeps, row.id, false);
-          unarchived.push({ id: row.id, title: updated?.title ?? row.title });
+          const finalTitle = updated?.title ?? row.title;
+          unarchived.push({ id: row.id, title: finalTitle, link: taskLink(row.id, finalTitle) });
         }
         return { ok: true, unarchived, missing };
       },

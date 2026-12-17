@@ -120,6 +120,21 @@ describe('a Markdown task link names the task by its title (C15)', () => {
     expect(plain(markup)).toContain('See the export task.');
   });
 
+  test('bolded task links and bolded task numbers still render styled task mentions', () => {
+    const boldLink = page(
+      createElement(ChatMarkdown, { text: '查看 **[Export the report as CSV](todo:t7)** 进展。' }),
+      KNOWN,
+    );
+    expect(boldLink).toMatch(/<a [^>]*data-slot="task-mention"[^>]*href="\/app\?thread=t7"/);
+    expect(boldLink).toMatch(/<svg [^>]*data-glyph="working"/);
+
+    const boldNumber = page(
+      createElement(ChatMarkdown, { text: '查看 **任务 #7** 进展。' }),
+      KNOWN,
+    );
+    expect(boldNumber).toMatch(/<a [^>]*data-slot="task-mention"[^>]*href="\/app\?thread=t7"/);
+  });
+
   const ESSAY = new Map<string, TodoGlance>([
     ['e6', { phase: 'closed', seq: 6, title: '写一篇 100 字的作文' }],
     ['t7', { phase: 'building', seq: 7, title: 'Export the report as CSV' }],
