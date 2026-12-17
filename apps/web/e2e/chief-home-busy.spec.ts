@@ -933,9 +933,8 @@ test.describe('pressing Enter while Coordinator turn runs clears composer immedi
     await mockLive(page, s);
     await page.addInitScript(() => {
       type FrameHandler = ((e: { data: string }) => void) | null;
-      const win = window as unknown as {
-        __pushSse?: (payload: object) => void;
-      };
+      type WindowWithPushSse = Window & { __pushSse?: (payload: object) => void };
+      const win = window as WindowWithPushSse;
       class ControllableEventSource {
         readyState = 1;
         onopen: (() => void) | null = null;
@@ -1006,9 +1005,12 @@ test.describe('pressing Enter while Coordinator turn runs clears composer immedi
     const stream = root.getByTestId('chief-stream');
     await expect(stream.getByTestId('typing-dots')).toBeVisible();
     await subscribed;
-    await page.waitForFunction(() => typeof (window as unknown as { __pushSse?: unknown }).__pushSse === 'function');
+    await page.waitForFunction(
+      () => typeof (window as Window & { __pushSse?: unknown }).__pushSse === 'function',
+    );
     await page.evaluate(() => {
-      const push = (window as unknown as { __pushSse: (p: object) => void }).__pushSse;
+      const push = (window as Window & { __pushSse?: (p: object) => void }).__pushSse;
+      if (!push) throw new Error('__pushSse not initialized');
       push({
         type: 'conversation',
         conversationId: 'chief-home',
@@ -1081,7 +1083,8 @@ test.describe('pressing Enter while Coordinator turn runs clears composer immedi
 
     await page.evaluate(
       ({ sealed, finalMsg }) => {
-        const push = (window as unknown as { __pushSse: (p: object) => void }).__pushSse;
+        const push = (window as Window & { __pushSse?: (p: object) => void }).__pushSse;
+        if (!push) throw new Error('__pushSse not initialized');
         push({
           type: 'conversation',
           conversationId: 'chief-home',

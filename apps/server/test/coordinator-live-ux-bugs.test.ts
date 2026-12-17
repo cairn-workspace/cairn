@@ -1,5 +1,13 @@
 import { join } from 'node:path';
-import type { AvailableInstallation, RawEvent, Runtime, SessionOptions } from '@cairn/oar-runtime';
+import {
+  type AvailableInstallation,
+  createPiRuntime,
+  type DeliverResult,
+  type RawEvent,
+  type Runtime,
+  type Session,
+  type SessionOptions,
+} from '@cairn/oar-runtime';
 import { asc, eq, sql } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread, coordinatorInput } from '../src/db/schema.js';
@@ -20,6 +28,10 @@ afterEach(async () => {
   }
 });
 
+type AssistantFrameEvent = NonNullable<
+  Extract<RawEvent, { kind: 'frame' }>['body']['events']
+>[number];
+
 function createControlledRuntime() {
   let nextSeq = 0;
   let sessionId = 'fake-controlled-coord-1';
@@ -30,29 +42,34 @@ function createControlledRuntime() {
     onPrompted = resolve;
   });
 
-  const emitEvents = (events: readonly Record<string, unknown>[]) => {
-    const record = {
+  const emitEvents = (events: readonly AssistantFrameEvent[]) => {
+    const record: RawEvent = {
       kind: 'frame',
       seq: nextSeq++,
       receivedAt: Date.now(),
       sessionId,
       agentPath: [],
       body: {
-        type: 'assistant_event',
+        type: 'assistant',
         native: {},
-        events,
+        events: [...events],
       },
-    } as unknown as RawEvent;
+    };
     for (const observer of observers) observer(record);
   };
 
-  const runtime = {
-    async installation() {
-      return { kind: 'available', version: '1.0.0-fake' } as unknown as AvailableInstallation;
+  const baseRuntime = createPiRuntime();
+  const runtime: Runtime = {
+    ...baseRuntime,
+    async installation(): Promise<AvailableInstallation> {
+      return { kind: 'available', via: 'executable', command: '/bin/pi', version: '1.0.0-fake' };
     },
-    async session(_installation: AvailableInstallation, options: SessionOptions) {
+    async session(_installation: AvailableInstallation, options: SessionOptions): Promise<Session> {
       sessionId = options.resume ?? sessionId;
-      return {
+      const fakeSession: Pick<
+        Session,
+        'id' | 'rawEvents' | 'prompt' | 'deliver' | 'abort' | 'dispose'
+      > = {
         id: sessionId,
         rawEvents(observer: (record: RawEvent) => void) {
           observers.add(observer);
@@ -60,21 +77,98 @@ function createControlledRuntime() {
             observers.delete(observer);
           };
         },
-        async prompt(_input: string) {
+        async prompt(input: string) {
           onPrompted();
-          return { kind: 'accepted' };
+          const seq = nextSeq++;
+          return {
+            kind: 'accepted',
+            seq,
+            requestId: `p-${seq}`,
+            request: {
+              kind: 'request',
+              seq,
+              receivedAt: Date.now(),
+              sessionId,
+              agentPath: [],
+              id: `p-${seq}`,
+              direction: 'toRuntime',
+              body: { kind: 'prompt', input },
+            },
+            response: {
+              kind: 'response',
+              seq: nextSeq++,
+              receivedAt: Date.now(),
+              sessionId,
+              agentPath: [],
+              requestId: `p-${seq}`,
+              body: { kind: 'accepted' },
+            },
+          };
         },
-        async deliver(input: string) {
+        async deliver(input: string): Promise<DeliverResult> {
           delivered.push(input);
-          return { kind: 'delivered' };
+          const seq = nextSeq++;
+          return {
+            landed: 'steered',
+            inputId: `in-${seq}`,
+            result: {
+              kind: 'accepted',
+              seq,
+              requestId: `d-${seq}`,
+              request: {
+                kind: 'request',
+                seq,
+                receivedAt: Date.now(),
+                sessionId,
+                agentPath: [],
+                id: `d-${seq}`,
+                direction: 'toRuntime',
+                body: { kind: 'steer', input },
+              },
+              response: {
+                kind: 'response',
+                seq: nextSeq++,
+                receivedAt: Date.now(),
+                sessionId,
+                agentPath: [],
+                requestId: `d-${seq}`,
+                body: { kind: 'accepted' },
+              },
+            },
+          };
         },
         async abort() {
-          return { kind: 'accepted' };
+          const seq = nextSeq++;
+          return {
+            kind: 'accepted',
+            seq,
+            requestId: `a-${seq}`,
+            request: {
+              kind: 'request',
+              seq,
+              receivedAt: Date.now(),
+              sessionId,
+              agentPath: [],
+              id: `a-${seq}`,
+              direction: 'toRuntime',
+              body: { kind: 'abort' },
+            },
+            response: {
+              kind: 'response',
+              seq: nextSeq++,
+              receivedAt: Date.now(),
+              sessionId,
+              agentPath: [],
+              requestId: `a-${seq}`,
+              body: { kind: 'accepted' },
+            },
+          };
         },
         async dispose() {},
       };
+      return fakeSession as Session;
     },
-  } as unknown as Runtime;
+  };
 
   return { runtime, emitEvents, delivered, prompted };
 }
@@ -158,7 +252,7 @@ describe('coordinator live activity, mid-turn steer ordering, and turn settlemen
       { kind: 'reasoning', content: { kind: 'text', text: 'checking screenshot' } },
       { kind: 'text_delta', text: '我先看一下你的截图。' },
       { kind: 'tool_call_started', callId: 'tc-1', tool: 'mcp__acp_cairn__attachment' },
-      { kind: 'tool_call_ended', callId: 'tc-1', ok: true },
+      { kind: 'tool_call_ended', callId: 'tc-1', result: 'ok' },
       { kind: 'text_delta', text: '已经看完了。' },
       { kind: 'turn_ended', outcome: { kind: 'completed' } },
     ]);
@@ -360,7 +454,7 @@ describe('coordinator live activity, mid-turn steer ordering, and turn settlemen
     expect(rowsAfterSteer[1]!.createdAt).toBeLessThan(rowsAfterSteer[2]!.createdAt);
 
     ctrl.emitEvents([
-      { kind: 'tool_call_ended', callId: 'tc-1', ok: true },
+      { kind: 'tool_call_ended', callId: 'tc-1', result: 'ok' },
       { kind: 'text_delta', text: '好的，那我不看截图了。' },
       { kind: 'turn_ended', outcome: { kind: 'completed' } },
     ]);
