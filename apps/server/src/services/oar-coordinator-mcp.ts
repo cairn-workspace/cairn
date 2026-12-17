@@ -115,13 +115,7 @@ import {
 import { startOarSessionShip } from './task-ship.js';
 import { getTodo } from './todo-read.js';
 import { createAutonomousTodo, setTodoArchived } from './todos.js';
-import {
-  appendTopModel,
-  isTopModelAvailable,
-  listLiveModelCatalog,
-  resolveTopModelRef,
-  validateLiveModelRef,
-} from './top-models.js';
+import { listLiveModelCatalog, resolveTopModelRef, validateLiveModelRef } from './top-models.js';
 import { turnProvenance } from './turn-provenance.js';
 
 // A release has no workspace packages on disk: build.mjs bundles the bridge next to dist/index.mjs. From source it is the
@@ -209,6 +203,7 @@ export interface CoordinatorMcpDeps {
   };
   readonly turnPrompt?: () => string | null;
   readonly turnOwnerMessageIds?: () => readonly string[];
+  readonly turnId?: () => string | null;
 }
 
 export const COORDINATOR_CORE_TOOL_NAMES = [
@@ -1286,6 +1281,35 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     );
   };
 
+  const turnDispatches: { turnId: string | null; calls: Map<string, Promise<unknown>> } = {
+    turnId: null,
+    calls: new Map(),
+  };
+  const dispatchOncePerTurn = (
+    args: Readonly<Record<string, unknown>>,
+    run: () => unknown,
+  ): unknown => {
+    const turnId = deps.turnId?.() ?? null;
+    if (turnId === null) return run();
+    if (turnDispatches.turnId !== turnId) {
+      turnDispatches.turnId = turnId;
+      turnDispatches.calls = new Map();
+    }
+    const key = JSON.stringify(
+      ['prompt', 'briefing', 'projectId', 'todoId', 'model', 'machineId', 'accountId']
+        .map((name) => str(args, name) ?? null)
+        .concat(args.start === false ? ['record'] : []),
+    );
+    const earlier = turnDispatches.calls.get(key);
+    if (earlier !== undefined) return earlier;
+    const pending = Promise.resolve(run());
+    turnDispatches.calls.set(key, pending);
+    pending.catch(() => {
+      if (turnDispatches.calls.get(key) === pending) turnDispatches.calls.delete(key);
+    });
+    return pending;
+  };
+
   const reopenSteeredTodo = (sessionId: string): void => {
     const linked = deps.db
       .select()
@@ -1472,15 +1496,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
               ? ` Valid models: ${preview.join(', ')}${hint.validModels.length > preview.length ? ` (+${hint.validModels.length - preview.length} more)` : ''}. Call list_models to inspect the live catalog.`
               : ' No live models are currently advertised for this provider. Call list_models to inspect available models.';
           throw new HttpError(400, `Unknown or invalid model: ${modelArg}.${suffix}`);
-        }
-        if (parsedModel !== null) {
-          const ref = {
-            provider: parsedModel.provider,
-            modelId: parsedModel.modelId,
-            thinkingLevel: null,
-          };
-          if (isTopModelAvailable(deps.db, deps.teamId, ref))
-            appendTopModel(deps.db, deps.teamId, ref);
         }
         const inheritedModel =
           parsedModel === null && targetTodo?.routeOverride?.model !== undefined
@@ -2479,7 +2494,17 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     searchHistoryTool(deps),
     ...deferredMachine,
     ...connectorTools,
-  ].map(guardTool);
+  ]
+    .map((tool) =>
+      tool.name === 'dispatch_task'
+        ? {
+            ...tool,
+            invoke: (args: Record<string, unknown>) =>
+              dispatchOncePerTurn(args, () => tool.invoke(args)),
+          }
+        : tool,
+    )
+    .map(guardTool);
 }
 
 export interface CoordinatorMcpMount {

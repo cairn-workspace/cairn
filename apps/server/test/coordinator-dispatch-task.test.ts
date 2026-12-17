@@ -7,12 +7,14 @@ import {
   chiefMessage as chiefMessageTable,
   chiefThread as chiefThreadTable,
   coordinatorInput as coordinatorInputTable,
+  machine as machineTable,
   project as projectTable,
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
+import { readTopModels, writeTopModels } from '../src/services/top-models.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];
@@ -20,9 +22,10 @@ afterEach(() => {
   for (const dispose of disposables.splice(0)) dispose();
 });
 
-function dispatchTool(s: TestServer, extra: { threadId?: string } = {}) {
+function dispatchTool(s: TestServer, extra: { threadId?: string; turnId?: string } = {}) {
   const tools = buildCoordinatorMcpTools({
     ...(extra.threadId ? { threadId: extra.threadId } : {}),
+    ...(extra.turnId !== undefined ? { turnId: () => extra.turnId ?? null } : {}),
     db: s.db,
     store: oarStreamStoreOf(s.ctx),
     machineHub: s.machineHub,
@@ -424,5 +427,61 @@ describe('dispatch_task (live Coordinator MCP tool)', () => {
     const meta = store.readSessionMetadata(String(body.workerSessionId));
     expect(meta?.grantedAttachmentIds ?? []).toContain('valid-owner-att');
     expect(meta?.grantedAttachmentIds ?? []).not.toContain('spoofed-coord-att');
+  });
+
+  test('an explicit model applies to that task only and never edits the owner 常用模型', async () => {
+    const s = bootServer({ authToken: 'owner-token-dispatch-model' });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'dispatch-runner' });
+    machineEvents(s, machineId);
+    const existing = s.db
+      .select({ capabilities: machineTable.capabilities })
+      .from(machineTable)
+      .where(eq(machineTable.id, machineId))
+      .get();
+    s.db
+      .update(machineTable)
+      .set({
+        capabilities: {
+          ...(existing?.capabilities ?? {}),
+          runtimes: [
+            {
+              runtime: 'claude',
+              installState: 'available',
+              authState: 'logged_in',
+              models: [{ id: 'claude-sonnet-4-5', name: 'Claude Sonnet 4.5' }],
+            },
+          ],
+        } as NonNullable<typeof machineTable.$inferSelect.capabilities>,
+      })
+      .where(eq(machineTable.id, machineId))
+      .run();
+    const owned = [{ provider: 'codex', modelId: 'gpt-5.5', thinkingLevel: null }];
+    writeTopModels(s.db, s.team.id, owned);
+
+    const body = await dispatchTool(s)({
+      prompt: 'one-off on another model',
+      machineId,
+      model: 'claude/claude-sonnet-4-5',
+    });
+
+    expect(body.model).toBe('claude/claude-sonnet-4-5');
+    expect(readTopModels(s.db, s.team.id).models).toEqual(owned);
+  });
+
+  test('two identical parallel dispatches in one Coordinator turn create one task', async () => {
+    const s = bootServer({ authToken: 'owner-token-dispatch-dup' });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'dispatch-runner' });
+    machineEvents(s, machineId);
+    const dispatch = dispatchTool(s, { threadId: 'chief-dup', turnId: 'turn-1' });
+    const args = { title: 'Same', prompt: 'Run uname -a once.', machineId };
+
+    const [first, second] = await Promise.all([dispatch(args), dispatch({ ...args })]);
+
+    expect(second.workerSessionId).toBe(first.workerSessionId);
+    expect(second.todoId).toBe(first.todoId);
+    expect(todoRows(s)).toHaveLength(1);
+    expect(sessionRows(s)).toHaveLength(1);
   });
 });

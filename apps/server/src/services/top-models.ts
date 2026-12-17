@@ -125,23 +125,6 @@ function favoriteModelOf(
   );
 }
 
-export function appendTopModel(
-  db: FavoriteStore,
-  teamId: string,
-  model: TopModel,
-): { added: boolean; models: TopModel[] } {
-  const stored = storedFavorites(db, teamId);
-  if (stored.state === 'invalid') {
-    throw new HttpError(409, AGENT_FAVORITE_LIST_CORRUPT);
-  }
-  const current = stored.state === 'ok' ? stored.models.map(hydrated) : [];
-  const next = hydrated(model);
-  if (favoriteModelOf(current, next) !== undefined) return { added: false, models: current };
-  const models = [...current, next];
-  writeTopModels(db, teamId, models);
-  return { added: true, models };
-}
-
 export function isTopModelMember(
   db: FavoriteStore,
   teamId: string,

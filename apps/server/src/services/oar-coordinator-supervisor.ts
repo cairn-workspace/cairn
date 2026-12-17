@@ -226,6 +226,7 @@ interface ManagedThreadSession {
   readonly turnLockFile?: string;
   readonly turnPromptRef: { current: string | null };
   readonly turnOwnerMessageIdsRef: { current: readonly string[] };
+  readonly turnIdRef: { current: string | null };
   lastUsageTotals?: {
     input: number;
     output: number;
@@ -713,6 +714,7 @@ export class OarCoordinatorSupervisor {
 
     const turnPromptRef: { current: string | null } = { current: null };
     const turnOwnerMessageIdsRef: { current: readonly string[] } = { current: [] };
+    const turnIdRef: { current: string | null } = { current: null };
     const mcpMount = await mountCoordinatorMcpServers({
       db: this.deps.db,
       store: this.deps.store,
@@ -735,6 +737,7 @@ export class OarCoordinatorSupervisor {
       socketDirectory,
       turnPrompt: () => turnPromptRef.current,
       turnOwnerMessageIds: () => turnOwnerMessageIdsRef.current,
+      turnId: () => turnIdRef.current,
       ...(this.deps.logger !== undefined ? { logger: this.deps.logger } : {}),
       ...(this.deps.mcpPorts ?? {}),
       ...(this.deps.connectorBroker !== undefined
@@ -802,6 +805,7 @@ export class OarCoordinatorSupervisor {
         ...(turnLockFile !== undefined ? { turnLockFile } : {}),
         turnPromptRef,
         turnOwnerMessageIdsRef,
+        turnIdRef,
         idleCompactTimer: null,
         live,
         pendingHandoff: live.recoveredFreshNative === true || runtimeSwitched,
@@ -1275,6 +1279,7 @@ export class OarCoordinatorSupervisor {
     const ownerMessageIds = input.ownerMessageIds ?? [];
     managed.turnPromptRef.current = input.prompt;
     managed.turnOwnerMessageIdsRef.current = ownerMessageIds;
+    managed.turnIdRef.current = input.messageId ?? `${managed.threadId}-${newRecordId()}`;
     if (managed.turnLockFile !== undefined) {
       const restricted = restrictedTurnKind(this.deps.db, input.prompt, ownerMessageIds);
       writeTurnLockFile(
