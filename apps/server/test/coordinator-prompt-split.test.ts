@@ -53,8 +53,8 @@ describe('coordinator prompt-split & 8-turn re-anchor', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT.length).toBeLessThan(800);
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('skill://genui/SKILL.md');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('dispatch_task');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('list_tasks');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('search_history');
+    expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('list_tasks');
+    expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('search_history');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('cairn.sendPrompt');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('zero preamble');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('好的，我来帮你');
@@ -64,8 +64,9 @@ describe('coordinator prompt-split & 8-turn re-anchor', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('linters');
   });
 
-  test('DEFAULT_COORDINATOR_REANCHOR_NOTE reminds to call list_tasks and search_history', () => {
-    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('list_tasks');
-    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('search_history');
+  test('DEFAULT_COORDINATOR_REANCHOR_NOTE keeps universal verification rule without hardcoded tool names', () => {
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).not.toContain('list_tasks');
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).not.toContain('search_history');
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toMatch(/verify/i);
   });
 });

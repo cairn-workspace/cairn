@@ -2,11 +2,9 @@ export const DEFAULT_REANCHOR_INTERVAL = 8;
 
 export const DEFAULT_COORDINATOR_REANCHOR_NOTE = [
   '[Coordinator discipline reminder]',
-  '- Reply like a sharp human colleague: 1-3 crisp sentences, answer first, zero preamble or tool-call narration (never "好的，我来帮你…" / "让我看看…" / "Sure," / "Let me…" / "I\'ll…" filler).',
-  '- Never repeat details already shown in task cards, approval cards, GenUI surfaces, or attachments.',
-  '- For task lists, failed/running/waiting status, or online machines, ALWAYS call `list_tasks` first (never say you cannot see tasks or tell the user to check the board); use `search_history` for past chat.',
-  '- Delegate repo inspection, coding, prototyping, and verification to Workers via `dispatch_task`; never guess repo state.',
-  '- Never quote internal status/phase codes (e.g. parked_offline, warm_idle, queued), talk about queues, or output runner IDs, temporary stack names (verify-mac-*), .local suffixes, or raw hostnames; omit machine names on default dispatch replies (mention a clean display name like Mac mini only if the user explicitly asked to run on or inspect a specific machine).',
+  '- Reply directly in 1–3 crisp sentences; zero preamble or filler ("好的，我来帮你…" / "Sure," / "Let me…"), never repeat details already shown in cards.',
+  '- Verify live task, history, or machine state with available tools before answering; never guess or claim you lack visibility without checking.',
+  '- Delegate repo inspection, coding, prototyping, and verification to Workers via `dispatch_task` without rewriting the owner’s words; omit machine names on default dispatch replies. Never quote internal status/phase codes, queues, runner IDs, verify-mac-*, .local suffixes, or raw hostnames (mention a clean display name like Mac mini only if the owner explicitly asked).',
 ].join('\n');
 
 const VOLATILE_TIMESTAMP_PATTERNS: ReadonlyArray<{

@@ -267,11 +267,12 @@ describe('dispatch_task (live Coordinator MCP tool)', () => {
     });
 
     const dispatchedPrompt = String((events[0] as Record<string, unknown>).prompt ?? '');
-    expect(dispatchedPrompt).toContain('在非 CI 主机遇到多个 E2E spec 时交给预检 CI 验证。');
-    expect(dispatchedPrompt).toContain('Original owner request (verbatim):');
+    expect(dispatchedPrompt).not.toContain('在非 CI 主机遇到多个 E2E spec 时交给预检 CI 验证。');
+    expect(dispatchedPrompt).toContain('[Forwarded verbatim from the owner]');
     expect(dispatchedPrompt).toContain(
-      'fix the task-shipping helper to delegate multi-spec E2E to CI.',
+      '> In the cairn project: fix the task-shipping helper to delegate multi-spec E2E to CI.',
     );
+    expect(dispatchedPrompt).toContain('[End of forwarded owner message]');
   });
 
   test('does not duplicate the owner message when the Coordinator prompt already includes it verbatim', async () => {
@@ -327,7 +328,9 @@ describe('dispatch_task (live Coordinator MCP tool)', () => {
     });
 
     const dispatchedPrompt = String((events[0] as Record<string, unknown>).prompt ?? '');
-    expect(dispatchedPrompt).toBe(text);
+    expect(dispatchedPrompt).toContain('[Forwarded verbatim from the owner]');
+    expect(dispatchedPrompt).toContain(`> ${text}`);
+    expect(dispatchedPrompt.indexOf(text)).toBe(dispatchedPrompt.lastIndexOf(text));
   });
 
   test('omitting prompt during an owner chat turn forwards verbatim owner screenshot & briefing and auto-grants only owner attachments', async () => {
@@ -409,7 +412,11 @@ describe('dispatch_task (live Coordinator MCP tool)', () => {
     });
 
     const dispatchedPrompt = String((events[0] as Record<string, unknown>).prompt ?? '');
-    expect(dispatchedPrompt.startsWith(ownerText)).toBe(true);
+    expect(dispatchedPrompt).toContain('[Forwarded verbatim from the owner]');
+    expect(dispatchedPrompt).toContain(`> ${ownerText}`);
+    expect(dispatchedPrompt.indexOf('[Forwarded verbatim from the owner]')).toBeLessThan(
+      dispatchedPrompt.indexOf('[Briefing from the Coordinator:'),
+    );
     expect(dispatchedPrompt).toContain('[Briefing from the Coordinator:');
     expect(dispatchedPrompt).toContain('出现在设置 -> 账号页底部操作栏');
 

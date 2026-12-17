@@ -1,3 +1,4 @@
+import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   type AnswerQuestionOutcome,
@@ -231,6 +232,8 @@ interface ManagedThreadSession {
   live: LiveCoordinatorSession;
   pendingHandoff: boolean;
   pendingSystemPreamble: string | null;
+  pendingToolsChangedNotice: string | null;
+  currentToolSnapshot: readonly string[];
   compactDue: boolean;
   readonly compactions: CoordinatorCompactionRecord[];
   mcpMount: CoordinatorMcpMount;
@@ -360,13 +363,56 @@ function formatTurnPrompt(input: CoordinatorTurnInput): string {
 }
 
 export const COORDINATOR_PROTOCOL_PROMPT = [
-  '## Cairn Coordinator',
+  '## Cairn Coordinator (Pure Router)',
   'Warm voice. Hellos: 1–2 lines, no `dispatch_task`/menus.',
-  'Tasks/failures/status/machines: ALWAYS call `list_tasks` first (never say you cannot see tasks or defer to the board); past chat: `search_history`.',
-  '0 repo reads. Repo/CI: `dispatch_task` in 1 turn (<5s); omit `prompt` on user turns (`title`+`briefing`); text/files auto-forward. Omit machine names on dispatch; never emit IDs, `verify-mac-*`, `*.local`, `tw-dev` (Mac mini only if asked).',
-  'Verify proof (`steer_task` on gaps). `machine_*` ONLY for computer/browser, never repo/CI.',
+  'Check live task, history, or machine state via available tools before answering; never guess or claim you lack visibility without checking.',
+  '0 repo reads. Repo/CI: `dispatch_task` in 1 turn (<5s); omit `prompt` on user turns (server forwards owner text/files verbatim; optional short `briefing` only if needed). Omit machine names on dispatch; never emit IDs, `verify-mac-*`, `*.local`, `tw-dev` (Mac mini only if asked).',
+  'Verify proof (`steer_task` on gaps). Machine tools ONLY for computer/browser, never repo/CI.',
   'User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Save habits: `memory_write`, templates/skills, linters. GenUI: `skill://genui/SKILL.md` (`cairn.sendPrompt`).',
 ].join('\n');
+
+function toolSnapshotPath(streamsDir: string, sessionId: string): string {
+  return join(streamsDir, `${sessionId}.tools.json`);
+}
+
+function readToolSnapshot(filePath: string): readonly string[] | null {
+  try {
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as { tools?: unknown };
+    if (!Array.isArray(parsed.tools)) return null;
+    return parsed.tools.filter((entry): entry is string => typeof entry === 'string');
+  } catch {
+    return null;
+  }
+}
+
+function writeToolSnapshot(filePath: string, tools: readonly string[]): void {
+  const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
+  writeFileSync(tmpPath, `${JSON.stringify({ tools })}\n`, { mode: 0o600 });
+  chmodSync(tmpPath, 0o600);
+  renameSync(tmpPath, filePath);
+}
+
+function formatToolsChangedNotice(
+  previous: readonly string[] | null,
+  current: readonly string[],
+): string | null {
+  if (previous === null) return null;
+  const prevSet = new Set(previous);
+  const currSet = new Set(current);
+  const added = current.filter((name) => !prevSet.has(name));
+  const removed = previous.filter((name) => !currSet.has(name));
+  if (added.length === 0 && removed.length === 0) return null;
+  const changes: string[] = [];
+  if (added.length > 0) {
+    const head = added.slice(0, 12).join(', ');
+    changes.push(`Newly available (${added.length}): ${head}${added.length > 12 ? ', ...' : ''}`);
+  }
+  if (removed.length > 0) {
+    const head = removed.slice(0, 12).join(', ');
+    changes.push(`Removed (${removed.length}): ${head}${removed.length > 12 ? ', ...' : ''}`);
+  }
+  return `[Tools updated] ${changes.join('; ')}. Rely on current tool definitions rather than earlier turns about missing capabilities.`;
+}
 
 const MEMORY_PROMPT_MAX_LINES = 200;
 const MEMORY_PROMPT_MAX_BYTES = 25 * 1024;
@@ -392,16 +438,23 @@ export function boundMemoryPrompt(raw: string): string {
   return out;
 }
 
+function summarizeSkillDescription(description: string | null | undefined): string {
+  const clean = (description ?? '').replace(/\s+/g, ' ').trim();
+  if (clean.length <= 60) return clean;
+  return `${clean.slice(0, 57).trimEnd()}...`;
+}
+
 function formatTeamSkillsCatalog(skillsDir?: string): string {
   if (!skillsDir) return '';
   try {
     const skills = scanLocalSkills(skillsDir);
     if (skills.length === 0) return '';
-    const lines = skills.map((sk) =>
-      sk.description
-        ? `- \`skill://${sk.id}/SKILL.md\`: ${sk.description}`
-        : `- \`skill://${sk.id}/SKILL.md\``,
-    );
+    const lines = skills.map((sk) => {
+      const summary = summarizeSkillDescription(sk.description);
+      return summary !== ''
+        ? `- \`skill://${sk.id}/SKILL.md\`: ${summary}`
+        : `- \`skill://${sk.id}/SKILL.md\``;
+    });
     return [
       'When a request matches a team skill below, read its `SKILL.md` via `read_mcp_resource` (`server: "cairn"`) and follow its instructions:',
       ...lines,
@@ -712,6 +765,18 @@ export class OarCoordinatorSupervisor {
           for (const fn of threadFailureListeners) fn(evidence);
         },
       });
+      const currentToolSnapshot = [...mcpMount.tools.map((t) => t.name)].sort((a, b) =>
+        a.localeCompare(b),
+      );
+      const snapshotFile = toolSnapshotPath(this.deps.streamsDir, sessionId);
+      const previousToolSnapshot = readToolSnapshot(snapshotFile);
+      const pendingToolsChangedNotice = formatToolsChangedNotice(
+        previousToolSnapshot,
+        currentToolSnapshot,
+      );
+      if (previousToolSnapshot === null) {
+        writeToolSnapshot(snapshotFile, currentToolSnapshot);
+      }
       const activeManaged: ManagedThreadSession = {
         teamId: input.teamId,
         threadId: input.threadId,
@@ -729,6 +794,8 @@ export class OarCoordinatorSupervisor {
         live,
         pendingHandoff: live.recoveredFreshNative === true || runtimeSwitched,
         pendingSystemPreamble: systemPreambleOf(live, appendSystemPrompt),
+        pendingToolsChangedNotice,
+        currentToolSnapshot,
         compactDue: false,
         compactions: [],
         mcpMount,
@@ -872,7 +939,15 @@ export class OarCoordinatorSupervisor {
       parts.push(managed.pendingSystemPreamble);
       managed.pendingSystemPreamble = null;
     }
-    if (turnContextPrefix && (turnBefore > 0 || opts.isHandoff || managed.live.runEpoch > 1)) {
+    if (managed.pendingToolsChangedNotice !== null) {
+      parts.push(managed.pendingToolsChangedNotice);
+      managed.pendingToolsChangedNotice = null;
+      writeToolSnapshot(
+        toolSnapshotPath(this.deps.streamsDir, managed.sessionId),
+        managed.currentToolSnapshot,
+      );
+    }
+    if (turnContextPrefix && (turnBefore > 0 || opts.isHandoff)) {
       parts.push(turnContextPrefix);
     }
     const memoryTail = opts.includeMemoryTail ? this.memoryTailForTurn(managed) : null;

@@ -20,6 +20,7 @@ import {
   localCommitIdentity,
   PLACEHOLDER_TITLE_FALLBACK,
   type RouteOverride,
+  renderForwardedWorkerPrompt,
   renderTaskText,
   type SecretBox,
   SLICE1_ACTIONS,
@@ -220,6 +221,21 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   'attachment',
   'create_skill',
 ] as const;
+
+export const COORDINATOR_ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'dispatch_task',
+  'steer_task',
+  'ship_task',
+  'stop_task',
+  'inspect_task',
+  'list_tasks',
+  'search_history',
+  'memory_search',
+  'memory_write',
+  'automations',
+  'attach_file',
+  'attachment',
+]);
 
 export type CoordinatorCoreToolName = (typeof COORDINATOR_CORE_TOOL_NAMES)[number];
 
@@ -564,19 +580,6 @@ function resolveDispatchTodoOrigin(
     turnOrigin: isImOrigin ? 'woken' : 'typed',
     request,
   };
-}
-
-export function enrichWorkerPromptWithOwnerRequest(
-  prompt: string,
-  request: TaskRequest | undefined,
-): string {
-  if (!request) return prompt;
-  const ownerText = request.segments
-    .map((seg) => seg.text.trim())
-    .filter((text) => text.length > 0 && !prompt.includes(text))
-    .join('\n\n');
-  if (ownerText.length === 0) return prompt;
-  return `${prompt}\n\nOriginal owner request (verbatim):\n${ownerText}`;
 }
 
 function normalizeRetryTitle(title: string): string {
@@ -976,6 +979,7 @@ function resolveCoordinatorBrowserActivityTitle(deps: CoordinatorMcpDeps): strin
 function searchHistoryTool(deps: CoordinatorMcpDeps): HostToolDefinition {
   return {
     name: 'search_history',
+    alwaysLoad: true,
     description:
       'Search what the owner and you said earlier in this team\'s Coordinator chats, newest and best match first. Use it when the owner refers to something said before ("我之前跟你说的…", "like I told you") that is not in the conversation you can see. Returns short quotes with their time; if nothing matches, say you have no record and do not guess.',
     inputSchema: {
@@ -1220,7 +1224,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           prompt: {
             type: 'string',
             description:
-              'Short task goal (required only when dispatching outside a user chat turn, e.g. automation wake). During a user chat turn, omit prompt or keep it to 1 short sentence—the server forwards the owner’s verbatim message and attachments automatically.',
+              'Task goal (ONLY used outside a user chat turn, e.g. automation wake). During a user chat turn, ALWAYS omit prompt — the server forwards the owner’s verbatim message and attachments directly with a quote marker.',
           },
           projectId: {
             type: 'string',
@@ -1401,15 +1405,14 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
 
         let workerPrompt: string;
         let storedPrompt: string;
-        if (rawPrompt === undefined && finalOrigin.request !== undefined) {
-          workerPrompt = renderTaskText(finalOrigin.request);
-          storedPrompt = workerPrompt;
+        if (finalOrigin.request !== undefined) {
+          workerPrompt = renderForwardedWorkerPrompt(finalOrigin.request);
+          storedPrompt = renderTaskText(finalOrigin.request);
         } else if (rawPrompt !== undefined) {
-          const basePrompt = enrichWorkerPromptWithOwnerRequest(rawPrompt, finalOrigin.request);
           workerPrompt =
             rawBriefing !== undefined
-              ? `${basePrompt}\n\n[Briefing from the Coordinator: factual clues and inputs already gathered, not the owner's words and not a plan; verify against the repository before acting]\n${rawBriefing}\n[End of Coordinator briefing]`
-              : basePrompt;
+              ? `${rawPrompt}\n\n[Briefing from the Coordinator: factual clues and inputs already gathered, not the owner's words and not a plan; verify against the repository before acting]\n${rawBriefing}\n[End of Coordinator briefing]`
+              : rawPrompt;
           storedPrompt = rawPrompt;
         } else {
           const direct = rawBriefing ?? (targetTodo?.spec?.trim() ? targetTodo.spec : undefined);
@@ -2307,16 +2310,19 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     },
   });
 
-  const alwaysLoadCore = coreTools.map((tool) => ({ ...tool, alwaysLoad: true }));
-  const alwaysLoadMachine = machineToolHostTools(deps).map((tool) => ({
+  const tieredCore = coreTools.map((tool) => ({
     ...tool,
-    alwaysLoad: true,
+    alwaysLoad: COORDINATOR_ALWAYS_LOAD_TOOL_NAMES.has(tool.name),
+  }));
+  const deferredMachine = machineToolHostTools(deps).map((tool) => ({
+    ...tool,
+    alwaysLoad: false,
   }));
   return [
-    ...alwaysLoadCore,
+    ...tieredCore,
     ...coordinatorActionTools(deps),
     searchHistoryTool(deps),
-    ...alwaysLoadMachine,
+    ...deferredMachine,
     ...connectorTools,
   ].map(guardTool);
 }

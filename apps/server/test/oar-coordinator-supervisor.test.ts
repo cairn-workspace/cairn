@@ -48,6 +48,7 @@ import { setCoordinatorSignal } from '../src/services/coordinator-signal.js';
 import { acceptMachineToolResult } from '../src/services/machine-tool-calls.js';
 import {
   buildCoordinatorMcpTools,
+  COORDINATOR_ALWAYS_LOAD_TOOL_NAMES,
   COORDINATOR_CORE_TOOL_NAMES,
   mountCoordinatorMcpServers,
   resolveCairnOarMcpBridgeScript,
@@ -510,12 +511,20 @@ describe('OAR Coordinator Supervisor', () => {
 
     const listed = (await client.request('tools/list')) as { tools: Array<{ name: string }> };
     const names = listed.tools.map((t) => t.name);
-    for (const coreName of COORDINATOR_CORE_TOOL_NAMES) {
-      expect(names).toContain(coreName);
+    for (const alwaysName of COORDINATOR_ALWAYS_LOAD_TOOL_NAMES) {
+      expect(names).toContain(alwaysName);
     }
-    expect(names).toContain('machine_browser_navigate');
+    expect(names).toContain('mcp_search_tools');
+    expect(names).toContain('mcp_call_tool');
+    expect(names).not.toContain('machine_browser_navigate');
+    expect(names).not.toContain('archive_todos');
     expect(names).not.toContain('cua_driver');
     expect(names).not.toContain('agent_browser');
+    const mountedNames = mount.tools.map((t) => t.name);
+    for (const coreName of COORDINATOR_CORE_TOOL_NAMES) {
+      expect(mountedNames).toContain(coreName);
+    }
+    expect(mountedNames).toContain('machine_browser_navigate');
 
     const callTool = async (name: string, args: Record<string, unknown>) => {
       const res = (await client.request('tools/call', { name, arguments: args })) as {
@@ -1263,7 +1272,7 @@ describe('OAR Coordinator Supervisor', () => {
     }
   });
 
-  test('re-anchors the first turn of a resumed session after supervisor restart (runEpoch > 1)', async () => {
+  test('emits a one-shot [Tools updated] notice only when a resumed session toolset actually changes', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const streamsDir = join(s.dataDir, 'streams');
@@ -1311,8 +1320,8 @@ describe('OAR Coordinator Supervisor', () => {
     });
     expect(epoch1Result.status).toBe('completed');
     expect(epoch1Result.runEpoch).toBe(1);
-    const reminder = '[Coordinator discipline reminder]';
-    expect(prompts[0]?.startsWith(reminder)).toBe(false);
+    expect(prompts[0]?.startsWith('[Coordinator discipline reminder]')).toBe(false);
+    expect(prompts[0]).not.toContain('[Tools updated]');
     await supervisor1.disposeAll();
 
     const supervisor2 = new OarCoordinatorSupervisor({
@@ -1333,17 +1342,55 @@ describe('OAR Coordinator Supervisor', () => {
     });
     expect(epoch2Turn1.status).toBe('completed');
     expect(epoch2Turn1.runEpoch).toBe(2);
-    expect(prompts[1]?.startsWith(reminder)).toBe(true);
-    expect(prompts[1]).toContain('list_tasks');
+    expect(prompts[1]?.startsWith('[Coordinator discipline reminder]')).toBe(false);
+    expect(prompts[1]).not.toContain('[Tools updated]');
+    await supervisor2.disposeAll();
 
-    const epoch2Turn2 = await supervisor2.runTurn({
+    insertMachine(s, {
+      name: 'newly-added-runner',
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        machineTools: [
+          {
+            name: 'click',
+            ready: true,
+            description: 'Click at coordinates',
+            inputSchema: { type: 'object', properties: {} },
+          },
+        ],
+      },
+    });
+
+    const supervisor3 = new OarCoordinatorSupervisor({
+      db: s.db,
+      store,
+      streamsDir,
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      box: s.secretBox,
+      registry,
+    });
+    disposables.push(() => supervisor3.disposeAll());
+    const epoch3Turn1 = await supervisor3.runTurn({
       teamId: s.team.id,
       threadId,
       kind: 'user',
-      prompt: 'msg-epoch-2-turn-2',
+      prompt: 'msg-epoch-3',
     });
-    expect(epoch2Turn2.status).toBe('completed');
-    expect(prompts[2]?.startsWith(reminder)).toBe(false);
+    expect(epoch3Turn1.status).toBe('completed');
+    expect(epoch3Turn1.runEpoch).toBe(3);
+    expect(prompts[2]).toContain('[Tools updated]');
+    expect(prompts[2]).toContain('machine_click');
+
+    const epoch3Turn2 = await supervisor3.runTurn({
+      teamId: s.team.id,
+      threadId,
+      kind: 'user',
+      prompt: 'msg-epoch-3-turn-2',
+    });
+    expect(epoch3Turn2.status).toBe('completed');
+    expect(prompts[3]).not.toContain('[Tools updated]');
   });
 
   test('a failed session open closes the MCP mount', async () => {

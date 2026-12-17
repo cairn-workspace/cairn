@@ -32,6 +32,7 @@ import {
   mcpConnectorDepsOf,
 } from '../../apps/server/src/services/mcp-servers.js';
 import {
+  COORDINATOR_ALWAYS_LOAD_TOOL_NAMES,
   COORDINATOR_CORE_TOOL_NAMES,
   mountCoordinatorMcpServers,
 } from '../../apps/server/src/services/oar-coordinator-mcp.js';
@@ -299,7 +300,11 @@ describe('s34: unified cairn MCP gateway, turn trust, SSRF & worker alwaysLoad',
     for (const core of COORDINATOR_CORE_TOOL_NAMES) {
       expect(names).toContain(core);
       const entry = listed.tools.find((t) => t.name === core);
-      expect(entry?._meta).toEqual({ 'anthropic/alwaysLoad': true });
+      if (COORDINATOR_ALWAYS_LOAD_TOOL_NAMES.has(core)) {
+        expect(entry?._meta).toEqual({ 'anthropic/alwaysLoad': true });
+      } else {
+        expect(entry?._meta).toBeUndefined();
+      }
     }
     expect(names).toContain('connector_ext30__ext_tool_01');
     expect(names).toContain('connector_ext30__ext_tool_30');

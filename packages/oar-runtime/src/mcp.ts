@@ -120,6 +120,7 @@ export interface HostToolsBridge {
   readonly resources:
     | readonly HostResourceDefinition[]
     | (() => readonly HostResourceDefinition[] | Promise<readonly HostResourceDefinition[]>);
+  setTools(nextTools: readonly HostToolDefinition[]): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -138,6 +139,7 @@ export interface HttpHostToolsBridge {
   readonly server: McpServer;
   readonly serverName: string;
   readonly tools: readonly HostToolDefinition[];
+  setTools(nextTools: readonly HostToolDefinition[]): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -348,7 +350,7 @@ class UnixSocketServerTransport implements Transport {
 
 function createSessionMcpServer(
   serverName: string,
-  tools: readonly HostToolDefinition[],
+  getTools: () => readonly HostToolDefinition[],
   acl: HostToolsSessionAcl | undefined,
   resources:
     | readonly HostResourceDefinition[]
@@ -357,7 +359,7 @@ function createSessionMcpServer(
   toolEconomy: ToolEconomyOptions | undefined,
   resultGate: McpResultGate,
 ): Server {
-  const permittedTools = tools.filter((tool) => isToolPermitted(tool, acl));
+  const permittedOf = () => getTools().filter((tool) => isToolPermitted(tool, acl));
   const isDynamicResources = typeof resources === 'function';
   const staticResources = isDynamicResources ? [] : resources;
   const hasResources = isDynamicResources || staticResources.length > 0;
@@ -365,7 +367,7 @@ function createSessionMcpServer(
     { name: serverName, version: HOST_TOOLS_BRIDGE_VERSION },
     {
       capabilities: {
-        tools: { listChanged: false },
+        tools: { listChanged: true },
         ...(hasResources ? { resources: { listChanged: false } } : {}),
       },
       ...(instructions !== undefined && instructions.trim() !== '' ? { instructions } : {}),
@@ -414,7 +416,7 @@ function createSessionMcpServer(
 
   server.setRequestHandler('tools/list', async () => ({
     tools: buildEconomyToolsList({
-      permittedTools,
+      permittedTools: permittedOf(),
       clientName: server.getClientVersion()?.name,
       economy: toolEconomy,
       queryResultTool: QUERY_RESULT_TOOL_DESCRIPTOR,
@@ -495,7 +497,7 @@ function createSessionMcpServer(
       }
     }
 
-    const tool = tools.find((candidate) => candidate.name === name);
+    const tool = getTools().find((candidate) => candidate.name === name);
     if (tool === undefined) {
       throw new ProtocolError(ProtocolErrorCode.InvalidParams, `unknown tool: ${name}`);
     }
@@ -543,7 +545,7 @@ function createSessionMcpServer(
       const query = String(validated.arguments.query ?? '');
       const limit =
         typeof validated.arguments.limit === 'number' ? validated.arguments.limit : undefined;
-      const matches = searchToolsBm25f(permittedTools, query, limit);
+      const matches = searchToolsBm25f(permittedOf(), query, limit);
       return { content: [{ type: 'text', text: JSON.stringify({ matches }) }] };
     }
 
@@ -642,82 +644,87 @@ export async function startHttpHostToolsBridge(
   }
   describeTools(options.tools);
   const serverName = options.serverName ?? HOST_TOOLS_BRIDGE_NAME;
-  const permittedTools = options.tools.filter((tool) => isToolPermitted(tool, options.acl));
   const resultGate = new McpResultGate();
 
-  const oarTools: HostTool[] = permittedTools.map((tool) => ({
-    name: tool.name,
-    ...(tool.description !== undefined ? { description: tool.description } : {}),
-    inputSchema: tool.inputSchema,
-    ...(tool.annotations !== undefined
-      ? {
-          annotations: {
-            ...(tool.annotations.title !== undefined ? { title: tool.annotations.title } : {}),
-            ...(tool.annotations.readOnlyHint !== undefined
-              ? { readOnlyHint: tool.annotations.readOnlyHint }
-              : {}),
-            ...(tool.annotations.destructiveHint !== undefined
-              ? { destructiveHint: tool.annotations.destructiveHint }
-              : {}),
-            ...(tool.annotations.idempotentHint !== undefined
-              ? { idempotentHint: tool.annotations.idempotentHint }
-              : {}),
-            ...(tool.annotations.openWorldHint !== undefined
-              ? { openWorldHint: tool.annotations.openWorldHint }
-              : {}),
-          },
+  const buildOarTools = (toolsList: readonly HostToolDefinition[]): HostTool[] => {
+    const permittedTools = toolsList.filter((tool) => isToolPermitted(tool, options.acl));
+    const oarTools: HostTool[] = permittedTools.map((tool) => ({
+      name: tool.name,
+      ...(tool.description !== undefined ? { description: tool.description } : {}),
+      inputSchema: tool.inputSchema,
+      ...(tool.annotations !== undefined
+        ? {
+            annotations: {
+              ...(tool.annotations.title !== undefined ? { title: tool.annotations.title } : {}),
+              ...(tool.annotations.readOnlyHint !== undefined
+                ? { readOnlyHint: tool.annotations.readOnlyHint }
+                : {}),
+              ...(tool.annotations.destructiveHint !== undefined
+                ? { destructiveHint: tool.annotations.destructiveHint }
+                : {}),
+              ...(tool.annotations.idempotentHint !== undefined
+                ? { idempotentHint: tool.annotations.idempotentHint }
+                : {}),
+              ...(tool.annotations.openWorldHint !== undefined
+                ? { openWorldHint: tool.annotations.openWorldHint }
+                : {}),
+            },
+          }
+        : {}),
+      handler: async (input): Promise<HostToolResult> => {
+        const validated = validateToolArguments(tool.name, tool.inputSchema, input ?? {});
+        if (!validated.ok) {
+          return { content: [{ type: 'text', text: validated.message }], isError: true };
         }
-      : {}),
-    handler: async (input): Promise<HostToolResult> => {
-      const validated = validateToolArguments(tool.name, tool.inputSchema, input ?? {});
-      if (!validated.ok) {
-        return { content: [{ type: 'text', text: validated.message }], isError: true };
-      }
-      try {
-        assertSecretAcl(tool.name, validated.arguments, options.acl);
-        const output = await tool.invoke(validated.arguments);
-        const passthrough = passthroughContent(output);
-        if (passthrough !== null) return { content: passthrough };
-        const gated = resultGate.gate(tool.name, toolText(output));
-        return gated.text;
-      } catch (error) {
-        return {
-          content: [{ type: 'text', text: messageOf(error) }],
-          isError: true,
-        };
-      }
-    },
-  }));
-
-  oarTools.push({
-    name: QUERY_RESULT_TOOL_NAME,
-    description: QUERY_RESULT_TOOL_DESCRIPTOR.description,
-    inputSchema: QUERY_RESULT_TOOL_DESCRIPTOR.inputSchema,
-    annotations: { readOnlyHint: true, idempotentHint: true },
-    handler: async (input): Promise<HostToolResult> => {
-      const validated = validateToolArguments(
-        QUERY_RESULT_TOOL_NAME,
-        QUERY_RESULT_TOOL_DESCRIPTOR.inputSchema,
-        input ?? {},
-      );
-      if (!validated.ok) {
-        return { content: [{ type: 'text', text: validated.message }], isError: true };
-      }
-      try {
-        const queryArgs = parseQueryResultArgsForBridge(validated.arguments);
-        return resultGate.query(queryArgs);
-      } catch (error) {
-        if (error instanceof McpResultGateError || error instanceof ProtocolError) {
-          return { content: [{ type: 'text', text: error.message }], isError: true };
+        try {
+          assertSecretAcl(tool.name, validated.arguments, options.acl);
+          const output = await tool.invoke(validated.arguments);
+          const passthrough = passthroughContent(output);
+          if (passthrough !== null) return { content: passthrough };
+          const gated = resultGate.gate(tool.name, toolText(output));
+          return gated.text;
+        } catch (error) {
+          return {
+            content: [{ type: 'text', text: messageOf(error) }],
+            isError: true,
+          };
         }
-        return { content: [{ type: 'text', text: messageOf(error) }], isError: true };
-      }
-    },
-  });
+      },
+    }));
 
+    oarTools.push({
+      name: QUERY_RESULT_TOOL_NAME,
+      description: QUERY_RESULT_TOOL_DESCRIPTOR.description,
+      inputSchema: QUERY_RESULT_TOOL_DESCRIPTOR.inputSchema,
+      annotations: { readOnlyHint: true, idempotentHint: true },
+      handler: async (input): Promise<HostToolResult> => {
+        const validated = validateToolArguments(
+          QUERY_RESULT_TOOL_NAME,
+          QUERY_RESULT_TOOL_DESCRIPTOR.inputSchema,
+          input ?? {},
+        );
+        if (!validated.ok) {
+          return { content: [{ type: 'text', text: validated.message }], isError: true };
+        }
+        try {
+          const queryArgs = parseQueryResultArgsForBridge(validated.arguments);
+          return resultGate.query(queryArgs);
+        } catch (error) {
+          if (error instanceof McpResultGateError || error instanceof ProtocolError) {
+            return { content: [{ type: 'text', text: error.message }], isError: true };
+          }
+          return { content: [{ type: 'text', text: messageOf(error) }], isError: true };
+        }
+      },
+    });
+
+    return oarTools;
+  };
+
+  let currentTools: readonly HostToolDefinition[] = [...options.tools];
   const served: ServedMcpTools = await serveMcpTools({
     name: serverName,
-    tools: oarTools,
+    tools: buildOarTools(currentTools),
     ...(options.instructions !== undefined && options.instructions.trim() !== ''
       ? { instructions: options.instructions }
       : {}),
@@ -734,7 +741,16 @@ export async function startHttpHostToolsBridge(
   return {
     server: served.server,
     serverName,
-    tools: options.tools,
+    get tools() {
+      return currentTools;
+    },
+    async setTools(nextTools: readonly HostToolDefinition[]): Promise<void> {
+      describeTools(nextTools);
+      currentTools = [...nextTools];
+      if (!closed) {
+        served.setTools(buildOarTools(currentTools));
+      }
+    },
     async close(): Promise<void> {
       if (closed) return;
       closed = true;
@@ -832,6 +848,7 @@ export async function startHostToolsBridge(
   if (socketDir !== undefined) ensurePrivateDir(socketDir);
   removeStaleSocket(socketPath);
 
+  let currentTools: readonly HostToolDefinition[] = [...options.tools];
   const activeServers = new Set<Server>();
   const connections = new Set<Socket>();
   const resultGate = new McpResultGate();
@@ -840,7 +857,7 @@ export async function startHostToolsBridge(
     const transport = new UnixSocketServerTransport(socket);
     const mcpServer = createSessionMcpServer(
       serverName,
-      options.tools,
+      () => currentTools,
       options.acl,
       resourcesOpt,
       instructions,
@@ -916,8 +933,16 @@ export async function startHostToolsBridge(
   return {
     socketPath,
     serverName,
-    tools: options.tools,
+    get tools() {
+      return currentTools;
+    },
     resources: resourcesOpt,
+    async setTools(nextTools: readonly HostToolDefinition[]): Promise<void> {
+      describeTools(nextTools);
+      currentTools = [...nextTools];
+      if (closed) return;
+      await Promise.allSettled([...activeServers].map((srv) => srv.sendToolListChanged()));
+    },
     async close(): Promise<void> {
       if (closed) return;
       closed = true;

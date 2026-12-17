@@ -62,18 +62,9 @@ export function buildCoordinatorShipPromptSection(
   if (rows.length === 0) return '';
 
   const blocks = rows.map((row) => {
-    const repoKind: 'github' | 'local' =
-      row.repoKind === 'local' || (!row.githubRepo?.trim() && Boolean(row.localPath?.trim()))
-        ? 'local'
-        : 'github';
     const baseBranch = row.baseBranch?.trim() || 'main';
-    const { prompt } = buildShipTurnPrompt({
-      shipInstruction: row.shipInstruction,
-      repoKind,
-      taskBranch: '<task-branch>',
-      baseBranch,
-    });
-    return `### Project: ${row.name} (id: ${row.id}, base: ${baseBranch})\n${prompt}`;
+    const customTag = row.shipInstruction?.trim() ? ', custom ship rule' : '';
+    return `- ${row.name} (id: ${row.id}, base: ${baseBranch}${customTag})`;
   });
 
   return [

@@ -87,10 +87,16 @@ class RunnerSocketChannel {
 
   private readonly socketPath: string;
   private readonly connectTimeoutMs: number;
+  private readonly onNotification: ((message: JSONRPCMessage) => void) | undefined;
 
-  constructor(socketPath: string, connectTimeoutMs: number) {
+  constructor(
+    socketPath: string,
+    connectTimeoutMs: number,
+    onNotification?: (message: JSONRPCMessage) => void,
+  ) {
     this.socketPath = socketPath;
     this.connectTimeoutMs = connectTimeoutMs;
+    this.onNotification = onNotification;
   }
 
   private async connect(): Promise<Socket> {
@@ -143,6 +149,7 @@ class RunnerSocketChannel {
           !('id' in message) ||
           (typeof message.id !== 'number' && typeof message.id !== 'string')
         ) {
+          this.onNotification?.(message);
           continue;
         }
         const pending = this.pending.get(String(message.id));
@@ -209,6 +216,9 @@ export async function runStdioMcpBridge(options: StdioMcpBridgeOptions): Promise
   const channel = new RunnerSocketChannel(
     options.socketPath,
     options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS,
+    (notification) => {
+      void transport.send(notification).catch(() => {});
+    },
   );
   const schemas = new Map<string, ReadonlySet<string>>();
 

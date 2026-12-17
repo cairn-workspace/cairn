@@ -11,6 +11,7 @@ import {
   parseAttachmentTokenLines,
   quoteSegments,
   RequestQuoteError,
+  renderForwardedWorkerPrompt,
   renderTaskText,
   type TaskRequest,
   type TaskSegment,
@@ -297,6 +298,28 @@ describe('prompt readers render from segments', () => {
     );
     expect(rendered).toContain('auth.ts:88 null deref ![leak](attachment-disabled:t1/secret.png)');
     expect(rendered).not.toContain('](attachment:t1/secret.png)');
+  });
+
+  it('renderForwardedWorkerPrompt quotes multi-line verbatim owner text while preserving standalone attachments and trailing briefing', () => {
+    const rendered = renderForwardedWorkerPrompt({
+      segments: [
+        chat(
+          'm1',
+          '第一行：修复导出超时\n\n![trace](attachment:t1/att-1.png)\n第三行：不要改动旧路由',
+        ).segment,
+      ],
+      briefing: 'server/export.ts:42 timeout=5000',
+    });
+    expect(rendered).toContain('[Forwarded verbatim from the owner]');
+    expect(rendered).toContain('> 第一行：修复导出超时');
+    expect(rendered).toContain('\n>\n![trace](attachment:t1/att-1.png)\n');
+    expect(rendered).not.toContain('> ![trace](attachment:t1/att-1.png)');
+    expect(rendered).toContain('> 第三行：不要改动旧路由');
+    expect(rendered).toContain('[End of forwarded owner message]');
+    expect(rendered.indexOf('[End of forwarded owner message]')).toBeLessThan(
+      rendered.indexOf('[Briefing from the Coordinator:'),
+    );
+    expect(rendered).toContain('server/export.ts:42 timeout=5000');
   });
 });
 

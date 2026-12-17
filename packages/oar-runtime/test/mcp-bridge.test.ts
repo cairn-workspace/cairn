@@ -225,6 +225,8 @@ describe('runStdioMcpBridge', () => {
     expect(badListResp.result).toEqual({ tools: 123 });
 
     input.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })}\n`);
+    const progressNotif = await reader.nextJson();
+    expect(progressNotif.method).toBe('notifications/progress');
     const listResp = await reader.nextJson();
     expect(listResp.id).toBe(1);
 

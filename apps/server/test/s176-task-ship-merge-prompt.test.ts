@@ -121,9 +121,9 @@ describe('s176-merge-is-a-prompt', () => {
     });
     expect(typeof appendPrompt).toBe('string');
     expect(appendPrompt).toContain('ship_task');
-    expect(appendPrompt).toContain('### Project: cairn');
-    expect(appendPrompt).toContain('ship-cairn-task.mjs');
-    expect(appendPrompt).toContain('### Project: local-app (id: proj-local, base: main)');
+    expect(appendPrompt).toContain('- cairn (');
+    expect(appendPrompt).not.toContain('ship-cairn-task.mjs');
+    expect(appendPrompt).toContain('- local-app (id: proj-local, base: main');
     expect(appendPrompt).toContain('完成后按本项目的合并说明合并');
     expect(appendPrompt).toContain(
       'NEVER call `ship_task` or send/append any merge/ship instruction unless the user explicitly asked',
@@ -137,14 +137,14 @@ describe('s176-merge-is-a-prompt', () => {
       'proj-local',
     );
     expect(scoped).toContain('local-app');
-    expect(scoped).not.toContain('### Project: cairn');
+    expect(scoped).not.toContain('- cairn (');
 
     const empty = taskShip.buildCoordinatorShipPromptSection(s.ctx.db, s.ctx.team.id, 'proj-notes');
     expect(empty).toBe('');
 
     const chiefPrompt = buildChiefSystemPrompt(s.ctx, s.ctx.team.id);
-    expect(chiefPrompt.text).toContain('### Project: cairn');
-    expect(chiefPrompt.text).toContain('ship-cairn-task.mjs');
+    expect(chiefPrompt.text).toContain('- cairn (');
+    expect(chiefPrompt.text).not.toContain('ship-cairn-task.mjs');
     expect(chiefPrompt.text).toContain('完成后按本项目的合并说明合并');
   });
 });

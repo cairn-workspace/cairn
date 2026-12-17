@@ -157,7 +157,7 @@ describe('coordinator search_history', () => {
     });
     const tool = tools.find((entry) => entry.name === 'search_history');
     expect(tool).toBeDefined();
-    expect((tool as { alwaysLoad?: boolean }).alwaysLoad).not.toBe(true);
+    expect((tool as { alwaysLoad?: boolean }).alwaysLoad).toBe(true);
     expect(COORDINATOR_CORE_TOOL_NAMES as readonly string[]).not.toContain('search_history');
     const out = (await tool?.invoke({ query: '发版' })) as { hits: Array<{ text: string }> };
     expect(out.hits[0]?.text).toContain('周四');

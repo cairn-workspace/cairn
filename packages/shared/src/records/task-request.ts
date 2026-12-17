@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { renderAttachmentTokensToLabels } from '../attachment-token.js';
+import { ATTACHMENT_TOKEN_LINE, renderAttachmentTokensToLabels } from '../attachment-token.js';
 import { parseReplyQuotes, replyQuoteSources } from '../reply-quote.js';
 import { epochMs } from './common.js';
 import { fenceIssueText, neutralizeIssueAttachmentTokens } from './prompts.js';
@@ -124,7 +124,18 @@ export function renderReplyText(text: string): string {
     .join('\n\n');
 }
 
-export function renderTaskText(request: Pick<TaskRequest, 'segments' | 'briefing'>): string {
+function quoteOwnerSegmentText(text: string): string {
+  const quoted = text
+    .split('\n')
+    .map((line) => (ATTACHMENT_TOKEN_LINE.test(line) ? line : `> ${line}`.trimEnd()))
+    .join('\n');
+  return `[Forwarded verbatim from the owner]\n${quoted}\n[End of forwarded owner message]`;
+}
+
+function renderTaskSegmentsAndBriefing(
+  request: Pick<TaskRequest, 'segments' | 'briefing'>,
+  quoteOwner: boolean,
+): string {
   const parts: string[] = [];
   const shown = new Set<string>();
   let fence: { ref: string | null; texts: string[] } | null = null;
@@ -165,7 +176,11 @@ export function renderTaskText(request: Pick<TaskRequest, 'segments' | 'briefing
     }
     if (wholeChatKey !== null && shown.has(wholeChatKey)) continue;
     const text = renderReplyText(segment.text);
-    parts.push(segment.source.span === 'quote' ? blockquote(text) : text);
+    if (quoteOwner) {
+      parts.push(quoteOwnerSegmentText(text));
+    } else {
+      parts.push(segment.source.span === 'quote' ? blockquote(text) : text);
+    }
     if (wholeChatKey !== null) shown.add(wholeChatKey);
   }
   flush();
@@ -174,6 +189,16 @@ export function renderTaskText(request: Pick<TaskRequest, 'segments' | 'briefing
       `[Briefing from the Coordinator: factual clues and inputs already gathered, not the owner's words and not a plan; verify against the repository before acting]\n${neutralizeIssueAttachmentTokens(request.briefing)}\n[End of Coordinator briefing]`,
     );
   return parts.join('\n\n');
+}
+
+export function renderTaskText(request: Pick<TaskRequest, 'segments' | 'briefing'>): string {
+  return renderTaskSegmentsAndBriefing(request, false);
+}
+
+export function renderForwardedWorkerPrompt(
+  request: Pick<TaskRequest, 'segments' | 'briefing'>,
+): string {
+  return renderTaskSegmentsAndBriefing(request, true);
 }
 
 export function segmentKey(source: TaskSegmentSource): string {
