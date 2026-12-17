@@ -7,6 +7,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { isCleanRebaseOf, ownerOf, rebaseOwnerLane } from './rebase-equivalence.mjs';
 import { scanBranch } from './secret-scan.mjs';
+import { refuseIfOpsScriptsStale } from './stale-ops-guard.mjs';
 
 export const DEFAULT_POLL_SECONDS = 15;
 const MAX_REASON_LENGTH = 120;
@@ -281,6 +282,7 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
     console.error(parsed.error.replace('[preflight]', '[push-queue]'));
     process.exit(1);
   }
+  refuseIfOpsScriptsStale('push-queue');
   const repo = process.env.CAIRN_REPO ?? 'xiechimon/cairn';
   const git = (args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
   const { wait, reason } = parsed;

@@ -22,6 +22,7 @@ export { parseAccessTokenContent };
 
 import { RUNNER_PATHS } from './runner-release-decide.mjs';
 import { redactError, redactReport, redactSecrets } from './secret-redaction.mjs';
+import { refuseIfOpsScriptsStale } from './stale-ops-guard.mjs';
 
 export { redactReport } from './secret-redaction.mjs';
 
@@ -2668,6 +2669,9 @@ const isEntrypoint =
   process.argv[1] !== undefined && pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
 
 if (isEntrypoint) {
+  if (!process.argv.slice(2).some((a) => a === '--help' || a === '-h')) {
+    refuseIfOpsScriptsStale('agent-passage');
+  }
   runCli(process.argv.slice(2))
     .then(({ exitCode }) => {
       process.exitCode = exitCode;

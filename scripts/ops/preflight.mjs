@@ -9,6 +9,7 @@ import { repairMigrations } from './migration-repair.mjs';
 import { applyMechanicalFixes, HOST_UNREACHABLE, refreshMain } from './preflight-fast-gate.mjs';
 import { localLane, parsePreflightArgs, stampUnownedCommits } from './push-queue.mjs';
 import { pollRunToCompletion } from './run-poll.mjs';
+import { refuseIfOpsScriptsStale } from './stale-ops-guard.mjs';
 
 export { parsePreflightArgs };
 
@@ -443,6 +444,7 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
     process.exit(1);
   }
   const { wait, stampOnly } = parsed;
+  refuseIfOpsScriptsStale('preflight');
   const repo = process.env.CAIRN_REPO ?? 'xiechimon/cairn';
   const git = (args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
   const root = git(['rev-parse', '--show-toplevel']);

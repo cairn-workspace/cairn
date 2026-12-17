@@ -6,6 +6,8 @@ The deploy scripts fix their paths and settings in `scripts/ops/deploy-self.sh` 
 
 For an emergency local deploy, first load the deploy environment with `set -a; . ~/.config/cairn/deploy.env; set +a`, then run `scripts/ops/deploy-self.sh --local <40-hex sha> [--now]` on the server host. The SHA must be on the local repository's `main` branch (`CAIRN_DEPLOY_LOCAL_REPO`, default `$HOME/Code/AgentProjects/cairn`); local mode builds locally without GitHub CI evidence or a prebuilt release artifact, then writes a watcher hold that prevents `origin/main` auto-deploys until that SHA reaches `origin/main`.
 
+Run these from an up-to-date worktree (`git fetch origin main && git worktree add --detach <dir> origin/main`), never from a long-lived checkout: `agent-passage.mjs`, `preflight.mjs` and `push-queue.mjs` exit 2 without a verdict when `scripts/ops` is behind `origin/main`.
+
 ```sh
 node scripts/ops/agent-passage.mjs health --target prod --expect-sha <landed-sha> --wait-deploy
 node scripts/ops/agent-passage.mjs api --target prod GET /api/user/me
