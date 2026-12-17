@@ -512,12 +512,17 @@ export interface DetailsListMemory {
   onScroll: (event: UIEvent<HTMLElement>) => void;
 }
 
-export function useDetailsListMemory(): DetailsListMemory {
-  const [folds, setFolds] = useState<Readonly<Record<DetailsFold, boolean>>>({
-    up_next: false,
-    resolved: false,
-  });
+const COLLAPSED_FOLDS: Readonly<Record<DetailsFold, boolean>> = { up_next: false, resolved: false };
+
+export function useDetailsListMemory(conversation: string): DetailsListMemory {
+  const [shown, setShown] = useState(conversation);
+  const [folds, setFolds] = useState<Readonly<Record<DetailsFold, boolean>>>(COLLAPSED_FOLDS);
   const scrollTop = useRef(0);
+  if (shown !== conversation) {
+    setShown(conversation);
+    setFolds(COLLAPSED_FOLDS);
+    scrollTop.current = 0;
+  }
   const toggleFold = useCallback(
     (fold: DetailsFold) => setFolds((prev) => ({ ...prev, [fold]: !prev[fold] })),
     [],
@@ -589,7 +594,7 @@ export function TasksPanel({
   useEffect(() => {
     if (!active) setPicked((prev) => (prev.size === 0 ? prev : new Set()));
   }, [active]);
-  useKeyCommand('tasks.clearPicks', () => setPicked(new Set()), active && picked.size > 0);
+  useKeyCommand('tasks.clearPicks', () => setPicked(new Set()), active && selectedTodos.length > 0);
   const listRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const list = listRef.current;

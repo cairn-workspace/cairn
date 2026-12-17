@@ -105,8 +105,10 @@ export function railTip(name: string, status: string | null): string {
 export const SIDEBAR_ROW_ACTION =
   'size-5.5 rounded-full p-0 text-content-secondary hover:text-foreground pointer-coarse:size-11 [&_svg:not([class*=size-])]:size-4 pointer-coarse:[&_svg:not([class*=size-])]:size-5';
 
-const ACTION_SLOT =
-  'absolute top-1/2 right-1.5 -translate-y-1/2 items-center gap-1 group-focus-within/row:inline-flex group-hover/row:inline-flex has-aria-expanded:inline-flex [@media(hover:none)]:inline-flex';
+const ACTION_SLOT = 'absolute top-1/2 right-1.5 inline-flex -translate-y-1/2 items-center gap-1';
+
+const ACTION_SLOT_CONCEALED =
+  'pointer-events-none opacity-0 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100 has-aria-expanded:pointer-events-auto has-aria-expanded:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100';
 
 const REVEAL_PAD =
   'group-focus-within/row:pr-8 group-hover/row:pr-8 group-has-aria-expanded/row:pr-8 [@media(hover:none)]:pr-12';
@@ -233,7 +235,7 @@ export function SidebarRowActions({
   children: ReactNode;
   pinned?: boolean;
 }) {
-  return <span className={cn(ACTION_SLOT, pinned ? 'inline-flex' : 'hidden')}>{children}</span>;
+  return <span className={cn(ACTION_SLOT, !pinned && ACTION_SLOT_CONCEALED)}>{children}</span>;
 }
 
 export function SidebarProjectRow({

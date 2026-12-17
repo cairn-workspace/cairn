@@ -128,17 +128,13 @@ const ArtifactFocusSwitch = retryableLazy(
   { warmup: false },
 );
 
-import {
-  ARTIFACT_FROM_PARAM,
-  artifactFromOf,
-  artifactTargetOf,
-  withArtifact,
-} from './artifact/artifact-route.js';
+import { artifactFromOf, artifactTargetOf } from './artifact/artifact-route.js';
 import { useAgentBrowser } from './browser-pane.js';
 import { DrawerHead } from './drawer-head.js';
 import { DRAWER_ROW, DRAWER_SECTION_LABEL, DRAWER_TAB, ROW_STACK } from './drawer-rows.js';
-import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM, type FileTarget } from './file-pane.js';
+import type { FileTarget } from './file-pane.js';
 import { LoadingComposer } from './loading-composer.js';
+import { type PanelStateTarget, panelStateParams } from './panel-state-params.js';
 
 const ComputersTab = retryableLazy(
   () => import('./machines-panel.js').then((m) => ({ default: m.ComputersTab })),
@@ -195,6 +191,7 @@ import {
   paneOf,
   TASK_PARAM,
   TASKS_TAB_PARAM,
+  urlMemoryDetail,
   type WorkPane,
   WorkPanel,
 } from './work-panel.js';
@@ -710,7 +707,7 @@ export const HomeC = memo(function HomeC({
   const [prefill, setPrefill] = useState<{ text: string; key: number; merge?: boolean } | null>(
     null,
   );
-  const detailsList = useDetailsListMemory();
+  const detailsList = useDetailsListMemory(convKey);
   const openedTaskId = activePane === 'tasks' ? (urlThreadId ?? urlTaskId) : null;
   const needsArchivedOpenedTask =
     live && openedTaskId !== null && !todos.some((item) => item.id === openedTaskId);
@@ -741,42 +738,10 @@ export const HomeC = memo(function HomeC({
   );
   const navigateToPanelState = useCallback(
     (
-      next: {
-        pane: SidePanelPane | null;
-        file: FileTarget | null;
-        taskId?: string | null;
-        tab?: 'scheduled' | null;
-      },
+      next: PanelStateTarget,
       options: { replace?: boolean; state?: unknown; keepThread?: boolean } = {},
     ) => {
-      const params = new URLSearchParams(searchParams);
-      if (options.keepThread !== true) {
-        params.delete(THREAD_PARAM);
-      }
-      params.delete(TASKS_TAB_PARAM);
-      params.delete(ARTIFACT_PARAM);
-      params.delete(ARTIFACT_NAME_PARAM);
-      params.delete(ARTIFACT_FROM_PARAM);
-      params.delete(PANE_PARAM);
-      if (next.pane !== 'tasks') {
-        params.delete(TASK_PARAM);
-      } else if (next.taskId !== undefined) {
-        if (next.taskId === null) params.delete(TASK_PARAM);
-        else params.set(TASK_PARAM, next.taskId);
-      }
-      if (next.pane === 'artifact' && next.file !== null) {
-        const withFile = withArtifact(params, next.file);
-        setSearchParams(withFile, { replace: options.replace ?? true, state: options.state });
-        return;
-      }
-      if (next.pane !== null && next.pane !== 'artifact') {
-        params.set(PANE_PARAM, next.pane);
-      }
-      if (next.pane === 'memory' && next.tab === 'scheduled') {
-        params.delete('memories');
-        params.delete('memoryId');
-        params.set(TASKS_TAB_PARAM, 'scheduled');
-      }
+      const params = panelStateParams(searchParams, next, { keepThread: options.keepThread });
       setSearchParams(params, { replace: options.replace ?? true, state: options.state });
     },
     [searchParams, setSearchParams],
@@ -1131,9 +1096,7 @@ export const HomeC = memo(function HomeC({
   const [customWideWidth, setCustomWideWidth] = useState<number | null>(null);
   const isSchedulesTab = searchParams.get(TASKS_TAB_PARAM) === 'scheduled';
   const [advancedExtraPage, setAdvancedExtraPage] = useState<'memory-detail' | null>(() =>
-    searchParams.get('memories') === '1' || searchParams.get('memoryId') !== null
-      ? 'memory-detail'
-      : null,
+    urlMemoryDetail(searchParams) ? 'memory-detail' : null,
   );
   const [advancedNavMotion, setAdvancedNavMotion] = useState<'push' | 'pop' | null>(null);
   const [newGroupDialogOpen, setNewGroupDialogOpen] = useState(false);
@@ -1379,12 +1342,15 @@ export const HomeC = memo(function HomeC({
       setVisitedDrawerSections([]);
     }
   }, [drawerOpenForTabs, visitedDrawerSections.length]);
-  const prevProjectIdRef = useRef(projectId);
-  useEffect(() => {
-    if (prevProjectIdRef.current === projectId) return;
-    prevProjectIdRef.current = projectId;
+  const [drawerConvKey, setDrawerConvKey] = useState(convKey);
+  if (drawerConvKey !== convKey) {
+    setDrawerConvKey(convKey);
     setAdvancedNavMotion(null);
-  }, [projectId]);
+    setAdvancedExtraPage(urlMemoryDetail(searchParams) ? 'memory-detail' : null);
+    setIsBrowserWide(false);
+    setCustomWideWidth(null);
+    setVisitedDrawerSections(drawerOpenForTabs ? [drawerSection] : []);
+  }
 
   const resetDrawerSection = (_section: DrawerSection) => {
     setAdvancedNavMotion(null);
@@ -2160,7 +2126,7 @@ export const HomeC = memo(function HomeC({
                   const activeSection = drawerSection === section;
                   return (
                     <div
-                      key={section}
+                      key={`${convKey}:${section}`}
                       data-testid={`drawer-body-${section}`}
                       hidden={!activeSection}
                       aria-hidden={!activeSection || undefined}

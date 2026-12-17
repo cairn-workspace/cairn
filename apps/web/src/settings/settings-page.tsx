@@ -43,9 +43,8 @@ import { Button } from '../components/ui/button.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
-import { isEditableTarget } from '../keymap/keymap.js';
 import { prefetchSettingsSection } from '../lib/route-prefetch.js';
-import { cancelDialogEscape, isDraggingSortable, useTypeToFocus } from '../overlay/hotkeys.js';
+import { cancelDialogEscape, keepDialogOnEscape, useTypeToFocus } from '../overlay/hotkeys.js';
 import {
   EmbeddedShell,
   type EmbeddedShellValue,
@@ -57,6 +56,7 @@ import {
   SETTINGS_HREF,
   SETTINGS_SECTION_STORAGE_KEY,
   type SettingsSectionId,
+  settingsSectionRootTo,
   storedSettingsSection,
 } from './settings-href.js';
 import { SettingsVersionFooter } from './settings-version-footer.js';
@@ -503,20 +503,7 @@ export function SettingsDialog({
     return input === null || input.offsetParent === null ? null : input;
   }, []);
   useTypeToFocus(searchNow, layerAbove);
-  const hrefFor = (id: string): To => ({ pathname: `${SETTINGS_HREF}/${id}`, search });
-  const sectionRootHref = (id: string): To => {
-    const cur = new URLSearchParams(search);
-    const kept = new URLSearchParams();
-    const scenario = cur.get('scenario');
-    if (scenario !== null) kept.set('scenario', scenario);
-    const sim = cur.get('sim');
-    if (sim !== null) kept.set('sim', sim);
-    const qs = kept.toString();
-    return {
-      pathname: `${SETTINGS_HREF}/${id}`,
-      search: qs === '' ? '' : `?${qs}`,
-    };
-  };
+  const hrefFor = (id: string): To => settingsSectionRootTo(id, search);
   const hasSectionSubView = (() => {
     const params = new URLSearchParams(search);
     return params.has('item') || params.has('tab');
@@ -621,15 +608,11 @@ export function SettingsDialog({
               el.querySelector('[data-slot="tooltip-content"]') === null &&
               el.checkVisibility(),
           );
-          if (
-            nestedOpen ||
-            layerAbove() ||
-            isEditableTarget(details.event?.target ?? null) ||
-            isDraggingSortable()
-          ) {
-            cancelDialogEscape(details as { cancel?: () => void; allowPropagation?: () => void });
+          if (nestedOpen || layerAbove()) {
+            cancelDialogEscape(details);
             return;
           }
+          if (keepDialogOnEscape(details, focusRef.current)) return;
         }
         onClose();
       }}
@@ -738,7 +721,7 @@ export function SettingsDialog({
             >
               <nav aria-label={t('设置路径')} className="flex min-w-0 items-center gap-1.5 text-ui">
                 <Link
-                  to={sectionRootHref('account')}
+                  to={hrefFor('account')}
                   data-testid="settings-breadcrumb-root"
                   onClick={() => {
                     setMatchLabel(null);
@@ -766,7 +749,7 @@ export function SettingsDialog({
                       >
                         {hasSectionSubView ? (
                           <Link
-                            to={sectionRootHref(shown.id)}
+                            to={hrefFor(shown.id)}
                             onClick={() => {
                               setMatchLabel(null);
                               safeSetItem(SETTINGS_SECTION_STORAGE_KEY, shown.id);
@@ -783,7 +766,7 @@ export function SettingsDialog({
                     ) : (
                       <>
                         <Link
-                          to={sectionRootHref(shown.id)}
+                          to={hrefFor(shown.id)}
                           data-testid="settings-breadcrumb-section"
                           onClick={() => {
                             setMatchLabel(null);

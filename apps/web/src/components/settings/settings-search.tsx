@@ -149,10 +149,9 @@ export function SettingsSearch({
           onBlur={() => setOpen(false)}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-            if (event.key === 'Escape') {
+            if (event.key === 'Escape' && showPopover) {
               event.stopPropagation();
               close();
-              event.currentTarget.blur();
               return;
             }
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {

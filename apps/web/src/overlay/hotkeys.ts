@@ -1,4 +1,4 @@
-import { useKeyCommand } from '../keymap/keymap.js';
+import { isEditableTarget, useKeyCommand } from '../keymap/keymap.js';
 import { setPlainSelection } from './plain-editor.js';
 import { readPlainValue } from './plain-text.js';
 
@@ -6,12 +6,22 @@ export function isDraggingSortable(): boolean {
   return document.querySelector('[data-dragging="true"]') !== null;
 }
 
-export function cancelDialogEscape(details: {
-  cancel?: () => void;
-  allowPropagation?: () => void;
-}): void {
+type EscapeDetails = { cancel?: () => void; allowPropagation?: () => void; event?: Event };
+
+export function cancelDialogEscape(details: EscapeDetails): void {
   details.cancel?.();
   details.allowPropagation?.();
+}
+
+export function keepDialogOnEscape(details: EscapeDetails, home: HTMLElement | null): boolean {
+  const target = details.event?.target ?? null;
+  const field =
+    target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement ? target : null;
+  const stays = isDraggingSortable() || (isEditableTarget(target) && field?.value !== '');
+  if (!stays) return false;
+  cancelDialogEscape(details);
+  if (field !== null) home?.focus({ preventScroll: true });
+  return true;
 }
 
 const COMPOSE_TARGET_ATTR = 'data-compose-target';

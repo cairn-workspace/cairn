@@ -7,8 +7,7 @@ import { Button } from '../components/ui/button.js';
 import { DialogClose, DialogTitle } from '../components/ui/dialog.js';
 import { DialogShell, dialogWidth } from '../components/ui/dialog-shell.js';
 import { useI18n } from '../i18n/provider.js';
-import { isEditableTarget } from '../keymap/keymap.js';
-import { cancelDialogEscape, isDraggingSortable } from './hotkeys.js';
+import { keepDialogOnEscape } from './hotkeys.js';
 
 const RouteDialogClose = createContext<() => void>(() => undefined);
 
@@ -67,13 +66,8 @@ export function RouteDialog({
       bare
       title={title}
       onClose={(details) => {
-        if (
-          details?.reason === 'escape-key' &&
-          (isEditableTarget(details.event?.target ?? null) || isDraggingSortable())
-        ) {
-          cancelDialogEscape(details as { cancel?: () => void; allowPropagation?: () => void });
+        if (details?.reason === 'escape-key' && keepDialogOnEscape(details, bodyRef.current))
           return;
-        }
         onClose();
       }}
       zIndex="calc(var(--z-narrow-chrome) + 2)"

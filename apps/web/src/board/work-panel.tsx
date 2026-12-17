@@ -36,6 +36,10 @@ export function paneOf(value: string | null): WorkPane | null {
   return value !== null && isSidePanelPane(value) ? value : null;
 }
 
+export function urlMemoryDetail(searchParams: URLSearchParams): boolean {
+  return searchParams.get('memories') === '1' || searchParams.get('memoryId') !== null;
+}
+
 export type AdvancedRouteSync =
   | { kind: 'none'; syncUrl: false }
   | { kind: 'memory-detail'; syncUrl: boolean }
@@ -53,7 +57,7 @@ export function advancedRouteSync({
     return { kind: 'none', syncUrl: false };
   }
   const isSchedulesTab = searchParams.get(TASKS_TAB_PARAM) === 'scheduled';
-  if (searchParams.get('memories') === '1' || searchParams.get('memoryId') !== null) {
+  if (urlMemoryDetail(searchParams)) {
     return {
       kind: 'memory-detail',
       syncUrl:

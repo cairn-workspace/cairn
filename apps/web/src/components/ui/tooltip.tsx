@@ -5,8 +5,19 @@ function TooltipProvider({ delay = 500, ...props }: TooltipPrimitive.Provider.Pr
   return <TooltipPrimitive.Provider data-slot="tooltip-provider" delay={delay} {...props} />;
 }
 
-function Tooltip({ ...props }: TooltipPrimitive.Root.Props) {
-  return <TooltipPrimitive.Root data-slot="tooltip" {...props} />;
+// A tooltip is a hint, not a layer: Escape closes it and goes on to the dialog or lightbox it sits in, which Base UI
+// would otherwise stop at the tooltip so the first Escape never reached the layer underneath.
+function Tooltip({ onOpenChange, ...props }: TooltipPrimitive.Root.Props) {
+  return (
+    <TooltipPrimitive.Root
+      data-slot="tooltip"
+      onOpenChange={(open, details) => {
+        if (!open && details.reason === 'escape-key') details.allowPropagation();
+        onOpenChange?.(open, details);
+      }}
+      {...props}
+    />
+  );
 }
 
 // Base UI starts a tooltip's rest delay only from a mousemove on the trigger, and any close or leave inside that delay
