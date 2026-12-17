@@ -3251,6 +3251,59 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
       "maxItems": 8,
       "type": "array",
     },
+    "syncHealth": {
+      "additionalProperties": false,
+      "properties": {
+        "brokenSymlinks": {
+          "items": {
+            "maxLength": 500,
+            "type": "string",
+          },
+          "maxItems": 100,
+          "type": "array",
+        },
+        "globalInstructionsStatus": {
+          "enum": [
+            "synced",
+            "conflict",
+            "none",
+          ],
+          "type": "string",
+        },
+        "syncedAt": {
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer",
+        },
+        "syncedMcpCount": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer",
+        },
+        "syncedSkillsCount": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer",
+        },
+        "warnings": {
+          "items": {
+            "maxLength": 500,
+            "type": "string",
+          },
+          "maxItems": 50,
+          "type": "array",
+        },
+      },
+      "required": [
+        "syncedAt",
+        "syncedSkillsCount",
+        "syncedMcpCount",
+        "globalInstructionsStatus",
+        "warnings",
+        "brokenSymlinks",
+      ],
+      "type": "object",
+    },
   },
   "type": "object",
 }
@@ -18618,6 +18671,66 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
         "type": "string",
       },
       "type": "array",
+    },
+    "syncHealth": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "brokenSymlinks": {
+              "items": {
+                "maxLength": 500,
+                "type": "string",
+              },
+              "maxItems": 100,
+              "type": "array",
+            },
+            "globalInstructionsStatus": {
+              "enum": [
+                "synced",
+                "conflict",
+                "none",
+              ],
+              "type": "string",
+            },
+            "syncedAt": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer",
+            },
+            "syncedMcpCount": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "syncedSkillsCount": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "warnings": {
+              "items": {
+                "maxLength": 500,
+                "type": "string",
+              },
+              "maxItems": 50,
+              "type": "array",
+            },
+          },
+          "required": [
+            "syncedAt",
+            "syncedSkillsCount",
+            "syncedMcpCount",
+            "globalInstructionsStatus",
+            "warnings",
+            "brokenSymlinks",
+          ],
+          "type": "object",
+        },
+        {
+          "type": "null",
+        },
+      ],
     },
     "teamId": {
       "type": "string",

@@ -41,7 +41,6 @@ import type {
   PatchUserBody,
   ProbeProviderModelsRequest,
   ProjectRecord,
-  ResolveGlobalInstructionsConflictBody,
   RouteOverride,
   RunnerBootstrapJob,
   ScheduleRecord,
@@ -89,6 +88,10 @@ import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import { fetchWithSession, useAuth } from './auth.js';
 import { ApiError, api } from './client.js';
 import { computerQueryKeys } from './computer-query-scope.js';
+import {
+  globalInstructionsQueryKey,
+  useGlobalInstructionsMutations,
+} from './global-instructions-hooks.js';
 import { cacheMessage } from './message-cache.js';
 import { keepNewerProvider, keepNewerProviders } from './provider-freshness.js';
 import { resumeRefreshDelayMs } from './resume-refresh-delay.js';
@@ -974,8 +977,7 @@ export const useSkills = (teamId: string | undefined, enabled: boolean) => {
   });
 };
 
-export const globalInstructionsQueryKey = (teamId: string | undefined) =>
-  ['global-instructions', teamId] as const;
+export { globalInstructionsQueryKey };
 
 export const useTeamGlobalInstructions = (teamId: string | undefined, enabled: boolean) => {
   const waitingForBootstrap = useBootstrapWaiting();
@@ -2343,29 +2345,7 @@ export function useApiMutations(teamId: string | undefined) {
         ),
       onSuccess: invalidateSkillScope,
     }),
-    updateGlobalInstructions: useMutation({
-      meta: { action: '保存全局指令' },
-      mutationFn: (content: string) =>
-        api.put<TeamGlobalInstructionsRecord>(`/api/teams/${teamId}/global-instructions`, {
-          content,
-        }),
-      onSuccess: (record) => {
-        qc.setQueryData<TeamGlobalInstructionsRecord>(globalInstructionsQueryKey(teamId), record);
-      },
-      onError: markErrorSurfaced,
-    }),
-    resolveGlobalInstructionsConflict: useMutation({
-      meta: { action: '解决全局指令冲突' },
-      mutationFn: (body: ResolveGlobalInstructionsConflictBody) =>
-        api.post<TeamGlobalInstructionsRecord>(
-          `/api/teams/${teamId}/global-instructions/resolve`,
-          body,
-        ),
-      onSuccess: (record) => {
-        qc.setQueryData<TeamGlobalInstructionsRecord>(globalInstructionsQueryKey(teamId), record);
-      },
-      onError: markErrorSurfaced,
-    }),
+    ...useGlobalInstructionsMutations(teamId, qc),
     deleteMemory: useMutation({
       meta: { action: '删除记忆' },
       mutationFn: (input: { memoryId: string }) =>
