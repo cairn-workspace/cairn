@@ -6,6 +6,7 @@ export const ACCOUNT_VENDORS = [
   'devin',
   'opencode',
   'antigravity',
+  'codebuddy',
   'xai',
   'copilot',
 ] as const;
@@ -26,6 +27,7 @@ export const ACCOUNT_VENDOR_SCOPE_MAP: Record<AccountVendor, AccountVendorScope>
   devin: 'multi_account',
   opencode: 'multi_account',
   antigravity: 'single_account',
+  codebuddy: 'multi_account',
   xai: 'multi_account',
   copilot: 'multi_account',
 };
@@ -44,6 +46,7 @@ export const ACCOUNT_VENDOR_NAMES: Record<AccountVendor, string> = {
   devin: 'Devin',
   opencode: 'OpenCode',
   antigravity: 'Antigravity',
+  codebuddy: 'CodeBuddy',
   xai: 'xAI',
   copilot: 'GitHub Copilot',
 };

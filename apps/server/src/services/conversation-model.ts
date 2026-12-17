@@ -20,6 +20,7 @@ import {
 } from './conversation-model-store.js';
 import { harnessRuntimeForTeamProvider } from './dispatch-eligibility.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
+import { stoppedChiefModel, stoppedWorkerSessionModel } from './model-pick.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import { getModelSources } from './providers.js';
 import { isEndedOarSessionStatus } from './queued-send.js';
@@ -136,7 +137,7 @@ export function threadModel(db: Db, teamId: string, thread: ThreadRow): Conversa
     next,
     projectDefault: refOf(coordinatorProfile(db, teamId, thread.projectId, null)),
     fromNextTurn: running !== null && next !== null && !sameModel(running, next),
-    out: null,
+    out: stoppedChiefModel(db, teamId, thread.id),
   };
 }
 
@@ -174,12 +175,16 @@ export function taskModel(db: Db, teamId: string, todoId: string): ConversationM
   const next = refOf(profileForStep(db, row as RoutedTodo, 'session'));
   const running =
     row.latestBuildId === null ? null : runningModel(db, row.latestBuildId, null, { db });
+  const out =
+    row.latestBuildId === null
+      ? null
+      : stoppedWorkerSessionModel(db, teamId, row.latestBuildId, next);
   return {
     choice: row.routeOverride?.model ?? null,
     next,
     projectDefault: refOf(profileForStep(db, withoutTaskModel(row) as RoutedTodo, 'session')),
     fromNextTurn: running !== null && next !== null && !sameModel(running, next),
-    out: null,
+    out,
   };
 }
 
@@ -235,7 +240,7 @@ export function syncWorkerSessionModel(
     choice: TopModel | null;
     resolvedNext: ModelRef | null;
   },
-): void {
+): { rateLimited: boolean; modelChanged: boolean } {
   const row = deps.db
     .select({
       id: session.id,
@@ -247,7 +252,7 @@ export function syncWorkerSessionModel(
     .from(session)
     .where(and(eq(session.id, input.sessionId), eq(session.teamId, input.teamId)))
     .get();
-  if (row === undefined) return;
+  if (row === undefined) return { rateLimited: false, modelChanged: false };
   const targetRef = input.choice ?? input.resolvedNext;
   const targetRuntime =
     targetRef === null
@@ -258,21 +263,29 @@ export function syncWorkerSessionModel(
       ? undefined
       : canonicalHarnessWireModel(targetRuntime, targetRef.modelId, targetRef.provider);
   const meta = deps.store.readSessionMetadata(input.sessionId);
+  const rateLimited = row.status === 'rate_limited';
   const ended = isEndedOarSessionStatus(row.status);
+  const runtimeChanged = targetRuntime !== undefined && row.runtime !== targetRuntime;
+  const modelChanged =
+    runtimeChanged ||
+    (wireModel !== undefined && wireModel !== meta?.model) ||
+    (input.choice !== null &&
+      (meta?.modelChoice?.provider !== input.choice.provider ||
+        meta?.modelChoice?.modelId !== input.choice.modelId));
   deps.store.writeSessionMetadata(input.sessionId, {
     ...(meta ?? {}),
     model: wireModel,
     modelChoice: input.choice,
-    pendingModelSwitchEpoch: ended ? undefined : row.runEpoch,
+    pendingModelSwitchEpoch: ended || rateLimited ? undefined : row.runEpoch,
     accountId: undefined,
   });
-  if (ended && targetRuntime !== undefined && row.runtime !== targetRuntime) {
+  if ((ended || rateLimited) && runtimeChanged) {
     deps.db
       .update(session)
-      .set({ runtime: targetRuntime, updatedAt: Date.now() })
+      .set({ runtime: targetRuntime, runtimeSessionId: null, updatedAt: Date.now() })
       .where(and(eq(session.id, input.sessionId), eq(session.teamId, input.teamId)))
       .run();
-    return;
+    return { rateLimited, modelChanged };
   }
   if (row.status === 'warm_idle' && row.machineId !== null) {
     deps.machineHub?.sendToMachine(
@@ -284,6 +297,7 @@ export function syncWorkerSessionModel(
       }),
     );
   }
+  return { rateLimited, modelChanged };
 }
 
 export function workerSessionModel(
@@ -311,7 +325,7 @@ export function workerSessionModel(
     next,
     projectDefault,
     fromNextTurn: running !== null && next !== null && !sameModel(running, next),
-    out: null,
+    out: stoppedWorkerSessionModel(db, teamId, sessionId, next),
   };
 }
 

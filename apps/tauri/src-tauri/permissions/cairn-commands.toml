@@ -23,6 +23,7 @@ commands.allow = [
   "install_update",
   "report_ui_busy_state",
   "send_notification",
+  "dismiss_notification",
   "get_boot_error",
   "get_boot_copy",
   "retry_boot",

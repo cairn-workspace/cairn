@@ -57,6 +57,9 @@ export type RunnerAccountVendor = OarRunnerAccountVendor;
 
 /** Env vars stripped when launching Claude workers so the active account dir is authoritative. */
 export const CLAUDE_STRIPPED_ENV_KEYS: readonly string[] = runtimeSecretEnvKeys(claudeRuntime);
+export const CODEBUDDY_STRIPPED_ENV_KEYS: readonly string[] = runtimeSecretEnvKeys(
+  resolveOarHarnessRuntime('codebuddy'),
+);
 
 export interface StoredAccountMeta {
   readonly id: string;
@@ -301,6 +304,15 @@ function copyNativeCliCredentials(
       copyIfExists(srcDir, dir);
       break;
     }
+    case 'codebuddy': {
+      copyRuntimeNativeCredentials(
+        resolveOarHarnessRuntime('codebuddy'),
+        env,
+        { CODEBUDDY_CONFIG_DIR: dir },
+        userHome,
+      );
+      break;
+    }
   }
 }
 
@@ -407,6 +419,8 @@ export function accountEnvFor(
       return { CODEX_HOME: dir };
     case 'antigravity':
       return { CAIRN_ANTIGRAVITY_ACCOUNT_DIR: dir };
+    case 'codebuddy':
+      return { CODEBUDDY_CONFIG_DIR: dir };
     default: {
       const dataDir = join(dir, 'data');
       const stateDir = join(dir, 'state');
@@ -423,14 +437,34 @@ export function accountEnvFor(
   }
 }
 
-export function stripClaudeAuthEnv(
+function stripEnvKeys(
   env: Readonly<Record<string, string | undefined>>,
+  keys: readonly string[],
 ): Record<string, string> {
   const out: Record<string, string> = {};
-  const stripped = new Set<string>(CLAUDE_STRIPPED_ENV_KEYS);
+  const stripped = new Set<string>(keys);
   for (const [key, value] of Object.entries(env)) {
     if (value === undefined || stripped.has(key)) continue;
     out[key] = value;
+  }
+  return out;
+}
+
+export function stripClaudeAuthEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): Record<string, string> {
+  return stripEnvKeys(env, CLAUDE_STRIPPED_ENV_KEYS);
+}
+
+function baseVendorProbeEnv(
+  vendor: RunnerAccountVendor,
+  env: Readonly<Record<string, string | undefined>>,
+): Record<string, string> {
+  if (vendor === 'claude') return stripEnvKeys(env, CLAUDE_STRIPPED_ENV_KEYS);
+  if (vendor === 'codebuddy') return stripEnvKeys(env, CODEBUDDY_STRIPPED_ENV_KEYS);
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (value !== undefined) out[key] = value;
   }
   return out;
 }
@@ -726,9 +760,7 @@ export class RunnerAccountsManager {
   resolveProbeEnv(vendor: RunnerAccountVendor): Record<string, string> | undefined {
     const launch = this.resolveLaunchEnv(vendor);
     if (launch === null) return undefined;
-    return vendor === 'claude'
-      ? { ...stripClaudeAuthEnv(process.env), ...launch.env }
-      : { ...(process.env as Record<string, string>), ...launch.env };
+    return { ...baseVendorProbeEnv(vendor, process.env), ...launch.env };
   }
 
   async probeAccount(
@@ -744,10 +776,10 @@ export class RunnerAccountsManager {
       (this.accountGenerations.get(accountKey) ?? 0) === startGen;
     const runtime = this.runtimes[vendor];
     const extraEnv = accountEnvFor(this.home, vendor, meta.id);
-    const probeEnv: Record<string, string> =
-      vendor === 'claude'
-        ? { ...stripClaudeAuthEnv(process.env), ...extraEnv }
-        : { ...(process.env as Record<string, string>), ...extraEnv };
+    const probeEnv: Record<string, string> = {
+      ...baseVendorProbeEnv(vendor, process.env),
+      ...extraEnv,
+    };
 
     let inst = this.disableHostProbes ? null : installation;
     if (
@@ -1195,10 +1227,10 @@ export class RunnerAccountsManager {
     }
 
     const extraEnv = accountEnvFor(this.home, vendor, targetAccountId);
-    const loginEnv: Record<string, string> =
-      vendor === 'claude'
-        ? { ...stripClaudeAuthEnv(process.env), ...extraEnv }
-        : { ...(process.env as Record<string, string>), ...extraEnv };
+    const loginEnv: Record<string, string> = {
+      ...baseVendorProbeEnv(vendor, process.env),
+      ...extraEnv,
+    };
 
     const controller = new AbortController();
     const entry: ActiveLoginEntry = { controller };
@@ -1368,10 +1400,7 @@ export class RunnerAccountsManager {
     }
     ensureStandardCliPathsInEnv();
     const runtime = this.runtimes[vendor];
-    const probeEnv: Record<string, string> =
-      vendor === 'claude'
-        ? stripClaudeAuthEnv(process.env)
-        : { ...(process.env as Record<string, string>) };
+    const probeEnv: Record<string, string> = baseVendorProbeEnv(vendor, process.env);
 
     let inst = installation;
     if (inst === undefined && typeof runtime.installation === 'function') {

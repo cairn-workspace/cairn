@@ -59,6 +59,7 @@ import { findClientMessage } from './services/client-message.js';
 import { setThreadModel, threadModel } from './services/conversation-model.js';
 import { buildCoordinatorDiagnostics } from './services/coordinator-diagnostics.js';
 import { latestChiefMemoryUsage } from './services/coordinator-steps.js';
+import { harnessRuntimeForTeamProvider } from './services/dispatch-eligibility.js';
 import { isChiefConversation } from './services/machines.js';
 import { listMemoryCorrections } from './services/memory-corrections.js';
 import { chiefModelChoices, pickChiefTurnModel } from './services/model-pick.js';
@@ -214,11 +215,14 @@ export function createChiefRoutes(ctx: AppContext) {
         const tid = c.req.param('tid');
         const body = c.req.valid('json');
         const saved = setThreadModel(svc, teamId, tid, body.model);
-        if (body.model !== null && ctx.oarCoordinatorSupervisor?.hasSession(tid)) {
-          const modelStr = `${body.model.provider}/${body.model.modelId}`;
+        const target = body.model ?? saved.next;
+        if (target !== null && ctx.oarCoordinatorSupervisor?.hasSession(tid)) {
+          const targetRuntime = harnessRuntimeForTeamProvider(ctx.db, teamId, target.provider);
+          const modelStr = `${target.provider}/${target.modelId}`;
           const switchResult = await ctx.oarCoordinatorSupervisor.switchModelOrEffort(tid, {
+            ...(targetRuntime !== 'acp' ? { runtime: targetRuntime } : {}),
             model: modelStr,
-            ...(body.model.thinkingLevel ? { effort: body.model.thinkingLevel } : {}),
+            ...(body.model?.thinkingLevel ? { effort: body.model.thinkingLevel } : {}),
           });
           return c.json({ ...saved, switchMode: switchResult.mode });
         }

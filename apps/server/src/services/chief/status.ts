@@ -1,14 +1,16 @@
-import type {
-  ChiefGetResponse,
-  ChiefOrchestration,
-  ChiefOutage,
-  ChiefThread,
-  ChiefWatch,
+import {
+  type ChiefGetResponse,
+  type ChiefOrchestration,
+  type ChiefOutage,
+  type ChiefThread,
+  type ChiefWatch,
+  classifyRetryFailureWithCode,
+  orchestratedTodoIdOf,
+  stepFailureCodeSchema,
 } from '@cairn/shared';
-import { orchestratedTodoIdOf } from '@cairn/shared';
 import { and, asc, desc, eq, inArray, isNull, like, notLike, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { chief, chiefThread, coordinatorInput, machine, todo } from '../../db/schema.js';
+import { chief, chiefThread, coordinatorInput, machine, provider, todo } from '../../db/schema.js';
 import { notChiefSideThread } from '../chief-rows.js';
 import { type ChiefDeps, ensureChief, type ThreadRow } from '../chief-store.js';
 import { chiefPendingMessages, hasRunningChiefTurn } from '../chief-turns.js';
@@ -23,7 +25,13 @@ import {
   type RouteProfile,
   type TeamRoutingSnapshot,
 } from '../routing-rules.js';
-import { coordinatorRecordOf, getChiefThread, toChiefRecord, turnErrorOf } from './helpers.js';
+import {
+  coordinatorRecordOf,
+  getChiefThread,
+  latestThreadTurnError,
+  toChiefRecord,
+  turnErrorOf,
+} from './helpers.js';
 
 function refreshWatches(deps: ChiefDeps, watches: ChiefWatch[]): ChiefWatch[] {
   return watches.map((w) => {
@@ -120,6 +128,38 @@ function outageModel(
   return profile?.provider ?? null;
 }
 
+function errorMatchesProfile(
+  db: Db,
+  teamId: string,
+  profile: { provider: string | null; modelId: string | null } | null,
+  error: { providerId?: string; provider?: string; model?: string },
+): boolean {
+  if (profile?.provider == null) return true;
+  if (error.providerId !== undefined) {
+    const row = db
+      .select({ providerId: provider.providerId })
+      .from(provider)
+      .where(and(eq(provider.id, error.providerId), eq(provider.teamId, teamId)))
+      .get();
+    if (row !== undefined) return row.providerId === profile.provider;
+  }
+  if (error.provider !== undefined && error.provider.trim() !== '') {
+    const row = db
+      .select({ providerId: provider.providerId, label: provider.label })
+      .from(provider)
+      .where(and(eq(provider.providerId, profile.provider), eq(provider.teamId, teamId)))
+      .get();
+    const norm = error.provider.trim().toLowerCase();
+    if (
+      norm !== profile.provider.toLowerCase() &&
+      (row === undefined || row.label.trim().toLowerCase() !== norm)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function chiefOutage(
   db: Db,
   chiefId: string,
@@ -174,9 +214,30 @@ function chiefOutage(
       return { reason: 'runner-offline', model, retryAt: null };
     }
   }
-  const turnError = threadRow === undefined ? null : turnErrorOf(db, threadRow.id);
-  if (turnError !== null && /rate.?limit|quota|usage limit/i.test(turnError)) {
-    return { reason: 'quota', model, retryAt: null };
+  if (threadRow !== undefined && threadRow.activeRun === null) {
+    const latestError = latestThreadTurnError(db, threadRow.id);
+    if (
+      latestError !== null &&
+      errorMatchesProfile(db, chiefRow.teamId, profile, latestError.error)
+    ) {
+      const parsedFailureCode = stepFailureCodeSchema.safeParse(latestError.error.failureCode);
+      const classified = classifyRetryFailureWithCode(
+        latestError.error.message,
+        parsedFailureCode.success ? parsedFailureCode.data : null,
+      );
+      if (classified.reasonCode === 'quota' || classified.reasonCode === 'spend_limit') {
+        return { reason: 'quota', model, retryAt: classified.resetAt };
+      }
+      if (
+        classified.reasonCode === 'rate_limit' ||
+        classified.reasonCode === 'rate_limit_exhausted'
+      ) {
+        return { reason: 'capacity', model, retryAt: classified.resetAt };
+      }
+      if (/rate.?limit|quota|usage limit|credit balance/i.test(latestError.error.message)) {
+        return { reason: 'quota', model, retryAt: classified.resetAt };
+      }
+    }
   }
   return null;
 }

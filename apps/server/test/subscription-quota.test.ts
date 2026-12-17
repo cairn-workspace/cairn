@@ -658,3 +658,56 @@ test('GET /subscription-quota caches provider usage probes across consecutive re
   });
   expect(probeCalls).toBe(1);
 });
+
+test('codebuddy runner subscription account is exposed through subscription-quota endpoint', async () => {
+  const s = bootServer();
+  const capabilities: MachineCapabilities = {
+    mcpServers: [],
+    skills: [],
+    accounts: {
+      codebuddy: {
+        activeAccountId: 'cb-1',
+        accounts: [
+          {
+            id: 'cb-1',
+            label: 'CodeBuddy Pro',
+            identity: 'dev@codebuddy.example.test',
+            plan: 'Pro',
+            state: 'signed-in',
+            paused: false,
+          },
+        ],
+      },
+    },
+  };
+  s.db
+    .insert(machine)
+    .values({
+      id: 'm-codebuddy',
+      teamId: s.team.id,
+      name: 'Mac mini',
+      tokenHash: 'hash-m-codebuddy',
+      online: true,
+      lastSeenAt: NOW,
+      capabilities,
+    })
+    .run();
+
+  const quota = await getSubscriptionQuota(
+    { db: s.db, box: s.secretBox, fetch: vi.fn() },
+    s.team.id,
+    'subscription',
+    'codebuddy',
+    new AbortController().signal,
+    NOW,
+  );
+  expect(quota.account).toMatchObject({
+    id: 'cb-1',
+    label: 'CodeBuddy Pro',
+    email: 'dev@codebuddy.example.test',
+    plan: 'Pro',
+    state: 'signed-in',
+    machineId: 'm-codebuddy',
+    machineName: 'Mac mini',
+  });
+});

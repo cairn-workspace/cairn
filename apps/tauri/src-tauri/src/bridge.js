@@ -300,12 +300,22 @@
   }
 
   let presenceSeq = 0;
+  const notifyFailedListeners = new Set();
+  const domFocused = () =>
+    typeof document === 'undefined'
+      ? true
+      : !document.hidden && (typeof document.hasFocus !== 'function' || document.hasFocus());
   const toPresenceState = (raw) => ({
-    clientId: 'tauri-mac',
-    mainWindowOpen: true,
-    windowFocused: typeof document === 'undefined' ? true : !document.hidden,
+    clientId:
+      typeof raw?.clientId === 'string' && raw.clientId.trim() !== '' ? raw.clientId : 'tauri-mac',
+    mainWindowOpen: typeof raw?.mainWindowOpen === 'boolean' ? raw.mainWindowOpen : true,
+    windowFocused: typeof raw?.windowFocused === 'boolean' ? raw.windowFocused : domFocused(),
     screenLocked: Boolean(raw?.locked || raw?.sleeping),
-    systemIdleSec: 0,
+    systemIdleSec:
+      typeof raw?.systemIdleSec === 'number' && Number.isFinite(raw.systemIdleSec)
+        ? Math.max(0, Math.floor(raw.systemIdleSec))
+        : 0,
+    ...(typeof raw?.canNotify === 'boolean' ? { canNotify: raw.canNotify } : {}),
   });
 
   const asText = (value) => (typeof value === 'string' ? value : '');
@@ -463,20 +473,50 @@
     },
     notify: {
       show: (payload) => {
+        const deliveryId =
+          typeof payload?.deliveryId === 'string' && payload.deliveryId.trim() !== ''
+            ? payload.deliveryId
+            : null;
         invoke('send_notification', {
           title: String(payload?.title ?? 'Cairn'),
           body: String(payload?.body ?? ''),
           tag: typeof payload?.tag === 'string' ? payload.tag : null,
           href: typeof payload?.href === 'string' ? payload.href : null,
+          deliveryId,
+        }).catch(() => {
+          if (deliveryId === null) return;
+          for (const listener of notifyFailedListeners) {
+            try {
+              listener(deliveryId);
+            } catch {
+              void 0;
+            }
+          }
         });
       },
-      dismiss: () => {},
-      onFailed: () => () => {},
+      dismiss: (tag) => {
+        if (typeof tag === 'string' && tag.trim() !== '') {
+          invoke('dismiss_notification', { tag }).catch(() => {});
+        }
+      },
+      onFailed: (listener) => {
+        if (typeof listener !== 'function') return () => {};
+        notifyFailedListeners.add(listener);
+        const unlisten = listen('cairn:notify-failed', (deliveryId) => {
+          if (typeof deliveryId === 'string' && deliveryId !== '') {
+            listener(deliveryId);
+          }
+        });
+        return () => {
+          notifyFailedListeners.delete(listener);
+          unlisten();
+        };
+      },
     },
     presence: {
       state: async () => toPresenceState(await invoke('get_presence_state')),
       nextSeq: () => {
-        presenceSeq += 1;
+        presenceSeq = Math.max(presenceSeq + 1, Date.now());
         return presenceSeq;
       },
       subscribe: (listener) =>

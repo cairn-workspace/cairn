@@ -24,6 +24,7 @@ import {
   zodJson,
   zodQuery,
 } from './routes-helpers.js';
+import { oarHandoffDepsOf } from './routes-oar-streams.js';
 import { attachmentIdsInUserText } from './services/attachment-authorization.js';
 import {
   prepareStopForDone,
@@ -33,6 +34,7 @@ import {
 import { requireCoordinatorRule } from './services/chief/helpers.js';
 import { setTaskModel, syncWorkerSessionModel, taskModel } from './services/conversation-model.js';
 import { listNeedsYou } from './services/needs-you.js';
+import { handoffOarSession } from './services/oar-session-handoff.js';
 import { oarStreamStoreOf } from './services/oar-worker-dispatch-context.js';
 import { orchestrateTodo } from './services/orchestrate.js';
 import { PhaseTransitionError } from './services/phase.js';
@@ -106,14 +108,14 @@ export function createTodoRoutes(ctx: AppContext) {
     .get('/api/todos/:id/model', conditionalGet(), (c) => {
       return c.json(taskModel(ctx.db, ctx.team.id, c.req.param('id')));
     })
-    .put('/api/todos/:id/model', zodJson(conversationModelBodySchema), (c) => {
+    .put('/api/todos/:id/model', zodJson(conversationModelBodySchema), async (c) => {
       const id = c.req.param('id');
       const body = c.req.valid('json');
       const prior = requireTeamTodo(svc.db, id, ctx.team.id);
       assertProjectWritable(svc.db, prior.teamId, prior.projectId);
       const result = setTaskModel(svc, ctx.team.id, id, body.model);
       if (prior.latestBuildId) {
-        syncWorkerSessionModel(
+        const synced = syncWorkerSessionModel(
           { db: ctx.db, store: oarStreamStoreOf(ctx), machineHub: ctx.machineHub },
           {
             teamId: ctx.team.id,
@@ -122,6 +124,13 @@ export function createTodoRoutes(ctx: AppContext) {
             resolvedNext: result.next,
           },
         );
+        if (synced.rateLimited && synced.modelChanged) {
+          await handoffOarSession(oarHandoffDepsOf(ctx), {
+            sessionId: prior.latestBuildId,
+            model: body.model,
+          }).catch(() => undefined);
+          return c.json(taskModel(ctx.db, ctx.team.id, id));
+        }
       }
       return c.json(result);
     })

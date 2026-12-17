@@ -44,7 +44,10 @@ function makeRuntime(overrides: Partial<SessionlessRuntime> = {}): SessionlessRu
 
 function allStubRuntimes(
   overrides: Partial<
-    Record<'claude' | 'codex' | 'devin' | 'opencode' | 'antigravity', RunnerAccountRuntime>
+    Record<
+      'claude' | 'codex' | 'devin' | 'opencode' | 'antigravity' | 'codebuddy',
+      RunnerAccountRuntime
+    >
   >,
 ) {
   return {
@@ -53,6 +56,7 @@ function allStubRuntimes(
     devin: makeRuntime(),
     opencode: makeRuntime(),
     antigravity: makeRuntime(),
+    codebuddy: makeRuntime(),
     ...overrides,
   };
 }

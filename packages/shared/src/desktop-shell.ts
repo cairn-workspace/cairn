@@ -359,6 +359,7 @@ export interface DesktopPresenceState {
   windowFocused: boolean;
   screenLocked: boolean;
   systemIdleSec: number;
+  canNotify?: boolean;
 }
 
 export function isDesktopDismissTag(value: unknown): value is string {

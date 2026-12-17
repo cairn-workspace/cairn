@@ -233,6 +233,7 @@ describe('s189 runner probe storm root-cause regression', () => {
           devin: stubAbsent,
           claude: stubAbsent,
           opencode: stubAbsent,
+          codebuddy: stubAbsent,
         },
       });
       const collector = createOarPresenceCapabilitiesCollector({

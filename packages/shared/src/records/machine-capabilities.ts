@@ -403,6 +403,7 @@ export const machineAccountsCapabilitiesSchema = z.object({
   devin: machineVendorAccountsSchema.optional(),
   opencode: machineVendorAccountsSchema.optional(),
   antigravity: machineVendorAccountsSchema.optional(),
+  codebuddy: machineVendorAccountsSchema.optional(),
   xai: machineVendorAccountsSchema.optional(),
   copilot: machineVendorAccountsSchema.optional(),
 });

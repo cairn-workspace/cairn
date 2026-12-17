@@ -8,6 +8,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import type { AccountHost } from '../src/api/runner-accounts.js';
 import {
+  listedVendors,
   providerMatchesVendor,
   vendorTierOf,
 } from '../src/components/accounts/account-vendors.js';
@@ -98,11 +99,14 @@ describe('s303 unified 24-harness accounts fixed layout', () => {
     expect(getOarHarnessDescriptor('bub').credentialStorage).toBe('api_key_pool');
     expect(vendorTierOf('antigravity')).toBe('vault_hotswap');
     expect(vendorTierOf('claude')).toBe('directory_isolated');
+    expect(vendorTierOf('codebuddy')).toBe('directory_isolated');
     expect(vendorTierOf('xai')).toBe('api_key_pool');
     expect(vendorTierOf('copilot')).toBe('api_key_pool');
+    expect(listedVendors(sampleHosts())).toContain('codebuddy');
     expect(providerMatchesVendor('gemini', 'Google AI Studio', 'antigravity')).toBe(true);
     expect(providerMatchesVendor('anthropic-ultra', 'Anthropic API Key', 'claude')).toBe(true);
     expect(providerMatchesVendor('openai', 'OpenAI', 'codex')).toBe(true);
+    expect(providerMatchesVendor('codebuddy', 'CodeBuddy', 'codebuddy')).toBe(true);
     expect(providerMatchesVendor('anthropic', 'Anthropic', 'antigravity')).toBe(false);
   });
 

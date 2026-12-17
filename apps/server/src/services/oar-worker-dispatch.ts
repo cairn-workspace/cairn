@@ -535,8 +535,15 @@ function runnerAccountEligibility(
   // Runners that have not reported an `accounts` map (legacy fixtures) fall back to install checks.
   if (accountsMap === undefined) return { kind: 'eligible' };
   const vendorState = accountsMap[vendor];
-  const targetId = explicitAccountId ?? vendorState?.activeAccountId;
-  const active = vendorState?.accounts.find((entry) => entry.id === targetId);
+  if (vendorState === undefined) {
+    const reported = runner.capabilities?.runtimes?.find((entry) => entry.runtime === runtime);
+    if (reported?.installState === 'available' && reported.authState === 'logged_in') {
+      return { kind: 'eligible' };
+    }
+    return { kind: 'not_signed_in', vendor };
+  }
+  const targetId = explicitAccountId ?? vendorState.activeAccountId;
+  const active = vendorState.accounts.find((entry) => entry.id === targetId);
   if (active === undefined) {
     return { kind: 'not_signed_in', vendor };
   }
@@ -2412,22 +2419,60 @@ export function redispatchQuotaParkedWorker(
   ) {
     return null;
   }
-  if (row.machineId === null || !deps.machineHub.isConnected(row.machineId)) return null;
   const runEpoch = row.runEpoch + 1;
   const priorMetadata = deps.store.readSessionMetadata(row.id);
   const linkedTodo = deps.db
-    .select({ projectId: todo.projectId })
+    .select({ projectId: todo.projectId, routeOverride: todo.routeOverride })
     .from(todo)
     .where(eq(todo.latestBuildId, row.id))
     .get();
   const projectId = priorMetadata?.projectId ?? linkedTodo?.projectId ?? null;
+  const overrideModel = linkedTodo?.routeOverride?.model ?? priorMetadata?.modelChoice ?? null;
+  const effectiveRuntime =
+    overrideModel !== null
+      ? harnessRuntimeForTeamProvider(deps.db, deps.teamId, overrideModel.provider)
+      : row.runtime;
+  const effectiveModel =
+    overrideModel !== null
+      ? canonicalHarnessWireModel(effectiveRuntime, overrideModel.modelId, overrideModel.provider)
+      : typeof priorMetadata?.model === 'string'
+        ? priorMetadata.model
+        : undefined;
+  const effectiveEffort = resolveHarnessEffort(effectiveRuntime, overrideModel?.thinkingLevel);
+  const runtimeChanged = effectiveRuntime !== row.runtime;
+  let targetRunner: FullMachineRow | null = null;
+  if (row.machineId !== null && deps.machineHub.isConnected(row.machineId)) {
+    const preferred = tryWorkerDispatchRunner(deps, row.machineId, { runtime: effectiveRuntime });
+    if (preferred.kind === 'selected') targetRunner = preferred.runner;
+  }
+  if (targetRunner === null) {
+    try {
+      const fallback = tryWorkerDispatchRunner(deps, undefined, { runtime: effectiveRuntime });
+      if (fallback.kind === 'selected') targetRunner = fallback.runner;
+    } catch {
+      targetRunner = null;
+    }
+  }
+  if (targetRunner === null) return null;
+  const targetVendor = accountVendorOfHarnessRuntime(effectiveRuntime);
+  const effectiveAccountId =
+    runtimeChanged || typeof priorMetadata?.accountId !== 'string'
+      ? targetVendor !== null
+        ? (targetRunner.capabilities?.accounts?.[targetVendor]?.activeAccountId ?? undefined)
+        : undefined
+      : priorMetadata.accountId;
   const committed = deps.db.transaction(
     () => {
       deps.db
         .update(session)
         .set({
+          runtime: effectiveRuntime,
+          machineId: targetRunner.id,
           status: 'opening',
           runEpoch,
+          ...(runtimeChanged || targetRunner.id !== row.machineId
+            ? { runtimeSessionId: null }
+            : {}),
           closedAt: null,
           updatedAt: nowMs(),
         })
@@ -2440,15 +2485,14 @@ export function redispatchQuotaParkedWorker(
       });
       const eventPlan = buildOarWorkerEventPlan(deps, {
         sessionId: row.id,
-        runtime: row.runtime,
+        runtime: effectiveRuntime,
         prompt: epochRestart?.prompt ?? input.prompt,
         runEpoch,
         clientMessageId: epochRestart?.clientMessageId ?? input.clientMessageId,
         projectId,
-        ...(typeof priorMetadata?.model === 'string' ? { model: priorMetadata.model } : {}),
-        ...(typeof priorMetadata?.accountId === 'string'
-          ? { accountId: priorMetadata.accountId }
-          : {}),
+        ...(effectiveModel !== undefined ? { model: effectiveModel } : {}),
+        ...(effectiveEffort !== undefined ? { effort: effectiveEffort } : {}),
+        ...(effectiveAccountId !== undefined ? { accountId: effectiveAccountId } : {}),
         ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),
       });
       return { epochRestart, eventPlan };
@@ -2462,7 +2506,7 @@ export function redispatchQuotaParkedWorker(
   });
   committed.eventPlan.recordMetadata();
   preserveContinuationPrompt(deps, row.id, priorMetadata?.prompt);
-  deps.machineHub.sendToMachine(row.machineId, committed.eventPlan.event);
+  deps.machineHub.sendToMachine(targetRunner.id, committed.eventPlan.event);
   return { runEpoch };
 }
 
@@ -3376,7 +3420,11 @@ async function reopenTodoForFollowup(
 function followupStartEventPlan(
   deps: OarWorkerDispatchDeps,
   row: SessionRow,
-  input: { runEpoch: number; followup: FollowupRow },
+  input: {
+    runEpoch: number;
+    followup: FollowupRow;
+    targetRunner?: typeof machine.$inferSelect | undefined;
+  },
 ): { event: MachineOarWorkerEvent; recordMetadata: () => void } {
   const priorMetadata = deps.store.readSessionMetadata(row.id);
   const linkedTodo = deps.db
@@ -3393,6 +3441,15 @@ function followupStartEventPlan(
     overrideModel !== null
       ? canonicalHarnessWireModel(effectiveRuntime, overrideModel.modelId, overrideModel.provider)
       : priorMetadata?.model;
+  const effectiveEffort = resolveHarnessEffort(effectiveRuntime, overrideModel?.thinkingLevel);
+  const runtimeChanged = effectiveRuntime !== row.runtime;
+  const targetVendor = accountVendorOfHarnessRuntime(effectiveRuntime);
+  const effectiveAccountId =
+    runtimeChanged || typeof priorMetadata?.accountId !== 'string'
+      ? targetVendor !== null
+        ? (input.targetRunner?.capabilities?.accounts?.[targetVendor]?.activeAccountId ?? undefined)
+        : undefined
+      : priorMetadata.accountId;
   const pendingShip = shipSpecForClientMessage(priorMetadata, input.followup.clientMessageId);
   return buildOarWorkerEventPlan(deps, {
     sessionId: row.id,
@@ -3402,9 +3459,54 @@ function followupStartEventPlan(
     prompt: input.followup.text,
     projectId: priorMetadata?.projectId ?? linkedTodo?.projectId ?? null,
     ...(effectiveModel !== undefined ? { model: effectiveModel } : {}),
-    ...(priorMetadata?.accountId !== undefined ? { accountId: priorMetadata.accountId } : {}),
+    ...(effectiveEffort !== undefined ? { effort: effectiveEffort } : {}),
+    ...(effectiveAccountId !== undefined ? { accountId: effectiveAccountId } : {}),
     ...(pendingShip !== undefined ? { ship: pendingShip } : {}),
   });
+}
+
+function resolveFollowupRunner(
+  deps: OarWorkerDispatchDeps,
+  row: SessionRow,
+): typeof machine.$inferSelect | null {
+  const priorMetadata = deps.store.readSessionMetadata(row.id);
+  const linkedTodo = deps.db
+    .select({ routeOverride: todo.routeOverride })
+    .from(todo)
+    .where(eq(todo.latestBuildId, row.id))
+    .get();
+  const overrideModel = linkedTodo?.routeOverride?.model ?? priorMetadata?.modelChoice ?? null;
+  const effectiveRuntime =
+    overrideModel !== null
+      ? harnessRuntimeForTeamProvider(deps.db, deps.teamId, overrideModel.provider)
+      : row.runtime;
+  const runtimeChanged = effectiveRuntime !== row.runtime;
+  const allowRetarget =
+    row.machineId === null ||
+    runtimeChanged ||
+    row.runtimeSessionId === null ||
+    overrideModel !== null;
+  if (row.machineId !== null && deps.machineHub.isConnected(row.machineId)) {
+    const existing = deps.db
+      .select()
+      .from(machine)
+      .where(and(eq(machine.id, row.machineId), eq(machine.teamId, deps.teamId)))
+      .get();
+    if (existing !== undefined) {
+      if (!allowRetarget) return existing;
+      const check = tryWorkerDispatchRunner(deps, existing.id, { runtime: effectiveRuntime });
+      if (check.kind === 'selected') return check.runner;
+    }
+  }
+  if (allowRetarget) {
+    try {
+      const selected = tryWorkerDispatchRunner(deps, undefined, { runtime: effectiveRuntime });
+      if (selected.kind === 'selected') return selected.runner;
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 /**
@@ -3418,10 +3520,6 @@ async function resumeSettledSessionWithFollowup(
   followup: FollowupRow,
   options: { reopenTodo?: boolean } = {},
 ): Promise<{ ok: true; queued?: boolean }> {
-  const runner = row.machineId;
-  if (runner === null) {
-    return queueFollowupOffline(deps, row, followup);
-  }
   const fresh = sessionRow(deps.db, row.id);
   if (!fresh || fresh.teamId !== deps.teamId) throw notFound(`OAR session ${row.id}`);
   if (isLiveOarInputStatus(fresh.status)) {
@@ -3430,9 +3528,11 @@ async function resumeSettledSessionWithFollowup(
   if (!isSettledOarFollowupStatus(fresh.status)) {
     return queueFollowupOffline(deps, fresh, followup);
   }
-  if (!deps.machineHub.isConnected(runner)) {
+  const targetRunner = resolveFollowupRunner(deps, fresh);
+  if (targetRunner === null || !deps.machineHub.isConnected(targetRunner.id)) {
     return queueFollowupOffline(deps, fresh, followup);
   }
+  const runner = targetRunner.id;
 
   if (followup.userRecordEmitted !== 1) {
     await appendFollowupUserRecord(deps, fresh, followup);
@@ -3454,8 +3554,10 @@ async function resumeSettledSessionWithFollowup(
     {
       runEpoch: nextEpoch,
       followup,
+      targetRunner,
     },
   );
+  const runtimeChanged = plan.event.runtime !== fresh.runtime;
   let claimLost = false;
   deps.db.transaction(
     () => {
@@ -3464,6 +3566,7 @@ async function resumeSettledSessionWithFollowup(
         .set({
           status: 'opening',
           runtime: plan.event.runtime,
+          ...(runtimeChanged ? { runtimeSessionId: null } : {}),
           runEpoch: nextEpoch,
           closedAt: null,
           updatedAt: nowMs(),
@@ -3484,6 +3587,7 @@ async function resumeSettledSessionWithFollowup(
       updateFollowup(deps.db, followup.id, {
         state: 'resuming',
         targetEpoch: nextEpoch,
+        machineId: runner,
         userRecordEmitted: 1,
       });
     },
@@ -3850,7 +3954,9 @@ export async function relayOarWorkerInput(
   const row = sessionRow(deps.db, sessionId);
   if (!row || row.teamId !== deps.teamId) throw notFound(`OAR session ${sessionId}`);
   if (row.projectId !== null) assertProjectWritable(deps.db, row.teamId, row.projectId);
-  const machineId = row.machineId;
+  const machineId =
+    row.machineId ??
+    (row.status === 'rate_limited' ? (resolveFollowupRunner(deps, row)?.id ?? null) : null);
   if (machineId === null) throw new HttpError(409, 'OAR session has no runner.');
 
   const clientMessageId = body.clientMessageId ?? `auto-${newRecordId()}`;
