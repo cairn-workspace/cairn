@@ -55,6 +55,7 @@ const SCHEMA_TABLES = [
   'helper_report',
   'todo_board_message',
   'todo_swarm_state',
+  'team_global_instructions',
 ].filter((name) => !RETIRED_TABLE_SET.has(name));
 
 describe('the schema and migration journal (the 01 §6 list)', () => {
