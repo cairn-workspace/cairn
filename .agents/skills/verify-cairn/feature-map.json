@@ -4959,6 +4959,7 @@
         "unit": [
           "apps/server/test/cjk-fts5.test.ts",
           "apps/server/test/coordinator-history-search.test.ts",
+          "apps/server/test/coordinator-prompt-split.test.ts",
           "apps/server/test/coordinator-prompts.test.ts",
           "apps/server/test/coordinator-text-delta.test.ts",
           "apps/server/test/coordinator/compaction-archive.test.ts",

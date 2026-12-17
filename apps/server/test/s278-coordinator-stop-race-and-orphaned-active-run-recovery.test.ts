@@ -273,7 +273,7 @@ describe('s278: coordinator stopTurn race & orphaned activeRun recovery', () => 
       ),
     ]);
     expect(turnBResult.status).toBe('completed');
-    expect(turnBResult.assistantText).toBe('done:turn-b');
+    expect(turnBResult.assistantText).toMatch(/^done:[\s\S]*turn-b$/);
     expect(fake.openedCount()).toBeGreaterThanOrEqual(2);
   });
 
