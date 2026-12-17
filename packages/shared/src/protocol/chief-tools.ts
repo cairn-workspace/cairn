@@ -4,7 +4,7 @@ import { SHOW_CHART_TOOL, SHOW_DIFF_TOOL } from '../records/chat-block.js';
 import { CHART_MAX_CATEGORIES, CHART_MAX_SERIES } from '../records/chat-chart.js';
 import { recordId } from '../records/common.js';
 import { GLANCE_MAX_LINES, GLANCE_NOTE_MAX_CHARS } from '../records/diff-glance.js';
-import { RUNNER_OS, runnerOsSchema } from '../records/machine-capabilities.js';
+import { RUNNER_OS } from '../records/machine-capabilities.js';
 import {
   MEMORY_WRITE_CRITERION,
   memoryToolParamsSchemas,
@@ -15,8 +15,7 @@ import {
   QUICK_REPLY_MAX_CHARS,
   SUGGEST_REPLIES_TOOL_NAME,
 } from '../records/quick-replies.js';
-import { TASK_BRIEFING_MAX_CHARS, TASK_REQUEST_PRIORITIES } from '../records/task-request.js';
-import { isInfoOutput, todoOutputSchema } from '../records/todo.js';
+import { todoOutputSchema } from '../records/todo.js';
 import { COMPUTER_IMAGES_MAX, computerImageSchema } from './computer.js';
 import {
   toolArraySchema as arr,
@@ -25,39 +24,6 @@ import {
 } from './tool-parameters.js';
 
 export { type RemoteToolDef, remoteToolDefSchema };
-
-export const CORE_COORDINATOR_TOOLS: ReadonlySet<string> = new Set([
-  'subagent',
-  'dispatch_task',
-  'complete_todos',
-  'todos',
-  'docs',
-  'threads',
-  'message_thread',
-  'answer_question',
-  'needs_you',
-  'notify_user',
-  'ask_user',
-  'request_secret',
-  'read_result',
-  'memories',
-  'skills',
-  'automations',
-  'attachment',
-  'user_computer_shell',
-  'user_computer_browser',
-  'attach_file',
-  'browser_navigate',
-  'browser_snapshot',
-  'browser_act',
-  'bash',
-  'read',
-  'edit',
-  'write',
-  SHOW_DIFF_TOOL,
-  SHOW_CHART_TOOL,
-  SUGGEST_REPLIES_TOOL_NAME,
-]);
 
 export const machineToolRelayBodySchema = z.object({
   name: z.string(),
@@ -75,94 +41,6 @@ export const machineToolRelayResponseSchema = z.object({
   images: z.array(computerImageSchema).max(COMPUTER_IMAGES_MAX).optional(),
 });
 export type MachineToolRelayResponse = z.infer<typeof machineToolRelayResponseSchema>;
-
-export const CHIEF_TOOLS_REMOVED = [
-  'delete_skills',
-  'set_remote_shell',
-  'close_todos',
-  'reopen_todos',
-  'schedules',
-  'schedule_todo',
-  'unschedule_todo',
-  'wakes',
-  'set_wake',
-  'clear_wake',
-  'create_todo',
-] as const;
-
-export const CHIEF_TOOLS_ADDED = [
-  'create_skill',
-  'update_skill',
-  'models',
-  'update_memory',
-  'search_history',
-  'read_history',
-  'channel_messages',
-  'archive_todos',
-  'unarchive_todos',
-  'inspect_run',
-  'settings',
-  'automations',
-  'memory_search',
-  'memory_write',
-] as const;
-
-export const CHIEF_TOOL_CATEGORIES = {
-  read: [
-    'projects',
-    'todos',
-    'models',
-    'machines',
-    'skills',
-    'secrets',
-    'mcp_servers',
-    'docs',
-    'usage',
-    'issues',
-    'pull_requests',
-    'workflow_runs',
-    'attachment',
-    'conversation',
-    'search_history',
-    'read_history',
-    'channel_messages',
-    'inspect_run',
-  ],
-  organize: [
-    'settings',
-    'update_todo',
-    'move_task',
-    'delete_todos',
-    'archive_todos',
-    'unarchive_todos',
-    'complete_todos',
-    'create_project',
-    'update_project',
-    'connect_repo',
-    'create_skill',
-    'update_skill',
-    'set_secret',
-    'delete_secrets',
-    'automations',
-  ],
-  execute: ['cancel_builds', 'merge_builds'],
-  private: [
-    'ask_user',
-    'notify_user',
-    'save_memory',
-    'update_memory',
-    'delete_memory',
-    'memories',
-    'memory_search',
-    'memory_write',
-    'watch_todos',
-    'unwatch_todos',
-  ],
-} as const satisfies Record<string, readonly string[]>;
-
-export const CHIEF_TOOL_NAMES: readonly string[] = Object.values(CHIEF_TOOL_CATEGORIES)
-  .flat()
-  .sort();
 
 const idArr = (description: string) => arr({ type: 'string' }, description);
 const num = (description: string) => ({ type: 'number', description });
@@ -902,17 +780,6 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
   },
 ];
 
-export const CHIEF_TOOL_COUNT = 45;
-
-export const CHIEF_ROUTER_TOOL_NAMES = [
-  'open_thread',
-  'message_thread',
-  'stop_thread',
-  'answer_question',
-  'threads',
-  'needs_you',
-] as const;
-
 export const CHIEF_ROUTER_THREADS_PAGE = 40;
 
 export const CHIEF_ROUTER_TOOLS: readonly RemoteToolDef[] = [
@@ -1042,19 +909,6 @@ export const CHIEF_REPLY_TOOLS: readonly RemoteToolDef[] = [
     ),
   },
 ];
-
-export const CHIEF_TOOLS_REMOVED_UNDER_D60 = {
-  run_builds: 'open_thread (the thread plans and implements on its own; no agent or plan mode)',
-  confirm_builds: 'message_thread (a thread runs plan to self-check without a confirm gate)',
-  run_review: 'message_thread (request review as ordinary work; no mandatory review step)',
-  split_todo: 'dispatch_task for each part',
-  agents: 'routing rules (the team has no agents; models and machines come from routing rules)',
-  create_agent: 'routing rules (agents are no longer configured here)',
-  update_agent: 'routing rules (agents are no longer configured here)',
-  delete_agents: 'routing rules (agents are no longer configured here)',
-  message_todo: 'message_thread',
-  snooze_todos: 'archive_todos or automations (snooze was retired)',
-} as const satisfies Record<string, string>;
 
 export const WORKER_ATTACHMENT_TOOL: RemoteToolDef = {
   name: 'attachment',

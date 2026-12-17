@@ -1,14 +1,11 @@
 import type { Phase, ThreadReportContent, TodoRecord } from '@cairn/shared';
 import {
-  DELIVERABLES_MESSAGE_PREFIX,
-  deliverablesMessageSchema,
   isChiefSideThreadId,
   parseOrchestrationSourceRef,
   redactPostText,
   redactSecrets,
   THREAD_REPORT_LINE_MAX,
 } from '@cairn/shared';
-import { otlpTraceIdOfStep } from '@cairn/shared/otel';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import {
@@ -22,34 +19,22 @@ import {
   todo,
 } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { safeDecodeURIComponent } from '../../lib/safe-uri.js';
 import { tidyText } from '../../lib/tidy-text.js';
-import { emitLangfuseScore } from '../../runtime-otel.js';
 import { deadEndBlocker } from '../blockers.js';
 import {
   type ChiefDeps,
   type ChiefRow,
   coordinatorThreadRow,
   ensureChief,
-  parseChiefTrigger,
   upsertChiefMessage,
   watchProvenance,
 } from '../chief-store.js';
 import { wakeCoordinator } from '../coordinator-context.js';
 import { liveCoordinatorInputs } from '../coordinator-inputs.js';
 import { enqueueCoalescedWorkerWake } from '../oar-worker-wake-coalesce.js';
-import { rescheduleOwnershipHandoff } from '../owner-state.js';
 import { researchProjectId } from '../projects.js';
-import {
-  type ReportRef,
-  reportAnsweredIn,
-  reportLine,
-  reportRefCurrent,
-  reportRefOfPrompt,
-} from '../report-turn.js';
 import { getTodo } from '../todo-read.js';
-import { insertMessageRow } from '../transcript.js';
-import { handBackProvenance, reportProvenance, turnProvenance } from '../turn-provenance.js';
+import { handBackProvenance } from '../turn-provenance.js';
 import {
   extractText,
   getChiefThread,
@@ -312,10 +297,7 @@ export function triggerChiefWakes(
         return target === null ? [] : [target];
       })();
   for (const threadId of targets) {
-    if (
-      reportAnsweredIn(deps.db, threadId, todoRecord) ||
-      options.silentSettleThreadId === threadId
-    ) {
+    if (options.silentSettleThreadId === threadId) {
       insertThreadReport(deps, threadId, todoRecord, to);
       continue;
     }
@@ -417,114 +399,6 @@ export function enqueueOwnershipWake(
     turnOrigin: 'woken',
     scopeProjectId: record.projectId,
   });
-}
-
-function gateDeliverableLines(db: Db, buildId: string | null): string | null {
-  if (buildId === null) return null;
-  const row = db
-    .select({ content: message.content })
-    .from(message)
-    .where(eq(message.id, `${DELIVERABLES_MESSAGE_PREFIX}${buildId}`))
-    .get();
-  if (row === undefined) return null;
-  try {
-    const raw = typeof row.content === 'string' ? JSON.parse(row.content) : row.content;
-    const parsed = deliverablesMessageSchema.safeParse(raw);
-    if (!parsed.success || parsed.data.items.length === 0) return null;
-    return [
-      'Deliverables:',
-      ...parsed.data.items.map(
-        (item) =>
-          `Deliverable attachmentId=${encodeURIComponent(item.attachmentId)} kind=${item.kind} name=${encodeURIComponent(item.name)} token=${item.attachmentToken}`,
-      ),
-    ].join('\n');
-  } catch {
-    return null;
-  }
-}
-
-function enqueueGateWake(
-  deps: ChiefDeps,
-  threadId: string,
-  record: TodoRecord,
-  retry: boolean,
-  id: string,
-  report: ReportRef | null,
-): string {
-  const facts = wakeFacts(report === null ? 'gate' : 'report', record, null);
-  const deliverables = gateDeliverableLines(deps.db, record.latestBuildId);
-  const metadata = `Gate todo=${encodeURIComponent(record.id)} build=${encodeURIComponent(record.latestBuildId ?? '')} phase=${record.phase} attempt=${retry ? 1 : 0}`;
-  const body = [facts, deliverables, report === null ? null : reportLine(report), metadata]
-    .filter((part) => part !== null)
-    .join('\n');
-  enqueueChiefStep(deps, threadId, {
-    id,
-    prompt: body,
-    trigger: 'gate',
-    provenance: report === null ? watchProvenance(record.id) : reportProvenance(record.id),
-    ownerMessageIds: [],
-    turnOrigin: 'woken',
-    scopeProjectId: record.projectId,
-  });
-  return id;
-}
-
-export function recoverGateWake(
-  deps: ChiefDeps,
-  failedStep: { id: string; buildId: string; prompt: string | null },
-): void {
-  if (parseChiefTrigger(failedStep.prompt) !== 'gate') return;
-  const match = /\nGate todo=(\S+) build=(\S*) phase=(confirm) attempt=(0|1)$/.exec(
-    failedStep.prompt ?? '',
-  );
-  if (!match?.[1] || match[2] === undefined) return;
-  const todoId = safeDecodeURIComponent(match[1]);
-  const buildId = safeDecodeURIComponent(match[2]);
-  if (todoId === null || buildId === null) return;
-  const record = getTodo(deps, todoId);
-  const thread = getChiefThread(deps, failedStep.buildId);
-  const report = reportRefOfPrompt(failedStep.prompt);
-  if (
-    !record ||
-    !thread ||
-    record.teamId !== thread.teamId ||
-    record.latestBuildId !== buildId ||
-    record.phase !== match[3] ||
-    (turnProvenance(failedStep.prompt) === reportProvenance(record.id) &&
-      (report === null || !reportRefCurrent(deps.db, report)))
-  )
-    return;
-  if (match[4] === '0') {
-    emitLangfuseScore({
-      traceId: otlpTraceIdOfStep({
-        kind: 'chief',
-        buildId: failedStep.buildId,
-        stepId: failedStep.id,
-      }),
-      name: 'turn_retry',
-      value: 0,
-      comment: `gate_wake_retry:${record.phase}`,
-    });
-    deps.db.transaction(() => {
-      const retryId = enqueueGateWake(deps, thread.id, record, true, newRecordId(), report);
-      const row = deps.db.select().from(todo).where(eq(todo.id, record.id)).get();
-      if (row?.coordinatorTurn?.stepId !== failedStep.id) return;
-      deps.db
-        .update(todo)
-        .set({ coordinatorTurn: { ...row.coordinatorTurn, stepId: retryId } })
-        .where(eq(todo.id, record.id))
-        .run();
-      rescheduleOwnershipHandoff(deps.db, failedStep.id, retryId);
-    });
-    return;
-  }
-  if (record.latestBuildId)
-    insertMessageRow(deps, record.latestBuildId, {
-      id: newRecordId(),
-      role: 'system',
-      content: `The ${record.phase} gate needs a person: the Coordinator turn failed again after one retry. Please review the gate in the task details.`,
-      createdAt: nowMs(),
-    });
 }
 
 export interface ScheduleChiefTurnInput {

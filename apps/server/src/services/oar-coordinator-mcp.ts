@@ -2468,13 +2468,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     invoke: async (args) => {
       const prompt = deps.turnPrompt?.() ?? null;
       if (prompt !== null) {
-        refuseRestrictedTurnTool(
-          deps.db,
-          prompt,
-          tool.name,
-          args,
-          deps.turnOwnerMessageIds?.() ?? [],
-        );
+        refuseRestrictedTurnTool(deps.db, prompt, tool.name, args);
       }
       return tool.invoke(args);
     },

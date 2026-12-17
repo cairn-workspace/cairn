@@ -10,7 +10,6 @@ import { HttpError } from '../lib/errors.js';
 import { attachmentIdsInUserText, normalizeAttachmentIdRef } from './attachment-authorization.js';
 import { requireAttachmentRow } from './attachments.js';
 import { downscaleImageToJpeg } from './image-preview.js';
-import { reportTurnGrantsAttachment } from './report-turn.js';
 
 export const COORDINATOR_ATTACHMENT_TEXT_MAX_BYTES = 256 * 1024;
 export const COORDINATOR_ATTACHMENT_IMAGE_MAX_BYTES = 3_750_000;
@@ -268,10 +267,7 @@ export function coordinatorAttachmentTool(deps: CoordinatorAttachmentToolDeps): 
         throw new HttpError(400, 'attachment requires a valid attachmentId');
       }
       const threadId = deps.threadId ?? deps.sessionId;
-      const authorized =
-        ownerReferencedAttachment(deps.db, deps.teamId, threadId, cleanId) ||
-        reportTurnGrantsAttachment(deps.db, deps.turnPrompt?.() ?? null, threadId, cleanId);
-      if (!authorized) {
+      if (!ownerReferencedAttachment(deps.db, deps.teamId, threadId, cleanId)) {
         throw new HttpError(403, 'Attachment is not authorized for this thread');
       }
       return readCoordinatorAttachment(deps, deps.teamId, cleanId);

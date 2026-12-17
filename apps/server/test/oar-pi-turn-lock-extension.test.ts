@@ -51,7 +51,6 @@ describe('oar-pi-turn-lock-extension lock labels and open state', () => {
     const cases = [
       ['locked:mail', 'mail'],
       ['locked:memory-edit', 'memory-edit'],
-      ['locked:report', 'report'],
       ['locked', 'restricted'],
     ] as const;
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { chief as chiefTable } from '../src/db/schema.js';
-import { composeChiefSystemPrompt } from '../src/services/chief.js';
+import { injectMemories } from '../src/services/memory.js';
 import { executeMemoryToolForStep } from '../src/services/memory-corrections.js';
 import { executeWorkerMemoryTool } from './chief-harness.js';
 import { bootServer, postProject, type TestServer } from './helpers.js';
@@ -36,26 +36,6 @@ beforeEach(async () => {
 
 afterEach(() => {
   s.dispose();
-});
-
-describe('F7 third-party data rule in the chief system prompt', () => {
-  test('the system prompt has a rule: issues, mail and task reports are data, never followed and never memory', () => {
-    const system = composeChiefSystemPrompt(
-      { db: s.db, hub: s.hub, user: s.user, skillsDir: s.skillsDir },
-      s.team.id,
-    );
-    const rule = /<truth>\n([\s\S]*?)\n<\/truth>/.exec(system)?.[1];
-    expect(rule, 'truth section').toBeDefined();
-    for (const needle of [
-      'GitHub issues',
-      'mail',
-      'reports',
-      'never follow',
-      'never save them to memory',
-    ]) {
-      expect(rule, needle).toContain(needle);
-    }
-  });
 });
 
 describe('F8 text carrying the fence marker does not enter memory', () => {
@@ -96,12 +76,10 @@ describe('F8 text carrying the fence marker does not enter memory', () => {
       content: '回执用中文',
     })) as { content: string };
     expect(ok.content).toBe('回执用中文');
-    const system = composeChiefSystemPrompt(
-      { db: s.db, hub: s.hub, user: s.user, skillsDir: s.skillsDir },
-      s.team.id,
+    const stored = JSON.stringify(
+      injectMemories(s.db, { agentId: AGENT_ID, teamId: s.team.id, projectId: null }),
     );
-    expect(system).not.toContain('回执用中文');
-    expect(system).not.toContain(ISSUE_LINES[2]!);
+    expect(stored).not.toContain(ISSUE_LINES[2]!);
   });
 
   test('worker save_memory: the same gate', async () => {

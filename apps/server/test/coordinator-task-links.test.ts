@@ -7,7 +7,7 @@ import {
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { COORDINATOR_SYSTEM_PROMPT, taskLink } from '../src/services/chief.js';
+import { taskLink } from '../src/services/chief.js';
 import { ensureChief } from '../src/services/chief-store.js';
 import { compactionStateBlock } from '../src/services/compaction-state.js';
 import {
@@ -48,16 +48,13 @@ function seedThread(s: TestServer): { chiefId: string } {
 }
 
 describe('Coordinator task reference contract', () => {
-  test('protocol, re-anchor, system prompt, and dispatch reminder mandate [title](todo:<id>) links', () => {
+  test('protocol, re-anchor, and dispatch reminder mandate [title](todo:<id>) links', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT.length).toBeLessThan(800);
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('[title](todo:<id>)');
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/never plain/i);
 
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('[title](todo:<id>)');
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toMatch(/never/i);
-
-    expect(COORDINATOR_SYSTEM_PROMPT).toContain('[title](todo:<id>)');
-    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/never plain/i);
 
     const outcome = describeDispatchOutcome({ status: 'opening' });
     expect(outcome.note).toContain('[title](todo:<id>)');

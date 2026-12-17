@@ -25,16 +25,7 @@ export {
   sendChiefMessageFromComposer,
   submitChiefMessage,
 } from './chief/messages.js';
-export {
-  buildChiefSystemPrompt,
-  type ChiefSystemPrompt,
-  COORDINATOR_SYSTEM_PROMPT,
-  composeChiefSystemPrompt,
-  coordinatorTurnState,
-  formatProjectReadmeSection,
-  greetingReadmeSection,
-  wakeFacts,
-} from './chief/prompts.js';
+export { wakeFacts } from './chief/prompts.js';
 export {
   chiefThreadView,
   getChiefEnvelope,
@@ -58,7 +49,6 @@ export {
   enqueueWorkerHandBackWake,
   fireDueChiefWakes,
   postThreadReport,
-  recoverGateWake,
   removeChiefWatches,
   rewatchCreatingThread,
   type ScheduleChiefTurnInput,

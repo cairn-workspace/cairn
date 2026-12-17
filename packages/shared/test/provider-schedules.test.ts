@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { CHIEF_TOOL_NAMES, CORE_COORDINATOR_TOOLS } from '../src/protocol/chief-tools.js';
+import { CHIEF_REMOTE_TOOLS } from '../src/protocol/chief-tools.js';
 import {
   isProviderScheduleTool,
   parseScheduleAt,
@@ -37,8 +37,9 @@ describe('provider scheduler tools', () => {
   );
 
   test('the Coordinator tool surface offers Cairn schedules and no vendor scheduler', () => {
-    expect(CORE_COORDINATOR_TOOLS.has('automations')).toBe(true);
-    expect(CHIEF_TOOL_NAMES.filter(isProviderScheduleTool)).toEqual([]);
+    const names = CHIEF_REMOTE_TOOLS.map((tool) => tool.name);
+    expect(names).toContain('automations');
+    expect(names.filter(isProviderScheduleTool)).toEqual([]);
   });
 });
 

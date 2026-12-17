@@ -31,7 +31,7 @@ export function withImageHandles(
 ): ComputerRelayResult {
   if (stepRow.kind !== 'chief' || toolCallId === undefined || !result.images?.length) return result;
   try {
-    refuseRestrictedTurnTool(db, stepRow.prompt, 'attach_file', {}, stepRow.ownerMessageIds ?? []);
+    refuseRestrictedTurnTool(db, stepRow.prompt, 'attach_file', {});
   } catch {
     return result;
   }

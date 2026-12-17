@@ -1281,7 +1281,7 @@ export class OarCoordinatorSupervisor {
     managed.turnOwnerMessageIdsRef.current = ownerMessageIds;
     managed.turnIdRef.current = input.messageId ?? `${managed.threadId}-${newRecordId()}`;
     if (managed.turnLockFile !== undefined) {
-      const restricted = restrictedTurnKind(this.deps.db, input.prompt, ownerMessageIds);
+      const restricted = restrictedTurnKind(this.deps.db, input.prompt);
       writeTurnLockFile(
         managed.turnLockFile,
         restricted !== null ? `locked:${restricted}` : 'open',

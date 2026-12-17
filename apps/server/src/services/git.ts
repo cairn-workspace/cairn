@@ -12,8 +12,6 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import {
   type BuildChangesPlainFolderState,
-  conversationBranch,
-  type DiffFileContent,
   type DocumentDiffFile,
   GITHUB_PUSH_MAX_REPOS,
   type GithubRepoRef,
@@ -43,12 +41,7 @@ import { repositoryCacheRefPrefix } from '@cairn/shared/repo-cache';
 import { parsePatch } from 'diff';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import {
-  build as buildTable,
-  message as messageTable,
-  project,
-  todo as todoTable,
-} from '../db/schema.js';
+import { message as messageTable, project } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import type { FetchLike } from '../lib/github.js';
 import { githubBranches } from '../lib/github-branches.js';
@@ -56,7 +49,6 @@ import {
   type GithubRepoRead,
   listGithubProjectFiles,
   readGithubProjectFile,
-  readGithubProjectFileCandidates,
 } from '../lib/github-repo-files.js';
 import {
   assertSourceOutsideCairnDirs,
@@ -853,159 +845,6 @@ export async function readFile(
   }
   const commit = await resolveCommitOr404(ctx, projectId, { dir, kind: 'dir' }, ref);
   return readCommittedFile(dir, commit, path, ref, options);
-}
-
-const README_CANDIDATES = [
-  'README.md',
-  'README.zh.md',
-  'readme.md',
-  'README.mdx',
-  'README.rst',
-  'README.txt',
-  'README',
-] as const;
-
-const README_READ_MAX_BYTES = 256 * 1024;
-const README_EXCERPT_MAX_CHARS = 6_000;
-const README_TIMEOUT_MS = 5_000;
-
-export type ProjectReadmeResult =
-  | { status: 'ok'; repo: string; path: string; content: string; truncated: boolean }
-  | { status: 'missing'; repo: string }
-  | { status: 'unreadable'; repo: string; reason: string };
-
-function readmeRepoLabel(row: ProjectRow): string {
-  if (row.repoKind === 'github' && row.githubRepo !== null) return row.githubRepo;
-  if (row.repoKind === 'hosted' && row.repoName !== null) return row.repoName;
-  return row.name;
-}
-
-function toReadmeOk(repo: string, file: ProjectFileResponse): ProjectReadmeResult {
-  const truncated = file.content.length > README_EXCERPT_MAX_CHARS;
-  const excerpt = truncated
-    ? `${file.content.slice(0, README_EXCERPT_MAX_CHARS).replace(/[\uD800-\uDBFF]$/, '')}\n…`
-    : file.content;
-  return { status: 'ok', repo, path: file.path, content: excerpt, truncated };
-}
-
-async function readCommittedReadmeCandidate(
-  dir: string,
-  commit: string,
-  ref: string,
-  signal: AbortSignal,
-): Promise<ProjectFileResponse | null> {
-  for (const candidate of README_CANDIDATES) {
-    if (signal.aborted) throw signal.reason;
-    try {
-      const file = await readCommittedFile(dir, commit, candidate, ref, {
-        maxBytes: README_READ_MAX_BYTES,
-      });
-      if (file.encoding === 'utf-8') return file;
-    } catch (error) {
-      if (
-        error instanceof HttpError &&
-        error.status === 404 &&
-        error.message.includes(`file ${candidate}`)
-      ) {
-        continue;
-      }
-      throw error;
-    }
-  }
-  return null;
-}
-
-export async function readProjectReadme(
-  ctx: RepoReadCtx,
-  teamId: string,
-  projectId: string,
-  signal?: AbortSignal,
-): Promise<ProjectReadmeResult | null> {
-  const row = ctx.db
-    .select()
-    .from(project)
-    .where(
-      and(eq(project.id, projectId), eq(project.teamId, teamId), isNull(project.personalOwnerId)),
-    )
-    .get();
-  if (row === undefined || row.repoKind === null) return null;
-  const repo = readmeRepoLabel(row);
-  const timeout = AbortSignal.timeout(README_TIMEOUT_MS);
-  const budget = signal !== undefined ? AbortSignal.any([signal, timeout]) : timeout;
-  const refParam = row.baseBranch ?? undefined;
-  try {
-    let found: ProjectFileResponse | null = null;
-    if (row.repoKind === 'github') {
-      let readFromLocal = false;
-      for await (const source of githubReadDirs(ctx, row)) {
-        if (budget.aborted) throw budget.reason;
-        let ref = refParam ?? 'HEAD';
-        if (refParam === undefined) {
-          if (row.baseBranch != null) {
-            ref = `refs/remotes/origin/${row.baseBranch}`;
-          } else if (source.kind === 'cache') {
-            ref = await remoteDefaultRef(
-              source.dir,
-              'project repository cache default branch is missing; re-prepare the project to refresh it or configure baseBranch',
-            );
-          }
-        }
-        const commit = await resolveReadCommit(ctx, projectId, source, ref);
-        if (commit === null) {
-          if (source.kind === 'checkout') continue;
-          throw notFound(`ref ${ref}`);
-        }
-        found = await readCommittedReadmeCandidate(source.dir, commit, ref, budget);
-        readFromLocal = true;
-        break;
-      }
-      if (!readFromLocal) {
-        const reader = await githubRepoReader(ctx, row);
-        found = await readGithubProjectFileCandidates(reader, README_CANDIDATES, refParam, {
-          maxBytes: README_READ_MAX_BYTES,
-          signal: budget,
-        });
-      }
-    } else {
-      if (row.repoKind === 'local') {
-        const local = await resolveLocalReadSource(ctx, row);
-        if (local.kind === 'plain') {
-          for (const candidate of README_CANDIDATES) {
-            if (budget.aborted) throw budget.reason;
-            try {
-              const file = readPlainFolderFile(local.dir, candidate, 'HEAD', {
-                maxBytes: README_READ_MAX_BYTES,
-              });
-              if (file.encoding === 'utf-8') {
-                found = file;
-                break;
-              }
-            } catch (error) {
-              if (error instanceof HttpError && error.status === 404) continue;
-              throw error;
-            }
-          }
-          return found === null ? { status: 'missing', repo } : toReadmeOk(repo, found);
-        }
-      }
-      const dir = await requireRepoReadDir(ctx, projectId);
-      const ref = refParam ?? 'HEAD';
-      const commit = await resolveCommitOr404(ctx, projectId, { dir, kind: 'dir' }, ref);
-      found = await readCommittedReadmeCandidate(dir, commit, ref, budget);
-    }
-    return found === null ? { status: 'missing', repo } : toReadmeOk(repo, found);
-  } catch (error) {
-    if (error instanceof HttpError) {
-      return { status: 'unreadable', repo, reason: error.message };
-    }
-    return {
-      status: 'unreadable',
-      repo,
-      reason: budget.aborted
-        ? 'timed out reading repository README'
-        : 'repository could not be read due to an internal error',
-    };
-  }
 }
 
 export async function readBranches(

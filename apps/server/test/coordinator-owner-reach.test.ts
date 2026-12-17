@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { CHIEF_TOOL_NAMES, CORE_COORDINATOR_TOOLS, type TodoRecord } from '@cairn/shared';
+import type { TodoRecord } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread, notification } from '../src/db/schema.js';
@@ -19,10 +19,52 @@ afterEach(() => {
 
 const SNAKE_TOKEN = /\b[a-z]+(?:_[a-z]+)+\b/g;
 const RETIRED_COORDINATOR_TOOLS = new Set([
-  ...CHIEF_TOOL_NAMES,
-  ...CORE_COORDINATOR_TOOLS,
-  'notify_user',
+  'answer_question',
+  'archive_todos',
   'ask_user',
+  'attach_file',
+  'browser_act',
+  'browser_navigate',
+  'browser_snapshot',
+  'cancel_builds',
+  'channel_messages',
+  'complete_todos',
+  'connect_repo',
+  'create_project',
+  'create_skill',
+  'delete_memory',
+  'delete_secrets',
+  'delete_todos',
+  'dispatch_task',
+  'inspect_run',
+  'mcp_servers',
+  'memory_search',
+  'memory_write',
+  'merge_builds',
+  'message_thread',
+  'move_task',
+  'needs_you',
+  'notify_user',
+  'pull_requests',
+  'read_history',
+  'read_result',
+  'request_secret',
+  'save_memory',
+  'search_history',
+  'set_secret',
+  'show_chart',
+  'show_diff',
+  'suggest_replies',
+  'unarchive_todos',
+  'unwatch_todos',
+  'update_memory',
+  'update_project',
+  'update_skill',
+  'update_todo',
+  'user_computer_browser',
+  'user_computer_shell',
+  'watch_todos',
+  'workflow_runs',
 ]);
 
 function todoRecord(over: Partial<Record<keyof TodoRecord, unknown>> = {}): TodoRecord {
@@ -72,7 +114,7 @@ describe('every tool a Coordinator prompt names is on the Coordinator tool surfa
       memoryRecurrence: RECURRENCE_NEXT,
       settle: settleWakePrompt(s.db, todoRecord({ phase: 'done' })),
       ...Object.fromEntries(
-        (['gate', 'failed', 'blocked', 'report', 'hand_back'] as const).map((kind) => [
+        (['failed', 'blocked', 'hand_back'] as const).map((kind) => [
           kind,
           wakeFacts(kind, todoRecord(), kind === 'failed' ? 'boom' : 'blocker'),
         ]),
@@ -126,7 +168,7 @@ describe('a finished task reaches the owner without notify_user', () => {
       .run();
   }
 
-  function finishWakeTurn(trigger: 'settle' | 'failed' | 'gate', reply: string | null) {
+  function finishWakeTurn(trigger: 'settle' | 'failed' | 'wake', reply: string | null) {
     const s = bootServer({ authToken: `owner-token-${trigger}` });
     disposables.push(() => s.dispose());
     const threadId = `chief-thread-${trigger}`;
@@ -214,7 +256,7 @@ describe('a finished task reaches the owner without notify_user', () => {
     expect(finishWakeTurn('settle', null)).toEqual([]);
   });
 
-  test('a gate wake stays silent: its text is not shown to the owner', () => {
-    expect(finishWakeTurn('gate', '我先等着。')).toEqual([]);
+  test('a timer wake stays silent: its text is not shown to the owner', () => {
+    expect(finishWakeTurn('wake', '我先等着。')).toEqual([]);
   });
 });

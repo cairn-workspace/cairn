@@ -43,9 +43,7 @@ export function parseChiefTrigger(prompt: string | null): 'user' | ChiefWakeKind
   const m = /^\[wake:(\w+)\]/.exec(prompt);
   if (!m) return 'user';
   const kind = m[1];
-  return kind === 'gate' || kind === 'settle' || kind === 'failed' || kind === 'wake'
-    ? kind
-    : 'wake';
+  return kind === 'settle' || kind === 'failed' || kind === 'wake' ? kind : 'wake';
 }
 
 export function isPersonTurn(turn: {

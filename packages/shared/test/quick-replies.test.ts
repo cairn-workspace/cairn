@@ -5,7 +5,6 @@ import {
   CHIEF_MODEL_FALLBACK_KIND,
   CHIEF_NOTICE_KIND,
   CHIEF_REPLY_TOOLS,
-  CHIEF_TOOL_NAMES,
   liveQuickReplies,
   QUICK_REPLIES_KIND,
   type QuickRepliesRow,
@@ -178,7 +177,6 @@ describe('suggest_replies tool definition', () => {
       'show_diff',
       'show_chart',
     ]);
-    expect(CHIEF_TOOL_NAMES).not.toContain(SUGGEST_REPLIES_TOOL_NAME);
     expect(CHIEF_REPLY_TOOLS[0]?.description).toMatch(/verbatim[^.]*no placeholder/);
     for (const def of CHIEF_REPLY_TOOLS)
       expect(remoteToolDefSchema.safeParse(def).success).toBe(true);

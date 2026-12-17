@@ -16,7 +16,8 @@ import {
 } from '../src/db/schema.js';
 import { settleWakePrompt } from '../src/services/chief/prompts.js';
 import { renderWakeState } from '../src/services/chief/wake-state.js';
-import { COORDINATOR_SYSTEM_PROMPT, wakeFacts } from '../src/services/chief.js';
+import { wakeFacts } from '../src/services/chief.js';
+import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/oar-coordinator-supervisor.js';
 import { bootServer } from './helpers.js';
 
 function todo(over: Partial<Record<keyof TodoRecord, unknown>> = {}): TodoRecord {
@@ -49,15 +50,7 @@ const describeTool = (name: string) =>
     (tool) => tool.name === name,
   )?.description ?? '';
 
-describe('wakeFacts gate text', () => {
-  test('confirm gate parks for a person and carries no auto-confirm instruction', () => {
-    const text = wakeFacts('gate', todo({ phase: 'confirm' }), null);
-    expect(text).toContain('停驻在 confirm 关口，等人处理');
-    expect(text).toContain('不要自己放行');
-    expect(text).not.toContain('自动确认规则');
-    expect(text).not.toContain('confirm_builds');
-  });
-
+describe('wakeFacts text', () => {
   test('complete_todos accepts research without authorizing a code merge', () => {
     const description = CHIEF_REMOTE_TOOLS.find((t) => t.name === 'complete_todos')?.description;
     expect(description).toContain('Accept a delivered research report you own');
@@ -86,18 +79,8 @@ describe('wakeFacts gate text', () => {
   });
 });
 
-describe('Coordinator core prompt, plain words, reply shape, and experiment policy', () => {
-  test('stays within 3,000 characters and keeps tool rules with their tools', () => {
-    expect(COORDINATOR_SYSTEM_PROMPT.length).toBeLessThanOrEqual(3_000);
-    expect(COORDINATOR_SYSTEM_PROMPT).toContain('browser_navigate');
-    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/explain why/i);
-    expect(COORDINATOR_SYSTEM_PROMPT).not.toMatch(
-      /receipt line|quick_replies|show_chart|cancelCallId/,
-    );
-    expect(COORDINATOR_SYSTEM_PROMPT).toContain('non-repo work');
-    expect(COORDINATOR_SYSTEM_PROMPT).toContain('Any change that lands in a project repository');
-    expect(COORDINATOR_SYSTEM_PROMPT).not.toContain('typo, one-file edit');
-    expect(COORDINATOR_SYSTEM_PROMPT).not.toContain('over about 30 s');
+describe('Coordinator protocol prompt, plain words, and tool rules', () => {
+  test('keeps tool rules with their tools', () => {
     for (const name of ['edit', 'write'] as const) {
       expect(COORDINATOR_WORKSPACE_TOOLS.find((t) => t.name === name)?.description).toContain(
         'use dispatch_task instead',
@@ -109,77 +92,18 @@ describe('Coordinator core prompt, plain words, reply shape, and experiment poli
     expect(describeTool('attachment')).toMatch(/on its own separate line/);
   });
 
-  test('a project the user names gets the work, and every consecutive message is answered', () => {
-    const work = COORDINATOR_SYSTEM_PROMPT.slice(
-      COORDINATOR_SYSTEM_PROMPT.indexOf('<work>'),
-      COORDINATOR_SYSTEM_PROMPT.indexOf('</work>'),
-    );
-    expect(work).toMatch(/places in a named project goes to dispatch_task there, even a lookup/);
-    const interjections = COORDINATOR_SYSTEM_PROMPT.slice(
-      COORDINATOR_SYSTEM_PROMPT.indexOf('<interjections>'),
-      COORDINATOR_SYSTEM_PROMPT.indexOf('</interjections>'),
-    );
-    expect(interjections).toMatch(/Answer each user message/);
-    expect(interjections).toMatch(/explicitly corrects or replaces/);
-    const truth = COORDINATOR_SYSTEM_PROMPT.slice(
-      COORDINATOR_SYSTEM_PROMPT.indexOf('<truth>'),
-      COORDINATOR_SYSTEM_PROMPT.indexOf('</truth>'),
-    );
-    expect(truth).toMatch(/Never claim a tool failed unless its result says so/);
-    expect(COORDINATOR_SYSTEM_PROMPT).not.toMatch(/Only top tools load/);
-  });
-
-  test("every line the Coordinator writes, narration included, follows the user's language", () => {
-    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(
-      /Write every line in the language of the user's latest message/,
-    );
-    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/Before the first tool call, say in one plain line/);
-    expect(COORDINATOR_SYSTEM_PROMPT).not.toContain("I'll look into it");
+  test('repo work goes to dispatch_task and the reply follows the user language without preamble', () => {
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('Repo/CI: `dispatch_task` in 1 turn');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('0 repo reads');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('User language, 1–3 lines, zero preamble');
     expect(COORDINATOR_REMINDER_SILENCE).toContain('in the language they wrote in');
   });
 
-  test('forbids task numbers, tool names, internal mechanics, and raw machine/runner names in coordinator prompt', () => {
-    expect(COORDINATOR_SYSTEM_PROMPT.length).toBeLessThanOrEqual(3_000);
-    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/never write a task number such as #142/);
-    for (const word of ['a tool name', 'helpers', 'sub-agents', 'checkpoints', 'sessions'])
-      expect(COORDINATOR_SYSTEM_PROMPT).toContain(word);
-    const talking = COORDINATOR_SYSTEM_PROMPT.slice(
-      COORDINATOR_SYSTEM_PROMPT.indexOf('<talking>'),
-      COORDINATOR_SYSTEM_PROMPT.indexOf('</talking>'),
-    );
-    expect(talking).toMatch(/runner IDs/i);
-    expect(talking).toContain('verify-mac-*');
-    expect(talking).toContain('.local');
-    expect(talking).toContain('tw-dev');
-    expect(talking).toMatch(/omit machine names in normal dispatch replies/i);
-    expect(talking).toMatch(
-      /clean display name \(e\.g\. Mac mini\) only when the user explicitly asked/i,
-    );
-  });
-
-  test('talking block asks for a short spoken answer first while keeping structured forms available', () => {
-    const talking = COORDINATOR_SYSTEM_PROMPT.slice(
-      COORDINATOR_SYSTEM_PROMPT.indexOf('<talking>'),
-      COORDINATOR_SYSTEM_PROMPT.indexOf('</talking>'),
-    );
-    expect(talking).toMatch(/Answer first, in one to three short sentences, like a person talking/);
-    expect(talking).toMatch(/Refer to a task by the link its tool result gives/);
-    expect(talking).toMatch(/never restate what is on screen/);
-    expect(talking).toMatch(
-      /a list, table, code block or diagram only when the content has that shape/,
-    );
-  });
-
-  test('asking block gates clarify and withPlan by impact and reversibility within 3,000 chars', () => {
-    expect(COORDINATOR_SYSTEM_PROMPT.length).toBeLessThanOrEqual(3_000);
-    const asking = COORDINATOR_SYSTEM_PROMPT.slice(
-      COORDINATOR_SYSTEM_PROMPT.indexOf('<asking>'),
-      COORDINATOR_SYSTEM_PROMPT.indexOf('</asking>'),
-    );
-    expect(asking).toMatch(/impact/i);
-    expect(asking).toMatch(/reversib/i);
-    expect(asking).toMatch(/high-impact/i);
-    expect(asking).toMatch(/plan/i);
+  test('forbids raw machine and runner names in the dispatch reply', () => {
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('Omit machine names on dispatch');
+    for (const leak of ['IDs', 'verify-mac-*', '*.local', 'tw-dev'])
+      expect(COORDINATOR_PROTOCOL_PROMPT).toContain(leak);
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('Mac mini only if asked');
   });
 
   test('settleWakePrompt warns explicitly when hasChanges is false so Coordinator never claims a PR or commit', () => {

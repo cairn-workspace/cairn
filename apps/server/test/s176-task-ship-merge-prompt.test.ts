@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { project } from '../src/db/schema.js';
-import { buildChiefSystemPrompt } from '../src/services/chief/prompts.js';
 import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
 import {
   COORDINATOR_PROTOCOL_PROMPT,
@@ -141,10 +140,5 @@ describe('s176-merge-is-a-prompt', () => {
 
     const empty = taskShip.buildCoordinatorShipPromptSection(s.ctx.db, s.ctx.team.id, 'proj-notes');
     expect(empty).toBe('');
-
-    const chiefPrompt = buildChiefSystemPrompt(s.ctx, s.ctx.team.id);
-    expect(chiefPrompt.text).toContain('- cairn (');
-    expect(chiefPrompt.text).not.toContain('ship-cairn-task.mjs');
-    expect(chiefPrompt.text).toContain('完成后按本项目的合并说明合并');
   });
 });

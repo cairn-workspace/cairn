@@ -14,7 +14,6 @@ import {
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { openProjectChannel } from '../src/services/chief/channels.js';
-import { channelGreetingPrompt } from '../src/services/chief/prompts.js';
 import {
   describeDispatchOutcome,
   sanitizeDisplayMachineName,
@@ -236,9 +235,6 @@ describe('s298 DuskBot fast dispatch & s181 chat UX fixes', () => {
     expect(dispatchOutcome.note).not.toContain('verify-mac-e7005f22');
     expect(dispatchOutcome.note).not.toContain('which computer');
     expect(dispatchOutcome.note).toMatch(/omit machine names in default dispatch confirmations/i);
-
-    expect(channelGreetingPrompt('xmon', 'DuskBot', true)).not.toContain('新频道');
-    expect(channelGreetingPrompt('xmon', 'DuskBot', false)).not.toContain('新频道');
 
     const serverNotice = readFileSync(
       resolve(__dirname, '../../../packages/shared/src/i18n/server-notice.ts'),

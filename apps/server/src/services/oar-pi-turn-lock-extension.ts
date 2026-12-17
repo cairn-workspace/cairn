@@ -23,7 +23,6 @@ function readTurnLockState(lockPath) {
 function lockLabelForState(state) {
   if (state === 'locked:mail') return 'mail';
   if (state === 'locked:memory-edit') return 'memory-edit';
-  if (state === 'locked:report') return 'report';
   return 'restricted';
 }
 

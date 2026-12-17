@@ -7,8 +7,6 @@ import type {
 } from '@cairn/shared';
 import {
   CHIEF_TURN_ERROR_KIND,
-  DONE_ANNOUNCEMENT,
-  isInfoOutput,
   nextIndexFinder,
   orchestratedTodoIdOf,
   stripTurnContext,
@@ -27,16 +25,10 @@ import {
   type StepFallbackRow,
   type StepRanModel,
   schedule,
-  todo,
 } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { emitLangfuseScore, emitRuntimeStepSpan } from '../runtime-otel.js';
-import {
-  finishChiefTurn,
-  notifyChiefTurn,
-  promoteSilentResultReply,
-  recoverGateWake,
-} from './chief.js';
+import { finishChiefTurn, notifyChiefTurn, promoteSilentResultReply } from './chief.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './chief-question-store.js';
 import { stepScopeProject } from './chief-rows.js';
 import { recordChiefStop, steeredMessageScopes } from './chief-turns.js';
@@ -60,14 +52,11 @@ import { settleMemoryEditTurn } from './memory-edit-turns.js';
 import { ranModel } from './model-fallback.js';
 import { stepScopeProjectId } from './picked-project.js';
 import { convertProviderSchedules } from './provider-schedule-conversion.js';
-import { reportAnsweredIn, reportRefCurrent, reportRefOfPrompt } from './report-turn.js';
 import { coordinatorProfile } from './routing-rules.js';
 import { finishScheduledStep } from './schedules.js';
-import { getTodo, setTodoPhase } from './todos.js';
+import { getTodo } from './todos.js';
 import { upsertTokenUsageWithCost } from './token-usage-cost.js';
-import { insertGateAnnouncement } from './transcript.js';
 import { turnProvenance } from './turn-provenance.js';
-import { pendingWorkerQuestions } from './worker-question-store.js';
 
 export function serverTurnModel(db: Db, teamId: string, stepRow: StepRow): StepRanModel | null {
   if (stepRow.kind !== 'chief') return null;
@@ -304,23 +293,6 @@ export function latestChiefMemoryUsage(_db: Db, _teamId: string) {
   return null;
 }
 
-function settleNotifiedReportTurn(deps: MachineDeps, stepRow: StepRow): void {
-  const ref = reportRefOfPrompt(stepRow.prompt);
-  if (ref === null || !reportRefCurrent(deps.db, ref)) return;
-  const row = deps.db.select().from(todo).where(eq(todo.id, ref.todoId)).get();
-  if (row === undefined || !isInfoOutput(row.output)) return;
-  if (pendingWorkerQuestions(deps.db, ref.buildId).length > 0) return;
-  if (!reportAnsweredIn(deps.db, ref.threadId, row)) return;
-  const settled = setTodoPhase(
-    deps,
-    ref.todoId,
-    'done',
-    {},
-    { silentSettleThreadId: ref.threadId },
-  );
-  if (settled !== null) insertGateAnnouncement(deps, ref.buildId, DONE_ANNOUNCEMENT, 'Coordinator');
-}
-
 export function finishCoordinatorTurn(
   deps: MachineDeps,
   stepRow: StepRow,
@@ -423,7 +395,6 @@ export function finishCoordinatorTurn(
     outcome.status === 'success' ? 'success' : outcome.status === 'stopped' ? 'stopped' : 'failed',
     outcome.errorMessage ?? undefined,
   );
-  if (outcome.status === 'success') settleNotifiedReportTurn(deps, stepRow);
   if (outcome.status === 'success') promoteSilentResultReply(deps, stepRow);
   if (outcome.status === 'success' && scheduleId === null)
     notifyChiefTurn(
@@ -433,7 +404,6 @@ export function finishCoordinatorTurn(
       steeredMessageScopes(deps.db, stepRow).length > 0,
       stepRow.id,
     );
-  if (outcome.status === 'failed') recoverGateWake(deps, stepRow);
   if (outcome.status === 'failed') {
     upsertChiefRow(deps, {
       id: `chief-err-${stepRow.id}`,

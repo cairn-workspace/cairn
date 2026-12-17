@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest';
 import {
-  CORE_COORDINATOR_TOOLS,
   formatOwnBrowserSetup,
   isOwnComputerTool,
   OWN_BROWSER_TOOL,
@@ -213,7 +212,6 @@ describe("the user's own Chrome goes through Browser MCP", () => {
       'Never script Chrome through user_computer_shell, osascript',
     );
     expect(isOwnComputerTool(OWN_BROWSER_TOOL)).toBe(true);
-    expect(CORE_COORDINATOR_TOOLS.has(OWN_BROWSER_TOOL)).toBe(true);
   });
 
   test('a setup state round-trips through the call result text', () => {

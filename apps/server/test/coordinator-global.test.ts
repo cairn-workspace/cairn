@@ -277,8 +277,8 @@ describe('Coordinator page cursor and project tags', () => {
 
   test('rows of a wake turn stay untagged even after a later tagged user message', async () => {
     const wake = enqueueChiefStep(H.s.svc, H.threadId, {
-      prompt: 'gate facts',
-      trigger: 'gate',
+      prompt: 'wake facts',
+      trigger: 'wake',
       provenance: 'watch:test',
       ownerMessageIds: [],
     });

@@ -4,7 +4,6 @@ import { skillRecordSchema } from '@cairn/shared';
 import { parseSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
 import { afterAll, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { composeChiefSystemPrompt } from '../src/services/chief.js';
 import { scanLocalSkills } from '../src/services/skills.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
@@ -451,28 +450,6 @@ describe('work policy skillsAllowlist / defaultSkill validation against the live
       rmSync(join(skillsDir, 'deploy'), { recursive: true, force: true });
       const patched = await patchPolicy(s, { skillsAllowlist: ['deploy', 'review', 'ghost'] });
       expect((await policyOf(patched)).skillsAllowlist).toEqual(['review']);
-    } finally {
-      s.dispose();
-    }
-  });
-});
-
-describe('skills stay out of the Coordinator system prompt', () => {
-  function setup() {
-    const skillsDir = makeRoot();
-    addSkill(skillsDir, 'deploy', { name: 'deploy', description: '部署流程' });
-    const s = bootServer({ skillsDir });
-    return { s, skillsDir };
-  }
-
-  test('adding one keeps the prompt byte-identical', () => {
-    const { s, skillsDir } = setup();
-    try {
-      const deps = { db: s.db, hub: s.hub, machineHub: s.machineHub, user: s.user, skillsDir };
-      const prompt = composeChiefSystemPrompt(deps, s.team.id);
-      expect(prompt).not.toContain('deploy');
-      addSkill(skillsDir, 'release', { name: 'release', description: 'release flow' });
-      expect(composeChiefSystemPrompt(deps, s.team.id)).toBe(prompt);
     } finally {
       s.dispose();
     }
