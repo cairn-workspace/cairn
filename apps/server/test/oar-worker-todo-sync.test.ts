@@ -1865,24 +1865,60 @@ describe('a finished worker lands in the section that matches what the owner doe
     });
     expect(entry).toMatchObject({ phase: 'stopped', section: 'resolved' });
   });
-  test('a runner restart that loses a finished turn interrupts the session and lands the task in failed', async () => {
-    const entry = await phaseAfter('owner-token-presence-loss', async ({ s, token, task }) => {
+  const presence = (s: TestServer, token: string, bootId: string) =>
+    s.app.request('/api/machine/presence', {
+      method: 'POST',
+      headers: machineHeaders(token),
+      body: JSON.stringify({ bootId, held: [] }),
+    });
+  const finishedTurn = [
+    { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'opened the PR' } },
+    {
+      oarSeq: 1,
+      at: 2,
+      kind: 'lifecycle',
+      payload: { event: 'turn_ended', frameType: 'turn', outcome: 'completed' },
+    },
+  ];
+
+  test('a runner restart after a finished turn keeps the phase that turn settled', async () => {
+    const entry = await phaseAfter('owner-token-presence-keep-done', async ({ s, token, task }) => {
+      const { session: sessionTable } = await import('../src/db/schema.js');
       expect((await setStatus(s, token, task.workerSessionId, 'active')).status).toBe(200);
-      await appendRecords(s, token, task.workerSessionId, [
-        { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'opened the PR' } },
-        {
-          oarSeq: 1,
-          at: 2,
-          kind: 'lifecycle',
-          payload: { event: 'turn_ended', frameType: 'turn', outcome: 'completed' },
-        },
-      ]);
-      const presence = await s.app.request('/api/machine/presence', {
-        method: 'POST',
-        headers: machineHeaders(token),
-        body: JSON.stringify({ bootId: 'boot-after-restart', held: [] }),
-      });
-      expect(presence.status).toBe(200);
+      await appendRecords(s, token, task.workerSessionId, finishedTurn);
+      expect((await setStatus(s, token, task.workerSessionId, 'completed')).status).toBe(200);
+      expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+        'done',
+      );
+      s.db
+        .update(sessionTable)
+        .set({ status: 'active', closedAt: null })
+        .where(eq(sessionTable.id, task.workerSessionId))
+        .run();
+      expect((await presence(s, token, 'boot-after-update')).status).toBe(200);
+    });
+    expect(entry).toMatchObject({ phase: 'done', section: 'resolved' });
+  });
+
+  test('a runner restart after a finished turn whose status never arrived settles it as completed', async () => {
+    const entry = await phaseAfter('owner-token-presence-settle', async ({ s, token, task }) => {
+      expect((await setStatus(s, token, task.workerSessionId, 'active')).status).toBe(200);
+      await appendRecords(s, token, task.workerSessionId, finishedTurn);
+      expect((await presence(s, token, 'boot-after-restart')).status).toBe(200);
+    });
+    expect(entry).toMatchObject({ phase: 'done', section: 'resolved' });
+  });
+
+  test('a runner restart that cuts a turn mid-way lands the task in failed', async () => {
+    const entry = await phaseAfter('owner-token-presence-cut', async ({ s, token, task }) => {
+      const { session: sessionTable } = await import('../src/db/schema.js');
+      expect((await setStatus(s, token, task.workerSessionId, 'active')).status).toBe(200);
+      s.db
+        .update(sessionTable)
+        .set({ dispatchLossCount: 1 })
+        .where(eq(sessionTable.id, task.workerSessionId))
+        .run();
+      expect((await presence(s, token, 'boot-after-crash')).status).toBe(200);
     });
     expect(entry).toMatchObject({ phase: 'failed', section: 'failed' });
   });

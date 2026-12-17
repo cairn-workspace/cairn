@@ -94,7 +94,7 @@ describe('a finished turn whose terminal status never reached the server', () =>
       turnEnded(1, 'completed'),
     ]);
     expect(dispatches).toEqual([]);
-    expect(row).toMatchObject({ runEpoch: 1, status: 'interrupted' });
+    expect(row).toMatchObject({ runEpoch: 1, status: 'completed' });
     close();
   });
 

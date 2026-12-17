@@ -403,8 +403,8 @@ export function createMachineRoutes(ctx: AppContext) {
               await syncOarWorkerTodoStatus(
                 oarWorkerTodoSyncDepsOf(ctx),
                 { id: lost.sessionId, teamId: row.teamId, kind: 'worker' },
-                'interrupted',
-                { fromStatus: lost.fromStatus },
+                lost.status,
+                lost.status === 'completed' ? {} : { fromStatus: lost.fromStatus },
               );
             } catch (error) {
               ctx.logger?.warn(

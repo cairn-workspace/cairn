@@ -2088,7 +2088,11 @@ const LIVE_STATUSES_FOR_RECONCILE = new Set([
 const WAITING_HOLD = new Set(['waiting_approval', 'waiting_question', 'rate_limited']);
 
 export interface PresenceReconcileResult {
-  interrupted: Array<{ sessionId: string; fromStatus: string }>;
+  interrupted: Array<{
+    sessionId: string;
+    fromStatus: string;
+    status: 'completed' | 'interrupted';
+  }>;
   actions: Array<
     | {
         type: 'close';
@@ -2208,6 +2212,7 @@ export function reconcileOarWorkerPresence(
     )
     .all();
   const now = nowMs();
+  const finishedTurns = new Map<string, 'completed' | 'failed'>();
   const statusBefore = new Map(rows.map((row) => [row.id, row.status]));
   for (const row of rows) {
     if (!LIVE_STATUSES_FOR_RECONCILE.has(row.status)) continue;
@@ -2323,12 +2328,18 @@ export function reconcileOarWorkerPresence(
     if (row.status === 'active' || row.status === 'parked_offline') {
       const meta = deps.store.readSessionMetadata(row.id);
       const nextEpoch = row.runEpoch + 1;
-      if (epochEndedAtTurnBoundary(deps.store, row.id, row.runEpoch)) {
+      const boundaryOutcome = epochEndedAtTurnBoundary(deps.store, row.id, row.runEpoch);
+      if (boundaryOutcome !== null) {
+        finishedTurns.set(row.id, boundaryOutcome);
         deps.db.transaction(
           () => {
             const closed = deps.db
               .update(session)
-              .set({ status: 'interrupted', closedAt: row.closedAt ?? now, updatedAt: now })
+              .set({
+                status: boundaryOutcome === 'completed' ? 'completed' : 'interrupted',
+                closedAt: row.closedAt ?? now,
+                updatedAt: now,
+              })
               .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
               .run();
             if (closed.changes !== 1) return;
@@ -2427,7 +2438,16 @@ export function reconcileOarWorkerPresence(
       .from(session)
       .where(eq(session.id, row.id))
       .get();
-    return current?.status === 'interrupted' ? [{ sessionId: row.id, fromStatus }] : [];
+    return current?.status === 'interrupted' ||
+      (current?.status === 'completed' && finishedTurns.get(row.id) === 'completed')
+      ? [
+          {
+            sessionId: row.id,
+            fromStatus,
+            status: current.status,
+          },
+        ]
+      : [];
   });
   return { actions, interrupted };
 }
@@ -3244,8 +3264,8 @@ function epochEndedAtTurnBoundary(
   store: OarStreamStore,
   sessionId: string,
   runEpoch: number,
-): boolean {
-  let ended = false;
+): 'completed' | 'failed' | null {
+  let ended: 'completed' | 'failed' | null = null;
   for (const record of store.readAll(sessionId)) {
     if (record.runEpoch !== runEpoch) continue;
     const payload =
@@ -3259,9 +3279,9 @@ function epochEndedAtTurnBoundary(
       (record.kind === 'lifecycle' || record.kind === 'error') &&
       payload.event === 'turn_ended'
     ) {
-      ended = true;
+      ended = record.kind === 'error' ? 'failed' : 'completed';
     } else if (TURN_ACTIVITY_KINDS.has(record.kind)) {
-      ended = false;
+      ended = null;
     }
   }
   return ended;
