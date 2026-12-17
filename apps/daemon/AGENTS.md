@@ -34,7 +34,7 @@ Local merge and git helpers in `apps/daemon` are operational code paths, not sug
 
 ## Self-update and lifecycle
 
-Runner self-update must drain or preserve active sessions deliberately. A machine that is updating should report that state, avoid accepting incompatible new work, and restart through the platform service path (`runner-launch-agent`/service modules). While draining, new `oar.worker` turns are held (`holdNewWork`, reported in presence `held`) so the in-flight count only falls; the server redispatches them to the new boot, and a drain deferral releases them. Process cleanup must use the process-tree helpers.
+Runner self-update must drain or preserve active sessions deliberately. A machine that is updating should report that state, avoid accepting incompatible new work, and restart through the platform service path (`runner-launch-agent`/service modules). While draining, new worker turns are held (`holdNewWork`, reported in presence `held`) so the in-flight count only falls; the server redispatches them to the new boot, and a drain deferral releases them. Process cleanup must use the process-tree helpers.
 
 ## Computer and browser access
 
