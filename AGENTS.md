@@ -51,7 +51,7 @@ Rules of thumb:
 
 - Judge design from any Cairn user's seat; keep owner preferences out.
 - **Reference products, in this order: [Amp](https://ampcode.com/manual), then [Paseo](https://github.com/getpaseo/paseo), then [Orca](https://github.com/stablyai/orca).** Before designing a feature, changing an architecture or fixing a bug whose cause is structural, look at Amp; move to the next only when the one before gives no satisfying answer, and cite the one you followed (file and line, or manual section). Subscriptions and accounts are already decided on Orca's model.
-- Read before editing; check all consumers before renaming or deleting; fix the whole bug class across touched paths; regression tests must fail on the parent source.
+- Read before editing; check all consumers before renaming or deleting; fix the whole bug class across touched paths; regression tests must fail on the parent source. Prove red-on-parent with `node scripts/red-on-parent.mjs -- <test cmd>`.
 - Treat code as the explanation: rename, narrow types, extract a function, or encode invariants in tests before writing a comment. Reserve comments for external constraints or non-obvious why that code cannot express; a new JS/TS/CSS source comment is an exception and needs a `Comment-Exception: <path> <reason>` trailer in the commit. `node scripts/comment-source-gate.mjs` enforces this.
 - Run one focused test file locally (`CAIRN_LOCAL_HEAVY=1` for full suites) and `pnpm exec biome check <paths>` before committing.
 - Keep secrets on the server or in the approved secret channel; never write them into transcripts, docs, fixtures or git.
