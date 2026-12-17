@@ -11,8 +11,8 @@ import { HttpError } from '../src/lib/errors.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
 import {
+  deliverParkedQuestionOutcome,
   dispatchOarWorker,
-  redispatchCompletedWorkerWithPrompt,
   resolveWorkerRouteCandidates,
 } from '../src/services/oar-worker-dispatch.js';
 import { upsertRoutingRule } from '../src/services/routing-rules.js';
@@ -188,7 +188,7 @@ describe('issue #5477: guard against unadvertised Devin models like swe-2.5', ()
     expect('effort' in withoutEffort[0]!).toBe(false);
   });
 
-  test('redispatchCompletedWorkerWithPrompt rejects cross-team session with 404', () => {
+  test('deliverParkedQuestionOutcome rejects cross-team session with 404', async () => {
     const { s } = setupLiveDevinServer();
     const deps = oarWorkerDispatchOf(s);
     const now = Date.now();
@@ -213,7 +213,7 @@ describe('issue #5477: guard against unadvertised Devin models like swe-2.5', ()
 
     let caught: unknown;
     try {
-      redispatchCompletedWorkerWithPrompt(deps, {
+      await deliverParkedQuestionOutcome(deps, {
         sessionId: 'sess-other-team',
         prompt: 'continue',
         clientMessageId: 'cm-1',
@@ -241,7 +241,7 @@ describe('issue #5477: guard against unadvertised Devin models like swe-2.5', ()
 
     let sameTeamCaught: unknown;
     try {
-      redispatchCompletedWorkerWithPrompt(deps, {
+      await deliverParkedQuestionOutcome(deps, {
         sessionId: 'sess-same-team',
         prompt: 'continue',
         clientMessageId: 'cm-2',

@@ -17,7 +17,7 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
 import {
-  redispatchCompletedWorkerWithPrompt,
+  deliverParkedQuestionOutcome,
   relayOarWorkerInput,
 } from '../src/services/oar-worker-dispatch.js';
 import {
@@ -304,7 +304,7 @@ describe('task composer parity', () => {
     s.machineHub.subscribeMachine(s.team.id, machineId, (event: unknown) =>
       events.push(event as Record<string, unknown>),
     );
-    redispatchCompletedWorkerWithPrompt(oarWorkerDispatchOf(s.ctx), {
+    await deliverParkedQuestionOutcome(oarWorkerDispatchOf(s.ctx), {
       sessionId,
       prompt: 'continue with the picked model',
       clientMessageId: 's110-model-run',
