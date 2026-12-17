@@ -34,7 +34,9 @@ export function extractText(content: unknown): string | null {
 }
 
 export function taskLink(todoId: string, title: string): string {
-  return `[${title.replace(/[\\[\]]/g, '\\$&')}](todo:${todoId})`;
+  const clean = title.replace(/[\r\n]+/g, ' ').trim();
+  const label = clean !== '' ? clean : '任务';
+  return `[${label.replace(/[\\[\]]/g, '\\$&')}](todo:${todoId})`;
 }
 
 export function promptProjectName(name: string): string {

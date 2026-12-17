@@ -522,7 +522,9 @@ export function Segments({
               </a>
             )
           ) : seg.style === 'strong' ? (
-            <strong key={j}>{textWithFiles(seg.text, leafText)}</strong>
+            <strong key={j}>
+              {textWithFiles(seg.text, (piece) => withTaskLinks(piece, glances, breakable))}
+            </strong>
           ) : seg.style != null ? (
             <code
               key={j}

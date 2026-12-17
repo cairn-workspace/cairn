@@ -8,6 +8,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { machine, project, session, todo } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
+import { taskLink } from './chief/helpers.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 
 export const TASK_LIST_SECTIONS = [
@@ -38,6 +39,7 @@ export interface TaskListItem {
   readonly todoId: string;
   readonly sessionId: string | null;
   readonly title: string;
+  readonly link: string;
   readonly project: string | null;
   readonly section: TodoContractSection;
   readonly phase: Phase;
@@ -176,7 +178,7 @@ function summarize(tasks: readonly TaskListItem[], total: number): string {
   const flagged = tasks
     .filter((task) => task.section === 'failed' || task.section === 'needs_input' || task.note)
     .slice(0, 3)
-    .map((task) => `"${task.title}"${task.note !== null ? ` (${task.note})` : ''}`);
+    .map((task) => `${task.link}${task.note !== null ? ` (${task.note})` : ''}`);
   const shown = tasks.length < total ? ` Showing ${tasks.length} of ${total}.` : '';
   return `${parts.join(', ')}.${flagged.length > 0 ? ` Needs a look: ${flagged.join('; ')}.` : ''}${shown}`;
 }
@@ -261,6 +263,7 @@ export async function listCoordinatorTasks(
       todoId: row.todo.id,
       sessionId,
       title: row.todo.title,
+      link: taskLink(row.todo.id, row.todo.title),
       project: row.projectName ?? null,
       section,
       phase: row.todo.phase,
@@ -319,6 +322,7 @@ export function undispatchedTaskView(
   readonly task: {
     readonly todoId: string;
     readonly title: string;
+    readonly link: string;
     readonly phase: Phase;
     readonly section: TodoContractSection;
     readonly request: string;
@@ -342,11 +346,13 @@ export function undispatchedTaskView(
     row.spec.length <= TASK_REQUEST_MAX_CHARS
       ? row.spec
       : `${row.spec.slice(0, TASK_REQUEST_MAX_CHARS)}…`;
+  const link = taskLink(row.id, row.title);
   return {
-    summary: `Task "${row.title}" has no Worker session; this is the recorded request.`,
+    summary: `Task ${link} has no Worker session; this is the recorded request.`,
     task: {
       todoId: row.id,
       title: row.title,
+      link,
       phase: row.phase,
       section: sectionOf(row.phase, row.supersededBy),
       request,

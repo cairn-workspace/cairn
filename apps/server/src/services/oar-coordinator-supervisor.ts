@@ -58,6 +58,7 @@ import {
   inputRequestId,
   promoteOrphanedPendingSteers,
 } from './coordinator-inputs.js';
+import { normalizeTeamCoordinatorTaskLinks } from './coordinator-task-links.js';
 import { ensureCoordinatorWorkspace } from './coordinator-workspace.js';
 import type { TeamStreamHub } from './events.js';
 import { COORDINATOR_HELPER_BOUNDARY_NOTE } from './hierarchical-workers.js';
@@ -370,9 +371,10 @@ function formatTurnPrompt(input: CoordinatorTurnInput): string {
 export const COORDINATOR_PROTOCOL_PROMPT = [
   '## Cairn Coordinator (Pure Router)',
   'Warm voice. Hellos: 1–2 lines, no `dispatch_task`/menus.',
-  'Check live task, history, or machine state via available tools before answering; never guess or claim you lack visibility without checking.',
-  '0 repo reads. Repo/CI: `dispatch_task` in 1 turn (<5s); omit `prompt` on user turns (server forwards owner text/files verbatim; optional short `briefing` only if needed). Omit machine names on dispatch; never emit IDs, `verify-mac-*`, `*.local`, `tw-dev` (Mac mini only if asked).',
-  'Verify proof (`steer_task` on gaps). Machine tools ONLY for computer/browser, never repo/CI.',
+  'Check live state via tools before answering; never guess or claim no visibility.',
+  '0 repo reads. Repo/CI: `dispatch_task` in 1 turn (<5s); omit `prompt` on user turns (owner text/files forwarded verbatim; optional `briefing`). Omit machine names on dispatch; never emit IDs, `verify-mac-*`, `*.local`, `tw-dev` (Mac mini only if asked).',
+  'Cite tasks ONLY via `[title](todo:<id>)` from tools—never plain text.',
+  'Verify proof (`steer_task` on gaps). Machine tools ONLY for computer/browser.',
   'User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Save habits: `memory_write`, templates/skills, linters. GenUI: `skill://genui/SKILL.md` (`cairn.sendPrompt`).',
 ].join('\n');
 
@@ -1194,7 +1196,13 @@ export class OarCoordinatorSupervisor {
       sealPreSteerText: (createdAt, steerId) => {
         if (input.suppressTextStream || assistantText.trim() === '') return false;
         const sealedId = `chief-msg-${activityStepId}-steer-${steerId}`;
-        const sealedContent = [{ type: 'text', text: assistantText }];
+        const sealedText = normalizeTeamCoordinatorTaskLinks(
+          this.deps.db,
+          managed.teamId,
+          assistantText,
+          input.projectId ?? managed.projectId,
+        );
+        const sealedContent = [{ type: 'text', text: sealedText }];
         this.deps.db
           .insert(chiefMessage)
           .values({

@@ -8,6 +8,7 @@ import {
 import { and, asc, desc, eq, isNotNull, isNull, notInArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { chief, chiefMessage, chiefThread, todo } from '../db/schema.js';
+import { taskLink } from './chief/helpers.js';
 
 const STATE_MAX_CHARS = 1_500;
 const RUNNING_TASKS_MAX = 8;
@@ -56,7 +57,7 @@ export function compactionStateBlock(
     .where(eq(chiefThread.id, input.threadId))
     .get();
   const running = db
-    .select({ seqNum: todo.seqNum, title: todo.title, phase: todo.phase })
+    .select({ id: todo.id, seqNum: todo.seqNum, title: todo.title, phase: todo.phase })
     .from(todo)
     .where(
       and(
@@ -95,11 +96,13 @@ export function compactionStateBlock(
   const lines: string[] = [];
   if (running.length > 0) {
     lines.push(
-      `Tasks in flight: ${running.map((task) => `"${task.title}" (${task.phase})`).join('; ')}`,
+      `Tasks in flight: ${running.map((task) => `${taskLink(task.id, task.title)} (${task.phase})`).join('; ')}`,
     );
   }
   if (watches.length > 0) {
-    lines.push(`Waiting to report: ${watches.map((watch) => `"${watch.title}"`).join('; ')}`);
+    lines.push(
+      `Waiting to report: ${watches.map((watch) => taskLink(watch.todoId, watch.title)).join('; ')}`,
+    );
   }
   if (questions.length > 0) {
     lines.push(

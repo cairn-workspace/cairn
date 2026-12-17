@@ -33,7 +33,7 @@ export function sanitizeDisplayMachineName(raw?: string | null): string | null {
 }
 
 const PLAIN_REPORT_REMINDER =
-  'Report the situation to the owner in plain everyday language (whether it started or why it is waiting, and what happens next); never quote internal status or phase codes, never talk about queues, omit machine names in default dispatch confirmations, and never output runner IDs, temporary stack names (e.g. verify-mac-*), .local suffixes, or raw hostnames (mention a clean display name like Mac mini only when the owner explicitly asked to run on or inspect a specific machine).';
+  'Report the situation to the owner in plain everyday language (whether it started or why it is waiting, and what happens next); cite any task ONLY with its `[title](todo:<id>)` link (never plain-text titles); never quote internal status or phase codes, never talk about queues, omit machine names in default dispatch confirmations, and never output runner IDs, temporary stack names (e.g. verify-mac-*), .local suffixes, or raw hostnames (mention a clean display name like Mac mini only when the owner explicitly asked to run on or inspect a specific machine).';
 
 export function describeDispatchOutcome(input: DispatchOutcomeInput): {
   readonly summary: string;
