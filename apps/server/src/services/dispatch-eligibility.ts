@@ -1,3 +1,4 @@
+import { isOarHarnessRuntimeId, resolveOarHarnessRuntime } from '@cairn/oar-runtime';
 import {
   type AccountVendor,
   AGENT_TOOL_PUSH,
@@ -38,6 +39,11 @@ import { githubRepoOfProject } from './git.js';
 import { type MachineRuntimeFacts, machineRuntimeAvailable } from './runtime-availability.js';
 
 export { type MachineRuntimeFacts, machineRuntimeAvailable } from './runtime-availability.js';
+
+export function workerToolsRefusal(runtime: string): string | null {
+  if (runtime === 'pi' || !isOarHarnessRuntimeId(runtime)) return null;
+  return resolveOarHarnessRuntime(runtime).refusedSessionOptions?.mcpServers ?? null;
+}
 
 export function stepRuntimeFor(agentProvider: string | null | undefined): MachineRuntime {
   if (agentProvider === 'claude-code' || agentProvider === 'claude') return 'claude-code';

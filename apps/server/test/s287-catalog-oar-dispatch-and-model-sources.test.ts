@@ -6,6 +6,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { openMemoryDb } from '../src/db/client.js';
 import { machine, team } from '../src/db/schema.js';
+import { workerToolsRefusal } from '../src/services/dispatch-eligibility.js';
 import { openCoordinatorOarSession } from '../src/services/oar-coordinator-runtime.js';
 import { resolveOarWorkerRunner } from '../src/services/oar-worker-dispatch.js';
 import { getModelSources } from '../src/services/providers.js';
@@ -109,11 +110,19 @@ describe('s287 catalog OAR harness discovery, availability, and worker/coordinat
     } as never;
 
     for (const runtime of catalogRuntimes) {
-      const selected = resolveOarWorkerRunner({ db, machineHub, teamId }, undefined, {
-        runtime: runtime as never,
-      });
-      expect(selected?.id).toBe(machineId);
+      const select = () =>
+        resolveOarWorkerRunner({ db, machineHub, teamId }, undefined, {
+          runtime: runtime as never,
+        });
+      if (workerToolsRefusal(runtime) !== null) {
+        expect(select).toThrow(/cannot run Cairn workers/);
+      } else {
+        expect(select()?.id).toBe(machineId);
+      }
     }
+    expect(catalogRuntimes.filter((runtime) => workerToolsRefusal(runtime) !== null)).toContain(
+      'bottega',
+    );
   });
 
   it('openCoordinatorOarSession ensures standard CLI paths (Homebrew) before probing installation', async () => {

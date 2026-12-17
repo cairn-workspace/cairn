@@ -220,6 +220,23 @@ export interface LiveModelCatalogResult {
   models: string[];
 }
 
+function reportedDevinIds(db: Db, machineId: string | undefined): readonly string[] {
+  if (machineId === undefined) return [];
+  const row = db
+    .select({ capabilities: machine.capabilities })
+    .from(machine)
+    .where(eq(machine.id, machineId))
+    .get();
+  return row?.capabilities?.devin?.models?.map((m) => m.id) ?? [];
+}
+
+function launchableDevinWireId(familyId: string, reported: readonly string[]): string | null {
+  const canonical = devinWireModelAtEffort('devin', familyId, null) ?? familyId;
+  if (reported.length === 0) return canonical;
+  if (reported.includes(canonical)) return canonical;
+  return reported.find((id) => (devinSweVariant(id)?.baseId ?? id) === familyId) ?? null;
+}
+
 export function listLiveModelCatalog(
   db: Db,
   teamId: string,
@@ -255,12 +272,11 @@ export function listLiveModelCatalog(
     if (runnableOnly && !src.runnable) continue;
 
     const models: Array<{ ref: string; id: string; name: string }> = [];
+    const reportedIds = srcRuntime === 'devin' ? reportedDevinIds(db, src.machineId) : [];
     for (const m of src.models) {
       if (!m.id) continue;
-      const wireId =
-        srcRuntime === 'devin'
-          ? (devinWireModelAtEffort('devin', m.id, m.thinkingDefault) ?? m.id)
-          : m.id;
+      const wireId = srcRuntime === 'devin' ? launchableDevinWireId(m.id, reportedIds) : m.id;
+      if (wireId === null) continue;
       const ref = `${srcProvider}/${wireId}`;
       models.push({ ref, id: wireId, name: m.name || wireId });
       if (!seenRefs.has(ref)) {
@@ -279,8 +295,17 @@ export function listLiveModelCatalog(
     });
   }
 
+  const devinSources = sources.filter((src) => src.runtime === 'devin');
+  const liveDevinIds = devinSources.flatMap((src) => src.models.map((m) => m.id));
   const topModels = listAvailableTopModels(db, teamId)
     .filter((m) => filterProv === undefined || normalizeProviderAlias(m.provider) === filterProv)
+    .filter(
+      (m) =>
+        m.provider !== 'devin' ||
+        devinSources.length === 0 ||
+        (liveDevinIds.length > 0 &&
+          selectLiveDevinWireModel(liveDevinIds, m.modelId, m.thinkingLevel) !== null),
+    )
     .map((m) => ({
       ref: `${m.provider}/${m.modelId}`,
       provider: m.provider,
@@ -348,7 +373,10 @@ export function validateLiveModelRef(
   });
   const providerModels = catalogForProvider.models;
 
-  if (providerModels.length > 0) {
+  if (
+    providerModels.length > 0 ||
+    (normProv === 'devin' && catalogForProvider.sources.length > 0)
+  ) {
     const exactRef = `${normProv}/${modelId}`;
     if (providerModels.includes(exactRef)) {
       return {

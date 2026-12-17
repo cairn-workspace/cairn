@@ -49,6 +49,7 @@ import {
   hasDevinStaticProvider,
   runnerVendorSignedIn,
   stepRuntimeFor,
+  workerToolsRefusal,
 } from './dispatch-eligibility.js';
 import { getModelLiveness, invalidateRelayCatalogCache } from './model-liveness.js';
 import {
@@ -232,22 +233,24 @@ export function listDevinSources(
     const devin = row.capabilities?.devin;
     return devin?.installed === true || (provisionable && devin !== undefined);
   });
-  const reported = machines.flatMap((row) => row.capabilities?.devin?.models ?? []);
-  const merged = withKnownThinkingLevels(
-    uniqueModels(migratedModels.length > 0 ? migratedModels : reported),
-    [...reported, ...DEFAULT_DEVIN_MODELS],
-  ).map((model) => {
-    if (model.thinkingLevels !== undefined) return model;
-    const inferred = devinInferredThinking(model.id);
-    return inferred.thinkingLevels === undefined ? model : { ...model, ...inferred };
-  });
-  const models = devinCatalogFamilies(merged.length > 0 ? merged : DEFAULT_DEVIN_MODELS);
+  const allReported = machines.flatMap((row) => row.capabilities?.devin?.models ?? []);
+  const catalogOf = (own: readonly ProviderModel[]) => {
+    const merged = withKnownThinkingLevels(uniqueModels(own.length > 0 ? own : migratedModels), [
+      ...allReported,
+      ...DEFAULT_DEVIN_MODELS,
+    ]).map((model) => {
+      if (model.thinkingLevels !== undefined) return model;
+      const inferred = devinInferredThinking(model.id);
+      return inferred.thinkingLevels === undefined ? model : { ...model, ...inferred };
+    });
+    return devinCatalogFamilies(merged.length > 0 ? merged : DEFAULT_DEVIN_MODELS);
+  };
   return machines.map((row) => ({
     runtime: 'devin' as const,
     installed: row.capabilities?.devin?.installed === true,
     hostname: row.name,
     machineId: row.id,
-    models: models.map((model) => ({ ...model })),
+    models: catalogOf(row.capabilities?.devin?.models ?? []).map((model) => ({ ...model })),
     ...(row.capabilities?.devin?.version !== undefined
       ? { version: row.capabilities.devin.version }
       : {}),
@@ -321,7 +324,7 @@ export function listCatalogOarHarnessSources(
     if (runtimes.length === 0) continue;
     const byId = new Map(runtimes.map((entry) => [entry.runtime, entry]));
     for (const harness of OAR_MANAGED_HARNESSES) {
-      if (harness.id === 'pi') continue;
+      if (harness.id === 'pi' || workerToolsRefusal(harness.id) !== null) continue;
       const sourceRuntime: ModelSourceRuntime =
         harness.id === 'claude' ? 'claude-code' : (harness.id as ModelSourceRuntime);
       const dedupKey = `${row.id}:${sourceRuntime}`;

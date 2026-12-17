@@ -56,7 +56,11 @@ import { attachmentIdsInUserText, normalizeAttachmentIdRef } from './attachment-
 import { restoreChiefWatchForWorkerSession } from './chief/watch-store.js';
 import { ASK_CLOSED_BY_MESSAGE_REASON, closeTaskCardsForSession } from './chief-question-store.js';
 import { coalesceClientMessage } from './client-message.js';
-import { harnessRuntimeForTeamProvider, missingCapabilityItems } from './dispatch-eligibility.js';
+import {
+  harnessRuntimeForTeamProvider,
+  missingCapabilityItems,
+  workerToolsRefusal,
+} from './dispatch-eligibility.js';
 import { projectRepoRef, readLocalCheckoutOriginUrl } from './git.js';
 import { DEFAULT_HELPER_POLICY } from './hierarchical-workers.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
@@ -252,6 +256,7 @@ export interface WorkerRouteCandidate extends ResolvedWorkerRoute {
 type WorkerRouteOptions = {
   explicitRuntime?: HarnessRuntime;
   overrideModel?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
+  machineId?: string | undefined;
 };
 
 function resolveHarnessWireModel(
@@ -261,10 +266,13 @@ function resolveHarnessWireModel(
   providerId: string,
   modelId: string,
   thinkingLevel?: string | null,
+  machineId?: string,
 ): string | null {
   if (runtime === 'pi') return `${providerId}/${modelId}`;
   if (runtime === 'devin' || providerId === 'devin') {
-    return resolveLiveDevinWireModel(db, teamId, modelId, thinkingLevel);
+    return resolveLiveDevinWireModel(db, teamId, modelId, thinkingLevel, {
+      ...(machineId !== undefined ? { machineId } : {}),
+    });
   }
   return modelId;
 }
@@ -295,6 +303,7 @@ export function resolveWorkerRouteCandidates(
       override.provider,
       override.modelId,
       override.thinkingLevel,
+      opts.machineId,
     );
     if (model === null) {
       const validModels = listLiveModelCatalog(db, teamId, { provider: override.provider }).models;
@@ -320,6 +329,7 @@ export function resolveWorkerRouteCandidates(
         picked.provider,
         picked.modelId,
         picked.thinkingLevel,
+        opts.machineId,
       );
       return { picked, rank: index + 1, runtime, model };
     })
@@ -589,6 +599,10 @@ function runnerLowDiskMessage(
 }
 
 function runtimeUnsupportedReason(runner: FullMachineRow, runtime: HarnessRuntime): string | null {
+  const noWorkerTools = workerToolsRefusal(runtime);
+  if (noWorkerTools !== null) {
+    return `Runtime ${runtime} cannot run Cairn workers: ${noWorkerTools}.`;
+  }
   const matrix = runner.capabilities?.harnesses?.find((entry) => entry.runtime === runtime);
   if (matrix !== undefined) {
     if (matrix.operations.abort === 'unsupported') {
@@ -1704,6 +1718,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
       const candidates = resolveWorkerRouteCandidates(deps.db, deps.teamId, {
         ...(body.runtime !== undefined ? { explicitRuntime: body.runtime } : {}),
         overrideModel: body.routeOverrideModel ?? null,
+        machineId: body.machineId,
       });
       const pinned = candidates[0];
       if (
