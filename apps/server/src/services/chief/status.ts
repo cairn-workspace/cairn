@@ -11,7 +11,7 @@ import {
 import { and, asc, desc, eq, inArray, isNull, like, notLike, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chief, chiefThread, coordinatorInput, machine, provider, todo } from '../../db/schema.js';
-import { notChiefSideThread } from '../chief-rows.js';
+import { existingCoordinatorThread, notChiefSideThread } from '../chief-rows.js';
 import { type ChiefDeps, ensureChief, type ThreadRow } from '../chief-store.js';
 import { chiefPendingMessages, hasRunningChiefTurn } from '../chief-turns.js';
 import { channelUsageSummary, lastTurnContext } from '../coordinator-context.js';
@@ -135,7 +135,7 @@ function chiefOutage(db: Db, chiefId: string, threadId: string | null = null): C
   if (chiefRow === undefined) return null;
   const threadRow =
     threadId === null
-      ? undefined
+      ? existingCoordinatorThread({ db }, chiefRow)
       : db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
   const profile = coordinatorProfile(
     db,

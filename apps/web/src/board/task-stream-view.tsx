@@ -241,6 +241,7 @@ export function TaskStreamView({
           draftScope={`helper:${openedHelper.id}`}
           onStreamStatus={setStreamStatus}
           model={helperModel}
+          rateLimited={helperModel?.model?.out != null}
           {...(capabilities !== undefined ? { capabilities } : {})}
           {...(createController !== undefined ? { createController } : {})}
           {...(createClientMessageId !== undefined ? { createClientMessageId } : {})}
@@ -346,6 +347,7 @@ export function TaskStreamView({
               account={account}
               onAccountSwitch={setAccountSwitch}
               model={model}
+              rateLimited={streamStatus === 'limited' || model?.model?.out != null}
               helpers={helpers}
               onOpenHelper={setOpenedHelper}
               onStopHelper={onStopHelper}

@@ -191,6 +191,12 @@ describe('quota exhausted -> switch model and continue', () => {
       'Your credit balance is too low to access the API.',
     );
 
+    const chiefDefaultBefore = await req(s.app, 'GET', `/api/teams/${s.team.id}/chief`);
+    expect(chiefDefaultBefore.status).toBe(200);
+    expect(
+      ((await chiefDefaultBefore.json()) as { outage: { reason: string } | null }).outage?.reason,
+    ).toBe('quota');
+
     const chiefBefore = await req(
       s.app,
       'GET',
