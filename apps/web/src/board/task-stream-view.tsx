@@ -10,7 +10,6 @@ import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip, PANE_ICON_BTN, TOOLBAR_GLYPH_OPEN } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { StatusChip, type StatusTone } from '../components/ui/status-chip.js';
-import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import type { TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { useKeyCommand } from '../keymap/keymap.js';
@@ -113,22 +112,15 @@ function statusChipOf(
 
 function HeadStatus({ tone, label, status }: { tone: StatusTone; label: string; status?: string }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            data-testid="task-stream-status"
-            {...(status !== undefined ? { 'data-status': status } : {})}
-            className="flex min-w-0"
-          />
-        }
-      >
-        <StatusChip tone={tone} variant="inline" className="min-w-0 shrink">
-          <span className="truncate">{label}</span>
-        </StatusChip>
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{label}</TooltipContent>
-    </Tooltip>
+    <span
+      data-testid="task-stream-status"
+      {...(status !== undefined ? { 'data-status': status } : {})}
+      className="flex flex-none"
+    >
+      <StatusChip tone={tone} variant="inline">
+        {label}
+      </StatusChip>
+    </span>
   );
 }
 
@@ -319,7 +311,7 @@ export function TaskStreamView({
         </IconTooltip>
         <h2
           data-testid="task-stream-title"
-          className="m-0 min-w-24 flex-1 truncate px-1 text-ui leading-5 font-medium text-foreground"
+          className="m-0 min-w-10 flex-1 truncate px-1 text-ui leading-5 font-medium text-foreground"
         >
           {todo.title}
         </h2>

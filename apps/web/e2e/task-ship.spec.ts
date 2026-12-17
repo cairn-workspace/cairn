@@ -43,6 +43,7 @@ const FINISHED_RECORDS = [
 
 const GITHUB_PROJECT = { ...PROJECT, repoKind: 'github', githubRepo: 'acme/board', repoName: 'acme/board', baseBranch: 'main' };
 const FINISHED = { ...TASK, phase: 'done', oarSessionId: SESSION };
+const HEAD_MODEL = { provider: 'anthropic-ultra', modelId: 'claude-sonnet-5-5' };
 
 interface ShipServer {
   posts: number;
@@ -52,7 +53,12 @@ interface ShipServer {
 
 async function mount(
   page: Page,
-  options: { records?: SessionRecord[]; project?: Record<string, unknown>; todo?: Record<string, unknown> } = {},
+  options: {
+    records?: SessionRecord[];
+    project?: Record<string, unknown>;
+    todo?: Record<string, unknown>;
+    model?: boolean;
+  } = {},
 ): Promise<ShipServer> {
   const server: ShipServer = { posts: 0, reply: { status: 202, body: { shipId: 'ship_1' } }, patches: [] };
   const records = options.records ?? FINISHED_RECORDS;
@@ -71,6 +77,13 @@ async function mount(
       return json(project);
     }
     if (path === `/api/projects/${project.id}/branches`) return json({ defaultBranch: 'main', branches: [{ name: 'main' }] });
+    if (options.model === true && path === `/api/todos/${TASK.id}/model`) {
+      return json({ choice: null, next: HEAD_MODEL, projectDefault: HEAD_MODEL, fromNextTurn: false, out: null });
+    }
+    if (options.model === true && path === '/api/teams/t1/model-sources') {
+      const models = [{ id: HEAD_MODEL.modelId, name: 'Claude Sonnet 5.5' }];
+      return json({ sources: [{ runtime: 'pi', provider: HEAD_MODEL.provider, providerLabel: 'Anthropic Ultra', installed: true, models }] });
+    }
     return undefined;
   });
   return server;
@@ -265,20 +278,32 @@ test('a project sets its 合并方式, sent as written, and clearing it returns 
 
 for (const locale of ['en', 'zh'] as const) {
   for (const size of [
-    { name: '1440 desktop', width: 1440, height: 900 },
-    { name: '390 phone', width: 390, height: 844 },
+    { name: '1440 desktop', width: 1440, height: 900, drawer: null },
+    { name: '390 phone', width: 390, height: 844, drawer: null },
+    { name: '1920 desktop, 350 px drawer', width: 1920, height: 1080, drawer: 350 },
   ]) {
-    test(`the task drawer keeps its title readable and every control inside its row (${locale}, ${size.name})`, async ({
+    test(`the task drawer shows the whole status and keeps every control inside its row (${locale}, ${size.name})`, async ({
       page,
     }) => {
-      await page.addInitScript((value) => localStorage.setItem('cairn-locale', value), locale);
+      await page.addInitScript(
+        ([value, drawer]) => {
+          localStorage.setItem('cairn-locale', value);
+          if (drawer !== null) localStorage.setItem('cairn.side-panel-width', String(drawer));
+        },
+        [locale, size.drawer] as const,
+      );
       await page.setViewportSize({ width: size.width, height: size.height });
       await mount(page, {
         todo: { ...FINISHED, phase: 'waiting_merge', title: 'tiny: math.js 新增 sub(a,b) 及测试' },
+        model: true,
       });
       await openTask(page);
       await expect(changesToggle(page)).toBeVisible();
       const view = page.getByTestId('task-stream-view');
+      const phone = size.width < 640;
+      if (!phone) await expect(view.getByTestId('composer-model-chip')).toBeVisible();
+      const status = view.getByTestId('task-stream-status');
+      await expect(status).toHaveText(locale === 'en' ? 'To merge' : '待合并');
       const measured = await view.evaluate((root) => {
         const outside = (scope: Element | null, items: Iterable<Element>) => {
           if (scope === null) return ['scope missing'];
@@ -293,16 +318,28 @@ for (const locale of ['en', 'zh'] as const) {
         const head = root.querySelector('[data-testid="side-panel-head"]');
         const composer = root.querySelector('.chief-composer');
         const title = root.querySelector('[data-testid="task-stream-title"]');
+        const status = root.querySelector('[data-testid="task-stream-status"]');
+        const chip = head?.querySelector('[data-testid="composer-model-chip"]') ?? null;
         return {
+          viewWidth: root.getBoundingClientRect().width,
           titleWidth: title?.getBoundingClientRect().width ?? 0,
+          clippedStatus: [status, ...(status?.querySelectorAll('*') ?? [])]
+            .filter((el): el is Element => el !== null && el.scrollWidth > el.clientWidth + 0.5)
+            .map((el) => el.tagName.toLowerCase()),
+          chip: chip === null ? null : { width: chip.getBoundingClientRect().width, height: chip.getBoundingClientRect().height },
           head: outside(head, head?.children ?? []),
           composer: outside(composer, composer?.querySelectorAll('button, [data-testid]') ?? []),
         };
       });
       expect(measured.head).toEqual([]);
       expect(measured.composer).toEqual([]);
-      expect(measured.titleWidth).toBeGreaterThanOrEqual(96);
-      await expect(view.getByTestId('task-stream-status')).toContainText(locale === 'en' ? 'Ready' : '待合并');
+      expect(measured.clippedStatus).toEqual([]);
+      expect(measured.titleWidth).toBeGreaterThanOrEqual(40);
+      if (size.drawer !== null) expect(measured.viewWidth).toBeLessThanOrEqual(360);
+      if (!phone) {
+        expect(measured.chip).not.toBeNull();
+        expect(Math.round(measured.chip?.width ?? 0)).toBe(Math.round(measured.chip?.height ?? -1));
+      }
     });
   }
 }

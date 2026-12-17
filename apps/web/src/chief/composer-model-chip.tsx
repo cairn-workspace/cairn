@@ -133,7 +133,10 @@ function ModelPicker({
       </span>
       <ChevronsUpDown
         aria-hidden
-        className="size-3.5 flex-none text-content-secondary"
+        className={cn(
+          'size-3.5 flex-none text-content-secondary',
+          mark === 'compact' && 'hidden @[24rem]/task-view:block',
+        )}
         strokeWidth={1.75}
       />
     </>
