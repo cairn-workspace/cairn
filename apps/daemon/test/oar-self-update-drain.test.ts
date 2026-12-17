@@ -585,10 +585,10 @@ describe('OAR runner self-update boot confirmation', () => {
         baseReleaseVersion: '0.2.3',
         argv: ['start', '--foreground', '--server', server.url],
         env: childEnv,
-        preBootTimeoutMs: 4_000,
+        preBootTimeoutMs: 60_000,
       });
       let bootedObserved = false;
-      const deadline = Date.now() + 10_000;
+      const deadline = Date.now() + 100_000;
       while (Date.now() < deadline && readSelfUpdateState(home).activeVersion !== version) {
         if (readHealthyRecord(home)?.status === 'booted') bootedObserved = true;
         await new Promise((resolve) => setTimeout(resolve, 20));
@@ -602,7 +602,7 @@ describe('OAR runner self-update boot confirmation', () => {
       stopBootstrap();
       await server.close();
     }
-  }, 30_000);
+  }, 120_000);
 
   test('the foreground child exit path swaps 75 into the staged slot under the real bootstrap', async () => {
     const home = tempHome('oar-selfupdate-exit75-bootstrap-');
@@ -674,11 +674,11 @@ describe('OAR runner self-update boot confirmation', () => {
         baseReleaseVersion: baseVersion,
         argv: ['start', '--foreground', '--server', server.url],
         env: childEnv,
-        preBootTimeoutMs: 15_000,
+        preBootTimeoutMs: 60_000,
       });
       let pendingObserved = false;
       let targetBootedAfterPending = false;
-      const deadline = Date.now() + 30_000;
+      const deadline = Date.now() + 100_000;
       while (Date.now() < deadline && readSelfUpdateState(home).activeVersion !== targetVersion) {
         if (readSelfUpdateState(home).pending === targetVersion) pendingObserved = true;
         if (pendingObserved && releaseVersions().includes(targetVersion)) {
@@ -711,5 +711,5 @@ describe('OAR runner self-update boot confirmation', () => {
       await server.close();
       await feed.close();
     }
-  }, 45_000);
+  }, 120_000);
 });

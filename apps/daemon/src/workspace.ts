@@ -11,7 +11,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import {
   type BoundGitCredentials,
   BRIEF_MARKER_BEGIN,
@@ -1009,7 +1009,16 @@ export class WorkspaceManager implements WorktreeOps {
 }
 
 function isWorktreeDir(dir: string): boolean {
-  return existsSync(join(dir, '.git'));
+  const gitPath = join(dir, '.git');
+  let stat: ReturnType<typeof statSync>;
+  try {
+    stat = statSync(gitPath);
+  } catch {
+    return false;
+  }
+  if (stat.isDirectory()) return true;
+  const pointer = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(gitPath, 'utf8'));
+  return pointer?.[1] !== undefined && existsSync(resolve(dir, pointer[1]));
 }
 
 function isProjectCloneDir(dir: string): boolean {

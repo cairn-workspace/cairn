@@ -3,6 +3,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   utimesSync,
   writeFileSync,
@@ -123,6 +124,28 @@ describe('s302: workspace reaper TTL, patch-equivalence, orphan cleanup, and log
     expect(existsSync(join(projectDir, 'repo'))).toBe(true);
     expect(existsSync(oldActive)).toBe(true);
     expect(existsSync(freshNonGit)).toBe(true);
+  }, 30_000);
+
+  test('sweeps an expired checkout whose worktree admin entry is gone instead of failing git status on it every pass', async () => {
+    const prepared = await ws.prepare(prepareInput(SESSION_A));
+    const adminDir = join(root, PROJECT_ID, 'repo', '.git', 'worktrees', SESSION_A);
+    expect(existsSync(adminDir)).toBe(true);
+    rmSync(adminDir, { recursive: true, force: true });
+    const now = Date.now();
+    const expired = new Date(now - 26 * HOUR_MS);
+    utimesSync(prepared.cwd, expired, expired);
+
+    expect(ws.listConversationWorkspaces(root)).not.toContain(SESSION_A);
+    const removed = await ws.cleanupOrphans({
+      workspacesRoot: root,
+      ttlMs: DAY_MS,
+      now,
+      activeConversationIds: [],
+    });
+
+    expect(removed).toContain(SESSION_A);
+    expect(existsSync(prepared.cwd)).toBe(false);
+    expect(logger.lines.filter((line) => line.includes('orphan cleanup failed'))).toEqual([]);
   }, 30_000);
 
   test('reclaims clean finished worktree immediately when its unpushed commit is patch-equivalent on origin/main (git cherry)', async () => {
