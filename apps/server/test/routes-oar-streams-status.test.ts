@@ -1,6 +1,6 @@
-import type { OarSessionStatus } from '@cairn/shared';
+import type { MachineCapabilities, OarSessionStatus } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 import {
   chiefMessage as chiefMessageTable,
   machine as machineTable,
@@ -9,10 +9,11 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
+import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
 import { askQuestionContentOf } from '../src/services/chief-question-store.js';
 import { oarApprovalCardId } from '../src/services/oar-control-plane-hooks.js';
 import { providerQuotaCooldownUntil } from '../src/services/oar-worker-dispatch.js';
-import { bootServer, insertMachine } from './helpers.js';
+import { bootServer, insertMachine, req } from './helpers.js';
 
 describe('routes-oar-streams worker status sync and quota exit', () => {
   test.each([
@@ -149,4 +150,172 @@ describe('routes-oar-streams worker status sync and quota exit', () => {
       }
     },
   );
+});
+
+describe('PUT /api/oar/sessions/:id/model handoff rules', () => {
+  function seedRunner(s: ReturnType<typeof bootServer>) {
+    const now = Date.now();
+    const machineId = insertMachine(s, { name: 'runner-model-put' });
+    const capabilities: MachineCapabilities = {
+      mcpServers: [],
+      skills: [],
+      runnerProtocolVersion: 6,
+      runtimes: [
+        {
+          runtime: 'claude',
+          installState: 'available',
+          installable: true,
+          authState: 'logged_in',
+          models: [{ id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6' }],
+          probedAt: now,
+        },
+        {
+          runtime: 'codebuddy',
+          installState: 'available',
+          installable: true,
+          authState: 'logged_in',
+          models: [{ id: 'hy4flash-free', name: 'HY4 Flash Free' }],
+          probedAt: now,
+        },
+      ],
+      accounts: {
+        claude: {
+          activeAccountId: 'acct-claude',
+          accounts: [{ id: 'acct-claude', label: 'Claude', state: 'signed-in', paused: false }],
+        },
+        codebuddy: {
+          activeAccountId: 'acct-cb',
+          accounts: [{ id: 'acct-cb', label: 'CodeBuddy', state: 'signed-in', paused: false }],
+        },
+      },
+    };
+    s.db
+      .update(machineTable)
+      .set({ online: true, lastSeenAt: now, capabilities })
+      .where(eq(machineTable.id, machineId))
+      .run();
+    return machineId;
+  }
+
+  test('hands off immediately when rate_limited session switches to a different model', async () => {
+    const s = bootServer({ authToken: null });
+    onTestFinished(() => s.dispose());
+    const machineId = seedRunner(s);
+    const events: Array<Record<string, unknown>> = [];
+    s.machineHub.subscribeMachine(s.team.id, machineId, (ev) =>
+      events.push(ev as Record<string, unknown>),
+    );
+    const now = Date.now();
+    const sessionId = 'sess-put-handoff';
+    s.db
+      .insert(sessionTable)
+      .values({
+        id: sessionId,
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'claude',
+        runtimeSessionId: 'native-1',
+        machineId,
+        status: 'rate_limited',
+        runEpoch: 1,
+        nextGlobalSeq: 1,
+        epochCursors: {},
+        checkpointEveryRecords: 1000,
+        createdAt: now - 5_000,
+        updatedAt: now - 1_000,
+      })
+      .run();
+
+    const res = await req(s.app, 'PUT', `/api/oar/sessions/${sessionId}/model`, {
+      model: { provider: 'codebuddy', modelId: 'hy4flash-free', thinkingLevel: null },
+    });
+    expect(res.status).toBe(200);
+    const updated = s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get();
+    expect(updated?.status).toBe('opening');
+    expect(updated?.runtime).toBe('codebuddy');
+    expect(updated?.runEpoch).toBe(2);
+    expect(events.some((ev) => ev.type === 'oar.worker' && ev.sessionId === sessionId)).toBe(true);
+  });
+
+  test('does not hand off when rate_limited session receives the same unchanged model', async () => {
+    const s = bootServer({ authToken: null });
+    onTestFinished(() => s.dispose());
+    const machineId = seedRunner(s);
+    const events: Array<Record<string, unknown>> = [];
+    s.machineHub.subscribeMachine(s.team.id, machineId, (ev) =>
+      events.push(ev as Record<string, unknown>),
+    );
+    const now = Date.now();
+    const sessionId = 'sess-put-unchanged';
+    s.db
+      .insert(sessionTable)
+      .values({
+        id: sessionId,
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'codebuddy',
+        runtimeSessionId: 'native-2',
+        machineId,
+        status: 'rate_limited',
+        runEpoch: 1,
+        nextGlobalSeq: 1,
+        epochCursors: {},
+        checkpointEveryRecords: 1000,
+        createdAt: now - 5_000,
+        updatedAt: now - 1_000,
+      })
+      .run();
+    oarStreamStoreOf(s.ctx).writeSessionMetadata(sessionId, {
+      model: 'hy4flash-free',
+      modelChoice: { provider: 'codebuddy', modelId: 'hy4flash-free', thinkingLevel: null },
+    });
+
+    const res = await req(s.app, 'PUT', `/api/oar/sessions/${sessionId}/model`, {
+      model: { provider: 'codebuddy', modelId: 'hy4flash-free', thinkingLevel: null },
+    });
+    expect(res.status).toBe(200);
+    const updated = s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get();
+    expect(updated?.status).toBe('rate_limited');
+    expect(updated?.runEpoch).toBe(1);
+    expect(events.some((ev) => ev.type === 'oar.worker')).toBe(false);
+  });
+
+  test('does not hand off when an active non-rate-limited session switches models', async () => {
+    const s = bootServer({ authToken: null });
+    onTestFinished(() => s.dispose());
+    const machineId = seedRunner(s);
+    const events: Array<Record<string, unknown>> = [];
+    s.machineHub.subscribeMachine(s.team.id, machineId, (ev) =>
+      events.push(ev as Record<string, unknown>),
+    );
+    const now = Date.now();
+    const sessionId = 'sess-put-active';
+    s.db
+      .insert(sessionTable)
+      .values({
+        id: sessionId,
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'claude',
+        runtimeSessionId: 'native-3',
+        machineId,
+        status: 'active',
+        runEpoch: 1,
+        nextGlobalSeq: 1,
+        epochCursors: {},
+        checkpointEveryRecords: 1000,
+        createdAt: now - 5_000,
+        updatedAt: now - 1_000,
+      })
+      .run();
+
+    const res = await req(s.app, 'PUT', `/api/oar/sessions/${sessionId}/model`, {
+      model: { provider: 'codebuddy', modelId: 'hy4flash-free', thinkingLevel: null },
+    });
+    expect(res.status).toBe(200);
+    const updated = s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get();
+    expect(updated?.status).toBe('active');
+    expect(updated?.runEpoch).toBe(1);
+    expect(events.some((ev) => ev.type === 'oar.worker')).toBe(false);
+  });
 });
