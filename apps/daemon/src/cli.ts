@@ -12,7 +12,11 @@ import { createRequire as createTsxRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { ensureStandardCliPathsInEnv, probeAllManagedRuntimes } from '@cairn/oar-runtime';
+import {
+  createOarHarnessRegistry,
+  ensureStandardCliPathsInEnv,
+  probeAllManagedRuntimes,
+} from '@cairn/oar-runtime';
 import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
 import {
   askUserQuestionSchema,
@@ -72,7 +76,11 @@ import { yieldToServer } from './priority.js';
 import { ensurePrivateDir } from './private-fs.js';
 import { applyServiceEnv, realServiceHost } from './runner-service.js';
 import { createAcpOarClient, createHomeAcpRuntime } from './runtime/acp/oar-client.js';
-import { buildHelperHostTools, type HelperCrewManager } from './runtime/oar/helper-crew.js';
+import {
+  buildHelperHostTools,
+  HelperCrewManager,
+  type HelperOptionItem,
+} from './runtime/oar/helper-crew.js';
 import { productionOarLifecycleOptions } from './runtime/oar/lifecycle-store.js';
 import type { HostToolDefinition } from './runtime/oar/mcp.js';
 import { runStdioMcpBridge } from './runtime/oar/mcp-bridge.js';
@@ -334,7 +342,6 @@ export function createOarHostTools(
   worker: {
     cwd: string;
     sessionId: string;
-    role?: 'worker' | 'verifier';
     runEpoch: () => number;
     isClosed: () => boolean;
     onSessionClosed: () => void;
@@ -562,94 +569,6 @@ export function createOarHostTools(
         return JSON.stringify(result);
       },
     },
-    {
-      name: 'board_read',
-      alwaysLoad: true,
-      description:
-        'Read append-only peer swarm board messages (#seq, mentions, statusTag, attachments) for this task.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          since: { type: 'integer', minimum: 0 },
-          limit: { type: 'integer', minimum: 1, maximum: 500 },
-        },
-        additionalProperties: false,
-      },
-      invoke: async (args) => {
-        const since =
-          typeof args.since === 'number' && Number.isInteger(args.since) && args.since >= 0
-            ? args.since
-            : undefined;
-        const limit =
-          typeof args.limit === 'number' && Number.isInteger(args.limit) && args.limit >= 1
-            ? Math.min(500, args.limit)
-            : undefined;
-        const result = await transport.post<Record<string, unknown>>(
-          '/api/machine/oar/board/read',
-          {
-            ...sessionBinding(),
-            ...(since !== undefined ? { since } : {}),
-            ...(limit !== undefined ? { limit } : {}),
-          },
-        );
-        return JSON.stringify(result);
-      },
-    },
-    {
-      name: 'board_post',
-      alwaysLoad: true,
-      description:
-        'Post a message to this task peer swarm board (#seq). Authors post @verifier with statusTag "ready"; verifiers post @author with statusTag "bounce" or @chief with statusTag "done".',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          body: { type: 'string', minLength: 1, maxLength: 32000 },
-          mentions: {
-            type: 'array',
-            maxItems: 16,
-            items: { type: 'string', minLength: 1, maxLength: 64 },
-          },
-          statusTag: { type: 'string', enum: ['ready', 'bounce', 'done', 'note'] },
-          attachmentIds: {
-            type: 'array',
-            maxItems: 32,
-            items: { type: 'string', minLength: 1 },
-          },
-          requestId: { type: 'string', minLength: 1 },
-        },
-        required: ['body'],
-        additionalProperties: false,
-      },
-      invoke: async (args) => {
-        const body = typeof args.body === 'string' ? args.body.trim() : '';
-        if (!body) throw new Error('board_post requires a non-empty body');
-        const mentions = Array.isArray(args.mentions)
-          ? args.mentions.filter((m): m is string => typeof m === 'string' && m.trim() !== '')
-          : undefined;
-        const statusTag =
-          args.statusTag === 'ready' ||
-          args.statusTag === 'bounce' ||
-          args.statusTag === 'done' ||
-          args.statusTag === 'note'
-            ? args.statusTag
-            : undefined;
-        const attachmentIds = Array.isArray(args.attachmentIds)
-          ? args.attachmentIds.filter((a): a is string => typeof a === 'string' && a.trim() !== '')
-          : undefined;
-        const result = await transport.post<Record<string, unknown>>(
-          '/api/machine/oar/board/post',
-          {
-            ...sessionBinding(),
-            body,
-            ...(mentions !== undefined ? { mentions } : {}),
-            ...(statusTag !== undefined ? { statusTag } : {}),
-            ...(attachmentIds !== undefined ? { attachmentIds } : {}),
-            clientMessageId: requestIdOf(args),
-          },
-        );
-        return JSON.stringify(result);
-      },
-    },
   ];
   const connectorTools: HostToolDefinition[] = (options?.connectorTools ?? []).map((tool) => ({
     name: tool.name,
@@ -674,9 +593,7 @@ export function createOarHostTools(
           signal: new AbortController().signal,
         });
   const helperTools =
-    worker.role === 'verifier' || options?.helperCrew === undefined
-      ? []
-      : buildHelperHostTools(options.helperCrew);
+    options?.helperCrew === undefined ? [] : buildHelperHostTools(options.helperCrew);
   return [...coreTools, ...connectorTools, ...machineHostTools, ...helperTools].map(guard);
 }
 
@@ -837,19 +754,74 @@ export function foregroundRunnerOptions(
           // Core host tools must still mount.
           connectorTools = [];
         }
+        const helpersEnabled = worker.helperPolicy !== 'none';
+        let helperCrew: HelperCrewManager | undefined;
+        if (helpersEnabled) {
+          const runtimesRegistry = createOarHarnessRegistry();
+          helperCrew = new HelperCrewManager({
+            parentSessionId: worker.sessionId,
+            parentCwd: worker.cwd,
+            subagentsOptions: {
+              cwd: worker.cwd,
+              runtimes: runtimesRegistry,
+            },
+            envForRuntime: (runtimeId) =>
+              isRunnerAccountVendor(runtimeId) ? accounts.resolveProbeEnv(runtimeId) : undefined,
+            listOptions: async (): Promise<readonly HelperOptionItem[]> => {
+              try {
+                const probed = await probeAllManagedRuntimes({
+                  timeoutMs: 5_000,
+                  includeModels: true,
+                  envForRuntime: (runtimeId) =>
+                    isRunnerAccountVendor(runtimeId)
+                      ? accounts.resolveProbeEnv(runtimeId)
+                      : undefined,
+                });
+                return probed
+                  .filter((entry) => entry.installState === 'available')
+                  .map((entry) => ({
+                    runtime: entry.runtime,
+                    available: entry.authState !== 'logged_out',
+                    ...(entry.models !== undefined && entry.models.length > 0
+                      ? { models: entry.models.map((m) => m.id) }
+                      : {}),
+                  }));
+              } catch {
+                return [];
+              }
+            },
+            admitHelper: () => {
+              if (live.isClosed()) {
+                return {
+                  allowed: false,
+                  code: 'session_closed',
+                  reason: 'Parent worker session is closed.',
+                };
+              }
+              return { allowed: true };
+            },
+          });
+          live.onDispose?.(() => helperCrew?.closeAll());
+        }
+        const onSessionClosed = () => {
+          void helperCrew?.closeAll();
+          live.onSessionClosed();
+        };
         return createOarHostTools(
           input.config,
           input.paths,
           {
             cwd: worker.cwd,
             sessionId: worker.sessionId,
-            ...(worker.role !== undefined ? { role: worker.role } : {}),
             runEpoch: live.runEpoch,
             isClosed: live.isClosed,
-            onSessionClosed: live.onSessionClosed,
+            onSessionClosed,
           },
           machineTools,
-          { connectorTools },
+          {
+            connectorTools,
+            ...(helperCrew !== undefined ? { helperCrew } : {}),
+          },
         );
       },
     }),

@@ -23,8 +23,6 @@ import {
   type OarWorkerShipSpec,
   type OarWorkerWorkspace,
   oarWorkerDispatchResponseSchema,
-  PEER_SWARM_AUTHOR_SYSTEM_NOTE,
-  PEER_SWARM_VERIFIER_SYSTEM_NOTE,
   PROVIDER_OAUTH_PRESET_IDS,
   projectMergeConfigSchema,
   RETRY_PARKED_MARK,
@@ -35,7 +33,6 @@ import {
   type SecretBox,
   type StreamRecord,
   type TodoRecord,
-  VERIFIER_DISALLOWED_TOOLS,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -52,7 +49,6 @@ import {
   session,
   team,
   todo,
-  todoSwarmState,
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
@@ -61,6 +57,7 @@ import { restoreChiefWatchForWorkerSession } from './chief/watch-store.js';
 import { coalesceClientMessage } from './client-message.js';
 import { harnessRuntimeForTeamProvider, missingCapabilityItems } from './dispatch-eligibility.js';
 import { projectRepoRef, readLocalCheckoutOriginUrl } from './git.js';
+import { DEFAULT_HELPER_POLICY } from './hierarchical-workers.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import { StreamSequenceConflictError, StreamSequenceGapError } from './oar-stream-store.js';
@@ -451,7 +448,6 @@ export function runnersInProtocolWindow<T extends RunnerRow>(connected: readonly
 
 /** Owner dispatch may scope a worker to a project; instructions travel append-only. */
 export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
-  role?: 'worker' | 'verifier';
   workspaceOverride?: OarWorkerWorkspace;
   projectId?: string;
   parentChiefThreadId?: string | null;
@@ -463,7 +459,6 @@ export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
   routeOverrideModel?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
   /** Internal: false when the prompt is model-authored (Coordinator dispatch), so it grants nothing. */
   grantPromptAttachments?: boolean;
-  peerSwarmAuthor?: boolean;
 };
 
 function sessionRow(db: Db, sessionId: string): SessionRow | undefined {
@@ -1180,7 +1175,6 @@ export function buildOarWorkerEventPlan(
     accountId?: string | undefined;
     ship?: OarWorkerShipSpec | undefined;
     helperPolicy?: HelperPolicy | undefined;
-    peerSwarmAuthor?: boolean | undefined;
   },
 ): { event: MachineOarWorkerEvent; recordMetadata: () => void } {
   const row = deps.db
@@ -1204,9 +1198,7 @@ export function buildOarWorkerEventPlan(
       ? { model: canonicalHarnessWireModel(input.runtime, resolvedRaw.model) }
       : {}),
   };
-  const isVerifier = row.kind === 'verifier';
-  const effectiveWorkspaceOverride =
-    input.workspaceOverride ?? (isVerifier ? existingMeta?.workspace : undefined);
+  const effectiveWorkspaceOverride = input.workspaceOverride;
   const placement =
     effectiveWorkspaceOverride !== undefined
       ? ({ kind: 'repo-worktree', workspace: effectiveWorkspaceOverride } as const)
@@ -1215,12 +1207,13 @@ export function buildOarWorkerEventPlan(
           projectId: input.projectId,
         });
   const projectId = input.projectId;
-  const effectiveHelperPolicy = isVerifier ? 'none' : input.helperPolicy;
+  const effectiveHelperPolicy: HelperPolicy =
+    row.kind === 'worker' ? (input.helperPolicy ?? DEFAULT_HELPER_POLICY) : 'none';
   const promptContext = buildOarAppendSystemPrompt(deps.db, {
     teamId: row.teamId,
     agentId: null,
     projectId,
-    ...(effectiveHelperPolicy !== undefined ? { helperPolicy: effectiveHelperPolicy } : {}),
+    helperPolicy: effectiveHelperPolicy,
   });
   const skillsDir = deps.dataDir ? join(deps.dataDir, 'skills') : null;
   const localSkills = skillsDir && existsSync(skillsDir) ? scanLocalSkills(skillsDir) : [];
@@ -1233,18 +1226,8 @@ export function buildOarWorkerEventPlan(
     },
   );
   const lazySkillsBlock = buildLazySkillsIndexBlock(enabledSkills);
-  const peerSwarmNote = isVerifier
-    ? PEER_SWARM_VERIFIER_SYSTEM_NOTE
-    : input.peerSwarmAuthor === true ||
-        deps.db
-          .select({ todoId: todoSwarmState.todoId })
-          .from(todoSwarmState)
-          .where(eq(todoSwarmState.authorSessionId, input.sessionId))
-          .get() !== undefined
-      ? PEER_SWARM_AUTHOR_SYSTEM_NOTE
-      : null;
   const baseAppendPrompt =
-    [promptContext.appendSystemPrompt, peerSwarmNote, lazySkillsBlock]
+    [promptContext.appendSystemPrompt, lazySkillsBlock]
       .filter((part): part is string => Boolean(part?.trim()))
       .join('\n\n') || null;
   const appendSystemPrompt = UI_PROTOTYPE_PROMPT_RE.test(input.prompt)
@@ -1278,9 +1261,7 @@ export function buildOarWorkerEventPlan(
     ...(resolved.accountId !== undefined ? { accountId: resolved.accountId } : {}),
     ...(deps.commitIdentity !== undefined ? { commitIdentity: deps.commitIdentity } : {}),
     ...(input.ship !== undefined ? { ship: input.ship } : {}),
-    ...(isVerifier
-      ? { role: 'verifier' as const, disallowedTools: [...VERIFIER_DISALLOWED_TOOLS] }
-      : {}),
+    helperPolicy: effectiveHelperPolicy,
   });
   return {
     event,
@@ -1690,7 +1671,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
     `oar-worker-dispatch:${deps.teamId}`,
     body.clientMessageId,
     async () => {
-      const dispatchRole = body.role === 'verifier' ? 'verifier' : 'worker';
+      const dispatchRole = 'worker' as const;
       const existing =
         body.clientMessageId === undefined
           ? undefined
@@ -1832,7 +1813,6 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         ...(route.effort !== undefined ? { effort: route.effort } : {}),
         accountId: effectiveAccountId,
         ...(body.helperPolicy !== undefined ? { helperPolicy: body.helperPolicy } : {}),
-        ...(body.peerSwarmAuthor !== undefined ? { peerSwarmAuthor: body.peerSwarmAuthor } : {}),
       });
       if (rateLimited !== undefined) {
         if (deps.applyQuotaWait !== undefined && rateLimited.vendor !== null) {

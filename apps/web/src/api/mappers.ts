@@ -72,7 +72,6 @@ import {
   unwrapCairnToolCall,
   visibleChiefMessageText,
 } from '@cairn/shared';
-import { relativeTime } from '../board/rel-time.js';
 import { formatRetryWhen } from '../board/retry-copy.js';
 import {
   type ChiefContent,
@@ -82,7 +81,6 @@ import {
   type ChiefToolRow,
   type TodoRecord as DisplayTodo,
   todoFailureFields,
-  type UsageCostContent,
 } from '../fixtures/records.js';
 import { formatClockTime } from '../lib/date-format.js';
 import { activityLabel } from './activity.js';
@@ -339,7 +337,6 @@ export function toDisplayTodo(w: WireTodo): DisplayTodo {
     ...(w.routeOverride !== undefined ? { routeOverride: w.routeOverride } : {}),
     ...(w.execution !== undefined ? { execution: w.execution } : {}),
     ...(w.ship != null ? { ship: w.ship } : {}),
-    ...(w.swarm != null ? { swarm: w.swarm } : {}),
   };
 }
 

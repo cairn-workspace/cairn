@@ -37,6 +37,8 @@ const RETIRED_TABLES = [
   'devin_subscription',
   'antigravity_subscription',
   'agent_profile',
+  'todo_board_message',
+  'todo_swarm_state',
 ];
 
 const RETIRED_TABLE_SET = new Set(RETIRED_TABLES);
@@ -53,8 +55,6 @@ const SCHEMA_TABLES = [
   'session',
   'stream_checkpoint',
   'helper_report',
-  'todo_board_message',
-  'todo_swarm_state',
   'team_global_instructions',
 ].filter((name) => !RETIRED_TABLE_SET.has(name));
 

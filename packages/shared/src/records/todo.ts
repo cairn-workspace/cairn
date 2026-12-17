@@ -9,7 +9,6 @@ import { routeOverrideSchema } from './routing-rule.js';
 import { quotaWaitSchema } from './step.js';
 import { oarStructuredErrorSchema, taskShipSchema } from './stream.js';
 import { type TaskDecision, taskDecisionSchema, taskRequestSchema } from './task-request.js';
-import { todoSwarmSummarySchema } from './todo-board.js';
 import { contextCacheSchema } from './token-usage.js';
 
 export const buildHistoryEntrySchema = z.object({
@@ -175,7 +174,6 @@ export const todoRecordSchema = z.object({
   decisions: z.array(taskDecisionSchema).optional(),
   routeOverride: routeOverrideSchema.nullable().optional(),
   execution: todoExecutionSchema.optional(),
-  swarm: todoSwarmSummarySchema.nullable().optional(),
   ship: taskShipSchema.nullable().optional(),
   request: z
     .lazy(() => taskRequestSchema)

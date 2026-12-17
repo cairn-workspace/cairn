@@ -13,7 +13,6 @@ import {
 } from '@cairn/oar-runtime';
 import {
   chiefIdFormat,
-  classifyTodoSwarmTier,
   derivePlaceholderTitle,
   type GitIdentity,
   imPlatformOfTranscriptRow,
@@ -81,7 +80,6 @@ import type { MachineWakeHub } from './machine-wake-hub.js';
 import { connectorSlugs } from './mcp-servers.js';
 import { readMemoryDocument } from './memory-files.js';
 import { executeMemorySearchTool, executeMemoryWriteTool } from './memory-tools-vnext.js';
-import { seedTodoPeerSwarmOnDispatch } from './oar-peer-swarm.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import {
   dispatchOarWorker,
@@ -98,6 +96,7 @@ import {
   readSkillFile,
   scanLocalSkills,
 } from './skills.js';
+import { startOarSessionShip } from './task-ship.js';
 import { getTodo } from './todo-read.js';
 import { createAutonomousTodo, setTodoArchived } from './todos.js';
 import {
@@ -199,6 +198,7 @@ export interface CoordinatorMcpDeps {
 export const COORDINATOR_CORE_TOOL_NAMES = [
   'dispatch_task',
   'steer_task',
+  'ship_task',
   'stop_task',
   'inspect_task',
   'archive_todos',
@@ -1151,7 +1151,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             type: 'string',
             enum: ['inherit', 'none'],
             description:
-              'Optional task-level helper policy: inherit (default, Worker may call helpers) or none (disable call_helper for this task).',
+              'Optional task-level helper policy: omit (defaults to inherit, Worker inspects the code and decides based on task difficulty) for normal tasks; set to "none" ONLY for obviously trivial 1-step micro-tasks (typo, 1-line copy tweak, simple Q&A/lookup).',
           },
           todoId: {
             type: 'string',
@@ -1308,25 +1308,9 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           ...(targetTodo?.spec ? [targetTodo.spec] : []),
         ];
 
-        const peerSwarmAuthor =
-          targetTodo !== null
-            ? classifyTodoSwarmTier({
-                output: targetTodo.output,
-                hasRepoWorkspace: Boolean(resolvedProject?.repoKind),
-                title: targetTodo.title,
-                spec: targetTodo.spec,
-              }) !== null
-            : classifyTodoSwarmTier({
-                output: 'code',
-                hasRepoWorkspace: Boolean(resolvedProject?.repoKind),
-                ...(title !== undefined ? { title } : {}),
-                spec: storedPrompt,
-              }) !== null;
-
         const dispatched = await dispatchOarWorker(dispatchDeps, {
           prompt: workerPrompt,
           parentChiefThreadId: deps.threadId ?? null,
-          ...(peerSwarmAuthor ? { peerSwarmAuthor: true } : {}),
           ...(projectId !== undefined ? { projectId } : {}),
           ...(machineId !== undefined ? { machineId } : {}),
           ...(accountId !== undefined ? { accountId } : {}),
@@ -1369,16 +1353,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           ...(targetTodoId !== undefined ? { targetTodoId } : {}),
           ...(routeOverrideUpdate !== undefined ? { routeOverrideUpdate } : {}),
         });
-        if (linkedTodo !== null) {
-          const hasRepoWorkspace =
-            deps.store.readSessionMetadata(dispatched.workerSessionId)?.workspace !== undefined ||
-            Boolean(resolvedProject?.repoKind);
-          seedTodoPeerSwarmOnDispatch(deps.db, {
-            todo: linkedTodo,
-            authorSessionId: dispatched.workerSessionId,
-            hasRepoWorkspace,
-          });
-        }
         const todoResult =
           linkedTodo !== null
             ? {
@@ -1548,6 +1522,35 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             mode: 'followup_queued',
             machineName: machineNameOf(machineId),
           }),
+        };
+      },
+    },
+    {
+      name: 'ship_task',
+      description:
+        'Merge/ship a finished project task Worker session into its target branch (atomic local merge into baseBranch for local repos, or push/PR for GitHub repos). Use this whenever the owner asks to merge/ship a completed task.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sessionId: { type: 'string' },
+        },
+        required: ['sessionId'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const targetSessionId = str(args, 'sessionId');
+        if (!targetSessionId) throw new HttpError(400, 'ship_task requires sessionId');
+        const result = await startOarSessionShip(dispatchDeps, targetSessionId);
+        reopenSteeredTodo(targetSessionId);
+        restoreChiefWatchForWorkerSession(
+          { db: deps.db },
+          { teamId: deps.teamId, sessionId: targetSessionId, threadId: deps.threadId },
+        );
+        return {
+          ok: true,
+          shipId: result.shipId,
+          sessionId: targetSessionId,
+          summary: `Started ship/merge turn (${result.shipId}) for worker session ${targetSessionId}; end your turn to wait for completion.`,
         };
       },
     },

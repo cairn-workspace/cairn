@@ -1,10 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { mockLive, PROJECT, TASK, taskEntry, THREAD } from './chief-home-mock';
 
-// 「合并」 on a finished task (s133, Amp's Ship): the task's changes sit above its composer with 「合并」 as their action.
-// Pressing it calls `POST /api/oar/sessions/:id/ship`; the task's `ship` arrives on its todo through the team stream and
-// the same place shows shipping, shipped (or the PR it fell back to) and failed; a 409 says its reason in plain words.
-
 const SESSION = TASK.latestBuildId;
 const BRANCH = `cairn/task-${SESSION}`;
 const HEAD = '3f9c2ab71d04e6b5c8a9f0e1d2c3b4a5f6e7d8c9';
@@ -97,27 +93,21 @@ async function emitTodo(page: Page, todo: Record<string, unknown>) {
 const ship = (page: Page) => page.getByTestId('task-ship');
 const shipButton = (page: Page) => ship(page).getByTestId('task-ship-button');
 
-test('a finished task offers 合并 with its changes, and its ship shows shipping, then shipped with the short SHA', async ({ page }) => {
-  const server = await mount(page);
+test('a finished task shows read-only changes and follows conversational merge to shipped with the short SHA', async ({ page }) => {
+  await mount(page);
   await openTask(page);
   await expect(ship(page)).toHaveAttribute('data-state', 'ready');
   await expect(ship(page).getByTestId('task-ship-summary')).toHaveText('3 个文件 · 合并到 main');
+  await expect(shipButton(page)).toHaveCount(0);
   // The receipt is the changes above the composer now, not a 「调用了 git_receipt」 step in the conversation.
   await expect(page.getByTestId('task-stream-panel').getByText('git_receipt')).toHaveCount(0);
   await ship(page).getByTestId('task-ship-files').click();
   await expect(ship(page).getByTestId('task-ship-file')).toHaveCount(3);
 
-  await shipButton(page).click();
-  await expect(shipButton(page)).toHaveText('正在合并');
-  await expect(shipButton(page)).toHaveAttribute('aria-disabled', 'true');
-  await shipButton(page).click({ force: true });
-  await expect.poll(() => server.posts).toBe(1);
-
   await emitTodo(page, { ...FINISHED, phase: 'building', v: 2, ship: { state: 'shipping', target: 'main', at: Date.now() } });
   await expect(ship(page)).toHaveAttribute('data-state', 'shipping');
-  await expect(shipButton(page)).toHaveText('正在合并');
-  await shipButton(page).click({ force: true });
-  expect(server.posts).toBe(1);
+  await expect(ship(page).getByTestId('task-ship-summary')).toHaveText('3 个文件 · 正在合并到 main');
+  await expect(shipButton(page)).toHaveCount(0);
 
   await emitTodo(page, {
     ...FINISHED,
@@ -192,8 +182,8 @@ test('the ship turn reads as 开始合并, not as a message the owner wrote', as
   await expect(page.getByTestId('chief-note').filter({ hasText: '开始合并' })).toBeVisible();
 });
 
-test('a failed ship says why in plain words and 重试 ships again', async ({ page }) => {
-  const server = await mount(page, {
+test('a failed ship says why in plain words without an interactive retry button', async ({ page }) => {
+  await mount(page, {
     todo: {
       ...FINISHED,
       ship: { state: 'failed', target: 'main', reason: '本地仓库工作区存在未提交改动，已拒绝合并以保护当前工作区。', at: Date.now() },
@@ -203,42 +193,10 @@ test('a failed ship says why in plain words and 重试 ships again', async ({ pa
   await expect(ship(page)).toHaveAttribute('data-state', 'failed');
   await expect(ship(page).getByTestId('task-ship-summary')).toHaveText('未能合并到 main');
   await expect(ship(page).getByTestId('task-ship-reason')).toHaveText('本地仓库工作区存在未提交改动，已拒绝合并以保护当前工作区。');
-  await expect(shipButton(page)).toHaveText('重试');
-  await shipButton(page).click();
-  await expect.poll(() => server.posts).toBe(1);
+  await expect(shipButton(page)).toHaveCount(0);
 });
 
-const REASONS: [string, string][] = [
-  ['not-a-project-task', '这个任务不属于带仓库的项目，无法合并'],
-  ['no-git-workspace', '这个任务的 Git 工作区已不存在，无法合并'],
-  ['nothing-to-ship', '暂无需要合并的改动'],
-  ['already-shipping', '这个任务已在合并中'],
-  ['session-running', '任务运行结束后才能合并'],
-];
-
-for (const [reason, words] of REASONS)
-  test(`a refused ship (${reason}) says why in plain words`, async ({ page }) => {
-    const server = await mount(page);
-    server.reply = { status: 409, body: { error: 'conflict', reason } };
-    await openTask(page);
-    await shipButton(page).click();
-    await expect(ship(page).getByTestId('task-ship-summary')).toHaveText(words);
-    expect(server.posts).toBe(1);
-  });
-
-test('合并 waits, with the reason on hover, while the task runs again', async ({ page }) => {
-  const server = await mount(page, {
-    records: [...FINISHED_RECORDS, record(5, 'user', { text: '空列提示也改一下' }, 2), record(6, 'lifecycle', { event: 'control_accepted' }, 2)],
-  });
-  await openTask(page);
-  await expect(shipButton(page)).toHaveAttribute('aria-disabled', 'true');
-  await shipButton(page).hover();
-  await expect(page.locator('[data-slot="tooltip-content"]')).toHaveText('任务运行结束后才能合并');
-  await shipButton(page).click({ force: true });
-  expect(server.posts).toBe(0);
-});
-
-test('合并 is absent when the task left nothing to ship', async ({ page }) => {
+test('change summary is absent when the task left nothing to ship', async ({ page }) => {
   await mount(page, {
     records: [
       FINISHED_RECORDS[0],

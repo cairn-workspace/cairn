@@ -11,6 +11,7 @@ import {
   startOarWorkerMachineStream,
 } from '../../apps/daemon/src/runtime/oar/worker-stream.js';
 import { project } from '../../apps/server/src/db/schema.js';
+import { buildWorkerHelperInstructions } from '../../apps/server/src/services/hierarchical-workers.js';
 import { buildOarAppendSystemPrompt } from '../../apps/server/src/services/oar-control-plane-hooks.js';
 import { bootRealServer, type RealServer, waitFor } from './helpers.js';
 
@@ -199,14 +200,15 @@ test('server dispatch keeps appendSystemPrompt across machine SSE and the daemon
     .insert(project)
     .values({ id: projectId, name: 'Append Prompt', teamId: server.teamId, instructions })
     .run();
-  const expected = buildOarAppendSystemPrompt(server.db, {
+  const baseAppend = buildOarAppendSystemPrompt(server.db, {
     teamId: server.teamId,
     agentId: null,
     projectId,
   }).appendSystemPrompt;
-  if (expected === null)
+  if (baseAppend === null)
     throw new Error('expected project instructions to produce an append prompt');
-  expect(expected).toContain(instructions);
+  expect(baseAppend).toContain(instructions);
+  const expected = `${baseAppend}\n\n${buildWorkerHelperInstructions('inherit')}`;
 
   const fakeSession = new MockOarSession();
   const fakeRuntime = createFakeRuntimeClient(fakeSession);

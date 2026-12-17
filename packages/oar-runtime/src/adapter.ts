@@ -8,8 +8,28 @@ import {
   type MachineOarWorkerEvent,
   redactSecrets,
   type StreamRecordInput,
-  VERIFIER_DISALLOWED_TOOLS,
 } from '@cairn/shared';
+
+export const VERIFIER_DISALLOWED_TOOLS = [
+  'Write',
+  'Edit',
+  'MultiEdit',
+  'NotebookEdit',
+  'apply_patch',
+  'write_file',
+  'edit_file',
+  'create_file',
+  'delete_file',
+  'replace_in_file',
+  'str_replace_editor',
+  'call_helper',
+  'send_helper',
+  'merge_helper',
+  'stop_helper',
+] as const;
+
+export const VERIFIER_READONLY_TOOLS = VERIFIER_DISALLOWED_TOOLS;
+
 import { resolveOarHarnessRuntime } from './harness-registry.js';
 import {
   type OarBufferedRecord,
@@ -550,6 +570,7 @@ export function createOarWorkerLifecycle(
 export type OarWorkerRunInput = Omit<MachineOarWorkerEvent, 'type' | 'runtime'> & {
   readonly runtime?: HarnessRuntime;
   readonly cwd?: string;
+  readonly role?: 'worker' | 'verifier';
   readonly worktreeBoundary?: OarWorktreeBoundary;
   readonly promptImages?: readonly InputImage[];
   /** Optional human-readable task/session name surfaced in native runtime UIs (OAR O7). */
@@ -565,6 +586,7 @@ export interface OarWorkerHostToolsLive {
   readonly isClosed: () => boolean;
   /** A host-tool request was refused as closed; abort the live turn once. */
   readonly onSessionClosed: () => void;
+  readonly onDispose?: (cleanup: () => Promise<void> | void) => void;
 }
 
 export interface OarWorkerHostToolsBridgeOptions {
@@ -1108,6 +1130,7 @@ export async function runOarWorkerSession(
   let voyageRecorder: VoyageRecorder | undefined;
   let hostToolsBridge: HostToolsBridge | HttpHostToolsBridge | undefined;
   const stdioMcpProxies: StdioMcpProxy[] = [];
+  const hostToolsCleanups: Array<() => Promise<void> | void> = [];
   // An unsupported `appendSystemPrompt` is recorded before the lifecycle exists, then
   // replayed into the epoch the lifecycle actually runs (a resumed epoch may differ).
   const openDropParts: OarStreamRecordPart[] = [];
@@ -1334,11 +1357,14 @@ export async function runOarWorkerSession(
     const mcpServers = buildCredentialFreeMcpServers(options.mcpServers ?? []);
     const bridgeOptions = options.hostToolsBridge;
     if (bridgeOptions !== undefined) {
-      const live = {
+      const live: OarWorkerHostToolsLive = {
         runEpoch: () => lifecycle?.runEpoch ?? input.runEpoch,
         isClosed: () => options.control?.closed === true,
         onSessionClosed: () => {
           void options.control?.stopClosed();
+        },
+        onDispose: (cleanup) => {
+          hostToolsCleanups.push(cleanup);
         },
       };
       const baseTools =
@@ -2073,6 +2099,7 @@ export async function runOarWorkerSession(
       unackedRecords: pump?.unackedRecords ?? [],
     };
   } finally {
+    await Promise.allSettled(hostToolsCleanups.map((cleanup) => Promise.resolve(cleanup())));
     await hostToolsBridge?.close();
     await Promise.allSettled(stdioMcpProxies.map((proxy) => proxy.close()));
   }

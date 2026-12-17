@@ -120,13 +120,13 @@ describe('s176-merge-is-a-prompt', () => {
       projectId: null,
     });
     expect(typeof appendPrompt).toBe('string');
-    expect(appendPrompt).toContain('steer_task');
+    expect(appendPrompt).toContain('ship_task');
     expect(appendPrompt).toContain('### Project: cairn');
     expect(appendPrompt).toContain('ship-cairn-task.mjs');
     expect(appendPrompt).toContain('### Project: local-app (id: proj-local, base: main)');
     expect(appendPrompt).toContain('完成后按本项目的合并说明合并');
     expect(appendPrompt).toContain(
-      'NEVER send or append any merge/ship instruction unless the user explicitly asked',
+      'NEVER call `ship_task` or send/append any merge/ship instruction unless the user explicitly asked',
     );
     expect(appendPrompt).not.toContain('notes-no-repo');
     expect(appendPrompt).not.toContain('archived-repo');

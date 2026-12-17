@@ -4,6 +4,7 @@ import type { AppContext } from '../src/context.js';
 import { chiefMessage, machine as machineTable, notification, project } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { askQuestionContentOf } from '../src/services/chief-question-store.js';
+import { buildWorkerHelperInstructions } from '../src/services/hierarchical-workers.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const hookFaults = vi.hoisted(() => ({ question: false, lifecycle: false }));
@@ -270,7 +271,7 @@ describe('OAR T3.1 live control-plane hooks', () => {
     }
   });
 
-  test('a worker dispatch without a projectId sends no append instructions', async () => {
+  test('a worker dispatch without a projectId sends no project append instructions (only default helper rubric)', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const machineId = insertMachine(s, { name: 't31-no-project' });
@@ -290,7 +291,10 @@ describe('OAR T3.1 live control-plane hooks', () => {
       });
       expect(response.status).toBe(200);
       expect(events).toHaveLength(1);
-      expect(events[0]).not.toHaveProperty('appendSystemPrompt');
+      expect(events[0]).toMatchObject({
+        helperPolicy: 'inherit',
+        appendSystemPrompt: buildWorkerHelperInstructions('inherit'),
+      });
     } finally {
       release();
     }

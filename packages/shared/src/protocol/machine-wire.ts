@@ -22,6 +22,7 @@ import { MAX_COMPUTER_SKILL_FILES, MAX_COMPUTER_SKILLS } from '../records/skill.
 import { stepActivityReportSchema, stepRecordSchema } from '../records/step.js';
 import {
   harnessRuntimeSchema,
+  helperPolicySchema,
   oarSessionStatusSchema,
   oarWorkerDispatchRequestSchema,
   oarWorkerInputRequestSchema,
@@ -489,8 +490,6 @@ export const oarWorkerLocalWorkspaceSchema = z.object({
   projectId: recordId,
   localPath: z.string().min(1).max(4096),
   baseBranch: z.string().min(1).max(256).nullable().optional(),
-  sourceBranch: z.string().min(1).max(256).optional(),
-  readOnly: z.boolean().optional(),
   landingMode: projectLandingModeSchema.optional(),
 });
 export type OarWorkerLocalWorkspace = z.infer<typeof oarWorkerLocalWorkspaceSchema>;
@@ -500,8 +499,6 @@ export const oarWorkerGithubWorkspaceSchema = z.object({
   projectId: recordId,
   cloneUrl: z.string().min(1).max(4096),
   baseBranch: z.string().min(1).max(256).nullable().optional(),
-  sourceBranch: z.string().min(1).max(256).optional(),
-  readOnly: z.boolean().optional(),
   landingMode: projectLandingModeSchema.optional(),
 });
 export type OarWorkerGithubWorkspace = z.infer<typeof oarWorkerGithubWorkspaceSchema>;
@@ -550,7 +547,7 @@ export const machineOarWorkerEventSchema = z
       .object({ name: z.string().min(1).max(200), email: z.string().min(1).max(320) })
       .optional(),
     ship: oarWorkerShipSpecSchema.optional(),
-    role: z.enum(['worker', 'verifier']).optional(),
+    helperPolicy: helperPolicySchema.optional(),
     disallowedTools: z.array(z.string().min(1).max(128)).max(64).optional(),
   })
   .superRefine((val, ctx) => {
@@ -1257,16 +1254,6 @@ export const MACHINE_WIRE_EXTENSIONS = [
     method: 'POST',
     path: '/api/machine/oar/attachments/read',
     reason: '[design] OAR runner host-tool attachment read for its owned session',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/oar/board/read',
-    reason: '[design] OAR runner host-tool peer swarm board read for its owned session',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/oar/board/post',
-    reason: '[design] OAR runner host-tool peer swarm board post for its owned session',
   },
   {
     method: 'POST',

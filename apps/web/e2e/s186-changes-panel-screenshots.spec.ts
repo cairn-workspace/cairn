@@ -237,9 +237,8 @@ async function captureScenario(
     } else {
       await expect(page.getByTestId('task-changes-toggle')).toHaveCount(0);
     }
-  } else if (scenario.id === 'conflict') {
-    await page.getByTestId('task-ship-button').click();
-    await expect(page.getByTestId('task-ship-summary')).toContainText('任务运行结束后才能合并');
+  } else {
+    await expect(page.getByTestId('task-ship-button')).toHaveCount(0);
   }
 
   mkdirSync(SHOT_DIR, { recursive: true });

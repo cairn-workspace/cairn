@@ -42,14 +42,12 @@ import {
   type ThinkingLevel,
   type ThreadMessageContent,
   type ThreadReportContent,
-  type TodoBoardResponse,
   type TodoDeliverables,
   type TodoExecution,
   type TodoOutputKind,
   type TodoOwner,
   type TodoRetryState,
   type TodoSection,
-  type TodoSwarmSummary,
   type TodoWaitingOn,
   type TokenUsage,
   type UsageCost,
@@ -123,7 +121,6 @@ export interface TodoRecord {
   visibility?: 'private' | 'team';
   routeOverride?: RouteOverride | null;
   execution?: TodoExecution;
-  swarm?: TodoSwarmSummary | null;
   /** How 「合并」 went for this task's changes (s133). */
   ship?: TaskShip | null;
 }
@@ -275,7 +272,6 @@ export interface FixtureSet {
   attachments?: Record<string, { text?: string; src?: string; document?: DocumentPreview }>;
   runs?: RunListRow[];
   runTraces?: Record<string, RunTrace>;
-  swarmBoards?: Record<string, TodoBoardResponse>;
   // A runner's screen in the 电脑 tab, keyed by machine id: the states only the desktop stream (a backend lane) can
   // report today. Labelled fixture in the frame (P3).
   screens?: Record<string, FixtureScreen>;
@@ -685,16 +681,6 @@ export type ChiefStreamItem =
       projectId: string | null;
       seq: number | null;
       title: string | null;
-    }
-  | {
-      kind: 'task-failure';
-      id: string;
-      todoId: string;
-      title?: string;
-      summary: string;
-      detail?: string;
-      runId?: string;
-      createdAt?: number;
     }
   | {
       kind: 'question';

@@ -7,7 +7,6 @@ import {
 } from './accounts.js';
 import { activityFixture } from './activity.js';
 import { chiefBubbleRuns } from './chief-bubble-runs.js';
-import { chiefDeliveryLab } from './chief-delivery-lab.js';
 import { chiefDraft, sidebarA, sidebarRef } from './chief-draft.js';
 import { CHIEF_FILES_SCENARIOS } from './chief-files.js';
 import { CHIEF_MARK_SCENARIOS } from './chief-mark.js';
@@ -136,7 +135,6 @@ import type { FixtureSet } from './records.js';
 import { RESOURCES } from './resources.js';
 import { RUN_TRACE_SCENARIOS } from './run-trace.js';
 import { sidebarArchived } from './sidebar-archived.js';
-import { chiefSwarmBoard, chiefSwarmBoardEmpty } from './swarm-board.js';
 
 const ROUTING_SETTINGS: TeamRoutingSettings = {
   rules: [
@@ -475,8 +473,6 @@ const scenarios = {
   'chief-mermaid': chiefMermaid,
   'chief-question': chiefQuestion,
   'chief-quick-replies': chiefQuickReplies,
-  'chief-swarm-board': chiefSwarmBoard,
-  'chief-swarm-board-empty': chiefSwarmBoardEmpty,
   'chief-bubble-runs': chiefBubbleRuns,
   'chief-draft': chiefDraft,
   'sidebar-ref': sidebarRef,
@@ -485,7 +481,6 @@ const scenarios = {
   'archived-project-view': sidebarArchived,
   'secrets-list': secretsList,
   'chief-agent-chip': chiefAgentChip,
-  'chief-delivery-lab': chiefDeliveryLab,
   'fab-avatar': chiefFabAvatar,
   'fab-avatar-override': chiefFabAvatarOverride,
   ...CHIEF_MARK_SCENARIOS,

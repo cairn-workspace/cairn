@@ -49,6 +49,13 @@ describe('s158 P5 helperPolicy and Worker/Coordinator prompts', () => {
     expect(enabledPrompt).toContain('own');
     expect(enabledPrompt).toContain('merge_helper');
     expect(enabledPrompt).toContain('answer_helper');
+    expect(enabledPrompt).toContain('wait_helpers');
+    expect(enabledPrompt).toContain('workspaceMode: "shared"');
+    expect(enabledPrompt).toContain('workspaceMode: "worktree"');
+    expect(enabledPrompt).toContain('T0');
+    expect(enabledPrompt).toContain('T1');
+    expect(enabledPrompt).toContain('T2');
+    expect(enabledPrompt).toContain('MAX_HELPER_DEPTH = 1');
 
     const disabledPrompt = buildWorkerHelperInstructions('none');
     expect(disabledPrompt).toContain('helperPolicy: none');

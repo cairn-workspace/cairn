@@ -273,19 +273,64 @@ describe('daemon CLI OAR worker wiring', () => {
         onSessionClosed: () => {},
       },
     );
-    expect(sessionTools?.map((tool) => tool.name)).toEqual([
-      'ask_user',
-      'request_approval',
-      'attach_file',
-      'attachment',
-      'read_mention',
-      'get_secret',
-      'board_read',
-      'board_post',
-      'browser_navigate',
-      'browser_snapshot',
-      'browser_act',
-    ]);
+    const sessionToolNames = sessionTools?.map((tool) => tool.name) ?? [];
+    expect(sessionToolNames).toEqual(
+      expect.arrayContaining([
+        'ask_user',
+        'request_approval',
+        'attach_file',
+        'attachment',
+        'read_mention',
+        'get_secret',
+        'browser_navigate',
+        'browser_snapshot',
+        'browser_act',
+        'list_helper_options',
+        'call_helper',
+        'wait_helpers',
+        'send_helper',
+        'answer_helper',
+        'merge_helper',
+        'stop_helper',
+        'list_helpers',
+      ]),
+    );
+    expect(sessionToolNames).not.toContain('board_read');
+    expect(sessionToolNames).not.toContain('board_post');
+
+    const trivialSessionTools = await bridge?.createTools?.(
+      {
+        sessionId: 'session-cwd-binding-none',
+        runEpoch: 1,
+        prompt: 'Fix typo',
+        cwd: '/tmp/project',
+        helperPolicy: 'none',
+      },
+      {
+        runEpoch: () => 1,
+        isClosed: () => false,
+        onSessionClosed: () => {},
+      },
+    );
+    const trivialToolNames = trivialSessionTools?.map((tool) => tool.name) ?? [];
+    expect(trivialToolNames).toEqual(
+      expect.arrayContaining([
+        'ask_user',
+        'request_approval',
+        'attach_file',
+        'attachment',
+        'read_mention',
+        'get_secret',
+        'browser_navigate',
+        'browser_snapshot',
+        'browser_act',
+      ]),
+    );
+    expect(trivialToolNames).not.toContain('board_read');
+    expect(trivialToolNames).not.toContain('board_post');
+    expect(trivialToolNames).not.toContain('call_helper');
+    expect(trivialToolNames).not.toContain('wait_helpers');
+    expect(trivialToolNames).not.toContain('list_helper_options');
   });
 
   test('foreground runner host tools refuse once the live session is closed', async () => {

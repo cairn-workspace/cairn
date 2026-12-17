@@ -9,10 +9,6 @@ import {
   type StreamViewCheckpoint,
   streamReadResponseSchema,
   streamRecordDetailResponseSchema,
-  type TaskShipConflictReason,
-  type TaskShipResponse,
-  taskShipConflictReasonSchema,
-  taskShipResponseSchema,
 } from '@cairn/shared';
 import { fetchWithSession } from '../api/auth.js';
 
@@ -291,27 +287,6 @@ export async function stopOarWorker(
     throw new Error('Malformed OAR worker stop response');
   }
   return { aborted: record.aborted, status: record.status };
-}
-
-/** Why `POST /api/oar/sessions/:id/ship` refused (its 409 `reason`), or null for any other failure. */
-export function taskShipConflictOf(error: unknown): TaskShipConflictReason | null {
-  if (!(error instanceof OarApiError) || error.status !== 409) return null;
-  const parsed = taskShipConflictReasonSchema.safeParse(error.reason);
-  return parsed.success ? parsed.data : null;
-}
-
-/** Starts a finished task's ship turn (s133): its progress arrives as the task's `ship` on the team stream. */
-export async function shipOarSession(
-  sessionId: string,
-  fetcher: FetchWithSession = fetchWithSession,
-): Promise<TaskShipResponse> {
-  const path = `/api/oar/sessions/${encodeURIComponent(sessionId)}/ship`;
-  const body = await responseJson(path, fetcher, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: '{}',
-  });
-  return taskShipResponseSchema.parse(body);
 }
 
 export interface ContextBreakdownCategory {

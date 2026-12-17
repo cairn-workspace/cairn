@@ -4,26 +4,16 @@ import {
   type ProjectRecord,
   type StreamRecord,
   type TaskShip,
-  type TaskShipConflictReason,
 } from '@cairn/shared';
 import { cn } from 'cn';
 import { ChevronDown, CircleAlert, GitBranch, GitMerge, GitPullRequest } from 'lucide-react';
 import { type ComponentType, type SVGProps, useState } from 'react';
-import { COMPOSER_NOTICE_ACTION_CLS } from '../components/chat/composer-notice.js';
 import { Button } from '../components/ui/button.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
-import { toastError } from '../components/ui/toaster.js';
-import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { truncateMiddle } from '../lib/truncate-middle.js';
-import { shipOarSession, taskShipConflictOf } from '../oar/api.js';
 
-/**
- * 「合并」 on a finished task (s133, Amp's Ship: the main button of the thread's changes; Paseo's git action keeps a
- * label, a pending label and the reason it is unavailable). The task's changes are its latest git receipt; the server's
- * `ship` on the task says how merging them went.
- */
 export type TaskShipView =
   | { state: 'ready'; receipt: GitReceipt; target: string | null; custom: boolean }
   | { state: 'shipping'; receipt: GitReceipt | null; target: string | null; custom: boolean }
@@ -92,27 +82,7 @@ export function taskShipView(input: {
   return ship == null ? null : shipViewOf(ship);
 }
 
-export const SHIP_CONFLICT_WORDS: Record<TaskShipConflictReason, string> = {
-  'not-a-project-task': '这个任务不属于带仓库的项目，无法合并',
-  'no-git-workspace': '这个任务的 Git 工作区已不存在，无法合并',
-  'nothing-to-ship': '暂无需要合并的改动',
-  'already-shipping': '这个任务已在合并中',
-  'session-running': '任务运行结束后才能合并',
-};
-
-export const FINAL_SHIP_CONFLICTS = new Set<TaskShipConflictReason>([
-  'not-a-project-task',
-  'no-git-workspace',
-  'nothing-to-ship',
-]);
-
-export function ShipStateIcon({
-  state,
-  className,
-}: {
-  state: TaskShipView['state'];
-  className?: string;
-}) {
+function ShipStateIcon({ state, className }: { state: TaskShipView['state']; className?: string }) {
   const Icon = ICONS[state];
   return (
     <Icon
@@ -126,7 +96,7 @@ export function ShipStateIcon({
   );
 }
 
-export function shipDestinationLabel(target: string | null, custom: boolean, t: TFunc): string {
+function shipDestinationLabel(target: string | null, custom: boolean, t: TFunc): string {
   return custom ? t('按项目的合并方式') : t('合并到 {target}', { target: target ?? t('默认分支') });
 }
 
@@ -140,7 +110,7 @@ const ICONS: Record<TaskShipView['state'], ComponentType<SVGProps<SVGSVGElement>
 
 const REASON_CLAMP_CHARS = 120;
 
-export function pullRequestNumber(url: string): string | null {
+function pullRequestNumber(url: string): string | null {
   return /\/(?:pull|pulls|merge_requests)\/(\d+)/.exec(url)?.[1] ?? null;
 }
 
@@ -163,7 +133,7 @@ function ReceiptFiles({ receipt }: { receipt: GitReceipt }) {
   );
 }
 
-export function ShipReason({ text }: { text: string }) {
+function ShipReason({ text }: { text: string }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const long = Array.from(text).length > REASON_CLAMP_CHARS;
@@ -194,28 +164,13 @@ export function ShipReason({ text }: { text: string }) {
   );
 }
 
-export interface TaskShipBarProps {
-  sessionId: string;
+interface TaskShipBarProps {
   view: TaskShipView;
-  /** The task is running a turn: 「合并」 waits for it to end. */
-  running: boolean;
-  /** The `ship` the bar last saw; a press is pending until the server's answer changes it. */
-  shipAt: number | null;
 }
 
-/** The task's changes above its composer, with 「合并」 or how merging them went. */
-export function TaskShipBar({ sessionId, view, running, shipAt }: TaskShipBarProps) {
+export function TaskShipBar({ view }: TaskShipBarProps) {
   const { t } = useI18n();
   const [filesOpen, setFilesOpen] = useState(false);
-  const [pressed, setPressed] = useState<{ shipAt: number | null } | null>(null);
-  // A refusal speaks for the moment it answered: a new ship state, run or end of a run clears it.
-  const moment = `${shipAt ?? ''}:${running}:${view.state}`;
-  const [refusal, setRefusal] = useState<{ reason: TaskShipConflictReason; moment: string } | null>(
-    null,
-  );
-  const refused = refusal !== null && refusal.moment === moment ? refusal.reason : null;
-  // A press waits for the server's `ship` to move on from the one it was made against.
-  const pending = pressed !== null && pressed.shipAt === shipAt && view.state !== 'shipping';
   const receipt = view.state === 'ready' || view.state === 'shipping' ? view.receipt : null;
   const fileCount = receipt === null ? 0 : receipt.files.length + (receipt.omittedFiles ?? 0);
   const target = 'target' in view ? view.target : null;
@@ -225,23 +180,7 @@ export function TaskShipBar({ sessionId, view, running, shipAt }: TaskShipBarPro
     t,
   );
 
-  const press = () => {
-    if (running || pending || view.state === 'shipping') return;
-    setRefusal(null);
-    setPressed({ shipAt });
-    shipOarSession(sessionId).then(
-      () => undefined,
-      (error: unknown) => {
-        setPressed(null);
-        const reason = taskShipConflictOf(error);
-        if (reason !== null) setRefusal({ reason, moment });
-        else toastError(t('未能开始合并，请重试。'), error);
-      },
-    );
-  };
-
   const summary = (() => {
-    if (refused !== null && view.state !== 'shipping') return t(SHIP_CONFLICT_WORDS[refused]);
     switch (view.state) {
       case 'ready':
       case 'shipping':
@@ -266,7 +205,13 @@ export function TaskShipBar({ sessionId, view, running, shipAt }: TaskShipBarPro
               receipt !== null && <span>{t('{n} 个提交', { n: receipt.ahead })}</span>
             )}
             {receipt !== null && ' · '}
-            <span title={target ?? undefined}>{destination}</span>
+            <span title={target ?? undefined}>
+              {view.state === 'shipping'
+                ? target === null
+                  ? t('正在合并')
+                  : t('正在合并到 {target}', { target })
+                : destination}
+            </span>
           </>
         );
       case 'shipped':
@@ -304,30 +249,6 @@ export function TaskShipBar({ sessionId, view, running, shipAt }: TaskShipBarPro
     }
   })();
 
-  const showButton =
-    (view.state === 'ready' || view.state === 'shipping' || view.state === 'failed') &&
-    !(refused !== null && FINAL_SHIP_CONFLICTS.has(refused));
-  const busy = pending || view.state === 'shipping';
-  const waiting = running && !busy;
-  const buttonLabel = busy ? t('正在合并') : view.state === 'failed' ? t('重试') : t('合并');
-  const button = showButton && (
-    <Button
-      variant="primary"
-      size="sm"
-      data-testid="task-ship-button"
-      aria-disabled={busy || waiting || undefined}
-      aria-busy={busy || undefined}
-      className={cn(
-        COMPOSER_NOTICE_ACTION_CLS,
-        (busy || waiting) &&
-          'cursor-default bg-secondary/50 text-content-faint hover:bg-secondary/50 active:bg-secondary/50',
-      )}
-      onClick={press}
-    >
-      {busy && <RingSpinner data-icon="inline-start" />}
-      {buttonLabel}
-    </Button>
-  );
   return (
     <div
       data-testid="task-ship"
@@ -336,7 +257,11 @@ export function TaskShipBar({ sessionId, view, running, shipAt }: TaskShipBarPro
       className="flex min-w-0 flex-col text-left text-ui text-content-secondary tabular-nums"
     >
       <div className="flex min-h-8 min-w-0 items-center gap-2">
-        <ShipStateIcon state={view.state} />
+        {view.state === 'shipping' ? (
+          <RingSpinner className="size-4 flex-none" />
+        ) : (
+          <ShipStateIcon state={view.state} />
+        )}
         <span
           data-testid="task-ship-summary"
           className={cn(
@@ -349,19 +274,8 @@ export function TaskShipBar({ sessionId, view, running, shipAt }: TaskShipBarPro
         >
           {summary}
         </span>
-        {button !== false &&
-          (waiting ? (
-            <Tooltip>
-              <TooltipTrigger render={<span className="inline-flex flex-none" />}>
-                {button}
-              </TooltipTrigger>
-              <TooltipContent>{t('任务运行结束后才能合并')}</TooltipContent>
-            </Tooltip>
-          ) : (
-            button
-          ))}
       </div>
-      {filesOpen && receipt !== null && refused === null && <ReceiptFiles receipt={receipt} />}
+      {filesOpen && receipt !== null && <ReceiptFiles receipt={receipt} />}
       {(view.state === 'failed' || view.state === 'pull-request') && view.reason !== null && (
         <ShipReason text={view.reason} />
       )}

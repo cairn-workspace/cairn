@@ -80,7 +80,6 @@ export * from './tasks.js';
 export * from './team.js';
 export * from './thread-pr.js';
 export * from './todo.js';
-export * from './todo-board.js';
 export * from './token-usage.js';
 export * from './top-models.js';
 export * from './turn-error.js';

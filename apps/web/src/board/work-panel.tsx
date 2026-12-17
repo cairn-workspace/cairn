@@ -31,7 +31,6 @@ export type WorkPane = SidePanelPane;
 export const PANE_PARAM = 'pane';
 export const TASKS_TAB_PARAM = 'tab';
 export const TASK_PARAM = 'task';
-export const BOARD_PARAM = 'board';
 
 export function paneOf(value: string | null): WorkPane | null {
   return value !== null && isSidePanelPane(value) ? value : null;

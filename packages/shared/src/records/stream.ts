@@ -325,7 +325,7 @@ export const streamServerEventSchema = z.discriminatedUnion('type', [
 ]);
 export type StreamServerEvent = z.infer<typeof streamServerEventSchema>;
 
-export const oarSessionKindSchema = z.enum(['coordinator', 'worker', 'helper', 'verifier']);
+export const oarSessionKindSchema = z.enum(['coordinator', 'worker', 'helper']);
 export type OarSessionKind = z.infer<typeof oarSessionKindSchema>;
 
 export const helperWorkspaceModeSchema = z.enum(['shared', 'own']);

@@ -433,15 +433,7 @@ const BUBBLE_SPACED_GAP = 'mt-3';
 const ReplyContext = createContext(false);
 const GenuiMessageIdContext = createContext<string | undefined>(undefined);
 
-function MarkdownBlock({
-  block,
-  depth,
-  inlineTail,
-}: {
-  block: ChatBlock;
-  depth: number;
-  inlineTail?: ReactNode;
-}) {
+function MarkdownBlock({ block, depth }: { block: ChatBlock; depth: number }) {
   const reply = useContext(ReplyContext);
   const messageId = useContext(GenuiMessageIdContext);
   switch (block.kind) {
@@ -519,7 +511,6 @@ function MarkdownBlock({
       return (
         <p className="chat-para m-0">
           <Segments segments={block.segments} codeClassName="chat-code" />
-          {inlineTail != null && <> {inlineTail}</>}
         </p>
       );
   }
@@ -530,13 +521,11 @@ function MarkdownBlocks({
   depth,
   flow,
   spaced,
-  inlineTail,
 }: {
   blocks: ChatBlock[];
   depth: number;
   flow: Flow;
   spaced?: boolean[];
-  inlineTail?: ReactNode;
 }) {
   return blocks.map((block, i) => (
     <div
@@ -547,11 +536,7 @@ function MarkdownBlocks({
       )}
       data-kind={block.kind}
     >
-      <MarkdownBlock
-        block={block}
-        depth={depth}
-        inlineTail={i === blocks.length - 1 ? inlineTail : undefined}
-      />
+      <MarkdownBlock block={block} depth={depth} />
     </div>
   ));
 }
@@ -688,17 +673,14 @@ type ReplySurface = (children: ReactNode, run: BubbleRun | undefined) => ReactNo
 function ReplyGroup({
   group,
   highlighted,
-  footer,
   surface,
   run,
 }: {
   group: ChatBubbleGroup;
   highlighted: boolean;
-  footer: ReactNode;
   surface: ReplySurface | undefined;
   run: BubbleRun | undefined;
 }) {
-  const tailInLastPara = group.bubble && footer != null && group.blocks.at(-1)?.kind === 'para';
   const content = group.bubble ? (
     <div
       className={REPLY_TEXT_CLS}
@@ -706,20 +688,10 @@ function ReplyGroup({
       data-testid="chief-reply-bubble"
       {...(highlighted ? { 'data-reply-highlight': '' } : {})}
     >
-      <MarkdownBlocks
-        blocks={group.blocks}
-        depth={0}
-        flow="bubble"
-        spaced={group.spaced}
-        inlineTail={tailInLastPara ? footer : undefined}
-      />
-      {!tailInLastPara && footer}
+      <MarkdownBlocks blocks={group.blocks} depth={0} flow="bubble" spaced={group.spaced} />
     </div>
   ) : (
-    <>
-      <MarkdownBlocks blocks={group.blocks} depth={0} flow="bubble" spaced={group.spaced} />
-      {footer}
-    </>
+    <MarkdownBlocks blocks={group.blocks} depth={0} flow="bubble" spaced={group.spaced} />
   );
   const fullWidth = !group.bubble && isFullWidthBlock(group);
   if (surface !== undefined && group.bubble)
@@ -751,7 +723,6 @@ function ReplyGroup({
 export const ChatMarkdown = memo(function ChatMarkdown({
   text,
   bubbles = false,
-  bubbleFooter,
   highlight,
   fileMessageId,
   filePaths,
@@ -764,7 +735,6 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   bubbles?: boolean;
   surface?: ReplySurface;
   run?: BubbleRun | undefined;
-  bubbleFooter?: ReactNode;
   highlight?: (group: ChatBubbleGroup) => boolean;
 }) {
   const conversationId = useContext(WorkspaceFileConversationContext);
@@ -798,28 +768,6 @@ export const ChatMarkdown = memo(function ChatMarkdown({
     if (joinsBelow) return 'first';
     return undefined;
   };
-  const lastBubbleIndex = groups === null ? -1 : groups.findLastIndex((group) => group.bubble);
-  const trailingBubbleFooter =
-    groups !== null && lastBubbleIndex === -1 && bubbleFooter != null ? (
-      <div className="relative w-fit max-w-full" data-slot="reply-block" data-bubble="true">
-        {surface !== undefined ? (
-          surface(
-            <div
-              className={REPLY_TEXT_CLS}
-              data-slot="reply-bubble"
-              data-testid="chief-reply-bubble"
-            >
-              {bubbleFooter}
-            </div>,
-            run === 'first' || run === 'middle' ? 'first' : undefined,
-          )
-        ) : (
-          <div className={REPLY_TEXT_CLS} data-slot="reply-bubble" data-testid="chief-reply-bubble">
-            {bubbleFooter}
-          </div>
-        )}
-      </div>
-    ) : null;
   const body =
     groups !== null ? (
       <div
@@ -831,12 +779,10 @@ export const ChatMarkdown = memo(function ChatMarkdown({
             key={i}
             group={group}
             highlighted={highlight?.(group) === true}
-            footer={i === lastBubbleIndex ? bubbleFooter : null}
             surface={surface}
             run={runOf(i)}
           />
         ))}
-        {trailingBubbleFooter}
       </div>
     ) : (
       <MarkdownBlocks blocks={blocks ?? []} depth={0} flow="prose" />

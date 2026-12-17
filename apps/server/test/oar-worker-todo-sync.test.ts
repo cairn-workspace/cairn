@@ -14,10 +14,10 @@ import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { attachOarWorkerFile } from '../src/services/agent-attachments.js';
 import { ensureChief } from '../src/services/chief-store.js';
 import { readMemoryDocument } from '../src/services/memory-files.js';
-import { gitReceiptHasChanges } from '../src/services/oar-peer-swarm.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
 import { drainOarSessionFollowups } from '../src/services/oar-worker-dispatch.js';
 import {
+  gitReceiptHasChanges,
   OAR_WORKER_RESULT_MAX_CHARS,
   reconcileOpeningWorkerSessions,
   syncOarWorkerTodoStatus,
@@ -1170,6 +1170,9 @@ describe('OAR worker lifecycle sync', () => {
     expect(shippedWake).toContain(
       '合并结果：已合并到 main (abcdef123456) https://github.com/xiechimon/cairn/pull/999。',
     );
+    expect(shippedWake).toContain('只用 1 句');
+    expect(shippedWake).toContain('严禁把功能改动摘要再重复写一遍');
+    expect(shippedWake).not.toContain('merge button');
     expect(shippedWake).toContain('用户在该任务输入框发送了追加指令：\nOWNER_FOLLOWUP_INSTRUCTION');
     expect(shippedWake).not.toContain(
       '用户在该任务输入框发送了追加指令：\nSHIPPED_ASSISTANT_REPLY',
@@ -1302,6 +1305,10 @@ describe('OAR worker lifecycle sync', () => {
 
     const changedRow = s.db.select().from(todoTable).where(eq(todoTable.id, changedTask.id)).get();
     expect(changedRow?.hasChanges).toBe(true);
+    const unmergedWake = wakePromptFor(s, changedTask.id);
+    expect(unmergedWake).toContain('1–2 句');
+    expect(unmergedWake).toContain('需要我现在合并到 main、提个 PR，还是继续调整？');
+    expect(unmergedWake).not.toContain('merge button');
 
     s.db
       .update(coordinatorInput)

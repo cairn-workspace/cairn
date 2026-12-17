@@ -20,6 +20,7 @@ import {
 } from '../../apps/daemon/src/runtime/oar/worker-stream.js';
 import type { AppContext } from '../../apps/server/src/context.js';
 import { oarWorkerDispatchOf } from '../../apps/server/src/routes-oar-streams.js';
+import { buildWorkerHelperInstructions } from '../../apps/server/src/services/hierarchical-workers.js';
 import {
   dispatchOarWorker,
   type OarWorkerDispatchDeps,
@@ -474,6 +475,7 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
     expect(fakeRuntime.openedOptions).toHaveLength(1);
     expect(fakeRuntime.openedOptions[0]).toMatchObject({
       cwd: WORKER_CWD,
+      appendSystemPrompt: buildWorkerHelperInstructions('inherit'),
       endTurnProcessesOnAbort: true,
       nativeMemoryDefault: 'off',
     });
@@ -482,6 +484,7 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
         (key) =>
           key === 'cwd' ||
           key === 'env' ||
+          key === 'appendSystemPrompt' ||
           key === 'endTurnProcessesOnAbort' ||
           key === 'nativeMemoryDefault' ||
           key === 'sessionLogUpload' ||

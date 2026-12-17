@@ -77,11 +77,10 @@ export function buildCoordinatorShipPromptSection(
   });
 
   return [
-    '## Merging & Shipping Project Tasks (Prompt-Based — Never Auto-Merge Unless Asked)',
-    'Merging a task is a prompt sent to its worker session (there is no merge flag or separate merge tool):',
-    '1. When the user explicitly asks to merge/ship an existing task now (e.g. 「合并 #N」 / 「把这个任务合了」 / "merge task #N"), call `steer_task` on that worker session with the project\'s exact ship prompt below.',
-    '2. When the user explicitly asks at dispatch time to merge when done (e.g. 「做完直接合并」 / "merge when done"), call `dispatch_task` and append to `prompt`: 「完成后按本项目的合并说明合并」 followed by the project\'s ship instruction below.',
-    '3. NEVER send or append any merge/ship instruction unless the user explicitly asked to merge.',
+    '## Merging & Shipping Project Tasks (Never Auto-Merge Unless Asked)',
+    '1. When the user explicitly asks to merge/ship an existing finished task now (e.g. 「合并到 main」 / 「合并 #N」 / 「把这个任务合了」 / "merge task #N"), call `ship_task({ sessionId })` on that task\'s `workerSessionId` (do NOT call `steer_task` to merge — `ship_task` attaches Cairn\'s atomic merge/ship spec and starts the ship turn).',
+    '2. When the user explicitly asks at dispatch time to merge when done (e.g. 「做完直接合并」 / "merge when done"), dispatch with `dispatch_task` first (and optionally note 「完成后按本项目的合并说明合并」), then call `ship_task({ sessionId })` once the Worker completes.',
+    '3. NEVER call `ship_task` or send/append any merge/ship instruction unless the user explicitly asked to merge.',
     '',
     ...blocks,
   ].join('\n');

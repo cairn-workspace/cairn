@@ -18,12 +18,6 @@ import {
 } from '../detail/segments.js';
 import { useI18n } from '../i18n/provider.js';
 import { PHASE_UI } from '../phase.js';
-import {
-  hasSwarmActivity,
-  SwarmCapsule,
-  swarmStageLabel,
-  swarmStageMeta,
-} from './swarm-capsule.js';
 import { type TaskExecutionDisplay, taskExecutionDisplay } from './task-execution-display.js';
 import {
   growDelays,
@@ -174,8 +168,7 @@ function TaskBranch({
   const displayPhase = live && glance.phase === 'done' ? 'building' : glance.phase;
   const title = glance.title ?? t('任务');
   const exec = taskExecutionDisplay(glance.execution);
-  const swarm = hasSwarmActivity(glance.swarm) ? glance.swarm : null;
-  const lineNode = (
+  return (
     <div
       className="group/line relative flex h-7 items-center"
       data-slot="task-ref-line"
@@ -235,34 +228,6 @@ function TaskBranch({
           {card.root.open && <TaskPlace todoId={todoId} />}
         </PopoverContent>
       </Popover>
-    </div>
-  );
-  if (swarm === null) return lineNode;
-  return (
-    <div className="flex flex-col">
-      {lineNode}
-      <div className="relative">
-        {rooted && (
-          <svg
-            aria-hidden="true"
-            data-slot="task-ref-guide"
-            className="pointer-events-none absolute inset-y-0 left-0 h-full w-8 overflow-visible text-(--task-ref-line)"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-          >
-            <line
-              data-slot="task-ref-trunk"
-              data-hl={trunkHl || signal.hovered ? '' : undefined}
-              x1={TRUNK_X}
-              x2={TRUNK_X + 0.001}
-              y1="0"
-              y2="100%"
-            />
-          </svg>
-        )}
-        <SwarmCapsule todoId={todoId} swarm={swarm} rooted={rooted} />
-      </div>
     </div>
   );
 }
@@ -333,20 +298,6 @@ function TaskPlace({ todoId }: { todoId: string }) {
         <MachineIcon
           machine={machine ?? { id: machineId, capabilities: undefined }}
           className="size-3.5 flex-none text-content-secondary"
-        />
-      ),
-    });
-  }
-  if (hasSwarmActivity(glance.swarm)) {
-    const stageMeta = swarmStageMeta(glance.swarm);
-    rows.push({
-      slot: 'swarm',
-      label: t('协作状态'),
-      value: swarmStageLabel(glance.swarm, t),
-      icon: (
-        <span
-          aria-hidden="true"
-          className={cn('size-2 flex-none rounded-full', stageMeta.dotClass)}
         />
       ),
     });

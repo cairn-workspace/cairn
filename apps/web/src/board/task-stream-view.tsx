@@ -5,7 +5,6 @@ import { useSessionModelControl, useTaskModelControl } from '../api/conversation
 import { useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useComposerModel } from '../chief/composer-model-chip.js';
-import { hasSwarmActivity } from '../chief/swarm-capsule.js';
 import { useTaskAccount } from '../components/accounts/task-account.js';
 import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip, PANE_ICON_BTN, TOOLBAR_GLYPH_OPEN } from '../components/icon-tooltip.js';
@@ -24,7 +23,6 @@ import { WorkerConversation } from '../oar/worker-conversation.js';
 import { PHASE_UI } from '../phase.js';
 import { RunTraceLink } from '../runs/run-trace-link.js';
 import { DrawerHead } from './drawer-head.js';
-import { SwarmBoardPanel } from './swarm-board-panel.js';
 import { readChangesUiMode, TaskChangesPanel, TaskChangesToggle } from './task-changes-panel.js';
 import { TaskShipBar, type TaskShipView, taskShipView } from './task-ship.js';
 import { useNarrow } from './use-narrow.js';
@@ -83,7 +81,6 @@ export interface TaskStreamViewProps extends StreamDependencies {
   /** Closes the drawer, from the head's close button. */
   onClose: () => void;
   toolbarSlot: ReactNode;
-  onOpenBoard?: (() => void) | undefined;
   headerDirection?: TaskHeaderDirection;
   helpers?: readonly OarSession[] | undefined;
   initialHelper?: OarSession | null | undefined;
@@ -120,7 +117,6 @@ export function TaskStreamView({
   onBack,
   onClose,
   toolbarSlot,
-  onOpenBoard,
   headerDirection = DEFAULT_HEADER_DIRECTION,
   helpers = [],
   initialHelper = null,
@@ -167,16 +163,7 @@ export function TaskStreamView({
       if (sessionId === null) return null;
       const view = taskShipView({ ship: todo.ship, project, records });
       if (changesUiMode === 'before') {
-        return (
-          view !== null && (
-            <TaskShipBar
-              sessionId={sessionId}
-              view={view}
-              running={running}
-              shipAt={todo.ship?.at ?? null}
-            />
-          )
-        );
+        return view !== null && <TaskShipBar view={view} />;
       }
       return <ChangesStateBridge view={view} running={running} onSync={syncChangesState} />;
     },
@@ -297,18 +284,6 @@ export function TaskStreamView({
           </h2>
         )}
         {headModel}
-        {onOpenBoard !== undefined && hasSwarmActivity(todo.swarm) && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            data-testid="task-stream-open-board"
-            onClick={onOpenBoard}
-            className="h-6 flex-none rounded-full px-2 text-caption font-medium text-(--chat-link) hover:bg-(--menu-hover) hover:text-(--chat-link) pointer-coarse:h-11"
-          >
-            {t('黑板')}
-          </Button>
-        )}
         {sessionId !== null ? (
           chip !== null && (
             <span
@@ -404,9 +379,6 @@ export function TaskStreamView({
 export interface OpenedTaskDrawerProps extends StreamDependencies {
   todos: readonly TodoRecord[];
   openedTaskId: string | null;
-  boardOpen?: boolean;
-  onToggleBoard?: ((open: boolean) => void) | undefined;
-  readOnly?: boolean;
   onOpenTask: (id: string | null) => void;
   onClose: () => void;
   toolbarSlot: ReactNode;
@@ -421,9 +393,6 @@ export interface OpenedTaskDrawerProps extends StreamDependencies {
 export function OpenedTaskDrawer({
   todos,
   openedTaskId,
-  boardOpen = false,
-  onToggleBoard,
-  readOnly = false,
   onOpenTask,
   onClose,
   toolbarSlot,
@@ -435,26 +404,12 @@ export function OpenedTaskDrawer({
   const openedTodo =
     openedTaskId === null ? null : (todos.find((item) => item.id === openedTaskId) ?? null);
   if (openedTodo === null) return children;
-  if (boardOpen) {
-    return (
-      <SwarmBoardPanel
-        key={`board:${openedTodo.id}`}
-        todo={openedTodo}
-        onBack={() => onOpenTask(null)}
-        onClose={onClose}
-        onSwitchToThread={onToggleBoard !== undefined ? () => onToggleBoard(false) : undefined}
-        toolbarSlot={toolbarSlot}
-        readOnly={readOnly}
-      />
-    );
-  }
   return (
     <TaskStreamView
       key={openedTodo.id}
       todo={openedTodo}
       onBack={() => onOpenTask(null)}
       onClose={onClose}
-      onOpenBoard={onToggleBoard !== undefined ? () => onToggleBoard(true) : undefined}
       toolbarSlot={toolbarSlot}
       {...(capabilities !== undefined ? { capabilities } : {})}
       {...(createController !== undefined ? { createController } : {})}

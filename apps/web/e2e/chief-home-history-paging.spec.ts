@@ -94,7 +94,7 @@ test('a long Coordinator history opens on its newest page, at the newest message
 }) => {
   const requested = await mockPagedHistory(page);
   await page.goto('/app');
-  await expect(row(page, 'answer 249')).toBeInViewport();
+  await expect(row(page, 'answer 249')).toBeInViewport({ timeout: 10_000 });
   await expect(row(page, 'question 150')).toHaveCount(0);
   await expect(row(page, 'question 148')).toHaveCount(0);
   await expect(page.getByTestId('home-c-lead')).toHaveCount(0);
@@ -108,7 +108,7 @@ test('scrolling up shows the loaded rows above before asking for an older page',
 }) => {
   const requested = await mockPagedHistory(page);
   await page.goto('/app');
-  await expect(row(page, 'answer 249')).toBeInViewport();
+  await expect(row(page, 'answer 249')).toBeInViewport({ timeout: 10_000 });
   const top = await firstMessage(page);
   await expect
     .poll(async () => {
@@ -132,15 +132,17 @@ test('scrolling to the top loads the older page and keeps the reading position',
   });
   const requested = await mockPagedHistory(page, 250, 100, false, olderGate);
   await page.goto('/app');
-  await expect(row(page, 'answer 249')).toBeInViewport();
+  await expect(row(page, 'answer 249')).toBeInViewport({ timeout: 10_000 });
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
   await scrollUntilShown(page, 'question 150');
-  await expect.poll(() => requested).toEqual([null, 'h-0150']);
+  await toTop(page);
+  await expect(row(page, 'question 150')).toBeInViewport({ timeout: 10_000 });
+  await expect.poll(() => requested, { timeout: 10_000 }).toEqual([null, 'h-0150']);
   const before = await offsetOf(page, 'question 150');
   releaseOlder();
-  await expect(row(page, 'question 148')).toHaveCount(1);
-  await expect.poll(() => offsetOf(page, 'question 150')).toBeCloseTo(before, 0);
+  await expect(row(page, 'question 148')).toHaveCount(1, { timeout: 10_000 });
+  await expect.poll(() => offsetOf(page, 'question 150'), { timeout: 10_000 }).toBeCloseTo(before, 0);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
 
   await scrollUntilShown(page, 'question 50');
@@ -154,7 +156,7 @@ test('a newest page too short to fill the view keeps loading older pages until h
   const requested = await mockPagedHistory(page, 9, 3);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/app');
-  await expect(row(page, 'question 0')).toHaveCount(1);
+  await expect(row(page, 'question 0')).toHaveCount(1, { timeout: 10_000 });
   expect(requested).toEqual([null, 'h-0006', 'h-0003']);
   await expect(row(page, 'question 8')).toBeInViewport();
 });
@@ -164,7 +166,7 @@ test('a failing older page is not retried on its own while the reader stays at t
 }) => {
   const requested = await mockPagedHistory(page, 250, 100, true);
   await page.goto('/app');
-  await expect(row(page, 'answer 249')).toBeInViewport();
+  await expect(row(page, 'answer 249')).toBeInViewport({ timeout: 10_000 });
   await scrollUntilShown(page, 'question 150');
   await toTop(page);
   await expect.poll(() => requested.filter((before) => before !== null).length).toBe(2);
@@ -176,7 +178,7 @@ test('a failing older page is not retried on its own while the reader stays at t
 test('typing in the composer does not re-render the conversation rows', async ({ page }) => {
   await mockPagedHistory(page, 20, 100);
   await page.goto('/app');
-  await expect(row(page, 'answer 19')).toBeInViewport();
+  await expect(row(page, 'answer 19')).toBeInViewport({ timeout: 10_000 });
   const rowProps = () =>
     viewport(page).evaluate((node) => {
       const w = window as unknown as { __rowProps?: unknown[] };

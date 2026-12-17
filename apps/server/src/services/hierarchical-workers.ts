@@ -364,14 +364,14 @@ export function buildWorkerHelperInstructions(
     ].join('\n');
   }
   return [
-    '## Helpers (`call_helper`)',
-    'You own implementation, review, merging, and verification for this task. Use helpers when independent review, parallel test authoring, or another harness adds clear value:',
-    '- Call `list_helper_options` first to inspect installed and signed-in runtimes, models from 常用模型, and remaining Runner capacity.',
-    '- Use `call_helper` with `workspace: "shared"` for convention read-only (`约定只读`) inspection or code review on your worktree; never ask a shared helper to modify files.',
-    '- Use `call_helper` with `workspace: "own"` when a helper needs to edit code or write tests. Commit your work first (or pass `includeUncommitted: true`) and merge finished helper branches yourself via `merge_helper`.',
-    '- Helpers cannot spawn nested helpers (depth 1) and never replace the Coordinator. Answer helper questions with `answer_helper`, inspect reports, and report final results to the Coordinator.',
+    '## Adaptive Helpers (`call_helper`, max depth 1)',
+    'You own implementation, review, merging, and verification for this task. Inspect the codebase first, classify task difficulty, and adaptively choose whether to spawn depth-1 helpers (`MAX_HELPER_DEPTH = 1`; helpers cannot spawn nested helpers and never replace the Coordinator):',
+    '- **T0 (Trivial / Localized)**: single-spot or `< ~40`-line straightforward change with zero schema/protocol/UI-layout risk -> DO NOT invoke `call_helper`; implement and verify directly.',
+    '- **T1 (Moderate / Logic, State, API, or UI)**: non-trivial logic, state/DB/route change, tricky bug, or UI change -> implement & test first, then spawn **1 read-only review helper** (`call_helper` with `workspaceMode: "shared"` and wait synchronously via `wait_helpers`, preferring a different model from 常用模型 via `list_helper_options` if available), fix any genuine issues it raises, then finish.',
+    '- **T2 (Cross-Cutting / Multi-Module)**: spans 2+ independent areas -> split cleanly into parallel isolated helpers using `workspaceMode: "worktree"` (for each helper\'s own git worktree), wait with `wait_helpers`, integrate via `merge_helper`, run combined verification, then do a final check.',
+    '- Use `list_helper_options` to inspect installed/signed-in runtimes and 常用模型, `workspaceMode: "shared"` strictly for physical read-only review (never ask a shared helper to edit files), `workspaceMode: "worktree"` when a helper needs its own writable branch/worktree (commit or discard parent uncommitted edits before `merge_helper`), `answer_helper` for helper questions, and `wait_helpers` to collect reports in the same turn before finishing.',
   ].join('\n');
 }
 
 export const COORDINATOR_HELPER_BOUNDARY_NOTE =
-  'Select Worker models from 常用模型 (`team_top_models`) via `dispatch_task({ model, helperPolicy })` only when the user names a preference; otherwise omit `model` so the 1st available model in 常用模型 is used, and split large cross-machine work into sibling top-level tasks. Workers manage their own helpers via `call_helper`; never manage helpers, merge helper branches, or expand helper details unless asked (keep helper mentions to one brief clause; use `inspect_task` for detail).';
+  'Select Worker models from 常用模型 (`team_top_models`) via `dispatch_task({ model, helperPolicy })` only when the user names a preference; otherwise omit `model` so the 1st available model in 常用模型 is used, and split large cross-machine work into sibling top-level tasks. Set `helperPolicy: "none"` ONLY for obviously trivial 1-step micro-tasks (typo, 1-line copy tweak, simple Q&A/lookup); otherwise omit `helperPolicy` (defaults to `inherit`) so the Worker inspects the code and decides. Workers manage their own helpers via `call_helper`; never manage helpers, merge helper branches, or expand helper details unless asked (keep helper mentions to one brief clause; use `inspect_task` for detail).';

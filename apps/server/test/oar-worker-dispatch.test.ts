@@ -21,6 +21,7 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
+import { buildWorkerHelperInstructions } from '../src/services/hierarchical-workers.js';
 import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
@@ -149,6 +150,8 @@ describe('OAR worker dispatch', () => {
           sessionId: body.session.id,
           runtime: 'antigravity',
           prompt: 'Inspect the repository',
+          appendSystemPrompt: buildWorkerHelperInstructions('inherit'),
+          helperPolicy: 'inherit',
           runEpoch: 1,
           clientMessageId: 'client-1',
           secretNames: [],
@@ -528,6 +531,8 @@ describe('OAR worker dispatch', () => {
           sessionId: body.workerSessionId,
           runtime: 'antigravity',
           prompt: 'Inspect the repository',
+          appendSystemPrompt: buildWorkerHelperInstructions('inherit'),
+          helperPolicy: 'inherit',
           runEpoch: 1,
           clientMessageId: 'request-auto-1',
           secretNames: [],

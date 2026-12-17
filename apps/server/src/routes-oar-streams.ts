@@ -31,7 +31,6 @@ import {
   streamServerEventSchema,
   streamWriteCheckpointRequestSchema,
   streamWriteCheckpointResponseSchema,
-  todoBoardStatusTagSchema,
 } from '@cairn/shared';
 import { and, desc, eq, isNull, or } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
@@ -74,7 +73,6 @@ import {
   oarQuestionAnswerText,
   routeOarLifecycleOutcome,
 } from './services/oar-control-plane-hooks.js';
-import { onVerifierTurnSettledForPeerSwarm } from './services/oar-peer-swarm.js';
 import { buildPiAgentCredential } from './services/oar-pi-agent-dir.js';
 import {
   coordinatorHandoffSummarizer,
@@ -113,10 +111,8 @@ import { oarStreamStoreOf, oarWorkerDispatchOf } from './services/oar-worker-dis
 import {
   reconcileOpeningWorkerSessions,
   settleOarWorkerTodoStopped,
-  surfaceWorkerDeliverables,
   syncOarWorkerTodoStatus,
   todoPhaseForWorkerSessionStatus,
-  wakeThreadOf,
 } from './services/oar-worker-todo-sync.js';
 import { assertProjectWritable } from './services/project-writable.js';
 import type { ProviderFailureEvidence } from './services/provider-state-machine.js';
@@ -135,13 +131,7 @@ import { openGrantedSecretValue, recordSecretAudit } from './services/secrets.js
 import { recordSkillUses, runReflexionCycle } from './services/skill-lifecycle.js';
 import { listSkillFiles, readSkillFile, resolveLocalSkill } from './services/skills.js';
 import { settleOarSessionShipIfPending, startOarSessionShip } from './services/task-ship.js';
-import {
-  appendTodoBoardMessage,
-  findTodoForSwarmSession,
-  isAttachmentAuthorizedByTodoBoard,
-  readTodoBoard,
-} from './services/todo-board.js';
-import { getTodo, oarFailureReasonOf, readOarStreamTail } from './services/todo-read.js';
+import { oarFailureReasonOf, readOarStreamTail } from './services/todo-read.js';
 
 export { oarStreamStoreOf, oarWorkerDispatchOf };
 
@@ -580,11 +570,7 @@ function hostToolWorkerSession(
   body: { sessionId: string; runEpoch: number },
 ) {
   const row = sessionRow(ctx, body.sessionId);
-  if (
-    (row?.kind !== 'worker' && row?.kind !== 'verifier') ||
-    row.teamId !== runner.teamId ||
-    row.machineId !== runner.id
-  ) {
+  if (row?.kind !== 'worker' || row.teamId !== runner.teamId || row.machineId !== runner.id) {
     throw new HttpError(404, `OAR session ${body.sessionId} not found`, undefined, {
       code: 'session_not_found',
     });
@@ -1080,10 +1066,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     const cleanId = normalizeAttachmentIdRef(body.attachmentId);
     const meta = oarStreamStoreOf(ctx).readSessionMetadata(bound.id);
     const granted = meta?.grantedAttachmentIds ?? [];
-    if (
-      !granted.includes(cleanId) &&
-      !isAttachmentAuthorizedByTodoBoard(ctx.db, runner.teamId, bound.id, cleanId)
-    ) {
+    if (!granted.includes(cleanId)) {
       throw new HttpError(403, 'Attachment is not granted to this worker session');
     }
     const row = ctx.db
@@ -1127,75 +1110,6 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       encoding: 'base64',
       content: buf.toString('base64'),
     });
-  });
-
-  app.post('/api/machine/oar/board/read', async (c) => {
-    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
-    const body = parseWith(
-      z.object({
-        sessionId: recordId,
-        runEpoch: z.number().int().positive(),
-        since: z.number().int().min(0).optional(),
-        limit: z.number().int().min(1).max(500).optional(),
-      }),
-      await jsonBody(c),
-      'body',
-    );
-    const bound = hostToolWorkerSession(ctx, runner, body);
-    const linked = findTodoForSwarmSession(ctx.db, runner.teamId, bound.id);
-    if (linked === null) {
-      throw new HttpError(404, 'No task board is linked to this session');
-    }
-    return c.json(
-      readTodoBoard({ db: ctx.db, hub: ctx.hub, store: oarStreamStoreOf(ctx) }, linked.todoRow, {
-        since: body.since ?? 0,
-        limit: body.limit ?? 200,
-      }),
-    );
-  });
-
-  app.post('/api/machine/oar/board/post', async (c) => {
-    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
-    const body = parseWith(
-      z.object({
-        sessionId: recordId,
-        runEpoch: z.number().int().positive(),
-        body: z.string().min(1).max(32_000),
-        mentions: z.array(z.string().min(1).max(64)).max(16).optional(),
-        statusTag: todoBoardStatusTagSchema.optional(),
-        attachmentIds: z.array(recordId).max(32).optional(),
-        clientMessageId: z.string().min(1).max(200).optional(),
-      }),
-      await jsonBody(c),
-      'body',
-    );
-    const bound = hostToolWorkerSession(ctx, runner, body);
-    const linked = findTodoForSwarmSession(ctx.db, runner.teamId, bound.id);
-    if (linked === null) {
-      throw new HttpError(404, 'No task board is linked to this session');
-    }
-    const senderKind = linked.role === 'verifier' ? 'verifier' : 'author';
-    const appended = appendTodoBoardMessage(
-      {
-        db: ctx.db,
-        hub: ctx.hub,
-        store: oarStreamStoreOf(ctx),
-        readTodo: (id) => getTodo({ db: ctx.db }, id),
-      },
-      {
-        todoId: linked.todoRow.id,
-        teamId: runner.teamId,
-        senderKind,
-        senderName: senderKind,
-        sessionId: bound.id,
-        body: body.body,
-        ...(body.mentions !== undefined ? { mentions: body.mentions } : {}),
-        ...(body.statusTag !== undefined ? { statusTag: body.statusTag } : {}),
-        ...(body.attachmentIds !== undefined ? { attachmentIds: body.attachmentIds } : {}),
-        ...(body.clientMessageId !== undefined ? { clientMessageId: body.clientMessageId } : {}),
-      },
-    );
-    return c.json(appended);
   });
 
   app.post('/api/machine/oar/mentions/read', async (c) => {
@@ -1615,50 +1529,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     // Follow-up lifecycle runs AFTER syncOarWorkerTodoStatus so a terminal turn settles and
     // wakes the Coordinator first, and any queued/boundary-raced follow-up then reopens the
     // task at runEpoch + 1 without being overwritten back to done/failed.
-    if (
-      updated.kind === 'verifier' &&
-      row.status !== updated.status &&
-      (updated.status === 'completed' ||
-        updated.status === 'failed' ||
-        updated.status === 'rate_limited' ||
-        updated.status === 'interrupted' ||
-        updated.status === 'disposed')
-    ) {
-      try {
-        await onVerifierTurnSettledForPeerSwarm(
-          {
-            db: ctx.db,
-            hub: ctx.hub,
-            user: ctx.user,
-            machineHub: ctx.machineHub,
-            ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
-            store: oarStreamStoreOf(ctx),
-            dataDir: ctx.dataDir,
-            wakeThreadOf,
-            surfaceDeliverables: (args) =>
-              surfaceWorkerDeliverables(
-                { db: ctx.db, ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}) },
-                args,
-              ),
-          },
-          oarWorkerDispatchOf(ctx),
-          updated,
-          updated.status,
-        );
-      } catch (error) {
-        ctx.logger?.warn(
-          {
-            component: 'oar-control-plane',
-            event: 'verifier_swarm_sync_failed',
-            err: error,
-            sessionId,
-            status: updated.status,
-          },
-          'OAR verifier peer swarm sync failed after status committed',
-        );
-      }
-    }
-    if (updated.kind === 'worker' || updated.kind === 'verifier') {
+    if (updated.kind === 'worker') {
       if (
         ['active', 'warm_idle', 'waiting_approval', 'waiting_question', 'needs_attention'].includes(
           updated.status,

@@ -19,7 +19,6 @@ export const CHIEF_ROW_CLASS: Readonly<Record<ChiefRowKind, ChiefRowClass | 'hid
   'own-browser-setup': 'card',
   'secret-request': 'card',
   'task-card': 'card',
-  'task-failure': 'exception-alert',
   error: 'exception-alert',
   'runner-offline': 'exception-alert',
   note: 'status',

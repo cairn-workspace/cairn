@@ -18,7 +18,7 @@ export const session = sqliteTable(
     teamId: text('teamId')
       .notNull()
       .references(() => team.id),
-    kind: text('kind').$type<'coordinator' | 'worker' | 'helper' | 'verifier'>().notNull(),
+    kind: text('kind').$type<'coordinator' | 'worker' | 'helper'>().notNull(),
     runtime: text('runtime').$type<HarnessRuntime>().notNull(),
     runtimeSessionId: text('runtimeSessionId'),
     machineId: text('machineId').references(() => machine.id),

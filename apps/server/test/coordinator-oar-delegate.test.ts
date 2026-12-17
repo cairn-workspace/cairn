@@ -1,4 +1,3 @@
-import { PEER_SWARM_AUTHOR_SYSTEM_NOTE } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -6,6 +5,7 @@ import {
   session as sessionTable,
   team as teamTable,
 } from '../src/db/schema.js';
+import { buildWorkerHelperInstructions } from '../src/services/hierarchical-workers.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
@@ -73,7 +73,8 @@ describe('Coordinator single-task delegation through the live MCP tools', () => 
         sessionId: body.workerSessionId,
         runtime: 'antigravity',
         prompt: 'Inspect the repository',
-        appendSystemPrompt: PEER_SWARM_AUTHOR_SYSTEM_NOTE,
+        appendSystemPrompt: buildWorkerHelperInstructions('inherit'),
+        helperPolicy: 'inherit',
         runEpoch: 1,
         clientMessageId: 'client-1',
         secretNames: [],
