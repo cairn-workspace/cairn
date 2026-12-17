@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { chiefThread, coordinatorInput } from '../src/db/schema.js';
+import { eventReplyUnseen } from '../src/services/chief/steps.js';
 import { ensureChief } from '../src/services/chief-store.js';
 import { coordinatorTurnRow } from '../src/services/coordinator-inputs.js';
 import { claimPendingChiefStep, serverTurnModel } from '../src/services/coordinator-steps.js';
@@ -69,5 +70,30 @@ describe('coordinator-steps (in-server coordinator)', () => {
     ).toBeNull();
     const claimed = claimPendingChiefStep(s.db, stepRow, { machineId: null });
     expect(claimed).toMatchObject({ id: 'step-1', status: 'claimed', machineId: null });
+  });
+});
+
+describe('eventReplyUnseen', () => {
+  const unseen = (prompt: string) => {
+    const s = bootServer();
+    try {
+      return eventReplyUnseen(s.db, {
+        id: `step-${prompt.length}`,
+        buildId: 'chief-thread-unseen',
+        prompt,
+        ownerMessageIds: [],
+      });
+    } finally {
+      void s.dispose();
+    }
+  };
+
+  test('a plain report wake is not shown to the owner', () => {
+    expect(unseen('[wake:wake] provenance=report:todo-1\nWorker finished.')).toBe(true);
+  });
+
+  test('a failed wake and a hand-back are shown, so the owner sees the explanation', () => {
+    expect(unseen('[wake:failed] provenance=report:todo-1\nWorker failed.')).toBe(false);
+    expect(unseen('[wake:wake] provenance=handback:todo-1\nHAND_BACK: need owner')).toBe(false);
   });
 });

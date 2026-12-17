@@ -102,6 +102,37 @@ describe('coordinator search_history', () => {
     expect(() => searchCoordinatorHistory(h.s.db, { teamId: h.s.team.id, query: '  ' })).toThrow();
   });
 
+  test('ranks more matched words above newer messages, and counts one hit in the summary', () => {
+    const h = harness();
+    h.say('user', '发版窗口 周四', 5);
+    h.say('user', '周四 去爬山', 1);
+    const result = searchCoordinatorHistory(h.s.db, {
+      teamId: h.s.team.id,
+      threadId: h.threadId,
+      query: '发版窗口 周四',
+    });
+    expect(result.hits.map((hit) => hit.text)).toEqual(['发版窗口 周四', '周四 去爬山']);
+    const one = searchCoordinatorHistory(h.s.db, { teamId: h.s.team.id, query: '爬山' });
+    expect(one.summary.startsWith('1 earlier message match.')).toBe(true);
+  });
+
+  test('keeps a message of exactly the snippet size whole and cuts a longer one around the first match', () => {
+    const h = harness();
+    const exact = `${'a'.repeat(200)}目标${'b'.repeat(38)}`;
+    expect([...exact].length).toBe(240);
+    h.say('user', exact, 2);
+    const whole = searchCoordinatorHistory(h.s.db, { teamId: h.s.team.id, query: '目标' });
+    expect(whole.hits[0]?.text).toBe(exact);
+
+    const long = `开头${'x'.repeat(400)}结尾${'y'.repeat(100)}`;
+    h.say('user', long, 1);
+    const cut = searchCoordinatorHistory(h.s.db, { teamId: h.s.team.id, query: '开头 结尾' });
+    const text = cut.hits[0]?.text ?? '';
+    expect(text.startsWith('开头')).toBe(true);
+    expect(text.endsWith('…')).toBe(true);
+    expect([...text].length).toBe(241);
+  });
+
   test('is a searchable tool, not always loaded', async () => {
     const h = harness();
     h.say('user', '发版窗口定在每周四晚上 10 点', 30);
