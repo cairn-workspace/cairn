@@ -166,6 +166,33 @@ for (const surface of SURFACES) {
       await expect(root).toContainText('old.md');
     });
 
+    test('does not turn Chinese/English slash prose or version numbers into workspace file links', async ({ page }) => {
+      const text =
+        '「排查并修复“需要你回答”里误出现不该出现的卡片/跳过问题」已修好：图片/原型会先出现在主对话，已补自动化测试并做了浅色/深色实测截图。也核对了 light/dark、origin/main 和 v1.2，详见 report.md。';
+      const row: FlaggedRow = {
+        id: 'slash-prose',
+        role: 'assistant',
+        content: text,
+        createdAt: 12,
+        workspaceFileLinks: true,
+        workspaceFilePaths: [
+          '里误出现不该出现的卡片/跳过问题',
+          '图片/原型会先出现在主对话',
+          '已补自动化测试并做了浅色/深色实测截图',
+          'light/dark',
+          'origin/main',
+          'v1.2',
+          'report.md',
+        ],
+      };
+      await world(page, surface.seed([row]));
+      await page.goto(surface.url);
+      const root = surface.root(page);
+      const message = root.getByTestId('chief-msg').filter({ hasText: '图片/原型会先出现在主对话' });
+      await expect(message).toBeVisible();
+      await expect(links(message)).toHaveText(['report.md']);
+    });
+
     test('a reply without the flag never links, even beside a flagged one', async ({ page }) => {
       const w = await world(page, surface.seed([reply('plain', 'Saved the write-up as report.md', 10, false)]));
       await page.goto(surface.url);
