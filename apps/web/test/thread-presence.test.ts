@@ -2,7 +2,12 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../src/api/client.js';
-import { useClientPresence } from '../src/pwa/thread-presence.js';
+import { isWindowFocusedAndVisible } from '../src/board/use-mark-thread-read.js';
+import {
+  useClientPresence,
+  useThreadPresence,
+  visibleThreadId,
+} from '../src/pwa/thread-presence.js';
 import { installPresenceDom } from './presence-dom.js';
 
 vi.mock('../src/api/client.js', () => ({
@@ -194,4 +199,56 @@ test('desktop presence refreshes live focus on blur and propagates OS canNotify=
     canNotify: false,
     systemIdleSec: 4,
   });
+});
+
+test('unfocused native desktop window suppresses visibleThreadId and auto-read even when DOM document.hasFocus stays true', async () => {
+  vi.useFakeTimers({
+    toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date'],
+  });
+  const { host, win } = installPresenceDom({ hasFocus: () => true });
+  let sub: ((next: Record<string, unknown>) => void) | null = null;
+  (win as Record<string, unknown>).cairnDesktop = {
+    presence: {
+      state: async () => ({
+        clientId: 'tauri-mac-book',
+        mainWindowOpen: true,
+        windowFocused: false,
+        screenLocked: false,
+        systemIdleSec: 2,
+        canNotify: true,
+      }),
+      subscribe: (listener: (next: Record<string, unknown>) => void) => {
+        sub = listener;
+        return () => {
+          sub = null;
+        };
+      },
+      nextSeq: () => 2000,
+    },
+  };
+  function ThreadAndPresenceProbe() {
+    useClientPresence('team', true);
+    useThreadPresence('team', 'chief-main', true);
+    return null;
+  }
+  const root = createRoot(host as HTMLElement);
+  roots.push(root);
+  await act(async () => {
+    root.render(createElement(ThreadAndPresenceProbe));
+  });
+  expect(visibleThreadId()).toBeNull();
+  expect(isWindowFocusedAndVisible()).toBe(false);
+
+  await act(async () => {
+    sub?.({
+      clientId: 'tauri-mac-book',
+      mainWindowOpen: true,
+      windowFocused: true,
+      screenLocked: false,
+      systemIdleSec: 0,
+      canNotify: true,
+    });
+  });
+  expect(visibleThreadId()).toBe('chief-main');
+  expect(isWindowFocusedAndVisible()).toBe(true);
 });
