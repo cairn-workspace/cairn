@@ -6,12 +6,14 @@ import { useLiveData } from '../api/provider.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { isFixtureUnread, setFixtureUnread, subscribeFixtureUnread } from '../fixtures/unread.js';
 import { isServerUnreachable } from '../lib/error-copy.js';
+import { isDesktopWindowFocused, subscribeDesktopFocus } from '../pwa/thread-presence.js';
 
 const UNREACHABLE_ATTEMPTS = 3;
 
 export function isWindowFocusedAndVisible(
   doc: { visibilityState: string; hasFocus?: () => boolean } = document,
 ): boolean {
+  if (isDesktopWindowFocused() === false) return false;
   return (
     doc.visibilityState === 'visible' && (typeof doc.hasFocus !== 'function' || doc.hasFocus())
   );
@@ -22,10 +24,12 @@ function useWindowFocusedAndVisible(): boolean {
   useEffect(() => {
     const sync = () => setVisible(isWindowFocusedAndVisible());
     sync();
+    const unsubDesktop = subscribeDesktopFocus(sync);
     document.addEventListener('visibilitychange', sync);
     window.addEventListener('focus', sync);
     window.addEventListener('blur', sync);
     return () => {
+      unsubDesktop();
       document.removeEventListener('visibilitychange', sync);
       window.removeEventListener('focus', sync);
       window.removeEventListener('blur', sync);

@@ -10,7 +10,28 @@ const browserTabId = `tab-${Date.now().toString(36)}-${Math.random().toString(36
 let cachedDesktopClientId: string | null = null;
 let clientPresenceSeq = 0;
 let currentActiveThreadId: string | null = null;
+let latestDesktopFocused: boolean | null = null;
 const activeThreadListeners = new Set<() => void>();
+const desktopFocusListeners = new Set<() => void>();
+
+function updateDesktopFocused(next: DesktopPresenceState | null): void {
+  const focused =
+    next === null ? null : next.mainWindowOpen && next.windowFocused && !next.screenLocked;
+  if (focused === latestDesktopFocused) return;
+  latestDesktopFocused = focused;
+  for (const listener of desktopFocusListeners) listener();
+}
+
+export function isDesktopWindowFocused(): boolean | null {
+  return latestDesktopFocused;
+}
+
+export function subscribeDesktopFocus(listener: () => void): () => void {
+  desktopFocusListeners.add(listener);
+  return () => {
+    desktopFocusListeners.delete(listener);
+  };
+}
 
 const NO_HUMAN_ACTIVITY_SEC = 10_000_000;
 
@@ -28,6 +49,7 @@ function notifyActiveThreadListeners(): void {
 }
 
 export function visibleThreadId(): string | null {
+  if (latestDesktopFocused === false) return null;
   if (typeof document === 'undefined' || document.visibilityState !== 'visible') return null;
   if (typeof document.hasFocus === 'function' && !document.hasFocus()) return null;
   return currentActiveThreadId;
@@ -163,6 +185,7 @@ export function useClientPresence(teamId: string | undefined, enabled: boolean):
         .then((next) => {
           if (!active || next === null) return;
           latestDesktop = next;
+          updateDesktopFocused(next);
           if (next.clientId !== undefined && next.clientId !== '') {
             cachedDesktopClientId = next.clientId;
           }
@@ -233,6 +256,7 @@ export function useClientPresence(teamId: string | undefined, enabled: boolean):
       bridge?.subscribe((next) => {
         if (!active) return;
         latestDesktop = next;
+        updateDesktopFocused(next);
         if (next.clientId !== undefined && next.clientId !== '') {
           cachedDesktopClientId = next.clientId;
         }
@@ -241,6 +265,7 @@ export function useClientPresence(teamId: string | undefined, enabled: boolean):
 
     return () => {
       active = false;
+      updateDesktopFocused(null);
       clearInterval(timer);
       unsubDesktop();
       activeThreadListeners.delete(sendPresence);
