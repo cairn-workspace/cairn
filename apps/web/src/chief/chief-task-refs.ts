@@ -123,10 +123,18 @@ function questionInTurn(rows: readonly GroupedRow[], from: number): RowItem | un
  * the turn's own reply (cards flushed before the reply lands) or its live row
  * (cards dispatched while the turn is still running).
  */
-function ownerOf(rows: readonly GroupedRow[], from: number): RowItem | undefined {
+function mentionsTodoInMarkdown(item: RowItem, todoId: string): boolean {
+  if (item.kind !== 'robot' || item.markdown == null) return false;
+  return new RegExp(`todo:${todoId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`).test(
+    item.markdown,
+  );
+}
+
+function ownerOf(rows: readonly GroupedRow[], from: number, todoId: string): RowItem | undefined {
+  const backward = messageInTurn(rows, from, -1);
+  if (backward !== undefined && mentionsTodoInMarkdown(backward, todoId)) return backward;
   const forward = messageInTurn(rows, from, 1);
   if (forward !== undefined && isLiveRow(forward)) return forward;
-  const backward = messageInTurn(rows, from, -1);
   if (backward !== undefined) return backward;
   if (forward !== undefined && !(forward.kind === 'robot' && forward.report !== undefined))
     return forward;
@@ -138,7 +146,7 @@ export function foldTaskCards(rows: readonly GroupedRow[]): FoldedTaskCards {
   const started = new Map<GroupedRow['item'], string[]>();
   rows.forEach((row, n) => {
     if (row.item.kind === 'task-card') {
-      const owner = ownerOf(rows, n);
+      const owner = ownerOf(rows, n, row.item.todoId);
       if (owner !== undefined) {
         started.set(owner, [...(started.get(owner) ?? []), row.item.todoId]);
       } else {

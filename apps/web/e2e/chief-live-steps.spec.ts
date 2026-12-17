@@ -26,13 +26,13 @@ test('the working row shows the animated Cairn logo loader with concise live sta
   await expect(glyph).toHaveAttribute('data-chief-mark', 'run');
 });
 
-test('a running task word carries the spinner ring, with the state in the accessible name only', async ({
+test('a running task word carries the spinner ring and inline Running status without duplicating the started task', async ({
   page,
 }) => {
   await page.goto('/app?scenario=chief-draft');
   const stream = page.getByTestId('chief-stream');
   const word = stream.locator('a[data-slot="task-mention"]').filter({ has: page.locator('svg[data-glyph="working"]') });
   await expect(word).toHaveCount(1);
-  await expect(word).not.toContainText('Running');
+  await expect(word.locator('[data-slot="task-mention-status"]')).toHaveText('Running');
   await expect(word).toHaveAccessibleName(/Running/);
 });

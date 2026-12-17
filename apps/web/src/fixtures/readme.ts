@@ -1,25 +1,12 @@
 import { boardDefault } from './board.js';
 import { chiefDefault } from './chief.js';
 import { at, probeTodo } from './core.js';
+import { SERVER_SECTION as SECTION } from './home-c.js';
 import type { ChiefContent, FixtureSet, TodoRecord, TranscriptItem } from './records.js';
 
 const SHOP = 'readme-shop';
 const AFFAIRS = 'readme-affairs';
 const DAY = '2026-11-14';
-
-const SECTION: Record<TodoRecord['phase'], Pick<TodoRecord, 'section' | 'owner'>> = {
-  todo: { section: 'up_next', owner: null },
-  queued: { section: 'working', owner: null },
-  planning: { section: 'working', owner: null },
-  building: { section: 'working', owner: null },
-  confirm: { section: 'needs_input', owner: 'owner' },
-  needs_input: { section: 'needs_input', owner: 'owner' },
-  waiting_merge: { section: 'needs_input', owner: 'owner' },
-  failed: { section: 'working', owner: 'coordinator' },
-  done: { section: 'resolved', owner: null },
-  stopped: { section: 'resolved', owner: null },
-  closed: { section: 'resolved', owner: null },
-};
 
 interface Copy {
   shop: string;

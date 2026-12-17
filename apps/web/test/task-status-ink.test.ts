@@ -1,9 +1,12 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
 import { threadCopy } from '../src/board/thread-copy.js';
-import { TaskTile, taskStatusInk } from '../src/detail/segments.js';
+import { TooltipProvider } from '../src/components/ui/tooltip.js';
+import { TaskWord, TodoGlanceContext, taskStatusInk } from '../src/detail/segments.js';
 import type { TodoRecord } from '../src/fixtures/records.js';
+import { I18nProvider } from '../src/i18n/provider.js';
 
 function todo(over: Partial<TodoRecord>): TodoRecord {
   return { id: 't-wait', phase: 'needs_input', ...over } as TodoRecord;
@@ -16,9 +19,32 @@ describe('waiting status ink uses amber V5 tokens', () => {
     expect(taskStatusInk('waiting_merge')).toBe('text-tint-wait-ink');
   });
 
-  test('TaskTile uses bg-tint-wait and never the retired --task-wait- token', () => {
-    const html = renderToStaticMarkup(createElement(TaskTile, { phase: 'needs_input' }));
-    expect(html).toContain('bg-tint-wait');
+  test('TaskWord uses text-tint-wait-ink and never the retired --task-wait- token', () => {
+    const glances = new Map([['t-wait', { phase: 'needs_input' as const, title: 'Wait check' }]]);
+    const html = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(
+          I18nProvider,
+          null,
+          createElement(
+            TooltipProvider,
+            null,
+            createElement(
+              TodoGlanceContext.Provider,
+              { value: glances },
+              createElement(TaskWord, {
+                todoId: 't-wait',
+                label: 'Wait check',
+                href: '/app?thread=t-wait',
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(html).toContain('text-tint-wait-ink');
     expect(html).not.toContain('--task-wait-');
   });
 

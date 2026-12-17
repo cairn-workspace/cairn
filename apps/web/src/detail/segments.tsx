@@ -266,28 +266,6 @@ export function taskStatusInk(phase: Phase): string {
   return TONE_INK[PHASE_TONE[phase]];
 }
 
-const TONE_TILE: Record<StatusTone, string> = {
-  working: 'bg-tint-running',
-  wait: 'bg-tint-wait',
-  quiet: 'bg-tint-quiet',
-  fail: 'bg-tint-fail',
-};
-
-export function TaskTile({ phase, className }: { phase: Phase; className?: string | undefined }) {
-  return (
-    <span
-      data-slot="task-tile"
-      className={cn(
-        'grid size-5 flex-none place-items-center rounded-(--radius-tile) transition-colors duration-(--dur-fast)',
-        TONE_TILE[PHASE_TONE[phase]],
-        className,
-      )}
-    >
-      <TaskGlyph phase={phase} className={cn('size-3', taskStatusInk(phase))} />
-    </span>
-  );
-}
-
 const QUIET_GLYPH = 'text-content-secondary';
 const WAIT_GLYPH = { glyph: 'attention', ink: 'text-tint-wait-ink' } as const;
 const RUN_GLYPH = { glyph: 'working', ink: 'text-running' } as const;

@@ -1,4 +1,3 @@
-import { StatusGlyph } from '@/components/status-glyph';
 import React from 'react';
 export const useLiveData = () => ({ live: false, teamId: 'demo' });
 export const useConnected = () => true;
@@ -57,32 +56,4 @@ export const TodoGlanceContext = React.createContext(null);
 export const ThreadUnreadContext = React.createContext(null);
 export function useStartsAfter() {
   return undefined;
-}
-export function TaskTile({ phase, className = '' }) {
-  const working = phase === 'building';
-  const prev = React.useRef(phase);
-  const sealed = prev.current !== phase && !working;
-  React.useLayoutEffect(() => {
-    prev.current = phase;
-  }, [phase]);
-  return (
-    <span
-      data-slot="task-tile"
-      className={
-        'grid size-5 flex-none place-items-center rounded-(--radius-tile) transition-colors duration-(--dur-fast) ' +
-        (working ? 'bg-tint-working' : 'bg-tint-quiet') +
-        ' ' +
-        className
-      }
-    >
-      <StatusGlyph
-        kind={working ? 'working' : 'done'}
-        draw={sealed}
-        className={
-          'size-3 transition-colors duration-(--dur-fast) ' +
-          (working ? 'text-tint-working-ink' : 'text-tint-quiet-ink')
-        }
-      />
-    </span>
-  );
 }

@@ -1,9 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-const GROW_STAGGER_MS = 350;
-
 const listeners = new Set<() => void>();
-const grown = new Set<string>();
 let hovered: string | null = null;
 
 function notify() {
@@ -13,15 +10,6 @@ function notify() {
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);
-}
-
-export function growDelays(todoIds: readonly string[], live: boolean): ReadonlyMap<string, number> {
-  const fresh = live ? todoIds.filter((id) => !grown.has(id)) : [];
-  return new Map(fresh.map((id, n) => [id, n * GROW_STAGGER_MS]));
-}
-
-export function markGrown(todoId: string) {
-  grown.add(todoId);
 }
 
 export function hoverTaskRef(todoId: string | null) {
@@ -41,9 +29,4 @@ export function useTaskRefSignal(todoId: string | undefined): {
 } {
   const read = () => todoId !== undefined && hovered === todoId;
   return { hovered: useSyncExternalStore(subscribe, read, read) };
-}
-
-export function useHoveredTaskRef(): string | null {
-  const read = () => hovered;
-  return useSyncExternalStore(subscribe, read, read);
 }

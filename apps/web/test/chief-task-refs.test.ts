@@ -1,11 +1,5 @@
 import { describe, expect, test } from 'vitest';
 import { foldTaskCards } from '../src/chief/chief-task-refs.js';
-import {
-  growDelays,
-  hoverTaskRef,
-  leaveTaskRef,
-  markGrown,
-} from '../src/chief/task-ref-signal.js';
 import type { GroupedRow } from '../src/chief/thread-activity.js';
 import type { ChiefStreamItem } from '../src/fixtures/records.js';
 
@@ -178,19 +172,18 @@ describe('foldTaskCards', () => {
     expect(folded.startedBy.get(dispatch)).toEqual(['a1']);
     expect(folded.startedBy.has(later)).toBe(false);
   });
-});
 
-describe('task-ref-signal', () => {
-  test('only tasks new to a live turn grow, staggered 350ms apart, and never twice', () => {
-    expect([...growDelays(['g1', 'g2'], false)]).toEqual([]);
-    expect([...growDelays(['g1', 'g2'], true)]).toEqual([
-      ['g1', 0],
-      ['g2', 350],
-    ]);
-    markGrown('g1');
-    expect([...growDelays(['g1', 'g2', 'g3'], true)]).toEqual([
-      ['g2', 0],
-      ['g3', 350],
-    ]);
+  test('a card whose task is already mentioned in an earlier reply folds into that reply, not the trailing live row', () => {
+    const earlier: ChiefStreamItem = {
+      kind: 'robot',
+      id: 'r0',
+      seconds: '',
+      markdown: 'Started [Read the repo](todo:a1) already.',
+    };
+    const live: ChiefStreamItem = { kind: 'streaming', label: '处理中…' };
+    const folded = foldTaskCards(rows(user, earlier, card('a1'), live));
+    expect(folded.rows.map((row) => row.item.kind)).toEqual(['user', 'robot', 'streaming']);
+    expect(folded.startedBy.get(earlier)).toEqual(['a1']);
+    expect(folded.startedBy.has(live)).toBe(false);
   });
 });

@@ -35,7 +35,7 @@ import { Select, SelectTrigger, SelectValue } from '../src/components/ui/select.
 import { StatusChip, type StatusTone } from '../src/components/ui/status-chip.js';
 import { Switch } from '../src/components/ui/switch.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
-import { TaskTile, taskStatusInk } from '../src/detail/segments.js';
+import { TaskWord, TodoGlanceContext, taskStatusInk } from '../src/detail/segments.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { ThinkingLevelSelect } from '../src/resources/thinking-level-select.js';
 
@@ -235,11 +235,17 @@ describe('P1-02: running indicator convergence and semantic StatusChip', () => {
     expect(runningInline).toContain('bg-running');
   });
 
-  test('running indicators converge to --running across TaskTile, sidebar, tasks panel, app.css, and task stream', () => {
+  test('running indicators converge to --running across TaskWord, sidebar, tasks panel, app.css, and task stream', () => {
     expect(taskStatusInk('building')).toBe('text-running');
-    const tileHtml = renderWithApp(createElement(TaskTile, { phase: 'building' }));
-    expect(tileHtml).toContain('bg-tint-running');
-    expect(tileHtml).toContain('text-running');
+    const glances = new Map([['t-run', { phase: 'building' as const, title: 'Run check' }]]);
+    const wordHtml = renderWithApp(
+      createElement(
+        TodoGlanceContext.Provider,
+        { value: glances },
+        createElement(TaskWord, { todoId: 't-run', label: 'Run check', href: '/app?thread=t-run' }),
+      ),
+    );
+    expect(wordHtml).toContain('text-running');
 
     const sidebarProject = readSrc('components/shell/sidebar-project.tsx');
     expect(sidebarProject).toContain("waiting != null ? 'bg-(--card-button)' : 'bg-running'");
