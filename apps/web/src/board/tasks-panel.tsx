@@ -489,6 +489,8 @@ export interface TasksPanelProps {
   openThreadId?: string | null;
   onOpenThread: (id: string) => void;
   onOpenQuestion: (question: QuestionTarget) => void;
+  foldsOpen: { next: boolean; done: boolean };
+  onToggleFold: (fold: 'next' | 'done') => void;
   query?: QueryLike;
   helperSessions?: readonly OarSession[] | undefined;
   onOpenHelper?: ((helper: OarSession, parentTodo: TaskEntry['todo']) => void) | undefined;
@@ -507,6 +509,8 @@ export function TasksPanel({
   openThreadId = null,
   onOpenThread,
   onOpenQuestion,
+  foldsOpen,
+  onToggleFold,
   query,
   helperSessions = [],
   onOpenHelper,
@@ -642,8 +646,8 @@ export function TasksPanel({
     groups[section].length + (section === 'needs_input' ? questions.length : 0);
   const nothingAtAll = entries.length === 0 && questions.length === 0;
   const activeCount = ACTIVE_SECTIONS.reduce((sum, section) => sum + count(section), 0);
-  const [foldNextOpen, setFoldNextOpen] = useState(false);
-  const [foldDoneOpen, setFoldDoneOpen] = useState(false);
+  const foldNextOpen = foldsOpen.next;
+  const foldDoneOpen = foldsOpen.done;
   const flipSignature = `${foldNextOpen}:${foldDoneOpen}:${entries.map((entry) => `${entry.todo.id}:${entry.section}`).join(',')}`;
   useListFlip(listRef, flipSignature, projectId ?? 'all');
   const note = (text: string) => (
@@ -709,7 +713,7 @@ export function TasksPanel({
             count={groups.up_next.length}
             flash={received('up_next')}
             open={foldNextOpen}
-            onToggle={() => setFoldNextOpen((prev) => !prev)}
+            onToggle={() => onToggleFold('next')}
           >
             {groups.up_next.length > 0 ? groups.up_next.map(row) : note(t('接下来没有安排'))}
           </FoldSection>
@@ -720,7 +724,7 @@ export function TasksPanel({
             count={groups.resolved.length}
             flash={received('resolved')}
             open={foldDoneOpen}
-            onToggle={() => setFoldDoneOpen((prev) => !prev)}
+            onToggle={() => onToggleFold('done')}
           >
             {groups.resolved.length > 0 ? groups.resolved.map(row) : note(t('暂无已完成的任务'))}
           </FoldSection>

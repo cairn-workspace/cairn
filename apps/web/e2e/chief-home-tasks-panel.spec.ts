@@ -491,6 +491,38 @@ test('with a task in progress Details lists it first and keeps the queued one fo
   await expect(panel(page)).not.toContainText('Draft the release notes');
 });
 
+test('opening a task from 已完成 and going back keeps the fold open', async ({ page }) => {
+  const done = taskEntry({
+    id: 'todo-done-fold',
+    seqNum: 21,
+    title: 'Folded done task',
+    phase: 'done',
+    phaseAt: Date.now() - 60 * 60_000,
+    latestBuildId: 'build-done-fold',
+    section: 'resolved',
+  });
+  await mockLive(page, { threads: [THREAD], messages: [], todos: [done], tasks: [done] }, (path, _route, json) =>
+    path === `/api/oar/sessions/${done.latestBuildId}/records`
+      ? json({
+          sessionId: done.latestBuildId,
+          records: [],
+          checkpoint: null,
+          latestGlobalSeq: 0,
+          nextBeforeSeq: null,
+        })
+      : undefined,
+  );
+  await page.goto('/app?pane=tasks');
+  const doneToggle = panel(page).getByTestId('details-fold-done-toggle');
+  await expect(doneToggle).toHaveAttribute('aria-expanded', 'false');
+  await openFold(page, 'done');
+  await expect(doneToggle).toHaveAttribute('aria-expanded', 'true');
+  await panel(page).locator('[data-section="resolved"] [data-slot="task-row"]').first().click();
+  await expect(page.getByTestId('task-stream-back')).toBeVisible();
+  await page.getByTestId('task-stream-back').click();
+  await expect(panel(page).getByTestId('details-fold-done-toggle')).toHaveAttribute('aria-expanded', 'true');
+});
+
 test('the Made row under 高级 opens finished work, and back returns to 高级', async ({ page }) => {
   await page.goto(`${HOME}&pane=memory`);
   await page.getByTestId('advanced-row-made').click();

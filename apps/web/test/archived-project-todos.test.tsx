@@ -95,6 +95,8 @@ describe('archived project todos read-only view', () => {
         now: 1_700_000_060_000,
         onOpenThread: () => {},
         onOpenQuestion: () => {},
+        foldsOpen: { next: false, done: false },
+        onToggleFold: () => {},
         readOnly: true,
       }),
     );

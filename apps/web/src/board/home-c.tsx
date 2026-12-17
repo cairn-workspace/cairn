@@ -635,6 +635,10 @@ export const HomeC = memo(function HomeC({
   const [prefill, setPrefill] = useState<{ text: string; key: number; merge?: boolean } | null>(
     null,
   );
+  const [detailsFolds, setDetailsFolds] = useState({ next: false, done: false });
+  const toggleDetailsFold = useCallback((fold: 'next' | 'done') => {
+    setDetailsFolds((prev) => ({ ...prev, [fold]: !prev[fold] }));
+  }, []);
   const openedTaskId = activePane === 'tasks' ? searchParams.get(TASK_PARAM) : null;
   const [loadingDraft, setLoadingDraft] = useState('');
   const { chiefData } = surface;
@@ -1341,6 +1345,8 @@ export const HomeC = memo(function HomeC({
         projectId={projectId}
         now={now}
         onOpenQuestion={openQuestion}
+        foldsOpen={detailsFolds}
+        onToggleFold={toggleDetailsFold}
         query={tasksQuery}
         onOpenThread={openTaskView}
         readOnly={archived !== null}

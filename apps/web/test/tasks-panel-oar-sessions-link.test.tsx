@@ -35,6 +35,8 @@ function renderTasksPanel(): string {
               now: 0,
               onOpenThread: () => {},
               onOpenQuestion: () => {},
+              foldsOpen: { next: false, done: false },
+              onToggleFold: () => {},
             }),
           ),
         }),
