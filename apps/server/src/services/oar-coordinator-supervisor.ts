@@ -1517,28 +1517,33 @@ export class OarCoordinatorSupervisor {
           : {}),
       };
     }
-    managed.live = await openCoordinatorOarSession({
-      sessionId: managed.sessionId,
-      runtime: managed.runtime,
-      registry: this.registry,
-      store: this.deps.store,
-      lifecycleStore: this.lifecycleStore,
-      cwd: managed.cwd,
-      ...(managed.model !== undefined ? { model: managed.model } : {}),
-      ...(managed.env !== undefined ? { env: managed.env } : {}),
-      ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
-      mcpServers: managed.mcpMount.mcpServers,
-      ...(this.deps.keepaliveTtlMs !== undefined
-        ? { keepaliveTtlMs: this.deps.keepaliveTtlMs }
-        : {}),
-      forceFreshNativeSession: true,
-      onRawEvent: (record) => {
-        for (const fn of managed.rawEventListeners) fn(record);
-      },
-      onProviderFailure: (evidence) => {
-        for (const fn of managed.providerFailureListeners) fn(evidence);
-      },
-    });
+    try {
+      managed.live = await openCoordinatorOarSession({
+        sessionId: managed.sessionId,
+        runtime: managed.runtime,
+        registry: this.registry,
+        store: this.deps.store,
+        lifecycleStore: this.lifecycleStore,
+        cwd: managed.cwd,
+        ...(managed.model !== undefined ? { model: managed.model } : {}),
+        ...(managed.env !== undefined ? { env: managed.env } : {}),
+        ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
+        mcpServers: managed.mcpMount.mcpServers,
+        ...(this.deps.keepaliveTtlMs !== undefined
+          ? { keepaliveTtlMs: this.deps.keepaliveTtlMs }
+          : {}),
+        forceFreshNativeSession: true,
+        onRawEvent: (record) => {
+          for (const fn of managed.rawEventListeners) fn(record);
+        },
+        onProviderFailure: (evidence) => {
+          for (const fn of managed.providerFailureListeners) fn(evidence);
+        },
+      });
+    } catch (error) {
+      await this.disposeManagedSession(managed.threadId, managed).catch(() => undefined);
+      throw error;
+    }
     managed.pendingSystemPreamble = systemPreambleOf(managed.live, appendSystemPrompt);
     managed.compactDue = false;
   }

@@ -3,6 +3,7 @@ import {
   type ChiefGetResponse,
   type ChiefMemoryUsageResponse,
   type ChiefSendMessageBody,
+  canonicalHarnessWireModel,
   chiefChannelOpenBodySchema,
   chiefRewindBodySchema,
   chiefSendMessageBodySchema,
@@ -218,7 +219,11 @@ export function createChiefRoutes(ctx: AppContext) {
         const target = body.model ?? saved.next;
         if (target !== null && ctx.oarCoordinatorSupervisor?.hasSession(tid)) {
           const targetRuntime = harnessRuntimeForTeamProvider(ctx.db, teamId, target.provider);
-          const modelStr = `${target.provider}/${target.modelId}`;
+          const modelStr = canonicalHarnessWireModel(
+            targetRuntime,
+            target.modelId,
+            target.provider,
+          );
           const switchResult = await ctx.oarCoordinatorSupervisor.switchModelOrEffort(tid, {
             ...(targetRuntime !== 'acp' ? { runtime: targetRuntime } : {}),
             model: modelStr,

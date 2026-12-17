@@ -104,7 +104,7 @@ describe('PUT /api/teams/:id/chief/threads/:tid/model supervisor switching', () 
     expect(await nativeRes.json()).toMatchObject({ switchMode: 'cold_reopen' });
     expect(switchModelOrEffort).toHaveBeenCalledWith(threadId, {
       runtime: 'codebuddy',
-      model: 'codebuddy/hy4flash-free',
+      model: 'hy4flash-free',
       effort: 'high',
     });
 
