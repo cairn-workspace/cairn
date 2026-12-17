@@ -31,7 +31,6 @@ function baseBranchOf(db: Db, projectId: string): string {
   return row?.baseBranch?.trim() || 'main';
 }
 
-/** The one place that turns ship record + worker git receipt into the delivery sentence handed to the Coordinator. */
 export function deliveryFact(input: DeliveryFactInput): DeliveryFact {
   const base = baseBranchOf(input.db, input.projectId);
   const { ship, receipt } = input;
