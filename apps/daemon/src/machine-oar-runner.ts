@@ -727,6 +727,9 @@ export async function connectOarMachineRunner(
       await dispatcherRef?.flushPendingTerminals?.().catch((error: unknown) => {
         options.logger.machine(`pending terminal status retry failed: ${messageOf(error)}`);
       });
+      if (options.signal.aborted || serverShutdown || activeConnectionId !== connectionId) {
+        return;
+      }
       const held = dispatcherRef?.heldSessions?.() ?? [];
       const enrichedRuntimes: OarPresenceCapabilities =
         runtimes.runtimes !== undefined

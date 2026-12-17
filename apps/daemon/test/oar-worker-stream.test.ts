@@ -931,6 +931,9 @@ describe('foreground OAR machine presence heartbeat', () => {
     const presenceCalls: Array<{ authorization: string | null; body: Record<string, unknown> }> =
       [];
     const offlineCalls: Array<{ authorization: string | null; body: Record<string, unknown> }> = [];
+    let holdProbes = false;
+    const probeHeld = Promise.withResolvers<void>();
+    const probeGate = Promise.withResolvers<void>();
 
     const fetchImpl: typeof fetch = async (input, init) => {
       const url = new URL(String(input));
@@ -1015,7 +1018,12 @@ describe('foreground OAR machine presence heartbeat', () => {
       logger,
       signal: new AbortController().signal,
       release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
-      probeCapabilities: async () => ({}),
+      probeCapabilities: async () => {
+        if (!holdProbes) return {};
+        probeHeld.resolve();
+        await probeGate.promise;
+        return {};
+      },
       machineTools: createMachineToolService({
         serverUrl: 'http://server',
         profilesRoot: join(home, 'browser-profiles'),
@@ -1041,9 +1049,12 @@ describe('foreground OAR machine presence heartbeat', () => {
       body: { connectionId: 'connection-live', cliVersion: DAEMON_VERSION },
     });
 
+    holdProbes = true;
+    await probeHeld.promise;
     await runner.dispose();
     const countAtDispose = presenceCalls.length;
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    probeGate.resolve();
+    for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setImmediate(resolve));
 
     expect(presenceCalls.length).toBe(countAtDispose);
     expect(offlineCalls).toEqual([
