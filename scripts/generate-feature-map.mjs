@@ -3,8 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const DEFAULT_FEATURE_MAP_REL_PATH = '.claude/skills/verify-cairn/feature-map.json';
-
 const IGNORED_DIRS = new Set([
   '.git',
   'node_modules',
@@ -1082,30 +1080,8 @@ export function generateFeatureMap(cwd) {
   };
 }
 
-export function writeFeatureMap(cwd, outRelPath = DEFAULT_FEATURE_MAP_REL_PATH) {
-  const map = generateFeatureMap(cwd);
-  const serialized = `${JSON.stringify(map, null, 2)}\n`;
-  const outPath = path.join(cwd, outRelPath);
-  fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  fs.writeFileSync(outPath, serialized, 'utf8');
-  if (outRelPath === DEFAULT_FEATURE_MAP_REL_PATH) {
-    const agentsMirror = path.join(cwd, '.agents/skills/verify-cairn/feature-map.json');
-    fs.mkdirSync(path.dirname(agentsMirror), { recursive: true });
-    fs.writeFileSync(agentsMirror, serialized, 'utf8');
-  }
-  return { outPath, map };
-}
-
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  const cwd = process.cwd();
-  const { outPath, map } = writeFeatureMap(cwd);
-  console.log(
-    JSON.stringify({
-      ok: true,
-      outPath: toPosix(path.relative(cwd, outPath)),
-      stats: map.stats,
-      uncovered: map.uncovered,
-    }),
-  );
+  const map = generateFeatureMap(process.cwd());
+  console.log(JSON.stringify({ stats: map.stats, uncovered: map.uncovered }));
 }

@@ -4,10 +4,10 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { mergeBase } from './diff-base.mjs';
+import { generateFeatureMap } from './generate-feature-map.mjs';
 import { assertGateScope, resolveRepoGateMin } from './lib/gate-scope.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
-const FEATURE_MAP = '.agents/skills/verify-cairn/feature-map.json';
 const REGISTRY = '.agents/skills/verify-cairn/packaged-journeys.json';
 const BASELINE = '.agents/skills/verify-cairn/packaged-journey-baseline.json';
 const PACKAGED_MODES = ['local-server', 'remote-server'];
@@ -19,8 +19,6 @@ const LIVE_SMOKE_STEP = 'run: pnpm smoke';
 const JOURNEY_WORKFLOWS = ['.github/workflows/ci.yml'];
 const UI_ACTION =
   /\.(goto|reload|click|dblclick|fill|press|type|check|uncheck|selectOption|hover|setInputFiles)\(/;
-const IMPLICIT_UI_DRIVER =
-  /\bgetByTestId\(\s*['"`][\w-]+['"`]|data-testid=\\?["'][\w-]+["'\\]|\bgetByRole\(\s*['"`][\w-]+['"`]|\blocator\(\s*['"`][^'"`]+['"`]|\.goto\([^;]*?['"`]\/app\b/;
 const ASSERTION = /\bassert(\.\w+)?\(|\.waitFor\(/;
 const MODE = '(?<![.\\w$])mode(?![\\w$])';
 const MODE_BRANCH = new RegExp(
@@ -68,33 +66,12 @@ function drivingPatterns(feature) {
 }
 
 function checkClaim(id, script, source, feature) {
-  if (feature.implicitFeatureMap) {
-    if (IMPLICIT_UI_DRIVER.test(source)) return null;
-    return `${REGISTRY}: ${id} claims ${feature.id} but ${script} drives no UI selector or /app route`;
-  }
   const patterns = drivingPatterns(feature);
   if (patterns.length === 0) {
     return `${REGISTRY}: ${id} claims ${feature.id}, whose feature-map row has no testid reach step or static route a walk could drive`;
   }
   if (patterns.some(({ pattern }) => pattern.test(source))) return null;
   return `${REGISTRY}: ${id} claims ${feature.id} but ${script} drives none of its test ids or routes in the UI (${patterns.map(({ anchor }) => anchor).join(', ')})`;
-}
-
-function resolveFeatures(map, baseline, registry) {
-  if (map !== null) return JSON.parse(map).features ?? [];
-  const ids = new Set();
-  for (const id of baseline ?? []) {
-    if (typeof id === 'string') ids.add(id);
-  }
-  const journeys = registry?.journeys;
-  if (journeys !== null && typeof journeys === 'object' && !Array.isArray(journeys)) {
-    for (const journey of Object.values(journeys)) {
-      for (const id of journey?.features ?? []) {
-        if (typeof id === 'string') ids.add(id);
-      }
-    }
-  }
-  return [...ids].map((id) => ({ id, name: id, status: 'shipped', implicitFeatureMap: true }));
 }
 
 function validateRegistry(registry, features, read, walkFiles) {
@@ -202,14 +179,12 @@ function ratchetErrors({ features, coverage, baseline, previousBaseline }) {
   return errors;
 }
 
-export function evaluate({ read, walkFiles, previousBaseline = null }) {
-  const map = read(FEATURE_MAP);
+export function evaluate({ read, walkFiles, features, previousBaseline = null }) {
   const baselineText = read(BASELINE);
   if (baselineText === null)
     return { errors: [`${BASELINE} is missing`], covered: [], baseline: [] };
   const baseline = JSON.parse(baselineText).features;
   const registry = JSON.parse(read(REGISTRY) ?? 'null');
-  const features = resolveFeatures(map, baseline, registry);
   const { errors, coverage } = validateRegistry(registry, features, read, walkFiles);
   return {
     errors: [...errors, ...ratchetErrors({ features, coverage, baseline, previousBaseline })],
@@ -246,6 +221,7 @@ function main(argv) {
   const result = evaluate({
     read: readWorktree(cwd),
     walkFiles,
+    features: generateFeatureMap(cwd).features,
     previousBaseline: previous === null ? null : JSON.parse(previous).features,
   });
   for (const error of result.errors) console.error(`packaged-journey-gate: ${error}`);

@@ -16,10 +16,9 @@ import { evaluateProductionSlos } from './coverage-fuzz-sim.mjs';
 import { formatSoakSection, readSoakHistory, soakSection } from './self-use-soak-section.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../..');
-const FEATURE_MAP_PATH = join(REPO_ROOT, '.agents/skills/verify-cairn/feature-map.json');
 
-test('loadFeatureMapModel loads all s167 feature-map entries without drift', () => {
-  const model = loadFeatureMapModel(FEATURE_MAP_PATH);
+test('loadFeatureMapModel loads all generated s167 feature-map entries', () => {
+  const model = loadFeatureMapModel();
   assert.ok(model.features.length >= 47, `expected >=47 features, got ${model.features.length}`);
   assert.ok(
     model.features.every((f) => typeof f.id === 'string' && Array.isArray(f.apiRoutes)),
@@ -82,7 +81,6 @@ test('runSoakSession walks s167 feature map with scheduled fault injection and w
     const injected = [];
     const exercisedFeatures = new Set();
     const result = await runSoakSession({
-      featureMapPath: FEATURE_MAP_PATH,
       resultsPath: historyPath,
       seed: 20261213,
       maxSteps: 60,

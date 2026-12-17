@@ -3,11 +3,11 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
+import { generateFeatureMap } from './generate-feature-map.mjs';
 import { evaluate } from './packaged-journey-gate.mjs';
 
 const REGISTRY = '.agents/skills/verify-cairn/packaged-journeys.json';
 const BASELINE = '.agents/skills/verify-cairn/packaged-journey-baseline.json';
-const FEATURE_MAP = '.agents/skills/verify-cairn/feature-map.json';
 const WALK = 'scripts/journeys/probe.mjs';
 const RUNNER = 'node scripts/packaged-journey.mjs';
 
@@ -49,7 +49,6 @@ function run({
 }) {
   const journeys = walk === undefined ? {} : { probe: { features: claims, modes } };
   const files = {
-    [FEATURE_MAP]: JSON.stringify({ features }),
     [REGISTRY]: JSON.stringify({ journeys }),
     [BASELINE]: JSON.stringify({ features: baseline }),
     [WALK]: walk ?? null,
@@ -59,6 +58,7 @@ function run({
   return evaluate({
     read: (path) => files[path] ?? null,
     walkFiles,
+    features,
     previousBaseline,
   }).errors.join('\n');
 }
@@ -66,7 +66,10 @@ function run({
 test('the checked-in registry and baseline pass', () => {
   const read = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
   const walkFiles = readdirSync('scripts/journeys');
-  assert.deepEqual(evaluate({ read, walkFiles }).errors, []);
+  assert.deepEqual(
+    evaluate({ read, walkFiles, features: generateFeatureMap(process.cwd()).features }).errors,
+    [],
+  );
 });
 
 test('ci that stops walking the journeys before landing is refused', () => {
@@ -187,42 +190,6 @@ test('a walk file the registry does not name is refused, because the runner neve
     run({ baseline: ['providers', 'step-claim'], strayWalks: ['coordinator-chat.mjs'] }),
     /journeys\/coordinator-chat\.mjs is not registered .* never runs/,
   );
-});
-
-test('without feature-map.json, evaluate validates journeys, selectors, modes, and baseline ratchet', () => {
-  const runWithoutMap = ({
-    walk = REAL_WALK,
-    claims = ['providers'],
-    baseline = ['step-claim'],
-  } = {}) => {
-    const files = {
-      [REGISTRY]: JSON.stringify({
-        journeys: {
-          probe: {
-            features: claims,
-            modes: ['local-server', 'remote-server', 'browser'],
-          },
-        },
-      }),
-      [BASELINE]: JSON.stringify({ features: baseline }),
-      [WALK]: walk,
-      '.github/workflows/ci.yml': RUNNER,
-    };
-    return evaluate({
-      read: (path) => files[path] ?? null,
-      walkFiles: ['probe.mjs'],
-    });
-  };
-
-  const ok = runWithoutMap();
-  assert.deepEqual(ok.errors, []);
-  assert.deepEqual(ok.covered, ['providers']);
-
-  const badWalk = runWithoutMap({ walk: 'await window.reload();\nassert.equal(1, 1);\n' });
-  assert.ok(badWalk.errors.some((err) => err.includes('drives no UI selector or /app route')));
-
-  const stale = runWithoutMap({ baseline: ['step-claim', 'providers'] });
-  assert.ok(stale.errors.some((err) => err.includes('remove providers; it now has a journey')));
 });
 
 test('the packaged-journey-gate CLI exits 0 on the checked-in repository', () => {

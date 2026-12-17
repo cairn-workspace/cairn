@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-import { readFileSync, realpathSync } from 'node:fs';
-import {
-  createSeededRng,
-  DEFAULT_FEATURE_MAP_PATH,
-  loadFeatureMapModel,
-} from './agent-soak-fuzz.mjs';
+import { realpathSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { generateFeatureMap } from '../generate-feature-map.mjs';
+import { createSeededRng, loadFeatureMapModel } from './agent-soak-fuzz.mjs';
 import { appendSoakHistory, DEFAULT_SOAK_HISTORY } from './self-use-soak-section.mjs';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 export const SIM_FAULT_KINDS = Object.freeze([
   'server_restart_mid_turn',
@@ -25,8 +26,7 @@ export const DEFAULT_SLO_THRESHOLDS = Object.freeze({
 });
 
 /** (1) Coverage gate over s167 feature-map.json: returns coverage %, covered count, and uncovered rows. */
-export function evaluateCoverageGate(featureMapPath = DEFAULT_FEATURE_MAP_PATH) {
-  const raw = JSON.parse(readFileSync(featureMapPath, 'utf8'));
+export function evaluateCoverageGate(raw = generateFeatureMap(REPO_ROOT)) {
   const features = Array.isArray(raw.features) ? raw.features : [];
   const uncovered = [];
   let covered = 0;
@@ -359,7 +359,6 @@ export function formatProductionSloSection(slos) {
 
 /** Full coverage-driven fuzz + virtual-time + deterministic fault-injection + leak-slope simulation. */
 export async function runCoverageFuzzSim({
-  featureMapPath = DEFAULT_FEATURE_MAP_PATH,
   resultsPath = DEFAULT_SOAK_HISTORY,
   seed = Date.now() & 0x7fffffff,
   fakes = null,
@@ -368,8 +367,8 @@ export async function runCoverageFuzzSim({
 } = {}) {
   const startedAtMs = Date.now();
   const startedAt = new Date(startedAtMs).toISOString();
-  const model = loadFeatureMapModel(featureMapPath);
-  const coverage = evaluateCoverageGate(featureMapPath);
+  const model = loadFeatureMapModel();
+  const coverage = evaluateCoverageGate();
   const rng = createSeededRng(seed);
 
   // Stop when 100% of feature-map rows are walked (coverage-driven, not wall-clock).

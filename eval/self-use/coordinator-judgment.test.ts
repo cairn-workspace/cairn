@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { generateFeatureMap } from '../../scripts/generate-feature-map.mjs';
 import { startFakeServiceSuite } from '../fakes/index.js';
 import {
   gradeCoordinatorRouting,
@@ -15,9 +15,7 @@ const REPO_ROOT = resolve(import.meta.dirname, '../..');
 
 describe('s170 eval scenario feature-map coverage', () => {
   it('maps every self-use eval scenario to valid s167 feature-map row IDs', () => {
-    const map = JSON.parse(
-      readFileSync(resolve(REPO_ROOT, '.agents/skills/verify-cairn/feature-map.json'), 'utf8'),
-    ) as { features: Array<{ id: string; checks: { eval: string[] } }> };
+    const map = generateFeatureMap(REPO_ROOT);
     const validIds = new Set(map.features.map((f) => f.id));
 
     for (const scenario of SCENARIOS) {

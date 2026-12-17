@@ -232,19 +232,6 @@ function runS175Gates({ worktreeDir, baseSha, evidenceDir }) {
       stderr: '',
     };
   }
-  const hasFeatureMap = fs.existsSync(
-    path.join(worktreeDir, '.agents', 'skills', 'verify-cairn', 'feature-map.json'),
-  );
-  if (!hasFeatureMap && process.env.CAIRN_FORCE_S175_GATES !== '1') {
-    return {
-      ok: true,
-      skipped: true,
-      mutationScore: null,
-      reportPath: null,
-      stdout: '',
-      stderr: '',
-    };
-  }
   const s175Script = resolveScriptPath('CAIRN_S175_GATES_SCRIPT', [
     path.join(worktreeDir, 'scripts', 'ops', 'run-s175-gates.mjs'),
     path.join(OPS_DIR, 'run-s175-gates.mjs'),

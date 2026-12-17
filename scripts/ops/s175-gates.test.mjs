@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-
+import { generateFeatureMap } from '../generate-feature-map.mjs';
 import { splitProductAndTestFiles, summarizeBugCatchResults } from './bug-catch-rate.mjs';
 import { deriveCodeInventory, evaluateFeatureInventory } from './feature-inventory-gate.mjs';
 import {
@@ -112,9 +112,8 @@ describe('s175-tests-that-find-real-bugs gates', () => {
     assert.ok(res.uncoveredTouchedFeatures.some((r) => r.id === 'uncovered-feature'));
   });
 
-  it('checked-in feature-map.json covers 47/47 features with zero uncovered rows', () => {
-    const mapPath = path.join(REPO_ROOT, '.agents/skills/verify-cairn/feature-map.json');
-    const featureMap = JSON.parse(fs.readFileSync(mapPath, 'utf8'));
+  it('generated feature map covers 47/47 features with zero uncovered rows', () => {
+    const featureMap = generateFeatureMap(REPO_ROOT);
     assert.ok(featureMap.features.length >= 47);
     assert.deepEqual(featureMap.uncovered, []);
     assert.equal(featureMap.stats.uncovered, 0);
@@ -187,8 +186,7 @@ describe('s175-tests-that-find-real-bugs gates', () => {
   });
 
   it('feature-inventory-gate passes on live repo (47/47 features, 0 unmapped, 0 orphan, no fixture path false positives)', () => {
-    const mapPath = path.join(REPO_ROOT, '.agents/skills/verify-cairn/feature-map.json');
-    const featureMap = JSON.parse(fs.readFileSync(mapPath, 'utf8'));
+    const featureMap = generateFeatureMap(REPO_ROOT);
     const inventory = deriveCodeInventory(REPO_ROOT);
     const res = evaluateFeatureInventory({
       repoRoot: REPO_ROOT,

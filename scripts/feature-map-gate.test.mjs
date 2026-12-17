@@ -4,11 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { evaluateFeatureMap } from './feature-map-gate.mjs';
-import {
-  DEFAULT_FEATURE_MAP_REL_PATH,
-  generateFeatureMap,
-  writeFeatureMap,
-} from './generate-feature-map.mjs';
+import { generateFeatureMap } from './generate-feature-map.mjs';
 
 function makeTempRepo() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 's167-feature-map-'));
@@ -86,32 +82,24 @@ test('scans apps/web/e2e specs and maps verified e2e coverage without feature-ma
       `expected ${fid} checks.e2e to include ${expectedSpec}, got ${JSON.stringify(row.checks.e2e)}`,
     );
   }
-  const strict = evaluateFeatureMap(process.cwd(), { strictCoverage: true });
+  const strict = evaluateFeatureMap(process.cwd());
   assert.equal(strict.ok, true, `strict coverage errors: ${JSON.stringify(strict.errors)}`);
   assert.deepEqual(strict.uncovered, []);
 });
 
-test('gate passes on freshly generated map and fails immediately on drift or unmapped route', () => {
+test('gate needs no committed map: a lane adding a spec file passes with no map edit', () => {
   const dir = makeTempRepo();
   try {
-    writeFeatureMap(dir);
-    const pass = evaluateFeatureMap(dir);
-    assert.equal(pass.ok, true);
-    assert.deepEqual(pass.errors, []);
+    const mapErrors = (result) => result.errors.filter((e) => /feature map|drift/i.test(e));
+    assert.deepEqual(mapErrors(evaluateFeatureMap(dir)), []);
 
-    fs.appendFileSync(
-      path.join(dir, 'apps/server/src/routes-sample.ts'),
-      `app.post('/api/unmapped-new-endpoint', () => {});\n`,
+    fs.mkdirSync(path.join(dir, 'apps/web/e2e'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'apps/web/e2e/brand-new.spec.ts'),
+      `import { test } from '@playwright/test';\ntest('x', async () => {});\n`,
       'utf8',
     );
-    const fail = evaluateFeatureMap(dir);
-    assert.equal(fail.ok, false);
-    assert.ok(fail.errors.some((e) => e.includes('drift')));
-    assert.ok(fail.errors.some((e) => e.includes('POST /api/unmapped-new-endpoint')));
-
-    fs.rmSync(path.join(dir, DEFAULT_FEATURE_MAP_REL_PATH));
-    const missing = evaluateFeatureMap(dir);
-    assert.equal(missing.ok, false);
+    assert.deepEqual(mapErrors(evaluateFeatureMap(dir)), []);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

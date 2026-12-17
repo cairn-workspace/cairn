@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { generateFeatureMap } from '../generate-feature-map.mjs';
 
-const DEFAULT_FEATURE_MAP_REL_PATH = '.agents/skills/verify-cairn/feature-map.json';
 const CODE_FILE_PATTERN = /\.(?:[cm]?[jt]sx?|rs)$/;
 const TEST_PATH_PATTERN =
   /(?:^|\/)(?:test|tests|__tests__|e2e|fixtures?|mocks?|__mocks__)(?:\/|$)|\.(?:test|spec|e2e)\./i;
@@ -557,15 +557,13 @@ export function runFeatureInventoryGateCli(
   const { values } = parseArgs({
     args: argv,
     options: {
-      'feature-map': { type: 'string', default: DEFAULT_FEATURE_MAP_REL_PATH },
       base: { type: 'string' },
       json: { type: 'boolean', default: false },
     },
     strict: true,
   });
 
-  const featureMapPath = path.resolve(cwd, values['feature-map']);
-  const featureMap = JSON.parse(fs.readFileSync(featureMapPath, 'utf8'));
+  const featureMap = generateFeatureMap(cwd);
   const inventory = deriveCodeInventory(cwd);
   const changedFiles = resolveChangedFiles(values.base, cwd);
   const result = evaluateFeatureInventory({

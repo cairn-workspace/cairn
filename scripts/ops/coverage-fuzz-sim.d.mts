@@ -95,7 +95,7 @@ export interface CoverageFuzzSimReport {
   findings: Array<{ invariant: string; detail: string }>;
 }
 
-export declare function evaluateCoverageGate(featureMapPath?: string): CoverageGateResult;
+export declare function evaluateCoverageGate(): CoverageGateResult;
 export declare function dedupStreamFrames(frames: readonly StreamFrame[]): DedupResult;
 export declare function stepTaskStateMachine(
   current: { state: string; epoch: number },
@@ -118,7 +118,6 @@ export declare function evaluateProductionSlos(
 ): ProductionSloResult;
 export declare function formatProductionSloSection(slos: ProductionSloResult): string[];
 export declare function runCoverageFuzzSim(options?: {
-  featureMapPath?: string;
   resultsPath?: string;
   seed?: number;
   fakes?: unknown;

@@ -1,16 +1,13 @@
 #!/usr/bin/env node
-import { readFileSync, realpathSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { generateFeatureMap } from '../generate-feature-map.mjs';
 import { runVerifyStackSoakSession } from './agent-soak-verify-stack.mjs';
 import { DEFAULT_REPO, syncSoakFailureIssues } from './self-use-failure-intake.mjs';
 import { appendSoakHistory, DEFAULT_SOAK_HISTORY } from './self-use-soak-section.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-export const DEFAULT_FEATURE_MAP_PATH = join(
-  REPO_ROOT,
-  '.agents/skills/verify-cairn/feature-map.json',
-);
 export const DEFAULT_TAURI_IDLE_RSS_LIMIT_MB = 120;
 export const DEFAULT_MEMORY_GROWTH_RATIO_LIMIT = 1.5;
 export const DEFAULT_DURATION_MS = 8 * 3_600_000;
@@ -40,8 +37,7 @@ export function createSeededRng(seed = Date.now() & 0x7fffffff) {
 }
 
 /** Load the s167 code-generated feature map into a walkable state-machine model. */
-export function loadFeatureMapModel(path = DEFAULT_FEATURE_MAP_PATH) {
-  const raw = JSON.parse(readFileSync(path, 'utf8'));
+export function loadFeatureMapModel(raw = generateFeatureMap(REPO_ROOT)) {
   const rawFeatures = Array.isArray(raw.features) ? raw.features : [];
   const features = rawFeatures.map((f) => ({
     id: f.id,
@@ -270,7 +266,6 @@ async function defaultHttpExecuteStep({ targetUrl, authToken, feature, fault }) 
 
 /** Run a model-based random soak & fuzz session across the s167 feature map. */
 export async function runSoakSession({
-  featureMapPath = DEFAULT_FEATURE_MAP_PATH,
   resultsPath = DEFAULT_SOAK_HISTORY,
   seed = Date.now() & 0x7fffffff,
   durationMs = DEFAULT_DURATION_MS,
@@ -302,7 +297,6 @@ export async function runSoakSession({
       artifactDir,
       runSoakSessionFn: runSoakSession,
       soakOptions: {
-        featureMapPath,
         resultsPath,
         seed,
         durationMs,
@@ -327,7 +321,7 @@ export async function runSoakSession({
     return liveReport;
   }
 
-  const model = loadFeatureMapModel(featureMapPath);
+  const model = loadFeatureMapModel();
   const rng = createSeededRng(seed);
   const startedAtMs = Date.now();
   const startedAt = new Date(startedAtMs).toISOString();

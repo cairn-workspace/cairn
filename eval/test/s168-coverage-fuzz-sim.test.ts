@@ -23,12 +23,11 @@ import {
 } from '../../scripts/ops/coverage-fuzz-sim.mjs';
 import { startFakeServiceSuite } from '../fakes/index.js';
 
-const REPO_ROOT = resolve(import.meta.dirname, '../..');
-const FEATURE_MAP_PATH = join(REPO_ROOT, '.agents/skills/verify-cairn/feature-map.json');
+const _REPO_ROOT = resolve(import.meta.dirname, '../..');
 
 describe('s168-coverage-fuzz-sim (1)-(6)', () => {
   it('(1) evaluates feature-map coverage % and reports uncovered rows', () => {
-    const cov = evaluateCoverageGate(FEATURE_MAP_PATH);
+    const cov = evaluateCoverageGate();
     expect(cov.total).toBeGreaterThanOrEqual(47);
     expect(cov.coveragePct).toBeGreaterThan(0);
     expect(cov.coveragePct).toBeLessThanOrEqual(100);
@@ -180,7 +179,6 @@ describe('s168-coverage-fuzz-sim (1)-(6)', () => {
     const dir = mkdtempSync(join(tmpdir(), 's168-sim-'));
     try {
       const report = await runCoverageFuzzSim({
-        featureMapPath: FEATURE_MAP_PATH,
         resultsPath: join(dir, 'history.json'),
         seed: 16805,
         fakes,

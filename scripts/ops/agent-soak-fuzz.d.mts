@@ -1,4 +1,3 @@
-export declare const DEFAULT_FEATURE_MAP_PATH: string;
 export declare const DEFAULT_TAURI_IDLE_RSS_LIMIT_MB: number;
 export declare const DEFAULT_MEMORY_GROWTH_RATIO_LIMIT: number;
 export declare const DEFAULT_DURATION_MS: number;
@@ -89,7 +88,6 @@ export interface SoakReport {
 }
 
 export interface RunSoakOptions {
-  featureMapPath?: string;
   resultsPath?: string;
   seed?: number;
   durationMs?: number;

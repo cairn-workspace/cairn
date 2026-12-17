@@ -5,8 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { FAULT_KINDS, runSoakSession } from '../../scripts/ops/agent-soak-fuzz.mjs';
 import { startFakeServiceSuite } from '../fakes/index.js';
 
-const REPO_ROOT = resolve(import.meta.dirname, '../..');
-const FEATURE_MAP_PATH = join(REPO_ROOT, '.agents/skills/verify-cairn/feature-map.json');
+const _REPO_ROOT = resolve(import.meta.dirname, '../..');
 
 describe('s168 agent soak wired to s169 fake services', () => {
   it('walks all 47 s167 features against fake model, OAuth, and IM servers with scheduled 429 rate-limit faults', async () => {
@@ -21,7 +20,6 @@ describe('s168 agent soak wired to s169 fake services', () => {
 
     try {
       const report = await runSoakSession({
-        featureMapPath: FEATURE_MAP_PATH,
         resultsPath: historyPath,
         seed: 1682026,
         maxSteps: 50,
