@@ -435,10 +435,12 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         isDirectUserTurn: kind === 'user',
       });
       const buildCombinedAssistantText = (trailingText: string): string =>
-        [
-          ...sealedSegments,
-          ...(!noop.suppress && trailingText.trim() !== '' ? [trailingText] : []),
-        ].join('\n\n');
+        sealedSegments.length === 0
+          ? trailingText
+          : [
+              ...sealedSegments,
+              ...(!noop.suppress && trailingText.trim() !== '' ? [trailingText] : []),
+            ].join('\n\n');
       let unseenWakeAfterRun = unseenWakeBeforeRun;
       let assistantText = result.assistantText;
       let combinedAssistantText = buildCombinedAssistantText(assistantText);
