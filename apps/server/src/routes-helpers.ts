@@ -118,9 +118,13 @@ export const integerQuery = (bounds: { min: number; max: number }) =>
     .string()
     .trim()
     .regex(/^-?\d+$/, 'must be an integer')
-    .transform(Number)
-    .pipe(z.number().int().min(bounds.min).max(bounds.max))
+    .refine((raw) => Number(raw) >= bounds.min && Number(raw) <= bounds.max, {
+      message: `must be between ${bounds.min} and ${bounds.max}`,
+    })
     .optional();
+
+export const optionalNumber = (raw: string | undefined): number | undefined =>
+  raw === undefined ? undefined : Number(raw);
 
 export async function optionalJsonBody(c: Context): Promise<unknown> {
   const raw = await c.req.text();

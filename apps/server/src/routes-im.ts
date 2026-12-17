@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { AppContext } from './context.js';
 import { conditionalGet } from './lib/conditional-get.js';
 import { HttpError } from './lib/errors.js';
-import { integerQuery, requireTeam, zodJson, zodQuery } from './routes-helpers.js';
+import { integerQuery, optionalNumber, requireTeam, zodJson, zodQuery } from './routes-helpers.js';
 import type { ImService } from './services/im/core.js';
 
 const imPairingCodeBodySchema = z.object({ code: nonBlankText.max(64) }).strict();
@@ -60,7 +60,8 @@ export function createImRoutes(ctx: AppContext) {
       ),
       (c) => {
         requireTeam(ctx, c.req.param('id'));
-        const { connId, limit } = c.req.valid('query');
+        const { connId, limit: rawLimit } = c.req.valid('query');
+        const limit = optionalNumber(rawLimit);
         return c.json({
           events: requireIm(ctx).listDiagnostics(ctx.team.id, { connId, limit }),
         });

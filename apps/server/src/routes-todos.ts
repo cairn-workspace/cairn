@@ -176,7 +176,11 @@ export function createTodoRoutes(ctx: AppContext) {
       const teamTodo = requireTeamTodo(ctx.db, id, ctx.team.id);
       const body = c.req.valid('json');
       if (body.assignment != null) throw new HttpError(410, AGENTS_REMOVED_MESSAGE);
-      assertTodoWritable(svc.db, teamTodo);
+      if (teamTodo.phase === 'closed' && body.phase !== undefined) {
+        assertProjectWritable(svc.db, teamTodo.teamId, teamTodo.projectId);
+      } else {
+        assertTodoWritable(svc.db, teamTodo);
+      }
       const prior = getTodo(svc, id);
       if (
         prior !== null &&

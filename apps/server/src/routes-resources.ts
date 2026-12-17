@@ -68,6 +68,7 @@ import {
   integerQuery,
   jsonBody,
   optionalJsonBody,
+  optionalNumber,
   patchSecretBodySchema,
   requestOrigin,
   requireTeam,
@@ -303,7 +304,7 @@ export function createResourceRoutes(ctx: AppContext) {
         const diff = planDocumentDiff(
           ctx.db,
           c.req.param('id'),
-          c.req.valid('query').againstVersion,
+          optionalNumber(c.req.valid('query').againstVersion),
         );
         return c.json(diff);
       },
@@ -378,7 +379,9 @@ export function createResourceRoutes(ctx: AppContext) {
         const id = c.req.param('id');
         const existing = ctx.db.select().from(schedule).where(eq(schedule.id, id)).get();
         if (!existing || existing.teamId !== ctx.team.id) throw notFound(`schedule ${id}`);
-        return c.json(listAutomationRuns(ctx.db, id, c.req.valid('query').limit ?? 20));
+        return c.json(
+          listAutomationRuns(ctx.db, id, optionalNumber(c.req.valid('query').limit) ?? 20),
+        );
       },
     )
 
