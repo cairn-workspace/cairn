@@ -8946,7 +8946,6 @@ exports[`body/envelope schema snapshots > createTodoBody > createTodoBody.json 1
       "type": "boolean",
     },
     "title": {
-      "minLength": 1,
       "type": "string",
     },
   },
