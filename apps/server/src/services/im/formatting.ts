@@ -112,9 +112,25 @@ function turnRowsSince(stepRow: ImStepRow) {
   return gte(chiefMessage.createdAt, since);
 }
 
+function isTurnAssistantSegmentId(id: string, stepId: string): boolean {
+  return (
+    id === `chief-msg-${stepId}` ||
+    id.startsWith(`chief-msg-${stepId}-seg-`) ||
+    id.startsWith(`chief-msg-${stepId}-steer-`)
+  );
+}
+
+function isNonTextAssistantRow(id: string, content: unknown): boolean {
+  return (
+    id.startsWith('attach-') ||
+    id.startsWith('worker-attach-') ||
+    askQuestionContentOf(content) !== null
+  );
+}
+
 export function lastAssistantText(db: Db, stepRow: ImStepRow): string | null {
   const rows = db
-    .select({ content: chiefMessage.content })
+    .select({ id: chiefMessage.id, content: chiefMessage.content })
     .from(chiefMessage)
     .where(
       and(
@@ -127,7 +143,17 @@ export function lastAssistantText(db: Db, stepRow: ImStepRow): string | null {
     .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
     .limit(20)
     .all();
+  const chronological = [...rows].reverse();
+  const ownSegments: string[] = [];
+  for (const row of chronological) {
+    if (!isTurnAssistantSegmentId(row.id, stepRow.id)) continue;
+    if (isNonTextAssistantRow(row.id, row.content)) continue;
+    const text = extractText(row.content);
+    if (text !== null && text.trim() !== '') ownSegments.push(text.trim());
+  }
+  if (ownSegments.length > 0) return ownSegments.join('\n\n');
   for (const row of rows) {
+    if (isNonTextAssistantRow(row.id, row.content)) continue;
     const text = extractText(row.content);
     if (text !== null && text.trim() !== '') return text.trim();
   }
@@ -262,6 +288,7 @@ export function unsentFinalAssistantText(
     .get();
   const candidates = db
     .select({
+      id: chiefMessage.id,
       content: chiefMessage.content,
       createdAt: chiefMessage.createdAt,
       rowid: sql<number>`rowid`,
@@ -278,18 +305,36 @@ export function unsentFinalAssistantText(
     .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
     .limit(20)
     .all();
-  for (const row of candidates) {
-    const raw = extractText(row.content);
-    if (raw === null || raw.trim() === '') continue;
-    const trimmed = raw.trim();
-    if (row.createdAt < lastNoticeAt) return null;
+  const isAfterLastNotice = (row: { createdAt: number; rowid: number }): boolean => {
+    if (row.createdAt < lastNoticeAt) return false;
     if (
       row.createdAt === lastNoticeAt &&
       latestNoticeRow !== undefined &&
       row.rowid <= latestNoticeRow.rowid
     ) {
-      return null;
+      return false;
     }
+    return true;
+  };
+  const ownSegments: string[] = [];
+  for (const row of [...candidates].reverse()) {
+    if (!isTurnAssistantSegmentId(row.id, stepRow.id)) continue;
+    if (!isAfterLastNotice(row) || isNonTextAssistantRow(row.id, row.content)) continue;
+    const raw = extractText(row.content);
+    if (raw === null || raw.trim() === '') continue;
+    const trimmed = raw.trim();
+    if (sentTexts.has(trimmed)) continue;
+    if (isStrictNoop(trimmed, opts)) continue;
+    if (/\bnotify_user\b|\bprovenance\s*[:=]/i.test(trimmed)) continue;
+    ownSegments.push(trimmed);
+  }
+  if (ownSegments.length > 0) return ownSegments.join('\n\n');
+  for (const row of candidates) {
+    if (isNonTextAssistantRow(row.id, row.content)) continue;
+    const raw = extractText(row.content);
+    if (raw === null || raw.trim() === '') continue;
+    const trimmed = raw.trim();
+    if (!isAfterLastNotice(row)) return null;
     if (sentTexts.has(trimmed)) return null;
     if (isStrictNoop(trimmed, opts)) return null;
     if (/\bnotify_user\b|\bprovenance\s*[:=]/i.test(trimmed)) return null;

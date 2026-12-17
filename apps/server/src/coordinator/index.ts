@@ -410,6 +410,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
 
       const kind = turnKindForStep(row);
       const unseenWakeBeforeRun = isUnseenWakeTurn(db, row);
+      const turnProjectId = stepScopeProjectId(row) ?? projectId;
       const result = await supervisor.runTurn({
         teamId,
         threadId: row.buildId,
@@ -419,7 +420,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
           ? { ownerMessageIds: row.ownerMessageIds }
           : {}),
         messageId: row.id,
-        projectId,
+        projectId: turnProjectId,
         ...(unseenWakeBeforeRun ? { suppressTextStream: true } : {}),
         ...(runtime !== undefined ? { runtime } : {}),
         ...(resolvedProvider !== undefined ? { provider: resolvedProvider } : {}),
@@ -428,12 +429,19 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
 
       if (closing) return;
 
+      const sealedSegments = result.sealedSegments ?? [];
       const noop = classifyQuietNoop({
         text: result.assistantText,
         isDirectUserTurn: kind === 'user',
       });
+      const buildCombinedAssistantText = (trailingText: string): string =>
+        [
+          ...sealedSegments,
+          ...(!noop.suppress && trailingText.trim() !== '' ? [trailingText] : []),
+        ].join('\n\n');
       let unseenWakeAfterRun = unseenWakeBeforeRun;
       let assistantText = result.assistantText;
+      let combinedAssistantText = buildCombinedAssistantText(assistantText);
 
       withFencedTransaction(machine, (txDeps) => {
         consumeCoordinatorInput(txDeps.db, row.id);
@@ -451,6 +459,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
             result.assistantText,
             scopeProjectId ?? projectId,
           );
+          combinedAssistantText = buildCombinedAssistantText(assistantText);
           const fileSource = resolveCoordinatorReplyFileSource(
             txDeps.db,
             store,
@@ -462,7 +471,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
             threadId: row.buildId,
             role: 'assistant',
             content: [{ type: 'text', text: assistantText }],
-            createdAt: nowMs(),
+            createdAt: Math.max(nowMs(), result.minReplyCreatedAt ?? 0),
             projectId: scopeProjectId,
             ...(fileSource !== null ? { fileSource } : {}),
           });
@@ -480,8 +489,12 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
             ...(result.error !== undefined ? { errorMessage: result.error } : {}),
             sessionId: result.sessionId,
           },
-          { assistantText },
+          { assistantText: combinedAssistantText },
         );
+      });
+      const combinedNoop = classifyQuietNoop({
+        text: combinedAssistantText,
+        isDirectUserTurn: kind === 'user',
       });
 
       if (!closing && !options.disableAutoSuggestions) {
@@ -507,9 +520,9 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
                 stepId: row.id,
                 kind,
                 status: result.status,
-                suppressNoop: noop.suppress || unseenWakeAfterRun,
+                suppressNoop: combinedNoop.suppress || unseenWakeAfterRun,
                 userPrompt: row.prompt ?? '',
-                assistantText,
+                assistantText: combinedAssistantText,
                 model: `${suggestionRoute.provider}/${suggestionRoute.modelId}`,
                 env: piEnv,
                 cwd: ensureCoordinatorWorkspace(options.storageDir, 'ephemeral-helpers'),

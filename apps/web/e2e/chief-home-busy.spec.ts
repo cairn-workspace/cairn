@@ -1126,4 +1126,177 @@ test.describe('pressing Enter while Coordinator turn runs clears composer immedi
     expect(await verticalGap(page, userSteer, finalReply)).toBeGreaterThanOrEqual(0);
     await capture('07-settled-clean-1440-light.png');
   });
+
+  test('keeps pre-tool and post-tool Coordinator replies visible across dispatch_task without overwriting either', async ({
+    page,
+  }) => {
+    const baseAt = Date.now() - 10_000;
+    const s: State = {
+      activeRun: { phase: 'chief' },
+      pending: [],
+      outage: null,
+      messages: [{ id: 'm1', role: 'user', content: '排查两个问题', createdAt: baseAt }],
+    };
+    await mockLive(page, s);
+    await page.addInitScript(() => {
+      type FrameHandler = ((e: { data: string }) => void) | null;
+      type WindowWithPushSse = Window & { __pushSse?: (payload: object) => void };
+      const win = window as WindowWithPushSse;
+      class ControllableEventSource {
+        readyState = 1;
+        onopen: (() => void) | null = null;
+        onmessage: FrameHandler = null;
+        onerror: (() => void) | null = null;
+        constructor(readonly url: string) {
+          queueMicrotask(() => {
+            this.onopen?.();
+            if (url.includes('/stream')) {
+              this.onmessage?.({
+                data: JSON.stringify({
+                  type: 'hello',
+                  connectionId: 'conn-multi-seg',
+                  followRevision: true,
+                }),
+              });
+              win.__pushSse = (payload: object) => {
+                this.onmessage?.({ data: JSON.stringify(payload) });
+              };
+            }
+          });
+        }
+        close() {
+          this.readyState = 2;
+        }
+        addEventListener() {}
+        removeEventListener() {}
+      }
+      Object.defineProperty(window, 'EventSource', {
+        configurable: true,
+        value: ControllableEventSource,
+      });
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const subscribed = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/streams/conn-multi-seg/conversations') && res.status() === 200,
+    );
+    await page.goto('/app');
+    const stream = page.getByTestId('home-c').getByTestId('chief-stream');
+    await expect(stream.getByTestId('typing-dots')).toBeVisible();
+    await subscribed;
+    await page.waitForFunction(
+      () => typeof (window as Window & { __pushSse?: unknown }).__pushSse === 'function',
+    );
+
+    const seg0 = {
+      id: 'chief-msg-step-1-seg-0',
+      role: 'assistant',
+      content: [{ type: 'text', text: '前面那句话已经记下了。' }],
+      createdAt: baseAt + 1_000,
+    };
+    const dispatchRow = {
+      id: 'dispatch-call-w1',
+      role: 'assistant',
+      content: {
+        kind: 'toolcall',
+        call: {
+          id: 'dispatch-w1',
+          name: 'dispatch_task',
+          arguments: { title: '排查新问题' },
+          result: { id: 'todo-w1', todoId: 'todo-w1', title: '排查新问题' },
+        },
+      },
+      createdAt: baseAt + 1_200,
+    };
+    s.messages = [s.messages[0]!, seg0, dispatchRow];
+
+    await page.evaluate(
+      ({ firstSeg, toolRow }) => {
+        const push = (window as Window & { __pushSse?: (p: object) => void }).__pushSse;
+        if (!push) throw new Error('__pushSse not initialized');
+        push({
+          type: 'conversation',
+          conversationId: 'chief-home',
+          event: { type: 'text_delta', text: '前面那句话已经记下了。' },
+        });
+        push({
+          type: 'conversation',
+          conversationId: 'chief-home',
+          event: { type: 'message', message: firstSeg },
+        });
+        push({
+          type: 'conversation',
+          conversationId: 'chief-home',
+          event: {
+            type: 'activity',
+            activity: { stepId: 'step-1', phase: 'tool', tool: 'dispatch_task', at: Date.now() },
+          },
+        });
+        push({
+          type: 'conversation',
+          conversationId: 'chief-home',
+          event: { type: 'text_delta', text: '新开任务排查。' },
+        });
+        push({
+          type: 'conversation',
+          conversationId: 'chief-home',
+          event: { type: 'message', message: toolRow },
+        });
+      },
+      { firstSeg: seg0, toolRow: dispatchRow },
+    );
+
+    const firstReply = stream.getByTestId('chief-msg').filter({ hasText: '前面那句话已经记下了。' });
+    const secondStreaming = stream.getByTestId('chief-streaming-text');
+    await expect(firstReply).toHaveCount(1);
+    await expect(secondStreaming).toContainText('新开任务排查。');
+    expect(await verticalGap(page, firstReply, secondStreaming)).toBeGreaterThanOrEqual(0);
+
+    const finalMsg = {
+      id: 'chief-msg-step-1',
+      role: 'assistant',
+      content: [{ type: 'text', text: '新开任务排查。' }],
+      createdAt: baseAt + 2_000,
+    };
+    s.messages = [s.messages[0]!, seg0, dispatchRow, finalMsg];
+    s.activeRun = null;
+
+    await page.evaluate(
+      ({ finalReply }) => {
+        const push = (window as Window & { __pushSse?: (p: object) => void }).__pushSse;
+        if (!push) throw new Error('__pushSse not initialized');
+        push({
+          type: 'conversation',
+          conversationId: 'chief-home',
+          event: { type: 'message', message: finalReply },
+        });
+        push({
+          type: 'conversation',
+          conversationId: 'chief-home',
+          event: {
+            type: 'step',
+            step: {
+              id: 'step-1',
+              buildId: 'chief-home',
+              kind: 'chief',
+              machineId: null,
+              createdAt: 1000,
+              status: 'done',
+              checkpointCommit: null,
+              skillInjection: null,
+            },
+          },
+        });
+        push({ type: 'chief.updated' });
+      },
+      { finalReply: finalMsg },
+    );
+
+    const secondReply = stream.getByTestId('chief-msg').filter({ hasText: '新开任务排查。' });
+    await expect(firstReply).toHaveCount(1);
+    await expect(secondReply).toHaveCount(1);
+    await expect(stream.getByTestId('typing-dots')).toHaveCount(0);
+    expect(await verticalGap(page, firstReply, secondReply)).toBeGreaterThanOrEqual(0);
+  });
 });

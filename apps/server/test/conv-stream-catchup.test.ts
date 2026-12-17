@@ -245,6 +245,36 @@ describe('hub buffer: boundaries (#740 failure modes 3/4/5)', () => {
     hub.publishTextDelta('cA', 'A 的段');
     expect(textFrames(subscribeFresh(hub, 'cB'))).toEqual([]);
   });
+
+  test('json-stringified question rows and attachment-only rows do not wipe the live text catch-up buffer', () => {
+    const hub = new ConversationStreamHub();
+    hub.publishTextDelta('c1', '新开任务排查');
+    hub.publishMessage('c1', {
+      id: 'ask-q1',
+      role: 'assistant',
+      content: JSON.stringify({
+        kind: 'question',
+        requestId: 'ask-q1',
+        status: 'pending',
+        questions: [{ header: '确认', question: '继续吗？', options: [{ label: '继续' }] }],
+        answers: null,
+      }),
+      createdAt: 1,
+    });
+    hub.publishMessage('c1', {
+      id: 'attach-1',
+      role: 'assistant',
+      content: '[attachment:a.txt|k1]',
+      createdAt: 2,
+    });
+    hub.publishMessage('c1', {
+      id: 'worker-attach-1',
+      role: 'assistant',
+      content: '[attachment:b.txt|k2]',
+      createdAt: 3,
+    });
+    expect(textFrames(subscribeFresh(hub, 'c1'))).toEqual(['新开任务排查']);
+  });
 });
 
 describe('hub activity phase (#905)', () => {

@@ -1334,7 +1334,14 @@ function computeChiefStream(
             const noticeStepId = m.id.slice('notice-result-'.length);
             if (
               noticeStepId !== '' &&
-              items.some((item) => item.kind === 'robot' && item.id === `chief-msg-${noticeStepId}`)
+              items.some(
+                (item) =>
+                  item.kind === 'robot' &&
+                  item.id !== undefined &&
+                  (item.id === `chief-msg-${noticeStepId}` ||
+                    item.id.startsWith(`chief-msg-${noticeStepId}-seg-`) ||
+                    item.id.startsWith(`chief-msg-${noticeStepId}-steer-`)),
+              )
             ) {
               continue;
             }
@@ -1600,8 +1607,14 @@ export function mapChief(
     if ((opts.liveThinking ?? '').trim() !== '') {
       chiefStream.push({ kind: 'thinking', text: opts.liveThinking ?? '' });
     }
+    const lastContent = chiefStream.findLast((item) => item.kind !== 'task-card');
+    const lastRobotIsInterimSegment =
+      lastContent?.kind === 'robot' &&
+      lastContent.id !== undefined &&
+      /^chief-msg-.+-(?:seg-\d+|steer-.+)$/.test(lastContent.id);
     if (
-      chiefStream.findLast((item) => item.kind !== 'task-card')?.kind !== 'robot' ||
+      lastContent?.kind !== 'robot' ||
+      lastRobotIsInterimSegment ||
       trailingTools.length > 0 ||
       (collected?.pending.length ?? 0) > 0
     ) {
