@@ -1865,4 +1865,25 @@ describe('a finished worker lands in the section that matches what the owner doe
     });
     expect(entry).toMatchObject({ phase: 'stopped', section: 'resolved' });
   });
+  test('a runner restart that loses a finished turn interrupts the session and lands the task in failed', async () => {
+    const entry = await phaseAfter('owner-token-presence-loss', async ({ s, token, task }) => {
+      expect((await setStatus(s, token, task.workerSessionId, 'active')).status).toBe(200);
+      await appendRecords(s, token, task.workerSessionId, [
+        { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'opened the PR' } },
+        {
+          oarSeq: 1,
+          at: 2,
+          kind: 'lifecycle',
+          payload: { event: 'turn_ended', frameType: 'turn', outcome: 'completed' },
+        },
+      ]);
+      const presence = await s.app.request('/api/machine/presence', {
+        method: 'POST',
+        headers: machineHeaders(token),
+        body: JSON.stringify({ bootId: 'boot-after-restart', held: [] }),
+      });
+      expect(presence.status).toBe(200);
+    });
+    expect(entry).toMatchObject({ phase: 'failed', section: 'failed' });
+  });
 });

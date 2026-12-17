@@ -2088,6 +2088,7 @@ const LIVE_STATUSES_FOR_RECONCILE = new Set([
 const WAITING_HOLD = new Set(['waiting_approval', 'waiting_question', 'rate_limited']);
 
 export interface PresenceReconcileResult {
+  interrupted: Array<{ sessionId: string; fromStatus: string }>;
   actions: Array<
     | {
         type: 'close';
@@ -2207,6 +2208,7 @@ export function reconcileOarWorkerPresence(
     )
     .all();
   const now = nowMs();
+  const statusBefore = new Map(rows.map((row) => [row.id, row.status]));
   for (const row of rows) {
     if (!LIVE_STATUSES_FOR_RECONCILE.has(row.status)) continue;
     const heldInfo = heldBySession.get(row.id);
@@ -2417,7 +2419,17 @@ export function reconcileOarWorkerPresence(
     }
   }
 
-  return { actions };
+  const interrupted = rows.flatMap((row) => {
+    const fromStatus = statusBefore.get(row.id);
+    if (fromStatus === undefined || fromStatus === 'interrupted') return [];
+    const current = deps.db
+      .select({ status: session.status })
+      .from(session)
+      .where(eq(session.id, row.id))
+      .get();
+    return current?.status === 'interrupted' ? [{ sessionId: row.id, fromStatus }] : [];
+  });
+  return { actions, interrupted };
 }
 
 /**

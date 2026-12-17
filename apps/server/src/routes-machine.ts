@@ -90,6 +90,7 @@ import {
   resendUnconfirmedOarWorkerInputsForMachine,
   resumeParkedOarWorkersForMachine,
 } from './services/oar-worker-dispatch.js';
+import { syncOarWorkerTodoStatus } from './services/oar-worker-todo-sync.js';
 import { openProviderKey } from './services/providers.js';
 import { readRunnerPackages } from './services/runner-packages.js';
 import { readServerVersionInfo } from './services/server-version.js';
@@ -395,7 +396,32 @@ export function createMachineRoutes(ctx: AppContext) {
                   ...(body.bootId !== undefined ? { bootId: body.bootId } : {}),
                   ...(body.held !== undefined ? { held: body.held } : {}),
                 })
-              : { actions: [] as const };
+              : { actions: [] as const, interrupted: [] as const };
+          for (const lost of reconcile.interrupted) {
+            try {
+              await syncOarWorkerTodoStatus(
+                {
+                  db: ctx.db,
+                  hub: ctx.hub,
+                  user: ctx.user,
+                  machineHub: ctx.machineHub,
+                  ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+                  store: oarStreamStoreOf(ctx),
+                  homeDir: ctx.homeDir,
+                  dataDir: ctx.dataDir,
+                  dispatchDeps: oarWorkerDispatchOf(ctx),
+                },
+                { id: lost.sessionId, teamId: row.teamId, kind: 'worker' },
+                'interrupted',
+                { fromStatus: lost.fromStatus },
+              );
+            } catch (error) {
+              ctx.logger?.warn(
+                { err: error, machineId: row.id, sessionId: lost.sessionId },
+                'failed to settle todo of an interrupted OAR worker on presence',
+              );
+            }
+          }
           try {
             await resendUnconfirmedOarWorkerInputsForMachine(oarWorkerDispatchOf(ctx), row.id);
           } catch (error) {
