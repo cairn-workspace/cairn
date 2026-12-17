@@ -354,6 +354,31 @@ export function oarQuestionAnswerText(content: {
   ].join('\n');
 }
 
+export function oarQuestionOwnerAnswerTexts(content: {
+  questions: readonly { options?: readonly { label: string }[] | undefined }[];
+  answers: readonly { text?: string | undefined; choices?: string[] | undefined }[] | null;
+}): string[] {
+  const texts: string[] = [];
+  for (let index = 0; index < content.questions.length; index += 1) {
+    const question = content.questions[index];
+    const answer = content.answers?.[index];
+    if (!question || !answer) continue;
+    const predefinedLabels = new Set((question.options ?? []).map((option) => option.label));
+    if (predefinedLabels.size === 0) {
+      if (typeof answer.text === 'string' && answer.text.trim() !== '') {
+        texts.push(answer.text);
+      }
+      continue;
+    }
+    for (const choice of answer.choices ?? []) {
+      if (!predefinedLabels.has(choice) && choice.trim() !== '') {
+        texts.push(choice);
+      }
+    }
+  }
+  return texts;
+}
+
 export const OAR_TASK_ENDED_REASON = '任务已结束';
 
 /** A session's pending cards belong to the task: they close only when it ends. */

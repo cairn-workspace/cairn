@@ -1903,6 +1903,11 @@ export class OarCoordinatorSupervisor {
         steered = true;
         if (!stillRunning()) break;
         const ownerIds = row.ownerMessageIds ?? [];
+        if (ownerIds.length > 0) {
+          const merged = new Set(managed.turnOwnerMessageIdsRef.current);
+          for (const id of ownerIds) merged.add(id);
+          managed.turnOwnerMessageIdsRef.current = [...merged];
+        }
         const earliestOwner =
           ownerIds.length > 0
             ? this.deps.db

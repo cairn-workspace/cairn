@@ -478,6 +478,7 @@ export function createOarHostTools(
     },
     {
       name: 'attachment',
+      alwaysLoad: true,
       description:
         'Fetch an attachment this task references in human-authored text: the todo spec ' +
         'saved by a person, or a message a person sent. ' +

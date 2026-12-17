@@ -38,7 +38,11 @@ import {
 } from './client-message.js';
 import { projectOfTodo } from './git.js';
 import { withPublishFencedTransaction } from './machine-deps.js';
-import { drainOarSessionFollowups, enqueueOarWorkerFollowup } from './oar-worker-dispatch.js';
+import {
+  drainOarSessionFollowups,
+  enqueueOarWorkerFollowup,
+  grantWorkerAttachments,
+} from './oar-worker-dispatch.js';
 import {
   dispatchOarWorkerSession,
   externalClientMessageId,
@@ -116,7 +120,7 @@ async function relayLiveOarSteer(
   if (task.phase === 'closed') throw new HttpError(409, 'Task cannot accept a steer');
   if (sessionRow.status === 'stopping') throw new HttpError(409, 'Worker is stopping');
   let sent: BuildSteerResult;
-  let drainFollowup: { sessionId: string } | undefined;
+  let drainFollowup: { sessionId: string; grantText?: string } | undefined;
   try {
     sent = withPublishFencedTransaction(deps, (fencedDeps): BuildSteerResult => {
       continuationOptions.replacing?.commit();
@@ -140,7 +144,8 @@ async function relayLiveOarSteer(
         undefined,
         externalClientMessageId(continuationOptions.sseClientMessageId, body.clientMessageId),
       );
-      if ((continuationOptions.human ?? deps.steerOptions?.human) !== false)
+      const grantsHumanAttachments = messageRow.origin === 'user';
+      if (grantsHumanAttachments)
         addUserMessageAttachmentGrants(fencedDeps.db, task.id, task.teamId, body.content);
       const startsNextTurn =
         continuationOptions.afterTurn === true ||
@@ -172,7 +177,10 @@ async function relayLiveOarSteer(
         clientMessageId: inputClientMessageId,
         text: body.content,
       });
-      drainFollowup = { sessionId: sessionRow.id };
+      drainFollowup = {
+        sessionId: sessionRow.id,
+        ...(grantsHumanAttachments ? { grantText: body.content } : {}),
+      };
       if (!liveInput) {
         if (task.phase !== 'building' && task.phase !== 'planning' && task.phase !== 'queued') {
           setTodoPhase(fencedDeps, task.id, 'queued', {
@@ -248,6 +256,14 @@ async function relayLiveOarSteer(
       const dispatchDeps = deps.oarWorkers?.();
       if (dispatchDeps === undefined) {
         throw new HttpError(503, 'OAR worker dispatch is unavailable.');
+      }
+      if (drainFollowup.grantText !== undefined) {
+        try {
+          grantWorkerAttachments(dispatchDeps, drainFollowup.sessionId, {
+            texts: [drainFollowup.grantText],
+            verify: true,
+          });
+        } catch {}
       }
       await drainOarSessionFollowups(dispatchDeps, drainFollowup.sessionId, { reopenTodo: false });
     }
@@ -434,10 +450,9 @@ export async function sendBuildSteer(
       completeClientMessage(fencedDeps.db, conversationId, body.clientMessageId, result);
       continuationOptions.beforeCommit?.();
       if (todoRow) {
-        if (
-          !continuationOptions.schedule &&
-          (continuationOptions.human ?? deps.steerOptions?.human) !== false
-        )
+        const grantsHumanAttachments =
+          !continuationOptions.schedule && messageRow.origin === 'user';
+        if (grantsHumanAttachments)
           addUserMessageAttachmentGrants(fencedDeps.db, todoRow.id, todoRow.teamId, body.content);
         fencedDeps.db
           .update(build)
@@ -514,6 +529,14 @@ export async function sendBuildSteer(
             .filter((part) => part != null && part !== '')
             .join('\n\n'),
           ...(body.clientMessageId !== undefined ? { clientMessageId: body.clientMessageId } : {}),
+          ...(grantsHumanAttachments
+            ? {
+                grantAttachmentTexts: [
+                  body.content,
+                  ...(typeof todoRow.spec === 'string' ? [todoRow.spec] : []),
+                ],
+              }
+            : {}),
         });
         if (continuationOptions.schedule) {
           const wake = continuationOptions.schedule;
