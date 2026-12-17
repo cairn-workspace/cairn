@@ -474,7 +474,9 @@ export async function openPanelTask(page: Page, title: string): Promise<void> {
     const panel = page.locator('aside.side-panel').first();
     if (!(await panel.isVisible())) {
       const toggle = page.getByTestId('drawer-toggle');
-      if (await toggle.isVisible()) await toggle.click();
+      if ((await toggle.isVisible()) && (await toggle.getAttribute('aria-expanded')) !== 'true') {
+        await toggle.click();
+      }
     }
     const collapsedFolds = page.locator('[data-testid^="details-fold-"][aria-expanded="false"]');
     const foldCount = await collapsedFolds.count();
