@@ -932,8 +932,14 @@ describe('foreground OAR machine presence heartbeat', () => {
       [];
     const offlineCalls: Array<{ authorization: string | null; body: Record<string, unknown> }> = [];
     let holdProbes = false;
-    const probeHeld = Promise.withResolvers<void>();
-    const probeGate = Promise.withResolvers<void>();
+    let signalProbeHeld = () => {};
+    const probeHeld = new Promise<void>((resolve) => {
+      signalProbeHeld = resolve;
+    });
+    let openProbeGate = () => {};
+    const probeGate = new Promise<void>((resolve) => {
+      openProbeGate = resolve;
+    });
 
     const fetchImpl: typeof fetch = async (input, init) => {
       const url = new URL(String(input));
@@ -1020,8 +1026,8 @@ describe('foreground OAR machine presence heartbeat', () => {
       release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
       probeCapabilities: async () => {
         if (!holdProbes) return {};
-        probeHeld.resolve();
-        await probeGate.promise;
+        signalProbeHeld();
+        await probeGate;
         return {};
       },
       machineTools: createMachineToolService({
@@ -1050,10 +1056,10 @@ describe('foreground OAR machine presence heartbeat', () => {
     });
 
     holdProbes = true;
-    await probeHeld.promise;
+    await probeHeld;
     await runner.dispose();
     const countAtDispose = presenceCalls.length;
-    probeGate.resolve();
+    openProbeGate();
     for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setImmediate(resolve));
 
     expect(presenceCalls.length).toBe(countAtDispose);
