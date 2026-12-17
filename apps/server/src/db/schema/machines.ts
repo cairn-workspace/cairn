@@ -125,7 +125,11 @@ export const computer = sqliteTable(
     createdAt: epochMs('createdAt').notNull(),
     updatedAt: epochMs('updatedAt').notNull(),
   },
-  (t) => [uniqueIndex('computer_scope_key_idx').on(t.scopeKey)],
+  (t) => [
+    uniqueIndex('computer_scope_key_idx').on(t.scopeKey),
+    index('computer_team_kind_idx').on(t.teamId, t.kind),
+    index('computer_machineId_idx').on(t.machineId),
+  ],
 );
 
 export const computerCall = sqliteTable(
@@ -191,25 +195,29 @@ export const skillState = sqliteTable('skill_state', {
   machineIds: json<string[]>('machineIds'),
 });
 
-export const provider = sqliteTable('provider', {
-  id: text('id').primaryKey(),
-  teamId: text('teamId')
-    .notNull()
-    .references(() => team.id),
-  kind: text('kind').notNull().default('custom'),
-  providerId: text('providerId').notNull(),
-  label: text('label').notNull(),
-  accountName: text('accountName'),
-  baseUrl: text('baseUrl').notNull(),
-  api: text('api').$type<ProviderApi>().notNull(),
-  authHeader: bool('authHeader').notNull().default(true),
-  compat: json<ProviderCompat>('compat').notNull(),
-  models: json<ProviderModel[]>('models').notNull().default(sql`'[]'`),
-  apiKeyCipher: text('apiKeyCipher'),
-  createdBy: text('createdBy').notNull(),
-  createdAt: epochMs('createdAt').notNull(),
-  updatedAt: epochMs('updatedAt').notNull(),
-});
+export const provider = sqliteTable(
+  'provider',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id),
+    kind: text('kind').notNull().default('custom'),
+    providerId: text('providerId').notNull(),
+    label: text('label').notNull(),
+    accountName: text('accountName'),
+    baseUrl: text('baseUrl').notNull(),
+    api: text('api').$type<ProviderApi>().notNull(),
+    authHeader: bool('authHeader').notNull().default(true),
+    compat: json<ProviderCompat>('compat').notNull(),
+    models: json<ProviderModel[]>('models').notNull().default(sql`'[]'`),
+    apiKeyCipher: text('apiKeyCipher'),
+    createdBy: text('createdBy').notNull(),
+    createdAt: epochMs('createdAt').notNull(),
+    updatedAt: epochMs('updatedAt').notNull(),
+  },
+  (t) => [index('provider_team_providerId_idx').on(t.teamId, t.providerId)],
+);
 
 export const secret = sqliteTable(
   'secret',
@@ -232,6 +240,7 @@ export const secret = sqliteTable(
     updatedAt: epochMs('updatedAt'),
   },
   (t) => [
+    index('secret_teamId_idx').on(t.teamId),
     check(
       'secret_delivery_policy',
       sql`(${t.delivery} = 'http' AND ${t.httpOrigin} IS NOT NULL AND ${t.httpHeader} IS NOT NULL AND ${t.httpTemplate} IS NOT NULL) OR (${t.delivery} = 'plaintext' AND ${t.httpOrigin} IS NULL AND ${t.httpHeader} IS NULL AND ${t.httpTemplate} IS NULL)`,

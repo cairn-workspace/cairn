@@ -22,6 +22,7 @@ import {
   PROVIDER_OAUTH_PRESET_IDS,
   PROVIDER_PRESET_IDS,
   PROVIDER_XAI_PRESET,
+  type ProviderModel,
   type ProviderPreset,
   type ProviderRecord,
   topModelsSchema,
@@ -49,7 +50,7 @@ import {
   runnerVendorSignedIn,
   stepRuntimeFor,
 } from './dispatch-eligibility.js';
-import { getModelLiveness } from './model-liveness.js';
+import { getModelLiveness, invalidateRelayCatalogCache } from './model-liveness.js';
 import {
   builtinModelIds,
   inServerThinking,
@@ -71,6 +72,7 @@ import {
   type ProviderDeps,
   toProviderRecord,
 } from './provider-store.js';
+import { clearProviderUsageCache } from './provider-usage.js';
 import { activeServerPiProviders } from './server-host-accounts.js';
 
 export {
@@ -102,53 +104,73 @@ export function listProviders(deps: CatalogDeps, teamId: string): ProviderRecord
     .map(toProviderRecord);
 }
 
+type ProviderRow = typeof provider.$inferSelect;
+type MachineRow = typeof machine.$inferSelect;
+
 export function getProvidersEnvelope(
   deps: ProviderDeps,
   teamId: string,
+  snapshot?: {
+    readonly providers?: readonly ProviderRow[];
+    readonly providerOrder?: string[] | null;
+  },
 ): { presets: ProviderPreset[]; providers: ProviderRecord[]; order: string[] | null } {
   return {
     presets: providerPresets(),
-    providers: listProviders(deps, teamId),
-    order: readProviderOrder(deps.db, teamId),
+    providers:
+      snapshot?.providers !== undefined
+        ? snapshot.providers.map(toProviderRecord)
+        : listProviders(deps, teamId),
+    order:
+      snapshot?.providerOrder !== undefined
+        ? snapshot.providerOrder
+        : readProviderOrder(deps.db, teamId),
   };
 }
 
-export function listClaudeCodeSources(db: Db, teamId: string): ModelSourcesEnvelope['sources'] {
+function listActiveTeamMachines(db: Db, teamId: string): MachineRow[] {
   return db
     .select()
     .from(machine)
     .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
     .orderBy(asc(machine.name))
-    .all()
-    .flatMap((row) => {
-      const report = row.claudeCodeReport;
-      if (report === null) return [];
-      return [
-        {
-          runtime: 'claude-code' as const,
-          installed: report.installed,
-          hostname: report.hostname,
-          machineId: row.id,
-          models: canonicalClaudeModels(report.models).map((model) => {
-            const updateRequired = claudeCodeUpdateRequired(model.id, report.bin?.version);
-            const thinking = {
-              customBackend: report.customBackend === true,
-            };
-            return {
-              ...model,
-              ...asTask({
-                levels: claudeCodeThinkingLevels(model.id, thinking),
-                resolvesTo: claudeCodeThinkingDefault(model.id, thinking),
-              }),
-              ...(updateRequired !== null ? { updateRequired } : {}),
-            };
-          }),
-          ...(report.bin !== undefined ? { bin: report.bin } : {}),
-          ...(report.bin?.version != null ? { version: report.bin.version } : {}),
-          ...(report.update !== undefined ? { runtimeUpdate: report.update } : {}),
-        },
-      ];
-    });
+    .all();
+}
+
+export function listClaudeCodeSources(
+  db: Db,
+  teamId: string,
+  machines?: readonly MachineRow[],
+): ModelSourcesEnvelope['sources'] {
+  return (machines ?? listActiveTeamMachines(db, teamId)).flatMap((row) => {
+    const report = row.claudeCodeReport;
+    if (report === null) return [];
+    return [
+      {
+        runtime: 'claude-code' as const,
+        installed: report.installed,
+        hostname: report.hostname,
+        machineId: row.id,
+        models: canonicalClaudeModels(report.models).map((model) => {
+          const updateRequired = claudeCodeUpdateRequired(model.id, report.bin?.version);
+          const thinking = {
+            customBackend: report.customBackend === true,
+          };
+          return {
+            ...model,
+            ...asTask({
+              levels: claudeCodeThinkingLevels(model.id, thinking),
+              resolvesTo: claudeCodeThinkingDefault(model.id, thinking),
+            }),
+            ...(updateRequired !== null ? { updateRequired } : {}),
+          };
+        }),
+        ...(report.bin !== undefined ? { bin: report.bin } : {}),
+        ...(report.bin?.version != null ? { version: report.bin.version } : {}),
+        ...(report.update !== undefined ? { runtimeUpdate: report.update } : {}),
+      },
+    ];
+  });
 }
 
 function uniqueModels<T extends { id: string }>(models: readonly T[]): T[] {
@@ -188,24 +210,28 @@ function withKnownThinkingLevels(
   });
 }
 
-export function listDevinSources(db: Db, teamId: string): ModelSourcesEnvelope['sources'] {
-  const provisionable = hasDevinStaticProvider(db, teamId);
+export function listDevinSources(
+  db: Db,
+  teamId: string,
+  opts?: {
+    machines?: readonly MachineRow[];
+    provisionable?: boolean;
+    migratedModels?: readonly ProviderModel[];
+  },
+): ModelSourcesEnvelope['sources'] {
+  const provisionable = opts?.provisionable ?? hasDevinStaticProvider(db, teamId);
   const migratedModels =
+    opts?.migratedModels ??
     db
       .select({ models: provider.models })
       .from(provider)
       .where(and(eq(provider.teamId, teamId), eq(provider.providerId, 'devin')))
-      .get()?.models ?? [];
-  const machines = db
-    .select()
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-    .orderBy(asc(machine.name))
-    .all()
-    .filter((row) => {
-      const devin = row.capabilities?.devin;
-      return devin?.installed === true || (provisionable && devin !== undefined);
-    });
+      .get()?.models ??
+    [];
+  const machines = (opts?.machines ?? listActiveTeamMachines(db, teamId)).filter((row) => {
+    const devin = row.capabilities?.devin;
+    return devin?.installed === true || (provisionable && devin !== undefined);
+  });
   const reported = machines.flatMap((row) => row.capabilities?.devin?.models ?? []);
   const merged = withKnownThinkingLevels(
     uniqueModels(migratedModels.length > 0 ? migratedModels : reported),
@@ -231,33 +257,31 @@ export function listDevinSources(db: Db, teamId: string): ModelSourcesEnvelope['
   }));
 }
 
-export function listAntigravitySources(db: Db, teamId: string): ModelSourcesEnvelope['sources'] {
-  return db
-    .select()
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-    .orderBy(asc(machine.name))
-    .all()
-    .flatMap((row) => {
-      const report = row.capabilities?.antigravity;
-      if (report === undefined || !report.installed) return [];
-      const models = withKnownThinkingLevels(uniqueModels(report.models ?? []), [
-        ...(report.models ?? []),
-        ...DEFAULT_ANTIGRAVITY_MODELS,
-      ]);
-      return [
-        {
-          runtime: 'antigravity' as const,
-          installed: report.installed,
-          hostname: row.name,
-          machineId: row.id,
-          models:
-            models.length > 0
-              ? models.map((model) => ({ ...model, slot: 'builtin' as const }))
-              : [...DEFAULT_ANTIGRAVITY_MODELS],
-        },
-      ];
-    });
+export function listAntigravitySources(
+  db: Db,
+  teamId: string,
+  machines?: readonly MachineRow[],
+): ModelSourcesEnvelope['sources'] {
+  return (machines ?? listActiveTeamMachines(db, teamId)).flatMap((row) => {
+    const report = row.capabilities?.antigravity;
+    if (report === undefined || !report.installed) return [];
+    const models = withKnownThinkingLevels(uniqueModels(report.models ?? []), [
+      ...(report.models ?? []),
+      ...DEFAULT_ANTIGRAVITY_MODELS,
+    ]);
+    return [
+      {
+        runtime: 'antigravity' as const,
+        installed: report.installed,
+        hostname: row.name,
+        machineId: row.id,
+        models:
+          models.length > 0
+            ? models.map((model) => ({ ...model, slot: 'builtin' as const }))
+            : [...DEFAULT_ANTIGRAVITY_MODELS],
+      },
+    ];
+  });
 }
 
 export function readProviderOrder(db: Db, teamId: string): string[] | null {
@@ -288,12 +312,9 @@ export function listCatalogOarHarnessSources(
   db: Db,
   teamId: string,
   alreadyEmitted: ReadonlySet<string>,
+  machines?: readonly MachineRow[],
 ): ModelSourcesEnvelope['sources'] {
-  const rows = db
-    .select()
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-    .all();
+  const rows = machines ?? listActiveTeamMachines(db, teamId);
   const out: ModelSource[] = [];
   for (const row of rows) {
     const runtimes = row.capabilities?.runtimes ?? [];
@@ -333,8 +354,28 @@ export function listCatalogOarHarnessSources(
   return out;
 }
 
-export function getModelSources(deps: CatalogDeps, teamId: string): ModelSourcesEnvelope {
-  const allProviders = listProviders(deps, teamId);
+export function getModelSources(
+  deps: CatalogDeps,
+  teamId: string,
+  snapshot?: {
+    readonly machines?: readonly MachineRow[];
+    readonly providers?: readonly ProviderRow[];
+    readonly providerOrder?: string[] | null;
+  },
+): ModelSourcesEnvelope {
+  const providerRows =
+    snapshot?.providers ??
+    deps.db
+      .select()
+      .from(provider)
+      .where(eq(provider.teamId, teamId))
+      .orderBy(asc(provider.createdAt))
+      .all();
+  const allProviders = providerRows.map(toProviderRecord);
+  const devinStaticKeyed = providerRows.some(
+    (row) => row.providerId === 'devin' && row.apiKeyCipher !== null,
+  );
+  const devinMigratedModels = providerRows.find((row) => row.providerId === 'devin')?.models ?? [];
   const devinProviderKeys = allProviders
     .filter((p) => p.providerId === 'devin')
     .map((p) => `provider:${p.id}`);
@@ -393,15 +434,8 @@ export function getModelSources(deps: CatalogDeps, teamId: string): ModelSources
         };
       }),
   ];
-  const machinesById = new Map(
-    deps.db
-      .select()
-      .from(machine)
-      .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-      .all()
-      .map((row) => [row.id, row]),
-  );
-  const devinStaticKeyed = hasDevinStaticProvider(deps.db, teamId);
+  const machines = snapshot?.machines ?? listActiveTeamMachines(deps.db, teamId);
+  const machinesById = new Map(machines.map((row) => [row.id, row]));
   const providerKeys = new Map(piSources.map(({ key, source }) => [source, key]));
   const keysOf = (source: ModelSource): readonly string[] => {
     const key = providerKeys.get(source);
@@ -429,14 +463,18 @@ export function getModelSources(deps: CatalogDeps, teamId: string): ModelSources
     }
     return false;
   };
-  const claudeSources = listClaudeCodeSources(deps.db, teamId);
-  const devinSources = listDevinSources(deps.db, teamId);
-  const antigravitySources = listAntigravitySources(deps.db, teamId);
+  const claudeSources = listClaudeCodeSources(deps.db, teamId, machines);
+  const devinSources = listDevinSources(deps.db, teamId, {
+    machines,
+    provisionable: devinStaticKeyed,
+    migratedModels: devinMigratedModels,
+  });
+  const antigravitySources = listAntigravitySources(deps.db, teamId, machines);
   const emittedKeys = new Set<string>();
   for (const src of [...claudeSources, ...devinSources, ...antigravitySources]) {
     if (src.machineId !== undefined) emittedKeys.add(`${src.machineId}:${src.runtime}`);
   }
-  const catalogOarSources = listCatalogOarHarnessSources(deps.db, teamId, emittedKeys);
+  const catalogOarSources = listCatalogOarHarnessSources(deps.db, teamId, emittedKeys, machines);
   for (const src of catalogOarSources) {
     if (src.machineId !== undefined) emittedKeys.add(`${src.machineId}:${src.runtime}`);
   }
@@ -516,7 +554,9 @@ export function getModelSources(deps: CatalogDeps, teamId: string): ModelSources
         ...accountFallbackSources,
       ],
       keysOf,
-      readProviderOrder(deps.db, teamId),
+      snapshot?.providerOrder !== undefined
+        ? snapshot.providerOrder
+        : readProviderOrder(deps.db, teamId),
     ).map((source) => {
       const account = sourceAccount(source);
       return {
@@ -777,7 +817,12 @@ export function updateProvider(
     patch.authHeader !== undefined
   ) {
     providerHealth.recordSuccess(`${teamId}/${row.providerId}`);
-    if (renameTo !== null) providerHealth.recordSuccess(`${teamId}/${renameTo}`);
+    invalidateRelayCatalogCache(teamId, row.providerId);
+    if (renameTo !== null) {
+      providerHealth.recordSuccess(`${teamId}/${renameTo}`);
+      invalidateRelayCatalogCache(teamId, renameTo);
+    }
+    clearProviderUsageCache();
   }
   return toProviderRecord(updated);
 }
@@ -869,5 +914,7 @@ export function deleteProvider(deps: ProviderDeps, teamId: string, id: string): 
     cleanupProviderReferences(deps.db, teamId, id, row.providerId);
   });
   providerHealth.recordSuccess(`${teamId}/${row.providerId}`);
+  invalidateRelayCatalogCache(teamId, row.providerId);
+  clearProviderUsageCache();
   return true;
 }

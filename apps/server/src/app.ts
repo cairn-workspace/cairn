@@ -1,6 +1,3 @@
-import { existsSync, statSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
-import { extname, join, resolve, sep } from 'node:path';
 import { hasOwnerPassword } from '@cairn/shared/owner-password';
 import { Hono } from 'hono';
 import { compress } from 'hono/compress';
@@ -9,6 +6,7 @@ import type { AppContext } from './context.js';
 import { HttpError } from './lib/errors.js';
 import { limitApiRequestBody } from './lib/request-body-limit.js';
 import { runWithLocale } from './lib/request-locale.js';
+import { registerStaticSpa } from './lib/static-spa.js';
 import { registerTokenAuth } from './lib/token-auth.js';
 import { createRoutes } from './routes.js';
 import { createMachineRoutes, registerMachineAuth } from './routes-machine.js';
@@ -24,74 +22,6 @@ import {
   touchPairedDevice,
 } from './services/paired-devices.js';
 import { PhaseTransitionError } from './services/phase.js';
-
-const CONTENT_TYPES: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json',
-  '.webmanifest': 'application/manifest+json',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.ico': 'image/x-icon',
-  '.woff': 'font/woff',
-  '.woff2': 'font/woff2',
-  '.ttf': 'font/ttf',
-  '.txt': 'text/plain; charset=utf-8',
-  '.map': 'application/json',
-};
-
-const API_PREFIXES = ['/api/', '/_mp/'];
-const HASHED_ASSET_PREFIX = 'assets/';
-const HASHED_ASSET_CACHE = 'public, max-age=31536000, immutable';
-const UNHASHED_FILE_CACHE = 'public, max-age=3600';
-
-function registerStaticSpa(app: Hono, webDir: string): void {
-  const root = resolve(webDir);
-  const indexFile = join(root, 'index.html');
-  app.get('/*', compress(), async (c) => {
-    const { pathname } = new URL(c.req.url);
-    let decoded: string;
-    try {
-      decoded = decodeURIComponent(pathname);
-    } catch {
-      return c.json({ error: 'Not found' }, 404);
-    }
-    if (API_PREFIXES.some((p) => decoded.startsWith(p))) {
-      return c.json({ error: 'Not found' }, 404);
-    }
-    const rel = decoded.replace(/^\/+/, '');
-    let filePath = rel === '' ? indexFile : resolve(join(root, rel));
-    if (filePath !== root && !filePath.startsWith(root + sep)) {
-      return c.json({ error: 'Not found' }, 404);
-    }
-    if (existsSync(filePath) && statSync(filePath).isDirectory()) {
-      filePath = join(filePath, 'index.html');
-    }
-    if (!existsSync(filePath) || !statSync(filePath).isFile()) {
-      if (!existsSync(indexFile) || rel.startsWith(HASHED_ASSET_PREFIX)) {
-        return c.json({ error: 'Not found' }, 404);
-      }
-      filePath = indexFile;
-    }
-    const isIndex = filePath === indexFile;
-    const body = await readFile(filePath);
-    c.header('content-type', CONTENT_TYPES[extname(filePath)] ?? 'application/octet-stream');
-    c.header(
-      'cache-control',
-      isIndex
-        ? 'no-cache'
-        : rel.startsWith(HASHED_ASSET_PREFIX)
-          ? HASHED_ASSET_CACHE
-          : UNHASHED_FILE_CACHE,
-    );
-    return c.body(new Uint8Array(body));
-  });
-}
 
 export function createApiRoutes(ctx: AppContext) {
   return new Hono()

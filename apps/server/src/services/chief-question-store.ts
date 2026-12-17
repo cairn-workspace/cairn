@@ -11,7 +11,7 @@ import {
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
   uiText,
 } from '@cairn/shared';
-import { and, desc, eq, gt, isNull, like, or } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, like, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { chiefMessage, chiefThread, coordinatorInput } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
@@ -61,6 +61,14 @@ export function askQuestionContentOf(content: unknown): AskUserQuestionContent |
   }
   const row = askUserQuestionContentSchema.safeParse(parsed);
   return row.success ? row.data : null;
+}
+
+export function pendingChiefQuestionSql(options: { standaloneOnly?: boolean } = {}): SQL {
+  const forwardedClause =
+    options.standaloneOnly === true
+      ? sql` and json_type(${chiefMessage.content} ->> '$', '$.forwardedFrom') is null`
+      : sql``;
+  return sql`substr(${chiefMessage.content}, 1, 2) = '"{' and instr(${chiefMessage.content}, ${ASK_USER_QUESTION_KIND}) > 0 and instr(${chiefMessage.content}, 'pending') > 0 and (case when json_valid(${chiefMessage.content}) = 1 then case when json_type(${chiefMessage.content}) = 'text' and json_valid(${chiefMessage.content} ->> '$') = 1 then json_extract(${chiefMessage.content} ->> '$', '$.kind') = ${ASK_USER_QUESTION_KIND} and json_extract(${chiefMessage.content} ->> '$', '$.status') = 'pending'${forwardedClause} else 0 end else 0 end)`;
 }
 
 export function readQuestion(

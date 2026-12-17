@@ -986,8 +986,14 @@ export function skillSourceStatus(
   teamId: string,
   skillId: string,
   skillDir: string,
+  preloadedSources?: Readonly<Record<string, SkillSourceRecord>>,
 ): SkillSourceStatus | undefined {
-  const source = readSkillSource(skillSourcesPath, skillId);
+  const source =
+    preloadedSources !== undefined
+      ? Object.hasOwn(preloadedSources, skillId)
+        ? (preloadedSources[skillId] ?? null)
+        : null
+      : readSkillSource(skillSourcesPath, skillId);
   if (source === null || source.teamId !== teamId) return undefined;
   const updateAvailable =
     source.latest !== undefined &&

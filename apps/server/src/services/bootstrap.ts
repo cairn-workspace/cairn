@@ -5,12 +5,23 @@ import {
   prPanelListSchema,
   type SkillSourceStatus,
   skillRecordSchema,
+  type TodoRecord,
+  type TodoSection,
   tasksQuerySchema,
 } from '@cairn/shared';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { AppContext } from '../context.js';
 import type { Db } from '../db/client.js';
-import { machine, project, session, skillState, team, todo } from '../db/schema.js';
+import {
+  machine,
+  project,
+  provider,
+  routingRule,
+  session,
+  skillState,
+  team,
+  todo,
+} from '../db/schema.js';
 import { toTeamRecord } from '../db/seed.js';
 import { nowMs } from '../lib/ids.js';
 import { svcOf } from '../routes-helpers.js';
@@ -18,19 +29,20 @@ import { includingArchived } from './active-records.js';
 import { getChiefEnvelope, listChiefThreads } from './chief.js';
 import { getTeamDesiredHarnessVersions } from './desired-harness-versions.js';
 import { toProjectRecord } from './git.js';
-import { machineRunningCount, toMachineRecord } from './machines.js';
+import { machineRunningCounts, toMachineRecord } from './machines.js';
 import { getModelRouting } from './model-routing.js';
 import { listUnreadEntityIds } from './notifications.js';
 import { listedProjects } from './project-scope.js';
 import { getModelSources, getProvidersEnvelope } from './providers.js';
 import { routingRuleIssues } from './routing-rule-issues.js';
-import { listRoutingSettings } from './routing-rules.js';
+import { listRoutingSettings, type TeamRoutingSnapshot } from './routing-rules.js';
 import { skillSourceStatus } from './skill-import.js';
 import { skillLifecycles } from './skill-lifecycle.js';
-import { scanTeamSkills } from './skills.js';
+import { readAllSkillSources, type SkillSourceRecord } from './skill-source-store.js';
+import { scanTeamSkillsWithMeta } from './skills.js';
 import { listTasks } from './tasks.js';
 import { listThreadPrs } from './thread-pr.js';
-import { listTodos } from './todos.js';
+import { toTodoRecords } from './todos.js';
 import { readTopModels } from './top-models.js';
 
 export function listTeamProjects(
@@ -102,17 +114,27 @@ function runningThreadsByMachine(db: Db, teamId: string): Map<string, MachineRun
   );
 }
 
-export function listTeamMachines(ctx: AppContext, teamId: string) {
-  const rows = ctx.db
-    .select()
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-    .all();
+export function listTeamMachines(
+  ctx: AppContext,
+  teamId: string,
+  preloadedMachines?: readonly (typeof machine.$inferSelect)[],
+) {
+  const rows =
+    preloadedMachines ??
+    ctx.db
+      .select()
+      .from(machine)
+      .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+      .all();
   const running = runningThreadsByMachine(ctx.db, teamId);
+  const runningCounts = machineRunningCounts(
+    ctx.db,
+    rows.map((r) => r.id),
+  );
   const desiredHarnessVersions = getTeamDesiredHarnessVersions(ctx.db, teamId);
   const now = nowMs();
   return rows.map((r) => {
-    const record = toMachineRecord(r, machineRunningCount(ctx.db, r.id), desiredHarnessVersions);
+    const record = toMachineRecord(r, runningCounts.get(r.id) ?? 0, desiredHarnessVersions);
     return {
       ...record,
       starting: !r.online && ctx.machineHub.isStarting(r.id, now),
@@ -124,14 +146,16 @@ export function listTeamMachines(ctx: AppContext, teamId: string) {
 }
 
 export function listTeamSkills(ctx: AppContext, teamId: string) {
-  const skills = scanTeamSkills(ctx);
+  const skills = scanTeamSkillsWithMeta(ctx);
+  const stateRows = ctx.db.select().from(skillState).all();
+  const stateById = new Map(stateRows.map((r) => [r.skillId, r]));
   const lifecycles = skillLifecycles(
     ctx.db,
     skills.filter((s) => s.computerName === undefined),
     nowMs(),
+    stateById,
   );
-  const stateRows = ctx.db.select().from(skillState).all();
-  const stateById = new Map(stateRows.map((r) => [r.skillId, r]));
+  const skillSources = readAllSkillSources(ctx.skillSourcesPath);
   return skills.map((s) => {
     const lifecycle = s.computerName === undefined ? lifecycles.get(s.id) : undefined;
     const st = stateById.get(s.id);
@@ -146,7 +170,7 @@ export function listTeamSkills(ctx: AppContext, teamId: string) {
       sourceMachineId: st?.sourceMachineId ?? null,
       machineIds: st?.machineIds ?? null,
       ...(s.computerName !== undefined ? { computerName: s.computerName } : {}),
-      ...withSkillSource(ctx, teamId, s),
+      ...withSkillSource(ctx, teamId, s, skillSources),
       ...(lifecycle !== undefined ? { lifecycle } : {}),
     });
   });
@@ -156,23 +180,51 @@ export function withSkillSource(
   ctx: AppContext,
   teamId: string,
   skill: { id: string; dir: string; computerName?: string },
+  preloadedSources?: Readonly<Record<string, SkillSourceRecord>>,
 ): { source?: SkillSourceStatus } {
   if (skill.computerName !== undefined) return {};
-  const source = skillSourceStatus(ctx.skillSourcesPath, teamId, skill.id, skill.dir);
+  const source = skillSourceStatus(
+    ctx.skillSourcesPath,
+    teamId,
+    skill.id,
+    skill.dir,
+    preloadedSources,
+  );
   return source === undefined ? {} : { source };
 }
 
-export function readTeamRoutingSettings(ctx: AppContext, teamId: string) {
+export function readTeamRoutingSettings(
+  ctx: AppContext,
+  teamId: string,
+  snapshot?: TeamRoutingSnapshot,
+) {
+  const resolvedSnapshot: TeamRoutingSnapshot =
+    snapshot?.routingRules !== undefined
+      ? snapshot
+      : {
+          ...snapshot,
+          routingRules: ctx.db
+            .select()
+            .from(routingRule)
+            .where(eq(routingRule.teamId, teamId))
+            .orderBy(asc(routingRule.use))
+            .all(),
+        };
   return {
-    ...listRoutingSettings(ctx.db, teamId),
-    ruleIssues: routingRuleIssues(ctx.db, teamId),
+    ...listRoutingSettings(ctx.db, teamId, resolvedSnapshot),
+    ruleIssues: routingRuleIssues(ctx.db, teamId, resolvedSnapshot),
   };
+}
+
+function normalizeProviderOrder(stored: unknown): string[] | null {
+  return Array.isArray(stored) && stored.every((key) => typeof key === 'string') ? stored : null;
 }
 
 export async function buildBootstrapPayload(
   ctx: AppContext,
   opts: { teamId: string; origin: string },
 ) {
+  const now = nowMs();
   const svc = {
     ...svcOf(ctx),
     homeDir: ctx.homeDir,
@@ -187,29 +239,103 @@ export async function buildBootstrapPayload(
     vapidKeys: ctx.vapidKeys,
   };
   const { teamId } = opts;
+  const targetTeamRow =
+    teamId === ctx.team.id ? teamRow : ctx.db.select().from(team).where(eq(team.id, teamId)).get();
+  const providerOrder = normalizeProviderOrder(targetTeamRow?.providerOrder);
+  const defaultMachineId = targetTeamRow?.defaultMachineId ?? null;
+  const allProjectRows = ctx.db
+    .select()
+    .from(project)
+    .where(and(eq(project.teamId, teamId), includingArchived()))
+    .all();
+  const projects = allProjectRows
+    .filter((row) => row.personalOwnerId === null)
+    .map((row) => toProjectRecord(row, opts.origin));
+  const archivedProjectIds = new Set(
+    allProjectRows.filter((row) => row.archivedAt !== null).map((row) => row.id),
+  );
+  const activeMachines = ctx.db
+    .select()
+    .from(machine)
+    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+    .all();
+  const activeMachinesByName = [...activeMachines].sort((a, b) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+  );
+  const machinesById = new Map(activeMachines.map((row) => [row.id, row]));
+  const teamProviders = ctx.db
+    .select()
+    .from(provider)
+    .where(eq(provider.teamId, teamId))
+    .orderBy(asc(provider.createdAt))
+    .all();
+  const teamProvidersForRouting = [...teamProviders].sort(
+    (a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+  const teamRoutingRules = ctx.db
+    .select()
+    .from(routingRule)
+    .where(eq(routingRule.teamId, teamId))
+    .orderBy(asc(routingRule.use))
+    .all();
+  const routingSnapshot: TeamRoutingSnapshot = {
+    machines: activeMachines,
+    providers: teamProvidersForRouting,
+    routingRules: teamRoutingRules,
+    defaultMachineId,
+  };
+  const allTodoRows = ctx.db
+    .select()
+    .from(todo)
+    .where(and(eq(todo.teamId, teamId), includingArchived()))
+    .orderBy(asc(todo.seqNum))
+    .all();
+  const allTodoRecords = toTodoRecords(svc, allTodoRows, now, { machinesById });
+  const todos: TodoRecord[] = [];
+  const archivedTodos: TodoRecord[] = [];
+  const recordsById = new Map<string, TodoRecord & { section: TodoSection | null }>();
+  for (let index = 0; index < allTodoRows.length; index += 1) {
+    const row = allTodoRows[index];
+    const record = allTodoRecords[index];
+    if (row === undefined || record === undefined) continue;
+    recordsById.set(row.id, record);
+    if (row.archivedAt === null) todos.push(record);
+    else archivedTodos.push(record);
+  }
   return {
     user: ctx.user,
     teams,
     teamId,
-    projects: listTeamProjects(ctx, teamId, opts.origin, {
-      includeArchived: true,
-    }),
-    todos: listTodos(svc, { teamId, archived: false }),
-    archivedTodos: listTodos(svc, { teamId, archived: true }),
-    tasks: tasksQuerySchema.parse(listTasks(svc, teamId, { sectionedOnly: true })),
+    projects,
+    todos,
+    archivedTodos,
+    tasks: tasksQuerySchema.parse(
+      listTasks(svc, teamId, {
+        sectionedOnly: true,
+        now,
+        precomputed: { rows: allTodoRows, recordsById, archivedProjectIds },
+      }),
+    ),
     chief: {
-      ...getChiefEnvelope(svc, teamId),
+      ...getChiefEnvelope(svc, teamId, undefined, routingSnapshot),
       conversationModel: null,
     },
     chiefThreads: listChiefThreads(svc, teamId),
-    machines: listTeamMachines(ctx, teamId),
+    machines: listTeamMachines(ctx, teamId, activeMachines),
     providers: {
-      ...getProvidersEnvelope(keysvc, teamId),
+      ...getProvidersEnvelope(keysvc, teamId, { providers: teamProviders, providerOrder }),
       canTestConnection: true as boolean,
     },
-    modelSources: getModelSources(keysvc, teamId),
-    modelRouting: getModelRouting(ctx.db, teamId),
-    routingSettings: readTeamRoutingSettings(ctx, teamId),
+    modelSources: getModelSources(keysvc, teamId, {
+      machines: activeMachinesByName,
+      providers: teamProviders,
+      providerOrder,
+    }),
+    modelRouting: getModelRouting(ctx.db, teamId, {
+      machines: activeMachines,
+      providers: teamProviders,
+    }),
+    routingSettings: readTeamRoutingSettings(ctx, teamId, routingSnapshot),
     topModels: readTopModels(ctx.db, teamId, ctx.logger),
     skills: listTeamSkills(ctx, teamId),
     claudeSubscriptions: [],

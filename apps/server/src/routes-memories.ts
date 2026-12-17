@@ -6,6 +6,7 @@ import {
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
+import { conditionalGet } from './lib/conditional-get.js';
 import { HttpError, notFound } from './lib/errors.js';
 import { requireTeam, svcOf, zodJson, zodQuery } from './routes-helpers.js';
 import {
@@ -32,7 +33,7 @@ const memoriesQuerySchema = z.object({ includeInvalid: z.string().optional() });
 
 export function createMemoryRoutes(ctx: AppContext) {
   return new Hono()
-    .get('/api/teams/:id/memories', zodQuery(memoriesQuerySchema), (c) => {
+    .get('/api/teams/:id/memories', conditionalGet(), zodQuery(memoriesQuerySchema), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const memories = listProjectedMemoryFiles(ctx.db, ctx.dataDir, teamId);
       return c.json(memories);

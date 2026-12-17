@@ -5,13 +5,17 @@ import { requestOrigin, requireTeam } from './routes-helpers.js';
 import { buildBootstrapPayload } from './services/bootstrap.js';
 
 export function createBootstrapRoutes(ctx: AppContext) {
-  return new Hono().get('/api/bootstrap', conditionalGet(), async (c) => {
-    const teamId = requireTeam(ctx, c.req.query('teamId') ?? ctx.team.id);
-    return c.json(
-      await buildBootstrapPayload(ctx, {
-        teamId,
-        origin: requestOrigin(c),
-      }),
-    );
-  });
+  return new Hono().get(
+    '/api/bootstrap',
+    conditionalGet({ countdownJsonKeys: ['resumeExpiresInMs'] }),
+    async (c) => {
+      const teamId = requireTeam(ctx, c.req.query('teamId') ?? ctx.team.id);
+      return c.json(
+        await buildBootstrapPayload(ctx, {
+          teamId,
+          origin: requestOrigin(c),
+        }),
+      );
+    },
+  );
 }

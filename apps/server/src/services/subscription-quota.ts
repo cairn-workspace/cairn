@@ -6,7 +6,7 @@ import type {
   SubscriptionQuotaBalance,
   SubscriptionQuotaWindow,
 } from '@cairn/shared';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, gte, isNull } from 'drizzle-orm';
 import { CODEX_PROVIDER_ID } from '../coordinator/codex-login.js';
 import type { Db } from '../db/client.js';
 import { chiefThread, chiefTurnUsage, machine, provider } from '../db/schema.js';
@@ -153,6 +153,24 @@ function runnerSubscriptionQuota(
   };
 }
 
+export function buildQuotaActivityQuery(db: Db, teamId: string, sevenDayCutoff: number) {
+  return db
+    .select({
+      stepId: chiefTurnUsage.stepId,
+      model: chiefTurnUsage.model,
+      at: chiefTurnUsage.firstReportAt,
+    })
+    .from(chiefTurnUsage)
+    .crossJoin(chiefThread)
+    .where(
+      and(
+        eq(chiefThread.id, chiefTurnUsage.threadId),
+        eq(chiefThread.teamId, teamId),
+        gte(chiefTurnUsage.firstReportAt, sevenDayCutoff),
+      ),
+    );
+}
+
 function quotaActivity(
   db: Db,
   teamId: string,
@@ -160,24 +178,16 @@ function quotaActivity(
   now: number,
 ): SubscriptionQuota['activity'] {
   const hour = 3_600_000;
+  const sevenDayCutoff = now - 7 * 24 * hour;
   const prefixes = providerId === null ? [] : [`${providerId}/`];
   const turns = new Map<string, number>();
   if (prefixes.length > 0) {
-    for (const row of db
-      .select({
-        stepId: chiefTurnUsage.stepId,
-        model: chiefTurnUsage.model,
-        at: chiefTurnUsage.firstReportAt,
-      })
-      .from(chiefTurnUsage)
-      .innerJoin(chiefThread, eq(chiefThread.id, chiefTurnUsage.threadId))
-      .where(eq(chiefThread.teamId, teamId))
-      .all()) {
+    for (const row of buildQuotaActivityQuery(db, teamId, sevenDayCutoff).all()) {
       if (!prefixes.some((prefix) => row.model.startsWith(prefix))) continue;
       turns.set(row.stepId, Math.max(turns.get(row.stepId) ?? 0, row.at));
     }
   }
-  const times = [...turns.values()].filter((at) => at <= now && at >= now - 7 * 24 * hour);
+  const times = [...turns.values()].filter((at) => at <= now && at >= sevenDayCutoff);
   return {
     fiveHour: {
       runs: times.filter((at) => at >= now - 5 * hour).length,

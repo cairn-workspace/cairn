@@ -1,5 +1,5 @@
 import type { Phase, QuotaWait } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { chiefMessage, type QuotaWaitRow } from '../db/schema.js';
 
@@ -8,16 +8,10 @@ export const OAR_QUOTA_CONTROL_KIND = 'oar_quota_wait';
 
 export { isQuotaOrRateLimitError, quotaResetsAtOf } from '@cairn/shared';
 
-/** Read an active waiting quota control's `QuotaWait` without pulling in `quota-wait.ts` cycles. */
-export function readWaitingQuotaWait(db: Db, sessionId: string): QuotaWait | null {
-  const row = db
-    .select({ content: chiefMessage.content })
-    .from(chiefMessage)
-    .where(eq(chiefMessage.id, `${OAR_QUOTA_CONTROL_PREFIX}${sessionId}`))
-    .get();
-  if (row === undefined || typeof row.content !== 'string') return null;
+function parseWaitingQuotaWait(content: unknown): QuotaWait | null {
+  if (typeof content !== 'string') return null;
   try {
-    const parsed = JSON.parse(row.content) as {
+    const parsed = JSON.parse(content) as {
       kind?: unknown;
       state?: unknown;
       quota?: Partial<QuotaWaitRow>;
@@ -48,10 +42,28 @@ export function readWaitingQuotaWait(db: Db, sessionId: string): QuotaWait | nul
   }
 }
 
-/** Read an active waiting quota control's `probeAt` without pulling in `quota-wait.ts` cycles. */
-export function readWaitingQuotaProbeAt(db: Db, sessionId: string): number | null {
-  const wait = readWaitingQuotaWait(db, sessionId);
-  return wait !== null && Number.isFinite(wait.probeAt) ? wait.probeAt : null;
+const QUOTA_WAIT_CHUNK = 500;
+
+export function readWaitingQuotaWaits(
+  db: Db,
+  sessionIds: Iterable<string>,
+): Map<string, QuotaWait> {
+  const unique = [...new Set(sessionIds)];
+  const out = new Map<string, QuotaWait>();
+  for (let offset = 0; offset < unique.length; offset += QUOTA_WAIT_CHUNK) {
+    const chunk = unique.slice(offset, offset + QUOTA_WAIT_CHUNK);
+    const controlIds = chunk.map((sid) => `${OAR_QUOTA_CONTROL_PREFIX}${sid}`);
+    const rows = db
+      .select({ id: chiefMessage.id, content: chiefMessage.content })
+      .from(chiefMessage)
+      .where(inArray(chiefMessage.id, controlIds))
+      .all();
+    for (const row of rows) {
+      const wait = parseWaitingQuotaWait(row.content);
+      if (wait !== null) out.set(row.id.slice(OAR_QUOTA_CONTROL_PREFIX.length), wait);
+    }
+  }
+  return out;
 }
 
 export const TERMINAL_QUOTA_PHASES: ReadonlySet<Phase> = new Set([

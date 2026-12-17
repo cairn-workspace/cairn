@@ -18,7 +18,7 @@ import { compactionWindow } from './compaction-window.js';
 import { contextWindowOf } from './coordinator-mode.js';
 import { stepRuntimeFor } from './dispatch-eligibility.js';
 import { loadTeamModelCatalog, resolveTeamModelEntry } from './model-catalog.js';
-import { coordinatorProfile } from './routing-rules.js';
+import { coordinatorProfile, type TeamRoutingSnapshot } from './routing-rules.js';
 
 export {
   contextWindowOf,
@@ -29,8 +29,12 @@ export {
   wakeCoordinator,
 } from './coordinator-mode.js';
 
-export function activeRouterModel(db: Db, teamId: string): string | null {
-  const profile = coordinatorProfile(db, teamId);
+export function activeRouterModel(
+  db: Db,
+  teamId: string,
+  snapshot?: TeamRoutingSnapshot,
+): string | null {
+  const profile = coordinatorProfile(db, teamId, null, null, snapshot);
   const providerId = profile?.provider?.trim() ?? '';
   const modelId = profile?.modelId?.trim() ?? '';
   if (providerId === '' || modelId === '') return null;
@@ -193,6 +197,7 @@ export function lastTurnContext(
   db: Db,
   chiefRow: { id: string; teamId: string },
   threadId?: string,
+  snapshot?: TeamRoutingSnapshot,
 ): {
   tokens: number;
   contextWindow: number;
@@ -235,14 +240,15 @@ export function lastTurnContext(
       contextTokens: last.contextTokens,
       model: last.model,
     },
-    activeModel: activeRouterModel(db, chiefRow.teamId),
+    activeModel: activeRouterModel(db, chiefRow.teamId, snapshot),
   });
   const resumeExpiresAt = resumeExpiresAtOf({
     resume,
     retentionMs,
     lastUsageCreatedAt: last.createdAt,
   });
-  const contextWindow = last.contextWindow ?? contextWindowOf(db, chiefRow.teamId, last.model);
+  const contextWindow =
+    last.contextWindow ?? contextWindowOf(db, chiefRow.teamId, last.model, snapshot?.providers);
   const compactAt =
     last.compactAt ??
     (isBackendRuntimeId(last.model.slice(0, last.model.indexOf('/')))
@@ -288,6 +294,7 @@ export function channelUsageSummary(
   db: Db,
   chiefRow: { id: string; teamId: string },
   threadId?: string,
+  snapshot?: TeamRoutingSnapshot,
 ): ChiefChannelUsage | null {
   let threadIds: string[];
   if (threadId !== undefined) {
@@ -326,22 +333,39 @@ export function channelUsageSummary(
     .orderBy(asc(tokenUsage.buildId), asc(tokenUsage.model))
     .all()
     .map((row) => tokenUsageSchema.parse(row));
-  const turnModels = db
-    .select({
-      stepId: chiefTurnUsage.stepId,
-      model: chiefTurnUsage.model,
-      createdAt: chiefTurnUsage.createdAt,
-    })
-    .from(chiefTurnUsage)
-    .where(inArray(chiefTurnUsage.threadId, threadIds))
-    .orderBy(asc(chiefTurnUsage.createdAt))
-    .all();
-  const turns = new Set(turnModels.map((row) => row.stepId)).size;
+  const turns =
+    db
+      .select({ turns: sql<number>`count(distinct ${chiefTurnUsage.stepId})` })
+      .from(chiefTurnUsage)
+      .where(inArray(chiefTurnUsage.threadId, threadIds))
+      .get()?.turns ?? 0;
   if (rows.length === 0 && turns === 0) return null;
-  const catalog = loadTeamModelCatalog(db, chiefRow.teamId);
-  const turnEngines = turnModels
-    .map((row) =>
-      engineLabelForRuntime(engineRuntimeForProvider(parseModelKey(row.model).provider)),
+  const turnModelStats =
+    turns === 0
+      ? []
+      : db
+          .select({
+            model: chiefTurnUsage.model,
+            firstAt: sql<number>`min(${chiefTurnUsage.createdAt})`,
+            lastAt: sql<number>`max(${chiefTurnUsage.createdAt})`,
+          })
+          .from(chiefTurnUsage)
+          .where(inArray(chiefTurnUsage.threadId, threadIds))
+          .groupBy(chiefTurnUsage.model)
+          .all();
+  const turnModelsByFirst = [...turnModelStats].sort(
+    (a, b) => a.firstAt - b.firstAt || a.model.localeCompare(b.model),
+  );
+  const turnModelsByLastDesc = [...turnModelStats].sort(
+    (a, b) => b.lastAt - a.lastAt || b.model.localeCompare(a.model),
+  );
+  const catalog = loadTeamModelCatalog(db, chiefRow.teamId, {
+    ...(snapshot?.machines !== undefined ? { machines: snapshot.machines } : {}),
+    ...(snapshot?.providers !== undefined ? { providers: snapshot.providers } : {}),
+  });
+  const turnEngines = turnModelsByFirst
+    .map((stat) =>
+      engineLabelForRuntime(engineRuntimeForProvider(parseModelKey(stat.model).provider)),
     )
     .filter((label): label is string => label !== null);
   const rowEngines =
@@ -352,17 +376,17 @@ export function channelUsageSummary(
             engineLabelForRuntime(engineRuntimeForProvider(parseModelKey(row.model).provider)),
           )
           .filter((label): label is string => label !== null);
-  const latestTurn = turnModels.at(-1) ?? null;
+  const latestTurnModel = turnModelsByLastDesc[0]?.model ?? null;
   const latestEngineRuntime =
-    (latestTurn !== null
-      ? engineRuntimeForProvider(parseModelKey(latestTurn.model).provider)
+    (latestTurnModel !== null
+      ? engineRuntimeForProvider(parseModelKey(latestTurnModel).provider)
       : null) ??
     (rows.at(-1) !== undefined
       ? engineRuntimeForProvider(parseModelKey(rows.at(-1)?.model ?? '').provider)
       : null);
   const latestEngine = engineLabelForRuntime(latestEngineRuntime);
   const latestModelEntry = (() => {
-    const raw = latestTurn?.model ?? rows.at(-1)?.model ?? null;
+    const raw = latestTurnModel ?? rows.at(-1)?.model ?? null;
     return raw === null ? null : resolveTeamModelEntry(catalog, raw, null);
   })();
   const models: ChiefUsageModelEntry[] = [];
@@ -375,8 +399,8 @@ export function channelUsageSummary(
     models.push(entry);
   };
   pushModel(latestModelEntry);
-  for (const turn of [...turnModels].reverse()) {
-    pushModel(resolveTeamModelEntry(catalog, turn.model, null));
+  for (const stat of turnModelsByLastDesc) {
+    pushModel(resolveTeamModelEntry(catalog, stat.model, null));
   }
   for (const row of rows) {
     pushModel(resolveTeamModelEntry(catalog, row.model, null));

@@ -44,21 +44,32 @@ export function wakeCoordinator(threadId: string): void {
   wakeThread(threadId);
 }
 
-export function contextWindowOf(db: Db, teamId: string, usageModel: string): number {
+export function contextWindowOf(
+  db: Db,
+  teamId: string,
+  usageModel: string,
+  providers?: readonly Pick<
+    typeof provider.$inferSelect,
+    'providerId' | 'baseUrl' | 'api' | 'models'
+  >[],
+): number {
   const slash = usageModel.indexOf('/');
   if (slash <= 0) return DEFAULT_CONTEXT_WINDOW;
   const providerId = usageModel.slice(0, slash);
   const modelId = usageModel.slice(slash + 1);
-  const providerRow = db
-    .select({
-      providerId: provider.providerId,
-      baseUrl: provider.baseUrl,
-      api: provider.api,
-      models: provider.models,
-    })
-    .from(provider)
-    .where(and(eq(provider.teamId, teamId), eq(provider.providerId, providerId)))
-    .get();
+  const providerRow =
+    providers !== undefined
+      ? providers.find((row) => row.providerId === providerId)
+      : db
+          .select({
+            providerId: provider.providerId,
+            baseUrl: provider.baseUrl,
+            api: provider.api,
+            models: provider.models,
+          })
+          .from(provider)
+          .where(and(eq(provider.teamId, teamId), eq(provider.providerId, providerId)))
+          .get();
   return (
     (providerRow === undefined ? undefined : stepModelContextWindow(providerRow, modelId)) ??
     catalogContextWindow(providerId, modelId)

@@ -109,6 +109,16 @@ export function createDeviceStreamRegistry(): DeviceStreamRegistry {
 }
 
 const deviceStreamRegistries = new WeakMap<Db, DeviceStreamRegistry>();
+const lastTouchedByDb = new WeakMap<Db, Map<string, number>>();
+
+function lastTouchedOf(db: Db): Map<string, number> {
+  let touched = lastTouchedByDb.get(db);
+  if (touched === undefined) {
+    touched = new Map();
+    lastTouchedByDb.set(db, touched);
+  }
+  return touched;
+}
 
 export function deviceStreamsOf(db: Db): DeviceStreamRegistry {
   let registry = deviceStreamRegistries.get(db);
@@ -253,11 +263,16 @@ export function revokePairedDevice(db: Db, teamId: string, id: string): boolean 
     tx.delete(pairedDevice).where(eq(pairedDevice.id, id)).run();
   });
   deviceStreamsOf(db).closeAll(id);
+  lastTouchedByDb.get(db)?.delete(id);
   return true;
 }
 
 export function touchPairedDevice(db: Db, id: string, now = nowMs()): void {
-  db.update(pairedDevice)
+  const touched = lastTouchedOf(db);
+  const prev = touched.get(id);
+  if (prev !== undefined && now - prev < LAST_SEEN_RESOLUTION_MS) return;
+  const result = db
+    .update(pairedDevice)
     .set({ lastSeenAt: now })
     .where(
       and(
@@ -269,6 +284,18 @@ export function touchPairedDevice(db: Db, id: string, now = nowMs()): void {
       ),
     )
     .run();
+  if (result.changes > 0) {
+    touched.set(id, now);
+    return;
+  }
+  const existing = db
+    .select({ lastSeenAt: pairedDevice.lastSeenAt })
+    .from(pairedDevice)
+    .where(eq(pairedDevice.id, id))
+    .get();
+  if (existing?.lastSeenAt != null) {
+    touched.set(id, existing.lastSeenAt);
+  }
 }
 
 export function pairedDeviceIdOfToken(db: Db, plaintext: string, now = nowMs()): string | null {
@@ -279,6 +306,10 @@ export function pairedDeviceIdOfToken(db: Db, plaintext: string, now = nowMs()):
     .where(eq(pairedDevice.tokenHash, hashCredential(plaintext)))
     .get();
   if (row === undefined) return null;
+  if (row.lastSeenAt !== null && now - row.lastSeenAt < LAST_SEEN_RESOLUTION_MS) {
+    lastTouchedOf(db).set(row.id, row.lastSeenAt);
+    return row.id;
+  }
   touchPairedDevice(db, row.id, now);
   return row.id;
 }

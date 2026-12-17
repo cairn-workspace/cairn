@@ -1,4 +1,5 @@
 import {
+  type BigIntStats,
   type Dirent,
   existsSync,
   lstatSync,
@@ -34,7 +35,17 @@ import { HttpError, NotFoundError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { samePathOrInside } from '../lib/local-source.js';
 import {
+  isStatSafeToReuse,
+  lruGet,
+  lruSet,
+  REFLEXION_ORIGIN_MARKER,
+  type StatFingerprint,
+  statFingerprintMatches,
+  statFingerprintOf,
+} from './skill-fs-cache.js';
+import {
   gitBlobSha,
+  isOsMetadataFile,
   readSkillSource,
   removeSkillSource,
   skillContentHash,
@@ -48,76 +59,462 @@ export interface LocalSkill {
   dir: string;
 }
 
+export interface ScannedLocalSkill extends LocalSkill {
+  entryContentLength: number;
+  entryTooLarge: boolean;
+  isReflexion: boolean;
+}
+
+interface WatchedSkillDir {
+  readonly dirPath: string;
+  readonly isSymlink: boolean;
+  readonly dirReal: string | null;
+  readonly lstat: StatFingerprint;
+  readonly targetStat: StatFingerprint | null;
+  readonly entryPath: string | null;
+  readonly entryIsSymlink: boolean;
+  readonly entryReal: string | null;
+  readonly entryStat: StatFingerprint | null;
+}
+
+interface CachedSkillScan {
+  readonly resolvedDir: string;
+  readonly resolvedWithin: string;
+  readonly rootReal: string;
+  readonly boundReal: string;
+  readonly rootStat: StatFingerprint;
+  readonly withinStat: StatFingerprint | null;
+  readonly nonDirSymlinks: readonly string[];
+  readonly nonFileEntries: readonly string[];
+  readonly watchedDirs: readonly WatchedSkillDir[];
+  readonly safeToReuse: boolean;
+  readonly skills: readonly ScannedLocalSkill[];
+}
+
+interface CachedSkillHash {
+  readonly rootStat: StatFingerprint;
+  readonly subDirs: readonly { readonly path: string; readonly stat: StatFingerprint }[];
+  readonly files: readonly { readonly path: string; readonly stat: StatFingerprint }[];
+  readonly safeToReuse: boolean;
+  readonly digest: string;
+  readonly execKey: string;
+}
+
+const MAX_SKILL_SCAN_CACHE_ENTRIES = 128;
+const skillScanCache = new Map<string, CachedSkillScan>();
+
+const MAX_SKILL_HASH_CACHE_ENTRIES = 512;
+const skillHashCache = new Map<string, CachedSkillHash>();
+
+export function invalidateSkillScanCache(skillsDir?: string): void {
+  if (skillsDir === undefined) {
+    skillScanCache.clear();
+    return;
+  }
+  const target = resolve(skillsDir);
+  for (const [key, entry] of skillScanCache.entries()) {
+    if (entry.resolvedDir === target || entry.resolvedWithin === target) {
+      skillScanCache.delete(key);
+    }
+  }
+}
+
+export function invalidateSkillHashCache(skillDir?: string): void {
+  if (skillDir === undefined) {
+    skillHashCache.clear();
+    return;
+  }
+  skillHashCache.delete(resolve(skillDir));
+}
+
+export function invalidateSkillHashCacheUnder(skillsDir: string): void {
+  const root = resolve(skillsDir);
+  const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
+  for (const key of skillHashCache.keys()) {
+    if (key === root || key.startsWith(prefix)) {
+      skillHashCache.delete(key);
+    }
+  }
+}
+
+function validateCachedSkillScan(cached: CachedSkillScan): boolean {
+  if (!cached.safeToReuse) return false;
+  try {
+    const rootSt = statSync(cached.resolvedDir, { bigint: true });
+    if (!rootSt.isDirectory() || !statFingerprintMatches(cached.rootStat, rootSt)) return false;
+    if (realpathSync(cached.resolvedDir) !== cached.rootReal) return false;
+    if (cached.withinStat !== null) {
+      if (cached.resolvedWithin === '') return false;
+      const withinSt = statSync(cached.resolvedWithin, { bigint: true });
+      if (!withinSt.isDirectory() || !statFingerprintMatches(cached.withinStat, withinSt)) {
+        return false;
+      }
+      if (realpathSync(cached.resolvedWithin) !== cached.boundReal) return false;
+    }
+    for (const p of cached.nonDirSymlinks) {
+      try {
+        if (statSync(p, { bigint: true }).isDirectory()) return false;
+      } catch {}
+    }
+    for (const p of cached.nonFileEntries) {
+      try {
+        if (statSync(p, { bigint: true }).isFile()) return false;
+      } catch {}
+    }
+    for (const w of cached.watchedDirs) {
+      const lst = lstatSync(w.dirPath, { bigint: true });
+      if (lst.isSymbolicLink() !== w.isSymlink || !statFingerprintMatches(w.lstat, lst)) {
+        return false;
+      }
+      if (w.isSymlink) {
+        const tst = statSync(w.dirPath, { bigint: true });
+        if (
+          !tst.isDirectory() ||
+          w.targetStat === null ||
+          !statFingerprintMatches(w.targetStat, tst)
+        ) {
+          return false;
+        }
+        if (w.dirReal === null || realpathSync(w.dirPath) !== w.dirReal) return false;
+      } else if (!lst.isDirectory()) {
+        return false;
+      }
+      if (w.entryPath !== null) {
+        const elst = lstatSync(w.entryPath, { bigint: true });
+        if (elst.isSymbolicLink() !== w.entryIsSymlink) return false;
+        if (w.entryIsSymlink) {
+          const est = statSync(w.entryPath, { bigint: true });
+          if (
+            !est.isFile() ||
+            w.entryStat === null ||
+            !statFingerprintMatches(w.entryStat, est) ||
+            w.entryReal === null ||
+            realpathSync(w.entryPath) !== w.entryReal
+          ) {
+            return false;
+          }
+        } else if (
+          !elst.isFile() ||
+          w.entryStat === null ||
+          !statFingerprintMatches(w.entryStat, elst)
+        ) {
+          return false;
+        }
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function cloneLocalSkill(skill: ScannedLocalSkill, skillsDir: string): LocalSkill {
+  return {
+    id: skill.id,
+    name: skill.name,
+    description: skill.description,
+    dirName: skill.dirName,
+    dir: join(skillsDir, skill.dirName),
+  };
+}
+
+function cloneScannedSkill(skill: ScannedLocalSkill, skillsDir: string): ScannedLocalSkill {
+  return {
+    ...skill,
+    dir: join(skillsDir, skill.dirName),
+  };
+}
+
+function scanSkillsRootInternal(
+  skillsDir: string,
+  opts: { within?: string; strict?: boolean } = {},
+): readonly ScannedLocalSkill[] {
+  const resolvedDir = resolve(skillsDir);
+  const resolvedWithin = opts.within === undefined ? '' : resolve(opts.within);
+  const cacheKey = `${resolvedDir}\0${resolvedWithin}`;
+  const cached = lruGet(skillScanCache, cacheKey);
+  if (cached !== undefined && validateCachedSkillScan(cached)) {
+    return cached.skills;
+  }
+  skillScanCache.delete(cacheKey);
+  const failed = (what: string, err: unknown): ScannedLocalSkill[] => {
+    if (!opts.strict) return [];
+    if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return [];
+    throw new HttpError(500, `could not read the skills directory (${what}): ${String(err)}`);
+  };
+  const now = Date.now();
+  let rootStatRaw: BigIntStats | null = null;
+  try {
+    const st = statSync(resolvedDir, { bigint: true });
+    if (st.isDirectory()) rootStatRaw = st;
+  } catch {}
+  let withinStatRaw: BigIntStats | null = null;
+  if (opts.within !== undefined && resolvedWithin !== resolvedDir) {
+    try {
+      const st = statSync(resolvedWithin, { bigint: true });
+      if (st.isDirectory()) withinStatRaw = st;
+    } catch {}
+  }
+  let entryNames: string[];
+  try {
+    entryNames = readdirSync(resolvedDir, { withFileTypes: true }).map((e) => e.name);
+  } catch (err) {
+    return failed(skillsDir, err);
+  }
+  let rootReal: string;
+  try {
+    rootReal = realpathSync(resolvedDir);
+  } catch (err) {
+    return failed(skillsDir, err);
+  }
+  let boundReal: string;
+  if (opts.within === undefined || resolvedWithin === resolvedDir) {
+    boundReal = rootReal;
+  } else {
+    try {
+      boundReal = realpathSync(resolvedWithin);
+    } catch (err) {
+      return failed(opts.within, err);
+    }
+  }
+  const dirNames: string[] = [];
+  const linked = new Set<string>();
+  const nonDirSymlinks: string[] = [];
+  const nonFileEntries: string[] = [];
+  const dirMetaByName = new Map<
+    string,
+    {
+      dirPath: string;
+      isSymlink: boolean;
+      lstat: StatFingerprint;
+      lstatRaw: BigIntStats;
+      targetStat: StatFingerprint | null;
+      targetStatRaw: BigIntStats | null;
+    }
+  >();
+  for (const name of entryNames) {
+    const entryFull = join(resolvedDir, name);
+    let lst: BigIntStats;
+    try {
+      lst = lstatSync(entryFull, { bigint: true });
+    } catch {
+      continue;
+    }
+    const isSymlink = lst.isSymbolicLink();
+    if (isSymlink) {
+      let tst: BigIntStats;
+      try {
+        tst = statSync(entryFull, { bigint: true });
+      } catch {
+        nonDirSymlinks.push(entryFull);
+        continue;
+      }
+      if (!tst.isDirectory()) {
+        nonDirSymlinks.push(entryFull);
+        continue;
+      }
+      linked.add(name);
+      dirNames.push(name);
+      dirMetaByName.set(name, {
+        dirPath: entryFull,
+        isSymlink: true,
+        lstat: statFingerprintOf(lst),
+        lstatRaw: lst,
+        targetStat: statFingerprintOf(tst),
+        targetStatRaw: tst,
+      });
+    } else if (lst.isDirectory()) {
+      dirNames.push(name);
+      dirMetaByName.set(name, {
+        dirPath: entryFull,
+        isSymlink: false,
+        lstat: statFingerprintOf(lst),
+        lstatRaw: lst,
+        targetStat: null,
+        targetStatRaw: null,
+      });
+    }
+  }
+  dirNames.sort((a, b) => {
+    const byLink = (linked.has(a) ? 1 : 0) - (linked.has(b) ? 1 : 0);
+    return byLink !== 0 ? byLink : a.localeCompare(b);
+  });
+  const out: ScannedLocalSkill[] = [];
+  const watchedDirs: WatchedSkillDir[] = [];
+  let allSafe =
+    rootStatRaw !== null &&
+    isStatSafeToReuse(rootStatRaw, now) &&
+    (withinStatRaw === null || isStatSafeToReuse(withinStatRaw, now));
+  const seenReal = new Set<string>();
+  const seenId = new Set<string>();
+  for (const dirName of dirNames) {
+    const meta = dirMetaByName.get(dirName);
+    if (meta === undefined) continue;
+    if (!isStatSafeToReuse(meta.lstatRaw, now)) allSafe = false;
+    if (meta.targetStatRaw !== null && !isStatSafeToReuse(meta.targetStatRaw, now)) {
+      allSafe = false;
+    }
+    const dir = meta.dirPath;
+    let dirReal: string | null = null;
+    let entryPath: string | null = null;
+    let entryIsSymlink = false;
+    let entryReal: string | null = null;
+    let entryStat: StatFingerprint | null = null;
+    const recordWatched = () => {
+      watchedDirs.push({
+        dirPath: dir,
+        isSymlink: meta.isSymlink,
+        dirReal,
+        lstat: meta.lstat,
+        targetStat: meta.targetStat,
+        entryPath,
+        entryIsSymlink,
+        entryReal,
+        entryStat,
+      });
+    };
+    let real: string;
+    try {
+      real = realpathSync(dir);
+    } catch {
+      allSafe = false;
+      recordWatched();
+      continue;
+    }
+    dirReal = meta.isSymlink ? real : null;
+    if (opts.within !== undefined && !samePathOrInside(real, boundReal)) {
+      recordWatched();
+      continue;
+    }
+    if (seenReal.has(real)) {
+      recordWatched();
+      continue;
+    }
+    let dirEntries: string[];
+    try {
+      dirEntries = readdirSync(dir);
+    } catch {
+      recordWatched();
+      continue;
+    }
+    if (!dirEntries.includes(SKILL_ENTRY_FILE)) {
+      recordWatched();
+      continue;
+    }
+    const candidateEntryPath = join(dir, SKILL_ENTRY_FILE);
+    let entryLstatRaw: BigIntStats;
+    try {
+      entryLstatRaw = lstatSync(candidateEntryPath, { bigint: true });
+    } catch {
+      nonFileEntries.push(candidateEntryPath);
+      recordWatched();
+      continue;
+    }
+    const candidateIsSymlink = entryLstatRaw.isSymbolicLink();
+    let entryStatRaw: BigIntStats;
+    if (candidateIsSymlink) {
+      try {
+        entryStatRaw = statSync(candidateEntryPath, { bigint: true });
+      } catch {
+        nonFileEntries.push(candidateEntryPath);
+        recordWatched();
+        continue;
+      }
+    } else {
+      entryStatRaw = entryLstatRaw;
+    }
+    if (!entryStatRaw.isFile()) {
+      nonFileEntries.push(candidateEntryPath);
+      recordWatched();
+      continue;
+    }
+    entryPath = candidateEntryPath;
+    entryIsSymlink = candidateIsSymlink;
+    entryStat = statFingerprintOf(entryStatRaw);
+    if (!isStatSafeToReuse(entryLstatRaw, now)) allSafe = false;
+    if (candidateIsSymlink && !isStatSafeToReuse(entryStatRaw, now)) allSafe = false;
+    let resolvedEntryReal: string;
+    let content: string;
+    try {
+      resolvedEntryReal = realpathSync(candidateEntryPath);
+      entryReal = candidateIsSymlink ? resolvedEntryReal : null;
+      if (opts.within !== undefined && !samePathOrInside(resolvedEntryReal, boundReal)) {
+        recordWatched();
+        continue;
+      }
+      content = readFileSync(resolvedEntryReal, 'utf8');
+    } catch {
+      allSafe = false;
+      recordWatched();
+      continue;
+    }
+    recordWatched();
+    seenReal.add(real);
+    const fm = parseSkillFrontmatter(content);
+    const id = fm.name ?? dirName;
+    if (seenId.has(id)) continue;
+    seenId.add(id);
+    const entryInsideSkill = resolvedEntryReal === real || resolvedEntryReal.startsWith(real + sep);
+    const entryTooLarge = entryInsideSkill && entryStatRaw.size > BigInt(MAX_SKILL_FILE_BYTES);
+    const entryContentLength = entryInsideSkill && !entryTooLarge ? content.length : 0;
+    const isReflexion = content.includes(REFLEXION_ORIGIN_MARKER);
+    out.push({
+      id,
+      name: id,
+      description: fm.description ?? null,
+      dirName,
+      dir,
+      entryContentLength,
+      entryTooLarge,
+      isReflexion,
+    });
+  }
+  if (
+    rootStatRaw !== null &&
+    (opts.within === undefined || resolvedWithin === resolvedDir || withinStatRaw !== null)
+  ) {
+    lruSet(
+      skillScanCache,
+      cacheKey,
+      {
+        resolvedDir,
+        resolvedWithin,
+        rootReal,
+        boundReal,
+        rootStat: statFingerprintOf(rootStatRaw),
+        withinStat: withinStatRaw === null ? null : statFingerprintOf(withinStatRaw),
+        nonDirSymlinks,
+        nonFileEntries,
+        watchedDirs,
+        safeToReuse: allSafe,
+        skills: out,
+      },
+      MAX_SKILL_SCAN_CACHE_ENTRIES,
+    );
+  }
+  return out;
+}
+
+export function scanLocalSkillsWithMeta(
+  skillsDir: string,
+  opts: { strict?: boolean } = {},
+): ScannedLocalSkill[] {
+  return scanSkillsRootInternal(skillsDir, { within: skillsDir, strict: opts.strict })
+    .map((skill) => cloneScannedSkill(skill, skillsDir))
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+
 export function scanLocalSkills(skillsDir: string, opts: { strict?: boolean } = {}): LocalSkill[] {
-  return scanSkillsRoot(skillsDir, { within: skillsDir, strict: opts.strict }).sort((a, b) =>
-    a.id.localeCompare(b.id),
-  );
+  return scanSkillsRootInternal(skillsDir, { within: skillsDir, strict: opts.strict })
+    .map((skill) => cloneLocalSkill(skill, skillsDir))
+    .sort((a, b) => a.id.localeCompare(b.id));
 }
 
 export function scanSkillsRoot(
   skillsDir: string,
   opts: { within?: string; strict?: boolean } = {},
 ): LocalSkill[] {
-  const failed = (what: string, err: unknown): LocalSkill[] => {
-    if (!opts.strict) return [];
-    if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return [];
-    throw new HttpError(500, `could not read the skills directory (${what}): ${String(err)}`);
-  };
-  let entryNames: string[];
-  try {
-    entryNames = readdirSync(skillsDir, { withFileTypes: true }).map((e) => e.name);
-  } catch (err) {
-    return failed(skillsDir, err);
-  }
-  let boundReal: string;
-  try {
-    boundReal = realpathSync(opts.within ?? skillsDir);
-  } catch (err) {
-    return failed(opts.within ?? skillsDir, err);
-  }
-  const dirNames: string[] = [];
-  const linked = new Set<string>();
-  for (const name of entryNames) {
-    try {
-      if (!statSync(join(skillsDir, name)).isDirectory()) continue;
-      if (lstatSync(join(skillsDir, name)).isSymbolicLink()) linked.add(name);
-      dirNames.push(name);
-    } catch {}
-  }
-  dirNames.sort((a, b) => {
-    const byLink = (linked.has(a) ? 1 : 0) - (linked.has(b) ? 1 : 0);
-    return byLink !== 0 ? byLink : a.localeCompare(b);
-  });
-  const out: LocalSkill[] = [];
-  const seenReal = new Set<string>();
-  const seenId = new Set<string>();
-  for (const dirName of dirNames) {
-    const dir = join(skillsDir, dirName);
-    let real: string;
-    try {
-      real = realpathSync(dir);
-    } catch {
-      continue;
-    }
-    if (opts.within !== undefined && !samePathOrInside(real, boundReal)) continue;
-    if (seenReal.has(real)) continue;
-    let content: string;
-    try {
-      if (!readdirSync(dir).includes(SKILL_ENTRY_FILE)) continue;
-      const entryReal = realpathSync(join(dir, SKILL_ENTRY_FILE));
-      if (opts.within !== undefined && !samePathOrInside(entryReal, boundReal)) continue;
-      content = readFileSync(entryReal, 'utf8');
-    } catch {
-      continue;
-    }
-    seenReal.add(real);
-    const fm = parseSkillFrontmatter(content);
-    const id = fm.name ?? dirName;
-    if (seenId.has(id)) continue;
-    seenId.add(id);
-    out.push({ id, name: id, description: fm.description ?? null, dirName, dir });
-  }
-  return out;
+  return scanSkillsRootInternal(skillsDir, opts).map((skill) => cloneLocalSkill(skill, skillsDir));
 }
 
 export function sharedAgentSkillRoots(): [agents: string, claude: string] {
@@ -285,19 +682,129 @@ export function readSkillFile(skillDir: string, fileName: string): string | null
   return readFileSync(real, 'utf8');
 }
 
-export function readSkillFileBytes(skillDir: string, fileName: string): Buffer | null {
-  const real = resolveSkillFileReal(skillDir, fileName);
-  if (real === null) return null;
-  return readFileSync(real);
+function validateCachedSkillHash(resolvedSkillDir: string, cached: CachedSkillHash): boolean {
+  if (!cached.safeToReuse) return false;
+  try {
+    const root = statSync(resolvedSkillDir, { bigint: true });
+    if (!root.isDirectory() || !statFingerprintMatches(cached.rootStat, root)) return false;
+    for (const d of cached.subDirs) {
+      const st = lstatSync(d.path, { bigint: true });
+      if (st.isSymbolicLink() || !st.isDirectory() || !statFingerprintMatches(d.stat, st)) {
+        return false;
+      }
+    }
+    for (const f of cached.files) {
+      const st = lstatSync(f.path, { bigint: true });
+      if (st.isSymbolicLink() || !st.isFile() || !statFingerprintMatches(f.stat, st)) {
+        return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isGitMetaRelPath(relPath: string): boolean {
+  return relPath === '.git' || relPath.startsWith('.git/') || relPath.includes('/.git/');
+}
+
+export function hashSkillDirForSync(skillDir: string): { digest: string; execKey: string } {
+  const key = resolve(skillDir);
+  const cached = lruGet(skillHashCache, key);
+  if (cached !== undefined && validateCachedSkillHash(key, cached)) {
+    return { digest: cached.digest, execKey: cached.execKey };
+  }
+  skillHashCache.delete(key);
+  const now = Date.now();
+  let rootStat: BigIntStats;
+  let rootReal: string;
+  try {
+    rootStat = statSync(key, { bigint: true });
+    if (!rootStat.isDirectory()) return { digest: skillContentHash([]), execKey: '' };
+    rootReal = realpathSync(key);
+  } catch {
+    return { digest: skillContentHash([]), execKey: '' };
+  }
+  const subDirs: { path: string; stat: StatFingerprint }[] = [];
+  const files: { path: string; stat: StatFingerprint }[] = [];
+  const entries: { path: string; blobSha: string }[] = [];
+  const executablePaths: string[] = [];
+  let allSafe = isStatSafeToReuse(rootStat, now);
+  let torn = false;
+  const walk = (dir: string): void => {
+    let dirents: Dirent[];
+    try {
+      dirents = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      torn = true;
+      return;
+    }
+    for (const entry of dirents) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        try {
+          const dst = lstatSync(full, { bigint: true });
+          if (dst.isSymbolicLink() || !dst.isDirectory()) {
+            torn = true;
+            continue;
+          }
+          subDirs.push({ path: full, stat: statFingerprintOf(dst) });
+          if (!isStatSafeToReuse(dst, now)) allSafe = false;
+          walk(full);
+        } catch {
+          torn = true;
+        }
+      } else if (entry.isFile()) {
+        const rel = relative(rootReal, full).split(sep).join('/');
+        if (isOsMetadataFile(rel)) continue;
+        try {
+          const fst = lstatSync(full, { bigint: true });
+          if (fst.isSymbolicLink() || !fst.isFile()) {
+            torn = true;
+            continue;
+          }
+          const bytes = readFileSync(full);
+          files.push({ path: full, stat: statFingerprintOf(fst) });
+          if (!isStatSafeToReuse(fst, now)) allSafe = false;
+          entries.push({ path: rel, blobSha: gitBlobSha(bytes) });
+          if (
+            process.platform !== 'win32' &&
+            !isGitMetaRelPath(rel) &&
+            (fst.mode & 0o111n) !== 0n
+          ) {
+            executablePaths.push(rel);
+          }
+        } catch {
+          torn = true;
+          entries.push({ path: rel, blobSha: gitBlobSha(Buffer.alloc(0)) });
+        }
+      }
+    }
+  };
+  walk(rootReal);
+  const digest = skillContentHash(entries);
+  const execKey = executablePaths.sort().join('\0');
+  if (!torn) {
+    lruSet(
+      skillHashCache,
+      key,
+      {
+        rootStat: statFingerprintOf(rootStat),
+        subDirs,
+        files,
+        safeToReuse: allSafe,
+        digest,
+        execKey,
+      },
+      MAX_SKILL_HASH_CACHE_ENTRIES,
+    );
+  }
+  return { digest, execKey };
 }
 
 export function hashSkillDir(skillDir: string): string {
-  return skillContentHash(
-    listSkillFiles(skillDir).map((path) => ({
-      path,
-      blobSha: gitBlobSha(readSkillFileBytes(skillDir, path) ?? Buffer.alloc(0)),
-    })),
-  );
+  return hashSkillDirForSync(skillDir).digest;
 }
 
 export interface SkillIntegrityResult {
@@ -597,7 +1104,12 @@ export function createLocalSkill(
   }
   assertSkillWriteWithinUserSkillsRoot(opts.skillsDir, dir);
   releaseSkillName(opts, body.name);
-  for (const file of body.files) writeSkillFile(dir, file);
+  try {
+    for (const file of body.files) writeSkillFile(dir, file);
+  } finally {
+    invalidateSkillScanCache(opts.skillsDir);
+    invalidateSkillHashCache(dir);
+  }
   insertSkillAudit(opts.db, { skillId: truth.name, actor: opts.actor, action: 'create', bytes });
   return skillRecordSchema.parse({
     id: truth.name,
@@ -614,6 +1126,8 @@ export function rollbackLocalSkillCreate(
   const dir = join(opts.skillsDir, skillId);
   assertCairnWritable(dir);
   rmSync(dir, { recursive: true, force: true });
+  invalidateSkillScanCache(opts.skillsDir);
+  invalidateSkillHashCache(dir);
   const rows = opts.db
     .select()
     .from(skillAudit)
@@ -692,7 +1206,12 @@ export function updateLocalSkill(
     name = resolved.skill.id;
     description = resolved.skill.description ?? body.description;
   }
-  for (const file of body.files) writeSkillFile(resolved.dir, file);
+  try {
+    for (const file of body.files) writeSkillFile(resolved.dir, file);
+  } finally {
+    invalidateSkillScanCache(opts.skillsDir);
+    invalidateSkillHashCache(resolved.dir);
+  }
   if (name !== resolved.skill.id) moveSkillState(opts.db, resolved.skill.id, name);
   insertSkillAudit(opts.db, { skillId: name, actor: opts.actor, action: 'update', bytes });
   return skillRecordSchema.parse({
@@ -736,6 +1255,8 @@ export async function deleteLocalSkill(
       `could not move skill ${skillId} to the Trash: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
+  invalidateSkillScanCache(opts.skillsDir);
+  invalidateSkillHashCache(resolved.dir);
   try {
     await removeSkillSource(opts.skillSourcesPath, skillId);
   } catch (error) {
@@ -766,8 +1287,19 @@ export interface TeamSkill extends LocalSkill {
   computerName?: string;
 }
 
+export interface ScannedTeamSkill extends ScannedLocalSkill {
+  computerName?: string;
+}
+
 export function scanTeamSkills(deps: SkillsSource, opts: { strict?: boolean } = {}): TeamSkill[] {
   return scanLocalSkills(deps.skillsDir, opts);
+}
+
+export function scanTeamSkillsWithMeta(
+  deps: SkillsSource,
+  opts: { strict?: boolean } = {},
+): ScannedTeamSkill[] {
+  return scanLocalSkillsWithMeta(deps.skillsDir, opts);
 }
 
 export function resolveTeamSkill(

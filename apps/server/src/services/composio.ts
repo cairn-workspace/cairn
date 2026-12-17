@@ -4,7 +4,9 @@ import { isPrivateAddress } from '@cairn/shared/private-address';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { secret } from '../db/schema.js';
+import { sha256Hex } from '../lib/crypto.js';
 import { HttpError } from '../lib/errors.js';
+import { nowMs } from '../lib/ids.js';
 import { createSecret, deleteSecret, updateSecret } from './secrets.js';
 
 export interface ComposioDeps {
@@ -13,11 +15,67 @@ export interface ComposioDeps {
   fetch: typeof fetch;
   apiBase?: string;
   timeoutMs?: number;
+  now?: () => number;
 }
+
+export const COMPOSIO_TOOLKIT_CACHE_TTL_MS = 10 * 60_000;
 
 const COMPOSIO_API_BASE = 'https://backend.composio.dev/api/v3.1';
 const COMPOSIO_TIMEOUT_MS = 15_000;
 const MAX_CATALOG_PAGES = 10;
+
+interface ComposioToolkitCacheEntry {
+  readonly toolkits: readonly ComposioToolkit[];
+  readonly cachedAt: number;
+  readonly expiresAt: number;
+}
+
+interface ComposioToolkitCacheState {
+  readonly entries: Map<string, ComposioToolkitCacheEntry>;
+  readonly inFlight: Map<string, Promise<readonly ComposioToolkit[]>>;
+  generation: number;
+}
+
+let toolkitCacheByDb = new WeakMap<Db, ComposioToolkitCacheState>();
+
+function toolkitCacheStateOf(db: Db): ComposioToolkitCacheState {
+  let state = toolkitCacheByDb.get(db);
+  if (state === undefined) {
+    state = {
+      entries: new Map(),
+      inFlight: new Map(),
+      generation: 0,
+    };
+    toolkitCacheByDb.set(db, state);
+  }
+  return state;
+}
+
+function toolkitCacheKey(teamId: string, baseUrl: string, apiKey: string): string {
+  return `${teamId}\0${baseUrl}\0${sha256Hex(apiKey)}`;
+}
+
+export function invalidateComposioToolkitCache(db?: Db, teamId?: string): void {
+  if (db === undefined) {
+    toolkitCacheByDb = new WeakMap<Db, ComposioToolkitCacheState>();
+    return;
+  }
+  const state = toolkitCacheByDb.get(db);
+  if (state === undefined) return;
+  state.generation += 1;
+  if (teamId === undefined) {
+    state.entries.clear();
+    state.inFlight.clear();
+    return;
+  }
+  const prefix = `${teamId}\0`;
+  for (const key of state.entries.keys()) {
+    if (key.startsWith(prefix)) state.entries.delete(key);
+  }
+  for (const key of state.inFlight.keys()) {
+    if (key.startsWith(prefix)) state.inFlight.delete(key);
+  }
+}
 
 function isSafeHttpsUrl(value: unknown, rejectPrivateIp = false): value is string {
   if (typeof value !== 'string' || !URL.canParse(value)) return false;
@@ -81,9 +139,11 @@ export function saveComposioKey(
       description: 'Composio API key for app connectors',
       value: key,
     });
+    invalidateComposioToolkitCache(deps.db, teamId);
     return;
   }
   updateSecret(deps, teamId, row.id, { value: key });
+  invalidateComposioToolkitCache(deps.db, teamId);
 }
 
 export function deleteComposioKey(deps: Pick<ComposioDeps, 'db' | 'box'>, teamId: string): boolean {
@@ -98,7 +158,9 @@ export function deleteComposioKey(deps: Pick<ComposioDeps, 'db' | 'box'>, teamId
       ),
     )
     .get();
-  return row !== undefined && deleteSecret(deps, teamId, row.id);
+  const deleted = row !== undefined && deleteSecret(deps, teamId, row.id);
+  invalidateComposioToolkitCache(deps.db, teamId);
+  return deleted;
 }
 
 async function callComposioWithKey(
@@ -181,14 +243,7 @@ async function callComposioWithKey(
   return parsed;
 }
 
-async function callComposio(
-  deps: ComposioDeps,
-  teamId: string,
-  method: 'GET' | 'POST' | 'DELETE',
-  path: string,
-  body?: Record<string, unknown>,
-  query?: Record<string, string>,
-): Promise<unknown> {
+function requireComposioKey(deps: Pick<ComposioDeps, 'db' | 'box'>, teamId: string): string {
   const key = readComposioKey(deps, teamId);
   if (key === null)
     throw new HttpError(
@@ -197,6 +252,18 @@ async function callComposio(
       'missing_api_key',
       { code: 'composio_missing_api_key' },
     );
+  return key;
+}
+
+async function callComposio(
+  deps: ComposioDeps,
+  teamId: string,
+  method: 'GET' | 'POST' | 'DELETE',
+  path: string,
+  body?: Record<string, unknown>,
+  query?: Record<string, string>,
+): Promise<unknown> {
+  const key = requireComposioKey(deps, teamId);
   return callComposioWithKey(deps, key, method, path, body, query);
 }
 
@@ -252,14 +319,14 @@ function pageItems(page: ComposioPage): unknown[] {
   return Array.isArray(page.items) ? page.items : [];
 }
 
-export async function listComposioToolkits(
-  deps: ComposioDeps,
-  teamId: string,
+async function fetchComposioToolkitsWithKey(
+  deps: Omit<ComposioDeps, 'db' | 'box'>,
+  key: string,
 ): Promise<ComposioToolkit[]> {
   const toolkits: ComposioToolkit[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_CATALOG_PAGES; page += 1) {
-    const result = (await callComposio(deps, teamId, 'GET', '/toolkits', undefined, {
+    const result = (await callComposioWithKey(deps, key, 'GET', '/toolkits', undefined, {
       limit: '200',
       ...(cursor === undefined ? {} : { cursor }),
     })) as ComposioPage;
@@ -271,6 +338,58 @@ export async function listComposioToolkits(
     if (cursor === undefined) break;
   }
   return toolkits;
+}
+
+export async function listComposioToolkits(
+  deps: ComposioDeps,
+  teamId: string,
+): Promise<ComposioToolkit[]> {
+  const key = requireComposioKey(deps, teamId);
+  const base = deps.apiBase ?? COMPOSIO_API_BASE;
+  const cacheKey = toolkitCacheKey(teamId, base, key);
+  const clock = deps.now ?? nowMs;
+  const now = clock();
+  const state = toolkitCacheStateOf(deps.db);
+
+  const cached = state.entries.get(cacheKey);
+  if (cached !== undefined) {
+    if (now >= cached.cachedAt && cached.expiresAt > now) {
+      return [...cached.toolkits];
+    }
+    state.entries.delete(cacheKey);
+  }
+
+  const running = state.inFlight.get(cacheKey);
+  if (running !== undefined) {
+    return [...(await running)];
+  }
+
+  const generation = state.generation;
+  const pending = fetchComposioToolkitsWithKey(deps, key)
+    .then((toolkits) => {
+      if (state.generation === generation) {
+        const completedAt = clock();
+        for (const [existingKey, entry] of state.entries) {
+          if (entry.expiresAt <= completedAt) {
+            state.entries.delete(existingKey);
+          }
+        }
+        state.entries.set(cacheKey, {
+          toolkits,
+          cachedAt: completedAt,
+          expiresAt: completedAt + COMPOSIO_TOOLKIT_CACHE_TTL_MS,
+        });
+      }
+      return toolkits;
+    })
+    .finally(() => {
+      if (state.inFlight.get(cacheKey) === pending) {
+        state.inFlight.delete(cacheKey);
+      }
+    });
+
+  state.inFlight.set(cacheKey, pending);
+  return [...(await pending)];
 }
 
 export interface ComposioSession {

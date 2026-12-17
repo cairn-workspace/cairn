@@ -64,6 +64,7 @@ export const chiefThread = sqliteTable(
     uniqueIndex('chief_thread_channel_unique')
       .on(t.chiefId, t.projectId)
       .where(sql`${t.archivedAt} is null and ${t.projectId} is not null`),
+    index('chief_thread_teamId_idx').on(t.teamId),
   ],
 );
 
@@ -90,6 +91,8 @@ export const coordinatorInput = sqliteTable(
       .on(t.stepId, t.conversationId)
       .where(sql`${t.kind} = 'initial'`),
     index('coordinator_input_thread_state_idx').on(t.threadId, t.state, t.stepId),
+    index('coordinator_input_thread_createdAt_idx').on(t.threadId, t.createdAt),
+    index('coordinator_input_state_kind_idx').on(t.state, t.kind),
     check(
       'coordinator_input_receipt',
       sql`(${t.state} = 'consumed' AND ${t.entryId} IS NOT NULL) OR (${t.state} IN ('pending', 'released') AND ${t.entryId} IS NULL)`,
@@ -118,6 +121,7 @@ export const chiefMessage = sqliteTable(
   (t) => [
     index('chief_message_thread_created_idx').on(t.threadId, t.createdAt),
     index('chief_message_thread_insert_idx').on(t.threadId),
+    index('chief_message_createdAt_idx').on(t.createdAt),
   ],
 );
 
@@ -142,6 +146,7 @@ export const chiefTurnUsage = sqliteTable(
   (t) => [
     primaryKey({ columns: [t.stepId, t.model] }),
     index('chief_turn_usage_thread_idx').on(t.threadId, t.createdAt),
+    index('chief_turn_usage_firstReportAt_idx').on(t.firstReportAt),
   ],
 );
 

@@ -6,8 +6,11 @@ import {
   CAIRN_MDNS_FQDN_TYPE,
   CAIRN_MDNS_PROTOCOL,
   CAIRN_MDNS_TYPE,
+  createCachedLanHostsBrowser,
+  type DiscoveredLanHost,
   deduplicateLanHosts,
   isMdnsEnabled,
+  LAN_HOSTS_CACHE_TTL_MS,
   parseDiscoveredLanHost,
   probeLanHostReachable,
   startMdnsAdvertiser,
@@ -498,5 +501,93 @@ describe('server mDNS LAN discovery (s210)', () => {
       }),
     });
     expect(hosts).toEqual([]);
+  });
+});
+
+describe('createCachedLanHostsBrowser', () => {
+  const sampleHost = (id: string): DiscoveredLanHost => ({
+    hostName: `host-${id}`,
+    address: '192.168.1.99',
+    port: 8787,
+    version: '0.1.0',
+    instanceId: id,
+    url: 'http://192.168.1.99:8787',
+    source: 'lan',
+  });
+
+  it('caches within default 15s TTL, coalesces concurrent reads, returns cloned arrays, and keys by selfInstanceId', async () => {
+    expect(LAN_HOSTS_CACHE_TTL_MS).toBe(15_000);
+    let currentNow = 10_000;
+    let calls = 0;
+    const browser = createCachedLanHostsBrowser(
+      async (opts) => {
+        calls += 1;
+        return [sampleHost(`${opts?.selfInstanceId ?? 'none'}-${calls}`)];
+      },
+      { now: () => currentNow },
+    );
+
+    const [a, b] = await Promise.all([
+      browser({ selfInstanceId: 'env-a' }),
+      browser({ selfInstanceId: 'env-a' }),
+    ]);
+    expect(calls).toBe(1);
+    expect(a).toEqual([sampleHost('env-a-1')]);
+    expect(b).toEqual([sampleHost('env-a-1')]);
+    a.pop();
+    expect(b).toEqual([sampleHost('env-a-1')]);
+
+    currentNow += 12_000;
+    expect(await browser({ selfInstanceId: 'env-a' })).toEqual([sampleHost('env-a-1')]);
+    expect(calls).toBe(1);
+
+    expect(await browser({ selfInstanceId: 'env-b' })).toEqual([sampleHost('env-b-2')]);
+    expect(calls).toBe(2);
+
+    currentNow += 3_000;
+    expect(await browser({ selfInstanceId: 'env-a' })).toEqual([sampleHost('env-a-3')]);
+    expect(calls).toBe(3);
+  });
+
+  it('invalidates cleanly without stale in-flight overwrites and does not cache rejections', async () => {
+    let calls = 0;
+    let resolveFirst!: (hosts: DiscoveredLanHost[]) => void;
+    let resolveSecond!: (hosts: DiscoveredLanHost[]) => void;
+    const firstPromise = new Promise<DiscoveredLanHost[]>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const secondPromise = new Promise<DiscoveredLanHost[]>((resolve) => {
+      resolveSecond = resolve;
+    });
+    const raced = createCachedLanHostsBrowser(() => {
+      calls += 1;
+      return calls === 1 ? firstPromise : secondPromise;
+    });
+
+    const first = raced({ selfInstanceId: 'env-race' });
+    await Promise.resolve();
+    raced.invalidate();
+    const second = raced({ selfInstanceId: 'env-race' });
+    await Promise.resolve();
+
+    resolveSecond([sampleHost('fresh')]);
+    expect(await second).toEqual([sampleHost('fresh')]);
+
+    resolveFirst([sampleHost('stale')]);
+    expect(await first).toEqual([sampleHost('stale')]);
+    expect(await raced({ selfInstanceId: 'env-race' })).toEqual([sampleHost('fresh')]);
+    expect(calls).toBe(2);
+
+    let flakyCalls = 0;
+    const flaky = createCachedLanHostsBrowser(async () => {
+      flakyCalls += 1;
+      if (flakyCalls === 1) {
+        throw new Error('transient browse error');
+      }
+      return [sampleHost('recovered')];
+    });
+    await expect(flaky({ selfInstanceId: 'env-flaky' })).rejects.toThrow('transient browse error');
+    expect(await flaky({ selfInstanceId: 'env-flaky' })).toEqual([sampleHost('recovered')]);
+    expect(flakyCalls).toBe(2);
   });
 });

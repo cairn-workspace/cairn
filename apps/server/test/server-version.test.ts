@@ -20,8 +20,10 @@ import {
   coordinatorInput,
 } from '../src/db/schema.js';
 import {
+  buildServerVersionResponse,
   isServerBusy,
   maybeRetriggerIdleHostUpdate,
+  readHostUpdateState,
   readServerVersionInfo,
   requestHostUpdate,
 } from '../src/services/server-version.js';
@@ -74,7 +76,14 @@ describe('GET /api/server/version and POST /api/server/update', () => {
 
     const ownerRes = await reqWith(s, 'GET', '/api/server/version', authHeaders);
     expect(ownerRes.status).toBe(200);
-    expect(ownerRes.headers.get('cache-control')).toContain('no-store');
+    expect(ownerRes.headers.get('cache-control')).toBe('private, no-cache');
+    const etag = ownerRes.headers.get('etag');
+    expect(etag).toMatch(/^W\/"[a-f0-9]+"$/);
+    const notModified = await reqWith(s, 'GET', '/api/server/version', {
+      ...authHeaders,
+      'if-none-match': etag ?? '',
+    });
+    expect(notModified.status).toBe(304);
     const parsed = serverVersionResponseSchema.parse(await ownerRes.json());
     expect(parsed.version).toBe('0.1.720');
     expect(parsed.commit).toBe('abc1234');
@@ -862,5 +871,100 @@ describe('GET /api/server/version and POST /api/server/update', () => {
       origin?: string;
     };
     expect(persisted.origin).toBe('manual');
+  });
+
+  test('readHostUpdateState returns updater and rollbackNotice from a single read while preserving v1 vs v2 schema parity and conditional ETag transitions', async () => {
+    vi.stubEnv('CAIRN_SERVER_VERSION', '0.1.732');
+    vi.stubEnv('CAIRN_SERVER_COMMIT', 'def5678');
+    const homeDir = makeTestTempDir('cairn-version-f7-');
+    cleanupDirs.push(homeDir);
+    const s = bootServer({ authToken: null, homeDir });
+    servers.push(s);
+
+    const now = Date.now();
+    writeStatus(homeDir, {
+      pid: process.pid,
+      kind: 'desktop',
+      supported: true,
+      blocker: null,
+      state: 'idle',
+      targetVersion: null,
+      percent: null,
+      reason: null,
+      handledRequestId: null,
+      updatedAt: now,
+      rollback: {
+        failedVersion: '0.1.733',
+        restoredVersion: '0.1.732',
+        reason: 'healthcheck_failed',
+        at: now - 1_000,
+      },
+    });
+
+    const state = readHostUpdateState(homeDir, process.env, now);
+    expect(state.updater.supported).toBe(true);
+    expect(state.updater.state).toBe('idle');
+    expect(state.rollbackNotice?.failedVersion).toBe('0.1.733');
+
+    const v1Body = buildServerVersionResponse({
+      db: s.db,
+      homeDir,
+      now,
+      schemaVersion: 1,
+      latestRelease: '0.1.734',
+    });
+    expect('latestRelease' in v1Body).toBe(false);
+    expect('rollbackNotice' in v1Body).toBe(false);
+
+    const v2Body = buildServerVersionResponse({
+      db: s.db,
+      homeDir,
+      now,
+      schemaVersion: 2,
+      latestRelease: '0.1.734',
+    });
+    expect(serverVersionV2ResponseSchema.parse(v2Body).rollbackNotice?.failedVersion).toBe(
+      '0.1.733',
+    );
+
+    const resV1 = await req(s.app, 'GET', '/api/server/version');
+    const resV2 = await req(s.app, 'GET', '/api/server/version?schema=2');
+    const etagV1 = resV1.headers.get('etag');
+    const etagV2 = resV2.headers.get('etag');
+    expect(etagV1).toMatch(/^W\/"[a-f0-9]+"$/);
+    expect(etagV2).toMatch(/^W\/"[a-f0-9]+"$/);
+    expect(etagV1).not.toBe(etagV2);
+
+    const hitV2 = await s.app.request('/api/server/version?schema=2', {
+      headers: { 'if-none-match': etagV2 ?? '' },
+    });
+    expect(hitV2.status).toBe(304);
+
+    s.db
+      .insert(chief)
+      .values({ id: 'chief-etag', userId: s.user.id, teamId: s.team.id, createdAt: now })
+      .run();
+    s.db
+      .insert(chiefThread)
+      .values({
+        id: 'thread-etag',
+        chiefId: 'chief-etag',
+        userId: s.user.id,
+        teamId: s.team.id,
+        title: 'ETag busy thread',
+        activeRun: { phase: 'chief' },
+        createdAt: now,
+        updatedAt: now,
+        sessionId: 'thread-etag',
+        sessionOpenedAt: now,
+      })
+      .run();
+
+    const afterBusy = await s.app.request('/api/server/version?schema=2', {
+      headers: { 'if-none-match': etagV2 ?? '' },
+    });
+    expect(afterBusy.status).toBe(200);
+    expect(afterBusy.headers.get('etag')).not.toBe(etagV2);
+    expect(serverVersionV2ResponseSchema.parse(await afterBusy.json()).busy).toBe(true);
   });
 });

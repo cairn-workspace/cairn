@@ -26,6 +26,9 @@ import { HttpError } from '../lib/errors.js';
 import { newRecordId } from '../lib/ids.js';
 import { newMachineToken } from '../lib/keys.js';
 import type { KeySecretBox } from '../lib/secret-box.js';
+import { clearOarStreamTailCache } from './oar-stream-tail-cache.js';
+import { invalidateSkillSourcesCache } from './skill-source-store.js';
+import { invalidateSkillHashCacheUnder, invalidateSkillScanCache } from './skills.js';
 
 type SqliteDb = {
   prepare: (sql: string) => {
@@ -658,10 +661,14 @@ export async function importHostMigrationBundle(
     attachCopyStagedIntoLive(live, stagedDbPath);
 
     safeReplaceDir(join(root, 'streams'), join(ctx.homeDir, 'streams'));
+    clearOarStreamTailCache();
     safeReplaceDir(join(root, 'attachments'), ctx.attachmentsDir);
     safeReplaceDir(join(root, 'coordinator'), join(ctx.dataDir, 'coordinator'));
     safeReplaceDir(join(root, 'memory'), join(ctx.dataDir, 'memory'));
     safeReplaceDir(join(root, 'skills'), ctx.skillsDir);
+    invalidateSkillScanCache(ctx.skillsDir);
+    invalidateSkillHashCacheUnder(ctx.skillsDir);
+    invalidateSkillSourcesCache();
 
     // Remap on-disk team-scoped paths (memory/coordinator) from source team id to target team id.
     remapTeamDirs(join(ctx.dataDir, 'memory', 'teams'), ctx.team.id);
@@ -811,9 +818,13 @@ export function deleteLocalHostMigrationData(
   safeReplaceDir(null, ctx.skillsDir);
   // remove the dirs themselves? spec says "deleted" / "wiped" - empty dirs are clean.
   rmIfExists(join(ctx.homeDir, 'streams'));
+  clearOarStreamTailCache();
   rmIfExists(ctx.attachmentsDir);
   rmIfExists(join(ctx.dataDir, 'coordinator'));
   rmIfExists(join(ctx.dataDir, 'memory'));
   rmIfExists(ctx.skillsDir);
+  invalidateSkillScanCache(ctx.skillsDir);
+  invalidateSkillHashCacheUnder(ctx.skillsDir);
+  invalidateSkillSourcesCache();
   return { deleted: true };
 }

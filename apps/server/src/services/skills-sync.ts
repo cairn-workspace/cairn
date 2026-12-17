@@ -42,7 +42,15 @@ import { newRecordId, nowMs } from '../lib/ids.js';
 import { assertSafeStdioCommand } from './mcp-paste-parser.js';
 import { openConnectorHeaders, openStdioEnv } from './mcp-servers.js';
 import { gitBlobSha, skillContentHash } from './skill-source-store.js';
-import { hashSkillDir, listSkillFiles, readSkillFile, scanLocalSkills } from './skills.js';
+import {
+  hashSkillDirForSync,
+  invalidateSkillHashCache,
+  invalidateSkillScanCache,
+  listSkillFiles,
+  readSkillFile,
+  scanLocalSkills,
+  scanLocalSkillsWithMeta,
+} from './skills.js';
 
 export interface SkillsSyncDeps {
   db: Db;
@@ -122,13 +130,6 @@ function executablePathsKey(files: ReadonlyArray<{ path: string; executable?: bo
   return files
     .filter((f) => f.executable === true)
     .map((f) => f.path)
-    .sort()
-    .join('\0');
-}
-
-function dirExecutablePathsKey(skillDir: string, relPaths: readonly string[]): string {
-  return relPaths
-    .filter((p) => isExecutableFile(join(skillDir, p)))
     .sort()
     .join('\0');
 }
@@ -264,19 +265,16 @@ function pruneStaleSkillFiles(skillDir: string, keepPaths: ReadonlySet<string>):
 
 export function computeSyncRevision(deps: SkillsSyncDeps, teamId: string): string {
   const hash = createHash('sha256');
-  const localSkills = scanLocalSkills(deps.skillsDir);
+  const localSkills = scanLocalSkillsWithMeta(deps.skillsDir);
   const stateRows = deps.db.select().from(skillState).all();
   const stateById = new Map(stateRows.map((r) => [r.skillId, r]));
-  for (const sk of localSkills.sort((a, b) => a.id.localeCompare(b.id))) {
+  for (const sk of localSkills) {
     const st = stateById.get(sk.id) ?? stateById.get(sk.dirName);
     if (st?.archivedAt) continue;
-    const dirHash = hashSkillDir(sk.dir);
-    const execKey = dirExecutablePathsKey(
-      sk.dir,
-      listSkillFiles(sk.dir).filter((p) => !isIgnoredSkillPath(p)),
-    );
+    if (sk.entryTooLarge) readSkillFile(sk.dir, 'SKILL.md');
+    const { digest: dirHash, execKey } = hashSkillDirForSync(sk.dir);
     hash.update(
-      `skill:${sk.id}:${st?.enabled ?? true}:${JSON.stringify(st?.machineIds ?? null)}:${dirHash}:${execKey}:`,
+      `skill:${sk.id}:${st?.enabled ?? true}:${JSON.stringify(st?.machineIds ?? null)}:${sk.entryContentLength}:${dirHash}:${execKey}:`,
     );
   }
   const connectors = deps.db
@@ -409,6 +407,7 @@ export function ingestMachineSyncReport(
     const stateById = new Map(stateRows.map((r) => [r.skillId, r]));
     const localSkills = scanLocalSkills(skillsRoot);
     const localBySlug = new Map(localSkills.map((s) => [s.dirName, s]));
+    let wroteSkill = false;
 
     for (const item of payload.discoveredSkills) {
       const slug = normalizeSlug(item.slug);
@@ -462,6 +461,8 @@ export function ingestMachineSyncReport(
         if (item.updatedAt !== undefined) {
           applySkillTimestamp(skillDir, writtenPaths, item.updatedAt);
         }
+        invalidateSkillHashCache(skillDir);
+        wroteSkill = true;
         const insertedState = {
           skillId: nextSkillId,
           useCount: 0,
@@ -482,15 +483,14 @@ export function ingestMachineSyncReport(
       }
 
       const currentFiles = listSkillFiles(skillDir).filter((p) => !isIgnoredSkillPath(p));
-      const currentHash = hashSkillDir(skillDir);
+      const { digest: currentHash, execKey: currentExecKey } = hashSkillDirForSync(skillDir);
       const incomingHash = skillContentHash(
         incomingFiles.map((f) => ({
           path: f.path,
           blobSha: gitBlobSha(Buffer.from(f.content, 'utf8')),
         })),
       );
-      const execMatches =
-        dirExecutablePathsKey(skillDir, currentFiles) === executablePathsKey(incomingFiles);
+      const execMatches = currentExecKey === executablePathsKey(incomingFiles);
       if (currentHash === incomingHash && execMatches) continue;
 
       const serverUpdatedAt = skillDirUpdatedAtMs(skillDir, currentFiles);
@@ -511,6 +511,8 @@ export function ingestMachineSyncReport(
         if (item.updatedAt !== undefined) {
           applySkillTimestamp(skillDir, writtenPaths, item.updatedAt);
         }
+        invalidateSkillHashCache(skillDir);
+        wroteSkill = true;
         if (existingState) {
           const canRenameState =
             existingState.skillId !== nextSkillId && !stateById.has(nextSkillId);
@@ -575,6 +577,10 @@ export function ingestMachineSyncReport(
         if (backfillTs > 0) {
           applySkillTimestamp(skillDir, ['SKILL.md', ...writtenPaths], backfillTs);
         }
+        if (writtenPaths.length > 0) {
+          invalidateSkillHashCache(skillDir);
+          wroteSkill = true;
+        }
         if (!existingState) {
           const insertedState = {
             skillId: nextSkillId,
@@ -595,6 +601,7 @@ export function ingestMachineSyncReport(
         }
       }
     }
+    if (wroteSkill) invalidateSkillScanCache(deps.skillsDir);
   }
 
   if (payload.discoveredMcpServers && payload.discoveredMcpServers.length > 0) {

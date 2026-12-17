@@ -336,3 +336,80 @@ export async function browseLanHosts(options?: {
   );
   return checks.filter((item) => item.ok).map((item) => item.host);
 }
+
+export const LAN_HOSTS_CACHE_TTL_MS = 15_000;
+
+export interface LanHostsBrowseOptions {
+  timeoutMs?: number;
+  selfInstanceId?: string | null;
+}
+
+export interface CachedLanHostsBrowser {
+  (options?: LanHostsBrowseOptions): Promise<DiscoveredLanHost[]>;
+  invalidate(): void;
+}
+
+interface LanHostsCacheEntry {
+  hasValue: boolean;
+  value: DiscoveredLanHost[];
+  cachedAt: number;
+  inFlight: Promise<DiscoveredLanHost[]> | null;
+}
+
+export function createCachedLanHostsBrowser(
+  browser: (options?: LanHostsBrowseOptions) => Promise<DiscoveredLanHost[]> = browseLanHosts,
+  options?: number | { ttlMs?: number; now?: () => number },
+): CachedLanHostsBrowser {
+  const ttlMs = typeof options === 'number' ? options : (options?.ttlMs ?? LAN_HOSTS_CACHE_TTL_MS);
+  const now = typeof options === 'number' ? Date.now : (options?.now ?? Date.now);
+  const entries = new Map<string, LanHostsCacheEntry>();
+  let generation = 0;
+
+  const read = (browseOptions?: LanHostsBrowseOptions): Promise<DiscoveredLanHost[]> => {
+    const key = browseOptions?.selfInstanceId ?? '';
+    let entry = entries.get(key);
+    if (entry === undefined) {
+      entry = {
+        hasValue: false,
+        value: [],
+        cachedAt: Number.NEGATIVE_INFINITY,
+        inFlight: null,
+      };
+      entries.set(key, entry);
+    }
+    const current = now();
+    if (entry.hasValue && current >= entry.cachedAt && current - entry.cachedAt < ttlMs) {
+      return Promise.resolve([...entry.value]);
+    }
+    if (entry.inFlight !== null) {
+      return entry.inFlight.then((hosts) => [...hosts]);
+    }
+    const activeEntry = entry;
+    const runGeneration = generation;
+    const run = Promise.resolve()
+      .then(() => browser(browseOptions))
+      .then((hosts) => {
+        const snapshot = [...hosts];
+        if (generation === runGeneration && entries.get(key) === activeEntry) {
+          activeEntry.value = snapshot;
+          activeEntry.hasValue = true;
+          activeEntry.cachedAt = now();
+        }
+        return snapshot;
+      })
+      .finally(() => {
+        if (activeEntry.inFlight === run) {
+          activeEntry.inFlight = null;
+        }
+      });
+    activeEntry.inFlight = run;
+    return run.then((hosts) => [...hosts]);
+  };
+
+  const invalidate = (): void => {
+    generation += 1;
+    entries.clear();
+  };
+
+  return Object.assign(read, { invalidate });
+}

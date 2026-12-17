@@ -1,6 +1,9 @@
 import { expect, test, vi } from 'vitest';
 import {
+  clearProviderUsageCache,
   hasProviderUsageEndpoint,
+  PROVIDER_USAGE_CACHE_TTL_MS,
+  PROVIDER_USAGE_ERROR_TTL_MS,
   parseDeepSeekBalance,
   parseMoonshotBalance,
   parseOpenCodeGoUsage,
@@ -223,4 +226,140 @@ test('readProviderUsage returns empty on non-ok responses and network errors', a
       { providerId: 'deepseek', baseUrl: 'https://api.deepseek.com', apiKey: 'fixture-key' },
     ),
   ).toEqual({ windows: [], balances: [] });
+});
+
+test('readProviderUsage caches successes for 60s, busts on key/URL change or clear, and expires after TTL', async () => {
+  let calls = 0;
+  const fetchFn = vi.fn(async () => {
+    calls += 1;
+    return new Response(
+      JSON.stringify({ balance_infos: [{ currency: 'USD', total_balance: String(calls * 10) }] }),
+      { status: 200 },
+    );
+  });
+  const signal = new AbortController().signal;
+
+  const first = await readProviderUsage(
+    { fetch: fetchFn, signal, now: NOW },
+    { providerId: 'deepseek', baseUrl: 'https://api.deepseek.com', apiKey: 'key-a' },
+  );
+  expect(first.balances).toEqual([{ currency: 'USD', total: 10 }]);
+  first.balances.pop();
+
+  const warm = await readProviderUsage(
+    { fetch: fetchFn, signal, now: NOW + PROVIDER_USAGE_CACHE_TTL_MS - 1 },
+    { providerId: 'deepseek', baseUrl: 'https://api.deepseek.com', apiKey: 'key-a' },
+  );
+  expect(warm.balances).toEqual([{ currency: 'USD', total: 10 }]);
+  expect(calls).toBe(1);
+
+  const differentKey = await readProviderUsage(
+    { fetch: fetchFn, signal, now: NOW + 1_000 },
+    { providerId: 'deepseek', baseUrl: 'https://api.deepseek.com', apiKey: 'key-b' },
+  );
+  expect(differentKey.balances).toEqual([{ currency: 'USD', total: 20 }]);
+  expect(calls).toBe(2);
+
+  const differentUrl = await readProviderUsage(
+    { fetch: fetchFn, signal, now: NOW + 1_000 },
+    { providerId: 'deepseek', baseUrl: 'https://alt.deepseek.com', apiKey: 'key-a' },
+  );
+  expect(differentUrl.balances).toEqual([{ currency: 'USD', total: 30 }]);
+  expect(calls).toBe(3);
+
+  const expired = await readProviderUsage(
+    { fetch: fetchFn, signal, now: NOW + PROVIDER_USAGE_CACHE_TTL_MS },
+    { providerId: 'deepseek', baseUrl: 'https://api.deepseek.com', apiKey: 'key-a' },
+  );
+  expect(expired.balances).toEqual([{ currency: 'USD', total: 40 }]);
+  expect(calls).toBe(4);
+
+  clearProviderUsageCache(fetchFn);
+  const afterClear = await readProviderUsage(
+    { fetch: fetchFn, signal, now: NOW + PROVIDER_USAGE_CACHE_TTL_MS + 1 },
+    { providerId: 'deepseek', baseUrl: 'https://api.deepseek.com', apiKey: 'key-a' },
+  );
+  expect(afterClear.balances).toEqual([{ currency: 'USD', total: 50 }]);
+  expect(calls).toBe(5);
+});
+
+test('readProviderUsage deduplicates concurrent probes and isolates per-caller aborts', async () => {
+  let calls = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const fetchFn = vi.fn(async () => {
+    calls += 1;
+    await gate;
+    return new Response(
+      JSON.stringify({ balance_infos: [{ currency: 'USD', total_balance: '42.5' }] }),
+      { status: 200 },
+    );
+  });
+
+  const controller1 = new AbortController();
+  const controller2 = new AbortController();
+  const providerCfg = {
+    providerId: 'deepseek',
+    baseUrl: 'https://api.deepseek.com',
+    apiKey: 'shared-key',
+  };
+
+  const p1 = readProviderUsage(
+    { fetch: fetchFn, signal: controller1.signal, now: NOW },
+    providerCfg,
+  );
+  const p2 = readProviderUsage(
+    { fetch: fetchFn, signal: controller2.signal, now: NOW },
+    providerCfg,
+  );
+  controller1.abort();
+  expect(await p1).toEqual({ windows: [], balances: [] });
+
+  release();
+  expect(await p2).toEqual({ windows: [], balances: [{ currency: 'USD', total: 42.5 }] });
+  expect(calls).toBe(1);
+});
+
+test('readProviderUsage caches transient failures for 10s then retries', async () => {
+  let calls = 0;
+  const fetchFn = vi.fn(async () => {
+    calls += 1;
+    if (calls === 1) {
+      return new Response('down', { status: 503 });
+    }
+    return new Response(
+      JSON.stringify({ balance_infos: [{ currency: 'USD', total_balance: '99' }] }),
+      { status: 200 },
+    );
+  });
+  const signal = new AbortController().signal;
+  const providerCfg = {
+    providerId: 'deepseek',
+    baseUrl: 'https://api.deepseek.com',
+    apiKey: 'retry-key',
+  };
+
+  expect(await readProviderUsage({ fetch: fetchFn, signal, now: NOW }, providerCfg)).toEqual({
+    windows: [],
+    balances: [],
+  });
+  expect(calls).toBe(1);
+
+  expect(
+    await readProviderUsage(
+      { fetch: fetchFn, signal, now: NOW + PROVIDER_USAGE_ERROR_TTL_MS - 1 },
+      providerCfg,
+    ),
+  ).toEqual({ windows: [], balances: [] });
+  expect(calls).toBe(1);
+
+  expect(
+    await readProviderUsage(
+      { fetch: fetchFn, signal, now: NOW + PROVIDER_USAGE_ERROR_TTL_MS },
+      providerCfg,
+    ),
+  ).toEqual({ windows: [], balances: [{ currency: 'USD', total: 99 }] });
+  expect(calls).toBe(2);
 });

@@ -1,4 +1,4 @@
-import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type {
@@ -24,7 +24,6 @@ import {
   IN_PROGRESS_PHASES,
   missingSetupCommand,
   type StreamFileRecord,
-  streamFileRecordSchema,
   systemRowOf,
   WORKSPACE_HOOK_ROW_KIND,
 } from '@cairn/shared';
@@ -46,18 +45,31 @@ import { nowMs } from '../lib/ids.js';
 import type { OAuthClientConfig } from '../lib/oauth-client.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
-import { activeOrchestrationTodoIds, ownershipOf, sectionOf } from './owner-state.js';
-import type { VapidKeys } from './push.js';
 import {
-  isQuotaOrRateLimitError,
-  quotaResetsAtOf,
-  readWaitingQuotaProbeAt,
-  readWaitingQuotaWait,
-  TERMINAL_QUOTA_PHASES,
-} from './quota-classifier.js';
+  type OarStreamTailSummary,
+  type OarWaitSignal,
+  oarFailureReasonOf,
+  readCachedOarStreamTailSummary,
+} from './oar-stream-tail-cache.js';
+import {
+  activeOrchestrationTodoIds,
+  type Ownership,
+  ownershipsOf,
+  sectionOf,
+} from './owner-state.js';
+import type { VapidKeys } from './push.js';
+import { readWaitingQuotaWaits, TERMINAL_QUOTA_PHASES } from './quota-classifier.js';
 import { type RetryBuildSlice, todoRetryStateOf } from './retry-policy.js';
 
+export { type OarWaitSignal, oarFailureReasonOf };
+
 export type TodoRow = typeof todo.$inferSelect;
+
+export interface TodoRecordOptions {
+  readonly machinesById?: ReadonlyMap<string, typeof machine.$inferSelect>;
+  readonly ownershipByTodoId?: ReadonlyMap<string, Ownership | null>;
+  readonly orchestratingIds?: ReadonlySet<string>;
+}
 
 const QUESTION_ABANDONING_PHASES: readonly Phase[] = ['todo', 'done', 'stopped', 'closed'];
 
@@ -91,29 +103,29 @@ export type OarStatusDeps = Pick<TodoDeps, 'db' | 'homeDir' | 'streamsDir'>;
 
 type SessionRow = typeof session.$inferSelect;
 
-type Payload = Record<string, unknown>;
-
-function payloadOf(record: StreamFileRecord): Payload {
-  return typeof record.payload === 'object' &&
-    record.payload !== null &&
-    !Array.isArray(record.payload)
-    ? (record.payload as Payload)
-    : {};
-}
-
-function textOf(payload: Payload, key: string): string | null {
-  const value = payload[key];
-  return typeof value === 'string' && value !== '' ? value : null;
-}
-
-const STREAM_TAIL_BYTES = 256 * 1024;
-const STREAM_TAIL_RECORDS = 200;
+const EMPTY_TAIL_SUMMARY: OarStreamTailSummary = {
+  records: [],
+  lastStreamAt: null,
+  wait: null,
+  failureError: null,
+};
 
 export function oarStreamsDirOf(deps: Pick<TodoDeps, 'homeDir' | 'streamsDir'>): string {
   if (typeof deps.streamsDir === 'string' && deps.streamsDir !== '') return deps.streamsDir;
   if (typeof deps.homeDir === 'string' && deps.homeDir !== '') return join(deps.homeDir, 'streams');
   const home = process.env[ENV_VARS.home] ?? join(homedir(), BRAND.homeDirName);
   return join(home, 'streams');
+}
+
+export function readOarStreamTailSummary(
+  deps: Pick<TodoDeps, 'homeDir' | 'streamsDir'>,
+  sessionId: string,
+): OarStreamTailSummary {
+  if (!/^[A-Za-z0-9_-]+$/.test(sessionId)) return EMPTY_TAIL_SUMMARY;
+  return readCachedOarStreamTailSummary(
+    join(oarStreamsDirOf(deps), `${sessionId}.jsonl`),
+    sessionId,
+  );
 }
 
 /**
@@ -188,146 +200,7 @@ export function readOarStreamTail(
   deps: Pick<TodoDeps, 'homeDir' | 'streamsDir'>,
   sessionId: string,
 ): StreamFileRecord[] {
-  if (!/^[A-Za-z0-9_-]+$/.test(sessionId)) return [];
-  const path = join(oarStreamsDirOf(deps), `${sessionId}.jsonl`);
-  if (!existsSync(path)) return [];
-  let fd: number | null = null;
-  try {
-    fd = openSync(path, 'r');
-    const size = fstatSync(fd).size;
-    const start = Math.max(0, size - STREAM_TAIL_BYTES);
-    const length = size - start;
-    if (length <= 0) return [];
-    const buffer = Buffer.alloc(length);
-    readSync(fd, buffer, 0, length, start);
-    let text = buffer.toString('utf8');
-    if (start > 0) {
-      const newline = text.indexOf('\n');
-      text = newline === -1 ? '' : text.slice(newline + 1);
-    }
-    return text
-      .split('\n')
-      .flatMap((line): StreamFileRecord[] => {
-        if (line.trim() === '') return [];
-        try {
-          const parsed = streamFileRecordSchema.safeParse(JSON.parse(line));
-          return parsed.success && parsed.data.sessionId === sessionId ? [parsed.data] : [];
-        } catch {
-          return [];
-        }
-      })
-      .slice(-STREAM_TAIL_RECORDS);
-  } catch {
-    return [];
-  } finally {
-    if (fd !== null) {
-      try {
-        closeSync(fd);
-      } catch {
-        // Best-effort status read only.
-      }
-    }
-  }
-}
-
-export type OarWaitSignal =
-  | { kind: 'question' | 'approval'; requestId: string | null }
-  | { kind: 'rate-limited'; retryAt: number | null };
-
-function rateLimited(payload: Payload): boolean {
-  return isQuotaOrRateLimitError(payload);
-}
-
-function retryAtOf(payload: Payload): number | null {
-  return quotaResetsAtOf(payload);
-}
-
-/** Derive the newest unanswered wait signal from an OAR stream tail, newest record wins. */
-export function oarWaitSignalOf(records: readonly StreamFileRecord[]): OarWaitSignal | null {
-  const answered = new Set<string>();
-  for (let index = records.length - 1; index >= 0; index -= 1) {
-    const record = records[index];
-    if (record === undefined) continue;
-    const payload = payloadOf(record);
-    const requestId = textOf(payload, 'requestId');
-    if (record.kind === 'lifecycle' && payload.event === 'app_answered' && requestId !== null) {
-      answered.add(requestId);
-      continue;
-    }
-    if (
-      (record.kind === 'question' || record.kind === 'approval') &&
-      (requestId === null || !answered.has(requestId))
-    ) {
-      return { kind: record.kind, requestId };
-    }
-    if (record.kind === 'lifecycle') {
-      const outcome = textOf(payload, 'outcome') ?? textOf(payload, 'state');
-      if (outcome === 'waiting_approval') return { kind: 'approval', requestId };
-      if (outcome === 'rate_limited') return { kind: 'rate-limited', retryAt: retryAtOf(payload) };
-      if (outcome === 'completed' || outcome === 'failed' || outcome === 'aborted') return null;
-    }
-    if (record.kind === 'error' && rateLimited(payload)) {
-      return { kind: 'rate-limited', retryAt: retryAtOf(payload) };
-    }
-  }
-  return null;
-}
-
-export function oarFailureErrorOf(records: readonly StreamFileRecord[]): OarStructuredError | null {
-  for (let index = records.length - 1; index >= 0; index -= 1) {
-    const record = records[index];
-    if (record === undefined || record.kind !== 'error') continue;
-    const payload = payloadOf(record);
-    const message =
-      textOf(payload, 'message') ??
-      textOf(payload, 'reason') ??
-      textOf(payload, 'error') ??
-      textOf(payload, 'text');
-    if (message === null || message.trim() === '') continue;
-    const code =
-      textOf(payload, 'code') ??
-      textOf(payload, 'failure') ??
-      textOf(payload, 'event') ??
-      'worker_failed';
-    const detail = textOf(payload, 'detail');
-    return {
-      code: code.trim(),
-      message: message.trim(),
-      ...(detail !== null && detail.trim() !== '' ? { detail: detail.trim() } : {}),
-    };
-  }
-  return null;
-}
-
-export function oarFailureReasonOf(records: readonly StreamFileRecord[]): string | null {
-  const err = oarFailureErrorOf(records);
-  return err ? err.message : null;
-}
-
-export interface OarSessionActivity {
-  row: SessionRow;
-  tail: StreamFileRecord[];
-  wait: OarWaitSignal | null;
-  lastStreamAt: number | null;
-}
-
-export function oarSessionActivityOf(deps: OarStatusDeps, row: SessionRow): OarSessionActivity {
-  const tail = readOarStreamTail(deps, row.id);
-  const last = tail.at(-1);
-  return {
-    row,
-    tail,
-    wait: oarWaitSignalOf(tail),
-    lastStreamAt: last?.at ?? null,
-  };
-}
-
-export function workerSessionOf(db: Db, sessionId: string): SessionRow | undefined {
-  return db
-    .select()
-    .from(session)
-    .where(and(eq(session.id, sessionId), eq(session.kind, 'worker')))
-    .get();
+  return [...readOarStreamTailSummary(deps, sessionId).records];
 }
 
 interface TodoUsage {
@@ -377,12 +250,17 @@ function todoDeliverablesOf(content: unknown): TodoDeliverables | null {
   };
 }
 
-function todoRelations(deps: OarStatusDeps, rows: readonly TodoRow[]) {
+function todoRelations(
+  deps: OarStatusDeps,
+  rows: readonly TodoRow[],
+  now: number,
+  options?: TodoRecordOptions,
+) {
   const { db } = deps;
   const ids = rows.map((row) => row.id);
-  const latestBuildIds = rows.flatMap((row) =>
-    row.latestBuildId === null ? [] : [row.latestBuildId],
-  );
+  const latestBuildIds = [
+    ...new Set(rows.flatMap((row) => (row.latestBuildId === null ? [] : [row.latestBuildId]))),
+  ];
   const labels = groupBy(
     db
       .select({ todoId: todoGithubLabel.todoId, labelId: todoGithubLabel.labelId })
@@ -494,125 +372,172 @@ function todoRelations(deps: OarStatusDeps, rows: readonly TodoRow[]) {
           .all()
           .map((row) => [row.id, row]),
   );
-  const oarSessionRows =
-    latestBuildIds.length === 0
-      ? []
-      : db
-          .select({
-            id: session.id,
-            runtime: session.runtime,
-            machineId: session.machineId,
-            ship: session.ship,
-          })
-          .from(session)
-          .where(
-            and(
-              inArray(session.id, latestBuildIds),
-              eq(session.kind, 'worker'),
-              inArray(
-                session.teamId,
-                rows.map((row) => row.teamId),
-              ),
-            ),
-          )
-          .all();
-  const oarSessionIds = new Set(oarSessionRows.map((row) => row.id));
-  const oarSessionsById = new Map(oarSessionRows.map((row) => [row.id, row]));
-  const sessionMetaModels = new Map<string, string | null>(
-    oarSessionRows.map((row) => [row.id, readOarSessionMetaModel(deps, row.id)]),
+  const teamIds = new Set(rows.map((row) => row.teamId));
+  const workerSessionsById = new Map<string, SessionRow>();
+  const oarSessionIds = new Set<string>();
+  const oarSessionsById = new Map<string, SessionRow>();
+  const sessionMetaModels = new Map<string, string | null>();
+  const sessionShips = new Map<string, TaskShip>();
+  if (latestBuildIds.length > 0) {
+    const workerRows = db
+      .select()
+      .from(session)
+      .where(and(inArray(session.id, latestBuildIds), eq(session.kind, 'worker')))
+      .all();
+    for (const s of workerRows) {
+      workerSessionsById.set(s.id, s);
+      if (teamIds.has(s.teamId)) {
+        oarSessionIds.add(s.id);
+        oarSessionsById.set(s.id, s);
+        sessionMetaModels.set(s.id, readOarSessionMetaModel(deps, s.id));
+        if (s.ship != null) sessionShips.set(s.id, s.ship);
+      }
+    }
+  }
+  const quotaSessionIds = rows.flatMap((row) =>
+    row.archivedAt === null &&
+    !TERMINAL_QUOTA_PHASES.has(row.phase) &&
+    row.latestBuildId !== null &&
+    workerSessionsById.has(row.latestBuildId)
+      ? [row.latestBuildId]
+      : [],
   );
-  const sessionShips = new Map<string, TaskShip>(
-    oarSessionRows.flatMap((row): [string, TaskShip][] =>
-      row.ship != null ? [[row.id, row.ship]] : [],
-    ),
-  );
-  const quotaWaits = new Map<string, QuotaWait>();
-  for (const sid of oarSessionIds) {
-    const wait = readWaitingQuotaWait(db, sid);
-    if (wait !== null) quotaWaits.set(sid, wait);
+  const quotaWaits =
+    quotaSessionIds.length > 0
+      ? readWaitingQuotaWaits(db, quotaSessionIds)
+      : new Map<string, QuotaWait>();
+  const machinesById = new Map<string, typeof machine.$inferSelect>();
+  const missingMachineIds: string[] = [];
+  const seenNeededMachines = new Set<string>();
+  for (const row of rows) {
+    if (
+      row.archivedAt !== null ||
+      !(IN_PROGRESS_PHASES as readonly string[]).includes(row.phase) ||
+      row.latestBuildId === null
+    ) {
+      continue;
+    }
+    const workerSession = workerSessionsById.get(row.latestBuildId);
+    if (
+      workerSession === undefined ||
+      workerSession.machineId === null ||
+      (workerSession.status !== 'opening' &&
+        workerSession.status !== 'active' &&
+        workerSession.status !== 'parked_offline')
+    ) {
+      continue;
+    }
+    const mid = workerSession.machineId;
+    if (seenNeededMachines.has(mid)) continue;
+    seenNeededMachines.add(mid);
+    const cachedMachine = options?.machinesById?.get(mid);
+    if (cachedMachine !== undefined) machinesById.set(mid, cachedMachine);
+    else missingMachineIds.push(mid);
+  }
+  if (missingMachineIds.length > 0) {
+    for (const m of db.select().from(machine).where(inArray(machine.id, missingMachineIds)).all()) {
+      machinesById.set(m.id, m);
+    }
   }
   const failureReasons = new Map<string, string>();
   const failureErrors = new Map<string, OarStructuredError>();
   for (const row of rows) {
     if (row.phase !== 'failed' || row.latestBuildId === null) continue;
-    if (oarSessionIds.has(row.latestBuildId)) {
-      const streamError = oarFailureErrorOf(readOarStreamTail(deps, row.latestBuildId));
+    if (row.archivedAt === null && oarSessionIds.has(row.latestBuildId)) {
+      const streamError = readOarStreamTailSummary(deps, row.latestBuildId).failureError;
       if (streamError !== null) {
-        failureReasons.set(row.latestBuildId, streamError.message);
-        failureErrors.set(row.latestBuildId, streamError);
+        failureReasons.set(row.id, streamError.message);
+        failureErrors.set(row.id, streamError);
         continue;
       }
     }
     const buildErr = latestBuilds.get(row.latestBuildId)?.errorMessage?.trim();
     if (buildErr) {
-      failureReasons.set(row.latestBuildId, buildErr);
-      failureErrors.set(row.latestBuildId, { code: 'build_failed', message: buildErr });
+      failureReasons.set(row.id, buildErr);
+      failureErrors.set(row.id, { code: 'build_failed', message: buildErr });
     }
   }
-  const teamIds = new Set(rows.map((row) => row.teamId));
-  const orchestratingIds = rows.some((row) => row.phase === 'todo')
-    ? activeOrchestrationTodoIds(db, teamIds.size === 1 ? rows[0]?.teamId : undefined)
-    : new Set<string>();
-  return (row: TodoRow) => ({
-    deliverables: row.latestBuildId === null ? undefined : deliverables.get(row.latestBuildId),
-    githubLabelIds: (labels.get(row.id) ?? []).map((r) => r.labelId),
-    history: (history.get(row.id) ?? []).map(({ buildId, createdAt }) => ({ buildId, createdAt })),
-    oarSessionId:
-      row.latestBuildId !== null && oarSessionIds.has(row.latestBuildId)
-        ? row.latestBuildId
-        : undefined,
-    ship:
-      row.latestBuildId !== null && oarSessionIds.has(row.latestBuildId)
-        ? sessionShips.get(row.latestBuildId)
-        : undefined,
-    execution: todoExecutionOf(
-      row,
-      row.latestBuildId !== null ? oarSessionsById.get(row.latestBuildId) : undefined,
-      row.latestBuildId !== null ? (sessionMetaModels.get(row.latestBuildId) ?? null) : null,
-    ),
-    quotaWait:
-      row.archivedAt === null &&
-      !TERMINAL_QUOTA_PHASES.has(row.phase) &&
-      row.latestBuildId !== null &&
-      oarSessionIds.has(row.latestBuildId)
+  const orchestratingIds =
+    options?.orchestratingIds !== undefined
+      ? options.orchestratingIds
+      : rows.some((row) => row.archivedAt === null && row.phase === 'todo')
+        ? activeOrchestrationTodoIds(db, teamIds.size === 1 ? rows[0]?.teamId : undefined)
+        : new Set<string>();
+  const rowsNeedingOwnership =
+    options?.ownershipByTodoId === undefined
+      ? rows
+      : rows.filter((row) => !options.ownershipByTodoId?.has(row.id));
+  const computedOwnership =
+    rowsNeedingOwnership.length > 0
+      ? ownershipsOf(db, rowsNeedingOwnership, now)
+      : new Map<string, Ownership | null>();
+  return (row: TodoRow) => {
+    const workerSession =
+      row.latestBuildId === null ? undefined : workerSessionsById.get(row.latestBuildId);
+    const machineRow =
+      workerSession?.machineId != null ? machinesById.get(workerSession.machineId) : undefined;
+    const activeQuotaWait =
+      row.archivedAt === null && !TERMINAL_QUOTA_PHASES.has(row.phase) && row.latestBuildId !== null
         ? (quotaWaits.get(row.latestBuildId) ?? null)
-        : null,
-    latestBuild: row.latestBuildId === null ? undefined : latestBuilds.get(row.latestBuildId),
-    missingCommand: row.latestBuildId === null ? undefined : missingCommands.get(row.latestBuildId),
-    failureReason: row.latestBuildId === null ? undefined : failureReasons.get(row.latestBuildId),
-    failureError: row.latestBuildId === null ? undefined : failureErrors.get(row.latestBuildId),
-    usage: usage.get(row.id),
-    orchestrating: orchestratingIds.has(row.id),
-  });
+        : null;
+    return {
+      deliverables: row.latestBuildId === null ? undefined : deliverables.get(row.latestBuildId),
+      githubLabelIds: (labels.get(row.id) ?? []).map((r) => r.labelId),
+      history: (history.get(row.id) ?? []).map(({ buildId, createdAt }) => ({
+        buildId,
+        createdAt,
+      })),
+      oarSessionId:
+        row.latestBuildId !== null && oarSessionIds.has(row.latestBuildId)
+          ? row.latestBuildId
+          : undefined,
+      ship:
+        row.latestBuildId !== null && oarSessionIds.has(row.latestBuildId)
+          ? sessionShips.get(row.latestBuildId)
+          : undefined,
+      execution: todoExecutionOf(
+        row,
+        row.latestBuildId !== null ? oarSessionsById.get(row.latestBuildId) : undefined,
+        row.latestBuildId !== null ? (sessionMetaModels.get(row.latestBuildId) ?? null) : null,
+      ),
+      quotaWait:
+        activeQuotaWait !== null &&
+        row.latestBuildId !== null &&
+        oarSessionIds.has(row.latestBuildId)
+          ? activeQuotaWait
+          : null,
+      workerQuotaWait: activeQuotaWait,
+      workerSession,
+      machineRow,
+      latestBuild: row.latestBuildId === null ? undefined : latestBuilds.get(row.latestBuildId),
+      missingCommand:
+        row.latestBuildId === null ? undefined : missingCommands.get(row.latestBuildId),
+      failureReason: failureReasons.get(row.id),
+      failureError: failureErrors.get(row.id),
+      usage: usage.get(row.id),
+      orchestrating: orchestratingIds.has(row.id),
+      ownership: options?.ownershipByTodoId?.has(row.id)
+        ? (options.ownershipByTodoId.get(row.id) ?? null)
+        : (computedOwnership.get(row.id) ?? null),
+    };
+  };
 }
 
-function lastProgressOf(deps: OarStatusDeps, row: TodoRow): number | undefined {
+function inProgressOarStatusOf(
+  deps: OarStatusDeps,
+  row: TodoRow,
+  sessionRow: SessionRow | undefined,
+  machineRow: typeof machine.$inferSelect | undefined,
+  quotaWait: QuotaWait | null,
+): { waitingOn: TodoWaitingOn | undefined; lastProgressAt: number | undefined } {
   if (
+    row.archivedAt !== null ||
     !(IN_PROGRESS_PHASES as readonly string[]).includes(row.phase) ||
-    row.latestBuildId === null
+    row.latestBuildId === null ||
+    sessionRow === undefined
   ) {
-    return undefined;
+    return { waitingOn: undefined, lastProgressAt: undefined };
   }
-  const sessionRow = workerSessionOf(deps.db, row.latestBuildId);
-  if (sessionRow === undefined) return undefined;
-  if (sessionRow.status !== 'opening' && sessionRow.status !== 'active') return undefined;
-  const activity = oarSessionActivityOf(deps, sessionRow);
-  return Math.max(sessionRow.updatedAt, activity.lastStreamAt ?? 0);
-}
-
-function waitingOnOf(deps: OarStatusDeps, row: TodoRow): TodoWaitingOn | undefined {
-  if (
-    !(IN_PROGRESS_PHASES as readonly string[]).includes(row.phase) ||
-    row.latestBuildId === null
-  ) {
-    return undefined;
-  }
-  const sessionRow = workerSessionOf(deps.db, row.latestBuildId);
-  if (sessionRow === undefined) return undefined;
-  const machineRow =
-    sessionRow.machineId === null
-      ? undefined
-      : deps.db.select().from(machine).where(eq(machine.id, sessionRow.machineId)).get();
   const runnerOffline =
     machineRow === undefined || machineRow.retiredAt !== null || machineRow.online !== true;
   const machineWait = (): TodoWaitingOn => ({
@@ -622,35 +547,35 @@ function waitingOnOf(deps: OarStatusDeps, row: TodoRow): TodoWaitingOn | undefin
       ? { waitingFor: { machineId: machineRow.id, name: machineRow.name } }
       : {}),
   });
-  // OAR control-plane statuses are authoritative: a quota error parks the session
-  // as `rate_limited`, a runner disconnect parks it as `parked_offline`. Derive the
-  // wait from those statuses first so stalled work is surfaced even when the stream
-  // tail has already scrolled past the originating frame.
   if (sessionRow.status === 'rate_limited') {
-    const activity = oarSessionActivityOf(deps, sessionRow);
-    const streamRetryAt = activity.wait?.kind === 'rate-limited' ? activity.wait.retryAt : null;
+    const summary = readOarStreamTailSummary(deps, sessionRow.id);
+    const streamRetryAt = summary.wait?.kind === 'rate-limited' ? summary.wait.retryAt : null;
+    const probeAt =
+      quotaWait !== null && Number.isFinite(quotaWait.probeAt) ? quotaWait.probeAt : null;
     return {
-      on: 'quota',
-      retryAt: streamRetryAt ?? readWaitingQuotaProbeAt(deps.db, sessionRow.id),
+      waitingOn: { on: 'quota', retryAt: streamRetryAt ?? probeAt },
+      lastProgressAt: undefined,
     };
   }
-  if (sessionRow.status === 'parked_offline') return machineWait();
-  if ((sessionRow.status === 'opening' || sessionRow.status === 'active') && runnerOffline) {
-    return machineWait();
+  if (sessionRow.status === 'parked_offline') {
+    return { waitingOn: machineWait(), lastProgressAt: undefined };
   }
-  if (sessionRow.status !== 'opening' && sessionRow.status !== 'active') return undefined;
-  const activity = oarSessionActivityOf(deps, sessionRow);
-  if (activity.wait?.kind === 'rate-limited') {
-    return { on: 'quota', retryAt: activity.wait.retryAt };
+  if (sessionRow.status !== 'opening' && sessionRow.status !== 'active') {
+    return { waitingOn: undefined, lastProgressAt: undefined };
   }
-  // Question and approval waits are surfaced through owner/needs-input state; the
-  // shared TodoWaitingOn union has no question/approval variant, so they are not
-  // misreported as machine or quota waits here.
-  return undefined;
+  const summary = readOarStreamTailSummary(deps, sessionRow.id);
+  const lastProgressAt = Math.max(sessionRow.updatedAt, summary.lastStreamAt ?? 0);
+  if (runnerOffline) {
+    return { waitingOn: machineWait(), lastProgressAt };
+  }
+  if (summary.wait?.kind === 'rate-limited') {
+    return { waitingOn: { on: 'quota', retryAt: summary.wait.retryAt }, lastProgressAt };
+  }
+  return { waitingOn: undefined, lastProgressAt };
 }
 
 function todoRecordOf(
-  deps: Pick<TodoDeps, 'db'>,
+  deps: OarStatusDeps,
   row: TodoRow,
   {
     deliverables,
@@ -660,18 +585,26 @@ function todoRecordOf(
     ship,
     execution,
     quotaWait,
+    workerQuotaWait,
+    workerSession,
+    machineRow,
     latestBuild,
     missingCommand,
     failureReason,
     failureError,
     usage,
     orchestrating,
+    ownership,
   }: ReturnType<ReturnType<typeof todoRelations>>,
   now: number,
 ): TodoRecord & { section: TodoSection | null } {
-  const waitingOn = waitingOnOf(deps, row);
-  const lastProgressAt = lastProgressOf(deps, row);
-  const ownership = ownershipOf(deps.db, row);
+  const { waitingOn, lastProgressAt } = inProgressOarStatusOf(
+    deps,
+    row,
+    workerSession,
+    machineRow,
+    workerQuotaWait,
+  );
   const retry = todoRetryStateOf(deps.db, row, latestBuild, now);
   return {
     id: row.id,
@@ -734,9 +667,10 @@ export function toTodoRecords(
   deps: OarStatusDeps,
   rows: readonly TodoRow[],
   now = nowMs(),
+  options?: TodoRecordOptions,
 ): (TodoRecord & { section: TodoSection | null })[] {
   if (rows.length === 0) return [];
-  const relationsOf = todoRelations(deps, rows);
+  const relationsOf = todoRelations(deps, rows, now, options);
   return rows.map((row) => todoRecordOf(deps, row, relationsOf(row), now));
 }
 
@@ -745,7 +679,7 @@ export function toTodoRecord(
   row: TodoRow,
   now = nowMs(),
 ): TodoRecord & { section: TodoSection | null } {
-  return todoRecordOf(deps, row, todoRelations(deps, [row])(row), now);
+  return todoRecordOf(deps, row, todoRelations(deps, [row], now)(row), now);
 }
 
 export function getTodoRow(deps: Pick<TodoDeps, 'db'>, id: string): TodoRow | undefined {

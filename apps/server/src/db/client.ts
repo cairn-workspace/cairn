@@ -114,6 +114,8 @@ function openConnection(source: string | Buffer): Database.Database {
   registerStepWriterGeneration(sqlite);
   sqlite.pragma('busy_timeout = 10000');
   sqlite.pragma('journal_mode = WAL');
+  sqlite.pragma('synchronous = NORMAL');
+  sqlite.pragma('temp_store = MEMORY');
   sqlite.pragma('cache_size = -131072');
   sqlite.pragma('foreign_keys = ON');
   return sqlite;

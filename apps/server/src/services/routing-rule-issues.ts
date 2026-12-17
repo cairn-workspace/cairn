@@ -22,6 +22,7 @@ import {
   isAutoRoutedSessionRule,
   keylessEndpoint,
   resolveRuleProvider,
+  type TeamRoutingSnapshot,
 } from './routing-rules.js';
 
 type RoutingRuleRow = typeof routingRule.$inferSelect;
@@ -43,12 +44,22 @@ const COORDINATOR_REFUSAL_REASON: Record<CoordinatorRouteRefusal, RuleIssueReaso
   'rule-provider-has-no-key': 'provider-no-key',
 };
 
-function providerProblem(db: Pick<Db, 'select'>, rule: RoutingRuleRow): RuleProblem | null {
-  const row = db
-    .select({ keyed: sql<number>`${provider.apiKeyCipher} is not null` })
-    .from(provider)
-    .where(and(eq(provider.teamId, rule.teamId), eq(provider.providerId, rule.provider)))
-    .get();
+function providerProblem(
+  db: Pick<Db, 'select'>,
+  rule: RoutingRuleRow,
+  snapshot?: TeamRoutingSnapshot,
+): RuleProblem | null {
+  const row =
+    snapshot?.providers !== undefined
+      ? (() => {
+          const found = snapshot.providers.find((entry) => entry.providerId === rule.provider);
+          return found === undefined ? undefined : { keyed: found.apiKeyCipher !== null ? 1 : 0 };
+        })()
+      : db
+          .select({ keyed: sql<number>`${provider.apiKeyCipher} is not null` })
+          .from(provider)
+          .where(and(eq(provider.teamId, rule.teamId), eq(provider.providerId, rule.provider)))
+          .get();
   if (row === undefined) return { reason: 'provider-missing', provider: rule.provider };
   const runnable = row.keyed === 1 || keylessEndpoint(rule.provider);
   if (!runnable) return { reason: 'provider-no-key', provider: rule.provider };
@@ -108,8 +119,12 @@ function ruleProblem(
   machines: readonly MachineRow[],
   defaultMachineId: string | null,
   codexProvider: boolean,
+  snapshot?: TeamRoutingSnapshot,
 ): RuleProblem | null {
-  const verdict = rule.use === 'coordinator' ? coordinatorRouteVerdict(db, rule.teamId) : null;
+  const verdict =
+    rule.use === 'coordinator'
+      ? coordinatorRouteVerdict(db, rule.teamId, null, null, snapshot)
+      : null;
   if (verdict !== null) {
     if ('refusal' in verdict) {
       return { reason: COORDINATOR_REFUSAL_REASON[verdict.refusal], provider: rule.provider };
@@ -137,7 +152,7 @@ function ruleProblem(
     const stalePin = pinnedMachineProblem(rule, machines, defaultMachineId, codexProvider);
     if (stalePin !== null) return stalePin;
   }
-  return runtime === 'pi' && !capabilityRouted(rule) ? providerProblem(db, rule) : null;
+  return runtime === 'pi' && !capabilityRouted(rule) ? providerProblem(db, rule, snapshot) : null;
 }
 
 function ruleFix(
@@ -146,6 +161,7 @@ function ruleFix(
   problem: RuleProblem,
   machines: readonly MachineRow[],
   codexProvider: boolean,
+  snapshot?: TeamRoutingSnapshot,
 ): RuleFix | null {
   if (problem.reason === 'machine-unusable') {
     const runtime = stepRuntimeFor(rule.provider);
@@ -154,7 +170,7 @@ function ruleFix(
       !coordinatorPiOk &&
       runtime === 'pi' &&
       !capabilityRouted(rule) &&
-      providerProblem(db, rule) !== null;
+      providerProblem(db, rule, snapshot) !== null;
     const runtimeUsable =
       coordinatorPiOk || runtime === 'pi' || machines.some((m) => runsRule(m, rule, codexProvider));
     if (!providerBroken && runtimeUsable) {
@@ -179,9 +195,9 @@ function ruleFix(
   }
   const choice =
     rule.use === 'session'
-      ? defaultSessionChoice(db, rule.teamId)
+      ? defaultSessionChoice(db, rule.teamId, snapshot)
       : rule.use === 'coordinator'
-        ? defaultCoordinatorChoice(db, rule.teamId)
+        ? defaultCoordinatorChoice(db, rule.teamId, () => true, snapshot)
         : null;
   if (choice === null) return null;
   return {
@@ -194,33 +210,67 @@ function ruleFix(
   };
 }
 
-export function routingRuleIssues(db: Db, teamId: string): RuleIssue[] {
-  const activeMachines = db
-    .select()
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-    .all();
+export function routingRuleIssues(
+  db: Db,
+  teamId: string,
+  snapshot?: TeamRoutingSnapshot,
+): RuleIssue[] {
+  const activeMachines =
+    snapshot?.machines ??
+    db
+      .select()
+      .from(machine)
+      .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+      .all();
   const defaultMachineId =
-    db.select({ id: team.defaultMachineId }).from(team).where(eq(team.id, teamId)).get()?.id ??
-    null;
-  return db
-    .select()
-    .from(routingRule)
-    .where(eq(routingRule.teamId, teamId))
-    .orderBy(asc(routingRule.use))
-    .all()
+    snapshot?.defaultMachineId !== undefined
+      ? snapshot.defaultMachineId
+      : (db.select({ id: team.defaultMachineId }).from(team).where(eq(team.id, teamId)).get()?.id ??
+        null);
+  const rawRules =
+    snapshot?.routingRules !== undefined
+      ? [...snapshot.routingRules].sort((a, b) => (a.use < b.use ? -1 : a.use > b.use ? 1 : 0))
+      : db
+          .select()
+          .from(routingRule)
+          .where(eq(routingRule.teamId, teamId))
+          .orderBy(asc(routingRule.use))
+          .all();
+  const resolvedSnapshot: TeamRoutingSnapshot = {
+    ...snapshot,
+    machines: activeMachines,
+    routingRules: rawRules,
+    defaultMachineId,
+  };
+  return rawRules
     .filter((row) => ROUTE_USES.includes(row.use))
     .flatMap((row) => {
-      const resolved = resolveRuleProvider(db, row);
-      const codexProvider = capabilityRouted(resolved) && codexProviderKeyed(db, resolved.teamId);
-      const problem = ruleProblem(db, resolved, activeMachines, defaultMachineId, codexProvider);
+      const resolved = resolveRuleProvider(db, row, false, resolvedSnapshot);
+      const codexProvider =
+        capabilityRouted(resolved) &&
+        codexProviderKeyed(db, resolved.teamId, resolvedSnapshot.providers);
+      const problem = ruleProblem(
+        db,
+        resolved,
+        activeMachines,
+        defaultMachineId,
+        codexProvider,
+        resolvedSnapshot,
+      );
       return problem === null
         ? []
         : [
             {
               use: row.use,
               ...problem,
-              suggested: ruleFix(db, resolved, problem, activeMachines, codexProvider),
+              suggested: ruleFix(
+                db,
+                resolved,
+                problem,
+                activeMachines,
+                codexProvider,
+                resolvedSnapshot,
+              ),
             },
           ];
     });

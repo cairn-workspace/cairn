@@ -6,7 +6,7 @@ import { HttpError } from '../src/lib/errors.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
 import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
-import { readWaitingQuotaWait } from '../src/services/quota-classifier.js';
+import { readWaitingQuotaWaits } from '../src/services/quota-classifier.js';
 import { writeTopModels } from '../src/services/top-models.js';
 import { bootServer, insertMachine } from './helpers.js';
 
@@ -162,7 +162,8 @@ describe('s124: dispatch requires signed-in non-limited active account for CLI r
       });
       expect(res.status).toBe('rate_limited');
       expect(res.machineId).toBeNull();
-      const wait = readWaitingQuotaWait(s.db, res.workerSessionId);
+      const wait =
+        readWaitingQuotaWaits(s.db, [res.workerSessionId]).get(res.workerSessionId) ?? null;
       expect(wait).not.toBeNull();
       expect(wait?.probeAt).toBe(earlier);
     } finally {

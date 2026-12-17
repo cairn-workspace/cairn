@@ -133,16 +133,21 @@ export function createChiefRoutes(ctx: AppContext) {
   };
 
   return new Hono()
-    .get('/api/teams/:id/chief', conditionalGet(), zodQuery(chiefThreadQuerySchema), (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const threadId = c.req.valid('query').threadId;
-      const thread = threadId === undefined ? undefined : getChiefThread(svc, threadId);
-      const envelope: ChiefGetResponse = {
-        ...getChiefEnvelope(svc, teamId, threadId),
-        conversationModel: thread === undefined ? null : threadModel(svc.db, teamId, thread),
-      };
-      return c.json(envelope);
-    })
+    .get(
+      '/api/teams/:id/chief',
+      conditionalGet({ countdownJsonKeys: ['resumeExpiresInMs'] }),
+      zodQuery(chiefThreadQuerySchema),
+      (c) => {
+        const teamId = requireTeam(ctx, c.req.param('id'));
+        const threadId = c.req.valid('query').threadId;
+        const thread = threadId === undefined ? undefined : getChiefThread(svc, threadId);
+        const envelope: ChiefGetResponse = {
+          ...getChiefEnvelope(svc, teamId, threadId),
+          conversationModel: thread === undefined ? null : threadModel(svc.db, teamId, thread),
+        };
+        return c.json(envelope);
+      },
+    )
     .get('/api/teams/:id/chief/diagnostics', zodQuery(chiefThreadQuerySchema), async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.valid('query').threadId;

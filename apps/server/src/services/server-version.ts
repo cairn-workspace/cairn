@@ -22,7 +22,7 @@ import {
   type ServerVersionV2Response,
 } from '@cairn/shared';
 import { pidAlive } from '@cairn/shared/parent-watch';
-import { and, eq, gt, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
+import { and, eq, exists, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { SERVER_BUILD_COMMIT, SERVER_BUILD_VERSION } from '../build-info.js';
 import type { Db } from '../db/client.js';
 import { chiefMessage, chiefThread, computerCall, coordinatorInput } from '../db/schema.js';
@@ -171,13 +171,26 @@ export function readServerVersionInfo(opts: {
 }
 
 export function isServerBusy(db: Db, now: number = Date.now()): boolean {
-  const activeTurn = db
+  const cutoff = now - QUIET_AFTER_ACTIVITY_MS;
+  const busyThread = db
     .select({ id: chiefThread.id })
     .from(chiefThread)
-    .where(and(isNotNull(chiefThread.activeRun), isNull(chiefThread.archivedAt)))
+    .where(
+      and(
+        isNull(chiefThread.archivedAt),
+        or(
+          isNotNull(chiefThread.activeRun),
+          and(
+            isNotNull(chiefThread.lastTurnAt),
+            gt(chiefThread.lastTurnAt, cutoff),
+            outsideArchivedProject(db, chiefThread.projectId),
+          ),
+        ),
+      ),
+    )
     .limit(1)
     .get();
-  if (activeTurn !== undefined) return true;
+  if (busyThread !== undefined) return true;
 
   const queuedInput = db
     .select({ id: coordinatorInput.id })
@@ -207,31 +220,24 @@ export function isServerBusy(db: Db, now: number = Date.now()): boolean {
     .get();
   if (activeComputerCall !== undefined) return true;
 
-  const cutoff = now - QUIET_AFTER_ACTIVITY_MS;
-  const recentTurn = db
-    .select({ id: chiefThread.id })
-    .from(chiefThread)
-    .where(
-      and(
-        isNull(chiefThread.archivedAt),
-        outsideArchivedProject(db, chiefThread.projectId),
-        isNotNull(chiefThread.lastTurnAt),
-        gt(chiefThread.lastTurnAt, cutoff),
-      ),
-    )
-    .limit(1)
-    .get();
-  if (recentTurn !== undefined) return true;
-
   const recentMessage = db
     .select({ id: chiefMessage.id })
     .from(chiefMessage)
-    .innerJoin(chiefThread, eq(chiefMessage.threadId, chiefThread.id))
     .where(
       and(
-        isNull(chiefThread.archivedAt),
-        outsideArchivedProject(db, chiefThread.projectId),
         gt(chiefMessage.createdAt, cutoff),
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(chiefThread)
+            .where(
+              and(
+                eq(chiefThread.id, chiefMessage.threadId),
+                isNull(chiefThread.archivedAt),
+                outsideArchivedProject(db, chiefThread.projectId),
+              ),
+            ),
+        ),
       ),
     )
     .limit(1)
@@ -258,10 +264,6 @@ function readRawHostUpdateStatus(homeDir: string): HostUpdateStatus | null {
   } catch {
     return null;
   }
-}
-
-export function readHostRollbackNotice(homeDir: string): HostRollbackNotice | null {
-  return readRawHostUpdateStatus(homeDir)?.rollback ?? null;
 }
 
 export function readHostUpdateRequest(homeDir: string): HostUpdateRequest | null {
@@ -292,12 +294,11 @@ const UNSUPPORTED_NO_UPDATER: ServerUpdateStatus = {
   updatedAt: null,
 };
 
-export function readHostUpdateStatus(
-  homeDir: string,
-  env: NodeJS.ProcessEnv = process.env,
-  now: number = Date.now(),
+function deriveHostUpdateStatus(
+  raw: HostUpdateStatus | null,
+  env: NodeJS.ProcessEnv,
+  now: number,
 ): ServerUpdateStatus {
-  const raw = readRawHostUpdateStatus(homeDir);
   if (raw !== null) {
     const waitingIdleAgent =
       raw.kind === 'background-agent' &&
@@ -370,6 +371,26 @@ export function readHostUpdateStatus(
   return UNSUPPORTED_NO_UPDATER;
 }
 
+export function readHostUpdateState(
+  homeDir: string,
+  env: NodeJS.ProcessEnv = process.env,
+  now: number = Date.now(),
+): { updater: ServerUpdateStatus; rollbackNotice: HostRollbackNotice | null } {
+  const raw = readRawHostUpdateStatus(homeDir);
+  return {
+    updater: deriveHostUpdateStatus(raw, env, now),
+    rollbackNotice: raw?.rollback ?? null,
+  };
+}
+
+export function readHostUpdateStatus(
+  homeDir: string,
+  env: NodeJS.ProcessEnv = process.env,
+  now: number = Date.now(),
+): ServerUpdateStatus {
+  return deriveHostUpdateStatus(readRawHostUpdateStatus(homeDir), env, now);
+}
+
 export function buildServerVersionResponse(opts: {
   db: Db;
   homeDir: string;
@@ -383,17 +404,18 @@ export function buildServerVersionResponse(opts: {
     env: opts.env,
     deployRecordPath: opts.deployRecordPath,
   });
+  const { updater, rollbackNotice } = readHostUpdateState(opts.homeDir, opts.env, opts.now);
   const base: ServerVersionResponse = {
     version,
     commit,
     busy: isServerBusy(opts.db, opts.now),
-    updater: readHostUpdateStatus(opts.homeDir, opts.env, opts.now),
+    updater,
   };
   if (opts.schemaVersion !== 2) return base;
   return {
     ...base,
     latestRelease: opts.latestRelease ?? null,
-    rollbackNotice: readHostRollbackNotice(opts.homeDir),
+    rollbackNotice,
   };
 }
 
@@ -427,15 +449,14 @@ export async function requestHostUpdate(opts: {
 }): Promise<ServerUpdateResponse> {
   const env = opts.env ?? process.env;
   const now = opts.hostUpdate?.now?.() ?? Date.now();
-  const updater = readHostUpdateStatus(opts.homeDir, env, now);
+  const { updater, rollbackNotice } = readHostUpdateState(opts.homeDir, env, now);
   if (!updater.supported) {
     return { accepted: false, updater };
   }
   if (opts.force !== true) {
-    const rollback = readHostRollbackNotice(opts.homeDir);
     if (
-      rollback !== null &&
-      (opts.targetVersion === undefined || opts.targetVersion === rollback.failedVersion)
+      rollbackNotice !== null &&
+      (opts.targetVersion === undefined || opts.targetVersion === rollbackNotice.failedVersion)
     ) {
       return { accepted: false, updater };
     }

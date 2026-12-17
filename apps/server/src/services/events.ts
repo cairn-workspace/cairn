@@ -11,6 +11,14 @@ import type {
 } from '@cairn/shared';
 import { publicFileSourceRow } from './file-source.js';
 
+export type MachinePresenceFacet =
+  | 'online'
+  | 'accounts'
+  | 'desktop'
+  | 'runtimes'
+  | 'tools'
+  | 'strain';
+
 export interface TeamStreamConnection<Data = object> {
   nextSeq(): number;
   send(payload: Data): Promise<void>;

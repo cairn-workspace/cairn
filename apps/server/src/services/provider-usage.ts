@@ -1,8 +1,12 @@
+import { createHash } from 'node:crypto';
 import type { ClaudeSubscriptionQuotaWindow, SubscriptionQuotaBalance } from '@cairn/shared';
 import { z } from 'zod';
 import type { FetchLike } from '../lib/github.js';
 
 const PROBE_TIMEOUT_MS = 6000;
+export const PROVIDER_USAGE_CACHE_TTL_MS = 60_000;
+export const PROVIDER_USAGE_ERROR_TTL_MS = 10_000;
+const MAX_CACHE_ENTRIES = 128;
 
 const meterSchema = z.object({
   status: z.string().optional(),
@@ -168,26 +172,163 @@ export function hasProviderUsageEndpoint(providerId: string): boolean {
   return Object.hasOwn(ENDPOINTS, providerId);
 }
 
+interface UsageCacheEntry {
+  readonly usage: ProviderUsage;
+  readonly cachedAt: number;
+  readonly ttlMs: number;
+}
+
+interface UsageCacheBucket {
+  readonly entries: Map<string, UsageCacheEntry>;
+  readonly inFlight: Map<string, Promise<ProviderUsage>>;
+  generation: number;
+}
+
+let bucketsByFetch = new WeakMap<FetchLike, UsageCacheBucket>();
+let globalCacheGeneration = 0;
+
+function usageBucketOf(fetchFn: FetchLike): UsageCacheBucket {
+  let bucket = bucketsByFetch.get(fetchFn);
+  if (bucket === undefined) {
+    bucket = {
+      entries: new Map(),
+      inFlight: new Map(),
+      generation: 0,
+    };
+    bucketsByFetch.set(fetchFn, bucket);
+  }
+  return bucket;
+}
+
+export function clearProviderUsageCache(fetchFn?: FetchLike): void {
+  if (fetchFn !== undefined) {
+    const bucket = bucketsByFetch.get(fetchFn);
+    if (bucket !== undefined) {
+      bucket.generation += 1;
+      bucket.entries.clear();
+      bucket.inFlight.clear();
+    }
+    return;
+  }
+  globalCacheGeneration += 1;
+  bucketsByFetch = new WeakMap<FetchLike, UsageCacheBucket>();
+}
+
+function cloneUsage(usage: ProviderUsage): ProviderUsage {
+  return {
+    windows: usage.windows.map((w) => ({ ...w })),
+    balances: usage.balances.map((b) => ({ ...b })),
+  };
+}
+
+function awaitWithAbort<T>(promise: Promise<T>, signal: AbortSignal, fallback: T): Promise<T> {
+  if (signal.aborted) return Promise.resolve(fallback);
+  return new Promise<T>((resolve) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      resolve(fallback);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        if (settled) return;
+        settled = true;
+        resolve(value);
+      },
+      () => {
+        signal.removeEventListener('abort', onAbort);
+        if (settled) return;
+        settled = true;
+        resolve(fallback);
+      },
+    );
+  });
+}
+
+function storeCacheEntry(bucket: UsageCacheBucket, cacheKey: string, entry: UsageCacheEntry): void {
+  if (!bucket.entries.has(cacheKey) && bucket.entries.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = bucket.entries.keys().next().value;
+    if (oldestKey !== undefined) {
+      bucket.entries.delete(oldestKey);
+    }
+  }
+  bucket.entries.set(cacheKey, entry);
+}
+
 export async function readProviderUsage(
   deps: { fetch: FetchLike; signal: AbortSignal; now: number },
   provider: { providerId: string; baseUrl: string; apiKey: string },
 ): Promise<ProviderUsage> {
   const endpoint = ENDPOINTS[provider.providerId];
-  if (endpoint === undefined) return EMPTY;
+  if (endpoint === undefined) return cloneUsage(EMPTY);
   const url = endpoint.url(provider.baseUrl);
-  if (url === null) return EMPTY;
-  try {
-    const response = await deps.fetch(url, {
-      redirect: 'error',
-      signal: AbortSignal.any([deps.signal, AbortSignal.timeout(PROBE_TIMEOUT_MS)]),
-      headers: { authorization: `Bearer ${provider.apiKey}` },
-    });
-    if (!response.ok) {
-      if (response instanceof Response) await response.body?.cancel();
+  if (url === null || deps.signal.aborted) return cloneUsage(EMPTY);
+
+  const keyHash = createHash('sha256').update(provider.apiKey).digest('hex');
+  const cacheKey = `${provider.providerId}\0${url}\0${keyHash}`;
+  const bucket = usageBucketOf(deps.fetch);
+  const cached = bucket.entries.get(cacheKey);
+  if (
+    cached !== undefined &&
+    deps.now >= cached.cachedAt &&
+    deps.now - cached.cachedAt < cached.ttlMs
+  ) {
+    return cloneUsage(cached.usage);
+  }
+
+  const existing = bucket.inFlight.get(cacheKey);
+  if (existing !== undefined) {
+    return cloneUsage(await awaitWithAbort(existing, deps.signal, EMPTY));
+  }
+
+  const runGlobalGen = globalCacheGeneration;
+  const runBucketGen = bucket.generation;
+  const run = (async (): Promise<ProviderUsage> => {
+    try {
+      const response = await deps.fetch(url, {
+        redirect: 'error',
+        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+        headers: { authorization: `Bearer ${provider.apiKey}` },
+      });
+      if (!response.ok) {
+        if (response instanceof Response) await response.body?.cancel();
+        if (globalCacheGeneration === runGlobalGen && bucket.generation === runBucketGen) {
+          storeCacheEntry(bucket, cacheKey, {
+            usage: EMPTY,
+            cachedAt: deps.now,
+            ttlMs: PROVIDER_USAGE_ERROR_TTL_MS,
+          });
+        }
+        return EMPTY;
+      }
+      const usage = endpoint.parse(await response.json(), deps.now);
+      if (globalCacheGeneration === runGlobalGen && bucket.generation === runBucketGen) {
+        storeCacheEntry(bucket, cacheKey, {
+          usage,
+          cachedAt: deps.now,
+          ttlMs: PROVIDER_USAGE_CACHE_TTL_MS,
+        });
+      }
+      return usage;
+    } catch {
+      if (globalCacheGeneration === runGlobalGen && bucket.generation === runBucketGen) {
+        storeCacheEntry(bucket, cacheKey, {
+          usage: EMPTY,
+          cachedAt: deps.now,
+          ttlMs: PROVIDER_USAGE_ERROR_TTL_MS,
+        });
+      }
       return EMPTY;
     }
-    return endpoint.parse(await response.json(), deps.now);
-  } catch {
-    return EMPTY;
-  }
+  })().finally(() => {
+    if (bucket.inFlight.get(cacheKey) === run) {
+      bucket.inFlight.delete(cacheKey);
+    }
+  });
+
+  bucket.inFlight.set(cacheKey, run);
+  return cloneUsage(await awaitWithAbort(run, deps.signal, EMPTY));
 }

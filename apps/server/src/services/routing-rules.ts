@@ -69,6 +69,13 @@ export type { RouteProfile } from './routing-types.js';
 type RoutingRuleRow = typeof routingRule.$inferSelect;
 type WorkPolicyRow = typeof workPolicy.$inferSelect;
 
+export interface TeamRoutingSnapshot {
+  readonly machines?: readonly (typeof machine.$inferSelect)[];
+  readonly providers?: readonly (typeof provider.$inferSelect)[];
+  readonly routingRules?: readonly RoutingRuleRow[];
+  readonly defaultMachineId?: string | null;
+}
+
 export interface RoutedTodo {
   teamId: string;
   projectId?: string | null;
@@ -106,17 +113,25 @@ function servingProviders(
   modelId: string | null,
   storedOnly = false,
   includeServerAccounts = false,
+  snapshot?: TeamRoutingSnapshot,
 ): { providerId: string; runnable: boolean }[] {
-  const rows = db
-    .select({
-      providerId: provider.providerId,
-      models: provider.models,
-      keyed: sql<number>`${provider.apiKeyCipher} is not null`,
-    })
-    .from(provider)
-    .where(eq(provider.teamId, teamId))
-    .orderBy(asc(provider.createdAt), asc(provider.id))
-    .all();
+  const rows =
+    snapshot?.providers !== undefined
+      ? snapshot.providers.map((row) => ({
+          providerId: row.providerId,
+          models: row.models,
+          keyed: row.apiKeyCipher !== null ? 1 : 0,
+        }))
+      : db
+          .select({
+            providerId: provider.providerId,
+            models: provider.models,
+            keyed: sql<number>`${provider.apiKeyCipher} is not null`,
+          })
+          .from(provider)
+          .where(eq(provider.teamId, teamId))
+          .orderBy(asc(provider.createdAt), asc(provider.id))
+          .all();
   const seenProviders = new Set(rows.map((r) => r.providerId));
   const dbServed = rows.flatMap((row) => {
     const activeModels = row.models.filter(
@@ -156,15 +171,21 @@ export function resolveRuleProvider<T extends RoutingRuleRow>(
   db: Pick<Db, 'select'>,
   rule: T,
   storedOnly = false,
+  snapshot?: TeamRoutingSnapshot,
 ): T {
   if (rule.provider !== LEGACY_RUNTIME_PROVIDER) return rule;
-  const ownRow = db
-    .select({ id: provider.id })
-    .from(provider)
-    .where(and(eq(provider.teamId, rule.teamId), eq(provider.providerId, LEGACY_RUNTIME_PROVIDER)))
-    .get();
-  if (ownRow !== undefined) return rule;
-  const served = servingProviders(db, rule.teamId, rule.modelId, storedOnly)[0];
+  const hasOwnRow =
+    snapshot?.providers !== undefined
+      ? snapshot.providers.some((row) => row.providerId === LEGACY_RUNTIME_PROVIDER)
+      : db
+          .select({ id: provider.id })
+          .from(provider)
+          .where(
+            and(eq(provider.teamId, rule.teamId), eq(provider.providerId, LEGACY_RUNTIME_PROVIDER)),
+          )
+          .get() !== undefined;
+  if (hasOwnRow) return rule;
+  const served = servingProviders(db, rule.teamId, rule.modelId, storedOnly, false, snapshot)[0];
   return served === undefined ? rule : { ...rule, provider: served.providerId };
 }
 
@@ -172,7 +193,11 @@ function storedRuleRow(
   db: Pick<Db, 'select'>,
   teamId: string,
   use: RouteUse,
+  snapshot?: TeamRoutingSnapshot,
 ): RoutingRuleRow | null {
+  if (snapshot?.routingRules !== undefined) {
+    return snapshot.routingRules.find((row) => row.use === use) ?? null;
+  }
   return (
     db
       .select()
@@ -182,21 +207,36 @@ function storedRuleRow(
   );
 }
 
-function ruleRow(db: Pick<Db, 'select'>, teamId: string, use: RouteUse): RoutingRuleRow | null {
-  const row = storedRuleRow(db, teamId, use);
-  return row === null ? null : resolveRuleProvider(db, row);
+function ruleRow(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  use: RouteUse,
+  snapshot?: TeamRoutingSnapshot,
+): RoutingRuleRow | null {
+  const row = storedRuleRow(db, teamId, use, snapshot);
+  return row === null ? null : resolveRuleProvider(db, row, false, snapshot);
 }
 
 function providerSessionChoice(
   db: Pick<Db, 'select'>,
   teamId: string,
+  snapshot?: TeamRoutingSnapshot,
 ): { provider: string; modelId: string } | null {
-  const rows = db
-    .select({ providerId: provider.providerId, models: provider.models })
-    .from(provider)
-    .where(eq(provider.teamId, teamId))
-    .all();
-  for (const { providerId, runnable } of servingProviders(db, teamId, null)) {
+  const rows =
+    snapshot?.providers ??
+    db
+      .select({ providerId: provider.providerId, models: provider.models })
+      .from(provider)
+      .where(eq(provider.teamId, teamId))
+      .all();
+  for (const { providerId, runnable } of servingProviders(
+    db,
+    teamId,
+    null,
+    false,
+    false,
+    snapshot,
+  )) {
     if (!runnable) continue;
     const models = rows.find((row) => row.providerId === providerId)?.models ?? [];
     const model = models.find((m) => m.id !== '' && !isDeprecatedPresetModel(providerId, m.id));
@@ -205,13 +245,26 @@ function providerSessionChoice(
   return null;
 }
 
-function antigravityDefaultModelId(db: Pick<Db, 'select'>, teamId: string): string | null {
-  if (!antigravityUsable(db, teamId)) return null;
-  const reported = db
-    .select({ capabilities: machine.capabilities, claudeCodeReport: machine.claudeCodeReport })
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), eq(machine.online, true), isNull(machine.retiredAt)))
-    .all()
+function antigravityDefaultModelId(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  snapshot?: TeamRoutingSnapshot,
+): string | null {
+  if (!antigravityUsable(db, teamId, snapshot?.machines)) return null;
+  const onlineMachines =
+    snapshot?.machines !== undefined
+      ? snapshot.machines.filter((row) => row.online === true && row.retiredAt === null)
+      : db
+          .select({
+            capabilities: machine.capabilities,
+            claudeCodeReport: machine.claudeCodeReport,
+          })
+          .from(machine)
+          .where(
+            and(eq(machine.teamId, teamId), eq(machine.online, true), isNull(machine.retiredAt)),
+          )
+          .all();
+  const reported = onlineMachines
     .filter((row) => runnerVendorSignedIn(row, 'antigravity'))
     .flatMap((row) => row.capabilities?.antigravity?.models ?? []);
   const raw = reported.length > 0 ? reported : DEFAULT_ANTIGRAVITY_MODELS;
@@ -219,19 +272,28 @@ function antigravityDefaultModelId(db: Pick<Db, 'select'>, teamId: string): stri
   return usable.find((model) => model.id === 'gemini-3.8-flash')?.id ?? usable[0]?.id ?? null;
 }
 
-function devinDefaultModelId(db: Pick<Db, 'select'>, teamId: string): string | null {
-  if (!devinUsable(db, teamId)) return null;
-  const row = db
-    .select({ models: provider.models })
-    .from(provider)
-    .where(
-      and(
-        eq(provider.teamId, teamId),
-        eq(provider.providerId, 'devin'),
-        isNotNull(provider.apiKeyCipher),
-      ),
-    )
-    .get();
+function devinDefaultModelId(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  snapshot?: TeamRoutingSnapshot,
+): string | null {
+  if (!devinUsable(db, teamId, snapshot)) return null;
+  const row =
+    snapshot?.providers !== undefined
+      ? snapshot.providers.find(
+          (entry) => entry.providerId === 'devin' && entry.apiKeyCipher !== null,
+        )
+      : db
+          .select({ models: provider.models })
+          .from(provider)
+          .where(
+            and(
+              eq(provider.teamId, teamId),
+              eq(provider.providerId, 'devin'),
+              isNotNull(provider.apiKeyCipher),
+            ),
+          )
+          .get();
   const raw = row && row.models.length > 0 ? row.models : DEFAULT_DEVIN_MODELS;
   return raw.find((model) => model.id !== '')?.id ?? null;
 }
@@ -239,25 +301,26 @@ function devinDefaultModelId(db: Pick<Db, 'select'>, teamId: string): string | n
 export function defaultSessionChoice(
   db: Pick<Db, 'select'>,
   teamId: string,
+  snapshot?: TeamRoutingSnapshot,
 ): (SessionDefault & { provider: string; modelId: string }) | null {
-  const coordinator = ruleRow(db, teamId, 'coordinator');
+  const coordinator = ruleRow(db, teamId, 'coordinator', snapshot);
   if (coordinator !== null) {
     return { reason: 'coordinator', provider: coordinator.provider, modelId: coordinator.modelId };
   }
-  if (claudeCodeUsable(db, teamId)) {
+  if (claudeCodeUsable(db, teamId, snapshot?.machines)) {
     return {
       reason: 'claude-code',
       provider: DEFAULT_SESSION_PROVIDER,
       modelId: DEFAULT_SESSION_MODEL,
     };
   }
-  const choice = providerSessionChoice(db, teamId);
+  const choice = providerSessionChoice(db, teamId, snapshot);
   if (choice !== null) return { reason: 'provider', ...choice };
-  const antigravityModel = antigravityDefaultModelId(db, teamId);
+  const antigravityModel = antigravityDefaultModelId(db, teamId, snapshot);
   if (antigravityModel !== null) {
     return { reason: 'antigravity', provider: 'antigravity', modelId: antigravityModel };
   }
-  const devinModel = devinDefaultModelId(db, teamId);
+  const devinModel = devinDefaultModelId(db, teamId, snapshot);
   return devinModel === null ? null : { reason: 'devin', provider: 'devin', modelId: devinModel };
 }
 
@@ -273,19 +336,29 @@ export function anthropicCoordinatorChoice(
   db: Pick<Db, 'select'>,
   teamId: string,
   eligible: (provider: string, modelId: string) => boolean = () => true,
+  snapshot?: TeamRoutingSnapshot,
 ): { provider: string; modelId: string } | null {
-  const sources = db
-    .select({ providerId: provider.providerId, models: provider.models, baseUrl: provider.baseUrl })
-    .from(provider)
-    .where(
-      and(
-        eq(provider.teamId, teamId),
-        eq(provider.api, 'anthropic-messages'),
-        isNotNull(provider.apiKeyCipher),
-      ),
-    )
-    .orderBy(asc(provider.createdAt), asc(provider.id))
-    .all();
+  const sources =
+    snapshot?.providers !== undefined
+      ? snapshot.providers.filter(
+          (row) => row.api === 'anthropic-messages' && row.apiKeyCipher !== null,
+        )
+      : db
+          .select({
+            providerId: provider.providerId,
+            models: provider.models,
+            baseUrl: provider.baseUrl,
+          })
+          .from(provider)
+          .where(
+            and(
+              eq(provider.teamId, teamId),
+              eq(provider.api, 'anthropic-messages'),
+              isNotNull(provider.apiKeyCipher),
+            ),
+          )
+          .orderBy(asc(provider.createdAt), asc(provider.id))
+          .all();
   for (const source of sources) {
     if (!isAnthropicApi(source.baseUrl)) continue;
     const ids = source.models
@@ -306,21 +379,31 @@ export function defaultCoordinatorChoice(
   db: Pick<Db, 'select'>,
   teamId: string,
   eligible: (provider: string, modelId: string) => boolean = () => true,
+  snapshot?: TeamRoutingSnapshot,
 ): (CoordinatorDefault & { provider: string; modelId: string }) | null {
-  const anthropic = anthropicCoordinatorChoice(db, teamId, eligible);
+  const anthropic = anthropicCoordinatorChoice(db, teamId, eligible, snapshot);
   if (anthropic !== null) return { reason: 'anthropic-key', ...anthropic };
-  const rows = db
-    .select({
-      providerId: provider.providerId,
-      models: provider.models,
-      keyed: sql<number>`${provider.apiKeyCipher} is not null`,
-    })
-    .from(provider)
-    .where(eq(provider.teamId, teamId))
-    .orderBy(asc(provider.createdAt), asc(provider.id))
-    .all();
+  const rows =
+    snapshot?.providers !== undefined
+      ? snapshot.providers.map((row) => ({
+          providerId: row.providerId,
+          models: row.models,
+          keyed: row.apiKeyCipher !== null ? 1 : 0,
+        }))
+      : db
+          .select({
+            providerId: provider.providerId,
+            models: provider.models,
+            keyed: sql<number>`${provider.apiKeyCipher} is not null`,
+          })
+          .from(provider)
+          .where(eq(provider.teamId, teamId))
+          .orderBy(asc(provider.createdAt), asc(provider.id))
+          .all();
   for (const row of rows) {
-    if (harnessRuntimeForTeamProvider(db, teamId, row.providerId) !== 'pi') continue;
+    if (harnessRuntimeForTeamProvider(db, teamId, row.providerId, snapshot?.providers) !== 'pi') {
+      continue;
+    }
     const hasServerAccount = activeServerPiProviderFor(db, row.providerId) !== null;
     if (row.keyed !== 1 && !keylessEndpoint(row.providerId) && !hasServerAccount) continue;
     const candidateModels =
@@ -348,18 +431,18 @@ export function defaultCoordinatorChoice(
       return { reason: 'provider', provider: srv.providerId, modelId: model.id };
     }
   }
-  if (claudeCodeUsable(db, teamId)) {
+  if (claudeCodeUsable(db, teamId, snapshot?.machines)) {
     return {
       reason: 'claude-code',
       provider: 'claude-code',
       modelId: CLAUDE_CODE_COORDINATOR_MODEL,
     };
   }
-  const antigravityModel = antigravityDefaultModelId(db, teamId);
+  const antigravityModel = antigravityDefaultModelId(db, teamId, snapshot);
   if (antigravityModel !== null) {
     return { reason: 'antigravity', provider: 'antigravity', modelId: antigravityModel };
   }
-  const devinModel = devinDefaultModelId(db, teamId);
+  const devinModel = devinDefaultModelId(db, teamId, snapshot);
   return devinModel === null ? null : { reason: 'devin', provider: 'devin', modelId: devinModel };
 }
 
@@ -375,8 +458,9 @@ export function subscriptionModelUsable(
 export function defaultCoordinatorRule(
   db: Pick<Db, 'select'>,
   teamId: string,
+  snapshot?: TeamRoutingSnapshot,
 ): RoutingRuleRow | null {
-  const choice = defaultCoordinatorChoice(db, teamId);
+  const choice = defaultCoordinatorChoice(db, teamId, () => true, snapshot);
   return choice === null ? null : syntheticRule(teamId, 'coordinator', choice);
 }
 
@@ -567,14 +651,23 @@ export function providerRefusal(
   db: Pick<Db, 'select'>,
   teamId: string,
   providerId: string,
+  snapshot?: TeamRoutingSnapshot,
 ): 'rule-provider-missing' | 'rule-provider-has-no-key' | null {
-  if (harnessRuntimeForTeamProvider(db, teamId, providerId) !== 'pi') return null;
+  if (harnessRuntimeForTeamProvider(db, teamId, providerId, snapshot?.providers) !== 'pi') {
+    return null;
+  }
   const hasServerAccount = activeServerPiProviderFor(db, providerId) !== null;
-  const row = db
-    .select({ keyed: sql<number>`${provider.apiKeyCipher} is not null` })
-    .from(provider)
-    .where(and(eq(provider.teamId, teamId), eq(provider.providerId, providerId)))
-    .get();
+  const row =
+    snapshot?.providers !== undefined
+      ? (() => {
+          const found = snapshot.providers.find((entry) => entry.providerId === providerId);
+          return found === undefined ? undefined : { keyed: found.apiKeyCipher !== null ? 1 : 0 };
+        })()
+      : db
+          .select({ keyed: sql<number>`${provider.apiKeyCipher} is not null` })
+          .from(provider)
+          .where(and(eq(provider.teamId, teamId), eq(provider.providerId, providerId)))
+          .get();
   if (row === undefined) return hasServerAccount ? null : 'rule-provider-missing';
   return row.keyed === 1 || keylessEndpoint(providerId) || hasServerAccount
     ? null
@@ -585,11 +678,12 @@ function withCoordinatorChoice<T extends RoutingRuleRow>(
   db: Pick<Db, 'select'>,
   rule: T,
   choice: ProjectModelChoice | null,
+  snapshot?: TeamRoutingSnapshot,
 ): T {
   if (choice === null) return rule;
   if (
     choice.provider !== rule.provider &&
-    providerRefusal(db, rule.teamId, choice.provider) !== null
+    providerRefusal(db, rule.teamId, choice.provider, snapshot) !== null
   ) {
     return rule;
   }
@@ -600,6 +694,7 @@ export function threadModelChoice(
   db: Pick<Db, 'select'>,
   teamId: string,
   threadId: string | null,
+  snapshot?: TeamRoutingSnapshot,
 ): ProjectModelChoice | null {
   if (threadId === null) return null;
   const choice =
@@ -608,10 +703,13 @@ export function threadModelChoice(
       .from(chiefThread)
       .where(and(eq(chiefThread.id, threadId), eq(chiefThread.teamId, teamId)))
       .get()?.modelChoice ?? null;
-  if (choice === null || harnessRuntimeForTeamProvider(db, teamId, choice.provider) !== 'pi') {
+  if (
+    choice === null ||
+    harnessRuntimeForTeamProvider(db, teamId, choice.provider, snapshot?.providers) !== 'pi'
+  ) {
     return choice;
   }
-  return servingProviders(db, teamId, choice.modelId, false, true).some(
+  return servingProviders(db, teamId, choice.modelId, false, true, snapshot).some(
     (served) => served.providerId === choice.provider && served.runnable,
   )
     ? choice
@@ -623,17 +721,30 @@ export function withProjectCoordinatorModel<T extends RoutingRuleRow>(
   rule: T,
   projectId: string | null,
   threadId: string | null = null,
+  snapshot?: TeamRoutingSnapshot,
 ): T {
   const projectRule = withCoordinatorChoice(
     db,
     rule,
     projectModelChoice(db, rule.teamId, projectId, 'coordinator'),
+    snapshot,
   );
-  return withCoordinatorChoice(db, projectRule, threadModelChoice(db, rule.teamId, threadId));
+  return withCoordinatorChoice(
+    db,
+    projectRule,
+    threadModelChoice(db, rule.teamId, threadId, snapshot),
+    snapshot,
+  );
 }
 
-export function coordinatorRuleRow(db: Pick<Db, 'select'>, teamId: string): RoutingRuleRow | null {
-  return ruleRow(db, teamId, 'coordinator') ?? defaultCoordinatorRule(db, teamId);
+export function coordinatorRuleRow(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  snapshot?: TeamRoutingSnapshot,
+): RoutingRuleRow | null {
+  return (
+    ruleRow(db, teamId, 'coordinator', snapshot) ?? defaultCoordinatorRule(db, teamId, snapshot)
+  );
 }
 
 export function coordinatorRuleFor(
@@ -641,9 +752,12 @@ export function coordinatorRuleFor(
   teamId: string,
   projectId: string | null,
   threadId: string | null = null,
+  snapshot?: TeamRoutingSnapshot,
 ): RoutingRuleRow | null {
-  const route = coordinatorRuleRow(db, teamId);
-  return route === null ? null : withProjectCoordinatorModel(db, route, projectId, threadId);
+  const route = coordinatorRuleRow(db, teamId, snapshot);
+  return route === null
+    ? null
+    : withProjectCoordinatorModel(db, route, projectId, threadId, snapshot);
 }
 
 export function coordinatorProfile(
@@ -651,19 +765,20 @@ export function coordinatorProfile(
   teamId: string,
   projectId: string | null = null,
   threadId: string | null = null,
+  snapshot?: TeamRoutingSnapshot,
 ): RouteProfile | null {
-  const route = coordinatorRuleRow(db, teamId);
+  const route = coordinatorRuleRow(db, teamId, snapshot);
   if (route === null) return null;
-  const resolved = withProjectCoordinatorModel(db, route, projectId, threadId);
+  const resolved = withProjectCoordinatorModel(db, route, projectId, threadId, snapshot);
   const profile = routeProfile(resolved);
   const override = projectModelChoice(db, teamId, projectId, 'coordinator');
   if (
     override !== null &&
-    threadModelChoice(db, teamId, threadId) === null &&
+    threadModelChoice(db, teamId, threadId, snapshot) === null &&
     resolved === route &&
     override.provider !== route.provider
   ) {
-    const refusal = providerRefusal(db, teamId, override.provider);
+    const refusal = providerRefusal(db, teamId, override.provider, snapshot);
     if (refusal !== null) {
       return {
         ...profile,
@@ -740,12 +855,16 @@ function requireWorkPolicy(db: Db, id: string): WorkPolicyRecord {
   return toWorkPolicyRecord(row);
 }
 
-export function listRoutingSettings(db: Db, teamId: string): TeamRoutingSettings {
-  const rules = db
-    .select()
-    .from(routingRule)
-    .where(eq(routingRule.teamId, teamId))
-    .all()
+export function listRoutingSettings(
+  db: Db,
+  teamId: string,
+  snapshot?: TeamRoutingSnapshot,
+): TeamRoutingSettings {
+  const rawRules =
+    snapshot?.routingRules ??
+    db.select().from(routingRule).where(eq(routingRule.teamId, teamId)).all();
+  const resolvedSnapshot: TeamRoutingSnapshot = { ...snapshot, routingRules: rawRules };
+  const rules = rawRules
     .filter((row) => ROUTE_USES.includes(row.use))
     .map(toRoutingRuleRecord)
     .sort((a, b) => a.use.localeCompare(b.use));
@@ -762,10 +881,13 @@ export function listRoutingSettings(db: Db, teamId: string): TeamRoutingSettings
     policies,
     ...(rules.some((rule) => rule.use === 'session')
       ? {}
-      : { sessionDefault: defaultSessionChoice(db, teamId) ?? none }),
+      : { sessionDefault: defaultSessionChoice(db, teamId, resolvedSnapshot) ?? none }),
     ...(rules.some((rule) => rule.use === 'coordinator')
       ? {}
-      : { coordinatorDefault: defaultCoordinatorChoice(db, teamId) ?? none }),
+      : {
+          coordinatorDefault:
+            defaultCoordinatorChoice(db, teamId, () => true, resolvedSnapshot) ?? none,
+        }),
   };
 }
 

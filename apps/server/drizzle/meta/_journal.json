@@ -2346,6 +2346,13 @@
       "when": 1797475357985,
       "tag": "0342_retire_peer_swarm_board",
       "breakpoints": true
+    },
+    {
+      "idx": 343,
+      "version": "6",
+      "when": 1797503476387,
+      "tag": "0343_aspiring_ted_forrester",
+      "breakpoints": true
     }
   ]
 }

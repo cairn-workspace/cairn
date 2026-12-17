@@ -54,12 +54,26 @@ export function harnessRuntimeForProvider(
   return runtime === 'claude-code' ? 'claude' : runtime;
 }
 
+export type MachineEligibilityRow = Pick<
+  typeof machine.$inferSelect,
+  'online' | 'retiredAt' | 'claudeCodeReport' | 'capabilities'
+>;
+
+export type ProviderEligibilityRow = Pick<
+  typeof provider.$inferSelect,
+  'providerId' | 'apiKeyCipher'
+>;
+
 export function providerHasServerApiKey(
   db: Pick<Db, 'select'>,
   teamId: string,
   agentProvider: string | null | undefined,
+  providers?: readonly ProviderEligibilityRow[],
 ): boolean {
   if (!agentProvider) return false;
+  if (providers !== undefined) {
+    return providers.some((row) => row.providerId === agentProvider && row.apiKeyCipher !== null);
+  }
   return (
     db
       .select({ id: provider.id })
@@ -79,8 +93,12 @@ export function harnessRuntimeForTeamProvider(
   db: Pick<Db, 'select'>,
   teamId: string,
   agentProvider: string | null | undefined,
+  providers?: readonly ProviderEligibilityRow[],
 ): HarnessRuntime {
-  if (agentProvider === 'opencode-go' && providerHasServerApiKey(db, teamId, agentProvider)) {
+  if (
+    agentProvider === 'opencode-go' &&
+    providerHasServerApiKey(db, teamId, agentProvider, providers)
+  ) {
     return 'pi';
   }
   return harnessRuntimeForProvider(agentProvider);
@@ -111,7 +129,14 @@ export function runnerCannotConnect(
   return sandboxBlocksTls && runsLegacyMacSandbox(capabilities);
 }
 
-export function hasDevinStaticProvider(db: Pick<Db, 'select'>, teamId: string): boolean {
+export function hasDevinStaticProvider(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  providers?: readonly ProviderEligibilityRow[],
+): boolean {
+  if (providers !== undefined) {
+    return providers.some((row) => row.providerId === 'devin' && row.apiKeyCipher !== null);
+  }
   return (
     db
       .select({ id: provider.id })
@@ -177,8 +202,12 @@ export function runnerVendorSignedIn(
   return false;
 }
 
-export function antigravityUsesHostLogin(db: Pick<Db, 'select'>, teamId: string): boolean {
-  return antigravityUsable(db, teamId);
+export function antigravityUsesHostLogin(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  machines?: readonly MachineEligibilityRow[],
+): boolean {
+  return antigravityUsable(db, teamId, machines);
 }
 
 export function runtimeGatePasses(
@@ -193,45 +222,91 @@ export function runtimeGatePasses(
   );
 }
 
-export function claudeCodeUsable(db: Pick<Db, 'select'>, teamId: string): boolean {
-  return db
-    .select({ claudeCodeReport: machine.claudeCodeReport, capabilities: machine.capabilities })
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-    .all()
-    .some(
-      (row) => machineRuntimeAvailable(row, 'claude-code') && runnerVendorSignedIn(row, 'claude'),
-    );
+export function claudeCodeUsable(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  machines?: readonly MachineEligibilityRow[],
+): boolean {
+  const rows =
+    machines !== undefined
+      ? machines.filter((row) => row.retiredAt === null)
+      : db
+          .select({
+            claudeCodeReport: machine.claudeCodeReport,
+            capabilities: machine.capabilities,
+          })
+          .from(machine)
+          .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+          .all();
+  return rows.some(
+    (row) => machineRuntimeAvailable(row, 'claude-code') && runnerVendorSignedIn(row, 'claude'),
+  );
 }
 
-export function devinUsable(db: Pick<Db, 'select'>, teamId: string): boolean {
-  const devinStaticKeyed = hasDevinStaticProvider(db, teamId);
-  return db
-    .select({ claudeCodeReport: machine.claudeCodeReport, capabilities: machine.capabilities })
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), eq(machine.online, true), isNull(machine.retiredAt)))
-    .all()
-    .some(
-      (row) =>
-        (machineRuntimeAvailable(row, 'devin') ||
-          (devinStaticKeyed && row.capabilities?.devin !== undefined)) &&
-        runnerVendorSignedIn(row, 'devin', { devinStaticKeyed }),
-    );
+export function devinUsable(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  snapshot?: {
+    readonly machines?: readonly MachineEligibilityRow[];
+    readonly providers?: readonly ProviderEligibilityRow[];
+  },
+): boolean {
+  const devinStaticKeyed = hasDevinStaticProvider(db, teamId, snapshot?.providers);
+  const rows =
+    snapshot?.machines !== undefined
+      ? snapshot.machines.filter((row) => row.online === true && row.retiredAt === null)
+      : db
+          .select({
+            claudeCodeReport: machine.claudeCodeReport,
+            capabilities: machine.capabilities,
+          })
+          .from(machine)
+          .where(
+            and(eq(machine.teamId, teamId), eq(machine.online, true), isNull(machine.retiredAt)),
+          )
+          .all();
+  return rows.some(
+    (row) =>
+      (machineRuntimeAvailable(row, 'devin') ||
+        (devinStaticKeyed && row.capabilities?.devin !== undefined)) &&
+      runnerVendorSignedIn(row, 'devin', { devinStaticKeyed }),
+  );
 }
 
-export function antigravityUsable(db: Pick<Db, 'select'>, teamId: string): boolean {
-  return db
-    .select({ claudeCodeReport: machine.claudeCodeReport, capabilities: machine.capabilities })
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), eq(machine.online, true), isNull(machine.retiredAt)))
-    .all()
-    .some(
-      (row) =>
-        machineRuntimeAvailable(row, 'antigravity') && runnerVendorSignedIn(row, 'antigravity'),
-    );
+export function antigravityUsable(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  machines?: readonly MachineEligibilityRow[],
+): boolean {
+  const rows =
+    machines !== undefined
+      ? machines.filter((row) => row.online === true && row.retiredAt === null)
+      : db
+          .select({
+            claudeCodeReport: machine.claudeCodeReport,
+            capabilities: machine.capabilities,
+          })
+          .from(machine)
+          .where(
+            and(eq(machine.teamId, teamId), eq(machine.online, true), isNull(machine.retiredAt)),
+          )
+          .all();
+  return rows.some(
+    (row) =>
+      machineRuntimeAvailable(row, 'antigravity') && runnerVendorSignedIn(row, 'antigravity'),
+  );
 }
 
-export function codexProviderKeyed(db: Pick<Db, 'select'>, teamId: string): boolean {
+export function codexProviderKeyed(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  providers?: readonly ProviderEligibilityRow[],
+): boolean {
+  if (providers !== undefined) {
+    return providers.some(
+      (row) => row.providerId === CODEX_PROVIDER_ID && row.apiKeyCipher !== null,
+    );
+  }
   return (
     db
       .select({ id: provider.id })
@@ -310,6 +385,35 @@ export function machineRunningCount(db: Db, machineId: string): number {
     )
     .get();
   return Number(row?.count ?? 0);
+}
+
+const RUNNING_COUNTS_CHUNK = 500;
+
+export function machineRunningCounts(db: Db, machineIds: readonly string[]): Map<string, number> {
+  const unique = [...new Set(machineIds)];
+  const out = new Map<string, number>();
+  for (let offset = 0; offset < unique.length; offset += RUNNING_COUNTS_CHUNK) {
+    const chunk = unique.slice(offset, offset + RUNNING_COUNTS_CHUNK);
+    const rows = db
+      .select({
+        machineId: session.machineId,
+        count: sql<number>`count(*)`,
+      })
+      .from(session)
+      .where(
+        and(
+          inArray(session.machineId, chunk),
+          eq(session.kind, 'worker'),
+          inArray(session.status, [...ACTIVE_WORKER_SESSION_STATUSES]),
+        ),
+      )
+      .groupBy(session.machineId)
+      .all();
+    for (const row of rows) {
+      if (row.machineId !== null) out.set(row.machineId, Number(row.count));
+    }
+  }
+  return out;
 }
 
 export function homeMachineRejectReason(

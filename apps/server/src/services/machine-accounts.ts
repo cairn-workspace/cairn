@@ -17,6 +17,7 @@ import {
   noteManualAccountSelection,
   withOarSessionAccount,
 } from './automatic-account-switch.js';
+import type { MachinePresenceFacet } from './events.js';
 import {
   buildOarWorkerEventPlan,
   emitFollowupEpochRestartUserEcho,
@@ -69,6 +70,7 @@ function updateStoredAccounts(
     type: 'machine_presence',
     machineId: row.id,
     online: row.online,
+    facets: ['accounts'] satisfies MachinePresenceFacet[],
   }));
 }
 

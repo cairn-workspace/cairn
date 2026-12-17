@@ -14,7 +14,14 @@ import type { Db } from '../db/client.js';
 import { dataMigration, team } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { readSkillSource, writeSkillSource } from './skill-source-store.js';
-import { pathsOverlap, scanLocalSkills, scanSkillsRoot, sharedAgentSkillRoots } from './skills.js';
+import {
+  invalidateSkillHashCache,
+  invalidateSkillScanCache,
+  pathsOverlap,
+  scanLocalSkills,
+  scanSkillsRoot,
+  sharedAgentSkillRoots,
+} from './skills.js';
 
 export const SKILLS_HOME_MIGRATION_ID = 'skills-home-v1';
 
@@ -116,6 +123,8 @@ export async function prepareSkillsHome(opts: SkillsHomeOpts): Promise<SkillsHom
         skipped.push({ id: skill.id, reason: 'already in the Cairn skills directory' });
         continue;
       }
+      invalidateSkillScanCache(opts.skillsDir);
+      invalidateSkillHashCache(dest);
       if (readSkillSource(opts.skillSourcesPath, skill.id) === null) {
         await writeSkillSource(opts.skillSourcesPath, {
           skillId: skill.id,

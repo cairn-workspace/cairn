@@ -2,6 +2,7 @@ import { hostname } from 'node:os';
 import type {
   ClaudeCodeReport,
   DesiredHarnessVersions,
+  MachineAccountsCapabilities,
   MachineCapabilities,
   MachinePresenceBody,
   TranscriptRow,
@@ -46,6 +47,7 @@ import { NotFoundError } from './builds.js';
 import { noteRelayVisibleSpeech } from './coordinator-relay-responsiveness.js';
 import { syncDesktopComputer } from './desktop-computer.js';
 import { availableRuntimes } from './dispatch-eligibility.js';
+import type { MachinePresenceFacet } from './events.js';
 import { turnFileSource } from './file-source.js';
 import {
   type MachineDeps,
@@ -55,6 +57,7 @@ import {
 } from './machine-deps.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 
+export type { MachinePresenceFacet } from './events.js';
 export {
   isChiefConversation,
   type MachineDeps,
@@ -66,6 +69,35 @@ export {
   upsertChiefRow,
   upsertMessage,
 } from './machine-deps.js';
+
+export function normalizeAccountsForDiff(
+  accounts: MachineAccountsCapabilities | null | undefined,
+): Record<string, unknown> | null {
+  if (accounts == null || typeof accounts !== 'object') return null;
+  const entries = Object.entries(accounts).sort(([a], [b]) => a.localeCompare(b));
+  const out: Record<string, unknown> = Object.create(null);
+  for (const [vendor, slot] of entries) {
+    if (slot == null || typeof slot !== 'object' || !Array.isArray(slot.accounts)) continue;
+    out[vendor] = {
+      ...slot,
+      accounts: slot.accounts.map((entry) => {
+        if (
+          entry == null ||
+          typeof entry !== 'object' ||
+          entry.usage == null ||
+          typeof entry.usage !== 'object'
+        ) {
+          return entry;
+        }
+        const normalizedUsage = Object.fromEntries(
+          Object.entries(entry.usage).filter(([key]) => key !== 'updatedAt'),
+        );
+        return { ...entry, usage: normalizedUsage };
+      }),
+    };
+  }
+  return out;
+}
 
 export function fetchStop(
   deps: { db: Db },
@@ -91,7 +123,7 @@ export function findApiKeyByPlain(db: Db, plain: string) {
     .get();
 }
 
-export { machineRunningCount } from './dispatch-eligibility.js';
+export { machineRunningCount, machineRunningCounts } from './dispatch-eligibility.js';
 
 function synthesizeInstalledAccountSlots(
   row: typeof machine.$inferSelect,
@@ -328,6 +360,7 @@ export function beginMachineStarting(
     type: 'machine_presence',
     machineId: machine.id,
     online: false,
+    facets: ['online'] satisfies MachinePresenceFacet[],
   }));
 }
 
@@ -361,6 +394,7 @@ function notifyRetiredMachines(
       type: 'machine_presence',
       machineId: id,
       online: false,
+      facets: ['online'] satisfies MachinePresenceFacet[],
     }));
   }
 }
@@ -859,24 +893,26 @@ export function markPresence(
     JSON.stringify(merged.githubPush) !== JSON.stringify(row.capabilities?.githubPush);
   const desktopChanged =
     merged !== undefined &&
-    (JSON.stringify(merged.desktop) !== JSON.stringify(row.capabilities?.desktop) ||
-      JSON.stringify(merged.machineTools) !== JSON.stringify(row.capabilities?.machineTools));
+    JSON.stringify(merged.desktop) !== JSON.stringify(row.capabilities?.desktop);
+  const machineToolsChanged =
+    merged !== undefined &&
+    JSON.stringify(merged.machineTools) !== JSON.stringify(row.capabilities?.machineTools);
   const accountsChanged =
     merged !== undefined &&
-    JSON.stringify(merged.accounts) !== JSON.stringify(row.capabilities?.accounts);
-  if (
-    becameOnline ||
-    loginChanged ||
-    computerChanged ||
-    strainChanged ||
-    antigravityChanged ||
-    runtimeUpdateChanged ||
-    githubPushChanged ||
-    desktopChanged ||
-    accountsChanged
-  ) {
+    JSON.stringify(normalizeAccountsForDiff(merged.accounts)) !==
+      JSON.stringify(
+        normalizeAccountsForDiff(previousCapabilities?.accounts ?? row.capabilities?.accounts),
+      );
+  const facets: MachinePresenceFacet[] = [];
+  if (becameOnline) facets.push('online');
+  if (loginChanged || accountsChanged) facets.push('accounts');
+  if (desktopChanged || computerChanged) facets.push('desktop');
+  if (runtimeUpdateChanged || antigravityChanged) facets.push('runtimes');
+  if (machineToolsChanged || githubPushChanged) facets.push('tools');
+  if (strainChanged) facets.push('strain');
+  if (facets.length > 0) {
     const online = admitOnline || row.online;
-    hub.publish(row.teamId, () => ({ type: 'machine_presence', machineId, online }));
+    hub.publish(row.teamId, () => ({ type: 'machine_presence', machineId, online, facets }));
   }
   if (computerChanged) hub.publish(row.teamId, () => ({ type: 'computer.state' }));
   if (githubPushChanged) {
@@ -1048,7 +1084,12 @@ export function markConnected(deps: Pick<MachineDeps, 'db' | 'hub'>, machineId: 
     .run();
   machineOnlineWakeups.notify(machineId);
   if (!row.online) {
-    hub.publish(row.teamId, () => ({ type: 'machine_presence', machineId, online: true }));
+    hub.publish(row.teamId, () => ({
+      type: 'machine_presence',
+      machineId,
+      online: true,
+      facets: ['online'] satisfies MachinePresenceFacet[],
+    }));
   }
 }
 
@@ -1057,7 +1098,12 @@ export function markOffline(deps: Pick<MachineDeps, 'db' | 'hub'>, machineId: st
   const row = db.select().from(machine).where(eq(machine.id, machineId)).get();
   if (!row?.online) return;
   db.update(machine).set({ online: false }).where(eq(machine.id, machineId)).run();
-  hub.publish(row.teamId, () => ({ type: 'machine_presence', machineId, online: false }));
+  hub.publish(row.teamId, () => ({
+    type: 'machine_presence',
+    machineId,
+    online: false,
+    facets: ['online'] satisfies MachinePresenceFacet[],
+  }));
 }
 
 export const MACHINE_STALE_OFFLINE_MS = 150_000;
@@ -1079,7 +1125,12 @@ export function sweepStaleMachines(
       markOffline(deps, machineId);
       continue;
     }
-    deps.hub.publish(row.teamId, () => ({ type: 'machine_presence', machineId, online: false }));
+    deps.hub.publish(row.teamId, () => ({
+      type: 'machine_presence',
+      machineId,
+      online: false,
+      facets: ['online'] satisfies MachinePresenceFacet[],
+    }));
   }
   const stale = db
     .select({ id: machine.id })

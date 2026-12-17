@@ -1,11 +1,13 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
+  type BigIntStats,
   chmodSync,
   existsSync,
   mkdirSync,
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -29,7 +31,7 @@ import {
 import { isLoopbackHost } from '@cairn/shared/loopback';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
-import type { TeamStreamHub } from './events.js';
+import type { MachinePresenceFacet, TeamStreamHub } from './events.js';
 import { builtinModelIds } from './provider-catalog.js';
 
 export const SERVER_HOST_MACHINE_ID = 'server' as const;
@@ -41,6 +43,7 @@ const SESSION_TTL_MS = 300_000;
 const TERMINAL_RETENTION_MS = 300_000;
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX_STARTS = 10;
+const JSON_CACHE_RACILY_CLEAN_MS = 20;
 
 interface ServerVendorCatalogEntry {
   readonly piProviderId: ServerPiProviderId;
@@ -181,10 +184,20 @@ function writeJsonAtomic0600(filePath: string, value: unknown): void {
   renameSync(tmpPath, filePath);
 }
 
+interface CachedJsonFile {
+  readonly ino: bigint;
+  readonly size: bigint;
+  readonly mtimeNs: bigint;
+  readonly ctimeNs: bigint;
+  readonly safeToReuse: boolean;
+  readonly record: Record<string, unknown>;
+}
+
 function readJsonRecord(filePath: string): Record<string, unknown> {
   if (!existsSync(filePath)) return {};
   try {
-    const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as unknown;
+    const raw = readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
+    const parsed = JSON.parse(raw) as unknown;
     if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
       return parsed as Record<string, unknown>;
     }
@@ -494,6 +507,7 @@ export class ServerAccountsManager {
   private vendors: Record<ServerHostVendor, StoredVendorState>;
   private readonly sessionsById = new Map<string, ServerLoginSession>();
   private readonly rateWindows = new Map<string, number[]>();
+  private readonly jsonFileCache = new Map<string, CachedJsonFile>();
 
   constructor(options: ServerAccountsManagerOptions) {
     this.rootDir = join(options.dataDir, 'server-accounts');
@@ -586,6 +600,7 @@ export class ServerAccountsManager {
       type: 'machine_presence',
       machineId: SERVER_HOST_MACHINE_ID,
       online: true,
+      facets: ['accounts'] satisfies MachinePresenceFacet[],
     }));
   }
 
@@ -620,11 +635,53 @@ export class ServerAccountsManager {
     this.rateWindows.set(key, fresh);
   }
 
-  private isAccountConfiguredSync(vendor: ServerHostVendor, accountId: string): boolean {
+  private readCachedJsonRecord(filePath: string): Record<string, unknown> {
+    let st: BigIntStats;
+    try {
+      st = statSync(filePath, { bigint: true });
+    } catch {
+      this.jsonFileCache.delete(filePath);
+      return {};
+    }
+    const cached = this.jsonFileCache.get(filePath);
+    if (
+      cached?.safeToReuse &&
+      cached.ino === st.ino &&
+      cached.size === st.size &&
+      cached.mtimeNs === st.mtimeNs &&
+      cached.ctimeNs === st.ctimeNs
+    ) {
+      return cached.record;
+    }
+    const record = readJsonRecord(filePath);
+    const mtimeMs = Number(st.mtimeNs / 1_000_000n);
+    const safeToReuse = Date.now() - mtimeMs >= JSON_CACHE_RACILY_CLEAN_MS;
+    this.jsonFileCache.set(filePath, {
+      ino: st.ino,
+      size: st.size,
+      mtimeNs: st.mtimeNs,
+      ctimeNs: st.ctimeNs,
+      safeToReuse,
+      record,
+    });
+    return record;
+  }
+
+  private invalidateAccountFiles(vendor: ServerHostVendor, accountId: string): void {
+    const paths = this.accountPaths(vendor, accountId);
+    this.jsonFileCache.delete(paths.authPath);
+    this.jsonFileCache.delete(paths.modelsPath);
+  }
+
+  private isAccountConfiguredSync(
+    vendor: ServerHostVendor,
+    accountId: string,
+    now: number = this.now(),
+  ): boolean {
     const { authPath } = this.accountPaths(vendor, accountId);
-    const parsed = readJsonRecord(authPath);
+    const parsed = this.readCachedJsonRecord(authPath);
     const piProviderId = SERVER_VENDOR_CATALOG[vendor].piProviderId;
-    return isStoredEntryConfigured(parsed[piProviderId], this.now());
+    return isStoredEntryConfigured(parsed[piProviderId], now);
   }
 
   private ensureAccount(
@@ -669,58 +726,32 @@ export class ServerAccountsManager {
   async snapshot(): Promise<MachineAccountsCapabilities> {
     const now = this.now();
     const out: Partial<Record<ServerHostVendor, MachineVendorAccounts>> = {};
-    await Promise.all(
-      SERVER_HOST_VENDORS.map(async (vendor) => {
-        const cur = this.vendors[vendor];
-        const piProviderId = SERVER_VENDOR_CATALOG[vendor].piProviderId;
-        const entries = await Promise.all(
-          cur.order
-            .map((id) => cur.accounts[id])
-            .filter((meta): meta is StoredAccountMeta => meta !== undefined)
-            .map(async (meta): Promise<MachineAccountEntry> => {
-              const paths = this.accountPaths(vendor, meta.id);
-              let configured = false;
-              let statusLabel: string | undefined;
-              if (existsSync(paths.authPath)) {
-                try {
-                  const auth = await this.piProviderAuthFactory(paths);
-                  const st = await auth.status(piProviderId);
-                  configured = st.configured;
-                  statusLabel = st.label;
-                } catch {
-                  configured = this.isAccountConfiguredSync(vendor, meta.id);
-                }
-              }
-              let state: AccountState = configured ? 'signed-in' : 'signed-out';
-              if (
-                state === 'signed-in' &&
-                meta.limitedUntil !== undefined &&
-                meta.limitedUntil > now
-              ) {
-                state = 'limited';
-              }
-              const identity =
-                meta.identity ??
-                (statusLabel !== undefined && statusLabel !== 'OAuth' && statusLabel.trim() !== ''
-                  ? statusLabel.trim()
-                  : undefined);
-              return {
-                id: meta.id,
-                label: meta.label,
-                ...(identity !== undefined ? { identity } : {}),
-                state,
-                paused: meta.paused,
-                ...(meta.limitedUntil !== undefined ? { limitedUntil: meta.limitedUntil } : {}),
-                ...(meta.cooldownUntil !== undefined ? { cooldownUntil: meta.cooldownUntil } : {}),
-              };
-            }),
-        );
-        out[vendor] = {
-          activeAccountId: cur.activeAccountId,
-          accounts: entries,
-        };
-      }),
-    );
+    for (const vendor of SERVER_HOST_VENDORS) {
+      const cur = this.vendors[vendor];
+      const entries: MachineAccountEntry[] = [];
+      for (const id of cur.order) {
+        const meta = cur.accounts[id];
+        if (meta === undefined) continue;
+        const configured = this.isAccountConfiguredSync(vendor, meta.id, now);
+        let state: AccountState = configured ? 'signed-in' : 'signed-out';
+        if (state === 'signed-in' && meta.limitedUntil !== undefined && meta.limitedUntil > now) {
+          state = 'limited';
+        }
+        entries.push({
+          id: meta.id,
+          label: meta.label,
+          ...(meta.identity !== undefined ? { identity: meta.identity } : {}),
+          state,
+          paused: meta.paused,
+          ...(meta.limitedUntil !== undefined ? { limitedUntil: meta.limitedUntil } : {}),
+          ...(meta.cooldownUntil !== undefined ? { cooldownUntil: meta.cooldownUntil } : {}),
+        });
+      }
+      out[vendor] = {
+        activeAccountId: cur.activeAccountId,
+        accounts: entries,
+      };
+    }
     return out;
   }
 
@@ -752,6 +783,7 @@ export class ServerAccountsManager {
       if (isFresh) {
         rmSync(this.accountDir(vendor, targetAccountId), { recursive: true, force: true });
       }
+      this.invalidateAccountFiles(vendor, targetAccountId);
       this.publishLoginState(active);
       this.scheduleSessionCleanup(active, TERMINAL_RETENTION_MS);
     }, params.sessionTtlMs ?? SESSION_TTL_MS);
@@ -792,6 +824,7 @@ export class ServerAccountsManager {
       if (isFresh) {
         rmSync(accountDir, { recursive: true, force: true });
       }
+      this.invalidateAccountFiles(vendor, targetAccountId);
     };
     ensureDir0700(accountDir);
     const paths = this.accountPaths(vendor, targetAccountId);
@@ -873,6 +906,7 @@ export class ServerAccountsManager {
       }
       if (existsSync(paths.authPath)) chmodSync(paths.authPath, 0o600);
       if (existsSync(paths.modelsPath)) chmodSync(paths.modelsPath, 0o600);
+      this.invalidateAccountFiles(vendor, targetAccountId);
       const identity =
         status.label !== undefined && status.label !== 'OAuth' && status.label.trim() !== ''
           ? status.label.trim()
@@ -1030,6 +1064,7 @@ export class ServerAccountsManager {
       accounts: restAccounts,
     };
     rmSync(this.accountDir(vendor, accountId), { recursive: true, force: true });
+    this.invalidateAccountFiles(vendor, accountId);
     this.saveState();
     this.onAccountsChanged?.();
     this.publishPresence(teamId);
@@ -1048,11 +1083,11 @@ export class ServerAccountsManager {
       if (meta.cooldownUntil !== undefined && meta.cooldownUntil > now) continue;
       const catalog = SERVER_VENDOR_CATALOG[vendor];
       const paths = this.accountPaths(vendor, meta.id);
-      const authFile = readJsonRecord(paths.authPath);
+      const authFile = this.readCachedJsonRecord(paths.authPath);
       const authEntry = authFile[catalog.piProviderId];
       if (!isStoredEntryConfigured(authEntry, now)) continue;
 
-      const modelsFile = readJsonRecord(paths.modelsPath);
+      const modelsFile = this.readCachedJsonRecord(paths.modelsPath);
       const providersMap =
         modelsFile.providers !== null &&
         typeof modelsFile.providers === 'object' &&

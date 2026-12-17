@@ -8,6 +8,7 @@ import {
   pairBodySchema,
   REMOTE_DESCRIPTOR_VERSION,
   type RemoteDescriptor,
+  type TailscaleAccess,
   tailnetBootstrapRetryBodySchema,
   tailnetBootstrapStartBodySchema,
 } from '@cairn/shared';
@@ -17,6 +18,7 @@ import { conditionalGet } from './lib/conditional-get.js';
 import { HttpError, parseWith } from './lib/errors.js';
 import {
   buildRemoteRoutes,
+  createCachedTailscaleBinaryProbeReader,
   createCachedTailscaleServeReader,
   probeTailscaleBinary,
   readTailscaleServeStatus,
@@ -27,7 +29,7 @@ import { pairedDeviceIdOf } from './lib/token-auth.js';
 import { jsonBody, zodJson } from './routes-helpers.js';
 import { requestIsSecure, setAuthCookie } from './services/browser-session.js';
 import { submitFeedbackReport } from './services/feedback.js';
-import { browseLanHosts } from './services/mdns.js';
+import { browseLanHosts, createCachedLanHostsBrowser } from './services/mdns.js';
 import {
   issuePairingGrant,
   listPairedDevices,
@@ -53,7 +55,41 @@ export function createRemoteRoutes(ctx: AppContext) {
   const FEEDBACK_WINDOW_MS = 60_000;
   const FEEDBACK_MAX_PER_WINDOW = 10;
   const feedbackHits = new Map<string, number[]>();
-  const defaultTailscaleServeStatus = createCachedTailscaleServeReader(readTailscaleServeStatus);
+  const tailscaleServeReader = createCachedTailscaleServeReader(
+    remote?.tailscaleServeStatus ?? readTailscaleServeStatus,
+  );
+  const tailscaleBinaryProbeReader = createCachedTailscaleBinaryProbeReader(
+    remote?.tailscaleBinaryProbe ?? probeTailscaleBinary,
+  );
+  const lanHostsBrowser = createCachedLanHostsBrowser(remote?.browseLanHosts ?? browseLanHosts);
+  const isRefreshRequest = (query: (name: string) => string | undefined): boolean =>
+    query('refresh') === '1' || query('refresh') === 'true';
+
+  const readTailscaleAccess = async (bypassCache: boolean): Promise<TailscaleAccess> => {
+    if (remote === undefined) {
+      return resolveTailscaleAccess({ listenHost: '127.0.0.1', listenPort: 0, interfaces: {} });
+    }
+    if (bypassCache) {
+      tailscaleServeReader.invalidate();
+      tailscaleBinaryProbeReader.invalidate();
+    }
+    const tailscaleServeJson = await tailscaleServeReader();
+    const routeInputs = {
+      listenHost: remote.listenHost,
+      listenPort: remote.listenPort,
+      interfaces: (remote.networkInterfaces ?? networkInterfaces)(),
+      tailscaleServeJson,
+    };
+    const readyAccess = resolveTailscaleAccess(routeInputs);
+    if (readyAccess.state === 'ready') return readyAccess;
+    const binaryProbe =
+      remote.tailscaleBinaryProbe !== undefined
+        ? await tailscaleBinaryProbeReader()
+        : remote.tailscaleServeStatus !== undefined
+          ? { installed: tailscaleServeJson !== null, connected: tailscaleServeJson !== null }
+          : await tailscaleBinaryProbeReader();
+    return resolveTailscaleAccess(routeInputs, binaryProbe);
+  };
 
   const routes = new Hono()
     .get('/api/remote/descriptor', (c) => {
@@ -88,12 +124,10 @@ export function createRemoteRoutes(ctx: AppContext) {
     .get('/api/remote/routes', async (c) => {
       const r = reqRemote();
       c.header('cache-control', 'no-store');
-      let tailscaleServeJson: string | null = null;
-      try {
-        tailscaleServeJson = await (r.tailscaleServeStatus ?? defaultTailscaleServeStatus)();
-      } catch {
-        tailscaleServeJson = null;
+      if (isRefreshRequest((name) => c.req.query(name))) {
+        tailscaleServeReader.invalidate();
       }
+      const tailscaleServeJson = await tailscaleServeReader();
       const remoteRoutes = buildRemoteRoutes(r.environmentId, {
         listenHost: r.listenHost,
         listenPort: r.listenPort,
@@ -104,64 +138,20 @@ export function createRemoteRoutes(ctx: AppContext) {
     })
     .get('/api/remote/tailscale', async (c) => {
       c.header('cache-control', 'no-store');
-      if (remote === undefined) {
-        return c.json(
-          resolveTailscaleAccess({ listenHost: '127.0.0.1', listenPort: 0, interfaces: {} }),
-        );
-      }
-      let tailscaleServeJson: string | null = null;
-      try {
-        tailscaleServeJson = await (remote.tailscaleServeStatus ?? defaultTailscaleServeStatus)();
-      } catch {
-        tailscaleServeJson = null;
-      }
-      const routeInputs = {
-        listenHost: remote.listenHost,
-        listenPort: remote.listenPort,
-        interfaces: (remote.networkInterfaces ?? networkInterfaces)(),
-        tailscaleServeJson,
-      };
-      const readyAccess = resolveTailscaleAccess(routeInputs);
-      if (readyAccess.state === 'ready') return c.json(readyAccess);
-      const binaryProbe =
-        remote.tailscaleServeStatus !== undefined
-          ? { installed: tailscaleServeJson !== null, connected: tailscaleServeJson !== null }
-          : await probeTailscaleBinary();
-      return c.json(resolveTailscaleAccess(routeInputs, binaryProbe));
+      return c.json(await readTailscaleAccess(isRefreshRequest((name) => c.req.query(name))));
     })
     .post('/api/remote/tailscale', async (c) => {
       requireTokenAuthEnabled();
       c.header('cache-control', 'no-store');
-      if (remote === undefined) {
-        return c.json(
-          resolveTailscaleAccess({ listenHost: '127.0.0.1', listenPort: 0, interfaces: {} }),
-        );
-      }
-      let tailscaleServeJson: string | null = null;
-      try {
-        tailscaleServeJson = await (remote.tailscaleServeStatus ?? defaultTailscaleServeStatus)();
-      } catch {
-        tailscaleServeJson = null;
-      }
-      const routeInputs = {
-        listenHost: remote.listenHost,
-        listenPort: remote.listenPort,
-        interfaces: (remote.networkInterfaces ?? networkInterfaces)(),
-        tailscaleServeJson,
-      };
-      const readyAccess = resolveTailscaleAccess(routeInputs);
-      if (readyAccess.state === 'ready') return c.json(readyAccess);
-      const binaryProbe =
-        remote.tailscaleServeStatus !== undefined
-          ? { installed: tailscaleServeJson !== null, connected: tailscaleServeJson !== null }
-          : await probeTailscaleBinary();
-      return c.json(resolveTailscaleAccess(routeInputs, binaryProbe));
+      return c.json(await readTailscaleAccess(true));
     })
     .get('/api/remote/lan/hosts', async (c) => {
       const r = reqRemote();
       c.header('cache-control', 'no-store');
-      const browse = r.browseLanHosts ?? browseLanHosts;
-      const hosts = await browse({ selfInstanceId: r.environmentId });
+      if (isRefreshRequest((name) => c.req.query(name))) {
+        lanHostsBrowser.invalidate();
+      }
+      const hosts = await lanHostsBrowser({ selfInstanceId: r.environmentId });
       return c.json({ hosts, selfInstanceId: r.environmentId });
     })
     .get('/api/remote/tailnet/peers', async (c) => {

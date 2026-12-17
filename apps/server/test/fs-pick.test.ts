@@ -2,7 +2,13 @@ import { execFileSync, spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest';
 import { HttpError } from '../src/lib/errors.js';
-import { killInFlightPick, pickFolder, probeGuiSession } from '../src/services/fs-pick.js';
+import {
+  GUI_PROBE_TIMEOUT_MS,
+  GUI_PROBE_TTL_MS,
+  killInFlightPick,
+  pickFolder,
+  probeGuiSession,
+} from '../src/services/fs-pick.js';
 import { bootServer, req } from './helpers.js';
 
 vi.mock('node:child_process', async (importOriginal) => {
@@ -102,6 +108,7 @@ describe('services/fs-pick unit paths', () => {
       aquaChild.emit('close', 0);
       expect(await aquaPromise).toBe(true);
 
+      killInFlightPick();
       const bgChild = makeFakeChild();
       mockedSpawn.mockReturnValueOnce(bgChild as never);
       const bgPromise = probeGuiSession();
@@ -109,6 +116,7 @@ describe('services/fs-pick unit paths', () => {
       bgChild.emit('close', 0);
       expect(await bgPromise).toBe(false);
 
+      killInFlightPick();
       const errChild = makeFakeChild();
       mockedSpawn.mockReturnValueOnce(errChild as never);
       const errPromise = probeGuiSession();
@@ -139,7 +147,6 @@ describe('services/fs-pick unit paths', () => {
       okChild.emit('close', 0);
       expect(await okPromise).toBe('/Users/test/repo');
 
-      queueAqua();
       const cancelChild = makeFakeChild();
       mockedSpawn.mockReturnValueOnce(cancelChild as never);
       const cancelPromise = pickFolder('zh');
@@ -148,7 +155,6 @@ describe('services/fs-pick unit paths', () => {
       cancelChild.emit('close', 0);
       expect(await cancelPromise).toBeNull();
 
-      queueAqua();
       const stderrChild = makeFakeChild();
       mockedSpawn.mockReturnValueOnce(stderrChild as never);
       const stderrPromise = pickFolder('en');
@@ -161,7 +167,6 @@ describe('services/fs-pick unit paths', () => {
         message: 'folder pick failed: osascript boom',
       });
 
-      queueAqua();
       const outErrChild = makeFakeChild();
       mockedSpawn.mockReturnValueOnce(outErrChild as never);
       const outErrPromise = pickFolder('en');
@@ -174,7 +179,6 @@ describe('services/fs-pick unit paths', () => {
         message: 'folder pick failed: ERR:-1700',
       });
 
-      queueAqua();
       const emptyErrChild = makeFakeChild();
       mockedSpawn.mockReturnValueOnce(emptyErrChild as never);
       const emptyErrPromise = pickFolder('en');
@@ -209,7 +213,6 @@ describe('services/fs-pick unit paths', () => {
       const firstPromise = pickFolder('en');
       await new Promise((r) => setTimeout(r, 0));
 
-      queueAqua();
       await expect(pickFolder('en')).rejects.toMatchObject({
         status: 409,
         reason: 'busy',
@@ -248,6 +251,59 @@ describe('services/fs-pick unit paths', () => {
       });
     } finally {
       restore();
+    }
+  });
+
+  test('probeGuiSession caches results for 60s, deduplicates concurrent probes, and refreshes after TTL', async () => {
+    const restore = setPlatform('darwin');
+    vi.useFakeTimers();
+    try {
+      const firstChild = makeFakeChild();
+      mockedSpawn.mockReturnValueOnce(firstChild as never);
+      const p1 = probeGuiSession();
+      const p2 = probeGuiSession();
+      expect(mockedSpawn).toHaveBeenCalledTimes(1);
+      firstChild.stdout.emit('data', Buffer.from('Aqua\n'));
+      firstChild.emit('close', 0);
+      expect(await Promise.all([p1, p2])).toEqual([true, true]);
+
+      await vi.advanceTimersByTimeAsync(GUI_PROBE_TTL_MS - 1);
+      expect(await probeGuiSession()).toBe(true);
+      expect(mockedSpawn).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(1);
+      const secondChild = makeFakeChild();
+      mockedSpawn.mockReturnValueOnce(secondChild as never);
+      const refreshed = probeGuiSession();
+      secondChild.stdout.emit('data', Buffer.from('Background\n'));
+      secondChild.emit('close', 0);
+      expect(await refreshed).toBe(false);
+      expect(mockedSpawn).toHaveBeenCalledTimes(2);
+    } finally {
+      restore();
+    }
+  });
+
+  test('probeGuiSession kills hung launchctl with SIGKILL after 1500ms and non-darwin does not poison darwin cache', async () => {
+    const restoreLinux = setPlatform('linux');
+    try {
+      expect(await probeGuiSession()).toBe(false);
+    } finally {
+      restoreLinux();
+    }
+
+    const restoreDarwin = setPlatform('darwin');
+    vi.useFakeTimers();
+    try {
+      const hung = makeFakeChild();
+      mockedSpawn.mockReturnValueOnce(hung as never);
+      const probePromise = probeGuiSession();
+      await vi.advanceTimersByTimeAsync(GUI_PROBE_TIMEOUT_MS);
+      expect(hung.kill).toHaveBeenCalledWith('SIGKILL');
+      expect(await probePromise).toBe(false);
+      expect(mockedSpawn).toHaveBeenCalledTimes(1);
+    } finally {
+      restoreDarwin();
     }
   });
 });

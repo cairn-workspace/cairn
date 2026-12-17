@@ -3,14 +3,26 @@ import { type Locale, uiText } from '@cairn/shared';
 import { HttpError } from '../lib/errors.js';
 
 const WATCHDOG_MS = 10 * 60 * 1000;
+export const GUI_PROBE_TTL_MS = 60_000;
+export const GUI_PROBE_TIMEOUT_MS = 1_500;
 
 let inFlight: ChildProcess | null = null;
+let guiProbeCache: { value: boolean; at: number } | null = null;
+let guiProbeInFlight: Promise<boolean> | null = null;
+let guiProbeGeneration = 0;
+
+function resetGuiSessionProbeCache(): void {
+  guiProbeGeneration += 1;
+  guiProbeCache = null;
+  guiProbeInFlight = null;
+}
 
 export function killInFlightPick(): void {
   if (inFlight !== null) {
     inFlight.kill('SIGKILL');
     inFlight = null;
   }
+  resetGuiSessionProbeCache();
 }
 
 function appleScriptLiteral(value: string): string {
@@ -19,15 +31,46 @@ function appleScriptLiteral(value: string): string {
 
 export function probeGuiSession(): Promise<boolean> {
   if (process.platform !== 'darwin') return Promise.resolve(false);
-  return new Promise((resolve) => {
+  const now = Date.now();
+  if (
+    guiProbeCache !== null &&
+    now >= guiProbeCache.at &&
+    now - guiProbeCache.at < GUI_PROBE_TTL_MS
+  ) {
+    return Promise.resolve(guiProbeCache.value);
+  }
+  if (guiProbeInFlight !== null) return guiProbeInFlight;
+  const runGeneration = guiProbeGeneration;
+  const run = new Promise<boolean>((resolve) => {
     const child = spawn('launchctl', ['managername']);
+    let settled = false;
     let out = '';
+    const finish = (value: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (guiProbeGeneration === runGeneration) {
+        guiProbeCache = { value, at: Date.now() };
+      }
+      resolve(value);
+    };
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      finish(false);
+    }, GUI_PROBE_TIMEOUT_MS);
+    timer.unref?.();
     child.stdout.on('data', (d: Buffer) => {
       out += d.toString();
     });
-    child.on('error', () => resolve(false));
-    child.on('close', () => resolve(out.trim() === 'Aqua'));
+    child.on('error', () => finish(false));
+    child.on('close', () => finish(out.trim() === 'Aqua'));
+  }).finally(() => {
+    if (guiProbeInFlight === run) {
+      guiProbeInFlight = null;
+    }
   });
+  guiProbeInFlight = run;
+  return run;
 }
 
 export async function pickFolder(locale: Locale = 'zh'): Promise<string | null> {

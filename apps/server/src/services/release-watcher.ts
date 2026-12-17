@@ -8,8 +8,7 @@ import type { Logger } from 'pino';
 import type { Db } from '../db/client.js';
 import {
   type HostUpdateContext,
-  readHostRollbackNotice,
-  readHostUpdateStatus,
+  readHostUpdateState,
   readServerVersionInfo,
   requestHostUpdate,
 } from './server-version.js';
@@ -112,10 +111,12 @@ export function createReleaseWatcher(opts: {
     if (!isServerVersionNewer(latest, current)) return latest;
 
     const now = opts.hostUpdate?.now?.() ?? Date.now();
-    const status = readHostUpdateStatus(opts.homeDir, env, now);
+    const { updater: status, rollbackNotice: rollback } = readHostUpdateState(
+      opts.homeDir,
+      env,
+      now,
+    );
     if (!status.supported) return latest;
-
-    const rollback = readHostRollbackNotice(opts.homeDir);
     if (rollback !== null && rollback.failedVersion === latest) return latest;
 
     try {

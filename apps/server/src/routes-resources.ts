@@ -11,6 +11,7 @@ import {
   desiredHarnessVersionsSchema,
   githubReposResponseSchema,
   importSkillBodySchema,
+  isComposioSecretName,
   isDeprecatedPresetModel,
   lockSkillBodySchema,
   managedUpdateRuntimeSchema,
@@ -77,6 +78,7 @@ import { listTeamMachines, listTeamSkills, withSkillSource } from './services/bo
 import { AUTH_COOKIE } from './services/browser-session.js';
 import {
   deleteComposioKey,
+  invalidateComposioToolkitCache,
   readComposioKey,
   saveComposioKey,
   verifyComposioKey,
@@ -93,6 +95,7 @@ import {
   setTeamDesiredHarnessVersions,
 } from './services/desired-harness-versions.js';
 import { planDocumentDiff } from './services/documents.js';
+import type { MachinePresenceFacet } from './services/events.js';
 import { probeGuiSession } from './services/fs-pick.js';
 import {
   deleteGithubConnection,
@@ -250,7 +253,7 @@ export function createResourceRoutes(ctx: AppContext) {
   });
 
   const sub1 = new Hono()
-    .get('/api/teams/:id/mcp-servers', (c) => {
+    .get('/api/teams/:id/mcp-servers', conditionalGet(), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(listMcpServers({ mcpConfigPath: ctx.mcpConfigPath, db: ctx.db }, teamId));
     })
@@ -484,6 +487,7 @@ export function createResourceRoutes(ctx: AppContext) {
         type: 'machine_presence',
         machineId: row.id,
         online: row.online,
+        facets: ['desktop'] satisfies MachinePresenceFacet[],
       }));
       return c.json({ ok: true as const }, 202);
     })
@@ -560,7 +564,7 @@ export function createResourceRoutes(ctx: AppContext) {
       return c.body(null, 204);
     })
 
-    .get('/api/capabilities', async (c) => {
+    .get('/api/capabilities', conditionalGet(), async (c) => {
       return c.json(
         capabilitiesResponseSchema.parse({
           thinkingLevels: THINKING_LEVELS,
@@ -691,7 +695,7 @@ export function createResourceRoutes(ctx: AppContext) {
       return c.json({ id: c.req.param('sid'), locked: body.locked });
     })
 
-    .get('/api/teams/:id/archived-skills', (c) => {
+    .get('/api/teams/:id/archived-skills', conditionalGet(), (c) => {
       requireTeam(ctx, c.req.param('id'));
       return c.json(listArchivedSkills(ctx.db, ctx.skillsDir));
     })
@@ -782,7 +786,7 @@ export function createResourceRoutes(ctx: AppContext) {
       return c.json(outcome);
     })
 
-    .get('/api/teams/:id/skills/:sid', (c) => {
+    .get('/api/teams/:id/skills/:sid', conditionalGet(), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const resolved = resolveTeamSkill(ctx, c.req.param('sid'));
       if (!resolved) throw notFound(`skill ${c.req.param('sid')}`);
@@ -801,7 +805,7 @@ export function createResourceRoutes(ctx: AppContext) {
       });
     })
 
-    .get('/api/teams/:id/skills/:sid/file', (c) => {
+    .get('/api/teams/:id/skills/:sid/file', conditionalGet(), (c) => {
       requireTeam(ctx, c.req.param('id'));
       const resolved = resolveTeamSkill(ctx, c.req.param('sid'));
       if (!resolved) throw notFound(`skill ${c.req.param('sid')}`);
@@ -857,7 +861,7 @@ export function createResourceRoutes(ctx: AppContext) {
   const keysvc = { db: ctx.db, box: ctx.secretBox };
 
   const sub7 = new Hono()
-    .get('/api/teams/:id/machines/:mid/accounts', async (c) => {
+    .get('/api/teams/:id/machines/:mid/accounts', conditionalGet(), async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json({
         accounts: await getMachineAccountsSnapshot(ctx, teamId, c.req.param('mid')),
@@ -1237,6 +1241,7 @@ export function createResourceRoutes(ctx: AppContext) {
         type: 'machine_presence',
         machineId: pushedMachines[0] ?? '',
         online: true,
+        facets: ['runtimes'] satisfies MachinePresenceFacet[],
       }));
       return c.json({ desiredHarnessVersions, pushedMachines });
     })
@@ -1262,12 +1267,16 @@ export function createResourceRoutes(ctx: AppContext) {
       return c.json({ ok: true as const, machineId: target.id, desiredHarnessVersions });
     })
 
-    .get('/api/teams/:id/acp/registry', async (c) => {
-      requireTeam(ctx, c.req.param('id'));
-      const forceRefresh = c.req.query('refresh') === '1' || c.req.query('refresh') === 'true';
-      const snapshot = await getAcpRegistryService().getSnapshot({ forceRefresh });
-      return c.json(snapshot);
-    })
+    .get(
+      '/api/teams/:id/acp/registry',
+      conditionalGet({ volatileJsonKeys: ['fetchedAt', 'source'] }),
+      async (c) => {
+        requireTeam(ctx, c.req.param('id'));
+        const forceRefresh = c.req.query('refresh') === '1' || c.req.query('refresh') === 'true';
+        const snapshot = await getAcpRegistryService().getSnapshot({ forceRefresh });
+        return c.json(snapshot);
+      },
+    )
 
     .post('/api/teams/:id/machines/:machineId/acp/agents', zodJson(acpAgentSpecSchema), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
@@ -1490,7 +1499,7 @@ export function createResourceRoutes(ctx: AppContext) {
       }
     })
 
-    .get('/api/teams/:id/github/connection', (c) => {
+    .get('/api/teams/:id/github/connection', conditionalGet(), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(readGithubConnectionStatus({ db: ctx.db, box: ctx.secretBox }, teamId));
     })
@@ -1591,7 +1600,7 @@ export function createResourceRoutes(ctx: AppContext) {
       );
     })
 
-    .get('/api/teams/:id/mcp-connectors/directory', (c) => {
+    .get('/api/teams/:id/mcp-connectors/directory', conditionalGet(), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json({
         remoteMcp: REMOTE_MCP_DIRECTORY,
@@ -1599,7 +1608,7 @@ export function createResourceRoutes(ctx: AppContext) {
       });
     })
 
-    .get('/api/teams/:id/mcp-connectors/composio', async (c) => {
+    .get('/api/teams/:id/mcp-connectors/composio', conditionalGet(), async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(await listComposioApps(composioDeps(), teamId));
     })
@@ -1630,7 +1639,7 @@ export function createResourceRoutes(ctx: AppContext) {
       return c.json(await completeComposioApp(composioDeps(), teamId, c.req.param('cid')));
     })
 
-    .get('/api/teams/:id/mcp-connectors', (c) => {
+    .get('/api/teams/:id/mcp-connectors', conditionalGet(), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(listMcpConnectors(mcpDeps(), teamId));
     })
@@ -1734,7 +1743,7 @@ export function createResourceRoutes(ctx: AppContext) {
       return c.body(null, 204);
     })
 
-    .get('/api/teams/:id/mcp-connectors/github', (c) => {
+    .get('/api/teams/:id/mcp-connectors/github', conditionalGet(), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(githubConnectorAvailability(mcpDeps(), teamId));
     })
@@ -1829,19 +1838,34 @@ export function createResourceRoutes(ctx: AppContext) {
         ...(body.delivery !== undefined ? { delivery: body.delivery } : {}),
         ...(body.http !== undefined ? { http: body.http } : {}),
       });
+      if (isComposioSecretName(record.name)) {
+        invalidateComposioToolkitCache(ctx.db, teamId);
+      }
       return c.json(record, 201);
     })
 
     .patch('/api/teams/:id/secrets/:sid', zodJson(patchSecretBodySchema), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
-      return c.json(updateSecret(keysvc, teamId, c.req.param('sid'), body));
+      const hadComposioKey = readComposioKey(composioDeps().composio, teamId) !== null;
+      const updated = updateSecret(keysvc, teamId, c.req.param('sid'), body);
+      if (
+        isComposioSecretName(updated.name) ||
+        (hadComposioKey && readComposioKey(composioDeps().composio, teamId) === null)
+      ) {
+        invalidateComposioToolkitCache(ctx.db, teamId);
+      }
+      return c.json(updated);
     })
 
     .delete('/api/teams/:id/secrets/:sid', (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
+      const hadComposioKey = readComposioKey(composioDeps().composio, teamId) !== null;
       if (!deleteSecret(keysvc, teamId, c.req.param('sid'))) {
         throw notFound(`secret ${c.req.param('sid')}`);
+      }
+      if (hadComposioKey && readComposioKey(composioDeps().composio, teamId) === null) {
+        invalidateComposioToolkitCache(ctx.db, teamId);
       }
       return c.body(null, 204);
     })

@@ -57,6 +57,7 @@ import {
   getTodoRow as getRow,
   getTodo,
   type TodoDeps,
+  type TodoRecordOptions,
   type TodoRow,
   toTodoRecord,
   toTodoRecords,
@@ -64,7 +65,16 @@ import {
 import { insertGateAnnouncement } from './transcript.js';
 import { cancelPendingWorkerQuestions } from './worker-question-store.js';
 
-export { abandonsQuestions, childrenOfTodo, getTodo, type TodoDeps, toTodoRecord, toTodoRecords };
+export {
+  abandonsQuestions,
+  childrenOfTodo,
+  getTodo,
+  type TodoDeps,
+  type TodoRecordOptions,
+  type TodoRow,
+  toTodoRecord,
+  toTodoRecords,
+};
 
 function notifyPhaseEntry(
   deps: TodoDeps,

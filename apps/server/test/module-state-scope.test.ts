@@ -47,6 +47,22 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/model-liveness.ts:catalogCache':
     'probe cache keyed on teamId+provider; teamIds are unique per database',
   'apps/server/src/services/model-liveness.ts:minProbeCache': 'same teamId-keyed probe cache',
+  'apps/server/src/services/model-liveness.ts:catalogAttemptAt':
+    'same teamId+provider-keyed catalog refresh attempt timestamps',
+  'apps/server/src/services/model-liveness.ts:inFlightCatalogRefreshes':
+    'same teamId+provider-keyed single-flight catalog refresh deduplication',
+  'apps/server/src/services/model-liveness.ts:cacheKeyGenerations':
+    'same teamId+provider-keyed cache invalidation generation counters',
+  'apps/server/src/services/model-liveness.ts:teamGenerations':
+    'same teamId-keyed cache invalidation generation counters',
+  'apps/server/src/services/oar-stream-tail-cache.ts:tailCache':
+    'bounded LRU stat-validated cache of OAR .jsonl stream tails keyed on resolved filesystem path',
+  'apps/server/src/services/skill-source-store.ts:skillSourcesCache':
+    'bounded LRU stat-validated cache of skill-sources.json files keyed on resolved filesystem path',
+  'apps/server/src/services/skills.ts:skillScanCache':
+    'bounded LRU stat-validated cache of local skill directory scans keyed on resolved filesystem path',
+  'apps/server/src/services/skills.ts:skillHashCache':
+    'bounded LRU stat-validated cache of skill directory content digests keyed on resolved filesystem path',
   'apps/server/src/services/push.ts:GONE_STATUSES': 'constant lookup table',
   'apps/server/src/services/report-turn.ts:REPORT_OPEN_TOOLS': 'constant lookup table',
   'apps/daemon/src/runtime/acp/adapter.ts:ACP_UNSUPPORTED_CLIENT_METHODS': 'constant lookup table',

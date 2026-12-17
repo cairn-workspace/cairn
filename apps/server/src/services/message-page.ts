@@ -1,10 +1,11 @@
 import {
   type AgentTodoItem,
   agentTodoOfContent,
+  QUICK_REPLIES_ROW_ID_PREFIX,
   quickRepliesRowId,
   transcriptPromptRowId,
 } from '@cairn/shared';
-import { and, desc, eq, inArray, lt, lte, or, type SQL, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, lt, lte, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { chiefMessage, chiefThread, coordinatorInput, message } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
@@ -55,7 +56,7 @@ function chiefMessagesWithTurnBoundaries(
           .from(chiefMessage)
           .where(and(eq(chiefMessage.threadId, threadId), eq(chiefMessage.id, query.before)))
           .get()?.createdAt ?? last.createdAt);
-  const turns = db
+  const rangeTurns = db
     .select({
       id: coordinatorInput.stepId,
       createdAt: coordinatorInput.createdAt,
@@ -67,18 +68,46 @@ function chiefMessagesWithTurnBoundaries(
       and(
         eq(coordinatorInput.threadId, threadId),
         eq(coordinatorInput.kind, 'initial'),
-        or(
-          lte(coordinatorInput.createdAt, ceiling),
-          query.before === undefined ? eq(coordinatorInput.state, 'pending') : undefined,
-        ),
+        gt(coordinatorInput.createdAt, first.createdAt),
+        query.before === undefined
+          ? or(lte(coordinatorInput.createdAt, ceiling), eq(coordinatorInput.state, 'pending'))
+          : lte(coordinatorInput.createdAt, ceiling),
       ),
     )
     .all();
-  const boundedTurns = turns.filter(
-    (turn) =>
-      turn.createdAt > first.createdAt ||
-      messages.some((row) => writtenDuringTurn(row.id, turn.id)),
-  );
+  const candidateStepIds = candidateStepIdsFor(messages);
+  const matchedEarlierTurns: typeof rangeTurns = [];
+  const stepIdChunk = 500;
+  for (let offset = 0; offset < candidateStepIds.length; offset += stepIdChunk) {
+    const chunk = candidateStepIds.slice(offset, offset + stepIdChunk);
+    const matched = db
+      .select({
+        id: coordinatorInput.stepId,
+        threadId: coordinatorInput.threadId,
+        createdAt: coordinatorInput.createdAt,
+        content: coordinatorInput.content,
+        state: coordinatorInput.state,
+      })
+      .from(coordinatorInput)
+      .where(and(eq(coordinatorInput.kind, 'initial'), inArray(coordinatorInput.stepId, chunk)))
+      .all();
+    for (const row of matched) {
+      if (
+        row.threadId === threadId &&
+        row.createdAt <= first.createdAt &&
+        (row.createdAt <= ceiling || (query.before === undefined && row.state === 'pending')) &&
+        messages.some((msg) => writtenDuringTurn(msg.id, row.id))
+      ) {
+        matchedEarlierTurns.push({
+          id: row.id,
+          createdAt: row.createdAt,
+          content: row.content,
+          state: row.state,
+        });
+      }
+    }
+  }
+  const boundedTurns = [...rangeTurns, ...matchedEarlierTurns];
   if (boundedTurns.length === 0) return messages;
   const present = new Set(
     db
@@ -144,6 +173,22 @@ function chiefMessagesWithTurnBoundaries(
     }
     return 0;
   });
+}
+
+function candidateStepIdsFor(messages: readonly { id: string }[]): string[] {
+  const ids = new Set<string>();
+  for (const row of messages) {
+    if (row.id.startsWith(QUICK_REPLIES_ROW_ID_PREFIX)) {
+      const stepId = row.id.slice(QUICK_REPLIES_ROW_ID_PREFIX.length);
+      if (stepId !== '') ids.add(stepId);
+    }
+    let idx = row.id.indexOf('-');
+    while (idx !== -1) {
+      if (idx > 0) ids.add(row.id.slice(0, idx));
+      idx = row.id.indexOf('-', idx + 1);
+    }
+  }
+  return [...ids];
 }
 
 function writtenDuringTurn(messageId: string, stepId: string): boolean {

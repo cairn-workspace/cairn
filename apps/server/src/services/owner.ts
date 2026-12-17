@@ -30,6 +30,7 @@ export {
   ownerOf,
   ownershipHandoffEventId,
   ownershipOf,
+  ownershipsOf,
   rescheduleOwnershipHandoff,
   sectionOf,
   TASKS_RECENT_MS,

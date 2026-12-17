@@ -18,7 +18,11 @@ import {
   antigravityUsesHostLogin,
   runtimeGatePasses,
 } from '../dispatch-eligibility.js';
-import { coordinatorProfile } from '../routing-rules.js';
+import {
+  coordinatorProfile,
+  type RouteProfile,
+  type TeamRoutingSnapshot,
+} from '../routing-rules.js';
 import { coordinatorRecordOf, getChiefThread, toChiefRecord, turnErrorOf } from './helpers.js';
 
 function refreshWatches(deps: ChiefDeps, watches: ChiefWatch[]): ChiefWatch[] {
@@ -32,7 +36,22 @@ function refreshWatches(deps: ChiefDeps, watches: ChiefWatch[]): ChiefWatch[] {
   });
 }
 
-function chiefOrchestration(deps: ChiefDeps, teamId: string): ChiefGetResponse['orchestration'] {
+function machineByIdWithSnapshot(
+  db: Db,
+  machineId: string,
+  snapshot?: TeamRoutingSnapshot,
+): typeof machine.$inferSelect | undefined {
+  const found = snapshot?.machines?.find((row) => row.id === machineId);
+  if (found !== undefined) return found;
+  return db.select().from(machine).where(eq(machine.id, machineId)).get();
+}
+
+function chiefOrchestration(
+  deps: ChiefDeps,
+  teamId: string,
+  precomputedProfile?: RouteProfile | null,
+  snapshot?: TeamRoutingSnapshot,
+): ChiefGetResponse['orchestration'] {
   // Pending/consumed coordinator inputs replace the retired chief step queue as the source of
   // queued and running Coordinator turns.
   const rows = deps.db
@@ -47,7 +66,10 @@ function chiefOrchestration(deps: ChiefDeps, teamId: string): ChiefGetResponse['
       ),
     )
     .all();
-  const agentRow = coordinatorProfile(deps.db, teamId);
+  const agentRow =
+    precomputedProfile !== undefined
+      ? precomputedProfile
+      : coordinatorProfile(deps.db, teamId, null, null, snapshot);
   const home = agentRow?.machineId ?? null;
   const counts = new Map<string, { running: number; waiting: number }>();
   const bump = (machineId: string): { running: number; waiting: number } => {
@@ -58,19 +80,27 @@ function chiefOrchestration(deps: ChiefDeps, teamId: string): ChiefGetResponse['
     }
     return entry;
   };
+  let homeMachineLoaded = false;
+  let homeMachineRow: typeof machine.$inferSelect | undefined;
+  let hostLoginLoaded = false;
+  let hostLogin = false;
   for (const row of rows) {
     if (home === null) continue;
     if (row.state === 'consumed' || row.activeRun !== null) {
       bump(home).running += 1;
       continue;
     }
-    const machineRow = deps.db.select().from(machine).where(eq(machine.id, home)).get();
-    const offline = machineRow === undefined || !machineRow.online;
-    if (
-      !offline &&
-      runtimeGatePasses(machineRow, agentRow?.provider, antigravityUsesHostLogin(deps.db, teamId))
-    )
-      continue;
+    if (!homeMachineLoaded) {
+      homeMachineRow = machineByIdWithSnapshot(deps.db, home, snapshot);
+      homeMachineLoaded = true;
+    }
+    if (homeMachineRow?.online) {
+      if (!hostLoginLoaded) {
+        hostLogin = antigravityUsesHostLogin(deps.db, teamId, snapshot?.machines);
+        hostLoginLoaded = true;
+      }
+      if (runtimeGatePasses(homeMachineRow, agentRow?.provider, hostLogin)) continue;
+    }
     bump(home).waiting += 1;
   }
   return {
@@ -90,26 +120,47 @@ function outageModel(
   return profile?.provider ?? null;
 }
 
-function chiefOutage(db: Db, chiefId: string, threadId: string | null = null): ChiefOutage | null {
-  const chiefRow = db.select().from(chief).where(eq(chief.id, chiefId)).get();
+function chiefOutage(
+  db: Db,
+  chiefId: string,
+  threadId: string | null = null,
+  precomputed?: {
+    readonly chiefRow?: typeof chief.$inferSelect;
+    readonly threadRow?: ThreadRow | null;
+    readonly profile?: RouteProfile | null;
+    readonly snapshot?: TeamRoutingSnapshot;
+  },
+): ChiefOutage | null {
+  const chiefRow =
+    precomputed?.chiefRow ?? db.select().from(chief).where(eq(chief.id, chiefId)).get();
   if (chiefRow === undefined) return null;
   const threadRow =
-    threadId === null
-      ? undefined
-      : db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
-  const profile = coordinatorProfile(
-    db,
-    chiefRow.teamId,
-    threadRow?.projectId ?? null,
-    threadRow?.id ?? null,
-  );
+    precomputed !== undefined && 'threadRow' in precomputed
+      ? (precomputed.threadRow ?? undefined)
+      : threadId === null
+        ? undefined
+        : db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
+  const snapshot = precomputed?.snapshot;
+  const profile =
+    precomputed !== undefined && 'profile' in precomputed
+      ? (precomputed.profile ?? null)
+      : coordinatorProfile(
+          db,
+          chiefRow.teamId,
+          threadRow?.projectId ?? null,
+          threadRow?.id ?? null,
+          snapshot,
+        );
   const model = outageModel(profile);
-  if (profile?.provider === 'antigravity' && !antigravityUsable(db, chiefRow.teamId)) {
+  if (
+    profile?.provider === 'antigravity' &&
+    !antigravityUsable(db, chiefRow.teamId, snapshot?.machines)
+  ) {
     return { reason: 'subscription', model, retryAt: null };
   }
   const home = profile?.machineId ?? null;
   if (home !== null) {
-    const machineRow = db.select().from(machine).where(eq(machine.id, home)).get();
+    const machineRow = machineByIdWithSnapshot(db, home, snapshot);
     if (
       machineRow === undefined ||
       machineRow.retiredAt !== null ||
@@ -117,7 +168,7 @@ function chiefOutage(db: Db, chiefId: string, threadId: string | null = null): C
       !runtimeGatePasses(
         machineRow,
         profile?.provider,
-        antigravityUsesHostLogin(db, chiefRow.teamId),
+        antigravityUsesHostLogin(db, chiefRow.teamId, snapshot?.machines),
       )
     ) {
       return { reason: 'runner-offline', model, retryAt: null };
@@ -134,6 +185,7 @@ export function getChiefEnvelope(
   deps: ChiefDeps,
   teamId: string,
   threadId?: string,
+  snapshot?: TeamRoutingSnapshot,
 ): Omit<ChiefGetResponse, 'conversationModel'> {
   const row = ensureChief(deps, teamId);
   const threadRow = threadId === undefined ? null : getChiefThread(deps, threadId);
@@ -142,16 +194,27 @@ export function getChiefEnvelope(
     teamId,
     threadRow?.projectId ?? null,
     threadRow?.id ?? null,
+    snapshot,
   );
   return {
     chief: toChiefRecord(row, agentRow),
     agentActor: agentRow ? coordinatorRecordOf(agentRow) : null,
-    context: lastTurnContext(deps.db, row, threadId),
-    usage: channelUsageSummary(deps.db, row, threadId),
+    context: lastTurnContext(deps.db, row, threadId, snapshot),
+    usage: channelUsageSummary(deps.db, row, threadId, snapshot),
     watches: refreshWatches(deps, row.watches),
     wakes: row.wakes,
-    orchestration: chiefOrchestration(deps, teamId),
-    outage: chiefOutage(deps.db, row.id, threadRow?.id ?? null),
+    orchestration: chiefOrchestration(
+      deps,
+      teamId,
+      threadId === undefined ? agentRow : undefined,
+      snapshot,
+    ),
+    outage: chiefOutage(deps.db, row.id, threadRow?.id ?? null, {
+      chiefRow: row,
+      threadRow,
+      profile: agentRow,
+      snapshot,
+    }),
   };
 }
 

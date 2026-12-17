@@ -9,9 +9,15 @@ import {
 import { inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { skillState } from '../db/schema.js';
-import { assertCairnWritable, scanLocalSkills } from './skills.js';
+import { REFLEXION_ORIGIN_MARKER } from './skill-fs-cache.js';
+import {
+  assertCairnWritable,
+  invalidateSkillHashCache,
+  invalidateSkillScanCache,
+  scanLocalSkills,
+} from './skills.js';
 
-export const REFLEXION_ORIGIN_MARKER = '- Origin: reflexion';
+export { REFLEXION_ORIGIN_MARKER };
 export const DEFAULT_REFLEXION_STALE_MS = 30 * 24 * 60 * 60 * 1000;
 
 export interface ReflexionDistillInput {
@@ -263,6 +269,8 @@ export async function gateAndPromoteReflexion(
     preventedRecurrence,
   });
   writeFileSync(join(targetDir, SKILL_ENTRY_FILE), entryContent, 'utf8');
+  invalidateSkillScanCache(skillsDir);
+  invalidateSkillHashCache(targetDir);
 
   db.insert(skillState)
     .values({

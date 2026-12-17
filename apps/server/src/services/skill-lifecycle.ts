@@ -34,6 +34,8 @@ import {
 } from './reflexion.js';
 import {
   assertCairnWritable,
+  invalidateSkillHashCache,
+  invalidateSkillScanCache,
   resolveLocalSkill,
   SKILL_ARCHIVE_DIR,
   scanLocalSkills,
@@ -173,18 +175,21 @@ export function setSkillState(
 
 export function skillLifecycles(
   db: Db,
-  skills: readonly { id: string; dir: string }[],
+  skills: readonly { id: string; dir: string; isReflexion?: boolean }[],
   now: number = Date.now(),
+  preloadedState?: ReadonlyMap<string, StateRow>,
 ): Map<string, SkillLifecycle> {
-  const state = stateRows(
-    db,
-    skills.map((skill) => skill.id),
-  );
+  const state =
+    preloadedState ??
+    stateRows(
+      db,
+      skills.map((skill) => skill.id),
+    );
   return new Map(
     skills.map((skill) => {
       const row = state.get(skill.id);
       const locked = row?.locked === true;
-      const managed = isReflexionSkillDir(skill.dir);
+      const managed = skill.isReflexion ?? isReflexionSkillDir(skill.dir);
       const anchor = row?.lastUsedAt ?? row?.trackedSince ?? null;
       const archivesAt =
         managed && !locked && anchor !== null ? anchor + DEFAULT_REFLEXION_STALE_MS : null;
@@ -268,6 +273,8 @@ export function archiveSkill(
     }
     throw error;
   }
+  invalidateSkillScanCache(skillsDir);
+  invalidateSkillHashCache(skill.dir);
 }
 
 export function listArchivedSkills(db: Db, skillsDir: string): ArchivedSkill[] {
@@ -322,6 +329,8 @@ export function restoreArchivedSkill(
   }
   assertCairnWritable(target);
   renameSync(source, target);
+  invalidateSkillScanCache(skillsDir);
+  invalidateSkillHashCache(target);
   db.update(skillState)
     .set({ archivedAt: null, archivedDir: null, trackedSince: now })
     .where(eq(skillState.skillId, skillId))

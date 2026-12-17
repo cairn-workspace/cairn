@@ -23,6 +23,7 @@ import type { AppContext } from '../context.js';
 import { chiefMessage, machine, session, team, todo } from '../db/schema.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { coordinatorThreadRow, ensureChief } from './chief-store.js';
+import type { MachinePresenceFacet } from './events.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import {
   buildOarWorkerEventPlan,
@@ -788,6 +789,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       type: 'machine_presence',
       machineId: machineRow.id,
       online: machineRow.online,
+      facets: ['accounts'] satisfies MachinePresenceFacet[],
     }));
   }
 

@@ -63,6 +63,14 @@ export const OWNED_CANDIDATE: SQL = and(
   or(inArray(todo.phase, ['confirm', 'needs_input', 'failed']), HAS_PENDING_QUESTION),
 ) as SQL;
 
+const OWNERSHIP_QUERY_CHUNK = 500;
+
+interface OwnershipPrefetch {
+  readonly pendingByBuild: ReadonlyMap<string, readonly string[]>;
+  readonly workerStatusById: ReadonlyMap<string, string>;
+  readonly buildById: ReadonlyMap<string, typeof build.$inferSelect>;
+}
+
 function pendingQuestionIds(db: Db, buildId: string): string[] {
   return db
     .select({ id: message.id })
@@ -71,6 +79,26 @@ function pendingQuestionIds(db: Db, buildId: string): string[] {
     .all()
     .map((row) => row.id)
     .sort();
+}
+
+function pendingQuestionIdsByBuild(db: Db, buildIds: readonly string[]): Map<string, string[]> {
+  const unique = [...new Set(buildIds)];
+  const grouped = new Map<string, string[]>();
+  for (let offset = 0; offset < unique.length; offset += OWNERSHIP_QUERY_CHUNK) {
+    const chunk = unique.slice(offset, offset + OWNERSHIP_QUERY_CHUNK);
+    const rows = db
+      .select({ conversationId: message.conversationId, id: message.id })
+      .from(message)
+      .where(and(inArray(message.conversationId, chunk), PENDING_QUESTION))
+      .all();
+    for (const row of rows) {
+      const list = grouped.get(row.conversationId);
+      if (list === undefined) grouped.set(row.conversationId, [row.id]);
+      else list.push(row.id);
+    }
+  }
+  for (const list of grouped.values()) list.sort();
+  return grouped;
 }
 
 function phaseWork(row: TodoRow): string {
@@ -83,23 +111,26 @@ const SETTLED_FAILED_OAR_SESSION_STATUSES: ReadonlySet<string> = new Set([
   'disposed',
 ]);
 
-function failedOwnership(db: Db, row: TodoRow): Ownership | null {
+function failedOwnership(db: Db, row: TodoRow, prefetch?: OwnershipPrefetch): Ownership | null {
   if (row.latestBuildId === null) return null;
-  const workerSession = db
-    .select({ status: session.status })
-    .from(session)
-    .where(and(eq(session.id, row.latestBuildId), eq(session.kind, 'worker')))
-    .get();
-  if (
-    workerSession !== undefined &&
-    !SETTLED_FAILED_OAR_SESSION_STATUSES.has(workerSession.status)
-  ) {
+  const workerStatus =
+    prefetch !== undefined
+      ? prefetch.workerStatusById.get(row.latestBuildId)
+      : db
+          .select({ status: session.status })
+          .from(session)
+          .where(and(eq(session.id, row.latestBuildId), eq(session.kind, 'worker')))
+          .get()?.status;
+  if (workerStatus !== undefined && !SETTLED_FAILED_OAR_SESSION_STATUSES.has(workerStatus)) {
     return null;
   }
-  const buildRow = db.select().from(build).where(eq(build.id, row.latestBuildId)).get();
+  const buildRow =
+    prefetch !== undefined
+      ? prefetch.buildById.get(row.latestBuildId)
+      : db.select().from(build).where(eq(build.id, row.latestBuildId)).get();
   if (buildRow !== undefined) {
     if (automaticRetryOwed(db, buildRow)) return null;
-  } else if (workerSession === undefined) {
+  } else if (workerStatus === undefined) {
     return null;
   }
   return { owner: 'coordinator', reason: 'failed', workKey: `failed:${phaseWork(row)}` };
@@ -137,11 +168,12 @@ export function liveOwnershipWakes(db: Db, todoId: string): StepRow[] {
       ),
     )
     .all();
+  const candidateIds = new Set(candidates.map((row) => row.id));
   const out: StepRow[] = [];
   for (const threadId of [...new Set(candidates.map((row) => row.threadId))]) {
     const live = liveCoordinatorInputs(db, threadId);
     for (const { input, active } of live) {
-      if (input.kind !== 'initial' || !candidates.some((row) => row.id === input.id)) continue;
+      if (input.kind !== 'initial' || !candidateIds.has(input.id)) continue;
       if (!input.content.includes(`provenance=watch:${todoId}`)) continue;
       out.push(liveInputStepRow(input, active));
     }
@@ -160,10 +192,11 @@ export function adoptWakeStepId(db: Db, row: TodoRow, reason: CoordinatorReason)
 function coordinatorTurnState(db: Db, row: TodoRow, workKey: string, now: number): TurnState {
   const turn = row.coordinatorTurn;
   if (turn === null || turn.workKey !== workKey) return 'running';
-  const wake = liveOwnershipWakes(db, row.id).find((live) => live.id === turn.stepId);
+  const wakes = liveOwnershipWakes(db, row.id);
+  const wake = wakes.find((live) => live.id === turn.stepId);
   const liveSibling =
     wake === undefined || wake.status !== 'claimed'
-      ? liveOwnershipWakes(db, row.id).some((live) => live.id !== turn.stepId)
+      ? wakes.some((live) => live.id !== turn.stepId)
       : false;
   if (wake === undefined || isEndedStepStatus(wake.status))
     return liveSibling ? 'running' : 'ended';
@@ -172,8 +205,13 @@ function coordinatorTurnState(db: Db, row: TodoRow, workKey: string, now: number
   return liveSibling ? 'running' : 'never-started';
 }
 
-export function ownershipOf(db: Db, row: TodoRow, now = nowMs()): Ownership | null {
-  const ownership = workOwnership(db, row);
+function resolveOwnership(
+  db: Db,
+  row: TodoRow,
+  now: number,
+  prefetch?: OwnershipPrefetch,
+): Ownership | null {
+  const ownership = workOwnership(db, row, prefetch);
   if (ownership?.owner !== 'coordinator') return ownership;
   if (coordinatorTurnState(db, row, ownership.workKey, now) === 'running') return ownership;
   return {
@@ -184,9 +222,62 @@ export function ownershipOf(db: Db, row: TodoRow, now = nowMs()): Ownership | nu
   };
 }
 
-function workOwnership(db: Db, row: TodoRow): Ownership | null {
+export function ownershipOf(db: Db, row: TodoRow, now = nowMs()): Ownership | null {
+  return resolveOwnership(db, row, now);
+}
+
+export function ownershipsOf(
+  db: Db,
+  rows: readonly TodoRow[],
+  now = nowMs(),
+): Map<string, Ownership | null> {
+  if (rows.length === 0) return new Map();
+  const active = rows.filter(
+    (row) => row.archivedAt === null && row.supersededBy === null && !isEndedPhase(row.phase),
+  );
+  const buildIds = active.flatMap((row) => (row.latestBuildId === null ? [] : [row.latestBuildId]));
+  const pendingByBuild =
+    buildIds.length > 0
+      ? pendingQuestionIdsByBuild(db, buildIds)
+      : new Map<string, readonly string[]>();
+  const failedBuildIds = [
+    ...new Set(
+      active.flatMap((row) =>
+        row.phase === 'failed' &&
+        row.latestBuildId !== null &&
+        (pendingByBuild.get(row.latestBuildId)?.length ?? 0) === 0
+          ? [row.latestBuildId]
+          : [],
+      ),
+    ),
+  ];
+  const workerStatusById = new Map<string, string>();
+  const buildById = new Map<string, typeof build.$inferSelect>();
+  for (let offset = 0; offset < failedBuildIds.length; offset += OWNERSHIP_QUERY_CHUNK) {
+    const chunk = failedBuildIds.slice(offset, offset + OWNERSHIP_QUERY_CHUNK);
+    for (const s of db
+      .select({ id: session.id, status: session.status })
+      .from(session)
+      .where(and(inArray(session.id, chunk), eq(session.kind, 'worker')))
+      .all()) {
+      workerStatusById.set(s.id, s.status);
+    }
+    for (const b of db.select().from(build).where(inArray(build.id, chunk)).all()) {
+      buildById.set(b.id, b);
+    }
+  }
+  const prefetch: OwnershipPrefetch = { pendingByBuild, workerStatusById, buildById };
+  return new Map(rows.map((row) => [row.id, resolveOwnership(db, row, now, prefetch)]));
+}
+
+function workOwnership(db: Db, row: TodoRow, prefetch?: OwnershipPrefetch): Ownership | null {
   if (row.archivedAt !== null || row.supersededBy !== null || isEndedPhase(row.phase)) return null;
-  const pending = row.latestBuildId === null ? [] : pendingQuestionIds(db, row.latestBuildId);
+  const pending =
+    row.latestBuildId === null
+      ? []
+      : prefetch !== undefined
+        ? (prefetch.pendingByBuild.get(row.latestBuildId) ?? [])
+        : pendingQuestionIds(db, row.latestBuildId);
   if (pending.length > 0) {
     return {
       owner: 'owner',
@@ -197,7 +288,7 @@ function workOwnership(db: Db, row: TodoRow): Ownership | null {
   if (row.phase === 'confirm') {
     return { owner: 'owner', reason: 'confirm', workKey: `confirm:${phaseWork(row)}` };
   }
-  if (row.phase === 'failed') return failedOwnership(db, row);
+  if (row.phase === 'failed') return failedOwnership(db, row, prefetch);
   return null;
 }
 

@@ -120,7 +120,12 @@ export const todo = sqliteTable(
       .default(sql`'[]'`),
     request: json<TaskRequest | null>('request'),
   },
-  (t) => [index('todo_phase_idx').on(t.phase)],
+  (t) => [
+    index('todo_phase_idx').on(t.phase),
+    index('todo_teamId_archivedAt_idx').on(t.teamId, t.archivedAt),
+    index('todo_latestBuildId_idx').on(t.latestBuildId),
+    index('todo_projectId_idx').on(t.projectId),
+  ],
 );
 
 export const todoTransition = sqliteTable(

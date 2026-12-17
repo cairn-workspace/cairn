@@ -27,15 +27,22 @@ function addModels(target: Map<string, string>, rows: readonly { id: string; nam
 export function loadTeamModelCatalog(
   db: Db,
   teamId: string,
-  options: { includeBuiltins?: boolean } = {},
+  options: {
+    includeBuiltins?: boolean;
+    machines?: readonly Pick<typeof machine.$inferSelect, 'capabilities' | 'claudeCodeReport'>[];
+    providers?: readonly Pick<typeof provider.$inferSelect, 'providerId' | 'label' | 'models'>[];
+  } = {},
 ): TeamModelCatalog {
   const includeBuiltins = options.includeBuiltins ?? true;
   const providers = new Map<string, { label: string; models: Map<string, string> }>();
-  for (const row of db
-    .select({ providerId: provider.providerId, label: provider.label, models: provider.models })
-    .from(provider)
-    .where(eq(provider.teamId, teamId))
-    .all()) {
+  const providerRows =
+    options.providers ??
+    db
+      .select({ providerId: provider.providerId, label: provider.label, models: provider.models })
+      .from(provider)
+      .where(eq(provider.teamId, teamId))
+      .all();
+  for (const row of providerRows) {
     const models = new Map<string, string>();
     addModels(models, row.models);
     providers.set(row.providerId, { label: row.label, models });
@@ -50,11 +57,14 @@ export function loadTeamModelCatalog(
     addModels(claudeModels, DEFAULT_CLAUDE_CODE_MODELS);
   }
 
-  for (const row of db
-    .select({ capabilities: machine.capabilities, claudeCodeReport: machine.claudeCodeReport })
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-    .all()) {
+  const machineRows =
+    options.machines ??
+    db
+      .select({ capabilities: machine.capabilities, claudeCodeReport: machine.claudeCodeReport })
+      .from(machine)
+      .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+      .all();
+  for (const row of machineRows) {
     addModels(devinModels, row.capabilities?.devin?.models ?? []);
     addModels(antigravityModels, row.capabilities?.antigravity?.models ?? []);
     addModels(claudeModels, row.claudeCodeReport?.models ?? []);

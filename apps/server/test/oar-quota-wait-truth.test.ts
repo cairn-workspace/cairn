@@ -8,8 +8,9 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
+import { oarWaitSignalOf } from '../src/services/oar-stream-tail-cache.js';
 import { quotaWaitForSession } from '../src/services/quota-wait.js';
-import { getTodo, oarWaitSignalOf } from '../src/services/todo-read.js';
+import { getTodo } from '../src/services/todo-read.js';
 import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

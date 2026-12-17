@@ -58,6 +58,11 @@ import { session, streamCheckpoint } from '../db/schema.js';
 import type { Db } from '../db/types.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import {
+  invalidateOarStreamTail,
+  recordOarStreamTailAppend,
+  seedOarStreamTail,
+} from './oar-stream-tail-cache.js';
 import { extractRecordUsage } from './run-timeline-shared.js';
 import { upsertTokenUsageWithCost } from './token-usage-cost.js';
 
@@ -548,6 +553,7 @@ export function readOarStreamFileRecords(
   // heals the file so readers never rewrite stream data.
   if (parsed.hasTornTail && options?.healTornTail === true) {
     truncateSync(path, parsed.consumedBytes);
+    invalidateOarStreamTail(path);
   }
   return parsed.records;
 }
@@ -1332,6 +1338,7 @@ export class OarStreamStore implements RecordStream {
       if (fp !== null) {
         try {
           truncateSync(path, 0);
+          invalidateOarStreamTail(path);
         } catch {
           // Best-effort clear of torn-only line 1 before appending server-owned error.
         }
@@ -1387,6 +1394,7 @@ export class OarStreamStore implements RecordStream {
     const fp = statFingerprint(path);
     if (fp === null) {
       this.deleteCacheEntry(sessionId);
+      invalidateOarStreamTail(path);
       return [];
     }
     const cached = this.readCache.get(sessionId);
@@ -1425,6 +1433,7 @@ export class OarStreamStore implements RecordStream {
           this.touchCacheEntry(sessionId, cached);
           this.evictCacheOverBudget(sessionId);
           this.stats.incrementalReads += 1;
+          seedOarStreamTail(path, sessionId, cached.records);
           return cached.records;
         } catch {
           // Fall through to a full reload: recovers from reused inodes / in-place rewrites,
@@ -1446,6 +1455,7 @@ export class OarStreamStore implements RecordStream {
     const snapshot = readFullSnapshot(path);
     if (snapshot === null) {
       this.deleteCacheEntry(sessionId);
+      invalidateOarStreamTail(path);
       return [];
     }
     const parsed = parseStreamBytes(sessionId, snapshot.bytes, 1);
@@ -1453,6 +1463,7 @@ export class OarStreamStore implements RecordStream {
       snapshot.bytes.length === snapshot.fingerprint.fileSize ? snapshot.fingerprint : null;
     if (parsed.hasTornTail && healTornTail) {
       truncateSync(path, parsed.consumedBytes);
+      invalidateOarStreamTail(path);
       const healed = statFingerprint(path);
       cacheFp = healed !== null && healed.fileSize === parsed.consumedBytes ? healed : null;
     }
@@ -1463,6 +1474,7 @@ export class OarStreamStore implements RecordStream {
         validBytes: parsed.consumedBytes,
         records: parsed.records,
       });
+      seedOarStreamTail(path, sessionId, parsed.records);
     } else {
       this.deleteCacheEntry(sessionId);
     }
@@ -1492,6 +1504,7 @@ export class OarStreamStore implements RecordStream {
     const fp = statFingerprint(path);
     if (fp === null) {
       this.deleteCacheEntry(sessionId);
+      invalidateOarStreamTail(path);
       return null;
     }
     const existing = this.readCache.get(sessionId);
@@ -1509,6 +1522,7 @@ export class OarStreamStore implements RecordStream {
       this.totalCachedRecords += accepted.length;
       this.touchCacheEntry(sessionId, existing);
       this.evictCacheOverBudget(sessionId);
+      recordOarStreamTailAppend(path, sessionId, accepted, writtenBytes, existing.records);
       return fp;
     }
     if (existing === undefined && firstSeq === 1 && fp.fileSize === writtenBytes) {
@@ -1517,11 +1531,13 @@ export class OarStreamStore implements RecordStream {
         validBytes: fp.fileSize,
         records: [...accepted],
       });
+      recordOarStreamTailAppend(path, sessionId, accepted, writtenBytes, accepted);
       return fp;
     }
     if (existing !== undefined) {
       this.deleteCacheEntry(sessionId);
     }
+    recordOarStreamTailAppend(path, sessionId, accepted, writtenBytes);
     return fp;
   }
 

@@ -143,7 +143,10 @@ export const notification = sqliteTable(
     deliveryTarget: text('deliveryTarget'),
     deliveryDueAt: epochMs('deliveryDueAt'),
   },
-  (t) => [index('notification_type_readAt_idx').on(t.type, t.readAt)],
+  (t) => [
+    index('notification_type_readAt_idx').on(t.type, t.readAt),
+    index('notification_team_user_readAt_idx').on(t.teamId, t.userId, t.readAt),
+  ],
 );
 
 export const noticeMark = sqliteTable(

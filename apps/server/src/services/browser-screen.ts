@@ -12,7 +12,7 @@ import {
   type OpenComputerScreen,
   openComputerScreenSchema,
 } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNotNull, lte } from 'drizzle-orm';
 import { createWebSocketStream, type WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
@@ -34,6 +34,8 @@ const MAX_CHANNELS = 128;
 const MAX_COMPUTER_CHANNELS = 8;
 const PAIR_TIMEOUT_MS = 15_000;
 const CONTROL_LEASE_TTL_MS = 60_000;
+const CHANNEL_SWEEP_INTERVAL_MS = 250;
+const MAX_TIMEOUT_MS = 2_147_483_647;
 const CAP_PROTOCOL_PREFIX = 'cairn-screen.';
 const CAP_PURPOSE = 'cairn-computer-screen-v1';
 const viewerCapabilitySchema = z
@@ -128,13 +130,14 @@ export class BrowserScreenGateway {
     maxPayload: COMPUTER_SCREEN_MAX_FRAME_BYTES,
     handleProtocols: (protocols) => (protocols.has('binary') ? 'binary' : false),
   });
-  private readonly timer: NodeJS.Timeout;
+  private readonly leaseExpiries = new Map<string, number>();
+  private channelTimer: NodeJS.Timeout | null = null;
+  private leaseTimer: NodeJS.Timeout | null = null;
+  private leaseTimerTargetAt: number | null = null;
   private readonly offDisconnect: () => void;
   private closed = false;
 
   constructor(private readonly deps: ScreenDependencies) {
-    this.timer = setInterval(() => this.sweep(), 250);
-    this.timer.unref();
     this.offDisconnect = deps.machineHub.onDisconnect((machineId) => {
       const rows = deps.db
         .select({ id: computer.id })
@@ -143,6 +146,7 @@ export class BrowserScreenGateway {
         .all();
       for (const row of rows) this.invalidateComputer(row.id);
     });
+    this.loadExistingLeases();
   }
 
   recover(): void {
@@ -173,6 +177,8 @@ export class BrowserScreenGateway {
       })
       .where(eq(computer.id, row.id))
       .run();
+    this.leaseExpiries.set(row.id, expiresAt);
+    this.scheduleLeaseExpiry();
     return { leaseId, expiresAt, controlFence: row.controlFence + 1 };
   }
 
@@ -191,6 +197,8 @@ export class BrowserScreenGateway {
       .set({ controlLeaseExpiresAt: expiresAt, updatedAt: now })
       .where(eq(computer.id, row.id))
       .run();
+    this.leaseExpiries.set(row.id, expiresAt);
+    this.scheduleLeaseExpiry();
     return { leaseId, expiresAt, controlFence: row.controlFence };
   }
 
@@ -208,6 +216,8 @@ export class BrowserScreenGateway {
         })
         .where(eq(computer.id, row.id))
         .run();
+      this.leaseExpiries.delete(row.id);
+      this.scheduleLeaseExpiry();
     }
     for (const channel of [...this.channels.values()]) {
       if (channel.request.computerId === computerId && channel.request.kind !== 'view') {
@@ -292,6 +302,7 @@ export class BrowserScreenGateway {
       this.revoke(channel, 'machine not connected');
       throw new HttpError(409, 'the browser host is not connected');
     }
+    this.syncChannelTimer();
     const token = Buffer.from(
       this.deps.secretBox.seal(JSON.stringify({ purpose: CAP_PURPOSE, channel: request })),
     ).toString('base64url');
@@ -319,7 +330,11 @@ export class BrowserScreenGateway {
 
   invalidateComputer(computerId: string): void {
     const row = this.deps.db.select().from(computer).where(eq(computer.id, computerId)).get();
-    if (!row) return;
+    if (!row) {
+      this.leaseExpiries.delete(computerId);
+      this.scheduleLeaseExpiry();
+      return;
+    }
     this.deps.db
       .update(computer)
       .set({
@@ -332,32 +347,27 @@ export class BrowserScreenGateway {
       })
       .where(eq(computer.id, computerId))
       .run();
+    this.leaseExpiries.delete(computerId);
+    this.scheduleLeaseExpiry();
     for (const channel of [...this.channels.values()]) {
       if (channel.request.computerId === computerId) this.revoke(channel, 'browser screen reset');
     }
   }
 
   sweep(): void {
-    for (const channel of [...this.channels.values()]) {
-      const invalid = this.invalidReason(channel);
-      if (invalid) this.revoke(channel, invalid);
-      else if (
-        (!channel.machine || !channel.viewer) &&
-        Date.now() - channel.openedAt >= PAIR_TIMEOUT_MS
-      ) {
-        this.revoke(channel, `${channel.machine ? 'viewer' : 'machine'} never connected`);
-      }
-    }
+    this.sweepChannels();
+    const now = Date.now();
     const expired = this.deps.db
       .select()
       .from(computer)
-      .all()
-      .filter(
-        (row) =>
-          row.controlHolder === 'user' &&
-          row.controlLeaseExpiresAt !== null &&
-          row.controlLeaseExpiresAt <= Date.now(),
-      );
+      .where(
+        and(
+          eq(computer.controlHolder, 'user'),
+          isNotNull(computer.controlLeaseExpiresAt),
+          lte(computer.controlLeaseExpiresAt, now),
+        ),
+      )
+      .all();
     for (const row of expired) {
       this.deps.db
         .update(computer)
@@ -366,11 +376,17 @@ export class BrowserScreenGateway {
           controlLeaseId: null,
           controlLeaseExpiresAt: null,
           controlFence: row.controlFence + 1,
-          updatedAt: Date.now(),
+          updatedAt: now,
         })
-        .where(eq(computer.id, row.id))
+        .where(and(eq(computer.id, row.id), eq(computer.controlFence, row.controlFence)))
         .run();
+      this.leaseExpiries.delete(row.id);
     }
+    if (expired.length > 0 && this.channels.size > 0) {
+      this.sweepChannels();
+    }
+    this.scheduleLeaseExpiry();
+    this.syncChannelTimer();
   }
 
   attach(server: UpgradeServer): void {
@@ -463,15 +479,131 @@ export class BrowserScreenGateway {
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    clearInterval(this.timer);
+    this.clearChannelTimer();
+    this.clearLeaseTimer();
+    this.leaseExpiries.clear();
     this.offDisconnect();
     for (const channel of [...this.channels.values()]) this.revoke(channel, 'server shutting down');
-    for (const row of this.deps.db.select().from(computer).all()) {
-      if (row.controlHolder === 'user') this.invalidateComputer(row.id);
+    for (const row of this.deps.db
+      .select()
+      .from(computer)
+      .where(eq(computer.controlHolder, 'user'))
+      .all()) {
+      this.invalidateComputer(row.id);
     }
     for (const [server, listener] of this.servers) server.off('upgrade', listener);
     this.servers.clear();
     this.sockets.close();
+  }
+
+  private loadExistingLeases(): void {
+    const rows = this.deps.db
+      .select({ id: computer.id, expiresAt: computer.controlLeaseExpiresAt })
+      .from(computer)
+      .where(and(eq(computer.controlHolder, 'user'), isNotNull(computer.controlLeaseExpiresAt)))
+      .all();
+    for (const row of rows) {
+      if (row.expiresAt !== null) this.leaseExpiries.set(row.id, row.expiresAt);
+    }
+    this.scheduleLeaseExpiry();
+  }
+
+  private clearChannelTimer(): void {
+    if (this.channelTimer === null) return;
+    clearInterval(this.channelTimer);
+    this.channelTimer = null;
+  }
+
+  private syncChannelTimer(): void {
+    if (this.closed || this.channels.size === 0) {
+      this.clearChannelTimer();
+      return;
+    }
+    if (this.channelTimer !== null) return;
+    this.channelTimer = setInterval(() => this.sweepChannels(), CHANNEL_SWEEP_INTERVAL_MS);
+    this.channelTimer.unref();
+  }
+
+  private clearLeaseTimer(): void {
+    if (this.leaseTimer === null) return;
+    clearTimeout(this.leaseTimer);
+    this.leaseTimer = null;
+    this.leaseTimerTargetAt = null;
+  }
+
+  private scheduleLeaseExpiry(): void {
+    if (this.closed || this.leaseExpiries.size === 0) {
+      this.clearLeaseTimer();
+      return;
+    }
+    let earliest = Number.POSITIVE_INFINITY;
+    for (const expiresAt of this.leaseExpiries.values()) {
+      if (expiresAt < earliest) earliest = expiresAt;
+    }
+    if (!Number.isFinite(earliest)) {
+      this.clearLeaseTimer();
+      return;
+    }
+    if (this.leaseTimer !== null && this.leaseTimerTargetAt === earliest) return;
+    this.clearLeaseTimer();
+    const now = Date.now();
+    const delay = earliest <= now ? 0 : Math.min(earliest - now, MAX_TIMEOUT_MS);
+    this.leaseTimerTargetAt = earliest;
+    this.leaseTimer = setTimeout(() => {
+      this.leaseTimer = null;
+      this.leaseTimerTargetAt = null;
+      this.expireDueLeases();
+    }, delay);
+    this.leaseTimer.unref();
+  }
+
+  private sweepChannels(): void {
+    for (const channel of [...this.channels.values()]) {
+      const invalid = this.invalidReason(channel);
+      if (invalid) this.revoke(channel, invalid);
+      else if (
+        (!channel.machine || !channel.viewer) &&
+        Date.now() - channel.openedAt >= PAIR_TIMEOUT_MS
+      ) {
+        this.revoke(channel, `${channel.machine ? 'viewer' : 'machine'} never connected`);
+      }
+    }
+    this.syncChannelTimer();
+  }
+
+  private expireDueLeases(): void {
+    if (this.closed) return;
+    const now = Date.now();
+    let expiredAny = false;
+    for (const [computerId, trackedExpiresAt] of [...this.leaseExpiries.entries()]) {
+      if (trackedExpiresAt > now) continue;
+      const row = this.deps.db.select().from(computer).where(eq(computer.id, computerId)).get();
+      if (row === undefined || row.controlHolder !== 'user' || row.controlLeaseExpiresAt === null) {
+        this.leaseExpiries.delete(computerId);
+        continue;
+      }
+      if (row.controlLeaseExpiresAt > now) {
+        this.leaseExpiries.set(computerId, row.controlLeaseExpiresAt);
+        continue;
+      }
+      this.deps.db
+        .update(computer)
+        .set({
+          controlHolder: 'none',
+          controlLeaseId: null,
+          controlLeaseExpiresAt: null,
+          controlFence: row.controlFence + 1,
+          updatedAt: now,
+        })
+        .where(and(eq(computer.id, row.id), eq(computer.controlFence, row.controlFence)))
+        .run();
+      this.leaseExpiries.delete(computerId);
+      expiredAny = true;
+    }
+    if (expiredAny && this.channels.size > 0) {
+      this.sweepChannels();
+    }
+    this.scheduleLeaseExpiry();
   }
 
   private invalidReason(channel: Channel): string | undefined {
@@ -529,6 +661,8 @@ export class BrowserScreenGateway {
       })
       .where(eq(computer.id, computerId))
       .run();
+    this.leaseExpiries.delete(computerId);
+    this.scheduleLeaseExpiry();
   }
 
   private machineCapabilities(machineId: string) {
@@ -566,6 +700,7 @@ export class BrowserScreenGateway {
 
   private revoke(channel: Channel, reason: string): void {
     if (!this.channels.delete(channel.request.id)) return;
+    this.syncChannelTimer();
     console.info('browser screen closed', {
       channel: channel.request.id.slice(0, 8),
       computerId: channel.request.computerId,

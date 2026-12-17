@@ -531,7 +531,7 @@ export function projectCoordinatorEntriesToStreamRecords(
 }
 
 function sessionRow(ctx: AppContext, sessionId: string) {
-  return ctx.db.select().from(session).where(eq(session.id, sessionId)).all()[0];
+  return ctx.db.select().from(session).where(eq(session.id, sessionId)).get();
 }
 
 function machineRow(ctx: AppContext, machineId: string) {
@@ -618,15 +618,14 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     const { row } = machineSession(ctx, c, sessionId);
     try {
       const { acceptedRecords, ...response } = await oarStreamStoreOf(ctx).append(body);
-      for (const record of acceptedRecords) {
-        const current = sessionRow(ctx, sessionId);
-        if (
-          current === undefined ||
-          current.status === 'stopping' ||
-          isEndedOarSessionStatus(current.status)
-        ) {
-          break;
-        }
+      const current = acceptedRecords.length > 0 ? sessionRow(ctx, sessionId) : undefined;
+      const recordsToProcess =
+        current !== undefined &&
+        current.status !== 'stopping' &&
+        !isEndedOarSessionStatus(current.status)
+          ? acceptedRecords
+          : [];
+      for (const record of recordsToProcess) {
         // Durable follow-up ledger: user echoes only dedupe the owner bubble;
         // landed|queued delivery is the delivery proof.
         try {

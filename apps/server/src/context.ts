@@ -6,6 +6,7 @@ import type { ClerkVerifier } from './lib/clerk-auth.js';
 import type { AccessVerifier } from './lib/cloudflare-access.js';
 import type { FetchLike } from './lib/github.js';
 import type { OwnerChannel } from './lib/owner-channel.js';
+import type { TailscaleBinaryProbe } from './lib/remote-routes.js';
 import type { KeySecretBox } from './lib/secret-box.js';
 
 import type { StreamTicketBook } from './services/browser-session.js';
@@ -48,6 +49,7 @@ export interface RemoteAccessContext {
   runnerBootstrap?: RunnerBootstrap;
   networkInterfaces?: () => NodeJS.Dict<NetworkInterfaceInfo[]>;
   tailscaleServeStatus?: () => Promise<string | null>;
+  tailscaleBinaryProbe?: () => Promise<TailscaleBinaryProbe>;
   browseLanHosts?: (opts?: {
     timeoutMs?: number;
     selfInstanceId?: string | null;

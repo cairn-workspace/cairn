@@ -565,3 +565,96 @@ test('skips decrypting provider keys when usage endpoint is absent or cipher is 
   expect(openSpy).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
 });
+
+test('seven-day SQL cutoff enforces exact inclusive boundary and preserves multi-row future-clock stepId exclusion', async () => {
+  const s = bootServer();
+  const id = insertDevinSubscription(s);
+  insertTeamThread(s, 'seven-day-thread', s.team.id, NOW);
+  const sevenDayCutoff = NOW - 7 * 24 * HOUR;
+
+  s.db
+    .insert(chiefTurnUsage)
+    .values([
+      {
+        stepId: 'exact-seven-day',
+        threadId: 'seven-day-thread',
+        model: 'devin/fixture',
+        createdAt: sevenDayCutoff,
+        firstReportAt: sevenDayCutoff,
+      },
+      {
+        stepId: 'too-old-by-1ms',
+        threadId: 'seven-day-thread',
+        model: 'devin/fixture',
+        createdAt: sevenDayCutoff - 1,
+        firstReportAt: sevenDayCutoff - 1,
+      },
+      {
+        stepId: 'mixed-future-step',
+        threadId: 'seven-day-thread',
+        model: 'devin/model-a',
+        createdAt: NOW - HOUR,
+        firstReportAt: NOW - HOUR,
+      },
+      {
+        stepId: 'mixed-future-step',
+        threadId: 'seven-day-thread',
+        model: 'devin/model-b',
+        createdAt: NOW + HOUR,
+        firstReportAt: NOW + HOUR,
+      },
+    ])
+    .run();
+
+  const quota = await getSubscriptionQuota(
+    { db: s.db, box: s.secretBox, fetch: vi.fn() },
+    s.team.id,
+    'devin',
+    id,
+    new AbortController().signal,
+    NOW,
+  );
+  expect(quota.activity.sevenDay.runs).toBe(1);
+  expect(quota.activity.fiveHour.runs).toBe(0);
+});
+
+test('GET /subscription-quota caches provider usage probes across consecutive requests', async () => {
+  let probeCalls = 0;
+  const s = bootServer({
+    oauthFetch: async () => {
+      probeCalls += 1;
+      return new Response(
+        JSON.stringify({ balance_infos: [{ currency: 'USD', total_balance: '18.5' }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    },
+  });
+  apiProvider(s, {
+    id: 'ds-cached',
+    providerId: 'deepseek',
+    baseUrl: 'https://api.deepseek.com',
+  });
+
+  const first = await req(
+    s.app,
+    'GET',
+    `/api/teams/${s.team.id}/subscription-quota/deepseek/ds-cached`,
+  );
+  expect(first.status).toBe(200);
+  expect(await first.json()).toMatchObject({
+    source: 'vendor',
+    balances: [{ currency: 'USD', total: 18.5 }],
+  });
+
+  const second = await req(
+    s.app,
+    'GET',
+    `/api/teams/${s.team.id}/subscription-quota/deepseek/ds-cached`,
+  );
+  expect(second.status).toBe(200);
+  expect(await second.json()).toMatchObject({
+    source: 'vendor',
+    balances: [{ currency: 'USD', total: 18.5 }],
+  });
+  expect(probeCalls).toBe(1);
+});

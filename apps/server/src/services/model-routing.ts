@@ -18,13 +18,24 @@ export function isClaudeModel(providerId: string | null, modelId: string | null)
   );
 }
 
-export function getModelRouting(db: Db, teamId: string) {
+export function getModelRouting(
+  db: Db,
+  teamId: string,
+  snapshot?: {
+    readonly machines?: readonly (typeof machine.$inferSelect)[];
+    readonly providers?: readonly (typeof provider.$inferSelect)[];
+  },
+) {
   const connections: RoutingConnection[] = [];
-  const machines = db
-    .select()
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-    .all();
+  const machines =
+    snapshot?.machines ??
+    db
+      .select()
+      .from(machine)
+      .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+      .all();
+  const providers =
+    snapshot?.providers ?? db.select().from(provider).where(eq(provider.teamId, teamId)).all();
 
   for (const row of machines) {
     if (row.claudeCodeReport?.installed) {
@@ -56,12 +67,8 @@ export function getModelRouting(db: Db, teamId: string) {
     }
   }
 
-  const devinStaticKeyed = hasDevinStaticProvider(db, teamId);
-  const devinProviderRow = db
-    .select()
-    .from(provider)
-    .where(and(eq(provider.teamId, teamId), eq(provider.providerId, 'devin')))
-    .get();
+  const devinStaticKeyed = hasDevinStaticProvider(db, teamId, providers);
+  const devinProviderRow = providers.find((row) => row.providerId === 'devin');
   if (devinStaticKeyed || machines.some((m) => m.capabilities?.devin?.installed)) {
     const models = (
       devinProviderRow && devinProviderRow.models.length > 0
@@ -83,7 +90,7 @@ export function getModelRouting(db: Db, teamId: string) {
     }
   }
 
-  for (const row of db.select().from(provider).where(eq(provider.teamId, teamId)).all()) {
+  for (const row of providers) {
     if (row.providerId === 'devin') continue;
     for (const vendor of ['anthropic', 'openai'] as const) {
       const models = row.models
