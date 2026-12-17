@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { AppContext } from './context.js';
 import { conditionalGet } from './lib/conditional-get.js';
 import { HttpError } from './lib/errors.js';
-import { integerQuery, optionalNumber, requireTeam, zodJson, zodQuery } from './routes-helpers.js';
+import { requireTeam, zodJson } from './routes-helpers.js';
 import type { ImService } from './services/im/core.js';
 
 const imPairingCodeBodySchema = z.object({ code: nonBlankText.max(64) }).strict();
@@ -52,21 +52,15 @@ export function createImRoutes(ctx: AppContext) {
       requireTeam(ctx, c.req.param('id'));
       return c.json({ requests: requireIm(ctx).listPairingRequests(ctx.team.id) });
     })
-    .get(
-      '/api/teams/:id/im/diagnostics',
-      conditionalGet(),
-      zodQuery(
-        z.object({ connId: z.string().optional(), limit: integerQuery({ min: 1, max: 1000 }) }),
-      ),
-      (c) => {
-        requireTeam(ctx, c.req.param('id'));
-        const { connId, limit: rawLimit } = c.req.valid('query');
-        const limit = optionalNumber(rawLimit);
-        return c.json({
-          events: requireIm(ctx).listDiagnostics(ctx.team.id, { connId, limit }),
-        });
-      },
-    )
+    .get('/api/teams/:id/im/diagnostics', conditionalGet(), (c) => {
+      requireTeam(ctx, c.req.param('id'));
+      const connId = c.req.query('connId');
+      const rawLimit = c.req.query('limit');
+      const limit = rawLimit === undefined ? undefined : Number(rawLimit);
+      return c.json({
+        events: requireIm(ctx).listDiagnostics(ctx.team.id, { connId, limit }),
+      });
+    })
     .post(
       '/api/teams/:id/im/pairing-requests/approve-code',
       zodJson(imPairingCodeBodySchema),
