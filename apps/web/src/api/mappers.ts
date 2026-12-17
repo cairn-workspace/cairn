@@ -84,6 +84,7 @@ import {
 } from '../fixtures/records.js';
 import { formatClockTime } from '../lib/date-format.js';
 import { activityLabel } from './activity.js';
+import { isChiefStepReplyId, isInterimChiefSegmentId } from './chief-reply-ids.js';
 import { createChiefStreamMemo } from './chief-stream-cache.js';
 
 const FALLBACK_NOTE_TEXT: Record<ChiefModelFallbackReason, string> = {
@@ -1335,12 +1336,7 @@ function computeChiefStream(
             if (
               noticeStepId !== '' &&
               items.some(
-                (item) =>
-                  item.kind === 'robot' &&
-                  item.id !== undefined &&
-                  (item.id === `chief-msg-${noticeStepId}` ||
-                    item.id.startsWith(`chief-msg-${noticeStepId}-seg-`) ||
-                    item.id.startsWith(`chief-msg-${noticeStepId}-steer-`)),
+                (item) => item.kind === 'robot' && isChiefStepReplyId(item.id, noticeStepId),
               )
             ) {
               continue;
@@ -1608,13 +1604,9 @@ export function mapChief(
       chiefStream.push({ kind: 'thinking', text: opts.liveThinking ?? '' });
     }
     const lastContent = chiefStream.findLast((item) => item.kind !== 'task-card');
-    const lastRobotIsInterimSegment =
-      lastContent?.kind === 'robot' &&
-      lastContent.id !== undefined &&
-      /^chief-msg-.+-(?:seg-\d+|steer-.+)$/.test(lastContent.id);
     if (
       lastContent?.kind !== 'robot' ||
-      lastRobotIsInterimSegment ||
+      isInterimChiefSegmentId(lastContent.id) ||
       trailingTools.length > 0 ||
       (collected?.pending.length ?? 0) > 0
     ) {
