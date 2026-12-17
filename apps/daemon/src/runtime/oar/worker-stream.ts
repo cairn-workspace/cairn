@@ -538,6 +538,9 @@ export interface OarWorkerStreamEventHandlerOptions {
   readonly onRuntimeCheckUpdates?: (
     event: Extract<MachineStreamEvent, { type: 'runtime.check-updates' }>,
   ) => void | Promise<void>;
+  readonly onCleanBrokenSymlinks?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.sync.clean_broken_symlinks' }>,
+  ) => void | Promise<void>;
   readonly onRuntimeReconcile?: (
     event: Extract<MachineStreamEvent, { type: 'runtime.reconcile' }>,
   ) => void | Promise<void>;
@@ -650,6 +653,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'runtime.reconcile':
         runAsync(() => options.onRuntimeReconcile?.(event));
+        return;
+      case 'machine.sync.clean_broken_symlinks':
+        runAsync(() => options.onCleanBrokenSymlinks?.(event));
         return;
       case 'acp.agent.add':
         runAsync(() => options.onAcpAgentAdd?.(event));
@@ -769,6 +775,9 @@ export interface OarWorkerMachineStreamOptions {
   ) => void | Promise<void>;
   readonly onRuntimeCheckUpdates?: (
     event: Extract<MachineStreamEvent, { type: 'runtime.check-updates' }>,
+  ) => void | Promise<void>;
+  readonly onCleanBrokenSymlinks?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.sync.clean_broken_symlinks' }>,
   ) => void | Promise<void>;
   readonly onRuntimeReconcile?: (
     event: Extract<MachineStreamEvent, { type: 'runtime.reconcile' }>,
@@ -947,6 +956,9 @@ export function startOarWorkerMachineStream(
       : {}),
     ...(options.onRuntimeReconcile !== undefined
       ? { onRuntimeReconcile: options.onRuntimeReconcile }
+      : {}),
+    ...(options.onCleanBrokenSymlinks !== undefined
+      ? { onCleanBrokenSymlinks: options.onCleanBrokenSymlinks }
       : {}),
     ...(options.onAcpAgentAdd !== undefined ? { onAcpAgentAdd: options.onAcpAgentAdd } : {}),
     ...(options.onAcpAgentRemove !== undefined

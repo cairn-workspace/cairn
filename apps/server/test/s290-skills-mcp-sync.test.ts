@@ -811,4 +811,66 @@ describe('s290 server bidirectional skills/mcp sync, secrets, and lazy skill:// 
     expect(putRecord.content).toBe('# UI Updated Rules');
     expect(putRecord.contentHash).toBeTruthy();
   });
+
+  it('pushes machine.sync.clean_broken_symlinks over SSE for online machine and rejects offline/missing machines', async () => {
+    const s = bootServer({});
+    const apiKey = await issueApiKey(s);
+    const enrolled = machineEnrollResponseSchema.parse(
+      await (
+        await s.app.request('/api/machine/enroll', {
+          method: 'POST',
+          headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+          body: JSON.stringify(readyMachine({ teamId: s.team.id, name: 'clean-target' })),
+        })
+      ).json(),
+    );
+
+    const missingRes = await s.app.request(
+      `/api/teams/${s.team.id}/machines/missing-machine-id/clean-broken-symlinks`,
+      { method: 'POST' },
+    );
+    expect(missingRes.status).toBe(404);
+
+    const offlineRes = await s.app.request(
+      `/api/teams/${s.team.id}/machines/${enrolled.machineId}/clean-broken-symlinks`,
+      { method: 'POST' },
+    );
+    expect(offlineRes.status).toBe(409);
+
+    const ctrl = new AbortController();
+    const streamRes = await s.app.request('/api/machine/stream', {
+      headers: { authorization: `Bearer ${enrolled.token}` },
+      signal: ctrl.signal,
+    });
+    expect(streamRes.status).toBe(200);
+    const reader = streamRes.body!.getReader();
+    const decoder = new TextDecoder();
+    let seenHello = false;
+    let seenCleanEvent = false;
+    const pump = (async () => {
+      let buf = '';
+      while (!seenCleanEvent) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        if (buf.includes('"type":"hello"')) seenHello = true;
+        if (buf.includes('"type":"machine.sync.clean_broken_symlinks"')) seenCleanEvent = true;
+      }
+    })();
+
+    while (!seenHello) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+
+    const pushRes = await s.app.request(
+      `/api/teams/${s.team.id}/machines/${enrolled.machineId}/clean-broken-symlinks`,
+      { method: 'POST' },
+    );
+    expect(pushRes.status).toBe(200);
+    expect(await pushRes.json()).toEqual({ ok: true });
+
+    await pump;
+    ctrl.abort();
+    expect(seenCleanEvent).toBe(true);
+  });
 });

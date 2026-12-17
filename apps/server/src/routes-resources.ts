@@ -864,6 +864,23 @@ export function createResourceRoutes(ctx: AppContext) {
       });
     })
 
+    .post('/api/teams/:id/machines/:mid/clean-broken-symlinks', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const machineId = c.req.param('mid');
+      const target = ctx.db
+        .select({ id: machine.id, retiredAt: machine.retiredAt })
+        .from(machine)
+        .where(and(eq(machine.id, machineId), eq(machine.teamId, teamId)))
+        .get();
+      if (!target || target.retiredAt !== null) {
+        throw notFound(`machine ${machineId}`);
+      }
+      if (!ctx.machineHub.pushCleanBrokenSymlinks(target.id)) {
+        throw new HttpError(409, `machine ${target.id} is offline`);
+      }
+      return c.json({ ok: true as const });
+    })
+
     .post('/api/teams/:id/machines/:mid/accounts/:vendor/login', async (c) => {
       if (pairedDeviceIdOf(c) !== null) throw new HttpError(403, 'Owner access required');
       const teamId = requireTeam(ctx, c.req.param('id'));

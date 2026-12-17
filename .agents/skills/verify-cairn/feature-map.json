@@ -7,7 +7,7 @@
     "covered": 47,
     "uncovered": 0,
     "webRoutes": 13,
-    "apiRoutes": 342,
+    "apiRoutes": 343,
     "coordinatorTools": 15,
     "hostTools": 14,
     "runtimes": 25
@@ -2627,6 +2627,7 @@
           "POST /api/teams/:id/machines/:mid/accounts/:vendor/move-sessions",
           "POST /api/teams/:id/machines/:mid/accounts/logins/:loginId/cancel",
           "POST /api/teams/:id/machines/:mid/accounts/logins/:loginId/code",
+          "POST /api/teams/:id/machines/:mid/clean-broken-symlinks",
           "PUT /api/teams/:id/machines/:mid/accounts/:vendor/active",
           "PUT /api/teams/:id/machines/:mid/accounts/:vendor/order"
         ]

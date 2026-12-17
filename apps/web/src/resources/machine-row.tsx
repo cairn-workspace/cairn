@@ -230,6 +230,20 @@ export function MachineRowView({
     );
   };
 
+  const cleanBrokenSymlinksNow = () => {
+    if (!live) {
+      blockDemoWrite();
+      return;
+    }
+    mutations.cleanBrokenSymlinks.mutate(
+      { machineId },
+      {
+        onSuccess: () => toastSuccess(t('已发送清理指令，稍候刷新结果')),
+        onError: (error) => toastError(t('清理失效软链失败，请重试。'), error),
+      },
+    );
+  };
+
   const remove = () => {
     if (mutations.deleteMachine.isPending) return;
     if (!live) {
@@ -512,7 +526,30 @@ export function MachineRowView({
             )}
             {syncHealth.brokenSymlinks.length > 0 && (
               <div className="flex flex-col gap-1">
-                <span className="font-medium text-content-secondary">{t('失效软链')}</span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium text-content-secondary">{t('失效软链')}</span>
+                  <div className="flex items-center gap-2">
+                    {!online && (
+                      <span
+                        data-testid="machine-clean-broken-symlinks-offline"
+                        className="text-content-faint"
+                      >
+                        {t('离线无法清理')}
+                      </span>
+                    )}
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      data-testid="machine-clean-broken-symlinks-btn"
+                      disabled={
+                        !online || machine.id == null || mutations.cleanBrokenSymlinks.isPending
+                      }
+                      onClick={cleanBrokenSymlinksNow}
+                    >
+                      {t('清理失效软链')}
+                    </Button>
+                  </div>
+                </div>
                 <div className="flex flex-wrap gap-1">
                   {syncHealth.brokenSymlinks.map((p) => (
                     <code key={p} className={CODE_PILL_CLS} title={p}>

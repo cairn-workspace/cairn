@@ -380,6 +380,11 @@ export function createMachineRoutes(ctx: AppContext) {
               .set({ syncHealth: body.syncHealth })
               .where(eq(machine.id, row.id))
               .run();
+            ctx.hub.publish(row.teamId, () => ({
+              type: 'machine_presence',
+              machineId: row.id,
+              online: true,
+            }));
           }
           const githubRepos = activeTeamGithubRepos(ctx.db, row.teamId);
           const update = presenceUpdateFor(ctx, row, body.capabilities);

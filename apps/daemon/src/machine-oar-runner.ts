@@ -81,6 +81,7 @@ import {
 } from './runtime/oar/worker-stream.js';
 import type { RunnerSelfUpdater } from './self-update.js';
 import {
+  cleanBrokenSymlinks,
   computeLocalSkillsMcpFingerprint,
   convergeSkillsAndMcp,
   discoverLocalSkillsAndMcp,
@@ -464,6 +465,17 @@ export async function connectOarMachineRunner(
     available: boolean;
     reason?: string | null;
   }> = [];
+  let lastSyncHealthSummary: {
+    syncedSkillsCount: number;
+    syncedMcpCount: number;
+    globalInstructionsStatus: 'synced' | 'conflict' | 'none';
+    warnings: string[];
+  } = {
+    syncedSkillsCount: 0,
+    syncedMcpCount: 0,
+    globalInstructionsStatus: 'none',
+    warnings: [],
+  };
   let lastReportedSyncHealthKey: string | null = null;
   let pendingSyncHealth:
     | {
@@ -788,6 +800,12 @@ export async function connectOarMachineRunner(
             globalInstructionsStatus: converged.globalInstructionsStatus,
             warnings: converged.warnings,
             brokenSymlinks: converged.brokenSymlinks,
+          };
+          lastSyncHealthSummary = {
+            syncedSkillsCount: converged.syncedSkillsCount,
+            syncedMcpCount: converged.syncedMcpCount,
+            globalInstructionsStatus: converged.globalInstructionsStatus,
+            warnings: converged.warnings,
           };
           const needsImmediateFollowup =
             (prevKey !== nextKey && converged.availability.length > 0) ||
@@ -1398,6 +1416,37 @@ export async function connectOarMachineRunner(
     onRuntimeReconcile: async (event) => {
       triggerHarnessReconcile(event.desiredHarnessVersions ?? lastDesiredHarnessVersions);
       if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+    },
+    onCleanBrokenSymlinks: async () => {
+      const fingerprintOpts =
+        options.skillsSyncHomeDir !== undefined ? { homeDir: options.skillsSyncHomeDir } : {};
+      try {
+        const cleaned = cleanBrokenSymlinks(fingerprintOpts);
+        options.logger.machine(
+          `cleaned ${cleaned.removed.length} broken symlinks (remaining: ${cleaned.remaining.length})`,
+        );
+        const cleanedHealth = {
+          syncedAt: Date.now(),
+          syncedSkillsCount: lastSyncHealthSummary.syncedSkillsCount,
+          syncedMcpCount: lastSyncHealthSummary.syncedMcpCount,
+          globalInstructionsStatus: lastSyncHealthSummary.globalInstructionsStatus,
+          warnings: lastSyncHealthSummary.warnings,
+          brokenSymlinks: cleaned.remaining,
+        };
+        pendingSyncHealth = cleanedHealth;
+        pendingSyncHealthKey = JSON.stringify([
+          cleanedHealth.syncedSkillsCount,
+          cleanedHealth.syncedMcpCount,
+          cleanedHealth.globalInstructionsStatus,
+          cleanedHealth.warnings,
+          cleanedHealth.brokenSymlinks,
+        ]);
+        lastLocalFingerprint = null;
+      } catch (error: unknown) {
+        options.logger.machine(`clean broken symlinks failed: ${messageOf(error)}`);
+      } finally {
+        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+      }
     },
     onAcpAgentAdd: async (event) => {
       try {

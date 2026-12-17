@@ -49,6 +49,7 @@ const INFERRED_ROUTES = [
   'DELETE /api/server/deploy/lease',
   'GET /api/teams/{id}/subscription-quota/{kind}/{accountId}',
   'GET /api/teams/{id}/machines/{mid}/accounts',
+  'POST /api/teams/{id}/machines/{mid}/clean-broken-symlinks',
   'DELETE /api/teams/{id}/machines/{mid}/accounts/{vendor}/{accountId}',
   'PATCH /api/teams/{id}/machines/{mid}/accounts/{vendor}/{accountId}',
   'POST /api/teams/{id}/machines/{mid}/accounts/{vendor}/move-sessions',

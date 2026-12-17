@@ -1454,4 +1454,123 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
     expect(ffRes.globalInstructionsStatus).toBe('synced');
     expect(readFileSync(canonicalPath, 'utf8')).toBe('# Team Canonical Rules v2\n');
   });
+
+  it('cleanBrokenSymlinks removes only dangling links inside harness roots while keeping valid links and regular files', async () => {
+    const mod = await import('../src/skills-mcp-sync.js');
+    const homeDir = mkdtempSync(join(tmpdir(), 'cairn-clean-broken-'));
+    mkdirSync(join(homeDir, '.agents', 'skills', 'real-skill'), { recursive: true });
+    writeFileSync(join(homeDir, '.agents', 'skills', 'real-skill', 'SKILL.md'), '# Real\n', 'utf8');
+    mkdirSync(join(homeDir, '.claude', 'skills'), { recursive: true });
+    symlinkSync(
+      join(homeDir, '.agents', 'skills', 'real-skill'),
+      join(homeDir, '.claude', 'skills', 'real-skill'),
+    );
+    symlinkSync('/nonexistent/missing-a', join(homeDir, '.claude', 'skills', 'broken-a'));
+    symlinkSync('/nonexistent/missing-b', join(homeDir, '.agents', 'skills', 'broken-b'));
+    symlinkSync('/nonexistent/missing-c', join(homeDir, '.claude', 'CLAUDE.md'));
+    symlinkSync('/nonexistent/external-untouched', join(homeDir, 'outside-dangling'));
+
+    const res = mod.cleanBrokenSymlinks({ homeDir, harnesses: ['claude'] });
+    expect(res.removed).toEqual([
+      '~/.agents/skills/broken-b',
+      '~/.claude/CLAUDE.md',
+      '~/.claude/skills/broken-a',
+    ]);
+    expect(res.remaining).toEqual([]);
+    expect(existsSync(join(homeDir, '.claude', 'skills', 'real-skill', 'SKILL.md'))).toBe(true);
+    let brokenRemoved = false;
+    try {
+      lstatSync(join(homeDir, '.claude', 'skills', 'broken-a'));
+    } catch {
+      brokenRemoved = true;
+    }
+    expect(brokenRemoved).toBe(true);
+    expect(lstatSync(join(homeDir, 'outside-dangling')).isSymbolicLink()).toBe(true);
+  });
+
+  it('resolves Windows PATHEXT commands and avoids rewriting unchanged EPERM fallback files on repeated converge', async () => {
+    const mod = await import('../src/skills-mcp-sync.js');
+    const winBin = mkdtempSync(join(tmpdir(), 'cairn-win-bin-'));
+    writeFileSync(join(winBin, 'npx.cmd'), '@echo off\r\n', 'utf8');
+    writeFileSync(join(winBin, 'tool.exe'), 'mz', 'utf8');
+
+    expect(
+      mod.checkStdioCommandAvailable('npx', {
+        platform: 'win32',
+        env: { PATH: winBin, PATHEXT: '.COM;.EXE;.BAT;.CMD' },
+      }),
+    ).toEqual({ available: true, reason: null });
+    expect(
+      mod.checkStdioCommandAvailable('tool', {
+        platform: 'win32',
+        env: { PATH: winBin, PATHEXT: '.COM;.EXE;.BAT;.CMD' },
+      }),
+    ).toEqual({ available: true, reason: null });
+    expect(
+      mod.checkStdioCommandAvailable('missingcmd', {
+        platform: 'win32',
+        env: { PATH: winBin, PATHEXT: '.COM;.EXE;.BAT;.CMD' },
+      }),
+    ).toEqual({ available: false, reason: 'command_not_found' });
+
+    const homeDir = mkdtempSync(join(tmpdir(), 'cairn-win-eperm-gi-'));
+    mkdirSync(join(homeDir, '.claude'), { recursive: true });
+    const content = '# Windows Rules\n';
+    const contentHash = createHash('sha256').update(content, 'utf8').digest('hex');
+    const throwEperm = () => {
+      const err = new Error('operation not permitted') as NodeJS.ErrnoException;
+      err.code = 'EPERM';
+      throw err;
+    };
+
+    await mod.convergeSkillsAndMcp({
+      homeDir,
+      machineId: 'm-win',
+      harnesses: ['claude'],
+      symlinkSync: throwEperm,
+      skills: [
+        {
+          id: 'sk-w',
+          slug: 'win-copy-skill',
+          name: 'Win Copy',
+          content: '# Win Copy\n',
+          files: [{ path: 'SKILL.md', content: '# Win Copy\n' }],
+          enabled: true,
+        },
+      ],
+      mcpServers: [],
+      globalInstructions: { content, contentHash, updatedAt: Date.now() },
+    });
+
+    const claudeGi = join(homeDir, '.claude', 'CLAUDE.md');
+    const claudeSkMd = join(homeDir, '.claude', 'skills', 'win-copy-skill', 'SKILL.md');
+    const sentinelTime = new Date(1_700_000_000_000);
+    utimesSync(claudeGi, sentinelTime, sentinelTime);
+    utimesSync(claudeSkMd, sentinelTime, sentinelTime);
+    const fp1 = mod.computeLocalSkillsMcpFingerprint({ homeDir, harnesses: ['claude'] });
+
+    await mod.convergeSkillsAndMcp({
+      homeDir,
+      machineId: 'm-win',
+      harnesses: ['claude'],
+      symlinkSync: throwEperm,
+      skills: [
+        {
+          id: 'sk-w',
+          slug: 'win-copy-skill',
+          name: 'Win Copy',
+          content: '# Win Copy\n',
+          files: [{ path: 'SKILL.md', content: '# Win Copy\n' }],
+          enabled: true,
+        },
+      ],
+      mcpServers: [],
+      globalInstructions: { content, contentHash, updatedAt: Date.now() },
+    });
+
+    expect(Math.floor(statSync(claudeGi).mtimeMs)).toBe(1_700_000_000_000);
+    expect(Math.floor(statSync(claudeSkMd).mtimeMs)).toBe(1_700_000_000_000);
+    const fp2 = mod.computeLocalSkillsMcpFingerprint({ homeDir, harnesses: ['claude'] });
+    expect(fp2).toBe(fp1);
+  });
 });

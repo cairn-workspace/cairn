@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, delimiter, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   CANONICAL_GLOBAL_INSTRUCTIONS_PATH,
@@ -258,16 +258,55 @@ function safeRealpath(p: string): string | null {
   }
 }
 
+function sameFsPath(a: string, b: string, platform: NodeJS.Platform = process.platform): boolean {
+  const ra = resolve(a);
+  const rb = resolve(b);
+  return platform === 'win32' ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
+}
+
+function probeSymlinkSupport(homeDir: string, symlinkFn: SymlinkFn): boolean {
+  const probeDir = join(homeDir, '.cairn');
+  const suffix = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const targetFile = join(probeDir, `.symlink-probe-target-${suffix}`);
+  const linkFile = join(probeDir, `.symlink-probe-link-${suffix}`);
+  try {
+    mkdirSync(probeDir, { recursive: true });
+    writeFileSync(targetFile, '', 'utf8');
+    symlinkFn(targetFile, linkFile, 'file');
+    return true;
+  } catch (err) {
+    if (isSymlinkPermissionError(err)) return false;
+    return true;
+  } finally {
+    try {
+      unlinkSync(linkFile);
+    } catch {}
+    try {
+      unlinkSync(targetFile);
+    } catch {}
+  }
+}
+
 function projectSkillToHarnessTarget(opts: {
   canonicalDir: string;
   targetPath: string;
   files: readonly SkillFileEntry[];
   wasManaged: boolean;
   symlinkFn: SymlinkFn;
+  canSymlink: boolean;
   warnings: string[];
   warningPrefix: string;
 }): void {
-  const { canonicalDir, targetPath, files, wasManaged, symlinkFn, warnings, warningPrefix } = opts;
+  const {
+    canonicalDir,
+    targetPath,
+    files,
+    wasManaged,
+    symlinkFn,
+    canSymlink,
+    warnings,
+    warningPrefix,
+  } = opts;
   const canonicalReal = safeRealpath(canonicalDir) ?? resolve(canonicalDir);
 
   let st: ReturnType<typeof lstatSync> | null = null;
@@ -280,7 +319,7 @@ function projectSkillToHarnessTarget(opts: {
   if (st !== null) {
     if (st.isSymbolicLink()) {
       const targetReal = safeRealpath(targetPath);
-      if (targetReal !== null && targetReal === canonicalReal) {
+      if (canSymlink && targetReal !== null && sameFsPath(targetReal, canonicalReal)) {
         return;
       }
       unlinkSync(targetPath);
@@ -290,10 +329,19 @@ function projectSkillToHarnessTarget(opts: {
       if (!canMigrate) {
         throw new Error(`skill path exists and is not a Cairn-managed directory: ${targetPath}`);
       }
+      if (!canSymlink) {
+        materializeSkillDirectory(targetPath, files, warnings, warningPrefix);
+        return;
+      }
       rmSync(targetPath, { recursive: true, force: true });
     } else {
       throw new Error(`skill path exists and is not a directory: ${targetPath}`);
     }
+  }
+
+  if (!canSymlink) {
+    materializeSkillDirectory(targetPath, files, warnings, warningPrefix);
+    return;
   }
 
   mkdirSync(dirname(targetPath), { recursive: true });
@@ -504,13 +552,58 @@ function serializeTomlMcpSection(name: string, entry: ExtendedDesiredMcp): strin
   return stringifyToml({ mcp_servers: { [name]: payload } }).trimEnd();
 }
 
-export function checkStdioCommandAvailable(command: string): {
+function windowsCandidateSuffixes(command: string, env: NodeJS.ProcessEnv): string[] {
+  const pathextRaw = env.PATHEXT ?? env.PathExt ?? '.COM;.EXE;.BAT;.CMD';
+  const rawExts = pathextRaw
+    .split(';')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  const suffixes = new Set<string>(['']);
+  for (const ext of rawExts) {
+    const dotted = ext.startsWith('.') ? ext : `.${ext}`;
+    suffixes.add(dotted);
+    suffixes.add(dotted.toLowerCase());
+    suffixes.add(dotted.toUpperCase());
+  }
+  const lower = command.toLowerCase();
+  if (
+    rawExts.some((ext) =>
+      lower.endsWith(ext.startsWith('.') ? ext.toLowerCase() : `.${ext.toLowerCase()}`),
+    )
+  ) {
+    return ['', ...suffixes];
+  }
+  return [...suffixes];
+}
+
+function isWindowsExecutableFile(candidate: string): boolean {
+  try {
+    return statSync(candidate).isFile();
+  } catch {
+    return false;
+  }
+}
+
+export function checkStdioCommandAvailable(
+  command: string,
+  opts?: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv },
+): {
   available: boolean;
   reason: string | null;
 } {
   const trimmed = command.trim();
   if (!trimmed) return { available: false, reason: 'command_not_found' };
+  const platform = opts?.platform ?? process.platform;
+  const env = opts?.env ?? process.env;
   if (trimmed.includes('/') || trimmed.includes('\\')) {
+    if (platform === 'win32') {
+      for (const suffix of windowsCandidateSuffixes(trimmed, env)) {
+        if (isWindowsExecutableFile(`${trimmed}${suffix}`)) {
+          return { available: true, reason: null };
+        }
+      }
+      return { available: false, reason: 'command_not_found' };
+    }
     try {
       const st = statSync(trimmed);
       if (st.isFile()) return { available: true, reason: null };
@@ -519,7 +612,20 @@ export function checkStdioCommandAvailable(command: string): {
     }
     return { available: false, reason: 'command_not_found' };
   }
-  const pathDirs = (process.env.PATH ?? '').split(delimiter).filter(Boolean);
+  if (platform === 'win32') {
+    const pathValue = env.PATH ?? env.Path ?? '';
+    const pathDirs = pathValue.split(';').filter(Boolean);
+    const suffixes = windowsCandidateSuffixes(trimmed, env);
+    for (const dir of pathDirs) {
+      for (const suffix of suffixes) {
+        if (isWindowsExecutableFile(join(dir, `${trimmed}${suffix}`))) {
+          return { available: true, reason: null };
+        }
+      }
+    }
+    return { available: false, reason: 'command_not_found' };
+  }
+  const pathDirs = (env.PATH ?? '').split(':').filter(Boolean);
   for (const dir of pathDirs) {
     const candidate = join(dir, trimmed);
     if (!existsSync(candidate)) continue;
@@ -771,9 +877,10 @@ function projectGlobalInstructionTarget(opts: {
   targetPath: string;
   content: string;
   symlinkFn: SymlinkFn;
+  canSymlink: boolean;
 }): void {
-  const { homeDir, canonicalPath, targetPath, content, symlinkFn } = opts;
-  if (resolve(targetPath) === resolve(canonicalPath)) return;
+  const { homeDir, canonicalPath, targetPath, content, symlinkFn, canSymlink } = opts;
+  if (sameFsPath(targetPath, canonicalPath)) return;
   const parentDir = dirname(targetPath);
   if (!existsSync(parentDir)) return;
 
@@ -788,7 +895,7 @@ function projectGlobalInstructionTarget(opts: {
   if (st !== null) {
     if (st.isSymbolicLink()) {
       const targetReal = safeRealpath(targetPath);
-      if (targetReal !== null && targetReal === canonicalReal) return;
+      if (canSymlink && targetReal !== null && sameFsPath(targetReal, canonicalReal)) return;
       const existingContent = readExistingUtf8(targetPath);
       if (existingContent && existingContent !== content) {
         backupGlobalInstructionFile(homeDir, targetPath, existingContent);
@@ -799,10 +906,19 @@ function projectGlobalInstructionTarget(opts: {
       if (existingContent && existingContent !== content) {
         backupGlobalInstructionFile(homeDir, targetPath, existingContent);
       }
+      if (!canSymlink) {
+        writeFileIfChanged(targetPath, content);
+        return;
+      }
       unlinkSync(targetPath);
     } else {
       throw new Error(`instruction path exists and is not a file: ${targetPath}`);
     }
+  }
+
+  if (!canSymlink) {
+    writeFileIfChanged(targetPath, content);
+    return;
   }
 
   try {
@@ -822,9 +938,10 @@ function convergeGlobalInstructions(opts: {
   desired: MachineDesiredGlobalInstructions | null | undefined;
   prevBaseHash: string | undefined;
   symlinkFn: SymlinkFn;
+  canSymlink: boolean;
   warnings: string[];
 }): { status: GlobalInstructionsSyncStatus; nextBaseHash: string | undefined } {
-  const { homeDir, harnesses, desired, prevBaseHash, symlinkFn, warnings } = opts;
+  const { homeDir, harnesses, desired, prevBaseHash, symlinkFn, canSymlink, warnings } = opts;
   if (desired == null) {
     return { status: 'none', nextBaseHash: prevBaseHash };
   }
@@ -870,6 +987,7 @@ function convergeGlobalInstructions(opts: {
         targetPath,
         content: desired.content,
         symlinkFn,
+        canSymlink,
       });
     } catch (err) {
       warnings.push(
@@ -881,8 +999,16 @@ function convergeGlobalInstructions(opts: {
   return { status: 'synced', nextBaseHash: desired.contentHash };
 }
 
-function scanBrokenSymlinks(homeDir: string, harnesses: readonly HarnessRuntime[]): string[] {
-  const broken = new Set<string>();
+interface BrokenSymlinkEntry {
+  absPath: string;
+  displayPath: string;
+}
+
+function brokenSymlinkEntries(
+  homeDir: string,
+  harnesses: readonly HarnessRuntime[],
+): BrokenSymlinkEntry[] {
+  const byDisplay = new Map<string, string>();
   const skillRoots: string[] = [];
   const canonicalSkillRoot = expandConfigPath(CANONICAL_GLOBAL_SKILL_DIR, homeDir);
   if (canonicalSkillRoot) skillRoots.push(canonicalSkillRoot);
@@ -910,7 +1036,8 @@ function scanBrokenSymlinks(homeDir: string, harnesses: readonly HarnessRuntime[
       const fullPath = join(rootDir, child);
       try {
         if (lstatSync(fullPath).isSymbolicLink() && !existsSync(fullPath)) {
-          broken.add(toDisplayPath(fullPath, homeDir));
+          const display = toDisplayPath(fullPath, homeDir);
+          if (!byDisplay.has(display)) byDisplay.set(display, fullPath);
         }
       } catch {}
     }
@@ -919,12 +1046,59 @@ function scanBrokenSymlinks(homeDir: string, harnesses: readonly HarnessRuntime[
   for (const candidate of globalInstructionCandidates(homeDir, harnesses)) {
     try {
       if (lstatSync(candidate).isSymbolicLink() && !existsSync(candidate)) {
-        broken.add(toDisplayPath(candidate, homeDir));
+        const display = toDisplayPath(candidate, homeDir);
+        if (!byDisplay.has(display)) byDisplay.set(display, candidate);
       }
     } catch {}
   }
 
-  return [...broken].sort().slice(0, 100);
+  return [...byDisplay.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(0, 100)
+    .map(([displayPath, absPath]) => ({ absPath, displayPath }));
+}
+
+function scanBrokenSymlinks(homeDir: string, harnesses: readonly HarnessRuntime[]): string[] {
+  return brokenSymlinkEntries(homeDir, harnesses).map((entry) => entry.displayPath);
+}
+
+function removeBrokenSymlinkPath(absPath: string): boolean {
+  try {
+    const st = lstatSync(absPath);
+    if (!st.isSymbolicLink() || existsSync(absPath)) return false;
+  } catch {
+    return false;
+  }
+  try {
+    unlinkSync(absPath);
+    return true;
+  } catch {
+    try {
+      rmSync(absPath, { force: true, recursive: true });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+export function cleanBrokenSymlinks(
+  opts: { homeDir?: string; harnesses?: readonly HarnessRuntime[] } = {},
+): { removed: string[]; remaining: string[] } {
+  const homeDir = opts.homeDir ?? homedir();
+  const harnesses =
+    opts.harnesses ?? (Object.keys(OAR_HARNESS_CONFIG_LOCATIONS) as HarnessRuntime[]);
+  const entries = brokenSymlinkEntries(homeDir, harnesses);
+  const removed: string[] = [];
+  for (const entry of entries) {
+    if (removeBrokenSymlinkPath(entry.absPath)) {
+      removed.push(entry.displayPath);
+    }
+  }
+  return {
+    removed: removed.sort(),
+    remaining: scanBrokenSymlinks(homeDir, harnesses),
+  };
 }
 
 export async function discoverLocalSkillsAndMcp(
@@ -1242,6 +1416,10 @@ export async function convergeSkillsAndMcp(opts: {
   const warnings: string[] = [];
   const symlinkFn: SymlinkFn =
     opts.symlinkSync ?? ((target, path, type) => symlinkSync(target, path, type));
+  const canSymlink =
+    process.platform === 'win32' || opts.symlinkSync !== undefined
+      ? probeSymlinkSupport(homeDir, symlinkFn)
+      : true;
   const cliEntryPath = resolveCliEntryPath(opts.cliEntryPath);
 
   const activeSkills = opts.skills.filter(
@@ -1326,6 +1504,7 @@ export async function convergeSkillsAndMcp(opts: {
               files: filesForSkill,
               wasManaged: prevManagedSkillSet.has(sk.slug),
               symlinkFn,
+              canSymlink,
               warnings,
               warningPrefix: `${harness} skill ${sk.slug}`,
             });
@@ -1481,6 +1660,7 @@ export async function convergeSkillsAndMcp(opts: {
     desired: opts.globalInstructions,
     prevBaseHash: prevManifest.globalInstructionsBaseHash,
     symlinkFn,
+    canSymlink,
     warnings,
   });
 

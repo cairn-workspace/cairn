@@ -407,6 +407,17 @@ export class MachineWakeHub {
     }
   }
 
+  pushCleanBrokenSymlinks(machineId: string): boolean {
+    const entry = this.streamsByMachine.get(machineId);
+    if (!entry) return false;
+    try {
+      entry.send({ type: 'machine.sync.clean_broken_symlinks' });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   pushAcpAgentAdd(machineId: string, agent: AcpAgentSpec): boolean {
     const entry = this.streamsByMachine.get(machineId);
     if (!entry) return false;

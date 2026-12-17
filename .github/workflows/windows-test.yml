@@ -46,3 +46,7 @@ jobs:
       - name: Run Windows runner hook tests
         shell: pwsh
         run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/workspace-hooks.test.ts
+
+      - name: Run Windows skills/mcp sync tests
+        shell: pwsh
+        run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/skills-mcp-sync.test.ts

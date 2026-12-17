@@ -70,6 +70,7 @@ vi.mock('../src/api/hooks.js', async (importOriginal) => {
       importSkill: { isPending: false, mutate: vi.fn() },
       updateGlobalInstructions: { isPending: false, mutate: vi.fn() },
       resolveGlobalInstructionsConflict: { isPending: false, mutate: vi.fn() },
+      cleanBrokenSymlinks: { isPending: false, mutate: vi.fn() },
     }),
   };
 });

@@ -15,6 +15,7 @@ import { descendants, ElementNode, installDom, TestEvent } from './mini-dom.js';
 
 const mockUpdateGiMutate = vi.fn();
 const mockResolveGiMutate = vi.fn();
+const mockCleanBrokenSymlinksMutate = vi.fn();
 let mockGiRecord: TeamGlobalInstructionsRecord | undefined;
 
 vi.mock('../src/api/hooks.js', async (importOriginal) => {
@@ -31,6 +32,7 @@ vi.mock('../src/api/hooks.js', async (importOriginal) => {
     useApiMutations: () => ({
       updateGlobalInstructions: { isPending: false, mutate: mockUpdateGiMutate },
       resolveGlobalInstructionsConflict: { isPending: false, mutate: mockResolveGiMutate },
+      cleanBrokenSymlinks: { isPending: false, mutate: mockCleanBrokenSymlinksMutate },
       patchMachine: { isPending: false, mutate: vi.fn() },
       deleteMachine: { isPending: false, mutate: vi.fn() },
     }),
@@ -87,6 +89,7 @@ afterEach(() => {
   }
   mockUpdateGiMutate.mockReset();
   mockResolveGiMutate.mockReset();
+  mockCleanBrokenSymlinksMutate.mockReset();
   mockGiRecord = undefined;
 });
 
@@ -192,5 +195,33 @@ describe('global instructions conflict resolver and machine sync health UI', () 
     const detail = findByTestId(rowRoot, 'machine-sync-issues-detail')!;
     expect(detail.textContent).toContain('skipped malformed config');
     expect(detail.textContent).toContain('~/.claude/skills/options-prototype');
+
+    const cleanBtn = findByTestId(rowRoot, 'machine-clean-broken-symlinks-btn')!;
+    expect(cleanBtn.hasAttribute('disabled')).toBe(false);
+    flushSync(() => {
+      cleanBtn.dispatchEvent(new TestEvent('click'));
+    });
+    expect(mockCleanBrokenSymlinksMutate).toHaveBeenCalledWith(
+      { machineId: 'm-mb' },
+      expect.any(Object),
+    );
+    flushSync(() => activeRoot?.unmount());
+    activeRoot = null;
+
+    const offlineRowRoot = mount(
+      h(MachineRowView, {
+        machine: { ...machineWithIssues, id: 'm-off', online: false },
+        machines: [machineWithIssues, healthyMachine],
+        isDefault: false,
+      }),
+    );
+    flushSync(() => {
+      findByTestId(offlineRowRoot, 'machine-sync-issues-toggle')!.dispatchEvent(
+        new TestEvent('click'),
+      );
+    });
+    const offlineCleanBtn = findByTestId(offlineRowRoot, 'machine-clean-broken-symlinks-btn')!;
+    expect(offlineCleanBtn.hasAttribute('disabled')).toBe(true);
+    expect(findByTestId(offlineRowRoot, 'machine-clean-broken-symlinks-offline')).toBeDefined();
   });
 });
