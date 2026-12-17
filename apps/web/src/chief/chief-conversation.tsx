@@ -146,12 +146,39 @@ function layoutStream(
   };
 }
 
-function workingRowLast(stream: readonly ChiefStreamItem[]): readonly ChiefStreamItem[] {
+export function workingRowLast(stream: readonly ChiefStreamItem[]): readonly ChiefStreamItem[] {
   const at = stream.findIndex((item) => item.kind === 'streaming');
   const working = stream[at];
   const after = stream.slice(at + 1);
-  if (working === undefined || after.length === 0 || after.some((item) => item.kind !== 'user'))
+  if (
+    working === undefined ||
+    working.kind !== 'streaming' ||
+    after.length === 0 ||
+    after.some((item) => item.kind !== 'user')
+  )
     return stream;
+  const streamedText =
+    working.blocked !== true && working.text !== undefined && working.text !== ''
+      ? working.text
+      : null;
+  if (streamedText !== null) {
+    const hasVisibleUserAfter = after.some(
+      (item) => item.kind === 'user' && item.pending !== 'queued' && item.pending !== 'held',
+    );
+    if (!hasVisibleUserAfter) return stream;
+    const { text: _drop, ...indicator } = working;
+    return [
+      ...stream.slice(0, at),
+      {
+        kind: 'robot',
+        id: 'live-pre-steer-text',
+        markdown: streamedText,
+        seconds: '',
+      },
+      ...after,
+      indicator,
+    ];
+  }
   return [...stream.slice(0, at), ...after, working];
 }
 

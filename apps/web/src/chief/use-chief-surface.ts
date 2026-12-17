@@ -176,6 +176,49 @@ function placeOf(pathname: string, search: string): string {
   return `${pathname}?${params.toString()}`;
 }
 
+export function applyLiveTextToChiefStream(
+  baseStream: readonly ChiefStreamItem[],
+  liveText: string,
+  preSteerUserIds?: ReadonlySet<string>,
+): ChiefStreamItem[] {
+  if (liveText === '') return [...baseStream];
+  const idx = baseStream.findLastIndex(
+    (item) => item.kind === 'streaming' && item.blocked !== true,
+  );
+  if (idx < 0) {
+    return [...baseStream, { kind: 'streaming' as const, label: '正在回复…', text: liveText }];
+  }
+  let steerStart = idx;
+  while (steerStart > 0) {
+    const prev = baseStream[steerStart - 1];
+    if (
+      prev?.kind === 'user' &&
+      prev.pending === 'steering' &&
+      prev.id !== undefined &&
+      preSteerUserIds?.has(prev.id) === true
+    ) {
+      steerStart -= 1;
+      continue;
+    }
+    break;
+  }
+  if (steerStart < idx) {
+    return [
+      ...baseStream.slice(0, steerStart),
+      {
+        kind: 'robot' as const,
+        id: 'live-pre-steer-text',
+        markdown: liveText,
+        seconds: '',
+      },
+      ...baseStream.slice(steerStart),
+    ];
+  }
+  return baseStream.map((item, i) =>
+    i === idx && item.kind === 'streaming' ? { ...item, text: liveText } : item,
+  );
+}
+
 export function appendOptimisticChiefStream(
   stream: readonly ChiefStreamItem[],
   unlanded: readonly ChiefStreamItem[],
@@ -418,6 +461,9 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
   const liveText = useSyncExternalStore(liveTextStore.subscribe, () =>
     activeThreadId !== null ? liveTextStore.getVisible(activeThreadId, knownChiefIds) : '',
   );
+  const preSteerUserIds = useSyncExternalStore(liveTextStore.subscribe, () =>
+    activeThreadId !== null ? liveTextStore.preSteerUserIds(activeThreadId) : undefined,
+  );
   useEffect(() => {
     if (activeThreadId !== null) {
       liveThinkingStore.prune(activeThreadId, knownChiefIds);
@@ -446,16 +492,7 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
       hasEarlier,
     });
     if (liveText === '') return { ...mapped, hasEarlier };
-    const baseStream = mapped.stream ?? [];
-    const idx = baseStream.findLastIndex(
-      (item) => item.kind === 'streaming' && item.blocked !== true,
-    );
-    const stream =
-      idx >= 0
-        ? baseStream.map((item, i) =>
-            i === idx && item.kind === 'streaming' ? { ...item, text: liveText } : item,
-          )
-        : [...baseStream, { kind: 'streaming' as const, label: '正在回复…', text: liveText }];
+    const stream = applyLiveTextToChiefStream(mapped.stream ?? [], liveText, preSteerUserIds);
     return { ...mapped, stream, hasEarlier };
   }, [
     live,
@@ -466,6 +503,7 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
     hasEarlier,
     liveThinking,
     liveText,
+    preSteerUserIds,
     activity,
   ]);
   const outbox = useSyncExternalStore(chiefOutbox.subscribe, chiefOutbox.entries);

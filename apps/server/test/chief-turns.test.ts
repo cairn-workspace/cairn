@@ -255,7 +255,7 @@ describe('hasRunningChiefTurn, hasEarlierLiveChiefStep & chiefPendingMessages', 
     expect(hasEarlierLiveChiefStep(H.s.db, stepCandidate('missing-step-id'))).toBe(false);
   });
 
-  test('chiefPendingMessages reports queued pending/steer messages while skipping claimed, steer_sent, and missing user rows', () => {
+  test('chiefPendingMessages reports queued pending and steering steer messages while skipping claimed, steer_sent, and missing user rows', () => {
     const runningMsg = newUuidv7();
     const headMsg = newUuidv7();
     const secondMsg = newUuidv7();
@@ -295,7 +295,7 @@ describe('hasRunningChiefTurn, hasEarlierLiveChiefStep & chiefPendingMessages', 
 
     expect(chiefPendingMessages(H.s.db, H.threadId)).toEqual([
       { messageId: secondMsg, state: 'queued' },
-      { messageId: pendingSteerMsg, state: 'queued' },
+      { messageId: pendingSteerMsg, state: 'steering' },
     ]);
 
     const running = insertCoordinatorInput({
@@ -307,7 +307,7 @@ describe('hasRunningChiefTurn, hasEarlierLiveChiefStep & chiefPendingMessages', 
     expect(chiefPendingMessages(H.s.db, H.threadId)).toEqual([
       { messageId: headMsg, state: 'queued' },
       { messageId: secondMsg, state: 'queued' },
-      { messageId: pendingSteerMsg, state: 'queued' },
+      { messageId: pendingSteerMsg, state: 'steering' },
     ]);
   });
 });

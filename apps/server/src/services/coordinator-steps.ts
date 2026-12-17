@@ -358,6 +358,22 @@ export function finishCoordinatorTurn(
   clearRelayResponsiveness(db, stepRow.id);
   if (outcome.status === 'stopped' && !endedToReadMessage) recordChiefStop(deps, stepRow);
   publishStepStatus(deps, stepRow.id);
+  const terminalStepStatus =
+    outcome.status === 'success'
+      ? ('done' as const)
+      : outcome.status === 'stopped'
+        ? ('stopped' as const)
+        : ('failed' as const);
+  deps.convHub?.publishStep(stepRow.buildId, {
+    id: stepRow.id,
+    buildId: stepRow.buildId,
+    kind: stepRow.kind,
+    machineId: stepRow.machineId,
+    createdAt: stepRow.createdAt,
+    status: terminalStepStatus,
+    checkpointCommit: null,
+    skillInjection: null,
+  });
   const turnTeamId = stepTeamId(deps, stepRow);
   const resolvedTurnModel = turnTeamId !== null ? serverTurnModel(db, turnTeamId, stepRow) : null;
   const runtime =
@@ -379,6 +395,9 @@ export function finishCoordinatorTurn(
     { ...outcome, sessionId: switchedProvider ? '' : reportedSessionId },
     runtime,
   );
+  if (turnTeamId !== null) {
+    deps.hub.publish(turnTeamId, () => ({ type: 'chief.updated' }));
+  }
   const orchestratedTodoId = orchestratedTodoIdOf(stepRow.prompt);
   if (orchestratedTodoId !== null) {
     const orchestratedTodo = getTodo({ db }, orchestratedTodoId);

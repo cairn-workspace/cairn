@@ -21,10 +21,11 @@ import {
   redactSecrets,
   resolveCacheRetentionTier,
   type SecretBox,
+  type StepActivity,
   type UserRecord,
 } from '@cairn/shared';
 import { otlpTraceIdOfStep } from '@cairn/shared/otel';
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, notInArray, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import {
   assertCoordinatorStablePrefix,
@@ -238,6 +239,8 @@ interface ManagedThreadSession {
   inFlight: {
     readonly messageId: string | undefined;
     readonly abort: (reason: string) => void;
+    readonly sealPreSteerText?: (createdAt: number, steerId: string) => boolean;
+    readonly refreshActivity?: () => void;
   } | null;
   readonly queue: QueuedTurn[];
   processingQueue: boolean;
@@ -888,8 +891,36 @@ export class OarCoordinatorSupervisor {
     const credentialFingerprint = input.credentialFingerprint ?? `${input.teamId}:${provider}`;
     let assistantText = '';
     let sawToolCall = false;
+    let lastActivityKey: string | null = null;
+    const activeTools = new Map<string, string>();
     let terminalStatus: 'completed' | 'failed' | 'aborted' | undefined;
     let terminalError: string | undefined;
+
+    const activityStepId = input.messageId ?? managed.threadId;
+    const normalizeActivityTool = (raw: string): string => {
+      const stripped = raw
+        .replace(/^mcp__(?:(?!__).)+__/i, '')
+        .replace(/^cairn:/i, '')
+        .trim();
+      return stripped === '' ? raw : stripped;
+    };
+    const publishActivity = (
+      phase: StepActivity['phase'],
+      tool?: string,
+      resetLive = false,
+    ): void => {
+      if (input.suppressTextStream) return;
+      const key = `${phase}:${tool ?? ''}`;
+      if (!resetLive && lastActivityKey === key) return;
+      lastActivityKey = key;
+      this.deps.convHub?.publishActivity(managed.threadId, {
+        stepId: activityStepId,
+        phase,
+        ...(tool !== undefined ? { tool } : {}),
+        ...(resetLive ? { resetLive: true } : {}),
+        at: Date.now(),
+      });
+    };
 
     let resolveDone!: () => void;
     let done = new Promise<void>((resolve) => {
@@ -898,6 +929,8 @@ export class OarCoordinatorSupervisor {
     const resetTurn = (): void => {
       assistantText = '';
       sawToolCall = false;
+      lastActivityKey = null;
+      activeTools.clear();
       terminalStatus = undefined;
       terminalError = undefined;
       done = new Promise<void>((resolve) => {
@@ -912,22 +945,30 @@ export class OarCoordinatorSupervisor {
             if (sawToolCall) {
               assistantText = '';
               sawToolCall = false;
-              if (!input.suppressTextStream) {
-                this.deps.convHub?.publishActivity(managed.threadId, {
-                  stepId: managed.threadId,
-                  phase: 'thinking',
-                  resetLive: true,
-                  at: Date.now(),
-                });
-              }
+              publishActivity('responding', undefined, true);
+            } else {
+              publishActivity('responding');
             }
             assistantText += event.text;
             if (!input.suppressTextStream) {
               this.deps.convHub?.publishTextDelta(managed.threadId, event.text);
             }
-          } else if (event.kind === 'tool_call_started' || event.kind === 'tool_call_ended') {
+          } else if (event.kind === 'tool_call_started') {
             sawToolCall = true;
+            const toolName = normalizeActivityTool(event.tool);
+            activeTools.set(event.callId, toolName);
+            publishActivity('tool', toolName);
+          } else if (event.kind === 'tool_call_ended') {
+            sawToolCall = true;
+            activeTools.delete(event.callId);
+            const remainingTool = [...activeTools.values()].at(-1);
+            if (remainingTool !== undefined) {
+              publishActivity('tool', remainingTool);
+            } else {
+              publishActivity('awaiting_model');
+            }
           } else if (event.kind === 'reasoning') {
+            publishActivity('thinking');
             if (!input.suppressTextStream && event.content.kind === 'text') {
               this.deps.convHub?.publishThinkingDelta(managed.threadId, event.content.text);
             }
@@ -999,6 +1040,40 @@ export class OarCoordinatorSupervisor {
           resolveDone();
         }
       },
+      sealPreSteerText: (createdAt, steerId) => {
+        if (input.suppressTextStream || assistantText.trim() === '') return false;
+        const sealedId = `chief-msg-${activityStepId}-steer-${steerId}`;
+        const sealedContent = [{ type: 'text', text: assistantText }];
+        this.deps.db
+          .insert(chiefMessage)
+          .values({
+            id: sealedId,
+            threadId: managed.threadId,
+            role: 'assistant',
+            content: sealedContent,
+            createdAt,
+            projectId: input.projectId ?? null,
+          })
+          .onConflictDoNothing()
+          .run();
+        this.deps.convHub?.publishMessage(managed.threadId, {
+          id: sealedId,
+          role: 'assistant',
+          content: sealedContent,
+          createdAt,
+          projectId: input.projectId ?? null,
+        });
+        assistantText = '';
+        sawToolCall = false;
+        lastActivityKey = null;
+        return true;
+      },
+      refreshActivity: () => {
+        lastActivityKey = null;
+        const activeTool = [...activeTools.values()].at(-1);
+        if (activeTool !== undefined) publishActivity('tool', activeTool);
+        else publishActivity('awaiting_model');
+      },
     };
     const ownerMessageIds = input.ownerMessageIds ?? [];
     managed.turnPromptRef.current = input.prompt;
@@ -1020,6 +1095,7 @@ export class OarCoordinatorSupervisor {
       });
       let nextPrompt = initial.text;
       for (let attempt = 0; attempt < 2; attempt += 1) {
+        publishActivity('awaiting_model');
         const outcome = await managed.live.prompt(nextPrompt);
         if (attempt === 0 && initial.memoryCurrent !== null && outcome.kind !== 'rejected') {
           markSessionMemoryDelivered(managed.threadId, initial.memoryCurrent, this.deps.db);
@@ -1609,6 +1685,51 @@ export class OarCoordinatorSupervisor {
           throw error;
         }
         steered = true;
+        if (!stillRunning()) break;
+        const ownerIds = row.ownerMessageIds ?? [];
+        const earliestOwner =
+          ownerIds.length > 0
+            ? this.deps.db
+                .select({ id: chiefMessage.id, createdAt: chiefMessage.createdAt })
+                .from(chiefMessage)
+                .where(and(eq(chiefMessage.threadId, threadId), inArray(chiefMessage.id, ownerIds)))
+                .orderBy(asc(chiefMessage.createdAt), sql`rowid`)
+                .get()
+            : undefined;
+        const earliestOwnerAt = earliestOwner?.createdAt ?? row.createdAt;
+        const priorRow =
+          ownerIds.length > 0
+            ? this.deps.db
+                .select({ createdAt: chiefMessage.createdAt })
+                .from(chiefMessage)
+                .where(
+                  and(
+                    eq(chiefMessage.threadId, threadId),
+                    notInArray(chiefMessage.id, ownerIds),
+                    lt(chiefMessage.createdAt, earliestOwnerAt + 1),
+                  ),
+                )
+                .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
+                .limit(1)
+                .get()
+            : undefined;
+        const priorAt = priorRow?.createdAt;
+        const sealAt =
+          priorAt !== undefined
+            ? Math.max(priorAt, earliestOwnerAt - 1)
+            : Math.max(1, earliestOwnerAt - 1);
+        if (ownerIds.length > 0 && sealAt >= earliestOwnerAt) {
+          this.deps.db
+            .update(chiefMessage)
+            .set({ createdAt: sealAt + 1 })
+            .where(and(eq(chiefMessage.threadId, threadId), inArray(chiefMessage.id, ownerIds)))
+            .run();
+        }
+        managed.inFlight?.sealPreSteerText?.(sealAt, row.id);
+      }
+      if (steered) {
+        if (stillRunning()) managed.inFlight?.refreshActivity?.();
+        this.deps.hub?.publish(managed.teamId, () => ({ type: 'chief.updated' }));
       }
       return { steered };
     });

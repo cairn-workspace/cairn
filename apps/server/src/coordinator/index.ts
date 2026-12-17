@@ -366,6 +366,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     });
     if (claimed === null) return null;
     publishStepStatus(machine, head.id);
+    machine.hub.publish(teamId, () => ({ type: 'chief.updated' }));
     return claimed;
   };
 
