@@ -42,7 +42,11 @@ import {
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
-import { emitLangfuseScore } from '../runtime-otel.js';
+import {
+  type CoordinatorTurnSpanRecord,
+  emitCoordinatorTurnSpans,
+  emitLangfuseScore,
+} from '../runtime-otel.js';
 import { settleChiefActiveRun } from './chief-turns.js';
 import { compactionStateBlock, recordCompactionMarker } from './compaction-state.js';
 import { compactionWindow, evaluatePreTtlIdleCompaction } from './compaction-window.js';
@@ -997,6 +1001,24 @@ export class OarCoordinatorSupervisor {
       });
     };
 
+    let turnStartAt = Date.now();
+    let firstTokenAt: number | undefined;
+    let turnUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    const toolOrder: string[] = [];
+    const toolCalls = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        arguments: unknown;
+        inputText: string;
+        result: unknown;
+        isError: boolean;
+        startAt: number;
+        endAt: number;
+      }
+    >();
+
     let resolveDone!: () => void;
     let done = new Promise<void>((resolve) => {
       resolveDone = resolve;
@@ -1008,6 +1030,11 @@ export class OarCoordinatorSupervisor {
       activeTools.clear();
       terminalStatus = undefined;
       terminalError = undefined;
+      turnStartAt = Date.now();
+      firstTokenAt = undefined;
+      turnUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+      toolOrder.length = 0;
+      toolCalls.clear();
       done = new Promise<void>((resolve) => {
         resolveDone = resolve;
       });
@@ -1017,6 +1044,7 @@ export class OarCoordinatorSupervisor {
       if (record.kind === 'frame' && record.agentPath.length === 0) {
         for (const event of record.body.events) {
           if (event.kind === 'text_delta') {
+            firstTokenAt ??= Date.now();
             if (sawToolCall) {
               assistantText = '';
               sawToolCall = false;
@@ -1033,9 +1061,47 @@ export class OarCoordinatorSupervisor {
             const toolName = normalizeActivityTool(event.tool);
             activeTools.set(event.callId, toolName);
             publishActivity('tool', toolName);
+            const now = Date.now();
+            const existing = toolCalls.get(event.callId);
+            if (existing === undefined) {
+              toolCalls.set(event.callId, {
+                id: event.callId,
+                name: toolName,
+                arguments: 'input' in event ? (event as { input?: unknown }).input : undefined,
+                inputText: '',
+                result: undefined,
+                isError: false,
+                startAt: now,
+                endAt: now,
+              });
+              toolOrder.push(event.callId);
+            }
+          } else if (event.kind === 'tool_call_input_delta') {
+            const entry = toolCalls.get(event.callId);
+            if (entry !== undefined && typeof event.delta === 'string') {
+              entry.inputText += event.delta;
+            }
+          } else if (event.kind === 'tool_call_input') {
+            const entry = toolCalls.get(event.callId);
+            if (entry !== undefined) {
+              entry.arguments = event.input;
+            }
           } else if (event.kind === 'tool_call_ended') {
             sawToolCall = true;
             activeTools.delete(event.callId);
+            const entry = toolCalls.get(event.callId);
+            if (entry !== undefined) {
+              entry.endAt = Math.max(entry.startAt, Date.now());
+              entry.result =
+                'content' in event && event.content !== undefined
+                  ? event.content
+                  : 'output' in event
+                    ? (event as { output?: unknown }).output
+                    : event.result;
+              entry.isError =
+                event.result === 'failed' ||
+                ('exitCode' in event && typeof event.exitCode === 'number' && event.exitCode !== 0);
+            }
             const remainingTool = [...activeTools.values()].at(-1);
             if (remainingTool !== undefined) {
               publishActivity('tool', remainingTool);
@@ -1043,12 +1109,21 @@ export class OarCoordinatorSupervisor {
               publishActivity('awaiting_model');
             }
           } else if (event.kind === 'reasoning') {
+            firstTokenAt ??= Date.now();
             publishActivity('thinking');
             if (!input.suppressTextStream && event.content.kind === 'text') {
               this.deps.convHub?.publishThinkingDelta(managed.threadId, event.content.text);
             }
           } else if (event.kind === 'usage') {
-            this.recordCoordinatorUsage(managed, input, event.usage);
+            const delta = this.recordCoordinatorUsage(managed, input, event.usage);
+            if (delta !== null) {
+              turnUsage = {
+                input: turnUsage.input + delta.input,
+                output: turnUsage.output + delta.output,
+                cacheRead: turnUsage.cacheRead + delta.cacheRead,
+                cacheWrite: turnUsage.cacheWrite + delta.cacheWrite,
+              };
+            }
           } else if (event.kind === 'turn_ended') {
             const trimmedAssistant = assistantText.trim();
             if (
@@ -1252,6 +1327,63 @@ export class OarCoordinatorSupervisor {
       }
 
       const finalStatus = terminalStatus ?? 'completed';
+      if (input.messageId !== undefined) {
+        try {
+          const fullModel = (managed.model ?? managed.runtime).trim();
+          const slash = fullModel.indexOf('/');
+          const otelProvider =
+            slash > 0 && slash < fullModel.length - 1 ? fullModel.slice(0, slash) : provider;
+          const otelModel =
+            slash > 0 && slash < fullModel.length - 1 ? fullModel.slice(slash + 1) : fullModel;
+          const records: CoordinatorTurnSpanRecord[] = [
+            {
+              kind: 'chat',
+              input: nextPrompt,
+              output: assistantText,
+              at: turnStartAt,
+              endAt: Math.max(turnStartAt, Date.now()),
+              ...(firstTokenAt !== undefined ? { firstTokenAt } : {}),
+              provider: otelProvider,
+              model: otelModel,
+              finishReason: finalStatus,
+              usage: turnUsage,
+              ...(terminalError !== undefined ? { errorMessage: terminalError } : {}),
+            },
+          ];
+          for (const callId of toolOrder) {
+            const entry = toolCalls.get(callId);
+            if (entry === undefined) continue;
+            let parsedArgs = entry.arguments;
+            if (parsedArgs === undefined && entry.inputText !== '') {
+              try {
+                parsedArgs = JSON.parse(entry.inputText) as unknown;
+              } catch {
+                parsedArgs = entry.inputText;
+              }
+            }
+            records.push({
+              kind: 'tool',
+              id: entry.id,
+              name: entry.name,
+              arguments: parsedArgs,
+              result: entry.result,
+              isError: entry.isError,
+              startAt: entry.startAt,
+              endAt: entry.endAt,
+            });
+          }
+          emitCoordinatorTurnSpans(
+            {
+              threadId: managed.threadId,
+              stepId: input.messageId,
+              provider: otelProvider,
+              model: otelModel,
+            },
+            records,
+            this.deps.env,
+          );
+        } catch {}
+      }
       return {
         sessionId: managed.sessionId,
         runtimeSessionId: managed.live.runtimeSessionId,
@@ -1941,8 +2073,14 @@ export class OarCoordinatorSupervisor {
     managed: ManagedThreadSession,
     input: CoordinatorTurnInput,
     usagePayload: unknown,
-  ): void {
-    if (!usagePayload || typeof usagePayload !== 'object') return;
+  ): {
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheWrite: number;
+    cacheWrite1h: number;
+  } | null {
+    if (!usagePayload || typeof usagePayload !== 'object') return null;
     const payload = usagePayload as {
       tokens?: {
         input?: number;
@@ -2059,6 +2197,13 @@ export class OarCoordinatorSupervisor {
         'failed to record OAR coordinator usage',
       );
     }
+    return {
+      input: deltaIn,
+      output: deltaOut,
+      cacheRead: deltaCr,
+      cacheWrite: deltaCw,
+      cacheWrite1h: deltaCw1h,
+    };
   }
 }
 

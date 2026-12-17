@@ -13,7 +13,7 @@ import type {
   SessionOptions,
 } from '@cairn/oar-runtime';
 import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
-import { otlpTraceIdOfStep } from '@cairn/shared/otel';
+import { otlpStepSpanIdOfBuild, otlpTraceIdOfStep } from '@cairn/shared/otel';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { startCoordinator } from '../src/coordinator/index.js';
@@ -35,6 +35,7 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createOarStreamRoutes } from '../src/routes-oar-streams.js';
+import { flushRuntimeOtel, shutdownRuntimeOtel } from '../src/runtime-otel.js';
 import { latestAutomationRun } from '../src/services/automation-pipeline.js';
 import {
   enqueueChiefStep,
@@ -2989,5 +2990,126 @@ describe('OAR Coordinator Supervisor', () => {
     });
     expect(result.status).toBe('completed');
     expect(result.assistantText).toBe('');
+  });
+
+  test('exports Coordinator child chat and tool spans under the step span when OTLP endpoint is set', async () => {
+    const capturedSpans: Array<{
+      traceId: string;
+      spanId: string;
+      parentSpanId?: string;
+      name: string;
+      status?: { code: number; message?: string };
+      attributes: Array<{ key: string; value: unknown }>;
+    }> = [];
+    const otlpServer = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+          resourceSpans?: Array<{
+            scopeSpans?: Array<{ spans?: typeof capturedSpans }>;
+          }>;
+        };
+        for (const rs of body.resourceSpans ?? []) {
+          for (const ss of rs.scopeSpans ?? []) {
+            capturedSpans.push(...(ss.spans ?? []));
+          }
+        }
+        res.setHeader('content-type', 'application/json');
+        res.end('{}');
+      });
+    });
+    await new Promise<void>((resolve) => otlpServer.listen(0, '127.0.0.1', resolve));
+    const otlpPort = (otlpServer.address() as AddressInfo).port;
+    disposables.push(async () => {
+      await shutdownRuntimeOtel();
+      otlpServer.close();
+    });
+
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const streamsDir = join(s.dataDir, 'streams');
+    const store = new OarStreamStore({ db: s.db, streamsDir });
+    const fake = createFakeOarRuntime({
+      onPrompt: (_input, emit, controls) => {
+        emit(
+          JSON.parse(
+            JSON.stringify({
+              kind: 'frame',
+              seq: controls.seq(),
+              receivedAt: Date.now(),
+              sessionId: controls.sessionId,
+              agentPath: [],
+              body: {
+                type: 'assistant',
+                events: [
+                  { kind: 'tool_call_started', callId: 'c1', tool: 'mcp__cairn__list_tasks' },
+                  {
+                    kind: 'tool_call_input',
+                    callId: 'c1',
+                    input: { status: ['failed'] },
+                  },
+                  {
+                    kind: 'tool_call_ended',
+                    callId: 'c1',
+                    result: 'ok',
+                    content: [{ type: 'text', text: '{"tasks":[]}' }],
+                  },
+                  { kind: 'text_delta', text: '没有失败任务。' },
+                  {
+                    kind: 'usage',
+                    usage: { tokens: { input: 200, output: 40, cacheRead: 50, cacheWrite: 0 } },
+                  },
+                  { kind: 'turn_ended', outcome: { kind: 'completed' } },
+                ],
+              },
+            }),
+          ) as RawEvent,
+        );
+        return JSON.parse('{"kind":"accepted"}') as ControlOutcome;
+      },
+    });
+    const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
+    const threadId = seedChiefThread(s);
+    const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
+      db: s.db,
+      store,
+      streamsDir,
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      registry,
+      env: {
+        CAIRN_OTEL_ENDPOINT: `http://pk:sk@127.0.0.1:${otlpPort}/api/public/otel`,
+        CAIRN_OTEL_ENVIRONMENT: 'tw-dev',
+      },
+    });
+    disposables.push(() => supervisor.disposeAll());
+
+    const stepId = 'step-otel-child-1';
+    const result = await supervisor.runTurn({
+      teamId: s.team.id,
+      threadId,
+      messageId: stepId,
+      kind: 'user',
+      prompt: '现在有哪些失败任务',
+      model: 'opencode-go/iceman-contributor-free',
+    });
+    expect(result.status).toBe('completed');
+    await flushRuntimeOtel();
+
+    const expectedTraceId = otlpTraceIdOfStep({ kind: 'chief', buildId: threadId, stepId });
+    const expectedParentId = otlpStepSpanIdOfBuild(threadId, stepId);
+    const chatSpan = capturedSpans.find((sp) => sp.name === 'chat iceman-contributor-free');
+    const toolSpan = capturedSpans.find((sp) => sp.name === 'execute_tool list_tasks');
+    expect(chatSpan).toBeDefined();
+    expect(chatSpan?.traceId).toBe(expectedTraceId);
+    expect(chatSpan?.parentSpanId).toBe(expectedParentId);
+    const chatAttrs = Object.fromEntries(chatSpan!.attributes.map((a) => [a.key, a.value]));
+    expect(chatAttrs['gen_ai.usage.input_tokens']).toEqual({ intValue: 250 });
+    expect(chatAttrs['gen_ai.usage.output_tokens']).toEqual({ intValue: 40 });
+    expect(toolSpan).toBeDefined();
+    expect(toolSpan?.traceId).toBe(expectedTraceId);
+    expect(toolSpan?.parentSpanId).toBe(expectedParentId);
   });
 });

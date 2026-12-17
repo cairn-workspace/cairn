@@ -40,6 +40,7 @@ import { attachment, chiefThread, machine, project, session, todo } from './db/s
 import { HttpError, notFound, parseWith } from './lib/errors.js';
 import { openSseStream } from './lib/sse-headers.js';
 import { jsonBody, svcOf } from './routes-helpers.js';
+import { emitOarWorkerSessionSpans } from './runtime-otel.js';
 import { proposalCardId } from './services/action-proposals.js';
 import { attachOarWorkerFile } from './services/agent-attachments.js';
 import { normalizeAttachmentIdRef } from './services/attachment-authorization.js';
@@ -1389,6 +1390,24 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
               ? 'disposed'
               : updated.status,
       });
+      try {
+        const streamStore = oarStreamStoreOf(ctx);
+        const meta = streamStore.readSessionMetadata(updated.id);
+        const records = streamStore.readAll(updated.id);
+        emitOarWorkerSessionSpans({
+          sessionId: updated.id,
+          teamId: updated.teamId,
+          projectId: updated.projectId,
+          parentChiefThreadId: updated.parentChiefThreadId,
+          runtime: updated.runtime,
+          status: updated.status,
+          model: meta?.model ?? null,
+          prompt: meta?.prompt ?? null,
+          createdAt: updated.createdAt,
+          endedAt: updated.updatedAt,
+          records,
+        });
+      } catch {}
     }
     let automationQuiet = false;
     let scheduledFailureRecorded = false;

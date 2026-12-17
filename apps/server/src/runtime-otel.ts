@@ -15,6 +15,7 @@ import {
   otelResourceAttributes,
   redactSecrets,
   runtimeBuildAttributes,
+  type StreamRecord,
   type TokenCounts,
 } from '@cairn/shared';
 import {
@@ -33,6 +34,11 @@ import type { PromptCacheAuditEntry } from '@cairn/shared/prompt-cache-audit';
 import { and, desc, eq } from 'drizzle-orm';
 import type { Db } from './db/client.js';
 import { build, coordinatorInput, todo } from './db/schema.js';
+import {
+  extractRecordUsage,
+  toolArgumentsOfPayload,
+  toolOutputOfPayload,
+} from './services/run-timeline-shared.js';
 
 const SCOPE = 'cairn.server';
 const tracings = createTracingPool(SCOPE);
@@ -551,4 +557,237 @@ export function emitCompactionSpan(
     ...(failure.message === undefined ? {} : { error: failure.message }),
   };
   push(target, env, redactSecrets([span]).value as CairnSpan[]);
+}
+
+export interface OarWorkerSessionSpanInput {
+  readonly sessionId: string;
+  readonly teamId: string;
+  readonly projectId: string | null;
+  readonly parentChiefThreadId: string | null;
+  readonly runtime: string;
+  readonly status: string;
+  readonly model?: string | null;
+  readonly prompt?: string | null;
+  readonly createdAt: number;
+  readonly endedAt: number;
+  readonly errorMessage?: string | null;
+  readonly records: readonly StreamRecord[];
+}
+
+function splitProviderAndModel(
+  rawModel: string | null | undefined,
+  runtime: string,
+): {
+  provider: string;
+  model: string;
+} {
+  const trimmed = (rawModel ?? '').trim();
+  const slash = trimmed.indexOf('/');
+  if (slash > 0 && slash < trimmed.length - 1) {
+    return { provider: trimmed.slice(0, slash), model: trimmed.slice(slash + 1) };
+  }
+  return { provider: runtime, model: trimmed || runtime };
+}
+
+function parseMaybeJson(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
+
+export function emitOarWorkerSessionSpans(
+  input: OarWorkerSessionSpanInput,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  const target = runtimeTarget(env);
+  if (target === null) return;
+  const environment = otelEnvironment(otelConfigEnv(env));
+  const { provider, model } = splitProviderAndModel(input.model, input.runtime);
+  const startAt = Math.min(input.createdAt, input.endedAt);
+  const endAt = Math.max(startAt, input.endedAt);
+
+  let userPrompt = input.prompt?.trim() ?? '';
+  const assistantChunks: string[] = [];
+  let maxCum = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  const perCallSum = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  const toolOrder: string[] = [];
+  const tools = new Map<
+    string,
+    {
+      id: string;
+      name: string;
+      arguments: unknown;
+      inputText: string;
+      result: unknown;
+      isError: boolean;
+      startAt: number;
+      endAt: number;
+    }
+  >();
+
+  for (const record of input.records) {
+    const payload =
+      record.payload !== null && typeof record.payload === 'object'
+        ? (record.payload as Record<string, unknown>)
+        : {};
+    if (record.kind === 'user' && userPrompt === '') {
+      const text = typeof payload.text === 'string' ? payload.text.trim() : '';
+      if (text !== '') userPrompt = text;
+    } else if (record.kind === 'assistant') {
+      const chunk =
+        typeof payload.text === 'string'
+          ? payload.text
+          : typeof payload.delta === 'string'
+            ? payload.delta
+            : '';
+      if (chunk !== '') assistantChunks.push(chunk);
+    } else if (record.kind === 'usage') {
+      const extracted = extractRecordUsage(record);
+      if (extracted.cumulative !== null) {
+        maxCum = {
+          input: Math.max(maxCum.input, extracted.cumulative.input),
+          output: Math.max(maxCum.output, extracted.cumulative.output),
+          cacheRead: Math.max(maxCum.cacheRead, extracted.cumulative.cacheRead ?? 0),
+          cacheWrite: Math.max(maxCum.cacheWrite, extracted.cumulative.cacheWrite ?? 0),
+        };
+      } else if (extracted.perCall !== null) {
+        perCallSum.input += extracted.perCall.input;
+        perCallSum.output += extracted.perCall.output;
+        perCallSum.cacheRead += extracted.perCall.cacheRead ?? 0;
+        perCallSum.cacheWrite += extracted.perCall.cacheWrite ?? 0;
+      }
+    } else if (record.kind === 'tool') {
+      const callId = String(payload.callId ?? payload.id ?? record.oarSeq);
+      const name = String(payload.tool ?? payload.toolName ?? payload.name ?? 'tool');
+      const stage = typeof payload.stage === 'string' ? payload.stage : '';
+      let entry = tools.get(callId);
+      if (entry === undefined) {
+        entry = {
+          id: callId,
+          name,
+          arguments: undefined,
+          inputText: '',
+          result: undefined,
+          isError: false,
+          startAt: record.at,
+          endAt: record.at,
+        };
+        tools.set(callId, entry);
+        toolOrder.push(callId);
+      }
+      if (stage === 'started' || stage === 'input') {
+        const args = toolArgumentsOfPayload(payload);
+        if (args !== null) entry.arguments = args;
+      } else if (stage === 'input_delta') {
+        const delta =
+          typeof payload.delta === 'string'
+            ? payload.delta
+            : typeof payload.inputDelta === 'string'
+              ? payload.inputDelta
+              : '';
+        entry.inputText += delta;
+      } else if (stage === 'ended') {
+        entry.endAt = Math.max(entry.startAt, record.at);
+        entry.result = toolOutputOfPayload(payload);
+        entry.isError =
+          payload.result === 'failed' ||
+          payload.result === 'error' ||
+          payload.isError === true ||
+          (typeof payload.exitCode === 'number' && payload.exitCode !== 0);
+      }
+    }
+  }
+
+  const assistantText = assistantChunks.join('');
+  const usage: TokenCounts = {
+    input: maxCum.input + perCallSum.input,
+    output: maxCum.output + perCallSum.output,
+    cacheRead: maxCum.cacheRead + perCallSum.cacheRead,
+    cacheWrite: maxCum.cacheWrite + perCallSum.cacheWrite,
+  };
+  const rootSpanId = otlpRootSpanIdOfBuild(input.sessionId);
+  const traceId = otlpTraceIdOfBuild(input.sessionId);
+  const sessionAttr = input.parentChiefThreadId ?? input.sessionId;
+  const failed = input.status === 'failed' || input.status === 'rate_limited';
+  const spans: CairnSpan[] = [
+    {
+      traceId,
+      spanId: rootSpanId,
+      name: GENAI_OPERATION.invokeAgent,
+      kind: 'internal',
+      startMs: startAt,
+      endMs: endAt,
+      attributes: {
+        'gen_ai.operation.name': GENAI_OPERATION.invokeAgent,
+        'cairn.session_id': input.sessionId,
+        'cairn.team_id': input.teamId,
+        ...(input.projectId === null ? {} : { 'cairn.project_id': input.projectId }),
+        'cairn.runtime': input.runtime,
+        'cairn.status': input.status,
+        ...langfuseTraceAttributes({
+          name: 'worker-session',
+          sessionId: sessionAttr,
+          tags: ['cairn', 'worker-session', input.runtime],
+          environment,
+        }),
+        ...observationAttributes({
+          ...(userPrompt === '' ? {} : { input: userPrompt }),
+          ...(assistantText === '' ? {} : { output: assistantText }),
+        }),
+        ...langfuseEnvironmentAttributes(environment),
+      },
+      ...(failed ? { error: otelErrorMessage(input.errorMessage) ?? input.status } : {}),
+    },
+    {
+      parent: { traceId, spanId: rootSpanId },
+      name: `chat ${model}`.trim(),
+      kind: 'client',
+      startMs: startAt,
+      endMs: endAt,
+      attributes: {
+        ...observationAttributes({
+          ...(userPrompt === '' ? {} : { input: userPrompt }),
+          ...(assistantText === '' ? {} : { output: assistantText }),
+        }),
+        ...chatAttributes(
+          { provider, model, finishReason: input.status, usage },
+          { provider, model },
+        ),
+        ...langfuseEnvironmentAttributes(environment),
+      },
+      ...(failed ? { error: otelErrorMessage(input.errorMessage) ?? input.status } : {}),
+    },
+  ];
+
+  for (const callId of toolOrder) {
+    const entry = tools.get(callId);
+    if (entry === undefined) continue;
+    const args =
+      entry.arguments !== undefined
+        ? entry.arguments
+        : entry.inputText !== ''
+          ? parseMaybeJson(entry.inputText)
+          : undefined;
+    spans.push({
+      parent: { traceId, spanId: rootSpanId },
+      name: `execute_tool ${entry.name}`,
+      kind: 'internal',
+      startMs: entry.startAt,
+      endMs: entry.endAt,
+      attributes: {
+        ...executeToolAttributes({
+          name: entry.name,
+          callId: entry.id,
+          arguments: otelJsonText(args),
+          result: otelJsonText(entry.result),
+        }),
+        ...langfuseEnvironmentAttributes(environment),
+      },
+      ...(entry.isError ? { error: 'tool error' } : {}),
+    });
+  }
+
+  push(target, env, redactSecrets(spans).value as CairnSpan[]);
 }
