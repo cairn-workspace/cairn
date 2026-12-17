@@ -16,7 +16,7 @@ import type {
   OarWorkerStreamController,
   OarWorkerStreamControllerOptions,
 } from './stream-controller.js';
-import type { OarStreamBadgeStatus, OarWorkerTerminalStatus } from './stream-model.js';
+import type { OarWorkerChipStatus, OarWorkerTerminalStatus } from './stream-model.js';
 import { WorkerConversation } from './worker-conversation.js';
 
 /** Session metadata is terminal only when the run cannot continue on its own. */
@@ -244,7 +244,7 @@ export function OarWorkerStreamPageView({
   } | null>(null);
   const [streamBadgeState, setStreamBadgeState] = useState<{
     sessionId: string;
-    status: OarStreamBadgeStatus | null;
+    status: OarWorkerChipStatus | null;
   } | null>(null);
   const [streamSummaryState, setStreamSummaryState] = useState<{
     sessionId: string;
@@ -261,7 +261,7 @@ export function OarWorkerStreamPageView({
     [sessionId],
   );
   const handleStreamStatus = useCallback(
-    (status: OarStreamBadgeStatus | null) => {
+    (status: OarWorkerChipStatus | null) => {
       setStreamBadgeState((prev) =>
         prev !== null && prev.sessionId === sessionId && prev.status === status
           ? prev

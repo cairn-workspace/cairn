@@ -2,6 +2,8 @@ import type { FailureClass } from '@botiverse/oar';
 import { failureAdvice } from '@botiverse/oar/observe';
 import {
   classifyRetryFailureWithCode,
+  failureReasonOf,
+  type OarStructuredError,
   RETRY_AFTER_MIN_MS,
   RETRY_PARKED_MARK,
   type RetryFailureClass,
@@ -14,9 +16,9 @@ import {
   type TodoRetryState,
   WORKFLOW_PUSH_REFUSAL,
 } from '@cairn/shared';
-import { and, eq, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, session, todo } from '../db/schema.js';
+import { session, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { isLiveOarSessionStatus, workerSessionForTodo } from './queued-send.js';
@@ -87,6 +89,21 @@ const OAR_FAILURE_REASON_CODE: Readonly<Record<FailureClass, RetryReasonCode>> =
   limit_reached: 'config',
   unknown: 'unknown',
 };
+
+function isOarFailureClass(code: string): code is FailureClass {
+  return Object.hasOwn(OAR_FAILURE_REASON_CODE, code);
+}
+
+export function failureCodeOfOarError(error: OarStructuredError): RetryReasonCode {
+  if (isOarFailureClass(error.code) && error.code !== 'unknown') {
+    return OAR_FAILURE_REASON_CODE[error.code];
+  }
+  return failureReasonOf(error.message);
+}
+
+export function failureCodeOfBuild(row: RetryBuildSlice, now: number): RetryReasonCode {
+  return classifyBuildSlice(row, now).reasonCode;
+}
 
 /** Classify an OAR `FailureClass` directly via `@botiverse/oar/observe` `failureAdvice`. */
 export function classifyOarFailure(

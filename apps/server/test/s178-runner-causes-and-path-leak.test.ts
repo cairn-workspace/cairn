@@ -15,7 +15,7 @@ import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams
 import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
 import { bootServer, req } from './helpers.js';
 
-describe('s178: 4 runner-side failure causes reach task trace & task card + no remote server path leak', () => {
+describe('s178: runner-side failure causes reach task trace & task card + no remote server path leak', () => {
   const dirs: string[] = [];
   const disposers: Array<() => void> = [];
 
@@ -29,30 +29,45 @@ describe('s178: 4 runner-side failure causes reach task trace & task card + no r
       label: 'tw-dev disk below 5120 MB floor',
       failure: 'limit_reached',
       reason: 'workspace disk 5104 MB is below floor 5120 MB',
+      code: 'config',
+      traceFailure: 'limit_reached',
     },
     {
       label: 'hot-update runner bundle missing deleted temp jiti module',
       failure: 'runtime_exited',
       reason:
         "Cannot find module '/home/xmon/.cache/ctl/cairn-hot-update-MMdPh6/node_modules/jiti/lib/jiti.mjs'",
+      code: 'runtime_exited',
+      traceFailure: 'runtime_exited',
     },
     {
       label: 'remote runner EACCES on leaked Linux pi-agent path',
       failure: 'runtime_exited',
       reason:
         "EACCES: permission denied, mkdir '/home/xmon/.cairn-server/server/pi-agent/coord-eKKX4'",
+      code: 'runtime_exited',
+      traceFailure: 'runtime_exited',
     },
     {
       label: 'deleted verify repo workspace prepare failure',
       failure: 'runtime_exited',
       reason:
         "workspace prepare failed: git clone failed (exit 128): fatal: repository '/home/xmon/.cache/ctl/s121-repo' does not exist",
+      code: 'runtime_exited',
+      traceFailure: 'runtime_exited',
+    },
+    {
+      label: 'provider rejects the model credential with a raw 401 body',
+      failure: 'unknown',
+      reason: '401: {"type":"authentication_error","message":"Invalid credential"}',
+      code: 'auth',
+      traceFailure: 'auth',
     },
   ] as const;
 
   it.each(FOUR_RUNNER_CAUSES)(
     'surfaces "$label" in words on both GET /api/teams/:teamId/runs/:id and GET /api/tasks',
-    async ({ failure, reason }) => {
+    async ({ failure, reason, code, traceFailure }) => {
       const homeDir = mkdtempSync(join(tmpdir(), 's178-causes-'));
       dirs.push(homeDir);
       const s = bootServer({ homeDir });
@@ -166,7 +181,7 @@ describe('s178: 4 runner-side failure causes reach task trace & task card + no r
       expect(traceJson).toMatchObject({
         status: 'failed',
         failure: {
-          text: `${failure}: ${reason}`,
+          text: `${traceFailure}: ${reason}`,
         },
       });
 
@@ -177,6 +192,7 @@ describe('s178: 4 runner-side failure causes reach task trace & task card + no r
         id: todoId,
         phase: 'failed',
         failureReason: reason,
+        failureCode: code,
         failureError: {
           code: failure,
           message: reason,
@@ -190,15 +206,13 @@ describe('s178: 4 runner-side failure causes reach task trace & task card + no r
           kind: string;
           id?: string;
           failureReason?: string;
-          todo?: { id: string; failureReason?: string };
+          failureCode?: string;
         }>;
       };
-      const matchedEntry = tasksJson.entries.find(
-        (e) => e.kind === 'todo' && (e.id === todoId || e.todo?.id === todoId),
-      );
+      const matchedEntry = tasksJson.entries.find((e) => e.kind === 'todo' && e.id === todoId);
       expect(matchedEntry).toBeDefined();
-      const surfacedReason = matchedEntry?.failureReason ?? matchedEntry?.todo?.failureReason;
-      expect(surfacedReason).toBe(reason);
+      expect(matchedEntry?.failureReason).toBe(reason);
+      expect(matchedEntry?.failureCode).toBe(code);
     },
   );
 

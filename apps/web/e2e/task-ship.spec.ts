@@ -262,3 +262,47 @@ test('a project sets its 合并方式, sent as written, and clearing it returns 
   await expect.poll(() => server.patches.length).toBe(2);
   expect(server.patches[1]).toEqual({ shipInstruction: null });
 });
+
+for (const locale of ['en', 'zh'] as const) {
+  for (const size of [
+    { name: '1440 desktop', width: 1440, height: 900 },
+    { name: '390 phone', width: 390, height: 844 },
+  ]) {
+    test(`the task drawer keeps its title readable and every control inside its row (${locale}, ${size.name})`, async ({
+      page,
+    }) => {
+      await page.addInitScript((value) => localStorage.setItem('cairn-locale', value), locale);
+      await page.setViewportSize({ width: size.width, height: size.height });
+      await mount(page, {
+        todo: { ...FINISHED, phase: 'waiting_merge', title: 'tiny: math.js 新增 sub(a,b) 及测试' },
+      });
+      await openTask(page);
+      await expect(changesToggle(page)).toBeVisible();
+      const view = page.getByTestId('task-stream-view');
+      const measured = await view.evaluate((root) => {
+        const outside = (scope: Element | null, items: Iterable<Element>) => {
+          if (scope === null) return ['scope missing'];
+          const frame = scope.getBoundingClientRect();
+          return [...items]
+            .filter((el) => {
+              const box = el.getBoundingClientRect();
+              return box.width > 0 && (box.left < frame.left - 0.5 || box.right > frame.right + 0.5);
+            })
+            .map((el) => el.getAttribute('data-testid') ?? el.tagName.toLowerCase());
+        };
+        const head = root.querySelector('[data-testid="side-panel-head"]');
+        const composer = root.querySelector('.chief-composer');
+        const title = root.querySelector('[data-testid="task-stream-title"]');
+        return {
+          titleWidth: title?.getBoundingClientRect().width ?? 0,
+          head: outside(head, head?.children ?? []),
+          composer: outside(composer, composer?.querySelectorAll('button, [data-testid]') ?? []),
+        };
+      });
+      expect(measured.head).toEqual([]);
+      expect(measured.composer).toEqual([]);
+      expect(measured.titleWidth).toBeGreaterThanOrEqual(96);
+      await expect(view.getByTestId('task-stream-status')).toContainText(locale === 'en' ? 'Ready' : '待合并');
+    });
+  }
+}

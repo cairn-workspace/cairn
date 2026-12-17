@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { IRREVERSIBLE_ACTION } from '../chinese-detection-patterns.js';
 import { SKILL_INJECTION_CHECK_KIND } from '../skill-injection-check.js';
+import { isChiefReplyId, isChiefStepReplyId } from './chief-reply-ids.js';
 import {
   ASK_USER_QUESTION_KIND,
   CHIEF_DIGEST_KIND,
@@ -145,6 +146,15 @@ function isSilentSystemRow(row: QuickRepliesRow): boolean {
   return false;
 }
 
+function isLaterTurnReply(row: QuickRepliesRow, stepId: string): boolean {
+  return (
+    row.role === 'assistant' &&
+    isChiefReplyId(row.id) &&
+    !isChiefStepReplyId(row.id, stepId) &&
+    hasReplyText(row.content)
+  );
+}
+
 export function liveQuickReplies(
   rows: readonly QuickRepliesRow[],
   state: { running: boolean; runningStepId?: string | null },
@@ -162,6 +172,7 @@ export function liveQuickReplies(
   if (state.running && state.runningStepId !== content.data.stepId) return [];
   const after = rows.slice(at + 1);
   if (after.some((row) => row.role !== 'assistant' && !isSilentSystemRow(row))) return [];
+  if (after.some((row) => isLaterTurnReply(row, content.data.stepId))) return [];
   const turnStart = rows.slice(0, at).findLastIndex((row) => row.role === 'user');
   const turnRows = rows.slice(turnStart + 1);
   const answered = turnRows.some((row) => row.role === 'assistant' && hasReplyText(row.content));

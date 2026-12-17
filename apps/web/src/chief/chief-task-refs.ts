@@ -1,10 +1,13 @@
 import {
   isInfoOutput,
   RESEARCH_STUCK_SOURCE_KIND,
+  type RetryReasonCode,
   type RouteOverride,
   type TodoExecution,
+  type TodoRetryState,
   type TodoWaitingOn,
 } from '@cairn/shared';
+import { failureCauseCopy } from '../board/thread-copy.js';
 import type { TodoGlance } from '../detail/segments.js';
 import type { GroupedRow } from './thread-activity.js';
 
@@ -21,7 +24,9 @@ interface GlanceSource {
   projectId?: string;
   execution?: TodoExecution | null;
   routeOverride?: RouteOverride | null;
-  failureReason?: string | null;
+  failureCode?: RetryReasonCode | null;
+  missingCommand?: string | null;
+  retry?: TodoRetryState | null;
   waitingOn?: TodoWaitingOn | null;
 }
 
@@ -51,9 +56,7 @@ export function todoGlanceOf(todo: GlanceSource): TodoGlance {
     ...(todo.latestBuildId != null ? { buildId: todo.latestBuildId } : {}),
     ...(todo.projectId !== undefined ? { projectId: todo.projectId } : {}),
     ...(execution !== undefined ? { execution } : {}),
-    ...(todo.failureReason != null && todo.failureReason.trim() !== ''
-      ? { failureReason: todo.failureReason.trim() }
-      : {}),
+    ...(todo.phase === 'failed' ? { failureCause: failureCauseCopy(todo) } : {}),
     ...(todo.waitingOn != null ? { waitingOn: todo.waitingOn } : {}),
   };
 }

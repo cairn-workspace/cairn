@@ -66,6 +66,7 @@ import {
   modelLabel,
   oneLine,
   placeSpans,
+  promptDisplayText,
   scopedRunId,
   selectLedgerRuns,
   spanOf,
@@ -75,7 +76,6 @@ import {
   toolTarget,
   traceStats,
   traceWindow,
-  withoutWakeLine,
 } from './run-items.js';
 import { downloadRunTrace, useRunList, useRunTrace } from './run-trace-api.js';
 import { TRACE_NONE, type TraceNav } from './trace-nav.js';
@@ -152,7 +152,7 @@ function itemTarget(item: RunTraceItem, t: TFunc): string {
     case 'reply':
     case 'error':
     case 'note':
-      return oneLine(withoutWakeLine(item.text));
+      return oneLine(promptDisplayText(item.text));
     case 'wake':
       return wakeLabel(item.reason, t);
     case 'model':
@@ -446,7 +446,7 @@ function itemText(item: RunTraceItem, t: TFunc): string {
     const result = oneLine(item.result).slice(0, 120);
     return `${toolTarget(item.name, item.arguments)} → ${marker}${result === '' ? t('没有输出') : result}`;
   }
-  if (item.kind === 'user' || item.kind === 'prompt') return oneLine(withoutWakeLine(item.text));
+  if (item.kind === 'user' || item.kind === 'prompt') return oneLine(promptDisplayText(item.text));
   return itemTarget(item, t);
 }
 
@@ -678,7 +678,7 @@ function Inspector({
       ]);
   }
   if (item.kind === 'wake') summary.push([t('原因'), wakeLabel(item.reason, t)]);
-  const raw = 'text' in item ? withoutWakeLine(item.text) : '';
+  const raw = 'text' in item ? promptDisplayText(item.text) : '';
   return (
     <div className="flex flex-col gap-3">
       {tabs.length > 1 && (

@@ -1,6 +1,7 @@
 import {
   devinSweVariant,
   formatModelDisplayName,
+  ownerWordsOfWorkerPrompt,
   parseModelKey,
   RUN_PROBLEM_STATUSES,
   type RunListRow,
@@ -56,8 +57,8 @@ export function isWaitTool(item: RunTraceItem): boolean {
   return item.kind === 'tool' && /(^|_)ask_user$/.test(item.name);
 }
 
-export function withoutWakeLine(text: string): string {
-  return text.replace(/^\[wake:\w+\][^\n]*\n?/, '');
+export function promptDisplayText(text: string): string {
+  return ownerWordsOfWorkerPrompt(text.replace(/^\[wake:\w+\][^\n]*\n?/, ''));
 }
 
 function notifiedMessage(item: RunTraceItem): string | null {

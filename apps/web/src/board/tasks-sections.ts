@@ -42,6 +42,14 @@ export const SECTION_LABEL: Record<TaskSection, string> = {
 export interface TaskEntry {
   todo: TodoRecord;
   section: TaskSection;
+  question?: TaskQuestion;
+}
+
+export interface TaskQuestion {
+  requestId: string;
+  threadId: string;
+  projectId: string | null;
+  text: string;
 }
 
 export interface StandaloneQuestion {
@@ -150,7 +158,7 @@ export function taskRowCopy(
           ...base,
           word: '待回答',
           what: { key: threadCopy(todo).reason },
-          where: '到任务里回答',
+          where: entry.question !== undefined ? '在对话里回答' : '到任务里回答',
         };
       const dead = deadEndBlockers(todo, lookup);
       const what: Phrase =
@@ -475,7 +483,11 @@ export function tasksFromQuery(query: TasksQuery | undefined): TasksView {
         projectId: entry.projectId,
       });
     } else if (entry.section != null && entry.archivedAt == null) {
-      view.entries.push({ todo: toDisplayTodo(entry), section: entry.section });
+      view.entries.push({
+        todo: toDisplayTodo(entry),
+        section: entry.section,
+        ...(entry.question !== undefined ? { question: entry.question } : {}),
+      });
     }
   }
   view.entries = dropSupersededFailed(view.entries);

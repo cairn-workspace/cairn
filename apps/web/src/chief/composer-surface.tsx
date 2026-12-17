@@ -354,7 +354,7 @@ export const ComposerSurface = memo(function ComposerSurface({
         data-drop-target={dropActive && active && attachBlocked === undefined ? '' : undefined}
         className={cn(
           active && 'chief-composer',
-          'relative z-1',
+          '@container/composer relative z-1',
           COMPOSER_FIELD_CLS,
           'data-drop-target:ring-2 data-drop-target:ring-(--focus-ring) rounded-(--radius-card) border-0 bg-(--composer-fill)',
           narrow ? 'px-2 py-2' : 'px-3.5 py-2.25',
@@ -450,7 +450,7 @@ export const ComposerSurface = memo(function ComposerSurface({
           {!narrow && active && (envModelName !== null || onlineMachines.length > 0) && (
             <span
               data-testid="composer-env-pill"
-              className="hidden min-w-0 max-w-52 flex-none items-center gap-1.5 truncate rounded-full bg-(--hover-1) px-2 py-0.5 text-caption text-content-secondary sm:inline-flex"
+              className="hidden min-w-0 max-w-52 flex-none items-center gap-1.5 truncate rounded-full bg-(--hover-1) px-2 py-0.5 text-caption text-content-secondary @[28rem]/composer:inline-flex"
             >
               {envModelName !== null && <EnvMark aria-hidden className="size-3.5 flex-none" />}
               <span className="min-w-0 truncate">

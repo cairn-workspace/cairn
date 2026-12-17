@@ -124,12 +124,38 @@ export function renderReplyText(text: string): string {
     .join('\n\n');
 }
 
+const FORWARDED_OWNER_OPEN = '[Forwarded verbatim from the owner]';
+const FORWARDED_OWNER_CLOSE = '[End of forwarded owner message]';
+
 function quoteOwnerSegmentText(text: string): string {
   const quoted = text
     .split('\n')
     .map((line) => (ATTACHMENT_TOKEN_LINE.test(line) ? line : `> ${line}`.trimEnd()))
     .join('\n');
-  return `[Forwarded verbatim from the owner]\n${quoted}\n[End of forwarded owner message]`;
+  return `${FORWARDED_OWNER_OPEN}\n${quoted}\n${FORWARDED_OWNER_CLOSE}`;
+}
+
+function unquoteOwnerLine(line: string): string {
+  if (line === '>') return '';
+  return line.startsWith('> ') ? line.slice(2) : line;
+}
+
+export function ownerWordsOfWorkerPrompt(prompt: string): string {
+  const blocks: string[] = [];
+  let open: string[] | null = null;
+  for (const line of prompt.split('\n')) {
+    if (open === null) {
+      if (line === FORWARDED_OWNER_OPEN) open = [];
+      continue;
+    }
+    if (line === FORWARDED_OWNER_CLOSE) {
+      blocks.push(open.join('\n'));
+      open = null;
+      continue;
+    }
+    open.push(unquoteOwnerLine(line));
+  }
+  return blocks.length === 0 ? prompt : blocks.join('\n\n');
 }
 
 function renderTaskSegmentsAndBriefing(

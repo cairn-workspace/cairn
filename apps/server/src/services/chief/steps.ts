@@ -9,6 +9,7 @@ import {
   ASK_USER_QUESTION_KIND,
   CHIEF_NOTICE_KIND,
   isChiefSideThreadId,
+  isChiefStepReplyId,
   isSilentWakePrompt,
 } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
@@ -237,9 +238,7 @@ export function promoteSilentResultReply(
   );
   const hasVisibleOarReply = rows.some(
     (row) =>
-      (row.id === `chief-msg-${stepRow.id}` ||
-        row.id.startsWith(`chief-msg-${stepRow.id}-seg-`) ||
-        row.id.startsWith(`chief-msg-${stepRow.id}-steer-`)) &&
+      isChiefStepReplyId(row.id, stepRow.id) &&
       row.role === 'assistant' &&
       jsonKindOf(row.content) === null &&
       (extractText(row.content)?.trim() ?? '') !== '',

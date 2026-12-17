@@ -10,6 +10,7 @@ import {
   gitReceiptOfStreamPayload,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
   type OarSessionStatus,
+  ownerWordsOfWorkerPrompt,
   type Phase,
   type StreamRecord,
 } from '@cairn/shared';
@@ -842,6 +843,8 @@ export type OarStreamBadgeStatus =
   | 'cancelled'
   | 'limited';
 
+export type OarWorkerChipStatus = OarStreamBadgeStatus | 'waiting_runner';
+
 export type OarStepTraceState = 'running' | 'settled' | 'interrupted';
 
 const ENDED_SESSION_STATUSES: ReadonlySet<OarSessionStatus> = new Set([
@@ -885,13 +888,17 @@ export function workerChipStatusOf(
   badge: OarStreamBadgeStatus | null,
   taskPhase: Phase | null | undefined,
   sessionStatus: OarSessionStatus | null,
-): OarStreamBadgeStatus | null {
+): OarWorkerChipStatus | null {
   const followUpRunning =
     taskPhase === 'done' &&
     sessionStatus !== null &&
     TURN_SESSION_STATUSES.has(sessionStatus) &&
     (badge === 'running' || badge === null);
-  return followUpRunning ? 'running' : effectiveWorkerStreamStatus(badge, taskPhase, sessionStatus);
+  if (followUpRunning) return 'running';
+  const effective = effectiveWorkerStreamStatus(badge, taskPhase, sessionStatus);
+  return sessionStatus === 'parked_offline' && (effective === 'running' || effective === null)
+    ? 'waiting_runner'
+    : effective;
 }
 
 export function stepTraceStateOf(input: {
@@ -1072,13 +1079,15 @@ export function displayItemOfStreamRecord(record: StreamRecord): OarStreamDispla
   const title = titleOf(payload);
   const status = explicitStatus(payload);
   switch (record.kind) {
-    case 'user':
+    case 'user': {
+      const ownerText = ownerWordsOfWorkerPrompt(text);
       return {
-        ...baseOf(record, title, text, status),
+        ...baseOf(record, title, ownerText, status),
         kind: 'user',
-        markdown: text,
+        markdown: ownerText,
         payload,
       };
+    }
     case 'assistant':
       return {
         ...baseOf(record, title, text, status),

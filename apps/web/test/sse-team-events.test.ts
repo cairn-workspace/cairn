@@ -31,15 +31,18 @@ const keys = {
   chiefThread: ['chiefThread', TEAM, 'chief-a'], projects: ['projects', TEAM],
   machines: ['machines', TEAM], computers: ['computers', TEAM, 1], routing: ['model-routing', TEAM],
   schedules: ['schedules'], session: ['session'],
+  oarSession: ['oar-session', 'build-a'], otherOarSession: ['oar-session', 'build-z'],
 };
 
 type Key = keyof typeof keys;
 const cases: { event: StreamQueryEvent; cancel: Key[]; stale?: Key[] }[] = [
-  { event: todoEvent, cancel: ['todos', 'tasks', 'todo', 'design', 'messages', 'title', 'schedules'], stale: ['otherTitle', 'by', 'pr', 'otherPr'] },
+  { event: todoEvent, cancel: ['todos', 'tasks', 'todo', 'design', 'messages', 'title', 'schedules', 'oarSession'], stale: ['otherTitle', 'by', 'pr', 'otherPr'] },
   { event: step, cancel: ['todo', 'design', 'artifactOf', 'messages'] },
   { event: message, cancel: ['todo', 'design', 'artifactOf', 'messages', 'source', 'target'] },
   { event: { type: 'notification', teamId: TEAM }, cancel: ['notifications', 'chiefThreads', 'chief'] },
-  { event: { type: 'machine_presence', teamId: TEAM }, cancel: ['machines', 'computers', 'routing', 'chief', 'chiefThreads'] },
+  { event: { type: 'machine_presence', teamId: TEAM }, cancel: ['machines', 'computers', 'routing', 'chief', 'chiefThreads', 'todos', 'tasks', 'todo', 'oarSession', 'otherOarSession'] },
+  { event: { type: 'machine_presence', teamId: TEAM, facets: ['online'] }, cancel: ['machines', 'computers', 'routing', 'chief', 'chiefThreads', 'todos', 'tasks', 'todo', 'oarSession', 'otherOarSession'] },
+  { event: { type: 'machine_presence', teamId: TEAM, facets: ['desktop'] }, cancel: ['machines', 'computers'] },
   { event: { type: 'computer.state', teamId: TEAM }, cancel: ['computers'] },
   { event: { type: 'chief.updated', teamId: TEAM }, cancel: ['chiefThreads', 'chief', 'chiefThread'] },
   { event: { type: 'project.updated', teamId: TEAM, projectId: 'project-a' }, cancel: ['projects', 'chiefThreads', 'chief', 'chiefThread'] },

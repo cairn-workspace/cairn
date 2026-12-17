@@ -10,6 +10,7 @@ import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip, PANE_ICON_BTN, TOOLBAR_GLYPH_OPEN } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { StatusChip, type StatusTone } from '../components/ui/status-chip.js';
+import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import type { TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { useKeyCommand } from '../keymap/keymap.js';
@@ -17,7 +18,7 @@ import { helperWorkspaceModeLabelKey } from '../oar/helper-sessions.js';
 import { RuntimeBrandIcon, runtimeDisplayName } from '../oar/runtime-brand-icon.js';
 import { oarSessionIdOfTodo } from '../oar/session-link.js';
 import type { OarWorkerControlCapabilities } from '../oar/stream-controller.js';
-import type { OarStreamBadgeStatus } from '../oar/stream-model.js';
+import type { OarWorkerChipStatus } from '../oar/stream-model.js';
 import { useOarSessionStatus } from '../oar/use-session-status.js';
 import type { OarWorkerStreamDependencies } from '../oar/use-worker-stream.js';
 import { WorkerConversation } from '../oar/worker-conversation.js';
@@ -72,24 +73,19 @@ interface StreamDependencies extends OarWorkerStreamDependencies {
   capabilities?: OarWorkerControlCapabilities | undefined;
 }
 
-export type TaskHeaderDirection = 'dirA' | 'dirB' | 'dirC';
-
-const DEFAULT_HEADER_DIRECTION: TaskHeaderDirection = 'dirA';
-
 export interface TaskStreamViewProps extends StreamDependencies {
   todo: TodoRecord;
   onBack: () => void;
   /** Closes the drawer, from the head's close button. */
   onClose: () => void;
   toolbarSlot: ReactNode;
-  headerDirection?: TaskHeaderDirection;
   helpers?: readonly OarSession[] | undefined;
   initialHelper?: OarSession | null | undefined;
   onStopHelper?: ((helperId: string) => void) | undefined;
 }
 
 function statusChipOf(
-  status: OarStreamBadgeStatus | null,
+  status: OarWorkerChipStatus | null,
   shipping: boolean,
 ): { tone: StatusTone; label: string } | null {
   if (shipping) {
@@ -108,9 +104,32 @@ function statusChipOf(
       return { tone: 'idle', label: '已取消' };
     case 'limited':
       return { tone: 'confirm', label: '额度用完' };
+    case 'waiting_runner':
+      return { tone: 'idle', label: '等待执行机上线' };
     default:
       return null;
   }
+}
+
+function HeadStatus({ tone, label, status }: { tone: StatusTone; label: string; status?: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            data-testid="task-stream-status"
+            {...(status !== undefined ? { 'data-status': status } : {})}
+            className="flex min-w-0"
+          />
+        }
+      >
+        <StatusChip tone={tone} variant="inline" className="min-w-0 shrink">
+          <span className="truncate">{label}</span>
+        </StatusChip>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{label}</TooltipContent>
+    </Tooltip>
+  );
 }
 
 function phaseStatusTone(phase: TodoRecord['phase']): StatusTone {
@@ -142,7 +161,6 @@ export function TaskStreamView({
   onBack,
   onClose,
   toolbarSlot,
-  headerDirection = DEFAULT_HEADER_DIRECTION,
   helpers = [],
   initialHelper = null,
   onStopHelper,
@@ -151,7 +169,7 @@ export function TaskStreamView({
   capabilities,
 }: TaskStreamViewProps) {
   const { t } = useI18n();
-  const [streamStatus, setStreamStatus] = useState<OarStreamBadgeStatus | null>(null);
+  const [streamStatus, setStreamStatus] = useState<OarWorkerChipStatus | null>(null);
   const [openedHelper, setOpenedHelper] = useState<OarSession | null>(initialHelper);
   const sessionId = oarSessionIdOfTodo(todo);
   const sessionStatus = useOarSessionStatus(sessionId);
@@ -244,7 +262,7 @@ export function TaskStreamView({
           {helperHeadModel}
           <span className="flex-none text-caption text-content-secondary">{t(modeKey)}</span>
           <span data-testid="helper-stream-trace-link" className="flex-none">
-            <RunTraceLink runId={openedHelper.id} appearance="toolbar" />
+            <RunTraceLink runId={openedHelper.id} appearance="toolbar" iconOnly />
           </span>
         </DrawerHead>
         <p
@@ -299,35 +317,19 @@ export function TaskStreamView({
         >
           <ArrowLeft aria-hidden="true" {...TOOLBAR_GLYPH_OPEN} />
         </IconTooltip>
-        {headerDirection === 'dirC' ? (
-          <div className="min-w-0 flex-1" />
-        ) : (
-          <h2
-            data-testid="task-stream-title"
-            className="m-0 min-w-0 flex-1 truncate px-1 text-ui leading-5 font-medium text-foreground"
-          >
-            {todo.title}
-          </h2>
-        )}
+        <h2
+          data-testid="task-stream-title"
+          className="m-0 min-w-24 flex-1 truncate px-1 text-ui leading-5 font-medium text-foreground"
+        >
+          {todo.title}
+        </h2>
         {headModel}
         {sessionId !== null ? (
           chip !== null && (
-            <span
-              data-testid="task-stream-status"
-              data-status={streamStatus ?? ''}
-              className="flex-none"
-            >
-              <StatusChip tone={chip.tone} variant="inline">
-                {t(chip.label)}
-              </StatusChip>
-            </span>
+            <HeadStatus tone={chip.tone} label={t(chip.label)} status={streamStatus ?? ''} />
           )
         ) : (
-          <span data-testid="task-stream-status" className="flex-none">
-            <StatusChip tone={phaseStatusTone(todo.phase)} variant="inline">
-              {t(PHASE_UI[todo.phase].chip)}
-            </StatusChip>
-          </span>
+          <HeadStatus tone={phaseStatusTone(todo.phase)} label={t(PHASE_UI[todo.phase].chip)} />
         )}
         {sessionId !== null && changesState.view !== null && (
           <TaskChangesToggle
@@ -338,24 +340,10 @@ export function TaskStreamView({
         )}
         {sessionId !== null && (
           <span data-testid="task-stream-trace-link" className="flex-none">
-            <RunTraceLink
-              runId={traceId}
-              appearance="toolbar"
-              iconOnly={headerDirection === 'dirB'}
-            />
+            <RunTraceLink runId={traceId} appearance="toolbar" iconOnly />
           </span>
         )}
       </DrawerHead>
-      {headerDirection === 'dirC' && (
-        <div className="flex-none border-b border-border/60 px-4 pt-1 pb-2.5">
-          <h2
-            data-testid="task-stream-title"
-            className="m-0 truncate text-title leading-6 font-semibold text-foreground"
-          >
-            {todo.title}
-          </h2>
-        </div>
-      )}
       {sessionId !== null ? (
         <div
           data-testid="task-stream-panel"
@@ -387,7 +375,6 @@ export function TaskStreamView({
             <TaskChangesPanel
               sessionId={sessionId}
               view={changesState.view}
-              wrapLines={headerDirection === 'dirB'}
               onClose={() => setChangesOpen(false)}
             />
           )}

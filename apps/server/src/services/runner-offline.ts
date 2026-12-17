@@ -17,6 +17,7 @@ import { targetUnavailable, type WorkerStepFacts } from './machine-routing.js';
 import { effectiveModel } from './model-fallback.js';
 import { mergedCatalogModels } from './model-liveness.js';
 import { profileForStep } from './routing-rules.js';
+import { getTodo } from './todo-read.js';
 
 export const RUNNER_OFFLINE_NOTICE_MS = 2 * 60_000;
 
@@ -98,6 +99,16 @@ function waitingByMachine(db: Db): Map<string, Map<string, PendingRow>> {
 
 const OAR_WAITING_HOLD_STATUSES = new Set(['waiting_approval', 'waiting_question', 'rate_limited']);
 
+function publishLinkedTodo(deps: ChiefDeps, sessionId: string): void {
+  const linked = deps.db
+    .select({ id: todo.id })
+    .from(todo)
+    .where(eq(todo.latestBuildId, sessionId))
+    .get();
+  const record = linked === undefined ? null : getTodo(deps, linked.id);
+  if (record !== null) deps.hub.publishTodoDoc(record.teamId, record);
+}
+
 /** Park live OAR workers when their Runner is offline and resume parked workers on reconnect.
  *  Waiting/rate-limited sessions keep their truthful status across reconnect (rule 8 / s25). */
 function reconcileOarOfflineSessions(deps: ChiefDeps, now: number): void {
@@ -133,11 +144,12 @@ function reconcileOarOfflineSessions(deps: ChiefDeps, now: number): void {
     // flipped to active with a synthetic resume input on reconnect.
     if (OAR_WAITING_HOLD_STATUSES.has(sessionRow.status)) continue;
     if (!machineRow.online && sessionRow.status !== 'parked_offline') {
-      deps.db
+      const parked = deps.db
         .update(session)
         .set({ status: 'parked_offline', updatedAt: now })
         .where(and(eq(session.id, sessionRow.id), eq(session.status, sessionRow.status)))
         .run();
+      if (parked.changes === 1) publishLinkedTodo(deps, sessionRow.id);
     }
     // Do not auto-resume parked_offline to active with synthetic input.
     // Presence reconciliation (b02) re-dispatches or resends based on held/bootId.

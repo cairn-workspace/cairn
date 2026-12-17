@@ -60,12 +60,12 @@ describe('taskExecutionDisplay', () => {
 });
 
 describe('todoGlanceOf execution and contextual fields', () => {
-  test('carries execution, phaseAt, failureReason, and routeOverride fallback', () => {
+  test('carries execution, phaseAt, the failure cause copy, and routeOverride fallback', () => {
     const direct = todoGlanceOf({
       phase: 'failed',
       phaseAt: 1234,
       title: 'task a',
-      failureReason: 'upstream timeout',
+      failureCode: 'auth',
       execution: {
         runtime: 'pi',
         modelId: 'deepseek-reasoner',
@@ -74,7 +74,7 @@ describe('todoGlanceOf execution and contextual fields', () => {
       },
     });
     expect(direct.phaseAt).toBe(1234);
-    expect(direct.failureReason).toBe('upstream timeout');
+    expect(direct.failureCause).toBe('认证或登录已失效，请检查凭据后重试');
     expect(direct.execution).toEqual({
       runtime: 'pi',
       modelId: 'deepseek-reasoner',

@@ -21,6 +21,9 @@ import {
   forwardOarQuestion,
   oarQuestionRefOf,
 } from '../src/services/oar-control-plane-hooks.js';
+import { parkOarWorkerTodoForQuestion } from '../src/services/oar-worker-todo-sync.js';
+import { listTasks } from '../src/services/tasks.js';
+import { createTodo } from '../src/services/todos.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { insertMachine, req } from './helpers.js';
 
@@ -107,6 +110,49 @@ async function ownerMessage(content: string): Promise<void> {
   const sent = await req(H.s.app, 'POST', `/api/conversations/${H.threadId}/messages`, { content });
   expect(sent.status).toBeLessThan(300);
 }
+
+describe('Tasks lists a worker question once', () => {
+  test('the question rides on its task row instead of a second standalone row', () => {
+    const machineId = insertMachine(H.s, { name: 'worker-question-once' });
+    const sessionId = insertWorker(machineId);
+    const task = createTodo(H.s.svc, {
+      teamId: H.teamId,
+      projectId: H.projectId,
+      title: 'tiny: 新增 div(a,b)',
+      spec: 'div',
+      createdBy: H.userId,
+      ownerId: H.userId,
+    });
+    H.s.db
+      .update(todoTable)
+      .set({ phase: 'building', latestBuildId: sessionId })
+      .where(eq(todoTable.id, task.id))
+      .run();
+    const deps = { db: H.s.db, hub: H.s.hub, convHub: H.s.convHub, user: H.s.user };
+    const forwarded = forwardOarQuestion(deps, {
+      teamId: H.teamId,
+      sessionId,
+      record: { kind: 'ask_user', requestId: 'oar-q-once', questions: WORKER_QUESTION },
+    });
+    parkOarWorkerTodoForQuestion(
+      { ...deps, machineHub: H.s.machineHub },
+      { id: sessionId, teamId: H.teamId },
+    );
+
+    const { entries } = listTasks(H.s.svc, H.teamId);
+    expect(entries.filter((entry) => entry.kind === 'question')).toEqual([]);
+    expect(entries.find((entry) => entry.kind === 'todo' && entry.id === task.id)).toMatchObject({
+      section: 'needs_input',
+      projectId: H.projectId,
+      question: {
+        requestId: forwarded.requestId,
+        threadId: forwarded.threadId,
+        projectId: null,
+        text: 'Which branch should this run on?',
+      },
+    });
+  });
+});
 
 describe('OAR worker cards follow the task, not the conversation', () => {
   test('a worker question and approval stay pending while the owner chats in the same thread', async () => {

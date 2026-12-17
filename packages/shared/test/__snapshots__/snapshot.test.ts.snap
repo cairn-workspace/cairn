@@ -10634,10 +10634,42 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
               },
               "type": "object",
             },
-            "failureClass": {
-              "type": [
-                "string",
-                "null",
+            "failureCode": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "setup_hook",
+                    "missing_tool",
+                    "auth",
+                    "config",
+                    "model_unavailable",
+                    "runtime_outdated",
+                    "gate_rejection",
+                    "branch_divergence",
+                    "spend_limit",
+                    "window_exhausted",
+                    "retries_exhausted",
+                    "rate_limit_exhausted",
+                    "breaker",
+                    "parked",
+                    "network",
+                    "server_error",
+                    "disk",
+                    "runner_disconnect",
+                    "workspace_busy",
+                    "runtime_exited",
+                    "runtime_startup_timeout",
+                    "stream_timeout",
+                    "silent_no_op",
+                    "rate_limit",
+                    "quota",
+                    "unknown",
+                  ],
+                  "type": "string",
+                },
+                {
+                  "type": "null",
+                },
               ],
             },
             "failureError": {
@@ -10669,12 +10701,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                 {
                   "type": "null",
                 },
-              ],
-            },
-            "failureMessage": {
-              "type": [
-                "string",
-                "null",
               ],
             },
             "failureReason": {
@@ -20374,10 +20400,42 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
       },
       "type": "object",
     },
-    "failureClass": {
-      "type": [
-        "string",
-        "null",
+    "failureCode": {
+      "anyOf": [
+        {
+          "enum": [
+            "setup_hook",
+            "missing_tool",
+            "auth",
+            "config",
+            "model_unavailable",
+            "runtime_outdated",
+            "gate_rejection",
+            "branch_divergence",
+            "spend_limit",
+            "window_exhausted",
+            "retries_exhausted",
+            "rate_limit_exhausted",
+            "breaker",
+            "parked",
+            "network",
+            "server_error",
+            "disk",
+            "runner_disconnect",
+            "workspace_busy",
+            "runtime_exited",
+            "runtime_startup_timeout",
+            "stream_timeout",
+            "silent_no_op",
+            "rate_limit",
+            "quota",
+            "unknown",
+          ],
+          "type": "string",
+        },
+        {
+          "type": "null",
+        },
       ],
     },
     "failureError": {
@@ -20409,12 +20467,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         {
           "type": "null",
         },
-      ],
-    },
-    "failureMessage": {
-      "type": [
-        "string",
-        "null",
       ],
     },
     "failureReason": {

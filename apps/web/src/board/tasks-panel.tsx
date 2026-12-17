@@ -312,6 +312,7 @@ function PanelTaskRow({
   onToggle,
   now,
   onOpenThread,
+  onOpenQuestion,
   helpers = [],
   onOpenHelper,
   readOnly = false,
@@ -326,6 +327,7 @@ function PanelTaskRow({
   moved: boolean;
   now: number;
   onOpenThread: (id: string) => void;
+  onOpenQuestion: (question: QuestionTarget) => void;
   helpers?: readonly OarSession[];
   onOpenHelper?: ((helper: OarSession, parentTodo: TaskEntry['todo']) => void) | undefined;
   readOnly?: boolean;
@@ -365,7 +367,15 @@ function PanelTaskRow({
     entry.section === 'failed' ||
     entry.todo.waitingOn != null ||
     (entry.section === 'working' && (entry.todo.retry != null || entry.todo.quotaWait != null));
-  const open = () => onOpenThread(entry.todo.id);
+  const question = entry.question;
+  const open = () =>
+    question === undefined
+      ? onOpenThread(entry.todo.id)
+      : onOpenQuestion({
+          requestId: question.requestId,
+          threadId: question.threadId,
+          projectId: question.projectId,
+        });
   const leftControl = readOnly ? 'status-icon' : leftControlOf(entry.todo);
   const unfinishable = leftControl === 'checkbox' ? null : unfinishableLead(entry.todo);
   const showRetry = !readOnly && leftControl === 'status-icon' && canRetryTodo(entry.todo);
@@ -451,7 +461,11 @@ function PanelTaskRow({
         glyph={unfinishable?.glyph ?? glyphOf(entry)}
         {...(unfinishable?.why != null ? { why: t(unfinishable.why) } : {})}
         word={t(copy.word)}
-        what={t(copy.what.key, copy.what.params)}
+        what={
+          question !== undefined && question.text !== ''
+            ? question.text
+            : t(copy.what.key, copy.what.params)
+        }
         where={copy.where === null ? null : t(copy.where)}
         age={relativeTime(entry.todo.phaseAt, now, t)}
         stamp={compactAge(entry.todo.phaseAt, now)}
@@ -662,6 +676,7 @@ export function TasksPanel({
           onToggle={() => togglePicked(entry.todo.id)}
           now={now}
           onOpenThread={onOpenThread}
+          onOpenQuestion={onOpenQuestion}
           helpers={rowHelpers}
           onOpenHelper={onOpenHelper}
           readOnly={readOnly}

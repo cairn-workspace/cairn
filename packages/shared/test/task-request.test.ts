@@ -8,6 +8,7 @@ import {
   classifyDifficulty,
   coordinatorUpdateTodoParamsSchema,
   ISSUE_FENCE_OPEN,
+  ownerWordsOfWorkerPrompt,
   parseAttachmentTokenLines,
   quoteSegments,
   RequestQuoteError,
@@ -320,6 +321,24 @@ describe('prompt readers render from segments', () => {
       rendered.indexOf('[Briefing from the Coordinator:'),
     );
     expect(rendered).toContain('server/export.ts:42 timeout=5000');
+  });
+});
+
+describe('ownerWordsOfWorkerPrompt', () => {
+  it('gives back the owner words of a forwarded worker prompt without the wrapper, context or briefing', () => {
+    const first =
+      '第一行：修复导出超时\n\n![trace](attachment:t1/att-1.png)\n> 引用的一行\n第三行：不要改动旧路由';
+    const prompt = renderForwardedWorkerPrompt({
+      segments: [chat('m1', first).segment, chat('m2', '再补一句').segment],
+      briefing: 'server/export.ts:42 timeout=5000',
+    });
+    expect(ownerWordsOfWorkerPrompt(prompt)).toBe(`${first}\n\n再补一句`);
+  });
+
+  it('leaves text that carries no complete forwarded block unchanged', () => {
+    expect(ownerWordsOfWorkerPrompt('请修复登录')).toBe('请修复登录');
+    const unterminated = '[Forwarded verbatim from the owner]\n> 半截';
+    expect(ownerWordsOfWorkerPrompt(unterminated)).toBe(unterminated);
   });
 });
 

@@ -167,7 +167,7 @@ const matrix: {
         snippet: null, createdAt: 1, channels: ['in_app'],
       },
     }) },
-  { event: 'machine presence → team machines, computers and routing', base: ['machines', 'computers', 'routing', 'chief', 'otherChief', 'chiefThreads'],
+  { event: 'machine presence → team machines, computers, routing and the tasks waiting on a runner', base: ['machines', 'computers', 'routing', 'chief', 'otherChief', 'chiefThreads', 'board', 'archived', 'tasks', 'detail'],
     fire: () => applyTeamStreamEvent(qc, team, { type: 'machine_presence' }) },
   { event: 'computer state → team computers', base: ['computers'],
     fire: () => applyTeamStreamEvent(qc, team, { type: 'computer.state' }) },

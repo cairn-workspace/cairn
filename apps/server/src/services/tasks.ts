@@ -2,9 +2,14 @@ import type { TasksQuery, TodoRecord, TodoSection } from '@cairn/shared';
 import { and, asc, eq, gte, isNull, or } from 'drizzle-orm';
 import { chiefMessage, chiefThread, todo } from '../db/schema.js';
 import { askQuestionContentOf, pendingChiefQuestionSql } from './chief-question-store.js';
+import { oarCardSessionIdOf } from './oar-card-markers.js';
 import { ownershipsOf, sectionOf, TASKS_RECENT_MS } from './owner.js';
 import { outsideArchivedProject } from './project-visibility.js';
 import { type TodoDeps, type TodoRow, toTodoRecords } from './todos.js';
+
+type TaskQuestion = NonNullable<
+  Extract<TasksQuery['entries'][number], { kind: 'todo' }>['question']
+>;
 
 export interface ListTasksPrecomputed {
   readonly rows: readonly TodoRow[];
@@ -87,6 +92,12 @@ export function listTasks(
       }));
     }
   }
+  const askingTaskBySession = new Map<string, string>();
+  for (const entry of todos) {
+    if (entry.kind === 'todo' && entry.section === 'needs_input' && entry.latestBuildId !== null)
+      askingTaskBySession.set(entry.latestBuildId, entry.id);
+  }
+  const taskQuestions = new Map<string, TaskQuestion>();
   const questions: TasksQuery['entries'] = deps.db
     .select({ message: chiefMessage })
     .from(chiefMessage)
@@ -107,6 +118,18 @@ export function listTasks(
       const content = askQuestionContentOf(message.content);
       if (content === null || content.status !== 'pending' || content.forwardedFrom !== undefined)
         return [];
+      const sessionId = oarCardSessionIdOf(content);
+      const askingTaskId = sessionId === null ? undefined : askingTaskBySession.get(sessionId);
+      if (askingTaskId !== undefined) {
+        if (!taskQuestions.has(askingTaskId))
+          taskQuestions.set(askingTaskId, {
+            requestId: content.requestId,
+            threadId: message.threadId,
+            projectId: message.projectId,
+            text: content.questions[0]?.question ?? '',
+          });
+        return [];
+      }
       return [
         {
           kind: 'question' as const,
@@ -120,5 +143,9 @@ export function listTasks(
         },
       ];
     });
-  return { entries: [...questions, ...todos] };
+  const withQuestions = todos.map((entry) => {
+    const question = entry.kind === 'todo' ? taskQuestions.get(entry.id) : undefined;
+    return question === undefined ? entry : { ...entry, question };
+  });
+  return { entries: [...questions, ...withQuestions] };
 }

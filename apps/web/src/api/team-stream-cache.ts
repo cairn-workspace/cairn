@@ -47,10 +47,14 @@ function patchTaskEntries(data: TasksQuery | undefined, doc: TodoRecord): TasksQ
       };
     return { entries: data.entries.filter((entry) => entry !== present) };
   }
+  const section = doc.section ?? null;
+  const question =
+    present?.kind === 'todo' && section === 'needs_input' ? present.question : undefined;
   const next: TasksQuery['entries'][number] = {
     kind: 'todo',
     ...doc,
-    section: doc.section ?? null,
+    section,
+    ...(question !== undefined ? { question } : {}),
   };
   return {
     entries: present

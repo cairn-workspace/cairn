@@ -139,13 +139,21 @@ function searchEffect(
 const PRESENCE_ACCOUNT_OR_RUNTIME_FACETS = new Set(['online', 'accounts', 'runtimes']);
 const PRESENCE_COMPUTER_FACETS = new Set(['online', 'desktop']);
 
+function presenceMovesTasks(facets: readonly string[] | undefined): boolean {
+  return facets === undefined || facets.length === 0 || facets.includes('online');
+}
+
 function machinePresenceEffect(
   kind: unknown,
   id: unknown,
   teamId: string,
   facets: readonly string[] | undefined,
 ): QueryEffect {
+  if (kind === 'oar-session' || kind === 'todo') {
+    return presenceMovesTasks(facets) ? 'cancel' : 'ignore';
+  }
   if (id !== teamId) return 'ignore';
+  if ((kind === 'todos' || kind === 'tasks') && presenceMovesTasks(facets)) return 'cancel';
   if (facets === undefined || facets.length === 0) {
     return kind === 'machines' ||
       kind === 'server-accounts' ||
@@ -188,7 +196,7 @@ export function streamEventQueryEffect(
     case 'todo': {
       const { doc, previous, teamId } = event;
       if (kind === 'search') return searchEffect(event, id, data);
-      if (kind === 'messages') {
+      if (kind === 'messages' || kind === 'oar-session') {
         return typeof id === 'string' &&
           (id === doc.latestBuildId || id === previous?.latestBuildId)
           ? 'cancel'

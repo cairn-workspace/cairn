@@ -110,7 +110,7 @@ export interface TodoGlance {
   buildId?: string;
   projectId?: string;
   execution?: TodoExecution;
-  failureReason?: string;
+  failureCause?: string;
   waitingOn?: TodoWaitingOn;
 }
 
@@ -401,7 +401,9 @@ export function TaskWord({
     label,
     displayPhase === undefined ? null : t(PHASE_UI[displayPhase].chip),
     execSummary,
-    displayPhase === 'failed' ? (glance?.failureReason ?? null) : waitNotice,
+    displayPhase === 'failed' && glance?.failureCause !== undefined
+      ? t(glance.failureCause)
+      : waitNotice,
   ].filter((line): line is string => line !== null);
   const showInlineStatus = displayPhase !== undefined && INLINE_STATUS_PHASES.has(displayPhase);
   return (

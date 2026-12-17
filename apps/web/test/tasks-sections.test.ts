@@ -172,7 +172,7 @@ describe('a needs-you row says what is waiting and where to act', () => {
     });
   });
 
-  test('a failed task with failureClass surfaces the specific cause and does not inflate needsYouBadge', () => {
+  test('a failed task with failureCode surfaces the specific cause and does not inflate needsYouBadge', () => {
     const queryEntries = [
       {
         kind: 'todo' as const,
@@ -197,7 +197,8 @@ describe('a needs-you row says what is waiting and where to act', () => {
         output: 'code' as const,
         owner: null,
         section: 'failed' as const,
-        failureClass: 'auth_error',
+        failureCode: 'auth' as const,
+        failureReason: '401: {"type":"authentication_error","message":"Invalid credential"}',
       },
     ];
     const view = tasksFromQuery({ entries: queryEntries });
@@ -207,6 +208,51 @@ describe('a needs-you row says what is waiting and where to act', () => {
     expect(taskRowCopy(groups.failed[0]!).what).toEqual({
       key: '认证或登录已失效，请检查凭据后重试',
     });
+  });
+
+  test('a task whose worker asked a question is one row that points at the question', () => {
+    const view = tasksFromQuery({
+      entries: [
+        {
+          kind: 'todo',
+          ...todo(1, 'needs_input'),
+          createdBy: 'owner',
+          ownerId: 'owner-1',
+          sourceBuildId: null,
+          sourceKind: null,
+          sourceRef: null,
+          output: 'code' as const,
+          owner: 'owner',
+          section: 'needs_input',
+          question: {
+            requestId: 'q-div',
+            threadId: 'chief-t1',
+            projectId: null,
+            text: '除以 0 时怎么处理？',
+          },
+        },
+      ],
+    });
+    expect(view.questions).toEqual([]);
+    expect(needsYouBadge(view.entries, view.questions)).toBe(1);
+    const [asking] = view.entries;
+    expect(asking?.question).toEqual({
+      requestId: 'q-div',
+      threadId: 'chief-t1',
+      projectId: null,
+      text: '除以 0 时怎么处理？',
+    });
+    expect(taskRowCopy(asking!)).toMatchObject({ word: '待回答', where: '在对话里回答' });
+  });
+
+  test('a failed task never shows the raw provider error, even when nothing classified it', () => {
+    const raw = '401: {"type":"authentication_error","message":"Invalid credential"}';
+    expect(taskRowCopy(entry(1, 'failed', 'failed', { failureReason: raw })).what).toEqual({
+      key: '运行异常，请查看详情后重试',
+    });
+    expect(
+      taskRowCopy(entry(1, 'failed', 'failed', { failureReason: raw, failureCode: 'auth' })).what,
+    ).toEqual({ key: '认证或登录已失效，请检查凭据后重试' });
   });
 
   test('superseded failed attempts are hidden once a newer retry run exists', () => {

@@ -57,6 +57,16 @@ describe('displayItemOfStreamRecord', () => {
     });
   });
 
+  it('shows a forwarded worker prompt as the owner words, without the wrapper markers', () => {
+    const prompt =
+      '[Forwarded verbatim from the owner]\n> 请在 tiny 项目里加一个 sub(a,b)\n>\n> 做完提交到任务分支。\n[End of forwarded owner message]';
+    expect(displayItemOfStreamRecord(record('user', { text: prompt }))).toMatchObject({
+      kind: 'user',
+      text: '请在 tiny 项目里加一个 sub(a,b)\n\n做完提交到任务分支。',
+      markdown: '请在 tiny 项目里加一个 sub(a,b)\n\n做完提交到任务分支。',
+    });
+  });
+
   it('maps tool calls with name, input, output, and an inferred terminal status', () => {
     const input = { path: 'README.md' };
     const output = { content: 'README 已读取' };
@@ -756,6 +766,13 @@ describe('worker status chip comes from the server, records only refine it', () 
     expect(workerChipStatusOf(null, 'done', null)).toBe('done');
     expect(workerChipStatusOf(null, 'failed', 'failed')).toBe('failed');
     expect(workerChipStatusOf(null, 'stopped', 'disposed')).toBe('cancelled');
+  });
+
+  it('a running task whose runner went offline waits for the runner', () => {
+    expect(workerChipStatusOf('running', 'building', 'parked_offline')).toBe('waiting_runner');
+    expect(workerChipStatusOf(null, 'queued', 'parked_offline')).toBe('waiting_runner');
+    expect(workerChipStatusOf('running', 'failed', 'parked_offline')).toBe('failed');
+    expect(workerChipStatusOf('limited', 'building', 'parked_offline')).toBe('limited');
   });
 
   it('while the session is active the records refine the chip', () => {

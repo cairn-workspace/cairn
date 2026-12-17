@@ -56,7 +56,6 @@ declare global {
 export interface TaskChangesPanelProps {
   sessionId: string;
   view: TaskShipView;
-  wrapLines?: boolean;
   diffFixture?: ChangesDiffFixture | null;
   onClose: () => void;
 }
@@ -233,36 +232,37 @@ export function TaskChangesToggle({ view, open, onToggle }: TaskChangesTogglePro
             : null;
 
   return (
-    <Button
-      type="button"
-      variant={open ? 'secondary' : 'ghost'}
-      size="sm"
-      data-testid="task-changes-toggle"
-      aria-pressed={open}
-      onClick={onToggle}
-      className={cn(
-        'h-7 flex-none gap-1.5 rounded-(--radius-control) px-2 text-caption font-medium',
-        open ? 'text-foreground' : 'text-content-secondary hover:text-foreground',
-      )}
-    >
-      <FileDiff aria-hidden="true" className="size-3.5 shrink-0" />
-      <span>{t('改动')}</span>
-      {fileCount > 0 ? (
-        <span className="text-content-secondary tabular-nums">{fileCount}</span>
-      ) : dotClass ? (
-        <span className={cn('size-1.5 rounded-full', dotClass)} />
-      ) : null}
-    </Button>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            variant={open ? 'secondary' : 'ghost'}
+            size="sm"
+            data-testid="task-changes-toggle"
+            aria-pressed={open}
+            onClick={onToggle}
+            className={cn(
+              'h-7 flex-none gap-1.5 rounded-(--radius-control) px-2 text-caption font-medium',
+              open ? 'text-foreground' : 'text-content-secondary hover:text-foreground',
+            )}
+          />
+        }
+      >
+        <FileDiff aria-hidden="true" className="size-3.5 shrink-0" />
+        <span className="@max-[32rem]/task-view:sr-only">{t('改动')}</span>
+        {fileCount > 0 ? (
+          <span className="text-content-secondary tabular-nums">{fileCount}</span>
+        ) : dotClass ? (
+          <span className={cn('size-1.5 rounded-full', dotClass)} />
+        ) : null}
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{t('改动')}</TooltipContent>
+    </Tooltip>
   );
 }
 
-export function TaskChangesPanel({
-  sessionId,
-  view,
-  wrapLines = false,
-  diffFixture,
-  onClose,
-}: TaskChangesPanelProps) {
+export function TaskChangesPanel({ sessionId, view, diffFixture, onClose }: TaskChangesPanelProps) {
   const { t } = useI18n();
   const files = useMemo(() => resolvePanelFiles(view, diffFixture), [view, diffFixture]);
   const [expandedPaths, setExpandedPaths] = useState<ReadonlySet<string>>(() => {
@@ -476,10 +476,7 @@ export function TaskChangesPanel({
                       {file.hunks.length > 0 ? (
                         <div
                           data-testid="task-changes-diff-scroll"
-                          className={cn(
-                            'w-full min-w-0 font-mono text-code leading-5',
-                            wrapLines ? 'overflow-x-hidden' : 'overflow-x-auto',
-                          )}
+                          className="w-full min-w-0 overflow-x-auto font-mono text-code leading-5"
                         >
                           {file.hunks.map((hunk, hunkIdx) => (
                             <div key={`${file.path}-${hunkIdx}`} className="w-full min-w-0">
@@ -491,10 +488,7 @@ export function TaskChangesPanel({
                                   <div
                                     key={`${hunkIdx}-${lineIdx}`}
                                     className={cn(
-                                      'flex items-stretch',
-                                      wrapLines
-                                        ? 'w-full min-w-0 whitespace-pre-wrap break-all'
-                                        : 'min-w-max whitespace-pre',
+                                      'flex min-w-max items-stretch whitespace-pre',
                                       DIFF_LINE_SKIN[line.kind],
                                     )}
                                   >
@@ -507,14 +501,7 @@ export function TaskChangesPanel({
                                     <span className="w-4 shrink-0 select-none text-center">
                                       {diffLineGlyph(line.kind)}
                                     </span>
-                                    <span
-                                      className={cn(
-                                        'pr-3 select-text',
-                                        wrapLines && 'min-w-0 flex-1',
-                                      )}
-                                    >
-                                      {line.text}
-                                    </span>
+                                    <span className="pr-3 select-text">{line.text}</span>
                                   </div>
                                 ))}
                               </div>

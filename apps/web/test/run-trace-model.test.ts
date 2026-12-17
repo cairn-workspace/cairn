@@ -42,7 +42,12 @@ describe('trace ledger model', () => {
     const items = model.ledgerItems(trace);
     expect(items.map((item) => item.id)).toEqual(['m', 'n']);
     expect(model.defaultItem(items)?.id).toBe('n');
-    expect(model.withoutWakeLine('[wake:settle] provenance=watch:t1\nTask done')).toBe('Task done');
+    expect(model.promptDisplayText('[wake:settle] provenance=watch:t1\nTask done')).toBe('Task done');
+    expect(
+      model.promptDisplayText(
+        '[Forwarded verbatim from the owner]\n> 加一个 sub(a,b)\n[End of forwarded owner message]',
+      ),
+    ).toBe('加一个 sub(a,b)');
     const stats = model.traceStats(trace, items);
     expect(stats.tokensPerSecond).toBe(150);
     expect(stats.cacheHit).toBe(75);

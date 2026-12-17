@@ -5,6 +5,7 @@ import type { AskUserQuestion, ImPlatform, Locale, ServerTextKey } from '@cairn/
 import {
   chatBlockSchema,
   isAllowedAttachmentExt,
+  isChiefStepReplyId,
   redactPostText,
   SHOW_CHART_TOOL,
   SHOW_DIFF_TOOL,
@@ -112,14 +113,6 @@ function turnRowsSince(stepRow: ImStepRow) {
   return gte(chiefMessage.createdAt, since);
 }
 
-function isTurnAssistantSegmentId(id: string, stepId: string): boolean {
-  return (
-    id === `chief-msg-${stepId}` ||
-    id.startsWith(`chief-msg-${stepId}-seg-`) ||
-    id.startsWith(`chief-msg-${stepId}-steer-`)
-  );
-}
-
 function isNonTextAssistantRow(id: string, content: unknown): boolean {
   return (
     id.startsWith('attach-') ||
@@ -146,7 +139,7 @@ export function lastAssistantText(db: Db, stepRow: ImStepRow): string | null {
   const chronological = [...rows].reverse();
   const ownSegments: string[] = [];
   for (const row of chronological) {
-    if (!isTurnAssistantSegmentId(row.id, stepRow.id)) continue;
+    if (!isChiefStepReplyId(row.id, stepRow.id)) continue;
     if (isNonTextAssistantRow(row.id, row.content)) continue;
     const text = extractText(row.content);
     if (text !== null && text.trim() !== '') ownSegments.push(text.trim());
@@ -313,7 +306,7 @@ export function unsentFinalAssistantText(
   };
   const ownSegments: string[] = [];
   for (const row of [...candidates].reverse()) {
-    if (!isTurnAssistantSegmentId(row.id, stepRow.id)) continue;
+    if (!isChiefStepReplyId(row.id, stepRow.id)) continue;
     if (!isAfterLastNotice(row) || isNonTextAssistantRow(row.id, row.content)) continue;
     const raw = extractText(row.content);
     if (raw === null || raw.trim() === '') continue;

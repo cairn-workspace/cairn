@@ -7,6 +7,7 @@ import type {
   OarStructuredError,
   Phase,
   QuotaWait,
+  RetryReasonCode,
   SecretBox,
   TaskShip,
   TodoDeliverables,
@@ -59,7 +60,12 @@ import {
 } from './owner-state.js';
 import type { VapidKeys } from './push.js';
 import { readWaitingQuotaWaits, TERMINAL_QUOTA_PHASES } from './quota-classifier.js';
-import { type RetryBuildSlice, todoRetryStateOf } from './retry-policy.js';
+import {
+  failureCodeOfBuild,
+  failureCodeOfOarError,
+  type RetryBuildSlice,
+  todoRetryStateOf,
+} from './retry-policy.js';
 
 export { type OarWaitSignal, oarFailureReasonOf };
 
@@ -441,6 +447,7 @@ function todoRelations(
   }
   const failureReasons = new Map<string, string>();
   const failureErrors = new Map<string, OarStructuredError>();
+  const failureCodes = new Map<string, RetryReasonCode>();
   for (const row of rows) {
     if (row.phase !== 'failed' || row.latestBuildId === null) continue;
     if (row.archivedAt === null && oarSessionIds.has(row.latestBuildId)) {
@@ -448,13 +455,16 @@ function todoRelations(
       if (streamError !== null) {
         failureReasons.set(row.id, streamError.message);
         failureErrors.set(row.id, streamError);
+        failureCodes.set(row.id, failureCodeOfOarError(streamError));
         continue;
       }
     }
-    const buildErr = latestBuilds.get(row.latestBuildId)?.errorMessage?.trim();
-    if (buildErr) {
+    const latestBuild = latestBuilds.get(row.latestBuildId);
+    const buildErr = latestBuild?.errorMessage?.trim();
+    if (latestBuild !== undefined && buildErr) {
       failureReasons.set(row.id, buildErr);
       failureErrors.set(row.id, { code: 'build_failed', message: buildErr });
+      failureCodes.set(row.id, failureCodeOfBuild(latestBuild, now));
     }
   }
   const orchestratingIds =
@@ -514,6 +524,7 @@ function todoRelations(
         row.latestBuildId === null ? undefined : missingCommands.get(row.latestBuildId),
       failureReason: failureReasons.get(row.id),
       failureError: failureErrors.get(row.id),
+      failureCode: failureCodes.get(row.id),
       usage: usage.get(row.id),
       orchestrating: orchestratingIds.has(row.id),
       ownership: options?.ownershipByTodoId?.has(row.id)
@@ -592,6 +603,7 @@ function todoRecordOf(
     missingCommand,
     failureReason,
     failureError,
+    failureCode,
     usage,
     orchestrating,
     ownership,
@@ -642,6 +654,7 @@ function todoRecordOf(
     ...(row.phase === 'failed' && missingCommand !== undefined ? { missingCommand } : {}),
     ...(row.phase === 'failed' && failureReason !== undefined ? { failureReason } : {}),
     ...(row.phase === 'failed' && failureError !== undefined ? { failureError } : {}),
+    ...(row.phase === 'failed' && failureCode !== undefined ? { failureCode } : {}),
     ...(lastProgressAt !== undefined ? { lastProgressAt } : {}),
     ...(usage !== undefined && usage.rows > 0
       ? {

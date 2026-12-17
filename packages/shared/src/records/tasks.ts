@@ -6,7 +6,18 @@ import { todoRecordSchema, todoSectionSchema } from './todo.js';
 export const tasksQuerySchema = z.object({
   entries: z.array(
     z.discriminatedUnion('kind', [
-      todoRecordSchema.extend({ kind: z.literal('todo'), section: todoSectionSchema.nullable() }),
+      todoRecordSchema.extend({
+        kind: z.literal('todo'),
+        section: todoSectionSchema.nullable(),
+        question: z
+          .object({
+            requestId: z.string(),
+            threadId: recordId,
+            projectId: recordId.nullable(),
+            text: z.string(),
+          })
+          .optional(),
+      }),
       z.object({
         kind: z.literal('question'),
         requestId: z.string(),

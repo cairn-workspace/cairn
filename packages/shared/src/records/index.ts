@@ -26,6 +26,7 @@ export * from './capabilities.js';
 export * from './chat-block.js';
 export * from './chat-chart.js';
 export * from './chief.js';
+export * from './chief-reply-ids.js';
 export * from './claude-login.js';
 export * from './claude-rate-limit.js';
 export * from './common.js';

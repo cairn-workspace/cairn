@@ -1026,6 +1026,47 @@ test('a question row opens its card even when the card sits far above the stream
   await expect(page.getByTestId('chief-question')).toBeInViewport();
 });
 
+test('a worker question shows once, on its task row, and the row opens the question card', async ({
+  page,
+}) => {
+  const question = '除以 0 时要抛错还是返回 Infinity？';
+  const asked = {
+    id: 'q-div',
+    role: 'assistant',
+    content: JSON.stringify({
+      kind: 'ask_user_question',
+      requestId: 'q-div',
+      status: 'pending',
+      askedFor: ['q-div', `oar-question-session:${TASK.latestBuildId}`],
+      questions: [
+        { header: 'div(0)', question, options: [{ label: '抛错' }, { label: '返回 Infinity' }] },
+      ],
+      answers: null,
+    }),
+    createdAt: 30,
+  };
+  const asking = taskEntry({
+    title: 'tiny: 新增 div(a,b)',
+    phase: 'needs_input',
+    owner: 'owner',
+    section: 'needs_input',
+    question: { requestId: 'q-div', threadId: THREAD.id, projectId: null, text: question },
+  });
+  await mockLive(page, { threads: [THREAD], messages: [asked] }, (path, _route, json) =>
+    path === '/api/tasks' ? json({ entries: [asking] }) : undefined,
+  );
+  await page.goto('/app?pane=tasks');
+  const frames = panel(page).locator('[data-section="needs_input"] [data-slot="task-row-frame"]');
+  await expect(frames).toHaveCount(1);
+  await expect(frames.first()).toContainText('tiny: 新增 div(a,b)');
+  await expect(frames.first().locator('[data-slot="task-row-what"]')).toHaveText(question);
+  await expect(frames.first().locator('[data-slot="task-row"]')).toHaveAccessibleDescription(
+    /在对话里回答/,
+  );
+  await frames.first().locator('[data-slot="task-row"]').click();
+  await expect(page.getByTestId('chief-question')).toBeInViewport();
+});
+
 test('a question row that no longer resolves says so instead of doing nothing', async ({ page }) => {
   await mockLive(page, { threads: [THREAD], messages: [] }, (path, _route, json) =>
     path === '/api/tasks'

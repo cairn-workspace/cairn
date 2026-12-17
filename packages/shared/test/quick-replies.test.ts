@@ -203,6 +203,27 @@ describe('liveQuickReplies lifecycle', () => {
     expect(liveQuickReplies(rows, idle)).toEqual(['只要这个']);
   });
 
+  it('row 2b: hidden once a later turn replies without an owner message, such as a task report', () => {
+    const dispatched = [
+      owner('u1', '派个任务让 worker 读出这张图里写的字'),
+      reply('chief-msg-s1', '已派去处理，完成后会自动回报图片里的内容。'),
+      quick('s1', ['这个任务的进度怎么样了？']),
+    ];
+    expect(liveQuickReplies(dispatched, idle)).toEqual(['这个任务的进度怎么样了？']);
+    expect(
+      liveQuickReplies([...dispatched, reply('chief-msg-s2', '已完成，图里写的是 PURPLE')], idle),
+    ).toEqual([]);
+    expect(
+      liveQuickReplies(
+        [...dispatched, reply('chief-msg-s2-seg-0', '已完成，图里写的是 PURPLE')],
+        idle,
+      ),
+    ).toEqual([]);
+    expect(
+      liveQuickReplies([...dispatched, reply('chief-msg-s1-seg-1', '还在等它回报')], idle),
+    ).toEqual(['这个任务的进度怎么样了？']);
+  });
+
   it('row 2: hidden once the owner sends anything after it', () => {
     expect(liveQuickReplies([...TURN, owner('u2', '好，等你汇报')], idle)).toEqual([]);
     expect(liveQuickReplies([...TURN, owner('u3', '别的事')], idle)).toEqual([]);

@@ -127,7 +127,7 @@ function ModelPicker({
       )}
       <Mark aria-hidden className="size-3.5 flex-none" />
       <span
-        className={cn('min-w-0 truncate', mark === 'compact' && 'hidden @[460px]/task-view:inline')}
+        className={cn('min-w-0 truncate', mark === 'compact' && 'hidden @[40rem]/task-view:inline')}
       >
         {name}
       </span>
@@ -140,7 +140,7 @@ function ModelPicker({
   );
   const chipBtnClass = cn(
     HEAD_MODEL_BTN_CLS,
-    mark === 'compact' && 'gap-1 px-1.5 @[460px]/task-view:gap-1.5 @[460px]/task-view:px-2',
+    mark === 'compact' && 'gap-1 px-1.5 @[40rem]/task-view:gap-1.5 @[40rem]/task-view:px-2',
   );
   if (sheet) {
     return (

@@ -1,3 +1,4 @@
+import type { RetryReasonCode } from '@cairn/shared';
 import type { TodoRecord } from '../fixtures/records.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM } from './file-pane.js';
 import { STATUS_WORDS } from './status-words.js';
@@ -70,42 +71,46 @@ export interface ThreadCopy {
   primary?: string;
 }
 
-const FAILURE_CLASS_REASON: Record<string, string> = {
-  auth_error: '认证或登录已失效，请检查凭据后重试',
-  rate_limit: '触发限流，请稍后重试',
-  quota: '模型额度已用完，请更换模型或等待恢复后重试',
-  spend_limit: '已达费用上限，请调整预算后重试',
-  model_unavailable: '所选模型不可用，请更换模型后重试',
-  config_error: '配置或参数有误，请检查后重试',
-  tool_error: '工具调用失败，请查看详情后重试',
+const GIVEN_UP = '遇到不可自动恢复的错误，请查看详情后重试';
+const TRANSIENT = '网络或服务暂时异常，请重试';
+const UNKNOWN = '运行异常，请查看详情后重试';
+
+const FAILURE_CAUSE: Record<RetryReasonCode, string> = {
   setup_hook: '环境初始化失败，请修复脚本后重试',
+  missing_tool: '缺少所需命令，请安装后重试',
+  auth: '认证或登录已失效，请检查凭据后重试',
+  config: '配置或参数有误，请检查后重试',
+  model_unavailable: '所选模型不可用，请更换模型后重试',
   runtime_outdated: '运行环境版本过旧，请更新后重试',
-  disk_full: '执行机磁盘空间不足，请清理后重试',
   gate_rejection: '未通过验收检查，请处理后重试',
   branch_divergence: '远端分支存在冲突，请解决后重试',
-  permanent: '遇到不可自动恢复的错误，请查看详情后重试',
-  transient: '网络或服务暂时异常，请重试',
-  unknown: '运行异常，请查看详情后重试',
+  spend_limit: '已达费用上限，请调整预算后重试',
+  window_exhausted: GIVEN_UP,
+  retries_exhausted: GIVEN_UP,
+  rate_limit_exhausted: '触发限流，请稍后重试',
+  breaker: GIVEN_UP,
+  parked: GIVEN_UP,
+  network: TRANSIENT,
+  server_error: TRANSIENT,
+  disk: '执行机磁盘空间不足，请清理后重试',
+  runner_disconnect: '执行机连接中断，请重试',
+  workspace_busy: '工作区正被占用，请稍后重试',
+  runtime_exited: UNKNOWN,
+  runtime_startup_timeout: '运行环境启动超时，请重试',
+  stream_timeout: TRANSIENT,
+  silent_no_op: '没有产出结果，请补充说明后重试',
+  rate_limit: '触发限流，请稍后重试',
+  quota: '模型额度已用完，请更换模型或等待恢复后重试',
+  unknown: UNKNOWN,
 };
 
-function failedThreadReason(todo: TodoRecord): string {
-  if (todo.missingCommand != null && todo.missingCommand !== '') {
-    return '缺少所需命令，请安装后重试';
-  }
-  if (todo.failureClass != null && todo.failureClass !== 'unknown') {
-    const mapped = FAILURE_CLASS_REASON[todo.failureClass];
-    if (mapped !== undefined) return mapped;
-  }
-  if (todo.retry?.state === 'parked' && todo.retry.failureClass !== 'unknown') {
-    const mapped = FAILURE_CLASS_REASON[todo.retry.failureClass];
-    if (mapped !== undefined) return mapped;
-  }
-  const raw = todo.failureMessage ?? todo.failureReason ?? null;
-  if (raw !== null && raw.trim() !== '') {
-    const firstLine = raw.trim().split('\n')[0] ?? '';
-    return firstLine.length > 72 ? `${firstLine.slice(0, 71)}…` : firstLine;
-  }
-  return FAILURE_CLASS_REASON.unknown ?? '运行异常，请查看详情后重试';
+export function failureCauseCopy(
+  todo: Pick<TodoRecord, 'missingCommand' | 'failureCode' | 'retry'>,
+): string {
+  if (todo.missingCommand != null && todo.missingCommand !== '') return FAILURE_CAUSE.missing_tool;
+  const code =
+    todo.failureCode ?? (todo.retry?.state === 'parked' ? todo.retry.reasonCode : 'unknown');
+  return FAILURE_CAUSE[code];
 }
 
 export function threadCopy(todo: TodoRecord): ThreadCopy {
@@ -143,7 +148,7 @@ export function threadCopy(todo: TodoRecord): ThreadCopy {
             reason: '代码改动已就绪，待合并',
           };
     case 'failed':
-      return { state: STATUS_WORDS.failed, reason: failedThreadReason(todo), primary: '重试' };
+      return { state: STATUS_WORDS.failed, reason: failureCauseCopy(todo), primary: '重试' };
     case 'queued':
       return todo.section === 'up_next'
         ? { state: STATUS_WORDS.waiting, reason: '等前置任务完成' }

@@ -26,7 +26,7 @@ import {
   type ProjectRepoKind,
   type ProviderRecord,
   type QuotaWait,
-  type RetryFailureClass,
+  type RetryReasonCode,
   type RouteOverride,
   type RunListRow,
   type RunnerOfflineContent,
@@ -104,9 +104,8 @@ export interface TodoRecord {
   quotaWait?: QuotaWait | null;
   retry?: TodoRetryState | null;
   missingCommand?: string | null;
-  failureClass?: RetryFailureClass | string | null;
-  failureMessage?: string | null;
   failureReason?: string | null;
+  failureCode?: RetryReasonCode | null;
   sourceKind?: string | null;
   sourceRef?: string | null;
   usageCost?: UsageCost;
@@ -872,22 +871,17 @@ export interface ComposerFileSeed {
 export function todoFailureFields(w: {
   retry?: TodoRecord['retry'];
   missingCommand?: string | null;
-  failureClass?: string | null;
-  failureMessage?: string | null;
   failureReason?: string | null;
+  failureCode?: RetryReasonCode | null;
   verified?: TodoRecord['verified'];
 }): Partial<
-  Pick<
-    TodoRecord,
-    'retry' | 'missingCommand' | 'failureClass' | 'failureMessage' | 'failureReason' | 'verified'
-  >
+  Pick<TodoRecord, 'retry' | 'missingCommand' | 'failureReason' | 'failureCode' | 'verified'>
 > {
   return {
     ...(w.retry !== undefined ? { retry: w.retry } : {}),
     ...(w.missingCommand != null ? { missingCommand: w.missingCommand } : {}),
-    ...(w.failureClass != null ? { failureClass: w.failureClass } : {}),
-    ...(w.failureMessage != null ? { failureMessage: w.failureMessage } : {}),
     ...(w.failureReason != null ? { failureReason: w.failureReason } : {}),
+    ...(w.failureCode != null ? { failureCode: w.failureCode } : {}),
     ...(w.verified !== undefined ? { verified: w.verified } : {}),
   };
 }

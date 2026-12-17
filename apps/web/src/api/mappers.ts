@@ -36,6 +36,8 @@ import {
   imTranscriptRowId,
   isChannelGreetingPrompt,
   isChiefPromptEcho,
+  isChiefStepReplyId,
+  isInterimChiefSegmentId,
   isOwnComputerTool,
   isSilentWakePrompt,
   liveQuickReplies,
@@ -84,7 +86,6 @@ import {
 } from '../fixtures/records.js';
 import { formatClockTime } from '../lib/date-format.js';
 import { activityLabel } from './activity.js';
-import { isChiefStepReplyId, isInterimChiefSegmentId } from './chief-reply-ids.js';
 import { createChiefStreamMemo } from './chief-stream-cache.js';
 
 const FALLBACK_NOTE_TEXT: Record<ChiefModelFallbackReason, string> = {
