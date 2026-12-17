@@ -39,7 +39,7 @@ import {
 } from './conversation-subscriptions.js';
 import { invalidateEventQueries, recoverQueries, refreshQueries } from './invalidate.js';
 import { liveTextStore, liveThinkingStore } from './live-thinking.js';
-import { thinkingOfContent } from './mappers.js';
+import { textOfContent, thinkingOfContent, toolCallOfContent } from './mappers.js';
 import { cacheMessage } from './message-cache.js';
 import { notificationDisplayFor } from './notification-display.js';
 import { connect, type StreamTarget } from './sse-connection.js';
@@ -392,6 +392,22 @@ export function startConversationStream(
   };
 }
 
+function isStructuredNonTextContent(content: unknown): boolean {
+  let parsed: unknown = content;
+  if (typeof content === 'string') {
+    const trimmed = content.trim();
+    if (!trimmed.startsWith('{')) return false;
+    try {
+      parsed = JSON.parse(trimmed) as unknown;
+    } catch {
+      return false;
+    }
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+  const kind = (parsed as { kind?: unknown }).kind;
+  return kind === 'question' || kind === 'toolcall' || kind === 'modelCall';
+}
+
 function connectConversation(
   conversationId: string,
   qc: QueryClient,
@@ -443,7 +459,15 @@ function connectConversation(
           ).data;
           if (!legacy) {
             if (row.role === 'assistant') {
-              liveTextStore.noteSettled(conversationId, row.id);
+              const isTextBodyRow =
+                toolCallOfContent(row.content) === null &&
+                !isStructuredNonTextContent(row.content) &&
+                !row.id.startsWith('attach-') &&
+                !row.id.startsWith('worker-attach-') &&
+                textOfContent(row.content).trim() !== '';
+              if (isTextBodyRow) {
+                liveTextStore.noteSettled(conversationId, row.id);
+              }
               if (thinkingOfContent(row.content) !== null) {
                 liveThinkingStore.noteSettled(conversationId, row.id);
               }

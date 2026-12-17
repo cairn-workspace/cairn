@@ -475,6 +475,89 @@ describe('thinking increments (#1308)', () => {
     expect(liveThinkingStore.getVisible(CONV, new Set(['m-text']))).toBe('仍在飞');
   });
 
+  it('toolcall, thinking-only, and attachment-only assistant rows do not settle or clear liveTextStore', () => {
+    liveTextStore.clear(CONV);
+    const es = startStream(freshClient());
+    es.push({ type: 'text_delta', text: '新开任务排查' });
+    expect(liveTextStore.getVisible(CONV, new Set())).toBe('新开任务排查');
+
+    es.push({
+      type: 'message',
+      message: {
+        id: 'dispatch-call-w1',
+        role: 'assistant',
+        content: {
+          kind: 'toolcall',
+          call: { id: 'dispatch-w1', name: 'dispatch_task', arguments: { title: '排查' } },
+        },
+        createdAt: 2,
+      },
+    });
+    es.push({ type: 'message', message: thinkingRow });
+    es.push({
+      type: 'message',
+      message: {
+        id: 'worker-attach-a1',
+        role: 'assistant',
+        content: '[attachment:report.txt|storage-k1]',
+        createdAt: 4,
+      },
+    });
+    es.push({
+      type: 'message',
+      message: {
+        id: 'attach-a2',
+        role: 'assistant',
+        content: '[attachment:chart.html|storage-k2]',
+        createdAt: 4,
+      },
+    });
+    es.push({
+      type: 'message',
+      message: {
+        id: 'ask-q1',
+        role: 'assistant',
+        content: JSON.stringify({
+          kind: 'question',
+          requestId: 'ask-q1',
+          status: 'pending',
+          questions: [{ header: '确认', question: '继续吗？', options: [{ label: '继续' }] }],
+          answers: null,
+        }),
+        createdAt: 4,
+      },
+    });
+    expect(
+      liveTextStore.getVisible(
+        CONV,
+        new Set(['dispatch-call-w1', 'm-think', 'worker-attach-a1', 'attach-a2', 'ask-q1']),
+      ),
+    ).toBe('新开任务排查');
+
+    es.push({
+      type: 'message',
+      message: {
+        id: 'chief-msg-s1-seg-0',
+        role: 'assistant',
+        content: [{ type: 'text', text: '新开任务排查' }],
+        createdAt: 5,
+      },
+    });
+    expect(
+      liveTextStore.getVisible(
+        CONV,
+        new Set([
+          'dispatch-call-w1',
+          'm-think',
+          'worker-attach-a1',
+          'attach-a2',
+          'ask-q1',
+          'chief-msg-s1-seg-0',
+        ]),
+      ),
+    ).toBe('');
+  });
+
   it('step final state clears the thinking buffer; claimed does not', () => {
     const es = startStream(freshClient());
     es.push({ type: 'thinking_delta', text: '段' });

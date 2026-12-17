@@ -1,4 +1,4 @@
-import type { ConversationMessagesResponse, TranscriptRow } from '@cairn/shared';
+import type { ChiefGetResponse, ChiefThread, ConversationMessagesResponse, TranscriptRow } from '@cairn/shared';
 import { type InfiniteData, QueryClient } from '@tanstack/react-query';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
 import { activityLabel } from '../src/api/activity.js';
 import { liveTextStore } from '../src/api/live-thinking.js';
+import { mapChief } from '../src/api/mappers.js';
 import { cacheMessage } from '../src/api/message-cache.js';
 import { workingRowLast } from '../src/chief/chief-conversation.js';
 import { ChiefStreamRow } from '../src/chief/chief-message-rows.js';
@@ -168,5 +169,93 @@ describe('coordinator live streaming UX regressions', () => {
     expect(liveTextStore.getVisible('c-term', new Set())).toBe('我先看一下你的截图。');
     liveTextStore.clear('c-term');
     expect(liveTextStore.getVisible('c-term', new Set())).toBe('');
+  });
+
+  test('mapChief keeps live streaming row below a sealed interim segment while turn runs, but omits it once final reply lands', () => {
+    const env: ChiefGetResponse = {
+      chief: {
+        id: 'chief-1',
+        teamId: 'team-1',
+        userId: 'user-1',
+        agent: { agentId: 'agent-1' },
+        lastTurnAt: null,
+        createdAt: 1,
+      },
+      agentActor: null,
+      context: null,
+      watches: [],
+      wakes: [],
+      outage: null,
+    };
+    const runningThread: ChiefThread = {
+      id: 'chief-home',
+      chiefId: 'chief-1',
+      userId: 'user-1',
+      teamId: 'team-1',
+      projectId: null,
+      title: 'Coordinator',
+      createdAt: 1,
+      updatedAt: 2,
+      lastTurnAt: null,
+      session: { runtime: 'pi', id: 'sess-1', openedAt: 1 },
+      pendingSessionResumeAt: null,
+      toolDefHashes: {},
+      toolResultHashes: {},
+      activeRun: { phase: 'chief' },
+      turnRunning: true,
+      pending: [],
+      turnQueue: null,
+      waitingRerun: null,
+      retryGreetingStepId: null,
+    };
+
+    const midTurn = mapChief(env, {
+      threads: [runningThread],
+      activeThreadId: 'chief-home',
+      messages: [
+        { id: 'u1', role: 'user', content: '排查两个问题', createdAt: 10 },
+        {
+          id: 'chief-msg-u1-seg-0',
+          role: 'assistant',
+          content: [{ type: 'text', text: '前面发了一句话。' }],
+          createdAt: 20,
+        },
+      ],
+      activity: { stepId: 'u1', phase: 'tool', tool: 'dispatch_task', at: 30 },
+    });
+    expect(midTurn.stream?.map((item) => item.kind)).toEqual(['user', 'robot', 'streaming']);
+    expect(midTurn.stream?.[1]).toMatchObject({ kind: 'robot', markdown: '前面发了一句话。' });
+    expect(midTurn.stream?.[2]).toMatchObject({ kind: 'streaming', label: '正在派发任务…' });
+
+    const withNextLive = applyLiveTextToChiefStream(midTurn.stream ?? [], '新开任务排查。');
+    expect(withNextLive.map((item) => item.kind)).toEqual(['user', 'robot', 'streaming']);
+    expect(withNextLive[1]).toMatchObject({ kind: 'robot', markdown: '前面发了一句话。' });
+    expect(withNextLive[2]).toMatchObject({
+      kind: 'streaming',
+      text: '新开任务排查。',
+      label: '正在派发任务…',
+    });
+
+    const settledFrame = mapChief(env, {
+      threads: [runningThread],
+      activeThreadId: 'chief-home',
+      messages: [
+        { id: 'u1', role: 'user', content: '排查两个问题', createdAt: 10 },
+        {
+          id: 'chief-msg-u1-seg-0',
+          role: 'assistant',
+          content: [{ type: 'text', text: '前面发了一句话。' }],
+          createdAt: 20,
+        },
+        {
+          id: 'chief-msg-u1',
+          role: 'assistant',
+          content: [{ type: 'text', text: '新开任务排查。' }],
+          createdAt: 40,
+        },
+      ],
+      activity: null,
+    });
+    expect(settledFrame.stream?.map((item) => item.kind)).toEqual(['user', 'robot', 'robot']);
   });
 });

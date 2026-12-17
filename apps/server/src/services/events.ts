@@ -452,7 +452,29 @@ function endsLiveTextBuffer(message: TranscriptRow): boolean {
   return (
     !isToolCallRow(message.content) &&
     !isModelCallRow(message.content) &&
-    !isThinkingOnlyRow(message.content)
+    !isQuestionRow(message.content) &&
+    !isThinkingOnlyRow(message.content) &&
+    !message.id.startsWith('attach-') &&
+    !message.id.startsWith('worker-attach-')
+  );
+}
+
+function isQuestionRow(content: unknown): boolean {
+  let parsed: unknown = content;
+  if (typeof content === 'string') {
+    const trimmed = content.trim();
+    if (!trimmed.startsWith('{')) return false;
+    try {
+      parsed = JSON.parse(trimmed) as unknown;
+    } catch {
+      return false;
+    }
+  }
+  return (
+    parsed !== null &&
+    typeof parsed === 'object' &&
+    !Array.isArray(parsed) &&
+    (parsed as { kind?: unknown }).kind === 'question'
   );
 }
 

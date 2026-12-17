@@ -409,6 +409,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
 
       const kind = turnKindForStep(row);
       const unseenWakeBeforeRun = isUnseenWakeTurn(db, row);
+      const turnProjectId = stepScopeProjectId(row) ?? projectId;
       const result = await supervisor.runTurn({
         teamId,
         threadId: row.buildId,
@@ -418,7 +419,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
           ? { ownerMessageIds: row.ownerMessageIds }
           : {}),
         messageId: row.id,
-        projectId,
+        projectId: turnProjectId,
         ...(unseenWakeBeforeRun ? { suppressTextStream: true } : {}),
         ...(runtime !== undefined ? { runtime } : {}),
         ...(resolvedProvider !== undefined ? { provider: resolvedProvider } : {}),
@@ -427,8 +428,17 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
 
       if (closing) return;
 
+      const sealedSegments = result.sealedSegments ?? [];
       const noop = classifyQuietNoop({
         text: result.assistantText,
+        isDirectUserTurn: kind === 'user',
+      });
+      const combinedAssistantText = [
+        ...sealedSegments,
+        ...(!noop.suppress && result.assistantText.trim() !== '' ? [result.assistantText] : []),
+      ].join('\n\n');
+      const combinedNoop = classifyQuietNoop({
+        text: combinedAssistantText,
         isDirectUserTurn: kind === 'user',
       });
       let unseenWakeAfterRun = unseenWakeBeforeRun;
@@ -453,7 +463,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
             threadId: row.buildId,
             role: 'assistant',
             content: [{ type: 'text', text: result.assistantText }],
-            createdAt: nowMs(),
+            createdAt: Math.max(nowMs(), result.minReplyCreatedAt ?? 0),
             projectId: stepScopeProjectId(row),
             ...(fileSource !== null ? { fileSource } : {}),
           });
@@ -471,7 +481,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
             ...(result.error !== undefined ? { errorMessage: result.error } : {}),
             sessionId: result.sessionId,
           },
-          { assistantText: result.assistantText },
+          { assistantText: combinedAssistantText },
         );
       });
 
@@ -498,9 +508,9 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
                 stepId: row.id,
                 kind,
                 status: result.status,
-                suppressNoop: noop.suppress || unseenWakeAfterRun,
+                suppressNoop: combinedNoop.suppress || unseenWakeAfterRun,
                 userPrompt: row.prompt ?? '',
-                assistantText: result.assistantText,
+                assistantText: combinedAssistantText,
                 model: `${suggestionRoute.provider}/${suggestionRoute.modelId}`,
                 env: piEnv,
                 cwd: ensureCoordinatorWorkspace(options.storageDir, 'ephemeral-helpers'),

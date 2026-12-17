@@ -15,6 +15,7 @@ import { nowMs } from '../src/lib/ids.js';
 import { sendChiefMessageFromComposer } from '../src/services/chief.js';
 import { chiefPendingMessages } from '../src/services/chief-turns.js';
 import { claimPendingChiefStep, finishCoordinatorTurn } from '../src/services/coordinator-steps.js';
+import { lastAssistantText, unsentFinalAssistantText } from '../src/services/im/formatting.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
@@ -269,7 +270,7 @@ describe('coordinator live activity, mid-turn steer ordering, and turn settlemen
       ['responding', null, false],
       ['tool', 'attachment', false],
       ['awaiting_model', null, false],
-      ['responding', null, true],
+      ['responding', null, false],
     ]);
   });
 
@@ -554,5 +555,381 @@ describe('coordinator live activity, mid-turn steer ordering, and turn settlemen
     expect(convEvents.some((ev) => ev.type === 'step' && ev.step?.status === 'done')).toBe(true);
     expect(teamEvents).toContainEqual({ type: 'chief.updated' });
     expect(s.convHub.getLastActivity(threadId)).toBeNull();
+  });
+
+  test('seals pre-tool streamed text into chief_message instead of wiping it with resetLive across multiple tool calls', async () => {
+    const s = bootServer({ authToken: 'owner-token-multi-seg' });
+    disposables.push(() => s.dispose());
+    const threadId = 'chief-thread-multi-seg';
+    seedThread(s, threadId);
+
+    const convEvents: Array<Record<string, unknown>> = [];
+    disposables.push(
+      s.convHub.subscribe(threadId, {
+        nextSeq: () => 1,
+        send: (payload: object) => {
+          convEvents.push(payload as Record<string, unknown>);
+          return Promise.resolve();
+        },
+      }),
+    );
+
+    const ctrl = createControlledRuntime();
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.dataDir, 'streams') });
+    const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: ctrl.runtime } });
+    const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
+      db: s.db,
+      store,
+      streamsDir: join(s.dataDir, 'streams'),
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      convHub: s.convHub,
+      hub: s.hub,
+      registry,
+    });
+    disposables.push(() => supervisor.disposeAll());
+
+    const stepId = 'step-multi-seg-1';
+    const turnPromise = supervisor.runTurn({
+      teamId: s.team.id,
+      threadId,
+      kind: 'user',
+      prompt: '查一下然后新开任务排查',
+      messageId: stepId,
+    });
+
+    await ctrl.prompted;
+    ctrl.emitEvents([
+      { kind: 'text_delta', text: '前面那句话已经记下了。' },
+      { kind: 'tool_call_started', callId: 'tc-1', tool: 'mcp__cairn__list_tasks' },
+      { kind: 'tool_call_ended', callId: 'tc-1', result: 'ok' },
+      { kind: 'text_delta', text: '新开任务排查。' },
+      { kind: 'tool_call_started', callId: 'tc-2', tool: 'mcp__cairn__dispatch_task' },
+      { kind: 'tool_call_ended', callId: 'tc-2', result: 'ok' },
+      { kind: 'text_delta', text: '任务已派发，稍后汇报结果。' },
+      { kind: 'turn_ended', outcome: { kind: 'completed' } },
+    ]);
+
+    const result = await turnPromise;
+    expect(result.status).toBe('completed');
+    expect(result.assistantText).toBe('任务已派发，稍后汇报结果。');
+    expect(result.sealedSegments).toEqual(['前面那句话已经记下了。', '新开任务排查。']);
+
+    const resetEvents = convEvents.filter(
+      (ev) =>
+        ev.type === 'activity' &&
+        (ev.activity as { resetLive?: boolean } | undefined)?.resetLive === true,
+    );
+    expect(resetEvents).toEqual([]);
+
+    const persistedRows = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, threadId))
+      .orderBy(asc(chiefMessage.createdAt), sql`rowid`)
+      .all();
+    expect(persistedRows.map((row) => ({ id: row.id, content: row.content }))).toEqual([
+      {
+        id: `chief-msg-${stepId}-seg-0`,
+        content: [{ type: 'text', text: '前面那句话已经记下了。' }],
+      },
+      { id: `chief-msg-${stepId}-seg-1`, content: [{ type: 'text', text: '新开任务排查。' }] },
+    ]);
+
+    const publishedMessages = convEvents
+      .filter((ev) => ev.type === 'message')
+      .map((ev) => (ev.message as { id: string }).id);
+    expect(publishedMessages).toEqual([`chief-msg-${stepId}-seg-0`, `chief-msg-${stepId}-seg-1`]);
+  });
+
+  test('preserves pre-tool text ending with trailing punctuation when no post-tool text follows', async () => {
+    const s = bootServer({ authToken: 'owner-token-pre-tool-only' });
+    disposables.push(() => s.dispose());
+    const threadId = 'chief-thread-pre-tool-only';
+    seedThread(s, threadId);
+
+    const ctrl = createControlledRuntime();
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.dataDir, 'streams') });
+    const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: ctrl.runtime } });
+    const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
+      db: s.db,
+      store,
+      streamsDir: join(s.dataDir, 'streams'),
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      convHub: s.convHub,
+      hub: s.hub,
+      registry,
+    });
+    disposables.push(() => supervisor.disposeAll());
+
+    const stepId = 'step-pre-tool-only-1';
+    const turnPromise = supervisor.runTurn({
+      teamId: s.team.id,
+      threadId,
+      kind: 'user',
+      prompt: '新开任务排查这个 bug',
+      messageId: stepId,
+    });
+
+    await ctrl.prompted;
+    ctrl.emitEvents([
+      { kind: 'text_delta', text: '新开任务排查：' },
+      { kind: 'tool_call_started', callId: 'tc-1', tool: 'mcp__cairn__dispatch_task' },
+      { kind: 'tool_call_ended', callId: 'tc-1', result: 'ok' },
+      { kind: 'turn_ended', outcome: { kind: 'completed' } },
+    ]);
+
+    const result = await turnPromise;
+    expect(result.status).toBe('completed');
+    expect(result.assistantText).toBe('');
+    expect(result.sealedSegments).toEqual(['新开任务排查：']);
+
+    const persistedRows = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, threadId))
+      .orderBy(asc(chiefMessage.createdAt), sql`rowid`)
+      .all();
+    expect(persistedRows).toHaveLength(1);
+    expect(persistedRows[0]?.id).toBe(`chief-msg-${stepId}-seg-0`);
+    expect(persistedRows[0]?.content).toEqual([{ type: 'text', text: '新开任务排查：' }]);
+  });
+
+  test('does not seal bare punctuation or noop before tool calls on non-user wake turns', async () => {
+    const s = bootServer({ authToken: 'owner-token-wake-punct' });
+    disposables.push(() => s.dispose());
+    const threadId = 'chief-thread-wake-punct';
+    seedThread(s, threadId);
+
+    const ctrl = createControlledRuntime();
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.dataDir, 'streams') });
+    const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: ctrl.runtime } });
+    const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
+      db: s.db,
+      store,
+      streamsDir: join(s.dataDir, 'streams'),
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      convHub: s.convHub,
+      hub: s.hub,
+      registry,
+    });
+    disposables.push(() => supervisor.disposeAll());
+
+    const convEvents: Array<Record<string, unknown>> = [];
+    disposables.push(
+      s.convHub.subscribe(threadId, {
+        nextSeq: () => 1,
+        send: (payload: object) => {
+          convEvents.push(payload as Record<string, unknown>);
+          return Promise.resolve();
+        },
+      }),
+    );
+
+    const turnPromise = supervisor.runTurn({
+      teamId: s.team.id,
+      threadId,
+      kind: 'worker_completion',
+      prompt: 'Worker finished',
+      messageId: 'step-wake-punct-1',
+    });
+
+    await ctrl.prompted;
+    ctrl.emitEvents([
+      { kind: 'text_delta', text: '-' },
+      { kind: 'tool_call_started', callId: 'tc-1', tool: 'mcp__cairn__steer_task' },
+      { kind: 'tool_call_ended', callId: 'tc-1', result: 'ok' },
+      { kind: 'text_delta', text: '任务完成。' },
+      { kind: 'turn_ended', outcome: { kind: 'completed' } },
+    ]);
+
+    const result = await turnPromise;
+    expect(result.status).toBe('completed');
+    expect(result.sealedSegments ?? []).toEqual([]);
+    expect(result.assistantText).toBe('任务完成。');
+    const persistedRows = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, threadId))
+      .all();
+    expect(persistedRows).toHaveLength(0);
+    expect(
+      convEvents.some(
+        (ev) =>
+          ev.type === 'activity' &&
+          (ev.activity as { resetLive?: boolean } | undefined)?.resetLive === true,
+      ),
+    ).toBe(true);
+    const catchup: Array<{ type?: string; text?: string }> = [];
+    disposables.push(
+      s.convHub.subscribe(threadId, {
+        nextSeq: () => 1,
+        send: (payload: object) => {
+          catchup.push(payload as { type?: string; text?: string });
+          return Promise.resolve();
+        },
+      }),
+    );
+    expect(catchup.filter((ev) => ev.type === 'text_delta').map((ev) => ev.text)).toEqual([
+      '任务完成。',
+    ]);
+  });
+
+  test('IM lastAssistantText and unsentFinalAssistantText preserve all sealed pre-tool segments with final reply', () => {
+    const s = bootServer({ authToken: 'owner-token-im-multi-seg' });
+    disposables.push(() => s.dispose());
+    const threadId = 'chief-thread-im-multi-seg';
+    seedThread(s, threadId);
+
+    const stepId = 'step-im-seg-1';
+    const baseAt = nowMs();
+    s.db
+      .insert(chiefMessage)
+      .values([
+        {
+          id: `chief-msg-${stepId}-seg-0`,
+          threadId,
+          role: 'assistant',
+          content: [{ type: 'text', text: '前面那句话已经记下了。' }],
+          createdAt: baseAt + 1,
+        },
+        {
+          id: 'dispatch-call-w1',
+          threadId,
+          role: 'assistant',
+          content: { kind: 'toolcall', call: { id: 'd1', name: 'dispatch_task', arguments: {} } },
+          createdAt: baseAt + 2,
+        },
+        {
+          id: `chief-msg-${stepId}`,
+          threadId,
+          role: 'assistant',
+          content: [{ type: 'text', text: '新开任务排查。' }],
+          createdAt: baseAt + 3,
+        },
+      ])
+      .run();
+
+    const step = {
+      id: stepId,
+      buildId: threadId,
+      kind: 'chief',
+      status: 'done',
+      claimedAt: baseAt,
+      createdAt: baseAt,
+    };
+    expect(lastAssistantText(s.db, step)).toBe('前面那句话已经记下了。\n\n新开任务排查。');
+    expect(unsentFinalAssistantText(s.db, step, { isDirectUserTurn: true })).toBe(
+      '前面那句话已经记下了。\n\n新开任务排查。',
+    );
+  });
+
+  test('post-steer sealed segment keeps createdAt strictly after bumped steer user row', async () => {
+    const s = bootServer({ authToken: 'owner-token-steer-monotonic' });
+    disposables.push(() => s.dispose());
+    const threadId = 'chief-thread-steer-monotonic';
+    seedThread(s, threadId);
+
+    const ctrl = createControlledRuntime();
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.dataDir, 'streams') });
+    const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: ctrl.runtime } });
+    const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
+      db: s.db,
+      store,
+      streamsDir: join(s.dataDir, 'streams'),
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      convHub: s.convHub,
+      hub: s.hub,
+      registry,
+    });
+    disposables.push(() => supervisor.disposeAll());
+
+    const stepId = 'step-steer-mono-1';
+    const sameMsAt = nowMs();
+    s.db
+      .insert(chiefMessage)
+      .values({
+        id: 'user-mono-1',
+        threadId,
+        role: 'user',
+        content: '第一条',
+        createdAt: sameMsAt,
+      })
+      .run();
+
+    const turnPromise = supervisor.runTurn({
+      teamId: s.team.id,
+      threadId,
+      kind: 'user',
+      prompt: '第一条',
+      messageId: stepId,
+    });
+
+    await ctrl.prompted;
+    ctrl.emitEvents([
+      { kind: 'text_delta', text: '先查一下。' },
+      { kind: 'tool_call_started', callId: 'tc-1', tool: 'list_tasks' },
+    ]);
+
+    s.db
+      .insert(chiefMessage)
+      .values({
+        id: 'user-mono-2',
+        threadId,
+        role: 'user',
+        content: '插话一下',
+        createdAt: sameMsAt,
+      })
+      .run();
+    s.db
+      .insert(coordinatorInput)
+      .values({
+        id: 'steer-mono-1',
+        threadId,
+        stepId,
+        kind: 'steer',
+        ownerMessageIds: ['user-mono-2'],
+        content: '插话一下',
+        state: 'pending',
+        attempt: 1,
+        createdAt: sameMsAt,
+      })
+      .run();
+
+    await supervisor.deliverPendingSteers(threadId, stepId);
+
+    ctrl.emitEvents([
+      { kind: 'tool_call_ended', callId: 'tc-1', result: 'ok' },
+      { kind: 'text_delta', text: '新开任务排查。' },
+      { kind: 'tool_call_started', callId: 'tc-2', tool: 'dispatch_task' },
+      { kind: 'tool_call_ended', callId: 'tc-2', result: 'ok' },
+      { kind: 'text_delta', text: '已派发。' },
+      { kind: 'turn_ended', outcome: { kind: 'completed' } },
+    ]);
+
+    const result = await turnPromise;
+    const rows = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, threadId))
+      .orderBy(asc(chiefMessage.createdAt), sql`rowid`)
+      .all();
+
+    expect(rows.map((r) => r.id)).toEqual([
+      'user-mono-1',
+      `chief-msg-${stepId}-seg-0`,
+      'user-mono-2',
+      `chief-msg-${stepId}-seg-1`,
+    ]);
+    expect(rows[1]!.createdAt).toBeLessThan(rows[2]!.createdAt);
+    expect(rows[2]!.createdAt).toBeLessThan(rows[3]!.createdAt);
+    expect(result.minReplyCreatedAt).toBeGreaterThan(rows[2]!.createdAt);
   });
 });

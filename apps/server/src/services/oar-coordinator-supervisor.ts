@@ -19,6 +19,7 @@ import {
 import {
   cacheTtlMsFor,
   canonicalHarnessWireModel,
+  classifyQuietNoop,
   type OarManagedHarnessRuntime,
   redactSecrets,
   resolveCacheRetentionTier,
@@ -42,7 +43,7 @@ import {
   session,
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
-import { nowMs } from '../lib/ids.js';
+import { newRecordId, nowMs } from '../lib/ids.js';
 import {
   type CoordinatorTurnSpanRecord,
   emitCoordinatorTurnSpans,
@@ -136,6 +137,8 @@ export interface CoordinatorTurnResult {
   readonly runEpoch: number;
   readonly status: 'completed' | 'failed' | 'aborted';
   readonly assistantText: string;
+  readonly sealedSegments?: readonly string[];
+  readonly minReplyCreatedAt?: number;
   readonly error?: string;
 }
 
@@ -248,6 +251,8 @@ interface ManagedThreadSession {
     readonly messageId: string | undefined;
     readonly abort: (reason: string) => void;
     readonly sealPreSteerText?: (createdAt: number, steerId: string) => boolean;
+    readonly maxSealedAt?: () => number | null;
+    readonly noteMinNextCreatedAt?: (at: number) => void;
     readonly refreshActivity?: () => void;
   } | null;
   readonly queue: QueuedTurn[];
@@ -970,6 +975,10 @@ export class OarCoordinatorSupervisor {
     const provider = input.provider ?? managed.runtime;
     const credentialFingerprint = input.credentialFingerprint ?? `${input.teamId}:${provider}`;
     let assistantText = '';
+    const sealedSegments: string[] = [];
+    let segmentIndex = 0;
+    let maxSealedAt: number | null = null;
+    let minNextCreatedAt = 0;
     let sawToolCall = false;
     let lastActivityKey: string | null = null;
     const activeTools = new Map<string, string>();
@@ -977,6 +986,7 @@ export class OarCoordinatorSupervisor {
     let terminalError: string | undefined;
 
     const activityStepId = input.messageId ?? managed.threadId;
+    const turnSegmentPrefix = input.messageId ?? `${managed.threadId}-${newRecordId()}`;
     const normalizeActivityTool = (raw: string): string => {
       const stripped = raw
         .replace(/^mcp__(?:(?!__).)+__/i, '')
@@ -1000,6 +1010,50 @@ export class OarCoordinatorSupervisor {
         ...(resetLive ? { resetLive: true } : {}),
         at: Date.now(),
       });
+    };
+    const shouldSuppressNonUserFragment = (trimmed: string): boolean =>
+      input.kind !== 'user' &&
+      (!/[\p{L}\p{N}]/u.test(trimmed) ||
+        classifyQuietNoop({ text: trimmed, isDirectUserTurn: false }).suppress);
+    const sealInterimText = (createdAt: number, idSuffix: string): boolean => {
+      if (input.suppressTextStream) return false;
+      const trimmed = assistantText.trim();
+      if (trimmed === '') return false;
+      if (shouldSuppressNonUserFragment(trimmed)) {
+        assistantText = '';
+        sawToolCall = false;
+        lastActivityKey = null;
+        publishActivity('awaiting_model', undefined, true);
+        return false;
+      }
+      const sealedId = `chief-msg-${turnSegmentPrefix}-${idSuffix}`;
+      const sealedContent = [{ type: 'text', text: assistantText }];
+      this.deps.db
+        .insert(chiefMessage)
+        .values({
+          id: sealedId,
+          threadId: managed.threadId,
+          role: 'assistant',
+          content: sealedContent,
+          createdAt,
+          projectId: input.projectId ?? null,
+        })
+        .onConflictDoNothing()
+        .run();
+      this.deps.convHub?.publishMessage(managed.threadId, {
+        id: sealedId,
+        role: 'assistant',
+        content: sealedContent,
+        createdAt,
+        projectId: input.projectId ?? null,
+      });
+      sealedSegments.push(assistantText);
+      maxSealedAt = maxSealedAt === null ? createdAt : Math.max(maxSealedAt, createdAt);
+      minNextCreatedAt = Math.max(minNextCreatedAt, createdAt);
+      assistantText = '';
+      sawToolCall = false;
+      lastActivityKey = null;
+      return true;
     };
 
     let turnStartAt = Date.now();
@@ -1026,6 +1080,10 @@ export class OarCoordinatorSupervisor {
     });
     const resetTurn = (): void => {
       assistantText = '';
+      sealedSegments.length = 0;
+      segmentIndex = 0;
+      maxSealedAt = null;
+      minNextCreatedAt = 0;
       sawToolCall = false;
       lastActivityKey = null;
       activeTools.clear();
@@ -1046,18 +1104,19 @@ export class OarCoordinatorSupervisor {
         for (const event of record.body.events) {
           if (event.kind === 'text_delta') {
             firstTokenAt ??= Date.now();
-            if (sawToolCall) {
+            if (sawToolCall && input.suppressTextStream) {
               assistantText = '';
               sawToolCall = false;
-              publishActivity('responding', undefined, true);
-            } else {
-              publishActivity('responding');
             }
+            publishActivity('responding');
             assistantText += event.text;
             if (!input.suppressTextStream) {
               this.deps.convHub?.publishTextDelta(managed.threadId, event.text);
             }
           } else if (event.kind === 'tool_call_started') {
+            if (sealInterimText(Math.max(nowMs(), minNextCreatedAt), `seg-${segmentIndex}`)) {
+              segmentIndex += 1;
+            }
             sawToolCall = true;
             const toolName = normalizeActivityTool(event.tool);
             activeTools.set(event.callId, toolName);
@@ -1129,7 +1188,9 @@ export class OarCoordinatorSupervisor {
             const trimmedAssistant = assistantText.trim();
             if (
               trimmedAssistant !== '' &&
-              ((sawToolCall && /[；;：:，,、]\s*$/.test(trimmedAssistant)) ||
+              ((input.suppressTextStream === true &&
+                sawToolCall &&
+                /[；;：:，,、]\s*$/.test(trimmedAssistant)) ||
                 (input.kind !== 'user' && !/[\p{L}\p{N}]/u.test(trimmedAssistant)))
             ) {
               assistantText = '';
@@ -1191,33 +1252,10 @@ export class OarCoordinatorSupervisor {
           resolveDone();
         }
       },
-      sealPreSteerText: (createdAt, steerId) => {
-        if (input.suppressTextStream || assistantText.trim() === '') return false;
-        const sealedId = `chief-msg-${activityStepId}-steer-${steerId}`;
-        const sealedContent = [{ type: 'text', text: assistantText }];
-        this.deps.db
-          .insert(chiefMessage)
-          .values({
-            id: sealedId,
-            threadId: managed.threadId,
-            role: 'assistant',
-            content: sealedContent,
-            createdAt,
-            projectId: input.projectId ?? null,
-          })
-          .onConflictDoNothing()
-          .run();
-        this.deps.convHub?.publishMessage(managed.threadId, {
-          id: sealedId,
-          role: 'assistant',
-          content: sealedContent,
-          createdAt,
-          projectId: input.projectId ?? null,
-        });
-        assistantText = '';
-        sawToolCall = false;
-        lastActivityKey = null;
-        return true;
+      sealPreSteerText: (createdAt, steerId) => sealInterimText(createdAt, `steer-${steerId}`),
+      maxSealedAt: () => maxSealedAt,
+      noteMinNextCreatedAt: (at) => {
+        minNextCreatedAt = Math.max(minNextCreatedAt, at);
       },
       refreshActivity: () => {
         lastActivityKey = null;
@@ -1276,6 +1314,7 @@ export class OarCoordinatorSupervisor {
         if (
           attempt === 0 &&
           terminalStatus === 'failed' &&
+          sealedSegments.length === 0 &&
           assistantText.trim() === '' &&
           isContextOverflowError(terminalError)
         ) {
@@ -1292,6 +1331,7 @@ export class OarCoordinatorSupervisor {
         if (
           attempt === 0 &&
           terminalStatus === 'failed' &&
+          sealedSegments.length === 0 &&
           assistantText.trim() === '' &&
           isThinkingSignatureMismatchError(terminalError)
         ) {
@@ -1336,11 +1376,15 @@ export class OarCoordinatorSupervisor {
             slash > 0 && slash < fullModel.length - 1 ? fullModel.slice(0, slash) : provider;
           const otelModel =
             slash > 0 && slash < fullModel.length - 1 ? fullModel.slice(slash + 1) : fullModel;
+          const combinedOutput = [
+            ...sealedSegments,
+            ...(assistantText !== '' ? [assistantText] : []),
+          ].join('\n\n');
           const records: CoordinatorTurnSpanRecord[] = [
             {
               kind: 'chat',
               input: nextPrompt,
-              output: assistantText,
+              output: combinedOutput,
               at: turnStartAt,
               endAt: Math.max(turnStartAt, Date.now()),
               ...(firstTokenAt !== undefined ? { firstTokenAt } : {}),
@@ -1391,6 +1435,8 @@ export class OarCoordinatorSupervisor {
         runEpoch: managed.live.runEpoch,
         status: finalStatus,
         assistantText,
+        ...(sealedSegments.length > 0 ? { sealedSegments: [...sealedSegments] } : {}),
+        ...(minNextCreatedAt > 0 ? { minReplyCreatedAt: minNextCreatedAt } : {}),
         ...(terminalError !== undefined ? { error: terminalError } : {}),
       };
     } catch (error) {
@@ -1930,18 +1976,42 @@ export class OarCoordinatorSupervisor {
                 .get()
             : undefined;
         const priorAt = priorRow?.createdAt;
-        const sealAt =
+        const priorSealedAt = managed.inFlight?.maxSealedAt?.() ?? null;
+        const baseSealAt =
           priorAt !== undefined
             ? Math.max(priorAt, earliestOwnerAt - 1)
             : Math.max(1, earliestOwnerAt - 1);
-        if (ownerIds.length > 0 && sealAt >= earliestOwnerAt) {
+        const sealAt = priorSealedAt !== null ? Math.max(baseSealAt, priorSealedAt) : baseSealAt;
+        const bumpedOwners = ownerIds.length > 0 && sealAt >= earliestOwnerAt;
+        if (bumpedOwners) {
+          const bumpedAt = sealAt + 1;
           this.deps.db
             .update(chiefMessage)
-            .set({ createdAt: sealAt + 1 })
+            .set({ createdAt: bumpedAt })
             .where(and(eq(chiefMessage.threadId, threadId), inArray(chiefMessage.id, ownerIds)))
             .run();
+          managed.inFlight?.noteMinNextCreatedAt?.(bumpedAt + 1);
         }
-        managed.inFlight?.sealPreSteerText?.(sealAt, row.id);
+        const sealedNow = managed.inFlight?.sealPreSteerText?.(sealAt, row.id) === true;
+        if (bumpedOwners && !sealedNow) {
+          const updatedOwners = this.deps.db
+            .select({
+              id: chiefMessage.id,
+              role: chiefMessage.role,
+              content: chiefMessage.content,
+              createdAt: chiefMessage.createdAt,
+              projectId: chiefMessage.projectId,
+              clientMessageId: chiefMessage.clientMessageId,
+              origin: chiefMessage.origin,
+            })
+            .from(chiefMessage)
+            .where(and(eq(chiefMessage.threadId, threadId), inArray(chiefMessage.id, ownerIds)))
+            .orderBy(asc(chiefMessage.createdAt), sql`rowid`)
+            .all();
+          for (const ownerRow of updatedOwners) {
+            this.deps.convHub?.publishMessage(threadId, ownerRow);
+          }
+        }
       }
       if (steered) {
         if (stillRunning()) managed.inFlight?.refreshActivity?.();

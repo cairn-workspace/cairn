@@ -148,20 +148,31 @@ export function notifyChiefTurn(
   if (parseChiefTrigger(stepPrompt ?? null) !== 'user' && !consumedUserMessage) return;
   const threadRow = getChiefThread(deps, threadId);
   if (!threadRow) return;
-  const last = deps.db
+  const candidates = deps.db
     .select()
     .from(chiefMessage)
     .where(
       and(
         eq(chiefMessage.threadId, threadId),
         eq(chiefMessage.role, 'assistant'),
-        sql`(case when json_valid(${chiefMessage.content}) then json_extract(${chiefMessage.content}, '$.kind') end) is not 'modelCall'`,
+        sql`coalesce(case when json_valid(${chiefMessage.content}) then json_extract(${chiefMessage.content}, '$.kind') end, '') not in ('modelCall', 'toolcall')`,
       ),
     )
-    .orderBy(desc(chiefMessage.createdAt))
-    .limit(1)
-    .get();
-  const text = last ? extractText(last.content) : null;
+    .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
+    .limit(10)
+    .all();
+  let last: (typeof candidates)[number] | undefined;
+  let text: string | null = null;
+  for (const row of candidates) {
+    if (row.id.startsWith('attach-') || row.id.startsWith('worker-attach-')) continue;
+    if (jsonKindOf(row.content) !== null) continue;
+    const candidate = extractText(row.content);
+    if (candidate !== null && candidate.trim() !== '') {
+      last = row;
+      text = candidate;
+      break;
+    }
+  }
   if (text === null || text === '') return;
   const isDirectUserTurn = parseChiefTrigger(stepPrompt ?? null) === 'user' || consumedUserMessage;
   if (isStrictNoop(text, { isDirectUserTurn })) return;
@@ -210,7 +221,9 @@ export function promoteSilentResultReply(
   );
   const hasVisibleOarReply = rows.some(
     (row) =>
-      row.id === `chief-msg-${stepRow.id}` &&
+      (row.id === `chief-msg-${stepRow.id}` ||
+        row.id.startsWith(`chief-msg-${stepRow.id}-seg-`) ||
+        row.id.startsWith(`chief-msg-${stepRow.id}-steer-`)) &&
       row.role === 'assistant' &&
       jsonKindOf(row.content) === null &&
       (extractText(row.content)?.trim() ?? '') !== '',
