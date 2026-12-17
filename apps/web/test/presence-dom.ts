@@ -41,6 +41,9 @@ export function installPresenceDom(
     setAttribute(k: string, v: string) {
       this.attributes.set(k, v);
     }
+    removeAttribute(k: string) {
+      this.attributes.delete(k);
+    }
     addEventListener(type: string, fn: () => void) {
       const set = this.listeners.get(type) ?? new Set();
       set.add(fn);

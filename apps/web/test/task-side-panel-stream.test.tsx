@@ -251,20 +251,7 @@ describe('task side panel stream', () => {
   });
 
   test('clicking a task opens the worker stream with its session id and back returns to the list', async () => {
-    const installed = installPresenceDom();
-    const host = installed.host;
-    const doc = (installed as unknown as { doc: { createElement: (tag: string) => unknown } }).doc;
-    const createDomElement = doc.createElement.bind(doc);
-    doc.createElement = ((tag: string) => {
-      const element = createDomElement(tag) as unknown as {
-        attributes: Map<string, string>;
-        removeAttribute?: (key: string) => void;
-      };
-      element.removeAttribute = (key: string) => {
-        element.attributes.delete(key);
-      };
-      return element;
-    }) as typeof doc.createElement;
+    const { host } = installPresenceDom();
 
     const item = todo({ latestBuildId: 'session-1' });
     function Host() {
@@ -302,20 +289,7 @@ describe('task side panel stream', () => {
   });
 
   test('opens an archived task directly into its worker stream when it is not in active todos', async () => {
-    const installed = installPresenceDom();
-    const host = installed.host;
-    const doc = (installed as unknown as { doc: { createElement: (tag: string) => unknown } }).doc;
-    const createDomElement = doc.createElement.bind(doc);
-    doc.createElement = ((tag: string) => {
-      const element = createDomElement(tag) as unknown as {
-        attributes: Map<string, string>;
-        removeAttribute?: (key: string) => void;
-      };
-      element.removeAttribute = (key: string) => {
-        element.attributes.delete(key);
-      };
-      return element;
-    }) as typeof doc.createElement;
+    const { host } = installPresenceDom();
     const archivedItem = todo({
       id: 'todo-archived',
       title: '已归档的排查任务',
