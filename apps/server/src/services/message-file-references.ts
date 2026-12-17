@@ -1,5 +1,6 @@
 import {
   extractPlainMessageText,
+  isWorkspaceFileReference,
   workspaceFilePathSchema,
   workspaceFileReferences,
 } from '@cairn/shared';
@@ -24,8 +25,9 @@ export function messageFileReferences(content: unknown): string[] {
     )
       return;
     if (node.type === 'inlineCode') {
-      const result = workspaceFilePathSchema.safeParse(node.value);
-      if (result.success) paths.add(result.data);
+      if (typeof node.value === 'string' && isWorkspaceFileReference(node.value)) {
+        paths.add(node.value);
+      }
       return;
     }
     if (node.type === 'text') {
