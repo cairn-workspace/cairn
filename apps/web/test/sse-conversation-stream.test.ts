@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { activityStore } from '../src/api/activity.js';
 import { SSE_SILENCE_WATCHDOG_MS } from '../src/api/sse-connection.js';
 import { agentTodoStore } from '../src/api/agent-todo.js';
-import { liveThinkingStore } from '../src/api/live-thinking.js';
+import { liveTextStore, liveThinkingStore } from '../src/api/live-thinking.js';
 import { type ConvHandle, FakeEventSource, startConv, stopAllTabStreams, stubTabFollow } from './tab-stream-harness.js';
 
 const CONV = 'chief-t-740';
@@ -511,25 +511,31 @@ describe('agent todo list single slot (#1524)', () => {
     });
   });
 
-  it('step final state (done/failed/stopped) clears the slot; claimed does not', () => {
+  it('step final state (done/failed/stopped) clears the slot and liveTextStore; claimed does not', () => {
+    const es = startStream(freshClient());
     for (const status of ['done', 'failed', 'stopped'] as const) {
       agentTodoStore.clear(CONV);
-      const es = startStream(freshClient());
+      liveTextStore.clear(CONV);
       es.push(todoEvent([{ text: '条目', state: 'todo' }]));
+      es.push({ type: 'text_delta', text: '我先看一下你的截图。' });
+      expect(liveTextStore.get(CONV)).toBe('我先看一下你的截图。');
       es.push({
         type: 'step',
         step: { id: 's1', buildId: CONV, kind: 'plan', machineId: null, createdAt: 1, status },
       });
       expect(agentTodoStore.get(CONV)).toBeNull();
+      expect(liveTextStore.get(CONV)).toBe('');
     }
     agentTodoStore.clear(CONV);
-    const es = startStream(freshClient());
+    liveTextStore.clear(CONV);
     es.push(todoEvent([{ text: '条目', state: 'todo' }]));
+    es.push({ type: 'text_delta', text: '仍在输出' });
     es.push({
       type: 'step',
       step: { id: 's1', buildId: CONV, kind: 'plan', machineId: null, createdAt: 1, status: 'claimed' },
     });
     expect(agentTodoStore.get(CONV)).not.toBeNull();
+    expect(liveTextStore.get(CONV)).toBe('仍在输出');
   });
 
   it('the new subscription clears the old list before the live snapshot', () => {

@@ -1,6 +1,11 @@
-import { type ConversationMessagesResponse, transcriptRowSchema } from '@cairn/shared';
+import {
+  type ConversationMessagesResponse,
+  type TranscriptRow,
+  transcriptRowSchema,
+} from '@cairn/shared';
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import { patchQueryData } from './invalidate.js';
+import { liveTextStore } from './live-thinking.js';
 
 type MessagePages = InfiniteData<ConversationMessagesResponse>;
 
@@ -17,6 +22,20 @@ const emptyPages = (): InfiniteData<ConversationMessagesResponse> => ({
   pageParams: [null],
 });
 
+function insertMessageInOrder(
+  messages: readonly TranscriptRow[],
+  incoming: TranscriptRow,
+): TranscriptRow[] {
+  let at = messages.length;
+  while (at > 0) {
+    const prev = messages[at - 1];
+    if (prev === undefined || prev.createdAt <= incoming.createdAt) break;
+    at -= 1;
+  }
+  if (at === messages.length) return [...messages, incoming];
+  return [...messages.slice(0, at), incoming, ...messages.slice(at)];
+}
+
 export function cacheMessage(
   qc: QueryClient,
   conversationId: string,
@@ -27,6 +46,7 @@ export function cacheMessage(
   if ('deliverAfterStop' in value) return;
   const message = transcriptRowSchema.safeParse(value).data;
   if (message === undefined) return;
+  if (message.role === 'user') liveTextStore.noteUserMessage(conversationId, message.id);
   const queryKey = ['messages', conversationId, 'pages'];
   patchQueryData<MessagePages>(qc, queryKey, (data) => {
     if (data === undefined && message.role !== 'user') return data;
@@ -43,7 +63,9 @@ export function cacheMessage(
             messages: page.messages.map((row) => (row.id === message.id ? message : row)),
           };
         }
-        return index === 0 ? { ...page, messages: [...page.messages, message] } : page;
+        return index === 0
+          ? { ...page, messages: insertMessageInOrder(page.messages, message) }
+          : page;
       }),
     };
   });

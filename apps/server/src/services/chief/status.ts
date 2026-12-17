@@ -178,6 +178,7 @@ export function toLiveChiefThreadRecord(db: Db, _teamId: string, row: ThreadRow)
   return {
     ...toChiefThreadRecord(row),
     turnRunning: hasRunningChiefTurn(db, row.id),
+    pending: chiefPendingMessages(db, row.id),
   };
 }
 
@@ -227,10 +228,7 @@ function orchestrationOf(
 }
 
 export function chiefThreadView(deps: ChiefDeps, teamId: string, r: ThreadRow): ChiefThread {
-  const record = {
-    ...toLiveChiefThreadRecord(deps.db, teamId, r),
-    pending: chiefPendingMessages(deps.db, r.id),
-  };
+  const record = toLiveChiefThreadRecord(deps.db, teamId, r);
   const latest = deps.db
     .select({ id: coordinatorInput.stepId })
     .from(coordinatorInput)

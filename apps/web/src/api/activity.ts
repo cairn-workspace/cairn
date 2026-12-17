@@ -27,6 +27,24 @@ export const activityStore = {
   },
 };
 
+const COORDINATOR_TOOL_ACTIVITY_LABELS: Readonly<Record<string, string>> = {
+  attachment: '正在查看附件…',
+  attach_file: '正在准备附件…',
+  dispatch_task: '正在派发任务…',
+  inspect_task: '正在查看任务进度…',
+  steer_task: '正在向执行中的任务补充指令…',
+  stop_task: '正在停止任务…',
+  ship_task: '正在提交任务变更…',
+  memory_search: '正在检索记忆…',
+  memory_write: '正在记录记忆…',
+  read_repo_file: '正在查看项目文件…',
+  list_repo_tree: '正在查看项目目录…',
+  ask_user: '正在整理问题…',
+  automations: '正在处理定时任务…',
+  list_models: '正在查看可用模型…',
+  create_skill: '正在整理技能…',
+};
+
 export function activityLabel(activity: StepActivity): { label: string; vars?: TVars } {
   switch (activity.phase) {
     case 'preparing':
@@ -37,8 +55,12 @@ export function activityLabel(activity: StepActivity): { label: string; vars?: T
       return { label: '模型思考中…' };
     case 'responding':
       return { label: '模型输出中…' };
-    case 'tool':
-      return { label: '正在执行工具：{n}', vars: { n: activity.tool ?? 'tool' } };
+    case 'tool': {
+      const toolName = activity.tool ?? 'tool';
+      const friendly = COORDINATOR_TOOL_ACTIVITY_LABELS[toolName];
+      if (friendly !== undefined) return { label: friendly };
+      return { label: '正在执行工具：{n}', vars: { n: toolName } };
+    }
     case 'retrying':
       return { label: '正在自动重试（第 {n} 次）…', vars: { n: activity.attempt ?? 1 } };
     case 'compacting':

@@ -985,6 +985,17 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
                 {bubble}
               </MessageMeta>
             ))}
+          {hasStreamingText && item.kind === 'streaming' && (
+            <div className="mt-1">
+              <LiveRow
+                variant="chief"
+                label={item.label}
+                labelVars={item.labelVars}
+                startedAt={item.startedAt}
+                typingClassName={cn(REPLY_BUBBLE_SKIN_CLS, TYPING_JOINED_CLS)}
+              />
+            </div>
+          )}
         </MessageContent>
       </Message>
     </MessageScrollerItem>

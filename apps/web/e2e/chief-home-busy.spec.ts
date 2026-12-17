@@ -917,4 +917,210 @@ test.describe('pressing Enter while Coordinator turn runs clears composer immedi
       })),
     ).toEqual({ opacity: '1', bg: settledBg });
   });
+
+  test('streamed text keeps activity visible below, mid-turn steer stays ordered below streamed text, and turn settle clears working status', async ({
+    page,
+  }) => {
+    const baseAt = Date.now() - 8_000;
+    const s: State = {
+      activeRun: { phase: 'chief' },
+      pending: [],
+      outage: null,
+      messages: [
+        { id: 'm1', role: 'user', content: '帮我看一下刚才那张截图的问题', createdAt: baseAt },
+      ],
+    };
+    await mockLive(page, s);
+    await page.addInitScript(() => {
+      type FrameHandler = ((e: { data: string }) => void) | null;
+      const win = window as unknown as {
+        __pushSse?: (payload: object) => void;
+      };
+      class ControllableEventSource {
+        readyState = 1;
+        onopen: (() => void) | null = null;
+        onmessage: FrameHandler = null;
+        onerror: (() => void) | null = null;
+        constructor(readonly url: string) {
+          queueMicrotask(() => {
+            this.onopen?.();
+            if (url.includes('/stream')) {
+              this.onmessage?.({
+                data: JSON.stringify({
+                  type: 'hello',
+                  connectionId: 'conn-live-ux',
+                  followRevision: true,
+                }),
+              });
+              win.__pushSse = (payload: object) => {
+                this.onmessage?.({ data: JSON.stringify(payload) });
+              };
+            }
+          });
+        }
+        close() {
+          this.readyState = 2;
+        }
+        addEventListener() {}
+        removeEventListener() {}
+      }
+      Object.defineProperty(window, 'EventSource', {
+        configurable: true,
+        value: ControllableEventSource,
+      });
+    });
+
+    await page.route('**/api/conversations/chief-home/messages', async (route) => {
+      const req = route.request();
+      if (req.method() !== 'POST') return route.fallback();
+      const body = req.postDataJSON() as { content: string; clientMessageId?: string };
+      const msg = {
+        id: 'm2',
+        role: 'user',
+        content: body.content,
+        createdAt: baseAt + 2_000,
+        ...(body.clientMessageId ? { clientMessageId: body.clientMessageId } : {}),
+      };
+      s.messages.push(msg);
+      s.pending = [{ messageId: 'm2', state: 'steering' }];
+      await route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({ thread: thread(s), message: msg }),
+      });
+    });
+
+    const shotDir = process.env.LIVE_UX_SHOT_DIR;
+    const capture = async (name: string) => {
+      if (!shotDir) return;
+      await page.screenshot({ path: `${shotDir}/${name}` });
+    };
+
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const subscribed = page.waitForResponse(
+      (res) => res.url().includes('/api/streams/conn-live-ux/conversations') && res.status() === 200,
+    );
+    await page.goto('/app');
+    const root = page.getByTestId('home-c');
+    const stream = root.getByTestId('chief-stream');
+    await expect(stream.getByTestId('typing-dots')).toBeVisible();
+    await subscribed;
+    await page.waitForFunction(() => typeof (window as unknown as { __pushSse?: unknown }).__pushSse === 'function');
+    await page.evaluate(() => {
+      const push = (window as unknown as { __pushSse: (p: object) => void }).__pushSse;
+      push({
+        type: 'conversation',
+        conversationId: 'chief-home',
+        event: { type: 'text_delta', text: '我先看一下你的截图。' },
+      });
+      push({
+        type: 'conversation',
+        conversationId: 'chief-home',
+        event: {
+          type: 'activity',
+          activity: { stepId: 'step-1', phase: 'tool', tool: 'attachment', at: Date.now() },
+        },
+      });
+    });
+
+    const streamedText = stream.getByTestId('chief-streaming-text');
+    const liveActivity = stream.getByTestId('typing-dots');
+    await expect(streamedText).toContainText('我先看一下你的截图。');
+    await expect(liveActivity).toContainText('正在查看附件…');
+    expect(await verticalGap(page, streamedText, liveActivity)).toBeGreaterThanOrEqual(0);
+    await capture('01-streamed-with-activity-1440-light.png');
+
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.evaluate(() => document.documentElement.classList.add('dark'));
+    await capture('02-streamed-with-activity-1440-dark.png');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    await capture('03-streamed-with-activity-390-dark.png');
+
+    await page.evaluate(() => document.documentElement.classList.remove('dark'));
+    await page.emulateMedia({ colorScheme: 'light' });
+    await capture('04-streamed-with-activity-390-light.png');
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const input = root.getByTestId('chief-composer-input');
+    await input.fill('你不用再看我的截图');
+    await input.press('Enter');
+
+    const preSteerReply = stream.getByTestId('chief-msg').filter({ hasText: '我先看一下你的截图。' });
+    const userSteer = stream.getByTestId('chief-msg').filter({ hasText: '你不用再看我的截图' });
+    await expect(preSteerReply).toHaveCount(1);
+    await expect(userSteer).toHaveCount(1);
+    await expect(root.getByTestId('chief-queue')).toHaveCount(0);
+    expect(await verticalGap(page, preSteerReply, userSteer)).toBeGreaterThanOrEqual(0);
+    expect(await verticalGap(page, userSteer, stream.getByTestId('typing-dots'))).toBeGreaterThanOrEqual(0);
+    await capture('05-mid-turn-steer-ordered-1440-light.png');
+
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await capture('06-mid-turn-steer-ordered-1440-dark.png');
+    await page.emulateMedia({ colorScheme: 'light' });
+
+    const sealedAssistant = {
+      id: 'chief-msg-step-1-steer-s1',
+      role: 'assistant',
+      content: [{ type: 'text', text: '我先看一下你的截图。' }],
+      createdAt: baseAt + 1_999,
+    };
+    const finalAssistant = {
+      id: 'chief-msg-step-1',
+      role: 'assistant',
+      content: [{ type: 'text', text: '好的，那我不看截图了，直接按你的描述来排查。' }],
+      createdAt: baseAt + 3_000,
+    };
+    s.messages = [s.messages[0]!, sealedAssistant, s.messages[1]!, finalAssistant];
+    s.pending = [];
+    s.activeRun = null;
+
+    await page.evaluate(
+      ({ sealed, finalMsg }) => {
+        const push = (window as unknown as { __pushSse: (p: object) => void }).__pushSse;
+        push({
+          type: 'conversation',
+          conversationId: 'chief-home',
+          event: { type: 'message', message: sealed },
+        });
+        push({
+          type: 'conversation',
+          conversationId: 'chief-home',
+          event: { type: 'message', message: finalMsg },
+        });
+        push({
+          type: 'conversation',
+          conversationId: 'chief-home',
+          event: {
+            type: 'step',
+            step: {
+              id: 'step-1',
+              buildId: 'chief-home',
+              kind: 'chief',
+              machineId: null,
+              createdAt: 1000,
+              status: 'done',
+              checkpointCommit: null,
+              skillInjection: null,
+            },
+          },
+        });
+        push({ type: 'chief.updated' });
+      },
+      { sealed: sealedAssistant, finalMsg: finalAssistant },
+    );
+
+    const finalReply = stream
+      .getByTestId('chief-msg')
+      .filter({ hasText: '好的，那我不看截图了，直接按你的描述来排查。' });
+    await expect(finalReply).toHaveCount(1);
+    await expect(stream.getByTestId('typing-dots')).toHaveCount(0);
+    expect(await verticalGap(page, preSteerReply, userSteer)).toBeGreaterThanOrEqual(0);
+    expect(await verticalGap(page, userSteer, finalReply)).toBeGreaterThanOrEqual(0);
+    await capture('07-settled-clean-1440-light.png');
+  });
 });

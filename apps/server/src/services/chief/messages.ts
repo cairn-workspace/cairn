@@ -229,7 +229,21 @@ export function sendChiefMessageFromComposer(
   if (body.threadId !== null) endDeadChiefTurn(deps, teamId, body.threadId);
   const sent = submitChiefMessage(deps, teamId, body, opts);
   if (sent.replayed) return sent;
-  steerChiefMessage(deps, teamId, sent.result.thread.id, sent.result.message.id);
+  const { steered } = steerChiefMessage(
+    deps,
+    teamId,
+    sent.result.thread.id,
+    sent.result.message.id,
+  );
+  if (steered) {
+    const fresh = getChiefThread(deps, sent.result.thread.id);
+    if (fresh !== undefined) {
+      return {
+        result: { ...sent.result, thread: toLiveChiefThreadRecord(deps.db, teamId, fresh) },
+        replayed: false,
+      };
+    }
+  }
   return sent;
 }
 

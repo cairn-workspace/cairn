@@ -5,6 +5,8 @@ export interface LiveThinkingStore {
   clear(conversationId: string): void;
   clearUnlessSettling(conversationId: string): void;
   noteSettled(conversationId: string, messageId: string): void;
+  noteUserMessage(conversationId: string, messageId: string): void;
+  preSteerUserIds(conversationId: string): ReadonlySet<string>;
   getVisible(conversationId: string, knownIds?: Set<string>): string;
   prune(conversationId: string, knownIds?: Set<string>): void;
   get(conversationId: string): string;
@@ -29,9 +31,12 @@ function lastRetiredIndex(
   return -1;
 }
 
+const EMPTY_USER_IDS: ReadonlySet<string> = new Set();
+
 function createLiveThinkingStore(): LiveThinkingStore {
   const buffers = new Map<string, string>();
   const handoffs = new Map<string, HandoffEntry[]>();
+  const userIdsAfterLiveStart = new Map<string, ReadonlySet<string>>();
   const listeners = new Set<Listener>();
   let appendFrame: number | null = null;
 
@@ -51,6 +56,13 @@ function createLiveThinkingStore(): LiveThinkingStore {
     });
   };
 
+  const hasUnsettledText = (conversationId: string): boolean => {
+    const buf = buffers.get(conversationId) ?? '';
+    if (buf === '') return false;
+    const last = handoffs.get(conversationId)?.at(-1);
+    return last === undefined ? true : buf.length > last.prefixLen;
+  };
+
   const store: LiveThinkingStore = {
     append(conversationId: string, text: string): void {
       buffers.set(conversationId, (buffers.get(conversationId) ?? '') + text);
@@ -59,7 +71,8 @@ function createLiveThinkingStore(): LiveThinkingStore {
     clear(conversationId: string): void {
       const hadBuffer = buffers.delete(conversationId);
       const hadHandoff = handoffs.delete(conversationId);
-      if (hadBuffer || hadHandoff) emit();
+      const hadUsers = userIdsAfterLiveStart.delete(conversationId);
+      if (hadBuffer || hadHandoff || hadUsers) emit();
     },
     clearUnlessSettling(conversationId: string): void {
       const list = handoffs.get(conversationId);
@@ -85,6 +98,19 @@ function createLiveThinkingStore(): LiveThinkingStore {
         list.push({ messageId, prefixLen: buf.length });
       }
       handoffs.set(conversationId, list);
+      userIdsAfterLiveStart.delete(conversationId);
+    },
+    noteUserMessage(conversationId: string, messageId: string): void {
+      if (!hasUnsettledText(conversationId)) return;
+      const existing = userIdsAfterLiveStart.get(conversationId);
+      if (existing?.has(messageId) === true) return;
+      const next = new Set(existing);
+      next.add(messageId);
+      userIdsAfterLiveStart.set(conversationId, next);
+      emit();
+    },
+    preSteerUserIds(conversationId: string): ReadonlySet<string> {
+      return userIdsAfterLiveStart.get(conversationId) ?? EMPTY_USER_IDS;
     },
     getVisible(conversationId: string, knownIds?: Set<string>): string {
       const buf = buffers.get(conversationId) ?? '';

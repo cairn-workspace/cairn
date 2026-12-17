@@ -476,6 +476,7 @@ function connectConversation(
             !legacy &&
             (step.status === 'done' || step.status === 'failed' || step.status === 'stopped')
           ) {
+            liveTextStore.clear(conversationId);
             liveThinkingStore.clear(conversationId);
             activityStore.clear(conversationId);
             agentTodoStore.clear(conversationId);

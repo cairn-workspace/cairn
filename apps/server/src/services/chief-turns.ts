@@ -150,7 +150,9 @@ export function chiefPendingMessages(db: Db, threadId: string): ChiefPendingMess
         )
         .get();
       if (userRow === undefined) continue;
-      if (row.holdReason !== null || running || index > 0) out.push({ messageId, state: 'queued' });
+      if (row.holdReason === STEERED_HOLD) out.push({ messageId, state: 'steering' });
+      else if (row.holdReason !== null || running || index > 0)
+        out.push({ messageId, state: 'queued' });
     }
   });
   return out;
