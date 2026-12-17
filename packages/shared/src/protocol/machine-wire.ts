@@ -837,6 +837,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     vendor: z.enum(['claude', 'codex', 'devin', 'opencode', 'antigravity', 'xai', 'copilot']),
     accountId: z.string().min(1).max(64),
   }),
+  z.object({ type: z.literal('machine.sync.clean_broken_symlinks') }),
 ]);
 export type MachineStreamEvent = z.infer<typeof machineStreamEventSchema>;
 

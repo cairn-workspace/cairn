@@ -34,5 +34,17 @@ export function useGlobalInstructionsMutations(teamId: string | undefined, qc: Q
       },
       onError: markErrorSurfaced,
     }),
+    cleanBrokenSymlinks: useMutation({
+      meta: { action: '清理失效软链' },
+      mutationFn: ({ machineId }: { machineId: string }) =>
+        api.post<{ ok: boolean }>(
+          `/api/teams/${teamId}/machines/${machineId}/clean-broken-symlinks`,
+          {},
+        ),
+      onSuccess: () => {
+        void qc.invalidateQueries({ queryKey: ['machines', teamId] });
+      },
+      onError: markErrorSurfaced,
+    }),
   };
 }

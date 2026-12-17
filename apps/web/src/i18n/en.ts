@@ -3453,4 +3453,8 @@ export const EN: Record<string, string> = {
   '{count} 项告警或失效软链': '{count#1 alert or broken symlink|# alerts or broken symlinks}',
   同步告警: 'Sync warnings',
   失效软链: 'Broken symlinks',
+  清理失效软链: 'Clean broken symlinks',
+  离线无法清理: 'Offline — cannot clean',
+  '已发送清理指令，稍候刷新结果': 'Cleanup requested — refreshing status soon',
+  '清理失效软链失败，请重试。': 'Could not clean broken symlinks. Try again.',
 };
