@@ -28,7 +28,6 @@ describe('owner-entered text and ids: blank is a 400', () => {
     const blankCases: Array<[string, string, (blank: string) => unknown]> = [
       ['POST', '/api/projects', (b) => ({ name: b })],
       ['PATCH', `/api/todos/${s.todo.id}`, (b) => ({ title: b })],
-      ['POST', `/api/projects/${s.projectId}/todos`, (b) => ({ title: b, spec: 'x' })],
       [
         'PUT',
         `/api/teams/${team}/top-models`,

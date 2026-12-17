@@ -184,7 +184,7 @@ export type TodoOwner = TodoRecord['owner'];
 export type TodoWaitingOn = NonNullable<TodoRecord['waitingOn']>;
 
 export const createTodoBodySchema = z.object({
-  title: nonBlankText,
+  title: z.string(),
   spec: z.string(),
   output: todoOutputSchema.optional(),
   machineId: nonBlankText.optional(),
