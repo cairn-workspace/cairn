@@ -5,6 +5,7 @@ import { project } from '../../db/schema.js';
 
 export interface DeliveryFact {
   readonly landed: boolean;
+  readonly noChange?: boolean;
   readonly text: string;
 }
 
@@ -13,7 +14,7 @@ export interface DeliveryFactInput {
   readonly projectId: string;
   readonly sessionId: string | null;
   readonly ship: TaskShip | null | undefined;
-  readonly receipt: GitReceipt | null | undefined;
+  readonly receipt: Pick<GitReceipt, 'branch' | 'headSha' | 'ahead' | 'ship'> | null | undefined;
   readonly hasChanges: boolean;
   readonly unmergedAfterShip?: boolean;
 }
@@ -64,5 +65,5 @@ export function deliveryFact(input: DeliveryFactInput): DeliveryFact {
   if (input.hasChanges || (receipt != null && receipt.ahead > 0)) {
     return { landed: false, text: unmergedTail };
   }
-  return { landed: false, text: '无代码分支改动，未生成提交或 PR' };
+  return { landed: false, noChange: true, text: '无代码分支改动，未生成提交或 PR' };
 }

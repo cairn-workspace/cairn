@@ -12,6 +12,7 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { attachOarWorkerFile } from '../src/services/agent-attachments.js';
+import { renderWakeState } from '../src/services/chief/wake-state.js';
 import { ensureChief } from '../src/services/chief-store.js';
 import { readMemoryDocument } from '../src/services/memory-files.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
@@ -111,7 +112,7 @@ function wakePrompts(s: TestServer): string[] {
     .from(coordinatorInput)
     .where(eq(coordinatorInput.threadId, THREAD_ID))
     .all()
-    .map((row) => row.content);
+    .map((row) => renderWakeState(s.db, row.content));
 }
 
 function wakePromptFor(s: TestServer, todoId: string): string {

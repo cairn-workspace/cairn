@@ -4,15 +4,18 @@ import {
   CHIEF_ROUTER_TOOLS,
   COORDINATOR_REMINDER_SILENCE,
   COORDINATOR_WORKSPACE_TOOLS,
+  type TaskShip,
   type TodoRecord,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import {
   build as buildTable,
   project as projectTable,
+  session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { settleWakePrompt } from '../src/services/chief/prompts.js';
+import { renderWakeState } from '../src/services/chief/wake-state.js';
 import { COORDINATOR_SYSTEM_PROMPT, wakeFacts } from '../src/services/chief.js';
 import { bootServer } from './helpers.js';
 
@@ -64,7 +67,6 @@ describe('wakeFacts gate text', () => {
 
   test('settle distinguishes task completion from merging and failed restricts Coordinator planning', () => {
     const settle = wakeFacts('settle', todo({ phase: 'done' }), null);
-    expect(settle).toContain('已完成（done）');
     expect(settle).toContain('done 本身不代表分支或 PR 已合并');
     expect(settle).not.toContain('confirm_builds');
 
@@ -205,9 +207,12 @@ describe('Coordinator core prompt, plain words, reply shape, and experiment poli
         createdAt: 1,
       })
       .run();
-    const text = settleWakePrompt(
+    const text = renderWakeState(
       s.db,
-      todo({ teamId: s.team.id, latestBuildId: 'b-empty-1', hasChanges: false }),
+      settleWakePrompt(
+        s.db,
+        todo({ teamId: s.team.id, latestBuildId: 'b-empty-1', hasChanges: false }),
+      ),
     );
     expect(text).toContain('无代码分支改动，未生成提交或 PR');
     expect(text).toContain('不要声称已修改代码、已提交或已合并');
@@ -217,9 +222,27 @@ describe('Coordinator core prompt, plain words, reply shape, and experiment poli
     const MAIN_SHA = 'a7ade612fd123b610f62d1a6f326f4d2909affe4';
     const BRANCH_SHA = '5ffd14fd86d5e16fe79164e13db9b277bac72c80';
 
-    function settleText(over: Partial<Record<keyof TodoRecord, unknown>>) {
+    function settleText(over: {
+      phase?: TodoRecord['phase'];
+      hasChanges?: boolean;
+      ship?: TaskShip | null;
+    }) {
       const s = bootServer();
       s.db.insert(projectTable).values({ id: 'p1', teamId: s.team.id, name: 'auth-svc' }).run();
+      s.db
+        .insert(sessionTable)
+        .values({
+          id: 'b-1',
+          teamId: s.team.id,
+          kind: 'worker',
+          runtime: 'pi',
+          status: 'completed',
+          epochCursors: {},
+          ship: over.ship ?? null,
+          createdAt: 1,
+          updatedAt: 1,
+        })
+        .run();
       s.db
         .insert(todoTable)
         .values({
@@ -227,18 +250,20 @@ describe('Coordinator core prompt, plain words, reply shape, and experiment poli
           teamId: s.team.id,
           projectId: 'p1',
           title: '改登录',
-          phase: 'done',
+          phase: over.phase ?? 'done',
           phaseAt: 1,
           seqNum: 1,
+          latestBuildId: 'b-1',
+          hasChanges: over.hasChanges ?? true,
         })
         .run();
       s.db
         .insert(buildTable)
         .values({ id: 'b-1', todoId: 't1', withPlan: false, triggerSource: 'chief', createdAt: 1 })
         .run();
-      return settleWakePrompt(
+      return renderWakeState(
         s.db,
-        todo({ teamId: s.team.id, latestBuildId: 'b-1', hasChanges: true, ...over }),
+        settleWakePrompt(s.db, todo({ teamId: s.team.id, latestBuildId: 'b-1' })),
       );
     }
 
@@ -246,6 +271,7 @@ describe('Coordinator core prompt, plain words, reply shape, and experiment poli
       const text = settleText({
         ship: { state: 'shipped', target: 'main', headSha: MAIN_SHA, at: 1 },
       });
+      expect(text).toContain('已完成（done）');
       expect(text).toContain(`已合并到 main (${MAIN_SHA.slice(0, 12)})`);
       expect(text).not.toContain('无代码分支改动');
     });

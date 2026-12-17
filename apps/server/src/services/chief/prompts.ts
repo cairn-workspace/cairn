@@ -24,8 +24,8 @@ import { outsideArchivedProject } from '../project-visibility.js';
 import { coordinatorMemoryOwner, coordinatorProfile } from '../routing-rules.js';
 import { buildCoordinatorShipPromptSection } from '../task-ship.js';
 import { handBackInstruction } from '../worker-hand-back.js';
-import { deliveryFact } from './delivery-fact.js';
 import { extractText, getChiefThread, promptProjectName, taskLink } from './helpers.js';
+import { wakeStateToken } from './wake-state.js';
 
 export function channelGreetingPrompt(
   ownerName: string,
@@ -150,18 +150,7 @@ function settleDeliveryBlock(db: Db, record: TodoRecord): string | null {
     .from(project)
     .where(eq(project.id, record.projectId))
     .get();
-  const fact = deliveryFact({
-    db,
-    projectId: record.projectId,
-    sessionId: buildId,
-    ship: record.ship,
-    receipt: null,
-    hasChanges: record.hasChanges,
-  });
-  const noChange = !record.hasChanges && record.ship == null;
-  const deliveryState = noChange
-    ? `${fact.text}（buildId=${buildId}；不要声称已修改代码、已提交或已合并）`
-    : fact.text;
+  const deliveryState = wakeStateToken('delivery', record.id, { sessionId: buildId });
   const projectLabel =
     projectRow === undefined ? '' : `项目「${promptProjectName(projectRow.name)}」，`;
   const deliveryLine = `交付事实：${projectLabel}${deliveryState}。`;
@@ -237,7 +226,7 @@ function wakeFactText(
     case 'report':
       return `任务 ${ref} 已交付研究报告，验收归你。先用 attachment 读下面 Report 行里 attachment= 的报告；若下方 Deliverables 列出了图片交付物（kind=image），验收前也用 attachment 读取它的 attachmentId 亲自看图确认质量。再二选一：需要补充或返工，用 steer_task 让它继续；不再需要，用 archive_todos 归档。都不需要就直接结束本轮；这一轮你写的文字用户看不到。这一轮只能读资料和处理这一个任务，别的工具会被拒绝；用户在这一轮发来的新消息不受这个限制，照常处理。`;
     case 'settle':
-      return `任务 ${ref} ${todoRecord.phase === 'done' ? '已完成（done）' : `当前状态是 ${todoRecord.phase}，不是 done，不能说完成`}。请直接回复用户（你这一轮的回复会发进对话并推送给他），像同事口头汇报：用 1–2 句口语，第一句用上面这个任务链接点名是哪个任务（用户点它就能打开任务），先说结果——他能拿到什么、什么地方变了；他需要做什么只在真的需要时说一句。只写他要知道的，不写文件名、分支、commit、测试数量、自查过程这类内部细节（细节留在任务记录里，他要看可以自己点开；你需要细节可用 inspect_task 查）。交付状态只在和结果有关时按下方交付事实说一句，done 本身不代表分支或 PR 已合并，不要写成已合并或已上线；交付事实没说清的就说不确定。只有同一完成结论在本对话里已经通知过用户时，才不重发、直接结束本轮。该任务的关注已自动解除。`;
+      return `任务 ${ref} ${wakeStateToken('headline-chief', todoRecord.id)}。请直接回复用户（你这一轮的回复会发进对话并推送给他），像同事口头汇报：用 1–2 句口语，第一句用上面这个任务链接点名是哪个任务（用户点它就能打开任务），先说结果——他能拿到什么、什么地方变了；他需要做什么只在真的需要时说一句。只写他要知道的，不写文件名、分支、commit、测试数量、自查过程这类内部细节（细节留在任务记录里，他要看可以自己点开；你需要细节可用 inspect_task 查）。交付状态只在和结果有关时按下方交付事实说一句，done 本身不代表分支或 PR 已合并，不要写成已合并或已上线；交付事实没说清的就说不确定。只有同一完成结论在本对话里已经通知过用户时，才不重发、直接结束本轮。该任务的关注已自动解除。`;
     case 'failed':
       return `任务 ${ref} 运行失败${errorMessage ? `：${errorMessage}` : ''}。先用 inspect_task 核实原因，再按环境与调度处理：瞬态或环境恢复后用 steer_task 重试，或不再需要时用 archive_todos 归档；若失败需要改需求或重新定技术方向，直接回复用户，把需要他决定的事说清楚（你这一轮的回复他看得到），不要替线程拍板实现方案。本轮结束时任务若仍是同一个失败，系统会把它交给用户处理。`;
     case 'blocked':

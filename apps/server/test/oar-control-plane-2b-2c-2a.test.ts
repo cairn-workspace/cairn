@@ -15,6 +15,7 @@ import {
   todo,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
+import { renderWakeState } from '../src/services/chief/wake-state.js';
 import { addChiefWatch, ensureChief } from '../src/services/chief.js';
 import type { ChiefDeps } from '../src/services/chief-store.js';
 import { setCoordinatorWake } from '../src/services/coordinator-mode.js';
@@ -1069,7 +1070,7 @@ describe('2A: coalesced parallel worker completion wakes & 5 edge guards', () =>
       )
       .all();
     expect(pending).toHaveLength(1);
-    const content = pending[0]?.content ?? '';
+    const content = renderWakeState(server.db, pending[0]?.content ?? '');
     expect(content.startsWith(`[wake:failed] provenance=watch:${third!.todoId}`)).toBe(true);
     expect(content.indexOf('运行失败')).toBeLessThan(content.indexOf('已完成（done）'));
     expect(server.db.select().from(notification).all()).toHaveLength(0);

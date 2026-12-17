@@ -22,6 +22,7 @@ import { runGit } from '../src/lib/git.js';
 import { hashCredential } from '../src/lib/hash.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
+import { renderWakeState } from '../src/services/chief/wake-state.js';
 import { syncOarWorkerTodoStatus } from '../src/services/oar-worker-todo-sync.js';
 import * as ownership from '../src/services/owner.js';
 import { bootServer, insertMachine, redeemTestPairing } from './helpers.js';
@@ -487,7 +488,7 @@ describe('s152 #5: Coordinator wake carries merge outcome after ship and owner f
 
     const wakes = s.db.select().from(coordinatorInput).all();
     expect(wakes.length).toBeGreaterThan(0);
-    const content = wakes[wakes.length - 1]!.content;
+    const content = renderWakeState(s.db, wakes[wakes.length - 1]!.content);
     // Must carry both the settled merge outcome and the owner's follow-up instruction!
     expect(content).toContain('已合并到 main');
     expect(content).toContain('5e09274');

@@ -16,6 +16,7 @@ import {
 import { nowMs } from '../lib/ids.js';
 import { settleCoordinatorTurn } from '../services/agent-turn-kernel.js';
 import { eventReplyUnseen } from '../services/chief/steps.js';
+import { renderWakeState } from '../services/chief/wake-state.js';
 import { parseChiefTrigger } from '../services/chief-store.js';
 import { STEER_HOLDS, settleChiefActiveRun } from '../services/chief-turns.js';
 import {
@@ -415,7 +416,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         teamId,
         threadId: row.buildId,
         kind,
-        prompt: row.prompt ?? '',
+        prompt: renderWakeState(db, row.prompt ?? ''),
         ...(row.ownerMessageIds !== undefined && row.ownerMessageIds !== null
           ? { ownerMessageIds: row.ownerMessageIds }
           : {}),
@@ -523,7 +524,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
                 kind,
                 status: result.status,
                 suppressNoop: combinedNoop.suppress || unseenWakeAfterRun,
-                userPrompt: row.prompt ?? '',
+                userPrompt: renderWakeState(db, row.prompt ?? ''),
                 assistantText: combinedAssistantText,
                 model: `${suggestionRoute.provider}/${suggestionRoute.modelId}`,
                 env: piEnv,

@@ -8,6 +8,7 @@ import { machine, oarSessionFollowup, project, session, team, todo } from '../sr
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { sendBuildSteer } from '../src/services/build-steer.js';
+import { renderWakeState } from '../src/services/chief/wake-state.js';
 import { moveMachineVendorSessions } from '../src/services/machine-accounts.js';
 import { handoffOarSession } from '../src/services/oar-session-handoff.js';
 import {
@@ -2087,7 +2088,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         .where(eq(coordinatorInput.threadId, threadId))
         .all();
       expect(wakeRows.length).toBeGreaterThanOrEqual(1);
-      const wakeBody = wakeRows.at(-1)?.content ?? '';
+      const wakeBody = renderWakeState(srv.db, wakeRows.at(-1)?.content ?? '');
       expect(wakeBody).toContain(`合并结果：已合并到 main (${landedSha.slice(0, 12)})。`);
       expect(wakeBody).toContain('只用 1 句');
       expect(wakeBody).toContain('严禁把功能改动摘要再重复写一遍');
