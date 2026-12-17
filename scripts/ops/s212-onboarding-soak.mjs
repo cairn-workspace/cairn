@@ -50,7 +50,7 @@ function freePort() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function cleanEnv(cleanHome, cairnHome) {
+export function cleanEnv(cleanHome, cairnHome) {
   const nodeBin = dirname(process.execPath);
   const basePath = ['/usr/local/bin', '/usr/bin', '/bin'];
   const pathParts = [nodeBin, ...basePath.filter((p) => p !== nodeBin)];
@@ -68,6 +68,7 @@ function cleanEnv(cleanHome, cairnHome) {
     XDG_STATE_HOME: join(cleanHome, '.local', 'state'),
     XDG_CACHE_HOME: join(cleanHome, '.cache'),
     CAIRN_HOME: cairnHome,
+    CAIRN_UPDATE_FEED_URL: 'http://127.0.0.1:9/soak-offline-feed',
     NO_COLOR: '1',
   };
   return env;

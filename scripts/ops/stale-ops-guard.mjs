@@ -15,14 +15,7 @@ export function staleOpsScripts({ cwd, fetch = true, git = gitIn } = {}) {
   if (git(cwd, ['rev-parse', '--verify', '--quiet', 'origin/main']).status !== 0) {
     return { stale: false, files: [] };
   }
-  const log = git(cwd, [
-    'log',
-    '--name-only',
-    '--format=',
-    'HEAD..origin/main',
-    '--',
-    OPS_DIR,
-  ]);
+  const log = git(cwd, ['log', '--name-only', '--format=', 'HEAD..origin/main', '--', OPS_DIR]);
   if (log.status !== 0) return { stale: false, files: [] };
   const files = [...new Set(log.stdout.split('\n').filter((line) => line !== ''))].sort();
   return {
